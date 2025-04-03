@@ -179,7 +179,9 @@ public:
 		// ".mkv" or ".webm" container
 		Matroska_WebM,
 		// ".mp3" or ".aac" raw file with an ID3 tag
-		ID3_Raw
+		ID3_Raw,
+		// ".vtt" Raw WebVTT
+		WebVTT_Raw
 	};
 
 	// Encryption
@@ -557,6 +559,7 @@ private:
 		EHandleResult HandleTSMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleID3RawMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest, int32 InID3HeaderSize);
 		EHandleResult HandleSideloadedMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
+		EHandleResult HandleRawSubtitleMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleFillerDataSetup(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void InsertFillerData(TSharedPtrTS<FActiveTrackData> InActiveTrackData, TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void CheckForInbandDASHEvents(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
@@ -573,6 +576,11 @@ private:
 		int64 GetCurrentOffset() const override;
 		int64 GetTotalSize() const override;
 
+		static bool IsWebVTTHeader(const uint8* InData, int32 InSize)
+		{
+			return (InSize >= 6 && (InData[0] == 0x57 && InData[1] == 0x45 && InData[2] == 0x42 && InData[3] == 0x56 && InData[4] == 0x54 && InData[5] == 0x54)) ||
+					(InSize >= 9 && (InData[0] == 0xef && InData[1] == 0xbb && InData[2] == 0xbf && InData[3] == 0x57 && InData[4] == 0x45 && InData[5] == 0x42 && InData[6] == 0x56 && InData[7] == 0x54 && InData[8] == 0x54));
+		}
 
 		IStreamReader::CreateParam Parameters;
 		TSharedPtrTS<FStreamSegmentRequestCommon> CurrentRequest;

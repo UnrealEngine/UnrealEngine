@@ -283,6 +283,17 @@ namespace Electra
 			{
 				return Top;
 			}
+
+			bool operator == (const FTranslation& rhs) const
+			{
+				return Left == rhs.Left && Top == rhs.Top;
+			}
+
+			bool operator != (const FTranslation& rhs) const
+			{
+				return !(*this == rhs);
+			}
+
 			int32 Left;
 			int32 Top;
 		};
@@ -620,7 +631,9 @@ namespace Electra
 				}
 				else if (StreamType == EStreamType::Subtitle)
 				{
-					return true;
+					return Resolution == Other.Resolution &&
+						   Translation == Other.Translation &&
+						   FrameRate == Other.FrameRate;
 				}
 			}
 			return false;

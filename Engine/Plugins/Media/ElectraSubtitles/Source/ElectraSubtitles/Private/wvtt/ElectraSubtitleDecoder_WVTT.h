@@ -3,8 +3,12 @@
 #pragma once
 
 #include "IElectraSubtitleDecoder.h"
+#include "wvtt/WebVTTParser.h"
 
 class IElectraSubtitleDecoderFactoryRegistry;
+class FSubtitleDecoderOutputWVTT;
+
+
 
 /**
  * WebVTT subtitle decoder (https://www.w3.org/TR/webvtt1/)
@@ -32,28 +36,24 @@ public:
 	virtual void UpdatePlaybackPosition(Electra::FTimeValue InAbsolutePosition, Electra::FTimeValue InLocalPosition) override;
 
 private:
-	struct FSubtitleEntry
-	{
-		FString Text;
-		TOptional<int32> SourceID;
-		TOptional<FString> CurrentTime;
-		TOptional<FString> ID;
-		TOptional<FString> Settings;
-		bool bIsAdditionalCue = false;
-	};
 
-	FString RemoveAllTags(const FString& InString);
+	struct FParsedTimerange
+	{
+		TSharedPtr<ElectraWebVTTParser::IWebVTTParser, ESPMode::ThreadSafe> Parser;
+		TUniquePtr<ElectraWebVTTParser::IWebVTTParser::ICueIterator> CurrentCueIterator;
+		Electra::FTimeValue AbsoluteStartTime;
+		Electra::FTimeValue Duration;
+		FString SourceID;
+	};
+	FCriticalSection ParsedTimerangeLock;
+	TArray<TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe>> ParsedTimeranges;
+	FTimespan NextEvaluationAt { FTimespan::MinValue() };
+	TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> LastSentSubtitle;
+	Electra::FTimeValue LastPlaybackUpdateAbsPos;
 
 	FOnSubtitleReceivedDelegate ParsedSubtitleDelegate;
 	uint32 NextID = 0;
-
-	uint16				DataReferenceIndex = 0;
-	int32				Width = 0;
-	int32				Height = 0;
-	int32				TranslationX = 0;
-	int32				TranslationY = 0;
-	uint32				Timescale = 0;
-
-	FString				Configuration;
-	FString				Label;
+	bool bNeedsParsing = false;
+	bool bSendEmptySubtitleDuringGaps = false;
+	FTimespan SendEmptySubtitleAt { FTimespan::MinValue() };
 };

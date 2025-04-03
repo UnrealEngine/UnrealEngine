@@ -445,7 +445,11 @@ TSharedPtrTS<FTrackMetadata> FManifestMKVInternal::FPlayPeriodMKV::SelectMetadat
 				CandidateIndices = BCP47::FindExtendedFilteringMatch(CandList, InAttributes.Language_RFC4647.GetValue());
 				return MakeSharedTS<FTrackMetadata>(CandidateIndices.Num() ? Metadata[CandidateIndices[0]] : Metadata[0]);
 			}
-			return MakeSharedTS<FTrackMetadata>(Metadata[0]);
+			// Subtitle tracks are not selected by default. If there is no explicit selection asked for we ignore them.
+			if (StreamType != EStreamType::Subtitle)
+			{
+				return MakeSharedTS<FTrackMetadata>(Metadata[0]);
+			}
 		}
 	}
 	return nullptr;

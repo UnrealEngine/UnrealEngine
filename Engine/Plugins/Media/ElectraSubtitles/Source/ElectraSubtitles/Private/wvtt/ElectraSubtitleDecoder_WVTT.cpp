@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "wvtt/ElectraSubtitleDecoder_WVTT.h"
+#include "wvtt/WebVTTParser.h"
 #include "ElectraSubtitleDecoderFactory.h"
 #include "ElectraSubtitleModule.h"
 #include "MediaDecoderOutput.h"
@@ -15,6 +16,8 @@ namespace OptionKeys
 	static const FName OffsetX(TEXT("offset_x"));
 	static const FName OffsetY(TEXT("offset_y"));
 	static const FName Timescale(TEXT("timescale"));
+	static const FName SourceID(TEXT("source_id"));
+	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
 }
 
 #if !PLATFORM_LITTLE_ENDIAN
@@ -155,7 +158,11 @@ public:
 void FElectraSubtitleDecoderWVTT::RegisterCodecs(IElectraSubtitleDecoderFactoryRegistry& InRegistry)
 {
 	static FElectraSubtitleDecoderFactoryWVTT Factory;
-	TArray<IElectraSubtitleDecoderFactoryRegistry::FCodecInfo> CodecInfos { { FString(TEXT("wvtt")), 0} };
+	TArray<IElectraSubtitleDecoderFactoryRegistry::FCodecInfo> CodecInfos
+	{
+		{ FString(TEXT("wvtt")), 0},			// codec
+		{ FString(TEXT("text/vtt")), 0}			// mimetype
+	};
 	InRegistry.AddDecoderFactory(CodecInfos, &Factory);
 }
 
@@ -193,11 +200,11 @@ public:
 		Timestamp.SequenceIndex = InTimestamp.GetSequenceIndex();
 	}
 
-	void SetID(const FString& InID)
+	void SetID(const FString& InID, bool bInIsGeneratedID)
 	{
 		ID = InID;
+		bIsGeneratedID = bInIsGeneratedID;
 	}
-
 
 	const TArray<uint8>& GetData() override
 	{
@@ -228,11 +235,24 @@ public:
 	{
 		return ID;
 	}
+
+	bool operator == (const FSubtitleDecoderOutputWVTT& Other) const
+	{
+		return Timestamp.Time == Other.Timestamp.Time
+			&& (bIsGeneratedID || Other.bIsGeneratedID || ID.Equals(Other.ID))
+			&& Duration == Other.Duration && TextAsArray == Other.TextAsArray;
+	}
+	
+	bool operator != (const FSubtitleDecoderOutputWVTT& Other) const
+	{
+		return !(this->operator==(Other));
+	}
 private:
 	TArray<uint8> TextAsArray;
 	FString ID;
 	FDecoderTimeStamp Timestamp;
 	FTimespan Duration;
+	bool bIsGeneratedID = false;
 };
 
 
@@ -248,70 +268,78 @@ FElectraSubtitleDecoderWVTT::~FElectraSubtitleDecoderWVTT()
 
 bool FElectraSubtitleDecoderWVTT::InitializeStreamWithCSD(const TArray<uint8>& InCSD, const Electra::FParamDict& InAdditionalInfo)
 {
-	#define RETURN_IF_ERROR(expr)								\
-		if (!expr)												\
-		{														\
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Not enough CSD bytes to parse WVTT text sample entry"));	\
-			return false;										\
-		}														\
-
-	// Get dimension, placement offset and other data from the sideband dictionary.
-	Width = (int32) InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::Width).SafeGetInt64(0);
-	Height = (int32) InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::Height).SafeGetInt64(0);
-	TranslationX = (int32) InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::OffsetX).SafeGetInt64(0);
-	TranslationY = (int32) InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::OffsetY).SafeGetInt64(0);
-	Timescale = (uint32) InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::Timescale).SafeGetInt64(0);
-
-	ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4 r(InCSD);
-
-	// The CSD is a WVTTSampleEntry of an mp4 (ISO/IEC 14496-12) file and interpreted as per
-	// ISO/IEC 14496-30 Section 7.5 Sample entry format
-	RETURN_IF_ERROR(r.ReadBytes(nullptr, 6));
-	RETURN_IF_ERROR(r.Read(DataReferenceIndex));
-
-	// Read the configuration boxes.
-	// There needs to be a 'vttC' box.
-	// 'vlab' and 'btrt' boxes are optional. Anything else is ignored.
-	while(r.GetNumBytesRemaining() > 0)
+	// Get data from the sideband dictionary.
+	bool bIsSideloaded = InCSD.IsEmpty();
+	// Check if the CSD starts with "WEBVTT" or BOM+"WEBVTT"
+	bool bIsRaw = (InCSD.Num() >= 6 && InCSD[0] == 0x57 && InCSD[1] == 0x45 && InCSD[2] == 0x42 && InCSD[3] == 0x56 && InCSD[4] == 0x54 && InCSD[5] == 0x54) ||
+				  (InCSD.Num() >= 9 && InCSD[0] == 0xef && InCSD[1] == 0xbb && InCSD[2] == 0xbf && InCSD[3] == 0x57 && InCSD[4] == 0x45 && InCSD[5] == 0x42 && InCSD[6] == 0x56 && InCSD[7] == 0x54 && InCSD[8] == 0x54);
+	if (bIsSideloaded || bIsRaw)
 	{
-		uint32 BoxLen, BoxType;
-		if (!r.Read(BoxLen) || !r.Read(BoxType))
-		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
-			break;
-		}
-		if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
-		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
-			break;
-		}
+		bNeedsParsing = true;
+	}
+	else
+	{
+		#define RETURN_IF_ERROR(expr)																				\
+			if (!expr)																								\
+			{																										\
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Not enough CSD bytes to parse WVTT text sample entry"));	\
+				return false;																						\
+			}
+		ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4 r(InCSD);
+		FString Configuration;
+		FString Label;
 
-		if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vttC)
+		// The CSD is a WVTTSampleEntry of an mp4 (ISO/IEC 14496-12) file and interpreted as per
+		// ISO/IEC 14496-30 Section 7.5 Sample entry format
+		RETURN_IF_ERROR(r.ReadBytes(nullptr, 6));
+		uint16 DataReferenceIndex = 0;
+		RETURN_IF_ERROR(r.Read(DataReferenceIndex));
+
+		// Read the configuration boxes.
+		// There needs to be a 'vttC' box.
+		// 'vlab' and 'btrt' boxes are optional. Anything else is ignored.
+		while(r.GetNumBytesRemaining() > 0)
 		{
-			RETURN_IF_ERROR(r.ReadString(Configuration, BoxLen - 8));
-		}
-		else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vlab)
-		{
-			RETURN_IF_ERROR(r.ReadString(Label, BoxLen - 8));
-		}
-		else
-		{
-			// Note: We ignore a potential 'btrt' box here. There is no use for us.
-			if (!r.ReadBytes(nullptr, BoxLen - 8))
+			uint32 BoxLen, BoxType;
+			if (!r.Read(BoxLen) || !r.Read(BoxType))
 			{
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
 				break;
 			}
+			if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
+			{
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT box in CSD, ignoring."));
+				break;
+			}
+
+			if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vttC)
+			{
+				RETURN_IF_ERROR(r.ReadString(Configuration, BoxLen - 8));
+			}
+			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vlab)
+			{
+				RETURN_IF_ERROR(r.ReadString(Label, BoxLen - 8));
+			}
+			else
+			{
+				// Note: We ignore a potential 'btrt' box here. There is no use for us.
+				if (!r.ReadBytes(nullptr, BoxLen - 8))
+				{
+					break;
+				}
+			}
 		}
+
+		// The "configuration" is everything up to the first cue, so at least the string "WEBVTT".
+		if (Configuration.IsEmpty() || !Configuration.StartsWith(TEXT("WEBVTT")))
+		{
+			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT configuration box 'vttC'!"));
+			return false;
+		}
+		#undef RETURN_IF_ERROR
 	}
 
-	// The "configuration" is everything up to the first cue, so at least the string "WEBVTT".
-	if (Configuration.IsEmpty() || !Configuration.StartsWith(TEXT("WEBVTT")))
-	{
-		UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT configuration box 'vttC'!"));
-		return false;
-	}
-
-	#undef RETURN_IF_ERROR
+	bSendEmptySubtitleDuringGaps = InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::SendEmptySubtitleDuringGaps).SafeGetBool();
 	return true;
 }
 
@@ -327,101 +355,163 @@ Electra::FTimeValue FElectraSubtitleDecoderWVTT::GetStreamedDeliveryTimeOffset()
 
 void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& InData, Electra::FTimeValue InAbsoluteTimestamp, Electra::FTimeValue InDuration, const Electra::FParamDict& InAdditionalInfo)
 {
-	#define RETURN_IF_ERROR(expr)																\
-		if (!expr)																				\
-		{																						\
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));	\
-			return;																				\
-		}																						\
-
-	ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4 r(InData);
-
-	// List of collected subtitles.
-	TArray<FSubtitleEntry> Subtitles;
-	// The currently worked-on subtitle.
-	FSubtitleEntry Sub;
-
-	bool bInsideCue = false;
-	while(r.GetNumBytesRemaining() > 0)
+	if (bNeedsParsing)
 	{
-		uint32 BoxLen, BoxType;
-		if (!r.Read(BoxLen) || !r.Read(BoxType))
+		// Check if we already have this.
+		FScopeLock lock(&ParsedTimerangeLock);
+		for(int32 i=0; i<ParsedTimeranges.Num(); ++i)
 		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
-			break;
+			if (ParsedTimeranges[i]->SourceID.Equals(InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::SourceID).SafeGetFString()) &&
+				ParsedTimeranges[i]->AbsoluteStartTime == InAbsoluteTimestamp &&
+				ParsedTimeranges[i]->Duration == InDuration)
+			{
+				// Update the sequence index in case of looping. Otherwise the range will get removed when
+				// the playback position is outside its range.
+				ParsedTimeranges[i]->AbsoluteStartTime.SetSequenceIndex(InAbsoluteTimestamp.GetSequenceIndex());
+				return;
+			}
 		}
-		if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
+		ParsedTimerangeLock.Unlock();
+		
+		TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe> ParsedTimerange = MakeShared<FParsedTimerange, ESPMode::ThreadSafe>();
+		ParsedTimerange->Parser = ElectraWebVTTParser::IWebVTTParser::Create();
+		ParsedTimerange->AbsoluteStartTime = InAbsoluteTimestamp;
+		ParsedTimerange->Duration = InDuration;
+		ParsedTimerange->SourceID = InAdditionalInfo.GetValue(ElectraSubtitleDecoderWVTTUtils::OptionKeys::SourceID).SafeGetFString();
+		Electra::FParamDict noOpts;
+		if (ParsedTimerange->Parser->ParseWebVTT(InData, noOpts))
 		{
-			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
-			break;
-		}
+			FScopeLock lock2(&ParsedTimerangeLock);
+			ParsedTimeranges.Emplace(MoveTemp(ParsedTimerange));
+			ParsedTimeranges.Sort([](const TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe>& a, const TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe>& b){ return a->AbsoluteStartTime < b->AbsoluteStartTime;});
 
-		// An empty cue?
-		if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vtte)
-		{
-			if (bInsideCue)
-			{
-				Subtitles.Emplace(MoveTemp(Sub));
-			}
-			bInsideCue = true;
-			// This must be the only entry, so we stop parsing now.
-			// If there are additional boxes this is an authoring error we ignore.
-			break;
+			// A change in parsed time ranges requires an immediate re-evaluation.
+			NextEvaluationAt = FTimespan::MinValue();
 		}
-		// An additional text box (a comment)?
-		else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vtta)
+		else
 		{
-			if (bInsideCue)
-			{
-				Subtitles.Emplace(MoveTemp(Sub));
-			}
-			bInsideCue = true;
-			Sub.bIsAdditionalCue = true;
-			RETURN_IF_ERROR(r.ReadString(Sub.Text, BoxLen - 8));
+			UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WebVTT document, ignoring."));
+			return;
 		}
-		// A cue?
-		else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vttc)
+	}
+	else
+	{
+		#define RETURN_IF_ERROR(expr)																\
+			if (!expr)																				\
+			{																						\
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));	\
+				return;																				\
+			}
+
+		ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4 r(InData);
+
+		struct FSubtitleEntry
 		{
-			if (bInsideCue)
-			{
-				Subtitles.Emplace(MoveTemp(Sub));
-			}
-			bInsideCue = true;
-		}
-		else if (bInsideCue)
+			FString Text;
+			TOptional<int32> SourceID;
+			TOptional<FString> CurrentTime;
+			TOptional<FString> ID;
+			TOptional<FString> Settings;
+			bool bIsAdditionalCue = false;
+		};
+
+		// List of collected subtitles.
+		TArray<FSubtitleEntry> Subtitles;
+		// The currently worked-on subtitle.
+		FSubtitleEntry Sub;
+
+		bool bInsideCue = false;
+		while(r.GetNumBytesRemaining() > 0)
 		{
-			// Cue source ID?
-			if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vsid)
+			uint32 BoxLen, BoxType;
+			if (!r.Read(BoxLen) || !r.Read(BoxType))
 			{
-				int32 source_ID;
-				RETURN_IF_ERROR(r.Read(source_ID));
-				Sub.SourceID = source_ID;
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
+				break;
 			}
-			// Cue time?
-			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_ctim)
+			if (BoxLen < 8 || (int32)(BoxLen-8 )> r.GetNumBytesRemaining())
 			{
-				FString s;
-				RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
-				Sub.CurrentTime = s;
+				UE_LOG(LogElectraSubtitles, Error, TEXT("Bad WVTT text sample box, ignoring."));
+				break;
 			}
-			// ID?
-			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_iden)
+
+			// An empty cue?
+			if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vtte)
 			{
-				FString s;
-				RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
-				Sub.ID = s;
+				if (bInsideCue)
+				{
+					Subtitles.Emplace(MoveTemp(Sub));
+				}
+				bInsideCue = true;
+				// This must be the only entry, so we stop parsing now.
+				// If there are additional boxes this is an authoring error we ignore.
+				break;
 			}
-			// Settings?
-			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_sttg)
+			// An additional text box (a comment)?
+			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vtta)
 			{
-				FString s;
-				RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
-				Sub.Settings = s;
-			}
-			// Payload?
-			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_payl)
-			{
+				if (bInsideCue)
+				{
+					Subtitles.Emplace(MoveTemp(Sub));
+				}
+				bInsideCue = true;
+				Sub.bIsAdditionalCue = true;
 				RETURN_IF_ERROR(r.ReadString(Sub.Text, BoxLen - 8));
+			}
+			// A cue?
+			else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vttc)
+			{
+				if (bInsideCue)
+				{
+					Subtitles.Emplace(MoveTemp(Sub));
+				}
+				bInsideCue = true;
+			}
+			else if (bInsideCue)
+			{
+				// Cue source ID?
+				if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_vsid)
+				{
+					int32 source_ID;
+					RETURN_IF_ERROR(r.Read(source_ID));
+					Sub.SourceID = source_ID;
+				}
+				// Cue time?
+				else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_ctim)
+				{
+					FString s;
+					RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
+					Sub.CurrentTime = s;
+				}
+				// ID?
+				else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_iden)
+				{
+					FString s;
+					RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
+					Sub.ID = s;
+				}
+				// Settings?
+				else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_sttg)
+				{
+					FString s;
+					RETURN_IF_ERROR(r.ReadString(s, BoxLen - 8));
+					Sub.Settings = s;
+				}
+				// Payload?
+				else if (BoxType == ElectraSubtitleDecoderWVTTUtils::FDataReaderMP4::BoxType_payl)
+				{
+					RETURN_IF_ERROR(r.ReadString(Sub.Text, BoxLen - 8));
+					// Strip any trailing newlines. They should not have been added by the muxing tool.
+					while(!Sub.Text.IsEmpty() && (Sub.Text[Sub.Text.Len()-1] == TCHAR('\n') || Sub.Text[Sub.Text.Len()-1] == TCHAR('\r')))
+					{
+						Sub.Text.LeftChopInline(1);
+					}
+				}
+				// Something else.
+				else if (!r.ReadBytes(nullptr, BoxLen - 8))
+				{
+					break;
+				}
 			}
 			// Something else.
 			else if (!r.ReadBytes(nullptr, BoxLen - 8))
@@ -429,40 +519,35 @@ void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& I
 				break;
 			}
 		}
-		// Something else.
-		else if (!r.ReadBytes(nullptr, BoxLen - 8))
+		// At the end of the data add the currently worked on cue, if there is one.
+		if (bInsideCue)
 		{
-			break;
+			Subtitles.Emplace(MoveTemp(Sub));
 		}
-	}
-	// At the end of the data add the currently worked on cue, if there is one.
-	if (bInsideCue)
-	{
-		Subtitles.Emplace(MoveTemp(Sub));
-	}
 
-	for(auto &Cue : Subtitles)
-	{
-		if (!Cue.bIsAdditionalCue)
+		for(auto &Cue : Subtitles)
 		{
-			TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe>();
-			Out->SetTimestamp(InAbsoluteTimestamp);
-			Out->SetDuration(InDuration);
-			// This decoder returns plain text only. Remove all formatting tags.
-			Out->SetText(RemoveAllTags(Cue.Text));
-			if (Cue.ID.IsSet())
+			if (!Cue.bIsAdditionalCue)
 			{
-				Out->SetID(Cue.ID.GetValue());
+				TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe>();
+				Out->SetTimestamp(InAbsoluteTimestamp);
+				Out->SetDuration(InDuration);
+				// This decoder returns plain text only. Remove all formatting tags.
+				Out->SetText(ElectraWebVTTParser::IWebVTTParser::ProcessCueTextForType(Cue.Text, ElectraWebVTTParser::IWebVTTParser::EWebVTTType::Subtitle));
+				if (Cue.ID.IsSet())
+				{
+					Out->SetID(Cue.ID.GetValue(), false);
+				}
+				else
+				{
+					Out->SetID(FString::Printf(TEXT("<%u>"), ++NextID), true);
+				}
+				ParsedSubtitleDelegate.Broadcast(Out);
 			}
-			else
-			{
-				Out->SetID(FString(TEXT("<")) + LexToString(++NextID) + FString(TEXT(">")));
-			}
-			ParsedSubtitleDelegate.Broadcast(Out);
 		}
-	}
 
-	#undef RETURN_IF_ERROR
+		#undef RETURN_IF_ERROR
+	}
 }
 
 void FElectraSubtitleDecoderWVTT::SignalStreamedSubtitleEOD()
@@ -471,6 +556,11 @@ void FElectraSubtitleDecoderWVTT::SignalStreamedSubtitleEOD()
 
 void FElectraSubtitleDecoderWVTT::Flush()
 {
+	FScopeLock lock(&ParsedTimerangeLock);
+	NextEvaluationAt = FTimespan::MinValue();
+	LastSentSubtitle.Reset();
+	LastPlaybackUpdateAbsPos.SetToInvalid();
+	SendEmptySubtitleAt = FTimespan::MinValue();
 }
 
 void FElectraSubtitleDecoderWVTT::Start()
@@ -483,46 +573,124 @@ void FElectraSubtitleDecoderWVTT::Stop()
 
 void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InAbsolutePosition, Electra::FTimeValue InLocalPosition)
 {
-}
-
-
-
-FString FElectraSubtitleDecoderWVTT::RemoveAllTags(const FString& InString)
-{
-	/*
-		For simplicity we do not attempt to parse the tags.
-		Instead we remove everything enclosed in a '<' '>' pair, including the less and greater characters themselves.
-		We also do not check for balanced <>. A sequence like <<x> will also be removed entirely.
-
-		See: https://developer.mozilla.org/en-US/docs/Web/API/WebVTT_API
-	*/
-	FString Result;
-	const TCHAR * const TagStart = TEXT("<");
-	const TCHAR * const TagEnd = TEXT(">");
-	int32 CurrentPos = 0;
-
-	while(CurrentPos < InString.Len())
+	ParsedTimerangeLock.Lock();
+	TArray<TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe>> TimeRanges;
+	for(int32 i=0; i<ParsedTimeranges.Num(); ++i)
 	{
-		// Find the next opening tag
-		int32 ltPos = InString.Find(TagStart, ESearchCase::CaseSensitive, ESearchDir::FromStart, CurrentPos);
-		int32 gtPos = INDEX_NONE;
-		if (ltPos != INDEX_NONE)
+		if (InAbsolutePosition > ParsedTimeranges[i]->AbsoluteStartTime + ParsedTimeranges[i]->Duration && 
+			InAbsolutePosition.GetSequenceIndex() >= ParsedTimeranges[i]->AbsoluteStartTime.GetSequenceIndex())
 		{
-			// Find tag close char. If there is none, we do not remove the opening character.
-			gtPos = InString.Find(TagEnd, ESearchCase::CaseSensitive, ESearchDir::FromStart, ltPos);
-			ltPos = gtPos == INDEX_NONE ? gtPos : ltPos;
+			ParsedTimeranges.RemoveAt(i);
+			--i;
 		}
-		Result += InString.Mid(CurrentPos, ltPos == INDEX_NONE ? MAX_int32 : ltPos - CurrentPos);
-		CurrentPos = gtPos != INDEX_NONE ? gtPos+1 : ltPos == INDEX_NONE ? MAX_int32 : ltPos+1;
+		else
+		{
+			TimeRanges.Emplace(ParsedTimeranges[i]);
+		}
 	}
 
-	// Replace common XML entities.
-	Result.ReplaceInline(TEXT("&lt;"),   TEXT("<"),  ESearchCase::CaseSensitive);
-	Result.ReplaceInline(TEXT("&gt;"),   TEXT(">"),  ESearchCase::CaseSensitive);
-	Result.ReplaceInline(TEXT("&nbsp;"), TEXT(" "),  ESearchCase::CaseSensitive);
-	Result.ReplaceInline(TEXT("&amp;"),  TEXT("&"),  ESearchCase::CaseSensitive);
-	Result.ReplaceInline(TEXT("&quot;"), TEXT("\""), ESearchCase::CaseSensitive);
+	// Check if the sequence index has changed due to a seek or loop.
+	// Typically we get a Flush() followed with another call here that is still prior to the loop point
+	// which results in locking the current position to the end of the looping range since we are only
+	// checking in the forward play direction.
+	// When the loop actually happens we need to reset so we start at the beginning.
+	if (!LastPlaybackUpdateAbsPos.IsValid() || LastPlaybackUpdateAbsPos.GetSequenceIndex() != InAbsolutePosition.GetSequenceIndex())
+	{
+		NextEvaluationAt = FTimespan::MinValue();
+		SendEmptySubtitleAt = FTimespan::MinValue();
+		for(int32 i=0; i<ParsedTimeranges.Num(); ++i)
+		{
+			ParsedTimeranges[i]->CurrentCueIterator.Reset();
+		}
+	}
+	LastPlaybackUpdateAbsPos = InAbsolutePosition;
 
-	return Result;
+	FTimespan NextEval = NextEvaluationAt;
+	bool bWasForcedEval = NextEvaluationAt == FTimespan::MinValue();
+	ParsedTimerangeLock.Unlock();
+
+	if (InAbsolutePosition.GetAsTimespan() < NextEval)
+	{
+		return;
+	}
+
+	// Get the current cues
+	TArray<TUniquePtr<ElectraWebVTTParser::IWebVTTParser::ICue>> Cues;
+	FTimespan ChangesAt;
+	NextEval = FTimespan::MaxValue();
+	for(int32 i=0; i<TimeRanges.Num(); ++i)
+	{
+		TimeRanges[i]->Parser->GetCuesAtTime(Cues, ChangesAt, TimeRanges[i]->CurrentCueIterator, InAbsolutePosition.GetAsTimespan());
+		NextEval = FMath::Min(NextEval, ChangesAt);
+	}
+	ParsedTimerangeLock.Lock();
+	NextEvaluationAt = NextEval;
+	ParsedTimerangeLock.Unlock();
+	if (Cues.Num())
+	{
+		FString CombinedPlainText;
+		FTimespan CueStartTime = FTimespan::MaxValue();
+		FTimespan CueEndTime = FTimespan::MaxValue();
+		for(int32 i=0; i<Cues.Num(); ++i)
+		{
+			CueStartTime = FMath::Min(CueStartTime, Cues[i]->GetStartTime());
+			CueEndTime = FMath::Min(CueEndTime, Cues[i]->GetEndTime());
+			if (i > 0)
+			{
+				CombinedPlainText.Append(TEXT("\n"));
+			}
+
+			CombinedPlainText.Append(ElectraWebVTTParser::IWebVTTParser::ProcessCueTextForType(Cues[i]->GetText(), ElectraWebVTTParser::IWebVTTParser::EWebVTTType::Subtitle));
+		}
+		// Get the cue ID only when there is a single cue. If we had to aggregate cues then there is no unique ID.
+		FString CueID = Cues.Num() == 1 ? Cues[0]->GetID() : FString();
+
+		TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe>();
+		Out->SetText(CombinedPlainText);
+		Electra::FTimeValue tv;
+		tv.SetFromTimespan(CueStartTime);
+		tv.SetSequenceIndex(InAbsolutePosition.GetSequenceIndex());
+		Out->SetTimestamp(tv);
+		Electra::FTimeValue dur;
+		dur.SetFromTimespan(CueEndTime - CueStartTime);
+		Out->SetDuration(dur);
+		Out->SetID(CueID.Len() ? CueID : FString::Printf(TEXT("<%u>"), ++NextID), CueID.IsEmpty());
+
+		// Do not send the same subtitle again. This happens when adding a new streamed subtitle had to invalidate the
+		// time at which we had to update.
+		if (bWasForcedEval && LastSentSubtitle.IsValid() && *LastSentSubtitle == *Out)
+		{
+			Out.Reset();
+		}
+		if (Out.IsValid())
+		{
+			ParsedSubtitleDelegate.Broadcast(Out);
+			LastSentSubtitle = Out;
+		}
+
+		if (bSendEmptySubtitleDuringGaps)
+		{
+			SendEmptySubtitleAt = CueEndTime;
+		}
+	}
+	else if (bSendEmptySubtitleDuringGaps && SendEmptySubtitleAt != FTimespan::MinValue())
+	{
+		TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe>();
+		Electra::FTimeValue tv;
+		tv.SetFromTimespan(SendEmptySubtitleAt);
+		tv.SetSequenceIndex(InAbsolutePosition.GetSequenceIndex());
+		Out->SetTimestamp(tv);
+		FTimespan d(NextEval - SendEmptySubtitleAt);
+		if (d < FTimespan::Zero() || d.GetTicks() > ETimespan::TicksPerSecond)
+		{
+			d = FTimespan(ETimespan::TicksPerSecond);
+		}
+		Electra::FTimeValue dur;
+		dur.SetFromTimespan(d);
+		Out->SetDuration(dur);
+		Out->SetID(FString::Printf(TEXT("<%u>"), ++NextID), true);
+		ParsedSubtitleDelegate.Broadcast(Out);
+
+		SendEmptySubtitleAt = FTimespan::MinValue();
+	}
 }
-

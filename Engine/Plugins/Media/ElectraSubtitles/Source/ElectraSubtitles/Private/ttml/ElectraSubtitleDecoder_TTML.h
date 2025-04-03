@@ -70,6 +70,7 @@ private:
 	FCriticalSection AccessLock;
 	TArray<FTimelineHandlers> TimelineHandlers;
 	FSideloadedSubtitleHandler SideloadedHandler;
+	Electra::FTimeValue LastPlaybackUpdateAbsPos;
 
 	int32				Width = 0;
 	int32				Height = 0;

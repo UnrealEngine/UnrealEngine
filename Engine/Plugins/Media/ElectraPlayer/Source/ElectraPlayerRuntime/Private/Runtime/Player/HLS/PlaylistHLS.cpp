@@ -142,7 +142,7 @@ private:
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 	TSharedPtr<FTimelineMediaAsset, ESPMode::ThreadSafe> TimelineMediaAsset;
 	IManifest::IPlayPeriod::EReadyState CurrentReadyState = IManifest::IPlayPeriod::EReadyState::NotLoaded;
-	TOptional<FStreamSelectionAttributes> StreamSelectionAttributes[4];
+	FStreamSelectionAttributes StreamSelectionAttributes[4];
 	FSelectedTrackStream SelectedTrackStream[4];
 };
 
@@ -796,7 +796,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 					tm.VideoVariantBaseIDs.Emplace(vvIt.ID);
 				}
 				tm.Rendition = rg->Renditions[i];
-				tm.Meta.ID = rg->Renditions[i].StableRenditionId;
+				tm.Meta.ID = FString::Printf(TEXT("sub:%s:%s"), *SubtitleGroups[0], *rg->Renditions[i].Name);
 				tm.Meta.Label = rg->Renditions[i].Name;
 				tm.Meta.LanguageTagRFC5646 = rg->Renditions[i].LanguageRFC5646;
 				tm.Meta.Kind = TEXT("subtitles");
@@ -2485,14 +2485,18 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 		}
 		else if (nStreamTypeIdx == 2 && Pwy->SubtitleTracks.Num())
 		{
-		// Not setting up subtitle tracks for now as we have no WebVTT parser.
-			//Tracks = &Pwy->SubtitleTracks;
+			// Subtitle tracks are not selected by default.
+			// If there is no explicit selection asked for we ignore them.
+			if (StreamSelectionAttributes[nStreamTypeIdx].IsSet())
+			{
+				Tracks = &Pwy->SubtitleTracks;
+			}
 		}
 
 		int32 SelectedTrackIndex = 0;
-		if (Tracks && StreamSelectionAttributes[nStreamTypeIdx].IsSet() && StreamSelectionAttributes[nStreamTypeIdx].GetValue().IsSet())
+		if (Tracks && StreamSelectionAttributes[nStreamTypeIdx].IsSet())
 		{
-			const FStreamSelectionAttributes& Sel(StreamSelectionAttributes[nStreamTypeIdx].GetValue());
+			const FStreamSelectionAttributes& Sel(StreamSelectionAttributes[nStreamTypeIdx]);
 
 			// Is this a hard choice?
 			if (Sel.OverrideIndex.IsSet() && Sel.OverrideIndex.GetValue() < Tracks->Num())

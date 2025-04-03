@@ -11,7 +11,7 @@ namespace Electra
 namespace SubtitleOptionKeys
 {
 	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
-	static const FName SideloadedID(TEXT("SideloadedID"));
+	static const FName SourceID(TEXT("source_id"));
 	static const FName Width(TEXT("width"));
 	static const FName Height(TEXT("height"));
 	static const FName OffsetX(TEXT("offset_x"));
@@ -144,13 +144,21 @@ public:
 	virtual void AUdataClearEOD() override;
 	virtual void AUdataFlushEverything() override;
 
+	void SetIsSideloaded(bool bInIsSideloaded)
+	{
+		CurrentConfig.bIsSideloaded = bInIsSideloaded;
+	}
+	void SetSourceID(const FString& InID)
+	{
+		CurrentConfig.SourceID = InID;
+	}
 	void SetCSD(const TArray<uint8> InRawCSD)
 	{
-		RawCSD = InRawCSD;
+		CurrentConfig.RawCSD = InRawCSD;
 	}
 	void SetCodecInfo(const FStreamCodecInformation& InCodecInfo)
 	{
-		CodecInfo = InCodecInfo;
+		CurrentConfig.CodecInfo = InCodecInfo;
 	}
 
 	bool ResetForTrackChange(FAccessUnit* AccessUnit);
@@ -162,13 +170,27 @@ private:
 	TSharedPtr<IElectraSubtitleDecoder, ESPMode::ThreadSafe> PluginDecoder;
 	FParamDict PluginDecoderOptions;
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
-	TArray<uint8> RawCSD;
-	FStreamCodecInformation CodecInfo;
 	FTimeValue DeliveryOffset;
 	FDelegateHandle ReceiveDelegateHandle;
 	FDecodedSubtitleReceivedDelegate SubtitleReceiverDelegate;
 	FDecodedSubtitleFlushDelegate SubtitleFlushDelegate;
 	bool bIsStarted = false;
+
+	struct FCurrentConfig
+	{
+		FStreamCodecInformation CodecInfo;
+		TArray<uint8> RawCSD;
+		FString SourceID;
+		bool bIsSideloaded = false;
+		void Reset()
+		{
+			CodecInfo.Clear();
+			RawCSD.Empty();
+			SourceID.Empty();
+			bIsSideloaded = false;
+		}
+	};
+	FCurrentConfig CurrentConfig;
 };
 
 bool ISubtitleDecoder::IsSupported(const FString& MimeType, const FString& Codec)
@@ -195,6 +217,8 @@ ISubtitleDecoder* ISubtitleDecoder::Create(FAccessUnit* AccessUnit)
 		if (PluginDecoder.IsValid())
 		{
 			FSubtitleDecoder* Decoder = new FSubtitleDecoder(MoveTemp(PluginDecoder));
+			Decoder->SetIsSideloaded(AccessUnit->bIsSideloaded);
+			Decoder->SetSourceID(AccessUnit->BufferSourceInfo.IsValid() ? AccessUnit->BufferSourceInfo->PeriodAdaptationSetID : FString());
 			Decoder->SetCSD(AccessUnit->AUCodecData->RawCSD);
 			Decoder->SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
 			return Decoder;
@@ -239,12 +263,12 @@ void FSubtitleDecoder::Open(const FParamDict& Options)
 	{
 		PluginDecoderOptions = Options;
 		FParamDict Addtl(Options);
-		Addtl.Set(SubtitleOptionKeys::Width, FVariantValue((int64) CodecInfo.GetResolution().Width));
-		Addtl.Set(SubtitleOptionKeys::Height, FVariantValue((int64) CodecInfo.GetResolution().Height));
-		Addtl.Set(SubtitleOptionKeys::OffsetX, FVariantValue((int64) CodecInfo.GetTranslation().GetX()));
-		Addtl.Set(SubtitleOptionKeys::OffsetY, FVariantValue((int64) CodecInfo.GetTranslation().GetY()));
-		Addtl.Set(SubtitleOptionKeys::Timescale, FVariantValue((int64) CodecInfo.GetFrameRate().GetDenominator()));
-		if (PluginDecoder->InitializeStreamWithCSD(RawCSD, Addtl))
+		Addtl.Set(SubtitleOptionKeys::Width, FVariantValue((int64) CurrentConfig.CodecInfo.GetResolution().Width));
+		Addtl.Set(SubtitleOptionKeys::Height, FVariantValue((int64) CurrentConfig.CodecInfo.GetResolution().Height));
+		Addtl.Set(SubtitleOptionKeys::OffsetX, FVariantValue((int64) CurrentConfig.CodecInfo.GetTranslation().GetX()));
+		Addtl.Set(SubtitleOptionKeys::OffsetY, FVariantValue((int64) CurrentConfig.CodecInfo.GetTranslation().GetY()));
+		Addtl.Set(SubtitleOptionKeys::Timescale, FVariantValue((int64) CurrentConfig.CodecInfo.GetFrameRate().GetDenominator()));
+		if (PluginDecoder->InitializeStreamWithCSD(CurrentConfig.RawCSD, Addtl))
 		{
 			DeliveryOffset = PluginDecoder->GetStreamedDeliveryTimeOffset();
 			ReceiveDelegateHandle = PluginDecoder->GetParsedSubtitleReceiveDelegate().AddRaw(this, &FSubtitleDecoder::OnDecodedSubtitleReceived);
@@ -269,8 +293,7 @@ void FSubtitleDecoder::Close()
 		ReceiveDelegateHandle.Reset();
 	}
 	PluginDecoder.Reset();
-	RawCSD.Empty();
-	CodecInfo.Clear();
+	CurrentConfig.Reset();
 }
 
 void FSubtitleDecoder::Start()
@@ -317,7 +340,14 @@ ISubtitleDecoder::FDecodedSubtitleFlushDelegate& FSubtitleDecoder::GetDecodedSub
 
 void FSubtitleDecoder::OnDecodedSubtitleReceived(ISubtitleDecoderOutputPtr DecodedSubtitle)
 {
-	SubtitleReceiverDelegate.ExecuteIfBound(DecodedSubtitle);
+	if (DecodedSubtitle.IsValid())
+	{
+	/*
+		FDecoderTimeStamp ts = DecodedSubtitle->GetTime();
+		DecodedSubtitle->SetTime(ts);
+	*/
+		SubtitleReceiverDelegate.ExecuteIfBound(DecodedSubtitle);
+	}
 }
 
 
@@ -325,16 +355,52 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 {
 	bool bWasStarted = bIsStarted;
 	Stop();
+	if (PluginDecoder.IsValid())
+	{
+		PluginDecoder->Flush();
+	}
 	SubtitleFlushDelegate.ExecuteIfBound();
-	Close();
+
+	// Do we need to close and create a new decoder?
 	if (AccessUnit && AccessUnit->AUCodecData.IsValid())
 	{
-		PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetCodecSpecifierRFC6381());
-		if (PluginDecoder.IsValid())
+		FString NewSourceID(AccessUnit->BufferSourceInfo.IsValid() ? AccessUnit->BufferSourceInfo->PeriodAdaptationSetID : FString());
+		if (CurrentConfig.SourceID != NewSourceID ||
+			CurrentConfig.bIsSideloaded != AccessUnit->bIsSideloaded ||
+			CurrentConfig.RawCSD != AccessUnit->AUCodecData->RawCSD ||
+			!CurrentConfig.CodecInfo.Equals(AccessUnit->AUCodecData->ParsedInfo))
 		{
-			SetCSD(AccessUnit->AUCodecData->RawCSD);
-			SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
-			Open(PluginDecoderOptions);
+			Close();
+			if (AccessUnit && AccessUnit->AUCodecData.IsValid())
+			{
+				// For sideloaded data prefer to create the decoder via the Mime type. This allows the decoder to
+				// know that the data is there all at once and it needs to handle it in a non-streaming fashion.
+				if (AccessUnit->bIsSideloaded)
+				{
+					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetMimeType());
+				}
+				if (!PluginDecoder.IsValid())
+				{
+					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetCodecSpecifierRFC6381());
+				}
+				if (PluginDecoder.IsValid())
+				{
+					SetIsSideloaded(AccessUnit->bIsSideloaded);
+					SetSourceID(NewSourceID);
+					SetCSD(AccessUnit->AUCodecData->RawCSD);
+					SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
+					Open(PluginDecoderOptions);
+					if (bWasStarted)
+					{
+						Start();
+					}
+					return true;
+				}
+			}
+		}
+		else
+		{
+			// No change needed.
 			if (bWasStarted)
 			{
 				Start();
@@ -359,12 +425,12 @@ void FSubtitleDecoder::AUdataPushAU(FAccessUnit* AccessUnit)
 					return;
 				}
 			}
-			FParamDict Addtl;
-			// For sideloaded subtitles we pass an ID to the plugin via the additional options. This allows the plugin to identify
+			// Set the period and adaptation set ID in the additional options. This allows the plugin to identify
 			// whether or not it has already parsed this data before (when seeking for instance).
-			if (AccessUnit->bIsSideloaded && AccessUnit->BufferSourceInfo.IsValid())
+			FParamDict Addtl;
+			if (AccessUnit->BufferSourceInfo.IsValid())
 			{
-				Addtl.Set(SubtitleOptionKeys::SideloadedID, FVariantValue(AccessUnit->BufferSourceInfo->PeriodAdaptationSetID));
+				Addtl.Set(SubtitleOptionKeys::SourceID, FVariantValue(AccessUnit->BufferSourceInfo->PeriodAdaptationSetID));
 			}
 			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), AccessUnit->PTS, AccessUnit->Duration, Addtl);
 		}

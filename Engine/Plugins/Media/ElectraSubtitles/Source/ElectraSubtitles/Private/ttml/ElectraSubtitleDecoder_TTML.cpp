@@ -111,7 +111,7 @@ private:
 namespace ElectraSubtitleDecoderTTMLOptions
 {
 	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
-	static const FName SideloadedID(TEXT("SideloadedID"));
+	static const FName SourceID(TEXT("source_id"));
 	static const FName PTO(TEXT("PTO"));
 	static const FName Width(TEXT("width"));
 	static const FName Height(TEXT("height"));
@@ -169,7 +169,7 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 	ClearLastError();
 
 	TSharedPtr<ElectraTTMLParser::ITTMLSubtitleHandler, ESPMode::ThreadSafe> SubtitleHandler;
-	FString SideloadedID;
+	FString SourceID;
 	if (DocumentType == EDocumentType::TTMLXML)
 	{
 		// There can be only a single document active.
@@ -179,8 +179,8 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 
 		// For sideloaded data we try to get a unique ID we can use to check if we are still operating on the
 		// same data. If we are we do not need to parse the entire document again.
-		SideloadedID = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::SideloadedID).SafeGetFString();
-		if (SideloadedHandler.ContentID.Equals(SideloadedID) && SideloadedHandler.Handler.IsValid())
+		SourceID = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::SourceID).SafeGetFString();
+		if (SideloadedHandler.ContentID.Equals(SourceID) && SideloadedHandler.Handler.IsValid())
 		{
 			SubtitleHandler = SideloadedHandler.Handler;
 
@@ -218,7 +218,7 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 				if (DocumentType == EDocumentType::TTMLXML)
 				{
 					SideloadedHandler.Handler = SubtitleHandler;
-					SideloadedHandler.ContentID = SideloadedID;
+					SideloadedHandler.ContentID = SourceID;
 				}
 
 				FScopeLock Lock(&AccessLock);
@@ -260,6 +260,7 @@ void FElectraSubtitleDecoderTTML::Flush()
 
 	FScopeLock Lock(&AccessLock);
 	TimelineHandlers.Empty();
+	LastPlaybackUpdateAbsPos.SetToInvalid();
 }
 
 void FElectraSubtitleDecoderTTML::Start()
@@ -273,6 +274,21 @@ void FElectraSubtitleDecoderTTML::Stop()
 void FElectraSubtitleDecoderTTML::UpdatePlaybackPosition(Electra::FTimeValue InAbsolutePosition, Electra::FTimeValue InLocalPosition)
 {
 	TArray<FTimelineHandlers> ActiveTimelineHandlers;
+
+	// Check if the sequence index has changed due to a seek or loop.
+	// Typically we get a Flush() followed with another call here that is still prior to the loop point
+	// which results in locking the current position to the end of the looping range since we are only
+	// checking in the forward play direction.
+	// When the loop actually happens we need to reset so we start at the beginning.
+	if (!LastPlaybackUpdateAbsPos.IsValid() || LastPlaybackUpdateAbsPos.GetSequenceIndex() != InAbsolutePosition.GetSequenceIndex())
+	{
+		if (SideloadedHandler.Handler.IsValid())
+		{
+			SideloadedHandler.Handler->ClearActiveRange();
+		}
+	}
+	LastPlaybackUpdateAbsPos = InAbsolutePosition;
+
 
 	// When streaming each access unit contains (or is supposed to contain) a complete TTML document.
 	// The start and end times in the document are not adjusted for the segment duration. This means
@@ -340,6 +356,8 @@ void FElectraSubtitleDecoderTTML::UpdatePlaybackPosition(Electra::FTimeValue InA
 				{
 					LastActiveTime = Active.AbsoluteTimeRange.End;
 				}
+				FirstActiveTime.SetSequenceIndex(InAbsolutePosition.GetSequenceIndex());
+				LastActiveTime.SetSequenceIndex(InAbsolutePosition.GetSequenceIndex());
 
 				TSharedPtr<FSubtitleDecoderOutputTTML, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputTTML, ESPMode::ThreadSafe>();
 				Out->SetText(Text);

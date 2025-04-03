@@ -760,14 +760,8 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 			{
 				FScopeLock ProbeBufferLock(ReadBuffer.GetLock());
 				const uint8* MediaDataPtr = ReadBuffer.GetLinearReadData();
-				if (ReadBuffer.GetLinearReadSize() >= kNumProbeBytesNeeded)
-				{
-					FMemory::Memcpy(ProbeBytes, ReadBuffer.GetLinearReadData(), kNumProbeBytesNeeded);
-				}
-				else
-				{
-					bContinue = false;
-				}
+				int32 NumProbeBytes = Utils::Min((int32) ReadBuffer.GetLinearReadSize(), (int32)kNumProbeBytesNeeded);
+				FMemory::Memcpy(ProbeBytes, ReadBuffer.GetLinearReadData(), NumProbeBytes);
 			}
 		}
 
@@ -802,6 +796,13 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 				ID3HeaderSize = (int32) (10U + (ProbeBytes[6] << 21U) + (ProbeBytes[7] << 14U) + (ProbeBytes[8] << 7U) + ProbeBytes[9]);
 				ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ID3_Raw;
 			}
+			// Raw WebVTT file ? (starts with "WEBVTT" or BOM+"WEBVTT")
+			// Could also be any even empty file as long as the init segment indicates WebVTT
+			else if (IsWebVTTHeader(ProbeBytes, 9) ||
+				(InitSegmentData.IsType<TSharedPtrTS<const TArray<uint8>>>() && IsWebVTTHeader(InitSegmentData.Get<TSharedPtrTS<const TArray<uint8>>>()->GetData(), InitSegmentData.Get<TSharedPtrTS<const TArray<uint8>>>()->Num())))
+			{
+				ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::WebVTT_Raw;
+			}
 			// ISO/IEC 13818-1 ?
 			else if (ProbeBytes[0] == 0x47)
 			{
@@ -823,6 +824,10 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 			else if (ContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::ID3_Raw)
 			{
 				SegmentHandleResult = HandleID3RawMedia(Request, ID3HeaderSize);
+			}
+			else if (ContainerFormat == FStreamSegmentRequestCommon::EContainerFormat::WebVTT_Raw)
+			{
+				SegmentHandleResult = HandleRawSubtitleMedia(Request);
 			}
 			else
 			{
@@ -922,7 +927,6 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		return true;
 	}
 
-	FStreamSegmentRequestCommon::EContainerFormat ContainerFormat = InRequest->ExpectedContainerFormat;
 	// Otherwise, check with the entity cache if we already have it from earlier.
 	TSharedPtrTS<IPlayerEntityCache> EntityCache = PlayerSessionService ? PlayerSessionService->GetEntityCache() : nullptr;
 	if (EntityCache.IsValid())
@@ -933,25 +937,23 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			if (CachedItem.Parsed14496_12Data.IsValid())
 			{
 				InitSegmentData.Emplace<TSharedPtrTS<const IParserISO14496_12>>(CachedItem.Parsed14496_12Data);
-				ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
 				DownloadStats.bWasSuccessful = true;
 			}
 			else if (CachedItem.ParsedMatroskaData.IsValid())
 			{
 				InitSegmentData.Emplace<TSharedPtrTS<const IParserMKV>>(CachedItem.ParsedMatroskaData);
-				ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM;
 				DownloadStats.bWasSuccessful = true;
 			}
 			else if (CachedItem.RawPayloadData.IsValid())
 			{
 				InitSegmentData.Emplace<TSharedPtrTS<const TArray<uint8>>>(CachedItem.RawPayloadData);
-				ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::ISO_13818_1;
 				DownloadStats.bWasSuccessful = true;
 			}
 			return true;
 		}
 	}
 
+	FStreamSegmentRequestCommon::EContainerFormat ContainerFormat = InRequest->ExpectedContainerFormat;
 	// Not cached yet, need to fetch.
 	CurrentConnectionInfo = HTTP::FConnectionInfo();
 	FGenericDataReader StaticSegmentDataReader;
@@ -998,7 +1000,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			return false;
 		}
 		// We need to have some amount of data that this could even be an init segment of sorts.
-		if (ResponseBuffer->Num() < 64)
+		if (ResponseBuffer->Num() < 6)
 		{
 			// Not enough data
 			SetError(FString::Printf(TEXT("Init segment too small to contain relevant data")), INTERNAL_SEG_ERROR_INIT_SEGMENT_TOO_SHORT);
@@ -1069,30 +1071,37 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 
 		// What format did we get?
 		const uint8* InitDataPtr = ResponseBuffer->GetLinearReadData();
+		int64 InitDataSize = ResponseBuffer->GetLinearReadSize();
 		auto GetUINT32BE = [](const uint8* InData) -> uint32
 		{
 			return (static_cast<uint32>(InData[0]) << 24) | (static_cast<uint32>(InData[1]) << 16) | (static_cast<uint32>(InData[2]) << 8) | static_cast<uint32>(InData[3]);
 		};
 		// ISO/IEC 14496-12 ?
-		const uint32 boxName = GetUINT32BE(InitDataPtr + 4);
+		const uint32 boxName = InitDataSize >= 8 ? GetUINT32BE(InitDataPtr + 4) : 0;
 		if (boxName == UtilsMP4::Make4CC('f','t','y','p') || boxName == UtilsMP4::Make4CC('f','r','e','e') || boxName == UtilsMP4::Make4CC('s','k','i','p')
 			|| boxName == UtilsMP4::Make4CC('p','d','i','n') || boxName == UtilsMP4::Make4CC('u','d','t','a'))
 		{
 			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
-			ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
+			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
 		}
 		// Matroska / WebM ?
 		else if (GetUINT32BE(InitDataPtr) == 0x1a45dfa3)
 		{
 			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
-			ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM;
+			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::Matroska_WebM;
 		}
 		// ISO/IEC 13818-1 ?
 		else if (*InitDataPtr == 0x47)
 		{
 			check((ResponseBuffer->GetLinearReadSize() % 188) == 0);
 			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
-			ContainerFormat =  FStreamSegmentRequestCommon::EContainerFormat::ISO_13818_1;
+			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_13818_1;
+		}
+		// Raw WebVTT? (starts with "WEBVTT" or BOM+"WEBVTT")
+		else if (IsWebVTTHeader(InitDataPtr, InitDataSize))
+		{
+			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
+			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::WebVTT_Raw;
 		}
 		else
 		{
@@ -1262,6 +1271,23 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			StreamSelector->ReportDownloadEnd(DownloadStats);
 			SetError(FString::Printf(TEXT("Track preparation of init segment \"%s\" failed"), *InitURLToUse.Url.URL), INTERNAL_SEG_ERROR_INIT_SEGMENT_PARSE_ERROR);
 			return false;
+		}
+		case FStreamSegmentRequestCommon::EContainerFormat::WebVTT_Raw:
+		{
+			TSharedPtrTS<TArray<uint8>> RawPacketBlob = MakeSharedTS<TArray<uint8>>(StaticSegmentDataReader.GetBufferBaseAddress(), StaticSegmentDataReader.GetTotalSize());
+			InitSegmentData.Emplace<TSharedPtrTS<const TArray<uint8>>>(RawPacketBlob);
+			// Add this to the entity cache in case it needs to be retrieved again.
+			if (EntityCache.IsValid())
+			{
+				IPlayerEntityCache::FCacheItem CacheItem;
+				CacheItem.URL = InitURLToUse.Url.URL;
+				CacheItem.Range = InitURLToUse.Range;
+				CacheItem.RawPayloadData = RawPacketBlob;
+				EntityCache->CacheEntity(CacheItem);
+			}
+			DownloadStats.bWasSuccessful = true;
+			StreamSelector->ReportDownloadEnd(DownloadStats);
+			return true;
 		}
 		default:
 		{
@@ -3100,7 +3126,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					if (!CurrentlyActiveTrackData->CSD.IsValid())
 					{
 						CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-						FStreamCodecInformation&ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
+						FStreamCodecInformation& ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
 
 						const int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
 						const int32 SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
@@ -3495,6 +3521,127 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	}
 
 	return EHandleResult::Finished;
+}
+
+FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCommon::FStreamHandler::HandleRawSubtitleMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest)
+{
+	// This is for subtitle segments only
+	if (InRequest->GetType() != EStreamType::Subtitle)
+	{
+		SetError(FString::Printf(TEXT("Raw subtitle streams are expected to be used for subtitles only")), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+		bHasErrored = true;
+		return EHandleResult::Failed;
+	}
+	// And also only for WebVTT at the moment
+	if (!InRequest->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)].GetCodecName().Equals(TEXT("wvtt"), ESearchCase::IgnoreCase))
+	{
+		SetError(FString::Printf(TEXT("Raw subtitle streams are currently supported fro WebVTT only")), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
+		bHasErrored = true;
+		return EHandleResult::Failed;
+	}
+
+	// Create a track map with one entry as track #0
+	TSortedMap<uint64, TSharedPtrTS<FActiveTrackData>> NewTrackDataMap;
+	TSharedPtrTS<FActiveTrackData> td = MakeSharedTS<FActiveTrackData>();
+	td->StreamType = EStreamType::Subtitle;
+	td->bNeedToRecalculateDurations = false;
+	check(InRequest->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)].IsValid());
+	td->BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>(*(InRequest->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)]));
+	td->BufferSourceInfo->PlaybackSequenceID = InRequest->GetPlaybackSequenceID();
+	NewTrackDataMap.Emplace(0, MoveTemp(td));
+	TrackDataMap = MoveTemp(NewTrackDataMap);
+	CurrentlyActiveTrackData = TrackDataMap[0];
+	SelectPrimaryTrackData(InRequest);
+
+	// Read the data, but at most 2 MiB
+	const int64 kMaxReadSize = 2 << 20;
+	bool bContinue = true;
+	while(!ReadBuffer.WaitUntilSizeAvailable(kMaxReadSize, 1000*20))
+	{
+		if (HasErrored() || HasReadBeenAborted())
+		{
+			bContinue = false;
+			break;
+		}
+	}
+	if (bContinue)
+	{
+		// Create CSD
+		if (!CurrentlyActiveTrackData->CSD.IsValid())
+		{
+			CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
+			FStreamCodecInformation& ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
+			ci.SetStreamType(EStreamType::Subtitle);
+			ci.SetMimeType(TEXT("text/vtt"));
+			ci.SetCodec(FStreamCodecInformation::ECodec::WebVTT);
+			ci.SetCodecSpecifierRFC6381(TEXT("wvtt"));
+		}
+
+		FTimeValue PTS;
+		PTS.SetFromHNS(InRequest->Segment.MediaLocalFirstAUTime);
+		FTimeValue EarliestPTS(PTS);
+		if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+		{
+			EarliestPTS = InRequest->FrameAccurateStartTime;
+		}
+		EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+		FTimeValue LatestPTS;
+		if (InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
+		{
+			LatestPTS.SetFromHNS(InRequest->Segment.MediaLocalLastAUTime);
+		}
+		else
+		{
+			LatestPTS.SetToPositiveInfinity();
+		}
+		LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
+		CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(InRequest->Segment.Duration, InRequest->Segment.Timescale);
+
+		// Check if there has been an init segment for this which we need to prepend to the data.
+		TArray<uint8> PrependData;
+		if (InitSegmentData.IsType<TSharedPtrTS<const TArray<uint8>>>())
+		{
+			TSharedPtrTS<const TArray<uint8>> InitData = InitSegmentData.Get<TSharedPtrTS<const TArray<uint8>>>();
+			if (InitData.IsValid() && InitData->Num())
+			{
+				PrependData = *InitData;
+			}
+		}
+
+		// Create the access unit.
+		FAccessUnit *AccessUnit = FAccessUnit::Create(Parameters.MemoryProvider);
+		AccessUnit->AUSize = ReadBuffer.GetLinearReadSize() + PrependData.Num();
+		AccessUnit->AUData = AccessUnit->AllocatePayloadBuffer(AccessUnit->AUSize);
+		if (PrependData.Num())
+		{
+			FMemory::Memcpy(AccessUnit->AUData, PrependData.GetData(), PrependData.Num());
+		}
+		FMemory::Memcpy(AdvancePointer(AccessUnit->AUData, PrependData.Num()), ReadBuffer.GetLinearReadData(), AccessUnit->AUSize - PrependData.Num());
+		AccessUnit->ESType = CurrentlyActiveTrackData->StreamType;
+		AccessUnit->PTS = PTS;
+		AccessUnit->PTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+		AccessUnit->DTS = AccessUnit->PTS;
+		AccessUnit->Duration = CurrentlyActiveTrackData->DefaultDurationFromCSD;
+		AccessUnit->EarliestPTS = EarliestPTS;
+		AccessUnit->LatestPTS = LatestPTS;
+		AccessUnit->bIsFirstInSequence = CurrentlyActiveTrackData->bIsFirstInSequence;
+		AccessUnit->bIsSyncSample = true;
+		AccessUnit->bIsDummyData = false;
+		AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
+		AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
+		AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
+
+		CurrentlyActiveTrackData->bIsFirstInSequence = false;
+		CurrentlyActiveTrackData->AddAccessUnit(AccessUnit);
+
+		CurrentlyActiveTrackData->DurationSuccessfullyRead = CurrentlyActiveTrackData->DefaultDurationFromCSD;
+
+		FAccessUnit::Release(AccessUnit);
+		AccessUnit = nullptr;
+	}
+	return HasReadBeenAborted() ? EHandleResult::Aborted :
+		   HasErrored() ? EHandleResult::Failed : EHandleResult::Finished;
 }
 
 void FStreamSegmentReaderCommon::FStreamHandler::InsertFillerData(TSharedPtrTS<FActiveTrackData> InActiveTrackData, TSharedPtrTS<FStreamSegmentRequestCommon> InRequest)
