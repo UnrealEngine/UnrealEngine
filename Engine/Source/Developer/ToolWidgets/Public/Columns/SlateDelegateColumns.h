@@ -58,3 +58,13 @@ struct FWidgetDoubleClickedColumn : public FEditorDataStorageColumn
 	GENERATED_BODY()
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClick;
 };
+
+/**
+ * Column that triggers a signal when the label is edited.
+ */
+USTRUCT(meta = (DisplayName = "On Label Edit"))
+struct FWidgetEnterEditModeColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	FSimpleDelegate OnEnterEditMode;
+};
