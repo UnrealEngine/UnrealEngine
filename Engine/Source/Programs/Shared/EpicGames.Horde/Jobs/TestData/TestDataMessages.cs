@@ -704,6 +704,11 @@ namespace EpicGames.Horde.Jobs.TestData
 		public string TestDataId { get; set; } = String.Empty;
 
 		/// <summary>
+		/// The list of tag ids associated with the test session
+		/// </summary>
+		public string[]? TagIds { get; set; }
+
+		/// <summary>
 		/// The commit id associated with the test session
 		/// </summary>
 		public CommitId BuildCommitId { get; set; } = CommitId.Empty;

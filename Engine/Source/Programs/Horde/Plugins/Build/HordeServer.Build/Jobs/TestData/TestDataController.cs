@@ -751,6 +751,7 @@ namespace HordeServer.Jobs.TestData
 					MetadataId = testData.Metadata.ToString(),
 					NameRef = testData.NameRef.ToString(),
 					TestDataId = testData.TestDataId.ToString(),
+					TagIds = testData.Tags?.Select(t => t.ToString()).ToArray(),
 					Outcome = testData.Outcome,
 					PhasesTotalCount = testData.PhasesTotalCount,
 					PhasesSucceededCount = testData.PhasesSucceededCount,
