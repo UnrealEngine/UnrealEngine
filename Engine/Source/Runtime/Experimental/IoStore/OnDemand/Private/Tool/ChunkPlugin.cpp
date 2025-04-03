@@ -247,6 +247,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	const FString IntermediateFolder	= FString(Context.Get<FStringView>(TEXT("-IntermediateFolder"), FString()));
 	FString SettingsFile				= FString(Context.Get<FStringView>(TEXT("-SettingsFile"), FString()));
 	FString OutputStatsJson				= FString(Context.Get<FStringView>(TEXT("-OutputStatsJson"), FString()));
+	const FString HostGroupName			= FString(Context.Get<FStringView>(TEXT("-HostGroupName"), FString()));
 
 	const bool bStreamOnDemand			= Context.Get<bool>(TEXT("-StreamOnDemand"), false);
 	const bool bInstallOnDemand			= Context.Get<bool>(TEXT("-InstallOnDemand"), false);
@@ -379,6 +380,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 
 	FOnDemandToc OnDemandToc;
 	OnDemandToc.Header.Flags = static_cast<uint32>(TocFlags);
+	OnDemandToc.Header.HostGroupName = HostGroupName;
 	//OnDemandToc.Header.ChunksDirectory = TODO 
 	OnDemandToc.Containers.Reserve(ContainerFilenames.Num());
 
@@ -756,6 +758,7 @@ static FCommand ChunkPluginCommand(
 		TArgument<FStringView>(TEXT("-IntermediateFolder"),	TEXT("Intermediate folder.")),
 		TArgument<FStringView>(TEXT("-SettingsFile"),		TEXT("Optional settings file.")),
 		TArgument<FStringView>(TEXT("-OutputStatsJson"),	TEXT("Path to write a json file with statistics.")),
+		TArgument<FStringView>(TEXT("-HostGroupName"),		TEXT("Host group name or URL")),
 		TArgument<bool>(TEXT("-IncludeSigPak"),				TEXT("Include .sig and .pak file in the uondemandtoc")),
 		TArgument<bool>(TEXT("-KeepContainerFiles"),		TEXT("Should we keep the container files after processing them.")),
 		TArgument<bool>(TEXT("-StreamOnDemand"),			TEXT("Set the content to be streamed on-demand")),

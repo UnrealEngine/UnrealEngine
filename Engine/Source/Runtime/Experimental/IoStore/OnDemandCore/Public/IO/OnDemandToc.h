@@ -33,6 +33,7 @@ enum class EOnDemandTocVersion : uint32
 	TagSets			= 8,
 	ContainerFlags	= 9,
 	TocFlags		= 10,
+	HostGroupName	= 11,
 
 	LatestPlusOne,
 	Latest			= (LatestPlusOne - 1)
@@ -73,7 +74,8 @@ struct FOnDemandTocHeader
 	uint32	BlockSize = 0;
 	FString CompressionFormat;
 	FString ChunksDirectory;
-	
+	FString HostGroupName;
+
 	UE_API friend FArchive& operator<<(FArchive& Ar, FOnDemandTocHeader& Header);
 	UE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocHeader& Header);
 };

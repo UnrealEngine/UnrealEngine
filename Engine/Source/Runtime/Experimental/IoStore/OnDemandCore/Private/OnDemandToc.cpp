@@ -111,8 +111,13 @@ FArchive& operator<<(FArchive& Ar, FOnDemandTocHeader& Header)
 	Ar << Header.BlockSize;
 	Ar << Header.CompressionFormat;
 	Ar << Header.ChunksDirectory;
+	
+	if (Ar.IsSaving() || (Header.Version >= static_cast<uint32>(EOnDemandTocVersion::HostGroupName)))
+	{
+		Ar << Header.HostGroupName;
+	}
 
-	if (Ar.IsLoading() && (Header.Version < uint32(EOnDemandTocVersion::TocFlags)))
+	if (Ar.IsLoading() && (Header.Version < static_cast<uint32>(EOnDemandTocVersion::TocFlags)))
 	{
 		Header.Flags = 0; 
 	}
@@ -129,6 +134,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocHeader& Header)
 	Writer.AddInteger(UTF8TEXTVIEW("BlockSize"), Header.BlockSize);
 	Writer.AddString(UTF8TEXTVIEW("CompressionFormat"), Header.CompressionFormat);
 	Writer.AddString(UTF8TEXTVIEW("ChunksDirectory"), Header.ChunksDirectory);
+	Writer.AddString(UTF8TEXTVIEW("HostGroupName"), Header.HostGroupName);
 	Writer.EndObject();
 
 	return Writer;
@@ -144,6 +150,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocHeader& OutTocHeader)
 		OutTocHeader.BlockSize = Obj["BlockSize"].AsUInt32();
 		OutTocHeader.CompressionFormat = FString(Obj["CompressionFormat"].AsString());
 		OutTocHeader.ChunksDirectory = FString(Obj["ChunksDirectory"].AsString());
+		OutTocHeader.HostGroupName = FString(Obj["HostGroupName"].AsString());
 
 		return OutTocHeader.Magic == FOnDemandTocHeader::ExpectedMagic &&
 			static_cast<EOnDemandTocVersion>(OutTocHeader.Version) != EOnDemandTocVersion::Invalid;
