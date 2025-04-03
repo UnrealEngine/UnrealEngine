@@ -2846,7 +2846,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(View);
 
 		PassParameters->InputTexture = PassInputs.SceneColor.Texture;
-		if (PassInputs.FlickeringInputTexture.IsValid())
+		if (PassInputs.FlickeringInputTexture.IsValid() && FlickeringFramePeriod > 0.0f)
 		{
 			ensure(InputRect == PassInputs.FlickeringInputTexture.ViewRect);
 			PassParameters->InputMoireLumaTexture = GraphBuilder.CreateSRV(
