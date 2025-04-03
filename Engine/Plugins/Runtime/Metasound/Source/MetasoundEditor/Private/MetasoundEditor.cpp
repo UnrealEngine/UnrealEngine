@@ -1440,9 +1440,8 @@ namespace Metasound
 					IconName += TEXT(".MetasoundPatch");
 				}
 
-				const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound);
-				check(MetaSoundAsset);
-				if (MetaSoundAsset->GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset)
+				TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = MetaSound;
+				if (DocInterface->GetConstDocument().RootGraph.PresetOptions.bIsPreset)
 				{
 					IconName += TEXT(".Preset");
 				}
@@ -1578,13 +1577,17 @@ namespace Metasound
 			if (MetasoundGraphEditor.IsValid())
 			{
 				UMetasoundEditorGraph& MetaSoundGraph = GetMetaSoundGraphChecked();
-				if (FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(GetMetasoundObject()))
+				UObject* MetaSoundObject = GetMetasoundObject();
+				if (FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObject))
 				{
 					if (MetaSoundAsset->GetVersionedOnLoad())
 					{
 						MetaSoundAsset->ClearVersionedOnLoad();
 
-						const FString VersionString = MetaSoundAsset->GetConstDocumentChecked().Metadata.Version.Number.ToString();
+						TScriptInterface<IMetaSoundDocumentInterface> DocInterface = MetaSoundAsset->GetOwningAsset();
+						check(DocInterface.GetObject());
+
+						const FString VersionString = DocInterface->GetConstDocument().Metadata.Version.Number.ToString();
 						FText Msg = FText::Format(LOCTEXT("MetaSoundDocumentVersioned", "Document versioned to '{0}' on load."), FText::FromString(VersionString));
 						FNotificationInfo Info(Msg);
 						Info.bFireAndForget = true;
@@ -1592,8 +1595,7 @@ namespace Metasound
 						Info.ExpireDuration = 5.0f;
 
 						MetasoundGraphEditor->AddNotification(Info, false /* bSuccess */);
-
-						MetaSoundAsset->MarkMetasoundDocumentDirty();
+						MetaSoundObject->MarkPackageDirty();
 					}
 				}
 			}
@@ -1793,7 +1795,8 @@ namespace Metasound
 			{
 				if (ensure(ReferencedAsset))
 				{
-					const FMetasoundFrontendDocument& ReferencedDocument = ReferencedAsset->GetConstDocumentChecked();
+					TScriptInterface<const IMetaSoundDocumentInterface> RefDocInterface = ReferencedAsset->GetOwningAsset();
+					const FMetasoundFrontendDocument& ReferencedDocument = RefDocInterface->GetConstDocument();
 					const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
 					return FNodeRegistryKey(ReferencedGraphClass);
 				}
@@ -5000,7 +5003,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return MakeUnique<FGraphConnectionManager>();
 			}
 
-			const FGuid ResolvedGraphPageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(Source->GetConstDocumentChecked().RootGraph);
+			const FGuid ResolvedGraphPageID = FDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(Source->GetConstDocument().RootGraph);
 			if (ResolvedGraphPageID != Builder->GetConstBuilder().GetBuildPageID())
 			{
 				return MakeUnique<FGraphConnectionManager>();
@@ -5149,8 +5152,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						
 						// Mark dirty (needed for when this is being called in response to a change from Builder BP API for example)
 						UObject* MetaSound = ParentPtr->GetMetasoundObject();
-						const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSound);
-						MetaSoundAsset->MarkMetasoundDocumentDirty();
+						check(MetaSound);
+						MetaSound->MarkPackageDirty();
 					}
 				}
 			}

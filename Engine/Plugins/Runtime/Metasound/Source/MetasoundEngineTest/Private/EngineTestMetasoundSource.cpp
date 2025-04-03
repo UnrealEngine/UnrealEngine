@@ -317,8 +317,8 @@ bool FMetaSoundSourceBuilderAuditionLatentCommand::Update()
 		{
 			if (const USoundBase* InitSound = AudioComponent->GetSound())
 			{
-				const UMetaSoundSource* InitMetaSound = CastChecked<UMetaSoundSource>(InitSound);
-				return InitMetaSound->GetConstDocumentChecked().RootGraph.Metadata.GetClassName().GetFullName();
+				const TScriptInterface<const IMetaSoundDocumentInterface> InitMetaSound = InitSound;
+				return InitMetaSound->GetConstDocument().RootGraph.Metadata.GetClassName().GetFullName();
 			}
 
 			return { };

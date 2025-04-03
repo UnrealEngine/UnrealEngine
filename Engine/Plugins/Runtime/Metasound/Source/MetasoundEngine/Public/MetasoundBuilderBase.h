@@ -574,7 +574,7 @@ protected:
 			{
 				// If MetaSound already exists, preserve the class name to avoid
 				// nametable bloat & preserve potentially existing references.
-				const FMetasoundFrontendDocument& ExistingDoc = CastChecked<const UClassType>(MetaSound)->GetConstDocumentChecked();
+				const FMetasoundFrontendDocument& ExistingDoc = CastChecked<const UClassType>(MetaSound)->GetConstDocument();
 				if (!BuilderOptions.bForceUniqueClassName)
 				{
 					DocClassName = &ExistingDoc.RootGraph.Metadata.GetClassName();

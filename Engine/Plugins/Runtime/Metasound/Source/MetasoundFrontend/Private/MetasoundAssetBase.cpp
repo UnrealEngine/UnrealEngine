@@ -517,7 +517,9 @@ void FMetasoundAssetBase::UnregisterGraphWithFrontend()
 
 bool FMetasoundAssetBase::IsInterfaceDeclared(const FMetasoundFrontendVersion& InVersion) const
 {
-	return GetConstDocumentChecked().Interfaces.Contains(InVersion);
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+	check(DocInterface.GetObject());
+	return DocInterface->GetConstDocument().Interfaces.Contains(InVersion);
 }
 
 void FMetasoundAssetBase::SetDocument(FMetasoundFrontendDocument InDocument, bool bMarkDirty)
@@ -529,7 +531,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*Document = MoveTemp(InDocument);
 	if (bMarkDirty)
 	{
-		MarkMetasoundDocumentDirty();
+		UObject* OwningAsset = GetOwningAsset();
+		check(OwningAsset);
+		OwningAsset->MarkPackageDirty();
 	}
 }
 
@@ -703,17 +707,23 @@ FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetModifyContext()
 {
 	// ModifyContext is now mutable to avoid mutations to it requiring access through
 	// the deprecated Document controller causing the builder cache to get wiped unnecessarily.
-	return GetConstDocumentChecked().Metadata.ModifyContext;
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+	check(DocInterface.GetObject());
+	return DocInterface->GetConstDocument().Metadata.ModifyContext;
 }
 
 const FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetConstModifyContext() const
 {
-	return GetConstDocumentChecked().Metadata.ModifyContext;
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+	check(DocInterface.GetObject());
+	return DocInterface->GetConstDocument().Metadata.ModifyContext;
 }
 
 const FMetasoundFrontendDocumentModifyContext& FMetasoundAssetBase::GetModifyContext() const
 {
-	return GetConstDocumentChecked().Metadata.ModifyContext;
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+	check(DocInterface.GetObject());
+	return DocInterface->GetConstDocument().Metadata.ModifyContext;
 }
 #endif // WITH_EDITOR
 
@@ -851,7 +861,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (bSuccess)
 		{
-			ensure(MarkMetasoundDocumentDirty());
+			UObject* OwningAsset = GetOwningAsset();
+			check(OwningAsset);
+			ensure(OwningAsset->MarkPackageDirty());
 		}
 
 		return bSuccess;
@@ -873,7 +885,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (bSuccess)
 		{
-			ensure(MarkMetasoundDocumentDirty());
+			UObject* OwningAsset = GetOwningAsset();
+			check(OwningAsset);
+			ensure(OwningAsset->MarkPackageDirty());
 		}
 
 		return bSuccess;
@@ -901,17 +915,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 const FMetasoundFrontendDocument& FMetasoundAssetBase::GetDocumentChecked() const
 {
-	return GetConstDocumentChecked();
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = GetOwningAsset();
+	check(DocInterface.GetObject());
+	return DocInterface->GetConstDocument();
 }
 
 const Metasound::Frontend::FGraphRegistryKey& FMetasoundAssetBase::GetGraphRegistryKey() const
 {
 	return GraphRegistryKey;
-}
-
-const Metasound::Frontend::FNodeClassRegistryKey& FMetasoundAssetBase::GetRegistryKey() const
-{
-	return GraphRegistryKey.NodeKey;
 }
 
 FString FMetasoundAssetBase::GetOwningAssetName() const

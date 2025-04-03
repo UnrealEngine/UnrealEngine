@@ -44,10 +44,12 @@ namespace Metasound
 	} // namespace Frontend
 } // namespace Metasound
 
-/** FMetasoundAssetBase is intended to be a mix-in subclass for UObjects which utilize
- * Metasound assets.  It provides consistent access to FMetasoundFrontendDocuments, control
- * over the FMetasoundFrontendClassInterface of the FMetasoundFrontendDocument.  It also enables the UObject
- * to be utilized by a host of other engine tools built to support MetaSounds.
+/** FMetasoundAssetBase is a mix-in subclass for UObjects which utilize MetaSound objects. As MetaSounds
+ * can now be generated dynamically via the Builder API, the name does not accurately reflect this classes
+ * current implementation.  While it currently has some support for asset, editor graph & document accessors (actively
+ * being deprecated), its primary use is to support all access to runtime-specific, MetaSound features and associated
+ * data, such as proxy generation and runtime node class registration.  For forward support of the MetaSound document
+ * model and supported accessors, see 'IMetaSoundDocumentInterface'.
  */
 class METASOUNDFRONTEND_API FMetasoundAssetBase : public IAudioProxyDataFactory
 {
@@ -154,13 +156,10 @@ public:
 	// of moving all mutable document calls to the Frontend/Subsystem Document Builder API.
 	FMetasoundFrontendDocument& GetDocumentChecked();
 
-	UE_DEPRECATED(5.5, "Use GetConstDocumentChecked instead.")
+	UE_DEPRECATED(5.5, "Use GetConstDocument from casting Owning Asset to IMetaSoundDocumentInterface (See 'GetOwningAsset') instead.")
 	const FMetasoundFrontendDocument& GetDocumentChecked() const;
 
 	const Metasound::Frontend::FGraphRegistryKey& GetGraphRegistryKey() const;
-
-	UE_DEPRECATED(5.4, "Use GetGraphRegistryKey instead.")
-	const Metasound::Frontend::FNodeRegistryKey& GetRegistryKey() const;
 
 #if WITH_EDITORONLY_DATA
 	bool VersionAsset(FMetaSoundFrontendDocumentBuilder& Builder);

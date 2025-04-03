@@ -136,7 +136,7 @@ void UMetaSoundCacheSubsystem::PrecacheMetaSoundInternal(UMetaSoundSource* InMet
 	const UMetaSoundSource&	NoninflatableSource = InMetaSound->FindFirstNoninflatableSource(InitParams->Environment, [](const UMetaSoundSource&){});
 
 	FGuid AssetID;
-	const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
+	const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocument().RootGraph.Metadata.GetClassName();
 	if (!IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(ClassName, AssetID))
 	{
 		UE_LOG(LogMetaSound, Warning, TEXT("Failed to retrieve MetaSoundClassName when precaching operator for MetaSound '%s'"), *InMetaSound->GetPathName());
@@ -189,7 +189,7 @@ void UMetaSoundCacheSubsystem::RemoveCachedOperatorsForMetaSound(UMetaSoundSourc
 	if (TSharedPtr<FOperatorPool> OperatorPool = Module->GetOperatorPool())
 	{
 		FGuid AssetID;
-		const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
+		const FMetasoundFrontendClassName& ClassName = InMetaSound->GetConstDocument().RootGraph.Metadata.GetClassName();
 		if (IMetaSoundAssetManager::GetChecked().TryGetAssetIDFromClassName(ClassName, AssetID))
 		{
 			OperatorPool->RemoveOperatorsWithAssetClassID(AssetID);
