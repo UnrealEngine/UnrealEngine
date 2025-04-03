@@ -107,7 +107,7 @@ private:
 	 * Returns a new level sequence used for utility purposes (like overriding the camera in use, or changing level
 	 * visibility). It will be injected into the rendering level sequence as a subsequence.
 	 */
-	ULevelSequence* SetUpUtilityLevelSequence() const;
+	ULevelSequence* SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const;
 
 	/**
 	 * Populates both the rendering and utility level sequences, and assigns them to the relevant members. Returns true if everything could be set
@@ -116,7 +116,7 @@ private:
 	bool SetUpAllLevelSequences(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Gets the first world found of the specified type. */
-	UWorld* GetWorldOfType(EWorldType::Type WorldType);
+	UWorld* GetWorldOfType(const EWorldType::Type WorldType) const;
 
 	/**
 	 * Gets the explicitly-set playback range of the level sequence being rendered (set either by a selection in Sequencer, or custom start/end
@@ -132,6 +132,9 @@ private:
 
 	/** Takes care of post-render tasks, like opening the rendered files. */
 	void HandleJobFinished(const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings, const FMoviePipelineOutputData& InGeneratedOutputData);
+
+	/** Determines if the given viewport look flag is currently active. */
+	bool IsViewportLookFlagActive(const EMovieGraphQuickRenderViewportLookFlags ViewportLookFlag) const;
 
 private:
 	/** The temporary queue that is used by quick render. */
