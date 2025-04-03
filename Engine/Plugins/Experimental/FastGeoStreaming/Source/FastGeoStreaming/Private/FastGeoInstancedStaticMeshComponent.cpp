@@ -31,6 +31,7 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	Ar << InstancingRandomSeed;
 	PerInstanceSMCustomData.BulkSerialize(Ar);
 	Ar << AdditionalRandomSeeds;
+	Ar << NavigationBounds;
 
 	// Serialize persistent data from FInstancedStaticMeshSceneProxyDesc
 	Ar << SceneProxyDesc.InstanceLODDistanceScale;

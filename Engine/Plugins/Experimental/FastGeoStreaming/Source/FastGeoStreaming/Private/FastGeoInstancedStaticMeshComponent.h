@@ -79,6 +79,7 @@ private:
 	int32 InstancingRandomSeed = 0;
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
+	FBox NavigationBounds;
 	float InstanceLODDistanceScale = 1.f;
 	int32 InstanceStartCullDistance = 0;
 	int32 InstanceEndCullDistance = 0;
@@ -88,7 +89,6 @@ private:
 	// Transient data
 	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> DataProxy{};
 	TArray<float> InstanceRandomIDs;
-	FBox NavigationBounds;
 	
 	/** Physics representation of the instance bodies. */
 	TArray<FBodyInstance*> InstanceBodies;
