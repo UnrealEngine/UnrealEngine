@@ -90959,6 +90959,7 @@
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/arm64-v8a/libarcore_sdk_jni.so" Hash="1c9f282aa2c33ff358a6eb8a58deb50045fc4237" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/armeabi-v7a/libarcore_sdk_c.so" Hash="15de88769a87cb682eb361cbb71447084b5f5182" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/armeabi-v7a/libarcore_sdk_jni.so" Hash="63f5c115b42694911befe528fd9a779ba8cf6bde" />
+    <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/ios/ARCoreCloudAnchors.embeddedframework.zip" Hash="fe93e37fef519a32270a3b15b2f6615762d96398" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/ios/libGTMSessionFetcher.a" Hash="aa5f92e780fb55350461a709373385bd5f9afeed" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/ios/libGoogleToolboxForMac.a" Hash="60f140e2b01a12785313537b6576afd88afb7f39" />
     <File Name="Engine/Source/ThirdParty/GoogleARCore/lib/ios/libProtobuf.a" Hash="701f9cdb7f682e67fa0f6dc393b45dc930f4528a" />
@@ -176146,6 +176147,7 @@
     <Blob Hash="fe8f7431a729d6c7b7d7b027611700496b7d5611" Size="157" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="318912" />
     <Blob Hash="fe91762127158777bf00ef5024ea8f2775599b0b" Size="7363" PackHash="ab3d993f79975671cc4d365c43c1ad5a27c71c15" PackOffset="1408669" />
     <Blob Hash="fe9382fde3aefa13631c22f98868ee773da60298" Size="17887" PackHash="b1da960e7aafb63435ae3d92e8da3afaf73b89db" PackOffset="977374" />
+    <Blob Hash="fe93e37fef519a32270a3b15b2f6615762d96398" Size="63027929" PackHash="dc306ae2668433d3d6840dce3b9b59f10b0080f1" PackOffset="8" />
     <Blob Hash="fe93e3d4ac6db759c96740c7b042ce8d839c9014" Size="675" PackHash="580b0d38cd1ff7f753e155e9475c0f840065bab9" PackOffset="1410180" />
     <Blob Hash="fe940e2200074f369e0b9a2506808679d780dea3" Size="5200" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="820683" />
     <Blob Hash="fe983ddb9f9b7326a6f0d8b646162a5cdf9854ed" Size="122" PackHash="87b1687656cf567d5dd91dd5c14faa4ca57d12e7" PackOffset="1787055" />
@@ -184203,6 +184205,7 @@
     <Pack Hash="dbda068542e888676de3aa9cf6442d8b28d9b3f4" Size="1941236" CompressedSize="561952" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="dbdea08da9aa8cb4f243ac8e5d2644251e406971" Size="2074287" CompressedSize="1830314" RemotePath="UnrealEngine-39772846" />
     <Pack Hash="dbe1ece42ad514b0c41ea2b3c99b922137553066" Size="8061912" CompressedSize="2508965" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="dc306ae2668433d3d6840dce3b9b59f10b0080f1" Size="63027937" CompressedSize="62911689" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="dc337b3b09e1c94d77f259f28f139c7863b4d86a" Size="6400548" CompressedSize="6400086" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="dc5308970c9a1ad65a1c1f211dc505a6024dc711" Size="2090666" CompressedSize="578465" RemotePath="UnrealEngine-37854938" />
     <Pack Hash="dc5dd27de0483b75cb05e60e8ae936d9bc514489" Size="13567942" CompressedSize="13569075" RemotePath="UnrealEngine-25328963" />
