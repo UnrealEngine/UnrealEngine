@@ -3,6 +3,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/Texture.h"
 #include "Factories/Factory.h"
@@ -59,7 +60,7 @@ namespace PropertyCustomizationHelpers
 			, _IsFocusable( true )
 		{}
 			SLATE_ATTRIBUTE( FText, Text )
-			SLATE_ARGUMENT( const FSlateBrush*, Image )
+			SLATE_ATTRIBUTE( const FSlateBrush*, Image )
 			SLATE_EVENT( FSimpleDelegate, OnClickAction )
 
 			/** Sometimes a button should only be mouse-clickable and never keyboard focusable. */
@@ -603,8 +604,8 @@ namespace PropertyCustomizationHelpers
 
 		return
 			SNew( SPropertyEditorButton )
-			.Text( OptionalToolTipText.Get().IsEmpty() ? LOCTEXT( "BrowseButtonToolTipText", "Browse to Asset in Content Browser") : OptionalToolTipText )
-			.Image(BrowseIcon)
+			.Text( OptionalToolTipText.Get().IsEmpty() ? LOCTEXT( "BrowseButtonToolTipText", "Browse to Asset in Content Browser (hold Alt to Open instead)") : OptionalToolTipText )
+			.Image_Lambda( [BrowseIcon]() { return FSlateApplication::Get().GetModifierKeys().IsAltDown() ? FAppStyle::Get().GetBrush("Icons.Edit") : BrowseIcon; } )
 			.OnClickAction( OnFindClicked )
 			.IsEnabled(IsEnabled)
 			.IsFocusable( false );

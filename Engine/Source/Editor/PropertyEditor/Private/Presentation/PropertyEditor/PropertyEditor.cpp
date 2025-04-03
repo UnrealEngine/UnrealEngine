@@ -832,7 +832,18 @@ void FPropertyEditor::SyncToObjectsInNode( const TWeakPtr< FPropertyNode >& Weak
 		}
 		else if ( Objects.Num() > 0 )
 		{
-			GEditor->SyncBrowserToObjects(Objects);
+			const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
+			if (KeyState.IsAltDown( ))
+			{
+				for (UObject *Obj : Objects)
+				{
+					GEditor->EditObject(Obj);
+				}
+			}
+			else
+			{
+				GEditor->SyncBrowserToObjects(Objects);
+			}
 		}
 	}
 

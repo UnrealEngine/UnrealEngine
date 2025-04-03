@@ -1514,9 +1514,17 @@ void SPropertyEditorAsset::OnBrowse()
 	}
 	else
 	{
-		TArray<FAssetData> AssetDataList;
-		AssetDataList.Add( Value.AssetData );
-		GEditor->SyncBrowserToObjects( AssetDataList );
+		const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
+		if (KeyState.IsAltDown( ))
+		{
+			GEditor->EditObject( Value.AssetData.GetAsset(  ) );
+		}
+		else
+		{
+			TArray<FAssetData> AssetDataList;
+			AssetDataList.Add( Value.AssetData );
+			GEditor->SyncBrowserToObjects( AssetDataList );
+		}
 	}
 }
 
