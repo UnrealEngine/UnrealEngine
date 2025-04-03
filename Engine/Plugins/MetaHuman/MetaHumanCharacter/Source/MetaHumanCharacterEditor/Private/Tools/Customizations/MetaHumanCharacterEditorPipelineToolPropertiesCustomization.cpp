@@ -156,7 +156,9 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		IDetailCategoryBuilder& Selection = InDetailBuilder.EditCategory("Pipeline Selection", LOCTEXT("PipelineToolCustomization_SectionPipeline", "Pipeline Selection"));
 		Selection.InitiallyCollapsed(false);
 
+		// Set initial selection
 		UpdateSelectionFromCollection(Collection);
+		UpdateBuildParamsFromSelectedPipeline(PipelineToolProperties->OverrideParams);
 
 		// Pipeline selection
 		Selection.AddCustomRow(FText::GetEmpty())
@@ -189,7 +191,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					}
 				}
 				
-				PipelineToolProperties->OverrideParams.PipelineOverride = GetSelectedPipeline();
+				UpdateBuildParamsFromSelectedPipeline(PipelineToolProperties->OverrideParams);
 			})
 			.InitiallySelectedItem(PipelineOptions.IsValidIndex(PipelineSelection->Index)
 				? PipelineOptions[PipelineSelection->Index]
@@ -247,7 +249,7 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					PipelineSelection->Quality = *InSelectedQuality.Get();
 				}
 				
-				PipelineToolProperties->OverrideParams.PipelineOverride = GetSelectedPipeline();
+				UpdateBuildParamsFromSelectedPipeline(PipelineToolProperties->OverrideParams);
 			})
 			[
 				SNew(STextBlock)
@@ -359,6 +361,15 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 					]
 			];
 	}
+}
+
+void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::UpdateBuildParamsFromSelectedPipeline(FMetaHumanCharacterEditorBuildParameters& InBuildParams)
+{
+	InBuildParams.PipelineOverride = GetSelectedPipeline();
+
+	// Clear Build Params that have been set by the previous pipelines
+	InBuildParams.AbsoluteBuildPath = {};
+	InBuildParams.UefnProjectFilePath = {};
 }
 
 TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::GetSelectedPipeline() const

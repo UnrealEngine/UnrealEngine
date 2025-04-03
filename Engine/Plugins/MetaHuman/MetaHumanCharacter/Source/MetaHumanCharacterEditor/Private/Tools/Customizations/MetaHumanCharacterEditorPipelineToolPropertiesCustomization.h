@@ -37,6 +37,7 @@ private:
 	void UpdateSelectionFromCollection(UMetaHumanCollection* InCollection);
 	bool ShouldShowUEFNProjectPath() const;
 	bool ShouldShowDCCArchivePath() const;
+	void UpdateBuildParamsFromSelectedPipeline(struct FMetaHumanCharacterEditorBuildParameters& InBuildParams);
 
 	TArray<TSharedPtr<UE::MetaHuman::Private::FPipelineOption>> PipelineOptions;
 	TArray<TSharedPtr<EMetaHumanQualityLevel>> PipelineQualities;
