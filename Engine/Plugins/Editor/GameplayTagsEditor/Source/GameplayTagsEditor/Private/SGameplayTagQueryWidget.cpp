@@ -201,9 +201,11 @@ FReply SGameplayTagQueryWidget::OnOkClicked()
 
 FReply SGameplayTagQueryWidget::OnCancelClicked()
 {
-	TagQueries = OriginalTagQueries;
-	
-	OnQueriesCommitted.ExecuteIfBound(TagQueries);	
+	if (TagQueries != OriginalTagQueries)
+	{
+		TagQueries = OriginalTagQueries;
+		OnQueriesCommitted.ExecuteIfBound(TagQueries);	
+	}
 	OnCancel.ExecuteIfBound();
 	
 	return FReply::Handled();
