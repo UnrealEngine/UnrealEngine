@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 		{
 			StringBuilder VCUserFileContent = new StringBuilder();
 
-			string LocalOrRemoteString = InVSSettings.Architecture == null || InVSSettings.Architecture.Value == UnrealArch.Host.Value
+			string LocalOrRemoteString = InVSSettings.Architecture == null || (InVSSettings.Architecture.Value.bIsX64 == UnrealArch.Host.Value.bIsX64)
 				? "Local" : "Remote";
 
 			VCUserFileContent.AppendLine("  <PropertyGroup {0}>", InConditionString);
