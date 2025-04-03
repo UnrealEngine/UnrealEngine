@@ -2,7 +2,7 @@
 
 #include "GeometryCacheTrackUSD.h"
 
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/UsdStage.h"
 
@@ -222,9 +222,7 @@ bool UGeometryCacheTrackUsd::LoadUsdStage()
 	}
 	else if (!StageRootLayerPath.IsEmpty())
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("UGeometryCacheTrackUsd is reopening the stage '%s' to stream in frames for the geometry cache generated for prim '%s'"),
 			*StageRootLayerPath,
 			*PrimPath
@@ -245,7 +243,7 @@ bool UGeometryCacheTrackUsd::LoadUsdStage()
 		return true;
 	}
 
-	UE_LOG(LogUsd, Warning, TEXT("UGeometryCacheTrackUsd track failed to access USD stage to stream requested frames"));
+	USD_LOG_WARNING(TEXT("UGeometryCacheTrackUsd track failed to access USD stage to stream requested frames"));
 	return false;
 }
 
@@ -273,7 +271,7 @@ void UGeometryCacheTrackUsd::Initialize(
 
 	if (FramesPerSecond == 0)
 	{
-		ensureMsgf(false, TEXT("Invalid USD GeometryCache FPS detected. Falling back to 1 FPS"));
+		USD_LOG_WARNING(TEXT("Invalid USD GeometryCache FPS detected. Falling back to 1 FPS"));
 		FramesPerSecond = 1;
 	}
 

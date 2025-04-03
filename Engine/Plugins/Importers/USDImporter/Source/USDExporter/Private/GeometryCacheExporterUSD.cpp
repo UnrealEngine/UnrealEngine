@@ -6,10 +6,10 @@
 #include "MaterialExporterUSD.h"
 #include "UnrealUSDWrapper.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "USDExporterModule.h"
 #include "USDExportUtils.h"
 #include "USDGeomMeshConversion.h"
-#include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDOptionsWindow.h"
 #include "USDPrimConversion.h"
@@ -24,6 +24,8 @@
 #include "EngineAnalytics.h"
 #include "GeometryCache.h"
 #include "Misc/EngineVersion.h"
+
+#define LOCTEXT_NAMESPACE "GeometryCacheExporterUSD"
 
 namespace UE::GeometryCacheExporterUSD::Private
 {
@@ -168,13 +170,11 @@ bool UGeometryCacheExporterUSD::ExportBinary(
 	{
 		if (!ExportTask->bReplaceIdentical)
 		{
-			UE_LOG(
-				LogUsd,
-				Log,
-				TEXT("Skipping export of asset '%s' as the target file '%s' already exists."),
-				*Object->GetPathName(),
-				*UExporter::CurrentFilename
-			);
+			USD_LOG_USERINFO(FText::Format(
+				LOCTEXT("FileAlreadyExists", "Skipping export of asset '{0}' as the target file '{1}' already exists."),
+				FText::FromString(Object->GetPathName()),
+				FText::FromString(UExporter::CurrentFilename)
+			));
 			return false;
 		}
 		// If we don't want to re-export this asset we need to check if its the same version
@@ -198,13 +198,14 @@ bool UGeometryCacheExporterUSD::ExportBinary(
 
 					if (bVersionMatches && bAssetTypeMatches)
 					{
-						UE_LOG(
-							LogUsd,
-							Log,
-							TEXT("Skipping export of asset '%s' as the target file '%s' already contains up-to-date exported data."),
-							*GeometryCache->GetPathName(),
-							*UExporter::CurrentFilename
-						);
+						USD_LOG_USERINFO(FText::Format(
+							LOCTEXT(
+								"FileUpToDate",
+								"Skipping export of asset '{0}' as the target file '{1}' already contains up-to-date exported data."
+							),
+							FText::FromString(GeometryCache->GetPathName()),
+							FText::FromString(UExporter::CurrentFilename)
+						));
 
 						bSkipMeshExport = true;
 					}
@@ -372,3 +373,5 @@ bool UGeometryCacheExporterUSD::ExportBinary(
 	return false;
 #endif	  // #if USE_USD_SDK
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -4,9 +4,9 @@
 
 #include "PrimitiveSceneProxy.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLightConversion.h"
-#include "USDLog.h"
 #include "USDMetadata.h"
 #include "USDPrimConversion.h"
 #include "USDShadeConversion.h"
@@ -25,13 +25,15 @@
 #include "RHI.h"
 #include "StaticMeshAttributes.h"
 
+#define LOCTEXT_NAMESPACE "USDConversionBlueprintContext"
+
 namespace UE::USDExporter::Private
 {
 	UE::FUsdPrim GetPrim(const UE::FUsdStage& Stage, const FString& PrimPath)
 	{
 		if (!Stage)
 		{
-			UE_LOG(LogUsd, Error, TEXT("Export context has no stage set! Call SetStage with a root layer filepath first."));
+			USD_LOG_USERERROR(LOCTEXT("MissingStage", "Export context has no stage set! Call SetStage with a root layer filepath first."));
 			return {};
 		}
 
@@ -92,7 +94,7 @@ FFilePath UUsdConversionBlueprintContext::GetStageRootLayer()
 		return FFilePath{Stage.GetRootLayer().GetRealPath()};
 	}
 
-	UE_LOG(LogUsd, Error, TEXT("There is no stage currently open!"));
+	USD_LOG_USERERROR(LOCTEXT("NoStage", "There is no stage currently open!"));
 	return {};
 }
 
@@ -106,12 +108,15 @@ void UUsdConversionBlueprintContext::SetEditTarget(FFilePath EditTargetLayerPath
 		}
 		else
 		{
-			UE_LOG(LogUsd, Error, TEXT("Failed to find or open USD layer with filepath '%s'!"), *EditTargetLayerPath.FilePath);
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("FailedToOpenPath", "Failed to find or open USD layer with filepath '{0}'!"),
+				FText::FromString(EditTargetLayerPath.FilePath)
+			));
 		}
 	}
 	else
 	{
-		UE_LOG(LogUsd, Error, TEXT("There is no stage currently open!"));
+		USD_LOG_USERERROR(LOCTEXT("NoStage", "There is no stage currently open!"));
 	}
 }
 
@@ -122,7 +127,7 @@ FFilePath UUsdConversionBlueprintContext::GetEditTarget()
 		return FFilePath{Stage.GetEditTarget().GetRealPath()};
 	}
 
-	UE_LOG(LogUsd, Error, TEXT("There is no stage currently open!"));
+	USD_LOG_USERERROR(LOCTEXT("NoStage", "There is no stage currently open!"));
 	return {};
 }
 
@@ -413,7 +418,11 @@ bool UUsdConversionBlueprintContext::ConvertLandscapeProxyActorMesh(
 		ExportParams.ExportLOD = LODIndex + LowestLOD;
 		if (!Actor->ExportToRawMesh(ExportParams, MeshDescription))
 		{
-			UE_LOG(LogUsd, Error, TEXT("Failed to convert LOD %d of landscape actor '%s''s mesh data"), LODIndex, *Actor->GetName());
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("FailedLODLandscape", "Failed to convert LOD {0} of landscape actor '{1}''s mesh data"),
+				LODIndex,
+				FText::FromString(Actor->GetName())
+			));
 			return false;
 		}
 	}
@@ -685,7 +694,9 @@ FUsdCombinedPrimMetadata UUsdConversionBlueprintContext::GetPrimMetadata(
 			bool bSuccess = UsdToUnreal::ConvertMetadata(Prim, Result, BlockedPrefixFilter, bInvertFilter, bCollectFromEntireSubtrees);
 			if (!bSuccess)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to get metadata from prim '%s'"), *PrimPath);
+				USD_LOG_USERWARNING(
+					FText::Format(LOCTEXT("FailedToGetMetadata", "Failed to get metadata from prim '{0}'"), FText::FromString(PrimPath))
+				);
 				Result = {};
 			}
 		}
@@ -694,3 +705,5 @@ FUsdCombinedPrimMetadata UUsdConversionBlueprintContext::GetPrimMetadata(
 
 	return Result;
 }
+
+#undef LOCTEXT_NAMESPACE

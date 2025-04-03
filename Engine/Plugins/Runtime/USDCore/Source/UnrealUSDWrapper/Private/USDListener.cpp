@@ -2,7 +2,6 @@
 
 #include "USDListener.h"
 
-#include "USDLog.h"
 #include "USDMemory.h"
 
 #include "UsdWrappers/ForwardDeclarations.h"

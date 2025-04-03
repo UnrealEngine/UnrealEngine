@@ -2,6 +2,7 @@
 
 #include "USDUtilitiesModule.h"
 
+#include "USDErrorUtils.h"
 #include "USDMemory.h"
 
 #include "Modules/ModuleManager.h"
@@ -12,10 +13,42 @@
 
 class FUsdUtilitiesModule : public IUsdUtilitiesModule
 {
+	FDelegateHandle OnProjectSettingsChangedHandle;
+
+public:
 	virtual void StartupModule() override
 	{
+		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
+		if (ProjectSettings->bLogUsdSdkErrors)
+		{
+			FUsdLogManager::RegisterDiagnosticDelegate();
+		}
+
 #if WITH_EDITOR
 		LLM_SCOPE_BYTAG(Usd);
+
+		OnProjectSettingsChangedHandle = ProjectSettings->OnSettingChanged().AddLambda(
+			[](UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent)
+			{
+				UUsdProjectSettings* UsdSettings = Cast<UUsdProjectSettings>(SettingsObject);
+				if (!UsdSettings)
+				{
+					return;
+				}
+
+				if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UUsdProjectSettings, bLogUsdSdkErrors))
+				{
+					if (UsdSettings->bLogUsdSdkErrors)
+					{
+						FUsdLogManager::RegisterDiagnosticDelegate();
+					}
+					else
+					{
+						FUsdLogManager::UnregisterDiagnosticDelegate();
+					}
+				}
+			}
+		);
 
 		FMessageLogInitializationOptions InitOptions;
 		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));
@@ -25,7 +58,19 @@ class FUsdUtilitiesModule : public IUsdUtilitiesModule
 
 	virtual void ShutdownModule() override
 	{
+		FUsdLogManager::UnregisterDiagnosticDelegate();
+
 #if WITH_EDITOR
+		// We can't query default objects during engine exit
+		if (UObjectInitialized())
+		{
+			UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
+			if (ProjectSettings)
+			{
+				ProjectSettings->OnSettingChanged().Remove(OnProjectSettingsChangedHandle);
+			}
+		}
+
 		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));
 		MessageLogModule.UnregisterLogListing(TEXT("USD"));
 #endif	  // WITH_EDITOR

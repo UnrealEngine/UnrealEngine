@@ -3,7 +3,7 @@
 #include "USDTestsBlueprintLibrary.h"
 
 #include "Objects/USDInfoCache.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDStageActor.h"
 
 #include "CoreMinimal.h"
@@ -37,21 +37,21 @@ bool USDTestsBlueprintLibrary::RecompileBlueprintStageActor(AUsdStageActor* Blue
 	FKismetEditorUtilities::CompileBlueprint(BP, EBlueprintCompileOptions::SkipGarbageCollection);
 	if (BP->Status == EBlueprintStatus::BS_UpToDate)
 	{
-		UE_LOG(LogUsd, Log, TEXT("Blueprint compiled successfully (%s)"), *BP->GetName());
+		USD_LOG_INFO(TEXT("Blueprint compiled successfully (%s)"), *BP->GetName());
 		return true;
 	}
 	else if (BP->Status == EBlueprintStatus::BS_UpToDateWithWarnings)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Blueprint compiled successfully with warnings(%s)"), *BP->GetName());
+		USD_LOG_WARNING(TEXT("Blueprint compiled successfully with warnings(%s)"), *BP->GetName());
 		return true;
 	}
 	else if (BP->Status == EBlueprintStatus::BS_Error)
 	{
-		UE_LOG(LogUsd, Error, TEXT("Blueprint failed to compile (%s)"), *BP->GetName());
+		USD_LOG_ERROR(TEXT("Blueprint failed to compile (%s)"), *BP->GetName());
 		return false;
 	}
 
-	UE_LOG(LogUsd, Error, TEXT("Blueprint is in an unexpected state after compiling (%s)"), *BP->GetName());
+	USD_LOG_ERROR(TEXT("Blueprint is in an unexpected state after compiling (%s)"), *BP->GetName());
 #endif	  // WITH_EDITOR
 	return false;
 }
@@ -83,7 +83,7 @@ void USDTestsBlueprintLibrary::DirtyStageActorBlueprint(AUsdStageActor* Blueprin
 	bool bSuccess = FBlueprintEditorUtils::AddMemberVariable(BP, VarName, StringPinType);
 	if (!bSuccess)
 	{
-		UE_LOG(LogUsd, Error, TEXT("Failed to add new variable to blueprint (%s)"), *BP->GetName());
+		USD_LOG_ERROR(TEXT("Failed to add new variable to blueprint (%s)"), *BP->GetName());
 	}
 #endif	  // WITH_EDITOR
 }

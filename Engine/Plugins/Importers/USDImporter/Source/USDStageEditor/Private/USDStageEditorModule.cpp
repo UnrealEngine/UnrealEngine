@@ -5,8 +5,8 @@
 #include "SUSDSaveDialog.h"
 #include "SUSDStage.h"
 #include "SUSDStageEditorStyle.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDProjectSettings.h"
 #include "USDStageActor.h"
@@ -211,7 +211,7 @@ namespace UE::UsdStageEditorModule::Private
 
 				if (!bSaved)
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to save layer '%s'"), *PinnedLayer.GetIdentifier());
+					USD_LOG_WARNING(TEXT("Failed to save layer '%s'"), *PinnedLayer.GetIdentifier());
 				}
 			}
 		}
@@ -227,7 +227,7 @@ namespace UE::UsdStageEditorModule::Private
 		}
 
 		const FText Title = LOCTEXT("MismatchedTypeNamesText", "USD: Mismatched type names");
-		UE_LOG(LogUsd, Warning, TEXT("%s"), *DialogText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		USD_LOG_USERWARNING(FText::FromString(DialogText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 		FScopedUnrealAllocs UEAllocs;
 

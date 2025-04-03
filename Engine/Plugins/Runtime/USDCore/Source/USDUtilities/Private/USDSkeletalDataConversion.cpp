@@ -10,7 +10,6 @@
 #include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -301,33 +300,37 @@ namespace SkelDataConversionImpl
 
 		if (NumNormals > 0 && NumOffsets != NumNormals)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("BlendShape '%s' has mismatching numbers of offsets (%d) and normalOffsets (%d) and will be ignored"),
-				*Name,
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"OffsetNormalMismach",
+					"BlendShape '{0}' has mismatching numbers of offsets ({1}) and normalOffsets ({2}) and will be ignored"
+				),
+				FText::FromString(Name),
 				NumOffsets,
 				NumNormals
-			);
+			));
 			return false;
 		}
 
 		if (NumIndices > 0 && NumOffsets != NumIndices)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("BlendShape '%s' has mismatching numbers of offsets (%d) and point indices (%d) and will be ignored"),
-				*Name,
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"OffsetPointMismatch",
+					"BlendShape '{0}' has mismatching numbers of offsets ({1}) and point indices ({2}) and will be ignored"
+				),
+				FText::FromString(Name),
 				NumOffsets,
 				NumIndices
-			);
+			));
 			return false;
 		}
 
 		if (NumOffsets + NumNormals == 0)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("BlendShape '%s' zero offsets and normalOffsets and will be ignored"), *Name);
+			USD_LOG_USERWARNING(
+				FText::Format(LOCTEXT("NoOffsets", "BlendShape '{0}' zero offsets and normalOffsets and will be ignored"), FText::FromString(Name))
+			);
 			return false;
 		}
 
@@ -478,17 +481,14 @@ namespace SkelDataConversionImpl
 		{
 			if (!(Curve->FloatCurve == SourceData))
 			{
-				FUsdLogManager::LogMessage(
-					EMessageSeverity::Warning,
-					FText::Format(
-						LOCTEXT(
-							"OverwritingMorphTargetCurves",
-							"Overwriting animation curve for morph target '{0}' with different data! If the Skeletal Mesh has multiple LODs, make "
-							"sure each LOD mesh that wants to animate a certain blend shape does so with the same blend shape curve."
-						),
-						FText::FromName(CurveName)
-					)
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"OverwritingMorphTargetCurves",
+						"Overwriting animation curve for morph target '{0}' with different data! If the Skeletal Mesh has multiple LODs, make "
+						"sure each LOD mesh that wants to animate a certain blend shape does so with the same blend shape curve."
+					),
+					FText::FromName(CurveName)
+				));
 			}
 
 			Controller.SetCurveFlags(CurveId, Curve->GetCurveTypeFlags() | AACF_DefaultCurve, bShouldTransact);
@@ -500,13 +500,7 @@ namespace SkelDataConversionImpl
 		}
 		else
 		{
-			UE_LOG(
-				LogUsd,
-				Error,
-				TEXT("Failed to create float curve with name '%s' for UAnimSequence '%s'"),
-				*CurveName.ToString(),
-				*Sequence->GetName()
-			);
+			USD_LOG_ERROR(TEXT("Failed to create float curve with name '%s' for UAnimSequence '%s'"), *CurveName.ToString(), *Sequence->GetName());
 		}
 	}
 
@@ -1127,18 +1121,15 @@ bool UsdToUnreal::ConvertSkeleton(
 	{
 		FString SkeletonPrimPath = UsdToUnreal::ConvertPath(InSkeletonQuery.GetPrim().GetPath());
 
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Warning,
-			FText::Format(
-				LOCTEXT(
-					"NoBonesInSkeleton",
-					"Skeleton prim '{0}' has no joints! "
-					"A new skeleton with a single root joint will be generated as USkeletalMeshes require valid skeletons. "
-					"Note that this new skeleton may be written back to the USD stage when exporting the corresponding asset."
-				),
-				FText::FromString(SkeletonPrimPath)
-			)
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"NoBonesInSkeleton",
+				"Skeleton prim '{0}' has no joints! "
+				"A new skeleton with a single root joint will be generated as USkeletalMeshes require valid skeletons. "
+				"Note that this new skeleton may be written back to the USD stage when exporting the corresponding asset."
+			),
+			FText::FromString(SkeletonPrimPath)
+		));
 
 		if (bEnsureAtLeastOneBone)
 		{
@@ -1418,7 +1409,8 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 		for (uint32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 		{
 			const GfVec3f& Point = UsdPoints[PointIndex];
-			SkelMeshImportData.Points[PointIndex + NumExistingPoints] = (FVector3f)CommonOptions.AdditionalTransform.TransformPosition(UsdToUnreal::ConvertVector(StageInfo, Point));
+			SkelMeshImportData.Points[PointIndex + NumExistingPoints] = (FVector3f
+			)CommonOptions.AdditionalTransform.TransformPosition(UsdToUnreal::ConvertVector(StageInfo, Point));
 		}
 	}
 
@@ -1594,15 +1586,16 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Prim '%s' has invalid number of displayColor values for primvar interpolation type '%s'! (expected %d, found %d)"),
-					*UsdToUnreal::ConvertPath(SkinningPrim.GetPath()),
-					*UsdToUnreal::ConvertToken(USDInterpType),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"InvalidDisplayColorInterpolation",
+						"Prim '{0}' has invalid number of displayColor values for primvar interpolation type '{1}'! (expected {2}, found {3})"
+					),
+					FText::FromString(UsdToUnreal::ConvertPath(SkinningPrim.GetPath())),
+					FText::FromString(UsdToUnreal::ConvertToken(USDInterpType)),
 					NumExpectedColors,
 					NumColors
-				);
+				));
 			}
 		}
 	}
@@ -1653,15 +1646,16 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Prim '%s' has invalid number of displayOpacity values for primvar interpolation type '%s'! (expected %d, found %d)"),
-					*UsdToUnreal::ConvertPath(SkinningPrim.GetPath()),
-					*UsdToUnreal::ConvertToken(USDInterpType),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"InvalidDisplayOpacityInterpolation",
+						"Prim '{0}' has invalid number of displayOpacity values for primvar interpolation type '{1}'! (expected {2}, found {3})"
+					),
+					FText::FromString(UsdToUnreal::ConvertPath(SkinningPrim.GetPath())),
+					FText::FromString(UsdToUnreal::ConvertToken(USDInterpType)),
 					NumExpectedOpacities,
 					NumOpacities
-				);
+				));
 			}
 		}
 	}
@@ -1964,9 +1958,7 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 
 	if (NumSkippedPolygons > 0)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Ignoring %d polygons with less than 3 vertices from mesh '%s'"),
 			NumSkippedPolygons,
 			*UsdToUnreal::ConvertPath(UsdMesh.GetPrim().GetPrimPath())
@@ -2140,10 +2132,7 @@ bool UsdToUnreal::ConvertSkelAnim(
 	double StageTimeCodesPerSecond = Stage.Get()->GetTimeCodesPerSecond();
 	if (FMath::IsNearlyZero(StageTimeCodesPerSecond))
 	{
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Warning,
-			LOCTEXT("TimeCodesPerSecondIsZero", "Cannot bake skeletal animations as the stage has timeCodesPerSecond set to zero!")
-		);
+		USD_LOG_USERWARNING(LOCTEXT("TimeCodesPerSecondIsZero", "Cannot bake skeletal animations as the stage has timeCodesPerSecond set to zero!"));
 		return false;
 	}
 
@@ -2444,13 +2433,10 @@ bool UsdToUnreal::ConvertSkelAnim(
 
 						if (!PrimaryBlendShapeCurve)
 						{
-							FUsdLogManager::LogMessage(
-								EMessageSeverity::Warning,
-								FText::Format(
-									LOCTEXT("NoChannelForPrimary", "Could not find a float channel to apply to primary blend shape '{0}'"),
-									FText::FromString(PrimaryBlendShapePath)
-								)
-							);
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT("NoChannelForPrimary", "Could not find a float channel to apply to primary blend shape '{0}'"),
+								FText::FromString(PrimaryBlendShapePath)
+							));
 							continue;
 						}
 
@@ -2473,13 +2459,10 @@ bool UsdToUnreal::ConvertSkelAnim(
 							);
 							if (RemappedBlendShapeCurves.Num() != FoundPrimaryBlendShape->Inbetweens.Num() + 1)
 							{
-								FUsdLogManager::LogMessage(
-									EMessageSeverity::Warning,
-									FText::Format(
-										LOCTEXT("FailedToRemapInbetweens", "Failed to remap inbetween float curves for blend shape '{0}'"),
-										FText::FromString(PrimaryBlendShapePath)
-									)
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT("FailedToRemapInbetweens", "Failed to remap inbetween float curves for blend shape '{0}'"),
+									FText::FromString(PrimaryBlendShapePath)
+								));
 								continue;
 							}
 
@@ -2657,8 +2640,6 @@ bool UsdToUnreal::ConvertBlendShape(
 
 		if (Weight > 1.0f || Weight < 0.0f || FMath::IsNearlyZero(Weight) || FMath::IsNearlyEqual(Weight, 1.0f))
 		{
-			// UE_LOG(LogUsd, Warning, TEXT("Inbetween shape '%s' for blend shape '%s' has invalid weight '%f' and will be ignored. Valid weights are
-			// > 0.0f and < 1.0f!"), 	*OrigInbetweenName, 	*PrimaryPath, 	Weight);
 			continue;
 		}
 
@@ -2883,11 +2864,11 @@ bool UsdToUnreal::ConvertSkeletalImportData(
 
 			if (bBuildSuccess)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Warning when trying to build skeletal mesh from USD: '%s': '%s'"), *Name.ToString(), *Text.ToString());
+				USD_LOG_WARNING(TEXT("Warning when trying to build skeletal mesh from USD: '%s': '%s'"), *Name.ToString(), *Text.ToString());
 			}
 			else
 			{
-				UE_LOG(LogUsd, Error, TEXT("Error when trying to build skeletal mesh from USD: '%s': '%s'"), *Name.ToString(), *Text.ToString());
+				USD_LOG_ERROR(TEXT("Error when trying to build skeletal mesh from USD: '%s': '%s'"), *Name.ToString(), *Text.ToString());
 			}
 		}
 
@@ -3361,9 +3342,7 @@ bool UsdUtils::ApplyBlendShape(
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find inbetween '%s' when applying blend shape prim '%s' to a mesh description"),
 					*InInbetweenName,
 					*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath())
@@ -3407,9 +3386,7 @@ bool UsdUtils::ApplyBlendShape(
 		else
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to apply position offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertex positions, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
@@ -3440,9 +3417,7 @@ bool UsdUtils::ApplyBlendShape(
 		else if (NormalOffsets.size() != 0)
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to apply normal offsets from BlendShape '%s'%s: Expected MeshDescription to have %d vertices, but it has %u!"),
 				*UsdToUnreal::ConvertPath(InBlendShapePrim.GetPrimPath()),
 				*InbetweenText,
@@ -3472,9 +3447,7 @@ bool UsdUtils::ApplyBlendShape(
 		else
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT(
 					"Failed to apply indexed position offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
 				),
@@ -3511,9 +3484,7 @@ bool UsdUtils::ApplyBlendShape(
 		else if (NormalOffsets.size() != 0)
 		{
 			FString InbetweenText = InInbetweenName.IsEmpty() ? FString::Printf(TEXT(" (inbetween '%s')"), *InInbetweenName) : TEXT("");
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT(
 					"Failed to apply indexed normal offsets from BlendShape '%s'%s: The blend shape has %u offsets, but %u indices! (those should match)"
 				),
@@ -3668,9 +3639,7 @@ bool UnrealToUsd::ConvertSkeletalMesh(
 	pxr::UsdVariantSets VariantSets = SkelRootPrim.GetVariantSets();
 	if (NumLODs > 1 && VariantSets.HasVariantSet(UnrealIdentifiers::LOD))
 	{
-		UE_LOG(
-			LogUsd,
-			Error,
+		USD_LOG_ERROR(
 			TEXT("Failed to export higher LODs for skeletal mesh '%s', as the target prim already has a variant set named '%s'!"),
 			*SkeletalMesh->GetName(),
 			*UsdToUnreal::ConvertToken(UnrealIdentifiers::LOD)
@@ -3934,7 +3903,7 @@ bool UnrealToUsd::ConvertAnimSequence(UAnimSequence* AnimSequence, pxr::UsdPrim&
 
 			FBlendedCurve BlendedCurve;
 			constexpr bool bForceUseRawData = true;
-			AnimSequence->EvaluateCurveData(BlendedCurve,  FAnimExtractContext(static_cast<double>(AnimTime)), bForceUseRawData);
+			AnimSequence->EvaluateCurveData(BlendedCurve, FAnimExtractContext(static_cast<double>(AnimTime)), bForceUseRawData);
 
 			BlendShapeNames.clear();
 			BlendShapeNames.reserve(BlendedCurve.Num());
@@ -4311,10 +4280,8 @@ bool UnrealToUsd::ConvertControlRigSection(
 							{
 								bRenamedAChannel = true;
 								BlendShapeChannels[BlendShapeIndex] = UnrealToUsd::ConvertToken(*FoundBlendShape->Name).Get();
-								UE_LOG(
-									LogUsd,
-									Log,
-									TEXT("Updating Mesh '%s' to bind BlendShape target '%s' to SkelAnimation curve '%s'"),
+								USD_LOG_INFO(
+									TEXT("Updating Mesh '{0}' to bind BlendShape target '{1}' to SkelAnimation curve '{2}'"),
 									*MeshPrim.GetPrimPath().GetString(),
 									*PrimaryBlendShapePath,
 									*FoundBlendShape->Name
@@ -4322,15 +4289,16 @@ bool UnrealToUsd::ConvertControlRigSection(
 
 								if (FoundBlendShape->Inbetweens.Num() > 0)
 								{
-									UE_LOG(
-										LogUsd,
-										Warning,
-										TEXT("Baking Control Rig parameter sections for BlendShapes with inbetweens (like '%s') is not currently "
-											 "supported, so animation for mesh '%s' may look incorrect! Please flatten the inbetweens into separate "
-											 "BlendShapes beforehand (importing and exporting will do that)."),
-										*FoundBlendShape->Name,
-										*MeshPrim.GetPrimPath().GetString()
-									);
+									USD_LOG_USERWARNING(FText::Format(
+										LOCTEXT(
+											"UnsupportedInbetweens",
+											"Baking Control Rig parameter sections for BlendShapes with inbetweens (like '{0}') is not currently "
+											"supported, so animation for mesh '{1}' may look incorrect! Please flatten the inbetweens into separate "
+											"BlendShapes beforehand (importing and exporting will do that)."
+										),
+										FText::FromString(FoundBlendShape->Name),
+										FText::FromString(MeshPrim.GetPrimPath().GetString())
+									));
 								}
 							}
 						}
@@ -4377,15 +4345,13 @@ bool UnrealToUsd::ConvertControlRigSection(
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 		if (!Hierarchy)
 		{
-			UE_LOG(LogUsd, Error, TEXT("Baking Control Rig tracks for rig '%s' failed"), *ControlRig->GetPathName());
+			USD_LOG_ERROR(TEXT("Baking Control Rig tracks for rig '%s' failed"), *ControlRig->GetPathName());
 			return false;
 		}
 
 		if (Hierarchy->GetTopologyVersion() != TopologyVersion)
 		{
-			UE_LOG(
-				LogUsd,
-				Log,
+			USD_LOG_INFO(
 				TEXT("Regenerating ControlRig to reference skeleton mapping for rig '%s' as its topology changed"),
 				*ControlRig->GetPathName()
 			);
@@ -4450,9 +4416,7 @@ bool UnrealToUsd::ConvertControlRigSection(
 	double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG(
-		LogUsd,
-		Log,
+	USD_LOG_INFO(
 		TEXT("Baked new animation for prim '%s' in [%d min %.3f s]"),
 		*UsdToUnreal::ConvertPath(OutSkelAnimPrim.GetPrimPath()),
 		ElapsedMin,

@@ -8,9 +8,9 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGeomMeshTranslator.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDPrimConversion.h"
 #include "USDTypesConversion.h"
@@ -210,9 +210,7 @@ void FUsdGeomPointInstancerTranslator::CreateAssets()
 
 			if (!PrototypeUsdPrim)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find prototype '%s' for PointInstancer '%s' when collapsing assets"),
 					*UEPrototypePath.GetString(),
 					*PrimPath.GetString()
@@ -346,9 +344,7 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 			pxr::UsdPrim PrototypeUsdPrim = Prim.GetStage()->GetPrimAtPath(PrototypePath);
 			if (!PrototypeUsdPrim)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find prototype '%s' for PointInstancer '%s' when creating components"),
 					*PrototypePathStr,
 					*PrimPath.GetString()
@@ -385,9 +381,7 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 
 			if (!ISMComponent)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to generate ISM/HISM component for prototype '%s' for PointInstancer '%s'"),
 					*PrototypePathStr,
 					*PrimPath.GetString()
@@ -484,9 +478,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			TUsdStore<pxr::UsdPrim> PrototypeUsdPrim = Prim.GetStage()->GetPrimAtPath(PrototypePath);
 			if (!PrototypeUsdPrim.Get())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find prototype '%s' for PointInstancer '%s' when updating components"),
 					*UsdToUnreal::ConvertPath(PrototypePath),
 					*PrimPath.GetString()
@@ -499,9 +491,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			// The user could have just manually deleted the component, so we must check
 			if (!AttachedISMs.IsValidIndex(PrototypeIndex))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find corresponding ISM/HISM component for prototype '%s' of PointInstancer '%s'. Cancelling component update"),
 					*UsdToUnreal::ConvertPath(PrototypePath),
 					*PrimPath.GetString()

@@ -3,9 +3,9 @@
 #include "USDTransactor.h"
 
 #include "UnrealUSDWrapper.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
 #include "USDListener.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDPrimConversion.h"
 #include "USDStageActor.h"
@@ -193,9 +193,7 @@ namespace UsdUtils
 						ConvertedChange.PrimAppliedSchemas.Add(SchemaName.ToString());
 					}
 
-					UE_LOG(
-						LogUsd,
-						Log,
+					USD_LOG_INFO(
 						TEXT("Recorded the %s of prim '%s' with TypeName '%s' and PrimAppliedSchemas [%s]"),
 						(ConvertedChange.Flags.bDidAddInertPrim || ConvertedChange.Flags.bDidAddNonInertPrim) ? TEXT("addition") : TEXT("removal"),
 						*ObjectPath,
@@ -210,7 +208,7 @@ namespace UsdUtils
 					// We expect not to find the prim if the change says it was just removed though
 					if (!ConvertedChange.Flags.bDidRemoveInertPrim && !ConvertedChange.Flags.bDidRemoveNonInertPrim)
 					{
-						UE_LOG(LogUsd, Warning, TEXT("Failed to find prim at path '%s' when serializing object changes in transactor"), *ObjectPath);
+						USD_LOG_WARNING(TEXT("Failed to find prim at path '%s' when serializing object changes in transactor"), *ObjectPath);
 					}
 					continue;
 				}
@@ -239,11 +237,10 @@ namespace UsdUtils
 							ConvertedChange.Flags.bDidRemovePropertyWithOnlyRequiredFields))
 					{
 						ConvertedAttributeChange.AttributeTypeName = UsdUtils::GetImpliedTypeName(FieldChange.OldValue);
-						UE_LOG(
-							LogUsd,
-							Log,
-							TEXT("Recording the removal of properties is not fully supported: Using underlying type '%s' for record of attribute "
-								 "'%s' of prim '%s', as we don't have access to the attribute's role"),
+						USD_LOG_INFO(
+							TEXT(
+								"Recording the removal of properties is not fully supported: Using underlying type '%s' for record of attribute '%s' of prim '%s', as we don't have access to the attribute's role"
+							),
 							*ConvertedAttributeChange.AttributeTypeName,
 							*PropertyName,
 							*ObjectPath
@@ -277,9 +274,7 @@ namespace UsdUtils
 						}
 						else
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
+							USD_LOG_WARNING(
 								TEXT("Failed to find attribute '%s' for prim at path '%s' when serializing object changes in transactor"),
 								*PropertyName,
 								*PrimPath.GetString()
@@ -306,7 +301,7 @@ namespace UsdUtils
 
 		if ((bAdd && Direction == EApplicationDirection::Forward) || (bRemove && Direction == EApplicationDirection::Reverse))
 		{
-			UE_LOG(LogUsd, Log, TEXT("Creating prim '%s' with typename '%s'"), *PrimPath.GetString(), *PrimChange.PrimTypeName);
+			USD_LOG_INFO(TEXT("Creating prim '%s' with typename '%s'"), *PrimPath.GetString(), *PrimChange.PrimTypeName);
 
 			UE::FUsdPrim Prim = Stage.DefinePrim(PrimPath, *PrimChange.PrimTypeName);
 			if (!Prim)
@@ -318,7 +313,7 @@ namespace UsdUtils
 		}
 		else if ((bAdd && Direction == EApplicationDirection::Reverse) || (bRemove && Direction == EApplicationDirection::Forward))
 		{
-			UE_LOG(LogUsd, Log, TEXT("Removing prim '%s' with typename '%s'"), *PrimPath.GetString(), *PrimChange.PrimTypeName);
+			USD_LOG_INFO(TEXT("Removing prim '%s' with typename '%s'"), *PrimPath.GetString(), *PrimChange.PrimTypeName);
 
 			UsdUtils::RemoveAllLocalPrimSpecs(Stage.GetPrimAtPath(PrimPath), Stage.GetEditTarget());
 			return true;
@@ -347,7 +342,7 @@ namespace UsdUtils
 
 			if (UE::FUsdPrim Prim = Stage.GetPrimAtPath(UsdCurrentPath))
 			{
-				UE_LOG(LogUsd, Log, TEXT("Renaming prim '%s' to '%s'"), *Prim.GetPrimPath().GetString(), *NewName);
+				USD_LOG_INFO(TEXT("Renaming prim '%s' to '%s'"), *Prim.GetPrimPath().GetString(), *NewName);
 
 				const bool bDidRename = UsdUtils::RenamePrim(Prim, *NewName);
 				if (bDidRename)
@@ -364,7 +359,7 @@ namespace UsdUtils
 				return true;
 			}
 
-			UE_LOG(LogUsd, Warning, TEXT("Failed to rename prim at path '%s' to name '%s'"), *CurrentPath, *NewName);
+			USD_LOG_WARNING(TEXT("Failed to rename prim at path '%s' to name '%s'"), *CurrentPath, *NewName);
 		}
 
 		return false;
@@ -395,9 +390,7 @@ namespace UsdUtils
 		// This corresponds to the token SdfFieldKeys->TimeSamples, and is extracted from UsdAttribute::Clear
 		Attribute.ClearMetadata(TEXT("timeSamples"));
 
-		UE_LOG(
-			LogUsd,
-			Log,
+		USD_LOG_INFO(
 			TEXT("Applying '%d' timeSamples for attribute '%s' of prim '%s'"),
 			AttributeChange.TimeSamples.Num(),
 			*PropertyName,
@@ -412,9 +405,7 @@ namespace UsdUtils
 			{
 				if (!Attribute.Set(Value, AttributeChange.TimeSamples[Index]))
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to apply value '%s' at timesample '%f' for attribute '%s' of prim '%s'"),
 						*UsdUtils::Stringify(Value),
 						AttributeChange.TimeSamples[Index],
@@ -426,9 +417,7 @@ namespace UsdUtils
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to convert value for timesample '%f' for attribute '%s' of prim '%s'"),
 					AttributeChange.TimeSamples[Index],
 					*PropertyName,
@@ -492,13 +481,7 @@ namespace UsdUtils
 				Relationship = Prim.CreateRelationship(*PropertyName);
 				if (!Relationship)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT("Failed to create relationship '%s' with for prim '%s'"),
-						*PropertyName,
-						*Prim.GetPrimPath().GetString()
-					);
+					USD_LOG_WARNING(TEXT("Failed to create relationship '%s' with for prim '%s'"), *PropertyName, *Prim.GetPrimPath().GetString());
 
 					return false;
 				}
@@ -514,9 +497,7 @@ namespace UsdUtils
 					// We expect to fail to create an attribute if we have no typename here (e.g. undo remove property)
 					if (AttributeTypeName.IsEmpty())
 					{
-						UE_LOG(
-							LogUsd,
-							Warning,
+						USD_LOG_WARNING(
 							TEXT("Failed to create attribute '%s' with typename '%s' for prim '%s'"),
 							*PropertyName,
 							*AttributeTypeName,
@@ -534,9 +515,7 @@ namespace UsdUtils
 		UE::FVtValue WrapperValue;
 		if (!UnrealToUsd::ConvertValue(Value, WrapperValue))
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to convert VtValue back to USD when applying it to object '%s' field '%s'"),
 				*ObjectPath.GetString(),
 				*Field
@@ -544,9 +523,7 @@ namespace UsdUtils
 			return false;
 		}
 
-		UE_LOG(
-			LogUsd,
-			Log,
+		USD_LOG_INFO(
 			TEXT("%s object '%s' (typename '%s'), field '%s' with value '%s' at time '%s'"),
 			bCreated				 ? TEXT("Creating")
 			: WrapperValue.IsEmpty() ? bRemoveProperty ? TEXT("Removing") : TEXT("Clearing")
@@ -670,11 +647,11 @@ namespace UsdUtils
 		UE::FVtValue WrapperValue;
 		if (!UnrealToUsd::ConvertValue(Value, WrapperValue))
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to convert VtValue back to USD when applying it to stage metadata field '%s'"), *FieldName);
+			USD_LOG_WARNING(TEXT("Failed to convert VtValue back to USD when applying it to stage metadata field '%s'"), *FieldName);
 			return false;
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("Setting stage metadata '%s', with value '%s'"), *FieldName, *UsdUtils::Stringify(WrapperValue));
+		USD_LOG_INFO(TEXT("Setting stage metadata '%s', with value '%s'"), *FieldName, *UsdUtils::Stringify(WrapperValue));
 
 		UE::FSdfLayer OldEditTarget = Stage.GetEditTarget();
 		Stage.SetEditTarget(Stage.GetRootLayer());	  // Stage metadata always needs to be set at the root layer
@@ -746,9 +723,7 @@ namespace UsdUtils
 				UE::FSdfLayer EditTarget = UsdUtils::FindLayerForIdentifier(*Edits.EditTargetIdentifier, Stage);
 				if (!EditTarget)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Ignoring application of recorded USD stage changes as the edit target with identifier '%s' cannot be found or opened"),
 						*Edits.EditTargetIdentifier
 					)

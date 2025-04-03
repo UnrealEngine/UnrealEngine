@@ -6,7 +6,7 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -34,6 +34,8 @@
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usdMedia/spatialAudio.h>
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDMediaSpatialAudioTranslator"
 
 namespace UE::UsdMediaSpatialAudioTranslator::Private
 {
@@ -70,7 +72,7 @@ namespace UE::UsdMediaSpatialAudioTranslator::Private
 		TArray<uint8> FileBytes;
 		if (!FFileHelper::LoadFileToArray(FileBytes, *FilePath))
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to load audio file '%s' into array"), *FilePath);
+			USD_LOG_WARNING(TEXT("Failed to load audio file '%s' into array"), *FilePath);
 			return nullptr;
 		}
 
@@ -93,7 +95,7 @@ namespace UE::UsdMediaSpatialAudioTranslator::Private
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to convert audio file format '%s' to wav"), *Extension);
+				USD_LOG_WARNING(TEXT("Failed to convert audio file format '%s' to wav"), *Extension);
 				return nullptr;
 			}
 		}
@@ -103,7 +105,7 @@ namespace UE::UsdMediaSpatialAudioTranslator::Private
 		FString ErrorMessage;
 		if (!WaveInfo.ReadWaveInfo(FileBytes.GetData(), FileBytes.Num(), &ErrorMessage))
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to read audio info from file '%s': %s"), *FilePath, *ErrorMessage);
+			USD_LOG_WARNING(TEXT("Failed to read audio info from file '%s': %s"), *FilePath, *ErrorMessage);
 			return nullptr;
 		}
 
@@ -120,7 +122,7 @@ namespace UE::UsdMediaSpatialAudioTranslator::Private
 				WaveInfo = FWaveModInfo();
 				if (!WaveInfo.ReadWaveInfo(ConvertedRawWaveData.GetData(), ConvertedRawWaveData.Num(), &ErrorMessage))
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to convert audio data from '%s' into a supported wav format: %s"), *FilePath, *ErrorMessage);
+					USD_LOG_WARNING(TEXT("Failed to convert audio data from '%s' into a supported wav format: %s"), *FilePath, *ErrorMessage);
 					return nullptr;
 				}
 
@@ -134,7 +136,7 @@ namespace UE::UsdMediaSpatialAudioTranslator::Private
 
 		if (*WaveInfo.pBitsPerSample != 16)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to parse audio as .wav data from file '%s' was not 16-bit!"), *FilePath);
+			USD_LOG_WARNING(TEXT("Failed to parse audio as .wav data from file '%s' was not 16-bit!"), *FilePath);
 			return nullptr;
 		}
 		check(*WaveInfo.pBitsPerSample == 16);
@@ -208,7 +210,11 @@ void FUsdMediaSpatialAudioTranslator::CreateAssets()
 	FString ResolvedAudioPath = UsdUtils::GetResolvedAssetPath(FilePathAttr, pxr::UsdTimeCode::Default());
 	if (!FPaths::FileExists(ResolvedAudioPath))
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to resolve audio file at path '%s' from prim '%s'"), *ResolvedAudioPath, *PrimPathString);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT("MissingAudioFile", "Failed to resolve audio file at path '{0}' from prim '{1}'"),
+			FText::FromString(ResolvedAudioPath),
+			FText::FromString(PrimPathString)
+		));
 		return;
 	}
 
@@ -328,5 +334,7 @@ TSet<UE::FSdfPath> FUsdMediaSpatialAudioTranslator::CollectAuxiliaryPrims() cons
 {
 	return {};
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

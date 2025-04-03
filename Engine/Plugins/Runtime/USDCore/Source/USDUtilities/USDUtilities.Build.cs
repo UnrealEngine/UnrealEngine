@@ -53,6 +53,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"DesktopPlatform", // For OpenFileDialog/SaveFileDialog
+						"DeveloperSettings", // So that we can un/register the diagnostic delegate when the project settings change
 						"MaterialBaking", // For the BakeMaterials function
 						"MaterialEditor",
 						"MeshUtilities",

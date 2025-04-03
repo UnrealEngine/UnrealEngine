@@ -2,7 +2,7 @@
 
 #include "USDReferencesViewModel.h"
 
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
 
@@ -264,7 +264,7 @@ void FUsdReferencesViewModel::ReloadReference(const TSharedPtr<FUsdReference>& R
 		{
 			if (Layer)
 			{
-				UE_LOG(LogUsd, Log, TEXT("Reloading layer '%s'"), *UsdToUnreal::ConvertString(Layer->GetIdentifier()));
+				USD_LOG_INFO(TEXT("Reloading layer '%s'"), *UsdToUnreal::ConvertString(Layer->GetIdentifier()));
 				const bool bForce = true;
 				Layer->Reload(bForce);
 			}

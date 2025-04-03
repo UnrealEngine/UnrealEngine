@@ -9,8 +9,8 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -1313,7 +1313,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		{
 			std::string PrimvarName = Primvar.GetPrimvarName().GetString();
 			if (PrimvarName == "displayColor" || PrimvarName == "displayOpacity" || PrimvarName == "st"
-				|| (Options.ImportPrimvars == FUsdMeshConversionOptions::EImportPrimvar::Bake && !Options.PrimvarNames.Contains(UTF8_TO_TCHAR(PrimvarName.c_str()))))
+				|| (Options.ImportPrimvars == FUsdMeshConversionOptions::EImportPrimvar::Bake
+					&& !Options.PrimvarNames.Contains(UTF8_TO_TCHAR(PrimvarName.c_str()))))
 			{
 				continue;
 			}
@@ -1351,7 +1352,7 @@ namespace UE::UsdGeomMeshConversion::Private
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Storage of primvar type '%s' not yet supported."), ANSI_TO_TCHAR(PrimvarType.c_str()));
+				USD_LOG_WARNING(TEXT("Storage of primvar type '%s' not yet supported."), *UsdToUnreal::ConvertString(PrimvarType));
 			}
 
 			bool bDataCollected = false;
@@ -1846,7 +1847,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		if (bInvalidIndices)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Invalid primvar indices encountered in ComputeFlattened"));
+			USD_LOG_WARNING(TEXT("Invalid primvar indices encountered in ComputeFlattened"));
 		}
 
 		return Result;
@@ -1896,28 +1897,26 @@ namespace UE::UsdGeomMeshConversion::Private
 		int32 TargetSubdivLevel = FMath::Max(0, FMath::Min(GMaxSubdivLevel, Options.SubdivisionLevel));
 		if (TargetSubdivLevel < Options.SubdivisionLevel)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Max subdivision level was clamped to %d (controlled by the cvar '%s')"),
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("ClampedSubdiv", "Max subdivision level was clamped to {0} (controlled by the cvar '{1}')"),
 				GMaxSubdivLevel,
-				*MaxUsdSubdivLevelCvarName
-			);
+				FText::FromString(MaxUsdSubdivLevelCvarName)
+			));
 		}
 		if (TargetSubdivLevel < 1)
 		{
-			UE_LOG(
-				LogUsd,
-				Log,
-				TEXT("Cancelling out of subdividing mesh '%s' due to target subdivision level being %d after clamping (it needs to be at least 1 for "
-					 "a round of subdivision)"),
-				*InOutMeshData.SourcePrimPath,
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"CancellingSubdiv",
+					"Cancelling out of subdividing mesh '{0}' due to target subdivision level being {1} after clamping (it needs to be at least 1 for a round of subdivision)"
+				),
+				FText::FromString(InOutMeshData.SourcePrimPath),
 				TargetSubdivLevel
-			);
+			));
 			return false;
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("Subdividing mesh '%s' to subdivision level %d"), *InOutMeshData.SourcePrimPath, TargetSubdivLevel);
+		USD_LOG_INFO(TEXT("Subdividing mesh '%s' to subdivision level %d"), *InOutMeshData.SourcePrimPath, TargetSubdivLevel);
 
 		// We need to track our faceVarying attributes when subdividing, so we'll give each one an unique
 		// index into that FaceVaryingTopologies array down below. We'll use this to track how many entries that array
@@ -3035,16 +3034,16 @@ namespace UE::UsdGeomMeshConversion::Private
 						}
 						else
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
-								TEXT("Trying to read UV at index %u from prim '%s' but the UV set %d only has %u values! Using zeros "
-									 "instead."),
-								ValueIndex,
-								*InMeshData.SourcePrimPath,
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"WrongUVIndex",
+									"Trying to read UV at index {0} from prim '{1}' but the UV set {2} only has {3} values! Using zeros instead."
+								),
+								static_cast<uint64>(ValueIndex),
+								FText::FromString(InMeshData.SourcePrimPath),
 								UVSetIndex,
-								UVSet.UVs.size()
-							);
+								static_cast<uint64>(UVSet.UVs.size())
+							));
 						}
 
 						// Flip V for Unreal uv's which match directx
@@ -3071,15 +3070,15 @@ namespace UE::UsdGeomMeshConversion::Private
 							}
 							else
 							{
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT("Trying to read displayColor at index %u from prim '%s' but the prim only has %u values! Using "
-										 "zeros instead."),
-									ValueIndex,
-									*InMeshData.SourcePrimPath,
-									InMeshData.DisplayColors.size()
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"WrongDisplayColorIndex",
+										"Trying to read displayColor at index {0} from prim '{1}' but the prim only has {2} values! Using zeros instead."
+									),
+									static_cast<uint64>(ValueIndex),
+									FText::FromString(InMeshData.SourcePrimPath),
+									static_cast<uint64>(InMeshData.DisplayColors.size())
+								));
 							}
 						}
 
@@ -3103,15 +3102,15 @@ namespace UE::UsdGeomMeshConversion::Private
 							}
 							else
 							{
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT("Trying to read displayOpacity at index %u from prim '%s' but the prim only has %u values! Using "
-										 "zeros instead."),
-									ValueIndex,
-									*InMeshData.SourcePrimPath,
-									InMeshData.DisplayColors.size()
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"WrongDisplayOpacityIndex",
+										"Trying to read displayOpacity at index {0} from prim '{1}' but the prim only has {2} values! Using zeros instead."
+									),
+									static_cast<uint64>(ValueIndex),
+									FText::FromString(InMeshData.SourcePrimPath),
+									static_cast<uint64>(InMeshData.DisplayColors.size())
+								));
 							}
 						}
 					}
@@ -3174,16 +3173,16 @@ namespace UE::UsdGeomMeshConversion::Private
 									}
 									else
 									{
-										UE_LOG(
-											LogUsd,
-											Warning,
-											TEXT("Trying to read Primvar '%s' at index %u from prim '%s' but the prim only has %u values! Using "
-												 "zeros instead."),
-											*PrimvarName,
-											ValueIndex,
-											*InMeshData.SourcePrimPath,
-											InMeshData.DisplayColors.size()
-										);
+										USD_LOG_USERWARNING(FText::Format(
+											LOCTEXT(
+												"WrongPrimvarIndex",
+												"Trying to read Primvar '{0}' at index {1} from prim '{2}' but the prim only has {3} values! Using zeros instead."
+											),
+											FText::FromString(PrimvarName),
+											static_cast<uint64>(ValueIndex),
+											FText::FromString(InMeshData.SourcePrimPath),
+											static_cast<uint64>(InMeshData.DisplayColors.size())
+										));
 									}
 								}
 							},
@@ -3238,9 +3237,7 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		if (NumPolygons > 0 && NumSkippedPolygons > 0)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Skipped %d out of %d faces when parsing the mesh for prim '%s', as those faces contained too many repeated vertex indices"),
 				NumSkippedPolygons,
 				NumPolygons,
@@ -3399,9 +3396,7 @@ bool UsdToUnreal::ConvertPointInstancerToMesh(
 			UE::FUsdPrim PrototypeUsdPrim = Stage.GetPrimAtPath(PrototypePath);
 			if (!PrototypeUsdPrim)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find prototype '%s' for PointInstancer '%s' within ConvertPointInstancerToMesh"),
 					*UsdToUnreal::ConvertPath(PrototypePath),
 					*UsdToUnreal::ConvertPath(PointInstancer.GetPrim().GetPrimPath())
@@ -3501,9 +3496,7 @@ bool UsdToUnreal::ConvertPointInstancerToMesh(
 		bool bSuccess = UsdUtils::GetPointInstancerTransforms(StageInfo, PointInstancer, PrototypeIndex, Options.TimeCode, InstanceTransforms);
 		if (!bSuccess)
 		{
-			UE_LOG(
-				LogUsd,
-				Error,
+			USD_LOG_ERROR(
 				TEXT("Failed to retrieve point instancer transforms for prototype index '%u' of point instancer '%s'"),
 				PrototypeIndex,
 				*UsdToUnreal::ConvertPath(PointInstancer.GetPrim().GetPrimPath())
@@ -3754,9 +3747,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
 			if (Attr.ValueMightBeTimeVarying())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
 					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
 				);
@@ -3789,9 +3780,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
 			if (Attr.ValueMightBeTimeVarying())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
 					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
 				);
@@ -3823,9 +3812,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
 			if (Attr.ValueMightBeTimeVarying())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
 					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
 				);
@@ -3849,9 +3836,7 @@ bool UsdToUnreal::ConvertGeomPrimitiveTransform(const pxr::UsdPrim& InPrim, cons
 			Axis = UsdUtils::GetUsdValue<pxr::TfToken>(Attr, pxr::UsdTimeCode::Default());
 			if (Attr.ValueMightBeTimeVarying())
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Animation of the 'axis' attribute for prim '%s' is not supported!"),
 					*UsdToUnreal::ConvertPath(InPrim.GetPrimPath())
 				);
@@ -4047,14 +4032,14 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 				return ValidPackagePath;
 			}
 
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Could not find a valid material at path '%s', targetted by prim '%s's unrealMaterial attribute. Material assignment will "
-					 "fallback to USD materials and display color data."),
-				*ValidPackagePath,
-				*UsdToUnreal::ConvertPath(UsdPrim.GetPath())
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"UnrealMaterialNotFound",
+					"Could not find a valid material at path '{0}', targetted by prim '{1}'s unrealMaterial attribute. Material assignment will fallback to USD materials and display color data."
+				),
+				FText::FromString(ValidPackagePath),
+				FText::FromString(UsdToUnreal::ConvertPath(UsdPrim.GetPath()))
+			));
 		}
 
 		return {};
@@ -4234,7 +4219,7 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 			const bool bHasUnassignedIndices = SubsetIndexTotal != NumFaces;
 			if (bHasUnassignedIndices)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Found an invalid GeomSubsets partition in prim '%s'"), *UsdToUnreal::ConvertPath(UsdPrim.GetPath()));
+				USD_LOG_WARNING(TEXT("Found an invalid GeomSubsets partition in prim '%s'"), *UsdToUnreal::ConvertPath(UsdPrim.GetPath()));
 
 				// Assign these leftover indices to the *next* material slot we'll create (doesn't exist yet),
 				// which will be the "main" material assignment slot
@@ -4475,9 +4460,7 @@ bool UnrealToUsd::ConvertStaticMesh(
 	pxr::UsdVariantSet VariantSet = VariantSets.GetVariantSet(UnrealIdentifiers::LOD);
 	if (NumLODs > 1 && VariantSets.HasVariantSet(UnrealIdentifiers::LOD))
 	{
-		UE_LOG(
-			LogUsd,
-			Error,
+		USD_LOG_ERROR(
 			TEXT("Failed to export higher LODs for mesh '%s', as the target prim already has a variant set named '%s'!"),
 			*StaticMesh->GetName(),
 			*UsdToUnreal::ConvertToken(UnrealIdentifiers::LOD)
@@ -4645,7 +4628,7 @@ bool UnrealToUsd::ConvertStaticMesh(
 			const FStaticMeshLODResources* RenderMesh = &StaticMesh->GetLODForExport(LODIndex);
 			if (!RenderMesh || RenderMesh->VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0 || RenderMesh->Sections.Num() == 0)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Found invalid render data for LOD '%d' of '%s'!"), LODIndex, *StaticMesh->GetPathName());
+				USD_LOG_WARNING(TEXT("Found invalid render data for LOD '%d' of '%s'!"), LODIndex, *StaticMesh->GetPathName());
 				continue;
 			}
 
@@ -4655,9 +4638,7 @@ bool UnrealToUsd::ConvertStaticMesh(
 
 		if (!bExported)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to export LOD '%d' of mesh '%s' onto prim '%s'!"),
 				LODIndex,
 				*StaticMesh->GetPathName(),
@@ -4702,9 +4683,7 @@ bool UnrealToUsd::ConvertMeshDescriptions(
 	pxr::UsdVariantSets VariantSets = UsdPrim.GetVariantSets();
 	if (NumLODs > 1 && VariantSets.HasVariantSet(UnrealIdentifiers::LOD))
 	{
-		UE_LOG(
-			LogUsd,
-			Error,
+		USD_LOG_ERROR(
 			TEXT("Failed to convert higher mesh description LODs for prim '%s', as the target prim already has a variant set named '%s'!"),
 			*UsdToUnreal::ConvertPath(UsdPrim.GetPath()),
 			*UsdToUnreal::ConvertToken(UnrealIdentifiers::LOD)
@@ -5891,31 +5870,8 @@ void UsdUtils::RepairNormalsAndTangents(const FString& PrimPath, FMeshDescriptio
 	if (InvalidNormalFraction >= GMeshNormalRepairThreshold)
 	{
 		Options |= EComputeNTBsFlags::Normals;
-		UE_LOG(
-			LogUsd,
-			Verbose,
-			TEXT("%f%% of the normals from Mesh prim '%s' are invalid or unusable. This is at or above the threshold of '%f%%' (configurable via "
-				 "the cvar '%s'), so normals will be discarded and fully recomputed. Note that when the cvar "
-				 "'USD.Subdiv.IgnoreNormalsWhenSubdividing' is true it is expected for subdivision meshes to have their normals discarded."),
-			InvalidNormalFraction * 100.0f,
-			*PrimPath,
-			GMeshNormalRepairThreshold * 100.0f,
-			*MeshNormalRepairThresholdText
-		);
 	}
-	else if (InvalidNormalFraction > 0)
-	{
-		UE_LOG(
-			LogUsd,
-			Verbose,
-			TEXT("%f%% of the normals from Mesh prim '%s' are invalid or unusable. This is below the threshold of '%f%%' (configurable via the "
-				 "cvar '%s'), so the invalid normals will be repaired."),
-			InvalidNormalFraction * 100.0f,
-			*PrimPath,
-			GMeshNormalRepairThreshold * 100.0f,
-			*MeshNormalRepairThresholdText
-		);
-	}
+
 	FStaticMeshOperations::ComputeTangentsAndNormals(MeshDescription, Options);
 }
 
@@ -6232,14 +6188,14 @@ bool UsdUtils::IterateLODMeshes(const pxr::UsdPrim& ParentPrim, TFunction<bool(c
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT("Unexpected prim '%s' inside LOD variant '%s'. For automatic parsing of LODs, each LOD variant should contain only a "
-							 "single Mesh prim named the same as the variant!"),
-						*UsdToUnreal::ConvertPath(Child.GetPath()),
-						*UsdToUnreal::ConvertString(LODVariantName)
-					);
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"UnexpectedLODPrim",
+							"Unexpected prim '{0}' inside LOD variant '{1}'. For automatic parsing of LODs, each LOD variant should contain only a single Mesh prim named the same as the variant!"
+						),
+						FText::FromString(UsdToUnreal::ConvertPath(Child.GetPath())),
+						FText::FromString(UsdToUnreal::ConvertString(LODVariantName))
+					));
 				}
 			}
 		}

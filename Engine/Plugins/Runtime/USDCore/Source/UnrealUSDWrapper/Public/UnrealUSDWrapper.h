@@ -56,7 +56,6 @@ PXR_NAMESPACE_CLOSE_SCOPE
 #endif	  // #if USE_USD_SDK
 
 class IUsdPrim;
-class FUsdDiagnosticDelegate;
 
 namespace UE
 {
@@ -372,13 +371,12 @@ public:
 	UNREALUSDWRAPPER_API static void SetDefaultResolverDefaultSearchPath(const TArray<FDirectoryPath>& SearchPath);
 
 	/** Starts listening to error/warning/log messages emitted by USD */
+	UE_DEPRECATED(5.6, "Use RegisterDiagnosticDelegate from USDErrorUtils.h.")
 	UNREALUSDWRAPPER_API static void SetupDiagnosticDelegate();
 
 	/** Stops listening to error/warning/log messages emitted by USD */
+	UE_DEPRECATED(5.6, "Use UnregisterDiagnosticDelegate from USDErrorUtils.h.")
 	UNREALUSDWRAPPER_API static void ClearDiagnosticDelegate();
-
-private:
-	static TUniquePtr<FUsdDiagnosticDelegate> Delegate;
 };
 
 class IUsdPrim

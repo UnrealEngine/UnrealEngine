@@ -22,7 +22,6 @@
 #include "USDLayerUtils.h"
 #include "USDLightConversion.h"
 #include "USDListener.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -681,7 +680,7 @@ struct FUsdStageActorImpl
 			FText::FromString(Component->GetName())
 		);
 
-		UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 		const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
 		if (Settings && Settings->bShowTransformOnCameraComponentWarning)
@@ -1171,7 +1170,10 @@ void AUsdStageActor::SetIsolatedRootLayer(const FString& IsolatedStageRootLayer)
 		}
 		else
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to isolate layer '%s': File does not exist or is not a valid USD layer"), *IsolatedStageRootLayer);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailIsolateMissingFile", "Failed to isolate layer '{0}': File does not exist or is not a valid USD layer"),
+				FText::FromString(IsolatedStageRootLayer)
+			));
 		}
 	}
 }
@@ -1237,13 +1239,13 @@ void AUsdStageActor::IsolateLayer(const UE::FSdfLayer& Layer, bool bLoadUsdStage
 
 		if (!ValidLayers.Contains(Layer))
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Failed to isolate layer '%s' as it is not part of the currently opened USD Stage's local layer stack"),
-				*Layer.GetIdentifier(),
-				*UsdStage.GetRootLayer().GetIdentifier()
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"FailIsolateNonLocal",
+					"Failed to isolate layer '{0}' as it is not part of the currently opened USD Stage's local layer stack"
+				),
+				FText::FromString(Layer.GetIdentifier())
+			));
 			return;
 		}
 
@@ -1811,8 +1813,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 			const UE::FSdfPath& PrimPath = PrimChangedInfo.Key;
 			const bool bIsResync = PrimChangedInfo.Value == EPrimUpdateType::Resync;
 
-			UE_LOG(LogUsd, Verbose, TEXT("Cleaning up assets for prim path '%s'"), *PrimPath.GetString());
-
 			const bool bForEntireSubtree = bIsResync;
 			bHasLoadedOrAbandonedAssets |= UnloadAssets(PrimPath, bForEntireSubtree);
 		}
@@ -1829,8 +1829,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 
 			const UE::FSdfPath PrimPath = PrimChangedInfo.Key;
 			const bool bIsResync = PrimChangedInfo.Value == EPrimUpdateType::Resync;
-
-			UE_LOG(LogUsd, Verbose, TEXT("Cleaning up actors and components for prim path '%s'"), *PrimPath.GetString());
 
 			if (bIsResync && PrimPath.IsAbsoluteRootOrPrimPath())
 			{
@@ -1881,8 +1879,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 			}
 			ensure(PrimToUpdate);
 
-			UE_LOG(LogUsd, Verbose, TEXT("Regenerating assets for prim path '%s'"), *PrimPath.GetString());
-
 			TSharedRef<FUsdSchemaTranslationContext> TranslationContext = FUsdStageActorImpl::CreateUsdSchemaTranslationContext(
 				this,
 				PrimPath.GetString()
@@ -1917,8 +1913,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 			{
 				continue;
 			}
-
-			UE_LOG(LogUsd, Verbose, TEXT("Regenerating components for prim path '%s'"), *PrimPath.GetString());
 
 			TSharedRef<FUsdSchemaTranslationContext> TranslationContext = FUsdStageActorImpl::CreateUsdSchemaTranslationContext(
 				this,
@@ -2310,14 +2304,13 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 			{
 				// Commenting the usual deprecation macro so that we can find this with search and replace later
 				// UE_DEPRECATED(5.4, "schemas")
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '%s') has been deprecated on "
-						 "version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton "
-						 "prims instead!"),
-					*Prim.GetPrimPath().GetString()
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"DeprecatedSchemas",
+						"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
+					),
+					FText::FromString(Prim.GetPrimPath().GetString())
+				));
 				PrimWithSchema = ParentSkelRoot;
 			}
 		}
@@ -3036,7 +3029,7 @@ void AUsdStageActor::OpenUsdStage()
 		RequestDelayedTransactorReset();
 	}
 
-	UsdUtils::StartMonitoringErrors();
+	FScopedUsdMessageLog ScopedLog;
 
 	FString AbsPath;
 	if (!RootLayer.FilePath.StartsWith(UnrealIdentifiers::IdentifierPrefix) && FPaths::IsRelative(RootLayer.FilePath))
@@ -3080,11 +3073,6 @@ void AUsdStageActor::OpenUsdStage()
 	}
 
 	OnStageChanged.Broadcast();
-
-	UsdUtils::ShowErrorsAndStopMonitoring(FText::Format(
-		LOCTEXT("USDOpenError", "Encountered some errors opening USD file at path '{0}!\nCheck the Output Log for details."),
-		FText::FromString(RootLayer.FilePath)
-	));
 }
 
 void AUsdStageActor::CloseUsdStage(bool bUnloadIfNeeded)
@@ -3373,15 +3361,7 @@ void AUsdStageActor::LoadUsdStage(bool bOpenIfNeeded)
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-	UE_LOG(
-		LogUsd,
-		Log,
-		TEXT("%s %s in [%d min %.3f s]"),
-		TEXT("Stage loaded"),
-		*FPaths::GetBaseFilename(RootLayer.FilePath),
-		ElapsedMin,
-		ElapsedSeconds
-	);
+	USD_LOG_INFO(TEXT("%s %s in [%d min %.3f s]"), TEXT("Stage loaded"), *FPaths::GetBaseFilename(RootLayer.FilePath), ElapsedMin, ElapsedSeconds);
 
 #if USE_USD_SDK
 	FUsdStageActorImpl::SendAnalytics(this, ElapsedSeconds, UsdUtils::GetUsdStageNumFrames(StageToLoad), FPaths::GetExtension(RootLayer.FilePath));

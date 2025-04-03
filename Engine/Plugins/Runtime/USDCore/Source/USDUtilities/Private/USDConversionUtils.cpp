@@ -11,7 +11,6 @@
 #include "USDGeomMeshConversion.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDProjectSettings.h"
@@ -177,19 +176,16 @@ namespace USDConversionUtilsImpl
 		if (IgnoredPrimvarNames.Num() > 0)
 		{
 			FString PrimvarNames = FString::Join(IgnoredPrimvarNames, TEXT(", "));
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Warning,
-				FText::Format(
-					LOCTEXT(
-						"TooHighUVIndex",
-						"Mesh '{0}' has some valid UV set primvars ({1}) that will be ignored because they target an UV index larger than the "
-						"highest supported ({2})"
-					),
-					FText::FromString(MeshPath),
-					FText::FromString(PrimvarNames),
-					MAX_STATIC_TEXCOORDS - 1
-				)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"TooHighUVIndex",
+					"Mesh '{0}' has some valid UV set primvars ({1}) that will be ignored because they target an UV index larger than the "
+					"highest supported ({2})"
+				),
+				FText::FromString(MeshPath),
+				FText::FromString(PrimvarNames),
+				MAX_STATIC_TEXCOORDS - 1
+			));
 		}
 
 		// Show a warning if the mesh does not contain the exact primvars the material wants
@@ -217,14 +213,11 @@ namespace USDConversionUtilsImpl
 
 			if (!bFoundUsablePrimvar)
 			{
-				FUsdLogManager::LogMessage(
-					EMessageSeverity::Warning,
-					FText::Format(
-						LOCTEXT("DidNotFindPrimvar", "Could not find primvar '{0}' on mesh '{1}', used by its bound material"),
-						FText::FromString(UsdToUnreal::ConvertString(UsedPrimvar.GetBaseName())),
-						FText::FromString(MeshPath)
-					)
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("DidNotFindPrimvar", "Could not find primvar '{0}' on mesh '{1}', used by its bound material"),
+					FText::FromString(UsdToUnreal::ConvertString(UsedPrimvar.GetBaseName())),
+					FText::FromString(MeshPath)
+				));
 			}
 		}
 
@@ -253,20 +246,17 @@ namespace USDConversionUtilsImpl
 					UsedPrimvar = &Primvars[0];
 				}
 
-				FUsdLogManager::LogMessage(
-					EMessageSeverity::Warning,
-					FText::Format(
-						LOCTEXT(
-							"MoreThanOnePrimvarForIndex",
-							"Mesh '{0}' has more than one primvar used as UV set with index '{1}'. The UV set will use the values from primvar "
-							"'{2}'{3}"
-						),
-						FText::FromString(MeshPath),
-						UVAndPrimvars.Key,
-						FText::FromString(UsdToUnreal::ConvertString(UsedPrimvar->GetBaseName())),
-						bUsedByMaterial ? FText::FromString(TEXT(", as its used by its bound material")) : FText::GetEmpty()
-					)
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MoreThanOnePrimvarForIndex",
+						"Mesh '{0}' has more than one primvar used as UV set with index '{1}'. The UV set will use the values from primvar "
+						"'{2}'{3}"
+					),
+					FText::FromString(MeshPath),
+					UVAndPrimvars.Key,
+					FText::FromString(UsdToUnreal::ConvertString(UsedPrimvar->GetBaseName())),
+					bUsedByMaterial ? FText::FromString(TEXT(", as its used by its bound material")) : FText::GetEmpty()
+				));
 			}
 		}
 	}
@@ -303,7 +293,7 @@ namespace USDConversionUtilsImpl
 			FText::FromString(PrimNamesString)
 		);
 
-		UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 		const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
 		if (Settings && Settings->bShowWarningOnIncompleteDuplication)
@@ -1906,16 +1896,15 @@ TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(c
 											ExistingFormat = &ExistingIter->second;
 										}
 
-										UE_LOG(
-											LogUsd,
-											Warning,
-											TEXT(
-												"OpenVDBAsset prims disagree on the attribute channel format for the Sparse Volume Texture generated for VDB file '%s' (encountered '%s' and '%s'). If there are multiple opinions for the attribute channel formats from different OpenVDBAsset prims, they must all agree!"
+										USD_LOG_USERWARNING(FText::Format(
+											LOCTEXT(
+												"DisagreeAttributeChannel",
+												"OpenVDBAsset prims disagree on the attribute channel format for the Sparse Volume Texture generated for VDB file '{0}' (encountered '{1}' and '{2}'). If there are multiple opinions for the attribute channel formats from different OpenVDBAsset prims, they must all agree!"
 											),
-											*ResolvedVDBPath,
-											*UsdToUnreal::ConvertToken(DataType),
-											ExistingFormat ? **ExistingFormat : TEXT("unknown")
-										);
+											FText::FromString(ResolvedVDBPath),
+											FText::FromString(UsdToUnreal::ConvertToken(DataType)),
+											FText::FromString(ExistingFormat ? **ExistingFormat : TEXT("unknown"))
+										));
 									}
 									else if (!bIsSet)
 									{
@@ -1924,15 +1913,13 @@ TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(c
 								}
 								else
 								{
-									UE_LOG(
-										LogUsd,
-										Warning,
-										TEXT(
-											"Invalid Sparse Volume Texture attribute channel format '%s'. Available formats: 'unorm8', 'float16' and 'float32'."
+									USD_LOG_USERWARNING(FText::Format(
+										LOCTEXT(
+											"InvalidChannelFormat",
+											"Invalid Sparse Volume Texture attribute channel format '{0}'. Available formats: 'unorm8', 'float16' and 'float32'."
 										),
-										*UsdToUnreal::ConvertToken(DataType),
-										*UsdToUnreal::ConvertPath(AssetPrimPath)
-									);
+										FText::FromString(UsdToUnreal::ConvertToken(DataType))
+									));
 								}
 							}
 						};
@@ -1963,18 +1950,17 @@ TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(c
 									{
 										if (Component != *ExistingComponentMapping)
 										{
-											UE_LOG(
-												LogUsd,
-												Warning,
-												TEXT(
-													"Found multiple OpenVDBAsset prims (including '%s') targetting the same grid '%s', but with with conflicting grid component to Sparse Volume Texture attribute channel mapping (for example, both components '%s' and '%s' are mapped to the same channel '%s', which is not allowed)"
+											USD_LOG_USERWARNING(FText::Format(
+												LOCTEXT(
+													"MultipleTargettingSameGrid",
+													"Found multiple OpenVDBAsset prims (including '{0}') targetting the same grid '{1}', but with with conflicting grid component to Sparse Volume Texture attribute channel mapping (for example, both components '{2}' and '{3}' are mapped to the same channel '{4}', which is not allowed)"
 												),
-												*UsdToUnreal::ConvertPath(AssetPrimPath),
-												*GridNameStr,
-												**ExistingComponentMapping,
-												*Component,
-												*Channel
-											);
+												FText::FromString(UsdToUnreal::ConvertPath(AssetPrimPath)),
+												FText::FromString(GridNameStr),
+												FText::FromString(*ExistingComponentMapping),
+												FText::FromString(Component),
+												FText::FromString(Channel)
+											));
 										}
 									}
 									else
@@ -1985,18 +1971,17 @@ TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(c
 							}
 							else
 							{
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT(
-										"Failed to parse custom component to attribute mapping from OpenVDBAsset prim '%s': The '%s' and '%s' attributes should have the same number of entries, but the former has %u entries while the latter has %u"
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"FailCustomAttributeMapping",
+										"Failed to parse custom component to attribute mapping from OpenVDBAsset prim '{0}': The '{1}' and '{2}' attributes should have the same number of entries, but the former has {3} entries while the latter has {4}"
 									),
-									*UsdToUnreal::ConvertPath(AssetPrimPath),
-									*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedGridComponents),
-									*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedAttributeChannels),
-									DesiredComponents.size(),
-									DesiredChannels.size()
-								);
+									FText::FromString(UsdToUnreal::ConvertPath(AssetPrimPath)),
+									FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedGridComponents)),
+									FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedAttributeChannels)),
+									static_cast<uint64>(DesiredComponents.size()),
+									static_cast<uint64>(DesiredChannels.size())
+								));
 							}
 						}
 					}
@@ -2004,25 +1989,21 @@ TMap<FString, UsdUtils::FVolumePrimInfo> UsdUtils::GetVolumeInfoByFilePathHash(c
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to find the VDB file '%s' referenced by OpenVDBAsset prim at path '%s'"),
-					*ResolvedVDBPath,
-					*UsdToUnreal::ConvertPath(AssetPrimPath)
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("FailToFindFile", "Failed to find the VDB file '{0}' referenced by OpenVDBAsset prim at path '{1}'"),
+					FText::FromString(ResolvedVDBPath),
+					FText::FromString(UsdToUnreal::ConvertPath(AssetPrimPath))
+				));
 			}
 		}
 		else
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Failed to find an OpenVDBAsset prim at path '%s' for field '%s' of prim '%s'"),
-				*UsdToUnreal::ConvertPath(AssetPrimPath),
-				*UsdToUnreal::ConvertToken(FieldName),
-				*UsdToUnreal::ConvertPath(Volume.GetPrim().GetPath())
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailToFindPrim", "Failed to find an OpenVDBAsset prim at path '{0}' for field '{1}' of prim '{2}'"),
+				FText::FromString(UsdToUnreal::ConvertPath(AssetPrimPath)),
+				FText::FromString(UsdToUnreal::ConvertToken(FieldName)),
+				FText::FromString(UsdToUnreal::ConvertPath(Volume.GetPrim().GetPath()))
+			));
 		}
 	}
 
@@ -2059,18 +2040,17 @@ TMultiMap<FString, FString> UsdUtils::GetVolumeMaterialParameterToFieldNameMap(c
 
 	if (MappedFields.size() != MappedParameters.size())
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT(
-				"Failed to parse custom parsed texture to material parameter mapping from volume prim '%s': The '%s' and '%s' attributes should have the same number of entries, but the former has %u entries while the latter has %u"
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"FailToParseMaterialMapping",
+				"Failed to parse custom parsed texture to material parameter mapping from volume prim '{0}': The '{1}' and '{2}' attributes should have the same number of entries, but the former has {3} entries while the latter has {4}"
 			),
-			*UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath()),
-			*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedFields),
-			*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedMaterialParameters),
-			MappedFields.size(),
-			MappedParameters.size()
-		);
+			FText::FromString(UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath())),
+			FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedFields)),
+			FText::FromString(UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealSVTMappedMaterialParameters)),
+			static_cast<uint64>(MappedFields.size()),
+			static_cast<uint64>(MappedParameters.size())
+		));
 		return {};
 	}
 
@@ -2444,9 +2424,7 @@ UUsdAssetUserData* UsdUtils::GetAssetUserData(const UObject* Object, TSubclassOf
 	const IInterface_AssetUserData* AssetUserDataInterface = Cast<const IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Tried getting AssetUserData from object '%s', but the class '%s' doesn't implement the AssetUserData interface!"),
 			*Object->GetPathName(),
 			*Object->GetClass()->GetName()
@@ -2473,9 +2451,7 @@ UUsdAssetUserData* UsdUtils::GetOrCreateAssetUserData(UObject* Object, TSubclass
 	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
 			*Object->GetPathName()
 		);
@@ -2505,9 +2481,7 @@ bool UsdUtils::SetAssetUserData(UObject* Object, UUsdAssetUserData* AssetUserDat
 	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
 			*Object->GetPathName()
 		);
@@ -2516,7 +2490,6 @@ bool UsdUtils::SetAssetUserData(UObject* Object, UUsdAssetUserData* AssetUserDat
 
 	while (AssetUserDataInterface->HasAssetUserDataOfClass(UUsdAssetUserData::StaticClass()))
 	{
-		UE_LOG(LogUsd, Verbose, TEXT("Removing old AssetUserData from object '%s' before adding a new one"), *Object->GetPathName());
 		AssetUserDataInterface->RemoveUserDataOfClass(UUsdAssetUserData::StaticClass());
 	}
 
@@ -2649,16 +2622,15 @@ namespace UE::UsdConversionUtils::Private
 
 				if (bUnknownTargetType)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT(
-							"Failed to match the referenced type when adding a reference or payload to prim '%s', as the target prim spec '%s' has an unknown type '%s'! The referencer type will be cleared instead."
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"MatchReferencerFail",
+							"Failed to match the referenced type when adding a reference or payload to prim '{0}', as the target prim spec '{1}' has an unknown type '{2}'! The referencer type will be cleared instead."
 						),
-						*UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath()),
-						*UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath()),
-						*UsdToUnreal::ConvertToken(TargetTypeName)
-					);
+						FText::FromString(UsdToUnreal::ConvertPath(ReferencerPrim.GetPrimPath())),
+						FText::FromString(UsdToUnreal::ConvertPath(TargetPrimSpec->GetPath())),
+						FText::FromString(UsdToUnreal::ConvertToken(TargetTypeName))
+					));
 					ReferencerPrim.ClearTypeName();
 				}
 				else
@@ -2975,9 +2947,7 @@ bool UsdUtils::RenamePrim(UE::FUsdPrim& Prim, const TCHAR* NewPrimName)
 
 	if (!bCanApply)
 	{
-		UE_LOG(
-			LogUsd,
-			Error,
+		USD_LOG_ERROR(
 			TEXT("Failed to rename prim with path '%s' to name '%s'. Errors:\n%s"),
 			*Prim.GetPrimPath().GetString(),
 			NewPrimName,
@@ -3004,9 +2974,7 @@ bool UsdUtils::RenamePrim(UE::FUsdPrim& Prim, const TCHAR* NewPrimName)
 			if (!Layer->Apply(Edit))
 			{
 				// This should not be happening since CanApply was true, so stop doing whatever it is we're doing
-				UE_LOG(
-					LogUsd,
-					Error,
+				USD_LOG_ERROR(
 					TEXT("Failed to rename prim with path '%s' to name '%s' in layer '%s'"),
 					*Prim.GetPrimPath().GetString(),
 					NewPrimName,
@@ -3350,9 +3318,7 @@ USDUTILITIES_API void UsdUtils::RemoveAllLocalPrimSpecs(const UE::FUsdPrim& Prim
 			continue;
 		}
 
-		UE_LOG(
-			LogUsd,
-			Log,
+		USD_LOG_INFO(
 			TEXT("Removing prim spec '%s' from layer '%s'"),
 			*UsdToUnreal::ConvertPath(SpecPath),
 			*UsdToUnreal::ConvertString(SpecLayer->GetIdentifier())
@@ -3511,7 +3477,7 @@ bool UsdUtils::CopyPrims(const TArray<UE::FUsdPrim>& Prims)
 		}
 
 		bCopiedSomething = true;
-		UE_LOG(LogUsd, Log, TEXT("Copied prim '%s' into the clipboard"), *Prim.GetPrimPath().GetString());
+		USD_LOG_INFO(TEXT("Copied prim '%s' into the clipboard"), *Prim.GetPrimPath().GetString());
 	}
 #endif	  // USE_USD_SDK
 
@@ -3597,9 +3563,7 @@ TArray<UE::FSdfPath> UsdUtils::PastePrims(const UE::FUsdPrim& ParentPrim)
 			continue;
 		}
 
-		UE_LOG(
-			LogUsd,
-			Log,
+		USD_LOG_INFO(
 			TEXT("Pasted prim '%s' as a child of prim '%s' within the edit target '%s'"),
 			*OriginalName,
 			*UsdToUnreal::ConvertPath(UsdParentPrim.GetPath()),
@@ -3876,9 +3840,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 
 			if (!pxr::SdfJustCreatePrimInLayer(UsdLayer, NewSpecPath))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to create prim and parent specs for path '%s' within layer '%s'"),
 					*UsdToUnreal::ConvertPath(NewSpecPath),
 					*UsdToUnreal::ConvertString(UsdLayer->GetIdentifier())
@@ -3888,9 +3850,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 
 			if (!pxr::SdfCopySpec(FlattenedLayer, FlattenedPrim->GetPath(), UsdLayer, NewSpecPath))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to copy flattened prim spec from '%s' onto path '%s' within layer '%s'"),
 					*UsdToUnreal::ConvertPath(UsdPrim.GetPath()),
 					*UsdToUnreal::ConvertPath(NewSpecPath),
@@ -3899,9 +3859,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 				return Result;
 			}
 
-			UE_LOG(
-				LogUsd,
-				Log,
+			USD_LOG_INFO(
 				TEXT("Flattened prim '%s' onto spec '%s' at layer '%s'"),
 				*UsdToUnreal::ConvertPath(UsdPrim.GetPath()),
 				*UsdToUnreal::ConvertPath(NewSpecPath),
@@ -3915,9 +3873,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 				pxr::SdfPath SpecPath = Spec->GetPath();
 				pxr::SdfLayerHandle SpecLayerHandle = Spec->GetLayer();
 
-				UE_LOG(
-					LogUsd,
-					Log,
+				USD_LOG_INFO(
 					TEXT("Duplicating prim spec '%s' within layer '%s'"),
 					*UsdToUnreal::ConvertPath(SpecPath),
 					*UsdToUnreal::ConvertString(SpecLayerHandle->GetIdentifier())
@@ -3932,9 +3888,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 				// Let's ensure that though, just in case
 				if (!pxr::SdfJustCreatePrimInLayer(SpecLayerHandle, NewSpecPath))
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to create prim and parent specs for path '%s' within layer '%s'"),
 						*UsdToUnreal::ConvertPath(NewSpecPath),
 						*UsdToUnreal::ConvertString(SpecLayerHandle->GetIdentifier())
@@ -3974,9 +3928,7 @@ TArray<UE::FSdfPath> UsdUtils::DuplicatePrims(const TArray<UE::FUsdPrim>& Prims,
 				// the destination spec before copying stuff, and we may want to copy multiple specs overwriting each other
 				if (!pxr::SdfCopySpec(SpecLayerHandle, SpecPath, SpecLayerHandle, NewSpecPath, ShouldCopyValue, ShouldCopyChildren))
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to copy spec from path '%s' onto path '%s' within layer '%s'"),
 						*UsdToUnreal::ConvertPath(SpecPath),
 						*UsdToUnreal::ConvertPath(NewSpecPath),
@@ -4156,9 +4108,7 @@ bool UsdUtils::ClearNonEssentialPrimMetadata(const pxr::UsdPrim& Prim)
 
 		if (!bSuccess)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to clear metadata field '%s' from prim '%s'"),
 				*UsdToUnreal::ConvertToken(FieldName),
 				*UsdToUnreal::ConvertPath(Prim.GetPrimPath())

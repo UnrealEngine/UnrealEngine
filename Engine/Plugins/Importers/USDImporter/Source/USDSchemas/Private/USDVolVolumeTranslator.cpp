@@ -7,9 +7,9 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -45,6 +45,8 @@
 #include <pxr/usd/usdVol/openVDBAsset.h>
 #include <pxr/usd/usdVol/volume.h>
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDVolVolumeTranslator"
 
 namespace UE::UsdVolVolumeTranslator::Private
 {
@@ -147,15 +149,16 @@ namespace UE::UsdVolVolumeTranslator::Private
 						check(ComponentIndex < SparseVolumeTextureChannelCount);
 						if (ComponentIndex < 0 || static_cast<uint32>(ComponentIndex) >= FoundGridInfo->NumComponents)
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
-								TEXT("Invalid component name '%s' for grid '%s' in VDB file '%s', as that particular grid only has %u components."),
-								*DesiredComponent,
-								*GridName,
-								*ParsedTexture.SourceVDBFilePath,
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"InvalidComponentName",
+									"Invalid component name '{0}' for grid '{1}' in VDB file '{2}', as that particular grid only has {3} components."
+								),
+								FText::FromString(DesiredComponent),
+								FText::FromString(GridName),
+								FText::FromString(ParsedTexture.SourceVDBFilePath),
 								FoundGridInfo->NumComponents
-							);
+							));
 							ComponentIndex = INDEX_NONE;
 						}
 					}
@@ -169,17 +172,16 @@ namespace UE::UsdVolVolumeTranslator::Private
 							AvailableComponentNames = TEXT("'") + FString::Join(ComponentNames, TEXT("', '")) + TEXT("'");
 						}
 
-						UE_LOG(
-							LogUsd,
-							Warning,
-							TEXT(
-								"Desired component name '%s' for grid '%s' in VDB file '%s' is not a valid component name. Avaliable component names: %s"
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"InvalidComponentName",
+								"Desired component name '{0}' for grid '{1}' in VDB file '{2}' is not a valid component name. Avaliable component names: {3}"
 							),
-							*DesiredComponent,
-							*GridName,
-							*ParsedTexture.SourceVDBFilePath,
-							*AvailableComponentNames
-						);
+							FText::FromString(DesiredComponent),
+							FText::FromString(GridName),
+							FText::FromString(ParsedTexture.SourceVDBFilePath),
+							FText::FromString(AvailableComponentNames)
+						));
 					}
 
 					// Get and validate desired channel (e.g. whether this mapping means to put something on 'AttributesA.R' or 'AttributesB.A', etc.)
@@ -194,17 +196,16 @@ namespace UE::UsdVolVolumeTranslator::Private
 
 						if (bIsSet && UsedChannels[ChannelIndex] != GridAndComponent)
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
-								TEXT(
-									"Cannot use attribute channel '%s' for grid '%s' in VDB file '%s', as the channel is already being used for the grid and component '%s'"
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"AttributeChannelAlreadyUsed",
+									"Cannot use attribute channel '{0}' for grid '{1}' in VDB file '{2}', as the channel is already being used for the grid and component '{3}'"
 								),
-								*DesiredChannel,
-								*GridName,
-								*ParsedTexture.SourceVDBFilePath,
-								*UsedChannels[ChannelIndex]
-							);
+								FText::FromString(DesiredChannel),
+								FText::FromString(GridName),
+								FText::FromString(ParsedTexture.SourceVDBFilePath),
+								FText::FromString(UsedChannels[ChannelIndex])
+							));
 							ChannelIndex = INDEX_NONE;
 						}
 						else
@@ -223,17 +224,16 @@ namespace UE::UsdVolVolumeTranslator::Private
 							AvailableChannelNames = TEXT("'") + FString::Join(ChannelNames, TEXT("', '")) + TEXT("'");
 						}
 
-						UE_LOG(
-							LogUsd,
-							Warning,
-							TEXT(
-								"Desired attribute channel '%s' for grid '%s' in VDB file '%s' is not a valid channel name. Avaliable channel names: %s"
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"InvalidAttributeChannel",
+								"Desired attribute channel '{0}' for grid '{1}' in VDB file '{2}' is not a valid channel name. Avaliable channel names: {3}"
 							),
-							*DesiredChannel,
-							*GridName,
-							*ParsedTexture.SourceVDBFilePath,
-							*AvailableChannelNames
-						);
+							FText::FromString(DesiredChannel),
+							FText::FromString(GridName),
+							FText::FromString(ParsedTexture.SourceVDBFilePath),
+							FText::FromString(AvailableChannelNames)
+						));
 					}
 
 					// Finally actually assign the desired grid/component mapping
@@ -265,14 +265,12 @@ namespace UE::UsdVolVolumeTranslator::Private
 					}
 				}
 
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Faild to find grid named '%s' inside VDB file '%s'. Avaliable grid names: %s"),
-					*GridName,
-					*ParsedTexture.SourceVDBFilePath,
-					*AvailableGrids
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("InvalidGridName", "Faild to find grid named '{0}' inside VDB file '{1}'. Avaliable grid names: {2}"),
+					FText::FromString(GridName),
+					FText::FromString(ParsedTexture.SourceVDBFilePath),
+					FText::FromString(AvailableGrids)
+				));
 			}
 		}
 
@@ -437,16 +435,15 @@ namespace UE::UsdVolVolumeTranslator::Private
 				{
 					if (JobAtParam->SparseVolumeTexture != FoundParsedTexture->SparseVolumeTexture)
 					{
-						UE_LOG(
-							LogUsd,
-							Warning,
-							TEXT(
-								"Trying to assign different Sparse Volume Textures to the same material parameter '%s' on the material instantiated for Volume prim '%s' and field name '%s'! Only a single texture can be assigned to a material parameter at a time."
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"MultipleSVTsOnSameParameter",
+								"Trying to assign different Sparse Volume Textures to the same material parameter '{0}' on the material instantiated for Volume prim '{1}' and field name '{2}'! Only a single texture can be assigned to a material parameter at a time."
 							),
-							*MaterialParameter,
-							*UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath()),
-							*FieldName
-						);
+							FText::FromString(MaterialParameter),
+							FText::FromString(UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath())),
+							FText::FromString(FieldName)
+						));
 					}
 				}
 				else
@@ -465,14 +462,15 @@ namespace UE::UsdVolVolumeTranslator::Private
 		{
 			if (!SparseVolumeTextureParameterNames.Contains(AssignmentPair.Key))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to assign Sparse Volume Texture '%s' to material '%s' as the desired material parameter '%s' doesn't exist on it"),
-					*AssignmentPair.Value->SparseVolumeTexture->GetPathName(),
-					*ReferenceMaterial->GetPathName(),
-					*AssignmentPair.Key
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MissingMaterialParameter",
+						"Failed to assign Sparse Volume Texture '{0}' to material '{1}' as the desired material parameter '{2}' doesn't exist on it"
+					),
+					FText::FromString(AssignmentPair.Value->SparseVolumeTexture->GetPathName()),
+					FText::FromString(ReferenceMaterial->GetPathName()),
+					FText::FromString(AssignmentPair.Key)
+				));
 			}
 		}
 
@@ -511,16 +509,15 @@ namespace UE::UsdVolVolumeTranslator::Private
 			// If there aren't enough parameters, let the user know
 			if ((SparseVolumeTextureParameterNames.Num() < FilePathHashToTextureInfo.Num()) && FilePathHashToTextureInfo.Num() > 0)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT(
-						"Material '%s' used for prim '%s' doesn't have enough Sparse Volume Texture params to fit all of its %d parsed textures! Some may be left unassigned."
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"PossibleUnassignedSVTs",
+						"Material '{0}' used for prim '{1}' doesn't have enough Sparse Volume Texture params to fit all of its {2} parsed textures! Some may be left unassigned."
 					),
-					*ReferenceMaterial->GetPathName(),
-					*UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath()),
+					FText::FromString(ReferenceMaterial->GetPathName()),
+					FText::FromString(UsdToUnreal::ConvertPath(VolumePrim.GetPrimPath())),
 					FilePathHashToTextureInfo.Num()
-				);
+				));
 			}
 
 			TArray<FString> SortedFieldNames;
@@ -621,13 +618,11 @@ void FUsdVolVolumeTranslator::CreateAssets()
 
 		if (!FPaths::FileExists(VDBFilePath))
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Failed to find a VDB file at path '%s' when parsing Volume prim '%s'"),
-				*VDBFilePath,
-				*VolumePrimPathString
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("MissingVDBFile", "Failed to find a VDB file at path '{0}' when parsing Volume prim '{1}'"),
+				FText::FromString(VDBFilePath),
+				FText::FromString(VolumePrimPathString)
+			));
 			continue;
 		}
 
@@ -697,7 +692,7 @@ void FUsdVolVolumeTranslator::CreateAssets()
 		);
 		if (!SparseVolumeTexture)
 		{
-			UE_LOG(LogUsd, Error, TEXT("Failed to generate Sparse Volume Texture from OpenVDB file '%s'"), *VDBFilePath);
+			USD_LOG_WARNING(TEXT("Failed to generate Sparse Volume Texture from OpenVDB file '%s'"), *VDBFilePath);
 			return;
 		}
 
@@ -809,14 +804,14 @@ void FUsdVolVolumeTranslator::CreateAssets()
 		// Warn in case the used material can't be used for SVTs
 		if (Material && Material->MaterialDomain != EMaterialDomain::MD_Volume)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("The material '%s' used for the Volume prim '%s' may not be capable of using Sparse Volume Textures as it does not have the "
-					 "Volume material domain."),
-				*ReferenceMaterial->GetPathName(),
-				*VolumePrimPathString
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"WrongMaterialDomain",
+					"The material '{0}' used for the Volume prim '{1}' may not be capable of using Sparse Volume Textures as it does not have the Volume material domain."
+				),
+				FText::FromString(ReferenceMaterial->GetPathName()),
+				FText::FromString(VolumePrimPathString)
+			));
 		}
 	}
 	if (!Material)
@@ -1097,5 +1092,7 @@ TSet<UE::FSdfPath> FUsdVolVolumeTranslator::CollectAuxiliaryPrims() const
 #endif	  // WITH_EDITOR
 	return Result;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

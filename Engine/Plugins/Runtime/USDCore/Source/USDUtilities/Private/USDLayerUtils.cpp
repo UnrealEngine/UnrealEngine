@@ -4,7 +4,6 @@
 
 #include "UnrealUSDWrapper.h"
 #include "USDErrorUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
 
@@ -164,7 +163,9 @@ bool UsdUtils::InsertSubLayer(
 	FString ParentLayerPath = UsdToUnreal::ConvertString(ParentLayer->GetRealPath());
 	if (FPaths::GetCleanFilename(ParentLayerPath) == RelativeSubLayerPath)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Tried to add layer '%s' as a sublayer of itself!"), *ParentLayerPath);
+		USD_LOG_USERWARNING(
+			FText::Format(LOCTEXT("SelfSublayer", "Tried to add layer '{0}' as a sublayer of itself!"), FText::FromString(ParentLayerPath))
+		);
 		return false;
 	}
 
@@ -222,7 +223,7 @@ TOptional<FString> UsdUtils::BrowseUsdFile(EBrowseFileMode Mode)
 
 	if (SupportedExtensions.Num() == 0)
 	{
-		UE_LOG(LogUsd, Error, TEXT("No file extensions supported by the USD SDK!"));
+		USD_LOG_ERROR(TEXT("No file extensions supported by the USD SDK!"));
 		return {};
 	}
 
@@ -388,13 +389,11 @@ bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& 
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to decompress %s: First file '%s' should always be an USD file!"),
-					*InUSDZFilePath,
-					*UEInnerFilePath
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("FailedToDecompress", "Failed to decompress {0}: First file '{1}' should always be an USD file!"),
+					FText::FromString(InUSDZFilePath),
+					FText::FromString(UEInnerFilePath)
+				));
 				return false;
 			}
 		}
@@ -403,12 +402,20 @@ bool UsdUtils::DecompressUSDZFile(const FString& InUSDZFilePath, const FString& 
 		// compression/encryption, and Usd_UsdzResolver::OpenAsset also just errors out if it runs into these
 		if (Info.compressionMethod != 0)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Cannot open %s in %s: Compressed files are not supported!"), *UEInnerFilePath, *InUSDZFilePath);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailedToDecompressInternal", "Cannot open {0} in {1}: Compressed files are not supported!"),
+				FText::FromString(UEInnerFilePath),
+				FText::FromString(InUSDZFilePath)
+			));
 			continue;
 		}
 		if (Info.encrypted)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Cannot open %s in %s: Encrypted files are not supported!"), *UEInnerFilePath, *InUSDZFilePath);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("FailToDecrypt", "Cannot open {0} in {1}: Encrypted files are not supported!"),
+				FText::FromString(UEInnerFilePath),
+				FText::FromString(InUSDZFilePath)
+			));
 			continue;
 		}
 
@@ -451,7 +458,7 @@ TUsdStore<pxr::SdfLayerRefPtr> UsdUtils::CreateNewLayer(
 	// New layer needs to be created and in the stage layer stack before we can edit it
 	UsdUtils::InsertSubLayer(ParentLayer.Get(), LayerFilePath);
 
-	UsdUtils::StartMonitoringErrors();
+	FScopedUsdMessageLog ScopedLog;
 	pxr::UsdEditContext UsdEditContext(UsdStage.Get(), LayerRef);
 
 	// Create default prim
@@ -466,9 +473,7 @@ TUsdStore<pxr::SdfLayerRefPtr> UsdUtils::CreateNewLayer(
 		LayerRef->SetDefaultPrim(DefaultPrim.GetPrim().GetName());
 	}
 
-	bool bHadErrors = UsdUtils::ShowErrorsAndStopMonitoring();
-
-	if (bHadErrors)
+	if (FUsdLogManager::HasAccumulatedErrors())
 	{
 		return {};
 	}
@@ -711,7 +716,7 @@ void UsdUtils::AddTimeCodeRangeToLayer(const pxr::SdfLayerRefPtr& Layer, double 
 
 	if (!Layer)
 	{
-		FUsdLogManager::LogMessage(EMessageSeverity::Warning, LOCTEXT("AddTimeCode_InvalidLayer", "Trying to set timecodes on an invalid layer."));
+		USD_LOG_USERWARNING(LOCTEXT("AddTimeCode_InvalidLayer", "Trying to set timecodes on an invalid layer."));
 		return;
 	}
 

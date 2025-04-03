@@ -14,7 +14,6 @@
 #include "USDErrorUtils.h"
 #include "USDExportUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDTypesConversion.h"
@@ -322,7 +321,7 @@ namespace UE::UsdShadeConversion::Private
 				}
 				else
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Error creating texture. Bit depth is unsupported. (%d)"), BitDepth);
+					USD_LOG_WARNING(TEXT("Error creating texture. Bit depth is unsupported. (%d)"), BitDepth);
 					return nullptr;
 				}
 
@@ -346,7 +345,7 @@ namespace UE::UsdShadeConversion::Private
 		}
 		else
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Error creating texture. Couldn't determine the file format"));
+			USD_LOG_WARNING(TEXT("Error creating texture. Couldn't determine the file format"));
 		}
 
 		return NewTexture;
@@ -482,9 +481,7 @@ namespace UE::UsdShadeConversion::Private
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Unexpected shader node id '%s' when traversing texture node '%s' for primvars!"),
 					*UsdToUnreal::ConvertToken(ConnectedNodeId),
 					*UsdToUnreal::ConvertPath(UsdUVTexture.GetPrim().GetPrimPath())
@@ -876,9 +873,7 @@ namespace UE::UsdShadeConversion::Private
 					{
 						if (!FMath::IsNearlyEqual(UsdFallbackVec4[3], 1.0f))
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
+							USD_LOG_WARNING(
 								TEXT("Ignoring alpha value from fallback GfVec4f [%f, %f, %f, %f] used for Shader '%s'"),
 								UsdFallbackVec4[0],
 								UsdFallbackVec4[1],
@@ -1122,19 +1117,21 @@ namespace UE::UsdShadeConversion::Private
 			}
 			else
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to find primvar '%s' when setting material parameter '%s' on material '%s'. Available primvars and UV "
-						 "indices: %s.%s"),
-					*TextureValue.Primvar,
-					ParameterName,
-					*Material.GetPathName(),
-					*UsdUtils::StringifyMap(PrimvarToUVIndex),
-					TextureValue.Primvar.IsEmpty() ? TEXT(" Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies "
-														  "which UV set to sample the texture with)")
-												   : TEXT("")
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MissingPrimvar",
+						"Failed to find primvar '{0}' when setting material parameter '{1}' on material '{2}'. Available primvars and UV indices: {3}.{4}"
+					),
+					FText::FromString(TextureValue.Primvar),
+					FText::FromString(ParameterName),
+					FText::FromString(Material.GetPathName()),
+					FText::FromString(UsdUtils::StringifyMap(PrimvarToUVIndex)),
+					FText::FromString(
+						TextureValue.Primvar.IsEmpty() ? TEXT(" Is your UsdUVTexture Shader missing the 'inputs:st' attribute? (It specifies "
+															  "which UV set to sample the texture with)")
+													   : TEXT("")
+					)
+				));
 			}
 
 			FLinearColor ComponentMask = FLinearColor::Black;
@@ -1469,7 +1466,7 @@ namespace UE::UsdShadeConversion::Private
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to write texture '%s', baked channel will be ignored."), *TextureFilePath);
+				USD_LOG_WARNING(TEXT("Failed to write texture '%s', baked channel will be ignored."), *TextureFilePath);
 			}
 		}
 
@@ -1525,7 +1522,7 @@ namespace UE::UsdShadeConversion::Private
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to write texture '%s', baked channel will be ignored."), *TextureFilePath);
+				USD_LOG_WARNING(TEXT("Failed to write texture '%s', baked channel will be ignored."), *TextureFilePath);
 			}
 		}
 
@@ -1676,7 +1673,7 @@ namespace UE::UsdShadeConversion::Private
 
 			if ((NumSamples == 0 || !SampleSize) && !UserConstantValue)
 			{
-				UE_LOG(LogUsd, Log, TEXT("Skipping material property %d as we have no valid data to use."), Property);
+				USD_LOG_INFO(TEXT("Skipping material property %d as we have no valid data to use."), Property);
 				continue;
 			}
 
@@ -1684,9 +1681,7 @@ namespace UE::UsdShadeConversion::Private
 			{
 				if (NumSamples != SampleSize->X * SampleSize->Y)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Skipping material property %d as it has an unexpected number of samples (%d instead of %d)."),
 						Property,
 						NumSamples,
@@ -1698,9 +1693,7 @@ namespace UE::UsdShadeConversion::Private
 
 			if (!bPropertyValueIsConstant && (TextureFilePath == nullptr || !FPaths::FileExists(*TextureFilePath)))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Skipping material property %d as target texture '%s' was not found."),
 					Property,
 					TextureFilePath ? **TextureFilePath : TEXT("")
@@ -2098,13 +2091,10 @@ namespace UE::UsdShadeConversion::Private
 			}
 			else
 			{
-				FUsdLogManager::LogMessage(
-					EMessageSeverity::Warning,
-					FText::Format(
-						LOCTEXT("FailedToParseTexture", "Failed to parse texture at path '{0}'"),
-						FText::FromString(TextureParameter->TextureFilePath)
-					)
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT("FailedToParseTexture", "Failed to parse texture at path '{0}'"),
+					FText::FromString(TextureParameter->TextureFilePath)
+				));
 			}
 		}
 	}
@@ -2354,9 +2344,7 @@ bool UsdToUnreal::ConvertMaterial(
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to find primvar '%s' when setting material parameter. Available primvars and UV indices: %s.%s"),
 						*TextureParameterValue->Primvar,
 						*UsdUtils::StringifyMap(MaterialData.PrimvarToUVIndex),
@@ -2707,7 +2695,7 @@ FString UsdUtils::GetTextureHash(
 	}
 	else
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to find texture at path '%s' when trying to generate a hash for it"), *ResolvedTexturePath);
+		USD_LOG_WARNING(TEXT("Failed to find texture at path '%s' when trying to generate a hash for it"), *ResolvedTexturePath);
 	}
 
 	// Hash the additional data
@@ -2776,17 +2764,14 @@ void UsdUtils::NotifyIfVirtualTexturesNeeded(UTexture* Texture)
 
 	if (!UseVirtualTexturing(GMaxRHIShaderPlatform))
 	{
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Warning,
-			FText::Format(
-				LOCTEXT(
-					"DisabledVirtualTexturing",
-					"Texture '{0}' (from prim '{1}') requires Virtual Textures, but the feature is disabled for this project"
-				),
-				FText::FromString(Texture->GetName()),
-				FText::FromString(TexturePath)
-			)
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"DisabledVirtualTexturing",
+				"Texture '{0}' (from prim '{1}') requires Virtual Textures, but the feature is disabled for this project"
+			),
+			FText::FromString(Texture->GetName()),
+			FText::FromString(TexturePath)
+		));
 	}
 }
 
@@ -2886,15 +2871,6 @@ bool UsdUtils::MarkMaterialPrimWithWorldSpaceNormals(const UE::FUsdPrim& Materia
 
 void UsdUtils::SetScalarParameterValue(UMaterialInstance& Material, const TCHAR* ParameterName, float ParameterValue)
 {
-	UE_LOG(
-		LogUsd,
-		Verbose,
-		TEXT("Setting material '%s' scalar parameter '%s' with value '%f'"),
-		*Material.GetPathName(),
-		ParameterName ? ParameterName : TEXT("nullptr"),
-		ParameterValue
-	);
-
 	FMaterialParameterInfo Info;
 	Info.Name = ParameterName;
 
@@ -2912,15 +2888,6 @@ void UsdUtils::SetScalarParameterValue(UMaterialInstance& Material, const TCHAR*
 
 void UsdUtils::SetVectorParameterValue(UMaterialInstance& Material, const TCHAR* ParameterName, FLinearColor ParameterValue)
 {
-	UE_LOG(
-		LogUsd,
-		Verbose,
-		TEXT("Setting material '%s' vector parameter '%s' with value '%s'"),
-		*Material.GetPathName(),
-		ParameterName ? ParameterName : TEXT("nullptr"),
-		*ParameterValue.ToString()
-	);
-
 	FMaterialParameterInfo Info;
 	Info.Name = ParameterName;
 
@@ -2938,15 +2905,6 @@ void UsdUtils::SetVectorParameterValue(UMaterialInstance& Material, const TCHAR*
 
 void UsdUtils::SetTextureParameterValue(UMaterialInstance& Material, const TCHAR* ParameterName, UTexture* ParameterValue)
 {
-	UE_LOG(
-		LogUsd,
-		Verbose,
-		TEXT("Setting material '%s' texture parameter '%s' with value '%s'"),
-		*Material.GetPathName(),
-		ParameterName ? ParameterName : TEXT("nullptr"),
-		*ParameterValue->GetPathName()
-	);
-
 	FMaterialParameterInfo Info;
 	Info.Name = ParameterName;
 
@@ -2964,15 +2922,6 @@ void UsdUtils::SetTextureParameterValue(UMaterialInstance& Material, const TCHAR
 
 void UsdUtils::SetBoolParameterValue(UMaterialInstance& Material, const TCHAR* ParameterName, bool bParameterValue)
 {
-	UE_LOG(
-		LogUsd,
-		Verbose,
-		TEXT("Setting material '%s' bool parameter '%s' with value '%d'"),
-		*Material.GetPathName(),
-		ParameterName ? ParameterName : TEXT("nullptr"),
-		bParameterValue
-	);
-
 	bool bFound = false;
 
 #if WITH_EDITOR
@@ -3118,9 +3067,7 @@ void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, c
 	pxr::UsdShadeMaterial ChildMaterial = pxr::UsdShadeMaterial::Define(Stage, MaterialPath);
 	if (!ChildMaterial)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Failed to author material prim '%s' when trying to write '%s's material assignment '%s' to USD"),
 			*UsdToUnreal::ConvertPath(MaterialPath),
 			*UsdToUnreal::ConvertPath(MeshOrGeomSubsetPrim.GetPath()),
@@ -3156,9 +3103,7 @@ void UsdUtils::AuthorUnrealCollectionBasedMaterialBinding(
 	{
 		if (!Iter || Iter.IsPseudoRoot())
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT(
 					"Failed to author collection-based material bindings on prim '%s' for target prim '%s', as the latter is not a descendent of the former"
 				),
@@ -3242,9 +3187,7 @@ void UsdUtils::AuthorUnrealCollectionBasedMaterialBinding(
 		BoundMaterial = pxr::UsdShadeMaterial::Define(Stage, MaterialPath);
 		if (!BoundMaterial)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to author material prim '%s' when trying to write '%s's collection-based material assignment '%s' to USD"),
 				*UsdToUnreal::ConvertPath(MaterialPath),
 				*UsdToUnreal::ConvertPath(CollectionPrim.GetPath()),
@@ -3324,9 +3267,7 @@ void UsdUtils::AuthorUnrealCollectionBasedMaterialBinding(
 		const bool bCreatedBinding = BindingAPI.Bind(CollectionToUse, BoundMaterial, Empty, BindingStrength);
 		if (!bCreatedBinding)
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("Failed to create collection-based material binding '%s' on prim '%s'"),
 				*UsdToUnreal::ConvertToken(CollectionToUse.GetName()),
 				*UsdToUnreal::ConvertPath(CollectionPrim.GetPath())
@@ -3341,9 +3282,7 @@ void UsdUtils::AuthorUnrealCollectionBasedMaterialBinding(
 	const bool bAddedPrim = BindingAPI.AddPrimToBindingCollection(TargetMeshOrGeomSubsetPrim, CollectionName, BindingPurpose);
 	if (!bAddedPrim)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Failed to add prim '%s' to the collection-based material binding '%s' on prim '%s'"),
 			*UsdToUnreal::ConvertPath(TargetMeshOrGeomSubsetPrim.GetPath()),
 			*UsdToUnreal::ConvertToken(CollectionName),

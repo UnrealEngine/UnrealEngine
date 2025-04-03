@@ -81,6 +81,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = USD)
 	bool bLogUsdSdkErrors = true;
 
+	// Similar messages are merged into one. Disable this option to see the individual messages (may slow performance and use more memory).
+	UPROPERTY(config, EditAnywhere, Category = USD)
+	bool bOptimizeUsdLog = true;
+
 	/**
 	 * USD Asset Cache to use for USD Stage Actors that don't have any asset cache specified.
 	 * Leave this empty to have each stage actor generate it's on transient cache instead.

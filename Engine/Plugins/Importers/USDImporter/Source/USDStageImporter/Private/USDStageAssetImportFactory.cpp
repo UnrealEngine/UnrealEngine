@@ -159,7 +159,7 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 {
 	if (!Obj)
 	{
-		FUsdLogManager::LogMessage(EMessageSeverity::Error, LOCTEXT("ReimportErrorInvalidAsset", "Failed to reimport asset as it is invalid!"));
+		USD_LOG_USERERROR(LOCTEXT("ReimportErrorInvalidAsset", "Failed to reimport asset as it is invalid!"));
 		return EReimportResult::Failed;
 	}
 
@@ -186,13 +186,10 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 
 	if (ReimportFilePath.IsEmpty() || OriginalPrimPath.IsEmpty())
 	{
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Error,
-			FText::Format(
-				LOCTEXT("ReimportErrorNoImportData", "Failed to reimport asset '{0}' as it doesn't seem to have valid USD import data or user data!"),
-				FText::FromName(Obj->GetFName())
-			)
-		);
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("ReimportErrorNoImportData", "Failed to reimport asset '{0}' as it doesn't seem to have valid USD import data or user data!"),
+			FText::FromName(Obj->GetFName())
+		));
 		return EReimportResult::Failed;
 	}
 
@@ -210,13 +207,10 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 	const bool bAllowActorImport = false;
 	if (!ImportContext.Init(Obj->GetName(), ReimportFilePath, Obj->GetName(), Obj->GetFlags(), IsAutomatedImport(), bIsReimport, bAllowActorImport))
 	{
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Error,
-			FText::Format(
-				LOCTEXT("ReimportErrorNoContext", "Failed to initialize re-import context for asset '{0}'!"),
-				FText::FromName(Obj->GetFName())
-			)
-		);
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("ReimportErrorNoContext", "Failed to initialize re-import context for asset '{0}'!"),
+			FText::FromName(Obj->GetFName())
+		));
 		return EReimportResult::Cancelled;
 	}
 

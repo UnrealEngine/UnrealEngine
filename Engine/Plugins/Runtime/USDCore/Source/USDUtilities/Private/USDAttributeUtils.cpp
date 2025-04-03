@@ -3,8 +3,8 @@
 #include "USDAttributeUtils.h"
 
 #include "UnrealUSDWrapper.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDProjectSettings.h"
 #include "USDTypesConversion.h"
@@ -243,7 +243,7 @@ void UsdUtils::NotifyIfOverriddenOpinion(const pxr::UsdProperty& Property)
 				FText::FromString(UsdToUnreal::ConvertString(SpecLayer->GetIdentifier()))
 			);
 
-			UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+			USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 			const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
 			if (Settings && Settings->bShowOverriddenOpinionsWarning)
@@ -367,22 +367,12 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 			{
 				case EUsdEditInInstanceBehavior::Ignore:
 				{
-					UE_LOG(
-						LogUsd,
-						Log,
-						TEXT("Ignoring some edits to prim '%s' as it is an instance proxy"),
-						*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
-					);
+					USD_LOG_INFO(TEXT("Ignoring some edits to prim '%s' as it is an instance proxy"), *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
 					return true;
 				}
 				case EUsdEditInInstanceBehavior::RemoveInstanceable:
 				{
-					UE_LOG(
-						LogUsd,
-						Log,
-						TEXT("Removing all instanceable flags from ancestors of prim '%s'"),
-						*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
-					);
+					USD_LOG_INFO(TEXT("Removing all instanceable flags from ancestors of prim '%s'"), *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
 					RemoveInstanceables();
 
 					// We shouldn't be instanceable now, so we can probably author whatever we wanted to author
@@ -416,7 +406,7 @@ bool UsdUtils::NotifyIfInstanceProxy(const pxr::UsdPrim& Prim)
 						FText::FromString(FirstInstancePath)
 					);
 
-					UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+					USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 					static TWeakPtr<SNotificationItem> Notification;
 

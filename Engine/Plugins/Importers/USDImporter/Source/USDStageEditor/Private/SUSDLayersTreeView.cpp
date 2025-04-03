@@ -6,9 +6,9 @@
 #include "SUSDStageEditorStyle.h"
 #include "USDClassesModule.h"
 #include "USDDragDropOp.h"
+#include "USDErrorUtils.h"
 #include "USDLayersViewModel.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDProjectSettings.h"
 #include "UsdWrappers/SdfChangeBlock.h"
@@ -45,7 +45,7 @@ namespace UE::USDLayersTreeViewImpl::Private
 		UE::FSdfLayer OutputLayer = UE::FSdfLayer::CreateNew(*TargetPath);
 		if (!OutputLayer)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to export USD layer to path '%s'"), *TargetPath);
+			USD_LOG_WARNING(TEXT("Failed to export USD layer to path '%s'"), *TargetPath);
 			return;
 		}
 
@@ -583,11 +583,13 @@ FReply SUsdLayersTreeView::OnRowDragDetected(const FGeometry& Geometry, const FP
 	}
 
 	const FSlateBrush* Icon = FAppStyle::GetBrush(TEXT("Layer.Icon16x"));
-	FText DefaultHoverText = DraggedItems.Num() == 1 ? FText::Format(
-								 LOCTEXT("DefaultTextSingle", "USD layer '{0}'"),
-								 FText::FromString(StaticCastSharedRef<FUsdLayerViewModel>(*DraggedItems.CreateConstIterator())->LayerIdentifier)
-							 )
-													 : FText::Format(LOCTEXT("DefaultTextMultiple", "{0} USD layers"), DraggedItems.Num());
+	FText DefaultHoverText = DraggedItems.Num() == 1
+								 ? FText::Format(
+									   LOCTEXT("DefaultTextSingle", "USD layer '{0}'"),
+									   FText::FromString(StaticCastSharedRef<FUsdLayerViewModel>(*DraggedItems.CreateConstIterator())->LayerIdentifier
+									   )
+								   )
+								 : FText::Format(LOCTEXT("DefaultTextMultiple", "{0} USD layers"), DraggedItems.Num());
 
 	TSharedRef<FUsdDragDropOp> Op = MakeShared<FUsdDragDropOp>();
 	Op->OpType = EUsdDragDropOpType::Layers;
@@ -1054,9 +1056,7 @@ FReply SUsdLayersTreeView::OnRowAcceptDrop(const FDragDropEvent& Event, EItemDro
 
 				if (!bInserted)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to insert layer '%s' as a sublayer of '%s' at index '%d'"),
 						*LayerPin.GetIdentifier(),
 						*ParentLayer.GetIdentifier(),
@@ -1276,10 +1276,9 @@ TSharedPtr<SWidget> SUsdLayersTreeView::ConstructLayerContextMenu()
 						}
 					}
 
-					return bCanMute
-							   ? (bAnyIsMuted ? LOCTEXT("UnmuteLayerRightClick_ToolTip", "Unmute the selected muted layers")
-											  : LOCTEXT("MuteLayerRightClick_ToolTip", "Mute all selected layers"))
-							   : LOCTEXT("CantMuteLayerRightClick_ToolTip", "Cannot mute root layers or edit targets");
+					return bCanMute ? (bAnyIsMuted ? LOCTEXT("UnmuteLayerRightClick_ToolTip", "Unmute the selected muted layers")
+												   : LOCTEXT("MuteLayerRightClick_ToolTip", "Mute all selected layers"))
+									: LOCTEXT("CantMuteLayerRightClick_ToolTip", "Cannot mute root layers or edit targets");
 				}
 			)),
 			FSlateIcon(),

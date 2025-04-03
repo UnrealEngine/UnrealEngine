@@ -12,9 +12,9 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDGroomTranslatorUtils.h"
 #include "USDIntegrationUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -117,9 +117,7 @@ namespace UsdGeometryCacheTranslatorImpl
 				else
 				{
 					// Warn, but still add a material slot to preserve the materials order
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT("Failed to resolve material '%s' for slot '%d' for geometry cache '%s'"),
 						*Slot.MaterialSource,
 						LODSlotIndex,
@@ -522,7 +520,7 @@ namespace UsdGeometryCacheTranslatorImpl
 		const int32 NumFrames = (Args.EndFrame - Args.StartFrame) * NumMeshes;
 		int32 TotalFrames = 0;
 
-		FString Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), { AssetName, 0,  NumFrames });
+		FString Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), {AssetName, 0, NumFrames});
 		FScopedSlowTask SlowTask(static_cast<float>(NumFrames), FText::FromString(Title), true, GeoCacheContext);
 		SlowTask.MakeDialog(true);
 
@@ -551,7 +549,7 @@ namespace UsdGeometryCacheTranslatorImpl
 					StreamableTrack->AddMeshSample(MeshData, (FrameIndex - Args.StartFrame) / Args.FramesPerSecond, bConstantTopology);
 
 					++TotalFrames;
-					Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), { AssetName, TotalFrames,  NumFrames });
+					Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), {AssetName, TotalFrames, NumFrames});
 					SlowTask.EnterProgressFrame(1, FText::FromString(Title));
 				}
 			}
@@ -590,13 +588,20 @@ namespace UsdGeometryCacheTranslatorImpl
 			bool bCancelled = false;
 			ParallelFor(
 				NumMeshThreads,
-				[&Args, &MeshPrims, &MaterialOffsets, &SyncEvents, NumMeshThreads, NumFrameThreads, GeometryCache, NumMeshes,
-				&SlowTask,
-				&AssetName,
-				&CompletedFrames,
-				&NumFrames,
-				&TotalFrames,
-				&bCancelled](int32 MeshThreadIndex)
+				[&Args,
+				 &MeshPrims,
+				 &MaterialOffsets,
+				 &SyncEvents,
+				 NumMeshThreads,
+				 NumFrameThreads,
+				 GeometryCache,
+				 NumMeshes,
+				 &SlowTask,
+				 &AssetName,
+				 &CompletedFrames,
+				 &NumFrames,
+				 &TotalFrames,
+				 &bCancelled](int32 MeshThreadIndex)
 				{
 					int32 MeshIndex = MeshThreadIndex;
 
@@ -673,7 +678,10 @@ namespace UsdGeometryCacheTranslatorImpl
 											float TempCompletedFrames = CompletedFrames;
 											CompletedFrames = 0.0f;
 											TotalFrames += int32(TempCompletedFrames);
-											FString Title = FString::Format(TEXT("Importing frames for {0} ({1}/{2})"), { AssetName, TotalFrames,  NumFrames });
+											FString Title = FString::Format(
+												TEXT("Importing frames for {0} ({1}/{2})"),
+												{AssetName, TotalFrames, NumFrames}
+											);
 											SlowTask.EnterProgressFrame(TempCompletedFrames, FText::FromString(Title));
 										}
 
@@ -700,7 +708,7 @@ namespace UsdGeometryCacheTranslatorImpl
 
 	void FinalizeGeometryCache(UGeometryCache* GeometryCache)
 	{
-		for (int32 Index = GeometryCache->Tracks.Num() - 1; Index >= 0 ; --Index)
+		for (int32 Index = GeometryCache->Tracks.Num() - 1; Index >= 0; --Index)
 		{
 			if (UGeometryCacheTrackStreamable* StreamableTrack = Cast<UGeometryCacheTrackStreamable>(GeometryCache->Tracks[Index]))
 			{

@@ -4,7 +4,7 @@
 
 #include "LevelExporterUSDOptionsCustomization.h"
 #include "USDAssetOptions.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDMemory.h"
 
 #include "UsdWrappers/SdfLayer.h"
@@ -159,12 +159,11 @@ bool IUsdExporterModule::CanExportToLayer(const FString& TargetFilePath)
 			FText ErrorMessage = FText::Format(
 				LOCTEXT(
 					"FailedExportLayerOpenSubText",
-					"Failed to export to the USD layer '{0}' as a layer with this identifier is already open in another USD Stage. Please use a "
-					"different file path or try closing that other USD stage and exporting again."
+					"Failed to export to the USD layer '{0}' as a layer with this identifier is already open in another USD Stage. Please use a different file path or try closing that other USD stage and exporting again."
 				),
 				FText::FromString(TargetFilePath)
 			);
-			UE_LOG(LogUsd, Error, TEXT("%s"), *ErrorMessage.ToString());
+			USD_LOG_USERERROR(ErrorMessage);
 
 			FNotificationInfo ErrorToast(LOCTEXT("FailedExportLayerOpenText", "USD: Export failure"));
 			ErrorToast.ExpireDuration = 10.0f;

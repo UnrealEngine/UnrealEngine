@@ -298,7 +298,7 @@ void FUsdObjectFieldsViewModel::SetFieldValue(const FString& FieldName, const Us
 		ErrorToast.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
 		FSlateNotificationManager::Get().AddNotification(ErrorToast);
 
-		FUsdLogManager::LogMessage(EMessageSeverity::Warning, ErrorMessage);
+		USD_LOG_USERWARNING(ErrorMessage);
 	}
 #endif	  // #if USE_USD_SDK
 }

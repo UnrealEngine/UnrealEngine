@@ -12,7 +12,6 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMaterialUtils.h"
 #include "USDProjectSettings.h"
 #include "USDStageActor.h"
@@ -2736,7 +2735,10 @@ void SUsdStage::FileExportFlattenedStage(const FString& OutputLayer)
 	const bool bResult = UsdStage.Export(*OutputLayerCopy);
 	if (!bResult)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to export flattened USD Stage to path '%s'!"), *OutputLayerCopy);
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("FailedToExportFlattened", "Failed to export flattened USD Stage to path '{0}'!"),
+			FText::FromString(OutputLayerCopy)
+		));
 	}
 
 	// Send analytics
@@ -2784,9 +2786,10 @@ void SUsdStage::FileExportFlattenedLayerStack(const FString& OutputLayer)
 
 	double StartTime = FPlatformTime::Cycles64();
 
-	UsdUtils::StartMonitoringErrors();
+	FScopedUsdMessageLog ScopedLog;
+
 	UE::FSdfLayer FlattenedLayer = UsdUtils::FlattenLayerStack(UsdStage);
-	if (UsdUtils::ShowErrorsAndStopMonitoring())
+	if (FUsdLogManager::HasAccumulatedErrors())
 	{
 		return;
 	}
@@ -2794,7 +2797,10 @@ void SUsdStage::FileExportFlattenedLayerStack(const FString& OutputLayer)
 	const bool bResult = FlattenedLayer.Export(*OutputLayerCopy);
 	if (!bResult)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Failed to export flattened USD Stage to path '%s'!"), *OutputLayerCopy);
+		USD_LOG_USERERROR(FText::Format(
+			LOCTEXT("FailedToExportFlattenedLayerStack", "Failed to export flattened layer stack to path '{0}'!"),
+			FText::FromString(OutputLayerCopy)
+		));
 	}
 
 	// Send analytics

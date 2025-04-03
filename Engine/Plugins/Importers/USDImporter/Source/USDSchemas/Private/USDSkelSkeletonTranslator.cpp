@@ -12,11 +12,11 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGroomTranslatorUtils.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -139,9 +139,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex);
 			if (!LODInfo)
 			{
-				UE_LOG(
-					LogUsd,
-					Error,
+				USD_LOG_ERROR(
 					TEXT("When processing materials for SkeletalMesh '%s', encountered no LOD info for LOD index %d!"),
 					*SkeletalMesh->GetName(),
 					LODIndex
@@ -169,9 +167,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Error,
+					USD_LOG_ERROR(
 						TEXT("Failed to resolve material '%s' for slot '%d' of LOD '%d' for mesh '%s'"),
 						*Slot.MaterialSource,
 						LODSlotIndex,
@@ -512,9 +508,8 @@ namespace UsdSkelSkeletonTranslatorImpl
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Log,
+					// TODO: Does this even make any sense? To be a "skinned prim" it *must* have the SkelBindingAPI, no?
+					USD_LOG_INFO(
 						TEXT("Ignoring skinned prim '%s' when generating Skeletal Mesh for Skeleton '%s' as the prim doesn't have the SkelBindingAPI"
 						),
 						*UsdToUnreal::ConvertPath(SkinningQuery.GetPrim().GetPrimPath()),
@@ -584,7 +579,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			bool bSuccess = UsdToUnreal::ConvertSkinnedMesh(SkinningQuery, SkeletonQuery, LODImportData, LODMaterialInfo, Options);
 			if (!bSuccess)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to convert skinned mesh '%s'"), *UsdToUnreal::ConvertPath(LODMeshPrim.GetPrimPath()));
+				USD_LOG_WARNING(TEXT("Failed to convert skinned mesh '%s'"), *UsdToUnreal::ConvertPath(LODMeshPrim.GetPrimPath()));
 				return true;
 			}
 			bConvertedMeshData = true;
@@ -702,7 +697,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 					}
 					else
 					{
-						UE_LOG(LogUsd, Error, TEXT("Failed to remap blend shape '%s's LOD index '%d'"), *BlendShape.Name, OldLODIndexUser);
+						USD_LOG_ERROR(TEXT("Failed to remap blend shape '%s's LOD index '%d'"), *BlendShape.Name, OldLODIndexUser);
 					}
 				}
 
@@ -897,9 +892,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Error,
+					USD_LOG_ERROR(
 						TEXT("Lost track of resolved material for slot '%d' of LOD '%d' for skeletal mesh '%s'"),
 						LODSlotIndex,
 						LODIndex,
@@ -1073,11 +1066,10 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 				if (AnimBP->TargetSkeleton->GetReferenceSkeleton().GetRefBoneInfo() != Skeleton->GetReferenceSkeleton().GetRefBoneInfo())
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT("Forcing AnimBlueprint '%s's Skeleton '%s' to be compatible with the Skeleton generated for prim '%s', but they may be "
-							 "different!"),
+					USD_LOG_WARNING(
+						TEXT(
+							"Forcing AnimBlueprint '%s's Skeleton '%s' to be compatible with the Skeleton generated for prim '%s', but they may be different!"
+						),
 						*AnimBP->GetPathName(),
 						*AnimBP->TargetSkeleton->GetPathName(),
 						*PrimName
@@ -1203,15 +1195,15 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 			if (LiveLinkNodes.Num() > 1 && !ExistingAnimBP)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Found more than one LiveLinkPose blueprint node on AnimBlueprint '%s's graphs."
-						 "Note that all of those nodes will have their LiveLink SubjectName's updated to '%s', as described for prim '%s'!"),
-					*AnimBP->GetPathName(),
-					*SubjectName,
-					*UsdToUnreal::ConvertPath(SkeletonPrim.GetPrimPath())
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"MoreThanOneLiveLinkPose",
+						"Found more than one LiveLinkPose blueprint node on AnimBlueprint '{0}'s graphs. Note that all of those nodes will have their LiveLink SubjectName's updated to '{1}', as described for prim '{2}'!"
+					),
+					FText::FromString(AnimBP->GetPathName()),
+					FText::FromString(SubjectName),
+					FText::FromString(UsdToUnreal::ConvertPath(SkeletonPrim.GetPrimPath()))
+				));
 			}
 
 			for (UAnimGraphNode_LiveLinkPose* Node : LiveLinkNodes)
@@ -1237,15 +1229,14 @@ namespace UsdSkelSkeletonTranslatorImpl
 				{
 					if (!ExistingAnimBP)
 					{
-						UE_LOG(
-							LogUsd,
-							Warning,
-							TEXT("Failed to update a LiveLinkPose node's 'Subject Name' to '%s' on AnimBlueprint '%s', "
-								 "because the pin is already connected to some other node. Disconnect it if you want it to be updated automatically."
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"PinAlreadyConnected",
+								"Failed to update a LiveLinkPose node's 'Subject Name' to '{0}' on AnimBlueprint '{1}', because the pin is already connected to some other node. Disconnect it if you want it to be updated automatically."
 							),
-							*SubjectName,
-							*AnimBP->GetPathName()
-						);
+							FText::FromString(SubjectName),
+							FText::FromString(AnimBP->GetPathName())
+						));
 					}
 
 					continue;
@@ -1366,9 +1357,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 			if (!bSuccess)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to find skeleton binding info for skeleton at path '%s'. Is it within a SkelRoot prim?"),
 					*InPrimPath.GetString()
 				);
@@ -1535,9 +1524,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 					if (!bSuccess)
 					{
-						UE_LOG(
-							LogUsd,
-							Warning,
+						USD_LOG_WARNING(
 							TEXT("Failed to create SkeletalMesh for prim '%s'"),
 							*UsdToUnreal::ConvertPath(ClosestParentSkelRoot.Get().GetPrim().GetPrimPath())
 						);
@@ -1545,9 +1532,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 						if (bSkeletonIsNew)
 						{
-							UE_LOG(
-								LogUsd,
-								Warning,
+							USD_LOG_WARNING(
 								TEXT("Failed to create Skeleton '%s' for prim '%s'"),
 								*SkeletonName.ToString(),
 								*UsdToUnreal::ConvertPath(ClosestParentSkelRoot.Get().GetPrim().GetPrimPath())
@@ -1670,12 +1655,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 								}
 								if (!bSuccess)
 								{
-									UE_LOG(
-										LogUsd,
-										Warning,
-										TEXT("Failed to create PhysicsAsset for skeletal mesh '%s'"),
-										*SkeletalMesh->GetPathName()
-									);
+									USD_LOG_WARNING(TEXT("Failed to create PhysicsAsset for skeletal mesh '%s'"), *SkeletalMesh->GetPathName());
 									UsdUnreal::TranslatorUtils::AbandonFailedAsset(
 										PhysicsAsset,
 										Context->UsdAssetCache.Get(),
@@ -1875,7 +1855,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 					if (!bSuccess
 						|| (AnimSequence->GetDataModel()->GetNumBoneTracks() == 0 && AnimSequence->GetDataModel()->GetNumberOfFloatCurves() == 0))
 					{
-						UE_LOG(LogUsd, Warning, TEXT("Failed to create AnimSequence for prim '%s'"), *SkelAnimationPrimPath);
+						USD_LOG_WARNING(TEXT("Failed to create AnimSequence for prim '%s'"), *SkelAnimationPrimPath);
 						UsdUnreal::TranslatorUtils::AbandonFailedAsset(AnimSequence, Context->UsdAssetCache.Get(), Context->PrimLinkCache);
 						AnimSequence = nullptr;
 					}
@@ -1963,9 +1943,7 @@ USceneComponent* FUsdSkelSkeletonTranslator::CreateComponents()
 	pxr::UsdPrim ClosestParentSkelRoot = UsdUtils::GetClosestParentSkelRoot(SkeletonPrim);
 	if (!ClosestParentSkelRoot)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Ignoring skeleton '%s' when creating components as it is not contained within a SkelRoot prim scope"),
 			*PrimPath.GetString()
 		);
@@ -2026,9 +2004,7 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 	UE::FUsdPrim ClosestSkelRootPrim = UsdUtils::GetClosestParentSkelRoot(SkeletonPrim);
 	if (!ClosestSkelRootPrim)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Ignoring skeleton '%s' when updating components as it is not contained within a SkelRoot prim scope"),
 			*PrimPath.GetString()
 		);
@@ -2046,14 +2022,13 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 
 		// Commenting the usual deprecation macro so that we can find this with search and replace later
 		// UE_DEPRECATED(5.4, "schemas")
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT("Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '%s') has been deprecated on "
-				 "version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton "
-				 "prims instead!"),
-			*ClosestSkelRootPrim.GetPrimPath().GetString()
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT(
+				"DeprecatedSchemas",
+				"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
+			),
+			FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
+		));
 	}
 	const bool bPrimHasLiveLinkSchema = static_cast<bool>(PrimWithLiveLinkSchema);
 
@@ -2221,14 +2196,13 @@ void FUsdSkelSkeletonTranslator::UpdateComponents(USceneComponent* SceneComponen
 		{
 			// Commenting the usual deprecation macro so that we can find this with search and replace later
 			// UE_DEPRECATED(5.4, "schemas")
-			UE_LOG(
-				LogUsd,
-				Warning,
-				TEXT("Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '%s') has been deprecated on "
-					 "version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton "
-					 "prims instead!"),
-				*ClosestSkelRootPrim.GetPrimPath().GetString()
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT(
+					"DeprecatedSchemas",
+					"Placing integration schemas (Live Link, Control Rig, Groom Binding) on SkelRoot prims (like '{0}') has been deprecated on version 5.4 and will be unsupported in a future release. Please place your integration schemas directly on the Skeleton prims instead!"
+				),
+				FText::FromString(ClosestSkelRootPrim.GetPrimPath().GetString())
+			));
 			UsdGroomTranslatorUtils::SetGroomFromPrim(ClosestSkelRootPrim, *Context->PrimLinkCache, SceneComponent);
 		}
 	}

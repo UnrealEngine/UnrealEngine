@@ -2,7 +2,6 @@
 
 #include "Objects/USDPrimLinkCache.h"
 
-#include "USDLog.h"
 #include "UsdWrappers/SdfPath.h"
 
 #include "Misc/ScopeRWLock.h"
@@ -68,8 +67,6 @@ void FUsdPrimLinkCache::LinkAssetToPrim(const UE::FSdfPath& Path, UObject* Asset
 
 	FWriteScopeLock ScopeLock(ImplPtr->PrimPathToAssetsLock);
 
-	UE_LOG(LogUsd, Verbose, TEXT("Linking asset '%s' to prim '%s'"), *Asset->GetPathName(), *Path.GetString());
-
 	ImplPtr->PrimPathToAssets.FindOrAdd(Path).AddUnique(Asset);
 	ImplPtr->AssetToPrimPaths.FindOrAdd(Asset).AddUnique(Path);
 }
@@ -83,8 +80,6 @@ void FUsdPrimLinkCache::UnlinkAssetFromPrim(const UE::FSdfPath& Path, UObject* A
 	}
 
 	FWriteScopeLock ScopeLock(ImplPtr->PrimPathToAssetsLock);
-
-	UE_LOG(LogUsd, Verbose, TEXT("Unlinking asset '%s' to prim '%s'"), *Asset->GetPathName(), *Path.GetString());
 
 	if (TArray<TWeakObjectPtr<UObject>>* FoundAssetsForPrim = ImplPtr->PrimPathToAssets.Find(Path))
 	{
@@ -105,8 +100,6 @@ TArray<TWeakObjectPtr<UObject>> FUsdPrimLinkCache::RemoveAllAssetPrimLinks(const
 	}
 
 	FWriteScopeLock ScopeLock(ImplPtr->PrimPathToAssetsLock);
-
-	UE_LOG(LogUsd, Verbose, TEXT("Removing asset prim links for path '%s'"), *Path.GetString());
 
 	TArray<TWeakObjectPtr<UObject>> Assets;
 	ImplPtr->PrimPathToAssets.RemoveAndCopyValue(Path, Assets);
@@ -132,8 +125,6 @@ TArray<UE::FSdfPath> FUsdPrimLinkCache::RemoveAllAssetPrimLinks(const UObject* A
 
 	FWriteScopeLock ScopeLock(ImplPtr->PrimPathToAssetsLock);
 
-	UE_LOG(LogUsd, Verbose, TEXT("Removing asset prim links for asset '%s'"), *Asset->GetPathName());
-
 	TArray<UE::FSdfPath> PrimPaths;
 	ImplPtr->AssetToPrimPaths.RemoveAndCopyValue(const_cast<UObject*>(Asset), PrimPaths);
 
@@ -157,8 +148,6 @@ void FUsdPrimLinkCache::RemoveAllAssetPrimLinks()
 	}
 
 	FWriteScopeLock ScopeLock(ImplPtr->PrimPathToAssetsLock);
-
-	UE_LOG(LogUsd, Verbose, TEXT("Removing all asset prim links"));
 
 	ImplPtr->PrimPathToAssets.Empty();
 	ImplPtr->AssetToPrimPaths.Empty();

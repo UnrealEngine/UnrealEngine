@@ -7,9 +7,9 @@
 #include "USDAttributeUtils.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
 #include "USDLightConversion.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDShadeConversion.h"
@@ -123,6 +123,8 @@
 #include "pxr/usd/usdVol/openVDBAsset.h"
 #include "pxr/usd/usdVol/volume.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDPrimConversion"
 
 static bool GConsiderAllPrimsHaveAnimatedBounds = false;
 static FAutoConsoleVariableRef CVarConsiderAllPrimsHaveAnimatedBounds(
@@ -287,15 +289,16 @@ namespace UE::USDPrimConversion::Private
 			const FVector& Scale = ParentToWorld.GetScale3D();
 			if (!FMath::IsNearlyEqual(Scale.X, Scale.Y) || !FMath::IsNearlyEqual(Scale.X, Scale.Z))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Inverting transform with non-uniform scaling '%s' when computing relative transform for prim '%s'! Result will "
-						 "likely be incorrect, since FTransforms can't invert non-uniform scalings. You can work around this by baking your "
-						 "non-uniform scaling transform into the vertices, or by not using the !resetXformStack! Xform op."),
-					*Scale.ToString(),
-					*UsdToUnreal::ConvertPath(UsdPrim.GetPrimPath())
-				);
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"InvertNonUniformScaling",
+						"Inverting transform with non-uniform scaling '{0}' when computing relative transform for prim '{1}'! Result will "
+						"likely be incorrect, since FTransforms can't invert non-uniform scalings. You can work around this by baking your "
+						"non-uniform scaling transform into the vertices, or by not using the !resetXformStack! Xform op."
+					),
+					FText::FromString(Scale.ToString()),
+					FText::FromString(UsdToUnreal::ConvertPath(UsdPrim.GetPrimPath()))
+				));
 			}
 
 			// Multiplying with matrices here helps mitigate the issues encountered with non-uniform scaling, however it will stil
@@ -2396,9 +2399,7 @@ bool UnrealToUsd::ConvertAudioComponent(const UAudioComponent& AudioComponent, p
 		{
 			if (!FPaths::FileExists(FilePath))
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT(
 						"Used '%s' as the audio file when converting AudioComponent '%s' onto prim '%s', but the file does not exist on the filesystem!"
 					),
@@ -3212,9 +3213,7 @@ bool UnrealToUsd::Convert3DTransformTrack(
 			TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 			if (Channels.Num() < 9)
 			{
-				UE_LOG(
-					LogUsd,
-					Error,
+				USD_LOG_ERROR(
 					TEXT("Unexpected number of double tracks (%d) in transform section '%s'"),
 					Channels.Num(),
 					*TransformSection->GetPathName()
@@ -3841,9 +3840,7 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 
 		if (!UsdPrim.IsA<pxr::UsdSkelSkeleton>())
 		{
-			UE_LOG(
-				LogUsd,
-				Warning,
+			USD_LOG_WARNING(
 				TEXT("For the skeletal case, ConvertMaterialOverrides must now receive a Skeleton prim! ('%s' was provided)"),
 				*UsdToUnreal::ConvertPath(UsdPrim.GetPrimPath())
 			);
@@ -5174,12 +5171,7 @@ bool UnrealToUsd::CreateSkeletalAnimationBaker(
 	pxr::UsdSkelSkeleton UsdSkeleton{SkeletonPrim};
 	if (!UsdSkeleton)
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT("Failed to create skeletal animation baker: Prim '%s' must be a UsdSkeleton!"),
-			*SkeletonPrim.GetPrimPath().GetString()
-		);
+		USD_LOG_WARNING(TEXT("Failed to create skeletal animation baker: Prim '%s' must be a UsdSkeleton!"), *SkeletonPrim.GetPrimPath().GetString());
 		return false;
 	}
 
@@ -5393,9 +5385,7 @@ bool UnrealToUsd::CreateSkeletalAnimationBaker(
 			}
 			if (LocalBoneTransforms.Num() != NumBones)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT(
 						"Failed to retrieve bone transforms when baking skeletal animation for component '%s' at timeCode '%f'. Expected %d transforms, "
 						"received %d"
@@ -6835,17 +6825,18 @@ bool UnrealToUsd::ConvertDrawModeComponent(
 						{
 							if (!FPaths::FileExists(TextureSourcePath))
 							{
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT("Authoring card texture path '%s' for texture '%s' onto attribute '%s', but the source image file doesn't "
-										 "exist on disk! It may not be possible to display this card texture if the stage is reloaded or reopened. "
-										 "UTexture assets can't be automatically exported in this manner just yet. If you want to assign a new "
-										 "texture, make sure the UTexture asset's source image file exists on disk."),
-									*TextureSourcePath,
-									*FaceTexture->GetPathName(),
-									*UsdToUnreal::ConvertPath(Attr.GetPath())
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"CardTextureNotOnDisk",
+										"Authoring card texture path '{0}' for texture '{1}' onto attribute '{2}', but the source image file doesn't "
+										"exist on disk! It may not be possible to display this card texture if the stage is reloaded or reopened. "
+										"UTexture assets can't be automatically exported in this manner just yet. If you want to assign a new "
+										"texture, make sure the UTexture asset's source image file exists on disk."
+									),
+									FText::FromString(TextureSourcePath),
+									FText::FromString(FaceTexture->GetPathName()),
+									FText::FromString(UsdToUnreal::ConvertPath(Attr.GetPath()))
+								));
 							}
 
 							pxr::SdfAssetPath AssetPath = pxr::SdfAssetPath{UnrealToUsd::ConvertString(*TextureSourcePath).Get()};
@@ -6854,15 +6845,16 @@ bool UnrealToUsd::ConvertDrawModeComponent(
 					}
 					else
 					{
-						UE_LOG(
-							LogUsd,
-							Warning,
-							TEXT("Not authoring card texture for attribute '%s' because the assigned texture '%s' has no AssetImportData! UTexture "
-								 "assets can't be automatically exported in this manner just yet. If you want to assign a new texture, make sure the "
-								 "UTexture asset's source image file exists on disk."),
-							*UsdToUnreal::ConvertPath(Attr.GetPath()),
-							*FaceTexture->GetPathName()
-						);
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT(
+								"NoAssetImportData",
+								"Not authoring card texture for attribute '{0}' because the assigned texture '{1}' has no AssetImportData! UTexture "
+								"assets can't be automatically exported in this manner just yet. If you want to assign a new texture, make sure the "
+								"UTexture asset's source image file exists on disk."
+							),
+							FText::FromString(UsdToUnreal::ConvertPath(Attr.GetPath())),
+							FText::FromString(FaceTexture->GetPathName())
+						));
 					}
 #endif	  // WITH_EDITOR
 				}
@@ -7021,9 +7013,7 @@ namespace UE::USDPrimConversion::Private
 
 			if (!bSuccess)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
+				USD_LOG_WARNING(
 					TEXT("Failed to set metadata '%s' on prim '%s' as the value '%s' could not be parsed from string!"),
 					*FullKeyPath,
 					*UsdToUnreal::ConvertPath(Prim.GetPrimPath()),
@@ -7055,13 +7045,7 @@ namespace UE::USDPrimConversion::Private
 			const bool bWillOverwrite = Prim.HasMetadataDictKey(TopLevelKeyName, KeyPath);
 			if (bWillOverwrite)
 			{
-				UE_LOG(
-					LogUsd,
-					Log,
-					TEXT("Overwriting metadata field '%s' on prim '%s'"),
-					*FullKeyPath,
-					*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
-				);
+				USD_LOG_INFO(TEXT("Overwriting metadata field '%s' on prim '%s'"), *FullKeyPath, *UsdToUnreal::ConvertPath(Prim.GetPrimPath()));
 			}
 
 			// This will also nicely create the nested dictionaries that it needs on-demand
@@ -7202,5 +7186,7 @@ bool UnrealToUsd::ConvertMetadata(
 
 	return true;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

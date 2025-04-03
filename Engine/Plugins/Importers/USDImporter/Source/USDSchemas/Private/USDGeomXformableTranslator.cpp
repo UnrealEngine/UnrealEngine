@@ -9,10 +9,10 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDGeomMeshTranslator.h"
 #include "USDIntegrationUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -53,6 +53,8 @@
 #include "pxr/usd/usdGeom/xformable.h"
 #include "pxr/usd/usdSkel/root.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDGeomXformableTranslator"
 
 static bool GCollapsePrimsWithoutKind = true;
 static FAutoConsoleVariableRef CVarCollapsePrimsWithoutKind(
@@ -496,7 +498,7 @@ USceneComponent* FUsdGeomXformableTranslator::CreateComponentsEx(TOptional<TSubc
 
 	if (!ComponentOuter)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Invalid outer when trying to create SceneComponent for prim (%s)"), *PrimPath.GetString());
+		USD_LOG_WARNING(TEXT("Invalid outer when trying to create SceneComponent for prim (%s)"), *PrimPath.GetString());
 		return nullptr;
 	}
 
@@ -990,14 +992,15 @@ void FUsdGeomXformableTranslator::CreateAlternativeDrawModeAssets(EUsdDrawMode D
 				Attr.Get(&TextureAssetPath, Context->Time);
 				FString TargetAssetPath = UsdToUnreal::ConvertString(TextureAssetPath.GetAssetPath());
 
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Failed to resolve texture path '%s' specified as a card geometry texture on prim '%s' at time '%f'"),
-					*TargetAssetPath,
-					*UsdToUnreal::ConvertPath(Attr.GetPrim().GetPrimPath()),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"CardTextureFailResolve",
+						"Failed to resolve texture path '{0}' specified as a card geometry texture on prim '{1}' at time '{2}'"
+					),
+					FText::FromString(TargetAssetPath),
+					FText::FromString(UsdToUnreal::ConvertPath(Attr.GetPrim().GetPrimPath())),
 					Context->Time
-				);
+				));
 			}
 			else
 			{
@@ -1197,5 +1200,7 @@ TSet<UE::FSdfPath> FUsdGeomXformableTranslator::CollectAuxiliaryPrims() const
 	}
 	return Result;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

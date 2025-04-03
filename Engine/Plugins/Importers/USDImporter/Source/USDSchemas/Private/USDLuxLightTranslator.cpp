@@ -6,8 +6,8 @@
 #include "USDAssetUserData.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDLightConversion.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDShadeConversion.h"
@@ -29,6 +29,8 @@
 #include "pxr/usd/usdLux/lightAPI.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDLuxLightTranslator"
 
 void FUsdLuxLightTranslator::CreateAssets()
 {
@@ -67,13 +69,11 @@ void FUsdLuxLightTranslator::CreateAssets()
 		// Show a good warning for this because it's easy to pick some cubemap asset from the engine (that usually don't come with the
 		// source texture) and have the dome light silently not work again
 		FString TargetAssetPath = UsdToUnreal::ConvertString(TextureAssetPath.GetAssetPath());
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT("Failed to find texture '%s' used for UsdLuxDomeLight '%s'!"),
-			*TargetAssetPath,
-			*UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath())
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT("FailToFindTexture", "Failed to find texture '{0}' used for UsdLuxDomeLight '{1}'!"),
+			FText::FromString(TargetAssetPath),
+			FText::FromString(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()))
+		));
 
 		return;
 	}
@@ -213,5 +213,7 @@ bool FUsdLuxLightTranslator::CanBeCollapsed(ECollapsingType CollapsingType) cons
 {
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

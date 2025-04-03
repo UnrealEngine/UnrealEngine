@@ -218,13 +218,10 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 		}
 		else if (!MdlMaterial)
 		{
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Warning,
-				FText::Format(
-					LOCTEXT("UsdMdlConversionFailed", "Failed to create MDL material for prim {0}."),
-					FText::FromString(PrimPath.GetString())
-				)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("UsdMdlConversionFailed", "Failed to create MDL material for prim {0}."),
+				FText::FromString(PrimPath.GetString())
+			));
 		}
 
 		// Create material instance

@@ -3,7 +3,7 @@
 #include "USDValueConversion.h"
 
 #include "USDConversionUtils.h"
-#include "USDLog.h"
+#include "USDErrorUtils.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdStage.h"
@@ -2673,12 +2673,12 @@ namespace UsdUtils
 			}
 			else
 			{
-				UE_LOG(LogUsd, Error, TEXT("Found unstringifier for typeName '%s', but failed to unstringify string '%s'"), *TypeName, *String);
+				USD_LOG_ERROR(TEXT("Found unstringifier for typeName '%s', but failed to unstringify string '%s'"), *TypeName, *String);
 			}
 		}
 		else
 		{
-			UE_LOG(LogUsd, Error, TEXT("Failed to find unstringifier for typeName '%s'"), *TypeName);
+			USD_LOG_ERROR(TEXT("Failed to find unstringifier for typeName '%s'"), *TypeName);
 		}
 
 		return false;

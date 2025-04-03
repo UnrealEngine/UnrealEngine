@@ -519,58 +519,6 @@ namespace UsdWrapperUtils
 }
 
 #if USE_USD_SDK
-class FUsdDiagnosticDelegate : public pxr::TfDiagnosticMgr::Delegate
-{
-public:
-	virtual ~FUsdDiagnosticDelegate() override {};
-
-	virtual void IssueError(const pxr::TfError& Error) override
-	{
-		FScopedUsdAllocs Allocs;
-
-		std::string Msg = Error.GetErrorCodeAsString();
-		Msg += ": ";
-		Msg += Error.GetCommentary();
-
-		UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
-	}
-
-	virtual void IssueFatalError(const pxr::TfCallContext& Context, const std::string& Msg) override
-	{
-		UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
-	}
-
-	virtual void IssueStatus(const pxr::TfStatus& Status) override
-	{
-		FScopedUsdAllocs Allocs;
-
-		std::string Msg = Status.GetDiagnosticCodeAsString();
-		Msg += ": ";
-		Msg += Status.GetCommentary();
-
-		UE_LOG(LogUsd, Log, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
-	}
-
-	virtual void IssueWarning(const pxr::TfWarning& Warning) override
-	{
-		FScopedUsdAllocs Allocs;
-
-		std::string Msg = Warning.GetDiagnosticCodeAsString();
-		Msg += ": ";
-		Msg += Warning.GetCommentary();
-
-		UE_LOG(LogUsd, Warning, TEXT("%s"), UTF8_TO_TCHAR(Msg.c_str()));
-	}
-};
-#else
-class FUsdDiagnosticDelegate
-{
-};
-#endif	  // USE_USD_SDK
-
-TUniquePtr<FUsdDiagnosticDelegate> UnrealUSDWrapper::Delegate = nullptr;
-
-#if USE_USD_SDK
 
 double UnrealUSDWrapper::GetDefaultTimeCode()
 {
@@ -1095,78 +1043,23 @@ void UnrealUSDWrapper::SetDefaultResolverDefaultSearchPath(const TArray<FDirecto
 #endif	  // #if USE_USD_SDK
 }
 
-void UnrealUSDWrapper::SetupDiagnosticDelegate() TSAN_SAFE
+// Deprecated
+void UnrealUSDWrapper::SetupDiagnosticDelegate()
 {
-#if USE_USD_SDK
-	if (Delegate.IsValid())
-	{
-		UnrealUSDWrapper::ClearDiagnosticDelegate();
-	}
-
-	Delegate = MakeUnique<FUsdDiagnosticDelegate>();
-
-	pxr::TfDiagnosticMgr& DiagMgr = pxr::TfDiagnosticMgr::GetInstance();
-	DiagMgr.AddDelegate(Delegate.Get());
-#endif	  // USE_USD_SDK
 }
 
-void UnrealUSDWrapper::ClearDiagnosticDelegate() TSAN_SAFE
+// Deprecated
+void UnrealUSDWrapper::ClearDiagnosticDelegate()
 {
-#if USE_USD_SDK
-	if (!Delegate.IsValid())
-	{
-		return;
-	}
-
-	pxr::TfDiagnosticMgr& DiagMgr = pxr::TfDiagnosticMgr::GetInstance();
-	DiagMgr.RemoveDelegate(Delegate.Get());
-
-	Delegate = nullptr;
-#endif	  // USE_USD_SDK
 }
 
 class FUnrealUSDWrapperModule : public IUnrealUSDWrapperModule
 {
-	FDelegateHandle OnProjectSettingsChangedHandle;
-
 public:
 	virtual void StartupModule() override TSAN_SAFE
 	{
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
-
-		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
-		if (ProjectSettings->bLogUsdSdkErrors)
-		{
-			UnrealUSDWrapper::SetupDiagnosticDelegate();
-		}
-
-#if WITH_EDITOR
-		OnProjectSettingsChangedHandle = ProjectSettings->OnSettingChanged().AddLambda(
-			[](UObject* SettingsObject, struct FPropertyChangedEvent& PropertyChangedEvent)
-			{
-				UUsdProjectSettings* UsdSettings = Cast<UUsdProjectSettings>(SettingsObject);
-				if (!UsdSettings)
-				{
-					return;
-				}
-
-				if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UUsdProjectSettings, bLogUsdSdkErrors))
-				{
-					if (UsdSettings->bLogUsdSdkErrors)
-					{
-						UnrealUSDWrapper::SetupDiagnosticDelegate();
-						UE_LOG(LogUsd, Log, TEXT("Logging USD messages"));
-					}
-					else
-					{
-						UnrealUSDWrapper::ClearDiagnosticDelegate();
-						UE_LOG(LogUsd, Log, TEXT("Not logging USD messages"));
-					}
-				}
-			}
-		);
-#endif	  // WITH_EDITOR
 
 		// Path to USD base plugins
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
@@ -1215,6 +1108,8 @@ public:
 
 		// Have to do this in USDClasses as we need the Json module, which is RTTI == false
 		IUsdClassesModule::UpdatePlugInfoFiles(UsdPluginsPath, TargetDllFolder);
+
+		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
 
 		// Combine our current plugins with any additional USD plugins the user may have set.
 		TArray<FString> PluginDirectories;
@@ -1295,19 +1190,6 @@ public:
 		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::UniversalRenderContext);
 		UsdUnreal::MaterialUtils::UnregisterRenderContext(UnrealIdentifiers::UnrealRenderContext);
 
-#if WITH_EDITOR
-		// We can't query default objects during engine exit
-		if (UObjectInitialized())
-		{
-			UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
-			if (ProjectSettings)
-			{
-				ProjectSettings->OnSettingChanged().Remove(OnProjectSettingsChangedHandle);
-			}
-		}
-#endif	  // WITH_EDITOR
-
-		UnrealUSDWrapper::ClearDiagnosticDelegate();
 		FUsdMemoryManager::Shutdown();
 	}
 };

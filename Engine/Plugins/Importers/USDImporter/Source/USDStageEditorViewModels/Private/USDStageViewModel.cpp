@@ -8,7 +8,6 @@
 #include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDStageActor.h"
 #include "USDStageImportContext.h"
@@ -56,7 +55,7 @@ void FUsdStageViewModel::NewStage()
 {
 	FScopedTransaction Transaction(LOCTEXT("NewStageTransaction", "Created new USD stage"));
 
-	UsdUtils::StartMonitoringErrors();
+	FScopedUsdMessageLog ScopedLog;
 
 	if (!UsdStageActor.IsValid())
 	{
@@ -69,13 +68,11 @@ void FUsdStageViewModel::NewStage()
 		StageActor->Modify();
 		StageActor->NewStage();
 	}
-
-	UsdUtils::ShowErrorsAndStopMonitoring();
 }
 
 void FUsdStageViewModel::OpenStage(const TCHAR* FilePath)
 {
-	UsdUtils::StartMonitoringErrors();
+	FScopedUsdMessageLog ScopedLog;
 
 	if (!UsdStageActor.IsValid())
 	{
@@ -90,10 +87,8 @@ void FUsdStageViewModel::OpenStage(const TCHAR* FilePath)
 	}
 	else
 	{
-		UE_LOG(LogUsd, Error, TEXT("Failed to find a AUsdStageActor that could open stage '%s'!"), FilePath);
+		USD_LOG_ERROR(TEXT("Failed to find a AUsdStageActor that could open stage '%s'!"), FilePath);
 	}
-
-	UsdUtils::ShowErrorsAndStopMonitoring();
 }
 
 void FUsdStageViewModel::SetLoadAllRule()
@@ -191,7 +186,8 @@ void FUsdStageViewModel::ReloadStage()
 
 	if (UsdStage)
 	{
-		UsdUtils::StartMonitoringErrors();
+		FScopedUsdMessageLog ScopedLog;
+
 		{
 			FScopedUsdAllocs Allocs;
 
@@ -229,7 +225,7 @@ void FUsdStageViewModel::ReloadStage()
 			UsdUtils::GetUEPersistentStateSublayer(Stage, bCreateIfNeeded);
 		}
 
-		if (UsdUtils::ShowErrorsAndStopMonitoring())
+		if (FUsdLogManager::HasAccumulatedErrors())
 		{
 			return;
 		}
@@ -287,7 +283,7 @@ void FUsdStageViewModel::SaveStage()
 		{
 			FScopedUsdAllocs UsdAllocs;
 
-			UsdUtils::StartMonitoringErrors();
+			FScopedUsdMessageLog ScopedLog;
 
 			// Save layers manually instead of calling UsdStage::Save(). This is roughly the same implementation anyway, except
 			// that UsdStage::Save() will ignore a layer if it also happens to be added as a sublayer to a session layer, and
@@ -301,8 +297,6 @@ void FUsdStageViewModel::SaveStage()
 			}
 
 			UsdViewModelImpl::SaveUEStateLayer(UsdStage);
-
-			UsdUtils::ShowErrorsAndStopMonitoring(LOCTEXT("USDSaveError", "Failed to save current USD Stage!\nCheck the Output Log for details."));
 		}
 	}
 #endif	  // #if USE_USD_SDK
@@ -318,7 +312,7 @@ void FUsdStageViewModel::SaveStageAs(const TCHAR* FilePath)
 	{
 		if (UE::FUsdStage UsdStage = UsdStageActor->GetOrOpenUsdStage())
 		{
-			UsdUtils::StartMonitoringErrors();
+			FScopedUsdMessageLog ScopedLog;
 
 			if (UE::FSdfLayer RootLayer = UsdStage.GetRootLayer())
 			{
@@ -362,9 +356,6 @@ void FUsdStageViewModel::SaveStageAs(const TCHAR* FilePath)
 					UsdViewModelImpl::SaveUEStateLayer(UsdStage);
 				}
 			}
-
-			UsdUtils::ShowErrorsAndStopMonitoring(LOCTEXT("USDSaveAsError", "Failed to SaveAs current USD Stage!\nCheck the Output Log for details.")
-			);
 		}
 	}
 #endif	  // #if USE_USD_SDK

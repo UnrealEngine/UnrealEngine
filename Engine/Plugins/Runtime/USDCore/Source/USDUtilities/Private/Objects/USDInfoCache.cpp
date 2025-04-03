@@ -3,8 +3,8 @@
 #include "Objects/USDInfoCache.h"
 
 #include "Objects/USDSchemaTranslator.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
 
@@ -34,6 +34,8 @@
 #include "pxr/usd/usdSkel/root.h"
 #include "USDIncludesEnd.h"
 #endif	  // USE_USD_SDK
+
+#define LOCTEXT_NAMESPACE "UsdInfoCache"
 
 static int32 GMaxNumVerticesCollapsedMesh = 5000000;
 static FAutoConsoleVariableRef CVarMaxNumVerticesCollapsedMesh(
@@ -434,8 +436,6 @@ public:
 				FWriteScopeLock Lock = LockForWriting(*AuxPrim);
 				AuxPrim->MainPrims.Add(MainPrimPath);
 			}
-
-			UE_LOG(LogUsd, Verbose, TEXT("Registering main prim '%s' and aux prim '%s'"), *MainPrimPath.GetString(), *AuxPrimPath.GetString());
 		}
 	}
 
@@ -465,8 +465,6 @@ public:
 				FWriteScopeLock Lock = LockForWriting(*User);
 				User->AuxPrims.Add(MaterialPath);
 			}
-
-			UE_LOG(LogUsd, Verbose, TEXT("Registering user '%s' of material prim '%s'"), *UserPath.GetString(), *MaterialPath.GetString());
 		}
 	}
 
@@ -1315,14 +1313,15 @@ namespace UE::USDInfoCache::Private
 							if (!CollectionPath || !MaterialPath || PathVector.size() != 2)
 							{
 								// Emit this warning here as USD doesn't seem to and just seems to just ignores this relationship instead
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT("Prim '%s' describes a collection-based material binding, but the relationship '%s' is invalid: It should "
-										 "contain exactly one Material path and one path to a collection relationship"),
-									*Info.PrimPath.GetString(),
-									*UsdToUnreal::ConvertToken(Rel.GetName())
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"InvalidCollection",
+										"Prim '{0}' describes a collection-based material binding, but the relationship '{1}' is invalid: It should "
+										"contain exactly one Material path and one path to a collection relationship"
+									),
+									FText::FromString(Info.PrimPath.GetString()),
+									FText::FromString(UsdToUnreal::ConvertToken(Rel.GetName()))
+								));
 								continue;
 							}
 
@@ -1338,13 +1337,14 @@ namespace UE::USDInfoCache::Private
 							}
 							else
 							{
-								UE_LOG(
-									LogUsd,
-									Warning,
-									TEXT("Failed to find collection at path '%s' when processing collection-based material bindings on prim '%s'"),
-									*UsdToUnreal::ConvertPath(CollectionPath->GetPrimPath()),
-									*Info.PrimPath.GetString()
-								);
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT(
+										"MissingCollection",
+										"Failed to find collection at path '{0}' when processing collection-based material bindings on prim '{1}'"
+									),
+									FText::FromString(UsdToUnreal::ConvertPath(CollectionPath->GetPrimPath())),
+									FText::FromString(Info.PrimPath.GetString())
+								));
 							}
 						}
 					}
@@ -2195,15 +2195,16 @@ namespace UE::USDInfoCache::Private
 		{
 			if (Depth > GGeometryCacheMaxDepth)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Prim '%s' is potentially a geometry cache %d levels deep, which exceeds the limit of %d. "
-						 "This could affect its imported animation. The limit can be increased with the cvar USD.GeometryCache.MaxDepth if needed."),
-					*Info.PrimPath.GetString(),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"DeepGeometryCache",
+						"Prim '{0}' is potentially a geometry cache {1} levels deep, which exceeds the limit of {2}. "
+						"This could affect its imported animation. The limit can be increased with the cvar USD.GeometryCache.MaxDepth if needed."
+					),
+					FText::FromString(Info.PrimPath.GetString()),
 					Depth,
 					GGeometryCacheMaxDepth
-				);
+				));
 			}
 			FindValidGeometryCacheRoot(UsdPrim, Context, Impl, PrimState);
 			Depth = -1;
@@ -2268,14 +2269,15 @@ namespace UE::USDInfoCache::Private
 		{
 			if (Depth > GGeometryCacheMaxDepth)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("The stage has a geometry cache %d levels deep, which exceeds the limit of %d. "
-						 "This could affect its imported animation. The limit can be increased with the cvar USD.GeometryCache.MaxDepth if needed."),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"DeepGeometryCacheInStage",
+						"The stage has a geometry cache {0} levels deep, which exceeds the limit of {1}. "
+						"This could affect its imported animation. The limit can be increased with the cvar USD.GeometryCache.MaxDepth if needed."
+					),
 					Depth,
 					GGeometryCacheMaxDepth
-				);
+				));
 			}
 
 			// The pseudoroot itself cannot be a root for the geometry cache so start from its children
@@ -2709,9 +2711,7 @@ TOptional<bool> FUsdInfoCache::CanXformableSubtreeBeCollapsed(const UE::FSdfPath
 			return bCanBeCollapsed;
 		}
 
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT(
 				"Failed to find whether subtree '%s' can be collapsed or not. Note: This function is meant to be used only during the main FUsdInfoCache build!"
 			),
@@ -2722,3 +2722,5 @@ TOptional<bool> FUsdInfoCache::CanXformableSubtreeBeCollapsed(const UE::FSdfPath
 
 	return {};
 }
+
+#undef LOCTEXT_NAMESPACE

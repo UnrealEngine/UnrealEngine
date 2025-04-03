@@ -2,6 +2,7 @@
 
 #include "USDStageImporter.h"
 
+#include "Objects/USDSchemaTranslator.h"
 #include "USDAssetCache3.h"
 #include "USDAssetImportData.h"
 #include "USDAssetUserData.h"
@@ -11,12 +12,10 @@
 #include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
 #include "USDInfoCacheObject.h"
-#include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDPrimLinkCacheObject.h"
 #include "USDPrimTwin.h"
 #include "USDSchemasModule.h"
-#include "Objects/USDSchemaTranslator.h"
 #include "USDStageImportContext.h"
 #include "USDStageImportOptions.h"
 #include "USDTypesConversion.h"
@@ -82,7 +81,7 @@ namespace UE::USDStageImporter::Private
 			return;
 		}
 
-		UsdUtils::StartMonitoringErrors();
+		FScopedUsdMessageLog ScopedLog;
 
 		UE::FUsdStage Stage;
 		if (bNeedsMasking)
@@ -140,24 +139,10 @@ namespace UE::USDStageImporter::Private
 			);
 		}
 
-		TArray<FString> ErrorStrings = UsdUtils::GetErrorsAndStopMonitoring();
-		FString Error = FString::Join(ErrorStrings, TEXT("\n"));
-
-		if (Error.IsEmpty())
-		{
-			ImportContext.Stage = Stage;
-		}
-		else
+		if (FUsdLogManager::HasAccumulatedErrors())
 		{
 			ImportContext.Stage = UE::FUsdStage();
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Error,
-				FText::Format(
-					LOCTEXT("CouldNotImportUSDFile", "Could not import USD file {0}\n {1}"),
-					FText::FromString(FilePath),
-					FText::FromString(Error)
-				)
-			);
+			USD_LOG_USERERROR(FText::Format(LOCTEXT("CouldNotImportUSDFile", "Could not import USD file {0}"), FText::FromString(FilePath)));
 		}
 	}
 
@@ -624,14 +609,11 @@ namespace UE::USDStageImporter::Private
 		UPackage* Package = ExistingPackage ? ExistingPackage : CreatePackage(*TargetPackagePath);
 		if (!Package)
 		{
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Error,
-				FText::Format(
-					LOCTEXT("PublishFailure", "Failed to get destination package at '{0}' for imported asset '{1}'!"),
-					FText::FromString(TargetPackagePath),
-					FText::FromName(Asset->GetFName())
-				)
-			);
+			USD_LOG_USERERROR(FText::Format(
+				LOCTEXT("PublishFailure", "Failed to get destination package at '{0}' for imported asset '{1}'!"),
+				FText::FromString(TargetPackagePath),
+				FText::FromName(Asset->GetFName())
+			));
 			return nullptr;
 		}
 		Package->FullyLoad();
@@ -1196,10 +1178,7 @@ namespace UE::USDStageImporter::Private
 
 		if (!ImportContext.SceneActor)
 		{
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Error,
-				LOCTEXT("NoSceneActor", "Failed to publish actors as there was no scene actor available!")
-			);
+			USD_LOG_USERERROR(LOCTEXT("NoSceneActor", "Failed to publish actors as there was no scene actor available!"));
 			return;
 		}
 
@@ -1782,10 +1761,7 @@ void UUsdStageImporter::ImportFromFile(FUsdStageImportContext& ImportContext)
 #if USE_USD_SDK
 	if (!ImportContext.World)
 	{
-		FUsdLogManager::LogMessage(
-			EMessageSeverity::Error,
-			LOCTEXT("NoWorldError", "Failed to import USD Stage because the target UWorld is invalid!")
-		);
+		USD_LOG_USERERROR(LOCTEXT("NoWorldError", "Failed to import USD Stage because the target UWorld is invalid!"));
 		return;
 	}
 
@@ -1813,7 +1789,7 @@ void UUsdStageImporter::ImportFromFile(FUsdStageImportContext& ImportContext)
 
 	if (!ImportContext.Stage)
 	{
-		FUsdLogManager::LogMessage(EMessageSeverity::Error, LOCTEXT("NoStageError", "Failed to open the USD Stage!"));
+		USD_LOG_USERERROR(LOCTEXT("NoStageError", "Failed to open the USD Stage!"));
 		return;
 	}
 
@@ -2002,7 +1978,7 @@ void UUsdStageImporter::ImportFromFile(FUsdStageImportContext& ImportContext)
 	{
 		double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 		UE::USDStageImporter::Private::SendAnalytics(ImportContext, nullptr, TEXT("Import"), PublishedAssets, ElapsedSeconds);
-		UE_LOG(LogUsd, Log, TEXT("Imported '%s' in %.3f seconds."), *ImportContext.FilePath, ElapsedSeconds);
+		USD_LOG_INFO(TEXT("Imported '%s' in %.3f seconds."), *ImportContext.FilePath, ElapsedSeconds);
 
 		UsdUnreal::Analytics::CollectSchemaAnalytics(ImportContext.Stage, TEXT("Import"));
 	}
@@ -2039,7 +2015,7 @@ bool UUsdStageImporter::ReimportSingleAsset(
 
 	if (!ImportContext.Stage)
 	{
-		FUsdLogManager::LogMessage(EMessageSeverity::Error, LOCTEXT("NoStageError", "Failed to open the USD Stage!"));
+		USD_LOG_USERERROR(LOCTEXT("NoStageError", "Failed to open the USD Stage!"));
 		return bSuccess;
 	}
 
@@ -2257,7 +2233,7 @@ bool UUsdStageImporter::ReimportSingleAsset(
 	{
 		double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 		UE::USDStageImporter::Private::SendAnalytics(ImportContext, ReimportedObject, TEXT("Reimport"), {ReimportedObject}, ElapsedSeconds);
-		UE_LOG(LogUsd, Log, TEXT("Re-imported '%s' in %.3f seconds."), *ImportContext.FilePath, ElapsedSeconds);
+		USD_LOG_INFO(TEXT("Re-imported '%s' in %.3f seconds."), *ImportContext.FilePath, ElapsedSeconds);
 
 		UsdUnreal::Analytics::CollectSchemaAnalytics(ImportContext.Stage, TEXT("Reimport"));
 	}

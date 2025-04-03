@@ -7,8 +7,8 @@
 #include "USDAttributeUtils.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDShadeConversion.h"
@@ -40,6 +40,8 @@
 #include "pxr/usd/usdLux/shapingAPI.h"
 #include "pxr/usd/usdLux/sphereLight.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDLightConversion"
 
 namespace LightConversionImpl
 {
@@ -243,13 +245,11 @@ bool UsdToUnreal::ConvertDomeLight(
 		// Show a good warning for this because it's easy to pick some cubemap asset from the engine (that usually don't come with the
 		// source texture) and have the dome light silently not work again
 		FString TargetAssetPath = UsdToUnreal::ConvertString(TextureAssetPath.GetAssetPath());
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT("Failed to find texture '%s' used for UsdLuxDomeLight '%s'!"),
-			*TargetAssetPath,
-			*UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath())
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT("MissingDomeLightTexture", "Failed to find texture '{0}' used for UsdLuxDomeLight '{1}'!"),
+			FText::FromString(TargetAssetPath),
+			FText::FromString(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()))
+		));
 
 		return true;
 	}
@@ -655,15 +655,15 @@ bool UnrealToUsd::ConvertSkyLightComponent(const USkyLightComponent& LightCompon
 				FString FilePath = AssetImportData->GetFirstFilename();
 				if (!FPaths::FileExists(FilePath))
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
-						TEXT("Used '%s' as cubemap when converting SkyLightComponent '%s' onto prim '%s', but the cubemap does not exist on the "
-							 "filesystem!"),
-						*FilePath,
-						*LightComponent.GetPathName(),
-						*UsdToUnreal::ConvertPath(Prim.GetPrimPath())
-					);
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT(
+							"SourceCubemapDoesntExist",
+							"Used '{0}' as cubemap when converting SkyLightComponent '{1}' onto prim '{2}', but the cubemap does not exist on the filesystem!"
+						),
+						FText::FromString(FilePath),
+						FText::FromString(LightComponent.GetPathName()),
+						FText::FromString(UsdToUnreal::ConvertPath(Prim.GetPrimPath()))
+					));
 				}
 
 				UsdUtils::MakePathRelativeToLayer(UE::FSdfLayer{Prim.GetStage()->GetEditTarget().GetLayer()}, FilePath);
@@ -836,5 +836,7 @@ float UsdUtils::ConvertIntensityToNits(float Intensity, float Steradians, float 
 
 	return Intensity;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK

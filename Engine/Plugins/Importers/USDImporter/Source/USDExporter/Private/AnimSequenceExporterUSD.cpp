@@ -8,7 +8,6 @@
 #include "USDExporterModule.h"
 #include "USDExportUtils.h"
 #include "USDLayerUtils.h"
-#include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDOptionsWindow.h"
 #include "USDPrimConversion.h"
@@ -27,6 +26,8 @@
 #include "EngineAnalytics.h"
 #include "Misc/EngineVersion.h"
 #include "UObject/GCObjectScopeGuard.h"
+
+#define LOCTEXT_NAMESPACE "AnimSequenceExporterUSD"
 
 namespace UE::AnimSequenceExporterUSD::Private
 {
@@ -190,13 +191,10 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 		}
 		else
 		{
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Warning,
-				FText::Format(
-					NSLOCTEXT("AnimSequenceExporterUSD", "InvalidSkelMesh", "Couldn't find the skeletal mesh to export for anim sequence {0}."),
-					FText::FromName(AnimSequence->GetFName())
-				)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				NSLOCTEXT("AnimSequenceExporterUSD", "InvalidSkelMesh", "Couldn't find the skeletal mesh to export for anim sequence {0}."),
+				FText::FromName(AnimSequence->GetFName())
+			));
 		}
 	}
 
@@ -235,13 +233,11 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 	{
 		if (!ExportTask->bReplaceIdentical)
 		{
-			UE_LOG(
-				LogUsd,
-				Log,
-				TEXT("Skipping export of asset '%s' as the target file '%s' already exists."),
-				*Object->GetPathName(),
-				*AnimSequenceFile
-			);
+			USD_LOG_USERINFO(FText::Format(
+				LOCTEXT("FileAlreadyExists", "Skipping export of asset '{0}' as the target file '{1}' already exists."),
+				FText::FromString(Object->GetPathName()),
+				FText::FromString(UExporter::CurrentFilename)
+			));
 			return false;
 		}
 		// If we don't want to re-export this asset we need to check if its the same version
@@ -263,13 +259,14 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 
 					if (bVersionMatches && bAssetTypeMatches)
 					{
-						UE_LOG(
-							LogUsd,
-							Log,
-							TEXT("Skipping export of asset '%s' as the target file '%s' already contains up-to-date exported data."),
-							*Object->GetPathName(),
-							*AnimSequenceFile
-						);
+						USD_LOG_USERINFO(FText::Format(
+							LOCTEXT(
+								"FileUpToDate",
+								"Skipping export of asset '{0}' as the target file '{1}' already contains up-to-date exported data."
+							),
+							FText::FromString(Object->GetPathName()),
+							FText::FromString(UExporter::CurrentFilename)
+						));
 						return true;
 					}
 				}
@@ -422,3 +419,5 @@ bool UAnimSequenceExporterUSD::ExportBinary(
 	return false;
 #endif	  // #if USE_USD_SDK
 }
+
+#undef LOCTEXT_NAMESPACE

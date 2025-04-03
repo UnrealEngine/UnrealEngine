@@ -451,13 +451,10 @@ namespace UsdSkelRootTranslatorImpl
 		InSkeletonCache.ComputeSkelBindings(InSkeletonRoot, &SkeletonBindings, pxr::UsdTraverseInstanceProxies());
 		if (SkeletonBindings.size() < 1)
 		{
-			FUsdLogManager::LogMessage(
-				EMessageSeverity::Warning,
-				FText::Format(
-					LOCTEXT("InvalidBinding", "SkelRoot {0} doesn't have any binding. No skinned mesh will be generated."),
-					FText::FromString(UsdToUnreal::ConvertPath(InSkeletonRoot.GetPath()))
-				)
-			);
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("InvalidBinding", "SkelRoot {0} doesn't have any binding. No skinned mesh will be generated."),
+				FText::FromString(UsdToUnreal::ConvertPath(InSkeletonRoot.GetPath()))
+			));
 			return false;
 		}
 

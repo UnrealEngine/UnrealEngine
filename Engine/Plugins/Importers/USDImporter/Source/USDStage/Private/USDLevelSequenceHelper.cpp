@@ -7,10 +7,10 @@
 #include "USDAttributeUtils.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDIntegrationUtils.h"
 #include "USDLayerUtils.h"
 #include "USDListener.h"
-#include "USDLog.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
 #include "USDPrimTwin.h"
@@ -532,7 +532,7 @@ cleanup:
 			FText::FromString(OwnerActor->GetActorLabel())
 		);
 
-		UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 		const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
 		if (Settings && Settings->bShowTransformTrackOnCameraComponentWarning)
@@ -602,7 +602,7 @@ cleanup:
 			FText::FromName(PropertyName)
 		);
 
-		UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 		static TWeakPtr<SNotificationItem> Notification;
 
@@ -750,7 +750,7 @@ cleanup:
 			// Only show one at a time
 			if (!Notification.IsValid())
 			{
-				UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+				USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 				Notification = FSlateNotificationManager::Get().AddNotification(Toast);
 			}
 
@@ -1178,8 +1178,6 @@ void FUsdLevelSequenceHelperImpl::CreateLocalLayersSequences()
 	UE::FSdfLayer RootLayer = UsdStage.GetRootLayer();
 	const FLayerTimeInfo& RootLayerInfo = FindOrAddLayerTimeInfo(RootLayer);
 
-	UE_LOG(LogUsd, Verbose, TEXT("CreateLayerSequences: Initializing level sequence for '%s'"), *RootLayerInfo.Identifier);
-
 	// Create main level sequence for root layer
 	MainLevelSequence = FindOrAddSequenceForLayer(RootLayer, RootLayer.GetIdentifier(), RootLayer.GetDisplayName());
 	if (!MainLevelSequence)
@@ -1495,8 +1493,6 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 		const FLayerTimeInfo LayerTimeInfo = FindOrAddLayerTimeInfo(Layer);
 
 		UpdateMovieSceneTimeRanges(*MovieScene, LayerTimeInfo);
-
-		UE_LOG(LogUsd, Verbose, TEXT("Created Sequence for identifier: '%s'"), *SequenceIdentifier);
 	}
 
 	return Sequence;
@@ -1688,15 +1684,6 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 			SubSectionRange.Size<FFrameNumber>().Value,
 			RowIndex
 		);
-
-		UE_LOG(
-			LogUsd,
-			Verbose,
-			TEXT("Adding subsection '%s' to sequence '%s'. StartFrame: '%d'"),
-			*SubSection->GetName(),
-			*Sequence.GetName(),
-			StartFrame.Value
-		);
 	}
 
 	const double TimeCodesPerSecondDifference = TimeCodesPerSecond / SubLayer.GetTimeCodesPerSecond();
@@ -1871,7 +1858,7 @@ void FUsdLevelSequenceHelperImpl::UpdateSubSectionTimeRanges(bool bShowResizedSe
 				"In USD, start and endTimeCodes from any layer but the root layer are mostly ignored, while in UE a subsequence section range does clip the underlying animation.\n\nIn order to reconcile the behavior, subsequence sections on any of the StageActor's generated LevelSequences will automatically snap to the stage's playback range instead, which prevents any unwanted animation clipping."
 			);
 
-			UE_LOG(LogUsd, Warning, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+			USD_LOG_USERWARNING(FText::FromString(SubText.ToString().Replace(TEXT("\n\n"), TEXT(" "))));
 
 			static TWeakPtr<SNotificationItem> Notification;
 
@@ -3000,9 +2987,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 	}
 	else
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT(
 				"Ignoring AssetUserData TimeSamplePathIndices when generating Sequencer tracks for Prim '%s' because it has %d entries, while it should have the same number of entries as TimeSamplePathTimeCodes (%d)"
 			),
@@ -3936,8 +3921,6 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 		return;
 	}
 
-	UE_LOG(LogUsd, Verbose, TEXT("Updating LevelSequence '%s' for sublayer '%s'"), *Sequence->GetName(), **SubLayerIdentifier);
-
 	const double TimeCodesPerSecond = GetTimeCodesPerSecond();
 	const double SubStartTimeCode = SubLayerTimeInfo->StartTimeCode.Get(0.0);
 	const double SubEndTimeCode = SubLayerTimeInfo->EndTimeCode.Get(0.0);
@@ -3980,7 +3963,7 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 		UE::FSdfLayer Layer = UE::FSdfLayer::FindOrOpen(*LayerTimeInfo->Identifier);
 		if (!Layer)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to update sublayer '%s'"), *LayerTimeInfo->Identifier);
+			USD_LOG_WARNING(TEXT("Failed to update sublayer '%s'"), *LayerTimeInfo->Identifier);
 			return;
 		}
 
@@ -4012,8 +3995,6 @@ void FUsdLevelSequenceHelperImpl::UpdateUsdLayerOffsetFromSection(const UMovieSc
 			UsdUtils::SetRefOrPayloadLayerOffset(UsdStage.GetPrimAtPath(UE::FSdfPath(*PrimPath)), NewLayerOffset);
 		}
 	}
-
-	UE_LOG(LogUsd, Verbose, TEXT("\tNew OffsetScale: %f, %f"), NewLayerOffset.Offset, NewLayerOffset.Scale);
 }
 
 void FUsdLevelSequenceHelperImpl::UpdateMovieSceneTimeRanges(UMovieScene& MovieScene, const FLayerTimeInfo& LayerTimeInfo, bool bUpdateViewRanges)
@@ -5110,9 +5091,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 				const TArray<UMovieSceneSection*>& Sections = AudioTrack->GetAudioSections();
 				if (Sections.Num() > 1)
 				{
-					UE_LOG(
-						LogUsd,
-						Warning,
+					USD_LOG_WARNING(
 						TEXT(
 							"The audio track '%s' has %d sections, but only the first audio section of an audio track can be written out to USD for now"
 						),
@@ -5150,15 +5129,6 @@ FUsdLevelSequenceHelperImpl::FLayerTimeInfo& FUsdLevelSequenceHelperImpl::FindOr
 	FLayerTimeInfo LayerTimeInfo;
 	UpdateLayerTimeInfoFromLayer(LayerTimeInfo, Layer);
 
-	UE_LOG(
-		LogUsd,
-		Verbose,
-		TEXT("Creating layer time info for layer '%s'. Original timecodes: ['%s', '%s']"),
-		*LayerTimeInfo.Identifier,
-		LayerTimeInfo.StartTimeCode.IsSet() ? *LexToString(LayerTimeInfo.StartTimeCode.GetValue()) : TEXT("null"),
-		LayerTimeInfo.EndTimeCode.IsSet() ? *LexToString(LayerTimeInfo.EndTimeCode.GetValue()) : TEXT("null")
-	);
-
 	return LayerTimeInfosByLayerIdentifier.Add(Layer.GetIdentifier(), LayerTimeInfo);
 }
 
@@ -5183,9 +5153,7 @@ void FUsdLevelSequenceHelperImpl::UpdateLayerTimeInfoFromLayer(FLayerTimeInfo& L
 	if (LayerTimeInfo.StartTimeCode.IsSet() && LayerTimeInfo.EndTimeCode.IsSet()
 		&& LayerTimeInfo.EndTimeCode.GetValue() < LayerTimeInfo.StartTimeCode.GetValue())
 	{
-		UE_LOG(
-			LogUsd,
-			Warning,
+		USD_LOG_WARNING(
 			TEXT("Sublayer '%s' has end time code (%f) before start time code (%f)! These values will be automatically swapped"),
 			*Layer.GetIdentifier(),
 			LayerTimeInfo.EndTimeCode.GetValue(),

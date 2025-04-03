@@ -13,8 +13,8 @@
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
+#include "USDErrorUtils.h"
 #include "USDGeomMeshConversion.h"
-#include "USDLog.h"
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
@@ -63,6 +63,8 @@
 #include "pxr/usd/usdPhysics/tokens.h"
 #include "pxr/usd/usdSkel/bindingAPI.h"
 #include "USDIncludesEnd.h"
+
+#define LOCTEXT_NAMESPACE "USDGeomMeshTranslator"
 
 static bool GBuildReversedIndexBuffer = false;
 static FAutoConsoleVariableRef CVarBuildReversedIndexBuffer(
@@ -134,9 +136,7 @@ namespace UsdGeomMeshTranslatorImpl
 				if (OverrideValue == UnrealIdentifiers::UnrealNaniteOverrideEnable)
 				{
 					bHasNaniteOverrideEnabled = true;
-					UE_LOG(
-						LogUsd,
-						Log,
+					USD_LOG_INFO(
 						TEXT("Trying to enable Nanite for mesh generated for prim '%s' as the '%s' attribute is set to '%s'"),
 						*PrimPath.GetString(),
 						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealNaniteOverride),
@@ -145,9 +145,7 @@ namespace UsdGeomMeshTranslatorImpl
 				}
 				else if (OverrideValue == UnrealIdentifiers::UnrealNaniteOverrideDisable)
 				{
-					UE_LOG(
-						LogUsd,
-						Log,
+					USD_LOG_INFO(
 						TEXT("Not enabling Nanite for mesh generated for prim '%s' as the '%s' attribute is set to '%s'"),
 						*PrimPath.GetString(),
 						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealNaniteOverride),
@@ -162,27 +160,8 @@ namespace UsdGeomMeshTranslatorImpl
 		if (!bHasNaniteOverrideEnabled)
 		{
 			const int32 NumTriangles = LODIndexToMeshDescription[0].Triangles().Num();
-			if (NumTriangles >= Context.NaniteTriangleThreshold)
+			if (NumTriangles < Context.NaniteTriangleThreshold)
 			{
-				UE_LOG(
-					LogUsd,
-					Verbose,
-					TEXT("Trying to enable Nanite for mesh generated for prim '%s' as it has '%d' triangles, and the threshold is '%d'"),
-					*PrimPath.GetString(),
-					NumTriangles,
-					Context.NaniteTriangleThreshold
-				);
-			}
-			else
-			{
-				UE_LOG(
-					LogUsd,
-					Verbose,
-					TEXT("Not enabling Nanite for mesh generated for prim '%s' as it has '%d' triangles, and the threshold is '%d'"),
-					*PrimPath.GetString(),
-					NumTriangles,
-					Context.NaniteTriangleThreshold
-				);
 				return false;
 			}
 		}
@@ -193,26 +172,24 @@ namespace UsdGeomMeshTranslatorImpl
 
 			if (!SubtreeSectionCount.IsSet() || SubtreeSectionCount.GetValue() > NANITE_MAX_CLUSTER_MATERIALS)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Not enabling Nanite for mesh generated for prim '%s' as LOD0 has '%d' material slots, which is above the Nanite limit of "
-						 "'%d'"),
-					*PrimPath.GetString(),
+				USD_LOG_USERWARNING(FText::Format(
+					LOCTEXT(
+						"NaniteSlotWarning",
+						"Not enabling Nanite for mesh generated for prim '{0}' as LOD0 has '{1}' material slots, which is above the Nanite limit of '{2}'"
+					),
+					FText::FromString(PrimPath.GetString()),
 					SubtreeSectionCount.GetValue(),
 					NANITE_MAX_CLUSTER_MATERIALS
-				);
+				));
 				return false;
 			}
 		}
 
 #if !WITH_EDITOR
-		UE_LOG(
-			LogUsd,
-			Warning,
-			TEXT("Not enabling Nanite for mesh generated for prim '%s' as we can't setup Nanite during runtime"),
-			*PrimPath.GetString()
-		);
+		USD_LOG_USERWARNING(FText::Format(
+			LOCTEXT("NaniteSlotWarning", "Not enabling Nanite for mesh generated for prim '{0}' as we can't setup Nanite during runtime"),
+			FText::FromString(PrimPath.GetString())
+		));
 		return false;
 #else
 		return true;
@@ -264,9 +241,7 @@ namespace UsdGeomMeshTranslatorImpl
 				}
 				else
 				{
-					UE_LOG(
-						LogUsd,
-						Error,
+					USD_LOG_ERROR(
 						TEXT("Failed to resolve material '%s' for slot '%d' of LOD '%d' for mesh '%s'"),
 						*Slot.MaterialSource,
 						LODSlotIndex,
@@ -1703,11 +1678,10 @@ void FBuildStaticMeshTaskChain::SetupTasks()
 			// Build failed, abandon mesh
 			if (!bSuccess)
 			{
-				UE_LOG(
-					LogUsd,
-					Warning,
-					TEXT("Discarding StaticMesh generated for prim '%s' as it didn't produce any valid RenderData (likely all triangles "
-						 "were degenerate)"),
+				USD_LOG_WARNING(
+					TEXT(
+						"Discarding StaticMesh generated for prim '%s' as it didn't produce any valid RenderData (likely all triangles were degenerate)"
+					),
 					*PrimPath.GetString()
 				);
 				UsdUnreal::TranslatorUtils::AbandonFailedAsset(StaticMesh, Context->UsdAssetCache.Get(), Context->PrimLinkCache);
@@ -1825,13 +1799,11 @@ void FGeomMeshCreateAssetsTaskChain::SetupTasks()
 					   LODIndexToMaterialInfo.RemoveAt(LODIndex, EAllowShrinking::No);
 				   }
 
-				   UE_LOG(
-					   LogUsd,
-					   Warning,
-					   TEXT("Ignoring mesh data collected for LOD%d of prim '%s' as it is empty. Is the prim invisible?"),
+				   USD_LOG_USERWARNING(FText::Format(
+					   LOCTEXT("EmpytMeshData", "Ignoring mesh data collected for LOD{0} of prim '{1}' as it is empty. Is the prim invisible?"),
 					   LODIndex,
-					   bParseLODs ? *GetPrim().GetParent().GetPrimPath().GetString() : *GetPrim().GetPrimPath().GetString()
-				   );
+					   FText::FromString(bParseLODs ? *GetPrim().GetParent().GetPrimPath().GetString() : *GetPrim().GetPrimPath().GetString())
+				   ));
 			   }
 			   else
 			   {
@@ -2162,5 +2134,7 @@ bool FUsdGeomMeshTranslator::ShouldSkipSkinnablePrim(bool bCheckForComponent) co
 
 	return false;
 }
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // #if USE_USD_SDK
