@@ -1050,7 +1050,7 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	if (bUseControllingActorViewInfo)
 	{
 		// @todo vreditor: Not stereo friendly yet
-		ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(ModifiedViewRotation) * FMatrix(
+		ViewInitOptions.ViewRotationMatrix = CalcViewRotationMatrixForControllingActorView(ModifiedViewRotation) * FMatrix(
 			FPlane(0, 0, 1, 0),
 			FPlane(1, 0, 0, 0),
 			FPlane(0, 1, 0, 0),
@@ -6651,6 +6651,11 @@ float FEditorViewportClient::UpdateViewportClientWindowDPIScale() const
 	}
 
 	return DPIScale;
+}
+
+FMatrix FEditorViewportClient::CalcViewRotationMatrixForControllingActorView(const FRotator& InViewRotation) const
+{
+	return FInverseRotationMatrix(InViewRotation);
 }
 
 FMatrix FEditorViewportClient::CalcViewRotationMatrix(const FRotator& InViewRotation) const
