@@ -7,6 +7,7 @@
 #include "Templates/SharedPointer.h"
 
 struct FIoContainerHeader;
+class FOnDemandIoStore;
 using FSharedContainerHeader = TSharedPtr<FIoContainerHeader>;
 
 namespace UE::IoStore
@@ -18,11 +19,9 @@ class IOnDemandPackageStoreBackend
 public:
 	virtual ~IOnDemandPackageStoreBackend() = default;
 
-	virtual FIoStatus Mount(FString ContainerName, FSharedContainerHeader ContainerHeader) = 0;
-	virtual FIoStatus Unmount(const FString& ContainerName) = 0;
-	virtual FIoStatus UnmountAll() = 0;
+	virtual void NeedsUpdate() = 0;
 };
 
-TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend();
+TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);
 
 } // namespace UE

@@ -797,12 +797,9 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting container, ContainerName='%s', MountId='%s'"),
 					*WriteToString<128>(Container->Name), *WriteToString<128>(Container->MountId));
 
-				const FString ContainerName = Container->UniqueName();
-				if (PackageStoreBackend.IsValid())
-				{
-					PackageStoreBackend->Unmount(ContainerName);
-				}
+				PackageStoreBackend->NeedsUpdate();
 
+				const FString ContainerName = Container->UniqueName();
 				PendingContainerHeaders.Remove(ContainerName);
 
 				return true;
@@ -1000,7 +997,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 		}
 #endif
 		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
-		PackageStoreBackend = MakeOnDemandPackageStoreBackend();
+		PackageStoreBackend = MakeOnDemandPackageStoreBackend(AsShared().ToWeakPtr());
 		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
 	}
 	else
@@ -1390,11 +1387,7 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 					return Header.Status();
 				}
 
-				Container->Header = Header.ConsumeValueOrDie(); 
-				if (FIoStatus MountStatus = PackageStoreBackend->Mount(Container->UniqueName(), Container->Header); !MountStatus.IsOk())
-				{
-					return MountStatus;
-				}
+				Container->Header = Header.ConsumeValueOrDie();
 			}
 		}
 
@@ -1411,6 +1404,8 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		Containers.Append(MoveTemp(RequestedContainers));
 		PendingContainerHeaders.Append(MoveTemp(RequestedContainerHeaders));
 	}
+
+	PackageStoreBackend->NeedsUpdate();
 
 	return bAnyPendingEncryptionKey ? EIoErrorCode::PendingEncryptionKey : EIoErrorCode::Ok;
 }
@@ -1732,7 +1727,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	{
 		FOnDemandContainer& Container				= *Kv.Key;
 		const Private::FContainerInstallData& Data	= Kv.Value;
-		// TODO: Mark installed packages in package store backend 
+
 		{
 			UE::TUniqueLock Lock(ContainerMutex);
 			FOnDemandChunkEntryReferences& References = Container.FindOrAddChunkEntryReferences(*ContentHandle);
@@ -1742,6 +1737,12 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 				References.Indices[EntryIndex] = true;
 			}
 		}
+	}
+
+	if (InstallData.IsEmpty() == false)
+	{
+		// Referencers were added so the package store must be refreshed
+		PackageStoreBackend->NeedsUpdate();
 	}
 
 	double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
@@ -1851,6 +1852,8 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 
 	TUniqueLock Lock(ContainerMutex);
 
+	bool bAddedContainerHeaders = false;
+
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey) == false)
@@ -1890,16 +1893,8 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 
 				if (ensure(Header.IsOk()))
 				{
-					Container->Header = Header.ConsumeValueOrDie(); 
-					const FIoStatus MountStatus = PackageStoreBackend->Mount(Container->UniqueName(), Container->Header);
-					if (MountStatus.IsOk())
-					{
-						EnumAddFlags(Container->Flags, EOnDemandContainerFlags::Mounted);
-					}
-					else
-					{
-						UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to add container '%s' to package store backend"), *Container->UniqueName()); 
-					}
+					Container->Header = Header.ConsumeValueOrDie();
+					bAddedContainerHeaders = true;
 				}
 				else
 				{
@@ -1910,6 +1905,11 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 
 			PendingContainerHeaders.RemoveByHash(ContainerNameHash, ContainerName);
 		}
+	}
+
+	if (bAddedContainerHeaders)
+	{
+		PackageStoreBackend->NeedsUpdate();
 	}
 }
 
@@ -2065,7 +2065,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 			if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
 			{
 				check(Container->HasAnyFlags(EOnDemandContainerFlags::Mounted) == false);
-				if(MountId == Container->MountId)
+				if (MountId == Container->MountId)
 				{
 					check(EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Mounted) == false);
 					FIoStatus Status = FIoStatusBuilder(EIoErrorCode::PendingEncryptionKey)
@@ -2167,6 +2167,9 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 					return Refs.ContentHandleId == ContentHandleId;
 				}));
 	}
+
+	// Package store needs to be aware of install state
+	PackageStoreBackend->NeedsUpdate();
 }
 
 void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices)
@@ -2178,6 +2181,14 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 		{
 			continue;
 		}
+
+		if (Container->HasAnyFlags(EOnDemandContainerFlags::PendingEncryptionKey))
+		{
+			continue;
+		}
+
+		// Header should be available if decrypted
+		check(Container->Header);
 
 		TBitArray<> Indices = Container->GetReferencedChunkEntries();
 		if (Indices.IsEmpty() == false)
