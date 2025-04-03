@@ -447,22 +447,6 @@ void USoundSubmixBase::PostLoad()
 {
 	Super::PostLoad();
 
-	for (int32 ChildIndex = 0; ChildIndex < ChildSubmixes.Num(); ChildIndex++)
-	{
-		USoundSubmixBase* ChildSubmix = ChildSubmixes[ChildIndex];
-
-		if (!ChildSubmix)
-		{
-			continue;
-		}
-
-		if (USoundSubmixWithParentBase* CastedChildSubmix = Cast<USoundSubmixWithParentBase>(ChildSubmix))
-		{
-			// Parent is transient so don't need to mark dirty
-			CastedChildSubmix->SetParentSubmix(this, false /* bModifyAssets */);
-		}
-	}
-	
 	if (ClearBrokenSubmixAssetsCVar)
 	{
 		for (int32 ChildIndex = ChildSubmixes.Num() - 1; ChildIndex >= 0; ChildIndex--)

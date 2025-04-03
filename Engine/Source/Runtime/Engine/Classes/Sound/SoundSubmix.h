@@ -275,7 +275,7 @@ class USoundSubmixWithParentBase : public USoundSubmixBase
 public:
 
 
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = SoundSubmix, meta = (EditCondition = "!bIsDynamic"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = SoundSubmix, meta = (EditCondition = "!bIsDynamic"))
 	TObjectPtr<USoundSubmixBase> ParentSubmix;
 
 	/**

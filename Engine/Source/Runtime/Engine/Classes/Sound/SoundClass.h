@@ -221,7 +221,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = General)
 	TArray<FPassiveSoundMixModifier> PassiveSoundMixModifiers;
 
-	UPROPERTY(Transient, BlueprintReadOnly, Category = General)
+	UPROPERTY(BlueprintReadOnly, Category = General)
 	TObjectPtr<USoundClass> ParentClass;
 
 #if WITH_EDITORONLY_DATA
