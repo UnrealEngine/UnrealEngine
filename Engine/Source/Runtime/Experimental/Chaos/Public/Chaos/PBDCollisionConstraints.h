@@ -298,6 +298,7 @@ public:
 	CHAOS_API FConstHandles GetConstConstraintHandles() const;
 
 	CHAOS_API const FPBDCollisionConstraint& GetConstraint(int32 Index) const;
+	CHAOS_API const FPBDCollisionConstraint& GetConstConstraint(int32 Index) const;
 
 	Private::FCollisionConstraintAllocator& GetConstraintAllocator() { return ConstraintAllocator; }
 

@@ -734,7 +734,14 @@ namespace Chaos
 	const FPBDCollisionConstraint& FPBDCollisionConstraints::GetConstraint(int32 Index) const
 	{
 		check(Index < NumConstraints());
-		
+
+		return *GetConstraints()[Index];
+	}
+
+	const FPBDCollisionConstraint& FPBDCollisionConstraints::GetConstConstraint(int32 Index) const
+	{
+		check(Index < NumConstraints());
+
 		return *GetConstraints()[Index];
 	}
 
