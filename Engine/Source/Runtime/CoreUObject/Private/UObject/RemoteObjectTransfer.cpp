@@ -836,6 +836,19 @@ void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId
 	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, ResidentServerId);
 }
 
+void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds)
+{
+	check(GTransferQueue.ActiveRequest);
+
+	for (const FRemoteObjectId& Id : GTransferQueue.ActiveRequest->UsedObjects)
+	{
+		if (!UE::RemoteObject::Handle::IsOwned(Id))
+		{
+			OutBorrowedObjectIds.Add(Id);
+		}
+	}
+}
+
 void MigrateObjectToRemoteServer(FRemoteTransactionId RequestId, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 {
 	FRemoteWorkPriority RootWorkPriority = UE::RemoteExecutor::CreateRootWorkPriority();
