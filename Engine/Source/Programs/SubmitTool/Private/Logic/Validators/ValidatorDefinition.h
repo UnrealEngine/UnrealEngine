@@ -347,6 +347,20 @@ struct FJsonValidatorDefinition : public FValidatorDefinition
 	FString RegexLineExclusion;
 };
 
+
+USTRUCT()
+struct FPreflightValidatorDefinition : public FValidatorDefinition
+{
+	GENERATED_BODY()
+
+	///
+	/// The maximum hours since completion that a preflight can be accepted as a success
+	/// 
+	UPROPERTY()
+	int32 MaxPreflightAgeInHours = 12;
+};
+
+
 USTRUCT()
 struct FVirtualizationToolDefinition : public FValidatorRunExecutableDefinition
 {

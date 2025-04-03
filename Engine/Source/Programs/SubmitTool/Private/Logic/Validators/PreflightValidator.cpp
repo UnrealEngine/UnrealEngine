@@ -6,8 +6,15 @@
 #include "Logic/TagService.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
+#include "Models/ModelInterface.h"
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+
+FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
+: FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)
+{
+	ParseDefinition(InDefinition);
+}
 
 bool FPreflightValidator::Activate()
 {
@@ -17,6 +24,21 @@ bool FPreflightValidator::Activate()
 	bIsValidSetup = bIsValidSetup && PreflightTag != nullptr;
 
 	return bIsValidSetup;
+}
+
+
+void FPreflightValidator::ParseDefinition(const FString& InDefinition)
+{
+	FStringOutputDevice Errors;
+	Definition = MakeUnique<FPreflightValidatorDefinition>();
+	FPreflightValidatorDefinition* ModifiableDefinition = const_cast<FPreflightValidatorDefinition*>(GetTypedDefinition<FPreflightValidatorDefinition>());
+	FPreflightValidatorDefinition::StaticStruct()->ImportText(*InDefinition, ModifiableDefinition, nullptr, 0, &Errors, FPreflightValidatorDefinition::StaticStruct()->GetName());
+
+	if (!Errors.IsEmpty())
+	{
+		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		FModelInterface::SetErrorState();
+	}
 }
 
 bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
@@ -78,6 +100,7 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 	size_t RunningPreflights = 0;
 	TArray<const FPreflightData*, TInlineAllocator<8>> ValidPreflights;
 	TArray<const FPreflightData*, TInlineAllocator<8>> FailedPreflights;
+	TArray<const FPreflightData*, TInlineAllocator<8>> WarningPreflights;
 	TArray<FString, TInlineAllocator<8>> UnverifiedPreflights;
 
 	const TArray<FString>& PreflightValues = PreflightTag->GetValues();
@@ -130,6 +153,7 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 						}
 					}
 
+					FTimespan PreflightAge = FDateTime::UtcNow() - FoundData->UpdateTime;
 					switch(FoundData->CachedResults.State)
 					{
 						case EPreflightState::Running:
@@ -138,26 +162,34 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 							break;
 
 						case EPreflightState::Completed:
-							switch(FoundData->CachedResults.Outcome)
+							if (PreflightAge.GetTotalHours() > GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours)
 							{
-								case EPreflightOutcome::Success:
-									FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
-									break;
-								case EPreflightOutcome::Unspecified:
-								case EPreflightOutcome::Failure:
-									FailedPreflights.Add(FoundData);
-									break;
-								case EPreflightOutcome::Warnings:
-									if(Definition->bTreatWarningsAsErrors)
-									{
-										LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
+								LogFailure(FString::Printf(TEXT("[%s] Preflight %s is %d hours old, submitting changes with preflights older than %d hours is not recommended."), *GetValidatorName(), *PreflightId, FMath::FloorToInt(PreflightAge.GetTotalHours()), GetTypedDefinition<FPreflightValidatorDefinition>()->MaxPreflightAgeInHours));
+								WarningPreflights.Add(FoundData);
+							}
+							else
+							{
+								switch(FoundData->CachedResults.Outcome)
+								{
+									case EPreflightOutcome::Success:
+										FoundData->CachedResults.WasSuccessful() ? ValidPreflights.Add(FoundData) : FailedPreflights.Add(FoundData);
+										break;
+									case EPreflightOutcome::Unspecified:
+									case EPreflightOutcome::Failure:
 										FailedPreflights.Add(FoundData);
-									}
-									else
-									{
-										ValidPreflights.Add(FoundData);
-									}
-									break;
+										break;
+									case EPreflightOutcome::Warnings:
+										if(Definition->bTreatWarningsAsErrors)
+										{
+											LogFailure(FString::Printf(TEXT("[%s] %s preflight has completed with warnings and they are treated as errors."), *GetValidatorName(), *PreflightId));
+											FailedPreflights.Add(FoundData);
+										}
+										else
+										{
+											ValidPreflights.Add(FoundData);
+										}
+										break;
+								}
 							}
 							break;
 
@@ -209,6 +241,11 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 	}
 	else if(RunningPreflights == 0)
 	{
+		for (const FPreflightData* PreflightPtr : WarningPreflights)
+		{
+			UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
+		}
+
 		for(const FString& PreflightId : UnverifiedPreflights)
 		{
 			UE_LOG(LogValidators, Error, TEXT("[%s] %s preflight can't be verified with Horde, check that the id is correct and there are no connection errors."), *GetValidatorName(), *PreflightId);
