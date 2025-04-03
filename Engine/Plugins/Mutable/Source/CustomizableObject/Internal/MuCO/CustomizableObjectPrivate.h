@@ -1690,6 +1690,8 @@ public:
 
 #if WITH_EDITOR
 
+	static uint32 GetECustomizableObjectVersionEnumHash();
+
 	// Compose folder name where the data is stored
 	static FString GetCompiledDataFolderPath();
 	static FString GetDataTypeExtension(MutablePrivate::EStreamableDataType DataType);
@@ -1882,7 +1884,6 @@ public:
 	UPROPERTY()
 	int32 ImageTiling = 0;
 
-	static constexpr int32 CurrentSupportedVersion = static_cast<int32>(ECustomizableObjectVersions::LastCustomizableObjectVersion);
 #endif
 	
 	static constexpr int32 DerivedDataVersion = 0x46799a1c;

@@ -858,7 +858,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		
 		PlatformData->ModelStreamableBulkData = MakeShared<FModelStreamableBulkData>();
 
-		ModelResources->CodeVersion = UCustomizableObjectPrivate::CurrentSupportedVersion;
+		ModelResources->CodeVersion = UCustomizableObjectPrivate::GetECustomizableObjectVersionEnumHash();
 
 		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
 
