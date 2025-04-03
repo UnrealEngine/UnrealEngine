@@ -48,7 +48,7 @@ namespace UE::Learning
 			}
 
 			FPlatformMemory::FSharedMemoryRegion* RegionPointer = FPlatformMemory::MapNamedSharedMemoryRegion(
-				Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces),
+				Guid.ToString(PLATFORM_MAC ? EGuidFormats::Short : EGuidFormats::DigitsWithHyphensInBraces),
 				bCreate,
 				// I was getting odd issues allocating read-only memory so for now we always allocate as read-write
 				FPlatformMemory::ESharedMemoryAccess::Read | FPlatformMemory::ESharedMemoryAccess::Write,
