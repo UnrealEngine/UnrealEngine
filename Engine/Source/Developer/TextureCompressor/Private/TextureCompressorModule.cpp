@@ -3532,10 +3532,14 @@ static bool CompressMipChain(
 	FIntVector3 Mip0Dimensions = TextureDescription.GetMipDimensions(0);
 	int32 Mip0NumSlicesNoDepth = TextureDescription.GetNumSlices_NoDepth();
 
+	UE::Tasks::FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
+
 	auto ProcessMips =
-		[&TextureFormat, &MipChain, &OutMips, &Mip0Dimensions, Mip0NumSlicesNoDepth, FirstMipTailIndex, MipTailCount, ExtData = ExtendedData.ExtData, &Settings, &DebugTexturePathName, bImageHasAlphaChannel](int32 MipBegin, int32 MipEnd)
+		[&TextureFormat, &MipChain, &OutMips, &Mip0Dimensions, Mip0NumSlicesNoDepth, FirstMipTailIndex, MipTailCount, ExtData = ExtendedData.ExtData, &Settings, &DebugTexturePathName, bImageHasAlphaChannel, CancellationToken](int32 MipBegin, int32 MipEnd)
 	{
 		bool bSuccess = true;
+
+		UE::Tasks::FCancellationTokenScope CancellationScope(CancellationToken);
 
 		for (int32 MipIndex = MipBegin; MipIndex < MipEnd; ++MipIndex)
 		{
@@ -3549,26 +3553,33 @@ static bool CompressMipChain(
 				MipsToCompress = MipTailCount;
 			}
 
-			bSuccess = bSuccess && TextureFormat->CompressImageEx(
-				&MipChain[MipIndex],
-				MipsToCompress,
-				Settings,
-				Mip0Dimensions,
-				Mip0NumSlicesNoDepth,
-				MipIndex,
-				OutMips.Num(),
-				DebugTexturePathName,
-				bImageHasAlphaChannel,
-				ExtData,
-				OutMips[MipIndex]
-			);
+			if (CancellationToken && CancellationToken->IsCanceled())
+			{
+				bSuccess = false;
+			}
+			else
+			{
+				bSuccess = bSuccess && TextureFormat->CompressImageEx(
+					&MipChain[MipIndex],
+					MipsToCompress,
+					Settings,
+					Mip0Dimensions,
+					Mip0NumSlicesNoDepth,
+					MipIndex,
+					OutMips.Num(),
+					DebugTexturePathName,
+					bImageHasAlphaChannel,
+					ExtData,
+					OutMips[MipIndex]
+				);
+			}
 
 			{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Texture.CompressImage.Free);
-			// CompressImageEx can free images as it works on them
-			//	go ahead and always immediately free here for consistency
+				TRACE_CPUPROFILER_EVENT_SCOPE(Texture.CompressImage.Free);
+				// CompressImageEx can free images as it works on them
+				//	go ahead and always immediately free here for consistency
 
-			MipChain[MipIndex].FreeData(true);
+				MipChain[MipIndex].FreeData(true);
 			}
 		}
 
@@ -3614,6 +3625,11 @@ static bool CompressMipChain(
 	if (!bCompressionSucceeded)
 	{
 		OutMips.Empty();
+	}
+
+	if (CancellationToken && CancellationToken->IsCanceled())
+	{
+		return false;
 	}
 
 	uint32 EndCycles = FPlatformTime::Cycles();
@@ -3914,6 +3930,11 @@ public:
 			AlphaLogs.Appendf(TEXT("\nSource Mips: %d / Analyzed: %d (%s)"), bSourceMipsExpectAlpha, BuildSettings.bHasTransparentAlpha, BuildSettings.bKnowAlphaTransparency ? TEXT("valid") : TEXT("INVALID"));
 		}
 
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+
 		// allow to leave texture in sRGB in case compressor accepts other than non-F32 input source
 		// otherwise linearizing will force format to be RGBA32F
 		const bool bNeedLinearize = !TextureFormat->CanAcceptNonF32Source(BuildSettings.TextureFormatName) || AssociatedNormalSourceMips.Num() != 0;
@@ -3922,6 +3943,11 @@ public:
 			return false;
 		}
 		
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
+		}
+
 		SourceMips.Empty();
 
 		// apply roughness adjustment depending on normal map variation
@@ -3956,9 +3982,19 @@ public:
 
 			if (!BuildTextureMips(AssociatedNormalSourceMips, DefaultSettings, true, bDoDetailedAlphaLogging ? &AlphaLogs : nullptr, IntermediateAssociatedNormalSourceMipChain, DebugTexturePathName))
 			{
+				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+				{
+					return false;
+				}
+
 				UE_LOG(LogTextureCompressor, Warning, TEXT("Failed to generate texture mips for composite texture [%.*s]"),
 					DebugTexturePathName.Len(),DebugTexturePathName.GetData());
 
+				return false;
+			}
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
 				return false;
 			}
 
@@ -3966,9 +4002,19 @@ public:
 
 			if (!ApplyCompositeTextureToMips(IntermediateMipChain, IntermediateAssociatedNormalSourceMipChain, BuildSettings.CompositeTextureMode, BuildSettings.CompositePower, BuildSettings.LODBias))
 			{
+				if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+				{
+					return false;
+				}
+
 				UE_LOG(LogTextureCompressor, Display, TEXT("ApplyCompositeTextureToMips failed [%.*s]"),
 					DebugTexturePathName.Len(),DebugTexturePathName.GetData());
 
+				return false;
+			}
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
 				return false;
 			}
 
@@ -4050,6 +4096,11 @@ public:
 
 			// this is no longer slow because mips are freed as they're consumed in CompressMipChain
 			IntermediateMipChain.Empty();
+		}
+
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return false;
 		}
 
 		if ( bCompressSucceeded )

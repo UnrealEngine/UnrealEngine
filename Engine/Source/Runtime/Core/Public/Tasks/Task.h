@@ -656,6 +656,7 @@ namespace UE::Tasks
 	{
 	public:
 		CORE_API FCancellationTokenScope(FCancellationToken& CancellationToken);
+		CORE_API FCancellationTokenScope(FCancellationToken* CancellationToken);
 		CORE_API ~FCancellationTokenScope();
 
 		CORE_API static FCancellationToken* GetCurrentCancellationToken();
@@ -669,5 +670,8 @@ namespace UE::Tasks
 
 			return false;
 		}
+	private:
+		bool bHasActiveScope = false;
+		void SetToken(FCancellationToken* CancellationToken);
 	};
 }

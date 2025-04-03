@@ -557,15 +557,35 @@ namespace UE::Tasks
 		static thread_local FCancellationToken* CancellationToken = nullptr;
 	}
 
+	void FCancellationTokenScope::SetToken(FCancellationToken* CancellationToken)
+	{
+		if (CancellationToken)
+		{
+			if (Private::CancellationToken != CancellationToken)
+			{
+				check(Private::CancellationToken == nullptr);
+				Private::CancellationToken = CancellationToken;
+				bHasActiveScope = true;
+			}
+		}
+	}
+
 	FCancellationTokenScope::FCancellationTokenScope(FCancellationToken& CancellationToken)
 	{
-		check(Private::CancellationToken == nullptr);
-		Private::CancellationToken = &CancellationToken;
+		SetToken(&CancellationToken);
+	}
+
+	FCancellationTokenScope::FCancellationTokenScope(FCancellationToken* CancellationToken)
+	{
+		SetToken(CancellationToken);
 	}
 
 	FCancellationTokenScope::~FCancellationTokenScope()
 	{
-		Private::CancellationToken = nullptr;
+		if (bHasActiveScope)
+		{
+			Private::CancellationToken = nullptr;
+		}
 	}
 
 	FCancellationToken* FCancellationTokenScope::GetCurrentCancellationToken()

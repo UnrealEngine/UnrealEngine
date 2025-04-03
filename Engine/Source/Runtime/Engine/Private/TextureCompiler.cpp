@@ -33,6 +33,13 @@ static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncTextureS
 		}
 	));
 
+static bool GAsyncTextureCompilationCancelable = false;
+static FAutoConsoleVariableRef CVarAsyncTextureCompilationCancelable(
+	TEXT("Editor.AsyncTextureCompilationCancelable"),
+	GAsyncTextureCompilationCancelable,
+	TEXT("Whether or not to allow early cancelation of textures during async compilation."),
+	ECVF_Default);
+
 namespace TextureCompilingManagerImpl
 {
 	static FString GetLODGroupName(UTexture* Texture)
@@ -79,6 +86,11 @@ FTextureCompilingManager::FTextureCompilingManager()
 	: Notification(MakeUnique<FAsyncCompilationNotification>(GetAssetNameFormat()))
 {
 	TextureCompilingManagerImpl::EnsureInitializedCVars();
+}
+
+bool FTextureCompilingManager::IsAsyncCompilationCancelable() const
+{
+	return GAsyncTextureCompilationCancelable;
 }
 
 FName FTextureCompilingManager::GetStaticAssetTypeName()
@@ -373,6 +385,50 @@ void FTextureCompilingManager::FinishCompilationForObjects(TArrayView<UObject* c
 	if (Textures.Num())
 	{
 		FinishCompilation(Textures.Array());
+	}
+}
+
+void FTextureCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects)
+{
+	if (InObjects.Num())
+	{
+		TSet<UTexture*> Textures;
+		for (UObject* Object : InObjects)
+		{
+			if (UTexture* Texture = Cast<UTexture>(Object))
+			{
+				Textures.Add(Texture);
+			}
+		}
+
+		if (Textures.Num())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::MarkCompilationAsCanceled);
+
+			auto CancelOrMarkCanceled = [&Textures](TSet<TWeakObjectPtr<UTexture>>& Set)
+			{
+				for (auto Iterator = Set.CreateIterator(); Iterator; ++Iterator)
+				{
+					UTexture* Texture = Iterator->GetEvenIfUnreachable();
+					if (Texture && Textures.Contains(Texture))
+					{
+						UE_LOG(LogTexture, Verbose, TEXT("Canceling texture %s async compilation as requested"), *Texture->GetName());
+
+						// On success, we can remove them from the list right away.
+						// Otherwise, they are marked as canceled and will finish ASAP if the tasks support early cancellation.
+						if (Texture->TryCancelCachePlatformData())
+						{
+							Iterator.RemoveCurrent();
+						}
+					}
+				}
+			};
+
+			for (TSet<TWeakObjectPtr<UTexture>>& Bucket : RegisteredTextureBuckets)
+			{
+				CancelOrMarkCanceled(Bucket);
+			}
+		}
 	}
 }
 

@@ -3,6 +3,8 @@
 #include "Misc/AutomationTest.h"
 #include "Engine/Texture2D.h"
 #include "UObject/Package.h"
+#include "UObject/ReferenceChainSearch.h"
+#include "AssetCompilingManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -109,6 +111,90 @@ bool FTexture2DTestLockingWhenEmpty::RunTest(const FString& Parameters)
 }
 
 #endif //WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTexture2DAsyncCompileCancelation, "System.Engine.Texture2D.AsyncCompileCancelation", TestFlags)
+bool FTexture2DAsyncCompileCancelation::RunTest(const FString& Parameters)
+{
+	constexpr int32 TextureSize = 2 * 1024;
+	constexpr int32 NumIteration = 10;
+
+	auto DoTest =
+		[this](bool bVirtualStreaming)
+		{
+			double CompilationTime = 0.0;
+
+			for (int32 Iteration = 0; Iteration < NumIteration; ++Iteration)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::Iteration);
+
+				UTexture2D* TestTexture = nullptr;
+		
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::CreateTransient);
+					TestTexture = UTexture2D::CreateTransient(TextureSize, TextureSize);
+				}
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::PreEditChange);
+					TestTexture->PreEditChange(nullptr);
+				}
+
+				TestTexture->VirtualTextureStreaming = bVirtualStreaming;
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::WriteSource);
+					TestTexture->Source.Init(TextureSize, TextureSize, 1, 1, TSF_BGRA8);
+					int32* Data = (int32*)TestTexture->Source.LockMip(0);
+
+					ParallelFor(TextureSize * TextureSize, [&](int32 Index) { Data[Index] = FMath::Rand(); });
+
+					TestTexture->Source.UnlockMip(0);
+				}
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::PostEditChange);
+					TestTexture->PostEditChange();
+				}
+	
+				// on first iteration, gather the compilation time
+				if (Iteration == 0)
+				{
+					double StartTime = FPlatformTime::Seconds();
+					FAssetCompilingManager::Get().FinishCompilationForObjects({TestTexture});
+					CompilationTime = FPlatformTime::Seconds() - StartTime;
+					continue;
+				}
+
+				TWeakObjectPtr<UTexture> WeakPtr(TestTexture);
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::RandomSleep);
+					// On subsequent iterations, sleep a random amount of time that should span the compilation time
+					// to test various cancellation points
+					FPlatformProcess::Sleep(FMath::RandRange(0.0, CompilationTime));
+				}
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FTexture2DAsyncCompileCancelation::GC);
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				}
+		
+				TestFalse(TEXT("There shouldn't be anything preventing the texture from being GCed during async compilation"), WeakPtr.IsValid());
+			}
+		};
+
+	{
+		// Normal and VT textures have different cancelation points
+		DoTest(false /*bVirtualStreaming*/);
+		DoTest(true  /*bVirtualStreaming*/);
+	}
+
+	return true;
+}
+
+#endif
 
 } // namespace Texture2DTest
 

@@ -506,6 +506,11 @@ bool FVirtualTextureDataBuilder::Build(FTextureSourceData& InSourceData, FTextur
 		}
 	}
 
+	if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+	{
+		return false;
+	}
+
 	// Rearrange compressed VT tiles into chunks for output
 	// Chunks contain multiple tiles: [Tiles] -> [Mips] -> [Layers]
 	bool ok = BuildChunks();
@@ -772,9 +777,16 @@ void FVirtualTextureDataBuilder::BuildBlockTiles(uint32 LayerIndex, uint32 Block
 			//	TextureFormats should disable their own internal use of TaskGraph for VT tiles if necessary
 			const bool bIsSingleThreaded = !bAllowAsync;
 
+			UE::Tasks::FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
+
 			// Build all tiles for this mip level
 			ParallelFor(TEXT("Texture.VT.BuildTiles.PF"), NumTiles, 1, [&](int32 TileIndex)
 			{
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
+
 				int32 TileY = TileIndex / MipBlockSizeInTilesX;
 				int32 TileX = TileIndex % MipBlockSizeInTilesX;
 
@@ -818,7 +830,14 @@ void FVirtualTextureDataBuilder::BuildBlockTiles(uint32 LayerIndex, uint32 Block
 				TArray<FImage> EmptyList;
 				uint32 NumMipsInTail, ExtData;
 				// this is the Build for Tiles to do the encode to GPU formats, with no processing
-				if (!ensure(Compressor->BuildTexture(TileImages, EmptyList, TBSettings, DebugTilePathName, CompressedMip, NumMipsInTail, ExtData, nullptr)))
+				bool bResult = Compressor->BuildTexture(TileImages, EmptyList, TBSettings, DebugTilePathName, CompressedMip, NumMipsInTail, ExtData, nullptr);
+
+				if (CancellationToken && CancellationToken->IsCanceled())
+				{
+					return;
+				}
+
+				if (!ensure(bResult))
 				{
 					bCompressionError = true;
 				}
@@ -1007,6 +1026,11 @@ void FVirtualTextureDataBuilder::BuildLayerBlocks(FSlowTask& BuildTask, uint32 L
 
 			uint32 NumMipsInTail, ExtData;
 			bBuildTextureResult = Compressor->BuildTexture(ScaledSourceMips, ScaledCompositeMips, TBSettings, CurDebugTexturePathName, CompressedMips, NumMipsInTail, ExtData, nullptr);
+		}
+
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return;
 		}
 
 		check(bBuildTextureResult);

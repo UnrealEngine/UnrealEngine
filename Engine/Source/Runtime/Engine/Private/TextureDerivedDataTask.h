@@ -15,6 +15,7 @@
 #include "Engine/Texture2D.h"
 #include "IImageWrapperModule.h"
 #include "ImageCore.h"
+#include "TextureCompiler.h"
 #include "Misc/EnumClassFlags.h"
 #include "TextureCompressorModule.h"
 #include "TextureEncodingSettings.h"
@@ -168,6 +169,9 @@ class FTextureCacheDerivedDataWorker : public FNonAbandonableTask
 	bool bTriedAndFailed = false;
 	/** true if the derived data was pulled from DDC */
 	bool bLoadedFromDDC = false;
+	/** Will be set to true if we should abort compilation */
+	UE::Tasks::FCancellationToken CancellationToken;
+
 public:
 
 	/** Initialization constructor. */
@@ -208,6 +212,14 @@ public:
 	FORCEINLINE TStatId GetStatId() const
 	{
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FTextureCacheDerivedDataWorker, STATGROUP_ThreadPoolAsyncTasks);
+	}
+
+	void MarkAsCanceled()
+	{
+		if (FTextureCompilingManager::Get().IsAsyncCompilationCancelable())
+		{
+			CancellationToken.Cancel();
+		}
 	}
 };
 

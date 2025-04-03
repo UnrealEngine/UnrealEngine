@@ -25,6 +25,11 @@ public:
 	 */
 	ENGINE_API bool IsAsyncTextureCompilationEnabled() const;
 
+	/**
+	 * Returns true if the cancelation feature is currently activated.
+	 */
+	ENGINE_API bool IsAsyncCompilationCancelable() const;
+
 	/** 
 	 * Returns the number of outstanding texture compilations.
 	 */
@@ -90,6 +95,9 @@ private:
 
 	/** Handle generic finish compilation */
 	void FinishCompilationForObjects(TArrayView<UObject* const> InObjects) override;
+	
+	/** Mark compilation of the provided static meshes as canceled. */
+	void MarkCompilationAsCanceled(TArrayView<UObject* const> InObjects) override;
 
 	FName GetAssetTypeName() const override;
 	FTextFormat GetAssetNameFormat() const override;

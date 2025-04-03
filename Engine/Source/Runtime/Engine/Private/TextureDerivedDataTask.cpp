@@ -1014,10 +1014,16 @@ static void DDC1_BuildTexture(
 		FVirtualTextureDataBuilder Builder(*DerivedData->VTData, TexturePathName, Compressor, ImageWrapper);
 		if ( ! Builder.Build(TextureData, CompositeTextureData, &InBuildSettingsPerLayer[0], true) )
 		{
-			UE_LOG(LogTexture, Warning, TEXT("VT Build failed: %s"), *TexturePathName);
 			delete DerivedData->VTData;
 			DerivedData->VTData = nullptr;
 			bSucceeded = false;
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return;
+			}
+
+			UE_LOG(LogTexture, Warning, TEXT("VT Build failed: %s"), *TexturePathName);
 			return;		
 		}
 
@@ -1108,6 +1114,11 @@ static void DDC1_BuildTexture(
 			ExtData,
 			nullptr); // OutMetadata
 			
+		if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+		{
+			return;
+		}
+
 		if ( bSucceeded )
 		{
 			// BuildTexture can free the source images passed to it
@@ -1171,6 +1182,11 @@ static void DDC1_BuildTexture(
 				} // end if need to detile here.
 			} // end if decoding for PC
 
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return;
+			}
+
 			if (bSucceeded)
 			{
 				check(CompressedMips.Num());
@@ -1200,6 +1216,11 @@ static void DDC1_BuildTexture(
 			// will log below
 			check( DerivedData->Mips.Num() == 0 );
 			DerivedData->Mips.Empty();
+
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return;
+			}
 
 			UE_LOG(LogTexture, Warning, TEXT("BuildTexture failed to build %s derived data for %s"), *InBuildSettingsPerLayer[0].TextureFormatName.GetPlainNameString(), *TexturePathName);
 		}
@@ -1991,6 +2012,13 @@ void FTextureCacheDerivedDataWorker::DoWork()
 	using namespace UE;
 	using namespace UE::DerivedData;
 
+	if (CancellationToken.IsCanceled())
+	{
+		return;
+	}
+
+	UE::Tasks::FCancellationTokenScope CancellationScope(CancellationToken);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::DoWork);
 	COOK_STAT(auto Timer = TextureCookStats::TaskUsageStats.TimeSyncWork());
 
@@ -2008,6 +2036,11 @@ void FTextureCacheDerivedDataWorker::DoWork()
 	if (bSucceeded)
 	{
 		bLoadedFromDDC = true;
+	}
+
+	if (CancellationToken.IsCanceled())
+	{
+		return;
 	}
 
 	if (BuildSettingsPerLayerFetchOrBuild[0].Tiler && !bForVirtualTextureStreamingBuild)
@@ -2030,6 +2063,11 @@ void FTextureCacheDerivedDataWorker::DoWork()
 	{
 		if (DDC1_LoadAndValidateTextureData(Texture, TextureData, CompositeTextureData, ImageWrapper))
 		{
+			if (CancellationToken.IsCanceled())
+			{
+				return;
+			}
+
 			for (int32 LayerIndex = 0; LayerIndex < BuildSettingsPerLayerFetchOrBuild.Num(); LayerIndex++)
 			{
 				if (LayerIndex < TextureData.LayerChannelMinMax.Num())
@@ -2056,6 +2094,11 @@ void FTextureCacheDerivedDataWorker::DoWork()
 				DDC1_BuildTexture(
 					Compressor, ImageWrapper, Texture, TexturePathName, CacheFlags, TextureData, CompositeTextureData, BuildSettingsPerLayerFetchOrBuild, FetchOrBuildMetadata, 
 					KeySuffix, bReplaceExistingDDC, RequiredMemoryEstimate, DerivedData, BytesCached, bSucceeded);
+			}
+
+			if (CancellationToken.IsCanceled())
+			{
+				return;
 			}
 
 			// TextureData may have been freed by Build, don't use it anymore
@@ -2108,6 +2151,11 @@ void FTextureCacheDerivedDataWorker::DoWork()
 		CompositeTextureData.ReleaseMemory();
 	}
 
+	if (CancellationToken.IsCanceled())
+	{
+		return;
+	}
+
 	if ( bSucceeded )
 	{
 		// Populate the VT DDC Cache now if we're asynchronously loading to avoid too many high prio/synchronous request on the render thread
@@ -2127,7 +2175,13 @@ void FTextureCacheDerivedDataWorker::Finalize()
 	// --	always with a lighting build, as the async light/shadowmap tasks will disallow async builds. 
 	// --	if the texture compiler cvar disallows async texture compilation  "Editor.AsyncTextureCompilation 0"
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::DoWork);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCacheDerivedDataWorker::Finalize);
+
+	if (CancellationToken.IsCanceled())
+	{
+		return;
+	}
+
 	COOK_STAT(auto Timer = TextureCookStats::TaskUsageStats.TimeSyncWork());
 	COOK_STAT(Timer.TrackCyclesOnly());
 

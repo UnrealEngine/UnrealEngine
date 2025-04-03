@@ -21,6 +21,7 @@
 #include "IImageWrapperModule.h"
 #include "Engine/Engine.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "AssetCompilingManager.h"
 #include "Engine/TextureLODSettings.h"
 #include "RenderUtils.h"
 #include "ObjectCacheContext.h"
@@ -531,6 +532,12 @@ void UTexture::BlockOnAnyAsyncBuild()
 
 bool UTexture::Modify(bool bAlwaysMarkDirty)
 {
+	if (!IsAsyncCacheComplete())
+	{
+		// try to throw away the data since we're going to invalidate it anyway
+		FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
+	}
+
 	// Before applying any modification to the texture
 	// make sure no compilation is still ongoing.
 	BlockOnAnyAsyncBuild();
