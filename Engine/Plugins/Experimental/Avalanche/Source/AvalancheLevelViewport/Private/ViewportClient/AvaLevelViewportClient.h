@@ -72,6 +72,8 @@ public:
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 	virtual void UpdateMouseDelta() override;
 	virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 InX, int32 InY) override;
+	virtual FMatrix CalcViewRotationMatrixForControllingActorView(const FRotator& InViewRotation) const override;
+
 	//~ End FEditorViewportClient
 
 	//~ Begin IAvaViewportWorldCoordinateConverter

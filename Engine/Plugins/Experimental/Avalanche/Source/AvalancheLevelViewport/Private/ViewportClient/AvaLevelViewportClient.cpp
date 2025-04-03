@@ -402,6 +402,11 @@ void FAvaLevelViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View
 	Super::DrawCanvas(InViewport, View, Canvas);
 }
 
+FMatrix FAvaLevelViewportClient::CalcViewRotationMatrixForControllingActorView(const FRotator& InViewRotation) const
+{
+	return CalcViewRotationMatrix(InViewRotation);
+}
+
 FSceneView* FAvaLevelViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex)
 {
 	UCameraComponent* CachedCameraComponent = nullptr;
