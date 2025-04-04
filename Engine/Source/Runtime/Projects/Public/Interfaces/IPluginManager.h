@@ -563,9 +563,12 @@ public:
 	virtual FName PackageNameFromModuleName(FName ModuleName) = 0;
 
 	/**
-	* Does a reverse lookup to try to figure out what the package name is from a VersePath
+	* Enumerates all mounted plug-ins to find mount points that the Verse path maps to.
+	* 
+	* @param VersePath The full Verse path to check against the plug-in Verse path.
+	* @param Callback Function to call for each plug-in that maps to the Verse path. Return false to stop enumerating.
 	*/
-	virtual bool TrySplitVersePath(const UE::Core::FVersePath& VersePath, FName& OutPackageName, FString& OutLeafPath) = 0;
+	UE_INTERNAL virtual void EnumerateVersePathMountPoints(const UE::Core::FVersePath& VersePath, TFunctionRef<bool(FStringView /*MountedAssetPath*/, FStringView /*LeafPath*/)> Callback) = 0;
 
 	/**
 	 * Determines if a content-only project requires a temporary target due to having a plugin enabled

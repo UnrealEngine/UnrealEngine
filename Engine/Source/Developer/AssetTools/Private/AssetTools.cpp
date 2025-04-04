@@ -65,6 +65,7 @@
 #include "Misc/FeedbackContext.h"
 #include "BusyCursor.h"
 #include "AssetExportTask.h"
+#include "Containers/VersePath.h"
 #include "Containers/UnrealString.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "AdvancedCopyCustomization.h"
@@ -82,6 +83,7 @@
 #include "Animation/AnimSequence.h"
 #include "UObject/SavePackage.h"
 #include "Dialogs/Dialogs.h"
+#include "VerseVM/VVMVerseClass.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Dialog/SMessageDialog.h"
@@ -6312,6 +6314,182 @@ bool UAssetToolsImpl::IsAssetReadOnly(const FAssetData& AssetData) const
 	}
 
 	return false;
+}
+
+FAssetData UAssetToolsImpl::FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets, bool bSkipARFilteredAssets) const
+{
+	if (!VersePath.IsValid())
+	{
+		return {};
+	}
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+	UE::AssetRegistry::EEnumerateAssetsFlags EnumerateAssetsFlags =
+		(bIncludeOnlyOnDiskAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::OnlyOnDiskAssets) |
+		(bSkipARFilteredAssets ? UE::AssetRegistry::EEnumerateAssetsFlags::None : UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
+
+	FAssetData AssetData;
+
+	IPluginManager::Get().EnumerateVersePathMountPoints(VersePath, [&VersePath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets, &AssetRegistry, EnumerateAssetsFlags, &AssetData](FStringView MountedAssetPath, FStringView LeafPath)
+	{
+		auto GetAssetByObjectPath = [bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets, &AssetRegistry](const FStringView& PackageName, const FStringView& AssetName) -> FAssetData
+		{
+			if (PackageName.Len() >= NAME_SIZE || AssetName.Len() >= NAME_SIZE)
+			{
+				return {};
+			}
+
+			// If we can't find the package name, it must not exist, no need to pollute with random clipboard strings.
+			FName PackageFName(PackageName, FNAME_Find);
+			if (PackageFName.IsNone())
+			{
+				return {};
+			}
+
+			// If we can't find the asset name, it must not exist, no need to pollute with random clipboard strings.
+			FName AssetFName(AssetName, FNAME_Find);
+			if (AssetFName.IsNone())
+			{
+				return {};
+			}
+
+			return AssetRegistry.GetAssetByObjectPath(
+				FSoftObjectPath::ConstructFromAssetPath(FTopLevelAssetPath(PackageFName, AssetFName)), bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+		};
+
+		// The last part of the leaf path should be the top level object name.
+		FStringView RelativePath;
+		FStringView AssetName;
+		int32 LastSlashIndex = INDEX_NONE;
+		if (LeafPath.FindLastChar(TEXT('/'), LastSlashIndex))
+		{
+			RelativePath = FStringView(LeafPath).Left(LastSlashIndex + 1);
+			AssetName = FStringView(LeafPath).Mid(LastSlashIndex + 1);
+		}
+		else
+		{
+			AssetName = LeafPath;
+		}
+
+		if (AssetName.IsEmpty())
+		{
+			// Can't resolve an empty name, keep checking each plug-in.
+			return true;
+		}
+
+		{
+			// Typically, the short package name and top level object name match, so check that first.
+			FNameBuilder PackageNameBuilder;
+			PackageNameBuilder.Append(MountedAssetPath);
+			PackageNameBuilder.Append(RelativePath);
+			PackageNameBuilder.Append(AssetName);
+
+			FNameBuilder AssetNameBuilder;
+			AssetNameBuilder.Append(AssetName);
+
+			AssetData = GetAssetByObjectPath(PackageNameBuilder, AssetNameBuilder);
+			if (AssetData.IsValid())
+			{
+				// Found a match, stop checking subsequent plug-ins.
+				return false;
+			}
+
+			// It could be that we have a cooked package that only contains compiled blueprints, so check that next.
+			AssetNameBuilder.Append(TEXT("_C"));
+
+			AssetData = GetAssetByObjectPath(PackageNameBuilder, AssetNameBuilder);
+			if (AssetData.IsValid())
+			{
+				// If it is a compiled blueprint, GetVersePath will return a Verse path without the _C.
+				if (VersePath == AssetData.GetVersePath())
+				{
+					// Found a match, stop checking subsequent plug-ins.
+					return false;
+				}
+
+				AssetData = {};
+			}
+		}
+
+		// Since we don't know the short package name, and the Verse path could point to a top level object whose name doesn't
+		// match the short package name, we need to scan the package path for other possible assets.
+		{
+			FNameBuilder PackagePathBuilder;
+			PackagePathBuilder.Append(MountedAssetPath);
+			PackagePathBuilder.Append(RelativePath);
+
+			// Remove trailing '/'.
+			PackagePathBuilder.RemoveSuffix(1);
+
+			if (PackagePathBuilder.Len() < NAME_SIZE)
+			{
+				// If we can't find the package path, it must not exist in the path tree, no need to pollute with random clipboard strings.
+				FName PackagePath(PackagePathBuilder.ToView(), FNAME_Find);
+				if (!PackagePath.IsNone())
+				{
+					FARFilter ARFilter;
+					ARFilter.bIncludeOnlyOnDiskAssets = bIncludeOnlyOnDiskAssets;
+					ARFilter.PackagePaths.Add(PackagePath);
+
+					AssetRegistry.EnumerateAssets(ARFilter, [VerseClassPath = UVerseClass::StaticClass()->GetClassPathName(), &VersePath, &AssetData](const FAssetData& PossibleAssetData)
+					{
+						// We will check Verse classes later on.
+						if (VerseClassPath != PossibleAssetData.AssetClassPath && VersePath == PossibleAssetData.GetVersePath())
+						{
+							AssetData = PossibleAssetData;
+						}
+						return !AssetData.IsValid();
+					}, EnumerateAssetsFlags);
+
+					// Check if EnumerateAssets found a match.
+					if (AssetData.IsValid())
+					{
+						// Found a match, stop checking subsequent plug-ins.
+						return false;
+					}
+				}
+			}
+		}
+
+		// Keep checking each plug-in.
+		return true;
+	});
+
+	// Check if EnumerateVersePathMountPoints found a match.
+	if (!AssetData.IsValid())
+	{
+		// Check if we have any Verse classes that match the Verse path.
+		// These can have arbitrary verse paths since the package Verse path is defined by the UE module (ModuleRules.SetupVerse).
+		FARFilter ARFilter;
+		ARFilter.bIncludeOnlyOnDiskAssets = bIncludeOnlyOnDiskAssets;
+		ARFilter.ClassPaths.Add(UVerseClass::StaticClass()->GetClassPathName());
+
+		AssetRegistry.EnumerateAssets(ARFilter, [&VersePath, &AssetData](const FAssetData& PossibleAssetData)
+		{
+			if (VersePath == PossibleAssetData.GetVersePath())
+			{
+				AssetData = PossibleAssetData;
+			}
+			return !AssetData.IsValid();
+		}, EnumerateAssetsFlags);
+	}
+
+	return AssetData;
+}
+
+bool UAssetToolsImpl::ShowingContentVersePath() const
+{
+	if (ShowingContentVersePathDelegate.IsBound())
+	{
+		return ShowingContentVersePathDelegate.Execute();
+	}
+	return false;
+}
+
+UE::AssetTools::FShowingContentVersePath& UAssetToolsImpl::GetOnShowingContentVersePath()
+{
+	return ShowingContentVersePathDelegate;
 }
 
 bool UAssetToolsImpl::AllPassWritableFolderFilter(const TArray<FString>& InPaths) const

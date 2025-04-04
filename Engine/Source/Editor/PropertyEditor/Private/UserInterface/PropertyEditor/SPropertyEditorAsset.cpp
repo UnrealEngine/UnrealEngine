@@ -6,6 +6,7 @@
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/StaticMeshComponent.h"
+#include "Containers/VersePath.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelScriptActor.h"
 #include "Editor.h"
@@ -969,9 +970,10 @@ bool SPropertyEditorAsset::ParseAssetText(const FString& InText, FAssetData& Out
 	// All supported paths start with a /
 	if (PossibleObjectPath[0] == TEXT('/'))
 	{
-		const bool bTextIsExportTextPath = PossibleObjectPath != InText;
+		constexpr bool bIncludeOnlyOnDiskAssets = false;
+		constexpr bool bSkipARFilteredAssets = true;
 
-		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		const bool bTextIsExportTextPath = PossibleObjectPath != InText;
 
 		// Check if we just have a package name.
 		int32 ObjectNameDelimiterIndex;
@@ -984,11 +986,33 @@ bool SPropertyEditorAsset::ParseAssetText(const FString& InText, FAssetData& Out
 
 		if (PossibleObjectPath.Len() < NAME_SIZE)
 		{
-			OutAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(PossibleObjectPath));
+			OutAssetData = IAssetRegistry::GetChecked().GetAssetByObjectPath(FSoftObjectPath(PossibleObjectPath), bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+			if (OutAssetData.IsValid())
+			{
+				return true;
+			}
+		}
+
+		// If it wasn't an export text, object or package path, it might be a Verse path.
+		if (!bTextIsExportTextPath)
+		{
+			FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+			if (AssetToolsModule.Get().ShowingContentVersePath())
+			{
+				UE::Core::FVersePath VersePath;
+				if (UE::Core::FVersePath::TryMake(VersePath, InText))
+				{
+					OutAssetData = AssetToolsModule.Get().FindAssetByVersePath(VersePath, bIncludeOnlyOnDiskAssets, bSkipARFilteredAssets);
+					if (OutAssetData.IsValid())
+					{
+						return true;
+					}
+				}
+			}
 		}
 	}
 
-	return OutAssetData.IsValid();
+	return false;
 }
 
 TSharedRef<SWidget> SPropertyEditorAsset::OnGetMenuContent()

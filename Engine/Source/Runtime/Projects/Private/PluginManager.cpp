@@ -3621,32 +3621,36 @@ FName FPluginManager::PackageNameFromModuleName(FName ModuleName)
 	return Result;
 }
 
-bool FPluginManager::TrySplitVersePath(const UE::Core::FVersePath& VersePath, FName& OutPackageName, FString& OutLeafPath)
+void FPluginManager::EnumerateVersePathMountPoints(const UE::Core::FVersePath& VersePath, TFunctionRef<bool(FStringView /*MountedAssetPath*/, FStringView /*LeafPath*/)> Callback)
 {
 	// Can't do anything with an empty vpath
 	if (!VersePath.IsValid())
 	{
-		return false;
+		return;
 	}
 
-	FStringView VersePathView = VersePath.AsStringView();
+	const FStringView VersePathView = VersePath.AsStringView();
 
 	for (const TPair<FString, TArray<TSharedRef<FPlugin>>>& NamePluginPair : AllPlugins)
 	{
 		const TSharedRef<FPlugin>& Plugin = DiscoveredPluginMapUtils::ResolvePluginFromMapVal(NamePluginPair.Value);
 
-		const FPluginDescriptor& PluginDescriptor = Plugin->Descriptor;
-		if (!PluginDescriptor.VersePath.IsEmpty() && VersePathView.StartsWith(PluginDescriptor.VersePath + TEXT('/')))
+		if (Plugin->IsMounted() && !Plugin->GetVersePath().IsEmpty())
 		{
-			VersePathView.RightChopInline(PluginDescriptor.VersePath.Len());
-
-			OutPackageName = *Plugin->Name;
-			OutLeafPath = VersePathView;
-			return true;
+			UE::Core::FVersePath PluginVersePath;
+			if (UE::Core::FVersePath::TryMake(PluginVersePath, Plugin->GetVersePath()))
+			{
+				FStringView LeafPath;
+				if (PluginVersePath.IsBaseOf(VersePath, &LeafPath))
+				{
+					if (!Callback(Plugin->GetMountedAssetPath(), LeafPath))
+					{
+						break;
+					}
+				}
+			}
 		}
 	}
-
-	return false;
 }
 
 #if WITH_EDITOR

@@ -146,6 +146,9 @@ public:
 	virtual TSharedRef<FPathPermissionList>& GetWritableFolderPermissionList() override;
 	virtual bool IsAssetVisible(const FAssetData& AssetData, bool bCheckAliases = true) const override;
 	virtual bool IsAssetReadOnly(const FAssetData& AssetData) const override;
+	virtual FAssetData FindAssetByVersePath(const UE::Core::FVersePath& VersePath, bool bIncludeOnlyOnDiskAssets = false, bool bSkipARFilteredAssets = true) const override;
+	virtual bool ShowingContentVersePath() const override;
+	virtual UE::AssetTools::FShowingContentVersePath& GetOnShowingContentVersePath() override;
 	virtual bool AllPassWritableFolderFilter(const TArray<FString>& InPaths) const override;
 	virtual void NotifyBlockedByWritableFolderFilter() const;
 	virtual bool IsNameAllowed(const FString& Name, FText* OutErrorMessage = nullptr) const override;
@@ -287,6 +290,8 @@ private:
 
 	bool CreateAssetsAsExternallyReferenceable;
 	UE::AssetTools::FShouldCreateAssetsAsExternallyReferenceableForPath CreateAssetsAsExternallyReferenceableForPathDelegate;
+
+	UE::AssetTools::FShowingContentVersePath ShowingContentVersePathDelegate;
 
 	TMap<FName, FIsNameAllowed> IsNameAllowedDelegates;
 	TMap<FName, FIsObjectPathAllowed> IsObjectPathAllowedDelegates;

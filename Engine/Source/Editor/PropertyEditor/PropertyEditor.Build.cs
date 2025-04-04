@@ -44,6 +44,7 @@ public class PropertyEditor : ModuleRules
 				"ConfigEditor",
                 "SceneOutliner",
 				"DesktopPlatform",
+				"Projects",
 				"PropertyPath",
 				"ToolWidgets",
 				"WidgetRegistration",
