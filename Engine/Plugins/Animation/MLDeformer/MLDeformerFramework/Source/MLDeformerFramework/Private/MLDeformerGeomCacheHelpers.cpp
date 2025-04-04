@@ -455,7 +455,7 @@ namespace UE::MLDeformer
 			const int32 NumAnimSeqFrames = InAnimSequence->GetNumberOfSampledKeys();
 			const float AnimSeqDuration = InAnimSequence->GetPlayLength();
 			const float GeomCacheDuration = InGeomCache->CalculateDuration();
-
+			
 			if (NumGeomCacheFrames != NumAnimSeqFrames)
 			{
 				Result = FText::Format(
@@ -463,7 +463,7 @@ namespace UE::MLDeformer
 					FText::AsNumber(NumAnimSeqFrames),
 					FText::AsNumber(NumGeomCacheFrames));
 			}
-
+			
 			if (FMath::Abs(AnimSeqDuration - GeomCacheDuration) > 0.001f)
 			{
 				FNumberFormattingOptions Options;
@@ -476,6 +476,22 @@ namespace UE::MLDeformer
 					!Result.IsEmpty() ? FText::FromString("\n\n") : FText::GetEmpty(),
 					FText::AsNumber(AnimSeqDuration, &Options),
 					FText::AsNumber(GeomCacheDuration, &Options));
+			}
+
+			const double AnimSequenceFrameRate = InAnimSequence->GetSamplingFrameRate().AsDecimal();
+			const double GeomCacheFrameRate = static_cast<double>(NumGeomCacheFrames - 1) / GeomCacheDuration;
+			if (FMath::Abs(GeomCacheFrameRate - AnimSequenceFrameRate) > KINDA_SMALL_NUMBER)
+			{
+				FNumberFormattingOptions Options;
+				Options.SetUseGrouping(false);
+				Options.SetMaximumFractionalDigits(2);
+
+				Result = FText::Format(
+					LOCTEXT("FPSMismatch", "{0}{1}Anim sequence frame rate of {2} doesn't match the geometry cache's frame rate of {3}."),
+					Result,
+					!Result.IsEmpty() ? FText::FromString("\n\n") : FText::GetEmpty(),
+					FText::AsNumber(AnimSequenceFrameRate, &Options),
+					FText::AsNumber(GeomCacheFrameRate, &Options));
 			}
 		}
 

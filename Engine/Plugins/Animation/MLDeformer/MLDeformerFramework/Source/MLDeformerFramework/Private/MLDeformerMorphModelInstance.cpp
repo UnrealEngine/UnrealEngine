@@ -119,18 +119,24 @@ FExternalMorphSetWeights* UMLDeformerMorphModelInstance::FindWeightData(int32 LO
 {
 	// Check if our LOD index is valid first, as we might not have registered yet.
 	USkeletalMeshComponent* SkelMeshComponent = SkeletalMeshComponent.Get();
-	if (SkelMeshComponent == nullptr || !SkelMeshComponent->IsValidExternalMorphSetLODIndex(LOD))
+	if (!SkelMeshComponent || !SkelMeshComponent->IsValidExternalMorphSetLODIndex(LOD))
 	{
 		return nullptr;
 	}
 
 	// Grab the weight data for this morph set.
 	// This could potentially fail if we are applying this deformer to the wrong skeletal mesh component.
-	return SkelMeshComponent->GetExternalMorphWeights(LOD).MorphSets.Find(ExternalMorphSetID);
+	FExternalMorphWeightData& WeightData = SkelMeshComponent->GetExternalMorphWeights(LOD);
+	return WeightData.MorphSets.Find(ExternalMorphSetID);
 }
 
 void UMLDeformerMorphModelInstance::HandleZeroModelWeight()
 {
+	if (!SkeletalMeshComponent)
+	{
+		return;
+	}
+
 	const int32 LOD = SkeletalMeshComponent->GetPredictedLODLevel();
 	FExternalMorphSetWeights* WeightData = FindWeightData(LOD);
 	if (WeightData)
