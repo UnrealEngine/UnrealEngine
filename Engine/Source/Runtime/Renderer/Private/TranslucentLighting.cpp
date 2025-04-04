@@ -1311,6 +1311,8 @@ void InjectTranslucencyLightingVolumeAmbientCubemap(
 						SetShaderParametersLegacyGS(RHICmdList, GeometryShader, VolumeBounds.MinZ);
 					}
 					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
+
+					RasterizeToVolumeTexture(RHICmdList, VolumeBounds);
 				});
 			}
 		}
