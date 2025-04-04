@@ -438,6 +438,13 @@ namespace uba
 		return uba::EndsWith(data, count, value, TStrlen(value), ignoreCase);
 	}
 
+	StringView StringView::GetPath() const
+	{
+		if (const tchar* lastSeparator = TStrrchr(data, PathSeparator))
+			return StringView(data, u32(lastSeparator - data));
+		return {};
+	}
+
 	StringView ToView(const tchar* s)
 	{
 		return StringView(s, TStrlen(s));
