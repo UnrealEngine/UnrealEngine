@@ -6,6 +6,7 @@
 #include "Engine/Blueprint.h"
 #include "Math/RandomStream.h"
 #include "PCGComponent.h"
+#include "Data/PCGPointArrayData.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Helpers/PCGHelpers.h"
@@ -860,10 +861,11 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 		// Log info on outputs
 		for (int32 OutputIndex = 0; OutputIndex < Context->OutputData.TaggedData.Num(); ++OutputIndex)
 		{
-			const FPCGTaggedData& Output = Context->OutputData.TaggedData[OutputIndex];
-			if (const UPCGPointData* PointData = Cast<UPCGPointData>(Output.Data))
+			FPCGTaggedData& Output = Context->OutputData.TaggedData[OutputIndex];
+
+			if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Output.Data))
 			{
-				PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("OutputPointInfo", "Output {0} has {1} points"), OutputIndex, PointData->GetPoints().Num()));
+				PCGE_LOG(Verbose, LogOnly, FText::Format(LOCTEXT("OutputPointInfo", "Output {0} has {1} points"), OutputIndex, PointData->GetNumPoints()));
 			}
 
 			// Important implementation note:
@@ -916,6 +918,15 @@ void FPCGExecuteBlueprintElement::PostExecuteInternal(FPCGContext* InContext) co
 						UObject* OuterObject = Metadata->GetParent()->GetOuter();
 						ReOuterToTransientPackageIfCreatedFromThis(OuterObject);
 						Metadata = Metadata->GetParent();
+					}
+				}
+
+				// @todo_pcg: expose PointArrayData to the Blueprint API but for now if we have PointArrayData enabled convert any PointData output to PointArrayData
+				if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+				{
+					if (const UPCGPointData* PointData = Cast<UPCGPointData>(Output.Data))
+					{
+						Output.Data = PointData->ToPointArrayData(Context);
 					}
 				}
 			}
