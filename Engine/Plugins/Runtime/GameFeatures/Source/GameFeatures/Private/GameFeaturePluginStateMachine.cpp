@@ -4280,7 +4280,7 @@ void UGameFeaturePluginStateMachine::UpdateStateMachine()
 	}
 
 	UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine, CpuChannel)
-		<< GFP_UpdateStateMachine.PluginName(*GetPluginName());
+		<< GFP_UpdateStateMachine.PluginName(*GetGameFeatureName());
 
 	TOptional<TGuardValue<bool>> ScopeGuard(InPlace, bInUpdateStateMachine, true);
 	
