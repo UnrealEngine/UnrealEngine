@@ -422,7 +422,13 @@ export const getHumanTime = (timeIn: Date | string | undefined): string => {
         return "Monday";
     }
 
-    return time.format('MMM Do');
+    let timeStr =  time.format('MMM Do');
+
+    if (time.year() !== now.year()) {
+        timeStr += `, ${time.year()}`;
+    }
+
+    return timeStr;
 
 };
 
@@ -455,6 +461,10 @@ export const getShortNiceTime = (timeIn: Date | string | undefined, relative: bo
             timeStr = time.format(format);
     }
 
+    if (time.year() !== now.year()) {
+        timeStr += `, ${time.year()}`;
+    }
+
     return timeStr;
 
 };
@@ -482,6 +492,10 @@ export const getNiceTime = (timeIn: Date | string | undefined, relative: boolean
     const format = dashboard.display24HourClock ? "HH:mm:ss z" : "LT z";
 
     timeStr += ` at ${time.format(format)}`;
+
+    if (time.year() !== now.year()) {
+        timeStr += `, ${time.year()}`;
+    }
 
     return timeStr;
 
