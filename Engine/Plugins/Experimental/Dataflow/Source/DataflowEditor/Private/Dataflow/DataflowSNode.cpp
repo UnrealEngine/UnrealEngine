@@ -30,9 +30,6 @@
 
 namespace UE::Dataflow::Private
 {
-	static bool bShowPerfData = true;
-	static FAutoConsoleVariableRef CVarChaosBoxCalcBoundsISPCEnabled(TEXT("p.Dataflow.ShowPerfData"), bShowPerfData, TEXT("Whether to display perf data on top of dataflow nodes"));
-
 	void AddOutputValueToString(const FDataflowOutput& Output, FContext& Context, FString& OutString)
 	{
 		using namespace UE::Dataflow::Private;
@@ -244,9 +241,9 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 			Widgets.Add(FreezeImageInfo);
 		}
 
-		if (UE::Dataflow::Private::bShowPerfData)
+		if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
 		{
-			if (TSharedPtr<UE::Dataflow::FContext> Context = DataflowInterface->GetDataflowContext())
+			if (Context->IsPerfDataEnabled())
 			{
 				if (TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode->GetDataflowNode())
 				{

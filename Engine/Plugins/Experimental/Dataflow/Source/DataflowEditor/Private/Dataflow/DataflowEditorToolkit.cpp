@@ -763,6 +763,29 @@ void FDataflowEditorToolkit::SetEvaluateGraphMode(EDataflowEditorEvaluationMode 
 	}
 }
 
+void FDataflowEditorToolkit::TogglePerfData()
+{
+	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			DataflowContext->EnablePerfData(!DataflowContext->IsPerfDataEnabled());
+		}
+	}
+}
+
+bool FDataflowEditorToolkit::IsPerfDataEnabled() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = EditorContent->GetDataflowContext())
+		{
+			return DataflowContext->IsPerfDataEnabled();
+		}
+	}
+	return false;
+}
+
 void FDataflowEditorToolkit::ClearGraphCache()
 {
 	if (TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
@@ -848,6 +871,11 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ClearGraphCache),
 		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::CanClearGraphCache)
 	);
+	ToolkitCommands->MapAction(FDataflowEditorCommands::Get().TogglePerfData,
+		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::TogglePerfData),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsPerfDataEnabled)
+	);
 
 	InSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 		FDataflowEditorCommands::Get().EvaluateGraph,
@@ -881,6 +909,8 @@ TSharedRef<SWidget> FDataflowEditorToolkit::GenerateEvaluationOptionsMenu()
 	MenuBuilder.BeginSection(TEXT("Section"));
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateGraphAutomatic);
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().EvaluateGraphManual);
+	MenuBuilder.AddSeparator();
+	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().TogglePerfData);
 	MenuBuilder.AddSeparator();
 	MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ClearGraphCache);
 	MenuBuilder.EndSection();

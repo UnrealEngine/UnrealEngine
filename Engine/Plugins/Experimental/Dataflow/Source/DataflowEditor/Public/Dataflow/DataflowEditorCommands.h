@@ -60,6 +60,7 @@ public:
 	TSharedPtr<FUICommandInfo> EvaluateGraphAutomatic;
 	TSharedPtr<FUICommandInfo> EvaluateGraphManual;
 	TSharedPtr<FUICommandInfo> ClearGraphCache;
+	TSharedPtr<FUICommandInfo> TogglePerfData;
 	TSharedPtr<FUICommandInfo> FreezeNodes;
 	TSharedPtr<FUICommandInfo> UnfreezeNodes;
 	TSharedPtr<FUICommandInfo> CreateComment;

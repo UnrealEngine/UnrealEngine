@@ -22,7 +22,7 @@ namespace UE::Dataflow
 
 	void FContextPerfData::Accumulate(const FDataflowConnection* Connection, uint64 TotalTime, uint64 ExternalTime)
 	{
-		if (Connection)
+		if (Connection && bEnabled)
 		{
 			FData& Data = DataPerOutput.FindOrAdd(Connection->GetGuid());
 			Data.ExclusiveTimeMs = FMath::Max(Data.ExclusiveTimeMs, (float)FPlatformTime::ToMilliseconds64(TotalTime - ExternalTime));
@@ -202,6 +202,23 @@ namespace UE::Dataflow
 		}
 #endif
 	}
+
+	void FContext::EnablePerfData(bool bEnable)
+	{
+#if DATAFLOW_EDITOR_EVALUATION
+		PerfData.bEnabled = bEnable;
+#endif
+	}
+
+	bool FContext::IsPerfDataEnabled() const
+	{
+#if DATAFLOW_EDITOR_EVALUATION
+		return PerfData.bEnabled;
+#else
+		return false;
+#endif
+	}
+
 
 	void FContext::PushToCallstack(const FDataflowConnection* Connection)
 	{

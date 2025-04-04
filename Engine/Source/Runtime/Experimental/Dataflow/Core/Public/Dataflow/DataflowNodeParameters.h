@@ -51,6 +51,7 @@ namespace UE::Dataflow
 			FTimestamp LastTimestamp = FTimestamp(0); // timestamp of the owner node when data was last collected
 		};
 		TMap<FGuid, FData> DataPerOutput;
+		bool bEnabled = false;
 	};
 
 	//////////////////////////////////////////////////////////////////////////////////
@@ -310,6 +311,8 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API FContextPerfData::FData GetPerfDataForNode(const FDataflowNode& Node) const;
 		DATAFLOWCORE_API void ResetPerfDataForNode(const FDataflowNode& Node);
+		DATAFLOWCORE_API void EnablePerfData(bool bEnable);
+		DATAFLOWCORE_API bool IsPerfDataEnabled() const;
 
 		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
 

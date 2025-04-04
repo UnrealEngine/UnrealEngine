@@ -245,6 +245,8 @@ private:
 	void SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode);
 	void ClearGraphCache();
 	bool CanClearGraphCache() const;
+	void TogglePerfData();
+	bool IsPerfDataEnabled() const;
 
 	/** Create the simulation viewport client */
 	void CreateSimulationViewportClient();
