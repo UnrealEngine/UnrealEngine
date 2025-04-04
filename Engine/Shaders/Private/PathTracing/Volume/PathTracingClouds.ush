@@ -163,22 +163,3 @@ FVolumeIntersection CloudsIntersect(float3 Origin, float3 Direction, float TMin,
 	}
 	return CreateEmptyVolumeIntersection();
 }
-
-#if PATH_TRACER_USE_CLOUD_SHADER == 0
-FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
-{
-	// debug preview path to visualize the cloud accel map
-	float3 P = mul(GetCloudClipBasis(), TranslatedWorldPos); // WorldToTangent
-	float2 UV = (P.xy * CM_TO_SKY_UNIT + CloudClipDistKm.xx) / (2 * CloudClipDistKm);
-	const int Level = 0;
-	float4 Data = CloudAccelerationMap.SampleLevel(CloudAccelerationMapSampler, UV, Level);
-	
-	float Z = P.z * CM_TO_SKY_UNIT;
-	float Density = (Z > Data.z && Z < Data.w) ? Data.x : 0.0;
-	FVolumeShadedResult Result = (FVolumeShadedResult)0;
-
-	Result.SigmaT = Density;
-	Result.SigmaSHG = 0.85 * Density;
-	return Result;
-}
-#endif

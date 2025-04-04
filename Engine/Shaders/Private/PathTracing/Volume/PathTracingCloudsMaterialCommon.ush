@@ -6,7 +6,9 @@
 // This code is for sharing between the cloud acceleration map building and the callable shader version of the cloud material
 
 #include "../../Common.ush"
+#if CLOUD_VISUALIZATION_SHADER == 0
 #include "/Engine/Generated/Material.ush"
+#endif
 #include "PathTracingVolumeCommon.ush"
 #include "PathTracingCloudsCommon.ush"
 #include "../../DoubleFloat.ush"
@@ -73,7 +75,7 @@ FCloudMaterialMSParams CloudMaterialGetMSParams()
 }
 #endif
 
-
+#if CLOUD_VISUALIZATION_SHADER == 0
 // For path tracing, we need to be able to evaluate the material starting from a single point in space
 // In all contexts, we have a slightly more accurate Height already available so pass that in instead of measuring it from the position
 FSampleCloudMaterialResult SampleCloudMaterial(FDFVector3 AbsoluteWorldPosition, float HeightKm, float CloudBotKm, float CloudTopKm)
@@ -135,3 +137,4 @@ FSampleCloudMaterialResult SampleCloudMaterial(FDFVector3 AbsoluteWorldPosition,
 
 	return Result;
 }
+#endif

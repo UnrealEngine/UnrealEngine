@@ -54,6 +54,21 @@
 
 FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 {
+
+#if CLOUD_VISUALIZATION_SHADER == 1
+	float3 P = mul(GetCloudClipBasis(), TranslatedWorldPos); // WorldToTangent
+	float2 UV = (P.xy * CM_TO_SKY_UNIT + CloudClipDistKm.xx) / (2 * CloudClipDistKm);
+	const int Level = 0;
+	float4 Data = CloudAccelerationMap.SampleLevel(CloudAccelerationMapSampler, UV, Level);
+	
+	float Z = P.z * CM_TO_SKY_UNIT;
+	float Density = (Z > Data.z && Z < Data.w) ? Data.x : 0.0;
+	FVolumeShadedResult Result = (FVolumeShadedResult)0;
+
+	Result.SigmaT = Density;
+	Result.SigmaSDualHG = 0.85 * Density;
+	return Result;
+#else
 	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(TranslatedWorldPos, ResolvedView.PreViewTranslation);
 
 	// Measure HeightKm as the distance to the planet center
@@ -71,6 +86,7 @@ FVolumeShadedResult CloudsGetDensity(float3 TranslatedWorldPos)
 	Result.DualPhaseData = float3(CloudResult.PhaseG1, CloudResult.PhaseG2, CloudResult.PhaseBlend);
 #endif
 	return Result;
+#endif
 }
 
 RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPathTracingPayload, PackedPayload)

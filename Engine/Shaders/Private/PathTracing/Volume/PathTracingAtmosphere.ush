@@ -113,7 +113,7 @@ float3 RayPlanetIntersectPrecise(float3 Ro, float3 Rd)
 
 #endif
 
-#ifndef PlanetCenterTranslatedWorldHi // TODO: find a better way to recognize we are coming from the cloud shader
+#if CLOUD_LAYER_PIXEL_SHADER == 0
 
 FVolumeIntersection AtmosphereIntersect(float3 Origin, float3 Direction, float TMin, float TMax)
 {
@@ -266,7 +266,7 @@ FVolumeShadedResult AtmosphereGetDensity(float3 TranslatedWorldPos)
 	return Result;
 }
 
-#ifndef PlanetCenterTranslatedWorldHi // TODO: find a better way to recognize we are coming from the cloud shader
+#if CLOUD_LAYER_PIXEL_SHADER == 0
 
 float3 AtmosphereGetOpticalDensity(FSphericalPlanetParameters Params)
 {
