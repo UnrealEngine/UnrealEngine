@@ -240,7 +240,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 					if (bUnpackCommonDependencies)
 					{
-						CollectCommonDependencies(GeneratedAssets, OuterForGeneratedAssets);
+						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
 					// Downsize any textures if specified in the pipeline
@@ -508,26 +508,20 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					}
 
 					FString AssetPackagePath = UnpackFolder;
-
-					if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
 					{
-						if (AssetMetadata.bSubfolderIsAbsolute)
-						{
-							AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
-						}
-						else
+						if (AssetMetadata.PreferredSubfolderPath.Len() > 0)
 						{
 							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
 						}
-					}
 
-					if (!AssetMetadata.PreferredName.IsEmpty())
-					{
-						AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
-					}
-					else
-					{
-						AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+						if (AssetMetadata.PreferredName.Len() > 0)
+						{
+							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+						}
+						else
+						{
+							AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+						}
 					}
 
 					// Check for any soft references to the object before unpacking
@@ -536,6 +530,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					TArray<UPackage*> ReferencingPackages;
 					FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 					AssetToolsModule.Get().FindSoftReferencesToObject(FSoftObjectPath(AssetMetadata.Object), ReferencingObjects);
+
 					for (UObject* ReferencingObject : ReferencingObjects)
 					{
 						ReferencingPackages.Add(ReferencingObject->GetOutermost());
@@ -664,7 +659,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 {
 	UPackage* AssetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName(NewAssetPath), Object->GetClass());
 	const FString AssetName = FPackageName::GetShortName(AssetPackage);
-	
+
 	// Attempt to load an object from this package to see if one already exists
 	const FString AssetPath = AssetPackage->GetName() + TEXT(".") + AssetName;
 	UObject* ExistingAsset = LoadObject<UObject>(nullptr, *AssetPath, nullptr, LOAD_NoWarn);
@@ -1078,7 +1073,11 @@ bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) co
 	return true;
 }
 
-void UMetaHumanDefaultEditorPipelineBase::CollectCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<UObject*> InOuterForGeneratedAssets) const
+void UMetaHumanDefaultEditorPipelineBase::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const
+{
+}
+
+void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const UMetaHumanCollection*> InCollection) const
 {
 	// Garbage collection may run while duplicating dependencies (when duplicating blueprints for example),
 	// so prevent assets there were already generated from being GC'ed
@@ -1222,51 +1221,64 @@ void UMetaHumanDefaultEditorPipelineBase::CollectCommonDependencies(FMetaHumanCh
 	DuplicatingDependenciesSlowTask.MakeDialog();
 
 	// Keep track of dependencies already duplicated
-	TMap<UObject*, FMetaHumanGeneratedAssetMetadata> DuplicatedDependencies;
+	TMap<UObject*, UObject*> DuplicatedDependencies;
 
 	// Perform the duplication of each collected dependency
 	for (UObject* DependencyAsset : CollectedDependencies)
 	{
+		if (!IsAssetSupported(DependencyAsset))
+		{
+			// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated in unpacked assets
+			DuplicatedDependencies.Emplace(DependencyAsset, nullptr);
+
+			continue;
+		}
+
 		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DuplicatingDependency", "Duplicating '{0}'"), FText::FromName(DependencyAsset->GetFName())));
-
-		const FName DuplicatedDependencyName = MakeUniqueObjectName(InOuterForGeneratedAssets, DependencyAsset->GetClass(), *DependencyAsset->GetName());
-
-		// If the asset is not supported by the pipeline, set the duplicated dependency to nullptr so any references to it can be updated in unpacked assets
-		UObject* DuplicatedDependency = IsAssetSupported(DependencyAsset) ? DuplicateObject(DependencyAsset, InOuterForGeneratedAssets, DuplicatedDependencyName) : nullptr;
 
 		FString RelativePath;
 		const FString PackageRoot = FPackageName::SplitPackageNameRoot(DependencyAsset->GetPackage()->GetFName(), &RelativePath);
 
-		const bool bIsCommonDependency = true;
-		const FString DependencyPath = CommonDependenciesPath.Path / FPaths::GetPath(RelativePath);
+		// Build the path to the destination package
+		// TODO: Read CommonDependenciesPath this from the Collection
+		const FString AssetPackagePath = CommonDependenciesPath.Path / RelativePath;
 
-		DuplicatedDependencies.Emplace(DependencyAsset, FMetaHumanGeneratedAssetMetadata(DuplicatedDependency, DependencyPath, DependencyAsset->GetName(), bIsCommonDependency));
-	}
+		UPackage* TargetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName{ AssetPackagePath }, DependencyAsset->GetClass());
 
-	// Collect all valid duplicated dependencies metadata
-	// Append then to the list of generated assets
-	for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DuplicatedDependencyPair : DuplicatedDependencies)
-	{
-		const FMetaHumanGeneratedAssetMetadata& DuplicatedMetadata = DuplicatedDependencyPair.Value;
-
-		if (DuplicatedMetadata.Object)
+		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
 		{
-			InGeneratedAssets.Metadata.Add(DuplicatedMetadata);
+			DuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
+
+			// TODO: Perform a version check to decide if we should override the asset
+			continue;
 		}
+
+		// Duplicate the dependency to the target package so it becomes its new principal asset
+		UObject* DuplicatedDependency = DuplicateObject(DependencyAsset, TargetPackage, NAME_None);
+
+		DuplicatedDependency->MarkPackageDirty();
+
+		AssetRegistry.AssetCreated(DuplicatedDependency);
+
+		DuplicatedDependencies.Emplace(DependencyAsset, DuplicatedDependency);
 	}
 
-	// Make a set of all object points so we can replace references
+	// Make a set of all object pointers so we can replace references within the set
 	TSet<UObject*> ObjectsToReplaceWithin;
 	Algo::Transform(InGeneratedAssets.Metadata, ObjectsToReplaceWithin, [](const FMetaHumanGeneratedAssetMetadata& Metadata)
 					{
 						return Metadata.Object;
 					});
 
+	TArray<UObject*> DuplicatedDependenciesArray;
+	DuplicatedDependencies.GenerateValueArray(DuplicatedDependenciesArray);
+	ObjectsToReplaceWithin.Append(DuplicatedDependenciesArray);
+
 	// Perform the actual reference placement
-	for (const TPair<UObject*, FMetaHumanGeneratedAssetMetadata>& DependencyPair : DuplicatedDependencies)
+	for (const TPair<UObject*, UObject*>& DependencyPair : DuplicatedDependencies)
 	{
 		UObject* OldObject = DependencyPair.Key;
-		UObject* ObjectToReplaceWith = DependencyPair.Value.Object;
+		UObject* ObjectToReplaceWith = DependencyPair.Value;
 
 		DuplicatingDependenciesSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UpdatingReferences", "Updating references for '{0}'"), FText::FromName(OldObject->GetFName())));
 
@@ -1285,6 +1297,15 @@ void UMetaHumanDefaultEditorPipelineBase::CollectCommonDependencies(FMetaHumanCh
 		TArray<UObject*> ObjectsToReplace = { OldObject };
 		ObjectTools::ForceReplaceReferences(ObjectToReplaceWith, ObjectsToReplace, ObjectsToReplaceWithin);
 	}
+
+	// Notify the pipeline that the common dependencies have been unpacked for further processing
+	// Convert the map to have const pointers as keys
+	TMap<const UObject*, UObject*> DuplicatedDependenciesParam;
+	for (const TPair<UObject*, UObject*>& It : DuplicatedDependencies)
+	{
+		DuplicatedDependenciesParam.Emplace(It.Key, It.Value);
+	}
+	OnCommonDependenciesUnpacked(DuplicatedDependenciesParam);
 }
 
 void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const

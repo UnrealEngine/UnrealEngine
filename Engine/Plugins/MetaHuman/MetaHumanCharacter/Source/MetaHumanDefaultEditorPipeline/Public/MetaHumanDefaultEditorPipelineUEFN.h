@@ -18,5 +18,6 @@ public:
 	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	virtual bool IsAssetSupported(UObject* InObject) const override;
+	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const;
 	//~End UMetaHumanDefaultPipelineLegacy interface
 };

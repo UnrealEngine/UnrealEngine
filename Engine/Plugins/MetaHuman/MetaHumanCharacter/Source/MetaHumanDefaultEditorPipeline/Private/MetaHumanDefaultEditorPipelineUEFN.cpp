@@ -262,4 +262,20 @@ bool UMetaHumanDefaultEditorPipelineUEFN::IsAssetSupported(UObject* InObject) co
 	return true;
 }
 
+void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const
+{
+	FScopedSlowTask SavingPackagesTask(InDuplicatedDependencies.Num(), LOCTEXT("SavingCommonAssetsTask", "Saving Common Assets"));
+	SavingPackagesTask.MakeDialog();
+
+	for (const TPair<const UObject*, UObject*>& It : InDuplicatedDependencies)
+	{
+		SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingCommonAsset", "Saving Common Asset '{0}'"), FText::FromName(GetFNameSafe(It.Value))));
+
+		if (UObject* TargetObject = It.Value)
+		{
+			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
+		}
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

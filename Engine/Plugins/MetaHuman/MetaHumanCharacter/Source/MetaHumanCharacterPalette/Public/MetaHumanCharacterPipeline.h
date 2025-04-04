@@ -36,10 +36,9 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
 
 	FMetaHumanGeneratedAssetMetadata() = default;
 
-	FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false)
+	FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName)
 		: Object(InObject)
 		, PreferredSubfolderPath(InPreferredSubfolderPath)
-		, bSubfolderIsAbsolute(bInSubfolderIsAbsolute)
 		, PreferredName(InPreferredName)
 	{
 	}
@@ -54,10 +53,6 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata
 	 */
 	UPROPERTY()
 	FString PreferredSubfolderPath;
-
-	/** If true, treat PreferedSubfolderPath as an absolute package path */
-	UPROPERTY()
-	bool bSubfolderIsAbsolute = false;
 
 	/** A hint providing a useful name that this asset could be given when it's unpacked. */
 	UPROPERTY()

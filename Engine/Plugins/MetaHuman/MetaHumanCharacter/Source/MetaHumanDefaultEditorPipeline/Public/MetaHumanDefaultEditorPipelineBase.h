@@ -258,7 +258,7 @@ public:
 	/** Base folder for asset dependencies */
 	// TODO: Read this from the MetaHuman SDK?
 	UPROPERTY(VisibleAnywhere, Category = "Dependencies", meta = (ContentDir, EditCondition = "bUnpackCommonDependencies", EditConditionHides))
-	FDirectoryPath CommonDependenciesPath{ TEXT("/Game/MetaHumans/Common") };
+	FDirectoryPath CommonDependenciesPath{ TEXT("/Game/Developers/thalessabino/Common") };
 
 	/**
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
@@ -319,6 +319,13 @@ protected:
 	 */
 	virtual bool IsAssetSupported(UObject* InObject) const;
 
+	/**
+	 * Called at the end of UnpackCommonDependencies to allow further processing on the duplicated dependencies
+	 * InDuplicatedDependencies maps original to duplicated so pipelines have the option to further modify
+	 * the duplicated assets. The key of this map should not be modified
+	 */
+	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 
@@ -328,7 +335,7 @@ private:
 	 * Gather dependencies of the generated assets so they can be unpacked in the target folder of the pipeline.
 	 * Dependencies are added as metadata in InGeneratedAssets to be unpacked later
 	 */
-	void CollectCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<UObject*> InOuterForGeneratedAssets) const;
+	void UnpackCommonDependencies(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TNotNull<const class UMetaHumanCollection*> InCollection) const;
 
 	/**
 	 * Remove LODs if specified by the pipeline

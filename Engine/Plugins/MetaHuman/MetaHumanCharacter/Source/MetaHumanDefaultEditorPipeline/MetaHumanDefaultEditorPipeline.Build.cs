@@ -41,6 +41,8 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"RigLogicModule",
 			"Projects",
 			"RenderCore",
+			"ControlRigDeveloper",
+			"AssetTools",
 		});
 	}
 }
