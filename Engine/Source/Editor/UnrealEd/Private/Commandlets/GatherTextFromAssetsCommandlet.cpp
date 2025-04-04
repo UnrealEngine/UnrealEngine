@@ -1,52 +1,57 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/GatherTextFromAssetsCommandlet.h"
-#include "UObject/Class.h"
-#include "HAL/FileManager.h"
-#include "Internationalization/TextPackageNamespaceUtil.h"
-#include "Logging/StructuredLog.h"
-#include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/Paths.h"
-#include "Misc/OutputDeviceHelper.h"
-#include "Misc/ScopedSlowTask.h"
-#include "Misc/FeedbackContext.h"
-#include "UObject/GCObjectScopeGuard.h"
-#include "UObject/EditorObjectVersion.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UObject/UObjectIterator.h"
-#include "Modules/ModuleManager.h"
-#include "Serialization/PropertyLocalizationDataGathering.h"
-#include "Misc/PackageName.h"
-#include "Misc/FileHelper.h"
-#include "UObject/PackageFileSummary.h"
-#include "Framework/Commands/Commands.h"
-#include "Commandlets/GatherTextFromSourceCommandlet.h"
-#include "AssetRegistry/AssetData.h"
-#include "Sound/DialogueWave.h"
+
 #include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/WorldPartitionHelpers.h"
-#include "WorldPartition/WorldPartitionActorDescUtils.h"
-#include "Engine/Level.h"
-#include "Engine/World.h"
+#include "Async/ParallelFor.h"
+#include "CollectionManagerModule.h"
+#include "Commandlets/GatherTextFromSourceCommandlet.h"
+#include "DistanceFieldAtlas.h"
 #include "Editor.h"
 #include "EditorWorldUtils.h"
-#include "PackageHelperFunctions.h"
-#include "ShaderCompiler.h"
-#include "DistanceFieldAtlas.h"
-#include "MeshCardBuild.h"
-#include "MeshCardRepresentation.h"
-#include "Templates/UniquePtr.h"
-#include "CollectionManagerModule.h"
+#include "Engine/Level.h"
+#include "Engine/World.h"
+#include "Framework/Commands/Commands.h"
+#include "HAL/FileManager.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
-#include "WorldPartition/WorldPartitionActorDescInstance.h"
-#include "Async/ParallelFor.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
+#include "Logging/StructuredLog.h"
+#include "MeshCardBuild.h"
+#include "MeshCardRepresentation.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FeedbackContext.h"
+#include "Misc/FileHelper.h"
+#include "Misc/OutputDeviceHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Modules/ModuleManager.h"
+#include "PackageHelperFunctions.h"
 #include "ProfilingDebugging/ScopedTimers.h"
+#include "Serialization/PropertyLocalizationDataGathering.h"
+#include "ShaderCompiler.h"
+#include "Sound/DialogueWave.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/Class.h"
+#include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/GCObjectScopeGuard.h"
+#include "UObject/PackageFileSummary.h"
+#include "UObject/UObjectIterator.h"
+#include "WorldPartition/WorldPartition.h"
+#include "WorldPartition/WorldPartitionActorDescInstance.h"
+#include "WorldPartition/WorldPartitionActorDescUtils.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextFromAssetsCommandlet, Log, All);
+namespace GatherTextFromAssetsCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 /** Special feedback context used to stop the commandlet to reporting failure due to a package load error */
 class FLoadPackageLogOutputRedirector : public FFeedbackContext
@@ -1136,7 +1141,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 				// if this package's localization ID is a duplicate
 				if (const FName* ExistingLongPackageName = AssignedPackageLocalizationIds.Find(PackagePendingGather.PackageLocalizationId))
 				{
-					UE_LOG(LogGatherTextFromAssetsCommandlet, Warning, TEXT("Package '%s' and '%s' have the same localization ID (%s). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts."), *PackageNameStr, *ExistingLongPackageName->ToString(), *PackagePendingGather.PackageLocalizationId);
+					UE_LOGFMT(LogGatherTextFromAssetsCommandlet, Warning, "Package '{file}' and '{conflict}' have the same localization ID ({locID}). Please reset one of these (Asset Localization -> Reset Localization ID) to avoid conflicts.", ("id", GatherTextFromAssetsCommandlet::LocalizationLogIdentifier), ("file", *PackageNameStr), ("conflict", *ExistingLongPackageName->ToString()), ("locID", *PackagePendingGather.PackageLocalizationId));
 					if (bFixPackageLocalizationIdConflict) 
 					{
 						bThisPackageHasLocIdConflictToFix = true;

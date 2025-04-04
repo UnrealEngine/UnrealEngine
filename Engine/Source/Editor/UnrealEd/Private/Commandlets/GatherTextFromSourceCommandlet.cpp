@@ -1,21 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Commandlets/GatherTextFromSourceCommandlet.h"
+
+#include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMath.h"
-#include "Misc/AsciiSet.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
-#include "Misc/ExpressionParserTypes.h"
-#include "Algo/Transform.h"
 #include "Internationalization/InternationalizationMetadata.h"
 #include "Internationalization/TextNamespaceUtil.h"
-#include "ProfilingDebugging/ScopedTimers.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/AsciiSet.h"
+#include "Misc/ExpressionParserTypes.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextFromSourceCommandlet, Log, All);
+namespace GatherTextFromSourceCommandlet
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 //////////////////////////////////////////////////////////////////////////
 //GatherTextFromSourceCommandlet
@@ -41,8 +46,6 @@ const FString UGatherTextFromSourceCommandlet::MacroString_LOCTEXT(TEXT("LOCTEXT
 const FString UGatherTextFromSourceCommandlet::MacroString_NSLOCTEXT(TEXT("NSLOCTEXT"));
 const FString UGatherTextFromSourceCommandlet::MacroString_UI_COMMAND(TEXT("UI_COMMAND"));
 const FString UGatherTextFromSourceCommandlet::MacroString_UI_COMMAND_EXT(TEXT("UI_COMMAND_EXT"));
-
-constexpr int LogIssueIdentifier = 304;
 
 // Nested macro statistics, to track any supported features
 // See https://gcc.gnu.org/onlinedocs/gcc-3.0.1/cpp_3.html
@@ -1712,7 +1715,7 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::RemoveDefine(cons
 		// #undef LOC_DEFINE_REGION
 		if (!ExcludedRegion)
 		{
-			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOC_DEFINE_REGION' without a corresponding '#define LOC_DEFINE_REGION'", ("id", LogIssueIdentifier), ("file", *Filename), ("line", LineNumber));
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOC_DEFINE_REGION' without a corresponding '#define LOC_DEFINE_REGION'", ("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier), ("file", *Filename), ("line", LineNumber));
 		}
 		else
 		{
@@ -1727,7 +1730,7 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::RemoveDefine(cons
 			// #undef LOCTEXT_NAMESPACE
 			if (WithinNamespaceDefineLineNumber == INDEX_NONE)
 			{
-				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOCTEXT_NAMESPACE' without a corresponding '#define LOCTEXT_NAMESPACE'", ("id", LogIssueIdentifier), ("file", *Filename), ("line", LineNumber));
+				UE_LOGFMT(LogGatherTextFromSourceCommandlet, Warning, "{file}({line}): Found an '#undef LOCTEXT_NAMESPACE' without a corresponding '#define LOCTEXT_NAMESPACE'", ("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier), ("file", *Filename), ("line", LineNumber));
 			}
 			else
 			{
