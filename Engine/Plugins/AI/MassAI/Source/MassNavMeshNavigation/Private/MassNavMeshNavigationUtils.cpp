@@ -28,8 +28,28 @@ namespace UE::MassNavigation
 		InOutMoveTarget.IntentAtGoal = EMassMovementAction::Stand;
 		InOutMoveTarget.DesiredSpeed.Set(DesiredSpeed);
 		
-		UE_VLOG(Requester, LogMassNavigation, Log, TEXT("Entity [%s] successfully requested %s."), *Entity.DebugGetDescription(), *InOutMoveTarget.ToString());
+		UE_VLOG_UELOG(Requester, LogMassNavigation, Log, TEXT("Entity [%s] successfully requested %s."), *Entity.DebugGetDescription(), *InOutMoveTarget.ToString());
 
 		return true;
-	}	
+	}
+
+	bool ActivateActionAnimate(const UObject* Requester,
+						       const FMassEntityHandle Entity,
+						       FMassMoveTargetFragment& MoveTarget)
+	{
+		MoveTarget.DistanceToGoal = 0.f;
+		MoveTarget.EntityDistanceToGoal = FMassMoveTargetFragment::UnsetDistance;
+		MoveTarget.DesiredSpeed.Set(0.f);
+
+		if (!ensureMsgf(MoveTarget.GetCurrentAction() == EMassMovementAction::Animate, TEXT("Expecting action 'Animate': Invalid action %u"), MoveTarget.GetCurrentAction()))
+		{
+			return false;
+		}
+
+		MoveTarget.IntentAtGoal = EMassMovementAction::Stand;
+
+		UE_VLOG_UELOG(Requester, LogMassNavigation, Log, TEXT("Entity [%s] successfully requested %s"), *Entity.DebugGetDescription(), *MoveTarget.ToString());
+
+		return true;
+	}
 }

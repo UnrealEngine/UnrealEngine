@@ -23,6 +23,7 @@ namespace UE::Mass::Signals
 	const FName LookAtFinished = FName(TEXT("LookAtFinished"));
 	const FName NewStateTreeTaskRequired = FName(TEXT("NewStateTreeTaskRequired"));
 	const FName StandTaskFinished = FName(TEXT("StandTaskFinished"));
+	const FName AnimateTaskFinished = FName(TEXT("AnimateTaskFinished"));
 	const FName DelayedTransitionWakeup = FName(TEXT("DelayedTransitionWakeup"));
 	// @todo MassStateTree: move this to its game plugin when possible
 	const FName ContextualAnimTaskFinished = FName(TEXT("ContextualAnimTaskFinished"));
