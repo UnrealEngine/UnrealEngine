@@ -51,7 +51,7 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Build output not provided to Groom pipeline during assembly");
 		
-		OnComplete.ExecuteIfBound(FInstancedStruct(), TArray<FMetaHumanGeneratedAssetMetadata>());
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
@@ -59,7 +59,7 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Assembly input not provided to Groom pipeline during assembly");
 		
-		OnComplete.ExecuteIfBound(FInstancedStruct(), TArray<FMetaHumanGeneratedAssetMetadata>());
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
@@ -76,19 +76,16 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	if (!GroomBindingPtr)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "The requested skeletal mesh ({Mesh}) was not found in the Groom pipeline's build output", GetPathNameSafe(GroomAssemblyInput.TargetMesh));
-		OnComplete.ExecuteIfBound(FInstancedStruct(), TArray<FMetaHumanGeneratedAssetMetadata>());
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	FInstancedStruct AssemblyOutput;
+	FMetaHumanAssemblyOutput AssemblyOutput;
 
-	FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.InitializeAs<FMetaHumanGroomPipelineAssemblyOutput>();
+	FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanGroomPipelineAssemblyOutput>();
 	GroomAssemblyOutput.Binding = *GroomBindingPtr;
 
-	// TODO: Should the binding be added to this?
-	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
-
-	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput), MoveTemp(Metadata));
+	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanGroomPipeline::GetSpecification() const

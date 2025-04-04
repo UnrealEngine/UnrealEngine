@@ -514,13 +514,12 @@ protected:
 			}
 		}
 
-		Collection->GetEditorPipeline()->BuildCollection(
-			Collection,
+		Collection->Build(
 			TArray<FMetaHumanPaletteItemPath>(),
 			BuildInput,
 			EMetaHumanCharacterPaletteBuildQuality::Preview,
 			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-			UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
+			UMetaHumanCollection::FOnBuildComplete());
 			
 		Collection->GetMutableDefaultInstance()->Assemble();
 	}

@@ -1121,13 +1121,12 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 		}
 	}
 
-	MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->BuildCollection(
-		MetaHumanCharacter->GetMutableInternalCollection(),
+	MetaHumanCharacter->GetMutableInternalCollection()->Build(
 		TArray<FMetaHumanPaletteItemPath>(),
 		BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality::Preview,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
+		UMetaHumanCollection::FOnBuildComplete());
 }
 
 #undef LOCTEXT_NAMESPACE

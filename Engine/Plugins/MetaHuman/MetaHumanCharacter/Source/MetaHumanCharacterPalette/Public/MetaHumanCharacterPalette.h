@@ -49,44 +49,6 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FInstancedStruct> Items;
 };
 
-/** The output of the Character Pipeline's build step for a specific platform */
-USTRUCT()
-struct METAHUMANCHARACTERPALETTE_API FMetaHumanCharacterPaletteBuiltData
-{
-	GENERATED_BODY()
-
-public:
-	/** Returns true if this built data has been populated from a successful build */
-	bool IsValid() const;
-
-	/**
-	 * The result of compiling the Pipeline's Parameter Mapping Table (if any) for this target
-	 * platform with the Palette's pipeline parameters.
-	 */
-	UPROPERTY()
-	FMetaHumanCompiledParameterMappingTable ParameterMappingTable;
-
-	/** 
-	 * The built data for the Palette as a whole, not relating to any particular part.
-	 * 
-	 * The type of this struct is determined by the Pipeline.
-	 */
-	UPROPERTY()
-	FInstancedStruct PaletteBuildOutput;
-
-	/** 
-	 * The built data for each slot.
-	 * 
-	 * The key is the slot name.
-	 */
-	UPROPERTY()
-	TMap<FName, FMetaHumanPartSlotBuildOutput> SlotBuildOutput;
-
-	/** The level of quality this data was built for */
-	UPROPERTY()
-	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
-};
-
 /** Caches data that is expensive to rebuild */
 USTRUCT()
 struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuildCacheEntry
@@ -97,17 +59,6 @@ public:
 	UPROPERTY()
 	FInstancedStruct CachedData;
 };
-
-#if WITH_EDITORONLY_DATA
-UENUM()
-enum class EMetaHumanCharacterAssetsUnpackResult : uint8
-{
-	Succeeded,
-	Failed
-};
-
-DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterAssetsUnpacked, EMetaHumanCharacterAssetsUnpackResult /* Result */);
-#endif
 
 /** 
  * Base class for objects that can contain items targeting a Character Pipeline.

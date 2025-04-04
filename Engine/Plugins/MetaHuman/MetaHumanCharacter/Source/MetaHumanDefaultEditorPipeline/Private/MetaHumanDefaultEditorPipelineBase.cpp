@@ -103,7 +103,8 @@ void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropert
 }
 
 void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
-	TNotNull<UMetaHumanCollection*> CharacterPalette,
+	TNotNull<const UMetaHumanCollection*> CharacterPalette,
+	TNotNull<UObject*> OuterForGeneratedAssets,
 	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 	const FInstancedStruct& BuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
@@ -118,14 +119,14 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 	check(CharacterPalette->GetEditorPipeline() == this);
 
-	TSharedRef<FMetaHumanCharacterPaletteBuiltData> BuiltData = MakeShared<FMetaHumanCharacterPaletteBuiltData>();
+	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData = MakeShared<FMetaHumanCollectionBuiltData>();
 	BuiltData->Quality = Quality;
 
 	const UMetaHumanDefaultPipelineBase* RuntimePipeline = Cast<UMetaHumanDefaultPipelineBase>(GetRuntimePipeline());
 	if (!RuntimePipeline)
 	{
 		// Runtime pipeline must inherit from UMetaHumanDefaultPipelineBase
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
@@ -151,7 +152,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			BuiltData->ParameterMappingTable,
 			PossibleParameterValues))
 		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 			return;
 		}
 	}
@@ -165,7 +166,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		FMessageLog(UE::MetaHuman::MessageLogName).Error()
 			->AddToken(FTextToken::Create(LOCTEXT("PipelineSpecInvalid", "The MetaHuman Character Pipeline's specification is invalid. This usually means there's an issue with the configuration of the pipeline slots.")));
 
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
@@ -212,7 +213,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						OutputStruct.GeneratedAssets.BodyMesh = PreviewAssets.BodyMesh;
 					}
 				}
-				else if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, CharacterPalette, GeneratedAssets))
+				else if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, GeneratedAssets))
 				{
 					check(GeneratedAssets.FaceMesh);
 					check(GeneratedAssets.BodyMesh);
@@ -226,9 +227,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					{
 						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
 
-						if (!ProcessBakedMaterials(TextureOutputFolder, GeneratedAssets, CharacterPalette))
+						if (!ProcessBakedMaterials(TextureOutputFolder, GeneratedAssets, OuterForGeneratedAssets))
 						{
-							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+							OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 							return;
 						}
 					}
@@ -239,7 +240,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 					if (bUnpackCommonDependencies)
 					{
-						CollectCommonDependencies(GeneratedAssets, CharacterPalette);
+						CollectCommonDependencies(GeneratedAssets, OuterForGeneratedAssets);
 					}
 
 					// Downsize any textures if specified in the pipeline
@@ -274,23 +275,20 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 
 		// Groom slots are processed in a second pass, so that bindings can be generated for each Character
-		ProcessGroomAndClothSlots(CharacterPalette, BuiltData);
+		ProcessGroomAndClothSlots(CharacterPalette, BuiltData, OuterForGeneratedAssets);
 	}
 
-	CharacterPalette->SetPlatformBuiltData(TargetPlatform, BuiltData);
-
-	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded);
-	CharacterPalette->OnPaletteBuilt.Broadcast();
+	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
 }
 
-bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UMetaHumanCollection*> CharacterCollection)  const
+bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets)  const
 {
 	// Bake face textures if needed
 	if (IsValid(MaterialBakingSettings))
 	{
 		// Output to the unpack folder of defined by palette
 		TArray<FSkeletalMaterial> FaceMeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
-		if (!TryBakeMaterials(TextureOutputFolder, MaterialBakingSettings, FaceMeshMaterials, CharacterCollection, GeneratedAssets))
+		if (!TryBakeMaterials(TextureOutputFolder, MaterialBakingSettings, FaceMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
 		{
 			return false;
 		}
@@ -334,7 +332,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 	if (IsValid(BodyMaterialBakingSettings))
 	{
 		TArray<FSkeletalMaterial> BodyMeshMaterials = GeneratedAssets.BodyMesh->GetMaterials();
-		if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingSettings, BodyMeshMaterials, CharacterCollection, GeneratedAssets))
+		if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingSettings, BodyMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
 		{
 			return false;
 		}
@@ -344,7 +342,10 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 	return true;
 }
 
-void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(TNotNull<UMetaHumanCollection*> CharacterCollection, TSharedRef<FMetaHumanCharacterPaletteBuiltData> BuiltData) const
+void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
+	TNotNull<const UMetaHumanCollection*> CharacterCollection, 
+	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData,
+	TNotNull<UObject*> OuterForGeneratedAssets) const
 {
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
 	{
@@ -380,7 +381,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(TNotNull<UMe
 
 					if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
 					{
-						UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, CharacterCollection);
+						UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedAssets);
 						CharacterBinding->SetTargetSkeletalMesh(CharacterOutputStruct.GeneratedAssets.FaceMesh);
 
 						// Kick off the async binding build.
@@ -423,7 +424,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(TNotNull<UMe
 						const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
 						if (TargetBodyProperty)
 						{
-							UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, CharacterCollection);
+							UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, OuterForGeneratedAssets);
 
 							FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
 							FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
@@ -450,19 +451,18 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(TNotNull<UMe
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCharacterPaletteAssets(
-	UMetaHumanCollection* CharacterPalette,
+	UMetaHumanCollection* Collection,
 	const FOnUnpackComplete& OnComplete) const
 {
-	BuildCollection(
-		CharacterPalette,
+	Collection->Build(
 		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateUObject(
+		UMetaHumanCollection::FOnBuildComplete::CreateUObject(
 			this,
 			&UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked,
-			TWeakObjectPtr<UMetaHumanCollection>(CharacterPalette),
+			TWeakObjectPtr<UMetaHumanCollection>(Collection),
 			OnComplete));
 }
 
@@ -483,7 +483,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 
 	const FString UnpackFolder = CharacterPalette->GetUnpackFolder();
 
-	const FMetaHumanCharacterPaletteBuiltData& BuiltData = CharacterPalette->GetRunningPlatformBuiltData();
+	const FMetaHumanCollectionBuiltData& BuiltData = CharacterPalette->GetRunningPlatformBuiltData();
 
 	// The paths of all unpacked assets, so that we can ensure we don't unpack two different 
 	// assets to the same path.

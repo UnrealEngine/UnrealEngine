@@ -474,13 +474,12 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		// No Actor class supported by the pipeline, simply run a build of the data (typically the DCC pipeline)
 		TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Collection });
 		
-		Collection->GetEditorPipeline()->BuildCollection(
-			Collection,
+		Collection->Build(
 			TArray<FMetaHumanPaletteItemPath>(),
 			FInstancedStruct(),
 			EMetaHumanCharacterPaletteBuildQuality::Production,
 			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-			UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateLambda(
+			UMetaHumanCollection::FOnBuildComplete::CreateLambda(
 				[InMetaHumanCharacter, OverridePipelineClass](EMetaHumanBuildStatus Result)
 				{
 					const bool bWasSuccessful = Result != EMetaHumanBuildStatus::Failed;

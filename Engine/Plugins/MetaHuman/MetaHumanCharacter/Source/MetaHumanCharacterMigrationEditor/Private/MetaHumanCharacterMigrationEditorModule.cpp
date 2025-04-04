@@ -283,13 +283,12 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	
 	UMetaHumanCollection* Collection = Character->GetMutableInternalCollection();
 
-	Collection->GetEditorPipeline()->BuildCollection(
-		Collection,
+	Collection->Build(
 		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete());
+		UMetaHumanCollection::FOnBuildComplete());
 
 	for (const FMetaHumanPipelineSlotSelection& Selection : SlotSelections)
 	{

@@ -52,7 +52,8 @@ public:
 
 	//~Begin UMetaHumanCollectionEditorPipeline interface
 	virtual void BuildCollection(
-		TNotNull<UMetaHumanCollection*> Collection,
+		TNotNull<const UMetaHumanCollection*> Collection,
+		TNotNull<UObject*> OuterForGeneratedAssets,
 		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,

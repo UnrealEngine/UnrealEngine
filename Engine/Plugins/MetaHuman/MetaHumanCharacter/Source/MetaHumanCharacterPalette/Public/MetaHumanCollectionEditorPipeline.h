@@ -6,6 +6,7 @@
 
 #include "MetaHumanCollectionEditorPipeline.generated.h"
 
+struct FMetaHumanCollectionBuiltData;
 class UMetaHumanCollectionPipeline;
 
 /** 
@@ -38,10 +39,11 @@ class UMetaHumanCollectionEditorPipeline : public UMetaHumanCharacterEditorPipel
 
 public:
 #if WITH_EDITOR
-	DECLARE_DELEGATE_OneParam(FOnBuildComplete, EMetaHumanBuildStatus /* Status */);
+	DECLARE_DELEGATE_TwoParams(FOnBuildComplete, EMetaHumanBuildStatus /* Status */, TSharedPtr<FMetaHumanCollectionBuiltData> /* BuiltData */);
 
 	virtual void BuildCollection(
-		TNotNull<UMetaHumanCollection*> Collection,
+		TNotNull<const UMetaHumanCollection*> Collection,
+		TNotNull<UObject*> OuterForGeneratedAssets,
 		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,

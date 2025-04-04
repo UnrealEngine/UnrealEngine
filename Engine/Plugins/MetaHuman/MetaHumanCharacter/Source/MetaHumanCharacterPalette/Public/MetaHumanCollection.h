@@ -30,7 +30,54 @@ enum class EMetaHumanCharacterUnpackPathMode : uint8
 	/** UnpackFolderPath is an absolute path */
 	Absolute
 };
+
+UENUM()
+enum class EMetaHumanCharacterAssetsUnpackResult : uint8
+{
+	Succeeded,
+	Failed
+};
+
+DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterAssetsUnpacked, EMetaHumanCharacterAssetsUnpackResult /* Result */);
 #endif
+
+/** The output of the Character Pipeline's build step for a specific platform */
+USTRUCT()
+struct METAHUMANCHARACTERPALETTE_API FMetaHumanCollectionBuiltData
+{
+	GENERATED_BODY()
+
+public:
+	/** Returns true if this built data has been populated from a successful build */
+	bool IsValid() const;
+
+	/**
+	 * The result of compiling the Pipeline's Parameter Mapping Table (if any) for this target
+	 * platform.
+	 */
+	UPROPERTY()
+	FMetaHumanCompiledParameterMappingTable ParameterMappingTable;
+
+	/** 
+	 * The built data for the Collection as a whole, not relating to any particular part.
+	 * 
+	 * The type of this struct is determined by the Pipeline.
+	 */
+	UPROPERTY()
+	FInstancedStruct CollectionBuildOutput;
+
+	/** 
+	 * The built data for each slot.
+	 * 
+	 * The key is the slot name.
+	 */
+	UPROPERTY()
+	TMap<FName, FMetaHumanPartSlotBuildOutput> SlotBuildOutput;
+
+	/** The level of quality this data was built for */
+	UPROPERTY()
+	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
+};
 
 /**
  * A collection of character parts (e.g. MetaHuman Characters, clothing, hairstyles) that target 
@@ -118,7 +165,7 @@ public:
 	}
 
 	/** Note that the returned data is not guaranteed to be valid. Call IsValid on the result to check. */
-	const FMetaHumanCharacterPaletteBuiltData& GetRunningPlatformBuiltData() const
+	const FMetaHumanCollectionBuiltData& GetRunningPlatformBuiltData() const
 	{
 		return RunningPlatformBuiltData;
 	}
@@ -139,14 +186,14 @@ public:
 	 * 
 	 * May be called from any thread.
 	 */
-	void SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCharacterPaletteBuiltData>& Data);
+	void SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCollectionBuiltData>& Data);
 
 	/** 
 	 * If the returned pointer is non-null, the data is guaranteed to be valid.
 	 * 
 	 * May be called from any thread.
 	 */
-	TSharedPtr<const FMetaHumanCharacterPaletteBuiltData> GetPlatformBuiltData(FTargetPlatform TargetPlatform) const;
+	TSharedPtr<const FMetaHumanCollectionBuiltData> GetPlatformBuiltData(FTargetPlatform TargetPlatform) const;
 
 	// Begin UObject interface
     static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -211,18 +258,18 @@ private:
 	TObjectPtr<UMetaHumanCharacterInstance> DefaultInstance;
 
 	UPROPERTY()
-	FMetaHumanCharacterPaletteBuiltData RunningPlatformBuiltData;
+	FMetaHumanCollectionBuiltData RunningPlatformBuiltData;
 
 #if WITH_EDITORONLY_DATA
 	/**
-	 * The FMetaHumanCharacterPaletteBuiltData is only non-const here because GC may write to it if
+	 * The FMetaHumanCollectionBuiltData is only non-const here because GC may write to it if
 	 * reference elimination is enabled. Apart from that, it's immutable.
 	 *
 	 * TODO: When this data is cached in the DDC, use the DDC key as the key to this map, so that
 	 * if two platforms can share the same data, they share it instead of building it separately 
 	 * for each.
 	 */
-	TMap<FTargetPlatform, TSharedRef<FMetaHumanCharacterPaletteBuiltData>> PlatformBuiltData;
+	TMap<FTargetPlatform, TSharedRef<FMetaHumanCollectionBuiltData>> PlatformBuiltData;
 	FCriticalSection* PlatformBuiltDataMutex;
 
 	/**

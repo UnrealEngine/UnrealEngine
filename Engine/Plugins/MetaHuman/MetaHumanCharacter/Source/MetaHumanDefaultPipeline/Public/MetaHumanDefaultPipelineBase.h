@@ -73,7 +73,7 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct FMetaHumanAssemblyOutput
+struct FMetaHumanDefaultAssemblyOutput
 {
 	GENERATED_BODY()
 

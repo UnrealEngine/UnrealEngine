@@ -19,7 +19,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 	// Initialize the specification
 	{
 		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification");
-		Specification->AssemblyOutputStruct = FMetaHumanAssemblyOutput::StaticStruct();
+		Specification->AssemblyOutputStruct = FMetaHumanDefaultAssemblyOutput::StaticStruct();
 
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd("Hair");
@@ -87,23 +87,22 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	if (!Collection->GetRunningPlatformBuiltData().IsValid())
 	{
 		// Can't evaluate, as there's no way to return the results
-		OnComplete.ExecuteIfBound(FInstancedStruct(), TArray<FMetaHumanGeneratedAssetMetadata>());
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 
-	const FMetaHumanCharacterPaletteBuiltData& BuildOutput = Collection->GetRunningPlatformBuiltData();
+	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetRunningPlatformBuiltData();
 
-	FInstancedStruct AssemblyOutput;
-	AssemblyOutput.InitializeAs<FMetaHumanAssemblyOutput>();
-	FMetaHumanAssemblyOutput& AssemblyStruct = AssemblyOutput.GetMutable<FMetaHumanAssemblyOutput>();
+	FMetaHumanAssemblyOutput AssemblyOutput;
+	FMetaHumanDefaultAssemblyOutput& AssemblyStruct = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanDefaultAssemblyOutput>();
 
 	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
 
 	// Retrieves the mesh assigned to the given slot and sets it to the given member of the assembly output
 	auto AssembleMeshPart = [&BuildOutput, &SlotSelections](
 		const FName SlotName,
-		TObjectPtr<USkeletalMesh> FMetaHumanAssemblyOutput::* AssemblyOutputMember,
-		FMetaHumanAssemblyOutput& AssemblyOutput)
+		TObjectPtr<USkeletalMesh> FMetaHumanDefaultAssemblyOutput::* AssemblyOutputMember,
+		FMetaHumanDefaultAssemblyOutput& AssemblyOutput)
 	{
 		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(SlotName);
 		if (SlotBuildOutput
@@ -123,9 +122,9 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		}
 	};
 
-	AssembleMeshPart(TEXT("Top"), &FMetaHumanAssemblyOutput::TopMesh, AssemblyStruct);
-	AssembleMeshPart(TEXT("Bottom"), &FMetaHumanAssemblyOutput::BottomMesh, AssemblyStruct);
-	AssembleMeshPart(TEXT("Shoes"), &FMetaHumanAssemblyOutput::ShoesMesh, AssemblyStruct);
+	AssembleMeshPart(TEXT("Top"), &FMetaHumanDefaultAssemblyOutput::TopMesh, AssemblyStruct);
+	AssembleMeshPart(TEXT("Bottom"), &FMetaHumanDefaultAssemblyOutput::BottomMesh, AssemblyStruct);
+	AssembleMeshPart(TEXT("Shoes"), &FMetaHumanDefaultAssemblyOutput::ShoesMesh, AssemblyStruct);
 
 	// Character slot
 	FMetaHumanPaletteItemKey SelectedCharacterItem;
@@ -157,8 +156,8 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	// Same as AssembleMeshPart but for grooms
 	auto AssembleGroomPart = [&BuildOutput, &SlotSelections, SelectedCharacterItem](
 		const FName SlotName,
-		TObjectPtr<UGroomBindingAsset> FMetaHumanAssemblyOutput::* AssemblyOutputBindingMember,
-		FMetaHumanAssemblyOutput& AssemblyOutput)
+		TObjectPtr<UGroomBindingAsset> FMetaHumanDefaultAssemblyOutput::* AssemblyOutputBindingMember,
+		FMetaHumanDefaultAssemblyOutput& AssemblyOutput)
 	{
 		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(SlotName);
 		if (SlotBuildOutput
@@ -195,12 +194,12 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		}
 	};
 
-	AssembleGroomPart(TEXT("Hair"), &FMetaHumanAssemblyOutput::HairGroomBinding, AssemblyStruct);
-	AssembleGroomPart(TEXT("Eyebrows"), &FMetaHumanAssemblyOutput::EyebrowsGroomBinding, AssemblyStruct);
-	AssembleGroomPart(TEXT("Beard"), &FMetaHumanAssemblyOutput::BeardGroomBinding, AssemblyStruct);
-	AssembleGroomPart(TEXT("Mustache"), &FMetaHumanAssemblyOutput::MustacheGroomBinding, AssemblyStruct);
-	AssembleGroomPart(TEXT("Eyelashes"), &FMetaHumanAssemblyOutput::EyelashesGroomBinding, AssemblyStruct);
-	AssembleGroomPart(TEXT("Peachfuzz"), &FMetaHumanAssemblyOutput::PeachfuzzGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Hair"), &FMetaHumanDefaultAssemblyOutput::HairGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Eyebrows"), &FMetaHumanDefaultAssemblyOutput::EyebrowsGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Beard"), &FMetaHumanDefaultAssemblyOutput::BeardGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Mustache"), &FMetaHumanDefaultAssemblyOutput::MustacheGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Eyelashes"), &FMetaHumanDefaultAssemblyOutput::EyelashesGroomBinding, AssemblyStruct);
+	AssembleGroomPart(TEXT("Peachfuzz"), &FMetaHumanDefaultAssemblyOutput::PeachfuzzGroomBinding, AssemblyStruct);
 
 	// Handle Outfits slot
 	{
@@ -237,7 +236,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		}
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput), MoveTemp(Metadata));
+	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
 #undef LOCTEXT_NAMESPACE

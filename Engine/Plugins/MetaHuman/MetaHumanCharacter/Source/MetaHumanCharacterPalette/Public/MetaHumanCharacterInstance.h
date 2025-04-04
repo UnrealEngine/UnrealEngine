@@ -3,12 +3,14 @@
 #pragma once
 
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanPipelineSlotSelection.h"
 #include "MetaHumanPipelineSlotSelectionData.h"
 
 #include "HAL/IConsoleManager.h"
 #include "MetaHumanParameterMappingTable.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/Object.h"
 
 #include "MetaHumanCharacterInstance.generated.h"
@@ -52,6 +54,20 @@ public:
 	void Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
 	void Assemble(const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
 
+	/** Fetch the result of the last assembly, if any */
+	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	const FInstancedStruct& GetAssemblyOutput() const;
+
+	/** 
+	 * Clear the result of the last assembly.
+	 * 
+	 * GetAssemblyOutput will return an empty struct after calling this.
+	 * 
+	 * Instance Parameters are not cleared by this function.
+	 */
+	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	void ClearAssemblyOutput();
+
 	/** 
 	 * Set the MetaHuman Collection that this instance will assemble from.
 	 * 
@@ -60,8 +76,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
 	void SetMetaHumanCollection(UMetaHumanCollection* InCollection);
 
-	/** May return nullptr */
-	TObjectPtr<UMetaHumanCollection> GetMetaHumanCollection() const
+	/** 
+	 * Return the MetaHuman Collection that this instance will assemble from.
+	 * 
+	 * Returns nullptr if no collection has been set.
+	 */
+	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
+	UMetaHumanCollection* GetMetaHumanCollection() const
 	{
 		return Collection;
 	}
@@ -103,45 +124,42 @@ public:
 
 	const TArray<FMetaHumanPipelineSlotSelectionData>& GetSlotSelectionData() const;
 
-	//
-	// TODO: Instance Parameter API
-	//
-	// As part of the assembly process, the pipeline will output a set of Instance Parameters that 
-	// are possible to set on this assembled Instance. This allows us to implement things like 
-	// material parameters on clothing.
-	//
-	// There will be a function on this class to retrieve the list of settable Instance Parameters.
-	//
-	// Each Instance Parameter will have:
-	// * An item path to say which item it belongs to (the empty item path will signify that it belongs to the Collection)
-	// * The FName internal name of the parameter
-	// * The FText display name of the parameter
-	// * The type of the parameter, e.g. float, UTexture2D (need to work out the best way to represent this; could try to use the FPropertyBag type system)
-	// * The acceptable range of values, to allow e.g. a slider to be shown in the UI
-	// * Any other UI metadata that may be needed, such as category name
-	//
-	// There will also be functions to get and set the value of Instance Parameters. The values 
-	// that are set via these functions will persist on the Instance, so that, for example, the 
-	// user could edit an Instance saved as an asset on disk to give the character blue hair, and
-	// then that parameter value will be applied whenever the character is assembled. 
-	//
-	// If the Instance is already assembled, the values should both be applied to the assembly 
-	// output AND stored in a way that will persist. The values could be stored in the same data
-	// structure as the slot selections or a different data structure.
-	//
-	// Setting Instance Parameters via this API after the Instance is assembled will necessarily 
-	// modify the assembly output. However, we don't want users to have to reconstruct the whole
-	// character actor unnecessarily, so triggering OnInstanceUpdated is probably not the best 
-	// approach.
-	//
-	// We could specify that changing an Instance Parameter must not require any notification, i.e.
-	// it can't change anything that any other code would need to know about, but this may be 
-	// overly restrictive. On the other hand, adding an OnInstanceParameterUpdated wouldn't be that
-	// helpful, as users registering for this callback would have no way of knowing what they need
-	// to do, e.g. should they mark one of the components' render state dirty? Which one?
-	//
-	// Setting a parameter on a UMaterialInstanceDynamic shouldn't need anything else to be 
-	// notified, so we could defer implementing a notification mechanism until we have a use case.
+	/** 
+	 * Returns the Instance Parameters produced by the last assembly and their values.
+	 * 
+	 * Instance Parameters are values that can be set after assembly, such as material parameters.
+	 * 
+	 * Their actual effect is determined by the Character Pipeline associated with the item at the
+	 * corresponding item path. The parameter output for the empty item path contains the
+	 * Collection Pipeline's parameters.
+	 */
+	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& GetAssemblyInstanceParameters() const;
+
+	/** 
+	 * Returns the Instance Parameters stored in this instance as overrides.
+	 * 
+	 * These overrides will be applied to any assembly created through this instance.
+	 * 
+	 * They may include overrides for items and parameters that don't exist on the current assembly.
+	 * These persist indefinitely until explicitly cleared.
+	 */
+	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& GetOverriddenInstanceParameters() const;
+
+	/**
+	 * Set the overridden Instance Parameter values for a given item, or the Collection itself if
+	 * an empty item path is specified.
+	 * 
+	 * Overridden values set via this function will persist indefinitely until explicitly cleared.
+	 * 
+	 * These parameter values will be applied immediately if there's a valid assembly. If Assemble 
+	 * is called after this and a new assembly is created, they will automatically be applied to 
+	 * that assembly and any future assemblies.
+	 */
+	void OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewInstanceParameterValues);
+
+	/** Functions to clear overridden Instance Parameters */
+	void ClearAllOverriddenInstanceParameters();
+	void ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath);
 
 	// Begin UObject interface
 	virtual void BeginDestroy() override;
@@ -154,16 +172,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
 	void UnregisterOnInstanceUpdated(UObject* Object);
 
-
-	/*
-	 * A structure produced by the Character Pipeline that contains the assets belonging to this
-	 * instance, such as meshes and materials.
-	 *
-	 * The type of this struct is guaranteed to be Collection->GetPipeline()->GetSpecification()->AssemblyOutputStruct
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = CharacterInstance)
-	FInstancedStruct AssemblyOutput;
-
 	// If non-null, this overrides the runtime pipeline on the Collection
 	//
 	// Must be the same class as the Collection's runtime pipeline, or a subclass of it
@@ -174,6 +182,32 @@ public:
 	mutable FMetaHumanCharacterInstanceUpdatedNative OnInstanceUpdatedNative;
 
 private:
+	void ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const;
+
+	/*
+	 * A structure produced by the Character Pipeline that contains the assets belonging to this
+	 * instance, such as meshes and materials.
+	 *
+	 * The type of this struct is guaranteed to be Collection->GetPipeline()->GetSpecification()->AssemblyOutputStruct
+	 */
+	UPROPERTY(Transient)
+	FInstancedStruct AssemblyOutput;
+	
+	UPROPERTY(Transient)
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyInstanceParameters;
+
+	/**
+	 * Opaque data about the instance parameters that only has meaning to the pipeline.
+	 * 
+	 * This is private data that should not be exposed via a public API on this object, to prevent 
+	 * callers from relying on the implementation details of pipelines that may change.
+	 */
+	UPROPERTY(Transient)
+	TMap<FMetaHumanPaletteItemPath, FInstancedStruct> AssemblyInstanceParameterContext;
+		
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> OverriddenInstanceParameters;
+
 	/** 
 	 * The selected items for slots on the Pipeline.
 	 * 

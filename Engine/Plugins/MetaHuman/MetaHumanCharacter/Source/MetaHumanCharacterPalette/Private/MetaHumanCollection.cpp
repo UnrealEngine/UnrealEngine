@@ -13,6 +13,12 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
+bool FMetaHumanCollectionBuiltData::IsValid() const
+{
+	return CollectionBuildOutput.IsValid()
+		|| SlotBuildOutput.Num() > 0;
+}
+
 UMetaHumanCollection::UMetaHumanCollection()
 {
 	DefaultInstance = CreateDefaultSubobject<UMetaHumanCharacterInstance>(TEXT("DefaultInstance"));
@@ -42,13 +48,19 @@ void UMetaHumanCollection::Build(
 
 	Pipeline->GetEditorPipeline()->BuildCollection(
 		this,
+		this,
 		ItemsToExclude,
 		BuildInput,
 		Quality,
 		TargetPlatform,
-		FOnBuildComplete::CreateWeakLambda(this, 
-			[this, OnComplete](EMetaHumanBuildStatus Status)
+		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(this, 
+			[this, OnComplete, TargetPlatform](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
 			{
+				if (BuiltData.IsValid())
+				{
+					SetPlatformBuiltData(TargetPlatform, BuiltData.ToSharedRef());
+				}
+
 				OnComplete.ExecuteIfBound(Status);
 
 				if (Status == EMetaHumanBuildStatus::Succeeded)
@@ -145,7 +157,7 @@ const TObjectPtr<UMetaHumanCharacterInstance> UMetaHumanCollection::GetDefaultIn
 }
 
 #if WITH_EDITORONLY_DATA
-void UMetaHumanCollection::SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCharacterPaletteBuiltData>& Data)
+void UMetaHumanCollection::SetPlatformBuiltData(ITargetPlatform* TargetPlatform, const TSharedRef<FMetaHumanCollectionBuiltData>& Data)
 {
 	check(TargetPlatform);
 
@@ -159,17 +171,17 @@ void UMetaHumanCollection::SetPlatformBuiltData(ITargetPlatform* TargetPlatform,
 	PlatformBuiltData.Add(FTargetPlatform(*TargetPlatform), Data);
 }
 
-TSharedPtr<const FMetaHumanCharacterPaletteBuiltData> UMetaHumanCollection::GetPlatformBuiltData(FTargetPlatform TargetPlatform) const
+TSharedPtr<const FMetaHumanCollectionBuiltData> UMetaHumanCollection::GetPlatformBuiltData(FTargetPlatform TargetPlatform) const
 {
 	FScopeLock Lock(PlatformBuiltDataMutex);
 
-	const TSharedRef<FMetaHumanCharacterPaletteBuiltData>* DataPtr = PlatformBuiltData.Find(TargetPlatform);
+	const TSharedRef<FMetaHumanCollectionBuiltData>* DataPtr = PlatformBuiltData.Find(TargetPlatform);
 	if (DataPtr != nullptr)
 	{
 		return *DataPtr;
 	}
 
-	return TSharedPtr<const FMetaHumanCharacterPaletteBuiltData>();
+	return TSharedPtr<const FMetaHumanCollectionBuiltData>();
 }
 
 void UMetaHumanCollection::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -184,12 +196,12 @@ void UMetaHumanCollection::AddReferencedObjects(UObject* InThis, FReferenceColle
 		return;
 	}
 
-	TObjectPtr<const UScriptStruct> BuiltDataStruct = FMetaHumanCharacterPaletteBuiltData::StaticStruct();
+	TObjectPtr<const UScriptStruct> BuiltDataStruct = FMetaHumanCollectionBuiltData::StaticStruct();
 
 	FScopeLock Lock(This->PlatformBuiltDataMutex);
-	for (TPair<FTargetPlatform, TSharedRef<FMetaHumanCharacterPaletteBuiltData>>& Pair : This->PlatformBuiltData)
+	for (TPair<FTargetPlatform, TSharedRef<FMetaHumanCollectionBuiltData>>& Pair : This->PlatformBuiltData)
 	{
-		FMetaHumanCharacterPaletteBuiltData* Data = &Pair.Value.Get();
+		FMetaHumanCollectionBuiltData* Data = &Pair.Value.Get();
 		Collector.AddReferencedObjects(BuiltDataStruct, Data, This);
 	}
 }

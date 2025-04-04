@@ -24,8 +24,8 @@ namespace UE::MetaHuman::Private
 	template<typename T>
 	bool TryAssignAsset(
 		UActorComponent* InComponent,
-		TObjectPtr<T> FMetaHumanAssemblyOutput::* InAssemblyStructBindingMember,
-		const FMetaHumanAssemblyOutput* InAssemblyOutput)
+		TObjectPtr<T> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
+		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
 	{
 		static_assert(sizeof(T) == 0, "Unsupported type.");
 	}
@@ -33,8 +33,8 @@ namespace UE::MetaHuman::Private
 	template<>
 	bool TryAssignAsset<USkeletalMesh>(
 		UActorComponent* InComponent,
-		TObjectPtr<USkeletalMesh> FMetaHumanAssemblyOutput::* InAssemblyStructBindingMember,
-		const FMetaHumanAssemblyOutput* InAssemblyOutput)
+		TObjectPtr<USkeletalMesh> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
+		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
 	{
 		if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
 		{
@@ -52,8 +52,8 @@ namespace UE::MetaHuman::Private
 	template<>
 	bool TryAssignAsset<UGroomBindingAsset>(
 		UActorComponent* InComponent,
-		TObjectPtr<UGroomBindingAsset> FMetaHumanAssemblyOutput::* InAssemblyStructBindingMember,
-		const FMetaHumanAssemblyOutput* InAssemblyOutput)
+		TObjectPtr<UGroomBindingAsset> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
+		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
 	{
 		if (UGroomComponent* GroomComponent = Cast<UGroomComponent>(InComponent))
 		{
@@ -95,12 +95,12 @@ UBlueprint* UMetaHumanDefaultEditorPipelineLegacy::WriteActorBlueprint(const FSt
 
 bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
 {
-	if (!InCharacterInstance || !InCharacterInstance->AssemblyOutput.IsValid())
+	if (!InCharacterInstance || !InCharacterInstance->GetAssemblyOutput().IsValid())
 	{
 		return false;
 	}
 
-	const FMetaHumanAssemblyOutput* AssemblyStruct = InCharacterInstance->AssemblyOutput.GetPtr<FMetaHumanAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacterInstance->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
 
 	if (!AssemblyStruct)
 	{
@@ -146,48 +146,48 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 
 			if (ComponentName == TEXT("Face"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanAssemblyOutput::FaceMesh, AssemblyStruct);
+				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::FaceMesh, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Body"))
 			{
 				BodyHandle = Handle;
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanAssemblyOutput::BodyMesh, AssemblyStruct);
+				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BodyMesh, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Torso"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanAssemblyOutput::TopMesh, AssemblyStruct);
+				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::TopMesh, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Legs"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanAssemblyOutput::BottomMesh, AssemblyStruct);
+				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BottomMesh, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Feet"))
 			{
-				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanAssemblyOutput::ShoesMesh, AssemblyStruct);
+				TryAssignAsset<USkeletalMesh>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::ShoesMesh, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Hair"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::HairGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::HairGroomBinding, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Eyebrows"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::EyebrowsGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::EyebrowsGroomBinding, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Eyelashes"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::EyelashesGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::EyelashesGroomBinding, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Mustache"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::MustacheGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::MustacheGroomBinding, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Beard"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::BeardGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BeardGroomBinding, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Fuzz"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanAssemblyOutput::PeachfuzzGroomBinding, AssemblyStruct);
+				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::PeachfuzzGroomBinding, AssemblyStruct);
 			}
 			else if (UChaosClothComponent* ChaosComponent = Cast<UChaosClothComponent>(ActorComponent))
 			{

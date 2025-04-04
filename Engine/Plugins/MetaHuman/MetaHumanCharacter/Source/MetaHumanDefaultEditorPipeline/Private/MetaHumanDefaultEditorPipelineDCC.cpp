@@ -359,7 +359,8 @@ namespace UE::MetaHuman
 
 
 void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
-	TNotNull<UMetaHumanCollection*> Collection, 
+	TNotNull<const UMetaHumanCollection*> Collection, 
+	TNotNull<UObject*> OuterForGeneratedAssets,
 	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude, 
 	const FInstancedStruct& BuildInput, 
 	EMetaHumanCharacterPaletteBuildQuality Quality, 
@@ -380,7 +381,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	if (!Character)
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoCharacterSlot", "No character slot for the DCC pipeline."));
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
@@ -396,7 +397,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	if (Collection->UnpackPathMode != EMetaHumanCharacterUnpackPathMode::Absolute)
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_InvalidPathMode", "DCC export only supports absolute paths."));
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
@@ -407,7 +408,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	{
 		const FText Message = FText::Format(LOCTEXT("DCCExportFailure_ArchiveFileExists", "File {0} exists."), FText::FromString(ArchivePath));
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
@@ -428,7 +429,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	// Face and body DNA
 	if (!UE::MetaHuman::ExportDNAFiles(Character, ArchiveWriter))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 	ExportDCCTask.EnterProgressFrame();
@@ -436,7 +437,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	// Face and body textures
 	if (!UE::MetaHuman::ExportSourceTextures(Character, MapsFolder, ArchiveWriter))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 	ExportDCCTask.EnterProgressFrame();
@@ -446,7 +447,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 		FImage BodyColorImage;
 		if (!BakeBodyColorToImage(Character, TempAssetFolderPath, CharacterName, BodyColorImage))
 		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 			return;
 		}
 
@@ -454,7 +455,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 		const FString OutFileName = MapsFolder / TEXT("body_") + TextureTypeName;
 		if (!UE::MetaHuman::WriteImageToArchiveAsPng(BodyColorImage, OutFileName, ArchiveWriter))
 		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 			return;
 		}
 	}
@@ -462,7 +463,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 
 	if (!UE::MetaHuman::ExportUnmodifiedTextures(ArchiveWriter, MapsFolder, DCCRootPath))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 	ExportDCCTask.EnterProgressFrame();
@@ -470,7 +471,7 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	// Copy comon assets for all DCC exports
 	if (!UE::MetaHuman::ExportCommonSourceAssets(DCCRootPath / TEXT("SourceAssets"), ArchiveWriter))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 	ExportDCCTask.EnterProgressFrame();
@@ -478,18 +479,18 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	// Add character info
 	if (!UE::MetaHuman::AddManifestToArchive(Character, ArchiveWriter))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
 	// Add thumbnail
 	if (!UE::MetaHuman::AddThumbnailToArchive(Character, ArchiveWriter))
 	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
 		return;
 	}
 
-	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded);
+	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, nullptr);
 }
 
 void UMetaHumanDefaultEditorPipelineDCC::UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const

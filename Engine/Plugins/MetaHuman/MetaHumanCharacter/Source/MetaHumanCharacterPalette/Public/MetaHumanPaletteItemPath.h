@@ -21,6 +21,8 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemPath
 public:
 	bool IsEmpty() const;
 
+	FString ToDebugString() const;
+
 	// Allow the compiler to generate default equality operations
 	friend bool operator==(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;
 	friend bool operator!=(const FMetaHumanPaletteItemPath&, const FMetaHumanPaletteItemPath&) = default;

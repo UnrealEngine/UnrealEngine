@@ -281,13 +281,12 @@ void FMetaHumanCharacterPaletteEditorToolkit::Build()
 		return;
 	}
 
-	Collection->GetEditorPipeline()->BuildCollection(
-		Collection,
+	Collection->Build(
 		TArray<FMetaHumanPaletteItemPath>(),
 		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateLambda(
+		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
 			[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
 			{
 				if (Status == EMetaHumanBuildStatus::Succeeded)

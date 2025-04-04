@@ -232,7 +232,8 @@ public:
 	//~End UObject interface
 
 	virtual void BuildCollection(
-		TNotNull<UMetaHumanCollection*> Collection,
+		TNotNull<const UMetaHumanCollection*> Collection,
+		TNotNull<UObject*> OuterForGeneratedAssets,
 		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude,
 		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
@@ -334,6 +335,9 @@ private:
 	 */
 	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets) const;
 
-	void ProcessGroomAndClothSlots(TNotNull<UMetaHumanCollection*> CharacterCollection, TSharedRef<struct FMetaHumanCharacterPaletteBuiltData> BuiltData) const;
-	bool ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UMetaHumanCollection*> CharacterCollection) const;
+	void ProcessGroomAndClothSlots(
+		TNotNull<const UMetaHumanCollection*> CharacterCollection,
+		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		TNotNull<UObject*> OuterForGeneratedAssets) const;
+	bool ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets) const;
 };

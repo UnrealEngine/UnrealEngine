@@ -55,7 +55,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
 
 	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-	TSharedPtr<const FMetaHumanCharacterPaletteBuiltData> BuiltData = InCharacterPalette->GetPlatformBuiltData(*RunningPlatform);
+	TSharedPtr<const FMetaHumanCollectionBuiltData> BuiltData = InCharacterPalette->GetPlatformBuiltData(*RunningPlatform);
 
 	for (const FMetaHumanCharacterPaletteItem& Item : InCharacterPalette->GetItems())
 	{

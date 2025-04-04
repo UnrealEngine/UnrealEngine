@@ -97,6 +97,9 @@ public:
 	TOptional<FName> ResolveRealSlotName(FName SlotName) const;
 
 	UPROPERTY()
+	TObjectPtr<UScriptStruct> BuildInputStruct;
+
+	UPROPERTY()
 	TObjectPtr<UScriptStruct> BuildOutputStruct;
 
 	UPROPERTY()

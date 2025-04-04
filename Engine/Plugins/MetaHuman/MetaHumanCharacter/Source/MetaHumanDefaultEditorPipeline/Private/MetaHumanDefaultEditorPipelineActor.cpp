@@ -44,13 +44,13 @@ void AMetaHumanDefaultEditorPipelineActor::InitializeMetaHumanCharacterEditorAct
 
 void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 {
-	if (!CharacterInstance->AssemblyOutput.GetPtr<FMetaHumanAssemblyOutput>())
+	if (!CharacterInstance->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>())
 	{
 		// No assembly output yet
 		return;
 	}
 
-	const FMetaHumanAssemblyOutput& AssemblyOutput = CharacterInstance->AssemblyOutput.Get<FMetaHumanAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
 	HairComponent->SetGroomAsset(AssemblyOutput.HairGroomBinding ? AssemblyOutput.HairGroomBinding->GetGroom() : nullptr);
 	HairComponent->SetBindingAsset(AssemblyOutput.HairGroomBinding);

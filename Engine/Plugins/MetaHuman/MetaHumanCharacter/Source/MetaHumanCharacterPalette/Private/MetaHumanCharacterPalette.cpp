@@ -16,12 +16,6 @@
 #include "Misc/PackageName.h"
 #endif
 
-bool FMetaHumanCharacterPaletteBuiltData::IsValid() const
-{
-	return PaletteBuildOutput.IsValid()
-		|| SlotBuildOutput.Num() > 0;
-}
-
 #if WITH_EDITOR
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
 {
