@@ -1032,18 +1032,23 @@ void UMetasoundEditorGraphInput::SetVertexAccessType(EMetasoundFrontendVertexAcc
 
 	if (InNewAccessType != GetVertexAccessType())
 	{
-		if (UMetasoundEditorGraph* Graph = GetOwningGraph())
+		if (UMetasoundEditorGraph* Graph = GetOwningGraph(); ensure(Graph))
 		{
 			const FScopedTransaction Transaction(FText::Format(GraphPrivate::SetMemberAccessTypeTransactionLabelFormat, GetGraphMemberLabel(), GetDisplayName()), bPostTransaction);
 			Graph->GetMetasoundChecked().Modify();
 			Graph->Modify();
 			Modify();
 
-			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-			Graph->GetBuilderChecked().SetGraphInputAccessType(GetMemberName(), InNewAccessType, Result);
-			ensure(Result == EMetaSoundBuilderResult::Succeeded);
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = GetFrontendBuilderChecked();
+			DocBuilder.SetGraphInputAccessType(GetMemberName(), InNewAccessType);
 
-			ClassName = GetConstNodeHandle()->GetClassMetadata().GetClassName();
+			if (const FMetasoundFrontendNode* Node = GetFrontendNode(); ensure(Node))
+			{
+				if (const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node->ClassID); ensure(Class))
+				{
+					ClassName = Class->Metadata.GetClassName();
+				}
+			}
 			Graph->RegisterGraphWithFrontend();
 		}
 	}
@@ -1405,19 +1410,23 @@ void UMetasoundEditorGraphOutput::SetVertexAccessType(EMetasoundFrontendVertexAc
 
 	if (InNewAccessType != GetVertexAccessType())
 	{
-		UMetasoundEditorGraph* Graph = GetOwningGraph();
-		if (ensure(Graph))
+		if (UMetasoundEditorGraph* Graph = GetOwningGraph(); ensure(Graph))
 		{
 			const FScopedTransaction Transaction(FText::Format(GraphPrivate::SetMemberAccessTypeTransactionLabelFormat, GetGraphMemberLabel(), GetDisplayName()), bPostTransaction);
 			Graph->GetMetasoundChecked().Modify();
 			Graph->Modify();
 			Modify();
 
-			EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-			Graph->GetBuilderChecked().SetGraphOutputAccessType(GetMemberName(), InNewAccessType, Result);
-			ensure(Result == EMetaSoundBuilderResult::Succeeded);
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = GetFrontendBuilderChecked();
+			DocBuilder.SetGraphOutputAccessType(GetMemberName(), InNewAccessType);
 
-			ClassName = GetConstNodeHandle()->GetClassMetadata().GetClassName();
+			if (const FMetasoundFrontendNode* Node = GetFrontendNode(); ensure(Node))
+			{
+				if (const FMetasoundFrontendClass* Class = DocBuilder.FindDependency(Node->ClassID); ensure(Class))
+				{
+					ClassName = Class->Metadata.GetClassName();
+				}
+			}
 			Graph->RegisterGraphWithFrontend();
 		}
 	}
