@@ -217,20 +217,29 @@ namespace UE::AnimNext
 			GroupContext.LeaderIndex = LeaderIndex;
 		}
 
-		static void CheckSyncMarkersSorted(const FTimelineSyncMarkerArray& SyncMarkers)
+		// Returns true if sync markers are valid and sorted, false otherwise
+		// Only in non-test/shipping builds
+		static bool CheckSyncMarkersSorted(const FTimelineSyncMarkerArray& SyncMarkers)
 		{
-#if DO_CHECK
-			float PreviousMarkerPosition = -1.0f;
+			bool bIsValid = true;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			float PreviousMarkerPosition = 0.0f;
 			for (const FTimelineSyncMarker& SyncMarker : SyncMarkers)
 			{
 				const float MarkerPosition = SyncMarker.GetPosition();
 
-				checkf(MarkerPosition >= 0.0, TEXT("Sync Markers should have a positive finite position"));
-				checkf(MarkerPosition > PreviousMarkerPosition, TEXT("Sync Markers should be sorted ascending by their position"));
+				if (!ensureMsgf(MarkerPosition >= 0.0 && MarkerPosition >= PreviousMarkerPosition, TEXT("Sync Markers should have a positive finite position and should be sorted in ascending order")))
+				{
+					bIsValid = false;
+					break;
+				}
 
 				PreviousMarkerPosition = MarkerPosition;
 			}
 #endif
+
+			return bIsValid;
 		}
 
 		static void BuildGroupState(FExecutionContext& Context, FSyncGroupContext& GroupContext)
@@ -260,9 +269,8 @@ namespace UE::AnimNext
 
 				SyncMarkers.Reset();
 				GroupLeaderContext.TimelineTrait.GetSyncMarkers(Context, SyncMarkers);
-				CheckSyncMarkersSorted(SyncMarkers);
 
-				bCanGroupUseMarkerSyncing = !SyncMarkers.IsEmpty();
+				bCanGroupUseMarkerSyncing = !SyncMarkers.IsEmpty() && CheckSyncMarkersSorted(SyncMarkers);
 				GroupLeaderContext.bUseMarkerSyncing = bCanGroupUseMarkerSyncing;
 			}
 
@@ -316,10 +324,9 @@ namespace UE::AnimNext
 					FTimelineSyncMarkerArray& SyncMarkers = GroupMemberContext.SyncMarkers;
 					SyncMarkers.Reset();
 					GroupMemberContext.TimelineTrait.GetSyncMarkers(Context, SyncMarkers);
-					CheckSyncMarkersSorted(SyncMarkers);
 
 					// Members without markers can still use time based syncing
-					const bool bCanMemberUseMarkerSyncing = !SyncMarkers.IsEmpty();
+					const bool bCanMemberUseMarkerSyncing = !SyncMarkers.IsEmpty() && CheckSyncMarkersSorted(SyncMarkers);
 					GroupMemberContext.bUseMarkerSyncing = bCanMemberUseMarkerSyncing;
 
 					if (bCanMemberUseMarkerSyncing)
@@ -567,27 +574,41 @@ namespace UE::AnimNext
 					float NextMarkerTime = NextMarker.GetPosition();
 
 					// Handle case where we need to loop to get to be able to get to the next marker.
+					bool bLooped = false;
 					if (NextMarkerTime < PrevMarkerTime)
 					{
 						NextMarkerTime += Duration;
+						bLooped = true;
 					}
 
 					// Get current time based of sync position.
 					float DesiredTime = FMath::LerpStable(PrevMarkerTime, NextMarkerTime, SyncPosition.PositionBetweenMarkers);
 
-					// Adjust for case where we need to loop to be able to get to the next marker.
-					if (DesiredTime > Duration)
-					{
-						DesiredTime -= Duration;
-					}
-
 					// Find marker indices closest to input time position.
-					const float TimeDelta = FMath::Abs(DesiredTime - CurrentTime);
+					float TimeDelta = FMath::Abs(DesiredTime - CurrentTime);
 					if (TimeDelta < BestTimeDelta)
 					{
 						BestTimeDelta = TimeDelta;
 						OutPrevMarker.MarkerIndex = PrevMarkerIdx;
 						OutNextMarker.MarkerIndex = NextMarkerIdx;
+					}
+					else if (bLooped)
+					{
+						// If we looped, we extended our next marker past the end of the sequence
+						// This means that there are two points we need to test:
+						//   - The one that lands near the end of the sequence (possibly overshooting/looping around)
+						//   - The one that lands near the start of the sequence (possibly undershooting/looping around)
+						// 
+						// We tested the first one above, now test the second
+						DesiredTime -= Duration;
+
+						TimeDelta = FMath::Abs(DesiredTime - CurrentTime);
+						if (TimeDelta < BestTimeDelta)
+						{
+							BestTimeDelta = TimeDelta;
+							OutPrevMarker.MarkerIndex = PrevMarkerIdx;
+							OutNextMarker.MarkerIndex = NextMarkerIdx;
+						}
 					}
 
 					// This marker test is done, move onto next one.

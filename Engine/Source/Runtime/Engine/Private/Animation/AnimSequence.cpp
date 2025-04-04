@@ -4312,28 +4312,43 @@ void UAnimSequence::GetMarkerIndicesForPosition(
 					float NextMarkerTime = AuthoredSyncMarkers[NextMarkerIdx].Time;
 
 					// Handle case where we need to loop to get to be able to get to the next marker.
+					bool bLooped = false;
 					if (NextMarkerTime < PrevMarker.Time)
 					{
 						NextMarkerTime += GetPlayLength();
+						bLooped = true;
 					}
 
 					// Get current time based of sync position.
 					float ThisCurrentTime = PrevMarker.Time + SyncPosition.PositionBetweenMarkers * (NextMarkerTime - PrevMarker.Time);
 
-					// Adjust for case where we need to loop to be able to get to the next marker.
-					if (ThisCurrentTime > GetPlayLength())
-					{
-						ThisCurrentTime -= GetPlayLength();
-					}
-
 					// Find marker indices closest to input time position.
-					const float ThisDiff = FMath::Abs(ThisCurrentTime - CurrentInputTime);
+					float ThisDiff = FMath::Abs(ThisCurrentTime - CurrentInputTime);
 					if (ThisDiff < DiffToCurrentTime)
 					{
 						DiffToCurrentTime = ThisDiff;
 						OutPrevMarker.MarkerIndex = PrevMarkerIdx;
 						OutNextMarker.MarkerIndex = NextMarkerIdx;
 						OutCurrentTime = GetCurrentTimeFromMarkers(OutPrevMarker, OutNextMarker, SyncPosition.PositionBetweenMarkers);
+					}
+					else if (bLooped)
+					{
+						// If we looped, we extended our next marker past the end of the sequence
+						// This means that there are two points we need to test:
+						//   - The one that lands near the end of the sequence (possibly overshooting/looping around)
+						//   - The one that lands near the start of the sequence (possibly undershooting/looping around)
+						// 
+						// We tested the first one above, now test the second
+						ThisCurrentTime -= GetPlayLength();
+
+						ThisDiff = FMath::Abs(ThisCurrentTime - CurrentInputTime);
+						if (ThisDiff < DiffToCurrentTime)
+						{
+							DiffToCurrentTime = ThisDiff;
+							OutPrevMarker.MarkerIndex = PrevMarkerIdx;
+							OutNextMarker.MarkerIndex = NextMarkerIdx;
+							OutCurrentTime = GetCurrentTimeFromMarkers(OutPrevMarker, OutNextMarker, SyncPosition.PositionBetweenMarkers);
+						}
 					}
 
 					// This marker test is done, move onto next one.
