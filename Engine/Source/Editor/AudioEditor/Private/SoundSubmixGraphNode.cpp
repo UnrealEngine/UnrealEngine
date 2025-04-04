@@ -177,11 +177,11 @@ void USoundSubmixGraphNode::AutowireNewNode(UEdGraphPin* FromPin)
 
 		if (FromPin->Direction == EGPD_Input)
 		{
-			Schema->TryCreateConnection(FromPin, ChildPin);
+			Schema->TryCreateConnection(FromPin, ParentPin);
 		}
 		else
 		{
-			Schema->TryCreateConnection(FromPin, ParentPin);
+			Schema->TryCreateConnection(FromPin, ChildPin);
 		}
 	}
 }
