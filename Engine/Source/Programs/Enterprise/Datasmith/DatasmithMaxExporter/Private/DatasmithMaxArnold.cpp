@@ -151,7 +151,7 @@ void FDatasmithMaxMatWriter::ExportPhysicalMaterialCoat(TSharedRef< IDatasmithSc
 	}
 
 	// There is no coating effect
-	if (CoatAmount <= 0.0f || ((CoatColorMap == false || bCoatColorMapOn == false) && CoatColor.r == 0.0f && CoatColor.g == 0.0f && CoatColor.b == 0))
+	if (CoatAmount <= 0.0f || ((CoatColorMap == nullptr || bCoatColorMapOn == false) && CoatColor.r == 0.0f && CoatColor.g == 0.0f && CoatColor.b == 0))
 	{
 		return;
 	}

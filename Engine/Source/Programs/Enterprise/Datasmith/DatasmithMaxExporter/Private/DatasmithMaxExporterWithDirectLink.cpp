@@ -1251,7 +1251,7 @@ public:
 				if (TSharedPtr<IDatasmithScene> ScenePtr = ExportedScene.GetDatasmithScene())
 				{
 					IDatasmithScene& Scene = *ScenePtr;
-					return FString::Printf(TEXT("Actors: %d; Meshes: %d, Materials: %d"), 
+					return FString::Printf(TEXT("Actors: %d; Meshes: %d, Materials: %d Textures: %d"), 
 					                       Scene.GetActorsCount(),
 					                       Scene.GetMeshesCount(),
 					                       Scene.GetMaterialsCount(),
@@ -3919,7 +3919,7 @@ bool Export(const TCHAR* Name, const TCHAR* OutputPath, bool bQuiet, bool bSelec
 		IDatasmithScene& Scene = *ExportedScene.GetDatasmithScene();
 		ExportedScene.GetSceneExporter().Export(ExportedScene.GetDatasmithScene().ToSharedRef(), false);
 
-		PROGRESS_STAGE_RESULT(FString::Printf(TEXT("Actors: %d; Meshes: %d, Materials: %d"), 
+		PROGRESS_STAGE_RESULT(FString::Printf(TEXT("Actors: %d; Meshes: %d, Materials: %d Textures: %d"), 
 			Scene.GetActorsCount(),
 			Scene.GetMeshesCount(),
 			Scene.GetMaterialsCount(),

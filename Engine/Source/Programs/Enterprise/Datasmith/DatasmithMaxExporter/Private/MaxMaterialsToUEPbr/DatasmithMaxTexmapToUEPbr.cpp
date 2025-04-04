@@ -1948,7 +1948,7 @@ IDatasmithMaterialExpression* FDatasmithMaxBakeableToUEPbr::Convert( FDatasmithM
 {
 	if ( !InTexmap )
 	{
-		return false;
+		return nullptr;
 	}
 
 	MSTR ClassName;

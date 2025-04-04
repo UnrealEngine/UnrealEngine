@@ -5,6 +5,8 @@
 #include "DatasmithMaxExporterDefines.h"
 #include "DatasmithMaxClassIDs.h"
 
+#define NOMINMAX
+
 MAX_INCLUDES_START
 	#include "inode.h"
 	#include "iparamb2.h"

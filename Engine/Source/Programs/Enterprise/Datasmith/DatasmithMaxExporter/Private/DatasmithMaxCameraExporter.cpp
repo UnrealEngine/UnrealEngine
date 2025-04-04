@@ -397,7 +397,7 @@ bool FDatasmithMaxCameraExporter::ExportCamera(TimeValue CurrentTime, INode& Nod
 {
 	ObjectState ObjState = Node.EvalWorldState(0);
 	CameraObject* CamObj = (CameraObject*)ObjState.obj;
-	if (CamObj == false)
+	if (CamObj == nullptr)
 	{
 		return false;
 	}

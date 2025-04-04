@@ -586,7 +586,7 @@ struct FMaxPhysicalMaterialClearCoat
 	bool HasClearCoat()
 	{
 		// There is no coating effect
-		if (CoatAmount <= 0.0f || ((CoatColorMap.Map == false || CoatColorMap.bEnabled == false) && CoatColor.r == 0.0f && CoatColor.g == 0.0f && CoatColor.b == 0))
+		if (CoatAmount <= 0.0f || ((CoatColorMap.Map == nullptr || CoatColorMap.bEnabled == false) && CoatColor.r == 0.0f && CoatColor.g == 0.0f && CoatColor.b == 0))
 		{
 			return false;
 		}
