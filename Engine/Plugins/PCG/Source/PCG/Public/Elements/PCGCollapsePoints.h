@@ -12,8 +12,6 @@
 
 #include "PCGCollapsePoints.generated.h"
 
-class UPCGPointData;
-
 UENUM(BlueprintType)
 enum class EPCGCollapseMode : uint8
 {
@@ -112,13 +110,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArray<int> VisitOrder;
 		TArray<double> OriginalWeights;
 
+		const UPCGBasePointData* SourcePointData = nullptr;
+		UPCGBasePointData* OutputPointData = nullptr;
+
 		// Output data
+		UE_DEPRECATED(5.6, "Use SourcePointData instead")
 		const UPCGPointData* SourceData = nullptr;
+
+		UE_DEPRECATED(5.6, "Use OutputPointData instead")
 		UPCGPointData* OutData = nullptr;
 
 		TArray<TUniquePtr<const IPCGAttributeAccessor>> SourceMergeAccessors;
 		TUniquePtr<const IPCGAttributeAccessorKeys> SourceMergeKeys;
 		TArray<TUniquePtr<IPCGAttributeAccessor>> OutputMergeAccessors;
+		TArray<FPCGAttributePropertyOutputSelector> OutputMergeSelectors;
 
 		UE_DEPRECATED(5.6, "Use PointTransforms instead")
 		TArray<FPCGPoint> Points;
@@ -137,13 +142,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		using MergeSelectionFuncType = void(*)(FPCGContext* /*InContext*/, const FCollapsePointsSettings& /*Settings*/, FCollapsePointsState& /*OutState*/);
 		MergeSelectionFuncType MergeSelectionFunc = nullptr;
 
-		using GetPointPositionFuncType = FVector(*)(const TArray<FTransform>& /*InTransforms*/,const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/);
+		using GetPointPositionFuncType = FVector(*)(const TArray<FTransform>& /*InTransforms*/,const UPCGBasePointData* /*InPointData*/, int32 /*InPointIndex*/);
 		GetPointPositionFuncType GetPointPositionFunc = nullptr;
 
-		using GetPointReferenceFuncType = PCGPointOctree::FPointRef(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/);
+		using GetPointReferenceFuncType = PCGPointOctree::FPointRef(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGBasePointData* /*InPointData*/, int32 /*InPointIndex*/);
 		GetPointReferenceFuncType GetPointReferenceFunc = nullptr;
 
-		using GetPointSearchBoundsFuncType = FBoxCenterAndExtent(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGPointData* /*InPointData*/, int32 /*InPointIndex*/, const double& /*InExtents*/);
+		using GetPointSearchBoundsFuncType = FBoxCenterAndExtent(*)(const TArray<FTransform>& /*InTransforms*/, const UPCGBasePointData* /*InPointData*/, int32 /*InPointIndex*/, const double& /*InExtents*/);
 		GetPointSearchBoundsFuncType GetPointSearchBoundsFunc = nullptr;
 
 		double DistanceThreshold = 0.0;
