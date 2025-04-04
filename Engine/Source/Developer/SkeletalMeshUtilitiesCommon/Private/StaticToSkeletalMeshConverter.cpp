@@ -631,6 +631,12 @@ bool FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		InSkeletalMesh->SetMaterials(NewMaterials);
 	}
 
+	if (HasVertexColors(InSkeletalMesh))
+	{
+		InSkeletalMesh->SetHasVertexColors(true);	
+		InSkeletalMesh->SetVertexColorGuid(FGuid::NewGuid());
+	}
+	
 	InSkeletalMesh->SetImportedBounds( FBox3d{BoundingBox} );
 
 	return true;
