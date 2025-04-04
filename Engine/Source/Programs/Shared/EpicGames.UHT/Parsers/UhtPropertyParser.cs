@@ -1135,7 +1135,7 @@ namespace EpicGames.UHT.Parsers
 	[UnrealHeaderTool]
 	static class UhtVerseTypeParser
 	{
-		[UhtPropertyType(Keyword = "TVal")]
+		[UhtPropertyType(Keyword = "TVal", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TValType(UhtPropertyResolveArgs args)
@@ -1148,11 +1148,15 @@ namespace EpicGames.UHT.Parsers
 			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TVal;
 			args.TokenReader.Require('<');
 			UhtProperty? inner = args.ParseWrappedType();
+			if (inner == null)
+			{
+				return null;
+			}
 			args.TokenReader.Require('>');
 			return inner;
 		}
 
-		[UhtPropertyType(Keyword = "verse::TPtr")]
+		[UhtPropertyType(Keyword = "verse::TPtr", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseTPtrType(UhtPropertyResolveArgs args)
@@ -1165,6 +1169,31 @@ namespace EpicGames.UHT.Parsers
 			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TPtr;
 			args.TokenReader.Require('<');
 			UhtProperty? inner = args.ParseWrappedType();
+			if (inner == null)
+			{
+				return null;
+			}
+			args.TokenReader.Require('>');
+			return inner;
+		}
+
+		[UhtPropertyType(Keyword = "TVerseTask", Options = UhtPropertyTypeOptions.Immediate)]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static UhtProperty? VerseTaskType(UhtPropertyResolveArgs args)
+		{
+			if (!args.SkipExpectedType())
+			{
+				return null;
+			}
+
+			args.PropertySettings.PropertyExportFlags |= UhtPropertyExportFlags.TVerseTask;
+			args.TokenReader.Require('<');
+			UhtProperty? inner = args.ParseWrappedType();
+			if (inner == null)
+			{
+				return null;
+			}
 			args.TokenReader.Require('>');
 			return inner;
 		}

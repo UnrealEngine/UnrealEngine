@@ -126,6 +126,11 @@ namespace EpicGames.UHT.Types
 		/// True if the function is a decides function
 		/// </summary>
 		VerseDecides = 1 << 19,
+
+		/// <summary>
+		/// True if the return value is wrapped with TVerseTask
+		/// </summary>
+		VerseSuspends = 1 << 20,
 	}
 
 	/// <summary>
@@ -383,12 +388,6 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// True if this function has an incomplete return type
-		/// </summary>
-		public bool HasVerseIncompleteReturn => ReturnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == Session.EVerseNativeCallResult;
-
-
-		/// <summary>
 		/// Construct a new instance of a function
 		/// </summary>
 		/// <param name="headerFile">Header being parsed</param>
@@ -420,11 +419,21 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
+		protected override void AppendVersePathPart(StringBuilder builder, UhtVerseFullNameMode mode)
+		{
+			// suspends methods don't get the path part added to the name
+			if (!FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			{
+				base.AppendVersePathPart(builder, mode);
+			}
+		}
+
+		/// <inheritdoc/>
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
 			UhtProperty? returnProperty = ReturnProperty;
 			ReadOnlyMemory<UhtType> parameterProperties = ParameterProperties;
-			if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == Session.EVerseNativeCallResult)
+			if (Session.IsIncompleteReturn(returnProperty))
 			{
 				parameterProperties = parameterProperties[..^1];
 			}

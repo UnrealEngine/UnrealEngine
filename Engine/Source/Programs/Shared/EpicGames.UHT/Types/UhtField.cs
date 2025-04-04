@@ -155,11 +155,9 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="mode">Controls how the name is generated</param>
-		public void AppendVerseFullName(StringBuilder builder, UhtVerseFullNameMode mode)
+		public virtual void AppendVerseFullName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
-			builder.Append('(');
-			AppendVersePathInternal(builder, mode, true);
-			builder.Append(":)");
+			AppendVersePathPart(builder, mode);
 			AppendVerseName(builder, mode);
 		}
 
@@ -189,6 +187,18 @@ namespace EpicGames.UHT.Types
 				}
 			}
 			AppendVersePath(builder, mode, isTopLevel);
+		}
+
+		/// <summary>
+		/// Append the verse path part to the given builder
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="mode">Controls how the name is generated</param>
+		protected virtual void AppendVersePathPart(StringBuilder builder, UhtVerseFullNameMode mode)
+		{
+			builder.Append('(');
+			AppendVersePathInternal(builder, mode, true);
+			builder.Append(":)");
 		}
 
 		/// <summary>

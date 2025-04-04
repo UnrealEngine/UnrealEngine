@@ -718,19 +718,41 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public static StringBuilder AppendVerseNativeCallableReturnType(this StringBuilder builder, UhtFunction function)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
-			// if (coroutine) "FVerseTask"
+			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
+			bool isSuspends = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+			bool isIfNoRuntimeError = returnProperty != null && !isIncompleteReturn;
+
+			if (isSuspends)
+			{
+				builder.Append("TVerseTask<");
+			}
+			else if (isIfNoRuntimeError)
+			{
+				builder.Append("TIfNoRuntimeError<");
+			}
+
 			if (returnProperty == null)
 			{
-				builder.Append("void ");
+				builder.Append("void");
 			}
-			else if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult)
+			else if (isIncompleteReturn)
 			{
-				builder.Append("EVerseNativeCallResult ");
+				builder.Append("EVerseNativeCallResult");
 			}
 			else
 			{
-				builder.Append("TIfNoRuntimeError<").AppendTokens(returnProperty.TypeTokens.AllTokens).Append("> ");
+				builder.AppendTokens(returnProperty.TypeTokens.AllTokens);
 			}
+
+			if (isSuspends || isIfNoRuntimeError)
+			{
+				builder.Append("> ");
+			}
+			else
+			{
+				builder.Append(' ');
+			}
+
 			return builder;
 		}
 
@@ -765,14 +787,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public static StringBuilder AppendVerseNativeCallableTypeDef(this StringBuilder builder, UhtFunction function)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
-			bool isIncompleteReturn = returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult;
+			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
+			bool isSuspends = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 			if (!isIncompleteReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides) && returnProperty is UhtOptionalProperty optionalReturn)
 			{
 				returnProperty = optionalReturn.ValueProperty;
 			}
 
 			builder.Append("TVerseFunction<");
-			// if (coroutine) "FVerseTask"
+			if (isSuspends)
+			{
+				builder.Append("FVerseResult(TVerseCall<");
+			}
 			if (returnProperty == null)
 			{
 				builder.Append("void");
@@ -785,14 +811,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendTokens(returnProperty.TypeTokens.MyTokens);
 			}
-			builder.Append('(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.MyTokens), () => builder.Append("FDecidesContext")).Append(")>");
+
+
+			builder.Append(isSuspends ? '>' : '(').AppendVerseFunctionArgs(function, false, true, property => builder.AppendTokens(property.TypeTokens.MyTokens), () => builder.Append("FDecidesContext")).Append(")>");
 			return builder;
 		}
 
 		public static StringBuilder AppendVerseFunctionArgs(this StringBuilder builder, UhtFunction function, bool startWithSeparator, bool decidesBeforeReturn, Action<UhtProperty> propertyAction, Action decidesAction)
 		{
 			bool insertSeparator = startWithSeparator;
-			if (function.HasVerseIncompleteReturn)
+			if (function.Session.IsIncompleteReturn(function.ReturnProperty))
 			{
 				if (decidesBeforeReturn && function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
 				{

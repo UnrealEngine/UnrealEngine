@@ -2568,5 +2568,17 @@ namespace EpicGames.UHT.Utils
 			Logger.LogInformation("Total of {NumFiles} written", totalWrittenFiles);
 		}
 		#endregion
+
+		#region Other helper methods
+		/// <summary>
+		/// Test to see if the given property is an incomplete return type
+		/// </summary>
+		/// <param name="property"></param>
+		/// <returns></returns>
+		public bool IsIncompleteReturn(UhtProperty? property)
+		{
+			return property is UhtEnumProperty enumProperty && enumProperty.Enum == EVerseNativeCallResult;
+		}
+		#endregion
 	}
 }

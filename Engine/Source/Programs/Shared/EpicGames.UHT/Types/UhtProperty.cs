@@ -97,6 +97,11 @@ namespace EpicGames.UHT.Types
 		/// If true, the type is a TPtr
 		/// </summary>
 		TPtr = 0x00008000,
+
+		/// <summary>
+		/// If true, the type is a TVerseTask
+		/// </summary>
+		TVerseTask = 0x00010000,
 	};
 
 	/// <summary>
@@ -1873,6 +1878,21 @@ namespace EpicGames.UHT.Types
 			if (transients != 0 && outerStruct is not UhtClass)
 			{
 				this.LogError($"'{String.Join(", ", transients.ToStringList(false))}' specifier(s) are only allowed on class member variables");
+			}
+
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVal) && PropertyCategory != UhtPropertyCategory.Member)
+			{
+				this.LogError($"'TVal' is only valid on member variables");
+			}
+
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TPtr) && PropertyCategory != UhtPropertyCategory.Member)
+			{
+				this.LogError($"'TPtr' is only valid on member variables");
+			}
+
+			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask) && (PropertyCategory != UhtPropertyCategory.Return || !outerStruct.IsVerseField))
+			{
+				this.LogError($"'TVerseTask' is only valid on the return value for Verse functions");
 			}
 
 			if (!options.HasAnyFlags(UhtValidationOptions.IsKeyOrValue))

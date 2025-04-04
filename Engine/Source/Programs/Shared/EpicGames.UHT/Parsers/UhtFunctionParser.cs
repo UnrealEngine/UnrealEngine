@@ -448,6 +448,10 @@ namespace EpicGames.UHT.Parsers
 								{
 									returnValueProperty = property;
 								}
+								if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
+								{
+									function.FunctionExportFlags |= UhtFunctionExportFlags.VerseSuspends;
+								}
 							});
 
 						if (funcNameToken.Value.Length == 0)
@@ -459,7 +463,7 @@ namespace EpicGames.UHT.Parsers
 						function.SourceName = funcNameToken.Value.ToString();
 
 						// If the function is a verse function, then we need to apply the source name to the verse name
-						if (function.IsVerseField)
+						if (function.IsVerseField && String.IsNullOrEmpty(function.VerseName))
 						{
 							function.VerseName = function.SourceName;
 						}

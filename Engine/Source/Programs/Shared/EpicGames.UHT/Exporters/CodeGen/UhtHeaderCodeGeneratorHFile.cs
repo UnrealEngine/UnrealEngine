@@ -90,6 +90,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"VersePointer.h\"\r\n");
 				}
+				if (headerInfo.NeedsVerseTask)
+				{
+					builder.Append("#include \"VerseTask.h\"\r\n");
+				}
 
 				builder.Append("\r\n");
 				builder.Append(DisableDeprecationWarnings).Append("\r\n");

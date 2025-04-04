@@ -427,13 +427,20 @@ namespace EpicGames.UHT.Parsers
 				{
 					functionObj.FunctionExportFlags |= UhtFunctionExportFlags.VerseDecides;
 				}
+				else if (key.Equals("Name", StringComparison.OrdinalIgnoreCase))
+				{
+					functionObj.VerseName = kvp.Value.ToString();
+				}
 				else
 				{
 					functionObj.LogError($"Verse specifier option '{key}' is unknown");
 				}
 			}
 
-			functionObj.VerseName = functionObj.SourceName;
+			if (String.IsNullOrEmpty(functionObj.VerseName))
+			{
+				functionObj.VerseName = functionObj.SourceName;
+			}
 		}
 
 		private static void ParseNetServiceIdentifiers(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> identifiers)

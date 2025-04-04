@@ -1191,13 +1191,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static StringBuilder AppendVerseNativeCallableFunctionStub(StringBuilder builder, UhtClass classObj, UhtFunction function)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
+			bool isSuspends = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
+
 			if (returnProperty != null)
 			{
 				builder.AppendTokens(returnProperty.TypeTokens.AllTokens).Append(' ');
 			}
 			else
 			{
-				builder.Append("void ");
+				builder.Append(isSuspends ? "TVerseTask<void> " : "void ");
 			}
 
 			builder.AppendClassSourceNameOrInterfaceName(classObj).Append("::").Append(function.SourceName).Append('(');
@@ -1216,7 +1218,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			builder.Append(")\r\n");
 			builder.Append("{\r\n");
-			if (returnProperty != null)
+			if (returnProperty != null || isSuspends)
 			{
 				builder.Append("\treturn ");
 			}
@@ -1234,7 +1236,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (returnProperty != null)
 			{
-				if (returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult)
+				if (function.Session.IsIncompleteReturn(returnProperty))
 				{
 					builder.Append(");\r\n");
 				}
@@ -1254,29 +1256,24 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static StringBuilder AppendVerseNativeCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
-			bool isIncompleteReturn = returnProperty is UhtEnumProperty enumProperty && enumProperty.Enum == function.Session.EVerseNativeCallResult;
 
 			builder.AppendVerseNativeCallableSignature(classObj, function, classNameSuffix).Append("\r\n");
 			builder.Append("{\r\n");
 
 			// Result value declaration
-			if (isIncompleteReturn)
+			if (returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 			{
-				builder.Append("\tEVerseNativeCallResult Result;\r\n");
-			}
-			else if (returnProperty != null)
-			{
-				builder.Append("\tTIfNoRuntimeError<").AppendTokens(returnProperty.TypeTokens.AllTokens).Append("> Result;\r\n");
+				builder.Append('\t').AppendVerseNativeCallableReturnType(function).Append("Result;\r\n");
 			}
 
 			// The bodies must differ based on the VM
 			builder.Append("#if WITH_VERSE_VM\r\n");
-			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, true);
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, returnProperty, true);
 			builder.Append("#else\r\n");
-			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, false);
+			AppendVerseNativeCallableFunctionBody(builder, classObj, function, classNameSuffix, returnProperty, false);
 			builder.Append("#endif\r\n");
 
-			if (returnProperty != null)
+			if (returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 			{
 				builder.Append("\treturn Result;\r\n");
 			}
@@ -1284,7 +1281,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private static StringBuilder AppendVerseNativeCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix, bool isVerseVM)
+		private static StringBuilder AppendVerseNativeCallableFunctionBody(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix, UhtProperty? returnProperty, bool isVerseVM)
 		{
 			builder.Append(isVerseVM ? "\tAutoRTFM::Open([&] {\r\n" : "\t{\r\n");
 
@@ -1320,7 +1317,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// Invocation
 			builder.Append("\t\t");
-			if (function.ReturnProperty != null)
+			if (returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
 			{
 				builder.Append("Result = ");
 			}
