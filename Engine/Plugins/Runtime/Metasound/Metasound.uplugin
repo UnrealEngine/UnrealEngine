@@ -42,7 +42,7 @@
 		},
 		{
 			"Name": "MetasoundEngineTest",
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PreDefault"
 		},
 		{
