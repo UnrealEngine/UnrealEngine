@@ -38,6 +38,7 @@ struct PCG_API FPCGSplineStruct
 	void UpdateSpline();
 
 	int GetNumberOfSplineSegments() const;
+	int GetNumberOfPoints() const;
 	bool IsClosedLoop() const { return bClosedLoop; }
 	FVector::FReal GetSplineLength() const;
 	FBox GetBounds() const;
@@ -64,6 +65,15 @@ struct PCG_API FPCGSplineStruct
 	bool ConvertSplineToPolyLine(ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints) const;
 	
 	float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
+
+	/** Return the index of the segment for a given InputKey, and the input key at the segment start.
+	 * It's for future-proof-ness as even if there is no guarantee a segment start is at an integer input key, right now it is not well supported.
+	 * If the input key is invalid, returns {INDEX_NONE, 0}.
+	 */
+	TTuple<int, float> GetSegmentStartIndexAndKeyAtInputKey(float InKey) const;
+
+	/** Return the input key at segment start for the given segment. Takes into account if the spline is closed. */
+	float GetInputKeyAtSegmentStart(int InSegmentIndex) const;
 
 	/** To be called at any moment we want to access individual metadata, like with accessors. Does nothing if it was already allocated. */
 	void AllocateMetadataEntries();

@@ -22,7 +22,7 @@
 UPCGSplineData::UPCGSplineData()
 {
 	check(Metadata);
-	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/false);
+	Metadata->SetupDomain(PCGMetadataDomainID::Elements, /*bIsDefault=*/true);
 }
 
 void UPCGSplineData::Initialize(const USplineComponent* InSpline)
@@ -215,7 +215,15 @@ FTransform UPCGSplineData::GetTransformAtAlpha(float Alpha) const
 
 void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
-	if (!OutMetadata)
+	if (!OutMetadata || !ensure(Metadata))
+	{
+		return;
+	}
+
+	const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	FPCGMetadataDomain* OutMetadataDomain = OutMetadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
+
+	if (!MetadataDomain || !OutMetadataDomain)
 	{
 		return;
 	}
@@ -224,20 +232,42 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 	TConstArrayView<PCGMetadataEntryKey> EntryKeys = SplineStruct.GetConstControlPointsEntryKeys();
 	if (!EntryKeys.IsEmpty())
 	{
-		int32 PreviousIndex = FMath::Floor(InputKey);
-		int32 NextIndex = FMath::CeilToInt32(InputKey);
-		if (EntryKeys.IsValidIndex(PreviousIndex) && EntryKeys.IsValidIndex(NextIndex))
+		const TTuple<int, float> PreviousIndexAndKey = SplineStruct.GetSegmentStartIndexAndKeyAtInputKey(InputKey);
+		const int PreviousIndex = PreviousIndexAndKey.Get<0>();
+		const float PreviousInputKey = PreviousIndexAndKey.Get<1>();
+
+		if (PreviousIndex == INDEX_NONE)
 		{
-			OutMetadata->InitializeOnSet(OutPoint.MetadataEntry, EntryKeys[PreviousIndex], Metadata);
-			
-			if (PreviousIndex != NextIndex)
-			{
-				const float Alpha = InputKey - PreviousIndex;
-				TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
-				Coefficients[0] = {EntryKeys[PreviousIndex], 1.0f - Alpha};
-				Coefficients[1] = {EntryKeys[NextIndex], Alpha};
-				OutMetadata->ComputeWeightedAttribute(OutPoint.MetadataEntry, Coefficients, Metadata);
-			}
+			return;
+		}
+		
+		int32 NextIndex = PreviousIndex + 1;
+		float NextInputKey = 0;
+		// In case the spline is not closed, we cannot go further than the last point.
+		// In case the spline is closed, we have to get the input key first (to get the input key associated with the last point, not the first point)
+		// then reset it to zero if it is the last point.
+		if (!IsClosed())
+		{
+			NextIndex = FMath::Min(NextIndex, SplineStruct.GetNumberOfPoints() - 1);
+			NextInputKey = SplineStruct.GetInputKeyAtSegmentStart(NextIndex);
+		}
+		else
+		{
+			NextInputKey = SplineStruct.GetInputKeyAtSegmentStart(NextIndex);
+			NextIndex %= SplineStruct.GetNumberOfPoints();
+		}
+
+		check(EntryKeys.IsValidIndex(PreviousIndex) && EntryKeys.IsValidIndex(NextIndex));
+		
+		OutMetadataDomain->InitializeOnSet(OutPoint.MetadataEntry, EntryKeys[PreviousIndex], MetadataDomain);
+		
+		if (PreviousIndex != NextIndex && !FMath::IsNearlyEqual(PreviousInputKey, NextInputKey))
+		{
+			const float Alpha = (InputKey - PreviousInputKey) / (NextInputKey - PreviousInputKey);
+			TStaticArray<TPair<PCGMetadataEntryKey, float>, 2> Coefficients;
+			Coefficients[0] = {EntryKeys[PreviousIndex], 1.0f - Alpha};
+			Coefficients[1] = {EntryKeys[NextIndex], Alpha};
+			OutMetadataDomain->ComputeWeightedAttribute(OutPoint.MetadataEntry, Coefficients, MetadataDomain);
 		}
 	}
 }
@@ -318,14 +348,16 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 		{
 			return MakeUnique<FPCGAttributeAccessorKeysSplineData>(SplineData);
 		}
-		else if (Selection == EPCGAttributePropertySelection::Attribute && InSelector.GetDomainName() == PCGSplineData::ControlPointDomainName)
+		else if (Selection == EPCGAttributePropertySelection::Attribute)
 		{
-			return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
+			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+			if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
+			{
+				return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
+			}
 		}
-		else
-		{
-			return {};
-		}
+
+		return {};
 	};
 	
 	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
@@ -337,14 +369,16 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 		{
 			return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(SplineData);
 		}
-		else if (Selection == EPCGAttributePropertySelection::Attribute && InSelector.GetDomainName() == PCGSplineData::ControlPointDomainName)
+		else if (Selection == EPCGAttributePropertySelection::Attribute)
 		{
-			return MakeUnique<const FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
+			const FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(InSelector);
+			if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
+			{
+				return MakeUnique<FPCGAttributeAccessorKeysSplineDataEntries>(SplineData);
+			}
 		}
-		else
-		{
-			return {};
-		}
+
+		return {};
 	};
 	
 	FPCGAttributeAccessorMethods Methods

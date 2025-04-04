@@ -212,6 +212,11 @@ int FPCGSplineStruct::GetNumberOfSplineSegments() const
 	return (bClosedLoop ? NumPoints : NumPoints - 1);
 }
 
+int FPCGSplineStruct::GetNumberOfPoints() const
+{
+	return SplineCurves.Position.Points.Num();
+}
+
 FVector::FReal FPCGSplineStruct::GetSplineLength() const
 {
 	return SplineCurves.GetSplineLength();
@@ -335,6 +340,25 @@ float FPCGSplineStruct::FindInputKeyClosestToWorldLocation(const FVector& WorldL
 	const FVector LocalLocation = Transform.InverseTransformPosition(WorldLocation);
 	float Dummy;
 	return SplineCurves.Position.InaccurateFindNearest(LocalLocation, Dummy);
+}
+
+TTuple<int, float> FPCGSplineStruct::GetSegmentStartIndexAndKeyAtInputKey(float InKey) const
+{
+	const int32 Index = SplineCurves.Position.GetPointIndexForInputValue(InKey);
+	return {Index, GetInputKeyAtSegmentStart(Index)};
+}
+
+float FPCGSplineStruct::GetInputKeyAtSegmentStart(int InSegmentIndex) const
+{
+	if (IsClosedLoop() && !SplineCurves.Position.Points.IsEmpty() && InSegmentIndex >= SplineCurves.Position.Points.Num())
+	{
+		// In case of a closed loop, the last point is the first point, and the input key is the last point + LoopKeyOffset
+		return SplineCurves.Position.Points.Last().InVal + SplineCurves.Position.LoopKeyOffset;
+	}
+	else
+	{
+		return SplineCurves.Position.Points.IsValidIndex(InSegmentIndex) ? SplineCurves.Position.Points[InSegmentIndex].InVal : 0.0f;
+	}
 }
 
 void FPCGSplineStruct::AllocateMetadataEntries()
