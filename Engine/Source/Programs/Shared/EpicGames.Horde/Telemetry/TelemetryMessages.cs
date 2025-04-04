@@ -175,9 +175,9 @@ namespace EpicGames.Horde.Telemetry
 		public string Name { get; set; } = null!;
 
 		/// <summary>
-		/// The unit to display
+		/// The unit of the data to display
 		/// </summary>
-		public TelemetryMetricUnitType Display { get; set; } = TelemetryMetricUnitType.Time;
+		public TelemetryMetricUnitType Unit { get; set; } = TelemetryMetricUnitType.Time;
 
 		/// <summary>
 		/// The graph type 
@@ -343,9 +343,9 @@ namespace EpicGames.Horde.Telemetry
 		public string Name { get; set; } = null!;
 
 		/// <summary>
-		/// The unit to display
+		/// The unit of the data to display
 		/// </summary>
-		public string Display { get; set; } = null!;
+		public string Unit { get; set; } = null!;
 
 		/// <summary>
 		/// The graph type 

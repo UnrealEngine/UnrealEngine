@@ -14,6 +14,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { GetTelemetryChartResponse, GetTelemetryMetricResponse, GetTelemetryMetricsResponse, GetTelemetryVariableResponse, GetTelemetryViewResponse, getViews } from "./api";
 import { TelemetryViewData, clearTelemetryViewMetrics, getTelemetryViewData, graphColors } from "./telemetryData";
 import { TelemetryLineRenderer } from "./telemetryLineGraph";
+import { formatBytes } from "horde/base/utilities/stringUtills";
 
 const timeSelections: TimeSelection[] = [
    {
@@ -320,6 +321,32 @@ class MetricsHandler {
          return cmetrics.has(m.metricId);
       }).map(m => { return { ...m } as GetTelemetryMetricsResponse });
 
+
+      if (chart.unit === "Bytes" || chart.unit === "BytesPerSecond") {
+
+         if (this.chartDataSize.get(chart.name) === undefined) {
+            // find best fit data size
+            let dataSizes = new Map();
+            metrics.forEach(metric => {
+               metric.metrics.forEach(m => {
+                  let formattedSize = formatBytes(m.value).replace(/[0-9. ]/g, '');
+                  dataSizes.set(formattedSize, (dataSizes.get(formattedSize) ?? 0) + 1);
+               })
+            })
+            let dataSize = [...dataSizes.entries()].reduce((a, b) => a[1] > b[1] ? a : b)[0];
+
+            // apply best fit data size to all metrics in the chart
+            metrics.forEach(metric => {
+               metric.metrics.forEach(m => {
+                  m.value = Number(formatBytes(m.value, 2, dataSize).replace(/[a-zA-Z ]/g, ''));
+               })
+            })
+
+            this.chartDataSize.set(chart.name, dataSize);
+         }
+      }
+
+
       if (chart.min !== undefined || chart.max !== undefined) {
          metrics.forEach(metric => {
             metric.metrics = metric.metrics.filter(m => {
@@ -395,14 +422,24 @@ class MetricsHandler {
 
       let value = "";
 
-      if (chart.display === "Ratio") {
-         value = Math.round((valueIn * 100)).toString() + "%"
-      }
-      else if (chart.display === "Value") {
-         value = Math.round(valueIn).toString();
-      }
-      else {
-         value = msecToElapsed((valueIn) * 1000, true, true);
+      switch(chart.unit) {
+         case "Percentage":
+            value = Math.round((valueIn * 100)).toString() + "%";
+            break;
+         case "Ratio":
+            value = valueIn.toFixed(2).toString();
+            break;
+         case "Seconds":
+            value = msecToElapsed((valueIn) * 1000, true, true);
+            break;
+         case "Bytes":
+            value = valueIn.toFixed(2).toString() + ` ${this.chartDataSize.get(chart.name)}`;
+            break;
+         case "BytesPerSecond":
+            value = valueIn.toFixed(2).toString() + ` ${this.chartDataSize.get(chart.name)}/s`;
+            break;
+         default:
+            value = Math.round(valueIn).toString();
       }
 
       return value;
@@ -706,6 +743,7 @@ class MetricsHandler {
 
    filteredKeys = new Set<string>();
    zoomHandler = new Map<string, any>();
+   chartDataSize = new Map<string, string>();
 
    searchState: SearchState = {}
 
@@ -968,7 +1006,7 @@ const Legend: React.FC<{ chart: GetTelemetryChartResponse }> = observer(({ chart
                      <Text variant="small">Max: {handler.valueToString(chart, entry.max)}</Text>
                   </Stack>
                   <Stack>
-                     <Text variant="small">Change: {Math.round((entry.change * 100)).toString() + "%"}</Text>
+                     <Text variant="small">Change: {chart.unit === "Ratio" ? entry.change.toFixed(2).toString() : Math.round((entry.change * 100)).toString() + "%"}</Text>
                   </Stack>
                </Stack>
             </Stack>
@@ -1185,7 +1223,7 @@ const IndicatorTile: React.FC<{ chart: GetTelemetryChartResponse }> = observer((
             <IndicatorBar stack={barStack} width={160} height={14} />
          </Stack>
          <Stack style={{ width: 90 }} horizontalAlign="end">
-            <Text variant="small">{chart.display === "Value" ? m.value : msecToElapsed(m.value * 1000)}</Text>
+            <Text variant="small">{handler.valueToString(chart, m.value)}</Text>
          </Stack>
       </Stack>
 
@@ -1343,7 +1381,7 @@ const LineGraphTile: React.FC<{ chart: GetTelemetryChartResponse }> = observer((
             tooltip.set(key, x, y, time, value, color);
          }
 
-         const zoomed = renderer.render(chart, metrics, legend.map(v => v.key), handler.minDate!, handler.maxDate!, container, onZoom, onTimeSelect, onDataHover, scale);
+         const zoomed = renderer.render(chart, metrics, legend.map(v => v.key), handler.minDate!, handler.maxDate!, handler.chartDataSize.get(chart.name)!, container, onZoom, onTimeSelect, onDataHover, scale);
          handler.setZoomHandler(chart.name, zoomed);
 
       } catch (err) {
