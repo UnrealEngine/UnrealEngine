@@ -2399,7 +2399,9 @@ bool ALandscape::CreateLayersRenderingResource()
 	// No components, can't update the render targets	
 	if (ComponentCounts.X <= 0 || ComponentCounts.Y <= 0)
 	{
-		return false;
+		// We return true, still, because we don't want to prevent the update from happening. It will update nothing, but at least it will clear the update flags LayerContentUpdateModes
+		//  which will in turn unblock things like grass map rendering, etc.
+		return true;
 	}
 
 	ALandscape* Landscape = GetLandscapeActor();
