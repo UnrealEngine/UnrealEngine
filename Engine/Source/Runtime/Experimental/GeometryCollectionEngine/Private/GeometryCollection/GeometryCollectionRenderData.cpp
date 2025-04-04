@@ -127,6 +127,9 @@ void FGeometryCollectionMeshDescription::Serialize(FArchive& Ar)
 {
 	Ar << NumVertices << NumTriangles << PreSkinnedBounds << Sections << SectionsNoInternal;
 	
+	// need subsection data on cooked builds when using ray tracing
+	// to be able to build one BLAS per subsection
+#if !RHI_RAYTRACING
 	if (Ar.IsCooking())
 	{
 		// No need for SubSections in cooked build.
@@ -134,6 +137,7 @@ void FGeometryCollectionMeshDescription::Serialize(FArchive& Ar)
 		Ar << Dummy;
 	}
 	else
+#endif
 	{
 		Ar << SubSections;
 	}
