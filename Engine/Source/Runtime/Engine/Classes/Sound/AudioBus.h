@@ -15,8 +15,8 @@ enum class EAudioBusChannels : uint8
 	Mono = 0,
 	Stereo = 1,
 	Quad = 3,
-	FivePointOne = 5,
-	SevenPointOne = 7,
+	FivePointOne = 5 UMETA(DisplayName = "5.1"),
+	SevenPointOne = 7 UMETA(DisplayName = "7.1"),
 	MaxChannelCount = 8
 };
 
