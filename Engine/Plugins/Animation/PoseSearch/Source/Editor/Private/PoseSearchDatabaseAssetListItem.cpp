@@ -40,6 +40,62 @@ namespace UE::PoseSearch
 {
 	static constexpr FLinearColor DisabledColor = FLinearColor(1.f, 1.f, 1.f, 0.25f);
 
+	static FText GetWarningsForDatabaseAsset(const FPoseSearchDatabaseAnimationAssetBase & InDatabaseAsset, const UPoseSearchDatabase & InDatabase)
+	{
+		if (InDatabaseAsset.GetAnimationAsset() == nullptr)
+		{
+			return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
+		}
+		else if (!InDatabaseAsset.IsSkeletonCompatible(InDatabase.Schema))
+		{
+			return FText::Format(LOCTEXT("ErrorIncompatibleSkeleton", "{0}'s skeleton is not compatible with the schema's skeleton(s)."), FText::FromString(InDatabaseAsset.GetName()));
+		}
+		else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(InDatabaseAsset.GetAnimationAsset()))
+		{
+			if (!BlendSpace->bShouldMatchSyncPhases)
+			{
+				return FText::Format(LOCTEXT("ErrorMissingSyncPhaseMatch", "{0}'s bShouldMatchSyncPhases flag is not enabled. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
+			}
+			else
+			{
+				const TArray<FBlendSample>& BlendSamples = BlendSpace->GetBlendSamples();
+				for (int i = 0; i < BlendSamples.Num() - 1; ++i)
+				{
+					const FBlendSample& CurrSample = BlendSamples[i];
+					const FBlendSample& NextSample = BlendSamples[i + 1];
+					
+					if (CurrSample.Animation && NextSample.Animation)
+					{
+						bool bWarning = false;
+						
+						if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
+						{
+							for (int j = 0; j < BlendSamples.Num(); ++j)
+							{
+								if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
+								{
+									bWarning = true;
+									break;
+								}
+							}
+						}
+						else
+						{
+							bWarning = true;
+						}
+						
+						if (bWarning)
+						{
+							return FText::Format(LOCTEXT("ErrorDifferentNumOfSyncMarkers", "{0}'s samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), FText::FromString(InDatabaseAsset.GetName()));
+						}
+					}
+				}
+			}
+		}
+
+		return FText::GetEmpty();
+	}
+	
 	/* We need a custom widget to be able to consume the "DoubleClick" event so we can cycle through the mirror options but not open the asset. */
 	class SMirrorTypeWidget : public SCompoundWidget
 	{
@@ -729,7 +785,7 @@ namespace UE::PoseSearch
 				{
 					if (DatabaseAnimationAssetBase->IsEnabled())
 					{
-						if (DatabaseAnimationAssetBase->GetAnimationAsset() == nullptr || !DatabaseAnimationAssetBase->IsSkeletonCompatible(Database->Schema))
+						if (!GetWarningsForDatabaseAsset(*DatabaseAnimationAssetBase, *Database).IsEmpty())
 						{
 							return EVisibility::Visible;
 						}
@@ -753,14 +809,7 @@ namespace UE::PoseSearch
 				{
 					if (DatabaseAnimationAssetBase->IsEnabled())
 					{
-						if (DatabaseAnimationAssetBase->GetAnimationAsset() == nullptr)
-						{
-							return LOCTEXT("ErrorNoAsset", "No asset has been selected.");
-						}
-						else if (!DatabaseAnimationAssetBase->IsSkeletonCompatible(Database->Schema))
-						{
-							return LOCTEXT("ErrorIncompatibleSkeleton", "This asset's skeleton is not compatible with the schema's skeleton(s).");
-						}
+						return GetWarningsForDatabaseAsset(*DatabaseAnimationAssetBase, *Database);
 					}
 				}
 			}
@@ -864,7 +913,7 @@ namespace UE::PoseSearch
 				{
 					if (DatabaseAnimationAssetBase->IsEnabled())
 					{
-						if (DatabaseAnimationAssetBase->GetAnimationAsset() == nullptr || !DatabaseAnimationAssetBase->IsSkeletonCompatible(Database->Schema))
+						if (!GetWarningsForDatabaseAsset(*DatabaseAnimationAssetBase, *Database).IsEmpty())
 						{
 							return FColor::Red;
 						}

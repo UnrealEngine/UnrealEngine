@@ -1844,6 +1844,63 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 						}
 					}
 
+					for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < DependentDatabase->GetNumAnimationAssets(); ++AnimationAssetIndex)
+					{
+						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = DependentDatabase->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(AnimationAssetIndex))
+						{
+							if (DatabaseAsset->GetAnimationAsset() == nullptr)
+							{
+								UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - - No asset has been selected."));
+							}
+							else if (!DatabaseAsset->IsSkeletonCompatible(Database->Schema))
+							{
+								UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - %s's skeleton is not compatible with the schema's skeleton(s)."), *DatabaseAsset->GetName());
+							}
+							else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(DatabaseAsset->GetAnimationAsset()))
+							{
+								if (!BlendSpace->bShouldMatchSyncPhases)
+								{
+									UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - %s's bShouldMatchSyncPhases flag is not enabled. This is required for properly pose matching blendspaces."), *DatabaseAsset->GetName());
+								}
+								else
+								{
+									const TArray<FBlendSample>& BlendSamples = BlendSpace->GetBlendSamples();
+									for (int i = 0; i < BlendSamples.Num() - 1; ++i)
+									{
+										const FBlendSample& CurrSample = BlendSamples[i];
+										const FBlendSample& NextSample = BlendSamples[i + 1];
+										
+										if (CurrSample.Animation && NextSample.Animation)
+										{
+											bool bWarning = false;
+											
+											if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
+											{
+												for (int j = 0; j < BlendSamples.Num(); ++j)
+												{
+													if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
+													{
+														bWarning = true;
+														break;
+													}
+												}
+											}
+											else
+											{
+												bWarning = true;
+											}
+											
+											if (bWarning)
+											{
+												UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - %s's samples don't share the same layout of sync markers. This is required for properly pose matching blendspaces."), *DatabaseAsset->GetName());
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+					
 					if (Owner.IsCanceled())
 					{
 						UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BuildIndex Cancelled"), *LexToString(FullIndexKey.Hash), *MainDatabaseName);
