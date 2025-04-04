@@ -133,7 +133,7 @@ public:
 	TObjectPtr<UToolMenuSectionDynamic> ToolMenuSectionDynamic;
 
 	TAttribute<FText> Label;
-	TAttribute<EVisibility> Visibility;
+	FToolMenuVisibilityChoice Visibility;
 
 	FNewSectionConstructChoice Construct;
 

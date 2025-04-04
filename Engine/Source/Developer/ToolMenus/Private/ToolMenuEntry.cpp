@@ -13,6 +13,117 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolMenuEntry)
 
+FToolMenuVisibilityChoice::FToolMenuVisibilityChoice()
+{
+}
+
+FToolMenuVisibilityChoice::FToolMenuVisibilityChoice(const FToolMenuVisibilityChoice& Other)
+	: Value(Other.Value)
+{
+}
+
+FToolMenuVisibilityChoice::FToolMenuVisibilityChoice(const TAttribute<EVisibility>& InVisibility)
+{
+	Value.Set<TAttribute<EVisibility>>(InVisibility);
+}
+
+FToolMenuVisibilityChoice::FToolMenuVisibilityChoice(const TAttribute<bool>& InIsVisible)
+{
+	Value.Set<TAttribute<bool>>(InIsVisible);
+}
+
+FToolMenuVisibilityChoice::FToolMenuVisibilityChoice(const FIsActionButtonVisible& InIsActionButtonVisible)
+{
+	Value.Set<FIsActionButtonVisible>(InIsActionButtonVisible);
+}
+
+FToolMenuVisibilityChoice& FToolMenuVisibilityChoice::operator=(TFunction<EVisibility()> VisibilityFunc)
+{
+	Value.Set<TAttribute<EVisibility>>(TAttribute<EVisibility>::CreateLambda(VisibilityFunc));
+	return *this;
+}
+
+FToolMenuVisibilityChoice& FToolMenuVisibilityChoice::operator=(TFunction<bool()> IsVisibleFunc)
+{
+	Value.Set<TAttribute<bool>>(TAttribute<bool>::CreateLambda(IsVisibleFunc));
+	return *this;
+}
+
+TAttribute<EVisibility> FToolMenuVisibilityChoice::ToVisibilityAttribute() const
+{
+	if (const TAttribute<EVisibility>* Visibility = Value.TryGet<TAttribute<EVisibility>>())
+	{
+		return *Visibility;
+	}
+	
+	if (const TAttribute<bool>* IsVisible = Value.TryGet<TAttribute<bool>>())
+	{
+		return TAttribute<EVisibility>::CreateLambda([IsVisible = *IsVisible]
+		{
+			return IsVisible.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+		});
+	}
+	
+	if (const FIsActionButtonVisible* Action = Value.TryGet<FIsActionButtonVisible>())
+	{
+		if (Action->IsBound())
+		{
+			return TAttribute<EVisibility>::CreateLambda([Action = *Action]
+			{
+				return Action.Execute() ? EVisibility::Visible : EVisibility::Collapsed;
+			});
+		}
+	}
+	
+	return TAttribute<EVisibility>();
+}
+
+bool FToolMenuVisibilityChoice::IsSet() const
+{
+	if (const TAttribute<EVisibility>* Visibility = Value.TryGet<TAttribute<EVisibility>>())
+	{
+		return Visibility->IsSet();
+	}
+	
+	if (const TAttribute<bool>* IsVisible = Value.TryGet<TAttribute<bool>>())
+	{
+		return IsVisible->IsSet();
+	}
+	
+	if (const FIsActionButtonVisible* Action = Value.TryGet<FIsActionButtonVisible>())
+	{
+		return Action->IsBound();
+	}
+	
+	return false;
+}
+
+EVisibility FToolMenuVisibilityChoice::Get() const
+{
+	if (const TAttribute<EVisibility>* Visibility = Value.TryGet<TAttribute<EVisibility>>())
+	{
+		return Visibility->Get();
+	}
+	
+	if (const TAttribute<bool>* IsVisible = Value.TryGet<TAttribute<bool>>())
+	{
+		if (IsVisible->IsSet())
+		{
+			return IsVisible->Get() ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+	}
+	
+	if (const FIsActionButtonVisible* Action = Value.TryGet<FIsActionButtonVisible>())
+	{
+		if (Action->IsBound())
+		{
+			return Action->Execute() ? EVisibility::Visible : EVisibility::Collapsed;
+		}
+	}
+	
+	return EVisibility::Visible;
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FToolMenuEntry::FToolMenuEntry()
 	: Type(EMultiBlockType::None)
@@ -337,11 +448,6 @@ bool FToolMenuEntry::TryExecuteToolUIAction(const FToolMenuContext& InContext)
 void FToolMenuEntry::SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel)
 {
 	ShowInToolbarTopLevel = InTopLevel;
-}
-
-void FToolMenuEntry::SetVisibility(TAttribute<EVisibility> InVisibility)
-{
-	Visibility = InVisibility;
 }
 
 bool FToolMenuEntry::IsScriptObjectDynamicConstruct() const

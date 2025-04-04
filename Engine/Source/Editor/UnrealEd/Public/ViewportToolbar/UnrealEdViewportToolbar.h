@@ -269,6 +269,10 @@ UNREALED_API FText GetCameraSpeedTooltip();
  * Returns Visible if the provided Viewport Client is in perspective view, Collapsed if not
  */
 UNREALED_API TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TSharedPtr<FEditorViewportClient>& InViewportClient);
+/**
+ * Creates an attribute that provides whether the viewport client is in perspective view.
+ */
+UNREALED_API TAttribute<bool> GetIsPerspectiveAttribute(const TSharedPtr<FEditorViewportClient>& InViewportClient);
 
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings = false);

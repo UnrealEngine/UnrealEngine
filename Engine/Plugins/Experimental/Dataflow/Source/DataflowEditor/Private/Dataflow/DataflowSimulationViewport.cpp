@@ -189,7 +189,7 @@ TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()
 					Pause.ToolBarData = ToolBarData;
 					Pause.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Animation.Pause");
 					Pause.SetShowInToolbarTopLevel(true);
-					Pause.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakViewport]
+					Pause.Visibility = [WeakViewport]
 					{
 						if (TSharedPtr<SDataflowSimulationViewport> Viewport = WeakViewport.Pin())
 						{
@@ -197,18 +197,18 @@ TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()
 							{
 								if (FDataflowSimulationScene* SimulationScene = StaticCast<FDataflowSimulationScene*>(Client->GetPreviewScene()))
 								{
-									return SimulationScene->IsSimulationEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+									return SimulationScene->IsSimulationEnabled();
 								}
 							}
 						}
-						return EVisibility::Visible;
-					}));
+						return true;
+					};
 					
 					FToolMenuEntry& Start = Section.AddMenuEntry(FDataflowEditorCommands::Get().StartSimulationScene);
 					Start.ToolBarData = ToolBarData;
 					Start.Icon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Play");
 					Start.SetShowInToolbarTopLevel(true);
-					Start.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakViewport]
+					Start.Visibility = [WeakViewport]
                     {
                     	if (TSharedPtr<SDataflowSimulationViewport> Viewport = WeakViewport.Pin())
                     	{
@@ -216,12 +216,12 @@ TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()
                     		{
                     			if (FDataflowSimulationScene* SimulationScene = StaticCast<FDataflowSimulationScene*>(Client->GetPreviewScene()))
                     			{
-                    				return SimulationScene->IsSimulationEnabled() ? EVisibility::Collapsed : EVisibility::Visible;
+                    				return !SimulationScene->IsSimulationEnabled();
                     			}
                     		}
                     	}
-                    	return EVisibility::Visible;
-                    }));
+                    	return true;
+                    };
 					
 					FToolMenuEntry& Step = Section.AddMenuEntry(FDataflowEditorCommands::Get().StepSimulationScene);
 					Step.ToolBarData = ToolBarData;

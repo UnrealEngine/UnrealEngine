@@ -125,6 +125,32 @@ struct FToolMenuCustomWidgetContext
 };
 
 /**
+ * A convenience wrapper for multiple ways of delivering a visibility value.
+ * Use by setting directly to TAttribute<EVisibility>, TAttribute<bool>, or FIsActionButtonVisible.
+ * Can also assign directly to a lambda, e.g `Choice = []{ return TrueOrFalse(); };`
+ */
+struct TOOLMENUS_API FToolMenuVisibilityChoice
+{
+	FToolMenuVisibilityChoice();
+	FToolMenuVisibilityChoice(const FToolMenuVisibilityChoice& Other);
+	FToolMenuVisibilityChoice(const TAttribute<EVisibility>& InVisibility);
+	FToolMenuVisibilityChoice(const TAttribute<bool>& InIsVisible);
+	FToolMenuVisibilityChoice(const FIsActionButtonVisible& InIsActionButtonVisible);
+	
+	TAttribute<EVisibility> ToVisibilityAttribute() const;
+	operator TAttribute<EVisibility>() const { return ToVisibilityAttribute(); }
+	
+	FToolMenuVisibilityChoice& operator=(TFunction<EVisibility()> VisibilityFunc);
+	FToolMenuVisibilityChoice& operator=(TFunction<bool()> IsVisibleFunc);
+	
+	bool IsSet() const;
+	EVisibility Get() const;
+	
+private:
+	TVariant<TAttribute<EVisibility>, TAttribute<bool>, FIsActionButtonVisible> Value;
+};
+
+/**
  * Represents entries in menus such as buttons, checkboxes, and sub-menus.
  *
  * Many entries are created for you via the methods of FToolMenuSection, such as FToolMenuSection::AddMenuEntry.
@@ -203,8 +229,6 @@ struct TOOLMENUS_API FToolMenuEntry
 	 */
 	void SetShowInToolbarTopLevel(TAttribute<bool> InTopLevel);
 
-	void SetVisibility(TAttribute<EVisibility> InVisibility);
-
 private:
 
 	void SetCommand(const TSharedPtr< const FUICommandInfo >& InCommand, TOptional<FName> InName, const TAttribute<FText>& InLabel, const TAttribute<FText>& InToolTip, const TAttribute<FSlateIcon>& InIcon);
@@ -261,6 +285,8 @@ public:
 	TAttribute<FSlateIcon> Icon;
 	TAttribute<FText> InputBindingLabel;
 
+	FToolMenuVisibilityChoice Visibility;
+	
 private:
 
 	friend class UToolMenus;
@@ -283,5 +309,4 @@ private:
 	bool bCommandIsKeybindOnly;
 
 	TAttribute<bool> ShowInToolbarTopLevel;
-	TAttribute<EVisibility> Visibility;
 };

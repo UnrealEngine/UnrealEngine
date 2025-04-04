@@ -207,14 +207,14 @@ FToolMenuEntry CreateSurfaceSnapCheckboxMenu(const FToolMenuContext& InContext)
 	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
 	{
 		TWeakObjectPtr<UUnrealEdViewportToolbarContext> WeakContext = Context;
-		Entry.SetVisibility(TAttribute<EVisibility>::CreateLambda([WeakContext]
+		Entry.Visibility = [WeakContext]
 		{
 			if (WeakContext.IsValid())
 			{
-				return WeakContext->bShowSurfaceSnap ? EVisibility::Visible : EVisibility::Hidden;
+				return WeakContext->bShowSurfaceSnap;
 			}
-			return EVisibility::Visible;
-		}));
+			return true;
+		};
 	}
 
 	Entry.InputBindingLabel = TAttribute<FText>::CreateLambda(
@@ -3114,7 +3114,7 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			FrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FrameActor");
 		}
 
-		MovementSection.Visibility = UE::UnrealEd::GetPerspectiveOnlyVisibility(EditorViewport->GetViewportClient());
+		MovementSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(EditorViewport->GetViewportClient());
 	}
 
 	// View
@@ -3133,7 +3133,7 @@ void PopulateCameraMenu(UToolMenu* InMenu, const FViewportCameraMenuOptions& InO
 			ViewSection.AddEntry(CameraFOV);
 		}
 
-		ViewSection.Visibility = UE::UnrealEd::GetPerspectiveOnlyVisibility(EditorViewport->GetViewportClient());
+		ViewSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(EditorViewport->GetViewportClient());
 
 		if (InOptions.bShowNearAndFarPlanes)
 		{
@@ -4164,19 +4164,27 @@ FToolMenuEntry CreateCameraSpeedMenu()
 
 TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TSharedPtr<FEditorViewportClient>& InViewportClient)
 {
-	if (!InViewportClient)
+	return TAttribute<EVisibility>::CreateLambda([IsPerspective = GetIsPerspectiveAttribute(InViewportClient)]
 	{
-		return EVisibility::Collapsed;
+		return IsPerspective.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+	});
+}
+
+TAttribute<bool> GetIsPerspectiveAttribute(const TSharedPtr<FEditorViewportClient>& InViewportClient)
+{
+	if (!InViewportClient.IsValid())
+	{
+		return false;
 	}
 
-	return TAttribute<EVisibility>::CreateLambda(
-		[WeakViewport = InViewportClient.ToWeakPtr()]() -> EVisibility
+	return TAttribute<bool>::CreateLambda(
+		[WeakViewport = InViewportClient.ToWeakPtr()]
 		{
 			if (const TSharedPtr<FEditorViewportClient>& ViewportClient = WeakViewport.Pin())
 			{
-				return ViewportClient->IsPerspective() ? EVisibility::Visible : EVisibility::Collapsed;
+				return ViewportClient->IsPerspective();
 			}
-			return EVisibility::Collapsed;
+			return false;
 		}
 	);
 }

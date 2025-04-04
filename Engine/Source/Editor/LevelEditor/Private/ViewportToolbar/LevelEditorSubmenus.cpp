@@ -522,14 +522,14 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 }
 
 // Can be used to show entries only in perspective view - specialized version of UE::UnrealEd method, for LevelViewport argument
-TAttribute<EVisibility> GetPerspectiveOnlyVisibility(const TWeakPtr<::SLevelViewport>& LevelViewportWeak)
+TAttribute<bool> GetIsPerspectiveAttribute(const TWeakPtr<::SLevelViewport>& LevelViewportWeak)
 {
 	if (TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportWeak.Pin())
 	{
-		return UE::UnrealEd::GetPerspectiveOnlyVisibility(LevelViewport->GetViewportClient());
+		return UE::UnrealEd::GetIsPerspectiveAttribute(LevelViewport->GetViewportClient());
 	}
 
-	return EVisibility::Collapsed;
+	return false;
 }
 
 FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
@@ -599,7 +599,7 @@ FToolMenuEntry CreatePilotSubmenu(TWeakPtr<::SLevelViewport> LevelViewportWeak)
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelViewport.PilotSelectedActor")
 	);
 
-	Entry.SetVisibility(UE::LevelEditor::Private::GetPerspectiveOnlyVisibility(LevelViewportWeak));
+	Entry.Visibility = GetIsPerspectiveAttribute(LevelViewportWeak);
 
 	return Entry;
 }
@@ -641,7 +641,7 @@ FToolMenuEntry CreateCameraMovementSubmenu(const TWeakPtr<::SLevelViewport>& Lev
 		FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent"))
 	);
 
-	Entry.SetVisibility(GetPerspectiveOnlyVisibility(LevelViewportWeak));
+	Entry.Visibility = GetIsPerspectiveAttribute(LevelViewportWeak);
 
 	return Entry;
 }

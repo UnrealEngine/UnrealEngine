@@ -433,6 +433,14 @@ private:
 	static FUIAction ConvertUIAction(const FToolUIAction& Actions, const FToolMenuContext& Context);
 	static FUIAction ConvertUIAction(const FToolDynamicUIAction& Actions, const FToolMenuContext& Context);
 	static FUIAction ConvertScriptObjectToUIAction(UToolMenuEntryScript* ScriptObject, const FToolMenuContext& Context);
+	
+	static TAttribute<EVisibility> CalculateToolbarVisibility(
+		UToolMenu* Menu,
+		FToolMenuSection& Section,
+		FToolMenuEntry& Entry,
+		bool bIsRaisingToTopLevel,
+		bool bEmbedActionOrCommand
+	);
 
 	static void ExecuteStringCommand(const FToolMenuStringCommand StringCommand, FName MenuName, const FToolMenuContext Context);
 
