@@ -72,7 +72,12 @@ namespace UE::Interchange::PipelineHelper
 
 		FString Prefix;
 		bool bHasPrefix = SourceNode->GetCustomSubPathPrefix(Prefix);
-		bool bUseAssetTypeSuffix = SourceNode->GetCustomUseAssetTypeSubPathSuffix(bUseAssetTypeSuffix) && bUseAssetTypeSuffix;
+
+		bool bUseAssetTypeSuffix = false;
+		if (bool bAttributeValue = false; SourceNode->GetCustomUseAssetTypeSubPathSuffix(bAttributeValue))
+		{
+			bUseAssetTypeSuffix = bAttributeValue;
+		}
 
 		if (!bUseAssetTypeSuffix && !bHasPrefix)
 		{
