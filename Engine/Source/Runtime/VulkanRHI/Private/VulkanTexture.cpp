@@ -1810,7 +1810,14 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 	VkSamplerYcbcrConversion SamplerYcbcrConversion;
 	VERIFYVULKANRESULT(VulkanRHI::vkCreateSamplerYcbcrConversion(VulkanDevice, &SamplerYcbcrConversionCreateInfo, AllocationCallbacks, &SamplerYcbcrConversion));
 
-	FVulkanAndroidTextureResources* VulkanAndroidTextureResources = new FVulkanAndroidTextureResources{ VulkanImage, VulkanDeviceMemory, SamplerYcbcrConversion };
+	FVulkanAndroidTextureResources* VulkanAndroidTextureResources = new FVulkanAndroidTextureResources
+	{
+		VulkanImage,
+		VulkanDeviceMemory,
+		SamplerYcbcrConversion,
+		HardwareBuffer
+	};
+
 	ExternalImageDeleteCallbackInfo =
 	{
 		VulkanAndroidTextureResources,
