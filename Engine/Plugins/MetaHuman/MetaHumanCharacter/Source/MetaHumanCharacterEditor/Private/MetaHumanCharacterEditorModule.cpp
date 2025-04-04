@@ -16,7 +16,6 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorWardrobeToolCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterEditorCostumeToolCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorLegacyBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
@@ -45,9 +44,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorWardrobeToolProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorWardrobeToolDetailCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName(),
-											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorCostumeToolDetailCustomization::MakeInstance));
 
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEnvironmentDetailsCustomization::MakeInstance));

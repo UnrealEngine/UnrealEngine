@@ -18,6 +18,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
+#include "Tools/MetaHumanCharacterEditorCostumeTools.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
@@ -28,6 +29,7 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
@@ -308,6 +310,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	else if (UMetaHumanCharacterEditorSkinTool* SkinTool = Cast<UMetaHumanCharacterEditorSkinTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorSkinToolView, SkinTool);
+	}
+	else if (UMetaHumanCharacterEditorCostumeTool* CostumeTool = Cast<UMetaHumanCharacterEditorCostumeTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorCostumeToolView, CostumeTool);
 	}
 	else if (UMetaHumanCharacterEditorPipelineTool* PipelineTool = Cast<UMetaHumanCharacterEditorPipelineTool>(Tool))
 	{

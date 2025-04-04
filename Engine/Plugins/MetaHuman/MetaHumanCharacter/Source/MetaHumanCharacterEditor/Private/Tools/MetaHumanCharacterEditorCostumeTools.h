@@ -2,14 +2,15 @@
 
 #pragma once
 
+#include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
-#include "BaseTools/SingleTargetWithSelectionTool.h"
 
 #include "MetaHumanCharacterEditorCostumeTools.generated.h"
 
 class UMetaHumanCharacter;
 class UMetaHumanCollection;
+class UMetaHumanWardrobeItem;
 
 UENUM()
 enum class EMetaHumanCharacterCostumeEditingTool : uint8
@@ -38,6 +39,30 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
+USTRUCT()
+struct FMetaHumanCharacterEditorCostumeItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName SlotName;
+
+	UPROPERTY()
+	TWeakObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
+
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (HideAlphaChannel))
+	FLinearColor PrimaryColor = FLinearColor::Black;
+
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (HideAlphaChannel))
+	FLinearColor SecondaryColor = FLinearColor::Black;
+
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float HorizontalShift = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float VerticalShift = 0.5f;
+};
+
 /**
  * The Detail Customization for this class contains the costume editing UI
  */
@@ -49,6 +74,10 @@ class UMetaHumanCharacterEditorCostumeToolProperties : public UInteractiveToolPr
 public:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
+
+	/** The array of costume items containing costume parameters */
+	UPROPERTY(EditAnywhere, Category = "Costume", meta = (ShowOnlyInnerProperties))
+	TArray<FMetaHumanCharacterEditorCostumeItem> CostumeItems;
 };
 
 /**
@@ -60,6 +89,8 @@ class UMetaHumanCharacterEditorCostumeTool : public USingleTargetWithSelectionTo
 	GENERATED_BODY()
 
 public:
+	/** Get the Costume Tool properties. */
+	UMetaHumanCharacterEditorCostumeToolProperties* GetCostumeToolProperties() const { return PropertyObject; }
 
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
@@ -69,10 +100,11 @@ public:
 	virtual bool CanAccept() const override { return false; }
 	//~End UInteractiveTool interface
 
-protected:
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacter> Character;
+private:
 
+	void UpdateCostumeItems();
+
+private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorCostumeToolProperties> PropertyObject;
 };

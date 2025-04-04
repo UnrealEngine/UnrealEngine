@@ -1,0 +1,272 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SMetaHumanCharacterEditorCostumeToolView.h"
+
+#include "Algo/Find.h"
+#include "IDetailsView.h"
+#include "IStructureDetailsView.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanWardrobeItem.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "Tools/MetaHumanCharacterEditorCostumeTools.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "SWarningOrErrorBox.h"
+
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorCostumeToolView"
+
+void SMetaHumanCharacterEditorCostumeToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorCostumeTool* InTool)
+{
+	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorCostumeToolView::GetToolProperties() const
+{
+	const UMetaHumanCharacterEditorCostumeTool* CostumeTool = Cast<UMetaHumanCharacterEditorCostumeTool>(Tool);
+	return IsValid(CostumeTool) ? CostumeTool->GetCostumeToolProperties() : nullptr;
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::MakeToolView()
+{
+	if(ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.Padding(0.f, 4.f)
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateCostumeToolViewWarningSection()
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateCostumeToolViewGroomsSection()
+				]
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateCostumeToolViewOutfitClothingSection()
+				]
+			];
+	}
+
+	MakeCostumeItemsBoxes();
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolViewWarningSection()
+{
+	const TSharedRef<SWidget> WarningSectionWidget =
+		SNew(SBox)
+		.Padding(4.f)
+		[
+			SNew(SWarningOrErrorBox)
+			.AutoWrapText(true)
+			.MessageStyle(EMessageStyle::Warning)
+			.Visibility(this, &SMetaHumanCharacterEditorCostumeToolView::GetWarningVisibility)
+			.Message(LOCTEXT("CostumeToolViewWarningMessage","No items available. Please, select items from the Wardrobe to enable Costume editing."))
+		];
+
+	return WarningSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolViewGroomsSection()
+{
+	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
+	if (!CostumeToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const TSharedRef<SWidget> CostumeGroomsSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("CostumeGroomsSectionLabel", "Grooms"))
+		.Visibility(this, &SMetaHumanCharacterEditorCostumeToolView::GetGroomsBoxVisibility)
+		.Content()
+		[
+			SAssignNew(GroomsBox, SVerticalBox)
+		];
+
+	return CostumeGroomsSectionWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolViewOutfitClothingSection()
+{
+	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
+	if (!CostumeToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	const TSharedRef<SWidget> CostumeOutfitClothingSectionWidget =
+		SNew(SMetaHumanCharacterEditorToolPanel)
+		.Label(LOCTEXT("CostumeOutfitClothingSectionLabel", "Outfit Clothing"))
+		.Visibility(this, &SMetaHumanCharacterEditorCostumeToolView::GetOutfitClothingBoxVisibility)
+		.Content()
+		[
+			SAssignNew(OutfitClothingBox, SVerticalBox)
+		];
+
+	return CostumeOutfitClothingSectionWidget;
+}
+
+void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
+{;
+	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
+	if (!CostumeToolProperties || !GroomsBox.IsValid() || !OutfitClothingBox.IsValid())
+	{
+		return;
+	}
+
+	const TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = CostumeToolProperties->CostumeItems;
+
+	TMap<FName, TArray<const FMetaHumanCharacterEditorCostumeItem*>> SlotNameToItemsMap;
+	for (const FMetaHumanCharacterEditorCostumeItem& Item : CostumeItems)
+	{
+		SlotNameToItemsMap.FindOrAdd(Item.SlotName).Add(&Item);
+	}
+
+	SlotNameToItemsMap.KeySort(FNameLexicalLess());
+
+	for (const TPair<FName, TArray<const FMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
+	{
+		const FName& SlotName = SlotNameToItems.Key;
+		const TArray<const FMetaHumanCharacterEditorCostumeItem*>& Items = SlotNameToItems.Value;
+		if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		{
+			continue;
+		}
+
+		TSharedPtr<SVerticalBox> ItemsSlotBox = nullptr;
+		for (const FMetaHumanCharacterEditorCostumeItem* Item : Items)
+		{
+			if (!Item || !Item->WardrobeItem.IsValid())
+			{
+				continue;
+			}
+
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			FDetailsViewArgs DetailsViewArgs;
+			DetailsViewArgs.bUpdatesFromSelection = false;
+			DetailsViewArgs.bLockable = false;
+			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.NotifyHook = this;
+			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+			FStructureDetailsViewArgs StructureViewArgs;
+			StructureViewArgs.bShowObjects = true;
+			StructureViewArgs.bShowAssets = true;
+			StructureViewArgs.bShowClasses = true;
+			StructureViewArgs.bShowInterfaces = true;
+
+			const TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterEditorCostumeItem::StaticStruct(), (uint8*)Item);
+			const TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
+
+			if (!ItemsSlotBox.IsValid())
+			{
+				SAssignNew(ItemsSlotBox, SVerticalBox);
+			}
+			
+			const FString AssetName = Item->WardrobeItem->PrincipalAsset.GetAssetName();
+			const FText SlotLabel = FText::Format(LOCTEXT("CostumeSlotLabelText", "{0} ({1})"), FText::FromString(AssetName), FText::FromName(SlotName));
+			ItemsSlotBox->AddSlot()
+				.AutoHeight()
+				.Padding(2.f, 4.f)
+				[
+					SNew(SMetaHumanCharacterEditorToolPanel)
+					.Label(SlotLabel)
+					.Content()
+					[
+						SNew(SBox)
+						.Padding(6.f, 10.f)
+						[
+							StructDetailsView->GetWidget().ToSharedRef()
+						]
+					]
+				];
+		}
+
+		if (!ItemsSlotBox.IsValid())
+		{
+			continue;
+		}
+
+		if (IsNameEnumValue(StaticEnum<EMetaHumanCharacterGroomSlotType>(), SlotName))
+		{
+			GroomsBox->AddSlot()
+				.AutoHeight()
+				.Padding(4.f, 6.f)
+				[
+					ItemsSlotBox.ToSharedRef()
+				];
+		}
+		else if (IsNameEnumValue(StaticEnum<EMetaHumanCharacterOutfitClothingSlotType>(), SlotName))
+		{
+			OutfitClothingBox->AddSlot()
+				.AutoHeight()
+				.Padding(4.f, 6.f)
+				[
+					ItemsSlotBox.ToSharedRef()
+				];
+		}
+	}
+}
+
+EVisibility SMetaHumanCharacterEditorCostumeToolView::GetWarningVisibility() const
+{
+	const bool bIsVisible = GetGroomsBoxVisibility() == EVisibility::Collapsed && GetOutfitClothingBoxVisibility() == EVisibility::Collapsed;
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorCostumeToolView::GetGroomsBoxVisibility() const
+{
+	const bool bIsVisible = GroomsBox.IsValid() && GroomsBox->NumSlots() > 0;
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorCostumeToolView::GetOutfitClothingBoxVisibility() const
+{
+	const bool bIsVisible = OutfitClothingBox.IsValid() && OutfitClothingBox->NumSlots() > 0;
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool SMetaHumanCharacterEditorCostumeToolView::IsNameEnumValue(UEnum* EnumPtr, const FName& NameToCheck) const
+{
+	if (!EnumPtr)
+	{
+		return false;
+	}
+
+	const int32 NumEnums = EnumPtr->NumEnums();
+	for (int32 Index = 0; Index < NumEnums - 1; ++Index)
+	{
+		FString EnumValueName = EnumPtr->GetDisplayNameTextByIndex(Index).ToString();
+		if (EnumValueName == NameToCheck.ToString())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+#undef LOCTEXT_NAMESPACE

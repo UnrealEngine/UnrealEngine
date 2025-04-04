@@ -86,6 +86,7 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 			SNew(SBorder)
 			.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
 			.BorderBackgroundColor(FLinearColor(.02f, .02f, .02f, 1.f))
+			.Visibility(InArgs._Visibility)
 			[
 				SNew(SVerticalBox)
 

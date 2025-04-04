@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
@@ -70,13 +71,40 @@ void UMetaHumanCharacterEditorCostumeTool::Setup()
 
 	SetToolDisplayName(LOCTEXT("CostumeToolName", "Costume"));
 
-	Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
 	PropertyObject = NewObject<UMetaHumanCharacterEditorCostumeToolProperties>();
 	PropertyObject->Collection = Character->GetMutableInternalCollection();
 
 	AddToolPropertySource(PropertyObject);
+
+	UpdateCostumeItems();
+}
+
+void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
+{
+	if (!PropertyObject || !PropertyObject->Collection)
+	{
+		return;
+	}
+
+	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = PropertyObject->CostumeItems;
+	CostumeItems.Reset();
+
+	const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = PropertyObject->Collection->GetItems();
+	for (const FMetaHumanCharacterPaletteItem& Item : PaletteItems)
+	{
+		UMetaHumanWardrobeItem* WardrobeItem = Item.WardrobeItem;
+		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character || !WardrobeItem)
+		{
+			continue;
+		}
+
+		const int32 ItemIndex = CostumeItems.Add(FMetaHumanCharacterEditorCostumeItem());
+		CostumeItems[ItemIndex].SlotName = Item.SlotName;
+		CostumeItems[ItemIndex].WardrobeItem = WardrobeItem;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 

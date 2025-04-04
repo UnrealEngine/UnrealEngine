@@ -43,6 +43,30 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeAssetsSection
 };
 
 UENUM()
+enum class EMetaHumanCharacterGroomSlotType : uint8
+{
+	Hair = 0,
+	Eyebrows,
+	Beard,
+	Mustache,
+	Eyelashes,
+	Peachfuzz,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterGroomSlotType, EMetaHumanCharacterGroomSlotType::Count);
+
+UENUM()
+enum class EMetaHumanCharacterOutfitClothingSlotType : uint8
+{
+	TopGarment = 0 UMETA(DisplayName = "Top Garment"),
+	BottomGarment UMETA(DisplayName = "Bottom Garment"),
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOutfitClothingSlotType, EMetaHumanCharacterOutfitClothingSlotType::Count);
+
+UENUM()
 enum class EMetaHumanCharacterTemplateType : uint8
 {
 	MetaHuman,
@@ -284,7 +308,6 @@ enum class EMetaHumanCharacterEyelashesType : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyelashesType, EMetaHumanCharacterEyelashesType::Count);
 
-
 USTRUCT()
 struct FMetaHumanCharacterEyelashesProperties
 {
@@ -295,7 +318,6 @@ struct FMetaHumanCharacterEyelashesProperties
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (HideAlphaChannel))
 	FLinearColor DyeColor = FLinearColor::White;
-
 
 	UPROPERTY(EditAnywhere, Category = "Eyelashes", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Melanin = 0.3f;
