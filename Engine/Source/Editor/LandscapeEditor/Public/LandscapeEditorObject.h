@@ -664,6 +664,14 @@ public:
 	UPROPERTY(Category="Brush Settings", EditAnywhere, NonTransactional, meta=(ShowForTools="Sculpt", ShowForBrushes="BrushSet_Circle,BrushSet_Alpha,BrushSet_Pattern"))
 	bool bUseClayBrush;
 
+	// Apply brush continuously while held stationary, after a small delay
+	UPROPERTY(Category = "Brush Settings", EditAnywhere, NonTransactional, meta=(DisplayName = "Apply without Moving", ShowForTools = "Sculpt,Erase", ShowForBrushes = "BrushSet_Circle,BrushSet_Gizmo,BrushSet_Pattern,BrushSet_Component"))
+	bool bApplyWithoutMovingHeight;
+
+	// Apply brush continuously while held stationary, after a small delay
+	UPROPERTY(Category = "Brush Settings", EditAnywhere, NonTransactional, meta = (DisplayName = "Apply without Moving", ShowForTools = "Paint", ShowForBrushes = "BrushSet_Component"))
+	bool bApplyWithoutMovingPaint;   // Internally, store a separate "Apply without Moving" value for paint mode
+
 	// Alpha/Pattern Brush:
 
 	// Scale of the brush texture. A scale of 1.000 maps the brush texture to the landscape at a 1 pixel = 1 vertex size

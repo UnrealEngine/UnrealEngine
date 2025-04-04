@@ -103,8 +103,6 @@ class FLandscapeToolStrokePaint : public FLandscapeToolStrokePaintBase<FWeightma
 	bool bIsAllowListMode;
 	bool bAddToAllowList;
 public:
-	// Heightmap sculpt tool will continuously sculpt in the same location, weightmap paint tool doesn't
-	enum { UseContinuousApply = false };
 
 	FLandscapeToolStrokePaint(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
@@ -112,6 +110,8 @@ public:
 		                   (InViewportClient->Viewport->KeyState(EKeys::Equals) || InViewportClient->Viewport->KeyState(EKeys::Hyphen)))
 		, bAddToAllowList(bIsAllowListMode && InViewportClient->Viewport->KeyState(EKeys::Equals))
 	{
+		// bApplyWithoutMovingPaint option only applies to the component brush
+		bUseContinuousApply = InEdMode->UISettings->bApplyWithoutMovingPaint && InEdMode->CurrentBrush->GetBrushType() == ELandscapeBrushType::Component;
 	}
 
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
@@ -320,13 +320,12 @@ class FLandscapeToolStrokeErase : public FLandscapeToolStrokePaintBase<FHeightma
 	const ValueType FlattenHeight;
 
 public:
-	// Heightmap sculpt tool will continuously sculpt in the same location, weightmap paint tool doesn't
-	enum { UseContinuousApply = true };
 
 	FLandscapeToolStrokeErase(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
 		, FlattenHeight(LandscapeDataAccess::GetTexHeight(0.f))
 	{
+		bUseContinuousApply = InEdMode->UISettings->bApplyWithoutMovingHeight;
 	}
 
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
@@ -402,12 +401,11 @@ class FLandscapeToolStrokeSculpt : public FLandscapeToolStrokePaintBase<FHeightm
 	using ValueType = ToolTarget::CacheClass::DataType;
 
 public:
-	// Heightmap sculpt tool will continuously sculpt in the same location, weightmap paint tool doesn't
-	enum { UseContinuousApply = true };
 
 	FLandscapeToolStrokeSculpt(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: Super(InEdMode, InViewportClient, InTarget)
 	{
+		bUseContinuousApply = InEdMode->UISettings->bApplyWithoutMovingHeight;
 	}
 
 	virtual void SetEditLayer(const FGuid& EditLayerGUID) override

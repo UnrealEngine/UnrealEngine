@@ -1353,8 +1353,8 @@ struct FWeightmapToolTarget
 class FLandscapeToolStrokeBase : protected FGCObject
 {
 public:
-	// Whether to call Apply() every frame even if the mouse hasn't moved
-	enum { UseContinuousApply = false };
+	// Whether to call Apply() every frame even if the mouse hasn't moved.  May be overwritten by child classes.
+	bool bUseContinuousApply = false;
 
 	// This is also the expected signature of derived class constructor used by FLandscapeToolBase
 	FLandscapeToolStrokeBase(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
@@ -1480,7 +1480,7 @@ public:
 				ViewportClient->Invalidate(false, false);
 				InteractorPositions.Empty(1);
 			}
-			else if (TStrokeClass::UseContinuousApply && TimeSinceLastInteractorMove >= 0.25f)
+			else if (ToolStroke->bUseContinuousApply && TimeSinceLastInteractorMove >= 0.25f)
 			{
 				InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient));
 				ToolStroke->Apply(ViewportClient, EdMode->CurrentBrush, EdMode->UISettings, InteractorPositions);
