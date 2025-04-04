@@ -3581,13 +3581,13 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 	// DataInterfaces are unique per component so we need to make new instances if they are not already
 	const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
 
-	for (int32 I = 0; I < AssetExposedParameters.GetDataInterfaces().Num(); ++I)
+	for (int32 i = 0; i < AssetExposedParameters.GetDataInterfaces().Num(); ++i)
 	{
-		UNiagaraDataInterface* AssetDataInterface = AssetExposedParameters.GetDataInterface(I);
-		UNiagaraDataInterface* OverrideDataInterface = OverrideParameters.GetDataInterface(I);
+		UNiagaraDataInterface* AssetDataInterface = AssetExposedParameters.GetDataInterface(i);
+		UNiagaraDataInterface* OverrideDataInterface = OverrideParameters.GetDataInterface(i);
 		if (!AssetDataInterface || !OverrideDataInterface)
 		{
-			const FNiagaraVariableBase* DIVariable = AssetExposedParameters.FindVariableFromDataInterfaceIndex(I);
+			const FNiagaraVariableBase* DIVariable = AssetExposedParameters.FindVariableFromDataInterfaceIndex(i);
 			UE_LOG(LogNiagara, Error, TEXT("null data interface found for Variable(%s) System(%s) will not run."), DIVariable ? *DIVariable->GetName().ToString() : TEXT("Unknown"), *GetNameSafe(Asset));
 			continue;
 		}
@@ -3599,24 +3599,9 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 		}
 		else
 		{
-			const UClass* DataInterfaceClass = AssetDataInterface->GetClass();
-			FName DesiredName(DataInterfaceClass->GetFName(), I + 1); // +1 here to force postfix, match default behavior of NewObject
-			// reserve the name - we are seeing collision issues here, but lets just take a deterministic name
-			// for our created objects and move collisions aside:
-			if(UObject* Collision = StaticFindObjectFast(UObject::StaticClass(), this, DesiredName))
-			{
-				Collision->Rename(
-					*MakeUniqueObjectName(
-						this, 
-						Collision->GetClass(),
-						*FString::Printf(TEXT("MOVED_ASIDE_%s"), *Collision->GetName())).ToString(), 
-					this,
-					REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-				Collision->ClearFlags(RF_Public); // we don't expect references to these, clearing public will generate GLEO on save
-			}
-			OverrideDataInterface = NewObject<UNiagaraDataInterface>(this, DataInterfaceClass, DesiredName, DataInterfaceObjectFlags);
+			OverrideDataInterface = NewObject<UNiagaraDataInterface>(this, AssetDataInterface->GetClass(), NAME_None, DataInterfaceObjectFlags);
 			AssetDataInterface->CopyTo(OverrideDataInterface);
-			OverrideParameters.SetDataInterface(OverrideDataInterface, I);
+			OverrideParameters.SetDataInterface(OverrideDataInterface, i);
 		}
 	}
 }
