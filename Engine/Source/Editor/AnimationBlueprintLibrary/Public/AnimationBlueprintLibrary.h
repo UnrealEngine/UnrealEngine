@@ -403,6 +403,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Bones")
 	static void RemoveBoneAnimation(UAnimSequence* AnimationSequence, FName BoneName, bool bIncludeChildren = true, bool bFinalize = true);
 
+	/** Removes an Animation Curve by Name from the given Animation Sequence (Raw Animation Curves [Names] may not be removed from the Skeleton) 
+	 * 
+	 *	@param AnimationSequence : AnimSequence
+	 *	@param BoneName : Name of bone track user wants to remove
+	 *	@param bIncludeChildren : true if user wants to include all children of BoneName
+	 *  @param ChildrenExcluded : If bIncludeChildren is true, this is an optional list of child bones you want to exclude.
+	 *  @param bExcludeRecursively : If bChildrenExcluded is not empty, this will also exclude the descendants of bones in that list.
+	 *  @param bFinalize : If you set this to true, it will trigger compression. If you set bFinalize to be false, you'll have to manually trigger Finalize.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Bones", meta=(AutoCreateRefTerm="ChildrenExcluded"))
+	static void RemoveBoneSelectiveAnimation(UAnimSequence* AnimationSequence, FName BoneName, TArray<FName> ChildrenExcluded, bool bIncludeChildren = true, bool bExcludeRecursively = false, bool bFinalize = true);
+
 	/** Removes all Animation Bone Track Data from the given Animation Sequence */
 	UFUNCTION(BlueprintCallable, Category = "AnimationBlueprintLibrary|Curves")
 	static void RemoveAllBoneAnimation(UAnimSequence* AnimationSequence);
