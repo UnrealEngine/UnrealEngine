@@ -108,6 +108,9 @@ public:
 	/** Get the dataflow asset member property name */
 	DATAFLOWENGINE_API static FName GetDataflowAssetPropertyName();
 
+	/** Get the variable overrides member property name */
+	DATAFLOWENGINE_API static FName GetVariableOverridesPropertyName();
+
 	DATAFLOWENGINE_API const FDataflowVariableOverrides& GetVariableOverrides() const;
 
 	DATAFLOWENGINE_API FDataflowVariableOverrides& GetVariableOverrides();

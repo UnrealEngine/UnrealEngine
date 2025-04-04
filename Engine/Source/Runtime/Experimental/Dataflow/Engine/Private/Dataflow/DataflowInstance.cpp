@@ -313,6 +313,11 @@ FName FDataflowInstance::GetDataflowAssetPropertyName()
 	return GET_MEMBER_NAME_CHECKED(FDataflowInstance, DataflowAsset);
 }
 
+FName FDataflowInstance::GetVariableOverridesPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(FDataflowInstance, VariableOverrides);
+}
+
 void FDataflowInstance::SetDataflowAsset(UDataflow* InDataflowAsset)
 {
 	if (DataflowAsset != InDataflowAsset)

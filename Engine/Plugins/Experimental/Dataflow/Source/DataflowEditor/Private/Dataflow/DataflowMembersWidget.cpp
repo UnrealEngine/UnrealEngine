@@ -489,18 +489,65 @@ IDataflowInstanceInterface* SDataflowMembersWidget::GetDataflowInstanceInterface
 	return nullptr;
 }
 
+namespace DataflowMembersWidget::Private
+{
+	FName ExtractVariableNameFromPropertyChangeEvent(const FPropertyChangedEvent& InPropertyChangedEvent)
+	{
+		// check if the property changed is deep inside a stackl of property ( like a member of an eleent of an array )
+		TMap<FString, int32> PropertyNameStack; // ordered from deeper to 
+		InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
+
+		if (PropertyNameStack.Num() > 0)
+		{
+			TArray<FString> PropertyNames;
+			PropertyNameStack.GetKeys(PropertyNames);
+			// the 3 last ones should always be VariableOverrides / Variables / Value: 
+			//   - VariableOverrides because that's the name of the FDataflowInstance member
+			//	 - Variables because that the name of the property bag property in FDataflowVariableOverrides
+			//	 - Value becasue this is the container of properties in FInstancedPropertyBag
+			const bool bIsValid =
+				(PropertyNames.Num() > 4) &&
+				(PropertyNames[PropertyNames.Num() - 1] == FDataflowInstance::GetVariableOverridesPropertyName()) &&
+				(PropertyNames[PropertyNames.Num() - 2] == FDataflowVariableOverrides::GetVariablePropertyName()) &&
+				(PropertyNames[PropertyNames.Num() - 3] == "Value") // no programmaic access to the name 
+				;
+			if (bIsValid)
+			{
+				// variable name should be here :)
+				return FName(PropertyNames[PropertyNames.Num() - 4]);
+			}
+		}
+
+		return InPropertyChangedEvent.GetPropertyName();
+	}
+}
+
 void SDataflowMembersWidget::OverridesDetailsViewFinishedChangingProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	const FName VariableName = InPropertyChangedEvent.GetPropertyName();
+///InPropertyChangedEvent.Property->GetOwnerProperty
+
 	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
 	{
-		for (const TSharedPtr<FDataflowNode>& Node : DataflowAsset->Dataflow->GetNodes())
+		if (IDataflowInstanceInterface* InstanceInterface = GetDataflowInstanceInterface())
 		{
-			if (FGetDataflowVariableNode* VariableNode =  Node->AsType<FGetDataflowVariableNode>())
+			const FDataflowInstance& DataflowInstance = InstanceInterface->GetDataflowInstance();
+
+			TMap<FString, int32> PropertyNameStack; // ordered from deeper to 
+			InPropertyChangedEvent.GetArrayIndicesPerObject(0, PropertyNameStack);
+
+			const FName VariableName = DataflowMembersWidget::Private::ExtractVariableNameFromPropertyChangeEvent(InPropertyChangedEvent);
+			if (DataflowAsset->Variables.FindPropertyDescByName(VariableName))
 			{
-				if (VariableNode->GetVariableName() == VariableName)
+				// invalidate all the get nodes all the nodes that match the variable name 
+				for (const TSharedPtr<FDataflowNode>& Node : DataflowAsset->Dataflow->GetNodes())
 				{
-					VariableNode->Invalidate();
+					if (FGetDataflowVariableNode* VariableNode = Node->AsType<FGetDataflowVariableNode>())
+					{
+						if (VariableNode->GetVariableName() == VariableName)
+						{
+							VariableNode->Invalidate();
+						}
+					}
 				}
 			}
 		}
