@@ -1,13 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOSAdjust.h"
+#include "Analytics.h"
 #include "IOSAdjustProvider.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
 
 #import <AdjustSdk/Adjust.h>
-
-DEFINE_LOG_CATEGORY_STATIC(LogAnalytics, Display, All);
 
 IMPLEMENT_MODULE( FAnalyticsIOSAdjust, IOSAdjust )
 

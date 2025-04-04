@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AndroidAdjust.h"
+#include "Analytics.h"
 #include "Modules/ModuleManager.h"
 #include "AndroidAdjustProvider.h"
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
 #include "Misc/Paths.h"
 #include "Misc/ConfigCacheIni.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogAnalytics, Display, All);
 
 IMPLEMENT_MODULE( FAnalyticsAndroidAdjust, AndroidAdjust )
 
