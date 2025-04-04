@@ -18,8 +18,6 @@ static ILiveLinkClient* GetLiveLinkClient()
 		return &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 	}
 
-	UE_LOG(LogMetaHumanLiveLinkSourceActor, Warning, TEXT("No Live Link client"));
-
 	return nullptr;
 }
 
