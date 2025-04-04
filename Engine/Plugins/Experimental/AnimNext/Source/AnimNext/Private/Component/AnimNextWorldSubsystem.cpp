@@ -47,6 +47,7 @@ void UAnimNextWorldSubsystem::BeginDestroy()
 			FRWScopeLock InstancesLockScope(InstancesLock, SLT_Write);
 			for (FAnimNextModuleInstance& Instance : Instances)
 			{
+				Instance.RemoveAllTickDependencies();
 				Instance.Uninitialize();
 			}
 			Instances = UE::AnimNext::TPool<FAnimNextModuleInstance>(); // Force instances destruction

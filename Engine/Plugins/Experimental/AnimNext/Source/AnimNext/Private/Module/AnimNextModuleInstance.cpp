@@ -362,6 +362,19 @@ void FAnimNextModuleInstance::RemoveAllTickDependencies()
 	{
 		TickFunction.RemoveAllExternalSubsequents();
 	}
+
+	if(Pool)
+	{
+		TArray<FPrerequisiteReference, TInlineAllocator<8>> PrerequisiteRefsCopy;
+		PrerequisiteRefsCopy.Append(PrerequisiteRefs);
+		for (const FPrerequisiteReference& PrerequisiteHandle : PrerequisiteRefsCopy)
+		{
+			if(FAnimNextModuleInstance* PrerequisiteInstance = Pool->TryGet(PrerequisiteHandle.Handle))
+			{
+				RemovePrerequisite(*PrerequisiteInstance);
+			}
+		}
+	}
 }
 
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
