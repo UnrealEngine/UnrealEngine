@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.IO;
@@ -93,7 +92,7 @@ namespace EpicGames.OIDC
 			}
 		}
 
-		public static OidcTokenManager CreateTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string> allowedProviders)
+		public static OidcTokenManager CreateTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null)
 		{
 			return new OidcTokenManager(providerConfiguration, tokenStore, allowedProviders);
 		}
@@ -766,7 +765,7 @@ namespace EpicGames.OIDC
 
 		private async Task<OidcTokenInfo?> TryDoRefreshTokenAsync(string inRefreshToken, CancellationToken cancellationToken)
 		{
-			// redirect uri is not used for refrehs tokens so we can just pick one of them to configure the client
+			// redirect uri is not used for refresh tokens so we can just pick one of them to configure the client
 			OidcClientOptions options = await BuildClientOptionsAsync(_redirectUris.First(), cancellationToken);
 			OidcClient oidcClient = new OidcClient(options);
 
@@ -933,6 +932,7 @@ namespace EpicGames.OIDC
 		[Required] public string DisplayName { get; set; } = null!;
 
 		public Uri? RedirectUri { get; set; } = null;
+		
 		public List<Uri>? PossibleRedirectUri { get; set; } = null!;
 		[Required] public bool LoadClaimsFromUserProfile { get; set; } = false;
 
@@ -940,6 +940,5 @@ namespace EpicGames.OIDC
 		public string? GenericErrorInformation { get; set; }
 		public bool UseDiscoveryDocument { get; set; } = true;
 		public string? ClientSecret { get; set; } = null;
-
 	}
 }

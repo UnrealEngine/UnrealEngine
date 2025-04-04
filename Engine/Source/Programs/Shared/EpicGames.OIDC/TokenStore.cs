@@ -12,34 +12,39 @@ using System.Text.Json.Serialization;
 
 namespace EpicGames.OIDC
 {
+	[JsonSerializable(typeof(TokenStoreState))]
+	internal partial class TokenStoreStateContext : JsonSerializerContext
+	{
+	}
+
+	internal class TokenStoreState
+	{
+		public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
+		public string Key { get; set; }
+
+		[JsonConstructor]
+		public TokenStoreState(string key, Dictionary<string, string> providers)
+		{
+			Key = key;
+			Providers = providers;
+		}
+
+		public TokenStoreState(byte[] key, Dictionary<string, byte[]> providers)
+		{
+			Key = Convert.ToBase64String(key);
+
+			foreach (KeyValuePair<string, byte[]> pair in providers)
+			{
+				Providers[pair.Key] = Convert.ToBase64String(pair.Value);
+			}
+		}
+	}
+
 	/// <summary>
 	/// A generic token store that saves the offline token in a file on disk, this works on any platform
 	/// </summary>
 	public class FilesystemTokenStore : ITokenStore, IDisposable
 	{
-		private class TokenStoreState
-		{
-			public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
-			public string Key { get; set; }
-
-			[JsonConstructor]
-			public TokenStoreState(string key, Dictionary<string, string> providers)
-			{
-				Key = key;
-				Providers = providers;
-			}
-
-			public TokenStoreState(byte[] key, Dictionary<string, byte[]> providers)
-			{
-				Key = Convert.ToBase64String(key);
-
-				foreach (KeyValuePair<string, byte[]> pair in providers)
-				{
-					Providers[pair.Key] = Convert.ToBase64String(pair.Value);
-				}
-			}
-		}
-
 		private readonly Dictionary<string, byte[]> _providerToRefreshToken;
 		private readonly List<string> _dirtyProviders = new List<string>();
 		private readonly SymmetricAlgorithm _crypt = Aes.Create();
@@ -64,11 +69,10 @@ namespace EpicGames.OIDC
 			}
 
 			using FileStream fs = fi.OpenRead();
-			using TextReader tr = new StreamReader(fs);
 			TokenStoreState? state;
 			try
 			{
-				state = JsonSerializer.Deserialize<TokenStoreState>(tr.ReadToEnd());
+				state = JsonSerializer.Deserialize(fs, TokenStoreStateContext.Default.TokenStoreState);
 			}
 			catch (JsonException)
 			{
@@ -121,7 +125,7 @@ namespace EpicGames.OIDC
 				{
 					using FileStream fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write);
 					using Utf8JsonWriter writer = new Utf8JsonWriter(fs);
-					JsonSerializer.Serialize<TokenStoreState>(writer, new TokenStoreState(_crypt.IV, providers));
+					JsonSerializer.Serialize<TokenStoreState>(writer, new TokenStoreState(_crypt.IV, providers), TokenStoreStateContext.Default.TokenStoreState);
 				}
 
 				File.Move(tempFile, fi.FullName, true);

@@ -16,28 +16,33 @@ using Microsoft.Extensions.Logging;
 
 namespace EpicGames.OIDC
 {
+	[JsonSerializable(typeof(WindowsTokenStoreState))]
+	internal partial class WindowsTokenStoreStateContext : JsonSerializerContext
+	{
+	}
+
+	internal class WindowsTokenStoreState
+	{
+		public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
+
+		[JsonConstructor]
+		public WindowsTokenStoreState(Dictionary<string, string> providers)
+		{
+			Providers = providers;
+		}
+
+		public WindowsTokenStoreState(Dictionary<string, byte[]> providers)
+		{
+			foreach (KeyValuePair<string, byte[]> pair in providers)
+			{
+				Providers[pair.Key] = Convert.ToBase64String(pair.Value);
+			}
+		}
+	}
+
 	public class WindowsTokenStore : ITokenStore, IDisposable
 	{
 		private readonly ILogger<WindowsTokenStore>? _logger = null;
-
-		private class TokenStoreState
-		{
-			public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
-
-			[JsonConstructor]
-			public TokenStoreState(Dictionary<string, string> providers)
-			{
-				Providers = providers;
-			}
-
-			public TokenStoreState(Dictionary<string, byte[]> providers)
-			{
-				foreach (KeyValuePair<string, byte[]> pair in providers)
-				{
-					Providers[pair.Key] = Convert.ToBase64String(pair.Value);
-				}
-			}
-		}
 
 		private readonly Dictionary<string, byte[]> _providerToRefreshToken = new Dictionary<string, byte[]>();
 		private readonly List<string> _dirtyProviders = new List<string>();
@@ -73,10 +78,10 @@ namespace EpicGames.OIDC
 			using FileStream fs = fi.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
 			using TextReader tr = new StreamReader(fs);
 
-			TokenStoreState? state;
+			WindowsTokenStoreState? state;
 			try
 			{
-				state = JsonSerializer.Deserialize<TokenStoreState>(tr.ReadToEnd());
+				state = JsonSerializer.Deserialize(tr.ReadToEnd(), WindowsTokenStoreStateContext.Default.WindowsTokenStoreState);
 			}
 			catch (JsonException)
 			{
@@ -139,7 +144,7 @@ namespace EpicGames.OIDC
 				{
 					using FileStream fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write);
 					using Utf8JsonWriter writer = new Utf8JsonWriter(fs);
-					JsonSerializer.Serialize<TokenStoreState>(writer, new TokenStoreState(providers));
+					JsonSerializer.Serialize(writer, new WindowsTokenStoreState(providers), WindowsTokenStoreStateContext.Default.WindowsTokenStoreState);
 				}
 
 				File.Move(tempFile, fi.FullName, true);

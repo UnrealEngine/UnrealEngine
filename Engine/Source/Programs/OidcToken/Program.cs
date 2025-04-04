@@ -15,9 +15,29 @@ using System.Threading.Tasks;
 using Serilog;
 using Serilog.Events;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 
 namespace OidcToken
 {
+	class GetHordeAuthConfigResponse
+	{
+		public string Method { get; set; } = String.Empty;
+		public string ProfileName { get; set; } = null!;
+		public string ServerUrl { get; set; } = null!;
+		public string ClientId { get; set; } = null!;
+		public List<string> LocalRedirectUrls { get; set; } = new List<string>();
+		public string[]? Scopes { get; set; }
+
+		public bool IsAnonymous() => Method.Equals("Anonymous", StringComparison.OrdinalIgnoreCase);
+	}
+
+	[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+	[JsonSerializable(typeof(GetHordeAuthConfigResponse))]
+	[JsonSerializable(typeof(Dictionary<string, object>), TypeInfoPropertyName = "SettingsDict")]
+	internal partial class OidcTokenStateContext : JsonSerializerContext
+	{
+	}
+
 	class Program
 	{
 		static async Task<int> Main(string[] args)
@@ -30,6 +50,8 @@ namespace OidcToken
 				Console.WriteLine("Options: ");
 				Console.WriteLine(" --Service <serviceName> - Indicate which OIDC service you intend to connect to. The connection details of the service is configured in appsettings.json/oidc-configuration.json.");
 				Console.WriteLine(" --HordeUrl <url> - Specifies the URL of a Horde server to read configuration from.");
+				Console.WriteLine(" --AuthConfigUrl <url> - Specifies the URL to read auth configuration from");
+				Console.WriteLine(" --ConfigPath <path> - Specify a local path to read configuration from if you do not wish to use the autodiscovery mechanism, useful if distributing oidctoken outside of a UE sync");
 				Console.WriteLine(" --Mode [Query/GetToken] - Switch mode to allow you to preview operation without triggering user interaction (result can be used to determine if user interaction is required)");
 				Console.WriteLine(" --OutFile <path> - Path to create json file of result");
 				Console.WriteLine(" --ResultToConsole [true/false] - If true the resulting json file is output to stdout (and logs are not created)");
@@ -45,13 +67,15 @@ namespace OidcToken
 
 			ConfigurationBuilder configBuilder = new();
 			configBuilder.SetBasePath(AppContext.BaseDirectory)
-				.AddJsonFile("appsettings.json", false, false)
+				.AddJsonFile("appsettings.json", true, false)
 				.AddCommandLine(args);
 
 			IConfiguration config = configBuilder.Build();
 
 			TokenServiceOptions options = new();
 			config.Bind(options);
+
+			string? profileName = null;
 
 			GetHordeAuthConfigResponse? hordeAuthConfig = null;
 			if (options.HordeUrl != null)
@@ -62,11 +86,90 @@ namespace OidcToken
 					// Indicate to the caller that auth is disabled.
 					return 11;
 				}
+
+				profileName = hordeAuthConfig.ProfileName;
+			}
+
+			ClientAuthConfigurationV1? remoteAuthConfig = null;
+			if (options.AuthConfigUrl != null)
+			{
+				if (!Uri.IsWellFormedUriString(options.AuthConfigUrl, UriKind.Absolute))
+				{
+					throw new FormatException($"AuthConfigUrl {options.AuthConfigUrl} is not a valid url");
+				}
+				Uri uri = new Uri(options.AuthConfigUrl);
+				remoteAuthConfig = await ProviderConfigurationFactory.ReadRemoteAuthConfigurationAsync(uri, options.AuthEncryptionKey);
+
+				if (remoteAuthConfig == null)
+				{
+					// if we fail to read the config try the old horde path for backwards compatibility
+					GetHordeAuthConfigResponse hordeResponse = await ReadHordeConfigurationAsync(uri);
+
+					profileName = hordeResponse.ProfileName;
+					if (String.IsNullOrEmpty(profileName))
+					{
+						profileName = options.AuthConfigUrl.ToString();
+					}
+
+					Dictionary<string, object> values = new Dictionary<string, object>
+					{
+						{ "Method", hordeResponse.Method },
+						{ "ProfileName", profileName },
+						{ "ServerUri", hordeResponse.ServerUrl },
+						{ "ClientId", hordeResponse.ClientId },
+						{ "PossibleRedirectUri", hordeResponse.LocalRedirectUrls },
+						{ "Scopes", string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>()) }
+					};
+
+					remoteAuthConfig = new ClientAuthConfigurationV1()
+					{
+						DefaultProvider = profileName,
+						Method = hordeResponse.Method,
+						Providers = new Dictionary<string, ProviderInfo>()
+						{
+							{
+								hordeResponse.ProfileName, new ProviderInfo()
+								{
+									ServerUri = new Uri(hordeResponse.ServerUrl),
+									ClientId = hordeResponse.ClientId,
+									PossibleRedirectUri = hordeResponse.LocalRedirectUrls.Select(s => new Uri(s)).ToList(),
+									Scopes = string.Join(" ", hordeResponse.Scopes ?? Array.Empty<string>())
+								}
+							}
+						}
+					};
+				}
+				if (!string.IsNullOrEmpty(remoteAuthConfig.DefaultProvider))
+				{
+					profileName = remoteAuthConfig.DefaultProvider;
+				}
+				else if (remoteAuthConfig.Providers.Count == 1)
+				{
+					profileName = remoteAuthConfig.Providers.First().Key;
+				}
+				else
+				{
+					throw new Exception($"No DefaultProvider set from url {options.AuthConfigUrl} and more then 1 provider returned, this is ambiguous, please set DefaultProvider.");
+				}
+
+				// Horde supports being able to know that auth is disabled, no other service has this as we always assume auth is set to oidc if oidc token is invoked.
+				if (remoteAuthConfig.Method.Equals("Anonymous", StringComparison.OrdinalIgnoreCase))
+				{
+					// Indicate to the caller that auth is disabled.
+					return 11;
+				}
 			}
 
 			await Host.CreateDefaultBuilder(args)
 				.UseSerilog((context, configuration) =>
 				{
+					var section = context.Configuration.GetSection("Serilog");
+					if (!section.GetChildren().Any())
+					{
+						// no serilog provider configuration, adding some defaults
+						configuration.MinimumLevel.Debug();
+						configuration.MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Warning);
+					}
 					configuration.ReadFrom.Configuration(context.Configuration);
 					if (!options.ResultToConsole)
 					{
@@ -90,11 +193,13 @@ namespace OidcToken
 				.ConfigureAppConfiguration(builder =>
 				{
 					builder.AddConfiguration(config);
-
-					if (hordeAuthConfig != null && !String.IsNullOrEmpty(hordeAuthConfig.ProfileName))
+					
+					if (string.IsNullOrEmpty(options.Service) && !string.IsNullOrEmpty(profileName))
 					{
-						Dictionary<string, string?> values = new Dictionary<string, string?>();
-						values[nameof(TokenServiceOptions.Service)] = hordeAuthConfig.ProfileName;
+						Dictionary<string, string?> values = new Dictionary<string, string?>
+						{
+							[nameof(TokenServiceOptions.Service)] = profileName
+						};
 						builder.AddInMemoryCollection(values);
 					}
 				})
@@ -117,6 +222,17 @@ namespace OidcToken
 							values[$"{nameof(OidcTokenOptions.Providers)}:{hordeAuthConfig.ProfileName}:{nameof(ProviderInfo.Scopes)}"] = String.Join(" ", hordeAuthConfig.Scopes);
 						}
 						serviceConfig = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+					}
+					else if (remoteAuthConfig != null)
+					{
+						serviceConfig = ProviderConfigurationFactory.BindOptions(remoteAuthConfig);
+					}
+					else if (options.ConfigPath != null && File.Exists(options.ConfigPath))
+					{
+						ConfigurationBuilder oidcConfigurationBuilder = new ConfigurationBuilder();
+						oidcConfigurationBuilder.AddJsonFile(options.ConfigPath, false, false);
+						IConfiguration oidcConfig = oidcConfigurationBuilder.Build();
+						serviceConfig = oidcConfig.GetSection("OidcToken");
 					}
 					else
 					{
@@ -148,18 +264,6 @@ namespace OidcToken
 			return Environment.ExitCode;
 		}
 
-		class GetHordeAuthConfigResponse
-		{
-			public string Method { get; set; } = String.Empty;
-			public string ProfileName { get; set; } = null!;
-			public string ServerUrl { get; set; } = null!;
-			public string ClientId { get; set; } = null!;
-			public List<string> LocalRedirectUrls { get; set; } = new List<string>();
-			public string[]? Scopes { get; set; }
-
-			public bool IsAnonymous() => Method.Equals("Anonymous", StringComparison.OrdinalIgnoreCase);
-		}
-
 		static async Task<GetHordeAuthConfigResponse> ReadHordeConfigurationAsync(Uri hordeUrl)
 		{
 			// Read the configuration settings from the Horde server
@@ -170,8 +274,7 @@ namespace OidcToken
 				using HttpResponseMessage response = await httpClient.SendAsync(request);
 				response.EnsureSuccessStatusCode();
 
-				JsonSerializerOptions jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-				authConfig = await response.Content.ReadFromJsonAsync<GetHordeAuthConfigResponse>(jsonOptions);
+				authConfig = await response.Content.ReadFromJsonAsync<GetHordeAuthConfigResponse>(OidcTokenStateContext.Default.GetHordeAuthConfigResponse);
 
 				if (authConfig == null)
 				{
