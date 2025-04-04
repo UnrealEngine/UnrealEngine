@@ -1803,6 +1803,7 @@ bool UsdToUnreal::ConvertSkinnedMesh(
 		if (NumOriginalFaceVertices < 3)
 		{
 			++NumSkippedPolygons;
+			NumProcessedFaceVertexIndices += NumOriginalFaceVertices;
 			continue;
 		}
 
