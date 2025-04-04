@@ -82,6 +82,11 @@ namespace UnrealBuildTool.Rules
 			}
 
 			PrivateIncludePaths.Add(ModuleDirectory);
+
+			if (int.Parse(GetMaxVersion()) < 2022)
+			{
+				CppStandard = CppStandardVersion.Cpp17;
+			}
 		}
 
 		public abstract string GetMaxVersion();
