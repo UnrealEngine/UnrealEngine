@@ -482,6 +482,11 @@ public:
 	/** Adds a debug message to display to the user */
 	void AddAbilityTaskDebugMessage(UGameplayTask* AbilityTask, FString DebugMessage);
 
+#if WITH_EDITOR
+	/** Allow modification of the AssetTags (AbilityTags) while in editor */
+	FGameplayTagContainer& EditorGetAssetTags();
+#endif // WITH_EDITOR
+
 	// --------------------------------------
 	//	Public variables, exposed for backwards compatibility
 	// --------------------------------------

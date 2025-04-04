@@ -1684,8 +1684,15 @@ void UGameplayAbility::AddAbilityTaskDebugMessage(UGameplayTask* AbilityTask, FS
 	Msg.Message = FString::Printf(TEXT("{%s} %s"), AbilityTask ? *AbilityTask->GetDebugString() : TEXT(""), *DebugMessage);
 }
 
+#if WITH_EDITOR
+FGameplayTagContainer& UGameplayAbility::EditorGetAssetTags()
+{
+	return AbilityTags;
+}
+#endif //WITH_EDITOR
+
 /**
- *	Helper methods for adding GaAmeplayCues without having to go through GameplayEffects.
+ *	Helper methods for adding GameplayCues without having to go through GameplayEffects.
  *	For now, none of these will happen predictively. We can eventually build this out more to 
  *	work with the PredictionKey system.
  */
