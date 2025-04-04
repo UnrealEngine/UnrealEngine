@@ -2,21 +2,9 @@
 
 #include "AssetDefinitions/AssetDefinition_MetaHumanCollection.h"
 
-#include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
-#include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 
-#include "AssetToolsModule.h"
-#include "ContentBrowserModule.h"
-#include "ContentBrowserMenuContexts.h"
-#include "IContentBrowserSingleton.h"
-#include "Modules/ModuleManager.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "ToolMenu.h"
-#include "ToolMenus.h"
-#include "ToolMenuSection.h"
-
-#define LOCTEXT_NAMESPACE "MetaHumanCollection"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
 FText UAssetDefinition_MetaHumanCollection::GetAssetDisplayName() const
 {

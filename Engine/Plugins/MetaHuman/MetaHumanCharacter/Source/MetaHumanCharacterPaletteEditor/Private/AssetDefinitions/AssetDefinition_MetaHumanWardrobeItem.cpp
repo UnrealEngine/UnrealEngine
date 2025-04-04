@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AssetDefinitions/AssetDefinition_MetaHumanWardrobeItem.h"
+
+#include "MetaHumanWardrobeItem.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
+
+FText UAssetDefinition_MetaHumanWardrobeItem::GetAssetDisplayName() const
+{
+	return LOCTEXT("WardrobeItemDisplayName", "MetaHuman Wardrobe Item");
+}
+
+FLinearColor UAssetDefinition_MetaHumanWardrobeItem::GetAssetColor() const
+{
+	return FColor::Orange;
+}
+
+TSoftClassPtr<UObject> UAssetDefinition_MetaHumanWardrobeItem::GetAssetClass() const
+{
+	return UMetaHumanWardrobeItem::StaticClass();
+}
+
+TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanWardrobeItem::GetAssetCategories() const
+{
+	static const FAssetCategoryPath Categories[] = { FAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryPath", "MetaHuman") } };
+	return Categories;
+}
+
+#undef LOCTEXT_NAMESPACE

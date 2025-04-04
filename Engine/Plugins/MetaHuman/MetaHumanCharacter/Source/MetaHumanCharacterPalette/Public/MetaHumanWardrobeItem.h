@@ -53,7 +53,11 @@ public:
 	FName DefaultTargetSlotName;
 
 private:
-	// Will be a reference to the CDO if there's no overriding Instance owned by this object
+	/** 
+	 * The pipeline that will be used to build this Item.
+	 * 
+	 * Choose the appropriate pipeline for the type of Principal Asset.
+	 */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Character")
 	TObjectPtr<UMetaHumanItemPipeline> Pipeline;
 };
