@@ -136,20 +136,22 @@ void SLiveLinkClientPanel::Construct(const FArguments& Args, FLiveLinkClient* In
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Bottom)
 					[
-						SNew(SHorizontalBox)
-						+SHorizontalBox::Slot()
-						.AutoWidth()
-						.Padding(10, 4, 4, 10)
+						SNew(SBox)
+						.Padding(FMargin(100, 4, 4, 10))
 						[
-							SNew(STextBlock)
-							.Text(this, &SLiveLinkClientPanel::GetMessageCountText)
-						]
-						+SHorizontalBox::Slot()
-						.Padding(20, 4, 50, 10)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.Text(this, &SLiveLinkClientPanel::GetSelectedMessageOccurrenceText)
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Text(this, &SLiveLinkClientPanel::GetMessageCountText)
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(STextBlock)
+								.Text(this, &SLiveLinkClientPanel::GetSelectedMessageOccurrenceText)
+							]
 						]
 					]
 				]

@@ -2,11 +2,12 @@
 
 #include "LiveLinkHubSubjectSettings.h"
 
+#include "Clients/LiveLinkHubProvider.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubModule.h"
 #include "LiveLinkHubSubjectSettingsUtils.h"
 #include "Features/IModularFeatures.h"
-#include "Clients/LiveLinkHubProvider.h"
+#include "Misc/ConfigCacheIni.h"
 
 void ULiveLinkHubSubjectSettings::Initialize(FLiveLinkSubjectKey InSubjectKey)
 {
@@ -35,6 +36,14 @@ void ULiveLinkHubSubjectSettings::PreEditChange(FProperty* PropertyAboutToChange
 void ULiveLinkHubSubjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const bool bIsInLiveLinkHubApp = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
+
+	if (!bIsInLiveLinkHubApp)
+	{
+		// We're not using most of these settings in editor, so there's no use in calling CacheSubjectSettings or modifying the OutboundName.
+		return;
+	}
 
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkHubSubjectSettings, OutboundName))
 	{
