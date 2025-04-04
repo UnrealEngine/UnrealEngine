@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class ZenWidgets : ModuleRules
+public class StorageServerWidgets : ModuleRules
 {
-	public ZenWidgets(ReadOnlyTargetRules Target)
+	public StorageServerWidgets(ReadOnlyTargetRules Target)
 		 : base(Target)
 	{
 		PrivateDependencyModuleNames.AddRange(

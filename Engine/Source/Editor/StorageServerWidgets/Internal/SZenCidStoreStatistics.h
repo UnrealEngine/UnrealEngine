@@ -10,9 +10,9 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class ZENWIDGETS_API SZenCacheStatistics : public SCompoundWidget
+class STORAGESERVERWIDGETS_API SZenCidStoreStatistics : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SZenCacheStatistics)
+	SLATE_BEGIN_ARGS(SZenCidStoreStatistics)
 		: _ZenServiceInstance(nullptr)
 	{ }
 

@@ -10,7 +10,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWidget.h"
 
-class ZENWIDGETS_API SZenServiceStatus : public SCompoundWidget
+class STORAGESERVERWIDGETS_API SZenServiceStatus : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SZenServiceStatus)
 		: _ZenServiceInstance(nullptr)

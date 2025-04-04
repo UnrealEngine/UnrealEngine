@@ -10,7 +10,7 @@
 
 class SWidget;
 
-class ZENWIDGETS_API SZenStoreStausDialog : public SCompoundWidget
+class STORAGESERVERWIDGETS_API SZenStoreStausDialog : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SZenStoreStausDialog) {}
 	SLATE_END_ARGS()

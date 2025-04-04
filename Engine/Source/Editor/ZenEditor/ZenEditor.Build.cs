@@ -11,23 +11,23 @@ public class ZenEditor : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"DerivedDataCache",
+				"DerivedDataWidgets",
+				"EditorFramework",
+				"EditorSubsystem",
 				"Engine",
+				"InputCore",
+				"MessageLog",
+				"OutputLog",
 				"Slate",
 				"SlateCore",
-				"InputCore",
-				"EditorFramework",
+				"StorageServerWidgets",
+				"ToolMenus",
+				"ToolWidgets",
 				"UATHelper",
 				"UnrealEd",
-				"ToolMenus",
-				"OutputLog",
-				"DerivedDataCache",
-				"EditorSubsystem",
 				"WorkspaceMenuStructure",
-				"MessageLog",
-				"ToolWidgets",
-				"DerivedDataWidgets",
-				"Zen",
-				"ZenWidgets"
+				"Zen"
 			});
 
 		DynamicallyLoadedModuleNames.AddRange(
