@@ -12,14 +12,15 @@ public class NNEOnnxruntime : ModuleRules
 		Type = ModuleType.External;
 
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Internal"));
-
-		string OrtPlatformRelativePath = Path.Combine("Binaries", "ThirdParty", "Onnxruntime", Target.Platform.ToString());
-		string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
 		
+		string OrtPlatformRelativePath = Path.Combine("Binaries", "ThirdParty", "Onnxruntime");
 		string SharedLibFileName = "UNSUPPORTED_PLATFORM";
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64");
+			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
+
 			SharedLibFileName = "onnxruntime.dll";
 
 			PublicDelayLoadDLLs.Add(SharedLibFileName);
@@ -28,6 +29,9 @@ public class NNEOnnxruntime : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 		{
+			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Platform.ToString());
+			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
+
 			SharedLibFileName = "libonnxruntime.so.1.20";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.so";
 			
@@ -39,6 +43,9 @@ public class NNEOnnxruntime : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
+			OrtPlatformRelativePath = Path.Combine(OrtPlatformRelativePath, Target.Platform.ToString());
+			string OrtPlatformPath = Path.Combine(PluginDirectory, OrtPlatformRelativePath);
+
 			SharedLibFileName = "libonnxruntime.1.20.dylib";
 			string SharedLibFileNameWithoutVersion = "libonnxruntime.dylib";
 
