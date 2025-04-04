@@ -416,18 +416,24 @@ FName UOptimusNode::GetAvailablePinNameStable(const UObject* InNodeOrPin, FName 
 
 void UOptimusNode::PostCreateNode()
 {
+	TGuardValue<bool> NodeConstructionGuard(bConstructingNode, true);
 	InitializeTransientData();
 	
 	CachedPinLookup.Empty();
+
 	Pins.Empty();
+	
+	ConstructNode();
 
-	{
-		TGuardValue<bool> NodeConstructionGuard(bConstructingNode, true);
-		ConstructNode();
+	// Update the pins display names
+	InitializePinsDisplayName();
+}
 
-		// Update the pins display names
-		InitializePinsDisplayName();
-	}
+void UOptimusNode::PostDeserializeNode()
+{
+	TGuardValue<bool> NodeConstructionGuard(bConstructingNode, true);
+	InitializeTransientData();
+	InitializePinsDisplayName();	
 }
 
 
@@ -446,11 +452,8 @@ void UOptimusNode::PostLoad()
 	// PostLoad fix up pass
 	PostLoadNodeSpecificData();
 
-	// Now that all serialized data is ready, let's generate any transient data
-	InitializeTransientData();
-
-	// Update the pins display names
-	InitializePinsDisplayName();
+	// Initialize transient data for nodes and pins
+	PostDeserializeNode();
 }
 
 void UOptimusNode::PostLoadNodeSpecificData()
