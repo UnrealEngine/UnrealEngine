@@ -9,11 +9,14 @@
 #include "AssetDefinitionAssetInfo.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "AssetViewTypes.h"
 #include "AutoReimport/AssetSourceFilenameCache.h"
 #include "CollectionManagerModule.h"
+#include "Containers/VersePath.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserUtils.h"
+#include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "Misc/EngineBuildSettings.h"
@@ -77,6 +80,17 @@ void FAssetSystemContentBrowserInfoProvider::PopulateAssetInfo(TArray<FAssetDisp
 			PathInfo.StatusDescription = FText::FromName(AssetItem->GetItem().GetVirtualPath());
 		}
 		OutAssetDisplayInfo.Add(PathInfo);
+
+		if (ItemAssetData.IsValid() && FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
+		{
+			UE::Core::FVersePath VersePath = ItemAssetData.GetVersePath();
+			if (VersePath.IsValid())
+			{
+				FAssetDisplayInfo& VersePathInfo = OutAssetDisplayInfo.AddDefaulted_GetRef();
+				VersePathInfo.StatusTitle = LOCTEXT("TileViewTooltipVersePath", "Verse Path");
+				VersePathInfo.StatusDescription = FText::FromString(VersePath.ToString());
+			}
+		}
 
 		if (ItemAssetData.IsValid() && ItemAssetData.PackageName != NAME_None)
 		{

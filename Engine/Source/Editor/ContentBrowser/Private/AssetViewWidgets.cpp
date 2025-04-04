@@ -11,6 +11,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetTagItemTypes.h"
 #include "AssetThumbnail.h"
+#include "AssetToolsModule.h"
 #include "AssetViewTypes.h"
 #include "AssetViewUtils.h"
 #include "AutoReimport/AssetSourceFilenameCache.h"
@@ -21,6 +22,7 @@
 #include "Containers/StringFwd.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
+#include "Containers/VersePath.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserItem.h"
 #include "ContentBrowserItemData.h"
@@ -35,6 +37,7 @@
 #include "Framework/Text/TextLayout.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "IAssetTools.h"
 #include "ICollectionContainer.h"
 #include "ICollectionManager.h"
 #include "ISourceControlModule.h"
@@ -830,6 +833,15 @@ TSharedRef<SWidget> SAssetViewItem::CreateToolTipWidget() const
 			else
 			{
 				AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipPath", "Path"), FText::FromName(AssetItem->GetItem().GetVirtualPath()), false);
+			}
+
+			if (ItemAssetData.IsValid() && FAssetToolsModule::GetModule().Get().ShowingContentVersePath())
+			{
+				UE::Core::FVersePath VersePath = ItemAssetData.GetVersePath();
+				if (VersePath.IsValid())
+				{
+					AddToToolTipInfoBox(InfoBox, LOCTEXT("TileViewTooltipVersePath", "Verse Path"), FText::FromString(VersePath.ToString()), false);
+				}
 			}
 
 			if (ItemAssetData.IsValid() && ItemAssetData.PackageName != NAME_None)
