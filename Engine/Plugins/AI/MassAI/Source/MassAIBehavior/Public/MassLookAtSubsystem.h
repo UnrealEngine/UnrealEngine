@@ -44,14 +44,14 @@ public:
 	 * Creates a new LookAt request using the provided parameters for the mass entity associated to 'ViewerActor', if any.
 	 * Method will log an error if it fails (e.g., no associated mass entity).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
 	FMassLookAtRequestHandle CreateRequest(AActor* ViewerActor, FMassLookAtPriority Priority, FVector TargetLocation) const;
 
 	/**
 	 * Removes given request from the active LookAt requests.
 	 * Method will log an error if it fails (e.g., invalid request handle).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "LookAt")
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt")
 	void DeleteRequest(FMassLookAtRequestHandle RequestHandle) const;
 
 	/**

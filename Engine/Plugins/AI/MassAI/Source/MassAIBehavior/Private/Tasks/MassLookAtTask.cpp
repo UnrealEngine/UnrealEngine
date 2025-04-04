@@ -37,8 +37,7 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 			[&Context, SelfEntity = MassStateTreeContext.GetEntity(), &InstanceData, Mode = LookAtMode, Priority = Priority, InterpolationSpeed = InterpolationSpeed]
 			(FMassEntityManager& InEntityManager)
 			{
-				FMassArchetypeCompositionDescriptor Composition;
-				Composition.Fragments.Add(*FMassLookAtRequestFragment::StaticStruct());
+				const FMassArchetypeCompositionDescriptor Composition{FMassFragmentBitSet(*FMassLookAtRequestFragment::StaticStruct())};
 
 				constexpr int32 NumRequestsToCreate = 1;
 				TArray<FMassEntityHandle> Requests;
