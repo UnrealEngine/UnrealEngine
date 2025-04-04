@@ -238,7 +238,7 @@ FReply SSelectSourceControlGroupWidget::OpenDialog()
 
 						FString GroupName = *selectedGroup;
 						TArray<FString> CurrentValues = targetTag->GetValues();
-						if (!CurrentValues.ContainsByPredicate([GroupName](const FString& Value) { return Value.Equals(GroupName, ESearchCase::IgnoreCase); }))
+						if (!CurrentValues.ContainsByPredicate([GroupName](const FString& Value) { return Value.TrimChar('@').Equals(GroupName.TrimChar('@'), ESearchCase::IgnoreCase); }))
 						{
 							return FText::FromString("Add group");
 						}
@@ -360,7 +360,7 @@ void SSelectSourceControlGroupWidget::ProcessGroupSelected(TSharedPtr<FString> I
 	}
 	else
 	{
-		CurrentValues.Remove(GroupName);
+		CurrentValues.RemoveAll([GroupName](const FString& Value) { return Value.TrimChar('@').Equals(GroupName.TrimChar('@'), ESearchCase::IgnoreCase); });
 	}
 
 	ModelInterface->SetTagValues(*TargetTag, CurrentValues);

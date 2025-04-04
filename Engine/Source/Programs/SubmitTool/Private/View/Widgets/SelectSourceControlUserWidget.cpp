@@ -121,9 +121,11 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 		]
 		+SHorizontalBox::Slot()
 		.AutoWidth()
+		.Padding(5, 0, 0, 0)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SCheckBox)
+			.Visibility_Lambda([this](){ return TargetTag->Definition.InputSubType == TEXT("SwarmApproved") ? EVisibility::Collapsed : EVisibility::All ;})
 			.IsChecked_Lambda([]() { return FSubmitToolUserPrefs::Get()->bAppendAtForP4Users ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			.OnCheckStateChanged_Lambda([](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bAppendAtForP4Users = InNewState == ECheckBoxState::Checked; })
 		]
@@ -133,8 +135,8 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 		[
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-			.IsFocusable(false)			
-
+			.Visibility_Lambda([this]() { return TargetTag->Definition.InputSubType == TEXT("SwarmApproved") ? EVisibility::Collapsed : EVisibility::All; })
+			.IsFocusable(false)		
 			.OnClicked_Lambda([]() { FSubmitToolUserPrefs::Get()->bAppendAtForP4Users = !FSubmitToolUserPrefs::Get()->bAppendAtForP4Users; return FReply::Handled(); })
 			[
 				SNew(STextBlock)
@@ -294,7 +296,7 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 				if(TargetTag)
 				{
 					TArray<FString> CurrentValues = TargetTag->GetValues();
-					bExists = CurrentValues.ContainsByPredicate([UserName](const FString& Value) { return Value.Equals(UserName, ESearchCase::IgnoreCase); });
+					bExists = CurrentValues.ContainsByPredicate([UserName](const FString& Value) { return Value.TrimChar('@').Equals(UserName.TrimChar('@'), ESearchCase::IgnoreCase); });
 				}
 				else
 				{
@@ -431,7 +433,7 @@ FReply SSelectSourceControlUserWidget::OnCancelClicked()
 
 void SSelectSourceControlUserWidget::ProcessUserSelected(TSharedPtr<FUserData> InUser)
 {
-	const FString Username = FSubmitToolUserPrefs::Get()->bAppendAtForP4Users ? TEXT("@") + InUser->Username : InUser->Username;
+	const FString Username = TargetTag->Definition.InputSubType != TEXT("SwarmApproved") && FSubmitToolUserPrefs::Get()->bAppendAtForP4Users ? TEXT("@") + InUser->Username : InUser->Username;
 
 	TArray<FString> CurrentValues;
 	if(TargetTag)
@@ -456,7 +458,7 @@ void SSelectSourceControlUserWidget::ProcessUserSelected(TSharedPtr<FUserData> I
 	}
 	else
 	{
-		CurrentValues.Remove(Username);
+		CurrentValues.RemoveAll([Username](const FString& Value) { return Value.TrimChar('@').Equals(Username.TrimChar('@'), ESearchCase::IgnoreCase); });
 	}
 
 	if(TargetTag)
