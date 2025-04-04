@@ -26,6 +26,7 @@ namespace uba
 		TCV("libdbus-1.so"),
 		TCV("libgcc_s.so"),
 		TCV("libm.so"),
+		TCV("libdxil.so"),
 		TCV("libX11.so"),
 		TCV("libXext.so"),
 		TCV("libXcursor.so"),
