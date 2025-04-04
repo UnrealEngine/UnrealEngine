@@ -239,9 +239,11 @@ void FMediaPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuil
 						{
 							if (const TSharedPtr<FMediaPlateCustomization> Self = WeakSelf.Pin())
 							{
+								// We want this logic to be as mutually exclusive with the play button visibility as possible so
+								// they don't show at the same time and cause other buttons to move around.
 								const bool bAllPaused = Self->IsTrueForAllPlayers([](const UMediaPlayer* InMediaPlayer)
 								{
-									return InMediaPlayer->IsPaused();
+									return !InMediaPlayer->IsPlaying(); // Not using IsPaused() as it is not the logical inverse of IsPlaying.
 								});
 								return bAllPaused ? EVisibility::Collapsed : EVisibility::Visible;
 							}
