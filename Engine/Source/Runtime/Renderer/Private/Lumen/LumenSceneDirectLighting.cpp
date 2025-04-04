@@ -2015,6 +2015,15 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 			FLightRenderParameters ShaderParameters;
 			LightSceneInfo->Proxy->GetLightShaderParameters(ShaderParameters);
 
+			const uint8 LightType = LightSceneInfo->Proxy->GetLightType();
+			if (LightType == LightType_Directional && LightSceneInfo->Proxy->GetUsePerPixelAtmosphereTransmittance())
+			{
+				// When using PerPixelTransmittance, transmittance is evaluated per pixel by sampling the transmittance texture. It gives better gradient on large scale objects such as mountains.
+				// However, to skip doing that texture sampling in Lumen card lighting or having the lumen shadow cache forced to be colored, we use the simple planet top ground transmittance as a simplification.
+				// That will work for most of the cases for most of the map/terrain at the top of the virtual planet.
+				ShaderParameters.Color *= LightSceneInfo->Proxy->GetAtmosphereTransmittanceTowardSun();
+			}
+
 			if (LightSceneInfo->Proxy->IsInverseSquared())
 			{
 				ShaderParameters.FalloffExponent = 0;
@@ -2047,7 +2056,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 			LightData.RectLightBarnCosAngle = ShaderParameters.RectLightBarnCosAngle;
 			LightData.RectLightBarnLength = ShaderParameters.RectLightBarnLength;
 			LightData.RectLightAtlasMaxLevel = ShaderParameters.RectLightAtlasMaxLevel > 0.0f ? ShaderParameters.RectLightAtlasMaxLevel : 0.0f;
-			LightData.LightType = LightSceneInfo->Proxy->GetLightType();
+			LightData.LightType = LightType;
 
 			if (LightData.LightType == LightType_Rect)
 			{

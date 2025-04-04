@@ -388,6 +388,14 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 			FLightRenderParameters LightParameters;
 			Light.LightSceneInfo->Proxy->GetLightShaderParameters(LightParameters);
 
+			if (Light.LightType == LightType_Directional && Light.LightSceneInfo->Proxy->GetUsePerPixelAtmosphereTransmittance())
+			{
+				// When using PerPixelTransmittance, transmittance is evaluated per pixel by sampling the transmittance texture. It gives better gradient on large scale objects such as mountains.
+				// However, to skip doing that texture sampling in ray tracing, we use the simple planet top ground transmittance as a simplification.
+				// That will work for most of the cases for most of the map/terrain at the top of the virtual planet.
+				LightParameters.Color *= Light.LightSceneInfo->Proxy->GetAtmosphereTransmittanceTowardSun();
+			}
+
 			if (Light.LightSceneInfo->Proxy->IsInverseSquared())
 			{
 				LightParameters.FalloffExponent = 0;
