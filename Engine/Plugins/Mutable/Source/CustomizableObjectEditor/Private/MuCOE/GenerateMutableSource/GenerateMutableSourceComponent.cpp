@@ -285,11 +285,10 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		{
 			MeshNode = new mu::NodeMeshConstant();
 
-			FString MeshUniqueTags;
-			constexpr bool bIsPassthrough = true;
-			TSoftClassPtr<UAnimInstance> AnimInstance;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(SkeletalMesh, AnimInstance, 0, 0, 0, 0, MeshUniqueTags, 0, 
-																GenerationContext, TypedComponentPassthroughMesh, nullptr, bIsPassthrough);
+			FMutableSourceMeshData Source;
+			Source.Mesh = SkeletalMesh;
+			Source.bIsPassthrough = true;
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, 0, 0, 0, 0, {}, GenerationContext, Node);
 
 			MeshNode->Value = MutableMesh;
 		}

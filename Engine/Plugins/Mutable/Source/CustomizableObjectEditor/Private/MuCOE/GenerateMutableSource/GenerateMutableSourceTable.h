@@ -10,6 +10,7 @@ class UCustomizableObjectNodeTable;
 class UDataTable;
 class UEdGraphPin;
 struct FMutableGraphGenerationContext;
+struct FMutableSourceMeshData;
 
 
 /** 
@@ -27,8 +28,9 @@ struct FMutableGraphGenerationContext;
  * @param GenerationContext 
  * @return  */
 bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UEdGraphPin* Pin, mu::Ptr<mu::FTable> MutableTable, const FString& DataTableColumnName, const FProperty* ColumnProperty,
+	const FMutableSourceMeshData& BaseMeshData,
 	int32 LODIndexConnected, int32 SectionIndexConnected,
-	int32 LODIndex, int32 SectionIndex, uint32 SurfaceMetadataId,
+	int32 LODIndex, int32 SectionIndex,
 	bool bOnlyConnectedLOD,
 	FMutableGraphGenerationContext& GenerationContext);
 
@@ -52,7 +54,8 @@ bool GenerateTableColumn(const UCustomizableObjectNodeTable* TableNode, const UE
  * @return  */
 bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, mu::Ptr<mu::FTable> MutableTable, const FString& ColumnName,
 	const FString& RowName, uint32 RowId, uint8* CellData, const FProperty* ColumnProperty,
-	int32 LODIndexConnected, int32 SectionIndexConnected, int32 LODIndex, int32 SectionIndex, uint32 SectionMetadataId,
+	const FMutableSourceMeshData& BaseMeshData,
+	int32 LODIndexConnected, int32 SectionIndexConnected, int32 LODIndex, int32 SectionIndex,
 	bool bOnlyConnectedLOD,
 	FMutableGraphGenerationContext& GenerationContext);
 

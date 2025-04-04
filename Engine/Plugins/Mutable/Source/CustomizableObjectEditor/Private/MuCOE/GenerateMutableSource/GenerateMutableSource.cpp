@@ -706,8 +706,61 @@ mu::Ptr<mu::NodeMeshApplyPose> CreateNodeMeshApplyPose(FMutableGraphGenerationCo
 	return NodeMeshApplyPose;
 }
 
-uint32 AddUniqueSurfaceMetadata(const FSkeletalMaterial* Material, const FSkelMeshSection* MeshSection, TMap<uint32, FMutableSurfaceMetadata>& InOutHashSurfaceMetadataSet)
+
+uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetadata, FMutableCompilationContext& CompilationContext)
 {
+	auto GetSkeletalMaterialFunc = [](const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex) -> const FSkeletalMaterial*
+		{
+			if (!SkeletalMesh)
+			{
+				return nullptr;
+			}
+
+			// We assume that LODIndex and MaterialIndex are valid for the imported model
+			int32 MaterialIndex = INDEX_NONE;
+
+			// Check if we have lod info map to get the correct material index
+			if (const FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LODIndex))
+			{
+				if (LodInfo->LODMaterialMap.IsValidIndex(SectionIndex))
+				{
+					MaterialIndex = LodInfo->LODMaterialMap[SectionIndex];
+				}
+			}
+
+			if (MaterialIndex == INDEX_NONE)
+			{
+				const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
+				if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex) && ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
+				{
+					MaterialIndex = ImportedModel->LODModels[LODIndex].Sections[SectionIndex].MaterialIndex;
+				}
+			}
+
+			if (SkeletalMesh->GetMaterials().IsValidIndex(MaterialIndex))
+			{
+				return &SkeletalMesh->GetMaterials()[MaterialIndex];
+			}
+			
+			return nullptr;
+		};
+
+	auto GetMeshSectionFunc = [](const USkeletalMesh* SkeletalMesh, uint8 LODIndex, uint8 SectionIndex) -> const FSkelMeshSection*
+	{
+		if (!SkeletalMesh)
+		{
+			return nullptr;
+		}
+
+		const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
+		if (ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex) && ImportedModel->LODModels[LODIndex].Sections.IsValidIndex(SectionIndex))
+		{
+			return &ImportedModel->LODModels[LODIndex].Sections[SectionIndex];
+		}
+
+		return nullptr;
+	};
+
 	auto HashSurfaceMetadataFunc = [](const FMutableSurfaceMetadata& Data) -> uint32
 	{
 		// Create a string representation of the metadata.
@@ -730,24 +783,32 @@ uint32 AddUniqueSurfaceMetadata(const FSkeletalMaterial* Material, const FSkelMe
 		return A.bCastShadow == B.bCastShadow && A.MaterialSlotName == B.MaterialSlotName;
 	};
 
+	if (uint32* Found = CompilationContext.CachedSurfaceMetadataIds.Find(SourceMetadata))
+	{
+		return *Found;
+	}
+	
+	USkeletalMesh* MetadataBaseMesh = Cast<USkeletalMesh>(MutablePrivate::LoadObject(SourceMetadata.Mesh));
+	
 	FMutableSurfaceMetadata SurfaceMetadata;
 
-	if (Material)
+	if (const FSkeletalMaterial* Material = GetSkeletalMaterialFunc(MetadataBaseMesh, SourceMetadata.LODIndex, SourceMetadata.SectionIndex))
 	{
 		SurfaceMetadata.MaterialSlotName = Material->MaterialSlotName;
 	}
 
-	if (MeshSection)
+	if (const FSkelMeshSection* MeshSection = GetMeshSectionFunc(MetadataBaseMesh, SourceMetadata.LODIndex, SourceMetadata.SectionIndex))
 	{
 		SurfaceMetadata.bCastShadow = MeshSection->bCastShadow;
 	}
 
 	uint32 SurfaceMetadataUniqueHash = Private::GenerateUniquePersistentHash(
-			SurfaceMetadata, InOutHashSurfaceMetadataSet, HashSurfaceMetadataFunc, CompareSurfaceMetadataFunc);
+			SurfaceMetadata, CompilationContext.SurfaceMetadata, HashSurfaceMetadataFunc, CompareSurfaceMetadataFunc);
 
 	if (SurfaceMetadataUniqueHash != 0)
 	{
-		InOutHashSurfaceMetadataSet.FindOrAdd(SurfaceMetadataUniqueHash, SurfaceMetadata);
+		CompilationContext.SurfaceMetadata.FindOrAdd(SurfaceMetadataUniqueHash, SurfaceMetadata);
+		CompilationContext.CachedSurfaceMetadataIds.FindOrAdd(SourceMetadata, SurfaceMetadataUniqueHash);
 	}
 	else
 	{
@@ -1643,19 +1704,18 @@ TSharedPtr<mu::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGen
 
 TSharedPtr<mu::FMesh> GenerateMeshConstant(
 	const FMutableSourceMeshData& Source,
-	FMutableGraphGenerationContext& GenerationContext, 
-	bool bIsPassthrough)
+	FMutableGraphGenerationContext& GenerationContext)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMeshConstant)
 
-	if (!Source.Mesh)
+	if (Source.Mesh.IsNull())
 	{
 		return nullptr;
 	}
 
 	bool bForceLoad = false;
 	bool bIsCompileTime = false;
-	if (!bIsPassthrough)
+	if (!Source.bIsPassthrough)
 	{
 		bForceLoad = true;
 		// TODO: For now, even in none, we turn them into compile-time references, since runtime meshes are not
@@ -1677,7 +1737,7 @@ TSharedPtr<mu::FMesh> GenerateMeshConstant(
 	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = nullptr;
 	int32 Num = 0;
 
-	if (bIsPassthrough)
+	if (Source.bIsPassthrough)
 	{
 		Entry = &GenerationContext.PassthroughMeshMap.FindOrAdd(Source.Mesh, InvalidEntry);
 		Num = GenerationContext.PassthroughMeshMap.Num();

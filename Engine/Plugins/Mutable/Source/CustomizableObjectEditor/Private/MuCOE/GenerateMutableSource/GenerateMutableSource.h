@@ -58,6 +58,7 @@ struct FMutableRefSkeletalMeshData;
 struct FMutableRefSocket;
 struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
+struct FMutableSourceSurfaceMetadata;
 enum class EPinMode;
 enum class ETableCompilationFilterOperationType : uint8;
 
@@ -479,6 +480,10 @@ struct FMutableCompilationContext
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
 
 	/** */
+	TMap<FMutableSourceSurfaceMetadata, uint32> CachedSurfaceMetadataIds;
+	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
+
+	/** */
 	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
 
 	/** Only Mesh Components (no passthrough). */
@@ -776,8 +781,6 @@ struct FMutableGraphGenerationContext
 	// For a given material node (the key is node package path + node uid + image index in node) stores images generated for the same node at a higher quality LOD to reuse that image node
 	TMap<FString, FGroupProjectorImageInfo> GroupProjectorLODCache;
 	
-	TMap<uint32, FMutableSurfaceMetadata> SurfaceMetadata;
-
 	uint8 FromLOD = 0; // LOD to append to the CurrentLOD when using AutomaticLODs. 
 	uint8 CurrentLOD = 0;
 	FName CurrentMeshComponent;
@@ -972,7 +975,7 @@ int32 GetMaxTextureSize(const UTexture2D& ReferenceTexture, const UTextureLODSet
 int32 GetTextureSizeInGame(const UTexture2D& Texture, const UTextureLODSettings& LODSettings);
 
 TSharedPtr<mu::FImage> GenerateImageConstant(UTexture*, FMutableGraphGenerationContext&, bool bIsReference);
-TSharedPtr<mu::FMesh> GenerateMeshConstant(const FMutableSourceMeshData& Source, FMutableGraphGenerationContext&, bool bIsReference);
+TSharedPtr<mu::FMesh> GenerateMeshConstant(const FMutableSourceMeshData& Source, FMutableGraphGenerationContext&);
 
 /** Generates a mutable image descriptor from an unreal engine texture */
 mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);
@@ -982,7 +985,7 @@ mu::FImageDesc GenerateImageDescriptor(UTexture* Texture);
  * 
  * return the unique id for the SurfaceMetadata in HashSurfaceMetadataSet.
  **/
-uint32 AddUniqueSurfaceMetadata(const FSkeletalMaterial* Material, const FSkelMeshSection* MeshSection, TMap<uint32, FMutableSurfaceMetadata>& InOutHashSurfaceMetadataSet);
+uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, FMutableCompilationContext& CompilationContext);
 
 /** Convert a mesh to Mutable format.
 */

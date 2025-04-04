@@ -939,7 +939,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->StateUIDataMap = MoveTemp(GenerationContext.StateUIDataMap);
 		ModelResources->IntParameterOptionDataTable = MoveTemp(GenerationContext.IntParameterOptionDataTable);
 
-		ModelResources->SurfaceMetadata = MoveTemp(GenerationContext.SurfaceMetadata);
 
 		ModelResources->GroupNodeMap = GenerationContext.GroupNodeMap;
 
@@ -1463,6 +1462,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ClothingAssetData.ConfigsData.RemoveAllSwap(IsSharedConfigData);
 		}
 
+		ModelResources->SurfaceMetadata = MoveTemp(CompilationContext->SurfaceMetadata);
 		ModelResources->MeshMetadata = MoveTemp(CompilationContext->MeshMetadata);
 	}
 

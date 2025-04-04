@@ -92,13 +92,16 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 			const EMutableMeshConversionFlags ShapeFlags =
 				EMutableMeshConversionFlags::IgnoreSkinning |
 				EMutableMeshConversionFlags::IgnorePhysics |
-				EMutableMeshConversionFlags::IgnoreMorphs;
+				EMutableMeshConversionFlags::IgnoreMorphs |
+				EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 
 			GenerationContext.MeshGenerationFlags.Push(ShapeFlags);
 
 			bool bMeshMustExist = true;
 			bool bForceImmediateConversion = true;
-			MutableMesh = ConvertSkeletalMeshToMutable(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), bMeshMustExist, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), 0, GenerationContext, nullptr, nullptr, bForceImmediateConversion);
+			FMutableSourceMeshData Source;
+			Source.Mesh = SkeletalMesh;
+			MutableMesh = ConvertSkeletalMeshToMutable(Source, bMeshMustExist, UnrealLayout->GetLOD(), UnrealLayout->GetMaterial(), GenerationContext, nullptr, bForceImmediateConversion);
 
 			GenerationContext.MeshGenerationFlags.Pop();
 		}

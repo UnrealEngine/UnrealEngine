@@ -2422,7 +2422,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 		MeshMetadata.MorphMetadataId = MorphUniqueHash;
 		MeshMetadata.ClothingMetadataId = ClothingUniqueHash;
-		MeshMetadata.SurfaceMetadataId = Source.SurfaceMetadataId;
+		MeshMetadata.SurfaceMetadataId = AddUniqueSurfaceMetadata(Source.Metadata, Context);
 
 		auto HashMeshMetadataFunc = [](const FMutableMeshMetadata& Data) -> uint32
 			{
@@ -2517,33 +2517,26 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 
 TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
-	TSoftObjectPtr<UStreamableRenderAsset> InSkeletalMesh, const TSoftClassPtr<UAnimInstance>& AnimBp,
-	bool bMeshMustExist, int32 LODIndex, int32 SectionIndex, 
-	uint32 SurfaceMetadataId,
+	FMutableSourceMeshData& Source,
+	bool bMeshMustExist, int32 LODIndex, int32 SectionIndex,
 	FMutableGraphGenerationContext& GenerationContext, 
 	const UCustomizableObjectNode* CurrentNode, 
-	USkeletalMesh* TableReferenceSkeletalMesh,
 	bool bForceImmediateConversion)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshToMutable);
 
-	if(!InSkeletalMesh)
+	if(Source.Mesh.IsNull())
 	{
 		return nullptr;
 	}
 
 	// Prepare the data that is needed for the core mesh conversion.
-	FMutableSourceMeshData Source;
-	Source.Mesh = InSkeletalMesh;
-	Source.AnimInstance = AnimBp;
 	Source.bMeshMustExist = bMeshMustExist;
 	Source.LODIndex = LODIndex;
 	Source.SectionIndex = SectionIndex;
-	Source.SurfaceMetadataId = SurfaceMetadataId;
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
 	Source.MessageContext = CurrentNode;
 	Source.Component = GenerationContext.CurrentMeshComponent;
-	Source.TableReferenceSkeletalMesh = TableReferenceSkeletalMesh;
 
 	// Prepare source data for realtime morph targets
 	const UCustomizableObjectNodeSkeletalMesh* NodeTypedSkMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(CurrentNode);
@@ -2558,11 +2551,13 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 	// Add additional participating objects
 	{
+		const FName LongPackageFName = Source.Mesh.GetLongPackageFName();
+
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		TArray<FAssetData> Assets;
 		{
 			TArray<FName> PackageDependencies;
-			AssetRegistryModule.Get().GetDependencies(InSkeletalMesh.GetLongPackageFName(), PackageDependencies);
+			AssetRegistryModule.Get().GetDependencies(LongPackageFName, PackageDependencies);
 
 			FARFilter Filter;
 			for (const FName& PackageName : PackageDependencies)
@@ -2591,7 +2586,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 
 			if (!bSkeletonFound)
 			{
-				FString Msg = FString::Printf(TEXT("No skeleton provided when converting SkeletalMesh [%s]."), *InSkeletalMesh.GetLongPackageName());
+				FString Msg = FString::Printf(TEXT("No skeleton provided when converting SkeletalMesh [%s]."), *LongPackageFName.ToString());
 				GenerationContext.Log(FText::FromString(Msg), Source.MessageContext);
 				return nullptr;
 			}
@@ -2608,7 +2603,7 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 					TArray<FAssetData> ClothAssets;
 					{
 						TArray<FName> ClothPackageDependencies;
-						AssetRegistryModule.Get().GetDependencies(InSkeletalMesh.GetLongPackageFName(), ClothPackageDependencies);
+						AssetRegistryModule.Get().GetDependencies(LongPackageFName, ClothPackageDependencies);
 
 						FARFilter ClothFilter;
 						for (const FName& PackageName : ClothPackageDependencies)
@@ -2625,11 +2620,10 @@ TSharedPtr<mu::FMesh> ConvertSkeletalMeshToMutable(
 		}
 	}
 
-	bool bIsPassthrough = false;
 	TSharedPtr<mu::FMesh> MutableMesh;
 	if (!bForceImmediateConversion)
 	{
-		MutableMesh = GenerateMeshConstant(Source, GenerationContext, bIsPassthrough);
+		MutableMesh = GenerateMeshConstant(Source, GenerationContext);
 	}
 	else
 	{
@@ -2829,14 +2823,14 @@ TSharedPtr<mu::FMesh> ConvertStaticMeshToMutable(const UStaticMesh* StaticMesh, 
 
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
-TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh( TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance, int32 LODIndexConnected, int32 SectionIndexConnected,
-									  int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, uint32 SurfaceMetadataId, FMutableGraphGenerationContext & GenerationContext, 
-									  const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsPassthrough)
+TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh(FMutableSourceMeshData& Source, int32 LODIndexConnected, int32 SectionIndexConnected,
+									  int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, FMutableGraphGenerationContext & GenerationContext, 
+									  const UCustomizableObjectNode* CurrentNode)
 {
 	// Get the mesh generation flags to use
 	EMutableMeshConversionFlags CurrentFlags = GenerationContext.MeshGenerationFlags.Last();
 
-	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, UniqueTags, CurrentNode };
+	FMutableGraphGenerationContext::FGeneratedMeshData::FKey Key = { Source.Mesh, LODIndex, GenerationContext.CurrentLOD, SectionIndex, CurrentFlags, UniqueTags, CurrentNode };
 	TSharedPtr<mu::FMesh> MutableMesh = GenerationContext.FindGeneratedMesh(Key);
 	if (MutableMesh)
 	{
@@ -2852,15 +2846,13 @@ TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh( TSoftObjectPtr<UStreamableRen
 		((LODIndex == LODIndexConnected) && (SectionIndex == SectionIndexConnected));
 
 	// At some point we will want all meshes to be references at compile-time. For now, just create the actual pass-through meshes.
-	if (bIsPassthrough)
+	if (Source.bIsPassthrough)
 	{
-		FMutableSourceMeshData Source;
-		Source.Mesh = Mesh;
-		MutableMesh = GenerateMeshConstant(Source, GenerationContext, bIsPassthrough);
+		MutableMesh = GenerateMeshConstant(Source, GenerationContext);
 	}
 	else
 	{
-		MutableMesh = ConvertSkeletalMeshToMutable(Mesh, AnimInstance, bMeshMustExist, LODIndex, SectionIndex, SurfaceMetadataId, GenerationContext, CurrentNode, TableReferenceSkeletalMesh);
+		MutableMesh = ConvertSkeletalMeshToMutable(Source, bMeshMustExist, LODIndex, SectionIndex, GenerationContext, CurrentNode);
 	}
 
 	if (MutableMesh)
@@ -2875,7 +2867,7 @@ TSharedPtr<mu::FMesh> GenerateMutableSkeletalMesh( TSoftObjectPtr<UStreamableRen
 // Convert a Mesh constant to a mutable format. UniqueTags are the tags that make this Mesh unique that cannot be merged in the cache 
 // with the exact same Mesh with other tags
 TSharedPtr<mu::FMesh> GenerateMutableStaticMesh(TSoftObjectPtr<UStreamableRenderAsset> Mesh, const TSoftClassPtr<UAnimInstance>& AnimInstance,
-	int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, uint32 SurfaceMetadataId, FMutableGraphGenerationContext& GenerationContext,
+	int32 LODIndex, int32 SectionIndex, const FString& UniqueTags, FMutableGraphGenerationContext& GenerationContext,
 	const UCustomizableObjectNode* CurrentNode, USkeletalMesh* TableReferenceSkeletalMesh, bool bIsPassthrough)
 {
 	// Get the mesh generation flags to use
@@ -2952,9 +2944,10 @@ TSharedPtr<mu::FMesh> BuildMorphedMutableMesh(const UEdGraphPin* BaseSourcePin, 
 	{
 		GetLODAndSectionForAutomaticLODs(GenerationContext, *Node, *SkeletalMesh, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD);
 		// Get the base mesh
-		constexpr bool bIsPassthrough = false;
-		TSharedPtr<mu::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(SkeletalMesh, TSoftClassPtr<UAnimInstance>(), LODIndexConnected, SectionIndexConnected,
-			LODIndex, SectionIndex, FString(), 0, GenerationContext, Node, nullptr, bIsPassthrough);
+		FMutableSourceMeshData Source;
+		Source.Mesh = SkeletalMesh;
+		TSharedPtr<mu::FMesh> BaseSourceMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
+			LODIndex, SectionIndex, FString(), GenerationContext, Node);
 		check(BaseSourceMesh->IsReference());
 		// The mesh will be modified and it may come from a cache, so we need to clone it.
 		MorphedSourceMesh = BaseSourceMesh->Clone(); 
@@ -3636,7 +3629,7 @@ mu::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 
 mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	FMutableGraphGenerationContext& GenerationContext,
-	uint32 SurfaceMetadataId,
+	const FMutableSourceMeshData& BaseMeshData,
 	const bool bLinkedToExtendMaterial,
 	const bool bOnlyConnectedLOD)
 {
@@ -3751,9 +3744,12 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 			
-			constexpr bool bIsPassthrough = false;
-			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(SkeletalMesh, TypedNodeSkel->AnimInstance, LODIndexConnected, SectionIndexConnected,
-																LODIndex, SectionIndex, MeshUniqueTags, SurfaceMetadataId, GenerationContext, TypedNodeSkel, nullptr, bIsPassthrough);
+			FMutableSourceMeshData Source = BaseMeshData;
+			Source.Mesh = SkeletalMesh;
+			Source.AnimInstance = TypedNodeSkel->AnimInstance;
+
+			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableSkeletalMesh(Source, LODIndexConnected, SectionIndexConnected,
+																LODIndex, SectionIndex, MeshUniqueTags, GenerationContext, TypedNodeSkel);
 			if (MutableMesh)
 			{
 				MeshNode->Value = MutableMesh;
@@ -3893,7 +3889,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			constexpr bool bIsPassthrough = false;
 			TSharedPtr<mu::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex,
-														  FString(), 0, GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
+														  FString(), GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
 			if (MutableMesh)
 			{
 				MeshNode->Value = MutableMesh;
@@ -3967,7 +3963,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			// Mesh Morph Stack Management
 			FMorphNodeData NewMorphData = { TypedNodeMorph, MorphTargetName, FactorNode, TypedNodeMorph->MeshPin() };
 			GenerationContext.MeshMorphStack.Push(NewMorphData);
-			Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+			Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 			GenerationContext.MeshMorphStack.Pop(EAllowShrinking::Yes);
 		}
 		else
@@ -4032,7 +4028,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 				if (const UEdGraphPin* MeshConnectedPin = FollowInputPin(*TypedNodeMeshMorphStackApp->GetMeshPin()))
 				{
-					Result = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+					Result = GenerateMutableSourceMesh(MeshConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 				}
 
 				for (int32 MorphIndex = 0; MorphIndex < AddedMorphs; ++MorphIndex)
@@ -4103,7 +4099,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 				{
 					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshSwitch->GetElementPin(SelectorIndex)))
 					{
-						Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+						Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 						SwitchNode->Options[SelectorIndex] = Result;
 					}
 				}
@@ -4126,7 +4122,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshVar->DefaultPin()))
 		{
-			mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+			mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 			if (ChildNode)
 			{
 				MeshNode->DefaultMesh = ChildNode;
@@ -4151,7 +4147,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{
-				mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+				mu::NodeMeshPtr ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 				MeshNode->Variations[VariationIndex].Mesh = ChildNode;
 			}
 		}
@@ -4164,7 +4160,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeReshape->BaseMeshPin()))
 		{
-			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 			if (ChildNode)
 			{
 				MeshNode->BaseMesh = ChildNode;
@@ -4281,13 +4277,14 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		// We don't need all the data for the shape meshes
 		const EMutableMeshConversionFlags ShapeFlags = 
 				EMutableMeshConversionFlags::IgnoreSkinning |
-				EMutableMeshConversionFlags::IgnorePhysics;
+				EMutableMeshConversionFlags::IgnorePhysics |
+			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 
 		GenerationContext.MeshGenerationFlags.Push( ShapeFlags );
 			
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeReshape->BaseShapePin()))
 		{
-			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, 0, false, true);
+			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, true);
 	
 			if (ChildNode)
 			{
@@ -4301,7 +4298,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeReshape->TargetShapePin()))
 		{
-			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, 0, false, true);
+			mu::Ptr<mu::NodeMesh> ChildNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, true);
 			
 			if (ChildNode)
 			{
@@ -4320,7 +4317,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 	{
 		if (const UEdGraphPin* InputMeshPin = FollowInputPin(*TypedNode->GetInputMeshPin()))
 		{
-			mu::Ptr<mu::NodeMesh> InputMeshNode = GenerateMutableSourceMesh(InputMeshPin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+			mu::Ptr<mu::NodeMesh> InputMeshNode = GenerateMutableSourceMesh(InputMeshPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 
 			if (GenerationContext.GetCurrentComponentInfo()->RefSkeletalMesh)
 			{
@@ -4348,7 +4345,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					if (const UCustomizableObjectNodeTable* TypedNodeTable = Cast<UCustomizableObjectNodeTable>(TablePosePin->GetOwningNode()))
 					{
 						mu::Ptr<mu::NodeMeshApplyPose> NodeMeshApplyPose = new mu::NodeMeshApplyPose();
-						mu::Ptr<mu::NodeMesh> MeshTableNode = GenerateMutableSourceMesh(TablePosePin, GenerationContext, SurfaceMetadataId, false, bOnlyConnectedLOD);
+						mu::Ptr<mu::NodeMesh> MeshTableNode = GenerateMutableSourceMesh(TablePosePin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 
 						NodeMeshApplyPose->Base = InputMeshNode;
 						NodeMeshApplyPose->Pose = MeshTableNode;
@@ -4447,7 +4444,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 					// Generating a new FMesh column if not exists
 					if (Table->FindColumn(MutableColumnName) == INDEX_NONE)
 					{
-						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, SurfaceMetadataId, bOnlyConnectedLOD, GenerationContext);
+						bSuccess = GenerateTableColumn(TypedNodeTable, Pin, Table, ColumnName, Property, BaseMeshData, LODIndexConnected, SectionIndexConnected, LODIndex, SectionIndex, bOnlyConnectedLOD, GenerationContext);
 
 						if (!bSuccess)
 						{
@@ -4610,7 +4607,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*OutputPin))
 			{
 				GenerationContext.MacroNodesStack.Push(TypedNodeMacro);
-				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, SurfaceMetadataId, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
 				GenerationContext.MacroNodesStack.Pop();
 			}
 			else
@@ -4641,7 +4638,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 		{
 			if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 			{
-				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, SurfaceMetadataId, bLinkedToExtendMaterial, bOnlyConnectedLOD);
+				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
 			}
 			else
 			{

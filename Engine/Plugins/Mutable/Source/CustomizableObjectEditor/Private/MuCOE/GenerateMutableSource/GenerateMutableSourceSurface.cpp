@@ -111,7 +111,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			}
 		}
 
-		if (!TypedNodeMat->GetMaterial())
+		UMaterialInterface* Material = TypedNodeMat->GetMaterial();
+		if (!Material)
 		{
 			const FText Message = LOCTEXT("FailedToGenerateMeshSection", "Could not generate a mesh section because it didn't have a material selected. Please assign one and recompile.");
 			GenerationContext.Log(Message, Node);
@@ -128,32 +129,31 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		FMutableGraphGenerationContext::FSharedSurface& SharedSurface = SharedSurfaces.Add_GetRef(FMutableGraphGenerationContext::FSharedSurface(GenerationContext.CurrentLOD, SurfNode));
 		SharedSurface.bMakeUnique = !TypedNodeMat->IsReuseMaterialBetweenLODs();
 
-		uint32 SurfaceMetadataUniqueHash = 0; // Value 0 is used as invalid hash.
-		if (TypedNodeMat->GetMaterial())
+		GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
+
+		// Find reference mesh used to generate the surface metadata for this fragment.
+		FMutableSourceMeshData MeshData;
+		if (ConnectedMaterialPin)
 		{
-			GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(TypedNodeMat->GetMaterial());
-
-			if (ConnectedMaterialPin)
+			//NOTE: This is the same is done in GenerateMutableSourceSurface. 
+			if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, &GenerationContext.MacroNodesStack))
 			{
-				if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedMaterialPin, false, &GenerationContext.MacroNodesStack))
+				int32 MetadataLODIndex, MetadataSectionIndex, MetadataLayoutIndex;
+				MetadataLODIndex = MetadataSectionIndex = MetadataLayoutIndex = INDEX_NONE;
+
+				if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SkeletalMeshPin->GetOwningNode()))
 				{
-					FSkeletalMaterial* SkeletalMaterial = nullptr;
-					const FSkelMeshSection* ReferenceSkelMeshSection = nullptr;
-					
-					if (const UCustomizableObjectNodeSkeletalMesh* SkeletalMeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SkeletalMeshPin->GetOwningNode()))
-					{
-						SkeletalMaterial = SkeletalMeshNode->GetSkeletalMaterialFor(*SkeletalMeshPin);
-						ReferenceSkelMeshSection = SkeletalMeshNode->GetSkeletalMeshSectionFor(*SkeletalMeshPin);
-					}
-
-					else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshPin->GetOwningNode()))
-					{
-						SkeletalMaterial = TableNode->GetDefaultSkeletalMaterialFor(*SkeletalMeshPin);
-						ReferenceSkelMeshSection = TableNode->GetDefaultSkeletalMeshSectionFor(*SkeletalMeshPin);
-					}
-
-					SurfaceMetadataUniqueHash = AddUniqueSurfaceMetadata(SkeletalMaterial, ReferenceSkelMeshSection, GenerationContext.SurfaceMetadata);
+					MeshData.Metadata.Mesh = SkeletalMeshNode->GetMesh().ToSoftObjectPath();
+					SkeletalMeshNode->GetPinSection(*SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex, MetadataLayoutIndex);
 				}
+				else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SkeletalMeshPin->GetOwningNode()))
+				{
+					MeshData.Metadata.Mesh = TableNode->GetColumnDefaultAssetByType<USkeletalMesh>(SkeletalMeshPin);
+					TableNode->GetPinLODAndSection(SkeletalMeshPin, MetadataLODIndex, MetadataSectionIndex);
+				}
+
+				MeshData.Metadata.LODIndex = MetadataLODIndex;
+				MeshData.Metadata.SectionIndex = MetadataSectionIndex;
 			}
 		}
 
@@ -194,7 +194,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 				GenerationContext.LayoutGenerationFlags.Push(LayoutGenerationFlags);
 
-				MeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, SurfaceMetadataUniqueHash, false, false);
+				MeshNode = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, MeshData, false, false);
 
 				GenerationContext.LayoutGenerationFlags.Pop();
 
@@ -221,7 +221,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetConnectedPin))
 					{
 						// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
-						if (!TypedNodeMat->GetMaterial() || TableMaterial->GetMaterial() != TypedNodeMat->GetMaterial()->GetMaterial())
+						if (!Material || TableMaterial->GetMaterial() != Material->GetMaterial())
 						{
 							bTableMaterialPinLinked = false;
 
@@ -275,7 +275,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 					const FString SurfNodeImageName = FString::Printf(TEXT("%d"), Props.ImagePropertiesIndex);
 					SurfNode->Images[ImageIndex].Name = SurfNodeImageName;
 					SurfNode->Images[ImageIndex].LayoutIndex = -1;
-					SurfNode->Images[ImageIndex].MaterialName = TypedNodeMat->GetMaterial()->GetName();
+					SurfNode->Images[ImageIndex].MaterialName = Material->GetName();
 					SurfNode->Images[ImageIndex].MaterialParameterName = Props.TextureParameterName;
 
 				}
@@ -681,7 +681,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 							UVLayout = TypedNodeMat->GetImageUVLayout(ImageIndex);;
 						}
 						SurfNode->Images[ImageIndex].LayoutIndex = UVLayout;
-						SurfNode->Images[ImageIndex].MaterialName = TypedNodeMat->GetMaterial()->GetName();
+						SurfNode->Images[ImageIndex].MaterialName = Material->GetName();
 						SurfNode->Images[ImageIndex].MaterialParameterName = ImageName;
 
 						if (bShareProjectionTexturesBetweenLODs && bIsGroupProjectorImage)

@@ -362,4 +362,11 @@ EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(mu::FImage* 
     return EUnrealToMutableConversionError::Success;
 }
 
+uint32 GetTypeHash(const FMutableSourceSurfaceMetadata& Key)
+{
+	uint32 MetadataKey = HashCombine(GetTypeHash(Key.Mesh.ToString()), (uint32)Key.LODIndex);
+	MetadataKey = HashCombine(MetadataKey, (uint32)Key.SectionIndex);
+	return MetadataKey;
+}
+
 #endif // WITH_EDITOR

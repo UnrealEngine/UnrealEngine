@@ -62,6 +62,16 @@ enum class EMutableMeshConversionFlags : uint32
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
+struct CUSTOMIZABLEOBJECT_API FMutableSourceSurfaceMetadata
+{
+	TSoftObjectPtr<UStreamableRenderAsset> Mesh;
+	uint8 LODIndex = 0;
+	uint8 SectionIndex = 0;
+
+	bool operator==(const FMutableSourceSurfaceMetadata&) const = default;
+};
+
+uint32 CUSTOMIZABLEOBJECT_API GetTypeHash(const FMutableSourceSurfaceMetadata& Key);
 
 struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
 {
@@ -70,7 +80,13 @@ struct CUSTOMIZABLEOBJECT_API FMutableSourceMeshData
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 	TSoftObjectPtr<const USkeletalMesh> TableReferenceSkeletalMesh;
 	FName Component = NAME_None;
-	uint32 SurfaceMetadataId = 0;
+
+	/** */
+	bool bIsPassthrough = false;
+
+	/** Required for SurfaceMetadataID */
+
+	FMutableSourceSurfaceMetadata Metadata;
 
 	/** Selection of the mesh section*/
 	uint8 LODIndex=0;
