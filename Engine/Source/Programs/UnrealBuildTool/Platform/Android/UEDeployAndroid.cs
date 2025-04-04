@@ -4150,8 +4150,18 @@ namespace UnrealBuildTool
 			GradleBuildAdditionsContent.AppendLine("\t}");
 			GradleBuildAdditionsContent.AppendLine("}");
 
+			String BuildGradleAdditionsDefault = "";
+			bool bJavaPerfettoMarkers = false;
+			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bJavaPerfettoMarkers", out bJavaPerfettoMarkers);
+			if (bJavaPerfettoMarkers)
+			{
+				BuildGradleAdditionsDefault = @"
+dependencies.implementation('androidx.tracing:tracing:1.2.0')
+";
+			}
+
 			// Add any UPL app buildGradleAdditions
-			GradleBuildAdditionsContent.Append(UPL.ProcessPluginNode(NDKArch, "buildGradleAdditions", ""));
+			GradleBuildAdditionsContent.Append(UPL.ProcessPluginNode(NDKArch, "buildGradleAdditions", BuildGradleAdditionsDefault));
 
 			string GradleBuildAdditionsFilename = Path.Combine(UnrealBuildGradleAppPath, "buildAdditions.gradle");
 			File.WriteAllText(GradleBuildAdditionsFilename, GradleBuildAdditionsContent.ToString());
@@ -6158,6 +6168,13 @@ import java.util.Collection;
 					break;
 			}
 
+			bool bJavaPerfettoMarkers = false;
+			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bJavaPerfettoMarkers", out bJavaPerfettoMarkers);
+			if (bJavaPerfettoMarkers)
+			{
+				GameActivityImportAdditionsDefault += "import androidx.tracing.Trace;\n";
+			}
+
 			Dictionary<string, string> Replacements = new Dictionary<string, string>{
 				{ "//$${gameActivityMemStatAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityMemStatAdditions", "")},
 				{ "//$${gameActivityImportAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityImportAdditions", GameActivityImportAdditionsDefault)},
@@ -6165,6 +6182,9 @@ import java.util.Collection;
 				{ "//$${gameActivityImplementsAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityImplementsAdditions", "")},
 				{ "//$${gameActivityClassAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityClassAdditions", GameActivityClassAdditionsDefault)},
 				{ "//$${gameActivityReadMetadataAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityReadMetadataAdditions", "")},
+				{ "//$${gameActivityOnCreateBeforeProcessSystemInfoAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityOnCreateBeforeProcessSystemInfoAdditions", "")},
+				{ "//$${gameActivityProcessSystemInfoThreadBeforeConfigRulesAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityProcessSystemInfoThreadBeforeConfigRulesAdditions", "")},
+				{ "//$${gameActivityProcessSystemInfoThreadAfterConfigRulesAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityProcessSystemInfoThreadAfterConfigRulesAdditions", "")},
 				{ "//$${gameActivityOnCreateBeforeLoadLibrariesAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityOnCreateBeforeLoadLibrariesAdditions", "")},
 				{ "//$${gameActivityOnCreateBeginningAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityOnCreateBeginningAdditions", "")},
 				{ "//$${gameActivityOnCreateAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameActivityOnCreateAdditions", "")},
@@ -6211,18 +6231,61 @@ import java.util.Collection;
 			{
 				string SrcLine = TemplateSrc[LineIndex];
 				bool Changed = false;
-				foreach (KeyValuePair<string, string> KVP in Replacements)
+
+				if (!bJavaPerfettoMarkers)
 				{
-					if (SrcLine.Contains(KVP.Key))
+					if (SrcLine.StartsWith("Trace."))
 					{
-						SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+						TemplateSrc[LineIndex] = "";
 						Changed = true;
+						TemplateChanged = true;
 					}
 				}
-				if (Changed)
+
+				if (!Changed)
 				{
-					TemplateSrc[LineIndex] = SrcLine;
-					TemplateChanged = true;
+					foreach (KeyValuePair<string, string> KVP in Replacements)
+					{
+						if (SrcLine.Contains(KVP.Key))
+						{
+							if (bJavaPerfettoMarkers)
+							{
+								SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+							}
+							else
+							{
+								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
+								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
+								{
+									String Addition = KVP.Value;
+									do
+									{
+										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
+										if (TraceEndIndex < 0)
+										{
+											Addition = Addition.Substring(0, TraceStartIndex);
+										}
+										else
+										{
+											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
+										}
+										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
+									} while (TraceStartIndex >= 0);
+									SrcLine = SrcLine.Replace(KVP.Key, Addition);
+								}
+								else
+								{
+									SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+								}
+							}
+							Changed = true;
+						}
+					}
+					if (Changed)
+					{
+						TemplateSrc[LineIndex] = SrcLine;
+						TemplateChanged = true;
+					}
 				}
 			}
 
