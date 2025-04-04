@@ -287,7 +287,7 @@ void ULandscapeEditLayerBase::PostEditUndo()
 {
 	Super::PostEditUndo();
 
-	BroadcastOnLayerDataChanged(/*InPropertyName = */NAME_None, /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, /*bInHasValueChanged = */true, /*InChangeType = */EPropertyChangeType::ValueSet);
+	BroadcastOnLayerDataChanged(/*InPropertyName = */NAME_None, /*bInUserTriggered = */false, /*bInRequiresLandscapeUpdate =*/ true, /*bInHasValueChanged = */true, /*InChangeType = */EPropertyChangeType::ValueSet);
 }
 
 bool ULandscapeEditLayerBase::CanEditChange(const FProperty* InProperty) const
