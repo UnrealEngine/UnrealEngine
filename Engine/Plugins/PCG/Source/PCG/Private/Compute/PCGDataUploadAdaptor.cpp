@@ -115,6 +115,8 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread()
 
 	if (ExternalBufferForReuse)
 	{
+		ensureAlways(SourceToTargetAttributeId.IsEmpty());
+
 		SourceToTargetAttributeId.Reserve(Binding->GetAttributeIdRemap().Num());
 
 		Algo::Transform(Binding->GetAttributeIdRemap(), SourceToTargetAttributeId, [](const TPair<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& Remapping)

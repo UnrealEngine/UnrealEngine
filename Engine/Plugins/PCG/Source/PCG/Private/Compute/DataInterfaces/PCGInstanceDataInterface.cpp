@@ -154,7 +154,8 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 
 	if (!FoundPrimitives)
 	{
-		return true;
+		// The static mesh data interface(s) set this up, so wait until it is ready.
+		return false;
 	}
 
 	if (!ensure(FoundPrimitives->Primitives.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))

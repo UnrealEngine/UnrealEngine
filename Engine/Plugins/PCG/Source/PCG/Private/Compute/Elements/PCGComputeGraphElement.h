@@ -14,6 +14,8 @@
 
 #include "PCGComputeGraphElement.generated.h"
 
+class UPCGComputeDataProvider;
+
 UENUM()
 enum class EPCGComputeGraphExecutionPhase : uint8
 {
@@ -62,6 +64,9 @@ public:
 
 	/** Graph executed successfully. */
 	bool bExecutionSuccess = false;
+
+	/** The data providers which are not yet ready for execution. */
+	TArray<UPCGComputeDataProvider*> DataProvidersPendingReadyForExecute;
 
 	/** Data providers with buffers that are passed to downstream tasks. The buffer will be created on the render thread, and then passed
 	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.

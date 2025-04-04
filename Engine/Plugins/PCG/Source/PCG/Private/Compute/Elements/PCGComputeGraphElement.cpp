@@ -374,6 +374,11 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
+		Algo::Transform(Context->ComputeGraphInstance->GetDataProviders(), Context->DataProvidersPendingReadyForExecute, [](UComputeDataProvider* InProvider)
+		{
+			return Cast<UPCGComputeDataProvider>(InProvider);
+		});
+
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PrepareForExecute;
 
 		if (Context->AsyncState.ShouldStop())
@@ -385,20 +390,17 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PrepareForExecute);
 
-		bool bAllReady = true;
-
-		for (UComputeDataProvider* ComputeDataProvider : Context->ComputeGraphInstance->GetDataProviders())
+		for (int Index = Context->DataProvidersPendingReadyForExecute.Num() - 1; Index >= 0; --Index)
 		{
-			if (UPCGComputeDataProvider* DataProvider = Cast<UPCGComputeDataProvider>(ComputeDataProvider))
+			UPCGComputeDataProvider* DataProvider = Context->DataProvidersPendingReadyForExecute[Index];
+
+			if (!DataProvider || DataProvider->PrepareForExecute_GameThread(Context->DataBinding.Get()))
 			{
-				if (!DataProvider->PrepareForExecute_GameThread(Context->DataBinding.Get()))
-				{
-					bAllReady = false;
-				}
+				Context->DataProvidersPendingReadyForExecute.RemoveAtSwap(Index);
 			}
 		}
 
-		if (bAllReady)
+		if (Context->DataProvidersPendingReadyForExecute.IsEmpty())
 		{
 			Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::ValidateComputeGraphCompilation;
 		}
