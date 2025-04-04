@@ -119,8 +119,6 @@ bool FVolumeSelector::Initialize(
 	FBaseDynamicMeshSelector::Initialize(SourceGeometryIdentifierIn, LocalTargetMesh.Get(), 
 		[this]() { return IsValid(this->BrushComponent) ? (UE::Geometry::FTransformSRT3d)this->BrushComponent->GetComponentTransform() : FTransformSRT3d::Identity(); });
 
-	ParentVolumeChangedHandle = ParentVolume->GetOnVolumeShapeChangedDelegate().AddLambda([this](AVolume&){ UpdateDynamicMeshFromVolume(); });
-
 	// AVolume and BrushComponent seem to have no way of signalling when they are modified,
 	// so on undo and redo, we have no idea that the mesh has changed. The brute-force way
 	// to work around this is simply to rebuild the mesh on every undo/redo event. 
@@ -136,12 +134,6 @@ bool FVolumeSelector::Initialize(
 
 void FVolumeSelector::Shutdown()
 {
-	if (ParentVolume)
-	{
-		ParentVolume->GetOnVolumeShapeChangedDelegate().Remove(ParentVolumeChangedHandle);
-		ParentVolumeChangedHandle.Reset();
-	}
-	
 	LocalTargetMesh.Reset();
 	FBaseDynamicMeshSelector::Shutdown();
 

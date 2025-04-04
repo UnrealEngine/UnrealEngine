@@ -845,7 +845,7 @@ void DynamicMeshToVolume(const FDynamicMesh3&, TArray<FDynamicMeshFace>& Faces, 
 	FBSPOps::bspUnlinkPolys(Model);
 
 	// requires editor
-	TargetVolume->GetOnVolumeShapeChangedDelegate().Broadcast(*TargetVolume);
+	FBSPOps::csgPrepMovingBrush(TargetVolume);
 
 	// do we need to do this?
 	[[maybe_unused]] bool MarkedDirty = TargetVolume->MarkPackageDirty();
