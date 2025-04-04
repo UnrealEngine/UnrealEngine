@@ -807,10 +807,6 @@ namespace EpicGames.UHT.Types
 							{
 								if (IsVerseField)
 								{
-									if (superClass != Session.UInterface)
-									{
-										this.LogError($"Verse interface must derived from UInterface");
-									}
 									ValidateVerseInterfaces();
 								}
 
@@ -1627,7 +1623,18 @@ namespace EpicGames.UHT.Types
 				// Native interfaces don't require a super class, but UHT technically allows it.
 				if (ClassType == UhtClassType.Interface || ClassType == UhtClassType.NativeInterface)
 				{
-					if (this != Session.UInterface && !SuperClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
+					if (IsVerseField)
+					{
+						if (ClassType == UhtClassType.Interface && SuperClass != Session.UObject)
+						{
+							this.LogError($"Verse Interface class '{SourceName}' must inherit from UObject'");
+						}
+						else if (ClassType == UhtClassType.NativeInterface && SuperClass != Session.IInterface)
+						{
+							this.LogError($"Verse Native Interface class '{SourceName}' must inherit from IInterface'");
+						}
+					}
+					else if (this != Session.UInterface && !SuperClass.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 					{
 						this.LogError($"Interface class '{SourceName}' cannot inherit from non-interface class '{SuperClass.SourceName}'");
 					}

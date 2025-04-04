@@ -419,11 +419,7 @@ namespace EpicGames.UHT.Types
 			base.AddChild(type);
 		}
 
-		/// <summary>
-		/// Helper method that appends only this instance contribution to the verse path.
-		/// </summary>
-		/// <param name="builder"></param>
-		/// <param name="mode">Controls how the name is generated</param>
+		/// <inheritdoc/>
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
 			UhtProperty? returnProperty = ReturnProperty;

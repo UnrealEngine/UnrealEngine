@@ -158,12 +158,7 @@ namespace EpicGames.UHT.Types
 		public void AppendVerseFullName(StringBuilder builder, UhtVerseFullNameMode mode)
 		{
 			builder.Append('(');
-			AppendVersePathInternal(builder, mode);
-			if (!String.IsNullOrEmpty(VerseModule))
-			{
-				builder.Append('/').Append(VerseModule);
-			}
-			AppendVersePath(builder, mode, true);
+			AppendVersePathInternal(builder, mode, true);
 			builder.Append(":)");
 			AppendVerseName(builder, mode);
 		}
@@ -173,8 +168,9 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="mode">Controls how the name is generated</param>
+		/// <param name="isTopLevel">If true, this is the type that initiated the verse path</param>
 		/// <exception cref="UhtException"></exception>
-		protected virtual void AppendVersePathInternal(StringBuilder builder, UhtVerseFullNameMode mode)
+		private void AppendVersePathInternal(StringBuilder builder, UhtVerseFullNameMode mode, bool isTopLevel)
 		{
 			if (!IsVerseField)
 			{
@@ -182,13 +178,17 @@ namespace EpicGames.UHT.Types
 			}
 			if (Outer is UhtField outerField)
 			{
-				outerField.AppendVersePathInternal(builder, mode);
-				AppendVersePath(builder, mode, false);
+				outerField.AppendVersePathInternal(builder, mode, false);
 			}
 			else
 			{
 				builder.Append(Module.Module.VersePath);
+				if (!String.IsNullOrEmpty(VerseModule))
+				{
+					builder.Append('/').Append(VerseModule);
+				}
 			}
+			AppendVersePath(builder, mode, isTopLevel);
 		}
 
 		/// <summary>

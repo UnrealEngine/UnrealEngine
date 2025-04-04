@@ -1281,11 +1281,6 @@ namespace UnrealBuildTool.Modes
 				string? ProjectPath = ProjectFile != null ? Path.GetDirectoryName(ProjectFile) : null;
 				Config.ProjectSpecificConfigs(ProjectPath);
 
-				Logger.LogInformation("ValkyrieDevelopmentStatusKey = {ValkyrieDevelopmentStatusKey}", Config.ValkyrieDevelopmentStatusKey);
-				Logger.LogInformation("ValkyrieDevelopmentStatusValueExperimental = {ValkyrieDevelopmentStatusValueExperimental}", Config.ValkyrieDevelopmentStatusValueExperimental);
-				Logger.LogInformation("ValkyrieDeprecationStatusKey = {ValkyrieDeprecationStatusKey}", Config.ValkyrieDeprecationStatusKey);
-				Logger.LogInformation("ValkyrieDeprecationStatusValueDeprecated = {ValkyrieDeprecationStatusValueDeprecated}", Config.ValkyrieDeprecationStatusValueDeprecated);
-
 				UhtSession Session = new(Logger)
 				{
 					Tables = Tables,

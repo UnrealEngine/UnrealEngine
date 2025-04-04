@@ -110,6 +110,12 @@ namespace EpicGames.UHT.Parsers
 
 					specifiers.ParseDeferred();
 
+					// Handle verse default settings
+					if (classObj.IsVerseField)
+					{
+						classObj.ClassFlags |= EClassFlags.EditInlineNew | EClassFlags.HasInstancedReference;
+					}
+
 					classObj.Outer?.AddChild(classObj);
 
 					topScope.AddModuleRelativePathToMetaData();
