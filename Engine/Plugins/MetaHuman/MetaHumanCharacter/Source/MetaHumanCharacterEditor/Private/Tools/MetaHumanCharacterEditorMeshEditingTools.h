@@ -194,8 +194,6 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshBlendToolProperties> BlendProperties;
 
-
-
 protected:
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
 	virtual class UStaticMesh* GetManipulatorMesh() const override;

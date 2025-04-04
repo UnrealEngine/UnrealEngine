@@ -534,7 +534,6 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 void UMetaHumanCharacterEditorMeshBlendTool::OnClickPress(const FInputDeviceRay& InClickPos)
 {
 	Super::OnClickPress(InClickPos);
-
 }
 
 FInputRayHit UMetaHumanCharacterEditorMeshBlendTool::IsHitByClick(const FInputDeviceRay& ClickPos)
@@ -563,8 +562,13 @@ FInputRayHit UMetaHumanCharacterEditorMeshBlendTool::IsHitByClick(const FInputDe
 }
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnClicked(const FInputDeviceRay& ClickPos)
-{	
-	// Required by the IClickBehaviourTarget interface
+{		
+	if (BlendAllRegionsComponent)
+	{
+		ManipulatorComponents.RemoveSingle(BlendAllRegionsComponent);
+		BlendAllRegionsComponent->UnregisterComponent();
+		BlendAllRegionsComponent->DestroyComponent();
+	}
 }
 
 UStaticMesh* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorMesh() const
@@ -661,6 +665,7 @@ UMaterialInterface* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorDragHa
 {
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/MI_CatalogHandler.MI_CatalogHandler'"));
 }
+
 void UMetaHumanCharacterEditorMeshBlendTool::SetWeightOnPresetMaterials(const TArray<float>& Weights)
 {
 	float Total = 0;
@@ -681,6 +686,7 @@ void UMetaHumanCharacterEditorMeshBlendTool::SetWeightOnPresetMaterials(const TA
 		}		
 	}
 }
+
 UStaticMesh* UMetaHumanCharacterEditorMeshBlendTool::GetManipulatorDragHandleMesh() const
 {
 	return LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_BlendTool_Handler.SM_BlendTool_Handler'"));
