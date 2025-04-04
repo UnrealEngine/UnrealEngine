@@ -115,6 +115,7 @@ void FUVEditorUVTransformToolDetails::CustomizeDetails(IDetailLayoutBuilder& Det
 
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
+	DetailBuilder.EditCategory(TEXT("Advanced Transform"), LOCTEXT("AdvancedTransformCategoryName", "Advanced Transform"));
 	check(ObjectsBeingCustomized.Num() > 0);
 	BuildQuickTranslateMenu(DetailBuilder);
 	BuildQuickRotateMenu(DetailBuilder);
