@@ -60,6 +60,7 @@ struct FUploadParams
 	bool bDeletePakFiles = true;
 	bool bPerContainerTocs = false;
 	bool bIgnoreContainerFlags = false;
+	bool bIgnoreContainerHeader = false; 
 
 	/** If we should write out the .iochunktoc to disk as well as uploading it. */
 	bool bWriteTocToDisk = false;
@@ -134,6 +135,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	Ret.HostGroupName			= Context.Get<FStringView>(TEXT("-HostGroupName"),			Ret.HostGroupName);
 	Ret.bWriteTocToDisk			= Context.Get<bool>(TEXT("-WriteTocToDisk"),				Ret.bWriteTocToDisk);
 	Ret.bPerContainerTocs		= Context.Get<bool>(TEXT("-PerContainerTocs"),				Ret.bPerContainerTocs);
+	Ret.bIgnoreContainerHeader	= Context.Get<bool>(TEXT("-IgnoreContainerHeader"),			Ret.bIgnoreContainerHeader);
 	Ret.MaxConcurrentUploads	= Context.Get<int32>(TEXT("-MaxConcurrentUploads"),			Ret.MaxConcurrentUploads);
 	Ret.MaxTocListCount			= Context.Get<int32>(TEXT("-MaxTocListCount"),				Ret.MaxTocListCount);
 	Ret.MaxTocDownloadCount		= Context.Get<int32>(TEXT("-MaxTocDownloadCount"),			Ret.MaxTocDownloadCount);
@@ -708,6 +710,30 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			}
 		}
 
+		if (UploadParams.bIgnoreContainerHeader)
+		{
+			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Ignoring container header for '%s'"), *Path)
+		}
+		else
+		{
+			const bool bDecrypt = false;
+			const FIoChunkId ChunkId = CreateContainerHeaderChunkId(ContainerFileReader.GetContainerId());
+			TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = ContainerFileReader.ReadCompressed(ChunkId, FIoReadOptions(), bDecrypt);
+			if (ReadResult.IsOk())
+			{
+				const FIoBuffer& Chunk = ReadResult.ValueOrDie().IoBuffer;
+				ContainerEntry.Header = MakeArrayView<const uint8>(Chunk.GetData(), static_cast<int32>(Chunk.GetSize()));
+			}
+			else
+			{
+				const EIoErrorCode Err = ReadResult.Status().GetErrorCode();
+				if (Err != EIoErrorCode::UnknownChunkID && Err != EIoErrorCode::NotFound)
+				{
+					return ReadResult.Status();
+				}
+			}
+		}
+
 		{
 			const FString UTocFilePath = FPaths::ChangeExtension(Path, TEXT(".utoc"));
 			TArray<uint8> Buffer;
@@ -967,6 +993,7 @@ static FCommand UploadCommand(
 		TArgument<bool>(TEXT("-IgnoreContainerFlags"),	TEXT("Whether to ignore the OnDemand container flag")),
 		TArgument<bool>(TEXT("-StreamOnDemand"),		TEXT("Set the content to be streamed on-demand")),
 		TArgument<bool>(TEXT("-InstallOnDemand"),		TEXT("Set the content to be installed on-demand")),
+		TArgument<bool>(TEXT("-IgnoreContainerHeader"),	TEXT("Do not serialize the container header as part of the TOC file.")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),	TEXT("Number of simultaneous uploads")),
 		TArgument<int32>(TEXT("-MaxTocListCount"),		TEXT("Maximum number of TOC file(s) to list from the bucket")),
 		TArgument<int32>(TEXT("-MaxTocDownloadCount"),	TEXT("Maximum number of TOC file(s) to download")),

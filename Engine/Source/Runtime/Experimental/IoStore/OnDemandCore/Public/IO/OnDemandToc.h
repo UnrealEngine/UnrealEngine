@@ -34,6 +34,7 @@ enum class EOnDemandTocVersion : uint32
 	ContainerFlags	= 9,
 	TocFlags		= 10,
 	HostGroupName	= 11,
+	ContainerHeader	= 12,
 
 	LatestPlusOne,
 	Latest			= (LatestPlusOne - 1)
@@ -107,6 +108,7 @@ struct FOnDemandTocContainerEntry
 	TArray<FOnDemandTocEntry>	Entries;
 	TArray<uint32>				BlockSizes;
 	TArray<FIoBlockHash>		BlockHashes;
+	TArray<uint8>				Header;	
 
 	/** Hash of the .utoc file (on disk) used to generate this data */
 	FIoHash						UTocHash;

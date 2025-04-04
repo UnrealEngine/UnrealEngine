@@ -4,6 +4,7 @@
 
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Memory/SharedBuffer.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -243,6 +244,11 @@ FArchive& operator<<(FArchive& Ar, FOnDemandTocContainerEntry& ContainerEntry)
 		Ar << ContainerEntry.ContainerFlags;
 	}
 
+	if (!Ar.IsLoading() || (TocVersion >= EOnDemandTocVersion::ContainerHeader))
+	{
+		Ar << ContainerEntry.Header;
+	}
+
 	return Ar;
 }
 
@@ -275,6 +281,11 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandTocContainerEntry& Conta
 	Writer.EndArray();
 
 	Writer.AddHash(UTF8TEXTVIEW("UTocHash"), ContainerEntry.UTocHash);
+
+	if (!ContainerEntry.Header.IsEmpty())
+	{
+		Writer.AddBinary(UTF8TEXTVIEW("Header"), ContainerEntry.Header.GetData(), ContainerEntry.Header.Num());
+	}
 
 	Writer.EndObject();
 
@@ -321,6 +332,14 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandTocContainerEntry& OutCo
 		}
 
 		OutContainer.UTocHash = Obj["UTocHash"].AsHash();
+
+		FMemoryView Header = Obj["Header"].AsBinaryView();
+		if (!Header.IsEmpty())
+		{
+			OutContainer.Header = MakeArrayView<const uint8>(
+				reinterpret_cast<const uint8*>(Header.GetData()),
+				IntCastChecked<int32>(Header.GetSize()));
+		}
 
 		return true;
 	}
