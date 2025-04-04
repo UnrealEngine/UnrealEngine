@@ -45,7 +45,7 @@ public:
 		, WeakPanelController(InPanelController)
 	{
 		TabLabel = LOCTEXT("SourcesTabLabel", "Sources");
-		TabIcon = FSlateIcon(UE::LiveLinkHub::LiveLinkStyleName, TEXT("LiveLinkHub.Subjects.Icon"));
+		TabIcon = FSlateIcon(UE::LiveLinkHub::LiveLinkStyleName, TEXT("LiveLinkHub.Sources.Icon"));
 
 		bIsSingleton = true;
 	}
@@ -157,7 +157,7 @@ public:
 		, WeakPanelController(InPanelController)
 	{
 		TabLabel = LOCTEXT("SubjectsTabLabel", "Subjects");
-		TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
+		TabIcon = FSlateIcon("LiveLinkStyle", "LiveLinkHub.Subjects.Icon");
 
 		bIsSingleton = true;
 	}
@@ -251,7 +251,7 @@ public:
 		: FWorkflowTabFactory(UE::LiveLinkHub::ClientsTabId, MoveTemp(InHostingApp))
 	{
 		TabLabel = LOCTEXT("ClientsTabLabel", "Clients");
-		TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
+		TabIcon = FSlateIcon("LiveLinkStyle", "LiveLinkHub.Clients.Icon");
 
 		bIsSingleton = true;
 	}

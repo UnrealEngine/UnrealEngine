@@ -23,7 +23,6 @@ ULiveLinkSettings::ULiveLinkSettings()
 	, TimeWithoutFrameToBeConsiderAsInvalid(0.5)
 	, ValidColor(FColor(31, 228, 75))
 	, InvalidColor(FColor(255, 184, 0))
-	, PausedColor(FColor(152, 152, 152))
 	, TextSizeSource(16)
 	, TextSizeSubject(12)
 {

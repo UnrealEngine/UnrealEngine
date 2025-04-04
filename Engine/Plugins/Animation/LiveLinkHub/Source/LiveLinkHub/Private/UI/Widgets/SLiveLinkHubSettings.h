@@ -67,16 +67,8 @@ public:
 					.ToolTipText(LOCTEXT("SettingsToolTip", "Settings"))
 					.ButtonContent()
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.Padding(0.0f)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.Font(FAppStyle::Get().GetFontStyle("FontAwesome.14"))
-							.Text(FEditorFontGlyphs::Cogs)
-						]
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("FullBlueprintEditor.EditGlobalOptions"))
 					]
 					.OnGetMenuContent(this, &SLiveLinkHubSettings::OnSettingsComboBoxOpen)
 				]

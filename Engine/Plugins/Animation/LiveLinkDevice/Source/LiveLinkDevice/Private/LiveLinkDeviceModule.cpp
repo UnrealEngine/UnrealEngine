@@ -38,11 +38,13 @@ void FLiveLinkDeviceModule::StartupModule()
 	FGlobalTabmanager::Get()
 		->RegisterNomadTabSpawner(DevicesTabName,
 			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDevicesTab))
+		.SetIcon(FSlateIcon("LiveLinkDeviceStyle", "LiveLinkHub.Devices.Icon"))
 		.SetDisplayName(LOCTEXT("DevicesTabDisplayName", "Devices"));
 
 	FGlobalTabmanager::Get()
 		->RegisterNomadTabSpawner(DeviceDetailsTabName,
 			FOnSpawnTab::CreateRaw(this, &FLiveLinkDeviceModule::OnSpawnDeviceDetailsTab))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
 		.SetDisplayName(LOCTEXT("DeviceDetailsTabDisplayName", "Device Details"));
 }
 
@@ -128,7 +130,7 @@ TSharedRef<SDockTab> FLiveLinkDeviceModule::OnSpawnDevicesTab(const FSpawnTabArg
 				[
 					SNew(SImage)
 					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Sources.Icon").GetIcon())
+					.Image(FSlateIcon("LiveLinkDeviceStyle", "LiveLinkHub.Devices.Icon").GetIcon())
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)

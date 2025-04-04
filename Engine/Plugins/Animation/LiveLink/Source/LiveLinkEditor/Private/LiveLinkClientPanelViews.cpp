@@ -7,6 +7,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "IDetailsView.h"
 #include "ILiveLinkClient.h"
+#include "ILiveLinkModule.h"
 #include "Internationalization/Text.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkClientCommands.h"
@@ -17,6 +18,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SLiveLinkDataView.h"
+#include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
@@ -212,10 +214,11 @@ public:
 		EntryPtr = Args._Entry;
 		bReadOnly = Args._ReadOnly;
 
-		const ISlateStyle* LiveLinkStyle = FSlateStyleRegistry::FindSlateStyle("LiveLinkStyle");
-		OkayIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Okay");
-		WarningIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Warning");
-		PauseIcon = LiveLinkStyle->GetBrush("LiveLink.Subject.Pause");
+		TSharedPtr<FSlateStyleSet> StyleSet = ILiveLinkModule::Get().GetStyle();
+
+		OkayIcon = StyleSet->GetBrush("LiveLink.Subject.Okay");
+		WarningIcon = StyleSet->GetBrush("LiveLink.Subject.Warning");
+		PauseIcon = StyleSet->GetBrush("LiveLink.Subject.Pause");
 
 		SMultiColumnTableRow<FLiveLinkSubjectUIEntryPtr>::Construct(
 			FSuperRowType::FArguments()
@@ -290,7 +293,6 @@ public:
 					[
 						SNew(SImage)
 						.Image(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIcon)
-						.ColorAndOpacity(this, &SLiveLinkClientPanelSubjectRow::OnGetActivityColor)
 						.ToolTipText(this, &SLiveLinkClientPanelSubjectRow::GetSubjectIconToolTip)
 					];
 			}
@@ -317,23 +319,6 @@ private:
 	{
 		EntryPtr->RemoveFromClient();
 		return FReply::Handled();
-	}
-
-	FSlateColor OnGetActivityColor() const
-	{
-		if (EntryPtr->IsSubjectEnabled())
-		{
-			if (!EntryPtr->IsPaused())
-			{
-				return EntryPtr->IsSubjectValid() ? GetDefault<ULiveLinkSettings>()->GetValidColor() : GetDefault<ULiveLinkSettings>()->GetInvalidColor();
-			}
-			else
-			{
-				return GetDefault<ULiveLinkSettings>()->GetPausedColor();
-			}
-		}
-
-		return FLinearColor(0.f, 0.f, 0.f, 0.f);
 	}
 
 	/** Get widget visibility according to whether or not the panel is in read-only mode. */

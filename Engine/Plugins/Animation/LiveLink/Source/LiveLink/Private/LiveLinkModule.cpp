@@ -20,6 +20,18 @@ LLM_DEFINE_TAG(LiveLink);
 #define LOCTEXT_NAMESPACE "LiveLinkModule"
 
 
+namespace LiveLinkModuleUtils
+{
+	FString InPluginContent(const FString& RelativePath, const ANSICHAR* Extension)
+	{
+		static FString ContentDir = IPluginManager::Get().FindPlugin(TEXT("LiveLink"))->GetContentDir();
+		return (ContentDir / RelativePath) + Extension;
+	}
+}
+
+
+#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( LiveLinkModuleUtils::InPluginContent( RelativePath, ".svg" ), __VA_ARGS__ )
+
 FLiveLinkClient* FLiveLinkModule::LiveLinkClient_AnyThread = nullptr;
 
 FLiveLinkModule::FLiveLinkModule()
@@ -101,6 +113,22 @@ void FLiveLinkModule::CreateStyle()
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
 	StyleSet->Set("LiveLinkIcon", new FSlateImageBrush((ContentDir / TEXT("LiveLink_16x")) + TEXT(".png"), Icon16x16));
+
+	const FSlateColor ValidColor = FSlateColor(FColor(31, 228, 75));
+	const FSlateColor InvalidColor = FSlateColor(FColor(255, 184, 0));
+	const FSlateColor ErrorColor = FSlateColor(FColor(239, 53, 53));
+	const FSlateColor PausedColor = FSlateColor(FColor(31, 228, 75));
+
+
+	StyleSet->Set("LiveLink.Color.Valid", ValidColor);
+	StyleSet->Set("LiveLink.Color.Invalid", InvalidColor);
+	StyleSet->Set("LiveLink.Color.Error", ErrorColor);
+	StyleSet->Set("LiveLink.Color.Paused", PausedColor);
+
+	StyleSet->Set("LiveLink.Subject.Okay", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Checkmark"), Icon16x16, ValidColor));
+	StyleSet->Set("LiveLink.Subject.Warning", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Warning"), Icon16x16, InvalidColor));
+	StyleSet->Set("LiveLink.Subject.Pause", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Pause"), Icon16x16, ErrorColor));
+	StyleSet->Set("LiveLink.Subject.Error", new IMAGE_PLUGIN_BRUSH_SVG(TEXT("Starship/Error"), Icon16x16, PausedColor));
 }
 
 void FLiveLinkModule::OnEngineLoopInitComplete()

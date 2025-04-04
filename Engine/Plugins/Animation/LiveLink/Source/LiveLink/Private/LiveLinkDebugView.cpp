@@ -4,9 +4,11 @@
 
 #include "Framework/Views/TableViewMetadata.h"
 #include "LiveLinkClient.h"
+#include "LiveLinkModule.h"
 #include "LiveLinkSettings.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Styling/SlateStyle.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -33,29 +35,7 @@ public:
 	bool IsSubjectValid() const { return Client->IsSubjectValid(SubjectKey.SubjectName); }
 	bool IsSource() const { return SubjectKey.SubjectName.IsNone(); }
 	bool IsSourceValid() const { return Client->IsSourceStillValid(SubjectKey.Source); }
-	FLinearColor GetStatusColor() const
-	{
-		if (IsSource() && IsSourceValid())
-		{
-			return GetDefault<ULiveLinkSettings>()->GetValidColor();
-		}
-		else if (IsSubject())
-		{
-			if (IsSubjectEnabled())
-			{
-				if (IsSubjectValid())
-				{
-					return GetDefault<ULiveLinkSettings>()->GetValidColor();
-				}
-			}
-			else
-			{
-				return DisabledColorSubject;
-			}
-		}
-
-		return GetDefault<ULiveLinkSettings>()->GetInvalidColor();
-	}
+	bool IsPaused() const { return Client->GetSubjectState(SubjectKey.SubjectName) == ELiveLinkSubjectState::Paused; }
 
 	FText GetItemText() const
 	{
@@ -95,6 +75,14 @@ void SLiveLinkDebugView::Construct(const FArguments& Args, FLiveLinkClient* InCl
 		.ListItemsSource(&DebugItemData)
 		.SelectionMode(ESelectionMode::None)
 		.OnGenerateRow(this, &SLiveLinkDebugView::GenerateRow);
+
+	if (TSharedPtr<FSlateStyleSet> Style = ILiveLinkModule::Get().GetStyle())
+	{
+		ValidBrush = Style->GetBrush("LiveLink.Subject.Okay");
+		InvalidBrush = Style->GetBrush("LiveLink.Subject.Invalid");
+		PausedBrush = Style->GetBrush("LiveLink.Subject.Paused");
+		PausedBrush = Style->GetBrush("LiveLink.Subject.Error");
+	}
 
 	ChildSlot
 	[
@@ -136,8 +124,8 @@ TSharedRef<ITableRow> SLiveLinkDebugView::GenerateRow(FLiveLinkDebugUIEntryPtr D
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SColorBlock)
-				.Color(Data.Get(), &FLiveLinkDebugUIEntry::GetStatusColor)
+				SNew(SImage)
+				.Image(this, &SLiveLinkDebugView::GetSubjectIcon, Data)
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -174,4 +162,27 @@ void SLiveLinkDebugView::RefreshSourceItems()
 			}
 		}
 	}
+}
+
+const FSlateBrush* SLiveLinkDebugView::GetSubjectIcon(FLiveLinkDebugUIEntryPtr SubjectEntry) const
+{
+	const FSlateBrush* IconBrush = nullptr;
+
+	if (SubjectEntry->IsSubjectEnabled())
+	{
+		if (!SubjectEntry->IsPaused())
+		{
+			IconBrush = SubjectEntry->IsSubjectValid() ? ValidBrush : InvalidBrush;
+		}
+		else
+		{
+			IconBrush = PausedBrush;
+		}
+	}
+	else
+	{
+		IconBrush = DisabledBrush;
+	}
+
+	return IconBrush;
 }

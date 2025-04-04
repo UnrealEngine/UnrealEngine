@@ -139,16 +139,14 @@ public:
 	double TimeWithoutFrameToBeConsiderAsInvalid;
 
 	/** Color for active Subjects receiving data from their Source. */
+	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
 	FLinearColor ValidColor;
 
 	/** Color for Subjects that have not received data from their Source for TimeWithoutFrameToBeConsiderAsInvalid. */
+	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
 	FLinearColor InvalidColor;
-
-	/** Color for Subjects that are currently paused. */
-	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI")
-	FLinearColor PausedColor;
 
 	/** Font size of Source names shown in LiveLink Debug View. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink|UI|Debug")
@@ -165,9 +163,6 @@ public:
 	const FDirectoryPath& GetPresetSaveDir() const { return GetDefault<ULiveLinkUserSettings>()->GetPresetSaveDir(); }
 
 	double GetTimeWithoutFrameToBeConsiderAsInvalid() const { return TimeWithoutFrameToBeConsiderAsInvalid; }
-	FLinearColor GetValidColor() const { return ValidColor; }
-	FLinearColor GetInvalidColor() const { return InvalidColor; }
-	FLinearColor GetPausedColor() const { return PausedColor; }
 	float GetMessageBusPingRequestFrequency() const { return MessageBusPingRequestFrequency; }
 	float GetMessageBusHeartbeatFrequency() const { return MessageBusHeartbeatFrequency; }
 	double GetMessageBusHeartbeatTimeout() const { return MessageBusHeartbeatTimeout; }
@@ -178,4 +173,9 @@ public:
 	{
 		return GET_MEMBER_NAME_CHECKED(ULiveLinkSettings, DefaultRoleSettings);
 	}
+
+	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
+	FLinearColor GetValidColor() const { return FColor::Green; }
+	UE_DEPRECATED(5.6, "Not used anymore in favor of using icons.")
+	FLinearColor GetInvalidColor() const { return FColor::Red; }
 };
