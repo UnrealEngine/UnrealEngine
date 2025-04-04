@@ -368,6 +368,8 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	// Bind to light environment delegate so we can update the preview scene
 	MetaHumanCharacterSubsystem->OnLightEnvironmentChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged);
 	MetaHumanCharacterSubsystem->OnLightRotationChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightRotationChanged);
+	MetaHumanCharacterSubsystem->OnLightTonemapperChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged);
+
 
 	// Load all of the lighting environments which are represented as streaming levels
 	TArray<FSoftObjectPath> LightingScenarioPaths =
@@ -382,7 +384,15 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/TextureBooth.TextureBooth"))
 	};
 
+	TArray<FSoftObjectPath> PostProcessLevelsPaths = 
+	{
+		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment")),
+		FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))
+	};
+
+	LoadPostProcessScenariosInWorld(PostProcessLevelsPaths);
 	LoadLightingScenariosInWorld(LightingScenarioPaths);
+
 
 	// Restore the light rotation stored in the character
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
@@ -584,7 +594,6 @@ void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTex
 	CharacterEditorSubsystem->RequestHighResolutionTextures(MetaHumanCharacter, InResolution);
 }
 
-
 void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment)
 {
 	check(PreviewScene->GetWorld());
@@ -608,6 +617,7 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
+	OnTonemapperEnvironmentChanged(MetaHumanCharacter->ViewportSettings.bTonemapperEnabled);
 }
 
 void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
@@ -622,6 +632,26 @@ void FMetaHumanCharacterEditorToolkit::OnLightRotationChanged(float InRotation)
 			IMetaHumanCharacterEnvironmentLightRig::Execute_SetRotation(Actor, InRotation);
 		}
 	}
+}
+
+void FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled)
+{
+	check(PreviewScene->GetWorld());
+
+	if(InTonemapperEnabled)
+	{
+		for (ULevelStreaming* LevelStreaming : PostProcessLevels)
+		{
+			LevelStreaming->SetShouldBeVisibleInEditor(true);
+		}
+	}
+	else
+	{
+		PostProcessLevels[InTonemapperEnabled]->SetShouldBeVisibleInEditor(true);
+		PostProcessLevels[!InTonemapperEnabled]->SetShouldBeVisibleInEditor(false);
+	}
+
+	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 }
 
 TNotNull<UMetaHumanCharacterEditorMode*> FMetaHumanCharacterEditorToolkit::GetMetaHumanCharacterEditorMode() const
@@ -1050,42 +1080,58 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	}
 }
 
+ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftObjectPath& LevelPath)
+{
+	TSoftObjectPtr<UWorld> LevelAsset(LevelPath);
+
+	bool bLoaded = false;
+	const FString OptionalOverrideName;
+	const bool bLoadAsTempPackage = true;
+	TSubclassOf<ULevelStreamingDynamic> OptionalStreamingClass;
+	ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
+		LevelAsset,
+		FTransform::Identity,
+		bLoaded,
+		OptionalOverrideName,
+		OptionalStreamingClass,
+		bLoadAsTempPackage);
+	check(bLoaded);
+	check(StreamingLevel);
+
+	StreamingLevel->SetShouldBeVisibleInEditor(false);
+
+	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+
+	ULevel* NewLevel = StreamingLevel->GetLoadedLevel();
+
+	if (!NewLevel)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to add lighting scenario %s."), *LevelPath.ToString());
+		return nullptr;
+	}
+
+	NewLevel->SetLightingScenario(true);
+
+	return StreamingLevel;
+}
+
+
 void FMetaHumanCharacterEditorToolkit::LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths)
 {
 	for(const FSoftObjectPath& LightingScenarioPath: LevelPaths)
 	{
-		TSoftObjectPtr<UWorld> LevelAsset(LightingScenarioPath);
-
-		bool bLoaded = false;
-		const FString OptionalOverrideName;
-		const bool bLoadAsTempPackage = true;
-		TSubclassOf<ULevelStreamingDynamic> OptionalStreamingClass;
-		ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
-																										  LevelAsset,
-																										  FTransform::Identity,
-																										  bLoaded,
-																										  OptionalOverrideName,
-																										  OptionalStreamingClass,
-																										  bLoadAsTempPackage);
-		check(bLoaded);
-		check(StreamingLevel);
-
-		StreamingLevel->SetShouldBeVisibleInEditor(false);
-
-		PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
-
-		ULevel* NewLevel = StreamingLevel->GetLoadedLevel();
-
-		if (!NewLevel)
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to add lighting scenario %s."), *LightingScenarioPath.ToString());
-			return;
-		}
-
-		NewLevel->SetLightingScenario(true);
+		LoadLevelInWorld(LightingScenarioPath);
 	}
 
 	OnLightingStudioEnvironmentChanged(PreviewActor->GetCharacter()->ViewportSettings.CharacterEnvironment);
+}
+
+void FMetaHumanCharacterEditorToolkit::LoadPostProcessScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths)
+{
+	for (const FSoftObjectPath& PostProcessScenarioPath : LevelPaths)
+	{
+		PostProcessLevels.Add(LoadLevelInWorld(PostProcessScenarioPath));
+	}
 }
 
 void FMetaHumanCharacterEditorToolkit::RefreshPreview()

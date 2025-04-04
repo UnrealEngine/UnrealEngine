@@ -88,14 +88,23 @@ private:
 	/** Function that handle creation of skeletal mesh from DNA */
 	void CreateMeshFromDNA();
 
+	/** Generic function for loading a level*/
+	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath);
+
 	/**This function is called on PostInitEditor when we need to load all of the lighting scenarios that we use in viewport*/
 	void LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
+
+	/**This function is called on PostInitEditor when we need to load all of the PostProcess scenarios that we use in viewport*/
+	void LoadPostProcessScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);
 	
 	/**Changes lighting environment by streaming lighting scenario in the world*/
 	void OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment);
 
 	/** Called when the light rotation changes so the world can be updated */
 	void OnLightRotationChanged(float InRotation);
+
+	/** Called when PostProcess volume option changes*/
+	void OnTonemapperEnvironmentChanged(const bool InTonemapperEnabled);
 
 	/** Re-runs the preview build pipeline to regenerate the content used by the preview actor */
 	void RefreshPreview();
@@ -136,6 +145,9 @@ private:
 
 	// This is set in ModeUILayer to be the menu category where new tabs are registered to be enabled by the user
 	TSharedPtr<FWorkspaceItem> MetaHumanCharacterEditorMenuCategory;
+
+	/** Base and Tonemapper post process levels*/
+	TArray<class ULevelStreaming*> PostProcessLevels;
 
 	// The preview settings widget where different options for preview can be adjusted and the tab where it's docked
 	TSharedPtr<SDockTab> PreviewSceneDockTab;

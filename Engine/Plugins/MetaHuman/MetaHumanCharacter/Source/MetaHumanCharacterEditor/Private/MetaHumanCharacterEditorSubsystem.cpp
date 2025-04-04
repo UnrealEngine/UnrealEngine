@@ -2839,6 +2839,12 @@ FOnStudioLightRotationChanged& UMetaHumanCharacterEditorSubsystem::OnLightRotati
 	return CharacterDataMap[InCharacter]->EnvironmentLightRotationChangedDelegate;
 }
 
+FOnStudioTonemapperOptionChanged& UMetaHumanCharacterEditorSubsystem::OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	return CharacterDataMap[InCharacter]->EnvironmentTonemapperOptionChangedDelegate;
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const
 {
 	check(CharacterDataMap.Contains(InCharacter));
@@ -2846,6 +2852,15 @@ void UMetaHumanCharacterEditorSubsystem::UpdateLightingEnvironment(TNotNull<UMet
 	InCharacter->ViewportSettings.CharacterEnvironment = InLightingEnvironment;
 	InCharacter->MarkPackageDirty();
 	CharacterDataMap[InCharacter]->EnvironmentUpdateDelegate.ExecuteIfBound(InLightingEnvironment);
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool InToneMapperEnabled) const
+{
+	check(CharacterDataMap.Contains(InCharacter));
+
+	InCharacter->ViewportSettings.bTonemapperEnabled = InToneMapperEnabled;
+	InCharacter->MarkPackageDirty();
+	CharacterDataMap[InCharacter]->EnvironmentTonemapperOptionChangedDelegate.ExecuteIfBound(InToneMapperEnabled);
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateLightRotation(TNotNull<UMetaHumanCharacter*> InCharacter, float InRotation) const

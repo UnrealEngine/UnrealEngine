@@ -849,6 +849,9 @@ public:
 	float LightRotation = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	bool bTonemapperEnabled = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::Auto;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
@@ -856,6 +859,7 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;
+
 };
 
 UENUM()

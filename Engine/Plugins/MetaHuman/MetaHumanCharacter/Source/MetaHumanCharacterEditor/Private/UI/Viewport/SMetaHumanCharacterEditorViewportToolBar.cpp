@@ -6,6 +6,7 @@
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SSlider.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "DetailCategoryBuilder.h"
@@ -36,8 +37,11 @@ void FMetaHumanCharacterEnvironmentDetailsCustomization::CustomizeDetails(IDetai
 	TSharedRef<IPropertyHandle> LightRotationProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanEnvironmentProperties, LightRotation));
 	check(LightRotationProperty->IsValidHandle());
 
+	TSharedRef<IPropertyHandle> TonemapperProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanEnvironmentProperties, bTonemapperEnabled));
+
 	StudioEnvironmentPropertyHandle->MarkHiddenByCustomization();
 	LightRotationProperty->MarkHiddenByCustomization();
+	TonemapperProperty->MarkHiddenByCustomization();
 
 	const float MinValue = LightRotationProperty->GetProperty()->GetFloatMetaData(TEXT("ClampMin"));
 	const float MaxValue = LightRotationProperty->GetProperty()->GetFloatMetaData(TEXT("ClampMax"));
@@ -99,6 +103,35 @@ void FMetaHumanCharacterEnvironmentDetailsCustomization::CustomizeDetails(IDetai
 				})
 			]
 		]
+		+ SVerticalBox::Slot()
+		.Padding(0.0f, 10.0f)
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(0.0f, 5.0f)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("TonemapperLabel", "Tonemapper"))
+			]
+			+SHorizontalBox::Slot()
+			.Padding(5.0f, 5.0f)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([TonemapperProperty]
+				{
+					bool Value = false;
+					TonemapperProperty->GetValue(Value);
+					return Value ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([TonemapperProperty](ECheckBoxState NewState)
+				{
+					TonemapperProperty->SetValue(NewState == ECheckBoxState::Checked ? true : false);
+				})
+			]
+		]
 	];
 }
 
@@ -116,6 +149,10 @@ void UMetaHumanEnvironmentProperties::PostEditChangeProperty(FPropertyChangedEve
 	{
 		OnEnvironmentLightRotationChangedDelegate.ExecuteIfBound(LightRotation);
 	}
+	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanEnvironmentProperties, bTonemapperEnabled))
+	{
+		OnTonemapperOptionChangedDelegate.ExecuteIfBound(bTonemapperEnabled);
+	}
 }
 
 // ToolbarFunctions
@@ -127,6 +164,7 @@ void SMetaHumanCharacterEditorViewportToolBar::Construct(const FArguments& InArg
 	SelectedEnvironment = InArgs._CharacterEnvironment;
 	LightRotation = InArgs._LightRotation;
 	SelectedRenderingQuality = InArgs._RenderingQuality;
+	bTonemapperEnabled = InArgs._TonemapperEnabled;
 
 	ChildSlot
 	[
@@ -189,6 +227,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateEnivonment
 	EnvironmentProperties = NewObject<UMetaHumanEnvironmentProperties>();
 	EnvironmentProperties->StudioEnvironment = SelectedEnvironment.Get();
 	EnvironmentProperties->LightRotation = LightRotation.Get();
+	EnvironmentProperties->bTonemapperEnabled = bTonemapperEnabled.Get();
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -216,6 +255,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateEnivonment
 		if (UMetaHumanCharacter* Character = GetMetaHumanCharacterViewportClient()->WeakCharacter.Get())
 		{
 			GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateLightRotation(Character, NewRotation);
+		}
+	});
+
+	EnvironmentProperties->OnTonemapperOptionChangedDelegate.BindLambda([this](bool bNewTonemapperValue)
+	{
+		if (UMetaHumanCharacter* Character = GetMetaHumanCharacterViewportClient()->WeakCharacter.Get())
+		{
+			GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->UpdateTonemapperOption(Character, bNewTonemapperValue);
 		}
 	});
 
@@ -309,7 +356,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateRenderingQ
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateRenderingQualityMenuContent()
 {
-	// TODO: When refactoring consider creating commands for this when 
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	MenuBuilder.BeginSection("RenderingQuality", LOCTEXT("RenderingQualitySection", "Render Quality"));

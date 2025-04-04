@@ -33,8 +33,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Studio", meta = (ClampMin = -270.0f, ClampMax = 270.0f))
 	float LightRotation = 0.0f;
 
+	UPROPERTY(EditAnywhere, Category = "Studio")
+	bool bTonemapperEnabled = false;
+
+
 	FOnStudioEnvironmentChanged OnEnvironmentValueChangedDelegate;
 	FOnStudioLightRotationChanged OnEnvironmentLightRotationChangedDelegate;
+	FOnStudioTonemapperOptionChanged OnTonemapperOptionChangedDelegate;
 
 };
 
@@ -60,6 +65,7 @@ public:
 		SLATE_ATTRIBUTE(EMetaHumanCharacterLOD, CharacterLOD)
 		SLATE_ATTRIBUTE(EMetaHumanCharacterCameraFrame, CameraFrame)
 		SLATE_ATTRIBUTE(EMetaHumanCharacterRenderingQuality, RenderingQuality)
+		SLATE_ATTRIBUTE(bool, TonemapperEnabled)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -99,6 +105,7 @@ protected:
 private:
 	TAttribute<EMetaHumanCharacterEnvironment> SelectedEnvironment;
 	TAttribute<float> LightRotation;
+	TAttribute<bool> bTonemapperEnabled;
 
 	TAttribute<EMetaHumanCharacterCameraFrame> CameraSelection;
 

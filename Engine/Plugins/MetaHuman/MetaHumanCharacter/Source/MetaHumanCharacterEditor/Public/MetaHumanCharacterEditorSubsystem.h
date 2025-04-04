@@ -50,6 +50,7 @@ namespace UE::MetaHuman
 
 DECLARE_DELEGATE_OneParam(FOnStudioEnvironmentChanged, EMetaHumanCharacterEnvironment InEnvironment);
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
+DECLARE_DELEGATE_OneParam(FOnStudioTonemapperOptionChanged, bool bInTonemapperEnabled);
 
 /**
  * Helper struct used to hold a data needed for each character being edited
@@ -133,6 +134,7 @@ struct FMetaHumanCharacterEditorData
 	// Delegate used for Environment Lighting studio update.
 	FOnStudioEnvironmentChanged EnvironmentUpdateDelegate;
 	FOnStudioLightRotationChanged EnvironmentLightRotationChangedDelegate;
+	FOnStudioTonemapperOptionChanged EnvironmentTonemapperOptionChangedDelegate;
 };
 
 /** 
@@ -1043,10 +1045,11 @@ public:
 	//
 	// Editing environment changes from toolbar options
 	//
-
 	FOnStudioEnvironmentChanged& OnLightEnvironmentChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FOnStudioLightRotationChanged& OnLightRotationChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
+	FOnStudioTonemapperOptionChanged& OnLightTonemapperChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	/*
 	* Updates the Environment Lighting studio.
@@ -1054,6 +1057,15 @@ public:
 	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
 	*/
 	void UpdateLightingEnvironment(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterEnvironment InLightingEnvironment) const;
+
+
+	/*
+	* Updates the Environment Lighting studio.
+	* This function executes an EnvironmentUpdate delegate which has a bound function inside of an EditorToolkit.
+	* It is called when change happens inside a tile view which holds lighting studio options in toolbar menu.
+	*/
+	void UpdateTonemapperOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool InToneMapperEnabled) const;
+
 
 	/**
 	 *
