@@ -2735,9 +2735,9 @@ bool USkeletalMesh::CommitMeshDescription(
 			// Get all profiles from the models on all LODs, since we may have some that aren't
 			// defined on the skeletal mesh's list of profiles.
 			TSet<FName> ValidProfileNames;
-			for (const FSkeletalMeshSourceModel& OtherSourceModels: GetAllSourceModels())
+			for (const FSkeletalMeshSourceModel& OtherSourceModel: GetAllSourceModels())
 			{
-				ValidProfileNames.Append(OtherSourceModels.GetSkinWeightProfileNames());
+				ValidProfileNames.Append(OtherSourceModel.GetSkinWeightProfileNames());
 			}
 			for (const FName& ProfileName: ValidProfileNames)
 			{
@@ -2811,6 +2811,68 @@ bool USkeletalMesh::CommitMeshDescription(
 						}
 					}, TStatId(), nullptr, ENamedThreads::GameThread);	
 #endif			
+			}
+			
+			if (InParams.bUpdateVertexColors)
+			{
+				struct FContext
+				{
+					bool bHasVertexColors = false;
+					FXxHash128 Hash;
+				};
+				TArray<FContext> VertexColorContexts;
+				TConstArrayView<FSkeletalMeshSourceModel> AllSourceModels = GetAllSourceModels();
+				ParallelForWithTaskContext(VertexColorContexts, AllSourceModels.Num(), [Models=AllSourceModels](FContext &InOutContext, int32 InIndex)
+				{
+					const FSkeletalMeshSourceModel& SourceModel = Models[InIndex];
+					if (!SourceModel.HasMeshDescription())
+					{
+						return;
+					}
+							
+					const FMeshDescription& MeshDescription = *SourceModel.GetMeshDescription();
+					FSkeletalMeshConstAttributes Attributes(MeshDescription);
+
+					TVertexInstanceAttributesConstRef<FVector4f> ColorAttrib = Attributes.GetVertexInstanceColors();
+					FXxHash128Builder HashBuilder;
+					for (FVertexInstanceID VertexInstanceID : MeshDescription.VertexInstances().GetElementIDs())
+					{
+						const FVector4f VertexColor = ColorAttrib.Get(VertexInstanceID);
+						if (!VertexColor.IsNearlyZero())
+						{
+							InOutContext.bHasVertexColors = true;
+						}
+						
+						HashBuilder.Update(&VertexColor, sizeof(FVector4f));
+					}
+
+					InOutContext.Hash = HashBuilder.Finalize();
+				});
+
+				bool bSourceHasVertexColors = false;
+				FXxHash128Builder HashBuilder;
+				
+				for (const FContext& Context: VertexColorContexts)
+				{
+					if (Context.bHasVertexColors)
+					{
+						HashBuilder.Update(&Context.Hash, sizeof(FXxHash128));
+						bSourceHasVertexColors = true;
+					}
+				}
+				
+				if (bSourceHasVertexColors)
+				{
+					FXxHash128 Hash = HashBuilder.Finalize();
+					FGuid SourceVertexColorGuid(
+						static_cast<uint32>(Hash.HashHigh >> 32),
+						static_cast<uint32>(Hash.HashHigh),
+						static_cast<uint32>(Hash.HashLow >> 32),
+						static_cast<uint32>(Hash.HashLow)
+						);
+					SetVertexColorGuid(SourceVertexColorGuid);
+				}
+				SetHasVertexColors(bSourceHasVertexColors);
 			}
 		}
 	}
