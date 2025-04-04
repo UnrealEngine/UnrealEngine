@@ -33,6 +33,9 @@ struct FRayMarchingContext
 
 	// TEMPORARY STORAGE!!
 	RandomSequence RandSequence;
+	float LocalScatterT0;
+	float LocalScatterT1;
+	float3 Transmittance0;
 };
 
 FRayMarchingContext CreateRayMarchingContext(

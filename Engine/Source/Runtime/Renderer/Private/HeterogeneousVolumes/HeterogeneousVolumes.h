@@ -63,6 +63,7 @@ namespace HeterogeneousVolumes
 	FIntVector GetVolumeResolution(const IHeterogeneousVolumeInterface*);
 
 	int32 GetDownsampleFactor();
+	FIntPoint GetDownsampledResolution(FIntPoint Resolution, int32 DownsampleFactor);
 	FIntPoint GetScaledViewRect(FIntRect ViewRect);
 	float GetShadowStepSize();
 	float GetMaxTraceDistance();
@@ -99,6 +100,15 @@ namespace HeterogeneousVolumes
 		SingleScatteringPass
 	};
 	EIndirectLightingMode GetIndirectLightingMode();
+
+	// Translucency compositing
+	enum class ETranslucencyCompositingMode
+	{
+		Disabled,
+		VolumetricShadowMap,
+		BeerShadowMap
+	};
+	ETranslucencyCompositingMode GetTranslucencyCompositingMode();
 
 	int32 GetMipLevel();
 	int32 GetDebugMode();
@@ -450,10 +460,14 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FAdaptiveVolumetricShadowMapUniformBufferParameters,
 	SHADER_PARAMETER(int32, MaxSampleCount)
 	SHADER_PARAMETER(int32, bIsEmpty)
 	SHADER_PARAMETER(int32, bIsDirectionalLight)
+	SHADER_PARAMETER(float, DownsampleFactor)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LinkedListBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, IndirectionBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SampleBuffer)
+
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, RadianceTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
 END_UNIFORM_BUFFER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAdaptiveVolumetricShadowMapParameters, RENDERER_API)
@@ -466,10 +480,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAdaptiveVolumetricShadowMapParameters, RENDERER_A
 	SHADER_PARAMETER(int32, MaxSampleCount)
 	SHADER_PARAMETER(int32, bIsEmpty)
 	SHADER_PARAMETER(int32, bIsDirectionalLight)
+	SHADER_PARAMETER(float, DownsampleFactor)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, LinkedListBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint4>, IndirectionBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SampleBuffer)
+	
+	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, RadianceTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_UNIFORM_BUFFER_STRUCT(FAdaptiveVolumetricShadowMaps, )
@@ -478,36 +496,6 @@ BEGIN_UNIFORM_BUFFER_STRUCT(FAdaptiveVolumetricShadowMaps, )
 END_UNIFORM_BUFFER_STRUCT()
 
 namespace HeterogeneousVolumes {
-	struct FAdaptiveVolumetricShadowMapParameterCache
-	{
-		FMatrix44f TranslatedWorldToShadow[6] =
-		{
-			FMatrix44f::Identity,
-			FMatrix44f::Identity,
-			FMatrix44f::Identity,
-			FMatrix44f::Identity,
-			FMatrix44f::Identity,
-			FMatrix44f::Identity
-		};
-		FVector3f TranslatedWorldOrigin = FVector3f::ZeroVector;
-		FVector4f TranslatedWorldPlane = FVector4f::Zero();
-		FIntPoint Resolution = FIntPoint::ZeroValue;
-		int32 NumShadowMatrices = 1;
-		int32 MaxSampleCount = 0;
-		bool bIsEmpty = true;
-		bool bIsDirectionalLight = false;
-
-		TRefCountPtr<FRDGPooledBuffer> LinkedListBuffer;
-		TRefCountPtr<FRDGPooledBuffer> IndirectionBuffer;
-		TRefCountPtr<FRDGPooledBuffer> SampleBuffer;
-	};
-
-	struct FAdaptiveVolumetricShadowMapState
-	{
-		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> UniformBuffer = nullptr;
-		FAdaptiveVolumetricShadowMapParameterCache PrevFrameParameterCache;
-	};
-
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> GetAdaptiveVolumetricShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder,
 		FSceneViewState* ViewState,
@@ -569,7 +557,8 @@ void RenderWithLiveShading(
 	FRDGTextureRef LightingCacheTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
-	FRDGTextureRef& HeterogeneousVolumeHoldout
+	FRDGTextureRef& HeterogeneousVolumeHoldout,
+	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 );
 
 void RenderWithPreshading(
@@ -674,12 +663,40 @@ void CombineVolumetricShadowMap(
 	FRDGBufferRef& VolumetricShadowLinkedListBuffer
 );
 
+void ConvertBeerLawShadowMapToVolumetricShadowMap(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	// Input
+	FIntPoint ShadowMapResolution,
+	FRDGTextureRef BeerShadowMapTexture,
+	// Output
+	FRDGBufferRef& VolumetricShadowIndirectionBuffer,
+	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
+);
+
+void CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
+	FRDGBuilder& GraphBuilder,
+	const FVector3f& TranslatedWorldOrigin,
+	const FVector4f& TranslatedWorldPlane,
+	const FMatrix44f* TranslatedWorldToShadow,
+	FIntPoint VolumetricShadowMapResolution,
+	float VolumetricShadowMapDownsampleFactor,
+	int32 NumShadowMatrices,
+	uint32 VolumetricShadowMapMaxSampleCount,
+	bool bIsDirectionalLight,
+	FRDGBufferRef VolumetricShadowMapLinkedListBuffer,
+	FRDGBufferRef VolumetricShadowMapIndirectionBuffer,
+	FRDGBufferRef VolumetricShadowMapSampleBuffer,
+	FAdaptiveVolumetricShadowMapUniformBufferParameters*& AdaptiveVolumetricShadowMapUniformBufferParameters
+);
+
 void CreateAdaptiveVolumetricShadowMapUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FVector3f& TranslatedWorldOrigin,
 	const FVector4f& TranslatedWorldPlane,
 	const FMatrix44f* TranslatedWorldToShadow,
 	FIntPoint VolumetricShadowMapResolution,
+	float VolumetricShadowMapDownsampleFactor,
 	int32 NumShadowMatrices,
 	uint32 VolumetricShadowMapMaxSampleCount,
 	bool bIsDirectionalLight,

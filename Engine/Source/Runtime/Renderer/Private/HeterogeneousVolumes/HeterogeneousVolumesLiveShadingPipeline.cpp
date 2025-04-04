@@ -104,6 +104,13 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAdaptiveMarching(
 );
 #endif
 
+static TAutoConsoleVariable<bool> CVarHeterogeneousVolumesReferenceFastPath(
+	TEXT("r.HeterogeneousVolumes.ReferenceFastPath"),
+	0,
+	TEXT("Enables minimal VGPR mode (Default = 0)"),
+	ECVF_RenderThreadSafe
+);
+
 namespace HeterogeneousVolumes
 {
 	bool SupportsLightType(uint32 LightType)
@@ -153,6 +160,10 @@ namespace HeterogeneousVolumes
 		return CVarHeterogeneousVolumesAdaptiveMarching.GetValueOnRenderThread() != 0;
 	}
 #endif
+	bool UseReferenceFastPath()
+	{
+		return CVarHeterogeneousVolumesReferenceFastPath.GetValueOnRenderThread() != 0;
+	}
 
 	bool ShadowsUseCameraSceneDepth()
 	{
@@ -431,6 +442,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 	class FIsOfflineRender : SHADER_PERMUTATION_INT("IS_OFFLINE_RENDER", 2);
 	class FFogInscatteringMode : SHADER_PERMUTATION_INT("FOG_INSCATTERING_MODE", 3);
 	class FUseAnalyticDerivatives : SHADER_PERMUTATION_BOOL("USE_ANALYTIC_DERIVATIVES");
+	class FReferenceFastPath : SHADER_PERMUTATION_BOOL("REFERENCE_FAST_PATH");
 	using FPermutationDomain = TShaderPermutationDomain<
 		//FUseTransmittanceVolume, 
 		FUseInscatteringVolume, 
@@ -440,7 +452,8 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		FAVSMSampleMode, 
 		FSupportOverlappingVolumes,
 		FIsOfflineRender,
-		FUseAnalyticDerivatives
+		FUseAnalyticDerivatives,
+		FReferenceFastPath
 		//FBilinearInterpolation,
 		//FAdaptiveMarch
 	>;
@@ -477,6 +490,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
 		SHADER_PARAMETER(int, bApplyHeightFog)
 		SHADER_PARAMETER(int, bApplyVolumetricFog)
+		SHADER_PARAMETER(int, bCreateBeerShadowMap)
 
 		// Indirect Lighting
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenTranslucencyLightingUniforms, LumenGIVolumeStruct)
@@ -516,6 +530,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWHoldoutTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWVelocityTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWBeerShadowMapTexture)
 		//SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<Volumes::FDebugOutput>, RWDebugOutputBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1117,7 +1132,8 @@ void RenderSingleScatteringWithLiveShading(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadianceTexture,
-	FRDGTextureRef& HeterogeneousVolumeHoldoutTexture
+	FRDGTextureRef& HeterogeneousVolumeHoldoutTexture,
+	FRDGTextureRef& HeterogeneousVolumeBeerShadowMapTexture
 )
 {
 	typedef FRenderSingleScatteringWithLiveShadingCS<DispatchMode> FRenderSingleScatteringWithLiveShadingDispatchTypeCS;
@@ -1244,6 +1260,8 @@ void RenderSingleScatteringWithLiveShading(
 		PassParameters->FogStruct = FogBuffer;
 		PassParameters->bApplyHeightFog = HeterogeneousVolumes::ShouldApplyHeightFog();
 		PassParameters->bApplyVolumetricFog = HeterogeneousVolumes::ShouldApplyVolumetricFog();
+		bool bCreateBeerShadowMap = HeterogeneousVolumes::GetTranslucencyCompositingMode() == HeterogeneousVolumes::ETranslucencyCompositingMode::BeerShadowMap;
+		PassParameters->bCreateBeerShadowMap = bCreateBeerShadowMap;
 
 		// Indirect lighting data
 		PassParameters->IndirectInscatteringFactor = HeterogeneousVolumes::GetIndirectLightingFactor();
@@ -1295,6 +1313,10 @@ void RenderSingleScatteringWithLiveShading(
 		{
 			PassParameters->RWVelocityTexture = GraphBuilder.CreateUAV(SceneTextures.Velocity);
 		}
+		//if (bCreateBeerShadowMap)
+		{
+			PassParameters->RWBeerShadowMapTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeBeerShadowMapTexture);
+		}
 		//PassParameters->RWDebugOutputBuffer = GraphBuilder.CreateUAV(DebugOutputBuffer);
 	}
 
@@ -1325,6 +1347,7 @@ void RenderSingleScatteringWithLiveShading(
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FIsOfflineRender>(View.bIsOfflineRender);
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FFogInscatteringMode>(static_cast<int32>(HeterogeneousVolumes::GetFogInscatteringMode()));
 	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FUseAnalyticDerivatives>(HeterogeneousVolumes::UseAnalyticDerivatives());
+	PermutationVector.template Set<typename FRenderSingleScatteringWithLiveShadingDispatchTypeCS::FReferenceFastPath>(HeterogeneousVolumes::UseReferenceFastPath());
 	PermutationVector = FRenderSingleScatteringWithLiveShadingDispatchTypeCS::RemapPermutation(PermutationVector);
 	TShaderRef<FRenderSingleScatteringWithLiveShadingDispatchTypeCS> ComputeShader = Material.GetShader<FRenderSingleScatteringWithLiveShadingDispatchTypeCS>(&FLocalVertexFactory::StaticType, PermutationVector, false);
 	if (!ComputeShader.IsNull())
@@ -1351,7 +1374,8 @@ static void RenderWithTransmittanceVolumePipeline(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
-	FRDGTextureRef& HeterogeneousVolumeHoldout
+	FRDGTextureRef& HeterogeneousVolumeHoldout,
+	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
 {
 	// Light culling
@@ -1448,7 +1472,8 @@ static void RenderWithTransmittanceVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
-				HeterogeneousVolumeHoldout
+				HeterogeneousVolumeHoldout,
+				HeterogeneousVolumeBeerShadowMap
 			);
 		}
 		else
@@ -1479,7 +1504,8 @@ static void RenderWithTransmittanceVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
-				HeterogeneousVolumeHoldout
+				HeterogeneousVolumeHoldout,
+				HeterogeneousVolumeBeerShadowMap
 			);
 		}
 	}
@@ -1503,7 +1529,8 @@ static void RenderWithInscatteringVolumePipeline(
 	FRDGTextureRef AmbientOcclusionTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
-	FRDGTextureRef& HeterogeneousVolumeHoldout
+	FRDGTextureRef& HeterogeneousVolumeHoldout,
+	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
@@ -1617,7 +1644,8 @@ static void RenderWithInscatteringVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
-				HeterogeneousVolumeHoldout
+				HeterogeneousVolumeHoldout,
+				HeterogeneousVolumeBeerShadowMap
 			);
 		}
 		else
@@ -1648,7 +1676,8 @@ static void RenderWithInscatteringVolumePipeline(
 				AmbientOcclusionTexture,
 				// Output
 				HeterogeneousVolumeRadiance,
-				HeterogeneousVolumeHoldout
+				HeterogeneousVolumeHoldout,
+				HeterogeneousVolumeBeerShadowMap
 			);
 		}
 	}
@@ -1671,7 +1700,8 @@ void RenderWithLiveShading(
 	FRDGTextureRef LightingCacheTexture,
 	// Output
 	FRDGTextureRef& HeterogeneousVolumeRadiance,
-	FRDGTextureRef& HeterogeneousVolumeHoldout
+	FRDGTextureRef& HeterogeneousVolumeHoldout,
+	FRDGTextureRef& HeterogeneousVolumeBeerShadowMap
 )
 {
 	FRDGTextureRef AmbientOcclusionTexture;
@@ -1710,7 +1740,8 @@ void RenderWithLiveShading(
 			AmbientOcclusionTexture,
 			// Output
 			HeterogeneousVolumeRadiance,
-			HeterogeneousVolumeHoldout
+			HeterogeneousVolumeHoldout,
+			HeterogeneousVolumeBeerShadowMap
 		);
 	}
 	else
@@ -1733,7 +1764,8 @@ void RenderWithLiveShading(
 			AmbientOcclusionTexture,
 			// Output
 			HeterogeneousVolumeRadiance,
-			HeterogeneousVolumeHoldout
+			HeterogeneousVolumeHoldout,
+			HeterogeneousVolumeBeerShadowMap
 		);
 	}
 }
@@ -2499,12 +2531,14 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 						VolumetricShadowMapSampleBuffer
 					);
 
+					float DownsampleFactor = 1.0f;
 					CreateAdaptiveVolumetricShadowMapUniformBuffer(
 						GraphBuilder,
 						TranslatedWorldOrigin,
 						TranslatedWorldPlane,
 						TranslatedWorldToShadow,
 						VolumetricShadowMapResolution,
+						DownsampleFactor,
 						NumShadowMatrices,
 						VolumetricShadowMapMaxSampleCount,
 						bIsDirectionalLight,
@@ -2547,8 +2581,6 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 	}
 	RDG_EVENT_SCOPE(GraphBuilder, "Adaptive Volumetric Camera Map");
 
-	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricShadowMapUniformBuffer;
-
 	// Collect all volumes for view
 	bool bCollectForShadowCasting = false;
 	TSet<FVolumetricMeshBatch> HeterogeneousVolumesMeshBatches;
@@ -2565,10 +2597,7 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 	if (bShouldRenderCameraMap)
 	{
 		// Resolution
-		FIntPoint ShadowMapResolution = FIntPoint(View.ViewRect.Width(), View.ViewRect.Height());
-		float DownsampleFactor = HeterogeneousVolumes::GetCameraDownsampleFactor();
-		ShadowMapResolution.X = FMath::Max(ShadowMapResolution.X / DownsampleFactor, 1);
-		ShadowMapResolution.Y = FMath::Max(ShadowMapResolution.Y / DownsampleFactor, 1);
+		FIntPoint ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetCameraDownsampleFactor());
 
 		// Transform
 		const FMatrix ProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
@@ -2727,26 +2756,22 @@ void RenderAdaptiveVolumetricCameraMapWithLiveShading(
 		);
 
 		FVector4f TranslatedWorldPlane = FVector4f::Zero();
+		float DownsampleFactor = HeterogeneousVolumes::GetCameraDownsampleFactor();
 		bool bIsDirectionalLight = false;
-		CreateAdaptiveVolumetricShadowMapUniformBuffer(
+		CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
 			GraphBuilder,
 			TranslatedWorldOrigin,
 			TranslatedWorldPlane,
 			TranslatedWorldToShadow,
 			ShadowMapResolution,
+			DownsampleFactor,
 			NumShadowMatrices,
 			MaxSampleCount,
 			bIsDirectionalLight,
 			VolumetricShadowLinkedListBuffer,
 			VolumetricShadowIndirectionBuffer,
 			VolumetricShadowSampleBuffer,
-			AdaptiveVolumetricShadowMapUniformBuffer
+			View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters
 		);
 	}
-	else
-	{
-		AdaptiveVolumetricShadowMapUniformBuffer = HeterogeneousVolumes::CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);
-	}
-
-	View.ViewState->AdaptiveVolumetricCameraMapUniformBuffer = AdaptiveVolumetricShadowMapUniformBuffer;
 }

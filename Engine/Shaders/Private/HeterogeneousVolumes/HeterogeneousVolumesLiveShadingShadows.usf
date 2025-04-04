@@ -430,8 +430,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 	float HitSpan = HitT.y - HitT.x;
 	if (HitSpan > 0.0)
 	{
-		//float Jitter = bJitter ? BlueNoiseScalar(PixelCoord, View.StateFrameIndexMod8) : 0.0;
-		float Jitter = IS_OFFLINE_RENDER ? BlueNoiseScalar(PixelCoord, View.StateFrameIndexMod8) : 0.0;
+		float Jitter = bJitter ? BlueNoiseScalar(PixelCoord, View.StateFrameIndexMod8) : 0.0;
 		int bApplyEmissionAndTransmittance = 0;
 		int bApplyDirectLighting = 0;
 		int bApplyShadowTransmittance = 0;
@@ -470,6 +469,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 
 		float LocalHitT = HitT.x;
 		float WorldHitT = LocalHitT * RayMarchingContext.LocalToWorldScale;
+		float LastWorldHitT = WorldHitT;
 		for (uint StepIndex = 0; StepIndex < StepCount; ++StepIndex)
 		{
 			LocalHitT = min(RayMarchingContext.LocalRayTMin + StepSize * (RayMarchingContext.Jitter + StepIndex), RayMarchingContext.LocalRayTMax);
@@ -487,30 +487,34 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 			float3 Extinction = SampleExtinction(SampleContext);
 			Transmittance *= exp(-Extinction * StepSize);
 
-			bool bFirstEntry = (ElementIndex == 0);
-			if (bFirstEntry)
+			if (any(Extinction > 0.0))
 			{
-				FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
-				AddSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
-
-				// Set expected values
-				ExpectedExtinction = Extinction;
-				ExpectedTransmittance = Transmittance;
-			}
-			else
-			{
-				// If extrapolated transmittance is beyond relative error tolerance
-				ExpectedTransmittance *= exp(-ExpectedExtinction * StepSize);
-				float AbsoluteError = length(Transmittance - ExpectedTransmittance);
-				float RelativeError = length((Transmittance - ExpectedTransmittance) / ExpectedTransmittance);
-				if ((AbsoluteError > AbsoluteErrorThreshold) && (RelativeError > RelativeErrorThreshold))
+				LastWorldHitT = WorldHitT;
+				bool bFirstEntry = (ElementIndex == 0);
+				if (bFirstEntry)
 				{
 					FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
-					AddOrReplaceSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
+					AddSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
 
-					// Reset expected values
+					// Set expected values
 					ExpectedExtinction = Extinction;
 					ExpectedTransmittance = Transmittance;
+				}
+				else
+				{
+					// If extrapolated transmittance is beyond relative error tolerance
+					ExpectedTransmittance *= exp(-ExpectedExtinction * StepSize);
+					float AbsoluteError = length(Transmittance - ExpectedTransmittance);
+					float RelativeError = length((Transmittance - ExpectedTransmittance) / ExpectedTransmittance);
+					if ((AbsoluteError > AbsoluteErrorThreshold) && (RelativeError > RelativeErrorThreshold))
+					{
+						FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
+						AddOrReplaceSample(SampleData, PixelIndex, PrevElementIndex, ElementIndex);
+
+						// Reset expected values
+						ExpectedExtinction = Extinction;
+						ExpectedTransmittance = Transmittance;
+					}
 				}
 			}
 
@@ -531,7 +535,7 @@ void RenderVolumetricShadowMapForLightWithLiveShadingCS(
 		}
 
 		// Last Entry
-		AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_CreateSampleData(WorldHitT, Transmittance));
+		AVSM_SetLinkedListSampleData(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_CreateSampleData(LastWorldHitT, Transmittance));
 		AVSM_SetLinkedListPrevPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], PrevElementIndex);
 		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + ElementIndex], AVSM_NULL_PTR);
 	}

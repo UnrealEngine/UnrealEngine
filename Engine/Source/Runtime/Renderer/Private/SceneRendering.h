@@ -1450,6 +1450,7 @@ public:
 
 	FRDGTextureRef HeterogeneousVolumeRadiance = nullptr;
 	FRDGTextureRef HeterogeneousVolumeHoldout = nullptr;
+	FRDGTextureRef HeterogeneousVolumeBeerShadowMap = nullptr;
 
 	// Size of the HZB's mipmap 0
 	// NOTE: the mipmap 0 is downsampled version of the depth buffer

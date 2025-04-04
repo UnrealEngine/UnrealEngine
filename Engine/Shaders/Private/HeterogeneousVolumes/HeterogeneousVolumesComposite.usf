@@ -198,6 +198,7 @@ void HeterogeneousVolumesCompositeCS(
 	// Cache Sample values
 	float4 Radiance = HeterogeneousVolumeRadiance[PixelCoord];
 	float HeterogeneousVolumeTransmittance = bUseAVSM ? SampleTransmittance(ViewPixelCoord) : Radiance.a;
+	//float HeterogeneousVolumeTransmittance = Radiance.a;
 
 	float4 Result;
 	Result.rgb = Radiance.rgb + RWColorTexture[ViewPixelCoord].rgb * HeterogeneousVolumeTransmittance;

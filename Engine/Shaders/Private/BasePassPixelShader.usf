@@ -1415,10 +1415,12 @@ void FPixelShaderInOut_MainPS(
 #endif
 
 #if ADAPTIVE_VOLUMETRIC_SHADOW_MAP
+	float2 NDC = MaterialParameters.ScreenPosition.xy / MaterialParameters.ScreenPosition.w;
+	float2 ScreenUV = NDC * ResolvedView.ScreenPositionScaleBias.xy + ResolvedView.ScreenPositionScaleBias.wz;
 	float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(In.SvPosition);
-	float HeterogeneousVolumeTransmittance = saturate(AVSM_SampleTransmittance(TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin));
-	Opacity *= HeterogeneousVolumeTransmittance;
-
+	float4 HeterogeneousVolumeResult = saturate(AVSM_SampleCameraRadianceAndTransmittance4(ScreenUV, TranslatedWorldPosition, ResolvedView.TranslatedWorldCameraOrigin));
+	Fogging.rgb = HeterogeneousVolumeResult.rgb + Fogging.rgb * HeterogeneousVolumeResult.a;
+	Fogging.a *= HeterogeneousVolumeResult.a;
 #endif // ADAPTIVE_VOLUMETRIC_SHADOW_MAP
 
 #if NEEDS_BASEPASS_PIXEL_FOGGING
@@ -1599,9 +1601,6 @@ void FPixelShaderInOut_MainPS(
 
 #if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !SUBSTRATE_ENABLED
 	{
-#if ADAPTIVE_VOLUMETRIC_SHADOW_MAP
-		ColorSeparateSpecular *= HeterogeneousVolumeTransmittance;
-#endif
 		AccumulateThinTranslucentModel(
 								DualBlendSurfaceLuminancePostCoverage,
 								DualBlendSurfaceTransmittancePreCoverage,
@@ -1612,10 +1611,6 @@ void FPixelShaderInOut_MainPS(
 								ColorSeparateSpecular,
 								Emissive,
 								Opacity);
-#if ADAPTIVE_VOLUMETRIC_SHADOW_MAP
-		DualBlendSurfaceCoverage *= HeterogeneousVolumeTransmittance;
-		DualBlendSurfaceLuminancePostCoverage *= HeterogeneousVolumeTransmittance;
-#endif
 		Color = 0;
 		Opacity = 1.0f;
 	}

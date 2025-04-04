@@ -396,6 +396,8 @@ void RayMarchSingleScattering(
 	inout float3 Transmittance
 )
 {
+	LocalScatterTMin = RayMarchingContext.LocalRayTMax;
+
 #if FOG_INSCATTERING_MODE
 	float3 FogRadiance = 0;
 	float3 PrevTransmittance = Transmittance;
@@ -436,14 +438,14 @@ void RayMarchSingleScattering(
 	}
 #endif // FOG_INSCATTERING_MODE
 
-	LocalScatterTMin = RayMarchingContext.LocalRayTMax;
-
 	float WorldShadowBias = CalcShadowBias();
 	//float WorldShadowBias = View.GeneralPurposeTweak;
 	float StepSize = RayMarchingContext.StepSize;
 	float JitterSize = StepSize * RayMarchingContext.Jitter;
 	// Reuse jitter as random sample
 	float RandomSample = RayMarchingContext.Jitter;
+
+	bool bFirstScatterEvent = true;
 
 	for (uint StepIndex = 0; StepIndex < StepCount; ++StepIndex)
 	{
@@ -507,13 +509,13 @@ void RayMarchSingleScattering(
 				float IsotropicPhase = 1.0 / (4.0 * PI);
 				RadianceSample = Inscattering * ScatteringCoefficient * IsotropicPhase * Transmittance * StepSize;
 			}
-
+#if 0
 			// Stochastically decide to record scatter position
 			if (any(Transmittance < RandomSample))
 			{
 				LocalScatterTMin = min(LocalHitT, LocalScatterTMin);
 			}
-
+#endif
 #if FOG_INSCATTERING_MODE == FOG_INSCATTERING_MODE_REFERENCE
 			{
 				float WorldRayT = LocalHitT * RayMarchingContext.LocalToWorldScale;
@@ -569,6 +571,19 @@ void RayMarchSingleScattering(
 		//Transmittance = AVSM_Sampler4_Eval_NoInterpolation(TransmittanceSampler, WorldHitT);
 		Transmittance = AVSM_Sampler4_Eval(TransmittanceSampler, WorldHitT);
 #else
+		if (any(Extinction > 0.0))
+		{
+			// NOTE: Trimming the end point is too aggressive for exponential interpolation
+			//RayMarchingContext.LocalScatterT1 = LocalHitT;
+			RayMarchingContext.LocalScatterT1 = RayMarchingContext.LocalRayTMax;
+			if (bFirstScatterEvent)
+			{
+				RayMarchingContext.LocalScatterT0 = LocalScatterTMin = LocalHitT;
+				RayMarchingContext.Transmittance0 = Transmittance;
+				bFirstScatterEvent = false;
+			}
+		}
+
 		// Accumulate transmittance for the next evaluation
 		Transmittance *= exp(-Extinction * StepSize);
 #endif
@@ -582,7 +597,6 @@ void RayMarchSingleScattering(
 
 		LocalHitT += StepSize;
 	}
-
 
 #if FOG_INSCATTERING_MODE
 	// Simplifying terms to avoid vector division:

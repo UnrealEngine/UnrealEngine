@@ -3191,12 +3191,164 @@ class FCombineVolumetricShadowMapsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FCombineVolumetricShadowMapsCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesVoxelGridShadows.usf", "CombineVolumetricShadowMapsCS", SF_Compute);
 
+class FConvertBeerLawShadowMapToVolumetricShadowMapCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FConvertBeerLawShadowMapToVolumetricShadowMapCS);
+	SHADER_USE_PARAMETER_STRUCT(FConvertBeerLawShadowMapToVolumetricShadowMapCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		// Input
+		SHADER_PARAMETER(FIntPoint, ShadowResolution)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, BeerShadowMapTexture)
+
+		// Output
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, RWVolumetricShadowIndirectionAllocatorBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FAVSMIndirectionPackedData>, RWVolumetricShadowIndirectionBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FAVSMSamplePackedData>, RWVolumetricShadowTransmittanceBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(
+		const FGlobalShaderPermutationParameters& Parameters
+	)
+	{
+		return DoesPlatformSupportHeterogeneousVolumes(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(
+		const FGlobalShaderPermutationParameters& Parameters,
+		FShaderCompilerEnvironment& OutEnvironment
+	)
+	{
+		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_1D"), GetThreadGroupSize1D());
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_2D"), GetThreadGroupSize2D());
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_3D"), GetThreadGroupSize3D());
+
+		OutEnvironment.SetDefine(TEXT("DIM_USE_TRANSMITTANCE_VOLUME"), 0);
+		OutEnvironment.SetDefine(TEXT("DIM_USE_INSCATTERING_VOLUME"), 0);
+		OutEnvironment.SetDefine(TEXT("DIM_USE_LUMEN_GI"), 0);
+
+		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
+	}
+
+	static int32 GetThreadGroupSize1D() { return GetThreadGroupSize3D() * GetThreadGroupSize3D() * GetThreadGroupSize3D(); }
+	static int32 GetThreadGroupSize2D() { return 8; }
+	static int32 GetThreadGroupSize3D() { return 4; }
+};
+
+IMPLEMENT_GLOBAL_SHADER(FConvertBeerLawShadowMapToVolumetricShadowMapCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesVoxelGridShadows.usf", "ConvertBeerLawShadowMapToVolumetricShadowMapCS", SF_Compute);
+
+void ConvertBeerLawShadowMapToVolumetricShadowMap(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	//FIntVector GroupCount,
+	// Input
+	FIntPoint ShadowMapResolution,
+	FRDGTextureRef BeerShadowMapTexture,
+	// Output
+	FRDGBufferRef& VolumetricShadowIndirectionBuffer,
+	FRDGBufferRef& VolumetricShadowTransmittanceBuffer
+)
+{
+	FIntVector GroupCount = FIntVector(1);
+	GroupCount.X = FMath::DivideAndRoundUp(ShadowMapResolution.X, FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D());
+	GroupCount.Y = FMath::DivideAndRoundUp(ShadowMapResolution.X, FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D());
+
+	int32 ThreadGroupSize2D = FConvertBeerLawShadowMapToVolumetricShadowMapCS::GetThreadGroupSize2D();
+	int32 VolumetricShadowPixelCount = GroupCount.X * ThreadGroupSize2D * GroupCount.Y * ThreadGroupSize2D;
+	FRDGBufferRef VolumetricShadowIndirectionAllocatorBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1),
+		TEXT("HeterogeneousVolume.VolumetricShadowIndirectionAllocatorBuffer")
+	);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumetricShadowIndirectionAllocatorBuffer, PF_R32_UINT), 0);
+
+	VolumetricShadowIndirectionBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMIndirectionPackedData), VolumetricShadowPixelCount),
+		TEXT("HeterogeneousVolume.VolumetricShadowIndirectionBuffer")
+	);
+
+	// Beer-Lambert Shadow Maps have two samples
+	const int32 MaxSampleCount = 2;
+	int32 TopLevelSampleCount = FMath::CeilToInt(MaxSampleCount / 4.0);
+	int32 VolumetricShadowTransmittanceMaxCount = VolumetricShadowPixelCount * (Align(TopLevelSampleCount, 4) + Align(MaxSampleCount, 4));
+	VolumetricShadowTransmittanceBuffer = GraphBuilder.CreateBuffer(
+		FRDGBufferDesc::CreateStructuredDesc(sizeof(FAVSMSamplePackedData), VolumetricShadowTransmittanceMaxCount),
+		TEXT("HeterogeneousVolume.VolumetricShadowTransmittanceBuffer")
+	);
+
+	FConvertBeerLawShadowMapToVolumetricShadowMapCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FConvertBeerLawShadowMapToVolumetricShadowMapCS::FParameters>();
+	{
+		// Input
+		PassParameters->ShadowResolution = ShadowMapResolution;
+		PassParameters->BeerShadowMapTexture = GraphBuilder.CreateSRV(BeerShadowMapTexture);
+
+		// Output
+		PassParameters->RWVolumetricShadowIndirectionAllocatorBuffer = GraphBuilder.CreateUAV(VolumetricShadowIndirectionAllocatorBuffer, PF_R32_UINT);
+		PassParameters->RWVolumetricShadowIndirectionBuffer = GraphBuilder.CreateUAV(VolumetricShadowIndirectionBuffer);
+		PassParameters->RWVolumetricShadowTransmittanceBuffer = GraphBuilder.CreateUAV(VolumetricShadowTransmittanceBuffer);
+	}
+
+	FConvertBeerLawShadowMapToVolumetricShadowMapCS::FPermutationDomain PermutationVector;
+	TShaderRef<FConvertBeerLawShadowMapToVolumetricShadowMapCS> ComputeShader = View.ShaderMap->GetShader<FConvertBeerLawShadowMapToVolumetricShadowMapCS>(PermutationVector);
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		// Add Light name..
+		RDG_EVENT_NAME("FConvertBeerLawShadowMapToVolumetricShadowMapCS"),
+		ERDGPassFlags::Compute,
+		ComputeShader,
+		PassParameters,
+		GroupCount
+	);
+}
+
+void CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
+	FRDGBuilder& GraphBuilder,
+	const FVector3f& TranslatedWorldOrigin,
+	const FVector4f& TranslatedWorldPlane,
+	const FMatrix44f* TranslatedWorldToShadow,
+	FIntPoint VolumetricShadowMapResolution,
+	float VolumetricShadowMapDownsampleFactor,
+	int32 NumShadowMatrices,
+	uint32 VolumetricShadowMapMaxSampleCount,
+	bool bIsDirectionalLight,
+	FRDGBufferRef VolumetricShadowMapLinkedListBuffer,
+	FRDGBufferRef VolumetricShadowMapIndirectionBuffer,
+	FRDGBufferRef VolumetricShadowMapSampleBuffer,
+	FAdaptiveVolumetricShadowMapUniformBufferParameters*& Parameters
+)
+{
+	Parameters = GraphBuilder.AllocParameters<FAdaptiveVolumetricShadowMapUniformBufferParameters>();
+	{
+		Parameters->NumShadowMatrices = NumShadowMatrices;
+		for (int32 i = 0; i < NumShadowMatrices; ++i)
+		{
+			Parameters->TranslatedWorldToShadow[i] = TranslatedWorldToShadow[i];
+		}
+		Parameters->TranslatedWorldOrigin = TranslatedWorldOrigin;
+		Parameters->TranslatedWorldPlane = TranslatedWorldPlane;
+		Parameters->Resolution = VolumetricShadowMapResolution;
+		Parameters->DownsampleFactor = VolumetricShadowMapDownsampleFactor;
+		Parameters->MaxSampleCount = VolumetricShadowMapMaxSampleCount;
+		Parameters->bIsEmpty = (VolumetricShadowMapResolution == FIntPoint::ZeroValue);
+		Parameters->bIsDirectionalLight = bIsDirectionalLight;
+		Parameters->LinkedListBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapLinkedListBuffer);
+		Parameters->IndirectionBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapIndirectionBuffer);
+		Parameters->SampleBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapSampleBuffer);
+		Parameters->RadianceTexture = GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
+		// Test
+		Parameters->TextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	}
+}
+
 void CreateAdaptiveVolumetricShadowMapUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FVector3f& TranslatedWorldOrigin,
 	const FVector4f& TranslatedWorldPlane,
 	const FMatrix44f* TranslatedWorldToShadow,
 	FIntPoint VolumetricShadowMapResolution,
+	float VolumetricShadowMapDownsampleFactor,
 	int32 NumShadowMatrices,
 	uint32 VolumetricShadowMapMaxSampleCount,
 	bool bIsDirectionalLight,
@@ -3206,29 +3358,27 @@ void CreateAdaptiveVolumetricShadowMapUniformBuffer(
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters>& AdaptiveVolumetricShadowMapUniformBuffer
 )
 {
-	FAdaptiveVolumetricShadowMapUniformBufferParameters* UniformBufferParameters = GraphBuilder.AllocParameters<FAdaptiveVolumetricShadowMapUniformBufferParameters>();
-	{
-		UniformBufferParameters->NumShadowMatrices = NumShadowMatrices;
-		for (int32 i = 0; i < NumShadowMatrices; ++i)
-		{
-			UniformBufferParameters->TranslatedWorldToShadow[i] = TranslatedWorldToShadow[i];
-		}
-		UniformBufferParameters->TranslatedWorldOrigin = TranslatedWorldOrigin;
-		UniformBufferParameters->TranslatedWorldPlane = TranslatedWorldPlane;
-		UniformBufferParameters->Resolution = VolumetricShadowMapResolution;
-		UniformBufferParameters->MaxSampleCount = VolumetricShadowMapMaxSampleCount;
-		UniformBufferParameters->bIsEmpty = (VolumetricShadowMapResolution == FIntPoint::ZeroValue);
-		UniformBufferParameters->bIsDirectionalLight = bIsDirectionalLight;
-		UniformBufferParameters->LinkedListBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapLinkedListBuffer);
-		UniformBufferParameters->IndirectionBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapIndirectionBuffer);
-		UniformBufferParameters->SampleBuffer = GraphBuilder.CreateSRV(VolumetricShadowMapSampleBuffer);
-	}
-
+	FAdaptiveVolumetricShadowMapUniformBufferParameters* UniformBufferParameters;
+	CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
+		GraphBuilder,
+		TranslatedWorldOrigin,
+		TranslatedWorldPlane,
+		TranslatedWorldToShadow,
+		VolumetricShadowMapResolution,
+		VolumetricShadowMapDownsampleFactor,
+		NumShadowMatrices,
+		VolumetricShadowMapMaxSampleCount,
+		bIsDirectionalLight,
+		VolumetricShadowMapLinkedListBuffer,
+		VolumetricShadowMapIndirectionBuffer,
+		VolumetricShadowMapSampleBuffer,
+		UniformBufferParameters
+	);
 	AdaptiveVolumetricShadowMapUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 }
 
-namespace HeterogeneousVolumes {
-
+namespace HeterogeneousVolumes
+{
 	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(
 		FRDGBuilder& GraphBuilder
 	)
@@ -3243,12 +3393,15 @@ namespace HeterogeneousVolumes {
 			UniformBufferParameters->TranslatedWorldOrigin = FVector3f::ZeroVector;
 			UniformBufferParameters->TranslatedWorldPlane = FVector4f::Zero();
 			UniformBufferParameters->Resolution = FIntPoint::ZeroValue;
+			UniformBufferParameters->DownsampleFactor = 1.0f;
 			UniformBufferParameters->MaxSampleCount = 0;
 			UniformBufferParameters->bIsEmpty = true;
 			UniformBufferParameters->bIsDirectionalLight = false;
 			UniformBufferParameters->LinkedListBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMLinkedListPackedData)));
 			UniformBufferParameters->IndirectionBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMIndirectionPackedData)));
 			UniformBufferParameters->SampleBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMSamplePackedData)));
+			UniformBufferParameters->RadianceTexture = GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
+			UniformBufferParameters->TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		}
 
 		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricShadowMapUniformBuffer = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
@@ -3299,9 +3452,9 @@ namespace HeterogeneousVolumes {
 	{
 		FAdaptiveVolumetricShadowMapUniformBufferParameters Parameters;
 
-		if (ViewState && ViewState->AdaptiveVolumetricCameraMapUniformBuffer)
+		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> UniformBuffer = GetAdaptiveVolumetricCameraMapUniformBuffer(GraphBuilder, ViewState);
+		if (ViewState && UniformBuffer)
 		{
-			TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> UniformBuffer = ViewState->AdaptiveVolumetricCameraMapUniformBuffer;
 
 			Parameters.NumShadowMatrices = UniformBuffer->GetParameters()->NumShadowMatrices;
 			for (int32 i = 0; i < Parameters.NumShadowMatrices; ++i)
@@ -3311,12 +3464,15 @@ namespace HeterogeneousVolumes {
 			Parameters.TranslatedWorldOrigin = UniformBuffer->GetParameters()->TranslatedWorldOrigin;
 			Parameters.TranslatedWorldPlane = UniformBuffer->GetParameters()->TranslatedWorldPlane;
 			Parameters.Resolution = UniformBuffer->GetParameters()->Resolution;
+			Parameters.DownsampleFactor = UniformBuffer->GetParameters()->DownsampleFactor;
 			Parameters.MaxSampleCount = UniformBuffer->GetParameters()->MaxSampleCount;
 			Parameters.bIsEmpty = UniformBuffer->GetParameters()->bIsEmpty;
 			Parameters.bIsDirectionalLight = UniformBuffer->GetParameters()->bIsDirectionalLight;
 			Parameters.LinkedListBuffer = UniformBuffer->GetParameters()->LinkedListBuffer;
 			Parameters.IndirectionBuffer = UniformBuffer->GetParameters()->IndirectionBuffer;
 			Parameters.SampleBuffer = UniformBuffer->GetParameters()->SampleBuffer;
+			Parameters.RadianceTexture = UniformBuffer->GetParameters()->RadianceTexture;
+			Parameters.TextureSampler = UniformBuffer->GetParameters()->TextureSampler;
 		}
 		else
 		{
@@ -3328,12 +3484,15 @@ namespace HeterogeneousVolumes {
 			Parameters.TranslatedWorldOrigin = FVector3f::ZeroVector;
 			Parameters.TranslatedWorldPlane = FVector4f::Zero();
 			Parameters.Resolution = FIntPoint::ZeroValue;
+			Parameters.DownsampleFactor = 1.0f;
 			Parameters.MaxSampleCount = 0;
 			Parameters.bIsEmpty = true;
 			Parameters.bIsDirectionalLight = false;
 			Parameters.LinkedListBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMLinkedListPackedData)));
 			Parameters.IndirectionBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMIndirectionPackedData)));
 			Parameters.SampleBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FAVSMSamplePackedData)));
+			Parameters.RadianceTexture = GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
+			Parameters.TextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 		}
 
 		return Parameters;
@@ -3712,12 +3871,7 @@ void RenderVolumetricShadowMapForCameraWithVoxelGrid(
 	FRDGBufferRef& VolumetricShadowLinkedListBuffer
 )
 {
-	ShadowMapResolution = FIntPoint(View.ViewRect.Width(), View.ViewRect.Height());
-
-	float DownsampleFactor = HeterogeneousVolumes::GetCameraDownsampleFactor();
-	ShadowMapResolution.X = FMath::Max(ShadowMapResolution.X / DownsampleFactor, 1);
-	ShadowMapResolution.Y = FMath::Max(ShadowMapResolution.Y / DownsampleFactor, 1);
-	//ShadowMapResolution = HeterogeneousVolumes::GetShadowMapResolution();
+	ShadowMapResolution = HeterogeneousVolumes::GetDownsampledResolution(View.ViewRect.Size(), HeterogeneousVolumes::GetCameraDownsampleFactor());
 
 	GroupCount = FIntVector(1);
 	GroupCount.X = FMath::DivideAndRoundUp(ShadowMapResolution.X, FRenderVolumetricShadowMapForLightWithVoxelGridCS::GetThreadGroupSize2D());
@@ -3948,12 +4102,14 @@ void RenderAdaptiveVolumetricShadowMapWithVoxelGrid(
 					VolumetricShadowMapSampleBuffer
 				);
 
+				float DownsampleFactor = 1.0f;
 				CreateAdaptiveVolumetricShadowMapUniformBuffer(
 					GraphBuilder,
 					TranslatedWorldOrigin,
 					TranslatedWorldPlane,
 					TranslatedWorldToShadow,
 					VolumetricShadowMapResolution,
+					DownsampleFactor,
 					NumShadowMatrices,
 					VolumetricShadowMapMaxSampleCount,
 					bIsDirectionalLight,
@@ -4009,7 +4165,6 @@ void RenderAdaptiveVolumetricCameraMapWithVoxelGrid(
 	bool bShouldRenderCameraMap = !View.ViewRect.IsEmpty()
 		&& (OrthoGridUniformBuffer->GetParameters()->bUseOrthoGrid || FrustumGridUniformBuffer->GetParameters()->bUseFrustumGrid);
 
-	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AdaptiveVolumetricShadowMapUniformBuffer;
 	if (bShouldRenderCameraMap)
 	{
 		FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
@@ -4051,25 +4206,22 @@ void RenderAdaptiveVolumetricCameraMapWithVoxelGrid(
 
 		FVector4f TranslatedWorldPlane = FVector4f::Zero();
 		bool bIsDirectionalLight = false;
-		CreateAdaptiveVolumetricShadowMapUniformBuffer(
+		float DownsampleFactor = HeterogeneousVolumes::GetCameraDownsampleFactor();
+
+		CreateAdaptiveVolumetricShadowMapUniformBufferParameters(
 			GraphBuilder,
 			TranslatedWorldOrigin,
 			TranslatedWorldPlane,
 			TranslatedWorldToShadow,
 			VolumetricShadowMapResolution,
+			DownsampleFactor,
 			NumShadowMatrices,
 			VolumetricShadowMapMaxSampleCount,
 			bIsDirectionalLight,
 			VolumetricShadowMapLinkedListBuffer,
 			VolumetricShadowMapIndirectionBuffer,
 			VolumetricShadowMapSampleBuffer,
-			AdaptiveVolumetricShadowMapUniformBuffer
+			View.ViewState->AdaptiveVolumetricCameraMapUniformBufferParameters
 		);
 	}
-	else
-	{
-		AdaptiveVolumetricShadowMapUniformBuffer = HeterogeneousVolumes::CreateEmptyAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder);
-	}
-
-	View.ViewState->AdaptiveVolumetricCameraMapUniformBuffer = AdaptiveVolumetricShadowMapUniformBuffer;
 }

@@ -13,6 +13,10 @@
 
 #include "../PathTracing/Utilities/PathTracingRandomSequence.ush"
 
+#ifndef USE_AVSM_COMPRESSION
+#define USE_AVSM_COMPRESSION 0
+#endif // USE_AVSM_COMPRESSION
+
 // Ray data
 int bJitter;
 float ShadowStepSize;
@@ -501,6 +505,7 @@ void RenderVolumetricShadowMapForLightWithVoxelGridCS(
 				ExpectedTransmittance *= exp(-ExpectedExtinction * RayMarchingContext.StepSize);
 				float AbsoluteError = length(Transmittance - ExpectedTransmittance);
 				float RelativeError = length((Transmittance - ExpectedTransmittance) / ExpectedTransmittance);
+				//if ((AbsoluteError > AbsoluteErrorThreshold * (1 + RayMarchingContext.Jitter)) && (RelativeError > RelativeErrorThreshold * (1 + RayMarchingContext.Jitter)))
 				if ((AbsoluteError > AbsoluteErrorThreshold) && (RelativeError > RelativeErrorThreshold))
 				{
 					FAVSMSampleData SampleData = AVSM_CreateSampleData(WorldHitT, Transmittance);
@@ -768,5 +773,110 @@ void CombineVolumetricShadowMapsCS(
 	if (PrevSampleIndex != AVSM_NULL_PTR)
 	{
 		AVSM_SetLinkedListNextPtr(RWVolumetricShadowLinkedListBuffer[PixelIndex + PrevSampleIndex], AVSM_NULL_PTR);
+	}
+}
+
+#define MAX_SAMPLE_COUNT 2
+
+// Beer shadow map
+//Texture2D<float4> BeerShadowMapTexture;
+//int2 ShadowResolution;
+
+struct FBeerShadowMapData
+{
+	float T[2];
+	float Tau[2];
+};
+
+FBeerShadowMapData UnpackBeerShadowMapData(float4 PackedData)
+{
+	FBeerShadowMapData Data;
+	Data.T[0] = PackedData.r;
+	Data.T[1] = PackedData.g;
+	Data.Tau[0] = PackedData.b;
+	Data.Tau[1] = PackedData.a;
+	return Data;
+}
+
+[numthreads(THREADGROUP_SIZE_2D, THREADGROUP_SIZE_2D, 1)]
+void ConvertBeerLawShadowMapToVolumetricShadowMapCS(
+	uint2 GroupThreadId : SV_GroupThreadID,
+	uint3 DispatchThreadId : SV_DispatchThreadID
+)
+{
+	uint ScalarGroupThreadId = GroupThreadId.y * THREADGROUP_SIZE_2D + GroupThreadId.x;
+	if (ScalarGroupThreadId == 0)
+	{
+		GSWarpOffset = AVSM_INVALID_PIXEL_OFFSET;
+	}
+
+	uint Face = DispatchThreadId.z;
+	uint2 PixelCoord = DispatchThreadId.xy;
+	uint LinearIndex = GetLinearIndex(Face, PixelCoord);
+
+	// Allocation is fixed-size
+	int BottomLevelSampleCount = MAX_SAMPLE_COUNT;
+	int TopLevelSampleCount = CalcTopLevelSampleCount(BottomLevelSampleCount);
+	int TotalSampleCount = Align4(TopLevelSampleCount) + Align4(BottomLevelSampleCount);
+
+	uint TileSize = THREADGROUP_SIZE_2D * THREADGROUP_SIZE_2D;
+	uint SampleCountPerTile = TotalSampleCount * TileSize;
+	if ((ScalarGroupThreadId == 0) && (SampleCountPerTile > 0))
+	{
+		InterlockedAdd(RWVolumetricShadowIndirectionAllocatorBuffer[0], SampleCountPerTile, GSWarpOffset);
+	}
+	GroupMemoryBarrierWithGroupSync();
+
+	if (any(PixelCoord < 0) || any(PixelCoord >= ShadowResolution))
+	{
+		return;
+	}
+
+	uint TopLevelOffset = GSWarpOffset + ScalarGroupThreadId * TotalSampleCount;
+	uint BottomLevelOffset = TopLevelOffset + Align4(TopLevelSampleCount);
+
+	FBeerShadowMapData BeerShadowMapData = UnpackBeerShadowMapData(BeerShadowMapTexture[PixelCoord]);
+
+	// Write indirection entry
+	int PixelOffset = TopLevelOffset;
+	FAVSMIndirectionData IndirectionData = AVSM_CreateIndirectionData(
+		PixelOffset,
+		BottomLevelSampleCount,
+		BeerShadowMapData.T[0],
+		BeerShadowMapData.T[1]
+	);
+
+	RWVolumetricShadowIndirectionBuffer[LinearIndex] = AVSM_PackIndirectionData(IndirectionData);
+
+	// Convert beer shadow map samples to AVSM samples
+	FAVSMSampleData ShadowData[] = {
+		AVSM_CreateSampleData(BeerShadowMapData.T[0], BeerShadowMapData.Tau[0]),
+		AVSM_CreateSampleData(BeerShadowMapData.T[1], BeerShadowMapData.Tau[1])
+	};
+
+	for (int SampleIndex = 0; SampleIndex < BottomLevelSampleCount; ++SampleIndex)
+	{
+		// Store indexed list offset by 1 element
+		int BottomLevelIndex = max(SampleIndex - 1, 0);
+		RWVolumetricShadowTransmittanceBuffer[BottomLevelOffset + BottomLevelIndex] = AVSM_PackSampleData(ShadowData[SampleIndex], IndirectionData);
+
+		// Mark the current sample as an acceleration sample at the top-level
+		if (SampleIndex % 4 == 0)
+		{
+			uint TopLevelIndex = SampleIndex / 4;
+			RWVolumetricShadowTransmittanceBuffer[TopLevelOffset + TopLevelIndex] = AVSM_PackSampleData(ShadowData[SampleIndex], IndirectionData);
+		}
+	}
+	
+	// Pad remainder
+	for (int BottomLevelIndex = max(BottomLevelSampleCount - 1, 0); BottomLevelIndex < Align4(BottomLevelSampleCount); ++BottomLevelIndex)
+	{
+		RWVolumetricShadowTransmittanceBuffer[BottomLevelOffset + BottomLevelIndex] = AVSM_PackSampleData(AVSM_CreateSampleData(ShadowData[1].X, ShadowData[1].Tau), IndirectionData);
+	}
+
+	// Pad remainder
+	for (int TopLevelIndex = TopLevelSampleCount; TopLevelIndex < Align4(TopLevelSampleCount); ++TopLevelIndex)
+	{
+		RWVolumetricShadowTransmittanceBuffer[TopLevelOffset + TopLevelIndex] = AVSM_PackSampleData(AVSM_CreateSampleData(ShadowData[1].X, ShadowData[1].Tau), IndirectionData);
 	}
 }

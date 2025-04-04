@@ -89,6 +89,7 @@ float ShadowStepFactor;
 // Atmosphere
 int bApplyHeightFog;
 int bApplyVolumetricFog;
+int bCreateBeerShadowMap;
 
 // Indirect
 float IndirectInscatteringFactor;
@@ -110,6 +111,7 @@ int DownsampleFactor;
 RWTexture2D<float4> RWLightingTexture;
 RWTexture2D<float4> RWVelocityTexture;
 RWTexture2D<float> RWHoldoutTexture;
+RWTexture2D<float4> RWBeerShadowMapTexture;
 
 struct FDebugOutput
 {
@@ -426,9 +428,14 @@ void RenderLightingCacheWithLiveShadingCS(
 #endif // DIM_LIGHTING_CACHE_MODE
 }
 
-int2 GetDispatchSize()
+int2 GetDownsampledResolution(int2 Resolution, int Factor)
 {
-	return ceil(View.ViewSizeAndInvSize.xy / (float)DownsampleFactor);
+	return (Resolution + Factor - 1) / Factor;
+}
+
+int2 GetScaledViewRect()
+{
+	return GetDownsampledResolution(View.ViewSizeAndInvSize.xy, DownsampleFactor);
 }
 
 #if USE_CAMERA_AVSM
@@ -529,6 +536,94 @@ void RayMarchSingleScatteringAdaptive(
 
 #endif // USE_CAMERA_AVSM
 
+struct FBeerShadowMapData
+{
+	float T[2];
+	float Tau[2];
+};
+
+FBeerShadowMapData InitializeBeerShadowMapData(float Transmittance)
+{
+	FBeerShadowMapData Data;
+	Data.T[0] = GetMaxTraceDistance();
+	Data.T[1] = 0.0;
+	Data.Tau[0] = Transmittance;
+	Data.Tau[1] = Transmittance;
+	return Data;
+}
+
+FBeerShadowMapData UnpackBeerShadowMapData(float4 PackedData)
+{
+	FBeerShadowMapData Data;
+	Data.T[0] = PackedData.r;
+	Data.T[1] = PackedData.g;
+	Data.Tau[0] = PackedData.b;
+	Data.Tau[1] = PackedData.a;
+	return Data;
+}
+
+float4 PackBeerShadowMapData(FBeerShadowMapData Data)
+{
+	float4 PackedData;
+	PackedData.r = Data.T[0];
+	PackedData.g = Data.T[1];
+	PackedData.b = Data.Tau[0];
+	PackedData.a = Data.Tau[1];
+	return PackedData;
+}
+
+#define BEER_SHADOW_MAP_COMBINE_METHOD_FIRST 0
+#define BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND 1
+
+FBeerShadowMapData ExpandBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1)
+{
+	FBeerShadowMapData Result;
+	Result.T[0] = min(Data0.T[0], Data1.T[0]);
+	Result.T[1] = max(Data0.T[1], Data1.T[1]);
+	Result.Tau[0] = Data0.Tau[0];
+	Result.Tau[1] = Data1.Tau[1];
+	return Result;
+}
+
+FBeerShadowMapData FirstBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1)
+{
+	bool bIsValid0 = Data0.T[1] > Data0.T[0];
+	bool bIsValid1 = Data1.T[1] > Data1.T[0];
+
+	if (bIsValid0 && bIsValid1)
+	{
+		if (Data0.T[0] < Data1.T[0])
+		{
+			return Data0;
+		}
+		else
+		{
+			return Data1;
+		}
+	}
+	else if (bIsValid0)
+	{
+		return Data0;
+	}
+	// else
+	return Data1;
+}
+
+FBeerShadowMapData CombineBeerShadowMapData(FBeerShadowMapData Data0, FBeerShadowMapData Data1, int CombineMethod)
+{
+	FBeerShadowMapData Result;
+
+	if (CombineMethod == BEER_SHADOW_MAP_COMBINE_METHOD_FIRST)
+	{
+		Result = FirstBeerShadowMapData(Data0, Data1);
+	}
+	else // if (CombineMethod == BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND)
+	{
+		Result = ExpandBeerShadowMapData(Data0, Data1);
+	}
+	return Result;
+}
+
 void RenderSingleScatteringWithLiveShading(
 	uint2 DispatchThreadId
 )
@@ -536,19 +631,27 @@ void RenderSingleScatteringWithLiveShading(
 	FDebugOutput DebugOutput = (FDebugOutput)0;
 
 	// Create screen ray
-	if (any(DispatchThreadId.xy >= GetDispatchSize()))
+	if (any(DispatchThreadId.xy >= GetScaledViewRect()))
 	{
 		return;
 	}
+
 	uint LinearIndex = DispatchThreadId.y * GroupCount.x * THREADGROUP_SIZE_2D + DispatchThreadId.x;
 	uint2 PixelCoord = DispatchThreadId.xy;
-	uint2 ViewPixelCoord = PixelCoord * DownsampleFactor + View.ViewRectMin.xy / DownsampleFactor;
-
+	//float Epsilon = 1.0e-5;
+	//if (RWLightingTexture[PixelCoord].a < Epsilon)
+	//if (RWLightingTexture[PixelCoord].a <= 0.0)
+	//{
+	//	return;
+	//}
 	float3 Radiance = 0.0;
-	float3 PrevTransmittance = RWLightingTexture[PixelCoord].a;
+	float PrevTransmittance = RWLightingTexture[PixelCoord].a;
 	float PrevOpacity = Luminance(1.0 - PrevTransmittance);
 
+	FBeerShadowMapData BeerShadowMapData = InitializeBeerShadowMapData(PrevTransmittance);
+
 	// Extract depth
+	uint2 ViewPixelCoord = PixelCoord * DownsampleFactor + View.ViewRectMin.xy / DownsampleFactor;
 	float DeviceZ = SceneDepthTexture.Load(int3(ViewPixelCoord, 0)).r;
 #if HAS_INVERTED_Z_BUFFER
 	DeviceZ = max(0.000000000001, DeviceZ);
@@ -626,7 +729,7 @@ void RenderSingleScatteringWithLiveShading(
 
 		float ScatterHitT = HitT.y;
 
-		float3 Transmittance = PrevTransmittance;
+		float3 Transmittance = float3(PrevTransmittance, PrevTransmittance, PrevTransmittance);
 
 #if USE_CAMERA_AVSM
 		FAdaptiveVolumetricShadowMap GlobalTransmittanceMap = GetAdaptiveVolumetricShadowMapForCamera();
@@ -684,6 +787,14 @@ void RenderSingleScatteringWithLiveShading(
 		Transmittance = AVSM_Sampler4_Eval(TransmittanceSampler, WorldRayLength);
 
 #else
+//	#if REFERENCE_FAST_PATH
+//		RayMarchSingleScatteringReferenceFastPath(
+//			RayMarchingContext,
+//			StepCount,
+//			Radiance,
+//			Transmittance
+//		);
+//	#else
 		RayMarchSingleScattering(
 			RayMarchingContext,
 			LightData,
@@ -693,6 +804,7 @@ void RenderSingleScatteringWithLiveShading(
 			Radiance,
 			Transmittance
 		);
+//	#endif
 #endif
 
 		// Radiance
@@ -731,8 +843,28 @@ void RenderSingleScatteringWithLiveShading(
 #endif // DIM_WRITE_VELOCITY
 		}
 
+		// TODO: Conditionalize around CameraAVSM
+		if (bCreateBeerShadowMap)
+		{
+			BeerShadowMapData.T[0] = RayMarchingContext.LocalScatterT0 * RayMarchingContext.LocalToWorldScale;
+			BeerShadowMapData.T[1] = RayMarchingContext.LocalScatterT1 * RayMarchingContext.LocalToWorldScale;
+			BeerShadowMapData.Tau[0] = Luminance(RayMarchingContext.Transmittance0);
+			BeerShadowMapData.Tau[1] = Luminance(Transmittance);
+		}
+
 		// Debug output
 		//RWDebugOutputBuffer[LinearIndex] = DebugOutput;
+	}
+
+	if (bCreateBeerShadowMap)
+	{
+		RWBeerShadowMapTexture[PixelCoord] = PackBeerShadowMapData(
+			CombineBeerShadowMapData(
+				UnpackBeerShadowMapData(RWBeerShadowMapTexture[PixelCoord]),
+				BeerShadowMapData,
+				BEER_SHADOW_MAP_COMBINE_METHOD_EXPAND)
+			// BEER_SHADOW_MAP_COMBINE_METHOD_FIRST)
+		);
 	}
 }
 

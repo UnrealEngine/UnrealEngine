@@ -19,6 +19,7 @@ struct FAdaptiveVolumetricShadowMap
 {
 	float4x4 TranslatedWorldToShadow[6];
 	float3 TranslatedWorldOrigin;
+	float DownsampleFactor;
 	float4 TranslatedWorldPlane;
 
 	int2 Resolution;
@@ -29,6 +30,8 @@ struct FAdaptiveVolumetricShadowMap
 
 	StructuredBuffer<uint4> IndirectionBuffer;
 	StructuredBuffer<uint> SampleBuffer;
+	Texture2D<float4> RadianceTexture;
+	SamplerState TextureSampler;
 };
 
 bool AVSM_PixelAndDepth(
@@ -72,6 +75,56 @@ uint AVSM_LinearIndex(
 float SafeRcp(float Value)
 {
 	return Value > 0 ? rcp(Value) : 0.0;
+}
+
+float SafeLog(float Value)
+{
+	return Value > 0 ? log(Value) : 0.0;
+}
+
+#define INTERPOLANT_TYPE_LINEAR 0
+#define INTERPOLANT_TYPE_EXPONENTIAL 1
+#define INTERPOLANT_TYPE_EXPONENTIAL_FIT 2
+#define INTERPOLANT_TYPE INTERPOLANT_TYPE_EXPONENTIAL_FIT
+
+float Interpolate(
+	FAVSMSampleData ShadowData[2],
+	float WorldHitT
+)
+{
+	float Transmittance = ShadowData[1].Tau;
+
+	if (INTERPOLANT_TYPE == INTERPOLANT_TYPE_LINEAR)
+	{
+		// Linear interpolant
+		float DeltaX = max(ShadowData[1].X - ShadowData[0].X, 0.0);
+		float X = clamp(WorldHitT - ShadowData[0].X, 0.0, DeltaX);
+		float BlendWeight = saturate(X * SafeRcp(DeltaX));
+		Transmittance = lerp(ShadowData[0].Tau, ShadowData[1].Tau, BlendWeight);
+	}
+	else if (INTERPOLANT_TYPE == INTERPOLANT_TYPE_EXPONENTIAL)
+	{
+		// Exponential interpolant
+		float DeltaX = max(ShadowData[1].X - ShadowData[0].X, 0.0);
+		float X = clamp(WorldHitT - ShadowData[0].X, 0.0, DeltaX);
+		float BlendWeight = saturate(X * SafeRcp(DeltaX));
+		//float SigmaT = 10.0;
+		float SigmaT = 1.0;
+		Transmittance = lerp(ShadowData[1].Tau, ShadowData[0].Tau, exp(-BlendWeight * SigmaT));
+	}
+	else // if (INTERPOLANT_TYPE == INTERPOLANT_TYPE_EXPONENTIAL_FIT)
+	{
+		// Exponential fit
+		float DeltaX = max(ShadowData[1].X - ShadowData[0].X, 0.0);
+		float SigmaT = -SafeLog(ShadowData[1].Tau * SafeRcp(ShadowData[0].Tau)) * SafeRcp(DeltaX);
+		if (SigmaT > 0.0)
+		{
+			float X = clamp(WorldHitT - ShadowData[0].X, 0.0, DeltaX);
+			Transmittance = saturate(ShadowData[0].Tau * exp(-X * SigmaT));
+		}
+	}
+
+	return Transmittance;
 }
 
 float AVSM_Sample_Reference(
@@ -119,8 +172,7 @@ float AVSM_Sample_Reference(
 		}
 	}
 
-	float BlendWeight = saturate((WorldHitT - ShadowData[0].X) * SafeRcp(ShadowData[1].X - ShadowData[0].X));
-	float Transmittance = lerp(ShadowData[0].Tau, ShadowData[1].Tau, BlendWeight);
+	float Transmittance = Interpolate(ShadowData, WorldHitT);
 	return Transmittance;
 }
 
@@ -177,8 +229,7 @@ float AVSM_Sample_BinarySearch(
 		}
 	}
 
-	float BlendWeight = saturate((WorldHitT - ShadowData[0].X) * SafeRcp(ShadowData[1].X - ShadowData[0].X));
-	float Transmittance = lerp(ShadowData[0].Tau, ShadowData[1].Tau, BlendWeight);
+	float Transmittance = Interpolate(ShadowData, WorldHitT);
 	return Transmittance;
 }
 #if 0
@@ -347,9 +398,7 @@ float AVSM_Sample_TwoLevel_Vectorized(
 		ShadowData[1] = AVSM_UnpackSampleData(PackedShadowData4[min(Index, 3)], IndirectionData);
 	}
 
-	// Lerp the final value
-	float BlendWeight = saturate((WorldHitT - ShadowData[0].X) * SafeRcp(ShadowData[1].X - ShadowData[0].X));
-	float Transmittance = lerp(ShadowData[0].Tau, ShadowData[1].Tau, BlendWeight);
+	float Transmittance = Interpolate(ShadowData, WorldHitT);
 	return Transmittance;
 }
 
@@ -460,6 +509,7 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMap()
 	ShadowMap.TranslatedWorldPlane = AVSM.TranslatedWorldPlane;
 
 	ShadowMap.Resolution = AVSM.Resolution;
+	ShadowMap.DownsampleFactor = AVSM.DownsampleFactor;
 	ShadowMap.NumShadowMatrices = AVSM.NumShadowMatrices;
 	ShadowMap.MaxSampleCount = AVSM.MaxSampleCount;
 	ShadowMap.bIsEmpty = AVSM.bIsEmpty;
@@ -467,6 +517,9 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMap()
 
 	ShadowMap.IndirectionBuffer = AVSM.IndirectionBuffer;
 	ShadowMap.SampleBuffer = AVSM.SampleBuffer;
+
+	ShadowMap.RadianceTexture = AVSM.RadianceTexture;
+	ShadowMap.TextureSampler = AVSM.TextureSampler;
 	return ShadowMap;
 }
 
@@ -482,6 +535,7 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMapForCamera()
 	ShadowMap.TranslatedWorldPlane = CameraAVSM.TranslatedWorldPlane;
 
 	ShadowMap.Resolution = CameraAVSM.Resolution;
+	ShadowMap.DownsampleFactor = CameraAVSM.DownsampleFactor;
 	ShadowMap.NumShadowMatrices = CameraAVSM.NumShadowMatrices;
 	ShadowMap.MaxSampleCount = CameraAVSM.MaxSampleCount;
 	ShadowMap.bIsEmpty = CameraAVSM.bIsEmpty;
@@ -489,6 +543,9 @@ FAdaptiveVolumetricShadowMap GetAdaptiveVolumetricShadowMapForCamera()
 
 	ShadowMap.IndirectionBuffer = CameraAVSM.IndirectionBuffer;
 	ShadowMap.SampleBuffer = CameraAVSM.SampleBuffer;
+
+	ShadowMap.RadianceTexture = CameraAVSM.RadianceTexture;
+	ShadowMap.TextureSampler = CameraAVSM.TextureSampler;
 #endif // USE_CAMERA_AVSM
 	return ShadowMap;
 }
@@ -500,4 +557,21 @@ float AVSM_SampleTransmittance(
 {
 	FAdaptiveVolumetricShadowMap AdaptiveVolumetricShadowMap = GetAdaptiveVolumetricShadowMap();
 	return AVSM_SampleTransmittance(AdaptiveVolumetricShadowMap, TranslatedWorldPosition, LightTranslatedWorldPosition);
+}
+
+float4 AVSM_SampleCameraRadianceAndTransmittance4(
+	float2 ScreenUV,
+	float3 TranslatedWorldPosition,
+	float3 LightTranslatedWorldPosition
+)
+{
+	FAdaptiveVolumetricShadowMap AdaptiveVolumetricShadowMap = GetAdaptiveVolumetricShadowMap();
+	float Transmittance = AVSM_SampleTransmittance(AdaptiveVolumetricShadowMap, TranslatedWorldPosition, LightTranslatedWorldPosition);
+
+	// Extract radiance from precomposited render target and weight based on relative opacity
+	float4 Result = Texture2DSample(AdaptiveVolumetricShadowMap.RadianceTexture, AdaptiveVolumetricShadowMap.TextureSampler, ScreenUV);
+	float3 Radiance = Result.rgb * View.OneOverPreExposure;
+	float Weight = saturate((1.0 - Transmittance) * SafeRcp(1.0 - Result.a));
+
+	return float4(Radiance * Weight, Transmittance);
 }
