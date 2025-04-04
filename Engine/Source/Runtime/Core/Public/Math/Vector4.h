@@ -526,8 +526,11 @@ public:
 	/** Utility to check if there are any non-finite values (NaN or Inf) in this vector. */
 	[[nodiscard]] bool ContainsNaN() const;
 
-	/** Utility to check if all of the components of this vector are nearly zero given the tolerance. */
+	/** Utility to check if the XYZ components of this vector are nearly zero given the tolerance. */
 	[[nodiscard]] bool IsNearlyZero3(T Tolerance = UE_KINDA_SMALL_NUMBER) const;
+
+	/** Utility to check if all of the components of this vector are nearly zero given the tolerance. */
+	[[nodiscard]] bool IsNearlyZero(T Tolerance = UE_KINDA_SMALL_NUMBER) const;
 
 	/** Reflect vector. */
 	[[nodiscard]] TVector4<T> Reflect3(const TVector4<T>& Normal) const;
@@ -925,6 +928,16 @@ FORCEINLINE bool TVector4<T>::IsNearlyZero3(T Tolerance) const
 			FMath::Abs(X)<=Tolerance
 		&&	FMath::Abs(Y)<=Tolerance
 		&&	FMath::Abs(Z)<=Tolerance;
+}
+
+template<typename T>
+FORCEINLINE bool TVector4<T>::IsNearlyZero(T Tolerance) const
+{
+	return
+			FMath::Abs(X)<=Tolerance
+		&&	FMath::Abs(Y)<=Tolerance
+		&&	FMath::Abs(Z)<=Tolerance
+		&&	FMath::Abs(W)<=Tolerance;
 }
 
 template<typename T>
