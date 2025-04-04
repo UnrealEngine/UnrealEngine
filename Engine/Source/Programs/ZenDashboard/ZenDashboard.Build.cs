@@ -6,6 +6,8 @@ public class ZenDashboard : ModuleRules
 {
 	public ZenDashboard(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bTreatAsEngineModule = true;
+		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

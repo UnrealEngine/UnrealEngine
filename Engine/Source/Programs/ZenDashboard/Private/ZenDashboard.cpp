@@ -48,6 +48,10 @@
 
 #define LOCTEXT_NAMESPACE "ZenDashboard"
 
+// These macros are not properly defined by UBT in the case of an engine program with bTreatAsEngineModule=true
+// So define them here as a workaround
+#define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
+#define IMPLEMENT_SIGNING_KEY_REGISTRATION()
 IMPLEMENT_APPLICATION(ZenDashboard, "ZenDashboard");
 
 static void OnRequestExit()
