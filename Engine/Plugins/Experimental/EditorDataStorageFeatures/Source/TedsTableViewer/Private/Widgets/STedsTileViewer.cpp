@@ -10,6 +10,8 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/STedsTableViewerRow.h"
 
@@ -21,6 +23,7 @@ namespace UE::Editor::DataStorage
 		WidgetPurpose = InArgs._WidgetPurpose;
 		Columns = InArgs._Columns;
 		TableRowStyle = InArgs._TileStyle;
+		TilePadding = InArgs._TilePadding;
 
 		// Use the default purpose if the user didn't specify any
 		// TODO: Have a better "default" widget for tiles instead of the default cell widget purpose
@@ -49,13 +52,14 @@ namespace UE::Editor::DataStorage
 				TedsWidget->AsWidget()
 			];
 		}
-		
+
 		AddWidgetColumns();
 		
 		// Attribute binder to bind widget columns to attributes on the ListView
 		FAttributeBinder Binder(TedsWidget->GetRowHandle());
 
 		TileView = SNew(STileView<TableViewerItemPtr>)
+			.ItemAlignment(InArgs._ItemAlignment)
 			.ListItemsSource(&Model->GetItems())
 			.OnGenerateTile(this, &STedsTileViewer::MakeTileWidget)
 			.OnSelectionChanged(this, &STedsTileViewer::OnListSelectionChanged)
@@ -150,19 +154,37 @@ namespace UE::Editor::DataStorage
 		return AsShared();
 	}
 
+	bool STedsTileViewer::IsSelected(RowHandle InRow) const
+	{
+		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		return TileView->IsItemSelected(TedsRowHandle);
+	}
+
+	bool STedsTileViewer::IsSelectedExclusively(RowHandle InRow) const
+	{
+		return IsSelected(InRow) && TileView->GetNumItemsSelected() == 1;
+	}
+
 	TSharedRef<ITableRow> STedsTileViewer::MakeTileWidget(TableViewerItemPtr InItem,
 	                                                      const TSharedRef<STableViewBase>& OwnerTable) const
 	{
 		TSharedPtr<SWidget> RowWidget = SNullWidget::NullWidget;
 		
-		if(TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn("TileView"))
+		if (TSharedPtr<FTedsTableViewerColumn> Column = Model->GetColumn("TileView"))
 		{
-			RowWidget = Column->ConstructRowWidget(InItem);
+			RowWidget = Column->ConstructRowWidget(InItem,
+				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
+				{
+					DataStorage.AddColumn(WidgetRow, FTableRowParentColumn{ .Parent = GetWidgetRowHandle() });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetSelectionColumn{ .IsSelected = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelected, InItem.RowHandle) });
+					DataStorage.AddColumn(WidgetRow, FExternalWidgetExclusiveSelectionColumn{ .IsSelectedExclusively = FIsSelected::CreateSP(this, &STedsTileViewer::IsSelectedExclusively, InItem.RowHandle) });
+				});
 		}
 
 		return SNew(STableRow<TableViewerItemPtr>, OwnerTable)
-			.Padding(4.f) // TODO: Make modular
+			.Padding(TilePadding)
 			.Style(TableRowStyle)
+			.Cursor(bAllowDragging ? EMouseCursor::GrabHand : EMouseCursor::Default)
 			[
 				RowWidget.ToSharedRef()
 			];
@@ -186,8 +208,8 @@ namespace UE::Editor::DataStorage
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			const RowHandle WidgetRowHandle = TedsWidget->GetRowHandle();
-		
-			if(DataStorage->IsRowAvailable(WidgetRowHandle))
+
+			if (DataStorage->IsRowAvailable(WidgetRowHandle))
 			{
 				// The table viewer should not show up as a row in a table viewer because that will cause all sorts of recursion issues
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());

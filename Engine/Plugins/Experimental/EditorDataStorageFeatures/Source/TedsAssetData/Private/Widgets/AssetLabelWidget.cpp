@@ -15,7 +15,7 @@ void UAssetLabelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorag
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetLabelWidgetConstructor>(
-		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID()),
 		TColumn<FNameColumn>());
 }
 

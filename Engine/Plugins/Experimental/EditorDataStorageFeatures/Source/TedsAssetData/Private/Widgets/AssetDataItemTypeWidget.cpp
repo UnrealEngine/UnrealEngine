@@ -2,9 +2,13 @@
 
 #include "Widgets/AssetDataItemTypeWidget.h"
 
+#include "AssetDefinition.h"
+#include "AssetDefinitionRegistry.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Internationalization/Text.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataWidgetColumns.h"
+#include "Columns/SlateDelegateColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "UObject/ObjectMacros.h"
 #include "Widgets/Layout/SBox.h"
@@ -31,33 +35,37 @@ TSharedPtr<SWidget> FAssetDataItemTypeWidgetConstructor::CreateWidget(UE::Editor
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
+	UE::Editor::DataStorage::FAttributeBinder WidgetBinder(WidgetRow, DataStorage);
 
-	static const FMargin ColumnItemPadding(5, 0, 5, 0);
+	const bool bIsFolder = DataStorage->HasColumns<FFolderTag>(TargetRow);
 
-	bool bIsFolder = DataStorage->HasColumns<FFolderTag>(TargetRow);
-	TAttribute<FText> ItemTypeAttribute;
-	if (bIsFolder)
-	{
-		ItemTypeAttribute = LOCTEXT("AssetClassFolder", "Folder");
-	}
-	else
-	{
-		ItemTypeAttribute = Binder.BindData(&FAssetClassColumn::ClassPath, [](FTopLevelAssetPath InClassPath)
+	return SNew(STextBlock)
+			.Font(WidgetBinder.BindData(&FFontStyleColumn_Experimental::FontInfo, FAppStyle::GetFontStyle("NormalFont")))
+			.Visibility(WidgetBinder.BindData(&FWidgetVisibilityColumn_Experimental::Visibility, EVisibility::Visible))
+			.OverflowPolicy(WidgetBinder.BindData(&FTextOverflowPolicyColumn_Experimental::OverflowPolicy, ETextOverflowPolicy::Ellipsis).Get())
+			.ColorAndOpacity(WidgetBinder.BindData(&FOnGetWidgetColorAndOpacityColumn_Experimental::OnGetWidgetColorAndOpacity, [] (FOnGetWidgetColorAndOpacity InOnGetWidgetColorAndOpacity)
 			{
-				const FName AssetClass = InClassPath.GetAssetName();
-				if (!AssetClass.IsNone())
+				return InOnGetWidgetColorAndOpacity.IsBound() ? InOnGetWidgetColorAndOpacity.Execute() : FSlateColor::UseForeground();
+			}))
+			.Text(Binder.BindData(&FAssetClassColumn::ClassPath, [bIsFolder](FTopLevelAssetPath InClassPath)
+			{
+				if (bIsFolder)
 				{
-					return FText::FromName(InClassPath.GetAssetName());
+					return LOCTEXT("AssetClassFolder", "Folder");
+				}
+
+				if (const UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get())
+				{
+					if (const UClass* FoundClass = FindObject<UClass>(InClassPath))
+					{
+						if (const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForClass(FoundClass))
+						{
+							return AssetDefinition->GetAssetDisplayName();
+						}
+					}
 				}
 				return LOCTEXT("AssetClass_Invalid", "Invalid or not found");
-			});
-	}
-	return SNew(SBox)
-			.Padding(ColumnItemPadding)
-			[
-				SNew(STextBlock)
-				.Text(ItemTypeAttribute)
-			];
+			}));
 }
 
 #undef LOCTEXT_NAMESPACE

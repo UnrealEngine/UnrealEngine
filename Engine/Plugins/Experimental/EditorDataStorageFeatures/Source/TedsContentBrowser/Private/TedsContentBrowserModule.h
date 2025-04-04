@@ -59,6 +59,9 @@ namespace UE::Editor::ContentBrowser
 		virtual void ClearSelection() override;
 		virtual bool IsRightClickScrolling() override;
 		virtual void OnItemListChanged(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource) override;
+		virtual bool SupportScaling() const override;
+		virtual bool SupportZooming() const override;
+		virtual bool SupportThumbnailEditMode() const override;
 		// ~IContentBrowserViewExtender interface
 
 		// Refresh the rows in the current view by syncing the the items source
@@ -73,7 +76,6 @@ namespace UE::Editor::ContentBrowser
 		DataStorage::RowHandle GetRowFromAssetViewItem(const TSharedPtr<FAssetViewItem>& Item);
 
 	protected:
-
 		// Update the table viewer used by the integration to use a list view
 		void CreateListView();
 
@@ -84,6 +86,60 @@ namespace UE::Editor::ContentBrowser
 		void BindViewColumns();
 
 	private:
+		/** Get the name area total height */
+		float GetTileViewTypeNameHeight() const;
+
+		/** Get the thumbnail size value */
+		float GetThumbnailSizeValue() const;
+
+		/** Get the thumbnail size */
+		EThumbnailSize GetThumbnailSize() const;
+
+		/** Get the tile item width */
+		float GetTileViewItemWidth() const;
+
+		/** Get the tile item height */
+		float GetTileViewItemHeight() const;
+
+		/** Get the list item height */
+		float GetListViewItemHeight() const;
+
+		/** Get the list item padding */
+		FMargin GetListViewItemPadding() const;
+
+		/** Update the thumbnail size of the Tile/Column view and broadcast the event */
+		void UpdateThumbnailSize() const;
+
+		/** Update the size value of the Tile/Column view and broadcast the event */
+		void UpdateSizeValue() const;
+
+		/** Update the EditMode value of the Tile view and broadcast the event */
+		void UpdateEditMode() const;
+
+	private:
+		/** Custom view type */
+		ETableViewMode::Type CustomViewType = ETableViewMode::List;
+
+		/** The current Thumbnail size */
+		EThumbnailSize CurrentThumbnailSize = EThumbnailSize::Medium;
+
+		/** The current Thumbnail size value */
+		float ThumbnailSizeValue = 80.f;
+
+		/** Whether the thumbnail edit mode is enabled */
+		bool IsThumbnailEditMode = false;
+
+		/** Name area total height */
+		static constexpr float TedsTileViewTypeNameHeight = 67.f;
+
+		/** Vertical padding for the TileViewItem */
+		static constexpr int32 TedsTileViewHeightPadding = 9;
+
+		/** Horizontal padding for the TileViewItem */
+		static constexpr int32 TedsTileViewWidthPadding = 8;
+
+		/** Vertical padding for the ListViewItem */
+		static constexpr int32 TedsListViewHeightPadding = 2;
 
 		// Ptr to the data storage interface
 		DataStorage::ICoreProvider* DataStorage;

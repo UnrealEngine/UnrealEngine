@@ -20,7 +20,9 @@ namespace UE::Editor::DataStorage
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
-		
+		ItemHeight = InArgs._ItemHeight;
+		ItemPadding = InArgs._ItemPadding;
+
 		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
 
 		if (!CellWigetPurpose.IsSet())
@@ -208,6 +210,17 @@ namespace UE::Editor::DataStorage
 		return AsShared();
 	}
 
+	bool STedsTableViewer::IsSelected(RowHandle InRow) const
+	{
+		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		return ListView->IsItemSelected(TedsRowHandle);
+	}
+
+	bool STedsTableViewer::IsSelectedExclusively(RowHandle InRow) const
+	{
+		return IsSelected(InRow) && ListView->GetNumItemsSelected() == 1;
+	}
+
 	bool STedsTableViewer::IsItemVisible(TableViewerItemPtr InItem) const
 	{
 		return ListView->IsItemVisible(InItem);
@@ -216,6 +229,9 @@ namespace UE::Editor::DataStorage
 	TSharedRef<ITableRow> STedsTableViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
 		return SNew(STedsTableViewerRow, OwnerTable, Model.ToSharedRef())
+				.ItemHeight(ItemHeight)
+				.Padding(ItemPadding)
+				.ParentWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

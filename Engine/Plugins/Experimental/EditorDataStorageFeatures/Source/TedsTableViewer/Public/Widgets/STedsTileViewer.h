@@ -37,6 +37,8 @@ namespace UE::Editor::DataStorage
 			, _ItemHeight(128)
 			, _ItemWidth(128)
 			, _TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
+			, _TilePadding(FMargin(0.f))
+			, _ItemAlignment(EListItemAlignment::EvenlyDistributed)
 		{
 			
 		}
@@ -55,12 +57,21 @@ namespace UE::Editor::DataStorage
 			
 		// The selection mode for the table viewer (single/multi etc)
 		SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
-			
+
+		// Height of each tile
 		SLATE_ATTRIBUTE( float, ItemHeight )
 
+		// Width of each tile
 		SLATE_ATTRIBUTE( float, ItemWidth )
-			
+
+		// Style of each tile
 		SLATE_STYLE_ARGUMENT( FTableRowStyle, TileStyle )
+
+		// Padding between each tile
+		SLATE_ARGUMENT( FMargin, TilePadding )
+
+		// Tile View alignment
+		SLATE_ATTRIBUTE( EListItemAlignment, ItemAlignment )
 
 		SLATE_END_ARGS()
 
@@ -86,6 +97,10 @@ namespace UE::Editor::DataStorage
 		// Get the table viewer as an SWidget
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
 
+		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
+
+		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+
 	protected:
 		
 		TSharedRef<ITableRow> MakeTileWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -99,6 +114,9 @@ namespace UE::Editor::DataStorage
 		void CreateTileWidgetConstructor();
 
 	private:
+
+		// Whether dragging is allowed
+		bool bAllowDragging = true;
 
 		// The actual ListView widget that displays the rows
 		TSharedPtr<STileView<TableViewerItemPtr>> TileView;
@@ -120,5 +138,8 @@ namespace UE::Editor::DataStorage
 
 		// Style name to use for the rows (tiles)
 		const FTableRowStyle* TableRowStyle = nullptr;
+
+		// Padding between each tile
+		FMargin TilePadding;
 	};
 }

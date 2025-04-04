@@ -15,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "TedsAlertColumns.h"
 #include "TedsAssetDataColumns.h"
+#include "TedsAssetDataWidgetColumns.h"
 #include "TedsRowViewNode.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -217,8 +218,12 @@ namespace UE::Editor::ContentBrowser
 							.Identifier = "ShadowPhysicsAsset"
 						});
 
+		CustomViewType = ETableViewMode::List;
+
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTableViewer)
+					.ItemHeight_Lambda([this] () { return GetListViewItemHeight(); })
+					.ItemPadding_Lambda([this] () { return GetListViewItemPadding(); })
 					.QueryStack(RowQueryStack)
 					.CellWidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID())
 					.HeaderWidgetPurpose(IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID())
@@ -237,17 +242,26 @@ namespace UE::Editor::ContentBrowser
 							OnSelectionChangedDelegate.Execute(AssetViewItem, ESelectInfo::Direct);
 						}
 					});
-		
+
+		const RowHandle TileViewRowHandle = TableViewer->GetWidgetRowHandle();
+		DataStorage->AddColumn(TileViewRowHandle, FSizeValueColumn_Experimental{ .SizeValue = GetThumbnailSizeValue() });
+
 		BindViewColumns();
 	}
 
 	void FTedsContentBrowserViewExtender::CreateTileView()
 	{
+		CustomViewType = ETableViewMode::Tile;
+
 		// Create the table viewer widget
 		TableViewer = SNew(STedsTileViewer)
+					.ItemAlignment(EListItemAlignment::LeftAligned)
+					.TileStyle(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("ContentBrowser.AssetListView.TileTableRow"))
 					.QueryStack(RowQueryStack)
-					.WidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "RowLabel", NAME_None).GeneratePurposeID())
+					.WidgetPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "TileLabel", NAME_None).GeneratePurposeID())
 					.SelectionMode(ESelectionMode::Multi)
+					.ItemWidth_Lambda([this] () { return GetTileViewItemWidth(); })
+					.ItemHeight_Lambda([this] () { return GetTileViewItemHeight(); })
 					.OnSelectionChanged_Lambda([this](RowHandle Row)
 					{
 						if(TSharedPtr<FAssetViewItem> AssetViewItem = GetAssetViewItemFromRow(Row))
@@ -256,7 +270,12 @@ namespace UE::Editor::ContentBrowser
 							OnSelectionChangedDelegate.Execute(AssetViewItem, ESelectInfo::Direct);
 						}
 					});
-		
+
+		const RowHandle TileViewRowHandle = TableViewer->GetWidgetRowHandle();
+		DataStorage->AddColumn(TileViewRowHandle, FThumbnailSizeColumn_Experimental{ .ThumbnailSize = GetThumbnailSize() });
+		DataStorage->AddColumn(TileViewRowHandle, FSizeValueColumn_Experimental{ .SizeValue = GetThumbnailSizeValue() });
+		DataStorage->AddColumn(TileViewRowHandle, FThumbnailEditModeColumn_Experimental{ .IsEditModeToggled = IsThumbnailEditMode });
+
 		BindViewColumns();
 	}
 
@@ -297,6 +316,78 @@ namespace UE::Editor::ContentBrowser
 					return OnItemDoubleClickedDelegate.Execute(AssetViewItem);
 				}
 			});
+		}
+	}
+
+	float FTedsContentBrowserViewExtender::GetTileViewTypeNameHeight() const
+	{
+		if (CurrentThumbnailSize == EThumbnailSize::Tiny)
+		{
+			return 0.f;
+		}
+		return TedsTileViewTypeNameHeight;
+	}
+
+	float FTedsContentBrowserViewExtender::GetThumbnailSizeValue() const
+	{
+		return ThumbnailSizeValue;
+	}
+
+	EThumbnailSize FTedsContentBrowserViewExtender::GetThumbnailSize() const
+	{
+		return CurrentThumbnailSize;
+	}
+
+	float FTedsContentBrowserViewExtender::GetTileViewItemWidth() const
+	{
+		return GetThumbnailSizeValue() + TedsTileViewWidthPadding;
+	}
+
+	float FTedsContentBrowserViewExtender::GetTileViewItemHeight() const
+	{
+		return GetThumbnailSizeValue() + GetTileViewTypeNameHeight() + TedsTileViewHeightPadding;
+	}
+
+	float FTedsContentBrowserViewExtender::GetListViewItemHeight() const
+	{
+		return GetThumbnailSizeValue();
+	}
+
+	FMargin FTedsContentBrowserViewExtender::GetListViewItemPadding() const
+	{
+		return GetThumbnailSize() >= EThumbnailSize::Large? FMargin(0.f, TedsListViewHeightPadding) : FMargin(0.f);
+	}
+
+	void FTedsContentBrowserViewExtender::UpdateThumbnailSize() const
+	{
+		if (TableViewer.IsValid())
+		{
+			if (FThumbnailSizeColumn_Experimental* ThumbnailSizeColumn = DataStorage->GetColumn<FThumbnailSizeColumn_Experimental>(TableViewer->GetWidgetRowHandle()))
+			{
+				ThumbnailSizeColumn->ThumbnailSize = GetThumbnailSize();
+			}
+		}
+	}
+
+	void FTedsContentBrowserViewExtender::UpdateSizeValue() const
+	{
+		if (TableViewer.IsValid())
+		{
+			if (FSizeValueColumn_Experimental* SizeValueColumn = DataStorage->GetColumn<FSizeValueColumn_Experimental>(TableViewer->GetWidgetRowHandle()))
+			{
+				SizeValueColumn->SizeValue = GetThumbnailSizeValue();
+			}
+		}
+	}
+
+	void FTedsContentBrowserViewExtender::UpdateEditMode() const
+	{
+		if (TableViewer.IsValid())
+		{
+			if (FThumbnailEditModeColumn_Experimental* ContentBrowserSettingsColumn = DataStorage->GetColumn<FThumbnailEditModeColumn_Experimental>(TableViewer->GetWidgetRowHandle()))
+			{
+				ContentBrowserSettingsColumn->IsEditModeToggled = IsThumbnailEditMode;
+			}
 		}
 	}
 
@@ -372,6 +463,22 @@ namespace UE::Editor::ContentBrowser
 		RefreshRows(InItemsSource);
 	}
 
+	bool FTedsContentBrowserViewExtender::SupportScaling() const
+	{
+		return true;
+	}
+
+	bool FTedsContentBrowserViewExtender::SupportZooming() const
+	{
+		// Zooming is for now supported only in the custom TileView
+		return CustomViewType == ETableViewMode::Tile;
+	}
+
+	bool FTedsContentBrowserViewExtender::SupportThumbnailEditMode() const
+	{
+		// Thumbnail edit mode is for now supported only in the custom TileView
+		return CustomViewType == ETableViewMode::Tile;
+	}
 
 	TArray<TSharedPtr<FAssetViewItem>> FTedsContentBrowserViewExtender::GetSelectedItems()
 	{

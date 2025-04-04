@@ -31,6 +31,12 @@ namespace UE::Editor::DataStorage
     	// Get the table viewer as an SWidget
     	virtual TSharedRef<SWidget> AsWidget() = 0;
 
+    	// Get if a specific row is selected
+    	virtual bool IsSelected(RowHandle InRow) const = 0;
+
+    	// Get if a specific row is selected exclusively
+    	virtual bool IsSelectedExclusively(RowHandle InRow) const = 0;
+   
     	virtual ~ITableViewer() = default;
     };
 }

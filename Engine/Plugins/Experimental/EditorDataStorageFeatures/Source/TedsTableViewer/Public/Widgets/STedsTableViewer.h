@@ -40,6 +40,8 @@ namespace UE::Editor::DataStorage
 
 		SLATE_BEGIN_ARGS(STedsTableViewer)
 			: _ListSelectionMode(ESelectionMode::Type::Single)
+			, _ItemHeight(48.f)
+			, _ItemPadding(FMargin(0.f))
 		{
 			
 		}
@@ -67,6 +69,12 @@ namespace UE::Editor::DataStorage
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		// Empty = simply show the column headers instead of a message
 		SLATE_ATTRIBUTE(FText, EmptyRowsMessage)
+
+		/** The height of the list item */
+		SLATE_ATTRIBUTE(float, ItemHeight)
+
+		/** The padding of the list item */
+		SLATE_ATTRIBUTE(FMargin, ItemPadding)
 
 		SLATE_END_ARGS()
 
@@ -96,6 +104,9 @@ namespace UE::Editor::DataStorage
 		
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
 
+		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
+
+		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 	protected:
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
@@ -111,6 +122,11 @@ namespace UE::Editor::DataStorage
 		void AddWidgetColumns();
 
 	private:
+		// The actual height of each item
+		TAttribute<float> ItemHeight;
+
+		// The actual padding between each item
+		TAttribute<FMargin> ItemPadding;
 
 		// The actual ListView widget that displays the rows
 		TSharedPtr<SListView<TableViewerItemPtr>> ListView;

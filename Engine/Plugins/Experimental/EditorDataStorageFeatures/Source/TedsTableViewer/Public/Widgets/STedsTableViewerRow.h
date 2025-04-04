@@ -17,10 +17,21 @@ namespace UE::Editor::DataStorage
 
 	public:
 
-		SLATE_BEGIN_ARGS( STedsTableViewerRow ) {}
+		SLATE_BEGIN_ARGS( STedsTableViewerRow )
+			: _ParentWidgetRowHandle(InvalidRowHandle)
+			, _Padding(FMargin(0.f, 4.f))
+			, _ItemHeight(48.f)
+		{}
 
 		/** The list item for this row */
 		SLATE_ARGUMENT( TableViewerItemPtr, Item )
+
+		SLATE_ARGUMENT( RowHandle, ParentWidgetRowHandle )
+
+		SLATE_ATTRIBUTE( FMargin, Padding )
+			
+		/** The height of the list item */
+		SLATE_ATTRIBUTE( float, ItemHeight )
 
 		SLATE_END_ARGS()
 		
@@ -30,8 +41,13 @@ namespace UE::Editor::DataStorage
 		/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the tree row. */
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
 
-	protected:
+	private:
+		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride */
+		FOptionalSize GetCurrentItemHeight() const;
 
+	protected:
+		TAttribute<float> ItemHeight;
+		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TableViewerItemPtr Item;
 	};

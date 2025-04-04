@@ -4,6 +4,7 @@
 #include "Widgets/STedsTableViewerRow.h"
 
 #include "TedsTableViewerColumn.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/STedsTableViewer.h"
 
 namespace UE::Editor::DataStorage
@@ -12,8 +13,11 @@ namespace UE::Editor::DataStorage
 	{
 		Item = InArgs._Item;
 		TableViewerModel = InTableViewerModel;
+		ParentWidgetRowHandle = InArgs._ParentWidgetRowHandle;
+		ItemHeight = InArgs._ItemHeight;
 
 		const auto Args = FSuperRowType::FArguments()
+		.Padding(InArgs._Padding)
 		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 
 		SMultiColumnTableRow<TableViewerItemPtr>::Construct(Args, OwnerTableView);
@@ -23,10 +27,15 @@ namespace UE::Editor::DataStorage
 	{
 		if(TSharedPtr<FTedsTableViewerColumn> Column = TableViewerModel->GetColumn(ColumnName))
 		{
-			if(TSharedPtr<SWidget> RowWidget = Column->ConstructRowWidget(Item))
+			auto WidgetRowSetupDelegate = [this] (ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
+			{
+				InStorage.AddColumn(InUIRowHandle, FTableRowParentColumn{ .Parent = ParentWidgetRowHandle });
+			};
+
+			if (TSharedPtr<SWidget> RowWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate))
 			{
 				return SNew(SBox)
-						.MinDesiredHeight(20.0f)
+						.HeightOverride(this, &STedsTableViewerRow::GetCurrentItemHeight)
 						.VAlign(VAlign_Center)
 						[
 							RowWidget.ToSharedRef()
@@ -35,6 +44,12 @@ namespace UE::Editor::DataStorage
 		}
 
 		return SNullWidget::NullWidget;
+	}
+
+	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const
+	{
+		static constexpr float ItemHeightDefaultValue = 48.f;
+		return ItemHeight.IsSet() ? ItemHeight.Get() : ItemHeightDefaultValue;
 	}
 
 	TSharedRef<SWidget> SHierarchyViewerRow::GenerateWidgetForColumn(const FName& ColumnName)

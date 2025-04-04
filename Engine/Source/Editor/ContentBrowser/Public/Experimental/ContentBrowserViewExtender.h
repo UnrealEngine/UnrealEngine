@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AssetThumbnail.h"
 #include "AssetViewTypes.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Framework/SlateDelegates.h"
@@ -62,4 +63,12 @@ public:
 	// Get a tooltip for the custom view
 	virtual FText GetViewTooltipText() = 0;
 
+	// True if zooming and size changing can be done in the custom view, set it to false if not
+	virtual bool SupportScaling() const = 0;
+
+	// True if zooming and size changing can be done in the custom view, set it to false if not
+	virtual bool SupportZooming() const = 0;
+
+	// True if thumbnail edit mode should be supported, set it to false if not
+	virtual bool SupportThumbnailEditMode() const = 0;
 };

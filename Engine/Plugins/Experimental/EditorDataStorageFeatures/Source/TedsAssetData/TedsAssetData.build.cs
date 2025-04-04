@@ -32,6 +32,7 @@ public class TedsAssetData : ModuleRules
 					"Slate",
 					"SlateCore",
 					"TedsAlerts",
+					"ToolWidgets",
 					"TypedElementFramework",
 					"UnrealEd",
 					"UnrealEd",

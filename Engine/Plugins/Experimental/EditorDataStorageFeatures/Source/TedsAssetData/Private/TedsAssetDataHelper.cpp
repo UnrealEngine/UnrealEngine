@@ -4,6 +4,28 @@
 
 namespace TedsAssetDataHelper
 {
+	namespace MetaDataNames
+	{
+		static const FLazyName ThumbnailStatus("bAllowAssetStatusThumbnailOverlay");
+		static const FLazyName ThumbnailFadeIn("bAllowFadeIn");
+		static const FLazyName ThumbnailHintText("bAllowHintText");
+		static const FLazyName ThumbnailRealTimeOnHovered("bAllowRealTimeOnHovered");
+		static const FLazyName ThumbnailSizeOffset("ThumbnailSizeOffset");
+
+		FName GetThumbnailStatusMetaDataName() { return ThumbnailStatus; }
+		FName GetThumbnailFadeInMetaDataName() { return ThumbnailFadeIn; }
+		FName GetThumbnailHintTextMetaDataName() { return ThumbnailHintText; }
+		FName GetThumbnailRealTimeOnHoveredMetaDataName() { return ThumbnailRealTimeOnHovered; }
+		FName GetThumbnailSizeOffsetMetaDataName() { return ThumbnailSizeOffset; }
+	}
+
+	namespace TableView
+	{
+		static FLazyName TableViewerWidgetTableName("Editor_TableViewerWidgetTable");
+
+		FName GetWidgetTableName() { return TableViewerWidgetTableName; }
+	}
+
 	FString RemoveSlashFromStart(const FString& InStringToModify)
 	{
 		FString StringToReturn = InStringToModify;
