@@ -2,7 +2,7 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Interchange OpenVDB Support",
+	"FriendlyName": "Interchange OpenVDB",
 	"Description": "Allows translation of OpenVDB files via the Interchange framework",
 	"Category": "Importers",
 	"CreatedBy": "Epic Games, Inc.",
