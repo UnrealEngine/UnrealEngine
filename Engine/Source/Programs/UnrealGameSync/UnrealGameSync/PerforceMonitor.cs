@@ -55,6 +55,7 @@ namespace UnrealGameSync
 #pragma warning disable CA2213 // Dispose of _hordeClient
 		readonly IHordeClient? _hordeClient;
 #pragma warning restore CA2213
+		private readonly ICloudStorage? _cloudStorage;
 
 		string[] prevCodeRules = Array.Empty<string>();
 
@@ -90,6 +91,7 @@ namespace UnrealGameSync
 			_synchronizationContext = SynchronizationContext.Current!;
 			_cancellationSource = new CancellationTokenSource();
 			_hordeClient = serviceProvider.GetService<IHordeClient>();
+			_cloudStorage = serviceProvider.GetService<ICloudStorage>();
 
 			AvailableArchiveChannels = (new List<IArchiveChannel>()).AsReadOnly();
 		}
@@ -497,7 +499,7 @@ namespace UnrealGameSync
 
 		async Task<bool> UpdateArchivesAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
 		{
-			List<BaseArchiveChannel> newArchives = await BaseArchive.EnumerateChannelsAsync(perforce, _hordeClient, LatestProjectConfigFile, _selectedProjectIdentifier, cancellationToken);
+			List<BaseArchiveChannel> newArchives = await BaseArchive.EnumerateChannelsAsync(perforce, _hordeClient, _cloudStorage, LatestProjectConfigFile, _selectedProjectIdentifier, cancellationToken);
 
 			// Check if the information has changed
 			if (!Enumerable.SequenceEqual(_archives, newArchives))

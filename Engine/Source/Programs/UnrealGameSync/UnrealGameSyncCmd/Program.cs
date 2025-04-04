@@ -149,8 +149,9 @@ namespace UnrealGameSyncCmd
 			public GlobalSettingsFile UserSettings { get; }
 
 			public IHordeClient? HordeClient { get; }
+			public ICloudStorage? CloudStorage { get; }
 
-			public CommandContext(CommandLineArguments arguments, ILogger logger, ILoggerFactory loggerFactory, GlobalSettingsFile userSettings, UserSettings? globalSettings, IHordeClient? hordeClient)
+			public CommandContext(CommandLineArguments arguments, ILogger logger, ILoggerFactory loggerFactory, GlobalSettingsFile userSettings, UserSettings? globalSettings, IHordeClient? hordeClient, ICloudStorage? cloudStorage)
 			{
 				Arguments = arguments;
 				Logger = logger;
@@ -158,6 +159,7 @@ namespace UnrealGameSyncCmd
 				GlobalSettings = globalSettings;
 				UserSettings = userSettings;
 				HordeClient = hordeClient;
+				CloudStorage = cloudStorage;
 			}
 		}
 
@@ -259,8 +261,12 @@ namespace UnrealGameSyncCmd
 				{
 					services.AddHorde(options => options.ServerUrl = new Uri(launcherSettings.HordeServer));
 				}
+
+				services.AddCloudStorage();
+
 				ServiceProvider serviceProvider = services.BuildServiceProvider();
 				IHordeClient? hordeClient = serviceProvider.GetService<IHordeClient>();
+				ICloudStorage? cloudStorage = serviceProvider.GetService<ICloudStorage>();
 
 				UserSettings? globalSettings = null;
 				GlobalSettingsFile settings;
@@ -338,7 +344,7 @@ namespace UnrealGameSyncCmd
 				}
 
 				Command instance = (Command)Activator.CreateInstance(command.Type)!;
-				await instance.ExecuteAsync(new CommandContext(args, logger, loggerFactory, settings, globalSettings, hordeClient));
+				await instance.ExecuteAsync(new CommandContext(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage));
 				return 0;
 			}
 			catch (UserErrorException ex)
@@ -944,9 +950,9 @@ namespace UnrealGameSyncCmd
 
 				if (syncOptions.Binaries)
 				{
-					List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, projectConfig, state.Current.ProjectIdentifier, CancellationToken.None);
+					List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, CancellationToken.None);
 
-					BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Name == IArchiveChannel.EditorArchiveType);
+					BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
 					if (editorArchiveInfo == null)
 					{
 						throw new UserErrorException("No editor archives found for project");

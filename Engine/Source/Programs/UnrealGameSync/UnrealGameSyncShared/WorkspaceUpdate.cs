@@ -1327,9 +1327,15 @@ namespace UnrealGameSync
 					// Sync and extract (or just remove) the given archives
 					foreach ((string archiveType, IArchive? archive) in Context.ArchiveTypeToArchive)
 					{
+						// the archive type does not require cleaning we skip this
+						bool removeOldBinaries = true;
+						if (archive != null && archive.RemoveOldBinaries.HasValue)
+						{
+							removeOldBinaries = archive.RemoveOldBinaries.HasValue;
+						}
 						// Remove any existing binaries
 						FileReference manifestFileName = FileReference.Combine(manifestDirectoryName, String.Format("{0}.zipmanifest", archiveType));
-						if (FileReference.Exists(manifestFileName))
+						if (removeOldBinaries && FileReference.Exists(manifestFileName))
 						{
 							bool isNotLastSyncedEditorArchive = archiveType != IArchiveChannel.EditorArchiveType || (archive != null && archive.Key != state.LastSyncEditorArchive);
 							if (isNotLastSyncedEditorArchive)

@@ -207,6 +207,7 @@ namespace UnrealGameSync
 				services.AddSingleton(sp => TokenStoreFactory.CreateTokenStore());
 				services.AddSingleton<OidcTokenManager>();
 
+				services.AddCloudStorage();
 				if (launcherSettings.HordeServer != null)
 				{
 					services.AddHorde(options =>
