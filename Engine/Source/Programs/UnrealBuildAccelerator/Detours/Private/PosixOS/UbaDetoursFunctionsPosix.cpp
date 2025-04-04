@@ -307,6 +307,9 @@ bool CanDetour2(const StringView& file)
 	return g_isDetouring && !t_disallowDetour
 		&& !file.StartsWith("/dev/")
 		&& !file.StartsWith("/etc/")
+	#if PLATFORM_LINUX
+		&& !file.StartsWith("/sys/") // Don't know if this is needed for macos.. but is needed for linux
+	#endif
 		&& !file.StartsWith(g_systemTemp.data)
 		;
 }
@@ -320,12 +323,24 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	FixPath(fileName, file);
 	DevirtualizePath(fileName);
 
-	if (!CanDetour2(fileName))
+	if (!CanDetour2(fileName) || fileName.Equals("/"))
 	{
 		int res = trueOpen(file, flags, mode);
 		DEBUG_LOG_TRUE(funcName, "NODETOUR (%s) -> %i", file, res);
 		return res;
 	}
+
+	#if PLATFORM_LINUX
+	if (fileName.StartsWith("/proc/"))
+	{
+		if (fileName.StartsWith("/proc/self/cmdline"))
+			DEBUG_LOG("TODO!!! /proc/self/cmdline");
+		int res = trueOpen(file, flags, mode);
+		DEBUG_LOG_TRUE(funcName, "NODETOUR (%s) -> %i", file, res);
+		return res;
+	}
+	#endif
+
 
 	StringKey fileNameKey = ToFilenameKey(fileName);
 
@@ -1753,6 +1768,7 @@ UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, of
 
 UBA_EXPORT ssize_t UBA_WRAPPER(read)(int fd, void *buf, size_t nbyte)
 {
+	UBA_INIT_DETOUR(read, fd, buf, nbyte)
 	// char filePath[PATH_MAX];
 	// if (fcntl(fd, F_GETPATH, filePath) != -1)
 	// {
@@ -2209,12 +2225,14 @@ Set<TString> g_handledLibraries;
 
 void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, StringBufferBase& tempBuf)
 {
-#if PLATFORM_MAC
-	u64 nameLen = 0;
-	Rpc_GetFullFileName(path, nameLen, tempBuf, false, loaderPaths);
+	StringBuffer<512> virtualPath;
+	Rpc_GetFullFileName2(path, tempBuf, virtualPath, loaderPaths);
+	path = tempBuf.data;
+
+	StringView originalPath = StringView(virtualPath).GetPath();
 
 	StringBuffer<> error;
-	FindImports(path, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+	FindImports(path, originalPath, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 	{
 		if (!g_handledLibraries.insert(import).second)
 			return;
@@ -2223,18 +2241,16 @@ void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, Strin
 	}, error);
 	if (error.count)
 		DEBUG_LOG(error.data);
-#endif
 }
 
 UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 {
 	UBA_INIT_DETOUR(dlopen, path, mode);
 
-#if PLATFORM_MAC
 	StringBuffer<> tempBuf;
-	if (g_runningRemote)
+	if (g_runningRemote && path && *path)
 	{
-		auto originalPath = path;
+	#if PLATFORM_MAC
 		if (StartsWith(path, "@rpath/"))
 		{
 			path += 7;
@@ -2247,8 +2263,16 @@ UBA_EXPORT void* UBA_WRAPPER(dlopen)(const char* path, int mode)
 			u64 nameLen = 0;
 			Rpc_GetFullFileName(path, nameLen, tempBuf, false);
 		}
+	#else
+		if (!IsKnownSystemFile(path))
+		{
+			const char* loaderPaths[] = { "/", 0 };
+			if (g_handledLibraries.insert(path).second)
+				Shared_LoadLibrary(path, loaderPaths, tempBuf);
+		}
+	#endif
 	}
-#endif
+
 	void* res = TRUE_WRAPPER(dlopen)(path, mode);
 	DEBUG_LOG_TRUE("dlopen", "%s (%i) -> 0x%x", path, mode, res);
 	return res;
@@ -2400,17 +2424,19 @@ UBA_EXPORT pid_t UBA_WRAPPER(vfork)(void)
 
 // TODO: Allow multiple popen.. hacky!
 FILE* g_activePopen; 
-StringBuffer<> g_activePopenResult;
+StringBuffer<64*1024>* g_activePopenResult;
 u32 g_activePopenReadPos = 0;
 
 UBA_EXPORT FILE* UBA_WRAPPER(popen)(const char* command, const char* type)
 {
 	UBA_INIT_DETOUR(popen, command, type);
-	DEBUG_LOG_TRUE("popen", "%s", command);
+	DEBUG_LOG_DETOURED("popen", "%s", command);
 
 	UBA_ASSERT(!g_activePopen);
 	const char* argv[] = { command, nullptr };
-	if (!ExecuteHostRun(g_activePopenResult, argv, false))
+	g_activePopenResult = new StringBuffer<64*1024>();
+
+	if (!ExecuteHostRun(*g_activePopenResult, argv, false))
 		return nullptr;
 	g_activePopenReadPos = 0;
 	g_activePopen = (FILE*)1337;
@@ -2425,33 +2451,41 @@ UBA_EXPORT char* UBA_WRAPPER(fgets)(char* str, int count, FILE* stream)
 	if (stream == g_activePopen)
 	{
 		u32 toWrite;
-		if (const char* endl = g_activePopenResult.First('\n', g_activePopenReadPos))
+		if (const char* endl = g_activePopenResult->First('\n', g_activePopenReadPos))
 		{
-			u32 lineLen = u32(endl - g_activePopenResult.data) - g_activePopenReadPos + 1;
+			u32 lineLen = u32(endl - g_activePopenResult->data) - g_activePopenReadPos + 1;
 			toWrite = Min(u32(count - 2), lineLen);
 		}
 		else
 		{
-			toWrite = Min(u32(count - 2), g_activePopenResult.count - g_activePopenReadPos);
+			toWrite = Min(u32(count - 2), g_activePopenResult->count - g_activePopenReadPos);
 		}
-		memcpy(str, g_activePopenResult.data + g_activePopenReadPos, toWrite);
+		memcpy(str, g_activePopenResult->data + g_activePopenReadPos, toWrite);
 		str[toWrite] = 0;
 		g_activePopenReadPos += toWrite;
+
+		DEBUG_LOG_DETOURED("fgets", "%s", str);
 		return str;
 	}
-	return TRUE_WRAPPER(fgets)(str, count, stream);
+
+	auto res = TRUE_WRAPPER(fgets)(str, count, stream);
+	DEBUG_LOG_TRUE("fgets", "%s", str);
+	return res;
 }
 
 UBA_EXPORT int UBA_WRAPPER(pclose)(FILE* stream)
 {
 	UBA_INIT_DETOUR(pclose, stream);
-	DEBUG_LOG_TRUE("pclose", "%p", stream);
 	if (stream == g_activePopen)
 	{
-		g_activePopenResult.Clear();
+		DEBUG_LOG_DETOURED("pclose", "%p", stream);
+		delete g_activePopenResult;
+		g_activePopenResult = nullptr;
 		g_activePopen = nullptr;
 		return 0;
 	}
+
+	DEBUG_LOG_TRUE("pclose", "%p", stream);
 	return TRUE_WRAPPER(pclose)(stream);
 }
 

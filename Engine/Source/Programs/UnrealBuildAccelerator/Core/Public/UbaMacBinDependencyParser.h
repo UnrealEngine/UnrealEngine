@@ -17,7 +17,7 @@ namespace uba
 		return false;
 	}
 
-	inline bool FindImports(const tchar* fileName, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool FindImports(const tchar* fileName, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
 		int fd = TRUE_WRAPPER(open)(fileName, O_RDONLY);
 		if (fd == -1)

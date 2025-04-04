@@ -129,7 +129,7 @@ namespace uba
 		return true;
 	}
 
-	inline bool FindImports(const tchar* fileName, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
+	inline bool FindImports(const tchar* fileName, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
 	{
 		if (ToView(fileName).EndsWith(TCV(".bat")))
 			return true;

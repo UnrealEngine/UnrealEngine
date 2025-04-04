@@ -1417,7 +1417,7 @@ namespace uba
 		out.push_back({ library, temp3.data, attr, isSystem });
 
 		StringBuffer<> errorStr;
-		FindImports(applicationName, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
+		FindImports(applicationName, ToView(applicationDir), [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
 					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths);

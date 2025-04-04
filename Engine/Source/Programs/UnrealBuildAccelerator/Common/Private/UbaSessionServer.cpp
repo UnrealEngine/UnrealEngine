@@ -879,7 +879,9 @@ namespace uba
 			for (auto& loaderPath : loaderPaths)
 			{
 				StringBuffer<> fullPath;
-				fullPath.Append(applicationDir).EnsureEndsWithSlash().Append(loaderPath).EnsureEndsWithSlash().Append(fileName);
+				if (loaderPath[0] != '/')
+					fullPath.Append(applicationDir).EnsureEndsWithSlash();
+				fullPath.Append(loaderPath).EnsureEndsWithSlash().Append(fileName);
 				if (GetFileAttributesW(fullPath.data) == INVALID_FILE_ATTRIBUTES)
 					continue;
 				FixPath(fullPath.data, nullptr, 0, absoluteFile);
@@ -888,6 +890,15 @@ namespace uba
 				if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
 					return false;
 				break;
+			}
+
+			if (casKey == CasKeyZero)
+			{
+				m_logger.Warning(TC("Failed to find file %s"), fileName.data);
+				for (auto& loaderPath : loaderPaths)
+				{
+					m_logger.Warning(TC("   LoaderPath %s"), loaderPath.c_str());
+				}
 			}
 		}
 		else if (SearchPathForFile(m_logger, absoluteFile, fileName.data, applicationDir.data))
