@@ -46,6 +46,7 @@
 #include "PropertyHandle.h"
 #include "Logging/LogMacros.h"
 #include "SourceCodeNavigation.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "SStructViewer"
@@ -533,6 +534,17 @@ namespace StructViewer
 		}
 
 		/**
+		 * Copy struct FTopLevelAssetPath to clipboard.
+		 */
+		void CopyStructPathToClipboard(const UScriptStruct* InStruct)
+		{
+			if (InStruct)
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*InStruct->GetStructPathName().ToString());
+			}
+		}
+
+		/**
 		 * Finds the struct in the content browser.
 		 */
 		void FindInContentBrowser(const UScriptStruct* InStruct)
@@ -578,6 +590,13 @@ namespace StructViewer
 						FUIAction(FExecuteAction::CreateStatic(&StructViewer::Helpers::OpenStructInIDE, InStruct))
 						);
 				}
+				
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("StructViewerMenuCopyStructPath", "Copy Struct Path"),
+					LOCTEXT("StructViewerMenuCopyStructPath_Tooltip", "Copies the path for this struct (e.g '/Script/Module.StructName') to the clipboard."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateStatic(&StructViewer::Helpers::CopyStructPathToClipboard, InStruct))
+					);
 			}
 
 			return MenuBuilder.MakeWidget();

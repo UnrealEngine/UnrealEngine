@@ -25,7 +25,8 @@ public class StructViewer : ModuleRules
 				"EditorFramework",
 				"UnrealEd",
 				"ContentBrowserData",
-                "Settings",
+				"Settings",
+				"ApplicationCore",
             }
 		);
 
