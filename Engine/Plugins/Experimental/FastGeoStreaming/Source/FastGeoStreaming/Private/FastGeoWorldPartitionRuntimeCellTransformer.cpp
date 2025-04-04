@@ -184,52 +184,55 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::IsDebugMode() const
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::OnSelectionChanged(UObject* Object)
 {
-	if (bDebugModeOnEditorSelection && GetOuterUWorldPartition()->GetWorld() && !GetOuterUWorldPartition()->GetWorld()->IsGameWorld())
+	if (bDebugModeOnEditorSelection)
 	{
-		TArray<AActor*> SelectedActors;
-		if (USelection* Selection = Cast<USelection>(Object))
+		UWorldPartition* OuterWorldPartition = GetTypedOuter<UWorldPartition>();
+		if (OuterWorldPartition && OuterWorldPartition->GetWorld() && !OuterWorldPartition->GetWorld()->IsGameWorld())
 		{
-			for (int32 Index = 0; Index < Selection->Num(); Index++)
+			TArray<AActor*> SelectedActors;
+			if (USelection* Selection = Cast<USelection>(Object))
 			{
-				if (AActor* SelectedActor = Cast<AActor>(Selection->GetSelectedObject(Index)))
+				for (int32 Index = 0; Index < Selection->Num(); Index++)
 				{
-					UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(SelectedActor);
-					if (WorldPartition == GetOuterUWorldPartition())
+					if (AActor* SelectedActor = Cast<AActor>(Selection->GetSelectedObject(Index)))
 					{
-						SelectedActors.Add(SelectedActor);
+						UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(SelectedActor);
+						if (WorldPartition == OuterWorldPartition)
+						{
+							SelectedActors.Add(SelectedActor);
+						}
 					}
 				}
 			}
-		}
 
-		if (!SelectedActors.IsEmpty())
-		{
-			TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, true);
-
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("- FastGeoStreaming Debug Mode: Transformation on %d selected actors "), SelectedActors.Num());
-
-			FastGeo::FTransformationStats Stats;
-			Stats.TotalActorCount = SelectedActors.Num();
-			for (AActor* Actor : SelectedActors)
+			if (!SelectedActors.IsEmpty())
 			{
-				bool bIsActorFullyTransformable;
-				TSet<UActorComponent*> TransformableComponents;
-				if (CanTransformActor(Actor, bIsActorFullyTransformable, TransformableComponents))
-				{
-					Stats.FullyTransformableActorCount += bIsActorFullyTransformable ? 1 : 0;
-					Stats.PartiallyTransformableActorCount += !bIsActorFullyTransformable ? 1 : 0;
-					Stats.TransformedComponentCount += TransformableComponents.Num();
-				}
-				Stats.TotalComponentCount += Actor->GetComponents().Num();
-			}
+				TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, true);
 
-			Stats.DumpStats(TEXT("  - "));
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
+				UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
+				UE_LOG(LogFastGeoStreaming, Log, TEXT("- FastGeoStreaming Debug Mode: Transformation on %d selected actors "), SelectedActors.Num());
+
+				FastGeo::FTransformationStats Stats;
+				Stats.TotalActorCount = SelectedActors.Num();
+				for (AActor* Actor : SelectedActors)
+				{
+					bool bIsActorFullyTransformable;
+					TSet<UActorComponent*> TransformableComponents;
+					if (CanTransformActor(Actor, bIsActorFullyTransformable, TransformableComponents))
+					{
+						Stats.FullyTransformableActorCount += bIsActorFullyTransformable ? 1 : 0;
+						Stats.PartiallyTransformableActorCount += !bIsActorFullyTransformable ? 1 : 0;
+						Stats.TransformedComponentCount += TransformableComponents.Num();
+					}
+					Stats.TotalComponentCount += Actor->GetComponents().Num();
+				}
+
+				Stats.DumpStats(TEXT("  - "));
+				UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
+			}
 		}
 	}
 }
-
 void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 {
 	TGuardValue<bool> Guard(FFastGeoTransformResult::ShouldReport, IsDebugMode());

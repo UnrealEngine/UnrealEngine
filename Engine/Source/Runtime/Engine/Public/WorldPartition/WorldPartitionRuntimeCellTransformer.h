@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 #include "WorldPartitionRuntimeCellTransformer.generated.h"
 
-UCLASS(Abstract, Within = WorldPartition)
+UCLASS(Abstract)
 class ENGINE_API UWorldPartitionRuntimeCellTransformer : public UObject
 {
 	GENERATED_UCLASS_BODY()
