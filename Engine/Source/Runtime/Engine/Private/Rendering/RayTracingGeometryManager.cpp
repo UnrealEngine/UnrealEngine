@@ -1278,11 +1278,6 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 		RequestUpdateCachedRenderState(InBuildRequest.Owner->GroupHandle);
 	}
 
-	if (bRemoveFromRequestArray)
-	{
-		GeometryBuildRequests.RemoveAt(InBuildRequest.RequestIndex);
-	}
-
 	if (InBuildRequest.bReleaseBuffersAfterBuild)
 	{
 		InReleaseBuffers.Add(InBuildRequest.Owner);
@@ -1290,6 +1285,11 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 
 	DEC_DWORD_STAT(STAT_RayTracingPendingBuilds);
 	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InBuildRequest.Owner->Initializer.TotalPrimitiveCount);
+
+	if (bRemoveFromRequestArray)
+	{
+		GeometryBuildRequests.RemoveAt(InBuildRequest.RequestIndex);
+	}
 }
 
 void FRayTracingGeometryManager::RegisterProxyWithCachedRayTracingState(FPrimitiveSceneProxy* Proxy, RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle)
