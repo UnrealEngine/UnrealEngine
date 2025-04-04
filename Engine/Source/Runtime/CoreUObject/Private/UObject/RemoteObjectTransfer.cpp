@@ -1323,6 +1323,30 @@ bool FRemoteObjectReference::NetSerialize(FArchive& Ar, class UPackageMap* Map, 
 	return bOutSuccess;
 }
 
+void FRemoteObjectReference::NetDequantize(FRemoteObjectId InObjectId, FRemoteServerId InServerId, const FRemoteObjectPathName& InPath)
+{
+	ObjectId = InObjectId;
+	ServerId = InServerId;
+
+	UE::RemoteObject::Private::RegisterRemoteObjectId(ObjectId, ServerId);
+
+	if (InPath.Num())
+	{
+		// We currently can't differentiate between assets that exist on both servers which we don't want to migrate
+		// so try to find the object in memory first by its id and if it doesn't exist try to find the object by pathname
+		// and if such object does exist use its remote id to resolve this reference to avoid migrating the asset from another server
+		UObject* ExistingObject = StaticFindObjectFastInternal(ObjectId);
+		if (!ExistingObject)
+		{
+			ExistingObject = InPath.Resolve();
+			if (ExistingObject)
+			{
+				ObjectId = FRemoteObjectId(ExistingObject);
+			}
+		}
+	}
+}
+
 FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref)
 {
 	Ar << Ref.ObjectId;

@@ -8,6 +8,11 @@
 #include "Async/Async.h"
 #include "UObject/RemoteExecutor.h"
 
+namespace UE::Net
+{
+	struct FRemoteObjectReferenceNetSerializer;
+}
+
 struct FUObjectMigrationContext;
 
 /**
@@ -181,6 +186,9 @@ private:
 public:
 	FRemoteObjectReference() = default;
 
+	FRemoteObjectReference(const FRemoteObjectReference&) = default;
+	FRemoteObjectReference& operator=(const FRemoteObjectReference&) = default;
+
 	COREUOBJECT_API explicit FRemoteObjectReference(const FObjectPtr& Ptr);
 
 	template <typename T>
@@ -228,6 +236,10 @@ public:
 	COREUOBJECT_API bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess);
 
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref);
+
+private:
+	friend struct UE::Net::FRemoteObjectReferenceNetSerializer;
+	COREUOBJECT_API void NetDequantize(FRemoteObjectId InObjectId, FRemoteServerId InServerId, const FRemoteObjectPathName& InPath);
 };
 
 template<>

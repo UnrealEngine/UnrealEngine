@@ -73,8 +73,11 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 {
 	FRemoteObjectPathName() = default;
 	FRemoteObjectPathName(FRemoteObjectPathName&&) = default;
-	explicit FRemoteObjectPathName(UObject* InObject);
+	COREUOBJECT_API explicit FRemoteObjectPathName(UObject* InObject);
 	FRemoteObjectPathName& operator=(FRemoteObjectPathName&&) = default;
+
+	FRemoteObjectPathName(const FRemoteObjectPathName&) = default;
+	FRemoteObjectPathName& operator=(const FRemoteObjectPathName&) = default;
 
 	FORCEINLINE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables&) const
 	{

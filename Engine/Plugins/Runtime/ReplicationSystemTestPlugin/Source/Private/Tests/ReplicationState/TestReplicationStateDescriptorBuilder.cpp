@@ -9,6 +9,7 @@
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/NetSerializers.h"
+#include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
 // UnrealNetwork.h needed for DOREPLIFETIME macros.
 #include "Net/UnrealNetwork.h"
 
@@ -1187,6 +1188,18 @@ UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicat
 	UE_NET_ASSERT_EQ(SerializerDescriptors[0].Serializer, &UE_NET_GET_SERIALIZER(FFieldPathNetSerializer));
 }
 
+UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, UTestReplicationStateDescriptor_TestClassWithRemoteObjectReferenceProperty)
+{
+	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithRemoteObjectReferenceProperty::StaticClass());
+	UE_NET_ASSERT_EQ(Descriptors.Num(), 1);
+
+	UE_NET_ASSERT_EQ(Descriptor->MemberCount, uint16(1));
+
+	const FReplicationStateMemberSerializerDescriptor* SerializerDescriptors = Descriptor->MemberSerializerDescriptors;
+
+	UE_NET_ASSERT_EQ(SerializerDescriptors[0].Serializer, &UE_NET_GET_SERIALIZER(FRemoteObjectReferenceNetSerializer));
+}
+
 UE_NET_TEST_FIXTURE(FTestReplicationStateDescriptorBuilderFixture, TestClassWithOnlyPushBasedPropertiesHasPushBasedDirtinessTrait)
 {
 	InitDescriptorsFromClass(UTestReplicationStateDescriptor_TestClassWithOnlyPushBasedProperties::StaticClass());
@@ -1474,6 +1487,11 @@ void UTestReplicationStateDescriptor_TestClassWithFullyReplicatedStructAndArrays
 void UTestReplicationStateDescriptor_TestClassWithFieldPathProperty::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty> & OutLifetimeProps) const
 {
 	DOREPLIFETIME(ThisClass, FieldPathProperty);
+}
+
+void UTestReplicationStateDescriptor_TestClassWithRemoteObjectReferenceProperty::GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const
+{
+ 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 }
 
 void UTestReplicationStateDescriptor_TestClassWithOnlyPushBasedProperties::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const

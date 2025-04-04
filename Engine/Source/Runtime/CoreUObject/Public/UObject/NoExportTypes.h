@@ -3434,6 +3434,12 @@ struct FRemoteObjectTables
 	TArray<FRemoteObjectId> RemoteIds;
 };
 
+USTRUCT(noexport)
+struct FRemoteObjectPathName : public FRemoteObjectTables
+{
+	GENERATED_BODY()
+};
+
 USTRUCT(noexport, BlueprintType)
 struct FRemoteObjectData
 {

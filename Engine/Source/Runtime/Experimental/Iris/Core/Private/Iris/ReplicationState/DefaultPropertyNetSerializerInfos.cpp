@@ -6,6 +6,7 @@
 #include "Iris/Serialization/NetSerializers.h"
 #include "Iris/Serialization/InternalNetSerializers.h"
 #include "Iris/Serialization/DateTimeNetSerializer.h"
+#include "Iris/Serialization/RemoteObjectReferenceNetSerializer.h"
 #include "UObject/TextProperty.h"
 
 namespace UE::Net::Private
@@ -31,6 +32,7 @@ UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FDoubleProperty, FDoubleNetSerializer
 // Objects and fields
 static const FName PropertyNetSerializerRegistry_NAME_SoftObjectPath("SoftObjectPath");
 static const FName PropertyNetSerializerRegistry_NAME_SoftClassPath("SoftClassPath");
+static const FName PropertyNetSerializerRegistry_NAME_RemoteObjectReference("RemoteObjectReference");
 
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FObjectProperty, FObjectNetSerializer);
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FWeakObjectProperty, FWeakObjectNetSerializer);
@@ -39,6 +41,7 @@ UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FSoftClassProperty, FSoftObjectNetSer
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FFieldPathProperty, FFieldPathNetSerializer);
 UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftObjectPath, FSoftObjectPathNetSerializer);
 UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftClassPath, FSoftClassPathNetSerializer);
+UE_NET_IMPLEMENT_NAMED_STRUCT_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectReference, FRemoteObjectReferenceNetSerializer);
 
 // Strings
 UE_NET_IMPLEMENT_SIMPLE_NETSERIALIZER_INFO(FStrProperty, FStringNetSerializer);
@@ -193,7 +196,8 @@ void RegisterDefaultPropertyNetSerializerInfos()
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FFieldPathProperty);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftObjectPath);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_SoftClassPath);
-	
+	UE_NET_REGISTER_NETSERIALIZER_INFO(PropertyNetSerializerRegistry_NAME_RemoteObjectReference);
+
 	// String types
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FNameProperty);
 	UE_NET_REGISTER_NETSERIALIZER_INFO(FStrProperty);

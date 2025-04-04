@@ -4,6 +4,7 @@
 
 #include "NetworkAutomationTest.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/RemoteObjectTransfer.h"
 #include "Engine/EngineTypes.h"
 #include "Iris/Serialization/NetSerializer.h"
 #include "Tests/Serialization/EnumTestTypes.h"
@@ -775,6 +776,20 @@ public:
 
 	UPROPERTY(Replicated)
 	TFieldPath<FProperty> FieldPathProperty;
+};
+
+UCLASS()
+class UTestReplicationStateDescriptor_TestClassWithRemoteObjectReferenceProperty : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UTestReplicationStateDescriptor_TestClassWithRemoteObjectReferenceProperty() : UObject() {}
+
+	void GetLifetimeReplicatedProps(TArray<class FLifetimeProperty>& OutLifetimeProps) const;
+
+	UPROPERTY(Replicated)
+	FRemoteObjectReference RemoteObjectReferenceProperty;
 };
 
 UCLASS()
