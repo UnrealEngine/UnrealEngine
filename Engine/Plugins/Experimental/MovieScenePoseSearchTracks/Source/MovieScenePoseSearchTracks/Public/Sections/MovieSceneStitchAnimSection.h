@@ -54,46 +54,46 @@ struct FMovieSceneStitchAnimEvaluationTask : public FAnimNextEvaluationTask
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	FMovieSceneStitchAnimComponentData StitchData;
 
 	// Initial sequencer time when the motion matching calculation was done
-	UPROPERTY()
-	float InitialTime = -1.0f;
+	UPROPERTY(Transient)
+	float InitialTime = -1.f;
 
 	// Time until our target pose
-	UPROPERTY()
-	float TimeToTarget = -1.0f;
+	UPROPERTY(Transient)
+	float TimeToTarget = -1.f;
 
 	// Previous sequencer time
-	UPROPERTY()
-	float PreviousTime = -1.0f;
+	UPROPERTY(Transient)
+	float PreviousTime = -1.f;
 
 	// Current sequencer time
-	UPROPERTY()
-	float CurrentTime = -1.0f;
+	UPROPERTY(Transient)
+	float CurrentTime = -1.f;
 
-	UPROPERTY()
-	FTransform InitialRootTransform;
+	UPROPERTY(Transient)
+	FTransform InitialRootTransform = FTransform::Identity;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TWeakObjectPtr<const UObject> ContextObject;
 
-	UPROPERTY()
-	FTransform SequenceTransformOrigin;
+	UPROPERTY(Transient)
+	FTransform SequenceTransformOrigin = FTransform::Identity;
 
 	// Calculated and cached by the motion match at InitialTime
-	UPROPERTY()
+	UPROPERTY(Transient)
 	mutable TObjectPtr<UAnimationAsset> MatchedAsset;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	mutable float MatchedAssetTime = 0.f;
 
-	UPROPERTY()
-	mutable float MatchedAssetPlayRate = 1.0f;
+	UPROPERTY(Transient)
+	mutable float MatchedAssetPlayRate = 1.f;
 
-	UPROPERTY()
-	TOptional<FQuat> InverseMeshToActorRotation;
+	UPROPERTY(Transient)
+	FTransform MeshToActorTransform = FTransform::Identity;
 };
 
 

@@ -287,16 +287,36 @@ public:
 		const FPoseSearchFutureProperties& Future,
 		const FPoseSearchEvent& EventToSearch);
 	
+	// Experimental, this feature might be removed without warning, not for production use
 	static UE::PoseSearch::FSearchResult MotionMatch(
-			const TArrayView<FChooserEvaluationContext> Contexts,
-    		const TArrayView<const UE::PoseSearch::FRole> Roles,
-    		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
-    		const TArrayView<const UObject*> AssetsToSearch,
-    		const FPoseSearchContinuingProperties& ContinuingProperties,
-    		const FPoseSearchFutureProperties& Future,
-    		const FPoseSearchEvent& EventToSearch);
-	
-		
+		const TArrayView<FChooserEvaluationContext> Contexts,
+		const TArrayView<const UE::PoseSearch::FRole> Roles,
+		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
+		const TArrayView<const UObject*> AssetsToSearch,
+		const FPoseSearchContinuingProperties& ContinuingProperties,
+		const FPoseSearchFutureProperties& Future,
+		const FPoseSearchEvent& EventToSearch);
+			
+	// Experimental, this feature might be removed without warning, not for production use
+	static UE::PoseSearch::FSearchResult MotionMatch(
+		const TArrayView<FChooserEvaluationContext> Contexts,
+		const TArrayView<const UE::PoseSearch::FRole> Roles,
+		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
+		const TArrayView<const UObject*> AssetsToSearch,
+		const FPoseSearchContinuingProperties& ContinuingProperties,
+		const float DesiredPermutationTimeOffset,
+		const FPoseSearchEvent& EventToSearch);
+
+	// Experimental, this feature might be removed without warning, not for production use
+	static UE::PoseSearch::FSearchResult MotionMatch(
+		const TArrayView<const UObject*> AnimContexts,
+		const TArrayView<const UE::PoseSearch::FRole> Roles,
+		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories,
+		const TArrayView<const UObject*> AssetsToSearch,
+		const FPoseSearchContinuingProperties& ContinuingProperties,
+		const float DesiredPermutationTimeOffset,
+		const FPoseSearchEvent& EventToSearch);
+
 	UE_DEPRECATED(5.5, "Use other MotionMatch signatures instead")
 	static UE::PoseSearch::FSearchResult MotionMatch(
 		const TArrayView<UAnimInstance*> AnimInstances,

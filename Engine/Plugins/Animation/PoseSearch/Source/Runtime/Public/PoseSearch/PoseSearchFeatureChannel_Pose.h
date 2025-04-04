@@ -70,6 +70,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bUseCharacterSpaceVelocities = true;
 
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EPermutationTimeType PermutationTimeType = EPermutationTimeType::UseSampleTime;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPoseSearchFeatureChannel>> SubChannels;
 

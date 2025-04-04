@@ -163,7 +163,7 @@ namespace UE::MovieScene
 
 						if (SkeletalMeshComponent)
 						{
-							AnimTask->InverseMeshToActorRotation = Actor->GetRootComponent()->GetComponentTransform().GetRelativeTransformReverse(SkeletalMeshComponent->GetComponentTransform()).GetRotation();
+							AnimTask->MeshToActorTransform = SkeletalMeshComponent->GetRelativeTransform();
 						}
 					}
 				}

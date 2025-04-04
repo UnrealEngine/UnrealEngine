@@ -435,7 +435,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	float RecordingTime = 0.f;
 	if (!SearchContext.GetContexts().IsEmpty())
 	{
-		if (UObject* FirstObject = SearchContext.GetContexts()[0]->GetFirstObjectParam())
+		if (const UObject* FirstObject = SearchContext.GetContexts()[0]->GetFirstObjectParam())
 		{
 			RecordingTime = FObjectTrace::GetWorldElapsedTime(FirstObject->GetWorld());
 		}
@@ -452,15 +452,15 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		if (FChooserEvaluationContext* AnimContext = SearchContext.GetContexts()[AnimInstanceIndex])
+		if (const FChooserEvaluationContext* AnimContext = SearchContext.GetContexts()[AnimInstanceIndex])
 		{
-			UObject* FirstObject = AnimContext->GetFirstObjectParam();
+			const UObject* FirstObject = AnimContext->GetFirstObjectParam();
 			const UObject* SkeletalMeshComponent = nullptr;
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()))
+			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(FirstObject))
 			{
 				SkeletalMeshComponent = AnimInstance->GetOuter();
 			}
-			else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext->GetFirstObjectParam()))
+			else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(FirstObject))
 			{
 				const AActor* Actor = ActorComponent->GetOwner();
 				check(Actor);
@@ -479,8 +479,8 @@ void UPoseSearchLibrary::TraceMotionMatching(
 
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
-		FChooserEvaluationContext* Context = SearchContext.GetContexts()[AnimInstanceIndex];
-		if (UObject* Object = Context->GetFirstObjectParam())
+		const FChooserEvaluationContext* Context = SearchContext.GetContexts()[AnimInstanceIndex];
+		if (const UObject* Object = Context->GetFirstObjectParam())
 		{
 			TRACE_OBJECT(Object);
 			SearchId = HashCombineFast(SearchId, GetTypeHash(FObjectTrace::GetObjectId(Object)));
@@ -614,7 +614,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	TraceState.Cycle = FPlatformTime::Cycles64();
 
 	// @todo: avoid publishing duplicated TraceState in ALL the AnimContexts! -currently necessary for multi character-
-	for (FChooserEvaluationContext* Context : SearchContext.GetContexts())
+	for (const FChooserEvaluationContext* Context : SearchContext.GetContexts())
 	{
 		TraceState.AnimInstanceId = FObjectTrace::GetObjectId(Context->GetFirstObjectParam());
 		TraceState.NodeId = SearchId;
@@ -1043,9 +1043,9 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchEvent& EventToSearch)
 {
 	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
-	int NumContexts = AnimContexts.Num(); 
+	const int NumContexts = AnimContexts.Num(); 
 	Contexts.SetNum(NumContexts);
-	for(int i = 0; i <NumContexts; i++)
+	for(int i = 0; i < NumContexts; i++)
 	{
 		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
 	}
@@ -1054,7 +1054,27 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 }
 
 UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
-	const TArrayView<FChooserEvaluationContext> AnimContexts,
+	const TArrayView<const UObject*> AnimContexts,
+	const TArrayView<const UE::PoseSearch::FRole> Roles,
+	const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
+	const TArrayView<const UObject*> AssetsToSearch,
+	const FPoseSearchContinuingProperties& ContinuingProperties,
+	float DesiredPermutationTimeOffset,
+	const FPoseSearchEvent& EventToSearch)
+{
+	TArray<FChooserEvaluationContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> Contexts;
+	const int NumContexts = AnimContexts.Num(); 
+	Contexts.SetNum(NumContexts);
+	for(int i = 0; i < NumContexts; i++)
+	{
+		Contexts[i].AddObjectParam(const_cast<UObject*>(AnimContexts[i]));
+	}
+
+	return MotionMatch(Contexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, DesiredPermutationTimeOffset, EventToSearch);
+}
+
+UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
+	const TArrayView<FChooserEvaluationContext> Contexts,
 	const TArrayView<const UE::PoseSearch::FRole> Roles,
 	const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
 	const TArrayView<const UObject*> AssetsToSearch,
@@ -1062,11 +1082,9 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchFutureProperties& Future,
 	const FPoseSearchEvent& EventToSearch)
 {
-	check(!AnimContexts.IsEmpty() && AnimContexts.Num() == Roles.Num() && AnimContexts.Num() == PoseHistories.Num());
+	check(!Contexts.IsEmpty() && Contexts.Num() == Roles.Num() && Contexts.Num() == PoseHistories.Num());
 
 	using namespace UE::PoseSearch;
-
-	FSearchResult SearchResult;
 
 	FMemMark Mark(FMemStack::Get());
 
@@ -1098,41 +1116,8 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 		{
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
-				if (USkeleton* Skeleton = const_cast<USkeleton*>(GetContextSkeleton(AnimContexts[RoleIndex])))
+				if (const USkeleton* Skeleton = GetContextSkeleton(Contexts[RoleIndex]))
 				{
-					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-
-					TArray<uint16> BoneIndices;
-					const FBoneToTransformMap& BoneToTransformMap = PoseHistory->GetBoneToTransformMap();
-					if (BoneToTransformMap.IsEmpty())
-					{
-						const int32 NumBones = Skeleton->GetReferenceSkeleton().GetNum();
-						BoneIndices.SetNum(NumBones);
-						for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
-						{
-							BoneIndices[BoneIndex] = BoneIndex;
-						}
-					}
-					else
-					{
-						for (const FBoneToTransformPair& BoneToTransformPair : BoneToTransformMap)
-						{
-							BoneIndices.Add(BoneToTransformPair.Key);
-						}
-
-						BoneIndices.Sort();
-						FAnimationRuntime::EnsureParentsPresent(BoneIndices, Skeleton->GetReferenceSkeleton());
-					}
-
-					FBoneContainer BoneContainer;
-					BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
-
-					// extracting 2 poses to be able to calculate velocities
-					FCSPose<FCompactPose> ComponentSpacePose;
-					FCompactPose Pose;
-					FBlendedCurve Curves;
-					Pose.SetBoneContainer(&BoneContainer);
-
 					// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
 					const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
 					if (!AnimationAsset)
@@ -1147,40 +1132,46 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 						}
 					}
 
-					const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
-					for (int32 i = 0; i < 2; ++i)
-					{
-						const float FuturePoseExtractionTime = FutureAnimationTime + (i - 1) * FiniteDelta;
-						const float FuturePoseAnimationTime = FutureIntervalTime + (i - 1) * FiniteDelta;
-
-						Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
-						ComponentSpacePose.InitPose(Pose);
-						FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-						MemStackPoseHistories[RoleIndex].AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
-					}
-
+					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
+					MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton);
 					InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
 				}
 			}
-		}		
-	}
+		}
+	}		
+
+	return MotionMatch(Contexts, Roles, InternalPoseHistories, AssetsToSearch, ContinuingProperties, FutureIntervalTime, EventToSearch);
+}
+
+UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
+	const TArrayView<FChooserEvaluationContext> Contexts,
+	const TArrayView<const UE::PoseSearch::FRole> Roles,
+	const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
+	const TArrayView<const UObject*> AssetsToSearch,
+	const FPoseSearchContinuingProperties& ContinuingProperties,
+	const float DesiredPermutationTimeOffset,
+	const FPoseSearchEvent& EventToSearch)
+{
+	using namespace UE::PoseSearch;
+
+	FSearchResult SearchResult;
 
 	FReconstructedPreviousSearchBestResultMap ReconstructedPreviousSearchBestResultMap;
 	FSearchResult ReconstructedPreviousSearchResult;
-	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), EventToSearch);
+	FSearchContext SearchContext(DesiredPermutationTimeOffset, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), EventToSearch);
 
 	for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 	{
-		SearchContext.AddRole(Roles[RoleIndex], &AnimContexts[RoleIndex], InternalPoseHistories[RoleIndex]);
+		SearchContext.AddRole(Roles[RoleIndex], &Contexts[RoleIndex], PoseHistories[RoleIndex]);
 	}
 	
 	bool bAsyncBuildIndexInProgress = false;
 
 	// collecting all the possible continuing pose search (it could be multiple searches, but most likely only one)
 	float DeltaSeconds = FiniteDelta;
-	if (AnimContexts[0].ObjectParams.Num() > 0)
+	if (Contexts[0].ObjectParams.Num() > 0)
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[0].GetFirstObjectParam()))
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(Contexts[0].GetFirstObjectParam()))
 		{
 			DeltaSeconds = AnimInstance->GetDeltaSeconds();
 		}

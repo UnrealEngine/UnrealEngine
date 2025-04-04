@@ -1126,15 +1126,17 @@ bool FMemStackPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTra
 
 		if (ReferenceBoneIndexType == WorldSpaceIndexType)
 		{
+			const FTransformTrajectory& Trajectory = GetTrajectory();
+
 			if (BoneIndexType == ComponentSpaceIndexType)
 			{
-				OutBoneTransform = PoseHistory->GetTrajectory().GetSampleAtTime(Time, bExtrapolate).GetTransform();
+				OutBoneTransform = Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
 				return true;
 			}
 
 			// getting BoneIndexType in ComponentSpaceIndexType and then multiplying it with the component to world transform from the trajectory
 			const bool bSuccess = GetTransformAtTime(Time, OutBoneTransform, BoneIndexSkeleton, BoneIndexType, ComponentSpaceIndexType, bExtrapolate);
-			OutBoneTransform *= PoseHistory->GetTrajectory().GetSampleAtTime(Time, bExtrapolate).GetTransform();
+			OutBoneTransform *= Trajectory.GetSampleAtTime(Time, bExtrapolate).GetTransform();
 			return bSuccess;
 		}
 
@@ -1195,6 +1197,71 @@ void FMemStackPoseHistory::AddFuturePose(float Time, IComponentSpacePoseProvider
 	check(PoseHistory);	
 	const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
 	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePoseProvider, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves()));
+}
+
+void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParame1ters, float IntervalTime, const USkeleton* OverrideSkeleton)
+{
+	FMemMark Mark(FMemStack::Get());
+
+	check(FiniteDeltaTime >= 0.f);
+	if (AnimationTime < FiniteDeltaTime)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FMemStackPoseHistory::ExtractAndAddFuturePose - provided AnimationTime (%f) is too small. Clamping it to minimum value of %f"), AnimationTime, FiniteDeltaTime);
+		AnimationTime = FiniteDeltaTime;
+	}
+
+	if (IntervalTime < FiniteDeltaTime)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FMemStackPoseHistory::ExtractAndAddFuturePose - provided IntervalTime (%f) is too small. Clamping it to minimum value of %f"), IntervalTime, FiniteDeltaTime);
+		AnimationTime = FiniteDeltaTime;
+	}
+
+	const USkeleton* Skeleton = OverrideSkeleton ? OverrideSkeleton : AnimationAsset->GetSkeleton();
+	TArray<uint16> BoneIndices;
+	const FBoneToTransformMap& BoneToTransformMap = GetBoneToTransformMap();
+	if (BoneToTransformMap.IsEmpty())
+	{
+		const int32 NumBones = Skeleton->GetReferenceSkeleton().GetNum();
+		BoneIndices.SetNum(NumBones);
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			BoneIndices[BoneIndex] = BoneIndex;
+		}
+	}
+	else
+	{
+		for (const FBoneToTransformPair& BoneToTransformPair : BoneToTransformMap)
+		{
+			BoneIndices.Add(BoneToTransformPair.Key);
+		}
+
+		BoneIndices.Sort();
+		FAnimationRuntime::EnsureParentsPresent(BoneIndices, Skeleton->GetReferenceSkeleton());
+	}
+
+	FBoneContainer BoneContainer;
+	BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
+
+	// extracting 2 poses to be able to calculate velocities
+	FCSPose<FCompactPose> ComponentSpacePose;
+	FCompactPose Pose;
+	FBlendedCurve Curves;
+	Pose.SetBoneContainer(&BoneContainer);
+
+	// extracting 2 poses to be able to calculate velocities
+	const FAnimationAssetSampler Sampler(AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, false);
+
+	const int32 NumOfPoseExtractions = FMath::IsNearlyZero(FiniteDeltaTime) ? 1 : 2;
+	for (int32 i = 0; i < NumOfPoseExtractions; ++i)
+	{
+		const float FuturePoseExtractionTime = AnimationTime + (i - 1) * FiniteDeltaTime;
+		const float FuturePoseAnimationTime = IntervalTime + (i - 1) * FiniteDeltaTime;
+
+		Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
+		ComponentSpacePose.InitPose(Pose);
+		FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+		AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
+	}
 }
 
 void FMemStackPoseHistory::AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves)
