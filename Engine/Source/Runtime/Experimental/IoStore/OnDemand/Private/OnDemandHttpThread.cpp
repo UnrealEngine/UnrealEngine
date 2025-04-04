@@ -4,6 +4,7 @@
 
 #if UE_ENABLE_REQUEST_THREAD
 
+#include "Async/UniqueLock.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/RunnableThread.h"
@@ -11,7 +12,9 @@
 #include "IasHostGroup.h"
 #include "Logging/StructuredLog.h"
 #include "OnDemandHttpClient.h"
+#include "OnDemandIoStore.h"
 #include "Statistics.h"
+#include "Tasks/Task.h"
 
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
 static const TCHAR* LexToString(EThreadPriority Priority)
@@ -73,6 +76,31 @@ const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
 // END EXTERN CVARS
 ////////////////////////////////////////
 
+struct FHttpRequest
+{
+	void OnRequestCompleted(FIoBuffer&& ChunkData)
+	{
+		CompletionCallback(ChunkData);
+	}
+
+	FIASHostGroup HostGroup()
+	{
+		return ChunkInfo->HostGroup();
+	}
+
+	void GetUrl(FAnsiStringBuilderBase& Url) const
+	{
+		ChunkInfo->GetUrl(Url);
+	}
+
+	FHttpRequest* NextRequest = nullptr;
+	FOnDemandThread::FCompletionCallback CompletionCallback;
+	const FOnDemandChunkInfo* ChunkInfo = nullptr;
+	FIoOffsetAndLength ChunkRange;
+	bool bCancelled = false;
+	int32 Priority = 0;
+};
+
 FOnDemandThread* FOnDemandThread::SingletonInstance = nullptr;
 
 FOnDemandThread::FOnDemandThread()
@@ -108,20 +136,41 @@ FOnDemandThread& FOnDemandThread::Get()
 	return *SingletonInstance;
 }
 
-void FOnDemandThread::QueueRequest(FChunkRequest* Request)
+FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo* ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::QueueRequest);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueRequest);
+
+	checkf(ChunkInfo != nullptr, TEXT("FOnDemandThread::IssueRequest requires a valid ChunkInfo"));
+
+	FHttpRequest* Request = AllocateRequest();
+
+	Request->ChunkInfo = ChunkInfo;
+	Request->ChunkRange = ReadRange;
+	Request->CompletionCallback = MoveTemp(CompletionCallback);
 
 	FOnDemandIoBackendStats::Get()->OnHttpEnqueue();
 
 	HttpRequests.EnqueueByPriority(Request);
 	TickThreadEvent->Trigger();
+
+	return Request;
 }
 
-void FOnDemandThread::ReprioritizeRequest(FChunkRequest* Request)
+void FOnDemandThread::ReprioritizeRequest(FRequestHandle Request)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::ReprioritizeRequest);
-	HttpRequests.Reprioritize(Request);
+	if (Request != 0)
+	{
+		HttpRequests.Reprioritize(static_cast<FHttpRequest*>(Request));
+	}
+}
+
+void FOnDemandThread::CancelRequest(FRequestHandle Request)
+{
+	if (Request != 0)
+	{
+		static_cast<FHttpRequest*>(Request)->bCancelled = true;
+	}
 }
 
 bool FOnDemandThread::Init()
@@ -181,46 +230,48 @@ void FOnDemandThread::TickRequests()
 	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
 
 	int32 NumConcurrentRequests = 0;
-	FChunkRequest* NextChunkRequest = HttpRequests.Dequeue();
+	FHttpRequest* NextHttpRequest = HttpRequests.Dequeue();
 
-	while (NextChunkRequest)
+	while (NextHttpRequest)
 	{
-		while (NextChunkRequest)
+		while (NextHttpRequest)
 		{
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueHttpGet);
-				FChunkRequest* ChunkRequest = NextChunkRequest;
-				NextChunkRequest = ChunkRequest->NextRequest;
-				ChunkRequest->NextRequest = nullptr;
+				FHttpRequest* HttpRequest = NextHttpRequest;
+				NextHttpRequest = HttpRequest->NextRequest;
+				HttpRequest->NextRequest = nullptr;
 
 				FOnDemandIoBackendStats::Get()->OnHttpDequeue();
 
-				if (ChunkRequest->bCancelled)
+				if (HttpRequest->bCancelled)
 				{
-					ChunkRequest->OnRequestCompleted();
+					HttpRequest->OnRequestCompleted(FIoBuffer());
 					FOnDemandIoBackendStats::Get()->OnHttpCancel();
+
+					DestroyRequest(HttpRequest);
 				}
-				else if (!ChunkRequest->HostGroup.IsConnected() || !bHttpEnabled)
+				else if (!HttpRequest->HostGroup().IsConnected() || !bHttpEnabled)
 				{
-					ChunkRequest->OnRequestCompleted();
+					HttpRequest->OnRequestCompleted(FIoBuffer());
 
 					// Technically this request is being skipped because of a pre-existing error. It is not
 					// an error itself and it is not being canceled by higher level code. However we do not
 					// currently have a statistic for that and we have to call one of the existing types in
 					// order to correctly reduce the pending count.
 					FOnDemandIoBackendStats::Get()->OnHttpCancel();
+
+					DestroyRequest(HttpRequest);
 				}
 				else
 				{
-					TAnsiStringBuilder<256> Url;
-					ChunkRequest->Params.GetUrl(Url);
-
 					NumConcurrentRequests++;
 
-					auto AnsiUrl = StringCast<ANSICHAR>(Url.GetData(), Url.Len());
+					TAnsiStringBuilder<128> ChunkUrl;
+					HttpRequest->GetUrl(ChunkUrl);
 
-					HttpClient->Get(ChunkRequest->HostGroup.GetUnderlyingHostGroup(), AnsiUrl, ChunkRequest->Params.ChunkRange,
-						[this, ChunkRequest, &NumConcurrentRequests]
+					HttpClient->Get(HttpRequest->HostGroup().GetUnderlyingHostGroup(), ChunkUrl, HttpRequest->ChunkRange,
+						[this, HttpRequest, &NumConcurrentRequests]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::RequestCallback);
@@ -236,27 +287,28 @@ void FOnDemandThread::TickRequests()
 
 							if (HttpResponse.IsOk())
 							{
-								ChunkRequest->HostGroup.OnSuccessfulResponse();
+								HttpRequest->HostGroup().OnSuccessfulResponse();
 
-								ChunkRequest->Chunk = MoveTemp(HttpResponse.Body);
-								FOnDemandIoBackendStats::Get()->OnHttpGet(ChunkRequest->Chunk.DataSize(), HttpResponse.DurationMilliseconds);
+								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
-								UE::Tasks::Launch(UE_SOURCE_LOCATION, [ ChunkRequest]()
+								UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, HttpRequest, ChunkData = MoveTemp(HttpResponse.Body)]() mutable
 									{
-										ChunkRequest->OnRequestCompleted();
+										HttpRequest->OnRequestCompleted(MoveTemp(ChunkData));
+										DestroyRequest(HttpRequest);
 									}, GetRequestCompletionTaskPriority());
 							}
 							else
 							{
 								FOnDemandIoBackendStats::Get()->OnHttpError();
 
-								if (ChunkRequest->HostGroup.OnFailedResponse())
+								if (HttpRequest->HostGroup().OnFailedResponse())
 								{
 									// A disconnect was triggered
 									FOnDemandIoBackendStats::Get()->OnHttpDisconnected();
 								}
 
-								ChunkRequest->OnRequestCompleted();
+								HttpRequest->OnRequestCompleted(FIoBuffer());
+								DestroyRequest(HttpRequest);
 							}
 						});
 				}
@@ -271,9 +323,9 @@ void FOnDemandThread::TickRequests()
 				}
 			}
 
-			if (!NextChunkRequest)
+			if (!NextHttpRequest)
 			{
-				NextChunkRequest = HttpRequests.Dequeue();
+				NextHttpRequest = HttpRequests.Dequeue();
 			}
 		}
 
@@ -282,11 +334,12 @@ void FOnDemandThread::TickRequests()
 			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::TickHttp);
 			while (HttpClient->Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
 			{
-				if (!NextChunkRequest)
+				if (!NextHttpRequest)
 				{
-					NextChunkRequest = HttpRequests.Dequeue();
+					NextHttpRequest = HttpRequests.Dequeue();
 				}
-				if (NextChunkRequest)
+
+				if (NextHttpRequest)
 				{
 					break;
 				}
@@ -297,14 +350,15 @@ void FOnDemandThread::TickRequests()
 
 void FOnDemandThread::DrainHttpRequests()
 {
-	FChunkRequest* Iterator = HttpRequests.Dequeue();
+	FHttpRequest* Iterator = HttpRequests.Dequeue();
 	while (Iterator != nullptr)
 	{
-		FChunkRequest* Request = Iterator;
+		FHttpRequest* Request = Iterator;
 		Iterator = Iterator->NextRequest;
 
 		FOnDemandIoBackendStats::Get()->OnHttpDequeue();
-		Request->OnRequestCompleted();
+		Request->OnRequestCompleted(FIoBuffer());
+		DestroyRequest(Request);
 		FOnDemandIoBackendStats::Get()->OnHttpCancel();
 	}
 }
@@ -339,6 +393,18 @@ void FOnDemandThread::UpdateThreadPriorityIfNeeded()
 		FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
 		ThreadPriority = DesiredThreadPriority;
 	}
+}
+
+FHttpRequest* FOnDemandThread::AllocateRequest()
+{
+	UE::TUniqueLock _(AllocatorMutex);
+	return RequestAllocator.Construct();
+}
+
+void FOnDemandThread::DestroyRequest(FHttpRequest* Request)
+{
+	UE::TUniqueLock _(AllocatorMutex);
+	RequestAllocator.Destroy(Request);
 }
 
 } //namespace UE::IoStore

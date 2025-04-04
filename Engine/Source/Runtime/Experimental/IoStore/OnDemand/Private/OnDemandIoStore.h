@@ -197,12 +197,14 @@ struct FOnDemandChunkInfo
 	inline TConstArrayView<FIoBlockHash>	BlockHashes() const;
 	FAnsiStringView							ChunksDirectory() const { return SharedContainer->ChunksDirectory; }
 	const FOnDemandChunkEntry&				ChunkEntry() const { return Entry; }
-	inline FIASHostGroup					HostGroup() const;
+	inline const FIASHostGroup&				HostGroup() const;
 
 	bool									IsValid() const { return SharedContainer.IsValid(); }
 	operator								bool() const { return IsValid(); }
 	
 	inline static FOnDemandChunkInfo		Find(FSharedOnDemandContainer Container, const FIoChunkId& ChunkId);
+
+	inline void								GetUrl(FAnsiStringBuilderBase& Url) const;
 
 private:
 	friend class FOnDemandIoStore;
@@ -228,7 +230,7 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 		: TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockOffset, Entry.BlockCount);
 }
 
-FIASHostGroup FOnDemandChunkInfo::HostGroup() const
+const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
 {
 	return SharedContainer->IasHostGroup;
 }
@@ -242,6 +244,17 @@ FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, 
 	}
 
 	return FOnDemandChunkInfo();
+}
+
+void FOnDemandChunkInfo::GetUrl(FAnsiStringBuilderBase& Url) const
+{
+	TAnsiStringBuilder<41> HashString;
+	HashString << Hash();
+
+	Url.Reset();
+	Url << "/" << ChunksDirectory()
+		<< "/" << HashString.ToView().Left(2)
+		<< "/" << HashString << ANSITEXTVIEW(".iochunk");
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -329,9 +342,7 @@ private:
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
 
-#if UE_ENABLE_REQUEST_THREAD
 	TUniquePtr<FOnDemandThread>				OnDemandHttpThread;
-#endif // UE_ENABLE_REQUEST_THREAD
 
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;

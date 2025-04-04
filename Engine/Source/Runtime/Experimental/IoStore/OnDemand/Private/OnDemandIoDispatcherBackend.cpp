@@ -2,8 +2,6 @@
 
 #include "OnDemandIoDispatcherBackend.h"
 
-#include "AnalyticsEventAttribute.h"
-#include "ChunkRequestShared.h"
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DistributionEndpoints.h"
@@ -40,6 +38,7 @@
 #include "Statistics.h"
 #include "String/Numeric.h"
 #include "Tasks/Task.h"
+#include "ThreadSafeIntrusiveQueue.h"
 
 #include <atomic>
 
@@ -260,12 +259,203 @@ FAutoConsoleVariableRef CVarOnDemandBackendThreadPriority(
 	ECVF_Default);
 
 ///////////////////////////////////////////////////////////////////////////////
+
 [[nodiscard]] UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority()
 {
 	return GCompleteMaterializeTaskPriorities[FMath::Clamp(GCompleteMaterializeTaskPriority, 0, UE_ARRAY_COUNT(GCompleteMaterializeTaskPriorities) - 1)];
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+
+static FIoHash GetChunkKey(const FIoHash& ChunkHash, const FIoOffsetAndLength& Range)
+{
+	FIoHashBuilder HashBuilder;
+	HashBuilder.Update(ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+	HashBuilder.Update(&Range, sizeof(FIoOffsetAndLength));
+
+	return HashBuilder.Finalize();
+}
+
+///////////////////////////////////////////////////////////////////////////////
+struct FChunkRequestParams
+{
+	static FChunkRequestParams Create(const FIoOffsetAndLength& OffsetLength, const FOnDemandChunkInfo& ChunkInfo)
+	{
+		FIoOffsetAndLength ChunkRange;
+		if (ChunkInfo.EncodedSize() <= (uint64(GIasHttpRangeRequestMinSizeKiB) << 10))
+		{
+			ChunkRange = FIoOffsetAndLength(0, ChunkInfo.EncodedSize());
+		}
+		else
+		{
+			const uint64 RawSize = FMath::Min<uint64>(OffsetLength.GetLength(), ChunkInfo.RawSize() - OffsetLength.GetOffset());
+
+			ChunkRange = FIoChunkEncoding::GetChunkRange(
+				ChunkInfo.RawSize(),
+				ChunkInfo.BlockSize(),
+				ChunkInfo.Blocks(),
+				OffsetLength.GetOffset(),
+				RawSize).ConsumeValueOrDie();
+		}
+
+		return FChunkRequestParams{ GetChunkKey(ChunkInfo.Hash(), ChunkRange), ChunkRange, ChunkInfo };
+	}
+
+	static FChunkRequestParams Create(FIoRequestImpl* Request, const FOnDemandChunkInfo& ChunkInfo)
+	{
+		check(Request);
+		check(Request->NextRequest == nullptr);
+		return Create(FIoOffsetAndLength(Request->Options.GetOffset(), Request->Options.GetSize()), ChunkInfo);
+	}
+
+	const FIoHash& GetUrlHash() const
+	{
+		return ChunkInfo.Hash();
+	}
+
+	void GetUrl(FAnsiStringBuilderBase& Url) const
+	{
+		ChunkInfo.GetUrl(Url);
+	}
+
+	FIoChunkDecodingParams GetDecodingParams() const
+	{
+		FIoChunkDecodingParams Params;
+		Params.EncryptionKey = ChunkInfo.EncryptionKey();
+		Params.CompressionFormat = ChunkInfo.CompressionFormat();
+		Params.BlockSize = ChunkInfo.BlockSize();
+		Params.TotalRawSize = ChunkInfo.RawSize();
+		Params.EncodedBlockSize = ChunkInfo.Blocks();
+		Params.BlockHash = ChunkInfo.BlockHashes();
+		Params.EncodedOffset = ChunkRange.GetOffset();
+
+		return Params;
+	}
+
+	FIoHash ChunkKey;
+	FIoOffsetAndLength ChunkRange;
+	FOnDemandChunkInfo ChunkInfo;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+
+struct FChunkRequest
+{
+	explicit FChunkRequest(FIoRequestImpl* Request, const FChunkRequestParams& RequestParams)
+		: NextRequest()
+		, Params(RequestParams)
+		, RequestHead(Request)
+		, RequestTail(Request)
+		, StartTime(FPlatformTime::Cycles64())
+		, Priority(Request->Priority)
+		, RequestCount(1)
+		, bCached(false)
+	{
+		check(Request && NextRequest == nullptr);
+	}
+
+	bool AddDispatcherRequest(FIoRequestImpl* Request)
+	{
+		check(RequestHead && RequestTail);
+		check(Request && !Request->NextRequest);
+
+		const bool bPriorityChanged = Request->Priority > RequestHead->Priority;
+		if (bPriorityChanged)
+		{
+			Priority = Request->Priority;
+			Request->NextRequest = RequestHead;
+			RequestHead = Request;
+		}
+		else
+		{
+			FIoRequestImpl* It = RequestHead;
+			while (It->NextRequest != nullptr && Request->Priority <= It->NextRequest->Priority)
+			{
+				It = It->NextRequest;
+			}
+
+			if (RequestTail == It)
+			{
+				check(It->NextRequest == nullptr);
+				RequestTail = Request;
+			}
+
+			Request->NextRequest = It->NextRequest;
+			It->NextRequest = Request;
+		}
+
+		RequestCount++;
+		return bPriorityChanged;
+	}
+
+	int32 RemoveDispatcherRequest(FIoRequestImpl* Request)
+	{
+		check(Request != nullptr);
+		check(RequestCount > 0);
+
+		if (RequestHead == Request)
+		{
+			RequestHead = Request->NextRequest;
+			if (RequestTail == Request)
+			{
+				check(RequestHead == nullptr);
+				RequestTail = nullptr;
+			}
+		}
+		else
+		{
+			FIoRequestImpl* It = RequestHead;
+			while (It->NextRequest != Request)
+			{
+				It = It->NextRequest;
+				if (It == nullptr)
+				{
+					return INDEX_NONE; // Not found
+				}
+			}
+			check(It->NextRequest == Request);
+			It->NextRequest = It->NextRequest->NextRequest;
+
+			if (RequestTail == Request)
+			{
+				check(It->NextRequest == nullptr);
+				RequestTail = It;
+			}
+		}
+
+		Request->NextRequest = nullptr;
+		RequestCount--;
+
+		return RequestCount;
+	}
+
+	FIoRequestImpl* DeqeueDispatcherRequests()
+	{
+		FIoRequestImpl* Head = RequestHead;
+		RequestHead = RequestTail = nullptr;
+		RequestCount = 0;
+
+		return Head;
+	}
+
+	FChunkRequest* NextRequest;
+	FChunkRequestParams Params;
+	FIoRequestImpl* RequestHead;
+	FIoRequestImpl* RequestTail;
+#if UE_ENABLE_REQUEST_THREAD
+	FOnDemandThread::FRequestHandle HttpRequest = 0;
+#endif //UE_ENABLE_REQUEST_THREAD
+	FIASHostGroup HostGroup; // Still used in a few places even when UE_ENABLE_REQUEST_THREAD is enabled
+	FIoBuffer Chunk;
+	uint64 StartTime;
+	int32 Priority;
+	uint16 RequestCount;
+	bool bCached;
+	bool bCancelled = false;
+	EIoErrorCode CacheGetStatus;
+};
+
+//////////////////////////////////////////////////////////////////////////////
 
 static void LogIoResult(
 	const FIoChunkId& ChunkId,
@@ -327,6 +517,7 @@ class FOnDemandIoBackend final
 	, public IOnDemandIoDispatcherBackend
 {
 	using FIoRequestQueue = TThreadSafeIntrusiveQueue<FIoRequestImpl>;
+	using FChunkRequestQueue = TThreadSafeIntrusiveQueue<FChunkRequest>;
 
 	struct FBackendData
 	{
@@ -444,6 +635,10 @@ class FOnDemandIoBackend final
 					check(ChunkRequest.RequestTail == nullptr);
 
 					ChunkRequest.bCancelled = true;
+#if UE_ENABLE_REQUEST_THREAD
+					FOnDemandThread::Get().CancelRequest(ChunkRequest.HttpRequest);
+#endif // UE_ENABLE_REQUEST_THREAD
+
 					if (TheCache != nullptr)
 					{
 						TheCache->Cancel(ChunkRequest.Chunk);
@@ -891,8 +1086,15 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 	}
 
 #if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->CompletionCallback.BindRaw(this, &FOnDemandIoBackend::CompleteRequest);
-	FOnDemandThread::Get().QueueRequest(ChunkRequest);
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(&ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+		[this, ChunkRequest](FIoBuffer ChunkData)
+		{
+			ChunkRequest->Chunk = MoveTemp(ChunkData);
+			CompleteRequest(ChunkRequest);
+		});
+
+	check(ChunkRequest->HttpRequest != nullptr);
+
 #else
 	Stats.OnHttpEnqueue();
 	HttpRequests.EnqueueByPriority(ChunkRequest);
@@ -933,7 +1135,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 		if (bUpdatePriority)
 		{
 #if UE_ENABLE_REQUEST_THREAD
-			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest);
+			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest);
 #else
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
 			HttpRequests.Reprioritize(ChunkRequest);
@@ -984,8 +1186,14 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
 #if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->CompletionCallback.BindRaw(this, &FOnDemandIoBackend::CompleteRequest);
-	FOnDemandThread::Get().QueueRequest(ChunkRequest);
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(&ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+		[this, ChunkRequest](FIoBuffer ChunkData)
+		{
+			ChunkRequest->Chunk = MoveTemp(ChunkData);
+			CompleteRequest(ChunkRequest);
+		});
+
+	check(ChunkRequest->HttpRequest != nullptr);
 #else
 	Stats.OnHttpEnqueue();
 	HttpRequests.EnqueueByPriority(ChunkRequest);
@@ -1021,7 +1229,7 @@ void FOnDemandIoBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 	if (FChunkRequest* ChunkRequest = ChunkRequests.TryUpdatePriority(Request))
 	{
 #if UE_ENABLE_REQUEST_THREAD
-		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest);
+		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest);
 #else
 		HttpRequests.Reprioritize(ChunkRequest);
 #endif // UE_ENABLE_REQUEST_THREAD

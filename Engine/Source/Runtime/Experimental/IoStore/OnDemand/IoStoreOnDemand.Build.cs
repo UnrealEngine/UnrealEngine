@@ -35,7 +35,5 @@ public class IoStoreOnDemand : ModuleRules
 		{
 			PrivateDefinitions.Add("UE_HTTPCLIENT_THREADSAFE_CHECKS=0");
 		}
-
-		PrivateDefinitions.Add("UE_ENABLE_REQUEST_THREAD=0");
 	}
 }

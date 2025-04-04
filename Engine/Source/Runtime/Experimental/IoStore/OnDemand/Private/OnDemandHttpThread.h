@@ -2,14 +2,23 @@
 
 #pragma once
 
+#ifndef UE_ENABLE_REQUEST_THREAD
+	#define UE_ENABLE_REQUEST_THREAD 0
+#endif
+
 #if UE_ENABLE_REQUEST_THREAD
 
-#include "ChunkRequestShared.h" // Very hefty
+#include "Async/Mutex.h"
+#include "Containers/StringFwd.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformAffinity.h"
 #include "HAL/Runnable.h"
+#include "IO/IoAllocators.h"
+#include "IO/IoBuffer.h"
+#include "IO/IoOffsetLength.h"
 #include "Templates/UniquePtr.h"
+#include "ThreadSafeIntrusiveQueue.h"
 
 class FRunnableThread;
 
@@ -17,21 +26,26 @@ namespace UE::IoStore
 {
 
 class FMultiEndpointHttpClient;
+struct FHttpRequest;
+struct FOnDemandChunkInfo;
 
 class FOnDemandThread final
 	: public FRunnable
 {
 public:
+	using FCompletionCallback = TUniqueFunction<void(FIoBuffer /*ChunkData*/)>;
+	using FRequestHandle = void*;
+	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
 
 	FOnDemandThread();
 	virtual ~FOnDemandThread();
 
 	static FOnDemandThread& Get();
 
-	void QueueRequest(FChunkRequest* Request);
-	void ReprioritizeRequest(FChunkRequest* Request);
+	FRequestHandle IssueRequest(const FOnDemandChunkInfo* ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
+	void ReprioritizeRequest(FRequestHandle Request);
 
-	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
+	void CancelRequest(FRequestHandle Request);
 
 	FOnTickIdle& OnTickIdle()
 	{
@@ -51,6 +65,9 @@ private:
 	bool TryCreateHttpClient();
 	void UpdateThreadPriorityIfNeeded();
 
+	FHttpRequest* AllocateRequest();
+	void DestroyRequest(FHttpRequest* Request);
+
 private:
 	static FOnDemandThread* SingletonInstance;
 	TUniquePtr<FRunnableThread> Thread;
@@ -60,11 +77,28 @@ private:
 	FOnTickIdle OnTickIdleDelegate;
 	TUniquePtr<FMultiEndpointHttpClient> HttpClient;
 
-	FChunkRequestQueue HttpRequests;
+	TThreadSafeIntrusiveQueue<FHttpRequest> HttpRequests;
 
 	EThreadPriority ThreadPriority = EThreadPriority::TPri_Normal;
+
 	std::atomic_bool bStopRequested = false;
 	std::atomic_bool bHttpEnabled = true;
+
+	UE::FMutex AllocatorMutex;
+	TSingleThreadedSlabAllocator<FHttpRequest, 32> RequestAllocator;
+};
+
+} //namespace UE::IoStore
+
+#else
+
+namespace UE::IoStore
+{
+
+// Dummy class for FOnDemandIoStore::OnDemandHttpThread
+// Remove when we delete UE_ENABLE_REQUEST_THREAD
+class FOnDemandThread final
+{
 };
 
 } //namespace UE::IoStore
