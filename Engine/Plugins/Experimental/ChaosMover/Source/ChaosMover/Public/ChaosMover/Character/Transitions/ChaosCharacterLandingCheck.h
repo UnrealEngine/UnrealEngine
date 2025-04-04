@@ -24,7 +24,7 @@ public:
 
 	/** Height at which we consider the character to be on the ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (Units = "cm"))
-	float FloorDistanceTolerance = 0.0f;
+	float FloorDistanceTolerance = 0.5f;
 
 	/** Name of movement mode to transition to when landing on ground */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
