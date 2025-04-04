@@ -39,7 +39,8 @@ public class MetaHumanCoreTechLib : ModuleRules
 			"Json",
 			"ImageCore",
 			"CaptureDataCore",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
+			"simde"
 		});
 
 		if (Target.Type == TargetType.Editor)
@@ -74,7 +75,7 @@ public class MetaHumanCoreTechLib : ModuleRules
 
 		if (Target.Architecture == UnrealArch.X64)
 		{
-			PrivateDefinitions.Add("CARBON_ENABLE_SSE=0");
+			PrivateDefinitions.Add("CARBON_ENABLE_SSE=1");
 			PrivateDefinitions.Add("CARBON_ENABLE_AVX=0"); // CARBON_ENABLE_AVX does not work with Windows clang build
 		}
 
