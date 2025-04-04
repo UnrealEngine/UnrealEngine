@@ -39,6 +39,11 @@ public:
 	virtual bool GenerateStreaming(const FGenerateStreamingParams& InParams, FGenerateStreamingResult& OutResult) override;
 	virtual FArchive& AppendCellGuid(FArchive& InAr) override;
 	//~ End URuntimePartition interface
+
+	uint32 GetCellSize() const
+	{
+		return CellSize;
+	}
 #endif
 
 private:
