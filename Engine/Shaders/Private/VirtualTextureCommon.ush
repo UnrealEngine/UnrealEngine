@@ -21,8 +21,8 @@
 #define LIGHTMAP_VT_ENABLED 0
 #endif
 
-#ifndef WRITE_PENDING_VIRTUALTEXTURE_MIPS
-#define WRITE_PENDING_VIRTUALTEXTURE_MIPS 0
+#ifndef VISUALIZE
+#define VISUALIZE 0
 #endif
 
 /** Struct used to store feedback information in. */
@@ -30,7 +30,7 @@ struct FVirtualTextureFeedbackParams
 {
 	uint RequestId;		// The id of the VT texture sample this pixel will store a request for. Only used when we have more than one sample.
 	uint Request;		// The tile to request for this pixel.
-	uint PendingMips;	// The accumulated pending mip count for this pixel from all samples.
+	uint DebugCounts;	// The accumulated debug counts for this pixel from all samples. Stack count in top bits, pending mips in lower bits.
 };
 
 /** Initializes the FVirtualTextureFeedbackParams for the pixel shader. */
@@ -40,12 +40,10 @@ void InitializeVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Param
 	const uint NumVTSamplesInShader = NUM_VIRTUALTEXTURE_FEEDBACK_REQUESTS + LIGHTMAP_VT_ENABLED;
 	Params.RequestId = View.VirtualTextureFeedbackSampleOffset % NumVTSamplesInShader;
 #endif	
-
+	// Init request with "empty" value.
 	Params.Request = 0xFFFFFFFF;
-
-#if WRITE_PENDING_VIRTUALTEXTURE_MIPS
-	Params.PendingMips = 0;
-#endif
+	// Init debug count with number of feedback samples in top 16 bits.
+	Params.DebugCounts = (NUM_VIRTUALTEXTURE_SAMPLES + LIGHTMAP_VT_ENABLED) << 16;
 }
 
 /** Store feedback info for a VT request in the passed in FVirtualTextureFeedbackParams. */
@@ -56,9 +54,7 @@ void StoreVirtualTextureFeedback(in out FVirtualTextureFeedbackParams Params, ui
 #else
 	Params.Request = Request;	
 #endif
-#if WRITE_PENDING_VIRTUALTEXTURE_MIPS
-	Params.PendingMips = max(Params.PendingMips, PendingMips);
-#endif
+	Params.DebugCounts += PendingMips;
 }
 
 /** This should be called at the end of the pixel shader to write out the gathered VT feedback info to the OutputBuffer. */
@@ -78,13 +74,25 @@ void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, in 
 		{
 			OutputBuffer[WriteOffset] = Params.Request;
 		}
-	}	
+	}
 }
 
-void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer)
+void FinalizeVirtualTextureFeedback(in FVirtualTextureFeedbackParams Params, float4 SvPosition, RWStructuredBuffer<uint> OutputBuffer, bool bEnableDebug = false)
 {
 	const uint4 FeedbackViewParams = uint4(View.VirtualTextureFeedbackMask, View.VirtualTextureFeedbackShift, View.VirtualTextureFeedbackJitterOffset, View.VirtualTextureFeedbackBufferSize);
 	FinalizeVirtualTextureFeedback(Params, FeedbackViewParams, SvPosition, OutputBuffer);
+
+#if VISUALIZE
+	// Write to extended debug buffer if it exists and if we passed in the debug flag.
+	// If the debug flag is only driven by a debug permutation then we could potentially drop VISUALIZE defines in this file because the debug logic should just compile out.
+	// But we keep the defines to keep things clear and explicit.
+	if (bEnableDebug && View.VirtualTextureExtendedDebugBufferSize > 0)
+	{
+		uint IgnoredOldValue;
+		uint WriteOffset = View.VirtualTextureFeedbackBufferSize + (uint)SvPosition.y * (uint)View.ViewSizeAndInvSize.x + (uint)SvPosition.x;
+		InterlockedAdd(OutputBuffer[WriteOffset], Params.DebugCounts, IgnoredOldValue);
+	}
+#endif
 }
 
 /**
@@ -214,7 +222,7 @@ struct VTPageTableResult
 
 uint GetVirtualTexturePendingMips(uint RequestedLevel, uint4 PackedPageTableValue, uint AccumulatedResult)
 {
-#if WRITE_PENDING_VIRTUALTEXTURE_MIPS
+#if VISUALIZE
 	// 0 is an empty value in the PageTableResult.
 	// We must also ignore a value of 1 for this test since it will be in the .w channel for page table textures with less than 4 channels.
 	// So only consider packed page table values > 1.
@@ -225,6 +233,7 @@ uint GetVirtualTexturePendingMips(uint RequestedLevel, uint4 PackedPageTableValu
 		AccumulatedResult = max(MinSampledLevel - RequestedLevel, AccumulatedResult);
 	}
 #endif
+
 	return AccumulatedResult;
 }
 

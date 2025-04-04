@@ -472,12 +472,6 @@ static TAutoConsoleVariable<int32> CVarCrossGPUTransferOption(
 	TEXT(" 2: optimized pull transfer (destination GPU runs copy, with transfers delayed to last view's render); (default)"),
 	ECVF_Default);
 
-static TAutoConsoleVariable<bool> CVarForceDebugMaterials(
-	TEXT("r.ForceDebugMaterials"),
-	0,
-	TEXT("Force the scene to request the use of (slow) debug visualization shader permutations. Used only for testing shader reload logic."),
-	ECVF_RenderThreadSafe);
-
 FOcclusionSubmittedFenceState FSceneRenderer::OcclusionSubmittedFence[FOcclusionQueryHelpers::MaxBufferedOcclusionFrames];
 
 // cleanup OcclusionSubmittedFence to avoid undefined order of destruction that can destroy it after its allocator
@@ -2467,8 +2461,9 @@ bool FViewInfo::RequiresDebugMaterials() const
 {
 	// We can only use debug materials in ODSC environments.
 	static const bool bCanUseDebugMaterials = ShouldCompileODSCOnlyShaders();
-	// todo: Add debug modes that need to use scene material debug materials.
-	return bCanUseDebugMaterials && CVarForceDebugMaterials.GetValueOnAnyThread();
+	// Add other debug modes here as required.
+	return bCanUseDebugMaterials && 
+		(Family != nullptr && Family->EngineShowFlags.VisualizeVirtualTexture);
 }
 
 void FDisplayInternalsData::Setup(UWorld *World)
@@ -6069,7 +6064,9 @@ void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, TArrayView<const FVi
 {
 	const uint32 FeedbackTileSize = Views.Num() > 0 ? Views[0].Family->VirtualTextureFeedbackFactor : 0;
 	const ERHIFeatureLevel::Type FeatureLevel = Views.Num() > 0 ? Views[0].GetFeatureLevel() : GMaxRHIFeatureLevel;
-	VirtualTexture::BeginFeedback(GraphBuilder, SceneTextureExtent, FeedbackTileSize, FeatureLevel);
+	static const bool bCanUseDebugMaterials = ShouldCompileODSCOnlyShaders();
+	const bool bExtendFeedbackForDebug = Views.Num() > 0 ? Views[0].Family->EngineShowFlags.VisualizeVirtualTexture && bCanUseDebugMaterials : false;
+	VirtualTexture::BeginFeedback(GraphBuilder, SceneTextureExtent, FeedbackTileSize, bExtendFeedbackForDebug, FeatureLevel);
 }
 
 static TAutoConsoleVariable<int32> CVarHalfResDepthNoFastClear(

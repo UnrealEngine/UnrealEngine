@@ -39,12 +39,17 @@ class FVirtualTextureFeedbackBufferResource : public FRenderResource
 {
 public:
 	/** Allocates and prepares a new feedback buffer for write access. */
-	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
+	void Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, ERHIFeatureLevel::Type InFeatureLevel);
 	/** Compacts the feedback buffer on the GPU and copies the compacted buffer for readback. */
 	void End(FRDGBuilder& GraphBuilder);
 
+	/** Resolve and return any extended debug information that is currently stored at the end of the feedback buffer. */
+	FRDGBuffer* ResolveExtendedDebugBuffer(FRDGBuilder& GraphBuilder);
+
 	/** Get the size of the feedback buffer from the last call to Begin(). */
 	uint32 GetBufferSize() const;
+	/** Get the added size for the extended debug area of the feedback buffer from the last call to Begin(). */
+	uint32 GetExtendedDebugBufferSize() const;
 	/** Get the UAV of the feedback buffer. */
 	FRHIUnorderedAccessView* GetUAV() const;
 
@@ -55,6 +60,7 @@ public:
 private:
 	bool bIsInBeginEndScope = false;
 	uint32 FeedbackBufferSize = 0;
+	uint32 ExtendedDebugBufferSize = 0;
 	ERHIFeatureLevel::Type FeatureLevel = ERHIFeatureLevel::Num;
 	TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 	FRHIUnorderedAccessView* UAV = nullptr;
@@ -65,16 +71,17 @@ static TGlobalResource<FVirtualTextureFeedbackBufferResource> GVirtualTextureFee
 
 static uint32 GetVirtualTextureCompactedFeedbackBufferSize(uint32 InSourceBufferSize);
 
-void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
+void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uint32 InFeedbackBufferSize, uint32 InExtendedDebugBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	// NOTE: Transitions and allocations are handled manually right now, because the VT feedback UAV is used by
 	// the view uniform buffer, which is not an RDG uniform buffer. If it can be factored out into its own RDG
 	// uniform buffer (or put on the pass uniform buffers), then the resource can be fully converted to RDG.
 
 	FeedbackBufferSize = InFeedbackBufferSize;
+	ExtendedDebugBufferSize = InExtendedDebugBufferSize;
 	FeatureLevel = InFeatureLevel;
 
-	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FeedbackBufferSize));
+	FRDGBufferDesc BufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FeedbackBufferSize + InExtendedDebugBufferSize));
 	BufferDesc.Usage |= BUF_SourceCopy;
 
 	AllocatePooledBuffer(BufferDesc, PooledBuffer, TEXT("VirtualTexture_FeedbackBuffer"));
@@ -83,13 +90,13 @@ void FVirtualTextureFeedbackBufferResource::Begin(FRDGBuilder& GraphBuilder, uin
 	UAV = PooledBuffer->GetOrCreateUAV(GraphBuilder.RHICmdList, UAVDesc);
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureClear"), [UAV = UAV](FRDGAsyncTask, FRHICommandList& RHICmdList)
-		{
-			// Clear virtual texture feedback to default value
-			RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
-			RHICmdList.ClearUAVUint(UAV, FUintVector4(0u, 0u, 0u, 0u));
-			RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVMask));
-			RHICmdList.BeginUAVOverlap(UAV);
-		});
+	{
+		// Clear virtual texture feedback to default value
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+		RHICmdList.ClearUAVUint(UAV, FUintVector4(0u, 0u, 0u, 0u));
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVMask));
+		RHICmdList.BeginUAVOverlap(UAV);
+	});
 
 	bIsInBeginEndScope = true;
 }
@@ -103,10 +110,10 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	bIsInBeginEndScope = false;
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
-		{
-			RHICmdList.EndUAVOverlap(UAV);
-			RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
-		});
+	{
+		RHICmdList.EndUAVOverlap(UAV);
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
+	});
 
 	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
 	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
@@ -232,9 +239,46 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 	SubmitVirtualTextureFeedbackBuffer(GraphBuilder, CompactedFeedbackBuffer, CompactedDesc);
 }
 
+FRDGBuffer* FVirtualTextureFeedbackBufferResource::ResolveExtendedDebugBuffer(FRDGBuilder& GraphBuilder)
+{
+	if (!bIsInBeginEndScope || ExtendedDebugBufferSize == 0)
+	{
+		return nullptr;
+	}
+
+	// Transition for reading.
+	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransitionBeforeExtract"), [UAV = UAV](FRHICommandList& RHICmdList)
+	{
+		RHICmdList.EndUAVOverlap(UAV);
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
+	});
+
+	// Copy the extended debug payload.
+	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
+
+	FRDGBufferDesc DebugBufferCopyDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExtendedDebugBufferSize);
+	FRDGBufferRef DebugBufferCopy = GraphBuilder.CreateBuffer(DebugBufferCopyDesc, TEXT("VirtualTexture.DebugBufferCopy"));
+
+	AddCopyBufferPass(GraphBuilder, DebugBufferCopy, 0, FeedbackBuffer, FeedbackBufferSize * sizeof(uint32), ExtendedDebugBufferSize * sizeof(uint32));
+
+	// Transition feedback to writing in case we have any subsequent feedback passes (that we won't have captured debug info for).
+	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransitionAfterExtract"), [UAV = UAV](FRHICommandList& RHICmdList)
+	{
+		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::SRVCompute, ERHIAccess::UAVMask));
+		RHICmdList.BeginUAVOverlap(UAV);
+	});
+
+	return DebugBufferCopy;
+}
+
 uint32 FVirtualTextureFeedbackBufferResource::GetBufferSize() const
 {
 	return bIsInBeginEndScope ? FeedbackBufferSize : 0;
+}
+
+uint32 FVirtualTextureFeedbackBufferResource::GetExtendedDebugBufferSize() const
+{
+	return bIsInBeginEndScope ? ExtendedDebugBufferSize : 0;
 }
 
 FRHIUnorderedAccessView* FVirtualTextureFeedbackBufferResource::GetUAV() const
@@ -301,6 +345,7 @@ void GetFeedbackShaderParams(int32 InFrameIndex, int32 InVirtualTextureFeedbackT
 {
 	OutParams.BufferUAV = GVirtualTextureFeedbackBufferResource.GetUAV();
 	OutParams.BufferSize = GVirtualTextureFeedbackBufferResource.GetBufferSize();
+	OutParams.ExtendedDebugBufferSize = GVirtualTextureFeedbackBufferResource.GetExtendedDebugBufferSize();
 
 	// Round to nearest power of two to ensure that shader maths is efficient and sampling sequence logic is simple.
 	InVirtualTextureFeedbackTileSize = AlignVirtualTextureFeedbackTileSize(InVirtualTextureFeedbackTileSize);
@@ -327,27 +372,34 @@ void UpdateViewUniformShaderParameters(FFeedbackShaderParams const& InParams, FV
 	ViewUniformShaderParameters.VirtualTextureFeedbackMask = InParams.TileMask;
 	ViewUniformShaderParameters.VirtualTextureFeedbackJitterOffset = InParams.TileJitterOffset;
 	ViewUniformShaderParameters.VirtualTextureFeedbackSampleOffset = InParams.SampleOffset;
+	ViewUniformShaderParameters.VirtualTextureExtendedDebugBufferSize = InParams.ExtendedDebugBufferSize;
 }
 
 void BeginFeedback(FRDGBuilder& GraphBuilder, uint32 InBufferSize, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	const uint32 BufferSize = InBufferSize > 0 ? InBufferSize : GVirtualTextureFeedbackDefaultBufferSize;
 	const ERHIFeatureLevel::Type FeatureLevel = InFeatureLevel < ERHIFeatureLevel::Num ? InFeatureLevel : GMaxRHIFeatureLevel;
-	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, FeatureLevel);
+	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, 0, FeatureLevel);
 }
 
-void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, ERHIFeatureLevel::Type InFeatureLevel)
+void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	const FIntPoint ViewportSize = FIntPoint(FMath::Max(InViewportSize.X, 1), FMath::Max(InViewportSize.Y, 1));
 	const uint32 TileSize = InVirtualTextureFeedbackTileSize > 0 ? InVirtualTextureFeedbackTileSize : VirtualTextureScalability::GetVirtualTextureFeedbackFactor();
 	const uint32 AlignedTileSize = AlignVirtualTextureFeedbackTileSize(TileSize);
 	const uint32 BufferSize = GetVirtualTextureFeedbackBufferSize(ViewportSize, AlignedTileSize);
-	BeginFeedback(GraphBuilder, BufferSize, InFeatureLevel);
+	const uint32 ExtendedDebugBufferSize = bInExtendFeedbackForDebug ? ViewportSize.X * ViewportSize.Y : 0;
+	GVirtualTextureFeedbackBufferResource.Begin(GraphBuilder, BufferSize, ExtendedDebugBufferSize, InFeatureLevel);
 }
 
 void EndFeedback(FRDGBuilder& GraphBuilder)
 {
 	GVirtualTextureFeedbackBufferResource.End(GraphBuilder);
+}
+
+FRDGBuffer* ResolveExtendedDebugBuffer(FRDGBuilder& GraphBuilder)
+{
+	return GVirtualTextureFeedbackBufferResource.ResolveExtendedDebugBuffer(GraphBuilder);
 }
 
 } // namespace VirtualTexture

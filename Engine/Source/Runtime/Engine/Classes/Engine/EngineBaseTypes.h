@@ -1014,7 +1014,7 @@ enum EViewModeIndex : int
 	VMI_VisualizeNanite = 29 UMETA(DisplayName = "Nanite Visualization"),
 
 	/** Compare the required texture resolution to the actual resolution. */
-	VMI_VirtualTexturePendingMips = 30 UMETA(DisplayName = "Virtual Texture Pending Mips"),
+	VMI_VisualizeVirtualTexture = 30 UMETA(DisplayName = "Virtual Texture Visualization"),
 
 	/** Visualize Lumen debug views */
 	VMI_VisualizeLumen = 31 UMETA(DisplayName = "Lumen Visualization"),

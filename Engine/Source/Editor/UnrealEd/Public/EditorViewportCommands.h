@@ -111,8 +111,6 @@ public:
 	TSharedPtr< FUICommandInfo > RequiredTextureResolutionMode;
 	TSharedPtr< FUICommandInfo > RequiredTextureResolutionSingle[TEXSTREAM_MAX_NUM_TEXTURES_PER_MATERIAL];
 
-	TSharedPtr< FUICommandInfo > VirtualTexturePendingMipsMode;
-
 	/** Changes the viewport to stationary light overlap mode */
 	TSharedPtr< FUICommandInfo > StationaryLightOverlapMode;
 
@@ -145,6 +143,9 @@ public:
 
 	/** Changes the viewport to visualize virtual shadow map content */
 	TSharedPtr< FUICommandInfo > VisualizeVirtualShadowMapMode;
+
+	/** Changes the viewport to visualize virtual texture content */
+	TSharedPtr< FUICommandInfo > VisualizeVirtualTextureMode;
 
 	/** Changes the viewport to Skin Cache mode */
 	TSharedPtr< FUICommandInfo > VisualizeGPUSkinCacheMode;

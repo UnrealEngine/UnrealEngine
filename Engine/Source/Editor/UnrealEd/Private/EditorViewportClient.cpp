@@ -67,6 +67,7 @@
 #include "SubstrateVisualizationData.h"
 #include "GroomVisualizationData.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "VT/VirtualTextureVisualizationData.h"
 #include "GPUSkinCacheVisualizationData.h"
 #include "UnrealWidget.h"
 #include "Engine/World.h"
@@ -421,6 +422,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	, CurrentSubstrateVisualizationMode(NAME_None)
 	, CurrentGroomVisualizationMode(NAME_None)
 	, CurrentVirtualShadowMapVisualizationMode(NAME_None)
+	, CurrentVirtualTextureVisualizationMode(NAME_None)
 	, CurrentRayTracingDebugVisualizationMode(NAME_None)
 	, CurrentGPUSkinCacheVisualizationMode(NAME_None)
 	, FramesSinceLastDraw(0)
@@ -2883,6 +2885,23 @@ FText FEditorViewportClient::GetCurrentVirtualShadowMapVisualizationModeDisplayN
 	return GetVirtualShadowMapVisualizationData().GetModeDisplayName(CurrentVirtualShadowMapVisualizationMode);
 }
 
+void FEditorViewportClient::ChangeVirtualTextureVisualizationMode(FName InName)
+{
+	SetViewMode(VMI_VisualizeVirtualTexture);
+	CurrentVirtualTextureVisualizationMode = InName;
+}
+
+bool FEditorViewportClient::IsVirtualTextureVisualizationModeSelected(FName InName) const
+{
+	return IsViewModeEnabled(VMI_VisualizeVirtualTexture) && CurrentVirtualTextureVisualizationMode == InName;
+}
+
+FText FEditorViewportClient::GetCurrentVirtualTextureVisualizationModeDisplayName() const
+{
+	checkf(IsViewModeEnabled(VMI_VisualizeVirtualTexture), TEXT("In order to call GetCurrentVirtualTextureVisualizationMode(), first you must set ViewMode to VMI_VisualizeVirtualTexture."));
+	return GetVirtualTextureVisualizationData().GetModeDisplayName(CurrentVirtualTextureVisualizationMode);
+}
+
 void FEditorViewportClient::ChangeActorColorationVisualizationMode(FName InName)
 {
 	SetViewMode(VMI_VisualizeActorColoration);
@@ -4222,6 +4241,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	View.CurrentSubstrateVisualizationMode = CurrentSubstrateVisualizationMode;
 	View.CurrentGroomVisualizationMode = CurrentGroomVisualizationMode;
 	View.CurrentVirtualShadowMapVisualizationMode = CurrentVirtualShadowMapVisualizationMode;
+	View.CurrentVirtualTextureVisualizationMode = CurrentVirtualTextureVisualizationMode;
 	View.CurrentGPUSkinCacheVisualizationMode = CurrentGPUSkinCacheVisualizationMode;
 	View.CurrentRayTracingDebugVisualizationMode = CurrentRayTracingDebugVisualizationMode;
 

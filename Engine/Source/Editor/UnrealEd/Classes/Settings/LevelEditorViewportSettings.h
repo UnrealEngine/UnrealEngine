@@ -102,6 +102,7 @@ struct FLevelEditorViewportInstanceSettings
 		, SubstrateVisualizationMode()
 		, GroomVisualizationMode()
 		, VirtualShadowMapVisualizationMode()
+		, VirtualTextureVisualizationMode()
 		, RayTracingDebugVisualizationMode()
 		, GPUSkinCacheVisualizationMode()
 		, ExposureSettings()
@@ -164,6 +165,10 @@ struct FLevelEditorViewportInstanceSettings
 	/** The virtual shadow map visualization mode for the viewport. */
 	UPROPERTY(config)
 	FName VirtualShadowMapVisualizationMode;
+
+	/** The virtual texture visualization mode for the viewport. */
+	UPROPERTY(config)
+	FName VirtualTextureVisualizationMode;
 
 	/** The buffer visualization mode for the viewport. */
 	UPROPERTY(config)

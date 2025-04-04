@@ -33,7 +33,6 @@ enum EDebugViewShaderMode
 	DVSM_MaterialTextureScaleAccuracy, // Visualize the accuracy of the material texture scales used for texture streaming.
 	DVSM_OutputMaterialTextureScales,  // Outputs the material texture scales.
 	DVSM_RequiredTextureResolution, // Visualize the accuracy of the streamed texture resolution.
-	DVSM_VirtualTexturePendingMips,	// Visualize the pending virtual texture mips.
 	DVSM_LODColoration,				// Visualize primitive LOD .
 	DVSM_VisualizeGPUSkinCache,		// Visualize various properties of Skin Cache.
 	DVSM_LWCComplexity,				// Visualize usage of LWC functions in materials.

@@ -1364,6 +1364,10 @@ FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport)
 		{
 			Label = ViewportClient->GetCurrentVirtualShadowMapVisualizationModeDisplayName();
 		}
+		else if (ViewMode == VMI_VisualizeVirtualTexture)
+		{
+			Label = ViewportClient->GetCurrentVirtualTextureVisualizationModeDisplayName();
+		}
 		else if (ViewMode == VMI_VisualizeActorColoration)
 		{
 			Label = ViewportClient->GetCurrentActorColorationVisualizationModeDisplayName();
@@ -1811,44 +1815,6 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				EUserInterfaceActionType::RadioButton,
 				/* bInOpenSubMenuOnClick = */ false,
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGPUSkinCacheMode")
-			);
-		}
-
-		if (UseVirtualTexturing(GMaxRHIShaderPlatform))
-		{
-			struct Local
-			{
-				static void BuildVirtualTextureMenu(UToolMenu* Menu, IsViewModeSupportedDelegate IsViewModeSupported)
-				{
-					FToolMenuSection& Section = Menu->AddSection("VirtualTextureVisualizationSection", LOCTEXT("VirtualTexture_VisualizationSection", "Virtual Texture Visualization"));
-
-					UE::UnrealEd::Private::ViewModesSubmenu::AddModeIfSupported(
-						IsViewModeSupported, Section, FEditorViewportCommands::Get().VirtualTexturePendingMipsMode, VMI_VirtualTexturePendingMips
-					);
-				}
-			};
-
-			Section.AddSubMenu(
-				"VirtualTextureSubMenu",
-				LOCTEXT("VirtualTexture_SubMenu", "Virtual Texture"),
-				LOCTEXT("VirtualTexure_ToolTip", "Select virtual texture visualization view modes"),
-				FNewToolMenuDelegate::CreateStatic(&Local::BuildVirtualTextureMenu, IsViewModeSupported),
-				FUIAction(
-					FExecuteAction(),
-					FCanExecuteAction(),
-					FIsActionChecked::CreateLambda(
-						[WeakViewport = EditorViewport.ToWeakPtr()]()
-						{
-							const TSharedRef<SEditorViewport> ViewportRef = WeakViewport.Pin().ToSharedRef();
-							const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportRef->GetViewportClient();
-							check(ViewportClient.IsValid());
-							return ViewportClient->IsViewModeEnabled(VMI_VirtualTexturePendingMips);
-						}
-					)
-				),
-				EUserInterfaceActionType::RadioButton,
-				false,
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeVirtualTextureMode")
 			);
 		}
 	}

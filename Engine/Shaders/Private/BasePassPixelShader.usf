@@ -2382,7 +2382,8 @@ void FPixelShaderInOut_MainPS(
 		FinalizeVirtualTextureFeedback(
 			MaterialParameters.VirtualTextureFeedback,
 			MaterialParameters.SvPosition,
-			View.VTFeedbackBuffer
+			View.VTFeedbackBuffer,
+			VISUALIZE
 		);
 	}
 #endif

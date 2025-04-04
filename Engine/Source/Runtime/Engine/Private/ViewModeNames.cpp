@@ -168,9 +168,9 @@ TArray<FText> FillViewModeDisplayNames()
 			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeNanite", "Nanite Visualization"));
 		}
 
-		else if (ViewModeIndex == VMI_VirtualTexturePendingMips)
+		else if (ViewModeIndex == VMI_VisualizeVirtualTexture)
 		{
-			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VirtualTexturePendingMips", "Pending Mips"));
+			ViewModeDisplayNames.Emplace(LOCTEXT("UViewModeUtils_VMI_VisualizeVirtualTexture", "Virtual Texture Visualization"));
 		}
 
 		else if (ViewModeIndex == VMI_VisualizeLumen)
@@ -330,7 +330,7 @@ FName GetViewModeIconName(const EViewModeIndex InViewMode)
 	case VMI_VisualizeNanite:
 		Icon = VisualizeNaniteIcon;
 		break;
-	case VMI_VirtualTexturePendingMips:
+	case VMI_VisualizeVirtualTexture:
 		Icon = VisualizeVirtualTextureIcon;
 		break;
 	case VMI_VisualizeLumen:

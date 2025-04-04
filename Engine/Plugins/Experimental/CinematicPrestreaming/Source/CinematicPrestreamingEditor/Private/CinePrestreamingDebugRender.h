@@ -21,8 +21,8 @@ public:
 	virtual void GetViewShowFlags(FEngineShowFlags& OutShowFlag, EViewModeIndex& OutViewModeIndex) const override
 	{
 		OutShowFlag = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
-		OutShowFlag.SetVirtualTexturePendingMips(true);
-		OutViewModeIndex = EViewModeIndex::VMI_VirtualTexturePendingMips;
+		OutShowFlag.SetVisualizeVirtualTexture(true);
+		OutViewModeIndex = EViewModeIndex::VMI_VisualizeVirtualTexture;
 	}
 	virtual int32 GetOutputFileSortingOrder() const override { return 2; }
 };

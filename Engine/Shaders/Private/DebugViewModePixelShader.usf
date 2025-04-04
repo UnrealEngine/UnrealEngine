@@ -78,7 +78,6 @@ struct FTexCoordScalesParams
 	float4 ScalesPerIndex;
 
 	float RequiredResolution;
-	int VTMissingMipCount;
 };
 
 MaterialFloat StoreTexCoordScale(in out FTexCoordScalesParams Params, float2 UV, int TextureReferenceIndex)
@@ -214,7 +213,6 @@ float4 VisualizeMaterialTexCoordScales(in FDebugPSIn DebugInputs, in bool bIsFro
 	Params.MaxScale = 0;
 	Params.ScalesPerIndex = INITIAL_GPU_SCALE;
 	Params.RequiredResolution = 0;
-	Params.VTMissingMipCount = -1;
 
 	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(DebugInputs, DebugInputs.SvPosition);
 
@@ -367,7 +365,6 @@ float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIs
 
 	MaterialParameters.TexCoordScalesParams.RequiredResolution = 0;
 	MaterialParameters.TexCoordScalesParams.TexSample = 0;
-	MaterialParameters.TexCoordScalesParams.VTMissingMipCount = -1;
 
 	half3 BaseColor;
 	{
@@ -407,18 +404,6 @@ float4 VisualizeRequiredTextureResolution(in FDebugPSIn DebugInputs, in bool bIs
 			Result = AccuracyColorLookup(Accuracy);
 			Result *= MaterialParameters.TexCoordScalesParams.TexSample;
 		}
-	}
-	else if (VisualizeMode == DVSM_VirtualTexturePendingMips)
-	{
-#if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
-		uint PendingMips = MaterialParameters.VirtualTextureFeedback.PendingMips;
-		if (PendingMips > 0)
-		{
-			int ColorIndex = PendingMips > 1 ? 0 : 1;
-			Result = DebugViewModeStruct.AccuracyColors[ColorIndex].rgb;
-			Result *= 0.5f;
-		}
-#endif
 	}
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
@@ -553,8 +538,7 @@ void Main(
 	{
 		VisualizeColor = VisualizeMaterialTexCoordScales(DebugInputs, bIsFrontFace);
 	}
-	else if (VisualizeMode == DVSM_RequiredTextureResolution ||
-			 VisualizeMode == DVSM_VirtualTexturePendingMips)
+	else if (VisualizeMode == DVSM_RequiredTextureResolution)
 	{
 		VisualizeColor = VisualizeRequiredTextureResolution(DebugInputs, bIsFrontFace);
 	}

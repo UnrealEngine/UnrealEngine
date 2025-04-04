@@ -1445,6 +1445,26 @@ public:
 	UNREALED_API FText GetCurrentVirtualShadowMapVisualizationModeDisplayName() const;
 
 	/**
+	* Changes the virtual texture visualization mode for this viewport.
+	*
+	* @param InName	The ID of the required visualization mode
+	*/
+	UNREALED_API void ChangeVirtualTextureVisualizationMode(FName InName);
+
+	/**
+	* Checks if a virtual texture visualization mode is selected.
+	*
+	* @param InName	The ID of the required visualization mode
+	* @return	true if the supplied virtual texture visualization mode is checked
+	*/
+	UNREALED_API bool IsVirtualTextureVisualizationModeSelected(FName InName) const;
+	
+	/**
+	* Returns the FText display name associated with CurrentVirtualTextureVisualizationMode.
+	*/
+	UNREALED_API FText GetCurrentVirtualTextureVisualizationModeDisplayName() const;
+
+	/**
 	* Changes the actor coloration visualization mode for this viewport.
 	*
 	* @param InName	The ID of the required visualization mode
@@ -1825,6 +1845,7 @@ public:
 	FName CurrentSubstrateVisualizationMode;
 	FName CurrentGroomVisualizationMode;
 	FName CurrentVirtualShadowMapVisualizationMode;
+	FName CurrentVirtualTextureVisualizationMode;
 
 	FName CurrentRayTracingDebugVisualizationMode;
 	FName CurrentGPUSkinCacheVisualizationMode;

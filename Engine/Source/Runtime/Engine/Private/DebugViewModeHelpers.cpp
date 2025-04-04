@@ -46,8 +46,6 @@ const TCHAR* DebugViewShaderModeToString(EDebugViewShaderMode InShaderMode)
 		return TEXT("DVSM_OutputMaterialTextureScales");
 	case DVSM_RequiredTextureResolution:
 		return TEXT("DVSM_RequiredTextureResolution");
-	case DVSM_VirtualTexturePendingMips:
-		return TEXT("DVSM_VirtualTexturePendingMips");
 	case DVSM_LODColoration:
 		return TEXT("DVSM_LODColoration");
 	case DVSM_VisualizeGPUSkinCache:
@@ -72,8 +70,7 @@ bool IsDebugViewShaderModeODSCOnly()
 bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform Platform)
 {
 	// Quad modes don't compile/work on Metal or Playstation. 
-	// Needs further testing for other platforms.
-	const bool bSupportQuadComplexityModes = !IsMobilePlatform(Platform) && 
+	const bool bSupportQuadComplexityModes =
 		!FDataDrivenShaderPlatformInfo::GetIsLanguageSony(Platform) && 
 		!FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform);
 	
@@ -81,7 +78,6 @@ bool SupportDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform
 	{
 	case DVSM_LODColoration:
 	case DVSM_VisualizeGPUSkinCache:
-	case DVSM_VirtualTexturePendingMips:
 		return true;
 
 	case DVSM_QuadComplexity:

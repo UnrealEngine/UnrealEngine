@@ -34,6 +34,7 @@
 #include "PostProcess/PostProcessHMD.h"
 #include "PostProcess/AlphaInvert.h"
 #include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "PostProcess/PostProcessVisualizeVirtualTexture.h"
 #if UE_ENABLE_DEBUG_DRAWING
 	#include "PostProcess/PostProcessCompositeDebugPrimitives.h"
 #endif
@@ -78,6 +79,8 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "CustomRenderPassSceneCapture.h"
 #include "GPUSkinCache.h"
+#include "VT/VirtualTextureFeedbackResource.h"
+#include "VT/VirtualTextureVisualizationData.h"
 
 bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -417,6 +420,7 @@ void AddPostProcessingPasses(
 
 	FVisualizeTemporalUpscalerInputs VisualizeTemporalUpscalerInputs;
 
+	const bool bViewDebugMaterialsEnabled = View.RequiresDebugMaterials();
 	const FEngineShowFlags& EngineShowFlags = View.Family->EngineShowFlags;
 	const bool bVisualizeHDR = EngineShowFlags.VisualizeHDR;
 	const bool bViewFamilyOutputInHDR = View.Family->RenderTarget->GetSceneHDREnabled();
@@ -455,6 +459,7 @@ void AddPostProcessingPasses(
 		SelectionOutline,
 		EditorPrimitive,
 		VisualizeVirtualShadowMaps_PostEditorPrimitives,
+		VisualizeVirtualTexture,
 		VisualizeShadingModels,
 		VisualizeGBufferHints,
 		VisualizeSubsurface,
@@ -513,6 +518,7 @@ void AddPostProcessingPasses(
 		TEXT("SelectionOutline"),
 		TEXT("EditorPrimitive"),
 		TEXT("VisualizeVirtualShadowMaps_PostEditorPrimitives"),
+		TEXT("VisualizeVirtualTexture"),
 		TEXT("VisualizeShadingModels"),
 		TEXT("VisualizeGBufferHints"),
 		TEXT("VisualizeSubsurface"),
@@ -572,6 +578,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeVirtualShadowMaps_PostEditorPrimitives, false);
 #endif
 
+	PassSequence.SetEnabled(EPass::VisualizeVirtualTexture, EngineShowFlags.VisualizeVirtualTexture && bViewDebugMaterialsEnabled);
 	PassSequence.SetEnabled(EPass::VisualizeShadingModels, EngineShowFlags.VisualizeShadingModels);
 	PassSequence.SetEnabled(EPass::VisualizeGBufferHints, EngineShowFlags.GBufferHints);
 	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS);
@@ -1724,6 +1731,20 @@ void AddPostProcessingPasses(
 		SceneColor = VirtualShadowMapArray->AddVisualizePass(GraphBuilder, View, ViewIndex, EVSMVisualizationPostPass::PostEditorPrimitives, SceneColor, OverrideOutput);
 	}
 
+	if (PassSequence.IsEnabled(EPass::VisualizeVirtualTexture))
+	{
+		if (FRDGBuffer* DebugBuffer = VirtualTexture::ResolveExtendedDebugBuffer(GraphBuilder))
+		{
+			FVisualizeVirtualTextureInputs PassInputs;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeVirtualTexture, PassInputs.OverrideOutput);
+			PassInputs.SceneColor = SceneColor;
+			PassInputs.DebugBuffer = DebugBuffer;
+			PassInputs.ModeName = GetVirtualTextureVisualizationData().GetActiveMode(View);
+			PassInputs.Colors = GEngine->ShaderComplexityColors;
+
+			SceneColor = AddVisualizeVirtualTexturePass(GraphBuilder, View, PassInputs);
+		}
+	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeShadingModels))
 	{
@@ -2186,7 +2207,6 @@ void AddDebugViewPostProcessingPasses(FRDGBuilder& GraphBuilder, const FViewInfo
 		case DVSM_MeshUVDensityAccuracy:
 		case DVSM_MaterialTextureScaleAccuracy:
 		case DVSM_RequiredTextureResolution:
-		case DVSM_VirtualTexturePendingMips:
 		{
 			FStreamingAccuracyLegendInputs PassInputs;
 			PassInputs.OverrideOutput = OverrideOutput;

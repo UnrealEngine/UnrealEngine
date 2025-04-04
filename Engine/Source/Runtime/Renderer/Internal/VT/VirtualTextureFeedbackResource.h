@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RHI.h"
 
+class FRDGBuffer;
 class FRDGBuilder;
 class FViewUniformShaderParameters;
 
@@ -19,6 +20,7 @@ namespace VirtualTexture
 		uint32 TileMask = 0;
 		uint32 TileJitterOffset = 0;
 		uint32 SampleOffset = 0;
+		uint32 ExtendedDebugBufferSize = 0;
 	};
 
 	/** 
@@ -31,9 +33,10 @@ namespace VirtualTexture
 	/** 
 	 * Begin a virtual texture feedback scope. 
 	 * InViewportSize and InVirtualTextureFeedbackTileSize are used to calculate the feedback buffer size. 
+	 * If bInExtendFeedbackForDebug is true we will allocate room at the end of the feedback buffer to capture extra debug info.
 	 * Note that there is only one global feedback buffer alive at any time and its buffer size is later used internally by GetFeedbackShaderParams().
 	 */
-	void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, ERHIFeatureLevel::Type InFeatureLevel);
+	void BeginFeedback(FRDGBuilder& GraphBuilder, FIntPoint InViewportSize, uint32 InVirtualTextureFeedbackTileSize, bool bInExtendFeedbackForDebug, ERHIFeatureLevel::Type InFeatureLevel);
 
 	/** End a virtual texture feedback scope. */
 	RENDERER_API void EndFeedback(FRDGBuilder& GraphBuilder);
@@ -53,4 +56,10 @@ namespace VirtualTexture
 	
 	/** Helper to copy the virtual texture feedback shader parameters into the view parameters to be bound in the view uniform buffer. */
 	RENDERER_API void UpdateViewUniformShaderParameters(FFeedbackShaderParams const& InParams, FViewUniformShaderParameters& ViewUniformShaderParameters);
+
+	/** 
+	 * This resolves any extended debug information that is currently stored at the end of the feedback buffer and returns a buffer that contains it.
+	 * This is only valid within a BeginFeedback()/EndFeedback() scope.
+	 */
+	FRDGBuffer* ResolveExtendedDebugBuffer(FRDGBuilder& GraphBuilder);
 }
