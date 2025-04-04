@@ -56,7 +56,7 @@ private:
 	bool PerformFirstPassFilter(TArray<FAssetData>& OutAssetDataArray) const;
 	void ApplyFirstPassFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	bool BuildFirstPassFilter(FARFilter& InOutFilter) const;
-	bool BuildCollectionFilter(FARFilter& InOutFilter) const;
+	bool BuildCollectionFilter(FARFilter& InOutFilter, const TArray<FString>& Collections) const;
 	bool BuildPackagePathsFilter(FARFilter& InOutFilter) const;
 	bool BuildExcludeDerivedClassesFilter(FARFilter& InOutFilter) const;
 	bool PerformExcludeExactClassesFilter(TArray<FAssetData>& InOutAssetDataArray) const;
@@ -65,7 +65,7 @@ private:
 	void FilterAssetsBasedOnIncludeExcludePaths(TArray<FAssetData>& InOutAssetDataArray) const;
 	
 	bool DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray);
-	void RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, TSet<FName>& OutPartitionedWorldPackageNames) const;
+	void RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutPartitionedWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
 
 	TSet<FName> GetPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray) const;
 	void PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather);
@@ -110,6 +110,7 @@ private:
 	TArray<FString> ModulesToPreload;
 	TArray<FString> IncludePathFilters;
 	TArray<FString> CollectionFilters;
+	TArray<FString> WorldCollectionFilters;
 	TArray<FString> ExcludePathFilters;
 	TArray<FString> PackageFileNameFilters;
 	TArray<FString> ExcludeClassNames;

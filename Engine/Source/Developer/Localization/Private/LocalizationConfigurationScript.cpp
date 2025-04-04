@@ -389,6 +389,11 @@ namespace LocalizationConfigurationScript
 				ConfigSection.Add( TEXT("CollectionFilters"), CollectionName.ToString() );
 			}
 
+			for (const auto& CollectionName : Target->Settings.GatherFromPackages.WorldCollections)
+			{
+				ConfigSection.Add( TEXT("WorldCollectionFilters"), CollectionName.ToString() );
+			}
+
 			// Class filters
 			for (const FSoftClassPath& ExcludeClass : Target->Settings.GatherFromPackages.ExcludeClasses)
 			{

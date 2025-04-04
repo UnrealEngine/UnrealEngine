@@ -188,6 +188,13 @@ struct FGatherTextFromPackagesConfiguration
 	UPROPERTY(config, EditAnywhere, Category = "Filter")
 	TArray<FName> Collections;
 
+	/*
+	 * Worlds (including their associated external actors) in these collections may be processed for gathering. The collections may contain more than just worlds, and will be filtered internally.
+	 * @note This is typically not needed unless setting up modular localization targets that have to gather external actors separately from their world (eg, when using External Data Layers).
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Filter", AdvancedDisplay)
+	TArray<FName> WorldCollections;
+
 	/* Classes that should be excluded from gathering. */
 	UPROPERTY(config, EditAnywhere, Category = "Filter", meta=(MetaClass="/Script/CoreUObject.Object", AllowAbstract="True"))
 	TArray<FSoftClassPath> ExcludeClasses;
