@@ -97,7 +97,7 @@ enum ESaveFlags
 //	SAVE_Unused						= 0x00000200,
 //	SAVE_Unused						= 0x00000400,
 //	SAVE_Unused						= 0x00000800,
-	SAVE_CompareLinker				= 0x00001000,	///< Return the linker save to compare against another
+	SAVE_CompareLinker UE_DEPRECATED(5.6, "Comparing Linkers is no longer used. Contact Epic if you need this functionality.") = 0x00001000,
 	SAVE_BulkDataByReference		= 0x00002000,	///< When saving to a different file than the package's LoadedPath, point bulkdata in the new file to be loaded from the original file.
 	SAVE_Unversioned_Properties		= 0x00004000,	///< Properties are saved without property name information, and are saved/loaded in the order of the current binary.
 													///This is only reasonable to use with full cooked builds for distribution, or with a domain that selects the payload matching a given version externally.

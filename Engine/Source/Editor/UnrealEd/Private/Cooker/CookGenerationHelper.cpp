@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookWorkerServer.h"
@@ -2747,7 +2748,7 @@ void FCookGenerationInfo::IterativeCookValidateOrClear(FGenerationHelper& Genera
 			COOK_STAT(++DetailedCookStats::NumPackagesIterativelySkipped);
 		}
 		// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-		UE::SavePackageUtilities::EDLCookInfoAddIterativelySkippedPackage(PackageData->GetPackageName());
+		FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(PackageData->GetPackageName());
 	}
 	else
 	{

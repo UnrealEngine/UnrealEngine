@@ -221,8 +221,7 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 	}
 
 	ESavePackageResult FinalResult = IsStubRequested() ? ESavePackageResult::GenerateStub : ESavePackageResult::Success;
-	FSavePackageResultStruct ResultData(FinalResult, TotalPackageSizeUncompressed,
-		SerializedPackageFlags, IsCompareLinker() ? MoveTemp(GetHarvestedRealm().Linker) : nullptr);
+	FSavePackageResultStruct ResultData(FinalResult, TotalPackageSizeUncompressed, SerializedPackageFlags);
 
 	ResultData.SavedAssets = MoveTemp(SavedAssets);
 	UClass* PackageClass = UPackage::StaticClass();
@@ -235,6 +234,9 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 	}
 	TSet<FName>& SoftPackageReferenceList = GetSoftPackageReferenceList();
 	ResultData.SoftPackageReferences = SoftPackageReferenceList.Array();
+	const TSet<FName>& UntrackedPackageReferenceList = GetUntrackedSoftPackageReferenceList();
+	ResultData.UntrackedSoftPackageReferences = UntrackedPackageReferenceList.Array();
+
 #if WITH_EDITOR
 	for (const FSoftObjectPath& RuntimeDependency : ObjectSaveContext.CookRuntimeDependencies)
 	{
@@ -245,11 +247,32 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 		}
 	}
 	ResultData.BuildResultDependencies = MoveTemp(ObjectSaveContext.BuildResultDependencies);
+
+	if (IsCooking())
+	{
+		// Add the imports, exports, and PreloadDependencies for the CookImportsChecker
+
+		// the package isn't actually in the export map, but that is ok, we add it as export anyway for error checking
+		ResultData.Exports.Reserve(GetExports().Num() + 1);
+		ResultData.Exports.Add(GetPackage());
+		for (const FTaggedExport& ExportData : GetExports())
+		{
+			UObject* Export = ExportData.Obj.Get();
+			check(Export);
+			ResultData.Exports.Add(Export);
+		}
+
+		ResultData.Imports.Reserve(GetImports().Num());
+		for (TObjectPtr<UObject> ImportPtr : GetImports())
+		{
+			UObject* Import = ImportPtr.Get();
+			check(Import);
+			ResultData.Imports.Add(Import);
+		}
+
+		ResultData.PreloadDependencies = MoveTemp(GetPreloadDependencies());
+	}
 #endif
-
-	const TSet<FName>& UntrackedPackageReferenceList = GetUntrackedSoftPackageReferenceList();
-	ResultData.UntrackedSoftPackageReferences = UntrackedPackageReferenceList.Array();
-
 	return ResultData;
 }
 

@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookProfiling.h"
 #include "CookerSettings.h"
 #include "Editor.h"
@@ -604,7 +605,7 @@ void UCookCommandlet::RunCookByTheBookCook(UCookOnTheFlyServer* CookOnTheFlyServ
 	if (bShouldVerifyEDLCookInfo)
 	{
 		bool bFullReferencesExpected = !(CookOptions & ECookByTheBookOptions::SkipHardReferences);
-		UE::SavePackageUtilities::VerifyEDLCookInfo([](UE::FLogRecord&& Record)
+		FEDLCookChecker::Verify([](UE::FLogRecord&& Record)
 			{
 #if !NO_LOGGING
 				Record.SetCategory(LogCook.GetCategoryName());

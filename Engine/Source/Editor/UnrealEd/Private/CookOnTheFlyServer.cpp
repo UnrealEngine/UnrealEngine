@@ -26,6 +26,7 @@
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPackagePreloader.h"
@@ -5570,7 +5571,6 @@ public:
 	{
 		None,
 		DiffOnly,
-		LinkerDiff,
 		IterativeValidate,
 		IterativeValidatePhase1,
 		IterativeValidatePhase2,
@@ -5600,9 +5600,6 @@ public:
 			CookedPackageWriter = new FDiffPackageWriter(TUniquePtr<ICookedPackageWriter>(CookedPackageWriter),
 				InDeterminismManager);
 			break;
-		case EDiffMode::LinkerDiff:
-			CookedPackageWriter = new FLinkerDiffPackageWriter(TUniquePtr<ICookedPackageWriter>(CookedPackageWriter));
-			break;
 		case EDiffMode::IterativeValidate:
 			CookedPackageWriter = new FIterativeValidatePackageWriter(COTFS,
 				TUniquePtr<ICookedPackageWriter>(CookedPackageWriter), FIterativeValidatePackageWriter::EPhase::AllInOnePhase,
@@ -5630,7 +5627,6 @@ public:
 		{
 		case EDiffMode::None: return false;
 		case EDiffMode::DiffOnly: return true;
-		case EDiffMode::LinkerDiff: return false;
 		case EDiffMode::IterativeValidate: return true;
 		case EDiffMode::IterativeValidatePhase1: return true;
 		case EDiffMode::IterativeValidatePhase2: return true;
@@ -5653,20 +5649,14 @@ public:
 		{
 			if (DiffMode != EDiffMode::None)
 			{
-				UE_LOG(LogCook, Fatal, TEXT("-DiffOnly, -LinkerDiff, and -IterativeValidate* are mutually exclusive."));
+				UE_LOG(LogCook, Fatal, TEXT("-DiffOnly, and -IterativeValidate* are mutually exclusive."));
 			}
 		};
 
-		bool bValue;
 		if (FParse::Param(CommandLine, TEXT("DIFFONLY")))
 		{
 			EnsureMutualExclusion();
 			DiffMode = EDiffMode::DiffOnly;
-		}
-		if (FParse::Bool(CommandLine, TEXT("-LINKERDIFF="), bValue) && bValue)
-		{
-			EnsureMutualExclusion();
-			DiffMode = EDiffMode::LinkerDiff;
 		}
 		if (FParse::Param(CommandLine, TEXT("IterativeValidate")))
 		{
@@ -7696,7 +7686,7 @@ void UCookOnTheFlyServer::PopulateCookedPackages(TArrayView<const ITargetPlatfor
 							COOK_STAT(++DetailedCookStats::NumPackagesIterativelySkipped);
 						}
 						// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-						UE::SavePackageUtilities::EDLCookInfoAddIterativelySkippedPackage(PackageName);
+						FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(PackageName);
 					}
 					else
 					{
@@ -11824,7 +11814,9 @@ void FEDLMPCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Co
 {
 	FCbWriter Writer;
 	bool bHasData;
-	UE::SavePackageUtilities::EDLCookInfoMoveToCompactBinaryAndClear(Writer, bHasData, Context.GetPackageName());
+
+	// For simplicity, instead of sending only information related to the given Package, we send all data.
+	FEDLCookChecker::MoveToCompactBinaryAndClear(Writer, bHasData);
 	if (bHasData)
 	{
 		Context.AddMessage(Writer.Save().AsObject());
@@ -11833,7 +11825,7 @@ void FEDLMPCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Co
 
 void FEDLMPCollector::ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message)
 {
-	UE::SavePackageUtilities::EDLCookInfoAppendFromCompactBinary(Message.AsFieldView());
+	FEDLCookChecker::AppendFromCompactBinary(Message.AsFieldView());
 }
 
 }
@@ -11849,7 +11841,7 @@ void UCookOnTheFlyServer::BeginCookEDLCookInfo(FBeginCookContext& BeginContext)
 	{
 		return;
 	}
-	UE::SavePackageUtilities::StartSavingEDLCookInfoForVerification();
+	FEDLCookChecker::StartSavingEDLCookInfoForVerification();
 	if (CookDirector)
 	{
 		CookDirector->Register(new UE::Cook::FEDLMPCollector());

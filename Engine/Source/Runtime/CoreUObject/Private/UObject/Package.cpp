@@ -85,7 +85,7 @@ UPackage::FOnPackageDirtyStateChanged UPackage::PackageDirtyStateChangedEvent;
  */
 UPackage::FOnPackageMarkedDirty UPackage::PackageMarkedDirtyEvent;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecated CookedHash member
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Silence deprecation warnings for deprecated CookedHash and LinkerSave members
 FSavePackageResultStruct::FSavePackageResultStruct()
 	: Result(ESavePackageResult::Error), TotalFileSize(0), SerializedPackageFlags(0)
 {
@@ -99,10 +99,15 @@ FSavePackageResultStruct::FSavePackageResultStruct(ESavePackageResult InResult, 
 {
 }
 FSavePackageResultStruct::FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
-	uint32 InSerializedPackageFlags, TPimplPtr<FLinkerSave> Linker)
-	: Result(InResult), TotalFileSize(InTotalFileSize), SerializedPackageFlags(InSerializedPackageFlags),
-	LinkerSave(MoveTemp(Linker))
+	uint32 InSerializedPackageFlags)
+	: Result(InResult), TotalFileSize(InTotalFileSize), SerializedPackageFlags(InSerializedPackageFlags)
 {
+}
+FSavePackageResultStruct::FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
+	uint32 InSerializedPackageFlags, TPimplPtr<FLinkerSave> Linker)
+	: Result(InResult), TotalFileSize(InTotalFileSize), SerializedPackageFlags(InSerializedPackageFlags)
+{
+	Linker.Reset();
 }
 FSavePackageResultStruct::FSavePackageResultStruct(FSavePackageResultStruct&& Other) = default;
 FSavePackageResultStruct& FSavePackageResultStruct::operator=(FSavePackageResultStruct&& Other) = default;

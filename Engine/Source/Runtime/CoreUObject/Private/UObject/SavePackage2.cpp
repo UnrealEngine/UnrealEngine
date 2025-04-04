@@ -754,19 +754,6 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	}
 #endif
 
-	if (SaveContext.IsCooking())
-	{
-		// Add the exports for the cook checker
-		if (FEDLCookCheckerThreadState* EDLCookChecker = SaveContext.GetEDLCookChecker())
-		{
-			// the package isn't actually in the export map, but that is ok, we add it as export anyway for error checking
-			EDLCookChecker->AddExport(SaveContext.GetPackage());
-			for (const FTaggedExport& Export : SaveContext.GetExports())
-			{
-				EDLCookChecker->AddExport(Export.Obj);
-			}
-		}
-	}
 	return ReturnSuccessOrCancel();
 }
 
@@ -1066,21 +1053,6 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// Cooking checks
-	// Currently do not use the edl checker for the optional context
-	if (SaveContext.IsCooking() && SaveContext.GetCurrentHarvestingRealm() != ESaveRealm::Optional)
-	{
-		// Now that imports are validated add them to the cook checker if available
-		if (FEDLCookCheckerThreadState* EDLCookChecker = SaveContext.GetEDLCookChecker())
-		{
-			for (UObject* Import : SaveContext.GetImports())
-			{
-				check(Import);
-				EDLCookChecker->AddImport(Import, Package);
-			}
-		}
-	}
 
 	return ReturnSuccessOrCancel();
 }
@@ -1665,6 +1637,8 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot, FSaveContext& SaveContext)
 {
 	FLinkerSave* Linker = SaveContext.GetLinker();
+	TArray<UE::SavePackageUtilities::FPreloadDependency>& PreloadDependencies = SaveContext.GetPreloadDependencies();
+
 	auto IncludeObjectAsDependency = [Linker, &SaveContext](int32 CallSite, TSet<FPackageIndex>& AddTo, TObjectPtr<UObject> ToTest, UObject* ForObj, bool bMandatory, bool bOnlyIfInLinkerTable)
 	{
 		// Skip transient, editor only, and excluded client/server objects
@@ -1911,9 +1885,7 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				IncludeIndexAsDependency(CreateBeforeCreateDependencies, Export.OuterIndex);
 				IncludeIndexAsDependency(CreateBeforeCreateDependencies, Export.SuperIndex);
 			}
-			// Currently do not validate the optional context with the edl checker
-			FEDLCookCheckerThreadState* EDLCookChecker = SaveContext.GetCurrentHarvestingRealm() != ESaveRealm::Optional ? SaveContext.GetEDLCookChecker() : nullptr;
-			auto AddArcForDepChecking = [&Linker, &Export, EDLCookChecker](bool bExportIsSerialize, FPackageIndex Dep, bool bDepIsSerialize)
+			auto AddArcForDepChecking = [&Linker, &Export, &PreloadDependencies](bool bExportIsSerialize, FPackageIndex Dep, bool bDepIsSerialize)
 			{
 				check(Export.Object);
 				check(!Dep.IsNull());
@@ -1948,10 +1920,12 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 				}
 
 				Linker->DepListForErrorChecking.Add(Dep);
-				if (EDLCookChecker && DepObject)
-				{
-					EDLCookChecker->AddArc(DepObject, bDepIsSerialize, Export.Object, bExportIsSerialize);
-				}
+				PreloadDependencies.Add({
+					.SourceObject = Export.Object,
+					.TargetObject = DepObject,
+					.bSourceIsSerialize = bExportIsSerialize,
+					.bTargetIsSerialize = bDepIsSerialize
+					});
 			};
 
 			for (FPackageIndex Index : SerializationBeforeSerializationDependencies)
@@ -3634,8 +3608,6 @@ ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContext, ESaveRealm Har
  */
 ESavePackageResult InnerSave(FSaveContext& SaveContext)
 {
-	SaveContext.SetEDLCookChecker(&FEDLCookCheckerThreadState::Get());
-
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 3;
 	FScopedSlowTask SlowTask(TotalSaveSteps, FText(), SaveContext.IsUsingSlowTask());

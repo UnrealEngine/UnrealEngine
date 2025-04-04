@@ -11,6 +11,7 @@
 #include "Async/Async.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfiling.h"
@@ -2203,7 +2204,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 						*PackageData->GetInstigator(EReachability::Runtime).ToString());
 				}
 				// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-				UE::SavePackageUtilities::EDLCookInfoAddIterativelySkippedPackage(PackageName);
+				FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(PackageName);
 			}
 			else
 			{

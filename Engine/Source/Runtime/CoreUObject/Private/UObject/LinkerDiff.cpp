@@ -11,12 +11,14 @@
 #include "UObject/Package.h"
 #include "Internationalization/GatherableTextData.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 FLinkerDiff FLinkerDiff::CompareLinkers(FLinker* LHSLinker, FLinker* RHSLinker)
 {
 	FLinkerDiff Diff;
 	Diff.Generate(LHSLinker, RHSLinker);
 	return Diff;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 COREUOBJECT_API bool FLinkerDiff::HasDiffs() const
 {

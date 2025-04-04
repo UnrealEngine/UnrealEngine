@@ -264,7 +264,7 @@ public:
 
 	struct FCookCapabilities
 	{
-		/** Whether this writer implements -diffonly and -linkerdiff. */
+		/** Whether this writer implements -diffonly or other difftypes. */
 		bool bDiffModeSupported = false;
 
 		/** If true, the cooker will assume no packages are written and will skip writing non-package data. */

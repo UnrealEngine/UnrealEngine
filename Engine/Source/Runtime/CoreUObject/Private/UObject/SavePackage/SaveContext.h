@@ -289,6 +289,16 @@ struct FHarvestedRealm
 		return Exports;
 	}
 
+	const TArray<UE::SavePackageUtilities::FPreloadDependency>& GetPreloadDependencies() const
+	{
+		return PreloadDependencies;
+	}
+
+	TArray<UE::SavePackageUtilities::FPreloadDependency> &GetPreloadDependencies()
+	{
+		return PreloadDependencies;
+	}
+
 	const TSet<TObjectPtr<UObject>>& GetDirectImports() const
 	{
 		return DirectImports;
@@ -525,6 +535,8 @@ private:
 	TSet<FTaggedExport> Exports;
 	// Set of objects marked as import
 	TSet<TObjectPtr<UObject>> Imports;
+	// Set of EDL/ZenLoader dependencies that were written into the package for runtime loading
+	TArray<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
 	// Set of objects that were referenced directly from an export. Some imports are transitively added by
 	// FPackageHarvester::ProcessImport (Outer, Class, CDO, CDO subobjects, others?) for long-standing reasons
 	// (performance, loading behavior, other?)/ But some features such as allowed-import access warnings need
@@ -845,11 +857,6 @@ public:
 		return !!(SaveArgs.SaveFlags & SAVE_Concurrent);
 	}
 
-	bool IsCompareLinker() const
-	{
-		return !!(SaveArgs.SaveFlags & ESaveFlags::SAVE_CompareLinker);
-	}
-
 	bool IsIgnoringHeaderDiff() const
 	{
 		return bIgnoreHeaderDiffs;
@@ -868,16 +875,6 @@ public:
 	bool ShouldRehydratePayloads() const
 	{
 		return (SaveArgs.SaveFlags & ESaveFlags::SAVE_RehydratePayloads) != 0;
-	}
-
-	FEDLCookCheckerThreadState* GetEDLCookChecker() const
-	{
-		return EDLCookChecker;
-	}
-
-	void SetEDLCookChecker(FEDLCookCheckerThreadState* InCookChecker)
-	{
-		EDLCookChecker = InCookChecker;
 	}
 
 	bool GetPostSaveRootRequired() const
@@ -990,6 +987,11 @@ public:
 	TSet<FTaggedExport>& GetExports()
 	{
 		return GetHarvestedRealm().GetExports();
+	}
+
+	TArray<UE::SavePackageUtilities::FPreloadDependency>& GetPreloadDependencies()
+	{
+		return GetHarvestedRealm().GetPreloadDependencies();
 	}
 
 	const TSet<TObjectPtr<UObject>>& GetImports() const
@@ -1405,9 +1407,6 @@ private:
 
 	// Config classes shared with the old Save
 	FCanSkipEditorReferencedPackagesWhenCooking SkipEditorRefCookingSetting;
-
-	// Pointer to the EDLCookChecker associated with this context
-	FEDLCookCheckerThreadState* EDLCookChecker = nullptr;
 
 	// An object matching any GameRealmExcludedObjectMarks should be excluded from imports or exports in the game realm
 	const EObjectMark GameRealmExcludedObjectMarks;

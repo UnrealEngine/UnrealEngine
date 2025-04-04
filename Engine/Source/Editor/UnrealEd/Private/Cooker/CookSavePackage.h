@@ -53,6 +53,7 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	void CalculateCookDependencies(FGenerationHelper* GenerationHelper, bool bGenerated,
 		const TArray<FAssetDependency>* ExtraARDependencies, FBuildResultDependenciesMap* ExtraBuildResultDependencies);
 	void RecordPlatformBuildDependencies();
+	void RecordCookImportsCheckerData();
 	bool HasSavePackageResult() const;
 
 	TArray<IPackageWriter::FCommitAttachmentInfo> GetCommitAttachments();

@@ -10,6 +10,7 @@
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
@@ -467,6 +468,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 			OverridePackageDependencies.GetPtrOrNull() /** const, not modified */,
 			GeneratedPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
 		RecordPlatformBuildDependencies();
+		RecordCookImportsCheckerData();
 
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		Info.Attachments = GetCommitAttachments();
@@ -870,6 +872,27 @@ void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 			{
 				CurrentDependencies.Add(BuildPackageData);
 			}
+		}
+	}
+}
+
+void FSaveCookedPackageContext::RecordCookImportsCheckerData()
+{
+	if (HasSavePackageResult())
+	{
+		FEDLCookCheckerThreadState& CookChecker = FEDLCookCheckerThreadState::Get();
+		for (UObject* Import : SavePackageResult.Imports)
+		{
+			CookChecker.AddImport(Import, Package);
+		}
+		for (UObject* Export : SavePackageResult.Exports)
+		{
+			CookChecker.AddExport(Export);
+		}
+		for (UE::SavePackageUtilities::FPreloadDependency& PreloadDependency : SavePackageResult.PreloadDependencies)
+		{
+			CookChecker.AddArc(PreloadDependency.TargetObject, PreloadDependency.bTargetIsSerialize,
+				PreloadDependency.SourceObject, PreloadDependency.bSourceIsSerialize);
 		}
 	}
 }

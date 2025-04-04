@@ -103,6 +103,23 @@ inline bool IsSuccessful(ESavePackageResult Result)
 		Result == ESavePackageResult::ReplaceCompletely;
 }
 
+namespace UE::SavePackageUtilities
+{
+
+/**
+ * A dependency in a runtime cook package from the load phase (create or serialize) of one object to the load phase of
+ * another object.
+ * Experimental, may be changed without deprecation.
+ */
+struct FPreloadDependency
+{
+	UObject* SourceObject;
+	UObject* TargetObject;
+	bool bSourceIsSerialize;
+	bool bTargetIsSerialize;
+};
+
+}
 /**
 * Struct returned from save package, contains the enum as well as extra data about what was written
 */
@@ -120,7 +137,7 @@ struct FSavePackageResultStruct
 	/** Serialized package flags */
 	uint32 SerializedPackageFlags;
 
-	/** Linker for linker comparison after save. */
+	UE_DEPRECATED(5.6, "Returning the LinkerSave for comparison is no longer used. Contact Epic if you need this functionality.")
 	TPimplPtr<FLinkerSave> LinkerSave;
 
 	TArray<FAssetData> SavedAssets;
@@ -133,6 +150,20 @@ struct FSavePackageResultStruct
 	UE_DEPRECATED(5.6, "Use BuildResultDependencies instead..")
 	TArray<UE::Cook::FCookDependency> CookDependencies;
 	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
+
+	/** Only populated during cook saves. */
+	TArray<UObject*> Imports;
+	/** Only populated during cook saves. */
+	TArray<UObject*> Exports;
+	/**
+	 * Only populated during cook saves. The list of object dependencies from exports in this package to
+	 * other objects, either imports or exports, and also specifying which stage of the source object and which stage
+	 * of the target object have the dependency. These dependencies are also recorded in the save package and are used
+	 * for runtime loading of cooked packages. This output variable allows the cooker to run validation on that graph
+	 * of dependencies.
+	 * Experimental, may be changed without deprecation.
+	 */
+	UE_INTERNAL TArray<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
 #endif
 
 	/** Constructors, it will implicitly construct from the result enum */
@@ -140,7 +171,10 @@ struct FSavePackageResultStruct
 	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult);
 	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize);
 	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
-		uint32 InSerializedPackageFlags, TPimplPtr<FLinkerSave> Linker = nullptr);
+		uint32 InSerializedPackageFlags);
+	UE_DEPRECATED(5.6, "Returning the LinkerSave for comparison is no longer used. Contact Epic if you need this functionality.")
+	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
+		uint32 InSerializedPackageFlags, TPimplPtr<FLinkerSave> Linker);
 	COREUOBJECT_API FSavePackageResultStruct(FSavePackageResultStruct&& Other);
 	COREUOBJECT_API FSavePackageResultStruct& operator=(FSavePackageResultStruct&& Other);
 	COREUOBJECT_API ~FSavePackageResultStruct();
