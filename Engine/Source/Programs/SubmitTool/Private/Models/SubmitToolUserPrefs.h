@@ -54,6 +54,12 @@ struct FSubmitToolUserPrefs
 
 	UPROPERTY()
 	bool bAutoUpdate = true;
+	
+	UPROPERTY()
+	bool bAppendAtForP4Users = true;
+
+	UPROPERTY()
+	bool bAppendAtForP4Groups = true;
 
 	virtual ~FSubmitToolUserPrefs();
 

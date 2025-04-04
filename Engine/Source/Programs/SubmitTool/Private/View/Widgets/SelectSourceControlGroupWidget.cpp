@@ -2,6 +2,7 @@
 
 #include "SelectSourceControlGroupWidget.h"
 
+#include "Models/SubmitToolUserPrefs.h"
 #include "View/SubmitToolStyle.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Images/SThrobber.h"
@@ -112,6 +113,32 @@ FReply SSelectSourceControlGroupWidget::OpenDialog()
 			SAssignNew(FilterTextBox, SEditableTextBox)
 				.Text_Lambda([&text = FilterText] {return FText::FromString(text); })
 				.OnTextChanged_Lambda([this](FText text) { this->OnFilterTextChanged(text.ToString()); })
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(5, 0, 0, 0)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SCheckBox)
+			.IsChecked_Lambda([]() { return FSubmitToolUserPrefs::Get()->bAppendAtForP4Groups ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			.OnCheckStateChanged_Lambda([](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bAppendAtForP4Groups = InNewState == ECheckBoxState::Checked; })
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+			.IsFocusable(false)			
+
+			.OnClicked_Lambda([]() { FSubmitToolUserPrefs::Get()->bAppendAtForP4Groups = !FSubmitToolUserPrefs::Get()->bAppendAtForP4Groups; return FReply::Handled(); })
+			[
+				SNew(STextBlock)
+				.Justification(ETextJustify::Left)
+				.MinDesiredWidth(60)
+				.Text(FText::FromString(TEXT("Append @")))
+				.ToolTipText(FText::FromString(TEXT("Appends an @ at the beginning of the group name so that p4 notifies when requesting a review")))
+			]
 		];
 
 	Contents.Get()->AddSlot()
@@ -325,9 +352,9 @@ FReply SSelectSourceControlGroupWidget::OnCancelClicked()
 
 void SSelectSourceControlGroupWidget::ProcessGroupSelected(TSharedPtr<FString> InGroup)
 {
-	const FString& GroupName = *InGroup;
+	const FString GroupName = FSubmitToolUserPrefs::Get()->bAppendAtForP4Groups ? TEXT("@") + *InGroup : *InGroup;
 	TArray<FString> CurrentValues = TargetTag->GetValues();
-	if (!CurrentValues.ContainsByPredicate([GroupName](const FString& Value) { return Value.Equals(GroupName, ESearchCase::IgnoreCase); }))
+	if (!CurrentValues.ContainsByPredicate([GroupName](const FString& Value) { return Value.TrimChar('@').Equals(GroupName.TrimChar('@'), ESearchCase::IgnoreCase); }))
 	{
 		CurrentValues.Add(GroupName);
 	}
