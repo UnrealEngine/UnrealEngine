@@ -6,22 +6,13 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimSingleNodeInstance.h"
 #include "LiveLinkTypes.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
 
 AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 {
 	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
 	if (ensure(SkelMeshComponent))
 	{
-		if (!HasAnyFlags(RF_ClassDefaultObject))
-		{
-			// Create a new preview body for animation retargeting
-			USkeletalMesh* Mesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
-			SkelMeshComponent->SetSkeletalMesh(Mesh);
-		}
-
 		static ConstructorHelpers::FClassFinder<UAnimInstance> PreviewAnimBPClassFinder(TEXT("/" UE_PLUGIN_NAME "/Animation/ABP_AnimationPreview.ABP_AnimationPreview_C"));
 		if (PreviewAnimBPClassFinder.Succeeded())
 		{
@@ -33,6 +24,20 @@ AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 		{
 			LiveLinkAnimInstanceClass = LiveLinkAnimInstanceFinder.Class;
 		}
+	}
+	
+	SetActorEnableCollision(false);
+}
+
+void AMetaHumanInvisibleDrivingActor::SetBodySkeletalMesh(TNotNull<USkeletalMesh*> InBodyMesh) const
+{
+	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
+	if (ensure(SkelMeshComponent))
+	{
+		if (!HasAnyFlags(RF_ClassDefaultObject))
+		{
+			SkelMeshComponent->SetSkeletalMesh(InBodyMesh);
+		}
 
 		// Hide the actor from the viewport.
 		SkelMeshComponent->SetHiddenInGame(true);
@@ -40,8 +45,6 @@ AMetaHumanInvisibleDrivingActor::AMetaHumanInvisibleDrivingActor()
 		// Update animation even in case the actor isn't visible or outside of the view frustum.
 		SkelMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
-	
-	SetActorEnableCollision(false);
 }
 
 void AMetaHumanInvisibleDrivingActor::SetLiveLinkSubjectNameChanged(FName InLiveLinkSubjectName, bool bInitAnimInstance)

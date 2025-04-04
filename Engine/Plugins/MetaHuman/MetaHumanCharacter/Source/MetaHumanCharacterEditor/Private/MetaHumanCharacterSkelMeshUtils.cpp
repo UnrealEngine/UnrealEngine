@@ -671,6 +671,12 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 	return SkelMeshAsset;
 }
 
+UDNAAsset* FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(const EMetaHumanImportDNAType InImportDNAType, UObject* InOuter)
+{
+	const FString DNAPath = GetArchetypeDNAPath(InImportDNAType);
+	return GetDNAAssetFromFile(DNAPath, InOuter);
+}
+
 FString FMetaHumanCharacterSkelMeshUtils::GetTransientArchetypeMeshAssetName(const EMetaHumanImportDNAType InImportDNAType)
 {
 	FString ArchetypeAssetName;

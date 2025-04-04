@@ -96,6 +96,14 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
+	static TAutoConsoleVariable<bool> CvarMHLoadMeshesFromDNA
+	{
+		TEXT("mh.Character.LoadFaceFromDNA"),
+		false,
+		TEXT("If enabled, Skeletal Meshes will be created from the DNA files when opening MHC asset editor."),
+		ECVF_Default
+	};
+
 	static TSharedPtr<IDNAReader> GetDNAReader(USkeletalMesh* InSkeletalMesh)
 	{
 		UAssetUserData* UserData = InSkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
@@ -393,15 +401,27 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 {
 	const FName FaceMeshName = MakeUniqueObjectName(InOuterForGeneratedAssets, USkeletalMesh::StaticClass(), FName{ "FaceMesh" }, EUniqueObjectNameOptions::GloballyUnique);
 	const FName BodyMeshName = MakeUniqueObjectName(InOuterForGeneratedAssets, USkeletalMesh::StaticClass(), FName{ "BodyMesh" }, EUniqueObjectNameOptions::GloballyUnique);
+	
+	USkeletalMesh* FaceMesh = nullptr;
+	USkeletalMesh* BodyMesh = nullptr;
 
-	USkeletalMesh* FaceArchetypeMesh = GetFaceArchetypeMesh(InCharacter->TemplateType);
-	USkeletalMesh* FaceMesh = DuplicateObject(FaceArchetypeMesh, InOuterForGeneratedAssets, FaceMeshName);
+	// TODO: Optimize the loading from DNA. For now divert editor loading to use skelmesh assets
+	if (UE::MetaHuman::CvarMHLoadMeshesFromDNA.GetValueOnAnyThread() || bBlockUntilComplete)
+	{
+		FaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType);
+		BodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
+	}
+	else
+	{
+		USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
+		FaceMesh = DuplicateObject(FaceArchetypeMesh, InOuterForGeneratedAssets, FaceMeshName);
 
-	USkeletalMesh* BodyArchetypeMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
-	USkeletalMesh* BodyMesh = DuplicateObject(BodyArchetypeMesh, InOuterForGeneratedAssets, BodyMeshName);
+		USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
+		BodyMesh = DuplicateObject(BodyArchetypeMesh, InOuterForGeneratedAssets, BodyMeshName);
+	}	
 
-	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceArchetypeMesh));
-	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyArchetypeMesh));
+	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
+	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
 
 	// Initialize the states for face and body and from the values stored in the character and apply them to the actor
 	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InCharacter->TemplateType);
@@ -681,6 +701,9 @@ void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TN
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	TObjectPtr<AMetaHumanInvisibleDrivingActor> InvisibleDrivingActor = InWorld->SpawnActor<AMetaHumanInvisibleDrivingActor>(SpawnParameters);
+
+	TObjectPtr<USkeletalMesh> BodyMesh = CharacterDataMap.Find(InCharacter)->Get().BodyMesh;
+	InvisibleDrivingActor->SetBodySkeletalMesh(BodyMesh.Get());
 
 	// Initialize the preview AnimBP.
 	InvisibleDrivingActor->InitPreviewAnimInstance();
@@ -2156,9 +2179,7 @@ const UMetaHumanCharacterEditorSubsystem::FMetaHumanCharacterIdentityModels& UMe
 	if (!IdentityModels.Face.IsValid())
 	{
 		const FString ModelPath = GetFaceIdentityTemplateModelPath(InTemplateType);
-
-		USkeletalMesh* FaceArchetypeMesh = GetFaceArchetypeMesh(InTemplateType);
-		UDNAAsset* FaceArchetypeDNA = FaceArchetypeMesh->GetAssetUserData<UDNAAsset>();
+		UDNAAsset* FaceArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage());
 		check(FaceArchetypeDNA);
 
 		const EMetaHumanCharacterOrientation HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
