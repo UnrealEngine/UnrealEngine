@@ -252,7 +252,29 @@ bool FPCGCopyAttributesElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (Settings->bCopyAllAttributes)
 			{
-				bSuccess |= PCGMetadataHelpers::CopyAllAttributes(SourceData, OutputData, Context);
+				PCGMetadataHelpers::FPCGCopyAllAttributesParams Params
+				{
+					.SourceData = SourceData,
+					.TargetData = OutputData,
+					.OptionalContext = Context,
+				};
+
+				if (Settings->bCopyAllDomains)
+				{
+					Params.InitializeMappingForAllDomains();
+				}
+				else
+				{
+					Params.InitializeMappingFromDomainNames(Settings->MetadataDomainsMapping);
+				}
+
+				// Nothing to do
+				if (Params.DomainMapping.IsEmpty())
+				{
+					return;
+				}
+				
+				bSuccess |= PCGMetadataHelpers::CopyAllAttributes(Params);
 			}
 			else
 			{

@@ -36,7 +36,7 @@ namespace PCGMetadataHelpers
 	/** Create a lambda that will construct a soft object path from an underlying attribute of type FSoftObjectPath or FString. Returns true if successful. */
 	[[nodiscard]] PCG_API bool CreateObjectOrClassPathGetter(const FPCGMetadataAttributeBase* InAttributeBase, TFunction<void(int64, FSoftObjectPath&)>& OutGetter);
 
-	struct PCG_API FPCGCopyAttributeParams
+	struct FPCGCopyAttributeParams
 	{
 		/** Source data where the attribute is coming from */
 		const UPCGData* SourceData = nullptr;
@@ -63,9 +63,36 @@ namespace PCGMetadataHelpers
 	/** Copy the attribute coming from Source Data into Target Data. */
 	PCG_API bool CopyAttribute(const FPCGCopyAttributeParams& InParams);
 
-	/** Copy all the attributes coming from Source Data into Target Data. */
+	struct FPCGCopyAllAttributesParams
+	{
+		/** Source data where the attribute is coming from */
+		const UPCGData* SourceData = nullptr;
+
+		/** Target data to write to */
+		UPCGData* TargetData = nullptr;
+
+		/**
+		 * Metadata domains mapping. Empty means copying all domains from target to source, as long as they are compatible.
+		 * For retro-compatibility, it is initialized as Default -> Default only.
+		 */
+		TMap<FPCGMetadataDomainID, FPCGMetadataDomainID> DomainMapping = {{PCGMetadataDomainID::Default, PCGMetadataDomainID::Default}}; 
+
+		/** Optional context for logging */
+		FPCGContext* OptionalContext = nullptr;
+
+		/** Will initialize DomainMapping using SourceData and TargetData to convert names into domain IDs. If the mapping is empty, will be default -> default.*/
+		PCG_API void InitializeMappingFromDomainNames(const TMap<FName, FName>& MetadataDomainsMapping);
+
+		/** Will map all matching domains.*/
+		PCG_API void InitializeMappingForAllDomains();
+	};
+
+	UE_DEPRECATED(5.6, "Use the version with FPCGCopyAllAttributesParams")
 	PCG_API bool CopyAllAttributes(const UPCGData* SourceData, UPCGData* TargetData, FPCGContext* OptionalContext = nullptr);
 
+	/** Copy all the attributes coming from Source Data into Target Data. */
+	PCG_API bool CopyAllAttributes(const FPCGCopyAllAttributesParams& InParams);
+	
 	PCG_API void SetPointAttributes(FPCGMetadataDomain* InOutMetadata, const TArrayView<const FPCGPoint>& InPoints, const FPCGMetadataDomain* InMetadata, const TArrayView<FPCGPoint>& OutPoints, FPCGContext* OptionalContext = nullptr);
 
 	PCG_API void ComputePointWeightedAttribute(FPCGMetadataDomain* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataDomain* InMetadata);

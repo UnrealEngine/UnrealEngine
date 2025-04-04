@@ -2168,7 +2168,13 @@ void FPCGGraphExecutor::CombineParams(FPCGGraphTask& Task)
 				}
 				else
 				{
-					bSuccess &= PCGMetadataHelpers::CopyAllAttributes(ParamData, CombinedParamData, nullptr);
+					PCGMetadataHelpers::FPCGCopyAllAttributesParams Params
+					{
+						.SourceData = ParamData,
+						.TargetData = CombinedParamData
+					};
+					
+					bSuccess &= PCGMetadataHelpers::CopyAllAttributes(Params);
 				}
 			}
 		}

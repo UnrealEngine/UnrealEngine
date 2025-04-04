@@ -70,6 +70,14 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bCopyAllAttributes = false;
 
+	/** If checked, it is copying all attributes from all domains, as long as the source domain is supported on the target data.*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition="bCopyAllAttributes", PCG_Overridable))
+	bool bCopyAllDomains = false;
+
+	/** When copying all attributes, a mapping can be specified. If it is empty, it's going to be Default -> Default. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition="bCopyAllAttributes && !bCopyAllDomains", EditConditionHides))
+	TMap<FName, FName> MetadataDomainsMapping;
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition="!bCopyAllAttributes", PCG_Overridable))
 	FPCGAttributePropertyInputSelector InputSource;
 

@@ -7,7 +7,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 
@@ -26,26 +26,42 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_Params_MultiValue
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_Params_CopyingToItself, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.Params.CopyingToItself", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_Params_CopyingAllToItself, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.Params.CopyingAllToItself", PCGTestsCommon::TestFlags)
 
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_GlobalToGlobal, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.GlobalToGlobal", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_GlobalToElements, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.GlobalToElements", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_ElementsToGlobal, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.ElementsToGlobal", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_ElementsToGlobalTooMany, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.ElementsToGlobalTooMany", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_InvalidDomain, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.InvalidDomain", PCGTestsCommon::TestFlags)
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_GlobalToGlobal, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.GlobalToGlobal", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_GlobalToElements, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.GlobalToElements", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToGlobal, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.ElementsToGlobal", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToGlobalTooMany, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.ElementsToGlobalTooMany", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToElementsExplicit, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.ElementsToElementsExplicit", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToElementsDefault, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.ElementsToElementsDefault", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_AllToAll, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.AllToAll", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGCopyAttributeTests_MultiDomain_CopyAll_InvalidDomain, FPCGTestBaseClass, "Plugins.PCG.CopyAttribute.MultiDomain.CopyAll.InvalidDomain", PCGTestsCommon::TestFlags)
 
 namespace PCGCopyAttributeTests
 {
 	static const FName AttributeName = TEXT("InputAttr");
 
-	UPCGPointData* CreateInputPointData(FPCGContext* Context, const int NumPoints)
+	UPCGBasePointData* CreateInputPointData(FPCGContext* Context, const int NumPoints)
 	{
 		check(Context);
 
-		UPCGPointData* NewPointData = NewObject<UPCGPointData>();
+		UPCGBasePointData* NewPointData = FPCGContext::NewPointData_AnyThread(Context);
 		NewPointData->SetFlags(RF_Transient);
 
 		check(NewPointData);
+		
+		NewPointData->SetNumPoints(NumPoints);
+		NewPointData->AllocateProperties(EPCGPointNativeProperties::Density);
 
-		TArray<FPCGPoint>& Points = NewPointData->GetMutablePoints();
-		Points.SetNum(NumPoints);
+		TPCGValueRange<float> DensityValues = NewPointData->GetDensityValueRange();
 		for (int i = 0; i < NumPoints; ++i)
 		{
 			// Store the index in the density
-			Points[i].Density = i;
+			DensityValues[i] = i;
 		}
 
 		return NewPointData;
@@ -96,25 +112,26 @@ bool FPCGCopyAttributeTests_Points_PropertyToProperty::RunTest(const FString& Pa
 	Settings->OutputTarget.Update(TEXT("$Position.X"));
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
-	UTEST_EQUAL("There is the right number of points in output", OutputData->GetPoints().Num(), NumOfPoints);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
 
 	check(OutputData);
 
 	// Density was copied in the position correctly
+	TConstPCGValueRange<float> DensityRange = OutputData->GetConstDensityValueRange();
+	TConstPCGValueRange<FTransform> TransformRange = OutputData->GetConstTransformValueRange();
 	for (int i = 0; i < NumOfPoints; ++i)
 	{
-		const FPCGPoint& OutputPoint = OutputData->GetPoints()[i];
-		UTEST_EQUAL(*FString::Printf(TEXT("Position.X has the same value as density for point %d"), i), OutputPoint.Transform.GetLocation().X, static_cast<double>(OutputPoint.Density));
+		UTEST_EQUAL(*FString::Printf(TEXT("Position.X has the same value as density for point %d"), i), TransformRange[i].GetLocation().X, static_cast<double>(DensityRange[i]));
 	}
 
 	return true;
@@ -134,17 +151,17 @@ bool FPCGCopyAttributeTests_Points_PropertyToAttribute::RunTest(const FString& P
 	Settings->OutputTarget.SetAttributeName(OutputAttributeName);
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
-	UTEST_EQUAL("There is the right number of points in output", OutputData->GetPoints().Num(), NumOfPoints);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
 
 	check(OutputData && OutputData->Metadata);
 	const FPCGMetadataAttribute<double>* OutputAttribute = OutputData->Metadata->GetConstTypedAttribute<double>(OutputAttributeName);
@@ -153,10 +170,11 @@ bool FPCGCopyAttributeTests_Points_PropertyToAttribute::RunTest(const FString& P
 	check(OutputAttribute);
 
 	// Attribute was copied in the position correctly
+	TConstPCGValueRange<float> DensityRange = OutputData->GetConstDensityValueRange();
+	TConstPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
 	for (int i = 0; i < NumOfPoints; ++i)
 	{
-		const FPCGPoint& OutputPoint = OutputData->GetPoints()[i];
-		UTEST_EQUAL(*FString::Printf(TEXT("Output attribute has the same value than density for point %d"), i), OutputAttribute->GetValueFromItemKey(OutputPoint.MetadataEntry), static_cast<double>(OutputPoint.Density));
+		UTEST_EQUAL(*FString::Printf(TEXT("Output attribute has the same value than density for point %d"), i), OutputAttribute->GetValueFromItemKey(MetadataEntryRange[i]), static_cast<double>(DensityRange[i]));
 	}
 
 	return true;
@@ -175,7 +193,7 @@ bool FPCGCopyAttributeTests_Points_AttributeToProperty::RunTest(const FString& P
 	Settings->OutputTarget.Update(TEXT("$Position"));
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
 	PCGTestsCommon::CreateAndFillRandomAttribute<FVector>(InputPointData, PCGCopyAttributeTests::AttributeName, FVector::ZeroVector, NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
@@ -183,20 +201,21 @@ bool FPCGCopyAttributeTests_Points_AttributeToProperty::RunTest(const FString& P
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
-	UTEST_EQUAL("There is the right number of points in output", OutputData->GetPoints().Num(), NumOfPoints);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
 
 	check(OutputData && OutputData->Metadata);
 	const FPCGMetadataAttribute<FVector>* InputAttribute = OutputData->Metadata->GetConstTypedAttribute<FVector>(PCGCopyAttributeTests::AttributeName);
 	UTEST_NOT_NULL("Input Attribute exists in the output data", InputAttribute);
 
-	// Attribute value was copied in Position.Y correctly
+	// Attribute value was copied in Position correctly
+	TConstPCGValueRange<FTransform> TransformRange = OutputData->GetConstTransformValueRange();
+	TConstPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
 	for (int i = 0; i < NumOfPoints; ++i)
 	{
-		const FPCGPoint& OutputPoint = OutputData->GetPoints()[i];
-		UTEST_EQUAL(*FString::Printf(TEXT("Position has the same value than the input attribute for point %d"), i), OutputPoint.Transform.GetLocation(), InputAttribute->GetValueFromItemKey(OutputPoint.MetadataEntry));
+		UTEST_EQUAL(*FString::Printf(TEXT("Position has the same value than the input attribute for point %d"), i), TransformRange[i].GetLocation(), InputAttribute->GetValueFromItemKey(MetadataEntryRange[i]));
 	}
 
 	return true;
@@ -216,7 +235,7 @@ bool FPCGCopyAttributeTests_Points_AttributeToAttribute::RunTest(const FString& 
 	Settings->OutputTarget.SetAttributeName(OutputAttributeName);
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
 	PCGTestsCommon::CreateAndFillRandomAttribute<FString>(InputPointData, PCGCopyAttributeTests::AttributeName, FString(), NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
@@ -224,10 +243,10 @@ bool FPCGCopyAttributeTests_Points_AttributeToAttribute::RunTest(const FString& 
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
-	UTEST_EQUAL("There is the right number of points in output", OutputData->GetPoints().Num(), NumOfPoints);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
 
 	check(OutputData && OutputData->Metadata);
 
@@ -241,10 +260,10 @@ bool FPCGCopyAttributeTests_Points_AttributeToAttribute::RunTest(const FString& 
 	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
 
 	// Input attribute was copied in the output attribute correctly
+	TConstPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
 	for (int i = 0; i < NumOfPoints; ++i)
 	{
-		const FPCGPoint& OutputPoint = OutputData->GetPoints()[i];
-		UTEST_EQUAL(*FString::Printf(TEXT("Output Attribute has the same value as Input Attribute for point %d"), i), OutputAttribute->GetValueFromItemKey(OutputPoint.MetadataEntry), InputAttribute->GetValueFromItemKey(OutputPoint.MetadataEntry));
+		UTEST_EQUAL(*FString::Printf(TEXT("Output Attribute has the same value as Input Attribute for point %d"), i), OutputAttribute->GetValueFromItemKey(MetadataEntryRange[i]), InputAttribute->GetValueFromItemKey(MetadataEntryRange[i]));
 	}
 
 	return true;
@@ -264,15 +283,15 @@ bool FPCGCopyAttributeTests_Points_CopyingToItself::RunTest(const FString& Param
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
 	// Need constness for UTEST_EQUAL....
-	const UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
-	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGPointData*>(InputPointData), PCGCopyAttributeTests::AttributeName, 0.0, NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGBasePointData*>(InputPointData), PCGCopyAttributeTests::AttributeName, 0.0, NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
 	UTEST_EQUAL("It's the same data as input", OutputData, InputPointData);
@@ -291,15 +310,15 @@ bool FPCGCopyAttributeTests_Points_CopyingAllToItself::RunTest(const FString& Pa
 	Settings->bCopyAllAttributes = true;
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
-	const UPCGPointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
-	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGPointData*>(InputPointData), PCGCopyAttributeTests::AttributeName, 0.0, NumOfPoints);
+	const UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGBasePointData*>(InputPointData), PCGCopyAttributeTests::AttributeName, 0.0, NumOfPoints);
 	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 	while (!TestElement->Execute(Context.Get())) {}
 
 	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
-	const UPCGPointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGPointData>(OutputTagged[0].Data) : nullptr;
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
 
 	UTEST_NOT_NULL("There is a point data in output points", OutputData);
 	UTEST_EQUAL("It's the same data as input", OutputData, InputPointData);
@@ -447,5 +466,628 @@ bool FPCGCopyAttributeTests_Params_CopyingAllToItself::RunTest(const FString& Pa
 	return true;
 }
 
+bool FPCGCopyAttributeTests_MultiDomain_GlobalToGlobal::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
 
+	constexpr int NumOfPoints = 20;
+
+	Settings->InputSource.Update(TEXT("@Global.MyAttr"));
+	Settings->OutputTarget.Update(TEXT("@Global.MyAttr2"));
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	InputPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyAttr"), /*DefaultValue=*/5, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+
+	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain);
+
+	const FPCGMetadataAttribute<int32>* InputAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Input Attribute exists in the output data", InputAttribute);
+	const FPCGMetadataAttribute<int32>* OutputAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Output Attribute exists in the output data", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_GlobalToElements::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->InputSource.Update(TEXT("@Global.MyAttr"));
+	Settings->OutputTarget.Update(TEXT("MyAttr2"));
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	InputPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyAttr"), /*DefaultValue=*/5, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	InputPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+
+	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain && ElementsDomain);
+
+	const FPCGMetadataAttribute<int32>* InputAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Input Attribute exists in the output global metadata domain", InputAttribute);
+	const FPCGMetadataAttribute<int32>* OutputAttribute = ElementsDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Output Attribute exists in the output elements metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	// Input attribute was copied in the output attribute correctly
+	TConstPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
+	for (int i = 0; i < NumOfPoints; ++i)
+	{
+		UTEST_EQUAL(*FString::Printf(TEXT("Output Attribute has the same value as Input Attribute for point %d"), i), OutputAttribute->GetValueFromItemKey(MetadataEntryRange[i]), InputAttribute->GetValueFromItemKey(0));
+	}
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_ElementsToGlobal::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 1;
+
+	Settings->InputSource.Update(TEXT("MyAttr"));
+	Settings->OutputTarget.Update(TEXT("@Global.MyAttr2"));
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	FPCGMetadataDomain* InputElementsDomain = InputPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements);
+	check(InputElementsDomain);
+	FPCGMetadataAttribute<int32>* Attribute = InputElementsDomain->CreateAttribute<int32>(TEXT("MyAttr"), /*DefaultValue=*/5, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	PCGMetadataEntryKey EntryKey = PCGInvalidEntryKey;
+	InputElementsDomain->InitializeOnSet(EntryKey);
+	Attribute->SetValue(EntryKey, 5);
+	InputPointData->SetMetadataEntry(EntryKey);
+
+	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain && ElementsDomain);
+
+	const FPCGMetadataAttribute<int32>* InputAttribute = ElementsDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Input Attribute exists in the output elements metadata domain", InputAttribute);
+	const FPCGMetadataAttribute<int32>* OutputAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Output Attribute exists in the output global metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+	UTEST_EQUAL("Output Attribute value is the same as value of Input Attribute", OutputAttribute->GetValueFromItemKey(0), InputAttribute->GetValueFromItemKey(0));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_ElementsToGlobalTooMany::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->InputSource.Update(TEXT("MyAttr"));
+	Settings->OutputTarget.Update(TEXT("@Global.MyAttr2"));
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(InputPointData, TEXT("MyAttr"), 0.0, NumOfPoints);
+	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
+	
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain && ElementsDomain);
+
+	const FPCGMetadataAttribute<double>* InputAttribute = ElementsDomain->GetConstTypedAttribute<double>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Input Attribute exists in the output elements metadata domain", InputAttribute);
+	const FPCGMetadataAttribute<double>* OutputAttribute = GlobalDomain->GetConstTypedAttribute<double>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Output Attribute exists in the output global metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	TConstPCGValueRange<PCGMetadataEntryKey> EntryKeyRange = OutputData->GetConstMetadataEntryValueRange();
+	UTEST_EQUAL("Output Attribute value is the same as the first value of Input Attribute", OutputAttribute->GetValueFromItemKey(0), InputAttribute->GetValueFromItemKey(EntryKeyRange[0]));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_InvalidDomain::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->InputSource.Update(TEXT("MyAttr"));
+	Settings->OutputTarget.Update(TEXT("@Blablabla.MyAttr2"));
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	const UPCGBasePointData* InputPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGBasePointData*>(InputPointData), TEXT("MyAttr"), 0.0, NumOfPoints);
+	PCGCopyAttributeTests::ConnectToSourceAndTarget(Context.Get(), InputPointData);
+	
+	AddExpectedError(TEXT("Metadata domain Blablabla is invalid for this data."), EAutomationExpectedErrorFlags::MatchType::Contains, 1, /*bIsRegex=*/false);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("It's the same data as input", OutputData, InputPointData);
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_GlobalToGlobal::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+	
+	Settings->MetadataDomainsMapping.Emplace(PCGDataConstants::GlobalDomainName, PCGDataConstants::GlobalDomainName);
+	Settings->bCopyAllAttributes = true;
+
+	constexpr int NumOfPoints = 20;
+	
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGParamData* SourceParamData = PCGCopyAttributeTests::CreateInputParamData(Context.Get());
+	
+	TargetPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyAttr"), /*DefaultValue=*/5, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	TargetPointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+
+	const FPCGMetadataAttribute<int32>* SourceAttribute = SourceParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyAttr2"), /*DefaultValue=*/6, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	SourceParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourceParamData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain && ElementsDomain);
+
+	UTEST_EQUAL("No attributes on the output elements metadata domain", ElementsDomain->GetAttributeCount(), 0);
+
+	const FPCGMetadataAttribute<int32>* ExistingAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Existing attribute is still there in the output global metadata domain", ExistingAttribute);
+	
+	const FPCGMetadataAttribute<int32>* Attribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Source Attribute exists in the output global metadata domain", Attribute);
+
+	check(Attribute);
+
+	UTEST_EQUAL("Target Attribute default value is the same as default value of Source Attribute", Attribute->GetValueFromItemKey(PCGInvalidEntryKey), SourceAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), SourceAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_AllToAll::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	Settings->bCopyAllDomains = true;
+	Settings->bCopyAllAttributes = true;
+
+	constexpr int NumOfPoints = 20;
+	
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGParamData* TargetParamData = PCGCopyAttributeTests::CreateInputParamData(Context.Get());
+	UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	
+	TargetParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyGlobalAttr"), 5, false, false);
+	TargetParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(TargetParamData, TEXT("MyAttr"), 0.0, NumOfPoints);
+
+	const FPCGMetadataAttribute<int32>* SourceAttribute = SourcePointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyGlobalAttr2"), /*DefaultValue=*/6, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	SourcePointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(SourcePointData, TEXT("MyAttr2"), 0.0, NumOfPoints);
+	const FPCGMetadataAttribute<double>* SourceElementsAttribute = SourcePointData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements)->GetConstTypedAttribute<double>(TEXT("MyAttr2"));
+	check(SourceElementsAttribute);
+
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetParamData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGParamData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGParamData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a param data in output points", OutputData);
+
+	check(OutputData && OutputData->ConstMetadata());
+
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain && ElementsDomain);
+
+	const FPCGMetadataAttribute<int32>* ExistingAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyGlobalAttr"));
+	UTEST_NOT_NULL("Existing attribute is still there in the output global metadata domain", ExistingAttribute);
+	
+	const FPCGMetadataAttribute<int32>* Attribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyGlobalAttr2"));
+	UTEST_NOT_NULL("Source Attribute exists in the output global metadata domain", Attribute);
+
+	check(Attribute);
+
+	UTEST_EQUAL("Target Attribute default value is the same as default value of Source Attribute", Attribute->GetValueFromItemKey(PCGInvalidEntryKey), SourceAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+	UTEST_EQUAL("Target Attribute value is the same as value of Source Attribute", Attribute->GetValueFromItemKey(PCGMetadataEntryKey(0)), SourceAttribute->GetValueFromItemKey(PCGMetadataEntryKey(0)));
+
+	const FPCGMetadataAttribute<double>* ExistingElementsAttribute = ElementsDomain->GetConstTypedAttribute<double>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Existing attribute is still there in the output elements metadata domain", ExistingElementsAttribute);
+	
+	const FPCGMetadataAttribute<double>* TargetElementsAttribute = ElementsDomain->GetConstTypedAttribute<double>(TEXT("MyAttr2"));
+	UTEST_NOT_NULL("Source Attribute exists in the output elements metadata domain", TargetElementsAttribute);
+
+	check(TargetElementsAttribute);
+
+	UTEST_EQUAL("Target Attribute default value is the same as default value of Source Attribute", TargetElementsAttribute->GetValueFromItemKey(PCGInvalidEntryKey), SourceElementsAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+	TConstPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = SourcePointData->GetConstMetadataEntryValueRange();
+	for (int32 i = 0; i < NumOfPoints; ++i)
+	{
+		UTEST_EQUAL(*FString::Printf(TEXT("Target Attribute has the same value as Source Attribute for index %d"), i), TargetElementsAttribute->GetValueFromItemKey(i), SourceElementsAttribute->GetValueFromItemKey(MetadataEntryRange[i]));
+	}
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_GlobalToElements::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->MetadataDomainsMapping.Emplace(PCGDataConstants::GlobalDomainName, PCGPointDataConstants::ElementsDomainName);
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGParamData* SourceParamData = PCGCopyAttributeTests::CreateInputParamData(Context.Get());
+
+	const FPCGMetadataAttribute<int32>* InputAttribute = SourceParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->CreateAttribute<int32>(TEXT("MyGlobalAttr"), /*DefaultValue=*/5, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	SourceParamData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data)->AddEntry();
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourceParamData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+	const FPCGMetadataDomain* ElementsDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+	check(ElementsDomain);
+	
+	const FPCGMetadataAttribute<int32>* OutputAttribute = ElementsDomain->GetConstTypedAttribute<int32>(TEXT("MyGlobalAttr"));
+	UTEST_NOT_NULL("Output Attribute exists in the output elements metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToGlobal::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->MetadataDomainsMapping.Emplace(PCGPointDataConstants::ElementsDomainName, PCGDataConstants::GlobalDomainName);
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), 1);
+
+	FPCGMetadataAttribute<int32>* InputAttribute = SourcePointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements)->CreateAttribute<int32>(TEXT("MyAttr"), /*DefaultValue=*/6, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
+	PCGMetadataEntryKey EntryKey = PCGInvalidEntryKey;
+	SourcePointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements)->InitializeOnSet(EntryKey);
+	InputAttribute->SetValue(EntryKey, 5);
+	SourcePointData->SetMetadataEntry(EntryKey);
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain);
+	
+	const FPCGMetadataAttribute<int32>* OutputAttribute = GlobalDomain->GetConstTypedAttribute<int32>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Output Attribute exists in the output global metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as the first value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(0));
+	UTEST_EQUAL("Output Attribute value is the same as value of Input Attribute", OutputAttribute->GetValueFromItemKey(0), InputAttribute->GetValueFromItemKey(0));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToGlobalTooMany::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->MetadataDomainsMapping.Emplace(PCGPointDataConstants::ElementsDomainName, PCGDataConstants::GlobalDomainName);
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(SourcePointData, TEXT("MyAttr"), 0.0, NumOfPoints);
+	const FPCGMetadataAttribute<double>* InputAttribute = SourcePointData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements)->GetConstTypedAttribute<double>(TEXT("MyAttr"));
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->ConstMetadata());
+	const FPCGMetadataDomain* GlobalDomain = OutputData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+	check(GlobalDomain);
+	
+	const FPCGMetadataAttribute<double>* OutputAttribute = GlobalDomain->GetConstTypedAttribute<double>(TEXT("MyAttr"));
+	UTEST_NOT_NULL("Output Attribute exists in the output global metadata domain", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	TConstPCGValueRange<PCGMetadataEntryKey> EntryKeyRange = SourcePointData->GetConstMetadataEntryValueRange();
+	UTEST_EQUAL("Output Attribute value is the same as the first value of Input Attribute", OutputAttribute->GetValueFromItemKey(0), InputAttribute->GetValueFromItemKey(EntryKeyRange[0]));
+	
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToElementsExplicit::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->MetadataDomainsMapping.Emplace(PCGPointDataConstants::ElementsDomainName, PCGPointDataConstants::ElementsDomainName);
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<FString>(SourcePointData, PCGCopyAttributeTests::AttributeName, FString(), NumOfPoints);
+	
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->Metadata);
+
+	const FPCGMetadataAttribute<FString>* InputAttribute = SourcePointData->ConstMetadata()->GetConstTypedAttribute<FString>(PCGCopyAttributeTests::AttributeName);
+	UTEST_NOT_NULL("Input Attribute exists in the source data", InputAttribute);
+	const FPCGMetadataAttribute<FString>* OutputAttribute = OutputData->ConstMetadata()->GetConstTypedAttribute<FString>(PCGCopyAttributeTests::AttributeName);
+	UTEST_NOT_NULL("Output Attribute exists in the output data", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	// Input attribute was copied in the output attribute correctly
+	TConstPCGValueRange<PCGMetadataEntryKey> OutputMetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
+	TConstPCGValueRange<PCGMetadataEntryKey> SourceMetadataEntryRange = SourcePointData->GetConstMetadataEntryValueRange();
+	for (int i = 0; i < NumOfPoints; ++i)
+	{
+		UTEST_EQUAL(*FString::Printf(TEXT("Output Attribute has the same value as Input Attribute for point %d"), i), OutputAttribute->GetValueFromItemKey(OutputMetadataEntryRange[i]), InputAttribute->GetValueFromItemKey(SourceMetadataEntryRange[i]));
+	}
+
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_ElementsToElementsDefault::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+	
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<FString>(SourcePointData, PCGCopyAttributeTests::AttributeName, FString(), NumOfPoints);
+	
+	UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("There is the right number of points in output", OutputData->GetNumPoints(), NumOfPoints);
+
+	check(OutputData && OutputData->Metadata);
+
+	const FPCGMetadataAttribute<FString>* InputAttribute = SourcePointData->ConstMetadata()->GetConstTypedAttribute<FString>(PCGCopyAttributeTests::AttributeName);
+	UTEST_NOT_NULL("Input Attribute exists in the source data", InputAttribute);
+	const FPCGMetadataAttribute<FString>* OutputAttribute = OutputData->ConstMetadata()->GetConstTypedAttribute<FString>(PCGCopyAttributeTests::AttributeName);
+	UTEST_NOT_NULL("Output Attribute exists in the output data", OutputAttribute);
+
+	check(InputAttribute && OutputAttribute);
+
+	UTEST_EQUAL("Output Attribute default value is the same as default value of Input Attribute", OutputAttribute->GetValueFromItemKey(PCGInvalidEntryKey), InputAttribute->GetValueFromItemKey(PCGInvalidEntryKey));
+
+	// Input attribute was copied in the output attribute correctly
+	TConstPCGValueRange<PCGMetadataEntryKey> OutputMetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
+	TConstPCGValueRange<PCGMetadataEntryKey> SourceMetadataEntryRange = SourcePointData->GetConstMetadataEntryValueRange();
+	for (int i = 0; i < NumOfPoints; ++i)
+	{
+		UTEST_EQUAL(*FString::Printf(TEXT("Output Attribute has the same value as Input Attribute for point %d"), i), OutputAttribute->GetValueFromItemKey(OutputMetadataEntryRange[i]), InputAttribute->GetValueFromItemKey(SourceMetadataEntryRange[i]));
+	}
+
+	return true;
+}
+
+bool FPCGCopyAttributeTests_MultiDomain_CopyAll_InvalidDomain::RunTest(const FString& Parameters)
+{
+	PCGTestsCommon::FTestData TestData;
+	UPCGCopyAttributesSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGCopyAttributesSettings>(TestData);
+	check(Settings);
+
+	constexpr int NumOfPoints = 20;
+
+	Settings->MetadataDomainsMapping.Reset();
+	Settings->MetadataDomainsMapping.Emplace(TEXT("Bliblibli"), TEXT("Bloubloublou"));
+	Settings->bCopyAllAttributes = true;
+
+	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
+	const UPCGBasePointData* SourcePointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	PCGTestsCommon::CreateAndFillRandomAttribute<double>(const_cast<UPCGBasePointData*>(SourcePointData), TEXT("MyAttr"), 0.0, NumOfPoints);
+	
+	const UPCGBasePointData* TargetPointData = PCGCopyAttributeTests::CreateInputPointData(Context.Get(), NumOfPoints);
+	
+	PCGCopyAttributeTests::ConnectToSource(Context.Get(), SourcePointData);
+	PCGCopyAttributeTests::ConnectToTarget(Context.Get(), TargetPointData);
+
+	AddExpectedError(TEXT("Metadata domain Bliblibli is invalid for this data."), EAutomationExpectedErrorFlags::MatchType::Exact, 1, /*bIsRegex=*/false);
+
+	FPCGElementPtr TestElement = TestData.Settings->GetElement();
+	while (!TestElement->Execute(Context.Get())) {}
+
+	TArray<FPCGTaggedData> OutputTagged = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
+	const UPCGBasePointData* OutputData = OutputTagged.Num() == 1 ? Cast<const UPCGBasePointData>(OutputTagged[0].Data) : nullptr;
+
+	UTEST_NOT_NULL("There is a point data in output points", OutputData);
+	UTEST_EQUAL("It's the same data as input", OutputData, TargetPointData);
+	
+	return true;
+}
 #endif // WITH_EDITOR

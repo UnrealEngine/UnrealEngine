@@ -202,7 +202,7 @@ void UPCGMetadata::ForEachValidUniqueMetadataDomain(Func InFunc)
 
 FPCGMetadataDomain* UPCGMetadata::GetMetadataDomain(const FPCGMetadataDomainID& InMetadataDomainID)
 {
-	return FindOrCreateMetadataDomain(InMetadataDomainID);
+	return InMetadataDomainID.IsValid() ? FindOrCreateMetadataDomain(InMetadataDomainID) : nullptr;
 }
 
 FPCGMetadataDomain* UPCGMetadata::GetMetadataDomainFromSelector(const FPCGAttributePropertySelector& InSelector)

@@ -219,11 +219,13 @@ public:
 class FPCGAttributeAccessorKeysPointIndices : public IPCGAttributeAccessorKeys
 {
 public:
-	FPCGAttributeAccessorKeysPointIndices(UPCGBasePointData* InPointData)
+	FPCGAttributeAccessorKeysPointIndices(UPCGBasePointData* InPointData, bool bAllocateMetadataEntries = false)
 		: IPCGAttributeAccessorKeys(/*bInReadOnly=*/false)
 		, PointData(InPointData)
 	{
-		MetadataEntryKeys = PointData->GetMetadataEntryValueRange(/*bAllocate=*/false);
+		// By default don't allocate Metadata Entries, since we don't know if the keys are going to be used to write into attributes.
+		// If it is known that it will write into attributes, set bAllocateMetadataEntries to true.
+		MetadataEntryKeys = PointData->GetMetadataEntryValueRange(bAllocateMetadataEntries);
 		ConstMetadataEntryKeys = PointData->GetConstMetadataEntryValueRange();
 	}
 

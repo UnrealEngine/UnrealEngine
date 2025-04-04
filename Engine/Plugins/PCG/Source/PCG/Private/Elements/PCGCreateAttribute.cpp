@@ -471,7 +471,29 @@ bool FPCGAddAttributeElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				if (const UPCGParamData* ParamData = Cast<UPCGParamData>(SourceParamData.Data))
 				{
-					bSuccess &= PCGMetadataHelpers::CopyAllAttributes(ParamData, TargetData, Context);
+					PCGMetadataHelpers::FPCGCopyAllAttributesParams Params
+					{
+						.SourceData = ParamData,
+						.TargetData = TargetData,
+						.OptionalContext = Context
+					};
+
+					if (Settings->bCopyAllDomains)
+					{
+						Params.InitializeMappingForAllDomains();
+					}
+					else
+					{
+						Params.InitializeMappingFromDomainNames(Settings->MetadataDomainsMapping);
+					}
+
+					// Nothing to do
+					if (Params.DomainMapping.IsEmpty())
+					{
+						continue;
+					}
+
+					bSuccess &= PCGMetadataHelpers::CopyAllAttributes(Params);
 				}
 			}
 		}

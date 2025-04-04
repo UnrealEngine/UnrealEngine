@@ -241,9 +241,10 @@ namespace PCGTestsCommon
 		check(InData);
 
 		UPCGMetadata* Metadata = InData->MutableMetadata();
-		UPCGPointData* PointData = Cast<UPCGPointData>(InData);
+		UPCGBasePointData* PointData = Cast<UPCGBasePointData>(InData);
+		TPCGValueRange<PCGMetadataEntryKey> MetadataEntryRange = PointData ? PointData->GetMetadataEntryValueRange() : TPCGValueRange<PCGMetadataEntryKey>();
 
-		check(Metadata && (!PointData || NumValues == 0 || NumValues == PointData->GetPoints().Num()));
+		check(Metadata && (!PointData || NumValues == 0 || NumValues == PointData->GetNumPoints()));
 
 		const bool bAllowInterpolation = bForceAllowInterpolation ? *bForceAllowInterpolation : PCG::Private::MetadataTraits<T>::CanInterpolate;
 		FPCGMetadataAttribute<T>* NewAttribute = Metadata->CreateAttribute<T>(AttributeName, /*DefaultValue=*/std::move(DefaultValue), /*bAllowInterpolation=*/bAllowInterpolation, /*bOverrideParent=*/false);
@@ -256,8 +257,8 @@ namespace PCGTestsCommon
 			PCGMetadataEntryKey EntryKey;
 			if (PointData)
 			{
-				Metadata->InitializeOnSet(PointData->GetMutablePoints()[i].MetadataEntry);
-				EntryKey = PointData->GetMutablePoints()[i].MetadataEntry;
+				Metadata->InitializeOnSet(MetadataEntryRange[i]);
+				EntryKey = MetadataEntryRange[i];
 			}
 			else
 			{

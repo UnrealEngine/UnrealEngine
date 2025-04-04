@@ -449,7 +449,9 @@ FPCGAttributeAccessorMethods UPCGBasePointData::GetPointAccessorMethods()
 		if (DomainID.IsDefault() || DomainID == PCGMetadataDomainID::Elements)
 		{
 			UPCGBasePointData* PointData = CastChecked<UPCGBasePointData>(InData);
-			return MakeUnique<FPCGAttributeAccessorKeysPointIndices>(PointData);
+
+			// If we know the keys are used with a selector of an attribute, allocate the entries.
+			return MakeUnique<FPCGAttributeAccessorKeysPointIndices>(PointData, /*bAllocateMetadataEntries=*/InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute);
 		}
 		else
 		{

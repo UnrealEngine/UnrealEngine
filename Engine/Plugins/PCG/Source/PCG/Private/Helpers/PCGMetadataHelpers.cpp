@@ -3,6 +3,7 @@
 #include "Helpers/PCGMetadataHelpers.h"
 
 #include "PCGParamData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -146,17 +147,16 @@ namespace PCGMetadataHelpers
 			const FPCGAttributePropertyOutputSelector& OutputTarget = SelectorTuple.Get<1>();
 			const EPCGMetadataTypes RequestedOutputType = SelectorTuple.Get<2>();
 
-			const FName LocalSourceAttribute = InputSource.GetName();
-			const FName LocalDestinationAttribute = OutputTarget.GetName();
+			const FPCGAttributeIdentifier LocalSourceAttribute = FPCGAttributeIdentifier(InputSource.GetName(), SourceData->GetMetadataDomainIDFromSelector(InputSource));
+			const FPCGAttributeIdentifier LocalDestinationAttribute = FPCGAttributeIdentifier(OutputTarget.GetName(), TargetData->GetMetadataDomainIDFromSelector(OutputTarget));
 
 			if (InputSource.GetSelection() == EPCGAttributePropertySelection::Attribute && !SourceMetadata->HasAttribute(LocalSourceAttribute))
 			{
-				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InputMissingAttribute", "Input does not have the '{0}' attribute"), FText::FromName(LocalSourceAttribute)), OptionalContext);
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("InputMissingAttribute", "Input does not have the '{0}' attribute"), InputSource.GetDisplayText()), OptionalContext);
 				continue;
 			}
 
 			// We need accessors if we have a multi entry source attribute or we have extractors
-			const bool bIsMultiEntries = SourceData->IsA<UPCGParamData>() && SourceMetadata->GetLocalItemCount() > 1;
 			const bool bInputHasAnyExtra = !InputSource.GetExtraNames().IsEmpty();
 			const bool bOutputHasAnyExtra = !OutputTarget.GetExtraNames().IsEmpty();
 			const bool bSourceIsAttribute = InputSource.GetSelection() == EPCGAttributePropertySelection::Attribute;
@@ -164,7 +164,7 @@ namespace PCGMetadataHelpers
 			// Cast is only required if it is on an output attribute that has no extra (that we will create)
 			const bool bOutputTypeCast = bTargetIsAttribute && !bOutputHasAnyExtra && (RequestedOutputType != EPCGMetadataTypes::Unknown);
 
-			const bool bNeedAccessors = bIsMultiEntries || bInputHasAnyExtra || bOutputHasAnyExtra || !bSourceIsAttribute || !bTargetIsAttribute || bOutputTypeCast;
+			const bool bNeedAccessors = bInputHasAnyExtra || bOutputHasAnyExtra || !bSourceIsAttribute || !bTargetIsAttribute || bOutputTypeCast;
 
 			// If no accessor, copy over the attribute
 			if (!bNeedAccessors)
@@ -179,10 +179,20 @@ namespace PCGMetadataHelpers
 				// Presence of attribute was already checked before, this should not return null
 				check(SourceAttribute);
 
-				if (FPCGMetadataAttributeBase* NewAttr = TargetMetadata->CopyAttribute(SourceAttribute, LocalDestinationAttribute, /*bKeepParent=*/false, /*bCopyEntries=*/bSameOrigin, /*bCopyValues=*/true))
+				FPCGMetadataDomain* TargetMetadataDomain = TargetMetadata->GetMetadataDomain(LocalDestinationAttribute.MetadataDomain);
+				if (!TargetMetadataDomain)
+				{
+					PCGLog::Metadata::LogInvalidMetadataDomain(OutputTarget, OptionalContext);
+					continue;
+				}
+
+				// Copy entries only if they come from the same data and they are on the same domain.
+				const bool bCopyEntries = bSameOrigin && SourceAttribute->GetMetadataDomain()->GetDomainID() == TargetMetadataDomain->GetDomainID();
+				const bool bSourceSupportsMultiEntries = SourceMetadata->MetadataDomainSupportsMultiEntries(LocalSourceAttribute.MetadataDomain);
+				if (FPCGMetadataAttributeBase* NewAttr = TargetMetadataDomain->CopyAttribute(SourceAttribute, LocalDestinationAttribute.Name, /*bKeepParent=*/false, /*bCopyEntries=*/bCopyEntries, /*bCopyValues=*/true))
 				{
 					// And finally, we create our source and target keys, to get all the metadata entry keys, to remap if we are not the same origin and that we have multiple entries.
-					if (!bSameOrigin)
+					if (!bCopyEntries && bSourceSupportsMultiEntries)
 					{
 						TUniquePtr<const IPCGAttributeAccessorKeys> SourceKeys = PCGAttributeAccessorHelpers::CreateConstKeys(SourceData, InputSource);
 						TUniquePtr<IPCGAttributeAccessorKeys> TargetKeys = PCGAttributeAccessorHelpers::CreateKeys(TargetData, OutputTarget);
@@ -230,7 +240,7 @@ namespace PCGMetadataHelpers
 								for (int EntryIndex = 0; EntryIndex < AllTargetEntryKeysPtr.Num(); ++EntryIndex)
 								{
 									PCGMetadataEntryKey& EntryKey = *AllTargetEntryKeysPtr[EntryIndex];
-									if (EntryKey == PCGInvalidEntryKey || (EntryKey < TargetMetadata->GetItemKeyCountForParent()))
+									if (EntryKey == PCGInvalidEntryKey || (EntryKey < TargetMetadataDomain->GetItemKeyCountForParent()))
 									{
 										AllTargetEntryKeysPtrTemp.Add(&EntryKey);
 									}
@@ -239,7 +249,7 @@ namespace PCGMetadataHelpers
 								if (!AllTargetEntryKeysPtrTemp.IsEmpty())
 								{
 									TRACE_CPUPROFILER_EVENT_SCOPE(FPCGAttributeAccessor::Prepare::AddEntriesInPlace);
-									TargetMetadata->AddEntriesInPlace(AllTargetEntryKeysPtrTemp);
+									TargetMetadataDomain->AddEntriesInPlace(AllTargetEntryKeysPtrTemp);
 								}
 
 								NewAttr->SetValuesFromValueKeys(AllTargetEntryKeysPtr, FinalValueKeys, /*bResetValueOnDefaultValueKey=*/true);
@@ -252,10 +262,14 @@ namespace PCGMetadataHelpers
 							}
 						}
 					}
+					else if (!bCopyEntries && !bSourceSupportsMultiEntries)
+					{
+						NewAttr->SetDefaultValueToFirstEntry();
+					}
 				}
 				else
 				{
-					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailedCreateNewAttribute", "Failed to create new attribute '{0}'"), FText::FromName(LocalDestinationAttribute)));
+					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailedCreateNewAttribute", "Failed to create new attribute '{0}'"), OutputTarget.GetDisplayText()), OptionalContext);
 					continue;
 				}
 			}
@@ -266,7 +280,7 @@ namespace PCGMetadataHelpers
 
 				if (!InputAccessor.IsValid() || !InputKeys.IsValid())
 				{
-					PCGLog::LogWarningOnGraph(LOCTEXT("FailedToCreateInputAccessor", "Failed to create input accessor or iterator"), OptionalContext);
+					PCGLog::Metadata::LogFailToCreateAccessorError(InputSource, OptionalContext);
 					continue;
 				}
 
@@ -289,7 +303,7 @@ namespace PCGMetadataHelpers
 				// If it has any extra, it will try to write to it.
 				if (!bOutputHasAnyExtra && bTargetIsAttribute)
 				{
-					auto CreateAttribute = [TargetMetadata, LocalDestinationAttribute, &InputAccessor](auto Dummy) -> bool
+					auto CreateAttribute = [TargetMetadata, &OutputTarget, &InputAccessor, OptionalContext](auto Dummy) -> bool
 					{
 						using AttributeType = decltype(Dummy);
 						AttributeType DefaultValue{};
@@ -299,12 +313,19 @@ namespace PCGMetadataHelpers
 							DefaultValue = PCG::Private::MetadataTraits<AttributeType>::ZeroValue();
 						}
 
-						return PCGMetadataElementCommon::ClearOrCreateAttribute<AttributeType>(TargetMetadata, LocalDestinationAttribute, std::move(DefaultValue)) != nullptr;
+						if (!PCGMetadataElementCommon::ClearOrCreateAttribute<AttributeType>(TargetMetadata, OutputTarget, std::move(DefaultValue)))
+						{
+							PCGLog::Metadata::LogFailToCreateAttributeError<AttributeType>(OutputTarget.GetDisplayText(), OptionalContext);
+							return false;
+						}
+						else
+						{
+							return true;
+						}
 					};
 
 					if (!PCGMetadataAttribute::CallbackWithRightType(OutputType, CreateAttribute))
 					{
-						PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("FailedToCreateNewAttribute", "Failed to create new attribute '{0}'"), FText::FromName(LocalDestinationAttribute)), OptionalContext);
 						continue;
 					}
 				}
@@ -314,7 +335,7 @@ namespace PCGMetadataHelpers
 
 				if (!OutputAccessor.IsValid() || !OutputKeys.IsValid())
 				{
-					PCGLog::LogWarningOnGraph(LOCTEXT("FailedToCreateOutputAccessor", "Failed to create output accessor or iterator"), OptionalContext);
+					PCGLog::Metadata::LogFailToCreateAccessorError(OutputTarget, OptionalContext);
 					continue;
 				}
 
@@ -368,33 +389,130 @@ namespace PCGMetadataHelpers
 		return CopyAttributes(InParams.TargetData, InParams.SourceData, AttributeSelectors, InParams.bSameOrigin, InParams.OptionalContext);
 	}
 
+	void FPCGCopyAllAttributesParams::InitializeMappingFromDomainNames(const TMap<FName, FName>& MetadataDomainsMapping)
+	{
+		if (MetadataDomainsMapping.IsEmpty())
+		{
+			DomainMapping.Empty(1);
+			DomainMapping = {{PCGMetadataDomainID::Default, PCGMetadataDomainID::Default}};
+			return;
+		}
+		
+		DomainMapping.Empty(MetadataDomainsMapping.Num());
+		
+		if (!SourceData || !TargetData)
+		{
+			return;
+		}
+		
+		FPCGAttributePropertySelector TempSelector{};
+	
+		for (const TPair<FName, FName>& It : MetadataDomainsMapping)
+		{
+			TempSelector.SetDomainName(It.Key);
+			const FPCGMetadataDomainID SourceDomain = SourceData->GetMetadataDomainIDFromSelector(TempSelector);
+			if (!SourceDomain.IsValid())
+			{
+				PCGLog::Metadata::LogInvalidMetadataDomain(TempSelector);
+				continue;
+			}
+				
+			TempSelector.SetDomainName(It.Value);
+			const FPCGMetadataDomainID TargetDomain = TargetData->GetMetadataDomainIDFromSelector(TempSelector);
+			if (!TargetDomain.IsValid())
+			{
+				PCGLog::Metadata::LogInvalidMetadataDomain(TempSelector);
+				continue;
+			}
+		
+			DomainMapping.Emplace(SourceDomain, TargetDomain);
+		}
+	}
+
+	void FPCGCopyAllAttributesParams::InitializeMappingForAllDomains()
+	{
+		DomainMapping.Reset();
+		
+		if (!SourceData || !TargetData)
+		{
+			return;
+		}
+
+		for (const FPCGMetadataDomainID SourceDomain : SourceData->GetAllSupportedMetadataDomainIDs())
+		{
+			if (TargetData->IsSupportedMetadataDomainID(SourceDomain))
+			{
+				DomainMapping.Emplace(SourceDomain, SourceDomain);
+			}
+		}
+	}
+
 	bool CopyAllAttributes(const UPCGData* SourceData, UPCGData* TargetData, FPCGContext* OptionalContext)
 	{
-		if (!TargetData || !SourceData)
+		const FPCGCopyAllAttributesParams InParams
+		{
+			.SourceData = SourceData,
+			.TargetData = TargetData,
+			.OptionalContext = OptionalContext
+		};
+
+		return CopyAllAttributes(InParams);
+	}
+
+	bool CopyAllAttributes(const FPCGCopyAllAttributesParams& InParams)
+	{
+		if (!InParams.TargetData || !InParams.SourceData)
 		{
 			return false;
 		}
 
-		const UPCGMetadata* SourceMetadata = SourceData->ConstMetadata();
+		const UPCGMetadata* SourceMetadata = InParams.SourceData->ConstMetadata();
 		if (!SourceMetadata)
 		{
 			return false;
 		}
 
 		TArray<TTuple<FPCGAttributePropertyInputSelector, FPCGAttributePropertyOutputSelector, EPCGMetadataTypes>> AttributeSelectors;
-		TArray<FName> AttributeNames;
+		TArray<FPCGAttributeIdentifier> AttributeIDs;
 		TArray<EPCGMetadataTypes> AttributeTypes;
-		SourceMetadata->GetAttributes(AttributeNames, AttributeTypes);
+		SourceMetadata->GetAllAttributes(AttributeIDs, AttributeTypes);
 
-		for (const FName& AttributeName : AttributeNames)
+		const FPCGMetadataDomainID DefaultSourceDomain = SourceMetadata->GetConstDefaultMetadataDomain()->GetDomainID();
+
+		for (const FPCGAttributeIdentifier& AttributeID : AttributeIDs)
 		{
+			const bool bIsDefaultDomain = AttributeID.MetadataDomain == DefaultSourceDomain;
+			const FPCGMetadataDomainID* TargetDomainId = nullptr;
+			if (!InParams.DomainMapping.IsEmpty())
+			{
+				TargetDomainId = InParams.DomainMapping.Find(AttributeID.MetadataDomain);
+				if (!TargetDomainId && bIsDefaultDomain)
+				{
+					TargetDomainId = InParams.DomainMapping.Find(PCGMetadataDomainID::Default);
+				}
+
+				if (!TargetDomainId && AttributeID.MetadataDomain.IsDefault())
+				{
+					TargetDomainId = InParams.DomainMapping.Find(DefaultSourceDomain);
+				}
+
+				if (!TargetDomainId)
+				{
+					// Didn't find the domain in the mapping, continue...
+					continue;
+				}
+			}
+			
 			TTuple<FPCGAttributePropertyInputSelector, FPCGAttributePropertyOutputSelector, EPCGMetadataTypes>& Selectors = AttributeSelectors.Emplace_GetRef();
-			Selectors.Get<0>().SetAttributeName(AttributeName);
-			Selectors.Get<1>().SetAttributeName(AttributeName);
+			Selectors.Get<0>().SetAttributeName(AttributeID.Name);
+			Selectors.Get<1>().SetAttributeName(AttributeID.Name);
 			Selectors.Get<2>() = EPCGMetadataTypes::Unknown;
+
+			InParams.SourceData->SetDomainFromDomainID(AttributeID.MetadataDomain, Selectors.Get<0>());
+			InParams.TargetData->SetDomainFromDomainID(TargetDomainId ? *TargetDomainId : AttributeID.MetadataDomain, Selectors.Get<1>());
 		}
 
-		return CopyAttributes(TargetData, SourceData, AttributeSelectors, /*bSameOrigin=*/false, OptionalContext);
+		return CopyAttributes(InParams.TargetData, InParams.SourceData, AttributeSelectors, /*bSameOrigin=*/false, InParams.OptionalContext);
 	}
 
 	void ComputePointWeightedAttribute(FPCGMetadataDomain* InOutMetadata, FPCGPoint& OutPoint, const TArrayView<TPair<const FPCGPoint*, float>>& InWeightedPoints, const FPCGMetadataDomain* InMetadata)
