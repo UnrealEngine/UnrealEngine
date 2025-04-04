@@ -268,7 +268,7 @@ void FStormSyncTransportTcpServer::HandleIncomingBuffer(const FIPv4Endpoint& InE
 void FStormSyncTransportTcpServer::HandleReceivedBuffer(const FIPv4Endpoint& InEndpoint, const TSharedPtr<FSocket>& InClientSocket, const TArray<uint8>& InBytes)
 {
 	UE_LOG(LogStormSyncServer, Display, TEXT("Handle received buffer via %s (Buffer Size: %d)"), *InEndpoint.ToString(), InBytes.Num());
-	ReceivedBufferEvent.Broadcast(InEndpoint, InClientSocket, MakeShared<TArray<uint8>>(InBytes));
+	ReceivedBufferEvent.Broadcast(InEndpoint, InClientSocket, MakeShared<FStormSyncBuffer>(InBytes));
 
 	// Fully received buffer, clean up connection and the state associated with it
 	PendingConnectionsToDisconnect.Enqueue(InEndpoint);

@@ -41,19 +41,19 @@ void UStormSyncImportWorldSubsystem::HandleImportFile(const FString& InFilename)
 	UStormSyncImportSubsystem::Get().EnqueueImportTask(MakeShared<FStormSyncImportFilesTask>(InFilename), GetWorld());
 }
 
-void UStormSyncImportWorldSubsystem::HandleImportBuffer(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncBufferPtr& InBuffer) const
+void UStormSyncImportWorldSubsystem::HandleImportBuffer(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncArchivePtr& InArchive) const
 {
-	if (!InBuffer.IsValid())
+	if (!InArchive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandleImportBuffer failed from invalid buffer"));
+		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandleImportBuffer failed from invalid archive"));
 		return;
 	}
 	
 	UE_LOG(LogStormSyncImport, 
 		Verbose,
-		TEXT("UStormSyncImportWorldSubsystem::HandleImportBuffer InPackageDescriptor: %s, BufferSize: %d (World: %s)"),
+		TEXT("UStormSyncImportWorldSubsystem::HandleImportBuffer InPackageDescriptor: %s, BufferSize: %lld (World: %s)"),
 		*InPackageDescriptor.ToString(),
-		InBuffer->Num(),
+		InArchive->TotalSize(),
 		*GetNameSafe(GetWorld())
 	);
 
@@ -64,5 +64,5 @@ void UStormSyncImportWorldSubsystem::HandleImportBuffer(const FStormSyncPackageD
 		return;
 	}
 
-	UStormSyncImportSubsystem::Get().EnqueueImportTask(MakeShared<FStormSyncImportBufferTask>(InPackageDescriptor, InBuffer), GetWorld());
+	UStormSyncImportSubsystem::Get().EnqueueImportTask(MakeShared<FStormSyncImportBufferTask>(InPackageDescriptor, InArchive), GetWorld());
 }

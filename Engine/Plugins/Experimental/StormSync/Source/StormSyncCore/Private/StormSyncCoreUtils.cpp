@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
+#include "HAL/FileManagerGeneric.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Serialization/MemoryReader.h"
@@ -16,6 +17,38 @@
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "StormSyncCoreUtils"
+
+namespace UE::StormSyncCore::Private
+{
+	// For now, we use the same buffer size as the file writer.
+	// Todo: It might be beneficial to have an implementation for uncached reads/writes
+	// for large file operations which may benefit from buffers that are more aligned with
+	// physical device's page size.
+	constexpr uint64 ChunkBufferSize = PLATFORM_FILE_WRITER_BUFFER_SIZE;
+
+	uint64 GetChunkBufferSize()
+	{
+		return ChunkBufferSize;
+	}
+
+	/** Utility function to copy from one archive to another using a temporary buffer. */
+	void ArchiveCopy(FArchive& InReadArchive, FArchive& InWriteArchive, int64 InSizeToCopy, TArray64<uint8>& InChunkBuffer)
+	{
+		// Note: This should already be validated prior, but we ensure here as a precaution.
+		if(!ensure(InReadArchive.IsLoading()) || !ensure(InWriteArchive.IsSaving()))
+		{
+			return;
+		}
+		
+		while (InSizeToCopy > 0)
+		{
+			const int64 ChunkSize = FMath::Min(InChunkBuffer.Num(), InSizeToCopy);
+			InReadArchive.Serialize(InChunkBuffer.GetData(), ChunkSize);
+			InWriteArchive.Serialize(InChunkBuffer.GetData(), ChunkSize);
+			InSizeToCopy -= ChunkSize;
+		}
+	}
+}
 
 bool FStormSyncCoreUtils::GetAssetData(const FString& InPackageName, TArray<FAssetData>& OutAssets, TArray<FName>& OutDependencies)
 {
@@ -179,7 +212,7 @@ FStormSyncFileDependency FStormSyncCoreUtils::CreateStormSyncFile(const FName& I
 	return FileDependency;
 }
 
-bool FStormSyncCoreUtils::CreatePakBufferWithDependencies(const TArray<FName>& InPackageNames, TArray<uint8>& OutPakBuffer, FText& OutErrorText, const FOnFileAdded& InOnFileAdded)
+bool FStormSyncCoreUtils::CreatePakBufferWithDependencies(const TArray<FName>& InPackageNames, FArchive& OutPakArchive, FText& OutErrorText, const FOnFileAdded& InOnFileAdded)
 {
 	TArray<FName> PackageDependencies;
 	if (!GetDependenciesForPackages(InPackageNames, PackageDependencies, OutErrorText))
@@ -187,10 +220,10 @@ bool FStormSyncCoreUtils::CreatePakBufferWithDependencies(const TArray<FName>& I
 		return false;
 	}
 
-	return CreatePakBuffer(PackageDependencies, OutPakBuffer, OutErrorText, InOnFileAdded);
+	return CreatePakBuffer(PackageDependencies, OutPakArchive, OutErrorText, InOnFileAdded);
 }
 
-bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, TArray<uint8>& OutPakBuffer, FText& OutErrorText, const FOnFileAdded& InOnFileAdded)
+bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, FArchive& OutPakArchive, FText& OutErrorText, const FOnFileAdded& InOnFileAdded)
 {
 	const double StartTime = FPlatformTime::Seconds();
 
@@ -198,6 +231,12 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, T
 	if (InPackageNames.IsEmpty())
 	{
 		OutErrorText = LOCTEXT("CreatePakBuffer_PackageNames_Empty", "Provided PackageNames array is empty.");
+		return false;
+	}
+
+	if (!OutPakArchive.IsSaving())
+	{
+		OutErrorText = FText::FromString(FString::Printf(TEXT("CreatePakBuffer: Archive \"%s\" is not writable."), *OutPakArchive.GetArchiveName()));
 		return false;
 	}
 
@@ -229,20 +268,16 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, T
 		return false;
 	}
 
-	TUniquePtr<FArchive> MemoryArchive = MakeUnique<FMemoryWriter>(OutPakBuffer);
-
-	// Create Pak
-	if (!MemoryArchive.IsValid())
-	{
-		OutErrorText = LOCTEXT("CreatePakBuffer_Invalid_MemoryHandle", "Unable to create in memory archive");
-		return false;
-	}
-
+	const int64 StartOffset = OutPakArchive.Tell();
+	
 	int32 FileCount = PackageNames.Num();
-	*MemoryArchive << FileCount;
+	OutPakArchive << FileCount;
+
+	TArray64<uint8> ChunkBuffer;
+	ChunkBuffer.SetNumUninitialized(UE::StormSyncCore::Private::GetChunkBufferSize());
 
 	UE_LOG(LogStormSyncCore, Display, TEXT("FStormSyncCoreUtils::CreatePakBuffer - Creating Pak file for %d files."), PackageNames.Num());
-
+	
 	for (const FName& PackageName : PackageNames)
 	{
 		const FString PackageNameStr = PackageName.ToString();
@@ -264,27 +299,21 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, T
 			FMD5Hash FileMD5Hash = FMD5Hash::HashFile(*PackageFilepath);
 			FString FileHash = LexToString(FileMD5Hash);
 
-			// Create buffer
-			uint8* FileBuffer = static_cast<uint8*>(FMemory::Malloc(FileSize));
-			FileHandle->Serialize(FileBuffer, FileSize);
-
 			// Write Package path
 			FString FinalAssetName = PackageNameStr + FPaths::GetExtension(PackageFilepath, /*bIncludeDot*/true);
-			*MemoryArchive << FinalAssetName;
+			OutPakArchive << FinalAssetName;
 
 			// Write size of the buffer
-			*MemoryArchive << FileSize;
+			OutPakArchive << FileSize;
 
 			// Write file timestamp
-			*MemoryArchive << Timestamp;
+			OutPakArchive << Timestamp;
 
 			// Write file hash
-			*MemoryArchive << FileHash;
+			OutPakArchive << FileHash;
 
-			// Write to pack
-			MemoryArchive->Serialize(FileBuffer, FileSize);
-
-			FMemory::Free(FileBuffer);
+			// Copy file content to pack
+			UE::StormSyncCore::Private::ArchiveCopy(*FileHandle, OutPakArchive, FileSize, ChunkBuffer);
 
 			// Close the file
 			FileHandle->Close();
@@ -293,40 +322,39 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, T
 		}
 	}
 
-	UE_LOG(LogStormSyncCore, Display, TEXT("Added %d files to %s, %lld bytes total, time %.2lfs."), FileCount, *MemoryArchive->GetArchiveName(), MemoryArchive->TotalSize(), FPlatformTime::Seconds() - StartTime);
-
-	MemoryArchive->Close();
-	MemoryArchive.Reset();
+	UE_LOG(LogStormSyncCore, Display, TEXT("Added %d files to %s, %lld bytes total, time %.2lfs."), FileCount, *OutPakArchive.GetArchiveName(), OutPakArchive.Tell() - StartOffset, FPlatformTime::Seconds() - StartTime);
 
 	return true;
 }
 
-bool FStormSyncCoreUtils::ExtractPakBuffer(const TArray<uint8>& InPakBuffer, const FStormSyncCoreExtractArgs& InExtractArgs, TMap<FString, FString>& OutSuccessfullyExtractedPackages, TArray<FText>& OutErrors)
+bool FStormSyncCoreUtils::ExtractPakBuffer(FArchive& InPakArchive, const FStormSyncCoreExtractArgs& InExtractArgs, TArray<FText>& OutErrors)
 {
-	UE_LOG(LogStormSyncCore, Display, TEXT("FStormSyncCoreUtils:ExtractPakBuffer Extracting package from buffer of size: %d"), InPakBuffer.Num());
-
-	const TUniquePtr<FArchive> MemoryArchive = MakeUnique<FMemoryReader>(InPakBuffer);
-	if (!MemoryArchive.IsValid())
+	if (!InPakArchive.IsLoading())
 	{
-		OutErrors.Add(LOCTEXT("Invalid_PakHandle", "Unable to create pak buffer archive"));
+		UE_LOG(LogStormSyncCore, Error, TEXT("FStormSyncCoreUtils:ExtractPakBuffer Cannot Extract package from non-reader archive \"%s\""), *InPakArchive.GetArchiveName());
 		return false;
 	}
+	
+	UE_LOG(LogStormSyncCore, Display, TEXT("FStormSyncCoreUtils:ExtractPakBuffer Extracting package from archive of size: %lld"), InPakArchive.TotalSize());
 
 	bool bSuccess = true;
 
 	int32 FileCount = 0;
-	*MemoryArchive << FileCount;
+	InPakArchive << FileCount;
 
 	// Notify pack extraction process is starting
 	InExtractArgs.OnPakPreExtract.ExecuteIfBound(FileCount);
 
 	UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils:ExtractPakBuffer FileCount: %d"), FileCount);
 
+	TArray64<uint8> ChunkBuffer;
+	ChunkBuffer.SetNumUninitialized(UE::StormSyncCore::Private::GetChunkBufferSize());
+
 	for (int32 Index = 0; Index < FileCount; ++Index)
 	{
 		// Extract package path
 		FString PackagePath;
-		*MemoryArchive << PackagePath;
+		InPakArchive << PackagePath;
 
 		// We want original PackageName (as right now, pak creation stores the extension in pak file)
 		const FString Extension = FPaths::GetExtension(PackagePath, /*bIncludeDot*/true);
@@ -334,24 +362,15 @@ bool FStormSyncCoreUtils::ExtractPakBuffer(const TArray<uint8>& InPakBuffer, con
 
 		// Extract file Size
 		uint64 FileSize = 0;
-		*MemoryArchive << FileSize;
+		InPakArchive << FileSize;
 
 		// Extract file timestamp
 		int64 Timestamp = 0;
-		*MemoryArchive << Timestamp;
+		InPakArchive << Timestamp;
 
 		// Extract file hash
 		FString FileHash;
-		*MemoryArchive << FileHash;
-
-		// Load remaining data (raw buffer of the file itself)
-		TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> BufferPtr = MakeShareable(new TArray<uint8>());
-
-		TArray<uint8>& Bytes = *BufferPtr.Get();
-		Bytes.Reset(FileSize);
-		Bytes.AddUninitialized(FileSize);
-
-		MemoryArchive->Serialize(Bytes.GetData(), Bytes.Num());
+		InPakArchive << FileHash;
 
 		// Figure out file destination on disk
 		const FName PackageName = FName(*PackagePath);
@@ -363,16 +382,49 @@ bool FStormSyncCoreUtils::ExtractPakBuffer(const TArray<uint8>& InPakBuffer, con
 			// We were not able to determine destination output, mark as errored.
 			OutErrors.Add(ErrorText);
 			bSuccess = false;
+			InPakArchive.Seek(InPakArchive.Tell() + FileSize);	// Skip file content.
 		}
 		else
 		{
 			DestFilepath += Extension;
 
-			OutSuccessfullyExtractedPackages.Add(PackagePath, DestFilepath);
-
 			// Notify pack extraction for individual files
 			FStormSyncFileDependency FileDependency = FStormSyncFileDependency(PackageName, FileSize, Timestamp, FileHash);
-			InExtractArgs.OnFileExtract.ExecuteIfBound(FileDependency, DestFilepath, BufferPtr);
+
+			if (InExtractArgs.OnGetArchiveForExtract.IsBound())
+			{
+				const FStormSyncArchivePtr Archive = InExtractArgs.OnGetArchiveForExtract.Execute(FileDependency, DestFilepath);
+				if (Archive && Archive->IsSaving())
+				{
+					UE::StormSyncCore::Private::ArchiveCopy(InPakArchive, *Archive, FileSize, ChunkBuffer);
+
+					// Call the end of extraction with the archive.
+					InExtractArgs.OnArchiveExtracted.ExecuteIfBound(FileDependency, DestFilepath, Archive);
+				}
+				else
+				{
+					if (Archive && !Archive->IsSaving())
+					{
+						const FString ErrorMessage = FString::Printf(TEXT("FStormSyncCoreUtils::ExtractPakBuffer - A non-saving archive was provided, skipping \"%s\"."), *DestFilepath); 
+						OutErrors.Add(FText::FromString(ErrorMessage));
+						bSuccess = false;
+					}
+					InPakArchive.Seek(InPakArchive.Tell() + FileSize);	// Skip file content.
+				}
+			}
+			else if (InExtractArgs.OnFileExtract.IsBound())
+			{
+				// Load remaining data (raw buffer of the file itself)
+				FStormSyncBufferPtr Buffer = MakeShared<FStormSyncBuffer>();
+				Buffer->Reset(FileSize);
+				Buffer->AddUninitialized(FileSize);
+				InPakArchive.Serialize(Buffer->GetData(), Buffer->Num());
+				InExtractArgs.OnFileExtract.Execute(FileDependency, DestFilepath, Buffer);
+			}
+			else
+			{
+				InPakArchive.Seek(InPakArchive.Tell() + FileSize);	// Skip file content.
+			}
 		}
 	}
 

@@ -7,6 +7,7 @@
 #include "IMessagingModule.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/PackageName.h"
+#include "Serialization/MemoryWriter.h"
 #include "Services/StormSyncPullMessageService.h"
 #include "Services/StormSyncPushMessageService.h"
 #include "Services/StormSyncStatusMessageService.h"
@@ -222,8 +223,9 @@ void FStormSyncTransportClientEndpoint::StartSendingBuffer(const FStormSyncTrans
 	Async(EAsyncExecution::Thread, [LocalWeakThis, ServerAddress, PackageNames, InDoneDelegate]()
 	{
 		FText ErrorText;
-		TArray<uint8> PakBuffer;
-		if (!FStormSyncCoreUtils::CreatePakBuffer(PackageNames, PakBuffer, ErrorText))
+		FStormSyncBuffer PakBuffer;
+		FMemoryWriter64 PakArchiveWriter(PakBuffer);
+		if (!FStormSyncCoreUtils::CreatePakBuffer(PackageNames, PakArchiveWriter, ErrorText))
 		{
 			UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientEndpoint::StartSendingBuffer - CreatePakBuffer Error: %s"), *ErrorText.ToString());
 			InDoneDelegate.ExecuteIfBound(MakeShared<FStormSyncSendingBufferPayload>(ErrorText));
@@ -330,7 +332,7 @@ TArray<FName> FStormSyncTransportClientEndpoint::GetPackageNamesFromModifierInfo
 	return PackageNames;
 }
 
-void FStormSyncTransportClientEndpoint::SendTcpBuffer(const FString& InAddress, const TArray<uint8>& InBuffer)
+void FStormSyncTransportClientEndpoint::SendTcpBuffer(const FString& InAddress, const FStormSyncBuffer& InBuffer)
 {
 	const TSharedPtr<FStormSyncTransportClientSocket> Connection = GetOrCreateClientSocket(InAddress);
 	if (!Connection)

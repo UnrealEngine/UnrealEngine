@@ -81,7 +81,7 @@ public:
 	 * 
 	 * @return Operation status, true if successful
 	 */
-	static bool PerformBufferImport(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncBufferPtr& InBuffer);
+	static bool PerformBufferImport(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncArchivePtr& InArchive);
 
 	/**
 	 * Takes a raw buffer (a storm sync pak) and begins extraction process
@@ -90,14 +90,23 @@ public:
 	 * the list of files that needs to be extracted and updated in this editor instance.
 	 *
 	 * @param InPackageDescriptor The package descriptor for this buffer extraction. Only used for UI message logs.
-	 * @param InBuffer Raw buffer we'd like to extract files from to local project
+	 * @param InArchive Source archive to be parse to extract content
 	 * @param bShowWizard Whether or not to show the import wizard
 	 * @param bDryRun Whether we should proceed to extraction or simply log to console buffer content
 	 * 
 	 * @return Operation status, true if successful
 	 */
-	static bool PerformImport(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncBufferPtr& InBuffer, bool bShowWizard = false, bool bDryRun = false);
+	static bool PerformImport(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncArchivePtr& InArchive, bool bShowWizard = false, bool bDryRun = false);
 
+private:
+	/**
+	 * Parse the buffer to extract all the file information (but skip content)
+	 * @param InArchive Source archive of the pak
+	 * @param OutFileInfos File info in the pak.
+	 * @return true if parsing was successful.
+	 */
+	static bool ParsePak(const FStormSyncArchivePtr& InArchive, TArray<FStormSyncImportFileInfo>& OutFileInfos);
+	
 private:
 	/** The name of the message output log we will send messages to */
 	static constexpr const TCHAR* LogName = TEXT("StormSyncImport");
@@ -122,7 +131,7 @@ private:
 	 * If a change is detected (either missing locally or mismatched file size / hash), OutFilesToImport is filled with a new file info indicating that the
 	 * file needs an import.
 	 */
-	bool FillFilesToImport(const FStormSyncImportFileInfo& InFileInfo, const FString& InDestFilepath, TArray<FStormSyncImportFileInfo>& OutFilesToImport) const;
+	static bool ShouldFileBeImported(FStormSyncImportFileInfo& InFileInfo);
 
 	/** Event handler for core delegate when a pak extraction starts */
 	void HandlePakPreExtract(const FStormSyncPackageDescriptor& InPackageDescriptor, int32 FileCount);
@@ -131,13 +140,16 @@ private:
 	void HandlePakPostExtract(const FStormSyncPackageDescriptor& InPackageDescriptor, int32 FileCount) const;
 
 	/** Event handler for existing asset checkout prior to extracting the new overwriting assets */
-	void HandleExistingAssets(TConstArrayView<const FStormSyncImportFileInfo*> InExistingFiles, bool bInShowPrompt);
+	void HandleExistingAssetsPreExtract(TConstArrayView<const FStormSyncImportFileInfo*> InExistingFiles, bool bInShowPrompt);
 
 	/** Event handler for auto-adding new assets post extracting them */
-	bool HandleNewAssets(TConstArrayView<const FStormSyncImportFileInfo*> InNewFiles, bool bInShowPrompt);
+	bool HandleNewAssetsPostExtract(TConstArrayView<const FStormSyncImportFileInfo*> InNewFiles, bool bInShowPrompt);
 
-	/** Event handler for core delegate when a file is extracted from an incoming pak */
-	void HandlePakAssetExtract(const FStormSyncFileDependency& FileDependency, const FString& DestFilepath, const FStormSyncBufferPtr& FileBuffer);
+	/** Event handler for when a file is about to be extracted from an incoming pak */
+	bool HandlePakAssetPreExtract(const FStormSyncImportFileInfo& InFileInfo);
+
+	/** Event handler for when a file has been extracted from an incoming pak */
+	void HandlePakAssetPostExtract(const FStormSyncImportFileInfo& InFileInfo, bool bInFileWritten);
 
 	/** Checks if given asset is currently being edited, and if so, closes the editor (required prior to file deletion) */
 	static void CloseEditors(const TArray<FAssetData>& InAssets, TArray<FAssetData>& OutClosedAssets);
@@ -169,7 +181,4 @@ private:
 
 	/** Attempts to reload the specified top-level packages. */
 	static void HotReloadPackages(const TArray<FStormSyncEditorFileReport>& InExtractedFileReports, bool bInInteractiveHotReload);
-
-	/** Generates two arrays with pointers to the input file array. One with the already-existing files, and the other with the new files that would be generated in import */
-	static void SplitImportFiles(TConstArrayView<FStormSyncImportFileInfo> InFiles, TArray<const FStormSyncImportFileInfo*>& OutExistingFiles, TArray<const FStormSyncImportFileInfo*>& OutNewFiles);
 };

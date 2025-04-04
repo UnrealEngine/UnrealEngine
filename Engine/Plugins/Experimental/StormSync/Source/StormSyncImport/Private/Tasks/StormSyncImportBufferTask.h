@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "StormSyncCommonTypes.h"
 #include "StormSyncPackageDescriptor.h"
 #include "Tasks/IStormSyncImportTask.h"
 
@@ -9,9 +10,9 @@
 class FStormSyncImportBufferTask final : public IStormSyncImportSubsystemTask
 {
 public:
-	explicit FStormSyncImportBufferTask(const FStormSyncPackageDescriptor& InPackageDescriptor, const TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>& InBuffer)
+	explicit FStormSyncImportBufferTask(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncArchivePtr& InArchive)
 		: PackageDescriptor(InPackageDescriptor)
-		, Buffer(InBuffer)
+		, Archive(InArchive)
 	{
 	}
 
@@ -21,6 +22,6 @@ private:
 	/** Metadata info about buffer being extracted */
 	FStormSyncPackageDescriptor PackageDescriptor;
 	
-	/** Holds a shared ptr to the serialized buffer */
-	TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe> Buffer = nullptr;
+	/** Archive to import */
+	FStormSyncArchivePtr Archive;
 };

@@ -132,7 +132,7 @@ private:
 	void HandlePongMessage(const FStormSyncTransportPongMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InMessageContext);
 	
 	/** Forwards sending of raw buffer over a tcp connection */
-	void SendTcpBuffer(const FString& InAddress, const TArray<uint8>& InBuffer);
+	void SendTcpBuffer(const FString& InAddress, const FStormSyncBuffer& InBuffer);
 
 	/** Handler for when a tcp socket is closing */
 	void OnConnectionClosedForSocket(const FIPv4Endpoint& InEndpoint);

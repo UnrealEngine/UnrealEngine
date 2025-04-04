@@ -5,8 +5,12 @@
 #include "Templates/SharedPointer.h"
 #include "StormSyncCommonTypes.generated.h"
 
+class FArchive;
+
 // Common alias to a ThreadSafe SharedPtr to hold a Buffer (array of uint8)
-using FStormSyncBufferPtr = TSharedPtr<TArray<uint8>, ESPMode::ThreadSafe>;
+using FStormSyncBuffer = TArray64<uint8>;
+using FStormSyncBufferPtr = TSharedPtr<FStormSyncBuffer, ESPMode::ThreadSafe>;
+using FStormSyncArchivePtr = TSharedPtr<FArchive, ESPMode::ThreadSafe>;
 
 /** Engine type values for a storm sync connected device */
 UENUM()

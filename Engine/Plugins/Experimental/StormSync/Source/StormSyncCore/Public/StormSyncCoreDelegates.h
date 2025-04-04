@@ -72,9 +72,9 @@ struct STORMSYNCCORE_API FStormSyncCoreDelegates
 	 * Delegate type for when an incoming pak extraction process starts
 	 *
 	 * @param PackageDescriptor Metadata information about incoming buffer (name, description, etc.)
-	 * @param FileBuffer The raw file buffer (as a  shared ptr array of bytes) for the incoming pak buffer
+	 * @param Archive The archive for the incoming pak buffer
 	 */
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRequestImportBuffer, const FStormSyncPackageDescriptor&, const FStormSyncBufferPtr&);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnRequestImportBuffer, const FStormSyncPackageDescriptor&, const FStormSyncArchivePtr&);
 
 	/**
 	 * Delegate type for when one an incoming pak extraction process starts

@@ -4,6 +4,8 @@
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "StormSyncCoreSettings.h"
 #include "StormSyncCoreUtils.h"
 
@@ -325,14 +327,15 @@ void FStormSyncCoreSpec::Define()
 		It(TEXT("should fail if entries input is empty"), [this]()
 		{
 			FText ErrorText;
-			TArray<uint8> PakBuffer;
+			FStormSyncBuffer PakBuffer;
+			FMemoryWriter64 PakArchiveWriter(PakBuffer);
 			const TArray<FName> PackageNames;
 
-			const bool bResult = FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakBuffer, ErrorText);
+			const bool bResult = FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakArchiveWriter, ErrorText);
 
 			TestFalse(TEXT("CreatePakBufferWithDependencies result is false"), bResult);
 			TestEqual(TEXT("CreatePakBufferWithDependencies ErrorText is the expected one"), ErrorText.ToString(), TEXT("Provided PackageNames array is empty."));
-			TestEqual(TEXT("CreatePakBufferWithDependencies PakBuffer remains empty"), PakBuffer.Num(), 0);
+			TestEqual(TEXT("CreatePakBufferWithDependencies PakBuffer remains empty"), PakBuffer.Num(), static_cast<int64>(0));
 		});
 
 		TArray<FName> FixturePackageNames;
@@ -344,7 +347,8 @@ void FStormSyncCoreSpec::Define()
 			{
 				FText ErrorText;
 
-				TArray<uint8> PakBuffer;
+				FStormSyncBuffer PakBuffer;
+				FMemoryWriter64 PakArchiveWriter(PakBuffer);
 
 				TArray<FName> PackageNames;
 				PackageNames.Add(FixturePackageName);
@@ -358,7 +362,7 @@ void FStormSyncCoreSpec::Define()
 					PackageDescriptor.Dependencies.Add(FileDependency);
 				});
 
-				const bool bResult = FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakBuffer, ErrorText, Delegate);
+				const bool bResult = FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakArchiveWriter, ErrorText, Delegate);
 
 				TestTrue(TEXT("CreatePakBufferWithDependencies result is true"), bResult);
 				TestTrue(TEXT("ErrorText is empty"), ErrorText.IsEmpty());
@@ -386,8 +390,9 @@ void FStormSyncCoreSpec::Define()
 			FText ErrorText;
 			const TArray<FName> PackageNames;
 
-			TArray<uint8> PakBuffer;
-			const bool bResult = FStormSyncCoreUtils::CreatePakBuffer(PackageNames, PakBuffer, ErrorText);
+			FStormSyncBuffer PakBuffer;
+			FMemoryWriter64 PakArchiveWriter(PakBuffer);
+			const bool bResult = FStormSyncCoreUtils::CreatePakBuffer(PackageNames, PakArchiveWriter, ErrorText);
 
 			TestFalse(TEXT("CreatePakBuffer result is false"), bResult);
 			TestEqual(TEXT("CreatePakBuffer ErrorText is the expected one"), ErrorText.ToString(), TEXT("Provided PackageNames array is empty."));
@@ -414,7 +419,8 @@ void FStormSyncCoreSpec::Define()
 					return;
 				}
 
-				TArray<uint8> PakBuffer;
+				FStormSyncBuffer PakBuffer;
+				FMemoryWriter64 PakArchiveWriter(PakBuffer);
 
 				TArray<FStormSyncFileDependency> SuccessfullyPackedFiles;
 				const FStormSyncCoreUtils::FOnFileAdded Delegate = FStormSyncCoreUtils::FOnFileAdded::CreateLambda([&SuccessfullyPackedFiles](const FStormSyncFileDependency& FileDependency)
@@ -422,7 +428,7 @@ void FStormSyncCoreSpec::Define()
 					SuccessfullyPackedFiles.Add(FileDependency);
 				});
 
-				const bool bResult = FStormSyncCoreUtils::CreatePakBuffer(PackageDependencies, PakBuffer, ErrorText, Delegate);
+				const bool bResult = FStormSyncCoreUtils::CreatePakBuffer(PackageDependencies, PakArchiveWriter, ErrorText, Delegate);
 
 				TestTrue(TEXT("CreatePakBufferWithDependencies result is true"), bResult);
 				TestTrue(TEXT("ErrorText is empty"), ErrorText.IsEmpty());
@@ -447,7 +453,8 @@ void FStormSyncCoreSpec::Define()
 			It(FString::Printf(TEXT("should extract package descriptor (%s)"), *FixturePackageName.ToString()), [this, FixturePackageName]()
 			{
 				FText ErrorText;
-				TArray<uint8> PakBuffer;
+				FStormSyncBuffer PakBuffer;
+				FMemoryWriter64 PakArchiveWriter(PakBuffer);
 
 				TArray<FName> PackageNames;
 				PackageNames.Add(FixturePackageName);
@@ -460,7 +467,7 @@ void FStormSyncCoreSpec::Define()
 					PackageDescriptor.Dependencies.Add(FileDependency);
 				});
 
-				if (!FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakBuffer, ErrorText, Delegate))
+				if (!FStormSyncCoreUtils::CreatePakBufferWithDependencies(PackageNames, PakArchiveWriter, ErrorText, Delegate))
 				{
 					AddError(FString::Printf(TEXT("CreatePakBufferWithDependencies Error: %s"), *ErrorText.ToString()));
 					return;
@@ -479,7 +486,7 @@ void FStormSyncCoreSpec::Define()
 					AddInfo(FString::Printf(TEXT("\tOnPakPostExtract %d"), FileCount));
 				});
 
-				ExtractArgs.OnFileExtract.BindLambda([this](const FStormSyncFileDependency& FileDependency, const FString DestFilepath, const FStormSyncBufferPtr& FileBuffer)
+				ExtractArgs.OnFileExtract.BindLambda([this, &SuccessfullyExtractedPackages](const FStormSyncFileDependency& FileDependency, const FString DestFilepath, const FStormSyncBufferPtr& FileBuffer)
 				{
 					AddInfo(FString::Printf(TEXT("\tOnFileExtract")));
 					AddInfo(FString::Printf(TEXT("\t\tPackageName: %s"), *FileDependency.PackageName.ToString()));
@@ -488,11 +495,14 @@ void FStormSyncCoreSpec::Define()
 					AddInfo(FString::Printf(TEXT("\t\tFileBuffer valid: %s"), FileBuffer.IsValid() ? TEXT("valid") : TEXT("invalid")));
 					if (FileBuffer.IsValid())
 					{
-						AddInfo(FString::Printf(TEXT("\t\tFileBuffer size: %d"), FileBuffer->Num()));
+						AddInfo(FString::Printf(TEXT("\t\tFileBuffer size: %lld"), FileBuffer->Num()));
 					}
+
+					SuccessfullyExtractedPackages.Add(FileDependency.PackageName.ToString(), DestFilepath);
 				});
 
-				const bool bResult = FStormSyncCoreUtils::ExtractPakBuffer(PakBuffer, ExtractArgs, SuccessfullyExtractedPackages, Errors);
+				FMemoryReaderView PakArchiveReader(PakBuffer);
+				const bool bResult = FStormSyncCoreUtils::ExtractPakBuffer(PakArchiveReader, ExtractArgs, Errors);
 
 				TestTrue(TEXT("ExtractPakBuffer result is true"), bResult);
 				TestEqual(TEXT("ExtractPakBuffer SuccessfullyExtractedPackages number is equal to the original file numbers"), SuccessfullyExtractedPackages.Num(), PackageDescriptor.Dependencies.Num());

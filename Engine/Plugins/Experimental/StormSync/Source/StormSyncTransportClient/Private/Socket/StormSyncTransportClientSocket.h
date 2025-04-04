@@ -4,6 +4,7 @@
 
 #include "HAL/Runnable.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "StormSyncCommonTypes.h"
 #include "StormSyncTransportSettings.h"
 
 /**
@@ -95,7 +96,7 @@ public:
 	 *
 	 * @param InBuffer The raw buffer to send
 	 */
-	void SendBuffer(const TArray<uint8>& InBuffer);
+	void SendBuffer(const FStormSyncBuffer& InBuffer);
 
 	/**
 	 * Gets the current state of the connection.

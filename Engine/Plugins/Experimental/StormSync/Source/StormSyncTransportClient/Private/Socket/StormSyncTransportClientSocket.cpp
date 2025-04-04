@@ -389,7 +389,7 @@ bool FStormSyncTransportClientSocket::IsConnected() const
 	return Socket && Socket->GetConnectionState() == SCS_Connected;
 }
 
-void FStormSyncTransportClientSocket::SendBuffer(const TArray<uint8>& InBuffer)
+void FStormSyncTransportClientSocket::SendBuffer(const FStormSyncBuffer& InBuffer)
 {
 	const int32 BufferSize = InBuffer.Num();
 

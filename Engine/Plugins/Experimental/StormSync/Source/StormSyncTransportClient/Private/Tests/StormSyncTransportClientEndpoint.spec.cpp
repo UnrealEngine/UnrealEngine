@@ -137,7 +137,7 @@ public:
 							SendMessage(CreateMessage(FStormSyncTransportTcpTransferCompletePacket()));
 							
 							UE_LOG(LogTemp, Display, TEXT("\tFMockTcpServer: We received full buffer!!"));
-							OnReceivedBuffer.ExecuteIfBound(MakeShared<TArray<uint8>>(MessageBuffer));
+							OnReceivedBuffer.ExecuteIfBound(MakeShared<FStormSyncBuffer>(MessageBuffer));
 						}
 					}
 				}

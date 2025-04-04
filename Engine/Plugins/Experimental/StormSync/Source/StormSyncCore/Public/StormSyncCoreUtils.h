@@ -15,36 +15,56 @@
  */
 struct FStormSyncCoreExtractArgs
 {
-	/** Delegate type for when one an incoming pak extraction process starts */
-	DECLARE_DELEGATE_OneParam(FOnPakPreExtract, int32);
-
-	/** Delegate type for when one an incoming pak extraction is ended */
-	DECLARE_DELEGATE_OneParam(FOnPakPostExtract, int32);
-	
-	/** Delegate type for when one asset is being extracted from an incoming pak */
-	DECLARE_DELEGATE_ThreeParams(FOnFileExtract, const FStormSyncFileDependency&, FString, const FStormSyncBufferPtr&);
-
 	/**
 	 * Delegate type for when one an incoming pak extraction process starts
-	 *
 	 * @param FileCount The int32 file count extracted from incoming buffer
 	 */
-	FOnPakPreExtract OnPakPreExtract;
+	DECLARE_DELEGATE_OneParam(FOnPakPreExtract, int32 /*InFileCount*/);
 
 	/**
 	 * Delegate type for when one an incoming pak extraction is ended
-	 *
 	 * @param FileCount The int32 file count extracted from incoming buffer
 	 */
-	FOnPakPostExtract OnPakPostExtract;
+	DECLARE_DELEGATE_OneParam(FOnPakPostExtract, int32 /*InFileCount*/);
+
+	/**
+	 * Delegate type called to obtain an archive to extract an asset. This is called before extraction starts.
+	 * @param InFileDependency struct holding info such as Package Name, File size, timestamp and hash
+	 * @param InDestFilename The fully qualified destination filepath where the file should be extracted to
+	 * @return Archive (writer) into which the incoming file will be written.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(FStormSyncArchivePtr, FOnGetArchiveForExtract, const FStormSyncFileDependency& /*InFileDependency*/, const FString& /*InDestFilename*/);
+
+	/**
+	 * Delegate type called after a file buffer is extracted from an incoming pak into the provided archive.
+ 	 * @param InFileDependency struct holding info such as Package Name, File size, timestamp and hash
+	 * @param InDestFilename The fully qualified destination filepath where the file should be extracted to
+	 * @param InArchive The archive that was returned by FOnGetArchiveForExtract is returned back.
+	 */
+	DECLARE_DELEGATE_ThreeParams(FOnArchiveExtracted, const FStormSyncFileDependency& /*InFileDependency*/, const FString& /*InDestFilename*/, const FStormSyncArchivePtr& /*InArchive*/);
 	
 	/**
-	 * Delegate type triggered when a file asset is extracted from an incoming pak
-	 *
+	 * Delegate type for when one asset is being extracted from an incoming pak
 	 * @param FileDependency struct holding info such as Package Name, File size, timestamp and hash
-	 * @param DestFilepath The fully qualified destination filepath where the file should be extracted to
-	 * @param FileBuffer The raw file buffer (as an array of bytes shared ptr) for the individual files extracted from incoming pak buffer
-	 */
+	 * @param InDestFilename The fully qualified destination filepath where the file should be extracted to
+	 * @param InBuffer The raw buffer (as an array of bytes shared ptr) for the individual files extracted from incoming pak buffer
+	 * @remark if an archive was provided by OnGetArchiveForExtract delegate, this delegate will not be called.
+	*/
+	DECLARE_DELEGATE_ThreeParams(FOnFileExtract, const FStormSyncFileDependency& /*FileDependency*/, FString /*InDestFilename*/, const FStormSyncBufferPtr& /*InBuffer*/);
+	
+	/** Delegate type for when one an incoming pak extraction process starts */
+	FOnPakPreExtract OnPakPreExtract;
+
+	/** Delegate type for when one an incoming pak extraction is ended */
+	FOnPakPostExtract OnPakPostExtract;
+
+	/** Delegate type called to obtain an archive to extract an asset. This is called before extraction starts. */
+	FOnGetArchiveForExtract OnGetArchiveForExtract;
+
+	/** Delegate type called after a file buffer is extracted from the archive. */
+	FOnArchiveExtracted OnArchiveExtracted;
+
+	/** Delegate type triggered when a file asset is extracted from an incoming pak */
 	FOnFileExtract OnFileExtract;
 
 	/** Default constructor */
@@ -149,7 +169,7 @@ public:
 	 * @return Returns true if we were able to generate the pak buffer false if the operation failed.
 	 * Note that in case of failure, ErrorText is filled with further information.
 	 */
-	STORMSYNCCORE_API static bool CreatePakBufferWithDependencies(const TArray<FName>& InPackageNames, TArray<uint8>& OutPakBuffer, FText& OutErrorText, const FOnFileAdded& InOnFileAdded = FOnFileAdded());
+	STORMSYNCCORE_API static bool CreatePakBufferWithDependencies(const TArray<FName>& InPackageNames, FArchive& OutPakArchive, FText& OutErrorText, const FOnFileAdded& InOnFileAdded = FOnFileAdded());
 
 	/**
 	 * Attempts to create an ava pak buffer using a memory archive from the provided list of Package Names.
@@ -161,7 +181,7 @@ public:
 	 * use CreatePakBufferWithDependencies instead.
 	 *
 	 * @param InPackageNames List of package name to include in the pak
-	 * @param OutPakBuffer Raw buffer of the created in memory archive
+	 * @param OutPakArchive Destination archive
 	 * @param OutErrorText Localized Text if the operation failed
 	 * @param InOnFileAdded Delegate triggered with FStormSyncFileDependency for each added file
 	 * 
@@ -170,22 +190,21 @@ public:
 	 * @return Returns true if we were able to generate the pak buffer false if the operation failed.
 	 * Note that in case of failure, ErrorText is filled with further information.
 	 */
-	STORMSYNCCORE_API static bool CreatePakBuffer(const TArray<FName>& InPackageNames, TArray<uint8>& OutPakBuffer, FText& OutErrorText, const FOnFileAdded& InOnFileAdded = FOnFileAdded());
+	STORMSYNCCORE_API static bool CreatePakBuffer(const TArray<FName>& InPackageNames, FArchive& OutPakArchive, FText& OutErrorText, const FOnFileAdded& InOnFileAdded = FOnFileAdded());
 
 	/**
 	 * Main entry point for unpacking. Extracts an ava pak into the current Unreal project (Game content or Plugins content folder)
 	 * 
 	 * Will extract package names from pak buffer, and create any .uasset files that does not exist yet on local project.
 	 *
-	 * @param InPakBuffer Raw ava pak buffer to extract into project
+	 * @param InPakArchive Raw ava pak archive to extract into project
 	 * @param InExtractArgs The arguments used to trigger delegates during extraction process
-	 * @param OutSuccessfullyExtractedPackages Map of successfully imported files. Key is the package name for the file, Value is the output destination.
 	 * @param OutErrors List of localized Text if the operation failed
 	 *
 	 * @return Returns true if we were able to fully import the package and false if the operation failed (even for partial imports).
 	 * Note that in case of failure, Errors array of localized text is filled with further information.
 	 */
-	STORMSYNCCORE_API static bool ExtractPakBuffer(const TArray<uint8>& InPakBuffer, const FStormSyncCoreExtractArgs& InExtractArgs, TMap<FString, FString>& OutSuccessfullyExtractedPackages, TArray<FText>& OutErrors);
+	STORMSYNCCORE_API static bool ExtractPakBuffer(FArchive& InPakArchive, const FStormSyncCoreExtractArgs& InExtractArgs, TArray<FText>& OutErrors);
 
 	/**
 	 * Converts the provided bytes size into a human readable string.

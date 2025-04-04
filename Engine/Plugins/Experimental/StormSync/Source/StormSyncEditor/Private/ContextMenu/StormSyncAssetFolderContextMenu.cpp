@@ -777,15 +777,19 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 		// is false)
 		return;
 	}
-
 	
-	TArray<uint8> Buffer;
-
 	// Create buffer based on provided package names
 	{
 		FScopedSlowTask SlowTask(InPackageNames.Num(), LOCTEXT("ExportPackages_CreatingBuffer", "Creating Buffer..."));
 		SlowTask.MakeDialog();
 
+		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*InFilepath));
+		if (!FileWriter.IsValid())
+		{
+			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Error creating file writer"));
+			return;
+		}
+		
 		const FStormSyncCoreUtils::FOnFileAdded Delegate = FStormSyncCoreUtils::FOnFileAdded::CreateLambda([&SlowTask](const FStormSyncFileDependency& FileDependency)
 		{
 			SlowTask.EnterProgressFrame();
@@ -793,24 +797,13 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 	
 		FText ErrorText;
 		TArray<FStormSyncFileDependency> PackedFiles;
-		if (!FStormSyncCoreUtils::CreatePakBuffer(InPackageNames, Buffer, ErrorText, Delegate))
+		if (!FStormSyncCoreUtils::CreatePakBuffer(InPackageNames, *FileWriter, ErrorText, Delegate))
 		{
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - CreatePakBufferWithDependencies Error: %s"), *ErrorText.ToString());
+			FileWriter.Reset();
+			IFileManager::Get().Delete(*InFilepath);
+			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - CreatePakBuffer Error: %s"), *ErrorText.ToString());
 			return;
 		}
-	}
-
-	// Writing buffer on disk
-	{
-		const TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*InFilepath));
-		if (!FileWriter.IsValid())
-		{
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Error creating file writer"));
-			return;
-		}
-
-		FileWriter->Serialize(Buffer.GetData(), Buffer.Num());
-		FileWriter->Close();
 	}
 
 	// Notify user

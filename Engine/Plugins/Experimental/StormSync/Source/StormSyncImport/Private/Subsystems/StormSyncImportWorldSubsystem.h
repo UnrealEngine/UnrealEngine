@@ -26,5 +26,5 @@ public:
 	virtual void Deinitialize() override;
 	
 	void HandleImportFile(const FString& InFilename) const;
-	void HandleImportBuffer(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncBufferPtr& InBuffer) const;
+	void HandleImportBuffer(const FStormSyncPackageDescriptor& InPackageDescriptor, const FStormSyncArchivePtr& InArchive) const;
 };

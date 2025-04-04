@@ -7,12 +7,12 @@
 
 void FStormSyncImportBufferTask::Run()
 {
-	if (!Buffer.IsValid())
+	if (!Archive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("FStormSyncImportBufferTask::Run failed on invalid buffer"));
+		UE_LOG(LogStormSyncImport, Error, TEXT("FStormSyncImportBufferTask::Run failed on invalid archive"));
 		return;
 	}
 
-	UE_LOG(LogStormSyncImport, Display, TEXT("FStormSyncImportBufferTask::Run for buffer of size %d"), Buffer->Num());
-	UStormSyncImportSubsystem::Get().PerformBufferImport(PackageDescriptor, MoveTemp(Buffer));
+	UE_LOG(LogStormSyncImport, Display, TEXT("FStormSyncImportBufferTask::Run for buffer of size %lld"), Archive->TotalSize());
+	UStormSyncImportSubsystem::Get().PerformBufferImport(PackageDescriptor, MoveTemp(Archive));
 }

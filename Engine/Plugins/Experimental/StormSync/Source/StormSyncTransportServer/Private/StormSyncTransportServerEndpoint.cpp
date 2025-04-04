@@ -8,6 +8,7 @@
 #include "Socket/StormSyncTransportTcpServer.h"
 #include "StormSyncCoreDelegates.h"
 #include "StormSyncCoreUtils.h"
+#include "StormSyncMemoryReader.h"
 #include "StormSyncTransportNetworkUtils.h"
 #include "StormSyncTransportServerLog.h"
 #include "StormSyncTransportSettings.h"
@@ -200,7 +201,7 @@ void FStormSyncTransportServerEndpoint::HandleReceivedTcpBuffer(const FIPv4Endpo
 		return;
 	}
 
-	UE_LOG(LogStormSyncServer, Display, TEXT("Handle received tcp buffer via %s:%d (Buffer Size: %d)"), *InEndpoint.Address.ToString(), InEndpoint.Port, InBuffer->Num());
+	UE_LOG(LogStormSyncServer, Display, TEXT("Handle received tcp buffer via %s:%d (Buffer Size: %lld)"), *InEndpoint.Address.ToString(), InEndpoint.Port, InBuffer->Num());
 
 	// Local copy of the endpoint we're receiving a buffer from
 	FIPv4Endpoint Endpoint = InEndpoint;
@@ -214,7 +215,8 @@ void FStormSyncTransportServerEndpoint::HandleReceivedTcpBuffer(const FIPv4Endpo
 			FText::FromString(Endpoint.Address.ToString())
 		).ToString();
 
-		FStormSyncCoreDelegates::OnRequestImportBuffer.Broadcast(PackageDescriptor, InBuffer);
+		const FStormSyncArchivePtr MemoryReader = MakeShared<FStormSyncMemoryReader>(InBuffer);
+		FStormSyncCoreDelegates::OnRequestImportBuffer.Broadcast(PackageDescriptor, MemoryReader);
 	});
 }
 
