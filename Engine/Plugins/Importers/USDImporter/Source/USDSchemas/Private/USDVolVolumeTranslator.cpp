@@ -151,7 +151,7 @@ namespace UE::UsdVolVolumeTranslator::Private
 						{
 							USD_LOG_USERWARNING(FText::Format(
 								LOCTEXT(
-									"InvalidComponentName",
+									"InvalidComponentNameIndex",
 									"Invalid component name '{0}' for grid '{1}' in VDB file '{2}', as that particular grid only has {3} components."
 								),
 								FText::FromString(DesiredComponent),

@@ -187,7 +187,7 @@ namespace UsdGeomMeshTranslatorImpl
 
 #if !WITH_EDITOR
 		USD_LOG_USERWARNING(FText::Format(
-			LOCTEXT("NaniteSlotWarning", "Not enabling Nanite for mesh generated for prim '{0}' as we can't setup Nanite during runtime"),
+			LOCTEXT("NaniteRuntimeWarning", "Not enabling Nanite for mesh generated for prim '{0}' as we can't setup Nanite during runtime"),
 			FText::FromString(PrimPath.GetString())
 		));
 		return false;
