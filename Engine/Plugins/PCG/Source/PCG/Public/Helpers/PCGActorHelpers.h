@@ -230,6 +230,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	static FIntVector GetCellCoord(FVector InPosition, int InGridSize, bool bUse2DGrid);
 
+	/**
+	 * Return the center of the PCG partition grid cell given a position and the grid size.
+	 */
+	static FVector GetCellCenter(const FVector& InPosition, uint32 InGridSize, bool bUse2DGrid);
+
 	/** Extract the tags and the actor reference of the given actor and hash it. Useful for CRC dependencies that depends on the tags or the instance of the actor.*/
 	static int ComputeHashFromActorTagsAndReference(const AActor* InActor, const bool bIncludeTags, const bool bIncludeActorReference);
 };
