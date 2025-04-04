@@ -14,6 +14,11 @@ UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 	// Set the initial value of MigratePackagePath to be same as the one defined for cinematic characters in the SDK settings
 	const UMetaHumanSDKSettings* MetaHumanSDKSettings = GetDefault<UMetaHumanSDKSettings>();
 	MigratedPackagePath = MetaHumanSDKSettings->CinematicImportPath;
+
+	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Medium);
+	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::High);
+	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Epic);
+
 }
 
 void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)

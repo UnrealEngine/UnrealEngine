@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "Engine/Scene.h"
 #include "Delegates/Delegate.h"
 #include "MetaHumanCharacter.h"
 
@@ -102,6 +103,9 @@ public:
 	/** User defined wardrobe paths */
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe", meta=(DisplayName="New Wardrobe Default Asset Paths"))
 	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
+
+	UPROPERTY(config, EditAnywhere, Category = "RenderingQuality", EditFixedSize, NoClear)
+	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
 
 	/** Triggers when we change the wardrobe paths */
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);

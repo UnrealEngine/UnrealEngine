@@ -40,4 +40,8 @@ public:
 private:
 	
 	struct FPostProcessSettings PostProcessSettings;
+
+	void SetTransmissionForAllLights(bool bTransmissionEnabled);
+
+
 };
