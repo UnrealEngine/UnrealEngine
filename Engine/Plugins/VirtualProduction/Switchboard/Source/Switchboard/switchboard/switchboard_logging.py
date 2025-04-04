@@ -130,32 +130,15 @@ class SBLogger(logging.getLoggerClass()):
     def message(self, message, *args, **kwargs):
         self.log(SBLevels.MESSAGE, message, *args, **kwargs)
 
-    def enable_file_logging(self, log_path: Optional[str] = None):
-        if not log_path:
-            DEFAULT_LOG_PATH = os.path.join(tempfile.gettempdir(), 'switchboard')
-            if not os.path.isdir(DEFAULT_LOG_PATH):
-                os.makedirs(DEFAULT_LOG_PATH)
-            datetime_suffix = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-            self.log_path = os.path.join(DEFAULT_LOG_PATH, f"switchboard_{datetime_suffix}.log")
-        else:
-            self.log_path = log_path
-        self.file_handler = logging.FileHandler(self.log_path)
-        self.file_handler.setFormatter(logging.Formatter(fmt=LOGGING_FMT))
-        self.file_handler.setLevel(logging.DEBUG)  # Log everything.
-        logging.getLogger().addHandler(self.file_handler)  # Add to root.
-
-    def disable_file_logging(self):
-        self.log_path = None
-        if not self.file_handler:
-            return self.warning("No file handler found!")
-        self.removeHandler(self.file_handler)
-        self.file_handler.close()
-
-    def save_log_file(self) -> Optional[str]:
-        if self.log_path is not None:
-            with open(self.log_path, 'w', encoding='utf-8') as file:
-                file.write(_LOG_STREAM.getvalue())
-            return self.log_path
+    @staticmethod
+    def make_log_path(timestamp: datetime.datetime | None = None) -> str:
+        DEFAULT_LOG_DIR = os.path.join(tempfile.gettempdir(), 'switchboard')
+        if not os.path.isdir(DEFAULT_LOG_DIR):
+            os.makedirs(DEFAULT_LOG_DIR)
+        if not timestamp:
+            timestamp = datetime.datetime.now()
+        datetime_suffix = timestamp.strftime('%Y-%m-%d_%H-%M-%S')
+        return os.path.join(DEFAULT_LOG_DIR, f"switchboard_{datetime_suffix}.log")
 
 
 logging.basicConfig(level=logging.DEBUG, format=LOGGING_FMT)
@@ -172,9 +155,6 @@ ROOT_LOGGER = logging.getLogger()
 QT_HANDLER = QtHandler()
 ROOT_LOGGER.addHandler(QT_HANDLER)
 
-# FIXME?: This seems kind of redundant.
-_LOG_STREAM = StringIO()
-LOG_STREAM_HANDLER = logging.StreamHandler(_LOG_STREAM)
-LOG_STREAM_HANDLER.setFormatter(logging.Formatter(fmt=LOGGING_FMT))
-LOG_STREAM_HANDLER.setLevel(logging.DEBUG)
-ROOT_LOGGER.addHandler(LOG_STREAM_HANDLER)
+FILE_HANDLER = logging.FileHandler(SBLogger.make_log_path())
+FILE_HANDLER.setFormatter(logging.Formatter(fmt=LOGGING_FMT))
+ROOT_LOGGER.addHandler(FILE_HANDLER)

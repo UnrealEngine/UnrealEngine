@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from switchboard.config import Config
 from switchboard.devices.device_base import DeviceStatus
 from switchboard.devices.unreal.plugin_unreal import DeviceUnreal
-from ..switchboard_logging import LOGGER
+from ..switchboard_logging import LOGGER, FILE_HANDLER
 
 
 def open_logs_folder():
@@ -145,4 +145,4 @@ def iterate_log_files(config: Config, devices: typing.List[DeviceUnreal], consum
     iterate_mu_session_files()
     consumer(config.multiuser_server_log_path(), os.path.join("MultiUserServer", "UnrealMultiUserServer.log"))
 
-    consumer(LOGGER.save_log_file(), "Switchboard.log")
+    consumer(FILE_HANDLER.baseFilename, "Switchboard.log")

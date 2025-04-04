@@ -202,7 +202,7 @@ class AddConfigDialog(QtWidgets.QDialog):
                 return
 
         try:
-            config_path = config.get_absolute_config_path(config_path_str)
+            config_path = config.CONFIG_MGR.get_absolute_config_path(config_path_str)
         except Exception as e:
             error_msg = QtWidgets.QErrorMessage(self)
             error_msg.showMessage(str(e))
@@ -534,7 +534,7 @@ class AddConfigDialog(QtWidgets.QDialog):
 
     def on_browse_config_path(self):
         config_path_str, _ = QtWidgets.QFileDialog.getSaveFileName(self,
-            'Select config file', str(config.ROOT_CONFIGS_PATH),
+            'Select config file', str(config.CONFIG_MGR.config_dir),
             f'Config files (*{config.CONFIG_SUFFIX})')
 
         if not config_path_str:
@@ -544,9 +544,9 @@ class AddConfigDialog(QtWidgets.QDialog):
         #
         try:
             config_path_str = str(
-                config.get_relative_config_path(config_path_str))
+                config.CONFIG_MGR.get_relative_config_path(config_path_str))
         except Exception as e:
-            config_path_str = str(config.get_absolute_config_path(config_path_str))
+            config_path_str = str(config.CONFIG_MGR.get_absolute_config_path(config_path_str))
 
         self.config_path_line_edit.setText(config_path_str)
 

@@ -87,10 +87,10 @@ class CreateUISearchUpdater:
 
 
 class SettingsDialog(QtCore.QObject):
-    def __init__(self, settings: UserSettings, config: Config):
+    def __init__(self, settings: UserSettings, in_config: Config):
         super().__init__()
         self.plugin_widgets = {}
-        self.config = config
+        self.config = in_config
 
         # Set the UI object
         self.ui = QtWidgets.QDialog()
@@ -103,9 +103,9 @@ class SettingsDialog(QtCore.QObject):
         self._create_search_area(dialog_layout)
         self.general_settings_list = [
             self._create_config_path_settings(),
-            self._create_switchboard_settings(settings, config),
-            self._create_project_settings(config),
-            self._create_multi_user_server_settings(config)
+            self._create_switchboard_settings(settings, self.config),
+            self._create_project_settings(self.config),
+            self._create_multi_user_server_settings(self.config)
         ]
 
         self._create_tab_widget(dialog_layout)
@@ -180,8 +180,7 @@ class SettingsDialog(QtCore.QObject):
         if (self._changed_config_path in self._config_paths
                 and self._changed_config_path != self._current_config_path):
             # Show the confirmation dialog using a relative path to the config.
-            rel_config_path = self.config.get_relative_config_path(
-                self._changed_config_path)
+            rel_config_path = config.CONFIG_MGR.get_relative_config_path(self._changed_config_path)
             reply = QtWidgets.QMessageBox.question(
                 self.ui, 'Confirm Overwrite',
                 ('Are you sure you would like to change the config path and '
@@ -266,12 +265,12 @@ class SettingsDialog(QtCore.QObject):
         layout.addWidget(self.ui.config_path_line_edit)
 
         # Store the current config paths so we can warn about overwriting an existing config.
-        self._config_paths = config.list_config_paths()
+        self._config_paths = config.CONFIG_MGR.list_config_paths()
         self.set_config_path(SETTINGS.CONFIG)
 
         return self.ui.config_path_layout
 
-    def _create_switchboard_settings(self, settings: UserSettings, config: Config):
+    def _create_switchboard_settings(self, settings: UserSettings, in_config: Config):
         self.ui.switchboard_settings_group = CollapsibleGroupBox()
         self.ui.switchboard_settings_group.setTitle("Switchboard")
         layout = QtWidgets.QVBoxLayout(self.ui.switchboard_settings_group)
@@ -279,8 +278,8 @@ class SettingsDialog(QtCore.QObject):
         settings_dict = {
             "address": settings.ADDRESS,
             "transport_path": settings.TRANSPORT_PATH,
-            "listener_exe": config.LISTENER_EXE,
-            "sblhelper_exe": config.SBLHELPER_EXE,
+            "listener_exe": in_config.LISTENER_EXE,
+            "sblhelper_exe": in_config.SBLHELPER_EXE,
         }
 
         self.ui.switchboard_settings_sub_group = QtWidgets.QGroupBox()
@@ -290,30 +289,30 @@ class SettingsDialog(QtCore.QObject):
 
         return self.ui.switchboard_settings_group
 
-    def _create_project_settings(self, config: Config):
+    def _create_project_settings(self, in_config: Config):
         self.ui.project_settings_group = CollapsibleGroupBox()
         self.ui.project_settings_group.setTitle("Project Settings")
         layout = QtWidgets.QVBoxLayout(self.ui.project_settings_group)
 
-        self._create_basic_settings(config, layout)
-        self._create_osc_settings(config, layout)
-        self._create_source_control_settings(config, layout)
+        self._create_basic_settings(in_config, layout)
+        self._create_osc_settings(in_config, layout)
+        self._create_source_control_settings(in_config, layout)
 
         return self.ui.project_settings_group
 
-    def _create_basic_settings(self, config: Config, layout: QtWidgets.QFormLayout):
+    def _create_basic_settings(self, in_config: Config, layout: QtWidgets.QFormLayout):
         self.ui.basic_settings_group = QtWidgets.QGroupBox()
         form_layout = QtWidgets.QFormLayout(self.ui.basic_settings_group)
         layout.addWidget(self.ui.basic_settings_group)
-        self._create_settings_section(config.basic_project_settings, form_layout)
+        self._create_settings_section(in_config.basic_project_settings, form_layout)
 
-    def _create_osc_settings(self, config: Config, layout: QtWidgets.QFormLayout):
+    def _create_osc_settings(self, in_config: Config, layout: QtWidgets.QFormLayout):
         self.ui.osc_settings_group = QtWidgets.QGroupBox("OSC")
         form_layout = QtWidgets.QFormLayout(self.ui.osc_settings_group)
         layout.addWidget(self.ui.osc_settings_group)
-        self._create_settings_section(config.osc_settings, form_layout)
+        self._create_settings_section(in_config.osc_settings, form_layout)
 
-    def _create_source_control_settings(self, config: Config, layout: QtWidgets.QFormLayout):
+    def _create_source_control_settings(self, in_config: Config, layout: QtWidgets.QFormLayout):
         self.ui.source_control_settings_group = QtWidgets.QGroupBox("Source Control")
         self.ui.source_control_settings_group.setCheckable(True)
         self.ui.source_control_settings_group.setStyleSheet(
@@ -326,10 +325,13 @@ class SettingsDialog(QtCore.QObject):
         layout.addWidget(self.ui.source_control_settings_group)
 
         # Source control setting UI is fully enabled / disabled depending on P4_ENABLED
-        self.ui.source_control_settings_group.setChecked(config.P4_ENABLED.get_value())
+        self.ui.source_control_settings_group.setChecked(in_config.P4_ENABLED.get_value())
         self.ui.source_control_settings_group.toggled.connect(self._on_group_source_control_changed)
-        config.P4_ENABLED.signal_setting_changed.connect(self._on_source_control_setting_changed)
-        settings_to_show = {key: setting for (key, setting) in config.source_control_settings.items() if setting != config.P4_ENABLED}
+        in_config.P4_ENABLED.signal_setting_changed.connect(self._on_source_control_setting_changed)
+        settings_to_show = {
+            key: setting for (key, setting) in in_config.source_control_settings.items()
+            if setting != in_config.P4_ENABLED
+        }
 
         self._create_settings_section(settings_to_show, form_layout)
 
@@ -340,7 +342,7 @@ class SettingsDialog(QtCore.QObject):
     def _on_source_control_setting_changed(self, old_value: bool, new_value: bool):
         self.ui.source_control_settings_group.setChecked(new_value)
 
-    def _create_multi_user_server_settings(self, config: Config):
+    def _create_multi_user_server_settings(self, in_config: Config):
         self.ui.multi_user_settings = CollapsibleGroupBox()
         self.ui.multi_user_settings.setTitle("Multi User Server")
         layout = QtWidgets.QVBoxLayout(self.ui.multi_user_settings)
@@ -348,7 +350,7 @@ class SettingsDialog(QtCore.QObject):
         self.ui.multi_user_settings_sub_group = QtWidgets.QGroupBox()
         form_layout = QtWidgets.QFormLayout(self.ui.multi_user_settings_sub_group)
         layout.addWidget(self.ui.multi_user_settings_sub_group)
-        self._create_settings_section(config.mu_settings, form_layout)
+        self._create_settings_section(in_config.mu_settings, form_layout)
 
         return self.ui.multi_user_settings
 
@@ -408,7 +410,8 @@ class SettingsDialog(QtCore.QObject):
         else:
             # prefer relative path when possible
             try:
-                config_path_str = str(config.get_relative_config_path(config_path).with_suffix(''))
+                config_path_str = str(
+                    config.CONFIG_MGR.get_relative_config_path(config_path).with_suffix(''))
             except ValueError:
                 config_path_str = str(config_path)
 
@@ -421,7 +424,7 @@ class SettingsDialog(QtCore.QObject):
             self.ui.config_path_line_edit, "input_error", False)
 
         try:
-            config_path = config.get_absolute_config_path(config_path_str)
+            config_path = config.CONFIG_MGR.get_absolute_config_path(config_path_str)
         except Exception as e:
             sb_widgets.set_qt_property(
                 self.ui.config_path_line_edit, "input_error", True)
@@ -448,7 +451,7 @@ class SettingsDialog(QtCore.QObject):
 
         all_settings = instance_settings + plugin_settings
 
-        scategories = {}
+        scategories: dict[str, list[Setting]] = {}
 
         for setting in all_settings:
 
@@ -496,8 +499,8 @@ class SettingsDialog(QtCore.QObject):
         self,
         plugin_name: str,
         plugin_cls: Device,
-        plugin_settings,
-        device_settings
+        plugin_settings: list[Setting],
+        device_settings: list[tuple[str, list[Setting], list[Setting]]]
     ):
 
         any_device_settings = (

@@ -959,14 +959,14 @@ class SwitchboardDialog(QtCore.QObject):
         # that directory as we go. Config files in the root configs directory
         # will go at the top level.
         menu_hierarchy = {
-            config.ROOT_CONFIGS_PATH: self.window.menu_load_config
+            config.CONFIG_MGR.config_dir: self.window.menu_load_config
         }
 
         def _get_menu_for_path(path):
             # Safe guard to make sure we don't accidentally traverse up past
             # the root configs path.
-            if (path != config.ROOT_CONFIGS_PATH and
-                    config.ROOT_CONFIGS_PATH not in path.parents):
+            if (path != config.CONFIG_MGR.config_dir and
+                    config.CONFIG_MGR.config_dir not in path.parents):
                 return None
 
             path_menu = menu_hierarchy.get(path)
@@ -980,7 +980,7 @@ class SwitchboardDialog(QtCore.QObject):
 
             return path_menu
 
-        config_paths = config.list_config_paths()
+        config_paths = config.CONFIG_MGR.list_config_paths()
 
         # Take a first pass through the config paths just creating the
         # submenus. This makes sure that all submenus appear before any configs
@@ -1012,7 +1012,7 @@ class SwitchboardDialog(QtCore.QObject):
         '''
         config_path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self.window,
-            'Select config file', str(config.ROOT_CONFIGS_PATH),
+            'Select config file', str(config.CONFIG_MGR.config_dir),
             f'Config files (*{config.CONFIG_SUFFIX})'
         )
 
@@ -1141,7 +1141,7 @@ class SwitchboardDialog(QtCore.QObject):
 
         new_config_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self.window,
-            'Select config file', str(config.ROOT_CONFIGS_PATH),
+            'Select config file', str(config.CONFIG_MGR.config_dir),
             f'Config files (*{config.CONFIG_SUFFIX})'
         )
 
@@ -1200,7 +1200,7 @@ class SwitchboardDialog(QtCore.QObject):
         config.list_config_paths(), or it will create a new config.
         """
         # Show the confirmation dialog using a relative path to the config.
-        rel_config_path = config.get_relative_config_path(SETTINGS.CONFIG)
+        rel_config_path = config.CONFIG_MGR.get_relative_config_path(SETTINGS.CONFIG)
         reply = QtWidgets.QMessageBox.question(
             self.window,
             'Delete Config',
@@ -1216,7 +1216,7 @@ class SwitchboardDialog(QtCore.QObject):
                 LOGGER.error(f'menu_delete_config: {e}')
 
             # Grab a new config to lead once this one is deleted
-            config_paths = config.list_config_paths()
+            config_paths = config.CONFIG_MGR.list_config_paths()
 
             if config_paths:
                 self.set_current_config(config_paths[0])

@@ -15,7 +15,7 @@ import weakref
 
 from enum import Enum
 from pathlib import Path, PurePosixPath
-from typing import (Any, Callable, Optional, Tuple, Type, Union, List)
+from typing import Any, Callable, Optional, Tuple, Type, Union, List
 
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -23,23 +23,143 @@ from PySide6 import QtWidgets
 
 from switchboard import switchboard_widgets as sb_widgets
 from switchboard.switchboard_logging import LOGGER
-from switchboard.switchboard_widgets import (
-    DropDownMenuComboBox, NonScrollableComboBox)
+from switchboard.switchboard_widgets import DropDownMenuComboBox, NonScrollableComboBox
 from switchboard import ugs_utils
 from switchboard.sbcache import SBCache, Map
 from switchboard.ue_plugin_utils import UnrealPlugin, UnrealPluginManager
 
-ROOT_CONFIGS_PATH = pathlib.Path(__file__).parent.with_name('configs')
-CONFIG_SUFFIX = '.json'
 
-USER_SETTINGS_FILE_NAME = 'user_settings.json'
-USER_SETTINGS_FILE_PATH = ROOT_CONFIGS_PATH.joinpath(USER_SETTINGS_FILE_NAME)
-USER_SETTINGS_BACKUP_FILE_NAME = 'corrupted_user_settings_backup.json'
-USER_SETTINGS_BACKUP_FILE_PATH = ROOT_CONFIGS_PATH.joinpath(USER_SETTINGS_BACKUP_FILE_NAME)
+CONFIG_SUFFIX = '.json'
 
 DEFAULT_MAP_TEXT = '-- Default Map --'
 
 ENABLE_UGS_SUPPORT = False
+
+
+class ConfigManager:
+    DEFAULT_CONFIG_DIR = pathlib.Path(__file__).parent.with_name('configs')
+    CONFIG_ENV_VAR = 'SWITCHBOARD_CONFIG_DIR'
+
+    USER_SETTINGS_FILE_NAME = 'user_settings.json'
+    USER_SETTINGS_BACKUP_FILE_NAME = 'corrupted_user_settings_backup.json'
+
+    def __init__(
+        self,
+        config_dir: pathlib.Path | None = None
+    ):
+        LOGGER.debug('Initializing ConfigManager')
+
+        self.config_dir = config_dir or self._determine_config_dir()
+        LOGGER.debug(f'Config dir set to {self.config_dir}')
+
+    @classmethod
+    def _fmt_env_var(cls, var) -> str:
+        return f'%{var}%' if sys.platform.startswith('win') else f'${var}'
+
+    def _config_dir_valid(self, check_dir: pathlib.Path) -> bool:
+        check_dir.mkdir(parents=True, exist_ok=True)
+        return check_dir.is_dir()
+
+    def _determine_config_dir(self) -> pathlib.Path:
+        sb_buildver = ugs_utils.get_sb_buildver()
+        if sb_branch := sb_buildver.get('BranchName'): # "++UE5+Main"
+            sb_branch = str(sb_branch).strip('+').replace('+', '_').upper() # "UE5_MAIN"
+            stream_env_var = f'{self.CONFIG_ENV_VAR}_{sb_branch}' # "SB_CONFIG_DIR_UE5_MAIN"
+
+            LOGGER.debug(f'Looking for config dir override: {self._fmt_env_var(stream_env_var)}')
+            if stream_dir := os.environ.get(stream_env_var):
+                stream_dir = pathlib.Path(stream_dir)
+                if self._config_dir_valid(stream_dir):
+                    return stream_dir
+
+        LOGGER.debug(f'Looking for config dir override: {self._fmt_env_var(self.CONFIG_ENV_VAR)}')
+        if override_dir := os.environ.get(self.CONFIG_ENV_VAR):
+            override_dir = pathlib.Path(override_dir)
+            if self._config_dir_valid(override_dir):
+                return override_dir
+
+        return self.DEFAULT_CONFIG_DIR
+
+    @property
+    def user_settings_file_path(self) -> pathlib.Path:
+        '''Path to the "global" settings, including the last loaded config.'''
+        return self.config_dir.joinpath(self.USER_SETTINGS_FILE_NAME)
+
+    @property
+    def user_settings_backup_file_path(self) -> pathlib.Path:
+        '''Path at which a backup is automatically created if we're unable to load.'''
+        return self.config_dir.joinpath(self.USER_SETTINGS_BACKUP_FILE_NAME)
+
+    def list_config_paths(self) -> list[pathlib.Path]:
+        '''
+        Returns a list of absolute paths to all config files in the configs dir.
+        '''
+        self.config_dir.mkdir(parents=True, exist_ok=True)
+
+        # Find all JSON files in the config dir recursively, but exclude the user
+        # settings file.
+        config_paths = [
+            path for path in self.config_dir.rglob(f'*{CONFIG_SUFFIX}')
+            if (path != self.user_settings_file_path and
+                path != self.user_settings_backup_file_path)
+        ]
+
+        return config_paths
+
+    def get_absolute_config_path(
+        self,
+        config_path: Union[str, pathlib.Path]
+    ) -> pathlib.Path:
+        '''
+        Returns the given string or path object as an absolute config path.
+
+        The string/path is validated to ensure that:
+        - It is not empty, or all whitespace
+        - It ends with the config path suffix
+        - It is not the same path as the user settings file path
+        '''
+        if isinstance(config_path, str):
+            config_path = config_path.strip()
+            if not config_path:
+                raise ConfigPathEmptyError('Config path cannot be empty')
+
+            config_path = pathlib.Path(config_path)
+
+        # Manually add the suffix instead of using pathlib.Path.with_suffix().
+        # For strings like "foo.bar", with_suffix() will first remove ".bar"
+        # before adding the suffix, which we don't want it to do.
+        if not config_path.name.endswith(CONFIG_SUFFIX):
+            config_path = config_path.with_name(
+                f'{config_path.name}{CONFIG_SUFFIX}')
+
+        if not config_path.is_absolute():
+            # Relative paths can simply be made absolute.
+            config_path = self.config_dir.joinpath(config_path)
+
+        if config_path.resolve() == self.user_settings_file_path:
+            raise ConfigPathIsUserSettingsError(
+                'Config path cannot be the same as the user settings file '
+                f'path "{self.user_settings_file_path}"')
+
+        return config_path
+
+    def get_relative_config_path(
+        self,
+        config_path: Union[str, pathlib.Path]
+    ) -> pathlib.Path:
+        '''
+        Returns the given string or path object as a config path relative to the
+        root configs path.
+
+        An absolute path is generated first to perform all of the same validation
+        as get_absolute_config_path() before the relative path is computed and
+        returned.
+        '''
+        config_path = self.get_absolute_config_path(config_path)
+        return config_path.relative_to(self.config_dir)
+
+
+CONFIG_MGR = ConfigManager()
 
 
 def map_name_is_valid(map_name: str) -> bool:
@@ -69,12 +189,13 @@ def get_game_launch_level_path() -> str:
         parser = ugs_utils.IniParser()
 
         try:
-            engine_ini_file = open(engine_ini, "r", encoding="utf-8")
-            parser.read_file(engine_ini_file)
+            with open(engine_ini, encoding='utf-8') as engine_ini_file:
+                parser.read_file(engine_ini_file)
 
-            levels = parser.try_get('/Script/EngineSettings.GameMapsSettings', 'GameDefaultMap')
+                levels = parser.try_get('/Script/EngineSettings.GameMapsSettings',
+                                        'GameDefaultMap')
 
-            if len(levels) == 0:
+            if not levels:
                 raise Exception('Default map is not set in DefaultEngine.ini')
 
             level = levels[0]
@@ -2246,70 +2367,12 @@ class ConfigPathEmptyError(ConfigPathError):
     pass
 
 
-class ConfigPathLocationError(ConfigPathError):
-    '''
-    Exception type raised when a config path is located outside of the root
-    configs directory.
-    '''
-    pass
-
-
 class ConfigPathIsUserSettingsError(ConfigPathError):
     '''
     Exception type raised when the user settings file path is used as a config
     path.
     '''
     pass
-
-
-def get_absolute_config_path(
-        config_path: Union[str, pathlib.Path]) -> pathlib.Path:
-    '''
-    Returns the given string or path object as an absolute config path.
-
-    The string/path is validated to ensure that:
-      - It is not empty, or all whitespace
-      - It ends with the config path suffix
-      - It is not the same path as the user settings file path
-    '''
-    if isinstance(config_path, str):
-        config_path = config_path.strip()
-        if not config_path:
-            raise ConfigPathEmptyError('Config path cannot be empty')
-
-        config_path = pathlib.Path(config_path)
-
-    # Manually add the suffix instead of using pathlib.Path.with_suffix().
-    # For strings like "foo.bar", with_suffix() will first remove ".bar"
-    # before adding the suffix, which we don't want it to do.
-    if not config_path.name.endswith(CONFIG_SUFFIX):
-        config_path = config_path.with_name(
-            f'{config_path.name}{CONFIG_SUFFIX}')
-
-    if not config_path.is_absolute():
-        # Relative paths can simply be made absolute.
-        config_path = ROOT_CONFIGS_PATH.joinpath(config_path)
-
-    if config_path.resolve() == USER_SETTINGS_FILE_PATH:
-        raise ConfigPathIsUserSettingsError(
-            'Config path cannot be the same as the user settings file '
-            f'path "{USER_SETTINGS_FILE_PATH}"')
-
-    return config_path
-
-
-def get_relative_config_path(
-        config_path: Union[str, pathlib.Path]) -> pathlib.Path:
-    '''
-    Returns the given string or path object as a config path relative to the
-    root configs path.
-
-    An absolute path is generated first to perform all of the same validation
-    as get_absolute_config_path() before the relative path is computed and
-    returned.
-    '''
-    config_path = get_absolute_config_path(config_path)
-    return config_path.relative_to(ROOT_CONFIGS_PATH)
 
 
 class ConfigPathValidator(QtGui.QValidator):
@@ -2324,7 +2387,7 @@ class ConfigPathValidator(QtGui.QValidator):
 
     def validate(self, input, pos):
         try:
-            get_absolute_config_path(input)
+            CONFIG_MGR.get_absolute_config_path(input)
         except Exception:
             return QtGui.QValidator.Intermediate
 
@@ -2342,7 +2405,7 @@ class EngineSyncMethod(Enum):
 
 class Config(object):
 
-    DEFAULT_CONFIG_PATH = ROOT_CONFIGS_PATH.joinpath(f'Default{CONFIG_SUFFIX}')
+    DEFAULT_CONFIG_PATH = CONFIG_MGR.get_relative_config_path(f'Default')
 
     saving_allowed = True
     saving_allowed_fifo = []
@@ -2364,10 +2427,10 @@ class Config(object):
     def init_with_file_path(self, file_path: Union[str, pathlib.Path]):
         if file_path:
             try:
-                self.file_path = get_absolute_config_path(file_path)
+                self.file_path = CONFIG_MGR.get_absolute_config_path(file_path)
 
                 # Read the json config file
-                with open(self.file_path, 'r') as f:
+                with open(self.file_path, encoding='utf-8') as f:
                     LOGGER.debug(f'Loading Config {self.file_path}')
                     data = json.load(f)
 
@@ -2377,7 +2440,7 @@ class Config(object):
                 data = {}
             except ValueError:
                 # The original file will be overwritten
-                self._backup_corrupted_config(self.file_path.__str__())
+                self._backup_corrupted_config(str(self.file_path))
                 data = {}
         else:
             self.file_path = None
@@ -2482,7 +2545,7 @@ class Config(object):
         ''' Initialize new configuration '''
 
         # Assign self.file_path before the basic_project_settings line because it requires it to be updated.
-        self.file_path = get_absolute_config_path(file_path)
+        self.file_path = CONFIG_MGR.get_absolute_config_path(file_path)
 
         basic_project_settings = {
                 "project_name": self.file_path.stem,
@@ -2877,7 +2940,7 @@ class Config(object):
 
         If a file already exists at the new path, it will be overwritten.
         """
-        new_config_path = get_absolute_config_path(new_config_path)
+        new_config_path = CONFIG_MGR.get_absolute_config_path(new_config_path)
 
         if self.file_path:
             new_config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2892,7 +2955,7 @@ class Config(object):
 
         If a file already exists at the new path, it will be overwritten.
         """
-        new_config_path = get_absolute_config_path(new_config_path)
+        new_config_path = CONFIG_MGR.get_absolute_config_path(new_config_path)
 
         new_project_name = new_config_path.stem
 
@@ -2993,7 +3056,7 @@ class Config(object):
 
         try:
             self.file_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.file_path, 'w') as f:
+            with open(self.file_path, 'w', encoding='utf-8') as f:
                 temp_buf.seek(0)
                 shutil.copyfileobj(temp_buf, f)
                 LOGGER.debug(f'Config File: {self.file_path} updated')
@@ -3289,41 +3352,45 @@ class Config(object):
 
 class UserSettings(object):
     def init(self):
+        user_settings_path = CONFIG_MGR.user_settings_file_path
+
         try:
-            with open(USER_SETTINGS_FILE_PATH) as f:
-                LOGGER.debug(f'Loading Settings {USER_SETTINGS_FILE_PATH}')
+            with open(user_settings_path, encoding='utf-8') as f:
+                LOGGER.debug(f'Loading Settings {user_settings_path}')
                 data = json.load(f)
         except FileNotFoundError:
             # Create a default user_settings
             LOGGER.debug('Creating default user settings')
             data = {}
         except ValueError:
-            LOGGER.error(f'{USER_SETTINGS_FILE_NAME} has invalid JSON format. ')
+            LOGGER.error(f'{user_settings_path} has invalid JSON format. ')
+
+            backup_path = CONFIG_MGR.user_settings_backup_file_path
 
             answer = QtWidgets.QMessageBox.question(
                 None,
                 'Invalid User Settings',
-                 f'User settings has invalid JSON format and will be replaced with a valid a new default JSON.'
-                 f'\n\nDo you want to save a backup named {USER_SETTINGS_BACKUP_FILE_NAME} (overrides existing)?',
+                'User settings has invalid JSON format and will be replaced with a valid a new default JSON.\n\n'
+                f'Do you want to save a backup named {ConfigManager.USER_SETTINGS_BACKUP_FILE_NAME} (overwrites existing)?',
                  QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No
             )
             if answer == QtWidgets.QMessageBox.Yes:
-                if os.path.exists(USER_SETTINGS_BACKUP_FILE_PATH):
-                    os.remove(USER_SETTINGS_BACKUP_FILE_PATH)
-                shutil.copy(USER_SETTINGS_FILE_PATH, USER_SETTINGS_BACKUP_FILE_PATH)
+                if os.path.exists(backup_path):
+                    os.remove(backup_path)
+                shutil.copy(user_settings_path, backup_path)
 
             data = {}
 
         self.CONFIG = data.get('config')
         if self.CONFIG:
             try:
-                self.CONFIG = get_absolute_config_path(self.CONFIG)
+                self.CONFIG = CONFIG_MGR.get_absolute_config_path(self.CONFIG)
             except ConfigPathError as e:
                 LOGGER.error(e)
                 self.CONFIG = None
 
         if not self.CONFIG:
-            config_paths = list_config_paths()
+            config_paths = CONFIG_MGR.list_config_paths()
             self.CONFIG = config_paths[0] if config_paths else None
 
         # Address of the machine running Switchboard
@@ -3370,29 +3437,14 @@ class UserSettings(object):
 
         if self.CONFIG:
             try:
-                data['config'] = str(get_relative_config_path(self.CONFIG))
+                data['config'] = str(CONFIG_MGR.get_relative_config_path(self.CONFIG))
             except ConfigPathError as e:
                 LOGGER.error(e)
             except ValueError as e:
                 data['config'] = str(self.CONFIG)
 
-        with open(USER_SETTINGS_FILE_PATH, 'w') as f:
+        with open(CONFIG_MGR.user_settings_file_path, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=4)
-
-
-def list_config_paths() -> list[pathlib.Path]:
-    '''
-    Returns a list of absolute paths to all config files in the configs dir.
-    '''
-    ROOT_CONFIGS_PATH.mkdir(parents=True, exist_ok=True)
-
-    # Find all JSON files in the config dir recursively, but exclude the user
-    # settings file.
-    config_paths = [
-        path for path in ROOT_CONFIGS_PATH.rglob(f'*{CONFIG_SUFFIX}')
-        if path != USER_SETTINGS_FILE_PATH and path != USER_SETTINGS_BACKUP_FILE_PATH]
-
-    return config_paths
 
 
 # Get the user settings and load their config
