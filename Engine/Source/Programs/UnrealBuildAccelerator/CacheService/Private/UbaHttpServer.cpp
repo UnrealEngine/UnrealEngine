@@ -31,7 +31,7 @@ namespace uba
 		char response[1024];
 		auto sendAndExit = MakeGuard([&]()
 			{
-				NetworkBackend::SendContext sendContext; c.server.m_backend.Send(c.server.m_logger, c.connection, response, u32(strlen(response)), sendContext);
+				NetworkBackend::SendContext sendContext; c.server.m_backend.Send(c.server.m_logger, c.connection, response, u32(strlen(response)), sendContext, TC("HttpServer"));
 				delete[] bodyData;
 			});
 

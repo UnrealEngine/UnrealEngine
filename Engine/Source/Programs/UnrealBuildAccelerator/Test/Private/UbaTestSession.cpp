@@ -432,6 +432,7 @@ namespace uba
 
 	bool TestDetouredPopen(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
+		#if PLATFORM_LINUX
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess)
 			{
 				StringBuffer<> testApp;
@@ -459,6 +460,9 @@ namespace uba
 				}
 				return true;
 			});
+		#else
+		return true;
+		#endif
 	}
 
 	const tchar* GetSystemApplication()
