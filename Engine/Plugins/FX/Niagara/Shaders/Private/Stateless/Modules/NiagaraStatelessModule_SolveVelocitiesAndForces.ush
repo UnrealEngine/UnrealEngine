@@ -21,7 +21,7 @@ float	SolveVelocitiesAndForces_ConeAngleScale;
 float	SolveVelocitiesAndForces_ConeAngleBias;
 float	SolveVelocitiesAndForces_ConeVelocityFalloff;
 
-uint	SolveVelocitiesAndForces_PontVelocityEnabled;
+uint	SolveVelocitiesAndForces_PointVelocityEnabled;
 float	SolveVelocitiesAndForces_PointVelocityScale;
 float	SolveVelocitiesAndForces_PointVelocityBias;
 float3	SolveVelocitiesAndForces_PointOrigin;
@@ -84,7 +84,7 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 		ModuleData.Velocity += RotateVectorByQuat(Direction, SolveVelocitiesAndForces_ConeQuat) * VelocityScale;
 	}
 
-	if ( SolveVelocitiesAndForces_PontVelocityEnabled != 0 )
+	if ( SolveVelocitiesAndForces_PointVelocityEnabled != 0 )
 	{
 		const float3 FallbackDir = RandomUnitFloat3(8);
 		const float3 Delta = Particle.Position - SolveVelocitiesAndForces_PointOrigin;

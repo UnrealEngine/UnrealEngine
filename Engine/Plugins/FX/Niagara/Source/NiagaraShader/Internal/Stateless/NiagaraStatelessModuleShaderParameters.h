@@ -165,7 +165,7 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_ConeAngleBias)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_ConeVelocityFalloff)
 
-		SHADER_PARAMETER(uint32,		SolveVelocitiesAndForces_PontVelocityEnabled)
+		SHADER_PARAMETER(uint32,		SolveVelocitiesAndForces_PointVelocityEnabled)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_PointVelocityScale)
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_PointVelocityBias)
 		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_PointOrigin)
