@@ -679,7 +679,7 @@ public:
 		}
 	}
 
-	TSharedRef<SWidget> GetDefaultTooltip() const
+	TSharedRef<SDocumentationToolTip> GetDefaultToolTip() const
 	{
 		const FAssetData& AssetData = AssetThumbnail->GetAssetData();
 
@@ -1528,7 +1528,9 @@ void SAssetThumbnailToolTip::OnOpening()
 		TSharedPtr<SAssetThumbnail> AssetViewItemPin = AssetThumbnail.Pin();
 		if (AssetViewItemPin.IsValid())
 		{
-			SetContentWidget(AssetViewItemPin->GetDefaultTooltip());
+			TSharedRef<SDocumentationToolTip> AssetToolTipRef = AssetViewItemPin->GetDefaultToolTip();
+			SetContentWidget(AssetToolTipRef);
+			AssetToolTip = AssetToolTipRef.ToSharedPtr();
 		}
 	}
 }
@@ -1536,6 +1538,20 @@ void SAssetThumbnailToolTip::OnOpening()
 void SAssetThumbnailToolTip::OnClosed()
 {
 	ResetContentWidget();
+}
+
+bool SAssetThumbnailToolTip::IsInteractive() const
+{
+	if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+	{
+		TSharedPtr<SAssetThumbnail> AssetViewItemPin = AssetThumbnail.Pin();
+		if (!IsEmpty() && AssetViewItemPin.IsValid() && AssetToolTip.IsValid())
+		{
+			return AssetToolTip->IsInteractive();
+		}
+		return false;
+	}
+	return false;
 }
 
 FAssetThumbnail::FAssetThumbnail( UObject* InAsset, uint32 InWidth, uint32 InHeight, const TSharedPtr<class FAssetThumbnailPool>& InThumbnailPool )

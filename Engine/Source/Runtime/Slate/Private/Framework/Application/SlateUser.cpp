@@ -561,7 +561,7 @@ void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Sl
 
 	// Place the window as close to the given location as possible (MoveWindowTo will adjust the window's position to stay onscreen, if needed)
 	const FSlateRect Anchor(InLocation.X, InLocation.Y, InLocation.X, InLocation.Y);
-	ActiveTooltipInfo.DesiredLocation = SlateApp.CalculateTooltipWindowPosition(Anchor, TooltipWindow->GetDesiredSizeDesktopPixels(), /*bAutoAdjustForDPIScale =*/false);
+	ActiveTooltipInfo.DesiredLocation = SlateApp.CalculateTooltipWindowPosition(Anchor, TooltipWindow->GetDesiredSizeDesktopPixels(), /*bAutoAdjustForDPIScale =*/false, (InTooltip->IsInteractive()) ? EPopupCursorOverlapMode::AllowOverlap : EPopupCursorOverlapMode::PreventOverlap);
 	TooltipWindow->MoveWindowTo(ActiveTooltipInfo.DesiredLocation);
 
 	TooltipWindow->SetOpacity(0.0f);
@@ -1311,6 +1311,8 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				}
 			}
 		}
+
+		ActiveTooltipInfo.HasBeenPositioned = false;
 	}
 	
 	// If a widget under the cursor has a tool-tip forcefield active, then go through any menus
@@ -1330,27 +1332,45 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		}
 	}
 
+	// Start by targeting the position calculated last frame.
 	FVector2f DesiredLocation = ActiveTooltipInfo.DesiredLocation;
-	if ((ActiveTooltip && !ActiveTooltip->IsInteractive()) || (NewTooltip && NewTooltip != ActiveTooltip))
-	{
-		// New tooltips and non-interactive tooltips appear offset from the cursor position, and they follow the cursor as it moves.	
-		DesiredLocation = GetPreviousCursorPosition() + SlateDefs::TooltipOffsetFromMouse;
 
-		// Allow interactive tooltips to adjust the window location
-		if (NewTooltip && NewTooltip->IsInteractive() && !NewTooltipVisualizer.IsValid())
+	// When a tooltip changes from interactive back to regular, there are a few frames during which IsInteractive()
+	// returns false, but the tooltip window is still rendering the interactive content. Computing a new desired location
+	// during this state can lead to the tooltip jumping around visibly. This variable indicates when we're in this situation,
+	// so that we don't look for a new desired location yet.
+	bool bStillAtInteractiveSize = !bTooltipChanged && ActiveTooltip && ActiveTooltipInfo.WasInteractive && TooltipWindowPtr.IsValid() && ActiveTooltipInfo.DesiredSize == TooltipWindowPtr.Pin()->GetDesiredSizeDesktopPixels();
+
+	// Calculate a new desired location for the tooltip if:
+	// - it's a non-interactive tooltip, do this every frame so that it moves with the cursor,
+	//   unless the tooltip window is still rendering interactive content.
+	// - if it's interactive, only do this if the tooltip hasn't been positioned yet.
+	if (ActiveTooltip)
+	{
+		if ((!ActiveTooltip->IsInteractive() && !bStillAtInteractiveSize) || !ActiveTooltipInfo.HasBeenPositioned)
 		{
-			FVector2D DesiredLocation2d(DesiredLocation);
-			NewTooltip->OnSetInteractiveWindowLocation(DesiredLocation2d);
-			DesiredLocation = UE::Slate::CastToVector2f(DesiredLocation2d);
+			// New tooltips and non-interactive tooltips appear offset from the cursor position, and they follow the cursor as it moves.	
+			DesiredLocation = GetPreviousCursorPosition() + SlateDefs::TooltipOffsetFromMouse;
+			ActiveTooltipInfo.WasInteractive = false;
+			ActiveTooltipInfo.HasBeenPositioned = true;
+
+			// Allow interactive tooltips to adjust the window location
+			if (ActiveTooltip->IsInteractive() && !NewTooltipVisualizer.IsValid())
+			{
+				FVector2D DesiredLocation2d(DesiredLocation);
+				ActiveTooltip->OnSetInteractiveWindowLocation(DesiredLocation2d);
+				DesiredLocation = UE::Slate::CastToVector2f(DesiredLocation2d);
+			}
 		}
 	}
 
+	// Move the desired position back from the edges of the screen if needed.
 	FVector2f TooltipSize(ForceInitToZero);
 	if (TooltipWindowPtr.IsValid())
 	{
 		TooltipSize = TooltipWindowPtr.Pin()->GetDesiredSizeDesktopPixels();
 		FSlateRect Anchor(DesiredLocation.X, DesiredLocation.Y, DesiredLocation.X, DesiredLocation.Y);
-		DesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false);
+		DesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false, FVector2f::ZeroVector, EOrientation::Orient_Vertical, EPopupLayoutMode::ToolTip);
 	}
 
 	// Repel tooltip from a force field, if necessary
@@ -1371,7 +1391,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				{
 					FVector2f TentativeDesiredLocation = DesiredLocation + FVector2f(TooltipShift.X, 0);
 					FSlateRect Anchor(TentativeDesiredLocation.X, TentativeDesiredLocation.Y, TentativeDesiredLocation.X, TentativeDesiredLocation.Y);
-					FVector2f NewDesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false);
+					FVector2f NewDesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false, FVector2f::ZeroVector, EOrientation::Orient_Vertical, EPopupLayoutMode::ToolTip);
 					// If after adjustment the tooltip still overlaps with the force field, try the other direction
 					if (FSlateRect::DoRectanglesIntersect(ForceFieldRect.GetValue(), FSlateRect(NewDesiredLocation, NewDesiredLocation + TooltipSize)))
 					{
@@ -1383,7 +1403,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				{
 					FVector2f TentativeDesiredLocation = DesiredLocation + FVector2f(0, TooltipShift.Y);
 					FSlateRect Anchor(TentativeDesiredLocation.X, TentativeDesiredLocation.Y, TentativeDesiredLocation.X, TentativeDesiredLocation.Y);
-					FVector2f NewDesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false);
+					FVector2f NewDesiredLocation = SlateApp.CalculatePopupWindowPosition(Anchor, TooltipSize, /*bAutoAdjustForDPIScale =*/false, FVector2f::ZeroVector, EOrientation::Orient_Vertical, EPopupLayoutMode::ToolTip);
 					// If after adjustment the tooltip still overlaps with the force field, try the other direction
 					if (FSlateRect::DoRectanglesIntersect(ForceFieldRect.GetValue(), FSlateRect(NewDesiredLocation, NewDesiredLocation + TooltipSize)))
 					{
@@ -1432,8 +1452,9 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				{
 					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation);
 					ActiveTooltipInfo.SourceWidget = WidgetProvidingNewTooltip;
-				}	
+				}
 			}
+			ActiveTooltip = NewTooltip;
 		}
 	}
 
@@ -1457,7 +1478,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 		// Apply steep inbound curve to the movement, so it looks like it quickly decelerating
 		const float SlideProgress = bAllowAnimations ? FMath::Pow(1.0f - TooltipOpacity, 3.0f) : 0.0f;
 
-		FVector2f WindowLocation = DesiredLocation + SlideProgress * SlideDistance;
+		FVector2f WindowLocation = DesiredLocation + (SlideProgress * SlideDistance);
 		if (WindowLocation != TooltipWindow->GetPositionInScreen()
 			|| TooltipWindow->GetDesiredSize() != ActiveTooltipInfo.DesiredSize)
 		{
@@ -1466,7 +1487,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 
 			// Avoid the edges of the desktop
 			FSlateRect Anchor(WindowLocation.X, WindowLocation.Y, WindowLocation.X, WindowLocation.Y);
-			WindowLocation = SlateApp.CalculateTooltipWindowPosition(Anchor, TooltipWindow->GetDesiredSizeDesktopPixels(), bAutoAdjustForDPIScale);
+			WindowLocation = SlateApp.CalculateTooltipWindowPosition(Anchor, TooltipWindow->GetDesiredSizeDesktopPixels(), bAutoAdjustForDPIScale, (ActiveTooltip && ActiveTooltip->IsInteractive()) ? EPopupCursorOverlapMode::AllowOverlap : EPopupCursorOverlapMode::PreventOverlap);
 
 			// Cache the size to compare against in future frames
 			ActiveTooltipInfo.DesiredSize = TooltipWindow->GetDesiredSize();
@@ -1477,6 +1498,12 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 			// OSes (Linux in particular) may not update cached screen position until next time events are polled.
 			TooltipWindow->SetCachedScreenPosition(WindowLocation);
 			TooltipWindow->MoveWindowTo(WindowLocation);
+		}
+
+		// Cache whether the tooltip is in interactive mode.
+		if (ActiveTooltip.IsValid() && ActiveTooltip->IsInteractive())
+		{
+			ActiveTooltipInfo.WasInteractive = true;
 		}
 	}
 }

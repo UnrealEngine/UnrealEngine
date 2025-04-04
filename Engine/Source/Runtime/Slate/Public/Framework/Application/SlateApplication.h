@@ -207,6 +207,17 @@ enum class EInputPreProcessorType : uint8
 	Count
 };
 
+/** Determines how popup windows are laid out by CalculatePopupWindowPosition
+  * when there is no space on the screen for the popup window to fit in its preferred orientation. */
+UENUM()
+enum class EPopupLayoutMode : uint8
+{
+	/** The popup window is allowed to flip to the other side of the anchor that opens it. */
+	Menu = 0,
+	/** The popup window does not flip. Tooltips have their own logic to handle placement for this case. */
+	ToolTip
+};
+
 USTRUCT()
 struct FInputPreprocessorRegistrationKey
 {
@@ -917,24 +928,28 @@ public:
 	 * Calculates the popup window position from the passed in window position and size. 
 	 * Adjusts position for popup windows which are outside of the work area of the monitor where they reside
 	 *
-	 * @param InAnchor				The current(suggested) window position and size of an area which may not be covered by the popup.
-	 * @param InSize				The size of the window
-	 * @param InProposedPlacement	The location on screen where the popup should go if allowed. If zero this will be determined from Orientation and Anchor
-	 * @param Orientation			The direction of the popup.
-	 *								If vertical it will attempt to open below the anchor but will open above if there is no room.
-	 *								If horizontal it will attempt to open below the anchor but will open above if there is no room.
+	 * @param InAnchor				 The current(suggested) window position and size of an area which may not be covered by the popup.
+	 * @param InSize				 The size of the window
+	 * @param bAutoAdjustForDPIScale Whether the method should attempt to correct for the DPI scale of the monitor.
+	 * @param InProposedPlacement	 The location on screen where the popup should go if allowed. If zero this will be determined from Orientation and Anchor
+	 * @param Orientation			 The direction of the popup.
+	 *								 If vertical it will attempt to open below the anchor but will open above if there is no room.
+	 *								 If horizontal it will attempt to open below the anchor but will open above if there is no room.
+	 * @param LayoutMode			 Determines whether the popup is allowed to flip to the other side of the anchor when there is no room on the screen.
 	 * @return The adjusted position
 	 */
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculatePopupWindowPosition( const FSlateRect& InAnchor, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale = true, const UE::Slate::FDeprecateVector2DParameter& InProposedPlacement = FVector2f::ZeroVector, const EOrientation Orientation = Orient_Vertical) const;
+	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculatePopupWindowPosition( const FSlateRect& InAnchor, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale = true, const UE::Slate::FDeprecateVector2DParameter& InProposedPlacement = FVector2f::ZeroVector, const EOrientation Orientation = Orient_Vertical, const EPopupLayoutMode = EPopupLayoutMode::Menu) const;
 
 	/**
 	 * Calculates the tooltip window position.
-	 * 
+	 *
 	 * @param InAnchorRect The current(suggested) window position and size of an area which may not be covered by the popup.
 	 * @param InSize The size of the tooltip window.
+	 * @param bAutoAdjustForDPIScale Whether the method should attempt to correct for the DPI scale of the monitor.
+	 * @param CursorOverlapMode Whether the tooltip window should be permitted to open under the position of the cursor.
 	 * @return The suggested position.
 	 */
-	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale) const;
+	SLATE_API virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition( const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const;
 
 	/**
 	 * Is the window in the app's destroy queue? If so it will be destroyed next tick.

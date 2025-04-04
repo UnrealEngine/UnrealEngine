@@ -328,6 +328,12 @@ private:
 		 * Cached to prevent the direction of offset from changing as the user moves the mouse cursor (otherwise the tooltip teleports around)
 		 */
 		ETooltipOffsetDirection OffsetDirection = ETooltipOffsetDirection::Undetermined;
+
+		/** Caches whether the tooltip's IsInteractive() method returned true last frame. */
+		bool WasInteractive = false;
+
+		/** Caches whether the tooltip has been positioned yet. */
+		bool HasBeenPositioned = false;
 	};
 	FActiveTooltipInfo ActiveTooltipInfo;
 

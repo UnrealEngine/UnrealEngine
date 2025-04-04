@@ -598,7 +598,9 @@ static FMargin LayoutPaddingWithFlow(EFlowDirection InLayoutFlow, const FMargin&
 * @param PopupRect         Proposed placement of popup; position may require adjustment.
 * @param Orientation       Are we trying to show the popup above/below or left/right relative to the anchor?
 * @param RectToFit         The space available for showing this popup; we want to fit entirely within it without clipping.
+* @param bAllowFlip        Determines whether the popup can be flipped to the other side of the anchor when there
+*                          is no space on the screen for it to fit at its preferred position.
 *
 * @return A best position within the RectToFit such that none of the popup clips outside of the RectToFit.
 */
-SLATECORE_API UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAnchor, const FSlateRect& PopupRect, const EOrientation& Orientation, const FSlateRect& RectToFit);
+SLATECORE_API UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAnchor, const FSlateRect& PopupRect, const EOrientation& Orientation, const FSlateRect& RectToFit, bool bAllowFlip = true);

@@ -2,7 +2,7 @@
 
 #include "Layout/LayoutUtils.h"
 
-UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAnchor, const FSlateRect& PopupRect, const EOrientation& Orientation, const FSlateRect& RectToFit)
+UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAnchor, const FSlateRect& PopupRect, const EOrientation& Orientation, const FSlateRect& RectToFit, bool bAllowFlip)
 {
 	const bool bAdjustmentNeeded = PopupRect.IntersectionWith(RectToFit) != PopupRect;
 	if (bAdjustmentNeeded)
@@ -12,44 +12,51 @@ UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAn
 
 		// In the direction we are opening, see if there is enough room. If there is not, flip the opening direction along the same axis.
 		FVector2f NewPosition = FVector2f::ZeroVector;
-		if (Orientation == Orient_Horizontal)
+		if (bAllowFlip)
 		{
-			const bool bFitsRight = InAnchor.Right + PopupSize.X < RectToFit.Right;
-			const bool bFitsLeft = InAnchor.Left - PopupSize.X >= RectToFit.Left;
-
-			if (bFitsRight || !bFitsLeft)
+			if (Orientation == Orient_Horizontal)
 			{
-				// The menu fits to the right of the anchor or it does not fit to the left, display to the right
-				NewPosition = FVector2f(InAnchor.Right, InAnchor.Top);
+				const bool bFitsRight = InAnchor.Right + PopupSize.X < RectToFit.Right;
+				const bool bFitsLeft = InAnchor.Left - PopupSize.X >= RectToFit.Left;
+
+				if (bFitsRight || !bFitsLeft)
+				{
+					// The menu fits to the right of the anchor or it does not fit to the left, display to the right
+					NewPosition = FVector2f(InAnchor.Right, InAnchor.Top);
+				}
+				else
+				{
+					// The menu does not fit to the right of the anchor but it does fit to the left, display to the left
+					NewPosition = FVector2f(InAnchor.Left - PopupSize.X, InAnchor.Top);
+				}
 			}
 			else
 			{
-				// The menu does not fit to the right of the anchor but it does fit to the left, display to the left
-				NewPosition = FVector2f(InAnchor.Left - PopupSize.X, InAnchor.Top);
+				const bool bFitsDown = InAnchor.Bottom + PopupSize.Y < RectToFit.Bottom;
+				const bool bFitsUp = InAnchor.Top - PopupSize.Y >= RectToFit.Top;
+
+				if (bFitsDown || !bFitsUp)
+				{
+					// The menu fits below the anchor or it does not fit above, display below
+					NewPosition = FVector2f(InAnchor.Left, InAnchor.Bottom);
+				}
+				else
+				{
+					// The menu does not fit below the anchor but it does fit above, display above
+					NewPosition = FVector2f(InAnchor.Left, InAnchor.Top - PopupSize.Y);
+				}
+
+				if (!bFitsDown && !bFitsUp)
+				{
+					return ComputePopupFitInRect(InAnchor, PopupRect, EOrientation::Orient_Horizontal, RectToFit);
+				}
 			}
 		}
 		else
 		{
-			const bool bFitsDown = InAnchor.Bottom + PopupSize.Y < RectToFit.Bottom;
-			const bool bFitsUp = InAnchor.Top - PopupSize.Y >= RectToFit.Top;
-
-			if (bFitsDown || !bFitsUp)
-			{
-				// The menu fits below the anchor or it does not fit above, display below
-				NewPosition = FVector2f(InAnchor.Left, InAnchor.Bottom);
-			}
-			else
-			{
-				// The menu does not fit below the anchor but it does fit above, display above
-				NewPosition = FVector2f(InAnchor.Left, InAnchor.Top - PopupSize.Y);
-			}
-
-			if (!bFitsDown && !bFitsUp)
-			{
-				return ComputePopupFitInRect(InAnchor, PopupRect, EOrientation::Orient_Horizontal, RectToFit);
-			}
+			NewPosition = FVector2f(InAnchor.Left, InAnchor.Bottom);
 		}
-
+		
 		// Adjust the position of popup windows so they do not go out of the visible area of the monitor(s)
 		// This can happen along the opposite axis that we are opening with
 		// Assumes this window has a valid size

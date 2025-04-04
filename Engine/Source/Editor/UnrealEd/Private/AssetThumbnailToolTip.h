@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 #include "Widgets/SToolTip.h"
 
 class SAssetThumbnail;
+class SDocumentationToolTip;
 
 // AssetThumbnail ToolTip, Implementation is inside AssetThumbnail.cpp
 class SAssetThumbnailToolTip : public SToolTip
@@ -26,6 +27,8 @@ public:
 
 	virtual void OnClosed() override;
 
+	virtual bool IsInteractive() const override;
 private:
 	TWeakPtr<SAssetThumbnail> AssetThumbnail;
+	TSharedPtr<SDocumentationToolTip> AssetToolTip;
 };

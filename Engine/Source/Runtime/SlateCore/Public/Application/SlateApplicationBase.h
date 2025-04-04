@@ -94,6 +94,15 @@ namespace SlateApplicationDefs
 	static const int32 MaxHardwareUsers = 8;
 }
 
+/** Determines how popup window placement should treat the cursor. */
+enum class EPopupCursorOverlapMode : uint8
+{
+	/** The popup window is not allowed to overlap the position of the cursor. */
+	PreventOverlap = 0,
+	/** The popup window may overlap the position of the cursor. */
+	AllowOverlap
+};
+
 /**
  * Base class for Slate applications.
  *
@@ -376,9 +385,11 @@ public:
 	 *
 	 * @param InAnchorRect The current(suggested) window position and size of an area which may not be covered by the popup.
 	 * @param InSize The size of the tooltip window.
+	 * @param bAutoAdjustForDPIScale Whether the method should attempt to correct for the DPI scale of the monitor.
+	 * @param CursorOverlapMode Whether the tooltip window should be permitted to open under the position of the cursor. 
 	 * @return The suggested position.
 	 */
-	virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition(const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale) const = 0;
+	virtual UE::Slate::FDeprecateVector2DResult CalculateTooltipWindowPosition(const FSlateRect& InAnchorRect, const UE::Slate::FDeprecateVector2DParameter& InSize, bool bAutoAdjustForDPIScale, EPopupCursorOverlapMode CursorOverlapMode = EPopupCursorOverlapMode::PreventOverlap) const = 0;
 
 	/** @return true if 'WindowToTest' is being used to display the current tooltip and the tooltip is interactive. */
 	virtual bool IsWindowHousingInteractiveTooltip(const TSharedRef<const SWindow>& WindowToTest) const = 0;
