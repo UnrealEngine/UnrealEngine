@@ -180,7 +180,11 @@ void FUbaControllerModule::LoadDependencies()
 {
 	const FString UbaBinariesPath = GetUbaBinariesPath();
 	FPlatformProcess::AddDllDirectory(*UbaBinariesPath);
+	#if PLATFORM_WINDOWS
 	FPlatformProcess::GetDllHandle(*(FPaths::Combine(UbaBinariesPath, "UbaHost.dll")));
+	#elif PLATFORM_LINUX
+	FPlatformProcess::GetDllHandle(*(FPaths::Combine(UbaBinariesPath, "libUbaHost.so")));
+	#endif
 }
 
 void FUbaControllerModule::StartupModule()

@@ -26,8 +26,7 @@ public class UbaController : ModuleRules
 		PublicIncludePaths.Add(UbaSourcePath);
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Core", "Public"));
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Common", "Public"));
-        PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Host", "Public"));
-        PublicIncludePathModuleNames.Add("BLAKE3");
+		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Host", "Public"));
 
 		string UbaBinariesPath = Path.Combine(EngineDirectory, "Binaries", Target.Platform.ToString(), "UnrealBuildAccelerator");
 		
