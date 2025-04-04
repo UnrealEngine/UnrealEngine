@@ -33,6 +33,13 @@ void FValidatorBase::ParseDefinition(const FString& InDefinition)
 		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorNameId().ToString(), *Errors);
 	}
 
+	// Convert the "flat" definition entries into an extension -> (path1, path2) map
+	for (const FPathPerExtension& PPE : Definition->IncludeFilesInDirectoryPerExtension)
+	{
+		FString Extension = PPE.Extension.ToLower();
+		FString Path = FConfiguration::Substitute(PPE.Path);
+		PathsPerExtension.FindOrAdd( MoveTemp(Extension) ).Add( MoveTemp(Path) );
+	}
 }
 
 FValidatorBase::~FValidatorBase()
@@ -384,13 +391,36 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 		}
 		else
 		{
-			if(!Definition->IncludeFilesInDirectory.IsEmpty())
+			const bool bIncludeDot = true;
+			FString Extension = FPaths::GetExtension(Filename, bIncludeDot).ToLower();
+			
+			// 1. (If given) the per-extension setting takes over the IncludeFilesInDirectory
+			const TArray<FString>* PathPrefixes = PathsPerExtension.Find(Extension);
+			if (PathPrefixes)
+			{
+				bool bIncludedInPaths = false;
+				for (const FString& PathPrefix : *PathPrefixes)
+				{
+					if (Filename.StartsWith(PathPrefix, ESearchCase::IgnoreCase))
+					{
+						bIncludedInPaths = true;
+						break;
+					}
+				}
+				if (!bIncludedInPaths)
+				{
+					return false;
+				}
+			} 
+			// 2. No per-extension setting, use the common setting
+			else if (!Definition->IncludeFilesInDirectory.IsEmpty())
 			{
 				if(!Filename.StartsWith(Definition->IncludeFilesInDirectory, ESearchCase::IgnoreCase))
 				{
 					return false;
 				}
 			}
+			// 3. No directory filter given, carry on
 
 			if(Definition->IncludeFilesWithExtension.IsEmpty())
 			{

@@ -193,6 +193,7 @@ public:
 
 	TArray<FName> Dependants;
 	TUniquePtr<const FValidatorDefinition> Definition;
+	TMap<FString, TArray<FString>> PathsPerExtension; // Digested from Definition->IncludeFilesInDirectoryPerExtension
 	FOnValidatorFinished OnValidationFinished;
 
 protected:

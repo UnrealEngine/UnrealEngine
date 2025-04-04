@@ -24,6 +24,18 @@ enum class ETaskArea : uint8
 ENUM_CLASS_FLAGS(ETaskArea)
 
 USTRUCT()
+struct FPathPerExtension
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Extension;
+	
+	UPROPERTY()
+	FString Path;
+};
+
+USTRUCT()
 struct FValidatorDefinition
 {
 	GENERATED_BODY()
@@ -94,6 +106,21 @@ struct FValidatorDefinition
 	UPROPERTY()
 	FString IncludeFilesInDirectory;
 	
+
+	///
+	/// Only run this validator for files with this extension under these directories
+	/// 
+	/// If given, will be used INSTEAD OF IncludeFilesInDirectory for that extension. 
+	/// Multiple entries are taken as an OR
+	/// Extensions must start with a dot. Only exact matches with the full extension will work (i.e. "filename.foo.bar" WILL NOT match ".bar")
+	/// Paths given must be absolute (i.e. start at $(root) ) and are taken as a prefix (i.e. will match any nested subfolders)
+	/// (both extensions and path prefix matches are case insensitive)
+	/// 
+	/// Use as an alternative to AppliesToCLRegex (alongside IncludeFilesInDirectory and IncludeFilesWithExtension) for a human readable finer grained control of which files to select
+	/// 
+	UPROPERTY()
+	TArray<FPathPerExtension> IncludeFilesInDirectoryPerExtension;
+
 	///
 	/// Wildcard pattern: only apply this validator to files/path which the specified pattern is matched at any level in the parent hierarchy
 	/// i.e: *.uproject -> validator will only include files/paths with a uproject in their parent folder structure
