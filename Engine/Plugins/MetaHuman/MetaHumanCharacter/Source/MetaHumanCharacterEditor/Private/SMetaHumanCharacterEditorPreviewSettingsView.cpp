@@ -16,8 +16,6 @@ void SMetaHumanCharacterEditorPreviewSettingsView::Construct(const FArguments& I
 {
 	PreviewSceneDescription = InArgs._SettingsObject;
 
-	PreviewSceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>();
-
 	// Create an options property view
 	FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
