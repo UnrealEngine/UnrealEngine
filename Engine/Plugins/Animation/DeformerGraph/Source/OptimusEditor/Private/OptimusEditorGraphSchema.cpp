@@ -251,7 +251,7 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 
 			// New public function exports
 			{
-				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsAssetTagName);
+				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsWithGuidAssetTagName);
 
 				if (!PublicFunctionString.IsEmpty())
 				{
