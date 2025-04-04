@@ -380,7 +380,7 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 		}
 		InComponent->InitHeightmapData(HeightInitData, false);
 
-		for (const FLandscapeLayer& LandscapeLayer : InLandscapeInfo->LandscapeActor->GetLayers())
+		for (const FLandscapeLayer& LandscapeLayer : InLandscapeInfo->LandscapeActor->GetLayersConst())
 		{		
 			check(LandscapeLayer.EditLayer != nullptr);
 			if (!LandscapeLayer.EditLayer->NeedsPersistentTextures())
@@ -389,7 +389,7 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 			}
 
 			TMap<UTexture2D*, UTexture2D*> CreatedTextures;
-			InComponent->AddDefaultLayerData(LandscapeLayer.Guid, { InComponent }, CreatedTextures);
+			InComponent->AddDefaultLayerData(LandscapeLayer.EditLayer->GetGuid(), { InComponent }, CreatedTextures);
 
 			// No need to copy the persistent textures if they are not manually edited (e.g. fully procedural layers with persistent textures : e.g. the splines layer) :
 			if (!LandscapeLayer.EditLayer->SupportsEditingTools())
@@ -398,10 +398,10 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 			}
 
 			SrcWeightData.Empty();
-			ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeLayer.Guid, SrcHeightData, SrcWeightData);
+			ExtractLandscapeData(InLandscapeInfo, InRegion, LandscapeLayer.EditLayer->GetGuid(), SrcHeightData, SrcWeightData);
 			CopyData(SrcHeightData, NewHeightData, InRegion, NewRegion, bInResample);
 
-			FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeLayer.Guid);
+			FScopedSetLandscapeEditingLayer LayerScope(NewLandscapeInfo->LandscapeActor.Get(), LandscapeLayer.EditLayer->GetGuid());
 			{
 				FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
 				LandscapeEdit.SetHeightData(NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewHeightData.GetData(), 0, false);
@@ -573,7 +573,7 @@ ULandscapeInfo* FLandscapeConfigHelper::ChangeConfiguration(ULandscapeInfo* InLa
 	if (OldLandscape->HasLayersContent())
 	{
 		NewLandscape->bCanHaveLayersContent = true;
-		for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayers())
+		for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayersConst())
 		{
 			const FLandscapeLayer* NewLayer = NewLandscape->DuplicateLayerAndMoveBrushes(OldLayer);
 			check((NewLayer == nullptr) || (NewLayer->EditLayer != nullptr)); // it's possible DuplicateLayerAndMoveBrushes fails (e.g. max number of layers reached), but if not, we should always have an EditLayer

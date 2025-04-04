@@ -15,6 +15,7 @@ LandscapeEdit.cpp: Landscape editing
 #include "UObject/Package.h"
 #include "Misc/PackageName.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "LandscapeEditReadback.h"
 #include "LandscapeStreamingProxy.h"
 #include "LandscapeInfo.h"
@@ -3901,7 +3902,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 		// Create the default layer first
 		ALandscape* LandscapeActor = GetLandscapeActor();
 		check(LandscapeActor != nullptr);
-		if (LandscapeActor->GetLayerCount() == 0 && InImportLayers.IsEmpty())
+		if (LandscapeActor->GetLayersConst().IsEmpty() && InImportLayers.IsEmpty())
 		{
 			LandscapeActor->CreateDefaultLayer();
 		}
@@ -3931,8 +3932,8 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 					check(NewLayer->EditLayer != nullptr); // it's possible DuplicateLayerAndMoveBrushes fails (e.g. max number of layers reached), but if not, we should always have an EditLayer
 
 					FLayerImportSettings ImportSettings;
-					ImportSettings.SourceLayerGuid = OldLayer.Guid;
-					ImportSettings.DestinationLayerGuid = NewLayer->Guid;
+					ImportSettings.SourceLayerGuid = OldLayer.EditLayer->GetGuid();
+					ImportSettings.DestinationLayerGuid = NewLayer->EditLayer->GetGuid();
 					LayerImportSettings.Add(ImportSettings);
 				}
 			}
@@ -3953,7 +3954,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 			FLayerImportSettings ImportSettings;
 			ImportSettings.SourceLayerGuid = FinalLayerGuid;
-			ImportSettings.DestinationLayerGuid = DefaultLayer->Guid;
+			ImportSettings.DestinationLayerGuid = DefaultLayer->EditLayer->GetGuid();
 			LayerImportSettings.Add(ImportSettings);
 
 			ComponentsToProcess.Append(ToRawPtrTArrayUnsafe(LandscapeComponents));

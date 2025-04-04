@@ -1064,6 +1064,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 			.OnContextMenuOpening(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerContextMenuOpening, Target, static_cast<int32>(INDEX_NONE))
 			.OnSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetSelectionChanged, Target)
 			.IsSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerIsSelected, Target)
+			.OnDoubleClick_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDoubleClicked, Target)
 			.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldShowLayer, Target)
 			[
 				SNew(SHorizontalBox)
@@ -1480,6 +1481,18 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetSelectionChanged(co
 		else
 		{
 			LandscapeEdMode->SetCurrentTargetLayer(Target->LayerName, Target->LayerInfoObj);
+		}
+	}
+}
+
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDoubleClicked(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+	{
+		LandscapeEdMode->CurrentToolTarget.TargetType = Target->TargetType;
+		if ((Target->TargetType == ELandscapeToolTargetType::Weightmap) && Target->LayerInfoObj.IsValid())
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Target->LayerInfoObj.Get());
 		}
 	}
 }
@@ -2004,10 +2017,15 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiv
 
 ECheckBoxState FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstractiveBlendChecked(const TSharedRef<FLandscapeTargetListInfo> Target)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		return LandscapeEdMode->IsCurrentLayerBlendSubstractive(Target.Get().LayerInfoObj) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->UISettings->CurrentLayerIndex);
+		const bool* AllocationBlend = EditLayer->GetWeightmapLayerAllocationBlend().Find(Target.Get().LayerInfoObj.Get());
+
+		if (AllocationBlend != nullptr)
+		{
+			return (*AllocationBlend) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -2015,11 +2033,12 @@ ECheckBoxState FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstract
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnLayersSubstractiveBlendChanged(ECheckBoxState NewCheckedState, const TSharedRef<FLandscapeTargetListInfo> Target)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		FScopedTransaction Transaction(LOCTEXT("Undo_SubtractiveBlend", "Set Subtractive Blend Layer"));
-		LandscapeEdMode->SetCurrentLayerSubstractiveBlendStatus(NewCheckedState == ECheckBoxState::Checked, Target.Get().LayerInfoObj);
+		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->UISettings->CurrentLayerIndex);
+
+		EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(Target.Get().LayerInfoObj.Get(), NewCheckedState == ECheckBoxState::Checked, /*bInModify =*/true);
 	}
 }
 
@@ -2125,6 +2144,22 @@ FReply SLandscapeEditorSelectableBorder::OnMouseButtonUp(const FGeometry& MyGeom
 					FSlateApplication::Get().PushMenu(SharedThis(this), WidgetPath, Content.ToSharedRef(), MouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
 				}
 			
+			return FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SLandscapeEditorSelectableBorder::OnMouseDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
+	{
+		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton &&
+			OnDoubleClick.IsBound())
+		{
+			OnDoubleClick.Execute();
+
 			return FReply::Handled().ReleaseMouseCapture();
 		}
 	}

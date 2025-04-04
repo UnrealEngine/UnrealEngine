@@ -11,6 +11,7 @@ LandscapeEditInterface.cpp: Landscape editing interface
 #include "RenderingThread.h"
 #include "LandscapeProxy.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "LandscapeInfo.h"
 #include "LandscapeComponent.h"
 #include "LandscapeLayerInfoObject.h"
@@ -2363,7 +2364,7 @@ void FLandscapeEditDataInterface::ReplaceLayer(ULandscapeLayerInfoObject* FromLa
 		LandscapeInfo->LandscapeActor->ReplaceLayerSubstractiveBlendStatus(FromLayerInfo, ToLayerInfo, GetShouldDirtyPackage());
 		LandscapeInfo->LandscapeActor->ForEachLayerConst([DoReplace](const FLandscapeLayer& CurrentLayer)
 		{
-			DoReplace(CurrentLayer.Guid);
+			DoReplace(CurrentLayer.EditLayer->GetGuid());
 			return true;
 		});
 		LandscapeInfo->LandscapeActor->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_Weightmap_All);

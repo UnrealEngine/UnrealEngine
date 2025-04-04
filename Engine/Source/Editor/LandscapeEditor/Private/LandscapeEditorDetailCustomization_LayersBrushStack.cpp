@@ -503,11 +503,13 @@ FReply FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleDragDetected(co
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FLandscapeLayer* Layer = LandscapeEdMode->GetCurrentLayer();
-		if (Layer && !Layer->bLocked)
+		if (const FLandscapeLayer* Layer = LandscapeEdMode->GetCurrentLayerConst())
 		{
+			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
+			check(EditLayer != nullptr);
+
 			const TArray<ALandscapeBlueprintBrushBase*>& BrushStack = LandscapeEdMode->GetBrushesForCurrentLayer();
-			if (BrushStack.IsValidIndex(SlotIndex))
+			if (!EditLayer->IsLocked() && BrushStack.IsValidIndex(SlotIndex))
 			{
 				TSharedPtr<SWidget> Row = GenerateRow(SlotIndex);
 				if (Row.IsValid())

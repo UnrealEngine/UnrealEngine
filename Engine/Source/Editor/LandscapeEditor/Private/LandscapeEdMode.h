@@ -576,6 +576,7 @@ public:
 	void UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLayerInfoObject>* LayerInfoObjectThatChanged = nullptr);
 	void OnLandscapeMaterialChangedDelegate();
 	void RefreshDetailPanel();
+	void RefreshInspectedObjectsDetailPanel();
 	void RegenerateLayerThumbnails();
 
 	bool IsGridBased() const;
@@ -588,23 +589,13 @@ public:
 	void SetCurrentLayer(int32 InLayerIndex);
 	int32 GetCurrentLayerIndex() const;
 	ALandscape* GetLandscape() const;
-	const struct FLandscapeLayer* GetLayer(int32 InLayerIndex) const;
-	FName GetLayerName(int32 InLayerIndex) const;
-	void SetLayerName(int32 InLayerIndex, const FName& InName);
-	bool CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName);
-	void SetLayerAlpha(int32 InLayerIndex, float InAlpha);
-	float GetLayerAlpha(int32 InLayerIndex) const;
-	const ULandscapeEditLayerBase* GetEditLayer(int32 InLayerIndex) const;
-	float GetClampedLayerAlpha(float InLayerAlpha) const;
-	void SetLayerVisibility(bool InVisible, int32 InLayerIndex);
-	bool IsLayerVisible(int32 InLayerIndex) const;
-	bool IsLayerLocked(int32 InLayerIndex) const;
+	const struct FLandscapeLayer* GetLayerConst(int32 InLayerIndex) const;
+	bool CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName) const;
+	ULandscapeEditLayerBase* GetEditLayer(int32 InLayerIndex) const;
+	const ULandscapeEditLayerBase* GetEditLayerConst(int32 InLayerIndex) const;
 	bool IsLayerAlphaVisible(int32 InLayerIndex) const;
-	void SetLayerLocked(int32 InLayerIndex, bool bInLocked);
-	const struct FLandscapeLayer* GetCurrentLayer() const;
+	const struct FLandscapeLayer* GetCurrentLayerConst() const;
 	FGuid GetCurrentLayerGuid() const;
-	bool IsCurrentLayerBlendSubstractive(const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj) const;
-	void SetCurrentLayerSubstractiveBlendStatus(bool InStatus, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj);
 	void UpdateLandscapeSplines(bool bUpdateOnlySelected = false);
 	void AutoUpdateDirtyLandscapeSplines();
 	bool CanEditLayer(FText* Reason = nullptr, const FLandscapeLayer* InLayer = nullptr);
@@ -676,6 +667,12 @@ public:
 	int32 GetNewLandscapeResolutionX() const;
 	int32 GetNewLandscapeResolutionY() const;
 	
+	TArray<TWeakObjectPtr<UObject>> GetInspectedObjects() const 
+	{ 
+		return InspectedObjects;
+	}
+	void SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>& InObjects);
+
 private:
 	TArray<TSharedRef<FLandscapeTargetListInfo>> LandscapeTargetList;
 	TArray<FLandscapeListInfo> LandscapeList;
@@ -706,4 +703,8 @@ private:
 	/** Delayed refresh */
 	bool bNeedsUpdateLayerUsageInformation;
 	bool bUpdatingLandscapeInfo;
+
+	/** The landscape mode panel has the ability to display the properties of certain UObjects if needed (to bypass the fact that the standard details 
+	 panel is not able to display anything else than actors and components) */
+	TArray<TWeakObjectPtr<UObject>> InspectedObjects;
 };

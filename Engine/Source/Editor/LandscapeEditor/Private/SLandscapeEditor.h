@@ -16,6 +16,7 @@ class Error;
 class IDetailsView;
 class SErrorText;
 class SLandscapeEditor;
+class SLandscapeEditorInspectedDetailsView;
 struct FPropertyAndParent;
 
 /**
@@ -56,7 +57,7 @@ namespace LandscapeEditorNames
 class FLandscapeToolKit : public FModeToolkit
 {
 public:
-	/** Initializes the geometry mode toolkit */
+	/** Initializes the landscape mode toolkit */
 	virtual void Init(const TSharedPtr< class IToolkitHost >& InitToolkitHost) override;
 
 	/** IToolkit interface */
@@ -68,6 +69,7 @@ public:
 	void NotifyToolChanged();
 	void NotifyBrushChanged();
 	void RefreshDetailPanel();
+	void RefreshInspectedObjectsDetailPanel();
 
 	/** Mode Toolbar Palettes **/
 	virtual void GetToolPaletteNames(TArray<FName>& InPaletteName) const;
@@ -98,9 +100,19 @@ protected:
 	void OnChangeBrush(FName BrushName);
 	bool IsBrushActive(FName BrushName) const;
 
+	/** FModeToolkit interface */
+	virtual void RequestModeUITabs() override;
+	virtual void InvokeUI() override;
+
+	TSharedRef<SDockTab> CreateInspectedObjectsDetailsViewTab(const FSpawnTabArgs& Args);
+
 private:
 	TSharedPtr<SLandscapeEditor> LandscapeEditorWidgets;
 	TSharedPtr<FLandscapeEditorDetails> BrushesWidgets;
+
+	TWeakPtr<SDockTab> InspectedObjectsTab;
+	FMinorTabConfig InspectedObjectsTabInfo;
+	TSharedPtr<SLandscapeEditorInspectedDetailsView> InspectedObjectsDetailsView;
 
 	const static TArray<FName> PaletteNames;
 };
@@ -126,6 +138,7 @@ protected:
 	FText GetErrorText() const;
 
 	bool GetLandscapeEditorIsEnabled() const;
+	bool GetInspectedObjectsDetailsIsVisible() const;
 
 	bool GetIsPropertyVisible(const FPropertyAndParent& PropertyAndParent) const;
 
@@ -133,4 +146,25 @@ protected:
 	TSharedPtr<SErrorText> Error;
 	TSharedPtr<IDetailsView> DetailsPanel;
 	TWeakPtr<FLandscapeToolKit> ParentToolkit;
+};
+
+/**
+ * Slate widget for the Landscape Editor Inspected Objects Details View
+ */
+class SLandscapeEditorInspectedDetailsView : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SLandscapeEditorInspectedDetailsView)
+	{
+	}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	void RefreshDetailPanel();
+
+protected:
+	class FEdModeLandscape* GetEditorMode() const;
+
+private:
+	TSharedPtr<IDetailsView> DetailsView;
 };

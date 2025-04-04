@@ -34,7 +34,8 @@ public class LandscapeEditor : ModuleRules
 				"DeveloperSettings",
 				"PlacementMode",
 				"CQTest",
-				"NavigationSystem"
+				"NavigationSystem",
+				"VirtualTexturingEditor",
 			}
 			);
 

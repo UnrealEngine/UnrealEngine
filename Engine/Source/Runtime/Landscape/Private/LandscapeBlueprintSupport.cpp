@@ -12,6 +12,7 @@
 #include "Components/SplineComponent.h"
 #include "LandscapeComponent.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "LandscapePrivate.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "LandscapeProxy.h"
@@ -30,7 +31,7 @@ void ALandscapeProxy::EditorApplySpline(USplineComponent* InSplineComponent, flo
 				return;
 			}
 
-			FScopedSetLandscapeEditingLayer Scope(Landscape, Layer ? Layer->Guid : FGuid(), [=] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
+			FScopedSetLandscapeEditingLayer Scope(Landscape, Layer ? Layer->EditLayer->GetGuid() : FGuid(), [=] { Landscape->RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
 
 			TArray<FLandscapeSplineInterpPoint> Points;
 			LandscapeSplineRaster::FPointifyFalloffs Falloffs(StartSideFalloff, EndSideFalloff);

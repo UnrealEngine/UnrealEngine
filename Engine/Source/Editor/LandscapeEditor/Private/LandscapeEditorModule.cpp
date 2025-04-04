@@ -10,6 +10,10 @@
 #include "EditorModeRegistry.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
+#include "EditorWidgetsModule.h"
+#include "ObjectNameEditSinkRegistry.h"
+#include "LandscapeEditLayerObjectNameEditSink.h"
+
 #include "LandscapeFileFormatInterface.h"
 #include "LandscapeProxy.h"
 #include "LandscapeEdMode.h"
@@ -33,6 +37,9 @@
 #include "LandscapeEditorDetailCustomization_ImportLayers.h"
 #include "LandscapeEditorDetailCustomization_TargetLayers.h"
 #include "LandscapeSplineDetails.h"
+#include "LandscapeGrassTypeDetails.h"
+#include "LandscapeProxyUIDetails.h"
+#include "LandscapeUIDetails.h"
 #include "LandscapeModule.h"
 
 #include "LevelEditor.h"
@@ -84,6 +91,10 @@ public:
 			300
 			);
 
+		// register custom editor widgets 
+		FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->RegisterObjectNameEditSink(MakeShared<FLandscapeEditLayerObjectNameEditSink>());
+
 		// register customizations
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout("LandscapeEditorObject", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeEditorDetails::MakeInstance));
@@ -93,6 +104,10 @@ public:
 
 		PropertyModule.RegisterCustomClassLayout("LandscapeSplineControlPoint", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSplineDetails::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout("LandscapeSplineSegment", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeSplineDetails::MakeInstance));
+
+		PropertyModule.RegisterCustomClassLayout("Landscape", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeUIDetails::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout("LandscapeProxy", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeProxyUIDetails::MakeInstance));
+		PropertyModule.RegisterCustomClassLayout("LandscapeGrassType", FOnGetDetailCustomizationInstance::CreateStatic(&FLandscapeGrassTypeDetails::MakeInstance));
 
 		// register property sections
 		RegisterPropertySectionMappings();
@@ -170,6 +185,10 @@ public:
 		// unregister the editor mode
 		FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_Landscape);
 
+		// unregister custom editor widgets 
+		FEditorWidgetsModule& EditorWidgetsModule = FModuleManager::LoadModuleChecked<FEditorWidgetsModule>("EditorWidgets");
+		EditorWidgetsModule.GetObjectNameEditSinkRegistry()->UnregisterObjectNameEditSink(MakeShared<FLandscapeEditLayerObjectNameEditSink>());
+
 		// unregister customizations
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeEditorObject");
@@ -179,6 +198,10 @@ public:
 
 		PropertyModule.UnregisterCustomClassLayout("LandscapeSplineControlPoint");
 		PropertyModule.UnregisterCustomClassLayout("LandscapeSplineSegment");
+
+		PropertyModule.UnregisterCustomClassLayout("Landscape");
+		PropertyModule.UnregisterCustomClassLayout("LandscapeProxy");
+		PropertyModule.UnregisterCustomClassLayout("LandscapeGrassType");
 
 		// unregister property sections
 		UnregisterPropertySectionMappings();

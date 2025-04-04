@@ -91,6 +91,7 @@ protected:
 
 	static bool GetTargetLayerIsSelected(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnTargetSelectionChanged(const TSharedRef<FLandscapeTargetListInfo> Target);
+	static void OnTargetLayerDoubleClicked(const TSharedRef<FLandscapeTargetListInfo> Target);
 	TSharedPtr<SWidget> OnTargetLayerContextMenuOpening(const TSharedRef<FLandscapeTargetListInfo> Target, const int32 InLayerIndex);
 	void OnRenameLayer(const int32 InLayerIndex);
 	static void OnExportLayer(const TSharedRef<FLandscapeTargetListInfo> Target);
@@ -172,18 +173,21 @@ public:
 
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
 		SLATE_EVENT(FSimpleDelegate, OnSelected)
+		SLATE_EVENT(FSimpleDelegate, OnDoubleClick)
 		SLATE_ATTRIBUTE(bool, IsSelected)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+	virtual FReply OnMouseDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	const FSlateBrush* GetBorder() const;
 
 protected:
 	FOnContextMenuOpening OnContextMenuOpening;
 	FSimpleDelegate OnSelected;
 	TAttribute<bool> IsSelected;
+	FSimpleDelegate OnDoubleClick;
 };
 
 class FTargetLayerDragDropOp : public FDragAndDropVerticalBoxOp

@@ -184,7 +184,7 @@ struct WATEREDITOR_API FWaterBodyIslandDefaults
  * Implements the editor settings for the Water plugin.
  */
 UCLASS(config = Engine, defaultconfig, meta=(DisplayName="Water Editor"))
-class WATEREDITOR_API UWaterEditorSettings : public UDeveloperSettings
+class UWaterEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -232,16 +232,15 @@ public:
 	UMaterialInterface* GetDefaultRenderRiverSplineDepthsMaterial() const;
 	FSoftObjectPath GetDefaultRenderRiverSplineDepthsMaterialPath() const { return DefaultRenderRiverSplineDepthsMaterial.ToSoftObjectPath(); }
 
-	bool GetShouldUpdateLandscapeDuringInteractiveChanges() const { return bUpdateLandscapeDuringInteractiveChanges; }
 	bool GetShouldUpdateWaterMeshDuringInteractiveChanges() const { return bUpdateWaterMeshDuringInteractiveChanges; }
 
 	UE_DEPRECATED(5.5, "Use GetShouldUpdateLandscapeDuringInteractiveChanges")
-	bool GetUpdateLandscapeDuringInteractiveChanges() const { return bUpdateLandscapeDuringInteractiveChanges; }
+	bool GetUpdateLandscapeDuringInteractiveChanges() const { return false; }
 	UE_DEPRECATED(5.5, "Use GetShouldUpdateWaterMeshDuringInteractiveChanges")
 	bool GetUpdateWaterMeshDuringInteractiveChanges() const { return bUpdateWaterMeshDuringInteractiveChanges; }
 	
 public:
-	/** The texture group to use for generated textures such as the combined veloctiy and height texture */
+	/** The texture group to use for generated textures such as the combined velocity and height texture */
 	UPROPERTY(EditAnywhere, config, Category = Rendering)
 	TEnumAsByte<TextureGroup> TextureGroupForGeneratedTextures;
 
@@ -281,10 +280,6 @@ public:
 	FWaterBodyIslandDefaults WaterBodyIslandDefaults;
 
 private:
-	/** For landscape-affecting water bodies, allows the landscape to be updated when the water body's shape is modified interactively (e.g. when dragging a spline point). Set to false if the performance when editing a water body gets too bad (the landscape will be properly updated when the dragging operation is done). */
-	UPROPERTY(EditAnywhere, config, Category = Brush)
-	bool bUpdateLandscapeDuringInteractiveChanges = false;
-
 	/** Allows the water mesh to be updated when the water body's shape is modified interactively (e.g. when dragging a spline point). Set to false if the performance when editing a water body gets too bad (the water mesh will be properly updated when the dragging operation is done). */
 	UPROPERTY(EditAnywhere, config, Category = Brush)
 	bool bUpdateWaterMeshDuringInteractiveChanges = false;

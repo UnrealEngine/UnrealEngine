@@ -2,6 +2,7 @@
 
 #include "SLandscapeLayerListDialog.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
@@ -15,11 +16,12 @@
 struct FWidgetLayerListItem
 {
 	FWidgetLayerListItem(const FLandscapeLayer& InLayer, const TFunction<void(void)>& InOnLayerListUpdated, TArray<TSharedPtr<FWidgetLayerListItem>>* InWidgetLayerList)
-	: LayerName(InLayer.Name)
-	, LayerGuid(InLayer.Guid)
+	: LayerName(InLayer.EditLayer->GetName())
+	, LayerGuid(InLayer.EditLayer->GetGuid())
 	, OnLayerListUpdated(InOnLayerListUpdated)
 	, WidgetLayerList(InWidgetLayerList)
-	{}
+	{ 
+	}
 
 	// Duplicated Layer Info
 	FName LayerName;
@@ -180,7 +182,7 @@ void SLandscapeLayerListDialog::Construct(const FArguments& InArgs, const TWeakO
 	check(Landscape.IsValid());
 
 	int32 LayerIndex = 0;
-	TArrayView<const FLandscapeLayer> LandscapeLayers = Landscape->GetLayers();
+	TArrayView<const FLandscapeLayer> LandscapeLayers = Landscape->GetLayersConst();
 	for (const FLandscapeLayer& Layer : LandscapeLayers)
 	{
 		WidgetLayerList.Add(MakeShared<FWidgetLayerListItem>(LandscapeLayers[LandscapeLayers.Num() - 1 - LayerIndex], [this](){ OnLayerListUpdated(); }, &WidgetLayerList));
@@ -256,7 +258,7 @@ TSharedRef<ITableRow> SLandscapeLayerListDialog::OnGenerateRow(TSharedPtr<FWidge
 void SLandscapeLayerListDialog::OnComplete()
 {
 	check(Landscape.IsValid());
-	TArrayView<const FLandscapeLayer> LandscapeLayers = Landscape->GetLayers();
+	TArrayView<const FLandscapeLayer> LandscapeLayers = Landscape->GetLayersConst();
 	// Find the draggable layer in WidgetLayerList
 	for (int WidgetLayerListIndex = 0; WidgetLayerListIndex < WidgetLayerList.Num(); ++WidgetLayerListIndex)
 	{
@@ -270,7 +272,7 @@ void SLandscapeLayerListDialog::OnComplete()
 				const FLandscapeLayer& Layer = LandscapeLayers[LayerIndex];
 
 				// Once found, remove and copy edit layer into correct spot in LayerList
-				if (WidgetLayer->LayerGuid == Layer.Guid)
+				if (WidgetLayer->LayerGuid == Layer.EditLayer->GetGuid())
 				{
 					InsertedLayerIndex = WidgetLayerListIndex;
 					Landscape->ReorderLayer(LayerIndex, InsertedLayerIndex);

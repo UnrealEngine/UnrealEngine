@@ -115,6 +115,7 @@ protected:
 	TSubclassOf<ULandscapeEditLayerBase> PickEditLayerClass() const;
 
 	TOptional<float> GetLayerAlpha(int32 InLayerIndex) const;
+	float GetLayerAlphaMinValue() const;
 	bool CanSetLayerAlpha(int32 InLayerIndex, FText& OutReason) const;
 	void SetLayerAlpha(float InAlpha, int32 InLayerIndex, bool bCommit);
 	
@@ -122,6 +123,8 @@ protected:
 	FReply OnToggleVisibility(int32 InLayerIndex);
 	const FSlateBrush* GetVisibilityBrushForLayer(int32 InLayerIndex) const;
 	
+	void OnSetInspectedDetailsToEditLayer(int32 InLayerIndex) const;
+
 	FReply OnToggleLock(int32 InLayerIndex);
 	const FSlateBrush* GetLockBrushForLayer(int32 InLayerIndex) const;
 

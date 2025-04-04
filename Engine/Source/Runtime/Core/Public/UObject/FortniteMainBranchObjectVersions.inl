@@ -625,5 +625,8 @@ FORTNITE_MAIN_VERSION(RectLightFixedEVUnitConversion, 203)
 // Add particle bounds to data exported to CVD
 FORTNITE_MAIN_VERSION(ParticleInflatedBoundsInChaosVisualDebugger, 204)
 
+// Migrate properties from FLandscapeLayer to ULandscapeEditLayer
+FORTNITE_MAIN_VERSION(MigrateLandscapeEditLayerProperties, 205)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -16,6 +16,7 @@
 #include "InstancedFoliageActor.h"
 #include "AI/NavigationSystemBase.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "LandscapeEditorPrivate.h"
 #include "Logging/LogMacros.h"
 #include "VisualLogger/VisualLogger.h"
@@ -897,16 +898,16 @@ public:
 			if (bCombinedLayerOperation)
 			{
 				int32 I = 0;
-				for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayers())
+				for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayersConst())
 				{
-					BackupLayerVisibility.Add(CurrentLayer.bVisible);
-					if (CurrentLayer.Guid == EditingLayerGuid.GetValue())
+					BackupLayerVisibility.Add(CurrentLayer.EditLayer->IsVisible());
+					if (CurrentLayer.EditLayer->GetGuid() == EditingLayerGuid.GetValue())
 					{
 						EditingLayerIndex = I;
 					}
 					++I;
 				}
-				check(EditingLayerIndex < Landscape->GetLayerCount());
+				check(Landscape->GetLayersConst().IsValidIndex(EditingLayerIndex));
 			}
 			bIsInitialized = true;
 		}
@@ -920,9 +921,9 @@ public:
 		{
 			TArray<bool> NewLayerVisibility;
 			int32 I = 0;
-			for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayers())
+			for (const FLandscapeLayer& CurrentLayer : Landscape->GetLayersConst())
 			{
-				NewLayerVisibility.Add((I > EditingLayerIndex) ? false : CurrentLayer.bVisible);
+				NewLayerVisibility.Add((I > EditingLayerIndex) ? false : CurrentLayer.EditLayer->IsVisible());
 				++I;
 			}
 
@@ -978,7 +979,12 @@ public:
 		check(bIsInitialized);
 		if (bCombinedLayerOperation)
 		{
-			const float Alpha = Landscape->GetLayerAlpha(EditingLayerIndex, bTargetIsHeightmap);
+			const FLandscapeLayer* Layer = Landscape->GetLayerConst(EditingLayerIndex);
+			check(Layer != nullptr);
+			const ULandscapeEditLayerBase* EditLayer = Layer->EditLayer;
+			check(EditLayer != nullptr);
+			check(bTargetIsHeightmap);
+			const float Alpha = EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
 			const float InverseAlpha = (Alpha != 0.f) ? 1.f / Alpha : 1.f;
 			TArray<typename ToolTarget::CacheClass::DataType> DataContribution;
 			DataContribution.Empty(Data.Num());
@@ -992,8 +998,8 @@ public:
 
 			FGuid CacheAccessorLayerGuid = CacheUpToEditingLayer.DataAccess.GetEditLayer();
  			checkf(EditingLayerGuid.GetValue() == CacheAccessorLayerGuid, TEXT("Editing Layer has changed between Initialize and Write. Was: %s (%s). Is now: %s (%s)"),
- 				Landscape->GetLayerConst(*EditingLayerGuid) ? *(Landscape->GetLayerConst(*EditingLayerGuid)->Name.ToString()) : TEXT("<unknown>"), *EditingLayerGuid->ToString(),
- 				Landscape->GetLayerConst(CacheAccessorLayerGuid) ? *(Landscape->GetLayerConst(CacheAccessorLayerGuid)->Name.ToString()) : TEXT("<unknown>"), *CacheAccessorLayerGuid.ToString());
+ 				Landscape->GetLayerConst(*EditingLayerGuid) ? *(Landscape->GetLayerConst(*EditingLayerGuid)->EditLayer->GetName().ToString()) : TEXT("<unknown>"), *EditingLayerGuid->ToString(),
+ 				Landscape->GetLayerConst(CacheAccessorLayerGuid) ? *(Landscape->GetLayerConst(CacheAccessorLayerGuid)->EditLayer->GetName().ToString()) : TEXT("<unknown>"), *CacheAccessorLayerGuid.ToString());
 
 			// Restore layers visibility
 			SetLayersVisibility(BackupLayerVisibility);
@@ -1032,16 +1038,16 @@ private:
 
 	void SetLayersVisibility(const TArray<bool>& InLayerVisibility)
 	{
-		check(InLayerVisibility.Num() == Landscape->GetLayerCount());
+		check(InLayerVisibility.Num() == Landscape->GetLayersConst().Num());
 		for (int i = 0; i < InLayerVisibility.Num(); ++i)
 		{
 			if (const FLandscapeLayer* Layer = Landscape->GetLayerConst(i))
 			{
-				if (Layer->bVisible != InLayerVisibility[i])
+				if (Layer->EditLayer->IsVisible() != InLayerVisibility[i])
 				{
-					// Pass bInForIntermediateRender = true here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
+					// Pass bInModify = false here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
 					//  the layer visibility, only temporarily for the purpose of the intermediate render : 
-					Landscape->SetLayerVisibility(i, InLayerVisibility[i], /*bInForIntermediateRender = */true);
+					Layer->EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false);
 					bVisibilityChanged = true;
 				}
 			}

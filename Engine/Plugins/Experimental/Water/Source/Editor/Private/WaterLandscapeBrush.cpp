@@ -18,7 +18,7 @@
 #include "Components/BillboardComponent.h"
 #include "Modules/ModuleManager.h"
 #include "WaterModule.h"
-#include "WaterEditorSettings.h"
+#include "LandscapeSettings.h"
 #include "LandscapeModule.h"
 #include "LandscapeEditorServices.h"
 
@@ -192,10 +192,10 @@ void AWaterLandscapeBrush::OnWaterBrushActorChanged(const IWaterBrushActorInterf
 
 	BlueprintWaterBodyChanged(Actor);
 
-	const UWaterEditorSettings* WaterEditorSettings = GetDefault<UWaterEditorSettings>();
-	check(WaterEditorSettings != nullptr);
+	const ULandscapeSettings* LandscapeSettings = GetDefault<ULandscapeSettings>();
+	check(LandscapeSettings != nullptr);
 
-	const bool bAllowLandscapeUpdate = (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) || WaterEditorSettings->GetShouldUpdateLandscapeDuringInteractiveChanges();
+	const bool bAllowLandscapeUpdate = (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) || LandscapeSettings->GetShouldUpdateEditLayersDuringInteractiveChanges();
 	if (bForceUpdateBrush || (bAffectsLandscape && bAllowLandscapeUpdate))
 	{
 		RequestLandscapeUpdate(/* bInUserTriggered = */ InParams.bUserTriggered);

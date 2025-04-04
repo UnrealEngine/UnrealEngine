@@ -861,9 +861,9 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 	EditLayer = Cast<ULandscapePatchEditLayer>(LayerStruct ? LayerStruct->EditLayer : nullptr);
 	EditLayerGuid = Guid;
 	DetailPanelLayerGuid = Guid.ToString();
-	DetailPanelLayerName = 
-		EditLayer.IsValid() && LayerStruct ? LayerStruct->Name.ToString()
-		: LayerStruct ? TEXT("-Incorrect Layer Type-")
+	DetailPanelLayerName =
+		EditLayer.IsValid()
+		? EditLayer->GetName().ToString()
 		: TEXT("-Layer Not Found-");
 
 	if (PreviousLayer && EditLayer != PreviousLayer)
@@ -944,7 +944,7 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 	if (!Layer)
 	{
 		// See if we have any layer of the appropriate type
-		LayerStruct = LandscapeIn->FindLayerOfType(ULandscapePatchEditLayer::StaticClass());
+		LayerStruct = LandscapeIn->FindLayerOfTypeConst(ULandscapePatchEditLayer::StaticClass());
 		Layer = LayerStruct ? Cast<ULandscapePatchEditLayer>(LayerStruct->EditLayer) : nullptr;
 	}
 
@@ -972,7 +972,7 @@ bool ULandscapePatchComponent::BindToLandscape(ALandscape* LandscapeIn)
 		return false;
 	}
 
-	return BindToEditLayer(LayerStruct->Guid);
+	return BindToEditLayer(LayerStruct->EditLayer->GetGuid());
 }
 
 bool ULandscapePatchComponent::BindToAnyLandscape()
@@ -1013,7 +1013,7 @@ void ULandscapePatchComponent::UpdateEditLayerFromDetailPanelLayerName()
 	}
 
 	const FLandscapeLayer* Layer = Landscape->GetLayerConst(*DetailPanelLayerName);
-	SetEditLayerGuid(Layer ? Layer->Guid : FGuid());
+	SetEditLayerGuid(Layer ? Layer->EditLayer->GetGuid() : FGuid());
 }
 
 void ULandscapePatchComponent::FixBindings()
@@ -1151,11 +1151,11 @@ const TArray<FString> ULandscapePatchComponent::GetLayerOptions()
 	// Get the layer names from our landscape
 	if (Landscape.IsValid())
 	{
-		for (const FLandscapeLayer& Layer : Landscape->GetLayers())
+		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
 		{
 			if (Layer.EditLayer->IsA<ULandscapePatchEditLayer>())
 			{
-				Options.Add(Layer.Name.ToString());
+				Options.Add(Layer.EditLayer->GetName().ToString());
 			}
 		}
 	}

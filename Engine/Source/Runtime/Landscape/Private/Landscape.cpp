@@ -1408,11 +1408,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		// Fixup missing/mismatching edit layer names :
-		if (const FLandscapeLayer* EditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(ItPair.Key) : nullptr)
+		if (const FLandscapeLayer* LandscapeLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(ItPair.Key) : nullptr)
 		{
-			if (LayerComponentData.DebugName != EditLayer->Name)
+			if (LayerComponentData.DebugName != LandscapeLayer->EditLayer->GetName())
 			{
-				LayerComponentData.DebugName = EditLayer->Name;
+				LayerComponentData.DebugName = LandscapeLayer->EditLayer->GetName();
 			}
 		}
 	}
@@ -2566,8 +2566,8 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 
 	if (LayerData == nullptr || !LayerData->IsInitialized())
 	{
-		const FLandscapeLayer* EditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(InLayerGuid) : nullptr;
-		FLandscapeLayerComponentData NewData(EditLayer ? EditLayer->Name : FName());
+		const FLandscapeLayer* LandscapeLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(InLayerGuid) : nullptr;
+		FLandscapeLayerComponentData NewData(LandscapeLayer ? LandscapeLayer->EditLayer->GetName() : FName());
 
 		// Setup Heightmap data
 		UTexture2D** LayerHeightmap = InOutCreatedHeightmapTextures.Find(ComponentHeightmap);
@@ -2953,13 +2953,13 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		for (FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
 			UClass* EditLayerClass = ULandscapeEditLayer::StaticClass();
-			if (Layer.Guid == LandscapeSplinesTargetLayerGuid_DEPRECATED)
+
+			if (Layer.Guid_DEPRECATED == LandscapeSplinesTargetLayerGuid_DEPRECATED)
 			{
 				EditLayerClass = ULandscapeEditLayerSplines::StaticClass();
 			}
 			check(Layer.EditLayer == nullptr);
-			Layer.EditLayer = NewObject<ULandscapeEditLayerBase>(this, EditLayerClass, MakeUniqueObjectName(this, EditLayerClass));
-			Layer.EditLayer->OnLayerCreated(Layer);
+			Layer.EditLayer = NewObject<ULandscapeEditLayerBase>(this, EditLayerClass, MakeUniqueObjectName(this, EditLayerClass), RF_Transactional);
 		}
 
 		// Empty the old property now that we've moved them over, else we'll accidentally keep references to brushes etc.
@@ -2972,19 +2972,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FLandscapeLayer& Layer = LandscapeEditLayers[LayerIndex];
 		if (Layer.EditLayer != nullptr)
 		{
-			// For now, only Layer reserved for Landscape Spline uses AlphaBlend
-			Layer.BlendMode = Layer.EditLayer->IsA<ULandscapeEditLayerSplines>() ? LSBM_AlphaBlend : LSBM_AdditiveBlend;
+			if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MigrateLandscapeEditLayerProperties)
+			{
+				// Set Owning Landscape before other fields so Setter checks succeed
+				Layer.EditLayer->SetBackPointer(this);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				Layer.EditLayer->SetFlags(RF_Transactional); // Bug fix, this flag was forgotten in the initial version
+				Layer.EditLayer->SetGuid(Layer.Guid_DEPRECATED, /*bInModify = */false);
+				Layer.EditLayer->SetName(Layer.Name_DEPRECATED, /*bInModify = */false);
+				Layer.EditLayer->SetVisible(Layer.bVisible_DEPRECATED, /*bInModify = */false);
+				Layer.EditLayer->SetLocked(Layer.bLocked_DEPRECATED, /*bInModify = */false);
+				Layer.EditLayer->SetAlphaForTargetType(ELandscapeToolTargetType::Heightmap, Layer.HeightmapAlpha_DEPRECATED, /*bInModify = */false, EPropertyChangeType::ValueSet);
+				Layer.EditLayer->SetAlphaForTargetType(ELandscapeToolTargetType::Weightmap, Layer.WeightmapAlpha_DEPRECATED, /*bInModify = */false, EPropertyChangeType::ValueSet);
+				Layer.EditLayer->SetWeightmapLayerAllocationBlend(Layer.WeightmapLayerAllocationBlend_DEPRECATED, /*bInModify = */false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+
+			// Register to data change events on the edit layer so that we can update the landscape accordingly : 
+			Layer.EditLayer->OnLayerDataChanged().AddUObject(this, &ALandscape::OnEditLayerDataChanged);
 
 			for (FLandscapeLayerBrush& Brush : Layer.Brushes)
 			{
 				Brush.SetOwner(this);
 			}
-
-			Layer.EditLayer->SetBackPointer(this);
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Couldn't load edit layer object associated with layer %s for landscape %s. This may happen when the edit layer class cannot be found (for example, when a plugin is removed from the project). The layer will be deleted."), *Layer.Name.ToString(), *GetFullName());
+			UE_LOG(LogLandscape, Error, TEXT("Couldn't load edit layer object associated with layer %s for landscape %s. This may happen when the edit layer class cannot be found (for example, when a plugin is removed from the project). The layer will be deleted."), *Layer.EditLayer->GetName().ToString(), *GetFullName());
 			ensure(DeleteLayer(LayerIndex));
 		}
 	}
@@ -3797,7 +3812,7 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			{
 				if (const FLandscapeLayer* EditLayer = Landscape->GetLayerConst(LayerGuid))
 				{
-					LayerData.DebugName = EditLayer->Name;
+					LayerData.DebugName = EditLayer->EditLayer->GetName();
 				}
 			});
 		}
@@ -4996,12 +5011,12 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 		bool bUpdated = !SynchronizedProperties.IsEmpty();
 
 		TSet<FGuid> LayerGuids;
-		Algo::Transform(Landscape->GetLayers(), LayerGuids, [](const FLandscapeLayer& Layer) { return Layer.Guid; });
+		Algo::Transform(Landscape->GetLayersConst(), LayerGuids, [](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetGuid(); });
 		bUpdated |= RemoveObsoleteLayers(LayerGuids);
 
-		for (const FLandscapeLayer& Layer : Landscape->GetLayers())
+		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
 		{
-			bUpdated |= AddLayer(Layer.Guid);
+			bUpdated |= AddLayer(Layer.EditLayer->GetGuid());
 		}
 
 		if (bUpdated)

@@ -57,8 +57,6 @@ public:
 	virtual FString GetDefaultName() const override { return TEXT("Patches"); }
 	virtual void GetRenderDependencies(TSet<UObject*>& OutDependencies) const override;
 	virtual void OnLayerRemoved() override;
-	// TODO: Remove once our guid gets initialized somewhere else
-	virtual void OnLayerCreated(FLandscapeLayer& Layer);
 
 #if WITH_EDITOR
 	using FEditLayerRendererState = UE::Landscape::EditLayers::FEditLayerRendererState;
@@ -67,7 +65,6 @@ public:
 	virtual TArray<FEditLayerRendererState> GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) override;
 
 	// UObject
-	virtual void PostLoad() override;
 	virtual void PostEditUndo() override;
 
 	// ILandscapeBrushRenderCallAdapter_GlobalMergeLegacySupport
@@ -116,10 +113,4 @@ private:
 	// Used in legacy global merge path to pass transform information from Initialize to RenderLayer
 	FTransform HeightmapCoordsToWorld;
 #endif // WITH_EDITOR
-
-#if WITH_EDITORONLY_DATA
-	// TODO: Remove this once guid is stored in the base edit layer UObject
-	UPROPERTY()
-	FGuid EditLayerGuid;
-#endif // WITH_EDITORONLY_DATA
 };

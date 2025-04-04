@@ -2376,7 +2376,7 @@ ELandscapeEditLayersMergeMode ALandscape::GetEditLayersMergeMode()
 	for (const FLandscapeLayer& Layer : Landscape->LandscapeEditLayers)
 	{
 		// No BP brush is supported for local merge of edit layers : 
-		if (Layer.bVisible && Algo::AnyOf(Layer.Brushes, [](const FLandscapeLayerBrush& Brush) { return (Brush.GetBrush() != nullptr) && Brush.GetBrush()->IsVisible(); }))
+		if (Layer.EditLayer->IsVisible() && Algo::AnyOf(Layer.Brushes, [](const FLandscapeLayerBrush& Brush) { return (Brush.GetBrush() != nullptr) && Brush.GetBrush()->IsVisible(); }))
 		{
 				return ELandscapeEditLayersMergeMode::GlobalMerge;
 			}
@@ -2560,7 +2560,7 @@ void ALandscape::ToggleCanHaveLayersContent()
 	}
 	else
 	{
-		check(GetLayerCount() == 0);
+		check(LandscapeEditLayers.IsEmpty());
 		CreateDefaultLayer();
 		CopyOldDataToDefaultLayer();
 	}
@@ -2716,7 +2716,7 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 
 	for (ULandscapeComponent* Component : InProxy->LandscapeComponents)
 	{
-		FLandscapeLayerComponentData* LayerData = Component->GetLayerData(DefaultLayer->Guid);
+		FLandscapeLayerComponentData* LayerData = Component->GetLayerData(DefaultLayer->EditLayer->GetGuid());
 
 		if (ensure(LayerData != nullptr && LayerData->IsInitialized()))
 		{
@@ -2762,7 +2762,7 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 				{
 					LayerData->WeightmapData.Textures[TextureIndex] = WeightmapTextureData->Texture;
 					LayerData->WeightmapData.TextureUsages[TextureIndex] = WeightmapTextureData->Usage;
-					check(WeightmapTextureData->Usage->LayerGuid == DefaultLayer->Guid);
+					check(WeightmapTextureData->Usage->LayerGuid == DefaultLayer->EditLayer->GetGuid());
 
 					for (int32 ChannelIndex = 0; ChannelIndex < ULandscapeWeightmapUsage::NumChannels; ++ChannelIndex)
 					{
@@ -2804,7 +2804,7 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 						LayerData->WeightmapData.TextureUsages[TextureIndex]->ChannelUsage[ChannelIndex] = ComponentWeightmapTexturesUsage[TextureIndex]->ChannelUsage[ChannelIndex];
 					}
 
-					LayerData->WeightmapData.TextureUsages[TextureIndex]->LayerGuid = DefaultLayer->Guid;
+					LayerData->WeightmapData.TextureUsages[TextureIndex]->LayerGuid = DefaultLayer->EditLayer->GetGuid();
 
 					// Create new Usage for the "final" layer as the other one will now be used by the Default layer
 					for (const FWeightmapLayerAllocationInfo& Allocation : ComponentLayerAllocations)
@@ -2897,10 +2897,10 @@ void ALandscapeProxy::InitializeProxyLayersWeightmapUsage()
 			// Reinitialize the weightmap usages for the base (final) paint layers allocations :
 			Component->InitializeLayersWeightmapUsage(FGuid());
 
-			for (const FLandscapeLayer& Layer : Landscape->GetLayers())
+			for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
 			{
 				// Reinitialize each edit layer's weightmap usages list :
-				Component->InitializeLayersWeightmapUsage(Layer.Guid);
+				Component->InitializeLayersWeightmapUsage(Layer.EditLayer->GetGuid());
 			}
 		}
 	}
@@ -2915,8 +2915,8 @@ void ULandscapeComponent::InitializeLayersWeightmapUsage(const FGuid& InLayerGui
 	check(Proxy);
 	ALandscape* Landscape = GetLandscapeActor();
 	check(Landscape);
-	const FLandscapeLayer* SplinesLayer = Landscape->FindLayerOfType(ULandscapeEditLayerSplines::StaticClass());
-	FGuid SplinesEditLayerGuid = SplinesLayer ? SplinesLayer->Guid : FGuid();
+	const FLandscapeLayer* SplinesLayer = Landscape->FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
+	FGuid SplinesEditLayerGuid = SplinesLayer ? SplinesLayer->EditLayer->GetGuid() : FGuid();
 
 	// Don't consider invalid edit layers : 
 	if (InLayerGuid.IsValid())
@@ -3062,10 +3062,10 @@ void ALandscapeProxy::ValidateProxyLayersWeightmapUsage() const
 
 			// Validate edit layers weightmap allocations : 
 			{
-				const FLandscapeLayer* SplinesLayer = Landscape->FindLayerOfType(ULandscapeEditLayerSplines::StaticClass());
-				for (const FLandscapeLayer& Layer : Landscape->GetLayers())
+				const FLandscapeLayer* SplinesLayer = Landscape->FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
+				for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
 				{
-					FLandscapeLayerComponentData* LayerData = Component->GetLayerData(Layer.Guid);
+					FLandscapeLayerComponentData* LayerData = Component->GetLayerData(Layer.EditLayer->GetGuid());
 
 					// Skip validation on SplinesLayer since it can momentarily contain duplicated layer allocations after undo (since it's updated outside of a transaction) :
 					if (LayerData != nullptr && LayerData->IsInitialized() && (&Layer != SplinesLayer))
@@ -3078,7 +3078,7 @@ void ALandscapeProxy::ValidateProxyLayersWeightmapUsage() const
 								UTexture2D* WeightmapTexture = LayerData->WeightmapData.Textures[Allocation.WeightmapTextureIndex];
 								if (ULandscapeWeightmapUsage* Usage = LayerData->WeightmapData.TextureUsages.IsValidIndex(Allocation.WeightmapTextureIndex) ? LayerData->WeightmapData.TextureUsages[Allocation.WeightmapTextureIndex].Get() : nullptr)
 								{
-									ValidateWeightmapAllocationAndUsage(WeightmapTexture, Allocation, Usage, Layer.Guid);
+									ValidateWeightmapAllocationAndUsage(WeightmapTexture, Allocation, Usage, Layer.EditLayer->GetGuid());
 								}
 							}
 						}
@@ -4207,7 +4207,7 @@ bool ALandscape::PrepareLayersTextureResources(const TArray<FLandscapeLayer>& In
 		{
 			for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
 			{
-				if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.Guid))
+				if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 				{
 					check(ComponentLayerData->HeightmapData.Texture != nullptr);
 					bIsReady &= TextureStreamingManager->RequestTextureFullyStreamedInForever(ComponentLayerData->HeightmapData.Texture, bInWaitForStreaming);
@@ -5066,11 +5066,12 @@ void ALandscape::PrepareLayersHeightmapsLocalMergeRenderThreadData(const FUpdate
 	OutRenderThreadData.VisibleEditLayerInfos.Reserve(LandscapeEditLayers.Num());
 	for (const FLandscapeLayer& Layer : LandscapeEditLayers)
 	{
-		if (Layer.bVisible && !InMergeParams.bSkipBrush)
+		check(Layer.EditLayer != nullptr);
+		if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 		{
 			FEditLayerInfo& EditLayerInfo = OutRenderThreadData.VisibleEditLayerInfos.Emplace_GetRef();
-			EditLayerInfo.BlendMode = LandscapeBlendModeToEditLayerBlendMode(Layer.BlendMode);
-			EditLayerInfo.Alpha = Layer.HeightmapAlpha;
+			EditLayerInfo.BlendMode = LandscapeBlendModeToEditLayerBlendMode(Layer.EditLayer->GetBlendMode());
+			EditLayerInfo.Alpha = Layer.EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
 		}
 	}
 
@@ -5106,9 +5107,9 @@ void ALandscape::PrepareLayersHeightmapsLocalMergeRenderThreadData(const FUpdate
 			NewComponentRenderInfo.VisibleLayerHeightmapTextures.Reserve(OutRenderThreadData.VisibleEditLayerInfos.Num());
 			for (const FLandscapeLayer& Layer : LandscapeEditLayers)
 			{
-				if (Layer.bVisible && !InMergeParams.bSkipBrush)
+				if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 				{
-					if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.Guid))
+					if (FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 					{
 						if (UTexture2D* LayerHeightmap = ComponentLayerData->HeightmapData.Texture.Get())
 						{
@@ -5339,14 +5340,6 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ALandscape::GetEditLa
 	for (FLandscapeLayer& Layer : LandscapeEditLayers)
 	{
 		TArray<FEditLayerRendererState> LayerRendererStates = Layer.GetEditLayerRendererStates(InMergeContext);
-		// Renderer states generated from a layer inherit the layer's state so start by computing the layer's target type mask: 
-		ELandscapeToolTargetTypeFlags LayerTargetTypeMask = Layer.GetEnabledTargetTypeMask();
-		// Then disable all types that are not in the layer's mask :
-		for (FEditLayerRendererState& LayerRendererState : LayerRendererStates)
-		{
-			LayerRendererState.DisableTargetTypeMask(~LayerTargetTypeMask);
-		}
-
 		RendererStates.Append(LayerRendererStates);
 	}
 	return RendererStates;
@@ -5374,29 +5367,16 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayer::GetE
 	{
 		RendererStates.Append(Brush.GetEditLayerRendererStates(InMergeContext));
 	}
-	return RendererStates;
-}
 
-ELandscapeToolTargetTypeFlags FLandscapeLayer::GetEnabledTargetTypeMask() const
+	// Renderer states generated from a layer inherit the layer's state so start by computing the layer's target type mask: 
+	ELandscapeToolTargetTypeFlags LayerTargetTypeMask = EditLayer->GetEnabledTargetTypeMask();
+	// Then disable all types that are not in the layer's mask :
+	for (FEditLayerRendererState& LayerRendererState : RendererStates)
 {
-	// Compute the default state of each target type : 
-	ELandscapeToolTargetTypeFlags EnabledTargetTypeMask = ELandscapeToolTargetTypeFlags::None;
-	if (bVisible)
-	{
-		// TODO [jonathan.bard] : Remove the splines type check when HeightmapAlpha is replaced by a virtual GetHeightmapAlpha() on ULandscapeEditLayer (alpha is fixed to 1.0 in this case, but 
-		//  HeightmapAlpha might still be set to a different value)
-		if (EditLayer->IsA<ULandscapeEditLayerSplines>() || (HeightmapAlpha != 0.0f))
-		{
-			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Heightmap;
+		LayerRendererState.DisableTargetTypeMask(~LayerTargetTypeMask);
 		}
-		if (WeightmapAlpha > 0.0f)
-		{
-			EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Weightmap;
-		}
-		// If the layer is visible, visibility is always considered enabled since it does not depend on WeightmapAlpha 
-		EnabledTargetTypeMask |= ELandscapeToolTargetTypeFlags::Visibility;
-	}
-	return EnabledTargetTypeMask;
+
+	return RendererStates;
 }
 
 TArray<UE::Landscape::EditLayers::FEditLayerRendererState> FLandscapeLayerBrush::GetEditLayerRendererStates(const UE::Landscape::EditLayers::FMergeContext* InMergeContext)
@@ -5417,16 +5397,12 @@ void ULandscapeEditLayerPersistent::GetRendererStateInfo(const UE::Landscape::Ed
 {
 	using namespace UE::Landscape::EditLayers;
 
-	const FLandscapeLayer* LayerStruct = GetOwningLayer();
-	check(LayerStruct != nullptr);
-
 	// A layer can support all target types. 
 	// Add an entry for each weightmap and consider them supported because there's nothing that prevents a given edit layer to write on a given weightmap layer :
 	OutSupportedTargetTypeState = FEditLayerTargetTypeState(InMergeContext, ELandscapeToolTargetTypeFlags::All, InMergeContext->GetValidTargetLayerBitIndices());
 
-	// TODO [jonathan.bard] : for now, at this level enabled == supported (the enabled state will be corrected by FLandscapeLayer since it is the one that has the bVisibility / Heightmap/WeightmapAlpha members
-	//  but eventually, if those move to ULandscapeEditLayerBase, this is where the layer's enabled state will need to be set)
-	OutEnabledTargetTypeState = OutSupportedTargetTypeState;
+	// Compute the default state of each target type : 
+	OutEnabledTargetTypeState = FEditLayerTargetTypeState(InMergeContext, GetEnabledTargetTypeMask(), OutSupportedTargetTypeState.GetActiveWeightmapBitIndices());
 }
 
 UE::Landscape::EditLayers::ERenderFlags ULandscapeEditLayerPersistent::GetRenderFlags(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
@@ -5438,9 +5414,6 @@ UE::Landscape::EditLayers::ERenderFlags ULandscapeEditLayerPersistent::GetRender
 TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersistent::GetRenderItems(const UE::Landscape::EditLayers::FMergeContext* InMergeContext) const
 {
 	using namespace UE::Landscape::EditLayers;
-
-	const FLandscapeLayer* LayerStruct = GetOwningLayer();
-	check(LayerStruct != nullptr);
 
 	TArray<FEditLayerRenderItem> RenderItems;
 	ULandscapeInfo* Info = InMergeContext->GetLandscapeInfo();
@@ -5465,7 +5438,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeEditLayerPersi
 		{
 			const FIntPoint ComponentKey = Component->GetComponentKey();
 
-			if (FLandscapeLayerComponentData* LayerData = Component->GetLayerData(LayerStruct->Guid))
+			if (FLandscapeLayerComponentData* LayerData = Component->GetLayerData(GetGuid()))
 			{
 				TArray<FName, TInlineAllocator<16>> ComponentWeightmaps;
 				FEditLayerTargetTypeState OutputTargetTypeState(InMergeContext);
@@ -5514,8 +5487,6 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 	check(Info != nullptr);
 	ALandscape* Landscape = RenderParams.MergeRenderContext->GetLandscape();
 	FSceneInterface* SceneInterface = Landscape->GetWorld()->Scene;
-	const FLandscapeLayer* LayerStruct = GetOwningLayer();
-	check(LayerStruct != nullptr);
 
 	const int32 NumTargetLayersInGroup = RenderParams.TargetLayerGroupLayerNames.Num();
 
@@ -5557,13 +5528,13 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 
 			if (RenderParams.MergeRenderContext->IsHeightmapMerge())
 			{
-				SourceTexture = ComponentMergeRenderInfo.Component->GetHeightmap(LayerStruct->Guid);
+				SourceTexture = ComponentMergeRenderInfo.Component->GetHeightmap(GetGuid());
 				SourceTextureBias = FVector2D(ComponentMergeRenderInfo.Component->HeightmapScaleBias.Z, ComponentMergeRenderInfo.Component->HeightmapScaleBias.W);
 			}
 			else
 			{
-				const TArray<UTexture2D*>& WeightmapTextures = ComponentMergeRenderInfo.Component->GetWeightmapTextures(LayerStruct->Guid);
-				const TArray<FWeightmapLayerAllocationInfo>& AllocInfos = ComponentMergeRenderInfo.Component->GetWeightmapLayerAllocations(LayerStruct->Guid);
+				const TArray<UTexture2D*>& WeightmapTextures = ComponentMergeRenderInfo.Component->GetWeightmapTextures(GetGuid());
+				const TArray<FWeightmapLayerAllocationInfo>& AllocInfos = ComponentMergeRenderInfo.Component->GetWeightmapLayerAllocations(GetGuid());
 				const FWeightmapLayerAllocationInfo* AllocInfo = AllocInfos.FindByPredicate([TargetLayerName](const FWeightmapLayerAllocationInfo& InAllocInfo) { return InAllocInfo.IsAllocated() && (InAllocInfo.GetLayerName() == TargetLayerName); });
 				if (AllocInfo != nullptr)
 				{
@@ -5806,8 +5777,6 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 
 	ULandscapeInfo* Info = RenderParams.MergeRenderContext->GetLandscapeInfo();
 	check(Info != nullptr);
-	const FLandscapeLayer* LayerStruct = GetOwningLayer();
-	check(LayerStruct != nullptr);
 
 	const int32 NumTargetLayersInGroup = RenderParams.TargetLayerGroupLayerNames.Num();
 
@@ -5815,10 +5784,8 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 	FBlendParams BlendParams;
 	if (RenderParams.MergeRenderContext->IsHeightmapMerge())
 	{
-		BlendParams.HeightmapBlendParams.BlendMode = LandscapeBlendModeToHeightmapBlendMode(LayerStruct->BlendMode);
-		// TODO [jonathan.bard] : Remove the splines type check when HeightmapAlpha is replaced by a virtual GetHeightmapAlpha() on ULandscapeEditLayer (alpha is fixed to 1.0 in this case, but 
-		//  HeightmapAlpha might still be set to a different value)
-		BlendParams.HeightmapBlendParams.Alpha = IsA<ULandscapeEditLayerSplines>() ? 1.0f : LayerStruct->HeightmapAlpha;
+		BlendParams.HeightmapBlendParams.BlendMode = LandscapeBlendModeToHeightmapBlendMode(GetBlendMode());
+		BlendParams.HeightmapBlendParams.Alpha = GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
 	}
 	else
 	{
@@ -5835,14 +5802,14 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 			{
 				FWeightmapBlendParams& TargetLayerBlendParams = BlendParams.WeightmapBlendParams.Emplace(TargetLayerName, EWeightmapBlendMode::Additive);
 
-				if (const bool* bSubstractiveInLayer = LayerStruct->WeightmapLayerAllocationBlend.Find(LayerInfoObj); (bSubstractiveInLayer != nullptr) && *bSubstractiveInLayer)
+				if (const bool* bSubstractiveInLayer = GetWeightmapLayerAllocationBlend().Find(LayerInfoObj); (bSubstractiveInLayer != nullptr) && *bSubstractiveInLayer)
 				{
 					TargetLayerBlendParams.BlendMode = EWeightmapBlendMode::Subtractive;
 				}
 
 				if (TargetLayerName != UMaterialExpressionLandscapeVisibilityMask::ParameterName)
 				{
-					TargetLayerBlendParams.Alpha = LayerStruct->WeightmapAlpha;
+					TargetLayerBlendParams.Alpha = GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap);
 				}
 			}
 		}
@@ -5854,9 +5821,7 @@ void ULandscapeEditLayerPersistent::BlendLayer(UE::Landscape::EditLayers::FRende
 
 FString ULandscapeEditLayerPersistent::GetEditLayerRendererDebugName() const
 {
-	const FLandscapeLayer* LayerStruct = GetOwningLayer();
-	check(LayerStruct != nullptr);
-	return LayerStruct->Name.ToString();
+	return GetName().ToString();
 }
 
 namespace UE::Landscape::EditLayers::Private
@@ -7385,29 +7350,32 @@ int32 ALandscape::PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentC
 
 	for (FLandscapeLayer& Layer : LandscapeEditLayers)
 	{
+		check(Layer.EditLayer != nullptr);
+		const ELandscapeBlendMode LayerBlendMode = Layer.EditLayer->GetBlendMode();
+
 		// Draw each Layer's heightmaps to a Combined RT Atlas in LandscapeScratchRT1
 		ShaderParams.ApplyLayerModifiers = false;
 		ShaderParams.SetAlphaOne = false;
-		ShaderParams.LayerVisible = Layer.bVisible;
+		ShaderParams.LayerVisible = Layer.EditLayer->IsVisible();
 		ShaderParams.GenerateNormals = false;
-		ShaderParams.LayerBlendMode = Layer.BlendMode;
+		ShaderParams.LayerBlendMode = LayerBlendMode;
 
-		if (Layer.BlendMode == LSBM_AlphaBlend)
+		if (LayerBlendMode == LSBM_AlphaBlend)
 		{
 			// For now, only Layer reserved for Landscape Splines will use the AlphaBlendMode
-			check((Layer.EditLayer != nullptr) && Layer.EditLayer->IsA<ULandscapeEditLayerSplines>());
+			check(Layer.EditLayer->IsA<ULandscapeEditLayerSplines>());
 			ShaderParams.LayerAlpha = 1.0f;
 		}
 		else
 		{
-			check(Layer.BlendMode == LSBM_AdditiveBlend);
-			ShaderParams.LayerAlpha = Layer.HeightmapAlpha;
+			check(LayerBlendMode == LSBM_AdditiveBlend);
+			ShaderParams.LayerAlpha = Layer.EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Heightmap);
 		}
 
 		{
 			TArray<FLandscapeLayersCopyTextureParams> DeferredCopyTextures;
 			TArray<FHeightmapCopyInfo> LayerHeightmaps;
-			GetUniqueHeightmaps(InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, LayerHeightmaps, LandscapeExtent.Min, Layer.Guid);
+			GetUniqueHeightmaps(InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, LayerHeightmaps, LandscapeExtent.Min, Layer.EditLayer->GetGuid());
 			for (const FHeightmapCopyInfo& LayerHeightmap : LayerHeightmaps)
 			{
 				FLandscapeLayersCopyTextureParams& CopyTextureParams = DeferredCopyTextures.Add_GetRef(FLandscapeLayersCopyTextureParams(LayerHeightmap.Texture, LandscapeScratchRT1));
@@ -7421,18 +7389,18 @@ int32 ALandscape::PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentC
 
 		// Convert Atlas LandscapeScratchRT1 to the world-projected NonAtlas in LandscapeScratchRT2
 		// TODO: just use this format from the beginning above...
-		DrawHeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Height: %s %s += -> NonAtlas %s"), *Layer.Name.ToString(), *LandscapeScratchRT1->GetName(), *LandscapeScratchRT2->GetName()),
+		DrawHeightmapComponentsToRenderTarget(FString::Printf(TEXT("%s: %s -> NonAtlas %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeScratchRT1->GetName(), *LandscapeScratchRT2->GetName()),
 			InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, LandscapeExtent.Min, LandscapeScratchRT1, nullptr, LandscapeScratchRT2, ERTDrawingType::RTAtlasToNonAtlas, true, ShaderParams);
 
 		ShaderParams.ApplyLayerModifiers = true;
 
 		// Combine Current layer NonAtlas LandscapeScratchRT2 with current result in LandscapeScratchRT3, writing final result to CombinedHeightmapNonAtlasRT
-		DrawHeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Height: %s %s += -> CombinedNonAtlas %s"), *Layer.Name.ToString(), *LandscapeScratchRT2->GetName(), *CombinedHeightmapNonAtlasRT->GetName()),
+		DrawHeightmapComponentsToRenderTarget(FString::Printf(TEXT("%s: %s += -> CombinedNonAtlas %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeScratchRT2->GetName(), *CombinedHeightmapNonAtlasRT->GetName()),
 			InUpdateLayersContentContext.LandscapeComponentsHeightmapsToRender, LandscapeExtent.Min, LandscapeScratchRT2, FirstLayer ? nullptr : LandscapeScratchRT3, CombinedHeightmapNonAtlasRT, ERTDrawingType::RTNonAtlas, FirstLayer, ShaderParams);
 
 		ShaderParams.ApplyLayerModifiers = false;
 
-		if (Layer.bVisible && !InMergeParams.bSkipBrush)
+		if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 		{
 			// Draw each brushes
 			for (int32 i = 0; i < Layer.Brushes.Num(); ++i)
@@ -7456,13 +7424,13 @@ int32 ALandscape::PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentC
 
 				INC_DWORD_STAT(STAT_LandscapeLayersRegenerateDrawCalls); // Brush Render
 
-				PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s %s -> BrushNonAtlas %s"), *Layer.Name.ToString(), *LandscapeBrush->GetName(), *BrushOutputNonAtlasRT->GetName()), BrushOutputNonAtlasRT);
+				PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s %s -> BrushNonAtlas %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeBrush->GetName(), *BrushOutputNonAtlasRT->GetName()), BrushOutputNonAtlasRT);
 
 				// Resolve back to Combined heightmap (it's unlikely, but possible that the brush returns the same RT as input and output, if it did various operations on it, in which case the copy is useless) :
 				if (BrushOutputNonAtlasRT != CombinedHeightmapNonAtlasRT)
 				{
 					ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(BrushOutputNonAtlasRT, CombinedHeightmapNonAtlasRT) });
-					PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.Name.ToString(), *BrushOutputNonAtlasRT->GetName(), *CombinedHeightmapNonAtlasRT->GetName()), CombinedHeightmapNonAtlasRT);
+					PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.EditLayer->GetName().ToString(), *BrushOutputNonAtlasRT->GetName(), *CombinedHeightmapNonAtlasRT->GetName()), CombinedHeightmapNonAtlasRT);
 				}
 			}
 
@@ -7482,7 +7450,7 @@ int32 ALandscape::PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentC
 					&& BrushOutputNonAtlasRT->SizeY == CombinedHeightmapNonAtlasRT->SizeY)
 				{
 					ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(BrushOutputNonAtlasRT, CombinedHeightmapNonAtlasRT) });
-					PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.Name.ToString(), 
+					PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.EditLayer->GetName().ToString(), 
 						*BrushOutputNonAtlasRT->GetName(), *CombinedHeightmapNonAtlasRT->GetName()), CombinedHeightmapNonAtlasRT);
 				}
 			}
@@ -7491,7 +7459,7 @@ int32 ALandscape::PerformLayersHeightmapsGlobalMerge(const FUpdateLayersContentC
 		// copy CombinedHeightmapNonAtlasRT to LandscapeScratchRT3 (as a source for later layers... this is wasted on the last layer I think...)
 		// TODO: you can get the same effect for much cheaper by swapping these two pointers before the render above...
 		ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(CombinedHeightmapNonAtlasRT, LandscapeScratchRT3) });
-		PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.Name.ToString(), *CombinedHeightmapNonAtlasRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
+		PrintLayersDebugRT(FString::Printf(TEXT("LS Height: %s Component %s += -> CombinedNonAtlas %s"), *Layer.EditLayer->GetName().ToString(), *CombinedHeightmapNonAtlasRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
 
 		FirstLayer = false;
 	}
@@ -8610,7 +8578,7 @@ void ALandscape::PrepareComponentDataToExtractMaterialLayersCS(const TArray<ULan
 	const int32 LocalComponentSizeVerts = (SubsectionSizeQuads + 1) * NumSubsections;
 	for (ULandscapeComponent* Component : InLandscapeComponents)
 	{
-		FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(InLayer.Guid);
+		FLandscapeLayerComponentData* ComponentLayerData = Component->GetLayerData(InLayer.EditLayer->GetGuid());
 
 		if (ComponentLayerData != nullptr)
 		{
@@ -8626,13 +8594,13 @@ void ALandscape::PrepareComponentDataToExtractMaterialLayersCS(const TArray<ULan
 				FVector2D SourcePositionOffset(FMath::RoundToInt((float)ComponentSectionBase.X / LocalComponentSizeQuad), FMath::RoundToInt((float)ComponentSectionBase.Y / LocalComponentSizeQuad));
 				FIntPoint SourceComponentVertexPosition = FIntPoint(static_cast<int32>(SourcePositionOffset.X * LocalComponentSizeVerts), static_cast<int32>(SourcePositionOffset.Y * LocalComponentSizeVerts));
 
-				FLandscapeLayersCopyTextureParams& CopyTextureParams = DeferredCopyTextures.Add_GetRef(FLandscapeLayersCopyTextureParams(*LayerWeightmap->GetName(), LayerWeightmap->GetResource(), FString::Printf(TEXT("%s WeightmapScratchTexture"), *InLayer.Name.ToString()), InOutTextureData));
+				FLandscapeLayersCopyTextureParams& CopyTextureParams = DeferredCopyTextures.Add_GetRef(FLandscapeLayersCopyTextureParams(*LayerWeightmap->GetName(), LayerWeightmap->GetResource(), FString::Printf(TEXT("%s WeightmapScratchTexture"), *InLayer.EditLayer->GetName().ToString()), InOutTextureData));
 				// Only copy the size that's actually needed : 
 				CopyTextureParams.CopySize.X = LayerWeightmap->GetResource()->GetSizeX();
 				CopyTextureParams.CopySize.Y = LayerWeightmap->GetResource()->GetSizeY();
 				// Copy from the top-left corner of the weightmap to the composited texture's position
 				CopyTextureParams.DestPosition = SourceComponentVertexPosition;
-				PrintLayersDebugTextureResource(FString::Printf(TEXT("LS Weight: %s WeightmapScratchTexture %s"), *InLayer.Name.ToString(), TEXT("WeightmapScratchTextureResource")), InOutTextureData, 0, false);
+				PrintLayersDebugTextureResource(FString::Printf(TEXT("LS Weight: %s WeightmapScratchTexture %s"), *InLayer.EditLayer->GetName().ToString(), TEXT("WeightmapScratchTextureResource")), InOutTextureData, 0, false);
 
 				for (const FWeightmapLayerAllocationInfo& WeightmapLayerAllocation : ComponentLayerData->WeightmapData.LayerAllocations)
 				{
@@ -8835,42 +8803,42 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	}
 	else
 	{
-		for (FLandscapeLayer& Layer : LandscapeEditLayers)
+	for (FLandscapeLayer& Layer : LandscapeEditLayers)
+	{
+		for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
 		{
-			for (ULandscapeComponent* Component : InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve)
+			TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
+			if (ComponentLayerAlloc == nullptr)
 			{
-				TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
-				if (ComponentLayerAlloc == nullptr)
-				{
-					TArray<ULandscapeLayerInfoObject*> NewLayerAllocs;
-					ComponentLayerAlloc = &LayerAllocsPerComponent.Add(Component, NewLayerAllocs);
-				}
+				TArray<ULandscapeLayerInfoObject*> NewLayerAllocs;
+				ComponentLayerAlloc = &LayerAllocsPerComponent.Add(Component, NewLayerAllocs);
+			}
 
-				// No need for an allocation if the edit layer is invisible : 
-				if (Layer.bVisible)
+			// No need for an allocation if the edit layer is invisible : 
+			if (Layer.EditLayer->IsVisible())
+			{
+				if (FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.EditLayer->GetGuid()))
 				{
-					if (FLandscapeLayerComponentData* LayerComponentData = Component->GetLayerData(Layer.Guid))
-					{
-					for (const FWeightmapLayerAllocationInfo& LayerWeightmapAllocation : LayerComponentData->WeightmapData.LayerAllocations)
-					{
-						if (LayerWeightmapAllocation.LayerInfo != nullptr)
-						{
-							ComponentLayerAlloc->AddUnique(LayerWeightmapAllocation.LayerInfo);
-						}
-					}
-				}
-				}
-
-				// Add the brush alloc also (only if !InMergeParams.bSkipBrush, but InBrushRequiredAllocations should be empty already if InMergeParams.bSkipBrush is true) :
-				for (ULandscapeLayerInfoObject* BrushLayerInfo : InBrushRequiredAllocations)
+				for (const FWeightmapLayerAllocationInfo& LayerWeightmapAllocation : LayerComponentData->WeightmapData.LayerAllocations)
 				{
-					if (BrushLayerInfo != nullptr)
+					if (LayerWeightmapAllocation.LayerInfo != nullptr)
 					{
-						ComponentLayerAlloc->AddUnique(BrushLayerInfo);
+						ComponentLayerAlloc->AddUnique(LayerWeightmapAllocation.LayerInfo);
 					}
 				}
 			}
+			}
+
+			// Add the brush alloc also (only if !InMergeParams.bSkipBrush, but InBrushRequiredAllocations should be empty already if InMergeParams.bSkipBrush is true) :
+			for (ULandscapeLayerInfoObject* BrushLayerInfo : InBrushRequiredAllocations)
+			{
+				if (BrushLayerInfo != nullptr)
+				{
+					ComponentLayerAlloc->AddUnique(BrushLayerInfo);
+				}
+			}
 		}
+	}
 	}
 
 	// Trim the components that don't need weightmaps anymore (e.g. all edit layers are made invisible : there were some
@@ -9640,11 +9608,12 @@ void ALandscape::PrepareLayersWeightmapsLocalMergeRenderThreadData(const FUpdate
 			TMap<ULandscapeLayerInfoObject*, int32> PaintLayerToComponentPaintLayerRenderInfoIndex;
 			for (const FLandscapeLayer& Layer : LandscapeEditLayers)
 			{
-				if (Layer.bVisible && !InMergeParams.bSkipBrush)
+				check(Layer.EditLayer != nullptr);
+				if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 				{
 					// Retrieve the input textures/channels that are needed for this component and this edit layer :
-					const TArray<UTexture2D*>& ComponentEditLayerTextures = Component->GetWeightmapTextures(Layer.Guid);
-					const TArray<FWeightmapLayerAllocationInfo>& ComponentEditLayerAllocations = Component->GetWeightmapLayerAllocations(Layer.Guid);
+					const TArray<UTexture2D*>& ComponentEditLayerTextures = Component->GetWeightmapTextures(Layer.EditLayer->GetGuid());
+					const TArray<FWeightmapLayerAllocationInfo>& ComponentEditLayerAllocations = Component->GetWeightmapLayerAllocations(Layer.EditLayer->GetGuid());
 					int32 NumAllocations = ComponentEditLayerAllocations.Num();
 					for (int32 AllocIndex = 0; AllocIndex < NumAllocations; ++AllocIndex)
 					{
@@ -9697,12 +9666,14 @@ void ALandscape::PrepareLayersWeightmapsLocalMergeRenderThreadData(const FUpdate
 							UTexture2D* ComponentEditLayerTexture = ComponentEditLayerTextures[ComponentEditLayerAllocation.WeightmapTextureIndex];
 							int32 TextureIndexInVisibleEditLayerTextures = ComponentRenderInfo.VisibleEditLayerWeightmapTextures.AddUnique(ComponentEditLayerTexture->GetResource()->GetTexture2DResource());
 
+							const ELandscapeToolTargetType TargetType = UE::Landscape::IsVisibilityLayer(ComponentEditLayerAllocation.LayerInfo) ? ELandscapeToolTargetType::Visibility : ELandscapeToolTargetType::Weightmap;
+
 							// Add an entry for each edit layer that participates to this paint layer : 
 							FEditLayerInfo NewEditLayerInfo;
 							NewEditLayerInfo.SourceWeightmapTextureIndex = TextureIndexInVisibleEditLayerTextures;
 							NewEditLayerInfo.SourceWeightmapTextureChannel = ComponentEditLayerAllocation.WeightmapTextureChannel;
-							NewEditLayerInfo.Alpha = (ComponentEditLayerAllocation.LayerInfo == ALandscapeProxy::VisibilityLayer) ? 1.0f : Layer.WeightmapAlpha; // visibility can't affect or be affected by other paint layer weights
-							const bool* BlendSubstractive = Layer.WeightmapLayerAllocationBlend.Find(ComponentEditLayerAllocation.LayerInfo);
+							NewEditLayerInfo.Alpha = (ComponentEditLayerAllocation.LayerInfo == ALandscapeProxy::VisibilityLayer) ? 1.0f : Layer.EditLayer->GetAlphaForTargetType(ELandscapeToolTargetType::Weightmap); // visibility can't affect or be affected by other paint layer weights
+							const bool* BlendSubstractive = Layer.EditLayer->WeightmapLayerAllocationBlend.Find(ComponentEditLayerAllocation.LayerInfo);
 							NewEditLayerInfo.BlendMode = ((BlendSubstractive != nullptr) && *BlendSubstractive) ? ELandscapeEditLayerWeightmapBlendMode::Subtractive : ELandscapeEditLayerWeightmapBlendMode::Additive;
 
 							ComponentPaintLayerRenderInfo.VisibleEditLayerInfos.Add(NewEditLayerInfo);
@@ -9965,13 +9936,14 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 
 		for (FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
+			check(Layer.EditLayer != nullptr);
 			int8 CurrentWeightmapToProcessIndex = 0;
 			bool HasFoundWeightmapToProcess = true; // try processing at least once
 
 			TMap<ULandscapeLayerInfoObject*, int32> LayerInfoObjects; // <LayerInfoObj, LayerIndex>
 
 			// Determine if some brush want to write to layer that we have currently no data on
-			if (Layer.bVisible && !InMergeParams.bSkipBrush)
+			if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 			{
 				for (int32 LayerInfoSettingsIndex = 0; LayerInfoSettingsIndex < Info->Layers.Num(); ++LayerInfoSettingsIndex)
 				{
@@ -10040,7 +10012,7 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 			while (HasFoundWeightmapToProcess)
 			{
 				SourceDebugName = EmptyRT->GetName();
-				DestDebugName = FString::Printf(TEXT("Weight: %s Clear WeightmapScratchExtractLayerTextureResource"), *Layer.Name.ToString());
+				DestDebugName = FString::Printf(TEXT("Weight: %s Clear WeightmapScratchExtractLayerTextureResource"), *Layer.EditLayer->GetName().ToString());
 
 				ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(SourceDebugName, EmptyRT->GameThread_GetRenderTargetResource(), DestDebugName, WeightmapScratchExtractLayerTextureResource) });
 
@@ -10071,7 +10043,7 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 							ClearedLayerBit = true;
 
 							SourceDebugName = LandscapeScratchRT1->GetName();
-							DestDebugName = FString::Printf(TEXT("Weight: %s Clear CurrentProcLayerWeightmapAllLayersResource %d, "), *Layer.Name.ToString(), LayerIndex);
+							DestDebugName = FString::Printf(TEXT("Weight: %s Clear CurrentProcLayerWeightmapAllLayersResource %d, "), *Layer.EditLayer->GetName().ToString(), LayerIndex);
 
 							FLandscapeLayersCopyTextureParams& CopyTextureParams = DeferredCopyTextures.Add_GetRef(FLandscapeLayersCopyTextureParams(SourceDebugName, LandscapeScratchRT1->GameThread_GetRenderTargetResource(), DestDebugName, CurrentLayersWeightmapAllMaterialLayersResource));
 							CopyTextureParams.DestAccess = ERHIAccess::UAVMask;
@@ -10085,7 +10057,7 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 				// Perform the compute shader
 				if (ComponentsData.Num() > 0)
 				{
-					PrintLayersDebugTextureResource(FString::Printf(TEXT("LS Weight: %s WeightmapScratchTexture %s"), *Layer.Name.ToString(), TEXT("WeightmapScratchTextureResource")), WeightmapScratchExtractLayerTextureResource, 0, false);
+					PrintLayersDebugTextureResource(FString::Printf(TEXT("LS Weight: %s WeightmapScratchTexture %s"), *Layer.EditLayer->GetName().ToString(), TEXT("WeightmapScratchTextureResource")), WeightmapScratchExtractLayerTextureResource, 0, false);
 
 					FLandscapeLayerWeightmapExtractMaterialLayersComputeShaderParameters CSExtractLayersShaderParams;
 					CSExtractLayersShaderParams.AtlasWeightmapsPerLayer = CurrentLayersWeightmapAllMaterialLayersResource;
@@ -10117,10 +10089,10 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 					int32 LayerIndex = LayerInfoObject.Value;
 					ULandscapeLayerInfoObject* LayerInfoObj = LayerInfoObject.Key;
 
-					RHI_BREADCRUMB_EVENT_GAMETHREAD_F("Layer", "LS Weight: %s PaintLayer: %s", Layer.Name, LayerInfoObj->LayerName);
+					RHI_BREADCRUMB_EVENT_GAMETHREAD_F("Layer", "LS Weight: %s PaintLayer: %s", Layer.EditLayer->GetName(), LayerInfoObj->LayerName);
 
 					// Copy the layer we are working on
-					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s, CurrentProcLayerWeightmapAllLayersResource"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString());
+					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s, CurrentProcLayerWeightmapAllLayersResource"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString());
 					DestDebugName = LandscapeScratchRT1->GetName();
 
 					{
@@ -10129,19 +10101,22 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 						CopyTextureParams.SourceArrayIndex = LayerIndex;
 						ExecuteCopyLayersTexture({ MoveTemp(CopyTextureParams) });
 					}
-					PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CurrentProcLayerWeightmapAllLayersResource -> Paint Layer RT %s"), *Layer.Name.ToString(), *LandscapeScratchRT1->GetName()), LandscapeScratchRT1, 0, false);
+					PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CurrentProcLayerWeightmapAllLayersResource -> Paint Layer RT %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeScratchRT1->GetName()), LandscapeScratchRT1, 0, false);
+
+					const ELandscapeToolTargetType TargetType = UE::Landscape::IsVisibilityLayer(LayerInfoObj) ? ELandscapeToolTargetType::Visibility : ELandscapeToolTargetType::Weightmap;
 
 					PSShaderParams.ApplyLayerModifiers = true;
-					PSShaderParams.LayerVisible = Layer.bVisible;
-					PSShaderParams.LayerAlpha = LayerInfoObj == ALandscapeProxy::VisibilityLayer ? 1.0f : Layer.WeightmapAlpha; // visibility can't be affected by weight
+					PSShaderParams.LayerVisible = Layer.EditLayer->IsVisible();
+					PSShaderParams.LayerAlpha = Layer.EditLayer->GetAlphaForTargetType(TargetType);
+					checkf((TargetType != ELandscapeToolTargetType::Visibility) || (PSShaderParams.LayerAlpha == 1.0f), TEXT("Visibility can't affect or be affected by other paint layer weights"));
 
-					DrawWeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Weight: %s PaintLayer: %s, %s += -> %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT1->GetName(), *LandscapeScratchRT2->GetName()),
+					DrawWeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Weight: %s PaintLayer: %s, %s += -> %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT1->GetName(), *LandscapeScratchRT2->GetName()),
 						InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender, LandscapeExtent.Min, LandscapeScratchRT1, nullptr, LandscapeScratchRT2, ERTDrawingType::RTAtlas, true, PSShaderParams, 0);
 
 					PSShaderParams.ApplyLayerModifiers = false;
 
 					// Combined Layer data with current stack
-					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s CombinedProcLayerWeightmap"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString());
+					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s CombinedProcLayerWeightmap"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString());
 					DestDebugName = LandscapeScratchRT1->GetName();
 
 					{
@@ -10150,27 +10125,27 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 						CopyTextureParams.SourceArrayIndex = LayerIndex;
 						ExecuteCopyLayersTexture({ MoveTemp(CopyTextureParams) });
 					}
-					PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CombinedProcLayerWeightmap -> Paint Layer RT %s"), *Layer.Name.ToString(), *LandscapeScratchRT1->GetName()), LandscapeScratchRT1, 0, false);
+					PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CombinedProcLayerWeightmap -> Paint Layer RT %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeScratchRT1->GetName()), LandscapeScratchRT1, 0, false);
 
 					// Combine with current status and copy back to the combined 2d resource array
 					PSShaderParams.OutputAsSubstractive = false;
 
 					if (!bFirstLayer)
 					{
-						const bool* BlendSubstractive = Layer.WeightmapLayerAllocationBlend.Find(LayerInfoObj);
+						const bool* BlendSubstractive = Layer.EditLayer->GetWeightmapLayerAllocationBlend().Find(LayerInfoObj);
 						PSShaderParams.OutputAsSubstractive = BlendSubstractive != nullptr ? *BlendSubstractive : false;
 					}
 
-					DrawWeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Weight: %s PaintLayer: %s, %s += -> Combined %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT2->GetName(), *LandscapeScratchRT3->GetName()),
+					DrawWeightmapComponentsToRenderTarget(FString::Printf(TEXT("LS Weight: %s PaintLayer: %s, %s += -> Combined %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT2->GetName(), *LandscapeScratchRT3->GetName()),
 						InUpdateLayersContentContext.LandscapeComponentsWeightmapsToRender, LandscapeExtent.Min, LandscapeScratchRT2, bFirstLayer ? nullptr : LandscapeScratchRT1, LandscapeScratchRT3, ERTDrawingType::RTAtlasToNonAtlas, true, PSShaderParams, 0);
 
 					PSShaderParams.OutputAsSubstractive = false;
 
-					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT3->GetName());
+					SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT3->GetName());
 					DestDebugName = TEXT("CombinedProcLayerWeightmap");
 
 					// Handle brush blending
-					if (Layer.bVisible && !InMergeParams.bSkipBrush)
+					if (Layer.EditLayer->IsVisible() && !InMergeParams.bSkipBrush)
 					{
 						// Draw each brush				
 						for (int32 i = 0; i < Layer.Brushes.Num(); ++i)
@@ -10193,17 +10168,17 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 
 							INC_DWORD_STAT(STAT_LandscapeLayersRegenerateDrawCalls); // Brush RenderInitialize
 
-							PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s %s -> Brush %s"), *Layer.Name.ToString(), *LandscapeBrush->GetName(), *BrushOutputRT->GetName()), BrushOutputRT);
+							PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s %s -> Brush %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeBrush->GetName(), *BrushOutputRT->GetName()), BrushOutputRT);
 
 							// Copy result back if brush did not edit things in place.
 
 							// Resolve back to Combined heightmap (it's unlikely, but possible that the brush returns the same RT as input and output, if it did various operations on it, in which case the copy is useless) :
 							if (BrushOutputRT != LandscapeScratchRT3)
 							{
-								SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s Brush: %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *BrushOutputRT->GetName());
+								SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s Brush: %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *BrushOutputRT->GetName());
 								DestDebugName = LandscapeScratchRT3->GetName();
 								ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(SourceDebugName, BrushOutputRT->GameThread_GetRenderTargetResource(), DestDebugName, LandscapeScratchRT3->GameThread_GetRenderTargetResource()) });
-								PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s Component %s += -> Combined %s"), *Layer.Name.ToString(), *BrushOutputRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
+								PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s Component %s += -> Combined %s"), *Layer.EditLayer->GetName().ToString(), *BrushOutputRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
 							}
 						}
 
@@ -10224,17 +10199,17 @@ int32 ALandscape::PerformLayersWeightmapsGlobalMerge(FUpdateLayersContentContext
 								// Same conditional copy as for blueprint brushes
 								if (BrushOutputRT != LandscapeScratchRT3)
 								{
-									SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s Brush: %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *BrushOutputRT->GetName());
+									SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s Brush: %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *BrushOutputRT->GetName());
 									DestDebugName = LandscapeScratchRT3->GetName();
 									ExecuteCopyLayersTexture({ FLandscapeLayersCopyTextureParams(SourceDebugName, BrushOutputRT->GameThread_GetRenderTargetResource(), DestDebugName, LandscapeScratchRT3->GameThread_GetRenderTargetResource()) });
-									PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s Component %s += -> Combined %s"), *Layer.Name.ToString(), *BrushOutputRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
+									PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s Component %s += -> Combined %s"), *Layer.EditLayer->GetName().ToString(), *BrushOutputRT->GetName(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3);
 								}
 							}
 						}
 
-						PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CombinedPostBrushProcLayerWeightmap -> Paint Layer RT %s"), *Layer.Name.ToString(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3, 0, false);
+						PrintLayersDebugRT(FString::Printf(TEXT("LS Weight: %s CombinedPostBrushProcLayerWeightmap -> Paint Layer RT %s"), *Layer.EditLayer->GetName().ToString(), *LandscapeScratchRT3->GetName()), LandscapeScratchRT3, 0, false);
 
-						SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s %s"), *Layer.Name.ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT3->GetName());
+						SourceDebugName = FString::Printf(TEXT("Weight: %s PaintLayer: %s %s"), *Layer.EditLayer->GetName().ToString(), *LayerInfoObj->LayerName.ToString(), *LandscapeScratchRT3->GetName());
 						DestDebugName = TEXT("CombinedProcLayerWeightmap");
 
 						FLandscapeLayersCopyTextureParams CopyTextureParams(SourceDebugName, LandscapeScratchRT3->GameThread_GetRenderTargetResource(), DestDebugName, CombinedLayersWeightmapAllMaterialLayersResource);
@@ -11161,7 +11136,7 @@ void ALandscape::RequestLayersInitialization(bool bInRequestContentUpdate)
 
 void ALandscape::RequestSplineLayerUpdate()
 {
-	if (HasLayersContent() && FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()) != nullptr)
+	if (HasLayersContent() && FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()) != nullptr)
 	{
 		bSplineLayerUpdateRequested = true;
 	}
@@ -11374,7 +11349,7 @@ void ALandscape::MonitorLandscapeEdModeChanges()
 	}
 
 	const FLandscapeLayer* SelectedLayer = LandscapeEdMode ? LandscapeEdMode->GetLandscapeSelectedLayer() : nullptr;
-	FGuid NewSelectedLayer = SelectedLayer && SelectedLayer->bVisible ? SelectedLayer->Guid : FGuid();
+	FGuid NewSelectedLayer = SelectedLayer && SelectedLayer->EditLayer->IsVisible() ? SelectedLayer->EditLayer->GetGuid() : FGuid();
 	if (LandscapeEdModeInfo.SelectedLayer != NewSelectedLayer)
 	{
 		LandscapeEdModeInfo.SelectedLayer = NewSelectedLayer;
@@ -11586,7 +11561,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 
 	if (bSplineLayerUpdateRequested)
 	{
-		if (const FLandscapeLayer* SplinesLayer = FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()))
+		if (const FLandscapeLayer* SplinesLayer = FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()))
 		{
 			// We need the spline layer resources to all be ready before updating it:
 			if (!PrepareLayersTextureResources({ *SplinesLayer }, bInWaitForStreaming))
@@ -12212,7 +12187,7 @@ bool ALandscapeProxy::AddLayer(const FGuid& InLayerGuid)
 		if ((Component != nullptr) && !Component->GetLayerData(InLayerGuid))
 		{
 			const FLandscapeLayer* EditLayer = GetLandscapeActor() ? GetLandscapeActor()->GetLayerConst(InLayerGuid) : nullptr;
-			Component->AddLayerData(InLayerGuid, FLandscapeLayerComponentData(EditLayer ? EditLayer->Name : FName()));
+			Component->AddLayerData(InLayerGuid, FLandscapeLayerComponentData(EditLayer ? EditLayer->EditLayer->GetName() : FName()));
 			bModified = true;
 		}
 	}
@@ -12387,111 +12362,86 @@ bool ALandscape::IsUpToDate() const
 #if WITH_EDITOR
 bool ALandscape::IsLayerNameUnique(const FName& InName) const
 {
-	return Algo::CountIf(LandscapeEditLayers, [InName](const FLandscapeLayer& Layer) { return (Layer.Name == InName); }) == 0;
+	return Algo::CountIf(LandscapeEditLayers, [InName](const FLandscapeLayer& Layer) { return (Layer.EditLayer->GetName() == InName); }) == 0;
 }
 
+void ALandscape::OnEditLayerDataChanged(const FOnLandscapeEditLayerDataChangedParams& InParams)
+{
+	const ULandscapeSettings* LandscapeSettings = GetDefault<ULandscapeSettings>();
+	check(LandscapeSettings != nullptr);
+
+	const bool bAllowLandscapeUpdate = (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) || LandscapeSettings->GetShouldUpdateEditLayersDuringInteractiveChanges();
+	if (InParams.bRequiresLandscapeUpdate && bAllowLandscapeUpdate)
+	{
+		RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, InParams.bUserTriggered);
+	}
+}
+
+// Deprecated
 void ALandscape::SetLayerName(int32 InLayerIndex, const FName& InName)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (!LandscapeInfo || !Layer || Layer->Name == InName)
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex); (Layer != nullptr) && (LandscapeInfo != nullptr))
 	{
-		return;
+		Layer->EditLayer->SetName(InName, /*bInModify = */true);;
 	}
-
-	if (!IsLayerNameUnique(InName))
-	{
-		return;
-	}
-
-	Modify();
-	Layer->Name = InName;
 }
 
+// Deprecated
 float ALandscape::GetLayerAlpha(int32 InLayerIndex, bool bInHeightmap) const
 {
-	// TODO [jonathan.bard] : replace by proper getter virtual GetLayerAlpha implementation on ULandscapeEditLayerSplines
-	const FLandscapeLayer* SplinesReservedLayer = FindLayerOfType(ULandscapeEditLayerSplines::StaticClass());
-	const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex);
-	if (Layer && SplinesReservedLayer != Layer)
+	if (const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex))
 	{
-		return GetClampedLayerAlpha(bInHeightmap ? Layer->HeightmapAlpha : Layer->WeightmapAlpha, bInHeightmap);
+		check(Layer->EditLayer != nullptr);
+		return Layer->EditLayer->GetAlphaForTargetType(bInHeightmap ? ELandscapeToolTargetType::Heightmap : ELandscapeToolTargetType::Weightmap);
 	}
+
 	return 1.0f;
 }
 
+// Deprecated
 float ALandscape::GetClampedLayerAlpha(float InAlpha, bool bInHeightmap) const
 {
 	float AlphaClamped = FMath::Clamp<float>(InAlpha, bInHeightmap ? -1.f : 0.f, 1.f);
 	return AlphaClamped;
 }
 
+// Deprecated
 void ALandscape::SetLayerAlpha(int32 InLayerIndex, float InAlpha, bool bInHeightmap)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (!LandscapeInfo || !Layer)
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex); (Layer != nullptr) && (LandscapeInfo != nullptr))
 	{
-		return;
+		Layer->EditLayer->SetAlphaForTargetType(bInHeightmap ? ELandscapeToolTargetType::Heightmap : ELandscapeToolTargetType::Weightmap, InAlpha, /*bInModify = */true, EPropertyChangeType::ValueSet);
 	}
-	const float InAlphaClamped = GetClampedLayerAlpha(InAlpha, bInHeightmap);
-	float& LayerAlpha = bInHeightmap ? Layer->HeightmapAlpha : Layer->WeightmapAlpha;
-	if (LayerAlpha == InAlphaClamped)
-	{
-		return;
-	}
-
-	Modify();
-	LayerAlpha = InAlphaClamped;
-	RequestLayersContentUpdateForceAll();
 }
 
+// Deprecated
 void ALandscape::SetLayerVisibility(int32 InLayerIndex, bool bInVisible, bool bInForIntermediateRender)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (!LandscapeInfo || !Layer || Layer->bVisible == bInVisible)
+	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex); (Layer != nullptr) && (LandscapeInfo != nullptr))
 	{
-		return;
-	}
-
-	if (!bInForIntermediateRender)
-	{
-		Modify();
-	}
-
-	Layer->bVisible = bInVisible;
-
-	if (!bInForIntermediateRender)
-	{
-		RequestLayersContentUpdateForceAll();
+		Layer->EditLayer->SetVisible(bInVisible, /*bInModify = */bInForIntermediateRender);
 	}
 }
 
+// Deprecated 
 void ALandscape::SetLayerLocked(int32 InLayerIndex, bool bLocked)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-	if (!Layer || Layer->bLocked == bLocked)
+	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex); (Layer != nullptr))
 	{
-		return;
+		Layer->EditLayer->SetLocked(bLocked, /*bInModify = */true);
 	}
-
-	Modify();
-	Layer->bLocked = bLocked;
 }
 
+// Deprecated
 void ALandscape::SetLayerBlendMode(int32 InLayerIndex, ELandscapeBlendMode InBlendMode)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-	if (!Layer || Layer->BlendMode == InBlendMode)
-	{
-		return;
-	}
-
-	Modify();
-	Layer->BlendMode = InBlendMode;
+	// ULandscapeEditLayerBase no longer stores blend mode, override getter method on derived classes
 }
 
+// Deprecated
 uint8 ALandscape::GetLayerCount() const
 {
 	return static_cast<uint8>(LandscapeEditLayers.Num());
@@ -12524,6 +12474,11 @@ const FLandscapeLayer* ALandscape::GetLayer(const FName& InLayerName) const
 	return GetLayerConst(InLayerName);
 }
 
+TArrayView<const FLandscapeLayer> ALandscape::GetLayersConst() const
+{ 
+	return MakeArrayView(LandscapeEditLayers); 
+}
+
 const FLandscapeLayer* ALandscape::GetLayerConst(int32 InLayerIndex) const
 {
 	if (LandscapeEditLayers.IsValidIndex(InLayerIndex))
@@ -12535,22 +12490,111 @@ const FLandscapeLayer* ALandscape::GetLayerConst(int32 InLayerIndex) const
 
 int32 ALandscape::GetLayerIndex(const FGuid& InLayerGuid) const
 {
-	return LandscapeEditLayers.IndexOfByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.Guid == InLayerGuid; });
+	return LandscapeEditLayers.IndexOfByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
 }
 
 const FLandscapeLayer* ALandscape::GetLayerConst(const FGuid& InLayerGuid) const
 {
-	return LandscapeEditLayers.FindByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.Guid == InLayerGuid; });
+	return LandscapeEditLayers.FindByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
 }
 
 const FLandscapeLayer* ALandscape::GetLayerConst(const FName& InLayerName) const
 {
-	return LandscapeEditLayers.FindByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.Name == InLayerName; });
+	return LandscapeEditLayers.FindByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InLayerName; });
+}
+
+const ULandscapeEditLayerBase* ALandscape::GetEditLayerConst(int32 InLayerIndex) const
+{
+	if (const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex))
+	{
+		check(Layer->EditLayer != nullptr);
+		return Layer->EditLayer;
+	}
+	return nullptr;
+}
+
+const ULandscapeEditLayerBase* ALandscape::GetEditLayerConst(const FGuid& InLayerGuid) const
+{
+	if (const FLandscapeLayer* Layer = GetLayerConst(InLayerGuid))
+	{
+		check(Layer->EditLayer != nullptr);
+		return Layer->EditLayer;
+	}
+	return nullptr;
+}
+
+const ULandscapeEditLayerBase* ALandscape::GetEditLayerConst(const FName& InLayerName) const
+{
+	if (const FLandscapeLayer* Layer = GetLayerConst(InLayerName))
+	{
+		check(Layer->EditLayer != nullptr);
+		return Layer->EditLayer;
+	}
+	return nullptr;
+}
+
+ULandscapeEditLayerBase* ALandscape::GetEditLayer(int32 InLayerIndex) const
+{
+	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerIndex));
+}
+
+ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FGuid& InLayerGuid) const
+{
+	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerGuid));
+}
+
+ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FName& InLayerName) const
+{
+	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerName));
+}
+
+const ULandscapeEditLayerBase* ALandscape::FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+{
+	if (const FLandscapeLayer* Layer = FindLayerOfTypeConst(InLayerClass))
+	{
+		check(Layer->EditLayer != nullptr);
+		return Layer->EditLayer;
+	}
+	return nullptr;
+}
+
+ULandscapeEditLayerBase* ALandscape::FindEditLayerOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+{
+	if (const FLandscapeLayer* Layer = FindLayerOfTypeConst(InLayerClass))
+	{
+		check(Layer->EditLayer != nullptr);
+		return const_cast<FLandscapeLayer*>(Layer)->EditLayer;
+	}
+	return nullptr;
+}
+
+TArray<const ULandscapeEditLayerBase*> ALandscape::GetEditLayersOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+{
+	TArray<const ULandscapeEditLayerBase*> EditLayers;
+	EditLayers.Reserve(LandscapeEditLayers.Num());
+	for (const FLandscapeLayer& InLayer : LandscapeEditLayers)
+	{
+		check(InLayer.EditLayer != nullptr);
+		EditLayers.Add(InLayer.EditLayer);
+	}
+	return EditLayers;
+}
+
+TArray<ULandscapeEditLayerBase*> ALandscape::GetEditLayersOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+{
+	TArray<ULandscapeEditLayerBase*> EditLayers;
+	EditLayers.Reserve(LandscapeEditLayers.Num());
+	for (const FLandscapeLayer& InLayer : LandscapeEditLayers)
+	{
+		check(InLayer.EditLayer != nullptr);
+		EditLayers.Add(const_cast<ULandscapeEditLayerBase*>(InLayer.EditLayer.Get()));
+	}
+	return EditLayers;
 }
 
 int32 ALandscape::GetLayerIndex(FName InLayerName) const
 {
-	return LandscapeEditLayers.IndexOfByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.Name == InLayerName; });
+	return LandscapeEditLayers.IndexOfByPredicate([InLayerName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InLayerName; });
 }
 
 // Deprecated
@@ -12573,12 +12617,12 @@ void ALandscape::ForEachLayerConst(TFunctionRef<bool(const FLandscapeLayer&)> Fn
 	}
 }
 
-const FLandscapeLayer* ALandscape::FindLayerOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+const FLandscapeLayer* ALandscape::FindLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
 {
 	return LandscapeEditLayers.FindByPredicate([&InLayerClass](const FLandscapeLayer& InLayer) { check(InLayer.EditLayer != nullptr); return InLayer.EditLayer->GetClass()->IsChildOf(InLayerClass); });
 }
 
-TArray<const FLandscapeLayer*> ALandscape::GetLayersOfType(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
+TArray<const FLandscapeLayer*> ALandscape::GetLayersOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
 {
 	TArray<const FLandscapeLayer*> Result;
 	Result.Reserve(LandscapeEditLayers.Num());
@@ -12615,7 +12659,7 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 	}
 
 	Modify();
-	FGuid LayerGuid = LayerStruct->Guid;
+	FGuid LayerGuid = LayerStruct->EditLayer->GetGuid();
 
 	// Clean up Weightmap usage in LandscapeProxies
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
@@ -12629,16 +12673,17 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	// We're about to remove the layer from our list, which will invalidate our LayerStruct pointer.
 	// We'll need to call OnLayerRemoved afterward, though, so keep pointer to the UObject.
-	ULandscapeEditLayerBase* Layer = LayerStruct->EditLayer;
+	ULandscapeEditLayerBase* EditLayer = LayerStruct->EditLayer;
+	check(EditLayer != nullptr);
 
 	// Remove layer from list
 	LandscapeEditLayers.RemoveAt(InLayerIndex);
 	LayerStruct = nullptr;
 
-	if (Layer)
-	{
-		Layer->OnLayerRemoved();
-	}
+	EditLayer->OnLayerRemoved();
+
+	// Unregister from data change events on the edit layer so that we can update the landscape accordingly : 
+	EditLayer->OnLayerDataChanged().RemoveAll(this);
 
 	// Request Update
 	RequestLayersContentUpdateForceAll();
@@ -12654,8 +12699,8 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 	TArray<bool> BackupBrushVisibility;
 	for (int32 i = 0; i < LandscapeEditLayers.Num(); ++i)
 	{
-		BackupVisibility.Add(LandscapeEditLayers[i].bVisible);
-		LandscapeEditLayers[i].bVisible = i == InLayerIndex || i == InLayerIndex - 1;
+		BackupVisibility.Add(LandscapeEditLayers[i].EditLayer->IsVisible());
+		LandscapeEditLayers[i].EditLayer->SetVisible(i == InLayerIndex || i == InLayerIndex - 1, /*bInModify = */ true);
 	}
 
 	for (int32 i = 0; i < LandscapeEditLayers[InLayerIndex].Brushes.Num(); ++i)
@@ -12680,7 +12725,7 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 		DataInterface.SetShouldDirtyPackage(true);
 
 		TSet<UTexture2D*> ProcessedHeightmaps;
-		FScopedSetLandscapeEditingLayer ScopeEditingLayer(this, LandscapeEditLayers[InLayerIndex - 1].Guid);
+		FScopedSetLandscapeEditingLayer ScopeEditingLayer(this, LandscapeEditLayers[InLayerIndex - 1].EditLayer->GetGuid());
 		GetLandscapeInfo()->ForAllLandscapeComponents([&](ULandscapeComponent* LandscapeComponent)
 		{
 			SlowTask.EnterProgressFrame(1.f);
@@ -12704,7 +12749,7 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 
 	for (int32 i = 0; i < LandscapeEditLayers.Num(); ++i)
 	{
-		LandscapeEditLayers[i].bVisible = BackupVisibility[i];
+		LandscapeEditLayers[i].EditLayer->SetVisible(BackupVisibility[i], /*bInModify = */ true);
 	}
 
 	DeleteLayer(InLayerIndex);
@@ -12717,7 +12762,7 @@ void ALandscape::GetUsedPaintLayers(int32 InLayerIndex, TArray<ULandscapeLayerIn
 	const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex);
 	if (Layer)
 	{
-		GetUsedPaintLayers(Layer->Guid, OutUsedLayerInfos);
+		GetUsedPaintLayers(Layer->EditLayer->GetGuid(), OutUsedLayerInfos);
 	}
 }
 
@@ -12737,7 +12782,7 @@ void ALandscape::ClearPaintLayer(int32 InLayerIndex, ULandscapeLayerInfoObject* 
 	const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex);
 	if (Layer)
 	{
-		ClearPaintLayer(Layer->Guid, InLayerInfo);
+		ClearPaintLayer(Layer->EditLayer->GetGuid(), InLayerInfo);
 	}
 }
 
@@ -12769,7 +12814,7 @@ void ALandscape::ClearLayer(int32 InLayerIndex, TSet<TObjectPtr<ULandscapeCompon
 	const FLandscapeLayer* Layer = GetLayerConst(InLayerIndex);
 	if (Layer)
 	{
-		ClearLayer(Layer->Guid, InComponents, InClearMode);
+		ClearLayer(Layer->EditLayer->GetGuid(), InComponents, InClearMode);
 	}
 }
 
@@ -12785,7 +12830,7 @@ void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscape
 	}
 
 	Modify(bMarkPackageDirty);
-	FScopedSetLandscapeEditingLayer Scope(this, Layer->Guid, [this] { RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
+	FScopedSetLandscapeEditingLayer Scope(this, Layer->EditLayer->GetGuid(), [this] { RequestLayersContentUpdate(ELandscapeLayerUpdateMode::Update_All); });
 
 	TArray<uint16> NewHeightData;
 	NewHeightData.AddZeroed(FMath::Square(ComponentSizeQuads + 1));
@@ -12800,7 +12845,7 @@ void ALandscape::ClearLayer(const FGuid& InLayerGuid, TSet<TObjectPtr<ULandscape
 
 	if (InClearMode & ELandscapeClearMode::Clear_Heightmap)
 	{
-		if (Layer->BlendMode == LSBM_AlphaBlend)
+		if (Layer->EditLayer->GetBlendMode() == LSBM_AlphaBlend)
 		{
 			NewHeightAlphaBlendData.Init(MAX_uint16, FMath::Square(ComponentSizeQuads + 1));
 			NewHeightFlagsData.AddZeroed(FMath::Square(ComponentSizeQuads + 1));
@@ -12868,24 +12913,14 @@ void ALandscape::ShowOnlySelectedLayer(int32 InLayerIndex)
 	const FLandscapeLayer* VisibleLayer = GetLayerConst(InLayerIndex);
 	if (VisibleLayer)
 	{
-		bool bModified = false;
 		for (FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
 			bool bDesiredVisible = (&Layer == VisibleLayer);
-			if (Layer.bVisible != bDesiredVisible)
-			{
-				if (!bModified)
+			if (Layer.EditLayer->IsVisible() != bDesiredVisible)
 				{
-					Modify();
-					bModified = true;
-		}
-				Layer.bVisible = bDesiredVisible;
+				Layer.EditLayer->SetVisible(bDesiredVisible, /* bInModify = */ true);
 			}
 		}
-		if (bModified)
-		{
-		RequestLayersContentUpdateForceAll();
-	}
 }
 }
 
@@ -12893,23 +12928,13 @@ void ALandscape::ShowAllLayers()
 {
 	if (LandscapeEditLayers.Num() > 0)
 	{
-		bool bModified = false;
 		for (FLandscapeLayer& Layer : LandscapeEditLayers)
 		{
-			if (Layer.bVisible != true)
-			{
-				if (!bModified)
+			if (Layer.EditLayer->IsVisible() != true)
 				{
-					Modify();
-					bModified = true;
-				}
-			Layer.bVisible = true;
+				Layer.EditLayer->SetVisible(/*bInVisible = */ true, /*bInModify = */ true);
 		}
 		}
-		if (bModified)
-		{
-		RequestLayersContentUpdateForceAll();
-	}
 }
 }
 
@@ -12921,13 +12946,13 @@ void ALandscape::SetLandscapeSplinesReservedLayer(int32 InLayerIndex)
 // Deprecated
 const FLandscapeLayer* ALandscape::GetLandscapeSplinesReservedLayer() const
 {
-	return FindLayerOfType(ULandscapeEditLayerSplines::StaticClass());
+	return FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
 }
 
 // Deprecated
 FLandscapeLayer* ALandscape::GetLandscapeSplinesReservedLayer()
 {
-	return const_cast<FLandscapeLayer*>(FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()));
+	return const_cast<FLandscapeLayer*>(FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()));
 }
 
 LANDSCAPE_API extern bool GDisableUpdateLandscapeMaterialInstances;
@@ -12985,8 +13010,8 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateLandscapeSplines);
 	check(CanHaveLayersContent());
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	const FLandscapeLayer* SplinesLayer = FindLayerOfType(ULandscapeEditLayerSplines::StaticClass());
-	FGuid TargetLayerGuid = (SplinesLayer != nullptr) ? SplinesLayer->Guid : InTargetLayer;
+	const FLandscapeLayer* SplinesLayer = FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass());
+	FGuid TargetLayerGuid = (SplinesLayer != nullptr) ? SplinesLayer->EditLayer->GetGuid() : InTargetLayer;
 	const FLandscapeLayer* TargetLayer = GetLayerConst(TargetLayerGuid);
 	if (LandscapeInfo && TargetLayer)
 	{
@@ -13023,7 +13048,7 @@ void ALandscape::UpdateLandscapeSplines(const FGuid& InTargetLayer, bool bInUpda
 
 			// Clear layers without affecting weightmap allocations
 			const bool bMarkPackageDirty = false;
-			ClearLayer(SplinesLayer->Guid, (!bInForceUpdateAllCompoments && LandscapeSplinesAffectedComponents.Num()) ? &LandscapeSplinesAffectedComponents : nullptr, Clear_All, bMarkPackageDirty);
+			ClearLayer(SplinesLayer->EditLayer->GetGuid(), (!bInForceUpdateAllCompoments && LandscapeSplinesAffectedComponents.Num()) ? &LandscapeSplinesAffectedComponents : nullptr, Clear_All, bMarkPackageDirty);
 			LandscapeSplinesAffectedComponents.Empty();
 			ModifiedComponent = &LandscapeSplinesAffectedComponents;
 			// For now, in Landscape Layer System Mode with a reserved layer for splines, we always update all the splines since we clear the whole layer first
@@ -13139,14 +13164,14 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 
 	if (IsMaxLayersReached())
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Cannot duplicate layer : %s as the max number of layers (%i) has been reached"), *InOtherLayer.Name.ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
+		UE_LOG(LogLandscape, Warning, TEXT("Cannot duplicate layer : %s as the max number of layers (%i) has been reached"), *InOtherLayer.EditLayer->GetName().ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
 		return nullptr;
 	}
 
 	Modify();
 
 	FLandscapeLayer NewLayer(InOtherLayer);
-	NewLayer.Guid = FGuid::NewGuid();
+	NewLayer.EditLayer->SetGuid(FGuid::NewGuid(), /*bInModify =*/true);
 
 	// Duplicate the internal edit layer object by hand : 
 	check(InOtherLayer.EditLayer != nullptr);
@@ -13184,8 +13209,10 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	const UClass* EditLayerClass = (InEditLayerClass.Get() != nullptr) ? InEditLayerClass.Get() : ULandscapeEditLayer::StaticClass();
 	int32 LayerIndex = LandscapeEditLayers.Emplace();
 	FLandscapeLayer& NewLayer = LandscapeEditLayers[LayerIndex];
-	NewLayer.Name = GenerateUniqueLayerName(InName);
-	NewLayer.EditLayer = NewObject<ULandscapeEditLayerBase>(this, EditLayerClass, MakeUniqueObjectName(this, EditLayerClass));
+	NewLayer.EditLayer = NewObject<ULandscapeEditLayerBase>(this, EditLayerClass, MakeUniqueObjectName(this, EditLayerClass), RF_Transactional);
+	NewLayer.EditLayer->SetBackPointer(this);
+	NewLayer.EditLayer->SetName(GenerateUniqueLayerName(InName), /*bInModify = */true);
+
 	OnLayerCreatedInternal(NewLayer);
 	return LayerIndex;
 }
@@ -13199,7 +13226,7 @@ int32 ALandscape::CreateLayerFrom(const FLandscapeLayer& InLayer)
 	}
 
 	// Cannot create a layer whose Guid is already taken : 
-	if (GetLayerConst(InLayer.Guid) != nullptr)
+	if (GetLayerConst(InLayer.EditLayer->GetGuid()) != nullptr)
 	{
 		return INDEX_NONE;
 	}
@@ -13219,11 +13246,14 @@ void ALandscape::OnLayerCreatedInternal(FLandscapeLayer& Layer)
 	// and has access to its guid.
 	Layer.EditLayer->SetBackPointer(this);
 	Layer.EditLayer->SetFlags(RF_Transactional);
-	Layer.EditLayer->OnLayerCreated(Layer);
+
+	// Register to data change events on the edit layer so that we can update the landscape accordingly : 
+	check(!Layer.EditLayer->OnLayerDataChanged().IsBoundToObject(this));
+	Layer.EditLayer->OnLayerDataChanged().AddUObject(this, &ALandscape::OnEditLayerDataChanged);
 
 	// Add to self first instead of from the loop.  Avoids potential load-order problems if this is called at load-time,
 	// before the LandscapeInfo is created.  The other proxies can fix themselves if they load later.
-	AddLayer(Layer.Guid);
+	AddLayer(Layer.EditLayer->GetGuid());
 
 	// Create associated layer data in each landscape proxy
 	if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
@@ -13232,7 +13262,7 @@ void ALandscape::OnLayerCreatedInternal(FLandscapeLayer& Layer)
 		{
 			if (Proxy != this)
 			{
-				Proxy->AddLayer(Layer.Guid);
+			Proxy->AddLayer(Layer.EditLayer->GetGuid());
 			}
 			return true;
 		});
@@ -13257,7 +13287,7 @@ void ALandscape::AddLayersToProxy(ALandscapeProxy* InProxy)
 
 	ForEachLayerConst([&](const FLandscapeLayer& Layer)
 	{
-		InProxy->AddLayer(Layer.Guid);
+		InProxy->AddLayer(Layer.EditLayer->GetGuid());
 		return true;
 	});
 
@@ -13284,7 +13314,7 @@ bool ALandscape::ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLay
 FName ALandscape::GenerateUniqueLayerName(FName InName) const
 {
 	// If we are receiving a unique name, use it.
-	if (InName != NAME_None && !LandscapeEditLayers.ContainsByPredicate([InName](const FLandscapeLayer& Layer) { return Layer.Name == InName; }))
+	if (InName != NAME_None && !LandscapeEditLayers.ContainsByPredicate([InName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == InName; }))
 	{
 		return InName;
 	}
@@ -13296,7 +13326,7 @@ FName ALandscape::GenerateUniqueLayerName(FName InName) const
 	{
 		++LayerIndex;
 		NewName = FName(*FString::Printf(TEXT("%s%d"), *BaseName, LayerIndex));
-	} while (LandscapeEditLayers.ContainsByPredicate([NewName](const FLandscapeLayer& Layer) { return Layer.Name == NewName; }));
+	} while (LandscapeEditLayers.ContainsByPredicate([NewName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == NewName; }));
 
 	return NewName;
 }
@@ -13310,7 +13340,7 @@ bool ALandscape::IsLayerBlendSubstractive(int32 InLayerIndex, const TWeakObjectP
 		return false;
 	}
 
-	const bool* AllocationBlend = Layer->WeightmapLayerAllocationBlend.Find(InLayerInfoObj.Get());
+	const bool* AllocationBlend = Layer->EditLayer->GetWeightmapLayerAllocationBlend().Find(InLayerInfoObj.Get());
 
 	if (AllocationBlend != nullptr)
 	{
@@ -13322,38 +13352,20 @@ bool ALandscape::IsLayerBlendSubstractive(int32 InLayerIndex, const TWeakObjectP
 
 void ALandscape::SetLayerSubstractiveBlendStatus(int32 InLayerIndex, bool InStatus, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj)
 {
-	FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex);
-
-	if (Layer == nullptr)
+	if (FLandscapeLayer* Layer = GetLayerInternal(InLayerIndex))
 	{
-		return;
+		Layer->EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(InLayerInfoObj.Get(), InStatus, /*bInModify =*/ true);
 	}
-
-	Modify();
-	bool* AllocationBlend = Layer->WeightmapLayerAllocationBlend.Find(InLayerInfoObj.Get());
-
-	if (AllocationBlend == nullptr)
-	{
-		Layer->WeightmapLayerAllocationBlend.Add(InLayerInfoObj.Get(), InStatus);
-	}
-	else
-	{
-		*AllocationBlend = InStatus;
-	}
-
-	RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_Weightmap_All);
 }
 
 void ALandscape::ReplaceLayerSubstractiveBlendStatus(ULandscapeLayerInfoObject* InFromLayerInfo, ULandscapeLayerInfoObject* InToLayerInfo, bool bInShouldDirtyPackage)
 {
-	Modify(bInShouldDirtyPackage);
-
 	for (FLandscapeLayer& Layer : LandscapeEditLayers)
 	{
 		bool OutValue;
-		if (Layer.WeightmapLayerAllocationBlend.RemoveAndCopyValue(InFromLayerInfo, OutValue))
+		if (Layer.EditLayer->RemoveAndCopyWeightmapAllocationLayerBlend(InFromLayerInfo, OutValue, /*bInModify = */ bInShouldDirtyPackage))
 		{
-			Layer.WeightmapLayerAllocationBlend.Add(InToLayerInfo, OutValue);
+			Layer.EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(InToLayerInfo, OutValue, /*bInModify = */ bInShouldDirtyPackage);
 		}
 	}
 }

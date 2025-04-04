@@ -296,16 +296,6 @@ void ULandscapePatchEditLayer::OnLayerRemoved()
 #endif
 }
 
-void ULandscapePatchEditLayer::OnLayerCreated(FLandscapeLayer& Layer)
-{
-	Super::OnLayerCreated(Layer);
-
-#if WITH_EDITOR
-	// TODO: Once the guid lives on the UObject, we won't need this.
-	EditLayerGuid = Layer.Guid;
-#endif
-}
-
 bool ULandscapePatchEditLayer::SupportsTargetType(ELandscapeToolTargetType InType) const
 {
 	return InType != ELandscapeToolTargetType::Invalid;
@@ -337,22 +327,10 @@ TArray<UE::Landscape::EditLayers::FEditLayerRendererState> ULandscapePatchEditLa
 	return RendererStates;
 }
 
-void ULandscapePatchEditLayer::PostLoad()
-{
-	Super::PostLoad();
-
-	// Our layer should always have a guid that it got from OnLayerCreated. But if somehow that got lost,
-	// try to find the layer in our owning landscape.
-	if (!EditLayerGuid.IsValid() && ensure(OwningLandscape.IsValid()))
-	{
-		TArrayView<const FLandscapeLayer> Layers = OwningLandscape->GetLayers();
-		const FLandscapeLayer* LayerStruct = Layers.FindByPredicate([this](const FLandscapeLayer& Struct) { return Struct.EditLayer == this; });
-		EditLayerGuid = LayerStruct ? LayerStruct->Guid : FGuid();
-	}
-}
-
 void ULandscapePatchEditLayer::PostEditUndo()
 {
+	Super::PostEditUndo();
+
 	UpdatePatchList();
 }
 
@@ -369,7 +347,7 @@ void ULandscapePatchEditLayer::RequestLandscapeUpdate(bool bInUserTriggered /* =
 
 bool ULandscapePatchEditLayer::ShouldPatchBeIncludedInList(const ULandscapePatchComponent* Patch) const
 {
-	return Patch && Patch->IsPatchInWorld() && Patch->GetEditLayerGuid() == EditLayerGuid;
+	return Patch && Patch->IsPatchInWorld() && Patch->GetEditLayerGuid() == GetGuid();
 }
 
 // Attempt binary search to find the insertion index for a patch. Returns end of array if an invalid patch is sampled.

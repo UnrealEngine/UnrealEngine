@@ -327,7 +327,7 @@ ELandscapeToolTargetType FEdModeLandscape::GetLandscapeToolTargetType() const
 
 const FLandscapeLayer* FEdModeLandscape::GetLandscapeSelectedLayer() const
 {
-	return GetCurrentLayer();
+	return GetCurrentLayerConst();
 }
 
 ULandscapeLayerInfoObject* FEdModeLandscape::GetSelectedLandscapeLayerInfo() const
@@ -405,6 +405,12 @@ int32 FEdModeLandscape::GetNewLandscapeResolutionX() const
 int32 FEdModeLandscape::GetNewLandscapeResolutionY() const
 {
 	return UISettings->NewLandscape_ComponentCount.Y * UISettings->NewLandscape_SectionsPerComponent * UISettings->NewLandscape_QuadsPerSection + 1;
+}
+
+void FEdModeLandscape::SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>& InObjects)
+{
+	InspectedObjects = InObjects;
+	RefreshInspectedObjectsDetailPanel();
 }
 
 /** FEdMode: Called when the mode is entered */
@@ -1650,7 +1656,7 @@ bool FEdModeLandscape::ProcessEditPaste()
 	if (CurrentTool == (FLandscapeTool*)SplinesTool)
 	{
 		ALandscape* Landscape = GetLandscape();
-		SplinesLayer = Landscape ? Landscape->FindLayerOfType(ULandscapeEditLayerSplines::StaticClass()) : nullptr;
+		SplinesLayer = Landscape ? Landscape->FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass()) : nullptr;
 	}
 	FText Reason;
 	if (!CanEditLayer(&Reason, SplinesLayer))
@@ -2244,6 +2250,17 @@ void FEdModeLandscape::RefreshDetailPanel()
 	}
 }
 
+void FEdModeLandscape::RefreshInspectedObjectsDetailPanel()
+{
+	// Inspected objects update separate from the main details panel 
+	// When inspecting an object, we don't want the main panel to refresh because this resets the scroll 
+	// navigating the user away from their current view
+	if (Toolkit.IsValid() && !bUpdatingLandscapeInfo)
+	{
+		StaticCastSharedPtr<FLandscapeToolKit>(Toolkit)->RefreshInspectedObjectsDetailPanel();
+	}
+}
+
 void FEdModeLandscape::RegenerateLayerThumbnails()
 {
 	// Regenerate the lists that might hold on to a ThumbnailMIC : 
@@ -2482,7 +2499,7 @@ bool FEdModeLandscape::IsGridBased() const
 
 bool FEdModeLandscape::HasValidLandscapeEditLayerSelection() const
 {
-	return !CanHaveLandscapeLayersContent() || GetCurrentLayer();
+	return !CanHaveLandscapeLayersContent() || GetCurrentLayerConst();
 }
 
 void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& InLandscapeInfo)
@@ -2752,10 +2769,7 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 
 	if (DetailPanelRefreshRequired)
 	{
-		if (Toolkit.IsValid())
-		{
-			StaticCastSharedPtr<FLandscapeToolKit>(Toolkit)->RefreshDetailPanel();
-		}
+		RefreshDetailPanel();
 	}
 }
 
@@ -2828,10 +2842,7 @@ void FEdModeLandscape::UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLaye
 	
 	if (DetailPanelRefreshRequired)
 	{
-		if (Toolkit.IsValid())
-		{
-			StaticCastSharedPtr<FLandscapeToolKit>(Toolkit)->RefreshDetailPanel();
-		}
+		RefreshDetailPanel();
 	}
 }
 
@@ -3676,9 +3687,9 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 				{
 					int32 HeightCount = 0;
 
-					for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayers())
+					for (const FLandscapeLayer& OldLayer : OldLandscape->GetLayersConst())
 					{
-						FScopedSetLandscapeEditingLayer Scope(OldLandscape, OldLayer.Guid);
+						FScopedSetLandscapeEditingLayer Scope(OldLandscape, OldLayer.EditLayer->GetGuid());
 
 						TArray<uint16> HeightData;
 						TArray<FLandscapeImportLayerInfo> ImportMaterialLayerInfos;
@@ -3686,8 +3697,8 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 						ExtractHeightmapWeightmapContent(HeightData, ImportMaterialLayerInfos);
 
 						HeightCount = FMath::Max(HeightCount, HeightData.Num());
-						HeightDataPerLayers.Add(OldLayer.Guid, MoveTemp(HeightData));
-						ImportMaterialLayerInfosPerLayers.Add(OldLayer.Guid, MoveTemp(ImportMaterialLayerInfos));
+						HeightDataPerLayers.Add(OldLayer.EditLayer->GetGuid(), MoveTemp(HeightData));
+						ImportMaterialLayerInfosPerLayers.Add(OldLayer.EditLayer->GetGuid(), MoveTemp(ImportMaterialLayerInfos));
 					}
 
 					TArray<uint16> DefaultHeightData;
@@ -3754,7 +3765,7 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 			TArrayView<const FLandscapeLayer> LandscapeLayers;
 			if (CanHaveLandscapeLayersContent())
 			{
-				LandscapeLayers = OldLandscape->GetLayers();
+				LandscapeLayers = OldLandscape->GetLayersConst();
 			} 
 			NewLandscape->Import(FGuid::NewGuid(), NewMinX, NewMinY, NewMaxX, NewMaxY, NumSubsections, SubsectionSizeQuads, HeightDataPerLayers, *OldLandscape->ReimportHeightmapFilePath, ImportMaterialLayerInfosPerLayers, ELandscapeImportAlphamapType::Additive, LandscapeLayers);
 
@@ -3952,7 +3963,7 @@ bool FEdModeLandscape::HasLandscapeLayersContent() const
 int32 FEdModeLandscape::GetLayerCount() const
 {
 	ALandscape* Landscape = GetLandscape();
-	return Landscape ? Landscape->GetLayerCount() : 0;
+	return Landscape ? Landscape->GetLayersConst().Num() : 0;
 }
 
 void FEdModeLandscape::SetCurrentLayer(int32 InLayerIndex)
@@ -3986,42 +3997,19 @@ ALandscape* FEdModeLandscape::GetLandscape() const
 	return CurrentToolTarget.LandscapeInfo.IsValid() ? CurrentToolTarget.LandscapeInfo->LandscapeActor.Get() : nullptr;
 }
 
-const FLandscapeLayer* FEdModeLandscape::GetLayer(int32 InLayerIndex) const
+const FLandscapeLayer* FEdModeLandscape::GetLayerConst(int32 InLayerIndex) const
 {
 	const ALandscape* Landscape = GetLandscape();
 	return Landscape ? Landscape->GetLayerConst(InLayerIndex) : nullptr;
 }
 
-FName FEdModeLandscape::GetLayerName(int32 InLayerIndex) const
+bool FEdModeLandscape::CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName) const
 {
-	const FLandscapeLayer* Layer = GetLayer(InLayerIndex);
-	return Layer ? Layer->Name : NAME_None;
-}
-
-bool FEdModeLandscape::CanRenameLayerTo(int32 InLayerIndex, const FName& InNewName)
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		int32 LayerCount = GetLayerCount();
-		for (int32 LayerIdx = 0; LayerIdx < LayerCount; ++LayerIdx)
-		{
-			if (LayerIdx != InLayerIndex && GetLayerName(LayerIdx) == InNewName)
+	if (ALandscape* Landscape = GetLandscape(); Landscape && !Landscape->IsLayerNameUnique(InNewName))
 			{
 				return false;
 			}
-		}
-	}
 	return true;
-}
-
-void FEdModeLandscape::SetLayerName(int32 InLayerIndex, const FName& InName)
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		Landscape->SetLayerName(InLayerIndex, InName);
-	}
 }
 
 bool FEdModeLandscape::IsLayerAlphaVisible(int32 InLayerIndex) const
@@ -4029,87 +4017,16 @@ bool FEdModeLandscape::IsLayerAlphaVisible(int32 InLayerIndex) const
 	return (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap);
 }
 
-float FEdModeLandscape::GetClampedLayerAlpha(float InLayerAlpha) const
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			return Landscape->GetClampedLayerAlpha(InLayerAlpha, CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap);
-		}
-	}
-	return InLayerAlpha;
-}
-
-float FEdModeLandscape::GetLayerAlpha(int32 InLayerIndex) const
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			return Landscape->GetLayerAlpha(InLayerIndex, CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap);
-		}
-	}
-	return 1.0f;
-}
-
-const ULandscapeEditLayerBase* FEdModeLandscape::GetEditLayer(int32 InLayerIndex) const
+const ULandscapeEditLayerBase* FEdModeLandscape::GetEditLayerConst(int32 InLayerIndex) const
 {
 	const ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		if (const FLandscapeLayer* EditLayer = Landscape->GetLayerConst(InLayerIndex))
-		{
-			check(EditLayer->EditLayer != nullptr);
-			return EditLayer->EditLayer;
-		}
-	}
-	return nullptr;
+	return Landscape ? Landscape->GetEditLayerConst(InLayerIndex) : nullptr;
 }
 
-
-void FEdModeLandscape::SetLayerAlpha(int32 InLayerIndex, float InAlpha)
+ULandscapeEditLayerBase* FEdModeLandscape::GetEditLayer(int32 InLayerIndex) const
 {
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
-		{
-			Landscape->SetLayerAlpha(InLayerIndex, InAlpha, CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap);
-		}
-	}
-}
-
-bool FEdModeLandscape::IsLayerVisible(int32 InLayerIndex) const
-{
-	const FLandscapeLayer* Layer = GetLayer(InLayerIndex);
-	return Layer ? Layer->bVisible : false;
-}
-
-void FEdModeLandscape::SetLayerVisibility(bool bInVisible, int32 InLayerIndex)
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		Landscape->SetLayerVisibility(InLayerIndex, bInVisible);
-	}
-}
-
-bool FEdModeLandscape::IsLayerLocked(int32 InLayerIndex) const
-{
-	const FLandscapeLayer* Layer = GetLayer(InLayerIndex);
-	return Layer && Layer->bLocked;
-}
-
-void FEdModeLandscape::SetLayerLocked(int32 InLayerIndex, bool bInLocked)
-{
-	ALandscape* Landscape = GetLandscape();
-	if (Landscape)
-	{
-		Landscape->SetLayerLocked(InLayerIndex, bInLocked);
-	}
+	const ALandscape* Landscape = GetLandscape();
+	return Landscape ? Landscape->GetEditLayer(InLayerIndex) : nullptr;
 }
 
 void FEdModeLandscape::RequestLayersContentUpdate(ELandscapeLayerUpdateMode InUpdateMode)
@@ -4193,31 +4110,9 @@ void FEdModeLandscape::DuplicateBrush(class ALandscapeBlueprintBrushBase* InBrus
 	GEditor->edactDuplicateSelected(InBrush->GetLevel(), false);
 }
 
-bool FEdModeLandscape::IsCurrentLayerBlendSubstractive(const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj) const
+const FLandscapeLayer* FEdModeLandscape::GetCurrentLayerConst() const
 {
-	ALandscape* Landscape = GetLandscape();
-
-	if (Landscape != nullptr)
-	{
-		return Landscape->IsLayerBlendSubstractive(GetCurrentLayerIndex(), InLayerInfoObj);
-	}
-
-	return false;
-}
-
-void FEdModeLandscape::SetCurrentLayerSubstractiveBlendStatus(bool InStatus, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj)
-{
-	ALandscape* Landscape = GetLandscape();
-
-	if (Landscape != nullptr)
-	{
-		return Landscape->SetLayerSubstractiveBlendStatus(GetCurrentLayerIndex(), InStatus, InLayerInfoObj);
-	}
-}
-
-const FLandscapeLayer* FEdModeLandscape::GetCurrentLayer() const
-{
-	return GetLayer(GetCurrentLayerIndex());
+	return GetLayerConst(GetCurrentLayerIndex());
 }
 
 void FEdModeLandscape::AutoUpdateDirtyLandscapeSplines()
@@ -4239,7 +4134,7 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const FLandscape
 	if (CanHaveLandscapeLayersContent())
 	{
 		ALandscape* Landscape = GetLandscape();
-		const FLandscapeLayer* TargetLayer = InLayer ? InLayer : GetCurrentLayer();
+		const FLandscapeLayer* TargetLayer = InLayer ? InLayer : GetCurrentLayerConst();
 		if (!TargetLayer)
 		{
 			if (Reason)
@@ -4250,7 +4145,7 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const FLandscape
 		}
 
 		check(TargetLayer->EditLayer != nullptr);
-		if (!TargetLayer->bVisible)
+		if (!TargetLayer->EditLayer->IsVisible())
 		{
 			if (Reason)
 			{
@@ -4258,7 +4153,7 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const FLandscape
 			}
 			return false;
 		}
-		else if (TargetLayer->bLocked)
+		else if (TargetLayer->EditLayer->IsLocked())
 		{
 			if (Reason)
 			{
@@ -4271,7 +4166,7 @@ bool FEdModeLandscape::CanEditLayer(FText* Reason /*=nullptr*/, const FLandscape
 			// Special case for the splines tool, which is supported on the splines layer : 
 			if (CurrentTool != (FLandscapeTool*)SplinesTool)
 			{
-				if (Landscape && (TargetLayer == Landscape->FindLayerOfType(ULandscapeEditLayerSplines::StaticClass())))
+				if (Landscape && (TargetLayer == Landscape->FindLayerOfTypeConst(ULandscapeEditLayerSplines::StaticClass())))
 				{
 					if (Reason)
 					{
@@ -4337,8 +4232,8 @@ void FEdModeLandscape::UpdateLandscapeSplines(bool bUpdateOnlySelected /* = fals
 
 FGuid FEdModeLandscape::GetCurrentLayerGuid() const
 {
-	const FLandscapeLayer* CurrentLayer = GetCurrentLayer();
-	return CurrentLayer ? CurrentLayer->Guid : FGuid();
+	const FLandscapeLayer* CurrentLayer = GetCurrentLayerConst();
+	return CurrentLayer ? CurrentLayer->EditLayer->GetGuid() : FGuid();
 }
 
 void FEdModeLandscape::UpdateBrushList()

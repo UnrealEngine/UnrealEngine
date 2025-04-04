@@ -15,6 +15,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Landscape.h"
+#include "LandscapeEditLayer.h"
 #include "LandscapeInfo.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSettings.h"
@@ -109,9 +110,9 @@ void FLandscapeUIDetails::ToggleCanHaveLayersContent(ALandscape* Landscape)
 	if (Landscape->bCanHaveLayersContent)
 	{
 		bool bHasHiddenLayers = false;
-		for (const FLandscapeLayer& Layer : Landscape->GetLayers())
+		for (const FLandscapeLayer& Layer : Landscape->GetLayersConst())
 		{
-			if (!Layer.bVisible)
+			if (!Layer.EditLayer->IsVisible())
 			{
 				bHasHiddenLayers = true;
 				break;
