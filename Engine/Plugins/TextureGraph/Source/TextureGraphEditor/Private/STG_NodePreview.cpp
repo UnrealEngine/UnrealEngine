@@ -423,7 +423,7 @@ void STG_NodePreviewWidget::Update() const
 		}
 		else
 		{
-			NodeViewer->SetTexture(TextureHelper::GetBlack());
+			NodeViewer->SetTexture(nullptr, FLinearColor::Black);
 		}
 
 		NodeViewer->SetLabelText(GetLabelText(Variant, bValidVariant));
