@@ -12,7 +12,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"Json",
 					"PlatformCrypto",
-					"PlatformCryptoOpenSSL"
+					"PlatformCryptoContext"
 				}
 			);
 		}

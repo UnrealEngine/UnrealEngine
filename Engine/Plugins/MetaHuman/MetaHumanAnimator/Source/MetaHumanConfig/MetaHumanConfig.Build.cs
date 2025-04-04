@@ -33,7 +33,7 @@ public class MetaHumanConfig : ModuleRules
 			"Slate",
 			"SlateCore",
 			"PlatformCrypto",
-			"PlatformCryptoOpenSSL",
+			"PlatformCryptoContext",
 			"PlatformCryptoTypes",
 			"MetaHumanCaptureData",
 			"MeshTrackerInterface",

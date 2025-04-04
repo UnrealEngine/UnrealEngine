@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if PLATFORMCRYPTOCONTEXT_USE_OPENSSL
+
 #include "PlatformCryptoAesEncryptorsOpenSSL.h"
 #include <openssl/opensslv.h>
 
@@ -328,3 +330,5 @@ int32 FPlatformCryptoEncryptor_AES_256_GCM_OpenSSL::GetFinalizeBufferSizeBytes()
 #endif // OPENSSL_VERSION_NUMBER < 0x10100000L
 
 #undef OPENSSL_CIPHER_SUCCESS
+
+#endif // PLATFORMCRYPTOCONTEXT_USE_OPENSSL

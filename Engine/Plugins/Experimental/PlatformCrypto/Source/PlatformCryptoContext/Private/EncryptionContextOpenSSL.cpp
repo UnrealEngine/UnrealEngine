@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if PLATFORMCRYPTOCONTEXT_USE_OPENSSL
+
 #include "EncryptionContextOpenSSL.h"
 #include "PlatformCryptoAesEncryptorsOpenSSL.h"
 #include "PlatformCryptoAesDecryptorsOpenSSL.h"
@@ -17,7 +19,6 @@ THIRD_PARTY_INCLUDES_START
 #include <openssl/pem.h>
 #include <openssl/err.h>
 THIRD_PARTY_INCLUDES_END
-
 
 DEFINE_LOG_CATEGORY(LogPlatformCryptoOpenSSL);
 
@@ -570,3 +571,5 @@ bool FEncryptionContextOpenSSL::CalcSHA256(const TArrayView<const uint8> Source,
 
 	return true;
 }
+
+#endif // PLATFORMCRYPTOCONTEXT_USE_OPENSSL

@@ -50,7 +50,7 @@
 			]
 		},
 		{
-			"Name": "PlatformCryptoOpenSSL",
+			"Name": "PlatformCryptoContext",
 			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "EarliestPossible",
 			"PlatformAllowList": [

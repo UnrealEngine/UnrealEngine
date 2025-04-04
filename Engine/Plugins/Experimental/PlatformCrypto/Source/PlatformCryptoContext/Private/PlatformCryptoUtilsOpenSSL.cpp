@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PlatformCryptoUtilsOpenSSL.h"
+#if PLATFORMCRYPTOCONTEXT_USE_OPENSSL
 
+#include "PlatformCryptoUtilsOpenSSL.h"
 
 void FPlatformCryptoUtilsOpenSSL::BigNumToArray(
 	const BIGNUM* InNum, TArray<uint8>& OutBytes)
@@ -25,3 +26,5 @@ void FPlatformCryptoUtilsOpenSSL::LoadBinaryIntoBigNum(
 	BN_lebin2bn(InData, InDataSize, InBigNum);
 #endif
 }
+
+#endif // PLATFORMCRYPTOCONTEXT_USE_OPENSSL

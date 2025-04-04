@@ -9,6 +9,7 @@
 class IPlatformCryptoDecryptor;
 class IPlatformCryptoEncryptor;
 enum class EPlatformCryptoResult;
+class IPlatformCryptoContext;
 
 /** Implementation details for SHA256 computation using OpenSSL */
 struct FSHA256HasherOpenSSL final
@@ -20,21 +21,21 @@ struct FSHA256HasherOpenSSL final
 	 * Initialize the necessary state to begin computing a message digest.
 	 * It is only necessary to call this function if the object is being used to compute multiple hashes, as the constructor will automatically call it the first time.
 	 */
-	PLATFORMCRYPTOOPENSSL_API EPlatformCryptoResult Init();
+	PLATFORMCRYPTOCONTEXT_API EPlatformCryptoResult Init();
 
 	/**
 	 * Update the message digest computation with additional bytes
 	 *
 	 * @param InDataBuffer Buffer pointing to the data
 	 */
-	PLATFORMCRYPTOOPENSSL_API EPlatformCryptoResult Update(const TArrayView<const uint8> InDataBuffer);
+	PLATFORMCRYPTOCONTEXT_API EPlatformCryptoResult Update(const TArrayView<const uint8> InDataBuffer);
 
 	/**
 	 * Finalize the computation of the message digest. After calling this method, Init must be called again if this object is meant to be reused for hashing a new input.
 	 *
 	 * @param OutDataBuffer A buffer that can hold the message digest bytes. Call GetOutputByteLength to determine the necessary size.
 	 */
-	PLATFORMCRYPTOOPENSSL_API EPlatformCryptoResult Finalize(const TArrayView<uint8> OutDataBuffer);
+	PLATFORMCRYPTOCONTEXT_API EPlatformCryptoResult Finalize(const TArrayView<uint8> OutDataBuffer);
 
 	/**
 	 * The final message digest length in bytes.
@@ -60,21 +61,24 @@ class FEncryptionContextOpenSSL
 
 public:
 
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Encrypt_AES_256_ECB(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult);
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Encrypt_AES_256_CBC(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector, EPlatformCryptoResult& OutResult);
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Encrypt_AES_256_GCM(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, TArray<uint8>& OutAuthTag, EPlatformCryptoResult& OutResult);
+	static PLATFORMCRYPTOCONTEXT_API void OnStartup(IPlatformCryptoContext* const Context) {}
+	static PLATFORMCRYPTOCONTEXT_API void OnShutdown(IPlatformCryptoContext* const Context) {}
 
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Decrypt_AES_256_ECB(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult);
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Decrypt_AES_256_CBC(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector, EPlatformCryptoResult& OutResult);
-	PLATFORMCRYPTOOPENSSL_API TArray<uint8> Decrypt_AES_256_GCM(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, const TArrayView<const uint8> AuthTag, EPlatformCryptoResult& OutResult);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Encrypt_AES_256_ECB(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Encrypt_AES_256_CBC(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector, EPlatformCryptoResult& OutResult);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Encrypt_AES_256_GCM(const TArrayView<const uint8> Plaintext, const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, TArray<uint8>& OutAuthTag, EPlatformCryptoResult& OutResult);
 
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_ECB(const TArrayView<const uint8> Key);
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_CBC(const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector);
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_GCM(const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Decrypt_AES_256_ECB(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, EPlatformCryptoResult& OutResult);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Decrypt_AES_256_CBC(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector, EPlatformCryptoResult& OutResult);
+	PLATFORMCRYPTOCONTEXT_API TArray<uint8> Decrypt_AES_256_GCM(const TArrayView<const uint8> Ciphertext, const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, const TArrayView<const uint8> AuthTag, EPlatformCryptoResult& OutResult);
 
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_ECB(const TArrayView<const uint8> Key);
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_CBC(const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector);
-	PLATFORMCRYPTOOPENSSL_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_GCM(const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, const TArrayView<const uint8> AuthTag);
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_ECB(const TArrayView<const uint8> Key);
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_CBC(const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector);
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoEncryptor> CreateEncryptor_AES_256_GCM(const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce);
+
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_ECB(const TArrayView<const uint8> Key);
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_CBC(const TArrayView<const uint8> Key, const TArrayView<const uint8> InitializationVector);
+	PLATFORMCRYPTOCONTEXT_API TUniquePtr<IPlatformCryptoDecryptor> CreateDecryptor_AES_256_GCM(const TArrayView<const uint8> Key, const TArrayView<const uint8> Nonce, const TArrayView<const uint8> AuthTag);
 
 public:
 
@@ -87,7 +91,7 @@ public:
 	 *
 	 * @return Whether the sign operation was successful
 	 */
-	PLATFORMCRYPTOOPENSSL_API bool DigestSign_RS256(const TArrayView<const uint8> Message, TArray<uint8>& Signature, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API bool DigestSign_RS256(const TArrayView<const uint8> Message, TArray<uint8>& Signature, FRSAKeyHandle Key);
 
 	/**
 	 * Verify a hashed PS256 message with a signature.
@@ -98,7 +102,7 @@ public:
 	 *
 	 * @return Whether the verify operation was successful
 	 */
-	PLATFORMCRYPTOOPENSSL_API bool DigestVerify_PS256(const TArrayView<const char> Message, const TArrayView<const uint8> Signature, const TArrayView<const uint8> PKCS1Key);
+	PLATFORMCRYPTOCONTEXT_API bool DigestVerify_PS256(const TArrayView<const char> Message, const TArrayView<const uint8> Signature, const TArrayView<const uint8> PKCS1Key);
 
 	/**
 	 * Verify a hashed RS256 message with a signature.
@@ -109,7 +113,7 @@ public:
 	 *
 	 * @return Whether the verify operation was successful
 	 */
-	PLATFORMCRYPTOOPENSSL_API bool DigestVerify_RS256(const TArrayView<const uint8> Message, const TArrayView<const uint8> Signature, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API bool DigestVerify_RS256(const TArrayView<const uint8> Message, const TArrayView<const uint8> Signature, FRSAKeyHandle Key);
 
 	/**
 	 * Generate an RSA key with the number of key bits.
@@ -121,7 +125,7 @@ public:
 	 *
 	 * @return Whether the generate operation was successful
 	 */
-	PLATFORMCRYPTOOPENSSL_API bool GenerateKey_RSA(const int32 InNumKeyBits, TArray<uint8>& OutPublicExponent, TArray<uint8>& OutPrivateExponent, TArray<uint8>& OutModulus);
+	PLATFORMCRYPTOCONTEXT_API bool GenerateKey_RSA(const int32 InNumKeyBits, TArray<uint8>& OutPublicExponent, TArray<uint8>& OutPrivateExponent, TArray<uint8>& OutModulus);
 
 	/**
 	 * Create an RSA key from a binary public/private exponent and modulus.
@@ -132,7 +136,7 @@ public:
 	 *
 	 * @return The created RSA key
 	 */
-	PLATFORMCRYPTOOPENSSL_API FRSAKeyHandle CreateKey_RSA(const TArrayView<const uint8> PublicExponent, const TArrayView<const uint8> PrivateExponent, const TArrayView<const uint8> Modulus);
+	PLATFORMCRYPTOCONTEXT_API FRSAKeyHandle CreateKey_RSA(const TArrayView<const uint8> PublicExponent, const TArrayView<const uint8> PrivateExponent, const TArrayView<const uint8> Modulus);
 
 	/**
 	 * Get the RSA public key from a PEM format string.
@@ -141,14 +145,14 @@ public:
 	 *
 	 * @return The RSA public key
 	 */
-	PLATFORMCRYPTOOPENSSL_API FRSAKeyHandle GetPublicKey_RSA(const FStringView PemSource);
+	PLATFORMCRYPTOCONTEXT_API FRSAKeyHandle GetPublicKey_RSA(const FStringView PemSource);
 
 	/**
 	 * Destroy and free the RSA key.
 	 *
 	 * @param Key Handle to the key
 	 */
-	PLATFORMCRYPTOOPENSSL_API void DestroyKey_RSA(FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API void DestroyKey_RSA(FRSAKeyHandle Key);
 
 	/**
 	 * Get the RSA key modulus size in bytes.
@@ -157,7 +161,7 @@ public:
 	 *
 	 * @return The modulus size in bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 GetKeySize_RSA(FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 GetKeySize_RSA(FRSAKeyHandle Key);
 
 	/**
 	 * Get the maximum data size.
@@ -166,7 +170,7 @@ public:
 	 *
 	 * @return The maximum data size in bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 GetMaxDataSize_RSA(FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 GetMaxDataSize_RSA(FRSAKeyHandle Key);
 
 	/**
 	 * Encrypt a source with a public RSA key.
@@ -177,7 +181,7 @@ public:
 	 *
 	 * @return Number of encrypted bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 EncryptPublic_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 EncryptPublic_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
 
 	/**
 	 * Encrypt a source with a private RSA key.
@@ -188,7 +192,7 @@ public:
 	 *
 	 * @return Number of encrypted bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 EncryptPrivate_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 EncryptPrivate_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
 
 	/**
 	 * Decrypt a source with a public RSA key.
@@ -199,7 +203,7 @@ public:
 	 *
 	 * @return Number of decrypted bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 DecryptPublic_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 DecryptPublic_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
 
 	/**
 	 * Decrypt a source with a private RSA key.
@@ -210,7 +214,7 @@ public:
 	 *
 	 * @return Number of decrypted bytes
 	 */
-	PLATFORMCRYPTOOPENSSL_API int32 DecryptPrivate_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
+	PLATFORMCRYPTOCONTEXT_API int32 DecryptPrivate_RSA(TArrayView<const uint8> Source, TArray<uint8>& Dest, FRSAKeyHandle Key);
 
 public:
 
@@ -221,7 +225,7 @@ public:
 	 *
 	 * @return The platform crypto result enum
 	 */
-	PLATFORMCRYPTOOPENSSL_API EPlatformCryptoResult CreateRandomBytes(const TArrayView<uint8> OutData);
+	PLATFORMCRYPTOCONTEXT_API EPlatformCryptoResult CreateRandomBytes(const TArrayView<uint8> OutData);
 
 	/**
 	 * Create pseudo random bytes.
@@ -230,7 +234,7 @@ public:
 	 *
 	 * @return The platform crypto result enum
 	 */
-	PLATFORMCRYPTOOPENSSL_API EPlatformCryptoResult CreatePseudoRandomBytes(const TArrayView<uint8> OutData);
+	PLATFORMCRYPTOCONTEXT_API EPlatformCryptoResult CreatePseudoRandomBytes(const TArrayView<uint8> OutData);
 
 public:
 
@@ -239,18 +243,17 @@ public:
 	 *
 	 * @return Reference to the hasher
 	 */
-	PLATFORMCRYPTOOPENSSL_API FSHA256Hasher CreateSHA256Hasher();
+	PLATFORMCRYPTOCONTEXT_API FSHA256Hasher CreateSHA256Hasher();
 
 	/**
 	 * Calculate the SHA256 hash of a message.
 	 *
-	 * @param Source Binary source data
+	 * @param Source Binary source data  
 	 * @param OutHash Array to store the hash in
 	 *
 	 * @return Whether the hash operation was successful
 	 */
-	PLATFORMCRYPTOOPENSSL_API bool CalcSHA256(const TArrayView<const uint8> Source, TArray<uint8>& OutHash);
-
+	PLATFORMCRYPTOCONTEXT_API bool CalcSHA256(const TArrayView<const uint8> Source, TArray<uint8>& OutHash);
 };
 
 typedef FEncryptionContextOpenSSL FEncryptionContext;

@@ -5,8 +5,6 @@ using System.IO;
 
 public class AESGCMHandlerComponent : ModuleRules
 {
-	protected virtual bool DefaultToSSL { get { return true; } }
-
 	public AESGCMHandlerComponent(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
@@ -16,25 +14,9 @@ public class AESGCMHandlerComponent : ModuleRules
 				"CoreUObject",
 				"PacketHandler",
 				"PlatformCrypto",
+				"PlatformCryptoContext",
 				"NetCore"
 			}
-			);
-
-		PublicIncludePathModuleNames.AddRange(
-			new string[]
-			{
-				"PlatformCrypto"
-			}
-			);
-
-		if (DefaultToSSL)
-		{
-			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"PlatformCryptoOpenSSL",
-				}
-				);
-		}
+		);
 	}
 }
