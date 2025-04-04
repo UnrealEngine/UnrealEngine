@@ -242,7 +242,7 @@ public:
 			&& (bIsGeneratedID || Other.bIsGeneratedID || ID.Equals(Other.ID))
 			&& Duration == Other.Duration && TextAsArray == Other.TextAsArray;
 	}
-	
+
 	bool operator != (const FSubtitleDecoderOutputWVTT& Other) const
 	{
 		return !(this->operator==(Other));
@@ -372,7 +372,7 @@ void FElectraSubtitleDecoderWVTT::AddStreamedSubtitleData(const TArray<uint8>& I
 			}
 		}
 		ParsedTimerangeLock.Unlock();
-		
+
 		TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe> ParsedTimerange = MakeShared<FParsedTimerange, ESPMode::ThreadSafe>();
 		ParsedTimerange->Parser = ElectraWebVTTParser::IWebVTTParser::Create();
 		ParsedTimerange->AbsoluteStartTime = InAbsoluteTimestamp;
@@ -577,7 +577,7 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 	TArray<TSharedPtr<FParsedTimerange, ESPMode::ThreadSafe>> TimeRanges;
 	for(int32 i=0; i<ParsedTimeranges.Num(); ++i)
 	{
-		if (InAbsolutePosition > ParsedTimeranges[i]->AbsoluteStartTime + ParsedTimeranges[i]->Duration && 
+		if (InAbsolutePosition > ParsedTimeranges[i]->AbsoluteStartTime + ParsedTimeranges[i]->Duration &&
 			InAbsolutePosition.GetSequenceIndex() >= ParsedTimeranges[i]->AbsoluteStartTime.GetSequenceIndex())
 		{
 			ParsedTimeranges.RemoveAt(i);
@@ -605,6 +605,7 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 	}
 	LastPlaybackUpdateAbsPos = InAbsolutePosition;
 
+	FTimespan ThisEvalTime = NextEvaluationAt;
 	FTimespan NextEval = NextEvaluationAt;
 	bool bWasForcedEval = NextEvaluationAt == FTimespan::MinValue();
 	ParsedTimerangeLock.Unlock();
@@ -628,18 +629,26 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 	ParsedTimerangeLock.Unlock();
 	if (Cues.Num())
 	{
+		// Start with this evaluation time as the new cue's start time.
+		// If we have overlapping subtitles like
+		// [a...........b]
+		//       [c..d]
+		// We need to split this into
+		// [a..c], [c..d], [d..b]  and NOT
+		// [a..c], [c..d], [a..b]  !!!
+		FTimespan LargestCueStartTime = ThisEvalTime;
+		FTimespan LargestCueEndTime = FTimespan::MinValue();
 		FString CombinedPlainText;
-		FTimespan CueStartTime = FTimespan::MaxValue();
-		FTimespan CueEndTime = FTimespan::MaxValue();
 		for(int32 i=0; i<Cues.Num(); ++i)
 		{
-			CueStartTime = FMath::Min(CueStartTime, Cues[i]->GetStartTime());
-			CueEndTime = FMath::Min(CueEndTime, Cues[i]->GetEndTime());
+			// Get the largest start time of the currently active cues.
+			// This will be the start time of the new subtitle we send out.
+			LargestCueStartTime = FMath::Max(LargestCueStartTime, Cues[i]->GetStartTime());
+			LargestCueEndTime = FMath::Max(LargestCueStartTime, Cues[i]->GetEndTime());
 			if (i > 0)
 			{
 				CombinedPlainText.Append(TEXT("\n"));
 			}
-
 			CombinedPlainText.Append(ElectraWebVTTParser::IWebVTTParser::ProcessCueTextForType(Cues[i]->GetText(), ElectraWebVTTParser::IWebVTTParser::EWebVTTType::Subtitle));
 		}
 		// Get the cue ID only when there is a single cue. If we had to aggregate cues then there is no unique ID.
@@ -648,11 +657,20 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 		TSharedPtr<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe> Out = MakeShared<FSubtitleDecoderOutputWVTT, ESPMode::ThreadSafe>();
 		Out->SetText(CombinedPlainText);
 		Electra::FTimeValue tv;
-		tv.SetFromTimespan(CueStartTime);
+		tv.SetFromTimespan(LargestCueStartTime);
 		tv.SetSequenceIndex(InAbsolutePosition.GetSequenceIndex());
 		Out->SetTimestamp(tv);
 		Electra::FTimeValue dur;
-		dur.SetFromTimespan(CueEndTime - CueStartTime);
+		// The duration of the subtitle we send is from the start time to the
+		// next evaluation time at which point we will construct a new aggegrated subtitle.
+		if (NextEval < FTimespan::MaxValue())
+		{
+			dur.SetFromTimespan(NextEval - LargestCueStartTime);
+		}
+		else
+		{
+			dur.SetFromSeconds(0.5);
+		}
 		Out->SetDuration(dur);
 		Out->SetID(CueID.Len() ? CueID : FString::Printf(TEXT("<%u>"), ++NextID), CueID.IsEmpty());
 
@@ -670,7 +688,7 @@ void FElectraSubtitleDecoderWVTT::UpdatePlaybackPosition(Electra::FTimeValue InA
 
 		if (bSendEmptySubtitleDuringGaps)
 		{
-			SendEmptySubtitleAt = CueEndTime;
+			SendEmptySubtitleAt = LargestCueEndTime;
 		}
 	}
 	else if (bSendEmptySubtitleDuringGaps && SendEmptySubtitleAt != FTimespan::MinValue())

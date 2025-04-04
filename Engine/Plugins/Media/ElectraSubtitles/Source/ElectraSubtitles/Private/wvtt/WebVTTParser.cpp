@@ -1004,7 +1004,7 @@ void FWebVTTParser::GetCuesAtTime(TArray<TUniquePtr<ICue>>& OutCues, FTimespan& 
 		}
 	}
 	// Look at the next cues starting at the iterator's position.
-	FTimespan NextChangeOccursAt = FTimespan::MaxValue();
+	TArray<FTimespan> CueTimes;
 	for(int32 i=It->CurrentIndex,iMax=CurrentDoc->Cues.Num(); i<iMax; ++i)
 	{
 		TRange<FTimespan> CueRange(CurrentDoc->Cues[i]->Start + CurrentDoc->TimestampOffset, CurrentDoc->Cues[i]->End + CurrentDoc->TimestampOffset);
@@ -1024,18 +1024,25 @@ void FWebVTTParser::GetCuesAtTime(TArray<TUniquePtr<ICue>>& OutCues, FTimespan& 
 			{
 				OutCues.AddUnique(MoveTemp(Cue));
 			}
-			NextChangeOccursAt = FMath::Min(CueRange.GetUpperBoundValue(), NextChangeOccursAt);
+			// Add the cue range start and end to the cue times for determining the next
+			// time we need to get handled.
+			CueTimes.Add(CueRange.GetLowerBoundValue());
+			CueTimes.Add(CueRange.GetUpperBoundValue());
 		}
 		else if (CueRange.GetLowerBoundValue() > InAtTime)
 		{
-			if (OutCues.IsEmpty())
-			{
-				NextChangeOccursAt = CueRange.GetLowerBoundValue();
-			}
+			CueTimes.Add(CueRange.GetLowerBoundValue());
 			break;
 		}
 	}
-	OutNextChangeAt = NextChangeOccursAt;
+	// Sort the cue times and remove all those prior to the current time.
+	CueTimes.Sort();
+	while(!CueTimes.IsEmpty() && CueTimes[0] <= InAtTime)
+	{
+		CueTimes.RemoveAt(0);
+	}
+	// Then pick the next future time as the one we need to get handled again.
+	OutNextChangeAt = CueTimes.Num() ? CueTimes[0] : FTimespan::MaxValue();
 
 	// Skip the iterator ahead over all cues that are now in the past.
 	while(It->CurrentIndex < CurrentDoc->Cues.Num() && CurrentDoc->Cues[It->CurrentIndex]->End + CurrentDoc->TimestampOffset < InAtTime)
