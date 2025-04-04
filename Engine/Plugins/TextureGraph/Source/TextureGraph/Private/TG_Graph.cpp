@@ -974,26 +974,30 @@ FTG_Ids UTG_Graph::GatherSourceNodes(const UTG_Node* InNode) const
 		bool AllInConnected = true;
 		bool AllInDisconnected = true;
 		auto InPinIds = InNode->GetInputPinIds();
-		for (auto opi : InPinIds) // Over all the Input pins, find the node feeding them
+
+		for (auto InPinId : InPinIds) // Over all the Input pins, find the node feeding them
 		{
-			const UTG_Pin* Pin = InNode->Pins[opi.PinIdx()];
-			if (Pin->GetEdges().IsEmpty())
+			if (InPinId.PinIdx() < InNode->Pins.Num())
 			{
-				AllInConnected = false;
-			}
-			else
-			{
-				AllInDisconnected = false;
-				auto EdgePinId = Pin->GetEdges()[0];
-				const UTG_Pin* SourcePin = GetPin(EdgePinId);
-
-				if (SourcePin)
+				const UTG_Pin* Pin = InNode->Pins[InPinId.PinIdx()];
+				if (Pin->GetEdges().IsEmpty())
 				{
-					check(SourcePin);
+					AllInConnected = false;
+				}
+				else
+				{
+					AllInDisconnected = false;
+					auto EdgePinId = Pin->GetEdges()[0];
+					const UTG_Pin* SourcePin = GetPin(EdgePinId);
 
-					// only add the source node if not already there
-					if (SourceNodes.Find(SourcePin->GetNodeId()) == INDEX_NONE)
-						SourceNodes.Emplace(SourcePin->GetNodeId());
+					if (SourcePin)
+					{
+						check(SourcePin);
+
+						// only add the source node if not already there
+						if (SourceNodes.Find(SourcePin->GetNodeId()) == INDEX_NONE)
+							SourceNodes.Emplace(SourcePin->GetNodeId());
+					}
 				}
 			}
 		}

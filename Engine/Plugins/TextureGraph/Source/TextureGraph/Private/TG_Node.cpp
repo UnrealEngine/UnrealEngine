@@ -311,7 +311,8 @@ int32 UTG_Node::ForEachOutputPins(std::function<void(const UTG_Pin* /*pin*/, uin
 	int32 Num = GetSignature().GetOutArguments().Num();
 	for (int32 i = 0; i < Num; ++i)
 	{
-		visitor(Pins[i + Offset], i);
+		if (i + Offset < Pins.Num())
+			visitor(Pins[i + Offset], i);
 	}
 	return Num;
 }

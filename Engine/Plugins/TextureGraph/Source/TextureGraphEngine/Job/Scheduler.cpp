@@ -69,7 +69,6 @@ void Scheduler::Update(float dt)
 	double Delta = Util::TimeDelta(TimeSinceIdleBatchRan);
 	if (Delta > IdleBusyTimeInterval)
 	{
-		UE_LOG(LogBatch, Warning, TEXT("Scheduler::Update"));
 		UpdateIdle(true);
 		ObserverSource->UpdateIdle();
 	}
