@@ -3,27 +3,71 @@
 #pragma once
 
 #include "WorldPartition/WorldPartitionRuntimeCellTransformer.h"
+#if WITH_EDITOR
 #include "Templates/SubclassOf.h"
+#include "HAL/IConsoleManager.h"
+#endif 
 #include "FastGeoWorldPartitionRuntimeCellTransformer.generated.h"
 
 class UActorComponent;
+
+/** Used to conditionally report the error result when not a success. */
+struct FFastGeoTransformResult
+{
+public:
+	FFastGeoTransformResult(bool bInSuccess, const TCHAR* FailureReason = nullptr);
+	FFastGeoTransformResult(bool bInSuccess, TFunctionRef<FString()> FailureReasonFunc);
+
+	explicit operator bool() const { return bSuccess; }
+
+	static bool ShouldReport;
+
+private:
+	bool bSuccess;
+};
 
 UCLASS()
 class UFastGeoWorldPartitionRuntimeCellTransformer : public UWorldPartitionRuntimeCellTransformer
 {
 	GENERATED_UCLASS_BODY()
 
+public:
+	//~ Begin UObject Interface.
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End UObject Interface.
+
 #if WITH_EDITOR
 public:
+	//~ Begin UWorldPartitionRuntimeCellTransformer Interface.
 	virtual void Transform(ULevel* InLevel) override;
+	//~ End UWorldPartitionRuntimeCellTransformer Interface.
+
+	//~ Begin UObject Interface.
+	virtual void BeginDestroy() override;
+	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	//~ End UObject Interface.
 
 private:
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
-	bool CanTransformActor(AActor* InActor) const;
+	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TSet<UActorComponent*>& OutTransformableComponents) const;
+	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
+	FFastGeoTransformResult CanTransformComponent(UStaticMeshComponent* InComponent) const;
+	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
 	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
+	void OnSelectionChanged(UObject* Object);
+	bool IsDebugMode() const;
 #endif
 
 #if WITH_EDITORONLY_DATA
+	/** When enabled, PIE will log the reason why actors/components are not transformable */
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
+	bool bDebugMode;
+
+	/** When enabled, Editor will log the reason why selected actors/components are not transformable */
+	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = FastGeo)
+	bool bDebugModeOnEditorSelection;
+
 	/** Allowed actor classes (recursive) to convert to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
 	TArray<TSubclassOf<AActor>> AllowedActorClasses;
@@ -63,5 +107,12 @@ private:
 	/** Component classes (exact) to ignore when deciding to destroy a converted actor to FastGeo */
 	UPROPERTY(EditAnywhere, Category = FastGeo)
 	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
+#endif
+
+#if WITH_EDITOR
+	static bool IsDebugModeEnabled;
+	static bool IsFastGeoEnabled;
+	static FAutoConsoleVariableRef CVarIsDebugModeEnabled;
+	static FAutoConsoleVariableRef CVarIsFastGeoEnabled;
 #endif
 };

@@ -18,6 +18,11 @@ namespace UnrealBuildTool.Rules
 					"RHI"
 				}
 			);
+
+			if (Target.bBuildEditor == true)
+			{
+				PrivateDependencyModuleNames.Add("UnrealEd");
+			}
 		}
 	}
 }
