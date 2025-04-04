@@ -45,7 +45,9 @@ namespace uba
 #if !defined(UBA_API)
 	#if PLATFORM_WINDOWS
 		#define UBA_API __declspec(dllimport)
+	#elif PLATFORM_LINUX
+		#define UBA_API __attribute__((weak))
 	#else
-		#define UBA_API
+		#define UBA_API 
 	#endif
 #endif
