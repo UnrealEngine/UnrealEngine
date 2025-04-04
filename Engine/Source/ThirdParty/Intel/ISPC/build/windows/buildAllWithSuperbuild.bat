@@ -1,6 +1,6 @@
 rem This script builds both LLVM and ISPC using the ISPC's 'superbuild' solution.
 rem It is an alternative to building LLVM and ISPC separately using our own build scripts (buildllvm.bat and buildispc.bat).
-rem It should be considered the preferred way now, because it ensures that everything is built in the same way assoc
+rem It should be considered the preferred way now, because it ensures that everything is built in the same way as in
 rem the official ISPC binaries. For instance, it ensures all the right LLVM options are used.
 rem
 rem In addition to the usual required dependencies, superbuild requires a few other tools:
