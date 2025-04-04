@@ -337,169 +337,167 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 	}
 
 	bool bDidGetUpToDate = false;
-	if (TargetMoverComp->HasValidCachedState())
+
+	FRelativeBaseInfo LastFoundBaseInfo;	// Last-found is the most recent capture during movement, likely set this sim frame
+	FRelativeBaseInfo LastAppliedBaseInfo;	// Last-applied is the one that our based movement is up to date with, likely set in the last sim frame
+	FRelativeBaseInfo CurrentBaseInfo;		// Current info is the current snapshot of the current base, with up-to-date transform that may be different than last-found.
+
+	const bool bHasLastFoundInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, LastFoundBaseInfo);
+	const bool bHasLastAppliedInfo = SimBlackboard->TryGet(CommonBlackboard::LastAppliedDynamicMovementBase, LastAppliedBaseInfo);
+	if (bHasLastFoundInfo)
 	{
-		FRelativeBaseInfo LastFoundBaseInfo;	// Last-found is the most recent capture during movement, likely set this sim frame
-		FRelativeBaseInfo LastAppliedBaseInfo;	// Last-applied is the one that our based movement is up to date with, likely set in the last sim frame
-		FRelativeBaseInfo CurrentBaseInfo;		// Current info is the current snapshot of the current base, with up-to-date transform that may be different than last-found.
-
-		const bool bHasLastFoundInfo = SimBlackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, LastFoundBaseInfo);
-		const bool bHasLastAppliedInfo = SimBlackboard->TryGet(CommonBlackboard::LastAppliedDynamicMovementBase, LastAppliedBaseInfo);
-		if (bHasLastFoundInfo)
+		if (!bHasLastAppliedInfo || !LastFoundBaseInfo.UsesSameBase(LastAppliedBaseInfo))
 		{
-			if (!bHasLastAppliedInfo || !LastFoundBaseInfo.UsesSameBase(LastAppliedBaseInfo))
-			{
-				LastAppliedBaseInfo = LastFoundBaseInfo;	// This is the first time we've checked this base, so start with the last-found capture
-			}
+			LastAppliedBaseInfo = LastFoundBaseInfo;	// This is the first time we've checked this base, so start with the last-found capture
+		}
 
-			if (!ensureMsgf(LastFoundBaseInfo.HasRelativeInfo() && LastFoundBaseInfo.UsesSameBase(LastAppliedBaseInfo),
-					TEXT("Attempting to update based movement with a missing or mismatched base. This may indicate a logic problem with detecting bases.")))
-			{ 
-				SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
-				SimBlackboard->Invalidate(CommonBlackboard::LastAppliedDynamicMovementBase);
-				return;
-			}
+		if (!ensureMsgf(LastFoundBaseInfo.HasRelativeInfo() && LastFoundBaseInfo.UsesSameBase(LastAppliedBaseInfo),
+				TEXT("Attempting to update based movement with a missing or mismatched base. This may indicate a logic problem with detecting bases.")))
+		{ 
+			SimBlackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+			SimBlackboard->Invalidate(CommonBlackboard::LastAppliedDynamicMovementBase);
+			return;
+		}
 
-			CurrentBaseInfo.SetFromComponent(LastFoundBaseInfo.MovementBase.Get(), LastFoundBaseInfo.BoneName);
-			CurrentBaseInfo.ContactLocalPosition = LastFoundBaseInfo.ContactLocalPosition;
+		CurrentBaseInfo.SetFromComponent(LastFoundBaseInfo.MovementBase.Get(), LastFoundBaseInfo.BoneName);
+		CurrentBaseInfo.ContactLocalPosition = LastFoundBaseInfo.ContactLocalPosition;
 
-			FVector CurrentBaseLocation;
-			FQuat CurrentBaseQuat;
+		FVector CurrentBaseLocation;
+		FQuat CurrentBaseQuat;
 			
 
-			if (UBasedMovementUtils::GetMovementBaseTransform(CurrentBaseInfo.MovementBase.Get(), CurrentBaseInfo.BoneName, OUT CurrentBaseLocation, OUT CurrentBaseQuat))
+		if (UBasedMovementUtils::GetMovementBaseTransform(CurrentBaseInfo.MovementBase.Get(), CurrentBaseInfo.BoneName, OUT CurrentBaseLocation, OUT CurrentBaseQuat))
+		{
+			const bool bDidBaseRotationChange = !LastAppliedBaseInfo.Rotation.Equals(CurrentBaseQuat, UE_SMALL_NUMBER);
+			const bool bDidBaseLocationChange = (LastAppliedBaseInfo.Location != CurrentBaseLocation);
+
+			FQuat DeltaQuat = FQuat::Identity;
+			FVector WorldDeltaLocation = FVector::ZeroVector;
+			FQuat WorldTargetQuat = UpdatedComponent->GetComponentQuat();
+
+			// Find change in rotation
+
+			if (bDidBaseRotationChange && !bIgnoreBaseRotation)
 			{
-				const bool bDidBaseRotationChange = !LastAppliedBaseInfo.Rotation.Equals(CurrentBaseQuat, UE_SMALL_NUMBER);
-				const bool bDidBaseLocationChange = (LastAppliedBaseInfo.Location != CurrentBaseLocation);
+				DeltaQuat = CurrentBaseQuat * LastAppliedBaseInfo.Rotation.Inverse();
+				WorldTargetQuat = DeltaQuat * WorldTargetQuat;
 
-				FQuat DeltaQuat = FQuat::Identity;
-				FVector WorldDeltaLocation = FVector::ZeroVector;
-				FQuat WorldTargetQuat = UpdatedComponent->GetComponentQuat();
+				FVector TargetForwVector = WorldTargetQuat.GetForwardVector();
+				TargetForwVector = FVector::VectorPlaneProject(TargetForwVector, -TargetMoverComp->GetUpDirection());
+				TargetForwVector.Normalize();
 
-				// Find change in rotation
-
-				if (bDidBaseRotationChange && !bIgnoreBaseRotation)
-				{
-					DeltaQuat = CurrentBaseQuat * LastAppliedBaseInfo.Rotation.Inverse();
-					WorldTargetQuat = DeltaQuat * WorldTargetQuat;
-
-					FVector TargetForwVector = WorldTargetQuat.GetForwardVector();
-					TargetForwVector = FVector::VectorPlaneProject(TargetForwVector, -TargetMoverComp->GetUpDirection());
-					TargetForwVector.Normalize();
-
-					FVector TargetRightVector = WorldTargetQuat.GetRightVector();
-					TargetRightVector = FVector::VectorPlaneProject(TargetRightVector, -TargetMoverComp->GetUpDirection());
-					TargetRightVector.Normalize();
+				FVector TargetRightVector = WorldTargetQuat.GetRightVector();
+				TargetRightVector = FVector::VectorPlaneProject(TargetRightVector, -TargetMoverComp->GetUpDirection());
+				TargetRightVector.Normalize();
 					
-					WorldTargetQuat = UKismetMathLibrary::MakeRotFromXY(TargetForwVector, TargetRightVector).Quaternion();
+				WorldTargetQuat = UKismetMathLibrary::MakeRotFromXY(TargetForwVector, TargetRightVector).Quaternion();
+			}
+
+			if (bDidBaseLocationChange || bDidBaseRotationChange)
+			{
+				// Calculate new transform matrix of base actor (ignoring scale).
+				const FQuatRotationTranslationMatrix OldLocalToWorld(LastAppliedBaseInfo.Rotation, LastAppliedBaseInfo.Location);
+				const FQuatRotationTranslationMatrix NewLocalToWorld(CurrentBaseQuat, CurrentBaseLocation);
+
+				// Find change in location
+				// NOTE that we are using the floor hit location, not the actor's root position which may be floating above the base
+				const FVector NewWorldBaseContactPos = NewLocalToWorld.TransformPosition(CurrentBaseInfo.ContactLocalPosition);
+				const FVector OldWorldBaseContactPos = OldLocalToWorld.TransformPosition(CurrentBaseInfo.ContactLocalPosition);
+				WorldDeltaLocation = NewWorldBaseContactPos - OldWorldBaseContactPos;
+
+				const FVector OldWorldLocation = UpdatedComponent->GetComponentLocation();
+				EMoveComponentFlags MoveComponentFlags = MOVECOMP_IgnoreBases;
+				const bool bSweep = true;
+				FHitResult MoveHitResult;
+
+				bool bDidMove = UMovementUtils::TryMoveUpdatedComponent_Internal(FMovingComponentSet(TargetMoverComp), WorldDeltaLocation, WorldTargetQuat, bSweep, MoveComponentFlags, &MoveHitResult, ETeleportType::None);
+					
+				const FVector NewWorldLocation = UpdatedComponent->GetComponentLocation();
+
+				if ((NewWorldLocation - (OldWorldLocation + WorldDeltaLocation)).IsNearlyZero() == false)
+				{
+					// Find the remaining delta that wasn't achieved
+					const FVector UnachievedWorldDelta = (OldWorldLocation + WorldDeltaLocation) - NewWorldLocation;
+
+					// Convert the remaining delta to current base space
+					FVector UnachievedLocalDelta;
+					UBasedMovementUtils::TransformLocationToLocal(CurrentBaseLocation, CurrentBaseQuat, UnachievedWorldDelta, OUT UnachievedLocalDelta);
+						
+					// Subtract the remaining delta to reflect the change in the contact position
+					CurrentBaseInfo.ContactLocalPosition -= UnachievedLocalDelta;
 				}
 
-				if (bDidBaseLocationChange || bDidBaseRotationChange)
+				// Propagate the movement changes to the backend's state, if supported
+
+				// Note that this is occurring out-of-band with the movement simulation, in order to support based movement regardless of update order or
+				// whether the movement base is also simulated through Mover.
+
+				FMoverSyncState PendingSimSyncState;
+				if (TargetMoverComp->BackendLiaisonComp->ReadPendingSyncState(OUT PendingSimSyncState))
 				{
-					// Calculate new transform matrix of base actor (ignoring scale).
-					const FQuatRotationTranslationMatrix OldLocalToWorld(LastAppliedBaseInfo.Rotation, LastAppliedBaseInfo.Location);
-					const FQuatRotationTranslationMatrix NewLocalToWorld(CurrentBaseQuat, CurrentBaseLocation);
-
-					// Find change in location
-					// NOTE that we are using the floor hit location, not the actor's root position which may be floating above the base
-					const FVector NewWorldBaseContactPos = NewLocalToWorld.TransformPosition(CurrentBaseInfo.ContactLocalPosition);
-					const FVector OldWorldBaseContactPos = OldLocalToWorld.TransformPosition(CurrentBaseInfo.ContactLocalPosition);
-					WorldDeltaLocation = NewWorldBaseContactPos - OldWorldBaseContactPos;
-
-					const FVector OldWorldLocation = UpdatedComponent->GetComponentLocation();
-					EMoveComponentFlags MoveComponentFlags = MOVECOMP_IgnoreBases;
-					const bool bSweep = true;
-					FHitResult MoveHitResult;
-
-					bool bDidMove = UMovementUtils::TryMoveUpdatedComponent_Internal(FMovingComponentSet(TargetMoverComp), WorldDeltaLocation, WorldTargetQuat, bSweep, MoveComponentFlags, &MoveHitResult, ETeleportType::None);
-					
-					const FVector NewWorldLocation = UpdatedComponent->GetComponentLocation();
-
-					if ((NewWorldLocation - (OldWorldLocation + WorldDeltaLocation)).IsNearlyZero() == false)
+					// Modify the PENDING sync state that has not yet been committed to simulation history nor replicated
+					if (FMoverDefaultSyncState* PendingMoverState = PendingSimSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 					{
-						// Find the remaining delta that wasn't achieved
-						const FVector UnachievedWorldDelta = (OldWorldLocation + WorldDeltaLocation) - NewWorldLocation;
+						FTransform OldSyncTransformWs = PendingMoverState->GetTransform_WorldSpace();
+						FTransform NewSyncTransformWs = UpdatedComponent->GetComponentTransform();
 
-						// Convert the remaining delta to current base space
-						FVector UnachievedLocalDelta;
-						UBasedMovementUtils::TransformLocationToLocal(CurrentBaseLocation, CurrentBaseQuat, UnachievedWorldDelta, OUT UnachievedLocalDelta);
-						
-						// Subtract the remaining delta to reflect the change in the contact position
-						CurrentBaseInfo.ContactLocalPosition -= UnachievedLocalDelta;
-					}
+						PendingMoverState->SetTransforms_WorldSpace(
+							NewSyncTransformWs.GetLocation(),
+							NewSyncTransformWs.GetRotation().Rotator(),
+							PendingMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+							PendingMoverState->GetMovementBase(), PendingMoverState->GetMovementBaseBoneName());
 
-					// Propagate the movement changes to the backend's state, if supported
+						TargetMoverComp->BackendLiaisonComp->WritePendingSyncState(PendingSimSyncState);	// writes pending Simulation state
 
-					// Note that this is occurring out-of-band with the movement simulation, in order to support based movement regardless of update order or
-					// whether the movement base is also simulated through Mover.
-
-					FMoverSyncState PendingSimSyncState;
-					if (TargetMoverComp->BackendLiaisonComp->ReadPendingSyncState(OUT PendingSimSyncState))
-					{
-						// Modify the PENDING sync state that has not yet been committed to simulation history nor replicated
-						if (FMoverDefaultSyncState* PendingMoverState = PendingSimSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+						// If smoothing, modify presentation-related states as well so that the visual offset location stays anchored to the movement base
+						if (TargetMoverComp->SmoothingMode != EMoverSmoothingMode::None)
 						{
-							FTransform OldSyncTransformWs = PendingMoverState->GetTransform_WorldSpace();
-							FTransform NewSyncTransformWs = UpdatedComponent->GetComponentTransform();
+							const FTransform OldToNewTransform = NewSyncTransformWs.GetRelativeTransform(OldSyncTransformWs);
 
-							PendingMoverState->SetTransforms_WorldSpace(
-								NewSyncTransformWs.GetLocation(),
-								NewSyncTransformWs.GetRotation().Rotator(),
-								PendingMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
-								PendingMoverState->GetMovementBase(), PendingMoverState->GetMovementBaseBoneName());
-
-							TargetMoverComp->BackendLiaisonComp->WritePendingSyncState(PendingSimSyncState);	// writes pending Simulation state
-
-							// If smoothing, modify presentation-related states as well so that the visual offset location stays anchored to the movement base
-							if (TargetMoverComp->SmoothingMode != EMoverSmoothingMode::None)
+							// Modify the PRESENTATION sync state that we're smoothing TO
+							FMoverSyncState PresentationSyncState;
+							if (TargetMoverComp->BackendLiaisonComp->ReadPresentationSyncState(OUT PresentationSyncState))
 							{
-								const FTransform OldToNewTransform = NewSyncTransformWs.GetRelativeTransform(OldSyncTransformWs);
-
-								// Modify the PRESENTATION sync state that we're smoothing TO
-								FMoverSyncState PresentationSyncState;
-								if (TargetMoverComp->BackendLiaisonComp->ReadPresentationSyncState(OUT PresentationSyncState))
+								if (FMoverDefaultSyncState* PresentationMoverState = PresentationSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 								{
-									if (FMoverDefaultSyncState* PresentationMoverState = PresentationSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
-									{
-										OldSyncTransformWs = PresentationMoverState->GetTransform_WorldSpace();
-										NewSyncTransformWs = OldToNewTransform * OldSyncTransformWs;
+									OldSyncTransformWs = PresentationMoverState->GetTransform_WorldSpace();
+									NewSyncTransformWs = OldToNewTransform * OldSyncTransformWs;
 
-										PresentationMoverState->SetTransforms_WorldSpace(
-											NewSyncTransformWs.GetLocation(),
-											NewSyncTransformWs.GetRotation().Rotator(),
-											PresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
-											PresentationMoverState->GetMovementBase(), PresentationMoverState->GetMovementBaseBoneName());
+									PresentationMoverState->SetTransforms_WorldSpace(
+										NewSyncTransformWs.GetLocation(),
+										NewSyncTransformWs.GetRotation().Rotator(),
+										PresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+										PresentationMoverState->GetMovementBase(), PresentationMoverState->GetMovementBaseBoneName());
 
-										TargetMoverComp->BackendLiaisonComp->WritePresentationSyncState(PresentationSyncState);
-									}
+									TargetMoverComp->BackendLiaisonComp->WritePresentationSyncState(PresentationSyncState);
 								}
+							}
 
-								// Modify the PREV PRESENTATION sync state that we're smoothing FROM
-								FMoverSyncState PrevPresentationSyncState;
-								if (TargetMoverComp->BackendLiaisonComp->ReadPrevPresentationSyncState(OUT PrevPresentationSyncState))
+							// Modify the PREV PRESENTATION sync state that we're smoothing FROM
+							FMoverSyncState PrevPresentationSyncState;
+							if (TargetMoverComp->BackendLiaisonComp->ReadPrevPresentationSyncState(OUT PrevPresentationSyncState))
+							{
+								if (FMoverDefaultSyncState* PrevPresentationMoverState = PrevPresentationSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 								{
-									if (FMoverDefaultSyncState* PrevPresentationMoverState = PrevPresentationSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
-									{
-										OldSyncTransformWs = PrevPresentationMoverState->GetTransform_WorldSpace();
-										NewSyncTransformWs = OldToNewTransform * OldSyncTransformWs;
+									OldSyncTransformWs = PrevPresentationMoverState->GetTransform_WorldSpace();
+									NewSyncTransformWs = OldToNewTransform * OldSyncTransformWs;
 
-										PrevPresentationMoverState->SetTransforms_WorldSpace(
-											NewSyncTransformWs.GetLocation(),
-											NewSyncTransformWs.GetRotation().Rotator(),
-											PrevPresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
-											PrevPresentationMoverState->GetMovementBase(), PrevPresentationMoverState->GetMovementBaseBoneName());
+									PrevPresentationMoverState->SetTransforms_WorldSpace(
+										NewSyncTransformWs.GetLocation(),
+										NewSyncTransformWs.GetRotation().Rotator(),
+										PrevPresentationMoverState->GetVelocity_WorldSpace(),	// keep same velocity and base
+										PrevPresentationMoverState->GetMovementBase(), PrevPresentationMoverState->GetMovementBaseBoneName());
 
-										TargetMoverComp->BackendLiaisonComp->WritePrevPresentationSyncState(PrevPresentationSyncState);	
-									}
+									TargetMoverComp->BackendLiaisonComp->WritePrevPresentationSyncState(PrevPresentationSyncState);	
 								}
 							}
 						}
 					}
 				}
-
-				SimBlackboard->Set(CommonBlackboard::LastAppliedDynamicMovementBase, CurrentBaseInfo);
-				bDidGetUpToDate = true;
 			}
+
+			SimBlackboard->Set(CommonBlackboard::LastAppliedDynamicMovementBase, CurrentBaseInfo);
+			bDidGetUpToDate = true;
 		}
 	}
 

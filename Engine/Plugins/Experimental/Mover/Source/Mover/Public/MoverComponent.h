@@ -347,18 +347,20 @@ public:	// Queries
 	FName GetMovementBaseBoneName() const;
 
 	// Signals whether we have a sync state saved yet. If not, most queries will not be meaningful.
-	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_DEPRECATED(5.6, "HasValidCachedState has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid sync state.")
+	UFUNCTION(BlueprintPure, Category = Mover, meta=(DeprecatedFunction, DeprecationMessage="HasValidCachedState has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid sync state."))
 	bool HasValidCachedState() const;
 
-	// Access the most recent captured sync state. Check @HasValidCachedState first.
+	// Access the most recent captured sync state.
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const FMoverSyncState& GetSyncState() const;
 
 	// Signals whether we have input data saved yet. If not, input queries will not be meaningful.
-	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_DEPRECATED(5.6, "HasValidCachedInputCmd has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid input cmd.")
+	UFUNCTION(BlueprintPure, Category = Mover, meta = (DeprecatedFunction, DeprecationMessage = "HasValidCachedInputCmd has been deprecated, and is not needed since we no longer wait until movement simulation begins before providing a valid input cmd."))
 	bool HasValidCachedInputCmd() const;
 
-	// Access the most recently-used inputs. Check @HasValidCachedInputCmd first.
+	// Access the most recently-used inputs.
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const FMoverInputCmdContext& GetLastInputCmd() const;
 
@@ -507,7 +509,9 @@ protected:
 	void SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState);
 
 public:
-	bool InitMoverSimulation();
+	bool InitMoverSimulation();	// Intended to be called by the backend only
+
+	virtual void CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
 
 	/** Handle a blocking impact.*/
 	UFUNCTION(BlueprintCallable, Category = Mover)
@@ -582,6 +586,7 @@ protected:
 	FMoverInputCmdContext CachedLastUsedInputCmd;
 	
 	FMoverSyncState CachedLastSyncState;	
+	const FMoverDefaultSyncState* LastMoverDefaultSyncState = nullptr;
 
 	FMoverTimeStep CachedLastSimTickTimeStep;	// Saved timestep info from our last simulation tick, used during rollback handling. This will rewind during corrections.
 	FMoverTimeStep CachedNewestSimTickTimeStep;	// Saved timestep info from the newest (farthest-advanced) simulation tick. This will not rewind during corrections.
@@ -621,11 +626,6 @@ public:
 	EMoverSmoothingMode SmoothingMode = EMoverSmoothingMode::VisualComponentOffset;
 
 	void SetSimulationOutput(const FMoverTimeStep& TimeStep, const UE::Mover::FSimulationOutputData& OutputData);
-
-protected:
-	bool bHasValidLastProducedInput = false;
-	bool bHasValidCachedUsedInput = false;
-	bool bHasValidCachedState = false;
 
 private:
 	/** Whether or not gravity is overridden on this actor. Otherwise, fall back on world settings. See @SetGravityOverride */

@@ -80,6 +80,8 @@ void UMoverComponent::InitializeComponent()
 {
 	TGuardValue<bool> InInitializeComponentGuard(bInInitializeComponent, true);
 
+	Super::InitializeComponent();
+
 	const UWorld* MyWorld = GetWorld();
 
 	if (MyWorld && MyWorld->IsGameWorld())
@@ -105,7 +107,10 @@ void UMoverComponent::InitializeComponent()
 		}
 	}
 
-	Super::InitializeComponent();
+	// Gather initial state to fulfill queries
+	CreateDefaultInputAndState(CachedLastProducedInputCmd, CachedLastSyncState, CachedLastAuxState);
+	CachedLastUsedInputCmd = CachedLastProducedInputCmd;
+	LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 }
 
 
@@ -266,7 +271,6 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 	}
 
 	CachedLastProducedInputCmd = *Cmd;
-	bHasValidLastProducedInput = true;
 }
 
 void UMoverComponent::RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
@@ -294,10 +298,10 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 	{
 		// TODO: This is distasteful duplication -- consider moving to a util function
 		CachedLastSyncState = *SyncState;
+		LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 		CachedLastAuxState = *AuxState;
 		CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 		CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-		bHasValidCachedState = true;
 	}
 
 	if (OnPostFinalize.IsBound())
@@ -406,27 +410,13 @@ void UMoverComponent::InitializeSimulationState(FMoverSyncState* OutSync, FMover
 	npCheckSlow(OutSync);
 	npCheckSlow(OutAux);
 
-	// Add all initial persistent sync state types
-	for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
-	{
-		check(PersistentSyncEntry.RequiredType && PersistentSyncEntry.RequiredType->IsChildOf(FMoverDataStructBase::StaticStruct()));
-		OutSync->SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
-	}
+	CreateDefaultInputAndState(CachedLastProducedInputCmd, *OutSync, *OutAux);
 
-	if (FMoverDefaultSyncState* MoverState = OutSync->SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
-	{
-		MoverState->SetTransforms_WorldSpace(UpdatedComponent->GetComponentLocation(),
-		                                     UpdatedComponent->GetComponentRotation(),
-		                                     FVector::ZeroVector);	// no initial velocity
-	}
-
-	OutSync->MovementMode = StartingMovementMode;
-
-	*OutAux = FMoverAuxStateContext();
-
+	CachedLastUsedInputCmd = CachedLastProducedInputCmd;
 	CachedLastSyncState = *OutSync;
+	LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();;
 	CachedLastAuxState = *OutAux;
-	bHasValidCachedState = true;
+
 }
 
 void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput)
@@ -546,7 +536,6 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 	}
 
 	CachedLastUsedInputCmd = SimInput.InputCmd;
-	bHasValidCachedUsedInput = true;
 
 	if (bSupportsKinematicBasedMovement)
 	{ 
@@ -638,28 +627,25 @@ bool UMoverComponent::IsModifierActiveOrQueued(const FMovementModifierHandle& Mo
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMovementModifierHandle& ModifierHandle) const
 {
-	if (bHasValidCachedState)
+	// Check active modifiers for modifier handle
+	for (auto ActiveModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
 	{
-		// Check active modifiers for modifier handle
-		for (auto ActiveModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
-		{
-			const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
+		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 
-			if (ModifierHandle == ActiveModifierFromSyncState->GetHandle())
-			{
-				return ActiveModifierFromSyncState.Get();
-			}
+		if (ModifierHandle == ActiveModifierFromSyncState->GetHandle())
+		{
+			return ActiveModifierFromSyncState.Get();
 		}
+	}
 
-		// Check queued modifiers for modifier handle
-		for (auto QueuedModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	// Check queued modifiers for modifier handle
+	for (auto QueuedModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
+
+		if (ModifierHandle == QueuedModifierFromSyncState->GetHandle())
 		{
-			const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
-
-			if (ModifierHandle == QueuedModifierFromSyncState->GetHandle())
-			{
-				return QueuedModifierFromSyncState.Get();
-			}
+			return QueuedModifierFromSyncState.Get();
 		}
 	}
 	
@@ -668,28 +654,25 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMoveme
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const UScriptStruct* DataStructType) const
 {
-	if (bHasValidCachedState)
+	// Check active modifiers for modifier handle
+	for (auto ActiveModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
 	{
-		// Check active modifiers for modifier handle
-		for (auto ActiveModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ActiveModifierFromSyncStateIt; ++ActiveModifierFromSyncStateIt)
-		{
-			const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
+		const TSharedPtr<FMovementModifierBase> ActiveModifierFromSyncState = *ActiveModifierFromSyncStateIt;
 
-			if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
-			{
-				return ActiveModifierFromSyncState.Get();
-			}
+		if (DataStructType == ActiveModifierFromSyncState->GetScriptStruct())
+		{
+			return ActiveModifierFromSyncState.Get();
 		}
+	}
 
-		// Check queued modifiers for modifier handle
-		for (auto QueuedModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	// Check queued modifiers for modifier handle
+	for (auto QueuedModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetQueuedModifiersIterator(); QueuedModifierFromSyncStateIt; ++QueuedModifierFromSyncStateIt)
+	{
+		const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
+
+		if (DataStructType == QueuedModifierFromSyncState->GetScriptStruct())
 		{
-			const TSharedPtr<FMovementModifierBase> QueuedModifierFromSyncState = *QueuedModifierFromSyncStateIt;
-
-			if (DataStructType == QueuedModifierFromSyncState->GetScriptStruct())
-			{
-				return QueuedModifierFromSyncState.Get();
-			}
+			return QueuedModifierFromSyncState.Get();
 		}
 	}
 	
@@ -713,36 +696,33 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 		}
 	}
 	
-	if (bHasValidCachedState)
+	// Search Movement Modes
+	if (const UBaseMovementMode* ActiveMovementMode = GetMovementMode())
 	{
-		// Search Movement Modes
-		if (const UBaseMovementMode* ActiveMovementMode = GetMovementMode())
+		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
 		{
-			if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
+			return true;
+		}
+	}
+		
+	// Search Movement Modifiers
+	for (auto ModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
+	{
+		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
+		{
+			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
 			{
 				return true;
 			}
 		}
+	}
 		
-		// Search Movement Modifiers
-		for (auto ModifierFromSyncStateIt = CachedLastSyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
+	// Search Layered Moves
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove :  CachedLastSyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
 		{
-			if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
-			{
-				if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
-				{
-					return true;
-				}
-			}
-		}
-		
-		// Search Layered Moves
-		for (const TSharedPtr<FLayeredMoveBase>& LayeredMove :  CachedLastSyncState.LayeredMoves.GetActiveMoves())
-		{
-			if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
-			{
-				return true;
-			}
+			return true;
 		}
 	}
 	
@@ -775,10 +755,10 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 	// TODO: This is distasteful duplication -- consider moving to a util function
 	// Copy these as the last official state, so they can be queried by other systems outside of the NP simulation
 	CachedLastSyncState = *SyncState;
+	LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	CachedLastAuxState = *AuxState;
 	CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
-	bHasValidCachedState = true;
 
 	if (FMoverDefaultSyncState* MoverState = CachedLastSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 	{
@@ -847,6 +827,35 @@ bool UMoverComponent::InitMoverSimulation()
 	}
 
 	return bHasMatchingStartingState;
+}
+
+void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const
+{
+	OutInputCmd = FMoverInputCmdContext();
+	// TODO: here is where we'd add persistent input cmd struct types once they're supported
+
+	OutSyncState = FMoverSyncState();
+
+	// Add all initial persistent sync state types
+	for (const FMoverDataPersistence& PersistentSyncEntry : PersistentSyncStateDataTypes)
+	{
+		OutSyncState.SyncStateCollection.FindOrAddDataByType(PersistentSyncEntry.RequiredType);
+	}
+
+	// Mirror the scene component transform if we have one, otherwise it will be left at origin
+	FMoverDefaultSyncState* MoverState = OutSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	if (MoverState && UpdatedComponent)
+	{
+		MoverState->SetTransforms_WorldSpace(
+			UpdatedComponent->GetComponentLocation(),
+			UpdatedComponent->GetComponentRotation(),
+			FVector::ZeroVector);	// no initial velocity
+	}
+
+	OutSyncState.MovementMode = StartingMovementMode;
+	
+	OutAuxState = FMoverAuxStateContext();
+
 }
 
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
@@ -1537,12 +1546,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_FindActiveLayeredMove)
 
 const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScriptStruct* LayeredMoveStructType) const
 {
-	if (bHasValidCachedState)
-	{
-		return CachedLastSyncState.LayeredMoves.FindActiveMove(LayeredMoveStructType);
-	}
-
-	return nullptr;
+	return CachedLastSyncState.LayeredMoves.FindActiveMove(LayeredMoveStructType);
 }
 
 void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
@@ -1766,12 +1770,9 @@ void UMoverComponent::SetPrimaryVisualComponent(USceneComponent* SceneComponent)
 
 FVector UMoverComponent::GetVelocity() const
 { 
-	if (bHasValidCachedState)
+	if (LastMoverDefaultSyncState)
 	{
-		if (const FMoverDefaultSyncState* SyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-		{
-			return SyncState->GetVelocity_WorldSpace();
-		}
+		return LastMoverDefaultSyncState->GetVelocity_WorldSpace();
 	}
 
 	return FVector::ZeroVector;
@@ -1780,12 +1781,9 @@ FVector UMoverComponent::GetVelocity() const
 
 FVector UMoverComponent::GetMovementIntent() const
 { 
-	if (bHasValidCachedState)
+	if (LastMoverDefaultSyncState)
 	{
-		if (const FMoverDefaultSyncState* SyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-		{
-			return SyncState->GetIntent_WorldSpace();
-		}
+		return LastMoverDefaultSyncState->GetIntent_WorldSpace();
 	}
 
 	return FVector::ZeroVector; 
@@ -1795,26 +1793,20 @@ FVector UMoverComponent::GetMovementIntent() const
 FRotator UMoverComponent::GetTargetOrientation() const
 {
 	// Prefer the input's intended orientation, but if it can't be determined, assume it matches the actual orientation
-	if (bHasValidCachedUsedInput)
+	const FMoverInputCmdContext& LastInputCmd = GetLastInputCmd();
+	if (const FCharacterDefaultInputs* MoverInputs = LastInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
 	{
-		const FMoverInputCmdContext& LastInputCmd = GetLastInputCmd();
-		if (const FCharacterDefaultInputs* MoverInputs = LastInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
-		{
-			const FVector TargetOrientationDir = MoverInputs->GetOrientationIntentDir_WorldSpace();
+		const FVector TargetOrientationDir = MoverInputs->GetOrientationIntentDir_WorldSpace();
 
-			if (!TargetOrientationDir.IsNearlyZero())
-			{
-				return TargetOrientationDir.ToOrientationRotator();
-			}
+		if (!TargetOrientationDir.IsNearlyZero())
+		{
+			return TargetOrientationDir.ToOrientationRotator();
 		}
 	}
 	
-	if (bHasValidCachedState)
+	if (LastMoverDefaultSyncState)
 	{
-		if (const FMoverDefaultSyncState* SyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-		{
-			return SyncState->GetOrientation_WorldSpace();
-		}
+		return LastMoverDefaultSyncState->GetOrientation_WorldSpace();
 	}
 
 	return GetOwner() ? GetOwner()->GetActorRotation() : FRotator::ZeroRotator;
@@ -2013,12 +2005,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 FName UMoverComponent::GetMovementModeName() const
 { 
-	if (bHasValidCachedState)
-	{
-		return CachedLastSyncState.MovementMode;
-	}
-
-	return NAME_None;
+	return CachedLastSyncState.MovementMode;
 }
 
 const UBaseMovementMode* UMoverComponent::GetMovementMode() const
@@ -2028,12 +2015,9 @@ const UBaseMovementMode* UMoverComponent::GetMovementMode() const
 
 UPrimitiveComponent* UMoverComponent::GetMovementBase() const
 {
-	if (bHasValidCachedState)
+	if (LastMoverDefaultSyncState)
 	{
-		if (const FMoverDefaultSyncState* SyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-		{
-			return SyncState->GetMovementBase();
-		}
+		return LastMoverDefaultSyncState->GetMovementBase();
 	}
 
 	return nullptr;
@@ -2041,30 +2025,21 @@ UPrimitiveComponent* UMoverComponent::GetMovementBase() const
 
 FName UMoverComponent::GetMovementBaseBoneName() const
 {
-	if (bHasValidCachedState)
+	if (LastMoverDefaultSyncState)
 	{
-		if (const FMoverDefaultSyncState* SyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
-		{
-			return SyncState->GetMovementBaseBoneName();
-		}
+		return LastMoverDefaultSyncState->GetMovementBaseBoneName();
 	}
 
 	return NAME_None;
 }
 
-
 bool UMoverComponent::HasValidCachedState() const
 {
-	return bHasValidCachedState;
+	return true;
 }
 
 const FMoverSyncState& UMoverComponent::GetSyncState() const
 {
-	if (!bHasValidCachedState)
-	{
-		UE_LOG(LogMover, Warning, TEXT("Attempting direct access to the last-cached sync state before one has been set. Results will be unreliable. Use the HasValidCachedState function to check if CachedLastSyncState is valid or not. (%s)"), *GetNameSafe(GetOwner()));
-	}
-
 	return CachedLastSyncState;
 }
 
@@ -2091,16 +2066,11 @@ UMoverBlackboard* UMoverComponent::GetSimBlackboard_Mutable() const
 
 bool UMoverComponent::HasValidCachedInputCmd() const
 {
-	return bHasValidCachedUsedInput;
+	return true;
 }
 
 const FMoverInputCmdContext& UMoverComponent::GetLastInputCmd() const
 {
-	if (!bHasValidCachedUsedInput)
-	{
-		UE_LOG(LogMover, Warning, TEXT("Attempting direct access to the last-cached used input cmd before one has been set. Results will be unreliable. Use the HasValidCachedInputCmd function to check if CachedLastUsedInputCmd is valid or not. (%s)"), *GetNameSafe(GetOwner()));
-	}
-
 	return CachedLastUsedInputCmd;
 }
 
@@ -2178,15 +2148,12 @@ UBaseMovementMode* UMoverComponent::FindMode_Mutable(TSubclassOf<UBaseMovementMo
 
 UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovementMode> ModeType, bool bRequireExactClass) const
 {
-	if (bHasValidCachedState)
+	if (const TObjectPtr<UBaseMovementMode>* CurrentMode = MovementModes.Find(CachedLastSyncState.MovementMode))
 	{
-		if (const TObjectPtr<UBaseMovementMode>* CurrentMode = MovementModes.Find(CachedLastSyncState.MovementMode))
+		if ((!bRequireExactClass && CurrentMode->IsA(ModeType)) ||
+			CurrentMode->GetClass() == ModeType)
 		{
-			if ((!bRequireExactClass && CurrentMode->IsA(ModeType)) ||
-				CurrentMode->GetClass() == ModeType)
-			{
-				return CurrentMode->Get();
-			}
+			return CurrentMode->Get();
 		}
 	}
 
@@ -2198,10 +2165,9 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	CachedLastSimTickTimeStep = TimeStep;
 
 	CachedLastUsedInputCmd = OutputData.LastUsedInputCmd;
-	bHasValidCachedUsedInput = true;
 
 	CachedLastSyncState = OutputData.SyncState;
-	bHasValidCachedState = true;
+	LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.

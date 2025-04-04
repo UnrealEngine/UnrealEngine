@@ -143,32 +143,26 @@ void FGameplayDebuggerCategory_Mover::CollectData(APlayerController* OwnerPC, AA
 			DataPack.ActiveTransitions.Add(FString::Printf(TEXT("%s (global)"), (Transition ? *Transition->GetClass()->GetName() : TEXT("null"))));
 		}
 		
-		if (MyMoverComponent->HasValidCachedState())
+		const FMoverSyncState& SyncState = MyMoverComponent->GetSyncState();
+
+		for (const TSharedPtr<FLayeredMoveBase>& ActiveMove : SyncState.LayeredMoves.GetActiveMoves())
 		{
-			const FMoverSyncState& SyncState = MyMoverComponent->GetSyncState();
-
-			for (const TSharedPtr<FLayeredMoveBase>& ActiveMove : SyncState.LayeredMoves.GetActiveMoves())
-			{
-				DataPack.ActiveLayeredMoves.Add(ActiveMove->ToSimpleString());
-			}
-
-			for (auto it = SyncState.MovementModifiers.GetActiveModifiersIterator(); it; ++it)
-			{
-				DataPack.ActiveModifiers.Add(*it->Get()->ToSimpleString());
-			}
+			DataPack.ActiveLayeredMoves.Add(ActiveMove->ToSimpleString());
 		}
 
-		if (MyMoverComponent->HasValidCachedInputCmd())
+		for (auto It = SyncState.MovementModifiers.GetActiveModifiersIterator(); It; ++It)
 		{
-			const FMoverInputCmdContext& LastInputCmd = MyMoverComponent->GetLastInputCmd();
+			DataPack.ActiveModifiers.Add(*It->Get()->ToSimpleString());
+		}
 
-			if (const FCharacterDefaultInputs* DefaultInputs = LastInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
-			{
-				DataPack.MoveInputType = (int8)DefaultInputs->GetMoveInputType();
-				DataPack.MoveInput = DefaultInputs->GetMoveInput_WorldSpace();
-				DataPack.OrientIntentDir = DefaultInputs->GetOrientationIntentDir_WorldSpace();
-				DataPack.SuggestedModeName = DefaultInputs->SuggestedMovementMode.ToString();
-			}
+		const FMoverInputCmdContext& LastInputCmd = MyMoverComponent->GetLastInputCmd();
+
+		if (const FCharacterDefaultInputs* DefaultInputs = LastInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>())
+		{
+			DataPack.MoveInputType = (int8)DefaultInputs->GetMoveInputType();
+			DataPack.MoveInput = DefaultInputs->GetMoveInput_WorldSpace();
+			DataPack.OrientIntentDir = DefaultInputs->GetOrientationIntentDir_WorldSpace();
+			DataPack.SuggestedModeName = DefaultInputs->SuggestedMovementMode.ToString();
 		}
 
 	}
@@ -287,7 +281,7 @@ void FGameplayDebuggerCategory_Mover::DrawInWorldInfo(AActor& DebugActor, FGamep
 		}
 
 		// Draw overlaid arrows showing target orientation and actual
-		if (MoverComp && MoverComp->HasValidCachedState())
+		if (MoverComp)
 		{
 			const FMoverSyncState& LastState = MoverComp->GetSyncState();
 			const FMoverDefaultSyncState* MoverState = LastState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();

@@ -64,7 +64,7 @@ void UMoverDebugComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (bIsTrackingHistory)
 	{
 		UMoverComponent* MoverComp = GetOwner()->FindComponentByClass<UMoverComponent>();
-		if (MoverComp && MoverComp->HasValidCachedState())
+		if (MoverComp && MoverComp->CachedLastSimTickTimeStep.ServerFrame > 0)
 		{
 			UpdateHistoryTrackingForFrame(MoverComp->CachedLastSimTickTimeStep, &MoverComp->CachedLastSyncState, &MoverComp->CachedLastAuxState);
 		}
