@@ -122,13 +122,14 @@ private:
 	/** Send this into the given state. Update any state-dependent variables. */
 	void SendToState(EConnectStatus TargetStatus);
 	void LogInvalidMessage(const TCHAR* MessageTypeName);
+	void UpdateSocketSendDiagnostics(UE::CompactBinaryTCP::EConnectionStatus Status);
 	/** Send packages assigned from the server into the request state. */
 	void AssignPackages(FAssignPackagesMessage& Message);
 	/** Tick the registered collectors, or the single given collector if non-null. */
 	void TickCollectors(FTickStackData& StackData, bool bFlush, IMPCollector* SingleCollector = nullptr);
 	/** Helper for ReportDemote/ReportPromote: Collect IMPCollectors and asynchronously add the message to pending. */
 	void ReportPackageMessage(FName PackageName, TUniquePtr<FPackageRemoteResult>&& ResultOwner);
-	
+
 	void HandleAbortPackagesMessage(FMPCollectorClientMessageContext& Context, bool bReadSuccessful,
 		FAbortPackagesMessage&& Message);
 	void HandleRetractionMessage(FMPCollectorClientMessageContext& Context, bool bReadSuccessful,
@@ -170,6 +171,8 @@ private:
 	FSocket* ServerSocket = nullptr;
 	double ConnectStartTimeSeconds = 0.;
 	double NextTickCollectorsTimeSeconds = 0.;
+	double LastTimeOfCompleteSocketStatusSeconds = 0.;
+	double LastTimeOfWarningOfSocketStatusSeconds = 0.;
 	EConnectStatus ConnectStatus = EConnectStatus::Uninitialized;
 	ECookMode::Type DirectorCookMode = ECookMode::CookByTheBook;
 	bool bHasRunFinished = false;

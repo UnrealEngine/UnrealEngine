@@ -462,6 +462,7 @@ void FCookWorkerClient::CreateServerSocket(const FDirectorConnectionInfo& Connec
 	FWorkerConnectMessage ConnectMessage;
 	ConnectMessage.RemoteIndex = ConnectInfo.RemoteIndex;
 	EConnectionStatus Status = TryWritePacket(ServerSocket, SendBuffer, MarshalToCompactBinaryTCP(ConnectMessage));
+	UpdateSocketSendDiagnostics(Status);
 	if (Status == EConnectionStatus::Incomplete)
 	{
 		SendToState(EConnectStatus::PollWriteConnectMessage);
@@ -483,6 +484,7 @@ void FCookWorkerClient::PollWriteConnectMessage()
 	using namespace CompactBinaryTCP;
 
 	EConnectionStatus Status = TryFlushBuffer(ServerSocket, SendBuffer);
+	UpdateSocketSendDiagnostics(Status);
 	if (Status == EConnectionStatus::Incomplete)
 	{
 		if (FPlatformTime::Seconds() - ConnectStartTimeSeconds > CookWorkerClient::WaitForConnectReplyTimeout &&
@@ -510,6 +512,7 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	using namespace UE::CompactBinaryTCP;
 	TArray<FMarshalledMessage> Messages;
 	EConnectionStatus SocketStatus = TryReadPacket(ServerSocket, ReceiveBuffer, Messages);
+	UpdateSocketSendDiagnostics(SocketStatus);
 	if (SocketStatus != EConnectionStatus::Okay && SocketStatus != EConnectionStatus::Incomplete)
 	{
 		UE_LOG(LogCook, Error, TEXT("CookWorker initialization failure: failed to read from socket."));
@@ -625,6 +628,7 @@ void FCookWorkerClient::LogConnected()
 void FCookWorkerClient::PumpSendMessages()
 {
 	UE::CompactBinaryTCP::EConnectionStatus Status = UE::CompactBinaryTCP::TryFlushBuffer(ServerSocket, SendBuffer);
+	UpdateSocketSendDiagnostics(Status);
 	if (Status == UE::CompactBinaryTCP::EConnectionStatus::Failed)
 	{
 		UE_LOG(LogCook, Error,
@@ -688,6 +692,7 @@ void FCookWorkerClient::PumpReceiveMessages()
 		}
 		Messages.Reset();
 		EConnectionStatus SocketStatus = TryReadPacket(ServerSocket, ReceiveBuffer, Messages);
+		UpdateSocketSendDiagnostics(SocketStatus);
 		if (SocketStatus != EConnectionStatus::Okay && SocketStatus != EConnectionStatus::Incomplete)
 		{
 			UE_LOG(LogCook, Error,
@@ -874,8 +879,9 @@ void FCookWorkerClient::PumpDisconnect(FTickStackData& StackData)
 
 void FCookWorkerClient::SendMessage(const IMPCollectorMessage& Message)
 {
-	UE::CompactBinaryTCP::TryWritePacket(ServerSocket, SendBuffer,
-		MarshalToCompactBinaryTCP(Message));
+	using namespace UE::CompactBinaryTCP;
+	EConnectionStatus Status = TryWritePacket(ServerSocket, SendBuffer, MarshalToCompactBinaryTCP(Message));
+	UpdateSocketSendDiagnostics(Status);
 }
 
 void FCookWorkerClient::SendToState(EConnectStatus TargetStatus)
@@ -897,6 +903,35 @@ void FCookWorkerClient::LogInvalidMessage(const TCHAR* MessageTypeName)
 	UE_LOG(LogCook, Error,
 		TEXT("CookWorkerClient received invalidly formatted message for type %s from CookDirector. Ignoring it."),
 		MessageTypeName);
+}
+
+void FCookWorkerClient::UpdateSocketSendDiagnostics(UE::CompactBinaryTCP::EConnectionStatus Status)
+{
+	using namespace UE::CompactBinaryTCP;
+	if (Status != EConnectionStatus::Incomplete)
+	{
+		LastTimeOfCompleteSocketStatusSeconds = 0.0;
+		LastTimeOfWarningOfSocketStatusSeconds = 0.0;
+		return;
+	}
+
+	if (LastTimeOfCompleteSocketStatusSeconds <= 0.0)
+	{
+		LastTimeOfCompleteSocketStatusSeconds = FPlatformTime::Seconds();
+		LastTimeOfWarningOfSocketStatusSeconds = LastTimeOfCompleteSocketStatusSeconds;
+	}
+	else
+	{
+		constexpr double WarningTimePeriod = 60.;
+		double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime - LastTimeOfWarningOfSocketStatusSeconds >= WarningTimePeriod)
+		{
+			UE_LOG(LogCook, Display,
+				TEXT("CookWorkerClient has been unable to send messages to the CookDirector for the past %.1f seconds. Continuing cooking locally and attempting to send..."),
+				(float)(CurrentTime - LastTimeOfCompleteSocketStatusSeconds));
+			LastTimeOfWarningOfSocketStatusSeconds = CurrentTime;
+		}
+	}
 }
 
 void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
@@ -1075,7 +1110,9 @@ void FCookWorkerClient::TickCollectors(FTickStackData& StackData, bool bFlush, I
 
 		if (!MarshalledMessages.IsEmpty())
 		{
-			UE::CompactBinaryTCP::TryWritePacket(ServerSocket, SendBuffer, MoveTemp(MarshalledMessages));
+			UE::CompactBinaryTCP::EConnectionStatus Status
+				= UE::CompactBinaryTCP::TryWritePacket(ServerSocket, SendBuffer, MoveTemp(MarshalledMessages));
+			UpdateSocketSendDiagnostics(Status);
 		}
 	}
 
