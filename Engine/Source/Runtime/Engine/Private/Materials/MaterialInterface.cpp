@@ -1802,7 +1802,8 @@ void UMaterialInterface::SortTextureStreamingData(bool bForceSort, bool bFinalSo
 		}
 
 		// Sort by name to be compatible with FindTextureStreamingDataIndexRange
-		TextureStreamingData.Sort([](const FMaterialTextureInfo& Lhs, const FMaterialTextureInfo& Rhs) 
+		// Use stable sort to preserve order and avoid non-determinism from multi-platform cooks.
+		TextureStreamingData.StableSort([](const FMaterialTextureInfo& Lhs, const FMaterialTextureInfo& Rhs) 
 		{ 
 			// Sort by register indices when the name are the same, as when initially added in the streaming data.
 			if (Lhs.TextureName == Rhs.TextureName)
