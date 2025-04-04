@@ -66,9 +66,10 @@ struct GAMEPLAYABILITIES_API FGameplayAttribute
 
 	FGameplayAttribute(FProperty *NewProperty);
 
+	/** Returns true if our Attribute has a valid resolved Field */
 	bool IsValid() const
 	{
-		return Attribute != nullptr && AttributeOwner != nullptr;
+		return Attribute.Get() != nullptr;
 	}
 
 	/** Set up from a FProperty inside a set */
