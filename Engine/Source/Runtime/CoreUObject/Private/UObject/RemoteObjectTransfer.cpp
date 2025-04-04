@@ -472,14 +472,10 @@ public:
 
 			UObject* UsedObject = StaticFindObjectFastInternal(UsedObjectId);
 			check(UsedObject);
-			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(UsedObject);
 
 			UObject* RootObject = FindCanonicalRootObjectForSerialization(UsedObject);
 			check(RootObject);
 			FRemoteServerId RootOwnerServerId = Handle::GetOwnerServerId(RootObject);
-
-			// todo: what to do if the Owner and the Root owner differ?
-			ensure(RootOwnerServerId == OwnerServerId);
 
 			if (RootOwnerServerId != GetGlobalServerId())
 			{
