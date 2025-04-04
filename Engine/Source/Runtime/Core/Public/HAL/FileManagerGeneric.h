@@ -346,14 +346,16 @@ protected:
 	**/
 	CORE_API virtual bool WriteLowLevel(const uint8* Src, int64 CountToWrite);
 
-	/** 
+	UE_DEPRECATED(5.6, "Pass in LastError from FPlatformMisc::GetLastError")
+	CORE_API void LogWriteError(const TCHAR* Message);
+	/**
 	 * Logs I/O error
 	 * It is important to not call any platform API functions after the error occurred and before 
 	 * calling this functions as the system error code may get reset and will not be properly
 	 * logged in this message.
 	 * @param Message Brief description of what went wrong
 	 */
-	CORE_API void LogWriteError(const TCHAR* Message);
+	CORE_API void LogWriteError(const TCHAR* Message, uint32 LastError);
 
 	/** Returns true if the archive should suppress logging in case of error */
 	bool IsSilent() const
