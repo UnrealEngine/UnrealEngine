@@ -27,6 +27,8 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "EvaluationVM/EvaluationProgram.h"
+#include "Animation/BuiltInAttributeTypes.h"
+#include "Animation/AnimRootMotionProvider.h"
 #include "Algo/ForEach.h"
 #include "Algo/MaxElement.h"
 #include "Systems/MovieScenePropertyInstantiator.h"
@@ -279,7 +281,7 @@ namespace UE::MovieScene
 						}
 						else
 						{
-							Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(MixerEntry->PoseWeight));
+							Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(MixerEntry->PoseWeight));
 						}
 					}
 				}
@@ -291,7 +293,7 @@ namespace UE::MovieScene
 					// For now we always blend weighted averages with the next pose with a weight of 1.
 					//    Ultimately this should be controlled by its own weight within an anim mixer layer track.
 					constexpr float WeightedAverageBlendWeight = 1.f;
-					Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesTask::Make(WeightedAverageBlendWeight));
+					Mixer->EvaluationProgram->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(WeightedAverageBlendWeight));
 				}
 			}
 
@@ -303,6 +305,110 @@ namespace UE::MovieScene
 		}
 	};
 }
+
+FAnimNextBlendTwoKeyframesPreserveRootMotionTask FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(float InterpolationAlpha)
+{
+	FAnimNextBlendTwoKeyframesPreserveRootMotionTask Task;
+	Task.InterpolationAlpha = InterpolationAlpha;
+	return Task;
+}
+
+void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+	using namespace UE::MovieScene;
+
+	const UE::Anim::FAttributeId RootMotionDeltaAttributeId(UE::Anim::IAnimRootMotionProvider::AttributeName, FCompactPoseBoneIndex(0));
+
+	const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+
+	TOptional<FTransform> OverrideRootTransform;
+	TOptional<float>      OverrideRootWeight;
+	TOptional<FTransform> OverrideRootDeltaTransform;
+
+	// This task is used to perform a two way blend between 2 poses without blending root motion attributes
+	//    if they do not exist in either pose. By default these attributes would blend with the identity matrix
+	//    in a way that would cause undesirable effects when blending sequencer's pose with the incoming pose
+	//    from the upstream graph.
+
+	//        [ Sequencer pose A           ]  [ Sequencer poseB            ]
+	//        |    + RootMotionTransform   |  |                            |
+	//        [____________________________]  [____________________________]
+	//                                 \           /
+	//                                  \  Blend  /
+	//                                   \       /
+	//                                    \     /
+	//                                     \   /
+	//                                      \ /
+	//                       [ Final Sequencer Pose       ]           [ Upstream pose (locomotion) ]
+	//                       |  + RootMotionTransform     |           |    + RootMotionDelta       |
+	//                       [____________________________]           [____________________________]
+	//                                                    \           /
+	//                                                     \  Blend  /
+	//                                                      \       /
+	//                                                       \     /
+	//                                                        \   /
+	//                                                         \ /
+	//                                           [ Final Pose               ]
+	//                                           |    + RootMotionTransform |
+	//                                           |    + RootMotionDelta     |
+	//                                           [__________________________]
+	// From this final pose, FAnimNextStoreRootTransformTask is able to accurately read both Sequencer's desired world space
+	//    root transform, its desired weight, and the incoming desired root motion delta from locomotion. It can then blend
+	//    all these things together to form the final root motion delta which can be consumed by external systems like Mover
+
+	{
+		const TUniquePtr<FKeyframeState>* KeyframeA = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
+		const TUniquePtr<FKeyframeState>* KeyframeB = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 1);
+		if (KeyframeA && KeyframeB)
+		{
+			UE::Anim::FStackAttributeContainer& AttributesA = (*KeyframeA)->Attributes;
+			UE::Anim::FStackAttributeContainer& AttributesB = (*KeyframeB)->Attributes;
+
+			const FTransformAnimationAttribute* RootMotionTransformA = AttributesA.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+			const FTransformAnimationAttribute* RootMotionDeltaA     = AttributesA.Find<FTransformAnimationAttribute>(RootMotionDeltaAttributeId);
+
+			const FTransformAnimationAttribute* RootMotionTransformB = AttributesB.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+			const FTransformAnimationAttribute* RootMotionDeltaB     = AttributesB.Find<FTransformAnimationAttribute>(RootMotionDeltaAttributeId);
+
+			if (!RootMotionDeltaA && RootMotionDeltaB)
+			{
+				// Preserve root motion *delta* from B if it's not in A (ie, don't blend it with identity!)
+				OverrideRootDeltaTransform = RootMotionDeltaB->Value;
+			}
+
+			if (RootMotionTransformA && !RootMotionTransformB)
+			{
+				// Preserve root motion transform from A if it's not in B (ie, don't blend it with identity!)
+				OverrideRootTransform = RootMotionTransformA->Value;
+			}
+		}
+	}
+
+	// Do the actual blend
+	FAnimNextBlendTwoKeyframesTask::Execute(VM);
+
+	if (OverrideRootTransform || OverrideRootDeltaTransform)
+	{
+		TUniquePtr<FKeyframeState> Keyframe;
+		if (VM.PopValue(KEYFRAME_STACK_NAME, Keyframe) && Keyframe)
+		{
+			if (OverrideRootTransform)
+			{
+				Keyframe->Attributes.FindOrAdd<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId)->Value
+					= OverrideRootTransform.GetValue();
+			}
+			if (OverrideRootDeltaTransform)
+			{
+				Keyframe->Attributes.FindOrAdd<FTransformAnimationAttribute>(RootMotionDeltaAttributeId)->Value
+					= OverrideRootDeltaTransform.GetValue();
+			}
+
+			VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
+		}
+	}
+}
+
 
 FMovieSceneAccumulateAbsoluteBlendTask FMovieSceneAccumulateAbsoluteBlendTask::Make(float ScaleFactor)
 {

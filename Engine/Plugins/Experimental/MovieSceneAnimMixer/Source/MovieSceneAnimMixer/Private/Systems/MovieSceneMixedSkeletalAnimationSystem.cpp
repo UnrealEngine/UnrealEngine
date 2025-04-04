@@ -461,17 +461,11 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::AnimNext::FEvaluati
 		// Trajectory is currently held as an attribute
 		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes | EEvaluationFlags::Trajectory))
 		{
-			// If the sequence has root motion enabled, allow sampling of a root motion delta into the custom attribute container of the outgoing pose
-			if (AnimSequencePtr->HasRootMotion())
-			{
-				// TODO: We should cache the provider in the VM
-				// We have to grab two locks to get it and it won't change during graph evaluation
-				if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
-				{
-					RootMotionProvider->SampleRootMotion(ExtractionContext.DeltaTimeRecord, *AnimSequencePtr, ExtractionContext.bLooping, Keyframe.Attributes);
-					// TODO: Do I need to override this too?
-				}
-			}
+			// We intentionally do not use IAnimRootMotionProvider here to sample root motion:
+			//     We don't want to emit and blend RootMotionDelta attributes for every pose in the mixer,
+			//     we want to blend absolute RootMotionTransform attributes, and emit the final RootMotionDelta
+			//     attribute once, after all blending has been performed. This allows us to blend seamlessly with
+			//     world-space transforms from gamplay
 
 			// If we haven't already grabbed the root transform, grab it here in case we're not doing the full bone sample
 			if (!RootBoneTransform.IsSet())

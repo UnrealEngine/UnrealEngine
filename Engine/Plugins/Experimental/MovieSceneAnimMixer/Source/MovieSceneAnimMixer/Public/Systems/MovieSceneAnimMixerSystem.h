@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "AnimSequencerInstanceProxy.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
 struct FAnimNextEvaluationTask;
@@ -116,6 +117,21 @@ struct FMovieSceneAccumulateAbsoluteBlendTask : public FAnimNextEvaluationTask
 	UPROPERTY()
 	float ScaleFactor = 0.0f;
 };
+
+USTRUCT()
+struct FAnimNextBlendTwoKeyframesPreserveRootMotionTask : public FAnimNextBlendTwoKeyframesTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendTwoKeyframesPreserveRootMotionTask)
+
+	static FAnimNextBlendTwoKeyframesPreserveRootMotionTask Make(float InterpolationAlpha);
+
+	// Task entry point
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+};
+
+
 
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.
 // Constructs a hierarchical 'mixer' per bound object per target. 

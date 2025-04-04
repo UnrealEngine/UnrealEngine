@@ -31,10 +31,6 @@ FAutoConsoleVariable CVarDisableRootMotionAttrContributions(
 static const FName RootMotionAttributeName = "RootMotionDelta";
 static const UE::Anim::FAttributeId RootMotionAttributeId = { RootMotionAttributeName, FCompactPoseBoneIndex(0) };
 
-
-static const FName RootTransformAttributeName = "RootTransform";
-static const UE::Anim::FAttributeId RootTransformAttributeId = { RootTransformAttributeName, FCompactPoseBoneIndex(0) };
-
 FLayeredMove_RootMotionAttribute::FLayeredMove_RootMotionAttribute()
 {
 	DurationMs = -1.f;
@@ -52,8 +48,6 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 
 	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
 
-	bool bDidAttrHaveRootTransform = false;
-	FTransform RootTransform;
 	bool bDidAttrHaveRootMotion = false;
 	FTransform LocalRootMotion;
 	bool bHasValidWarpingContext = false;
@@ -72,12 +66,7 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		if (Mesh)
 		{
 			// TODO: support options for different interpretations, such as velocity
-			if (const FTransformAnimationAttribute* RootTransformAttribute = Mesh->GetCustomAttributes().Find<FTransformAnimationAttribute>(RootTransformAttributeId))
-			{
-				RootTransform = RootTransformAttribute->Value;
-				bDidAttrHaveRootTransform = true;
-			}
-			else if (const FTransformAnimationAttribute* RootMotionAttribute = Mesh->GetCustomAttributes().Find<FTransformAnimationAttribute>(RootMotionAttributeId))
+			if (const FTransformAnimationAttribute* RootMotionAttribute = Mesh->GetCustomAttributes().Find<FTransformAnimationAttribute>(RootMotionAttributeId))
 			{
 				// NOTE this will only work for ticking modes that tick in time with the world tick, because it relies on the Mesh ticking at the same rate as the movement simulation. 
 				// For fixed-tick modes, the attribute would be better as an accumulator for the movement sim to consume, along with a time accumulation attribute.
@@ -130,22 +119,7 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		WarpingContext			= WarpingContextForResim;
 	}
 
-	if (bDidAttrHaveRootTransform)
-	{
-		const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-
-		const FTransform SimActorTransform = FTransform(SyncState->GetOrientation_WorldSpace().Quaternion(), SyncState->GetLocation_WorldSpace());
-
-		OutProposedMove = FProposedMove();
-		OutProposedMove.MixMode = EMoveMixMode::OverrideAll;
-
-		// Convert the transform into linear and angular velocities
-		OutProposedMove.LinearVelocity  = (RootTransform.GetTranslation() - SimActorTransform.GetTranslation()) / DeltaSeconds;
-		OutProposedMove.AngularVelocity = ((RootTransform.GetRotation()-SimActorTransform.GetRotation()) / DeltaSeconds).Rotator();
-
-		return true;
-	}
-	else if (bDidAttrHaveRootMotion)
+	if (bDidAttrHaveRootMotion)
 	{
 		const FMoverDefaultSyncState* SyncState = SimState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 		const FCharacterDefaultInputs* InputCmd = SimState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();

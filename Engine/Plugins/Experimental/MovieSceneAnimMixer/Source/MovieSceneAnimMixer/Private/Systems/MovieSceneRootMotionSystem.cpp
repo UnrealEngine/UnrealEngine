@@ -34,6 +34,7 @@
 #include "EntitySystem/Interrogation/MovieSceneInterrogatedPropertyInstantiator.h"
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "Misc/ScopeRWLock.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -306,8 +307,6 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 		}
 	}
 
-	bool bRemoveRootMotionAttributes = true;
-
 	const int32 RootBoneIndex = (*Keyframe)->Pose.GetRefPose().GetLODBoneIndexFromSkeletonBoneIndex(0);
 
 	switch (FinalDestination)
@@ -327,13 +326,8 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 		return;
 
 	case EMovieSceneRootMotionDestination::Component:
-		break;
-
 	case EMovieSceneRootMotionDestination::Actor:
-		break;
-
 	case EMovieSceneRootMotionDestination::Attribute:
-		bRemoveRootMotionAttributes = false;
 		break;
 	}
 
@@ -341,45 +335,61 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 	const FFloatAnimationAttribute* RootMotionWeight = (*Keyframe)->Attributes.Find<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
 	const float TransformWeight = RootMotionWeight ? RootMotionWeight->Value : 1.f;
 
-	if (TransformWeight < 1.f)
+
+	// If we have a root motion provider, convert our prospective root motion transform into a delta so that
+	//   pose history and locomotion react correctly. This code also supports blending into and out of gameplay
+	//   animation
+	if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
 	{
-		static const UE::Anim::FAttributeId RootMotionDeltaAttributeId(UE::Anim::IAnimRootMotionProvider::AttributeName , FCompactPoseBoneIndex(0));
-
-		FTransformAnimationAttribute* RootMotionDeltaAttribute = (*Keyframe)->Attributes.Find<FTransformAnimationAttribute>(RootMotionDeltaAttributeId);
-
-		// Undo the weight of the root motion
-		RootTransform *= ScalarRegister(1.f / TransformWeight);
-		RootTransform.NormalizeRotation();
-
 		FTransform RootMotionDelta;
-		if (RootMotionDeltaAttribute)
+		if (RootMotionProvider->ExtractRootMotion((*Keyframe)->Attributes, RootMotionDelta))
 		{
-			// Factor in the current root motion delta in order to support blending to/from gameplay-root-motion
-			RootMotionDelta = RootMotionDeltaAttribute->Value;
+			const FTransform ActorHeadingTransform = RootMotionData->ActorTransform;
 
 			TOptional<FQuat> InverseMeshToActorRotation = RootMotionData->GetInverseMeshToActorRotation();
 			if (InverseMeshToActorRotation.IsSet())
 			{
+				// Rotate the translation of the root motion delta to compensate for component rotation
 				RootMotionDelta.SetTranslation(InverseMeshToActorRotation.GetValue() * RootMotionDelta.GetTranslation());
 			}
-		}
 
-		FTransform ActualTransform = (FinalDestination == EMovieSceneRootMotionDestination::Component)
-			? RootMotionData->ComponentToWorldTransform.Inverse() + RootMotionDelta
-			: RootMotionData->ActorTransform + RootMotionDelta;
+			// Blend the root motion delta with Sequencer's desired delta based on its weight
+			const FTransform LocomotionDelta  = RootMotionDelta;
+			const FTransform DesiredRootDelta = RootTransform * ActorHeadingTransform.Inverse();
 
-		ActualTransform.NormalizeRotation();
-		ActualTransform.BlendWith(RootTransform, TransformWeight);
+			FTransform BlendResult(FMath::Lerp(RootMotionDelta.GetTranslation(), DesiredRootDelta.GetTranslation(), TransformWeight));
+			BlendResult.SetRotation(FQuat::Slerp(RootMotionDelta.GetRotation(), DesiredRootDelta.GetRotation(), TransformWeight));
 
-		RootTransform = ActualTransform;
+			// Assign the final result in component space
+			RootMotionDelta = BlendResult;
+			if (InverseMeshToActorRotation.IsSet())
+			{
+				// Unrotate the translation of the root motion delta to compensate for component rotation
+				RootMotionDelta.SetTranslation(InverseMeshToActorRotation->Inverse() * RootMotionDelta.GetTranslation());
+			}
 
-		if (RootMotionAttribute)
-		{
-			RootMotionAttribute->Value = RootTransform;
-		}
-		else if (!bRemoveRootMotionAttributes)
-		{
-			(*Keyframe)->Attributes.Add(AnimMixerComponents->RootTransformAttributeId, FTransformAnimationAttribute{ RootTransform });
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				static const TCHAR* LogName = TEXT("MovieSceneRootMotion");
+				USceneComponent* Component = RootMotionData->OriginalBoundObject.Get();
+
+				auto DrawMarker = [Component](const FTransform& Transform, const FColor& Color, auto&& Name)
+				{
+					FVector Dir(50.f, 0.f, 0.f);
+
+					UE_VLOG_CIRCLE(Component, LogName, Display, Transform.GetLocation(), FVector::UpVector, 10.f, Color, Name);
+					UE_VLOG_ARROW(Component, LogName, Display, Transform.GetLocation(), Transform.GetLocation() + Transform.GetRotation()*Dir, Color, TEXT(""));
+				};
+
+				DrawMarker(ActorHeadingTransform,                   FColorList::Black, TEXT("Actor"));
+				DrawMarker(RootTransform,                           FColorList::Blue,  TEXT("Sequencer"));
+				DrawMarker(LocomotionDelta * ActorHeadingTransform, FColorList::Red,   TEXT("Locomotion"));
+				DrawMarker(BlendResult     * ActorHeadingTransform, FColorList::Green, TEXT("Result"));
+			}
+#endif
+
+			RootMotionProvider->OverrideRootMotion(RootMotionDelta, (*Keyframe)->Attributes);
 		}
 	}
 
@@ -396,14 +406,6 @@ void FAnimNextStoreRootTransformTask::Execute(UE::AnimNext::FEvaluationVM& VM) c
 			}
 		};
 		FAnimNextModuleInstance::RunTaskOnGameThread(MoveTemp(ApplyRootMotion));
-	}
-
-
-	// We're done with these attributes now
-	if (bRemoveRootMotionAttributes)
-	{
-		(*Keyframe)->Attributes.Remove<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
-		(*Keyframe)->Attributes.Remove<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
 	}
 }
 
