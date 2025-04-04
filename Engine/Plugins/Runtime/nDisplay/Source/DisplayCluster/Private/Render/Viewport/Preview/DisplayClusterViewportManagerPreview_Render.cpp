@@ -171,18 +171,22 @@ bool FDisplayClusterViewportManagerPreview::InitializeClusterNodePreview(const E
 
 							check(ViewportPtr->GetContexts().IsValidIndex(ViewIt.ContextNum));
 
-							if (ViewIt.IsViewportContextCanBeRendered() && ViewFamily->RenderTarget)
+							// Always call CalcSceneView() because this function also starts VE and after that calls FDisplayClusterViewport::SetupSceneView() -> OCIO
+							// uvLC viewport is not rendered, but late OCIO is used in FDisplayClusterViewportProxy::ApplyOCIO_RenderThread()
+							FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(*ViewFamily, ViewIt.ContextNum);
+
+							// Remove the view that is not used for rendering.
+							if (View && (!ViewIt.IsViewportContextCanBeRendered() || ViewFamily->RenderTarget == nullptr))
 							{
-								// Calculate the player's view information.
-								if (FSceneView* View = ViewportPtr->ViewportPreview->CalcSceneView(*ViewFamily, ViewIt.ContextNum))
-								{
-									Views.Add(View);
-								}
+								ViewFamily->Views.Remove(View);
+
+								delete View;
+								View = nullptr;
 							}
-							else
+
+							if (View)
 							{
-								// This viewport is not rendered, but we need to calculate the math for it.
-								ViewportPtr->ViewportPreview->CalculateViewportContext(ViewIt.ContextNum);
+								Views.Add(View);
 							}
 						}
 

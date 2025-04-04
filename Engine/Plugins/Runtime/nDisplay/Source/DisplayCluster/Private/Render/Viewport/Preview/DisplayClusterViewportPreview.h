@@ -94,15 +94,6 @@ public:
 	*/
 	FSceneView* CalcSceneView(class FSceneViewFamilyContext& InOutViewFamily, uint32 ContextNum);
 
-	/**
-	* Calculate viewport math
-	*
-	* @param ContextNum - context index for rendering
-	*
-	* @return - true if viewport can be rendered
-	*/
-	bool CalculateViewportContext(uint32 ContextNum);
-
 	/** Returns true once if this type of log message can be displayed for the first time.*/
 	bool CanShowLogMsgOnce(const EDisplayClusterViewportPreviewShowLogMsgOnce& InLogState)
 	{

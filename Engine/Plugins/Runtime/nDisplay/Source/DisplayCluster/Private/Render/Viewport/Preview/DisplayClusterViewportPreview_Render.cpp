@@ -22,23 +22,6 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportPreview
 ////////////////////////////////////////////////////////////////////////////////////////
-bool FDisplayClusterViewportPreview::CalculateViewportContext(uint32 InContextNum)
-{
-	if (FDisplayClusterViewport* InViewport = GetViewportImpl())
-	{
-		FVector ViewLocation;
-		FVector StereoViewLocation;
-		FRotator ViewRotation;
-		FMatrix ProjectionMatrix;
-
-		return Configuration->IsSceneOpened()
-			&& CalculateStereoViewOffset(*InViewport, InContextNum, ViewRotation, ViewLocation, StereoViewLocation)
-			&& InViewport->GetProjectionMatrix(InContextNum, ProjectionMatrix);
-	}
-
-	return false;
-}
-
 FSceneView* FDisplayClusterViewportPreview::CalcSceneView(FSceneViewFamilyContext& InOutViewFamily, uint32 InContextNum)
 {
 	FDisplayClusterViewport* InViewport = GetViewportImpl();
