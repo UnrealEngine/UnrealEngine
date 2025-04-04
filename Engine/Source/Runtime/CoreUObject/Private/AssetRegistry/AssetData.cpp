@@ -12,6 +12,7 @@
 #include "HAL/PlatformMath.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/CompactBinary.h"
@@ -22,6 +23,8 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/PropertyPortFlags.h"
+#include "UObject/UObjectHash.h"
+#include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY(LogAssetData);
 
@@ -134,6 +137,55 @@ namespace UE::AssetRegistry::Private
 
 		Builder << Delimiter << ObjectName;
 	}
+
+	class FVersePathHelper
+	{
+	public:
+		FVersePathHelper() = default;
+		FVersePathHelper(const FVersePathHelper&) = delete;
+
+		FVersePathHelper& operator=(const FVersePathHelper&) = delete;
+
+		bool IsGeneratedBlueprintClass(const FTopLevelAssetPath& AssetClassPath)
+		{
+			// The Asset Registry already has a threadsafe list of blueprint generated classes internally,
+			// we'd like to expose that through the IAssetRegistryInterface so we can query it.
+			check(IsInGameThread());
+
+			const uint64 ExpectedVersionNumber = GetRegisteredNativeClassesVersionNumber();
+			if (!VersionNumber.IsSet() || VersionNumber.GetValue() != ExpectedVersionNumber)
+			{
+				VersionNumber = ExpectedVersionNumber;
+				GeneratedBlueprintClassPaths.Reset();
+
+				const UClass* BlueprintGeneratedClass = FindObject<UClass>(GetClassPathBlueprintGeneratedClass());
+				if (BlueprintGeneratedClass != nullptr)
+				{
+					TArray<UClass*> DerivedClasses;
+					GetDerivedClasses(BlueprintGeneratedClass, DerivedClasses, true);
+
+					GeneratedBlueprintClassPaths.Reserve(1 + DerivedClasses.Num());
+					if (!BlueprintGeneratedClass->HasAnyClassFlags(CLASS_Abstract))
+					{
+						GeneratedBlueprintClassPaths.Add(BlueprintGeneratedClass->GetClassPathName());
+					}
+					for (const UClass* DerivedClass : DerivedClasses)
+					{
+						if (!DerivedClass->HasAnyClassFlags(CLASS_Abstract))
+						{
+							GeneratedBlueprintClassPaths.Add(DerivedClass->GetClassPathName());
+						}
+					}
+				}
+			}
+
+			return GeneratedBlueprintClassPaths.Contains(AssetClassPath);
+		}
+
+	private:
+		TOptional<uint64> VersionNumber;
+		TSet<FTopLevelAssetPath> GeneratedBlueprintClassPaths;
+	} GVersePathHelper;
 }
 
 const FName GAssetBundleDataName("AssetBundleData");
@@ -463,7 +515,48 @@ bool FAssetData::IsTopLevelAsset(UObject* Object)
 
 UE::Core::FVersePath FAssetData::GetVersePath() const
 {
-	return FPackageName::GetVersePath(GetSoftObjectPath());
+	if (!IsValid() || !IsTopLevelAsset())
+	{
+		return {};
+	}
+
+	if (AssetClassPath == UVerseClass::StaticClass()->GetClassPathName())
+	{
+		FName PackageVersePath;
+		FName PackageRelativeVersePath;
+		if (GetTagValue(UVerseClass::PackageVersePathTagName, PackageVersePath) && GetTagValue(UVerseClass::PackageRelativeVersePathTagName, PackageRelativeVersePath))
+		{
+			FNameBuilder PackageVersePathBuilder;
+			PackageVersePath.ToString(PackageVersePathBuilder);
+
+			FNameBuilder PackageRelativeVersePathBuilder;
+			PackageRelativeVersePath.ToString(PackageRelativeVersePathBuilder);
+
+			UE::Core::FVersePath Result;
+			if (UE::Core::FVersePath::TryMake(Result, FPaths::Combine(PackageVersePathBuilder, PackageRelativeVersePathBuilder)))
+			{
+				return Result;
+			}
+		}
+
+		return {};
+	}
+
+	FName VerseAssetName = AssetName;
+
+	if (UE::AssetRegistry::Private::GVersePathHelper.IsGeneratedBlueprintClass(AssetClassPath))
+	{
+		FNameBuilder AssetNameBuilder(AssetName);
+		FStringView AssetNameView(AssetNameBuilder);
+		if (AssetNameView.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
+		{
+			AssetNameView.LeftChopInline(2);
+
+			VerseAssetName = FName(AssetNameView);
+		}
+	}
+
+	return FPackageName::GetVersePath(FTopLevelAssetPath(PackageName, VerseAssetName));
 }
 
 UClass* FAssetData::GetClass(EResolveClass ResolveClass) const

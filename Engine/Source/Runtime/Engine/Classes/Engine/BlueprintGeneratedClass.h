@@ -574,6 +574,7 @@ public:
 	// End IBlueprintPropertyGuidProvider interface
 
 	//~ UObject interface
+	ENGINE_API virtual UE::Core::FVersePath GetVersePath() const override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostInitProperties() override;

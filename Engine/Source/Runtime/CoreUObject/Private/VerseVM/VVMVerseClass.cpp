@@ -45,6 +45,9 @@ DEFINE_LOG_CATEGORY_STATIC(LogSolGeneratedClass, Log, All);
 bool CVar_UseAuthoredNameNonEditor = true;
 static FAutoConsoleVariableRef CVarUseAuthoredNameNonEditor(TEXT("Verse.UseAuthoredNameNonEditor"), CVar_UseAuthoredNameNonEditor, TEXT(""));
 
+const FName UVerseClass::NativeParentClassTagName("NativeParentClass");
+const FName UVerseClass::PackageVersePathTagName("PackageVersePath");
+const FName UVerseClass::PackageRelativeVersePathTagName("PackageRelativeVersePath");
 const FName UVerseClass::InitCDOFunctionName(TEXT("$InitCDO"));
 const FName UVerseClass::StructPaddingDummyName(TEXT("$StructPaddingDummy"));
 UVerseClass::FOnPropertyRemoved UVerseClass::OnPropertyRemoved;
@@ -328,13 +331,16 @@ void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 			NativeParentClassName = TEXT("None");
 		}
 
-		static const FName NAME_NativeParentClass = "NativeParentClass";
-		Context.AddTag(FAssetRegistryTag(NAME_NativeParentClass, MoveTemp(NativeParentClassName), FAssetRegistryTag::TT_Alphabetical));
+		Context.AddTag(FAssetRegistryTag(NativeParentClassTagName, MoveTemp(NativeParentClassName), FAssetRegistryTag::TT_Alphabetical));
+	}
+	// PackageVersePath
+	if (!MangledPackageVersePath.IsNone())
+	{
+		Context.AddTag(FAssetRegistryTag(PackageVersePathTagName, Verse::Names::Private::UnmangleCasedName(MangledPackageVersePath), FAssetRegistryTag::TT_Alphabetical));
 	}
 	// PackageRelativeVersePath
 	{
-		static const FName NAME_PackageRelativeVersePath = "PackageRelativeVersePath";
-		Context.AddTag(FAssetRegistryTag(NAME_PackageRelativeVersePath, PackageRelativeVersePath, FAssetRegistryTag::TT_Alphabetical));
+		Context.AddTag(FAssetRegistryTag(PackageRelativeVersePathTagName, PackageRelativeVersePath, FAssetRegistryTag::TT_Alphabetical));
 	}
 #endif
 }

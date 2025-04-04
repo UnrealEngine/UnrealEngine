@@ -3,6 +3,7 @@
 #include "Engine/BlueprintGeneratedClass.h"
 
 #include "Containers/RingBuffer.h"
+#include "Containers/VersePath.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "HAL/IConsoleManager.h"
 #include "EngineLogs.h"
@@ -2533,6 +2534,25 @@ ENGINE_API int32 IncrementUberGraphSerialNumber()
 	return ++GUberGraphSerialNumber;
 }
 #endif//VALIDATE_UBER_GRAPH_PERSISTENT_FRAME
+
+UE::Core::FVersePath UBlueprintGeneratedClass::GetVersePath() const
+{
+	FTopLevelAssetPath AssetPath(this);
+
+	FNameBuilder AssetNameBuilder;
+	AssetPath.GetAssetName().ToString(AssetNameBuilder);
+
+	FStringView AssetName = AssetNameBuilder.ToView();
+	if (AssetName.EndsWith(TEXT("_C"), ESearchCase::CaseSensitive))
+	{
+		// The asset digest declaration name is just the blueprint name.
+		AssetName.LeftChopInline(2);
+
+		AssetPath.TrySetPath(AssetPath.GetPackageName(), FName(AssetName));
+	}
+
+	return FPackageName::GetVersePath(AssetPath);
+}
 
 void UBlueprintGeneratedClass::Serialize(FArchive& Ar)
 {

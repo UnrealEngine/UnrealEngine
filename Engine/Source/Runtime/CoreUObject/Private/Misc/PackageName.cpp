@@ -2403,16 +2403,16 @@ FString FPackageName::GetLocalizedPackagePath(const FString& InSourcePackagePath
 	return (LocalizedPackageName.IsNone()) ? InSourcePackagePath : LocalizedPackageName.ToString();
 }
 
-UE::Core::FVersePath FPackageName::GetVersePath(const FSoftObjectPath& ObjectPath)
+UE::Core::FVersePath FPackageName::GetVersePath(const FTopLevelAssetPath& AssetPath)
 {
-	// We only handle vpaths at the level of the package and top level objects right now
-	if (ObjectPath.IsSubobject())
+	// Ignore empty paths, or paths that specify a package rather than an object within the package
+	if (!AssetPath.IsValid() || AssetPath.GetAssetName().IsNone())
 	{
 		return {};
 	}
 
 	TStringBuilder<128> PackageNameBuilder;
-	ObjectPath.GetLongPackageFName().ToString(PackageNameBuilder);
+	AssetPath.GetPackageName().ToString(PackageNameBuilder);
 	const FStringView PackageName = PackageNameBuilder.ToView();
 	
 	// If the mount point is invalid, we can't create a vpath from it
@@ -2437,13 +2437,28 @@ UE::Core::FVersePath FPackageName::GetVersePath(const FSoftObjectPath& ObjectPat
 		return {};
 	}
 
-	FString VerseModule = FPaths::Combine(PluginVersePath, PackageName.RightChop(MountPointName.Len() + 1));
+	FStringView RelativePath = PackageName.RightChop(MountPointName.Len() + 1);
 
-	// If this is not the package, append the name of the object
-	if (!ObjectPath.GetAssetFName().IsNone())
+	// Remove the leaf name
+	int32 IndexOfLastSlash = INDEX_NONE;
+	if (RelativePath.FindLastChar(TEXT('/'), IndexOfLastSlash))
 	{
-		VerseModule /= WriteToString<128>(ObjectPath.GetAssetFName());
+		if (!ensureMsgf(IndexOfLastSlash != RelativePath.Len() - 1, TEXT("Top level asset path '%s' missing leaf name."), *PackageNameBuilder))
+		{
+			return {};
+		}
+
+		RelativePath.LeftInline(IndexOfLastSlash);
 	}
+	if (!ensureMsgf(IndexOfLastSlash != INDEX_NONE, TEXT("Top level asset path '%s' should have at least two forward slashes."), *PackageNameBuilder))
+	{
+		return {};
+	}
+
+	TStringBuilder<128> AssetNameBuilder;
+	AssetPath.GetAssetName().ToString(AssetNameBuilder);
+
+	FString VerseModule = FPaths::Combine(PluginVersePath, RelativePath, AssetNameBuilder);
 
 	// Hack to reject names containing "$" - currently used for non-user facing vobject names in Verse, e.g. $SolarisSignatureFunctionOuter
 	if (VerseModule.Contains(TEXT("$")))
@@ -2452,19 +2467,21 @@ UE::Core::FVersePath FPackageName::GetVersePath(const FSoftObjectPath& ObjectPat
 	}
 
 	UE::Core::FVersePath Result;
+#if NO_LOGGING
+	UE::Core::FVersePath::TryMake(Result, MoveTemp(VerseModule));
+#else
 	if (!UE::Core::FVersePath::TryMake(Result, VerseModule))
 	{
-#if !NO_LOGGING
 		static thread_local TSet<FString> AlreadyLogged;
 
 		bool bAlreadyInSet = false;
 		AlreadyLogged.Add(VerseModule, &bAlreadyInSet);
 		if (!bAlreadyInSet)
 		{
-			UE_LOG(LogCore, Display, TEXT("Unable to make a VersePath for object '%s' with path '%s'"), *ObjectPath.ToString(), *VerseModule);
+			UE_LOG(LogCore, Display, TEXT("Unable to make a VersePath for object '%s' with path '%s'"), *AssetPath.ToString(), *VerseModule);
 		}
-#endif
 	}
+#endif
 
 	return Result;
 }

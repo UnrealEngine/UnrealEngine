@@ -213,7 +213,7 @@ UPackage* UObjectBaseUtility::GetPackage() const
 
 UE::Core::FVersePath UObjectBaseUtility::GetVersePath() const
 {
-	return FPackageName::GetVersePath(FSoftObjectPath(static_cast<const UObject*>(this)));
+	return FPackageName::GetVersePath(FTopLevelAssetPath(static_cast<const UObject*>(this)));
 }
 
 /**

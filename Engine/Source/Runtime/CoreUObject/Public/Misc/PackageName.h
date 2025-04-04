@@ -25,7 +25,7 @@ class FPackagePath;
 class UPackage;
 struct FFileStatData;
 struct FGuid;
-struct FSoftObjectPath;
+struct FTopLevelAssetPath;
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogPackageName, Log, All);
@@ -495,11 +495,11 @@ public:
 	static COREUOBJECT_API FString GetLocalizedPackagePath(const FString& InSourcePackagePath, const FString& InCultureName);
 
 	/**
-	 * Gets the versepath of the object.
+	 * Gets the versepath of the top level object.
 	 *
-	 * @return The VersePath of the object
+	 * @return The VersePath of the top level object
 	 */
-	static COREUOBJECT_API UE::Core::FVersePath GetVersePath(const FSoftObjectPath& ObjectPath);
+	UE_INTERNAL static COREUOBJECT_API UE::Core::FVersePath GetVersePath(const FTopLevelAssetPath& AssetPath);
 
 	/** 
 	 * Returns the file extension for packages containing assets.

@@ -249,6 +249,10 @@ public:
 	FString PreviousPathName;
 #endif // WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 
+	COREUOBJECT_API static const FName NativeParentClassTagName;
+	COREUOBJECT_API static const FName PackageVersePathTagName;
+	COREUOBJECT_API static const FName PackageRelativeVersePathTagName;
+
 	// Name of the CDO init function
 	COREUOBJECT_API static const FName InitCDOFunctionName;
 	COREUOBJECT_API static const FName StructPaddingDummyName;
