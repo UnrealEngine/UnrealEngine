@@ -49,7 +49,7 @@ namespace uba
 			cb(rc.disconnectContext, m_connection->uid, connection);
 	}
 
-	bool NetworkBackendMemory::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext)
+	bool NetworkBackendMemory::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)
 	{
 		UBA_ASSERT(m_connection);
 		sendContext.isUsed = true;

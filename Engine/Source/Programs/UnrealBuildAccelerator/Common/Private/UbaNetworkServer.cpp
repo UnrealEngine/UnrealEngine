@@ -175,7 +175,7 @@ namespace uba
 			*data = value;
 			*(Guid*)(data+1) = m_server.m_uid;
 			NetworkBackend::SendContext context(NetworkBackend::SendFlags_Async);
-			return m_backend.Send(m_server.m_logger, m_backendConnection, data, 1 + sizeof(Guid), context);
+			return m_backend.Send(m_server.m_logger, m_backendConnection, data, 1 + sizeof(Guid), context, TC("UidResponse"));
 		}
 
 		static bool ReceiveHandshakeHeader(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
@@ -371,11 +371,11 @@ namespace uba
 			return true;
 		}
 
-		void Send(const void* data, u32 bytes)
+		void Send(const void* data, u32 bytes, const tchar* sendHint)
 		{
 			TimerScope ts(m_sendTimer);
 			NetworkBackend::SendContext context;
-			if (!m_backend.Send(m_server.m_logger, m_backendConnection, data, bytes, context))
+			if (!m_backend.Send(m_server.m_logger, m_backendConnection, data, bytes, context, sendHint))
 				SetShouldDisconnect();
 		}
 
@@ -552,7 +552,7 @@ namespace uba
 			//if (size == ErrorSize)
 			//	UBA_ASSERT(false);
 
-			connection.Send(writer.GetData(), size == ErrorSize ? HeaderSize : size);
+			connection.Send(writer.GetData(), size == ErrorSize ? HeaderSize : size, TC("MessageResponse"));
 		}
 			
 		connection.Release();
@@ -1081,7 +1081,7 @@ namespace uba
 		idAndSizePtr[0] = info.messageId >> 8;
 		*(u32*)(idAndSizePtr + 1) = bodySize | u32(info.messageId << 24);
 
-		connection.Send(writer.GetData(), u32(writer.GetPosition()));
+		connection.Send(writer.GetData(), u32(writer.GetPosition()), TC("MessageResponse"));
 		return true;
 	}
 

@@ -36,7 +36,7 @@ namespace uba
 		struct SendContext;
 
 		// Send data to connection. If sendContext is set it means that backend expects sendContext to stay around in memory until send is done (or rather, response is received)
-		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext) = 0;
+		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint) = 0;
 		using DataSentCallback = void(void* context, u32 bytes);
 		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) = 0;
 

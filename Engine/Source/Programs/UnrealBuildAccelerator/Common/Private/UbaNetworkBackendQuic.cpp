@@ -64,7 +64,7 @@ namespace uba
 			conn.Release();
 	}
 
-	bool NetworkBackendQuic::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext)
+	bool NetworkBackendQuic::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)
 	{
 		SendContext* sc = &sendContext;
 		UBA_ASSERT(!sc->isUsed);

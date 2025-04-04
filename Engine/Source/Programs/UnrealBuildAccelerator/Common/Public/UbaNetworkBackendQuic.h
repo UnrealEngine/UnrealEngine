@@ -31,7 +31,7 @@ namespace uba
 		virtual ~NetworkBackendQuic();
 		virtual void Shutdown(void* connection) override;
 		virtual void Close(void* connection) override;
-		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext) override;
+		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint) override;
 		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const wchar_t* recvHint) override;
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs) override;

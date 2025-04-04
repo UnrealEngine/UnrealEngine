@@ -43,6 +43,8 @@
 #define WSAPoll poll
 #endif
 
+#define UBA_LOG_SOCKET_ERRORS UBA_DEBUG
+
 namespace uba
 {
 	constexpr u32 MaxHeaderSize = 24;
@@ -98,7 +100,7 @@ namespace uba
 	bool SetRecvBuf(Logger& logger, SOCKET socket, u32 windowSize);
 	bool SetSendBuf(Logger& logger, SOCKET socket, u32 windowSize);
 	bool DisableNagle(Logger& logger, SOCKET socket);
-	bool SendSocket(Logger& logger, SOCKET socket, const void* b, u64 bufferLen);
+	bool SendSocket(Logger& logger, SOCKET socket, const void* b, u64 bufferLen, const tchar* hint);
 
 	struct RecvCache
 	{
@@ -199,7 +201,7 @@ namespace uba
 		ShutdownSocket(conn.logger, conn.socket, TC("Shutdown"));
 	}
 
-	bool NetworkBackendTcp::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext)
+	bool NetworkBackendTcp::Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint)
 	{
 		auto& conn = *(Connection*)connection;
 		sendContext.isUsed = true;
@@ -207,7 +209,7 @@ namespace uba
 		SCOPED_FUTEX(conn.sendLock, lock);
 		if (conn.socket == INVALID_SOCKET)
 			return false;
-		bool res = SendSocket(logger, conn.socket, data, dataSize);
+		bool res = SendSocket(logger, conn.socket, data, dataSize, sendHint);
 		lock.Leave();
 
 		sendContext.isFinished = true;
@@ -833,7 +835,7 @@ namespace uba
 		return true;
 	}
 
-	bool SendSocket(Logger& logger, SOCKET socket, const void* b, u64 bufferLen)
+	bool SendSocket(Logger& logger, SOCKET socket, const void* b, u64 bufferLen, const tchar* hint)
 	{
 		char* buffer = (char*)b;
 		u64 left = bufferLen;
@@ -854,24 +856,21 @@ namespace uba
 					int res = WSAPoll(&p, 1, int(timeoutMs));
 					if (!res)
 					{
-						logger.Info(TC("WSAPoll returned timeout for connection trying to send data"));
+						logger.Info(TC("SendSocket - WSAPoll returned 10 minutes timeout for socket %i (%s)"), socket, hint);
 						return false;
 					}
 					if (res == SOCKET_ERROR)
 					{
-	#if UBA_DEBUG && PLATFORM_WINDOWS
-						// When cancelling all kinds of errors can happen..
-						lastError = WSAGetLastError();
-						if (lastError != WSAEINTR && lastError != WSAESHUTDOWN && lastError != WSAECONNABORTED && lastError != WSAECONNRESET) // Interrupted by cancel
-							logger.Warning(TC("WSAPoll returned an error for connection"));
-	#endif
+						#if UBA_LOG_SOCKET_ERRORS
+						logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+						#endif
 						return false;
 					}
 					continue;
 				}
-				//#if UBA_DEBUG
-				//logger.Warning(TC("ERROR sending socket (error: %s)"), LastErrorToText(WSAGetLastError()).data);
-				//#endif
+				#if UBA_LOG_SOCKET_ERRORS
+				logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+				#endif
 				return false;
 			}
 
@@ -948,12 +947,16 @@ namespace uba
 			}
 
 			if (read == 0)
+			{
+				#if UBA_LOG_SOCKET_ERRORS
+				logger.Info(TC("RecvSocket - recv gracefully closed by peer for socket %i and connection %s (%s%s)"), socket, GuidToString(connection).str, hint1, hint2);
+				#endif
 				return false;
+			}
 
 			UBA_ASSERT(read == SOCKET_ERROR);
 
-			int lastError = WSAGetLastError();
-			if (lastError == WSAEWOULDBLOCK)
+			if (WSAGetLastError() == WSAEWOULDBLOCK)
 			{
 				WSAPOLLFD p;
 				p.fd = socket;
@@ -962,31 +965,26 @@ namespace uba
 				int res = WSAPoll(&p, 1, int(timeoutMs));
 				if (!res)
 				{
-					logger.Info(TC("WSAPoll returned timeout for connection %s after %s (%s%s)"), GuidToString(connection).str, TimeToText(MsToTime(timeoutMs)).str, hint1, hint2);
+					logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %i and connection %s after %s (%s%s)"), socket, GuidToString(connection).str, TimeToText(MsToTime(timeoutMs)).str, hint1, hint2);
 					return false;
 				}
 				if (res == SOCKET_ERROR)
 				{
-					#if UBA_DEBUG && PLATFORM_WINDOWS
-					// When cancelling all kinds of errors can happen..
-					lastError = WSAGetLastError();
-					if (lastError != WSAEINTR && lastError != WSAESHUTDOWN && lastError != WSAECONNABORTED && lastError != WSAECONNRESET) // Interrupted by cancel
-						logger.Warning(TC("WSAPoll returned an error for connection %s: %s (%s%s)"), GuidToString(connection).str, LastErrorToText(lastError).data, hint1, hint2);
+					#if UBA_LOG_SOCKET_ERRORS
+					logger.Info(TC("RecvSocket - WSAPoll returned an error for socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection).str, LastErrorToText(WSAGetLastError()).data, hint1, hint2);
 					#endif
 					return false;
 				}
 				continue;
 			}
-#if PLATFORM_WINDOWS
-#if UBA_DEBUG
-			// When cancelling all kinds of errors can happen..
-			if (lastError != WSAEINTR && lastError != WSAESHUTDOWN && lastError != WSAECONNABORTED && lastError != WSAECONNRESET) // Interrupted by cancel
-				logger.Warning(TC("ERROR receiving socket: %s (%s%s)"), LastErrorToText(lastError).data, hint1, hint2);
-#endif
-#else
+			#if !PLATFORM_WINDOWS
 			if (!isFirstCall && errno != ECONNRESET)
-				logger.Error(TC("ERROR receiving socket %i after %u bytes (%s%s) (%s)"), socket, bufferLen, hint1, hint2, strerror(errno));
-#endif
+				return logger.Error(TC("RecvSocket - error receiving socket %i after %u bytes (%s%s) (%s)"), socket, bufferLen, hint1, hint2, strerror(errno));
+			#endif
+
+			#if UBA_LOG_SOCKET_ERRORS
+			logger.Info(TC("RecvSocket - read returned an error for socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection).str, LastErrorToText(WSAGetLastError()).data, hint1, hint2);
+			#endif
 			return false;
 		}
 		return true;

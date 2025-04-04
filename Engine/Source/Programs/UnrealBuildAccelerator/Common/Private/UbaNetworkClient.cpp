@@ -142,18 +142,18 @@ namespace uba
 				return false;
 
 			NetworkBackend::SendContext handskakeContext;
-			if (!backend.Send(m_logger, backendConnection, encryptedBuffer, sizeof(EncryptionHandshakeString), handskakeContext))
+			if (!backend.Send(m_logger, backendConnection, encryptedBuffer, sizeof(EncryptionHandshakeString), handskakeContext, TC("CryptoHandshake")))
 				return false;
 		}
 
 
 		u32 version = SystemNetworkVersion;
 		NetworkBackend::SendContext versionContext;
-		if (!backend.Send(m_logger, backendConnection, &version, sizeof(version), versionContext))
+		if (!backend.Send(m_logger, backendConnection, &version, sizeof(version), versionContext, TC("Version")))
 			return false;
 
 		NetworkBackend::SendContext uidContext;
-		if (!backend.Send(m_logger, backendConnection, &m_uid, sizeof(m_uid), uidContext))
+		if (!backend.Send(m_logger, backendConnection, &m_uid, sizeof(m_uid), uidContext, TC("Uid")))
 			return false;
 
 		if (!rc.recvEvent.IsSet(5000)) // This can not happen. Since both callbacks are using rc we can't leave this function until we know we are not in the callbacks
@@ -616,7 +616,7 @@ namespace uba
 
 		{
 			TimerScope ts(m_sendTimer);
-			if (!connection.backend->Send(m_logger, connection.backendConnection, data, sendSize, message.m_sendContext))
+			if (!connection.backend->Send(m_logger, connection.backendConnection, data, sendSize, message.m_sendContext, TC("Message")))
 			{
 				message.m_error = 9;
 				OnDisconnected(connection, 9);
