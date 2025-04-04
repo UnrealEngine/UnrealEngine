@@ -88,17 +88,6 @@ namespace Audio
 					return EMixerSourceSubmixSendStage::PostDistanceAttenuation;
 			}
 		}
-
-		const USoundClass* GetFallbackSoundClass(const FActiveSound& InActiveSound, const FWaveInstance& InWaveInstance)
-		{
-			const USoundClass* SoundClass = InActiveSound.GetSoundClass();
-			if (InWaveInstance.SoundClass)
-			{
-				SoundClass = InWaveInstance.SoundClass;
-			}
-
-			return SoundClass;
-		}
 		
 	} // namespace MixerSourcePrivate
 
