@@ -37,6 +37,8 @@ public:
 	);
 	USDCLASSES_API static void SendAnalytics(TArray<FAnalyticsEventAttribute>&& InAttributes, const FString& EventName);
 
+	USDCLASSES_API static void AddAssetCountAttributes(const TSet<UObject*>& Assets, TArray<FAnalyticsEventAttribute>& InOutAttributes);
+
 	USDCLASSES_API static void BlockAnalyticsEvents();
 
 	USDCLASSES_API static void ResumeAnalyticsEvents();

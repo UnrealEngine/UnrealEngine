@@ -566,7 +566,13 @@ struct FUsdStageActorImpl
 		PrimSceneComponent->SetHiddenInGame(bNewHidden, bPropagateToChildren);
 	}
 
-	static void SendAnalytics(AUsdStageActor* StageActor, double ElapsedSeconds, double NumberOfFrames, const FString& Extension)
+	static void SendAnalytics(
+		AUsdStageActor* StageActor,
+		double ElapsedSeconds,
+		double NumberOfFrames,
+		const FString& Extension,
+		const TSet<FSoftObjectPath>& ActiveAssetPaths
+	)
 	{
 		if (!StageActor)
 		{
@@ -593,6 +599,15 @@ struct FUsdStageActorImpl
 			EventAttributes.Emplace(TEXT("SubdivisionLevel"), LexToString(StageActor->SubdivisionLevel));
 
 			UsdUtils::AddAnalyticsAttributes(StageActor->MetadataOptions, EventAttributes);
+
+			TSet<UObject*> ActiveAssets;
+			ActiveAssets.Reserve(ActiveAssetPaths.Num());
+			for (const FSoftObjectPath& ActivePath : ActiveAssetPaths)
+			{
+				ActiveAssets.Add(ActivePath.TryLoad());
+			}
+			ActiveAssets.Remove(nullptr);
+			IUsdClassesModule::AddAssetCountAttributes(ActiveAssets, EventAttributes);
 
 			const bool bAutomated = false;
 			IUsdClassesModule::SendAnalytics(MoveTemp(EventAttributes), TEXT("Open"), bAutomated, ElapsedSeconds, NumberOfFrames, Extension);
@@ -3291,6 +3306,7 @@ void AUsdStageActor::LoadUsdStage(bool bOpenIfNeeded)
 	FScopedUsdMessageLog ScopedMessageLog;
 
 	UUsdAssetCache3::FUsdScopedReferencer ScopedReferencer{AssetCache, this};
+	AssetCache->MarkAssetsAsStale();
 
 	UE::FUsdStage StageToLoad = GetUsdStage();
 
@@ -3364,7 +3380,14 @@ void AUsdStageActor::LoadUsdStage(bool bOpenIfNeeded)
 	USD_LOG_INFO(TEXT("%s %s in [%d min %.3f s]"), TEXT("Stage loaded"), *FPaths::GetBaseFilename(RootLayer.FilePath), ElapsedMin, ElapsedSeconds);
 
 #if USE_USD_SDK
-	FUsdStageActorImpl::SendAnalytics(this, ElapsedSeconds, UsdUtils::GetUsdStageNumFrames(StageToLoad), FPaths::GetExtension(RootLayer.FilePath));
+	TSet<FSoftObjectPath> ActiveAssetPaths = AssetCache->GetActiveAssets();
+	FUsdStageActorImpl::SendAnalytics(
+		this,
+		ElapsedSeconds,
+		UsdUtils::GetUsdStageNumFrames(StageToLoad),
+		FPaths::GetExtension(RootLayer.FilePath),
+		ActiveAssetPaths
+	);
 #endif	  // #if USE_USD_SDK
 }
 

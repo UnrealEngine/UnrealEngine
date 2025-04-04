@@ -32,7 +32,7 @@
 namespace UE::StaticMeshExporterUSD::Private
 {
 	void SendAnalytics(
-		UObject* Asset,
+		UStaticMesh* Asset,
 		UStaticMeshExporterUSDOptions* Options,
 		bool bAutomated,
 		double ElapsedSeconds,
@@ -49,6 +49,7 @@ namespace UE::StaticMeshExporterUSD::Private
 
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		EventAttributes.Emplace(TEXT("AssetType"), ClassName);
+		EventAttributes.Emplace(TEXT("IsNaniteEnabled"), Asset->IsNaniteEnabled());
 
 		if (Options)
 		{
@@ -390,7 +391,7 @@ bool UStaticMeshExporterUsd::ExportBinary(UObject* Object, const TCHAR* Type, FA
 		FString Extension = FPaths::GetExtension(UExporter::CurrentFilename);
 
 		UE::StaticMeshExporterUSD::Private::SendAnalytics(
-			Object,
+			StaticMesh,
 			Options,
 			bAutomated,
 			ElapsedSeconds,

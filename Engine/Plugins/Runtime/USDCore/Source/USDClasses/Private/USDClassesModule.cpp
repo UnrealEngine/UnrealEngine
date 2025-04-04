@@ -25,6 +25,7 @@
 #include "GroomBindingAsset.h"
 #include "GroomCache.h"
 #include "HAL/FileManager.h"
+#include "LevelSequence.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInterface.h"
@@ -270,6 +271,92 @@ void IUsdClassesModule::SendAnalytics(TArray<FAnalyticsEventAttribute>&& InAttri
 		const FString EventText = FString::Printf(TEXT("Engine.Usage.USD.%s"), *EventName);
 		FEngineAnalytics::GetProvider().RecordEvent(EventText, Attributes);
 	}
+}
+
+void IUsdClassesModule::AddAssetCountAttributes(const TSet<UObject*>& Assets, TArray<FAnalyticsEventAttribute>& InOutAttributes)
+{
+	int32 NumStaticMeshes = 0;
+	int32 NumSkeletalMeshes = 0;
+	int32 NumMaterials = 0;
+	int32 NumAnimSequences = 0;
+	int32 NumLevelSequences = 0;
+	int32 NumTextures = 0;
+	int32 NumGeometryCaches = 0;
+	int32 NumGroomAssets = 0;
+	int32 NumGroomBindings = 0;
+	int32 NumGroomCaches = 0;
+	int32 NumSparseVolumeTextures = 0;
+	int32 NumSounds = 0;
+
+	for (UObject* ImportedAsset : Assets)
+	{
+		if (!ImportedAsset)
+		{
+			continue;
+		}
+
+		if (ImportedAsset->IsA<UStaticMesh>())
+		{
+			++NumStaticMeshes;
+		}
+		else if (ImportedAsset->IsA<USkeletalMesh>())
+		{
+			++NumSkeletalMeshes;
+		}
+		else if (ImportedAsset->IsA<UMaterialInterface>())
+		{
+			++NumMaterials;
+		}
+		else if (ImportedAsset->IsA<UAnimSequence>())
+		{
+			++NumAnimSequences;
+		}
+		else if (ImportedAsset->IsA<ULevelSequence>())
+		{
+			++NumLevelSequences;
+		}
+		else if (ImportedAsset->IsA<UTexture>())
+		{
+			++NumTextures;
+		}
+		else if (ImportedAsset->IsA<UGeometryCache>())
+		{
+			++NumGeometryCaches;
+		}
+		else if (ImportedAsset->IsA<UGroomAsset>())
+		{
+			++NumGroomAssets;
+		}
+		else if (ImportedAsset->IsA<UGroomBindingAsset>())
+		{
+			++NumGroomBindings;
+		}
+		else if (ImportedAsset->IsA<UGroomCache>())
+		{
+			++NumGroomCaches;
+		}
+		else if (ImportedAsset->IsA<USparseVolumeTexture>())
+		{
+			++NumSparseVolumeTextures;
+		}
+		else if (ImportedAsset->IsA<USoundBase>())
+		{
+			++NumSounds;
+		}
+	}
+
+	InOutAttributes.Emplace(TEXT("NumStaticMeshes"), LexToString(NumStaticMeshes));
+	InOutAttributes.Emplace(TEXT("NumSkeletalMeshes"), LexToString(NumSkeletalMeshes));
+	InOutAttributes.Emplace(TEXT("NumMaterials"), LexToString(NumMaterials));
+	InOutAttributes.Emplace(TEXT("NumAnimSequences"), LexToString(NumAnimSequences));
+	InOutAttributes.Emplace(TEXT("NumLevelSequences"), LexToString(NumLevelSequences));
+	InOutAttributes.Emplace(TEXT("NumTextures"), LexToString(NumTextures));
+	InOutAttributes.Emplace(TEXT("NumGeometryCaches"), LexToString(NumGeometryCaches));
+	InOutAttributes.Emplace(TEXT("NumGroomAssets"), LexToString(NumGroomAssets));
+	InOutAttributes.Emplace(TEXT("NumGroomBindings"), LexToString(NumGroomBindings));
+	InOutAttributes.Emplace(TEXT("NumGroomCaches"), LexToString(NumGroomCaches));
+	InOutAttributes.Emplace(TEXT("NumSparseVolumeTextures"), LexToString(NumSparseVolumeTextures));
+	InOutAttributes.Emplace(TEXT("NumSounds"), LexToString(NumSounds));
 }
 
 void IUsdClassesModule::BlockAnalyticsEvents()
