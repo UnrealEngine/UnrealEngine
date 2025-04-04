@@ -110,7 +110,7 @@ namespace UE::Logging::Private
 /** Data about a static basic log that is created on-demand. */
 struct FStaticBasicLogDynamicData
 {
-	std::atomic<bool> bInitialized = false;
+	std::atomic<bool> bInitializedTrace = false;
 };
 
 /** Data about a static basic log that is constant for every occurrence. */

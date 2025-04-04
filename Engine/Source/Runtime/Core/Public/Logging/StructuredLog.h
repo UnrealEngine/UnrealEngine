@@ -318,7 +318,8 @@ namespace UE::Logging::Private
 /** Data about a static log that is created on-demand. */
 struct FStaticLogDynamicData
 {
-	std::atomic<FLogTemplate*> Template;
+	std::atomic<FLogTemplate*> Template = nullptr;
+	std::atomic<bool> bInitializedTrace = false;
 };
 
 /** Data about a static log that is constant for every occurrence. */
