@@ -94,7 +94,7 @@ struct INSTANCEDACTORS_API FInstancedActorsInstanceHandle
 	FInstancedActorsInstanceHandle() = default;
 	FInstancedActorsInstanceHandle(UInstancedActorsData& InInstancedActorData, FInstancedActorsInstanceIndex InIndex);
 
-	UInstancedActorsData* GetInstanceActorData() const { return InstancedActorData; }
+	UInstancedActorsData* GetInstanceActorData() const { return InstancedActorData.Get(); }
 	UInstancedActorsData& GetInstanceActorDataChecked() const;
 
 	AInstancedActorsManager* GetManager() const;
@@ -124,7 +124,7 @@ private:
 
 	/** Specific UInstancedActorsData responsible for this instance.Can be used to get to it's owning Manager. */
 	UPROPERTY()
-	TObjectPtr<UInstancedActorsData> InstancedActorData = nullptr;
+	TWeakObjectPtr<UInstancedActorsData> InstancedActorData = nullptr;
 
 	/** Stable(consistent between client and server) instance index into UInstancedActorsData. */
 	UPROPERTY()

@@ -18,20 +18,21 @@ FString FInstancedActorsInstanceIndex::GetDebugName() const
 
 bool FInstancedActorsInstanceHandle::IsValid() const 
 {
-	return ::IsValid(InstancedActorData) && Index.IsValid();
+	return InstancedActorData.IsValid() && Index.IsValid();
 }
 
 UInstancedActorsData& FInstancedActorsInstanceHandle::GetInstanceActorDataChecked() const 
 { 
-	check(::IsValid(InstancedActorData));
+	UInstancedActorsData* RawInstancedActorData = InstancedActorData.Get();
+	check(RawInstancedActorData);
 	return *InstancedActorData; 
 }
 
 AInstancedActorsManager* FInstancedActorsInstanceHandle::GetManager() const
 {
-	if (::IsValid(InstancedActorData))
+	if (UInstancedActorsData* RawInstancedActorData = InstancedActorData.Get())
 	{
-		return InstancedActorData->GetManager();
+		return RawInstancedActorData->GetManager();
 	}
 
 	return nullptr;
@@ -44,15 +45,16 @@ AInstancedActorsManager& FInstancedActorsInstanceHandle::GetManagerChecked() con
 
 FString FInstancedActorsInstanceHandle::GetDebugName() const
 {
-	return FString::Printf(TEXT("%s : %s"), InstancedActorData ? *InstancedActorData->GetDebugName() : TEXT("null"), *Index.GetDebugName());
+	UInstancedActorsData* RawInstancedActorData = InstancedActorData.Get();
+	return FString::Printf(TEXT("%s : %s"), RawInstancedActorData ? *RawInstancedActorData->GetDebugName() : TEXT("null"), *Index.GetDebugName());
 }
 
 uint32 GetTypeHash(const FInstancedActorsInstanceHandle& Handle)
 {
 	uint32 Hash = 0;
-	if (::IsValid(Handle.InstancedActorData))
+	if (UInstancedActorsData* RawInstancedActorData = Handle.InstancedActorData.Get())
 	{
-		Hash = GetTypeHash(Handle.InstancedActorData);
+		Hash = GetTypeHash(RawInstancedActorData);
 	}
 	Hash = HashCombine(Hash, Handle.GetIndex());
 

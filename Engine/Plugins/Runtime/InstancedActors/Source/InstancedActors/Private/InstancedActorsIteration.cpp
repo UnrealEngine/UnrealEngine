@@ -16,7 +16,7 @@ void FInstancedActorsIterationContext::RemoveInstanceDeferred(const FInstancedAc
 {
 	if (ensure(InstanceHandle.IsValid()))
 	{
-		InstancesToRemove.FindOrAdd(InstanceHandle.InstancedActorData).Add(InstanceHandle.GetInstanceIndex());
+		InstancesToRemove.FindOrAdd(InstanceHandle.GetInstanceActorData()).Add(InstanceHandle.GetInstanceIndex());
 	}
 }
 
