@@ -511,7 +511,7 @@ void UCommonTabListWidgetBase::HandleNextTabAction()
 {
 	if (ensure(TabButtonGroup))
 	{
-		TabButtonGroup->SelectNextButton();
+		TabButtonGroup->SelectNextButton(bShouldWrapNavigation);
 	}
 }
 
@@ -524,7 +524,7 @@ void UCommonTabListWidgetBase::HandlePreviousTabAction()
 {
 	if (ensure(TabButtonGroup))
 	{
-		TabButtonGroup->SelectPreviousButton();
+		TabButtonGroup->SelectPreviousButton(bShouldWrapNavigation);
 	}
 }
 

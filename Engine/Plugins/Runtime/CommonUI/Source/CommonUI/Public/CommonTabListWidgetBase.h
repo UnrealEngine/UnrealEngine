@@ -209,6 +209,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TabList, meta = (ExposeOnSpawn = "true"))
 	bool bAutoListenForInput;
 
+	/** Whether pressing next/prev tab on the last/first tab should wrap selection to the beginning/end or stay at the end/beginning. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TabList, meta = (ExposeOnSpawn = "true"))
+	bool bShouldWrapNavigation = true;
+
 	/**
 	* Whether to defer until next tick rebuilding tab list when inserting new tab (rather than adding to the end).
 	* Useful if inserting multiple tabs in the same tick as the tab list will only be rebuilt once.
