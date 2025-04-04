@@ -22,6 +22,7 @@ public class PoseSearchEditor : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"PoseSearch",
+				"Chooser",
 				
 				// Trace-related dependencies
 				"TraceLog",

@@ -64,6 +64,18 @@ struct CHOOSER_API FChooserEvaluationContext
 		AddStructParam(ObjectParams.Last());
 	}
 
+	// Helper to get the first object parameter if there is one
+	UObject* GetFirstObjectParam()
+	{
+		return ObjectParams.Num() > 0 ? ObjectParams[0].Object : nullptr;
+	}
+	
+	// Helper to get the first object parameter if there is one
+    const UObject* GetFirstObjectParam() const
+    {
+		return ObjectParams.Num() > 0 ? ObjectParams[0].Object : nullptr;
+    }
+
 	// Add a struct view Parameter to the Context
 	// the struct will be referred to by reference, and so must have a lifetime that is longer than this context
 	void AddStructViewParam(FStructView Param)

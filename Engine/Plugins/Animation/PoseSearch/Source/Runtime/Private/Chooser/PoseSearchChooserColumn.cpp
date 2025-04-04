@@ -76,18 +76,9 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			{
 				FPoseSearchContinuingProperties ContinuingProperties;
 				FPoseSearchFutureProperties Future;
-				const UObject* ContextObject;
-				for(const FStructView& Param : Context.Params)
-				{
-					if (FChooserEvaluationInputObject* ObjectParam = Param.GetPtr<FChooserEvaluationInputObject>())
-					{
-						ContextObject = ObjectParam->Object;
-						break;
-					}
-				}
 
 				const UE::PoseSearch::FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(
-					MakeArrayView(&ContextObject, 1),
+					MakeArrayView(&Context, 1),
 					MakeArrayView(&UE::PoseSearch::DefaultRole, 1),
 					MakeArrayView(&PoseHistory, 1),
 					AssetsToSearch,

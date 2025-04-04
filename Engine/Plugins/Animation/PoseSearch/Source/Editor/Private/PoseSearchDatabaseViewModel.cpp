@@ -249,7 +249,9 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 	int32 CommonIndexAssetIndex = INDEX_NONE;
 #endif // DO_CHECK
 
-	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
+	
+	TArray<FChooserEvaluationContext, TInlineAllocator<PreallocatedRolesNum>> AnimContextsData;
+	TArray<FChooserEvaluationContext*, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 	FRoleToIndex RoleToIndex;
 	TArray<FArchivedPoseHistory, TInlineAllocator<PreallocatedRolesNum>> ArchivedPoseHistories;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
@@ -263,6 +265,8 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 		ArchivedPoseHistories.Reserve(NumPreviewActors);
 		PoseHistories.Reserve(NumPreviewActors);
 	}
+	
+	AnimContextsData.SetNum(NumPreviewActors);
 
 	for (const FDatabasePreviewActor& PreviewActor : PreviewActors)
 	{
@@ -315,8 +319,10 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 		}
 #endif // DO_CHECK
 
+		int Index = AnimContexts.Num();
 		RoleToIndex.Add(PreviewActor.ActorRole) = AnimContexts.Num();
-		AnimContexts.Add(Mesh);
+		AnimContexts.Add(&AnimContextsData[Index]);
+		AnimContextsData[Index].AddObjectParam(const_cast<UDebugSkelMeshComponent*>(Mesh));
 
 		FArchivedPoseHistory& ArchivedPoseHistory = ArchivedPoseHistories.AddDefaulted_GetRef();
 		ArchivedPoseHistory.Trajectory = PreviewActor.Trajectory;

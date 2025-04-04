@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IObjectChooser.h"
 #include "Animation/AnimExecutionContext.h"
 #include "Animation/AnimNodeReference.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -199,6 +200,23 @@ public:
 	* @param bDebugDrawCurResult			Input draw the current result if valid
 	*/
 	static void UpdateMotionMatchingState(
+		FChooserEvaluationContext* AnimContext,
+		const UE::PoseSearch::IPoseHistory* PoseHistory,
+		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
+		float DeltaTime,
+		const FFloatInterval& PoseJumpThresholdTime,
+		float PoseReselectHistory,
+		float SearchThrottleTime,
+		const FFloatInterval& PlayRate,
+		FMotionMatchingState& InOutMotionMatchingState,
+		EPoseSearchInterruptMode InterruptMode,
+		bool bShouldUseCachedChannelData,
+		bool bDebugDrawQuery = false,
+		bool bDebugDrawCurResult = false,
+		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
+	
+	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
+	static void UpdateMotionMatchingState(
 		const UObject* AnimContext,
 		const UE::PoseSearch::IPoseHistory* PoseHistory,
 		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
@@ -213,7 +231,7 @@ public:
 		bool bDebugDrawQuery = false,
 		bool bDebugDrawCurResult = false,
 		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
-
+	
 	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
 	static void UpdateMotionMatchingState(
 		const FAnimationUpdateContext& Context,
@@ -268,6 +286,16 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties,
 		const FPoseSearchFutureProperties& Future,
 		const FPoseSearchEvent& EventToSearch);
+	
+	static UE::PoseSearch::FSearchResult MotionMatch(
+			const TArrayView<FChooserEvaluationContext> Contexts,
+    		const TArrayView<const UE::PoseSearch::FRole> Roles,
+    		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories, 
+    		const TArrayView<const UObject*> AssetsToSearch,
+    		const FPoseSearchContinuingProperties& ContinuingProperties,
+    		const FPoseSearchFutureProperties& Future,
+    		const FPoseSearchEvent& EventToSearch);
+	
 		
 	UE_DEPRECATED(5.5, "Use other MotionMatch signatures instead")
 	static UE::PoseSearch::FSearchResult MotionMatch(

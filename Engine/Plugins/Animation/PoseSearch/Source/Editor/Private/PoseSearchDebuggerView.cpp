@@ -227,13 +227,15 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	if (const FTraceMotionMatchingStateMessage* State = Model->GetMotionMatchingState())
 	{
 		FRoleToIndex RoleToIndex;
-		TArray<const UObject*> AnimContexts;
+		TArray<FChooserEvaluationContext> AnimContextsData;
+		TArray<FChooserEvaluationContext*> AnimContexts;
 		TArray<const IPoseHistory*> PoseHistories;
 		UWorld* World = nullptr;
 
 		const int32 NumRoles = State->Roles.Num();
 
 		RoleToIndex.Reserve(NumRoles);
+		AnimContextsData.SetNum(NumRoles);
 		AnimContexts.SetNum(NumRoles);
 		PoseHistories.SetNum(NumRoles);
 
@@ -252,7 +254,8 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 						{
 							World = PoseSearchMeshComponent->GetWorld();
 							RoleToIndex.Add(Role) = RoleIndex;
-							AnimContexts[RoleIndex] = PoseSearchMeshComponent;
+							AnimContextsData[RoleIndex].AddObjectParam(PoseSearchMeshComponent);
+							AnimContexts[RoleIndex] = &AnimContextsData[RoleIndex];
 							PoseHistories[RoleIndex] = &State->PoseHistories[RoleIndex];
 							break;
 						}

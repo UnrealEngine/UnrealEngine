@@ -157,8 +157,10 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
+	FChooserEvaluationContext EvaluationContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
+
 	UPoseSearchLibrary::UpdateMotionMatchingState(
-		Context.AnimInstanceProxy->GetAnimInstanceObject(),
+		&EvaluationContext,
 		PoseHistory,
 		DatabasesToSearch,
 		Context.GetDeltaTime(),

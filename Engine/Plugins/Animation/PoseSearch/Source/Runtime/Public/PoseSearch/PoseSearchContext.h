@@ -4,6 +4,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "DrawDebugHelpers.h"
+#include "IObjectChooser.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchEvent.h"
 #include "PoseSearch/PoseSearchFeatureChannel.h"
@@ -16,10 +17,12 @@ class UPoseSearchFeatureChannel_Position;
 
 namespace UE::PoseSearch
 {
+	
 
 // Utils functions
 const FTransform& GetContextTransform(const UObject* AnimContext);
 const USkeleton* GetContextSkeleton(const UObject* AnimContext);
+const USkeleton* GetContextSkeleton(FChooserEvaluationContext& AnimContext);
 const AActor* GetContextOwningActor(const UObject* AnimContext);
 FVector GetContextLocation(const UObject* AnimContext);
 
@@ -73,7 +76,7 @@ struct POSESEARCH_API FDebugDrawParams
 	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
 	FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
 	
 	const FSearchIndex* GetSearchIndex() const;
 	const UPoseSearchSchema* GetSchema() const;
@@ -99,7 +102,7 @@ struct POSESEARCH_API FDebugDrawParams
 private:
 	bool CanDraw() const;
 
-	const TConstArrayView<const UObject*> AnimContexts;
+	const TConstArrayView<FChooserEvaluationContext*> AnimContexts;
 	const TConstArrayView<const IPoseHistory*> PoseHistories;
 
 	// NoTe: mapping Role to the index of the associated asset that this FDebugDrawParams is drawing.
@@ -154,7 +157,7 @@ struct POSESEARCH_API FSearchContext
 	FSearchContext& operator=(const FSearchContext& Other) = delete;
 	FSearchContext& operator=(FSearchContext&& Other) = delete;
 
-	void AddRole(const FRole& Role, const UObject* AnimContext, const IPoseHistory* PoseHistory);
+	void AddRole(const FRole& Role, FChooserEvaluationContext* AnimContext, const IPoseHistory* PoseHistory);
 
 	// Returns the curve value of name CurveName at an offset time of SampleTimeOffset.
 	// If the curve is not found, assume value of 0, which is consistent with curve behavior in the animation update.
@@ -199,21 +202,36 @@ struct POSESEARCH_API FSearchContext
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
-	UE_DEPRECATED(5.6, "Use GetAnimContext instead")
+	UE_DEPRECATED(5.6, "Use GetContext instead")
 	const UAnimInstance* GetAnimInstance(const FRole& Role) const;
+	UE_DEPRECATED(5.6, "Use GetContext instead")
 	const UObject* GetAnimContext(const FRole& Role) const;
 
-	UE_DEPRECATED(5.6, "Use GetAnimContexts instead")
+	const FChooserEvaluationContext* GetContext(const FRole& Role) const;
+	FChooserEvaluationContext* GetContext(const FRole& Role);
+	UE_DEPRECATED(5.6, "Use GetContexts instead")
 	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 
 	{
+	 	TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
+	 	for (const FChooserEvaluationContext* AnimContext : AnimContexts)
+	 	{
+	 		AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
+	 	}
+	 	return AnimInstances;
+	}
+
+	UE_DEPRECATED(5.6, "Use GetContexts instead")
+	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimContexts() const 
+	{
 		TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-		for (const UObject* AnimContext : AnimContexts)
+		for (const FChooserEvaluationContext* AnimContext : AnimContexts)
 		{
-			AnimInstances.Add(Cast<UAnimInstance>(AnimContext));
+			AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
 		}
 		return AnimInstances;
 	}
-	TConstArrayView<const UObject*> GetAnimContexts() const { return AnimContexts; }
+	
+	TArrayView<FChooserEvaluationContext*> GetContexts() { return AnimContexts; }
 
 	const FRoleToIndex& GetRoleToIndex() const { return RoleToIndex; }
 
@@ -245,7 +263,7 @@ private:
 	FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
 	FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
 	
-	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
+	TArray<FChooserEvaluationContext*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 	FRoleToIndex RoleToIndex;
 	

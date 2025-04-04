@@ -1363,7 +1363,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 	// (and restore them with the original one CurrentAssetToConsider at the end of the method)
 	TConstArrayView<const UObject*> CurrentAssetToConsider = SearchContext.GetAssetsToConsider();
 	TArray<const UObject*, TInlineAllocator<128>> ChooserAssetToConsider;
-	if (Chooser && !SearchContext.GetAnimContexts().IsEmpty())
+	if (Chooser && !SearchContext.GetContexts().IsEmpty())
 	{
 		if (!CurrentAssetToConsider.IsEmpty())
 		{
@@ -1371,8 +1371,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::Search(UE::PoseSearch::FSearc
 		}
 
 		// @todo: add MM interaction support. Maybe iterate over all the SearchContext.GetAnimContexts and use the union of the ChosenAssets?
-		FChooserEvaluationContext ChooserContext(const_cast<UObject*>(SearchContext.GetAnimContexts()[0]));
-		UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([this, &ChooserAssetToConsider](UObject* InResult)
+		UChooserTable::EvaluateChooser(*SearchContext.GetContexts()[0], Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([this, &ChooserAssetToConsider](UObject* InResult)
 			{
 				ChooserAssetToConsider.Add(InResult);
 				return FObjectChooserBase::EIteratorStatus::Continue;

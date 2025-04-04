@@ -71,6 +71,19 @@ const USkeleton* GetContextSkeleton(const UObject* AnimContext)
 	unimplemented();
 	return nullptr;
 }
+	
+const USkeleton* GetContextSkeleton(FChooserEvaluationContext& Context)
+{
+	// @todo: make sure this is not called from worker threads!
+	// check(IsInGameThread());
+
+	if (Context.ObjectParams.Num() > 0)
+	{
+		return GetContextSkeleton(Context.ObjectParams[0].Object);
+	}
+
+	return nullptr;
+}
 
 const USkeletalMeshComponent* GetContextSkeletalMeshComponent(const UObject* AnimContext)
 {
@@ -158,25 +171,25 @@ public:
 	}
 };
 
-static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<const UObject*> AnimContexts)
+static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
 {
 	if (!AnimContexts.IsEmpty())
 	{
-		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(AnimContexts[0]));
+		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(AnimContexts[0]->GetFirstObjectParam()));
 	}
 	return nullptr;
 }
 
-static const USkinnedMeshComponent* GetMesh(TConstArrayView<const UObject*> AnimContexts, int32 RoleIndex = 0)
+static const USkinnedMeshComponent* GetMesh(TConstArrayView<FChooserEvaluationContext*> AnimContexts, int32 RoleIndex = 0)
 {
 	if (AnimContexts.IsValidIndex(RoleIndex))
 	{
-		return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]);
+		return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]->GetFirstObjectParam());
 	}
 	return nullptr;
 }
 
-static const UWorld* GetWorld(TConstArrayView<const UObject*> AnimContexts)
+static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimContexts)
 {
 	if (const USkinnedMeshComponent* SkinnedMeshComponent = GetMesh(AnimContexts))
 	{
@@ -205,7 +218,7 @@ FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMe
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FDebugDrawParams::FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
+FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
 : AnimContexts(InAnimContexts)
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
@@ -731,7 +744,7 @@ FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPose
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
 
-void FSearchContext::AddRole(const FRole& Role, const UObject* AnimContext, const IPoseHistory* PoseHistory)
+void FSearchContext::AddRole(const FRole& Role, FChooserEvaluationContext* AnimContext, const IPoseHistory* PoseHistory)
 {
 	check(RoleToIndex.Num() == AnimContexts.Num() && RoleToIndex.Num() == PoseHistories.Num());
 
@@ -922,7 +935,7 @@ const UAnimInstance* FSearchContext::GetAnimInstance(const FRole& Role) const
 {
 	if (const int32* RoleIndex = RoleToIndex.Find(Role))
 	{
-		return Cast<UAnimInstance>(AnimContexts[*RoleIndex]);
+		return Cast<UAnimInstance>(AnimContexts[*RoleIndex]->GetFirstObjectParam());
 	}
 
 	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimInstance - Role %s could not be found!"), *Role.ToString());
@@ -933,11 +946,33 @@ const UObject* FSearchContext::GetAnimContext(const FRole& Role) const
 {
 	if (const int32* RoleIndex = RoleToIndex.Find(Role))
 	{
-		return AnimContexts[*RoleIndex];
+		return AnimContexts[*RoleIndex]->GetFirstObjectParam();
 	}
 		
 	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
 	return nullptr;
+}
+
+const FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role) const
+{
+	if (const int32* RoleIndex = RoleToIndex.Find(Role))
+	{
+		return AnimContexts[*RoleIndex];
+	}
+		
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
+	return nullptr;	
+}
+	
+FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role)
+{
+	if (const int32* RoleIndex = RoleToIndex.Find(Role))
+	{
+		return AnimContexts[*RoleIndex];
+	}
+		
+	UE_LOG(LogPoseSearch, Error, TEXT("FSearchContext::GetAnimContext - Role %s could not be found!"), *Role.ToString());
+	return nullptr;	
 }
 
 FTransform FSearchContext::GetWorldBoneTransformAtTime(float SampleTime, const FRole& SampleRole, int8 SchemaBoneIdx)
