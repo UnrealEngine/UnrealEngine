@@ -49,9 +49,6 @@ public:
 	// Warp policy
 	TSharedPtr<IDisplayClusterWarpPolicy, ESPMode::ThreadSafe> WarpPolicy;
 
-	// Is geometry context data must should be updated
-	bool bUpdateGeometryContext = true;
-
 	// (optional) this a view target point. By default used AABB center.
 	TOptional<FVector> OverrideViewTarget;
 

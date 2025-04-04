@@ -15,26 +15,36 @@
 /////////////////////////////////////////////////////////////////////////////////
 bool FDisplayClusterWarpBlend_GeometryProxy::UpdateFrustumGeometry()
 {
+	bIsGeometryValid = false;
 	switch (FrustumGeometryType)
 	{
 	case EDisplayClusterWarpFrustumGeometryType::WarpMesh:
-		return ImplUpdateFrustumGeometry_WarpMesh();
+		bIsGeometryValid = ImplUpdateFrustumGeometry_WarpMesh();
+		break;
 
 	case EDisplayClusterWarpFrustumGeometryType::WarpProceduralMesh:
-		return ImplUpdateFrustumGeometry_WarpProceduralMesh();
+		bIsGeometryValid = ImplUpdateFrustumGeometry_WarpProceduralMesh();
+		break;
 
 	case EDisplayClusterWarpFrustumGeometryType::WarpMap:
-		return ImplUpdateFrustumGeometry_WarpMap();
+		bIsGeometryValid = ImplUpdateFrustumGeometry_WarpMap();
+		break;
 
 	case EDisplayClusterWarpFrustumGeometryType::MPCDIAttributes:
-		return ImplUpdateFrustumGeometry_MPCDIAttributes();
+		bIsGeometryValid = ImplUpdateFrustumGeometry_MPCDIAttributes();
+		break;
 
 	default:
 		break;
 	}
 
-	bIsGeometryValid = false;
-	return false;
+	if (!bIsGeometryValid)
+	{
+		// In case of an error, the cached data is invalidated
+		bIsGeometryCacheValid = false;
+	}
+	
+	return bIsGeometryValid;
 }
 
 const IDisplayClusterRender_MeshComponentProxy* FDisplayClusterWarpBlend_GeometryProxy::GetWarpMeshProxy_RenderThread() const
@@ -78,41 +88,20 @@ bool FDisplayClusterWarpBlend_GeometryProxy::MarkWarpFrustumGeometryComponentDir
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_MPCDIAttributes()
 {
-	bIsGeometryValid = false;
-
-	// Update caches
-	if ((bIsGeometryValid = bIsGeometryCacheValid) == false)
-	{
-		bIsGeometryValid = ImplUpdateFrustumGeometryCache_MPCDIAttributes();
-	}
-
 	GeometryCache.GeometryToOrigin = FTransform::Identity;
 
-	return bIsGeometryValid;
+	return ImplUpdateFrustumGeometryCache_MPCDIAttributes();
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpMap()
 {
-	bIsGeometryValid = false;
+	GeometryCache.GeometryToOrigin = FTransform::Identity;
 
-	if (WarpMapTexture.IsValid() && WarpMapTexture->IsEnabled())
-	{
-		// Update caches
-		if ((bIsGeometryValid = bIsGeometryCacheValid) == false)
-		{
-			bIsGeometryValid = ImplUpdateFrustumGeometryCache_WarpMap();
-		}
-
-		GeometryCache.GeometryToOrigin = FTransform::Identity;
-	}
-
-	return bIsGeometryValid;
+	return ImplUpdateFrustumGeometryCache_WarpMap();
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpMesh()
 {
-	bIsGeometryValid = false;
-
 	if (!WarpMeshComponent.IsValid())
 	{
 		return false;
@@ -127,6 +116,7 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpMesh(
 		// mesh deleted?
 		WarpMeshComponent->ReleaseProxyGeometry();
 		bIsMeshComponentLost = true;
+
 		return false;
 	};
 
@@ -138,9 +128,9 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpMesh(
 	}
 	
 	// Update caches
-	if ((bIsGeometryValid = bIsGeometryCacheValid) == false)
+	if (!ImplUpdateFrustumGeometryCache_WarpMesh())
 	{
-		bIsGeometryValid = ImplUpdateFrustumGeometryCache_WarpMesh();
+		return false;
 	}
 
 	if (OriginComponent)
@@ -155,13 +145,11 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpMesh(
 		GeometryCache.GeometryToOrigin = StaticMeshComponent->GetRelativeTransform();
 	}
 
-	return bIsGeometryValid;
+	return true;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpProceduralMesh()
 {
-	bIsGeometryValid = false;
-
 	if (!WarpMeshComponent.IsValid())
 	{
 		return false;
@@ -187,24 +175,12 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpProce
 	}
 
 	// Update caches
-	if ((bIsGeometryValid = bIsGeometryCacheValid) == false)
+	if (!ImplUpdateFrustumGeometryCache_WarpProceduralMesh())
 	{
-		bIsGeometryValid = ImplUpdateFrustumGeometryCache_WarpProceduralMesh();
+		return false;
 	}
 
-	// These matrices were copied from LocalPlayer.cpp.
-	// They change the coordinate system from the Unreal "Game" coordinate system to the Unreal "Render" coordinate system
-	static const FMatrix Game2Render(
-		FPlane(0, 0, 1, 0),
-		FPlane(1, 0, 0, 0),
-		FPlane(0, 1, 0, 0),
-		FPlane(0, 0, 0, 1));
-
-	static const FMatrix Render2Game = Game2Render.Inverse();
-
-	// Procedural mesh coord is render, so convert to game at first
-	FMatrix GeometryToOriginMatrix;// = Render2Game;
-
+	FMatrix GeometryToOriginMatrix;
 	if (OriginComponent)
 	{
 		FMatrix MeshToWorldMatrix = ProceduralMeshComponent->GetComponentTransform().ToMatrixWithScale();
@@ -219,62 +195,77 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometry_WarpProce
 
 	GeometryCache.GeometryToOrigin.SetFromMatrix(GeometryToOriginMatrix);
 
-	return bIsGeometryValid;
+	return true;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_WarpMesh()
 {
-	bIsGeometryValid = false;
-
 	if (WarpMeshComponent.IsValid())
 	{
 		const FStaticMeshLODResources* StaticMeshLODResources = WarpMeshComponent->GetStaticMeshComponentLODResources(StaticMeshComponentLODIndex);
 		if (StaticMeshLODResources != nullptr)
 		{
+			if (bIsGeometryCacheValid)
+			{
+				return true;
+			}
+
 			FDisplayClusterWarpBlendMath_WarpMesh MeshHelper(*StaticMeshLODResources);
 
 			GeometryCache.AABBox = MeshHelper.CalcAABBox();
 			MeshHelper.CalcSurfaceVectors(GeometryCache.SurfaceViewNormal, GeometryCache.SurfaceViewPlane);
 
 			bIsGeometryCacheValid = true;
-			bIsGeometryValid = true;
+
+			return true;
 		}
 	}
 
-	return bIsGeometryValid;
+	bIsGeometryCacheValid = false;
+
+	return false;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_WarpProceduralMesh()
 {
-	bIsGeometryValid = false;
-
 	if (WarpMeshComponent.IsValid())
 	{
 		const FProcMeshSection* ProcMeshSection = WarpMeshComponent->GetProceduralMeshComponentSection(ProceduralMeshComponentSectionIndex);
 		if (ProcMeshSection != nullptr)
 		{
+			if (bIsGeometryCacheValid)
+			{
+				return true;
+			}
+
 			FDisplayClusterWarpBlendMath_WarpProceduralMesh ProceduralMeshHelper(*ProcMeshSection);
 
 			GeometryCache.AABBox = ProceduralMeshHelper.CalcAABBox();
 			ProceduralMeshHelper.CalcSurfaceVectors(GeometryCache.SurfaceViewNormal, GeometryCache.SurfaceViewPlane);
 
 			bIsGeometryCacheValid = true;
-			bIsGeometryValid = true;
 
 			return true;
 		}
 	}
+
+	bIsGeometryCacheValid = false;
 
 	return false;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_WarpMap()
 {
-	// WarpMap must be initialized before, outside
-	bIsGeometryValid = false;
-	
+
 	if (WarpMapTexture.IsValid() && WarpMapTexture->IsEnabled())
 	{
+		if (bIsGeometryCacheValid)
+		{
+			// use cached values
+			return true;
+		}
+
+		// Update cache
 		FDisplayClusterWarpBlendMath_WarpMap DataHelper(*(WarpMapTexture.Get()));
 
 		GeometryCache.AABBox = DataHelper.GetAABBox();
@@ -282,22 +273,27 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_Warp
 		GeometryCache.SurfaceViewPlane  = DataHelper.GetSurfaceViewPlane();
 
 		bIsGeometryCacheValid = true;
-		bIsGeometryValid = true;
 
 		return true;
 	}
+
+	bIsGeometryCacheValid = false;
 
 	return false;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_MPCDIAttributes()
 {
-	// WarpMap must be initialized before, outside
-	bIsGeometryValid = false;
-
 	switch (MPCDIAttributes.ProfileType)
 	{
 	case EDisplayClusterWarpProfileType::warp_2D:
+		if (bIsGeometryCacheValid)
+		{
+			// use cached value
+			return true;
+		}
+
+		// Update cached value
 		GeometryCache.SurfaceViewNormal = FVector(1, 0, 0);
 		GeometryCache.SurfaceViewPlane = FVector(1, 0, 0);
 
@@ -311,16 +307,18 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_MPCD
 
 			GeometryCache.AABBox = WarpAABB;
 		}
-		break;
+
+		bIsGeometryCacheValid = true;
+
+		return true;
 
 	default:
-		return false;
+		break;
 	}
 
-	bIsGeometryCacheValid = true;
-	bIsGeometryValid = true;
+	bIsGeometryCacheValid = false;
 
-	return true;
+	return false;
 }
 
 bool FDisplayClusterWarpBlend_GeometryProxy::UpdateFrustumGeometryLOD(const FIntPoint& InSizeLOD)

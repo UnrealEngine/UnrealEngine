@@ -101,8 +101,6 @@ void FDisplayClusterWarpInFrustumFitPolicy::BeginCalcFrustum(IDisplayClusterView
 	// Override view direction for entire group
 	if (WarpData.WarpEye.IsValid())
 	{
-		WarpData.WarpEye->bUpdateGeometryContext = !bGeometryContextsUpdated;
-
 		// Overrides the view direction vector to build a custom "projection plane".
 		if (GDisplayClusterWarpInFrustumFitPolicyUseStaticViewDirectionForMPCDIProfile2D && WarpBlend->GetWarpProfileType() == EDisplayClusterWarpProfileType::warp_2D)
 		{

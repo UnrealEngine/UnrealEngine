@@ -92,17 +92,14 @@ bool FDisplayClusterWarpBlend::CalcFrustumContext(const TSharedPtr<FDisplayClust
 
 	FDisplayClusterWarpBlendMath_Frustum Frustum(CurrentWarpData, GeometryContext);
 
+	if (!GeometryContext.UpdateGeometryContext(InWarpEye->WorldScale))
+	{
+		// wrong geometry
+		return false;
+	}
+
 	// Override settings from warp policy
 	BeginCalcFrustum(InWarpEye);
-
-	if (InWarpEye->bUpdateGeometryContext)
-	{
-		if (!GeometryContext.UpdateGeometryContext(InWarpEye->WorldScale))
-		{
-			// wrong geometry
-			return false;
-		}
-	}
 
 	if (!Frustum.CalcFrustum())
 	{
