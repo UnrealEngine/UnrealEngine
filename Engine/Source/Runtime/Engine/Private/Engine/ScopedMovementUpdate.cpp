@@ -89,7 +89,9 @@ void FScopedMovementUpdate::RevertMove()
 			Component->RelativeLocation = InitialRelativeLocation;
 			Component->RelativeRotation = InitialRelativeRotation;
 			Component->RelativeScale3D = InitialRelativeScale;
-
+			Component->RelativeRotationCache.RotatorToQuat(InitialRelativeRotation);
+			Component->WorldRotationCache.RotatorToQuat(InitialTransform.Rotator());
+			
 			if (!IsDeferringUpdates())
 			{
 				Component->PropagateTransformUpdate(true);
