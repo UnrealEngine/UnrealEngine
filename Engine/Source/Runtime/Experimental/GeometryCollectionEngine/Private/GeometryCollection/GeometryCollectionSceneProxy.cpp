@@ -1249,6 +1249,8 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		MaterialSections[SectionIndex].bCastShadow = true;
 	}
 
+	OnMaterialsUpdated();
+
 	const bool bHasGeometryBoundingBoxes = 
 		Collection->HasAttribute("BoundingBox", FGeometryCollection::GeometryGroup) &&
 		Collection->NumElements(FGeometryCollection::GeometryGroup);
