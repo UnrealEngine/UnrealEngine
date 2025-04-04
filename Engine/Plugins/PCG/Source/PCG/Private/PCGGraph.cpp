@@ -676,7 +676,18 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		TMap<uint32, FPCGStackContext>* CompiledStackContexts = Cache.TopGraphToStackContextMap.Find(this);
 		TMap<uint32, TArray<TObjectPtr<UPCGComputeGraph>>>* CompiledComputeGraphs = Cache.TopGraphToComputeGraphMap.Find(this);
 
-		CookedCompilationData = NewObject<UPCGGraphCompilationData>(this);
+		if (CookedCompilationData != nullptr)
+		{
+			// Reset and reuse the instance for determinism during multi-platform cooks,
+			// to avoid the sub-object name being different for each platform.
+			CookedCompilationData->Tasks.Reset();
+			CookedCompilationData->StackContexts.Reset();
+			CookedCompilationData->ComputeGraphs.Reset();
+		}
+		else
+		{
+			CookedCompilationData = NewObject<UPCGGraphCompilationData>(this);
+		}
 
 		if (ensure(CompiledTasks))
 		{
