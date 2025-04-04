@@ -70,7 +70,7 @@ namespace UE::PoseSearch
 						
 						if (CurrSample.Animation->AuthoredSyncMarkers.Num() == NextSample.Animation->AuthoredSyncMarkers.Num())
 						{
-							for (int j = 0; j < BlendSamples.Num(); ++j)
+							for (int j = 0; j < CurrSample.Animation->AuthoredSyncMarkers.Num(); ++j)
 							{
 								if (CurrSample.Animation->AuthoredSyncMarkers[j].MarkerName != NextSample.Animation->AuthoredSyncMarkers[j].MarkerName)
 								{
