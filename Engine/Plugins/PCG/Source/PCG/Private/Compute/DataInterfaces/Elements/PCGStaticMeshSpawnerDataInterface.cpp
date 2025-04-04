@@ -294,6 +294,12 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return false;
 	}
 
+	if (!bRegisteredPrimitives)
+	{
+		InBinding->MeshSpawnersToPrimitives.Add(ProducerKernel, {});
+		bRegisteredPrimitives = true;
+	}
+
 	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 	if (!ensure(Context))
@@ -388,8 +394,6 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		}
 		else
 		{
-			InBinding->MeshSpawnersToPrimitives.Add(ProducerKernel, {});
-
 			// No component set up means we have no more work to do.
 			return true;
 		}
@@ -439,6 +443,7 @@ void UPCGStaticMeshSpawnerDataProvider::Reset()
 	CustomFloatCount = 0;
 	bPrimitivesSetUp = false;
 	NumPrimitivesSetup = 0;
+	bRegisteredPrimitives = false;
 
 	Super::Reset();
 }
