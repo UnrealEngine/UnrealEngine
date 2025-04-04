@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"HierarchyTableRuntime",
 					"HierarchyTableAnimationRuntime",
 					"PoseSearch",
+					"Chooser",
 					"RigVM",
 				}
 			);

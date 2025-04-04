@@ -236,8 +236,9 @@ namespace UE::AnimNext
 				PoseSearchPlayRate = bPoseSearchPlayRateEnabled ? PoseSearchPlayRate : FFloatInterval(1.f, 1.f);
 #endif // ENABLE_ANIM_DEBUG
 
+				FChooserEvaluationContext EvaluationContext(const_cast<UObject*>(AnimContext));
 				UPoseSearchLibrary::UpdateMotionMatchingState(
-					AnimContext,
+					&EvaluationContext,
 					PoseHistory,
 					DatabasesToSearch,
 					DeltaTime,
