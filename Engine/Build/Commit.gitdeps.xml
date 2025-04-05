@@ -84301,9 +84301,12 @@
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/Colors.svg" Hash="1dba43b65f7c6f3dbff59aa28fcfeb737ebfbc18" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/FrustumOnTop.svg" Hash="86429b4024aa3b90c3e540461873222d346eabd0" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/FrustumUnderneath.svg" Hash="7eb8766d64722f81787fe30bd58a4b2939131059" />
+    <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/LabelSymbol.svg" Hash="7183d5481d6052ff7c0f883e95623de0aa7436fc" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/PolyPath_40x.png" Hash="eaf2fa4ad0785c1329eec3651c75cdcc3aa8e0cf" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/Sliders.svg" Hash="70ce844794eb7694d48f1d69fb509c604a9a99b3" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/Template.svg" Hash="e593020553a95b2c6ef0c00622de0c3d7f56e8a6" />
+    <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/dome.svg" Hash="56226e167e8caf1665062f1d52b3bb0043e446e8" />
+    <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OperatorPanel/orthographic.svg" Hash="56226e167e8caf1665062f1d52b3bb0043e446e8" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OutputMapping/CornerImage.svg" Hash="7bfc5d492e8861a9f7614eec26fcaa0763a9a709" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OutputMapping/ResizeAreaHandle_20x.png" Hash="6242c54270b3fed8c1d74deb7ba67f4f5d38e0d2" />
     <File Name="Engine/Plugins/Runtime/nDisplay/Content/Icons/OutputMapping/Snapping.svg" Hash="3875bf3a2dc86112bc7ffd17682ae93f3b38be78" />
