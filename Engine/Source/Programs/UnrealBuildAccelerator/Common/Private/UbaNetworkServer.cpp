@@ -144,8 +144,11 @@ namespace uba
 			if (m_disconnectCalled.fetch_add(1) != 0)
 				return;
 			SetShouldDisconnect();
-			if (--m_activeWorkerCount == 0) // Will disconnect in send if there are active workers
+			int activeWorkerCount = --m_activeWorkerCount;
+			if (!activeWorkerCount) // Will disconnect in send if there are active workers
 				TestDisconnect();
+			else
+				m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers"), m_id, activeWorkerCount);
 		}
 
 		bool Stop()
@@ -157,7 +160,7 @@ namespace uba
 			{
 				if (TimeToMs(GetTime() - startTimer) > 3000)
 				{
-					m_server.m_logger.Error(TC("Connection has waited 3 seconds to stop... something is stuck (Active worker count: %u)"), m_activeWorkerCount.load());
+					m_server.m_logger.Error(TC("Connection %u has waited 3 seconds to stop... something is stuck (Active worker count: %u)"), m_id, m_activeWorkerCount.load());
 					PrintAllCallstacks(m_server.m_logger);
 					return false;
 				}

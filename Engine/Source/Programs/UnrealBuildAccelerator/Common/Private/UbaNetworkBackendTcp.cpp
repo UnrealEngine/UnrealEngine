@@ -847,24 +847,34 @@ namespace uba
 				u32 lastError = WSAGetLastError();
 				if (lastError == WSAEWOULDBLOCK)
 				{
-					u64 timeoutMs = 10 * 60 * 1000; // 10 minutes send timeout
+					u64 timeoutMs = 40 * 1000; // 40 seconds timeout to begin with
 
-					WSAPOLLFD p;
-					p.fd = socket;
-					p.revents = 0;
-					p.events = POLLWRNORM;
-					int res = WSAPoll(&p, 1, int(timeoutMs));
-					if (!res)
+					for (u32 i=0; i!=2; ++i)
 					{
-						logger.Info(TC("SendSocket - WSAPoll returned 10 minutes timeout for socket %i (%s)"), socket, hint);
-						return false;
-					}
-					if (res == SOCKET_ERROR)
-					{
-						#if UBA_LOG_SOCKET_ERRORS
-						logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
-						#endif
-						return false;
+						WSAPOLLFD p;
+						p.fd = socket;
+						p.revents = 0;
+						p.events = POLLWRNORM;
+						int res = WSAPoll(&p, 1, int(timeoutMs));
+						if (!res)
+						{
+							if (i == 0)
+							{
+								logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+								timeoutMs = 10 * 60 * 1000; // 10 minutes send timeout
+								continue;
+							}
+							logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+							return false;
+						}
+						if (res == SOCKET_ERROR)
+						{
+							#if UBA_LOG_SOCKET_ERRORS
+							logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+							#endif
+							return false;
+						}
+						break;
 					}
 					continue;
 				}
