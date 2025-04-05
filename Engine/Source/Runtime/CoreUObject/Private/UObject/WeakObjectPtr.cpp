@@ -241,6 +241,10 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 			// Object memory is still on this server but it's marked as remote so we need to resolve it
 			ResolvedObject = ResolveObject(ResolvedObject, ERemoteReferenceType::Weak);
 		}
+		else
+		{
+			TouchResidentObject(ResolvedObject);
+		}
 	}
 	else if (FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectRemoteId))
 	{
