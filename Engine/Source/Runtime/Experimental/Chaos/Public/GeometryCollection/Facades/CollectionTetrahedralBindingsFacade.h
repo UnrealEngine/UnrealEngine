@@ -216,11 +216,33 @@ namespace GeometryCollection::Facades
 				{
 					for (const FIntVector4& Tet : ParentsArray->Get())
 					{
-						const int32 iEnd = Tet[3] == INDEX_NONE ? 3 : 4;
-						for (int32 i = 0; i < iEnd; i++) MinIndexValue = FMath::Min(MinIndexValue, Tet[i]);
+						const int32 IndexEnd = Tet[3] == INDEX_NONE ? 3 : 4;
+						for (int32 LocalIdx = 0; LocalIdx < IndexEnd; ++LocalIdx)
+						{
+							MinIndexValue = FMath::Min(MinIndexValue, Tet[LocalIdx]);
+						}
 					}
 				}
 				return MinIndexValue;
+			}
+			CHAOS_API int32 MinIndexPosition() const
+			{
+				MinIndexValue = TNumericLimits<int32>::Max();
+				int32 OutMinIndexPosition = INDEX_NONE;
+				for (int32 TetIdx = 0; TetIdx < ParentsArray->Get().Num(); ++TetIdx)
+				{
+					const FIntVector4& Tet = ParentsArray->Get()[TetIdx];
+					const int32 IndexEnd = Tet[3] == INDEX_NONE ? 3 : 4;
+					for (int32 LocalIdx = 0; LocalIdx < IndexEnd; ++LocalIdx)
+					{
+						if (Tet[LocalIdx] < MinIndexValue)
+						{
+							MinIndexValue = FMath::Min(MinIndexValue, Tet[LocalIdx]);
+							OutMinIndexPosition = TetIdx;
+						}
+					}
+				}
+				return OutMinIndexPosition;
 			}
 			CHAOS_API int32 MaxIndex() const
 			{
@@ -228,8 +250,11 @@ namespace GeometryCollection::Facades
 				{
 					for (const FIntVector4& Tet : ParentsArray->Get())
 					{
-						const int32 iEnd = Tet[3] == INDEX_NONE ? 3 : 4;
-						for (int32 i = 0; i < iEnd; i++) MaxIndexValue = FMath::Max(MaxIndexValue, Tet[i]);
+						const int32 IndexEnd = Tet[3] == INDEX_NONE ? 3 : 4;
+						for (int32 LocalIdx = 0; LocalIdx < IndexEnd; ++LocalIdx)
+						{
+							MaxIndexValue = FMath::Max(MaxIndexValue, Tet[LocalIdx]);
+						}
 					}
 				}
 				return MaxIndexValue;

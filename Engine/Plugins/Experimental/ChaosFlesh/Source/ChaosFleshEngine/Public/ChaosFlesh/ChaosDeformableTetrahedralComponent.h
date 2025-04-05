@@ -140,6 +140,7 @@ public:
 	
 	//~ Begin IDataflowGeometryCachable Interface
 	virtual TArray<FVector3f> GetGeometryCachePositions(const USkeletalMesh* SkeletalMesh) const override;
+	virtual TArray<FVector3f> GetGeometryCachePositions(const UStaticMesh* StaticMesh) const override;
 
 	virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const override;
 

@@ -11,6 +11,7 @@
 
 class USkeletalMesh;
 class USkinnedAsset;
+class UStaticMesh;
 
 UINTERFACE(meta = (CannotImplementInterfaceInBlueprint), MinimalAPI)
 class UDataflowGeometryCachable : public UInterface
@@ -26,6 +27,9 @@ class IDataflowGeometryCachable
 public:
 	/** Computes skeletal mesh positions for geometry cache */
 	virtual TArray<FVector3f> GetGeometryCachePositions(const USkeletalMesh* SkeletalMesh) const = 0;
+
+	/** Computes static mesh positions for geometry cache */
+	virtual TArray<FVector3f> GetGeometryCachePositions(const UStaticMesh* StaticMesh) const = 0;
 
 	/** Get mapping from final mesh vertex index to raw import vertex index */
 	virtual TOptional<TArray<int32>> GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const = 0;

@@ -8,6 +8,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 
 #if WITH_EDITOR 
 #include "FileHelpers.h"
@@ -69,6 +70,24 @@ namespace UE::DataflowSimulationGeometryCache
 		}
 		FTrackWriter& TrackWriter = Writer.GetTrackWriter(Index);
 		TrackWriter.ImportedVertexNumbers = ImportedVertexNumbers;
+		TrackWriter.WriteAndClose(PositionsToMoveFrom);
+#endif
+	}
+
+	void SaveGeometryCache(UGeometryCache& GeometryCache, float FrameRate, const UStaticMesh& StaticMesh, TArrayView<TArray<FVector3f>> PositionsToMoveFrom)
+	{
+#if WITH_EDITOR 
+		using UE::GeometryCacheHelpers::FGeometryCacheConstantTopologyWriter;
+		using UE::GeometryCacheHelpers::AddTrackWriterFromStaticMesh;
+		FGeometryCacheConstantTopologyWriter::FConfig Config; Config.FPS = FrameRate;
+		using FTrackWriter = FGeometryCacheConstantTopologyWriter::FTrackWriter;
+		FGeometryCacheConstantTopologyWriter Writer(GeometryCache, Config);
+		const int32 Index = AddTrackWriterFromStaticMesh(Writer, StaticMesh);
+		if (Index == INDEX_NONE)
+		{
+			return;
+		}
+		FTrackWriter& TrackWriter = Writer.GetTrackWriter(Index);
 		TrackWriter.WriteAndClose(PositionsToMoveFrom);
 #endif
 	}

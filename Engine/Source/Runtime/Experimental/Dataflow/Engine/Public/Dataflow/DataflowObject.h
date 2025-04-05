@@ -250,6 +250,10 @@ public:
 	/** SkeletalMesh interpolated from simulation */
 	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
 	TSoftObjectPtr<UObject> PreviewEmbeddedSkeletalMesh = nullptr;
+
+	/** Static Mesh interpolated from simulation */
+	UPROPERTY(DuplicateTransient, AssetRegistrySearchable)
+	TSoftObjectPtr<UObject> PreviewEmbeddedStaticMesh = nullptr;
 #endif
 
 #if WITH_EDITOR

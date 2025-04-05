@@ -38,8 +38,12 @@ public:
 		RegisterOutputConnection(&Collection, &Collection);
 		RegisterInputConnection(&StaticMeshIn);
 		RegisterInputConnection(&SkeletalMeshIn);
-		RegisterInputConnection(&TransformSelection);
-		RegisterInputConnection(&GeometryGroupGuidsIn);
+		RegisterInputConnection(&TransformSelection)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
+		RegisterInputConnection(&GeometryGroupGuidsIn)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
 		RegisterOutputConnection(&SKMDynamicMesh)
 			.SetCanHidePin(true)
 			.SetPinIsHidden(true);
@@ -51,11 +55,11 @@ private:
 	FManagedArrayCollection Collection;
 
 	/** The input mesh, whose render surface is used to generate bindings. */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "StaticMesh"))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", DisplayName = "Static Mesh", meta = (DataflowInput, EditCondition = "SkeletalMeshIn == nullptr"))
 	TObjectPtr<const UStaticMesh> StaticMeshIn = nullptr;
 
 	/** The input mesh, whose render surface is used to generate bindings. */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DataflowInput, DisplayName = "SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", DisplayName = "Skeletal Mesh", meta = (DataflowInput, EditCondition = "StaticMeshIn == nullptr"))
 	TObjectPtr<const USkeletalMesh> SkeletalMeshIn = nullptr;
 
 	/** Only meshes with transforms in TransformSelection will be bound. */
@@ -67,7 +71,7 @@ private:
 	TArray<FString> GeometryGroupGuidsIn;
 
 	/** Use the import geometry of the skeletal mesh. */
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "UseSkeletalMeshImportModel"))
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (DisplayName = "UseSkeletalMeshImportModel", EditCondition = "MeshInputType == EChaosFleshGenerateSurfaceBindingsMeshInputType::SkeletalMesh", EditConditionHides))
 	bool bUseSkeletalMeshImportModel = false;
 
 	/** Enable binding to the exterior hull of the tetrahedron mesh. */

@@ -59,6 +59,7 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 			SceneDescription->BlueprintTransform = DataflowAsset->PreviewBlueprintTransform; 
 			SceneDescription->GeometryCacheAsset = Cast<UGeometryCache>(DataflowAsset->PreviewGeometryCacheAsset.LoadSynchronous());
 			SceneDescription->EmbeddedSkeletalMesh = Cast<USkeletalMesh>(DataflowAsset->PreviewEmbeddedSkeletalMesh.LoadSynchronous());
+			SceneDescription->EmbeddedStaticMesh = Cast<UStaticMesh>(DataflowAsset->PreviewEmbeddedStaticMesh.LoadSynchronous());
 		}
 		if(SceneDescription->BlueprintClass == nullptr)
 		{
@@ -447,7 +448,7 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 			DataflowAsset->PreviewBlueprintTransform = SceneDescription->BlueprintTransform;
 			DataflowAsset->PreviewGeometryCacheAsset = SceneDescription->GeometryCacheAsset;
 			DataflowAsset->PreviewEmbeddedSkeletalMesh = SceneDescription->EmbeddedSkeletalMesh;
-
+			DataflowAsset->PreviewEmbeddedStaticMesh = SceneDescription->EmbeddedStaticMesh;
 			DataflowAsset->MarkPackageDirty();
 #endif
 		}
@@ -469,7 +470,9 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 	float Time = TimeRange[0];
 	TObjectPtr<AActor> GetRootActor = SimulationScene->GetRootActor();
 	TObjectPtr<AActor> PreviewActor = SimulationScene->GetPreviewActor();
-	if (CacheAsset && GeometryCacheAsset && GetRootActor && EmbeddedSkeletalMesh)
+	const bool UseSkeletalMesh = EmbeddedSkeletalMesh != nullptr;
+	const bool UseStaticMesh = EmbeddedStaticMesh != nullptr;
+	if (CacheAsset && GeometryCacheAsset && GetRootActor && (UseSkeletalMesh || UseStaticMesh))
 	{
 		IDataflowGeometryCachable* GeometryCachable = nullptr; //interface for ChaosDeformableTetrahedralComponent
 
@@ -489,20 +492,36 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 			UE_LOG(LogDataflowSimulationGeometryCache, Error, TEXT("No GeometryCachable Component in the Preview Actor"));
 			return;
 		}
-		TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(*EmbeddedSkeletalMesh);
-		if (!OptionalMap)
-		{
-			return;
-		}
-		const TArray<int32>& Map = OptionalMap.GetValue();
-		TArray<uint32> ImportedVertexNumbers = TArray<uint32>(reinterpret_cast<const uint32*>(Map.GetData()), Map.Num());
 		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
 		{
 			Cast<AChaosCacheManager>(GetRootActor)->SetStartTime(Time);
-			RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
+			if (UseSkeletalMesh)
+			{
+				RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedSkeletalMesh);
+			}
+			else
+			{
+				RenderPositions[Frame] = GeometryCachable->GetGeometryCachePositions(EmbeddedStaticMesh);
+			}
 			Time += SimulationScene->GetDeltaTime();
 		}
-		UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
+		if (UseSkeletalMesh)
+		{
+			TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(*EmbeddedSkeletalMesh);
+			if (!OptionalMap)
+			{
+				UE_LOG(LogDataflowSimulationGeometryCache, Error, TEXT("Failed to get MeshImportVertexMap for the skeletal mesh. See the log for more info."));
+				return;
+			}
+			const TArray<int32>& Map = OptionalMap.GetValue();
+			TArray<uint32> ImportedVertexNumbers = TArray<uint32>(reinterpret_cast<const uint32*>(Map.GetData()), Map.Num());
+			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedSkeletalMesh, ImportedVertexNumbers, RenderPositions);
+		}
+		else // UseStaticMesh
+		{
+			UE::DataflowSimulationGeometryCache::SaveGeometryCache(*GeometryCacheAsset, float(CacheParams.FrameRate), *EmbeddedStaticMesh, RenderPositions);
+		}
+
 		UE::DataflowSimulationGeometryCache::SavePackage(*GeometryCacheAsset);
 	}
 }

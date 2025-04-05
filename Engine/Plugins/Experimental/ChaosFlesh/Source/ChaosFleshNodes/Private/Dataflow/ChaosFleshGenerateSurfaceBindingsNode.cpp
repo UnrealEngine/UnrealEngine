@@ -14,6 +14,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCollection/Facades/CollectionTetrahedralBindingsFacade.h"
+#include "GeometryCollection/GeometryCollectionEngineConversion.h"
 #include "IndexTypes.h"
 #include "MeshDescription.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -33,28 +34,52 @@ DEFINE_LOG_CATEGORY(LogMeshBindings);
 void
 BuildVertexToVertexAdjacencyBuffer(
 	const UE::Geometry::FDynamicMesh3 DynamicMesh,
-	TArray<TArray<uint32>>& NeighborNodes)
+	TArray<TArray<uint32>>& OutNeighborNodes)
 {
-	NeighborNodes.SetNum(DynamicMesh.VertexCount());
-	for (int i = 0; i < DynamicMesh.TriangleCount(); i++)
+	OutNeighborNodes.SetNum(DynamicMesh.VertexCount());
+	for (int32 TriIdx = 0; TriIdx < DynamicMesh.TriangleCount(); ++TriIdx)
 	{
-		const UE::Geometry::FIndex3i& Tri = DynamicMesh.GetTriangle(i);
-		TArray<uint32>& N0 = NeighborNodes[Tri[0]];
+		const UE::Geometry::FIndex3i& Tri = DynamicMesh.GetTriangle(TriIdx);
+		TArray<uint32>& N0 = OutNeighborNodes[Tri[0]];
 		N0.AddUnique(Tri[1]);
 		N0.AddUnique(Tri[2]);
-		TArray<uint32>& N1 = NeighborNodes[Tri[1]];
+		TArray<uint32>& N1 = OutNeighborNodes[Tri[1]];
 		N1.AddUnique(Tri[0]);
 		N1.AddUnique(Tri[2]);
-		TArray<uint32>& N2 = NeighborNodes[Tri[2]];
+		TArray<uint32>& N2 = OutNeighborNodes[Tri[2]];
 		N2.AddUnique(Tri[0]);
 		N2.AddUnique(Tri[1]);
 	}
 }
 
+void UnloadMeshDescription(const FMeshDescription& SourceMesh,
+	TArray<FVector3f>& OutVertices, TArray<FIntVector>& OutTriangles, TArray<TArray<uint32>>& OutNeighborNodes)
+{
+	FDynamicMesh3 DynamicMesh;
+	FMeshDescriptionToDynamicMesh Converter;
+	Converter.Convert(&SourceMesh, DynamicMesh);
+
+	OutVertices.SetNumUninitialized(DynamicMesh.VertexCount());
+	for (int32 VertexIdx = 0; VertexIdx < DynamicMesh.VertexCount(); ++VertexIdx)
+	{
+		const FVector3d& Pos = DynamicMesh.GetVertex(VertexIdx);
+		OutVertices[VertexIdx].Set(Pos[0], Pos[1], Pos[2]);
+	}
+
+	OutTriangles.SetNumUninitialized(DynamicMesh.TriangleCount());
+	for (int32 TriIdx = 0; TriIdx < DynamicMesh.TriangleCount(); ++TriIdx)
+	{
+		const UE::Geometry::FIndex3i& Tri = DynamicMesh.GetTriangle(TriIdx);
+		OutTriangles[TriIdx] = FIntVector(Tri[0], Tri[1], Tri[2]);
+	}
+
+	BuildVertexToVertexAdjacencyBuffer(DynamicMesh, OutNeighborNodes);
+}
+
 void
 BuildVertexToVertexAdjacencyBuffer(
 	const FSkeletalMeshLODRenderData& LodRenderData,
-	TArray<TArray<uint32>>& NeighborNodes)
+	TArray<TArray<uint32>>& OutNeighborNodes)
 {
 	const FRawStaticIndexBuffer16or32Interface* IndexBuffer = LodRenderData.MultiSizeIndexContainer.GetIndexBuffer();
 	const uint32 IndexCount = IndexBuffer->Num();
@@ -62,8 +87,8 @@ BuildVertexToVertexAdjacencyBuffer(
 	const FPositionVertexBuffer& VertexBuffer = LodRenderData.StaticVertexBuffers.PositionVertexBuffer;
 	const uint32 VertexCount = LodRenderData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 
-	NeighborNodes.SetNum(0); // clear, to init clean
-	NeighborNodes.SetNum(VertexCount);
+	OutNeighborNodes.SetNum(0); // clear, to init clean
+	OutNeighborNodes.SetNum(VertexCount);
 
 	int32 BaseTriangle = 0;
 	int32 BaseVertex = 0;
@@ -96,7 +121,7 @@ BuildVertexToVertexAdjacencyBuffer(
 			for (int32 i = 0; i < 3; ++i)
 			{
 				const uint32 VertexIndex = RedirectionArray[V[i]] = UniqueIndexMap.FindOrAdd(P[i], V[i]);
-				TArray<uint32>& AdjacentVertices = NeighborNodes[VertexIndex];
+				TArray<uint32>& AdjacentVertices = OutNeighborNodes[VertexIndex];
 				for (int32 a = 1; a < 3; ++a)
 				{
 					const uint32 AdjacentVertexIndex = V[(i + a) % 3];
@@ -114,12 +139,12 @@ BuildVertexToVertexAdjacencyBuffer(
 			const int32 SiblingIndex = RedirectionArray[VertexIt];
 			if (SiblingIndex != VertexIt)
 			{
-				for (int32 i = 0; i < NeighborNodes[SiblingIndex].Num(); i++)
+				for (int32 i = 0; i < OutNeighborNodes[SiblingIndex].Num(); i++)
 				{
-					const uint32 OtherNode = NeighborNodes[SiblingIndex][i];
+					const uint32 OtherNode = OutNeighborNodes[SiblingIndex][i];
 					if (OtherNode != VertexIt)
 					{
-						NeighborNodes[VertexIt].AddUnique(OtherNode);
+						OutNeighborNodes[VertexIt].AddUnique(OtherNode);
 					}
 				}
 			}
@@ -167,9 +192,9 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 	auto DoubleVert = [](FVector3f V) { return FVector3d(V.X, V.Y, V.Z); };
 	auto TVec3Vert = [](FVector3f V) { return Chaos::TVec3<Chaos::FRealDouble>(V.X, V.Y, V.Z); };
 	
-	if (Out->IsA<FManagedArrayCollection>(&Collection))
+	if (Out->IsA(&Collection))
 	{
-		TUniquePtr<FTetrahedralCollection> InCollection(GetValue<FManagedArrayCollection>(Context, &Collection).NewCopy<FTetrahedralCollection>());
+		TUniquePtr<FTetrahedralCollection> InCollection(GetValue(Context, &Collection).NewCopy<FTetrahedralCollection>());
 		const TManagedArray<FIntVector4>* Tetrahedron = 
 			InCollection->FindAttribute<FIntVector4>(
 				FTetrahedralCollection::TetrahedronAttribute, FTetrahedralCollection::TetrahedralGroup);
@@ -197,22 +222,25 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			InCollection->FindAttribute<FVector3f>(
 				"Vertex", "Vertices");
 
-		TObjectPtr<const USkeletalMesh> SkeletalMesh = GetValue<TObjectPtr<const USkeletalMesh>>(Context, &SkeletalMeshIn);
-		TObjectPtr<const UStaticMesh> StaticMesh = GetValue<TObjectPtr<const UStaticMesh>>(Context, &StaticMeshIn);
+		TObjectPtr<const USkeletalMesh> SkeletalMesh = GetValue(Context, &SkeletalMeshIn);
+		TObjectPtr<const UStaticMesh> StaticMesh = GetValue(Context, &StaticMeshIn);
 		TObjectPtr<UDynamicMesh> OutSKMDynamicMesh = NewObject<UDynamicMesh>();
 		OutSKMDynamicMesh->Reset();
 		FDynamicMesh3& OutSKMDynamicMesh3 = OutSKMDynamicMesh->GetMeshRef();
-		if ((SkeletalMesh || StaticMesh) && 
+
+		const bool UseSkeletalMesh = SkeletalMesh != nullptr;
+		const bool UseStaticMesh = StaticMesh != nullptr;
+		if ((UseSkeletalMesh || UseStaticMesh) &&
 			Tetrahedron && TetrahedronStart && TetrahedronCount &&
 			Triangle && FacesStart && FacesCount &&
 			Vertex)
 		{
 			// Extract positions to bind
 			FString MeshId;
-			TArray<TArray<FVector3f>> MeshVertices;
-			TArray<TArray<FIntVector>> SKMMeshTriangles;
-			TArray<TArray<TArray<uint32>>> MeshNeighborNodes;
-			if (SkeletalMesh)
+			TArray<TArray<FVector3f>> RenderMeshVertices;
+			TArray<TArray<FIntVector>> RenderMeshTriangles;
+			TArray<TArray<TArray<uint32>>> RenderMeshNeighborNodes;
+			if (UseSkeletalMesh)
 			{
 				FPrimaryAssetId Id = SkeletalMesh->GetPrimaryAssetId();
 				MeshId = ChaosFlesh::GetMeshId(SkeletalMesh, bUseSkeletalMeshImportModel);
@@ -221,16 +249,16 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				{
 					FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
 
-					MeshVertices.SetNum(RenderData->LODRenderData.Num());
-					SKMMeshTriangles.SetNum(RenderData->LODRenderData.Num());
-					MeshNeighborNodes.SetNum(RenderData->LODRenderData.Num());
+					RenderMeshVertices.SetNum(RenderData->LODRenderData.Num());
+					RenderMeshTriangles.SetNum(RenderData->LODRenderData.Num());
+					RenderMeshNeighborNodes.SetNum(RenderData->LODRenderData.Num());
 					for (int32 i = 0; i < RenderData->LODRenderData.Num(); i++)
 					{
 						FSkeletalMeshLODRenderData* LODRenderData = &RenderData->LODRenderData[i];
 						const FPositionVertexBuffer& PositionVertexBuffer =
 							LODRenderData->StaticVertexBuffers.PositionVertexBuffer;
 
-						TArray<FVector3f>& Vertices = MeshVertices[i];
+						TArray<FVector3f>& Vertices = RenderMeshVertices[i];
 						Vertices.SetNumUninitialized(PositionVertexBuffer.GetNumVertices());
 						for (uint32 j = 0; j < PositionVertexBuffer.GetNumVertices(); j++)
 						{
@@ -238,18 +266,18 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 							Vertices[j] = Pos;
 						}
 
-						TArray<TArray<uint32>>& NeighborNodes = MeshNeighborNodes[i];
+						TArray<TArray<uint32>>& NeighborNodes = RenderMeshNeighborNodes[i];
 						BuildVertexToVertexAdjacencyBuffer(*LODRenderData, NeighborNodes);
-						BuildTriangles(*LODRenderData, SKMMeshTriangles[i]);
+						BuildTriangles(*LODRenderData, RenderMeshTriangles[i]);
 					}
 				}
 #if WITH_EDITOR
 				else // Import Model
 				{
 					const int32 LODIndex = 0;
-					MeshVertices.SetNum(1);
-					SKMMeshTriangles.SetNum(1);
-					MeshNeighborNodes.SetNum(1);
+					RenderMeshVertices.SetNum(1);
+					RenderMeshTriangles.SetNum(1);
+					RenderMeshNeighborNodes.SetNum(1);
 
 					// Check first if we have bulk data available and non-empty.
 					FMeshDescription SourceMesh;
@@ -270,47 +298,32 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 							SkeletalMeshModel->LODModels[LODIndex].GetMeshDescription(SkeletalMesh, LODIndex, SourceMesh);
 						}
 					}
-
-					FDynamicMesh3 DynamicMesh;
-					FMeshDescriptionToDynamicMesh Converter;
-					Converter.Convert(&SourceMesh, DynamicMesh);
-
-					TArray<FVector3f>& Vertices = MeshVertices[LODIndex];
-					Vertices.SetNumUninitialized(DynamicMesh.VertexCount());
-					for (int32 j = 0; j < DynamicMesh.VertexCount(); j++)
-					{
-						const FVector3d& Pos = DynamicMesh.GetVertex(j);
-						Vertices[j].Set(Pos[0], Pos[1], Pos[2]);
-					}
-
-					TArray<TArray<uint32>>& NeighborNodes = MeshNeighborNodes[LODIndex];
-					BuildVertexToVertexAdjacencyBuffer(DynamicMesh, NeighborNodes);
+					UnloadMeshDescription(SourceMesh, RenderMeshVertices[LODIndex], RenderMeshTriangles[LODIndex], RenderMeshNeighborNodes[LODIndex]);
 				}
 #endif
 			}
 			else // StaticMesh
 			{
 				MeshId = ChaosFlesh::GetMeshId(StaticMesh);
+				const int32 LODIndex = 0;
+				RenderMeshVertices.SetNum(1);
+				RenderMeshTriangles.SetNum(1);
+				RenderMeshNeighborNodes.SetNum(1);
+				FMeshDescription* MeshDescription = FGeometryCollectionEngineConversion::GetMaxResMeshDescriptionWithNormalsAndTangents(StaticMesh);
 
-				const FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
-				const int32 NumLOD = RenderData->LODResources.Num();
-				MeshVertices.SetNum(NumLOD);
-				SKMMeshTriangles.SetNum(NumLOD);
-				for (int32 i = 0; i < NumLOD; i++)
+				if (MeshDescription)
 				{
-					const FStaticMeshLODResources& LODResources = RenderData->LODResources[i];
-					const FPositionVertexBuffer& PositionVertexBuffer = LODResources.VertexBuffers.PositionVertexBuffer;
-					
-					TArray<FVector3f>& Vertices = MeshVertices[i];
-					Vertices.SetNumUninitialized(PositionVertexBuffer.GetNumVertices());
-					for (uint32 j = 0; j < PositionVertexBuffer.GetNumVertices(); j++)
-					{
-						const FVector3f& Pos = PositionVertexBuffer.VertexPosition(j);
-						Vertices[j] = Pos;
-					}
+					UnloadMeshDescription(*MeshDescription, RenderMeshVertices[LODIndex], RenderMeshTriangles[LODIndex], RenderMeshNeighborNodes[LODIndex]);
+				}
+				else
+				{
+					Context.Warning(FString::Printf(
+						TEXT("No MeshDescription found in Static Mesh [%s]."),
+						*StaticMesh->GetName()),
+						this, Out);
 				}
 			}
-			TArray<FString> GeometryGroupGuidsLocal = GetValue<TArray<FString>>(Context, &GeometryGroupGuidsIn);
+			TArray<FString> GeometryGroupGuidsLocal = GetValue(Context, &GeometryGroupGuidsIn);
 			const TManagedArray<FString>* Guids = InCollection->FindAttribute<FString>("Guid", FGeometryCollection::GeometryGroup);
 
 			// Build Tetrahedra
@@ -332,7 +345,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			TArray<int32> GeometryGroupSelected;
 			if (IsConnected(&TransformSelection))
 			{
-				FDataflowTransformSelection InTransformSelection = GetValue<FDataflowTransformSelection>(Context, &TransformSelection);
+				FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
 				if (InTransformSelection.Num() == InCollection->NumElements(FGeometryCollection::TransformGroup))
 				{
 					GeometryGroupSelected = InCollection->TransformSelectionToGeometryIndices(InTransformSelection.AsArray());
@@ -441,33 +454,33 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			// Do intersection tests against tets, then the surface.
 			//
 
-			TArray<TArray<FIntVector4>> Parents; Parents.SetNum(MeshVertices.Num());
-			TArray<TArray<FVector4f>> Weights;	 Weights.SetNum(MeshVertices.Num());
-			TArray<TArray<FVector3f>> Offsets;	 Offsets.SetNum(MeshVertices.Num());
-			TArray<TArray<float>> Masks;		 Masks.SetNum(MeshVertices.Num());
+			TArray<TArray<FIntVector4>> Parents; Parents.SetNum(RenderMeshVertices.Num());
+			TArray<TArray<FVector4f>> Weights;	 Weights.SetNum(RenderMeshVertices.Num());
+			TArray<TArray<FVector3f>> Offsets;	 Offsets.SetNum(RenderMeshVertices.Num());
+			TArray<TArray<float>> Masks;		 Masks.SetNum(RenderMeshVertices.Num());
 			TArray<int32> Orphans;
 			TArray<int32> OrphansCopy;
 			int32 TetHits = 0;
 			int32 TriHits = 0;
 			int32 Adoptions = 0;
 			int32 NumOrphans = 0;
-			for (int32 LOD = 0; LOD < MeshVertices.Num(); LOD++)
+			for (int32 LOD = 0; LOD < RenderMeshVertices.Num(); LOD++)
 			{
-				Parents[LOD].SetNumUninitialized(MeshVertices[LOD].Num());
-				Weights[LOD].SetNumUninitialized(MeshVertices[LOD].Num());
-				Offsets[LOD].SetNumUninitialized(MeshVertices[LOD].Num());
-				Masks[LOD].SetNumUninitialized(MeshVertices[LOD].Num());
+				Parents[LOD].SetNumUninitialized(RenderMeshVertices[LOD].Num());
+				Weights[LOD].SetNumUninitialized(RenderMeshVertices[LOD].Num());
+				Offsets[LOD].SetNumUninitialized(RenderMeshVertices[LOD].Num());
+				Masks[LOD].SetNumUninitialized(RenderMeshVertices[LOD].Num());
 				int32 NumTetNotCollocated = 0;
 
 				TArray<int32> TetIntersections; TetIntersections.Reserve(64);
-				for (int32 i = 0; i < MeshVertices[LOD].Num(); i++)
+				for (int32 i = 0; i < RenderMeshVertices[LOD].Num(); i++)
 				{
 					Parents[LOD][i] = FIntVector4(INDEX_NONE);
 					Weights[LOD][i] = FVector4f(0);
 					Offsets[LOD][i] = FVector3f(0);
 					Masks[LOD][i] = 0.0; // Shader does skinning for this vertex
 
-					const FVector3f& Pos = MeshVertices[LOD][i];
+					const FVector3f& Pos = RenderMeshVertices[LOD][i];
 					Chaos::TVec3<Chaos::FReal> PosD(Pos[0], Pos[1], Pos[2]);
 					TetIntersections = TetBVH.FindAllIntersections(PosD);
 					int32 j = 0;
@@ -574,11 +587,11 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				// 
 				// Advancing front orphan reparenting
 				//
-				if (!MeshNeighborNodes.IsValidIndex(LOD))
+				if (!RenderMeshNeighborNodes.IsValidIndex(LOD))
 				{
 					continue;
 				}
-				const TArray<TArray<uint32>>& NeighborNodes = MeshNeighborNodes[LOD];
+				const TArray<TArray<uint32>>& NeighborNodes = RenderMeshNeighborNodes[LOD];
 				OrphansCopy = Orphans;
 				TSet<int32> OrphanSet(Orphans);
 				while (bDoOrphanReparenting && Orphans.Num())
@@ -621,7 +634,7 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 						// We only have orphans with no neighbors left.
 						break;
 					}
-					const FVector3f& Pos = MeshVertices[LOD][Orphan];
+					const FVector3f& Pos = RenderMeshVertices[LOD][Orphan];
 					Chaos::TVec3<Chaos::FReal> PosD(Pos[0], Pos[1], Pos[2]);
 
 					// Use the parent simplices of non-orphan neighbors as test candidates.
@@ -698,18 +711,34 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 				} // end while(Orphans)
 				NumOrphans += Orphans.Num();
 
-				//ELogVerbosity::Type Verbosity = Orphans.Num() > 0 ? ELogVerbosity::Error : ELogVerbosity::Display;
-				UE_LOG(LogMeshBindings, Display,
-					TEXT("'%s' - Generated mesh bindings between tet mesh and %s mesh of '%s' LOD %d - stats:\n"
-						"    Render vertices num: %d\n"
-						"    Vertices in tetrahedra: %d\n"
-						"    Vertices bound to tet surface: %d\n"
-						"    Orphaned vertices reparented: %d\n"
-						"    Vertices orphaned: %d"),
-					*GetName().ToString(),
-					bUseSkeletalMeshImportModel ? TEXT("import") : TEXT("render"),
-					*MeshId, LOD,
-					MeshVertices[LOD].Num(), TetHits, TriHits, Adoptions, NumOrphans);
+				if (Orphans.Num() > 0)
+				{
+					UE_LOG(LogMeshBindings, Error,
+						TEXT("'%s' - Generated mesh bindings between tet mesh and %s mesh of '%s' LOD %d - stats:\n"
+							"    Render vertices num: %d\n"
+							"    Vertices in tetrahedra: %d\n"
+							"    Vertices bound to tet surface: %d\n"
+							"    Orphaned vertices reparented: %d\n"
+							"    Vertices orphaned: %d"),
+						*GetName().ToString(),
+						bUseSkeletalMeshImportModel ? TEXT("import") : TEXT("render"),
+						*MeshId, LOD,
+						RenderMeshVertices[LOD].Num(), TetHits, TriHits, Adoptions, NumOrphans);
+				}
+				else
+				{
+					UE_LOG(LogMeshBindings, Display,
+						TEXT("'%s' - Generated mesh bindings between tet mesh and %s mesh of '%s' LOD %d - stats:\n"
+							"    Render vertices num: %d\n"
+							"    Vertices in tetrahedra: %d\n"
+							"    Vertices bound to tet surface: %d\n"
+							"    Orphaned vertices reparented: %d\n"
+							"    Vertices orphaned: %d"),
+						*GetName().ToString(),
+						bUseSkeletalMeshImportModel ? TEXT("import") : TEXT("render"),
+						* MeshId, LOD,
+						RenderMeshVertices[LOD].Num(), TetHits, TriHits, Adoptions, NumOrphans);
+				}
 				if (NumTetNotCollocated)
 				{
 					UE_LOG(LogMeshBindings, Error,
@@ -724,27 +753,26 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 			GeometryCollection::Facades::FTetrahedralBindings TetBindings(*InCollection);
 			TetBindings.DefineSchema();
 			FName MeshName(*MeshId, MeshId.Len());
-			for (int32 LOD = 0; LOD < MeshVertices.Num(); LOD++)
+			for (int32 LOD = 0; LOD < RenderMeshVertices.Num(); LOD++)
 			{
 				TetBindings.AddBindingsGroup(/*TetMeshIdx = */ 0, MeshName, LOD);
 				TetBindings.SetBindingsData(Parents[LOD], Weights[LOD], Offsets[LOD], Masks[LOD]);
 			}
 
 			//Write DynamicMesh			
-			if (MeshVertices.Num())
+			if (RenderMeshVertices.Num())
 			{
 				OutSKMDynamicMesh3.EnableAttributes();
 				OutSKMDynamicMesh3.EnableVertexColors(FVector3f(1, 0, 0));
-				TBitArray<> WasOrphan(false, MeshVertices[0].Num());
-				UE_LOG(LogTemp, Warning, TEXT("Num of previous orphans: %d"), OrphansCopy.Num());
+				TBitArray<> WasOrphan(false, RenderMeshVertices[0].Num());
 				for (int32 OrphanIdx : OrphansCopy)
 				{
 					WasOrphan[OrphanIdx] = true;
 				}
-				for (int32 VertexIndex = 0; VertexIndex < MeshVertices[0].Num(); ++VertexIndex)
+				for (int32 VertexIndex = 0; VertexIndex < RenderMeshVertices[0].Num(); ++VertexIndex)
 				{
 					FVertexInfo VertexInfo;
-					VertexInfo.Position = DoubleVert(MeshVertices[0][VertexIndex]);
+					VertexInfo.Position = DoubleVert(RenderMeshVertices[0][VertexIndex]);
 					VertexInfo.bHaveC = true;
 					if (Parents[0][VertexIndex][0] == INDEX_NONE)
 					{
@@ -768,19 +796,19 @@ FGenerateSurfaceBindings::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 					OutSKMDynamicMesh3.AppendVertex(VertexInfo);
 				}
 				
-				for (int32 TriangleIndex = 0; TriangleIndex < SKMMeshTriangles[0].Num(); ++TriangleIndex)
+				for (int32 TriangleIndex = 0; TriangleIndex < RenderMeshTriangles[0].Num(); ++TriangleIndex)
 				{
 					OutSKMDynamicMesh3.AppendTriangle(FIndex3i(
-						SKMMeshTriangles[0][TriangleIndex][0],
-						SKMMeshTriangles[0][TriangleIndex][1],
-						SKMMeshTriangles[0][TriangleIndex][2])
+						RenderMeshTriangles[0][TriangleIndex][0],
+						RenderMeshTriangles[0][TriangleIndex][1],
+						RenderMeshTriangles[0][TriangleIndex][2])
 					);
 				}
 				// Compute normals
 				OutSKMDynamicMesh3.EnableVertexNormals(FVector3f(1, 0, 0));
 				FMeshNormals MeshNormals(&OutSKMDynamicMesh3);
 				MeshNormals.ComputeVertexNormals();
-				for (int32 VertexIndex = 0; VertexIndex < MeshVertices[0].Num(); ++VertexIndex)
+				for (int32 VertexIndex = 0; VertexIndex < RenderMeshVertices[0].Num(); ++VertexIndex)
 				{
 					OutSKMDynamicMesh3.SetVertexNormal(VertexIndex, FloatVert(MeshNormals[VertexIndex]));
 				}

@@ -712,14 +712,36 @@ TArray<FVector3f> UDeformableTetrahedralComponent::GetGeometryCachePositions(con
 	return Positions;
 }
 
+TArray<FVector3f> UDeformableTetrahedralComponent::GetGeometryCachePositions(const UStaticMesh* StaticMesh) const
+{
+	TArray<FVector3f> Positions;
+	if (RestCollection && DynamicCollection && StaticMesh)
+	{
+		const FFleshCollection* FleshCollection = RestCollection->GetCollection();
+		const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
+		const TManagedArray<FVector3f>* SimulatedVertices = DynamicCollection->FindPositions();
+		if (FleshCollection && RestVertices && SimulatedVertices)
+		{
+			ChaosFlesh::BoundSurfacePositions(StaticMesh, FleshCollection, RestVertices, SimulatedVertices, Positions);
+		}
+	}
+	return Positions;
+}
+
 TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap(const USkinnedAsset& SkinnedMeshAsset) const
 {
 	constexpr int32 LODIndex = 0;
 	const TOptional<TArray<int32>> None;
 #if WITH_EDITOR
 	const FSkeletalMeshModel* const MLDModel = SkinnedMeshAsset.GetImportedModel();
-	if (!MLDModel || !MLDModel->LODModels.IsValidIndex(LODIndex))
+	if (!MLDModel)
 	{
+		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("MLDModel is empty."));
+		return None;
+	}
+	if (!MLDModel->LODModels.IsValidIndex(LODIndex))
+	{
+		UE_LOG(LogDeformableTetrahedralComponentInternal, Warning, TEXT("LODIndex %d is not a valid index."), LODIndex);
 		return None;
 	}
 	const FSkeletalMeshLODModel& MLDLOD = MLDModel->LODModels[LODIndex];

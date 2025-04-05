@@ -15,10 +15,24 @@ namespace ChaosFlesh
 
 	CHAOSFLESHENGINE_API FString GetMeshId(const UStaticMesh* StaticMesh);
 
+	void BoundSurfacePositions(
+		const FString& MeshId,
+		const FFleshCollection* FleshCollection,
+		const TManagedArray<FVector3f>* RestVertices,
+		const TManagedArray<FVector3f>* SimulatedVertices,
+		TArray<FVector3f>& OutPositions);
+
 	CHAOSFLESHENGINE_API void BoundSurfacePositions(
 		const USkeletalMesh* SkeletalMesh,
 		const FFleshCollection* FleshCollection,
 		const TManagedArray<FVector3f>* RestVertices,
 		const TManagedArray<FVector3f>* SimulatedVertices,
-		TArray<FVector3f>& Positions);
+		TArray<FVector3f>& OutPositions);
+
+	CHAOSFLESHENGINE_API void BoundSurfacePositions(
+		const UStaticMesh* StaticMesh,
+		const FFleshCollection* FleshCollection,
+		const TManagedArray<FVector3f>* RestVertices,
+		const TManagedArray<FVector3f>* SimulatedVertices,
+		TArray<FVector3f>& OutPositions);
 }

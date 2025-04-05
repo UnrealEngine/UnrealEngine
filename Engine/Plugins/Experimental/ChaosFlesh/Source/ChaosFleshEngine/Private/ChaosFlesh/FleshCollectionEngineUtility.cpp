@@ -33,14 +33,13 @@ namespace ChaosFlesh
 	}
 
 	void BoundSurfacePositions(
-		const USkeletalMesh* SkeletalMesh,
+		const FString& MeshId,
 		const FFleshCollection* FleshCollection,
 		const TManagedArray<FVector3f>* RestVertices,
 		const TManagedArray<FVector3f>* SimulatedVertices,
-		TArray<FVector3f>& Positions)
+		TArray<FVector3f>& OutPositions)
 	{
 		GeometryCollection::Facades::FTetrahedralBindings TetBindings(*FleshCollection);
-		FString MeshId = GetMeshId(SkeletalMesh, false);
 		FName MeshIdName(MeshId);
 
 		const int32 LODIndex = 0;
@@ -65,8 +64,11 @@ namespace ChaosFlesh
 		if (!BindingsEval.IsValid())
 		{
 			UE_LOG(LogChaosFlesh, Error,
-				TEXT("CreateGeometryCache - Invalid flesh bindings for skeletal mesh asset [%s]"),
-				*SkeletalMesh->GetName());
+				TEXT("CreateGeometryCache - Min parent index = %d at tet index %d"),
+				BindingsEval.MinIndex(), BindingsEval.MinIndexPosition());
+			UE_LOG(LogChaosFlesh, Error,
+				TEXT("CreateGeometryCache - Invalid flesh bindings for mesh [%s]"),
+				*MeshId);
 			return;
 		}
 
@@ -78,11 +80,31 @@ namespace ChaosFlesh
 		}
 
 		const int32 NumVertices = BindingsEval.NumVertices();
-		Positions.SetNum(NumVertices);
+		OutPositions.SetNum(NumVertices);
 		for (int32 Index = 0; Index < NumVertices; ++Index)
 		{
-			Positions[Index] = BindingsEval.GetEmbeddedPosition(Index, CurrVertices);
+			OutPositions[Index] = BindingsEval.GetEmbeddedPosition(Index, CurrVertices);
 		}
-		
+	}
+	void BoundSurfacePositions(
+		const USkeletalMesh* SkeletalMesh,
+		const FFleshCollection* FleshCollection,
+		const TManagedArray<FVector3f>* RestVertices,
+		const TManagedArray<FVector3f>* SimulatedVertices,
+		TArray<FVector3f>& OutPositions)
+	{
+		FString MeshId = GetMeshId(SkeletalMesh, false);
+		BoundSurfacePositions(MeshId, FleshCollection, RestVertices, SimulatedVertices, OutPositions);
+	}
+
+	void BoundSurfacePositions(
+		const UStaticMesh* StaticMesh,
+		const FFleshCollection* FleshCollection,
+		const TManagedArray<FVector3f>* RestVertices,
+		const TManagedArray<FVector3f>* SimulatedVertices,
+		TArray<FVector3f>& OutPositions)
+	{
+		FString MeshId = GetMeshId(StaticMesh);
+		BoundSurfacePositions(MeshId, FleshCollection, RestVertices, SimulatedVertices, OutPositions);
 	}
 }
