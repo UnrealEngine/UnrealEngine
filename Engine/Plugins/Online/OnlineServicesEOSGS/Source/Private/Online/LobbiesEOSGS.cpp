@@ -24,7 +24,7 @@ namespace UE::Online {
 
 static const int32 MaxAttributeSize = 1000;
 
-FLobbiesEOSGS::FLobbiesEOSGS(FOnlineServicesEOSGS& InServices)
+FLobbiesEOSGS::FLobbiesEOSGS(FOnlineServicesEpicCommon& InServices)
 	: FLobbiesCommon(InServices)
 {
 }
@@ -36,7 +36,7 @@ void FLobbiesEOSGS::Initialize()
 	IEOSSDKManager* SDKManager = IEOSSDKManager::Get();
 	check(SDKManager);
 
-	EOS_HLobby LobbyInterfaceHandle = EOS_Platform_GetLobbyInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
+	EOS_HLobby LobbyInterfaceHandle = EOS_Platform_GetLobbyInterface(*GetServices<FOnlineServicesEpicCommon>().GetEOSPlatformHandle());
 	check(LobbyInterfaceHandle != nullptr);
 
 	LobbyPrerequisites = MakeShared<FLobbyPrerequisitesEOS>(FLobbyPrerequisitesEOS{

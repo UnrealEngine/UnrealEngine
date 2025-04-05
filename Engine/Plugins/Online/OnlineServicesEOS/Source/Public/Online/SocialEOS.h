@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/OnlineServicesEOSGSTypes.h"
 #include "Online/SocialCommon.h"
 
@@ -14,14 +13,14 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOS;
+class FOnlineServicesEpicCommon;
 	
-class FSocialEOS : public FSocialCommon
+class ONLINESERVICESEOS_API FSocialEOS : public FSocialCommon
 {
 public:
 	using Super = FSocialCommon;
 
-	FSocialEOS(FOnlineServicesEOS& InServices);
+	FSocialEOS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

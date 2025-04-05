@@ -42,7 +42,6 @@ public:
 	static const TCHAR* GetServiceConfigNameStatic() { return TEXT("EOS"); }
 
 protected:
-	void WarnIfEncryptionKeyMissing(const FString& InterfaceName) const;
 
 #if WITH_ENGINE
 	TSharedPtr<FSocketSubsystemEOS, ESPMode::ThreadSafe> SocketSubsystem;

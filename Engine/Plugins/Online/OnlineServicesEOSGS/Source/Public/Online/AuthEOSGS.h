@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/AuthCommon.h"
 #include "Online/OnlineServicesEOSGSTypes.h"
 

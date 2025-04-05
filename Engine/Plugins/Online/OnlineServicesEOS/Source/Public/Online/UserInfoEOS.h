@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/UserInfoCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -12,14 +11,14 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOS;
+class FOnlineServicesEpicCommon;
 	
-class FUserInfoEOS : public FUserInfoCommon
+class ONLINESERVICESEOS_API FUserInfoEOS : public FUserInfoCommon
 {
 public:
 	using Super = FUserInfoCommon;
 
-	FUserInfoEOS(FOnlineServicesEOS& InServices);
+	FUserInfoEOS(FOnlineServicesEpicCommon& InServices);
 	virtual ~FUserInfoEOS() = default;
 
 	// IOnlineComponent

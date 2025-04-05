@@ -20,16 +20,27 @@ namespace NboSerializerEOSGSSvc {
 
 /** NboSerializeToBuffer methods */
 
+inline void SerializeToBuffer(FNboSerializeToBuffer& Ar, const EOnlineServices ServicesType)
+{
+	Ar << (__underlying_type(EOnlineServices))ServicesType;
+}
+
 inline void SerializeToBuffer(FNboSerializeToBuffer& Ar, const FAccountId& UniqueId)
 {
-	TArray<uint8> Data = FOnlineAccountIdRegistryEOSGS::GetRegistered(UniqueId.GetOnlineServicesType()).ToReplicationData(UniqueId);
+	const TArray<uint8> Data = FOnlineAccountIdRegistryEOSGS::GetRegistered(UniqueId.GetOnlineServicesType()).ToReplicationData(UniqueId);
+
+	SerializeToBuffer(Ar, UniqueId.GetOnlineServicesType());
+
 	Ar << Data.Num();
 	Ar.WriteBinary(Data.GetData(), Data.Num());
 }
 
 inline void SerializeToBuffer(FNboSerializeToBuffer& Ar, const FOnlineSessionId& SessionId)
 {
-	TArray<uint8> Data = FOnlineSessionIdRegistryEOSGS::Get().ToReplicationData(SessionId);
+	const TArray<uint8> Data = FOnlineSessionIdRegistryEOSGS::GetRegistered(SessionId.GetOnlineServicesType()).ToReplicationData(SessionId);
+
+	SerializeToBuffer(Ar, SessionId.GetOnlineServicesType());
+
 	Ar << Data.Num();
 	Ar.WriteBinary(Data.GetData(), Data.Num());
 }
@@ -37,7 +48,7 @@ inline void SerializeToBuffer(FNboSerializeToBuffer& Ar, const FOnlineSessionId&
 inline void SerializeToBuffer(FNboSerializeToBuffer& Packet, const FSessionMemberIdsSet& SessionMembersSet)
 {
 	Packet << SessionMembersSet.Num();
-
+	
 	for (const FAccountId& SessionMember : SessionMembersSet)
 	{
 		SerializeToBuffer(Packet, SessionMember);
@@ -46,22 +57,41 @@ inline void SerializeToBuffer(FNboSerializeToBuffer& Packet, const FSessionMembe
 
 /** NboSerializeFromBuffer methods */
 
+inline void SerializeFromBuffer(FNboSerializeFromBuffer& Ar, EOnlineServices& ServicesType)
+{
+	using UnderlyingType = __underlying_type(EOnlineServices);
+	UnderlyingType Value;
+	Ar >> Value;
+
+	ServicesType = (EOnlineServices)Value;
+}
+
 inline void SerializeFromBuffer(FNboSerializeFromBuffer& Ar, FAccountId& UniqueId)
 {
-	TArray<uint8> Data;
+	EOnlineServices ServicesType;
+	SerializeFromBuffer(Ar, ServicesType);
+
 	int32 Size;
 	Ar >> Size;
+
+	TArray<uint8> Data;
 	Ar.ReadBinaryArray(Data, Size);
-	UniqueId = FOnlineAccountIdRegistryEOSGS::GetRegistered(UniqueId.GetOnlineServicesType()).FromReplicationData(Data);
+
+	UniqueId = FOnlineAccountIdRegistryEOSGS::GetRegistered(ServicesType).FromReplicationData(Data);
 }
 
 inline void SerializeFromBuffer(FNboSerializeFromBuffer& Ar, FOnlineSessionId& SessionId)
 {
-	TArray<uint8> Data;
+	EOnlineServices ServicesType;
+	SerializeFromBuffer(Ar, ServicesType);
+
 	int32 Size;
 	Ar >> Size;
+
+	TArray<uint8> Data;
 	Ar.ReadBinaryArray(Data, Size);
-	SessionId = FOnlineSessionIdRegistryEOSGS::Get().FromReplicationData(Data);
+
+	SessionId = FOnlineSessionIdRegistryEOSGS::GetRegistered(ServicesType).FromReplicationData(Data);
 }
 
 inline void SerializeFromBuffer(FNboSerializeFromBuffer& Packet, FSessionMemberIdsSet& SessionMembersSet)

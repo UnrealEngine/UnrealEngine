@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/TitleFileCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -12,7 +11,7 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOSGS;
+class FOnlineServicesEpicCommon;
 
 struct FTitleFileEOSGSConfig
 {
@@ -34,7 +33,7 @@ class ONLINESERVICESEOSGS_API FTitleFileEOSGS : public FTitleFileCommon
 public:
 	using Super = FTitleFileCommon;
 
-	FTitleFileEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	FTitleFileEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 	virtual ~FTitleFileEOSGS() = default;
 
 	// IOnlineComponent

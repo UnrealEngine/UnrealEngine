@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/LobbiesCommon.h"
 #include "OnlineServicesEOSGSTypes.h"
 
@@ -17,7 +16,7 @@ struct FLobbyPrerequisitesEOS;
 class FLobbyDataEOS;
 class FLobbyDataRegistryEOS;
 class FLobbyInviteDataEOS;
-class FOnlineServicesEOSGS;
+class FOnlineServicesEpicCommon;
 class FLobbySearchEOS;
 struct FClientLobbyDataChanges;
 struct FClientLobbyMemberDataChanges;
@@ -184,12 +183,12 @@ struct FLobbiesProcessLobbyNotificationImpl
 	};
 };
 
-class FLobbiesEOSGS : public FLobbiesCommon
+class ONLINESERVICESEOSGS_API FLobbiesEOSGS : public FLobbiesCommon
 {
 public:
 	using Super = FLobbiesCommon;
 
-	FLobbiesEOSGS(FOnlineServicesEOSGS& InServices);
+	FLobbiesEOSGS(FOnlineServicesEpicCommon& InServices);
 
 	virtual void Initialize() override;
 	virtual void PreShutdown() override;

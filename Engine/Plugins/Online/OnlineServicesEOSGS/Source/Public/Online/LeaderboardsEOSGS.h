@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Online/LeaderboardsCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -12,14 +11,14 @@
 
 namespace UE::Online {
 
-class FOnlineServicesEOSGS;
+class FOnlineServicesEpicCommon;
 
 class ONLINESERVICESEOSGS_API FLeaderboardsEOSGS : public FLeaderboardsCommon
 {
 public:
 	using Super = FLeaderboardsCommon;
 
-	FLeaderboardsEOSGS(FOnlineServicesEOSGS& InOwningSubsystem);
+	FLeaderboardsEOSGS(FOnlineServicesEpicCommon& InOwningSubsystem);
 
 	// TOnlineComponent
 	virtual void Initialize() override;
