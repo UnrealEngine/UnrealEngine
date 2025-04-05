@@ -46,7 +46,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogZenHttp, Log, All);
 namespace UE::Zen {
 
 #define UE_ZENDDC_BACKEND_WAIT_INTERVAL			0.01f
-#define UE_ZENDDC_HTTP_DEBUG					0
+#define UE_ZENDDC_HTTP_DEBUG					1
 
 	struct FZenHttpRequest::FStatics
 	{
@@ -593,7 +593,7 @@ namespace UE::Zen {
 					FString DebugText = FString::ConstructFromPtrSize(ConvertedString.Get(), ConvertedString.Length());
 					DebugText.ReplaceInline(TEXT("\n"), TEXT(""), ESearchCase::CaseSensitive);
 					DebugText.ReplaceInline(TEXT("\r"), TEXT(""), ESearchCase::CaseSensitive);
-					UE_LOG(LogZenHttp, VeryVerbose, TEXT("CURL %p: '%s'"), Request, *DebugText);
+					UE_LOG(LogZenHttp, Log, TEXT("CURL %p: '%s'"), Request, *DebugText);
 				}
 				break;
 
