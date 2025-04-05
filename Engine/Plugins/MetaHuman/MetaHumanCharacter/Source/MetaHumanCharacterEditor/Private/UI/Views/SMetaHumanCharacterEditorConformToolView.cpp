@@ -10,6 +10,7 @@
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
+#include "InteractiveToolManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -230,6 +231,12 @@ void SMetaHumanCharacterEditorConformToolView::OnPropertySetsModified()
 	{
 		constexpr bool bForceRefresh = true;
 		DetailsView->SetObject(SubToolProperties, bForceRefresh);
+		// clear any warning
+		UMetaHumanCharacterEditorConformTool* OwnerTool = SubToolProperties->GetTypedOuter<UMetaHumanCharacterEditorConformTool>();
+		if (OwnerTool)
+		{
+			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
+		}
 	}
 }
 

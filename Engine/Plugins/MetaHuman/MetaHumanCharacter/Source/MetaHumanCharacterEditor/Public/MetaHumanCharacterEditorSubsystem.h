@@ -33,6 +33,22 @@ enum class EHeadFitToTargetMeshes : uint8
 	Teeth
 };
 
+enum class EImportErrorCode : uint8
+{
+	FittingError,
+	InvalidInputData,
+	InvalidHeadMesh,
+	InvalidLeftEyeMesh,
+	InvalidRightEyeMesh,
+	InvalidTeethMesh,
+	NoHeadMeshPresent,
+	NoEyeMeshesPresent,
+	NoTeethMeshPresent,
+	IdentityNotConformed,
+	GeneralError,
+	Success
+};
+
 /**
  * Enum with the valid texture resolutions to request from the service
  */
@@ -212,8 +228,6 @@ USTRUCT()
 struct FImportFromTemplateParams
 {
 	GENERATED_BODY()
-
-	// TODO might be better to split out import from Static Mesh and import from Skel Mesh as Skel Mesh can fit to eyes and teeth but static mesh not
 
 	// Set to true to use the eye meshes to fit when importing a SkelMesh; if false, they are not used
 	UPROPERTY(EditAnywhere, Category = "Import Template Options")
@@ -775,12 +789,12 @@ public:
 	/**
 	 * Fits the Character face state to the conformed mesh of the input Identity asset
 	 */
-	bool ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const class UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams);
+	EImportErrorCode ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const class UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams);
 
 	/**
 	 * Either fits the Character face state to the input face DNA, or imports the DNA as-is, depending on options
 	 */
-	bool ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
+	EImportErrorCode ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
 
 	/**
 	 * Fits the Character face state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
@@ -788,7 +802,7 @@ public:
 	 * null will be used in the fitting. Note that for the StaticMesh, if the extra meshes are present, they will be used and the flags in the import options will be ignored. 
 	 * Eye and Teeth meshes must contain the correct number of vertices for a MetaHuman.
 	 */
-	bool ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams);
+	EImportErrorCode ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams);
 
 	/**
 	 * Initializes metahuman character using selected preset character.
@@ -835,7 +849,7 @@ private:
 	/**
 	 * Get the data for performing import from template mesh
 	 */
-	bool GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices) const;
+	EImportErrorCode GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices) const;
 
 
 public:

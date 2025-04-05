@@ -65,6 +65,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "RenderingThread.h"
 #include "ControlRigBlueprint.h"
+#include "DNAUtilities.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -2978,9 +2979,19 @@ bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(TNotNull<UMeta
 }
 
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams)
 {
 	bool bSuccess = true;
+
+	// first check that the dna is consistent with MH head
+	if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
+	{
+		FString OutCompatibilityMsg;
+		if (!FDNAUtilities::CheckCompatibility(ArchetypeDnaReader.Get(), &InFaceDna.Get(), EDNARigCompatiblityFlags::All, OutCompatibilityMsg))
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+	}
 
 
 	if (InImportParams.bImportWholeRig)
@@ -3015,11 +3026,15 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<UMetaHumanCh
 		}
 	}
 
-	return bSuccess;
+	if (bSuccess)
+	{
+		return EImportErrorCode::Success;
+	}
+	return EImportErrorCode::FittingError;
 }
 
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
 {
 	if (UMetaHumanIdentityFace* FacePart = InMetaHumanIdentity->FindPartOfClass<UMetaHumanIdentityFace>())
 	{
@@ -3032,6 +3047,7 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 			if (!ConformalVertices.Find(EIdentityPartMeshes::Head))
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset"));
+				return EImportErrorCode::NoHeadMeshPresent;
 			}
 			else
 			{
@@ -3054,6 +3070,7 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 					if (!ConformalVertices.Find(EIdentityPartMeshes::LeftEye) || !ConformalVertices.Find(EIdentityPartMeshes::RightEye))
 					{
 						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed eye meshes in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						return EImportErrorCode::NoEyeMeshesPresent;
 					}
 					else
 					{
@@ -3067,6 +3084,7 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 					if (!ConformalVertices.Find(EIdentityPartMeshes::Teeth))
 					{
 						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed teeth mesh in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						return EImportErrorCode::NoTeethMeshPresent;
 					}
 					else
 					{
@@ -3087,32 +3105,33 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull<UMetaHumanC
 				if (bFitted)
 				{
 					CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
-					return true;
+					return EImportErrorCode::Success;
 				}
 				else
 				{
-					return false;
+					return	EImportErrorCode::FittingError;
 				}
 			}
 		}
 		else
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Identity has not been conformed."));
+			return	EImportErrorCode::IdentityNotConformed;
 		}
 	}
 
-	return false;
+	return EImportErrorCode::IdentityNotConformed;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams)
 {
 	TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> ConformalVertices;
-	bool bGotConformalVertices = GetDataForConforming(InTemplateMesh, InTemplateLeftEyeMesh, InTemplateRightEyeMesh, InTemplateTeethMesh, InImportParams, ConformalVertices);
+	EImportErrorCode ErrorCode = GetDataForConforming(InTemplateMesh, InTemplateLeftEyeMesh, InTemplateRightEyeMesh, InTemplateTeethMesh, InImportParams, ConformalVertices);
 
-	if (!bGotConformalVertices)
+	if (ErrorCode != EImportErrorCode::Success)
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
-		return false;
+		return ErrorCode;
 	}
 
 	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, InImportParams.bAdaptNeck };
@@ -3122,11 +3141,11 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull<UMetaHumanC
 	if (bFitted)
 	{
 		CommitFaceState(InMetaHumanCharacter, GetFaceState(InMetaHumanCharacter));
-		return true;
+		return EImportErrorCode::Success;
 	}
 	else
 	{
-		return false;
+		return EImportErrorCode::FittingError;
 	}
 }
 
@@ -3216,6 +3235,9 @@ static bool GetVertices(USkeletalMesh* InTemplateSkeletalMesh, FDNAToSkelMeshMap
 	OutVertices.AddUninitialized(DNAToSkelMeshMap->ImportDNAVtxToUEVtxIndex[InLodIndex][InMeshIndex].Num());
 	const FSkeletalMeshLODModel& LODModel = InTemplateSkeletalMesh->GetImportedModel()->LODModels[InLodIndex];
 
+	TArray<bool> VerticesSet;
+	VerticesSet.Init(false, OutVertices.Num());
+
 	int32 TotalNumSoftVertices = 0;
 	for (const FSkelMeshSection& Section : LODModel.Sections)
 	{
@@ -3238,6 +3260,7 @@ static bool GetVertices(USkeletalMesh* InTemplateSkeletalMesh, FDNAToSkelMeshMap
 				{
 					const FSoftSkinVertex& Vertex = Section.SoftVertices[VertexIndex];
 					OutVertices[DNAVertexIndex] = FVector3f{ Vertex.Position.X, Vertex.Position.Y, Vertex.Position.Z };
+					VerticesSet[DNAVertexIndex] = true;
 				}
 				else
 				{
@@ -3247,10 +3270,23 @@ static bool GetVertices(USkeletalMesh* InTemplateSkeletalMesh, FDNAToSkelMeshMap
 		}
 	}
 
+	int32 NumSetVertices = 0;
+	for (int32 V = 0; V < VerticesSet.Num(); ++V)
+	{
+		if (VerticesSet[V])
+		{
+			NumSetVertices++;
+		}
+	}
+	if (NumSetVertices != OutVertices.Num())
+	{
+		return false;
+	}
+
 	return true;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)const
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*> InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh, const FImportFromTemplateParams& InImportParams, TMap<EHeadFitToTargetMeshes, TArray<FVector3f>>& OutVertices)const
 {
 #if WITH_EDITOR
 	const int32 Template2MHLODIndex = 0;
@@ -3258,6 +3294,11 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 	const int32 Template2MHTeethIndex = 1;
 	const int32 Template2MHEyeLeftIndex = 3;
 	const int32 Template2MHEyeRightIndex = 4;
+	// TODO hard-coded for now; move these into the API and pass them in
+	const int32 NumHeadMeshVertices = 24049;
+	const int32 NumEyeMeshVertices = 770;
+	const int32 NumTeethMeshVertices = 4246;
+
 
 	OutVertices.Empty();
 
@@ -3280,13 +3321,12 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 	{
 		if (Template2MHLODIndex >= TemplateSkeletalMesh->GetImportedModel()->LODModels.Num())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-			return false;
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
+			return EImportErrorCode::InvalidInputData;
 		}
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
 		{
-			// TODO need to add further validation here TODO add a ticket for this
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
 
 			for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
@@ -3294,8 +3334,8 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 				TArray<FVector3f> CurVertices;
 				if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, MeshIndices[Mesh], CurVertices))
 				{
-					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-					return false;
+					UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
+					return EImportErrorCode::InvalidInputData;
 				}
 
 				OutVertices.Add(MeshTypes[Mesh], CurVertices); 
@@ -3303,36 +3343,52 @@ bool UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNull<UObject*>
 		}
 		else
 		{
-			return false;
+			return EImportErrorCode::GeneralError;
 		}
 
 	}
 	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
 	{
 		OutVertices.Add(EHeadFitToTargetMeshes::Head, GetVertices(TemplateStaticMesh));
+		if (OutVertices[EHeadFitToTargetMeshes::Head].Num() != NumHeadMeshVertices)
+		{
+			return EImportErrorCode::InvalidHeadMesh;
+		}
 
 		// add optional eye and teeth meshes
 		if (const UStaticMesh* TemplateLeftEyeStaticMesh = Cast<UStaticMesh>(InTemplateLeftEyeMesh))
 		{
 			OutVertices.Add(EHeadFitToTargetMeshes::LeftEye, GetVertices(TemplateLeftEyeStaticMesh));
+			if (OutVertices[EHeadFitToTargetMeshes::LeftEye].Num() != NumEyeMeshVertices)
+			{
+				return EImportErrorCode::InvalidLeftEyeMesh;
+			}
 		}
 		if (const UStaticMesh* TemplateRightEyeStaticMesh = Cast<UStaticMesh>(InTemplateRightEyeMesh))
 		{
 			OutVertices.Add(EHeadFitToTargetMeshes::RightEye, GetVertices(TemplateRightEyeStaticMesh));
+			if (OutVertices[EHeadFitToTargetMeshes::RightEye].Num() != NumEyeMeshVertices)
+			{
+				return EImportErrorCode::InvalidRightEyeMesh;
+			}
 		}
 		if (const UStaticMesh* TemplateTeethStaticMesh = Cast<UStaticMesh>(InTemplateTeethMesh))
 		{
 			OutVertices.Add(EHeadFitToTargetMeshes::Teeth, GetVertices(TemplateTeethStaticMesh));
+			if (OutVertices[EHeadFitToTargetMeshes::Teeth].Num() != NumTeethMeshVertices)
+			{
+				return EImportErrorCode::InvalidTeethMesh;
+			}
 		}
 	}
 	else
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
-		return false;
+		return EImportErrorCode::InvalidInputData;
 	}
 #endif
 
-	return true;
+	return EImportErrorCode::Success;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const

@@ -71,6 +71,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"StaticMeshDescription",
 			"MetaHumanIdentity",
 			"MetaHumanConfig",
+			"MetaHumanCore",
 			"MetaHumanPipeline",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",

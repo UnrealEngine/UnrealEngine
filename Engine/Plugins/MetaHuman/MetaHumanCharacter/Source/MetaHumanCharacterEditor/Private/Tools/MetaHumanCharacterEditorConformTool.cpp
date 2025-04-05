@@ -131,9 +131,9 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
 
-		bool bFitted = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromFaceDna(Character, DNAReader.ToSharedRef(), ImportOptions);
+		EImportErrorCode ErrorCode = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromFaceDna(Character, DNAReader.ToSharedRef(), ImportOptions);
 
-		if (bFitted)
+		if (ErrorCode == EImportErrorCode::Success)
 		{
 			// Add command change to undo stack
 			TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
@@ -143,14 +143,30 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 
 			OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolDNACommandChangeUndo", "Conform Tool DNA Import"));
 			
-			OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("DNAImported", "DNA imported successfully"),
-				EToolMessageLevel::UserNotification);
+			// make sure we clear any errors
+			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError); 
 		}
 		else
 		{
-			OwnerTool->GetToolManager()->DisplayMessage(FText::Format(LOCTEXT("FailedToFitToDNA", "{0}. Failed to fit to DNA file"), ErrorMessagePrefix),
-				EToolMessageLevel::UserError);
+			FText ErrorMessageText;
+			switch (ErrorCode)
+			{
+			case EImportErrorCode::FittingError:
+				ErrorMessageText = FText::Format(LOCTEXT("FailedToFitToDNA", "{0}. Failed to fit to DNA"), ErrorMessagePrefix);
+				break;
+			case EImportErrorCode::InvalidInputData:
+				ErrorMessageText = FText::Format(LOCTEXT("FailedToImportDNAInvalidInputData", "{0}. DNA is not consistent with MetaHuman topology"), ErrorMessagePrefix);
+				break;
+			default:
+				// just give a general error message
+				ErrorMessageText = FText::Format(LOCTEXT("FailedToImportDNAGeneral", "{0}"), ErrorMessagePrefix);
+				break;
+			}
+
+			OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
 		}
+
+
 	}
 	else
 	{
@@ -176,9 +192,9 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 	TNotNull<UMetaHumanIdentity*> ImportedMetaHumanIdentity = MetaHumanIdentity.LoadSynchronous();
 
 	ImportIdentityTask.EnterProgressFrame(1.5f);
-	bool bFitted = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
+	EImportErrorCode ErrorCode = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->ImportFromIdentity(Character, ImportedMetaHumanIdentity, ImportOptions);
 
-	if (bFitted)
+	if (ErrorCode == EImportErrorCode::Success)
 	{
 		// Add command change to undo stack
 		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
@@ -187,14 +203,35 @@ void UMetaHumanCharacterImportIdentityProperties::Import()
 			OwnerTool->GetToolManager());
 
 		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolIdentityCommandChangeUndo", "Conform Tool Identity Import"));
-
-		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("IdentityImported", "Identity imported successfully"),
-			EToolMessageLevel::UserNotification);
+		// make sure we clear any errors
+		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
 	else
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("FailedToFitToToIdentity", "Failed to import Identity: failed to fit to Identity"),
-			EToolMessageLevel::UserError);
+		FText ErrorMessageText;
+		switch (ErrorCode)
+		{
+		case EImportErrorCode::FittingError:
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityFittingError", "Failed to import Identity: fitting error");
+			break;
+		case EImportErrorCode::NoHeadMeshPresent:
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityNoHeadMeshPresentError", "Failed to import Identity: no conformed head mesh present");
+			break;
+		case EImportErrorCode::NoEyeMeshesPresent:
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityNoEyeMeshesPresentError", "Failed to import Identity: no conformed eye meshes present");
+			break;
+		case EImportErrorCode::NoTeethMeshPresent:
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityNoTeethMeshPresentError", "Failed to import Identity: no conformed teeth mesh present");
+			break;
+		case EImportErrorCode::IdentityNotConformed:
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityIdentityNotConformedError", "Failed to import Identity: Identity asset has not been conformed");
+			break;
+		default:
+			// just give a general error message
+			ErrorMessageText = LOCTEXT("FailedToImportIdentityGeneral", "Failed to import Identity");
+			break;
+		}
+		OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
 	}
 
 }
@@ -237,10 +274,10 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	bool bFitted = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanTemplate, ImportedLeftEyeMesh,
+	EImportErrorCode ErrorCode = Subsystem->ImportFromTemplate(Character, ImportedMetaHumanTemplate, ImportedLeftEyeMesh,
 		ImportedRightEyeMesh, ImportedTeethMesh, ImportOptions);
 
-	if (bFitted)
+	if (ErrorCode == EImportErrorCode::Success)
 	{
 		// Add command change to undo stack
 		TUniquePtr<FConformToolCommandChange> CommandChange = MakeUnique<FConformToolCommandChange>(
@@ -248,17 +285,40 @@ void UMetaHumanCharacterImportTemplateProperties::Import()
 			Character,
 			OwnerTool->GetToolManager());
 
-		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolTemplateCommandChangeUndo", "Conform Tool Template Import"));
-		
-		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("TemplateImported", "Template Mesh imported successfully"),
-			EToolMessageLevel::UserNotification);
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("ConformToolTemplateCommandChangeUndo", "Conform Tool Template Import"));	
+		// make sure we clear any errors
+		OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	}
 	else
 	{
-		OwnerTool->GetToolManager()->DisplayMessage(LOCTEXT("FailedToFitToToTemplate", "Failed to import Template Mesh: failed to fit to mesh"),
-			EToolMessageLevel::UserError);
+		FText ErrorMessageText;
+		switch (ErrorCode)
+		{
+		case EImportErrorCode::FittingError:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateFittingError", "Failed to import Template Mesh: failed to fit to mesh.");
+			break;
+		case EImportErrorCode::InvalidInputData:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateInvalidInputError", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
+			break;
+		case EImportErrorCode::InvalidHeadMesh:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateInvalidHeadMeshError", "Failed to import Template Mesh: input head mesh is not consistent with MetaHuman topology");
+			break;
+		case EImportErrorCode::InvalidLeftEyeMesh:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateInvalidLeftEyeMeshError", "Failed to import Template Mesh: input left eye mesh is not consistent with MetaHuman topology");
+			break;
+		case EImportErrorCode::InvalidRightEyeMesh:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateInvalidRightEyeMeshError", "Failed to import Template Mesh: input right eye mesh is not consistent with MetaHuman topology");
+			break;
+		case EImportErrorCode::InvalidTeethMesh:
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateInvalidTeethMeshError", "Failed to import Template Mesh: input teeth mesh is not consistent with MetaHuman topology");
+			break;
+		default:
+			// just give a general error message
+			ErrorMessageText = LOCTEXT("FailedToImportFromTemplateGeneral", "Failed to import Template Mesh");
+			break;
+		}
+		OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
 	}
-
 }
 
 void UMetaHumanCharacterEditorConformTool::Setup()
