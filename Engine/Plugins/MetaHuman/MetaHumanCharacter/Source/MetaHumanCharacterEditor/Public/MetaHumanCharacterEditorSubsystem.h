@@ -821,11 +821,8 @@ private:
 	/** Updates the face editing state from the given skin properties */
 	void ApplySkinPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterSkinProperties& InSkinProperties) const;
 
-	/** Updates the face editing state from the given eyelashes properties */
-	void ApplyEyelashesPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
-	
-	/** Updates the face editing state from the given teetj properties */
-	void ApplyTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterTeethProperties& InTeethProperties) const;
+	/** Updates the face editing state from the given eyelashes and teeth properties */
+	void ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth) const;
 
 	/**
 	 * Updates the Face Mesh of the Character using state stored in the actor and the given vertices and vertex normals

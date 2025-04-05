@@ -559,8 +559,9 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	}
 
 	// Apply the head model data to the character
-	ApplyEyelashesPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes);
-	ApplyTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Teeth);
+	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
+		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true);
+
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
@@ -1519,11 +1520,20 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestFailed(EMetaHumanSe
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const
+void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth) const
 {
-	UpdateEyelashesVariantFromProperties(InCharacterData->FaceState, InEyelashesProperties);
+	if (bInUpdateEyelashes)
+	{
+		UpdateEyelashesVariantFromProperties(InCharacterData->FaceState, InEyelashesProperties);
+	}
 
-	// Update the actor face skel mesh to apply eyelashes geometry.
+	if (bInUpdateTeeth)
+	{
+		UpdateTeethVariantFromProperties(InCharacterData->FaceState, InTeethProperties);
+	}
+	
+
+	// Update the actor face skel mesh to apply eyelashes and/or teeth geometry.
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
 }
@@ -1542,18 +1552,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdateEyelashesVariantFromProperties(TS
 	InOutFaceState->SetVariant("eyelashes", EyelashesVariantsWeights);
 }
 
-
-void UMetaHumanCharacterEditorSubsystem::ApplyTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterTeethProperties& InTeethProperties) const
-{
-	UpdateTeethVariantFromProperties(InCharacterData->FaceState, InTeethProperties);
-
-	// Update the actor face skel mesh to apply Teeth geometry.
-	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
-}
-
 void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUseExpressions) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties");
+
 	// set the expression activations (add this also as a method of the TeethProperties)
 	TMap<FString, float> ExpressionActivations;
 #if WITH_EDITOR // if in the editor tool, we only want to enable the show teeth expression when the tool is enabled
@@ -1571,6 +1573,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TShare
 		ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.0f);
 	}
 #endif
+
 	InOutFaceState->SetExpressionActivations(ExpressionActivations);
 
 	// set the variant weights
@@ -1643,6 +1646,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TShare
 	TeethVariantsWeights[NarrowOption] = InTeethProperties.Narrowness;
 
 	InOutFaceState->SetVariant("teeth", TeethVariantsWeights);
+
 }
 
 
@@ -1940,17 +1944,16 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated
 void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	if (!CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type)
+
+	const bool bUpdateEyelashes = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
+	const bool bUpdateTeeth = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Teeth != InHeadModelSettings.Teeth;
+
+	if (bUpdateEyelashes || bUpdateTeeth)
 	{
-		ApplyEyelashesPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes);
+		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
+		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashes, bUpdateTeeth);
 	}
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
-
-	if (!CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Teeth != InHeadModelSettings.Teeth)
-	{
-		ApplyTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Teeth);
-	}
-
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)
