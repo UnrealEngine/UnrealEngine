@@ -34,10 +34,6 @@ class UMetaHumanCharacterEditorEyesToolProperties : public UInteractiveToolPrope
 
 public:
 
-	//~Begin UObject interface
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	//~End UObject interface
-
 	void CopyFrom(const FMetaHumanCharacterEyesSettings& InEyesSettings);
 	void CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings);
 

@@ -35,9 +35,6 @@ protected:
 	//~ End of FNotifyHook interface
 
 private:
-	/** Creates the section widget for showing the Preview Material properties. */
-	TSharedRef<SWidget> CreateSkinToolViewPreviewMaterialSection();
-
 	/** Creates the section widget for showing the Skin properties. */
 	TSharedRef<SWidget> CreateSkinToolViewSkinSection();
 
@@ -61,9 +58,6 @@ private:
 
 	/** Called when the value of an accent region related Numeric Property is changed, if valid. */
 	void OnAccentRegionFloatPropertyValueChanged(const float Value, bool bIsDragging, FProperty* Property);
-
-	/** Called when the Preview Material selection has changed. */
-	void OnPreviewMaterialSelectionChanged(uint8 InItem);
 
 	/** Called when the Skin UV values have changed. */
 	void OnSkinUVChanged(const FVector2f& UV, bool bIsDragging);

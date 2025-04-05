@@ -125,9 +125,6 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
 
-	// Create an editable character actor to test for Synthesized Textures
-	Character->SkinSettings.PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Editable;
-
 	// Check the CreateMetaHumanCharacterEditorActor expectations
 	FText FailureReason;
 	TSubclassOf<AActor> EditorActorClass;

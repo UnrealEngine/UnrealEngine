@@ -377,7 +377,6 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 
 	const FMetaHumanCharacterSkinSettings SkinSettings =
 	{
-		.PreviewMaterialType = InMigrationInfo.TextureSynthesis.bSkinUnlocked ? EMetaHumanCharacterSkinPreviewMaterial::Editable : EMetaHumanCharacterSkinPreviewMaterial::Default,
 		.Skin =
 		{
 			.U = EstimatedSkinToneUI.X,

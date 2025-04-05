@@ -192,9 +192,9 @@ struct FMetaHumanCharacterAccentRegions
 UENUM()
 enum class EMetaHumanCharacterSkinPreviewMaterial : uint8
 {
-	Default,
-	Editable,
-	Clay,
+	Default		UMETA(DisplayName = "Topology"),
+	Editable	UMETA(DisplayName = "Assembly Materials"),
+	Clay		UMETA(DisplayName = "Gray"),
 };
 
 /**
@@ -465,9 +465,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinSettings
 	GENERATED_BODY()
 
 public:
-
-	UPROPERTY(VisibleAnywhere, Category = "Skin")
-	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
@@ -1122,8 +1119,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	FMetaHumanCharacterSkinSettings SkinSettings;
 
-    UPROPERTY(VisibleAnywhere, Category = "Eyes")
-    FMetaHumanCharacterEyesSettings EyesSettings;
+	UPROPERTY(VisibleAnywhere, Category = "Eyes")
+	FMetaHumanCharacterEyesSettings EyesSettings;
 
 	UPROPERTY(VisibleAnywhere, Category = "Makeup")
 	FMetaHumanCharacterMakeupSettings MakeupSettings;
@@ -1143,6 +1140,14 @@ public:
 	FMetaHumanCharacterViewportSettings ViewportSettings;
 
 #if WITH_EDITORONLY_DATA
+	/** Serialized preview material, so that the editor can load the last used one */
+	UPROPERTY(VisibleAnywhere, Category = "Skin", Transient)
+	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
+
+	/** Information for thumbnail rendering */
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = "Thumbnail")
+	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
+
 	/** Character defined wardrobe paths */
 	UPROPERTY(EditAnywhere, Category = "Wardrobe", meta = (LongPackageName))
 	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
@@ -1152,24 +1157,14 @@ public:
 	/** Callback when wardrobe settings changes in editor */
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
 	FOnWardrobePathsChanged OnWardrobePathsChanged;
-#endif
 
-#if WITH_EDITORONLY_DATA
-	/** Information for thumbnail rendering */
-	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = "Thumbnail")
-	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
-#endif
-
-#if WITH_EDITOR
 	/** Obtains a pointer to the face thumbnail asset for modification */
 	FObjectThumbnail* GetFaceThumbnail();
 
 	/** Obtains a pointer to the body thumbnail asset for modification */
 	FObjectThumbnail* GetBodyThumbnail();
-#endif
 
 private:
-#if WITH_EDITOR
 	/**
 	 * Ensures the internal Collection is correctly set up to build this Character.
 	 * 

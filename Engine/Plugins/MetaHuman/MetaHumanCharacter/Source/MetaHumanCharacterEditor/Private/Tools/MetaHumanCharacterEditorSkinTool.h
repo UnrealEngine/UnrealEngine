@@ -63,16 +63,13 @@ public:
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Skin")
-	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
-
-	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties, EditCondition = "PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable"))
+	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
 
-	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties, EditCondition = "PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable"))
+	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterFrecklesProperties Freckles;
 
-	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties, EditCondition = "PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable"))
+	UPROPERTY(EditAnywhere, Category = "Accents", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterAccentRegions Accents;
 
 	UPROPERTY(EditAnywhere, Category = "Texture Overrides")

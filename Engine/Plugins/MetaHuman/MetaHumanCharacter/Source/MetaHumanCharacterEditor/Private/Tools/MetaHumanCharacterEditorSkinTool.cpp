@@ -237,7 +237,6 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyTo(FMetaHumanCharacterSkin
 	OutSkinSettings.Skin = Skin;
 	OutSkinSettings.Freckles = Freckles;
 	OutSkinSettings.Accents = Accents;
-	OutSkinSettings.PreviewMaterialType = PreviewMaterialType;
 	OutSkinSettings.bEnableTextureOverrides = bEnableTextureOverrides;
 	OutSkinSettings.TextureOverrides = TextureOverrides;
 }
@@ -247,7 +246,6 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanChara
 	Skin = InSkinSettings.Skin;
 	Freckles = InSkinSettings.Freckles;
 	Accents = InSkinSettings.Accents;
-	PreviewMaterialType = InSkinSettings.PreviewMaterialType;
 	bEnableTextureOverrides = InSkinSettings.bEnableTextureOverrides;
 	TextureOverrides = InSkinSettings.TextureOverrides;
 }

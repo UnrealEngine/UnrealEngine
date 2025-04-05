@@ -167,4 +167,9 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FP
 	{
 		OnLiveLinkSubjectChanged.ExecuteIfBound(LiveLinkSubjectName);
 	}
+
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPreviewSceneDescription, PreviewMaterialType))
+	{
+		OnPreviewModeChanged.ExecuteIfBound(PreviewMaterialType);
+	}
 }

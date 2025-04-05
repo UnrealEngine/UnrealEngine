@@ -564,6 +564,8 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
+	UpdateActorsSkinPreviewMaterial(CharacterData, InCharacter->PreviewMaterialType);
+
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
 	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, OutSynthesizedFaceTextures, bTexturesHaveBeenRegenerated);
@@ -1695,15 +1697,32 @@ int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 	return FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
 }
 
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial)
+{
+	InCharacter->PreviewMaterialType = InPreviewMaterial;
+	InCharacter->MarkPackageDirty();
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	UpdateActorsSkinPreviewMaterial(CharacterData, InPreviewMaterial);
+
+	// When switching to editable, ensure that all textures are updated for the material
+	if (InPreviewMaterial == EMetaHumanCharacterSkinPreviewMaterial::Editable)
+	{
+		const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
+			InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
+				{
+					.Face = InCharacter->SynthesizedFaceTextures,
+					.Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InCharacter->SkinSettings.Skin),
+					.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
+				});
+
+		UpdateSkinTextures(CharacterData, InCharacter->SkinSettings.Skin, FinalSkinTextureSet);
+	}
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
 {
-	if (InCharacterData->SkinSettings.IsSet()
-		&& InCharacterData->SkinSettings.GetValue().PreviewMaterialType == InPreviewMaterialType)
-	{
-		// Preview material is already of the correct type
-		return;
-	}
-
 	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType);
 
 	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(InPreviewMaterialType);
@@ -1967,8 +1986,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	bool& bOutTexturesHaveBeenRegenerated) const
 {
 	bOutTexturesHaveBeenRegenerated = false;
-
-	UpdateActorsSkinPreviewMaterial(InCharacterData, InSkinSettings.PreviewMaterialType);
 
 	// Build a texture set considering any overrides in the skin settings
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =

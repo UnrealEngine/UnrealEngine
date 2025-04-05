@@ -6,6 +6,7 @@
 #include "LiveLinkTypes.h"
 #include "Animation/AnimSequence.h"
 #include "UObject/SoftObjectPtr.h"
+#include "MetaHumanCharacter.h"
 #include "SMetaHumanCharacterEditorPreviewSettingsView.generated.h"
 
 class UAnimSequence;
@@ -14,6 +15,7 @@ DECLARE_DELEGATE_TwoParams(FOnMetaHumanCharacterAnimationChanged, UAnimSequence*
 DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterPlayRateChanged, float)
 DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterLiveLinkSubjectChanged, FLiveLinkSubjectName)
 DECLARE_DELEGATE_ThreeParams(FOnMetaHumanCharacterAnimationControllerChanged, EMetaHumanCharacterAnimationController, UAnimSequence*, UAnimSequence*)
+DECLARE_DELEGATE_OneParam(FOnMetaHumanPreviewModeChanged, EMetaHumanCharacterSkinPreviewMaterial)
 
 UENUM()
 enum class EMetaHumanCharacterAnimationController : uint8
@@ -194,7 +196,8 @@ public:
 	FOnMetaHumanCharacterPlayRateChanged OnPlayRateChanged;
 	FOnMetaHumanCharacterLiveLinkSubjectChanged OnLiveLinkSubjectChanged;
 	FOnMetaHumanCharacterAnimationControllerChanged OnAnimationControllerChanged;
-	
+	FOnMetaHumanPreviewModeChanged OnPreviewModeChanged;
+
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	EMetaHumanCharacterAnimationController AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 
@@ -209,6 +212,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::LiveLink", EditConditionHides))
 	FLiveLinkSubjectName LiveLinkSubjectName;
+
+	UPROPERTY(EditAnywhere, Category = "Material", DisplayName = "Preview Mode")
+	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
 private:
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;

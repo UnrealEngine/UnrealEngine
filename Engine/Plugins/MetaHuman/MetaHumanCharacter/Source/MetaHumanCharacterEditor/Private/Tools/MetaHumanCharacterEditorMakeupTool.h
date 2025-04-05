@@ -34,10 +34,6 @@ class UMetaHumanCharacterEditorMakeupToolProperties : public UInteractiveToolPro
 
 public:
 
-	//~Begin UObject interface
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-	//~End UObject interface
-
 	void CopyFrom(const FMetaHumanCharacterMakeupSettings& InMakeupSettings);
 	void CopyTo(FMetaHumanCharacterMakeupSettings& OutMakeupSettings);
 

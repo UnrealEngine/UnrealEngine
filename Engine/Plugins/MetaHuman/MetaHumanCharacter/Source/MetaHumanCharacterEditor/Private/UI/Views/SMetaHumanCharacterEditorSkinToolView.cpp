@@ -41,13 +41,6 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 			[
 				SNew(SVerticalBox)
 
-				+SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateSkinToolViewPreviewMaterialSection()
-				]
-
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
 				.AutoHeight()
@@ -88,36 +81,6 @@ void SMetaHumanCharacterEditorSkinToolView::NotifyPostChange(const FPropertyChan
 {
 	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
-}
-
-TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewPreviewMaterialSection()
-{
-	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
-	if (!SkinToolProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FProperty* PreviewMaterialProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, PreviewMaterialType));
-
-	const TSharedRef<SWidget> PreviewMaterialSectionWidget =
-		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("PreviewMaterialSectionLabel", "Preview Material"))
-		.Content()
-		[
-			SNew(SVerticalBox)
-
-			// Preview Material section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyComboBoxWidget<EMetaHumanCharacterSkinPreviewMaterial>(TEXT("Preview Material"), SkinToolProperties->PreviewMaterialType, PreviewMaterialProperty, SkinToolProperties)
-			]
-		];
-
-	return PreviewMaterialSectionWidget;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSkinSection()
@@ -550,16 +513,6 @@ void SMetaHumanCharacterEditorSkinToolView::OnAccentRegionFloatPropertyValueChan
 	}
 }
 
-void SMetaHumanCharacterEditorSkinToolView::OnPreviewMaterialSelectionChanged(uint8 InItem)
-{
-	UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
-	FProperty* PreviewMaterialProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, PreviewMaterialType));
-	if (SkinToolProperties && PreviewMaterialProperty)
-	{
-		OnEnumPropertyValueChanged(InItem, PreviewMaterialProperty, SkinToolProperties);
-	}
-}
-
 void SMetaHumanCharacterEditorSkinToolView::OnSkinUVChanged(const FVector2f& UV, bool bIsDragging)
 {
 	UMetaHumanCharacterEditorSkinToolProperties* ToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
@@ -584,7 +537,7 @@ const FSlateBrush* SMetaHumanCharacterEditorSkinToolView::GetFreckesSectionBrush
 bool SMetaHumanCharacterEditorSkinToolView::IsEditEnabled() const
 {
 	const UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
-	return SkinToolProperties && SkinToolProperties->PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable;
+	return SkinToolProperties != nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

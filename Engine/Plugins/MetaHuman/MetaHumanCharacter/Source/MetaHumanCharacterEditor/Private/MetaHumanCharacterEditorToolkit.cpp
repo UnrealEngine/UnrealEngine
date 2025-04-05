@@ -1021,9 +1021,8 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDeta
 
 void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 {
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter);
+	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	AMetaHumanInvisibleDrivingActor* DrivingActor = MetaHumanCharacterSubsystem->GetInvisibleDrivingActor(MetaHumanCharacter);
 
 	UMetaHumanCharacterEditorPreviewSceneDescription* SceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>(MetaHumanCharacter);
@@ -1061,6 +1060,11 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 			DrivingActor->SetLiveLinkSubjectNameChanged(LiveLinkSubjectName);
 		});
 
+	SceneDescription->OnPreviewModeChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial)
+		{
+			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, InPreviewMaterial);
+		});
+
 	// Initialize Animation on Editor start
 	SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 	SceneDescription->BodyAnimation.AnimationType = EMetaHumanAnimationType::TemplateAnimation;
@@ -1068,6 +1072,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	SceneDescription->FaceAnimation.AnimationType = EMetaHumanAnimationType::TemplateAnimation;
 	SceneDescription->FaceAnimation.FaceTemplateAnimation = EMetaHumanTemplateFaceAnimationType::BodyROM;
 	SceneDescription->PlayRate = 1.f;
+	SceneDescription->PreviewMaterialType = MetaHumanCharacter->PreviewMaterialType;
 
 	DrivingActor->SetAnimation( FMetaHumanTemplateAnimationsMap::GetFaceTemplateAnimation(EMetaHumanTemplateFaceAnimationType::BodyROM), FMetaHumanTemplateAnimationsMap::GetBodyTemplateAnimation(EMetaHumanTemplateBodyAnimationType::BodyROM));
 

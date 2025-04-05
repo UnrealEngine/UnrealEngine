@@ -487,10 +487,15 @@ public:
 	 */
 	bool IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
+	/**
+	 * Update the currently active preview material for the character
+	 */
+	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial);
+
 private:
 
 	/**
-	 * Update the preview material for the character
+	 * Update the preview material for the actors corresponding to the character data
 	 */
 	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
 

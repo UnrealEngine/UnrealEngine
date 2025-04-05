@@ -136,25 +136,6 @@ void UMetaHumanCharacterEditorMakeupToolProperties::CopyTo(FMetaHumanCharacterMa
 	OutMakeupSettings.Lips = Lips;
 }
 
-bool UMetaHumanCharacterEditorMakeupToolProperties::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-
-	if (bIsEditable && InProperty != nullptr)
-	{
-		UMetaHumanCharacterEditorMakeupTool* MakeupTool = GetTypedOuter<UMetaHumanCharacterEditorMakeupTool>();
-		check(MakeupTool);
-
-		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(MakeupTool->GetTarget());
-		check(Character);
-
-		// Only allow Makeup edits when the Editable Material is set
-		bIsEditable = Character->SkinSettings.PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable;
-	}
-
-	return bIsEditable;
-}
-
 void UMetaHumanCharacterEditorMakeupTool::Setup()
 {
 	Super::Setup();

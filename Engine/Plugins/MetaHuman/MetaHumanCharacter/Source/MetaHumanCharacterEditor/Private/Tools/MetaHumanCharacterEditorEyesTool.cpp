@@ -130,25 +130,6 @@ void UMetaHumanCharacterEditorEyesToolProperties::CopyTo(FMetaHumanCharacterEyes
 	OutEyesSettings.Sclera = Sclera;
 }
 
-bool UMetaHumanCharacterEditorEyesToolProperties::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-
-	if (bIsEditable && InProperty != nullptr)
-	{
-		UMetaHumanCharacterEditorEyesTool* EyesTool = GetTypedOuter<UMetaHumanCharacterEditorEyesTool>();
-		check(EyesTool);
-
-		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(EyesTool->GetTarget());
-		check(Character);
-
-		// Only allow Eyes edits when the Editable Material is set
-		bIsEditable = Character->SkinSettings.PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Editable;
-	}
-
-	return bIsEditable;
-}
-
 void UMetaHumanCharacterEditorEyesTool::Setup()
 {
 	Super::Setup();
