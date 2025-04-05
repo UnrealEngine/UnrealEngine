@@ -177,7 +177,7 @@ bool FPCGDifferenceElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	// Iterate over the sources and subtract the differences
-	for (FPCGTaggedData& Source : Sources)
+	for (const FPCGTaggedData& Source : Sources)
 	{
 		const UPCGSpatialData* SourceSpatialData = Cast<UPCGSpatialData>(Source.Data);
 
@@ -193,7 +193,7 @@ bool FPCGDifferenceElement::ExecuteInternal(FPCGContext* Context) const
 		UPCGDifferenceData* DifferenceData = FPCGContext::NewObject_AnyThread<UPCGDifferenceData>(Context);
 		DifferenceData->Initialize(SourceSpatialData);
 		
-		for (FPCGTaggedData& Difference : Differences)
+		for (const FPCGTaggedData& Difference : Differences)
 		{
 			if (const UPCGSpatialData* DifferenceSpatialData = Cast<const UPCGSpatialData>(Difference.Data))
 			{

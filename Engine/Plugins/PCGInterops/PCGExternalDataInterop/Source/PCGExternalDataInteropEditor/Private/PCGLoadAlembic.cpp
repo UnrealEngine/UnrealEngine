@@ -82,7 +82,7 @@ void UPCGLoadAlembicFunctionLibrary::LoadAlembicFileToPCGInternal(const FPCGLoad
 	// Reouter the data if needed
 	if (TargetOuter)
 	{
-		for (FPCGTaggedData& TaggedData : Data.TaggedData)
+		for (const FPCGTaggedData& TaggedData : Data.TaggedData)
 		{
 			if (TaggedData.Data)
 			{

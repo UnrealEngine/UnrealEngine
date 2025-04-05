@@ -1448,7 +1448,7 @@ namespace PCGDeterminismTests
 
 	void ShuffleAllInternalData(PCGTestsCommon::FTestData& TestData)
 	{
-		for (FPCGTaggedData& TaggedData : TestData.InputData.TaggedData)
+		for (const FPCGTaggedData& TaggedData : TestData.InputData.TaggedData)
 		{
 			if (DataCanBeShuffled(TaggedData.Data))
 			{

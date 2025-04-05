@@ -64,7 +64,7 @@ bool FPCGInnerIntersectionElement::ExecuteInternal(FPCGContext* Context) const
 	UPCGIntersectionData* IntersectionData = nullptr;
 	int32 IntersectionTaggedDataIndex = -1;
 
-	for (FPCGTaggedData& Input : Inputs)
+	for (const FPCGTaggedData& Input : Inputs)
 	{
 		const UPCGSpatialData* SpatialData = Cast<UPCGSpatialData>(Input.Data);
 

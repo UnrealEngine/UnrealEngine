@@ -88,7 +88,7 @@ bool FPCGProjectionElement::ExecuteInternal(FPCGContext* Context) const
 
 	const bool bKeepZeroDensityPoints = Settings->bKeepZeroDensityPoints;
 
-	for (FPCGTaggedData& Source : Sources)
+	for (const FPCGTaggedData& Source : Sources)
 	{
 		const UPCGSpatialData* ProjectionSource = Cast<UPCGSpatialData>(Source.Data);
 
