@@ -423,13 +423,19 @@ void FUbaJobProcessor::StartUba()
 	// Only request Horde agents if Horde is enabled for UBA
 	if (FUbaHordeConfig::Get().IsHordeEnabled())
 	{
+		SessionServer_UpdateStatus(UbaSessionServer, 0, 1, TC("Horde"), uba::LogEntryType_Info, nullptr);
+		SessionServer_UpdateStatus(UbaSessionServer, 0, 6, TC("Starting"), uba::LogEntryType_Info, nullptr);
 		HordeAgentManager = MakeUnique<FUbaHordeAgentManager>(ControllerModule.GetWorkingDirectory(), GetUbaBinariesPath());
 
-		auto AddClientCallback = [](void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters)
+		HordeAgentManager->SetAddClientCallback([](void* UserData, const uba::tchar* Ip, uint16 Port, const uba::tchar* Crypto16Characters)
 			{
 				return NetworkServer_AddClient(reinterpret_cast<uba::NetworkServer*>(UserData), Ip, Port, Crypto16Characters);
-			};
-		HordeAgentManager->SetAddClientCallback(AddClientCallback, UbaServer);
+			}, UbaServer);
+
+		HordeAgentManager->SetUpdateStatusCallback([](void* UserData, const TCHAR* Status)
+			{
+				SessionServer_UpdateStatus(static_cast<uba::SessionServer*>(UserData), 0, 6, TCHAR_TO_UBASTRING(Status), uba::LogEntryType_Info, nullptr);
+			}, UbaSessionServer);
 	}
 
 	UE_LOG(LogUbaController, Display, TEXT("Created UBA storage server: RootDir=%s"), *RootDir);
