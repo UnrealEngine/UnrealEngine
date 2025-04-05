@@ -40,6 +40,7 @@ public:
 		int NumChunks = 2;
 		int ChunkLength = 512 * 1024;
 		int NumReaders = 1;
+		bool Anonymous = false; // Set this to true to use anonymous buffers. This could be used together with for example socket transports
 	};
 
 	HORDE_API FComputeBuffer();

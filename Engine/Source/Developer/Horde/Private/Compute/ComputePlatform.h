@@ -33,6 +33,7 @@ public:
 
 private:
 	void* Handle;
+	bool Anonymous;
 };
 
 //
@@ -61,4 +62,5 @@ private:
 	void* Pointer;
 	long long MappedSize;
 	char* OwnerName;
+	bool Anonymous;
 };

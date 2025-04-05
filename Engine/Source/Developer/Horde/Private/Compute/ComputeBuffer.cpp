@@ -352,7 +352,7 @@ struct FComputeBufferDetail
 		snprintf(NameBuffer, FComputeBuffer::MaxNameLength, "%s_M", Name);
 
 		TUniquePtr<FComputeBufferDetail> Detail = MakeUnique<FComputeBufferDetail>(Name);
-		if (!Detail->MemoryMappedFile.Create(NameBuffer, Capacity))
+		if (!Detail->MemoryMappedFile.Create(Params.Anonymous ? nullptr : NameBuffer, Capacity))
 		{
 			checkf(false, TEXT("Failed to create memory mapped file %hs"), NameBuffer);
 			return nullptr;
@@ -368,7 +368,7 @@ struct FComputeBufferDetail
 		Detail->Header = new(Pointer) FHeader(Params.NumReaders, Params.NumChunks, Params.ChunkLength);
 
 		snprintf(NameBuffer, FComputeBuffer::MaxNameLength, "%s_W", Name);
-		if (!Detail->WriterEvent.Create(NameBuffer))
+		if (!Detail->WriterEvent.Create(Params.Anonymous ? nullptr : NameBuffer))
 		{
 			checkf(false, TEXT("Failed to create writer event %hs in memory mapping"), NameBuffer);
 			return nullptr;
@@ -377,7 +377,7 @@ struct FComputeBufferDetail
 		for (int ReaderIdx = 0; ReaderIdx < Detail->Header->NumReaders; ReaderIdx++)
 		{
 			snprintf(NameBuffer, FComputeBuffer::MaxNameLength, "%s_R%d", Name, ReaderIdx);
-			if (!Detail->ReaderEvents[ReaderIdx].Create(NameBuffer))
+			if (!Detail->ReaderEvents[ReaderIdx].Create(Params.Anonymous ? nullptr : NameBuffer))
 			{
 				checkf(false, TEXT("Failed to create reader event %hs in memory mapping"), NameBuffer);
 				return nullptr;

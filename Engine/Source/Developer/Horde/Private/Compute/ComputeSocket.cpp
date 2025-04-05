@@ -22,16 +22,19 @@ FComputeSocket::~FComputeSocket()
 {
 }
 
-TSharedPtr<FComputeChannel> FComputeSocket::CreateChannel(int ChannelId)
+TSharedPtr<FComputeChannel> FComputeSocket::CreateChannel(int ChannelId, bool Anonymous)
 {
+	FComputeBuffer::FParams Params;
+	Params.Anonymous = Anonymous;
+
 	FComputeBuffer RecvBuffer;
-	if (!RecvBuffer.CreateNew(FComputeBuffer::FParams()))
+	if (!RecvBuffer.CreateNew(Params))
 	{
 		return {};
 	}
 
 	FComputeBuffer SendBuffer;
-	if (!SendBuffer.CreateNew(FComputeBuffer::FParams()))
+	if (!SendBuffer.CreateNew(Params))
 	{
 		return {};
 	}

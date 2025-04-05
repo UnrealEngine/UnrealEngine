@@ -41,9 +41,10 @@ FUbaHordeAgent::FUbaHordeAgent(const FHordeRemoteMachineInfo& InMachineInfo)
 	// Create the compute socket and initialize a compute channel with the recv/send buffers.
 	// This will allow us to create the agent channel object which will allow us to communicate
 	// with the agent directly.
+	bool Anonymous = true; // There is no point wasting resources creating named events and file mappings if we use sockets for transport
 	HordeComputeSocket = CreateComputeSocket(MoveTemp(ComputeTransport), EComputeSocketEndpoint::Remote);
-	TSharedPtr<FComputeChannel> ComputeChannel = HordeComputeSocket->CreateChannel(0);
-	TSharedPtr<FComputeChannel> SecondComputeChannel = HordeComputeSocket->CreateChannel(100);
+	TSharedPtr<FComputeChannel> ComputeChannel = HordeComputeSocket->CreateChannel(0, Anonymous);
+	TSharedPtr<FComputeChannel> SecondComputeChannel = HordeComputeSocket->CreateChannel(100, Anonymous);
 
 	if (!ComputeChannel.IsValid() || !SecondComputeChannel.IsValid())
 	{

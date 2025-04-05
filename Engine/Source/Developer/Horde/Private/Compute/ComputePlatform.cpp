@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Compute/ComputePlatform.h"
+#include "HAL/Event.h"
 #include <assert.h>
 #include <wchar.h>
 #include <bit>
@@ -51,6 +52,7 @@
 
 FComputeEvent::FComputeEvent()
 	: Handle(nullptr)
+	, Anonymous(false)
 {
 }
 
@@ -62,6 +64,15 @@ FComputeEvent::~FComputeEvent()
 bool FComputeEvent::Create(const char* Name)
 {
 	Close();
+
+	Anonymous = Name == nullptr;
+
+	if (Anonymous)
+	{
+		new (&Handle) FEventRef();
+		return true;
+	}
+
 
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	Handle = CreateEventA(NULL, false, false, Name);
@@ -82,6 +93,9 @@ bool FComputeEvent::OpenExisting(const char* Name)
 {
 	Close();
 
+	check(Name);
+	Anonymous = false;
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	Handle = OpenEventA(SYNCHRONIZE | EVENT_MODIFY_STATE, true, Name);
 	return Handle != nullptr;
@@ -98,6 +112,13 @@ bool FComputeEvent::OpenExisting(const char* Name)
 
 void FComputeEvent::Close()
 {
+	if (Anonymous)
+	{
+		((FEventRef*)&Handle)->~FEventRef();
+		Handle = nullptr;
+		return;
+	}
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	if (Handle != nullptr)
 	{
@@ -115,6 +136,12 @@ void FComputeEvent::Close()
 
 void FComputeEvent::Signal()
 {
+	if (Anonymous)
+	{
+		(*((FEventRef*)&Handle))->Trigger();
+		return;
+	}
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	SetEvent(Handle);
 #else
@@ -124,6 +151,11 @@ void FComputeEvent::Signal()
 
 bool FComputeEvent::Wait(int timeoutMs)
 {
+	if (Anonymous)
+	{
+		return (*((FEventRef*)&Handle))->Wait(timeoutMs == -1 ? MAX_uint32 : timeoutMs);
+	}
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	DWORD WaitParam = (timeoutMs < 0) ? INFINITE : (DWORD)timeoutMs;
 	return WaitForSingleObject(Handle, WaitParam) != WAIT_TIMEOUT;
@@ -189,6 +221,7 @@ FComputeMemoryMappedFile::FComputeMemoryMappedFile()
 	, Pointer(nullptr)
 	, MappedSize(0)
 	, OwnerName(nullptr)
+	, Anonymous(false)
 {
 }
 
@@ -200,6 +233,15 @@ FComputeMemoryMappedFile::~FComputeMemoryMappedFile()
 bool FComputeMemoryMappedFile::Create(const char* Name, long long Capacity)
 {
 	Close();
+
+	Anonymous = Name == nullptr;
+
+	if (Anonymous)
+	{
+		Pointer = FMemory::Malloc(Capacity);
+		MappedSize = Capacity;
+		return true;
+	}
 
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	LARGE_INTEGER LargeInteger;
@@ -251,6 +293,9 @@ bool FComputeMemoryMappedFile::OpenExisting(const char* Name)
 {
 	Close();
 
+	check(Name);
+	Anonymous = false;
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	Handle = OpenFileMappingA(FILE_MAP_ALL_ACCESS, true, Name);
 	if (Handle == nullptr)
@@ -292,6 +337,13 @@ bool FComputeMemoryMappedFile::OpenExisting(const char* Name)
 
 void FComputeMemoryMappedFile::Close()
 {
+	if (Anonymous)
+	{
+		FMemory::Free(Pointer);
+		Pointer = nullptr;
+		return;
+	}
+
 #if UE_COMPUTE_PLATFORM_WINDOWS
 	if (Pointer != nullptr)
 	{
@@ -308,6 +360,7 @@ void FComputeMemoryMappedFile::Close()
 	if(OwnerName != nullptr)
 	{
 		shm_unlink(OwnerName);
+		free(OwnerName);
 		OwnerName = nullptr;
 	}
 	
