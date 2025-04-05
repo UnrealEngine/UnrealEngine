@@ -32,6 +32,7 @@
 #include "Containers/SortedMap.h"
 #include "Sequencer/ControlRigSequencerHelpers.h"
 #include "Sequencer/EditModeAnimationUtil.h"
+#include "SequencerBakingSetupRestore.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformConstraintUtil.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
@@ -526,6 +527,7 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		TSharedPtr<ISequencer> Sequencer = InSequencer.Pin();
 		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 
+	
 		TArray<FFrameNumber> Frames;
 		if (SnapSettings && SnapSettings->BakingKeySettings == EBakingKeySettings::AllFrames)
 		{
@@ -553,9 +555,12 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 			return false;
 		}
 
-		FScopedTransaction ScopedTransaction(LOCTEXT("SnapAnimation", "Snap Animation"));
+		//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
 
-		
+		UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(Sequencer);
+
+		FScopedTransaction ScopedTransaction(LOCTEXT("SnapAnimation", "Snap Animation"));
+	
 		MovieScene->Modify();
 
 		//need to make sure binding is setup
