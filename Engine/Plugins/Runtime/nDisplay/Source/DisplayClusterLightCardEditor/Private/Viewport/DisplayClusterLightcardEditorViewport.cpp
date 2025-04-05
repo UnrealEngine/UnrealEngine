@@ -30,6 +30,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "Widgets/Input/SCheckBox.h"
+
 
 #define LOCTEXT_NAMESPACE "DisplayClusterLightcardEditorViewport"
 
@@ -172,18 +174,18 @@ public:
 				ShowEntry.ToolBarData.ResizeParams.ClippingPriority = 800;
 			}
 
-			// DrawLightCard button
+			// DrawLightCard button as a widget (it is more straight forward to customize the style of a Widget than a ToolBarButton).
 			{
-				FToolMenuEntry DrawEntry = FToolMenuEntry::InitToolBarButton(
-					FDisplayClusterLightCardEditorCommands::Get().DrawLightCard,
-					TAttribute<FText>(FText::GetEmpty()),
-					TAttribute<FText>(LOCTEXT("DrawLCTooltip",
-						"Draw a new custom light card by adding polygon points clicking the left mouse button on the viewport. "
-						"End the shape with right mouse button, or abort by pressing this button again.")),
-					TAttribute<FSlateIcon>(FSlateIcon(FDisplayClusterLightCardEditorStyle::Get().GetStyleSetName(), "DisplayClusterLightCardEditor.DrawPoly"))
+				FToolMenuEntry DrawEntry = FToolMenuEntry::InitWidget(
+					FName("DrawLightCardWidget"),
+					MakeDrawLightCardWidget(),
+					LOCTEXT("DrawLC", "Draw Light Card"),
+					false, /* bNoIndent */
+					false, /* bSearchable */
+					false, /* bNoPadding */
+					FText()
 				);
 
-				DrawEntry.StyleNameOverride = "ViewportToolbarWarning";
 				RightSection.AddEntry(DrawEntry);
 			}
 		}
@@ -198,6 +200,67 @@ public:
 		}
 
 		return UToolMenus::Get()->GenerateWidget(ToolbarName, Context);
+	}
+
+	/** Make the DrawLightCard toggle button widget. */
+	TSharedRef<SWidget> MakeDrawLightCardWidget()
+	{
+		const TSharedPtr<const FUICommandList> Commands = EditorViewport.Pin()->GetCommandList();
+		const TSharedPtr<const FUICommandInfo> DrawCmd = FDisplayClusterLightCardEditorCommands::Get().DrawLightCard;
+
+		return SNew(SCheckBox)
+			.Style(&FDisplayClusterLightCardEditorStyle::Get().GetWidgetStyle<FCheckBoxStyle>("DisplayClusterLightCardEditor.DrawLightcardsToggleButton"))
+			.Padding(FMargin(2))
+			.IsChecked_Lambda([Commands, DrawCmd]() -> ECheckBoxState
+				{
+					if (Commands.IsValid() && DrawCmd.IsValid())
+					{
+						if (const FUIAction* Action = Commands->GetActionForCommand(DrawCmd))
+						{
+							return Action->GetCheckState();
+						}
+					}
+					return ECheckBoxState::Unchecked;
+				})
+			.OnCheckStateChanged_Lambda([Commands, DrawCmd](ECheckBoxState)
+				{
+					if (Commands.IsValid() && DrawCmd.IsValid())
+					{
+						if (const FUIAction* Action = Commands->GetActionForCommand(DrawCmd))
+						{
+							Action->Execute();
+						}
+					}
+				})
+			.ToolTipText(DrawCmd->GetDescription())
+			[
+				SNew(SBorder)
+					.Padding(FMargin(4)) // Pad to make the icon not fully fill the button area.
+					.BorderImage(FCoreStyle::Get().GetBrush("NoBorder"))
+					[
+						SNew(SBox)
+							.WidthOverride(16) // Constrain the size to match the rest of the toolbar.
+							.HeightOverride(16)
+							[
+								SNew(SImage)
+									.Image(FDisplayClusterLightCardEditorStyle::Get().GetBrush("DisplayClusterLightCardEditor.DrawPoly"))
+									// Tint the icon according to its state.
+									.ColorAndOpacity_Lambda([Commands, DrawCmd]() -> FSlateColor 
+										{
+											if (Commands.IsValid() && DrawCmd.IsValid())
+											{
+												if (const FUIAction* Action = Commands->GetActionForCommand(DrawCmd))
+												{
+													return Action->GetCheckState() == ECheckBoxState::Checked
+														? FSlateColor(FLinearColor::Black)
+														: FSlateColor(FLinearColor::White);
+												}
+											}
+											return FSlateColor(FLinearColor::White);
+										})
+							]
+					]
+			];
 	}
 
 	/** Returns the icon for the current projection mode. */

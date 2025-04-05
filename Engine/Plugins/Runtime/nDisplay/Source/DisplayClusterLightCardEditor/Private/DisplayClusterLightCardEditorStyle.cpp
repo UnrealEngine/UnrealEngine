@@ -2,8 +2,11 @@
 
 #include "DisplayClusterLightCardEditorStyle.h"
 
+#include "Styling/AppStyle.h"
 #include "Styling/SlateStyleMacros.h"
+#include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
+
 
 FDisplayClusterLightCardEditorStyle::FDisplayClusterLightCardEditorStyle(): FSlateStyleSet("DisplayClusterLightCardEditorStyle")
 {
@@ -35,6 +38,43 @@ FDisplayClusterLightCardEditorStyle::FDisplayClusterLightCardEditorStyle(): FSla
 		Set("DisplayClusterLightCardEditor.FrustumOnTop", new IMAGE_BRUSH_SVG("Icons/OperatorPanel/FrustumOnTop", Icon16x16));
 		Set("DisplayClusterLightCardEditor.FrustumUnderneath", new IMAGE_BRUSH_SVG("Icons/OperatorPanel/FrustumUnderneath", Icon16x16));
 		Set("DisplayClusterLightCardEditor.ViewportsFrozen", new IMAGE_BRUSH_SVG("Icons/Viewport/nDisplayFrozen_16", Icon16x16));
+	}
+
+	{
+		// Build custom style by copying the base ToggleButtonCheckbox
+		const FCheckBoxStyle& ToggleButtonCheckboxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+		FCheckBoxStyle DrawLightcardsToggleButtonStyle = ToggleButtonCheckboxStyle;
+
+		// Rounder corners
+		constexpr float CornerRadius = 5.0f;
+
+		// Match ViewportToolbarWarning.Raised colors (from StarshipStyle.cpp)
+
+		FLinearColor WarningColor = FStyleColors::Warning.GetSpecifiedColor();
+		const FSlateRoundedBoxBrush WarningBrush(WarningColor, CornerRadius, WarningColor, 1.0f);
+
+		FLinearColor WarningHoveredColor = FStyleColors::Warning.GetSpecifiedColor();
+		WarningHoveredColor.R = FMath::Min(1.0f, WarningHoveredColor.R * 1.5f);
+		WarningHoveredColor.G = FMath::Min(1.0f, WarningHoveredColor.G * 1.5f);
+		WarningHoveredColor.B = FMath::Min(1.0f, WarningHoveredColor.B * 1.5f);
+		const FSlateRoundedBoxBrush WarningHoveredBrush(WarningHoveredColor, CornerRadius, WarningHoveredColor, 1.0f);
+
+		FLinearColor WarningPressedColor = FStyleColors::Warning.GetSpecifiedColor();
+		WarningPressedColor.A = .50f;
+		const FSlateRoundedBoxBrush WarningPressedBrush(WarningPressedColor, CornerRadius, WarningPressedColor, 1.0f);
+
+		// Override the checked/hover/pressed background color
+		DrawLightcardsToggleButtonStyle.SetCheckedImage(WarningBrush);
+		DrawLightcardsToggleButtonStyle.SetCheckedHoveredImage(WarningHoveredBrush);
+		DrawLightcardsToggleButtonStyle.SetCheckedPressedImage(WarningPressedBrush);
+
+		// Override the checked/hover/pressed foreground color
+		DrawLightcardsToggleButtonStyle
+			.SetCheckedForegroundColor(FStyleColors::ForegroundInverted)
+			.SetCheckedHoveredForegroundColor(FStyleColors::ForegroundInverted)
+			.SetCheckedPressedForegroundColor(FStyleColors::ForegroundInverted);
+
+		Set("DisplayClusterLightCardEditor.DrawLightcardsToggleButton", DrawLightcardsToggleButtonStyle);
 	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
