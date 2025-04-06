@@ -81,7 +81,7 @@ FScopedCompilerResults::~FScopedCompilerResults()
 		{
 			FMessageLog MessageLog("AnimNextCompilerResults");
 
-			MessageLog.NewPage(FText::Format(LOCTEXT("CompileFormat", "Compile {0}: {1}"), JobName, FText::AsDateTime(FDateTime::Now())));
+			MessageLog.NewPage(FText::Format(LOCTEXT("CompileFormat", "Compile {0}: {1}"), JobName, FText::AsDateTime(FDateTime::UtcNow())));
 			MessageLog.AddMessages(ThreadData->Messages);
 
 			// Print summary

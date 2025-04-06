@@ -550,7 +550,7 @@ bool FStaticLightingSystem::BeginLightmassProcess()
 
 		// Flip the results page
 		FFormatNamedArguments Arguments;
-		Arguments.Add(TEXT("TimeStamp"), FText::AsDateTime(FDateTime::Now()));
+		Arguments.Add(TEXT("TimeStamp"), FText::AsDateTime(FDateTime::UtcNow()));
 		FText LightingResultsPageName(FText::Format(LOCTEXT("LightingResultsPageName", "Lighting Build - {TimeStamp}"), Arguments));
 		FMessageLog("LightingResults").NewPage(LightingResultsPageName);
 

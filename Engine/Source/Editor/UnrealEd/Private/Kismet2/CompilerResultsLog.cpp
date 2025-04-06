@@ -610,7 +610,7 @@ void FCompilerResultsLog::GetGlobalModuleCompilerDump(const FString& LogDump, EC
 	FMessageLog MessageLog(Name);
 
 	FFormatNamedArguments Arguments;
-	Arguments.Add(TEXT("TimeStamp"), FText::AsDateTime(FDateTime::Now()));
+	Arguments.Add(TEXT("TimeStamp"), FText::AsDateTime(FDateTime::UtcNow()));
 	MessageLog.NewPage(FText::Format(LOCTEXT("CompilerLogPage", "Compilation - {TimeStamp}"), Arguments));
 
 	if ( bShowLog )

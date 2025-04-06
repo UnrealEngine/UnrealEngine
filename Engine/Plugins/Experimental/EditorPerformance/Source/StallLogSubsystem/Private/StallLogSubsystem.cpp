@@ -236,7 +236,7 @@ namespace
 					[
 						SNew(STextBlock)
 							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Text(FText::Format(LOCTEXT("TimeFmt", "{0}"), FText::AsDateTime(StallLogItem->Time)))
+							.Text(FText::Format(LOCTEXT("TimeFmt", "{0}"), FText::AsDateTime(StallLogItem->Time, EDateTimeStyle::Default, EDateTimeStyle::Default, FText::GetInvariantTimeZone())))
 					];
 			}
 			else if (ColumnName == ColumnName_Copy)

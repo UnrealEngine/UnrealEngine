@@ -466,7 +466,7 @@ void UStormSyncImportSubsystem::HandlePakPreExtract(const FStormSyncPackageDescr
 	// Init a new page for message log to categorize each pak we receive
 	FMessageLog MessageLog(LogName);
 
-	const FText PageMessage = FText::Format(LOCTEXT("PakPreExtract_Incoming_Pak", "Handle incoming pak \"{0}\" ({1})"), FText::FromString(InPackageDescriptor.Name), FText::AsDateTime(FDateTime::Now()));
+	const FText PageMessage = FText::Format(LOCTEXT("PakPreExtract_Incoming_Pak", "Handle incoming pak \"{0}\" ({1})"), FText::FromString(InPackageDescriptor.Name), FText::AsDateTime(FDateTime::UtcNow()));
 	MessageLog.NewPage(PageMessage);
 	MessageLog.Info(FText::FromString(InPackageDescriptor.ToString()));
 #endif

@@ -83,7 +83,7 @@ void UStormSyncNotificationSubsystem::NewPage(const FText& InLabel, const bool b
 	
 	if (bInAppendDateTime)
 	{
-		const FText PageLabel = FText::Format(LOCTEXT("PageLabel_DateTime_Format", "{0} - {1}"), InLabel, FText::AsDateTime(FDateTime::Now()));
+		const FText PageLabel = FText::Format(LOCTEXT("PageLabel_DateTime_Format", "{0} - {1}"), InLabel, FText::AsDateTime(FDateTime::UtcNow()));
 		MessageLog->NewPage(PageLabel);
 	}
 	else
