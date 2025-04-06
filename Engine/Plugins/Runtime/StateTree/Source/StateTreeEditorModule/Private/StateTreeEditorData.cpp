@@ -342,6 +342,7 @@ void UStateTreeEditorData::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 
 	EditorBindings.SetBindingsOwner(this);
 	DuplicateIDs();
+	GetOuterUStateTree()->ResetCompiled();
 }
 #endif // WITH_EDITOR
 
