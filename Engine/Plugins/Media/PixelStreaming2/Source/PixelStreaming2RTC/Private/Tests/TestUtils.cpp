@@ -206,7 +206,7 @@ namespace UE::PixelStreaming2
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting to subscribe player."));
+			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting to data channel to be available."));
 			return true;
 		}
 		return false; // Not connected or timed out so run this latent test again next frame
@@ -243,6 +243,25 @@ namespace UE::PixelStreaming2
 			{
 				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FWaitAndCheckBool failed. Expected [{0}] but got [{1}]", bExpectedValue, *bCheck.Get());
 			}
+			return true;
+		}
+		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
+	}
+
+	bool FWAitForBoolOrTimeout::Update()
+	{
+		double DeltaTime = FPlatformTime::Seconds() - StartTime;
+		if (DeltaTime > WaitSeconds)
+		{
+			if ((*bCheck.Get()) != bExpectedValue)
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "{0} failed. Expected [{1}] but got [{2}]", CheckName, bExpectedValue, *bCheck.Get());
+			}
+			return true;
+		}
+
+		if ((*bCheck.Get()) == bExpectedValue)
+		{
 			return true;
 		}
 		return false; // We keep updating this until the timeout is complete and then we check that there's no tracks added
@@ -294,6 +313,34 @@ namespace UE::PixelStreaming2
 		if (OutPlayer)
 		{
 			OutPlayer.Reset();
+		}
+
+		if (OutStreamer)
+		{
+			OutStreamer->StopStreaming();
+			OutStreamer.Reset();
+		}
+
+		if (OutSignallingServer)
+		{
+			OutSignallingServer->Stop();
+			OutSignallingServer.Reset();
+		}
+
+		// Restore media directions back to default
+		SetMediaDirection(EMediaType::Audio, EMediaDirection::Bidirectional);
+		SetMediaDirection(EMediaType::Video, EMediaDirection::Bidirectional);
+		return true;
+	}
+
+	bool FCleanupAllPlayers::Update()
+	{
+		for(TSharedPtr<FMockPlayer>& Player : OutPlayers)
+		{
+			if (Player)
+			{
+				Player.Reset();
+			}
 		}
 
 		if (OutStreamer)

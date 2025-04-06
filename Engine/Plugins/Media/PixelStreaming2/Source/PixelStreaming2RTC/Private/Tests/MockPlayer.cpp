@@ -46,7 +46,7 @@ namespace UE::PixelStreaming2
 		Player->EpicRtcVideoEncoderInitializers = { new FEpicRtcVideoEncoderInitializer() };
 		Player->EpicRtcVideoDecoderInitializers = { new FEpicRtcVideoDecoderInitializer() };
 
-		FUtf8String ConferenceId = "test_conference";
+		FUtf8String ConferenceId = FUtf8String::Printf("test_conference_%d", PlayerId);
 
 		EpicRtcErrorCode Result = GetOrCreatePlatform({}, Player->Platform.GetInitReference());
 
