@@ -322,7 +322,7 @@ namespace UE::RivermaxCore::Private
 		FIntPoint StreamResolution = FIntPoint::ZeroValue;
 
 		/* Pointer to the rivermax API to avoid virtual calls in a hot loop. */
-		const UE::RivermaxCore::Private::RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
+		const RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
 	};
 }
 

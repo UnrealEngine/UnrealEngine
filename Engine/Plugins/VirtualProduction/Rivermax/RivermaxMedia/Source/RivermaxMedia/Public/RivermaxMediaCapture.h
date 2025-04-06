@@ -24,7 +24,7 @@ class RIVERMAXMEDIA_API URivermaxMediaCapture : public UMediaCapture, public UE:
 
 public:
 	/** Rivermax capture specific API to provide stream options access */
-	UE::RivermaxCore::FRivermaxOutputStreamOptions GetOutputStreamOptions() const;
+	UE::RivermaxCore::FRivermaxOutputOptions GetOutputOptions() const;
 
 	/** Returns information about last presented frame on the output stream */
 	void GetLastPresentedFrameInformation(UE::RivermaxCore::FPresentedFrameInfo& OutFrameInfo) const;
@@ -74,11 +74,15 @@ protected:
 private:
 	struct FRivermaxCaptureSyncData;
 
-	/** Initializes capture and launches stream creation */
-	bool Initialize(URivermaxMediaOutput* InMediaOutput);
+	/** Initializes capture and launches stream creation. */
+	bool Initialize(const UE::RivermaxCore::FRivermaxOutputOptions& InMediaOutput);
 
-	/** Configures rivermax stream with desired output options */
-	bool ConfigureStream(URivermaxMediaOutput* InMediaOutput, UE::RivermaxCore::FRivermaxOutputStreamOptions& OutOptions) const;
+	/**
+	 * Checks whether the provided options are valid to start the capture.
+	 * Resolves the interface address and ensures the resolution is aligned to the nearest pixel group.
+	 * Returns false if the stream cannot be configured based on the provided settings.
+	 */
+	bool ConfigureCapture() const;
 
 	/** Enqueues a RHI lambda to reserve a spot for the next frame to capture */
 	void AddFrameReservationPass(FRDGBuilder& GraphBuilder);
@@ -88,13 +92,17 @@ private:
 
 	/** Common method called for gpudirect route when a frame is captured, either from render thread or any thread  */
 	void OnRHIResourceCapturedInternal_AnyThread(const FCaptureBaseData& InBaseData, TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> InUserData, FBufferRHIRef InBuffer);
+
 private:
 
-	/** Instance of the rivermax stream opened for this capture */
-	TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> RivermaxStream;
+	/** Instance of the rivermax video stream opened for this capture */
+	TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> RivermaxVideoStream;
+
+	/** Instance of the rivermax ancillary stream opened for this capture */
+	TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> RivermaxAncStream;
 
 	/** Set of options used to configure output stream */
-	UE::RivermaxCore::FRivermaxOutputStreamOptions Options;
+	UE::RivermaxCore::FRivermaxOutputOptions Options;
 
 	/** Whether capture is active. Used to be queried by sync task */
 	std::atomic<bool> bIsActive;

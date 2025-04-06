@@ -128,7 +128,7 @@ namespace UE::RivermaxCore::Private
 		void FrameSentEvent();
 
 		/** Initiates memory copy for a given frame */
-		bool SetFrameData(const FRivermaxOutputVideoFrameInfo& NewFrame, TSharedPtr<FRivermaxOutputFrame> ReservedFrame);
+		bool SetFrameData(TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrame, TSharedPtr<FRivermaxOutputFrame> ReservedFrame);
 
 	private:
 

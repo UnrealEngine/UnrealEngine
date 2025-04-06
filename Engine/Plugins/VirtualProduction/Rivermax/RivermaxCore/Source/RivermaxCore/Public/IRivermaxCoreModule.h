@@ -7,6 +7,7 @@
 #include "IRivermaxInputStream.h"
 #include "IRivermaxOutputStream.h"
 #include "Modules/ModuleManager.h"
+#include "RivermaxTypes.h"
 
 
 namespace UE::RivermaxCore
@@ -33,11 +34,17 @@ public:
 		return FModuleManager::Get().IsModuleLoaded("RivermaxCore");
 	}
 
+	UE_DEPRECATED(5.6, "Please use CreateInputStream that takes stream type as a parameter.")
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> CreateInputStream() { return nullptr; };
+
+	UE_DEPRECATED(5.6, "Please use CreateOutputStream that takes stream type as a parameter.")
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> CreateOutputStream() { return nullptr; };
+
 	/** Create input stream managing receiving data from rivermax */
-	virtual TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> CreateInputStream() = 0;
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> CreateInputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription) = 0;
 
 	/** Create output stream managing sending data to rivermax */
-	virtual TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> CreateOutputStream() = 0;
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> CreateOutputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription) = 0;
 
 	/** Returns Rivermax manager singleton to query for stats, status, etc... */
 	virtual TSharedPtr<UE::RivermaxCore::IRivermaxManager> GetRivermaxManager() = 0;

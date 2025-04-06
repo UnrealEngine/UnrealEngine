@@ -4,7 +4,6 @@
 
 #include "IRivermaxCoreModule.h"
 
-
 namespace UE::RivermaxCore
 {
 	class IRivermaxManager;
@@ -23,8 +22,8 @@ public:
 	//~ End IModuleInterface
 
 	//~ Begin IRivermaxCoreModule interface
-	virtual TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> CreateInputStream() override;
-	virtual TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> CreateOutputStream() override;
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> CreateInputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription) override;
+	virtual TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> CreateOutputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription) override;
 	virtual TSharedPtr<UE::RivermaxCore::IRivermaxManager> GetRivermaxManager() override;
 	virtual UE::RivermaxCore::IRivermaxBoundaryMonitor& GetRivermaxBoundaryMonitor() override;
 	//~ End IRivermaxCoreModule interface

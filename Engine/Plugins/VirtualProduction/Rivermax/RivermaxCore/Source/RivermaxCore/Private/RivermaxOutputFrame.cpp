@@ -5,7 +5,7 @@
 namespace UE::RivermaxCore::Private
 {
 	FRivermaxOutputFrame::FRivermaxOutputFrame()
-		: VideoBuffer(nullptr)
+		: Buffer(nullptr)
 	{
 		Clear();
 	}

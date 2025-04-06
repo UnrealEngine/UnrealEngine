@@ -19,16 +19,9 @@ namespace UE::RivermaxCore::Private
 	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 	|                           ssrc                                |
 	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-
-	SRD Header 8-14 bytes
-
-	0                   1                   2                   3
-	0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	|    Extended Sequence Number   |           SRD Length          |
-	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-	|F|     SRD Row Number          |C|         SRD Offset          |
-	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+ */
+	|    Extended Sequence Number   |
+	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*/
 
 	/** Raw representation as it's built for the network */
 
@@ -36,22 +29,50 @@ namespace UE::RivermaxCore::Private
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 #pragma pack(push, 1)
 #endif
-	/** Total packed size should be 6 octets. */
+	/** Total size should be 14 octets. */
+	struct FRawRTPHeader
+	{
+		uint8 ContributingSourceCount   : 4;
+		uint8 ExtensionBit              : 1;
+		uint8 PaddingBit                : 1;
+		uint8 Version                   : 2;
+		uint8 PayloadType               : 7;
+		uint8 MarkerBit                 : 1;
+		uint16 SequenceNumber           : 16;
+		uint32 Timestamp                : 32;
+		uint32 SynchronizationSource    : 32;
+		uint16 ExtendedSequenceNumber   : 16;
+
+		/** The base value is 0x0eb51dbf which will be used for video. Anc is VideoSyncSource + 1. */
+		static constexpr uint32 VideoSynchronizationSource = 0x0eb51dbf;
+	};
+
+	/** 
+	SRD Header. Total packed size should be 6 octets.
+
+	0                   1                   2                   3
+	0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	|           SRD Length          |F|     SRD Row Number          |
+	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	|C|         SRD Offset          |
+	+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*/
 	struct FRawSRD
 	{
-		uint16 Length				: 16;
+		uint16 Length : 16;
 
-		uint8 RowNumberHigh			: 7;
+		uint8 RowNumberHigh : 7;
 
-		uint8 FieldIdentification	: 1;
+		uint8 FieldIdentification : 1;
 
-		uint8 RowNumberLow			: 8;
+		uint8 RowNumberLow : 8;
 
-		uint8 OffsetHigh			: 7;
+		uint8 OffsetHigh : 7;
 
 		/** If set indicates that there is another SRD following this one.*/
-		uint8 ContinuationBit		: 1;
-		uint8 OffsetLow				: 8;
+		uint8 ContinuationBit : 1;
+		uint8 OffsetLow : 8;
 
 
 		/** Returns SRD associated row number */
@@ -67,19 +88,10 @@ namespace UE::RivermaxCore::Private
 		void SetOffset(uint16 Offset);
 	};
 
-	/** Total packed size should be 26 octets. */
-	struct FRawRTPHeader
+	/** Total size should be 26 octets. */
+	struct FVideoRTPHeader
 	{
-		uint8 ContributingSourceCount   : 4;
-		uint8 ExtensionBit              : 1;
-		uint8 PaddingBit                : 1;
-		uint8 Version                   : 2;
-		uint8 PayloadType               : 7;
-		uint8 MarkerBit                 : 1;
-		uint16 SequenceNumber           : 16;
-		uint32 Timestamp                : 32;
-		uint32 SynchronizationSource    : 32;
-		uint16 ExtendedSequenceNumber   : 16;
+		FRawRTPHeader RTPHeader;
 
 		FRawSRD SRD1;                   // 48
 
@@ -88,6 +100,206 @@ namespace UE::RivermaxCore::Private
 		/** Size of RTP representation whether it has one or two SRDs */
 		static constexpr uint32 OneSRDSize = 20;
 		static constexpr uint32 TwoSRDSize = 26;
+	};
+
+	/*
+	* https://datatracker.ietf.org/doc/html/rfc8331
+	*
+	*       0                   1                   2                   3
+	*       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*       |           Length=32           | ANC_Count=2   | F | reserved  |
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*       |    reserved                   |
+	*/
+	struct FAncRTPHeader 
+	{
+		FRawRTPHeader RTPHeader;
+
+		/**
+		* From RFC 8331:
+		*  Number of octets of the ANC data RTP payload, beginning with 
+		*  the "C" bit of the first ANC packet data header, as an
+        *  unsigned integer in network byte order.  Note that all
+        *  word_align fields contribute to the calculation of the Length
+        *  field.
+		*/
+		uint16 Length         : 16;
+		uint8 ANCCount        : 8;
+		uint8 ReservedHigh    : 6;
+
+		/**
+		*	These two bits relate to signaling the field specified by the
+        *   RTP timestamp in an interlaced SDI raster.  A value of 0b00
+        *   indicates that either the video format is progressive or that
+        *   no field is specified.
+		*/
+		uint8 Field           : 2;
+		uint16 ReservedLow    : 16;
+	};
+
+	/**
+	* For FAncillaryDataHeaderFields and FAncillaryTimecodeHeaderFields
+	*       0                   1                   2                   3
+	*       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*       |C|   Line_Number=9     |   Horizontal_Offset   |S| StreamNum=0 |
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*       |         DID       |        SDID       |  Data_Count=0x84  |
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*                                User_Data_Words...
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*                   |   Checksum_Word   |         word_align            |
+	*       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+	*/
+	struct FAncillaryDataHeaderFields 
+	{
+		/**
+		*   +-------------+--------------------------------------------------------+
+		*	| Line_Number | ANC data packet generic vertical location              |
+		*	+-------------+--------------------------------------------------------+
+		*	|   0x7FF     | Without specific line location within the field or     |
+		*	|             | frame                                                  |
+		*/
+		uint8 LineNumberHigh : 7;
+
+		uint8 ColorDiff : 1;
+
+		/**
+		* ANC data packet generic horizontal location
+		* 0xFFF     | Without specific horizontal location   
+		*/
+		uint8 HorizontalOffsetHigh : 4;
+
+		uint8 LineNumberLow : 4;
+
+		uint8 HorizontalOffsetLow : 8;
+
+		uint8 StreamNum : 7;
+
+		/**
+		* Data Stream Flag.
+		* This field indicates whether the data stream number of a multi-stream data mapping used to
+		* transport the ANC data packet is specified.
+		*/
+		uint8 StreamFlag : 1;
+
+		inline void SetLineNumber(uint16 InLineNumber)
+		{
+			LineNumberLow = (0x000F & InLineNumber);
+			LineNumberHigh = (0x007F & (InLineNumber >> 4));
+		}
+
+		inline void SetHorizontalOffset(uint16 InHorizontalOffset)
+		{
+			HorizontalOffsetLow = (0x00FF & InHorizontalOffset);
+			HorizontalOffsetHigh = (0x000F & (InHorizontalOffset >> 8));
+		}
+		
+
+	};
+
+
+	/**
+	* This will contain ancillary timecode data packet starting from DID field.
+	*/
+	struct FAncillaryTimecodeHeaderFields
+	{
+		FAncillaryDataHeaderFields DataPacketHeaderFields;
+
+		// More on DID and SDID can be found here: https://smpte-ra.org/smpte-ancillary-data-smpte-st-291/
+		uint8 DIDHigh : 8;
+		uint8 SDIDHigh : 6;
+		uint8 DIDLow : 2;
+
+		/**
+		* From: https://datatracker.ietf.org/doc/html/rfc8331
+		* Data_Count: 10 bits The lower 8 bits of Data_Count, corresponding to bits b7
+		* (MSB; most significant bit) through b0 (LSB; least significant bit) of the 10-bit Data_Count word,
+		* contain the actual count of 10-bit words in User_Data_Words.  Bit b8 is the even parity for
+		* bits b7 through b0, and bit b9 is the inverse (logical NOT) of bit b8.
+		*/
+		uint8 DataCountHigh : 2;
+		uint8 DataCountEvenParity : 1;
+		uint8 DataCountInverseLogical : 1;
+		uint8 SDIDLow : 4;
+
+		uint8 DataCountLow : 6;
+		
+		uint32 UserData1 : 10;
+		uint32 UserData2 : 10;
+		uint32 UserData3 : 10;
+		uint32 UserData4 : 10;
+		uint32 UserData5 : 10;
+		uint32 UserData6 : 10;
+		uint32 UserData7 : 10;
+		uint32 UserData8 : 10;
+
+		uint8 ChecksumHigh : 2;
+
+		uint8 ChecksumLow : 8;
+
+		// Word align 1st to 6th bit 6 bits
+		uint8 WordAlign6thBit : 8;
+
+		/** Checks if the number of set bits is odd or even. Returns 0 if the number of 1s is even. 1 if odd. */
+		uint8 EvenParity(uint64 Num);
+
+		/** Add even parity check to the provided value. */
+		inline uint16 DidSdidAddParity(uint16 Value)
+		{
+			Value &= 0xff;
+			uint8 Parity = EvenParity(Value);
+
+			Value |= ((!Parity << 1) | Parity) << 8;
+			return Value;
+		}
+
+		/** Set DID value for this ANC header. */
+		inline void SetDID(uint16 InDID)
+		{
+			InDID = DidSdidAddParity(InDID);
+			DIDLow = (0x0003 & InDID);
+			DIDHigh = (0x00FF & (InDID >> 2));
+		}
+
+		/** Get DID value for this ANC header. */
+		inline uint16 GetDID()
+		{
+			return (((uint16)DIDLow)) | (((uint16)DIDHigh) << 2);
+		}
+
+		/** Set SDID value for this ANC header. */
+		inline void SetSDID(uint16 InSDID)
+		{
+			InSDID = DidSdidAddParity(InSDID);
+			SDIDLow = (0x000F & InSDID);
+			SDIDHigh = (0x003F & (InSDID >> 4));
+		}
+
+		/** Get SDID value for this ANC header. */
+		inline uint16 GetSDID()
+		{
+			return (((uint16)SDIDLow)) | (((uint16)SDIDHigh) << 4);
+		}
+
+		/** Set Data count. */
+		inline void SetDataCount(uint8 RawDataCount)
+		{
+			DataCountLow = (0x3F & (uint16)RawDataCount);
+			DataCountHigh = (0x03 & (RawDataCount >> 6));
+			DataCountEvenParity = EvenParity(GetDataCount());
+			DataCountInverseLogical = !DataCountEvenParity;
+		}
+
+		/** Get Data count. */
+		inline uint16 GetDataCount()
+		{
+			return (((uint16)DataCountLow)) | (((uint16)DataCountHigh) << 6);
+		}
+
+		/** Sets the ANC timecode. */
+		void SetATCTimecode(uint8 Hours, uint8 Minutes, uint8 Seconds, uint8 Frames, bool bDropFrame);
 	};
 #if PLATFORM_SUPPORTS_PRAGMA_PACK
 #pragma pack(pop)
@@ -115,7 +327,7 @@ namespace UE::RivermaxCore::Private
 	struct FRTPHeader
 	{
 		FRTPHeader() = default;
-		FRTPHeader(const FRawRTPHeader& RawHeader);
+		FRTPHeader(const FVideoRTPHeader& VideoRTP);
 
 		/** Returns the total payload of this RTP */
 		uint16 GetTotalPayloadSize() const;

@@ -349,8 +349,8 @@ namespace UE::RivermaxCore::Private
 				
 
 				// Get RTPHeader address from the raw net header
-				const FRawRTPHeader& RawRTPHeaderPtr = reinterpret_cast<const FRawRTPHeader&>(*GetRTPHeaderPointer(RawHeaderPtr));
-				if (RawRTPHeaderPtr.Version == 2)
+				const FVideoRTPHeader& RawRTPHeaderPtr = reinterpret_cast<const FVideoRTPHeader&>(*GetRTPHeaderPointer(RawHeaderPtr));
+				if (RawRTPHeaderPtr.RTPHeader.Version == 2)
 				{
 					FRTPHeader RTPHeader(RawRTPHeaderPtr);
 					// Add trace for the first packet of a frame to help visualize reception of a full frame in time

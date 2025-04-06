@@ -50,6 +50,64 @@ enum class ERivermaxFrameLockingMode : uint8
 	BlockOnReservation,
 };
 
+/** Basic settings for all 2110 stream types . */
+USTRUCT(BlueprintType)
+struct RIVERMAXMEDIA_API FRivermaxStream
+{
+	GENERATED_BODY()
+
+	/**
+	 * Network card interface to use to send data
+	 * Wildcards are supported to match against an interface found on the machine
+	 * 192.*.0.110
+	 * 192.168.0.1?0
+	 * 192.168.0.1*
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	FString InterfaceAddress = TEXT("*.*.*.*");
+
+	/** Address of the stream. Can be multicast, i.e. 228.1.1.1) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	FString StreamAddress = UE::RivermaxCore::DefaultStreamAddress;
+
+	/** Port to use for this output */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	int32 Port = 50000;
+};
+
+/** All settings required to initialize Video (2110-20) stream. */
+USTRUCT(BlueprintType)
+struct RIVERMAXMEDIA_API FRivermaxVideoStream : public FRivermaxStream
+{
+	GENERATED_BODY()
+
+	/** Frame rate of this output stream */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	FFrameRate FrameRate = { 24,1 };
+
+	/** If false, use the size provided by the source. If true, a specific resolution will be used. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Media", meta = (InlineEditConditionToggle))
+	bool bOverrideResolution = false;
+
+	/** Resolution of this output stream */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverrideResolution"))
+	FIntPoint Resolution = { 1920, 1080 };
+
+	/** Pixel format for this output stream */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	ERivermaxMediaOutputPixelFormat PixelFormat = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+
+	/** Whether to use GPUDirect if available (Memcopy from GPU to NIC directly bypassing system) if available */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Video")
+	bool bUseGPUDirect = true;
+};
+
+/** All settings required to initialize ANC (2110-40) stream. */
+USTRUCT(BlueprintType)
+struct RIVERMAXMEDIA_API FRivermaxAncStream : public FRivermaxStream
+{
+	GENERATED_BODY()
+};
 
 /**
  * Output information for a Rivermax media capture.
@@ -66,6 +124,14 @@ public:
 	virtual FIntPoint GetRequestedSize() const override;
 	virtual EPixelFormat GetRequestedPixelFormat() const override;
 	virtual EMediaCaptureConversionOperation GetConversionOperation(EMediaCaptureSourceType InSourceType) const override;
+
+public:
+
+	/** Saves SDP into the file fath. */
+	void ExportSDP(const FString& InPath);
+
+	/** Aggregates URivermaxMediaOutput settings into FRivermaxOutputOptions that have information about individual stream types. */
+	UE::RivermaxCore::FRivermaxOutputOptions GenerateStreamOptions() const;
 
 protected:
 	virtual UMediaCapture* CreateMediaCaptureImpl() override;
@@ -106,18 +172,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Output", meta = (EditCondition = "AlignmentMode == ERivermaxMediaAlignmentMode::FrameCreation"))
 	bool bDoFrameCounterTimestamping = true;
 
+
+public:
 	/** If false, use the default source buffer size. If true, a specific resolution will be used. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Media", meta = (InlineEditConditionToggle))
 	bool bOverrideResolution = false;
 
 	/** Resolution of this output stream */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta = (EditCondition = "bOverrideResolution"))
-	FIntPoint Resolution = {1920, 1080};
-	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "bOverrideResolution"))
+	FIntPoint Resolution = { 1920, 1080 };
+
 	/** Frame rate of this output stream */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FFrameRate FrameRate = {24,1};
-	
+	FFrameRate FrameRate = { 24,1 };
+
 	/** Pixel format for this output stream */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	ERivermaxMediaOutputPixelFormat PixelFormat = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
@@ -128,7 +196,7 @@ public:
 	 * 192.*.0.110
 	 * 192.168.0.1?0
 	 * 192.168.0.1*
-	 */	
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	FString InterfaceAddress = TEXT("*.*.*.*");
 
@@ -143,4 +211,13 @@ public:
 	/** Whether to use GPUDirect if available (Memcopy from GPU to NIC directly bypassing system) if available */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Video")
 	bool bUseGPUDirect = true;
+
+private:
+	friend class URivermaxMediaCapture;
+
+	bool bOutputVideo = true;
+	mutable FRivermaxVideoStream VideoStream;
+
+	bool bOutputAnc = false;
+	mutable FRivermaxAncStream AncStream;
 };

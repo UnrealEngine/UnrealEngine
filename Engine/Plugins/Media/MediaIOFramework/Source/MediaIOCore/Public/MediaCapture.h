@@ -477,8 +477,8 @@ protected:
 	{
 		FTimecode SourceFrameTimecode;
 		FFrameRate SourceFrameTimecodeFramerate;
-		uint32 SourceFrameNumberRenderThread = 0;
-		uint32 SourceFrameNumber = 0;
+		uint64 SourceFrameNumberRenderThread = 0;
+		uint64 SourceFrameNumber = 0;
 	};
 
 	

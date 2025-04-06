@@ -60,7 +60,7 @@ namespace UE::RivermaxCore::Private
 			{
 				/** Create actual frames and assign their video memory address from allocator */
 				TSharedPtr<FRivermaxOutputFrame> Frame = FramePool->AcquireShared(true /*allocate memory*/);
-				Frame->VideoBuffer = FrameAllocator->GetFrameAddress(Index);
+				Frame->Buffer = FrameAllocator->GetFrameAddress(Index);
 				AllocatedFrames.Add(Frame);
 			}
 			AllocatedFrames.Empty();
@@ -125,7 +125,7 @@ namespace UE::RivermaxCore::Private
 		OnFrameReadyDelegate.ExecuteIfBound();
 	}
 
-	bool FFrameManager::SetFrameData(const FRivermaxOutputVideoFrameInfo& NewFrameInfo, TSharedPtr<FRivermaxOutputFrame> ReservedFrame)
+	bool FFrameManager::SetFrameData(TSharedPtr<FRivermaxOutputVideoFrameInfo> NewFrameInfo, TSharedPtr<FRivermaxOutputFrame> ReservedFrame)
 	{
 		bool bSuccess = false;
 		check(ReservedFrame.IsValid());
@@ -134,13 +134,12 @@ namespace UE::RivermaxCore::Private
 		Sidecar->CopiedFrame = ReservedFrame;
 
 		FCopyArgs Args;
-		Args.RHISourceMemory = NewFrameInfo.GPUBuffer;
-		Args.SourceMemory = NewFrameInfo.CPUBuffer;
-		Args.DestinationMemory = ReservedFrame->VideoBuffer;
-		Args.SizeToCopy = NewFrameInfo.Height * NewFrameInfo.Stride;
+		Args.RHISourceMemory = NewFrameInfo->GPUBuffer;
+		Args.SourceMemory = NewFrameInfo->CPUBuffer;
+		Args.DestinationMemory = ReservedFrame->Buffer;
+		Args.SizeToCopy = NewFrameInfo->Height * NewFrameInfo->Stride;
 		Args.SideCar = MoveTemp(Sidecar);
 		bSuccess = FrameAllocator->CopyData(Args);
-		ReservedFrame->SetFrameCounter(NewFrameInfo.FrameIdentifier);
 
 		if (!bSuccess)
 		{

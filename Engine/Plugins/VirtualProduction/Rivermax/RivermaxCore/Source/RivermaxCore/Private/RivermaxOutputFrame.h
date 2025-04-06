@@ -27,10 +27,14 @@ namespace UE::RivermaxCore::Private
 		void Reset();
 
 		/** 
-		 * Video buffer where we copy texture to be sent out 
+		 * Buffer where we copy our data.
+		 * 
+		 * In Case of Video stream this is where we copy texture to be sent out 
 		 * If using GPUDirect, memory will be allocated in cuda space
+		 * 
+		 * In case of ANCILLARY this will contain our ancillary 
 		 */
-		void* VideoBuffer = nullptr;
+		void* Buffer = nullptr;
 
 		/** Timecode at which this frame was captured */
 		FTimecode Timecode;

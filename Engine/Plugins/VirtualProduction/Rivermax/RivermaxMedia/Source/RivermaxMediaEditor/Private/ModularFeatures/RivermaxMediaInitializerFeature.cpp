@@ -72,13 +72,22 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForTile(UObject* Med
 		RivermaxMediaOutput->PresentationQueueSize = 2;
 		RivermaxMediaOutput->bDoFrameCounterTimestamping = true;
 		RivermaxMediaOutput->bOverrideResolution = false;
-		//RivermaxMediaOutput->Resolution          = default value
-		RivermaxMediaOutput->FrameRate           = { 60,1 };
-		RivermaxMediaOutput->PixelFormat         = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
-		RivermaxMediaOutput->InterfaceAddress    = GetRivermaxInterfaceAddress();
-		RivermaxMediaOutput->StreamAddress       = GenerateStreamAddress(OnwerInfo.OwnerUniqueIdx, TilePos);
-		RivermaxMediaOutput->Port                = 50000;
-		RivermaxMediaOutput->bUseGPUDirect       = true;
+		RivermaxMediaOutput->FrameRate = { 60,1 };
+		RivermaxMediaOutput->PixelFormat = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+		RivermaxMediaOutput->InterfaceAddress = GetRivermaxInterfaceAddress();
+		RivermaxMediaOutput->StreamAddress = GenerateStreamAddress(OnwerInfo.OwnerUniqueIdx, TilePos);
+		RivermaxMediaOutput->Port = 50000;
+		RivermaxMediaOutput->bUseGPUDirect = true;
+
+		/** A setup for UE5.7 */
+		//RivermaxMediaOutput->bOutputVideo = true;
+		//RivermaxMediaOutput->VideoStream.bOverrideResolution = false;
+		//RivermaxMediaOutput->VideoStream.FrameRate           = { 60,1 };
+		//RivermaxMediaOutput->VideoStream.PixelFormat         = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+		//RivermaxMediaOutput->VideoStream.InterfaceAddress    = GetRivermaxInterfaceAddress();
+		//RivermaxMediaOutput->VideoStream.StreamAddress       = GenerateStreamAddress(OnwerInfo.OwnerUniqueIdx, TilePos);
+		//RivermaxMediaOutput->VideoStream.Port                = 50000;
+		//RivermaxMediaOutput->VideoStream.bUseGPUDirect       = true;
 	}
 }
 
@@ -91,7 +100,6 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForFullFrame(UObject
 		RivermaxMediaSource->bUseTimeSynchronization = true;
 		RivermaxMediaSource->bOverrideResolution = false;
 		RivermaxMediaSource->FrameDelay = 0;
-		//RivermaxMediaSource->Resolution          = default value
 		RivermaxMediaSource->FrameRate           = { 60,1 };
 		RivermaxMediaSource->PixelFormat         = ERivermaxMediaSourcePixelFormat::RGB_10bit;
 		RivermaxMediaSource->InterfaceAddress    = GetRivermaxInterfaceAddress();
@@ -101,32 +109,41 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForFullFrame(UObject
 	}
 	else if (URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaObject))
 	{
-		RivermaxMediaOutput->FrameLockingMode      = ERivermaxFrameLockingMode::BlockOnReservation;
+		RivermaxMediaOutput->FrameLockingMode = ERivermaxFrameLockingMode::BlockOnReservation;
 		RivermaxMediaOutput->PresentationQueueSize = 2;
-		RivermaxMediaOutput->bOverrideResolution   = false;
-		//RivermaxMediaOutput->Resolution            = default value
-		RivermaxMediaOutput->PixelFormat           = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
-		RivermaxMediaOutput->InterfaceAddress      = GetRivermaxInterfaceAddress();
-		RivermaxMediaOutput->StreamAddress         = GenerateStreamAddress(OnwerInfo.ClusterNodeUniqueIdx.Get(0), OnwerInfo.OwnerUniqueIdx, OnwerInfo.OwnerType);
-		RivermaxMediaOutput->Port                  = 50000;
+		RivermaxMediaOutput->bOverrideResolution = false;
+		RivermaxMediaOutput->PixelFormat = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+		RivermaxMediaOutput->InterfaceAddress = GetRivermaxInterfaceAddress();
+		RivermaxMediaOutput->StreamAddress = GenerateStreamAddress(OnwerInfo.ClusterNodeUniqueIdx.Get(0), OnwerInfo.OwnerUniqueIdx, OnwerInfo.OwnerType);
+		RivermaxMediaOutput->Port = 50000;
+
+		//	RivermaxMediaOutput->VideoStream.bOverrideResolution   = false;
+		//	RivermaxMediaOutput->VideoStream.PixelFormat           = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
+		//	RivermaxMediaOutput->VideoStream.InterfaceAddress      = GetRivermaxInterfaceAddress();
+		//	RivermaxMediaOutput->VideoStream.StreamAddress         = GenerateStreamAddress(OnwerInfo.ClusterNodeUniqueIdx.Get(0), OnwerInfo.OwnerUniqueIdx, OnwerInfo.OwnerType);
+		//	RivermaxMediaOutput->VideoStream.Port                  = 50000;
 
 		switch (OnwerInfo.OwnerType)
 		{
 		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::ICVFXCamera:
 		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::Viewport:
-			RivermaxMediaOutput->AlignmentMode       = ERivermaxMediaAlignmentMode::FrameCreation;
+			RivermaxMediaOutput->AlignmentMode = ERivermaxMediaAlignmentMode::FrameCreation;
 			RivermaxMediaOutput->bDoContinuousOutput = false;
 			RivermaxMediaOutput->bDoFrameCounterTimestamping = true;
-			RivermaxMediaOutput->FrameRate           = { 60,1 };
-			RivermaxMediaOutput->bUseGPUDirect       = true;
+			RivermaxMediaOutput->FrameRate = { 60,1 };
+			RivermaxMediaOutput->bUseGPUDirect = true;
+			//RivermaxMediaOutput->VideoStream.FrameRate           = { 60,1 };
+			//RivermaxMediaOutput->VideoStream.bUseGPUDirect       = true;
 			break;
 
 		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::Backbuffer:
-			RivermaxMediaOutput->AlignmentMode       = ERivermaxMediaAlignmentMode::AlignmentPoint;
+			RivermaxMediaOutput->AlignmentMode = ERivermaxMediaAlignmentMode::AlignmentPoint;
 			RivermaxMediaOutput->bDoContinuousOutput = true;
 			RivermaxMediaOutput->bDoFrameCounterTimestamping = false;
-			RivermaxMediaOutput->FrameRate           = { 24,1 };
-			RivermaxMediaOutput->bUseGPUDirect       = false;
+			RivermaxMediaOutput->FrameRate = { 24,1 };
+			RivermaxMediaOutput->bUseGPUDirect = false;
+			//RivermaxMediaOutput->VideoStream.FrameRate           = { 24,1 };
+			//RivermaxMediaOutput->VideoStream.bUseGPUDirect       = false;
 			break;
 
 		default:

@@ -5,10 +5,11 @@
 #include "CoreMinimal.h"
 
 #include "RivermaxTypes.h"
+#include "Misc/Timecode.h"
 
 namespace UE::RivermaxCore
 {
-	struct FRivermaxOutputStreamOptions;
+	struct FRivermaxOutputOptions;
 }
 
 namespace UE::RivermaxCore::Private::Utils
@@ -30,12 +31,17 @@ namespace UE::RivermaxCore::Private::Utils
 	/** Common sleep time used in places where we are waiting for something to complete */
 	static constexpr float SleepTimeSeconds = 50 * 1E-6;
 
-	/** Convert a set of streaming option to its SDP description. Currently only support video type. */
-	void StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputStreamOptions& Options, FAnsiStringBuilderBase& OutSDPDescription);
-
 	/**
 	 * Converts a timestamp in MediaClock period units to a frame number for a given frame rate
 	 * 2110-20 streams uses a standard media clock rate of 90kHz
 	 */
 	uint32 TimestampToFrameNumber(uint32 Timestamp, const FFrameRate& FrameRate);
+
+	/** Returns a mediaclock timestamp, for rtp, based on a clock time */
+	uint32 GetTimestampFromTime(uint64 InTimeNanosec, double InMediaClockRate);
+
+	/** Convert PTP time to timecode. */
+	FTimecode GetTimecodeFromTime(uint64 InTimeNanosec, double InMediaClockRate, const FFrameRate& FrameRate);
+	
+
 }

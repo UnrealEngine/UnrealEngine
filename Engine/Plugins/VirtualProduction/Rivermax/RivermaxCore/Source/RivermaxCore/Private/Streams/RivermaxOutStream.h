@@ -22,14 +22,17 @@ namespace UE::RivermaxCore::Private
 	class FBaseFrameAllocator;
 	struct FBaseDataCopySideCar;
 
-	using UE::RivermaxCore::FRivermaxOutputStreamOptions;
+	using UE::RivermaxCore::FRivermaxOutputOptions;
 	using UE::RivermaxCore::FRivermaxOutputVideoFrameInfo;
 
 
 	/** Struct holding configuration information with regards to stream memory and packetization */
 	struct FRivermaxOutputStreamMemory
 	{
-		/** Size of each data payload packet that will be used */
+		/** 
+		* Size of each data payload packet that will be used. In case of single SRD this payload 
+		* size will be aligned to equally divisible parts of image line width.
+		*/
 		uint16 PayloadSize = 0;
 
 		/** Number of pixel group per packet */
@@ -80,14 +83,17 @@ namespace UE::RivermaxCore::Private
 		/** Chunk committed between each memcopy of frame data. Helps respect timing. */
 		uint32 ChunkSpacingBetweenMemcopies = 1;
 
-		/** Memory blocks given to Rivermax which where data is located */
+		/** Memory blocks allocated by Rivermax which is where packet data is stored. */
 		TArray<rmx_output_media_mem_block> MemoryBlocks;
 
-		/** Data Sub block ID */
-		const uint8 HeaderBlockID = 0;
+		/** 
+		* Data Sub block ID. When Number of sub blocks is more than one (which is the case if dynamic header split is used), 
+		* the first sub block is reserved for headers as per API docs. 
+		*/
+		uint8 HeaderBlockID = 0;
 
-		/** Data Sub block ID */
-		const uint8 DataBlockID = 1;
+		/** Data Sub block ID. For ANC we don't need headers to be split, so DataBlockID will be set 0. */
+		uint8 DataBlockID = 1;
 
 		/** Array with each packet size */
 		TArray<uint16_t> PayloadSizes; 
@@ -96,7 +102,7 @@ namespace UE::RivermaxCore::Private
 		TArray<uint16_t> HeaderSizes;
 
 		/** Contains RTP headers per memory block */
-		TArray<TArray<FRawRTPHeader>> RTPHeaders;
+		TArray<TArray<FVideoRTPHeader>> RTPHeaders;
 
 		/** Start addresses of each buffer in memblock */
 		TArray<void*> BufferAddresses;
@@ -136,6 +142,11 @@ namespace UE::RivermaxCore::Private
 
 		/** Current sequence number being done */
 		uint32 SequenceNumber = 0;
+
+		/**  The SynchronizationSource (SSRC) field in the RTP header is a 32-bit identifier used to group RTP packets into a single stream. */
+		uint32 SynchronizationSource = FRawRTPHeader::VideoSynchronizationSource;
+
+		/** Time interval between frames in nanoseconds. */
 		double FrameFieldTimeIntervalNs = 0.0;
 
 		/** Next alignment point based on PTP standard */
@@ -158,6 +169,7 @@ namespace UE::RivermaxCore::Private
 		
 		/** Keeping track of how much time was slept last round. */
 		uint64 LastSleepTimeNanoSec = 0;
+
 	};
 
 	/** Struct holding various cached cvar values that can't be changed once stream has been created and to avoid calling anythread getters continuously */
@@ -192,24 +204,24 @@ namespace UE::RivermaxCore::Private
 		bool bPrefillRTPHeaders = true;
 	};
 
-	class FRivermaxOutputStream : public UE::RivermaxCore::IRivermaxOutputStream, public FRunnable
+	class FRivermaxOutStream : public UE::RivermaxCore::IRivermaxOutputStream, public FRunnable
 	{
 	public:
-		FRivermaxOutputStream();
-		virtual ~FRivermaxOutputStream();
+		FRivermaxOutStream(const TArray<char>& SDPDescription);
+		virtual ~FRivermaxOutStream();
 
 	public:
 
 		//~ Begin IRivermaxOutputStream interface
-		virtual bool Initialize(const FRivermaxOutputStreamOptions& Options, IRivermaxOutputStreamListener& InListener) override;
+		virtual bool Initialize(const FRivermaxOutputOptions& Options, IRivermaxOutputStreamListener& InListener) override;
 		virtual void Uninitialize() override;
-		virtual bool PushVideoFrame(const FRivermaxOutputVideoFrameInfo& NewFrame) override;
+
 		virtual bool IsGPUDirectSupported() const override;
-		virtual bool ReserveFrame() override;
+		virtual bool ReserveFrame(uint64 FrameCounter) const override;
 		virtual void GetLastPresentedFrame(FPresentedFrameInfo& OutFrameInfo) const override;
 		//~ End IRivermaxOutputStream interface
 
-		void Process_AnyThread();
+		virtual void Process_AnyThread();
 
 		//~ Begin FRunnable interface
 		virtual bool Init() override;
@@ -218,31 +230,85 @@ namespace UE::RivermaxCore::Private
 		virtual void Exit() override;
 		//~ End FRunnable interface
 
-	private:
+	protected:
 
 		/** Configures chunks, packetizing, memory blocks of the stream */
-		bool InitializeStreamMemoryConfig();
-		
-		/** Initializes timing setup for this stream. TRO, frame interval etc... */
-		void InitializeStreamTimingSettings();
-
-		/** Sets up frame management taking care of allocation, special cuda handling, etc... */
-		bool SetupFrameManagement();
-
-		/** Clean up frames */
-		void CleanupFrameManagement();
+		virtual bool InitializeStreamMemoryConfig() = 0;
 
 		/** Resets NextFrame to be ready to send it out */
 		void InitializeNextFrame(const TSharedPtr<FRivermaxOutputFrame>& NextFrame);
 
-		/** Fills RTP and SRD header using current state */
-		void BuildRTPHeader(FRawRTPHeader& OutHeader) const;
+		/** Indicates that there is some data that is ready to be sent*/
+		virtual bool IsFrameAvailableToSend() = 0;
+
+		/** Query rivermax library for the next chunk to work with */
+		virtual void GetNextChunk();
+
+		/** Fills RTP header for all packets to be sent for this chunk */
+		virtual void SetupRTPHeaders() = 0;
+
+		/** Copies part of frame memory in next memblock's chunk to be sent out */
+		virtual bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase) = 0;
+
+		/** Commits chunk to rivermax so they are scheduled to be sent */
+		virtual void CommitNextChunks();
+
+		/** Fetches next frame to send and prepares it for sending */
+		virtual void PrepareNextFrame();
+
+		/** Get next frame to be sent, stream type agnostic. Should wait until the frame is available if bWait. */
+		virtual TSharedPtr<FRivermaxOutputFrame> GetNextFrameToSend(bool bWait = false) = 0;
+
+		/** Returns next frame to send for frame creation alignment */
+		virtual void PrepareNextFrame_FrameCreation();
+
+		/** Returns next frame to send for alignement point method. Can return nullptr */
+		virtual void PrepareNextFrame_AlignmentPoint();
+
+		/** Sets up frame management taking care of allocation, special cuda handling, etc... */
+		virtual bool SetupFrameManagement() = 0;
+
+		/** Clean up frames */
+		virtual void CleanupFrameManagement() = 0;
 
 		/** Destroys rivermax stream. Will wait until it's ready to be destroyed */
-		void DestroyStream();
+		virtual void DestroyStream();
+
+		/** When a frame has been sent (after frame interval), we update last presented frame tracking and optionally release it in the presentation queue */
+		virtual void CompleteCurrentFrame(bool bReleaseFrame);
 
 		/** Waits for the next point in time to send out a new frame. Returns true if it exited earlier with the next frame ready to be processed */
-		bool WaitForNextRound();
+		virtual bool WaitForNextRound();
+
+		/** Uses time before next frame interval to copy data from next ready frame to intermediate buffer */
+		virtual void PreprocessNextFrame();
+
+		/** Initializes timing setup for this stream. TRO, frame interval etc... */
+		virtual void InitializeStreamTimingSettings();
+
+	protected:
+		/** Get frame rate according to the SDP file. */
+		virtual const FFrameRate& GetFrameRate() const;
+
+		/** Get stream address according to the SDP file. */
+		virtual const FString& GetStreamAddress() const;
+
+		/** Get Interface Address (Physical Port address). */
+		virtual const FString& GetInterfaceAddress() const;
+
+		/** Get Port Number according to the SDP file. */
+		virtual uint32 GetPort() const;
+
+		/** Get Stream Index as it is ordered in the SDP file. */
+		virtual uint64 GetStreamIndexSDP() const;
+
+		/** When stream creation is successful this should log all relevant information. */
+		virtual void LogStreamDescriptionOnCreation() const = 0;
+
+	protected:
+
+		/** Destroys rivermax stream. Will wait until it's ready to be destroyed */
+		void DestroyStream_Internal();
 
 		/** Calculate next frame scheduling time for alignment points mode */
 		void CalculateNextScheduleTime_AlignementPoints(uint64 CurrentClockTimeNanosec, uint64 CurrentFrameNumber);
@@ -261,38 +327,8 @@ namespace UE::RivermaxCore::Private
 		 */
 		bool IsChunkOnTime_AlignmentPoints() const;
 
-		/** Query rivermax library for the next chunk to work with */
-		void GetNextChunk();
-
-		/** Copies part of frame memory in next memblock's chunk to be sent out */
-		bool CopyFrameData(const TSharedPtr<FRivermaxOutputFrame>& SourceFrame, uint8* DestinationBase);
-
-		/** Fills RTP header for all packets to be sent for this chunk */
-		void SetupRTPHeaders();
-
-		/** Commits chunk to rivermax so they are scheduled to be sent */
-		void CommitNextChunks();
-
-		/** Fetches next frame to send and prepares it for sending */
-		void PrepareNextFrame();
-
-		/** Returns next frame to send for frame creation alignment */
-		void PrepareNextFrame_FrameCreation();
-
-		/** Returns next frame to send for alignement point method. Can return nullptr */
-		void PrepareNextFrame_AlignmentPoint();
-
-		/** Uses time before next frame interval to copy data from next ready frame to intermediate buffer */
-		void PreprocessNextFrame();
-
 		/** If enabled, print stats related to this stream */
 		void ShowStats();
-
-		/** Returns a mediaclock timestamp, for rtp, based on a clock time */
-		uint32 GetTimestampFromTime(uint64 InTimeNanosec, double InMediaClockRate) const;
-		
-		/** Get row stride for the current stream configuration */
-		SIZE_T GetRowSizeInBytes() const;
 
 		/** Used to notify the listener that a frame is ready to be enqueued for transmission */
 		void OnPreFrameReadyToBeSent();
@@ -324,16 +360,13 @@ namespace UE::RivermaxCore::Private
 		/** Go through all chunks of current frame and commit them to Rivermax to send them at the next desired time */
 		void SendFrame();
 
-		/** When a frame has been sent (after frame interval), we update last presented frame tracking and optionally release it in the presentation queue */
-		void CompleteCurrentFrame(bool bReleaseFrame);
-
-	private:
-
-		/** Options related to this stream. i.e resolution, frame rate, etc... */
-		FRivermaxOutputStreamOptions Options;
+	protected:
 
 		/** Rivermax memory configuration. i.e. memblock, chunks */
 		FRivermaxOutputStreamMemory StreamMemory;
+
+		/** Options related to this stream. i.e resolution, frame rate, etc... */
+		FRivermaxOutputOptions Options;
 
 		/** Various stats collected by this stream */
 		FRivermaxOutputStreamStats Stats;
@@ -349,17 +382,12 @@ namespace UE::RivermaxCore::Private
 
 		/** 
 		* Frames reserved when Media Capture texture is about to be converted into Buffer to be sent.
+		* Key is frame counter
 		*/
-		TQueue<TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
+		mutable TQueue<TSharedPtr<FRivermaxOutputFrame>> ReservedFrames;
 
 		/** Thread scheduling frame output */
 		TUniquePtr<FRunnableThread> RivermaxThread;
-
-		/** Manages allocation and memory manipulation of video frames */
-		TUniquePtr<FFrameManager> FrameManager;
-
-		/** Manages allocation of memory for rivermax memblocks */
-		TUniquePtr<FBaseFrameAllocator> Allocator;
 
 		/** Whether stream is active or not */
 		std::atomic<bool> bIsActive;
@@ -379,9 +407,6 @@ namespace UE::RivermaxCore::Private
 		/** TRoffset time calculated based on ST2110 - 21 Gapped(for now) method. This is added to next alignment point */
 		uint64 TransmitOffsetNanosec = 0;
 
-		/** Format info for the active stream */
-		FVideoFormatInfo FormatInfo;
-
 		/** Timestamp at which we logged stats */
 		double LastStatsShownTimestamp = 0.0;
 		
@@ -392,6 +417,7 @@ namespace UE::RivermaxCore::Private
 		IRivermaxCoreModule* RivermaxModule = nullptr;
 
 		/** Guid given by boundary monitoring handler to unregister ourselves */
+		// TODO: There must be a better place for this.
 		FGuid MonitoringGuid;
 
 		/** Future returned by the async initialization job we launch. Used to detect if it has completed during shutdown. */
@@ -401,7 +427,8 @@ namespace UE::RivermaxCore::Private
 		FOutputStreamCachedCVars CachedCVars;
 
 		/* Pointer to the rivermax API to avoid virtual calls in a hot loop. */ 
-		const UE::RivermaxCore::Private::RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
+		const RIVERMAX_API_FUNCTION_LIST* CachedAPI = nullptr;
+
 		/** Whether to trigger a delay in the output thread loop next time it ticks */
 		bool bTriggerRandomDelay = false;
 
@@ -411,7 +438,8 @@ namespace UE::RivermaxCore::Private
 		/** Info of last presented frame */
 		FPresentedFrameInfo LastPresentedFrame;
 
-		friend struct FRTPHeaderPrefiller;
+		/** An actual string of the SDP file. */
+		TArray<char> SDPDescription;
 	};
 }
 

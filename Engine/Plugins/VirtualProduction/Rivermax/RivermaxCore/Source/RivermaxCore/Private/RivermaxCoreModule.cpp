@@ -5,9 +5,10 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "RivermaxBoundaryMonitor.h"
-#include "RivermaxInputStream.h"
+#include "Streams/RivermaxInputStream.h"
 #include "RivermaxManager.h"
-#include "RivermaxOutputStream.h"
+#include "Streams/RivermaxOutVideoStream.h"
+#include "Streams/RivermaxOutAncStream.h"
 
 
 static TAutoConsoleVariable<int32> CVarRivermaxEnableBoundaryMonitor(
@@ -27,16 +28,29 @@ void FRivermaxCoreModule::ShutdownModule()
 	BoundaryMonitor->EnableMonitoring(false);
 }
 
-TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateInputStream()
+TUniquePtr<UE::RivermaxCore::IRivermaxInputStream> FRivermaxCoreModule::CreateInputStream(UE::RivermaxCore::ERivermaxStreamType, const TArray<char>& InSDPDescription)
 {
 	using UE::RivermaxCore::Private::FRivermaxInputStream;
 	return MakeUnique<FRivermaxInputStream>();
 }
 
-TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> FRivermaxCoreModule::CreateOutputStream()
+TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> FRivermaxCoreModule::CreateOutputStream(UE::RivermaxCore::ERivermaxStreamType StreamType, const TArray<char>& InSDPDescription)
 {
-	using UE::RivermaxCore::Private::FRivermaxOutputStream;
-	return MakeUnique<FRivermaxOutputStream>();
+	using UE::RivermaxCore::Private::FRivermaxOutVideoStream;
+	using UE::RivermaxCore::Private::FRivermaxOutAncStream;
+	switch (StreamType)
+	{
+	case UE::RivermaxCore::ERivermaxStreamType::VIDEO_2110_20_STREAM:
+		return MakeUnique<FRivermaxOutVideoStream>(InSDPDescription);
+		break;
+	case UE::RivermaxCore::ERivermaxStreamType::ANC_2110_40_STREAM:
+		return MakeUnique<FRivermaxOutAncStream>(InSDPDescription);
+		break;
+	case UE::RivermaxCore::ERivermaxStreamType::AUDIO_2110_30_STREAM:
+	default:
+		return nullptr;
+		break;
+	}
 }
 
 TSharedPtr<UE::RivermaxCore::IRivermaxManager> FRivermaxCoreModule::GetRivermaxManager()

@@ -27,6 +27,14 @@ namespace UE::RivermaxMediaUtils::Private
 	UE::RivermaxCore::EFrameLockingMode MediaOutputFrameLockingToRivermax(ERivermaxFrameLockingMode InFrameLockingMode);
 	FSourceBufferDesc GetBufferDescription(const FIntPoint& Resolution, ERivermaxMediaSourcePixelFormat InPixelFormat);
 
+	/** Gets a resolution aligned to a pixel group specified for the provided video format as per 2110-20 requirements. */
+	FIntPoint GetAlignedResolution(const UE::RivermaxCore::FVideoFormatInfo& InFormatInfo, const FIntPoint& ResolutionToAlign);
+
+	/** 
+	* Convert a set of streaming option to its SDP description. Currently only support video type. 
+	* Returns true if SDP could successfully be created from rivermax options.
+	*/
+	bool StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputOptions& Options, TArray<char>& OutSDPDescription);
 }
 
 // Custom version to keep track of and restore depricated properties.

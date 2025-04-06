@@ -7,6 +7,7 @@
 #include "Misc/FrameRate.h"
 #include "RivermaxFormats.h"
 
+
 namespace UE::RivermaxCore
 {
 	constexpr TCHAR DefaultStreamAddress[] = TEXT("228.1.1.1");
@@ -104,9 +105,6 @@ namespace UE::RivermaxCore
 
 	struct FRivermaxOutputStreamOptions
 	{
-		/** Desired stream resolution */
-		FIntPoint Resolution = { 1920, 1080 };
-
 		/** Stream FrameRate */
 		FFrameRate FrameRate = { 24,1 };
 
@@ -119,17 +117,54 @@ namespace UE::RivermaxCore
 		/** Port to be used by stream */
 		uint32 Port = 50000;
 
+		/** Used by RivermaxOutStream when it calls to the library to assign Media Block Index in SDP. */
+		uint64 StreamIndex = 0;
+	};
+
+	struct FRivermaxVideoOutputOptions : public FRivermaxOutputStreamOptions
+	{
+		/** Desired stream resolution */
+		FIntPoint Resolution = { 1920, 1080 };
+
 		/** Desired stream pixel format */
 		ESamplingType PixelFormat = ESamplingType::RGB_10bit;
-
-		/** Sample count to buffer. */
-		int32 NumberOfBuffers = 2;
 
 		/** Resolution aligning with pgroup of sampling type */
 		FIntPoint AlignedResolution = FIntPoint::ZeroValue;
 
 		/** Whether to leverage GPUDirect (Cuda) capability to transfer memory to NIC if available */
 		bool bUseGPUDirect = true;
+	};
+
+	struct FRivermaxAncOutputOptions : public FRivermaxOutputStreamOptions
+	{
+		/** DID value is specified by SMPTE 291 standard. 0x60 - Ancillary timecode. */
+		uint16 DID = 0x60;
+
+		/** SDID value is specified by SMPTE 291 standard. 0x60 - Ancillary timecode. */
+		uint16 SDID = 0x60;
+
+		FRivermaxAncOutputOptions()
+		{
+			Port = 50010;
+		};
+	};
+
+	enum class ERivermaxStreamType : uint8
+	{
+		VIDEO_2110_20_STREAM,
+		AUDIO_2110_30_STREAM,
+		ANC_2110_40_STREAM,
+		MAX
+	};
+
+	struct FRivermaxOutputOptions
+	{
+		/** If not nullptr indicates that anc stream needs to be created. Contains all anc stream related options. */
+		TStaticArray<TSharedPtr<FRivermaxOutputStreamOptions>, static_cast<uint32>(ERivermaxStreamType::MAX)> StreamOptions;
+
+		/** Sample count to buffer. */
+		int32 NumberOfBuffers = 2;
 
 		/** Method used to align output stream */
 		ERivermaxAlignmentMode AlignmentMode = ERivermaxAlignmentMode::AlignmentPoint;
@@ -142,11 +177,18 @@ namespace UE::RivermaxCore
 
 		/** Whether to use frame's frame number instead of standard timestamping */
 		bool bDoFrameCounterTimestamping = true;
-	};
 
-	enum class ERivermaxStreamType : uint8
-	{
-		VIDEO_2110_20_STREAM,
+		/** Returns stream options for this stream. */
+		template <typename T>
+		TSharedPtr<T> GetStreamOptions(ERivermaxStreamType InStreamType)
+		{
+			return StaticCastSharedPtr<T>(StreamOptions[static_cast<uint8>(InStreamType)]);
+		}
+
+		TSharedPtr<FRivermaxOutputStreamOptions> GetStreamOptions(ERivermaxStreamType InStreamType)
+		{
+			return StreamOptions[static_cast<uint8>(InStreamType)];
+		}
 	};
 }
 
