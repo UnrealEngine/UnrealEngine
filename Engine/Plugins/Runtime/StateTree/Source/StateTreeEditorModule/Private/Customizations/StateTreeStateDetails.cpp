@@ -307,6 +307,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Utility
+	WeightProperty->MarkHiddenByCustomization();
 	ConsiderationsProperty->MarkHiddenByCustomization();
 	if (Schema && Schema->AllowUtilityConsiderations())
 	{
@@ -323,7 +324,6 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			/*SortOrder*/3);
 
 		// Weight
-		WeightProperty->MarkHiddenByCustomization();
 		UtilityConsiderationsCategory.AddProperty(WeightProperty);
 	}
 
