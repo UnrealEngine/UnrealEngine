@@ -109,7 +109,7 @@ public:
 	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
 	* value has finished being updated
 	*/
-	DECLARE_DELEGATE(FOnTeethPropertyValueSetDelegate);
+	DECLARE_DELEGATE_OneParam(FOnTeethPropertyValueSetDelegate, bool);
 	FOnTeethPropertyValueSetDelegate OnTeethPropertyValueSetDelegate;
 
 public:
@@ -129,6 +129,7 @@ public:
 	//~Begin UMetaHumanCharacterEditorToolWithSubTools interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	virtual void OnTick(float InDeltaTime);
 	//~End UMetaHumanCharacterEditorToolWithSubTools interface
 
 	void SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled);
@@ -136,6 +137,8 @@ public:
 protected:
 
 	void UpdateHeadModelState(bool bInCommitChange) const;
+
+	void ProcessPending();
 
 private:
 	friend class FMetaHumanCharacterEditorHeadModelToolCommandChange;
@@ -152,8 +155,9 @@ private:
 	FMetaHumanCharacterHeadModelSettings OriginalHeadModelSettings;
 
 	/** Keep track of whether the tool applied any changes */
-	bool bActorWasModified = false;
+	bool bEyelashesVariantWasModified = false;
 	bool bTeethVariantWasModified = false;
+	bool bTeethVariantWasCommitted = false;
 
 	/** 
 	* The face state of the actor when the tool was activated

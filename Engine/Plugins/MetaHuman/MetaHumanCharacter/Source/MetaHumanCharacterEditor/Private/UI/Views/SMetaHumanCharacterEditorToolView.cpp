@@ -90,6 +90,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnPreEditChangeProperty, Property, Label)
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged, /* bIsInteractive */ false, Property, PropertyContainerPtr)
 					.OnValueChanged(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged, /* bIsDragging */ true, Property, PropertyContainerPtr)
+					.OnValueCommitted(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueCommited, Property, PropertyContainerPtr)
 					.PreventThrottling(true)
 					.MaxFractionalDigits(FractionalDigits)
 					.LinearDeltaSensitivity(1.0)
@@ -425,7 +426,7 @@ void SMetaHumanCharacterEditorToolView::OnPreEditChangeProperty(FProperty* Prope
 		const FText TransactionText = FText::Format(LOCTEXT("ToolPropertyChangeTransaction", "Edit {0}"), FText::FromString(PropertyName));
 		PropertyChangeTransaction = MakeUnique<FScopedTransaction>(TransactionText);
 	}
-
+	
 	ToolProperties->PreEditChange(Property);
 }
 
@@ -472,13 +473,30 @@ void SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged(const float 
 	{
 		const TOptional<float> MinValue = GetFloatPropertyMinValue(Property);
 		const TOptional<float> MaxValue = GetFloatPropertyMaxValue(Property);
-		const float ClampedValue = FMath::Clamp(Value, MinValue.GetValue(), MaxValue.GetValue());
+		float ClampedValue = Value;
+		if (MinValue.IsSet() && MaxValue.IsSet())
+		{
+			ClampedValue = FMath::Clamp(Value, MinValue.GetValue(), MaxValue.GetValue());
+		}
+		else if (MinValue.IsSet())
+		{
+			ClampedValue = FMath::Max(Value, MinValue.GetValue());
+		}
+		else if (MaxValue.IsSet())
+		{
+			ClampedValue = FMath::Min(Value, MaxValue.GetValue());
+		}
 
 		float* PropertyValuePtr = NumericProperty->ContainerPtrToValuePtr<float>(PropertyContainerPtr);
 		NumericProperty->SetFloatingPointPropertyValue(PropertyValuePtr, ClampedValue);
 
 		OnPostEditChangeProperty(Property, bIsInteractive);
 	}
+}
+
+void SMetaHumanCharacterEditorToolView::OnFloatPropertyValueCommited(const float Value, ETextCommit::Type Type, FProperty* Property, void* PropertyContainerPtr)
+{
+	OnFloatPropertyValueChanged(Value, /*bIsInteractive*/false, Property, PropertyContainerPtr);
 }
 
 void SMetaHumanCharacterEditorToolView::OnBoolPropertyValueChanged(const bool Value, FProperty* Property, void* PropertyContainerPtr)

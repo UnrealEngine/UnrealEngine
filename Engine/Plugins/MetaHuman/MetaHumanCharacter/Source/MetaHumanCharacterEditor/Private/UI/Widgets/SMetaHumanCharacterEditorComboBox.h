@@ -94,8 +94,11 @@ public:
 
 		if (ComboBox.IsValid() && ItemToSelect.IsValid())
 		{
-			ComboBox->SetSelectedItem(ItemToSelect);
-			OnSelectionChanged.ExecuteIfBound(static_cast<FEnumType>(InItem));
+			if (ComboBox->GetSelectedItem() != ItemToSelect)
+			{
+				ComboBox->SetSelectedItem(ItemToSelect);
+				OnSelectionChanged.ExecuteIfBound(static_cast<FEnumType>(InItem));
+			}
 		}
 	}
 

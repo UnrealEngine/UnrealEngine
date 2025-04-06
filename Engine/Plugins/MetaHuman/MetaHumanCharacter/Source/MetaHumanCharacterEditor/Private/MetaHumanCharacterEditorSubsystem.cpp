@@ -1259,6 +1259,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(
 	const FVector3f& InDelta,
 	bool bInTranslateSymmetrically)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState); 
@@ -1286,6 +1288,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	const FVector3f& InDelta,
 	bool bInTranslateSymmetrically)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InState);
@@ -1301,6 +1305,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 
 int32 UMetaHumanCharacterEditorSubsystem::SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SelectFaceVertex");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	FVector3f HitVertex;
@@ -1332,6 +1338,8 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceLandmark(TNotNull<const UMeta
 
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, const TSharedPtr<const FMetaHumanCharacterIdentity::FState>& InStartState, const TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights, EBlendOptions InBlendOptions, bool bInBlendSymmetrically)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::BlendFaceRegion");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	if (InPresetStates.Num() <= InPresetWeights.Num() && InPresetStates.Num() > 0)
 	{
@@ -1942,8 +1950,11 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated
 																Character->SynthesizedFaceTexturesInfo.Num() * InPercentage);
 }
 
+
 void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	const bool bUpdateEyelashes = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
@@ -1955,13 +1966,15 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashes, bUpdateTeeth);
 	}
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+	CharacterData->HeadModelSettings = InHeadModelSettings;
+
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)
 {
 	InMetaHumanCharacter->HeadModelSettings = InHeadModelSettings;
 	InMetaHumanCharacter->MarkPackageDirty();
-
+	
 	ApplyHeadModelSettings(InMetaHumanCharacter, InMetaHumanCharacter->HeadModelSettings);
 }
 
@@ -1969,6 +1982,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	TNotNull<UMetaHumanCharacter*> InCharacter,
 	const FMetaHumanCharacterSkinSettings& InSkinSettings) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplySkinSettings");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	const bool bForceUseExistingTextures = false;
@@ -2170,7 +2185,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
 			*InCharacterData->FaceDnaToSkelMeshMap,
 			InUpdateOption,
 			EVertexPositionsAndNormals::Both);
-
 		USkelMeshDNAUtils::RebuildRenderData(InCharacterData->FaceMesh);
 	}
 	else
@@ -2182,7 +2196,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
 			*InCharacterData->FaceDnaToSkelMeshMap,
 			InUpdateOption,
 			EVertexPositionsAndNormals::PositionOnly);
-
 		USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->FaceMesh);
 	}
 
@@ -2406,6 +2419,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InState,
 	EBodyMeshUpdateMode InUpdateMode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyBodyState");
+
 	InCharacterData->BodyState = InState;
 
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = InCharacterData->BodyState->GetVerticesAndVertexNormals();
@@ -2429,6 +2444,8 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 
 void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::CommitBodyState");
+
 	FSharedBuffer BodyStateData;
 	InState->Serialize(BodyStateData);
 
@@ -2582,6 +2599,8 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 
 void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Blendable);
@@ -2596,6 +2615,8 @@ void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMe
 
 void UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Legacy);
@@ -2616,6 +2637,8 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	bool bInUpdateVertexNormals,
 	bool bInUpdateFromStateDna)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal");
+
 	if (bInUpdateVertexNormals)
 	{
 		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
@@ -2664,6 +2687,8 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 
 void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, ELodUpdateOption InUpdateOption, bool bInUpdateVertexNormals, bool bInUpdateNeutral)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal");
+
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = InCharacterData->BodyState->GetVerticesAndVertexNormals();
 	// Update face state from body
 	InCharacterData->FaceState->SetBodyJointsAndBodyFaceVertices(InCharacterData->BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
@@ -2689,6 +2714,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetBodyGizmos(TNotNull<con
 
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, EBodyBlendOptions InBodyBlendOptions, const TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>& InStartState, const TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::BlendBodyRegion");
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	if (InPresetStates.Num() <= InPresetWeights.Num() && InPresetStates.Num() > 0)
 	{
@@ -2741,6 +2768,8 @@ TObjectPtr<UPhysicsAsset> UMetaHumanCharacterEditorSubsystem::CreatePhysicsAsset
 
 void UMetaHumanCharacterEditorSubsystem::UpdatePhysicsAssetFromBodyState(TNotNull<UPhysicsAsset*> InPhysicsAsset, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdatePhysicsAssetFromBodyState");
+
 	// Update collision shapes
 	for (TObjectPtr<USkeletalBodySetup> BodySetup : InPhysicsAsset->SkeletalBodySetups)
 	{

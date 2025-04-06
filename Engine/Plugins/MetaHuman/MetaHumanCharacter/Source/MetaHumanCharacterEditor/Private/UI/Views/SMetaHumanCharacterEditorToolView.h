@@ -148,6 +148,9 @@ protected:
 	/** Called when the value of a Numeric Property is changed, if valid. */
 	void OnFloatPropertyValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
 
+	/** Called when the value of a Numeric Property is commited, if valid. */
+	void OnFloatPropertyValueCommited(const float Value, ETextCommit::Type Type, FProperty* Property, void* PropertyContainerPtr);
+
 	/** Called when the value of a Bool Property is changed, if valid. */
 	void OnBoolPropertyValueChanged(const bool Value, FProperty* Property, void* PropertyContainerPtr);
 

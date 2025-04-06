@@ -435,7 +435,8 @@ struct FMetaHumanCharacterTeethProperties
 			RecedingGums == InOther.RecedingGums &&
 			Narrowness == InOther.Narrowness &&
 			Variation == InOther.Variation &&
-			JawOpen == InOther.JawOpen;
+			JawOpen == InOther.JawOpen &&
+			EnableShowTeethExpression == InOther.EnableShowTeethExpression;
 	}
 
 	bool operator!=(const FMetaHumanCharacterTeethProperties& InOther) const

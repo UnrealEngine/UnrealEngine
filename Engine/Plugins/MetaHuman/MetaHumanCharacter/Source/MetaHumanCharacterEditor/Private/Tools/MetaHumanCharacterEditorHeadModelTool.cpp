@@ -274,7 +274,7 @@ void UMetaHumanCharacterHeadModelTeethProperties::PostEditChangeProperty(FProper
 	// When the reset to default button is clicked in the details panel ChangeType will have both ValueSet and ResetToDefault bits set
 	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault | EPropertyChangeType::Interactive)) != 0u)
 	{
-		OnTeethPropertyValueSetDelegate.ExecuteIfBound();
+		OnTeethPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive);
 	}
 }
 
@@ -354,7 +354,7 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 				// Add finished changes in Eyelashes Properties to the undo stack
 				FMetaHumanCharacterHeadModelSettings NewHeadModelSettings;
 				EyelashesProperties->CopyTo(NewHeadModelSettings);
-
+				
 				// Add the undo command
 				if (bInIsEyelashesTypeModified)
 				{
@@ -370,7 +370,7 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 				}
 
 				PreviousHeadModelSettings = NewHeadModelSettings;
-				bActorWasModified = true;
+				bEyelashesVariantWasModified = true;
 
 				const bool bCommitChange = false;
 				UpdateHeadModelState(bCommitChange);
@@ -380,24 +380,15 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 	TeethProperties->CopyFrom(Character->HeadModelSettings);
 
 	// Bind to the ValueSet event of the Head Model Properties to fill in the undo stack
-	TeethProperties->OnTeethPropertyValueSetDelegate.BindWeakLambda(this, [this]()
+	TeethProperties->OnTeethPropertyValueSetDelegate.BindWeakLambda(this, [this](bool bInIsInteractive)
 		{
 			if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 			{
-				// Add finished changes in Teeth Properties to the undo stack
-				FMetaHumanCharacterHeadModelSettings NewHeadModelSettings;
-				TeethProperties->CopyTo(NewHeadModelSettings);
-
-				// Add the undo command
-				TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
-					MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
-				GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
-
-				PreviousHeadModelSettings = NewHeadModelSettings;
-				bActorWasModified = true;
-
-				const bool bCommitChange = false;
-				UpdateHeadModelState(bCommitChange);
+				bTeethVariantWasModified = true;
+				if (!bInIsInteractive)
+				{
+					bTeethVariantWasCommitted = true;
+				}
 			}
 		});
 
@@ -410,6 +401,8 @@ void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdo
 {
 	Super::Shutdown(InShutdownType);
 
+	ProcessPending();
+
 	EyelashesProperties->SaveProperties(this);
 
 	// disable show teeth
@@ -419,6 +412,37 @@ void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdo
 	UpdateHeadModelState(bCommitChange);
 
 	TeethProperties->SaveProperties(this);
+}
+
+void UMetaHumanCharacterEditorHeadModelTool::OnTick(float InDeltaTime)
+{
+	ProcessPending();
+}
+
+void UMetaHumanCharacterEditorHeadModelTool::ProcessPending()
+{
+	if (!bTeethVariantWasModified)
+	{
+		return;
+	}
+
+	if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	{
+		if (bTeethVariantWasCommitted && TeethProperties->Teeth != PreviousHeadModelSettings.Teeth)
+		{
+			FMetaHumanCharacterHeadModelSettings NewHeadModelSettings;
+			TeethProperties->CopyTo(NewHeadModelSettings);
+			TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
+				MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
+			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
+			PreviousHeadModelSettings = NewHeadModelSettings;
+		}
+		bTeethVariantWasCommitted = false;
+		bTeethVariantWasModified = false;
+
+		const bool bCommitChange = false;
+		UpdateHeadModelState(bCommitChange);
+	}
 }
 
 void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState(bool bInCommitChange) const
