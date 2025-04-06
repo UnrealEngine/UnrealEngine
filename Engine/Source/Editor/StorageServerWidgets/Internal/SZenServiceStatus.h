@@ -43,6 +43,7 @@ private:
 	const FState& GetCurrentState() const;
 	TSharedRef<SWidget> GetGridPanel();
 	FReply ExploreDataPath_OnClicked();
+	FReply ExploreExecutablePath_OnClicked();
 
 	EActiveTimerReturnType UpdateState(double InCurrentTime, float InDeltaTime);
 
