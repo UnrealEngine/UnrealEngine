@@ -95,6 +95,16 @@ struct FMassProcessorDependencySolver
 		 *	happens `OutCycleIndices` gets filled with the relevant node indices.
 		 */
 		bool IncreaseWaitingNodesCount(TArrayView<FNode> InAllNodes, const int32 IterationsLimit, TArray<int32>& OutCycleIndices);
+		bool IncreaseWaitingNodesCountAndPriority(TArrayView<FNode> InAllNodes, const int32 IterationsLimit, TArray<int32>& OutCycleIndices
+			, const int32 InChildPriority = TNumericLimits<int32>::Min());
+		void UpdateExecutionPriority(const int32 ChildExecutionPriority)
+		{
+			// picking the max execution priority - note that we're increasing child
+			// priority to ensure dependencies  always have a higher stored priority
+			// than the nodes that depend on them
+			MaxExecutionPriority = FMath::Max(int32(ChildExecutionPriority) + 1, MaxExecutionPriority);
+		}
+
 
 		FName Name = TEXT("");
 		UMassProcessor* Processor = nullptr;
@@ -106,6 +116,14 @@ struct FMassProcessorDependencySolver
 		int32 NodeIndex = INDEX_NONE;
 		/** indicates how often given node can be found in dependencies sequence for other nodes  */
 		int32 TotalWaitingNodes = 0;
+		/**
+		 * Indicates the maximum execution priority represented by this node or any od the nodes
+		 * that depend on it in a logical sense - i.e. it does not include the nodes that are dependencies just by blocing required resources
+		 * @todo reword this comment
+		 * Note that we're using a larger type than UMassProcessor.ExecutionPriority (int32 vs int16)
+		 * to not have to handle overflow in UpdateExecutionPriority
+		 */
+		int32 MaxExecutionPriority = 0;
 		/** 
 		 * indicates how deep within dependencies graph this give node is, or in other words, what's the longest sequence 
 		 * from this node to a dependency-less "parent" node 

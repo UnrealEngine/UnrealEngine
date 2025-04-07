@@ -121,6 +121,21 @@ public:
 
 	const FMassSubsystemRequirements& GetProcessorRequirements() const;
 
+	/**
+	 * @return the current value of ExecutionPriority
+	 * @see SetExecutionPriority
+	 * @see ExecutionPriority
+	 */
+	int16 GetExecutionPriority() const;
+
+	/**
+	 * Sets new ExecutionPriority for this processor. The change will take effect the next time the processing graph is built
+	 * Note that at this point this operation does not cause processing graph rebuilding, so this function should be used
+	 * before processor's initialization or as part of code that will cause processing graph rebuilding anyway.
+	 * @see ExecutionPriority
+	 */
+	void SetExecutionPriority(const int16 NewExecutionPriority);
+
 	/** Adds Query to RegisteredQueries list. Query is required to be a member variable of this processor. Not meeting
 	 *  this requirement will cause check failure and the query won't be registered. */
 	void RegisterQuery(FMassEntityQuery& Query);
@@ -239,6 +254,15 @@ private:
 	EActivationState ActivationState = EActivationState::Active;
 
 protected:
+	/**
+	 * Denoted how important it is for this processor to be executed as soon as possible within a processing graph.
+	 * The larger the number the higher the priority. It's used in two ways:
+	 * - used when sorting nodes that otherwise seem similar in terms of "which processor to pick for execution next"
+	 * - affects the priority of the dependencies - if this super-important processor is waiting for processor A and B,
+	 *		then A and B become super important as well.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
+	int16 ExecutionPriority = 0;
 
 	/**
 	 * Determines whether given processor wants to be pruned from the execution graph when there are
@@ -438,6 +462,16 @@ inline const FMassProcessorExecutionOrder& UMassProcessor::GetExecutionOrder() c
 inline const FMassSubsystemRequirements& UMassProcessor::GetProcessorRequirements() const
 {
 	return ProcessorRequirements;
+}
+
+inline int16 UMassProcessor::GetExecutionPriority() const
+{
+	return ExecutionPriority; 
+}
+
+inline void UMassProcessor::SetExecutionPriority(const int16 NewExecutionPriority)
+{
+	ExecutionPriority = NewExecutionPriority; 
 }
 
 inline void UMassProcessor::MarkAsDynamic()
