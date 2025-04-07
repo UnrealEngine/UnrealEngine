@@ -793,19 +793,31 @@ void UStruct::CollectBytecodeAndPropertyReferencedObjectsRecursively()
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EPropertyVisitorControlFlow UStruct::Visit(void* InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+{
+	return Visit(InData, [&InFunc](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	{
+		return InFunc(Context.Path, Context.Data);
+	});
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+EPropertyVisitorControlFlow UStruct::Visit(void* InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc, FPropertyVisitorContext::EScope InScope) const
 {
 	FPropertyVisitorPath Path;
 	FPropertyVisitorData Data(InData, /*ParentStructData*/nullptr);
-	return Visit(Path, Data, InFunc);
+	FPropertyVisitorContext Context(Path, Data, InScope);
+	return Visit(Context, InFunc);
 }
 
-EPropertyVisitorControlFlow UStruct::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow UStruct::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
 {
 	EPropertyVisitorControlFlow RetVal = EPropertyVisitorControlFlow::StepOver;
-	for (const FProperty* Property = PropertyLink; Property; Property = Property->PropertyLinkNext)
+	const bool bObjectRefsOnly = Context.Scope == FPropertyVisitorContext::EScope::ObjectRefs;
+	for (const FProperty* Property = bObjectRefsOnly ? RefLink : PropertyLink; Property; Property = bObjectRefsOnly ? Property->NextRef : Property->PropertyLinkNext)
 	{
-		RetVal = PropertyVisitorHelpers::VisitProperty(this, Property, Path, InData, InFunc);
+		RetVal = PropertyVisitorHelpers::VisitProperty(this, Property, Context, InFunc);
 		if (RetVal == EPropertyVisitorControlFlow::Stop)
 		{
 			return EPropertyVisitorControlFlow::Stop;
@@ -3744,9 +3756,9 @@ bool UScriptStruct::FindInnerPropertyInstance(FName PropertyName, const void* Da
 	return false;
 }
 
-EPropertyVisitorControlFlow UScriptStruct::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow UScriptStruct::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
 {
-	const EPropertyVisitorControlFlow RetVal = UStruct::Visit(Path, Data, InFunc);
+	const EPropertyVisitorControlFlow RetVal = UStruct::Visit(Context, InFunc);
 	if (RetVal == EPropertyVisitorControlFlow::Stop)
 	{
 		return EPropertyVisitorControlFlow::Stop;
@@ -3758,7 +3770,7 @@ EPropertyVisitorControlFlow UScriptStruct::Visit(FPropertyVisitorPath& Path, con
 	if (StructFlags & STRUCT_Visitor)
 	{
 		checkf(CppStructOps && CppStructOps->HasVisitor(), TEXT("Expecting to have a visitor implementation when STRUCT_Visitor is set"));
-		return CppStructOps->Visit(Path, Data, InFunc);
+		return CppStructOps->Visit(Context, InFunc);
 	}
 	return RetVal;
 }

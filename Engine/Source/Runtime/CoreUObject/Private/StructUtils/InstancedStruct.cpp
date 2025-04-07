@@ -573,16 +573,15 @@ bool FInstancedStruct::FindInnerPropertyInstance(FName PropertyName, const FProp
 	return false;
 }
 
-EPropertyVisitorControlFlow FInstancedStruct::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FInstancedStruct::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
 {
 	if (!ScriptStruct || !StructMemory)
 	{
 		return EPropertyVisitorControlFlow::StepOver;
 	}
 
-	FPropertyVisitorData Data = InData.VisitPropertyData(StructMemory);
-
-	return ScriptStruct->Visit(Path, Data, InFunc);
+	FPropertyVisitorContext SubContext = Context.VisitPropertyData(StructMemory);
+	return ScriptStruct->Visit(SubContext, InFunc);
 }
 
 void* FInstancedStruct::ResolveVisitedPathInfo(const FPropertyVisitorInfo& Info) const

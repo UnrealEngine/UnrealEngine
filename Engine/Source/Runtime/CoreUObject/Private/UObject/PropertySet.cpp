@@ -1117,27 +1117,27 @@ bool FSetProperty::CanSerializeFromTypeName(UE::FPropertyTypeName Type) const
 	return LocalElementProp->CanSerializeFromTypeName(Type.GetParameter(0));
 }
 
-EPropertyVisitorControlFlow FSetProperty::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FSetProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Conmtext*/)> InFunc) const
 {
 	// Indicate in the path that this property contains inner properties
-	Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = true;
 
-	EPropertyVisitorControlFlow RetVal = Super::Visit(Path, InData, InFunc);
+	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
 	if (RetVal == EPropertyVisitorControlFlow::StepInto)
 	{
 		checkf(ElementProp, TEXT("Expecting a valid inner property type"));
-		FScriptSetHelper SetHelper(this, InData.PropertyData);
+		FScriptSetHelper SetHelper(this, Context.Data.PropertyData);
 
-		FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(ElementProp));
+		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ElementProp));
 		for (FScriptSetHelper::FIterator It(SetHelper); It; ++It)
 		{
 			// visit element
-			Path.Top().SetIndex(It.GetLogicalIndex(), EPropertyVisitorInfoType::ContainerIndex);
+			Context.Path.Top().SetIndex(It.GetLogicalIndex(), EPropertyVisitorInfoType::ContainerIndex);
 
-			FPropertyVisitorData Data = InData.VisitPropertyData(SetHelper.GetElementPtr(It));
+			FPropertyVisitorContext SubContext = Context.VisitPropertyData(SetHelper.GetElementPtr(It));
 
-			RetVal = ElementProp->Visit(Path, Data, InFunc);
+			RetVal = ElementProp->Visit(SubContext, InFunc);
 			if (RetVal == EPropertyVisitorControlFlow::Stop)
 			{
 				return EPropertyVisitorControlFlow::Stop;

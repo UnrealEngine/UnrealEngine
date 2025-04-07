@@ -231,8 +231,10 @@ FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(
 static bool ObjectHasLoosePropertiesThatNeedFixup(UObject* Object)
 {
 	bool bNeedsFixup = false;
-	Object->GetClass()->Visit(Object, [&bNeedsFixup](const FPropertyVisitorPath& Path, const FPropertyVisitorData& Data)->EPropertyVisitorControlFlow
+	Object->GetClass()->Visit(Object, [&bNeedsFixup](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 	{
+		const FPropertyVisitorPath& Path = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
 		const FProperty* Property = Path.Top().Property;
 		if (!Property->HasAnyPropertyFlags(CPF_SkipSerialization) && Property->GetBoolMetaData(NAME_IsLooseMetadata))
 		{

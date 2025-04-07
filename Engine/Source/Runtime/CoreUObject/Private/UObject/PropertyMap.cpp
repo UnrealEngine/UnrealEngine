@@ -1785,27 +1785,26 @@ bool FMapProperty::CanSerializeFromTypeName(UE::FPropertyTypeName Type) const
 	return LocalKeyProp->CanSerializeFromTypeName(Type.GetParameter(0)) && LocalValueProp->CanSerializeFromTypeName(Type.GetParameter(1));
 }
 
-EPropertyVisitorControlFlow FMapProperty::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FMapProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Conmtext*/)> InFunc) const
 {
 	// Indicate in the path that this property contains inner properties
-	Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = true;
 
-	EPropertyVisitorControlFlow RetVal = Super::Visit(Path, InData, InFunc);
+	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
 	if (RetVal == EPropertyVisitorControlFlow::StepInto)
 	{
 		checkf(KeyProp && ValueProp, TEXT("Expecting a valid inner property type"));
-		FScriptMapHelper MapHelper(this, InData.PropertyData);
+		FScriptMapHelper MapHelper(this, Context.Data.PropertyData);
 
 		for (FScriptMapHelper::FIterator It(MapHelper); It; ++It)
 		{
 			{
 				// Visit Key
-				FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(KeyProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey));
+				FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(KeyProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapKey));
+				FPropertyVisitorContext SubContext = Context.VisitPropertyData(MapHelper.GetKeyPtr(It));
 
-				FPropertyVisitorData Data = InData.VisitPropertyData(MapHelper.GetKeyPtr(It));
-
-				RetVal = KeyProp->Visit(Path, Data, InFunc);
+				RetVal = KeyProp->Visit(SubContext, InFunc);
 				if (RetVal == EPropertyVisitorControlFlow::Stop)
 				{
 					return EPropertyVisitorControlFlow::Stop;
@@ -1818,11 +1817,10 @@ EPropertyVisitorControlFlow FMapProperty::Visit(FPropertyVisitorPath& Path, cons
 
 			{
 				// Visit Value
-				FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(ValueProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapValue));
+				FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ValueProp, It.GetLogicalIndex(), EPropertyVisitorInfoType::MapValue));
+				FPropertyVisitorContext SubContext = Context.VisitPropertyData(MapHelper.GetValuePtr(It));
 
-				FPropertyVisitorData Data = InData.VisitPropertyData(MapHelper.GetValuePtr(It));
-
-				RetVal = ValueProp->Visit(Path, Data, InFunc);
+				RetVal = ValueProp->Visit(SubContext, InFunc);
 				if (RetVal == EPropertyVisitorControlFlow::Stop)
 				{
 					return EPropertyVisitorControlFlow::Stop;

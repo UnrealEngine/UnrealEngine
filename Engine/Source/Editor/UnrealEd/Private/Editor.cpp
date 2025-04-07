@@ -1387,8 +1387,10 @@ namespace EditorUtilities
 		//If the object is replaced, then rehash the set/map that contained that object.
 
 		TArray<FPropertyVisitorPath> PropertiesToRehash;
-		auto VisitPred = [InTargetObject, &PropertiesToRehash](const FPropertyVisitorPath& Path, const FPropertyVisitorData& Data) -> EPropertyVisitorControlFlow
+		auto VisitPred = [InTargetObject, &PropertiesToRehash](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
 			{
+				const FPropertyVisitorPath& Path = Context.Path;
+				const FPropertyVisitorData& Data = Context.Data;
 				const FProperty* Property = Path.Top().Property;
 				const void* SourcePtr = Data.PropertyData;
 				void* TargetPtr = Path.GetPropertyDataPtr(InTargetObject);
@@ -1506,7 +1508,8 @@ namespace EditorUtilities
 		FPropertyVisitorPath Path;
 		void* SourceObjectPtr = const_cast<UObject*>(InSourceObject);
 		FPropertyVisitorData Data(SourceObjectPtr, /*ParentStructData*/nullptr);
-		PropertyVisitorHelpers::VisitProperty(PropertyOwner, InProperty, Path, Data, VisitPred);
+		FPropertyVisitorContext Context(Path, Data);
+		PropertyVisitorHelpers::VisitProperty(PropertyOwner, InProperty, Context, VisitPred);
 
 		// Rehash TSet and TMap in reverse order in case one contains the other.
 		for (int32 Index = PropertiesToRehash.Num() - 1; Index >= 0; --Index)

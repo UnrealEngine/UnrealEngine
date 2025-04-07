@@ -1275,17 +1275,28 @@ namespace UE::CoreUObject::Private
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 EPropertyVisitorControlFlow FProperty::Visit(const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath&, const FPropertyVisitorData&)> InFunc) const
 {
+	return Visit(Data, [&InFunc](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
+	{
+		return InFunc(Context.Path, Context.Data);
+	});
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+EPropertyVisitorControlFlow FProperty::Visit(const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
+{
 	FPropertyVisitorPath Path(FPropertyVisitorInfo(this));
-	return Visit(Path, Data, InFunc);
+	FPropertyVisitorContext Context(Path, Data);
+	return Visit(Context, InFunc);
 }
 
-EPropertyVisitorControlFlow FProperty::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
 {
-	checkf(Path.Top().Property == this, TEXT("The property set in the info has to match to this property"));
+	checkf(Context.Path.Top().Property == this, TEXT("The property set in the info has to match to this property"));
 
-	return InFunc(Path, Data);
+	return InFunc(Context);
 }
 
 void* FProperty::ResolveVisitedPathInfo(void* Data, const FPropertyVisitorInfo& Info) const

@@ -690,24 +690,24 @@ bool FOptionalProperty::CanSerializeFromTypeName(UE::FPropertyTypeName Type) con
 	return LocalValueProperty->CanSerializeFromTypeName(Type.GetParameter(0));
 }
 
-EPropertyVisitorControlFlow FOptionalProperty::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FOptionalProperty::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const
 {
 	// Indicate in the path that this property contains inner properties
-	Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = true;
 
-	EPropertyVisitorControlFlow RetVal = Super::Visit(Path, Data, InFunc);
+	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
-	if (RetVal == EPropertyVisitorControlFlow::StepInto && IsSet(Data.PropertyData))
+	if (RetVal == EPropertyVisitorControlFlow::StepInto && IsSet(Context.Data.PropertyData))
 	{
-		if(!IsSet(Data.PropertyData))
+		if(!IsSet(Context.Data.PropertyData))
 		{
 			// There is nothing to StepInto, so continue to next property
 			return EPropertyVisitorControlFlow::StepOver;
 		}
 		checkf(ValueProperty, TEXT("Expecting a valid property value"));
 
-		FPropertyVisitorScope Scope(Path, FPropertyVisitorInfo(ValueProperty));
-		RetVal = ValueProperty->Visit(Path, Data, InFunc);
+		FPropertyVisitorScope Scope(Context.Path, FPropertyVisitorInfo(ValueProperty));
+		RetVal = ValueProperty->Visit(Context, InFunc);
 	}
 	return RetVal;
 }

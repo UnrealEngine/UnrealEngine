@@ -145,8 +145,10 @@ void PrintStructProperties(UStruct* Struct, void* StructData, EPrintObjectFlag F
 
 		bool bIncludeinitializationState = EnumHasAnyFlags(Flags, EPrintObjectFlag::PropertyInitializationState);
 
-		Struct->Visit(StructData, [&VisitedPropOwners, bIncludeinitializationState, OutputDevice](const FPropertyVisitorPath& PropertyPath, const FPropertyVisitorData& Data)->EPropertyVisitorControlFlow
+		Struct->Visit(StructData, [&VisitedPropOwners, bIncludeinitializationState, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 		{
+			const FPropertyVisitorPath& PropertyPath = Context.Path;
+			const FPropertyVisitorData& Data = Context.Data;
 			const FProperty* Property = PropertyPath.Top().Property;
 			void* Owner = Data.ParentStructData;
 			TTuple<const FProperty*, void*> PropOwner(Property, Owner);
@@ -223,8 +225,10 @@ void PrintObjectProperties(UObject* Object, EPrintObjectFlag Flags, FOutputDevic
 
 		FString ObjectPath = Object->GetPathName();
 
-		Object->GetClass()->Visit(Object, [&VisitedPropOwners, Object, &ObjectPath, bIncludeinitializationState, OutputDevice](const FPropertyVisitorPath& PropertyPath, const FPropertyVisitorData& Data)->EPropertyVisitorControlFlow
+		Object->GetClass()->Visit(Object, [&VisitedPropOwners, Object, &ObjectPath, bIncludeinitializationState, OutputDevice](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
 		{
+			const FPropertyVisitorPath& PropertyPath = Context.Path;
+			const FPropertyVisitorData& Data = Context.Data;
 			const FProperty* Property = PropertyPath.Top().Property;
 			void* Owner = Data.ParentStructData;
 			TTuple<const FProperty*, void*> PropOwner(Property, Owner);

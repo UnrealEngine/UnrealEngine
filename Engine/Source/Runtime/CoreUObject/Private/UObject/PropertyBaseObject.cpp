@@ -1004,20 +1004,20 @@ bool FObjectPropertyBase::SameType(const FProperty* Other) const
 			 (PropertyClass == ((FObjectPropertyBase*)Other)->PropertyClass);
 }
 
-EPropertyVisitorControlFlow FObjectPropertyBase::Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const
+EPropertyVisitorControlFlow FObjectPropertyBase::Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Conmtext*/)> InFunc) const
 {
 	// Indicate in the path that this property contains inner properties
-	Path.Top().bContainsInnerProperties = true;
+	Context.Path.Top().bContainsInnerProperties = true;
 
-	EPropertyVisitorControlFlow RetVal = Super::Visit(Path, InData, InFunc);
+	EPropertyVisitorControlFlow RetVal = Super::Visit(Context, InFunc);
 
 	if (RetVal == EPropertyVisitorControlFlow::StepInto)
 	{
-		if (const TObjectPtr<UObject> Object = GetObjectPropertyValue(InData.PropertyData))
+		if (const TObjectPtr<UObject> Object = GetObjectPropertyValue(Context.Data.PropertyData))
 		{
-			FPropertyVisitorData Data = InData.VisitPropertyData(Object.Get());
+			FPropertyVisitorContext SubContext = Context.VisitPropertyData(Object.Get());
 
-			RetVal = Object.GetClass()->Visit(Path, Data, InFunc);
+			RetVal = Object.GetClass()->Visit(SubContext, InFunc);
 		}
 	}
 	return RetVal;

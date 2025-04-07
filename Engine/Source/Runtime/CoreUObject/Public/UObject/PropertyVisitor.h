@@ -243,6 +243,34 @@ struct FPropertyVisitorData
 	void* ParentStructData = nullptr;
 };
 
+struct FPropertyVisitorContext
+{
+	enum class EScope : uint8
+	{
+		// Visits all the properties (default)
+		All,
+		// Visits only the object reference properties
+		ObjectRefs
+	};
+
+	explicit FPropertyVisitorContext(FPropertyVisitorPath& InPath, const FPropertyVisitorData& InData, const EScope InScope = EScope::All)
+		: Path(InPath)
+		, Data(InData)
+		, Scope(InScope)
+	{}
+
+	/** Utility that constructs a new visitor context object with new property data but the same path and scope*/
+	FPropertyVisitorContext VisitPropertyData(void* InPropertyData) const
+	{
+		FPropertyVisitorData PropertyData = Data.VisitPropertyData(InPropertyData);
+		return FPropertyVisitorContext(Path, PropertyData, Scope);
+	}
+
+	FPropertyVisitorPath& Path;
+	const FPropertyVisitorData Data;
+	const EScope Scope;
+};
+
 namespace PropertyVisitorHelpers
 {
 
@@ -289,8 +317,12 @@ void* ResolveVisitedPathInfo_Generic(Type* This, FPropertyVisitorPath& Path, voi
 
 	FPropertyVisitorData VisitorData(Data, /*ParentStructData*/nullptr);
 
-	This->Visit(Path, VisitorData, [&FoundInnerData, &Info, InnerPathDepth = Path.Num() + 1](const FPropertyVisitorPath& InnerPath, const FPropertyVisitorData& InnerVisitorData)
+	FPropertyVisitorContext Context(Path, VisitorData);
+	This->Visit(Context, [&FoundInnerData, &Info, InnerPathDepth = Path.Num() + 1](const FPropertyVisitorContext& Context)
 	{
+		const FPropertyVisitorPath& InnerPath = Context.Path;
+		const FPropertyVisitorData& InnerVisitorData = Context.Data;
+
 		if (InnerPath.Num() < InnerPathDepth)
 		{
 			return EPropertyVisitorControlFlow::StepInto;
@@ -314,8 +346,11 @@ void* ResolveVisitedPathInfo_Generic(Type* This, void* Data, const FPropertyVisi
 	return ResolveVisitedPathInfo_Generic(This, Path, Data, Info);
 }
 
-/** Visit the property from an instance. */
+UE_DEPRECATED(5.7, "Visit is deprecated, please use Visit with context instead.")
 COREUOBJECT_API EPropertyVisitorControlFlow VisitProperty(const UStruct* PropertyOwner, const FProperty* Property, FPropertyVisitorPath& Path, const FPropertyVisitorData& InData, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc);
+
+/** Visit the property from an instance. */
+COREUOBJECT_API EPropertyVisitorControlFlow VisitProperty(const UStruct* PropertyOwner, const FProperty* Property, FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc);
 
 /** Convert the given path to a string */
 COREUOBJECT_API FString PathToString(TArrayView<const FPropertyVisitorInfo> Path, const TCHAR* Separator = TEXT("."));

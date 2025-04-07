@@ -781,26 +781,28 @@ public:
 	 */
 	COREUOBJECT_API void CollectBytecodeAndPropertyReferencedObjectsRecursively();
 
-	/**
-	 * Visits this property and allows recursion into the inner properties
-	 * This method allows callers to visit inner properties without knowing about its container type as opposed to TPropertyIterator.
-	 * This visit property pattern facilitates the recursion into user defined properties and allows users to add specific visit logic on UStruct via traits. 
-	 * @param Data to the property to visit
-	 * @param InFunc to call on each visited property, the return value controls what is the next behavior once this property has been visited
-	 * @return the new action to take one visited this property
-	 */
+	UE_DEPRECATED(5.7, "Visit is deprecated, please use Visit with context instead.")
 	COREUOBJECT_API EPropertyVisitorControlFlow Visit(void* Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const;
 
 	/**
 	 * Visits this property and allows recursion into the inner properties
 	 * This method allows callers to visit inner properties without knowing about its container type as opposed to TPropertyIterator.
 	 * This visit property pattern facilitates the recursion into user defined properties and allows users to add specific visit logic on UStruct via traits. 
-	 * @param Path that was computed until we reached this property
 	 * @param Data to the property to visit
 	 * @param InFunc to call on each visited property, the return value controls what is the next behavior once this property has been visited
 	 * @return the new action to take one visited this property
 	 */
-	COREUOBJECT_API virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const;
+	COREUOBJECT_API EPropertyVisitorControlFlow Visit(void* Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc, FPropertyVisitorContext::EScope InScope = FPropertyVisitorContext::EScope::All) const;
+
+	/**
+	 * Visits this property and allows recursion into the inner properties
+	 * This method allows callers to visit inner properties without knowing about its container type as opposed to TPropertyIterator.
+	 * This visit property pattern facilitates the recursion into user defined properties and allows users to add specific visit logic on UStruct via traits. 
+	 * @param Context which contains the path that was computed until we reached this property and the data to the property to visit
+	 * @param InFunc to call on each visited property, the return value controls what is the next behavior once this property has been visited
+	 * @return the new action to take one visited this property
+	 */
+	COREUOBJECT_API virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const;
 
 	/**
 	 * Attempt to resolve the given inner path info against this outer struct to get the inner property value.
@@ -1313,7 +1315,7 @@ public:
 			return GetCapabilities().HasVisitor;
 		}
 		/** Structs property visitor signature */
-		virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const = 0;
+		virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const = 0;
 		virtual void* ResolveVisitedPathInfo(void* Data, const FPropertyVisitorInfo& Info) const = 0;
 
 	private:
@@ -1703,12 +1705,12 @@ public:
 		}
 #endif // WITH_EDITOR
 
-		virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const override
+		virtual EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& Context)> InFunc) const override
 		{
 			if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithVisitor)
 			{
-				CPPSTRUCT* Struct = (CPPSTRUCT*)Data.PropertyData;
-				return Struct->Visit(Path, Data, InFunc);
+				CPPSTRUCT* Struct = (CPPSTRUCT*)Context.Data.PropertyData;
+				return Struct->Visit(Context, InFunc);
 			}
 			else
 			{
@@ -1977,7 +1979,7 @@ public:
 
 	/* Custom visit implementation for structs */
 	using Super::Visit;
-	virtual COREUOBJECT_API EPropertyVisitorControlFlow Visit(FPropertyVisitorPath& Path, const FPropertyVisitorData& Data, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorPath& /*Path*/, const FPropertyVisitorData& /*Data*/)> InFunc) const override;
+	virtual COREUOBJECT_API EPropertyVisitorControlFlow Visit(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& /*Context*/)> InFunc) const override;
 	virtual COREUOBJECT_API void* ResolveVisitedPathInfo(void* Data, const FPropertyVisitorInfo& Info) const override;
 };
 
