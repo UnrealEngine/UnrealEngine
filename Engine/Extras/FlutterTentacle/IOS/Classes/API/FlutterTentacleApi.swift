@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import Flutter
 import Foundation
 import Tentacle
 
@@ -34,7 +35,7 @@ class FlutterTentacleApi: FlutterPluginApi<TentacleFlutterApi> {
   private func stringFromCString<T>(cString: inout T, length: Int) -> String {
     return withUnsafePointer(to: cString) { startPointer in
       return startPointer.withMemoryRebound(to: UInt8.self, capacity: MemoryLayout.size(ofValue: length)) { cStringPointer in
-          return String(cString: cStringPointer)
+        return String(cString: cStringPointer)
       }
     }
   }
@@ -82,8 +83,8 @@ extension FlutterTentacleApi: TentacleHostApi {
 // MARK: Bluetooth Controller Delegate
 extension FlutterTentacleApi : TentacleBluetoothControllerDelegate {
   func didUpdate(to state: TentacleBluetoothState) {
-      if state == .poweredOn && bIsScanning {
-          bluetooth.startScanning()
-      }
+    if state == .poweredOn && bIsScanning {
+      bluetooth.startScanning()
+    }
   }
 }

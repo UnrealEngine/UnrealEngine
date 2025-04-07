@@ -18,6 +18,9 @@ dependencies:
   epic_common:
     path: ../../FlutterCommon
 
+  flutter_tentacle:
+    path: ../../FlutterTentacle
+
   streaming_shared_preferences:
     path: ../../ThirdPartyNotUE/streaming_shared_preferences
 
@@ -32,22 +35,15 @@ dependencies:
   system_clock: ^2.0.0
   web_socket_channel: ^3.0.1
   share_plus: ^10.1.2
+  url_launcher: ^6.2.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^4.0.0
 
-  ffigen: ^16.0.0
   pigeon: ^22.6.3
-  url_launcher: ^6.2.2
   flutter_launcher_icons: ^0.14.1
-
-  # The "flutter_lints" package below contains a set of recommended lints to
-  # encourage good coding practices. The lint set provided by the package is
-  # activated in the `analysis_options.yaml` file located at the root of your
-  # package. See that file for information about deactivating specific lint
-  # rules and activating additional ones.
-  flutter_lints: ^5.0.0
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -62,7 +58,6 @@ flutter:
   assets:
     - assets/eula.html
     - assets/icons/
-    - assets/icons/tentacle/
 
   fonts:
     - family: Inter

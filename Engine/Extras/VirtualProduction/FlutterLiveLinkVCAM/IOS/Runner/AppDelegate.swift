@@ -11,7 +11,6 @@ import SpriteKit
   var dataChannelApi: FlutterRtcDataChannelApi?
   var videoViewControllerApi: FlutterRtcVideoViewControllerApi?
   var arSessionApi: FlutterArSessionApi?
-  var tentacleApi: FlutterTentacleApi?
   var gamepadApi: FlutterGamepadApi?
   
   override func application(
@@ -30,7 +29,6 @@ import SpriteKit
     dataChannelApi = FlutterRtcDataChannelApi(binaryMessenger: binaryMessenger)
     videoViewControllerApi = FlutterRtcVideoViewControllerApi(binaryMessenger: binaryMessenger, textureRegistry: flutterViewController)
     arSessionApi = FlutterArSessionApi(binaryMessenger: binaryMessenger)
-    tentacleApi = FlutterTentacleApi(binaryMessenger: binaryMessenger)
     gamepadApi = FlutterGamepadApi(binaryMessenger: binaryMessenger)
   
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
