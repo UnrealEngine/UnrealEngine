@@ -138,9 +138,9 @@
 #define RadianceCacheInterpolation TranslucentBasePass
 #include "Lumen/LumenTranslucencyVolumeShared.ush"
 
-#define IsTranslucentHoldoutPass (TranslucentBasePass.TranslucencyPass == 1)
+#define bIsTranslucentHoldoutPass (TranslucentBasePass.TranslucencyPass == 1)
 #else
-#define IsTranslucentHoldoutPass false
+#define bIsTranslucentHoldoutPass false
 #endif
 
 #if TRANSLUCENT_SELF_SHADOWING
@@ -924,7 +924,7 @@ void FPixelShaderInOut_MainPS(
 #if (MATERIALBLENDING_ALPHAHOLDOUT || SUBSTRATE_BLENDING_ALPHAHOLDOUT)
 	const bool bIsHoldout = true;
 #else
-	const bool bIsHoldout = (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT) && ResolvedView.bAllowPrimitiveAlphaHoldout;
+	const bool bIsHoldout = (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT) && ResolvedView.bPrimitiveAlphaHoldoutEnabled;
 #endif
 #endif
 
@@ -2449,8 +2449,7 @@ void FPixelShaderInOut_MainPS(
 
 #if MATERIALBLENDING_ANY_TRANSLUCENT || MATERIALBLENDING_ALPHACOMPOSITE || MATERIALBLENDING_ALPHAHOLDOUT
 	// If this is translucency holdout pass, calculate the background visibility and path throughput.
-	if (IsTranslucentHoldoutPass &&
-        ResolvedView.RenderingReflectionCaptureMask == 0)
+	if (bIsTranslucentHoldoutPass && ResolvedView.bPrimitiveAlphaHoldoutEnabled)
 	{
 		// Default behavior is to preserve the destination alpha.
 		half BackgroundVisibilityAdd = 0.0f;

@@ -1868,7 +1868,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.RealTimeReflectionCapture = 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = 1.0f; // This must be 1 for now. If changed, we need to update the SkyLight AverageExposure and take it into account when sampling sky specular and diffuse irradiance.
 
-	ViewUniformShaderParameters.bAllowPrimitiveAlphaHoldout = static_cast<uint32>(Family->EngineShowFlags.AllowPrimitiveAlphaHoldout && !bIsReflectionCapture);
+	ViewUniformShaderParameters.bPrimitiveAlphaHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(*this);
 
 	ViewUniformShaderParameters.AmbientCubemapTint = FinalPostProcessSettings.AmbientCubemapTint;
 	ViewUniformShaderParameters.AmbientCubemapIntensity = FinalPostProcessSettings.AmbientCubemapIntensity;
@@ -6151,12 +6151,14 @@ void CreateQuarterResolutionDepthMinAndMaxFromDepthTexture(FRDGBuilder& GraphBui
 
 bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View)
 {
-	const bool bSupportPrimitiveAlphaHoldout = CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
+	// Note: r.Deferred.SupportPrimitiveAlphaHoldout excludes the path tracer
+	const bool bSupportPrimitiveAlphaHoldout = View.Family->EngineShowFlags.PathTracing ? true : CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
 
 	return bSupportPrimitiveAlphaHoldout
 		&& (GetFeatureLevelShadingPath(View.GetFeatureLevel()) != EShadingPath::Mobile) 
 		&& IsPostProcessingWithAlphaChannelSupported()
-		&& View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+		&& View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout
+		&& !View.bIsReflectionCapture; // Force-disable primitive alpha holdout during reflection captures
 }
 
 bool IsPrimitiveAlphaHoldoutEnabledForAnyView(TArrayView<const FViewInfo> Views)

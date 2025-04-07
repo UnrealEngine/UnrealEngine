@@ -1472,7 +1472,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 	const float OutputPreExposure = (ResolvedView.RealTimeReflectionCapture ? ResolvedView.RealTimeReflectionCapturePreExposure : ResolvedView.PreExposure);
 
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-	if (IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && View.RenderingReflectionCaptureMask == 0.0f)
+	if (IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && View.bPrimitiveAlphaHoldoutEnabled)
 	{
 		Luminance *= 0;
 	#if CLOUD_MIN_AND_MAX_DEPTH
@@ -1542,7 +1542,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 		Luminance = AerialPerspective.rgb * CloudMeanCoverage + AerialPerspective.a * Luminance;
 
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-		if(View.RenderingReflectionCaptureMask == 0.0f)
+		if(View.bPrimitiveAlphaHoldoutEnabled)
 		{
 			const float AerialPespectiveTransmittance = AerialPerspective.a;
 			const float AerialPespectiveCoverage = saturate(1.0 - AerialPespectiveTransmittance);
@@ -1600,7 +1600,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 		Luminance = HeightFogInscatteringAndTransmittance.rgb * CloudMeanCoverage + HeightFogInscatteringAndTransmittance.a * Luminance;
 
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-		if(View.RenderingReflectionCaptureMask == 0.0f)
+		if(View.bPrimitiveAlphaHoldoutEnabled)
 		{
 			const float ExponentialFogTransmittance = HeightFogInscatteringAndTransmittance.a;
 			const float ExponentialFogCoverage = saturate(1.0 - ExponentialFogTransmittance);
@@ -1819,7 +1819,7 @@ void MainCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 			{
 				OutCloudColor0[DispatchThreadId] = OutColor0;
 			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-				if (View.RenderingReflectionCaptureMask == 0.0f)
+				if (View.bPrimitiveAlphaHoldoutEnabled)
 				{
 					if (IsVolumetricCloudHoldout(View.EnvironmentComponentsFlags) && bAccumulateAlphaHoldOut > 0)
 					{

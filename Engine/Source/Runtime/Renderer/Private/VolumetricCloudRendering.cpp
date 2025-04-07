@@ -2749,7 +2749,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 					DestinationRTDepth = VRT.GetOrCreateVolumetricTracingRTDepth(GraphBuilder);
 
 					// Only account for alphaholdout if any important primitive is holdout, and we are in mode 3
-					if (ViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout && IsPostProcessingWithAlphaChannelSupported() && ViewInfo.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f)
+					if (ViewInfo.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled)
 					{
 						const FIntVector4& EnvironmentComponentFlags = ViewInfo.CachedViewUniformShaderParameters->EnvironmentComponentsFlags;
 						bAccumulateAlphaHoldOut = VRT.GetMode() == 3 &&  (IsSkyAtmosphereHoldout(EnvironmentComponentFlags) || IsVolumetricCloudHoldout(EnvironmentComponentFlags) || IsExponentialFogHoldout(EnvironmentComponentFlags));

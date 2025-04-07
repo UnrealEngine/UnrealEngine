@@ -382,7 +382,7 @@ static void RenderViewFog(
 		if (bSupportsAlpha)
 		{
 			// Coverage is the alpha output of the shader in this case.
-			if (IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) && View.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask == 0.0f)
+			if (IsExponentialFogHoldout(View.CachedViewUniformShaderParameters->EnvironmentComponentsFlags) && View.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled)
 			{
 				// Alpha holdout: apply only when requested and when not rendering reflections. We want to punch a hole according to the Coverage. (black as throughput=0 should become brighter for see throught)
 				// SceneAlpha = Coverage*1 + (1.0-Coverage)*(SceneThroughput)

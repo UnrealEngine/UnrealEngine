@@ -566,6 +566,8 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 
 				// Notify the fact that we render a reflection, e.g. remove sun disk.
 				CubeView.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask = 1.0f;
+				// Force-disable primitive alpha holdout for reflection captures
+				CubeView.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled = 0;
 				// Notify the fact that we render a reflection, e.g. use special exposure.
 				CubeView.CachedViewUniformShaderParameters->RealTimeReflectionCapture = 1.0f;
 			};

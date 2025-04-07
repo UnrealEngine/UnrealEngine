@@ -827,7 +827,7 @@ float4 PrepareOutput(float3 PreExposedLuminance, float3 Transmittance = float3(1
 	if(bPropagateAlphaNonReflection > 0)
 	{
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-		LuminanceAlpha.rgb	= IsSkyAtmosphereHoldout(View.EnvironmentComponentsFlags) ? 0.0f : LuminanceAlpha.rgb;
+		LuminanceAlpha.rgb	= (IsSkyAtmosphereHoldout(View.EnvironmentComponentsFlags) && View.bPrimitiveAlphaHoldoutEnabled) ? 0.0f : LuminanceAlpha.rgb;
 #endif
 		LuminanceAlpha.a	= 1 - GreyScaleTransmittance;
 	}
@@ -844,7 +844,7 @@ void UpdateVisibleSkyAlpha(in float DeviceZ, inout float4 OutLuminance)
 	// Output fully opaque alpha if looking through outer space, if atmosphere is not in holdout.
 	bool bOutputFullyOpaque = (bPropagateAlphaNonReflection > 0) && (DeviceZ == FarDepthValue);
 #if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
-	bOutputFullyOpaque &= !IsSkyAtmosphereHoldout(View.EnvironmentComponentsFlags);	
+	bOutputFullyOpaque &= !IsSkyAtmosphereHoldout(View.EnvironmentComponentsFlags) || !View.bPrimitiveAlphaHoldoutEnabled;
 #endif
 
 	FLATTEN

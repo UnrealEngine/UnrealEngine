@@ -734,7 +734,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(MaterialCHS,
 #if MATERIALBLENDING_ALPHAHOLDOUT
 	const bool bIsHoldout = true;
 #else
-	const bool bIsHoldout = (PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT) != 0 && ResolvedView.bAllowPrimitiveAlphaHoldout;
+	const bool bIsHoldout = (PrimitiveFlags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT) != 0 && ResolvedView.bPrimitiveAlphaHoldoutEnabled;
 #endif
 	const bool bIsCameraRay = PackedPayload.IsCameraRay();
 	if (bIsHoldout && bIsCameraRay)
