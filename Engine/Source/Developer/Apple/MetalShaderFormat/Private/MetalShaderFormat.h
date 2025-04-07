@@ -24,15 +24,14 @@ enum EAppleSDKType
 	AppleSDKCount,
 };
 
-static FName NAME_SF_METAL(TEXT("SF_METAL"));
-static FName NAME_SF_METAL_MRT(TEXT("SF_METAL_MRT"));
-static FName NAME_SF_METAL_TVOS(TEXT("SF_METAL_TVOS"));
-static FName NAME_SF_METAL_MRT_TVOS(TEXT("SF_METAL_MRT_TVOS"));
+static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
+static FName NAME_SF_METAL_SM5_IOS(TEXT("SF_METAL_SM5_IOS"));
+static FName NAME_SF_METAL_ES3_1_TVOS(TEXT("SF_METAL_ES3_1_TVOS"));
+static FName NAME_SF_METAL_SM5_TVOS(TEXT("SF_METAL_SM5_TVOS"));
 static FName NAME_SF_METAL_SM5(TEXT("SF_METAL_SM5"));
 static FName NAME_SF_METAL_SM6(TEXT("SF_METAL_SM6"));
 static FName NAME_SF_METAL_SIM(TEXT("SF_METAL_SIM"));
-static FName NAME_SF_METAL_MACES3_1(TEXT("SF_METAL_MACES3_1"));
-static FName NAME_SF_METAL_MRT_MAC(TEXT("SF_METAL_MRT_MAC"));
+static FName NAME_SF_METAL_ES3_1(TEXT("SF_METAL_ES3_1"));
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMetalCompilerSetup, Log, All);
 DECLARE_LOG_CATEGORY_EXTERN(LogMetalShaderCompiler, Log, All);
@@ -137,7 +136,7 @@ public:
 	// True if Platform indicates a mobile (ios, tvos) platform
 	static bool IsMobile(const EShaderPlatform Platform)
 	{
-		return (Platform == SP_METAL || Platform == SP_METAL_MRT || Platform == SP_METAL_SIM || Platform == SP_METAL_TVOS || Platform == SP_METAL_MRT_TVOS);
+		return (Platform == SP_METAL_ES3_1_IOS || Platform == SP_METAL_SM5_IOS || Platform == SP_METAL_SIM || Platform == SP_METAL_ES3_1_TVOS || Platform == SP_METAL_SM5_TVOS);
 	}
 
 	// True if Format is the FName of a mobile shader format (ios, tvos)
@@ -150,7 +149,7 @@ public:
 	// True if Platform is a tvos platform
 	static bool IsTVOS(const EShaderPlatform Platform)
 	{
-		return Platform == SP_METAL_TVOS || Platform == SP_METAL_MRT_TVOS;
+		return Platform == SP_METAL_ES3_1_TVOS || Platform == SP_METAL_SM5_TVOS;
 	}
 
 	// Converts an FName ShaderFormat to the equivalent ShaderPlatform

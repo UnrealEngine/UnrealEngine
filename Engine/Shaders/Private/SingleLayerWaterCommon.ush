@@ -22,11 +22,11 @@
 #if MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 	#if SUPPORTS_INDEPENDENT_SAMPLERS
 		#define SingleLayerWaterSceneColorSampler View.SharedBilinearClampedSampler
-		#if METAL_PROFILE
+		#if METAL_ES3_1_PROFILE
 			#define SingleLayerWaterSceneDepthSampler View.SharedPointClampedSampler
 		#else // TODO: Dynamically use a point sampler instead if the depth texture was not downsampled.
 			#define SingleLayerWaterSceneDepthSampler View.SharedBilinearClampedSampler
-		#endif // METAL_PROFILE
+		#endif // METAL_ES3_1_PROFILE
 	#else
 		#define SingleLayerWaterSceneColorSampler SingleLayerWater.SceneColorWithoutSingleLayerWaterSampler
 		#define SingleLayerWaterSceneDepthSampler SingleLayerWater.SceneDepthWithoutSingleLayerWaterSampler
@@ -52,7 +52,7 @@ bool WaterRefract(float3 V, float3 N, float Eta, out float3 R)
 
 float WaterSampleSceneDepthWithoutWater(Texture2D SceneDepthWithoutWaterTexture, SamplerState SceneDepthWithoutWaterSampler, float2 UV, float2 SceneDepthWithoutWaterTextureSize, float2 SceneDepthWithoutWaterTextureInvSize)
 {
-#if METAL_PROFILE
+#if METAL_ES3_1_PROFILE
 	// On Metal we cannot do hardware bilinear sampling of float32 textures, so we need to do it manually.
 	FBilinearSampleInfos SampleInfos = GetBilinearSampleLevelInfos(UV, SceneDepthWithoutWaterTextureSize, SceneDepthWithoutWaterTextureInvSize);
 	float4 PixelSceneDepth4 = SceneDepthWithoutWaterTexture.Gather(SceneDepthWithoutWaterSampler, UV).wzxy;
@@ -60,7 +60,7 @@ float WaterSampleSceneDepthWithoutWater(Texture2D SceneDepthWithoutWaterTexture,
 #else
 	// A linear sampler should be passed in here if downsampling was used.
 	return SceneDepthWithoutWaterTexture.SampleLevel(SceneDepthWithoutWaterSampler, UV, 0).x;
-#endif // METAL_PROFILE
+#endif // METAL_ES3_1_PROFILE
 }
 
 #define SLW_MASK_IS_WATER_BITMASK (128.0f / 255.0f) // Unorm8 mask with 8th bit set

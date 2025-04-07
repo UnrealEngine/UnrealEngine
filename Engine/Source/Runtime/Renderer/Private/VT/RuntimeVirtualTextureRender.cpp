@@ -488,11 +488,11 @@ namespace RuntimeVirtualTexture
 	{
 		switch (ShaderPlatform)
 		{
-		case SP_METAL:
-		case SP_METAL_MRT:
+		case SP_METAL_ES3_1_IOS:
+		case SP_METAL_SM5_IOS:
 		case SP_METAL_SIM:
-		case SP_METAL_TVOS:
-		case SP_METAL_MRT_TVOS:
+		case SP_METAL_ES3_1_TVOS:
+		case SP_METAL_SM5_TVOS:
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:
@@ -510,11 +510,11 @@ namespace RuntimeVirtualTexture
 		}
 		switch (ShaderPlatform)
 		{
-		case SP_METAL:
-		case SP_METAL_MRT:
+		case SP_METAL_ES3_1_IOS:
+		case SP_METAL_SM5_IOS:
 		case SP_METAL_SIM:
-		case SP_METAL_TVOS:
-		case SP_METAL_MRT_TVOS:
+		case SP_METAL_ES3_1_TVOS:
+		case SP_METAL_SM5_TVOS:
 		case SP_VULKAN_ES3_1_ANDROID:
 		case SP_OPENGL_ES3_1_ANDROID:
 		case SP_VULKAN_SM5_ANDROID:

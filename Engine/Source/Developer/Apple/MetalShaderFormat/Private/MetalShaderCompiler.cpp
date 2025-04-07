@@ -286,10 +286,10 @@ void BuildMetalShaderOutput(
 	const bool bBindlessEnabled = (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_BindlessResources) || ShaderInput.Environment.CompilerFlags.Contains(CFLAG_BindlessSamplers));
 
 	//TODO read from toolchain
-	const bool bIsMobile = (ShaderInput.Target.Platform == SP_METAL || ShaderInput.Target.Platform == SP_METAL_MRT || ShaderInput.Target.Platform == SP_METAL_TVOS || ShaderInput.Target.Platform == SP_METAL_MRT_TVOS || ShaderInput.Target.Platform == SP_METAL_SIM);
+	const bool bIsMobile = (ShaderInput.Target.Platform == SP_METAL_ES3_1_IOS || ShaderInput.Target.Platform == SP_METAL_SM5_IOS || ShaderInput.Target.Platform == SP_METAL_ES3_1_TVOS || ShaderInput.Target.Platform == SP_METAL_SM5_TVOS || ShaderInput.Target.Platform == SP_METAL_SIM);
 	bool bNoFastMath = ShaderInput.Environment.CompilerFlags.Contains(CFLAG_NoFastMath);
 	const bool bUsingWPO = ShaderInput.Environment.GetCompileArgument(TEXT("USES_WORLD_POSITION_OFFSET"), false);
-	if (bUsingWPO && (ShaderInput.Target.Platform == SP_METAL_MRT || ShaderInput.Target.Platform == SP_METAL_MRT_TVOS) && Frequency == SF_Vertex)
+	if (bUsingWPO && (ShaderInput.Target.Platform == SP_METAL_SM5_IOS || ShaderInput.Target.Platform == SP_METAL_SM5_TVOS) && Frequency == SF_Vertex)
 	{
 		// WPO requires that we make all multiply/sincos instructions invariant :(
 		bNoFastMath = true;
@@ -892,13 +892,12 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 	}
 
 	EMetalGPUSemantics Semantics = EMetalGPUSemanticsMobile;
-	if (Input.ShaderFormat == NAME_SF_METAL_MRT
-		|| Input.ShaderFormat == NAME_SF_METAL_MRT_TVOS
-		|| Input.ShaderFormat == NAME_SF_METAL_MRT_MAC)
+	if (Input.ShaderFormat == NAME_SF_METAL_SM5_IOS
+		|| Input.ShaderFormat == NAME_SF_METAL_SM5_TVOS)
 	{
 		Semantics = EMetalGPUSemanticsTBDRDesktop;
 	}
-	else if (Input.ShaderFormat == NAME_SF_METAL_MACES3_1
+	else if (Input.ShaderFormat == NAME_SF_METAL_ES3_1
 		|| Input.ShaderFormat == NAME_SF_METAL_SM5
 		|| Input.ShaderFormat == NAME_SF_METAL_SM6)
 	{
@@ -914,7 +913,7 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 
 	// TODO read from toolchain
 	const bool bIsMobile = FMetalCompilerToolchain::Get()->IsMobile((EShaderPlatform)Input.Target.Platform);
-	const bool bAppleTV = (Input.ShaderFormat == NAME_SF_METAL_TVOS || Input.ShaderFormat == NAME_SF_METAL_MRT_TVOS);
+	const bool bAppleTV = (Input.ShaderFormat == NAME_SF_METAL_ES3_1_TVOS || Input.ShaderFormat == NAME_SF_METAL_SM5_TVOS);
 	const bool bIsSimulator = (Input.ShaderFormat == NAME_SF_METAL_SIM);
 
 	FString MinOSVersion;

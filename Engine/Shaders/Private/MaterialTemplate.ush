@@ -2991,7 +2991,7 @@ MaterialFloat2 GetLightmapUVs_DDY(FMaterialPixelParameters Parameters)
 
 //The post-process material needs to decode the scene color since it's encoded at PreTonemapMSAA if MSAA enabled on MetalMobilePlatorm 
 //The POST_PROCESS_MATERIAL_BEFORE_TONEMAP is 1 for both BL_SceneColorBeforeDOF and BL_SceneColorAfterDOF post-process materials
-#if FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1 && POST_PROCESS_MATERIAL && POST_PROCESS_MATERIAL_BEFORE_TONEMAP && METAL_PROFILE
+#if FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1 && POST_PROCESS_MATERIAL && POST_PROCESS_MATERIAL_BEFORE_TONEMAP && METAL_ES3_1_PROFILE
 uint bMetalMSAAHDRDecode;
 #endif
 
@@ -3061,7 +3061,7 @@ MaterialFloat4 MobileSceneTextureLookup(inout FMaterialPixelParameters Parameter
 	case PPI_PostProcessInput0:
 	{
 		MaterialFloat4 Input0 = Texture2DSample(PostProcessInput_0_Texture, PostProcessInput_0_SharedSampler, UV);
-		#if POST_PROCESS_MATERIAL_BEFORE_TONEMAP && METAL_PROFILE
+		#if POST_PROCESS_MATERIAL_BEFORE_TONEMAP && METAL_ES3_1_PROFILE
 		// Decode the input color since the color is encoded for MSAA 
 		// The decode instructions might be able to skip with dynamic branch
 		if (bMetalMSAAHDRDecode)

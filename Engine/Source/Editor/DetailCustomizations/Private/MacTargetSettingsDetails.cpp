@@ -121,16 +121,16 @@ static FText GetFriendlyNameFromRHINameMac(FName InRHIName)
 	case SP_OPENGL_ES3_1_ANDROID:
 		FriendlyRHIName = LOCTEXT("OpenGLESMobile", "OpenGLES (Mobile)");
 		break;
-	case SP_METAL:
+	case SP_METAL_ES3_1_IOS:
 		FriendlyRHIName = LOCTEXT("Metal", "iOS Metal Mobile Renderer (Mobile, Metal 2.4+, iOS 15.0 or later)");
 		break;
-	case SP_METAL_MRT:
+	case SP_METAL_SM5_IOS:
 		FriendlyRHIName = LOCTEXT("MetalMRT", "iOS Metal Desktop Renderer (SM5, Metal 2.4+, iOS 15.0 or later)");
 		break;
-	case SP_METAL_TVOS:
+	case SP_METAL_ES3_1_TVOS:
 		FriendlyRHIName = LOCTEXT("MetalTV", "tvOS Metal Mobile Renderer (Mobile, Metal 2.4+, tvOS 15.0 or later)");
 		break;
-	case SP_METAL_MRT_TVOS:
+	case SP_METAL_SM5_TVOS:
 		FriendlyRHIName = LOCTEXT("MetalMRTTV", "tvOS Metal Desktop Renderer (SM5, Metal 2.4+, tvOS 15.0 or later)");
 		break;
 	case SP_METAL_SM5:
@@ -142,11 +142,8 @@ static FText GetFriendlyNameFromRHINameMac(FName InRHIName)
 	case SP_METAL_SIM:
 		FriendlyRHIName = LOCTEXT("MetalSim", "iOS Metal Simulator Mobile Renderer (Simulator, Metal 2.4+, iOS 15.0 or later)");
 		break;
-	case SP_METAL_MACES3_1:
+	case SP_METAL_ES3_1:
 		FriendlyRHIName = LOCTEXT("MetalMobile", "Mac Metal High-End Mobile Preview (Mobile Preview)");
-		break;
-	case SP_METAL_MRT_MAC:
-		FriendlyRHIName = LOCTEXT("MetalMRTMac", "Mac Metal iOS/tvOS Desktop Renderer Preview (SM5)");
 		break;
 	case SP_VULKAN_SM5:
 	case SP_VULKAN_SM5_ANDROID:

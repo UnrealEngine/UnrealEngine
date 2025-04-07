@@ -16,14 +16,14 @@
 
 
 #if PLATFORM_TVOS
-#define SHADER_PLATFORM_METAL_MRT	SP_METAL_MRT_TVOS
-#define SHADER_PLATFORM_METAL		SP_METAL_TVOS
+#define SHADER_PLATFORM_METAL_SM5	SP_METAL_SM5_TVOS
+#define SHADER_PLATFORM_METAL_ES3_1	SP_METAL_ES3_1_TVOS
 #elif WITH_IOS_SIMULATOR
-#define SHADER_PLATFORM_METAL		SP_METAL_SIM
-#define SHADER_PLATFORM_METAL_MRT	SP_METAL_MRT
+#define SHADER_PLATFORM_METAL_ES3_1	SP_METAL_SIM
+#define SHADER_PLATFORM_METAL_SM5	SP_METAL_SM5_IOS
 #else
-#define SHADER_PLATFORM_METAL_MRT	SP_METAL_MRT
-#define SHADER_PLATFORM_METAL		SP_METAL
+#define SHADER_PLATFORM_METAL_SM5	SP_METAL_SM5_IOS
+#define SHADER_PLATFORM_METAL_ES3_1	SP_METAL_ES3_1_IOS
 #endif
 
 //------------------------------------------------------------------------------
@@ -51,9 +51,9 @@ void AddTargetedShaderFormats(TArray<FString>& TargetedShaderFormats)
 {
 	if (ShouldSupportMetalMRT())
 	{
-		TargetedShaderFormats.Add(LegacyShaderPlatformToShaderFormat(SHADER_PLATFORM_METAL_MRT).ToString());
+		TargetedShaderFormats.Add(LegacyShaderPlatformToShaderFormat(SHADER_PLATFORM_METAL_SM5).ToString());
 	}
-	TargetedShaderFormats.Add(LegacyShaderPlatformToShaderFormat(SHADER_PLATFORM_METAL).ToString());
+	TargetedShaderFormats.Add(LegacyShaderPlatformToShaderFormat(SHADER_PLATFORM_METAL_ES3_1).ToString());
 }
 
 } // namespace FIOSPlatformDynamicRHI

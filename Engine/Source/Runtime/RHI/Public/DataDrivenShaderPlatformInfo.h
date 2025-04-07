@@ -978,7 +978,7 @@ inline bool IsVulkanMobileSM5Platform(const FStaticShaderPlatform Platform)
 // @todo: data drive uses of this function
 inline bool IsMetalMobileSM5Platform(const FStaticShaderPlatform Platform)
 {
-	return Platform == SP_METAL_MRT;
+	return Platform == SP_METAL_SM5_IOS;
 	// 	return FDataDrivenShaderPlatformInfo::GetIsLanguageMetal(Platform)
 	// 		&& FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(Platform) == ERHIFeatureLevel::SM5
 	// 		&& FDataDrivenShaderPlatformInfo::GetIsMobile(Platform);

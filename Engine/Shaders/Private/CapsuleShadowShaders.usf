@@ -1111,7 +1111,7 @@ void CapsuleShadowingCS(
 		// The third param of this function is used only by mobile paths which do not support bent normals.
 		ApplySelfShadowingIntensityForDeferred(ScreenUV, Visibility, float2(0,0));
 	#endif
-	#if METAL_PROFILE 
+	#if METAL_ES3_1_PROFILE 
 		// clamp max depth to avoid #inf
 		SceneDepth = min(SceneDepth, 65500.0f);
 	#endif

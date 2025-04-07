@@ -173,12 +173,22 @@
 #define ES3_1_PROFILE 0
 #endif
 
-#ifndef METAL_PROFILE
-#define METAL_PROFILE 0
+#ifndef METAL_ES3_1_PROFILE
+#define METAL_ES3_1_PROFILE 0
 #endif
 
+// Deprecated, use METAL_ES3_1_PROFILE instead
+#ifndef METAL_PROFILE
+#define METAL_PROFILE METAL_ES3_1_PROFILE
+#endif
+
+#ifndef METAL_SM5_IOS_TVOS_PROFILE
+#define METAL_SM5_IOS_TVOS_PROFILE 0
+#endif
+
+// Deprecated, use METAL_SM5_IOS_TVOS_PROFILE instead
 #ifndef METAL_MRT_PROFILE
-#define METAL_MRT_PROFILE 0
+#define METAL_MRT_PROFILE METAL_SM5_IOS_TVOS_PROFILE
 #endif
 
 #ifndef METAL_SM5_PROFILE
@@ -321,7 +331,7 @@
 #define FORCE_FLOATS 0
 #endif
 
-#if COMPILER_DXC && !FORCE_FLOATS && (ES3_1_PROFILE || METAL_PROFILE || VULKAN_PROFILE_SM5)
+#if COMPILER_DXC && !FORCE_FLOATS && (ES3_1_PROFILE || METAL_ES3_1_PROFILE || VULKAN_PROFILE_SM5)
 	#pragma dxc diagnostic ignored "-Wconversion"
 #endif
 
@@ -334,7 +344,7 @@
 	#define half3x3 min16float3x3
 	#define half3x4 min16float3x4
 	#define half4x4 min16float4x4
-#elif ((!(ES3_1_PROFILE || METAL_PROFILE || VULKAN_PROFILE_SM5)) && !PLATFORM_SUPPORTS_REAL_TYPES) || FORCE_FLOATS
+#elif ((!(ES3_1_PROFILE || METAL_ES3_1_PROFILE || VULKAN_PROFILE_SM5)) && !PLATFORM_SUPPORTS_REAL_TYPES) || FORCE_FLOATS
 	// Always use floats when using the ES3/METAL compiler, because platforms not optimized for lower precision, 
 	// And we don't want potential side effects on other platforms
 	#define half float
@@ -400,16 +410,16 @@
 	#define FEATURE_LEVEL FEATURE_LEVEL_SM6
 	#define STENCIL_COMPONENT_SWIZZLE .x
 
-#elif METAL_PROFILE
+#elif METAL_ES3_1_PROFILE
 	#define FEATURE_LEVEL  FEATURE_LEVEL_ES3_1
-	// @todo metal: remove this and make sure all uses handle METAL_PROFILE
+	// @todo metal: remove this and make sure all uses handle METAL_ES3_1_PROFILE
 	#undef ES3_1_PROFILE
 	#define ES3_1_PROFILE 1
 	#define FCOLOR_COMPONENT_SWIZZLE .rgba
 	#define FMANUALFETCH_COLOR_COMPONENT_SWIZZLE .bgra
 	#define STENCIL_COMPONENT_SWIZZLE .x
 
-#elif METAL_MRT_PROFILE
+#elif METAL_SM5_IOS_TVOS_PROFILE
 	#define FEATURE_LEVEL FEATURE_LEVEL_SM5
 	#define FCOLOR_COMPONENT_SWIZZLE .rgba
 	#define FMANUALFETCH_COLOR_COMPONENT_SWIZZLE .bgra
@@ -487,7 +497,7 @@
 	#define UB_INT(Dim)         int##Dim
 	#define UB_UINT(Dim)        uint##Dim
 	#define UB_FLOAT(Dim)       float##Dim
-	#if METAL_PROFILE || COMPILER_HLSL
+	#if METAL_ES3_1_PROFILE || COMPILER_HLSL
 		#define UB_HALF_FLOAT(Dim)  float##Dim
 	#else
 		#define UB_HALF_FLOAT(Dim)  half##Dim
@@ -716,7 +726,7 @@ void ShaderYield()
 #define COMPILER_SUPPORTS_MED3 0
 #endif
 
-#if (ES3_1_PROFILE && !METAL_PROFILE) || VULKAN_PROFILE_SM5
+#if (ES3_1_PROFILE && !METAL_ES3_1_PROFILE) || VULKAN_PROFILE_SM5
 #define HALF_TYPE half
 #define HALF2_TYPE half2
 #define HALF3_TYPE half3
@@ -750,7 +760,7 @@ void ShaderYield()
 
 #endif // SM6_PROFILE || SM5_PROFILE || COMPILER_SUPPORTS_ATTRIBUTES
 
-#if SM6_PROFILE || SM5_PROFILE || METAL_MRT_PROFILE || METAL_SM5_PROFILE || METAL_SM6_PROFILE || ES3_1_PROFILE || VULKAN_PROFILE_SM5 || VULKAN_PROFILE_SM6
+#if SM6_PROFILE || SM5_PROFILE || METAL_SM5_IOS_TVOS_PROFILE || METAL_SM5_PROFILE || METAL_SM6_PROFILE || ES3_1_PROFILE || VULKAN_PROFILE_SM5 || VULKAN_PROFILE_SM6
 #define EARLYDEPTHSTENCIL [earlydepthstencil]
 #endif
 

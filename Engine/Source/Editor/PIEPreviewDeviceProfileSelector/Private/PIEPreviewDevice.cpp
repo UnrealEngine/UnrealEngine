@@ -365,7 +365,7 @@ void FPIEPreviewDevice::ApplyRHIOverrides() const
 
 		case EPIEPreviewDeviceType::IOS:
 		{
-			PreviewPlatform = SP_METAL_MACES3_1;
+			PreviewPlatform = SP_METAL_ES3_1;
 			RHIOverrideState = &DeviceSpecs->IOSProperties.MetalRHIState;
 		}
 		break;

@@ -45,7 +45,7 @@ SamplerState DistanceFieldNormalSampler;
 
 float4 EncodeDownsampledGBuffer(in float3 WorldNormal, float SceneDepth)
 {
-	#if METAL_PROFILE 
+	#if METAL_ES3_1_PROFILE 
 		// clamp max depth to avoid #inf
 		SceneDepth = min(SceneDepth, 65500.0f);
 	#endif

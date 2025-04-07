@@ -803,7 +803,7 @@ void DistanceFieldShadowingCS(
 	Result = bShouldComputeShadowing ? NumIntersectingObjects / 256.0f : 0.0f;
 #endif
 
-	#if METAL_PROFILE 
+	#if METAL_ES3_1_PROFILE 
 		// clamp max depth to avoid #inf
 		SceneDepth = min(SceneDepth, 65500.0f);
 	#endif

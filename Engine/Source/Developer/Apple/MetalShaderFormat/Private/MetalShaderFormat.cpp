@@ -103,28 +103,26 @@ public:
 
 	virtual void GetSupportedFormats(TArray<FName>& OutFormats) const override final
 	{
-		OutFormats.Add(NAME_SF_METAL);
-		OutFormats.Add(NAME_SF_METAL_MRT);
-		OutFormats.Add(NAME_SF_METAL_TVOS);
-		OutFormats.Add(NAME_SF_METAL_MRT_TVOS);
+		OutFormats.Add(NAME_SF_METAL_ES3_1_IOS);
+		OutFormats.Add(NAME_SF_METAL_SM5_IOS);
+		OutFormats.Add(NAME_SF_METAL_ES3_1_TVOS);
+		OutFormats.Add(NAME_SF_METAL_SM5_TVOS);
 		OutFormats.Add(NAME_SF_METAL_SM5);
 		OutFormats.Add(NAME_SF_METAL_SM6);
 		OutFormats.Add(NAME_SF_METAL_SIM);
-		OutFormats.Add(NAME_SF_METAL_MACES3_1);
-		OutFormats.Add(NAME_SF_METAL_MRT_MAC);
+		OutFormats.Add(NAME_SF_METAL_ES3_1);
 	}
 
 	void CheckShaderFormat(FName Format) const
 	{
-		check(Format == NAME_SF_METAL
-			|| Format == NAME_SF_METAL_MRT
-			|| Format == NAME_SF_METAL_TVOS
-			|| Format == NAME_SF_METAL_MRT_TVOS
+		check(Format == NAME_SF_METAL_ES3_1_IOS
+			|| Format == NAME_SF_METAL_SM5_IOS
+			|| Format == NAME_SF_METAL_ES3_1_TVOS
+			|| Format == NAME_SF_METAL_SM5_TVOS
 			|| Format == NAME_SF_METAL_SM5
 			|| Format == NAME_SF_METAL_SM6
 			|| Format == NAME_SF_METAL_SIM
-			|| Format == NAME_SF_METAL_MACES3_1
-			|| Format == NAME_SF_METAL_MRT_MAC);
+			|| Format == NAME_SF_METAL_ES3_1);
 	}
 
 	virtual bool PreprocessShader(
@@ -188,7 +186,7 @@ public:
 		check(Components.Num() == 2);
 		FName ShaderFormatName(Components[0]);
 
-		check(ShaderFormatName == NAME_SF_METAL || ShaderFormatName == NAME_SF_METAL_MRT || ShaderFormatName == NAME_SF_METAL_TVOS || ShaderFormatName == NAME_SF_METAL_MRT_TVOS || ShaderFormatName == NAME_SF_METAL_SM5 || ShaderFormatName == NAME_SF_METAL_SM6 || ShaderFormatName == NAME_SF_METAL_SIM || ShaderFormatName == NAME_SF_METAL_MACES3_1 || ShaderFormatName == NAME_SF_METAL_MRT_MAC);
+		check(ShaderFormatName == NAME_SF_METAL_ES3_1_IOS || ShaderFormatName == NAME_SF_METAL_SM5_IOS || ShaderFormatName == NAME_SF_METAL_ES3_1_TVOS || ShaderFormatName == NAME_SF_METAL_SM5_TVOS || ShaderFormatName == NAME_SF_METAL_SM5 || ShaderFormatName == NAME_SF_METAL_SM6 || ShaderFormatName == NAME_SF_METAL_SIM || ShaderFormatName == NAME_SF_METAL_ES3_1);
 
 		// SM6 needs a lower limit of shaders per library as the packing process takes a significant amount of RAM
 		if(ShaderFormatName == NAME_SF_METAL_SM6)
@@ -364,21 +362,16 @@ public:
 
 		Input.Environment.SetDefine(TEXT("COMPILER_METAL"), 1);
 
-		if (Input.ShaderFormat == NAME_SF_METAL || Input.ShaderFormat == NAME_SF_METAL_TVOS)
+		if (Input.ShaderFormat == NAME_SF_METAL_ES3_1_IOS ||
+			Input.ShaderFormat == NAME_SF_METAL_ES3_1_TVOS ||
+			Input.ShaderFormat == NAME_SF_METAL_SIM ||
+			Input.ShaderFormat == NAME_SF_METAL_ES3_1)
 		{
-			Input.Environment.SetDefine(TEXT("METAL_PROFILE"), 1);
+			Input.Environment.SetDefine(TEXT("METAL_ES3_1_PROFILE"), 1);
 		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_SIM)
+		else if (Input.ShaderFormat == NAME_SF_METAL_SM5_IOS || Input.ShaderFormat == NAME_SF_METAL_SM5_TVOS)
 		{
-			Input.Environment.SetDefine(TEXT("METAL_PROFILE"), 1);
-		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_MRT || Input.ShaderFormat == NAME_SF_METAL_MRT_TVOS)
-		{
-			Input.Environment.SetDefine(TEXT("METAL_MRT_PROFILE"), 1);
-		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_MACES3_1)
-		{
-			Input.Environment.SetDefine(TEXT("METAL_PROFILE"), 1);
+			Input.Environment.SetDefine(TEXT("METAL_SM5_IOS_TVOS_PROFILE"), 1);
 		}
 		else if (Input.ShaderFormat == NAME_SF_METAL_SM5)
 		{
@@ -387,10 +380,6 @@ public:
 		else if (Input.ShaderFormat == NAME_SF_METAL_SM6)
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM6_PROFILE"), 1);
-		}
-		else if (Input.ShaderFormat == NAME_SF_METAL_MRT_MAC)
-		{
-			Input.Environment.SetDefine(TEXT("METAL_MRT_PROFILE"), 1);
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
@@ -649,15 +638,14 @@ void FMetalCompilerToolchain::Destroy()
 
 EShaderPlatform FMetalCompilerToolchain::MetalShaderFormatToLegacyShaderPlatform(FName ShaderFormat)
 {
-	if (ShaderFormat == NAME_SF_METAL)				return SP_METAL;
-	if (ShaderFormat == NAME_SF_METAL_MRT)			return SP_METAL_MRT;
-	if (ShaderFormat == NAME_SF_METAL_TVOS)			return SP_METAL_TVOS;
-	if (ShaderFormat == NAME_SF_METAL_MRT_TVOS)		return SP_METAL_MRT_TVOS;
-	if (ShaderFormat == NAME_SF_METAL_MRT_MAC)		return SP_METAL_MRT_MAC;
+	if (ShaderFormat == NAME_SF_METAL_ES3_1_IOS)	return SP_METAL_ES3_1_IOS;
+	if (ShaderFormat == NAME_SF_METAL_SM5_IOS)		return SP_METAL_SM5_IOS;
+	if (ShaderFormat == NAME_SF_METAL_ES3_1_TVOS)	return SP_METAL_ES3_1_TVOS;
+	if (ShaderFormat == NAME_SF_METAL_SM5_TVOS)		return SP_METAL_SM5_TVOS;
 	if (ShaderFormat == NAME_SF_METAL_SM5)			return SP_METAL_SM5;
     if (ShaderFormat == NAME_SF_METAL_SM6)          return SP_METAL_SM6;
     if (ShaderFormat == NAME_SF_METAL_SIM)          return SP_METAL_SIM;
-	if (ShaderFormat == NAME_SF_METAL_MACES3_1)		return SP_METAL_MACES3_1;
+	if (ShaderFormat == NAME_SF_METAL_ES3_1)		return SP_METAL_ES3_1;
 
 	return SP_NumPlatforms;
 }
@@ -1134,6 +1122,9 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 		{
 			MetalParams += TEXT(" -Os");
 		}
+		
+		// We don't use incremental build and this void creating temporary files in C drive in Windows
+		MetalParams += TEXT(" -fno-temp-file");
 
 		bool bSuccess = this->ExecMetalFrontend(SDK, *MetalParams, &Job.ReturnCode, &Job.Results, &Job.Errors);
 

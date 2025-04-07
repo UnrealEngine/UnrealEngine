@@ -245,7 +245,7 @@ void PreTonemapMSAA_Mobile(
 	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if (METAL_PROFILE && !MAC)
+#if (METAL_ES3_1_PROFILE && !MAC)
 	// On-chip pre-tonemap before MSAA resolve.
 	OutColor = SubpassFetchRGBA_0();
 	OutColor.rgb *= rcp(OutColor.r*0.299 + OutColor.g*0.587 + OutColor.b*0.114 + 1.0);
@@ -273,7 +273,7 @@ void MSAADecodeAndCopyRectPS(
 	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
-#if (METAL_PROFILE && !MAC)
+#if (METAL_ES3_1_PROFILE && !MAC)
 	float2 UV = UVAndScreenPos.xy;
 	OutColor = Texture2DSample(InputTexture, InputSampler, UV);
 	OutColor.rgb *= rcp(OutColor.r*(-0.299) + OutColor.g*(-0.587) + OutColor.b*(-0.114) + 1.0);

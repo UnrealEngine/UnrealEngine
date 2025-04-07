@@ -53,6 +53,7 @@ static bool SupportsMetal()
 	return bSupportsMetal;
 }
 
+// MetalMRT (Multiple Render Target) represent the SM5 variant of metal for IOS 
 static bool SupportsMetalMRT()
 {
 	// default to NOT supporting metal MRT
@@ -111,31 +112,31 @@ bool FIOSTargetPlatformSettings::SupportsFeature( ETargetPlatformFeatures Featur
 
 void FIOSTargetPlatformSettings::GetAllPossibleShaderFormats( TArray<FName>& OutFormats ) const
 {
-	static FName NAME_SF_METAL(TEXT("SF_METAL"));
+	static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
 	static FName NAME_SF_METAL_SIM(TEXT("SF_METAL_SIM"));
-	static FName NAME_SF_METAL_MRT(TEXT("SF_METAL_MRT"));
-	static FName NAME_SF_METAL_TVOS(TEXT("SF_METAL_TVOS"));
-	static FName NAME_SF_METAL_MRT_TVOS(TEXT("SF_METAL_MRT_TVOS"));
+	static FName NAME_SF_METAL_SM5_IOS(TEXT("SF_METAL_SM5_IOS"));
+	static FName NAME_SF_METAL_ES3_1_TVOS(TEXT("SF_METAL_ES3_1_TVOS"));
+	static FName NAME_SF_METAL_SM5_TVOS(TEXT("SF_METAL_SM5_TVOS"));
 
 	if (bIsTVOS)
 	{
 		if (SupportsMetalMRT())
 		{
-			OutFormats.AddUnique(NAME_SF_METAL_MRT_TVOS);
+			OutFormats.AddUnique(NAME_SF_METAL_SM5_TVOS);
 		}
 
 		// because we are currently using IOS settings, we will always use metal, even if Metal isn't listed as being supported
 		// however, if MetalMRT is specific and Metal is set to false, then we will just use MetalMRT
 		if (SupportsMetal() || !SupportsMetalMRT())
 		{
-			OutFormats.AddUnique(NAME_SF_METAL_TVOS);
+			OutFormats.AddUnique(NAME_SF_METAL_ES3_1_TVOS);
 		}
 	}
 	else
 	{
 		if (SupportsMetal())
 		{
-			OutFormats.AddUnique(NAME_SF_METAL);
+			OutFormats.AddUnique(NAME_SF_METAL_ES3_1_IOS);
 
 			bool bEnableSimulatorSupport = false;
 			GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bEnableSimulatorSupport"), bEnableSimulatorSupport, GEngineIni);
@@ -147,7 +148,7 @@ void FIOSTargetPlatformSettings::GetAllPossibleShaderFormats( TArray<FName>& Out
 
 		if (SupportsMetalMRT())
 		{
-			OutFormats.AddUnique(NAME_SF_METAL_MRT);
+			OutFormats.AddUnique(NAME_SF_METAL_SM5_IOS);
 		}
 	}
 }

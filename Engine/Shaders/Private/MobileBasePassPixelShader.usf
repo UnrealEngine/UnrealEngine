@@ -178,7 +178,7 @@ half3 FrameBufferBlendOp(half4 Source)
 #if MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE_PROGRAMMABLE_BLENDING
 	#if VULKAN_PROFILE
 		#define FramebufferFetchColor0 VulkanSubpassFetch0
-	#elif METAL_PROFILE && !MAC
+	#elif METAL_ES3_1_PROFILE && !MAC
 		#define FramebufferFetchColor0 SubpassFetchRGBA_0
 	#elif COMPILER_GLSL_ES3_1
 		#define FramebufferFetchColor0 FramebufferFetchES2

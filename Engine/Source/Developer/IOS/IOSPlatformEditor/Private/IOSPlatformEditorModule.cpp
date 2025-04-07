@@ -57,8 +57,8 @@ void FIOSPlatformEditorModule::StartupModule()
 		SelectedSection->OnSelect().BindRaw(this, &FIOSPlatformEditorModule::HandleSelectIOSSection);
 
 		{
-			static FName NAME_SF_METAL(TEXT("SF_METAL"));
-			UShaderPlatformQualitySettings* IOSMaterialQualitySettings = UMaterialShaderQualitySettings::Get()->GetShaderPlatformQualitySettings(NAME_SF_METAL);
+			static FName NAME_SF_METAL_ES3_1_IOS(TEXT("SF_METAL_ES3_1_IOS"));
+			UShaderPlatformQualitySettings* IOSMaterialQualitySettings = UMaterialShaderQualitySettings::Get()->GetShaderPlatformQualitySettings(NAME_SF_METAL_ES3_1_IOS);
 			SettingsModule->RegisterSettings("Project", "Platforms", "iOSMetalQuality",
 				LOCTEXT("IOSMetalQualitySettingsName", "iOS Material Quality"),
 				LOCTEXT("IOSMetalQualitySettingsDescription", "Settings for iOS material quality"),

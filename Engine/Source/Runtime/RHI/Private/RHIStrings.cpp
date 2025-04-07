@@ -88,15 +88,14 @@ FString LexToString(EShaderPlatform Platform, bool bError)
 	case SP_PCD3D_ES3_1: return TEXT("PCD3D_ES3_1");
 	case SP_OPENGL_PCES3_1: return TEXT("OPENGL_PCES3_1");
 	case SP_OPENGL_ES3_1_ANDROID: return TEXT("OPENGL_ES3_1_ANDROID");
-	case SP_METAL: return TEXT("METAL");
-	case SP_METAL_MRT: return TEXT("METAL_MRT");
-	case SP_METAL_TVOS: return TEXT("METAL_TVOS");
-	case SP_METAL_MRT_TVOS: return TEXT("METAL_MRT_TVOS");
-	case SP_METAL_MRT_MAC: return TEXT("METAL_MRT_MAC");
+	case SP_METAL_ES3_1_IOS: return TEXT("METAL_ES3_1_IOS");
+	case SP_METAL_SM5_IOS: return TEXT("METAL_SM5_IOS");
+	case SP_METAL_ES3_1_TVOS: return TEXT("METAL_ES3_1_TVOS");
+	case SP_METAL_SM5_TVOS: return TEXT("METAL_SM5_TVOS");
 	case SP_METAL_SM5: return TEXT("METAL_SM5");
     case SP_METAL_SM6: return TEXT("METAL_SM6");
     case SP_METAL_SIM: return TEXT("METAL_SIM");
-	case SP_METAL_MACES3_1: return TEXT("METAL_MACES3_1");
+	case SP_METAL_ES3_1: return TEXT("METAL_ES3_1");
 	case SP_VULKAN_ES3_1_ANDROID: return TEXT("VULKAN_ES3_1_ANDROID");
 	case SP_VULKAN_PCES3_1: return TEXT("VULKAN_PCES3_1");
 	case SP_VULKAN_SM5: return TEXT("VULKAN_SM5");
@@ -211,17 +210,16 @@ FName ShaderPlatformToPlatformName(EShaderPlatform Platform)
 	case SP_VULKAN_SM5_ANDROID:
 	case SP_OPENGL_ES3_1_ANDROID:
 		return NAME_PLATFORM_ANDROID;
-	case SP_METAL:
-	case SP_METAL_MRT:
+	case SP_METAL_ES3_1_IOS:
+	case SP_METAL_SM5_IOS:
 	case SP_METAL_SIM:
 		return NAME_PLATFORM_IOS;
 	case SP_METAL_SM5:
     case SP_METAL_SM6:
-	case SP_METAL_MACES3_1:
-	case SP_METAL_MRT_MAC:
+	case SP_METAL_ES3_1:
 		return NAME_PLATFORM_MAC;
-	case SP_METAL_TVOS:
-	case SP_METAL_MRT_TVOS:
+	case SP_METAL_ES3_1_TVOS:
+	case SP_METAL_SM5_TVOS:
 		return NAME_PLATFORM_TVOS;
 
 	default:

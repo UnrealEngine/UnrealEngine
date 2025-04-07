@@ -3623,7 +3623,7 @@ void GlobalBeginCompileShader(
 		bAllowDevelopmentShaderCompile = false;
 	}
 
-	// Mobile emulation should be defined when a PC platform is using a mobile renderer (limited to feature level ES3_1)...  eg SP_PCD3D_ES3_1,SP_VULKAN_PCES3_1,SP_METAL_MACES3_1
+	// Mobile emulation should be defined when a PC platform is using a mobile renderer (limited to feature level ES3_1)...  eg SP_PCD3D_ES3_1,SP_VULKAN_PCES3_1,SP_METAL_ES3_1
 	if (IsSimulatedPlatform(EShaderPlatform(Target.Platform)) && bAllowDevelopmentShaderCompile)
 	{
 		SET_SHADER_DEFINE(Input.Environment, MOBILE_EMULATION, 1);

@@ -81,11 +81,11 @@ static void ValidateTargetedRHIFeatureLevelExists(EShaderPlatform Platform)
 		}
 	}
 #else
-	if (Platform == SP_METAL || Platform == SP_METAL_TVOS || Platform == SP_METAL_SIM)
+	if (Platform == SP_METAL_ES3_1_IOS || Platform == SP_METAL_ES3_1_TVOS || Platform == SP_METAL_SIM)
 	{
 		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bSupportsShaderPlatform, GEngineIni);
 	}
-	else if (Platform == SP_METAL_MRT || Platform == SP_METAL_MRT_TVOS)
+	else if (Platform == SP_METAL_SM5_IOS || Platform == SP_METAL_SM5_TVOS)
 	{
 		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsShaderPlatform, GEngineIni);
 	}
@@ -292,11 +292,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
     if (bProjectSupportsMRTs && bRequestedMetalMRT && !bIsA8FeatureSet && !bForceES3_1)
     {
 #if PLATFORM_TVOS
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_MRT);
-		GMaxRHIShaderPlatform = SP_METAL_MRT_TVOS;
+		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SM5_IOS);
+		GMaxRHIShaderPlatform = SP_METAL_SM5_TVOS;
 #else
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_MRT);
-        GMaxRHIShaderPlatform = SP_METAL_MRT;
+		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SM5_IOS);
+        GMaxRHIShaderPlatform = SP_METAL_SM5_IOS;
 #endif
 		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
     }
@@ -308,15 +308,15 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 		
 #if PLATFORM_TVOS
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL_TVOS);
-		GMaxRHIShaderPlatform = SP_METAL_TVOS;
+		ValidateTargetedRHIFeatureLevelExists(SP_METAL_ES3_1_TVOS);
+		GMaxRHIShaderPlatform = SP_METAL_ES3_1_TVOS;
 #else
 #if WITH_IOS_SIMULATOR
 		ValidateTargetedRHIFeatureLevelExists(SP_METAL_SIM);
 		GMaxRHIShaderPlatform = SP_METAL_SIM;
 #else
-		ValidateTargetedRHIFeatureLevelExists(SP_METAL);
-		GMaxRHIShaderPlatform = SP_METAL;
+		ValidateTargetedRHIFeatureLevelExists(SP_METAL_ES3_1_IOS);
+		GMaxRHIShaderPlatform = SP_METAL_ES3_1_IOS;
 #endif	// WITH_IOS_SIMULATOR
 #endif	// PLATFORM_TVOS
         GMaxRHIFeatureLevel = ERHIFeatureLevel::ES3_1;
@@ -339,13 +339,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	
 #if PLATFORM_TVOS
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
-	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_METAL_TVOS;
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_METAL_ES3_1_TVOS;
 #else
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
 #if WITH_IOS_SIMULATOR
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_METAL_SIM;
 #else
-	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_METAL;
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = SP_METAL_ES3_1_IOS;
 #endif
 #endif
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM4_REMOVED] = SP_NumPlatforms;
@@ -468,14 +468,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	else if(bSupportsSM5 && bRequestedSM5)
 	{
 		GMaxRHIFeatureLevel = ERHIFeatureLevel::SM5;
-		if (!FParse::Param(FCommandLine::Get(),TEXT("metalmrt")))
-		{
-			GMaxRHIShaderPlatform = SP_METAL_SM5;
-		}
-		else
-		{
-			GMaxRHIShaderPlatform = SP_METAL_MRT_MAC;
-		}
+		GMaxRHIShaderPlatform = SP_METAL_SM5;
 	}
 	else
 	{
@@ -512,21 +505,21 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GMaxRHIFeatureLevel = PreviewFeatureLevel;
 		if (GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1)
 		{
-			GMaxRHIShaderPlatform = SP_METAL_MACES3_1;
+			GMaxRHIShaderPlatform = SP_METAL_ES3_1;
 		}
 	}
 
 	ValidateTargetedRHIFeatureLevelExists(GMaxRHIShaderPlatform);
 	
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
-	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::ES3_1) ? SP_METAL_MACES3_1 : SP_NumPlatforms;
+	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::ES3_1) ? SP_METAL_ES3_1 : SP_NumPlatforms;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM4_REMOVED] = SP_NumPlatforms;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
     GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) ? GMaxRHIShaderPlatform : SP_NumPlatforms;
 	
 	// Mac GPUs support layer indexing.
-	GSupportsVolumeTextureRendering = (GMaxRHIShaderPlatform != SP_METAL_MRT_MAC);
-	bSupportsPointLights &= (GMaxRHIShaderPlatform != SP_METAL_MRT_MAC);
+	GSupportsVolumeTextureRendering = true;
+	bSupportsPointLights &= true;
 	
 	// Make sure the vendors match - the assumption that order in IORegistry is the order in Metal may not hold up forever.
 	if(GPUDesc.GPUVendorId == GRHIVendorId)
@@ -658,7 +651,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	SetEmitDrawEvents(GetEmitDrawEvents() | ENABLE_METAL_GPUEVENTS);
 #endif
 
-	GSupportsShaderFramebufferFetch = !PLATFORM_MAC && GMaxRHIShaderPlatform != SP_METAL_MRT && GMaxRHIShaderPlatform != SP_METAL_MRT_TVOS && MobileAllowFramebufferFetch(GMaxRHIShaderPlatform);
+	GSupportsShaderFramebufferFetch = !PLATFORM_MAC && GMaxRHIShaderPlatform != SP_METAL_SM5_IOS && GMaxRHIShaderPlatform != SP_METAL_SM5_TVOS && MobileAllowFramebufferFetch(GMaxRHIShaderPlatform);
 	GSupportsShaderMRTFramebufferFetch = GSupportsShaderFramebufferFetch;
 	GHardwareHiddenSurfaceRemoval = true;
 	GSupportsRenderTargetFormat_PF_G8 = false;
