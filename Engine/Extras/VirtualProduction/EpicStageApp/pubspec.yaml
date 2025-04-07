@@ -32,12 +32,10 @@ dependencies:
     sdk: flutter
 
   epic_common:
-    path: ../../FlutterCommon
+    path: ../../Flutter/FlutterCommon
 
   streaming_shared_preferences:
-    git:
-      url: https://github.com/TheLastBanana/streaming_shared_preferences.git
-      ref: de8b358e9ef7ec7644164638f672d6cf68ac3ccf
+    path: ../../ThirdPartyNotUE/streaming_shared_preferences
 
   uuid: ^4.2.1
   archive: ^3.2.0

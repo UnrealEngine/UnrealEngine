@@ -15,7 +15,7 @@ dependencies:
     sdk: flutter
 
   streaming_shared_preferences:
-    path: ../ThirdPartyNotUE/streaming_shared_preferences
+    path: ../../ThirdPartyNotUE/streaming_shared_preferences
 
   flutter_svg: ^2.0.9
   intl: any

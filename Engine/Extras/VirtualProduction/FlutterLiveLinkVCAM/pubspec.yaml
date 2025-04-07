@@ -16,10 +16,10 @@ dependencies:
     sdk: flutter
 
   epic_common:
-    path: ../../FlutterCommon
+    path: ../../Flutter/FlutterCommon
 
   flutter_tentacle:
-    path: ../../FlutterTentacle
+    path: ../../Flutter/FlutterTentacle
 
   streaming_shared_preferences:
     path: ../../ThirdPartyNotUE/streaming_shared_preferences
