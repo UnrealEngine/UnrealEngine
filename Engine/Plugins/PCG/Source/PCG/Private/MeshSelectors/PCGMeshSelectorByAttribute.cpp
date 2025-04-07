@@ -306,8 +306,7 @@ bool UPCGMeshSelectorByAttribute::SelectMeshInstances(
 				}
 				else
 				{
-					TArray<TSoftObjectPtr<UMaterialInterface>> DummyMaterialList;
-					FPCGMeshInstanceList& InstanceList = PCGMeshSelectorAttribute::GetInstanceList(OutMeshInstances, CurrentPartitionDescriptor, CurrentPartitionDescriptor.StaticMesh, DummyMaterialList, bReverseTransform, InPointData, PartitionIndex);
+					FPCGMeshInstanceList& InstanceList = PCGMeshSelectorAttribute::GetInstanceList(OutMeshInstances, CurrentPartitionDescriptor, CurrentPartitionDescriptor.StaticMesh, CurrentPartitionDescriptor.OverrideMaterials, bReverseTransform, InPointData, PartitionIndex);
 
 					check(InstanceList.Instances.Num() == InstanceList.InstancesIndices.Num());
 					const int32 InstanceOffset = InstanceList.Instances.Num();
