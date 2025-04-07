@@ -102,6 +102,11 @@ static uint32 GetLocalFogVolumeTileMaxInstanceCount()
 	return FMath::Max(1u, FMath::Min(256u, (uint32)CVarLocalFogVolumeTileMaxInstanceCount.GetValueOnRenderThread()));
 }
 
+static int32 GetLocalFogVolumeTileDebugMode(const FEngineShowFlags& EngineShowFlags)
+{
+	return EngineShowFlags.VisualizeLocalFogVolumes ? 2 : FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
+}
+
 bool ProjectSupportsLocalFogVolumes()
 {
 	return CVarSupportLocalFogVolumes.GetValueOnRenderThread() > 0;
@@ -109,7 +114,7 @@ bool ProjectSupportsLocalFogVolumes()
 
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
-	const FEngineShowFlags EngineShowFlags = SceneViewFamily.EngineShowFlags;
+	const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
 	if (Scene && Scene->HasAnyLocalFogVolume() && EngineShowFlags.Fog && !SceneViewFamily.UseDebugViewPS())
 	{
 		return ProjectSupportsLocalFogVolumes() && (CVarLocalFogVolume.GetValueOnRenderThread() > 0);
@@ -135,11 +140,12 @@ bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FScene
 	return false;
 }
 
-bool ShouldRenderLocalFogVolumeVisualisationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
+bool ShouldRenderLocalFogVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
 {
 	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
 	{
-		return CVarLocalFogVolumeTileDebug.GetValueOnRenderThread() > 0;
+		const FEngineShowFlags& EngineShowFlags = SceneViewFamily.EngineShowFlags;
+		return GetLocalFogVolumeTileDebugMode(EngineShowFlags) > 0;
 	}
 	return false;
 }
@@ -704,8 +710,8 @@ class FLocalFogVolumeTiledRenderPS : public FGlobalShader
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FVisualisationPass : SHADER_PERMUTATION_BOOL("LFV_VISUALISATION_PS");
-	using FPermutationDomain = TShaderPermutationDomain<FVisualisationPass>;
+	class FVisualizationPass : SHADER_PERMUTATION_BOOL("LFV_VISUALIZATION_PS");
+	using FPermutationDomain = TShaderPermutationDomain<FVisualizationPass>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -783,12 +789,12 @@ void RenderLocalFogVolume(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightShaftOcclusionTexture,
-	bool bVisualisationPass)
+	bool bVisualizationPass)
 {
 	uint32 LocalFogVolumeInstanceCount = Scene->LocalFogVolumes.Num();
 	if (LocalFogVolumeInstanceCount > 0 && ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "%s", bVisualisationPass ? TEXT("LocalFogVolume.Visualisation") : TEXT("LocalFogVolume.Render"));
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "%s", bVisualizationPass ? TEXT("LocalFogVolume.Visualization") : TEXT("LocalFogVolume.Render"));
 		RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
 
 		FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
@@ -814,7 +820,7 @@ void RenderLocalFogVolume(
 
 			PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 			PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-			PassParameters->PS.LocalFogVolumeTileDebug = FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2); 
+			PassParameters->PS.LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(SceneViewFamily.EngineShowFlags);
 
 			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 			PassParameters->TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
@@ -825,7 +831,7 @@ void RenderLocalFogVolume(
 			auto VertexShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderVS >(VSPermutationVector);
 
 			FLocalFogVolumeTiledRenderPS::FPermutationDomain PsPermutationVector;
-			PsPermutationVector.Set<FLocalFogVolumeTiledRenderPS::FVisualisationPass>(bVisualisationPass);
+			PsPermutationVector.Set<FLocalFogVolumeTiledRenderPS::FVisualizationPass>(bVisualizationPass);
 			auto PixelShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderPS >(PsPermutationVector);
 
 			ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
@@ -870,7 +876,7 @@ void RenderLocalFogVolume(
 	}
 }
  
-void RenderLocalFogVolumeVisualisation(
+void RenderLocalFogVolumeVisualization(
 	const FScene* Scene,
 	TArray<FViewInfo>& Views,
 	const FSceneViewFamily& SceneViewFamily,
@@ -878,9 +884,9 @@ void RenderLocalFogVolumeVisualisation(
 	const FMinimalSceneTextures& SceneTextures)
 {
 #if !UE_BUILD_SHIPPING
-	const bool bVisualisationPass = true;
+	const bool bVisualizationPass = true;
 	FRDGTexture* LightShaftOcclusionTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
-	RenderLocalFogVolume(Scene, Views, SceneViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bVisualisationPass);
+	RenderLocalFogVolume(Scene, Views, SceneViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bVisualizationPass);
 #endif
 }
 
@@ -1053,7 +1059,7 @@ void RenderLocalFogVolumeMobile(
 	FMobileLocalFogVolumeTiledRenderPS::FParameters PSParameters;
 	PSParameters.View = View.GetShaderParameters();
 	PSParameters.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-	PSParameters.LocalFogVolumeTileDebug = FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
+	PSParameters.LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
 	// PSParameters.MobileBasePass filled up by the RDG pass parameters.
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
@@ -1077,7 +1083,7 @@ void RenderLocalFogVolumeHalfResMobile(
 
 	PassParameters->View = View.GetShaderParameters();
 	PassParameters->LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-	PassParameters->LocalFogVolumeTileDebug = FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
+	PassParameters->LocalFogVolumeTileDebug = GetLocalFogVolumeTileDebugMode(View.Family->EngineShowFlags);
 	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, BasePass, EMobileSceneTextureSetupMode::SceneDepth);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeView, ERenderTargetLoadAction::ENoAction);
 	PassParameters->RenderTargets[1] = FRenderTargetBinding(View.LocalFogVolumeViewData.HalfResLocalFogVolumeDepth, ERenderTargetLoadAction::ENoAction);

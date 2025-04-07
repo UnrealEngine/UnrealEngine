@@ -132,7 +132,7 @@ bool ProjectSupportsLocalFogVolumes();
 bool ShouldRenderLocalFogVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderLocalFogVolumeDuringHeightFogPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FSceneViewFamily& SceneViewFamily, bool bShouldRenderVolumetricFog);
-bool ShouldRenderLocalFogVolumeVisualisationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
+bool ShouldRenderLocalFogVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 float GetLocalFogVolumeGlobalStartDistance();
 bool IsLocalFogVolumeHalfResolution();
 
@@ -157,7 +157,7 @@ void RenderLocalFogVolume(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightShaftOcclusionTexture,
-	bool bVisualisationPass = false);
+	bool bVisualizationPass = false);
 
 void RenderLocalFogVolumeMobile(
 	FRHICommandList& RHICmdList, 
@@ -166,7 +166,7 @@ void RenderLocalFogVolumeHalfResMobile(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View);
 
-void RenderLocalFogVolumeVisualisation(
+void RenderLocalFogVolumeVisualization(
 	const FScene* Scene,
 	TArray<FViewInfo>& Views,
 	const FSceneViewFamily& SceneViewFamily,

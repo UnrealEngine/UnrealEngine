@@ -1894,7 +1894,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	const bool bShouldRenderLocalFogVolume = ShouldRenderLocalFogVolume(Scene, ViewFamily);
 	const bool bShouldRenderLocalFogVolumeDuringHeightFogPass = ShouldRenderLocalFogVolumeDuringHeightFogPass(Scene, ViewFamily);
 	const bool bShouldRenderLocalFogVolumeInVolumetricFog = ShouldRenderLocalFogVolumeInVolumetricFog(Scene, ViewFamily, bShouldRenderLocalFogVolume);
-	const bool bShouldRenderLocalFogVolumeVisualisationPass = ShouldRenderLocalFogVolumeVisualisationPass(Scene, ViewFamily);
+	const bool bShouldRenderLocalFogVolumeVisualizationPass = ShouldRenderLocalFogVolumeVisualizationPass(Scene, ViewFamily);
 
 	const bool bRenderDeferredLighting = ViewFamily.EngineShowFlags.Lighting
 		&& FeatureLevel >= ERHIFeatureLevel::SM5
@@ -3123,9 +3123,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					RenderLocalFogVolume(Scene, Views, ViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture);
 				}
 				// Also compose on top the visualisation pass if enabled.
-				if (bShouldRenderLocalFogVolumeVisualisationPass)
+				if (bShouldRenderLocalFogVolumeVisualizationPass)
 				{
-					RenderLocalFogVolumeVisualisation(Scene, Views, ViewFamily, GraphBuilder, SceneTextures);
+					RenderLocalFogVolumeVisualization(Scene, Views, ViewFamily, GraphBuilder, SceneTextures);
 				}
 			}
 

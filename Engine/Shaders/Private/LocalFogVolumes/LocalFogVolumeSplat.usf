@@ -18,8 +18,8 @@
 #ifndef LFV_HALFRES_PS
 #define LFV_HALFRES_PS 0
 #endif
-#ifndef LFV_VISUALISATION_PS
-#define LFV_VISUALISATION_PS 0
+#ifndef LFV_VISUALIZATION_PS
+#define LFV_VISUALIZATION_PS 0
 #endif
 
 
@@ -64,7 +64,7 @@ void LocalFogVolumeTiledVS(
 #if LFV_TILED_PS
 int LocalFogVolumeTileDebug;
 
-#if LFV_VISUALISATION_PS
+#if LFV_VISUALIZATION_PS
 #include "../ColorMap.ush"
 #endif
 
@@ -111,7 +111,7 @@ void LocalFogVolumeTiledPS(
 	float4 LFVContribution = GetLFVContribution(ResolvedView, TilePos, DepthBufferTranslatedWorldPos, bPlatformSupportsVolumetricFogOntranslucent, LFVCount);
 
 	bool bDoClip = true;
-#if LFV_VISUALISATION_PS
+#if LFV_VISUALIZATION_PS
 	bDoClip = LocalFogVolumeTileDebug != 1;
 #endif
 #if LFV_HALFRES_PS
@@ -124,7 +124,7 @@ void LocalFogVolumeTiledPS(
 		clip(-1.0f);
 	}
 
-#if LFV_VISUALISATION_PS == 1
+#if LFV_VISUALIZATION_PS == 1
 
 	if (LocalFogVolumeTileDebug > 0)
 	{
@@ -135,7 +135,7 @@ void LocalFogVolumeTiledPS(
 		OutColor = float4(DebugColor, 1.0 - Coverage);
 	}
 
-#else // LFV_VISUALISATION_PS
+#else // LFV_VISUALIZATION_PS
 
 #if LFV_HALFRES_PS
 	OutColorThroughput = float4(
@@ -148,7 +148,7 @@ void LocalFogVolumeTiledPS(
 		LFVContribution.a);
 #endif
 
-#endif // LFV_VISUALISATION_PS
+#endif // LFV_VISUALIZATION_PS
 
 }
 #endif // LFV_TILED_PS
