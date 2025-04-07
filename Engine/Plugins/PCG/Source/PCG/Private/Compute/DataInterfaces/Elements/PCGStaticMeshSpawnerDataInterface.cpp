@@ -304,12 +304,14 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 	if (!ensure(Context))
 	{
+		InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 		return true;
 	}
 
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	if (!ensure(SourceComponent))
 	{
+		InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 		return true;
 	}
 
@@ -321,6 +323,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		if (!ensure(InputDataDesc))
 		{
+			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 			return true;
 		}
 
@@ -355,6 +358,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 					FText::FromName(SelectorName)));
 			}
 
+			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 			return true;
 		}
 
@@ -395,6 +399,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		else
 		{
 			// No component set up means we have no more work to do.
+			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 			return true;
 		}
 	}
@@ -418,6 +423,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	SelectedMeshAttributeId = InBinding->GetAttributeId(Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
 	ensure(SelectedMeshAttributeId != INDEX_NONE);
 
+	InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 	return true;
 }
 

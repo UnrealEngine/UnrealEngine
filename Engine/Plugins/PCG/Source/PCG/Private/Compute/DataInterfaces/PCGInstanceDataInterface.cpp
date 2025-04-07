@@ -150,12 +150,17 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::PrepareForExecute_GameThread);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
+	if (!Binding->CompletedMeshSpawners.Contains(ProducerKernel))
+	{
+		// The static mesh data interface(s) set this up, so wait until it is ready.
+		return false;
+	}
+
 	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(Cast<UPCGStaticMeshSpawnerKernel>(ProducerKernel));
 
 	if (!FoundPrimitives)
 	{
-		// The static mesh data interface(s) set this up, so wait until it is ready.
-		return false;
+		return true;
 	}
 
 	if (!ensure(FoundPrimitives->Primitives.Num() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
@@ -299,7 +304,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 		}
 
 #if PCG_INSTANCE_DATA_LOGGING
-		UE_LOG(LogPCG, Log, TEXT("\tProcess primitive [%d]:\tPrimitive ID %u\tProxy: %llu"), PrimitiveIndex, SceneInfo->PrimitiveComponentId.PrimIDValue, (uint64)this);
+		UE_LOG(LogPCG, Log, TEXT("\tProcess primitive [%d]:\tPrimitive ID %u\tProxy: %llu"), PrimitiveIndex, SceneInfo->GetPersistentIndex().Index, (uint64)this);
 #endif
 
 		const int32 NumInstancesAllocatedInGPUScene = PrimitiveSceneProxy->GetInstanceDataHeader().NumInstances;
