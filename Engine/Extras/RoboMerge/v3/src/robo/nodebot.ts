@@ -638,25 +638,32 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	 */
 	async verifyStomp(changeCl: number, targetBranchName: string) : Promise<StompVerification> {
 		this._log_action(`Verifying stomp request of CL ${changeCl} to ${targetBranchName}`, "verbose")
+
+		const failureResult: StompVerification = {
+			success: false,
+			message: "TBD",
+			swarmURL: this.p4.swarmURL
+		}
+
 		if (!changeCl || !targetBranchName) {
-			return { success: false, message: "Missing parameters for stomp node operation" }
+			return { ...failureResult, message: "Missing parameters for stomp node operation" }
 		}
 
 		const targetBranch = this._getBranch(targetBranchName)
 
 		if (!targetBranch) {
-			return { success: false, message: `Unable to retrieve branch infomation for "${targetBranchName}". Unable to stomp, please contact Robomerge support."` }
+			return { ...failureResult, message: `Unable to retrieve branch infomation for "${targetBranchName}". Unable to stomp, please contact Robomerge support."` }
 		}
 
 		const edge = this.getImmediateEdge(targetBranch)
 
 		if (!edge) {
-			return { success: false, message: `This bot has no edge for specified branch "${targetBranch.name}" on ${this.fullName}`}
+			return { ...failureResult, message: `This bot has no edge for specified branch "${targetBranch.name}" on ${this.fullName}`}
 		}
 
 		// Ensure we're paused on a non-manual pause blockage
 		if (!edge.isBlocked) {
-			return { success: false, message: "Branch needs to have conflict to stomp changes" }
+			return { ...failureResult, message: "Branch needs to have conflict to stomp changes" }
 		}
 		
 		// Get the pause info of the edge
@@ -664,16 +671,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// We've ensured we're on a blockage now. Make sure the CL is still valid.
 		if (blockageInfo.change !== changeCl) {
-			return { success: false, message: `Requested change CL "${changeCl}" does not match blockage change CL "${blockageInfo.change}"` }
+			return { ...failureResult, message: `Requested change CL "${changeCl}" does not match blockage change CL "${blockageInfo.change}"` }
 		}
 
 		let conflict = this.conflicts.getConflictByChangeCl(changeCl, targetBranch)
 
 		if (!conflict) {
-			return { success: false, message: `Unable to retrieve conflict for CL ${changeCl} merging to ${targetBranch.name}. Unable to stomp, please contact Robomerge support.` }
+			return { ...failureResult, message: `Unable to retrieve conflict for CL ${changeCl} merging to ${targetBranch.name}. Unable to stomp, please contact Robomerge support.` }
 		}
 		if (conflict.kind === 'Exclusive check-out') {
-			return { success: false, message: `Unable to stomp changes over exclusive checkout to files in ${targetBranch.name}. ` + 
+			return { ...failureResult, message: `Unable to stomp changes over exclusive checkout to files in ${targetBranch.name}. ` + 
 				`Unable to stomp, please revert the locked files in ${targetBranch.name} or contact Robomerge support.` }
 		}
 
@@ -682,7 +689,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		if (typeof blockageChangeRetrieval === 'string') {
 			return { 
-				success: false, 
+				...failureResult, 
 				message: `Unable to retrieve change infomation for given conflict. ${blockageChangeRetrieval}`
 			}
 		}
@@ -702,7 +709,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const processResult = await this._createChangeInfo(blockageChange, edgeMap, this.p4.username, workspace, targetBranch)
 			if (!processResult.info) {
 				return {
-					success: false, 
+					...failureResult,  
 					message: `Could not parse blockage change\nErrors: ${processResult.errors}`
 				}
 			}
@@ -716,7 +723,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					message = `${message}\nErrors: ${mergeResult.errors}`
 				}
 				return { 
-					success: false, 
+					...failureResult,  
 					message
 				}
 			}
@@ -724,7 +731,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const changelist = changes[0]!
 			if (changelist <= 0) {
 				return { 
-					success: false, 
+					...failureResult, 
 					message: `Unable to get integration shelf for CL ${changeCl}`
 				}
 			}
@@ -735,7 +742,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			catch (err) {
 				return { 
-					success: false, 
+					...failureResult, 
 					message: `Unable to get integration shelf for CL ${changeCl}: ${err}`
 				}
 			}
@@ -745,7 +752,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			// Unshelve 
 			if (!await this.p4.unshelve(workspace, integratedCl.change)) {
 				return { 
-					success: false, 
+					...failureResult,  
 					message: `Unable to unshelve CL ${integratedCl.change}`
 				}
 			}
@@ -755,13 +762,13 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			if (!resolveResult.hasConflict()) {
 				return { 
-					success: false, 
+					...failureResult,  
 					message: `No conflict found resolving CL ${changeCl}`
 				}
 			}
 			if (!resolveResult.successfullyParsedConflicts) {
 				return { 
-					success: false, 
+					...failureResult,  
 					message: `Encountered error enumerating conflicting files after integration attempt: ${resolveResult.getParsingError()}`
 				}
 			}
@@ -893,7 +900,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				message: "TBD",
 				nonBinaryFilesResolved,
 				remainingAllBinary,
-				svFiles
+				svFiles,
+				swarmURL: this.p4.swarmURL
 			}
 
 			if (!remainingAllBinary) {
@@ -1292,6 +1300,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	applyStatus(status: BranchStatus) {
 		status.display_name = this.displayName
 		status.last_cl = this.lastCl
+		status.swarmURL = this.p4.swarmURL
 
 		status.is_active = this.isActive
 		status.is_available = this.isAvailable

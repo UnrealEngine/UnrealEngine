@@ -87,6 +87,7 @@ export type AnyStateInfo = ManualPauseInfo | BlockagePauseInfo | AvailableInfo
 export type BotStatusFields = Partial<PauseStatusFields> & {
 	display_name: string
 	last_cl: number
+	swarmURL?: string
 
 	headCL?: number
 

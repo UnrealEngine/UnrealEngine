@@ -538,7 +538,9 @@ export class IPC {
 						nonBinaryFilesResolved: stompVerification.nonBinaryFilesResolved,
 						remainingAllBinary: stompVerification.remainingAllBinary,
 						files: stompVerification.svFiles,
-						validRequest: stompVerification.validRequest
+						validRequest: stompVerification.validRequest,
+						sourceSwarmURL: stompVerification.sourceSwarmURL,
+						targetSwarmURL: stompVerification.targetSwarmURL
 					} )
 				}
 			}
