@@ -607,6 +607,16 @@ FTextKey::FTextKey(FStringView InStr)
 	}
 }
 
+FTextKey::FTextKey(const TCHAR* InStr)
+	: FTextKey(FStringView(InStr))
+{
+}
+
+FTextKey::FTextKey(const FString& InStr)
+	: FTextKey(FStringView(InStr))
+{
+}
+
 const TCHAR* FTextKey::GetChars() const
 {
 	return Index != INDEX_NONE
