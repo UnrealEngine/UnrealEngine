@@ -4671,21 +4671,52 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			}
 		};
 
-	TMap<FName, FInstigator> NewPackages = PackageTracker->GetNewPackages();
-
-	for (TPair<FName, FInstigator>& PackageWithInstigator : NewPackages)
+	TArray< FPackageStreamEvent> PackageStream = PackageTracker->GetPackageStream();
+	for (FPackageStreamEvent& PackageStreamEvent : PackageStream)
 	{
-		FName PackageName = PackageWithInstigator.Key;
-		FInstigator& Instigator = PackageWithInstigator.Value;
+		FName PackageName = PackageStreamEvent.PackageName;
+		FInstigator& Instigator = PackageStreamEvent.Instigator;
+		if (PackageStreamEvent.EventType == EPackageStreamEvent::InstancedPackageEndLoad)
+		{
+			continue;
+		}
+		check(PackageStreamEvent.EventType == EPackageStreamEvent::PackageLoad);
 
 		FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
 		if (!PackageData)
 		{
-			continue; // Getting the PackageData will fail if e.g. it is a script package
+			// Some types of packages are non-cookable, and we ignore the loadevent of them: scriptpackages,
+			// instanced load packages.
+			continue;
 		}
 		if (PackageData->IsGenerated())
 		{
-			continue; // Generated pacakges are queued separately (with the correct instigator) in QueueGeneratedPackages
+			continue; // Generated packages are queued separately (with the correct instigator) in QueueGeneratedPackages
+		}
+
+		// Packages loaded by an instanced package referencer need to redirect the Instigator to be the Instigator of
+		// the instanced package load, merged with the Instigator category based on the whether the loaded package is
+		// a recorded dependency of the instanced package's LoadPath package.
+		if (!Instigator.Referencer.IsNone())
+		{
+			TRefCountPtr<const FPackageStreamInstancedPackage> Instance
+				= PackageTracker->FindInstancedPackage(Instigator.Referencer);
+			if (Instance)
+			{
+				Instigator.Referencer = Instance->Instigator.Referencer;
+				if (Instigator.Category == EInstigator::Unsolicited)
+				{
+					using namespace UE::AssetRegistry;
+					const EDependencyProperty* DependencyProperty = Instance->Dependencies.Find(PackageName);
+					if (DependencyProperty)
+					{
+						Instigator.Category = EnumHasAnyFlags(*DependencyProperty, EDependencyProperty::Game)
+							? EInstigator::HardDependency : EInstigator::EditorOnlyLoad;
+					}
+				}
+				Instigator.Category = FPackageTracker::MergeReferenceCategories(
+					Instance->Instigator.Category, Instigator.Category);
+			}
 		}
 
 		if (Instigator.Category == EInstigator::EditorOnlyLoad)
@@ -11442,7 +11473,7 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 	{
 		// Clear the list of startup packages currently held by the packagetracker so that we don't see them when we
 		// ProcessUnsolicitedPackages to find hard references used by the first requested package we load.
-		(void)PackageTracker->GetNewPackages();
+		(void)PackageTracker->GetPackageStream();
 	}
 	if (!CookByTheBookOptions->bSkipSoftReferences && !EnumHasAnyFlags(CookOptions, ECookByTheBookOptions::NoStartupPackages))
 	{

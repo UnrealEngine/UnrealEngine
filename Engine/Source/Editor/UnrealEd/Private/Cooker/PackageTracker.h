@@ -15,6 +15,9 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
 
+#include <atomic>
+
+class FReadScopeLock;
 class ITargetPlatform;
 class UPackage;
 namespace UE::Cook { struct FInstigator; }
@@ -24,7 +27,7 @@ namespace UE::Cook { struct FRecompileShaderRequest; }
 namespace UE::Cook
 {
 
-struct FPackageDatas;
+struct FPackageStreamInstancedPackage;
 
 template<typename Type>
 struct FThreadSafeQueue
@@ -170,6 +173,73 @@ private:
 	TArray<FFilePlatformRequest>	CookedPackages;
 };
 
+/** Container for name -> data for FPackageStreamInstancedPackage held by the PackageTracker. */
+struct FPackageStreamInstancedPackageContainer : public FThreadSafeRefCountedObject
+{
+	FRWLock Lock;
+	TMap<FName, FPackageStreamInstancedPackage*> Map;
+};
+
+/**
+ * Data about an instanced package load: a package was created with a non-existing name and another package was
+ * loaded into it. We need to handle the recording of packages imported by instanced package loads in a special manner
+ * since their AssetRegistry dependencies will not be found by querying the AssetRegistry for their name.
+ */
+struct FPackageStreamInstancedPackage : public FThreadSafeRefCountedObject
+{
+public:
+	// FPackageStreamInstancedPackages are only createable by FPackageTracker, and they
+	// are registered with PackageTracker in a map lookup by name to raw pointer. They
+	// remove themselves from the map when they are destructed.
+	~FPackageStreamInstancedPackage();
+
+	FName PackageName;
+	FName LoadedName;
+	FInstigator Instigator;
+	TMap<FName, UE::AssetRegistry::EDependencyProperty> Dependencies;
+	
+private:
+	FPackageStreamInstancedPackage(FPackageStreamInstancedPackageContainer& InContainer);
+	/**
+	 * Set the Referencer to the first ancestor in the referencer chain that is non-instanced. Recursively called
+	 * on the parent referencers in between this and the ancestor.
+	 */
+	void FlattenReferencer(FReadScopeLock& CalledInsideActiveInstancesLock,
+		TSet<FPackageStreamInstancedPackage*>& Visited);
+
+private:
+	TRefCountPtr<FPackageStreamInstancedPackageContainer> Container;
+
+	friend FPackageTracker;
+};
+
+/**
+ * The different types of events that can occur about the loads of packages, as collected by the PackageTracker and
+ * reported to the cooker via GetPackageStream.
+ */
+enum class EPackageStreamEvent : uint8
+{
+	PackageLoad,
+	InstancedPackageEndLoad,
+};
+
+/**
+ * Data about an event in the in-order PackageStream collected by the PackageTracker to communicate events about the
+ * load of packages to the cooker.
+ */
+struct FPackageStreamEvent
+{
+	FName PackageName;
+	FInstigator Instigator;
+	EPackageStreamEvent EventType;
+
+	/**
+	 * Only used by EPackageStreamEvent::InstancedPackageEndLoad, to keep the instanced package referenced until
+	 * the event about it has been processed.
+	 */
+	TRefCountPtr<const FPackageStreamInstancedPackage> InstancedPackage;
+};
+
 struct FPackageTracker : public FUObjectArray::FUObjectCreateListener, public FUObjectArray::FUObjectDeleteListener
 {
 public:
@@ -179,11 +249,14 @@ public:
 	void InitializeTracking(TSet<FName>& OutStartupPackages);
 
 	/** Returns all packages that have been loaded since the last time GetNewPackages was called */
-	TMap<FName, FInstigator> GetNewPackages();
+	TArray<FPackageStreamEvent> GetPackageStream();
+	TRefCountPtr<const FPackageStreamInstancedPackage> FindInstancedPackage(FName PackageName);
 
 	virtual void NotifyUObjectCreated(const class UObjectBase* Object, int32 Index) override;
 	virtual void NotifyUObjectDeleted(const class UObjectBase* Object, int32 Index) override;
 	virtual void OnUObjectArrayShutdown() override;
+
+	void OnEndLoadPackage(const FEndLoadPackageContext& Context);
 
 	/** Swap all ITargetPlatform* stored on this instance according to the mapping in @param Remap. */
 	void RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlatform*>& Remap);
@@ -226,23 +299,62 @@ public:
 
 	virtual SIZE_T GetAllocatedSize() const override
 	{
-		return LoadedPackages.GetAllocatedSize() + ExpectedNeverLoadPackages.GetAllocatedSize() + NewPackages.GetAllocatedSize();
+		FReadScopeLock ActiveInstancesScopeLock(ActiveInstances->Lock);
+		return LoadedPackages.GetAllocatedSize() + ExpectedNeverLoadPackages.GetAllocatedSize()
+			+ PackageStream.GetAllocatedSize()
+			+ sizeof(*ActiveInstances)
+			+ ActiveInstances->Map.GetAllocatedSize()
+			+ ActiveInstances->Map.Num()*sizeof(FPackageStreamInstancedPackage);
 	}
+
+	/**
+	 * When package A loads B loads C, and we don't want to tell the cooker about B (because it is e.g. an
+	 * insetanced package), we need to calculate the reason that A loaded C by merging the reason A loaded B with
+	 * the reason B loaded C. The PackageTracker sets EInstigator types to represent those reasons, and this function
+	 * does the merging of a parent and child EInstigators to get the merged reason that the GrandParent loads the
+	 * Child.
+	 */
+	static EInstigator MergeReferenceCategories(EInstigator Parent, EInstigator Child);
 
 private:
 	void Unsubscribe();
+	void OnCreatePackage(FName LoadedPackageName);
+	FInstigator GetPackageCreationInstigator() const;
 
-	// Protects data for thread-safety
+	/** Thread synchronizer around data we read/write during hooks from package creation threads. */
 	FRWLock Lock;
 
-	// This is a complete list of currently loaded UPackages
-	TFastPointerSet<UPackage*> LoadedPackages;
-	TSet<FName> ExpectedNeverLoadPackages;
+	// Begin Data Guarded by Lock
 
-	// This list contains the UPackages loaded since last call to GetNewPackages
-	TMap<FName, FInstigator> NewPackages;
+	/** All packages currently loaded by the engine. */
+	TFastPointerSet<UPackage*> LoadedPackages;
+	/** List of packages from COTFS that we expect will never be loaded again; log a warning if we see them. */
+	TSet<FName> ExpectedNeverLoadPackages;
+	/* Events about UPackages created since the last call to GetPackageStream, plus related data such as the
+	 * end-of-data-lifetime marker for the data we record about instanced package loads.
+	 */
+	TArray<FPackageStreamEvent> PackageStream;
+	/**
+	 * List of the Instigators we record for each created package; we keep a record of these instigators for use in our
+	 * OnEndLoadPackage hook, and remove them when that hook is complete.
+	 */
+	TMap<FName, FInstigator> ActivePackageInstigators;
+
+	// End Data Guarded by Lock
+
+	// Begin Data ReadOnlyWhileSubscribed
+	// 
+	// This data is read-only while we are subscribed to the hooks that can be called from package creation threads,
+	// and is writable only from scheduler thread, and only when we are not subscribed.
+	/**
+	 * Our pointer to the container used for Instanced packages. The pointer is read only; the container has its own
+	 * internal lock.
+	 */
+	TRefCountPtr<FPackageStreamInstancedPackageContainer> ActiveInstances;
 	bool bTrackingInitialized = false;
 	bool bSubscribed = false;
+
+	// End Data ReadOnlyWhileSubscribed
 };
 
 } // namespace UE::Cook
