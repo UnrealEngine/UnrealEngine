@@ -657,10 +657,16 @@ COREUOBJECT_API UPackage* LoadPackage(UPackage* InOuter, const FPackagePath& InP
 /** Async package and object loading result */
 namespace EAsyncLoadingResult
 {
-	enum Type
+	enum Type : uint8
 	{
 		/** Package or object failed to load */
 		Failed,
+		/** Package or object failed to load because it is missing */
+		FailedMissing,
+		/** Package or object failed to load due to a linker error */
+		FailedLinker,
+		/** Package or object failed to load because its data is not local */
+		FailedNotInstalled,
 		/** Package or object loaded successfully */
 		Succeeded,
 		/** Async loading was canceled */

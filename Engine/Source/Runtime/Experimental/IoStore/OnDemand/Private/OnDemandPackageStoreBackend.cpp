@@ -123,19 +123,12 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 		OutPackageStoreEntry.ShaderMapHashes =
 			MakeArrayView(FilePackageStoreEntry->ShaderMapHashes.Data(), FilePackageStoreEntry->ShaderMapHashes.Num());
 
-		// TODO: this depends on some package loading changes that aren't ready to go in yet.
-		// We can't return missing in this case because we have code paths that need to be able
-		// to find NotInstalled packages.
-#if 0
 		if (Entry->bIsInstalled)
 		{
 			return EPackageStoreEntryStatus::Ok;
 		}
 
 		return EPackageStoreEntryStatus::NotInstalled;
-#else
-		return EPackageStoreEntryStatus::Ok;
-#endif
 	}
 
 	return EPackageStoreEntryStatus::Missing;

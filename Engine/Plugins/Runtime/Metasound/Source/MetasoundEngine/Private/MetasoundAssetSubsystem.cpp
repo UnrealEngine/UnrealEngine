@@ -618,15 +618,10 @@ namespace Metasound::Engine
 				break;
 			}
 
-			case EAsyncLoadingResult::Failed:
+			default:
 			{
 				UE_LOG(LogMetaSound, Warning, TEXT("MetaSoundAssetManager request to aync load asset '%s' failed"), *PackageLoadedArgs.PackageName.ToString());
 				break;
-			}
-
-			default:
-			{
-				checkNoEntry();
 			}
 		}
 	}

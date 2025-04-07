@@ -193,11 +193,16 @@ EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageI
 	for (const FBackendAndPriority& Backend : Backends)
 	{
 		EPackageStoreEntryStatus Status = Backend.Value->GetPackageStoreEntry(PackageId, PackageName, OutPackageStoreEntry);
-		if (Status >= EPackageStoreEntryStatus::Pending)
+		const bool bContinueSearch = 
+			Status == EPackageStoreEntryStatus::None || 
+			Status == EPackageStoreEntryStatus::Missing;
+
+		if (!bContinueSearch)
 		{
 			return Status;
 		}
 	}
+
 	return EPackageStoreEntryStatus::Missing;
 }
 

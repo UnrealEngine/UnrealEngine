@@ -12,11 +12,13 @@ UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result)
 	switch (Result)
 	{
 	case EAsyncLoadingResult::Failed:
+	case EAsyncLoadingResult::FailedMissing:
+	case EAsyncLoadingResult::FailedLinker:
 		// We could supply an error string if async loading bubbled one up...
 		// Possibly GetExplanationForUnavailablePackage?
 		return AsyncLoadFailed::MakeError();
-	/*case EAsyncLoadingResult::FailedNotInstalled:
-		return AsyncLoadNotInstalled::MakeError();*/
+	case EAsyncLoadingResult::FailedNotInstalled:
+		return AsyncLoadNotInstalled::MakeError();
 	case EAsyncLoadingResult::Canceled:
 		return AsyncLoadCancelled::MakeError();
 	}

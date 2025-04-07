@@ -26,6 +26,7 @@ enum class EPackageStoreEntryStatus
 {
 	None,
 	Missing,
+	NotInstalled,
 	Pending,
 	Ok,
 };
