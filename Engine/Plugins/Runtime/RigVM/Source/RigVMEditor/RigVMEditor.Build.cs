@@ -33,6 +33,7 @@ public class RigVMEditor : ModuleRules
                 "MessageLog",
 				"StructUtilsEditor",
 				"ContentBrowser",
+				"ContentBrowserData",
 				"EditorFramework"
 			}
 		);

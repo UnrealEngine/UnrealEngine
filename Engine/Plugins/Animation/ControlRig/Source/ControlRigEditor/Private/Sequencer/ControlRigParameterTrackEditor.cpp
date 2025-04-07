@@ -113,6 +113,7 @@
 #include "Sequencer/SLoadAnimToControlRig.h"
 #include "FrontendFilterBase.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
+#include "Editor/RigVMEditorTools.h"
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
 
@@ -256,63 +257,6 @@ static bool DoesControlRigAllowMultipleInstances(const FTopLevelAssetPath& InGen
 
 	return false;
 }
-
-
-class FFrontendFilter_ControlRigFilterByAssetTag: public FFrontendFilter
-{
-public:
-	FFrontendFilter_ControlRigFilterByAssetTag(TSharedPtr<FFrontendFilterCategory> InCategory, const FRigVMTag& InTag) :
-		FFrontendFilter(InCategory),
-		Tag(InTag)
-	{}
-
-	FString GetName() const override { return Tag.bMarksSubjectAsInvalid ? TEXT("Exclude ") + Tag.Name.ToString() : Tag.Name.ToString(); }
-	FText GetDisplayName() const override { return FText::FromString(Tag.bMarksSubjectAsInvalid ? TEXT("Exclude ") + Tag.GetLabel() : Tag.GetLabel()); }
-	FText GetToolTipText() const override { return Tag.ToolTip; }
-	FLinearColor GetColor() const override { return Tag.Color; };
-	
-	bool PassesFilter(const FContentBrowserItem& InItem) const override
-	{
-		FAssetData AssetData;
-		if (InItem.Legacy_TryGetAssetData(AssetData))
-		{
-			static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-			const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
-			const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
-			if(!VariantStr.IsEmpty())
-			{
-				FRigVMVariant AssetVariant;
-				AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
-
-				if (Tag.bMarksSubjectAsInvalid)
-				{
-					if (!AssetVariant.Tags.Contains(Tag))
-					{
-						return true;
-					}
-				}
-				else
-				{
-					if (AssetVariant.Tags.Contains(Tag))
-					{
-						return true;
-					}	
-				}
-			}
-			else
-			{
-				if (Tag.bMarksSubjectAsInvalid)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-private:
-	FRigVMTag Tag;
-};
 
 bool FControlRigParameterTrackEditor::bAutoGenerateControlRigTrack = true;
 FCriticalSection FControlRigParameterTrackEditor::ControlUndoTransactionMutex;
@@ -1879,7 +1823,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 
 			for (const FRigVMTag& Tag : AvailableTags)
 			{
-				AssetPickerConfig.ExtraFrontendFilters.Add(MakeShared<FFrontendFilter_ControlRigFilterByAssetTag>(ControlRigFilterCategory, Tag));
+				AssetPickerConfig.ExtraFrontendFilters.Add(MakeShared<UE::RigVM::Editor::Tools::FFilterByAssetTag>(ControlRigFilterCategory, Tag));
 			}
 
 			// This is so that we can remove the "Other Filters" section easily

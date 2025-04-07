@@ -158,5 +158,48 @@ RIGVMEDITOR_API FAssetData FindAssetFromAnyPath(const FString& InPartialOrFullPa
 	return EditorAssetSubsystem->FindAssetData(InPartialOrFullPath);
 }
 
+FFilterByAssetTag::FFilterByAssetTag(TSharedPtr<FFrontendFilterCategory> InCategory, const FRigVMTag& InTag):
+	FFrontendFilter(InCategory), Tag(InTag)
+{}
+
+bool FFilterByAssetTag::PassesFilter(const FContentBrowserItem& InItem) const
+{
+	FAssetData AssetData;
+	if (InItem.Legacy_TryGetAssetData(AssetData))
+	{
+		static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
+		const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
+		const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
+		if(!VariantStr.IsEmpty())
+		{
+			FRigVMVariant AssetVariant;
+			AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
+
+			if (Tag.bMarksSubjectAsInvalid)
+			{
+				if (!AssetVariant.Tags.Contains(Tag))
+				{
+					return true;
+				}
+			}
+			else
+			{
+				if (AssetVariant.Tags.Contains(Tag))
+				{
+					return true;
+				}
+			}
+		}
+		else
+		{
+			if (Tag.bMarksSubjectAsInvalid)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 
 } // end namespace UE::RigVM::Editor::Tools

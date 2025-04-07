@@ -24,6 +24,10 @@ class URigVMBlueprintGeneratedClass;
 
 #if WITH_EDITOR
 class IRigVMEditorModule;
+namespace UE::RigVM::Editor::Tools
+{
+	class FFilterByAssetTag;
+}
 #endif
 struct FEndLoadPackageContext;
 struct FRigVMMemoryStorageStruct;
@@ -864,7 +868,7 @@ private:
 	friend class SRigVMGraphNode;
 	friend struct FGuardSkipDirtyBlueprintStatus;
 	friend class SRigModuleAssetBrowser;
-	friend class FFrontendFilter_ControlRigFilterByAssetTag;
+	friend class UE::RigVM::Editor::Tools::FFilterByAssetTag;
 };
 
 class RIGVMDEVELOPER_API FRigVMBlueprintCompileScope

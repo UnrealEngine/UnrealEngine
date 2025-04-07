@@ -9,10 +9,14 @@
 #include "UObject/AssetRegistryTagsContext.h"
 
 #include "ControlRigEditor.h"
+#include "FrontendFilterBase.h"
+#include "Editor/RigVMEditorTools.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SRigVMVariantWidget.h"
 
 #define LOCTEXT_NAMESPACE "RigModuleAssetBrowser"
+
+typedef UE::RigVM::Editor::Tools::FFilterByAssetTag FRigVMFilterTag; 
 
 void SRigModuleAssetBrowser::Construct(
 	const FArguments& InArgs,
@@ -71,8 +75,27 @@ void SRigModuleAssetBrowser::RefreshView()
 	// allow to open the rigs directly on double click
 	AssetPickerConfig.OnAssetDoubleClicked = FOnAssetDoubleClicked::CreateSP(this, &SRigModuleAssetBrowser::OnAssetDoubleClicked);
 
+	TSharedRef<FFrontendFilterCategory>	ControlRigFilterCategory = MakeShared<FFrontendFilterCategory>(LOCTEXT("ControlRigFilterCategoryName", "Control Rig Tags"), LOCTEXT("ControlRigFilterCategoryToolTip", "Filter ControlRigs by variant tags specified in ControlRig Blueprint class settings"));
+	const URigVMProjectSettings* Settings = GetDefault<URigVMProjectSettings>(URigVMProjectSettings::StaticClass());
+	TArray<FRigVMTag> AvailableTags = Settings->VariantTags;
+
+	TArray<TSharedRef<FRigVMFilterTag>> Filters;
+	for (const FRigVMTag& CurTag : AvailableTags)
+	{
+		if (CurTag.bShowInUserInterface)
+		{
+			Filters.Add(MakeShared<FRigVMFilterTag>(ControlRigFilterCategory, CurTag));
+			AssetPickerConfig.ExtraFrontendFilters.Add(Filters.Last());
+		}
+	}
+
 	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 	AssetBrowserBox->SetContent(ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig));
+
+	for (TSharedRef<FRigVMFilterTag> Filter : Filters)
+	{
+		Filter->SetActive(Filter->ShouldBeMarkedAsInvalid());
+	}
 }
 
 TSharedPtr<SWidget> SRigModuleAssetBrowser::OnGetAssetContextMenu(const TArray<FAssetData>& SelectedAssets) const
@@ -134,23 +157,6 @@ bool SRigModuleAssetBrowser::OnShouldFilterAsset(const struct FAssetData& AssetD
 	if(ControlRigType != EControlRigType::RigModule)
 	{
 		return true;
-	}
-
-	static const FName AssetVariantPropertyName = GET_MEMBER_NAME_CHECKED(URigVMBlueprint, AssetVariant);
-	const FProperty* AssetVariantProperty = CastField<FProperty>(URigVMBlueprint::StaticClass()->FindPropertyByName(AssetVariantPropertyName));
-	const FString VariantStr = AssetData.GetTagValueRef<FString>(AssetVariantPropertyName);
-	if(!VariantStr.IsEmpty())
-	{
-		FRigVMVariant AssetVariant;
-		AssetVariantProperty->ImportText_Direct(*VariantStr, &AssetVariant, nullptr, EPropertyPortFlags::PPF_None);
-
-		for(const FRigVMTag& VariantTag : AssetVariant.Tags)
-		{
-			if(VariantTag.bMarksSubjectAsInvalid)
-			{
-				return true;
-			}
-		}
 	}
 
 	return false;
