@@ -33,7 +33,8 @@ public:
 
 	//~ Begin UDMMaterialValue
 	virtual bool AllowEditValue() const { return false; }
-	DYNAMICMATERIALMEDIASTREAMBRIDGE_API  virtual UDMMaterialValueDynamic* ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic) override;
+	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual void ResetDefaultValue() override;
+	DYNAMICMATERIALMEDIASTREAMBRIDGE_API virtual UDMMaterialValueDynamic* ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic) override;
 	//~ End UDMMaterialValue
 
 	//~ Begin UDMMaterialComponent
@@ -49,7 +50,7 @@ public:
 #endif
 
 protected:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Designer|Media Stream",
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Material Designer|Media Stream", 
 		meta = (AllowPrivateAccess = "true", NotKeyframeable))
 	TObjectPtr<UMediaStream> MediaStream;
 

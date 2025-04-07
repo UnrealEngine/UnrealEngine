@@ -194,19 +194,37 @@ TArray<FDMPropertyHandle> SDMMaterialComponentEditor::GetPropertyRows()
 
 	for (const FDMPropertyHandle& PropertyRow : PropertyRows)
 	{
+		TArray<UObject*> Outers;
+
 		if (PropertyRow.PreviewHandle.PropertyHandle.IsValid())
 		{
-			TArray<UObject*> Outers;
 			PropertyRow.PreviewHandle.PropertyHandle->GetOuterObjects(Outers);
-
-			for (UObject* Outer : Outers)
+		}
+		else if (PropertyRow.PreviewHandle.PropertyRowGenerator.IsValid())
+		{
+			for (const TWeakObjectPtr<UObject>& WeakObject : PropertyRow.PreviewHandle.PropertyRowGenerator->GetSelectedObjects())
 			{
-				if (UDMMaterialComponent* Component = Cast<UDMMaterialComponent>(Outer))
+				if (UObject* Object = WeakObject.Get())
 				{
-					if (!Component->GetOnUpdate().IsBoundToObject(this))
-					{
-						Component->GetOnUpdate().AddSP(this, &SDMMaterialComponentEditor::OnComponentUpdated);
-					}
+					Outers.Add(Object);
+				}
+			}
+		}
+
+		for (UObject* Outer : Outers)
+		{
+			UDMMaterialComponent* Component = Cast<UDMMaterialComponent>(Outer);
+
+			if (!Component)
+			{
+				Component = Outer->GetTypedOuter<UDMMaterialComponent>();
+			}
+
+			if (Component)
+			{
+				if (!Component->GetOnUpdate().IsBoundToObject(this))
+				{
+					Component->GetOnUpdate().AddSP(this, &SDMMaterialComponentEditor::OnComponentUpdated);
 				}
 			}
 		}

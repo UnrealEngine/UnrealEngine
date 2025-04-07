@@ -72,6 +72,11 @@ bool FMediaStreamEditorSequencerLibrary::CanAddTrack(UMediaStream* InMediaStream
 		return false;
 	}
 
+	if (InMediaStream->IsIn(GetTransientPackage()))
+	{
+		return false;
+	}
+
 	UObject* MediaObject = InMediaStream->GetSource().Object;
 
 	// Can't add a proxy stream to a track.

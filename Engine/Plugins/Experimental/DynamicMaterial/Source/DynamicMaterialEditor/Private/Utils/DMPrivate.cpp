@@ -139,36 +139,6 @@ namespace UE::DynamicMaterialEditor::Private
 
 		return GetMaterialPropertyLongDisplayName(InMaterialProperty);
 	}
-
-	UObject* FindSubobject(UObject* InOuter, FStringView InPath)
-	{
-		if (InPath.IsEmpty())
-		{
-			return InOuter;
-		}
-
-		int32 Index = INDEX_NONE;
-		InPath.FindChar(TEXT('.'), Index);
-
-		if (Index >= 0)
-		{
-			const FStringView FirstPath = InPath.Left(Index);
-			InPath.RightChopInline(Index + 1);
-
-			if (!FirstPath.IsEmpty())
-			{
-				const FString PathSection(FirstPath);
-
-				if (UObject* Subobject = StaticFindObjectFast(UObject::StaticClass(), InOuter, *PathSection))
-				{
-					return FindSubobject(Subobject, InPath);
-				}
-			}
-		}
-
-		const FString Path(InPath);
-		return StaticFindObjectFast(UObject::StaticClass(), InOuter, *Path);
-	}
 }
 
 FDMMaterialLayerReference::FDMMaterialLayerReference()

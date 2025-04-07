@@ -57,6 +57,14 @@ public:
 	MEDIASTREAM_API TScriptInterface<IMediaStreamPlayer> GetPlayer() const;
 
 	/**
+	 * Creates a player if it doesn't exist.
+	 * @param  bInForceRecreatePlayer Will remove and recreate the player.
+	 * @return True if a valid player exists.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media Stream")
+	MEDIASTREAM_API bool EnsurePlayer(bool bInForceRecreatePlayer = false);
+
+	/**
 	 * Called when the Media Stream Player changes.
 	 */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSourceChanged, UMediaStream*, InMediaStream);

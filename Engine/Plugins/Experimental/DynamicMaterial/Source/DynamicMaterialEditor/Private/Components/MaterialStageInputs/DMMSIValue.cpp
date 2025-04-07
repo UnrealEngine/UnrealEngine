@@ -558,8 +558,12 @@ void UDMMaterialStageInputValue::ApplyDefaultLayerSettings()
 			if (UTexture* Texture = DefaultSlotValue.Texture.LoadSynchronous())
 			{
 				UDMMaterialValueTexture* TextureValue = Cast<UDMMaterialValueTexture>(Value);
-				TextureValue->SetDefaultValue(Texture);
-				TextureValue->ApplyDefaultValue();
+
+				if (TextureValue->GetClass() == UDMMaterialValueTexture::StaticClass() || !TextureValue->GetDefaultValue())
+				{
+					TextureValue->SetDefaultValue(Texture);
+					TextureValue->ApplyDefaultValue();
+				}
 			}
 			break;
 		}

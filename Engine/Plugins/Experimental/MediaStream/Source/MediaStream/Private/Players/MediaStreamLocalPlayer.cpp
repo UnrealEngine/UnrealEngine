@@ -82,7 +82,7 @@ void UMediaStreamLocalPlayer::PostEditChangeProperty(FPropertyChangedEvent& InPr
 
 	static const FName PlayerConfigName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, PlayerConfig);
 	static const FName TextureConfigName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, TextureConfig);
-	static const FName RequestedSeekTimeName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, RequestedSeekTime);
+	static const FName RequestedSeekTimeName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, RequestedSeekFrame);
 	static const FName PlaybackStateName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, PlaybackState);
 	static const FName PlaylistIndexName = GET_MEMBER_NAME_CHECKED(UMediaStreamLocalPlayer, PlaylistIndex);
 
@@ -98,7 +98,7 @@ void UMediaStreamLocalPlayer::PostEditChangeProperty(FPropertyChangedEvent& InPr
 	}
 	else if (PropertyName == RequestedSeekTimeName)
 	{
-		ApplyRequestedSeekTime();
+		ApplyRequestedSeekFrame();
 	}
 	else if (PropertyName == PlaybackStateName)
 	{
@@ -255,26 +255,67 @@ void UMediaStreamLocalPlayer::ApplyPlayerConfig()
 
 float UMediaStreamLocalPlayer::GetRequestedSeekTime() const
 {
-	return RequestedSeekTime;
+	if (!IsValid(Player))
+	{
+		return 0.f;
+	}
+
+	float FrameRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+	if (FMath::IsNearlyZero(FrameRate))
+	{
+		return 0.f;
+	}
+
+	return static_cast<float>(RequestedSeekFrame) / FrameRate;
 }
 
 bool UMediaStreamLocalPlayer::SetRequestedSeekTime(float InTime)
 {
-	RequestedSeekTime = InTime;
+	if (!IsValid(Player))
+	{
+		return false;
+	}
 
-	return ApplyRequestedSeekTime();
+	float FrameRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+	if (FMath::IsNearlyZero(FrameRate))
+	{
+		return false;
+	}
+
+	RequestedSeekFrame = FMath::FloorToInt(InTime * FrameRate);
+
+	return ApplyRequestedSeekFrame();
 }
 
-bool UMediaStreamLocalPlayer::ApplyRequestedSeekTime()
+int32 UMediaStreamLocalPlayer::GetRequestedSeekFrame() const
+{
+	return RequestedSeekFrame;;
+}
+
+bool UMediaStreamLocalPlayer::SetRequestedSeekFrame(int32 InFrame)
+{
+	RequestedSeekFrame = InFrame;
+
+	return ApplyRequestedSeekFrame();
+}
+
+bool UMediaStreamLocalPlayer::ApplyRequestedSeekFrame()
 {
 	bool bSuccess = false;
 
-	if (RequestedSeekTime >= 0 && IsValid(Player) && Player->SupportsSeeking())
+	if (RequestedSeekFrame >= 0 && IsValid(Player) && Player->SupportsSeeking())
 	{
-		bSuccess = Player->Seek(RequestedSeekTime);
+		const float FrameRate = Player->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+		if (FrameRate > 0.f)
+		{
+			bSuccess = Player->Seek(static_cast<float>(RequestedSeekFrame) / FrameRate);
+		}
 	}
 
-	RequestedSeekTime = -1.f;
+	RequestedSeekFrame = INDEX_NONE;
 	return bSuccess;
 }
 

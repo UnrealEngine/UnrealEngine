@@ -2,15 +2,21 @@
 
 #include "DetailsPanel/Widgets/SDMMaterialListExtensionWidget.h"
 
+#include "AssetToolsModule.h"
 #include "Components/PrimitiveComponent.h"
 #include "DMObjectMaterialProperty.h"
 #include "DMWorldSubsystem.h"
 #include "DynamicMaterialEditorStyle.h"
 #include "Editor.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IAssetTools.h"
 #include "IDynamicMaterialEditorModule.h"
 #include "Material/DynamicMaterialInstance.h"
 #include "MaterialList.h"
+#include "Materials/Material.h"
+#include "Model/DynamicMaterialModelBase.h"
+#include "Modules/ModuleManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -209,6 +215,26 @@ FReply SDMMaterialListExtensionWidget::OpenMaterialDesignerTab()
 	const TSharedPtr<FMaterialItemView> MaterialItemView = MaterialItemViewWeak.Pin();
 	if (!ensure(MaterialItemView.IsValid()))
 	{
+		return FReply::Handled();
+	}
+
+	if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+	{
+		UDynamicMaterialInstance* MaterialInstance = Cast<UDynamicMaterialInstance>(CurrentComponent->GetMaterial(MaterialItemView->GetMaterialListItem().SlotIndex));
+		if (!MaterialInstance)
+		{
+			return FReply::Handled();
+		}
+
+		UDynamicMaterialModelBase* MaterialModel = MaterialInstance->GetMaterialModelBase();
+		if (!MaterialModel)
+		{
+			return FReply::Handled();
+		}
+
+		IAssetTools& AssetTools = FAssetToolsModule::GetModule().Get();
+		AssetTools.OpenEditorForAssets({MaterialModel->GetGeneratedMaterial()});
+
 		return FReply::Handled();
 	}
 

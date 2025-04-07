@@ -53,4 +53,12 @@ public:
 	 * objects, rather than recreating them. Additions and removals are also propagated.
 	 */
 	DYNAMICMATERIALEDITOR_API static void MirrorMaterialModel(UDynamicMaterialModelBase* InSource, UDynamicMaterialModelBase*& InTarget);
+
+	DYNAMICMATERIALEDITOR_API static UObject* FindSubobject(UObject* InOuter, FStringView InPath);
+
+	template<typename InClassName>
+	static InClassName* FindSubobject(UObject* InOuter, FStringView InPath)
+	{
+		return Cast<InClassName>(FindSubobject(InOuter, InPath));
+	}
 };

@@ -41,6 +41,8 @@ public:
 	virtual bool SetPlaylistIndex(int32 InIndex) override;
 	virtual float GetRequestedSeekTime() const override;
 	virtual bool SetRequestedSeekTime(float InTime) override;
+	virtual int32 GetRequestedSeekFrame() const override;
+	virtual bool SetRequestedSeekFrame(int32 InFrame) override;
 	virtual EMediaStreamPlaybackState GetPlaybackState() const override;
 	virtual bool SetPlaybackState(EMediaStreamPlaybackState InState) override;
 	virtual int32 GetPlaylistIndex() const override;

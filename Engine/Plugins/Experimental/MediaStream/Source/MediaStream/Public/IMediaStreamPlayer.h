@@ -130,6 +130,20 @@ public:
 	virtual bool SetRequestedSeekTime(float InTime) = 0;
 
 	/**
+	 * @return The frame offset in the media that has been requested.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media Stream|Player")
+	virtual int32 GetRequestedSeekFrame() const = 0;
+
+	/**
+	 * Sets the frame in the currently playing player, if possible.
+	 * @param InFrame The frame offset in the media to request.
+	 * @return True on success. False on failure or invalid player.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media Stream|Player")
+	virtual bool SetRequestedSeekFrame(int32 InFrame) = 0;
+
+	/**
 	 * @return Gets the media player playback state.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media Stream|Player")

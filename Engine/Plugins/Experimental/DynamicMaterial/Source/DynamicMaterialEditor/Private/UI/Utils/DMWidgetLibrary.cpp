@@ -8,6 +8,7 @@
 #include "Model/DynamicMaterialModelBase.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Utils/DMMaterialModelFunctionLibrary.h"
 #include "Utils/DMPrivate.h"
 
 IDMWidgetLibrary& IDMWidgetLibrary::Get()
@@ -209,7 +210,7 @@ FDMPropertyHandle FDMWidgetLibrary::CreatePropertyHandle(const FDMPropertyHandle
 		else if (InParams.Object->IsIn(InParams.PreviewMaterialModelBase))
 		{
 			const FString RelativePath = InParams.Object->GetPathName(InParams.PreviewMaterialModelBase);
-			OriginalObject = UE::DynamicMaterialEditor::Private::FindSubobject(InParams.OriginalMaterialModelBase, RelativePath);
+			OriginalObject = UDMMaterialModelFunctionLibrary::FindSubobject(InParams.OriginalMaterialModelBase, RelativePath);
 		}
 
 		if (OriginalObject)

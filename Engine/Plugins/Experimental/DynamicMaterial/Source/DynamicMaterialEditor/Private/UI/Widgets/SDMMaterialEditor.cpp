@@ -324,7 +324,7 @@ UDMMaterialComponent* SDMMaterialEditor::GetOriginalComponent(UDMMaterialCompone
 
 	const FString RelativePath = InPreviewComponent->GetPathName(PreviewMaterialModelBase);
 
-	return UE::DynamicMaterialEditor::Private::FindSubobject<UDMMaterialComponent>(OriginalMaterialModelBase, *RelativePath);
+	return UDMMaterialModelFunctionLibrary::FindSubobject<UDMMaterialComponent>(OriginalMaterialModelBase, *RelativePath);
 }
 
 EDMMaterialEditorMode SDMMaterialEditor::GetEditMode() const

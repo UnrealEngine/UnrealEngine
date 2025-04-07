@@ -39,14 +39,6 @@ namespace UE::DynamicMaterialEditor::Private
 	FText GetMaterialPropertyLongDisplayName(EDMMaterialPropertyType InMaterialProperty);
 
 	FText GetMaterialPropertyShortDisplayName(EDMMaterialPropertyType InMaterialProperty);
-
-	UObject* FindSubobject(UObject* InOuter, FStringView InPath);
-
-	template<typename InClassName>
-	InClassName* FindSubobject(UObject* InOuter, FStringView InPath)
-	{
-		return Cast<InClassName>(FindSubobject(InOuter, InPath));
-	}
 }
 
 struct FDMMaterialLayerReference

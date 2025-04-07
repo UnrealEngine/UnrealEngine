@@ -20,12 +20,18 @@ class UMediaStreamLocalPlayer : public UObject, public IMediaStreamPlayer
 
 public:
 	UMediaStreamLocalPlayer() = default;
-	virtual ~UMediaStreamLocalPlayer() override;	
+	virtual ~UMediaStreamLocalPlayer() override;
 
 	UFUNCTION(BlueprintCallable, DisplayName = "Set Requested Seek Time", Category = "Media Stream|Player")
 	void BP_SetRequestedSeekTime(float InSeekTime)
 	{
 		SetRequestedSeekTime(InSeekTime);
+	}
+
+	UFUNCTION(BlueprintCallable, DisplayName = "Set Requested Seek Frame", Category = "Media Stream|Player")
+	void BP_SetRequestedSeekFrame(int32 InSeekFrame)
+	{
+		SetRequestedSeekFrame(InSeekFrame);
 	}
 
 	UFUNCTION(BlueprintCallable, DisplayName = "Set Playback State", Category = "Media Stream|Player")
@@ -59,6 +65,8 @@ public:
 	virtual bool SetPlaylistIndex(int32 InIndex) override;
 	virtual float GetRequestedSeekTime() const override;
 	virtual bool SetRequestedSeekTime(float InTime) override;
+	virtual int32 GetRequestedSeekFrame() const override;
+	virtual bool SetRequestedSeekFrame(int32 InFrame) override;
 	virtual EMediaStreamPlaybackState GetPlaybackState() const override;
 	virtual bool SetPlaybackState(EMediaStreamPlaybackState InState) override;
 	virtual int32 GetPlaylistIndex() const override;
@@ -103,10 +111,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media Stream|Player", meta = (AllowPrivateAccess = true))
 	FMediaStreamPlayerConfig PlayerConfig;
 
-	/** Attempts to seek to this time. Any value below 0 is ignored. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetRequestedSeekTime, Getter, BlueprintSetter = BP_SetRequestedSeekTime,
+	/** Attempts to seek to this frame. Any value below 0 is ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetRequestedSeekFrame, Getter, BlueprintSetter = BP_SetRequestedSeekFrame,
 		Category = "Media Stream|Player", Interp, meta = (AllowPrivateAccess = true))
-	float RequestedSeekTime = -1.f;
+	int32 RequestedSeekFrame = INDEX_NONE;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetPlaybackState, Getter, BlueprintSetter = BP_SetPlaybackState,
 		Category = "Media Stream|Player", Interp, meta = (AllowPrivateAccess = true))
@@ -115,7 +123,7 @@ protected:
 	/** The index playing in the playlist. -1 to ignore. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Setter = BP_SetPlaylistIndex, Getter, BlueprintSetter = BP_SetPlaylistIndex,
 		Category = "Media Stream|Player", Interp, meta = (AllowPrivateAccess = true))
-	int32 PlaylistIndex = -1;
+	int32 PlaylistIndex = INDEX_NONE;
 
 	FMediaStreamTextureConfig TextureConfig_PreUndo;
 	FMediaStreamPlayerConfig PlayerConfig_PreUndo;
@@ -163,7 +171,7 @@ protected:
 	 * Attempts to set the seek time on the currently active Media Player.
 	 * @return True if successful.
 	 */
-	bool ApplyRequestedSeekTime();
+	bool ApplyRequestedSeekFrame();
 
 	/**
 	 * Will either set the current Rate from the player config or 0 for paused.

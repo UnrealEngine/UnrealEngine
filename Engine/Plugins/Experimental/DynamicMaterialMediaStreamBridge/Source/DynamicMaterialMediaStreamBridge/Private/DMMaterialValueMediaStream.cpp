@@ -3,10 +3,23 @@
 #include "DMMaterialValueMediaStream.h"
 
 #include "DMMaterialValueMediaStreamDynamic.h"
+#include "Engine/Texture2D.h"
 #include "IMediaStreamPlayer.h"
 #include "MediaStream.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "DMMaterialValueMediaStream"
+
+namespace UE::DynamicMaterialMediaStreamBridge::Private
+{
+	constexpr const TCHAR* DefaultTexturePath = TEXT("/Script/Engine.Texture2D'/Engine/EditorResources/SceneManager.SceneManager'");
+
+	UTexture2D* GetDefaultTexture()
+	{
+		return LoadObject<UTexture2D>(GetTransientPackage(), DefaultTexturePath);
+	}
+}
 
 UDMMaterialValueMediaStream::UDMMaterialValueMediaStream()
 {
@@ -114,6 +127,11 @@ bool UDMMaterialValueMediaStream::JsonDeserialize(const TSharedPtr<FJsonValue>& 
 	return bSuccess;
 }
 
+void UDMMaterialValueMediaStream::ResetDefaultValue()
+{
+	DefaultValue = UE::DynamicMaterialMediaStreamBridge::Private::GetDefaultTexture();
+}
+
 UDMMaterialValueDynamic* UDMMaterialValueMediaStream::ToDynamic(UDynamicMaterialModelDynamic* InMaterialModelDynamic)
 {
 	UDMMaterialValueMediaStreamDynamic* ValueDynamic = UDMMaterialValueDynamic::CreateValueDynamic<UDMMaterialValueMediaStreamDynamic>(InMaterialModelDynamic, this);
@@ -145,6 +163,11 @@ void UDMMaterialValueMediaStream::PostEditorDuplicate(UDynamicMaterialModel* InM
 {
 	Super::PostEditorDuplicate(InMaterialModel, InParent);
 
+	if (IsValid(MediaStream))
+	{
+		MediaStream->EnsurePlayer();
+	}
+
 	UpdatePlayer();
 }
 
@@ -174,6 +197,12 @@ void UDMMaterialValueMediaStream::UpdateTextureFromMediaStream()
 		}
 	}
 
+	if ((!MediaTexture && IsDefaultValue()) || (MediaTexture == GetValue()))
+	{
+		return;
+	}
+
+	Update(this, EDMUpdateType::RefreshDetailView);
 	SetValue(MediaTexture);
 }
 

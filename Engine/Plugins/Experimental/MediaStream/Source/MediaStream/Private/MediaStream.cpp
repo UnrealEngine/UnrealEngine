@@ -50,6 +50,33 @@ TScriptInterface<IMediaStreamPlayer> UMediaStream::GetPlayer() const
 	return PlayerObject;
 }
 
+bool UMediaStream::EnsurePlayer(bool bInForceRecreatePlayer)
+{
+	if (bInForceRecreatePlayer)
+	{
+		FMediaStreamSource SourceTemp = Source;
+		Source = FMediaStreamSource();
+		
+		if (IsValid(PlayerObject))
+		{
+			if (IMediaStreamPlayer* Player = Cast<IMediaStreamPlayer>(PlayerObject))
+			{
+				Player->Deinitialize();
+				Player->OnSourceChanged(Source);
+				PlayerObject = nullptr;
+			}
+		}
+
+		SetSource(SourceTemp);
+	}
+	else if (!PlayerObject && UMediaStreamSourceBlueprintLibrary::IsValidMediaSource(Source))
+	{
+		ApplySource();
+	}
+
+	return !!PlayerObject;
+}
+
 UMediaStream::FOnSourceChanged& UMediaStream::GetOnSourceChanged()
 {
 	return OnSourceChanged;
@@ -219,7 +246,6 @@ bool UMediaStream::ApplySource()
 			{
 				Player->Deinitialize();
 				Player->OnSourceChanged(Source);
-
 			}
 		}
 

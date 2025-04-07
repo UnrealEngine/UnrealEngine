@@ -249,6 +249,35 @@ bool UMediaStreamProxyPlayer::SetRequestedSeekTime(float InTime)
 	return false;
 }
 
+int32 UMediaStreamProxyPlayer::GetRequestedSeekFrame() const
+{
+	if (UMediaStream* MediaStream = GetSourceStream())
+	{
+		if (TScriptInterface<IMediaStreamPlayer> MediaStreamPlayer = MediaStream->GetPlayer())
+		{
+			return MediaStreamPlayer->GetRequestedSeekFrame();
+		}
+	}
+
+	return 0;
+}
+
+bool UMediaStreamProxyPlayer::SetRequestedSeekFrame(int32 InFrame)
+{
+	if (!bReadOnly)
+	{
+		if (UMediaStream* MediaStream = GetSourceStream())
+		{
+			if (TScriptInterface<IMediaStreamPlayer> MediaStreamPlayer = MediaStream->GetPlayer())
+			{
+				return MediaStreamPlayer->SetRequestedSeekFrame(InFrame);
+			}
+		}
+	}
+
+	return false;
+}
+
 EMediaStreamPlaybackState UMediaStreamProxyPlayer::GetPlaybackState() const
 {
 	if (UMediaStream* MediaStream = GetSourceStream())
