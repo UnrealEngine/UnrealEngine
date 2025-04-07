@@ -20,7 +20,7 @@
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
-static const FName NAME_AutoInstancingActor(TEXT("AutoInstancingActor"));
+static const FName NAME_AutoInstancedActor(TEXT("AutoInstancedActor"));
 
 UWorldPartitionRuntimeCellTransformerISM::UWorldPartitionRuntimeCellTransformerISM(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -38,7 +38,7 @@ UWorldPartitionRuntimeCellTransformerISM::UWorldPartitionRuntimeCellTransformerI
 		{
 			if (AActor* Actor = InPrimitiveComponent ? InPrimitiveComponent->GetOwner() : nullptr)
 			{
-				if (Actor->GetFName() == NAME_AutoInstancingActor)
+				if (Actor->IsA<AWorldPartitionAutoInstancedActor>())
 				{
 					return FLinearColor::MakeRandomSeededColor(GetTypeHash(InPrimitiveComponent->GetFName()));
 				}
@@ -111,7 +111,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 
 	if (NumInstancedComponents)
 	{
-		AActor* PackedActor = NewObject<AActor>(InLevel, NAME_AutoInstancingActor);
+		AActor* PackedActor = NewObject<AWorldPartitionAutoInstancedActor>(InLevel, NAME_AutoInstancedActor);
 
 		for (auto& [ISMComponentDescriptor, ActorComponentBatcherDescriptor] : ISMComponentBatchers)
 		{
@@ -211,5 +211,9 @@ bool UWorldPartitionRuntimeCellTransformerISM::CanRemoveActor(AActor* InActor) c
 	return false;
 }
 #endif
+
+AWorldPartitionAutoInstancedActor::AWorldPartitionAutoInstancedActor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{}
 
 #undef LOCTEXT_NAMESPACE

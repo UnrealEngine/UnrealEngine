@@ -3,6 +3,7 @@
 
 #include "WorldPartition/WorldPartitionRuntimeCellTransformer.h"
 #include "Templates/SubclassOf.h"
+#include "GameFramework/Actor.h"
 
 #include "WorldPartitionRuntimeCellTransformerISM.generated.h"
 
@@ -34,4 +35,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = ISM)
 	uint32 MinNumInstances;
 #endif
+};
+
+/** Actor class used by UWorldPartitionRuntimeCellTransformerISM to save transformed result */
+UCLASS(NotPlaceable, NotBlueprintable, NotBlueprintType, MinimalAPI)
+class AWorldPartitionAutoInstancedActor : public AActor
+{
+	GENERATED_UCLASS_BODY()
 };
