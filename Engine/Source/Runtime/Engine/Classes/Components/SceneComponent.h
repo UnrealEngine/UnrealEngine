@@ -1600,6 +1600,14 @@ public:
 	ENGINE_API void SetVisibleFlag(const bool bInVisible);
 	
 	//~ End Methods for Replicated Members.
+
+	/** 
+	 * Return the Mobility of this component.
+	 */
+	EComponentMobility::Type GetMobility() const
+	{
+		return Mobility;
+	}
 };
 
 /** 

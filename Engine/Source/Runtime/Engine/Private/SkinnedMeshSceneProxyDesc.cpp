@@ -16,6 +16,8 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "SceneInterface.h"
 #include "GPUSkinCache.h"
+#include "ContentStreaming.h"
+#include "SkinnedMeshComponentHelper.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Animation/DebugSkelMeshComponent.h"
@@ -47,7 +49,10 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 #if WITH_EDITORONLY_DATA
 	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
 #endif
-	MaterialRelevance = InComponent->GetMaterialRelevance(InComponent->GetScene()->GetFeatureLevel());
+	if (GetScene())
+	{
+		MaterialRelevance = InComponent->GetMaterialRelevance(GetScene()->GetFeatureLevel());
+	}
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
 	OverlayMaterialMaxDrawDistance = InComponent->OverlayMaterialMaxDrawDistance;
@@ -146,16 +151,7 @@ UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetOverlayMaterial() const
 
 UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex) const
 {
-	if(OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-	{
-		return OverrideMaterials[MaterialIndex];
-	}
-	else if (GetSkinnedAsset() && GetSkinnedAsset()->GetMaterials().IsValidIndex(MaterialIndex) && GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface)
-	{
-		return GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface;
-	}
-
-	return nullptr;
+	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 }
 
 void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials /* = false */) const
@@ -208,17 +204,12 @@ extern bool ShouldRenderNaniteSkinnedMeshes();
 
 bool FSkinnedMeshSceneProxyDesc::HasValidNaniteData() const
 {
-	const Nanite::FResources* NaniteResources = (GetSkinnedAsset() && GetSkinnedAsset()->GetResourceForRendering()) ?
-		GetSkinnedAsset()->GetResourceForRendering()->NaniteResourcesPtr.Get() : nullptr;
-	return NaniteResources != nullptr ? NaniteResources->PageStreamingStates.Num() > 0 : false;
+	return FSkinnedMeshComponentHelper::HasValidNaniteData(*this);
 }
 
 bool FSkinnedMeshSceneProxyDesc::ShouldNaniteSkin() const
 {
-	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-	const bool bIsFirstPersonRelevant = bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation;
-	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData() && !bIsFirstPersonRelevant;
+	return FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
 }
 
 FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc)
@@ -466,6 +457,11 @@ FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkin
 }
 
 FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData() { }
+
+bool FSkinnedMeshSceneProxyDynamicData::IsValidExternalMorphSetLODIndex(uint32 InLODIndex) const
+{
+	return ExternalMorphSets.IsValidIndex(InLODIndex);
+}
 
 const FExternalMorphSets& FSkinnedMeshSceneProxyDynamicData::GetExternalMorphSets(uint32 InLODIndex) const
 {

@@ -6,6 +6,8 @@
 #include "FastGeoElementType.h"
 #include "FastGeoStaticMeshComponent.h"
 #include "FastGeoInstancedStaticMeshComponent.h"
+#include "FastGeoSkinnedMeshComponent.h"
+#include "FastGeoInstancedSkinnedMeshComponent.h"
 
 class ULevel;
 class UFastGeoContainer;
@@ -82,8 +84,11 @@ protected:
 	// Persistent Data
 	FString Name;
 	int32 ComponentClusterIndex;
+
 	TArray<FFastGeoStaticMeshComponent> StaticMeshComponents;
 	TArray<FFastGeoInstancedStaticMeshComponent> InstancedStaticMeshComponents;
+	TArray<FFastGeoSkinnedMeshComponent> SkinnedMeshComponents;
+	TArray<FFastGeoInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponents;
 
 	template <typename ThisType, typename TComponent, typename TFunc>
 	static void ForEachComponent(ThisType* Self, TFunc&& InFunc)
@@ -105,13 +110,15 @@ protected:
 				for (auto& Component : InArray)
 				{
 					checkSlow(Component.template IsA<TComponent>());
-					Forward<TFunc>(InFunc)(*StaticCast<TComponent*>(&Component));
+					Forward<TFunc>(InFunc)(*(TComponent*)(&Component));
 				}
 			}
 		};
 		
 		ForEachArray(Self->StaticMeshComponents);
 		ForEachArray(Self->InstancedStaticMeshComponents);
+		ForEachArray(Self->SkinnedMeshComponents);
+		ForEachArray(Self->InstancedSkinnedMeshComponents);
 	}
 
 	template <typename ThisType, typename TComponent, typename TFunc>
@@ -137,7 +144,7 @@ protected:
 				for (auto& Component : InArray)
 				{
 					checkSlow(Component.template IsA<TComponent>());
-					if (!Forward<TFunc>(InFunc)(*StaticCast<TComponent*>(&Component)))
+					if (!Forward<TFunc>(InFunc)(*(TComponent*)(&Component)))
 					{
 						return false;
 					}
@@ -148,7 +155,9 @@ protected:
 		};
 		
 		return ForEachArray(Self->StaticMeshComponents) &&
-			   ForEachArray(Self->InstancedStaticMeshComponents);
+			   ForEachArray(Self->InstancedStaticMeshComponents) &&
+			   ForEachArray(Self->SkinnedMeshComponents) &&
+			   ForEachArray(Self->InstancedSkinnedMeshComponents);
 	}
 
 private:

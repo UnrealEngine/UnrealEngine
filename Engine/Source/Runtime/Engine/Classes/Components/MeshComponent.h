@@ -221,6 +221,15 @@ public:
 		FMaterialParameterCache* ParameterCache = MaterialParameterCache.Find(ParameterName);
 		return (ParameterCache ? ParameterCache->ScalarParameterDefaultValue : 0.f);
 	}
+
+	/** Retrieve the material slots overly materials assigned to this component */
+	ENGINE_API const TArray<TObjectPtr<UMaterialInterface>>& GetComponentMaterialSlotsOverlayMaterial() const;
+
+	/**
+	 * Get all default material slots overlay materials from the mesh.
+	 */
+	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
+
 protected:
 
 	//~ Begin UObject Interface.
@@ -233,17 +242,12 @@ protected:
 	/** Get the default overlay material max draw distance */
 	virtual float GetDefaultOverlayMaterialMaxDrawDistance() const { return 0.f; };
 
-	/**
-	 * Get all default material slots overlay materials from the mesh.
-	 */
-	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
-
 	/** Retrieves all the (scalar/vector-)parameters from within the used materials on the SkeletalMesh, and stores material index vs parameter names */
 	ENGINE_API void CacheMaterialParameterNameIndices();
 
 	/** Mark cache parameters map as dirty, cache will be rebuild once SetScalar/SetVector functions are called */
 	ENGINE_API void MarkCachedMaterialParameterNameIndicesDirty();
-	
+
 	/** Struct containing information about a given parameter name */
 	struct FMaterialParameterCache
 	{

@@ -31,6 +31,7 @@ enum class EPreviousBoneTransformUpdateMode;
 class FPrimitiveSceneProxy;
 class FColorVertexBuffer;
 class FSkinWeightVertexBuffer;
+class FSkeletalMeshObject;
 class FSkeletalMeshRenderData;
 class FSkeletalMeshLODRenderData;
 struct FSkelMeshRenderSection;
@@ -963,6 +964,9 @@ public:
 	/** Manually enable/disable animation evaluation rate limiting */
 	void EnableExternalEvaluationRateLimiting(bool bInEnable) { bExternalEvaluationRateLimited = bInEnable; }
 
+	/** Retrieve the mesh object currently assigned to this component */
+	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
+
 	/** 
 	 * Controls how dark the capsule indirect shadow can be.
 	 */
@@ -970,16 +974,16 @@ public:
 	float CapsuleIndirectShadowMinVisibility;
 
 	/** Object responsible for sending bone transforms, morph target state etc. to render thread. */
-	class FSkeletalMeshObject*	MeshObject;
+	FSkeletalMeshObject*	MeshObject;
 
 	/** Supports user-defined FSkeletalMeshObjects */
-	class FSkeletalMeshObject* (*MeshObjectFactory)(void* UserData, USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	FSkeletalMeshObject* (*MeshObjectFactory)(void* UserData, USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 
 	/** Passed into MeshObjectFactory */
 	void* MeshObjectFactoryUserData;
 
 	/** Previous copy of MeshObject set during recreate of the render state */
-	class FSkeletalMeshObject* PreviousMeshObject;
+	FSkeletalMeshObject* PreviousMeshObject;
 
 	/** Gets the skeletal mesh resource used for rendering the component. */
 	ENGINE_API FSkeletalMeshRenderData* GetSkeletalMeshRenderData() const;
@@ -1325,6 +1329,9 @@ public:
 
 #endif // WITH_EDITOR
 
+	/** Returns true if skinned meshes are allowed to be rendered as Nanite when enabled on the mesh. */
+	static ENGINE_API bool ShouldRenderNaniteSkinnedMeshes();
+
 	/** Function returns whether Nanite should be used to render and skin this mesh. */
 	ENGINE_API virtual bool ShouldNaniteSkin();
 
@@ -1357,7 +1364,7 @@ public:
 	 * 
 	 * @param MeshObject - Mesh Object owned by this component
 	 */
-	virtual void PostInitMeshObject(class FSkeletalMeshObject*) {}
+	virtual void PostInitMeshObject(FSkeletalMeshObject*) {}
 
 	/**
 	* Simple, CPU evaluation of a vertex's skinned position (returned in component space)
@@ -2121,6 +2128,7 @@ public:
 	static ENGINE_API void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel, TWeakObjectPtr<UWorld> InWorld);
 #endif
 
+	friend class FSkinnedMeshComponentHelper;
 	friend class FRenderStateRecreator;
 	friend class FSkeletalMeshStreamOut;
 	friend struct UE::Anim::FSkinnedMeshComponentExtensions;

@@ -16,7 +16,8 @@
 #include "EngineLogs.h"
 
 class USkinnedMeshComponent;
-struct SkinnedMeshSceneProxyDesc;
+struct FSkinnedMeshSceneProxyDesc;
+struct FInstancedSkinnedMeshSceneProxyDesc;
 
 namespace Nanite
 {
@@ -87,16 +88,25 @@ namespace Nanite
 		FString GetMaterialMeshName<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object);
 
 		template<>
+		FString GetMaterialMeshName<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object);
+
+		template<>
 		bool IsMaterialSkeletalMesh<USkinnedMeshComponent>(const USkinnedMeshComponent& Object);
 
 		template<>
 		bool IsMaterialSkeletalMesh<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object);
 
 		template<>
+		bool IsMaterialSkeletalMesh<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object);
+
+		template<>
 		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<USkinnedMeshComponent>(const USkinnedMeshComponent& Object);
 
 		template<>
 		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object);
+
+		template<>
+		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object);
 	}
 
 	template<class T>
@@ -110,7 +120,7 @@ namespace Nanite
 #endif
 
 		// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-		const bool bIsFirstPersonRelevant = Component.IsStaticMeshFirstPersonRelevant();
+		const bool bIsFirstPersonRelevant = Component.IsFirstPersonRelevant();
 		if (bForceFallback || Component.IsDisallowNanite() || Component.IsForceDisableNanite() || bIsFirstPersonRelevant)
 		{
 			// Regardless of the static mesh asset supporting Nanite, this component does not want Nanite to be used

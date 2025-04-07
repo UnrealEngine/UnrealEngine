@@ -54,6 +54,7 @@
 #include "Animation/MeshDeformerGeometryReadback.h"
 #include "Misc/DataValidation.h"
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
+#include "SkinnedMeshComponentHelper.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
 #define LOCTEXT_NAMESPACE "SkinnedMeshComponent"
@@ -118,7 +119,7 @@ static TAutoConsoleVariable<int32> CVarSkinnedMeshSyncStreamingLODClamp(
 	TEXT("Whether to sync streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree."),
 	ECVF_Default);
 
-bool ShouldRenderNaniteSkinnedMeshes()
+bool USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes()
 {
 	return NaniteSkinnedMeshesSupported() && GSkinnedMeshRenderNanite != 0;
 }
@@ -1402,13 +1403,6 @@ void USkinnedMeshComponent::ClearMotionVector()
 {
 	if (MeshObject)
 	{
-		int32 UseLOD = GetPredictedLODLevel();
-		// Clamp to loaded streaming data if available
-		if (GetSkinnedAsset()->IsStreamable() && MeshObject)
-		{
-			UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
-		}
-
 		// if you have situation where you want to clear the bone velocity (that causes temporal AA or motion blur)
 		// use this function to clear it
 		BoneTransformUpdateMethodQueue.Add(EBoneTransformUpdateMethod::ClearMotionVector);
@@ -1424,13 +1418,6 @@ void USkinnedMeshComponent::ForceMotionVector()
 {
 	if (MeshObject)
 	{
-		int32 UseLOD = GetPredictedLODLevel();
-		// Clamp to loaded streaming data if available
-		if (GetSkinnedAsset()->IsStreamable() && MeshObject)
-		{
-			UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
-		}
-
 		BoneTransformUpdateMethodQueue.Add(EBoneTransformUpdateMethod::ForceMotionVector);
 		// Similar to FlipEditableSpaceBases(), update revision number before reaching dynamic update to make sure dependency between lead and follower components are preserved.
 		UpdateBoneTransformRevisionNumber();
@@ -1765,16 +1752,7 @@ void USkinnedMeshComponent::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) c
 
 UMaterialInterface* USkinnedMeshComponent::GetMaterial(int32 MaterialIndex) const
 {
-	if(OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-	{
-		return OverrideMaterials[MaterialIndex];
-	}
-	else if (GetSkinnedAsset() && !GetSkinnedAsset()->IsCompiling() && GetSkinnedAsset()->GetMaterials().IsValidIndex(MaterialIndex) && GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface)
-	{
-		return GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface;
-	}
-
-	return nullptr;
+	return FSkinnedMeshComponentHelper::GetMaterial(*this, MaterialIndex);
 }
 
 int32 USkinnedMeshComponent::GetMaterialIndex(FName MaterialSlotName) const
@@ -1816,10 +1794,7 @@ bool USkinnedMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) cons
 
 bool USkinnedMeshComponent::ShouldNaniteSkin()
 {
-	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
-	const bool bIsFirstPersonRelevant = FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None;
-	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData() && !bIsFirstPersonRelevant;
+	return FSkinnedMeshComponentHelper::ShouldNaniteSkin(*this);
 }
 
 bool USkinnedMeshComponent::ShouldCPUSkin() const
@@ -2808,18 +2783,7 @@ bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TUniquePtr<FMeshDeform
 
 FSkeletalMeshRenderData* USkinnedMeshComponent::GetSkeletalMeshRenderData() const
 {
-	if (MeshObject)
-	{
-		return &MeshObject->GetSkeletalMeshRenderData();
-	}
-	else if (GetSkinnedAsset())
-	{
-		return GetSkinnedAsset()->GetResourceForRendering();
-	}
-	else
-	{
-		return nullptr;
-	}
+	return FSkinnedMeshComponentHelper::GetSkeletalMeshRenderData(*this);
 }
 
 void USkinnedMeshComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const
@@ -3110,15 +3074,7 @@ float USkinnedMeshComponent::GetDefaultOverlayMaterialMaxDrawDistance() const
 
 void USkinnedMeshComponent::GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
 {
-	OutMaterialSlotOverlayMaterials.Reset();
-	if (GetSkinnedAsset())
-	{
-		const TArray<FSkeletalMaterial>& SkeletalMaterials = GetSkinnedAsset()->GetMaterials();
-		for (const FSkeletalMaterial& SkeletalMaterial : SkeletalMaterials)
-		{
-			OutMaterialSlotOverlayMaterials.Add(SkeletalMaterial.OverlayMaterialInterface);
-		}
-	}
+	FSkinnedMeshComponentHelper::GetDefaultMaterialSlotsOverlayMaterial(*this, OutMaterialSlotOverlayMaterials);
 }
 
 #if WITH_EDITOR
@@ -3867,40 +3823,7 @@ bool USkinnedMeshComponent::IsMaterialSectionShown(int32 MaterialID, int32 LODIn
 
 void USkinnedMeshComponent::GetUsedMaterials( TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials ) const
 {
-	if(GetSkinnedAsset())
-	{
-		// The max number of materials used is the max of the materials on the skeletal mesh and the materials on the mesh component
-		const int32 NumMaterials = FMath::Max(GetSkinnedAsset()->GetMaterials().Num(), OverrideMaterials.Num() );
-		for( int32 MatIdx = 0; MatIdx < NumMaterials; ++MatIdx )
-		{
-			// GetMaterial will determine the correct material to use for this index.  
-			UMaterialInterface* MaterialInterface = GetMaterial( MatIdx );
-			OutMaterials.Add( MaterialInterface );
-		}
-
-		TArray<TObjectPtr<UMaterialInterface>> AssetAndComponentMaterialSlotsOverlayMaterial;
-		GetMaterialSlotsOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial);
-		bool bUseGlobalMeshOverlayMaterial = false;
-		FMaterialOverlayHelper::AppendAllOverlayMaterial(AssetAndComponentMaterialSlotsOverlayMaterial, OutMaterials, bUseGlobalMeshOverlayMaterial);
-		if(bUseGlobalMeshOverlayMaterial)
-		{
-			UMaterialInterface* OverlayMaterialInterface = GetOverlayMaterial();
-			if (OverlayMaterialInterface != nullptr)
-			{
-				OutMaterials.Add(OverlayMaterialInterface);
-			}
-		}
-	}
-
-	if (bGetDebugMaterials)
-	{
-#if WITH_EDITOR
-		if (UPhysicsAsset* PhysicsAssetForDebug = GetPhysicsAsset())
-		{
-			PhysicsAssetForDebug->GetUsedMaterials(OutMaterials);
-		}
-#endif
-	}
+	FSkinnedMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
 
 FSkinWeightVertexBuffer* USkinnedMeshComponent::GetSkinWeightBuffer(int32 LODIndex) const
@@ -4283,13 +4206,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 int32 USkinnedMeshComponent::GetNumLODs() const
 {
-	int32 NumLODs = 0;
-	FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
-	if (RenderData)
-	{
-		NumLODs = RenderData->LODRenderData.Num();
-	}
-	return NumLODs;
+	return FSkinnedMeshComponentHelper::GetNumLODs(*this);
 }
 
 void USkinnedMeshComponent::SetMinLOD(int32 InNewMinLOD)
@@ -4305,25 +4222,12 @@ void USkinnedMeshComponent::OverrideMinLOD(int32 InNewMinLOD)
 
 int32 USkinnedMeshComponent::ComputeMinLOD() const
 {
-	const int32 AssetMinLOD = GetSkinnedAsset()->GetMinLodIdx();
-	// overriden MinLOD can't be higher than asset MinLOD
-	int32 MinLODIndex = bOverrideMinLod ? FMath::Max(MinLodModel, AssetMinLOD) : AssetMinLOD;
-	MinLODIndex = GetValidMinLOD(MinLODIndex);
-	return MinLODIndex;
+	return FSkinnedMeshComponentHelper::ComputeMinLOD(*this);
 }
 
 int32 USkinnedMeshComponent::GetValidMinLOD(const int32 InMinLODIndex) const
 {
-	// Iterate the render data to validate that our min LOD has data that can be used.
-	const int32 MaxLODIndex = GetNumLODs() - 1;
-	const FSkeletalMeshRenderData* RenderData = GetSkeletalMeshRenderData();
-	const int32 FirstValidLODIndex = RenderData != nullptr ? RenderData->GetFirstValidLODIdx(InMinLODIndex) : INDEX_NONE;
-
-	// Return the first LOD that has render data that can be used.
-	/** NOTE: We're logging if the index is not valid in the render data but we still want to return a valid value from 0 to max. 
-	  * Render data could be invalid if we're still loading/streaming in the asset.
-	  */
-	return FMath::Clamp<int32>(FirstValidLODIndex, 0, MaxLODIndex);
+	return FSkinnedMeshComponentHelper::GetValidMinLOD(*this, InMinLODIndex);
 }
 
 #if WITH_EDITOR
@@ -4746,18 +4650,12 @@ void USkinnedMeshComponent::GetCPUSkinnedCachedFinalVertices(TArray<FFinalSkinVe
 
 const Nanite::FResources* USkinnedMeshComponent::GetNaniteResources() const
 {
-	if (GetSkinnedAsset() && GetSkinnedAsset()->GetResourceForRendering())
-	{
-		return GetSkinnedAsset()->GetResourceForRendering()->NaniteResourcesPtr.Get();
-	}
-
-	return nullptr;
+	return FSkinnedMeshComponentHelper::GetNaniteResources(*this);
 }
 
 bool USkinnedMeshComponent::HasValidNaniteData() const
 {
-	const Nanite::FResources* NaniteResources = GetNaniteResources();
-	return NaniteResources != nullptr ? NaniteResources->PageStreamingStates.Num() > 0 : false;
+	return FSkinnedMeshComponentHelper::HasValidNaniteData(*this);
 }
 
 void USkinnedMeshComponent::ReleaseResources()

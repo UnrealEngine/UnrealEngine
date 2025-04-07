@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoComponentCluster.h"
-#include "FastGeoStaticMeshComponent.h"
-#include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoContainer.h"
 
 const FFastGeoElementType FFastGeoComponentCluster::Type(&IFastGeoElement::Type);
@@ -24,6 +22,8 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluste
 	Name = InOther.Name;
 	StaticMeshComponents = InOther.StaticMeshComponents;
 	InstancedStaticMeshComponents = InOther.InstancedStaticMeshComponents;
+	SkinnedMeshComponents = InOther.SkinnedMeshComponents;
+	InstancedSkinnedMeshComponents = InOther.InstancedSkinnedMeshComponents;
 }
 #endif
 
@@ -39,6 +39,8 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 	Ar << ComponentClusterIndex;
 	Ar << StaticMeshComponents;
 	Ar << InstancedStaticMeshComponents;
+	Ar << SkinnedMeshComponents;
+	Ar << InstancedSkinnedMeshComponents;
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -75,6 +77,14 @@ FFastGeoComponent* FFastGeoComponentCluster::GetComponent(uint32 InComponentType
 	else if (FFastGeoStaticMeshComponent::Type.IsSameTypeID(InComponentTypeID))
 	{
 		return StaticMeshComponents.IsValidIndex(InComponentIndex) ? &StaticMeshComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoInstancedSkinnedMeshComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return InstancedSkinnedMeshComponents.IsValidIndex(InComponentIndex) ? &InstancedSkinnedMeshComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoSkinnedMeshComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return SkinnedMeshComponents.IsValidIndex(InComponentIndex) ? &SkinnedMeshComponents[InComponentIndex] : nullptr;
 	}
 	check(false);
 	return nullptr;
@@ -140,6 +150,14 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 	{
 		NewComponent = &StaticMeshComponents.Emplace_GetRef(StaticMeshComponents.Num());
 	}
+	else if (InComponentType == FFastGeoSkinnedMeshComponent::Type)
+	{
+		NewComponent = &SkinnedMeshComponents.Emplace_GetRef(SkinnedMeshComponents.Num());
+	}
+	else if (InComponentType == FFastGeoInstancedSkinnedMeshComponent::Type)
+	{
+		NewComponent = &InstancedSkinnedMeshComponents.Emplace_GetRef(InstancedSkinnedMeshComponents.Num());
+	}
 	else
 	{
 		unimplemented(); // Should never be reached, missing type handling
@@ -150,6 +168,6 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 
 bool FFastGeoComponentCluster::HasComponents() const
 {
-	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0;
+	return InstancedStaticMeshComponents.Num() > 0 || StaticMeshComponents.Num() > 0 || InstancedSkinnedMeshComponents.Num() > 0 || SkinnedMeshComponents.Num() > 0;
 }
 #endif

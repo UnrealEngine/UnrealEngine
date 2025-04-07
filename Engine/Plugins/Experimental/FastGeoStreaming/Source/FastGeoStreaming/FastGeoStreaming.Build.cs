@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"NavigationSystem",
 					"PhysicsCore",
 					"RenderCore",
-					"RHI"
+					"RHI",
+					"TraceLog"
 				}
 			);
 

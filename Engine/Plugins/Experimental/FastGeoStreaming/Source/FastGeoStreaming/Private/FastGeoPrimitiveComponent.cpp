@@ -15,6 +15,7 @@
 #include "WorldPartition/WorldPartition.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PrimitiveComponentHelper.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "PrimitiveComponentHelper.h"
@@ -233,6 +234,11 @@ void FFastGeoPrimitiveComponent::ResetSceneProxyDescUnsupportedProperties()
 bool FFastGeoPrimitiveComponent::IsVisible() const
 {
 	return GetSceneProxyDesc().bIsVisible;
+}
+
+EComponentMobility::Type FFastGeoPrimitiveComponent::GetMobility() const
+{
+	return GetSceneProxyDesc().Mobility;
 }
 
 void FFastGeoPrimitiveComponent::UpdateVisibility()
@@ -461,9 +467,9 @@ bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 	return bIsVisible;
 }
 
-bool FFastGeoPrimitiveComponent::IsStaticMeshFirstPersonRelevant() const
+bool FFastGeoPrimitiveComponent::IsFirstPersonRelevant() const
 {
-	return GetSceneProxyDesc().IsStaticMeshFirstPersonRelevant();
+	return GetSceneProxyDesc().IsFirstPersonRelevant();
 }
 
 bool FFastGeoPrimitiveComponent::IsCollisionEnabled() const
@@ -742,6 +748,11 @@ UObject* FFastGeoPrimitiveComponent::GetSourceObject() const
 	return GetOwnerContainer();
 }
 //~ End IPhysicsBodyInstanceOwner interface
+
+FPrimitiveMaterialPropertyDescriptor FFastGeoPrimitiveComponent::GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const
+{
+	return FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, FeatureLevel);
+}
 
 
 #if WITH_EDITOR

@@ -16,7 +16,7 @@ public:
 	static FMaterialRelevance GetMaterialRelevance(const T& Component, ERHIFeatureLevel::Type InFeatureLevel);
 
 	template<class T>
-	static void GetUsedRayTracingOnlyMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials);
+	static void GetMaterialSlotsOverlayMaterial(const T& Component, TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials);
 };
 
 template<class T>
@@ -62,42 +62,27 @@ FMaterialRelevance FMeshComponentHelper::GetMaterialRelevance(const T& Component
 	return Result;
 }
 
-template<typename T>
-void FMeshComponentHelper::GetUsedRayTracingOnlyMaterials(const T& Component, TArray<UMaterialInterface*>& OutMaterials)
+template<class T>
+void FMeshComponentHelper::GetMaterialSlotsOverlayMaterial(const T& Component, TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials)
 {
-	TArray<UMaterialInterface*> RayTracingMaterials;
-	Component.GetStaticMesh()->GetUsedMaterials(RayTracingMaterials, [&Component](int32 MaterialIndex)
+	//Add all the component override
+	OutMaterialSlotOverlayMaterials = Component.GetComponentMaterialSlotsOverlayMaterial();
+
+	//Get the asset material slot overlay material
+	TArray<TObjectPtr<UMaterialInterface>> AssetMaterialSlotOverlayMaterials;
+	Component.GetDefaultMaterialSlotsOverlayMaterial(AssetMaterialSlotOverlayMaterials);
+
+	//For each slot not override by the component set the asset slot value
+	for (int32 SlotIndex = 0; SlotIndex < AssetMaterialSlotOverlayMaterials.Num(); ++SlotIndex)
 	{
-		UMaterialInterface* OutMaterial = nullptr;
-
-		// If we have a base materials array, use that
-		if (Component.OverrideMaterials.IsValidIndex(MaterialIndex) && Component.OverrideMaterials[MaterialIndex])
+		if (!OutMaterialSlotOverlayMaterials.IsValidIndex(SlotIndex))
 		{
-			OutMaterial = Component.OverrideMaterials[MaterialIndex];
+			OutMaterialSlotOverlayMaterials.AddZeroed();
 		}
-		// Otherwise get from static mesh
-		else if (Component.GetStaticMesh())
+		//If the component did not already override this slot index put the asset value
+		if (!OutMaterialSlotOverlayMaterials[SlotIndex])
 		{
-			OutMaterial = Component.GetStaticMesh()->GetMaterial(MaterialIndex);
+			OutMaterialSlotOverlayMaterials[SlotIndex] = AssetMaterialSlotOverlayMaterials[SlotIndex];
 		}
-
-		if (OutMaterial)
-		{
-			//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-			OutMaterial->ConditionalPostLoad();
-
-			if (UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride())
-			{
-				return OutMaterial;
-			}
-		}
-
-		return (UMaterialInterface*)nullptr;
-	});
-
-	if (!RayTracingMaterials.IsEmpty())
-	{
-		RayTracingMaterials.RemoveAll([](UMaterialInterface* Material) { return Material == nullptr; });
-		OutMaterials.Append(RayTracingMaterials);
 	}
 }

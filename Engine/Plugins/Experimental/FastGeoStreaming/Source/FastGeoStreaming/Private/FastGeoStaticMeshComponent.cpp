@@ -8,7 +8,6 @@
 #include "Materials/MaterialRelevance.h"
 #include "SceneInterface.h"
 #include "MeshComponentHelper.h"
-#include "PrimitiveComponentHelper.h"
 #include "StaticMeshComponentHelper.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -17,6 +16,7 @@
 
 #if WITH_EDITOR
 #include "ObjectCacheEventSink.h"
+#include "WorldPartition/HLOD/HLODActor.h"
 #endif
 
 const FFastGeoElementType FFastGeoStaticMeshComponentBase::Type(&FFastGeoPrimitiveComponent::Type);
@@ -29,9 +29,6 @@ FFastGeoStaticMeshComponentBase::FFastGeoStaticMeshComponentBase(int32 InCompone
 void FFastGeoStaticMeshComponentBase::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
-
-	// Serialize persistent data from FFastGeoStaticMeshComponentBase
-	Ar << OverrideMaterials;
 
 	// Serialize persistent data from FStaticMeshSceneProxyDesc
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
@@ -107,11 +104,6 @@ int32 FFastGeoStaticMeshComponentBase::GetNumMaterials() const
 	return GetStaticMesh() ? GetStaticMesh()->GetStaticMaterials().Num() : 0;
 }
 
-FMaterialRelevance FFastGeoStaticMeshComponentBase::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
-{
-	return FMeshComponentHelper::GetMaterialRelevance(*this, InFeatureLevel);
-}
-
 UMaterialInterface* FFastGeoStaticMeshComponentBase::GetMaterial(int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, false);
@@ -131,34 +123,7 @@ UMaterialInterface* FFastGeoStaticMeshComponentBase::GetMaterial(int32 MaterialI
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoStaticMeshComponentBase::GetMaterial)
 
-	UMaterialInterface* OutMaterial = nullptr;
-
-	// If we have a base materials array, use that
-	if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-	{
-		OutMaterial = OverrideMaterials[MaterialIndex];
-	}
-	// Otherwise get from static mesh
-	else if (GetStaticMesh())
-	{
-		OutMaterial = GetStaticMesh()->GetMaterial(MaterialIndex);
-	}
-
-	if (OutMaterial)
-	{
-		//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-		// This is still necessary when PrecachePSOs is called in PostLoad (check if we should add a test that we are in the GT).
-		OutMaterial->ConditionalPostLoad();
-
-		// If we have a nanite override, use that
-		if (UseNaniteOverrideMaterials(bDoingNaniteMaterialAudit))
-		{
-			UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride();
-			OutMaterial = NaniteOverride != nullptr ? NaniteOverride : OutMaterial;
-		}
-	}
-
-	return OutMaterial;
+	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
 
 const FCollisionResponseContainer& FFastGeoStaticMeshComponentBase::GetCollisionResponseToChannels() const
@@ -184,7 +149,6 @@ void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* C
 	Super::InitializeFromComponent(Component);
 
 	UStaticMeshComponent* StaticMeshComponent = CastChecked<UStaticMeshComponent>(Component);
-	OverrideMaterials = StaticMeshComponent->OverrideMaterials;
 	LocalBounds = GetStaticMesh()->GetBounds();
 	WorldBounds = LocalBounds.TransformBy(WorldTransform);
 }
@@ -296,11 +260,6 @@ FPrimitiveSceneProxy* FFastGeoStaticMeshComponentBase::CreateSceneProxy(EScenePr
 	return PrimitiveSceneData.SceneProxy;
 }
 
-FPrimitiveMaterialPropertyDescriptor FFastGeoStaticMeshComponentBase::GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const
-{
-	return FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, FeatureLevel);
-}
-
 void FFastGeoStaticMeshComponentBase::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
 {
 	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
@@ -320,29 +279,9 @@ void FFastGeoStaticMeshComponentBase::GetDefaultMaterialSlotsOverlayMaterial(TAr
 	}
 }
 
-void FFastGeoStaticMeshComponentBase::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
+const TArray<TObjectPtr<UMaterialInterface>>& FFastGeoStaticMeshComponentBase::GetComponentMaterialSlotsOverlayMaterial() const
 {
-	//Add all the component override
-	const FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
-	OutMaterialSlotOverlayMaterials = SceneProxyDesc.MaterialSlotsOverlayMaterial;
-
-	//Get the asset material slot overlay material
-	TArray<TObjectPtr<UMaterialInterface>> AssetMaterialSlotOverlayMaterials;
-	GetDefaultMaterialSlotsOverlayMaterial(AssetMaterialSlotOverlayMaterials);
-
-	//For each slot not override by the component set the asset slot value
-	for (int32 SlotIndex = 0; SlotIndex < AssetMaterialSlotOverlayMaterials.Num(); ++SlotIndex)
-	{
-		if (!OutMaterialSlotOverlayMaterials.IsValidIndex(SlotIndex))
-		{
-			OutMaterialSlotOverlayMaterials.AddZeroed();
-		}
-		//If the component did not already override this slot index put the asset value
-		if (!OutMaterialSlotOverlayMaterials[SlotIndex])
-		{
-			OutMaterialSlotOverlayMaterials[SlotIndex] = AssetMaterialSlotOverlayMaterials[SlotIndex];
-		}
-	}
+	return GetStaticMeshSceneProxyDesc().MaterialSlotsOverlayMaterial;
 }
 
 UStaticMesh* FFastGeoStaticMeshComponentBase::GetStaticMesh() const

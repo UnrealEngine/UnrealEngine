@@ -3160,6 +3160,8 @@ public:
 	/** Whether the physics is static for this component. */
 	FORCEINLINE bool IsStaticPhysics() const { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
 
+	/** Wheter the component is relevant for first person */
+	FORCEINLINE bool IsFirstPersonRelevant() const { return FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None; }
 protected:
 
 	UFUNCTION()

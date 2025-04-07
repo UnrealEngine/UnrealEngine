@@ -2637,8 +2637,11 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 
 	ExternalMorphWeightData = InExternalMorphWeightData;
 	ExternalMorphWeightData.UpdateNumActiveMorphTargets();
-	ExternalMorphSets = InDynamicData.GetExternalMorphSets(InLODIndex);
-	
+
+	if (InDynamicData.IsValidExternalMorphSetLODIndex(InLODIndex))
+	{
+		ExternalMorphSets = InDynamicData.GetExternalMorphSets(InLODIndex);
+	}	
 
 	// Gather any bones referenced by shadow shapes
 	const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = nullptr;

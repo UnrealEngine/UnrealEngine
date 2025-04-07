@@ -18,7 +18,7 @@ FFastGeoComponent::FFastGeoComponent(int32 InComponentIndex, FFastGeoElementType
 }
 
 #if WITH_EDITOR
-void FFastGeoComponent::InitializeFromComponent(UActorComponent* Component)
+void FFastGeoComponent::InitializeFromComponent(UActorComponent* InComponent)
 {
 }
 

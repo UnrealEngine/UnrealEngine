@@ -8,6 +8,7 @@
 #include "Animation/AnimBank.h"
 #include "InstanceDataSceneProxy.h"
 #include "InstanceData/InstanceDataManager.h"
+#include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "InstancedSkinnedMeshComponent.generated.h"
 
 class FPrimitiveSceneProxy;
@@ -204,6 +205,8 @@ public:
 	ENGINE_API void SetAnimBankItems(TArrayView<const struct FAnimBankItem> InAnimBankItems);
 
 	int32 GetNumCustomDataFloats() const { return NumCustomDataFloats; }
+	const TArray<float>& GetInstanceCustomData() const { return InstanceCustomData; }
+	const TArray<FSkinnedMeshInstanceData>& GetInstanceData() const { return InstanceData; }
 
 	int32 GetMinDrawDistance() const { return InstanceMinDrawDistance; }
 	void GetCullDistances(int32& OutStartCullDistance, int32& OutEndCullDistance) const { OutStartCullDistance = InstanceStartCullDistance; OutEndCullDistance = InstanceEndCullDistance; }
@@ -243,11 +246,29 @@ private:
 	/** Sets up new instance data to sensible defaults, creates physics counterparts if possible. */
 	void SetupNewInstanceData(FSkinnedMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 BankIndex);
 
+	static ENGINE_API bool ShouldForceRefPose();
+	static ENGINE_API bool ShouldUseSampledBounds();
+
+	static ENGINE_API FSkeletalMeshObject* CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TConstArrayView<FAnimBankItem> InAnimBankItems, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	static ENGINE_API FPrimitiveSceneProxy* CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex);
+
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy()
+	{
+		return InstanceDataManager.GetOrCreateProxy();
+	}
+
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> GetInstanceDataSceneProxy() const
+	{
+		return const_cast<UInstancedSkinnedMeshComponent*>(this)->InstanceDataManager.GetProxy();
+	}
+
 	FInstanceDataManager InstanceDataManager;
 
 	friend class FInstancedSkinnedMeshSceneProxy;
 	friend class FInstancedSkinnedMeshObject;
+	friend class FInstancedSkinnedMeshComponentHelper;
 	friend struct FInstancedSkinnedMeshComponentInstanceData;
+	friend struct FInstancedSkinnedMeshSceneProxyDesc;
 
 private:
 	void SetSkinnedAssetCallback();

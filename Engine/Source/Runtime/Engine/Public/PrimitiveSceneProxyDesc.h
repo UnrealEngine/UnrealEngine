@@ -212,7 +212,11 @@ struct FPrimitiveSceneProxyDesc
 	int32 GetRayTracingGroupId() const { return RayTracingGroupId; }
 	FSceneInterface* GetScene()  const { return Scene; }
 	bool GetLevelInstanceEditingState() const { return bLevelInstanceEditingState; }
-	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation; }
+
+	ENGINE_API bool IsFirstPersonRelevant() const { return bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation; }
+
+	UE_DEPRECATED(5.6, "Use FPrimitiveSceneProxyDesc::IsFirstPersonRelevant() instead.")
+	ENGINE_API bool IsStaticMeshFirstPersonRelevant() const { return IsFirstPersonRelevant(); }
 
 	UObject* GetOwner() const { return Owner; }	
 	template<class T>

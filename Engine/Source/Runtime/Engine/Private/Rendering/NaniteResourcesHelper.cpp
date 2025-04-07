@@ -3,6 +3,7 @@
 #include "Rendering/NaniteResourcesHelper.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "Engine/SkinnedAsset.h"
 
 namespace Nanite
@@ -22,6 +23,12 @@ namespace Nanite
 		}
 
 		template<>
+		FString GetMaterialMeshName<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object)
+		{
+			return Object.GetSkinnedAsset()->GetName();
+		}
+
+		template<>
 		bool IsMaterialSkeletalMesh<USkinnedMeshComponent>(const USkinnedMeshComponent& Object)
 		{
 			return true;
@@ -29,6 +36,12 @@ namespace Nanite
 
 		template<>
 		bool IsMaterialSkeletalMesh<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
+		{
+			return true;
+		}
+
+		template<>
+		bool IsMaterialSkeletalMesh<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object)
 		{
 			return true;
 		}
@@ -66,6 +79,12 @@ namespace Nanite
 			}
 
 			return Infos;
+		}
+
+		template<>
+		TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FInstancedSkinnedMeshSceneProxyDesc>(const FInstancedSkinnedMeshSceneProxyDesc& Object)
+		{
+			return GetMaterialSlotInfos<FSkinnedMeshSceneProxyDesc>(Object);
 		}
 	}
 }

@@ -339,28 +339,14 @@ void UMeshComponent::SetOverlayMaterialMaxDrawDistance(float InMaxDrawDistance)
 	}
 }
 
+const TArray<TObjectPtr<UMaterialInterface>>& UMeshComponent::GetComponentMaterialSlotsOverlayMaterial() const
+{
+	return MaterialSlotsOverlayMaterial;
+}
+
 void UMeshComponent::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
 {
-	//Add all the component override
-	OutMaterialSlotOverlayMaterials = MaterialSlotsOverlayMaterial;
-
-	//Get the asset material slot overlay material
-	TArray<TObjectPtr<UMaterialInterface>> AssetMaterialSlotOverlayMaterials;
-	GetDefaultMaterialSlotsOverlayMaterial(AssetMaterialSlotOverlayMaterials);
-
-	//For each slot not override by the component set the asset slot value
-	for (int32 SlotIndex = 0; SlotIndex < AssetMaterialSlotOverlayMaterials.Num(); ++SlotIndex)
-	{
-		if (!OutMaterialSlotOverlayMaterials.IsValidIndex(SlotIndex))
-		{
-			OutMaterialSlotOverlayMaterials.AddZeroed();
-		}
-		//If the component did not already override this slot index put the asset value
-		if (!OutMaterialSlotOverlayMaterials[SlotIndex])
-		{
-			OutMaterialSlotOverlayMaterials[SlotIndex] = AssetMaterialSlotOverlayMaterials[SlotIndex];
-		}
-	}
+	FMeshComponentHelper::GetMaterialSlotsOverlayMaterial(*this, OutMaterialSlotOverlayMaterials);
 }
 
 void UMeshComponent::PrestreamTextures( float Seconds, bool bPrioritizeCharacterTextures, int32 CinematicTextureGroups )

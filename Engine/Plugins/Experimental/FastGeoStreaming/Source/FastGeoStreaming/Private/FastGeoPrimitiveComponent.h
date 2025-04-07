@@ -43,7 +43,7 @@ public:
 	virtual ~FFastGeoPrimitiveComponent() = default;
 
 	TArray<URuntimeVirtualTexture*> const& GetRuntimeVirtualTextures() const { return RuntimeVirtualTextures; }
-	bool IsStaticMeshFirstPersonRelevant() const;
+	bool IsFirstPersonRelevant() const;
 
 	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData.PrimitiveSceneId; }
 	virtual UObject const* AdditionalStatObject() const { return nullptr; }
@@ -73,7 +73,7 @@ public:
 		TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
 	};
 
-	void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
+	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
 	bool IsRenderStateCreated() const;
 	bool IsRenderStateDirty() const;
 	bool IsVisible() const;
@@ -83,6 +83,7 @@ public:
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	void UpdateVisibility();
+	EComponentMobility::Type GetMobility() const;
 	
 	//~ Begin IPhysicsBodyInstanceOwner interface
 	virtual bool IsStaticPhysics() const override;
@@ -104,6 +105,13 @@ public:
 #endif
 	//~End FFastGeoComponent interface
 
+	//~ Begin Materials
+	virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const = 0;
+	virtual int32 GetNumMaterials() const = 0;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const = 0;
+	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const;
+	//~ End Materials
+
 	//~ Begin Navigation
 	virtual bool IsNavigationRelevant() const;
 	virtual bool ShouldSkipNavigationDirtyAreaOnAddOrRemove() { return false; }
@@ -113,6 +121,7 @@ public:
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const { return true; }
 	//~ End Navigation
 
+	
 protected:
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const = 0;
@@ -123,7 +132,6 @@ protected:
 	virtual void InitializeSceneProxyDescDynamicProperties();
 	virtual void ApplyWorldTransform(const FTransform& InTransform);
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) = 0;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const = 0;
 	FPrimitiveSceneDesc BuildSceneDesc();
 
 protected:
@@ -168,7 +176,7 @@ public:
 	void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 
 protected:
-	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority);
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
 	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}

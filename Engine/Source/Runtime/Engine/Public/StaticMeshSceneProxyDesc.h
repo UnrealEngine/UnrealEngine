@@ -149,29 +149,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	float GetOverlayMaterialMaxDrawDistance() const { return OverlayMaterialMaxDrawDistance; }
 	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotsOverlayMaterial) const { OutMaterialSlotsOverlayMaterial = MaterialSlotsOverlayMaterial; }
 
-	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const
-	{
-		UMaterialInterface* OutMaterial = nullptr;
-
-		// If we have a base materials array, use that
-		if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-		{
-			OutMaterial = OverrideMaterials[MaterialIndex];
-		}
-		// Otherwise get from static mesh
-		else if (StaticMesh)
-		{
-			OutMaterial = StaticMesh->GetMaterial(MaterialIndex);
-		}
-
-		// If we have a nanite override, use that
-		if (OutMaterial != nullptr && !bIgnoreNaniteOverrideMaterials && UseNaniteOverrideMaterials(bDoingNaniteMaterialAudit))
-		{
-			UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride();
-			OutMaterial = NaniteOverride != nullptr ? NaniteOverride : OutMaterial;
-		}
-		return OutMaterial;
-	}
+	ENGINE_API UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const;
 	
 	ENGINE_API bool ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials = nullptr) const;
 	ENGINE_API bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;

@@ -124,7 +124,7 @@ public:
 	 * Queries the tracker for changes and builds an update build command to enqueue to the render thread. 
 	 * The ComponentData supplies source data through a callback as needed.
 	 */
-	bool FlushChanges(FInstanceDataManagerSourceDataDesc&& ComponentData);
+	ENGINE_API bool FlushChanges(FInstanceDataManagerSourceDataDesc&& ComponentData);
 
 	/**
 	 * Clear all tracked changes (will result in a full update when next one is flushed)

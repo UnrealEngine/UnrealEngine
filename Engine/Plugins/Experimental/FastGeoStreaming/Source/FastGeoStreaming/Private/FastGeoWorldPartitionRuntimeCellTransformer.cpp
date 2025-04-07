@@ -15,6 +15,8 @@
 #include "Streaming/ActorTextureStreamingBuildDataComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/Info.h"
@@ -27,6 +29,8 @@
 #include "FastGeoHLOD.h"
 #include "FastGeoStaticMeshComponent.h"
 #include "FastGeoInstancedStaticMeshComponent.h"
+#include "FastGeoSkinnedMeshComponent.h"
+#include "FastGeoInstancedSkinnedMeshComponent.h"
 #include "FastGeoLog.h"
 #endif
 
@@ -51,7 +55,7 @@ namespace FastGeo
 	// Tag use to force exclude actors from FastGeoStreaming
 	static const FName NAME_NoFastGeo(TEXT("NoFastGeo"));
 
-	static bool IsCollisionEnabled(UStaticMeshComponent* Component)
+	static bool IsCollisionEnabled(UPrimitiveComponent* Component)
 	{
 		return Component->IsCollisionEnabled() && !Component->GetOwner()->IsA<AWorldPartitionHLOD>();
 	}
@@ -283,7 +287,9 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 	const TMap<TSubclassOf<UPrimitiveComponent>, FFastGeoElementType> FastGeoComponentTypeMapping =
 	{
 		{ UStaticMeshComponent::StaticClass(), FFastGeoStaticMeshComponent::Type },
-		{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type }
+		{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
+		{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
+		{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type }
 	};
 
 	// Walk the component class hierarchy and look for a fast geo mapping
@@ -325,14 +331,13 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 			check(!Components.IsEmpty());
 			for (UActorComponent* Component : Components)
 			{
-				UStaticMeshComponent* StaticMeshComponent = CastChecked<UStaticMeshComponent>(Component);
-				FFastGeoElementType FastGeoComponentType = GetFastGeoComponentType(StaticMeshComponent->GetClass());
+				FFastGeoElementType FastGeoComponentType = GetFastGeoComponentType(Component->GetClass());
 				FFastGeoComponent& FastGeoComponent = CurrentComponentCluster->AddComponent(FastGeoComponentType);
-				FastGeoComponent.InitializeFromComponent(StaticMeshComponent);
+				FastGeoComponent.InitializeFromComponent(Component);
 
 				// Remove the component from the actor
-				(*Actor)->RemoveOwnedComponent(StaticMeshComponent);
-				StaticMeshComponent->MarkAsGarbage();
+				(*Actor)->RemoveOwnedComponent(Component);
+				Component->MarkAsGarbage();
 			}
 
 			const bool bIsActorFullyTransformed = ActorInfo.Key;
@@ -527,11 +532,11 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 	// Gather transformable components
 	TSet<UActorComponent*> TransformableComponents;
-	InActor->ForEachComponent<UStaticMeshComponent>(false, [this, &TransformableComponents](UStaticMeshComponent* StaticMeshComponent)
+	InActor->ForEachComponent<UPrimitiveComponent>(false, [this, &TransformableComponents](UPrimitiveComponent* PrimitiveComponent)
 	{
-		if (CanTransformComponent(StaticMeshComponent))
+		if (CanTransformComponent(PrimitiveComponent))
 		{
-			TransformableComponents.Add(StaticMeshComponent);
+			TransformableComponents.Add(PrimitiveComponent);
 		}
 	});
 
@@ -591,7 +596,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 	return { false, [InComponent, ComponentClass] { return FString::Printf(TEXT("Component %s class is an unsupported class (%s)"), *FastGeo::GetComponentShortName(InComponent), *ComponentClass->GetName()); } };
 };
 
-FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformComponent(UStaticMeshComponent* InComponent) const
+FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransformComponent(UPrimitiveComponent* InComponent) const
 {
 	if (!IsAllowedComponentClass(InComponent))
 	{
@@ -601,11 +606,6 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 	if (InComponent->IsEditorOnly())
 	{
 		return { false, [InComponent] { return FString::Printf(TEXT("Component %s is editor-only"), *FastGeo::GetComponentShortName(InComponent)); } };
-	}
-
-	if (!InComponent->GetStaticMesh())
-	{
-		return { false, [InComponent] { return FString::Printf(TEXT("Component %s has an invalid static mesh"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
 
 	if (InComponent->GetLODParentPrimitive())
@@ -618,18 +618,44 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		return { false, [InComponent] { return FString::Printf(TEXT("Component %s Mobility is not Static"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
 
-	// Make sure BodyInstance CollisionEnabled is updated first
-	InComponent->UpdateCollisionFromStaticMesh();
+	bool bIsComponentVisible = InComponent->IsVisible();
+
+	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InComponent))
+	{
+		if (!StaticMeshComponent->GetStaticMesh())
+		{
+			return { false, [InComponent] { return FString::Printf(TEXT("Component %s has an invalid static mesh"), *FastGeo::GetComponentShortName(InComponent)); } };
+		}
+
+		// Make sure BodyInstance CollisionEnabled is updated first before testing below
+		StaticMeshComponent->UpdateCollisionFromStaticMesh();
+	}
+
+	if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent))
+	{
+		if (!SkinnedMeshComponent->GetSkinnedAsset())
+		{
+			return { false, [InComponent] { return FString::Printf(TEXT("Component %s has an invalid skinned asset"), *FastGeo::GetComponentShortName(InComponent)); } };
+		}
+
+		if (SkinnedMeshComponent->LeaderPoseComponent.IsValid())
+		{
+			return { false, [InComponent] { return FString::Printf(TEXT("Skinned mesh Component %s has a leader pose component"), *FastGeo::GetComponentShortName(InComponent)); } };
+		}
+
+		bIsComponentVisible &= !SkinnedMeshComponent->bHideSkin;
+	}
+
 	const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(InComponent);
 
 	// If collision is enabled, only allow if async physics state creation and destruction are supported 
-	// If colliion is disabled, allow if component is visible
 	if (bIsCollisionEnabled && (!InComponent->AllowsAsyncPhysicsStateCreation() || !InComponent->AllowsAsyncPhysicsStateDestruction()))
 	{
 		return { false, [InComponent] { return FString::Printf(TEXT("Component %s has collision enabled but doesn't allow asynchronous physics state creation/destruction"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
 
-	if (!bIsCollisionEnabled && !InComponent->IsVisible())
+	// Disallow transform if collision is disabled and component is not visible
+	if (!bIsCollisionEnabled && !bIsComponentVisible)
 	{
 		return { false, [InComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(InComponent)); } };
 	}
@@ -659,6 +685,20 @@ bool UFastGeoWorldPartitionRuntimeCellTransformer::CanRemoveActor(AActor* InActo
 			}
 
 			if (!StaticMeshComponent->IsVisible() && !FastGeo::IsCollisionEnabled(StaticMeshComponent))
+			{
+				return true;
+			}
+		}
+
+		if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(Component))
+		{
+			if (!SkinnedMeshComponent->GetSkinnedAsset())
+			{
+				return true;
+			}
+
+			const bool bIsVisible = !SkinnedMeshComponent->bHideSkin && SkinnedMeshComponent->IsVisible();
+			if (!bIsVisible && !FastGeo::IsCollisionEnabled(SkinnedMeshComponent))
 			{
 				return true;
 			}

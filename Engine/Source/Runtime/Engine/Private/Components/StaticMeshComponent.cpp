@@ -2803,34 +2803,7 @@ bool UStaticMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) const
 
 UMaterialInterface* UStaticMeshComponent::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
 {
-	UMaterialInterface* OutMaterial = nullptr;
-
-	// If we have a base materials array, use that
-	if (OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
-	{
-		OutMaterial = OverrideMaterials[MaterialIndex];
-	}
-	// Otherwise get from static mesh
-	else if (GetStaticMesh())
-	{
-		OutMaterial = GetStaticMesh()->GetMaterial(MaterialIndex);
-	}
-
-	if (OutMaterial)
-	{
-		//@note FH: temporary preemptive PostLoad until zenloader load ordering improvements
-		OutMaterial->ConditionalPostLoad();
-
-		// If we have a nanite override, use that
-		if (UseNaniteOverrideMaterials(bDoingNaniteMaterialAudit))
-		{
-			UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride();
-			OutMaterial = NaniteOverride != nullptr ? NaniteOverride : OutMaterial;
-		}
-
-	}
-
-	return OutMaterial;
+	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
 
 UMaterialInterface* UStaticMeshComponent::GetMaterial(int32 MaterialIndex) const

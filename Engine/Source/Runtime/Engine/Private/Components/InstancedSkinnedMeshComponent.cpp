@@ -12,6 +12,7 @@
 #include "HitProxies.h"
 #include "NaniteSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
+#include "Rendering/NaniteResourcesHelper.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "SceneInterface.h"
@@ -20,6 +21,7 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "InstanceData/InstanceUpdateChangeSet.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
+#include "InstancedSkinnedMeshComponentHelper.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -51,8 +53,13 @@ public:
 	using Super = Nanite::FSkinnedSceneProxy;
 
 	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, UInstancedSkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData)
-		: Super(MaterialAudit, InComponent, InRenderData, false /* bAllowScale */)
-		, AnimationMinScreenSize(InComponent->AnimationMinScreenSize)
+		: FInstancedSkinnedMeshSceneProxy(MaterialAudit, FInstancedSkinnedMeshSceneProxyDesc(InComponent), InRenderData)
+	{
+	}
+
+	FInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData)
+		: Super(MaterialAudit, InMeshDesc, InRenderData, false /* bAllowScale */)
+		, AnimationMinScreenSize(InMeshDesc.AnimationMinScreenSize)
 	{
 #if WITH_EDITOR
 		const bool bSupportInstancePicking = HasPerInstanceHitProxies() && SMInstanceElementDataUtil::SMInstanceElementsEnabled();
@@ -60,7 +67,7 @@ public:
 
 		if (HitProxyMode == EHitProxyMode::PerInstance)
 		{
-			bHasSelectedInstances = InComponent->SelectedInstances.Find(true) != INDEX_NONE;
+			bHasSelectedInstances = InMeshDesc.SelectedInstances.Find(true) != INDEX_NONE;
 			if (bHasSelectedInstances)
 			{
 				// If we have selected indices, mark scene proxy as selected.
@@ -69,13 +76,13 @@ public:
 		}
 #endif
 		const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
-		const bool bUseAnimBank = !bForceRefPose && InComponent->AnimBankItems.Num() > 0;
+		const bool bUseAnimBank = !bForceRefPose && InMeshDesc.AnimBankItems.Num() > 0;
 
-		InstanceMinDrawDistance = InComponent->InstanceMinDrawDistance;
-		InstanceStartCullDistance = InComponent->InstanceStartCullDistance;
-		InstanceEndCullDistance = InComponent->InstanceEndCullDistance;
+		InstanceMinDrawDistance = InMeshDesc.InstanceMinDrawDistance;
+		InstanceStartCullDistance = InMeshDesc.InstanceStartCullDistance;
+		InstanceEndCullDistance = InMeshDesc.InstanceEndCullDistance;
 
-		InstanceDataSceneProxy = InComponent->InstanceDataManager.GetOrCreateProxy();
+		InstanceDataSceneProxy = InMeshDesc.InstanceDataSceneProxy;
 		SetupInstanceSceneDataBuffers(InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
 
 		// Note: ideally this would be picked up from the Flags.bHasPerInstanceDynamicData above, but that path is not great at the moment.
@@ -96,7 +103,7 @@ public:
 				TransformProviderId = AnimBankCPUProviderId;
 			}
 
-			AnimBankItems = InComponent->AnimBankItems;
+			AnimBankItems = InMeshDesc.AnimBankItems;
 			AnimBankIds.Reset(AnimBankItems.Num());
 			AnimBankHandles.Reset(AnimBankItems.Num());
 			UniqueAnimationCount = AnimBankItems.Num();
@@ -678,6 +685,16 @@ UInstancedSkinnedMeshComponent::~UInstancedSkinnedMeshComponent()
 {
 }
 
+bool UInstancedSkinnedMeshComponent::ShouldForceRefPose()
+{ 
+	return CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
+}
+
+bool UInstancedSkinnedMeshComponent::ShouldUseSampledBounds()
+{
+	return CVarInstancedSkinnedMeshesSampledBounds.GetValueOnAnyThread() != 0;
+}
+
 struct FSkinnedMeshInstanceData_Deprecated
 {
 	FMatrix Transform;
@@ -838,13 +855,7 @@ void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick T
 
 bool UInstancedSkinnedMeshComponent::IsEnabled() const
 {
-	USkeletalMesh* SkeletalMeshPtr = Cast<USkeletalMesh>(GetSkinnedAsset());
-	if (SkeletalMeshPtr && SkeletalMeshPtr->GetResourceForRendering())
-	{
-		return GetInstanceCount() > 0;
-	}
-
-	return false;
+	return FInstancedSkinnedMeshComponentHelper::IsEnabled(*this);
 }
 
 int32 UInstancedSkinnedMeshComponent::GetInstanceCount() const
@@ -1162,41 +1173,14 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-	// Only create a scene proxy for rendering if properly initialized
-	if (SkelMeshRenderData &&
-		SkelMeshRenderData->LODRenderData.IsValidIndex(GetPredictedLODLevel()) &&
-		!bHideSkin &&
-		MeshObject)
+	GetOrCreateInstanceDataSceneProxy();
+
+	Result = CreateSceneProxy(FInstancedSkinnedMeshSceneProxyDesc(this), bHideSkin, ShouldNaniteSkin(), IsEnabled(), ComputeMinLOD());
+
+	// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
+	if (Result)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MinLODIndex = ComputeMinLOD();
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
-		{
-			if (ShouldNaniteSkin() && IsEnabled())
-			{
-				Nanite::FMaterialAudit NaniteMaterials{};
-				AuditMaterials(this, NaniteMaterials, true /* Set material usage flags */);
-
-				const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(GetWorld(), false /* force Nanite for masked */);
-				if (NaniteMaterials.IsValid(bIsMaskingAllowed))
-				{
-					Result = ::new FInstancedSkinnedMeshSceneProxy(NaniteMaterials, this, SkelMeshRenderData);
-				}
-			}
-
-			if (Result == nullptr)
-			{
-				Result = Super::CreateSceneProxy();
-			}
-
-			// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
-			if (Result)
-			{
-				InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetFeatureLevel()));
-			}
-		}
+		InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetFeatureLevel()));
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1414,89 +1398,7 @@ void UInstancedSkinnedMeshComponent::ApplyComponentInstanceData(struct FInstance
 FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
 	//SCOPE_CYCLE_COUNTER(STAT_CalcSkelMeshBounds);
-
-	const USkinnedAsset* SkinnedAssetPtr = GetSkinnedAsset();
-	if (SkinnedAssetPtr && InstanceData.Num() > 0)
-	{
-		const FMatrix BoundTransformMatrix = LocalToWorld.ToMatrixWithScale();
-
-		FBoxSphereBounds::Builder BoundsBuilder;
-
-		const bool bUseSampledBounds = CVarInstancedSkinnedMeshesSampledBounds.GetValueOnAnyThread() != 0;
-		if (bUseSampledBounds && AnimBankItems.Num() > 0)
-		{
-			// Trade per sequence bounds (tigher fitting) for faster builds with high instance counts.
-			const bool bFastBuild = false;
-			if (bFastBuild)
-			{
-				FBox MergedBounds;
-
-				for (const FAnimBankItem& BankItem : AnimBankItems)
-				{
-					if (BankItem.BankAsset != nullptr)
-					{
-						const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-						for (const FAnimBankEntry& BankEntry : BankData.Entries)
-						{
-							MergedBounds += BankEntry.SampledBounds.GetBox();
-						}
-					}
-				}
-
-				if (MergedBounds.IsValid)
-				{
-					for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
-					{
-						const FSkinnedMeshInstanceData& Instance = InstanceData[InstanceIndex];
-						BoundsBuilder += MergedBounds.TransformBy(FTransform(Instance.Transform) * LocalToWorld);
-					}
-				}
-			}
-			else
-			{
-				for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
-				{
-					const FSkinnedMeshInstanceData& Instance = InstanceData[InstanceIndex];
-					if (Instance.BankIndex < uint32(AnimBankItems.Num()))
-					{
-						const FAnimBankItem& BankItem = AnimBankItems[Instance.BankIndex];
-						if (BankItem.BankAsset != nullptr
-#if WITH_EDITOR
-							&& !BankItem.BankAsset->IsCompiling()
-#endif
-							)
-						{
-							const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-							if (BankItem.SequenceIndex < BankData.Entries.Num())
-							{
-								const FBox BankBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds.GetBox();
-								BoundsBuilder += BankBounds.TransformBy(FTransform(Instance.Transform) * LocalToWorld);
-							}
-						}
-					}
-				}
-			}
-
-			// Only use bounds if valid, else continue with implementation not using AnimBankItems
-			if (BoundsBuilder.IsValid())
-			{
-				return BoundsBuilder;
-			}
-		}
-		
-		const FBox InstanceBounds = SkinnedAssetPtr->GetBounds().GetBox();
-		if (InstanceBounds.IsValid)
-		{
-			for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
-			{
-				BoundsBuilder += InstanceBounds.TransformBy(FTransform(InstanceData[InstanceIndex].Transform) * LocalToWorld);
-			}
-
-			return BoundsBuilder;
-		}
-	}
-
-	return CalcMeshBound(FVector3f::ZeroVector, false, LocalToWorld);
+	return FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, LocalToWorld);
 }
 
 void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
@@ -1833,4 +1735,52 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	}
 #endif
 	return true;
+}
+
+FSkeletalMeshObject* UInstancedSkinnedMeshComponent::CreateMeshObject(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, TConstArrayView<FAnimBankItem> InAnimBankItems, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+{
+	return ::new FInstancedSkinnedMeshObject(InMeshDesc, InAnimBankItems, InRenderData, InFeatureLevel);
+}
+
+FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, bool bShouldNaniteSkin, bool bIsEnabled, int32 MinLODIndex)
+{
+	LLM_SCOPE(ELLMTag::SkeletalMesh);
+	FPrimitiveSceneProxy* Result = nullptr;
+	FSkeletalMeshRenderData* SkelMeshRenderData = Desc.GetSkinnedAsset()->GetResourceForRendering();
+
+	FSkeletalMeshObject* MeshObject = Desc.MeshObject;
+
+	// Only create a scene proxy for rendering if properly initialized
+	if (SkelMeshRenderData &&
+		SkelMeshRenderData->LODRenderData.IsValidIndex(Desc.PredictedLODLevel) &&
+		!bHideSkin &&
+		MeshObject)
+	{
+		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
+		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
+		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
+		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		{
+			if (bShouldNaniteSkin && bIsEnabled)
+			{
+				Nanite::FMaterialAudit NaniteMaterials{};
+				const bool bSetMaterialUsageFlags = true;
+				Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
+
+				const bool bForceNaniteForMasked = false;
+				const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Desc.GetWorld(), bForceNaniteForMasked);
+				if (NaniteMaterials.IsValid(bIsMaskingAllowed))
+				{
+					Result = ::new FInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
+				}
+			}
+
+			if (Result == nullptr)
+			{
+				Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin, MinLODIndex);
+			}
+		}
+	}
+
+	return Result;
 }

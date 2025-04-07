@@ -330,7 +330,7 @@ public:
 	// @todo document
 	void DrawConstraints(int32 ViewIndex, FMeshElementCollector& Collector, const FReferenceSkeleton& RefSkeleton, const TArray<FTransform>& SpaceBases, const FTransform& LocalToWorld, float Scale) const;
 
-	void GetUsedMaterials(TArray<UMaterialInterface*>& Materials);
+	ENGINE_API void GetUsedMaterials(TArray<UMaterialInterface*>& Materials);
 
 	// Disable collsion between the bodies specified by index
 	ENGINE_API void DisableCollision(int32 BodyIndexA, int32 BodyIndexB);

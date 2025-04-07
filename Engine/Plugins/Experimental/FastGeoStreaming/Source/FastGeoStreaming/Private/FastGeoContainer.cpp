@@ -7,9 +7,11 @@
 #include "FastGeoStreamingManager.h"
 #include "FastGeoLog.h"
 #include "Async/ParallelFor.h"
-#include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
@@ -415,6 +417,7 @@ public:
 		KnownClasses.Add(UStaticMesh::StaticClass());
 		KnownClasses.Add(UMaterialInterface::StaticClass());
 		KnownClasses.Add(UPhysicalMaterial::StaticClass());
+		KnownClasses.Add(USkeletalMesh::StaticClass());
 
 		SetIsPersistent(true);
 		SetIsSaving(true);

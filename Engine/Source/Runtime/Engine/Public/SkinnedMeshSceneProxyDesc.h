@@ -114,6 +114,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent);
 	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent);
 	ENGINE_API FSkinnedMeshSceneProxyDynamicData();
+	ENGINE_API bool IsValidExternalMorphSetLODIndex(uint32 InLODIndex) const;
 	ENGINE_API const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
 	ENGINE_API int32 GetMeshDeformerMaxLOD() const;

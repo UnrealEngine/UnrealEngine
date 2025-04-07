@@ -52,7 +52,7 @@ private:
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TSet<UActorComponent*>& OutTransformableComponents) const;
 	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
-	FFastGeoTransformResult CanTransformComponent(UStaticMeshComponent* InComponent) const;
+	FFastGeoTransformResult CanTransformComponent(UPrimitiveComponent* InComponent) const;
 	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
 	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
 	void OnSelectionChanged(UObject* Object);

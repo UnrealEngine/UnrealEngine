@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "FastGeoPrimitiveComponent.h"
+#include "FastGeoMeshComponent.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "FastGeoStaticMeshComponent.generated.h"
 
@@ -20,10 +20,10 @@ namespace Nanite
 	class FNaniteResourcesHelper;
 }
 
-class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoPrimitiveComponent
+class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoMeshComponent
 {
 public:
-	typedef FFastGeoPrimitiveComponent Super;
+	typedef FFastGeoMeshComponent Super;
 
 	/** Static type identifier for this element class */
 	static const FFastGeoElementType Type;
@@ -32,13 +32,8 @@ public:
 	virtual ~FFastGeoStaticMeshComponentBase() = default;
 
 	const FCollisionResponseContainer& GetCollisionResponseToChannels() const;
-	UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
 	UMaterialInterface* GetNaniteAuditMaterial(int32 MaterialIndex) const;
-	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
-	UMaterialInterface* GetOverlayMaterial() const;
-	void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
 	const Nanite::FResources* GetNaniteResources() const;
-	int32 GetNumMaterials() const;
 	UStaticMesh* GetStaticMesh() const;
 	bool HasValidNaniteData() const;
 	bool UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const;
@@ -73,6 +68,12 @@ public:
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
 	//~ End IPhysicsBodyInstanceOwner interface
 
+	//~ Begin FFastGeoPrimitiveComponent interface
+	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
+	virtual int32 GetNumMaterials() const override;
+	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	//~ End FFastGeoPrimitiveComponent interface
+
 protected:
 	//~ Begin FFastGeoComponent interface
 	virtual FLinearColor GetDebugColorImp() const override;
@@ -86,23 +87,23 @@ protected:
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 	//~ End FFastGeoPrimitiveComponent interface
+
+	//~ Begin FFastGeoMeshComponent interface
+	virtual UMaterialInterface* GetOverlayMaterial() const override;
+	virtual const TArray<TObjectPtr<UMaterialInterface>>& GetComponentMaterialSlotsOverlayMaterial() const override;
+	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const override;
+	//~ End FFastGeoMeshComponent interface
 
 	virtual FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() = 0;
 	virtual const FStaticMeshSceneProxyDesc& GetStaticMeshSceneProxyDesc() const = 0;
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
-	void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
-	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const;
 	bool ShouldExportAsObstacle(const UNavCollisionBase& InNavCollision) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
 #endif
 
 protected:
-	// Persistent Data
-	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
-
 	// Temporary until LODData support
 	struct FFastGeoStaticMeshComponentLODInfo
 	{

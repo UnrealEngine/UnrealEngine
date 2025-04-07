@@ -45,6 +45,7 @@
 #include "TextureResource.h"
 
 #include "StaticMeshSceneProxyDesc.h"
+#include "StaticMeshComponentHelper.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 
@@ -2692,6 +2693,11 @@ FLODMask FStaticMeshSceneProxy::GetLODMask(const FSceneView* View) const
 	Result.ClampToFirstLOD(CurFirstLODIdx);
 	
 	return Result;
+}
+
+UMaterialInterface* FStaticMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit, bool bIgnoreNaniteOverrideMaterials) const
+{
+	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit, bIgnoreNaniteOverrideMaterials);
 }
 
 bool UStaticMeshComponent::ShouldCreateNaniteProxy(Nanite::FMaterialAudit* OutNaniteMaterials) const
