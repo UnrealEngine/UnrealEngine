@@ -6,7 +6,9 @@
 #include "Containers/UnrealString.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMBytecode.h"
+#include "VerseVM/VVMBytecodeAnalysis.h"
 #include "VerseVM/VVMBytecodeDispatcher.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProcedure.h"
@@ -59,7 +61,7 @@ struct FBytecodePrinter
 	FString Print()
 	{
 		// Do a pre-pass over the procedure's ops to find jump targets.
-		DispatchOps(Procedure.GetOpsBegin(), Procedure.GetOpsEnd(), JumpTargetHandler);
+		DispatchOps(Procedure, JumpTargetHandler);
 
 		// Print the procedure definition.
 		String += FString::Printf(
@@ -99,7 +101,64 @@ struct FBytecodePrinter
 		}
 
 		// Print the procedure's ops.
-		DispatchOps(Procedure.GetOpsBegin(), Procedure.GetOpsEnd(), *this);
+		if (CVarDumpBytecodeAsCFG.GetValueOnAnyThread())
+		{
+			TUniquePtr<BytecodeAnalysis::FCFG> CFG = BytecodeAnalysis::MakeBytecodeCFG(Procedure);
+			TUniquePtr<BytecodeAnalysis::FLiveness> Liveness = BytecodeAnalysis::ComputeBytecodeLiveness(*CFG, Procedure);
+			for (uint32 BlockIndex = 0; BlockIndex < CFG->Blocks.Num(); ++BlockIndex)
+			{
+				BytecodeAnalysis::FBasicBlock* Block = CFG->Blocks[BlockIndex].Get();
+				String += FString::Printf(TEXT("bb#%u:\n"), BlockIndex);
+
+				auto GetLiveness = [](const BytecodeAnalysis::FLiveSet& Live) -> FString {
+					bool bDidPrint = false;
+					FString Result = TEXT("[");
+					Live.ForEach([&](FRegisterIndex Register) {
+						if (bDidPrint)
+						{
+							Result += TEXT(", ");
+						}
+						Result += FString::Printf(TEXT("r%u"), Register.Index);
+						bDidPrint = true;
+					});
+					Result += TEXT("]");
+					return Result;
+				};
+
+				auto GetBlocks = [](const TArray<BytecodeAnalysis::FBasicBlock*>& Blocks) -> FString {
+					FString Result = TEXT("[");
+					bool bDidPrint = false;
+					for (BytecodeAnalysis::FBasicBlock* Block : Blocks)
+					{
+						if (bDidPrint)
+						{
+							Result += TEXT(", ");
+						}
+						Result += FString::Printf(TEXT("bb#%u"), Block->Index);
+						bDidPrint = true;
+					}
+					Result += TEXT("]");
+					return Result;
+				};
+
+				String += FString::Printf(TEXT("  live in: %s\n"), *GetLiveness(Liveness->LiveIn[BlockIndex]));
+				String += FString::Printf(TEXT("  Predecessors: %s\n"), *GetBlocks(Block->Predecessors));
+
+				FOp* Op = Procedure.GetPCForOffset(Block->First());
+				FOp* End = Procedure.GetPCForOffset(Block->Last());
+				while (Op <= End)
+				{
+					Op = DispatchOp(Op, *this);
+				}
+
+				String += FString::Printf(TEXT("  live out: %s\n"), *GetLiveness(Liveness->LiveOut[BlockIndex]));
+				String += FString::Printf(TEXT("  Successors: %s\n\n"), *GetBlocks(Block->Successors));
+			}
+		}
+		else
+		{
+			DispatchOps(Procedure, *this);
+		}
 		PrintLabelIfNeeded(Procedure.GetOpsEnd());
 
 		return MoveTemp(String);
@@ -110,7 +169,7 @@ struct FBytecodePrinter
 		// If this op is the target of a jump, print a label before it.
 		if (FString* Label = JumpTargetHandler.JumpTargetToLabelIndexMap.Find(Op))
 		{
-			String += TEXT("  ");
+			String += TEXT("   ");
 			String += *Label;
 			String += TEXT(":\n");
 		}

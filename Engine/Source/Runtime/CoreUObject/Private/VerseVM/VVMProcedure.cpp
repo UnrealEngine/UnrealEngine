@@ -5,6 +5,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMBytecode.h"
+#include "VerseVM/VVMBytecodeDispatcher.h"
 #include "VerseVM/VVMBytecodeOps.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMCppClassInfo.h"
@@ -215,26 +216,7 @@ TArray<uint8> VProcedure::SanitizeOpCodes()
 template <typename FuncType>
 void VProcedure::ForEachOpCode(FuncType&& Func)
 {
-	for (FOp* CurrentOp = GetOpsBegin(); CurrentOp != GetOpsEnd();)
-	{
-		checkf(CurrentOp != nullptr, TEXT("The current opcode was invalid!"));
-		switch (CurrentOp->Opcode)
-		{
-#define VISIT_OP(Name)                                                    \
-	case EOpcode::Name:                                                   \
-	{                                                                     \
-		FOp##Name* CurrentDerivedOp = static_cast<FOp##Name*>(CurrentOp); \
-		Func(*CurrentDerivedOp);                                          \
-		CurrentOp = BitCast<FOp*>(CurrentDerivedOp + 1);                  \
-		break;                                                            \
-	}
-			VERSE_ENUM_OPS(VISIT_OP)
-#undef VISIT_OP
-			default:
-				V_DIE("Invalid opcode encountered: %u", static_cast<FOpcodeInt>(CurrentOp->Opcode));
-				break;
-		}
-	}
+	DispatchOps(*this, Forward<FuncType>(Func));
 }
 
 } // namespace Verse

@@ -200,6 +200,8 @@ struct FOpEmitter
 
 	TArray<FNamedParam> NamedParameters;
 
+	FFailureContextId GetNextFailureContextId() { return FFailureContextId(NextFailureContextId++); }
+
 private:
 	TWriteBarrier<VUniqueString> FilePath;
 	TWriteBarrier<VUniqueString> ProcedureName;
@@ -211,6 +213,7 @@ private:
 	TArray<FValueOperand> Operands;
 	TArray<FLabel> Labels;
 	TArray<FUnwindEdge> UnwindEdges;
+	uint32 NextFailureContextId{0};
 
 	// An open region of the program with an associated unwind label. Nested regions wrap this label with their own.
 	// As code generation proceeds, this stack is flattened into a series of non-overlapping "unwind edges."

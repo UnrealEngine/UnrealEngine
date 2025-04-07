@@ -2,6 +2,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMBytecodeEmitter.h"
+#include "VerseVM/VVMBytecodeAnalysis.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
@@ -103,6 +105,11 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 	{
 		uint32 LabelOffsetOffset = BitCast<uint8*>(&UnwindEdge->OnUnwind) - BitCast<uint8*>(Procedure.GetOpsBegin());
 		FixupLabel(UnwindEdge->OnUnwind, LabelOffsetOffset);
+	}
+
+	if (CVarDoBytecodeRegisterAllocation.GetValueOnAnyThread())
+	{
+		BytecodeAnalysis::AllocateRegisters(Procedure);
 	}
 
 	return Procedure;

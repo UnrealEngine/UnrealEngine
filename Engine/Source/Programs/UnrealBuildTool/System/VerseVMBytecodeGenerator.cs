@@ -832,9 +832,11 @@ namespace UnrealBuildTool
 			// When there are still unresolved suspensions in this failure context,
 			// we jump to "Done" to continue lenient execution.
 			Inst("BeginFailureContext")
-				.Jump("OnFailure");
+				.Jump("OnFailure")
+				.Const("Id", "FFailureContextId");
 			Inst("EndFailureContext")
-				.Jump("Done");
+				.Jump("Done")
+				.Const("Id", "FFailureContextId");
 
 			Inst("BeginTask")
 				.Arg("Dest", Role.UnifyDef)
