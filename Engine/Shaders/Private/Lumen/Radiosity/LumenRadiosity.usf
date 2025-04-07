@@ -49,10 +49,10 @@ void LumenRadiosityIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		SetIndirectArgs(BaseOffset + 1, NumTraces, /*ThreadGroupSize*/ 32);
 
 		// ERadiosityIndirectArgs::ThreadPerProbe
-		SetIndirectArgs(BaseOffset + 2, CardTileAllocator[ViewIndex] * RadiosityTileSize * RadiosityTileSize, /*ThreadGroupSize*/ 32);
+		SetIndirectArgs(BaseOffset + 2, CardTileAllocator[ViewIndex] * RadiosityTileSize * RadiosityTileSize, /*ThreadGroupSize*/ 64);
 
 		// ERadiosityIndirectArgs::ThreadPerRadiosityTexel
-		SetIndirectArgs(BaseOffset + 3, CardTileAllocator[ViewIndex] * CARD_TILE_SIZE * CARD_TILE_SIZE, /*ThreadGroupSize*/ 32);
+		SetIndirectArgs(BaseOffset + 3, CardTileAllocator[ViewIndex] * CARD_TILE_SIZE * CARD_TILE_SIZE, /*ThreadGroupSize*/ 64);
 
 		// ERadiosityIndirectArgs::HardwareRayTracingThreadPerTrace
 		SetHardwareRayTracingIndirectArgs(BaseOffset + 4, NumTraces, /*ThreadGroupSize*/ 64);
@@ -153,10 +153,11 @@ void LumenRadiosityDistanceFieldTracingCS(
 		uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile) * HemisphereProbeResolution + TraceTexelCoord;
 		RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
 
-		if (ProbeOcclusionStrength > 0)
+		#if PROBE_OCCLUSION
 		{
 			RWTraceHitDistanceAtlas[RadiosityProbeTracingAtlasCoord] = TraceHitDistance;
 		}
+		#endif
 	}
 }
 

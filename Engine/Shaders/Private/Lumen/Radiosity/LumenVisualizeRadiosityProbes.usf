@@ -169,7 +169,7 @@ void VisualizeRadiosityProbesPS(
 	FTwoBandSHVector DiffuseTransferSH = CalcDiffuseTransferSH(WorldNormal, 1);
 	float3 SphereLighting = max(float3(0, 0, 0), DotSH(IrradianceSH, DiffuseTransferSH)) / PI;
 
-	SphereLighting *= View.PreExposure;
+	SphereLighting *= OneOverCachedLightingPreExposure * View.PreExposure;
 
 	OutColor = float4(SphereLighting, 1.0f);
 }

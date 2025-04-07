@@ -14,6 +14,7 @@
 #include "LumenTracingUtils.h"
 #include "LumenHardwareRayTracingCommon.h"
 #include "BlueNoise.h"
+#include "ShaderPrintParameters.h"
 
 int32 GLumenRadiosity = 1;
 FAutoConsoleVariableRef CVarLumenRadiosity(
@@ -63,7 +64,7 @@ FAutoConsoleVariableRef CVarRadiosityFilteringProbePlaneWeighting(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GRadiosityFilteringProbeOcclusion = 1;
+int32 GRadiosityFilteringProbeOcclusion = 0;
 FAutoConsoleVariableRef CVarRadiosityFilteringProbeOcclusion(
 	TEXT("r.LumenScene.Radiosity.ProbeOcclusion"),
 	GRadiosityFilteringProbeOcclusion,
@@ -172,6 +173,18 @@ TAutoConsoleVariable<int32> CVarLumenSceneRadiosityVisualizeProbeRadius(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenSceneRadiosityDebug(
+	TEXT("r.LumenScene.Radiosity.Debug"),
+	false,
+	TEXT("Whether to enable debug mode, which prints various extra debug information from shaders."),
+	ECVF_RenderThreadSafe);
+
+// Used for all Lumen Radiosity shaders
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenRadiosityCommonParameters, )
+	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+END_SHADER_PARAMETER_STRUCT()
+
 namespace LumenRadiosity
 {
 	void AddRadiosityPass(
@@ -208,6 +221,11 @@ namespace LumenRadiosity
 		return GLumenRadiosityTemporalAccumulation != 0
 			&& UE::PixelFormat::HasCapabilities(Lumen::GetIndirectLightingAtlasFormat(), EPixelFormatCapabilities::TypedUAVLoad)
 			&& UE::PixelFormat::HasCapabilities(Lumen::GetNumFramesAccumulatedAtlasFormat(), EPixelFormatCapabilities::TypedUAVLoad);
+	}
+
+	bool UseProbeOcclusion()
+	{
+		return GRadiosityFilteringProbeOcclusion != 0 && GRadiosityFilteringProbeOcclusionStrength > 0.0f;
 	}
 }
 
@@ -319,6 +337,7 @@ class FLumenRadiosityIndirectArgsCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FLumenRadiosityIndirectArgsCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectArgs)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER(uint32, HardwareRayTracingThreadGroupSize)
@@ -361,7 +380,8 @@ class FLumenRadiosityDistanceFieldTracingCS : public FGlobalShader
 	class FThreadGroupSize32 : SHADER_PERMUTATION_BOOL("THREADGROUP_SIZE_32");
 	class FTraceGlobalSDF : SHADER_PERMUTATION_BOOL("TRACE_GLOBAL_SDF");
 	class FSimpleCoverageBasedExpand : SHADER_PERMUTATION_BOOL("GLOBALSDF_SIMPLE_COVERAGE_BASED_EXPAND");
-	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize32, FTraceGlobalSDF, FSimpleCoverageBasedExpand>;
+	class FProbeOcclusion : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FThreadGroupSize32, FTraceGlobalSDF, FSimpleCoverageBasedExpand, FProbeOcclusion>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -407,7 +427,8 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 
 	class FAvoidSelfIntersectionsMode : SHADER_PERMUTATION_ENUM_CLASS("AVOID_SELF_INTERSECTIONS_MODE", LumenHardwareRayTracing::EAvoidSelfIntersectionsMode);
 	class FSurfaceCacheAlphaMasking : SHADER_PERMUTATION_BOOL("SURFACE_CACHE_ALPHA_MASKING");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FAvoidSelfIntersectionsMode, FSurfaceCacheAlphaMasking>;
+	class FProbeOcclusion : SHADER_PERMUTATION_BOOL("PROBE_OCCLUSION");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FAvoidSelfIntersectionsMode, FSurfaceCacheAlphaMasking, FProbeOcclusion>;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -439,6 +460,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingRadiosityLumen
 		FLumenRadiosityHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+		PermutationVector.Set<FLumenRadiosityHardwareRayTracingRGS::FProbeOcclusion>(LumenRadiosity::UseProbeOcclusion());
 		TShaderRef<FLumenRadiosityHardwareRayTracingRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenRadiosityHardwareRayTracingRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
@@ -526,7 +548,7 @@ class FLumenRadiosityIntegrateCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityCommonParameters, RadiosityCommonParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWRadiosityAtlas)
@@ -605,8 +627,7 @@ void LumenRadiosity::InitFrameTemporaries(FRDGBuilder& GraphBuilder, const FLume
 			Lumen::GetLightingDataFormat(),
 			RadiosityFrameTemporaries.bIndirectLightingHistoryValid);
 
-		RadiosityFrameTemporaries.bUseProbeOcclusion = GRadiosityFilteringProbeOcclusion != 0
-			&& GRadiosityFilteringProbeOcclusionStrength > 0.0f
+		RadiosityFrameTemporaries.bUseProbeOcclusion = LumenRadiosity::UseProbeOcclusion()
 			// Self intersection from grazing angle traces causes noise that breaks probe occlusion
 			&& Lumen::UseHardwareRayTracedRadiosity(*FirstView.Family);
 
@@ -622,8 +643,7 @@ void LumenRadiosity::InitFrameTemporaries(FRDGBuilder& GraphBuilder, const FLume
 		}
 		else
 		{
-			RadiosityFrameTemporaries.TraceHitDistanceAtlas = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.Radiosity.DummyTraceHitDistanceAtlas"));
+			RadiosityFrameTemporaries.TraceHitDistanceAtlas = nullptr;
 		}
 
 		RadiosityFrameTemporaries.ProbeSHRedAtlas = RegisterOrCreateRadiosityAtlas(
@@ -669,6 +689,15 @@ void LumenRadiosity::AddRadiosityPass(
 	FRDGBufferRef CardTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumViewOrigins), TEXT("Lumen.Radiosity.CardTileAllocator"));
 	FRDGBufferRef CardTiles = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxCardTiles * NumViewOrigins), TEXT("Lumen.Radiosity.CardTiles"));
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(CardTileAllocator), 0, ComputePassFlags);
+
+	FLumenRadiosityCommonParameters RadiosityCommonParameters;
+	RadiosityCommonParameters.View = Views[0].ViewUniformBuffer;
+	if (CVarLumenSceneRadiosityDebug.GetValueOnRenderThread())
+	{
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForLines(256 * 1024u);
+		ShaderPrint::SetParameters(GraphBuilder, Views[0].ShaderPrintData, RadiosityCommonParameters.ShaderPrintUniformBuffer);
+	}
 
 	const uint32 RadiosityTileSize = Lumen::CardTileSize / RadiosityFrameTemporaries.ProbeSpacing;
 
@@ -740,6 +769,7 @@ void LumenRadiosity::AddRadiosityPass(
 	// Setup indirect args for future passes
 	{
 		FLumenRadiosityIndirectArgsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityIndirectArgsCS::FParameters>();
+		PassParameters->RadiosityCommonParameters = RadiosityCommonParameters;
 		PassParameters->RWIndirectArgs = GraphBuilder.CreateUAV(RadiosityIndirectArgs);
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 #if RHI_RAYTRACING
@@ -788,7 +818,7 @@ void LumenRadiosity::AddRadiosityPass(
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 		PassParameters->RadiosityTexelTraceParameters.ViewIndex = 0;
 		PassParameters->RWTraceRadianceAtlas = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceRadianceAtlas);
-		PassParameters->RWTraceHitDistanceAtlas = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas);
+		PassParameters->RWTraceHitDistanceAtlas = RadiosityFrameTemporaries.TraceHitDistanceAtlas ? GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas) : nullptr;
 
 		const uint32 NumThreadsToDispatch = GRHIPersistentThreadGroupCount * FLumenRadiosityHardwareRayTracingRGS::GetGroupSize();
 		PassParameters->NumThreadsToDispatch = NumThreadsToDispatch;
@@ -801,6 +831,7 @@ void LumenRadiosity::AddRadiosityPass(
 		FLumenRadiosityHardwareRayTracing::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FAvoidSelfIntersectionsMode>(LumenHardwareRayTracing::GetAvoidSelfIntersectionsMode());
 		PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
+		PermutationVector.Set<FLumenRadiosityHardwareRayTracing::FProbeOcclusion>(RadiosityFrameTemporaries.bUseProbeOcclusion);
 
 		const FIntPoint DispatchResolution = FIntPoint(NumThreadsToDispatch, 1);
 		FString Resolution = FString::Printf(TEXT("%ux%u"), DispatchResolution.X, DispatchResolution.Y);
@@ -842,7 +873,7 @@ void LumenRadiosity::AddRadiosityPass(
 	else
 	{
 		FRDGTextureUAVRef TraceRadianceAtlasUAV = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceRadianceAtlas, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGTextureUAVRef TraceHitDistanceAtlasUAV = GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGTextureUAVRef TraceHitDistanceAtlasUAV = RadiosityFrameTemporaries.TraceHitDistanceAtlas ? GraphBuilder.CreateUAV(RadiosityFrameTemporaries.TraceHitDistanceAtlas, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
 		{
@@ -865,6 +896,7 @@ void LumenRadiosity::AddRadiosityPass(
 			PermutationVector.Set<FLumenRadiosityDistanceFieldTracingCS::FThreadGroupSize32>(Lumen::UseThreadGroupSize32());
 			PermutationVector.Set<FLumenRadiosityDistanceFieldTracingCS::FTraceGlobalSDF>(Lumen::UseGlobalSDFTracing(ViewOrigin.Family->EngineShowFlags));
 			PermutationVector.Set<FLumenRadiosityDistanceFieldTracingCS::FSimpleCoverageBasedExpand>(Lumen::UseGlobalSDFTracing(ViewOrigin.Family->EngineShowFlags) && Lumen::UseGlobalSDFSimpleCoverageBasedExpand());
+			PermutationVector.Set<FLumenRadiosityDistanceFieldTracingCS::FProbeOcclusion>(RadiosityFrameTemporaries.bUseProbeOcclusion);
 			auto ComputeShader = GlobalShaderMap->GetShader<FLumenRadiosityDistanceFieldTracingCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
@@ -962,7 +994,7 @@ void LumenRadiosity::AddRadiosityPass(
 
 		FLumenRadiosityIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenRadiosityIntegrateCS::FParameters>();
 		PassParameters->IndirectArgs = RadiosityIndirectArgs;
-		PassParameters->View = ViewOrigin.ReferenceView->ViewUniformBuffer;
+		PassParameters->RadiosityCommonParameters = RadiosityCommonParameters;
 		PassParameters->LumenCardScene = FrameTemporaries.LumenCardSceneUniformBuffer;
 		PassParameters->RadiosityTexelTraceParameters = RadiosityTexelTraceParameters;
 		PassParameters->RadiosityTexelTraceParameters.ViewIndex = OriginIndex;
@@ -992,7 +1024,7 @@ void LumenRadiosity::AddRadiosityPass(
 
 	// Note: extracting source TraceRadianceAtlas and not the filtered one
 	LumenSceneData.RadiosityTraceRadianceAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.TraceRadianceAtlas);
-	LumenSceneData.RadiosityTraceHitDistanceAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.TraceHitDistanceAtlas);
+	LumenSceneData.RadiosityTraceHitDistanceAtlas = RadiosityFrameTemporaries.bUseProbeOcclusion ? GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.TraceHitDistanceAtlas) : nullptr;
 	LumenSceneData.RadiosityProbeSHRedAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.ProbeSHRedAtlas);
 	LumenSceneData.RadiosityProbeSHGreenAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.ProbeSHGreenAtlas);
 	LumenSceneData.RadiosityProbeSHBlueAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.ProbeSHBlueAtlas);
@@ -1117,6 +1149,7 @@ class FVisualizeRadiosityProbesPS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHRedAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHGreenAtlas)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, RadiosityProbeSHBlueAtlas)
+		SHADER_PARAMETER(float, OneOverCachedLightingPreExposure)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1206,6 +1239,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadiosityProbeVisualization(FRDGB
 		PassParameters->PS.RadiosityProbeSHRedAtlas = RadiosityProbeSHRedAtlas;
 		PassParameters->PS.RadiosityProbeSHGreenAtlas = RadiosityProbeSHGreenAtlas;
 		PassParameters->PS.RadiosityProbeSHBlueAtlas = RadiosityProbeSHBlueAtlas;
+		PassParameters->PS.OneOverCachedLightingPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
 
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 			SceneDepth,
