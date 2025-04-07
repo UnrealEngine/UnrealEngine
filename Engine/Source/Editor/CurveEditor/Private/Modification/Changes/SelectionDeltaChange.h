@@ -29,7 +29,12 @@ struct FSelectionDeltaChange
 	/** The per curve changes. */
 	TMap<FCurveModelID, FCurveSelectionDeltaChange> ChangedCurves;
 
-	bool HasChanges() const { return !ChangedCurves.IsEmpty(); }
+	/** Serial number of selection before the change. */
+	uint32 OldSerialNumber = 0;
+	/** Serial number of selection after the change. */
+	uint32 NewSerialNumber = 0;
+
+	bool HasChanges() const { return !ChangedCurves.IsEmpty() || OldSerialNumber != NewSerialNumber; }
 	operator bool() const { return HasChanges(); }
 };
 }

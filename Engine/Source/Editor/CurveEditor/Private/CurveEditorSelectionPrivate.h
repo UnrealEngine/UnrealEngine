@@ -20,4 +20,17 @@ class FAddInternal
 		Selection.AddInternal(CurveID, PointType, Keys, bIncrementSerialNumber);
 	}
 };
+
+/** Implements passkey pattern to restrict access to FCurveEditorSelection::SerialNumber. */
+class FSetSerialNumber
+{
+	friend void SelectionDiffDetail::SetSerialNumberInternal(FCurveEditorSelection&, uint32);
+	
+	explicit FSetSerialNumber(
+		FCurveEditorSelection& Selection, int32 NewSerialNumber
+		)
+	{
+		Selection.SerialNumber = NewSerialNumber;
+	}
+};
 }

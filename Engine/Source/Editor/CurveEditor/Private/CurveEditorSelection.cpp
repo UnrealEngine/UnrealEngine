@@ -6,6 +6,7 @@
 #include "CurveEditor.h"
 #include "CurveEditorTypes.h"
 #include "CurveModel.h"
+#include "Algo/AllOf.h"
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
@@ -23,8 +24,13 @@ FCurveEditorSelection::FCurveEditorSelection(TWeakPtr<FCurveEditor> InWeakCurveE
 
 void FCurveEditorSelection::Clear()
 {
-	CurveToSelectedKeys.Reset();
-	++SerialNumber;
+	const bool bIsAlreadyEmpty = CurveToSelectedKeys.IsEmpty()
+		|| Algo::AllOf(CurveToSelectedKeys, [](const TPair<FCurveModelID, FKeyHandleSet>& Pair){ return Pair.Value.Num() == 0; }); 
+	if (!bIsAlreadyEmpty)
+	{
+		CurveToSelectedKeys.Reset();
+		++SerialNumber;
+	}
 }
 
 void FCurveEditorSelection::SerializeSelection(FArchive& Ar)

@@ -23,4 +23,5 @@ void RevertSelectionChange(FCurveEditorSelection& InOutChange, const FSelectionD
 
 // Private - needed for FAddInternal.
 namespace SelectionDiffDetail { void AddKeysInternal(FCurveEditorSelection&, FCurveModelID, ECurvePointType, TArrayView<const FKeyHandle>); }
+namespace SelectionDiffDetail { void SetSerialNumberInternal(FCurveEditorSelection& Selection, uint32 NewSerialNumber); }
 }

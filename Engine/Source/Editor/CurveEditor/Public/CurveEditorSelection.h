@@ -16,6 +16,7 @@
 
 class FCurveEditor;
 namespace UE::CurveEditor::KeySelection { class FAddInternal; }
+namespace UE::CurveEditor::KeySelection { class FSetSerialNumber; }
 
 struct FCurvePointHandle;
 
@@ -87,6 +88,7 @@ private:
 struct CURVEEDITOR_API FCurveEditorSelection
 {
 	friend UE::CurveEditor::KeySelection::FAddInternal;
+	friend UE::CurveEditor::KeySelection::FSetSerialNumber;
 	
 	/**
 	 * Default constructor
