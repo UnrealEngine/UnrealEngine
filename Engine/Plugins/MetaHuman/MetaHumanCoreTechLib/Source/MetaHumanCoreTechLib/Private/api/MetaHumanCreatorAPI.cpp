@@ -1047,7 +1047,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->faceBodyJointMapping = skinningweightutils::CalculateFaceBodyJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
             mhcApi->m->bodyFaceJointMapping = skinningweightutils::CalculateBodyFaceJointMapping(rigGeometry->GetJointRig(), bodyRigGeometry->GetJointRig());
         }
-        
+
         if (skinningWeightsConfigJson.Contains("neck_seam_snap_config") && skinningWeightsConfigJson["neck_seam_snap_config"].IsObject())
         {
             NeckSeamSnapConfig<float> snapConfig;
@@ -1746,13 +1746,13 @@ bool TITAN_API MetaHumanCreatorAPI::UpdateFaceSkinWeightsFromBody(const std::vec
 
         const int numBodyJoints = m->archetypeBodyGeometry->GetJointRig().NumJoints();
         // set up the skinning weight matrices from the triplets
-        std::vector<SparseMatrix<float>> combinedBodySkinningWeights(InCombinedBodySkinWeights.size()); 
+        std::vector<SparseMatrix<float>> combinedBodySkinningWeights(InCombinedBodySkinWeights.size());
         for (size_t lod = 0; lod < combinedBodySkinningWeights.size(); ++lod)
         {
             combinedBodySkinningWeights[lod] = SparseMatrix<float>(InCombinedBodySkinWeights[lod].first, numBodyJoints);
             combinedBodySkinningWeights[lod].setFromTriplets(InCombinedBodySkinWeights[lod].second.begin(), InCombinedBodySkinWeights[lod].second.end());
         }
-        
+
         std::vector<Eigen::Matrix<float, -1, -1>> updatedHeadSkinningWeights;
         UpdateHeadMeshSkinningWeightsFromBody(rigGeometry, combinedBodySkinningWeights, m->neckBodySnapConfig, m->headVertexSkinningWeightsMasks, m->bodyFaceJointMapping, m->faceBodyJointMapping,
             m->barycentricCoordinatesForOddLods, updatedHeadSkinningWeights, m->threadPool);
@@ -1823,10 +1823,9 @@ int MetaHumanCreatorAPI::SelectVertex(const Eigen::Matrix<float, 3, -1>& Vertice
 	if (tID >= 0)
 	{
 		int bestK = 0;
-		Eigen::Vector3f dirNormalized = Direction.normalized();
-		Eigen::Matrix3f triangleVertices = Vertices(Eigen::all, m->meshQuery.triangles.col(tID).transpose());
-		Eigen::Vector3f intersection = triangleVertices * bc.transpose();
-		Eigen::RowVector3f distPerVertex = (triangleVertices.colwise() - intersection).colwise().norm();
+		const Eigen::Matrix3f triangleVertices = Vertices(Eigen::all, m->meshQuery.triangles.col(tID).transpose());
+		const Eigen::Vector3f intersection = triangleVertices * bc.transpose();
+		const Eigen::RowVector3f distPerVertex = (triangleVertices.colwise() - intersection).colwise().norm();
 		distPerVertex.minCoeff(&bestK);
 		return m->meshQuery.triangles.col(tID)[bestK];
 	}
@@ -3037,7 +3036,7 @@ bool MetaHumanCreatorAPI::State::TranslateGizmo(int GizmoIndex, const float Delt
         pos = pos.array().min(maxTranslation.array().max(prevPos.array()));
         Eigen::Vector3f delta = updatedPos - pos;
         pos.array() += 2.0f / (1.0f + (- 2.0f * delta.array() * bboxExtension).exp()) - 1.0f;
-        
+
         newFaceState->SetPatchTranslation(GizmoIndex, pos);
         if (bInSymmetric && m->dmtGizmoData->HasSymmetry())
         {
@@ -3335,10 +3334,10 @@ int MetaHumanCreatorAPI::State::SelectFaceVertex(const Eigen::Vector3f& InOrigin
 		{
 			return VertexID;
 		}
-		
+
 		int vID= m->mhcApi->SelectVertex(Vertices, InOriginXYZ, InDirectionXYZ);
 		auto faceRange = m->mhcApi->m->patchBlendModelDataManipulator->GetRangeForMeshIndex(0);
-		
+
 		if (vID >= faceRange.first && vID < faceRange.second)
 		{
 			VertexID = vID - faceRange.first;
@@ -3348,7 +3347,7 @@ int MetaHumanCreatorAPI::State::SelectFaceVertex(const Eigen::Vector3f& InOrigin
 			OutVertex = Vertices.col(vID);
 			OutNormal = Normals.col(vID - faceRange.first);
 		}
-		
+
 		return VertexID;
 	}
 	catch (const std::exception& e)

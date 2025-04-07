@@ -65,8 +65,8 @@ private:
     };
 
     // members for storing the data
-    Eigen::Ref<const point_data_t> points;
-    Eigen::Ref<const primitive_data_t> primitives;
+    Eigen::Map<const point_data_t> points{nullptr};
+    Eigen::Map<const primitive_data_t> primitives{nullptr};
     std::vector<helper_data_t> meta;
 
     // tree structure data
@@ -232,7 +232,7 @@ public:
      */
     void Update(const scalar_t* pointsData_, TaskThreadPool* threadPool = nullptr)
     {
-        points = Eigen::Map<const point_data_t>(pointsData_, points.rows(), 3);
+        new (&points) Eigen::Map<const point_data_t>(pointsData_, points.rows(), 3);
         Update(threadPool);
     }
 

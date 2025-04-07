@@ -48,6 +48,8 @@ public:
     const std::vector<int>& GetVertexIDs() const { return m_vertexIDs; }
     const Eigen::VectorXf& GetWeights() const { return m_weights; }
     const Eigen::Vector3f& GetNormal() const { return m_normal; }
+    float GetMaxInputValue() const { return maxInputValue; }
+    float GetMinInputValue() const { return minInputValue; }
     const std::vector<BarycentricCoordinates<float>>& GetBarycentricCoordinates() const { return m_barycentricCoordinates; }
 
 private:
@@ -59,6 +61,8 @@ private:
     int m_numVertices{};
     std::vector<BarycentricCoordinates<float>> m_barycentricCoordinates;
     std::vector<Eigen::Vector3f> m_debugPoints;
+    float minInputValue = 0.0f;
+    float maxInputValue = 0.0f;
 
 };
 

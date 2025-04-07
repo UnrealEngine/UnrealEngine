@@ -83,19 +83,23 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
 static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmarksPath, dna::Reader* CombinedBodyArchetypeDnaReader)
 {
     std::vector<int> vertexIndices;
-    
-    const int meshIndex = 0;
-    auto rigGeometry = std::make_shared<RigGeometry<float>>();
-    TITAN_CHECK_OR_RETURN(rigGeometry->Init(CombinedBodyArchetypeDnaReader, true), {}, "cannot load rig geometry");
-    const std::string meshName = rigGeometry->GetMeshName(meshIndex);
 
-    auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
-    meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
-
-    for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
+    if (std::filesystem::exists(RegionLandmarksPath))
     {
-        vertexIndices.push_back(landmark.second.Index(0));
+		const int meshIndex = 0;
+		auto rigGeometry = std::make_shared<RigGeometry<float>>();
+		TITAN_CHECK_OR_RETURN(rigGeometry->Init(CombinedBodyArchetypeDnaReader, true), {}, "cannot load rig geometry");
+		const std::string meshName = rigGeometry->GetMeshName(meshIndex);
+
+		auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
+		meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
+
+		for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
+		{
+			vertexIndices.push_back(landmark.second.Index(0));
+		}
     }
+
     return vertexIndices;
 }
 

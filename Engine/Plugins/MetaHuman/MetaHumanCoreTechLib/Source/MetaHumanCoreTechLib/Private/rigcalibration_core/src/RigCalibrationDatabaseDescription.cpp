@@ -157,23 +157,36 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
             {
                 if (jointsAndBlends)
                 {
-                    m_archetypeDnaPath =  makeAbsolute(json["archetype"]["joints_and_blends"].String());
+                    if (json["archetype"]["joints_and_blends"].IsObject())
+                    {
+                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_and_blends"]["with_rbf"].String());
+                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_and_blends"]["without_rbf"].String());
+                    }
+                    else
+                    {
+                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_and_blends"].String());
+                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_and_blends"].String());
+                    }
                 }
                 else
                 {
-                    m_archetypeDnaPath =  makeAbsolute(json["archetype"]["joints_only"].String());
+                    if (json["archetype"]["joints_only"].IsObject())
+                    {
+                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_only"]["with_rbf"].String());
+                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_only"]["without_rbf"].String());
+                    }
+                    else
+                    {
+                        m_archetypeDnaPath[0] =  makeAbsolute(json["archetype"]["joints_only"].String());
+                        m_archetypeDnaPath[1] =  makeAbsolute(json["archetype"]["joints_only"].String());
+                    }
                 }
             }
-            else
-            {
-                LOG_ERROR("archetype field is object but it does not contain neither joints_only nor joints_and_blends field.");
-                return false;
-            }
         }
-
         else
         {
-            m_archetypeDnaPath = makeAbsolute(json["archetype"].String());
+            m_archetypeDnaPath[0] = makeAbsolute(json["archetype"].String());
+            m_archetypeDnaPath[1] = makeAbsolute(json["archetype"].String());
         }
     }
     else
@@ -199,28 +212,42 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
             {
                 if (jointsAndBlends)
                 {
-                    m_rigDefinitionPath =  makeAbsolute(json["rdf"]["joints_and_blends"].String());
+                    if (json["rdf"]["joints_and_blends"].IsObject())
+                    {
+                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_and_blends"]["with_rbf"].String());
+                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_and_blends"]["without_rbf"].String());
+                    }
+                    else
+                    {
+                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_and_blends"].String());
+                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_and_blends"].String());
+                    }
                 }
                 else
                 {
-                    m_rigDefinitionPath =  makeAbsolute(json["rdf"]["joints_only"].String());
+                    if (json["rdf"]["joints_only"].IsObject())
+                    {
+                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_only"]["with_rbf"].String());
+                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_only"]["without_rbf"].String());
+                    }
+                    else
+                    {
+                        m_rigDefinitionPath[0] =  makeAbsolute(json["rdf"]["joints_only"].String());
+                        m_rigDefinitionPath[1] =  makeAbsolute(json["rdf"]["joints_only"].String());
+                    }
                 }
-            }
-            else
-            {
-                LOG_ERROR("rdf field is object but it does not contain neither joints_only nor joints_and_blends field.");
-                return false;
             }
         }
         else
         {
-            m_rigDefinitionPath = makeAbsolute(json["rdf"].String());
+            m_rigDefinitionPath[0] = makeAbsolute(json["rdf"].String());
+            m_rigDefinitionPath[1] = makeAbsolute(json["rdf"].String());
         }
     }
     else
     {
         LOG_ERROR("Pca model database description does not contain rdf.");
-        return false;
+        // return false;
     }
 
     if (json.Contains("calibration_configuration"))
@@ -279,6 +306,16 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
     }
 
     return true;
+}
+
+const std::string& RigCalibrationDatabaseDescription::GetRigDefinitionFilePath(bool rbf) const
+{
+    return rbf ? m_rigDefinitionPath[1] : m_rigDefinitionPath[0];
+}
+
+const std::string& RigCalibrationDatabaseDescription::GetArchetypeDnaFilePath(bool rbf) const
+{
+    return rbf ? m_archetypeDnaPath[1] : m_archetypeDnaPath[0];
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

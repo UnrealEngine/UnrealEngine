@@ -60,7 +60,7 @@ namespace detail {
     void uint16_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint16_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
     void uint8_to_fp_reshape_square_hwc2hwc(Eigen::Ref<const Eigen::VectorX<std::uint8_t>> in, Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& out, TaskThreadPool* threadPool = nullptr);
     Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> normalize_normal_map(const Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>& normal_map);
-    void LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CalibrationParams>& calibration_params);
+    bool LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CalibrationParams>& calibration_params);
     float Interpolate(const std::array<float, 2>& extremes, const float x);
 }
 

@@ -77,7 +77,12 @@ public:
     Vector3 BodyAlbedoGain(const Vector2& vui) const;
 
 private:
-    const std::string m_requiredTsModelVersion{"1.1-B"};
+    void GradeHF(ImageType& HF,
+                 const float alpha_h_redness,
+                 const float alpha_s_satu,
+                 TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr) const;
+
+    const std::string m_requiredTsModelVersion{"1.2-B"};
     TextureModelParams m_params;
     std::vector<CalibrationParams> m_calibration;
     SLModel m_slModel{};

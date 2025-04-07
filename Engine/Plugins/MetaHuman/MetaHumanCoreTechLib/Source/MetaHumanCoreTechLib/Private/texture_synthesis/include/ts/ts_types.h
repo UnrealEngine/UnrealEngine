@@ -17,7 +17,8 @@ enum Data_Type : uint8_t
     pca_S,
     pca_T,
     v1_ranges,
-    Count,
+    yellow_mask,
+    Count
 };
 
 enum TextureType : uint8_t

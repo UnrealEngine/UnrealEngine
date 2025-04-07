@@ -222,7 +222,8 @@ void FMetaHumanTextureSynthesizerModelData::LoadMapsFromFolder(const FString& In
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_mu, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_mu.npy"), sizeof(float)));
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_S, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_S.npy"), sizeof(float)));
 	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::pca_T, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/skin_tones_pca_T.npy"), sizeof(float)));
-	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::v1_ranges, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/v1_ranges.npy"), sizeof(float)));
+	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::v1_ranges, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/v1_ranges.npy"), sizeof(float)));	
+	SynthesisModelData.Add(TITAN_NAMESPACE::ts::Data_Type::yellow_mask, UE::MetaHuman::LoadFromNPY(InModelDataFolderPath + TEXT("/yellow_mask.npy"), sizeof(float)));
 }
 
 bool FMetaHumanTextureSynthesizerModelData::IsValidForSynthesis() const

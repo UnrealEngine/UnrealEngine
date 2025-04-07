@@ -65,8 +65,8 @@ private:
     };
 
     // members for storing the data
-	Eigen::Map<const point_data_t> points{ nullptr };
-	Eigen::Map<const primitive_data_t> primitives{ nullptr };
+    Eigen::Map<const point_data_t> points{nullptr};
+    Eigen::Map<const primitive_data_t> primitives{nullptr};
     std::vector<helper_data_t> meta;
 
     // tree structure data

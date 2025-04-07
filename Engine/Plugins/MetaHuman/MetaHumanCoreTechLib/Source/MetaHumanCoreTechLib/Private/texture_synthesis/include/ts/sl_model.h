@@ -19,6 +19,7 @@ public:
     using Vector2 = Eigen::Vector2<Scalar>;
     using Vector3 = Eigen::Vector3<Scalar>;
     using VectorX = Eigen::VectorX<Scalar>;
+    using RowVectorX = Eigen::RowVectorX<Scalar>;
     using MatrixType = Eigen::Matrix<Scalar, -1, -1, Eigen::RowMajor>;
     using ImageType = Eigen::Matrix<Vector3, -1, -1, Eigen::RowMajor>;
 
@@ -31,17 +32,18 @@ public:
 
     //! @returns True if the SL model has valid data.
     bool is_valid() const;
-    ImageType synthesize_neutral_LF(const Vector2& v) const;
+    ImageType synthesize_neutral_LF(const Vector2& v, const float yellow_offset=0.0f) const;
     Vector3 skin_tone(const Vector2& v) const { return m_skin_tones_pca.Reconstruct(v); }
     const MatrixType& LF_model() const;
     Vector2 ProjectSkinTone(const Vector3& skin_tone) const;
-    static VectorX linear_regression(const Vector2& v, const MatrixType& B);
 
 private:
-    // TODO: Eigen value initialization?
+    MatrixType yellow_graded_LF_model(const float yellow_offset) const;
+
     int m_res_LF{};
     PCA<MatrixType> m_skin_tones_pca{};
     MatrixType m_LF_model{};
+    RowVectorX m_yellow_mask{};
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

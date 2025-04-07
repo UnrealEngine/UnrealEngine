@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include <filesystem>
 #include <ts/utils/ts_utils.h>
 #include <ts/ResizeHelper.h>
 #include <carbon/Math.h>
@@ -11,6 +12,7 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 namespace detail
 {
 using ImageType = Eigen::Matrix<Eigen::Vector3f, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
+using ImageTypeUint8 = Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>;
 
 ImageType ResizeImage(const ImageType& image, const int new_size, const Eigen::Vector3f& offset, TaskThreadPool* threadPool)
 {
@@ -59,8 +61,7 @@ ImageType uint16_to_fp(const uint8_t* imageData, int resolution) {
 
 ImageType ModelDataToImageType(const Model_Data& model_data)
 {
-    if (model_data.word_size() != 1 && model_data.word_size() != 2)
-        CARBON_ASSERT(model_data.word_size() == 1 || model_data.word_size() == 2, "Incorrect word size");
+    CARBON_ASSERT(model_data.word_size() == 1 || model_data.word_size() == 2, "Incorrect word size");
     if (model_data.word_size() == 1)
         return detail::uint8_to_fp(model_data.data<uint8_t>(), model_data.cols());
     else
@@ -162,10 +163,13 @@ ImageType normalize_normal_map(const ImageType& normal_map)
     return normal_map_normalized;
 }
 
-void LoadTSParams(const std::string& ts_params_path, 
+bool LoadTSParams(const std::string& ts_params_path, 
                   TextureModelParams& model_params,
                   std::vector<CalibrationParams>& calibration_params)
 {   
+    if (!std::filesystem::exists(ts_params_path)) {
+        return false;
+    }
     const JsonElement ts_params_json = ReadJson(ReadFile(ts_params_path));
 
     // TextureModel parameters
@@ -182,6 +186,8 @@ void LoadTSParams(const std::string& ts_params_path,
         const JsonElement& chr_json = calibration_json[chr_i];
         calibration_params.push_back(CalibrationParams(chr_json));
     }
+
+    return true;
 }
 
 float Interpolate(const std::array<float, 2>& extremes, const float x)

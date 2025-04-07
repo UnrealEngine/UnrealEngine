@@ -5,11 +5,6 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 
-SLModel::VectorX SLModel::linear_regression(const SLModel::Vector2& v, const SLModel::MatrixType& B)
-{
-    return B.transpose() * Vector3(Scalar(1), v[0], v[1]);
-}
-
 SLModel::SLModel(const TextureModelParams& params)
     : m_res_LF(params.resolution_LF)
 {}
@@ -24,6 +19,9 @@ bool SLModel::Load(IModel_Data_Provider& modelDataProvider)
 
     // Load LF model
     m_LF_model = detail::ModelDataToEigenMap<float>(modelDataProvider.load(TextureType::ALBEDO));
+
+    // Load yellow mask
+    m_yellow_mask = detail::ModelDataToEigenMap<float>(modelDataProvider.load(Data_Type::yellow_mask)).transpose();
 
     return is_valid();
 }
@@ -46,6 +44,11 @@ bool SLModel::is_valid() const
         LOG_ERROR("unexpected LF model size: {} instead of {}", m_LF_model.cols(), size);
         return false;
     }
+    if (m_yellow_mask.cols() != size)
+    {
+        LOG_ERROR("unexpected yellow mask size: {} instead of {}", m_yellow_mask.cols(), size);
+        return false;
+    }
     return true;
 }
 
@@ -54,11 +57,38 @@ const SLModel::MatrixType& SLModel::LF_model() const
     return m_LF_model;
 }
 
-SLModel::ImageType SLModel::synthesize_neutral_LF(const Vector2& v) const
+SLModel::MatrixType SLModel::yellow_graded_LF_model(const float yellow_offset) const
 {
-    const VectorX texture_LF_c1 = linear_regression(v, m_LF_model);
-    const auto texture_LF = detail::reshape_square_hwc2hwc(texture_LF_c1);
+    const Scalar gain_R = 1.0f + 1.2f * yellow_offset;
+    const Scalar gain_G = 1.0f + 0.25f * yellow_offset;
+    const Scalar gain_B = 1.0f - 2.0f * yellow_offset;
+    const int n_pixels = m_res_LF * m_res_LF;
     
+    MatrixType graded = m_LF_model;
+    RowVectorX LF_1 = m_LF_model.row(1);
+    RowVectorX LF_1_graded = LF_1;
+
+    // Full yellow grading
+    for (int i = 0; i < n_pixels; ++i)
+    { 
+        LF_1_graded[3 * i] *= gain_R;
+        LF_1_graded[3 * i + 1] *= gain_G;
+        LF_1_graded[3 * i + 2] *= gain_B;
+    }
+
+    // Masked yellow grading
+    const RowVectorX one = VectorX::Ones(3 * n_pixels).transpose();
+    LF_1 = LF_1.cwiseProduct(one - m_yellow_mask) + LF_1_graded.cwiseProduct(m_yellow_mask);
+    
+    graded.row(1) = LF_1;
+    return graded;
+}
+
+SLModel::ImageType SLModel::synthesize_neutral_LF(const Vector2& v, const float yellow_offset) const
+{
+    const auto graded_model = yellow_graded_LF_model(yellow_offset);
+    const VectorX texture_LF_c1 = graded_model.transpose() * Vector3(Scalar(1), v[0], v[1]);
+    const auto texture_LF = detail::reshape_square_hwc2hwc(texture_LF_c1);
     return texture_LF;
 }
 

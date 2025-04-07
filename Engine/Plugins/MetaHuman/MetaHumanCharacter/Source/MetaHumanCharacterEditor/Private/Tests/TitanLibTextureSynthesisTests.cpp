@@ -28,7 +28,7 @@ namespace UE::MetaHuman
 		}
 	 
 		const FString TextureSynthesisModelDir = Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models");
-		const FString DefaultModelName(TEXT("TS-1.1-B_Titan_res-128_nchr-003"));
+		const FString DefaultModelName(TEXT("TS-1.2-B_UE_res-128_nchr-003"));
 
 		return TextureSynthesisModelDir / DefaultModelName;
 	}

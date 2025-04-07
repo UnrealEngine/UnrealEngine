@@ -14,7 +14,10 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::ts)
 bool TextureModel::Load(const std::string& ts_params_path, IModel_Data_Provider& modelDataProvider)
 {
     // TS parameters
-    ts::detail::LoadTSParams(ts_params_path, m_params, m_calibration);
+    if (!ts::detail::LoadTSParams(ts_params_path, m_params, m_calibration))
+    {
+        return false;
+    };
 
     // If the local model has an incorrect version, fail initalization
     if (m_params.ts_model_version != m_requiredTsModelVersion)
@@ -193,8 +196,12 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     const float v_ui_0 = params.v_ui[0];
     const int HF_i = params.HF_index;
 
+    // Calibrated parameters
     const float alpha_L = detail::Interpolate(m_calibration[HF_i].alpha_L, v_ui_0);
     const float alpha_H = detail::Interpolate(m_calibration[HF_i].alpha_H, v_ui_0);
+    const float alpha_h_redness = detail::Interpolate(m_calibration[HF_i].alpha_h_redness, v_ui_0);
+    const float alpha_s_satu = detail::Interpolate(m_calibration[HF_i].alpha_s_satu, v_ui_0);
+    const float LF_yellow_offset = detail::Interpolate(m_calibration[HF_i].LF_yellow_offset, v_ui_0);
 
     // load data
     Model_Data modelData = modelDataProvider.load(params.texture_type, Frequency::HF, params.map_id, HF_i);
@@ -225,7 +232,7 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     CARBON_ASSERT(resolution_HF == params.resolution, "Incorrect model resolution");
 
     // LF synthesis
-    LF = m_slModel.synthesize_neutral_LF(v);
+    LF = m_slModel.synthesize_neutral_LF(v, LF_yellow_offset);
     LF_complement = detail::ModelDataToImageType(neutralModelDataLF);
     LF_texture.resize(resolution_LF, resolution_LF);
     auto LF_synthesis = [&](int start, int end) {
@@ -250,6 +257,9 @@ bool TextureModel::SynthesizeAlbedo(Eigen::Vector4<uint8_t>* const out_data,
     
     // HF neutral
     HF_neutral = detail::ModelDataToImageType(neutralModelData);
+
+    // Grade HF neutral
+    GradeHF(HF_neutral, alpha_h_redness, alpha_s_satu, task_thread_pool);
 
     // Complete NEUTRAL: Add LF and HF
     auto neutral_synthesis = [&](int start, int end) {
@@ -433,6 +443,31 @@ TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
     const float x = vui(0);
     const float curve = 2 * x * x - 5 * x + 4;
     return Vector3(3.0f, 2.0f, 5.0f) * curve;
+}
+
+void TextureModel::GradeHF(ImageType& HF,
+                           const float alpha_h_redness,
+                           const float alpha_s_satu,
+                           TITAN_NAMESPACE::TaskThreadPool* task_thread_pool) const
+{
+    const int resolution = int(HF.cols());
+    const Scalar div3{1.0 / 3.0};
+    auto grade_hf = [&](int start, int end) {
+        for (int r = start; r < end; ++r) {
+            for (int c = 0; c < resolution; ++c) {
+                // Luminance (average-based)
+                const Eigen::Vector3<Scalar> lum = Eigen::Vector3<Scalar>::Constant(HF(r, c).sum() * div3);
+                
+                // Saturation
+                HF(r, c) = lum + (HF(r, c) - lum) * alpha_s_satu;
+                
+                // Redness
+                HF(r, c)[0] *= (1.0f - alpha_h_redness);
+            }
+        }
+    };
+    if (task_thread_pool) task_thread_pool->AddTaskRangeAndWait(resolution, grade_hf);
+    else grade_hf(0, resolution);   
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::ts)

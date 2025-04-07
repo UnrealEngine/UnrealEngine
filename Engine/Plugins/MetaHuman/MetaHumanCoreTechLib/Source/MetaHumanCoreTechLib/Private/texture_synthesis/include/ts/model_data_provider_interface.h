@@ -85,19 +85,19 @@ struct IModel_Data_Provider
 {
     // Load a texture image with the required parameters.
     // The texture images represent different kinds of data, depending on the parameters and
-    // on whether the model will perform LF synthesis for the present texture type. This is as follows:
-    // - If LF synthesis is required for texture_type (i.e. "albedo" -> always, "normal" -> if specified, "cavity" -> never):
+    // on the texture type. This is as follows:
+    // - For albedo maps (since we need to syntesize these):
     //       LF textures:
     //           map_id = 0 (neutral)  -> LF neutral complement
-    //           map_id > 0 (animated) -> LF animated delta (if present)
+    //           map_id > 0 (animated) -> LF animated delta
     //       HF textures:
     //           map_id = 0 (neutral)  -> neutral HF
-    //           map_id > 0 (animated) -> HF animated delta (if present)
-    // - If LF synthesis is NOT required (direct selection):
+    //           map_id > 0 (animated) -> HF animated delta
+    // - For normal and cavity maps (since we need to directly select those):
     //       LF textures not present
     //       HF textures:
     //           map_id = 0 (neutral)  -> full neutral texture
-    //           map_id > 0 (animated) -> full animated delta (if present)
+    //           map_id > 0 (animated) -> full animated delta (normals only)
     [[nodiscard]] virtual Model_Data load(TextureType texture_type, Frequency frequency, int map_id, int HFIndex) = 0;
     
     // Load data types dependent on texture type. Our only case: LF models

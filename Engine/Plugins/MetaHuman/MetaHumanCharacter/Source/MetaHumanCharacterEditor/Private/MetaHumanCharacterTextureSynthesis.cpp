@@ -239,8 +239,8 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 	// Paths to find model data in order of priority
 	const FString DefaultModelPaths[] =
 	{
-		Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis/TS-1.1-B_UE_res-1024_nchr-154"),
-		Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models/TS-1.1-B_Titan_res-128_nchr-003")
+		Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis/TS-1.2-B_UE_res-1024_nchr-154"),
+		Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models/TS-1.2-B_UE_res-128_nchr-003")
 	};
 
 	bool bIsModelLoaded = false;

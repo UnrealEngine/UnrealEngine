@@ -5,6 +5,7 @@
 #include <carbon/Common.h>
 #include <vector>
 #include <string>
+#include <array>
 #include <map>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
@@ -31,9 +32,9 @@ public:
 
     const std::string& GetModelVersionIdentifer() const { return m_modelVersionIdentifier; }
 
-    const std::string& GetRigDefinitionFilePath() const { return m_rigDefinitionPath; }
+    const std::string& GetRigDefinitionFilePath(bool rbf) const;
 
-    const std::string& GetArchetypeDnaFilePath() const { return m_archetypeDnaPath; }
+    const std::string& GetArchetypeDnaFilePath(bool rbf) const;
 
     const std::string& GetCalibrationConfigurationFile() const { return m_calibrationConfigurationFile; }
 
@@ -66,8 +67,8 @@ private:
     std::string m_skinningModelPath;
     std::vector<std::string> m_loadedModelNames;
     std::string m_loadedIdentityModelName;
-    std::string m_archetypeDnaPath;
-    std::string m_rigDefinitionPath;
+    std::array<std::string, 2> m_archetypeDnaPath;
+    std::array<std::string, 2> m_rigDefinitionPath;
     std::string m_calibrationConfigurationFile;
     std::string m_neutralFittingConfigurationFile;
     std::string m_blendshapeModelSuffix = "_bs";

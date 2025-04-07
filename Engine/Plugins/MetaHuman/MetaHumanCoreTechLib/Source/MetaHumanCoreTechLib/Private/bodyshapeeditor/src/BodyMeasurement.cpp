@@ -132,7 +132,14 @@ std::vector<BodyMeasurement> BodyMeasurement::FromJSON(const JsonElement& json, 
             }
             result.m_normal = { normal[0], normal[1], normal[2] };
             result.m_numVertices = numVertices;
-
+            if(item.Contains("minInputValue"))
+            {
+                result.minInputValue = item["minInputValue"].Value<float>();
+            }
+            if(item.Contains("maxInputValue"))
+            {
+                result.maxInputValue = item["maxInputValue"].Value<float>();
+            }
             measurements.emplace_back(result);
         }
     }
