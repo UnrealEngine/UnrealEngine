@@ -227,8 +227,6 @@ namespace UE::Audio::Insights
 			{
 				EntryRef.EntryType = FSoftObjectPath(EntryRef.Name).IsAsset() ? EAudioBusEntryType::AssetBased : EAudioBusEntryType::CodeGenerated;
 			}
-
-			EntryRef.bIsRegistered = true;
 		});
 
 		ProcessMessageQueue<FAudioBusDeactivateMessage>(TraceMessages.DeactivateMessages, GetEntry,
@@ -237,8 +235,6 @@ namespace UE::Audio::Insights
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
 				FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
-
-				EntryRef.bIsRegistered = false;
 
 				if (EntryRef.EntryType == EAudioBusEntryType::CodeGenerated)
 				{
@@ -254,13 +250,10 @@ namespace UE::Audio::Insights
 			{
 				FAudioBusAssetDashboardEntry& EntryRef = *OutEntry->Get();
 
-				// We should only receive activity messages from registered buses
-				const bool bIsRegistered = EntryRef.bIsRegistered || (!EntryRef.Name.IsEmpty() && EntryRef.EntryType != EAudioBusEntryType::None);
-				if (bIsRegistered)
+				if (!EntryRef.Name.IsEmpty() && EntryRef.EntryType != EAudioBusEntryType::None)
 				{
 					EntryRef.bHasActivity = Msg.bHasActivity;
 					EntryRef.Timestamp = Msg.Timestamp;
-					EntryRef.bIsRegistered = true;
 				}
 			}
 		});

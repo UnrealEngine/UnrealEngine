@@ -144,15 +144,6 @@ namespace UE::Audio::Insights
 						SNew(STextBlock)
 						.Text(ValueText)
 						.MinDesiredWidth(300)
-						.ColorAndOpacity_Lambda([InRowData]()
-						{
-							static const FSlateColor DefaultColor(FColor::White);
-							static const FSlateColor AudioBusAssetColor(FColor(80, 200, 255));
-							
-							const FAudioBusAssetDashboardEntry& AudioBusAssetDashboardEntry = AudioBusesPrivate::CastEntry(InRowData.Get());
-
-							return AudioBusAssetDashboardEntry.bIsRegistered ? AudioBusAssetColor : DefaultColor;
-						})
 						.OnDoubleClicked_Lambda([this, InRowData](const FGeometry& MyGeometry, const FPointerEvent& PointerEvent)
 						{
 							if (GEditor)

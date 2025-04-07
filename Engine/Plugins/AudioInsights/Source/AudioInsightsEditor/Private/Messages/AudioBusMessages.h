@@ -85,7 +85,6 @@ namespace UE::Audio::Insights
 
 		TWeakObjectPtr<UAudioBus> AudioBus;
 		uint32 AudioBusId = INDEX_NONE;
-		bool bIsRegistered = false;
 		bool bHasActivity = false;
 	};
 } // namespace UE::Audio::Insights
