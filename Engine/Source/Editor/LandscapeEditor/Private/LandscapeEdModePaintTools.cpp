@@ -110,8 +110,7 @@ public:
 		                   (InViewportClient->Viewport->KeyState(EKeys::Equals) || InViewportClient->Viewport->KeyState(EKeys::Hyphen)))
 		, bAddToAllowList(bIsAllowListMode && InViewportClient->Viewport->KeyState(EKeys::Equals))
 	{
-		// bApplyWithoutMovingPaint option only applies to the component brush
-		bUseContinuousApply = InEdMode->UISettings->bApplyWithoutMovingPaint && InEdMode->CurrentBrush->GetBrushType() == ELandscapeBrushType::Component;
+		bUseContinuousApply = InEdMode->UISettings->bApplyWithoutMovingPaint;
 	}
 
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)

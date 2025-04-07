@@ -110,7 +110,7 @@ ULandscapeEditorObject::ULandscapeEditorObject(const FObjectInitializer& ObjectI
 	, PaintBrushFalloff(0.5f)
 	, bUseClayBrush(false)
 	, bApplyWithoutMovingHeight(true)
-	, bApplyWithoutMovingPaint(true)
+	, bApplyWithoutMovingPaint(false)
 
 	, AlphaBrushScale(0.5f)
 	, bAlphaBrushAutoRotate(true)

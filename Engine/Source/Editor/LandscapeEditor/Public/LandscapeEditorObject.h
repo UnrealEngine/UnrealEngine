@@ -669,7 +669,7 @@ public:
 	bool bApplyWithoutMovingHeight;
 
 	// Apply brush continuously while held stationary, after a small delay
-	UPROPERTY(Category = "Brush Settings", EditAnywhere, NonTransactional, meta = (DisplayName = "Apply without Moving", ShowForTools = "Paint", ShowForBrushes = "BrushSet_Component"))
+	UPROPERTY(Category = "Brush Settings", EditAnywhere, NonTransactional, meta=(DisplayName = "Apply without Moving", ShowForTools =" Paint", ShowForBrushes = "BrushSet_Circle,BrushSet_Alpha,BrushSet_Pattern,BrushSet_Component"))
 	bool bApplyWithoutMovingPaint;   // Internally, store a separate "Apply without Moving" value for paint mode
 
 	// Alpha/Pattern Brush:
