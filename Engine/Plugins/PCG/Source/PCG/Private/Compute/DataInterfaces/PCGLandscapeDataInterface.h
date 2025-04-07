@@ -102,6 +102,7 @@ private:
 	TObjectPtr<const URuntimeVirtualTexture> NormalVirtualTexture = nullptr;
 
 	TSharedPtr<FPCGLandscapeResource> Resource;
+	bool bCanSampleVirtualTextures = false;
 	bool bBaseColorSRGB = false;
 	EPCGVirtualTextureBaseColorUnpackType BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::None;
 	ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;

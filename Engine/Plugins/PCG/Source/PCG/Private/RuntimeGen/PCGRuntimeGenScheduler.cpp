@@ -18,12 +18,15 @@
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/PCGGenSourceManager.h"
 
+#include "Components/RuntimeVirtualTextureComponent.h"
 #include "UObject/UObjectGlobals.h"
+#include "VT/RuntimeVirtualTexture.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 
 #if WITH_EDITOR
+#include "DrawDebugHelpers.h"
 #include "EditorViewportClient.h"
 #endif
 
@@ -86,6 +89,18 @@ namespace PCGRuntimeGenSchedulerHelpers
 		TEXT("pcg.RuntimeGeneration.CheckWorldStreamingStatusForLocalComponents"),
 		false,
 		TEXT("Checks that the world is streamed in before triggering generation of local (partitioned) components."));
+
+	static TAutoConsoleVariable<bool> CVarEnableVirtualTexturePriming(
+		TEXT("pcg.VirtualTexturePriming.Enable"),
+		false,
+		TEXT("Enable priming of virtual textures for PCG Components which request it."));
+
+#if WITH_EDITOR
+	static TAutoConsoleVariable<bool> CVarDebugDrawTexturePrimingBounds(
+		TEXT("pcg.VirtualTexturePriming.DebugDrawTexturePrimingBounds"),
+		false,
+		TEXT("Draws debug boxes to indicate regions where PCG is requesting virtual texture priming."));
+#endif
 }
 
 FPCGGridDescriptor FPCGRuntimeGenScheduler::FGridGenerationKey::GetGridDescriptor() const
@@ -139,6 +154,13 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor)
 				GenSource->Tick();
 			}
 		}
+	}
+
+	if (PCGRuntimeGenSchedulerHelpers::CVarEnableVirtualTexturePriming.GetValueOnAnyThread())
+	{
+		// @todo_pcg: To support VT priming outside of RuntimeGen, this should probably move outside of the RGS tick, and be ticked directly by the PCGSubsystem.
+		// However, that would require also moving the GenSourceManager out of the RGS, 
+		TickRequestVirtualTexturePriming(GenSources);
 	}
 
 	// Initialize RuntimeGen PA pool if necessary. If PoolSize is 0, then we have not initialized the pool yet.
@@ -814,6 +836,183 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 		GeneratedComponents.Add(Key);
 		++NumGenerating;
+	}
+}
+
+void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGenSourceBase*>& InGenSources)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming);
+
+	check(ActorAndComponentMapping);
+
+	TArray<const UPCGComponent*> OriginalComponents;
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GatherOriginalComponents);
+
+		TSet<UPCGComponent*> PartitionedComponents = ActorAndComponentMapping->PartitionedOctree.GetAllComponents();
+		TSet<UPCGComponent*> NonPartitionedComponents = ActorAndComponentMapping->NonPartitionedOctree.GetAllComponents();
+
+		OriginalComponents.Reserve(PartitionedComponents.Num() + NonPartitionedComponents.Num());
+
+		auto CanComponentRequestVirtualTexturePriming = [](const UPCGComponent* OriginalComponent)
+		{
+			return OriginalComponent && OriginalComponent->bActivated && OriginalComponent->IsManagedByRuntimeGenSystem() && OriginalComponent->GetGraphInstance();
+		};
+
+		for (UPCGComponent* OriginalComponent : PartitionedComponents)
+		{
+			if (CanComponentRequestVirtualTexturePriming(OriginalComponent))
+			{
+				OriginalComponents.Add(MoveTemp(OriginalComponent));
+			}
+		}
+
+		for (UPCGComponent* OriginalComponent : NonPartitionedComponents)
+		{
+			if (CanComponentRequestVirtualTexturePriming(OriginalComponent))
+			{
+				OriginalComponents.Add(MoveTemp(OriginalComponent));
+			}
+		}
+	}
+
+	if (OriginalComponents.IsEmpty())
+	{
+		return;
+	}
+
+	TMap<TSoftObjectPtr<URuntimeVirtualTexture>, TArray<URuntimeVirtualTextureComponent*>> VirtualTextureToComponents;
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FindVirtualTextureComponents);
+
+		// @todo_pcg: We could avoid polling for VT components every frame if they were registered somewhere instead.
+		TArray<UObject*> FoundComponents;
+		GetObjectsOfClass(URuntimeVirtualTextureComponent::StaticClass(), FoundComponents, /*bIncludeDerivedClasses=*/false);
+
+		for (UObject* FoundComponent : FoundComponents)
+		{
+			URuntimeVirtualTextureComponent* VirtualTextureComponent = Cast<URuntimeVirtualTextureComponent>(FoundComponent);
+			URuntimeVirtualTexture* VirtualTexture = VirtualTextureComponent ? VirtualTextureComponent->GetVirtualTexture() : nullptr;
+
+			if (VirtualTexture)
+			{
+				TArray<URuntimeVirtualTextureComponent*>& VirtualTextureComponents = VirtualTextureToComponents.FindOrAdd(VirtualTexture);
+				VirtualTextureComponents.Add(VirtualTextureComponent);
+			}
+		}
+	}
+
+	if (VirtualTextureToComponents.IsEmpty())
+	{
+		return;
+	}
+
+	for (const UPCGComponent* OriginalComponent : OriginalComponents)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RequestVirtualTexturePrimingForComponent);
+		check(OriginalComponent);
+
+		// @todo_pcg: Instead of polling the PrimingInfos every tick, we could probably cache them and only update when the graph params change.
+		// Polling the PrimingInfos in this way is cheap for a single OC, but does not scale well if there are many OCs in the level.
+		TArray<FPCGVirtualTexturePrimingInfo*> PrimingInfos;
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(PollVirtualTexturePrimingInfos);
+
+			const UPCGGraphInstance* GraphInstance = OriginalComponent->GetGraphInstance();
+			const FInstancedPropertyBag* UserParametersStruct = GraphInstance ? GraphInstance->GetUserParametersStruct() : nullptr;
+			const UPropertyBag* PropertyBag = UserParametersStruct ? UserParametersStruct->GetPropertyBagStruct() : nullptr;
+
+			if (!PropertyBag)
+			{
+				continue;
+			}
+
+			TConstArrayView<FPropertyBagPropertyDesc> PropertyDescs = PropertyBag->GetPropertyDescs();
+
+			for (const FPropertyBagPropertyDesc& PropertyDesc : PropertyDescs)
+			{
+				if (PropertyDesc.ValueType == EPropertyBagPropertyType::Struct && PropertyDesc.ValueTypeObject == TBaseStructure<FPCGVirtualTexturePrimingInfo>::Get())
+				{
+					TValueOrError<FPCGVirtualTexturePrimingInfo*, EPropertyBagResult> Property = UserParametersStruct->GetValueStruct<FPCGVirtualTexturePrimingInfo>(PropertyDesc);
+
+					if (Property.HasValue() && Property.GetValue())
+					{
+						PrimingInfos.Add(Property.GetValue());
+					}
+				}
+			}
+		}
+
+		const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
+
+		for (const FPCGVirtualTexturePrimingInfo* PrimingInfo : PrimingInfos)
+		{
+			if (!PrimingInfo || !PrimingInfo->VirtualTexture)
+			{
+				continue;
+			}
+
+			TArray<URuntimeVirtualTextureComponent*>* VirtualTextureComponents = VirtualTextureToComponents.Find(PrimingInfo->VirtualTexture);
+
+			if (!VirtualTextureComponents)
+			{
+				continue;
+			}
+
+			for (URuntimeVirtualTextureComponent* VirtualTextureComponent : *VirtualTextureComponents)
+			{
+				check(VirtualTextureComponent);
+
+				const double PrimingRadius = OriginalComponent->GetGenerationRadiusFromGrid(PrimingInfo->Grid) + PCGHiGenGrid::GridToGridSize(PrimingInfo->Grid);
+
+				for (const IPCGGenSourceBase* GenSource : InGenSources)
+				{
+					const TOptional<FVector> GenSourcePositionOptional = GenSource->GetPosition();
+
+					if (!GenSourcePositionOptional.IsSet())
+					{
+						continue;
+					}
+
+					const FVector GenSourcePosition = GenSourcePositionOptional.GetValue();
+					FBox GenSourcePrimingBounds = FBox(FSphere(GenSourcePosition, PrimingRadius));
+					FVector ModifiedGenSourcePosition = GenSourcePosition;
+
+					if (OriginalComponent->Use2DGrid())
+					{
+						ModifiedGenSourcePosition.Z = OriginalComponentBounds.Min.Z;
+						GenSourcePrimingBounds.Min.Z = OriginalComponentBounds.Min.Z;
+						GenSourcePrimingBounds.Max.Z = OriginalComponentBounds.Max.Z;
+					}
+
+					const FBox PrimingBounds = OriginalComponentBounds.Overlap(GenSourcePrimingBounds);
+
+					if (PrimingBounds.GetVolume() > 0)
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(RequestVirtualTexturePreload);
+
+						VirtualTextureComponent->RequestPreload(PrimingBounds, /*Level=*/0);
+
+#if WITH_EDITOR
+						if (PCGRuntimeGenSchedulerHelpers::CVarDebugDrawTexturePrimingBounds.GetValueOnAnyThread())
+						{
+							check(World);
+
+							DrawDebugBox(World,
+								PrimingBounds.GetCenter(),
+								PrimingBounds.GetExtent(),
+								FColor::Red,
+								/*bPersistentLines=*/false,
+								/*LifeTime=*/0.02f);
+						}
+#endif
+					}
+				}
+			}
+		}
 	}
 }
 

@@ -7,6 +7,8 @@
 #include "Grid/PCGGridDescriptor.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "PCGRuntimeGenScheduler.generated.h"
+
 class APCGPartitionActor;
 class APCGWorldActor;
 class FPCGActorAndComponentMapping;
@@ -15,6 +17,21 @@ class IPCGGenSourceBase;
 class UPCGComponent;
 class UPCGSubsystem;
 class UWorld;
+
+/** Used to inform what virtual textures to prime and on what grids they need to be present. */
+USTRUCT(BlueprintType)
+struct FPCGVirtualTexturePrimingInfo
+{
+	GENERATED_BODY()
+
+	/** Virtual texture asset to be primed. */
+	UPROPERTY(EditAnywhere, Category = "")
+	TSoftObjectPtr<class URuntimeVirtualTexture> VirtualTexture;
+
+	/** Largest grid on which this virtual texture is sampled. */
+	UPROPERTY(EditAnywhere, Category = "")
+	EPCGHiGenGrid Grid = EPCGHiGenGrid::Grid32;
+};
 
 /**
  * The Runtime Generation Scheduler system handles the scheduling of PCG Components marked as GenerateAtRuntime.
@@ -78,6 +95,9 @@ protected:
 
 	/** Schedule generation on components in priority order. */
 	void TickScheduleGeneration(TMap<FGridGenerationKey, double>& ComponentsToGenerate);
+
+	/** Request any required virtual textures to be primed within the necessary generation radius. */
+	void TickRequestVirtualTexturePriming(const TSet<IPCGGenSourceBase*>& InGenSources);
 
 	/** Detects changes in RuntimeGen CVars to keep the PA pool in a valid state. */
 	void TickCVars(const APCGWorldActor* InPCGWorldActor);
