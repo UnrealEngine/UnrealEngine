@@ -320,16 +320,8 @@ public:
 	virtual bool EnumerateAssets(const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback,
 		UE::AssetRegistry::EEnumerateAssetsFlags InEnumerateFlags) const = 0;
 
-	/**
-	 * Gets the asset data for the specified object path
-	 *
-	 * @param ObjectPath the path of the object to be looked up
-	 * @param bIncludeOnlyOnDiskAssets If true, use only DiskGatheredData, do not calculate from UObjects.
-	 *        @see IAssetRegistry class header for bIncludeOnlyOnDiskAssets.
-	 * @return the assets data;Will be invalid if object could not be found
-	 */
-	UE_DEPRECATED(5.1, "Asset path FNames have been deprecated, use Soft Object Path instead.")
-	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="AssetRegistry")
+	UE_DEPRECATED(5.6, "Asset path FNames have been deprecated, use Soft Object Path instead.")
+	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="AssetRegistry", meta=(DeprecatedFunction="Note", DeprecationMessage="Use other version that takes a SoftObjectPath"))
 	virtual FAssetData GetAssetByObjectPath( const FName ObjectPath, bool bIncludeOnlyOnDiskAssets = false ) const = 0;
 
 	/**
@@ -817,10 +809,6 @@ public:
 	/** Informs the asset registry that an in-memory asset has been renamed */
 	virtual void AssetRenamed(const UObject* RenamedAsset, const FString& OldObjectPath) = 0;
 
-	/** Informs the asset registry that an in-memory asset has been saved */
-	UE_DEPRECATED(5.2, "Use the new AssetsSaved function that takes FAssetData.")
-	virtual void AssetSaved(const UObject& SavedAsset) = 0;
-
 	/**
 	 * Called during SavePackage to update the AssetRegistry's copy of the AssetDatas in the package to match the
 	 * newly saved values.
@@ -998,9 +986,6 @@ public:
 		bool bRefreshExisting = false, const TSet<FName>& RequiredPackages = TSet<FName>(),
 		const TSet<FName>& RemovePackages = TSet<FName>()) const = 0;
 
-	UE_DEPRECATED(5.0, "Receiving a pointer is not threadsafe. Use other functions on IAssetRegistry to access the same data, or contact Epic Core team to add the threadsafe functions you require..")
-	virtual const FAssetRegistryState* GetAssetRegistryState() const = 0;
-
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 	/**
 	 * Writes out the state in textual form. Use arguments to control which segments to emit.
@@ -1018,8 +1003,6 @@ public:
 
 	/** Returns the set of empty package names fast iteration */
 	virtual TSet<FName> GetCachedEmptyPackagesCopy() const = 0;
-	UE_DEPRECATED(5.0, "Receiving a reference is not threadsafe. Use GetCachedEmptyPackagesCopy instead.")
-	virtual const TSet<FName>& GetCachedEmptyPackages() const = 0;
 
 	/** Return whether the given TagName occurs in the tags of any asset in the AssetRegistry */
 	virtual bool ContainsTag(FName TagName) const = 0;

@@ -122,10 +122,7 @@ public:
 #if ASSET_REGISTRY_STATE_DUMPING_ENABLED
 	virtual void DumpState(const TArray<FString>& Arguments, TArray<FString>& OutPages, int32 LinesPerPage = 1) const override;
 #endif
-
-	virtual const FAssetRegistryState* GetAssetRegistryState() const override;
 	virtual TSet<FName> GetCachedEmptyPackagesCopy() const override;
-	virtual const TSet<FName>& GetCachedEmptyPackages() const override;
 	virtual bool ContainsTag(FName TagName) const override;
 	virtual void InitializeSerializationOptions(FAssetRegistrySerializationOptions& Options, const FString& PlatformIniName = FString(), UE::AssetRegistry::ESerializationTarget Target = UE::AssetRegistry::ESerializationTarget::ForGame) const override;
 
@@ -154,8 +151,6 @@ public:
 	virtual void AssetCreated(UObject* NewAsset) override;
 	virtual void AssetDeleted(UObject* DeletedAsset) override;
 	virtual void AssetRenamed(const UObject* RenamedAsset, const FString& OldObjectPath) override;
-	UE_DEPRECATED(5.2, "Use the new AssetsSaved function that takes FAssetData.")
-	virtual void AssetSaved(const UObject& SavedAsset) override;
 	virtual void AssetsSaved(TArray<FAssetData>&& SavedAssets) override;
 	virtual void AssetUpdateTags(UObject* Object, EAssetRegistryTagsCaller Caller) override;
 	UE_DEPRECATED(5.4, "Call AssetUpdateTags with EAssetRegistryTagsCaller::Fast")

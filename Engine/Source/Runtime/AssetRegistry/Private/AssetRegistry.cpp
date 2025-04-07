@@ -4473,11 +4473,6 @@ void UAssetRegistryImpl::AssetRenamed(const UObject* RenamedAsset, const FString
 	}
 }
 
-void UAssetRegistryImpl::AssetSaved(const UObject& SavedAsset)
-{
-	AssetUpdateTags(const_cast<UObject*>(&SavedAsset), EAssetRegistryTagsCaller::Fast);
-}
-
 void UAssetRegistryImpl::AssetsSaved(TArray<FAssetData>&& Assets)
 {
 #if WITH_EDITOR
@@ -5999,26 +5994,10 @@ void UAssetRegistryImpl::DumpState(const TArray<FString>& Arguments, TArray<FStr
 }
 #endif
 
-const FAssetRegistryState* UAssetRegistryImpl::GetAssetRegistryState() const
-{
-	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return &GuardedData.GetState();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 TSet<FName> UAssetRegistryImpl::GetCachedEmptyPackagesCopy() const
 {
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 	return GuardedData.GetCachedEmptyPackages();
-}
-
-const TSet<FName>& UAssetRegistryImpl::GetCachedEmptyPackages() const
-{
-	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GuardedData.GetCachedEmptyPackages();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UAssetRegistryImpl::ContainsTag(FName TagName) const
