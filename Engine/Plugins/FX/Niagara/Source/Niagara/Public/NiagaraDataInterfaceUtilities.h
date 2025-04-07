@@ -53,6 +53,7 @@ namespace FNiagaraDataInterfaceUtilities
 /** Helper context object helping to facilitate data interfaces building their hlsl shader code for GPU simulations. */
 struct FNiagaraDataInterfaceHlslGenerationContext
 {
+	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetSanitizedFunctionParameters, const FNiagaraFunctionSignature& /*Signature*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetFunctionSignatureSymbol, const FNiagaraFunctionSignature& /*Signature*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetStructHlslTypeName, const FNiagaraTypeDefinition& /*Type*/)
 	DECLARE_DELEGATE_RetVal_OneParam(FString, FGetPropertyHlslTypeName, const FProperty* /*Property*/)
@@ -68,6 +69,7 @@ struct FNiagaraDataInterfaceHlslGenerationContext
 	TArrayView<const FNiagaraFunctionSignature> Signatures;
 	int32 FunctionInstanceIndex = INDEX_NONE;
 
+	FGetSanitizedFunctionParameters GetSanitizedFunctionParametersDelegate;
 	FGetFunctionSignatureSymbol GetFunctionSignatureSymbolDelegate;
 	FGetStructHlslTypeName GetStructHlslTypeNameDelegate;
 	FGetPropertyHlslTypeName GetPropertyHlslTypeNameDelegate;
@@ -75,7 +77,9 @@ struct FNiagaraDataInterfaceHlslGenerationContext
 	FGetHlslDefaultForType GetHlslDefaultForTypeDelegate;
 
 	const FNiagaraDataInterfaceGeneratedFunction& GetFunctionInfo() const { return ParameterInfo.GeneratedFunctions[FunctionInstanceIndex]; }
+	const FNiagaraFunctionSignature& GetFunctionSignature() const { return Signatures[FunctionInstanceIndex]; }
 
+	FString GetSanitizedFunctionParameters(const FNiagaraFunctionSignature& Signature) const { return GetSanitizedFunctionParametersDelegate.Execute(Signature); }
 	FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Signature)const { return GetFunctionSignatureSymbolDelegate.Execute(Signature); }
 	FString GetStructHlslTypeName(const FNiagaraTypeDefinition& Type)const { return GetStructHlslTypeNameDelegate.Execute(Type); }
 	FString GetPropertyHlslTypeName(const FProperty* Property)const { return GetPropertyHlslTypeNameDelegate.Execute(Property); }

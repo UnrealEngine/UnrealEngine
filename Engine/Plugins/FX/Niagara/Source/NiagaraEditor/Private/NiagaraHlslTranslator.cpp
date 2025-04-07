@@ -381,6 +381,78 @@ FNiagaraVariable ConvertToSimulationVariable(const FNiagaraVariable& Param)
 	return Param;
 }
 
+// Build the specifiers + inputs to the function, i.e. <Key=Value>(in int In_Value, out int Out_Value)
+void AppendFunctionHlslParametersString(const FNiagaraFunctionSignature& FunctionSignature, const TMap<FString, FString>& ReplacementMap, FStringBuilderBase& StringBuilder)
+{
+	// Build specifiers
+	if (FunctionSignature.FunctionSpecifiers.Num())
+	{
+		bool bNeedsComma = false;
+		StringBuilder.AppendChar(TEXT('<'));
+		for (auto SpecifierIt = FunctionSignature.FunctionSpecifiers.CreateConstIterator(); SpecifierIt; ++SpecifierIt)
+		{
+			if (bNeedsComma)
+			{
+				StringBuilder.Append(TEXT(", "));
+			}
+			bNeedsComma = true;
+
+			SpecifierIt.Key().AppendString(StringBuilder);
+			StringBuilder.AppendChar(TEXT('='));
+			StringBuilder.AppendChar(TEXT('"'));
+			if (SpecifierIt.Value().IsNone())
+			{
+				StringBuilder.Append(TEXT("Value"));
+			}
+			else
+			{
+				SpecifierIt.Value().AppendString(StringBuilder);
+			}
+			StringBuilder.AppendChar(TEXT('"'));
+		}
+		StringBuilder.AppendChar(TEXT('>'));
+	}
+
+	// Build function parameters
+	{
+		StringBuilder.Append(TEXT("("));
+		bool bNeedsComma = false;
+
+		// Inputs
+		for (int i = 1; i < FunctionSignature.Inputs.Num(); ++i)
+		{
+			FNiagaraVariable InputVar = ConvertToSimulationVariable(FunctionSignature.Inputs[i]);
+			if (bNeedsComma)
+			{
+				StringBuilder.Append(TEXT(", "));
+			}
+			bNeedsComma = true;
+
+			StringBuilder.Append(TEXT("in "));
+			AppendStructHlslTypeName(InputVar.GetType(), StringBuilder);
+			StringBuilder.Append(TEXT(" In_"));
+			AppendSanitizedSymbolName(InputVar.GetName(), false /*bCollapse*/, ReplacementMap, StringBuilder);
+		}
+
+		// Outputs
+		for (int i = 0; i < FunctionSignature.Outputs.Num(); ++i)
+		{
+			FNiagaraVariable OutputVar = ConvertToSimulationVariable(FunctionSignature.Outputs[i]);
+			if (bNeedsComma)
+			{
+				StringBuilder.Append(TEXT(", "));
+			}
+			bNeedsComma = true;
+
+			StringBuilder.Append(TEXT("out "));
+			AppendStructHlslTypeName(OutputVar.GetType(), StringBuilder);
+			StringBuilder.Append(TEXT(" Out_"));
+			AppendSanitizedSymbolName(OutputVar.GetName(), false /*bCollapse*/, ReplacementMap, StringBuilder);
+		}
+		StringBuilder.Append(TEXT(")"));
+	}
+}
+
 void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagaraFunctionSignature& FunctionSignature, const TMap<FString, FString>& ReplacementMap, FStringBuilderBase& StringBuilder)
 {
 	if (FunctionSignature.bMemberFunction)
@@ -389,73 +461,8 @@ void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagar
 		StringBuilder.Append(TEXT("."));
 		AppendSanitizedSymbolName(FunctionSignature.Name, false /*bCollapse*/, ReplacementMap, StringBuilder);
 
-		// Build specifiers
-		if (FunctionSignature.FunctionSpecifiers.Num())
-		{
-			bool bNeedsComma = false;
-			StringBuilder.AppendChar(TEXT('<'));
-			for (auto SpecifierIt = FunctionSignature.FunctionSpecifiers.CreateConstIterator(); SpecifierIt; ++SpecifierIt)
-			{
-				if (bNeedsComma)
-				{
-					StringBuilder.Append(TEXT(", "));
-				}
-				bNeedsComma = true;
-
-				SpecifierIt.Key().AppendString(StringBuilder);
-				StringBuilder.AppendChar(TEXT('='));
-				StringBuilder.AppendChar(TEXT('"'));
-				if (SpecifierIt.Value().IsNone())
-				{
-					StringBuilder.Append(TEXT("Value"));
-				}
-				else
-				{
-					SpecifierIt.Value().AppendString(StringBuilder);
-				}
-				StringBuilder.AppendChar(TEXT('"'));
-			}
-			StringBuilder.AppendChar(TEXT('>'));
-		}
-
-		// Build function parameters
-		{
-			StringBuilder.Append(TEXT("("));
-			bool bNeedsComma = false;
-
-			// Inputs
-			for (int i = 1; i < FunctionSignature.Inputs.Num(); ++i)
-			{
-				FNiagaraVariable InputVar = ConvertToSimulationVariable(FunctionSignature.Inputs[i]);
-				if (bNeedsComma)
-				{
-					StringBuilder.Append(TEXT(", "));
-				}
-				bNeedsComma = true;
-
-				StringBuilder.Append(TEXT("in "));
-				AppendStructHlslTypeName(InputVar.GetType(), StringBuilder);
-				StringBuilder.Append(TEXT(" In_"));
-				AppendSanitizedSymbolName(InputVar.GetName(), false /*bCollapse*/, ReplacementMap, StringBuilder);
-			}
-
-			// Outputs
-			for (int i = 0; i < FunctionSignature.Outputs.Num(); ++i)
-			{
-				FNiagaraVariable OutputVar = ConvertToSimulationVariable(FunctionSignature.Outputs[i]);
-				if (bNeedsComma)
-				{
-					StringBuilder.Append(TEXT(", "));
-				}
-				bNeedsComma = true;
-
-				StringBuilder.Append(TEXT("out "));
-				AppendStructHlslTypeName(OutputVar.GetType(), StringBuilder);
-				StringBuilder.Append(TEXT(" Out_"));
-				AppendSanitizedSymbolName(OutputVar.GetName(), false /*bCollapse*/, ReplacementMap, StringBuilder);
-			}
-			StringBuilder.Append(TEXT(");"));
-		}
+		AppendFunctionHlslParametersString(FunctionSignature, ReplacementMap, StringBuilder);
+		StringBuilder.Append(TEXT(";"));
 	}
 	else
 	{
@@ -464,7 +471,6 @@ void AppendFunctionHlslPrototypeString(FStringView InVariableName, const FNiagar
 }
 
 };
-
 
 ENiagaraScriptCompileStatus FNiagaraTranslateResults::TranslateResultsToSummary(const FNiagaraTranslateResults* TranslateResults)
 {
@@ -3410,7 +3416,7 @@ void FNiagaraHlslTranslator::DefineDataInterfaceHLSL(FString& InHlslOutput)
 			ConvertCompileInfoToParamInfo(Info, DIInstanceInfo,GeneratedFunctionSignatures);
 
 			FNiagaraDataInterfaceHlslGenerationContext DIHlslGenContext(DIInstanceInfo, GeneratedFunctionSignatures);
-
+			DIHlslGenContext.GetSanitizedFunctionParametersDelegate.BindStatic(FNiagaraHlslTranslator::GenerateFunctionParametersHlsl);
 			DIHlslGenContext.GetFunctionSignatureSymbolDelegate.BindStatic(&FNiagaraHlslTranslator::GetFunctionSignatureSymbol);
 			DIHlslGenContext.GetStructHlslTypeNameDelegate.BindStatic(&FNiagaraHlslTranslator::GetStructHlslTypeName);
 			DIHlslGenContext.GetPropertyHlslTypeNameDelegate.BindStatic(&FNiagaraHlslTranslator::GetPropertyHlslTypeName);
@@ -9613,6 +9619,14 @@ FString FNiagaraHlslTranslator::GenerateFunctionHlslPrototype(FStringView InVari
 	const UNiagaraEditorSettings* EditorSettings = GetDefault<UNiagaraEditorSettings>();
 	TStringBuilder<1024> StringBuilder;
 	NiagaraHlslTranslatorImpl::AppendFunctionHlslPrototypeString(InVariableName, FunctionSignature, EditorSettings->GetHLSLKeywordReplacementsMap(), StringBuilder);
+	return StringBuilder.ToString();
+}
+
+FString FNiagaraHlslTranslator::GenerateFunctionParametersHlsl(const FNiagaraFunctionSignature& FunctionSignature)
+{
+	const UNiagaraEditorSettings* EditorSettings = GetDefault<UNiagaraEditorSettings>();
+	TStringBuilder<1024> StringBuilder;
+	NiagaraHlslTranslatorImpl::AppendFunctionHlslParametersString(FunctionSignature, EditorSettings->GetHLSLKeywordReplacementsMap(), StringBuilder);
 	return StringBuilder.ToString();
 }
 
