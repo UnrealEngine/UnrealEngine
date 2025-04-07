@@ -433,8 +433,7 @@ static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, con
 	// Keep track of visited property-owner pairs to avoid referencing cycles.
 	TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
 
-	Subobject->GetClass()->Visit(Subobject, [&VisitedPropOwners, &CDO](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow
-	{
+	Subobject->GetClass()->Visit(Subobject, [&VisitedPropOwners, &CDO](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow {
 		const FPropertyVisitorPath& PropertyPath = Context.Path;
 		const FPropertyVisitorData& Data = Context.Data;
 		const FProperty* Property = PropertyPath.Top().Property;
