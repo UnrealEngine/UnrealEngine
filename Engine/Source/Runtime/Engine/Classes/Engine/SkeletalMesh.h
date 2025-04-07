@@ -605,6 +605,9 @@ public:
 		 */
 		bool bUpdateVertexAttributes = true;
 		
+		/** Update the vertex color enabled state/GUID if the mesh description contains non-default vertex colors */
+		bool bUpdateVertexColors = true;
+		
 		/** Mark the package as dirty. If calling CommitMeshDescription from a non-game thread,
 		 *  this value should be set to \c false.
 		 */

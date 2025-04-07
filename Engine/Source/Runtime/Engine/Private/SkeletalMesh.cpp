@@ -2735,9 +2735,9 @@ bool USkeletalMesh::CommitMeshDescription(
 			// Get all profiles from the models on all LODs, since we may have some that aren't
 			// defined on the skeletal mesh's list of profiles.
 			TSet<FName> ValidProfileNames;
-			for (const FSkeletalMeshSourceModel& OtherSourceModels: GetAllSourceModels())
+			for (const FSkeletalMeshSourceModel& OtherSourceModel: GetAllSourceModels())
 			{
-				ValidProfileNames.Append(OtherSourceModels.GetSkinWeightProfileNames());
+				ValidProfileNames.Append(OtherSourceModel.GetSkinWeightProfileNames());
 			}
 			for (const FName& ProfileName: ValidProfileNames)
 			{
@@ -2811,6 +2811,27 @@ bool USkeletalMesh::CommitMeshDescription(
 						}
 					}, TStatId(), nullptr, ENamedThreads::GameThread);	
 #endif			
+			}
+			
+			if (InParams.bUpdateVertexColors)
+			{
+				FGuid SourceVertexColorGuid{};	// Zero-initialized
+				bool bSourceHasVertexColors = false;
+				for (const FSkeletalMeshSourceModel& OtherSourceModel: GetAllSourceModels())
+				{
+					TOptional<FGuid> SourceModelVertexColorGuid = OtherSourceModel.GetVertexColorGuid();
+					if (SourceModelVertexColorGuid.IsSet())
+					{
+						bSourceHasVertexColors = true;
+						SourceVertexColorGuid = FGuid::Combine(SourceVertexColorGuid, *SourceModelVertexColorGuid);
+					}
+				}
+				
+				SetHasVertexColors(bSourceHasVertexColors);
+				if (bSourceHasVertexColors)
+				{
+					SetVertexColorGuid(SourceVertexColorGuid);
+				}
 			}
 		}
 	}
