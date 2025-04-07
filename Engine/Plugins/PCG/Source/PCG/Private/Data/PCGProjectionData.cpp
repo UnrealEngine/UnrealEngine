@@ -175,7 +175,7 @@ bool UPCGProjectionData::SamplePoint(const FTransform& InTransform, const FBox& 
 	{
 		// Passing nullptr for the context means the operation will execute single threaded which is not ideal. To mitigate this we
 		// prewarm the point cache when this projection data is constructed in the projection element.
-		return ToPointData(nullptr)->SamplePoint(InTransform, InBounds, OutPoint, OutMetadata);
+		return ToBasePointData(nullptr)->SamplePoint(InTransform, InBounds, OutPoint, OutMetadata);
 	}
 
 	FPCGPoint PointFromSource;

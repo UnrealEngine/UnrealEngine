@@ -280,7 +280,7 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 	FPCGInitializeFromDataParams InitializeFromDataParams(FirstSource);
 	InitializeFromDataParams.bInheritSpatialData = false;
 	PointData->InitializeFromDataWithParams(InitializeFromDataParams);
-	
+
 	switch (UnionType)
 	{
 	case EPCGUnionType::LeftToRightPriority:
@@ -305,80 +305,83 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 				PropertiesToAllocate |= PointInputDatas[Index]->GetAllocatedProperties();
 			}
 
-			PointData->SetNumPoints(PointInputCount);
-			PointData->AllocateProperties(PropertiesToAllocate);
-
-			int32 NumWritten = 0;
-
-			for(int32 DataIndex = 0; DataIndex < DataRawPtr.Num(); ++DataIndex)
+			if (PointInputCount > 0)
 			{
-				const UPCGSpatialData* Datum = DataRawPtr[DataIndex];
-				const UPCGBasePointData* DatumPointData = PointInputDatas[DataIndex];
-				const UPCGMetadata* DatumPointMetadata = DatumPointData->Metadata;
+				PointData->SetNumPoints(PointInputCount);
+				PointData->AllocateProperties(PropertiesToAllocate);
 
-				const int32 DatumNumPoints = DatumPointData->GetNumPoints();
-				const int32 TargetPointOffset = NumWritten;
-				
-				if (DatumNumPoints > 0)
+				int32 NumWritten = 0;
+
+				for (int32 DataIndex = 0; DataIndex < DataRawPtr.Num(); ++DataIndex)
 				{
-					DatumPointData->CopyPointsTo(PointData, 0, TargetPointOffset, DatumNumPoints);
-					NumWritten += DatumNumPoints;
+					const UPCGSpatialData* Datum = DataRawPtr[DataIndex];
+					const UPCGBasePointData* DatumPointData = PointInputDatas[DataIndex];
+					const UPCGMetadata* DatumPointMetadata = DatumPointData->Metadata;
 
-					if (DataIndex > 0)
+					const int32 DatumNumPoints = DatumPointData->GetNumPoints();
+					const int32 TargetPointOffset = NumWritten;
+
+					if (DatumNumPoints > 0)
 					{
-						TPCGValueRange<int64> TargetMetadataEntryRange = PointData->GetMetadataEntryValueRange();
-						
-						// TODO: could optimize case where there is a common parent between Data 0 and current data, for points that still point to common parent metadata.
-						for (int32 TargetIndex = TargetPointOffset; TargetIndex < TargetPointOffset + DatumNumPoints; ++TargetIndex)
-						{
-							TargetMetadataEntryRange[TargetIndex] = PCGInvalidEntryKey;
-						}
+						DatumPointData->CopyPointsTo(PointData, 0, TargetPointOffset, DatumNumPoints);
+						NumWritten += DatumNumPoints;
 
-						if (OutMetadata && DatumPointMetadata && DatumPointMetadata->GetAttributeCount() > 0)
+						if (DataIndex > 0)
 						{
-							TArray<PCGMetadataEntryKey, TInlineAllocator<256>> DatumKeys;
-							DatumKeys.SetNumUninitialized(DatumNumPoints);
+							TPCGValueRange<int64> TargetMetadataEntryRange = PointData->GetMetadataEntryValueRange();
 
-							const TConstPCGValueRange<int64> DatumMetadataEntryRange = DatumPointData->GetConstMetadataEntryValueRange();
-							for (int32 DatumIndex = 0; DatumIndex < DatumKeys.Num(); ++DatumIndex)
+							// TODO: could optimize case where there is a common parent between Data 0 and current data, for points that still point to common parent metadata.
+							for (int32 TargetIndex = TargetPointOffset; TargetIndex < TargetPointOffset + DatumNumPoints; ++TargetIndex)
 							{
-								DatumKeys[DatumIndex] = DatumMetadataEntryRange[DatumIndex];
+								TargetMetadataEntryRange[TargetIndex] = PCGInvalidEntryKey;
 							}
 
-							TArray<PCGMetadataEntryKey, TInlineAllocator<256>> TargetKeys;
-							TargetKeys.SetNumUninitialized(DatumNumPoints);
-
-							for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+							if (OutMetadata && DatumPointMetadata && DatumPointMetadata->GetAttributeCount() > 0)
 							{
-								TargetKeys[TargetIndex] = PCGInvalidEntryKey;
-							}
+								TArray<PCGMetadataEntryKey, TInlineAllocator<256>> DatumKeys;
+								DatumKeys.SetNumUninitialized(DatumNumPoints);
 
-							PointData->Metadata->SetAttributes(DatumKeys, DatumPointMetadata, TargetKeys, Context);
+								const TConstPCGValueRange<int64> DatumMetadataEntryRange = DatumPointData->GetConstMetadataEntryValueRange();
+								for (int32 DatumIndex = 0; DatumIndex < DatumKeys.Num(); ++DatumIndex)
+								{
+									DatumKeys[DatumIndex] = DatumMetadataEntryRange[DatumIndex];
+								}
 
-							// Write back
-							for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
-							{
-								TargetMetadataEntryRange[TargetPointOffset + TargetIndex] = TargetKeys[TargetIndex];
+								TArray<PCGMetadataEntryKey, TInlineAllocator<256>> TargetKeys;
+								TargetKeys.SetNumUninitialized(DatumNumPoints);
+
+								for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+								{
+									TargetKeys[TargetIndex] = PCGInvalidEntryKey;
+								}
+
+								PointData->Metadata->SetAttributes(DatumKeys, DatumPointMetadata, TargetKeys, Context);
+
+								// Write back
+								for (int32 TargetIndex = 0; TargetIndex < TargetKeys.Num(); ++TargetIndex)
+								{
+									TargetMetadataEntryRange[TargetPointOffset + TargetIndex] = TargetKeys[TargetIndex];
+								}
 							}
 						}
 					}
 				}
-			}
 
-			// Correct density for binary-style union
-			if (bBinaryDensity)
-			{
-				if (EnumHasAllFlags(PointData->GetAllocatedProperties(), EPCGPointNativeProperties::Density))
+				// Correct density for binary-style union
+				if (bBinaryDensity)
 				{
-					TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange(/*bAllocate=*/false);
-					for (float& Density : DensityRange)
+					if (EnumHasAllFlags(PointData->GetAllocatedProperties(), EPCGPointNativeProperties::Density))
 					{
-						Density = ((Density > 0) ? 1.0f : 0);
+						TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange(/*bAllocate=*/false);
+						for (float& Density : DensityRange)
+						{
+							Density = ((Density > 0) ? 1.0f : 0);
+						}
 					}
-				}
-				else
-				{
-					PointData->SetDensity(PointData->GetDensity(0) > 0 ? 1.0f : 0);
+					else
+					{
+						PointData->SetDensity(PointData->GetDensity(0) > 0 ? 1.0f : 0);
+					}
 				}
 			}
 		}

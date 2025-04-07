@@ -254,6 +254,24 @@ private:
 	FPCGAttributePropertyInputSelector CachedLastSelector;
 };
 
+USTRUCT()
+struct FPCGPointDataCache
+{
+	GENERATED_BODY()
+
+	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, bool bSupportsBoundedPointData, FCriticalSection& CacheLock, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc);
+	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UPCGBasePointData> CachedPointData;
+
+	UPROPERTY(Transient)
+	TArray<FBox> CachedBoundedPointDataBoxes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<const UPCGBasePointData>> CachedBoundedPointData;
+};
+
 UCLASS(Abstract, ClassGroup = (Procedural))
 class PCG_API UPCGSpatialDataWithPointCache : public UPCGSpatialData
 {
@@ -270,8 +288,6 @@ public:
 	// ~End UPCGSpatialData implementation
 
 protected:
-	const UPCGBasePointData* ToBasePointDataInternal(FPCGContext* Context, const FBox& InBounds, TFunctionRef<const UPCGBasePointData* (FPCGContext*, const FBox&)> CreatePointDataFunc) const;
-
 	virtual bool SupportsBoundedPointData() const { return false; }
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context) const PURE_VIRTUAL(UPCGSpatialData::CreatePointData, return nullptr;);
 	virtual const UPCGPointData* CreatePointData(FPCGContext* Context, const FBox& InBounds) const { return CreatePointData(Context); }
@@ -279,13 +295,10 @@ protected:
 
 private:
 	UPROPERTY(Transient)
-	mutable TObjectPtr<const UPCGBasePointData> CachedPointData;
+	mutable FPCGPointDataCache PointDataCache;
 
 	UPROPERTY(Transient)
-	mutable TArray<FBox> CachedBoundedPointDataBoxes;
-
-	UPROPERTY(Transient)
-	mutable TArray<TObjectPtr<const UPCGBasePointData>> CachedBoundedPointData;
+	mutable FPCGPointDataCache PointArrayDataCache;
 
 	mutable FCriticalSection CacheLock;
 };

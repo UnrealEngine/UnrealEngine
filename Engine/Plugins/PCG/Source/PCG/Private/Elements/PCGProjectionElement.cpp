@@ -109,9 +109,9 @@ bool FPCGProjectionElement::ExecuteInternal(FPCGContext* Context) const
 		}
 		else if (OutputData->RequiresCollapseToSample())
 		{
-			// Calling ToPointData will populate the point cache. Doing so here means we can pass in the Context object, which
+			// Calling ToBasePointData will populate the point cache. Doing so here means we can pass in the Context object, which
 			// means the operation will be multi-threaded. This primes the cache in the most efficient way.
-			OutputData->ToPointData(Context);
+			OutputData->ToBasePointData(Context);
 		}
 
 		FPCGTaggedData& ProjectionTaggedData = Outputs.Emplace_GetRef(Source);
