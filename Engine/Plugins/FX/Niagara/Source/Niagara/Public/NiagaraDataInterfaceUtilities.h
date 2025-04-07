@@ -76,11 +76,11 @@ struct FNiagaraDataInterfaceHlslGenerationContext
 
 	const FNiagaraDataInterfaceGeneratedFunction& GetFunctionInfo() const { return ParameterInfo.GeneratedFunctions[FunctionInstanceIndex]; }
 
-	FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Signature) { return GetFunctionSignatureSymbolDelegate.Execute(Signature); }
-	FString GetStructHlslTypeName(const FNiagaraTypeDefinition& Type) { return GetStructHlslTypeNameDelegate.Execute(Type); }
-	FString GetPropertyHlslTypeName(const FProperty* Property) { return GetPropertyHlslTypeNameDelegate.Execute(Property); }
-	FString GetSanitizedSymbolName(FStringView SymbolName, bool bCollapsNamespaces = false) { return GetSanitizedSymbolNameDelegate.Execute(SymbolName, bCollapsNamespaces); }
-	FString GetHlslDefaultForType(const FNiagaraTypeDefinition& Type) { return GetHlslDefaultForTypeDelegate.Execute(Type); }
+	FString GetFunctionSignatureSymbol(const FNiagaraFunctionSignature& Signature)const { return GetFunctionSignatureSymbolDelegate.Execute(Signature); }
+	FString GetStructHlslTypeName(const FNiagaraTypeDefinition& Type)const { return GetStructHlslTypeNameDelegate.Execute(Type); }
+	FString GetPropertyHlslTypeName(const FProperty* Property)const { return GetPropertyHlslTypeNameDelegate.Execute(Property); }
+	FString GetSanitizedSymbolName(FStringView SymbolName, bool bCollapsNamespaces = false)const { return GetSanitizedSymbolNameDelegate.Execute(SymbolName, bCollapsNamespaces); }
+	FString GetHlslDefaultForType(const FNiagaraTypeDefinition& Type)const { return GetHlslDefaultForTypeDelegate.Execute(Type); }
 };
 
 #endif

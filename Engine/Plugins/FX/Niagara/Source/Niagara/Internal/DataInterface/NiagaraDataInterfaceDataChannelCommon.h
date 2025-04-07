@@ -254,7 +254,7 @@ namespace NDIDataChannelUtilities
 	void SortParameters(TArray<FNiagaraVariableBase>& Parameters);
 
 #if WITH_EDITORONLY_DATA
-	void GenerateDataChannelAccessHlsl(FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, TConstArrayView<FString> CommonTemplateShaderCode, const TMap<FName, FString>& TemplateShaderMap, FString& OutHLSL);
+	void GenerateDataChannelAccessHlsl(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, TConstArrayView<FString> CommonTemplateShaderCode, const TMap<FName, FString>& TemplateShaderMap, FString& OutHLSL);
 #endif
 
 }

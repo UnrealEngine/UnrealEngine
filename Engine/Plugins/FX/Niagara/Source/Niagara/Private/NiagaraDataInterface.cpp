@@ -235,14 +235,14 @@ bool UNiagaraDataInterface::CopyToInternal(UNiagaraDataInterface* Destination) c
 
 #if WITH_EDITOR
 
-void UNiagaraDataInterface::GetParameterDefinitionHLSL(FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
+void UNiagaraDataInterface::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
 {
 	//Base implementation will call into the legacy functions so that all DIs need not be updated immediately.
 	//Do not implement both current and legacy functions in any DI or it's parent classes.
 	GetParameterDefinitionHLSL(HlslGenContext.ParameterInfo, OutHLSL);
 }
 
-bool UNiagaraDataInterface::GetFunctionHLSL(FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
+bool UNiagaraDataInterface::GetFunctionHLSL(const FNiagaraDataInterfaceHlslGenerationContext& HlslGenContext, FString& OutHLSL)
 {
 	//Base implementation will call into the legacy functions so that all DIs need not be updated immediately.
 	//Do not implement both current and legacy functions in any DI or it's parent classes.
