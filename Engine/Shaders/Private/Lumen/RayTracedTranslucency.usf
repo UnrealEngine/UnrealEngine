@@ -237,9 +237,17 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 					NextReflectionRayAlpha = LumenCombineReflectionsAlpha(ReflectionPathRoughness, /*bHasBackfaceDiffuse*/ false);
 				}
 
-				float3 Radiance = CalculateLightingAtHit(TLAS, FarFieldTLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
+				float3 Radiance = 0.0f;
+				if (Payload.IsValid())
+				{
+					Radiance += CalculateLightingAtHit(TLAS, FarFieldTLAS, Ray, Context, RandSequence, LumenMaterial, NextReflectionRayAlpha, Payload);
+				}
 				Radiance += Payload.GetRadiance(); // Emissive
+			#if SUBSTRATE_ENABLED
 				Radiance = SurfaceCoverage * SecondaryPathThroughput * Radiance;
+			#else
+				Radiance = (Payload.GetBlendingMode() == RAY_TRACING_BLEND_MODE_ALPHA_COMPOSITE ? 1.0f : SurfaceCoverage) * SecondaryPathThroughput * Radiance;
+			#endif
 
 				if (!IsPrimaryRay(SecondaryPathIndex))
 				{
@@ -257,7 +265,11 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				{
 					ReflectionPathThroughput = SecondaryPathThroughput
 						* NextReflectionRayAlpha
+					#if SUBSTRATE_ENABLED
 						* SurfaceCoverage
+					#else
+						* (Payload.GetBlendingMode() == RAY_TRACING_BLEND_MODE_ALPHA_COMPOSITE ? 1.0f : SurfaceCoverage)
+					#endif
 						* LumenMaterial.TopLayerSpecularColor;
 				}
 				

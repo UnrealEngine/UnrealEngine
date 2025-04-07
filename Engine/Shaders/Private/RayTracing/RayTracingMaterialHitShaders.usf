@@ -398,6 +398,10 @@ void GetMaterialPayload(
 #endif
 
 	// Opacity
+#if SUBSTRATE_USE_PREMULTALPHA_OVERRIDE // AlphaComposite - Premultiplied alpha blending
+	TotalCoverage = 1.0f;
+	TransmittancePreCoverage = 1.0f - GetMaterialOpacity(PixelMaterialInputs);
+#endif
 	Payload.Opacity = TotalCoverage;
 	Payload.TransmittancePreCoverage = TransmittancePreCoverage;
 
