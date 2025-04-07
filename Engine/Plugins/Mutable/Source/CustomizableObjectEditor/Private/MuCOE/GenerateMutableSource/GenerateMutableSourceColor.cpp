@@ -76,11 +76,11 @@ mu::Ptr<mu::NodeColour> GenerateMutableSourceColor(const UEdGraphPin* Pin, FMuta
 		mu::Ptr<mu::NodeColourParameter> ColorNode = new mu::NodeColourParameter();
 		Result = ColorNode;
 
-		ColorNode->Name = TypedNodeColorParam->ParameterName;
+		ColorNode->Name = TypedNodeColorParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		ColorNode->Uid = GenerationContext.GetNodeIdUnique(Node).ToString();
 		ColorNode->DefaultValue = TypedNodeColorParam->DefaultValue;
 
-		GenerationContext.ParameterUIDataMap.Add(TypedNodeColorParam->ParameterName, FMutableParameterData(
+		GenerationContext.ParameterUIDataMap.Add(TypedNodeColorParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeColorParam->ParamUIMetadata,
 			EMutableParameterType::Color));
 	}
@@ -264,7 +264,7 @@ mu::Ptr<mu::NodeColour> GenerateMutableSourceColor(const UEdGraphPin* Pin, FMuta
 			const UEdGraphPin* VariationPin = TypedNodeColorVar->VariationPin(VariationIndex);
 			if (!VariationPin) continue;
 
-			ColorNode->Variations[VariationIndex].Tag = GetVariationTag(*TypedNodeColorVar,VariationIndex, GenerationContext);
+			ColorNode->Variations[VariationIndex].Tag = TypedNodeColorVar->GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
 
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{

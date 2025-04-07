@@ -72,6 +72,9 @@ public:
 	/** Get the variation at the given index. */
 	const FCustomizableObjectVariation& GetVariation(int32 Index) const;
 
+	/** Get the variation tag at the given index */
+	FString GetVariationTag(int32 Index, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+
 	/** Get the Default Input Pin. */
 	UEdGraphPin* DefaultPin() const;
 

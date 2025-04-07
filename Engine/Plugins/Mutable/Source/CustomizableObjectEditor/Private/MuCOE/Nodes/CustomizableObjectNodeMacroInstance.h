@@ -69,6 +69,8 @@ public:
 	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual UCustomizableObjectNodeMacroInstanceRemapPins* CreateRemapPinsDefault() const override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool CreateStaticStringPinWidget() const override;
+	virtual bool IsExperimental() const override;
 
 	// Node MacroInstance Interface
 	/** Returns the pin of the Macro's input/output node with the same name */

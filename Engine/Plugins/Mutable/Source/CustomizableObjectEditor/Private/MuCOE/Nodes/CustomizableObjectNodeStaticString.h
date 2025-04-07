@@ -4,11 +4,11 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeStringConstant.generated.h"
+#include "CustomizableObjectNodeStaticString.generated.h"
 
 
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeStringConstant : public UCustomizableObjectNode
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeStaticString : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()

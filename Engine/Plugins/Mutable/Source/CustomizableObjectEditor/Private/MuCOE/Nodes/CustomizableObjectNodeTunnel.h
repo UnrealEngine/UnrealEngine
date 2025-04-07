@@ -61,10 +61,13 @@ public:
 	virtual FText GetTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual bool GetCanRenameNode() const override;
-	virtual bool CanUserDeleteNode() const;
+	virtual bool CanUserDeleteNode() const override;
+	virtual bool CanDuplicateNode() const override;
+
 
 	// UCustomizableObjectNode interface
 	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual UCustomizableObjectNodeTunnelRemapPins* CreateRemapPinsDefault() const override;
+	virtual bool CreateStaticStringPinWidget() const override;
 
 };

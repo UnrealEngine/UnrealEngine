@@ -512,7 +512,7 @@ bool FCustomizableObjectEditor::GroupNodeIsLinkedToParentByName(UCustomizableObj
 
 	for (UCustomizableObjectNodeObjectGroup* GroupNode : GroupNodes)
 	{
-		if ((Node->ParentObjectGroupId == GroupNode->NodeGuid) && (ParentGroupName == GroupNode->GroupName))
+		if ((Node->ParentObjectGroupId == GroupNode->NodeGuid) && (ParentGroupName == GroupNode->GetGroupName()))
 		{
 			return true;
 		}
@@ -562,7 +562,7 @@ void FCustomizableObjectEditor::ReconstructAllChildNodes(UCustomizableObjectNode
 			{
 				if (UCustomizableObjectNode* TypedNode = Cast<UCustomizableObjectNode>(ConnectedPin->GetOwningNode()))
 				{
-					NodesToVisit.Add(TypedNode);						
+					NodesToVisit.Add(TypedNode);
 				}
 			}
 		}

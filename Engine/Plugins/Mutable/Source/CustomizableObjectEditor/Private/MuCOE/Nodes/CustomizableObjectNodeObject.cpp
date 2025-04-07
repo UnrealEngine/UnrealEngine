@@ -21,6 +21,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "Settings/EditorStyleSettings.h"
 
 class UCustomizableObjectNodeRemapPins;
@@ -262,11 +263,11 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 				++NodesCreated;
 				
-				NodeComponentMesh->ComponentName = MeshComponent.Name;
+				NodeComponentMesh->SetComponentName(MeshComponent.Name);
 				NodeComponentMesh->NumLODs = NumLODs_DEPRECATED;
 				if (FComponentSettings* Result = ComponentSettings_DEPRECATED.FindByPredicate([&](const FComponentSettings& Settings)
 				{
-					return Settings.ComponentName == NodeComponentMesh->ComponentName;
+					return Settings.ComponentName == MeshComponent.Name;
 				}))
 				{
 					NodeComponentMesh->LODReductionSettings = Result->LODReductionSettings;
@@ -313,7 +314,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 					++NodesCreated;
 
-					NodeComponentMeshAddTo->ParentComponentName = MeshComponentName;
+					NodeComponentMeshAddTo->SetParentComponentName(MeshComponentName);
 					NodeComponentMeshAddTo->NumLODs = NumLODs_DEPRECATED;
 					NodeComponentMeshAddTo->AutoLODStrategy = AutoLODStrategy_DEPRECATED;
 					
@@ -322,7 +323,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 					ComponentsPin()->MakeLinkTo(NodeComponentMeshAddTo->OutputPin.Get());
 
-					ExistingNodeComponentMeshAddTo.Add(NodeComponentMeshAddTo->ParentComponentName ,NodeComponentMeshAddTo);
+					ExistingNodeComponentMeshAddTo.Add(MeshComponentName, NodeComponentMeshAddTo);
 					
 					return NodeComponentMeshAddTo;
 				};
@@ -475,7 +476,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			{
 				if (UCustomizableObjectNodeComponentMesh* NodeComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Pin->GetOwningNode()))
 				{
-					NodeComponentMeshes.Emplace(NodeComponentMesh->ComponentName, NodeComponentMesh);
+					NodeComponentMeshes.Emplace(NodeComponentMesh->GetComponentName(), NodeComponentMesh);
 				}
 			}
 
@@ -486,7 +487,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			{
 				if (UCustomizableObjectNodeComponentMeshAddTo* NodeComponentMeshAddTo = Cast<UCustomizableObjectNodeComponentMeshAddTo>(Pin->GetOwningNode()))
 				{
-					UCustomizableObjectNodeComponentMesh** Result = NodeComponentMeshes.Find(NodeComponentMeshAddTo->ParentComponentName);
+					UCustomizableObjectNodeComponentMesh** Result = NodeComponentMeshes.Find(NodeComponentMeshAddTo->GetParentComponentName());
 					if (!Result)
 					{
 						continue;
@@ -595,13 +596,6 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 	if (bIsBase)
 	{
 		OutputPin->bHidden = true;
-	}
-	else
-	{
-		if (IsInMacro())
-		{
-			NamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, "Name");
-		}
 	}
 }
 
@@ -728,12 +722,25 @@ bool UCustomizableObjectNodeObject::IsSingleOutputNode() const
 	return true;
 }
 
+
 void UCustomizableObjectNodeObject::OnRenameNode(const FString& NewName)
 {
 	if (!NewName.IsEmpty())
 	{
 		ObjectName = NewName;
 	}
+}
+
+
+FString UCustomizableObjectNodeObject::GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext ) const
+{
+	return ObjectName;
+}
+
+
+void UCustomizableObjectNodeObject::SetObjectName(const FString& Name)
+{
+	ObjectName = Name;
 }
 
 

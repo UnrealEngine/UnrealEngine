@@ -4,6 +4,7 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/CustomizableObjectLayout.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMesh.h"
@@ -12,7 +13,6 @@ class UCustomizableObjectNodeRemapPins;
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
-
 void UCustomizableObjectNodeMeshParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	USkeletalMesh* SkeletalMesh = DefaultValue.LoadSynchronous();
@@ -20,6 +20,11 @@ void UCustomizableObjectNodeMeshParameter::AllocateDefaultPins(UCustomizableObje
 	if (!SkeletalMesh)
 	{
 		return;
+	}
+
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 	}
 
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
@@ -82,7 +87,9 @@ bool UCustomizableObjectNodeMeshParameter::IsExperimental() const
 
 FText UCustomizableObjectNodeMeshParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	if (TitleType == ENodeTitleType::ListView)
+	const UEdGraphPin* ParamNamePin = NamePin.Get();
+
+	if (TitleType == ENodeTitleType::ListView || (ParamNamePin && ParamNamePin->LinkedTo.Num()))
 	{
 		return LOCTEXT("Mesh_Parameter", "Mesh Parameter");
 	}
@@ -115,6 +122,28 @@ void UCustomizableObjectNodeMeshParameter::OnRenameNode(const FString& NewName)
 	if (!NewName.IsEmpty())
 	{
 		ParameterName = NewName;
+	}
+}
+
+
+bool UCustomizableObjectNodeMeshParameter::GetCanRenameNode() const
+{
+	const UEdGraphPin* ParamNamePin = NamePin.Get();
+
+	if (CVarEnableMutableMacros.GetValueOnAnyThread() && ParamNamePin && ParamNamePin->LinkedTo.Num())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+void UCustomizableObjectNodeMeshParameter::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	if (Pin == NamePin)
+	{
+		GetGraph()->NotifyGraphChanged();
 	}
 }
 

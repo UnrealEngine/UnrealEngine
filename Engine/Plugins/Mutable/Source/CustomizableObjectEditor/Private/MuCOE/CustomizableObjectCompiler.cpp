@@ -516,7 +516,7 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 
 		GenerationContext.GroupIdToExternalNodeMap.Add(Root->ParentObjectGroupId, Root);
 
-		TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes;
+		TArray<UCustomizableObjectNodeObjectGroup*> GroupNodes; 
 		ChildObject->GetPrivate()->GetSource()->GetNodesOfClass<UCustomizableObjectNodeObjectGroup>(GroupNodes);
 
 		if (GroupNodes.Num() > 0) // Only grafs with group nodes should have child grafs
@@ -578,7 +578,7 @@ mu::Ptr<mu::NodeObject> GenerateMutableRoot(
 		return nullptr;
 	}
 	
-	if (LocalRootNodeObject->ObjectName.IsEmpty())
+	if (LocalRootNodeObject->GetObjectName(&GenerationContext.MacroNodesStack).IsEmpty())
 	{
 		GenerationContext.NoNameNodeObjectArray.AddUnique(LocalRootNodeObject);
 	}

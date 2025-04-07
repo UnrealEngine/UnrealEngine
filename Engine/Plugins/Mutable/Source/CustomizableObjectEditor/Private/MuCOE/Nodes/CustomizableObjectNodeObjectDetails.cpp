@@ -8,6 +8,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
 #include "MuCOE/CustomizableObjectGraph.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
@@ -211,7 +212,7 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 
 				for (UCustomizableObjectNodeObjectGroup* GroupNode : GroupNodes)
 				{
-					GroupNodeComboOptions.Add(MakeShareable(new FString(GroupNode->GroupName)));
+					GroupNodeComboOptions.Add(MakeShareable(new FString(GroupNode->GetGroupName())));
 
 					if (BaseObjectNode->ParentObjectGroupId == GroupNode->NodeGuid)
 					{
@@ -252,6 +253,11 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 		else
 		{
 			DetailBuilder.HideProperty("NumMeshComponents");
+
+			if (CVarEnableMutableMacros.GetValueOnAnyThread())
+			{
+				DetailBuilder.HideProperty("ObjectName");
+			}
 		}
 
 		
@@ -335,7 +341,7 @@ void FCustomizableObjectNodeObjectDetails::OnGroupNodeComboBoxSelectionChanged(T
 
 		for (UCustomizableObjectNodeObjectGroup* GroupNode : GroupNodes)
 		{
-			if (*Selection == GroupNode->GroupName)
+			if (*Selection == GroupNode->GetGroupName())
 			{
 				const FScopedTransaction Transaction(LOCTEXT("ChangedAttachedToExternalObjectTransaction", "Changed Attached to External Object"));
 				BaseObjectNode->Modify();
@@ -399,7 +405,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (ColorParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(ColorParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(ColorParameterNode->GetParameterName());
 			}
 		}
 
@@ -410,7 +416,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (FloatParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(FloatParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(FloatParameterNode->GetParameterName());
 			}
 		}
 
@@ -421,7 +427,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (EnumParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(EnumParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(EnumParameterNode->GetParameterName());
 			}
 		}
 
@@ -432,7 +438,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (GroupProjectorParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(GroupProjectorParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(GroupProjectorParameterNode->GetParameterName());
 			}
 		}
 
@@ -443,7 +449,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (ProjectorParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(ProjectorParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(ProjectorParameterNode->GetParameterName());
 			}
 		}
 
@@ -454,7 +460,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 		{
 			if (TextureParameterNode)
 			{
-				BaseObjectNode->ParameterNames.Add(TextureParameterNode->ParameterName);
+				BaseObjectNode->ParameterNames.Add(TextureParameterNode->GetParameterName());
 			}
 		}
 
@@ -494,7 +500,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 				}
 				else
 				{
-					BaseObjectNode->ParameterNames.Add(GroupNode->GroupName);
+					BaseObjectNode->ParameterNames.Add(GroupNode->GetGroupName());
 				}
 			}
 		}
@@ -536,7 +542,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 
 		if (ToggleGroupObjectIds.Contains(ParentObjectGroupId))
 		{
-			BaseObjectNode->ParameterNames.Add(ObjectNode->ObjectName);
+			BaseObjectNode->ParameterNames.Add(ObjectNode->GetObjectName());
 		}
 	}
 }

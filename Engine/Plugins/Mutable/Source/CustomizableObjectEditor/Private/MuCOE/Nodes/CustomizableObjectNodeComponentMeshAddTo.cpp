@@ -4,7 +4,10 @@
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -22,9 +25,9 @@ void UCustomizableObjectNodeComponentMeshAddTo::AllocateDefaultPins(UCustomizabl
 		LODPins.Add(Pin);
 	}
 
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
-		ParentComponentNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
+		ParentComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
 	}
 
 	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, FName(TEXT("Component")));
@@ -64,11 +67,12 @@ bool UCustomizableObjectNodeComponentMeshAddTo::IsSingleOutputNode() const
 
 FText UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	const UEdGraphPin* ParentNamePin = GetParentComponentNamePin();
 	FText NodeTitle;
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("ComponentName"), FText::FromName(ParentComponentName));
 
-	if (TitleType == ENodeTitleType::ListView)
+	if (TitleType == ENodeTitleType::ListView || (ParentNamePin && ParentNamePin->LinkedTo.Num()))
 	{
 		NodeTitle = LOCTEXT("ComponentMeshAdd", "Add To Mesh Component");
 	}
@@ -97,6 +101,15 @@ void UCustomizableObjectNodeComponentMeshAddTo::OnRenameNode(const FString& NewN
 FLinearColor UCustomizableObjectNodeComponentMeshAddTo::GetNodeTitleColor() const
 {
 	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Component);
+}
+
+
+void UCustomizableObjectNodeComponentMeshAddTo::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	if (Pin == GetParentComponentNamePin())
+	{
+		GetGraph()->NotifyGraphChanged();
+	}
 }
 
 
@@ -135,6 +148,42 @@ const UCustomizableObjectNode* UCustomizableObjectNodeComponentMeshAddTo::GetOwn
 	return this;
 }
 
+
+FName UCustomizableObjectNodeComponentMeshAddTo::GetParentComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+{
+	const UEdGraphPin* ParentNamePin = GetParentComponentNamePin();
+	if (ParentNamePin)
+	{
+		if (const UEdGraphPin* LinkedPin = FollowInputPin(*ParentNamePin))
+		{
+			const UEdGraphPin* StringPin = GraphTraversal::FindStringSource(*LinkedPin, MacroContext);
+
+			if (const UCustomizableObjectNodeStaticString* StringNode = StringPin ? Cast<UCustomizableObjectNodeStaticString>(StringPin->GetOwningNode()) : nullptr)
+			{
+				return FName(StringNode->Value);
+			}
+		}
+	}
+
+	return ParentComponentName;
+}
+
+
+void UCustomizableObjectNodeComponentMeshAddTo::SetParentComponentName(const FName& InComponentName)
+{
+	ParentComponentName = InComponentName;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeComponentMeshAddTo::GetParentComponentNamePin() const
+{
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return ParentComponentNamePin.Get();
+	}
+
+	return nullptr;
+}
 
 #undef LOCTEXT_NAMESPACE
 

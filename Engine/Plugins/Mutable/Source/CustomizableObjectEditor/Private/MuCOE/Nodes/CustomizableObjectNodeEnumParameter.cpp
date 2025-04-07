@@ -4,6 +4,8 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
+
 
 class UCustomizableObjectNodeRemapPins;
 
@@ -37,42 +39,6 @@ void UCustomizableObjectNodeEnumParameter::BackwardsCompatibleFixup(int32 Custom
 }
 
 
-void UCustomizableObjectNodeEnumParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
-{
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Enum;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
-	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->bDefaultValueIsIgnored = true;
-	ValuePin->PinFriendlyName = PinFriendlyName;
-}
-
-
-FText UCustomizableObjectNodeEnumParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	if (TitleType == ENodeTitleType::ListView)
-	{
-		return LOCTEXT("Enum_Parameter", "Enum Parameter");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		return FText::Format(LOCTEXT("Enum_Parameter_EditableTitle", "{0}"), FText::FromString(ParameterName));
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("Enum_Parameter_Title", "{0}\nEnum Parameter"), FText::FromString(ParameterName));
-	}
-}
-
-
-FLinearColor UCustomizableObjectNodeEnumParameter::GetNodeTitleColor() const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Enum);
-}
-
-
 FText UCustomizableObjectNodeEnumParameter::GetTooltipText() const
 {
 	return LOCTEXT("Enum_Parameter_Tooltip",
@@ -80,12 +46,9 @@ FText UCustomizableObjectNodeEnumParameter::GetTooltipText() const
 }
 
 
-void UCustomizableObjectNodeEnumParameter::OnRenameNode(const FString& NewName)
+FName UCustomizableObjectNodeEnumParameter::GetCategory() const
 {
-	if (!NewName.IsEmpty())
-	{
-		ParameterName = NewName;
-	}
+	return UEdGraphSchema_CustomizableObject::PC_Enum;
 }
 
 #undef LOCTEXT_NAMESPACE

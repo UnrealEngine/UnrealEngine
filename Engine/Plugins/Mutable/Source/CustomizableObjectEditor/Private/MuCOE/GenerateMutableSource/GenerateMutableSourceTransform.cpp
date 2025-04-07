@@ -44,11 +44,11 @@ mu::Ptr<mu::NodeMatrix> GenerateMutableSourceTransform(const UEdGraphPin* Pin, F
 		mu::Ptr<mu::NodeMatrixParameter> MatrixNode = new mu::NodeMatrixParameter();
 		Result = MatrixNode;
 		
-		MatrixNode->Name = TypedNodeTransformParameter->ParameterName;
+		MatrixNode->Name = TypedNodeTransformParameter->GetParameterName(&GenerationContext.MacroNodesStack);
 		MatrixNode->Uid = GenerationContext.GetNodeIdUnique(Node).ToString();
 		MatrixNode->DefaultValue = FMatrix44f(TypedNodeTransformParameter->DefaultValue.ToMatrixWithScale());
 
-		GenerationContext.ParameterUIDataMap.Add(TypedNodeTransformParameter->ParameterName, FMutableParameterData(
+		GenerationContext.ParameterUIDataMap.Add(TypedNodeTransformParameter->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeTransformParameter->ParamUIMetadata,
 			EMutableParameterType::Transform));
 	}

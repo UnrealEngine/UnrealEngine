@@ -73,11 +73,11 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 		mu::Ptr<mu::NodeScalarParameter> ScalarNode = new mu::NodeScalarParameter();
 		Result = ScalarNode;
 
-		ScalarNode->Name = FloatParameterNode->ParameterName;
+		ScalarNode->Name = FloatParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
 		ScalarNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
 		ScalarNode->DefaultValue = FloatParameterNode->DefaultValue;
 
-		GenerationContext.ParameterUIDataMap.Add(FloatParameterNode->ParameterName, FMutableParameterData(
+		GenerationContext.ParameterUIDataMap.Add(FloatParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			FloatParameterNode->ParamUIMetadata,
 			EMutableParameterType::Float));
 	}
@@ -90,7 +90,7 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 
 		int32 DefaultValue = FMath::Clamp(EnumParamNode->DefaultIndex, 0, NumSelectors - 1);
 
-		EnumParameterNode->Name = EnumParamNode->ParameterName;
+		EnumParameterNode->Name = EnumParamNode->GetParameterName(&GenerationContext.MacroNodesStack);
 		EnumParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
 		EnumParameterNode->Options.SetNum(NumSelectors);
 		EnumParameterNode->DefaultValue = DefaultValue;
@@ -110,7 +110,7 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 
 		Result = EnumParameterNode;
 
-		GenerationContext.ParameterUIDataMap.Add(EnumParamNode->ParameterName, ParameterUIData);
+		GenerationContext.ParameterUIDataMap.Add(EnumParamNode->GetParameterName(&GenerationContext.MacroNodesStack), ParameterUIData);
 	}
 
 	else if (const UCustomizableObjectNodeFloatSwitch* TypedNodeFloatSwitch = Cast<UCustomizableObjectNodeFloatSwitch>(Node))
@@ -256,7 +256,7 @@ mu::Ptr<mu::NodeScalar> GenerateMutableSourceFloat(const UEdGraphPin* Pin, FMuta
 			UEdGraphPin* VariationPin = TypedNodeFloatVar->VariationPin(VariationIndex);
 			if (!VariationPin) continue;
 
-			FloatNode->Variations[VariationIndex].Tag = GetVariationTag(*TypedNodeFloatVar, VariationIndex, GenerationContext);
+			FloatNode->Variations[VariationIndex].Tag = TypedNodeFloatVar->GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
 
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 			{

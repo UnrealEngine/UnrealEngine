@@ -3,9 +3,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 
 class UCustomizableObjectNodeRemapPins;
 struct FPropertyChangedEvent;
@@ -86,11 +88,12 @@ void UCustomizableObjectNodeObjectGroup::PostEditChangeProperty(FPropertyChanged
 
 FText UCustomizableObjectNodeObjectGroup::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
+	const UEdGraphPin* GroupNamePin = NamePin.Get();
 	FText NodeTitle;
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("GroupName"), FText::FromString(GroupName));
 
-	if (TitleType == ENodeTitleType::ListView)
+	if (TitleType == ENodeTitleType::ListView || (GroupNamePin && GroupNamePin->LinkedTo.Num()))
 	{
 		NodeTitle = LOCTEXT("Object_Group", "Object Group");
 	}
@@ -129,6 +132,28 @@ void UCustomizableObjectNodeObjectGroup::OnRenameNode(const FString& NewName)
 }
 
 
+bool UCustomizableObjectNodeObjectGroup::GetCanRenameNode() const
+{
+	const UEdGraphPin* GroupNamePin = NamePin.Get();
+
+	if (CVarEnableMutableMacros.GetValueOnAnyThread() && GroupNamePin && GroupNamePin->LinkedTo.Num())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+void UCustomizableObjectNodeObjectGroup::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	if (Pin == NamePin)
+	{
+		GetGraph()->NotifyGraphChanged();
+	}
+}
+
+
 void UCustomizableObjectNodeObjectGroup::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
@@ -140,6 +165,11 @@ void UCustomizableObjectNodeObjectGroup::AllocateDefaultPins(UCustomizableObject
 	ObjectsPin->bDefaultValueIsIgnored = true;
 
 	CustomCreatePin(EGPD_Output, Schema->PC_Object, FName("Group"));
+
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+	}
 }
 
 
@@ -166,5 +196,29 @@ UEdGraphPin* UCustomizableObjectNodeObjectGroup::GroupPin() const
 	return FindPin(TEXT("Group"));
 }
 
+
+FString UCustomizableObjectNodeObjectGroup::GetGroupName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+{
+	if (CVarEnableMutableMacros.GetValueOnAnyThread() && NamePin.Get())
+	{
+		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin.Get()))
+		{
+			const UEdGraphPin* StringPin = GraphTraversal::FindStringSource(*LinkedPin, MacroContext);
+
+			if (const UCustomizableObjectNodeStaticString* StringNode = StringPin ? Cast<UCustomizableObjectNodeStaticString>(StringPin->GetOwningNode()) : nullptr)
+			{
+				return StringNode->Value;
+			}
+		}
+	}
+
+	return GroupName;
+}
+
+
+void UCustomizableObjectNodeObjectGroup::SetGroupName(const FString& Name)
+{
+	GroupName = Name;
+}
 
 #undef LOCTEXT_NAMESPACE

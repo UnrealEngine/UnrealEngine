@@ -37,6 +37,14 @@ protected:
 
 private:
 
+	/** Disables/Enables the tags property widget. */
+	bool IsTagsPropertyWidgetEnabled() const;
+
+	/** Set the widget tooltip. */
+	FText TagsPropertyWidgetTooltip() const;
+
+private:
+
 	class UCustomizableObjectNodeMaterial* Node = nullptr;
 
 	/** */

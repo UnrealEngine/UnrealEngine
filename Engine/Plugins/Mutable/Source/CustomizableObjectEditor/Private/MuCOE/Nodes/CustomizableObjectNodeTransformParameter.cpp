@@ -3,49 +3,11 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTransformParameter.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
-
-
-FText UCustomizableObjectNodeTransformParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	if (TitleType == ENodeTitleType::ListView)
-	{
-		return LOCTEXT("Transform_Parameter", "Transform Parameter");
-	}
-	else if (TitleType == ENodeTitleType::EditableTitle)
-	{
-		return FText::Format(LOCTEXT("Transform_Parameter_EditableTitle", "{0}"), FText::FromString(ParameterName));
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("Transform_Parameter_Title", "{0}\nTransform Parameter"), FText::FromString(ParameterName));
-	}
-}
-
-
-FLinearColor UCustomizableObjectNodeTransformParameter::GetNodeTitleColor() const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Transform);
-}
-
-
-FText UCustomizableObjectNodeTransformParameter::GetTooltipText() const
-{
-	return LOCTEXT("Transform_Parameter_Tooltip", "Expose a runtime modifiable transform parameter from the Customizable Object.");
-}
-
-
-void UCustomizableObjectNodeTransformParameter::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		ParameterName = NewName;
-	}
-}
 
 
 void UCustomizableObjectNodeTransformParameter::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
@@ -63,15 +25,9 @@ void UCustomizableObjectNodeTransformParameter::BackwardsCompatibleFixup(int32 C
 }
 
 
-void UCustomizableObjectNodeTransformParameter::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+FName UCustomizableObjectNodeTransformParameter::GetCategory() const
 {
-	const FName Type = UEdGraphSchema_CustomizableObject::PC_Transform;
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
-	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
-	ValuePin->bDefaultValueIsIgnored = true;
-	ValuePin->PinFriendlyName = PinFriendlyName;
+	return UEdGraphSchema_CustomizableObject::PC_Transform;
 }
 
 #undef LOCTEXT_NAMESPACE

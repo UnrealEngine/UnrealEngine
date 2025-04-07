@@ -134,7 +134,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> SMutableTagComboBox::AddNode
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;
-			Option->DisplayOption = ObjectNode->ObjectName;
+			Option->DisplayOption = ObjectNode->GetObjectName();
 			if (Option->DisplayOption.IsEmpty())
 			{
 				Option->DisplayOption = "Unnamed Object";
@@ -146,7 +146,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> SMutableTagComboBox::AddNode
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;
-			Option->DisplayOption = GroupNode->GroupName;
+			Option->DisplayOption = GroupNode->GetGroupName();
 			if (Option->DisplayOption.IsEmpty())
 			{
 				Option->DisplayOption = "Unnamed Group";
@@ -204,12 +204,12 @@ void SMutableTagComboBox::RefreshOptions()
 				continue;
 			}
 
-			TArray<FString>* EnableTags = Typed->GetEnableTags();
-			if (EnableTags)
+			const TArray<FString>& EnableTags = Typed->GetEnableTags();
+			if (EnableTags.Num())
 			{
 				TSharedPtr<SMutableSearchComboBox::FFilteredOption> NodeOption = AddNodeHierarchyOptions(Typed, AddedOptions);
 
-				for (const FString& OneTag : *EnableTags)
+				for (const FString& OneTag : EnableTags)
 				{
 					if (OneTag.IsEmpty())
 					{

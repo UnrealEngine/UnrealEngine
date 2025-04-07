@@ -275,16 +275,25 @@ bool UCustomizableObjectNodeCopyMaterial::IsReuseMaterialBetweenLODs() const
 }
 
 
-TArray<FString>* UCustomizableObjectNodeCopyMaterial::GetEnableTags()
+TArray<FString> UCustomizableObjectNodeCopyMaterial::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 {
 	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
 	{
-		return NodeMaterial->GetEnableTags();
+		return NodeMaterial->GetEnableTags(MacroContext);
 	}
-	else
+	
+	return TArray<FString>();
+}
+
+
+TArray<FString>* UCustomizableObjectNodeCopyMaterial::GetEnableTagsArray()
+{
+	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
 	{
-		return nullptr;
+		return NodeMaterial->GetEnableTagsArray();
 	}
+
+	return nullptr;
 }
 
 

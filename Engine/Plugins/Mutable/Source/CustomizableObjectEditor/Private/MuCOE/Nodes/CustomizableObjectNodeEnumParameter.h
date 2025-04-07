@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
 
 #include "CustomizableObjectNodeEnumParameter.generated.h"
 
@@ -27,7 +27,7 @@ struct CUSTOMIZABLEOBJECTEDITOR_API FCustomizableObjectNodeEnumValue
 
 
 UCLASS()
-class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeEnumParameter : public UCustomizableObjectNode
+class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeEnumParameter : public UCustomizableObjectNodeParameter
 {
 public:
 	GENERATED_BODY()
@@ -36,28 +36,18 @@ public:
 	int32 DefaultIndex = 0;
 
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
-	FString ParameterName = "Default Name";
-
-	UPROPERTY(EditAnywhere, Category = UI, meta = (DisplayName = "Parameter UI Metadata"))
-	FMutableParamUIMetadata ParamUIMetadata;
-
-	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	TArray<FCustomizableObjectNodeEnumValue> Values;
+
 
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	// Begin EdGraphNode interface
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
-	virtual void OnRenameNode(const FString& NewName) override;
-	virtual bool GetCanRenameNode() const override { return true; }
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
-	// UCustomizableObjectNode interface
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual bool IsAffectedByLOD() const override { return false; }
+	// CustomizableObjectNodeParameter interface
+	virtual FName GetCategory() const override;
 
 };
 

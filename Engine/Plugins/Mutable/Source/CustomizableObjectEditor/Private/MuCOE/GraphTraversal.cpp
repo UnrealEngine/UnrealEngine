@@ -23,7 +23,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeAnimationPose.h"
@@ -468,14 +468,15 @@ void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<v
 					}
 
 					// Going to the node linked to the OutputPin
-					const UEdGraphPin* OutputLinkedPin = FollowInputPin(*OutputPin);
-
-					// We go directly to the node linked to the output node to ensure that is linked and we need to visit it.
-					if (UCustomizableObjectNode* OutputLinkedNode = Cast<UCustomizableObjectNode>(OutputLinkedPin->GetOwningNode()))
+					if (const UEdGraphPin* OutputLinkedPin = FollowInputPin(*OutputPin))
 					{
-						MacroContext.Push(MacroInstanceNode);
-						RecursiveVisitNodes(*OutputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
-						MacroContext.Pop();
+						// We go directly to the node linked to the output node to ensure that is linked and we need to visit it.
+						if (UCustomizableObjectNode* OutputLinkedNode = Cast<UCustomizableObjectNode>(OutputLinkedPin->GetOwningNode()))
+						{
+							MacroContext.Push(MacroInstanceNode);
+							RecursiveVisitNodes(*OutputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+							MacroContext.Pop();
+						}
 					}
 				}
 			}
@@ -502,11 +503,12 @@ void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<v
 						if (const UEdGraphPin* InputPin = ParentMacroInstanceNode->FindPin(ConnectedPin->PinName, EEdGraphPinDirection::EGPD_Input))
 						{
 							// Going to the node linked to the Macro Instance
-							const UEdGraphPin* InputLinkedPin = FollowInputPin(*InputPin);
-
-							if (UCustomizableObjectNode* InputLinkedNode = Cast<UCustomizableObjectNode>(InputLinkedPin->GetOwningNode()))
+							if (const UEdGraphPin* InputLinkedPin = FollowInputPin(*InputPin))
 							{
-								RecursiveVisitNodes(*InputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+								if (UCustomizableObjectNode* InputLinkedNode = Cast<UCustomizableObjectNode>(InputLinkedPin->GetOwningNode()))
+								{
+									RecursiveVisitNodes(*InputLinkedNode, VisitFunction, MacroContext, VisitedNodes, ObjectGroupMap);
+								}
 							}
 						}
 					}
@@ -917,7 +919,7 @@ const UEdGraphPin* GraphTraversal::FindStringSource(const UEdGraphPin& Pin, TArr
 	const UEdGraphNode* Node = Pin.GetOwningNode();
 	check(Node);
 
-	if (Cast<UCustomizableObjectNodeStringConstant>(Node))
+	if (Cast<UCustomizableObjectNodeStaticString>(Node))
 	{
 		return &Pin;
 	}
@@ -947,24 +949,26 @@ const UEdGraphPin* GraphTraversal::FindStringSource(const UEdGraphPin& Pin, TArr
 	else if (const UCustomizableObjectNodeTunnel* NodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
 		check(NodeTunnel->bIsInputNode);
-		check(MacroContext->Num());
 
-		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext->Pop();
-
-		if (MacroInstanceNode)
+		if (MacroContext && MacroContext->Num())
 		{
-			if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
+			const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext->Pop();
+
+			if (MacroInstanceNode)
 			{
-				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+				if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
 				{
-					ReturnPin = GraphTraversal::FindStringSource(*ConnectedPin, MacroContext);
+					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+					{
+						ReturnPin = GraphTraversal::FindStringSource(*ConnectedPin, MacroContext);
+					}
 				}
 			}
+
+			MacroContext->Push(MacroInstanceNode);
+
+			return ReturnPin;
 		}
-
-		MacroContext->Push(MacroInstanceNode);
-
-		return ReturnPin;
 	}
 
 	else

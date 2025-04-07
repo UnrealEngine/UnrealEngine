@@ -10,8 +10,10 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/CustomizableObjectPin.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
 class UCustomizableObjectNode;
 class UCustomizableObjectNodeRemapPins;
@@ -118,9 +120,11 @@ void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCust
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
 
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
-		EnableTagsPinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
+		UEdGraphPin* EnableTagsPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName("Enable Tags"), true);
+		EnableTagsPin->PinToolTip = "List of Tags that this node will Enable";
+		EnableTagsPinRef = EnableTagsPin;
 	}
 
 	// Begin texture pins
@@ -163,7 +167,12 @@ UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::AddMeshPin() cons
 
 UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsPin() const
 {
-	return EnableTagsPinRef.Get();
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return EnableTagsPinRef.Get();
+	}
+
+	return nullptr;
 }
 
 
@@ -220,9 +229,41 @@ bool UCustomizableObjectNodeModifierExtendMeshSection::CustomRemovePin(UEdGraphP
 }
 
 
-TArray<FString>* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags() 
+TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 { 
-	return &Tags; 
+	const UEdGraphPin* TagsPin = GetEnableTagsPin();
+
+	// Getting tags from linked pin
+	if (TagsPin && FollowInputPinArray(*TagsPin).Num())
+	{
+		TArray<FString> OutTags;
+
+		for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
+		{
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, MacroContext);
+
+			if (SourceStringPin)
+			{
+				if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+				{
+					OutTags.AddUnique(StringNode->Value);
+				}
+			}
+			
+		}
+
+		return OutTags;
+	}
+	else
+	{
+		return Tags;
+	}
+}
+
+
+TArray<FString>* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsArray()
+{
+	return &Tags;
 }
 
 

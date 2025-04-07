@@ -45,13 +45,6 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeGroupProjectorParamete
 public:
 	GENERATED_BODY()
 
-	/** Return array with the sticker name and UTexture2D for projection */
-	TArray<FGroupProjectorParameterImage> GetOptionTexturesFromTable() const;
-
-	/** Returns the final option images without repeated elements in the option names,
-	* the data table has preference over elements in the OptionTextures array */
-	TArray<FGroupProjectorParameterImage> GetFinalOptionTexturesNoRepeat() const;
-
 	UPROPERTY(EditAnywhere, Category = ProjectorGroup, Meta = (ToolTip = "Only used when connected to a Group node. Specifies which material channel in the Group node's child material nodes will be connected to the projection."))
 	FString MaterialChannelNameToConnect;
 
@@ -91,15 +84,22 @@ public:
 	int32 UVLayout = 0;
 
 	// EdGraphNode interface.
-	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
 
 	// UCustomizableObjectNode interface.
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
-	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+
+	// CustomizableObjectNodeParameter interface
+	virtual FName GetCategory() const override;
 
 	// Own interface
 	UEdGraphPin& OutputPin() const;
+
+	/** Return array with the sticker name and UTexture2D for projection */
+	TArray<FGroupProjectorParameterImage> GetOptionTexturesFromTable() const;
+
+	/** Returns the final option images without repeated elements in the option names,
+	* the data table has preference over elements in the OptionTextures array */
+	TArray<FGroupProjectorParameterImage> GetFinalOptionTexturesNoRepeat() const;
 };
 

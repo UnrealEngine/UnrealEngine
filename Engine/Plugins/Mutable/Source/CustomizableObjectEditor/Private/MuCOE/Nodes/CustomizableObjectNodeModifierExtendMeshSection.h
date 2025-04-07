@@ -46,7 +46,8 @@ public:
 	virtual FString GetRefreshMessage() const override;
 	virtual bool IsSingleOutputNode() const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
-	virtual TArray<FString>* GetEnableTags() override;
+	virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
+	virtual TArray<FString>* GetEnableTagsArray() override;
 	virtual FString GetInternalTagDisplayName() override;
 
 	// Own interface

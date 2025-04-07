@@ -11,6 +11,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SNullWidget.h"
 
 
@@ -112,6 +113,7 @@ TSharedRef<SDockTab> FCustomizableObjectMacroLibraryEditor::SpawnTab_Details(con
 		DetailsViewArgs.bAllowSearch = true;
 		DetailsViewArgs.bShowObjectLabel = false;
 		DetailsViewArgs.bShowScrollBar = false;
+		DetailsViewArgs.ExternalScrollbar = SNew(SScrollBar);
 
 		DetailsView = PropPlugin.CreateDetailView(DetailsViewArgs);
 		DetailsView->SetObject(SelectedMacro, true);
@@ -121,7 +123,11 @@ TSharedRef<SDockTab> FCustomizableObjectMacroLibraryEditor::SpawnTab_Details(con
 	.Label(LOCTEXT("DetailsDockTab", "Details"))
 	.TabColorScale(GetTabColorScale())
 	[
-		DetailsView.ToSharedRef()
+		SNew(SScrollBox)
+		+ SScrollBox::Slot()
+		[
+			DetailsView.ToSharedRef()
+		]
 	];
 }
 
@@ -182,7 +188,11 @@ void FCustomizableObjectMacroLibraryEditor::OnSelectedGraphNodesChanged(const FG
 {
 	if (DetailsView.IsValid())
 	{
-		if (NewSelection.Num() == 1)
+		if (NewSelection.Num() == 0)
+		{
+			DetailsView->SetObject(SelectedMacro, true);
+		}
+		else if (NewSelection.Num() == 1)
 		{
 			if (Cast<UCustomizableObjectNodeTunnel>(NewSelection.Array()[0]) && SelectedMacro)
 			{
@@ -193,7 +203,7 @@ void FCustomizableObjectMacroLibraryEditor::OnSelectedGraphNodesChanged(const FG
 				DetailsView->SetObject(NewSelection.Array()[0], true);
 			}
 		}
-		else
+		else if (NewSelection.Num() > 1)
 		{
 			DetailsView->SetObjects(NewSelection.Array(), true);
 		}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuR/System.h"
 
@@ -60,7 +61,6 @@ public:
 	// UEdGraphNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	virtual void OnRenameNode(const FString& NewName) override;
 
 	//UCustomizableObjectNode interface
 	bool IsSingleOutputNode() const;

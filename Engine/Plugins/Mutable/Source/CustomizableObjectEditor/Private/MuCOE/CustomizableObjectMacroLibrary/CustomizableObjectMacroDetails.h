@@ -19,7 +19,7 @@ enum class ECOMacroIOType : uint8;
 
 struct FPinNameRowData
 {
-	FName PinFriendlyName;
+	FString PinFriendlyName;
 	FName PinCategory;
 };
 

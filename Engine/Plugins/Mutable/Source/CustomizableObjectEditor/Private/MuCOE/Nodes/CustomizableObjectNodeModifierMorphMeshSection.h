@@ -33,6 +33,7 @@ public:
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FString GetRefreshMessage() const override;
 	virtual bool IsSingleOutputNode() const override;
+	virtual bool CreateStaticStringPinWidget() const override;
 
 	UEdGraphPin* FactorPin() const
 	{

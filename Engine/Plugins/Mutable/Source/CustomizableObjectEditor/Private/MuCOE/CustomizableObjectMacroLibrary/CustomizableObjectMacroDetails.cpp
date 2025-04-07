@@ -236,7 +236,7 @@ void SCOMacroPinTypeSelector::Construct(const FArguments& InArgs)
 	{
 		TSharedPtr<FPinNameRowData> NewSourceData = MakeShareable(new FPinNameRowData());
 		NewSourceData->PinCategory = PinType;
-		NewSourceData->PinFriendlyName = Schema->GetPinCategoryName(PinType);
+		NewSourceData->PinFriendlyName = Schema->GetPinCategoryFriendlyName(PinType).ToString();
 
 		ComboBoxSource.Add(NewSourceData);
 
@@ -297,7 +297,7 @@ TSharedRef<SWidget> SCOMacroPinTypeSelector::OnGenerateRow(TSharedPtr<FPinNameRo
 	.Padding(7.5f, 0.0f, 0.0f, 0.0f)
 	[
 		SNew(STextBlock)
-		.Text(FText::FromName(Option.IsValid() ? Option->PinFriendlyName : FName("Invalid")))
+		.Text(FText::FromString(Option.IsValid() ? Option->PinFriendlyName : "Invalid"))
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 	];
 
@@ -328,7 +328,7 @@ TSharedRef<SWidget> SCOMacroPinTypeSelector::GenerateSelectedContent() const
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.Text_Lambda([this]() 
 		{
-			return FText::FromName(Variable ? UEdGraphSchema_CustomizableObject::GetPinCategoryName(Variable->PinCategoryType) : FName("Invalid"));
+			return Variable ? UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Variable->PinCategoryType) : FText::FromString("Invalid");
 		})
 	];
 

@@ -447,9 +447,15 @@ bool UCustomizableObjectNode::IsAffectedByLOD() const
 }
 
 
-TArray<FString>* UCustomizableObjectNode::GetEnableTags()
+TArray<FString> UCustomizableObjectNode::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 { 
-	return nullptr; 
+	return TArray<FString>(); 
+}
+
+
+TArray<FString>* UCustomizableObjectNode::GetEnableTagsArray()
+{
+	return nullptr;
 }
 
 
@@ -793,6 +799,12 @@ bool UCustomizableObjectNode::IsInMacro() const
 	}
 	
 	return false;
+}
+
+
+bool UCustomizableObjectNode::CreateStaticStringPinWidget() const
+{
+	return true;
 }
 
 

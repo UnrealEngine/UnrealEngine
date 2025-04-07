@@ -159,11 +159,11 @@ void SCustomizableObjectEditorTagExplorer::FillTagInformation(const UCustomizabl
 			// Gather tags from nodes that activate them
 			if (UCustomizableObjectNode* TypedNodeMat = Cast<UCustomizableObjectNode>(Node))
 			{
-				const TArray<FString>* MaterialTags = TypedNodeMat->GetEnableTags();
+				const TArray<FString> MaterialTags = TypedNodeMat->GetEnableTags();
 				
-				if (MaterialTags)
+				if (MaterialTags.Num())
 				{
-					for (const FString& CurrentTag : *MaterialTags)
+					for (const FString& CurrentTag : MaterialTags)
 					{
 						NodeTags.Add(CurrentTag, TypedNodeMat);
 						Tags.AddUnique(CurrentTag);

@@ -31,6 +31,7 @@ public:
 	bool IsNodeOutDatedAndNeedsRefresh() override;
 	FString GetRefreshMessage() const override;
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	virtual bool CreateStaticStringPinWidget() const override;
 
 
 	// Own interface

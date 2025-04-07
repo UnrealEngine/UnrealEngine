@@ -17,15 +17,26 @@ public:
 
 	UCustomizableObjectNodeObjectChild();
 
+	UPROPERTY()
+	FEdGraphPinReference NamePin;
+
 public:
+
 	// UEdGraphNode interface
-	FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
-	void PrepareForCopying() override;
-	FText GetTooltipText() const override;
-	bool CanUserDeleteNode() const override;
-	bool CanDuplicateNode() const override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual void PrepareForCopying() override;
+	virtual FText GetTooltipText() const override;
+	virtual bool CanUserDeleteNode() const override;
+	virtual bool CanDuplicateNode() const override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	virtual bool GetCanRenameNode() const;
 
 	// UCustomizableObjectNode interface
 	virtual bool IsNodeSupportedInMacros() const override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+
+	// UCustomizableObjectNodeObject interface
+	virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const override;
+
 };
 

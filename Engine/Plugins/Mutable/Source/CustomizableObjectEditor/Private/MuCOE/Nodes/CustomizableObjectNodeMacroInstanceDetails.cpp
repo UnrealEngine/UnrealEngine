@@ -52,6 +52,7 @@ void FCustomizableObjectNodeMacroInstanceDetails::CustomizeDetails(IDetailLayout
 	.NameContent()
 	[
 		SNew(STextBlock).Text(LOCTEXT("ParentMacroText", "Parent Macro"))
+		.Font(IDetailLayoutBuilder::GetDetailFont())
 	]
 	.ValueContent()
 	[

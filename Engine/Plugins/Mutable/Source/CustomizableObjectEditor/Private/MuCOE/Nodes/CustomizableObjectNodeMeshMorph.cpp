@@ -8,6 +8,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectGraphEditorToolkit.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshapeCommon.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
@@ -40,7 +41,7 @@ void UCustomizableObjectNodeMeshMorph::AllocateDefaultPins(UCustomizableObjectNo
 	FactorPin->bDefaultValueIsIgnored = true;
 
 	// Create this pin only if we are in a Macro graph
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		PinName = TEXT("Morph Target Name");
 		MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
@@ -145,7 +146,12 @@ FText UCustomizableObjectNodeMeshMorph::GetTooltipText() const
 
 UEdGraphPin* UCustomizableObjectNodeMeshMorph::MorphTargetNamePin() const
 {
-	return MorphTargetNamePinRef.Get();
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return MorphTargetNamePinRef.Get();
+	}
+
+	return nullptr;
 }
 
 
@@ -164,6 +170,13 @@ void UCustomizableObjectNodeMeshMorph::Serialize(FArchive& Ar)
 		}
 	}
 }
+
+
+bool UCustomizableObjectNodeMeshMorph::CreateStaticStringPinWidget() const
+{
+	return false;
+}
+
 
 
 #undef LOCTEXT_NAMESPACE

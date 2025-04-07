@@ -4,7 +4,9 @@
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuT/NodeModifier.h"
@@ -25,7 +27,40 @@ UEdGraphPin* UCustomizableObjectNodeModifierBase::OutputPin() const
 
 UEdGraphPin* UCustomizableObjectNodeModifierBase::RequiredTagsPin() const
 {
-	return RequiredTagsPinRef.Get();
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return RequiredTagsPinRef.Get();
+	}
+
+	return nullptr;
+}
+
+
+TArray<FString> UCustomizableObjectNodeModifierBase::GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+{
+	const UEdGraphPin* ReqTagsPin = RequiredTagsPin();
+
+	if (ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num())
+	{
+		TArray<FString> OutTags;
+
+		for (const UEdGraphPin* StringPin : FollowInputPinArray(*ReqTagsPin))
+		{
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, MacroContext);
+
+			if (SourceStringPin)
+			{
+				if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+				{
+					OutTags.Add(StringNode->Value);
+				}
+			}
+		}
+
+		return OutTags;
+	}
+
+	return RequiredTags;
 }
 
 
@@ -36,8 +71,8 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 		return false;
 	}
 
-	const TArray<FString>* EnabledTags = Candidate->GetEnableTags();
-	if (EnabledTags)
+	const TArray<FString>& EnabledTags = Candidate->GetEnableTags();
+	if (EnabledTags.Num())
 	{
 		FString InternalTag = Candidate->GetInternalTag();
 
@@ -47,7 +82,7 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 		{
 			for (const FString& RequiredTag : RequiredTags)
 			{
-				if (InternalTag==RequiredTag || EnabledTags->Contains(RequiredTag))
+				if (InternalTag==RequiredTag || EnabledTags.Contains(RequiredTag))
 				{
 					return true;
 				}
@@ -59,7 +94,7 @@ bool UCustomizableObjectNodeModifierBase::IsApplicableTo(UCustomizableObjectNode
 		{
 			for (const FString& RequiredTag : RequiredTags)
 			{
-				if (InternalTag != RequiredTag && !EnabledTags->Contains(RequiredTag))
+				if (InternalTag != RequiredTag && !EnabledTags.Contains(RequiredTag))
 				{
 					return false;
 				}
@@ -278,7 +313,7 @@ void UCustomizableObjectNodeModifierBase::PostBackwardsCompatibleFixup()
 			UCustomizableObjectNode* ParentNode = GetCustomizableObjectExternalNode<UCustomizableObjectNode>(Tag.ParentObject.Get(), Tag.ParentNode);
 			if (ParentNode)
 			{
-				TArray<FString>* NodeEnableTags = ParentNode->GetEnableTags();
+				TArray<FString>* NodeEnableTags = ParentNode->GetEnableTagsArray();
 				if (NodeEnableTags)
 				{
 					NodeEnableTags->AddUnique(Tag.Tag);
@@ -300,7 +335,7 @@ FString UCustomizableObjectNodeModifierBase::MakeNodeAutoTag( UEdGraphNode* Node
 
 void UCustomizableObjectNodeModifierBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Required Tags", true);
 	}

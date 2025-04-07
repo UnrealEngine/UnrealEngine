@@ -70,6 +70,8 @@ void FCustomizableObjectNodeModifierBaseDetails::CustomizeDetails( IDetailLayout
 					SNew(STextBlock)
 						.Text(LOCTEXT("ModifierDetails_RequiredTags", "Required Tags"))
 						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.IsEnabled(this, &FCustomizableObjectNodeModifierBaseDetails::IsTagsPropertyWidgetEnabled)
+						.ToolTipText(this, &FCustomizableObjectNodeModifierBaseDetails::TagsPropertyWidgetTooltip)
 				]
 		]
 		.ValueContent()
@@ -80,6 +82,8 @@ void FCustomizableObjectNodeModifierBaseDetails::CustomizeDetails( IDetailLayout
 				.TagArray(&Node->RequiredTags)
 				.EmptyListText(LOCTEXT("ModifierDetails_NoRequiredTagsWarning", "Warning: There are no required tags, so this modifier will not do anything."))
 				.OnTagListChanged( this, &FCustomizableObjectNodeModifierBaseDetails::OnRequiredTagsPropertyChanged )
+				.IsEnabled(this, &FCustomizableObjectNodeModifierBaseDetails::IsTagsPropertyWidgetEnabled)
+				.ToolTipText(this, &FCustomizableObjectNodeModifierBaseDetails::TagsPropertyWidgetTooltip)
 		];
 }
 
@@ -91,5 +95,28 @@ void FCustomizableObjectNodeModifierBaseDetails::OnRequiredTagsPropertyChanged()
 	Node->Modify();
 }
 
+
+bool FCustomizableObjectNodeModifierBaseDetails::IsTagsPropertyWidgetEnabled() const
+{
+	const UEdGraphPin* ReqTagsPin = Node->RequiredTagsPin();
+
+	// Disabled if there is a string node linked to the "Required Tags" pin.
+	return !(ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num());
+}
+
+
+FText FCustomizableObjectNodeModifierBaseDetails::TagsPropertyWidgetTooltip() const
+{
+	const UEdGraphPin* ReqTagsPin = Node->RequiredTagsPin();
+
+	if (ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num())
+	{
+		return LOCTEXT("RequiredTagsWidgetTooltip_Ignored", "Disabled. When there are string nodes linked to the Required Tags pin, the tag list is ignored.");
+	}
+	else
+	{
+		return LOCTEXT("RequiredTagsWidgetTooltip", "List of Tags that this node will Required.");
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

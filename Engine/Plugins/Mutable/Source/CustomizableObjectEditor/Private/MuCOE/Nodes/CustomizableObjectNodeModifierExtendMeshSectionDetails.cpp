@@ -67,6 +67,8 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::CustomizeDetails( 
 					SNew(STextBlock)
 						.Text(LOCTEXT("ExtendMeshSectionDetails_Tags", "Tags enabled for extended data"))
 						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.IsEnabled(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::IsTagsPropertyWidgetEnabled)
+						.ToolTipText(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::TagsPropertyWidgetTooltip)
 				]
 		]
 		.ValueContent()
@@ -78,6 +80,8 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::CustomizeDetails( 
 				.AllowInternalTags(false)
 				.EmptyListText(LOCTEXT("ExtendMeshSectionDetails_NoTags", "No tags enabled by this extended mesh section."))
 				.OnTagListChanged(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnEnableTagsPropertyChanged)
+				.IsEnabled(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::IsTagsPropertyWidgetEnabled)
+				.ToolTipText(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::TagsPropertyWidgetTooltip)
 		];
 	}
 }
@@ -88,6 +92,30 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnEnableTagsProper
 	// This seems necessary to detect the "Reset to default" actions.
 	EnableTagListWidget->RefreshOptions();
 	Node->Modify();
+}
+
+
+bool FCustomizableObjectNodeModifierExtendMeshSectionDetails::IsTagsPropertyWidgetEnabled() const
+{
+	const UEdGraphPin* EnableTagsPin = Node->GetEnableTagsPin();
+
+	// Disabled if there is a string node linked to the "Enable Tags" pin.
+	return !(EnableTagsPin && FollowInputPinArray(*EnableTagsPin).Num());
+}
+
+
+FText FCustomizableObjectNodeModifierExtendMeshSectionDetails::TagsPropertyWidgetTooltip() const
+{
+	const UEdGraphPin* EnableTagsPin = Node->GetEnableTagsPin();
+
+	if (EnableTagsPin && FollowInputPinArray(*EnableTagsPin).Num())
+	{
+		return LOCTEXT("EnableTagsWidgetTooltip_Ignored", "Disabled. When there are string nodes linked to the Enable Tags pin, the tag list is ignored.");
+	}
+	else
+	{
+		return LOCTEXT("EnableTagsWidgetTooltip", "List of Tags that this node will enable.");
+	}
 }
 
 

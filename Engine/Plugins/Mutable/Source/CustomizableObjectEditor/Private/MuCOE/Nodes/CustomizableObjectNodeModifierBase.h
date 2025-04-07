@@ -57,6 +57,7 @@ public:
 	// Own interface
 	virtual UEdGraphPin* OutputPin() const;
 	virtual UEdGraphPin* RequiredTagsPin() const;
+	TArray<FString> GetNodeRequiredTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
 
 	/** Return true if the tags and policy in this node would make this node modify the given parameter node. */
 	bool IsApplicableTo(UCustomizableObjectNode* Candidate);

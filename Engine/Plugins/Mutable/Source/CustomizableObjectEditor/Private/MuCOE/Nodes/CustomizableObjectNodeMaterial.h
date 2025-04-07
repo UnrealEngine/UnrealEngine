@@ -129,7 +129,8 @@ public:
 	virtual bool IsNodeOutDatedAndNeedsRefresh() override;
 	virtual FString GetRefreshMessage() const override;
 	virtual TSharedPtr<IDetailsView> CustomizePinDetails(const UEdGraphPin& Pin) const override;
-	virtual TArray<FString>* GetEnableTags() override;
+	virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
+	virtual TArray<FString>* GetEnableTagsArray() override;
 	virtual FString GetInternalTagDisplayName() override;
 	
 	// UCustomizableObjectNodeMaterialBase interface

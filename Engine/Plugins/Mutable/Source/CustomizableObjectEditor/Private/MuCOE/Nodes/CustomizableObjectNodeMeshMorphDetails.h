@@ -22,6 +22,14 @@ public:
 
 private:
 
+	/** Disables/Enables the tags property widget. */
+	bool IsMorphNameSelectorWidgetEnabled() const;
+
+	/** Set the widget tooltip. */
+	FText MorphNameSelectorWidgetTooltip() const;
+
+private:
+
 	class UCustomizableObjectNodeMeshMorph* Node = nullptr;
 	TArray< TSharedPtr<FString> > MorphTargetComboOptions;
 

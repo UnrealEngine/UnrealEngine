@@ -31,7 +31,7 @@ void UCustomizableObjectNodeModifierEditMeshSectionBase::BackwardsCompatibleFixu
 			FString NewLegacyTag = MakeNodeAutoTag(ParentNode);
 			RequiredTags.Add(NewLegacyTag);
 
-			TArray<FString>* NodeEnableTags = ParentNode->GetEnableTags();
+			TArray<FString>* NodeEnableTags = ParentNode->GetEnableTagsArray();
 			if (NodeEnableTags)
 			{
 				NodeEnableTags->AddUnique(NewLegacyTag);

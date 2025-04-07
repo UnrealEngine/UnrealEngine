@@ -111,8 +111,12 @@ public:
 
 	UCustomizableObjectNodeObject();
 
+protected:
+
 	UPROPERTY(EditAnywhere, Category=CustomizableObject)
 	FString ObjectName;
+
+public:
 
 	UPROPERTY(EditAnywhere, Category = UI, meta = (DisplayName = "Parameter UI Metadata"))
 	FMutableParamUIMetadata ParamUIMetadata;
@@ -160,11 +164,13 @@ public:
 	// UCustomizableObjectNode interface
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 	virtual void PostBackwardsCompatibleFixup() override;
-	void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual bool IsNodeSupportedInMacros() const override;
 
 	// Own Interface
 	void SetParentObject(UCustomizableObject* CustomizableParentObject);
+	virtual FString GetObjectName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	void SetObjectName(const FString& Name);
 
 	// Own interface
 	UPROPERTY()
@@ -205,7 +211,5 @@ private:
 	static const FName ModifiersPinName;
 	static const FName OutputPinName;
 
-	UPROPERTY()
-	FEdGraphPinReference NamePinRef;
 };
 

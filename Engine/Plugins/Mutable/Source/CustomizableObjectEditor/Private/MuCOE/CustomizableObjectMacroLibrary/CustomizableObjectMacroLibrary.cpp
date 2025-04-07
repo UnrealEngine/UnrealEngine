@@ -8,6 +8,13 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectMacroLibrary"
 
+TAutoConsoleVariable<bool> CVarEnableMutableMacros(
+	TEXT("mutable.EnableMutableMacros"),
+	false,
+	TEXT("Enables or disables the new nodes and assets to be able to create and use Mutable Macros."),
+	ECVF_Scalability);
+
+
 UCustomizableObjectMacro* UCustomizableObjectMacroLibrary::AddMacro()
 {
 	UCustomizableObjectMacro* NewMacro = nullptr;

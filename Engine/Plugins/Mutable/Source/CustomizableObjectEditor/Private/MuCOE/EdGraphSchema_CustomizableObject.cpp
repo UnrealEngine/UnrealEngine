@@ -65,7 +65,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodePassThroughTexture.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureBinarise.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureColourMap.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureFromChannels.h"
@@ -444,15 +444,21 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMaterialSwitch>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeCopyMaterial>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>(),
-
-#if	ENABLE_MUTABLE_MACROS
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStringConstant>(),
-#endif
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeTable>()
 		};
 
 		AddNewNodeCategoryActionsFiltered(ObjectTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
+
+		if (CVarEnableMutableMacros.GetValueOnAnyThread())
+		{
+			UCustomizableObjectNode* MacroTemplateNodes[]
+			{
+				ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMacroInstance>(),
+				ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeStaticString>()
+			};
+
+			AddNewNodeCategoryActionsFiltered(MacroTemplateNodes, ContextMenuBuilder, TEXT("Object"), GeneralGrouping, Filter);
+		}
 	}
 
 	{

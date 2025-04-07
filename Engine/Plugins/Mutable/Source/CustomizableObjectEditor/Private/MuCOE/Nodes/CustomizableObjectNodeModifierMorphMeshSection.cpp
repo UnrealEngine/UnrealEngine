@@ -8,6 +8,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
 class UCustomizableObjectNodeRemapPins;
 struct FPropertyChangedEvent;
@@ -27,7 +28,7 @@ void UCustomizableObjectNodeModifierMorphMeshSection::AllocateDefaultPins(UCusto
 	UEdGraphPin* FactorPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
 	FactorPin->bDefaultValueIsIgnored = true;
 
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		PinName = TEXT("Morph Target Name");
 		MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
@@ -64,7 +65,18 @@ bool UCustomizableObjectNodeModifierMorphMeshSection::IsSingleOutputNode() const
 
 UEdGraphPin* UCustomizableObjectNodeModifierMorphMeshSection::MorphTargetNamePin() const
 {
-	return MorphTargetNamePinRef.Get();
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return MorphTargetNamePinRef.Get();
+	}
+
+	return nullptr;
+}
+
+
+bool UCustomizableObjectNodeModifierMorphMeshSection::CreateStaticStringPinWidget() const
+{
+	return false;
 }
 
 

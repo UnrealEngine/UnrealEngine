@@ -42,7 +42,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuT/NodeImageFormat.h"
@@ -125,6 +125,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 		Result = SurfNode;
 
 		// Add to the list of surfaces that could be reused between LODs for this NodeMaterial.
+		// TODO(Max)
 		TArray<FMutableGraphGenerationContext::FSharedSurface>& SharedSurfaces = GenerationContext.SharedSurfaceIds.FindOrAdd(TypedNodeMat, {});
 		FMutableGraphGenerationContext::FSharedSurface& SharedSurface = SharedSurfaces.Add_GetRef(FMutableGraphGenerationContext::FSharedSurface(GenerationContext.CurrentLOD, SurfNode));
 		SharedSurface.bMakeUnique = !TypedNodeMat->IsReuseMaterialBetweenLODs();
@@ -803,43 +804,13 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 				SurfNode->Scalars[MaterialIndex].Name = MaterialName;
 			}
 		}
-		
 
-		if (const TArray<FString>* EnableTags = TypedNodeMat->GetEnableTags())
+		for (const FString& Tag : TypedNodeMat->GetEnableTags(&GenerationContext.MacroNodesStack))
 		{
-			for (const FString& Tag : *EnableTags)
-			{
-				SurfNode->Tags.AddUnique(Tag);
-			}
-
-			SurfNode->Tags.AddUnique( TypedNodeMat->GetInternalTag() );
+			SurfNode->Tags.AddUnique(Tag);
 		}
 
-		// Add Macro linked Tags
-		if (TypedNodeMat->IsInMacro())
-		{
-			UEdGraphPin* TagsPin = TypedNodeMat->GetEnableTagsPin();
-			
-			if (TagsPin)
-			{
-				for (const UEdGraphPin* StringPin : FollowInputPinArray(*TagsPin))
-				{
-					const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*StringPin, &GenerationContext.MacroNodesStack);
-
-					if (SourceStringPin)
-					{
-						if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
-						{
-							SurfNode->Tags.AddUnique(StringNode->Value);
-						}
-					}
-					else
-					{
-						GenerationContext.Log(LOCTEXT("SurfaceNodeTagError", "Could not found a linked String node."), Node);
-					}
-				}
-			}
-		}
+		SurfNode->Tags.AddUnique( TypedNodeMat->GetInternalTag() );
 	}
 
 	else if (const UCustomizableObjectNodeMaterialVariation* TypedNodeVar = Cast<UCustomizableObjectNodeMaterialVariation>(Node))
@@ -880,7 +851,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 			if (UEdGraphPin* VariationPin = TypedNodeVar->VariationPin(VariationIndex))
 			{
-				SurfNode->Variations[VariationIndex].Tag = GetVariationTag(*TypedNodeVar, VariationIndex, GenerationContext);
+				SurfNode->Variations[VariationIndex].Tag = TypedNodeVar->GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
 				for (const UEdGraphPin* ConnectedPin : FollowInputPinArray(*VariationPin))
 				{
 					// Is it a modifier?

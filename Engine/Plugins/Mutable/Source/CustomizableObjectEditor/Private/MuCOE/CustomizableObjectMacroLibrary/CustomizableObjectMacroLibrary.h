@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "HAL/IConsoleManager.h"
+
 #include "CustomizableObjectMacroLibrary.generated.h"
 
-#ifndef ENABLE_MUTABLE_MACROS
-	#define ENABLE_MUTABLE_MACROS 0
-#endif // !ENABLE_MUTABLE_MACROS
+extern TAutoConsoleVariable<bool> CVarEnableMutableMacros;
 
 class UEdGraph;
 class UCustomizableObjectNodeTunnel;

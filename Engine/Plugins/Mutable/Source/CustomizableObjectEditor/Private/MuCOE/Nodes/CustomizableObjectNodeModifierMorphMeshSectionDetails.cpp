@@ -51,7 +51,6 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::CustomizeDetails( I
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierWithMaterial, ReferenceMaterial), UCustomizableObjectNodeModifierWithMaterial::StaticClass());
 	
 	// Add a morph selection widget.
-	IDetailCategoryBuilder& MorphCategory = DetailBuilder.EditCategory( "Morph" );
 	TSharedRef<IPropertyHandle> MorphTargetNameProperty = DetailBuilder.GetProperty("MorphTargetName");
 
 	if (!Node->IsInMacro())
@@ -59,46 +58,30 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::CustomizeDetails( I
 		// Scan for hint morph names
 		RefreshMorphOptions();
 
-		MorphCategory.AddCustomRow(LOCTEXT("MorphMaterialDetails_Target", "Target"))
+		DetailBuilder.EditDefaultProperty(MorphTargetNameProperty)->
+		CustomWidget()
+		.NameContent()
 		[
-			SNew(SProperty, MorphTargetNameProperty)
-			.ShouldDisplayName(false)
-			.CustomWidget()
+			SNew(STextBlock)
+			.Text(LOCTEXT("MorphMaterialDetails_MorphTarget", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+			.IsEnabled(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::IsMorphNameSelectorWidgetEnabled)
+			.ToolTipText(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::MorphNameSelectorWidgetTooltip)
+		]
+		.ValueContent()
+		[
+			SAssignNew(this->MorphCombo, SMutableSearchComboBox)
+			.ButtonStyle(FAppStyle::Get(), "NoBorder")
+			.OptionsSource(&MorphOptionsSource)
+			.OnSelectionChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
+			.Content()
 			[
-				SNew(SBorder)
-				.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
-				.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.FillWidth(10.0f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-							.Text(LOCTEXT("MorphMaterialDetails_MorphTarget", "Morph Target"))
-							.Font(IDetailLayoutBuilder::GetDetailFont())
-					]
-
-					+ SHorizontalBox::Slot()
-					.FillWidth(10.0f)
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Center)
-					[
-						SAssignNew(this->MorphCombo , SMutableSearchComboBox)
-						.ButtonStyle(FAppStyle::Get(), "NoBorder")
-						.OptionsSource(&MorphOptionsSource)
-						.OnSelectionChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
-						.Content()
-						[
-							SNew(SEditableTextBox)
-							.Font(IDetailLayoutBuilder::GetDetailFont())
-							.Text_Lambda([&]() { return Node ? FText::FromString(Node->MorphTargetName) : FText();})
-							.OnTextChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
-						]
-					]
-				]
+				SNew(SEditableTextBox)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text_Lambda([&]() { return Node ? FText::FromString(Node->MorphTargetName) : FText(); })
+				.OnTextChanged(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::OnMorphTargetComboBoxSelectionChanged)
 			]
+			.IsEnabled(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::IsMorphNameSelectorWidgetEnabled)
+			.ToolTipText(this, &FCustomizableObjectNodeModifierMorphMeshSectionDetails::MorphNameSelectorWidgetTooltip)
 		];
 	}
 	else
@@ -107,7 +90,8 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::CustomizeDetails( I
 		CustomWidget()
 		.NameContent()
 		[
-			SNew(STextBlock).Text(LOCTEXT("MorphMaterialDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+			SNew(STextBlock).Text(LOCTEXT("MorphMaterialDetails_MorphTargetName", "Morph Target Name"))
+			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()
 		[
@@ -240,7 +224,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> FCustomizableObjectNodeModif
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;
-			Option->DisplayOption = ObjectNode->ObjectName;
+			Option->DisplayOption = ObjectNode->GetObjectName();
 			if (Option->DisplayOption.IsEmpty())
 			{
 				Option->DisplayOption = "Unnamed Object";
@@ -252,7 +236,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> FCustomizableObjectNodeModif
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;
-			Option->DisplayOption = GroupNode->GroupName;
+			Option->DisplayOption = GroupNode->GetGroupName();
 			if (Option->DisplayOption.IsEmpty())
 			{
 				Option->DisplayOption = "Unnamed Group";
@@ -336,6 +320,26 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 				MorphOptionsSource.Add(Option);
 			}
 		}
+	}
+}
+
+
+bool FCustomizableObjectNodeModifierMorphMeshSectionDetails::IsMorphNameSelectorWidgetEnabled() const
+{
+	// Disabled if there is a string node linked to the "Required Tags" pin.
+	return !(Node->MorphTargetNamePin() && FollowInputPin(*Node->MorphTargetNamePin()));
+}
+
+
+FText FCustomizableObjectNodeModifierMorphMeshSectionDetails::MorphNameSelectorWidgetTooltip() const
+{
+	if (Node->MorphTargetNamePin() && FollowInputPin(*Node->MorphTargetNamePin()))
+	{
+		return LOCTEXT("MorphTargetNameWidgetTooltip_Ignored", "Disabled. When there is a string node linked to the Morph Target Name pin, the morph target name selected in this widget is ignored.");
+	}
+	else
+	{
+		return LOCTEXT("MorphTargetNameWidgetTooltip", "Select the morph target name.");
 	}
 }
 

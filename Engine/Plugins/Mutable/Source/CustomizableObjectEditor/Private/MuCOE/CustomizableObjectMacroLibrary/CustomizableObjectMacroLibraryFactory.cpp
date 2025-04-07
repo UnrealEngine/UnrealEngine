@@ -7,12 +7,6 @@
 
 UCustomizableObjectMacroLibraryFactory::UCustomizableObjectMacroLibraryFactory() 
 {
-#if ENABLE_MUTABLE_MACROS
-	bCreateNew = true;
-#else
-	bCreateNew = false;
-#endif
-
 	SupportedClass = UCustomizableObjectMacroLibrary::StaticClass();
 	bEditAfterNew = true;
 }
@@ -27,4 +21,10 @@ UObject* UCustomizableObjectMacroLibraryFactory::FactoryCreateNew(UClass* Class,
 	}
 
 	return NewMacroLibrary;
+}
+
+
+bool UCustomizableObjectMacroLibraryFactory::CanCreateNew() const
+{
+	return CVarEnableMutableMacros.GetValueOnAnyThread();
 }

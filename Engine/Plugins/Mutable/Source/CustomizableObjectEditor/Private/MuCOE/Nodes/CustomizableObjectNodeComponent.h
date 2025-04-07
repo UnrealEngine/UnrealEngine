@@ -6,6 +6,7 @@
 
 #include "CustomizableObjectNodeComponent.generated.h"
 
+class UCustomizableObjectNodeMacroInstance;
 class UEdGraphPin;
 
 
@@ -18,18 +19,30 @@ public:
 	// UEdGraphNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
 	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	virtual bool GetCanRenameNode() const override;
+	virtual void OnRenameNode(const FString& NewName) override;
 
 	// UCustomizableObjectNode interface
 	virtual bool IsAffectedByLOD() const override;
 
-public:
+	//Own Interface
+	FName GetComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	void SetComponentName(const FName& InComponentName);
+	UEdGraphPin* GetComponentNamePin() const;
 
-	UPROPERTY(EditAnywhere, Category = PassthroughMesh)
+protected:
+
+	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FName ComponentName = "Default name";
+
+public:
 
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;
 
+private:
+	
 	UPROPERTY()
 	FEdGraphPinReference ComponentNamePin;
 

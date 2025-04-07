@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeComponent.h"
+#include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "CustomizableObjectNodeComponentMeshBase.generated.h"
 

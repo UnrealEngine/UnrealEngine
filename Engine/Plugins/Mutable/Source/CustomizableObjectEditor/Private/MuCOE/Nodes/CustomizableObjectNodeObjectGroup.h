@@ -24,9 +24,6 @@ public:
 
 	UCustomizableObjectNodeObjectGroup();
 
-	UPROPERTY(EditAnywhere, Category=GroupInfo, meta = (DisplayName= "Name"))
-	FString GroupName;
-
 	UPROPERTY(EditAnywhere, Category=GroupInfo, meta = (DisplayName = "Type"))
 	ECustomizableObjectGroupType GroupType;
 	
@@ -40,6 +37,9 @@ public:
 	// are clashes with socket names, the one with higher priority will be kept and the other discarded.
 	UPROPERTY(EditAnywhere, Category = MeshSockets)
 	int32 SocketPriority = 0;
+	
+	UPROPERTY()
+	FEdGraphPinReference NamePin;
 
 	// UObject interface.
 	virtual void Serialize(FArchive& Ar) override;
@@ -49,8 +49,9 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual FLinearColor GetNodeTitleColor() const override;
 	virtual FText GetTooltipText() const override;
-	virtual bool GetCanRenameNode() const override { return true; }
+	virtual bool GetCanRenameNode() const override;
 	virtual void OnRenameNode(const FString& NewName) override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
@@ -58,12 +59,17 @@ public:
 
 	// Own interface
 	UEdGraphPin* ObjectsPin() const;
-
 	UEdGraphPin* GroupProjectorsPin() const;
-
 	UEdGraphPin* GroupPin() const;
+	FString GetGroupName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	void SetGroupName(const FString& Name);
 
 private:
+
+	UPROPERTY(EditAnywhere, Category = GroupInfo, meta = (DisplayName = "Name"))
+	FString GroupName;
+
 	FString LastGroupName;
+
 };
 

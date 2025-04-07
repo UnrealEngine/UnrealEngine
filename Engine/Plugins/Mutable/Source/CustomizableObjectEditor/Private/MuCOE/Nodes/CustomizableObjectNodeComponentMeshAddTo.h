@@ -6,6 +6,8 @@
 
 #include "CustomizableObjectNodeComponentMeshAddTo.generated.h"
 
+class UCustomizableObjectNodeMacroInstance;
+
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeComponentMeshAddTo : public UCustomizableObjectNode, public ICustomizableObjectNodeComponentMeshInterface
 {
@@ -19,6 +21,7 @@ public:
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	virtual void OnRenameNode(const FString& NewName) override;
 	virtual FLinearColor GetNodeTitleColor() const override;
+	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 
 	// UObject interface
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -35,10 +38,17 @@ public:
 	virtual void SetOutputPin(const UEdGraphPin* Pin);
 	virtual const UCustomizableObjectNode* GetOwningNode() const;
 
-public:
+	// Own interface
+	FName GetParentComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) const;
+	void SetParentComponentName(const FName& InComponentName);
+	UEdGraphPin* GetParentComponentNamePin() const;
+
+private:
 
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	FName ParentComponentName;
+
+public:
 
 	UPROPERTY(EditAnywhere, Category = ComponentMesh)
 	int32 NumLODs = 1;
@@ -51,8 +61,10 @@ public:
 
 	UPROPERTY()
 	FEdGraphPinReference OutputPin;
+
+private:
 	
 	UPROPERTY()
-	FEdGraphPinReference ParentComponentNamePinRef;
+	FEdGraphPinReference ParentComponentNamePin;
 
 };

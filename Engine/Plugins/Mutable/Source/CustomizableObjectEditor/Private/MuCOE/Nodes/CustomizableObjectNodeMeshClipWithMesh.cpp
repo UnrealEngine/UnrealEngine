@@ -57,7 +57,7 @@ void UCustomizableObjectNodeModifierClipWithMesh::BackwardsCompatibleFixup(int32
 				FString NewLegacyTag = MakeNodeAutoTag(ParentNode);
 				RequiredTags.Add(NewLegacyTag);
 
-				TArray<FString>* NodeEnableTags = ParentNode->GetEnableTags();
+				TArray<FString>* NodeEnableTags = ParentNode->GetEnableTagsArray();
 				if (NodeEnableTags)
 				{
 					NodeEnableTags->AddUnique(NewLegacyTag);

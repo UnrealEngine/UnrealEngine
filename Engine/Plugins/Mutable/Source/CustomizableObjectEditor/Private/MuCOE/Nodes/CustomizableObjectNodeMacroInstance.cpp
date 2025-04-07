@@ -160,6 +160,19 @@ void UCustomizableObjectNodeMacroInstance::PostEditChangeProperty(FPropertyChang
 	}
 }
 
+
+bool UCustomizableObjectNodeMacroInstance::CreateStaticStringPinWidget() const
+{
+	return false;
+}
+
+
+bool UCustomizableObjectNodeMacroInstance::IsExperimental() const
+{
+	return true;
+}
+
+
 UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const
 {
 	UEdGraphPin* MacroIOPin = nullptr;

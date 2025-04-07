@@ -84,6 +84,12 @@ bool UCustomizableObjectNodeTunnel::CanUserDeleteNode() const
 }
 
 
+bool UCustomizableObjectNodeTunnel::CanDuplicateNode() const
+{
+	return false;
+}
+
+
 void UCustomizableObjectNodeTunnel::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	for (const UCustomizableObjectMacroInputOutput* Variable : ParentMacro->InputOutputs)
@@ -100,6 +106,12 @@ void UCustomizableObjectNodeTunnel::AllocateDefaultPins(UCustomizableObjectNodeR
 			UEdGraphPin* Pin = CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, PinData);
 		}
 	}
+}
+
+
+bool UCustomizableObjectNodeTunnel::CreateStaticStringPinWidget() const
+{
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -80,21 +80,28 @@ void FCustomizableObjectNodeMeshMorphDetails::CustomizeDetails( IDetailLayoutBui
 
 				MorphTargetComboOptions.Sort(CompareNames);
 
-				BlocksCategory.AddCustomRow(LOCTEXT("MeshMorphDetails_Target", "Target"))
+				DetailBuilder.EditDefaultProperty(MorphTargetNameProperty)->
+				CustomWidget()
+				.NameContent()
 				[
-					SNew(SProperty, MorphTargetNameProperty)
-					.ShouldDisplayName(false)
-					.CustomWidget()
+					SNew(STextBlock)
+					.Text(LOCTEXT("MeshMorphDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+					.IsEnabled(this, &FCustomizableObjectNodeMeshMorphDetails::IsMorphNameSelectorWidgetEnabled)
+					.ToolTipText(this, &FCustomizableObjectNodeMeshMorphDetails::MorphNameSelectorWidgetTooltip)
+				]
+				.ValueContent()
+				[
+					SNew(SBorder)
+					.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
+					.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
 					[
-						SNew(SBorder)
-						.BorderImage(UE_MUTABLE_GET_BRUSH("NoBorder"))
-						.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
-						[
-							SNew(STextComboBox)
-							.OptionsSource(&MorphTargetComboOptions)
-							.InitiallySelectedItem(ItemToSelect)
-							.OnSelectionChanged(this, &FCustomizableObjectNodeMeshMorphDetails::OnMorphTargetComboBoxSelectionChanged, MorphTargetNameProperty)
-						]
+						SNew(STextComboBox)
+						.OptionsSource(&MorphTargetComboOptions)
+						.InitiallySelectedItem(ItemToSelect)
+						.OnSelectionChanged(this, &FCustomizableObjectNodeMeshMorphDetails::OnMorphTargetComboBoxSelectionChanged, MorphTargetNameProperty)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.IsEnabled(this, &FCustomizableObjectNodeMeshMorphDetails::IsMorphNameSelectorWidgetEnabled)
+						.ToolTipText(this, &FCustomizableObjectNodeMeshMorphDetails::MorphNameSelectorWidgetTooltip)
 					]
 				];
 			}
@@ -109,22 +116,44 @@ void FCustomizableObjectNodeMeshMorphDetails::CustomizeDetails( IDetailLayoutBui
 			CustomWidget()
 			.NameContent()
 			[
-				SNew(STextBlock).Text(LOCTEXT("MeshMorphDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
+				SNew(STextBlock)
+				.Text(LOCTEXT("MeshMorphDetails_MorphTargetName", "Morph Target Name")).Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 			.ValueContent()
 			[
 				SNew(STextBlock)
-					.Text(Message)
-					.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(Message)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 			];
 	}
 }
+
 
 void FCustomizableObjectNodeMeshMorphDetails::OnMorphTargetComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, TSharedRef<IPropertyHandle> ParentProperty)
 {	
 	if (Selection.IsValid())
 	{
 		ParentProperty->SetValue(*Selection);	
+	}
+}
+
+
+bool FCustomizableObjectNodeMeshMorphDetails::IsMorphNameSelectorWidgetEnabled() const
+{
+	// Disabled if there is a string node linked to the "Required Tags" pin.
+	return !(Node->MorphTargetNamePin() && FollowInputPin(*Node->MorphTargetNamePin()));
+}
+
+
+FText FCustomizableObjectNodeMeshMorphDetails::MorphNameSelectorWidgetTooltip() const
+{
+	if (Node->MorphTargetNamePin() && FollowInputPin(*Node->MorphTargetNamePin()))
+	{
+		return LOCTEXT("MorphTargetNameWidgetTooltip_Ignored", "Disabled. When there is a string node linked to the Morph Target Name pin the morph target name selected in this widget is ignored.");
+	}
+	else
+	{
+		return LOCTEXT("MorphTargetNameWidgetTooltip", "Select the morph target name.");
 	}
 }
 

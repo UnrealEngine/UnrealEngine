@@ -3,14 +3,18 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponent.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
+
 
 void UCustomizableObjectNodeComponent::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Component, FName(TEXT("Component")));
 
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
-		ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Component Name"));
+		ComponentNamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
 	}
 }
 
@@ -24,4 +28,73 @@ FLinearColor UCustomizableObjectNodeComponent::GetNodeTitleColor() const
 bool UCustomizableObjectNodeComponent::IsAffectedByLOD() const
 { 
 	return false; 
+}
+
+
+bool UCustomizableObjectNodeComponent::GetCanRenameNode() const
+{
+	const UEdGraphPin* NamePin = GetComponentNamePin();
+
+	if (NamePin && NamePin->LinkedTo.Num())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+void UCustomizableObjectNodeComponent::OnRenameNode(const FString& NewName)
+{
+	if (!NewName.IsEmpty())
+	{
+		SetComponentName(FName(*NewName));
+	}
+}
+
+
+void UCustomizableObjectNodeComponent::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	if (Pin == GetComponentNamePin())
+	{
+		GetGraph()->NotifyGraphChanged();
+	}
+}
+
+
+FName UCustomizableObjectNodeComponent::GetComponentName(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+{
+	const UEdGraphPin* NamePin = GetComponentNamePin();
+
+	if (NamePin)
+	{
+		if (const UEdGraphPin* LinkedPin = FollowInputPin(*NamePin))
+		{
+			const UEdGraphPin* StringPin = GraphTraversal::FindStringSource(*LinkedPin, MacroContext);
+
+			if (const UCustomizableObjectNodeStaticString* StringNode = StringPin ? Cast<UCustomizableObjectNodeStaticString>(StringPin->GetOwningNode()) : nullptr)
+			{
+				return FName(StringNode->Value);
+			}
+		}
+	}
+
+	return ComponentName;
+}
+
+
+void UCustomizableObjectNodeComponent::SetComponentName(const FName& InComponentName)
+{
+	ComponentName = InComponentName;
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeComponent::GetComponentNamePin() const
+{
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
+	{
+		return ComponentNamePin.Get();
+	}
+
+	return nullptr;
 }

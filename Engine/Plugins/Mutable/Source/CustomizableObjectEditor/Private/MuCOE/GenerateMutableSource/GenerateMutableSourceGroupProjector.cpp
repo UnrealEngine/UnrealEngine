@@ -348,7 +348,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		else
 		{
 			NodeScalarParam = new mu::NodeScalarParameter;
-			FString NodeScalarParamName = ProjParamNode->ParameterName + NUM_LAYERS_PARAMETER_POSTFIX;
+			FString NodeScalarParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + NUM_LAYERS_PARAMETER_POSTFIX;
 			NodeScalarParam->Name = NodeScalarParamName;
 			NodeScalarParam->UID = NumLayersParamUid.ToString();
 			NodeScalarParam->DefaultValue =0.f;
@@ -373,7 +373,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		else
 		{
 			PoseEnumParameterNode = new mu::NodeScalarEnumParameter;
-			FString PoseNodeEnumParamName = ProjParamNode->ParameterName + POSE_PARAMETER_POSTFIX;
+			FString PoseNodeEnumParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + POSE_PARAMETER_POSTFIX;
 			PoseEnumParameterNode->Name = PoseNodeEnumParamName;
 			PoseEnumParameterNode->UID = SelectedPoseParamUid.ToString();
 			PoseEnumParameterNode->Options.SetNum( ProjParamNode->OptionPoses.Num() + 1 );
@@ -394,7 +394,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		else
 		{
 			OpacityParameterNode = new mu::NodeScalarParameter;
-			FString OpacityParameterNodeName = ProjParamNode->ParameterName + OPACITY_PARAMETER_POSTFIX;
+			FString OpacityParameterNodeName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + OPACITY_PARAMETER_POSTFIX;
 			OpacityParameterNode->Name = OpacityParameterNodeName;
 			OpacityParameterNode->UID = OpacityParamUid.ToString();
 			OpacityParameterNode->DefaultValue = 0.75f;
@@ -458,7 +458,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		{
 			EnumParameterNode = new mu::NodeScalarEnumParameter;
 
-			FString NodeEnumParamName = ProjParamNode->ParameterName + IMAGE_PARAMETER_POSTFIX;
+			FString NodeEnumParamName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack) + IMAGE_PARAMETER_POSTFIX;
 			EnumParameterNode->Name = NodeEnumParamName;
 			EnumParameterNode->UID = SelectedImageParamUid.ToString();
 			EnumParameterNode->Options.SetNum(ArrayOptionTexture.Num());

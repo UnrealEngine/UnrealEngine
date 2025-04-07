@@ -86,7 +86,7 @@ FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type Ti
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
 
-	if (TitleType == ENodeTitleType::ListView)
+	if (TitleType == ENodeTitleType::ListView || (GetComponentNamePin() && GetComponentNamePin()->LinkedTo.Num()))
 	{
 		NodeTitle = LOCTEXT("Component_Mesh", "Mesh Component");
 	}
@@ -100,15 +100,6 @@ FText UCustomizableObjectNodeComponentMesh::GetNodeTitle(ENodeTitleType::Type Ti
 	}
 
 	return FText::Format(NodeTitle, Args);
-}
-
-
-void UCustomizableObjectNodeComponentMesh::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		ComponentName = FName(*NewName);
-	}
 }
 
 

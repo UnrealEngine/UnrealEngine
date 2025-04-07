@@ -149,7 +149,7 @@ FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleTy
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("ComponentName"), FText::FromName(ComponentName));
 
-	if (TitleType == ENodeTitleType::ListView)
+	if (TitleType == ENodeTitleType::ListView || (GetComponentNamePin() && GetComponentNamePin()->LinkedTo.Num()))
 	{
 		NodeTitle = LOCTEXT("ComponentPassthroughMesh", "Passthrough Mesh Component");
 	}
@@ -208,15 +208,6 @@ FSkeletalMaterial* UCustomizableObjectNodeComponentPassthroughMesh::GetSkeletalM
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetTooltipText() const
 {
 	return LOCTEXT("ComponentPassthroughMesh_Tooltip", "Define a new object component based on a Skeletal Mesh.");
-}
-
-
-void UCustomizableObjectNodeComponentPassthroughMesh::OnRenameNode(const FString& NewName)
-{
-	if (!NewName.IsEmpty())
-	{
-		ComponentName = FName(*NewName);
-	}
 }
 
 

@@ -12,6 +12,7 @@
 class FArchive;
 class FCustomizableObjectGraphEditorToolkit;
 class SWidget;
+class UCustomizableObjectNodeMacroInstance;
 class UCustomizableObjectNodeObject;
 class UCustomizableObjectNodeRemapPins;
 class UCustomizableObjectNodeRemapPinsByName;
@@ -177,8 +178,11 @@ public:
 	// Used during compilation process to cache the node for all LODs, or generate it specifically for each of them.
 	virtual bool IsAffectedByLOD() const;
 
-	/** Return an array of tags that this node will enable and apply to its data. Null if none, or of it doesn't apply. */
-	virtual TArray<FString>* GetEnableTags();
+	/** Return an array of tags that this node will enable and apply to its data. This tags can come from the node details or string nodes linked to the "Enable tags" pin. */
+	virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr);
+
+	/** Return an array with all tags defined in the node's details panel. Null if none, or of it doesn't apply. */
+	virtual TArray<FString>* GetEnableTagsArray();
 
 	/** Return the unique internal tag that can identify this node across all objects.
 	* Internal tags are automatically added to some nodes that can be then referred to from other nodes.
@@ -288,6 +292,9 @@ public:
 
 	/** Returns true if this node is inside a Macro Graph */
 	bool IsInMacro() const;
+
+	/** If a node has a static string pin, this function determines if it should construct an input text widget next to the pin or not. */
+	virtual bool CreateStaticStringPinWidget() const;
 	
 	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;

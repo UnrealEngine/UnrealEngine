@@ -38,7 +38,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStringConstant.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
@@ -3941,19 +3941,19 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 
 			if (UEdGraphPin* MorphTargetNamePin = TypedNodeMorph->MorphTargetNamePin())
 			{
-				const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin);
-				const UEdGraphPin* SourceStringPin = ConnectedStringPin ? GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack) : nullptr;
-
-				if (SourceStringPin)
+				if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*MorphTargetNamePin))
 				{
-					if (const UCustomizableObjectNodeStringConstant* StringNode = Cast<UCustomizableObjectNodeStringConstant>(SourceStringPin->GetOwningNode()))
+					if (const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*ConnectedStringPin, &GenerationContext.MacroNodesStack))
 					{
-						MorphTargetName = StringNode->Value;
+						if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+						{
+							MorphTargetName = StringNode->Value;
+						}
 					}
-				}
-				else
-				{
-					GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not found a linked String node."), Node);
+					else
+					{
+						GenerationContext.Log(LOCTEXT("MorphStringNodeFailed", "Could not find a linked String node."), Node);
+					}
 				}
 			}
 
@@ -4142,7 +4142,7 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			const UEdGraphPin* VariationPin = TypedNodeMeshVar->VariationPin(VariationIndex);
 			if (!VariationPin) continue;
 
-			FString VariationTag = GetVariationTag(*TypedNodeMeshVar, VariationIndex, GenerationContext);
+			FString VariationTag = TypedNodeMeshVar->GetVariationTag(VariationIndex, &GenerationContext.MacroNodesStack);
 			MeshNode->Variations[VariationIndex].Tag = StringCast<ANSICHAR>(*VariationTag).Get();
 
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))

@@ -3,7 +3,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 
 class UCustomizableObjectNodeRemapPins;
 
@@ -35,7 +38,7 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 	
 	VariationsPins.SetNum(VariationsData.Num());
 
-	if (IsInMacro())
+	if (CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		VariationTagPins.SetNum(VariationsData.Num());
 	}
@@ -50,7 +53,7 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 		
 		VariationsPins[VariationIndex] = VariationPin;
 
-		if (IsInMacro())
+		if (CVarEnableMutableMacros.GetValueOnAnyThread())
 		{
 			FText VariationTagSufix = LOCTEXT("TagSufix", " - Tag");
 			const FName TagPinName = FName(PinName.ToString() + VariationTagSufix.ToString());
@@ -82,6 +85,28 @@ const FCustomizableObjectVariation& UCustomizableObjectNodeVariation::GetVariati
 }
 
 
+FString UCustomizableObjectNodeVariation::GetVariationTag(int32 Index, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext) const
+{
+	if (const UEdGraphPin* TagPin = VariationTagPin(Index))
+	{
+		if (const UEdGraphPin* ConnectedStringPin = FollowInputPin(*TagPin))
+		{
+			const UEdGraphPin* SourceStringPin = GraphTraversal::FindStringSource(*ConnectedStringPin, MacroContext);
+
+			if (SourceStringPin)
+			{
+				if (const UCustomizableObjectNodeStaticString* StringNode = Cast<UCustomizableObjectNodeStaticString>(SourceStringPin->GetOwningNode()))
+				{
+					return StringNode->Value;
+				}
+			}
+		}
+	}
+
+	return GetVariation(Index).Tag;
+}
+
+
 UEdGraphPin* UCustomizableObjectNodeVariation::DefaultPin() const
 {
 	return FindPin(TEXT("Default"));
@@ -101,7 +126,7 @@ UEdGraphPin* UCustomizableObjectNodeVariation::VariationPin(int32 Index) const
 
 UEdGraphPin* UCustomizableObjectNodeVariation::VariationTagPin(int32 Index) const
 {
-	if (VariationTagPins.IsValidIndex(Index))
+	if (VariationTagPins.IsValidIndex(Index) && CVarEnableMutableMacros.GetValueOnAnyThread())
 	{
 		return VariationTagPins[Index].Get();
 	}

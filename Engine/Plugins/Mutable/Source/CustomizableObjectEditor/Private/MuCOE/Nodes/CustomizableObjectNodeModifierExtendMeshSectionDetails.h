@@ -30,8 +30,15 @@ public:
 
 private:
 
-	class UCustomizableObjectNodeModifierExtendMeshSection* Node = nullptr;
+	/** Disables/Enables the tags property widget. */
+	bool IsTagsPropertyWidgetEnabled() const;
 
+	/** Set the widget tooltip. */
+	FText TagsPropertyWidgetTooltip() const;
+
+private:
+
+	class UCustomizableObjectNodeModifierExtendMeshSection* Node = nullptr;
 
 	/** */
 	TSharedPtr<IPropertyHandle> EnableTagsPropertyHandle;

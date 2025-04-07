@@ -40,11 +40,20 @@ private:
 	/** */
 	TSharedPtr<SMutableSearchComboBox> MorphCombo;
 	TArray< TSharedRef<SMutableSearchComboBox::FFilteredOption> > MorphOptionsSource;
+	
+private:
+
 	void OnMorphTargetComboBoxSelectionChanged(const FText& NewText);
 
 	/** */
 	void AddMorphsFromNode(UEdGraphNode* Candidate, TMap<UEdGraphNode*, TSharedPtr<SMutableSearchComboBox::FFilteredOption>>& AddedOptions);
-		
+
+	/** Disables/Enables the tags property widget. */
+	bool IsMorphNameSelectorWidgetEnabled() const;
+
+	/** Set the widget tooltip. */
+	FText MorphNameSelectorWidgetTooltip() const;
+
 	/** */
 	TSharedPtr<SMutableSearchComboBox::FFilteredOption> AddNodeHierarchyOptions(UEdGraphNode* Node, TMap<UEdGraphNode*, TSharedPtr<SMutableSearchComboBox::FFilteredOption>>& AddedOptions);
 
