@@ -35,27 +35,65 @@ protected:
 	
 	void SetCachedEntity(const FMassEntityHandle Entity, const FMassEntityManager& EntityManager);
 
-	void OnToggleArchetypes() { bShowArchetypes = !bShowArchetypes; }
-	void OnToggleShapes() { bShowShapes = !bShowShapes; }
-	void OnToggleAgentFragments() { bShowAgentFragments = !bShowAgentFragments; }
-	void OnPickEntity() { bPickEntity = true; }
-	void OnToggleEntityDetails() { bShowEntityDetails = !bShowEntityDetails; }
-	void OnToggleNearEntityOverview() { bShowNearEntityOverview = !bShowNearEntityOverview; }
-	void OnToggleNearEntityAvoidance() { bShowNearEntityAvoidance = !bShowNearEntityAvoidance; }
-	void OnToggleNearEntityPath() { bShowNearEntityPath = !bShowNearEntityPath; }
-	void OnToggleEntityLookAt() 
-	{ 
-		bShowEntityLookAt = !bShowEntityLookAt; 
+	void OnToggleArchetypes()
+	{
+		bShowArchetypes = !bShowArchetypes;
 	}
-	void OnToggleEntityDescription() 
-	{ 
-		bShowEntityDescription = !bShowEntityDescription; 
+
+	void OnToggleShapes()
+	{
+		bShowShapes = !bShowShapes;
 	}
+
+	void OnToggleAgentFragments()
+	{
+		bShowAgentFragments = !bShowAgentFragments;
+	}
+
+	void OnPickEntity()
+	{
+		bPickEntity = true;
+	}
+
+	void OnToggleEntityDetails()
+	{
+		bShowEntityDetails = !bShowEntityDetails;
+	}
+
+	void OnToggleNearEntityOverview()
+	{
+		bShowNearEntityOverview = !bShowNearEntityOverview;
+	}
+
+	void OnToggleNearEntityAvoidance()
+	{
+		bShowNearEntityAvoidance = !bShowNearEntityAvoidance;
+	}
+	void OnToggleNearEntityPath()
+	{
+		bShowNearEntityPath = !bShowNearEntityPath;
+	}
+
+	void OnToggleEntityLookAt()
+	{
+		bShowEntityLookAt = !bShowEntityLookAt;
+	}
+
+	void OnCycleEntityDescription()
+	{
+		EntityDescriptionVerbosity = static_cast<EEntityDescriptionVerbosity>(
+			(static_cast<uint8>(EntityDescriptionVerbosity) + 1) % static_cast<uint8>(EEntityDescriptionVerbosity::Max));
+	}
+
 	void OnToggleDebugLocalEntityManager();
 	void OnIncreaseSearchRange();
 	void OnDecreaseSearchRange();
 	void OnTogglePickedActorAsViewer();
-	void OnToggleDrawViewers() { bShowViewers = !bShowViewers; }
+	void OnToggleDrawViewers()
+	{
+		bShowViewers = !bShowViewers;
+	}
+
 	void OnClearActorViewers();
 	
 	void PickEntity(const FVector& ViewLocation, const FVector& ViewDirection, const UWorld& World, FMassEntityManager& EntityManager, const bool bLimitAngle = true);
@@ -67,8 +105,18 @@ protected:
 	void ClearCachedEntity();
 
 protected:
+	enum class EEntityDescriptionVerbosity : uint8
+	{
+		Hidden,
+		Minimal,
+		Full,
+		Max
+	};
+
 	TWeakObjectPtr<AActor> CachedDebugActor;
 	FMassEntityHandle CachedEntity;
+	EEntityDescriptionVerbosity EntityDescriptionVerbosity = EEntityDescriptionVerbosity::Minimal;
+
 	bool bShowArchetypes;
 	bool bShowShapes;
 	bool bShowAgentFragments;
@@ -78,7 +126,6 @@ protected:
 	bool bShowNearEntityAvoidance;
 	bool bShowNearEntityPath;
 	bool bShowEntityLookAt;
-	bool bShowEntityDescription;
 	bool bMarkEntityBeingDebugged;
 	bool bDebugLocalEntityManager;
 	bool bShowViewers;
@@ -108,10 +155,10 @@ protected:
 	static FOnConsoleCommandBroadcastDelegate OnToggleEntityDetailsBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityOverviewBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityAvoidanceBroadcast;
-	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityPathBroadcast; 	
+	static FOnConsoleCommandBroadcastDelegate OnToggleNearEntityPathBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleEntityLookAtBroadcast;
-	static FOnConsoleCommandBroadcastDelegate OnToggleEntityDescriptionBroadcast;
-	static FOnConsoleCommandBroadcastDelegate OnToggleDebugLocalEntityManagerBroadcast; 	
+	static FOnConsoleCommandBroadcastDelegate OnCycleEntityDescriptionBroadcast;
+	static FOnConsoleCommandBroadcastDelegate OnToggleDebugLocalEntityManagerBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnTogglePickedActorAsViewerBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnToggleDrawViewersBroadcast;
 	static FOnConsoleCommandBroadcastDelegate OnClearActorViewersBroadcast;
