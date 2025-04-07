@@ -79194,7 +79194,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/TextureSynthesis/TS-1.1-B_UE_res-1024_nchr-154/ts_params.json" Hash="88cb334238fa897ab0b0da0e545158124529f428" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/BP_TextureGraphCharacterPipeline.uasset" Hash="3121365bc549f8dfb2f5ede301f098ec343863fb" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/BodyDefaultMaterialBakingSettings_sRGB.uasset" Hash="90b14b6c8d9011ae18fdaee2efb184cb3898b92b" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/FaceDefaultMaterialBakingSettings.uasset" Hash="ef5a2f897e93318f4b4cc86db3e6fc1cad5c53be" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/FaceDefaultMaterialBakingSettings_sRGB.uasset" Hash="f481301d9a7505d8c4276becee963dec47e37b0e" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TGI_Body.uasset" Hash="2aabc20f51479d7f5038f5cd29638dc8e7133d57" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/TextureGraphs/TGI_Eye_Iris.uasset" Hash="c39d9e15923719a5e2875925894ce89e39a6212b" />
@@ -172272,7 +172271,6 @@
     <Blob Hash="ef595eed2bc8fc7620bcf6a191ce7dee6f021b24" Size="568320" PackHash="0608ba40f55f3169edaf53f067780225f5313bb3" PackOffset="8" />
     <Blob Hash="ef59919ee6979054f3d9e67af77064c4587f48d8" Size="305" PackHash="0c0a5a594395941814ddf4a7ac6b26e5b4f08793" PackOffset="18975" />
     <Blob Hash="ef5a0df950c88cda5dd55af970de65e1d40b4fb9" Size="186350" PackHash="ef12cc526b0e04c432c1eede4f85242a49be6ab0" PackOffset="1532441" />
-    <Blob Hash="ef5a2f897e93318f4b4cc86db3e6fc1cad5c53be" Size="10823" PackHash="0d44179051651e9c4ce7a99419545361c458ca86" PackOffset="14449" />
     <Blob Hash="ef5b84fda4c853b5ee8c92b3a3c9f2f9f5ed2fc4" Size="20975482" PackHash="1a184f39f5589fe0d5c67a9faae302bbd90288ec" PackOffset="8" />
     <Blob Hash="ef5b9003875fd3b5738c705b0810b406c7d7bebb" Size="2176" PackHash="633362f3f9770dbf7a4d7c7ad9faf2c6f4fd85db" PackOffset="1774696" />
     <Blob Hash="ef5df989351e5a3a233195003080773577ccbacb" Size="65400" PackHash="dad910e74d12666eaa33061092794de9db7cbadd" PackOffset="1951696" />
