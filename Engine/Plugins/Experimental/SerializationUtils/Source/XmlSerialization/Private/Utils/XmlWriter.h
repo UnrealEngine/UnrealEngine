@@ -3,7 +3,8 @@
 #pragma once
 
 #include "Serialization/Archive.h"
-#include "MaterialXFormat/External/PugiXML/pugixml.hpp"
+
+#include "pugixml.hpp"
 
 class FXmlWriter : public pugi::xml_writer
 {

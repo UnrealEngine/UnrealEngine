@@ -9,17 +9,15 @@
 #include "Misc/CString.h"
 #include "XmlSerializationDefines.h"
 
-#include "MaterialXFormat/External/PugiXML/pugixml.hpp"
+#include "pugixml.hpp"
 
 /**
- * Pugi can be compiled either in WChar mode (recommended) or Ansi mode.
- * Since we use the version shipped in MaterialXFormat (for now), we don't have a choice
- * to use that config, i.e. ainsi mode, but ideally we could have an independent
- * pugi third party lib in wchar mode. In the mean time, these macro are used to
- * make the code easy to change.
+ * pugixml can be compiled either in WChar mode (recommended) or Ansi mode.
+ * It should define PUGIXML_WCHAR_MODE in pugiconfig.hpp if it has been compiled
+ * in WChar mode.
  */
 #ifdef PUGIXML_WCHAR_MODE
-#	define	STRING_CAST_UE_TO_PUGI(InString) InString
+#	define STRING_CAST_UE_TO_PUGI(InString) InString
 #	define STRING_CAST_PUGI_TO_UE(InString) InString
 #else
 #	define STRING_CAST_UE_TO_PUGI(InString) StringCast<ANSICHAR>(InString).Get() 

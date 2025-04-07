@@ -3,13 +3,14 @@
 #include "Backends/XmlStructSerializerBackend.h"
 
 #include "XmlSerializationModule.h"
-#include "MaterialXFormat/External/PugiXML/pugixml.hpp"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/TextProperty.h"
 #include "UObject/UnrealType.h"
 #include "Utils/XmlUtils.h"
 #include "Utils/XmlWriter.h"
+
+#include "pugixml.hpp"
 
 class FXmlStructSerializerBackend::FImpl
 {

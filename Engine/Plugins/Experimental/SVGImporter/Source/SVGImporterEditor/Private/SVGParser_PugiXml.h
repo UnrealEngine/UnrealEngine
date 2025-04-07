@@ -3,7 +3,8 @@
 #pragma once
 
 #include "SVGParser_Base.h"
-#include "MaterialXFormat/External/PugiXML/pugixml.hpp"
+
+#include "pugixml.hpp"
 
 /**
  * SVG Parser based on pugi xml parser

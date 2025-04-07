@@ -31,9 +31,9 @@ public class SVGImporterEditor : ModuleRules
 				"Engine",
 				"InputCore",
 				"LevelEditor",
-				"MaterialX", // Used for pugi xml
 				"Projects",
 				"PropertyEditor",
+				"pugixml",
 				"RenderCore",
 				"RHI",
 				"Slate",

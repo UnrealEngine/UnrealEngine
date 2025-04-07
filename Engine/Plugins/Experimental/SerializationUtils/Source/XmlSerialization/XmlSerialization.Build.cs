@@ -17,12 +17,10 @@ public class XmlSerialization : ModuleRules
 			}
 		);
 
-		// PrivateDefinitions.Add("PUGIXML_WCHAR_MODE"); // for pugixml wchar support
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"MaterialX", // for pugixml
+				"pugixml",
 				"Serialization",
 			}
 		);
