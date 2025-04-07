@@ -244,7 +244,6 @@ void FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FMetaHumanF
 	const FString DefaultModelPaths[] =
 	{
 		Plugin->GetContentDir() + TEXT("/Optional/TextureSynthesis/TS-1.2-B_UE_res-1024_nchr-154"),
-		Plugin->GetContentDir() + TEXT("/TextureSynthesis/Models/TS-1.2-B_UE_res-128_nchr-003")
 	};
 
 	bool bIsModelLoaded = false;
