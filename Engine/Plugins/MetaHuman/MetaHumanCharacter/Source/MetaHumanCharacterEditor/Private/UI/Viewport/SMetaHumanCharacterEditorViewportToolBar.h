@@ -34,7 +34,7 @@ public:
 	float LightRotation = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Studio")
-	bool bTonemapperEnabled = false;
+	bool bTonemapperEnabled = true;
 
 
 	FOnStudioEnvironmentChanged OnEnvironmentValueChangedDelegate;

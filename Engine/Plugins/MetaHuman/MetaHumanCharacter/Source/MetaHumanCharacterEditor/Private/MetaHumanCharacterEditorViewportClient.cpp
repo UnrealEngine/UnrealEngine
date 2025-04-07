@@ -42,7 +42,6 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorViewportClient::SetCameraSpeedSetting(Settings->CameraSpeed);
 
 	EngineShowFlags.SetDepthOfField(true);
-	EngineShowFlags.SetBloom(true);
 
 	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
 }
@@ -155,7 +154,7 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 
 			SetPreviewingScreenPercentage(true);
 			SetPreviewScreenPercentage(50);
-
+			
 			break;
 
 		case(EMetaHumanCharacterRenderingQuality::High):
@@ -165,7 +164,6 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 			SetTransmissionForAllLights(true);
 
 			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetBloom(true);
 			EngineShowFlags.SetSubsurfaceScattering(true);
 			EngineShowFlags.SetGlobalIllumination(false);
 			EngineShowFlags.SetLumenGlobalIllumination(true);
@@ -183,7 +181,6 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 			SetTransmissionForAllLights(true);
 
 			EngineShowFlags.SetDynamicShadows(true);
-			EngineShowFlags.SetBloom(true);
 			EngineShowFlags.SetSubsurfaceScattering(true);
 			EngineShowFlags.SetGlobalIllumination(true);
 			EngineShowFlags.SetLumenGlobalIllumination(true);

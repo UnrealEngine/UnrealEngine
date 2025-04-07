@@ -841,7 +841,7 @@ public:
 	float LightRotation = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
-	bool bTonemapperEnabled = false;
+	bool bTonemapperEnabled = true;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::Auto;

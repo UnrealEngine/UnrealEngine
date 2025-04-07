@@ -38,6 +38,7 @@ void FMetaHumanCharacterEnvironmentDetailsCustomization::CustomizeDetails(IDetai
 	check(LightRotationProperty->IsValidHandle());
 
 	TSharedRef<IPropertyHandle> TonemapperProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanEnvironmentProperties, bTonemapperEnabled));
+	check(TonemapperProperty->IsValidHandle());
 
 	StudioEnvironmentPropertyHandle->MarkHiddenByCustomization();
 	LightRotationProperty->MarkHiddenByCustomization();

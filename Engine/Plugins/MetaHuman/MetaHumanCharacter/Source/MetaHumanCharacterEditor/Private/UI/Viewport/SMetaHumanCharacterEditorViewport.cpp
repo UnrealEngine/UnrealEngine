@@ -39,6 +39,10 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::MakeViewportToolbar()
 		{
 			return GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.LightRotation;
 		})
+		.TonemapperEnabled_Lambda([this]
+		{
+			return GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.bTonemapperEnabled;
+		})
 		.CharacterLOD_Lambda([this]()
 		{
 			return this->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.LevelOfDetail;
