@@ -57,7 +57,7 @@ void UEditorUtilityTask::StartExecutingTask()
 	ReceiveBeginExecution();
 }
 
-void UEditorUtilityTask::FinishExecutingTask()
+void UEditorUtilityTask::FinishExecutingTask(const bool bSuccess)
 {
 	SetTaskNotificationText(LOCTEXT("TaskComplete", "Complete"));
 
@@ -68,7 +68,7 @@ void UEditorUtilityTask::FinishExecutingTask()
 
 	if (TaskNotification.IsValid())
 	{
-		TaskNotification->SetComplete(true);
+		TaskNotification->SetComplete(bSuccess);
 		TaskNotification.Reset();
 	}
 

@@ -43,7 +43,7 @@ public:
 
 public:
 	UFUNCTION(BlueprintCallable, Category=Task)
-	void FinishExecutingTask();
+	void FinishExecutingTask(const bool bSuccess = true);
 
 	UFUNCTION(BlueprintCallable, Category = Task)
 	void SetTaskNotificationText(const FText& Text);
