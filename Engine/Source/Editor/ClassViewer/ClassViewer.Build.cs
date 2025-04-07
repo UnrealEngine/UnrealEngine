@@ -18,6 +18,7 @@ public class ClassViewer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetRegistry",
 				"Core",
 				"CoreUObject",
 				"Engine",
@@ -34,7 +35,6 @@ public class ClassViewer : ModuleRules
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {
-				"AssetRegistry",
                 "AssetTools",
 				"EditorWidgets",
 				"GameProjectGeneration",
