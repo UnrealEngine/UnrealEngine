@@ -539,5 +539,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FDataRegistryCacheVersionCallback, class UDa
 /** Multicast delegate broadcast called when the data registry subsystem has finished scanning for and initializing all known data registries */
 DECLARE_MULTICAST_DELEGATE(FDataRegistrySubsystemInitializedCallback);
 
+/** Multicast delegate broadcast called before the data registry subsystem loads all registries */
+DECLARE_MULTICAST_DELEGATE(FPreLoadAllDataRegistriesCallback);
+
 
 DATAREGISTRY_API DECLARE_LOG_CATEGORY_EXTERN(LogDataRegistry, Log, All);

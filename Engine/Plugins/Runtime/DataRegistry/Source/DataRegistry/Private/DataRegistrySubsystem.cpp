@@ -328,6 +328,8 @@ void UDataRegistrySubsystem::LoadAllRegistries()
 		return;
 	}
 
+	OnPreLoadAllDataRegistries().Broadcast();
+
 	UAssetManager& AssetManager = UAssetManager::Get();
 	IAssetRegistry& AssetRegistry = AssetManager.GetAssetRegistry();
 
@@ -419,6 +421,11 @@ bool UDataRegistrySubsystem::IsConfigEnabled(bool bWarnIfNotEnabled /*= false*/)
 FDataRegistrySubsystemInitializedCallback& UDataRegistrySubsystem::OnSubsystemInitialized()
 {
 	return OnSubsystemInitializedCallback;
+}
+
+FPreLoadAllDataRegistriesCallback& UDataRegistrySubsystem::OnPreLoadAllDataRegistries()
+{
+	return OnPreLoadAllDataRegistriesCallback;
 }
 
 void UDataRegistrySubsystem::InitializeAllRegistries(bool bResetIfInitialized)

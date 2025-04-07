@@ -167,6 +167,9 @@ public:
 	/** Accesses the delegate called when the subsystem has finished scanning for and initializing all known data registries */
 	FDataRegistrySubsystemInitializedCallback& OnSubsystemInitialized();
 
+	/** Accesses the delegate called before the subsystem has loaded data registries */
+	FPreLoadAllDataRegistriesCallback& OnPreLoadAllDataRegistries();
+
 	/** Initializes all loaded registries and prepares them for queries */
 	void InitializeAllRegistries(bool bResetIfInitialized = false);
 
@@ -273,6 +276,9 @@ protected:
 
 	/** Callback for when the subsystem has finished scanning for and initializing all known data registries */
 	FDataRegistrySubsystemInitializedCallback OnSubsystemInitializedCallback;
+
+	/** Callback for before the subsystem has loaded data registries */
+	FPreLoadAllDataRegistriesCallback OnPreLoadAllDataRegistriesCallback;
 
 	/** Singleton object for the DataRegistrySubsystem::Get function to use, populated in Initialize and cleared out in Deinitialize */
 	static TObjectPtr<UDataRegistrySubsystem> SingletonSubSystem;
