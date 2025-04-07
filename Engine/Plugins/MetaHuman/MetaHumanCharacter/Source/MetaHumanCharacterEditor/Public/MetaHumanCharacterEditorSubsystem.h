@@ -914,17 +914,17 @@ public:
 	/**
 	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
 	*/
-	bool ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
+	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
 
 	/**
 	 * Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
 	 */
-	bool ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+	EImportErrorCode ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	/**
 	 * Get the data for performing import from body template mesh
 	 */
-	bool GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const;
+	EImportErrorCode GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const;
 
 	/**
 	 * Fit the state to the supplied body DNA. Returns true if successful, false otherwise

@@ -2521,10 +2521,10 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharac
 	}
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
-	bool bImportSuccess = false;
+	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 
 	if (InImportOptions.bImportWholeRig)
 	{
@@ -2534,31 +2534,42 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCh
 			{
 				CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 				CommitBodyDNA(InMetaHumanCharacter, InBodyDna);
-				bImportSuccess = true;
+			}
+			else
+			{
+				ErrorCode = EImportErrorCode::InvalidInputData;
 			}
 		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+
 	}
 	else
 	{
 		if (FitToBodyDna(InMetaHumanCharacter, InBodyDna, InImportOptions.BodyFitOptions))
 		{
 			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
-			bImportSuccess = true;
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::FittingError;
 		}
 	}
 
-	return bImportSuccess;
+	return ErrorCode;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
 {
 	TArray<FVector3f> ConformalVertices;
-	bool bGotConformalVertices = GetDataForBodyConforming(InTemplateMesh, ConformalVertices);
+	EImportErrorCode ErrorCode = GetDataForBodyConforming(InTemplateMesh, ConformalVertices);
 
-	if (!bGotConformalVertices)
+	if (ErrorCode != EImportErrorCode::Success)
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
-		return false;
+		return ErrorCode;
 	}
 
 	TArray<FVector3f> ComponentJointTranslations;
@@ -2576,10 +2587,10 @@ bool UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(TNotNull<UMetaHu
 	{
 		// commit the body state and update the body mesh
 		CommitBodyState(InMetaHumanCharacter, BodyState);
-		return true;
+		return EImportErrorCode::Success;
 	}
 
-	return false;
+	return EImportErrorCode::FittingError;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
@@ -3356,6 +3367,15 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader())
 		{
+			FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
+			int32 NumSkelMeshLODs = ImportedModel->LODModels.Num();
+			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
+			if (static_cast<int32>(NumDNALODs != NumSkelMeshLODs))
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
+				return EImportErrorCode::InvalidInputData;
+			}
+
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
 
 			for (int32 Mesh = 0; Mesh < MeshIndices.Num(); ++Mesh)
@@ -3420,49 +3440,62 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	return EImportErrorCode::Success;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices) const
 {
 	OutVertices.Empty();
 
 #if WITH_EDITOR
 	const int32 Template2MHLODIndex = 0;
+	const int32 NumBodyMeshVertices = 30455; // TODO hardcoded for now; make this a function of the body API
 	
 	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
 	{
 		if (Template2MHLODIndex >= TemplateSkeletalMesh->GetImportedModel()->LODModels.Num())
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-			return false;
+			return EImportErrorCode::InvalidInputData;
 		}
 
 		if (TSharedPtr<IDNAReader> ArchetypeDnaReader = UE::MetaHuman::GetDNAReader(GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman)))
 		{
-			// TODO need to add further validation here TODO add a ticket for this
+			FSkeletalMeshModel* ImportedModel = TemplateSkeletalMesh->GetImportedModel();
+			int32 NumSkelMeshLODs = ImportedModel->LODModels.Num();
+			uint16 NumDNALODs = ArchetypeDnaReader.Get()->GetLODCount();
+			if (static_cast<int32>(NumDNALODs != NumSkelMeshLODs))
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Skel Mesh does not match MH topology"));
+				return EImportErrorCode::InvalidInputData;
+			}
+
 			FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh);
 
 			if (!GetVertices(TemplateSkeletalMesh, DNAToSkelMeshMap, Template2MHLODIndex, 0, OutVertices))
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh does not match MH topology"));
-				return false;
+				return EImportErrorCode::InvalidInputData;
 			}
 		}
 		else
 		{
-			return false;
+			return EImportErrorCode::GeneralError; 
 		}
 	}
 	else if (const UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
 	{
 		OutVertices = GetVertices(TemplateStaticMesh);
+		if (OutVertices.Num() != NumBodyMeshVertices)
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
 	}
 	else
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
-		return false;
+		return EImportErrorCode::InvalidInputData;
 	}
 #endif
 
-	return true;
+	return EImportErrorCode::Success;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -232,7 +232,7 @@ void SMetaHumanCharacterEditorConformToolView::OnPropertySetsModified()
 		constexpr bool bForceRefresh = true;
 		DetailsView->SetObject(SubToolProperties, bForceRefresh);
 		// clear any warning
-		UMetaHumanCharacterEditorConformTool* OwnerTool = SubToolProperties->GetTypedOuter<UMetaHumanCharacterEditorConformTool>();
+		UMetaHumanCharacterEditorToolWithSubTools* OwnerTool = SubToolProperties->GetTypedOuter<UMetaHumanCharacterEditorToolWithSubTools>();
 		if (OwnerTool)
 		{
 			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
