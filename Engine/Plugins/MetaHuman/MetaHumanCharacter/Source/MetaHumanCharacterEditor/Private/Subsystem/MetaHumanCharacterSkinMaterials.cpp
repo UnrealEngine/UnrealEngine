@@ -100,9 +100,9 @@ FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTexture
 		{ EFaceTextureType::Basecolor_Animated_CM2, TEXT("Basecolor Animated cm2") },
 		{ EFaceTextureType::Basecolor_Animated_CM3, TEXT("Basecolor Animated cm3") },
 		{ EFaceTextureType::Normal, TEXT("Normal") },
-		{ EFaceTextureType::Normal_Animated_WM1, TEXT("Normal Animated cm1") },
-		{ EFaceTextureType::Normal_Animated_WM2, TEXT("Normal Animated cm2") },
-		{ EFaceTextureType::Normal_Animated_WM3, TEXT("Normal Animated cm3") },
+		{ EFaceTextureType::Normal_Animated_WM1, TEXT("Normal Animated wm1") },
+		{ EFaceTextureType::Normal_Animated_WM2, TEXT("Normal Animated wm2") },
+		{ EFaceTextureType::Normal_Animated_WM3, TEXT("Normal Animated wm3") },
 		{ EFaceTextureType::Cavity, TEXT("Cavity") },
 	};
 
