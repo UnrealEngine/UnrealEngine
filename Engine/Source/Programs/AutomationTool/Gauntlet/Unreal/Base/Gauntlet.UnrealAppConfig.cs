@@ -118,6 +118,11 @@ namespace Gauntlet
 		/// Use additional debug memory on target device if available. 
 		/// </summary>
 		public bool UsePlatformExtraDebugMemory { get; set; }
+		
+		/// <summary>
+		/// Defines the expected duration of the app process. May not be set depending on the context of this object's creation
+		/// </summary>
+		public int MaxDuration { get; set; }
 
 		/// <summary>
 		/// Constructor that sets some required values to defaults

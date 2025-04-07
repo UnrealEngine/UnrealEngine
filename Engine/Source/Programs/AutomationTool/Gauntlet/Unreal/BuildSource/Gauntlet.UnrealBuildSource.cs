@@ -10,6 +10,7 @@ using System.Linq;
 using EpicGames.Core;
 using System.Text.Json.Serialization;
 using System.Text.Json;
+using UnrealGame;
 
 namespace Gauntlet
 {
@@ -614,6 +615,8 @@ namespace Gauntlet
 				Issues.ForEach(S => Log.Error(S));
 				return null;
 			}
+			
+			UnrealTestConfiguration TestConfig = Role.Options as UnrealTestConfiguration;
 
 			UnrealAppConfig Config = new UnrealAppConfig();
 
@@ -625,6 +628,7 @@ namespace Gauntlet
 			Config.Configuration = Role.Configuration;
 			Config.CommandLineParams = new GauntletCommandLine(Role.CommandLineParams);
             Config.FilesToCopy = new List<UnrealFileToCopy>();
+            Config.MaxDuration = (int)(TestConfig?.MaxDuration ?? 0);
 
 			// new system of retrieving and encapsulating the info needed to install/launch. Android & Mac
 			Config.Build = GetMatchingBuilds(Role.RoleType, Role.Platform, Role.Configuration, Role.RequiredBuildFlags, Role.RequiredFlavor).OrderBy(B => B.PreferenceOrder).FirstOrDefault();
