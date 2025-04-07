@@ -34,4 +34,7 @@ namespace PCGEditorUtils
 
 	/** Opens a template picker dialog. Returns true if user selected 'ok'. */
 	bool PickGraphTemplate(FAssetData& OutData, const FText& InTitleOverride = FText());
+
+	/** Open an asset or jumps to an actor/component and select it. Will load it, and won't load a new level*/
+	void OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath);
 }

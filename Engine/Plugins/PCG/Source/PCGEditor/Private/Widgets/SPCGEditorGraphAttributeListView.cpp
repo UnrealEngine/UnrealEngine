@@ -8,22 +8,20 @@
 #include "PCGDataVisualization.h"
 #include "PCGGraph.h"
 #include "PCGNode.h"
-#include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
-#include "Data/PCGSpatialData.h"
 #include "Elements/IO/PCGSaveAssetElement.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
-#include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #include "PCGEditor.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorStyle.h"
+#include "PCGEditorUtils.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
@@ -211,22 +209,12 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	if (bIsClickable)
 	{
 		// @todo_pcg: We're missing Margin and Overflow policy with this widget, maybe something we can re-add in the future.
-
-		// Put it in a shared to pass it as the text of the hyperlink and to the OnNavigate callback
-		TSharedPtr<FText> Text = MakeShared<FText>(std::move(RowText));
-		
 		TSharedPtr<SHyperlink> Hyperlink;
 		SAssignNew(Hyperlink, SHyperlink)
-			.Text(TAttribute<FText>::CreateLambda([Text]() { return *Text;}))
+			.Text(RowText)
 			.ToolTipText(LOCTEXT("Hyperlink", "Ctrl + Click to jump to the asset."))
 			.Style(FAppStyle::Get(), "HoverOnlyHyperlink")
-			.OnNavigate(FSimpleDelegate::CreateLambda([Text]()
-			{
-				if (FSlateApplication::Get().GetModifierKeys().IsControlDown() && GEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-				{
-					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Text->ToString());
-				}
-			}));
+			.OnNavigate(FSimpleDelegate::CreateLambda([Text = std::move(RowText)](){ SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(Text); }));
 
 		return Hyperlink.ToSharedRef();
 	}
@@ -236,6 +224,14 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 			.Text(RowText)
 			.OverflowPolicy(OverflowPolicy)
 			.Margin(Margin);
+	}
+}
+
+void SPCGListViewItemRow::OnSoftObjectPathHyperlinkClicked(const FText& InText)
+{
+	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		PCGEditorUtils::OpenAssetOrMoveToActorOrComponent(FSoftObjectPath(InText.ToString()));
 	}
 }
 

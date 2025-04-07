@@ -114,6 +114,8 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnId) override;
 
+	static void OnSoftObjectPathHyperlinkClicked(const FText& InText);
+
 private:
 	TWeakPtr<SPCGEditorGraphAttributeListView> AttributeListView;
 	PCGListViewItemPtr InternalItem;

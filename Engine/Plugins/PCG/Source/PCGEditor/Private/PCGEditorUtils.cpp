@@ -8,11 +8,12 @@
 
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
 #include "FrontendFilterBase.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
+#include "ScopedTransaction.h"
 #include "SPrimaryButton.h"
-#include "SSimpleButton.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
@@ -20,15 +21,13 @@
 #include "Blueprint/BlueprintSupport.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/PackageName.h"
-#include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
@@ -347,6 +346,81 @@ bool PCGEditorUtils::PickGraphTemplate(FAssetData& OutAssetData, const FText& Ti
 
 	FSlateApplication::Get().AddModalWindow(Dialog.ToSharedRef(), FGlobalTabmanager::Get()->GetRootWindow());
 	return bClickedOk;
+}
+
+void PCGEditorUtils::OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath)
+{
+	if (!GEditor || !GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		return;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	// We need to know which class the object is. If it is not an asset, we can't jump to it.
+	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(InPath);
+	if (!AssetData.IsValid() || AssetData.IsRedirector())
+	{
+		return;
+	}
+
+	const UClass* AssetClass = AssetData.GetClass(EResolveClass::Yes);
+	if (!AssetClass)
+	{
+		return;
+	}
+
+	// Don't jump to a world/level, would be pretty destructive to change levels
+	if (AssetClass->IsChildOf<UWorld>() || AssetClass->IsChildOf<ULevel>())
+	{
+		return;
+	}
+
+	// If it is not an actor or an actor component, we can try to open an editor for it.
+	if (!AssetClass->IsChildOf<AActor>() && !AssetClass->IsChildOf<UActorComponent>())
+	{
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(InPath);
+		return;
+	}
+	
+	// Otherwise, try to resolve the actor/actor component to be able to jump to it. Never try to load it.
+	// Encapsulate the move in a transaction to be able to undo the selection.
+	if (const UObject* Object = InPath.ResolveObject())
+	{	
+		FScopedTransaction Transaction(LOCTEXT("PCGHyperLinkSoftObjectPath", "[PCG] Jump to Actor/Component"));
+		bool bSuccess = false;
+		
+		if (const USceneComponent* SceneComponent = Cast<USceneComponent>(Object))
+		{
+			GEditor->MoveViewportCamerasToComponent(SceneComponent, /*bActiveViewportOnly=*/true);
+			GEditor->SelectNone(/*bNoteSelectionChange=*/ false, /*bDeselectBSPSurfsfalse=*/ true);
+			GEditor->SelectComponent(const_cast<USceneComponent*>(SceneComponent), /*bInSelected=*/ true, /*bNotify=*/ true);
+			bSuccess = true;
+		}
+		else if (const AActor* Actor = Cast<AActor>(Object))
+		{
+			GEditor->MoveViewportCamerasToActor(const_cast<AActor&>(*Actor), /*bActiveViewportOnly=*/true);
+			GEditor->SelectNone(/*bNoteSelectionChange=*/ false, /*bDeselectBSPSurfsfalse=*/ true);
+			GEditor->SelectActor(const_cast<AActor*>(Actor), /*bInSelected=*/ true, /*bNotify=*/ true);
+			bSuccess = true;
+		}
+		else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(Object))
+		{
+			if (AActor* OwnerActor = ActorComponent->GetOwner())
+			{
+				GEditor->MoveViewportCamerasToActor(*OwnerActor, /*bActiveViewportOnly=*/true);
+				GEditor->SelectNone(/*bNoteSelectionChange=*/ false, /*bDeselectBSPSurfsfalse=*/ true);
+				GEditor->SelectComponent(const_cast<UActorComponent*>(ActorComponent), /*bInSelected=*/ true, /*bNotify=*/ true);
+				bSuccess = true;
+			}
+		}
+
+		if (!bSuccess)
+		{
+			Transaction.Cancel();
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
