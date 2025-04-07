@@ -9875,6 +9875,13 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	FWorldDelegates::GetAssetTagsWithContext.Broadcast(this, Context);
 }
 
+void UWorld::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const
+{
+	Super::GetAssetRegistryTagMetadata(OutMetadata);
+
+	OutMetadata.Add("DateModified").SetDisplayName(LOCTEXT("DateModifiedLabel", "Date Modified"));
+}
+
 void UWorld::GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const
 {
 	Super::GetExtendedAssetRegistryTagsForSave(TargetPlatform, OutTags);
