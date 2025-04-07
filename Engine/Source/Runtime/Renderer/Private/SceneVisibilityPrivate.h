@@ -391,7 +391,7 @@ public:
 		static constexpr uint32 MinQueriesPerTask = 64;
 
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
-		const UE::Tasks::ETaskPriority FinalizeTaskPriority = UE::Tasks::ETaskPriority::Normal;
+		const UE::Tasks::ETaskPriority FinalizeTaskPriority = UE::Tasks::ETaskPriority::High;
 
 		struct FView
 		{
