@@ -12,6 +12,11 @@ void FIKRetargetCurveRemapOp::AnimGraphPreUpdateMainThread(
 	USkeletalMeshComponent& SourceMeshComponent,
     USkeletalMeshComponent& TargetMeshComponent)
 {
+	if (!IsEnabled())
+	{
+		return;
+	}
+	
 	SourceCurves.Empty();
 	
 	// get the source curves out of the source anim instance
@@ -29,6 +34,11 @@ void FIKRetargetCurveRemapOp::AnimGraphPreUpdateMainThread(
 
 void FIKRetargetCurveRemapOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 {
+	if (!IsEnabled())
+	{
+		return;
+	}
+	
 	FBlendedCurve& OutputCurves = Output.Curve;
 
 	// copy curves over with same name (if it exists)
