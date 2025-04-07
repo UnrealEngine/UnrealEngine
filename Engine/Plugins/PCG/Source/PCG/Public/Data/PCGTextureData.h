@@ -232,6 +232,9 @@ public:
 	/** Transient CPU visible duplicate of Texture created and used only when initialized with bCreateCPUDuplicateEditorOnly. */
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DuplicateTexture = nullptr;
+
+	UPROPERTY(Transient)
+	bool bDuplicateTextureInitialized = false;
 #endif
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
