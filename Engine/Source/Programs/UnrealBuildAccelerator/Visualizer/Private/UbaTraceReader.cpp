@@ -624,6 +624,17 @@ namespace uba
 			{
 				if (out.version < 38)
 					breadcrumbs = reader.ReadString();
+				else if (out.version < 42)
+				{
+					if (ReadBool())
+						breadcrumbs = reader.ReadString();
+					else
+					{
+						Read7BitEncoded();
+						Skip(Read7BitEncoded());
+						breadcrumbs = TC("Upgrade your visualizer");
+					}
+				}
 				else
 					breadcrumbs = reader.ReadLongString();
 			}
