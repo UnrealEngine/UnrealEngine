@@ -46,12 +46,13 @@ class UEnvQueryGenerator_OnCircle : public UEnvQueryGenerator_ProjectedPoints
 	UPROPERTY(EditDefaultsOnly, Category=Generator, meta=(EditCondition="bDefineArc"))
 	FEnvDirection ArcDirection;
 
+	/** Offsets the ArcDirection and starts generating points this many degrees clock-wise around the vertical axis */
+	UPROPERTY(EditDefaultsOnly, Category=Generator)
+	FAIDataProviderFloatValue ArcDirectionOffsetDegrees;
+
 	/** If you generate items on a piece of circle you define angle of Arc cut here */
 	UPROPERTY(EditDefaultsOnly, Category=Generator)
 	FAIDataProviderFloatValue ArcAngle;
-	
-	UPROPERTY()
-	mutable float AngleRadians;
 
 	/** context */
 	UPROPERTY(EditAnywhere, Category=Generator)
