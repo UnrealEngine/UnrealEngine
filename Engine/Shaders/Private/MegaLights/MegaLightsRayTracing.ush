@@ -131,6 +131,18 @@ FLightSampleTrace GetLightSampleTrace(float3 TranslatedWorldPosition, uint Local
 			LightSampleTrace.Direction,
 			Unused2,
 			LightSampleTrace.Distance);
+		if (!bValid)
+		{
+			// MegaLight pipeline is not really set up to handle invalid samples.
+			// Replace what we got with a valid sample so that the rest of the code can
+			// still estimate a valid shadow fraction. Forcing the sample to be always
+			// occluded would add noise in unshadowed regions, and forcing the sample to
+			// count as un-occluded would add light leaks in occluded regions.
+			// This seems like the simplest workaround for now.
+			float3 ToLight = LightParameters.TranslatedWorldPosition - TranslatedWorldPosition;
+			LightSampleTrace.Distance = length(ToLight);
+			LightSampleTrace.Direction = ToLight * rcp(LightSampleTrace.Distance);
+		}
 	}
 
 	return LightSampleTrace;
