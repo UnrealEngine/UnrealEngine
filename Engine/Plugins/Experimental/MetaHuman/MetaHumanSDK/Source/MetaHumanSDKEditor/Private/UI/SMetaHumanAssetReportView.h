@@ -14,9 +14,16 @@ class SReportDataItem;
 class SMetaHumanAssetReportView final : public SCompoundWidget
 {
 public:
+	enum class EReportType: int32
+	{
+		Verification,
+		Import
+	};
+
 	SLATE_BEGIN_ARGS(SMetaHumanAssetReportView)
 		{
 		}
+		SLATE_ARGUMENT(EReportType, ReportType)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -32,5 +39,6 @@ private:
 	TStrongObjectPtr<UMetaHumanAssetReport> Report;
 	TArray<TSharedPtr<SReportDataItem>> ReportData;
 	TSharedPtr<STreeView<TSharedPtr<SReportDataItem>>> ReportItemsTreeView;
+	EReportType ReportType = EReportType::Verification;
 };
 }

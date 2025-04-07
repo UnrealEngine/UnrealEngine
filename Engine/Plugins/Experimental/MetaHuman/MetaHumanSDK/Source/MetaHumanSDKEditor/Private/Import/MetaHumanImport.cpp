@@ -75,7 +75,7 @@ FFileSource::ECopyResult FFileSource::CopySingleFile(const FString& SourceFilePa
 	bool bSuccess = false;
 	if (Root.IsType<TSharedPtr<FZipArchiveReader>>())
 	{
-		bSuccess = FFileHelper::SaveArrayToFile(FileContents, *DestinationFilePath);
+		bSuccess = FFileHelper::SaveArrayToFile(FileContents, *DestinationFilePath, &IFileManager::Get(), FILEWRITE_EvenIfReadOnly);
 	}
 	else
 	{
@@ -202,7 +202,7 @@ public:
 		case FFileSource::ECopyResult::Success:
 			return true;
 		case FFileSource::ECopyResult::MissingSource:
-			AddMessage(ELogVerbosity::Type::Error, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
+			AddMessage(ELogVerbosity::Type::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
 			return false;
 		case FFileSource::ECopyResult::Failure:
 			AddMessage(ELogVerbosity::Type::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {0} to {1}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
@@ -271,15 +271,14 @@ public:
 				AssetLoadProgress.EnterProgressFrame();
 				if (AssetToUpdate.SourceFile.EndsWith(FPackageName::GetAssetPackageExtension()))
 				{
-					FString TargetAsset = AssetToUpdate.DestinationPackage + "." + FImportPaths::FilenameToAssetName(AssetToUpdate.SourceFile);
-					const FSoftObjectPath AssetToReplace(TargetAsset);
-					FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(AssetToReplace);
+					TArray<FAssetData> AssetData;
+					AssetRegistry.GetAssetsByPackageName(FName(AssetToUpdate.DestinationPackage), AssetData);
 					// If the asset is not loaded we can just overwrite the file and do not need to worry about unloading
-					// and reloading the package.
-					if (AssetData.IsAssetLoaded())
+					// and reloading the package. Just look at the first asset in the package.
+					if (AssetData.Num() && AssetData[0].IsAssetLoaded())
 					{
 						// Finish any pending read operations
-						UObject* ItemObject = AssetData.GetAsset();
+						UObject* ItemObject = AssetData[0].GetAsset();
 						if (!ItemObject->GetPackage()->IsFullyLoaded())
 						{
 							FlushAsyncLoading();

@@ -104,6 +104,7 @@ TSharedRef<ITableRow> SReportDataItem::GenerateRow(TSharedPtr<SReportDataItem> I
 
 void SMetaHumanAssetReportView::Construct(const FArguments& InArgs)
 {
+	ReportType = InArgs._ReportType;
 	ChildSlot
 	[
 		SAssignNew(ReportItemsTreeView, STreeView<TSharedPtr<SReportDataItem>>)
@@ -213,15 +214,43 @@ FText SMetaHumanAssetReportView::GetTextForHeader() const
 		{
 			if (Report->HasWarnings())
 			{
-				return FText::Format(LOCTEXT("ReportTitleWarnings", "Asset has been verified with {0} {0}|plural(one=warning,other=warnings)"), Report->Warnings.Num());
+				if (ReportType == EReportType::Verification)
+				{
+					return FText::Format(LOCTEXT("ReportTitleWarnings", "Asset has been verified with {0} {0}|plural(one=warning,other=warnings)"), Report->Warnings.Num());
+				}
+				else
+				{
+					return FText::Format(LOCTEXT("ReportTitleImportWarnings", "Asset has been imported with {0} {0}|plural(one=warning,other=warnings)"), Report->Warnings.Num());
+				}
 			}
 			if (Report->Infos.Num())
 			{
-				return FText::Format(LOCTEXT("ReportTitleInfo", "Asset has been verified with {0} {0}|plural(one=message,other=messages)"), Report->Warnings.Num());
+				if (ReportType == EReportType::Verification)
+				{
+					return FText::Format(LOCTEXT("ReportTitleInfo", "Asset has been verified with {0} {0}|plural(one=message,other=messages)"), Report->Warnings.Num());
+				}
+				else
+				{
+					return FText::Format(LOCTEXT("ReportTitleImportInfo", "Asset has been imported with {0} {0}|plural(one=message,other=messages)"), Report->Warnings.Num());
+				}
 			}
-			return LOCTEXT("ReportTitleClean", "Asset has been verified with no messages");
+			if (ReportType == EReportType::Verification)
+			{
+				return LOCTEXT("ReportTitleClean", "Asset has been verified with no messages");
+			}
+			else
+			{
+				return LOCTEXT("ReportTitleImportClean", "Asset has been imported with no messages");
+			}
 		}
-		return FText::Format(LOCTEXT("ReportTitleErrors", "Asset has failed verification with {0} {0}|plural(one=error,other=errors)"), Report->Errors.Num());
+		if (ReportType == EReportType::Verification)
+		{
+			return FText::Format(LOCTEXT("ReportTitleErrors", "Asset has failed verification with {0} {0}|plural(one=error,other=errors)"), Report->Errors.Num());
+		}
+		else
+		{
+			return FText::Format(LOCTEXT("ReportTitleImportErrors", "Asset has not been imported due to {0} {0}|plural(one=error,other=errors)"), Report->Errors.Num());
+		}
 	}
 
 	return LOCTEXT("VerificationTileNoVerification", "Asset has not been verified");

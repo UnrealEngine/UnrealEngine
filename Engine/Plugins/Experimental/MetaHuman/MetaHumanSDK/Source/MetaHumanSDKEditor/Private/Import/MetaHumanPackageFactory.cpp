@@ -6,12 +6,15 @@
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "UI/SImportSummary.h"
 
 #include "FileUtilities/ZipArchiveReader.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "GroomAsset.h"
 #include "HAL/PlatformFileManager.h"
 #include "JsonObjectConverter.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanPackageFactory"
@@ -105,9 +108,19 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 		}
 	}
 
-	// TODO: display import report
+	IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+	TArray<TSharedPtr<FImportResult>> ImportResults = {MakeShared<FImportResult>(Report, TStrongObjectPtr<UObject>(MainObject))};
+	TSharedRef<SImportSummary> ReportView = SNew(UE::MetaHuman::SImportSummary).ImportResults(ImportResults);
+	if (MainFrameModule.GetParentWindow().IsValid())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(ReportView, MainFrameModule.GetParentWindow().ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(ReportView);
+	}
+
 	return MainObject;
 }
 
 #undef LOCTEXT_NAMESPACE
-

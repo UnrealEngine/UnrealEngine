@@ -132,7 +132,7 @@ uint32 GetTypeHash(FMetaHumanVersion Version)
 // between versions may be more complex or require inspecting particular assets.
 bool FMetaHumanVersion::IsCompatible(const FMetaHumanVersion& Other) const
 {
-	return Major && Major == Other.Major;
+	return (Major || Minor) && Major == Other.Major;
 }
 
 FString FMetaHumanVersion::AsString() const
