@@ -1343,13 +1343,19 @@ namespace uba
 		CasKey key = ToCasKey(CasKeyHasher().Update(rootsData, rootsDataSize), false);
 		RootsHandle rootsHandle = WithVfs(key.a, false);
 
-		SCOPED_WRITE_LOCK(m_rootsLookupLock, lock);
-		auto insres = m_rootsLookup.try_emplace(rootsHandle);
-		RootsEntry& entry = insres.first->second;
-		if (insres.second)
+		SCOPED_FUTEX(m_rootsLookupLock, rootsLock);
+		RootsEntry& entry = m_rootsLookup.try_emplace(rootsHandle).first->second;
+		rootsLock.Leave();
+
+		SCOPED_FUTEX(entry.lock, entryLock);
+		UBA_ASSERT(!entry.handled || memcmp(entry.memory.data(), rootsData, rootsDataSize) == 0);
+
+		if (!entry.handled)
+		{
 			PopulateRootsEntry(entry, rootsData, rootsDataSize);
-		else
-			UBA_ASSERT(memcmp(entry.memory.data(), rootsData, rootsDataSize) == 0);
+			entry.handled = true;
+		}
+
 		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
@@ -3761,12 +3767,16 @@ namespace uba
 
 	const Session::RootsEntry* Session::GetRootsEntry(RootsHandle rootsHandle)
 	{
-		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
+		SCOPED_FUTEX_READ(m_rootsLookupLock, rootsLock);
 		auto findIt = m_rootsLookup.find(WithVfs(rootsHandle, false));
-		if (findIt != m_rootsLookup.end())
-			return &findIt->second;
-		m_logger.Error(TC("Can't find entry from roots handle %llu"), rootsHandle);
-		return nullptr;
+		if (findIt == m_rootsLookup.end())
+			return m_logger.Error(TC("Can't find entry from roots handle %llu"), rootsHandle) ? nullptr : nullptr;
+
+		RootsEntry& entry = findIt->second;
+		rootsLock.Leave();
+
+		UBA_ASSERT(entry.handled);
+		return &entry;
 	}
 
 	void Session::PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize)

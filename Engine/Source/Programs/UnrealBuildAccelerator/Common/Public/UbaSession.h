@@ -191,7 +191,7 @@ namespace uba
 
 		bool HasVfs(RootsHandle handle) const;
 		RootsHandle WithVfs(RootsHandle key, bool vfs) const;
-		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; Vector<TString> vfs; };
+		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; Vector<TString> vfs; Futex lock; bool handled = false; };
 		const RootsEntry* GetRootsEntry(RootsHandle rootsHandle);
 		void PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize);
 
@@ -301,7 +301,7 @@ namespace uba
 		struct VirtualSourceFile { FileMappingHandle mappingHandle; u64 size; };
 		UnorderedMap<StringKey, VirtualSourceFile> m_virtualSourceFiles;
 
-		ReaderWriterLock m_rootsLookupLock;
+		Futex m_rootsLookupLock;
 		UnorderedMap<RootsHandle, RootsEntry> m_rootsLookup;
 
 		u32 m_wantsOnCloseIdCounter = 1;

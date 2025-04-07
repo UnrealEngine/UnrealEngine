@@ -1607,6 +1607,7 @@ namespace uba
 		if (!gotResponse.IsSet(20*1000)) // We accept 20 seconds time out until we write out callstacks
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
+			logger.Info(TC("Took more than 20 seconds to send data. Printing callstacks"));
 			PrintAllCallstacks(logger);
 		}
 		#endif
@@ -1651,17 +1652,23 @@ namespace uba
 
 	bool SessionClient::SendRootsHandle(RootsHandle rootsHandle)
 	{
-		SCOPED_WRITE_LOCK(m_rootsLookupLock, rootsLock);
-		auto insres2 = m_rootsLookup.try_emplace(WithVfs(rootsHandle, false));
-		if (!insres2.second)
+		SCOPED_FUTEX(m_rootsLookupLock, rootsLock);
+		auto insres = m_rootsLookup.try_emplace(WithVfs(rootsHandle, false));
+		RootsEntry& entry = insres.first->second;
+		rootsLock.Leave();
+
+		SCOPED_FUTEX(entry.lock, entryLock);
+		if (entry.handled)
 			return true;
+		entry.handled = true;
+
 		StackBinaryWriter<128> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetRoots, writer);
 		writer.WriteU64(rootsHandle);
 		StackBinaryReader<8*1024> reader;
 		if (!msg.Send(reader, m_stats.getApplicationMsg))
 			return false;
-		PopulateRootsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
+		PopulateRootsEntry(entry, reader.GetPositionData(), reader.GetLeft());
 		return true;
 	}
 
@@ -2576,6 +2583,8 @@ namespace uba
 	{
 		if (m_connected)
 			SendPing(m_memAvail, m_memTotal);
+
+		// TODO: There should be some sort of log entry if we have a process that has done no progress for 30 minutes
 
 		if (!m_trace.IsWriting())
 			return;

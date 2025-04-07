@@ -987,9 +987,10 @@ namespace uba
 				}
 				continue;
 			}
+
 			#if !PLATFORM_WINDOWS
 			if (!isFirstCall && errno != ECONNRESET)
-				return logger.Warning(TC("RecvSocket - error receiving socket %i after %u bytes (%s%s) (%s)"), socket, bufferLen, hint1, hint2, strerror(errno));
+				return logger.Warning(TC("RecvSocket - recv error on socket %i and connection %s: %s (%s%s)"), socket, GuidToString(connection).str, strerror(errno), hint1, hint2);
 			#endif
 
 			#if UBA_LOG_SOCKET_ERRORS
