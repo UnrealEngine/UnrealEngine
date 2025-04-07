@@ -1894,6 +1894,11 @@ const FGameplayTagContainer& FGameplayEffectSpec::GetDynamicAssetTags() const
 
 float FGameplayEffectSpec::GetPeriod() const
 {
+	if (Def && Def->DurationPolicy == EGameplayEffectDurationType::Instant)
+	{
+		return UGameplayEffect::NO_PERIOD;
+	}
+	
 	return Period;
 }
 

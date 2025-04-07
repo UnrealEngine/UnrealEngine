@@ -1046,6 +1046,8 @@ struct GAMEPLAYABILITIES_API FGameplayEffectSpec
 	void SetDuration(float NewDuration, bool bLockDuration);
 
 	float GetDuration() const;
+
+	/** Returns the Period for the effect. If DurationPolicy is Instant this will forcibly return NO_PERIOD */
 	float GetPeriod() const;
 	
 	UE_DEPRECATED(5.3, "This no longer applies.  Use UChanceToApplyGameplayEffectComponent instead")
