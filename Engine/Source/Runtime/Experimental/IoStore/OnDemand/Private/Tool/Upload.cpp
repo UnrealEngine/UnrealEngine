@@ -24,12 +24,6 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "UploadQueue.h"
 
-////////////////////////////////////////////////////////////////////////////////
-namespace UE::IoStore
-{
-extern FString GIasOnDemandTocExt;
-}
-
 namespace UE::IoStore::Tool
 {
 
@@ -217,7 +211,7 @@ static bool SaveArrayToFile(TArrayView64<uint8> Data, const TCHAR* Filename, uin
 ////////////////////////////////////////////////////////////////////////////////
 static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHash, FString>& UTocPaths)
 {
-	UE_LOG(LogIas, Display, TEXT("Attempting to write out %d '%s' files"), OnDemandToc.Containers.Num(), *GIasOnDemandTocExt);
+	UE_LOG(LogIas, Display, TEXT("Attempting to write out %d '%s' files"), OnDemandToc.Containers.Num(), *FOnDemandToc::FileExt);
 
 	for (FOnDemandTocContainerEntry& Container : OnDemandToc.Containers)
 	{
@@ -235,7 +229,7 @@ static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHa
 		ContainerToc.Meta = OnDemandToc.Meta;
 		ContainerToc.Containers.Emplace(MoveTemp(Container));
 
-		const FString OutputPath = FPathViews::ChangeExtension(*UTocPath, GIasOnDemandTocExt);
+		const FString OutputPath = FPathViews::ChangeExtension(*UTocPath, FOnDemandToc::FileExt);
 
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*OutputPath));
 

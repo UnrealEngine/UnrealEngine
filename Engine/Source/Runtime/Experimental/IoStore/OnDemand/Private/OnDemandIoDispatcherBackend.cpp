@@ -62,10 +62,6 @@ namespace UE::IoStore
 
 ///////////////////////////////////////////////////////////////////////////////
 
-extern FString GIasOnDemandTocExt;
-
-///////////////////////////////////////////////////////////////////////////////
-
 /** Note that GIasHttpPrimaryEndpoint has no effect after initial start up */
 int32 GIasHttpPrimaryEndpoint = 0;
 static FAutoConsoleVariableRef CVar_IasHttpPrimaryEndpoint(

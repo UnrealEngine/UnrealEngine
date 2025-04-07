@@ -572,7 +572,8 @@ FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandToc& Toc)
 	return Writer;
 }
 
-FGuid FOnDemandToc::VersionGuid = FGuid("C43DD98F353F499D9A0767F6EA0155EB");
+const FGuid FOnDemandToc::VersionGuid	= FGuid("C43DD98F353F499D9A0767F6EA0155EB");
+const FString FOnDemandToc::FileExt		= FString(TEXT(".uondemandtoc"));
 
 bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc)
 {

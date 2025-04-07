@@ -66,8 +66,6 @@ static FAutoConsoleVariableRef CVar_IoStoreOnDemandMinInstallDurationSeconds(
 namespace UE::IoStore
 {
 
-extern FString GIasOnDemandTocExt;
-
 ///////////////////////////////////////////////////////////////////////////////
 namespace Private
 {
@@ -434,7 +432,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 		[this](EMountOperation Operation, const TCHAR* ContainerPath, int32 Order) -> void
 		{
 			IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
-			const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, GIasOnDemandTocExt);
+			const FString OnDemandTocPath = FPathViews::ChangeExtension(ContainerPath, *FOnDemandToc::FileExt);
 
 			if (Ipf.FileExists(*OnDemandTocPath) == false)
 			{
@@ -482,11 +480,11 @@ FIoStatus FOnDemandIoStore::Initialize()
 			for (const FMountedPakInfo& Info : PakInfo)
 			{
 				check(Info.PakFile != nullptr);
-				const FString OnDemandTocPath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), GIasOnDemandTocExt);
+				const FString OnDemandTocPath = FPathViews::ChangeExtension(Info.PakFile->PakGetPakFilename(), *FOnDemandToc::FileExt);
 				if (Ipf.FileExists(*OnDemandTocPath))
 				{
 					FSharedMountRequest MountRequest = MakeShared<FMountRequest>();
-					MountRequest->MountArgs = FOnDemandMountArgs
+					MountRequest->Args = FOnDemandMountArgs
 					{
 						.MountId	= OnDemandTocPath,
 						.FilePath	= OnDemandTocPath
@@ -496,7 +494,7 @@ FIoStatus FOnDemandIoStore::Initialize()
 						UE_CLOG(!Result.IsOk(), LogIoStoreOnDemand, Error, TEXT("Failed to mount container, reason '%s'"),
 							*Result.Status().ToString());
 					};
-					MountRequests.Add(OnDemandTocPath, MoveTemp(MountRequest));
+					MountRequests.Add(MoveTemp(MountRequest));
 				}
 			}
 

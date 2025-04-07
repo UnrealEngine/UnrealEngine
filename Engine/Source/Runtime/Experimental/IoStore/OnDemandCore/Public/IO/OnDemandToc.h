@@ -192,7 +192,8 @@ struct FOnDemandToc
 	UE_API friend FArchive& operator<<(FArchive& Ar, FOnDemandToc& Toc);
 	UE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FOnDemandToc& Toc);
 
-	static FGuid VersionGuid;
+	UE_API static const FGuid	VersionGuid;
+	UE_API static const FString	FileExt;
 
 	UE_API static TIoStatusOr<FOnDemandToc> LoadFromFile(const FString& FilePath, bool bValidate);
 };

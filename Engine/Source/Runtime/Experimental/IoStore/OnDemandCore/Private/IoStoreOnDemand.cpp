@@ -331,9 +331,6 @@ static FAutoConsoleCommand InstallPackageCommand(
 } // namespace Commands
 #endif // !UE_BUILD_SHIPPING
 
-////////////////////////////////////////////////////////////////////////////////
-FString GIasOnDemandTocExt = TEXT(".uondemandtoc");
-
 static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initialized");
 
 ////////////////////////////////////////////////////////////////////////////////
