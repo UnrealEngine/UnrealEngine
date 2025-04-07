@@ -665,6 +665,11 @@ struct CHAOSVDDATA_API FChaosVDRecording
 	void CommitSolverID(int32 SolverID);
 	void CommitSolverID_AssumesLocked(int32 SolverID);
 
+	int32 GetAvailableTrackIDForRemapping()
+	{
+		return AvailableTrackIDForRemapping++;
+	}
+
 protected:
 
 	/** Adds an Implicit Object to the recording and takes ownership of it */
@@ -703,6 +708,8 @@ protected:
 
 	TSet<int32> ReservedSolverIDs;
 	TSet<int32> SolverIDs;
+
+	std::atomic<int32> AvailableTrackIDForRemapping = 1;
 
 	friend class FChaosVDTraceProvider;
 	friend class FChaosVDTraceImplicitObjectProcessor;

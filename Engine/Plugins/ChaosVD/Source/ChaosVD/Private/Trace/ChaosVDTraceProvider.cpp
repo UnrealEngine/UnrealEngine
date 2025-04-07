@@ -134,7 +134,9 @@ int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
 		while (InternalRecording->HasSolverID_AssumesLocked(RemappedSolverID))
 		{
 			constexpr int32 MaxValue = std::numeric_limits<int32>::max() -1;
-			RemappedSolverID = FMath::RandRange(RemappedSolverID, MaxValue);
+			check(RemappedSolverID < MaxValue);
+	
+			RemappedSolverID = InternalRecording->GetAvailableTrackIDForRemapping();
 		}
 
 		InternalRecording->ReserveSolverID_AssumesLocked(RemappedSolverID);
