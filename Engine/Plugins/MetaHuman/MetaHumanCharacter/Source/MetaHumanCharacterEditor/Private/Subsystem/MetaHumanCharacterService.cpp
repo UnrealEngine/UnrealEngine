@@ -72,9 +72,9 @@ namespace UE::MetaHuman
 		int32 CachedHFMapIndex = 0;
 		for (const FColor& Color : TextureImageView)
 		{
-			CacheHFMap[CachedHFMapIndex++] = Color.B;
-			CacheHFMap[CachedHFMapIndex++] = Color.G;
 			CacheHFMap[CachedHFMapIndex++] = Color.R;
+			CacheHFMap[CachedHFMapIndex++] = Color.G;
+			CacheHFMap[CachedHFMapIndex++] = Color.B;
 		}
 
 		// Synthesize the new image
