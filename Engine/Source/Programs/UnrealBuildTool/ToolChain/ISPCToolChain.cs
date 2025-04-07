@@ -357,58 +357,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Normalize a path for use in a command line, making it relative to Engine/Source if under the root directory
-		/// </summary>
-		/// <param name="Reference">The FileSystemReference to normalize</param>
-		/// <returns>Normalized path as a string</returns>
-		protected static string NormalizeCommandLinePath(FileSystemReference Reference)
-		{
-			string path = Reference.FullName;
-			// Try to use a relative path to shorten command line length.
-			if (Reference.IsUnderDirectory(Unreal.RootDirectory))
-			{
-				path = Reference.MakeRelativeTo(Unreal.EngineSourceDirectory);
-			}
-			if (Path.DirectorySeparatorChar == '\\')
-			{
-				path = path.Replace("\\", "/");
-			}
-			return path;
-		}
-
-		/// <summary>
-		/// Normalize a path for use in a command line, making it relative if under the Root Directory
-		/// </summary>
-		/// <param name="Item">The FileItem to normalize</param>
-		/// <returns>Normalized path as a string</returns>
-		protected static string NormalizeCommandLinePath(FileItem Item)
-		{
-			return NormalizeCommandLinePath(Item.Location);
-		}
-
-		/// <summary>
-		/// Normalize a path for use in a command line, making it relative to Engine/Source if under the root directory
-		/// </summary>
-		/// <param name="Reference">The FileSystemReference to normalize</param>
-		/// <param name="RootPaths">The root paths to use for normalization</param>
-		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPaths)
-		{
-			return RootPaths.GetVfsOverlayPath(Reference, out string? vfsPath) ? vfsPath : NormalizeCommandLinePath(Reference);
-		}
-
-		/// <summary>
-		/// Normalize a path for use in a command line, making it relative if under the Root Directory
-		/// </summary>
-		/// <param name="Item">The FileItem to normalize</param>
-		/// <param name="RootPaths">The root paths to use for normalization</param>
-		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPaths)
-		{
-			return NormalizeCommandLinePath(Item.Location, RootPaths);
-		}
-
-		/// <summary>
 		/// Simple hash function for strings (can be chained)
 		/// </summary>
 		/// <param name="str">The string to hash</param>

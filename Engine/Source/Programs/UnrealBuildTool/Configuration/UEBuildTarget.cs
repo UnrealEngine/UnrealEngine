@@ -3045,15 +3045,16 @@ namespace UnrealBuildTool
 			{
 				HashSet<FileItem> otherObjects = new(allObjects.Except(toStrip));
 				FileItem stripRsp = FileItem.GetItemByFileReference(FileReference.Combine(IntermediateDirectory, $"{Name}.strip.rsp"));
-				List<string> arguments = new();
-				arguments.AddRange(toStrip.Select(path => $"/S:{path.Location.ChangeExtension(".exi")}").OrderBy(x => x));
-				arguments.AddRange(otherObjects.Select(path => $"/D:{path.Location.ChangeExtension(".exi")}").OrderBy(x => x));
-
 				string Ext = TargetToolChain.GetExtraLinkFileExtension();
 				FileReference extraObj = FileReference.Combine(IntermediateDirectory, $"{Name}.extra.{Ext}");
-				arguments.Add($"/O:{extraObj}");
-				arguments.Add($"/T:{Platform}");
-				arguments.Add($"/M:{Name}");
+				IEnumerable<string> arguments =
+				[
+					.. toStrip.Select(path => $"/S:{path.Location.ChangeExtension(".exi")}").OrderBy(x => x),
+					.. otherObjects.Select(path => $"/D:{path.Location.ChangeExtension(".exi")}").OrderBy(x => x),
+					$"/O:{extraObj}",
+					$"/T:{Platform}",
+					$"/M:{Name}",
+				];
 
 				MakefileBuilder.CreateIntermediateTextFile(stripRsp, arguments);
 
@@ -3063,12 +3064,13 @@ namespace UnrealBuildTool
 				stripAction.PrerequisiteItems.UnionWith(allObjects);
 				stripAction.ProducedItems.Add(FileItem.GetItemByFileReference(extraObj));
 				stripAction.CommandPath = commandPath;
-				stripAction.CommandArguments = "@" + stripRsp.FullName;
+				stripAction.CommandArguments = $"@\"{TargetToolChain.NormalizeCommandLinePath(stripRsp.Location, CompileEnvironment.RootPaths)}\"";
 				stripAction.CommandDescription = "GenerateExports";
 				stripAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				stripAction.StatusDescription = Name;
 				stripAction.bCanExecuteRemotely = false; // Can run remotely but is so fast so it would be a waste
 				stripAction.ArtifactMode = ArtifactMode.Enabled;
+				stripAction.RootPaths = CompileEnvironment.RootPaths;
 
 				Makefile.OutputItems.AddRange(stripAction.ProducedItems);
 			}

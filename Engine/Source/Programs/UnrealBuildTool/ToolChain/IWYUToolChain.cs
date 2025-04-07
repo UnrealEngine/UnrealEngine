@@ -137,13 +137,13 @@ namespace UnrealBuildTool
         // ".." than there are directories to reduce. This silently fails in odd ways
 
         /// <inheritdoc/>
-        protected override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
+        public override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
 		{
 			return Reference.FullName.Replace('\\', '/');
 		}
 
-        /// <inheritdoc/>
-		protected override string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPath)
+		/// <inheritdoc/>
+		public override string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPath)
 		{
 			return NormalizeCommandLinePath(Item.Location, RootPath);
 		}
