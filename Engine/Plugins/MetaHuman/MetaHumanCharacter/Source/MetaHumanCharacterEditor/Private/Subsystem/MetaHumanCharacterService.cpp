@@ -41,6 +41,11 @@ namespace UE::MetaHuman
 
 	static bool SynthesizeAlbedoWithHFMap(EFaceTextureType InTextureType, FImageView InHFAlbedoImage, const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter)
 	{
+		if (!InFaceTextureSynthesizer.IsValid())
+		{
+			return false;
+		}
+
 		// Resize the synthesized cache image so that the new higher rez albedo can be generated into it
 		FImage& CachedSynthesizedImage = InCharacterData->CachedSynthesizedImages.FindOrAdd(InTextureType);
 		if (CachedSynthesizedImage.GetHeight() != InHFAlbedoImage.GetHeight() ||

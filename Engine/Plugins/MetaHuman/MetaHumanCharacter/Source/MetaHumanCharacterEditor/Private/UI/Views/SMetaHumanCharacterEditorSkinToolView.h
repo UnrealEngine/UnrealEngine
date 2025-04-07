@@ -68,6 +68,12 @@ private:
 	/** True if editing is enabled in this tool view. */
 	bool IsEditEnabled() const;
 
+	/** True if skin editing is enabled in this tool view. */
+	bool IsSkinEditEnabled() const;
+
+	/** Returns whether the warning for ski editing should be visible. */
+	EVisibility GetSkinEditWarningVisibility() const;
+
 	/** Reference to the Accent Regions panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAccentRegionsPanel> AccentRegionsPanel;
 };

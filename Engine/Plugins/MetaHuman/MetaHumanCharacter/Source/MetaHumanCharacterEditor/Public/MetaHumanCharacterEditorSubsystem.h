@@ -321,12 +321,14 @@ private:
 	 * @param InOuterForGeneratedAssets The outer used for newly created assets
 	 * @param OutSynthesizedFaceTextures will receive the set of textures for the Character.
 	 * @param bBlockUntilComplete if true OutSynthesizedFaceTextures is guaranteed to be filled with the texture data
+	 * @param InFaceTextureSynthesizerLoadTask optional, task to track whether the FaceTextureSynthesizer has finished initialization
 	 */
 	TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataForCharacter(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
 		TNotNull<UObject*> InOuterForGeneratedAssets,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
-		bool bBlockUntilComplete);
+		bool bBlockUntilComplete,
+		UE::Tasks::FTask InFaceTextureSynthesizerLoadTask = {});
 
 	/**
 	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
@@ -448,6 +450,11 @@ public:
 	//
 	// Skin Material Editing
 	//
+
+	/**
+	 * Returns if the subsystem is able synthesize textures
+	 */
+	bool IsTextureSynthesisEnabled() const;
 
 	/**
 	 * Returns the skin tone for a given Skin UV value in sRGB.

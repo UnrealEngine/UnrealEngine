@@ -18,6 +18,8 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/STextBlock.h"
+#include "SWarningOrErrorBox.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorSkinToolView"
 
@@ -40,6 +42,21 @@ void SMetaHumanCharacterEditorSkinToolView::MakeToolView()
 			.VAlign(VAlign_Top)
 			[
 				SNew(SVerticalBox)
+
+				// Build warning label
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SNew(SBox)
+						.Padding(4.f)
+						[
+							SNew(SWarningOrErrorBox)
+								.AutoWrapText(true)
+								.MessageStyle(EMessageStyle::Warning)
+								.Visibility(this, &SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility)
+								.Message(LOCTEXT("SkinEditDisabledWarningMessage", "Skin editing is disabled. Enable the MetaHuman Content option in the UE installer to enable skin editing."))
+						]
+				]
 
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
@@ -105,7 +122,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		.Content()
 		[
 			SNew(SVerticalBox)
-			.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsEditEnabled)
+			.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled)
 
 			// Skin Tone Picker section
 			+ SVerticalBox::Slot()
@@ -134,7 +151,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 				.FillWidth(.7f)
 				[
 					SNew(SMetaHumanCharacterEditorSkinTonePicker)
-					.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsEditEnabled)
+					.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled)
 					.U(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyValue, UProperty, SkinProperties)
 					.V(this, &SMetaHumanCharacterEditorSkinToolView::GetFloatPropertyValue, VProperty, SkinProperties)
 					.OnSkinUVChanged(this, &SMetaHumanCharacterEditorSkinToolView::OnSkinUVChanged)
@@ -538,6 +555,17 @@ bool SMetaHumanCharacterEditorSkinToolView::IsEditEnabled() const
 {
 	const UMetaHumanCharacterEditorSkinToolProperties* SkinToolProperties = Cast<UMetaHumanCharacterEditorSkinToolProperties>(GetToolProperties());
 	return SkinToolProperties != nullptr;
+}
+
+bool SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled() const
+{
+	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	return MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled();
+}
+
+EVisibility SMetaHumanCharacterEditorSkinToolView::GetSkinEditWarningVisibility() const
+{
+	return IsSkinEditEnabled() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
 }
 
 #undef LOCTEXT_NAMESPACE

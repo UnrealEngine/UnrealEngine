@@ -66,6 +66,7 @@
 #include "RenderingThread.h"
 #include "ControlRigBlueprint.h"
 #include "DNAUtilities.h"
+#include "Tasks/Task.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -365,16 +366,22 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 	// TryAddObjectToEdit should only be called once for a character if it succeeds, until RemoveObjectToEdit is called
 	check(!CharacterDataMap.Contains(InCharacter));
 
+	// Start loading the texture synthesis data in an async task
+	UE::Tasks::FTask FaceTextureSynthesizerLoadTask = {};
 	if (!FaceTextureSynthesizer.IsValid())
 	{
-		FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FaceTextureSynthesizer);
+		FaceTextureSynthesizerLoadTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
+			{
+				FMetaHumanCharacterTextureSynthesis::InitFaceTextureSynthesizer(FaceTextureSynthesizer);
+			});
 	}
 
 	const bool bBlockUntilComplete = false;
 	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(InCharacter,
 																						   this,
 																						   InCharacter->SynthesizedFaceTextures,
-																						   bBlockUntilComplete);
+																						   bBlockUntilComplete,
+																						   FaceTextureSynthesizerLoadTask);
 
 	if (CharacterData.IsValid())
 	{
@@ -398,7 +405,8 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	TNotNull<UObject*> InOuterForGeneratedAssets,
 	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
-	bool bBlockUntilComplete)
+	bool bBlockUntilComplete,
+	UE::Tasks::FTask InFaceTextureSynthesizerLoadTask)
 {
 	const FName FaceMeshName = MakeUniqueObjectName(InOuterForGeneratedAssets, USkeletalMesh::StaticClass(), FName{ "FaceMesh" }, EUniqueObjectNameOptions::GloballyUnique);
 	const FName BodyMeshName = MakeUniqueObjectName(InOuterForGeneratedAssets, USkeletalMesh::StaticClass(), FName{ "BodyMesh" }, EUniqueObjectNameOptions::GloballyUnique);
@@ -539,6 +547,8 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
 
+	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
+	InFaceTextureSynthesizerLoadTask.Wait();
 	FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
 																 InCharacter->SynthesizedFaceTexturesInfo,
 																 OutSynthesizedFaceTextures,
@@ -1005,6 +1015,7 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 	// Create instance of body material and set params
 	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = FMetaHumanCharacterSkinMaterials::GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial::Editable);
 
+	// Update the Body Material Parameters to match the current skin settings
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 			{
@@ -1012,7 +1023,6 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 				.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
 			});
 
-	// Update the Body Material Parameters to match
 	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet;
 	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InCharacter->SkinSettings.Skin,
 		FaceTextureSynthesizer,
@@ -1694,19 +1704,16 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnFaceStateChanged
 
 FLinearColor UMetaHumanCharacterEditorSubsystem::GetSkinTone(const FVector2f& InUV) const
 {
-	check(FaceTextureSynthesizer.IsValid());
 	return FaceTextureSynthesizer.GetSkinTone(InUV);
 }
 
 FVector2f UMetaHumanCharacterEditorSubsystem::EstimateSkinTone(const FLinearColor& InSkinTone) const
 {
-	check(FaceTextureSynthesizer.IsValid());
 	return FaceTextureSynthesizer.ProjectSkinTone(InSkinTone);
 }
 
 int32 UMetaHumanCharacterEditorSubsystem::GetMaxHighFrequencyIndex() const
 {
-	check(FaceTextureSynthesizer.IsValid());
 	return FaceTextureSynthesizer.GetMaxHighFrequencyIndex();
 }
 
@@ -2026,7 +2033,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	{
 		UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, FinalSkinTextureSet);
 	}
-	else
+	else if (FaceTextureSynthesizer.IsValid())
 	{
 		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, FinalSkinTextureSet, InOutSynthesizedFaceTextures);
 		bOutTexturesHaveBeenRegenerated = true;
@@ -2292,6 +2299,11 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 	}
 
 	return BodyArchetypeMesh;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::IsTextureSynthesisEnabled() const
+{
+	return FaceTextureSynthesizer.IsValid();
 }
 
 UPhysicsAsset* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypePhysicsAsset(EMetaHumanCharacterTemplateType InTemplateType)

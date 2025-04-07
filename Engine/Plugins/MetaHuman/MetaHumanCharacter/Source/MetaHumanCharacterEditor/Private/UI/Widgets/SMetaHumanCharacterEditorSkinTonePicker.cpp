@@ -133,7 +133,10 @@ int32 SMetaHumanCharacterEditorSkinToneSwatch::OnPaint(const FPaintArgs& InArgs,
 
 FLinearColor SMetaHumanCharacterEditorSkinToneSwatch::GetSkinTone(float InU, float InV)
 {
-	return GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->GetSkinTone(FVector2f{ InU, InV });
+	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	return MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled() ? 
+		MetaHumanCharacterSubsystem->GetSkinTone(FVector2f{ InU, InV }) :
+		FLinearColor::Gray;
 }
 
 void SMetaHumanCharacterEditorSkinSettingSlider::Construct(const FArguments& InArgs)

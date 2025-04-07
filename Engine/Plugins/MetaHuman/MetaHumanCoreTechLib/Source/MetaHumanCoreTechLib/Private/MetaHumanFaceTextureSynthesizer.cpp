@@ -23,6 +23,18 @@ public:
 
 	FMetaHumanTextureSynthesizerModelData ModelData;
 
+	static FString GetParamsFilename()
+	{
+		return FString(TEXT("ts_params.json"));
+	}
+
+	static bool IsFolderValidForLoading(const FString& InTextureSynthesisFolderPath)
+	{
+		// Only look for the params json file
+		return	FPaths::DirectoryExists(InTextureSynthesisFolderPath) &&
+				FPaths::FileExists(InTextureSynthesisFolderPath / GetParamsFilename());
+	}
+
 	static TITAN_NAMESPACE::ts::Model_Data ToTitanModelData(FMetaHumanTextureSynthesizerModelData::FModelDataContainer& InModelDataMap)
 	{
 		return TITAN_NAMESPACE::ts::Model_Data(
@@ -73,47 +85,6 @@ public:
 	{
 		return ToTitanModelData(ModelData.SynthesisModelData[type]);
 	}
-
-	static bool LoadTextureModelParamsFromJSON(const FString& InJSONFilePath, TITAN_NAMESPACE::ts::TextureModelParams& OutTextureModelParams)
-	{
-		FString FileContents;
-		if (FFileHelper::LoadFileToString(FileContents, *InJSONFilePath) && !FileContents.IsEmpty())
-		{
-			const TSharedRef< TJsonReader<> >& Reader = TJsonReaderFactory<>::Create(FileContents);
-			TSharedPtr<FJsonObject> DescriptorObject;
-			if (FJsonSerializer::Deserialize(Reader, DescriptorObject) && DescriptorObject.IsValid())
-			{
-				bool Result = DescriptorObject->TryGetNumberField(TEXT("resolution_LF"), OutTextureModelParams.resolution_LF);
-
-				FString OutString;
-				Result &= DescriptorObject->TryGetStringField(TEXT("ts_model_version"), OutString);
-				OutTextureModelParams.ts_model_version = std::string(*FAnsiString(*OutString));
-				Result &= DescriptorObject->TryGetNumberField(TEXT("n_characters"), OutTextureModelParams.n_HF_index);
-				Result &= DescriptorObject->TryGetNumberField(TEXT("v_ui_axis_transform"), OutTextureModelParams.v_ui_axis_transform);
-				Result &= DescriptorObject->TryGetNumberField(TEXT("v0_range_min"), OutTextureModelParams.v0_range_min);
-				Result &= DescriptorObject->TryGetNumberField(TEXT("v0_range_max"), OutTextureModelParams.v0_range_max);
-				const TSharedPtr<FJsonObject>* MapObject;
-				Result &= DescriptorObject->TryGetObjectField(TEXT("n_textures_of_type_per_chr"), MapObject);
-				OutTextureModelParams.n_textures_of_type_per_chr.clear();
-				if (Result && MapObject && MapObject->Get())
-				{
-					for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : MapObject->Get()->Values)
-					{
-						// Ensure the value is of the expected type (integer)
-						if (Pair.Value->Type == EJson::Number)
-						{
-							const TSharedPtr<FJsonValue>& Value = Pair.Value;
-							OutTextureModelParams.n_textures_of_type_per_chr.emplace(TITAN_NAMESPACE::ts::TextureModelParams::TextureStrToTextureType(
-								TCHAR_TO_UTF8(*Pair.Key)), Value->AsNumber());
-						}
-					}
-				}
-				return Result;
-			}
-		}
-
-		return false;
-	}
 };
 
 
@@ -137,21 +108,32 @@ bool FMetaHumanFaceTextureSynthesizer::Init(const FString& InTextureSynthesisFol
 		Clear();
 	}
 	Impl = MakePimpl<FImpl>();
+	
+	// Check if we can load the model data
+	if (!FTextureSynthesisModelDataProvider::IsFolderValidForLoading(InTextureSynthesisFolderPath))
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Warning, "Texture synthesis data directory {TextureSynthesisFolderPath} does not contain valid data", InTextureSynthesisFolderPath);
+		return false;
+	}
 
-	// Store the HF maps in the data provider as they are used during synthesis
+	// Load the binary data used during synthesis
 	Impl->ModelDataProvider.ModelData.Load(InTextureSynthesisFolderPath);
 
-
+	// Load the texture model
 	Impl->TextureModel = MakeShared<TITAN_NAMESPACE::ts::TextureModel>();
-	if (!Impl->TextureModel->Load(TCHAR_TO_UTF8(*(InTextureSynthesisFolderPath / FString("ts_params.json"))), Impl->ModelDataProvider))
+	if (!Impl->TextureModel->Load(TCHAR_TO_UTF8(*(InTextureSynthesisFolderPath / FTextureSynthesisModelDataProvider::GetParamsFilename())), Impl->ModelDataProvider))
 	{
 		return false;
 	}
+
+	// Clear temporary data to free some memory
 	Impl->ModelDataProvider.ModelData.SynthesisModelData.Reset();
-	TITAN_NAMESPACE::ts::TextureModelParams TSModelParams = Impl->TextureModel->Parameters();
+
 	// Store the max HF index for later translating float values to HF indices
+	TITAN_NAMESPACE::ts::TextureModelParams TSModelParams = Impl->TextureModel->Parameters();
 	Impl->MaxHighFrequencyIndex = TSModelParams.n_HF_index;
 
+	// Setup the thread pool used for texture synthesis
 	if (InNumThreads > 0)
 	{
 		Impl->TextureSynthesisThreadPool = MakeShared<TITAN_NAMESPACE::TaskThreadPool>(InNumThreads);
@@ -262,6 +244,12 @@ TArray<FMetaHumanFaceTextureSynthesizer::EMapType> FMetaHumanFaceTextureSynthesi
 
 FLinearColor FMetaHumanFaceTextureSynthesizer::GetSkinTone(const FVector2f& InUV) const
 {
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Texture Synthesis has not been initialized");
+		return {};
+	}
+
 	using namespace TITAN_NAMESPACE::ts;
 	const TextureModel::Vector2 V = Impl->TextureModel->VuiToV(TextureModel::Vector2(InUV.X, InUV.Y));
 	const TextureModel::Vector3 SkinTone = Impl->TextureModel->SkinTone(V);
@@ -270,6 +258,12 @@ FLinearColor FMetaHumanFaceTextureSynthesizer::GetSkinTone(const FVector2f& InUV
 
 FVector2f FMetaHumanFaceTextureSynthesizer::ProjectSkinTone(const FLinearColor& InSkinTone) const
 {
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Texture Synthesis has not been initialized");
+		return {};
+	}
+
 	using namespace TITAN_NAMESPACE::ts;
 	const TextureModel::Vector2 VProj = Impl->TextureModel->ProjectSkinTone(TextureModel::Vector3{ InSkinTone.R, InSkinTone.G, InSkinTone.B });
 	const TextureModel::Vector2 VuiProj = Impl->TextureModel->VToVui(VProj);
@@ -280,6 +274,12 @@ FVector2f FMetaHumanFaceTextureSynthesizer::ProjectSkinTone(const FLinearColor& 
 
 FVector3f FMetaHumanFaceTextureSynthesizer::GetBodyAlbedoGain(const FVector2f& InUV) const
 {
+	if (!IsValid())
+	{
+		UE_LOGFMT(LogMetaHumanCoreTechLib, Error, "Texture Synthesis has not been initialized");
+		return {};
+	}
+
 	using namespace TITAN_NAMESPACE::ts;
 	const TextureModel::Vector3 Gain = Impl->TextureModel->BodyAlbedoGain(TextureModel::Vector2(InUV.X, InUV.Y));
 	return FVector3f(Gain[0], Gain[1], Gain[2]);

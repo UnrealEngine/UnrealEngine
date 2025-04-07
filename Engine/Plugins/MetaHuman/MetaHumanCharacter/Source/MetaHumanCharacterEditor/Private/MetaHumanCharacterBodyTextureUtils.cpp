@@ -95,34 +95,38 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 																		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 																		TNotNull<UMaterialInstanceDynamic*> InBodyMID)
 {
-	const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
-	FLinearColor LinearColorSkinTone = InFaceTextureSynthesizer.GetSkinTone(SkinUVFromUI);
+	// Update gain & bias from skin color if texture synthesis is enabled
+	if (InFaceTextureSynthesizer.IsValid())
+	{
+		const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
+		FLinearColor LinearColorSkinTone = InFaceTextureSynthesizer.GetSkinTone(SkinUVFromUI);
 
-	FVector3f RGBBias;
-	RGBBias[0] = FMath::Pow(LinearColorSkinTone.R, 2.2) * 256;
-	RGBBias[1] = FMath::Pow(LinearColorSkinTone.G, 2.2) * 256;
-	RGBBias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
+		FVector3f RGBBias;
+		RGBBias[0] = FMath::Pow(LinearColorSkinTone.R, 2.2) * 256;
+		RGBBias[1] = FMath::Pow(LinearColorSkinTone.G, 2.2) * 256;
+		RGBBias[2] = FMath::Pow(LinearColorSkinTone.B, 2.2) * 256;
 
-	FVector3f RGBGain = InFaceTextureSynthesizer.GetBodyAlbedoGain(SkinUVFromUI);
+		FVector3f RGBGain = InFaceTextureSynthesizer.GetBodyAlbedoGain(SkinUVFromUI);
 
-	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-		[&RGBBias, &RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-		{
-			Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-			Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-			Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-			Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-			Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-			Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-		}
-	);
+		InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+			[&RGBBias, &RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+			{
+				Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+				Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+				Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+				Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+				Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+				Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+			}
+		);
 
-	InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-	InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-	InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-	InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-	InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-	InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+		InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+		InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+		InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+		InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+		InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+		InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+	}
 
 	for (const TPair<EChestTextureType, TObjectPtr<UTexture2D>>& ChestTexturePair : InFinalSkinTextureSet.Chest)
 	{

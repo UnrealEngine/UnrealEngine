@@ -584,7 +584,8 @@ bool FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures() const
 	check(MetaHumanCharacter);
 
 	return MetaHumanCharacter->HasSynthesizedTextures() &&
-		!MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(MetaHumanCharacter);
+		!MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(MetaHumanCharacter) &&
+		MetaHumanCharacterSubsystem->IsTextureSynthesisEnabled();
 }
 
 void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTextureResolution InResolution)
