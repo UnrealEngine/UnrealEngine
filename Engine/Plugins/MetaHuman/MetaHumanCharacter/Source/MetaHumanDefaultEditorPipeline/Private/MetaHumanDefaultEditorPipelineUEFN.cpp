@@ -41,6 +41,13 @@ namespace UE::MetaHuman::Private
 
 		UPackage::SavePackage(Package, nullptr, *PackageFilename, SaveArgs);
 	}
+
+	static void ResizeTexture(TNotNull<UTexture2D*> InTexture)
+	{
+		// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
+		ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+		FMetaHumanCharacterEditorBuild::DownsizeTexture(InTexture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
+	}
 }
 
 void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCollection* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
@@ -93,8 +100,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 
 						if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 						{
-							// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
-							FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
+							UE::MetaHuman::Private::ResizeTexture(Texture);
 						}
 
 						SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
@@ -273,6 +279,11 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 
 		if (UObject* TargetObject = It.Value)
 		{
+			if (UTexture2D* Texture = Cast<UTexture2D>(TargetObject))
+			{
+				UE::MetaHuman::Private::ResizeTexture(Texture);
+			}
+
 			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 		}
 	}
