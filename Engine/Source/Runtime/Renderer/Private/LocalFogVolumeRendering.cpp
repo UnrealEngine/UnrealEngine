@@ -135,6 +135,15 @@ bool ShouldRenderLocalFogVolumeInVolumetricFog(const FScene* Scene, const FScene
 	return false;
 }
 
+bool ShouldRenderLocalFogVolumeVisualisationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily)
+{
+	if (ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
+	{
+		return CVarLocalFogVolumeTileDebug.GetValueOnRenderThread() > 0;
+	}
+	return false;
+}
+
 float GetLocalFogVolumeGlobalStartDistance()
 {
 	return FMath::Max(10.0f, CVarLocalFogVolumeGlobalStartDistance.GetValueOnRenderThread());
@@ -695,7 +704,8 @@ class FLocalFogVolumeTiledRenderPS : public FGlobalShader
 		SHADER_PARAMETER(int32, LocalFogVolumeTileDebug)
 	END_SHADER_PARAMETER_STRUCT()
 
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FVisualisationPass : SHADER_PERMUTATION_BOOL("LFV_VISUALISATION_PS");
+	using FPermutationDomain = TShaderPermutationDomain<FVisualisationPass>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -772,12 +782,13 @@ void RenderLocalFogVolume(
 	const FSceneViewFamily& SceneViewFamily,
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	FRDGTextureRef LightShaftOcclusionTexture)
+	FRDGTextureRef LightShaftOcclusionTexture,
+	bool bVisualisationPass)
 {
 	uint32 LocalFogVolumeInstanceCount = Scene->LocalFogVolumes.Num();
 	if (LocalFogVolumeInstanceCount > 0 && ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "LocalFogVolumeVolumes");
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "%s", bVisualisationPass ? TEXT("LocalFogVolume.Visualisation") : TEXT("LocalFogVolume.Render"));
 		RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
 
 		FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
@@ -803,7 +814,7 @@ void RenderLocalFogVolume(
 
 			PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 			PassParameters->PS.LFV = View.LocalFogVolumeViewData.UniformParametersStruct;
-			PassParameters->PS.LocalFogVolumeTileDebug = FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2);
+			PassParameters->PS.LocalFogVolumeTileDebug = FMath::Clamp(CVarLocalFogVolumeTileDebug.GetValueOnRenderThread(), 0, 2); 
 
 			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
 			PassParameters->TileDrawIndirectBuffer = View.LocalFogVolumeViewData.GPUTileDrawIndirectBuffer;
@@ -814,6 +825,7 @@ void RenderLocalFogVolume(
 			auto VertexShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderVS >(VSPermutationVector);
 
 			FLocalFogVolumeTiledRenderPS::FPermutationDomain PsPermutationVector;
+			PsPermutationVector.Set<FLocalFogVolumeTiledRenderPS::FVisualisationPass>(bVisualisationPass);
 			auto PixelShader = View.ShaderMap->GetShader< FLocalFogVolumeTiledRenderPS >(PsPermutationVector);
 
 			ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
@@ -822,7 +834,7 @@ void RenderLocalFogVolume(
 			FUintVector2& LocalFogVolumeTileDataTextureResolution = View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.LocalFogVolumeTileDataTextureResolution;
 
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("LocalFogVolume.Tiled (%u X %u)", LocalFogVolumeTileDataTextureResolution.X, LocalFogVolumeTileDataTextureResolution.Y),
+				RDG_EVENT_NAME("LocalFogVolume.Tiled (%u x %u)", LocalFogVolumeTileDataTextureResolution.X, LocalFogVolumeTileDataTextureResolution.Y),
 				PassParameters,
 				ERDGPassFlags::Raster,
 				[VertexShader, PixelShader, PassParameters, ViewRect, DepthBoundSetup](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -856,6 +868,20 @@ void RenderLocalFogVolume(
 			});
 		}
 	}
+}
+ 
+void RenderLocalFogVolumeVisualisation(
+	const FScene* Scene,
+	TArray<FViewInfo>& Views,
+	const FSceneViewFamily& SceneViewFamily,
+	FRDGBuilder& GraphBuilder,
+	const FMinimalSceneTextures& SceneTextures)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bVisualisationPass = true;
+	FRDGTexture* LightShaftOcclusionTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
+	RenderLocalFogVolume(Scene, Views, SceneViewFamily, GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bVisualisationPass);
+#endif
 }
 
 /*=============================================================================

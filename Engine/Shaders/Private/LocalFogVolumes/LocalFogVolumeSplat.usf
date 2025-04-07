@@ -18,6 +18,9 @@
 #ifndef LFV_HALFRES_PS
 #define LFV_HALFRES_PS 0
 #endif
+#ifndef LFV_VISUALISATION_PS
+#define LFV_VISUALISATION_PS 0
+#endif
 
 
 
@@ -61,7 +64,7 @@ void LocalFogVolumeTiledVS(
 #if LFV_TILED_PS
 int LocalFogVolumeTileDebug;
 
-#if USE_DEVELOPMENT_SHADERS
+#if LFV_VISUALISATION_PS
 #include "../ColorMap.ush"
 #endif
 
@@ -108,7 +111,7 @@ void LocalFogVolumeTiledPS(
 	float4 LFVContribution = GetLFVContribution(ResolvedView, TilePos, DepthBufferTranslatedWorldPos, bPlatformSupportsVolumetricFogOntranslucent, LFVCount);
 
 	bool bDoClip = true;
-#if USE_DEVELOPMENT_SHADERS
+#if LFV_VISUALISATION_PS
 	bDoClip = LocalFogVolumeTileDebug != 1;
 #endif
 #if LFV_HALFRES_PS
@@ -121,6 +124,19 @@ void LocalFogVolumeTiledPS(
 		clip(-1.0f);
 	}
 
+#if LFV_VISUALISATION_PS == 1
+
+	if (LocalFogVolumeTileDebug > 0)
+	{
+		float Coverage = 0.5;
+		float3 DebugColor = GetHSVDebugColor(float(LFVCount) / 4.0f);
+		DebugColor = DebugColor * Coverage; // * PrimaryView.OneOverPreExposure * PrimaryView.PreExposure == 1
+
+		OutColor = float4(DebugColor, 1.0 - Coverage);
+	}
+
+#else // LFV_VISUALISATION_PS
+
 #if LFV_HALFRES_PS
 	OutColorThroughput = float4(
 		LFVContribution.rgb * PrimaryView.PreExposure,
@@ -132,16 +148,8 @@ void LocalFogVolumeTiledPS(
 		LFVContribution.a);
 #endif
 
-#if USE_DEVELOPMENT_SHADERS && !LFV_HALFRES_PS
-	if (LocalFogVolumeTileDebug > 0)
-	{
-		float DebugTransmittance = 0.5;
-		float3 DebugColor = GetHSVDebugColor(float(LFVCount)  / 4.0f);
-		DebugColor = DebugColor * (1.0f - DebugTransmittance) * PrimaryView.PreExposure;
+#endif // LFV_VISUALISATION_PS
 
-		OutColor = float4(OutColor.rgb * DebugTransmittance + DebugColor, OutColor.a * DebugTransmittance);
-	}
-#endif
 }
 #endif // LFV_TILED_PS
 
