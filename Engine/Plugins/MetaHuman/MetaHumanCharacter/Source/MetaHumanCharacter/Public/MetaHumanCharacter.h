@@ -376,11 +376,6 @@ struct FMetaHumanCharacterTeethProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Teeth", meta = (HideAlphaChannel))
-	FLinearColor Color = FLinearColor{ ForceInit };
-
-	// TODO may be other properties here eg gum colour, plaque colour, plaque amount
-
 	UPROPERTY(EditAnywhere, Category = "ToothLength", meta = (UIMin = "-1", UIMax = "1", ClampMin = "-1", ClampMax = "1"))
 	float ToothLength = 0.0f;
 
@@ -423,8 +418,7 @@ struct FMetaHumanCharacterTeethProperties
 
 	bool operator==(const FMetaHumanCharacterTeethProperties& InOther) const
 	{
-		return Color == InOther.Color &&
-			ToothLength == InOther.ToothLength &&
+		return ToothLength == InOther.ToothLength &&
 			ToothSpacing == InOther.ToothSpacing &&
 			UpperShift == InOther.UpperShift &&
 			LowerShift == InOther.LowerShift &&
