@@ -231,6 +231,17 @@ namespace UE::Editor::DataStorage
 		return AsShared();
 	}
 
+	bool SHierarchyViewer::IsSelected(RowHandle InRow) const
+	{
+		FTedsRowHandle TedsRowHandle{ .RowHandle = InRow };
+		return TreeView->IsItemSelected(TedsRowHandle);
+	}
+
+	bool SHierarchyViewer::IsSelectedExclusively(RowHandle InRow) const
+	{
+		return IsSelected(InRow) && TreeView->GetNumItemsSelected() == 1;
+	}
+
 	bool SHierarchyViewer::IsItemVisible(TableViewerItemPtr InItem) const
 	{
 		return TreeView->IsItemVisible(InItem);

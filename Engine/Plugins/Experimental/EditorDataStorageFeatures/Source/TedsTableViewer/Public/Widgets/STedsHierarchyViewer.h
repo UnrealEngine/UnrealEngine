@@ -99,6 +99,13 @@ namespace UE::Editor::DataStorage
 		
 		TEDSTABLEVIEWER_API virtual TSharedRef<SWidget> AsWidget() override;
 
+		// Get if a specific row is selected
+		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
+
+		// Get if a specific row is selected exclusively
+		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+
+
 	protected:
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
