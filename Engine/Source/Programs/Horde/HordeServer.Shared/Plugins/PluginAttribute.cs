@@ -20,6 +20,11 @@ namespace HordeServer.Plugins
 		public bool EnabledByDefault { get; set; } = true;
 
 		/// <summary>
+		/// Other plugins that this plugin depends on
+		/// </summary>
+		public string[] DependsOn { get; set; } = [];
+
+		/// <summary>
 		/// Type containing server settings for this plugin. Will be injected into a <see cref="Microsoft.Extensions.Options.IOptions{TOptions}"/>
 		/// object in the service container, as well as (optionally) the constructor for the the concrete plugin startup object.
 		/// </summary>

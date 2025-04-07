@@ -129,8 +129,33 @@ namespace HordeServer.Server
 				}
 			}
 
+			IReadOnlyCollection<IPluginConfig> pluginConfigs;
+			if (loadedPlugins.Count == 0)
+			{
+				pluginConfigs = Plugins.Values;
+			}
+			else
+			{
+				List<IPluginConfig> sortedPluginConfigs = [];
+				HashSet<PluginName> seen = [];
+				foreach (ILoadedPlugin loadedPlugin in PluginCollection.GetTopologicalSort(loadedPlugins))
+				{
+					sortedPluginConfigs.Add(Plugins[loadedPlugin.Name]);
+					seen.Add(loadedPlugin.Name);
+				}
+				// Add configs that do not have a plugin
+				foreach (KeyValuePair<PluginName, IPluginConfig> kvp in Plugins)
+				{
+					if (!seen.Contains(kvp.Key))
+					{
+						sortedPluginConfigs.Add(kvp.Value);
+					}
+				}
+				pluginConfigs = sortedPluginConfigs;
+			}
+
 			PluginConfigOptions pluginConfigOptions = new PluginConfigOptions(VersionEnum, Plugins.Values, Acl);
-			foreach (IPluginConfig pluginConfig in Plugins.Values)
+			foreach (IPluginConfig pluginConfig in pluginConfigs)
 			{
 				pluginConfig.PostLoad(pluginConfigOptions);
 			}

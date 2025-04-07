@@ -152,7 +152,7 @@ namespace HordeServer.Plugins
 			PluginAttribute attr = startupType.GetCustomAttribute<PluginAttribute>()
 				?? throw new InvalidOperationException($"Cannot add {startupType.Name} as a plugin. No {nameof(PluginAttribute)} was found.");
 
-			IPluginMetadata metadata = new PluginMetadata { Name = new PluginName(attr.Name) };
+			IPluginMetadata metadata = new PluginMetadata { Name = new PluginName(attr.Name), DependsOn = [..attr.DependsOn] };
 			if (!_loadedPluginNames.Add(metadata.Name))
 			{
 				throw new InvalidOperationException($"An implementation of the {metadata.Name} plugin has already been added");
@@ -163,6 +163,70 @@ namespace HordeServer.Plugins
 			_loadedPlugins.Add(loadedPlugin);
 
 			return loadedPlugin;
+		}
+
+		private enum DependencyNodeState
+		{
+			None,
+			InProgress,
+			Done,
+		}
+
+		private class DependencyNode(ILoadedPlugin plugin, IReadOnlyList<PluginName> dependsOn)
+		{
+			public readonly ILoadedPlugin Plugin = plugin;
+			public readonly IReadOnlyList<PluginName> DependsOn = dependsOn;
+			public DependencyNodeState State { get; set; } = DependencyNodeState.None;
+		}
+
+		private static void DependencyNodeVisit(DependencyNode current, Dictionary<PluginName, DependencyNode> nodes, List<ILoadedPlugin> result)
+		{
+			if (current.State == DependencyNodeState.Done)
+			{
+				return;
+			}
+			if (current.State == DependencyNodeState.InProgress)
+			{
+				throw new InvalidOperationException($"Cycle found in plugins for '{current.Plugin.Name}' during dependency sort");
+			}
+			current.State = DependencyNodeState.InProgress;
+
+			foreach (PluginName dependsOn in current.DependsOn)
+			{
+				if (nodes.TryGetValue(dependsOn, out DependencyNode? next))
+				{
+					DependencyNodeVisit(next, nodes, result);
+				}
+			}
+
+			current.State = DependencyNodeState.Done;
+			result.Add(current.Plugin);
+		}
+
+		/// <summary>
+		/// Returns a topological sorted sequence of plugins by plugins they depend upon
+		/// </summary>
+		public static IReadOnlyList<ILoadedPlugin> GetTopologicalSort(IReadOnlyList<ILoadedPlugin> plugins)
+		{
+			List<ILoadedPlugin> result = [];
+			Dictionary<PluginName, DependencyNode> nodes = new();
+
+			foreach (ILoadedPlugin plugin in plugins)
+			{
+				List<PluginName> dependsOn = [];
+				foreach (string pluginName in plugin.Metadata.DependsOn)
+				{
+					dependsOn.Add(new PluginName(pluginName));
+				}
+				DependencyNode node = new(plugin, dependsOn);
+				nodes.Add(plugin.Name, node);
+			}
+
+			foreach (DependencyNode node in nodes.Values)
+			{
+				DependencyNodeVisit(node, nodes, result);
+			}
+			return result;
 		}
 
 		/// <summary>
