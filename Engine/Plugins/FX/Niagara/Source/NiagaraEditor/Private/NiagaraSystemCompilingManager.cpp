@@ -167,7 +167,7 @@ void FNiagaraSystemCompilingManager::FinishCompilationForObjects(TArrayView<UObj
 	{
 		if (UNiagaraSystem* Asset = Cast<UNiagaraSystem>(Iter))
 		{
-			Asset->WaitForCompilationComplete(true);
+			Asset->WaitForCompilationComplete_SkipPendingOnDemand(true);
 		}
 	}
 }
