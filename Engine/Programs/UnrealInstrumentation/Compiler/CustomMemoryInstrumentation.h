@@ -153,6 +153,7 @@ public:
 
 private:
   bool instrumentModule(Module &M);
+  bool shouldInstrumentAddr(Value* Addr);
   bool shouldInstrumentModule(Module &M);
   bool shouldInstrumentFunction(Function &F);
 
