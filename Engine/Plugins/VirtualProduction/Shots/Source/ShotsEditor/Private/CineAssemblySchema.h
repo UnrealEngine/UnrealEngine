@@ -49,6 +49,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
 
+	/** The names of the subsequences that should be created for assemblies that use this schema */
+	UPROPERTY()
+	TArray<FString> Subsequences;
+
 private:
 	/** Slate brush used to actually render the thumbnail image */
 	TSharedPtr<FSlateBrush> ThumbnailBrush;

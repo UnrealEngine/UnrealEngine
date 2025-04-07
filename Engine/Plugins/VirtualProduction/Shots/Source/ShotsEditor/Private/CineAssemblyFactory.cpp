@@ -2,11 +2,13 @@
 
 #include "CineAssemblyFactory.h"
 
+#include "AssetToolsModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 #include "UObject/Package.h"
 
@@ -34,14 +36,56 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 		CineAssemblyToConfigure->Rename(*Name.ToString(), InParent);
 		CineAssemblyToConfigure->SetFlags(Flags);
 		CineAssemblyToConfigure->ClearFlags(RF_Transient);
+	}
+	else
+	{
+		// Procedural assembly creation that does not use the configuration window will hit this path
+		CineAssemblyToConfigure = NewObject<UCineAssembly>(InParent, Name, Flags);
+	}
 
-		// Do the same setup that ULevelSequence assets do when they are created
-		CineAssemblyToConfigure->Initialize();
+	// Do the same setup that ULevelSequence assets do when they are created
+	CineAssemblyToConfigure->Initialize();
 
-		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
 
-		FFrameRate TickResolution = CineAssemblyToConfigure->GetMovieScene()->GetTickResolution();
-		CineAssemblyToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
+	FFrameRate TickResolution = CineAssemblyToConfigure->GetMovieScene()->GetTickResolution();
+	CineAssemblyToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
+
+	// Create the subsequence assets associated with this assembly
+	if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
+	{
+		if (Schema->Subsequences.Num() > 0)
+		{
+			// Add a subsequence track to the assembly's sequence
+			UMovieScene* MovieScene = CineAssemblyToConfigure->GetMovieScene();
+			UMovieSceneSubTrack* SubTrack = Cast<UMovieSceneSubTrack>(MovieScene->AddTrack(UMovieSceneSubTrack::StaticClass()));
+
+			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+			// Get the path where the top-level assembly will be created so we can create the subsequences in the same location
+			// TODO: Once schemas support specifying the path for subsequences, this code should use those paths relative to this package path
+			const FAssetData AssemblyAssetData = FAssetData(CineAssemblyToConfigure);
+			const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
+
+			// Create a new CineAssembly for each subsequence, set its playback range to match the parent sequence, and add it to the subsequence track
+			for (const FString& Subsequence : Schema->Subsequences)
+			{
+				// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
+				FString UniquePackageName;
+				FString UniqueAssetName;
+				AssetTools.CreateUniqueAssetName(PackagePath / Subsequence, TEXT(""), UniquePackageName, UniqueAssetName);
+
+				UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, PackagePath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));
+
+				if (SubAssembly)
+				{
+					SubAssembly->Level = CineAssemblyToConfigure->Level;
+
+					const TRange<FFrameNumber> PlaybackRange = SubAssembly->GetMovieScene()->GetPlaybackRange();
+					SubTrack->AddSequence(SubAssembly, PlaybackRange.GetLowerBoundValue(), PlaybackRange.GetUpperBoundValue().Value - PlaybackRange.GetLowerBoundValue().Value);
+				}
+			}
+		}
 	}
 
 	return CineAssemblyToConfigure;
