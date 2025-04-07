@@ -4,11 +4,15 @@
 #if !COMPILE_WITHOUT_UNREAL_SUPPORT
 #include "Chaos/Framework/Parallel.h"
 #include "Chaos/HierarchicalSpatialHash.h"
+#include "HAL/IConsoleManager.h"
 
 namespace Chaos::Softs
 {
 	namespace Private
 	{
+		static int32 Chaos_SelfCollisionSphere_ParallelCount = 256;
+		static FAutoConsoleVariableRef CVarChaosSelfCollisionSphereParallelismEnabled(TEXT("p.Chaos.SelfCollisionSphere.ParallelCount"), Chaos_SelfCollisionSphere_ParallelCount, TEXT("Min number of spheres to enable parallelism for SelfCollisionSpheres constraint"));
+
 		struct FSphereSpatialEntry
 		{
 			const TConstArrayView<FSolverVec3>* Points;
@@ -48,7 +52,7 @@ namespace Chaos::Softs
 	{
 		Constraints.Reset();
 
-		if (NumParticles == 0 || (VertexSetNoOffset && VertexSetNoOffset->IsEmpty()))
+		if (NumParticles == 0 || (VertexSetNoOffset && VertexSetNoOffset->IsEmpty()) || Stiffness <= 0.f)
 		{
 			return;
 		}
@@ -74,7 +78,7 @@ namespace Chaos::Softs
 			}
 		}
 		TSpatialHashGridPoints<int32, FSolverReal> SpatialHash(Diameter);
-		SpatialHash.InitializePoints(Entries);
+		SpatialHash.InitializePoints(Entries, Entries.Num() < Private::Chaos_SelfCollisionSphere_ParallelCount);
 		
 		const FSolverReal DiamSq = FMath::Square(Diameter);
 		constexpr int32 CellRadius = 1; // We set the cell size of the spatial hash such that we only need to look 1 cell away to find proximities.
@@ -98,7 +102,7 @@ namespace Chaos::Softs
 				}
 			}
 			return true;
-		}
+		}, Entries.Num() < Private::Chaos_SelfCollisionSphere_ParallelCount
 		);
 	}
 	template CHAOS_API void FPBDSelfCollisionSphereConstraintsBase::Init(const FSolverParticles& Particles);
@@ -143,8 +147,14 @@ namespace Chaos::Softs
 		const FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, const TSet<int32>*>& VertexSets)
 	{
-		Radius = (FSolverReal)FMath::Max(GetSelfCollisionSphereRadius(PropertyCollection), 0.f);
-		Stiffness = (FSolverReal)FMath::Clamp(GetSelfCollisionSphereStiffness(PropertyCollection), 0.f, 1.f);
+		if (IsSelfCollisionSphereRadiusMutable(PropertyCollection))
+		{
+			Radius = (FSolverReal)FMath::Max(GetSelfCollisionSphereRadius(PropertyCollection), 0.f);
+		}
+		if (IsSelfCollisionSphereStiffnessMutable(PropertyCollection))
+		{
+			Stiffness = (FSolverReal)FMath::Clamp(GetSelfCollisionSphereStiffness(PropertyCollection), 0.f, 1.f);
+		}
 	}
 }  // End namespace Chaos::Softs
 

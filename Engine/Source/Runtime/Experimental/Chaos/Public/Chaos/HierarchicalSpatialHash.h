@@ -562,7 +562,7 @@ public:
 	}
 
 	template<typename ParticlesType>
-	void InitializePoints(const ParticlesType& Particles)
+	void InitializePoints(const ParticlesType& Particles, bool bForceSingleThreaded = false)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SpatialHashGridConstantBounds_Init);
 		Reset();
@@ -579,13 +579,13 @@ public:
 			const FPayloadAndBounds Value = { Payload, ParticleIdx };
 			const int32 ElementIdx = HashMap.ConcurrentAddElement(CellIdx, INDEX_NONE, Value);
 			ParticleIndexToElement[ParticleIdx] = ElementIdx;
-		}
+		}, bForceSingleThreaded
 		);
 
 		HashMap.ShrinkElementsAfterConcurrentAdd();
 	}
 
-	TArray<TVec2<PayloadType>> FindAllSelfProximities(int32 CellRadius, int32 MaxNumExpectedConnections, TFunctionRef<bool(const int32 Payload0, const int32 Payload1)> NarrowTest) const
+	TArray<TVec2<PayloadType>> FindAllSelfProximities(int32 CellRadius, int32 MaxNumExpectedConnections, TFunctionRef<bool(const int32 Payload0, const int32 Payload1)> NarrowTest, bool bForceSingleThreaded = false) const
 	{
 		check(CellRadius >= 0);
 
@@ -698,7 +698,7 @@ public:
 			
 		} ConcurrentResults{ CellRadius, MaxNumExpectedConnections, NarrowTest, HashMap, ParticleIndexToElement };
 
-		PhysicsParallelFor(ParticleIndexToElement.Num(), ConcurrentResults);
+		PhysicsParallelFor(ParticleIndexToElement.Num(), ConcurrentResults, bForceSingleThreaded);
 
 		// Shrink Result array to actual number of found proximities
 		const int32 ResultNum = ConcurrentResults.ResultIndex.load();
