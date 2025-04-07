@@ -747,30 +747,6 @@ protected:
 	UPROPERTY(BlueprintAssignable, Category = ControlRig, meta=(DisplayName="OnControlSelected"))
 	FOnControlSelectedBP OnControlSelected_BP;
 
-#if WITH_EDITORONLY_DATA
-
-	/** Broadcasts a notification when a gizmo manipulation has started */
-	UPROPERTY(BlueprintReadOnly, Category = ControlRig, meta = (ScriptName = "OnGizmoInteractionStarted", AllowPrivateAccess = "true"))
-	FControlRigInteractionStartedEvent OnGizmoInteractionStartedEvent;
-
-	/** Broadcasts a notification when a gizmo manipulation has ended */
-	UPROPERTY(BlueprintReadOnly, Category = ControlRig, meta = (ScriptName = "OnGizmoInteractionEnded", AllowPrivateAccess = "true"))
-	FControlRigInteractionEndedEvent OnGizmoInteractionEndedEvent;
-
-	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
-	UPROPERTY(BlueprintReadOnly, Category = ControlRig, meta = (ScriptName = "OnGizmoInteractionUpdated", AllowPrivateAccess = "true"))
-	FControlRigInteractionUpdatedEvent OnGizmoInteractionUpdatedEvent;
-
-public:
-	/** Broadcasts a notification when a gizmo manipulation has started */
-	FControlRigInteractionStartedEvent& OnGizmoInteractionStarted() { return OnGizmoInteractionStartedEvent; }
-	/** Broadcasts a notification when a gizmo manipulation has ended */
-	FControlRigInteractionEndedEvent& OnGizmoInteractionEnded() { return OnGizmoInteractionEndedEvent; }
-	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
-	FControlRigInteractionUpdatedEvent& OnGizmoInteractionUpdated() { return OnGizmoInteractionUpdatedEvent; }
-protected:
-#endif
-
 	TArray<FRigElementKey> QueuedModifiedControls;
 
 private:
@@ -1073,12 +1049,6 @@ public:
 		, SyncBracketScope(InControlRig->InterRigSyncBracket)
 	{
 		InControlRig->GetHierarchy()->StartInteraction();
-#if WITH_EDITORONLY_DATA
-		if (InControlRig->OnGizmoInteractionStarted().IsBound())
-		{
-			InControlRig->OnGizmoInteractionStarted().Broadcast(InControlRig, InControlRig->ElementsBeingInteracted, EControlRigInteractionType::All);
-		}
-#endif
 	}
 
 	FControlRigInteractionScope(
@@ -1094,12 +1064,6 @@ public:
 		InControlRig->InteractionType = (uint8)InInteractionType;
 		InControlRig->bInteractionJustBegan = true;
 		InControlRig->GetHierarchy()->StartInteraction();
-#if WITH_EDITORONLY_DATA
-		if (InControlRig->OnGizmoInteractionStarted().IsBound())
-		{
-			InControlRig->OnGizmoInteractionStarted().Broadcast(InControlRig, InControlRig->ElementsBeingInteracted, InInteractionType);
-		}
-#endif
 	}
 
 	FControlRigInteractionScope(
@@ -1115,24 +1079,12 @@ public:
 		InControlRig->InteractionType = (uint8)InInteractionType;
 		InControlRig->bInteractionJustBegan = true;
 		InControlRig->GetHierarchy()->StartInteraction();
-#if WITH_EDITORONLY_DATA
-		if (InControlRig->OnGizmoInteractionStarted().IsBound())
-		{
-			InControlRig->OnGizmoInteractionStarted().Broadcast(InControlRig, InControlRig->ElementsBeingInteracted, InInteractionType);
-		}
-#endif
 	}
 
 	~FControlRigInteractionScope()
 	{
 		if(ensure(ControlRig.IsValid()))
 		{
-#if WITH_EDITORONLY_DATA
-			if (ControlRig->OnGizmoInteractionEnded().IsBound())
-			{
-				ControlRig->OnGizmoInteractionEnded().Broadcast(ControlRig.Get(), ControlRig->ElementsBeingInteracted);
-			}
-#endif
 			ControlRig->GetHierarchy()->EndInteraction();
 			ControlRig->InteractionType = (uint8)EControlRigInteractionType::None;
 			ControlRig->bInteractionJustBegan = false;

@@ -1206,6 +1206,22 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 
 	if (!AreEditingControlRigDirectly())
 	{
+		if (OnGizmoInteractionStartedDelegate.IsBound())
+		{
+			FMultiControlRigElementSelection Selection;
+			Selection.Rigs = RuntimeControlRigs;
+			for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+			{
+				if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+				{
+					if (AreRigElementSelectedAndMovable(ControlRig))
+					{
+						Selection.KeysPerRig.Add(GetSelectedRigElements(ControlRig));
+					}
+				}
+			}
+			OnGizmoInteractionStartedDelegate.Broadcast(Selection, (EControlRigInteractionType)InteractionType);
+		}
 		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
 			if (UControlRig* ControlRig = RuntimeRigPtr.Get())
@@ -1228,6 +1244,14 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 	else if(UControlRigEditorSettings::Get()->bEnableUndoForPoseInteraction)
 	{
 		UControlRig* ControlRig = RuntimeControlRigs[0].Get();
+		if (OnGizmoInteractionStartedDelegate.IsBound())
+		{
+			FMultiControlRigElementSelection Selection;
+			Selection.Rigs = {ControlRig};
+			Selection.KeysPerRig.Add(GetSelectedRigElements(ControlRig));
+			
+			OnGizmoInteractionStartedDelegate.Broadcast(Selection, (EControlRigInteractionType)InteractionType);
+		}
 		TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
 		FControlRigInteractionScope* InteractionScope = new FControlRigInteractionScope(ControlRig, SelectedRigElements, (EControlRigInteractionType)InteractionType);
 		InteractionScopes.Add(ControlRig,InteractionScope);
@@ -1264,6 +1288,22 @@ bool FControlRigEditMode::HandleEndTransform(FEditorViewportClient* InViewportCl
 		TArray<TWeakObjectPtr<UControlRig>> RigsToTick;
 		RigsToTick.Reserve(InteractionScopes.Num());
 
+		if (OnGizmoInteractionEndedDelegate.IsBound())
+		{
+			FMultiControlRigElementSelection Selection;
+			TArray<UControlRig*> Rigs;
+			InteractionScopes.GetKeys(Rigs);
+			Selection.Rigs.Append(Rigs);
+			for (UControlRig* ControlRig : Rigs)
+			{
+				if (AreRigElementSelectedAndMovable(ControlRig))
+				{
+					Selection.KeysPerRig.Add(GetSelectedRigElements(ControlRig));
+				}
+			}
+			OnGizmoInteractionEndedDelegate.Broadcast(Selection);
+		}
+		
 		for (TPair<UControlRig*, FControlRigInteractionScope*>& RigInteractionScope : InteractionScopes)
 		{
 			if (UControlRig* ControlRig = RigInteractionScope.Key)
@@ -2026,6 +2066,28 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 			// reset the dependency cache as the hierarchy might have changed since the previous frame
 			InteractionDependencies.Reset();
 		}
+
+		// The interaction update event must be broadcasted before setting any control value or executing the rig
+		if (OnGizmoInteractionUpdatedDelegate.IsBound())
+		{
+			FMultiControlRigElementSelection MultiRigSelection;
+			for (TPair<UControlRig*, TArray<TObjectPtr<AControlRigShapeActor>>>& Pairs : ControlRigShapeActors)
+			{
+				MultiRigSelection.Rigs.Add(Pairs.Key);
+				FRigElementKeyCollection& Keys = MultiRigSelection.KeysPerRig.Add_GetRef({});
+				if (AreRigElementsSelected(ValidControlTypeMask(), Pairs.Key))
+				{
+					for (TObjectPtr<AControlRigShapeActor> ShapeActor : Pairs.Value)
+					{
+						if (ShapeActor->IsEnabled() && ShapeActor->IsSelected())
+						{
+							Keys.Add(ShapeActor->GetElementKey());
+						}
+					}
+				}
+			}
+			OnGizmoInteractionUpdatedDelegate.Broadcast(MultiRigSelection, TransformContext);
+		}
 		
 		for (auto& Pairs : ControlRigShapeActors)
 		{
@@ -2075,9 +2137,6 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 							{
 								GEditor->BeginTransaction(LOCTEXT("MoveControlTransaction", "Move Control"));
 							}
-
-							// The interaction update event must be broadcasted before setting any control value or executing the rig
-							ControlRig->OnGizmoInteractionUpdated().Broadcast(ControlRig, ControlRig->ElementsBeingInteracted, TransformContext);
 
 							// cache interaction dependencies + evaluate the rig at least once before manipulating anything
 							if (ControlRig->ElementsBeingInteracted.IsEmpty() && InteractionScopes.Contains(ControlRig))

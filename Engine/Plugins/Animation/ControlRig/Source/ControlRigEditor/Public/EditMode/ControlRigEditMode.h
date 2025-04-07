@@ -129,6 +129,22 @@ private:
 
 };
 
+USTRUCT()
+struct CONTROLRIGEDITOR_API FMultiControlRigElementSelection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TWeakObjectPtr<UControlRig>> Rigs;
+
+	UPROPERTY()
+	TArray<FRigElementKeyCollection> KeysPerRig;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FControlRigEditModeInteractionStartedEvent, FMultiControlRigElementSelection, InteractionKeys, EControlRigInteractionType, InteractionType);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FControlRigEditModeInteractionEndedEvent, FMultiControlRigElementSelection, InteractionKeys);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FControlRigEditModeInteractionUpdatedEvent, FMultiControlRigElementSelection, InteractionKeys, FControlRigInteractionTransformContext, TransformContext);
+
 class CONTROLRIGEDITOR_API FControlRigEditMode : public IPersonaEditMode
 {
 public:
@@ -213,6 +229,15 @@ public:
 
 	/* Control Rig Selected Delegate*/
 	FControlRigSelected& OnControlRigSelected() { return OnControlRigSelectedDelegate; }
+
+	/** Broadcasts a notification when a gizmo manipulation has started */
+	FControlRigEditModeInteractionStartedEvent& OnGizmoInteractionStarted() { return OnGizmoInteractionStartedDelegate; }
+
+	/** Broadcasts a notification when a gizmo manipulation has ended */
+	FControlRigEditModeInteractionEndedEvent& OnGizmoInteractionEnded() { return OnGizmoInteractionEndedDelegate; }
+
+	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
+	FControlRigEditModeInteractionUpdatedEvent& OnGizmoInteractionUpdated() { return OnGizmoInteractionUpdatedDelegate; }
 
 	// callback that gets called when rig element is selected in other view
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
@@ -432,6 +457,15 @@ protected:
 	FSimpleMulticastDelegate OnAnimSystemInitializedDelegate;
 	FControlRigAddedOrRemoved OnControlRigAddedOrRemovedDelegate;
 	FControlRigSelected OnControlRigSelectedDelegate;
+
+	/** Broadcasts a notification when a gizmo manipulation has started */
+	FControlRigEditModeInteractionStartedEvent OnGizmoInteractionStartedDelegate;
+
+	/** Broadcasts a notification when a gizmo manipulation has ended */
+	FControlRigEditModeInteractionEndedEvent OnGizmoInteractionEndedDelegate;
+
+	/** Broadcasts a notification when a gizmo manipulation has been updated (before the update actually takes place) */
+	FControlRigEditModeInteractionUpdatedEvent OnGizmoInteractionUpdatedDelegate;
 
 	/** GetSelectedRigElements, if InControlRig is nullptr get the first one */
 	TArray<FRigElementKey> GetSelectedRigElements() const;
