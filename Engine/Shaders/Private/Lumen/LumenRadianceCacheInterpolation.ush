@@ -42,6 +42,7 @@
 	#define IrradianceProbeResolution  RadianceCacheInterpolation.IrradianceProbeResolution
 	#define OcclusionProbeResolution  RadianceCacheInterpolation.OcclusionProbeResolution
 	#define FinalRadianceAtlasMaxMip  RadianceCacheInterpolation.FinalRadianceAtlasMaxMip
+	#define RadianceCacheOneOverCachedLightingPreExposure RadianceCacheInterpolation.RadianceCacheOneOverCachedLightingPreExposure
 	#define OverrideCacheOcclusionLighting  RadianceCacheInterpolation.OverrideCacheOcclusionLighting
 	#define ShowBlackRadianceCacheLighting  RadianceCacheInterpolation.ShowBlackRadianceCacheLighting
 	#define ProbeWorldOffset  RadianceCacheInterpolation.ProbeWorldOffset
@@ -83,6 +84,7 @@
 	uint OcclusionProbeResolution;
 
 	uint FinalRadianceAtlasMaxMip;
+	float RadianceCacheOneOverCachedLightingPreExposure;
 	uint OverrideCacheOcclusionLighting;
 	uint ShowBlackRadianceCacheLighting;
 
@@ -239,17 +241,20 @@ FRadianceCacheSample SampleRadianceCacheProbe(uint ProbeIndex, float3 WorldSpace
 		float2 ProbeTexelCoord = ProbeUV * RadianceProbeResolution + (1u << FinalRadianceAtlasMaxMip);
 		float2 ProbeAtlasUV = (ProbeAtlasCoord + ProbeTexelCoord) * InvProbeFinalRadianceAtlasResolution;
 
-		float3 UnmappedDebugColor = 0.0f;
+		Sample.Radiance = 0.0f;
 		// Uncomment to show bright green when an unallocated probe is sampled
-		//UnmappedDebugColor = float3(0.0f, 10.0f, 0.0f);
-		Sample.Radiance = ProbeIndex == INVALID_PROBE_INDEX ? UnmappedDebugColor : RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);
+		//Sample.Radiance = float3(0.0f, 10.0f, 0.0f);
+		if (ProbeIndex != INVALID_PROBE_INDEX)
+		{
+			Sample.Radiance = RadianceCacheFinalRadianceAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel) * RadianceCacheOneOverCachedLightingPreExposure;
+		}
 
-#if RADIANCE_CACHE_SKY_VISIBILITY
+		#if RADIANCE_CACHE_SKY_VISIBILITY
 		if (ProbeIndex != INVALID_PROBE_INDEX)
 		{
 			Sample.SkyVisibility = RadianceCacheFinalSkyVisibilityAtlas.SampleLevel(GlobalBilinearClampedSampler, ProbeAtlasUV, MipLevel);	
 		}
-#endif
+		#endif
 	}
 #endif
 

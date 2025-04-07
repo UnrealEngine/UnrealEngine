@@ -633,6 +633,7 @@ class FLumenCardBatchDirectLightingCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(FVector2f, ViewExposure)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
+		SHADER_PARAMETER(float, CachedLightingPreExposure)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FMultiView : SHADER_PERMUTATION_BOOL("HAS_MULTIPLE_VIEWS");
@@ -1108,6 +1109,7 @@ static void RenderDirectLightIntoLumenCardsBatched(
 	PassParameters->RWDirectLightingAtlas = DirectLightingAtlasUAV;
 	PassParameters->RWTileShadowDownsampleFactorAtlas = GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
 	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
+	PassParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
 
 	int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
 	for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)

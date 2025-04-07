@@ -1192,6 +1192,7 @@ private:
 
 	// Used to detect change in data format
 	EPixelFormat CurrentLightingDataFormat = PF_Unknown;
+	float CurrentCachedLightingPreExposure = 0.0f;
 
 	// Virtual surface cache page table
 	FIntPoint PhysicalAtlasSize = FIntPoint(0, 0);

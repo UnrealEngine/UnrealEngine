@@ -15,6 +15,8 @@ Texture2D NormalAtlas;
 Texture2D EmissiveAtlas;
 Texture2D DepthAtlas;
 
+float OneOverCachedLightingPreExposure;
+
 #if ENABLE_VISUALIZE_MODE == 1
 #include "../LumenCardTileShadowDownsampleFactor.ush"
 #include "../../Visualization.ush"
@@ -303,9 +305,9 @@ void SampleLumenCard(
 							TexelWeights /= TexelWeightSum;
 
 							float Opacity = SampleSurfaceCacheAtlas(OpacityAtlas, CardSample.PhysicalAtlasUV, TexelWeights).x;
-							float3 DirectLighting = SampleSurfaceCacheAtlas(DirectLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
-							float3 IndirectLighting = SampleSurfaceCacheAtlas(IndirectLightingAtlas, CardSample.IndirectLightingPhysicalAtlasUV, TexelWeights);
-							float3 FinalLighting = SampleSurfaceCacheAtlas(FinalLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
+							float3 DirectLighting = SampleSurfaceCacheAtlas(DirectLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
+							float3 IndirectLighting = SampleSurfaceCacheAtlas(IndirectLightingAtlas, CardSample.IndirectLightingPhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
+							float3 FinalLighting = SampleSurfaceCacheAtlas(FinalLightingAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 
 							// Debug visualization
 							#if ENABLE_VISUALIZE_MODE == 1
@@ -331,7 +333,7 @@ void SampleLumenCard(
 								}
 								else if (VisualizeMode == VISUALIZE_MODE_EMISSIVE)
 								{
-									float3 Emissive = SampleSurfaceCacheAtlas(EmissiveAtlas, CardSample.PhysicalAtlasUV, TexelWeights);
+									float3 Emissive = SampleSurfaceCacheAtlas(EmissiveAtlas, CardSample.PhysicalAtlasUV, TexelWeights) * OneOverCachedLightingPreExposure;
 									FinalLighting = Emissive;
 								}
 								else if (VisualizeMode == VISUALIZE_MODE_OPACITY)

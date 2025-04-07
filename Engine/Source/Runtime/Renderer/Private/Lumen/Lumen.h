@@ -78,6 +78,7 @@ namespace Lumen
 	bool UseThreadGroupSize32();
 	EPixelFormat GetLightingDataFormat();
 	FVector3f GetLightingQuantizationError();
+	float GetCachedLightingPreExposure();
 
 	// Surface cache
 	bool IsSurfaceCacheFrozen();

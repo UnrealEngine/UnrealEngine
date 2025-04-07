@@ -21,6 +21,7 @@
 
 float MinTraceDistance;
 float MaxTraceDistance;
+float CachedLightingPreExposure;
 
 // Index into temporary compacted atlas of probe traces
 uint2 GetTraceTileAtlasCoord(uint TraceTileIndex, uint2 CoordInTraceTile)
@@ -322,7 +323,7 @@ void TraceRadianceCacheProbeTexel(
 		if (GlobalTraceTileIndex < TempAtlasNumTraceTiles)
 		{
 			uint2 TraceAtlasCoord = GetTraceTileAtlasCoord(GlobalTraceTileIndex, TexelCoord);
-			RWTraceRadianceTexture[TraceAtlasCoord] = Result.Radiance;
+			RWTraceRadianceTexture[TraceAtlasCoord] = Result.Radiance * CachedLightingPreExposure;
 #if RADIANCE_CACHE_SKY_VISIBILITY
 			RWTraceSkyVisibilityTexture[TraceAtlasCoord] = Result.bIsHit ? 0.0f : 1.0f;
 #endif

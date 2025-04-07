@@ -138,6 +138,7 @@ namespace LumenRadianceCache
 		OutParameters.RadianceCacheProbeOcclusionAtlas = nullptr;
 		OutParameters.RadianceCacheDepthAtlas = nullptr;
 		OutParameters.ProbeWorldOffset = nullptr;
+		OutParameters.RadianceCacheOneOverCachedLightingPreExposure = 1.0f / Lumen::GetCachedLightingPreExposure();
 		OutParameters.OverrideCacheOcclusionLighting = GRadianceCacheOverrideCacheOcclusionLighting;
 		OutParameters.ShowBlackRadianceCacheLighting = GRadianceCacheShowBlackRadianceCacheLighting;
 		OutParameters.ProbeAtlasResolutionModuloMask = (1u << FMath::FloorLog2(RadianceCacheInputs.ProbeAtlasResolutionInProbes.X)) - 1;
@@ -1155,10 +1156,13 @@ struct FClipmapGeometry
 
 bool UpdateRadianceCacheState(FRDGBuilder& GraphBuilder, const FViewInfo& View, const LumenRadianceCache::FRadianceCacheInputs& RadianceCacheInputs, FRadianceCacheState& CacheState)
 {
-	bool bResetState = CacheState.ClipmapWorldExtent != RadianceCacheInputs.ClipmapWorldExtent || CacheState.ClipmapDistributionBase != RadianceCacheInputs.ClipmapDistributionBase;
+	bool bResetState = CacheState.ClipmapWorldExtent != RadianceCacheInputs.ClipmapWorldExtent 
+		|| CacheState.ClipmapDistributionBase != RadianceCacheInputs.ClipmapDistributionBase
+		|| CacheState.CachedLightingPreExposure != Lumen::GetCachedLightingPreExposure();
 
 	CacheState.ClipmapWorldExtent = RadianceCacheInputs.ClipmapWorldExtent;
 	CacheState.ClipmapDistributionBase = RadianceCacheInputs.ClipmapDistributionBase;
+	CacheState.CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
 
 	const float ClipmapWorldExtent = RadianceCacheInputs.ClipmapWorldExtent;
 	const int32 ClipmapResolution = RadianceCacheInputs.RadianceProbeClipmapResolution;

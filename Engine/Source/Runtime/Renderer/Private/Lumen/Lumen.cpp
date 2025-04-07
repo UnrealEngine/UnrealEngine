@@ -50,7 +50,17 @@ static TAutoConsoleVariable<int32> CVarLumenThreadGroupSize32(
 static TAutoConsoleVariable<int32> CVarLumenLightingDataFormat(
 	TEXT("r.Lumen.LightingDataFormat"),
 	0,
-	TEXT("Data format for surfaces storing lighting information (e.g. radiance, irradiance). 0=PF_FloatR11G11B10 (default), 1=PF_FloatRGBA (64 bit)."),
+	TEXT("Data format for surfaces storing lighting information (e.g. radiance, irradiance).\n")
+	TEXT("0 - Float_R11G11B10 (fast default)\n")
+	TEXT("1 - Float16_RGBA (slow, but higher precision)\n")
+	TEXT("2 - Float32_RGBA (reference for testing)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenCachedLightingPreExposure(
+	TEXT("r.Lumen.CachedLightingPreExposure"),
+	8.0f,
+	TEXT("Fixed pre-exposure value for cached lighting in EV. Default 8 means [-8;24] EV representable range, which should cover physically based lighting range."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -87,7 +97,18 @@ bool Lumen::UseThreadGroupSize32()
 
 EPixelFormat Lumen::GetLightingDataFormat()
 {
-	return CVarLumenLightingDataFormat.GetValueOnRenderThread() == 0 ? PF_FloatR11G11B10 : PF_FloatRGBA;
+	if (CVarLumenLightingDataFormat.GetValueOnRenderThread() == 2)
+	{
+		return PF_A32B32G32R32F;
+	}
+	else if (CVarLumenLightingDataFormat.GetValueOnRenderThread() == 1)
+	{
+		return PF_FloatRGBA;
+	}
+	else
+	{
+		return PF_FloatR11G11B10;
+	}
 }
 
 extern FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat);
@@ -95,6 +116,11 @@ extern FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat);
 FVector3f Lumen::GetLightingQuantizationError()
 {
 	return ComputePixelFormatQuantizationError(GetLightingDataFormat());
+}
+
+float Lumen::GetCachedLightingPreExposure()
+{
+	return 1.0f / FMath::Exp2(CVarLumenCachedLightingPreExposure.GetValueOnRenderThread());
 }
 
 namespace Lumen

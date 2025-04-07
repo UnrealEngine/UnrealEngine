@@ -256,6 +256,7 @@ public:
 
 	float ClipmapWorldExtent = 0.0f;
 	float ClipmapDistributionBase = 0.0f;
+	float CachedLightingPreExposure = 0.0f;
 
 	/** Clipmaps of probe indexes, used to lookup the probe index for a world space position. */
 	TRefCountPtr<IPooledRenderTarget> RadianceProbeIndirectionTexture;
@@ -379,4 +380,5 @@ public:
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardPassUniformParameters, RENDERER_API)
 	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
+	SHADER_PARAMETER(float, CachedLightingPreExposure)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()

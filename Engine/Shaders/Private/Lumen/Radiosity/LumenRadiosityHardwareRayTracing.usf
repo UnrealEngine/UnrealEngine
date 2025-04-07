@@ -44,6 +44,7 @@ float TanRadiosityRayConeHalfAngle;
 uint MaxTraversalIterations;
 float MinTraceDistanceToSampleSurfaceCache;
 uint MeshSectionVisibilityTest;
+float CachedLightingPreExposure;
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 {	
@@ -138,7 +139,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 			FCardTileData CardTile = GetCardTile(CardTileIndex);
 			FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
 			uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile) * HemisphereProbeResolution + TraceTexelCoord;
-			RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance;
+			RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
 
 			if (ProbeOcclusionStrength > 0)
 			{

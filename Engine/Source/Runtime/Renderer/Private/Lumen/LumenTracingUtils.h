@@ -45,6 +45,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER(float, ReflectionSkylightLeakingAverageAlbedo)
 	SHADER_PARAMETER(float, SkylightLeakingRoughness)
 	SHADER_PARAMETER(float, InvFullSkylightLeakingDistance)
+	SHADER_PARAMETER(float, CachedLightingPreExposure)
+	SHADER_PARAMETER(float, OneOverCachedLightingPreExposure)
 
 	SHADER_PARAMETER(uint32, SampleHeightFog)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)

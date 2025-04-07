@@ -211,7 +211,7 @@ void ProcessPixel(const FPackedNaniteView PackedView, uint ShadingBin, const uin
 
 	ShadedPixel.Target0 = float4(sqrt(DiffuseColor), Opacity);
 	ShadedPixel.Target1 = float4(CardSpaceNormal.xy * 0.5f + 0.5f, 0.0f, /* bValid */ 1.0f);
-	ShadedPixel.Target2 = float4(Emissive, 0.0f);
+	ShadedPixel.Target2 = float4(Emissive * LumenCardPass.CachedLightingPreExposure, 0.0f);
 
 	ExportPixel(PixelPos, ShadedPixel);
 }

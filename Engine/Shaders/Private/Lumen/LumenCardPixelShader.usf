@@ -176,5 +176,5 @@ void Main(
 
 	OutTarget0 = float4(sqrt(DiffuseColor), Opacity);
 	OutTarget1 = float4(CardSpaceNormal.xy * 0.5f + 0.5f, 0.0f, /*bValid*/ 1.0f);
-	OutTarget2 = float4(Emissive, 0.0f);
+	OutTarget2 = float4(Emissive * LumenCardPass.CachedLightingPreExposure, 0.0f);
 }

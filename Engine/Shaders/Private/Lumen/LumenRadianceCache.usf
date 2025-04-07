@@ -694,6 +694,7 @@ void SortProbeTraceTilesCS(
 float StepFactor;
 float MinSampleRadius;
 float MaxMeshSDFTraceDistance;
+float CachedLightingPreExposure;
 
 FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput)
 {
@@ -793,7 +794,7 @@ void TraceFromProbesCS(
 				TraceResult.Lighting = TraceTileLevel == 0 ? float3(0, 1, 0) : (TraceTileLevel == 1 ? float3(1, 0, 0) : float3(1, 0, 1));
 			#endif
 
-			SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x] = TraceResult.Lighting;
+			SharedTraceRadiance[GroupThreadId.y][GroupThreadId.x] = TraceResult.Lighting * CachedLightingPreExposure;
 #if RADIANCE_CACHE_SKY_VISIBILITY
 			SharedTraceSkyVisibility[GroupThreadId.y][GroupThreadId.x] = TraceResult.Transparency;
 #endif

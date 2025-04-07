@@ -67,6 +67,7 @@ float MinTraceDistance;
 float MaxTraceDistance;
 float MaxMeshSDFTraceDistance;
 float MaxRayIntensity;
+float CachedLightingPreExposure;
 
 #if THREADGROUP_SIZE_32
 	#define RADIOSITY_TRACE_THREADGROUP_SIZE 32
@@ -150,7 +151,7 @@ void LumenRadiosityDistanceFieldTracingCS(
 		FCardTileData CardTile = GetCardTile(CardTileIndex);
 		FLumenCardPageData CardPage = GetLumenCardPageData(CardTile.CardPageIndex);
 		uint2 RadiosityProbeTracingAtlasCoord = GetRadiosityProbeAtlasCoord(CardPage, CardTile, CoordInCardTile) * HemisphereProbeResolution + TraceTexelCoord;
-		RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance;
+		RWTraceRadianceAtlas[RadiosityProbeTracingAtlasCoord] = Radiance * CachedLightingPreExposure;
 
 		if (ProbeOcclusionStrength > 0)
 		{

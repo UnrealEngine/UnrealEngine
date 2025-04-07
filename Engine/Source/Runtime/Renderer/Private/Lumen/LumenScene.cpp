@@ -1290,7 +1290,8 @@ bool FLumenSceneData::UpdateAtlasSize()
 
 	if (PhysicalAtlasSize != GetDesiredPhysicalAtlasSize(SurfaceCacheResolution)
 		|| PhysicalAtlasCompression != NewCompression
-		|| CurrentLightingDataFormat != Lumen::GetLightingDataFormat())
+		|| CurrentLightingDataFormat != Lumen::GetLightingDataFormat()
+		|| CurrentCachedLightingPreExposure != Lumen::GetCachedLightingPreExposure())
 	{
 		RemoveAllMeshCards();
 
@@ -1298,6 +1299,7 @@ bool FLumenSceneData::UpdateAtlasSize()
 		SurfaceCacheAllocator.Init(GetDesiredPhysicalAtlasSizeInPages(SurfaceCacheResolution));
 		PhysicalAtlasCompression = NewCompression;
 		CurrentLightingDataFormat = Lumen::GetLightingDataFormat();
+		CurrentCachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
 
 		return true;
 	}
