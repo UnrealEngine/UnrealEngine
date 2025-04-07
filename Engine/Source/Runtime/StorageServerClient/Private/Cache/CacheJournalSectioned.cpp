@@ -30,7 +30,16 @@ namespace StorageServer
 	{
 		JournalFileHandle.Reset(IPlatformFile::GetPlatformPhysical().OpenWrite(*JournalFilePath, true, true));
 
-		LoadCacheJournal();
+		// If loading the journal failed, invalidate all of the data
+		if (!LoadCacheJournal())
+		{
+			InvalidateAll();
+		}
+		else
+		{
+			// If the journal loaded, there still might be entries without corresponding cache chunk infos. Validate them
+			ValidateJournal();
+		}
 	}
 
 	void FCacheJournalSectioned::Flush(bool bImmediate)
@@ -376,6 +385,31 @@ namespace StorageServer
 		UE_LOG(LogCacheJournal, Display, TEXT("Cache journal loaded. Imported %d chunk pages with %d entries and %d chunk info pages with %d info entries."), ChunkPages.Num(), ChunkEntryCount, ChunkInfoPages.Num(), ChunkInfoEntryCount);
 
 		return true;
+	}
+
+	void FCacheJournalSectioned::ValidateJournal()
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FCacheJournalSectioned::ValidateJournal);
+
+		UE::TScopeLock _(CriticalSection);
+
+		TArray<FIoChunkId> InvalidChunkIds;
+		auto ValidateEntryInfo = [&InvalidChunkIds, this](const FIoChunkId& ChunkId, const FCacheEntry& CacheEntry)
+			{
+				FCacheChunkInfo ChunkInfo;
+				if (!TryGetChunkInfo(ChunkId, ChunkInfo))
+				{
+					InvalidChunkIds.Add(ChunkId);
+				}
+			};
+
+		IterateCacheEntries(ValidateEntryInfo);
+		for (const FIoChunkId& ChunkId : InvalidChunkIds)
+		{
+			Invalidate(ChunkId);
+		}
+
+		UE_LOG(LogCacheJournal, Warning, TEXT("There were %d invalid zen cache journal entries. All have been invalidated."), InvalidChunkIds.Num());
 	}
 
 	FJournalChunkInfoPage* FCacheJournalSectioned::FindOrAddChunkInfoPage(const FIoChunkId& ChunkId)

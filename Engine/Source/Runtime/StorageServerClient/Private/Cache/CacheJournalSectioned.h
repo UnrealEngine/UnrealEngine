@@ -231,6 +231,7 @@ namespace StorageServer
 
 	private:
 		bool LoadCacheJournal();
+		void ValidateJournal();
 
 		FJournalChunkInfoPage* FindOrAddChunkInfoPage(const FIoChunkId& ChunkId);
 		FJournalChunkPage* FindOrAddChunkPage(const FIoChunkId& ChunkId);
