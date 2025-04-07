@@ -70,6 +70,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Face Editing|Manipulators")
 	TSoftObjectPtr<class UStaticMesh> SculptManipulatorMesh;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Face Editing|Manipulators")
+	TSoftObjectPtr<class UStaticMesh> MoveManipulatorMesh;
+
 	// Where MetaHuman Character presets are going to be searched
 	UPROPERTY(Config, EditAnywhere, Category = "Presets", DisplayName = "Presets Directories", meta = (ContentDir))
 	TArray<FDirectoryPath> PresetsDirectories;

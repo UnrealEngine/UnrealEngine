@@ -10,6 +10,7 @@
 UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 {
 	SculptManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_SculptTool_Gizmo.SM_SculptTool_Gizmo'"));
+	MoveManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_MoveTool_Gizmo.SM_MoveTool_Gizmo'"));
 
 	// Set the initial value of MigratePackagePath to be same as the one defined for cinematic characters in the SDK settings
 	const UMetaHumanSDKSettings* MetaHumanSDKSettings = GetDefault<UMetaHumanSDKSettings>();

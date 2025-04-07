@@ -282,17 +282,45 @@ const FText UMetaHumanCharacterEditorFaceMoveTool::GetCommandChangeIntermediateD
 
 UStaticMesh* UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorMesh() const
 {
-	return LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Sphere.Sphere'"));
+	UStaticMesh* MoveManipulatorMesh = nullptr;
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings->MoveManipulatorMesh.IsNull())
+	{
+		MoveManipulatorMesh = Settings->MoveManipulatorMesh.LoadSynchronous();
+	}
+	else
+	{
+		// Fallback to a simple sphere
+		MoveManipulatorMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Sphere.Sphere'"));
+	}
+
+	check(MoveManipulatorMesh);
+	return MoveManipulatorMesh;
 }
 
 UMaterialInterface* UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorMaterial() const
 {
-	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/M_MoveTool_Gizmo.M_MoveTool_Gizmo'"));
+	UMaterialInterface* MoveManipulatorMaterial = nullptr;
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings->MoveManipulatorMesh.IsNull())
+	{
+		MoveManipulatorMaterial = Settings->MoveManipulatorMesh->GetMaterial(0);
+	}
+	else
+	{
+		// Fallback to a simple material
+		MoveManipulatorMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/M_MoveTool_Gizmo.M_MoveTool_Gizmo'"));
+	}
+
+	check(MoveManipulatorMaterial);
+	return MoveManipulatorMaterial;
 }
 
 float UMetaHumanCharacterEditorFaceMoveTool::GetManipulatorScale() const
 {
-	const float GizmoScale = 0.008f;
+	const float GizmoScale = 0.0035f;
 	return GizmoScale;
 }
 
