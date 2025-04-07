@@ -1347,45 +1347,62 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 		// Try fetch and deserialize the container header if the container is used for installing content.
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
 		{
-			if (Container->HostGroup.IsEmpty())
+			const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId);
+			const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId);
+
+			if (ChunkInfo.IsValid())
 			{
-				return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("No valid endpoint(s)");
-			}
+				const FOnDemandTocContainerEntry* ContainerEntry = Args.Toc->Containers.FindByPredicate(
+						[&Container](const FOnDemandTocContainerEntry& E) { return E.ContainerId == Container->ContainerId; });
+				UE_CLOG(ContainerEntry == nullptr, LogIoStoreOnDemand, Error, TEXT("Failed to find TOC container entry for container '%s'"), *Container->Name);
 
-			const FIoChunkId ChunkId = CreateContainerHeaderChunkId(Container->ContainerId);
-			if (const FOnDemandChunkInfo ChunkInfo = FOnDemandChunkInfo::Find(Container, ChunkId); ChunkInfo.IsValid())
-			{
-				UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Fetching container header, ContainerName='%s', ChunkId='%s'"),
-					*Container->Name, *LexToString(ChunkId));
-
-				const uint32 RetryCount = 2;
-				TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(
-					Private::GetChunkUrl(Args.HostGroup.PrimaryHost(), *Container, ChunkInfo.ChunkEntry(), ChunkUrlBuilder).ToView(),
-					FMultiEndpointHttpClientConfig{.MaxRetryCount = RetryCount}
-					);
-
-				if (Response.IsOk() == false)
+				if (ContainerEntry != nullptr)
 				{
-					return Response.Status();
+					FIoBuffer HeaderBuffer;
+					if (ContainerEntry->Header.IsEmpty() == false)
+					{
+						HeaderBuffer = FIoBuffer(FIoBuffer::Wrap, ContainerEntry->Header.GetData(), ContainerEntry->Header.Num());
+					}
+					else
+					{
+						if (Container->HostGroup.IsEmpty())
+						{
+							return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("No valid endpoint(s)");
+						}
+
+						UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Fetching container header, ContainerName='%s', ChunkId='%s'"),
+								*Container->Name, *LexToString(ChunkId));
+
+						const uint32 RetryCount = 2;
+						TIoStatusOr<FMultiEndpointHttpClientResponse> Response = FMultiEndpointHttpClient::Get(
+								Private::GetChunkUrl(Args.HostGroup.PrimaryHost(), *Container, ChunkInfo.ChunkEntry(), ChunkUrlBuilder).ToView(),
+								FMultiEndpointHttpClientConfig{.MaxRetryCount = RetryCount});
+
+						if (Response.IsOk() == false)
+						{
+							return Response.Status();
+						}
+						HeaderBuffer = Response.ConsumeValueOrDie().Body;
+					}
+
+					if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
+					{
+						HeaderBuffer.EnsureOwned();
+						RequestedContainerHeaders.Add(Container->UniqueName(), HeaderBuffer);
+						continue;
+					}
+
+					TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
+							ChunkInfo,
+							HeaderBuffer.GetView(),
+							EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
+
+					if (Header.IsOk() == false)
+					{
+						return Header.Status();
+					}
+					Container->Header = Header.ConsumeValueOrDie();
 				}
-
-				if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
-				{
-					RequestedContainerHeaders.Add(Container->UniqueName(), Response.ConsumeValueOrDie().Body);
-					continue;
-				}
-
-				TIoStatusOr<FSharedContainerHeader> Header = Private::DeserializeContainerHeader(
-					ChunkInfo,
-					Response.ConsumeValueOrDie().Body.GetView(),
-					EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences));
-
-				if (Header.IsOk() == false)
-				{
-					return Header.Status();
-				}
-
-				Container->Header = Header.ConsumeValueOrDie();
 			}
 		}
 
@@ -2170,7 +2187,7 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	PackageStoreBackend->NeedsUpdate();
 }
 
-void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices)
+void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bContainersWithPackagesOnly)
 {
 	UE::TUniqueLock Lock(ContainerMutex);
 	for (FSharedOnDemandContainer& Container : Containers)
@@ -2185,8 +2202,10 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 			continue;
 		}
 
-		// Header should be available if decrypted
-		check(Container->Header);
+		if (bContainersWithPackagesOnly && Container->Header.IsValid() == false)
+		{
+			continue;
+		}
 
 		TBitArray<> Indices = Container->GetReferencedChunkEntries();
 		if (Indices.IsEmpty() == false)

@@ -203,7 +203,8 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables()
 
 	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
 	{
-		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices);
+		const bool bContainersWithPackagesOnly = true;
+		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bContainersWithPackagesOnly);
 
 		for (const FSharedOnDemandContainer& C : AllContainers)
 		{
