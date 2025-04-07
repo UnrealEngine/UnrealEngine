@@ -535,7 +535,7 @@ bool UTexture::Modify(bool bAlwaysMarkDirty)
 	if (!IsAsyncCacheComplete())
 	{
 		// try to throw away the data since we're going to invalidate it anyway
-		FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
+		//FAssetCompilingManager::Get().MarkCompilationAsCanceled({ this });
 	}
 
 	// Before applying any modification to the texture
