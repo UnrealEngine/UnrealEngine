@@ -101,7 +101,7 @@ bool FOpenGLDynamicRHI::RHIEGLSupportsNoErrorContext() const
 void FOpenGLDynamicRHI::RHIInitEGLInstanceGLES2()
 {
 	AndroidEGL::GetInstance()->Init(AndroidEGL::AV_OpenGLES, 2, 0);
-	AndroidEGL::GetInstance()->InitRenderSurface(false, false);
+	AndroidEGL::GetInstance()->InitRenderSurface(false, false, TOptional<FAndroidWindow::FNativeAccessor>());
 }
 
 void FOpenGLDynamicRHI::RHIInitEGLBackBuffer()

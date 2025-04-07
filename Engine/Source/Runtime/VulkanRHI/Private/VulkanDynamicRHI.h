@@ -286,9 +286,6 @@ public:
 		return InstanceLayers;
 	}
 
-	static void DestroySwapChain();
-	static void RecreateSwapChain(void* NewNativeWindow);
-
 	VkInstance GetInstance() const
 	{
 		return Instance;

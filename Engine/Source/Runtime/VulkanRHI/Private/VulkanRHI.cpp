@@ -2093,63 +2093,6 @@ void FVulkanDynamicRHI::TrimLRU()
 }
 #endif
 
-void FVulkanDynamicRHI::DestroySwapChain()
-{
-	if (IsInGameThread())
-	{
-		FlushRenderingCommands();
-	}
-
-	TArray<FVulkanViewport*> Viewports = GVulkanRHI->Viewports;
-	ENQUEUE_RENDER_COMMAND(VulkanDestroySwapChain)(
-		[Viewports](FRHICommandListImmediate& RHICmdList)
-	{
-		UE_LOG(LogVulkanRHI, Log, TEXT("Destroy swapchain ... "));
-
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-		for (FVulkanViewport* Viewport : Viewports)
-		{
-			Viewport->DestroySwapchain(nullptr);
-		}
-	});
-
-	if (IsInGameThread())
-	{
-		FlushRenderingCommands();
-	}
-}
-
-void FVulkanDynamicRHI::RecreateSwapChain(void* NewNativeWindow)
-{
-	if (NewNativeWindow)
-	{
-		if (IsInGameThread())
-		{
-			FlushRenderingCommands();
-		}
-
-		TArray<FVulkanViewport*> Viewports = GVulkanRHI->Viewports;
-		ENQUEUE_RENDER_COMMAND(VulkanRecreateSwapChain)(
-			[Viewports, NewNativeWindow](FRHICommandListImmediate& RHICmdList)
-		{
-			UE_LOG(LogVulkanRHI, Log, TEXT("Recreate swapchain ... "));
-			
-			for (FVulkanViewport* Viewport : Viewports)
-			{
-				Viewport->RecreateSwapchainFromRT(RHICmdList, Viewport->PixelFormat, NewNativeWindow);
-			}
-
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-		});
-
-		if (IsInGameThread())
-		{
-			FlushRenderingCommands();
-		}
-	}
-}
-
 void FVulkanDynamicRHI::VulkanSetImageLayout(VkCommandBuffer CmdBuffer, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanPipelineBarrier Barrier;

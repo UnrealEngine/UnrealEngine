@@ -12,6 +12,7 @@
 #include "Android/AndroidPlatformMisc.h"
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
+#include "Android/AndroidPlatformMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "../VulkanExtensions.h"
@@ -20,6 +21,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Android/AndroidDynamicRHI.h"
 #include "PSOMetrics.h"
+#include "../VulkanContext.h"
 
 #if USE_ANDROID_VULKAN_SWAPPY
 #undef VK_NO_PROTOTYPES
@@ -416,15 +418,14 @@ bool FVulkanAndroidPlatform::SupportsBCTextureFormats()
 	return (CVarVulkanSupportsBCTextureFormats.GetValueOnAnyThread() == 1);
 }
 
-void FVulkanAndroidPlatform::CreateSurface(void* WindowHandle, VkInstance Instance, VkSurfaceKHR* OutSurface)
+void FVulkanAndroidPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface)
 {
-	// don't use cached window handle coming from VulkanViewport, as it could be gone by now
-	WindowHandle = GetHardwareWindowHandle();
+	ANativeWindow* Handle = FAndroidMisc::UseNewWindowBehavior() ? WindowContext.GetANativeWindow() : (ANativeWindow*)GetHardwareWindowHandle();
+	check(Handle);
 
 	VkAndroidSurfaceCreateInfoKHR SurfaceCreateInfo;
 	ZeroVulkanStruct(SurfaceCreateInfo, VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR);
-	SurfaceCreateInfo.window = (ANativeWindow*)WindowHandle;
-
+	SurfaceCreateInfo.window = Handle;
 	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateAndroidSurfaceKHR(Instance, &SurfaceCreateInfo, VULKAN_CPU_ALLOCATOR, OutSurface));
 }
 
@@ -634,18 +635,206 @@ bool FVulkanAndroidPlatform::SupportsDynamicResolution()
 #endif
 }
 
+extern bool IsInAndroidEventThread();
+
+namespace AndroidVulkan
+{
+	static void OnLostWindow(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)
+	{
+		check(IsInAndroidEventThread());
+		check(FAndroidMisc::UseNewWindowBehavior());
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Event thread"));
+		FVulkanPlatformWindowContext WindowContext(MoveTemp(WindowContainer));
+		FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
+
+		ENQUEUE_RENDER_COMMAND(OnAndroidLostWindow)([OnComplete, &WindowContext](FRHICommandListImmediate& RHICmdList) mutable
+		{
+				UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RT"));
+				RHICmdList.EnqueueLambda([&WindowContext](FRHICommandListImmediate& ExecutingCmdList) mutable
+					{
+						check(IsInRHIThread() || IsRunningRHIInSeparateThread());
+						UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RHI"));
+
+						// cannot just throw out this command buffer (needs to be submitted or other checks fail)
+						FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+						Context.FlushCommands(EVulkanFlushFlags::WaitForSubmission);
+
+						bool bFound = false;
+						TArray<FVulkanViewport*> Viewports = GVulkanRHI->GetViewports();
+						for (FVulkanViewport* Viewport : Viewports)
+						{
+							if (Viewport->GetWindowHandle() == WindowContext.GetWindowHandle())
+							{
+								UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Destroying viewport swapchain (window %p -> null)"), WindowContext.GetANativeWindow() );
+								Viewport->DestroySwapchain(nullptr);
+								UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: Destroying viewport swapchain done."));
+								bFound = true;
+								break;
+							}
+						}
+						check(bFound);
+						UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: RHI done"));
+					});
+
+				// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
+				RHICmdList.RHIThreadFence(true);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+
+				UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow:RT done"));
+				OnComplete->DispatchSubsequents();
+			});
+
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: wait RT"));
+		OnComplete->Wait();
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnLostWindow: done"));
+	}
+
+	static void OnFoundWindow(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)
+	{
+		check(IsInAndroidEventThread());
+		check(FAndroidMisc::UseNewWindowBehavior());
+
+		FVulkanPlatformWindowContext WindowContext(MoveTemp(WindowContainer));
+
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow:"));
+		FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
+		ENQUEUE_RENDER_COMMAND(OnAndroidFoundWindow)([OnComplete, &WindowContext](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RT"));
+				RHICmdList.EnqueueLambda([&WindowContext](FRHICommandListImmediate& ExecutingCmdList) mutable
+					{
+						check(IsInRHIThread() || IsRunningRHIInSeparateThread());
+						UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI"));
+
+						FVulkanDevice* Device = FVulkanDynamicRHI::Get().GetDevice();
+
+						// cannot just throw out this command buffer (needs to be submitted or other checks fail)
+						FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+						Context.FlushCommands(EVulkanFlushFlags::WaitForSubmission);
+
+						bool bFound = false;
+						TArray<FVulkanViewport*> Viewports = GVulkanRHI->GetViewports();
+						for (FVulkanViewport* Viewport : Viewports)
+						{
+							if (Viewport->GetWindowHandle() == WindowContext.GetWindowHandle())
+							{
+								UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI RecreateSwapchain (window %p)"), WindowContext.GetANativeWindow());
+								Viewport->RecreateSwapchain(Context, WindowContext);
+								UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI RecreateSwapchain done (window %p)"), WindowContext.GetANativeWindow());
+								bFound = true;
+								break;
+							}
+						}
+						check(bFound);
+						UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RHI done"));
+					});
+				// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
+				RHICmdList.RHIThreadFence(true);
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
+				UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: RT done"));
+				OnComplete->DispatchSubsequents();
+			});
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: wait RT"));
+		OnComplete->Wait();
+		UE_LOG(LogVulkanRHI, Log, TEXT("OnFoundWindow: done"));
+	}
+}
+
+
+// Old window behavior window recreate function.
+// Moved to platform specific code from VulkanRHI.cpp.
+void FVulkanAndroidPlatform::RecreateSwapChain(void* NewNativeWindow)
+{
+	check(!FAndroidMisc::UseNewWindowBehavior());
+
+	if (NewNativeWindow)
+	{
+		if (IsInGameThread())
+		{
+			FlushRenderingCommands();
+		}
+
+		TArray<FVulkanViewport*> Viewports = FVulkanDynamicRHI::Get().GetViewports();
+		ENQUEUE_RENDER_COMMAND(VulkanRecreateSwapChain)(
+			[Viewports = MoveTemp(Viewports), NewNativeWindow](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			UE_LOG(LogVulkanRHI, Log, TEXT("Recreate swapchain ... "));
+			RHICmdList.EnqueueLambda(TEXT("RecreateSwapchain"), [Viewports = MoveTemp(Viewports), NewNativeWindow](FRHICommandListImmediate& ExecutingCmdList)
+			{
+				for (FVulkanViewport* Viewport : Viewports)
+				{
+					FVulkanPlatformWindowContext WindowContext(NewNativeWindow);
+					Viewport->RecreateSwapchain(FVulkanCommandListContext::Get(ExecutingCmdList), WindowContext);
+				}
+			});
+
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		});
+
+		if (IsInGameThread())
+		{
+			FlushRenderingCommands();
+		}
+	}
+}
+
+// Old window behavior window destroy function.
+// Moved to platform specific code from VulkanRHI.cpp.
+void FVulkanAndroidPlatform::DestroySwapChain()
+{
+	check(!FAndroidMisc::UseNewWindowBehavior());
+
+	if (IsInGameThread())
+	{
+		FlushRenderingCommands();
+	}
+
+	TArray<FVulkanViewport*> Viewports = FVulkanDynamicRHI::Get().GetViewports();
+	ENQUEUE_RENDER_COMMAND(VulkanDestroySwapChain)(
+		[Viewports = MoveTemp(Viewports)](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			UE_LOG(LogVulkanRHI, Log, TEXT("Destroy swapchain ... "));
+
+			RHICmdList.EnqueueLambda(TEXT("FVulkanDynamicRHI::DestroySwapChain"), [Viewports = MoveTemp(Viewports)](FRHICommandListBase& ExecutingCmdList)
+				{
+					for (FVulkanViewport* Viewport : Viewports)
+					{
+						Viewport->DestroySwapchain(nullptr);
+					}
+				});
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		});
+
+	if (IsInGameThread())
+	{
+		FlushRenderingCommands();
+	}
+}
+
+
 void FVulkanAndroidPlatform::OverridePlatformHandlers(bool bInit)
 {
 	if (bInit)
 	{
-		FPlatformMisc::SetOnReInitWindowCallback(FVulkanDynamicRHI::RecreateSwapChain);
-		FPlatformMisc::SetOnReleaseWindowCallback(FVulkanDynamicRHI::DestroySwapChain);
+		if (FAndroidMisc::UseNewWindowBehavior())
+		{
+			UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(AndroidVulkan::OnLostWindow);
+			UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(AndroidVulkan::OnFoundWindow);
+		}
+		else
+		{
+			FPlatformMisc::SetOnReInitWindowCallback(FVulkanAndroidPlatform::RecreateSwapChain);
+			FPlatformMisc::SetOnReleaseWindowCallback(FVulkanAndroidPlatform::DestroySwapChain);
+		}
 		FPlatformMisc::SetOnPauseCallback(FVulkanDynamicRHI::SavePipelineCache);
 	}
 	else
 	{
 		FPlatformMisc::SetOnReInitWindowCallback(nullptr);
 		FPlatformMisc::SetOnReleaseWindowCallback(nullptr);
+		UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(nullptr);
+		UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(nullptr);
+
 		FPlatformMisc::SetOnPauseCallback(nullptr);
 	}
 }
@@ -727,7 +916,7 @@ VkResult FVulkanAndroidPlatform::Present(VkQueue Queue, VkPresentInfoKHR& Presen
 	}
 }
 
-VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(void* WindowHandle, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain)
+VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext& WindowContext, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain)
 {
 	VkResult Result = VulkanRHI::vkCreateSwapchainKHR(Device, CreateInfo, Allocator, Swapchain);
 
@@ -739,13 +928,12 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(void* WindowHandle, VkPhysic
 			JNIEnv* Env = FAndroidApplication::GetJavaEnv();
 			if (ensure(Env))
 			{
-				// don't use cached window handle coming from VulkanViewport, as it could be gone by now
-				WindowHandle = GetHardwareWindowHandle();
+				ANativeWindow* WindowHandle = FAndroidMisc::UseNewWindowBehavior() ? WindowContext.GetANativeWindow() : (ANativeWindow*)GetHardwareWindowHandle();
 				check(WindowHandle);
 								
 				uint64_t RefreshDuration; // in nanoseconds
 				SwappyVk_initAndGetRefreshCycleDuration(Env, FJavaWrapper::GameActivityThis, PhysicalDevice, Device, *Swapchain, &RefreshDuration);
-				SwappyVk_setWindow(Device, *Swapchain, (ANativeWindow*)WindowHandle);	
+				SwappyVk_setWindow(Device, *Swapchain, WindowHandle);	
 				SwappyVk_setAutoSwapInterval(false);
 				AndroidVulkan::SetSwappyPostWaitCallback();
 				UE_LOG(LogVulkanRHI, Log, TEXT("SwappyVk_initAndGetRefreshCycleDuration: %ull"), RefreshDuration);

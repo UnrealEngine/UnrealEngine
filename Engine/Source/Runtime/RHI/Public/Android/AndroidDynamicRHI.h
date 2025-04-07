@@ -2,11 +2,21 @@
 #pragma once
 
 #include "RHI.h"
+#include "Android/AndroidWindow.h"
 
 namespace UE
 {
 	namespace FAndroidPlatformDynamicRHI
 	{
+		typedef TUniqueFunction<void(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)> FRHIReInitWindowCallbackType;
+		FRHIReInitWindowCallbackType& GetRHIOnReInitWindowCallback();
+		void SetRHIOnReInitWindowCallback(FRHIReInitWindowCallbackType&& InRHIOnReInitWindowCallback);
+
+		typedef TUniqueFunction<void(TOptional<FAndroidWindow::FNativeAccessor> WindowContainer)> FRHIReleaseWindowCallbackType;
+		FRHIReleaseWindowCallbackType& GetRHIOnReleaseWindowCallback();
+		void SetRHIOnReleaseWindowCallback(FRHIReleaseWindowCallbackType&& InOnReleaseWindowCallback);
+
+
 		// Helper class to convert FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType to the uint64 required by android's external PSO service.
 		class FPSOServicePriInfo
 		{

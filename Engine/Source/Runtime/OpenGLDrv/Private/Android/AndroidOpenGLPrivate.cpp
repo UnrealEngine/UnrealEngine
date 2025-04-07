@@ -26,7 +26,8 @@ FAndroidGPUInfo::FAndroidGPUInfo()
 	// Do not create a window surface if the app is for Oculus Mobile (use small buffer)
 	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FAndroidGPUInfo"));
-	EGL->InitRenderSurface(false, bCreateSurface);
+
+	EGL->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());
 	EGL->SetCurrentRenderingContext();
 
 	// get extensions

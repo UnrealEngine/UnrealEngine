@@ -55,6 +55,7 @@
 #include "Misc/OutputDevice.h"
 #include "Logging/LogMacros.h"
 #include "Misc/OutputDeviceError.h"
+#include "Experimental/Async/ConditionVariable.h"
 
 #include "VulkanCommon.h"
 #include "IVulkanDynamicRHI.h"
@@ -2383,8 +2384,19 @@ bool FAndroidMisc::IsExternalMemoryAndroidHardwareBufferExtensionLoaded()
 	return false;
 }
 
+static FCriticalSection ConfigRuleVarsCS;
+static UE::FConditionVariable AvailableConfigRuleVarsCV;
+static std::atomic_bool bConfigRulesReady = false;
+
 const TMap<FString, FString>& FAndroidMisc::GetConfigRuleVars()
 {
+	while(!bConfigRulesReady)
+	{
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("thread waiting for configrules to be set"));
+		AvailableConfigRuleVarsCV.Wait(ConfigRuleVarsCS);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("done thread waiting for configrules to be set"));
+	}
+	// ConfigRuleVars are read-only from here on.
 	return ConfigRulesVariables;
 }
 
@@ -2409,6 +2421,8 @@ bool FAndroidMisc::AllowThreadHeartBeat()
 
 JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetConfigRulesVariables(JNIEnv* jenv, jobject thiz, jobjectArray KeyValuePairs)
 {
+	FScopeLock ConfigRuleVarsLock(&ConfigRuleVarsCS);
+
 	int32 Count = jenv->GetArrayLength(KeyValuePairs);
 	int32 Index = 0;
 	while (Index < Count)
@@ -2418,6 +2432,9 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetConfigRulesVaria
 		
 		FAndroidMisc::ConfigRulesVariables.Add(javaKey, javaValue);
 	}
+
+	bConfigRulesReady = true;
+	AvailableConfigRuleVarsCV.NotifyAll();
 }
 
 extern bool AndroidThunkCpp_HasMetaDataKey(const FString& Key);
@@ -2431,6 +2448,12 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetAndroidStartupSt
 	{
 		bDetectedDebugger = true;
 	}
+}
+
+bool FAndroidMisc::UseNewWindowBehavior()
+{
+	static const FString* EnableNewBackgroundBehavior = FAndroidMisc::GetConfigRulesVariable(TEXT("EnableNewBackgroundBehavior"));
+	return EnableNewBackgroundBehavior && EnableNewBackgroundBehavior->ToLower() == TEXT("true");
 }
 
 #if !UE_BUILD_SHIPPING

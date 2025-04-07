@@ -76,6 +76,7 @@ extern bool AndroidThunkCpp_IsOculusMobileApplication();
 #define GL_DEBUG_TOOL_EXT	0x6789
 static bool bRunningUnderRenderDoc = false;
 
+extern bool IsInAndroidEventThread();
 
 #if UE_BUILD_SHIPPING
 #define CHECK_JNI_EXCEPTIONS(env)  env->ExceptionClear();
@@ -173,7 +174,8 @@ void FPlatformOpenGLDevice::Init()
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FPlatformOpenGLDevice:Init"));
 	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-	AndroidEGL::GetInstance()->InitRenderSurface(false, bCreateSurface);
+	// With the new window system we may not have a window yet, the surface will be initially off screen.
+	AndroidEGL::GetInstance()->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());
 
 	LoadEXT();
 	PlatformRenderingContextSetup(this);
@@ -216,6 +218,65 @@ void FPlatformOpenGLDevice::Init()
 		GRHISupportsGPUTimestampBubblesRemoval = true;
 	}
 #endif
+
+	// register the new window behavior life cycle callbacks.
+	if (FPlatformMisc::UseNewWindowBehavior())
+	{
+		UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(
+			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer) 
+			{
+				check(IsInAndroidEventThread());
+				UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback event thread"));
+				FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
+
+				ENQUEUE_RENDER_COMMAND(OnAndroidLostWindow)([&WindowContainer, OnComplete](FRHICommandListImmediate& RHICmdList) mutable
+					{
+						UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback: RT"));
+						RHICmdList.EnqueueLambda([&WindowContainer, OnComplete](FRHICommandListImmediate& ExecutingCmdList) mutable
+							{
+								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, set egl surface to offscreen (window %p)"), WindowContainer->GetANativeWindow());
+								AndroidEGL::GetInstance()->UnBindRender();
+								AndroidEGL::GetInstance()->InitRenderSurface(true, false, WindowContainer);
+								AndroidEGL::GetInstance()->SetCurrentRenderingContext();
+								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, swap surface done."));
+							});
+						RHICmdList.RHIThreadFence(true);
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+						OnComplete->DispatchSubsequents();
+						UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback: RT done"));
+					});
+				UE_LOG(LogRHI, Log, TEXT("OnLostWindow: waiting for RT"));
+				OnComplete->Wait();
+				UE_LOG(LogRHI, Log, TEXT("OnLostWindow: done"));
+			});
+
+		UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(
+			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
+			{
+				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback event thread"));
+				FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
+
+				ENQUEUE_RENDER_COMMAND(OnAndroidFoundWindow)([&WindowContainer, OnComplete](FRHICommandListImmediate& RHICmdList) mutable
+					{
+						UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: RT"));
+						RHICmdList.EnqueueLambda([&WindowContainer](FRHICommandListImmediate& ExecutingCmdList) mutable
+							{
+								// TODO: we should be searching for the affected viewport here.
+								UE_LOG(LogRHI, Log, TEXT("GLES OnReInitWindowCallback: RHI, set egl surface to %p"), WindowContainer->GetANativeWindow());
+								AndroidEGL::GetInstance()->SetRenderContextWindowSurface(WindowContainer);
+								// gles can swap out the display surface immediately.
+								UE_LOG(LogRHI, Log, TEXT("SWP: GLES OnReInitWindowCallback: RHI, done"));
+							});
+						RHICmdList.RHIThreadFence(true);
+						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+						OnComplete->DispatchSubsequents();
+						UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: RT done"));
+					});
+				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: waiting for RT"));
+				OnComplete->Wait();
+				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: done"));
+			});
+	}
 }
 
 FPlatformOpenGLDevice* PlatformCreateOpenGLDevice()
@@ -447,8 +508,18 @@ void FPlatformOpenGLDevice::LoadEXT()
 
 FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Device, void* InWindowHandle)
 {
-	//Assumes Device is already initialized and context already created.
-	return AndroidEGL::GetInstance()->GetRenderingContext();
+	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{
+		check(InWindowHandle);
+		FAndroidWindow* AndroidWindow = (FAndroidWindow *)InWindowHandle;
+
+		FAndroidWindow::FNativeAccessor Accessor = AndroidWindow->GetANativeAccessor(false);
+
+		AnEGL->InitRenderSurface(false, true, MoveTemp(Accessor));
+	}
+	// else - with the original window method we block on startup until the window + device are initialized and context fully created.
+	return AnEGL->GetRenderingContext();
 }
 
 void PlatformDestroyOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context)

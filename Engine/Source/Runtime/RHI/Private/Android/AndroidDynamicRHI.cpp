@@ -92,6 +92,31 @@ namespace UE
 		{
 			return GExternalCompilerFailureThreshold;
 		}
+
+		static FRHIReInitWindowCallbackType OnRHIReleaseWindowCallback;
+
+		FRHIReInitWindowCallbackType& GetRHIOnReInitWindowCallback()
+		{
+			return OnRHIReleaseWindowCallback;
+		}
+
+		void SetRHIOnReInitWindowCallback(FRHIReInitWindowCallbackType&& InRHIOnReInitWindowCallback)
+		{
+			OnRHIReleaseWindowCallback = MoveTemp(InRHIOnReInitWindowCallback);
+		}
+
+		static FRHIReleaseWindowCallbackType OnRHIReleaseWindowCallbackType;
+
+		FRHIReleaseWindowCallbackType& GetRHIOnReleaseWindowCallback()
+		{
+			return OnRHIReleaseWindowCallbackType;
+		}
+
+		void SetRHIOnReleaseWindowCallback(FRHIReleaseWindowCallbackType&& InRHIOnReleaseWindowCallback)
+		{
+			OnRHIReleaseWindowCallbackType = MoveTemp(InRHIOnReleaseWindowCallback);
+		}
+
 	} // namespace FAndroidPlatformDynamicRHI
 } // namespace UE
 

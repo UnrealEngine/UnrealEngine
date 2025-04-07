@@ -167,7 +167,7 @@ void FAppEventManager::Tick()
 		EmptyQueueHandlerEvent->Trigger();
 	}
 
-	if (!bRunning)
+	if (!bRunning) // && !FAndroidMisc::UseNewWindowBehavior()) // TODO: stalling GT here could be optional
 	{
 		STANDALONE_DEBUG_LOGf(LogAndroidEvents, TEXT("FAppEventManager::Tick EventHandlerEvent Wait "));
 		EventHandlerEvent->Wait();
@@ -291,14 +291,17 @@ void FAppEventManager::SetEmptyQueueHandlerEvent(FEvent* InEventHandlerEvent)
 
 void FAppEventManager::ExecWindowCreated()
 {
-	UE_LOG(LogAndroidEvents, Display, TEXT("ExecWindowCreated"));
+	UE_LOG(LogAndroidEvents, Display, TEXT("ExecWindowCreated (using new behavior %d)"), FAndroidMisc::UseNewWindowBehavior());
 	// When application launched while device is in sleep mode SystemResolution could be set to opposite orientation values
 	// Force to update SystemResolution to current values whenever we create a new window
 	FPlatformRect ScreenRect = FAndroidWindow::GetScreenRect();
 	FSystemResolution::RequestResolutionChange(ScreenRect.Right - ScreenRect.Left, ScreenRect.Bottom - ScreenRect.Top, EWindowMode::Fullscreen);
 
 	// ReInit with the new window handle
-	FAndroidAppEntry::ReInitWindow();
+	// this code has no knowledge of multiple windows.
+	// here we are using whatever the 'main' (only) window is.
+	TOptional<FAndroidWindow::FNativeAccessor> MainWindowAccessor = FAndroidWindowManager::Get().GetMainWindowAsNativeAccessor(false);
+	FAndroidAppEntry::ReInitWindow(MainWindowAccessor);
 	FAndroidApplication::OnWindowSizeChanged();
 }
 
@@ -309,7 +312,12 @@ void FAppEventManager::ExecWindowResized()
 		FlushRenderingCommands();
 	}
 	FAndroidWindow::InvalidateCachedScreenRect();
-	FAndroidAppEntry::ReInitWindow();
+
+	// ReInit with the new window handle
+	// this code has no knowledge of multiple windows.
+	// here we are using whatever the 'main' (only) window is...
+	TOptional<FAndroidWindow::FNativeAccessor> MainWindowAccessor = FAndroidWindowManager::Get().GetMainWindowAsNativeAccessor(false);
+	FAndroidAppEntry::ReInitWindow(MainWindowAccessor);
 	FAndroidApplication::OnWindowSizeChanged();
 }
 

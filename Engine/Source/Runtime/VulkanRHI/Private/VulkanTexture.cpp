@@ -1490,7 +1490,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 		}
 	}
 
-	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr);
+	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr) && InTransientHeapAllocation->IsValid();
 	if (bIsTransientResource)
 	{
 		check(!bMemoryless);
@@ -1620,8 +1620,11 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			const bool bDoInitialClear = bRenderTarget;
 			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefinied to avoid transitioning the texture when aliasing
 
-			FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-			SetInitialImageState(RHICmdList, InitialLayout, bDoInitialClear, InCreateDesc.ClearValue, false);
+			if (!EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_Presentable))
+			{
+				FRHICommandList& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+				SetInitialImageState(RHICmdList, InitialLayout, bDoInitialClear, InCreateDesc.ClearValue, false);
+			}
 		}
 	}
 

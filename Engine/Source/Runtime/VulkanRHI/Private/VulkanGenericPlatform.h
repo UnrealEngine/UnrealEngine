@@ -23,6 +23,18 @@ using FVulkanDeviceExtensionArray = TArray<TUniquePtr<class FVulkanDeviceExtensi
 using FVulkanInstanceExtensionArray = TArray<TUniquePtr<class FVulkanInstanceExtension>>;
 
 // the platform interface, and empty implementations for platforms that don't need em
+
+class FVulkanGenericPlatformWindowContext
+{
+public:
+	FVulkanGenericPlatformWindowContext(void* WindowHandleIn) : WindowHandle(WindowHandleIn) { }
+	void* GetWindowHandle() const { return WindowHandle; }
+	// whether the platform can attempt to create a swapchains during present
+	static bool CanCreateSwapchainOnDemand() { return true; }
+protected:
+	void* WindowHandle = nullptr;
+};
+
 class FVulkanGenericPlatform
 {
 public:
@@ -103,7 +115,7 @@ public:
 	static VkResult Present(VkQueue Queue, VkPresentInfoKHR& PresentInfo);
 
 	// Allow platforms to track swapchain creation
-	static VkResult CreateSwapchainKHR(void* WindowHandle, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain);
+	static VkResult CreateSwapchainKHR(FVulkanGenericPlatformWindowContext& WindowContext, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain);
 	
 	// Allow platforms to track swapchain destruction
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);

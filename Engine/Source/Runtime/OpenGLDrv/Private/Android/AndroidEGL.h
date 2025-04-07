@@ -14,6 +14,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
+#include "Android/AndroidWindow.h"
 
 struct AndroidESPImpl;
 struct ANativeWindow;
@@ -74,13 +75,15 @@ public:
 	void DestroyBackBuffer();
 
 	void Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion);
-	void ReInit();
 
 	void UnBindRender();
 
 	void Terminate();
 
-	void InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface);
+	// Initialize the surface of the context.
+	// when using the new window locking behavior, if WindowContainer is not set an off screen surface will be used.
+	// TODO: remove bCreateWndSurface (and possibly bUseSmallSurface), these can be inferred from WindowContainer.
+	void InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
 	void UpdateBuffersTransform();
 	bool IsOfflineSurfaceRequired();
 
@@ -110,10 +113,13 @@ public:
 	bool GetSupportsNoErrorContext();
 
 	// recreate the EGL surface for the current hardware window.
-	void SetRenderContextWindowSurface();
+	void SetRenderContextWindowSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowHandle);
 
 	// Called from game thread when a window is reinited.
-	void RefreshWindowSize();
+	void RefreshWindowSize(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
+
+	// true if the current surface is associated with a window.
+	bool IsUsingWindowedSurface() const;
 
 protected:
 	AndroidEGL();
@@ -137,7 +143,7 @@ private:
 	void LogConfigInfo(EGLConfig  EGLConfigInfo);
 
 	// Actual Update to the egl surface to match the GT's requested size.
-	void ResizeRenderContextSurface();
+	void ResizeRenderContextSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
 
 	bool bSupportsKHRCreateContext      = false;
 	bool bSupportsKHRSurfacelessContext = false;

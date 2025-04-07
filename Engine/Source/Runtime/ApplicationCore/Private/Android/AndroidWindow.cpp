@@ -3,6 +3,7 @@
 #include "Android/AndroidWindow.h"
 #include "Android/AndroidWindowUtils.h"
 #include "Android/AndroidEventManager.h"
+#include "Android/AndroidDynamicRHI.h"
 
 #if USE_ANDROID_JNI
 #include <android/native_window.h>
@@ -106,11 +107,29 @@ FAndroidWindow::~FAndroidWindow()
 
 TSharedRef<FAndroidWindow> FAndroidWindow::Make()
 {
-	return MakeShareable( new FAndroidWindow() );
+	TSharedRef<FAndroidWindow> Window = MakeShareable( new FAndroidWindow() );
+	int Num = FAndroidWindowManager::Get().AddWindow(Window);
+
+	if( Num == 1)  // special case for native activity, the first window gets any pre-existing ANative window. if there is not yet a pending window then the event thread will set it later.
+	{
+		// lock both the FAndroidWindow and the pending window to transfer the pending window across
+		FNativeAccessor MyANativeAccessor = Window->GetANativeAccessor(true);
+		FAndroidWindowManager::FPendingWindowAccessor PendingAccessor = FAndroidWindowManager::GetPendingWindowAccessor();
+
+		MyANativeAccessor.SetANativeWindow(PendingAccessor.GetANativeWindow());
+		PendingAccessor.SetANativeWindow(nullptr);
+	}
+
+	return Window;
 }
 
 FAndroidWindow::FAndroidWindow()
 {
+}
+
+void FAndroidWindow::Destroy()
+{
+	FAndroidWindowManager::Get().RemoveWindow(SharedThis(this));
 }
 
 void FAndroidWindow::Initialize( class FAndroidApplication* const Application, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FAndroidWindow >& InParent, const bool bShowImmediately )

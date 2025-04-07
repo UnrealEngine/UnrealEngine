@@ -14,7 +14,7 @@ namespace FAndroidAppEntry
 	void PlatformInit();
 
 	// if the native window handle has changed then the new handle is required.
-	void ReInitWindow(void* NewNativeWindowHandle = nullptr);
+	void ReInitWindow(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
 
 	void ReleaseEGL();
 	void OnPauseEvent();

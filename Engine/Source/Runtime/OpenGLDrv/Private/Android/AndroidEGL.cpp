@@ -107,9 +107,10 @@ struct AndroidESPImpl
 	ANativeWindow* Window             = nullptr;
 	GLuint         ResolveFrameBuffer = 0;
 	GLuint         DummyFrameBuffer   = 0;
-	FPlatformRect  CachedWindowRect {};
+	FPlatformRect  CachedWindowRect     {};
 	bool           Initalized         = false;
 	bool           bIsDebug           = false;
+	bool           bIsWndSurface      = false; // True when the surface is attached to a HW window.
 
 	AndroidESPImpl() = default;
 };
@@ -241,8 +242,11 @@ void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWnd
 		return;
 	}
 
+	PImplData->bIsWndSurface = bCreateWndSurface;
+
 	if (bCreateWndSurface)
 	{
+		check(InWindow);
 		//need ANativeWindow
 		PImplData->eglSurface = eglCreateWindowSurface(PImplData->eglDisplay, PImplData->eglConfigParam,InWindow, NULL);
 
@@ -462,7 +466,7 @@ void AndroidEGL::InitEGL(APIVariant API)
 // call out to JNI to see if the application was packaged for Oculus Mobile
 extern bool AndroidThunkCpp_IsOculusMobileApplication();
 
-void AndroidEGL::SetRenderContextWindowSurface()
+void AndroidEGL::SetRenderContextWindowSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
 	VERIFY_GL_SCOPE();
 
@@ -471,23 +475,26 @@ void AndroidEGL::SetRenderContextWindowSurface()
 	UnBindRender();
 
 	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-	{
-		bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
 
+	if (!FAndroidMisc::UseNewWindowBehavior())
+	{
 		// SetRenderContextWindowSurface is called only when the window lock is successful.
 		PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
 		check(PImplData->Window);
-		InitRenderSurface(false, bCreateSurface);
 	}
+
+	InitRenderSurface(false, bCreateSurface, WindowContainer);
 	SetCurrentRenderingContext();
 
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetRenderContextWindowSurface  DONE! tid: %d"),  FPlatformTLS::GetCurrentThreadId());
 }
 
-void AndroidEGL::ResizeRenderContextSurface()
+void AndroidEGL::ResizeRenderContextSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
 	VERIFY_GL_SCOPE();
 
+	check(!FAndroidMisc::UseNewWindowBehavior() || !WindowContainer.IsSet() || WindowContainer.GetValue().GetANativeWindow() == PImplData->Window);
 	// Resize render originates from the gamethread, we cant use Window_Event here.
 	if (PImplData->Window)
 	{
@@ -508,7 +515,7 @@ void AndroidEGL::ResizeRenderContextSurface()
 			SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
 			{
 				bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-				InitRenderSurface(false, bCreateSurface);
+				InitRenderSurface(false, bCreateSurface, WindowContainer);
 			}
 			SetCurrentRenderingContext();
 		}
@@ -549,11 +556,40 @@ void AndroidEGL::InitBackBuffer()
 
 extern void AndroidThunkCpp_SetDesiredViewSize(int32 Width, int32 Height);
 
-void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface)
+void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
 
-	check(PImplData->Window);
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{
+		bUseSmallSurface = true;
+		bCreateWndSurface = false;
+		PImplData->Window = nullptr;
+
+		if (WindowContainer.IsSet())
+		{
+			const FAndroidWindow::FNativeAccessor& Accessor = WindowContainer.GetValue();
+			if(Accessor.GetANativeWindow())
+			{
+				bUseSmallSurface = false;
+				bCreateWndSurface = true;
+				PImplData->Window = (ANativeWindow*) Accessor.GetANativeWindow();
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface window %p was supplied %d, %d"), PImplData->Window, int(bUseSmallSurface), int(bCreateWndSurface));
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface null native window was supplied %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
+			}
+		}
+		else
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface No window was supplied %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
+		}
+	}
+	else
+	{
+		check(PImplData->Window);
+	}
 
 	int32 Width = 8, Height = 8;
 	if (!bUseSmallSurface)
@@ -583,28 +619,16 @@ void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface
 		AndroidThunkCpp_SetDesiredViewSize(Width, Height);
 	}
 
-	FIntVector2 OriginalWindowSize(ANativeWindow_getWidth(PImplData->Window), ANativeWindow_getHeight(PImplData->Window));
+	if(PImplData->Window)
+	{
+		FIntVector2 OriginalWindowSize(ANativeWindow_getWidth(PImplData->Window), ANativeWindow_getHeight(PImplData->Window));
 
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, setting wnd: %p, width: %d->%d, height %d->%d "), PImplData->Window, OriginalWindowSize.X, Width, OriginalWindowSize.Y, Height);
-	ANativeWindow_setBuffersGeometry(PImplData->Window, Width, Height, PImplData->NativeVisualID);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, setting wnd: %p, width: %d->%d, height %d->%d "), PImplData->Window, OriginalWindowSize.X, Width, OriginalWindowSize.Y, Height);
+		ANativeWindow_setBuffersGeometry(PImplData->Window, Width, Height, PImplData->NativeVisualID);
+	}
 	CreateEGLRenderSurface(PImplData->Window, bCreateWndSurface);
 
 	PImplData->RenderingContext.eglSurface = PImplData->eglSurface;
-}
-
-void AndroidEGL::ReInit()
-{
-	FPlatformMisc::LowLevelOutputDebugString(TEXT("AndroidEGL::ReInit()"));
-
-	FPlatformRect WindowRect = FAndroidWindow::GetScreenRect();
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL FAndroidAppEntry::ReInitWindow updating window size = %d, %d, cached size: %d, %d tid: %d"), WindowRect.Right, WindowRect.Bottom, PImplData->CachedWindowRect.Right, PImplData->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
-	PImplData->CachedWindowRect = WindowRect;
-
-	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
-	InitRenderSurface(false, bCreateSurface);
-	
-	SetCurrentContext(PImplData->RenderingContext.eglContext, PImplData->RenderingContext.eglSurface);
 }
 
 // EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT is enabled if configrules asks for it or the command line specifies it.
@@ -701,8 +725,11 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		}
 	}
 
-	// Getting the hardware window is valid during preinit as we have GAndroidWindowLock held.
-	PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
+	if (!FAndroidMisc::UseNewWindowBehavior())
+	{
+		// Getting the hardware window is valid during preinit as we have GAndroidWindowLock held.
+		PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
+	}
 	PImplData->Initalized   = true;
 }
 
@@ -767,6 +794,11 @@ EGLSurface AndroidEGL::GetSurface() const
 EGLConfig AndroidEGL::GetConfig() const
 {
 	return PImplData->eglConfigParam;
+}
+
+bool AndroidEGL::IsUsingWindowedSurface() const
+{
+	return PImplData->bIsWndSurface;
 }
 
 void AndroidEGL::GetSwapIntervalRange(EGLint& OutMinSwapInterval, EGLint& OutMaxSwapInterval) const
@@ -866,7 +898,7 @@ void AndroidEGL::UnBindRender()
 	DestroyRenderSurface();
 }
 
-void FAndroidAppEntry::ReInitWindow(void* NewNativeWindowHandle)
+void FAndroidAppEntry::ReInitWindow(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
 	check(IsInGameThread());
 
@@ -887,11 +919,11 @@ void FAndroidAppEntry::ReInitWindow(void* NewNativeWindowHandle)
 	if (!FAndroidMisc::ShouldUseVulkan())
 	{
 		// the window size could have been adjusted by the GT by now, if so it must be updated.
-		AndroidEGL::GetInstance()->RefreshWindowSize();
+		AndroidEGL::GetInstance()->RefreshWindowSize(WindowContainer);
 	}
 }
 
-void AndroidEGL::RefreshWindowSize()
+void AndroidEGL::RefreshWindowSize(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
 	check(IsInGameThread());
 	check(!FAndroidMisc::ShouldUseVulkan());
@@ -900,13 +932,15 @@ void AndroidEGL::RefreshWindowSize()
 	PImplData->CachedWindowRect = WindowRect;
 
 	ENQUEUE_RENDER_COMMAND(EGLResizeRenderContextSurface)(
-		[](FRHICommandListImmediate& RHICmdList)
+		[&WindowContainer](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([&WindowContainer](FRHICommandListImmediate&) mutable
 		{
-			AndroidEGL::GetInstance()->ResizeRenderContextSurface();
+			AndroidEGL::GetInstance()->ResizeRenderContextSurface(WindowContainer);
 		});
 	});
+
+	FlushRenderingCommands();
 }
 
 void FAndroidAppEntry::OnPauseEvent()
@@ -1054,7 +1088,7 @@ void BlockOnLostWindowRenderCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> RTBl
 			RTBlockedTrigger->Trigger();
 			GAndroidWindowLock.Lock();
 			UE_LOG(LogAndroid, Log, TEXT("RendererBlock acquired window lock"));
-			AndroidEGL::GetInstance()->SetRenderContextWindowSurface();
+			AndroidEGL::GetInstance()->SetRenderContextWindowSurface(TOptional<FAndroidWindow::FNativeAccessor>()); // FNativeAccessor is ignored with previous window behavior.
 			UE_LOG(LogAndroid, Log, TEXT("RendererBlock updating window"));
 			GAndroidWindowLock.Unlock();
 		});

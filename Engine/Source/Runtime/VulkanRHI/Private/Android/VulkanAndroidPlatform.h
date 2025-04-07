@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RHI.h"
+#include "Android/AndroidWindow.h"
 
 #define VK_USE_PLATFORM_ANDROID_KHR					1
 
@@ -39,7 +40,64 @@
 	EnumMacro(PFN_vkGetPastPresentationTimingGOOGLE, vkGetPastPresentationTimingGOOGLE)
 
 // and now, include the GenericPlatform class
-#include "../VulkanGenericPlatform.h"
+#include "VulkanGenericPlatform.h"
+
+extern bool IsInAndroidEventThread();
+
+class FVulkanAndroidPlatformWindowContext
+{
+public:
+	FVulkanAndroidPlatformWindowContext(void* InWindowHandle)
+	{
+		AndroidWindow = (FAndroidWindow*)InWindowHandle;
+		// in this case FVulkanAndroidPlatformWindowContext owns the FNativeAccessor.
+		if (InWindowHandle)
+		{
+			if(FAndroidMisc::UseNewWindowBehavior())
+			{
+				// the context should be locked at the beginning of the update process, this overload is used for GT initiated events.
+				check(IsInGameThread());
+				WindowContainer = AndroidWindow->GetANativeAccessor(false);
+				NativeWindow = WindowContainer->GetANativeWindow();
+			}
+		}
+	}
+	
+	FVulkanAndroidPlatformWindowContext(TOptional<FAndroidWindow::FNativeAccessor> WindowContainerIn)
+	{
+		// in this case the FNativeAccessor has come from the event thread
+		if(WindowContainerIn.IsSet())
+		{
+			check(FAndroidMisc::UseNewWindowBehavior());
+			// the context should be locked at the beginning of the update process, this overload is used for ET initiated events.
+			check(IsInAndroidEventThread());
+			WindowContainer = MoveTemp(WindowContainerIn);
+			NativeWindow = WindowContainer->GetANativeWindow();
+			AndroidWindow = WindowContainer.GetValue().Get();
+		}
+	}
+
+	// we dont have a locked window to create swapchains during present, android will use the 
+	// SetRHIOnReleaseWindowCallback / SetRHIOnReInitWindowCallback to create as required.
+	static bool CanCreateSwapchainOnDemand() { return false; }
+
+	ANativeWindow* GetANativeWindow() const
+	{
+		return NativeWindow;
+	}
+
+	void* GetWindowHandle() const 
+	{ 
+		return AndroidWindow;
+	}
+
+private:
+	ANativeWindow* NativeWindow = nullptr;
+	FAndroidWindow* AndroidWindow = nullptr;
+	TOptional<FAndroidWindow::FNativeAccessor> WindowContainer;
+};
+
+using FVulkanPlatformWindowContext = FVulkanAndroidPlatformWindowContext;
 
 class FVulkanAndroidPlatform : public FVulkanGenericPlatform
 {
@@ -57,7 +115,7 @@ public:
 	static void GetDeviceLayers(TArray<const ANSICHAR*>& OutLayers);
 	static void NotifyFoundDeviceLayersAndExtensions(VkPhysicalDevice PhysicalDevice, const TArray<const ANSICHAR*>& Layers, const TArray<const ANSICHAR*>& Extensions);
 
-	static void CreateSurface(void* WindowHandle, VkInstance Instance, VkSurfaceKHR* OutSurface);
+	static void CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface);
 
 	static void* GetHardwareWindowHandle();
 
@@ -143,7 +201,7 @@ public:
 
 	static VkResult Present(VkQueue Queue, VkPresentInfoKHR& PresentInfo);
 
-	static VkResult CreateSwapchainKHR(void* WindowHandle, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain);
+	static VkResult CreateSwapchainKHR(FVulkanPlatformWindowContext& WindowContext, VkPhysicalDevice PhysicalDevice, VkDevice Device, const VkSwapchainCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkSwapchainKHR* Swapchain);
 
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);
 
@@ -156,6 +214,11 @@ public:
 
 	// Do not attempt to immediately recreate swapchain
 	static bool RecreateSwapchainOnFail() { return false; }
+
+	// original window behavior swapchain functions.
+	// ignored with the new window method.
+	static void RecreateSwapChain(void* NewNativeWindow);
+	static void DestroySwapChain();
 
 	static VkFormat GetPlatform5551FormatWithFallback(VkFormat& OutFallbackFormat0, VkFormat& OutFallbackFormat1) 
 	{ 

@@ -239,6 +239,8 @@ bool FAndroidOpenGLFramePacer::SupportsFramePace(int32 QueryFramePace)
 	return SupportsFramePaceInternal(QueryFramePace, TempRefreshRate, TempSyncInterval);
 }
 
+extern bool AndroidThunkCpp_IsOculusMobileApplication();
+
 bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 {
 	SCOPED_NAMED_EVENT(STAT_OpenGLSwapBuffersTime, FColor::Red)
@@ -253,9 +255,17 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 
 	VERIFY_EGL_SCOPE();
 
-	EGLDisplay eglDisplay = AndroidEGL::GetInstance()->GetDisplay();
-	EGLSurface eglSurface = AndroidEGL::GetInstance()->GetSurface();
+	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
+	EGLDisplay eglDisplay = AnEGL->GetDisplay();
+	EGLSurface eglSurface = AnEGL->GetSurface();
 	int32 SyncInterval = FAndroidPlatformRHIFramePacer::GetLegacySyncInterval();
+
+	if (AnEGL->IsUsingWindowedSurface() == false && !AndroidThunkCpp_IsOculusMobileApplication())
+	{
+		// offscreen surface, no swap to perform, limit update rate.
+		FPlatformProcess::Sleep(0.1);
+		return true;
+	}
 
 	bool bPrintMethod = false;
 
@@ -263,7 +273,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 	int32 CurrentFramePace = 0;
 	if (FAndroidPlatformRHIFramePacer::CVarUseSwappyForFramePacing.GetValueOnRenderThread() != 0 && (CurrentFramePace = FAndroidPlatformRHIFramePacer::GetFramePace()) != 0 && ensure(bSwappyInit))
 	{
-		ANativeWindow* CurrentNativeWindow = AndroidEGL::GetInstance()->GetNativeWindow();
+		ANativeWindow* CurrentNativeWindow = AnEGL->GetNativeWindow();
 		if (CurrentNativeWindow != CachedNativeWindow)
 		{
 			CachedNativeWindow = CurrentNativeWindow;
@@ -374,7 +384,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 
 			// make sure requested interval is in supported range
 			EGLint MinSwapInterval, MaxSwapInterval;
-			AndroidEGL::GetInstance()->GetSwapIntervalRange(MinSwapInterval, MaxSwapInterval);
+			AnEGL->GetSwapIntervalRange(MinSwapInterval, MaxSwapInterval);
 
 			int64 SyncIntervalNanos = (30 + 1000000000l * int64(SyncInterval)) / 60;
 
