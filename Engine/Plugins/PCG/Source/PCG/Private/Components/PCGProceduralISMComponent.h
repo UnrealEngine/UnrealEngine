@@ -193,7 +193,7 @@ public:
 	mutable uint32 Hash = 0;
 
 	UPROPERTY()
-	TObjectPtr<UStaticMesh> StaticMesh = nullptr;
+	TSoftObjectPtr<UStaticMesh> StaticMesh = nullptr;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
