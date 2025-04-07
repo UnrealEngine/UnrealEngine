@@ -416,6 +416,10 @@ namespace uba
 				hyperlink.assign(hyperlinkPos, hyperlinkEnd);
 				if (*hyperlinkEnd == ' ')
 					++hyperlinkEnd;
+				while (hyperlinkPos[-1] == ' ')
+					--hyperlinkPos;
+				if (hyperlinkPos[-1] == ',')
+					--hyperlinkPos;
 				memmove(const_cast<tchar*>(hyperlinkPos), hyperlinkEnd, (sessionInfo.data + sessionInfo.count - hyperlinkEnd)*sizeof(tchar));
 				sessionInfo.Resize(sessionInfo.count - (hyperlinkEnd - hyperlinkPos));
 			}
