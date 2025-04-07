@@ -58,7 +58,7 @@ struct FNetworkObjectInfo
 	*/
 	struct FNetConnectionKeyFuncs : BaseKeyFuncs<TWeakObjectPtr<UNetConnection>, const TWeakObjectPtr<UNetConnection>&, false>
 	{
-		static KeyInitType GetSetKey(const ElementInitType& Element)	{ return Element; }
+		static KeyInitType GetSetKey(ElementInitType& Element)			{ return Element; }
 		static bool Matches(KeyInitType A, KeyInitType B)				{ return A.HasSameIndexAndSerialNumber(B); }
 		static uint32 GetKeyHash(KeyInitType Key)						{ return GetTypeHash(Key); }
 	};
