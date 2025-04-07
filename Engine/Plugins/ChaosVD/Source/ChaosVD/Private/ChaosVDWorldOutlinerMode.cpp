@@ -7,6 +7,7 @@
 #include "ChaosVDSceneParticle.h"
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDScene.h"
+#include "ChaosVDSettingsManager.h"
 #include "TedsOutlinerItem.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -15,6 +16,7 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "TEDS/ChaosVDParticleEditorDataFactory.h"
 #include "TEDS/ChaosVDSelectionInterface.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
@@ -245,10 +247,23 @@ bool FChaosVDWorldOutlinerMode::CanPopulate() const
 {
 	if (TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
 	{
+		const bool bIsContinuousPlayback = PlaybackControllerPtr->IsScrubbingTimeline() || PlaybackControllerPtr->IsPlaying();
+
+		if (!bIsContinuousPlayback)
+		{
+			return true;
+		}
+
 		// Updating the scene outliner during playback it is very expensive and can tank framerate,
 		// as it need to re-build the hierarchy when things are added in ad removed. So if we are playing we want to pause any updates to the outliner
-		return !PlaybackControllerPtr->IsPlaying() && !PlaybackControllerPtr->IsScrubbingTimeline();
+		if (const UChaosVDGeneralSettings* GeneralSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+		{
+			return GeneralSettings->bUpdateSceneOutlinerDuringPlayback && !PlaybackControllerPtr->IsScrubbingTimeline();
+		}
+
+		return false;	
 	}
+
 	return true;
 }
 

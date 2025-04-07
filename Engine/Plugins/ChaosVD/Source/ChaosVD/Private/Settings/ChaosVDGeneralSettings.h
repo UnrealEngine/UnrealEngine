@@ -15,16 +15,21 @@ class CHAOSVD_API UChaosVDGeneralSettings : public UChaosVDSettingsObjectBase
 
 public:
 	/** If true, CVD will only load collision geometry that is visible */
-	UPROPERTY(Config, EditAnywhere, Category = Streaming)
+	UPROPERTY(Config, EditAnywhere, Category = "Performance | Streaming")
 	bool bStreamingSystemEnabled = true;
 
 	/** Extent size of the box used for calculate what should be streamed in */
-	UPROPERTY(Config, EditAnywhere, Category = Streaming)
+	UPROPERTY(Config, EditAnywhere, Category = "Performance | Streaming")
 	float StreamingBoxExtentSize = 10000.0f;
 
 	/** If set to true CVD will process any updates to the streaming accel structure in worker threads, in between streaming updates */
-	UPROPERTY(Config, EditAnywhere, Category = Streaming)
+	UPROPERTY(Config, EditAnywhere, Category = "Performance | Streaming")
 	bool bProcessPendingOperationsQueueInWorkerThread = true;
+
+	/** If set to true CVD will keep the scene outliner up to date as the recording is played. If during the recording a
+	 * significant amount of objects are loaded/unloaded, the performance impact will be significant enough to degrade the playback stability. */
+	UPROPERTY(Config, EditAnywhere, Category = "Performance | Scene Outliner")
+	bool bUpdateSceneOutlinerDuringPlayback = false;
 
 	/** How many times CVD will attempt to connect to a live trace or load from file session if the first attempt failed */
 	UPROPERTY(Config, EditAnywhere, Category = Connection)
