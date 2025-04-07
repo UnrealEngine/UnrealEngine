@@ -1142,7 +1142,7 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Serialized preview material, so that the editor can load the last used one */
-	UPROPERTY(VisibleAnywhere, Category = "Skin", Transient)
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
 	/** Information for thumbnail rendering */
