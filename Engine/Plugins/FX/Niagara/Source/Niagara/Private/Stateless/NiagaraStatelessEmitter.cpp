@@ -10,6 +10,7 @@
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
 #include "NiagaraRendererProperties.h"
+#include "NiagaraRenderThreadDeletor.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
 
@@ -295,7 +296,7 @@ const UNiagaraStatelessEmitterTemplate* UNiagaraStatelessEmitter::GetEmitterTemp
 
 void UNiagaraStatelessEmitter::CacheFromCompiledData()
 {
-	StatelessEmitterData = MakeShareable(new FNiagaraStatelessEmitterData(), FNiagaraStatelessEmitterData::FDeleter());
+	StatelessEmitterData = MakeShareable(new FNiagaraStatelessEmitterData(), FNiagaraRenderThreadDeletor<FNiagaraStatelessEmitterData>());
 
 #if WITH_NIAGARA_DEBUG_EMITTER_NAME
 	StatelessEmitterData->DebugSimulationName = GetPackage()->GetFName();

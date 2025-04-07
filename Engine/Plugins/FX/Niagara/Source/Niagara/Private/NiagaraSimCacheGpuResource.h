@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 
+#include "NiagaraRenderThreadDeletor.h"
 #include "NiagaraRenderer.h"
 
 class UNiagaraSimCache;
@@ -11,14 +12,9 @@ class UNiagaraSimCache;
 struct FNiagaraSimCacheGpuResource
 {
 	UE_NONCOPYABLE(FNiagaraSimCacheGpuResource)
-	friend struct FDeletor;
+	friend FNiagaraRenderThreadDeletor<FNiagaraSimCacheGpuResource>;
 
 private:
-	struct FDeletor
-	{
-		void operator()(FNiagaraSimCacheGpuResource* Pointer);
-	};
-
 	FNiagaraSimCacheGpuResource(UNiagaraSimCache* SimCache);
 	virtual ~FNiagaraSimCacheGpuResource();
 

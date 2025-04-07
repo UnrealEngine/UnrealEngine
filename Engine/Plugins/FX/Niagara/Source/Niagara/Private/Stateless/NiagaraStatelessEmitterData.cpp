@@ -7,24 +7,6 @@
 
 #include "Engine/Engine.h"
 
-void FNiagaraStatelessEmitterData::FDeleter::operator()(FNiagaraStatelessEmitterData* EmitterData) const
-{
-	if (IsInRenderingThread())
-	{
-		delete EmitterData;
-	}
-	else
-	{
-		ENQUEUE_RENDER_COMMAND(DeleteNiagaraStatelessEmitterData)
-		(
-			[EmitterData](FRHICommandListImmediate&)
-			{
-				delete EmitterData;
-			}
-		);
-	}
-}
-
 FNiagaraStatelessEmitterData::~FNiagaraStatelessEmitterData()
 {
 	check(IsInRenderingThread());

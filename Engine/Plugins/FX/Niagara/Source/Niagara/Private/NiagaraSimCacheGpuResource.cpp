@@ -4,16 +4,6 @@
 #include "NiagaraSimCache.h"
 #include "RenderingThread.h"
 
-void FNiagaraSimCacheGpuResource::FDeletor::operator()(FNiagaraSimCacheGpuResource* Ptr)
-{
-	ENQUEUE_RENDER_COMMAND(FNiagaraSimCacheGpuResource_FDeletor)(
-		[RT_Ptr=Ptr](FRHICommandListImmediate& RHICmdList)
-		{
-			delete RT_Ptr;
-		}
-	);
-}
-
 FNiagaraSimCacheGpuResource::FNiagaraSimCacheGpuResource(UNiagaraSimCache* SimCache)
 	: WeakSimCache(SimCache)
 {
@@ -32,7 +22,7 @@ FNiagaraSimCacheGpuResource::~FNiagaraSimCacheGpuResource()
 
 FNiagaraSimCacheGpuResourcePtr FNiagaraSimCacheGpuResource::CreateResource(UNiagaraSimCache* SimCache)
 {
-	return MakeShareable(new FNiagaraSimCacheGpuResource(SimCache), FDeletor());
+	return MakeShareable(new FNiagaraSimCacheGpuResource(SimCache), FNiagaraRenderThreadDeletor<FNiagaraSimCacheGpuResource>());
 }
 
 void FNiagaraSimCacheGpuResource::BuildResource(UNiagaraSimCache* SimCache)

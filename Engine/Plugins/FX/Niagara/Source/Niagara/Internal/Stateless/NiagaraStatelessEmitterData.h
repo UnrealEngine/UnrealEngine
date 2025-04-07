@@ -23,11 +23,6 @@ struct FInstancedStruct;
 
 struct FNiagaraStatelessEmitterData
 {
-	struct FDeleter
-	{
-		void operator()(FNiagaraStatelessEmitterData* EmitterData) const;
-	};
-
 	UE_NONCOPYABLE(FNiagaraStatelessEmitterData);
 
 	FNiagaraStatelessEmitterData() = default;
