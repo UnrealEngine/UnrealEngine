@@ -944,6 +944,9 @@ private:
 	int32 bDeferBroadcastOnGameplayTagTreeChanged = 0;
 	bool bShouldBroadcastDeferredOnGameplayTagTreeChanged = false;
 
+	/** If true, an action that would require a tree rebuild was performed during initialization **/
+	bool bNeedsTreeRebuildOnDoneAddingGameplayTags = false;
+
 	/** String with outlawed characters inside tags */
 	FString InvalidTagCharacters;
 
