@@ -736,13 +736,15 @@ namespace uba
 		u64 stringLength = Read7BitEncoded();
 		u64 uncompressedSize = stringLength * s;
 		u64 compressedSize = Read7BitEncoded();
+
+		const u8* data = GetPositionData();
 		Skip(compressedSize);
 
 		if (s == sizeof(tchar))
 		{
 			TString str;
 			str.resize(stringLength);
-			OO_SINTa decompLen = OodleLZ_Decompress(GetPositionData(), (OO_SINTa)compressedSize, str.data(), (OO_SINTa)uncompressedSize);
+			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, str.data(), (OO_SINTa)uncompressedSize);
 			UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
 			return str;
 		}
@@ -751,7 +753,7 @@ namespace uba
 			UBA_ASSERT(s == 1);
 			std::string temp;
 			temp.resize(stringLength);
-			OO_SINTa decompLen = OodleLZ_Decompress(GetPositionData(), (OO_SINTa)compressedSize, temp.data(), (OO_SINTa)uncompressedSize);
+			OO_SINTa decompLen = OodleLZ_Decompress(data, (OO_SINTa)compressedSize, temp.data(), (OO_SINTa)uncompressedSize);
 			UBA_ASSERT(decompLen == (OO_SINTa)uncompressedSize);(void)decompLen;
 			return TString(temp.begin(), temp.end());
 		}
