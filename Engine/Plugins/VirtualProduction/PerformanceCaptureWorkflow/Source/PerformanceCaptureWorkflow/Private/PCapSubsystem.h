@@ -9,11 +9,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "UObject/Object.h"
 
-
 #include "PCapSubsystem.generated.h"
 
 class UPerformanceCaptureDatabaseHelper;
 class UMVVMViewModelCollectionObject;
+class IAssetEditorInstance;
 
 #if WITH_EDITOR
 struct FTransactionContext;
@@ -76,6 +76,16 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Workflow")
 	FOnPCapEditorRedo OnPCapEditorRedo;
 
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCapAssetEditorOpen, UObject*, Asset);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Assets")
+	FOnPCapAssetEditorOpen OnPCapAssetEditorOpen;
+
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCapAssetEditorClose, UObject*, Asset);
+	/** Editor Only*/
+	UPROPERTY(BlueprintAssignable, Category="Performance Capture|Assets")
+	FOnPCapAssetEditorClose OnPCapAssetEditorClose;
+
 
 #endif
 
@@ -111,6 +121,10 @@ private:
 	void OnEditorUndo(const FTransactionContext& TransactionContext, bool Succeeded) const;
 
 	void OnEditorRedo(const FTransactionContext& TransactionContext, bool Succeeded) const;
+
+	void OnAssetOpened(UObject* Object, IAssetEditorInstance* Instance) const;
+	
+	void OnAssetClosed(UObject* Object, IAssetEditorInstance* Instance) const;
 };
 
 //Todo: add post edit change to re-int the viewmodel and database helper if the user changes these once the editor has started. 

@@ -10,9 +10,8 @@
 #include "Misc/CoreDelegates.h"
 #include "UObject/Package.h"
 #include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
-
-class FAssetRegistryModule;
 
 void UPerformanceCaptureSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -47,14 +46,19 @@ void UPerformanceCaptureSubsystem::OnEngineInitComplete()
 	AssetRegistry->OnAssetAdded().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetAdded);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddUObject(this, &UPerformanceCaptureSubsystem::OnObjectPropertyChanged);
 
+
 #if WITH_EDITOR
 	if (GEditor)
+	{
+		if (UTransBuffer* TransactionBuffer = Cast<UTransBuffer>(GEditor->Trans))
 		{
-			if (UTransBuffer* TransactionBuffer = Cast<UTransBuffer>(GEditor->Trans))
-			{
-				TransactionBuffer->OnUndo().AddUObject(this, &UPerformanceCaptureSubsystem::OnEditorUndo);
-				TransactionBuffer->OnRedo().AddUObject(this, &UPerformanceCaptureSubsystem::OnEditorRedo);
-			}
+			TransactionBuffer->OnUndo().AddUObject(this, &UPerformanceCaptureSubsystem::OnEditorUndo);
+			TransactionBuffer->OnRedo().AddUObject(this, &UPerformanceCaptureSubsystem::OnEditorRedo);
+		}
+
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetOpenedInEditor().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetOpened);
+		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OnAssetClosedInEditor().AddUObject(this, &UPerformanceCaptureSubsystem::OnAssetClosed);
+
 	}
 #endif
 	
@@ -125,6 +129,14 @@ void UPerformanceCaptureSubsystem::OnEditorRedo(const FTransactionContext& Trans
 	}
 }
 
+void UPerformanceCaptureSubsystem::OnAssetOpened(UObject* Object, IAssetEditorInstance* Instance) const
+{
+	OnPCapAssetEditorOpen.Broadcast(Object);
+}
 
+void UPerformanceCaptureSubsystem::OnAssetClosed(UObject* Object, IAssetEditorInstance* Instance) const
+{
+	OnPCapAssetEditorClose.Broadcast(Object);
+}
 
 

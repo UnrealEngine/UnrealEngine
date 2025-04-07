@@ -66,9 +66,9 @@ public:
 UENUM(BlueprintType)
 enum class EPCapTakeStatus : uint8
 {
-	Neutral,
 	ThumbsUp,
-	ThumbsDown
+	ThumbsDown,
+	Neutral
 };
 
 USTRUCT(BlueprintType)
@@ -84,7 +84,7 @@ public:
 	
 	/** The level sequence recorded */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
-	TObjectPtr<ULevelSequence> RecordedTake;
+	TSoftObjectPtr<ULevelSequence> RecordedTake;
 	
 	/** Seconds Duration */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
