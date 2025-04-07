@@ -47,6 +47,28 @@ HLSL_STATIC_ASSERT(SHADINGMODELID_SOLID_GLASS <= SHADINGMODELID_MASK, "");
 
 #define PATH_TRACING_ABSORPTION_SCALE  0.01        // inverse distance at which we hit the transmission color (Beer's law)
 
+
+// Given a ray with origin O in direction D, assuming we have found a valid hit at THit, compute a new TMin value that we can use to retrace
+// the same ray and find more hits. This is used for transparency, mesh decals and SSS tracing.
+float ComputeNewTMin(float3 O, float3 D, float THit)
+{
+#if NEED_TMIN_WORKAROUND
+	// Some hardware shifts the ray origin to TMin which can lead to erroneous hits against TMin when shifted back
+	// This code tries to find to smallest increment that causes the shifted origin to change
+	uint Inc = 1;
+	float TMin = asfloat(asuint(THit) + Inc);
+	while (all((mad(D, TMin, O) == mad(D, THit, O)))) {
+		Inc *= 2;
+		TMin = asfloat(asuint(THit) + Inc);
+	}
+	return TMin;
+#else
+	// On conformant hardware, the following is sufficient to avoid the previous hit
+	return asfloat(asuint(THit) + 1);
+#endif
+}
+
+
 // Utilities to help weight the contribution of the albedo/normal to the denoising buffers
 // We want cases like low roughness mirrors to "pass through" the signal
 static const float DenoiserMaxRoughness = 0.15f; // don't bother past this level

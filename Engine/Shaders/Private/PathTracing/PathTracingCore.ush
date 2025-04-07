@@ -448,7 +448,12 @@ void EvaluateDecals(FPathState PathState, float HitT, inout FDecalShaderPayload 
 				MissShaderIndex,
 				DecalRay.GetNativeDesc(),
 				DecalPayload);
-
+#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
+			if (DecalPayload.HitT <= DecalRay.TMin)
+			{
+				DecalPayload.HitT = -1.0; 
+			}
+#endif
 			if (DecalPayload.IsMiss())
 			{
 				break;
@@ -456,7 +461,7 @@ void EvaluateDecals(FPathState PathState, float HitT, inout FDecalShaderPayload 
 
 			// prepare next step around the loop
 			// retrace the exact same ray with TMin one ulp past the hit we just found
-			DecalRay.TMin = asfloat(asuint(DecalPayload.HitT) + 1);
+			DecalRay.TMin = ComputeNewTMin(DecalRay.Origin, DecalRay.Direction, DecalPayload.HitT);
 		}
 	}
 
@@ -887,7 +892,12 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			VolumeIsectList = VolumeIsectList.Update(Interval.VolumeTMax);
 		}
 		// proceed to handling the surface hit (if any)
-
+#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
+		if (PackedPayload.HitT <= PathState.Ray.TMin)
+		{
+			PackedPayload.HitT = -1.0;
+		}
+#endif
 		if (PackedPayload.IsMiss())
 		{
 			// Ray didn't hit any real geometry
@@ -997,7 +1007,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 
 		// prepare next step around the loop
 		// retrace the exact same ray with TMin one ulp past the hit we just found
-		PathState.Ray.TMin = asfloat(asuint(PackedPayload.HitT) + 1);
+		PathState.Ray.TMin = ComputeNewTMin(PathState.Ray.Origin, PathState.Ray.Direction, PackedPayload.HitT);
 		if (!(PathState.Ray.TMin < PathState.Ray.TMax))
 		{
 			break;
@@ -1128,7 +1138,12 @@ FProbeResult TraceSSSProbeRay(FRayDesc Ray, inout int InterfaceCounter)
 			MissShaderIndex,
 			Ray.GetNativeDesc(),
 			PackedPayload);
-
+#if NEED_TMIN_WORKAROUND // extra safety - discard hit if not conforming
+		if (PackedPayload.HitT <= Ray.TMin)
+		{
+			PackedPayload.HitT = -1.0;
+		}
+#endif
 		if (PackedPayload.IsMiss())
 		{
 			// we did not hit anything
@@ -1141,7 +1156,7 @@ FProbeResult TraceSSSProbeRay(FRayDesc Ray, inout int InterfaceCounter)
 		if (InterfaceCounter != 0)
 		{
 			// we have not yet crossed the right number of interfaces, so ignore the current hit and try the segment again
-			Ray.TMin = asfloat(asuint(PackedPayload.HitT) + 1);
+			Ray.TMin = ComputeNewTMin(Ray.Origin, Ray.Direction, PackedPayload.HitT);
 			continue;
 		}
 #endif
