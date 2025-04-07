@@ -559,9 +559,6 @@ public:
 	/** Returns information on the availability of performance stat scopes */
 	NIAGARA_API ENiagaraPerformanceStateScopeMode GetPerformanceStateScopeMode() const;
 
-	/** Do we have any pending compilation requests or not */
-	bool NeedsRequestCompile() const { return RequestCompileStatus != ERequestCompileStatus::None; }
-
 protected:
 	/** When enable constant values are baked into the scripts while editing the system, this will increase iteration times but improve performance. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Performance", meta=(DisplayName="Bake Rapid Iteration Parameters During Edit"))
@@ -594,17 +591,11 @@ protected:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Performance", meta = (DisplayName="Disable Debug Switches"))
 	uint32 bDisableDebugSwitchesOnCook : 1;
 
+	/* When set the system needs to compile before it can be activated. */
+	uint32 bNeedsRequestCompile : 1;
+
 	/** When enabled we compile for the edit path, which can result in slower system performance but faster editor responsiveness. */
 	uint32 bCompileForEdit : 1;
-
-	/** Used to track the status of compilation request, when using on demand they will initially be in RequestPendingOnDemand. */
-	enum class ERequestCompileStatus
-	{
-		None,
-		RequestPending,
-		RequestPendingOnDemand,
-	};
-	ERequestCompileStatus RequestCompileStatus = ERequestCompileStatus::None;
 
 public:
 	/** Subscriptions to definitions of parameters. */
@@ -725,6 +716,10 @@ public:
 
 	/** Cache data & accessors from the compiled data, allows us to avoid per instance. */
 	NIAGARA_API void CacheFromCompiledData();
+
+#if WITH_EDITORONLY_DATA
+	bool NeedsRequestCompile() const { return bNeedsRequestCompile; }
+#endif
 
 	FORCEINLINE TConstArrayView<FNiagaraEmitterExecutionIndex> GetEmitterExecutionOrder() const { return MakeArrayView(EmitterExecutionOrder); }
 	FORCEINLINE TConstArrayView<FNiagaraRendererExecutionIndex> GetRendererPostTickOrder() const { return MakeArrayView(RendererPostTickOrder); }
