@@ -124,7 +124,7 @@ public class Engine : ModuleRules
 			PublicDependencyModuleNames.Add("ApplicationCore");
 		}
 
-		if (Target.bCompileIoStoreOnDemand && !Target.bBuildEditor)
+		if (Target.bCompileIoStoreOnDemand)
 		{
 			PrivateDependencyModuleNames.Add("IoStoreOnDemand");
 			PublicDefinitions.Add("UE_WITH_IOSTOREONDEMAND=1");
