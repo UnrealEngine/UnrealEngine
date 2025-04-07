@@ -94,6 +94,8 @@ constexpr Quality::Quality(
   : rig_type_(0)
 
   , refinement_level_(0)
+
+  , export_layers_(0)
 {}
 struct QualityDefaultTypeInternal {
   constexpr QualityDefaultTypeInternal()
@@ -122,7 +124,7 @@ struct AutorigRequestDefaultTypeInternal {
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT AutorigRequestDefaultTypeInternal _AutorigRequest_default_instance_;
 }  // namespace metahuman_service_api
 static ::PROTOBUF_NAMESPACE_ID::Metadata file_level_metadata_metahuman_5fservice_5fapi_2eproto[7];
-static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_metahuman_5fservice_5fapi_2eproto[2];
+static const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* file_level_enum_descriptors_metahuman_5fservice_5fapi_2eproto[3];
 static constexpr ::PROTOBUF_NAMESPACE_ID::ServiceDescriptor const** file_level_service_descriptors_metahuman_5fservice_5fapi_2eproto = nullptr;
 
 const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_metahuman_5fservice_5fapi_2eproto::offsets[] PROTOBUF_SECTION_VARIABLE(protodesc_cold) = {
@@ -181,6 +183,7 @@ const ::PROTOBUF_NAMESPACE_ID::uint32 TableStruct_metahuman_5fservice_5fapi_2epr
   ~0u,  // no _inlined_string_donated_
   PROTOBUF_FIELD_OFFSET(::metahuman_service_api::Quality, rig_type_),
   PROTOBUF_FIELD_OFFSET(::metahuman_service_api::Quality, refinement_level_),
+  PROTOBUF_FIELD_OFFSET(::metahuman_service_api::Quality, export_layers_),
   ~0u,  // no _has_bits_
   PROTOBUF_FIELD_OFFSET(::metahuman_service_api::AutorigRequest, _internal_metadata_),
   ~0u,  // no _extensions_
@@ -200,7 +203,7 @@ static const ::PROTOBUF_NAMESPACE_ID::internal::MigrationSchema schemas[] PROTOB
   { 27, -1, -1, sizeof(::metahuman_service_api::Head)},
   { 38, -1, -1, sizeof(::metahuman_service_api::Parameters)},
   { 47, -1, -1, sizeof(::metahuman_service_api::Quality)},
-  { 55, -1, -1, sizeof(::metahuman_service_api::AutorigRequest)},
+  { 56, -1, -1, sizeof(::metahuman_service_api::AutorigRequest)},
 };
 
 static ::PROTOBUF_NAMESPACE_ID::Message const * const file_default_instances[] = {
@@ -231,26 +234,30 @@ const char descriptor_table_protodef_metahuman_5fservice_5fapi_2eproto[] PROTOBU
   "pi.Mesh\022+\n\006saliva\030\005 \001(\0132\033.metahuman_serv"
   "ice_api.Mesh\"N\n\nParameters\022\021\n\tbind_pose\030"
   "\001 \003(\002\022\033\n\023solver_coefficients\030\002 \003(\002\022\020\n\010mo"
-  "del_id\030\003 \001(\t\"}\n\007Quality\0220\n\010rig_type\030\001 \001("
-  "\0162\036.metahuman_service_api.RigType\022@\n\020ref"
-  "inement_level\030\002 \001(\0162&.metahuman_service_"
-  "api.RefinementLevel\"\332\001\n\016AutorigRequest\022)"
-  "\n\004head\030\001 \001(\0132\033.metahuman_service_api.Hea"
-  "d\022\034\n\024high_frequency_index\030\002 \001(\005\022\027\n\017to_ta"
-  "rget_scale\030\003 \001(\002\0225\n\nparameters\030\004 \001(\0132!.m"
-  "etahuman_service_api.Parameters\022/\n\007quali"
-  "ty\030\005 \001(\0132\036.metahuman_service_api.Quality"
-  "*^\n\007RigType\022\024\n\020RIG_TYPE_UNKNOWN\020\000\022\030\n\024RIG"
-  "_TYPE_JOINTS_ONLY\020\001\022#\n\037RIG_TYPE_JOINTS_A"
-  "ND_BLENDSHAPES\020\002*g\n\017RefinementLevel\022\034\n\030R"
-  "EFINEMENT_LEVEL_UNKNOWN\020\000\022\031\n\025REFINEMENT_"
-  "LEVEL_NONE\020\001\022\033\n\027REFINEMENT_LEVEL_MEDIUM\020"
-  "\002BCZAgithub.ol.epicgames.net/MHTech/mh-u"
-  "emhc-autorig-service/api/protob\006proto3"
+  "del_id\030\003 \001(\t\"\271\001\n\007Quality\0220\n\010rig_type\030\001 \001"
+  "(\0162\036.metahuman_service_api.RigType\022@\n\020re"
+  "finement_level\030\002 \001(\0162&.metahuman_service"
+  "_api.RefinementLevel\022:\n\rexport_layers\030\003 "
+  "\001(\0162#.metahuman_service_api.ExportLayers"
+  "\"\332\001\n\016AutorigRequest\022)\n\004head\030\001 \001(\0132\033.meta"
+  "human_service_api.Head\022\034\n\024high_frequency"
+  "_index\030\002 \001(\005\022\027\n\017to_target_scale\030\003 \001(\002\0225\n"
+  "\nparameters\030\004 \001(\0132!.metahuman_service_ap"
+  "i.Parameters\022/\n\007quality\030\005 \001(\0132\036.metahuma"
+  "n_service_api.Quality*^\n\007RigType\022\024\n\020RIG_"
+  "TYPE_UNKNOWN\020\000\022\030\n\024RIG_TYPE_JOINTS_ONLY\020\001"
+  "\022#\n\037RIG_TYPE_JOINTS_AND_BLENDSHAPES\020\002*g\n"
+  "\017RefinementLevel\022\034\n\030REFINEMENT_LEVEL_UNK"
+  "NOWN\020\000\022\031\n\025REFINEMENT_LEVEL_NONE\020\001\022\033\n\027REF"
+  "INEMENT_LEVEL_MEDIUM\020\002*U\n\014ExportLayers\022\030"
+  "\n\024EXPORT_LAYER_UNKNOWN\020\000\022\025\n\021EXPORT_LAYER"
+  "_NONE\020\001\022\024\n\020EXPORT_LAYER_RBF\020\002BCZAgithub."
+  "ol.epicgames.net/MHTech/mh-uemhc-autorig"
+  "-service/api/protob\006proto3"
   ;
 static ::PROTOBUF_NAMESPACE_ID::internal::once_flag descriptor_table_metahuman_5fservice_5fapi_2eproto_once;
 const ::PROTOBUF_NAMESPACE_ID::internal::DescriptorTable descriptor_table_metahuman_5fservice_5fapi_2eproto = {
-  false, false, 1318, descriptor_table_protodef_metahuman_5fservice_5fapi_2eproto, "metahuman_service_api.proto", 
+  false, false, 1466, descriptor_table_protodef_metahuman_5fservice_5fapi_2eproto, "metahuman_service_api.proto", 
   &descriptor_table_metahuman_5fservice_5fapi_2eproto_once, nullptr, 0, 7,
   schemas, file_default_instances, TableStruct_metahuman_5fservice_5fapi_2eproto::offsets,
   file_level_metadata_metahuman_5fservice_5fapi_2eproto, file_level_enum_descriptors_metahuman_5fservice_5fapi_2eproto, file_level_service_descriptors_metahuman_5fservice_5fapi_2eproto,
@@ -282,6 +289,21 @@ const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* RefinementLevel_descriptor() {
   return file_level_enum_descriptors_metahuman_5fservice_5fapi_2eproto[1];
 }
 bool RefinementLevel_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+      return true;
+    default:
+      return false;
+  }
+}
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* ExportLayers_descriptor() {
+  ::PROTOBUF_NAMESPACE_ID::internal::AssignDescriptors(&descriptor_table_metahuman_5fservice_5fapi_2eproto);
+  return file_level_enum_descriptors_metahuman_5fservice_5fapi_2eproto[2];
+}
+bool ExportLayers_IsValid(int value) {
   switch (value) {
     case 0:
     case 1:
@@ -1728,16 +1750,16 @@ Quality::Quality(const Quality& from)
   : ::PROTOBUF_NAMESPACE_ID::Message() {
   _internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
   ::memcpy(&rig_type_, &from.rig_type_,
-    static_cast<size_t>(reinterpret_cast<char*>(&refinement_level_) -
-    reinterpret_cast<char*>(&rig_type_)) + sizeof(refinement_level_));
+    static_cast<size_t>(reinterpret_cast<char*>(&export_layers_) -
+    reinterpret_cast<char*>(&rig_type_)) + sizeof(export_layers_));
   // @@protoc_insertion_point(copy_constructor:metahuman_service_api.Quality)
 }
 
 void Quality::SharedCtor() {
 ::memset(reinterpret_cast<char*>(this) + static_cast<size_t>(
     reinterpret_cast<char*>(&rig_type_) - reinterpret_cast<char*>(this)),
-    0, static_cast<size_t>(reinterpret_cast<char*>(&refinement_level_) -
-    reinterpret_cast<char*>(&rig_type_)) + sizeof(refinement_level_));
+    0, static_cast<size_t>(reinterpret_cast<char*>(&export_layers_) -
+    reinterpret_cast<char*>(&rig_type_)) + sizeof(export_layers_));
 }
 
 Quality::~Quality() {
@@ -1768,8 +1790,8 @@ void Quality::Clear() {
   (void) cached_has_bits;
 
   ::memset(&rig_type_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&refinement_level_) -
-      reinterpret_cast<char*>(&rig_type_)) + sizeof(refinement_level_));
+      reinterpret_cast<char*>(&export_layers_) -
+      reinterpret_cast<char*>(&rig_type_)) + sizeof(export_layers_));
   _internal_metadata_.Clear<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>();
 }
 
@@ -1794,6 +1816,15 @@ const char* Quality::_InternalParse(const char* ptr, ::PROTOBUF_NAMESPACE_ID::in
           ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
           CHK_(ptr);
           _internal_set_refinement_level(static_cast<::metahuman_service_api::RefinementLevel>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // .metahuman_service_api.ExportLayers export_layers = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<::PROTOBUF_NAMESPACE_ID::uint8>(tag) == 24)) {
+          ::PROTOBUF_NAMESPACE_ID::uint64 val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+          _internal_set_export_layers(static_cast<::metahuman_service_api::ExportLayers>(val));
         } else
           goto handle_unusual;
         continue;
@@ -1840,6 +1871,13 @@ failure:
       2, this->_internal_refinement_level(), target);
   }
 
+  // .metahuman_service_api.ExportLayers export_layers = 3;
+  if (this->_internal_export_layers() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::WriteEnumToArray(
+      3, this->_internal_export_layers(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormat::InternalSerializeUnknownFieldsToArray(
         _internal_metadata_.unknown_fields<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(::PROTOBUF_NAMESPACE_ID::UnknownFieldSet::default_instance), target, stream);
@@ -1866,6 +1904,12 @@ size_t Quality::ByteSizeLong() const {
   if (this->_internal_refinement_level() != 0) {
     total_size += 1 +
       ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_refinement_level());
+  }
+
+  // .metahuman_service_api.ExportLayers export_layers = 3;
+  if (this->_internal_export_layers() != 0) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::EnumSize(this->_internal_export_layers());
   }
 
   return MaybeComputeUnknownFieldsSize(total_size, &_cached_size_);
@@ -1896,6 +1940,9 @@ void Quality::MergeFrom(const Quality& from) {
   if (from._internal_refinement_level() != 0) {
     _internal_set_refinement_level(from._internal_refinement_level());
   }
+  if (from._internal_export_layers() != 0) {
+    _internal_set_export_layers(from._internal_export_layers());
+  }
   _internal_metadata_.MergeFrom<::PROTOBUF_NAMESPACE_ID::UnknownFieldSet>(from._internal_metadata_);
 }
 
@@ -1914,8 +1961,8 @@ void Quality::InternalSwap(Quality* other) {
   using std::swap;
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(Quality, refinement_level_)
-      + sizeof(Quality::refinement_level_)
+      PROTOBUF_FIELD_OFFSET(Quality, export_layers_)
+      + sizeof(Quality::export_layers_)
       - PROTOBUF_FIELD_OFFSET(Quality, rig_type_)>(
           reinterpret_cast<char*>(&rig_type_),
           reinterpret_cast<char*>(&other->rig_type_));

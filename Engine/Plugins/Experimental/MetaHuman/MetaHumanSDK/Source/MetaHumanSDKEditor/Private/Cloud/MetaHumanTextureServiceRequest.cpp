@@ -20,6 +20,8 @@
 #include "DerivedDataValueId.h"
 #include "Settings/EditorProjectSettings.h"
 
+#define CLOUD_USE_VERSIONED 0
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanTextureSynthesisRequest, Log, All)
 
 namespace UE::MetaHuman
@@ -72,7 +74,7 @@ namespace UE::MetaHuman
 		};
 		
 		// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
-#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("28d3a3cbfb14086xb4c778efa57a176c")
+#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("9A65374A1CA542949274C4D64A63268A")
 		FString GetCacheKey(ERequestCategory RequestCategory, int32 HighFrequency, int32 TypeIndex, int32 Resolution)
 		{
 			// if the data format provided by the TS service changes this version 
@@ -204,10 +206,10 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();		
-#if 1
-		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1";
+#if CLOUD_USE_VERSIONED
+		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/versions/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";		
 #else
-		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/" + MH_CLOUD_TEXTURE_SERVICE_API_VERSION + "/" + FString::FromInt(FEngineVersion::Current().GetMajor()) + "." + FString::FromInt(FEngineVersion::Current().GetMinor()) + "/areas";
+		FString RequestUrl = Settings->TextureSynthesisServiceUrl + "/v1";
 #endif
 		if (!DoBuildRequestImpl(RequestUrl, HttpRequest, Context))
 		{
@@ -263,7 +265,48 @@ namespace UE::MetaHuman
 	{
 		check(Context.IsValid());
 		FFaceRequestContext* RequestDetails = reinterpret_cast<FFaceRequestContext*>(Context.Get());
-#if 1
+#if CLOUD_USE_VERSIONED
+		/*
+		/v1/versions/5.6/areas/face/textureTypes/cavity/highFrequencyIds/61/animatedMaps/0/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/0/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/1/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/2/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/3/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/0/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/1/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/2/resolutions/2k
+		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/3/resolutions/2k
+		*/
+		InOutRequestUrl += "/face/textureTypes";
+		int32 AnimatedMapIndex = 0;
+		bool bSupportedTextureType = true;
+		switch (RequestDetails->Type)
+		{
+		case EFaceTextureType::Cavity:
+			InOutRequestUrl += "/cavity/surfaceMaps";
+			break;
+		case EFaceTextureType::Normal:
+		case EFaceTextureType::Normal_Animated_WM1:
+		case EFaceTextureType::Normal_Animated_WM2:
+		case EFaceTextureType::Normal_Animated_WM3:
+			InOutRequestUrl += "/normal/surfaceMaps";
+			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Normal);
+			break;
+		case EFaceTextureType::Basecolor:
+		case EFaceTextureType::Basecolor_Animated_CM1:
+		case EFaceTextureType::Basecolor_Animated_CM2:
+		case EFaceTextureType::Basecolor_Animated_CM3:
+			InOutRequestUrl += "/albedo/tones";
+			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Basecolor);
+			break;
+		default:
+			bSupportedTextureType = false;
+			break;
+		}
+		check(bSupportedTextureType);
+		
+		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
+#else
 		InOutRequestUrl += "/highFrequencyIds/" + FString::FromInt(RequestDetails->Index) + "/maps/";
 		int32 MapId = 0;
 		switch (RequestDetails->Type)
@@ -288,47 +331,6 @@ namespace UE::MetaHuman
 		default:;
 		}		
 		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
-#else
-		/*
-		/v1/versions/5.6/areas/face/textureTypes/cavity/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/1/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/2/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/normal/highFrequencyIds/61/animatedMaps/3/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/0/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/1/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/2/resolutions/2k
-		/v1/versions/5.6/areas/face/textureTypes/albedo/highFrequencyIds/61/animatedMaps/3/resolutions/2k			 
-		*/
-		RequestUrl += "/face/textureTypes";
-		int32 AnimatedMapIndex = 0;
-		bool bSupportedTextureType = true;
-		switch (RequestDetails->Type)
-		{
-		case EFaceTextureType::Cavity:
-			RequestUrl += "/cavity/surfaceMaps";
-			break;
-		case EFaceTextureType::Normal:
-		case EFaceTextureType::Normal_Animated_WM1:
-		case EFaceTextureType::Normal_Animated_WM2:
-		case EFaceTextureType::Normal_Animated_WM3:
-			RequestUrl += "/normal/surfaceMaps";
-			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Normal);
-			break;
-		case EFaceTextureType::Basecolor:
-		case EFaceTextureType::Basecolor_Animated_CM1:
-		case EFaceTextureType::Basecolor_Animated_CM2:
-		case EFaceTextureType::Basecolor_Animated_CM3:
-			RequestUrl += "/albedo/tones";
-			AnimatedMapIndex = static_cast<int32>(RequestDetails->Type) - static_cast<int32>(EFaceTextureType::Basecolor);
-			break;
-		default:
-			bSupportedTextureType = false;
-			break;
-		}
-		check(bSupportedTextureType);
-		RequestUrl += "/highFrequencyIds/" + FString::FromInt(RequestDetails->Index) + "/animatedMaps/" + FString::FromInt(AnimatedMapIndex);
-		RequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
 #endif
 
 		return true;

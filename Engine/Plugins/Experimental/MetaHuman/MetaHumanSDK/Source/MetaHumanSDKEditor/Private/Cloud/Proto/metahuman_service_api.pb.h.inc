@@ -140,6 +140,32 @@ inline bool RefinementLevel_Parse(
   return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<RefinementLevel>(
     RefinementLevel_descriptor(), name, value);
 }
+enum ExportLayers : int {
+  EXPORT_LAYER_UNKNOWN = 0,
+  EXPORT_LAYER_NONE = 1,
+  EXPORT_LAYER_RBF = 2,
+  ExportLayers_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::min(),
+  ExportLayers_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<::PROTOBUF_NAMESPACE_ID::int32>::max()
+};
+bool ExportLayers_IsValid(int value);
+constexpr ExportLayers ExportLayers_MIN = EXPORT_LAYER_UNKNOWN;
+constexpr ExportLayers ExportLayers_MAX = EXPORT_LAYER_RBF;
+constexpr int ExportLayers_ARRAYSIZE = ExportLayers_MAX + 1;
+
+const ::PROTOBUF_NAMESPACE_ID::EnumDescriptor* ExportLayers_descriptor();
+template<typename T>
+inline const std::string& ExportLayers_Name(T enum_t_value) {
+  static_assert(::std::is_same<T, ExportLayers>::value ||
+    ::std::is_integral<T>::value,
+    "Incorrect type passed to function ExportLayers_Name.");
+  return ::PROTOBUF_NAMESPACE_ID::internal::NameOfEnum(
+    ExportLayers_descriptor(), enum_t_value);
+}
+inline bool ExportLayers_Parse(
+    ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, ExportLayers* value) {
+  return ::PROTOBUF_NAMESPACE_ID::internal::ParseNamedEnum<ExportLayers>(
+    ExportLayers_descriptor(), name, value);
+}
 // ===================================================================
 
 class Vertex final :
@@ -1240,6 +1266,7 @@ class Quality final :
   enum : int {
     kRigTypeFieldNumber = 1,
     kRefinementLevelFieldNumber = 2,
+    kExportLayersFieldNumber = 3,
   };
   // .metahuman_service_api.RigType rig_type = 1;
   void clear_rig_type();
@@ -1259,6 +1286,15 @@ class Quality final :
   void _internal_set_refinement_level(::metahuman_service_api::RefinementLevel value);
   public:
 
+  // .metahuman_service_api.ExportLayers export_layers = 3;
+  void clear_export_layers();
+  ::metahuman_service_api::ExportLayers export_layers() const;
+  void set_export_layers(::metahuman_service_api::ExportLayers value);
+  private:
+  ::metahuman_service_api::ExportLayers _internal_export_layers() const;
+  void _internal_set_export_layers(::metahuman_service_api::ExportLayers value);
+  public:
+
   // @@protoc_insertion_point(class_scope:metahuman_service_api.Quality)
  private:
   class _Internal;
@@ -1268,6 +1304,7 @@ class Quality final :
   typedef void DestructorSkippable_;
   int rig_type_;
   int refinement_level_;
+  int export_layers_;
   mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   friend struct ::TableStruct_metahuman_5fservice_5fapi_2eproto;
 };
@@ -2696,6 +2733,26 @@ inline void Quality::set_refinement_level(::metahuman_service_api::RefinementLev
   // @@protoc_insertion_point(field_set:metahuman_service_api.Quality.refinement_level)
 }
 
+// .metahuman_service_api.ExportLayers export_layers = 3;
+inline void Quality::clear_export_layers() {
+  export_layers_ = 0;
+}
+inline ::metahuman_service_api::ExportLayers Quality::_internal_export_layers() const {
+  return static_cast< ::metahuman_service_api::ExportLayers >(export_layers_);
+}
+inline ::metahuman_service_api::ExportLayers Quality::export_layers() const {
+  // @@protoc_insertion_point(field_get:metahuman_service_api.Quality.export_layers)
+  return _internal_export_layers();
+}
+inline void Quality::_internal_set_export_layers(::metahuman_service_api::ExportLayers value) {
+  
+  export_layers_ = value;
+}
+inline void Quality::set_export_layers(::metahuman_service_api::ExportLayers value) {
+  _internal_set_export_layers(value);
+  // @@protoc_insertion_point(field_set:metahuman_service_api.Quality.export_layers)
+}
+
 // -------------------------------------------------------------------
 
 // AutorigRequest
@@ -3041,6 +3098,11 @@ template <> struct is_proto_enum< ::metahuman_service_api::RefinementLevel> : ::
 template <>
 inline const EnumDescriptor* GetEnumDescriptor< ::metahuman_service_api::RefinementLevel>() {
   return ::metahuman_service_api::RefinementLevel_descriptor();
+}
+template <> struct is_proto_enum< ::metahuman_service_api::ExportLayers> : ::std::true_type {};
+template <>
+inline const EnumDescriptor* GetEnumDescriptor< ::metahuman_service_api::ExportLayers>() {
+  return ::metahuman_service_api::ExportLayers_descriptor();
 }
 
 PROTOBUF_NAMESPACE_CLOSE

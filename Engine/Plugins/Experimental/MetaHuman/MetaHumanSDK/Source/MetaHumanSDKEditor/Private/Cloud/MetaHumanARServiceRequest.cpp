@@ -2,12 +2,16 @@
 #include "Cloud/MetaHumanARServiceRequest.h"
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 #include "Cloud/MetaHumanZlib.h"
-#include "JsonDomBuilder.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "Logging/StructuredLog.h"
 #include "DNAUtils.h"
 #include "DNACommon.h"
 #include "DNAReader.h"
+
+#define DEBUG_SAVE_PROTOBUF_PAYLOAD 1
+#if DEBUG_SAVE_PROTOBUF_PAYLOAD
+#include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#endif // #ifdef DEBUG_SAVE_PROTOBUF_PAYLOAD
 
 THIRD_PARTY_INCLUDES_START
 #pragma warning(disable:4068)
@@ -136,12 +140,30 @@ namespace UE::MetaHuman
 				Quality->set_refinement_level(metahuman_service_api::REFINEMENT_LEVEL_NONE);
 				break;
 			}
+			metahuman_service_api::ExportLayers export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_UNKNOWN;
+			switch (SolveParameters.ExportLayers)
+			{
+			case EExportLayers::Rbf:
+				export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_RBF;
+				break;
+			case EExportLayers::None:
+				export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_NONE;
+				break;
+			default:;
+			}			
 			ProtoRequest.set_allocated_quality(Quality);
 			
 			const size_t SizeOfProtoRequest = ProtoRequest.ByteSizeLong();
 			TArray<uint8> ProtoRequestData;
 			ProtoRequestData.SetNumUninitialized(SizeOfProtoRequest);
 			ProtoRequest.SerializeToArray(ProtoRequestData.GetData(), SizeOfProtoRequest);
+
+#if DEBUG_SAVE_PROTOBUF_PAYLOAD
+			{
+				const FString PayloadSaveName = FPaths::ProjectDir() / TEXT("ars_proto.bin");
+				FFileHelper::SaveArrayToFile(ProtoRequestData, *PayloadSaveName);
+			}
+#endif
 
 			HttpRequest->SetHeader("Content-Type", TEXT("application/octet-stream"));
 			HttpRequest->SetContent(MoveTemp(ProtoRequestData));

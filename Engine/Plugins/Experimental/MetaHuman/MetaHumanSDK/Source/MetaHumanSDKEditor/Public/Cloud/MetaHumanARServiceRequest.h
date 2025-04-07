@@ -17,6 +17,13 @@ namespace UE::MetaHuman
 		Medium
 	};
 
+	enum class EExportLayers
+	{
+		Default, // can be anything, down to the current service implementation. Only use if you really don't care
+		None,
+		Rbf,
+	};
+
 	struct METAHUMANSDKEDITOR_API FTargetSolveParameters
 	{
 		FTargetSolveParameters() = default;
@@ -35,6 +42,7 @@ namespace UE::MetaHuman
 		int32 HighFrequency = 0;
 		ERigType RigType = ERigType::JointsOnly;
 		ERigRefinementLevel RigRefinementLevel = ERigRefinementLevel::None;
+		EExportLayers ExportLayers = EExportLayers::Rbf;
 		float Scale = 1.0f;
 		FString ModelIdentifier;
 	};
