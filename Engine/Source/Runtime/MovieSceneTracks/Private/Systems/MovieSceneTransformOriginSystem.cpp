@@ -119,7 +119,8 @@ struct FGatherTransformOriginsFromSubscenes
 			}
 			else
 			{
-				TransformOriginsByInstanceID->Insert(Mapping.Child.InstanceID, (*TransformOriginsByInstanceID)[Mapping.Parent.InstanceID]);
+				const FTransform ParentTransform = (*TransformOriginsByInstanceID)[Mapping.Parent.InstanceID];
+				TransformOriginsByInstanceID->Insert(Mapping.Child.InstanceID, ParentTransform);
 			}
 		}
 	}
