@@ -209,9 +209,10 @@ private:
 		const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
-	bool ProcessScheduledTasks();
+	bool ProcessScheduledTasks(double EndTime);
 	void ExecuteTasksEnded();
 	bool ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask = nullptr, bool bForceCheckPausedTasks = false);
+	void CheckState(bool bIsInGameThread);
 
 	TSet<IPCGGraphExecutionSource*> Cancel(TFunctionRef<bool(TWeakInterfacePtr<IPCGGraphExecutionSource>)> CancelFilter);
 	void ClearAllTasks();
