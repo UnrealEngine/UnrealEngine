@@ -260,7 +260,6 @@ UNiagaraSystem::UNiagaraSystem(const FObjectInitializer& ObjectInitializer)
 , bIgnoreParticleReadsForAttributeTrim(false)
 , bDisableDebugSwitches(false)
 , bDisableDebugSwitchesOnCook(true)
-, bNeedsRequestCompile(false)
 , bCompileForEdit(false)
 #endif
 , bSupportLargeWorldCoordinates(true)
@@ -375,7 +374,7 @@ void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *Targ
 	
 	EnsureFullyLoaded();
 
-	if (bNeedsRequestCompile)
+	if (NeedsRequestCompile())
 	{
 		RequestCompile(false, nullptr, TargetPlatform);
 	}
@@ -760,7 +759,7 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 
 #if WITH_EDITORONLY_DATA
 	// check if the system needs to be compiled and start a compile task if necessary
-	bNeedsRequestCompile = false;
+	RequestCompileStatus = ERequestCompileStatus::None;
 	if (GetOutermost()->HasAnyPackageFlags(EPackageFlags::PKG_Cooked) == false)
 	{
 		bool bSystemScriptsAreSynchronized = true;
@@ -790,7 +789,8 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 
 		if (bSystemScriptsAreSynchronized == false || bEmitterScriptsAreSynchronized == false)
 		{
-			bNeedsRequestCompile = true;
+			RequestCompileStatus = ERequestCompileStatus::RequestPendingOnDemand;
+
 			if (IsRunningCommandlet())
 			{
 				// Call modify here so that the system will resave the compile ids and script vm when running the resave
@@ -1947,7 +1947,7 @@ void UNiagaraSystem::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMe
 
 bool UNiagaraSystem::HasOutstandingCompilationRequests(bool bIncludingGPUShaders) const
 {
-	if (bNeedsRequestCompile)
+	if (NeedsRequestCompile())
 	{
 		return true;
 	}
@@ -2964,7 +2964,7 @@ void UNiagaraSystem::SetCompileForEdit(bool bNewCompileForEdit)
 	if (bNewCompileForEdit != bCompileForEdit)
 	{
 		bCompileForEdit = bNewCompileForEdit;
-		bNeedsRequestCompile = true;
+		RequestCompileStatus = ERequestCompileStatus::RequestPending;
 	}
 }
 
@@ -2975,7 +2975,13 @@ void UNiagaraSystem::WaitForCompilationComplete(bool bIncludingGPUShaders, bool 
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL(*GetPathName(), NiagaraChannel);
 	COOK_STAT(FScopedDurationTimer DurationTimer(NiagaraScriptCookStats::NiagaraSystemWaitForCompilationCompleteTime));
 
-	if (bNeedsRequestCompile)
+	// Early out as we have never issued a compilation request so can avoid doing so
+	if ( RequestCompileStatus == ERequestCompileStatus::RequestPendingOnDemand )
+	{
+		return;
+	}
+
+	if (NeedsRequestCompile())
 	{
 		RequestCompile(false);
 	}
@@ -3060,7 +3066,7 @@ bool UNiagaraSystem::HasActiveCompilations() const
 
 bool UNiagaraSystem::PollForCompilationComplete(bool bFlushRequestCompile)
 {
-	if (bNeedsRequestCompile && bFlushRequestCompile)
+	if (NeedsRequestCompile() && bFlushRequestCompile)
 	{
 		RequestCompile(false);
 	}
@@ -3568,7 +3574,7 @@ bool UNiagaraSystem::RequestCompile(bool bForce, FNiagaraSystemUpdateContext* Op
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNiagaraSystem::RequestCompile)
 
-	bNeedsRequestCompile = false;
+	RequestCompileStatus = ERequestCompileStatus::None;
 
 	// We remove emitters and scripts on dedicated servers, so skip further work.
 	const bool bIsDedicatedServer = !GIsClient && GIsServer;
