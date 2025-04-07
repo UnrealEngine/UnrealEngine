@@ -392,7 +392,9 @@ TArray<UOptimusNodePin*> UOptimusNode_DataInterface::GetPropertyPins() const
 	for (const FOptimusCDIPropertyPinDefinition& Definition : PropertyPinDefinitions)
 	{
 		UOptimusNodePin* Pin = FindPinFromPath({Definition.PinName});
-		if (ensure(Pin) && ensure(Pin->GetDirection() == EOptimusNodePinDirection::Input))
+		// No need to ensure a pin is found here since older version of the data interface does not attempt to create
+		// property pins that were added later. 
+		if (Pin && Pin->GetDirection() == EOptimusNodePinDirection::Input)
 		{
 			Result.Add(Pin);
 		}
