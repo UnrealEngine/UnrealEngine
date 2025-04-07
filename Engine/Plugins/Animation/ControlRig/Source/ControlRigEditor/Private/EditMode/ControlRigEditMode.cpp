@@ -216,6 +216,7 @@ FControlRigEditMode::~FControlRigEditMode()
 	DestroyShapesActors(nullptr);
 	OnControlRigAddedOrRemovedDelegate.Clear();
 	OnControlRigSelectedDelegate.Clear();
+	OnControlRigVisibilityChangedDelegate.Clear();
 
 	TArray<TWeakObjectPtr<UControlRig>> PreviousRuntimeRigs = RuntimeControlRigs;
 	for (int32 PreviousRuntimeRigIndex = 0; PreviousRuntimeRigIndex < PreviousRuntimeRigs.Num(); PreviousRuntimeRigIndex++)
@@ -547,6 +548,7 @@ void FControlRigEditMode::Exit()
 	ClearOutAnyActiveTools();
 	OnControlRigAddedOrRemovedDelegate.Clear();
 	OnControlRigSelectedDelegate.Clear();
+	OnControlRigVisibilityChangedDelegate.Clear();
 	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 	{
 		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
@@ -3517,6 +3519,10 @@ void FControlRigEditMode::ToggleManipulators()
 				FScopedTransaction ScopedTransaction(LOCTEXT("ToggleControlsVisibility", "Toggle Controls Visibility"),!GIsTransacting);
 				ControlRig->Modify();
 				ControlRig->ToggleControlsVisible();
+				if (OnControlRigVisibilityChangedDelegate.IsBound())
+				{
+					OnControlRigVisibilityChangedDelegate.Broadcast(ControlRig);
+				}
 			}
 		}
 	}
@@ -3557,6 +3563,11 @@ void FControlRigEditMode::ToggleModuleManipulators()
 									Rig->ToggleControlsVisible();
 								}
 							}
+						}
+
+						if (OnControlRigVisibilityChangedDelegate.IsBound())
+						{
+							OnControlRigVisibilityChangedDelegate.Broadcast(ControlRig);
 						}
 					}
 				}

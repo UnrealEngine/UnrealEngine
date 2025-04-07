@@ -22,6 +22,7 @@ FControlRigBaseDockableView::~FControlRigBaseDockableView()
 	{
 		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
 		EditMode->OnControlRigSelected().RemoveAll(this);
+		EditMode->OnControlRigVisibilityChanged().RemoveAll(this);
 	}
 }
 
@@ -43,12 +44,17 @@ void FControlRigBaseDockableView::SetEditMode(FControlRigEditMode& InEditMode)
 	{
 		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
 		EditMode->OnControlRigAddedOrRemoved().AddRaw(this, &FControlRigBaseDockableView::HandleControlAdded);
+		EditMode->OnControlRigVisibilityChanged().AddRaw(this, &FControlRigBaseDockableView::HandleRigVisibilityChanged);
 		EditMode->OnControlRigSelected().RemoveAll(this);
 		EditMode->OnControlRigSelected().AddRaw(this, &FControlRigBaseDockableView::HandlElementSelected);
 	}
 }
 
 void FControlRigBaseDockableView::HandleControlAdded(UControlRig* ControlRig, bool bIsAdded)
+{
+}
+
+void FControlRigBaseDockableView::HandleRigVisibilityChanged(UControlRig* control_rig)
 {
 }
 

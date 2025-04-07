@@ -267,6 +267,34 @@ void FMultiRigTreeElement::RefreshDisplaySettings(const URigHierarchy* InHierarc
 	}
 
 }
+
+bool FMultiRigTreeElement::AreControlsVisible() const
+{
+	switch (Data.Type)
+	{
+		case FMultiRigData::EMultiRigDataType_ControlRig:
+		{
+			if (TStrongObjectPtr<UControlRig> Rig = Data.WeakControlRig.Pin())
+			{
+				return Rig->GetControlsVisible();
+			}
+			break;
+		}
+		case FMultiRigData::EMultiRigDataType_Module:
+		{
+			if (FRigModuleInstance* Module = Data.GetModuleInstance())
+			{
+				if (UControlRig* ModuleRig = Module->GetRig())
+				{
+					return ModuleRig->GetControlsVisible();
+				}
+			}
+			break;
+		}
+	}
+	return false;
+}
+
 //////////////////////////////////////////////////////////////
 /// SMultiRigHierarchyItem
 ///////////////////////////////////////////////////////////
@@ -363,7 +391,6 @@ FReply SMultiRigHierarchyItem::OnToggleVisibilityClicked()
 						bSetControlsVisible = !Rig->GetControlsVisible();
 					}
 
-					ElementToToggle->bAreControlsVisible = bSetControlsVisible.GetValue();
 					RigsToToggle.AddUnique(Rig);
 				}
 			}
@@ -506,7 +533,7 @@ TSharedRef<SWidget> SMultiRigHierarchyItem::GenerateWidgetForColumn(const FName&
 				{
 					if (TSharedPtr<FMultiRigTreeElement> Element = WeakRigTreeElement.Pin())
 					{
-						if (Element->bAreControlsVisible && !Element->bIsRowHovered && !Element->bIsEyeballIconHovered)
+						if (Element->AreControlsVisible() && !Element->bIsRowHovered && !Element->bIsEyeballIconHovered)
 						{
 							return FSlateColor(FLinearColor::Transparent);
 						}
@@ -1904,6 +1931,12 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 			}
 		}
 	}
+}
+
+void SControlRigOutliner::HandleRigVisibilityChanged(UControlRig* control_rig)
+{
+	FControlRigBaseDockableView::HandleRigVisibilityChanged(control_rig);
+	HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
 }
 
 void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement> Selection, ESelectInfo::Type SelectInfo)

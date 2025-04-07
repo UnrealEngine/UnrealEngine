@@ -27,6 +27,7 @@ public:
 protected:
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected);
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded);
+	virtual void HandleRigVisibilityChanged(UControlRig* control_rig);
 
 	void HandlElementSelected(UControlRig* Subject, const FRigElementKey& Key, bool bSelected);
 

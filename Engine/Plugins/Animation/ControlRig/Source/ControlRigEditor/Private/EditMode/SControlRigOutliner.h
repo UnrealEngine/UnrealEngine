@@ -147,6 +147,7 @@ public:
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigTreeDisplaySettings& InSettings, bool bPinned);
 
 	void RefreshDisplaySettings(const URigHierarchy* InHierarchy, const FRigTreeDisplaySettings& InSettings);
+	bool AreControlsVisible() const;
 
 	/** The current filter result */
 	ERigTreeFilterResult FilterResult;
@@ -159,9 +160,6 @@ public:
 
 	/** The color to use when rendering the label text */
 	FSlateColor TextColor;
-
-	/** Whether or not the controls of this element are visible */
-	bool bAreControlsVisible = true;
 
 	/** Whether or not this row is being hovered */
 	bool bIsRowHovered = false;
@@ -347,6 +345,7 @@ class SControlRigOutliner : public FControlRigBaseDockableView, public SCompound
 private:
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected) override;
+	virtual void HandleRigVisibilityChanged(UControlRig* control_rig) override;
 
 	//control rig delegates
 	void HandleOnControlRigBound(UControlRig* InControlRig);

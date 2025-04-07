@@ -62,6 +62,7 @@ DECLARE_DELEGATE_ThreeParams(FOnSetRigElementTransform, const FRigElementKey& /*
 DECLARE_DELEGATE_RetVal(TSharedPtr<FUICommandList>, FNewMenuCommandsDelegate);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FControlRigAddedOrRemoved, UControlRig*, bool /*true if added, false if removed*/);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FControlRigSelected, UControlRig*, const FRigElementKey& /*RigElementKey*/,const bool /*bIsSelected*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigVisibilityChanged, UControlRig*);
 DECLARE_DELEGATE_RetVal(UToolMenu*, FOnGetContextMenu);
 
 class FControlRigEditMode;
@@ -229,6 +230,9 @@ public:
 
 	/* Control Rig Selected Delegate*/
 	FControlRigSelected& OnControlRigSelected() { return OnControlRigSelectedDelegate; }
+
+	/* Control Rig Visibility Delegate*/
+	FOnControlRigVisibilityChanged& OnControlRigVisibilityChanged() { return OnControlRigVisibilityChangedDelegate; }
 
 	/** Broadcasts a notification when a gizmo manipulation has started */
 	FControlRigEditModeInteractionStartedEvent& OnGizmoInteractionStarted() { return OnGizmoInteractionStartedDelegate; }
@@ -457,6 +461,7 @@ protected:
 	FSimpleMulticastDelegate OnAnimSystemInitializedDelegate;
 	FControlRigAddedOrRemoved OnControlRigAddedOrRemovedDelegate;
 	FControlRigSelected OnControlRigSelectedDelegate;
+	FOnControlRigVisibilityChanged OnControlRigVisibilityChangedDelegate;
 
 	/** Broadcasts a notification when a gizmo manipulation has started */
 	FControlRigEditModeInteractionStartedEvent OnGizmoInteractionStartedDelegate;
