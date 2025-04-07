@@ -240,6 +240,14 @@ void FAnimNextModuleInstance::Initialize()
 			{
 				TickFunction.bFirstUserEvent = true;
 				bFoundFirstUserEvent = true;
+
+				// Set this first user event to run the bindings event, if it exists
+				auto IsExecuteBindingsEvent = [](const Private::FImplementedModuleEvent& InEvent)
+				{
+					return InEvent.EventName == FRigUnit_AnimNextExecuteBindings_WT::EventName;
+				};
+
+				TickFunction.bRunBindingsEvent = ImplementedModuleEvents.ContainsByPredicate(IsExecuteBindingsEvent);
 			}
 		}
 

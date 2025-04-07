@@ -24,6 +24,11 @@ void FModuleEventTickFunction::Initialize(float InDeltaTime)
 	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextInitializeEvent::EventName, InDeltaTime);
 }
 
+void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
+{
+	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextExecuteBindings_WT::EventName, InDeltaTime);
+}
+
 void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(AnimNext_Module_EndTick, FColor::Orange);
@@ -119,11 +124,20 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	FModuleWriteGuard Guard(ModuleInstance);
 
-	// Run the pending initialize if required
-	if (bFirstUserEvent && ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
+	if (bFirstUserEvent)
 	{
-		Initialize(InDeltaTime);
-		ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
+		if (bRunBindingsEvent)
+		{
+			// Execute any WT bindings
+			ExecuteBindings_WT(InDeltaTime);
+		}
+
+		// Run the pending initialize if required
+		if (ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
+		{
+			Initialize(InDeltaTime);
+			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
+		}
 	}
 
 	while (!PreExecuteTasks.IsEmpty())

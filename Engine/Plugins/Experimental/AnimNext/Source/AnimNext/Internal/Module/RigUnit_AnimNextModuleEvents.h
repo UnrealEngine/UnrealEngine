@@ -97,6 +97,7 @@ struct ANIMNEXT_API FRigUnit_AnimNextExecuteBindings_WT : public FRigUnit_AnimNe
 	virtual FName GetEventName() const override final { return EventName; }
 	virtual int32 GetSortOrder() const override final { return 1; }	// Sort after GT bindings
 	virtual bool IsUserEvent() const override final { return false; }
+	virtual bool IsTask() const override final { return false; }
 
 	// FRigUnit_AnimNextModuleEventBase interface
 	virtual UE::AnimNext::EModuleEventPhase GetEventPhase() const override final { return UE::AnimNext::EModuleEventPhase::PreExecute; }

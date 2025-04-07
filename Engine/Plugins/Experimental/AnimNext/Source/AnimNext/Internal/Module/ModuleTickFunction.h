@@ -36,6 +36,7 @@ struct FModuleEventTickFunction : public FTickFunction
 	virtual FString DiagnosticMessage() override;
 
 	void Initialize(float DeltaTime);
+	void ExecuteBindings_WT(float DeltaTime);
 	void Run(float DeltaTime);
 	void EndTick(float DeltaTime);
 
@@ -63,6 +64,7 @@ struct FModuleEventTickFunction : public FTickFunction
 	uint8 bLastUserEvent : 1 = false;
 	uint8 bFirstUserEvent : 1 = false;
 	uint8 bUserEvent : 1 = false;
+	uint8 bRunBindingsEvent : 1 = false;
 
 	// External dependencies that this tick function needs to unregister when it is destroyed
 	TArray<FTickPrerequisite> ExternalSubsequents;
