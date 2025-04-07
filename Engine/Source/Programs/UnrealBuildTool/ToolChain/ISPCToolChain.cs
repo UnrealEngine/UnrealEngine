@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
+using Microsoft.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using EpicGames.Core;
-using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -30,6 +31,33 @@ namespace UnrealBuildTool
 			bMergeModules = Target.bMergeModules;
 			bAllowUbaCompression = Target.bAllowUbaCompression;
 			TargetRules = Target;
+		}
+
+		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		{
+			base.GetExternalDependencies(ExternalDependencies);
+
+			ExternalDependencies.Add(FileItem.GetItemByPath(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform)));
+			string? ISPCHostBytecodeCompilerPath = GetISPCHostBytecodeCompilerPath(BuildHostPlatform.Current.Platform);
+			if (ISPCHostBytecodeCompilerPath != null)
+			{
+				ExternalDependencies.Add(FileItem.GetItemByPath(ISPCHostBytecodeCompilerPath));
+			}
+
+			if (TargetRules != null)
+			{
+				string Platform = TargetRules.Platform == UnrealTargetPlatform.Win64 ? "Windows" : TargetRules.Platform.ToString();
+				FileItem PlatformConfig = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.RootDirectory, "Platforms", Platform, "Config", $"{Platform}_SDK.json"));
+				if (PlatformConfig.Exists)
+				{
+					ExternalDependencies.Add(PlatformConfig);
+				}
+				PlatformConfig = FileItem.GetItemByFileReference(FileReference.Combine(Unreal.RootDirectory, "Config", Platform, $"{Platform}_SDK.json"));
+				if (PlatformConfig.Exists)
+				{
+					ExternalDependencies.Add(PlatformConfig);
+				}
+			}
 		}
 
 		/// <summary>

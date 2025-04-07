@@ -614,6 +614,7 @@ namespace UnrealBuildTool
 		{
 			InnerToolChain.GetExternalDependencies(ExternalDependencies);
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(FileReference.Combine(new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)), "PVS-Studio", "Settings.xml")));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(AnalyzerFile));
 		}
 
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)

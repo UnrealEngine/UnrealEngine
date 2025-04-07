@@ -231,6 +231,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected abstract ClangToolChainInfo GetToolChainInfo();
 
+		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
+		{
+			base.GetExternalDependencies(ExternalDependencies);
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(LazyInfo.Value.Clang));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(LazyInfo.Value.Archiver));
+		}
+
 		public override FileReference? GetCppCompilerPath()
 		{
 			return LazyInfo.Value.Clang;

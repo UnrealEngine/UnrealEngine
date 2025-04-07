@@ -174,8 +174,15 @@ namespace UnrealBuildTool
 
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
 		{
+			base.GetExternalDependencies(ExternalDependencies);
+
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.CompilerPath));
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.LinkerPath));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ResourceCompilerPath));
+			if (EnvVars.Compiler != EnvVars.ToolChain)
+			{
+				ExternalDependencies.Add(FileItem.GetItemByFileReference(EnvVars.ToolchainCompilerPath));
+			}
 		}
 
 		public static void AddDefinition(List<string> Arguments, string Definition)
