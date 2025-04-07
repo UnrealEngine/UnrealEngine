@@ -350,8 +350,10 @@ namespace uba
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Connected to %s:%u", host, port));
 			PostNewTrace(0, false);
 
-			while (m_hwnd && m_client->IsConnected() && !m_clientDisconnect.IsSet(1000))
-				;
+			while (m_hwnd && m_client->IsConnected() && !m_clientDisconnect.IsSet(100))
+			{
+				m_trace.UpdateReceiveClient(*m_client);
+			}
 
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Disconnected..."));
 
@@ -368,9 +370,9 @@ namespace uba
 	{
 		m_looping = true;
 		m_autoScroll = false;
+		m_fileName.Append(fileName);
 		if (!StartHwndThread())
 			return true;
-		m_fileName.Append(fileName);
 		PostNewTrace(replay, 0);
 		return true;
 	}
@@ -972,15 +974,21 @@ namespace uba
 		if (m_traceView.sessions.empty() && !m_parentHwnd)
 		{
 			StringBuffer<> str[2];
-			str[1].Append(TCV("Click here to open trace file"));
-			if (m_listenChannel.count)
+			if (!m_fileName.IsEmpty())
 			{
-				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
-				str[1].Append(TCV(" instead"));
+				str[0].Append(TCV("Loading trace file"));
 			}
 			else
-				str[0].Append(TCV("No trace active"));
-
+			{
+				str[1].Append(TCV("Click here to open trace file"));
+				if (m_listenChannel.count)
+				{
+					str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
+					str[1].Append(TCV(" instead"));
+				}
+				else
+					str[0].Append(TCV("No trace active"));
+			}
 			SetActiveFont(m_popupFont);
 			DrawCenteredText(str, 2, false);
 			return;

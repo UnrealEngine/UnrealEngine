@@ -187,6 +187,31 @@ namespace uba
 		outChanged = false;
 		if (!m_memoryHandle.IsValid())
 			return true;
+
+		if (!client.IsConnected() && !out.finished)
+		{
+			for (auto& session : out.sessions)
+				for (auto& processor : session.processors)
+				{
+					auto& process = processor.processes.back();
+					if (process.stop == ~u64(0))
+					{
+						process.stop = GetTime() - out.startTime;
+						process.exitCode = 0; // This is wrong but since we didn't get the final result we can't tell if it was success or not
+						process.bitmapDirty = true;
+					}
+				}
+			out.finished = true;
+			return false;
+		}
+
+		SCOPED_FUTEX_READ(m_memoryFutex, lock);
+		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
+		return ReadMemory(out, false, ~u64(0));
+	}
+
+	bool TraceReader::UpdateReceiveClient(NetworkClient& client)
+	{
 		while (true)
 		{
 			u32 pos = u32(m_memoryEnd - m_memoryBegin);
@@ -196,31 +221,18 @@ namespace uba
 			writer.WriteU32(pos);
 			StackBinaryReader<SendDefaultSize> reader;
 			if (!msg.Send(reader))
-			{
-				for (auto& session : out.sessions)
-					for (auto& processor : session.processors)
-					{
-						auto& process = processor.processes.back();
-						if (process.stop == ~u64(0))
-						{
-							process.stop = GetTime() - out.startTime;
-							process.exitCode = 0; // This is wrong but since we didn't get the final result we can't tell if it was success or not
-							process.bitmapDirty = true;
-						}
-					}
-				out.finished = true;
 				return false;
-			}
-			u64 remotePos = reader.ReadU32();
+			u64 remotePos = reader.ReadU32();(void)remotePos;
 			u32 left = u32(reader.GetLeft());
+
+			SCOPED_FUTEX(m_memoryFutex, lock);
 			reader.ReadBytes(m_memoryEnd, left);
 			pos += left;
 			m_memoryEnd += left;
 			if (remotePos == pos)
 				break;
 		}
-		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
-		return ReadMemory(out, false, ~u64(0));
+		return true;
 	}
 
 	bool TraceReader::StartReadNamed(TraceView& out, const tchar* namedTrace, bool silentFail, bool replay)

@@ -204,6 +204,7 @@ namespace uba
 		// Use for network
 		bool StartReadClient(TraceView& out, NetworkClient& client);
 		bool UpdateReadClient(TraceView& out, NetworkClient& client, bool& outChanged);
+		bool UpdateReceiveClient(NetworkClient& client);
 
 		// Use for local
 		bool StartReadNamed(TraceView& out, const tchar* namedTrace, bool silentFail = false, bool replay = false);
@@ -241,5 +242,6 @@ namespace uba
 		u8* m_memoryPos = nullptr;
 		u8* m_memoryEnd = nullptr;
 		HANDLE m_hostProcess = NULL;
+		Futex m_memoryFutex;
 	};
 }
