@@ -1057,6 +1057,8 @@ protected:
 	virtual int32 TextureProperty(int32 TextureIndex, EMaterialExposedTextureProperty Property) override;
 	virtual int32 TextureFromCollection(int32 TextureCollectionCodeIndex, int32 IndexIntoCollection, EMaterialValueType ResultTextureType) override;
 
+	virtual int32 TextureStreamingInfo(int32 TextureReferenceIndex, int32 TextureIndex, int32 CoordinateIndex) override;
+
 	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral) override;
 	virtual int32 GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute) override;
 	

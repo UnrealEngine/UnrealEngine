@@ -8220,6 +8220,19 @@ int32 FHLSLMaterialTranslator::TextureFromCollection(int32 TextureCollectionCode
 	);
 }
 
+int32 FHLSLMaterialTranslator::TextureStreamingInfo(int32 TextureReferenceIndex, int32 TextureIndex, int32 CoordinateIndex)
+{
+	EMaterialValueType TextureType = GetParameterType(TextureIndex);
+
+	if (!(TextureType & MCT_Texture))
+	{
+		Errorf(TEXT("Sampling unknown texture type: %s"), DescribeType(TextureType));
+		return INDEX_NONE;
+	}
+
+	return AddCodeChunk(MCT_Float, TEXT("MaterialStoreTexCoordScale(Parameters, %s, %d)"), *CoerceParameter(CoordinateIndex, MCT_Float2), TextureReferenceIndex);
+}
+
 int32 FHLSLMaterialTranslator::SampleMaterialCache(int32 TexCoordIndexLiteral)
 {
 	int32 TexCoord = TextureCoordinate(TexCoordIndexLiteral, false, false);

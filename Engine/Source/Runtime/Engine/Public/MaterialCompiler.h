@@ -328,6 +328,8 @@ public:
 	virtual int32 TextureCollectionCount(int32 InTextureCollectionCodeIndex) = 0;
 	virtual int32 TextureFromCollection(int32 TextureCollectionCodeIndex, int32 IndexIntoCollectionCodeIndex, EMaterialValueType ResultTextureType) = 0;
 
+	virtual int32 TextureStreamingInfo(int32 TextureReferenceIndex, int32 TextureIndex, int32 CoordinateIndex) = 0;
+
 	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral) = 0;
 	virtual int32 GetMaterialCacheAttribute(int32 MaterialCacheIndex, const FGuid& Attribute) = 0;
 	
@@ -1031,6 +1033,11 @@ public:
 	virtual int32 TextureFromCollection(int32 TextureCollectionCodeIndex, int32 IndexIntoCollectionCodeIndex, EMaterialValueType ResultTextureType) override
 	{
 		return Compiler->TextureFromCollection(TextureCollectionCodeIndex, IndexIntoCollectionCodeIndex, ResultTextureType);
+	}
+
+	virtual int32 TextureStreamingInfo(int32 TextureReferenceIndex, int32 TextureIndex, int32 CoordinateIndex) override
+	{
+		return Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureIndex, CoordinateIndex);
 	}
 
 	virtual int32 SampleMaterialCache(int32 TexCoordIndexLiteral)

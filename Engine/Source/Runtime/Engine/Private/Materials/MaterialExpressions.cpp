@@ -300,6 +300,7 @@
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
 #include "Materials/MaterialExpressionIsFirstPerson.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
+#include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -23841,6 +23842,93 @@ bool UMaterialExpressionConvert::IsValidComponentIndex(int32 InComponentIndex, E
 {
 	return InComponentIndex < MaterialExpressionConvertType::GetComponentCount(InType);
 }
+#endif // WITH_EDITOR
+
+
+UMaterialExpressionRecordTextureStreamingInfo::UMaterialExpressionRecordTextureStreamingInfo(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITOR
+	bShowOutputNameOnPin = true;
+
+	Outputs.Reset();
+	Outputs.Add(FExpressionOutput(TEXT("Tex")));
+#endif
+}
+
+#if WITH_EDITOR
+
+FExpressionInput* UMaterialExpressionRecordTextureStreamingInfo::GetInput(int32 InputIndex)
+{
+	switch (InputIndex)
+	{
+	case 0: return &TextureObject;
+	case 1: return &Coordinates;
+	}
+
+	return nullptr;
+}
+
+EMaterialValueType UMaterialExpressionRecordTextureStreamingInfo::GetInputValueType(int32 InputIndex)
+{
+	switch (InputIndex)
+	{
+	case 0: return MCT_Texture2D;
+	case 1: return MCT_Float2;
+	}
+
+	return MCT_Unknown;
+}
+
+EMaterialValueType UMaterialExpressionRecordTextureStreamingInfo::GetOutputValueType(int32 OutputIndex)
+{
+	if (TextureObject.GetTracedInput().Expression)
+	{
+		return TextureObject.GetTracedInput().Expression->GetOutputValueType(0);
+	}
+	return MCT_Texture2D;
+}
+
+void UMaterialExpressionRecordTextureStreamingInfo::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Record Texture Streaming"));
+}
+
+void UMaterialExpressionRecordTextureStreamingInfo::GetExpressionToolTip(TArray<FString>& OutToolTip)
+{
+	ConvertToMultilineToolTip(
+		TEXT("Adds functionality to record the material UV scales for use by the automatic texture streaming system. If this material uses Texture ")
+		TEXT("Sample nodes then this node isn't required. But if any texture sampling is done inside Custom HLSL nodes then this node should be added ")
+		TEXT("so that the texture streaming system can record the UV scales of the texture being sampled."), 40, OutToolTip);
+}
+
+int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!TextureObject.GetTracedInput().Expression)	
+	{
+		return Compiler->Errorf(TEXT("Missing input TextureObject"));
+	}
+	const int32 TextureCodeIndex = TextureObject.Compile(Compiler);
+	
+	if (!Coordinates.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing input UV Coordinates"));
+	}
+	const int32 CoordinatesCodeIndex = Coordinates.Compile(Compiler);
+
+	int32 TextureReferenceIndex = INDEX_NONE;
+	EMaterialSamplerType EffectiveSamplerType = SAMPLERTYPE_Color;
+	TOptional<FName> EffectiveParameterName;
+	if (!Compiler->GetTextureForExpression(TextureCodeIndex, TextureReferenceIndex, EffectiveSamplerType, EffectiveParameterName))
+	{
+		return CompilerError(Compiler, TEXT("TextureObject input requires a texture value"));
+	}
+
+	Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureCodeIndex, CoordinatesCodeIndex);
+
+	return TextureCodeIndex;
+}
+
 #endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
