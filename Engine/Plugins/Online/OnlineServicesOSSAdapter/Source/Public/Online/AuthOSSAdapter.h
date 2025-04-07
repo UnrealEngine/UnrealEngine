@@ -87,7 +87,7 @@ protected:
 
 	TOnlineAsyncOpHandle<FAuthHandleLoginStatusChangedImpl> HandleLoginStatusChangedImplOp(FAuthHandleLoginStatusChangedImpl::Params&& Params);
 
-	bool PopulateAttributes(const TSharedPtr<FAccountInfoOSSAdapter>& AccountInfoOSSAdapter) const;
+	bool PopulateAttributes(FAccountInfoOSSAdapter& AccountInfoOSSAdapter) const;
 
 	FAccountInfoRegistryOSSAdapter AccountInfoRegistryOSSAdapter;
 	FDelegateHandle OnLoginStatusChangedHandle[MAX_LOCAL_PLAYERS];
