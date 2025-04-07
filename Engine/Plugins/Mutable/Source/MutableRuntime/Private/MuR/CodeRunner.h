@@ -707,3 +707,11 @@ namespace  mu
 	extern FImageOperator MakeImageOperator(CodeRunner* Runner);
 
 }
+
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+namespace mu::Private
+{
+	FString DumpItemScheduledCallstack(const FScheduledOp& Item);
+}
+#endif
+

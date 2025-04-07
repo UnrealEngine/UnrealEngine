@@ -59,6 +59,10 @@
 #include "MuR/SystemPrivate.h"
 #include "Templates/Tuple.h"
 
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+#include "GenericPlatform/GenericPlatformStackWalk.h"
+#endif
+
 namespace
 {
 
@@ -97,6 +101,33 @@ static FAutoConsoleVariableRef CVarUseImageTransformVectorImpl (
 	TEXT("If set to true, enables the vectorized implementation of the image transform pixel processing."),
 	ECVF_Default);
 }
+
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+
+#define AddOp(...) Invoke([&](){ AddOp(__VA_ARGS__); });
+
+namespace mu::Private
+{
+	FString DumpItemScheduledCallstack(const FScheduledOp& Item)
+	{
+		constexpr SIZE_T MaxStringSize = 16 * 1024;
+		ANSICHAR StackTrace[MaxStringSize];
+
+		FString OutputString;
+
+		constexpr uint32 EntriesToSkip = 3;
+		for (uint32 Index = EntriesToSkip; Index < Item.StackDepth; ++Index)
+		{
+			StackTrace[0] = 0;
+			FPlatformStackWalk::ProgramCounterToHumanReadableString(Index, Item.ScheduleCallstack[Index], StackTrace, MaxStringSize, nullptr);
+			OutputString += FString::Printf(TEXT("\t\t%d %s\n"), Index - EntriesToSkip, ANSI_TO_TCHAR(StackTrace));
+		}
+
+		return OutputString;
+	}
+}
+
+#endif
 
 namespace mu
 {
@@ -7338,5 +7369,10 @@ namespace mu
 			Runner->System->ImagePixelFormatOverride
 		);
 	}
-
 }
+
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+
+#undef AddOp
+
+#endif

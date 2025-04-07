@@ -42,6 +42,9 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Async/Fundamental/Scheduler.h"
 
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+#include "GenericPlatform/GenericPlatformStackWalk.h"
+#endif
 
 static TAutoConsoleVariable<bool> CVarCodeRunnerForceInline(
 	TEXT("mutable.CodeRunnerForceInline"),
@@ -67,7 +70,12 @@ namespace mu
 		{
 			if (ScheduledStagePerOp.get(at) <= dep.Stage)
 			{
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+				FScheduledOp& AddedOp = OpenTasks.Add_GetRef(dep);
+				AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
+#else
 				OpenTasks.Add(dep);
+#endif
 				ScheduledStagePerOp[at] = dep.Stage + 1;
 			}
 		}

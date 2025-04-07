@@ -21,6 +21,10 @@
 #include "HAL/PlatformTLS.h"
 #endif
 
+#ifndef MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+	#define MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK 0	
+#endif
+
 namespace mu::MemoryCounters
 {
 	struct MUTABLERUNTIME_API FInternalMemoryCounter
@@ -157,6 +161,12 @@ namespace mu
 			ImageDesc
 		};
 		EType Type : 1;
+
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+		static constexpr uint64 CallstackMaxDepth = 16;
+		uint64 StackDepth = 0; 
+		uint64 ScheduleCallstack[CallstackMaxDepth];
+#endif
 	};
 
 	inline uint32 GetTypeHash(const FScheduledOp& Op)
