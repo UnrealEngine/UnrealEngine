@@ -1074,6 +1074,11 @@ namespace UnrealVS
 				P4OutputPane.OutputStringThreadSafe($"Running \"{CmdPath}\" {CommandLine}{Environment.NewLine}");
 			});
 
+			const int PollIntervalMs = 100;
+			const int TimeOutS = 10;
+
+			bool bTimedOut = false;
+
 			StringBuilder StdOutSB = new StringBuilder();
 			StringBuilder StdErrSB = new StringBuilder();
 			DateTime Start = DateTime.Now;
@@ -1108,6 +1113,9 @@ namespace UnrealVS
 				ChildProcessList.Add(ChildProcess);
 			}
 
+			Stopwatch ProcessStartTime = new Stopwatch();
+			ProcessStartTime.Start();
+
 			try
 			{
 				ChildProcess.Start();
@@ -1121,34 +1129,49 @@ namespace UnrealVS
 			ChildProcess.BeginErrorReadLine();
 
 			await ProcessExitTaskSource.Task;
-			ChildProcess.WaitForExit();
+
+			while (!ChildProcess.WaitForExit(PollIntervalMs))
+			{
+				if (ProcessStartTime.Elapsed.Seconds >= TimeOutS)
+				{
+					bTimedOut = true;
+					break;
+				}
+			}
 
 			lock (ChildProcessList)
 			{
 				ChildProcessList.Remove(ChildProcess);
 			}
 
-			string StdOut = StdOutSB.ToString();
-			string StdErr = StdErrSB.ToString();
-
-			await ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+			if (!bTimedOut)
 			{
-				await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-				if (StdOut.Length > 0 && bOutputStdOut)
-				{
-					P4OutputPane.OutputStringThreadSafe(StdOut);
-				}
-				if (StdErr.Length > 0)
-				{
-					P4OutputPane.OutputStringThreadSafe(StdErr);
-				}
+				string StdOut = StdOutSB.ToString();
+				string StdErr = StdErrSB.ToString();
 
-				TimeSpan Duration = DateTime.Now - Start;
-				P4OutputPane.OutputStringThreadSafe($"complete {Duration.TotalSeconds.ToString()} {Environment.NewLine}");
-			});
+				await ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+				{
+					await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+					if (StdOut.Length > 0 && bOutputStdOut)
+					{
+						P4OutputPane.OutputStringThreadSafe(StdOut);
+					}
+					if (StdErr.Length > 0)
+					{
+						P4OutputPane.OutputStringThreadSafe(StdErr);
+					}
 
-			bool Result = (ChildProcess.ExitCode == 0 && StdErr.Length == 0);
-			return (Result, StdOut, StdErr);
+					TimeSpan Duration = DateTime.Now - Start;
+					P4OutputPane.OutputStringThreadSafe($"complete {Duration.TotalSeconds.ToString()} {Environment.NewLine}");
+				});
+
+				bool Result = (ChildProcess.ExitCode == 0 && StdErr.Length == 0);
+				return (Result, StdOut, StdErr);
+			}
+			else
+			{
+				return (false, "", $"Timed out while trying to run: {CmdPath} {CommandLine}");
+			}
 		}
 	}
 

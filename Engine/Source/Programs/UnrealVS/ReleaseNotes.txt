@@ -1,3 +1,6 @@
+1.84.8.3
+* Bug fix where invoking p4v commands could cause visual studio to hang
+
 1.84.8.2
 * Bug fix where the package info string is incorrect
 
