@@ -326,5 +326,3 @@ FReply FDataflowOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)
 	}
 	return UE::Editor::Outliner::FTedsOutlinerMode::OnKeyDown(InKeyEvent);
 }
-
-#undef LOCTEXT_NAMESPACE

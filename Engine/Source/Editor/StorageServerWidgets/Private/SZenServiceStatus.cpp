@@ -211,7 +211,7 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 			FText BrowseText = LOCTEXT("ServiceStatus_NoBrowseValue", "-");
 			if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
 			{
-				BrowseText = FText::Format(LOCTEXT("ServiceStatus_Browse", "http://localhost:{0}/dashboard/"),
+				BrowseText = FText::Format(LOCTEXT("ServiceStatus_BrowseLink", "http://localhost:{0}/dashboard/"),
 					FText::AsNumber(CurrentState.LocalPort, &FNumberFormattingOptions::DefaultNoGrouping()));
 			}
 			return BrowseText;
