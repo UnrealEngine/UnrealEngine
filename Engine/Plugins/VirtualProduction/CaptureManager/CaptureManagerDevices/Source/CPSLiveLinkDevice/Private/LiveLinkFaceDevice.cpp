@@ -45,6 +45,8 @@ FText ULiveLinkFaceDevice::GetHealthText() const
 void ULiveLinkFaceDevice::OnDeviceAdded()
 {
 	GetDeviceSettings<ULiveLinkFaceDeviceSettings>()->ConnectAction.DeviceGuid = GetDeviceId();
+
+	Super::OnDeviceAdded();
 }
 
 void ULiveLinkFaceDevice::OnDeviceRemoved()
