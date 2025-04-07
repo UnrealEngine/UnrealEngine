@@ -338,6 +338,11 @@ void FGauntletModuleImpl::InnerTick(const float TimeDelta)
 	}
 #endif
 
+    if (!World)
+    {
+        return;
+    }
+
     if (AGameStateBase* GameState = World->GetGameState())
 	{
 		if (GameState->GetClass() != CurrentGameStateClass)
