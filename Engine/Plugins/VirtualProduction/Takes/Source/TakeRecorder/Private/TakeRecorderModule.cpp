@@ -3,7 +3,7 @@
 #include "TakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "SequencerUtilities.h"
-#include "TakeRecorderProjectSettingsCustomization.h"
+#include "Customization/TakeRecorderProjectSettingsCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "LevelEditor.h"
 #include "TakeRecorderCommands.h"

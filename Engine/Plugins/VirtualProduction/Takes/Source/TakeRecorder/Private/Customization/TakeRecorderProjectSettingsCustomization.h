@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Customization/TakeRecorderAudioSettingsCustomization.h"
 #include "IDetailChildrenBuilder.h"
 #include "IDetailCustomization.h"
 #include "DetailLayoutBuilder.h"
@@ -10,7 +11,6 @@
 #include "Modules/ModuleManager.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSourceProperty.h"
-#include "Widgets/TakeRecorderAudioSettingsCustomization.h"
 
 class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 {
