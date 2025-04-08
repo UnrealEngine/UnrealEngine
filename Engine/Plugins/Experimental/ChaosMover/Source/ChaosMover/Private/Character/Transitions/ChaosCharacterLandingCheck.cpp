@@ -46,7 +46,7 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 			const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 			const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
 			const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
-			const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpPressed;
+			const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
 			const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
 
 			// Check for water landing

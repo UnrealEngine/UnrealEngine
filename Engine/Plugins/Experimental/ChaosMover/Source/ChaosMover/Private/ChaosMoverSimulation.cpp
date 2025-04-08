@@ -144,6 +144,22 @@ void UChaosMoverSimulation::ModifyContacts(Chaos::FCollisionContactModifier& Mod
 	OnModifyContacts(Modifier);
 }
 
+void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
+{
+	// Add inputs if we don't have them and make sure we have a valid input
+	FCharacterDefaultInputs& CharacterDefaultInputs = InputData.InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>();
+	if (CharacterDefaultInputs.GetMoveInputType() == EMoveInputType::Invalid)
+	{
+		CharacterDefaultInputs.SetMoveInput(EMoveInputType::DirectionalIntent, FVector::ZeroVector);
+	}
+
+	if (!CharacterDefaultInputs.SuggestedMovementMode.IsNone())
+	{
+		StateMachine.QueueNextMode(CharacterDefaultInputs.SuggestedMovementMode);
+		CharacterDefaultInputs.SuggestedMovementMode = NAME_None;
+	}
+}
+
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
 {
 	if (bInputCmdOverridden)
@@ -166,6 +182,14 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = UChaosMoverSimulation::GetControlledParticle())
 	{
 		DefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+	}
+
+	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+	{
+		if (IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(CurrentModePtr.Get()))
+		{
+			PreSimulationTickCharacter(*CharacterMode, TimeStep, InputData);
+		}
 	}
 }
 
@@ -394,4 +418,41 @@ void UChaosMoverSimulation::DisableCharacterConstraint()
 
 		ConstraintHandle->SetEnabled(false);
 	}
+}
+
+void UChaosMoverSimulation::K2_QueueInstantMovementEffect(const int32& EffectAsRawData)
+{
+	// This will never be called, the exec version below will be hit instead
+	checkNoEntry();
+}
+
+DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
+{
+	Stack.StepCompiledIn<FStructProperty>(nullptr);
+	void* EffectPtr = Stack.MostRecentPropertyAddress;
+	FStructProperty* StructProp = CastField<FStructProperty>(Stack.MostRecentProperty);
+
+	P_FINISH;
+
+	P_NATIVE_BEGIN;
+
+	const bool bHasValidStructProp = StructProp && StructProp->Struct && StructProp->Struct->IsChildOf(FInstantMovementEffect::StaticStruct());
+
+	if (ensureMsgf((bHasValidStructProp && EffectPtr), TEXT("An invalid type (%s) was sent to a QueueInstantMovementEffect node. A struct derived from FInstantMovementEffect is required. No Movement Effect will be queued."),
+		StructProp ? *GetNameSafe(StructProp->Struct) : *Stack.MostRecentProperty->GetClass()->GetName()))
+	{
+		// Could we steal this instead of cloning? (move semantics)
+		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
+		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
+
+		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove));
+	}
+
+	P_NATIVE_END;
+}
+
+
+void UChaosMoverSimulation::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	StateMachine.QueueInstantMovementEffect(InstantMovementEffect);
 }

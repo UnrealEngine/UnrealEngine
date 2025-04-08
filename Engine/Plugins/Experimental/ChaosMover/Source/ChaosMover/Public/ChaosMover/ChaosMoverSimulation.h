@@ -49,6 +49,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
 
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
+	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);
+	DECLARE_FUNCTION(execK2_QueueInstantMovementEffect);
+
+	// Queue a Instant Movement Effect to take place at the end of this frame or start of the next subtick - whichever happens first
+	void QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> Move);
+
 	struct FInitParams
 	{
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> ModesToRegister;
@@ -86,6 +93,7 @@ protected:
 	virtual void OnPostSimulationTick(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 	virtual void OnModifyContacts(Chaos::FCollisionContactModifier& Modifier) const;
 
+	virtual void PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData);
 	virtual void PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 	virtual void PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData);
 
