@@ -63,10 +63,10 @@ namespace UE::AnimNext
 {
 	/**
 	 * FBlendSpacePlayerTrait
-	 * 
+	 *
 	 * A trait that can play a blend space
 	 */
-	struct FBlendSpacePlayerTrait : FBaseTrait, IEvaluate,  IUpdate, IUpdateTraversal, IHierarchy, ITimeline, IContinuousBlend, IGarbageCollection
+	struct FBlendSpacePlayerTrait : FBaseTrait, IEvaluate, IUpdate, IUpdateTraversal, IHierarchy, ITimeline, IContinuousBlend, IGarbageCollection
 	{
 		DECLARE_ANIM_TRAIT(FBlendSpacePlayerTrait, FBaseTrait)
 
@@ -83,11 +83,15 @@ namespace UE::AnimNext
 			// Weak handle to the graph instance's root
 			FTraitPtr ChildPtr;
 
-			float Weight = 0.0f; 
+			// The weight of this sample
+			float Weight = 0.0f;
 
-			bool bSampledLastFrame = false; 
+			// The scaled delta time for this sample
+			float DeltaTime = 0.0f;
 
-			bool bSampledThisFrame = false; 
+			bool bSampledLastFrame = false;
+
+			bool bSampledThisFrame = false;
 
 		};
 
@@ -101,9 +105,9 @@ namespace UE::AnimNext
 
 			// Cached blend samples updated by task and used to interpolate between points over time
 			TArray<FBlendSampleData> BlendSamplesData;
-			
+
 			/** Previous position in the triangulation/segmentation */
-			int32 CachedTriangulationIndex = -1;
+			int32 CachedTriangulationIndex = INDEX_NONE;
 
 			// Filter used to dampen coordinate changes
 			FBlendFilter BlendFilter;

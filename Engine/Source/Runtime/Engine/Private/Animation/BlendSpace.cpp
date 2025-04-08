@@ -417,6 +417,64 @@ void UBlendSpace::ForEachImmutableSample(const TFunctionRef<void(const FBlendSam
 	}
 }
 
+float UBlendSpace::ComputeAxisScaleFactor(const FVector& BlendSpacePosition, const FVector& FilteredBlendInput) const
+{
+	const EBlendSpaceAxis AxisToScale = GetAxisToScale();
+	if (AxisToScale == BSA_None)
+	{
+		return 1.0f;
+	}
+
+	float FilterMultiplier = 1.f;
+
+	// first use multiplier using new blendinput
+	// new filtered input is going to be used for sampling animation
+	// so we'll need to change playrate if you'd like to not slide foot
+	if (!BlendSpacePosition.Equals(FilteredBlendInput))
+	{
+		// apply speed change if you want
+		if (AxisToScale == BSA_X)
+		{
+			if (FilteredBlendInput.X != 0.f)
+			{
+				FilterMultiplier = BlendSpacePosition.X / FilteredBlendInput.X;
+			}
+		}
+		else if (AxisToScale == BSA_Y)
+		{
+			if (FilteredBlendInput.Y != 0.f)
+			{
+				FilterMultiplier = BlendSpacePosition.Y / FilteredBlendInput.Y;
+			}
+		}
+	}
+
+	// Now find if clamped input is different. If different, then apply scale to fit in. This allows
+	// "extrapolation" of the blend space outside of the range by time scaling the animation, which is
+	// appropriate when the specified axis is speed (for example).
+	FVector ClampedInput = GetClampedBlendInput(FilteredBlendInput);
+	if (!ClampedInput.Equals(FilteredBlendInput))
+	{
+		// apply speed change if you want, 
+		if (AxisToScale == BSA_X && !BlendParameters[0].bWrapInput)
+		{
+			if (ClampedInput.X != 0.f)
+			{
+				FilterMultiplier *= FilteredBlendInput.X / ClampedInput.X;
+			}
+		}
+		else if (AxisToScale == BSA_Y)
+		{
+			if (ClampedInput.Y != 0.f && !BlendParameters[1].bWrapInput)
+			{
+				FilterMultiplier *= FilteredBlendInput.Y / ClampedInput.Y;
+			}
+		}
+	}
+
+	return FilterMultiplier;
+}
+
 void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQueue& NotifyQueue, FAnimAssetTickContext& Context) const
 {
 	check(Instance.BlendSpace.BlendSampleDataCache);
@@ -464,57 +522,11 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : PreAnimLength(%0.5f) "), *GetName(), *FilteredBlendInput.ToString(), PreInterpAnimLength);
 		}
 
-		EBlendSpaceAxis AxisToScale = GetAxisToScale();
-		if (AxisToScale != BSA_None)
+		float FilterMultiplier = ComputeAxisScaleFactor(BlendSpacePosition, FilteredBlendInput);
+		if (FilterMultiplier != 1.0f)
 		{
-			float FilterMultiplier = 1.f;
-			// first use multiplier using new blendinput
-			// new filtered input is going to be used for sampling animation
-			// so we'll need to change playrate if you'd like to not slide foot
-			if (!BlendSpacePosition.Equals(FilteredBlendInput))
-			{
-				// apply speed change if you want, 
-				if (AxisToScale == BSA_X)
-				{
-					if (FilteredBlendInput.X != 0.f)
-					{
-						FilterMultiplier = BlendSpacePosition.X / FilteredBlendInput.X;
-					}
-				}
-				else if (AxisToScale == BSA_Y)
-				{
-					if (FilteredBlendInput.Y != 0.f)
-					{
-						FilterMultiplier = BlendSpacePosition.Y / FilteredBlendInput.Y;
-					}
-				}
-			}
-
-			// Now find if clamped input is different. If different, then apply scale to fit in. This allows
-			// "extrapolation" of the blend space outside of the range by time scaling the animation, which is
-			// appropriate when the specified axis is speed (for example).
-			FVector ClampedInput = GetClampedBlendInput(FilteredBlendInput);
-			if (!ClampedInput.Equals(FilteredBlendInput))
-			{
-				// apply speed change if you want, 
-				if (AxisToScale == BSA_X && !BlendParameters[0].bWrapInput)
-				{
-					if (ClampedInput.X != 0.f)
-					{
-						FilterMultiplier *= FilteredBlendInput.X / ClampedInput.X;
-					}
-				}
-				else if (AxisToScale == BSA_Y)
-				{
-					if (ClampedInput.Y != 0.f && !BlendParameters[1].bWrapInput)
-					{
-						FilterMultiplier *= FilteredBlendInput.Y / ClampedInput.Y;
-					}
-				}
-			}
-
 			Instance.DeltaTimeRecord->Delta *= FilterMultiplier;
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : FilteredBlendInput(%s), FilterMultiplier(%0.2f)"), 
+			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : FilteredBlendInput(%s), FilterMultiplier(%0.2f)"),
 				*GetName(), *BlendSpacePosition.ToString(), *FilteredBlendInput.ToString(), FilterMultiplier);
 		}
 

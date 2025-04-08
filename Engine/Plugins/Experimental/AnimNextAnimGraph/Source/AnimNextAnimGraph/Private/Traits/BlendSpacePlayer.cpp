@@ -115,7 +115,7 @@ namespace UE::AnimNext
 			const TArray<FBlendSample>& BlendSamples = InstanceData->BlendSpace->GetBlendSamples();
 			if (InstanceData->SampleGraphs.Num() != BlendSamples.Num())
 			{
-				InstanceData->SampleGraphs.SetNum(BlendSamples.Num(), EAllowShrinking::No); 
+				InstanceData->SampleGraphs.SetNum(BlendSamples.Num(), EAllowShrinking::No);
 				for (int32 CurSampleIndex = 0; CurSampleIndex < BlendSamples.Num(); CurSampleIndex++)
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
@@ -126,9 +126,6 @@ namespace UE::AnimNext
 					FInstancedStruct NewPayload;
 					FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
 					NewNativeInterface.AnimSequence = CurSequence;
-
-					// @TODO: Playrate should be normalized too.
-					NewNativeInterface.PlayRate = SharedData->GetPlayRate(Binding);
 
 					// Assume start position is normalized.
 					NewNativeInterface.StartPosition = SharedData->GetStartPosition(Binding) * CurSequence->GetPlayLength();
@@ -157,7 +154,7 @@ namespace UE::AnimNext
 	uint32 FBlendSpacePlayerTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		return InstanceData->NumChildren; 
+		return InstanceData->NumChildren;
 
 	}
 
@@ -174,30 +171,35 @@ namespace UE::AnimNext
 				}
 			}
 		}
-		check(Children.Num() == InstanceData->NumChildren); 
+		check(Children.Num() == InstanceData->NumChildren);
 	}
 
 	void FBlendSpacePlayerTrait::QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		TTraitBinding<IContinuousBlend> ContinuousBlendTrait;
-		Binding.GetStackInterface(ContinuousBlendTrait);
-
-		if (InstanceData->NumChildren > 0)
+		if (InstanceData->NumChildren == 0)
 		{
-			for (const FSampleGraphState& SampleState : InstanceData->SampleGraphs)
-			{
-				if (SampleState.bSampledThisFrame)
-				{
-					const bool bGraphHasNeverUpdated = SampleState.Instance.IsValid() && !SampleState.Instance->HasUpdated();
-					bool bNewlyRelevant = (SampleState.bSampledThisFrame && !SampleState.bSampledLastFrame) || bGraphHasNeverUpdated;
-					TraversalQueue.Push(SampleState.ChildPtr, TraitState.WithWeight(SampleState.Weight).AsNewlyRelevant(bNewlyRelevant));
+			return;
+		}
 
-					if (SampleState.Instance.IsValid())
-					{
-						SampleState.Instance->MarkAsUpdated();
-					}
+		for (const FSampleGraphState& SampleState : InstanceData->SampleGraphs)
+		{
+			if (SampleState.bSampledThisFrame)
+			{
+				const bool bGraphHasNeverUpdated = SampleState.Instance.IsValid() && !SampleState.Instance->HasUpdated();
+				const bool bNewlyRelevant = (SampleState.bSampledThisFrame && !SampleState.bSampledLastFrame) || bGraphHasNeverUpdated;
+
+				const FTraitUpdateState SampleTraitState = TraitState
+					.WithDeltaTime(SampleState.DeltaTime)
+					.WithWeight(SampleState.Weight)
+					.AsNewlyRelevant(bNewlyRelevant);
+
+				TraversalQueue.Push(SampleState.ChildPtr, SampleTraitState);
+
+				if (SampleState.Instance.IsValid())
+				{
+					SampleState.Instance->MarkAsUpdated();
 				}
 			}
 		}
@@ -208,7 +210,7 @@ namespace UE::AnimNext
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (ChildIndex < InstanceData->NumChildren)
 		{
-			int CurChildIndex = 0; 
+			int CurChildIndex = 0;
 			for (const FSampleGraphState& SampleState : InstanceData->SampleGraphs)
 			{
 				if (SampleState.bSampledThisFrame)
@@ -234,14 +236,14 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
 
-		const float DeltaTime = TraitState.GetDeltaTime(); 
+		const float DeltaTime = TraitState.GetDeltaTime();
 
 		// input data 
 		FVector BlendParameters(SharedData->GetXAxisSamplePoint(Binding), SharedData->GetYAxisSamplePoint(Binding), 0.0f);
 		for (FSampleGraphState& SampleState : InstanceData->SampleGraphs)
 		{
 			SampleState.bSampledLastFrame = SampleState.bSampledThisFrame;
-			SampleState.bSampledThisFrame = false; 
+			SampleState.bSampledThisFrame = false;
 		}
 
 		InstanceData->NumChildren = 0;
@@ -253,14 +255,21 @@ namespace UE::AnimNext
 				const FVector FilteredBlendParams = BlendSpacePtr->FilterInput(&InstanceData->BlendFilter, BlendParameters, DeltaTime);
 				if (BlendSpacePtr->UpdateBlendSamples(FilteredBlendParams, DeltaTime, InstanceData->BlendSamplesData, InstanceData->CachedTriangulationIndex))
 				{
-					// using the blend samples set the weights and activity of the 
+					const float BlendSpacePlayRate = SharedData->GetPlayRate(Binding);
+					const float AxisScaleFactor = BlendSpacePtr->ComputeAxisScaleFactor(BlendParameters, FilteredBlendParams);
+
+					const float BlendSpaceDeltaTime = DeltaTime * BlendSpacePlayRate * AxisScaleFactor;
+
+					// Update our weights based on the new samples
 					for (const FBlendSampleData& CurSample : InstanceData->BlendSamplesData)
 					{
 						if (CurSample.SampleDataIndex < InstanceData->SampleGraphs.Num())
 						{
 							FSampleGraphState& SampleState = InstanceData->SampleGraphs[CurSample.SampleDataIndex];
 							SampleState.Weight = CurSample.TotalWeight;
+							SampleState.DeltaTime = BlendSpaceDeltaTime * CurSample.SamplePlayRate;
 							SampleState.bSampledThisFrame = true;
+
 							InstanceData->NumChildren++;
 						}
 					}

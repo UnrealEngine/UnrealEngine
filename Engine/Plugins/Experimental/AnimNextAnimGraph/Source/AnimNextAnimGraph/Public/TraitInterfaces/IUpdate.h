@@ -125,6 +125,14 @@ namespace UE::AnimNext
 			return Result;
 		}
 
+		// Creates a new instance of the update state with the specified delta time
+		[[nodiscard]] FTraitUpdateState WithDeltaTime(float InDeltaTime) const
+		{
+			FTraitUpdateState Result(*this);
+			Result.DeltaTime = InDeltaTime;
+			return Result;
+		}
+
 		// Creates a new instance of the update state marking it as blending out
 		[[nodiscard]] FTraitUpdateState AsBlendingOut(bool InIsBlendingOut = true) const
 		{
