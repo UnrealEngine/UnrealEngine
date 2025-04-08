@@ -185,7 +185,6 @@ namespace mu
         {
 			OP::ScalarCurveArgs args = program.GetOpArgs<OP::ScalarCurveArgs>(at);
             f(args.time );
-        	f(args.curve);
             break;
         }
 

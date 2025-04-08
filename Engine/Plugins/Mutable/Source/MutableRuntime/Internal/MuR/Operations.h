@@ -464,7 +464,7 @@ namespace mu
         struct ScalarCurveArgs
         {
             ADDRESS time;   // Operation generating the time value to sample the curve
-            ADDRESS curve;  // Constant curve
+            ADDRESS curve;  // Constant curve (not an op)
         };
 
         struct ColourSampleImageArgs
