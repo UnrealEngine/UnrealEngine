@@ -102,6 +102,14 @@ namespace uba
 
 		err = pthread_create(&pth, &tattr, [](void* p) -> void*
 			{
+				// Ignore sigint. Uba is designed for someone else to cancel it
+				#if !PLATFORM_WINDOWS
+				sigset_t set;
+				sigemptyset(&set);
+				sigaddset(&set, SIGINT);
+				pthread_sigmask(SIG_BLOCK, &set, NULL);		
+				#endif
+
 				auto& t = *(Thread*)p;
 				int res = t.m_func();
 				t.m_finished.Set();

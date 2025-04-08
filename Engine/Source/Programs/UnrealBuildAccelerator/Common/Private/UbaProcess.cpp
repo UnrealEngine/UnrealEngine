@@ -253,8 +253,21 @@ namespace uba
 				}, startInfo.description);
 		else
 		{
+			// This is needed to handle cltr-c. Otherwise this thread might exit before the detoured process which in turn might do things after ctrl-c which can cause deadlocks in detoured process
+			#if !PLATFORM_WINDOWS
+			sigset_t newMask;
+			sigset_t oldMask;
+			sigemptyset(&newMask);
+			sigaddset(&newMask, SIGINT);
+			pthread_sigmask(SIG_BLOCK, &newMask, &oldMask);
+			#endif
+
 			ThreadRun(environment);
 			ThreadExit();
+
+			#if !PLATFORM_WINDOWS
+			pthread_sigmask(SIG_BLOCK, &oldMask, nullptr);
+			#endif
 		}
 		return true;
 	}
