@@ -92,7 +92,6 @@ extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_8(void* P
 extern "C" UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_masked_write(void* Ptr, uintptr_t Mask, int MaskWidthBits, int ValueSizeBytes)
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
-	FContext* Context = FContext::Get();
 
 	char* IncrementablePtr = static_cast<char*>(Ptr);
 	for(int i = 0; i < MaskWidthBits; i++)

@@ -97,7 +97,7 @@ void FContext::StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidati
 	AUTORTFM_ASSERT(GetNumDeferredTransactions() == 0);
 	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartNonDeferredTransaction() can only be called within a scoped transaction");
 
-	FTransaction* NewTransaction = PushTransaction(
+	PushTransaction(
 		/* Closed */ false,
 		/* bIsScoped */ false,
 		/* StackRange */ CurrentTransaction->GetStackRange(),
@@ -111,8 +111,6 @@ void FContext::StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidati
 
 ETransactionResult FContext::CommitTransaction()
 {
-	constexpr bool bVerbose = false;
-
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
 	ETransactionResult Result = ETransactionResult::Committed;
@@ -414,8 +412,6 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
-    constexpr bool bVerbose = false;
-
 	if constexpr (0 != UE_AUTOSTM)
 	{
 		AUTORTFM_WARN("AutoSTM is not implemented in the runtime yet!");

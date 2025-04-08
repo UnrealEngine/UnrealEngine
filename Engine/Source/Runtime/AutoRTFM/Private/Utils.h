@@ -211,7 +211,7 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 
 #define AUTORTFM_ENSURE(Condition) do { \
 	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		static bool bCalled = [] { \
+		[[maybe_unused]] static bool bCalled = [] { \
 			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, nullptr); \
 			return true; \
 		}(); \
@@ -219,7 +219,7 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 
 #define AUTORTFM_ENSURE_MSG(Condition, Format, ...) do { \
 	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		static bool bCalled = [&] { \
+		[[maybe_unused]] static bool bCalled = [&] { \
 			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, ##__VA_ARGS__); \
 			return true; \
 		}(); \
@@ -227,7 +227,7 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 
 #define AUTORTFM_ENSURE_MSG_V(Condition, Format, Args) do { \
 	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		static bool bCalled = [&] { \
+		[[maybe_unused]] static bool bCalled = [&] { \
 			::AutoRTFM::EnsureFailureV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, Args); \
 			return true; \
 		}(); \

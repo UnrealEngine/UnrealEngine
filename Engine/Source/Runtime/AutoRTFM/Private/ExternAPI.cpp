@@ -28,7 +28,7 @@ void DefaultLog(const char* File, int Line, [[maybe_unused]] void* ProgramCounte
 	va_list Args2;
 	va_copy(Args2, Args);
 	int Count = vsnprintf(InlineBuffer, InlineBufferLength, Format, Args);
-	auto AllocatedBuffer = (Count >= InlineBufferLength) ? std::unique_ptr<char[]>{new char[Count+1]} : nullptr;
+	auto AllocatedBuffer = (static_cast<size_t>(Count) >= InlineBufferLength) ? std::unique_ptr<char[]>{new char[Count+1]} : nullptr;
 	if (AllocatedBuffer)
 	{
 		vsnprintf(AllocatedBuffer.get(), Count+1, Format, Args2);
@@ -67,6 +67,7 @@ autortfm_extern_api GExternAPI
 	/* AllocateZeroed */ nullptr,
 	/* Free */ nullptr,
 	/* Log */ DefaultLog,
+	/* LogWithCallback */ nullptr,
 	/* EnsureFailure */ nullptr,
 	/* IsLogActive */ nullptr,
 	/* OnRuntimeEnabledChanged */ nullptr,

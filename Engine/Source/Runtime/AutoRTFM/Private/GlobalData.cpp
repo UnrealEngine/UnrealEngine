@@ -28,7 +28,7 @@ void InitializeGlobalDataIfNecessary()
 #pragma warning(disable : 4996)
 #endif
 
-    static bool bInitialized = []
+    [[maybe_unused]] static bool bInitialized = []
     {
         // AutoRTFM is intended to be used primarily from monolithic UE binaries, where having
         // some additional DLL/so/dylib would just be annoying. However, we guard against the

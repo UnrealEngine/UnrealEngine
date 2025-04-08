@@ -182,8 +182,6 @@ void FTransaction::Undo()
 	AUTORTFM_VERBOSE("Undoing a transaction...");
 	AUTORTFM_ASSERT(IsDone());
 
-	int VerboseCounter = 0;
-	int Num = WriteLog.Num();
 	for(auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
     {
 		FWriteLogEntry Entry = *Iter;
@@ -191,8 +189,6 @@ void FTransaction::Undo()
 		AUTORTFM_ENSURE(!IsOnStack(Entry.LogicalAddress));
 
 		memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
-
-		VerboseCounter++;
     }
 
 	AUTORTFM_VERBOSE("Undone a transaction!");

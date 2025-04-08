@@ -71,7 +71,7 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 		{
 			va_list Args;
 			va_start(Args, Format);
-			static bool bCalled = [&]
+			[[maybe_unused]] static bool bCalled = [&]
 			{
 				::AutoRTFM::EnsureFailureV(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", Format, Args);
 				return true;
@@ -87,7 +87,7 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 		}
 		else if (ForTheRuntime::GetEnsureOnInternalAbort())
 		{
-			static bool bCalled = [&]
+			[[maybe_unused]] static bool bCalled = [&]
 			{
 				::AutoRTFM::EnsureFailure(File, Line, ProgramCounter, "!GetEnsureOnInternalAbort()", "Transaction failing because of internal issue");
 				return true;

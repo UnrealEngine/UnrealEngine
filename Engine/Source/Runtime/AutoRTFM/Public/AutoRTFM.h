@@ -1461,7 +1461,7 @@ namespace ForTheRuntime
 				Mappings[Count++] = {nullptr, nullptr};
 			}
 			autortfm_open_to_closed_mapping Mappings[sizeof...(OpenToClosedMappings) + 1]{};
-			autortfm_open_to_closed_table Table{Mappings, nullptr};
+			autortfm_open_to_closed_table Table{Mappings, /* Prev */ nullptr, /* Next */ nullptr};
 		};
 
 		UE_AUTORTFM_NOAUTORTFM
