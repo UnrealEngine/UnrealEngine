@@ -162,8 +162,8 @@ namespace AutomationTool.Tasks
 
 			if (projectPath != null)
 			{
-				ProjectProperties properties = ProjectUtils.GetProjectProperties(projectPath);
-				ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+				(Dictionary<UnrealTargetPlatform, ConfigHierarchy> engineConfigs, Dictionary<UnrealTargetPlatform, ConfigHierarchy> _) = CreateCloudArtifactTask.GetIniConfigs(projectPath);
+				ConfigHierarchy config = engineConfigs[HostPlatform.Current.HostEditorPlatform];
 				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration foundCloudConfig);
 				cloudConfig = foundCloudConfig;
 			}

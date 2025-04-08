@@ -215,8 +215,8 @@ namespace AutomationTool.Tasks
 			CloudConfiguration? cloudConfig = null;
 			if (projectPath != null)
 			{
-				ProjectProperties properties = ProjectUtils.GetProjectProperties(projectPath);
-				ConfigHierarchy config = properties.EngineConfigs[HostPlatform.Current.HostEditorPlatform];
+				(Dictionary<UnrealTargetPlatform, ConfigHierarchy> engineConfigs, Dictionary<UnrealTargetPlatform, ConfigHierarchy> _) = GetIniConfigs(projectPath);
+				ConfigHierarchy config = engineConfigs[HostPlatform.Current.HostEditorPlatform];
 				foundConfig = config.TryGetValueGeneric("StorageServers", "Cloud", out CloudConfiguration foundCloudConfig);
 				cloudConfig = foundCloudConfig;
 			}
@@ -482,6 +482,24 @@ namespace AutomationTool.Tasks
 			{
 				Logger.LogWarning(ex, "Exception registering Horde artifact: {Message}", ex.Message);
 			}
+		}
+
+		internal static (Dictionary<UnrealTargetPlatform, ConfigHierarchy>, Dictionary<UnrealTargetPlatform, ConfigHierarchy>) GetIniConfigs(FileReference projectPath)
+		{
+			Logger.LogDebug("Loading ini files for {RawProjectPath}", projectPath);
+
+			Dictionary<UnrealTargetPlatform, ConfigHierarchy> engineConfigs = new Dictionary<UnrealTargetPlatform, ConfigHierarchy>();
+			Dictionary<UnrealTargetPlatform, ConfigHierarchy> gameConfigs = new Dictionary<UnrealTargetPlatform, ConfigHierarchy>();
+			foreach (UnrealTargetPlatform targetPlatformType in UnrealTargetPlatform.GetValidPlatforms())
+			{
+				ConfigHierarchy engineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, projectPath.Directory, targetPlatformType);
+				engineConfigs.Add(targetPlatformType, engineConfig);
+
+				ConfigHierarchy gameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, projectPath.Directory, targetPlatformType); 
+				gameConfigs.Add(targetPlatformType, gameConfig);
+			}
+
+			return (engineConfigs, gameConfigs);
 		}
 
 		internal static string SanitizeBucketValue(string s)
