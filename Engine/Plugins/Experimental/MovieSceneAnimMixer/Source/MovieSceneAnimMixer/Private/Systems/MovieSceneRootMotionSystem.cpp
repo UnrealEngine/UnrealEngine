@@ -257,6 +257,12 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluati
 		RelativeTransform *= TransformOrigin;
 	}
 
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::WorldSpaceComponentTransformCompensation) && RootMotionData)
+	{
+		FTransform ComponentToActor = RootMotionData->ActorTransform * RootMotionData->ComponentToWorldTransform.Inverse();
+		RelativeTransform = ComponentToActor * RelativeTransform;
+	}
+
 	RootMotionAttribute->Value = RelativeTransform;
 }
 

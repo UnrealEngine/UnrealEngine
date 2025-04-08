@@ -109,10 +109,12 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 		TransformOriginToWorld = 1 << 1,
 		/** Convert the root motion from component -> actor space using the inverse component rotation only */
 		ComponentToActorRotation = 1 << 2,
+		/** Compensate for component rotation and translation offsets when applying root motion in world space */
+		WorldSpaceComponentTransformCompensation = 1 << 3,
 		/** Apply RootBaseTransform as an offset around RootOffsetOrigin where Root = Root * RootBaseTransform */
-		RootTransformOffset = 1 << 3,
+		RootTransformOffset = 1 << 4,
 		/** Completely override the root transform with RootTransform */
-		RootTransformOverride = 1 << 4,
+		RootTransformOverride = 1 << 5,
 	};
 
 	FAnimNextConvertRootMotionToWorldSpaceTask() = default;

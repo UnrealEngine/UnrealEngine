@@ -270,6 +270,10 @@ namespace UE::MovieScene
 								Conversion |= ESpaceConversions::TransformOriginToWorld;
 							}
 						}
+						else
+						{
+							Conversion |= ESpaceConversions::WorldSpaceComponentTransformCompensation;
+						}
 
 						if (Conversion != ESpaceConversions::None)
 						{
