@@ -234,6 +234,11 @@ void FPCGIndirectionContext::AddExtraStructReferencedObjects(FReferenceCollector
 	{
 		Collector.AddReferencedObject(InnerSettings);
 	}
+
+	if (InnerContext)
+	{
+		InnerContext->AddExtraStructReferencedObjects(Collector);
+	}
 }
 
 FPCGContext* FPCGIndirectionElement::CreateContext()

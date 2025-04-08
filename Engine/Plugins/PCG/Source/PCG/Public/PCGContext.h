@@ -197,6 +197,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//  in properties in any case. This will be called from the graph executor when needed and is implemented to look like normal reference traversal.
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
+	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) {}
+
 	/** Caution: most use cases should use GetInputSettings, because they contain the overridden values. Use this one if you really need to get the original pointer. */
 	template<typename SettingsType>
 	const SettingsType* GetOriginalSettings() const 
@@ -274,8 +276,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
 	virtual void* GetUnsafeExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
-	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) {}
-
+	
 	void InitializeGraphExecutor(FPCGContext* InContext);
 
 private:
