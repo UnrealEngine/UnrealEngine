@@ -1828,13 +1828,6 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 		{
 			FPlatformMisc::PumpEssentialAppMessages();
 
-			// If a request has ever been made with a download params, require a download for any subsequent requests.
-			// This can help prevent user error if downloads aren't consistently requested and ensures that the correct
-			// content remains pinned in the iostore download cache.
-			const bool bDownloadRequired = 
-				(NameData->PendingState.Handle && NameData->PendingState.Handle->GetDownloadCachePin().IsValid()) ||
-				(NameData->CurrentState.Handle && NameData->CurrentState.Handle->GetDownloadCachePin().IsValid());
-
 			// Iterate list of changes, compute new bundle set
 
 			// Use pending state if valid
@@ -1933,42 +1926,29 @@ TSharedPtr<FStreamableHandle> UAssetManager::ChangeBundleStateForPrimaryAssets(
 				DebugName << TEXT(")");
 			}
 
-			if (!LoadParams.DownloadParams && bDownloadRequired)
+			// Set pending bundle state before issuing the request, because it can be resolved immediately.
+			// OnAssetStateChangeCompleted requires this data to handle state transition correctly.
+			NameData->PendingState.BundleNames = NewBundleState;
+
+			FAssetManagerLoadParams AssetListLoadParams;
+			AssetListLoadParams.Priority = LoadParams.Priority;
+			if (LoadParams.DownloadParams)
 			{
-				// The user previously use download params for requests with this primary asset, so we expect them going forward.
-				// See comment above where bDownloadRequired is delcared.
-				FStreamableAsyncLoadParams StreamableLoadParams;
-				StreamableLoadParams.TargetsToStream = MoveTemp(PathsToLoad);
-				NewHandle = StreamableManager.CreateErrorHandle(
-					UE::UnifiedError::StreamableManager::MissingDownloadParams::MakeError(*PrimaryAssetId.ToString()),
-					MoveTemp(StreamableLoadParams), FString(DebugName), CopyTemp(Location));
+				AssetListLoadParams.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
+			}
+
+			NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(AssetListLoadParams), FString(DebugName), CopyTemp(Location));
+			if (NewHandle && !NewHandle->HasLoadCompleted())
+			{
+				// save handle so possible duplicate requests will not override this one
+				// set only if loading is not completed yet because completion callback might already reset the PendingState
+				NameData->PendingState.Handle = NewHandle;
+				NewHandle->BindCompleteDelegate(FStreamableDelegateWithHandle::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId));
+				NewHandle->BindCancelDelegate(FStreamableDelegateWithHandle::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId));
 			}
 			else
 			{
-				// Set pending bundle state before issuing the request, because it can be resolved immediately.
-				// OnAssetStateChangeCompleted requires this data to handle state transition correctly.
-				NameData->PendingState.BundleNames = NewBundleState;
-
-				FAssetManagerLoadParams AssetListLoadParams;
-				AssetListLoadParams.Priority = LoadParams.Priority;
-				if (LoadParams.DownloadParams)
-				{
-					AssetListLoadParams.DownloadParams = CopyTemp(*LoadParams.DownloadParams);
-				}
-
-				NewHandle = LoadAssetList(MoveTemp(PathsToLoad), MoveTemp(AssetListLoadParams), FString(DebugName), CopyTemp(Location));
-				if (NewHandle && !NewHandle->HasLoadCompleted())
-				{
-					// save handle so possible duplicate requests will not override this one
-					// set only if loading is not completed yet because completion callback might already reset the PendingState
-					NameData->PendingState.Handle = NewHandle;
-					NewHandle->BindCompleteDelegate(FStreamableDelegateWithHandle::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId));
-					NewHandle->BindCancelDelegate(FStreamableDelegateWithHandle::CreateUObject(this, &UAssetManager::OnAssetStateChangeCompleted, PrimaryAssetId));
-				}
-				else
-				{
-					OnAssetStateChangeCompleted(NewHandle, PrimaryAssetId);
-				}
+				OnAssetStateChangeCompleted(NewHandle, PrimaryAssetId);
 			}
 
 			if (!NewHandle.IsValid())
