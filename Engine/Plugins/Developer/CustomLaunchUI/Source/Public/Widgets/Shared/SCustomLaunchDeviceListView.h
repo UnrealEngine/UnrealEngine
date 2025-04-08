@@ -9,7 +9,7 @@ class ITableRow;
 class STableViewBase;
 template <typename ItemType> class SListView;
 
-class SCustomLaunchDeviceListView
+class CUSTOMLAUNCHUI_API SCustomLaunchDeviceListView
 	: public SCustomLaunchDeviceWidgetBase
 {
 public:

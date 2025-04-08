@@ -8,7 +8,7 @@
 class ITargetDeviceProxy;
 class ITargetDeviceProxyManager;
 
-class SCustomLaunchDeviceWidgetBase
+class CUSTOMLAUNCHUI_API SCustomLaunchDeviceWidgetBase
 	: public SCompoundWidget
 {
 public:

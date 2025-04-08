@@ -16,8 +16,8 @@ class ITableRow;
 class STableViewBase;
 template<typename T> class STreeView;
 
-typedef STreeView<FLaunchProfileTreeNodePtr> SLaunchProfileTreeView;
-typedef STableRow<FLaunchProfileTreeNodePtr> SLaunchProfileTreeRow;
+typedef STreeView<CustomLaunchUI::FLaunchProfileTreeNodePtr> SLaunchProfileTreeView;
+typedef STableRow<CustomLaunchUI::FLaunchProfileTreeNodePtr> SLaunchProfileTreeRow;
 
 
 class SCustomLaunchCustomProfileEditor : public SCompoundWidget, public IScrollableWidget
@@ -40,13 +40,13 @@ public:
 
 private:
 
-	TSharedRef<ITableRow> OnGenerateWidgetForTreeNode( FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable );
-	void OnGetChildren(FLaunchProfileTreeNodePtr TreeNode, TArray<FLaunchProfileTreeNodePtr>& OutChildren);
+	TSharedRef<ITableRow> OnGenerateWidgetForTreeNode( CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable );
+	void OnGetChildren(CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, TArray<CustomLaunchUI::FLaunchProfileTreeNodePtr>& OutChildren);
 
 	ILauncherProfilePtr CurrentProfile;
 	TSharedPtr<CustomLaunchUI::FModel> Model;
+	TSharedPtr<CustomLaunchUI::ILaunchProfileMarshaller> Marshaller;
 	TSharedPtr<SLaunchProfileTreeView> TreeView;
-	TSharedPtr<ILaunchProfileMarshaller> Marshaller;
 
 	float SplitterPos = 0.6f;
 	

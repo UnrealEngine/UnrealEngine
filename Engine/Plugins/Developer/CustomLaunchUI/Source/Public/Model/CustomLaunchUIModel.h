@@ -40,6 +40,14 @@ namespace CustomLaunchUI
 	const TCHAR* LexToString( const CustomLaunchUI::EContentScheme& ContentScheme);
 	bool LexTryParseString( CustomLaunchUI::EContentScheme& OutContentScheme, const TCHAR* String );
 
+	enum class EProfileType : uint8
+	{
+		Invalid,
+		Basic,
+		Custom,
+		Advanced,
+	};
+
 	struct FLaunchLogMessage
 	{
 		TSharedRef<FString> Message;
@@ -123,6 +131,7 @@ namespace CustomLaunchUI
 		void SelectProfile(const ILauncherProfilePtr& Profile);
 		void SortProfiles();
 
+		EProfileType GetProfileType(const ILauncherProfileRef& Profile) const;
 		bool IsAdvancedProfile(const ILauncherProfileRef& Profile) const;
 		bool IsBasicLaunchProfile( const ILauncherProfilePtr& Profile ) const;
 

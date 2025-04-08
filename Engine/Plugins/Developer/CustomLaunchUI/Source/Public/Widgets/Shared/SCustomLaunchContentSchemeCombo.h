@@ -10,7 +10,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Model/CustomLaunchUIModel.h"
 
-class SCustomLaunchContentSchemeCombo
+class CUSTOMLAUNCHUI_API SCustomLaunchContentSchemeCombo
 	: public SCompoundWidget
 {
 public:

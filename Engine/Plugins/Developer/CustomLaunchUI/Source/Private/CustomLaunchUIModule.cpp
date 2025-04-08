@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modules/ModuleManager.h"
+#include "CustomLaunchUIModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Framework/Docking/TabManager.h"
@@ -18,15 +18,22 @@
 
 static const FName TabName("CustomLaunchUI");
 
-class FCustomLaunchUIModule : public IModuleInterface
+namespace CustomLaunchUI
+{
+	extern void RegisterMarshallerFactory( TSharedRef<ILaunchProfileMarshallerFactory> MarshallerFactory );
+	extern void UnregisterMarshallerFactory( TSharedRef<ILaunchProfileMarshallerFactory> MarshallerFactory );
+}
+
+
+class FCustomLaunchUIModule : public ICustomLaunchUIModule
 {
 public:
 
 	virtual void StartupModule() override
 	{
-		// register marshalls
-		ILaunchProfileMarshallerFactory::Register( MakeShared<FBasicProfileMarshallerFactory>() );
-		ILaunchProfileMarshallerFactory::Register( MakeShared<FCustomProfileMarshallerFactory>() );
+		// register default marshalls
+		RegisterMarshaller( MakeShared<CustomLaunchUI::FBasicProfileMarshallerFactory>() );
+		RegisterMarshaller( MakeShared<CustomLaunchUI::FCustomProfileMarshallerFactory>() );
 
 		// register custom styles
 		FCustomLaunchUIStyle::Initialize();
@@ -45,6 +52,19 @@ public:
 		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabName);
 		FCustomLaunchUIStyle::Shutdown();
 	}
+
+	virtual void RegisterMarshaller( TSharedRef<CustomLaunchUI::ILaunchProfileMarshallerFactory> MarshallerFactory ) override
+	{
+		CustomLaunchUI::RegisterMarshallerFactory(MarshallerFactory);
+	}
+
+	virtual void UnregisterMarshaller( TSharedRef<CustomLaunchUI::ILaunchProfileMarshallerFactory> MarshallerFactory ) override
+	{
+		CustomLaunchUI::UnregisterMarshallerFactory(MarshallerFactory);
+	}
+
+
+
 
 private:
 

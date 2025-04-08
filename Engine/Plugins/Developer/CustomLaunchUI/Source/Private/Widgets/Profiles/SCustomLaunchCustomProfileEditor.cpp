@@ -36,7 +36,10 @@
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchCustomProfileEditor"
 
-
+namespace CustomLaunchUI
+{
+	extern TSharedRef<ILaunchProfileMarshaller> CreateMarshaller( const ILauncherProfilePtr& InProfile, TSharedRef<CustomLaunchUI::FModel> InModel );
+};
 
 
 
@@ -46,11 +49,11 @@ public:
 	SLATE_BEGIN_ARGS(SLaunchProfileCategoryTreeRow){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+	void Construct(const FArguments& InArgs, CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
 	{
 		auto HasVisibleChildren = [TreeNode]()
 		{
-			for (FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
+			for (CustomLaunchUI::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
 			{
 				if (ChildNode->Callbacks.IsVisible == nullptr || ChildNode->Callbacks.IsVisible())
 				{
@@ -122,7 +125,7 @@ public:
 	SLATE_END_ARGS()
 
 	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-	void Construct(const FArguments& InArgs, FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+	void Construct(const FArguments& InArgs, CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
 	{
 		SplitterValue = InArgs._SplitterValue;
 		OnSplitterResized = InArgs._OnSplitterResized;
@@ -271,7 +274,7 @@ void SCustomLaunchCustomProfileEditor::Construct(const FArguments& InArgs, const
 {
 	Model = InModel;
 
-	Marshaller = ILaunchProfileMarshallerFactory::Marshall( nullptr, InModel );
+	Marshaller = CustomLaunchUI::CreateMarshaller( nullptr, InModel );
 
 
 	ChildSlot
@@ -287,7 +290,7 @@ void SCustomLaunchCustomProfileEditor::Construct(const FArguments& InArgs, const
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeNode( FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeNode( CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
 {
 	if (TreeNode->Widget.IsValid())
 	{
@@ -314,7 +317,7 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeN
 	}
 }
 
-void SCustomLaunchCustomProfileEditor::OnGetChildren(FLaunchProfileTreeNodePtr TreeNode, TArray<FLaunchProfileTreeNodePtr>& OutChildren)
+void SCustomLaunchCustomProfileEditor::OnGetChildren(CustomLaunchUI::FLaunchProfileTreeNodePtr TreeNode, TArray<CustomLaunchUI::FLaunchProfileTreeNodePtr>& OutChildren)
 {
 	OutChildren = TreeNode->Children;
 }
@@ -350,10 +353,10 @@ void SCustomLaunchCustomProfileEditor::SetProfile( const ILauncherProfilePtr& Pr
 	CurrentProfile = Profile;
 
 
-	Marshaller = ILaunchProfileMarshallerFactory::Marshall( Profile, Model.ToSharedRef() );
+	Marshaller = CustomLaunchUI::CreateMarshaller( Profile, Model.ToSharedRef() );
 
 	TreeView->SetTreeItemsSource( &Marshaller->GetProfileTree()->Nodes );
-	for ( FLaunchProfileTreeNodePtr Node : TreeView->GetRootItems())
+	for ( CustomLaunchUI::FLaunchProfileTreeNodePtr Node : TreeView->GetRootItems())
 	{
 		TreeView->SetItemExpansion(Node, true);
 	}

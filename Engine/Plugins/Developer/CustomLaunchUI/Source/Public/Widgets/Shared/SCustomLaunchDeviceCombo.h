@@ -7,7 +7,7 @@
 
 template<typename ItemType> class SComboBox;
 
-class SCustomLaunchDeviceCombo
+class CUSTOMLAUNCHUI_API SCustomLaunchDeviceCombo
 	: public SCustomLaunchDeviceWidgetBase
 {
 public:

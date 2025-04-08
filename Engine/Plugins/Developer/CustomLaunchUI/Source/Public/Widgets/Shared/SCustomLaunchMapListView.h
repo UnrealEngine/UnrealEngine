@@ -9,7 +9,7 @@ class ITableRow;
 class STableViewBase;
 template<typename ItemType> class STreeView;
 
-class SCustomLaunchMapListView
+class CUSTOMLAUNCHUI_API SCustomLaunchMapListView
 	: public SCompoundWidget
 {
 public:

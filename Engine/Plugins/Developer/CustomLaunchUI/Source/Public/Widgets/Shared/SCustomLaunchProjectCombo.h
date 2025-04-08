@@ -9,7 +9,7 @@
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Fonts/SlateFontInfo.h"
 
-class SCustomLaunchProjectCombo
+class CUSTOMLAUNCHUI_API SCustomLaunchProjectCombo
 	: public SCompoundWidget
 {
 public:

@@ -11,7 +11,7 @@
 template<typename ItemType> class SComboBox;
 
 
-class SCustomLaunchPlatformCombo
+class CUSTOMLAUNCHUI_API SCustomLaunchPlatformCombo
 	: public SCompoundWidget
 {
 public:

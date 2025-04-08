@@ -84,6 +84,22 @@ namespace CustomLaunchUI
 	}
 
 
+	EProfileType FModel::GetProfileType(const ILauncherProfileRef& Profile) const
+	{
+		if (IsAdvancedProfile(Profile))
+		{
+			return EProfileType::Advanced;
+		}
+		else if (Profile == BasicLaunchProfile)
+		{
+			return EProfileType::Basic;
+		}
+		else
+		{
+			return EProfileType::Custom;
+		}
+	}
+
 	bool FModel::IsAdvancedProfile(const ILauncherProfileRef& Profile) const
 	{
 		return Profile->GetCookedPlatforms().Num() > 1 ||
