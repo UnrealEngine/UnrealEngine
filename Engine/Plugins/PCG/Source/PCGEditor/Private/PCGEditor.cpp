@@ -683,6 +683,14 @@ void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTa
 void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(PCGGraphBeingEdited);
+
+	for (TSharedPtr<SPCGEditorGraphAttributeListView> ALV : AttributesWidgets)
+	{
+		if (ALV)
+		{
+			ALV->AddReferencedObjects(Collector);
+		}
+	}
 }
 
 bool FPCGEditor::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const

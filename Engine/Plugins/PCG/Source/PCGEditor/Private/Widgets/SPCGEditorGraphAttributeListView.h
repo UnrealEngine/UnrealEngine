@@ -161,6 +161,8 @@ public:
 	TSharedPtr<SPCGEditorViewport> GetViewportWidget() const { return ViewportWidget; }
 	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget) { ViewportWidget = InViewportWidget; }
 
+	/** Add UObject references for GC */
+	void AddReferencedObjects(FReferenceCollector& Collector);
 private:
 	TSharedRef<SHeaderRow> CreateHeaderRowWidget() const;
 
@@ -324,7 +326,7 @@ private:
 	* it can store a strong reference to the data to keep it alive during inspection. 
 	* @todo_pcg: Replace this with AddReferencedObjects
 	*/
-	TStrongObjectPtr<const UPCGData> DataPtr = nullptr;
+	TObjectPtr<const UPCGData> DataPtr = nullptr;
 
 	/** Handles for any resources the data needs to load before visualization. */
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;

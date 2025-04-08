@@ -163,12 +163,6 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 	if (Scene && SetupFunc.IsSet())
 	{
 		SetupFunc(Scene, InResources, ViewLocation, OrbitDistance, ManagedResources);
-
-		for (TObjectPtr<UObject> ManagedResource : ManagedResources)
-		{
-			// @todo_pcg: Ideally we should avoid using AddTo/RemoveFromRoot. Once we have a PCGEditorSubsystem, we should use AddReferencedObject instead.
-			ManagedResource->AddToRoot();
-		}
 	}
 
 	EditorViewportClient->SetViewLocation(ViewLocation);
@@ -195,10 +189,10 @@ TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 
 void SPCGEditorViewport::ReleaseManagedResources()
 {
-	for (TObjectPtr<UObject> ManagedResource : ManagedResources)
-	{
-		ManagedResource->RemoveFromRoot();
-	}
-
 	ManagedResources.Empty();
+}
+
+void SPCGEditorViewport::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(ManagedResources);
 }

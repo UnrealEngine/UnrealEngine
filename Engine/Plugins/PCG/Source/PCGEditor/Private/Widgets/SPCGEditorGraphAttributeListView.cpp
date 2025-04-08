@@ -142,7 +142,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
 		// We have to make sure the data is still valid otherwise this will crash.
-		if (ensure(SharedAttributeListView->DataPtr.IsValid()) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
+		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
 			int32 Index = InternalItem->Index;
 			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable] (auto Dummy)
@@ -315,7 +315,7 @@ SPCGEditorGraphAttributeListView::~SPCGEditorGraphAttributeListView()
 		PCGEditorPtr.Pin()->OnInspectedStackChangedDelegate.RemoveAll(this);
 	}
 
-	DataPtr.Reset();
+	DataPtr = nullptr;
 }
 
 void SPCGEditorGraphAttributeListView::Construct(const FArguments& InArgs, TSharedPtr<FPCGEditor> InPCGEditor)
@@ -614,7 +614,7 @@ void SPCGEditorGraphAttributeListView::Tick(const FGeometry& AllottedGeometry, c
 				InfoTextBlock->SetText(FText::Format(PCGEditorGraphAttributeListView::CrcLabelFormat, InfoTextBlock->GetText(), Crc.GetValue()));
 			}
 
-			if (DataPtr.IsValid() && DataPtr->HasCachedLastSelector())
+			if (DataPtr && DataPtr->HasCachedLastSelector())
 			{
 				const FText LastSelector = DataPtr->GetCachedLastSelector().GetDisplayText();
 				InfoTextBlock->SetText(FText::Format(PCGEditorGraphAttributeListView::LastLabelFormat, InfoTextBlock->GetText(), LastSelector));
@@ -629,7 +629,7 @@ void SPCGEditorGraphAttributeListView::RequestRefresh()
 {
 	bNeedsRefresh = true;
 	// When we ask for refresh, we should also release the hold on the visualized data
-	DataPtr.Reset();
+	DataPtr = nullptr;
 }
 
 TSharedRef<SHeaderRow> SPCGEditorGraphAttributeListView::CreateHeaderRowWidget() const
@@ -679,6 +679,16 @@ void SPCGEditorGraphAttributeListView::SetNodeBeingInspected(UPCGEditorGraphNode
 
 	bPCGEditorGraphNodeChanged = true;
 	RequestRefresh();
+}
+
+void SPCGEditorGraphAttributeListView::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(DataPtr);
+
+	if (ViewportWidget)
+	{
+		ViewportWidget->AddReferencedObjects(Collector);
+	}
 }
 
 void SPCGEditorGraphAttributeListView::OnGenerateUpdated(UPCGComponent* /*InPCGComponent*/)
@@ -760,7 +770,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	ListViewHeader->ClearColumns();
 	InfoTextBlock->SetText(FText::GetEmpty());
 	ViewportWidget->SetupScene({}, FPCGSetupSceneFunc());
-	DataPtr.Reset();
+	DataPtr = nullptr;
 
 	const FPCGDataCollection* InspectionData = GetInspectionData();
 	if (!InspectionData)
@@ -852,7 +862,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		{
 			// Poll next tick.
 			bNeedsRefresh = true;
-			DataPtr.Reset(DataToVisualize);
+			DataPtr = DataToVisualize;
 			return;
 		}
 
@@ -882,7 +892,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		FocusOnDataCallback.Reset();
 	}
 
-	DataPtr.Reset(DataToVisualize);
+	DataPtr = DataToVisualize;
 
 	ListView->SetItemsSource(&ListViewItems);
 	ListView->RequestListRefresh();

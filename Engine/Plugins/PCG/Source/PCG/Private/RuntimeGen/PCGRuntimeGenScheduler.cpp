@@ -1628,3 +1628,11 @@ void FPCGRuntimeGenScheduler::ResetPartitionActorPoolToSize(uint32 NewPoolSize)
 	PartitionActorPoolSize = 0;
 	AddPartitionActorPoolCount(NewPoolSize);
 }
+
+void FPCGRuntimeGenScheduler::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (GenSourceManager)
+	{
+		GenSourceManager->AddReferencedObjects(Collector);
+	}
+}

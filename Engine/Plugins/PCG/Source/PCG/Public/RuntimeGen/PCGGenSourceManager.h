@@ -38,6 +38,9 @@ public:
 	/** Removes a UPCGGenSource from being tracked by the GenSourceManaged on a name-basis. */
 	bool PCG_API UnregisterGenSource(FName InGenSourceName);
 
+	/** Add UObject references for GC */
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
 protected:
 	void OnGameModePostLogin(AGameModeBase* InGameMode, APlayerController* InPlayerController);
 	void OnGameModePostLogout(AGameModeBase* InGameMode, AController* InController);
@@ -47,18 +50,18 @@ protected:
 
 protected:
 	/** Tracks named registered generation sources, such as UPCGGenSourcePlayer. */
-	TMap<FName, IPCGGenSourceBase*> RegisteredNamedGenSources;
+	TMap<FName, TScriptInterface<IPCGGenSourceBase>> RegisteredNamedGenSources;
 
 	/** Tracks unnamed registered generation sources, such as UPCGGenSourceComponent. */
-	TSet<IPCGGenSourceBase*> RegisteredGenSources;
+	TSet<TScriptInterface<IPCGGenSourceBase>> RegisteredGenSources;
 
 #if WITH_EDITORONLY_DATA
 	/** Tracks the active/main editor viewport client. This is refreshed every tick to keep a handle to whichever viewport is active. */
-	UPCGGenSourceEditorCamera* EditorCameraGenSource = nullptr;
+	TObjectPtr<UPCGGenSourceEditorCamera> EditorCameraGenSource = nullptr;
 #endif
 
 	/** Pool of GenSources dedicated to WorldPartition StreamingSources. This list grows as necessary and refreshes every tick. */
-	TArray<UPCGGenSourceWPStreamingSource*> WorldPartitionGenSources;
+	TArray<TObjectPtr<UPCGGenSourceWPStreamingSource>> WorldPartitionGenSources;
 
 	const UWorld* World = nullptr;
 	bool bDirty = false;

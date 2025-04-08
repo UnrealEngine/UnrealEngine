@@ -32,7 +32,6 @@ FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
 
 #if WITH_EDITOR
 	EditorCameraGenSource = NewObject<UPCGGenSourceEditorCamera>();
-	EditorCameraGenSource->AddToRoot();
 #endif
 }
 
@@ -40,21 +39,6 @@ FPCGGenSourceManager::~FPCGGenSourceManager()
 {
 	FGameModeEvents::GameModePostLoginEvent.RemoveAll(this);
 	FGameModeEvents::GameModeLogoutEvent.RemoveAll(this);
-
-#if WITH_EDITOR
-	if (EditorCameraGenSource && EditorCameraGenSource->IsRooted())
-	{
-		EditorCameraGenSource->RemoveFromRoot();
-	}
-#endif
-
-	for (UPCGGenSourceWPStreamingSource* WorldPartitionGenSource : WorldPartitionGenSources)
-	{
-		if (WorldPartitionGenSource && WorldPartitionGenSource->IsRooted())
-		{
-			WorldPartitionGenSource->RemoveFromRoot();
-		}
-	}
 }
 
 TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldActor* InPCGWorldActor)
@@ -103,28 +87,28 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	TSet<IPCGGenSourceBase*> AllGenSources;
 	AllGenSources.Reserve(RegisteredGenSources.Num() + RegisteredNamedGenSources.Num());
 
-	for (IPCGGenSourceBase* GenSource : RegisteredGenSources)
+	for (TScriptInterface<IPCGGenSourceBase> GenSource : RegisteredGenSources)
 	{
-		if (IsWorldLoaded(GenSource))
+		if (IsWorldLoaded(GenSource.GetInterface()))
 		{
-			AllGenSources.Add(GenSource);
+			AllGenSources.Add(GenSource.GetInterface());
 		}
 	}
 
-	for (const TPair<FName, IPCGGenSourceBase*>& NamedGenSource : RegisteredNamedGenSources)
+	for (const TPair<FName, TScriptInterface<IPCGGenSourceBase>>& NamedGenSource : RegisteredNamedGenSources)
 	{
-		if (IsWorldLoaded(NamedGenSource.Value))
+		if (IsWorldLoaded(NamedGenSource.Value.GetInterface()))
 		{
-			AllGenSources.Add(NamedGenSource.Value);
+			AllGenSources.Add(NamedGenSource.Value.GetInterface());
 		}
 	}
 
 	// Acquire a generation source for each active streaming source that doesn't have a generation source already (based on name collision test).
-	for (UPCGGenSourceWPStreamingSource* WPGenSource : WorldPartitionGenSources)
+	for (TObjectPtr<UPCGGenSourceWPStreamingSource> WPGenSource : WorldPartitionGenSources)
 	{
 		bool bAlreadyTracked = false;
 
-		if (IPCGGenSourceBase** FoundGenSource = (WPGenSource && WPGenSource->StreamingSource) ? RegisteredNamedGenSources.Find(WPGenSource->StreamingSource->Name) : nullptr)
+		if (TScriptInterface<IPCGGenSourceBase>* FoundGenSource = (WPGenSource && WPGenSource->StreamingSource) ? RegisteredNamedGenSources.Find(WPGenSource->StreamingSource->Name) : nullptr)
 		{
 			// We've seen during cinematics there are two generation sources with the same name but with different locations in the world, so match based on position too.
 			TOptional<FVector> WPGenSourcePosition = WPGenSource->GetPosition();
@@ -162,9 +146,10 @@ bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FNa
 		}
 	}
 
+	TScriptInterface<IPCGGenSourceBase> InterfacePtr(Cast<UObject>(InGenSource));
 	if (InGenSourceName == NAME_None)
 	{
-		return RegisteredGenSources.Add(InGenSource).IsValidId();
+		return RegisteredGenSources.Add(InterfacePtr).IsValidId();
 	}
 	else
 	{
@@ -174,7 +159,7 @@ bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FNa
 		}
 		else
 		{
-			RegisteredNamedGenSources.Add(InGenSourceName, InGenSource);
+			RegisteredNamedGenSources.Add(InGenSourceName, InterfacePtr);
 			return true;
 		}
 	}
@@ -192,13 +177,14 @@ bool FPCGGenSourceManager::UnregisterGenSource(const IPCGGenSourceBase* InGenSou
 
 	// Start by removing from the unnamed gen sources.
 	// @todo_pcg We could remove from named sources here too, but that might be limiting for more complex cases, BUT it might be less error-prone too.
-	if (RegisteredGenSources.Remove(InGenSource) > 0)
+	TScriptInterface<IPCGGenSourceBase> InterfacePtr(Cast<UObject>(const_cast<IPCGGenSourceBase*>(InGenSource)));
+	if (RegisteredGenSources.Remove(InterfacePtr) > 0)
 	{
 		return true;
 	}
 	else // Then try to remove from the named sources
 	{
-		if (const FName* GenSourceNamePtr = RegisteredNamedGenSources.FindKey(const_cast<IPCGGenSourceBase*>(InGenSource)))
+		if (const FName* GenSourceNamePtr = RegisteredNamedGenSources.FindKey(InterfacePtr))
 		{
 			FName GenSourceName = *GenSourceNamePtr;
 			return UnregisterGenSource(GenSourceName);
@@ -226,10 +212,7 @@ void FPCGGenSourceManager::OnGameModePostLogin(AGameModeBase* InGameMode, APlaye
 	UPCGGenSourcePlayer* GenSource = NewObject<UPCGGenSourcePlayer>();
 	GenSource->SetPlayerController(InPlayerController);
 
-	if (RegisterGenSource(GenSource, InPlayerController->GetFName()))
-	{
-		GenSource->AddToRoot();
-	}
+	RegisterGenSource(GenSource, InPlayerController->GetFName());
 }
 
 void FPCGGenSourceManager::OnGameModePostLogout(AGameModeBase* InGameMode, AController* InController)
@@ -241,15 +224,12 @@ void FPCGGenSourceManager::OnGameModePostLogout(AGameModeBase* InGameMode, ACont
 
 	ensure(IsInGameThread());
 
-	IPCGGenSourceBase* GenSource = nullptr;
+	TScriptInterface<IPCGGenSourceBase> GenSource = nullptr;
 	if (RegisteredNamedGenSources.RemoveAndCopyValue(InController->GetFName(), GenSource))
 	{
 		check(GenSource);
-		if (UPCGGenSourcePlayer* GenSourcePlayer = Cast<UPCGGenSourcePlayer>(GenSource))
-		{
-			GenSourcePlayer->RemoveFromRoot();
-		}
-		else
+		UPCGGenSourcePlayer* GenSourcePlayer = Cast<UPCGGenSourcePlayer>(GenSource.GetInterface());
+		if (!GenSourcePlayer)
 		{
 			// The gen source we removed isn't a player controller gen source, so let's put it back.
 			RegisteredNamedGenSources.Add(InController->GetFName(), GenSource);
@@ -282,8 +262,6 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	for (int I = 0; I < NumGenerationSourcesToAdd; ++I)
 	{
 		UPCGGenSourceWPStreamingSource* GenSource = WorldPartitionGenSources.Add_GetRef(NewObject<UPCGGenSourceWPStreamingSource>());
-		// New generation sources need to be rooted.
-		GenSource->AddToRoot();
 	}
 	
 	check((NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd == 0) || WPStreamingSources);
@@ -294,12 +272,6 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 		{
 			WorldPartitionGenSources[I]->StreamingSource = &(*WPStreamingSources)[I];
 		}
-	}
-	
-	for (int I = NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd; I < NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd + NumGenerationSourcesToRemove; ++I)
-	{
-		// Unused generation sources need to be forgotten & removed from root
-		WorldPartitionGenSources[I]->RemoveFromRoot();
 	}
 
 	WorldPartitionGenSources.SetNum(NumGenerationSourcesToUpdate + NumGenerationSourcesToAdd);
@@ -322,4 +294,22 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 		}
 	}
 #endif
+}
+
+void FPCGGenSourceManager::AddReferencedObjects(FReferenceCollector& Collector)
+{
+#if WITH_EDITOR
+	Collector.AddReferencedObject(EditorCameraGenSource);
+#endif
+	Collector.AddReferencedObjects(WorldPartitionGenSources);
+
+	for (TScriptInterface<IPCGGenSourceBase>& GenSource : RegisteredGenSources)
+	{
+		GenSource.AddReferencedObjects(Collector);
+	}
+
+	for (auto& KeyValuePair : RegisteredNamedGenSources)
+	{
+		KeyValuePair.Value.AddReferencedObjects(Collector);
+	}
 }

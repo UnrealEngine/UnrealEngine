@@ -49,11 +49,21 @@ struct FPCGSpawnerPrimitives
 	uint32 NumInstancesAllPrimitives = 0;
 };
 
+USTRUCT()
 struct FPCGDataToDebug
 {
-	TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UPCGProxyForGPUData> Proxy;
+	
+	UPROPERTY()
 	TWeakObjectPtr<const UPCGSettings> ProducerSettings;
+	
+	UPROPERTY()
 	FName PinLabel;
+	
+	UPROPERTY()
 	FName PinLabelAlias;
 };
 
@@ -133,9 +143,13 @@ public:
 	UPROPERTY()
 	TMap<TObjectPtr<const UPCGStaticMeshSpawnerKernel>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
 
+	UPROPERTY()	
 	TArray<TObjectPtr<const UPCGStaticMeshSpawnerKernel>> CompletedMeshSpawners;
 
+	UPROPERTY()
 	TArray<FPCGDataToDebug> DataToDebug;
+
+	UPROPERTY()
 	TArray<FPCGDataToDebug> DataToInspect;
 
 	TWeakPtr<FPCGContextHandle> ContextHandle;

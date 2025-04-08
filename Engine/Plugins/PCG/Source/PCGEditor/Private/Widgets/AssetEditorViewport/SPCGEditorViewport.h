@@ -21,6 +21,8 @@ public:
 	/** Rebuilds the scene using the provided resources and setup callback. */
 	void SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc);
 
+	/** Add UObject references for GC */
+	void AddReferencedObjects(FReferenceCollector& Collector);
 protected:
 	//~ Begin SAssetEditorViewport Interface
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;

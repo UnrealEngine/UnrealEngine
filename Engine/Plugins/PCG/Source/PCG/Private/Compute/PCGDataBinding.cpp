@@ -182,16 +182,12 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 
 	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
 	{
-		TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
-		Proxy.Reset(InData);
-		DataToDebug.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
+		DataToDebug.Add(FPCGDataToDebug{ .Proxy = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
 	}
 
 	if (!!(InExportMode & EPCGExportMode::Inspection))
 	{
-		TStrongObjectPtr<UPCGProxyForGPUData> Proxy;
-		Proxy.Reset(InData);
-		DataToInspect.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
+		DataToInspect.Add(FPCGDataToDebug{ .Proxy = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias });
 	}
 }
 

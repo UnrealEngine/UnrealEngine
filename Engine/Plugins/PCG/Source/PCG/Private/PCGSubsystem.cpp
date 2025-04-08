@@ -155,6 +155,18 @@ UPCGSubsystem::UPCGSubsystem()
 {
 }
 
+void UPCGSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+
+	UPCGSubsystem* PCGSubsystem = CastChecked<UPCGSubsystem>(InThis);
+	
+	if (FPCGRuntimeGenScheduler* RuntimeGenScheduler = PCGSubsystem->GetRuntimeGenScheduler())
+	{
+		RuntimeGenScheduler->AddReferencedObjects(Collector);
+	}
+}
+
 UPCGSubsystem* UPCGSubsystem::GetSubsystemForCurrentWorld()
 {
 	UWorld* World = nullptr;

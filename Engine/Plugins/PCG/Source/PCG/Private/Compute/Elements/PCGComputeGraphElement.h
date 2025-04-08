@@ -42,8 +42,8 @@ protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
 public:
-	TStrongObjectPtr<UPCGDataBinding> DataBinding = nullptr;
-	TStrongObjectPtr<UPCGComputeGraph> ComputeGraph = nullptr;
+	TObjectPtr<UPCGDataBinding> DataBinding = nullptr;
+	TObjectPtr<UPCGComputeGraph> ComputeGraph = nullptr;
 
 	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 

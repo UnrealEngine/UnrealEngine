@@ -62,6 +62,9 @@ public:
 
 	UPCGSubsystem();
 
+	/** Add UObject references for GC */
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
 	/** To be used when a PCG component can not have a world anymore, to unregister itself. */
 	static UPCGSubsystem* GetSubsystemForCurrentWorld();
 

@@ -125,6 +125,9 @@ protected:
 	/** Destroy all pooled partition actors and rebuild with the NewPoolSize. */
 	void ResetPartitionActorPoolToSize(uint32 NewPoolSize);
 
+	/** Add UObject references for GC */
+	void AddReferencedObjects(FReferenceCollector& Collector);
+
 private:
 	/** Cleanup a local compnent from the Partition actor. */
 	void CleanupLocalComponent(APCGPartitionActor* PartitionActor, UPCGComponent* LocalComponent);

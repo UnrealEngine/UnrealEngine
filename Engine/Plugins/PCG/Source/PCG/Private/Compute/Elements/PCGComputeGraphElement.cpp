@@ -80,6 +80,9 @@ void FPCGComputeGraphContext::AddExtraStructReferencedObjects(FReferenceCollecto
 	{
 		Collector.AddReferencedObject(Provider);
 	}
+
+	Collector.AddReferencedObject(DataBinding);
+	Collector.AddReferencedObject(ComputeGraph);
 }
 
 #if WITH_EDITOR
@@ -147,7 +150,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (UPCGSubsystem* Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(Source->GetExecutionState().GetWorld()))
 		{
-			Context->ComputeGraph.Reset(Subsystem->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex));
+			Context->ComputeGraph = Subsystem->GetComputeGraph(DynamicSubgraph ? DynamicSubgraph : TopGraph, Context->GenerationGridSize, ComputeGraphIndex);
 		}
 
 		if (!ensure(Context->ComputeGraph))
@@ -175,7 +178,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		ensure(!Context->DataBinding);
 
 		UPCGDataBinding* DataBinding = FPCGContext::NewObject_AnyThread<UPCGDataBinding>(Context);
-		Context->DataBinding.Reset(DataBinding);
+		Context->DataBinding = DataBinding;
 
 		DataBinding->Initialize(Context->ComputeGraph.Get(), Context);
 
