@@ -406,6 +406,7 @@ namespace Audio
 			InitParams.bEnableBaseSubmix = WaveInstance->bEnableBaseSubmix && !bForceAudioLinkOnAllSourcesCVAr;
 			InitParams.bEnableSubmixSends = WaveInstance->bEnableSubmixSends;
 			InitParams.PlayOrder = WaveInstance->GetPlayOrder();
+			InitParams.ActiveSoundPlayOrder = WaveInstance->ActiveSound != nullptr ? WaveInstance->ActiveSound->GetPlayOrder() : INDEX_NONE;
 			bPreviousBusEnablement = WaveInstance->bEnableBusSends;
 			DynamicBusSendInfos.Reset();
 

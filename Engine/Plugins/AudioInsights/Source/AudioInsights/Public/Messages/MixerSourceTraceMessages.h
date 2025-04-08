@@ -50,25 +50,39 @@ namespace UE::Audio::Insights
 		uint64 ComponentId = TNumericLimits<uint64>::Max();
 	};
 
-#define DEFINE_MIXERSOURCE_PARAM_MESSAGE(ClassName, ParamName, Type, Default)			\
-	struct ClassName : public FMixerSourceMessageBase									\
-	{																					\
-		ClassName() = default;															\
-		ClassName(const Trace::IAnalyzer::FOnEventContext& InContext)					\
-			: FMixerSourceMessageBase(InContext)										\
-		{																				\
-			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;		\
-			ParamName = EventData.GetValue<Type>(#ParamName);							\
-		}																				\
-		Type ParamName = Default;														\
+	struct FMixerSourceParameterMessage : public FMixerSourceMessageBase
+	{
+		FMixerSourceParameterMessage() = default;
+
+		FMixerSourceParameterMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FMixerSourceMessageBase(InContext)
+		{
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+		}
+
+		uint32 ActiveSoundPlayOrder;
 	};
 
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceDistanceAttenuationMessage, DistanceAttenuation, float, 0.0f)
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceEnvelopeMessage, Envelope, float, 0.0f)
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceHPFFreqMessage, HPFFrequency, float, MIN_FILTER_FREQUENCY)
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceLPFFreqMessage, LPFFrequency, float, MAX_FILTER_FREQUENCY)
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourcePitchMessage, Pitch, float, 1.0f)
-	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceVolumeMessage, Volume, float, 1.0f)
+#define DEFINE_MIXERSOURCE_PARAM_MESSAGE(ClassName, SuperClassName, ParamName, Type, Default)	\
+	struct ClassName : public SuperClassName													\
+	{																							\
+		ClassName() = default;																	\
+		ClassName(const Trace::IAnalyzer::FOnEventContext& InContext)							\
+			: SuperClassName(InContext)															\
+		{																						\
+			const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;				\
+			ParamName = EventData.GetValue<Type>(#ParamName);									\
+		}																						\
+		Type ParamName = Default;																\
+	};
+
+
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceDistanceAttenuationMessage, FMixerSourceMessageBase, DistanceAttenuation, float, 0.0f)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceHPFFreqMessage, FMixerSourceMessageBase, HPFFrequency, float, MIN_FILTER_FREQUENCY)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceLPFFreqMessage, FMixerSourceMessageBase, LPFFrequency, float, MAX_FILTER_FREQUENCY)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceEnvelopeMessage, FMixerSourceParameterMessage, Envelope, float, 0.0f)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourcePitchMessage, FMixerSourceParameterMessage, Pitch, float, 1.0f)
+	DEFINE_MIXERSOURCE_PARAM_MESSAGE(FMixerSourceVolumeMessage, FMixerSourceParameterMessage, Volume, float, 1.0f)
 #undef DEFINE_MIXERSOURCE_PARAM_MESSAGE
 
 	using FDataPoint = TPair<double, float>; // (Timestamp, Value)

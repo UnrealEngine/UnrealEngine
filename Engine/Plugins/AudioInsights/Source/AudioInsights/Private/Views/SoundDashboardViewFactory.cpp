@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/SoundDashboardViewFactory.h"
 
+#include "Algo/Accumulate.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "Messages/SoundTraceMessages.h"
@@ -364,7 +365,13 @@ namespace UE::Audio::Insights
 					.ColorAndOpacity(FSlateColor(FColor::White.WithAlpha(128)))
 					.Text_Lambda([InRowData]()
 					{
-						return FText::FromString("(" + FString::FromInt(InRowData->Children.Num()) + ")");
+						const uint32 TotalNumChildren = Algo::Accumulate(InRowData->Children, 0,
+							[](uint32 Accum, TSharedPtr<IDashboardDataTreeViewEntry> InChild)
+							{
+								return Accum + (InChild ? InChild->Children.Num() : 0);
+							});
+
+						return FText::FromString("(" + FString::FromInt(TotalNumChildren) + ")");
 					})
 				];
 		}
@@ -546,12 +553,12 @@ namespace UE::Audio::Insights
 			{
 				"Priority",
 				{
-					.DisplayName = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority"),
-					.IconName = NAME_None,
+					.DisplayName	  = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority"),
+					.IconName		  = NAME_None,
 					.bShowDisplayName = true,
-					.bDefaultHidden = false,
-					.FillWidth = 0.08f,
-					.Alignment = EHorizontalAlignment::HAlign_Left
+					.bDefaultHidden	  = false,
+					.FillWidth		  = 0.08f,
+					.Alignment		  = EHorizontalAlignment::HAlign_Left
 				}
 			},
 			{
@@ -669,9 +676,25 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.Children.Num() > 0)
+						{
+							return FText();
+						}
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& PriorityDataPoints = SoundDashboardEntry.PriorityDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(PriorityDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+						const float PriorityValue = GetLastEntryArrayValue(PriorityDataPoints);
+
+						// Max priority as defined in SoundWave.cpp
+						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
+
+						if (PriorityValue >= VolumeWeightedMaxPriority)
+						{
+							return LOCTEXT("AudioDashboard_Sounds_Max", "MAX");
+						}
+						else
+						{
+							return FText::AsNumber(GetLastEntryArrayValue(PriorityDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+						}
 					}
 				}
 			},
@@ -681,9 +704,13 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.Children.Num() > 0)
+						{
+							return FText();
+						}
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& DistanceDataPoints = SoundDashboardEntry.DistanceDataPoints;
-						return FText::AsNumber(GetLastEntryArrayValue(DistanceDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+						return FText::AsNumber(GetLastEntryArrayValue(DistanceDataPoints), FSlateStyle::Get().GetDefaultFloatFormat());
 					}
 				}
 			},
@@ -693,6 +720,10 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.Children.Num() > 0)
+						{
+							return FText();
+						}
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& AmplitudeDataPoints = SoundDashboardEntry.AmplitudeDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(AmplitudeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
@@ -705,6 +736,10 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.Children.Num() > 0)
+						{
+							return FText();
+						}
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& VolumeDataPoints = SoundDashboardEntry.VolumeDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(VolumeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
@@ -717,6 +752,10 @@ namespace UE::Audio::Insights
 					.GetDisplayValue = [](const IDashboardDataTreeViewEntry& InData)
 					{
 						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						if (SoundDashboardEntry.Children.Num() > 0)
+						{
+							return FText();
+						}
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& PitchDataPoints = SoundDashboardEntry.PitchDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(PitchDataPoints), FSlateStyle::Get().GetPitchFloatFormat());

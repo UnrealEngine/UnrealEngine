@@ -5,10 +5,20 @@
 #include "Messages/SoundTraceMessages.h"
 #include "UObject/NameTypes.h"
 
+/**
+ *	Trace provider for the "Sounds Dashboard"
+ *	
+ *	"Sounds Dashboard" displays active audio in the following tree structure:
+ *	- Category											(i.e. The EntryType of the sound asset, e.g. SoundCue, MetaSound etc)
+ *		- Asset											(i.e. Sound instances from the same asset are grouped here)
+ *			- Active Sound								(i.e. The Active Sound instance playing)
+ *				- SoundWave Instances (optional)		(i.e. If an entry type can have multiple SoundWaves playing simultaneously (e.g. SoundCue)
+ *														, individual Soundwaves are shown here)
+ */
 namespace UE::Audio::Insights
 {
 	class FSoundTraceProvider
-		: public TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSoundDashboardEntry>>
+		: public TDeviceDataMapTraceProvider<ESoundDashboardEntryType, TSharedPtr<FSoundDashboardEntry>>
 		, public TSharedFromThis<FSoundTraceProvider>
 	{
 	public:
@@ -26,6 +36,10 @@ namespace UE::Audio::Insights
 		virtual bool ProcessMessages() override;
 
 	private:
+		void InitLambdas();
+		void GetActiveSoundEntryFromIDs(const uint32 PlayOrderID, const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry>& OutSoundEntry);
+		void RemoveActiveSoundEntry(const FSoundStopMessage& Msg, TSharedPtr<FSoundDashboardEntry> OutEntry);
+
 #if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
 
@@ -33,5 +47,15 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		FSoundMessages TraceMessages;
+
+		struct SoundEntryKeys
+		{
+			ESoundDashboardEntryType EntryType;
+			FString AssetName;
+		};
+
+		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
+
+		TFunction<TSharedPtr<FSoundDashboardEntry>*(const FSoundStartMessage& Msg)> GetOrCreateActiveSoundEntry;
 	};
 } // namespace UE::Audio::Insights

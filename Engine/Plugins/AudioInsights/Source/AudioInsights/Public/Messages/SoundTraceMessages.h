@@ -4,6 +4,7 @@
 #include "AudioDefines.h"
 #include "DSP/Dsp.h"
 #include "Messages/AnalyzerMessageQueue.h"
+#include "Messages/MixerSourceTraceMessages.h"
 #include "Trace/Analyzer.h"
 #include "UObject/SoftObjectPath.h"
 #include "Views/TreeDashboardViewFactory.h"
@@ -45,13 +46,26 @@ namespace UE::Audio::Insights
 		ESoundDashboardEntryType EntryType;
 	};
 
+	struct FSoundWaveStartMessage : public FSoundStartMessage
+	{
+		FSoundWaveStartMessage() = default;
+
+		FSoundWaveStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundStartMessage(InContext)
+		{
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+		}
+
+		uint32 ActiveSoundPlayOrder;
+	};
+
 	using FSoundStopMessage = FSoundMessageBase;
 
-	struct FSoundPriorityMessage : public FSoundMessageBase
+	struct FSoundPriorityMessage : public FMixerSourceParameterMessage
 	{
 		FSoundPriorityMessage() = default;
 		FSoundPriorityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
+			: FMixerSourceParameterMessage(InContext)
 		{
 			Priority = InContext.EventData.GetValue<float>("Priority");
 		}
@@ -59,11 +73,11 @@ namespace UE::Audio::Insights
 		float Priority = 0.0f;
 	};
 
-	struct FSoundDistanceMessage : public FSoundMessageBase
+	struct FSoundDistanceMessage : public FMixerSourceParameterMessage
 	{
 		FSoundDistanceMessage() = default;
 		FSoundDistanceMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
+			: FMixerSourceParameterMessage(InContext)
 		{
 			Distance = InContext.EventData.GetValue<float>("Distance");
 		}
@@ -71,53 +85,19 @@ namespace UE::Audio::Insights
 		float Distance = 0.0f;
 	};
 
-	struct FSoundAmplitudeMessage : public FSoundMessageBase
-	{
-		FSoundAmplitudeMessage() = default;
-		FSoundAmplitudeMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
-		{
-			Amplitude = InContext.EventData.GetValue<float>("Amplitude");
-		}
-
-		float Amplitude = 0.0f;
-	};
-
-	struct FSoundVolumeMessage : public FSoundMessageBase
-	{
-		FSoundVolumeMessage() = default;
-		FSoundVolumeMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
-		{
-			Volume = InContext.EventData.GetValue<float>("Volume");
-		}
-
-		float Volume = 1.0f;
-	};
-
-	struct FSoundPitchMessage : public FSoundMessageBase
-	{
-		FSoundPitchMessage() = default;
-		FSoundPitchMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext)
-			: FSoundMessageBase(InContext)
-		{
-			Pitch = InContext.EventData.GetValue<float>("Pitch");
-		}
-
-		float Pitch = 1.0f;
-	};
 
 
 	// Trace message queues
 	class FSoundMessages
 	{
 	public:
-		TAnalyzerMessageQueue<FSoundStartMessage> StartMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundStartMessage> ActiveSoundStartMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages{ 0.1 };
 		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundAmplitudeMessage> AmplitudeMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundVolumeMessage> VolumeMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundPitchMessage> PitchMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceEnvelopeMessage> AmplitudeMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourceVolumeMessage> VolumeMessages { 0.1 };
+		TAnalyzerMessageQueue<FMixerSourcePitchMessage> PitchMessages { 0.1 };
 		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages { 0.1 };
 	};
 
@@ -126,6 +106,7 @@ namespace UE::Audio::Insights
 	{
 		FSoundSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: StartCachedMessages(InSession.GetLinearAllocator(), 16384)
+			, SoundWaveStartCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, PriorityCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, DistanceCachedMessages(InSession.GetLinearAllocator(), 16384)
 			, AmplitudeCachedMessages(InSession.GetLinearAllocator(), 16384)
@@ -137,11 +118,12 @@ namespace UE::Audio::Insights
 		}
 
 		TraceServices::TPagedArray<FSoundStartMessage> StartCachedMessages;
+		TraceServices::TPagedArray<FSoundWaveStartMessage> SoundWaveStartCachedMessages;
 		TraceServices::TPagedArray<FSoundPriorityMessage> PriorityCachedMessages;
 		TraceServices::TPagedArray<FSoundDistanceMessage> DistanceCachedMessages;
-		TraceServices::TPagedArray<FSoundAmplitudeMessage> AmplitudeCachedMessages;
-		TraceServices::TPagedArray<FSoundVolumeMessage> VolumeCachedMessages;
-		TraceServices::TPagedArray<FSoundPitchMessage> PitchCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceEnvelopeMessage> AmplitudeCachedMessages;
+		TraceServices::TPagedArray<FMixerSourceVolumeMessage> VolumeCachedMessages;
+		TraceServices::TPagedArray<FMixerSourcePitchMessage> PitchCachedMessages;
 		TraceServices::TPagedArray<FSoundStopMessage> StopCachedMessages;
 	};
 #endif // !WITH_EDITOR
@@ -167,11 +149,15 @@ namespace UE::Audio::Insights
 
 		virtual bool IsValid() const override { return PlayOrder != INDEX_NONE; }
 
+		virtual bool ShouldInitExpandChildren() const override { return bShouldForceExpandChildren; }
+		virtual void ResetShouldInitExpandChildren() override { bShouldForceExpandChildren = false; }
+
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
 		double Timestamp = 0.0;
 		FString Name;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
+		bool bShouldForceExpandChildren = true;
 
 		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
 		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;

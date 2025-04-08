@@ -168,6 +168,7 @@ namespace Audio
 		bool bShouldSourceBufferListenerZeroBuffer = false;
 
 		uint32 PlayOrder = INDEX_NONE;
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
 	struct FSourceManagerInitParams
@@ -565,6 +566,7 @@ namespace Audio
 			int32 NumInputFrames;
 
 			uint32 PlayOrder;
+			uint32 ActiveSoundPlayOrder;
 
 			// ID for associated Audio Component if there is one, 0 otherwise
 			uint64 AudioComponentID;

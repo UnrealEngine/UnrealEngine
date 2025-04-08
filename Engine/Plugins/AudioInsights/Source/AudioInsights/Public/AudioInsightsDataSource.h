@@ -20,6 +20,8 @@ namespace UE::Audio::Insights
 		virtual ~IDashboardDataTreeViewEntry() = default;
 
 		virtual bool IsValid() const = 0;
+		virtual bool ShouldInitExpandChildren() const = 0;
+		virtual void ResetShouldInitExpandChildren() = 0;
 
 		TArray<TSharedPtr<IDashboardDataTreeViewEntry>> Children;
 	};

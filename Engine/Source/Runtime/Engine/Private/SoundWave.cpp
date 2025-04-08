@@ -106,6 +106,34 @@ FAutoConsoleVariableRef CvarAllowReverbForMultichannelSources(
 	TEXT("0: Disable, >0: Enable"),
 	ECVF_Default);
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundSuperClassName)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SoundPriority)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(float, Priority)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, SoundDistance)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
+	UE_TRACE_EVENT_FIELD(float, Distance)
+UE_TRACE_EVENT_END()
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 inline FArchive& operator<<(FArchive& Ar, FSoundWaveCuePoint& CuePoint)
 {
 	FSoundWaveCuePoint::StaticStruct()->SerializeItem(Ar, &CuePoint, nullptr);
@@ -3747,7 +3775,8 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 	WaveInstance->bShouldUseAudioLink = ParseParams.bEnableSendToAudioLink;
 	WaveInstance->AudioLinkSettingsOverride = ParseParams.AudioLinkSettingsOverride;
 
-	if (WaveInstance->IsPlaying())
+	const bool bIsWavePlaying = WaveInstance->IsPlaying();
+	if (bIsWavePlaying)
 	{
 		WaveInstances.Add(WaveInstance);
 		ActiveSound.bFinished = false;
@@ -3768,6 +3797,49 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 			return;
 		}
 	}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+	const bool bWaveIsActive = bIsWavePlaying || !ActiveSound.bFinished;
+
+	if (bChannelEnabled && bWaveIsActive)
+	{
+		if (bIsNewWave && WaveInstance->SoundClass != nullptr)
+		{
+			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
+			if (SoundWaveObjectPtr)
+			{
+				const FString SoundWaveClassName = SoundWaveObjectPtr->GetClass()->GetName();
+
+				const TObjectPtr<UClass> SoundWaveSuperClass = SoundWaveObjectPtr->GetClass()->GetSuperClass();
+				const FString SoundWaveSuperClassName = SoundWaveSuperClass ? SoundWaveSuperClass->GetName() : FString();
+
+				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
+					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
+					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
+					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
+					<< SoundWaveStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
+					<< SoundWaveStart.Name(*SoundWaveObjectPtr->GetPathName())
+					<< SoundWaveStart.SoundClassName(*SoundWaveClassName)
+					<< SoundWaveStart.SoundSuperClassName(*SoundWaveSuperClassName);
+			}
+		}
+
+		UE_TRACE_LOG(Audio, SoundPriority, AudioMixerChannel)
+			<< SoundPriority.DeviceId(AudioDevice->DeviceID)
+			<< SoundPriority.Timestamp(FPlatformTime::Cycles64())
+			<< SoundPriority.PlayOrder(WaveInstance->GetPlayOrder())
+			<< SoundPriority.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
+			<< SoundPriority.Priority(WaveInstance->Priority);
+
+		UE_TRACE_LOG(Audio, SoundDistance, AudioMixerChannel)
+			<< SoundDistance.DeviceId(AudioDevice->DeviceID)
+			<< SoundDistance.Timestamp(FPlatformTime::Cycles64())
+			<< SoundDistance.PlayOrder(WaveInstance->GetPlayOrder())
+			<< SoundDistance.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
+			<< SoundDistance.Distance(WaveInstance->ListenerToSoundDistance);
+	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 #if !NO_LOGGING
 	// Sanity check

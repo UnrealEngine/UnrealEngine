@@ -129,6 +129,12 @@ namespace UE::Audio::Insights
 						if (InParent.IsValid() && !InParent->Children.IsEmpty())
 						{
 							OutChildren = InParent->Children;
+
+							if (FilteredEntriesListView.IsValid() && InParent->ShouldInitExpandChildren())
+							{
+								FilteredEntriesListView->SetItemExpansion(InParent, true);
+								InParent->ResetShouldInitExpandChildren();
+							}
 						}
 					})
 				]

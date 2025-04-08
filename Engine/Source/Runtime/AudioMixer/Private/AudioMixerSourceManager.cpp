@@ -225,6 +225,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceVolume)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, Volume)
 UE_TRACE_EVENT_END()
 
@@ -239,6 +240,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourcePitch)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, Pitch)
 UE_TRACE_EVENT_END()
 
@@ -254,6 +256,7 @@ UE_TRACE_EVENT_BEGIN(Audio, MixerSourceEnvelope)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
 	UE_TRACE_EVENT_FIELD(float, Envelope)
 UE_TRACE_EVENT_END()
 
@@ -1037,6 +1040,7 @@ namespace Audio
 			SourceInfo.bIsExternalSend = InitParams.bIsExternalSend;
 			SourceInfo.bIsVorbis = InitParams.bIsVorbis;
 			SourceInfo.PlayOrder = InitParams.PlayOrder;
+			SourceInfo.ActiveSoundPlayOrder = InitParams.ActiveSoundPlayOrder;
 			SourceInfo.AudioComponentID = InitParams.AudioComponentID;
 			SourceInfo.bIsSoundfield = InitParams.bIsSoundfield;
 
@@ -2353,7 +2357,8 @@ namespace Audio
 					<< MixerSourcePitch.DeviceId(MixerDevice->DeviceID)
 					<< MixerSourcePitch.Timestamp(FPlatformTime::Cycles64())
 					<< MixerSourcePitch.PlayOrder(SourceInfo.PlayOrder)
-					<< MixerSourcePitch.Pitch(TargetPitch);
+					<< MixerSourcePitch.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
+					<< MixerSourcePitch.Pitch(FinalPitch);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -3000,6 +3005,7 @@ namespace Audio
 						<< MixerSourceVolume.DeviceId(MixerDevice->DeviceID)
 						<< MixerSourceVolume.Timestamp(FPlatformTime::Cycles64())
 						<< MixerSourceVolume.PlayOrder(SourceInfo.PlayOrder)
+						<< MixerSourceVolume.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
 						<< MixerSourceVolume.Volume(VolumeDestination);
 
 					UE_TRACE_LOG(Audio, MixerSourceDistanceAttenuation, AudioMixerChannel)
@@ -3151,6 +3157,7 @@ namespace Audio
 						<< MixerSourceEnvelope.DeviceId(MixerDevice->DeviceID)
 						<< MixerSourceEnvelope.Timestamp(FPlatformTime::Cycles64())
 						<< MixerSourceEnvelope.PlayOrder(SourceInfo.PlayOrder)
+						<< MixerSourceEnvelope.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
 						<< MixerSourceEnvelope.Envelope(SourceInfo.SourceEnvelopeValue);
 				}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
