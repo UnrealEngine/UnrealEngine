@@ -538,7 +538,6 @@ protected:
 	COMMONUI_API virtual void PostLoad() override;
 	COMMONUI_API virtual void SynchronizeProperties() override;
 	COMMONUI_API virtual FReply NativeOnFocusReceived(const FGeometry& InGeometry, const FFocusEvent& InFocusEvent) override;
-	COMMONUI_API virtual void NativeOnFocusLost(const FFocusEvent& InFocusEvent) override;
 
 #if WITH_EDITOR
 	COMMONUI_API virtual void OnCreationFromPalette() override;

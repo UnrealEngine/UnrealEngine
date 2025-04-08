@@ -1531,16 +1531,12 @@ FReply UCommonButtonBase::NativeOnFocusReceived(const FGeometry& InGeometry, con
 {
 	FReply Reply = Super::NativeOnFocusReceived(InGeometry, InFocusEvent);
 
-	HandleFocusReceived();
+	if (!Reply.IsEventHandled() && RootButton.IsValid() && RootButton->GetCommonButton().IsValid())
+	{
+		Reply = FReply::Handled().SetUserFocus(RootButton->GetCommonButton().ToSharedRef(), InFocusEvent.GetCause());
+	}
 
 	return Reply;
-}
-
-void UCommonButtonBase::NativeOnFocusLost(const FFocusEvent& InFocusEvent)
-{
-	Super::NativeOnFocusLost(InFocusEvent);
-
-	HandleFocusLost();
 }
 
 void UCommonButtonBase::NativeOnSelected(bool bBroadcast)
