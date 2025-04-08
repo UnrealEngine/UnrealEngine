@@ -448,7 +448,8 @@ Note: Shipping builds were not affected by this as they do not snapshot the sour
 */
 bool CSourceProjectWriter::WriteDigestSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir, const CUTF8String& FlatPackageName) const
 {
-    CUTF8StringView SnippetPathView = Snippet->GetPath().ToStringView();
+    const CUTF8String SnippetPath = Snippet->GetPath();
+    CUTF8StringView SnippetPathView = SnippetPath.ToStringView();
     int32_t Split = SnippetPathView.Find(FlatPackageName) + FlatPackageName.ByteLen();
     const CUTF8String NewSnippetPath = ContainingDir + SnippetPathView.SubViewTrimBegin(Split);
 
