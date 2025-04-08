@@ -758,9 +758,13 @@ void UMediaPlateComponent::SetAspectRatio(float AspectRatio)
 		{
 			Height = 1.0f / AspectRatio;
 		}
-		FVector Scale(1.0f, 1.0f, Height);
+		const FVector Scale(1.0f, 1.0f, Height);
 #if WITH_EDITOR
-		StaticMeshComponent->Modify();
+		// Avoid dirtying the package if scale is not modified.
+		if (Scale != StaticMeshComponent->GetRelativeScale3D())
+		{
+			StaticMeshComponent->Modify();
+		}
 #endif // WITH_EDITOR
 		StaticMeshComponent->SetRelativeScale3D(Scale);
 
