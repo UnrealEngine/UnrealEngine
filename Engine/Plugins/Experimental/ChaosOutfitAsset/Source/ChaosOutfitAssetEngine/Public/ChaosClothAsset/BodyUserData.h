@@ -14,6 +14,8 @@ class CHAOSOUTFITASSETENGINE_API UChaosOutfitAssetBodyUserData : public UAssetUs
 	GENERATED_BODY()
 
 public:
+	static inline constexpr float InvalidMeasurement = 0.f;
+
 	UPROPERTY(VisibleAnywhere, Category = "Measurements")
 	TMap<FString, float> Measurements;
 };

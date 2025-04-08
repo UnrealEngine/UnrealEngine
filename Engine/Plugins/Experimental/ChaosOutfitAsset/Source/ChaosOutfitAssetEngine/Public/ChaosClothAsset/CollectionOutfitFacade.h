@@ -62,7 +62,7 @@ namespace UE::Chaos::OutfitAsset
 		/** Return the body part skeletal meshes path name for the specified body size. */
 		CHAOSOUTFITASSETENGINE_API TConstArrayView<FString> GetBodySizeBodyPartsSkeletalMeshes(const int32 BodySize) const;
 
-		/** Return the body part skeletal meshes path name for the specified body size. */
+		/** Return the body measurements stored for this specified body size. */
 		CHAOSOUTFITASSETENGINE_API TMap<FString, float> GetBodySizeMeasurements(const int32 BodySize) const;
 
 

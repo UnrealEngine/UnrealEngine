@@ -4,6 +4,7 @@
 #include "ChaosClothAsset/CollectionOutfitFacade.h"
 #include "ChaosClothAsset/ClothAssetAnyType.h"
 #include "ChaosClothAsset/Outfit.h"
+#include "ChaosClothAsset/BodyUserData.h"
 #include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MakeSizedOutfitNode)
@@ -78,14 +79,26 @@ void FChaosOutfitAssetMakeSizedOutfitNode::Evaluate(UE::Dataflow::FContext& Cont
 
 				TArray<FString> BodyPartsSkeletalMeshes;
 				BodyPartsSkeletalMeshes.Reserve(SizedOutfitSource.SourceBodyParts.Num());
+				TMap<FString, float> Measurements;
 				for (const TObjectPtr<const USkeletalMesh>& SourceBodyPart : SizedOutfitSource.SourceBodyParts)
 				{
 					if (SourceBodyPart)
 					{
+						if (SourceBodyPart->GetAssetUserDataArray())
+						{
+							for (const UAssetUserData* const AssetUserData : *SourceBodyPart->GetAssetUserDataArray())
+							{
+								if (const UChaosOutfitAssetBodyUserData* const BodyAssetUserData =
+									Cast<const UChaosOutfitAssetBodyUserData>(AssetUserData))
+								{
+									Measurements.Append(BodyAssetUserData->Measurements);
+									break;
+								}
+							}
+						}
 						BodyPartsSkeletalMeshes.Emplace(SourceBodyPart->GetPathName());
 					}
 				}
-				TMap<FString, float> Measurements;  // TODO: Read measurements
 				const int32 BodySize = OutfitFacade.AddBodySize(BodySizeName, BodyPartsSkeletalMeshes, Measurements);
 
 				if (const TObjectPtr<const UChaosClothAssetBase> ClothAsset = SizedOutfitSource.SourceAsset)

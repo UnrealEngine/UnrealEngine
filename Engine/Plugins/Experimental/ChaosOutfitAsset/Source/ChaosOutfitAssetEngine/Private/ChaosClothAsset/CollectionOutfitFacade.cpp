@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/CollectionOutfitFacade.h"
+#include "ChaosClothAsset/BodyUserData.h"
+#include "ChaosClothAsset/OutfitAssetPrivate.h"
 #include "ChaosClothAsset/OutfitCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
@@ -381,7 +383,7 @@ namespace UE::Chaos::OutfitAsset
 		else
 		{
 			// Clear all existing measurements
-			Values->Fill(0.f);
+			Values->Fill(UChaosOutfitAssetBodyUserData::InvalidMeasurement);
 		}
 		for (const TPair<FString, float>& Measurement : Measurements)
 		{
@@ -465,6 +467,9 @@ namespace UE::Chaos::OutfitAsset
 		RemappedBodySize.SetNumUninitialized(NumBodySizes);
 		for (int32 BodySize = 0; BodySize < NumBodySizes; ++BodySize)
 		{
+			UE_CLOG(HasBodySize(Other.GetBodySizeName(BodySize)), LogChaosOutfitAsset, Display,
+				TEXT("Outfit Collection Append operation caused body size [%s] to be replaced."), *Other.GetBodySizeName(BodySize));
+
 			// Add or replace the named body size
 			RemappedBodySize[BodySize] = AddBodySize(
 				Other.GetBodySizeName(BodySize),
