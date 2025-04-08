@@ -13,11 +13,26 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineUEFN : p
 
 public:
 
+	UMetaHumanDefaultEditorPipelineUEFN();
+
 	//~Begin UMetaHumanDefaultPipelineLegacy interface
 	virtual void UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const override;
 	virtual UBlueprint* WriteActorBlueprint(const FString& InBlueprintPath) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
-	virtual bool IsAssetSupported(UObject* InObject) const override;
-	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const;
 	//~End UMetaHumanDefaultPipelineLegacy interface
+
+protected:
+
+	//~Begin UMetaHumanDefaultPipelineLegacy interface
+	virtual bool IsAssetSupported(UObject* InObject) const override;
+	virtual TNotNull<USkeleton*> GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
+												  TNotNull<USkeleton*> InBaseSkeleton,
+												  const FString& InTargetFolderName,
+												  TNotNull<UObject*> InOuterForGeneratedAssets) const override;
+	virtual void OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const override;
+	//~End UMetaHumanDefaultPipelineLegacy interface
+
+private:
+
+	mutable FString MountingPoint;
 };

@@ -18,6 +18,7 @@
 #include "Algo/Find.h"
 #include "Algo/Contains.h"
 #include "Algo/AnyOf.h"
+#include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/TG_AsyncExportTask.h"
 #include "Editor/EditorEngine.h"
@@ -89,6 +90,9 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 	Specification->BuildInputStruct = FMetaHumanBuildInputBase::StaticStruct();
+
+	FaceSkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Face/SKEL_Face.SKEL_Face'"));
+	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Body/SKEL_MetaHuman_Base.SKEL_MetaHuman_Base'"));
 }
 
 void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -96,9 +100,9 @@ void UMetaHumanDefaultEditorPipelineBase::PostEditChangeProperty(struct FPropert
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CommonDependenciesPath))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CommonAssetsPath))
 	{
-		ObjectTools::SanitizeInvalidCharsInline(CommonDependenciesPath.Path, INVALID_LONGPACKAGE_CHARACTERS);
+		ObjectTools::SanitizeInvalidCharsInline(CommonAssetsPath.Path, INVALID_LONGPACKAGE_CHARACTERS);
 	}
 }
 
@@ -192,6 +196,27 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				continue;
 			}
 
+			// TODO: More validations on the skeletons?
+
+			if (FaceSkeleton.IsNull())
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(LOCTEXT("InvalidFaceSkeleton", "A valid Face Skeleton is required to run the pipeline")));
+
+				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+				return;
+			}
+
+
+			if (BodySkeleton.IsNull())
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(LOCTEXT("InvalidBodySkeleton", "A valid Body Skeleton is required to run the pipeline")));
+
+				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+				return;
+			}
+
 			FMetaHumanPartSlotBuildOutput& SlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
 			FInstancedStruct PartOutput;
 
@@ -222,7 +247,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					// TODO: Is this needed for the other generated assets as well?
 					GeneratedAssets.FaceMesh->SetFlags(RF_Public);
 					GeneratedAssets.BodyMesh->SetFlags(RF_Public);
-					
+
+					TNotNull<USkeleton*> GeneratedFaceSkeleton = GenerateSkeleton(GeneratedAssets, FaceSkeleton.LoadSynchronous(), TEXT("Face"), OuterForGeneratedAssets);
+					TNotNull<USkeleton*> GeneratedBodySkeleton = GenerateSkeleton(GeneratedAssets, BodySkeleton.LoadSynchronous(), TEXT("Body"), OuterForGeneratedAssets);
+
+					GeneratedAssets.FaceMesh->SetSkeleton(GeneratedFaceSkeleton);
+					GeneratedAssets.BodyMesh->SetSkeleton(GeneratedBodySkeleton);
+
 					if (bBakeMaterials)
 					{
 						const FString TextureOutputFolder = FPackageName::GetLongPackagePath(CharacterPalette->GetUnpackFolder() / TEXT("Textures"));
@@ -253,7 +284,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						}
 					}
 
-					if (bUnpackCommonDependencies)
+					if (bCopyCommonAssets)
 					{
 						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
@@ -495,12 +526,13 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 		{
 			if (const FMetaHumanCharacterPartOutput* CharacterPart = Item.Value.GetPtr<FMetaHumanCharacterPartOutput>())
 			{
-				FScopedSlowTask UnpackSlowTask(CharacterPart->GeneratedAssets.Metadata.Num(), LOCTEXT("UnpackingCharacterItemsTask", "Unpacking Character Assets"));
-				UnpackSlowTask.MakeDialog();
+				// TODO: It seems that reporting progress is causing a crash when exporting to UEFN since it causes a redraw
+				// FScopedSlowTask UnpackSlowTask(CharacterPart->GeneratedAssets.Metadata.Num(), LOCTEXT("UnpackingCharacterItemsTask", "Unpacking Character Assets"));
+				// UnpackSlowTask.MakeDialog();
 
 				for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : CharacterPart->GeneratedAssets.Metadata)
 				{
-					UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingItem", "Unpacking '{0}'"), FText::FromName(GetFNameSafe(AssetMetadata.Object))));
+					// UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingItem", "Unpacking '{0}'"), FText::FromName(GetFNameSafe(AssetMetadata.Object))));
 
 					if (!AssetMetadata.Object)
 					{
@@ -508,20 +540,26 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					}
 
 					FString AssetPackagePath = UnpackFolder;
-					{
-						if (AssetMetadata.PreferredSubfolderPath.Len() > 0)
-						{
-							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
-						}
 
-						if (AssetMetadata.PreferredName.Len() > 0)
+					if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
+					{
+						if (AssetMetadata.bSubfolderIsAbsolute)
 						{
-							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+							AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
 						}
 						else
 						{
-							AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
 						}
+					}
+
+					if (!AssetMetadata.PreferredName.IsEmpty())
+					{
+						AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+					}
+					else
+					{
+						AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
 					}
 
 					// Check for any soft references to the object before unpacking
@@ -1070,6 +1108,33 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 	return GeneratedBP;
 }
 
+bool UMetaHumanDefaultEditorPipelineBase::IsPluginAsset(TNotNull<UObject*> InObject)
+{
+	return FPackageName::GetPackageMountPoint(InObject->GetPackage()->GetName()) == UE_PLUGIN_NAME;
+}
+
+TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineBase::GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
+																		   TNotNull<USkeleton*> InBaseSkeleton,
+																		   const FString& InTargetFolderName,
+																		   TNotNull<UObject*> InOuterForGeneratedAssets) const
+{
+	if (IsPluginAsset(InBaseSkeleton))
+	{
+		USkeleton* BaseSkeleton = InBaseSkeleton;
+		USkeleton* NewSkeleton = DuplicateObject<USkeleton>(BaseSkeleton, InOuterForGeneratedAssets);
+
+		const bool bIsAbsolutePath = true;
+		InGeneratedAssets.Metadata.Emplace(NewSkeleton, CommonAssetsPath.Path / InTargetFolderName, InBaseSkeleton->GetName(), bIsAbsolutePath);
+
+		return NewSkeleton;
+	}
+	else
+	{
+		// If not a plugin asset use the base skeleton as is
+		return InBaseSkeleton;
+	}
+}
+
 bool UMetaHumanDefaultEditorPipelineBase::IsAssetSupported(UObject* InObject) const
 {
 	return true;
@@ -1243,7 +1308,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCommonDependencies(FMetaHumanCha
 
 		// Build the path to the destination package
 		// TODO: Read CommonDependenciesPath this from the Collection
-		const FString AssetPackagePath = CommonDependenciesPath.Path / RelativePath;
+		const FString AssetPackagePath = CommonAssetsPath.Path / RelativePath;
 
 		UPackage* TargetPackage = UPackageTools::FindOrCreatePackageForAssetType(FName{ AssetPackagePath }, DependencyAsset->GetClass());
 

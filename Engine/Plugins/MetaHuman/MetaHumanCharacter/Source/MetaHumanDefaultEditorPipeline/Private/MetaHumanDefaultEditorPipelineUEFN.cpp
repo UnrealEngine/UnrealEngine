@@ -21,6 +21,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimBlueprint.h"
+#include "Animation/Skeleton.h"
 #include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
@@ -50,14 +51,20 @@ namespace UE::MetaHuman::Private
 	}
 }
 
+UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
+{
+	// UEFN Pipelines should always copy common assets
+	bCopyCommonAssets = true;
+}
+
 void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCollection* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
 {
 	// Override the common dependencies path for UEFN export
 	// TODO: Read this from the MetaHumanSDK?
 	// TODO: This should be set before running the pipeline but need to extract the Build functionality into a submodule to be able to do this
 	const bool bWithoutSlashes = false;
-	const FString MountingPoint = FPackageName::GetPackageMountPoint(InCharacterPalette->GetUnpackFolder(), bWithoutSlashes).ToString();
-	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonDependenciesPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
+	MountingPoint = FPackageName::GetPackageMountPoint(InCharacterPalette->GetUnpackFolder(), bWithoutSlashes).ToString();
+	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonAssetsPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
 
 	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
 
@@ -101,6 +108,12 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 						if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 						{
 							UE::MetaHuman::Private::ResizeTexture(Texture);
+						}
+						else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+						{
+							// Trying the solution from UE-23902
+							// Call PostEditChange to regenerate material proxies
+							Material->PostEditChange();
 						}
 
 						SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
@@ -266,6 +279,32 @@ bool UMetaHumanDefaultEditorPipelineUEFN::IsAssetSupported(UObject* InObject) co
 	}
 
 	return true;
+}
+
+TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineUEFN::GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
+																		   TNotNull<USkeleton*> InBaseSkeleton,
+																		   const FString& InTargetFolderName,
+																		   TNotNull<UObject*> InOuterForGeneratedAssets) const
+{
+	if (IsPluginAsset(InBaseSkeleton))
+	{
+		// Same logic as default base pipeline, skeleton will be unpacked in common folder
+		return Super::GenerateSkeleton(InGeneratedAssets, InBaseSkeleton, InTargetFolderName, InOuterForGeneratedAssets);
+	}
+	else
+	{
+		// Custom logic for UEFN, keep project folder structure when unpacking
+		FString RelativePath;
+		FPackageName::SplitPackageNameRoot(*InBaseSkeleton->GetPackage()->GetName(), &RelativePath);
+
+		USkeleton* BaseSkeleton = InBaseSkeleton;
+		USkeleton* NewSkeleton = DuplicateObject<USkeleton>(BaseSkeleton, InOuterForGeneratedAssets);
+
+		const bool bIsAbsolutePath = true;
+		InGeneratedAssets.Metadata.Emplace(NewSkeleton, MountingPoint / RelativePath, FaceSkeleton->GetName(), bIsAbsolutePath);
+
+		return NewSkeleton;
+	}
 }
 
 void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMap<const UObject*, UObject*>& InDuplicatedDependencies) const

@@ -251,14 +251,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Pipeline", meta = (MustImplement = "/Script/MetaHumanCharacterPaletteEditor.MetaHumanCharacterEditorActorInterface"))
 	TSubclassOf<AActor> EditorActorClass;
 
-	/** Whether or not to unpack dependencies */
+	/** Whether or not to copy the common dependencies to CommonAssetsFolder */
 	UPROPERTY(EditAnywhere, Category = "Dependencies")
-	bool bUnpackCommonDependencies;
+	bool bCopyCommonAssets = false;
 
 	/** Base folder for asset dependencies */
-	// TODO: Read this from the MetaHuman SDK?
-	UPROPERTY(VisibleAnywhere, Category = "Dependencies", meta = (ContentDir, EditCondition = "bUnpackCommonDependencies", EditConditionHides))
-	FDirectoryPath CommonDependenciesPath{ TEXT("/Game/Developers/thalessabino/Common") };
+	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (ContentDir))
+	FDirectoryPath CommonAssetsPath{ TEXT("/Game/MetaHumans/Common") };
+
+	/** Which Face Skeleton to use. If this is the default Face Skeleton, place a copy on Common Assets Path */
+	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons")
+	TSoftObjectPtr<class USkeleton> FaceSkeleton;
+
+	/** Which Body Skeleton to use. If this is the default Body Skeleton, place a copy on Common Assets Path */
+	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons")
+	TSoftObjectPtr<class USkeleton> BodySkeleton;
 
 	/**
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
@@ -312,6 +319,26 @@ protected:
 		const FString& InBlueprintPath,
 		const TFunction<bool(UBlueprint*)> CanReuseBlueprintFunc,
 		const TFunction<UBlueprint*(class UPackage*)> GenerateBlueprintFunc) const;
+
+	/**
+	 * Returns true if the object is an asset of this plugin by checking if the package name root
+	 * matches the name of plugin this class is
+	 */
+	static bool IsPluginAsset(TNotNull<UObject*> InObject);
+
+	/**
+	 * Generates a skeleton for unpacking. If @p InBaseSkeleton is a plugin asset, unpack it to target common folder, otherwise use it as is
+	 *
+	 * @param InGeneratedAssets list of generated assets where this skeleton will be added
+	 * @param InBaseSkeleton the base skeleton to use. This will be either the Face or Body skeletons selected when configuring the pipeline
+	 * @param InTargetFolderName the folder name to place the skeleton on
+	 * @param InOuterForGeneratedAssets the outer to use if the base skeleton needs to be duplicated
+	 * @return the skeleton to be set in the target skeletal mesh, either the Face or Body
+	 */
+	virtual TNotNull<USkeleton*> GenerateSkeleton(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets,
+												  TNotNull<USkeleton*> InBaseSkeleton,
+												  const FString& InTargetFolderName,
+												  TNotNull<UObject*> InOuterForGeneratedAssets) const;
 
 	/**
 	 * Returns true if the asset type is supported.
