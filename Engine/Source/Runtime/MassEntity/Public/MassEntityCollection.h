@@ -178,7 +178,7 @@ namespace UE::Mass
 			}
 		}
 
-		void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
+		MASSENTITY_API void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
 
 		/**
 		 * these are the entities represented by given instance of FEntityCollection.
