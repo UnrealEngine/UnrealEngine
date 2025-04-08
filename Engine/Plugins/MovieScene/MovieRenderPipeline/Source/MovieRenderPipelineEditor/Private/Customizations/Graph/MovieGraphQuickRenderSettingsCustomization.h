@@ -9,6 +9,7 @@
 #include "IDetailGroup.h"
 #include "MovieGraphCustomizationUtils.h"
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineQuickRenderUIState.h"
 #include "MoviePipelineUtils.h"
 #include "PropertyHandle.h"
 #include "UObject/Package.h"
@@ -63,6 +64,32 @@ protected:
 		DetailBuilder->ForceRefreshDetails();
 	}
 
+	void UpdateFrameRangePropertyEnableState() const
+	{
+		const TAttribute<bool> IsEnabledAttr = TAttribute<bool>::CreateLambda([]() -> bool
+		{
+			const EMovieGraphQuickRenderMode CurrentWindowRenderMode = FMoviePipelineQuickRenderUIState::GetWindowQuickRenderMode();
+			
+			// Enabling the frame range properties only makes sense for modes that can render more than one frame.
+			const bool bNewEnableState =
+				(CurrentWindowRenderMode == EMovieGraphQuickRenderMode::CurrentSequence)
+				|| (CurrentWindowRenderMode == EMovieGraphQuickRenderMode::UseViewportCameraInSequence);
+
+			return bNewEnableState;
+		});
+
+		const TSharedRef<IPropertyHandle> FrameRangeTypeProperty =
+			DetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, FrameRangeType), UMovieGraphQuickRenderModeSettings::StaticClass());
+		const TSharedRef<IPropertyHandle> CustomStartFrameProperty =
+			DetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, CustomStartFrame), UMovieGraphQuickRenderModeSettings::StaticClass());
+		const TSharedRef<IPropertyHandle> CustomEndFrameProperty =
+			DetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, CustomEndFrame), UMovieGraphQuickRenderModeSettings::StaticClass());
+
+		DetailBuilder->EditDefaultProperty(FrameRangeTypeProperty)->IsEnabled(IsEnabledAttr);
+		DetailBuilder->EditDefaultProperty(CustomStartFrameProperty)->IsEnabled(IsEnabledAttr);
+		DetailBuilder->EditDefaultProperty(CustomEndFrameProperty)->IsEnabled(IsEnabledAttr);
+	}
+
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override
 	{
 		// Refresh the customization every time a save happens. Use this opportunity to update the variables in the UI. We could update the UI before
@@ -87,6 +114,9 @@ protected:
 		const TSharedRef<IPropertyHandle> GraphVariableAssignmentsProperty =
 			InDetailBuilder.GetProperty(TEXT("GraphVariableAssignments"), UMovieGraphQuickRenderModeSettings::StaticClass());
 		InDetailBuilder.HideProperty(GraphVariableAssignmentsProperty);
+
+		// Update the enable state of the frame range properties to react to changes in the quick render mode setting
+		UpdateFrameRangePropertyEnableState();
 
 		// Refresh the UI if the graph preset changes (so the new variable assignments are displayed).
 		QuickRenderModeSettings->OnGraphChangedDelegate.AddSP(this, &FMovieGraphQuickRenderSettingsCustomization::RefreshLayout);

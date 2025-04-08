@@ -27,7 +27,7 @@ class MOVIERENDERPIPELINEEDITOR_API UMovieGraphQuickRenderSubsystem : public UEd
 public:
 	/* Begins a quick render using the provided mode and settings. */
 	UFUNCTION(BlueprintCallable, Category="Quick Render")
-	void BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings);
+	void BeginQuickRender(const EMovieGraphQuickRenderMode InQuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings);
 
 	/**
 	 * Plays the last render that Quick Render generated, using the settings specified in Editor Preferences. If no render has been
@@ -89,31 +89,31 @@ private:
 	UMovieGraphNode* InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName) const;
 
 	/** Determines if the prerequisites for the given mode are met. */
-	bool AreModePrerequisitesMet(const EMovieGraphQuickRenderMode QuickRenderMode) const;
+	bool AreModePrerequisitesMet() const;
 
 	/** Caches any necessary data before PIE starts. Stored in the CachedPrePieData member variable. */
 	void CachePrePieData(UWorld* InEditorWorld);
 
 	/** Handles restoring data after PIE ends. */
-	void RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode);
+	void RestorePreRenderState();
 
 	/**
 	 * Returns the current level sequence active in Sequencer, or sets up a new level sequence for rendering (depending on the mode that
 	 * Quick Render is using).
 	 */
-	ULevelSequence* SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const;
+	ULevelSequence* SetUpRenderingLevelSequence() const;
 
 	/**
 	 * Returns a new level sequence used for utility purposes (like overriding the camera in use, or changing level
 	 * visibility). It will be injected into the rendering level sequence as a subsequence.
 	 */
-	ULevelSequence* SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const;
+	ULevelSequence* SetUpUtilityLevelSequence() const;
 
 	/**
 	 * Populates both the rendering and utility level sequences, and assigns them to the relevant members. Returns true if everything could be set
 	 * up, otherwise false.
 	 */
-	bool SetUpAllLevelSequences(const EMovieGraphQuickRenderMode QuickRenderMode);
+	bool SetUpAllLevelSequences();
 
 	/** Gets the first world found of the specified type. */
 	UWorld* GetWorldOfType(const EWorldType::Type WorldType) const;
@@ -131,7 +131,7 @@ private:
 	FFrameNumber ConvertSubSequenceFrameToRootFrame(const int32 FrameNum) const;
 
 	/** Does any setup needed in the PIE world prior to the render starting. */
-	void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld);
+	void PerformPreRenderSetup(UWorld* InEditorWorld);
 
 	/** Opens the rendered files that are in the given output data. */
 	void OpenPostRenderFileDisplayProcessor(const FMoviePipelineOutputData& InOutputData) const;
@@ -172,6 +172,14 @@ private:
      */
     UPROPERTY(Transient)
     TObjectPtr<ULevelSequence> UtilityLevelSequence = nullptr;
+
+	/**
+	 * The mode that Quick Render is actively using in a render. This may be different from the mode that's set in the INI file, which indicates the
+	 * mode that the UI is using (which could differ if Quick Render is triggered with scripting, for example). See QuickRenderModeSettings for mode
+	 * configuration settings.
+	 */
+	UPROPERTY(Transient)
+	EMovieGraphQuickRenderMode QuickRenderMode = EMovieGraphQuickRenderMode::CurrentViewport;
 
 	/**
 	 * The mode settings Quick Render was initialized with. These are cached here to grab a reference to them before the render begins so the

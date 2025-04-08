@@ -79,7 +79,7 @@ private:
 	int32 TransactionId = 0;
 };
 
-void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRenderMode QuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
+void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRenderMode InQuickRenderMode, const UMovieGraphQuickRenderModeSettings* InQuickRenderSettings)
 {
 	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
 	check(Subsystem);
@@ -90,17 +90,19 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 		return;
 	}
 
+	QuickRenderMode = InQuickRenderMode;
+
 	// Store a reference to the settings used, so the executor callbacks can rely on them still existing.
 	QuickRenderModeSettings = InQuickRenderSettings;
 
 	// Set up the rendering and "utility" level sequences. These are both required to do a render successfully.
-	if (!SetUpAllLevelSequences(QuickRenderMode))
+	if (!SetUpAllLevelSequences())
 	{
 		return;
 	}
 
 	// Don't do additional work if the selected mode doesn't have what it needs to do a render. AreModePrerequisitesMet() will output the appropriate warnings.
-	if (!AreModePrerequisitesMet(QuickRenderMode))
+	if (!AreModePrerequisitesMet())
 	{
 		return;
 	}
@@ -151,9 +153,9 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	TemporaryExecutor->SetAllowUsingUnsavedLevels(true);
 
 	// Do any needed setup in the PIE world before rendering starts
-	TemporaryExecutor->OnIndividualJobStarted().AddLambda([this, QuickRenderMode, EditorWorld](UMoviePipelineExecutorJob* InJob)
+	TemporaryExecutor->OnIndividualJobStarted().AddLambda([this, EditorWorld](UMoviePipelineExecutorJob* InJob)
 	{
-		PerformPreRenderSetup(QuickRenderMode, EditorWorld);
+		PerformPreRenderSetup(EditorWorld);
 	});
 
 	// View the job's rendered frame(s)/video(s) if requested
@@ -163,9 +165,9 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	});
 
 	// Clean up
-	TemporaryExecutor->OnExecutorFinished().AddLambda([this, QuickRenderMode](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
+	TemporaryExecutor->OnExecutorFinished().AddLambda([this](UMoviePipelineExecutorBase* InExecutor, bool bSuccess)
 	{
-		RestorePreRenderState(QuickRenderMode);
+		RestorePreRenderState();
 		PerformPostRenderCleanup();
 	});
 
@@ -620,7 +622,7 @@ UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSu
 	return NewNode;
 }
 
-bool UMovieGraphQuickRenderSubsystem::AreModePrerequisitesMet(const EMovieGraphQuickRenderMode QuickRenderMode) const
+bool UMovieGraphQuickRenderSubsystem::AreModePrerequisitesMet() const
 {
 	if (QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras)
 	{
@@ -659,7 +661,7 @@ void UMovieGraphQuickRenderSubsystem::CachePrePieData(UWorld* InEditorWorld)
 	CopyToWeakArray(CachedPrePieData.SelectedCameras, CameraActors);
 }
 
-void UMovieGraphQuickRenderSubsystem::RestorePreRenderState(const EMovieGraphQuickRenderMode QuickRenderMode)
+void UMovieGraphQuickRenderSubsystem::RestorePreRenderState()
 {
 	// Restore the modified level sequences to the way they were before the render.
 	for (const TWeakObjectPtr<ALevelSequenceActor>& LevelSequenceActor : CachedPrePieData.ModifiedLevelSequenceActors)
@@ -692,7 +694,7 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState(const EMovieGraphQui
 	}
 }
 
-ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const
+ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence() const
 {
 	auto GetCurrentLevelSequenceOrWarn = [](EMovieGraphQuickRenderMode ActiveQuickRenderMode) -> ULevelSequence*
 	{
@@ -737,7 +739,7 @@ ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence(con
 	return CurrentLevelSequence;
 }
 
-ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence(const EMovieGraphQuickRenderMode QuickRenderMode) const
+ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence() const
 {
 	ULevelSequence* UtilitySequence = NewObject<ULevelSequence>(GetTransientPackage(), TEXT("QuickRenderUtilitySequence"), RF_Transient);
 	UtilitySequence->Initialize();
@@ -785,13 +787,13 @@ ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpUtilityLevelSequence(const
 	return UtilitySequence;
 }
 
-bool UMovieGraphQuickRenderSubsystem::SetUpAllLevelSequences(const EMovieGraphQuickRenderMode QuickRenderMode)
+bool UMovieGraphQuickRenderSubsystem::SetUpAllLevelSequences()
 {
 	// Get/create the level sequence that should be rendered from (varies depending on the Quick Render mode).
-	RenderingLevelSequence = SetUpRenderingLevelSequence(QuickRenderMode);
+	RenderingLevelSequence = SetUpRenderingLevelSequence();
 
 	// Also set up the utility level sequence (which is used, for example, for overriding level visibility)
-	UtilityLevelSequence = SetUpUtilityLevelSequence(QuickRenderMode);
+	UtilityLevelSequence = SetUpUtilityLevelSequence();
 
 	return IsValid(RenderingLevelSequence) && IsValid(UtilityLevelSequence);
 }
@@ -815,6 +817,12 @@ TRange<FFrameNumber> UMovieGraphQuickRenderSubsystem::GetPlaybackRange()
 {
 	FFrameNumber StartFrame;
 	FFrameNumber EndFrame;
+
+	// If we're in Current Viewport or Selected Cameras mode, the playback range is always one frame long (only a single frame is rendered).
+	if ((QuickRenderMode == EMovieGraphQuickRenderMode::CurrentViewport) || (QuickRenderMode == EMovieGraphQuickRenderMode::SelectedCameras))
+	{
+		return TRange<FFrameNumber>::Inclusive(0, 1);
+	}
 
 	if (QuickRenderModeSettings->FrameRangeType == EMovieGraphQuickRenderFrameRangeType::SelectionRange)
 	{
@@ -894,7 +902,7 @@ FFrameNumber UMovieGraphQuickRenderSubsystem::ConvertSubSequenceFrameToRootFrame
 	return RootFrameTime.GetFrame();
 }
 
-void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld)
+void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorld)
 {
 	// Adds the specified camera to the Camera Cut track in the given level sequence.
 	// If there's already a camera cut section within the Camera Cut track, a new one will be added immediately after.

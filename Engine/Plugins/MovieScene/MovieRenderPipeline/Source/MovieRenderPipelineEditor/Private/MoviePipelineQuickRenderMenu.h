@@ -46,41 +46,7 @@ private:
 	/** Updates the variable assignments for the graph preset in the currently active mode. */
 	static void UpdateVariableAssignmentsForCurrentGraph();
 
-	// ---- UI state getters and setters ----------------------------------------------------------------------
-
-	/** Gets the mode that the Quick Render button is currently in. */
-	static EMovieGraphQuickRenderButtonMode GetQuickRenderButtonMode();
-
-	/** Sets the mode that the Quick Render button is currently using. */
-	static void SetQuickRenderButtonMode(const EMovieGraphQuickRenderButtonMode NewButtonMode);
-
-	/** Gets the mode that Quick Render will use when starting a new render. */
-	static EMovieGraphQuickRenderMode GetQuickRenderMode();
-
-	/** Sets the mode that Quick Render will use when starting a new render. */
-	static void SetQuickRenderMode(const EMovieGraphQuickRenderMode NewMode);
-
-	/** Gets whether Quick Render should show the Settings dialog before a render starts. */
-	static bool GetShouldShowSettingsBeforeRender();
-
-	/** Sets whether Quick Render should show the Settings dialog before a render starts. */
-	static void SetShouldShowSettingsBeforeRender(const bool bNewValue);
-
-	// --------------------------------------------------------------------------------------------------------
-
 private:
-	/** The name of the section that Quick Render settings are stored in within the target ini file. */
-	inline static const TCHAR* QuickRenderIniSection = TEXT("MovieRenderPipeline.QuickRender");
-
-	/** Ini setting name for: What mode the Quick Render button is using. */
-	inline static const TCHAR* QuickRenderIniSettingName_ButtonMode = TEXT("ButtonMode");
-
-	/** Ini setting name for: The mode that Quick Render will use when a render begins. Generally dictates the level sequence and camera(s) that will be used. */
-	inline static const TCHAR* QuickRenderIniSettingName_Mode = TEXT("Mode");
-
-	/** Ini setting name for: Whether the settings dialog should be shown before a Quick Render is started. */
-	inline static const TCHAR* QuickRenderIniSettingName_ShowSettingsBeforeQuickRender = TEXT("bShowSettingsBeforeQuickRender");
-
 	/** The ID of the Quick Render toolbar that's added to the viewport toolbar. */
 	inline static const FName QuickRenderToolbarId = TEXT("MovieRenderGraphQuickRender");
 
@@ -95,7 +61,4 @@ private:
 
 	/** All of the different mode names that are available to be used. */
 	inline static TArray<TSharedPtr<FName>> QuickRenderModes;
-
-	/** The Quick Render mode that the Settings window is currently using (vs. the mode that's active in the toolbar). */
-	inline static EMovieGraphQuickRenderMode SettingsWindowQuickRenderMode;
 };

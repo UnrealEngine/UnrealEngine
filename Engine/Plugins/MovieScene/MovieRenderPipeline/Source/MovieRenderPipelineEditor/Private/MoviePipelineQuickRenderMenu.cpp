@@ -9,6 +9,7 @@
 #include "Graph/MovieGraphQuickRender.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "MoviePipelineQuickRenderUIState.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineEditorModule.h"
@@ -83,24 +84,24 @@ void FMoviePipelineQuickRenderMenu::RemoveQuickRenderButtonToolMenu(UToolMenu* I
 
 void FMoviePipelineQuickRenderMenu::LoadQuickRenderSettings()
 {
-	InitQuickRenderModeSettingsFromMode(GetQuickRenderMode());
+	InitQuickRenderModeSettingsFromMode(FMoviePipelineQuickRenderUIState::GetQuickRenderMode());
 }
 
 void FMoviePipelineQuickRenderMenu::QuickRenderButtonPressed()
 {
 	LoadQuickRenderSettings();
 
-	if (GetQuickRenderButtonMode() == EMovieGraphQuickRenderButtonMode::QuickRender)
+	if (FMoviePipelineQuickRenderUIState::GetQuickRenderButtonMode() == EMovieGraphQuickRenderButtonMode::QuickRender)
 	{
 		// The settings window will have its own Render button, so don't perform the render if showing the settings first
-		if (GetShouldShowSettingsBeforeRender())
+		if (FMoviePipelineQuickRenderUIState::GetShouldShowSettingsBeforeRender())
 		{
 			OpenQuickRenderSettingsWindow(FToolMenuContext());
 		}
 		else
 		{
 			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
-			QuickRenderSubsystem->BeginQuickRender(GetQuickRenderMode(), QuickRenderModeSettings.Get());
+			QuickRenderSubsystem->BeginQuickRender(FMoviePipelineQuickRenderUIState::GetQuickRenderMode(), QuickRenderModeSettings.Get());
 		}
 	}
 	else
@@ -153,7 +154,7 @@ void FMoviePipelineQuickRenderMenu::OpenQuickRenderSettingsWindow(const FToolMen
 	}
 
 	// Before the window opens, sync up the mode that the Settings window is using to be the mode that the toolbar shows
-	SettingsWindowQuickRenderMode = GetQuickRenderMode();
+	FMoviePipelineQuickRenderUIState::SetWindowQuickRenderMode(FMoviePipelineQuickRenderUIState::GetQuickRenderMode());
 
 	// Init the modes that are available to switch to
 	QuickRenderModes.Empty();
@@ -260,13 +261,14 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 		})
 		.OnSelectionChanged_Lambda([](TSharedPtr<FName> InSelectedItem, ESelectInfo::Type)
 		{
-			SettingsWindowQuickRenderMode = static_cast<EMovieGraphQuickRenderMode>(
+			const EMovieGraphQuickRenderMode NewRenderMode = static_cast<EMovieGraphQuickRenderMode>(
 				StaticEnum<EMovieGraphQuickRenderMode>()->GetValueByName(*InSelectedItem));
+			FMoviePipelineQuickRenderUIState::SetWindowQuickRenderMode(NewRenderMode);
 
 			// Also inform the details panel of this change. It needs to display new settings for the chosen mode.
 			if (const TSharedPtr<IDetailsView> DetailsPanel = WeakDetailsPanel.Pin())
 			{
-				InitQuickRenderModeSettingsFromMode(SettingsWindowQuickRenderMode);
+				InitQuickRenderModeSettingsFromMode(NewRenderMode);
 				
 				DetailsPanel->SetObject(QuickRenderModeSettings.Get());
 			}
@@ -274,7 +276,7 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 		[
 			GetWidgetForQuickRenderMode([]()
 			{
-				return SettingsWindowQuickRenderMode;
+				return FMoviePipelineQuickRenderUIState::GetWindowQuickRenderMode();
 			})
 		], NAME_None, false, HAlign_Left);
 
@@ -286,10 +288,10 @@ TSharedRef<SWidget> FMoviePipelineQuickRenderMenu::GenerateQuickRenderSettingsWi
 		.OnClicked_Lambda([]()
 		{
 			// Sync the Setting window's mode to the toolbar mode. This is only done when a render is performed, not when the window is closed.
-			SetQuickRenderMode(SettingsWindowQuickRenderMode);
+			FMoviePipelineQuickRenderUIState::SetQuickRenderMode(FMoviePipelineQuickRenderUIState::GetWindowQuickRenderMode());
 			
 			UMovieGraphQuickRenderSubsystem* QuickRenderSubsystem = GEditor->GetEditorSubsystem<UMovieGraphQuickRenderSubsystem>();
-			QuickRenderSubsystem->BeginQuickRender(GetQuickRenderMode(), QuickRenderModeSettings.Get());
+			QuickRenderSubsystem->BeginQuickRender(FMoviePipelineQuickRenderUIState::GetQuickRenderMode(), QuickRenderModeSettings.Get());
 			
 			return FReply::Handled();
 		}),
@@ -309,13 +311,13 @@ void FMoviePipelineQuickRenderMenu::GenerateModesMenuSection(UToolMenu* InMenu)
 		FToolUIAction NewAction;
 		NewAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([CheckedValue](const FToolMenuContext&)
 		{
-			SetQuickRenderButtonMode(CheckedValue);
+			FMoviePipelineQuickRenderUIState::SetQuickRenderButtonMode(CheckedValue);
 			QuickRenderModeSettings->PostEditChange();
 		});
 		NewAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return true; });
 		NewAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([CheckedValue](const FToolMenuContext&)
 		{
-			return (GetQuickRenderButtonMode() == CheckedValue)
+			return (FMoviePipelineQuickRenderUIState::GetQuickRenderButtonMode() == CheckedValue)
 				? ECheckBoxState::Checked
 				: ECheckBoxState::Unchecked;
 		});
@@ -346,13 +348,13 @@ void FMoviePipelineQuickRenderMenu::GenerateQuickRenderMenuSection(UToolMenu* In
 		FToolUIAction NewAction;
 		NewAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([CheckedValue](const FToolMenuContext&)
 		{
-			SetQuickRenderMode(CheckedValue);
+			FMoviePipelineQuickRenderUIState::SetQuickRenderMode(CheckedValue);
 			QuickRenderModeSettings->PostEditChange();
 		});
 		NewAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return true; });
 		NewAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([CheckedValue](const FToolMenuContext&)
 		{
-			return (GetQuickRenderMode() == CheckedValue)
+			return (FMoviePipelineQuickRenderUIState::GetQuickRenderMode() == CheckedValue)
 				? ECheckBoxState::Checked
 				: ECheckBoxState::Unchecked;
 		});
@@ -462,7 +464,9 @@ void FMoviePipelineQuickRenderMenu::GenerateOutputMenuSection(UToolMenu* InMenu)
 	FToolMenuSection& Section = InMenu->AddSection("MoviePipelineQuickRenderOutput", LOCTEXT("QuickRenderOutput", "Output"));
 	Section.Visibility = TAttribute<EVisibility>::CreateLambda([]() -> EVisibility
 	{
-		return (GetQuickRenderButtonMode() == EMovieGraphQuickRenderButtonMode::QuickRender) ? EVisibility::Visible : EVisibility::Collapsed;
+		return (FMoviePipelineQuickRenderUIState::GetQuickRenderButtonMode() == EMovieGraphQuickRenderButtonMode::QuickRender)
+			? EVisibility::Visible
+			: EVisibility::Collapsed;
 	});
 
 	// Menu entry for "Play Last Render"
@@ -511,13 +515,13 @@ void FMoviePipelineQuickRenderMenu::GenerateSettingsMenuSection(UToolMenu* InMen
 	FToolUIAction ShowSettingsAction;
         ShowSettingsAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([](const FToolMenuContext&)
         {
-			SetShouldShowSettingsBeforeRender(!GetShouldShowSettingsBeforeRender());
+			FMoviePipelineQuickRenderUIState::SetShouldShowSettingsBeforeRender(!FMoviePipelineQuickRenderUIState::GetShouldShowSettingsBeforeRender());
         	QuickRenderModeSettings->PostEditChange();
         });
         ShowSettingsAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&) { return true; });
         ShowSettingsAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([](const FToolMenuContext&)
         {
-            return GetShouldShowSettingsBeforeRender()
+            return FMoviePipelineQuickRenderUIState::GetShouldShowSettingsBeforeRender()
 				? ECheckBoxState::Checked
 				: ECheckBoxState::Unchecked;
         });
@@ -566,44 +570,6 @@ void FMoviePipelineQuickRenderMenu::InitQuickRenderModeSettingsFromMode(const EM
 void FMoviePipelineQuickRenderMenu::UpdateVariableAssignmentsForCurrentGraph()
 {
 	MoviePipeline::RefreshVariableAssignments(QuickRenderModeSettings->GraphPreset.LoadSynchronous(), QuickRenderModeSettings->GraphVariableAssignments, QuickRenderModeSettings.Get());
-}
-
-EMovieGraphQuickRenderButtonMode FMoviePipelineQuickRenderMenu::GetQuickRenderButtonMode()
-{
-	constexpr EMovieGraphQuickRenderButtonMode DefaultButtonMode = EMovieGraphQuickRenderButtonMode::QuickRender;
-	
-	return static_cast<EMovieGraphQuickRenderButtonMode>(
-		GConfig->GetIntOrDefault(QuickRenderIniSection, QuickRenderIniSettingName_ButtonMode, static_cast<int32>(DefaultButtonMode), GEditorPerProjectIni));
-}
-
-void FMoviePipelineQuickRenderMenu::SetQuickRenderButtonMode(const EMovieGraphQuickRenderButtonMode NewButtonMode)
-{
-	GConfig->SetInt(QuickRenderIniSection, QuickRenderIniSettingName_ButtonMode, static_cast<int32>(NewButtonMode), GEditorPerProjectIni);
-}
-
-EMovieGraphQuickRenderMode FMoviePipelineQuickRenderMenu::GetQuickRenderMode()
-{
-	constexpr EMovieGraphQuickRenderMode DefaultMode = EMovieGraphQuickRenderMode::CurrentSequence;
-	
-	return static_cast<EMovieGraphQuickRenderMode>(
-		GConfig->GetIntOrDefault(QuickRenderIniSection, QuickRenderIniSettingName_Mode, static_cast<int32>(DefaultMode), GEditorPerProjectIni));
-}
-
-void FMoviePipelineQuickRenderMenu::SetQuickRenderMode(const EMovieGraphQuickRenderMode NewMode)
-{
-	GConfig->SetInt(QuickRenderIniSection, QuickRenderIniSettingName_Mode, static_cast<int32>(NewMode), GEditorPerProjectIni);
-}
-
-bool FMoviePipelineQuickRenderMenu::GetShouldShowSettingsBeforeRender()
-{
-	constexpr bool bDefaultShowSettingsBeforeRender = false;
-	
-	return GConfig->GetBoolOrDefault(QuickRenderIniSection, QuickRenderIniSettingName_ShowSettingsBeforeQuickRender, bDefaultShowSettingsBeforeRender, GEditorPerProjectIni);
-}
-
-void FMoviePipelineQuickRenderMenu::SetShouldShowSettingsBeforeRender(const bool bNewValue)
-{
-	GConfig->SetInt(QuickRenderIniSection, QuickRenderIniSettingName_ShowSettingsBeforeQuickRender, bNewValue, GEditorPerProjectIni);
 }
 
 #undef LOCTEXT_NAMESPACE
