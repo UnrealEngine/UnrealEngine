@@ -13,7 +13,7 @@ public class CEF3 : ModuleRules
 		/** Mark the current version of the library */
 		string CEFVersion = "";
 		string CEFPlatform = "";
-		bool bUseExperimentalVersion = false;
+		bool bUseExperimentalVersion = true;
 
 		string RuntimePlatform = Target.Platform.ToString();
 
