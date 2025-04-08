@@ -149,8 +149,8 @@ void FDefaultXRCamera::CalculateStereoCameraOffset(const int32 ViewIndex, FRotat
 		TrackingSystem->GetHMDDevice()->GetFieldOfView(HFov, VFov);
 		if (HFov > 0.0f)
 		{
-			const float CenterOffset = GNearClippingPlane + (TrackingSystem->GetHMDDevice()->GetInterpupillaryDistance() / 2.0f) * (1.0f / FMath::Tan(FMath::DegreesToRadians(HFov)));
-			ViewLocation += ViewRotation.Quaternion().RotateVector(FVector(CenterOffset, 0, 0));
+			const float CenterOffset = (TrackingSystem->GetHMDDevice()->GetInterpupillaryDistance() / 2.0f) * (1.0f / FMath::Tan(FMath::DegreesToRadians(HFov)));
+			ViewLocation += ViewRotation.Quaternion().RotateVector(FVector(-CenterOffset, 0, 0));
 		}
 	}
 	else

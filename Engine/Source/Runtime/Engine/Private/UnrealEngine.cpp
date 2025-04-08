@@ -3985,9 +3985,12 @@ public:
 
 		if (ViewIndex == eSSE_MONOSCOPIC)
 		{
-			const float HalfFov = FMath::DegreesToRadians(FOVInDegrees) / 2.f;
-			const float CenterOffset = GNearClippingPlane + EyeOffset / FMath::Tan(HalfFov);
-			ViewLocation += ViewRotation.Quaternion().RotateVector(FVector(CenterOffset, 0, 0));
+			// Shift offset backwards so that the combined monoscopic frustum fully contains the frustums of each eye
+			const float UnifiedFov = FOVInDegrees * (1.f + DifferenceBetweenEyes);
+			const float HalfFov = FMath::DegreesToRadians(UnifiedFov) / 2.f;
+
+			const float CenterOffset = EyeOffset / FMath::Tan(HalfFov);
+			ViewLocation += ViewRotation.Quaternion().RotateVector(FVector(-CenterOffset, 0, 0));
 		}
 		else
 		{
