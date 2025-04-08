@@ -204,14 +204,15 @@ static void Activity_SetError(FActivity* Activity, const FOutcome& Outcome)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void Activity_SetScore(FActivity* Activity, uint32 ContentEstKiB)
+static void Activity_SetScore(FActivity* Activity, uint32 ContentSizeEst)
 {
-	if (ContentEstKiB == 0)
+	if (ContentSizeEst == 0)
 	{
 		Activity->LengthScore = 0;
 		return;
 	}
 
+	uint32 ContentEstKiB = (ContentSizeEst + 1023) >> 10;
 	ContentEstKiB |= 2;
 	uint32 Pow2 = FMath::FloorLog2(uint32(ContentEstKiB));
 	Pow2 = FMath::Min(Pow2, 7u);
