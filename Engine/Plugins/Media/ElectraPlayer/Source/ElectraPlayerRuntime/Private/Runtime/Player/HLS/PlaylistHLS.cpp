@@ -1855,10 +1855,13 @@ FActiveHLSPlaylist::FTimelineMediaAsset::ESegSearchResult FActiveHLSPlaylist::FT
 	if (!OutSegment->HLS.bNoPDTMapping)
 	{
 		OutSegment->Segment.Time = Seg.ProgramDateTime.GetAsHNS();
-		OutSegment->Segment.MediaLocalFirstAUTime = SearchTime.GetAsHNS();
-		OutSegment->Segment.MediaLocalFirstPTS = SearchTime.GetAsHNS();
 		OutSegment->Segment.MediaLocalLastAUTime = InParam.LastPTS.GetAsHNS();
 		OutSegment->Segment.bFrameAccuracyRequired = InParam.bFrameAccurateSearch;
+		if (InParam.bFrameAccurateSearch)
+		{
+			OutSegment->Segment.MediaLocalFirstAUTime = SearchTime.GetAsHNS();
+			OutSegment->Segment.MediaLocalFirstPTS = SearchTime.GetAsHNS();
+		}
 	}
 	else
 	{
