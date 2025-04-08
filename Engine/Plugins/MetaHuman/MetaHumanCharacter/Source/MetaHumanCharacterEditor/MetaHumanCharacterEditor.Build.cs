@@ -86,6 +86,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"GeometryScriptingEditor",
 			"RenderCore",
 			"ControlRigDeveloper",
+			"LauncherPlatform",
 		});
 	}
 }

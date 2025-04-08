@@ -4,6 +4,7 @@
 
 #include "IDetailCustomization.h"
 #include "IPropertyTypeCustomization.h"
+#include "Layout/Visibility.h"
 
 /**
  * Detail Customization for the UMetaHumanCharacterEditorWardrobeToolProperties class, which is 
@@ -19,4 +20,6 @@ public:
 	//~End IDetailCustomization interface
 private:
 	TArray<TSharedPtr<class SMetaHumanCharacterEditorAssetsViewSection>> AssetViewers;
+
+	EVisibility GetWardrobeWarningVisibility() const;
 };

@@ -11,6 +11,9 @@ public:
 
 	static FMetaHumanCharacterEditorModule& GetChecked();
 
+	/** Returns true if the optional MetaHuman Content has been installed with the Engine and is available to the plugin */
+	static bool IsOptionalMetaHumanContentInstalled();
+
 	//~Begin IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

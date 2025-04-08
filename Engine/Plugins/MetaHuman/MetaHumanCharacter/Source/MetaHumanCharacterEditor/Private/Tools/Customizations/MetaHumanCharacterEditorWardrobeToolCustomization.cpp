@@ -14,6 +14,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "MetaHumanCharacterEditorModule.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -32,6 +33,7 @@
 #include "Algo/Transform.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -636,6 +638,11 @@ TSharedRef<IDetailCustomization> FMetaHumanCharacterEditorWardrobeToolDetailCust
 	return MakeShared<FMetaHumanCharacterEditorWardrobeToolDetailCustomization>();
 }
 
+EVisibility FMetaHumanCharacterEditorWardrobeToolDetailCustomization::GetWardrobeWarningVisibility() const
+{
+	return FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+
 void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
 	if (InDetailBuilder.GetSelectedObjects().IsEmpty())
@@ -665,6 +672,24 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 					AssetViewer->SetFilter(NewSearchText);
 				}
 			})
+		];
+		CategoryBuilder.AddCustomRow(FText::GetEmpty())
+		[
+			// Show a warning if the optional wardrobe data are missing
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.Padding(4.f)
+				[
+					SNew(SWarningOrErrorBox)
+					.AutoWrapText(true)
+					.MessageStyle(EMessageStyle::Warning)
+					.Visibility(this, &FMetaHumanCharacterEditorWardrobeToolDetailCustomization::GetWardrobeWarningVisibility)
+					.Message(LOCTEXT("WardrobeMissingPluginAssetsWarningMessage", "The default wardrobe assets are not installed. To make them available in the Wardrobe tool, please enable the MetaHuman Content option in the Unreal Engine installer."))
+				]
+			]
 		];
 	}
 

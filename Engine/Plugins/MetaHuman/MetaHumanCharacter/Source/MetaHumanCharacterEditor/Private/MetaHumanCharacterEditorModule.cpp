@@ -24,12 +24,82 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "ILauncherPlatform.h"
+#include "LauncherPlatformModule.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/Paths.h"
+#include "Interfaces/IPluginManager.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorModule"
+
+namespace UE::MetaHuman
+{
+	static void CheckMetaHumanContentInstallation()
+	{
+		if (!FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled())
+		{
+			static TWeakPtr<SNotificationItem> MetaHumanContentWarningNotification;
+
+			const FText MetaHumanContentWarningText = LOCTEXT("OptionalContentMissingWarning", "The MetaHuman Creator plugin requires that the MetaHuman content be installed alongside the Engine. Its functionality will be significantly limited without it.");
+			const FText LoadEGLButtonText = LOCTEXT("OptionalContentMissingOpenEGLButton", "Open the Epic Games Launcher");
+
+			FNotificationInfo Info(MetaHumanContentWarningText);
+			Info.ExpireDuration = 15.0f;
+			Info.bFireAndForget = true;
+			Info.bUseLargeFont = false;
+			Info.bUseThrobber = false;
+			Info.bUseSuccessFailIcons = true;
+			Info.ButtonDetails.Add(FNotificationButtonInfo(LoadEGLButtonText, FText(), FSimpleDelegate::CreateLambda([]()
+				{
+					if (FLauncherPlatformModule::Get()->CanOpenLauncher(/*Install=*/false))
+					{
+						const FOpenLauncherOptions OpenOptions(TEXT("ue/library"));
+						FLauncherPlatformModule::Get()->OpenLauncher(OpenOptions);
+					}
+					else
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to open Epic Games Launcher");
+					}
+
+					if (MetaHumanContentWarningNotification.IsValid())
+					{
+						MetaHumanContentWarningNotification.Pin()->SetCompletionState(SNotificationItem::CS_None);
+						MetaHumanContentWarningNotification.Pin()->ExpireAndFadeout();
+						MetaHumanContentWarningNotification.Reset();
+					}
+				})));
+
+			if (MetaHumanContentWarningNotification.IsValid())
+			{
+				MetaHumanContentWarningNotification.Pin()->ExpireAndFadeout();
+				MetaHumanContentWarningNotification.Reset();
+			}
+
+			MetaHumanContentWarningNotification = FSlateNotificationManager::Get().AddNotification(Info);
+
+			if (MetaHumanContentWarningNotification.IsValid())
+			{
+				MetaHumanContentWarningNotification.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
+			}
+		}
+	}
+}
 
 FMetaHumanCharacterEditorModule& FMetaHumanCharacterEditorModule::GetChecked()
 {
 	return FModuleManager::GetModuleChecked<FMetaHumanCharacterEditorModule>(UE_MODULE_NAME);
+}
+
+bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
+	const FString MetaHumanContentFolderPath = Plugin->GetContentDir() + TEXT("/Optional");
+
+	return FPaths::DirectoryExists(MetaHumanContentFolderPath);
 }
 
 void FMetaHumanCharacterEditorModule::StartupModule()
@@ -62,6 +132,8 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 
 	// Register the thumbnail renderer
 	UThumbnailManager::Get().RegisterCustomRenderer(UMetaHumanCharacter::StaticClass(), UMetaHumanCharacterThumbnailRenderer::StaticClass());
+
+	UE::MetaHuman::CheckMetaHumanContentInstallation();
 }
 
 void FMetaHumanCharacterEditorModule::ShutdownModule()
@@ -85,3 +157,5 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(FMetaHumanCharacterEditorModule, MetaHumanCharacterEditor);
+
+#undef LOCTEXT_NAMESPACE
