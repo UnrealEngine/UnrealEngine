@@ -13,6 +13,7 @@
 #include "IAssetTools.h"
 #include "EditorUtilitySubsystem.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Serialization/FindReferencersArchive.h"
 #include "Templates/SubclassOf.h"
@@ -441,6 +442,58 @@ UWidget* UEditorUtilityLibrary::FindSourceWidgetByName(UWidgetBlueprint* WidgetB
 	}
 
 	return FoundWidget;
+}
+
+UWidget* UEditorUtilityLibrary::AddSourceWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, FName WidgetName, FName WidgetParentName)
+{
+	if (!WidgetBlueprint || !WidgetBlueprint->WidgetTree)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Attempting to add a widget to an invalid Widget Blueprint"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	if (!WidgetClass)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Attempting to add an invalid widget class to a Widget Blueprint"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	UPanelWidget* ParentWidget = WidgetParentName.IsNone() ? nullptr : Cast<UPanelWidget>(FindSourceWidgetByName(WidgetBlueprint, WidgetParentName));
+	if (!ParentWidget && !WidgetParentName.IsNone())
+	{
+		FFrame::KismetExecutionMessage(TEXT("Attempting to add a widget to an invalid parent"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	if (WidgetParentName.IsNone() && WidgetBlueprint->WidgetTree->RootWidget != nullptr)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Attempting to set the root widget when one already exists"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	const bool bDoesWidgetNameExist = FindSourceWidgetByName(WidgetBlueprint, WidgetName) != nullptr;
+	const FName UniqueWidgetName = bDoesWidgetNameExist ? MakeUniqueObjectName(WidgetBlueprint->WidgetTree, WidgetClass, WidgetName) : WidgetName;
+	UWidget* NewWidget = WidgetBlueprint->WidgetTree->ConstructWidget(WidgetClass, UniqueWidgetName);
+	if (!NewWidget)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Failed to create a widget to add to a Widget Blueprint"), ELogVerbosity::Error);
+		return nullptr;
+	}
+
+	WidgetBlueprint->Modify();
+
+	if (ParentWidget)
+	{
+		ParentWidget->AddChild(NewWidget);
+	}
+	else
+	{
+		WidgetBlueprint->WidgetTree->RootWidget = NewWidget;
+	}
+
+	WidgetBlueprint->OnVariableAdded(NewWidget->GetFName());
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return NewWidget;
 }
 #endif
 

@@ -219,5 +219,18 @@ public:
 	/** Searches the blueprint's widget hierarchy for a widget with the specified name */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Scripting | Widget Blueprint")
 	static UWidget* FindSourceWidgetByName(UWidgetBlueprint* WidgetBlueprint, FName WidgetName);
+
+	/**
+	 * Create a new widget and add to the specific widget blueprint's widget tree
+	 *
+	 * @param WidgetBlueprint The widget blueprint to add a widget to
+	 * @param WidgetClass The widget class to add to the widget blueprint
+	 * @param WidgetName The name to give the new widget
+	 * @param WidgetParentName The name of the existing widget that will hold the new widget. Must be an existing Panel Widget or none of if the widget tree is empty and the new widget will become the RootWidget.
+	 *
+	 * @return The widget that was created and added to the widget blueprint
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Editor Scripting | Widget Blueprint")
+	static UWidget* AddSourceWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, FName WidgetName, FName WidgetParentName);
 #endif
 };
