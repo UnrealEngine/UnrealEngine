@@ -2460,12 +2460,6 @@ UE::Core::FVersePath FPackageName::GetVersePath(const FTopLevelAssetPath& AssetP
 
 	FString VerseModule = FPaths::Combine(PluginVersePath, RelativePath, AssetNameBuilder);
 
-	// Hack to reject names containing "$" - currently used for non-user facing vobject names in Verse, e.g. $SolarisSignatureFunctionOuter
-	if (VerseModule.Contains(TEXT("$")))
-	{
-		return {};
-	}
-
 	UE::Core::FVersePath Result;
 #if NO_LOGGING
 	UE::Core::FVersePath::TryMake(Result, MoveTemp(VerseModule));
