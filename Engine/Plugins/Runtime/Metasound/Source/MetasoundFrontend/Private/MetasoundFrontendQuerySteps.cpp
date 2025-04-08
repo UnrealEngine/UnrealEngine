@@ -166,7 +166,7 @@ namespace Metasound
 	{
 		check(InEntry.Value.IsType<FMetasoundFrontendClass>());
 
-		return InEntry.Value.Get<FMetasoundFrontendClass>().Interface.Inputs.ContainsByPredicate(
+		return InEntry.Value.Get<FMetasoundFrontendClass>().GetDefaultInterface().Inputs.ContainsByPredicate(
 			[this](const FMetasoundFrontendClassInput& InDesc)
 			{
 				return InDesc.TypeName == InputVertexTypeName;
@@ -181,7 +181,7 @@ namespace Metasound
 
 	bool FFilterClassesByOutputVertexDataType::Filter(const FFrontendQueryEntry& InEntry) const
 	{
-		return InEntry.Value.Get<FMetasoundFrontendClass>().Interface.Outputs.ContainsByPredicate(
+		return InEntry.Value.Get<FMetasoundFrontendClass>().GetDefaultInterface().Outputs.ContainsByPredicate(
 			[this](const FMetasoundFrontendClassOutput& InDesc)
 			{
 				return InDesc.TypeName == OutputVertexTypeName;

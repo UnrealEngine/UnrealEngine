@@ -894,7 +894,7 @@ TArray<FName> UMetaSoundBuilderBase::GetGraphInputNames(EMetaSoundBuilderResult&
 {
 	TArray<FName> GraphInputNames;
 	const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
-	for (const FMetasoundFrontendClassInput& Input : RootGraph.Interface.Inputs)
+	for (const FMetasoundFrontendClassInput& Input : RootGraph.GetDefaultInterface().Inputs)
 	{
 		GraphInputNames.Emplace(Input.Name);
 	}
@@ -905,7 +905,7 @@ TArray<FName> UMetaSoundBuilderBase::GetGraphOutputNames(EMetaSoundBuilderResult
 {
 	TArray<FName> GraphOutputNames;
 	const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
-	for (const FMetasoundFrontendClassOutput& Output : RootGraph.Interface.Outputs)
+	for (const FMetasoundFrontendClassOutput& Output : RootGraph.GetDefaultInterface().Outputs)
 	{
 		GraphOutputNames.Emplace(Output.Name);
 	}

@@ -385,6 +385,8 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendVertex
 
 	// Returns true if vertices have equal name & type.
 	static bool IsFunctionalEquivalent(const FMetasoundFrontendVertex& InLHS, const FMetasoundFrontendVertex& InRHS);
+
+	friend METASOUNDFRONTEND_API bool operator==(const FMetasoundFrontendVertex& InLHS, const FMetasoundFrontendVertex& InRHS);
 };
 
 // Pair of guids used to address location of vertex within a FrontendDocument graph
@@ -499,6 +501,9 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendNodeInterface
 	// Create a node interface which satisfies an existing class interface.
 	FMetasoundFrontendNodeInterface(const FMetasoundFrontendClassInterface& InClassInterface);
 
+	void Update(const FMetasoundFrontendClassInterface& InClassInterface);
+	void Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput);
+
 	// Input vertices to node.
 	UPROPERTY()
 	TArray<FMetasoundFrontendVertex> Inputs;
@@ -518,12 +523,10 @@ struct METASOUNDFRONTEND_API FMetaSoundFrontendNodeConfiguration
 	GENERATED_BODY()
 
 	virtual ~FMetaSoundFrontendNodeConfiguration() = default;
+	// TODO: Markup with special experimental API Stuff
 
 	/* Get the current interface for the class based upon the node extension */
-	virtual FMetasoundFrontendNodeInterface GetNodeInterface(const FMetasoundFrontendClass& InNodeClass) const;
-
-	/* Reassign existing connections if the node's interface has changed */
-	//virtual ReassignConnections(const TMap<FName, FGuid>& OriginalInputs, TMap<FName, FGuid>& NewInputs, OriginalOutputs, NewOutputs);
+	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;
 
 	/** Provide any data needed by IOperators instantiated from this node. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
@@ -586,63 +589,6 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendNodeStyle
 	bool bUnconnectedPinsHidden = false;
 
 #endif // WITH_EDITORONLY_DATA
-};
-
-
-// An FMetasoundFrontendNode represents a single instance of a FMetasoundFrontendClass
-USTRUCT()
-struct METASOUNDFRONTEND_API FMetasoundFrontendNode
-{
-	GENERATED_BODY()
-
-	FMetasoundFrontendNode() = default;
-
-	UE_DEPRECATED(5.6, "Please use constructor which accepts a node extension.")
-	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass);
-
-	// Construct a node from a node class and an optional node extension 
-	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfiguration);
-
-private:
-	// Unique ID of this node.
-	UPROPERTY()
-	FGuid ID = Metasound::FrontendInvalidID;
-
-public:
-	// ID of FMetasoundFrontendClass corresponding to this node.
-	UPROPERTY()
-	FGuid ClassID = Metasound::FrontendInvalidID;
-
-	// Name of node instance.
-	UPROPERTY()
-	FName Name;
-
-	// Interface of node instance.
-	UPROPERTY()
-	FMetasoundFrontendNodeInterface Interface;
-
-	// Default values for node inputs.
-	UPROPERTY()
-	TArray<FMetasoundFrontendVertexLiteral> InputLiterals;
-
-	UPROPERTY()
-	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
-
-#if WITH_EDITORONLY_DATA
-	// Style info related to a node.
-	UPROPERTY()
-	FMetasoundFrontendNodeStyle Style;
-#endif // WITH_EDITORONLY_DATA
-
-	const FGuid& GetID() const
-	{
-		return ID;
-	}
-
-	void UpdateID(const FGuid& InNewGuid)
-	{
-		ID = InNewGuid;
-	}
 };
 
 
@@ -752,32 +698,6 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendGraphStyle
 #endif // WITH_EDITORONLY_DATA
 };
 
-USTRUCT()
-struct METASOUNDFRONTEND_API FMetasoundFrontendGraph
-{
-	GENERATED_BODY()
-
-	// Node contained in graph
-	UPROPERTY()
-	TArray<FMetasoundFrontendNode> Nodes;
-
-	// Connections between points on nodes.
-	UPROPERTY()
-	TArray<FMetasoundFrontendEdge> Edges;
-
-	// Graph local variables.
-	UPROPERTY()
-	TArray<FMetasoundFrontendVariable> Variables;
-
-#if WITH_EDITORONLY_DATA
-	// Style of graph display.
-	UPROPERTY()
-	FMetasoundFrontendGraphStyle Style;
-#endif // WITH_EDITORONLY_DATA
-
-	UPROPERTY()
-	FGuid PageID;
-};
 
 // Metadata associated with a vertex.
 USTRUCT()
@@ -970,6 +890,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClassInputDefault
 	FMetasoundFrontendClassInputDefault(const FAudioParameter& InParameter);
 
 	static bool IsFunctionalEquivalent(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS);
+	friend bool operator==(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS);
 
 	UPROPERTY()
 	FMetasoundFrontendLiteral Literal;
@@ -1715,7 +1636,14 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClass
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMetasoundFrontendClass() = default;
 	virtual ~FMetasoundFrontendClass() = default;
+	FMetasoundFrontendClass(const FMetasoundFrontendClass&) = default;
+	FMetasoundFrontendClass(FMetasoundFrontendClass&&) = default;
+	FMetasoundFrontendClass& operator=(const FMetasoundFrontendClass&) = default;
+	FMetasoundFrontendClass& operator=(FMetasoundFrontendClass&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FGuid ID = Metasound::FrontendInvalidID;
@@ -1723,8 +1651,15 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClass
 	UPROPERTY(EditAnywhere, Category = CustomView)
 	FMetasoundFrontendClassMetadata Metadata;
 
+	UE_DEPRECATED(5.6, "Use Get/Set Default Interface instead")
 	UPROPERTY(EditAnywhere, Category = CustomView)
 	FMetasoundFrontendClassInterface Interface;
+
+
+	void SetDefaultInterface(const FMetasoundFrontendClassInterface& InInterface);
+	FMetasoundFrontendClassInterface& GetDefaultInterface();
+	const FMetasoundFrontendClassInterface& GetDefaultInterface() const;
+	const FMetasoundFrontendClassInterface& GetInterfaceForNode(const FMetasoundFrontendNode& InNode) const;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
@@ -1741,6 +1676,67 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendClass
 	 */
 	static bool CacheGraphDependencyMetadataFromRegistry(FMetasoundFrontendClass& InOutDependency);
 #endif // WITH_EDITOR
+};
+
+// An FMetasoundFrontendNode represents a single instance of a FMetasoundFrontendClass
+USTRUCT()
+struct METASOUNDFRONTEND_API FMetasoundFrontendNode
+{
+	GENERATED_BODY()
+
+	FMetasoundFrontendNode() = default;
+
+	UE_DEPRECATED(5.6, "Please use constructor which accepts a node extension.")
+	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass);
+
+	// Construct a node from a node class and an optional node extension 
+	FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfiguration);
+
+private:
+	// Unique ID of this node.
+	UPROPERTY()
+	FGuid ID = Metasound::FrontendInvalidID;
+
+public:
+	// ID of FMetasoundFrontendClass corresponding to this node.
+	UPROPERTY()
+	FGuid ClassID = Metasound::FrontendInvalidID;
+
+	// Name of node instance.
+	UPROPERTY()
+	FName Name;
+
+	// Interface of node instance.
+	UPROPERTY()
+	FMetasoundFrontendNodeInterface Interface;
+
+	// Default values for node inputs.
+	UPROPERTY()
+	TArray<FMetasoundFrontendVertexLiteral> InputLiterals;
+
+	// Instance of a configuration for this node.
+	UPROPERTY()
+	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+
+	// An optional override to the default class interface.
+	UPROPERTY()
+	TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
+
+#if WITH_EDITORONLY_DATA
+	// Style info related to a node.
+	UPROPERTY()
+	FMetasoundFrontendNodeStyle Style;
+#endif // WITH_EDITORONLY_DATA
+
+	const FGuid& GetID() const
+	{
+		return ID;
+	}
+
+	void UpdateID(const FGuid& InNewGuid)
+	{
+		ID = InNewGuid;
+	}
 };
 
 // Preset options related to a parent graph class.  A graph class with bIsPreset set to true
@@ -1761,6 +1757,33 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendGraphClassPresetOptions
 	// Registry.  Omitted inputs remain using the pre-existing, serialized default values.
 	UPROPERTY()
 	TSet<FName> InputsInheritingDefault;
+};
+
+USTRUCT()
+struct METASOUNDFRONTEND_API FMetasoundFrontendGraph
+{
+	GENERATED_BODY()
+
+	// Node contained in graph
+	UPROPERTY()
+	TArray<FMetasoundFrontendNode> Nodes;
+
+	// Connections between points on nodes.
+	UPROPERTY()
+	TArray<FMetasoundFrontendEdge> Edges;
+
+	// Graph local variables.
+	UPROPERTY()
+	TArray<FMetasoundFrontendVariable> Variables;
+
+#if WITH_EDITORONLY_DATA
+	// Style of graph display.
+	UPROPERTY()
+	FMetasoundFrontendGraphStyle Style;
+#endif // WITH_EDITORONLY_DATA
+
+	UPROPERTY()
+	FGuid PageID;
 };
 
 USTRUCT()
@@ -1979,6 +2002,9 @@ namespace Metasound::Frontend
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendClass.*/
 	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendClass& InClass, FForEachLiteralFunctionRef OnLiteral);
+
+	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendClassInterface& InClassInterface, FForEachLiteralFunctionRef OnLiteral);
+
 
 	/** Execute the provided function for each literal on a FMetasoundFrontendNode.*/
 	METASOUNDFRONTEND_API void ForEachLiteral(const FMetasoundFrontendNode& InNode, FForEachLiteralFunctionRef OnLiteral);

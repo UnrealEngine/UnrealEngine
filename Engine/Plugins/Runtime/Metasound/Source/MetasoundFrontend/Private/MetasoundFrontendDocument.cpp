@@ -43,18 +43,6 @@ namespace Metasound
 
 				return Frontend::DefaultPageID;
 			}
-
-			FMetasoundFrontendNodeInterface MakeNodeInterface(const FMetasoundFrontendClass& InClass, const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InConfiguration)
-			{
-				if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = InConfiguration.GetPtr())
-				{
-					return ConfigurationPtr->GetNodeInterface(InClass);
-				}
-				else
-				{
-					return FMetasoundFrontendNodeInterface(InClass.Interface);
-				}
-			}
 		} // namespace DocumentPrivate
 
 #if WITH_EDITORONLY_DATA
@@ -358,9 +346,80 @@ FMetasoundFrontendNodeInterface::FMetasoundFrontendNodeInterface(const FMetasoun
 	}
 }
 
-FMetasoundFrontendNodeInterface FMetaSoundFrontendNodeConfiguration::GetNodeInterface(const FMetasoundFrontendClass& InNodeClass) const
+void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface)
 {
-	return FMetasoundFrontendNodeInterface{InNodeClass.Interface};
+	auto NoOp = [](const FMetasoundFrontendVertex&)->void {};
+
+	Update(InClassInterface, NoOp, NoOp);
+}
+
+void FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput)
+{
+	TArray<const FMetasoundFrontendVertex*, TInlineAllocator<32>> UnmatchedVertices;
+
+	struct FFindMatchingVertex
+	{
+		const FMetasoundFrontendClassVertex& ClassVertex;
+		bool operator()(const FMetasoundFrontendVertex* InNodeVertex)
+		{
+			return (ClassVertex.Name == InNodeVertex->Name) && (ClassVertex.TypeName == InNodeVertex->TypeName);
+		}
+	};
+
+	// Update node inputs
+	Algo::Transform(Inputs, UnmatchedVertices, [](const FMetasoundFrontendVertex& Vertex) { return &Vertex; });
+	for (const FMetasoundFrontendClassInput& ClassInput : InClassInterface.Inputs)
+	{
+		if (const int32 Index = UnmatchedVertices.IndexOfByPredicate(FFindMatchingVertex(ClassInput)); Index != INDEX_NONE)
+		{
+			// Update the node vertex with anything new from the class vertex
+			UnmatchedVertices.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+		else
+		{
+			// Add class input to node inputs
+			Inputs.Add(ClassInput);
+		}
+	}
+
+	// Remove any inputs that did not exist in the class interface
+	for (const FMetasoundFrontendVertex* UnmatchedInput : UnmatchedVertices)
+	{
+		// Allow outside systems to react before removing the unmatched node inputs
+		OnPreRemoveInput(*UnmatchedInput);
+		Inputs.RemoveSingleSwap(*UnmatchedInput);
+	}
+
+	// Update node outputs
+	UnmatchedVertices.Reset();
+	Algo::Transform(Outputs, UnmatchedVertices, [](const FMetasoundFrontendVertex& Vertex) { return &Vertex; });
+	for (const FMetasoundFrontendClassOutput& ClassOutput : InClassInterface.Outputs)
+	{
+		if (const int32 Index = UnmatchedVertices.IndexOfByPredicate(FFindMatchingVertex(ClassOutput)); Index != INDEX_NONE)
+		{
+			// Update the node vertex with anything new from the class vertex
+			UnmatchedVertices.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+		else
+		{
+			// Add class input to node inputs
+			Outputs.Add(ClassOutput);
+		}
+	}
+
+	// Remove any inputs that did not exist in the class interface
+	for (const FMetasoundFrontendVertex* UnmatchedOutput : UnmatchedVertices)
+	{
+		// Allow outside systems to react before removing the unmatched node inputs
+		OnPreRemoveOutput(*UnmatchedOutput);
+		Outputs.RemoveSingleSwap(*UnmatchedOutput);
+	}
+}
+
+TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundFrontendNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// By default, node configurations do not override the class interface. 
+	return TInstancedStruct<FMetasoundFrontendClassInterface>{};
 }
 
 TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::GetOperatorData() const
@@ -376,9 +435,24 @@ FMetasoundFrontendNode::FMetasoundFrontendNode(const FMetasoundFrontendClass& In
 FMetasoundFrontendNode::FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfiguration)
 : ClassID(InClass.ID)
 , Name(InClass.Metadata.GetClassName().Name.ToString())
-, Interface(Metasound::Frontend::DocumentPrivate::MakeNodeInterface(InClass, InConfiguration))
 , Configuration(MoveTemp(InConfiguration))
 {
+	const FMetasoundFrontendClassInterface* ClassInterfacePtr = nullptr;
+
+	// Determine whether to initialize the node interface with the class's default interface or
+	// an override
+	if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Configuration.GetPtr())
+	{
+		ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(InClass);
+		ClassInterfacePtr = ClassInterfaceOverride.GetPtr();
+	}
+
+	if (ClassInterfacePtr == nullptr)
+	{
+		ClassInterfacePtr = &InClass.GetDefaultInterface();
+	}
+
+	Interface = FMetasoundFrontendNodeInterface{*ClassInterfacePtr};
 }
 
 FString FMetasoundFrontendVersion::ToString() const
@@ -400,6 +474,11 @@ const FMetasoundFrontendVersion& FMetasoundFrontendVersion::GetInvalid()
 bool FMetasoundFrontendVertex::IsFunctionalEquivalent(const FMetasoundFrontendVertex& InLHS, const FMetasoundFrontendVertex& InRHS)
 {
 	return (InLHS.Name == InRHS.Name) && (InLHS.TypeName == InRHS.TypeName);
+}
+
+bool operator==(const FMetasoundFrontendVertex& InLHS, const FMetasoundFrontendVertex& InRHS)
+{
+	return (InLHS.Name == InRHS.Name) && (InLHS.TypeName == InRHS.TypeName) && (InLHS.VertexID == InRHS.VertexID);
 }
 
 void FMetasoundFrontendClassVertex::SplitName(FName& OutNamespace, FName& OutParameterName) const
@@ -811,6 +890,43 @@ void FMetasoundFrontendClassMetadata::SetClassName(const FMetasoundFrontendClass
 	SetWithChangeID(InClassName, ClassName, ChangeID);
 }
 
+void FMetasoundFrontendClass::SetDefaultInterface(const FMetasoundFrontendClassInterface& InInterface)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Interface = InInterface;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FMetasoundFrontendClassInterface& FMetasoundFrontendClass::GetDefaultInterface()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Interface;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FMetasoundFrontendClassInterface& FMetasoundFrontendClass::GetDefaultInterface() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Interface;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FMetasoundFrontendClassInterface& FMetasoundFrontendClass::GetInterfaceForNode(const FMetasoundFrontendNode& InNode) const
+{
+	if (const FMetasoundFrontendClassInterface* InterfaceOverride = InNode.ClassInterfaceOverride.GetPtr())
+	{
+#if !UE_BUILD_SHIPPING
+		if (Metadata.GetType() != EMetasoundFrontendClassType::External)
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Found class interface override on class %s. Class interface overrides are intended to be used on external nodes"), *Metadata.GetClassName().ToString());
+		}
+#endif // !UE_BUILD_SHIPPING
+		return *InterfaceOverride;
+	}
+
+	return GetDefaultInterface();
+}
+
 #if WITH_EDITOR
 bool FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(FMetasoundFrontendClass& InOutDependency)
 {
@@ -819,7 +935,7 @@ bool FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(FMetasoun
 	const FNodeRegistryKey Key = FNodeRegistryKey(InOutDependency.Metadata);
 	FMetasoundFrontendClass RegistryClass;
 
-	FMetasoundFrontendRegistryContainer* Registry = FMetasoundFrontendRegistryContainer::Get();
+	INodeClassRegistry* Registry = INodeClassRegistry::Get();
 	if (ensure(Registry))
 	{
 		if (Registry->FindFrontendClassFromRegistered(Key, RegistryClass))
@@ -848,21 +964,21 @@ bool FMetasoundFrontendClass::CacheGraphDependencyMetadataFromRegistry(FMetasoun
 
 			FMetasoundFrontendInterfaceStyle InputStyle;
 			FVertexMetadataMap InputMembers;
-			Algo::Transform(RegistryClass.Interface.Inputs, InputMembers, [&](const FMetasoundFrontendClassInput& Input) { return MakePairFromVertex(Input); });
-			Algo::ForEach(InOutDependency.Interface.Inputs, [&](FMetasoundFrontendClassInput& Input)
+			Algo::Transform(RegistryClass.GetDefaultInterface().Inputs, InputMembers, [&](const FMetasoundFrontendClassInput& Input) { return MakePairFromVertex(Input); });
+			Algo::ForEach(InOutDependency.GetDefaultInterface().Inputs, [&](FMetasoundFrontendClassInput& Input)
 			{
 				AddRegistryVertexMetadata(InputMembers, Input, InputStyle);
 			});
-			InOutDependency.Interface.SetInputStyle(InputStyle);
+			InOutDependency.GetDefaultInterface().SetInputStyle(InputStyle);
 
 			FMetasoundFrontendInterfaceStyle OutputStyle;
 			FVertexMetadataMap OutputMembers;
-			Algo::Transform(RegistryClass.Interface.Outputs, OutputMembers, [&](const FMetasoundFrontendClassOutput& Output) { return MakePairFromVertex(Output); });
-			Algo::ForEach(InOutDependency.Interface.Outputs, [&](FMetasoundFrontendClassOutput& Output)
+			Algo::Transform(RegistryClass.GetDefaultInterface().Outputs, OutputMembers, [&](const FMetasoundFrontendClassOutput& Output) { return MakePairFromVertex(Output); });
+			Algo::ForEach(InOutDependency.GetDefaultInterface().Outputs, [&](FMetasoundFrontendClassOutput& Output)
 			{
 				AddRegistryVertexMetadata(OutputMembers, Output, OutputStyle);
 			});
-			InOutDependency.Interface.SetOutputStyle(OutputStyle);
+			InOutDependency.GetDefaultInterface().SetOutputStyle(OutputStyle);
 
 			return true;
 		}
@@ -937,6 +1053,11 @@ FMetasoundFrontendClassInputDefault::FMetasoundFrontendClassInputDefault(const F
 }
 
 bool FMetasoundFrontendClassInputDefault::IsFunctionalEquivalent(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS)
+{
+	return InLHS == InRHS;
+}
+
+bool operator==(const FMetasoundFrontendClassInputDefault& InLHS, const FMetasoundFrontendClassInputDefault& InRHS)
 {
 	if (InLHS.PageID != InRHS.PageID)
 	{
@@ -1434,7 +1555,12 @@ namespace Metasound::Frontend
 
 	void ForEachLiteral(const FMetasoundFrontendClass& InClass, FForEachLiteralFunctionRef OnLiteral)
 	{
-		for (const FMetasoundFrontendClassInput& ClassInput : InClass.Interface.Inputs)
+		ForEachLiteral(InClass.GetDefaultInterface(), OnLiteral);
+	}
+
+	void ForEachLiteral(const FMetasoundFrontendClassInterface& InClassInterface, FForEachLiteralFunctionRef OnLiteral)
+	{
+		for (const FMetasoundFrontendClassInput& ClassInput : InClassInterface.Inputs)
 		{
 			const FGuid PageID = DocumentPrivate::ResolveTargetPageID(ClassInput);
 			const FMetasoundFrontendLiteral& DefaultLiteral = ClassInput.FindConstDefaultChecked(PageID);
@@ -1455,6 +1581,11 @@ namespace Metasound::Frontend
 			{
 				OnLiteral(InputVertex->TypeName, VertexLiteral.Value);
 			}
+		}
+
+		if (InNode.ClassInterfaceOverride.IsValid())
+		{
+			ForEachLiteral(InNode.ClassInterfaceOverride.Get(), OnLiteral);
 		}
 	}
 } // namespace Metasound::Frontend

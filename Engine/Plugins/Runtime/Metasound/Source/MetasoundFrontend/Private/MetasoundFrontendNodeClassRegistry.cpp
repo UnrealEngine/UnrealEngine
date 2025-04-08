@@ -299,9 +299,12 @@ namespace Metasound::Frontend
 				}
 			}
 
-			virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
+			virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override final
 			{
-				// Document based nodes do not current offer extensions. 
+				// Document based nodes do not support node configuration because
+				// many MetaSound systems assume that a graph defined in a FMetasoundFrontendDocument
+				// only supplies a default interface. The use of class interface
+				// overrides in FMetasoundFrontendDocument based nodes is unsupported. 
 				return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
 			}
 		private:

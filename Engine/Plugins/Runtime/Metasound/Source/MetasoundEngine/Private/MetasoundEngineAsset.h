@@ -187,7 +187,7 @@ namespace Metasound::Engine
 				ErrorIfMissing(Graph.PageID, LOCTEXT("GraphPageDescriptor", "graph"));
 			}
 
-			for (const FMetasoundFrontendClassInput& ClassInput : Document.RootGraph.Interface.Inputs)
+			for (const FMetasoundFrontendClassInput& ClassInput : Document.RootGraph.GetDefaultInterface().Inputs)
 			{
 				ClassInput.IterateDefaults([&](const FGuid& PageID, const FMetasoundFrontendLiteral&)
 				{

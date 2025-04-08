@@ -11,6 +11,8 @@
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundGraph.h"
 #include "MetasoundVertex.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/StructView.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
@@ -100,10 +102,15 @@ namespace Metasound
 		  * when querying if a node's class has been updated */
 		struct FClassInterfaceUpdates
 		{
+			FClassInterfaceUpdates() = default;
 			TArray<const FMetasoundFrontendClassInput*> AddedInputs;
 			TArray<const FMetasoundFrontendClassOutput*> AddedOutputs;
 			TArray<const FMetasoundFrontendClassInput*> RemovedInputs;
 			TArray<const FMetasoundFrontendClassOutput*> RemovedOutputs;
+			TInstancedStruct<FMetaSoundFrontendNodeConfiguration> AddedConfiguration;
+			TConstStructView<FMetaSoundFrontendNodeConfiguration> RemovedConfiguration;
+			TInstancedStruct<FMetasoundFrontendClassInterface> AddedClassInterfaceOverride;
+			TConstStructView<FMetasoundFrontendClassInterface> RemovedClassInterfaceOverride;
 
 			bool ContainsRemovedMembers() const
 			{
@@ -115,9 +122,19 @@ namespace Metasound
 				return !AddedInputs.IsEmpty() || !AddedOutputs.IsEmpty();
 			}
 
+			bool ContainsUpdatedNodeConfig() const
+			{
+				return AddedConfiguration.IsValid() || RemovedConfiguration.IsValid();
+			}
+
+			bool ContainsUpdatedNodeClassInterfaceOverride() const
+			{
+				return AddedClassInterfaceOverride.IsValid() || RemovedClassInterfaceOverride.IsValid();
+			}
+
 			bool ContainsChanges() const
 			{
-				return ContainsRemovedMembers() || ContainsAddedMembers();
+				return ContainsRemovedMembers() || ContainsAddedMembers() || ContainsUpdatedNodeConfig() || ContainsUpdatedNodeClassInterfaceOverride();
 			}
 
 			// Cached copy of registry class potentially referenced by added members
@@ -554,7 +571,7 @@ namespace Metasound
 			  * the registry's version of the class interface and that of the node.
 			  * @return Whether or not the interface was found in the registry.
 			  */
-			virtual bool DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion) const = 0;
+			virtual bool DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion, bool bInForceRegenerateClassInterfaceOverride=true) const = 0;
 
 			/** Returns whether the node is eligible for auto-updating (i.e.
 			  * has undergone minor revision or the interface has changed, but
@@ -588,6 +605,9 @@ namespace Metasound
 			virtual const FMetasoundFrontendNodeStyle& GetNodeStyle() const = 0;
 			virtual void SetNodeStyle(const FMetasoundFrontendNodeStyle& InStyle) = 0;
 #endif // WITH_EDITORONLY_DATA
+
+	   		virtual void SetNodeConfiguration(TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfig) = 0;
+	   		virtual TConstStructView<FMetaSoundFrontendNodeConfiguration> GetNodeConfiguration() const = 0;
 
 			/** Returns the ID associated with this node. */
 			virtual FGuid GetID() const = 0;

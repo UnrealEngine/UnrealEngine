@@ -50,11 +50,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				};
 
 				FMetasoundFrontendDocument& Document = GetDocumentUnsafe(OutBuilder);
+				// For all class definitions we are going to access the default interface instead of inspecting the
+				// interface override. This is safe here because the class interface override did not exist in this
+				// version of the document. 
+				checkf(Document.Metadata.Version.Number <= FMetasoundFrontendVersionNumber(1, 14), TEXT("Migration of page properties needs to happen before the introduction of node configuration to the document"));
+
 				FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-				MigrateInterfaceInputDefaults(GraphClass.Interface);
+				MigrateInterfaceInputDefaults(GraphClass.GetDefaultInterface());
 				for (FMetasoundFrontendClass& Dependency : Document.Dependencies)
 				{
-					MigrateInterfaceInputDefaults(Dependency.Interface);
+					MigrateInterfaceInputDefaults(Dependency.GetDefaultInterface());
 				}
 
 				struct FMigratePageGraphs : public FMetasoundFrontendGraphClass::IPropertyVersionTransform
@@ -485,6 +490,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			void TransformInternal(FDocumentHandle InDocument) const override
 			{
 	#if WITH_EDITOR
+				// For all class definitions we are going to access the default interface instead of inspecting the
+				// interface override. This is safe here because the class interface override did not exist in this
+				// version of the document. 
+				checkf(InDocument->GetMetadata()->Version.Number <= FMetasoundFrontendVersionNumber(1, 14), TEXT("Migration of page properties needs to happen before the introduction of node configuration to the document"));
+
 				// Do not serialize MetaData text for dependencies as
 				// CacheRegistryData dynamically provides this.
 				InDocument->IterateDependencies([](FMetasoundFrontendClass& Dependency)
@@ -492,12 +502,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					constexpr bool bSerializeText = false;
 					Dependency.Metadata.SetSerializeText(bSerializeText);
 
-					for (FMetasoundFrontendClassInput& Input : Dependency.Interface.Inputs)
+					for (FMetasoundFrontendClassInput& Input : Dependency.GetDefaultInterface().Inputs)
 					{
 						Input.Metadata.SetSerializeText(false);
 					}
 
-					for (FMetasoundFrontendClassOutput& Output : Dependency.Interface.Outputs)
+					for (FMetasoundFrontendClassOutput& Output : Dependency.GetDefaultInterface().Outputs)
 					{
 						Output.Metadata.SetSerializeText(false);
 					}
@@ -530,14 +540,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				// Only serialize MetaData text for inputs owned by the graph (not by interfaces)
 				FMetasoundFrontendGraphClass RootGraphClass = InDocument->GetRootGraphClass();
-				for (FMetasoundFrontendClassInput& Input : RootGraphClass.Interface.Inputs)
+				for (FMetasoundFrontendClassInput& Input : RootGraphClass.GetDefaultInterface().Inputs)
 				{
 					const bool bSerializeText = !InterfaceInputs.Contains(FNameDataTypePair(Input.Name, Input.TypeName));
 					Input.Metadata.SetSerializeText(bSerializeText);
 				}
 
 				// Only serialize MetaData text for outputs owned by the graph (not by interfaces)
-				for (FMetasoundFrontendClassOutput& Output : RootGraphClass.Interface.Outputs)
+				for (FMetasoundFrontendClassOutput& Output : RootGraphClass.GetDefaultInterface().Outputs)
 				{
 					const bool bSerializeText = !InterfaceOutputs.Contains(FNameDataTypePair(Output.Name, Output.TypeName));
 					Output.Metadata.SetSerializeText(bSerializeText);
@@ -704,7 +714,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// to a MetaSound Asset by removing any extraneous default data (early values in the
 				// array were stale).
 				FMetasoundFrontendDocument& Document = const_cast<FMetasoundFrontendDocument&>(OutBuilder.GetConstDocumentChecked());
-				for (FMetasoundFrontendClassInput& Input : Document.RootGraph.Interface.Inputs)
+
+				// For all class definitions we are going to access the default interface instead of inspecting the
+				// interface override. This is safe here because the class interface override did not exist in this
+				// version of the document. 
+				checkf(Document.Metadata.Version.Number <= FMetasoundFrontendVersionNumber(1, 14), TEXT("Migration of page properties needs to happen before the introduction of node configuration to the document"));
+
+				for (FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
 				{
 					int32 PageIDIndex = INDEX_NONE;
 					TArray<FMetasoundFrontendClassInputDefault>& Defaults = const_cast<TArray<FMetasoundFrontendClassInputDefault>&>(Input.GetDefaults());

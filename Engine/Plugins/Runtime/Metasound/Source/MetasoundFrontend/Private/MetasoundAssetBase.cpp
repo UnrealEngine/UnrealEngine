@@ -114,7 +114,7 @@ namespace Metasound
 				virtual FVertexInterface GetDefaultVertexInterface() const override
 				{
 					UE_LOG(LogMetaSound, Warning, TEXT("Proxy data is not available for non runtime node %s only used for serialization, so interface will not include object literals. Please ensure calling this function is intended."), *FrontendClass.Metadata.GetClassName().ToString())
-					return CreateVertexInterfaceFromClassNoProxy(FrontendClass);
+					return CreateDefaultVertexInterfaceFromClassNoProxy(FrontendClass);
 				}
 
 				virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
@@ -600,7 +600,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	using FNameDataTypePair = TPair<FName, FName>;
 	const TSet<FMetasoundFrontendVersion>& InterfaceVersions = Document->Interfaces;
-	FMetasoundFrontendClassInterface& RootGraphClassInterface = Document->RootGraph.Interface;
+	FMetasoundFrontendClassInterface& RootGraphClassInterface = Document->RootGraph.GetDefaultInterface();
 
 	// 1. Gather inputs/outputs managed by interfaces
 	TMap<FNameDataTypePair, FMetasoundFrontendClassInput*> Inputs;

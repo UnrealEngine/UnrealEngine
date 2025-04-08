@@ -279,7 +279,7 @@ namespace Metasound
 								return Vertex.NodeID == MemberID;
 							});
 							const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
-							const FMetasoundFrontendClassInterface& Interface = Document.RootGraph.Interface;
+							const FMetasoundFrontendClassInterface& Interface = Document.RootGraph.GetDefaultInterface();
 							if (Member->IsA<UMetasoundEditorGraphInput>())
 							{
 								return Interface.Inputs.IndexOfByPredicate(FindVertexWithID);
@@ -4156,7 +4156,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				OutAllActions.AddAction(NewFuncAction);
 			};
 
-			for (const FMetasoundFrontendClassInput& Input : DocBuilder.GetConstDocumentChecked().RootGraph.Interface.Inputs)
+			for (const FMetasoundFrontendClassInput& Input : DocBuilder.GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs)
 			{
 				if (const FMetasoundFrontendNode* Node = DocBuilder.FindGraphInputNode(Input.Name))
 				{
@@ -4178,7 +4178,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			const FMetasoundFrontendGraphClass& RootGraph = DocBuilder.GetConstDocumentChecked().RootGraph;
-			for (const FMetasoundFrontendClassOutput& Output : RootGraph.Interface.Outputs)
+			for (const FMetasoundFrontendClassOutput& Output : RootGraph.GetDefaultInterface().Outputs)
 			{
 				if (const FMetasoundFrontendNode* Node = DocBuilder.FindGraphOutputNode(Output.Name))
 				{
@@ -5128,7 +5128,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
 				const FMetasoundFrontendGraph& Graph = GraphClass.GetConstDefaultGraph();
 
-				const FMetasoundFrontendClassInput& GraphInput = GraphClass.Interface.Inputs[Index];
+				const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
 				const FName InputName = GraphInput.Name;
 				UMetasoundEditorGraph& MetaSoundGraph = ParentPtr->GetMetaSoundGraphChecked();
 				UMetasoundEditorGraphInput* EditorGraphInput = MetaSoundGraph.FindInput(InputName);

@@ -130,7 +130,13 @@ namespace Metasound
 						{
 							return ClassInput.VertexID == InVertexID;
 						};
-						const FMetasoundFrontendClassInput* ClassInput = ClassPtr.Get()->Interface.Inputs.FindByPredicate(GetInputWithVertexID);
+
+						const FMetasoundFrontendClassInput* ClassInput = nullptr;
+						if (const FMetasoundFrontendClassInterface* ClassInterface = GetClassInterfaceForNode())
+						{
+							ClassInput = ClassInterface->Inputs.FindByPredicate(GetInputWithVertexID);
+						}
+
 						if (ClassInput)
 						{
 							// Check if setting back to class default literal
@@ -180,9 +186,9 @@ namespace Metasound
 
 		const FMetasoundFrontendClassInterface& FBaseNodeController::GetClassInterface() const
 		{
-			if (const FMetasoundFrontendClass* Class = ClassPtr.Get())
+			if (const FMetasoundFrontendClassInterface* Interface = GetClassInterfaceForNode())
 			{
-				return Class->Interface;
+				return *Interface;
 			}
 			return Invalid::GetInvalidClassInterface();
 		}
@@ -208,9 +214,9 @@ namespace Metasound
 #if WITH_EDITOR
 		const FMetasoundFrontendInterfaceStyle& FBaseNodeController::GetInputStyle() const
 		{
-			if (const FMetasoundFrontendClass* Class = ClassPtr.Get())
+			if (const FMetasoundFrontendClassInterface* ClassInterface = GetClassInterfaceForNode())
 			{
-				return Class->Interface.GetInputStyle();
+				return ClassInterface->GetInputStyle();
 			}
 
 			return Invalid::GetInvalidInterfaceStyle();
@@ -218,9 +224,9 @@ namespace Metasound
 
 		const FMetasoundFrontendInterfaceStyle& FBaseNodeController::GetOutputStyle() const
 		{
-			if (const FMetasoundFrontendClass* Class = ClassPtr.Get())
+			if (const FMetasoundFrontendClassInterface* ClassInterface = GetClassInterfaceForNode())
 			{
-				return Class->Interface.GetOutputStyle();
+				return ClassInterface->GetOutputStyle();
 			}
 
 			return Invalid::GetInvalidInterfaceStyle();
@@ -710,6 +716,18 @@ namespace Metasound
 			return false;
 		}
 
+		const FMetasoundFrontendClassInterface* FBaseNodeController::GetClassInterfaceForNode() const
+		{
+			if (const FMetasoundFrontendNode* Node = NodePtr.Get())
+			{
+				if (const FMetasoundFrontendClass* Class = ClassPtr.Get())
+				{
+					return &Class->GetInterfaceForNode(*Node);
+				}
+			}
+			return nullptr;
+		}
+
 		FGraphHandle FBaseNodeController::AsGraph()
 		{
 			// TODO: consider adding support for external graph owned in another document.
@@ -737,6 +755,7 @@ namespace Metasound
 
 		FNodeHandle FBaseNodeController::ReplaceWithVersion(const FMetasoundFrontendVersionNumber& InNewVersion, TArray<FVertexNameAndType>* OutDisconnectedInputs, TArray<FVertexNameAndType>* OutDisconnectedOutputs)
 		{
+			// TODO: Need to deal with node configuration and class interface override here. 
 			const FMetasoundFrontendClassMetadata Metadata = GetClassMetadata();
 
 			// Lookup new version in node registry
@@ -755,73 +774,11 @@ namespace Metasound
 				return this->AsShared();
 			}
 
-#if WITH_EDITOR
-			FMetasoundFrontendNodeStyle Style = GetNodeStyle();
-#endif // WITH_EDITOR
+			// Gathers all info from the node that could be applied to the replacement node. 
+			// This is destructive in that some objects are moved off of the node.
+			FNodeInstanceReplacementData InstanceData = CaptureNodeInstanceReplacementData();
 
-			struct FInputConnectionInfo
-			{
-				FOutputHandle ConnectedOutput;
-				FVertexName Name;
-				FName DataType;
-				FMetasoundFrontendLiteral DefaultValue;
-				bool bLiteralSet = false;
-			};
-
-			// Cache input/output connections by name to try so they can be
-			// hooked back up after swapping to the new class version.
-			TMap<FVertexNameAndType, FInputConnectionInfo> InputConnections;
-			IterateInputs([Connections = &InputConnections](FInputHandle InputHandle)
-			{
-				bool bLiteralSet = false;
-				FMetasoundFrontendLiteral DefaultLiteral;
-				if (const FMetasoundFrontendLiteral* Literal = InputHandle->GetLiteral())
-				{
-					// Array literals are not supported in UX, so don't pass along to referencing graph
-					// TODO: Add UX in inspector to set literals (including arrays).
-					if (!Literal->IsArray())
-					{
-						DefaultLiteral = *Literal;
-						bLiteralSet = true;
-					}
-				}
-
-				const FVertexNameAndType ConnectionKey(InputHandle->GetName(), InputHandle->GetDataType());
-				Connections->Add(ConnectionKey, FInputConnectionInfo
-				{
-					InputHandle->GetConnectedOutput(),
-					InputHandle->GetName(),
-					InputHandle->GetDataType(),
-					MoveTemp(DefaultLiteral),
-					bLiteralSet
-				});
-			});
-
-			struct FOutputConnectionInfo
-			{
-				TArray<FInputHandle> ConnectedInputs;
-				FVertexName VertexName;
-				FName DataType;
-			};
-
-			TMap<FVertexNameAndType, FOutputConnectionInfo> OutputConnections;
-			IterateOutputs([Connections = &OutputConnections](FOutputHandle OutputHandle)
-			{
-				const FVertexNameAndType ConnectionKey(OutputHandle->GetName(), OutputHandle->GetDataType());
-				Connections->Add(ConnectionKey, FOutputConnectionInfo
-				{
-					OutputHandle->GetConnectedInputs(),
-					OutputHandle->GetName(),
-					OutputHandle->GetDataType()
-				});
-			});
-
-			// Maintain the NodeID to ensure the editor layer maintains node representation parity.
-			const FGuid ReplacedNodeGuid = GetID();
-
-			// Maintain class ID to ensure all nodes created & preexisting reference the same dependency.
-			const FGuid ClassID = GetClassID();
-
+			// Remove the actual node
 			if (!ensureAlways(GetOwningGraph()->RemoveNode(*this)))
 			{
 				return this->AsShared();
@@ -836,18 +793,96 @@ namespace Metasound
 			constexpr bool bRefreshFromRegistry = true;
 			ensureAlways(Document->FindOrAddClass(RegistryKey, bRefreshFromRegistry).Get() != nullptr);
 
-			FNodeHandle ReplacementNode = GetOwningGraph()->AddNode(NewMetasoundClass.Metadata, ReplacedNodeGuid);
+			FNodeHandle ReplacementNode = GetOwningGraph()->AddNode(NewMetasoundClass.Metadata, InstanceData.NodeID);
 			if (!ensureAlways(ReplacementNode->IsValid()))
 			{
 				return this->AsShared();
 			}
 
 #if WITH_EDITOR
-			Style.bMessageNodeUpdated = ReplacementNode->GetClassMetadata().GetVersion() > Metadata.GetVersion();
-			ReplacementNode->SetNodeStyle(Style);
+			InstanceData.Style.bMessageNodeUpdated = ReplacementNode->GetClassMetadata().GetVersion() > Metadata.GetVersion();
 #endif // WITH_EDITOR
 
-			ReplacementNode->IterateInputs([&InputConnections](FInputHandle InputHandle)
+			ApplyNodeInstanceReplacementData(NewMetasoundClass, *ReplacementNode, MoveTemp(InstanceData), OutDisconnectedInputs, OutDisconnectedOutputs);
+
+			return ReplacementNode;
+		}
+
+		FBaseNodeController::FNodeInstanceReplacementData FBaseNodeController::CaptureNodeInstanceReplacementData()
+		{
+			FNodeInstanceReplacementData ReplacementData;
+			FMetasoundFrontendNode* OriginalNode = NodePtr.Get();
+			if (!OriginalNode)
+			{
+				// This node handle is invalid. There is no nothing to replace.
+				return ReplacementData;
+			}
+
+#if WITH_EDITOR
+			ReplacementData.Style = MoveTemp(OriginalNode->Style);
+#endif // WITH_EDITOR
+
+			// Move any configuration and override data living on the node.
+			ReplacementData.Configuration = MoveTemp(OriginalNode->Configuration);
+			ReplacementData.ClassInterfaceOverride = MoveTemp(OriginalNode->ClassInterfaceOverride);;
+			ReplacementData.NodeID = OriginalNode->GetID();
+			
+			// Cache input/output connections by name to try so they can be
+			// hooked back up after swapping to the new class version.
+			IterateInputs([Connections = &ReplacementData.InputConnections](FInputHandle InputHandle)
+			{
+				bool bLiteralSet = false;
+				FMetasoundFrontendLiteral DefaultLiteral;
+				if (const FMetasoundFrontendLiteral* Literal = InputHandle->GetLiteral())
+				{
+					DefaultLiteral = *Literal;
+					bLiteralSet = true;
+				}
+
+				const FVertexNameAndType ConnectionKey(InputHandle->GetName(), InputHandle->GetDataType());
+				Connections->Add(ConnectionKey, FInputConnectionInfo
+				{
+					InputHandle->GetConnectedOutput(),
+					InputHandle->GetName(),
+					InputHandle->GetDataType(),
+					MoveTemp(DefaultLiteral),
+					bLiteralSet
+				});
+			});
+
+
+			IterateOutputs([Connections = &ReplacementData.OutputConnections](FOutputHandle OutputHandle)
+			{
+				const FVertexNameAndType ConnectionKey(OutputHandle->GetName(), OutputHandle->GetDataType());
+				Connections->Add(ConnectionKey, FOutputConnectionInfo
+				{
+					OutputHandle->GetConnectedInputs(),
+					OutputHandle->GetName(),
+					OutputHandle->GetDataType()
+				});
+			});
+
+			// nrvo.
+			return ReplacementData;
+		}
+
+		void FBaseNodeController::ApplyNodeInstanceReplacementData(const FMetasoundFrontendClass& InReplacementClass, INodeController& InReplacementNode, FNodeInstanceReplacementData&& InInstanceData, TArray<FVertexNameAndType>* OutDisconnectedInputs, TArray<FVertexNameAndType>* OutDisconnectedOutputs)
+		{
+#if WITH_EDITOR
+			InReplacementNode.SetNodeStyle(InInstanceData.Style);
+#endif // WITH_EDITOR
+
+			// The logic may appear a little backwards here because adding the node already instantiated the replacement
+			// node configuration instances. The purpose is to revert the replacement if it should not have happened in 
+			// the first place.
+			if (!ShouldReplaceExistingNodeConfig(InReplacementNode.GetNodeConfiguration(), InInstanceData.Configuration))
+			{
+				// We should have kept the original node configuration. Set back to the original
+				InReplacementNode.SetNodeConfiguration(MoveTemp(InInstanceData.Configuration));
+			}
+			
+
+			InReplacementNode.IterateInputs([&InputConnections = InInstanceData.InputConnections](FInputHandle InputHandle)
 			{
 				const FVertexNameAndType ConnectionKey(InputHandle->GetName(), InputHandle->GetDataType());
 				if (FInputConnectionInfo* ConnectionInfo = InputConnections.Find(ConnectionKey))
@@ -872,7 +907,7 @@ namespace Metasound
 			// Track missing input connections
 			if (nullptr != OutDisconnectedInputs)
 			{
-				for (const auto& ConnectionInfoKV : InputConnections)
+				for (const auto& ConnectionInfoKV : InInstanceData.InputConnections)
 				{
 					const FInputConnectionInfo& ConnectionInfo = ConnectionInfoKV.Value;
 					if (ConnectionInfo.ConnectedOutput->IsValid())
@@ -882,7 +917,7 @@ namespace Metasound
 				}
 			}
 
-			ReplacementNode->IterateOutputs([&OutputConnections](FOutputHandle OutputHandle)
+			InReplacementNode.IterateOutputs([&OutputConnections = InInstanceData.OutputConnections](FOutputHandle OutputHandle)
 			{
 				const FVertexNameAndType ConnectionKey(OutputHandle->GetName(), OutputHandle->GetDataType());
 				if (FOutputConnectionInfo* ConnectionInfo = OutputConnections.Find(ConnectionKey))
@@ -909,7 +944,7 @@ namespace Metasound
 			// Track missing output connections
 			if (nullptr != OutDisconnectedOutputs)
 			{
-				for (const auto& ConnectionInfoKV : OutputConnections)
+				for (const auto& ConnectionInfoKV : InInstanceData.OutputConnections)
 				{
 					const FOutputConnectionInfo& ConnectionInfo = ConnectionInfoKV.Value;
 					const bool bAnyConnectedInputs = Algo::AnyOf(ConnectionInfo.ConnectedInputs, [](const FInputHandle& Input) { return Input->IsValid(); });
@@ -919,11 +954,218 @@ namespace Metasound
 					}
 				}
 			}
-
-			return ReplacementNode;
 		}
 
-		bool FBaseNodeController::DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion) const
+		void FBaseNodeController::SetNodeConfiguration(TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfig)
+		{
+			if (FMetasoundFrontendNode* Node = NodePtr.Get())
+			{
+				// If neither the existing, nor new configs are valid, then there should not be any class interface override
+				const bool bUpdateClassInterfaceOverride = Node->Configuration.IsValid() || InConfig.IsValid();
+
+				Node->Configuration = MoveTemp(InConfig);
+
+				if (bUpdateClassInterfaceOverride)
+				{
+					if (const FMetaSoundFrontendNodeConfiguration* NodeConfig = Node->Configuration.GetPtr())
+					{
+						if (const FMetasoundFrontendClass* Class = ClassPtr.Get(); ensure(Class))
+						{
+							// Update the class interface override if we have a node configration
+							SetClassInterfaceOverride(NodeConfig->OverrideDefaultInterface(*Class));
+						}
+					}
+					else
+					{
+						// Clear out the class interface override if there is no node configuration
+						SetClassInterfaceOverride(TInstancedStruct<FMetasoundFrontendClassInterface>());
+					}
+				}
+				else
+				{
+					// Class interface override should be invalid if there isn't 
+					// a node config on the node
+					check(!Node->ClassInterfaceOverride.IsValid());
+				}
+			}
+		}
+
+		TConstStructView<FMetaSoundFrontendNodeConfiguration> FBaseNodeController::GetNodeConfiguration() const
+		{
+			TConstStructView<FMetaSoundFrontendNodeConfiguration> ConfigOnNode;
+			if (const FMetasoundFrontendNode* Node = NodePtr.Get())
+			{
+				ConfigOnNode = Node->Configuration;
+			}
+			return ConfigOnNode;
+		}
+
+		void FBaseNodeController::SetClassInterfaceOverride(TInstancedStruct<FMetasoundFrontendClassInterface> InClassInterfaceOverride)
+		{
+			if (FMetasoundFrontendNode* Node = NodePtr.Get())
+			{
+				// If we are adding, removing or replacing the interface, then we need to
+				// update the node interface.  If the override never existed, we can
+				// skip the process of updating the node's interface. 
+				const bool bUpdateNodeInterface = Node->ClassInterfaceOverride.IsValid() || InClassInterfaceOverride.IsValid();
+
+				Node->ClassInterfaceOverride = MoveTemp(InClassInterfaceOverride);
+
+				if (bUpdateNodeInterface)
+				{
+					if (const FMetasoundFrontendClass* Class = ClassPtr.Get(); ensure(Class))
+					{
+						auto DisconnectInput = [this](const FMetasoundFrontendVertex& InNodeInput)
+						{
+							this->GetInputWithVertexName(InNodeInput.Name)->Disconnect();
+						};
+
+						auto DisconnectOutput = [this](const FMetasoundFrontendVertex& InNodeInput)
+						{
+							this->GetOutputWithVertexName(InNodeInput.Name)->Disconnect();
+						};
+
+						Node->Interface.Update(Class->GetInterfaceForNode(*Node), DisconnectInput, DisconnectOutput);
+					}
+				}
+			}
+		}
+
+		TConstStructView<FMetasoundFrontendClassInterface> FBaseNodeController::GetClassInterfaceOverride() const
+		{
+			TConstStructView<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
+			if (const FMetasoundFrontendNode* Node = NodePtr.Get())
+			{
+				ClassInterfaceOverride = Node->ClassInterfaceOverride;
+			}
+			return ClassInterfaceOverride;
+		}
+
+		bool FBaseNodeController::FindRegisteredClass(const FMetasoundFrontendClassMetadata& InMetadata, bool bInUseHighestMinorVersion, FMetasoundFrontendClass& OutRegisteredClass) const
+		{
+			bool bFoundInRegistry = false;
+
+			const INodeClassRegistry* Registry = INodeClassRegistry::Get();
+			checkf(nullptr != Registry, TEXT("The metasound node registry should always be available if the metasound plugin is loaded"));
+
+			if (bInUseHighestMinorVersion)
+			{
+				// Find class with same name and major version in the search engine
+				bFoundInRegistry = ISearchEngine::Get().FindClassWithHighestMinorVersion(InMetadata.GetClassName().ToNodeClassName(), InMetadata.GetVersion().Major, OutRegisteredClass);
+			}
+			else
+			{
+				// Find class with same metadata in the node registry.
+				bFoundInRegistry = Registry->FindFrontendClassFromRegistered(FNodeRegistryKey(InMetadata), OutRegisteredClass);
+			}
+
+			return bFoundInRegistry;
+		}
+
+		bool FBaseNodeController::ShouldReplaceExistingNodeConfig(TConstStructView<FMetaSoundFrontendNodeConfiguration> InRegisteredNodeConfig, TConstStructView<FMetaSoundFrontendNodeConfiguration> InExistingConfig) const
+		{
+			// The existing node configuration is not always replaced. Replacing
+			// the node configuration struct loses any modified state on the existing
+			// node config. In the scenario where the node configurations point to
+			// the same derived class type, we do not replace them. 
+			return InRegisteredNodeConfig.GetScriptStruct() != InExistingConfig.GetScriptStruct();
+		}
+
+		void FBaseNodeController::FindNodeConfigurationUpdates(const FMetasoundFrontendClass& InRegisteredClass, FNodeConfigurationUpdateData& OutNodeConfigurationUpdates, bool bInForceRegenerateClassInterfaceOverride) const
+		{
+			const INodeClassRegistry* Registry = INodeClassRegistry::Get();
+			checkf(nullptr != Registry, TEXT("The metasound node registry should always be available if the metasound plugin is loaded"));
+
+			OutNodeConfigurationUpdates.ExistingConfig = GetNodeConfiguration();
+			OutNodeConfigurationUpdates.ExistingClassInterfaceOverride = GetClassInterfaceOverride();
+
+			OutNodeConfigurationUpdates.RegisteredConfig = Registry->CreateFrontendNodeConfiguration(FNodeRegistryKey(InRegisteredClass.Metadata));
+
+			// Determine which node config will be used to create the class interface override;
+			const bool bWillReplaceNodeConfig = ShouldReplaceExistingNodeConfig(OutNodeConfigurationUpdates.RegisteredConfig, OutNodeConfigurationUpdates.ExistingConfig);
+			TConstStructView<FMetaSoundFrontendNodeConfiguration> EffectiveNodeConfig = bWillReplaceNodeConfig ? OutNodeConfigurationUpdates.RegisteredConfig : OutNodeConfigurationUpdates.ExistingConfig;
+
+			// Update the 
+			if (bWillReplaceNodeConfig || bInForceRegenerateClassInterfaceOverride)
+			{
+				// Set this flag to true even if the effective node configuration pointer 
+				// is invalid. If the effective node configuration is null, this captures
+				// the fact that a null node configuration should produce an empty 
+				// ClassInterfaceOverride. 
+				OutNodeConfigurationUpdates.bDidUpdateClassInterfaceOverride = true;
+				if (const FMetaSoundFrontendNodeConfiguration* ConfigPtr = EffectiveNodeConfig.GetPtr())
+				{
+					OutNodeConfigurationUpdates.RegeneratedClassInterfaceOverride = ConfigPtr->OverrideDefaultInterface(InRegisteredClass);
+				}
+			}
+		}
+
+		const FMetasoundFrontendClassInterface& FBaseNodeController::GetApplicableRegistryInterface(const FMetasoundFrontendClass& InRegisteredClass, const FNodeConfigurationUpdateData& InNodeConfigurationUpdates) const
+		{
+			// Check for the latest class interface overrides
+			if (InNodeConfigurationUpdates.bDidUpdateClassInterfaceOverride)
+			{
+				if (const FMetasoundFrontendClassInterface* Interface = InNodeConfigurationUpdates.RegeneratedClassInterfaceOverride.GetPtr())
+				{
+					return *Interface;
+				}
+			}
+			else
+			{
+				// The class interface override wasn't updated. Use the original if it exists. 
+				if (const FMetasoundFrontendClassInterface* Interface = InNodeConfigurationUpdates.ExistingClassInterfaceOverride.GetPtr())
+				{
+					return *Interface;
+				}
+			}
+
+			// If the override is invalid, use the interface on the class.
+			return InRegisteredClass.GetDefaultInterface();
+		}
+
+		void FBaseNodeController::DiffClassInterfaces(const FMetasoundFrontendClassInterface& InOriginalInterface, const FMetasoundFrontendClassInterface& InNewInterface, FClassInterfaceUpdates& OutClassInterfaceUpdates) const
+		{
+			Algo::Transform(InNewInterface.Inputs, OutClassInterfaceUpdates.AddedInputs, [](const FMetasoundFrontendClassInput& Input) { return &Input; });
+			for (const FMetasoundFrontendClassInput& Input : InOriginalInterface.Inputs)
+			{
+				auto IsEquivalent = [&Input](const FMetasoundFrontendClassInput* RegistryInput)
+				{
+					return FMetasoundFrontendClassInput::IsFunctionalEquivalent(Input, *RegistryInput);
+				};
+
+				const int32 Index = OutClassInterfaceUpdates.AddedInputs.FindLastByPredicate(IsEquivalent);
+				if (Index == INDEX_NONE)
+				{
+					OutClassInterfaceUpdates.RemovedInputs.Add(&Input);
+				}
+				else
+				{
+					OutClassInterfaceUpdates.AddedInputs.RemoveAtSwap(Index, EAllowShrinking::No);
+				}
+			}
+
+
+			Algo::Transform(InNewInterface.Outputs, OutClassInterfaceUpdates.AddedOutputs, [](const FMetasoundFrontendClassOutput& Output) { return &Output; });
+			for (const FMetasoundFrontendClassOutput& Output : InOriginalInterface.Outputs)
+			{
+				auto IsFunctionalEquivalent = [&Output](const FMetasoundFrontendClassOutput* Iter)
+				{
+					return FMetasoundFrontendClassVertex::IsFunctionalEquivalent(Output, *Iter);
+				};
+
+				const int32 Index = OutClassInterfaceUpdates.AddedOutputs.FindLastByPredicate(IsFunctionalEquivalent);
+				if (Index == INDEX_NONE)
+				{
+					OutClassInterfaceUpdates.RemovedOutputs.Add(&Output);
+				}
+				else
+				{
+					OutClassInterfaceUpdates.AddedOutputs.RemoveAtSwap(Index, EAllowShrinking::No);
+				}
+			}
+		}
+
+		bool FBaseNodeController::DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion, bool bInForceRegenerateClassInterfaceOverride) const
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(BaseNodeController::DiffAgainstRegistryInterface);
 
@@ -931,72 +1173,48 @@ namespace Metasound
 
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
 			const FMetasoundFrontendClassInterface& NodeClassInterface = GetClassInterface();
-
 			Metasound::FNodeClassName NodeClassName = NodeClassMetadata.GetClassName().ToNodeClassName();
 
-			if (bInUseHighestMinorVersion)
-			{
-				if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(NodeClassName, NodeClassMetadata.GetVersion().Major, OutInterfaceUpdates.RegistryClass))
-				{
-					Algo::Transform(NodeClassInterface.Inputs, OutInterfaceUpdates.RemovedInputs, [&](const FMetasoundFrontendClassInput& Input) { return &Input; });
-					Algo::Transform(NodeClassInterface.Outputs, OutInterfaceUpdates.RemovedOutputs, [&](const FMetasoundFrontendClassOutput& Output) { return &Output; });
-					return false;
-				}
-			}
-			else
-			{
-				// Find class with same metadata in the node registry.
-				FMetasoundFrontendRegistryContainer* Registry = FMetasoundFrontendRegistryContainer::Get();
-				checkf(nullptr != Registry, TEXT("The metasound node registry should always be available if the metasound plugin is loaded"));
-				FMetasoundFrontendClass RegisteredClass;
-				bool bFoundRegisteredClass = Registry->FindFrontendClassFromRegistered(FNodeRegistryKey(GetClassMetadata()), OutInterfaceUpdates.RegistryClass);
+			bool bDidFindClass = FindRegisteredClass(NodeClassMetadata, bInUseHighestMinorVersion, OutInterfaceUpdates.RegistryClass);
 
-				if (!bFoundRegisteredClass)
-				{
-					// If the class was not found, mark all inputs and outputs as removed.
-					UE_LOG(LogMetaSound, Warning, TEXT("Could not find registered version of interface. %s %s is not registered."), *NodeClassMetadata.GetClassName().ToString(), *NodeClassMetadata.GetVersion().ToString());
-					Algo::Transform(NodeClassInterface.Inputs, OutInterfaceUpdates.RemovedInputs, [&](const FMetasoundFrontendClassInput& Input) { return &Input; });
-					Algo::Transform(NodeClassInterface.Outputs, OutInterfaceUpdates.RemovedOutputs, [&](const FMetasoundFrontendClassOutput& Output) { return &Output; });
-					return false;
-				}
+			if (!bDidFindClass)
+			{
+				// The class couldn't be found. Mark all relevant fields as removed. 
+				Algo::Transform(NodeClassInterface.Inputs, OutInterfaceUpdates.RemovedInputs, [&](const FMetasoundFrontendClassInput& Input) { return &Input; });
+				Algo::Transform(NodeClassInterface.Outputs, OutInterfaceUpdates.RemovedOutputs, [&](const FMetasoundFrontendClassOutput& Output) { return &Output; });
+				OutInterfaceUpdates.RemovedConfiguration = GetNodeConfiguration();
+				OutInterfaceUpdates.RemovedClassInterfaceOverride = GetClassInterfaceOverride();
+
+				return false;
 			}
 
-			Algo::Transform(OutInterfaceUpdates.RegistryClass.Interface.Inputs, OutInterfaceUpdates.AddedInputs, [](const FMetasoundFrontendClassInput& Input) { return &Input; });
-			for (const FMetasoundFrontendClassInput& Input : NodeClassInterface.Inputs)
-			{
-				auto IsEquivalent = [&Input](const FMetasoundFrontendClassInput* RegistryInput)
-				{
-					return FMetasoundFrontendClassInput::IsFunctionalEquivalent(Input, *RegistryInput);
-				};
+			// Get updates of the node's configuration
+			FNodeConfigurationUpdateData NodeConfigUpdates;
+			FindNodeConfigurationUpdates(OutInterfaceUpdates.RegistryClass, NodeConfigUpdates, bInForceRegenerateClassInterfaceOverride);
 
-				const int32 Index = OutInterfaceUpdates.AddedInputs.FindLastByPredicate(IsEquivalent);
-				if (Index == INDEX_NONE)
-				{
-					OutInterfaceUpdates.RemovedInputs.Add(&Input);
-				}
-				else
-				{
-					OutInterfaceUpdates.AddedInputs.RemoveAtSwap(Index, EAllowShrinking::No);
-				}
+			// Based upon all the node configuration updates, determine which class interface is the correct up-to-date interface
+			const FMetasoundFrontendClassInterface& ApplicableRegistryInterface = GetApplicableRegistryInterface(OutInterfaceUpdates.RegistryClass, NodeConfigUpdates);
+
+			// Diff the current interface with the most recent interface
+			DiffClassInterfaces(NodeClassInterface, ApplicableRegistryInterface, OutInterfaceUpdates);
+			const bool bFoundDifferenceInInterface = OutInterfaceUpdates.ContainsRemovedMembers() || OutInterfaceUpdates.ContainsAddedMembers();
+
+			// Add node config and class interface override info if necessary. 
+			if (ShouldReplaceExistingNodeConfig(NodeConfigUpdates.RegisteredConfig, NodeConfigUpdates.ExistingConfig))
+			{
+				OutInterfaceUpdates.AddedConfiguration = MoveTemp(NodeConfigUpdates.RegisteredConfig);
+				OutInterfaceUpdates.RemovedConfiguration = NodeConfigUpdates.ExistingConfig;
 			}
 
-
-			Algo::Transform(OutInterfaceUpdates.RegistryClass.Interface.Outputs, OutInterfaceUpdates.AddedOutputs, [](const FMetasoundFrontendClassOutput& Output) { return &Output; });
-			for (const FMetasoundFrontendClassOutput& Output : NodeClassInterface.Outputs)
+			if (NodeConfigUpdates.bDidUpdateClassInterfaceOverride)
 			{
-				auto IsFunctionalEquivalent = [&Output](const FMetasoundFrontendClassOutput* Iter)
+				// The class interface override is updated if there was any difference found
+				// in the interface, or the override was added/removed. 
+				const bool bReplaceClassInterfaceOverride = bFoundDifferenceInInterface || (NodeConfigUpdates.ExistingClassInterfaceOverride.IsValid() != NodeConfigUpdates.RegeneratedClassInterfaceOverride.IsValid());
+				if (bReplaceClassInterfaceOverride)
 				{
-					return FMetasoundFrontendClassVertex::IsFunctionalEquivalent(Output, *Iter);
-				};
-
-				const int32 Index = OutInterfaceUpdates.AddedOutputs.FindLastByPredicate(IsFunctionalEquivalent);
-				if (Index == INDEX_NONE)
-				{
-					OutInterfaceUpdates.RemovedOutputs.Add(&Output);
-				}
-				else
-				{
-					OutInterfaceUpdates.AddedOutputs.RemoveAtSwap(Index, EAllowShrinking::No);
+					OutInterfaceUpdates.AddedClassInterfaceOverride = MoveTemp(NodeConfigUpdates.RegeneratedClassInterfaceOverride);
+					OutInterfaceUpdates.RemovedClassInterfaceOverride = NodeConfigUpdates.ExistingClassInterfaceOverride;
 				}
 			}
 
@@ -1010,7 +1228,8 @@ namespace Metasound
 			OutInterfaceUpdates = { };
 
 			const FMetasoundFrontendClassMetadata& NodeClassMetadata = GetClassMetadata();
-			if (!IMetaSoundAssetManager::GetChecked().CanAutoUpdate(NodeClassMetadata.GetClassName()))
+			const IMetaSoundAssetManager& AssetManager = IMetaSoundAssetManager::GetChecked();
+			if (AssetManager.IsAssetClass(NodeClassMetadata) && (!AssetManager.CanAutoUpdate(NodeClassMetadata.GetClassName())))
 			{
 				return false;
 			}
@@ -1035,14 +1254,14 @@ namespace Metasound
 				// define changes in native vs asset class definitions. Need to
 				// hash a changeID from natively defined node classes in order to
 				// merge branches.
-				const IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get();
-				const bool bIsAssetClass = AssetManager && AssetManager->IsAssetClass(RegistryClass.Metadata);
+				
+				const bool bIsAssetClass = AssetManager.IsAssetClass(RegistryClass.Metadata);
 				if (bIsAssetClass)
 				{
 					if (RegistryClass.Metadata.GetChangeID() == NodeClassMetadata.GetChangeID())
 					{
 						const FGuid& NodeClassInterfaceChangeID = GetClassInterface().GetChangeID();
-						if (RegistryClass.Interface.GetChangeID() == NodeClassInterfaceChangeID)
+						if (RegistryClass.GetDefaultInterface().GetChangeID() == NodeClassInterfaceChangeID)
 						{
 							return false;
 						}
@@ -1056,14 +1275,19 @@ namespace Metasound
 					}
 				}
 
-				DiffAgainstRegistryInterface(OutInterfaceUpdates, true /* bUseHighestMinorVersion */);
+				constexpr bool bUseHighestMinorVersion = true;
+				constexpr bool bForceRegenerateClassInterfaceOverride = true;
+				DiffAgainstRegistryInterface(OutInterfaceUpdates, bUseHighestMinorVersion, bForceRegenerateClassInterfaceOverride);
+
 				return OutInterfaceUpdates.ContainsChanges();
 			}
 
 			// 3. Document's class version is out-of-date, so dif and always return true that can auto-update
 			// (Unlike the case where the version is equal, the version must be updated even if the interface
 			// contains no changes).
-			DiffAgainstRegistryInterface(OutInterfaceUpdates, true /* bUseHighestMinorVersion */);
+			constexpr bool bUseHighestMinorVersion = true;
+			constexpr bool bForceRegenerateClassInterfaceOverride = true;
+			DiffAgainstRegistryInterface(OutInterfaceUpdates, bUseHighestMinorVersion, bForceRegenerateClassInterfaceOverride);
 			return true;
 		}
 

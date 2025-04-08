@@ -445,7 +445,7 @@ void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 
 		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
 		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassInput& NewInput = GraphClass.Interface.Inputs[InputIndex];
+		const FMetasoundFrontendClassInput& NewInput = GraphClass.GetDefaultInterface().Inputs[InputIndex];
 
 		constexpr bool bCreateUObjectProxies = true;
 		UMetaSoundSource& Source = GetMetaSoundSource();
@@ -483,6 +483,13 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 		const FMetasoundFrontendNode& AddedNode = GetConstTargetPageGraphChecked().Nodes[NodeIndex];
 		const FMetasoundFrontendClass* NodeClass = Builder.FindDependency(AddedNode.ClassID);
 		checkf(NodeClass, TEXT("Node successfully added to graph but document is missing associated dependency"));
+
+		// The logic for creating the FVertexInterface already lives in the FMetasoundFrontendGraphBuilder. 
+		// That logic should be exposed in an API that can be called here. In order
+		// to account for class overrides from node configurations, the vertex interface
+		// will need to be built from the `FMetasoundFrontendClass` & `FMetasoundFrontendNode`
+		// instead of being retrieved from the registry. 
+		// JIRA UE-235230
 
 		const FNodeRegistryKey& ClassKey = FNodeRegistryKey(NodeClass->Metadata);
 		FMetasoundFrontendRegistryContainer& NodeRegistry = *FMetasoundFrontendRegistryContainer::Get();
@@ -528,7 +535,8 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 				else
 				{
 					// As a last resort, get default literal on node class 
-					DefaultLiteral = &(NodeClass->Interface.Inputs.Last().FindConstDefaultChecked(Frontend::DefaultPageID));
+					// JIRA UE-235230 - This should use the applicable class interface instead of the default class interface
+					DefaultLiteral = &(NodeClass->GetDefaultInterface().Inputs.Last().FindConstDefaultChecked(Frontend::DefaultPageID));
 				}
 
 				TSharedPtr<const FNodeClassMetadata> InputClassMetadata = DataTypeRegistry.GetInputClassMetadata(DataTypeName);
@@ -631,7 +639,7 @@ void UMetaSoundSourceBuilder::OnOutputAdded(int32 OutputIndex) const
 
 		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
 		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassOutput& NewOutput = GraphClass.Interface.Outputs[OutputIndex];
+		const FMetasoundFrontendClassOutput& NewOutput = GraphClass.GetDefaultInterface().Outputs[OutputIndex];
 
 		Transactor.AddOutputDataSource(NewOutput.NodeID, NewOutput.Name);
 		return true;
@@ -705,7 +713,7 @@ void UMetaSoundSourceBuilder::OnRemovingInput(int32 InputIndex)
 
 		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
 		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassInput& InputBeingRemoved = GraphClass.Interface.Inputs[InputIndex];
+		const FMetasoundFrontendClassInput& InputBeingRemoved = GraphClass.GetDefaultInterface().Inputs[InputIndex];
 
 		UMetaSoundSource& Source = GetMetaSoundSource();
 		Source.RuntimeInputData.InputMap.Remove(InputBeingRemoved.Name);
@@ -787,7 +795,7 @@ void UMetaSoundSourceBuilder::OnRemovingOutput(int32 OutputIndex) const
 
 		const FMetasoundFrontendDocument& Doc = Builder.GetConstDocumentChecked();
 		const FMetasoundFrontendGraphClass& GraphClass = Doc.RootGraph;
-		const FMetasoundFrontendClassOutput& OutputBeingRemoved = GraphClass.Interface.Outputs[OutputIndex];
+		const FMetasoundFrontendClassOutput& OutputBeingRemoved = GraphClass.GetDefaultInterface().Outputs[OutputIndex];
 
 		Transactor.RemoveOutputDataSource(OutputBeingRemoved.Name);
 		return true;

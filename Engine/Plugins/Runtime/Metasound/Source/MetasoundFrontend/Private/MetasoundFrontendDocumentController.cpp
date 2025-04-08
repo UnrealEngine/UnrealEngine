@@ -460,8 +460,8 @@ namespace Metasound
 					else
 					{
 						// if IDs and version numbers are equal, sort by number of inputs & outputs descending
-						const int32 NumLHSVertices = InLHS.Interface.Inputs.Num() + InLHS.Interface.Outputs.Num();
-						const int32 NumRHSVertices = InRHS.Interface.Inputs.Num() + InRHS.Interface.Outputs.Num();
+						const int32 NumLHSVertices = InLHS.GetDefaultInterface().Inputs.Num() + InLHS.GetDefaultInterface().Outputs.Num();
+						const int32 NumRHSVertices = InRHS.GetDefaultInterface().Inputs.Num() + InRHS.GetDefaultInterface().Outputs.Num();
 
 						return NumLHSVertices > NumRHSVertices;
 					}

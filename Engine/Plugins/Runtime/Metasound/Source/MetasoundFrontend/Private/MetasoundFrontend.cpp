@@ -36,7 +36,7 @@ namespace Metasound
 			FMetasoundFrontendClass ClassDescription;
 
 			ClassDescription.Metadata = FMetasoundFrontendClassMetadata::GenerateClassMetadata(InNodeMetadata, ClassType);
-			ClassDescription.Interface = FMetasoundFrontendClassInterface::GenerateClassInterface(InNodeMetadata.DefaultInterface);
+			ClassDescription.SetDefaultInterface(FMetasoundFrontendClassInterface::GenerateClassInterface(InNodeMetadata.DefaultInterface));
 #if WITH_EDITORONLY_DATA
 			ClassDescription.Style = FMetasoundFrontendClassStyle::GenerateClassStyle(InNodeMetadata.DisplayStyle);
 #endif // WITH_EDITORONLY_DATA
@@ -100,12 +100,12 @@ namespace Metasound
 #endif
 		}
 
-		FVertexInterface CreateVertexInterfaceFromClassInternal(const FMetasoundFrontendClass& InNodeClass, const bool bCreateProxies, const FProxyDataCache* InProxyDataCache = nullptr)
+		FVertexInterface CreateDefaultVertexInterfaceFromClassInternal(const FMetasoundFrontendClass& InNodeClass, const bool bCreateProxies, const FProxyDataCache* InProxyDataCache = nullptr)
 		{
 			FVertexInterface Interface;
 
 			FInputVertexInterface& Inputs = Interface.GetInputInterface();
-			for (const FMetasoundFrontendClassInput& ClassInput : InNodeClass.Interface.Inputs)
+			for (const FMetasoundFrontendClassInput& ClassInput : InNodeClass.GetDefaultInterface().Inputs)
 			{
 				const FMetasoundFrontendLiteral* DefaultLiteral = ClassInput.FindConstDefault(DefaultPageID);
 				if (DefaultLiteral)
@@ -149,7 +149,7 @@ namespace Metasound
 			}
 
 			FOutputVertexInterface& Outputs = Interface.GetOutputInterface();
-			for (const FMetasoundFrontendClassOutput& ClassOutput : InNodeClass.Interface.Outputs)
+			for (const FMetasoundFrontendClassOutput& ClassOutput : InNodeClass.GetDefaultInterface().Outputs)
 			{
 				Outputs.Add(
 					FOutputDataVertex
@@ -162,7 +162,7 @@ namespace Metasound
 			}
 
 			FEnvironmentVertexInterface& Environments = Interface.GetEnvironmentInterface();
-			for (const FMetasoundFrontendClassEnvironmentVariable& ClassEnvironment : InNodeClass.Interface.Environment)
+			for (const FMetasoundFrontendClassEnvironmentVariable& ClassEnvironment : InNodeClass.GetDefaultInterface().Environment)
 			{
 				Environments.Add(FEnvironmentVertex{ ClassEnvironment.Name, FText::GetEmpty() });
 			}
@@ -170,15 +170,15 @@ namespace Metasound
 			return Interface;
 		}
 
-		FVertexInterface CreateVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass, const Metasound::Frontend::FProxyDataCache* InProxyDataCache)
+		FVertexInterface CreateDefaultVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass, const Metasound::Frontend::FProxyDataCache* InProxyDataCache)
 		{
 			checkf(InProxyDataCache || IsInGameThread(), TEXT("Vertex interface creation without proxy data cache must occur on game thread to safely create UObject proxies. Populate the proxy data cache on the game thread before calling this or use CreateVertexInterfaceFromClassNoProxy."))
-				return CreateVertexInterfaceFromClassInternal(InNodeClass, /*bCreateProxies=*/true, InProxyDataCache);
+				return CreateDefaultVertexInterfaceFromClassInternal(InNodeClass, /*bCreateProxies=*/true, InProxyDataCache);
 		}
 
-		FVertexInterface CreateVertexInterfaceFromClassNoProxy(const FMetasoundFrontendClass& InNodeClass)
+		FVertexInterface CreateDefaultVertexInterfaceFromClassNoProxy(const FMetasoundFrontendClass& InNodeClass)
 		{
-			return CreateVertexInterfaceFromClassInternal(InNodeClass, /*bCreateProxies=*/false);
+			return CreateDefaultVertexInterfaceFromClassInternal(InNodeClass, /*bCreateProxies=*/false);
 		}
 	}
 }

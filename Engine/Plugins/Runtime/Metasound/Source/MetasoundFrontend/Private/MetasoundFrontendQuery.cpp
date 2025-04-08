@@ -77,7 +77,7 @@ FMetaSoundClassInterfaceInfo::FMetaSoundClassInterfaceInfo(const IMetaSoundDocum
 				};
 			};
 
-			const FMetasoundFrontendClassInterface& ClassInterface = Document.RootGraph.Interface;
+			const FMetasoundFrontendClassInterface& ClassInterface = Document.RootGraph.GetDefaultInterface();
 			Algo::Transform(ClassInterface.Inputs, Inputs, CopyVertexInfo);
 			Algo::Transform(ClassInterface.Outputs, Outputs, CopyVertexInfo);
 		}

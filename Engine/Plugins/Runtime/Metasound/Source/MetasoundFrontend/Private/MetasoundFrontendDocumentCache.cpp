@@ -340,13 +340,13 @@ namespace Metasound::Frontend
 		: Parent(ParentCache)
 	{
 		const FMetasoundFrontendGraphClass& GraphClass = Parent->GetDocument().RootGraph;
-		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.Interface.Inputs;
+		const TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass.GetDefaultInterface().Inputs;
 		for (int32 Index = 0; Index < Inputs.Num(); ++Index)
 		{
 			InputNameToIndex.Add(Inputs[Index].Name, Index);
 		};
 
-		const TArray<FMetasoundFrontendClassOutput>& Outputs = GraphClass.Interface.Outputs;
+		const TArray<FMetasoundFrontendClassOutput>& Outputs = GraphClass.GetDefaultInterface().Outputs;
 		for (int32 Index = 0; Index < Outputs.Num(); ++Index)
 		{
 			OutputNameToIndex.Add(Outputs[Index].Name, Index);
@@ -368,7 +368,7 @@ namespace Metasound::Frontend
 		if (const int32* Index = InputNameToIndex.Find(InputName))
 		{
 			const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-			return &Doc.RootGraph.Interface.Inputs[*Index];
+			return &Doc.RootGraph.GetDefaultInterface().Inputs[*Index];
 		}
 
 		return nullptr;
@@ -384,7 +384,7 @@ namespace Metasound::Frontend
 		if (const int32* Index = OutputNameToIndex.Find(OutputName))
 		{
 			const FMetasoundFrontendDocument& Doc = Parent->GetDocument();
-			return &Doc.RootGraph.Interface.Outputs[*Index];
+			return &Doc.RootGraph.GetDefaultInterface().Outputs[*Index];
 		}
 
 		return nullptr;
@@ -421,7 +421,7 @@ namespace Metasound::Frontend
 	{
 		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
 		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassInput& Input = GraphClass.Interface.Inputs[NewIndex];
+		const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[NewIndex];
 		InputNameToIndex.Add(Input.Name, NewIndex);
 
 		++TransactionCount;
@@ -453,7 +453,7 @@ namespace Metasound::Frontend
 	{
 		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
 		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassOutput& Output = GraphClass.Interface.Outputs[NewIndex];
+		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[NewIndex];
 		OutputNameToIndex.Add(Output.Name, NewIndex);
 
 		++TransactionCount;
@@ -480,7 +480,7 @@ namespace Metasound::Frontend
 	{
 		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
 		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassInput& Input = GraphClass.Interface.Inputs[IndexBeingRemoved];
+		const FMetasoundFrontendClassInput& Input = GraphClass.GetDefaultInterface().Inputs[IndexBeingRemoved];
 		InputNameToIndex.Remove(Input.Name);
 
 		++TransactionCount;
@@ -490,7 +490,7 @@ namespace Metasound::Frontend
 	{
 		const FMetasoundFrontendDocument& Document = Parent->GetDocument();
 		const FMetasoundFrontendGraphClass& GraphClass = Document.RootGraph;
-		const FMetasoundFrontendClassOutput& Output = GraphClass.Interface.Outputs[IndexBeingRemoved];
+		const FMetasoundFrontendClassOutput& Output = GraphClass.GetDefaultInterface().Outputs[IndexBeingRemoved];
 		OutputNameToIndex.Remove(Output.Name);
 
 		++TransactionCount;

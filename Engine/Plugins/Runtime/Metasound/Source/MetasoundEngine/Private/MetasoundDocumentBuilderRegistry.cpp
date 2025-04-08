@@ -175,7 +175,7 @@ namespace Metasound::Engine
 		}
 
 		{ // Strip default input values
-			for (const FMetasoundFrontendClassInput& GraphInput : Document.RootGraph.Interface.Inputs)
+			for (const FMetasoundFrontendClassInput& GraphInput : Document.RootGraph.GetDefaultInterface().Inputs)
 			{
 				ResolvePageIDs.Reset();
 				auto AddPageID = [&ResolvePageIDs](const FGuid& PageID, const FMetasoundFrontendLiteral&) { ResolvePageIDs.Add(PageID); };

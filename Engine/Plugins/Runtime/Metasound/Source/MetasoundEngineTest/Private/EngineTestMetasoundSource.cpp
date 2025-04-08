@@ -959,8 +959,8 @@ bool FAudioMetaSoundFindAssetClassInfo::RunTest(const FString& Parameters)
 				AddErrorIfFalse(ClassInterfaceInfo.DefinedInterfaces.Num() == 0, TEXT("Cool! We support declared interfaces now! Update the test!"));
 
 				AddErrorIfFalse(ClassInterfaceInfo.InheritedInterfaces.Num() == Doc.Interfaces.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of interfaces as expected"));
-				AddErrorIfFalse(ClassInterfaceInfo.Inputs.Num() == GraphClass.Interface.Inputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of inputs expected"));
-				AddErrorIfFalse(ClassInterfaceInfo.Outputs.Num() == GraphClass.Interface.Outputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of outputs expected"));
+				AddErrorIfFalse(ClassInterfaceInfo.Inputs.Num() == GraphClass.GetDefaultInterface().Inputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of inputs expected"));
+				AddErrorIfFalse(ClassInterfaceInfo.Outputs.Num() == GraphClass.GetDefaultInterface().Outputs.Num(), TEXT("MetaSound asset query tags did not return that asset implements number of outputs expected"));
 			}
 		}
 	}

@@ -194,15 +194,12 @@ namespace Metasound
 		{
 			using namespace FrontendSubgraphNodeControllerPrivate;
 
-			// TODO: will need to update this logic to handle external classes and 
-			// dynamic interfaces. These updates will get piped down to the INodeClass
-			// interface.
 			if (FMetasoundFrontendNode* Node = NodePtr.Get())
 			{
-				if (const FMetasoundFrontendClass* NodeClass = ClassPtr.Get())
+				if (const FMetasoundFrontendClassInterface* ClassInterface = GetClassInterfaceForNode())
 				{
-					ConformNodeVertexArrayToClassVertexArray(Node->Interface.Inputs, NodeClass->Interface.Inputs);
-					ConformNodeVertexArrayToClassVertexArray(Node->Interface.Outputs, NodeClass->Interface.Outputs);
+					ConformNodeVertexArrayToClassVertexArray(Node->Interface.Inputs, ClassInterface->Inputs);
+					ConformNodeVertexArrayToClassVertexArray(Node->Interface.Outputs, ClassInterface->Outputs);
 					// TODO: Conform environment variables by aggregating all dependent environment variables.
 				}
 			}

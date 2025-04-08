@@ -2595,7 +2595,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				TSet<FGuid> EdMemberIDs;
 				Algo::TransformIf(OutGraph.Inputs, EdMemberIDs, IsValidMember, GetMemberID);
-				for (const FMetasoundFrontendClassInput& FrontendInput : RootGraph.Interface.Inputs)
+				for (const FMetasoundFrontendClassInput& FrontendInput : RootGraph.GetDefaultInterface().Inputs)
 				{
 					if (EdMemberIDs.Remove(FrontendInput.NodeID) == 0)
 					{
@@ -2626,7 +2626,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				TSet<FGuid> EdMemberIDs;
 				Algo::TransformIf(OutGraph.Outputs, EdMemberIDs, IsValidMember, GetMemberID);
-				for (const FMetasoundFrontendClassOutput& FrontendOutput : RootGraph.Interface.Outputs)
+				for (const FMetasoundFrontendClassOutput& FrontendOutput : RootGraph.GetDefaultInterface().Outputs)
 				{
 					if (EdMemberIDs.Remove(FrontendOutput.NodeID) == 0)
 					{

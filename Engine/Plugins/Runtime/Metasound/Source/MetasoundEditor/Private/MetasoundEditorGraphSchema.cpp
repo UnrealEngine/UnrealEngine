@@ -582,7 +582,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual bool CanConnectInputOfTypeAndAccess(FName InputTypeName, EMetasoundFrontendVertexAccessType InputAccessType) const override
 			{
-				const bool bCanConnect = Algo::AnyOf(Class.Interface.Outputs, [&InputTypeName, &InputAccessType](const FMetasoundFrontendClassOutput& Output)
+				const bool bCanConnect = Algo::AnyOf(Class.GetDefaultInterface().Outputs, [&InputTypeName, &InputAccessType](const FMetasoundFrontendClassOutput& Output)
 				{
 					return InputTypeName == Output.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(Output.AccessType, InputAccessType);
 				});
@@ -591,7 +591,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			virtual bool CanConnectOutputOfTypeAndAccess(FName OutputTypeName, EMetasoundFrontendVertexAccessType OutputAccessType) const override
 			{
-				const bool bCanConnect = Algo::AnyOf(Class.Interface.Inputs, [&OutputTypeName, &OutputAccessType](const FMetasoundFrontendClassInput& Input)
+				const bool bCanConnect = Algo::AnyOf(Class.GetDefaultInterface().Inputs, [&OutputTypeName, &OutputAccessType](const FMetasoundFrontendClassInput& Input)
 				{
 					return OutputTypeName == Input.TypeName && FMetasoundFrontendClassVertex::CanConnectVertexAccessTypes(OutputAccessType, Input.AccessType);
 				});
@@ -2201,15 +2201,16 @@ FText UMetasoundEditorGraphSchema::GetPinDisplayName(const UEdGraphPin* Pin) con
 			auto PinMatchesClassVertex = [&Pin](const FMetasoundFrontendClassVertex& OtherVertex) { return OtherVertex.Name == Pin->GetFName(); };
 			const FMetasoundFrontendVertex* Vertex = nullptr;
 			const FMetasoundFrontendClassVertex* ClassVertex = nullptr;
+			const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(*Node);
 			if (Pin->Direction == EGPD_Input)
 			{
 				Vertex = Builder.FindNodeInput(EdNode->GetNodeID(), Pin->GetFName());
-				ClassVertex = Class->Interface.Inputs.FindByPredicate(PinMatchesClassVertex);
+				ClassVertex = ClassInterface.Inputs.FindByPredicate(PinMatchesClassVertex);
 			}
 			else
 			{
 				Vertex = Builder.FindNodeOutput(EdNode->GetNodeID(), Pin->GetFName());
-				ClassVertex = Class->Interface.Outputs.FindByPredicate(PinMatchesClassVertex);
+				ClassVertex = ClassInterface.Outputs.FindByPredicate(PinMatchesClassVertex);
 			}
 
 			if (Vertex && ClassVertex)

@@ -140,12 +140,17 @@ namespace Metasound
 
 		bool IsSubsetOfClass(const FMetasoundFrontendInterface& InSubsetInterface, const FMetasoundFrontendClass& InSupersetClass)
 		{
+			return IsSubsetOfClassInterface(InSubsetInterface, InSupersetClass.GetDefaultInterface());
+		}
+
+		bool IsSubsetOfClassInterface(const FMetasoundFrontendInterface& InSubsetInterface, const FMetasoundFrontendClassInterface& InSupersetClassInterface)
+		{
 			// TODO: Environment variables are ignored as they are poorly supported and classes describe which environment variables are required,
 			// not which are supported 
 			using namespace InterfacePrivate;
 
-			const bool bIsInputSetIncluded = IsSetIncluded(InSubsetInterface.Inputs, InSupersetClass.Interface.Inputs, &IsLessThanVertex);
-			const bool bIsOutputSetIncluded = IsSetIncluded(InSubsetInterface.Outputs, InSupersetClass.Interface.Outputs, &IsLessThanVertex);
+			const bool bIsInputSetIncluded = IsSetIncluded(InSubsetInterface.Inputs, InSupersetClassInterface.Inputs, &IsLessThanVertex);
+			const bool bIsOutputSetIncluded = IsSetIncluded(InSubsetInterface.Outputs, InSupersetClassInterface.Outputs, &IsLessThanVertex);
 
 			return bIsInputSetIncluded && bIsOutputSetIncluded;
 		}
@@ -186,10 +191,15 @@ namespace Metasound
 
 		int32 InputOutputDifferenceCount(const FMetasoundFrontendClass& InClass, const FMetasoundFrontendInterface& InInterface)
 		{
+			return InputOutputDifferenceCount(InClass.GetDefaultInterface(), InInterface);
+		}
+
+		int32 InputOutputDifferenceCount(const FMetasoundFrontendClassInterface& InClassInterface, const FMetasoundFrontendInterface& InInterface)
+		{
 			using namespace InterfacePrivate;
 
-			int32 DiffCount = SetDifferenceCount(InClass.Interface.Inputs, InInterface.Inputs, &IsLessThanVertex);
-			DiffCount += SetDifferenceCount(InClass.Interface.Outputs, InInterface.Outputs, &IsLessThanVertex);
+			int32 DiffCount = SetDifferenceCount(InClassInterface.Inputs, InInterface.Inputs, &IsLessThanVertex);
+			DiffCount += SetDifferenceCount(InClassInterface.Outputs, InInterface.Outputs, &IsLessThanVertex);
 
 			return DiffCount;
 		}
@@ -210,7 +220,9 @@ namespace Metasound
 			{
 				using namespace InterfacePrivate;
 
-				for (const FMetasoundFrontendClassEnvironmentVariable& EnvVar : InClass.Interface.Environment)
+				// Environment variables are maintained on the default interface. Changing the environment variables in a
+				// class interface override is not supported. 
+				for (const FMetasoundFrontendClassEnvironmentVariable& EnvVar : InClass.GetDefaultInterface().Environment)
 				{
 					if (EnvVar.bIsRequired)
 					{
@@ -255,7 +267,7 @@ namespace Metasound
 			// Return the interface with the least amount of differences.
 			auto DifferencesFromRootGraph = [&](const FMetasoundFrontendInterface* CandidateInterface) -> int32
 			{ 
-				return InputOutputDifferenceCount(InRootGraph, *CandidateInterface);
+				return InputOutputDifferenceCount(InRootGraph.GetDefaultInterface(), *CandidateInterface);
 			};
 
 			Algo::SortBy(CandidateInterfaces, DifferencesFromRootGraph);

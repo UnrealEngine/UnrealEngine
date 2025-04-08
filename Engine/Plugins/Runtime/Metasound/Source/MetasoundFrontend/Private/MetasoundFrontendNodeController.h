@@ -60,7 +60,10 @@ namespace Metasound
 			virtual void SetNodeStyle(const FMetasoundFrontendNodeStyle& InStyle) override;
 #endif // WITH_EDITORONLY_DATA
 
-			virtual bool DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion) const override;
+	   		virtual void SetNodeConfiguration(TInstancedStruct<FMetaSoundFrontendNodeConfiguration> InConfig) override;
+	   		virtual TConstStructView<FMetaSoundFrontendNodeConfiguration> GetNodeConfiguration() const override;
+
+			virtual bool DiffAgainstRegistryInterface(FClassInterfaceUpdates& OutInterfaceUpdates, bool bInUseHighestMinorVersion, bool bInForceRegenerateClassInterfaceOverride) const override;
 
 			virtual bool CanAutoUpdate(FClassInterfaceUpdates& OutInterfaceUpdates) const override;
 			virtual FNodeHandle ReplaceWithVersion(const FMetasoundFrontendVersionNumber& InNewVersion, TArray<FVertexNameAndType>* OutDisconnectedInputs, TArray<FVertexNameAndType>* OutDisconnectedOutputs) override;
@@ -155,8 +158,11 @@ namespace Metasound
 
 		protected:
 
+			const FMetasoundFrontendClassInterface* GetClassInterfaceForNode() const;
+
 			virtual FDocumentAccess ShareAccess() override;
 			virtual FConstDocumentAccess ShareAccess() const override;
+
 
 			FNodeAccessPtr NodePtr;
 			FConstClassAccessPtr ClassPtr;
@@ -187,6 +193,62 @@ namespace Metasound
 
 			virtual FInputHandle CreateInputController(FGuid InVertexID, FConstVertexAccessPtr InNodeVertexPtr, FConstClassInputAccessPtr InClassInputPtr, FNodeHandle InOwningNode) const = 0;
 			virtual FOutputHandle CreateOutputController(FGuid InVertexID, FConstVertexAccessPtr InNodeVertexPtr, FConstClassOutputAccessPtr InClassOutputPtr, FNodeHandle InOwningNode) const = 0;
+
+		private:
+	   		void SetClassInterfaceOverride(TInstancedStruct<FMetasoundFrontendClassInterface> InClassInterfaceOverride);
+	   		TConstStructView<FMetasoundFrontendClassInterface> GetClassInterfaceOverride() const;
+
+			struct FNodeConfigurationUpdateData
+			{
+				TConstStructView<FMetaSoundFrontendNodeConfiguration> ExistingConfig;
+				TConstStructView<FMetasoundFrontendClassInterface> ExistingClassInterfaceOverride;
+				TInstancedStruct<FMetaSoundFrontendNodeConfiguration> RegisteredConfig;
+				TInstancedStruct<FMetasoundFrontendClassInterface> RegeneratedClassInterfaceOverride;
+				bool bDidUpdateClassInterfaceOverride = false;
+			};
+
+
+			bool FindRegisteredClass(const FMetasoundFrontendClassMetadata& InMetadata, bool bInUseHighestMinorVersion, FMetasoundFrontendClass& OutInterface) const;
+
+			bool ShouldReplaceExistingNodeConfig(TConstStructView<FMetaSoundFrontendNodeConfiguration> InRegisteredNodeConfig, TConstStructView<FMetaSoundFrontendNodeConfiguration> InExistingConfig) const;
+			const FMetasoundFrontendClassInterface& GetApplicableRegistryInterface(const FMetasoundFrontendClass& InRegisteredClass, const FNodeConfigurationUpdateData& InNodeConfigUpdates) const;
+			void FindNodeConfigurationUpdates(const FMetasoundFrontendClass& InRegisteredClass, FNodeConfigurationUpdateData& OutNodeConfigUpdates, bool bInForceRegenerateClassInterfaceOverride) const;
+
+			void DiffClassInterfaces(const FMetasoundFrontendClassInterface& InOriginalInterface, const FMetasoundFrontendClassInterface& InNewInterface, FClassInterfaceUpdates& OutClassInterfaceUpdates) const;
+
+			struct FInputConnectionInfo
+			{
+				FOutputHandle ConnectedOutput;
+				FVertexName Name;
+				FName DataType;
+				FMetasoundFrontendLiteral DefaultValue;
+				bool bLiteralSet = false;
+			};
+
+			struct FOutputConnectionInfo
+			{
+				TArray<FInputHandle> ConnectedInputs;
+				FVertexName VertexName;
+				FName DataType;
+			};
+
+			struct FNodeInstanceReplacementData
+			{
+
+#if WITH_EDITOR
+				FMetasoundFrontendNodeStyle Style;
+#endif // WITH_EDITOR
+
+				TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
+				TInstancedStruct<FMetasoundFrontendClassInterface> ClassInterfaceOverride;
+				TMap<FVertexNameAndType, FInputConnectionInfo> InputConnections;
+				TMap<FVertexNameAndType, FOutputConnectionInfo> OutputConnections;
+				FGuid NodeID;
+			};
+
+			FNodeInstanceReplacementData CaptureNodeInstanceReplacementData();
+			void ApplyNodeInstanceReplacementData(const FMetasoundFrontendClass& InReplacementClass, INodeController& InReplacementNode, FNodeInstanceReplacementData&& InInstanceData, TArray<FVertexNameAndType>* OutDisconnectedInputs, TArray<FVertexNameAndType>* OutDisconnectedOutputs);
+
 		};
 
 		/** Represents an external node (defined in either code or by an asset's root graph). */

@@ -117,9 +117,11 @@ namespace Metasound::Frontend
 			check(Node);
 			if (const FMetasoundFrontendClass* Class = InBuilder.FindDependency(Node->ClassID))
 			{
+				const FMetasoundFrontendClassInterface& ClassInterface = Class->GetInterfaceForNode(*Node);
+
 				const EMetasoundFrontendClassType ClassType = Class->Metadata.GetType();
 				auto MatchesName = [&Vertex](const FMetasoundFrontendClassInput& Input) { return Input.Name == Vertex->Name; };
-				if (const FMetasoundFrontendClassInput* Input = Class->Interface.Inputs.FindByPredicate(MatchesName))
+				if (const FMetasoundFrontendClassInput* Input = ClassInterface.Inputs.FindByPredicate(MatchesName))
 				{
 					return &Input->GetDefaults();
 				}

@@ -131,7 +131,7 @@ namespace Metasound
 
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				for (const FMetasoundFrontendClassInput& Input : GraphClass->Interface.Inputs)
+				for (const FMetasoundFrontendClassInput& Input : GraphClass->GetDefaultInterface().Inputs)
 				{
 					Names.Add(Input.Name);
 				}
@@ -146,7 +146,7 @@ namespace Metasound
 
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				for (const FMetasoundFrontendClassOutput& Output : GraphClass->Interface.Outputs)
+				for (const FMetasoundFrontendClassOutput& Output : GraphClass->GetDefaultInterface().Outputs)
 				{
 					Names.Add(Output.Name);
 				}
@@ -226,7 +226,7 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.GetInputStyle();
+				return GraphClass->GetDefaultInterface().GetInputStyle();
 			}
 
 			return Invalid::GetInvalidInterfaceStyle();
@@ -236,7 +236,7 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.GetOutputStyle();
+				return GraphClass->GetDefaultInterface().GetOutputStyle();
 			}
 
 			return Invalid::GetInvalidInterfaceStyle();
@@ -254,14 +254,14 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass->Interface.Inputs;
+				TArray<FMetasoundFrontendClassInput>& Inputs = GraphClass->GetDefaultInterface().Inputs;
 				Style.DefaultSortOrder.SetNumZeroed(Inputs.Num());
 
 				for (int32 i = 0; i < Inputs.Num(); ++i)
 				{
 					Inputs[i].Metadata.SortOrderIndex = Style.DefaultSortOrder[i];
 				}
-				GraphClass->Interface.SetInputStyle(MoveTemp(Style));
+				GraphClass->GetDefaultInterface().SetInputStyle(MoveTemp(Style));
 			}
 		}
 
@@ -269,14 +269,14 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				TArray<FMetasoundFrontendClassOutput>& Outputs = GraphClass->Interface.Outputs;
+				TArray<FMetasoundFrontendClassOutput>& Outputs = GraphClass->GetDefaultInterface().Outputs;
 				Style.DefaultSortOrder.SetNumZeroed(Outputs.Num());
 
 				for (int32 i = 0; i < Outputs.Num(); ++i)
 				{
 					Outputs[i].Metadata.SortOrderIndex = Style.DefaultSortOrder[i];
 				}
-				GraphClass->Interface.SetOutputStyle(MoveTemp(Style));
+				GraphClass->GetDefaultInterface().SetOutputStyle(MoveTemp(Style));
 			}
 		}
 #endif // WITH_EDITOR
@@ -778,8 +778,8 @@ namespace Metasound
 				FMetasoundFrontendGraph& Graph = FindBuildGraphChecked(*GraphClass);
 				Graph.Nodes.Reset();
 				Graph.Edges.Reset();
-				GraphClass->Interface.Inputs.Reset();
-				GraphClass->Interface.Outputs.Reset();
+				GraphClass->GetDefaultInterface().Inputs.Reset();
+				GraphClass->GetDefaultInterface().Outputs.Reset();
 				GraphClass->PresetOptions.InputsInheritingDefault.Reset();
 				OwningDocument->ClearInterfaceVersions();
 				OwningDocument->RemoveUnreferencedDependencies();
@@ -919,7 +919,7 @@ namespace Metasound
 				{
 					return ClassOutput.Name == InName && ClassOutput.TypeName == InTypeName;
 				};
-				return GraphClass->Interface.Outputs.ContainsByPredicate(IsOutputVertexWithSameNameAndType);
+				return GraphClass->GetDefaultInterface().Outputs.ContainsByPredicate(IsOutputVertexWithSameNameAndType);
 			}
 			return false;
 		}
@@ -932,7 +932,7 @@ namespace Metasound
 				{
 					return ClassOutput.Name == InName;
 				};
-				return GraphClass->Interface.Outputs.ContainsByPredicate(IsOutputVertexWithSameName);
+				return GraphClass->GetDefaultInterface().Outputs.ContainsByPredicate(IsOutputVertexWithSameName);
 			}
 			return false;
 		}
@@ -945,7 +945,7 @@ namespace Metasound
 				{
 					return ClassInput.Name == InName && ClassInput.TypeName == InTypeName;
 				};
-				return GraphClass->Interface.Inputs.ContainsByPredicate(IsInputVertexWithSameNameAndType);
+				return GraphClass->GetDefaultInterface().Inputs.ContainsByPredicate(IsInputVertexWithSameNameAndType);
 			}
 			return false;
 		}
@@ -958,7 +958,7 @@ namespace Metasound
 				{ 
 					return ClassInput.Name == InName;
 				};
-				return GraphClass->Interface.Inputs.ContainsByPredicate(IsInputVertexWithSameName);
+				return GraphClass->GetDefaultInterface().Inputs.ContainsByPredicate(IsInputVertexWithSameName);
 			}
 			return false;
 		}
@@ -1006,7 +1006,7 @@ namespace Metasound
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
 				auto IsInputWithSameName = [&](const FMetasoundFrontendClassInput& ExistingDesc) { return ExistingDesc.Name == InClassInput.Name; };
-				if (Algo::NoneOf(GraphClass->Interface.Inputs, IsInputWithSameName))
+				if (Algo::NoneOf(GraphClass->GetDefaultInterface().Inputs, IsInputWithSameName))
 				{
 					FNodeRegistryKey Key;
 					if (FRegistry::GetInputNodeRegistryKeyForDataType(InClassInput.TypeName, InClassInput.AccessType, Key))
@@ -1052,7 +1052,7 @@ namespace Metasound
 							}
 
 							// Add input to this graph class interface
-							FMetasoundFrontendClassInput& NewInput = GraphClass->Interface.Inputs.Add_GetRef(InClassInput);
+							FMetasoundFrontendClassInput& NewInput = GraphClass->GetDefaultInterface().Inputs.Add_GetRef(InClassInput);
 
 							NewInput.NodeID = Node.GetID();
 							if (!NewInput.VertexID.IsValid())
@@ -1071,7 +1071,7 @@ namespace Metasound
 								DocMetadata->ModifyContext.AddMemberIDModified(NewInput.NodeID);
 							}
 #endif // WITH_EDITOR
-							GraphClass->Interface.UpdateChangeID();
+							GraphClass->GetDefaultInterface().UpdateChangeID();
 
 							FNodeAccessPtr NodePtr = GraphClassPtr.GetNodeWithNodeID(Node.GetID());
 							return GetNodeHandle(FGraphController::FNodeAndClass { NodePtr, InputClassPtr });
@@ -1129,7 +1129,7 @@ namespace Metasound
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
 				auto IsOutputWithSameName = [&](const FMetasoundFrontendClassOutput& ExistingDesc) { return ExistingDesc.Name == InClassOutput.Name; };
-				if (Algo::NoneOf(GraphClass->Interface.Outputs, IsOutputWithSameName))
+				if (Algo::NoneOf(GraphClass->GetDefaultInterface().Outputs, IsOutputWithSameName))
 				{
 					FNodeRegistryKey Key;
 					if (FRegistry::GetOutputNodeRegistryKeyForDataType(InClassOutput.TypeName, InClassOutput.AccessType, Key))
@@ -1175,7 +1175,7 @@ namespace Metasound
 							}
 
 							// Add output to graph interface
-							FMetasoundFrontendClassOutput& NewOutput = GraphClass->Interface.Outputs.Add_GetRef(InClassOutput);
+							FMetasoundFrontendClassOutput& NewOutput = GraphClass->GetDefaultInterface().Outputs.Add_GetRef(InClassOutput);
 							
 							// Setup new output
 							NewOutput.NodeID = Node.GetID();
@@ -1197,7 +1197,7 @@ namespace Metasound
 #endif // WITH_EDITOR
 
 							// Mark interface as changed.
-							GraphClass->Interface.UpdateChangeID();
+							GraphClass->GetDefaultInterface().UpdateChangeID();
 
 							FNodeAccessPtr NodePtr = GraphClassPtr.GetNodeWithNodeID(Node.GetID());
 							return GetNodeHandle(FGraphController::FNodeAndClass { NodePtr, OutputClassPtr });
@@ -1392,9 +1392,9 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendInterfaceStyle Style = GraphClass->Interface.GetInputStyle();
+				FMetasoundFrontendInterfaceStyle Style = GraphClass->GetDefaultInterface().GetInputStyle();
 				Style.DefaultSortOrder.Reset();
-				for (FMetasoundFrontendClassInput& Input : GraphClass->Interface.Inputs)
+				for (FMetasoundFrontendClassInput& Input : GraphClass->GetDefaultInterface().Inputs)
 				{
 					if (Input.Name == InName)
 					{
@@ -1402,7 +1402,7 @@ namespace Metasound
 					}
 					Style.DefaultSortOrder.Add(Input.Metadata.SortOrderIndex);
 				}
-				GraphClass->Interface.SetInputStyle(Style);
+				GraphClass->GetDefaultInterface().SetInputStyle(Style);
 			}
 		}
 
@@ -1410,9 +1410,9 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendInterfaceStyle Style = GraphClass->Interface.GetOutputStyle();
+				FMetasoundFrontendInterfaceStyle Style = GraphClass->GetDefaultInterface().GetOutputStyle();
 				Style.DefaultSortOrder.Reset();
-				for (FMetasoundFrontendClassOutput& Output : GraphClass->Interface.Outputs)
+				for (FMetasoundFrontendClassOutput& Output : GraphClass->GetDefaultInterface().Outputs)
 				{
 					if (Output.Name == InName)
 					{
@@ -1420,7 +1420,7 @@ namespace Metasound
 					}
 					Style.DefaultSortOrder.Add(Output.Metadata.SortOrderIndex);
 				}
-				GraphClass->Interface.SetOutputStyle(MoveTemp(Style));
+				GraphClass->GetDefaultInterface().SetOutputStyle(MoveTemp(Style));
 			}
 		}
 #endif // WITH_EDITOR
@@ -1767,7 +1767,7 @@ namespace Metasound
 			{
 				auto IsInputWithSameNodeID = [&](const FMetasoundFrontendClassInput& ClassInput) { return ClassInput.NodeID == InNode.GetID(); };
 
-				int32 NumInputsRemoved = GraphClass->Interface.Inputs.RemoveAll(IsInputWithSameNodeID);
+				int32 NumInputsRemoved = GraphClass->GetDefaultInterface().Inputs.RemoveAll(IsInputWithSameNodeID);
 
 				if (NumInputsRemoved > 0)
 				{
@@ -1777,7 +1777,7 @@ namespace Metasound
 						DocMetadata->ModifyContext.AddMemberIDModified(InNode.GetID());
 					}
 #endif // WITH_EDITOR
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 				}
 
 				bool bDidRemoveNode = RemoveNode(InNode);
@@ -1794,7 +1794,7 @@ namespace Metasound
 			{
 				auto IsOutputWithSameNodeID = [&](const FMetasoundFrontendClassOutput& ClassOutput) { return ClassOutput.NodeID == InNode.GetID(); };
 
-				int32 NumOutputsRemoved = GraphClass->Interface.Outputs.RemoveAll(IsOutputWithSameNodeID);
+				int32 NumOutputsRemoved = GraphClass->GetDefaultInterface().Outputs.RemoveAll(IsOutputWithSameNodeID);
 
 				if (NumOutputsRemoved)
 				{
@@ -1804,7 +1804,7 @@ namespace Metasound
 						DocMetadata->ModifyContext.AddMemberIDModified(InNode.GetID());
 					}
 #endif // WITH_EDITOR
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 				}
 
 				bool bDidRemoveNode = RemoveNode(InNode);
@@ -1819,7 +1819,7 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				GraphClass->Interface.UpdateChangeID();
+				GraphClass->GetDefaultInterface().UpdateChangeID();
 			}
 		}
 
@@ -2245,12 +2245,12 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendClassInput* ClassInput = GraphClass->Interface.Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.Name == InName; });
+				FMetasoundFrontendClassInput* ClassInput = GraphClass->GetDefaultInterface().Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.Name == InName; });
 				if (ClassInput)
 				{
 					// TODO: This assumes the class input is being mutated due to the adjacent const correct call not being utilized.
 					// Make this more explicit rather than risking whether or not the caller is using proper const correctness.
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 					return ClassInput;
 				}
 			}
@@ -2261,7 +2261,7 @@ namespace Metasound
 		{
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.Name == InName; });
+				return GraphClass->GetDefaultInterface().Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.Name == InName; });
 			}
 			return nullptr;
 		}
@@ -2270,12 +2270,12 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendClassOutput* ClassOutput = GraphClass->Interface.Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.Name == InName; });
+				FMetasoundFrontendClassOutput* ClassOutput = GraphClass->GetDefaultInterface().Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.Name == InName; });
 				if (ClassOutput)
 				{
 					// TODO: This assumes the class input is being mutated due to the adjacent const correct call not being utilized.
 					// Make this more explicit rather than risking whether or not the caller is using proper const correctness.
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 					return ClassOutput;
 				}
 			}
@@ -2286,7 +2286,7 @@ namespace Metasound
 		{
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.Name == InName; });
+				return GraphClass->GetDefaultInterface().Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.Name == InName; });
 			}
 			return nullptr;
 		}
@@ -2295,12 +2295,12 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendClassInput* ClassInput = GraphClass->Interface.Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.VertexID == InVertexID; });
+				FMetasoundFrontendClassInput* ClassInput = GraphClass->GetDefaultInterface().Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.VertexID == InVertexID; });
 				if (ClassInput)
 				{
 					// TODO: This assumes the class input is being mutated due to the adjacent const correct call not being utilized.
 					// Make this more explicit rather than risking whether or not the caller is using proper const correctness.
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 					return ClassInput;
 				}
 			}
@@ -2311,7 +2311,7 @@ namespace Metasound
 		{
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.VertexID == InVertexID; });
+				return GraphClass->GetDefaultInterface().Inputs.FindByPredicate([&](const FMetasoundFrontendClassInput& Desc) { return Desc.VertexID == InVertexID; });
 			}
 			return nullptr;
 		}
@@ -2320,12 +2320,12 @@ namespace Metasound
 		{
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				FMetasoundFrontendClassOutput* ClassOutput = GraphClass->Interface.Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.VertexID == InVertexID; });
+				FMetasoundFrontendClassOutput* ClassOutput = GraphClass->GetDefaultInterface().Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.VertexID == InVertexID; });
 				if (ClassOutput)
 				{
 					// TODO: This assumes the class input is being mutated due to the adjacent const correct call not being utilized.
 					// Make this more explicit rather than risking whether or not the caller is using proper const correctness.
-					GraphClass->Interface.UpdateChangeID();
+					GraphClass->GetDefaultInterface().UpdateChangeID();
 					return ClassOutput;
 				}
 			}
@@ -2336,7 +2336,7 @@ namespace Metasound
 		{
 			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
-				return GraphClass->Interface.Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.VertexID == InVertexID; });
+				return GraphClass->GetDefaultInterface().Outputs.FindByPredicate([&](const FMetasoundFrontendClassOutput& Desc) { return Desc.VertexID == InVertexID; });
 			}
 			return nullptr;
 		}

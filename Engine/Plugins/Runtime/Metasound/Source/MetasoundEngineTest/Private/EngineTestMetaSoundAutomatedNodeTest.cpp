@@ -698,7 +698,7 @@ namespace Metasound::EngineTest{
 				// Vertex names must be set for input nodes
 				InputNodeInterface.GetInputInterface().At(0).VertexName = TestVertexName;
 				InputNodeInterface.GetOutputInterface().At(0).VertexName = TestVertexName;
-				InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(NodeClass.Interface.Inputs[0].FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(DataTypeName));
+				InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(NodeClass.GetDefaultInterface().Inputs[0].FindConstDefaultChecked(Frontend::DefaultPageID).ToLiteral(DataTypeName));
 
 				Node = DataTypeRegistry.CreateInputNode(DataTypeName, FNodeData{ TestNodeName, TestNodeID, InputNodeInterface });
 			}

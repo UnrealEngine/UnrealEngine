@@ -83,9 +83,9 @@ namespace Metasound
 		// in a FVertexInterface. 
 		
 		// If called on the game thread, no proxy data cache is needed for object literal creation, but if called from other threads, the proxy data cache must be provided. 
-		FVertexInterface CreateVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass, const FProxyDataCache* InProxyDataCache = nullptr);
+		FVertexInterface CreateDefaultVertexInterfaceFromClass(const FMetasoundFrontendClass& InNodeClass, const FProxyDataCache* InProxyDataCache = nullptr);
 		// Does not create proxies, so no thread restrictions. 
-		FVertexInterface CreateVertexInterfaceFromClassNoProxy(const FMetasoundFrontendClass& InNodeClass);
+		FVertexInterface CreateDefaultVertexInterfaceFromClassNoProxy(const FMetasoundFrontendClass& InNodeClass);
 
 		// Struct that indicates whether an input and an output can be connected,
 		// and whether an intermediate node is necessary to connect the two.

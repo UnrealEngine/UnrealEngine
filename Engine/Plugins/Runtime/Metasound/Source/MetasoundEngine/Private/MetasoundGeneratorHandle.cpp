@@ -473,7 +473,7 @@ namespace Metasound
 
 			// Find the node id and type name
 			const FMetasoundFrontendClassOutput* OutputPtr =
-				Source->GetConstDocument().RootGraph.Interface.Outputs.FindByPredicate(
+				Source->GetConstDocument().RootGraph.GetDefaultInterface().Outputs.FindByPredicate(
 					[&AnalyzerAddress](const FMetasoundFrontendClassOutput& Output)
 					{
 						return Output.Name == AnalyzerAddress.OutputName;
