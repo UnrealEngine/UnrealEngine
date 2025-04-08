@@ -232,20 +232,6 @@ void SAvaRundownPageDetails::RefreshPageDetailView()
 	const FRundownContext RundownContext = GetRundownContext();
 	if (RundownContext.IsValid())
 	{
-		// Save previously edited page -- todo: this may not be necessary.
-		if (ActivePageId != CurrentPageDetailViewPageId
-			&& CurrentPageDetailViewPageId != FAvaRundownPage::InvalidPageId
-			&& CurrentPageDetailViewData.IsValid())
-		{
-			FAvaRundownPage& Page = RundownContext.GetRundown()->GetPage(CurrentPageDetailViewPageId);
-			if (Page.IsValidPage())
-			{
-				RundownContext.GetRundown()->Modify();
-				Page.SetInstancedCommands(CurrentPageDetailViewData->Commands);
-				RundownContext.GetRundown()->GetOnPagesChanged().Broadcast(RundownContext.GetRundown(), Page, EAvaRundownPageChanges::Commands);
-			}
-		}
-		
 		const FAvaRundownPage& ActivePage = RundownContext.GetRundown()->GetPage(ActivePageId);
 		if (ActivePage.IsValidPage())
 		{
