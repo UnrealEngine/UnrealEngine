@@ -41,6 +41,7 @@ float2 ResurrectionJacobianYAdd;
 float2 TranslucencyTextureUVMin;
 float2 TranslucencyTextureUVMax;
 float3 HistoryGuideQuantizationError;
+float3 SceneColorOutputQuantizationError;
 float TheoricBlendFactor;
 uint TileOverscan;
 uint bEnableResurrection;
@@ -590,8 +591,20 @@ void MainCS(
 			for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 			{
 				const tsr_short2 OutputPixelPos = ComputeElementOutputPixelPos(ElementIndex);
-		
+				
+			#if CONFIG_ENABLE_STOCASTIC_QUANTIZATION
+				// Banding removal due to loss of precision when saving 16 bit float data into 11_11_10 float.
+				// Adding dithering based on mantissa bits precision stored in SceneColorOutputQuantizationError
+				uint2 Random = Rand3DPCG16(int3(OutputPixelPos.xy, View.StateFrameIndexMod8)).xy;
+				tsr_half E = tsr_half(Hammersley16(0, 1, Random).x);
+				tsr_halfC DitheredColor = CenterFinalSceneColor.GetElement(ElementIndex);
+				DitheredColor.xyz = (tsr_half3)QuantizeForFloatRenderTarget(DitheredColor.xyz, E, SceneColorOutputQuantizationError);
+
+				InputSceneColorOutput[OutputPixelPos] = DitheredColor;
+			#else
 				InputSceneColorOutput[OutputPixelPos] = CenterFinalSceneColor.GetElement(ElementIndex);
+			#endif
+				
 				InputSceneColorLdrLumaOutput[OutputPixelPos] = CenterLumaLDR.GetElement(ElementIndex);
 			}
 		}
