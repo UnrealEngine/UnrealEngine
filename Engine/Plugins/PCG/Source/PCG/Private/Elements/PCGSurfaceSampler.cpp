@@ -255,7 +255,11 @@ namespace PCGSurfaceSampler
 				{
 					continue;
 				}
-					
+
+				// Set physical properties that are needed for the bounding shape checks, etc.
+				OutPoint.SetExtents(SamplerParams.PointExtents);
+				OutPoint.Steepness = SamplerParams.PointSteepness;
+
 				// Set default density
 				DensityRange[WriteIndex] = 1.0f;
 
