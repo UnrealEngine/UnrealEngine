@@ -3,6 +3,8 @@
 #include "ChaosMover/Character/Modes/ChaosWalkingMode.h"
 
 #include "Chaos/Character/CharacterGroundConstraintSettings.h"
+#include "Chaos/ContactModification.h"
+#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -404,3 +406,76 @@ void UChaosWalkingMode::GetFloorAndCheckMovement(const FMoverDefaultSyncState& S
 		OutDeltaPos = FVector::ZeroVector;
 	}
 }
+
+void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
+{
+	check(Simulation);
+
+	// Get the updated (character) particle
+	Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
+	const FChaosMoverSimulationDefaultInputs* SimInputs = InputData.LocalInputParams.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (SimInputs)
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
+	}
+
+	if (!UpdatedParticle)
+	{
+		return;
+	}
+
+	// Try and find the ground particle if there is one in the latest floor result
+	Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
+	FFloorCheckResult FloorResult;
+	FloorResult.FloorDist = 1.0e10;
+	if (const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard())
+	{
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		GroundParticle = Interface.GetParticle(FloorResult.HitResult.PhysicsObject);
+	}
+
+	const float CharacterHeight = UpdatedParticle->GetX().Dot(SimInputs->UpDir);
+	const float EndCapHeight = CharacterHeight - SimInputs->PawnCollisionHalfHeight + SimInputs->PawnCollisionRadius;
+	constexpr float CosThetaMax = 0.707f;
+
+	float MinContactHeightStepUps = CharacterHeight - 1.0e10f;
+	const float StepDistance = FMath::Abs(GetTargetHeight() - FloorResult.FloorDist);
+	if (StepDistance >= UE_KINDA_SMALL_NUMBER)
+	{
+		MinContactHeightStepUps = CharacterHeight - GetTargetHeight() + SharedSettings->MaxStepHeight;
+	}
+
+	for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(UpdatedParticle))
+	{
+		const int32 CharacterIdx = UpdatedParticle == PairModifier.GetParticlePair()[0] ? 0 : 1;
+		Chaos::FGeometryParticleHandle* OtherParticle = PairModifier.GetOtherParticle(UpdatedParticle);
+		if (!OtherParticle)
+		{
+			continue;
+		}
+		const bool bOtherParticleIsGround = OtherParticle == GroundParticle;
+
+		for (int32 Idx = 0; Idx < PairModifier.GetNumContacts(); ++Idx)
+		{
+			Chaos::FVec3 Point0, Point1;
+			PairModifier.GetWorldContactLocations(Idx, Point0, Point1);
+			Chaos::FVec3 CharacterPoint = CharacterIdx == 0 ? Point0 : Point1;
+
+			Chaos::FVec3 ContactNormal = PairModifier.GetWorldNormal(Idx);
+			if ((ContactNormal.Z > CosThetaMax) && CharacterPoint.Z < EndCapHeight)
+			{
+				// Disable any nearly vertical contact with the end cap of the capsule
+				// This will be handled by the character ground constraint
+				PairModifier.SetContactPointDisabled(Idx);
+			}
+			else if (bOtherParticleIsGround && CharacterPoint.Z < MinContactHeightStepUps)
+			{
+				// In the case of steps ups disable all contacts below the max step height
+				PairModifier.SetContactPointDisabled(Idx);
+			}
+		}
+	}
+}
+

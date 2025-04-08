@@ -4,6 +4,7 @@
 
 #include "Chaos/Character/CharacterGroundConstraint.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
+#include "Chaos/ContactModification.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/ChaosMovementMode.h"
 #include "ChaosMover/ChaosMovementModeTransition.h"
@@ -137,11 +138,67 @@ void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const
 	OnPostSimulationTick(TimeStep, OutputData);
 }
 
-void UChaosMoverSimulation::ModifyContacts(Chaos::FCollisionContactModifier& Modifier) const
+void UChaosMoverSimulation::ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-	OnModifyContacts(Modifier);
+	if (TStrongObjectPtr<const UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
+	{
+		if (const UChaosMovementMode* ChaosMode = Cast<UChaosMovementMode>(CurrentModePtr.Get()))
+		{
+			// Base contact modification
+			// Disable collisions for actors and components on the ignore list in the query params
+			if (ChaosMode->IgnoredCollisionMode == EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored)
+			{
+				Chaos::FGeometryParticleHandle* UpdatedParticle = nullptr;
+				const FChaosMoverSimulationDefaultInputs* SimInputs = InputData.LocalInputParams.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>();
+				if (SimInputs)
+				{
+					Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+					UpdatedParticle = ReadInterface.GetParticle(SimInputs->PhysicsObject);
+				}
+
+				if (!UpdatedParticle)
+				{
+					return;
+				}
+
+				for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(UpdatedParticle))
+				{
+					const int32 OtherIdx = UpdatedParticle == PairModifier.GetParticlePair()[0] ? 1 : 0;
+
+					if (const Chaos::FShapeInstance* Shape = PairModifier.GetShape(OtherIdx))
+					{
+						uint32 ComponentID = ChaosInterface::GetSimulationFilterData(*Shape).Word2;
+						if (SimInputs->CollisionQueryParams.GetIgnoredComponents().Contains(ComponentID))
+						{
+							PairModifier.Disable();
+							continue;
+						}
+
+						uint32 ActorID = ChaosInterface::GetQueryFilterData(*Shape).Word0;
+						if (SimInputs->CollisionQueryParams.GetIgnoredSourceObjects().Contains(ActorID))
+						{
+							PairModifier.Disable();
+							continue;
+						}
+
+						FMaskFilter ShapeMaskFilter = ChaosInterface::GetQueryFilterData(*Shape).Word3 >> (32u - NumExtraFilterBits);
+						if (SimInputs->CollisionQueryParams.IgnoreMask & ShapeMaskFilter)
+						{
+							PairModifier.Disable();
+							continue;
+						}
+					}
+				}
+			}
+
+			// Mode specific contact modification
+			ChaosMode->ModifyContacts(TimeStep, InputData, OutputData, Modifier);
+		}
+	}
+
+	OnModifyContacts(TimeStep, InputData, OutputData, Modifier);
 }
 
 void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)
@@ -371,7 +428,7 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 	CurrentSyncState = OutputData.SyncState;
 }
 
-void UChaosMoverSimulation::OnModifyContacts(Chaos::FCollisionContactModifier& Modifier) const
+void UChaosMoverSimulation::OnModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
 {
 }
 

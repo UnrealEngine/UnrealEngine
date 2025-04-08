@@ -2,11 +2,23 @@
 
 #pragma once
 
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "MovementMode.h"
 
 #include "ChaosMovementMode.generated.h"
 
 class UChaosMoverSimulation;
+namespace Chaos
+{
+	class FCollisionContactModifier;
+}
+
+UENUM()
+enum class EChaosMoverIgnoredCollisionMode : uint8
+{
+	EnableCollisionsWithIgnored,
+	DisableCollisionsWithIgnored,
+};
 
 /**
  * Base class for all Chaos movement modes
@@ -26,6 +38,13 @@ public:
 	}
 
 	void SetSimulation(UChaosMoverSimulation* InSimulation);
+
+	virtual void ModifyContacts(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const UE::ChaosMover::FSimulationOutputData& OutputData, Chaos::FCollisionContactModifier& Modifier) const
+	{
+	}
+
+	UPROPERTY(EditAnywhere, Category = Collision)
+	EChaosMoverIgnoredCollisionMode IgnoredCollisionMode = EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored;
 
 protected:
 	UChaosMoverSimulation* Simulation;

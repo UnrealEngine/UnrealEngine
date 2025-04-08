@@ -51,14 +51,28 @@ namespace UE::ChaosMover
 	{
 		const FAsyncCallbackInput* AsyncInput = GetConsumerInput_Internal();
 
-		auto LambdaParallelUpdate = [&Modifier, &AsyncInput](int32 Idx) {
+		if (!AsyncInput)
+		{
+			return;
+		}
+
+		FMoverTimeStep TimeStep;
+		TimeStep.BaseSimTimeMs = GetSimTime_Internal() * 1000.0f;
+		TimeStep.StepMs = GetDeltaTime_Internal() * 1000.0f;
+		if (AsyncInput->PhysicsSolver)
+		{
+			TimeStep.ServerFrame = AsyncInput->PhysicsSolver->GetCurrentFrame() + AsyncInput->NetworkPhysicsTickOffset;
+			TimeStep.BaseSimTimeMs += AsyncInput->NetworkPhysicsTickOffset * TimeStep.StepMs;
+			TimeStep.bIsResimulating = AsyncInput->PhysicsSolver->GetEvolution()->IsResimming();
+		}
+
+		const FAsyncCallbackOutput& AsyncOutput = GetProducerOutputData_Internal();
+		for (int Idx = 0; Idx < AsyncInput->Backends.Num(); ++Idx)
+		{
 			if (TStrongObjectPtr<const UChaosMoverBackendComponent> Backend = AsyncInput->Backends[Idx].Pin())
 			{
-				Backend->GetSimulation()->ModifyContacts(Modifier);
+				Backend->GetSimulation()->ModifyContacts(TimeStep, AsyncInput->InputData[Idx], AsyncOutput.OutputData[Idx], Modifier);
 			}
-		};
-
-		const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedPT;
-		Chaos::PhysicsParallelFor(AsyncInput->Backends.Num(), LambdaParallelUpdate, ForceSingleThread);
+		}
 	}
 }
