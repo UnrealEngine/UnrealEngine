@@ -34,7 +34,4 @@ public:
 	static TDelegate<void(const UAssetUserData&)> StopSubtitle;
 
 	static TDelegate<void()> StopAllSubtitles;
-
-	// Have the subtitle subsystem to display the highest priority subtitle. DisplaySubtitles is expected to be called/drawn per frame.
-	static TDelegate<void(FCanvas&)> DisplaySubtitle;
 };

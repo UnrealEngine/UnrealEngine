@@ -6,4 +6,3 @@ TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> FSubtitl
 TDelegate<bool(const UAssetUserData&)> FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive;
 TDelegate<void(const UAssetUserData&)> FSubtitlesAndClosedCaptionsDelegates::StopSubtitle;
 TDelegate<void()> FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles;
-TDelegate<void(FCanvas&)> FSubtitlesAndClosedCaptionsDelegates::DisplaySubtitle;
