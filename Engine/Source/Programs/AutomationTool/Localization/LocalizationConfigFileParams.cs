@@ -89,8 +89,6 @@ namespace EpicGames.Localization
 			gatherTextFromAssets.ExcludePathFilters.Add(Path.Combine(localizationTargetRootDirectory, "Content", "*Test", "*"));
 			
 			gatherTextFromAssets.PackageFileNameFilters= new List<string>() { "*.umap", "*.uasset" };
-			//@TODOLocalization: Some licensees might not have a need for an Audit_InCook file...should remove this from defaults after config file generation with templates is implemented
-			gatherTextFromAssets.CollectionFilters = new List<string>() { "Audit_InCook" };
 			gatherTextFromAssets.WorldCollectionFilters = new List<string>() { "Audit_InCook" };
 
 			gatherTextFromAssets.bShouldExcludeDerivedClasses = false;

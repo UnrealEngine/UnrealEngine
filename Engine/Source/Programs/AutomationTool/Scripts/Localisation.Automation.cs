@@ -992,8 +992,8 @@ class Localize : BuildCommand
 					{
 						PluginLocalizationConfigFiles = Generator.GenerateDefaultSettingsConfigFiles(GeneratorParams);
 					}
-					
-					if (PluginLocalizationConfigFiles.Count != TemplateLocalizationConfigFiles.Count)
+					// We only count as an error when generation of template localization config files fail 
+					if ((TemplateLocalizationConfigFiles.Count > 0) && (PluginLocalizationConfigFiles.Count != TemplateLocalizationConfigFiles.Count))
 					{
 						Logger.LogError($"1 or more localization config files failed to be auto generated for localization target '{GeneratorParams.LocalizationTargetName}'");
 						continue;
