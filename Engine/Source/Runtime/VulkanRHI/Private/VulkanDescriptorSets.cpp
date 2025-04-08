@@ -473,11 +473,7 @@ void FVulkanBindlessDescriptorManager::Init()
 
 			// Create descriptor buffer
 			{
-				VkBufferCreateInfo BufferCreateInfo;
-				ZeroVulkanStruct(BufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-				BufferCreateInfo.size = DescriptorBufferSize;
-				BufferCreateInfo.usage = BufferUsageFlags;
-				VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(DeviceHandle, &BufferCreateInfo, VULKAN_CPU_ALLOCATOR, &InOutState.BufferHandle));
+				InOutState.BufferHandle = Device.CreateBuffer(DescriptorBufferSize, BufferUsageFlags);
 			}
 
 			// Allocate buffer memory, bind and map

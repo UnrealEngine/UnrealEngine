@@ -2778,18 +2778,7 @@ namespace VulkanRHI
 
 		// New Buffer
 		const uint32 BufferSize = FMath::Max(Size, BufferSizes[PoolSize]);
-
-		VkBuffer Buffer;
-		VkBufferCreateInfo BufferCreateInfo;
-		ZeroVulkanStruct(BufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-		BufferCreateInfo.size = BufferSize;
-		BufferCreateInfo.usage = BufferUsageFlags;
-		// For descriptors buffers
-		if (Device->GetOptionalExtensions().HasBufferDeviceAddress)
-		{
-			BufferCreateInfo.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-		}
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device->GetInstanceHandle(), &BufferCreateInfo, VULKAN_CPU_ALLOCATOR, &Buffer));
+		VkBuffer Buffer = Device->CreateBuffer(BufferSize, BufferUsageFlags);
 
 		VkMemoryRequirements MemReqs;
 		VulkanRHI::vkGetBufferMemoryRequirements(Device->GetInstanceHandle(), Buffer, &MemReqs);
@@ -4373,12 +4362,7 @@ namespace VulkanRHI
 		FStagingBuffer* StagingBuffer = new FStagingBuffer(Device);
 		StagingBuffer->MemoryReadFlags = InMemoryReadFlags;
 		StagingBuffer->BufferSize = Size;
-
-		VkBufferCreateInfo StagingBufferCreateInfo;
-		ZeroVulkanStruct(StagingBufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-		StagingBufferCreateInfo.size = Size;
-		StagingBufferCreateInfo.usage = InUsageFlags;
-		VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device->GetInstanceHandle(), &StagingBufferCreateInfo, VULKAN_CPU_ALLOCATOR, &StagingBuffer->Buffer));
+		StagingBuffer->Buffer = Device->CreateBuffer(Size, InUsageFlags);
 
 		// Set minimum alignment to 16 bytes, as some buffers are used with CPU SIMD instructions
 		uint32 ForcedMinAlignment = 16u;
@@ -4957,11 +4941,7 @@ namespace VulkanRHI
 
 		// Create buffer
 		{
-			VkBufferCreateInfo BufferCreateInfo;
-			ZeroVulkanStruct(BufferCreateInfo, VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO);
-			BufferCreateInfo.size = BlockSize;
-			BufferCreateInfo.usage = BufferUsage;
-			VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device->GetInstanceHandle(), &BufferCreateInfo, VULKAN_CPU_ALLOCATOR, &NewBlock->Buffer));
+			NewBlock->Buffer = Device->CreateBuffer(BlockSize, BufferUsage);
 		}
 
 		// Allocate memory

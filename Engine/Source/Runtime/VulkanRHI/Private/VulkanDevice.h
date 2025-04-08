@@ -502,7 +502,7 @@ public:
 	void ReleaseQueryPool(FVulkanQueryPool* Pool);
 	void RemoveStaleQueryPools();
 
-	inline class FVulkanPipelineStateCacheManager* GetPipelineStateCache()
+	class FVulkanPipelineStateCacheManager* GetPipelineStateCache()
 	{
 		return PipelineStateCache;
 	}
@@ -513,17 +513,17 @@ public:
 	FVulkanCommandListContext* AcquireDeferredContext(ERHIPipeline Pipeline);
 	void ReleaseDeferredContext(FVulkanCommandListContext* InContext);
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
-	inline const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
+	const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
 	{
 		return OptionalDeviceExtensions;
 	}
 
-	inline const FOptionalVulkanDeviceExtensionProperties& GetOptionalExtensionProperties() const
+	const FOptionalVulkanDeviceExtensionProperties& GetOptionalExtensionProperties() const
 	{
 		return OptionalDeviceExtensionProperties;
 	}
 
-	inline bool SupportsParallelRendering() const
+	bool SupportsParallelRendering() const
 	{
 		return OptionalDeviceExtensions.HasSeparateDepthStencilLayouts && OptionalDeviceExtensions.HasKHRSynchronization2 && OptionalDeviceExtensions.HasKHRRenderPass2;
 	}
@@ -542,7 +542,7 @@ public:
 
 	void SetupPresentQueue(VkSurfaceKHR Surface);
 
-	inline const TArray<VkQueueFamilyProperties>& GetQueueFamilyProps()
+	const TArray<VkQueueFamilyProperties>& GetQueueFamilyProps()
 	{
 		return QueueFamilyProps;
 	}
@@ -562,6 +562,13 @@ public:
 	const FVulkanSamplerState& GetGlobalSamplers(FVulkanShaderHeader::EGlobalSamplerType Type) const
 	{
 		return *GlobalSamplers[(uint32)Type];
+	}
+
+	VkBuffer CreateBuffer(VkDeviceSize BufferSize, VkBufferUsageFlags BufferUsageFlags, VkBufferCreateFlags BufferCreateFlags=0) const;
+
+	const TArray<uint32>& GetActiveQueueFamilies() const
+	{
+		return ActiveQueueFamilies;
 	}
 
 private:
@@ -633,6 +640,7 @@ private:
 	FVulkanQueue* PresentQueue = nullptr;  // points to an existing queue
 	bool bAsyncComputeQueue = false;
 	bool bPresentOnComputeQueue = false;
+	TArray<uint32> ActiveQueueFamilies;
 
 	EGpuVendorId VendorId = EGpuVendorId::NotQueried;
 

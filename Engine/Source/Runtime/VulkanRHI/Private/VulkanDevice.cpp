@@ -21,11 +21,22 @@
 #include "VulkanDescriptorSets.h"
 #include "VulkanChunkedPipelineCache.h"
 
-TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
+static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
 	0,
-	TEXT("0 to disable async compute queue (if available)")
-	TEXT("1 to allow async compute queue")
+	TEXT("0 to disable async compute queue (if available)\n")
+	TEXT("1 to allow async compute queue"),
+	ECVF_ReadOnly
+);
+
+int32 GVulkanAllowConcurrentBuffer = 1;
+static TAutoConsoleVariable<int32> GCVarAllowConcurrentBuffer(
+	TEXT("r.Vulkan.AllowConcurrentBuffer"),
+	GVulkanAllowConcurrentBuffer,
+	TEXT("When async compute is supported: \n")
+	TEXT(" 0 to use queue family ownership transfers with buffers\n")
+	TEXT(" 1 to use sharing mode concurrent with buffers"),
+	ECVF_ReadOnly
 );
 
 TAutoConsoleVariable<int32> GAllowPresentOnComputeQueue(
@@ -338,8 +349,15 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 
 		if (VKHasAllFlags(CurrProps.queueFlags, VK_QUEUE_COMPUTE_BIT))
 		{
-			if (ComputeQueueFamilyIndex == -1 &&
-				(GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0 || GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0) && GfxQueueFamilyIndex != FamilyIndex)
+			// Allocate a queue for async compute if:
+ 			// - async compute queue hasn't been found already
+			// - cvars allow for a dedicated async compute queue
+			// - a new family index is available
+			// - Sync2 is available
+			if ((ComputeQueueFamilyIndex == -1) &&
+				(GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0 || GAllowPresentOnComputeQueue.GetValueOnAnyThread() != 0) && 
+				(GfxQueueFamilyIndex != FamilyIndex) && 
+				SupportsParallelRendering())
 			{
 				ComputeQueueFamilyIndex = FamilyIndex;
 				bIsValidQueue = true;
@@ -362,9 +380,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 			continue;
 		}
 
-		int32 QueueIndex = QueueFamilyInfos.Num();
-		QueueFamilyInfos.AddZeroed(1);
-		VkDeviceQueueCreateInfo& CurrQueue = QueueFamilyInfos[QueueIndex];
+		VkDeviceQueueCreateInfo& CurrQueue = QueueFamilyInfos.AddZeroed_GetRef();
 		CurrQueue.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
 		CurrQueue.queueFamilyIndex = FamilyIndex;
 		CurrQueue.queueCount = CurrProps.queueCount;
@@ -401,8 +417,11 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 
 	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(Gpu, DeviceLayers, DeviceExtensions);
 
+	ActiveQueueFamilies.Reserve((int32)EVulkanQueueType::Count);
+
 	// Create Graphics Queue, here we submit command buffers for execution
 	Queues[(int32)EVulkanQueueType::Graphics] = new FVulkanQueue(*this, GfxQueueFamilyIndex, EVulkanQueueType::Graphics);
+	ActiveQueueFamilies.Add(GfxQueueFamilyIndex);
 	if (ComputeQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
@@ -410,17 +429,18 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	}
 	else
 	{
-		// Dedicated queue
-		if (GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0)
-		{
-			bAsyncComputeQueue = true;
-		}
+		bAsyncComputeQueue = true;
+		ActiveQueueFamilies.Add(ComputeQueueFamilyIndex);
 	}
 	Queues[(int32)EVulkanQueueType::AsyncCompute] = new FVulkanQueue(*this, ComputeQueueFamilyIndex, EVulkanQueueType::AsyncCompute);
 	if (TransferQueueFamilyIndex == -1)
 	{
 		// If we didn't find a dedicated Queue, use the default one
 		TransferQueueFamilyIndex = ComputeQueueFamilyIndex;
+	}
+	else
+	{
+		ActiveQueueFamilies.Add(TransferQueueFamilyIndex);
 	}
 	Queues[(int32)EVulkanQueueType::Transfer] = new FVulkanQueue(*this, TransferQueueFamilyIndex, EVulkanQueueType::Transfer);
 
@@ -1752,4 +1772,37 @@ void FVulkanDevice::InitGlobalSamplers()
 
 	// Make sure if bindless handles are being generated that these samplers are the very first
 	check(!GlobalSamplers[0]->GetBindlessHandle().IsValid() || GlobalSamplers[0]->GetBindlessHandle().GetIndex() == 1);
+}
+
+VkBuffer FVulkanDevice::CreateBuffer(VkDeviceSize BufferSize, VkBufferUsageFlags BufferUsageFlags, VkBufferCreateFlags BufferCreateFlags) const
+{
+	VkBufferCreateInfo BufferCreateInfo;
+	BufferCreateInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	BufferCreateInfo.pNext = nullptr;
+	BufferCreateInfo.size = BufferSize;
+	BufferCreateInfo.usage = BufferUsageFlags;
+	BufferCreateInfo.flags = BufferCreateFlags;
+
+	// For descriptors buffers
+	if (GetOptionalExtensions().HasBufferDeviceAddress)
+	{
+		BufferCreateInfo.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+	}
+
+	if (bAsyncComputeQueue && GVulkanAllowConcurrentBuffer)
+	{
+		BufferCreateInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		BufferCreateInfo.queueFamilyIndexCount = ActiveQueueFamilies.Num();
+		BufferCreateInfo.pQueueFamilyIndices = (uint32_t*)ActiveQueueFamilies.GetData();
+	}
+	else
+	{
+		BufferCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+		BufferCreateInfo.queueFamilyIndexCount = 0;
+		BufferCreateInfo.pQueueFamilyIndices = nullptr;
+	}
+
+	VkBuffer BufferHandle = VK_NULL_HANDLE;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device, &BufferCreateInfo, VULKAN_CPU_ALLOCATOR, &BufferHandle));
+	return BufferHandle;
 }
