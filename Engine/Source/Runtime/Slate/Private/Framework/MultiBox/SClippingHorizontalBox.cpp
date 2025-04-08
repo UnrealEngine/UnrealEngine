@@ -13,12 +13,12 @@ namespace UE::Slate
 {
 
 void PrioritizedResize(
-	double InAllottedWidth,
-	double InWrapButtonWidth,
+	float InAllottedWidth,
+	float InWrapButtonWidth,
 	const FMargin& InWrapButtonPadding,
 	int32 InWrapButtonIndex,
 	TArray<FClippingInfo>& InOutClippingInfos,
-	double& OutWrapButtonX
+	TOptional<float>& OutWrapButtonX
 )
 {
 	double WidthOfAllChildren = 0.0;
@@ -285,9 +285,9 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 		}
 	}
 
-	const double InAllottedWidth = AllottedGeometry.GetLocalSize().X;
+	const float InAllottedWidth = AllottedGeometry.GetLocalSize().X;
 	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
-	double WrapButtonX = 0.0;
+	TOptional<float> WrapButtonX;
 
 	if (bAllowWrapButton)
 	{
@@ -329,10 +329,11 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 	}
 
 	// Position the wrap button.
+	if (const float* WrapX = WrapButtonX.GetPtrOrNull())
 	{
 		FGeometry& WrapButtonGeometry = ArrangedChildren[ArrangedChildren.Num() - 1].Geometry;
 		const FVector2D WrapButtonSize = FVector2D(WrapButtonWidth, WrapButtonGeometry.GetLocalSize().Y);
-		WrapButtonGeometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(FVector2f(WrapButtonX, 0)));
+		WrapButtonGeometry = AllottedGeometry.MakeChild(WrapButtonSize, FSlateLayoutTransform(FVector2f(*WrapX, 0)));
 	}
 
 	// Finally, position all children using the clipping information.

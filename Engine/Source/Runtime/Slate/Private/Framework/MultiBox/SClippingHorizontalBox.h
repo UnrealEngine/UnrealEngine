@@ -31,12 +31,12 @@ struct FClippingInfo
 };
 
 void PrioritizedResize(
-	double InAllottedWidth,
-	double InWrapButtonWidth,
+	float InAllottedWidth,
+	float InWrapButtonWidth,
 	const FMargin& InWrapButtonPadding,
 	int32 InWrapButtonIndex,
 	TArray<FClippingInfo>& InOutClippingInfos,
-	double& OutWrapButtonX
+	TOptional<float>& OutWrapButtonX
 );
 
 }; // namespace UE::Slate
