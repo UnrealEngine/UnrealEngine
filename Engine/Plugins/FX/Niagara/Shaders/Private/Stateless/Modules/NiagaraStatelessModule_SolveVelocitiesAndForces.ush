@@ -12,6 +12,8 @@ float3	SolveVelocitiesAndForces_WindScale;
 float3	SolveVelocitiesAndForces_WindBias;
 float3	SolveVelocitiesAndForces_AccelerationScale;
 float3	SolveVelocitiesAndForces_AccelerationBias;
+float3	SolveVelocitiesAndForces_GravityScale;
+float3	SolveVelocitiesAndForces_GravityBias;
 
 uint	SolveVelocitiesAndForces_ConeVelocityEnabled;
 float4	SolveVelocitiesAndForces_ConeQuat;
@@ -48,13 +50,20 @@ struct FStatelessModule_SolveVelocitiesAndForces
 
 void SolveVelocitiesAndForces_IntegratePosition(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float Age, inout float3 Position)
 {
-	const float3 IntVelocity = (ModuleData.Velocity - ModuleData.Wind) + (ModuleData.Wind * Age * Age);
-	const float LambdaDragMass = max(ModuleData.Drag * rcp(ModuleData.Mass), 0.0001f);
-	const float LambdaAge = (1.0f - exp(-(LambdaDragMass * Age))) / LambdaDragMass;
-	Position += IntVelocity * LambdaAge;
-	Position += (Age - LambdaAge) * (ModuleData.Acceleration / LambdaDragMass);
+	if (ModuleData.Drag > 0.0001f)
+	{
+		const float3 TerminalVelocity = ModuleData.Acceleration * rcp(ModuleData.Drag) + ModuleData.Wind;
+		const float3 IntVelocity = ModuleData.Velocity - TerminalVelocity;
+		const float LambdaAge = (1.0f - exp(-(Age * ModuleData.Drag))) * rcp(ModuleData.Drag);
+		Position += IntVelocity * LambdaAge + TerminalVelocity * Age;
+	}
+	else
+	{
+		// without drag, we can use the simpler formula for Newtonian motion v*t + 1/2*a*t²
+		Position += Age * (ModuleData.Velocity + ModuleData.Wind) + 0.5f * ModuleData.Acceleration * Age * Age;
+	}
 }
-	
+
 void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 {
 	// Initialize shared parameters
@@ -63,7 +72,9 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 	ModuleData.Drag = RandomScaleBiasFloat(1, SolveVelocitiesAndForces_DragScale, SolveVelocitiesAndForces_DragBias);
 	ModuleData.Velocity = RandomScaleBiasFloat(2, SolveVelocitiesAndForces_VelocityScale, SolveVelocitiesAndForces_VelocityBias);
 	ModuleData.Wind = RandomScaleBiasFloat(3, SolveVelocitiesAndForces_WindScale, SolveVelocitiesAndForces_WindBias);
-	ModuleData.Acceleration = RandomScaleBiasFloat(4, SolveVelocitiesAndForces_AccelerationScale, SolveVelocitiesAndForces_AccelerationBias);
+	const float MassFactor = rcp(max(ModuleData.Mass, UE_KINDA_SMALL_NUMBER)); // factor in mass for acceleration force
+	ModuleData.Acceleration = MassFactor * RandomScaleBiasFloat(4, SolveVelocitiesAndForces_AccelerationScale, SolveVelocitiesAndForces_AccelerationBias); 
+	ModuleData.Acceleration += RandomScaleBiasFloat(41, SolveVelocitiesAndForces_GravityScale, SolveVelocitiesAndForces_GravityBias);
 
 	if ( SolveVelocitiesAndForces_ConeVelocityEnabled != 0 )
 	{

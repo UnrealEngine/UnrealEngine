@@ -6,7 +6,7 @@ uint4	ShapeLocation_Mode;
 float4	ShapeLocation_Parameters0;
 float4	ShapeLocation_Parameters1;
 
-float3 ShapeLocation_GetLocation(inout FStatelessParticle Particle)
+float3 ShapeLocation_GetLocation()
 {
 	// ENSM_ShapePrimitive::Box | ENSM_ShapePrimitive::Plane
 	BRANCH
@@ -34,10 +34,7 @@ float3 ShapeLocation_GetLocation(inout FStatelessParticle Particle)
 				
 			return Location;
 		}
-		else
-		{
-			return P0 * BoxSize;
-		}
+		return P0 * BoxSize;
 	}
 
 	// ENSM_ShapePrimitive::Cylinder:
@@ -82,7 +79,7 @@ float3 ShapeLocation_GetLocation(inout FStatelessParticle Particle)
 
 void ShapeLocation_Simulate(inout FStatelessParticle Particle)
 {
-	float3 Location = ShapeLocation_GetLocation(Particle);
+	float3 Location = ShapeLocation_GetLocation();
 	Particle.Position += Location;
 	Particle.PreviousPosition += Location;
 }

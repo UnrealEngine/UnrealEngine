@@ -9,7 +9,7 @@
 
 #include "NiagaraStatelessModule_GravityForce.generated.h"
 
-// Applies a gravitational force (in cm/s)
+// Applies a gravitational force (in cm/s). This acceleration is the same regardless of mass, so particles with high and low mass will reach the same velocity.
 UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Gravity Force"))
 class UNiagaraStatelessModule_GravityForce : public UNiagaraStatelessModule
 {

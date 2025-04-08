@@ -17,14 +17,18 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		int32								PreviousVelocityVariableOffset = INDEX_NONE;
 	};
 
-	static FVector3f IntegratePosition(float Age, float Mass, float Drag, const FVector3f& Velocity, const FVector3f& Wind, const FVector3f& Acceleration)
+	static FVector3f IntegratePosition(float Age, float Drag, const FVector3f& Velocity, const FVector3f& Wind, const FVector3f& Acceleration)
 	{
-		const FVector3f IntVelocity = (Velocity - Wind) + (Wind * Age * Age);
-		const float LambdaDragMass = FMath::Max(Drag * (1.0f / Mass), 0.0001f);
-		const float LambdaAge = (1.0f - FMath::Exp(-(LambdaDragMass * Age))) / LambdaDragMass;
-		FVector3f Position = IntVelocity * LambdaAge;
-		Position += (Age - LambdaAge) * (Acceleration / LambdaDragMass);
-		return Position;
+		if (Drag > 0.0001f)
+		{
+			const FVector3f TerminalVelocity = Acceleration / Drag + Wind;
+			const FVector3f IntVelocity = Velocity - TerminalVelocity;
+			const float LambdaAge = (1.0f - FMath::Exp(-(Age * Drag))) / Drag;
+			return IntVelocity * LambdaAge + TerminalVelocity * Age;
+		}
+
+		// without drag, we can use the simpler formula for Newtonian motion v*t + 1/2*a*t²
+		return Age * (Velocity + Wind) + 0.5f * Acceleration * Age * Age;
 	}
 
 	static void ParticleSimulate(const NiagaraStateless::FParticleSimulationContext& ParticleSimulationContext)
@@ -42,7 +46,10 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 			const float Drag				= ParticleSimulationContext.RandomScaleBiasFloat(i, 1, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
 			FVector3f InitialVelocity		= ParticleSimulationContext.RandomScaleBiasFloat(i, 2, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
 			const FVector3f Wind			= ParticleSimulationContext.RandomScaleBiasFloat(i, 3, Parameters->SolveVelocitiesAndForces_WindScale, Parameters->SolveVelocitiesAndForces_WindBias);
-			const FVector3f Acceleration	= ParticleSimulationContext.RandomScaleBiasFloat(i, 4, Parameters->SolveVelocitiesAndForces_AccelerationScale, Parameters->SolveVelocitiesAndForces_AccelerationBias);
+
+			const float MassFactor	= 1 / (FMath::Max(Mass, UE_KINDA_SMALL_NUMBER)); // factor in mass for acceleration force
+			FVector3f Acceleration	= MassFactor * ParticleSimulationContext.RandomScaleBiasFloat(i, 4, Parameters->SolveVelocitiesAndForces_AccelerationScale, Parameters->SolveVelocitiesAndForces_AccelerationBias);
+			Acceleration			+= ParticleSimulationContext.RandomScaleBiasFloat(i, 41, Parameters->SolveVelocitiesAndForces_GravityScale, Parameters->SolveVelocitiesAndForces_GravityBias);
 
 			FVector3f Position			= ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PositionVariableOffset, i, FVector3f::ZeroVector);
 			FVector3f PreviousPosition	= ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, FVector3f::ZeroVector);
@@ -80,8 +87,8 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				//-TODO:
 			}
 
-			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Mass, Drag, InitialVelocity, Wind, Acceleration);
-			PreviousPosition += IntegratePosition(PreviousAgeData[i], Mass, Drag, InitialVelocity, Wind, Acceleration);
+			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Drag, InitialVelocity, Wind, Acceleration);
+			PreviousPosition += IntegratePosition(PreviousAgeData[i], Drag, InitialVelocity, Wind, Acceleration);
 
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PositionVariableOffset, i, Position);
 			ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, PreviousPosition);
@@ -137,8 +144,6 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 	FParameters* Parameters = SetShaderParameterContext.GetParameterNestedStruct<FParameters>();
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.MassRange, Parameters->SolveVelocitiesAndForces_MassScale, Parameters->SolveVelocitiesAndForces_MassBias);
 	SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.DragRange, Parameters->SolveVelocitiesAndForces_DragScale, Parameters->SolveVelocitiesAndForces_DragBias);
-	Parameters->SolveVelocitiesAndForces_DragScale	= FMath::Max(Parameters->SolveVelocitiesAndForces_DragScale, 0.01f);
-	Parameters->SolveVelocitiesAndForces_DragBias	= FMath::Max(Parameters->SolveVelocitiesAndForces_DragBias, 0.01f);
 
 	SetShaderParameterContext.TransformVectorRangeToScaleBias(PhysicsData.VelocityRange, PhysicsData.VelocityCoordinateSpace, Parameters->SolveVelocitiesAndForces_VelocityScale, Parameters->SolveVelocitiesAndForces_VelocityBias);
 	const float VelocityScale = SetShaderParameterContext.ConvertRangeToValue(PhysicsData.LinearVelocityScale);
@@ -153,8 +158,8 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 		SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.GravityRange, GravityScale, GravityBias);
 		Parameters->SolveVelocitiesAndForces_AccelerationScale	= SpaceTransforms.TransformVector(PhysicsData.AccelerationCoordinateSpace, AccelerationScale);
 		Parameters->SolveVelocitiesAndForces_AccelerationBias	= SpaceTransforms.TransformVector(PhysicsData.AccelerationCoordinateSpace, AccelerationBias);
-		Parameters->SolveVelocitiesAndForces_AccelerationScale	+= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityScale);
-		Parameters->SolveVelocitiesAndForces_AccelerationBias	+= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityBias);
+		Parameters->SolveVelocitiesAndForces_GravityScale	= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityScale);
+		Parameters->SolveVelocitiesAndForces_GravityBias	= SpaceTransforms.TransformVector(ENiagaraCoordinateSpace::World, GravityBias);
 	}
 
 	Parameters->SolveVelocitiesAndForces_ConeVelocityEnabled = PhysicsData.bConeVelocity ? 1 : 0;

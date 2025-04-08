@@ -69,8 +69,8 @@ void StatelessMain(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIn
 	uint LinearThreadId = GetUnWrappedDispatchThreadId(GroupId, GroupThreadIndex, THREADGROUP_SIZE);
 
 	// Initialize our particle data
-	FStatelessParticle Particle;
-	Particle.Age = -1.0f;
+	FStatelessParticle Particle = (FStatelessParticle)0;;
+	Particle.Age = -1.0f;	
 
 	// Find which spawn info we belong to and fill out details
 	uint ModuleSeedOffset = 0;
