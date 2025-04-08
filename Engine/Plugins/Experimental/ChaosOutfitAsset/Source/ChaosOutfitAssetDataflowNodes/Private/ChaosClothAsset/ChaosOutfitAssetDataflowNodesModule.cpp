@@ -4,8 +4,10 @@
 #include "ChaosClothAsset/GetClothAssetNode.h"
 #include "ChaosClothAsset/GetOutfitAssetNode.h"
 #include "ChaosClothAsset/MakeOutfitNode.h"
+#include "ChaosClothAsset/MakeSizedOutfitNode.h"
 #include "ChaosClothAsset/MergeOutfitsNode.h"
 #include "ChaosClothAsset/OutfitAssetTerminalNode.h"
+#include "ChaosClothAsset/SizedOutfitSourceAnyType.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
@@ -28,6 +30,7 @@ namespace UE::Chaos::ClothAsset
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetClothAssetNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosGetOutfitAssetNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMakeOutfitNode);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMakeSizedOutfitNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetMergeOutfitsNode);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FChaosOutfitAssetTerminalNode);
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -45,6 +48,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosClothAssetArrayAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
 			UE_DATAFLOW_REGISTER_ANYTYPE(FChaosClothAssetOrArrayAnyType);
 			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosClothAssetOrArrayAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
+			UE_DATAFLOW_REGISTER_ANYTYPE(FChaosSizedOutfitSourceOrArrayAnyType);
+			DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FChaosSizedOutfitSourceOrArrayAnyType", OutfitAssetNodeHeaderColor, DefaultWireThickness);
 		}
 	}  // namespace Private
 

@@ -2,7 +2,8 @@
 
 #include "ChaosClothAsset/OutfitAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
-#include "Engine/SkinnedAssetCommon.h"
+#include "ChaosClothAsset/CollectionOutfitFacade.h"
+#include "Engine/SkeletalMesh.h"
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"
 #endif
@@ -47,6 +48,8 @@ bool UChaosOutfitAsset::HasValidClothSimulationModels() const
 
 void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
 {
+	using namespace UE::Chaos::OutfitAsset;
+
 	// Stop the rendering
 	ReleaseResources();
 
@@ -60,7 +63,8 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
 			Pieces,
 			TempReferenceSkeleton,
 			TempSkeletalMeshRenderData,
-			Materials);
+			Materials,
+			OutfitCollection);
 	}
 	else
 	{
@@ -68,7 +72,20 @@ void UChaosOutfitAsset::Build(const TObjectPtr<const UChaosOutfit> Outfit)
 			Pieces,
 			TempReferenceSkeleton,
 			TempSkeletalMeshRenderData,
-			Materials);
+			Materials,
+			OutfitCollection);
+	}
+
+	// Populate the body sizes
+	const FCollectionOutfitConstFacade OutfitFacade(OutfitCollection);
+	const TArray<FString> OutfitBodyPartsSkeletalMeshes = OutfitFacade.GetOutfitBodyPartsSkeletalMeshes();
+	Bodies.Reset(OutfitBodyPartsSkeletalMeshes.Num());
+	for (const FString& OutfitBodyPartsSkeletalMesh : OutfitBodyPartsSkeletalMeshes)
+	{
+		if (USkeletalMesh* const Body = LoadObject<USkeletalMesh>(this, *OutfitBodyPartsSkeletalMesh))
+		{
+			Bodies.Emplace(Body);
+		}
 	}
 
 	// Set the new reference skeleton

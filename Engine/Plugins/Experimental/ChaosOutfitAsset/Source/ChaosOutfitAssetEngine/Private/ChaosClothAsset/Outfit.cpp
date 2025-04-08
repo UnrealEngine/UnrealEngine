@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/Outfit.h"
+#include "ChaosClothAsset/OutfitAsset.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
+#include "ChaosClothAsset/CollectionOutfitFacade.h"
 #include "ChaosClothAsset/OutfitAssetPrivate.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
@@ -560,13 +562,13 @@ UChaosOutfit::UChaosOutfit(const FObjectInitializer& ObjectInitializer)
 		Pieces,
 		ReferenceSkeleton,
 		RenderData,
-		Materials);
+		Materials,
+		OutfitCollection);
 }
 
 UChaosOutfit::UChaosOutfit(FVTableHelper& Helper)
 	: Super(Helper)
-{
-}
+{}
 
 UChaosOutfit::~UChaosOutfit() = default;
 
@@ -576,6 +578,7 @@ void UChaosOutfit::Append(const UChaosOutfit& Other)
 		Other.GetReferenceSkeleton(),
 		Other.RenderData.Get(),
 		Other.Materials,
+		Other.OutfitCollection,
 		Other.Pieces.Num(),
 		[this, &Other](int32 Index) -> FChaosOutfitPiece
 		{
@@ -584,15 +587,22 @@ void UChaosOutfit::Append(const UChaosOutfit& Other)
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
-		Materials);
+		Materials,
+		OutfitCollection);
 }
 
 void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
 {
+	const FManagedArrayCollection EmptyOutfitCollection;
+	const FManagedArrayCollection* const InOutfitCollection = ExactCast<const UChaosOutfitAsset>(&ClothAssetBase) ?
+		&ExactCast<const UChaosOutfitAsset>(&ClothAssetBase)->GetOutfitCollection() :
+		&EmptyOutfitCollection;
+
 	Merge(
 		ClothAssetBase.GetRefSkeleton(),
 		ClothAssetBase.GetResourceForRendering(),
 		ClothAssetBase.GetMaterials(),
+		*InOutfitCollection,
 		ClothAssetBase.GetNumClothSimulationModels(),
 		[this, &ClothAssetBase](int32 Index) -> FChaosOutfitPiece
 		{
@@ -601,25 +611,29 @@ void UChaosOutfit::Add(const UChaosClothAssetBase& ClothAssetBase)
 		Pieces,
 		ReferenceSkeleton,
 		RenderData.Get(),
-		Materials);
+		Materials,
+		OutfitCollection);
 }
 
 void UChaosOutfit::CopyTo(
 	TArray<FChaosOutfitPiece>& OutPieces,
 	FReferenceSkeleton& OutReferenceSkeleton,
 	TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
-	TArray<FSkeletalMaterial>& OutMaterials) const
+	TArray<FSkeletalMaterial>& OutMaterials,
+	FManagedArrayCollection& OutOutfitCollection) const
 {
 	Init(
 		OutPieces,
 		OutReferenceSkeleton,
 		OutSkeletalMeshRenderData,
-		OutMaterials);
+		OutMaterials,
+		OutOutfitCollection);
 
 	Merge(
 		ReferenceSkeleton,
 		RenderData.Get(),
 		Materials,
+		OutfitCollection,
 		Pieces.Num(),
 		[this](int32 Index) -> FChaosOutfitPiece
 		{
@@ -628,7 +642,8 @@ void UChaosOutfit::CopyTo(
 		OutPieces,
 		OutReferenceSkeleton,
 		OutSkeletalMeshRenderData.Get(),
-		OutMaterials);
+		OutMaterials,
+		OutOutfitCollection);
 }
 
 void UChaosOutfit::Serialize(FArchive& Ar)
@@ -644,12 +659,14 @@ void UChaosOutfit::Init(
 	TArray<FChaosOutfitPiece>& OutPieces,
 	FReferenceSkeleton& OutReferenceSkeleton,
 	TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
-	TArray<FSkeletalMaterial>& OutMaterials)
+	TArray<FSkeletalMaterial>& OutMaterials,
+	FManagedArrayCollection& OutOutfitCollection)
 {
 	OutPieces.Reset();
 	OutReferenceSkeleton.Empty();
 	OutSkeletalMeshRenderData = MakeUnique<RenderDataType>();
 	OutMaterials.Reset();
+	OutOutfitCollection.Reset();
 
 	// Create a default valid reference skeleton
 	OutReferenceSkeleton.Empty(1);
@@ -665,6 +682,10 @@ void UChaosOutfit::Init(
 
 	// Set default values for the empty render data that can be usefully used in a merge
 	OutSkeletalMeshRenderData->bSupportRayTracing = false;
+
+	// Init outfit collection
+	UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutOutfitCollection);
+	OutfitFacade.DefineSchema();
 }
 
 template<typename InLODRenderDataType, typename OutLODRenderDataType>
@@ -868,12 +889,14 @@ void UChaosOutfit::Merge(
 	const FReferenceSkeleton& InReferenceSkeleton,
 	const InRenderDataType* const InSkeletalMeshRenderData,
 	const TArray<FSkeletalMaterial>& InMaterials,
+	const FManagedArrayCollection& InOutfitCollection,
 	const int32 NumPieces,
 	TFunction<FChaosOutfitPiece(int32)>&& MakePiece,
 	TArray<FChaosOutfitPiece>& OutPieces,
 	FReferenceSkeleton& OutReferenceSkeleton,
 	OutRenderDataType* const OutSkeletalMeshRenderData,
-	TArray<FSkeletalMaterial>& OutMaterials)
+	TArray<FSkeletalMaterial>& OutMaterials,
+	FManagedArrayCollection& OutOutfitCollection)
 {
 	using namespace UE::Chaos::ClothAsset::Private;
 
@@ -933,4 +956,8 @@ void UChaosOutfit::Merge(
 		OutSkeletalMeshRenderData->NumNonOptionalLODs = NumLODs;
 		OutSkeletalMeshRenderData->bSupportRayTracing = OutSkeletalMeshRenderData->bSupportRayTracing || InSkeletalMeshRenderData->bSupportRayTracing;
 	}
+
+	// Merge outfit collection
+	UE::Chaos::OutfitAsset::FCollectionOutfitFacade OutfitFacade(OutOutfitCollection);
+	OutfitFacade.Append(InOutfitCollection);
 }

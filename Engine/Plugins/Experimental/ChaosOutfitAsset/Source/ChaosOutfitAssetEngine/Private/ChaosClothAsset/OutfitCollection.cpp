@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ChaosClothAsset/OutfitCollection.h"
+
+namespace UE::Chaos::OutfitAsset
+{
+	/**
+	 * Outfit collection reserved group and attribute names.
+	 */
+	namespace OutfitCollection
+	{
+		namespace Group
+		{
+			const FName Outfits(TEXT("OutfitCollection::Outfits"));
+			const FName Pieces(TEXT("OutfitCollection::Pieces"));
+			const FName BodySizes(TEXT("OutfitCollection::BodySizes"));
+			const FName BodyParts(TEXT("OutfitCollection::BodyParts"));
+			const FName Measurements(TEXT("OutfitCollection::Measurements"));
+		}
+		namespace Attribute
+		{
+			// Outfits group
+			namespace Outfits
+			{
+				const FName Guid(TEXT("Guid"));  // FGuid
+				const FName BodySize(TEXT("BodySize"));  // int32 -> BodySizes
+				const FName Name(TEXT("Name"));  // FString
+				const FName PiecesStart(TEXT("PiecesStart"));  // int32 -> OutfitPieces
+				const FName PiecesCount(TEXT("PiecesCount"));  // int32
+			}
+			// Pieces group
+			namespace Pieces
+			{
+				const FName Guid(TEXT("Guid"));  // FGuid
+				const FName Name(TEXT("Name"));  // FString
+			}
+			// BodySizes group
+			namespace BodySizes
+			{
+				const FName Name(TEXT("Name"));  // FString
+				const FName BodyPartsStart(TEXT("BodyPartsStart"));  // int32 -> BodyParts
+				const FName BodyPartsCount(TEXT("BodyPartsCount"));  // int32
+				const FName MeasurementsStart(TEXT("MeasurementsStart"));  // int32 -> Measurements
+				const FName MeasurementsCount(TEXT("MeasurementsCount"));  // int32
+			}
+			// BodyParts group
+			namespace BodyParts
+			{
+				const FName SkeletalMesh(TEXT("SkeletalMesh"));  // FString
+			}
+			// Measurements group
+			namespace Measurements
+			{
+				const FName Name(TEXT("Name"));  // FString
+			}
+		}
+	}
+}

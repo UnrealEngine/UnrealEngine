@@ -18,6 +18,7 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 				"ChaosOutfitAssetEngine",
 				"DataflowCore",
 				"DataflowNodes",
+				"Engine",
 			}
 		);
 	}

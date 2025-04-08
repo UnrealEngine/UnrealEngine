@@ -28,6 +28,11 @@ public:
 	virtual void PostLoad() override;
 	//~ End UObject interface
 
+	const FManagedArrayCollection& GetOutfitCollection() const
+	{
+		return OutfitCollection;
+	}
+
 private:
 	//~ Begin UChaosClothAssetBase interface
 	virtual bool HasValidClothSimulationModels() const override;
@@ -75,4 +80,10 @@ private:
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
+
+	UPROPERTY()
+	TArray<TObjectPtr<USkeletalMesh>> Bodies;  // Only contains dependencies, populated from the outfit collection
+
+	UPROPERTY()
+	FManagedArrayCollection OutfitCollection;
 };

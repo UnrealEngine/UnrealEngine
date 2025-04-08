@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/Object.h"
 #include "ReferenceSkeleton.h"
@@ -12,6 +13,7 @@
 class UChaosClothAssetBase;
 class FSkeletalMeshRenderData;
 class UPhysicsAsset;
+class USkeletalMesh;
 struct FChaosClothSimulationModel;
 struct FManagedArrayCollection;
 struct FSkeletalMaterial;
@@ -74,7 +76,7 @@ struct TStructOpsTypeTraits<FChaosOutfitPiece> : public TStructOpsTypeTraitsBase
 /**
  * Outfit class to handle the assembly of an outfit asset.
  */
-UCLASS(Experimental)
+UCLASS(Experimental, BlueprintType)
 class CHAOSOUTFITASSETENGINE_API UChaosOutfit final : public UObject
 {
 	GENERATED_BODY()
@@ -91,11 +93,21 @@ public:
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		TUniquePtr<FSkeletalMeshRenderData>& OutSkeletalMeshRenderData,
-		TArray<FSkeletalMaterial>& OutMaterials) const;
+		TArray<FSkeletalMaterial>& OutMaterials,
+		FManagedArrayCollection& OutOutfitCollection) const;
 
 	const TArray<FChaosOutfitPiece>& GetPieces() const
 	{
 		return Pieces;
+	}
+
+	const FManagedArrayCollection& GetOutfitCollection() const
+	{
+		return OutfitCollection;
+	}
+	FManagedArrayCollection& GetOutfitCollection()
+	{
+		return OutfitCollection;
 	}
 
 	const FReferenceSkeleton& GetReferenceSkeleton() const
@@ -115,7 +127,8 @@ public:
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		TUniquePtr<RenderDataType>& OutSkeletalMeshRenderData,
-		TArray<FSkeletalMaterial>& OutMaterials);
+		TArray<FSkeletalMaterial>& OutMaterials,
+		FManagedArrayCollection& OutOutfitCollection);
 private:
 	template<typename InLODRenderDataType, typename OutLODRenderDataType>
 	static void MergeLODRenderDatas(
@@ -131,18 +144,23 @@ private:
 		const FReferenceSkeleton& InReferenceSkeleton,
 		const InRenderDataType* const InRenderData,
 		const TArray<FSkeletalMaterial>& InMaterials,
+		const FManagedArrayCollection& InOutfitCollection,
 		const int32 NumPieces,
 		TFunction<FChaosOutfitPiece(int32)>&& MakePiece,
 		TArray<FChaosOutfitPiece>& OutPieces,
 		FReferenceSkeleton& OutReferenceSkeleton,
 		OutRenderDataType* const OutRenderData,
-		TArray<FSkeletalMaterial>& OutMaterials);
+		TArray<FSkeletalMaterial>& OutMaterials,
+		FManagedArrayCollection& OutOutfitCollection);
 
 	UPROPERTY()
 	TArray<FChaosOutfitPiece> Pieces;
 
 	UPROPERTY()
 	TArray<FSkeletalMaterial> Materials;
+
+	UPROPERTY()
+	FManagedArrayCollection OutfitCollection;
 
 	FReferenceSkeleton ReferenceSkeleton;
 
