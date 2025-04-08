@@ -128,6 +128,7 @@ public:
 	virtual void OnFocusViewportToSelection() override;
 	virtual EVisibility GetTransformToolbarVisibility() const override;
 	virtual UWorld* GetWorld() const override;
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	virtual void ToggleInViewportContextMenu() override;
 
 	virtual void HideInViewportContextMenu() override;
@@ -177,6 +178,11 @@ public:
 	 * @return true if the active viewport is currently being used for play in editor
 	 */
 	bool IsPlayInEditorViewportActive() const;
+
+	/**
+	 * @return The active play client, if any 
+	 */
+	UGameViewportClient* GetPlayClient() const;
 
 	/**
 	 * Called on all viewports, when actor selection changes.
@@ -464,6 +470,7 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	TSharedRef<SWidget> BuildPIEViewportToolbar();
 
 	virtual void OnIncrementPositionGridSize() override;
 	virtual void OnDecrementPositionGridSize() override;
@@ -485,9 +492,19 @@ private:
 	void HandleViewportSettingChanged(FName PropertyName);
 
 	/**
+	 * Handles which viewport toolbar is active.
+	 */
+	int32 GetViewportToolbarIndex() const;
+
+	/**
 	 * Called when the advanced settings should be opened.
 	 */
 	void OnAdvancedSettings();
+
+	/**
+	 * Called when the play settings should be opened.
+	 */
+	void OnPlaySettings();
 
 	/**
 	 * Called when immersive mode is toggled by the user
@@ -770,6 +787,9 @@ private:
 
 	/** Show the mouse capture label with the specified vertical and horizontal alignment */
 	void ShowMouseCaptureLabel(ELabelAnchorMode AnchorMode);
+	
+	/** Build the mouse capture label widget */
+	TSharedRef<SWidget> BuildMouseCaptureWidget();
 
 	/** Hide the mouse capture label */
 	void HideMouseCaptureLabel();
@@ -838,6 +858,9 @@ private:
 
 	/** Level viewport client */
 	TSharedPtr<FLevelEditorViewportClient> LevelViewportClient;
+	
+	/** The GameViewportClient */
+	TWeakObjectPtr<UGameViewportClient> PlayClient;
 
 	/** The brush to use if this viewport is in debug mode */
 	const FSlateBrush* DebuggingBorder;

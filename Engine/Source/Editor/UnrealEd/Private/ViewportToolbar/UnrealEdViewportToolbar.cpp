@@ -3693,56 +3693,50 @@ FToolMenuEntry CreateScreenPercentageSubmenu()
 
 FToolMenuEntry CreateScalabilitySubmenu()
 {
-	return FToolMenuEntry::InitDynamicEntry(
+	FToolMenuEntry ScalabilitySubmenu = FToolMenuEntry::InitSubMenu(
 		"Scalability",
-		FNewToolMenuSectionDelegate::CreateLambda(
-			[](FToolMenuSection& InnerSection) -> void
+		LOCTEXT("ScalabilitySubMenu", "Viewport Scalability"),
+		TAttribute<FText>::CreateLambda([]()
+		{
+			if (UE::UnrealEd::IsScalabilityWarningVisible())
 			{
-				FToolMenuEntry& ScalabilitySubmenu = InnerSection.AddSubMenu(
-					"Scalability",
-					LOCTEXT("ScalabilitySubMenu", "Viewport Scalability"),
-					TAttribute<FText>::CreateLambda([]()
-					{
-						if (UE::UnrealEd::IsScalabilityWarningVisible())
-						{
-							return UE::UnrealEd::GetScalabilityWarningTooltip();
-						}
-
-						return LOCTEXT("ScalabilitySubMenu", "Viewport Scalability");
-					}),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* InMenu) -> void
-						{
-							FToolMenuSection& Section = InMenu->FindOrAddSection(NAME_None);
-							Section.AddEntry(FToolMenuEntry::InitWidget(
-								"ScalabilitySettings", SNew(SScalabilitySettings), FText(), true
-							));
-						}
-					),
-					FToolUIAction(),
-					EUserInterfaceActionType::Button,
-					false,
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
-				);
-
-				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible));
-
-				ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
-					[]() -> bool
-					{
-						return !UE::UnrealEd::IsScalabilityWarningVisible();
-					}
-				);
-
-				// We need the warning style when we've raised this entry to the top-level toolbar to draw
-				// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
-				// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
-				// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
-				// we get the desired warning effect.
-				ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
+				return UE::UnrealEd::GetScalabilityWarningTooltip();
 			}
-		)
+
+			return LOCTEXT("ScalabilitySubMenu", "Viewport Scalability");
+		}),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InMenu) -> void
+			{
+				FToolMenuSection& Section = InMenu->FindOrAddSection(NAME_None);
+				Section.AddEntry(FToolMenuEntry::InitWidget(
+					"ScalabilitySettings", SNew(SScalabilitySettings), FText(), true
+				));
+			}
+		),
+		FToolUIAction(),
+		EUserInterfaceActionType::Button,
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
 	);
+
+	ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible));
+
+	ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
+		[]() -> bool
+		{
+			return !UE::UnrealEd::IsScalabilityWarningVisible();
+		}
+	);
+
+	// We need the warning style when we've raised this entry to the top-level toolbar to draw
+	// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
+	// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
+	// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
+	// we get the desired warning effect.
+	ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
+	
+	return ScalabilitySubmenu;
 }
 
 FText GetCameraSpeedTooltip()

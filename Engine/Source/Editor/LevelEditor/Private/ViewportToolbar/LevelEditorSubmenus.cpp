@@ -2,11 +2,13 @@
 
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 
+#include "AudioDevice.h"
 #include "Bookmarks/BookmarkUI.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Camera/CameraActor.h"
 #include "EditorViewportCommands.h"
 #include "Engine/SceneCapture.h"
+#include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "FoliageType.h"
 #include "GameFramework/ActorPrimitiveColorHandler.h"
@@ -2161,6 +2163,40 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 	return Entry;
 }
 
+FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"PerformanceAndScalability",
+		LOCTEXT("PerformanceAndScalabilityLabel", "Performance & Scalability"),
+		LOCTEXT("PerformanceAndScalabilityTooltip", "Performance and scalability tools tied to this viewport."),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
+			{
+				{
+					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
+
+					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntry.SetShowInToolbarTopLevel(true);
+				}
+
+				{
+					FToolMenuSection& PerformanceAndScalabilitySection = Submenu->FindOrAddSection(
+						"PerformanceAndScalability",
+						LOCTEXT("PerformanceAndScalabilitySectionLabel", "Performance & Scalability")
+					);
+
+					PerformanceAndScalabilitySection.AddEntry(CreateFeatureLevelPreviewSubmenu());
+					PerformanceAndScalabilitySection.AddEntry(UE::UnrealEd::CreateScalabilitySubmenu());
+				}
+			}
+		)
+	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+	return Entry;
+}
+
 void GenerateViewportLayoutsMenu(UToolMenu* InMenu)
 {
 	ULevelViewportContext* const LevelViewportContext = InMenu->FindContext<ULevelViewportContext>();
@@ -2326,6 +2362,78 @@ TSharedRef<SWidget> BuildVolumeControlCustomWidget()
 	// clang-format on
 }
 
+FAudioDeviceHandle GetAudioFromViewport(const TWeakPtr<::SLevelViewport>& WeakViewport)
+{
+	if (TSharedPtr<::SLevelViewport> Viewport = WeakViewport.Pin())
+	{
+		if (UGameViewportClient* Client = Viewport->GetPlayClient())
+		{
+			return Client->GetWorld()->GetAudioDevice();
+		}
+	}
+	return FAudioDeviceHandle();
+}
+
+TSharedRef<SWidget> BuildPIEVolumeControlCustomWidget(const TWeakPtr<::SLevelViewport>& Viewport)
+{
+	// clang-format off
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(0.9f)
+		.MinWidth(100.0f)
+		.Padding(FMargin(2.0f, 0.0f, 0.0f, 0.0f))
+		[
+			SNew(SVolumeControl)
+				.ToolTipText_Lambda([WeakViewport = Viewport]
+				{
+					if (FAudioDeviceHandle Audio = GetAudioFromViewport(WeakViewport))
+					{
+						if (Audio->IsAudioDeviceMuted())
+						{
+							return LOCTEXT("PIEMuted", "Muted");
+						}
+								
+						const float Volume = Audio->GetTransientPrimaryVolume() * 100.0f;
+						return FText::AsNumber(FMath::RoundToInt(Volume));
+					}
+					return LOCTEXT("PIEVolume", "PIE Volume");
+				})
+				.Volume_Lambda([WeakViewport = Viewport]
+				{
+					if (FAudioDeviceHandle Audio = GetAudioFromViewport(WeakViewport))
+					{
+						return Audio->GetTransientPrimaryVolume();
+					}
+					return 0.0f;
+				})
+				.OnVolumeChanged_Lambda([WeakViewport = Viewport](float Volume)
+				{
+					if (FAudioDeviceHandle Audio = GetAudioFromViewport(WeakViewport))
+					{
+						Audio->SetTransientPrimaryVolume(Volume);
+					}
+				})
+				.Muted_Lambda([WeakViewport = Viewport]
+				{
+					if (FAudioDeviceHandle Audio = GetAudioFromViewport(WeakViewport))
+					{
+						return Audio->IsAudioDeviceMuted();
+					}
+					return false;
+				})
+				.OnMuteChanged_Lambda([WeakViewport = Viewport](bool bMuted)
+				{
+					if (FAudioDeviceHandle Audio = GetAudioFromViewport(WeakViewport))
+					{
+						Audio->SetDeviceMuted(bMuted);
+					}
+				})
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(0.1f);
+	// clang-format on
+}
+
 FToolMenuEntry CreateSettingsSubmenu()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
@@ -2337,13 +2445,12 @@ FToolMenuEntry CreateSettingsSubmenu()
 			{
 				{
 					{
-						FToolMenuSection& SettingsSection =
-							Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
-						SettingsSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"Volume", BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")
-							)
-						);
+						FToolMenuSection& SettingsSection = Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
+						SettingsSection.AddEntry(FToolMenuEntry::InitWidget(
+							"Volume",
+							BuildVolumeControlCustomWidget(),
+							LOCTEXT("VolumeControlLabel", "Volume")
+						));
 					}
 					// Mouse Control
 					{
@@ -2396,12 +2503,10 @@ FToolMenuEntry CreateSettingsSubmenu()
 					}
 					// Viewport advanced settings
 					{
-						{
-							FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None, FText());
-							UnnamedSection.AddSeparator(NAME_None);
+						FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None, FText());
+						UnnamedSection.AddSeparator(NAME_None);
 						const FLevelViewportCommands& LevelViewportActions = FLevelViewportCommands::Get();
-							UnnamedSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
-						}
+						UnnamedSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
 					}
 
 					// Cascade
@@ -2427,6 +2532,44 @@ FToolMenuEntry CreateSettingsSubmenu()
 							bInOpenSubMenuOnClick,
 							FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.ParticleSystemComponent"))
 						);
+					}
+				}
+			}
+		)
+	);
+
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
+	return Entry;
+}
+
+FToolMenuEntry CreatePIESettingsSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Settings",
+		LOCTEXT("SettingsSubmenuLabel", "Settings"),
+		LOCTEXT("SettingsSubmenuTooltip", "Viewport-related settings"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
+			{
+				{
+					if (ULevelViewportContext* Context = Submenu->FindContext<ULevelViewportContext>())
+					{
+						FToolMenuSection& SettingsSection = Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
+						SettingsSection.AddEntry(FToolMenuEntry::InitWidget(
+							"Volume",
+							BuildPIEVolumeControlCustomWidget(Context->LevelViewport),
+							LOCTEXT("VolumeControlLabel", "Volume")
+						));
+					}
+					
+					// Viewport advanced settings
+					{
+						FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None, FText());
+						UnnamedSection.AddSeparator(NAME_None);
+						const FLevelViewportCommands& LevelViewportActions = FLevelViewportCommands::Get();
+						UnnamedSection.AddMenuEntry(LevelViewportActions.PlaySettings);
 					}
 				}
 			}

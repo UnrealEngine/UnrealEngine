@@ -88,6 +88,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Opens the advanced viewport settings */
 	TSharedPtr< FUICommandInfo > AdvancedSettings;
+	
+	/** Opens the play settings for PIE */
+	TSharedPtr< FUICommandInfo > PlaySettings;
 
 	/** Toggles game preview in the viewport */
 	TSharedPtr< FUICommandInfo > ToggleGameView;

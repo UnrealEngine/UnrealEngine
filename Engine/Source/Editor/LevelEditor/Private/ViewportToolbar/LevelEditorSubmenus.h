@@ -43,10 +43,13 @@ FToolMenuEntry CreateShowSubmenu();
 FToolMenuEntry CreateFeatureLevelPreviewSubmenu();
 FToolMenuEntry CreateMaterialQualityLevelSubmenu();
 FToolMenuEntry CreatePerformanceAndScalabilitySubmenu();
+FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu();
 
 void GenerateViewportLayoutsMenu(UToolMenu* InMenu);
 TSharedRef<SWidget> BuildVolumeControlCustomWidget();
+TSharedRef<SWidget> BuildPIEVolumeControlCustomWidget(const TWeakPtr<SLevelViewport>& Viewport);
 FToolMenuEntry CreateSettingsSubmenu();
+FToolMenuEntry CreatePIESettingsSubmenu();
 
 FToolMenuEntry CreateViewportSizingSubmenu();
 

@@ -96,6 +96,13 @@ void FLevelViewportCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord()
 	);
+	UI_COMMAND(
+		PlaySettings,
+		"Open Play Preferences...",
+		"Opens the play settings",
+		EUserInterfaceActionType::Button,
+		FInputChord()
+	);
 
 	// Generate a command for each volume class
 	{
