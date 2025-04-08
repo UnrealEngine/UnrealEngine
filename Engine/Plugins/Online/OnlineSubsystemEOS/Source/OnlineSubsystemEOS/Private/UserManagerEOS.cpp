@@ -1254,7 +1254,7 @@ void FUserManagerEOS::CallEOSConnectLogin(int32 LocalUserNum, const FOnlineAccou
 	UE_EOS_CHECK_API_MISMATCH(EOS_CONNECT_USERLOGININFO_API_LATEST, 2);
 	const FTCHARToUTF8 DisplayNameUtf8(*GetPlatformDisplayName(LocalUserNum));
 	UserLoginInfo.DisplayName = DisplayNameUtf8.Get();
-	UserLoginInfo.NsaIdToken = nullptr; // Not set when EAS is not used
+	UserLoginInfo.NsaIdToken = nullptr; // Must be null when EOS_ECT_NINTENDO_NSA_ID_TOKEN is used
 
 	Options.UserLoginInfo = &UserLoginInfo;
 #endif
@@ -1805,6 +1805,9 @@ void FUserManagerEOS::FullLoginCallback(int32 LocalUserNum, EOS_EpicAccountId Ac
 		UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_ADDNOTIFYONPRESENCECHANGED_API_LATEST, 1);
 		PresenceNotificationId = EOS_Presence_AddNotifyOnPresenceChanged(EOSSubsystem->PresenceHandle, &Options, CallbackObj, CallbackObj->GetCallbackPtr());
 	}
+
+	// Set the ProductUserId mapping if the platform supports it
+	EOSSubsystem->GetEOSHelpers()->AddProductUserIdMapping(EOSSubsystem->GetEOSPlatformHandle(), UserId, LocalUserNum);
 
 	// We add the local user
 	FLocalUserEOS& LocalUser = UpdateLocalUser(LocalUserNum, AccountId, UserId);
