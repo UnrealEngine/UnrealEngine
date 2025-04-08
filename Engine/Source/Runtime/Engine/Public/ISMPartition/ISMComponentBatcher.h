@@ -26,6 +26,21 @@ public:
 	 * @param	InTransformFunc		Function that takes the world space transform of an instance and modifies it. Must return a world space transform.
 	 */
 	ENGINE_API void Add(const UActorComponent* InActorComponent, TFunctionRef<FTransform(const FTransform&)> InTransformFunc);
+
+	/**
+	 * Add a single component to be batched
+	 * @param	InActorComponent	Component to be batched
+	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
+	 */
+	ENGINE_API void Add(const UActorComponent* InComponent, TFunctionRef<bool(const FBox&)> InFilterFunc);
+
+	/**
+	 * Add a single component to be batched
+	 * @param	InActorComponent	Component to be batched
+	 * @param	InTransformFunc		Function that takes the world space transform of an instance and modifies it. Must return a world space transform.
+	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
+	 */
+	ENGINE_API void Add(const UActorComponent* InComponent, TFunctionRef<FTransform(const FTransform&)> InTransformFunc, TFunctionRef<bool(const FBox&)> InFilterFunc);
 	
 	/**
 	 * Add an array of component to be batched
@@ -36,7 +51,7 @@ public:
 	{
 		for (const UActorComponent* InComponent : InComponents)
 		{
-			AddInternal(InComponent, TOptional<TFunctionRef<FTransform(const FTransform&)>>());
+			Add(InComponent);
 		}
 	}
 
@@ -50,7 +65,36 @@ public:
 	{
 		for (const UActorComponent* InComponent : InComponents)
 		{
-			AddInternal(InComponent, InTransformFunc);
+			Add(InComponent, InTransformFunc);
+		}
+	}
+
+	/**
+	 * Add an array of components to be batched
+	 * @param	InComponents		Components to be batched
+	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
+	 */
+	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	void Append(const TArray<TComponentClass*>& InComponents, TFunctionRef<bool(const FBox&)> InFilterFunc)
+	{
+		for (const UActorComponent* InComponent : InComponents)
+		{
+			Add(InComponent, InFilterFunc);
+		}
+	}
+
+	/**
+	 * Add an array of components to be batched
+	 * @param	InComponents		Components to be batched
+	 * @param	InFilterFunc		Function that can be used to filter out instances based on their world bounds.
+	 * @param	InTransformFunc		Function that takes the world space transform of an instance and modifies it. Must return a world space transform.
+	 */
+	template<typename TComponentClass = UActorComponent, typename = typename TEnableIf<TIsDerivedFrom<TComponentClass, UActorComponent>::IsDerived>::Type>
+	void Append(const TArray<TComponentClass*>& InComponents, TFunctionRef<FTransform(const FTransform&)> InTransformFunc, TFunctionRef<bool(const FBox&)> InFilterFunc)
+	{
+		for (const UActorComponent* InComponent : InComponents)
+		{
+			Add(InComponent, InTransformFunc, InFilterFunc);
 		}
 	}
 
@@ -81,7 +125,7 @@ public:
 	}
 
 protected:
-	void ENGINE_API AddInternal(const UActorComponent* InComponent, TOptional<TFunctionRef<FTransform(const FTransform&)>> InTransformFunc);
+	void ENGINE_API AddInternal(const UActorComponent* InComponent, TOptional<TFunctionRef<FTransform(const FTransform&)>> InTransformFunc, TOptional<TFunctionRef<bool(const FBox&)>> InFilterFunc);
 	void ENGINE_API ComputeHash() const;
 
 	mutable uint32 Hash = 0;
@@ -91,6 +135,10 @@ protected:
 	TArray<FTransform> InstancesTransformsWS;
 	TArray<float> InstancesCustomData;
 
-	TArray<FInstancedStaticMeshRandomSeed> RandomSeeds; // For ISMC only
-	TArray<int32> BankIndices;							// For ISKMC only
+	// For ISMC only
+	int32 InstancingRandomSeed = 0;
+	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds; 
+
+	// For ISKMC only
+	TArray<int32> BankIndices;
 };

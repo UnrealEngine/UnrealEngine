@@ -146,6 +146,11 @@ namespace
 
 TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorComponent*>& InSourceComponents)
 {
+	return BatchInstances(InSourceComponents, [](const FBox& InBox) { return true; });
+}
+
+TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorComponent*>& InSourceComponents, TFunctionRef<bool(const FBox&)> InFilterFunc)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(UHLODBuilderInstancing::Build);
 
 	TArray<UActorComponent*> HLODComponents;
@@ -215,16 +220,19 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 				InstanceBatch.ISMComponentDescriptor = MoveTemp(ISMComponentDescriptor);
 			}
 
-			InstanceBatch.ISMComponentBatcher.Add(SMC);
+			InstanceBatch.ISMComponentBatcher.Add(SMC, InFilterFunc);
 		}
 
 		// Create an ISMC for each SM asset we found		
 		for (auto& Entry : InstancesData)
 		{
 			const FInstancedStaticMeshBatch& InstanceBatch = Entry.Value;
-			UInstancedStaticMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
-			InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
-			HLODComponents.Add(ISMComponent);
+			if (InstanceBatch.ISMComponentBatcher.GetNumInstances() > 0)
+			{
+				UInstancedStaticMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
+				InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
+				HLODComponents.Add(ISMComponent);
+			}
 		};
 	}
 
@@ -250,16 +258,19 @@ TArray<UActorComponent*> UHLODBuilder::BatchInstances(const TArray<UActorCompone
 				InstanceBatch.ISMComponentDescriptor = MoveTemp(ISMComponentDescriptor);
 			}
 
-			InstanceBatch.ISMComponentBatcher.Add(ISKMC);
+			InstanceBatch.ISMComponentBatcher.Add(ISKMC, InFilterFunc);
 		}
 
 		// Create an ISKMC for each SKM asset we found
 		for (auto& Entry : InstancesData)
 		{
 			const FInstancedSkinnedMeshBatch& InstanceBatch = Entry.Value;
-			UInstancedSkinnedMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
-			InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
-			HLODComponents.Add(ISMComponent);
+			if (InstanceBatch.ISMComponentBatcher.GetNumInstances() > 0)
+			{
+				UInstancedSkinnedMeshComponent* ISMComponent = InstanceBatch.ISMComponentDescriptor->CreateComponent(GetTransientPackage());
+				InstanceBatch.ISMComponentBatcher.InitComponent(ISMComponent);
+				HLODComponents.Add(ISMComponent);
+			}
 		};
 	}
 

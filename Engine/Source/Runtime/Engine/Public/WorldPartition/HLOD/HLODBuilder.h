@@ -168,7 +168,8 @@ public:
 protected:
 	virtual bool ShouldIgnoreBatchingPolicy() const { return false; }
 
-	static ENGINE_API TArray<UActorComponent*> BatchInstances(const TArray<UActorComponent*>& InSubComponents);
+	static ENGINE_API TArray<UActorComponent*> BatchInstances(const TArray<UActorComponent*>& InSourceComponents);
+	static ENGINE_API TArray<UActorComponent*> BatchInstances(const TArray<UActorComponent*>& InSourceComponents, TFunctionRef<bool(const FBox&)> InFilterFunc);
 
 	template <typename TComponentClass>
 	static inline TArray<TComponentClass*> FilterComponents(const TArray<UActorComponent*>& InSourceComponents)

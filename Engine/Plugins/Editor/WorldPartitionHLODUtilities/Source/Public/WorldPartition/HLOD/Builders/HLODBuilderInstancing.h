@@ -6,6 +6,14 @@
 #include "WorldPartition/HLOD/HLODBuilder.h"
 #include "HLODBuilderInstancing.generated.h"
 
+UENUM()
+enum class EInstanceFilteringType : uint8
+{
+	FilterNone UMETA(DisplayName = "No Filtering"),
+	FilterMinimumExtent,
+	FilterMinimumArea,
+	FilterMinimumVolume,
+};
 
 UCLASS(Blueprintable, Config = Engine, PerObjectConfig)
 class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancingSettings : public UHLODBuilderSettings
@@ -25,6 +33,24 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancingSettings : public UH
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Rendering)
 	bool bDisallowNanite;
+
+	/**
+	 * Type of filtering to apply to instances. Instances that do not pass the filter will be excluded from the HLOD. 
+	 */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Filtering)
+	EInstanceFilteringType InstanceFilteringType;
+
+	// Minimum extent for an instance to be included in the HLOD. 0 means no minimum.
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Filtering, Meta = (DisplayName = "Minimum Extent", ToolTip = "Minimum Extent in Unreal Units", EditCondition = "InstanceFilteringType==EInstanceFilteringType::FilterMinimumExtent", EditConditionHides))
+	double MinimumExtent;
+
+	// Minimum area for an instance to be included in the HLOD. 0 means no minimum. Value is in Unreal Unit ^ 2
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Filtering, Meta = (DisplayName = "Minimum Area (uu²)", ToolTip = "Minimum area in square Unreal Units", EditCondition = "InstanceFilteringType==EInstanceFilteringType::FilterMinimumArea", EditConditionHides))
+	double MinimumArea;
+
+	// Minimum volume for an instance to be included in the HLOD. 0 means no minimum. Value is in Unreal Unit ^ 3
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = Filtering, Meta = (DisplayName = "Minimum Volume (uu³)", ToolTip = "Minimum volume in cubic Unreal Units", EditCondition = "InstanceFilteringType==EInstanceFilteringType::FilterMinimumVolume", EditConditionHides))
+	double MinimumVolume;
 };
 
 
