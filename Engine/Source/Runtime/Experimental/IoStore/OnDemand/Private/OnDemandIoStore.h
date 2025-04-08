@@ -294,7 +294,7 @@ public:
 	/** Used to access a number of FIoChunkId that exist in the system when running tests and is not intended for production use */
 	TArray<FIoChunkId>					DebugFindStreamingChunkIds(int32 NumToFind);
 #endif //!UE_BUILD_SHIPPING
-	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bContainersWithPackagesOnly = false);
+	void								GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore = false);
 
 	// IOnDemandIoStore interface
 	virtual FIoStatus					Initialize() override;

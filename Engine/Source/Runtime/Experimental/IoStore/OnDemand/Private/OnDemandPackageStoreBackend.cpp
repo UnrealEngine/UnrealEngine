@@ -49,7 +49,7 @@ public:
 						FOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);
 						virtual ~FOnDemandPackageStoreBackend ();
 
-	virtual void		NeedsUpdate() override;
+	virtual void		NeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) override;
 
 	virtual void		OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) override;
 	virtual void 		BeginRead() override;
@@ -69,14 +69,15 @@ public:
 
 private:
 	void				UpdateLookupTables();
+	void				UpdateReferencedPackages();
 
-	TWeakPtr<FOnDemandIoStore>	OnDemandIoStore;
-	TArray<FContainer>			Containers;
-	FEntryMap					EntryMap;
-	FLocalizedMap				LocalizedMap;
-	FRedirectMap				RedirectMap;
-	UE::FMutex					Mutex;
-	bool						bNeedsUpdate = true;
+	TWeakPtr<FOnDemandIoStore>			OnDemandIoStore;
+	TArray<FContainer>					Containers;
+	FEntryMap							EntryMap;
+	FLocalizedMap						LocalizedMap;
+	FRedirectMap						RedirectMap;
+	UE::FMutex							Mutex;
+	EOnDemandPackageStoreUpdateFlags	NeedsUpdateFlags = EOnDemandPackageStoreUpdateFlags::Full;
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -89,10 +90,10 @@ FOnDemandPackageStoreBackend::~FOnDemandPackageStoreBackend()
 {
 }
 
-void FOnDemandPackageStoreBackend::NeedsUpdate()
+void FOnDemandPackageStoreBackend::NeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags)
 {
 	UE::TUniqueLock Lock(Mutex);
-	bNeedsUpdate = true;
+	NeedsUpdateFlags |= Flags;
 }
 
 void FOnDemandPackageStoreBackend::OnMounted(TSharedRef<const FPackageStoreBackendContext> Context)
@@ -179,13 +180,27 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 
 void FOnDemandPackageStoreBackend::UpdateLookupTables()
 {
-	if (!bNeedsUpdate)
+	check(Mutex.IsLocked());
+
+	EOnDemandPackageStoreUpdateFlags LocalNeedsUpdate = NeedsUpdateFlags;
+	NeedsUpdateFlags = EOnDemandPackageStoreUpdateFlags::None;
+
+	if (LocalNeedsUpdate == EOnDemandPackageStoreUpdateFlags::None)
 	{
 		return;
 	}
 
-	bNeedsUpdate = false;
-	check(Mutex.IsLocked());
+	if (!EnumHasAnyFlags(LocalNeedsUpdate, EOnDemandPackageStoreUpdateFlags::Full))
+	{
+		if (EnumHasAnyFlags(LocalNeedsUpdate, EOnDemandPackageStoreUpdateFlags::ReferencedPackages))
+		{
+			UpdateReferencedPackages();
+		}
+
+		return;
+	}
+
+	// Full Update
 
 	LocalizedMap.Empty();
 	RedirectMap.Empty();
@@ -196,8 +211,8 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables()
 
 	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
 	{
-		const bool bContainersWithPackagesOnly = true;
-		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bContainersWithPackagesOnly);
+		const bool bPackageStore = true;
+		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bPackageStore);
 
 		for (const FSharedOnDemandContainer& C : AllContainers)
 		{
@@ -275,6 +290,40 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables()
 	EntryMap.Shrink();
 	LocalizedMap.Shrink();
 	RedirectMap.Shrink();
+}
+
+void FOnDemandPackageStoreBackend::UpdateReferencedPackages()
+{
+	TArray<FSharedOnDemandContainer> AllContainers;
+	TArray<TBitArray<>> ReferencedChunkEntryIndices;
+
+	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
+	{
+		const bool bPackageStore = true;
+		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bPackageStore);
+	}
+
+	for (int32 ContainerIdx = 0; const FSharedOnDemandContainer& SharedContainer : AllContainers)
+	{
+		const FIoContainerHeader& Hdr = *SharedContainer->Header;
+		TConstArrayView<FFilePackageStoreEntry> Entries(
+			reinterpret_cast<const FFilePackageStoreEntry*>(Hdr.StoreEntries.GetData()),
+			Hdr.PackageIds.Num());
+
+		for (int32 EntryIdx = 0; const FFilePackageStoreEntry & Entry : Entries)
+		{
+			const FPackageId PkgId = Hdr.PackageIds[EntryIdx];
+			const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
+			const int32 PkgChunkIdx = SharedContainer->FindChunkEntryIndex(PkgChunkId);
+			check(PkgChunkIdx != INDEX_NONE);
+			const bool IsReferenced = ReferencedChunkEntryIndices[ContainerIdx][PkgChunkIdx];
+
+			EntryMap.FindChecked(PkgId).bIsInstalled = IsReferenced;
+			++EntryIdx;
+		}
+
+		++ContainerIdx;
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////

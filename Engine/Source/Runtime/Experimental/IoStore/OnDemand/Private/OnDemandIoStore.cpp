@@ -1757,7 +1757,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	if (InstallData.IsEmpty() == false)
 	{
 		// Referencers were added so the package store must be refreshed
-		PackageStoreBackend->NeedsUpdate();
+		PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateFlags::ReferencedPackages);
 	}
 
 	double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
@@ -2184,10 +2184,10 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	}
 
 	// Package store needs to be aware of install state
-	PackageStoreBackend->NeedsUpdate();
+	PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateFlags::ReferencedPackages);
 }
 
-void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bContainersWithPackagesOnly)
+void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore)
 {
 	UE::TUniqueLock Lock(ContainerMutex);
 	for (FSharedOnDemandContainer& Container : Containers)
@@ -2202,12 +2202,19 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 			continue;
 		}
 
-		if (bContainersWithPackagesOnly && Container->Header.IsValid() == false)
+		if (bPackageStore && Container->Header.IsValid() == false)
 		{
+			// Package store doesn't care about containers without packages
 			continue;
 		}
 
 		TBitArray<> Indices = Container->GetReferencedChunkEntries();
+		if (Indices.IsEmpty() && bPackageStore)
+		{
+			// Package store wants to know about about containers with packages even if there are not references yet
+			Indices.SetNum(Container->ChunkEntries.Num(), false);
+		}
+
 		if (Indices.IsEmpty() == false)
 		{
 			OutContainers.Add(Container);
