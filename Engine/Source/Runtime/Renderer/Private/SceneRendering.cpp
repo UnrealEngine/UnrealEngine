@@ -2597,6 +2597,28 @@ TGlobalResource<FGlobalDynamicReadBuffer> FSceneRenderer::DynamicReadBufferForSh
 /*-----------------------------------------------------------------------------
 	FSceneRenderer
 -----------------------------------------------------------------------------*/
+
+struct FSceneUniformBufferBlackboardStruct
+{
+	FSceneRendererBase* SceneRenderer = nullptr;
+};
+
+RDG_REGISTER_BLACKBOARD_STRUCT(FSceneUniformBufferBlackboardStruct);
+
+void FSceneRendererBase::SetActiveInstance(FRDGBuilder& GraphBuilder, FSceneRendererBase* SceneRenderer)
+{
+	GraphBuilder.Blackboard.GetOrCreate<FSceneUniformBufferBlackboardStruct>().SceneRenderer = SceneRenderer;
+}
+
+FSceneRendererBase* FSceneRendererBase::GetActiveInstance(FRDGBuilder& GraphBuilder)
+{
+	if (const FSceneUniformBufferBlackboardStruct* Struct = GraphBuilder.Blackboard.Get<FSceneUniformBufferBlackboardStruct>())
+	{
+		return Struct->SceneRenderer;
+	}
+	return nullptr;
+}
+
 FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
 :	FSceneRendererBase(*CheckPointer(CheckPointer(CheckPointer(InViewFamily)->Scene)->GetRenderScene()))
 ,	ViewFamily(*InViewFamily)
@@ -5273,8 +5295,8 @@ void FRendererModule::RenderPostResolvedSceneColorExtension(FRDGBuilder& GraphBu
 class FScenePrimitiveRenderingContext : public IScenePrimitiveRenderingContext
 {
 public:
-	FScenePrimitiveRenderingContext(FRDGBuilder& GraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr) :
-		Renderer(),
+	FScenePrimitiveRenderingContext(FRDGBuilder& InGraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr) :
+		GraphBuilder(InGraphBuilder),
 		GPUScene(Scene.GPUScene),
 		GPUSceneDynamicContext(GPUScene),
 		ViewFamily(InViewFamily)
@@ -5291,10 +5313,13 @@ public:
 
 		GPUScene.FillSceneUniformBuffer(GraphBuilder, Renderer.GetSceneUniforms());
 		Renderer.GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, Renderer.GetSceneUniforms());
+
+		FSceneRendererBase::SetActiveInstance(GraphBuilder, &Renderer);
 	}
 
 	virtual ~FScenePrimitiveRenderingContext()
 	{
+		FSceneRendererBase::SetActiveInstance(GraphBuilder, nullptr);
 		GPUScene.EndRender();
 		if (ViewFamily)
 		{
@@ -5307,6 +5332,7 @@ public:
 		return &Renderer;
 	}
 
+	FRDGBuilder& GraphBuilder;
 	FSceneRendererBase Renderer;
 	FGPUScene& GPUScene;
 	FGPUSceneDynamicContext GPUSceneDynamicContext;

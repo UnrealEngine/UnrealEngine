@@ -2168,22 +2168,12 @@ namespace RuntimeVirtualTexture
 		check(InDesc.Scene != nullptr);
 		if (ensure(InDesc.Scene->GPUScene.IsRendering()))
 		{
-			// TODO: this should be replaced by piping through a reference to the scene renderer rather than just the scene, such that we can get at the already populated scene UB.
-			class FSimpleRVTRenderer : public FSceneRendererBase
-			{
-			public:
-				FSimpleRVTRenderer(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
-					: FSceneRendererBase(*InDesc.Scene)
-				{
-					InitSceneExtensionsRenderers(FEngineShowFlags(ESFIM_Game));
+			FSceneRendererBase* SceneRenderer = FSceneRendererBase::GetActiveInstance(GraphBuilder);
+			checkf(SceneRenderer, TEXT("RenderPages needs to be called from within the context of a scene renderer."));
+			checkf(SceneRenderer->Scene == InDesc.Scene, TEXT("Provided scene doesn't match the parent scene renderer's scene."));
 
-					InDesc.Scene->GPUScene.FillSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
-					GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
-			}
-			};
-			FSimpleRVTRenderer SimpleRenderer(GraphBuilder, InDesc);
 			const bool bAllowCachedMeshDrawCommands = true;
-			RenderPagesInternal(GraphBuilder, InDesc, &SimpleRenderer, bAllowCachedMeshDrawCommands);
+			RenderPagesInternal(GraphBuilder, InDesc, SceneRenderer, bAllowCachedMeshDrawCommands);
 		}
 	}
 

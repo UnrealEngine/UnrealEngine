@@ -897,6 +897,7 @@ void FSceneRenderProcessor::Execute()
 				const FSceneRenderFunctionInputs FunctionInputs(&Renderer, SceneUpdateInputs ? &SceneUpdateInputs.GetValue() : nullptr, *RenderNode.Name, *RenderState.FullPath);
 
 				FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("%s", FunctionInputs.FullPath), ERDGBuilderFlags::Parallel, Scene->GetShaderPlatform());
+				FSceneRendererBase::SetActiveInstance(GraphBuilder, &Renderer);
 
 			#if WITH_MGPU
 				if (Renderer.ViewFamily.bForceCopyCrossGPU)

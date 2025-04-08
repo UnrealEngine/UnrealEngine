@@ -2000,11 +2000,15 @@ public:
 	FSceneRendererBase() {}
 	FSceneRendererBase(FScene& InScene) : Scene(&InScene) {}
 
+	// Helper functions to retrieve the currently active scene renderer from the GraphBuilder instance.
+	static void SetActiveInstance(FRDGBuilder& GraphBuilder, FSceneRendererBase* SceneRenderer);
+	static FSceneRendererBase* GetActiveInstance(FRDGBuilder& GraphBuilder);
+
 	// ISceneRenderer interface
 	const FSceneUniformBuffer& GetSceneUniforms() const final override { return SceneUniforms; }
 	FSceneUniformBuffer& GetSceneUniforms() final override { return SceneUniforms; }
 
-	TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder) final
+	TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder) override final
 	{
 		return GetSceneUniforms().GetBuffer(GraphBuilder);
 	}
