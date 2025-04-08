@@ -57,7 +57,7 @@ public:
 		{
 			// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 			const uint8 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
-			if (LIKELY(!(LastState & HasWaitingLockFlag)))
+			if (LIKELY(!(LastState & MayHaveWaitingLockFlag)))
 			{
 				return;
 			}
@@ -81,7 +81,7 @@ private:
 	static constexpr bool bUnlockImmediately = false;
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
-	static constexpr uint8 HasWaitingLockFlag = 1 << 1;
+	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;
 
 	std::atomic<uint8> State = 0;
 };

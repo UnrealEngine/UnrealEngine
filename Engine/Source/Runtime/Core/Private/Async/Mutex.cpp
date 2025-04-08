@@ -27,7 +27,7 @@ void FMutex::LockSlow()
 		}
 
 		// Spin up to the spin limit while there are no waiting threads.
-		if (LIKELY(!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit))
+		if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag) && SpinCount < SpinLimit))
 		{
 			FPlatformProcess::YieldThread();
 			++SpinCount;
@@ -36,13 +36,13 @@ void FMutex::LockSlow()
 		}
 
 		// Store that there are waiting threads. Restart if the state has changed since it was loaded.
-		if (LIKELY(!(CurrentState & HasWaitingLockFlag)))
+		if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
 		{
-			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingLockFlag, std::memory_order_relaxed)))
+			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | MayHaveWaitingLockFlag, std::memory_order_relaxed)))
 			{
 				continue;
 			}
-			CurrentState |= HasWaitingLockFlag;
+			CurrentState |= MayHaveWaitingLockFlag;
 		}
 
 		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
@@ -63,7 +63,7 @@ FORCENOINLINE void FMutex::WakeWaitingThread()
 		checkSlow(CurrentState & IsLockedFlag);
 
 		// Spin on the fast path because there may be spurious failures.
-		while (LIKELY(!(CurrentState & HasWaitingLockFlag)))
+		while (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
 		{
 			if (LIKELY(State.compare_exchange_weak(CurrentState, 0, std::memory_order_release, std::memory_order_relaxed)))
 			{
@@ -78,14 +78,14 @@ FORCENOINLINE void FMutex::WakeWaitingThread()
 		{
 			if (!WakeState.bHasWaitingThreads)
 			{
-				State.fetch_and(~HasWaitingLockFlag, std::memory_order_relaxed);
+				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
 			}
 		}
 		else
 		{
-			const uint8 NewState = WakeState.bHasWaitingThreads ? HasWaitingLockFlag : 0;
+			const uint8 NewState = WakeState.bHasWaitingThreads ? MayHaveWaitingLockFlag : 0;
 			const uint8 OldState = State.exchange(NewState, std::memory_order_release);
-			checkSlow((OldState & IsLockedFlag) && (OldState & HasWaitingLockFlag));
+			checkSlow((OldState & IsLockedFlag) && (OldState & MayHaveWaitingLockFlag));
 		}
 		return 0;
 	});

@@ -86,7 +86,7 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 		}
 
 		// Spin up to the spin limit while there are no waiting threads.
-		if (LIKELY(!(CurrentState & HasWaitingLockFlag) && SpinCount < SpinLimit))
+		if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag) && SpinCount < SpinLimit))
 		{
 			FPlatformProcess::YieldThread();
 			++SpinCount;
@@ -95,13 +95,13 @@ FORCENOINLINE void FRecursiveMutex::LockSlow(uint32 CurrentState, const uint32 C
 		}
 
 		// Store that there are waiting threads. Restart if the state has changed since it was loaded.
-		if (LIKELY(!(CurrentState & HasWaitingLockFlag)))
+		if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
 		{
-			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | HasWaitingLockFlag, std::memory_order_relaxed)))
+			if (UNLIKELY(!State.compare_exchange_weak(CurrentState, CurrentState | MayHaveWaitingLockFlag, std::memory_order_relaxed)))
 			{
 				continue;
 			}
-			CurrentState |= HasWaitingLockFlag;
+			CurrentState |= MayHaveWaitingLockFlag;
 		}
 
 		// Do not enter oversubscription during a wait on a mutex since the wait is generally too short
@@ -131,14 +131,14 @@ void FRecursiveMutex::Unlock()
 			const uint32 LastState = State.fetch_sub(1 << LockCountShift, std::memory_order_release);
 
 			// Wake one exclusive waiter if there are waiting threads.
-			if (UNLIKELY(LastState & HasWaitingLockFlag))
+			if (UNLIKELY(LastState & MayHaveWaitingLockFlag))
 			{
 				WakeWaitingThread();
 			}
 		}
 		else
 		{
-			if (LIKELY(!(CurrentState & HasWaitingLockFlag)))
+			if (LIKELY(!(CurrentState & MayHaveWaitingLockFlag)))
 			{
 				if (LIKELY(State.compare_exchange_strong(CurrentState, 0, std::memory_order_release, std::memory_order_relaxed)))
 				{
@@ -164,14 +164,14 @@ FORCENOINLINE void FRecursiveMutex::WakeWaitingThread()
 		{
 			if (!WakeState.bHasWaitingThreads)
 			{
-				State.fetch_and(~HasWaitingLockFlag, std::memory_order_relaxed);
+				State.fetch_and(~MayHaveWaitingLockFlag, std::memory_order_relaxed);
 			}
 		}
 		else
 		{
-			const uint32 NewState = WakeState.bHasWaitingThreads ? HasWaitingLockFlag : 0;
+			const uint32 NewState = WakeState.bHasWaitingThreads ? MayHaveWaitingLockFlag : 0;
 			const uint32 OldState = State.exchange(NewState, std::memory_order_release);
-			checkSlow((OldState & LockCountMask) && (OldState & HasWaitingLockFlag));
+			checkSlow((OldState & LockCountMask) && (OldState & MayHaveWaitingLockFlag));
 		}
 		return 0;
 	});

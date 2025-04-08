@@ -31,7 +31,7 @@ private:
 	void LockSlow(uint32 CurrentState, uint32 CurrentThreadId);
 	void WakeWaitingThread();
 
-	static constexpr uint32 HasWaitingLockFlag = 1 << 0;
+	static constexpr uint32 MayHaveWaitingLockFlag = 1 << 0;
 	static constexpr uint32 LockCountShift = 1;
 	static constexpr uint32 LockCountMask = 0xffff'fffe;
 
