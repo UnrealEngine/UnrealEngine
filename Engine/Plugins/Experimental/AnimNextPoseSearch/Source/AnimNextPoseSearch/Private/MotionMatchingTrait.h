@@ -93,6 +93,9 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	bool bValidateResultAgainstAvailabilities = true;
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	bool bKeepInteractionAlive = false;
+
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bWarpUsingRootBone = true;
 
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
@@ -122,6 +125,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(MotionMatchingResultModuleHandle) \
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
+		GeneratorMacro(bKeepInteractionAlive) \
 		GeneratorMacro(bWarpUsingRootBone) \
 		GeneratorMacro(WarpingRotationRatio) \
 		GeneratorMacro(WarpingTranslationRatio) \

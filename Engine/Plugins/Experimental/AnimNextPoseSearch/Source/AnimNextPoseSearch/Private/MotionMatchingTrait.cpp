@@ -205,17 +205,40 @@ namespace UE::AnimNext
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!bIsInteraction)
 		{
-			if (MotionMatchingState.SearchResult.bIsInteraction)
-			{
-				MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
-			}
-			else
+			const bool bKeepInteractionAlive = SharedData->GetbKeepInteractionAlive(Binding);
+			if (!MotionMatchingState.SearchResult.bIsInteraction)
 			{
 				// @todo: ask blendstack what it's playing instead of relying on MotionMatchingInteractionState.SelectedAnim
 				//MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
 				MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
 				// @todo: ask blendstack what the blend parameters are
 				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
+			}
+			else if (bKeepInteractionAlive)
+			{
+				// @todo: ask blendstack what it's playing instead of relying on MotionMatchingInteractionState.SelectedAnim
+				//MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
+				MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
+				// @todo: ask blendstack what the blend parameters are
+				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
+
+				// checking if the kept alive interaction has reached the end of animation 
+				if (MotionMatchingState.SearchResult.SelectedDatabase.IsValid() &&
+					INDEX_NONE == MotionMatchingState.SearchResult.SelectedDatabase->GetPoseIndex(MotionMatchingState.SearchResult.SelectedAnim.Get(), MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bIsMirrored, MotionMatchingState.SearchResult.BlendParameters))
+				{
+					MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
+				}
+				else
+				{
+					// we're keeping alive only the animation part of the search result
+					MotionMatchingState.SearchResult.ActorRootTransforms.Reset();
+					MotionMatchingState.SearchResult.ActorRootBoneTransforms.Reset();
+					MotionMatchingState.SearchResult.AnimContexts.Reset();
+				}
+			}
+			else
+			{
+				MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
 			}
 
 			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
