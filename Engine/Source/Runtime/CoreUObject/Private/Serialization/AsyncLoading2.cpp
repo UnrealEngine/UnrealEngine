@@ -482,7 +482,7 @@ static FAutoConsoleVariableRef CVarPreferCookedPackagesInEditor(
 	ECVF_Default
 );
 
-static bool GFailLoadOnNotInstalledImport = true;
+static bool GFailLoadOnNotInstalledImport = false;
 static FAutoConsoleVariableRef CVarGFailLoadOnNotInstalledImport(
 	TEXT("s.FailLoadOnNotInstalledImport"),
 	GFailLoadOnNotInstalledImport,
