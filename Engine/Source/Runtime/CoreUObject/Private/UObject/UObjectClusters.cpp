@@ -6,7 +6,7 @@
 
 #include "UObject/UObjectClusters.h"
 #include "HAL/ThreadSafeCounter.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/LockFreeList.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"

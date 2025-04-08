@@ -20,7 +20,7 @@
 #include "Misc/EngineVersion.h"
 #include "HttpRetrySystem.h"
 #include "HAL/IConsoleManager.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include "AnalyticsPerfTracker.h"
 

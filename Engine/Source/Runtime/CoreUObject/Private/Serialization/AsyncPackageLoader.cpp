@@ -15,7 +15,7 @@
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherInternal.h"
 #include "HAL/IConsoleManager.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 static bool GUseOldLoaderAsFallback = true;
 static FAutoConsoleVariableRef CVarGUseOldLoaderAsFallback(

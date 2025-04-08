@@ -16,7 +16,7 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/ThreadSingleton.h"
 #include "ProfilingDebugging/UMemoryDefines.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Math/Color.h"
 #include "UObject/NameTypes.h"
 

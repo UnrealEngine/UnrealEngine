@@ -3,7 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"

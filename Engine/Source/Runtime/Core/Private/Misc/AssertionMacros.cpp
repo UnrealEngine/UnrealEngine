@@ -9,7 +9,7 @@
 #include "Misc/Crc.h"
 #include "Async/UniqueLock.h"
 #include "Async/WordMutex.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
@@ -27,7 +27,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/IConsoleManager.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 // Stack walking can race with ASAN's usage of DbgHelp (which is not thread safe), so we're
 // not going to report callstacks for failed ensures and checks if ASAN is enabled.

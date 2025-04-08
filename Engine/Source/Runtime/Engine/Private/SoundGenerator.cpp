@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SoundGenerator.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/LowLevelMemTracker.h"
 
 ISoundGenerator::ISoundGenerator()

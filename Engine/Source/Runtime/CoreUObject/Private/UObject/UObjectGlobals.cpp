@@ -84,7 +84,7 @@
 #include "Templates/GuardValueAccessors.h"
 #include "UObject/UObjectGlobalsInternal.h"
 #include "Serialization/AsyncPackageLoader.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/RemoteObjectPrivate.h"

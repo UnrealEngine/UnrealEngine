@@ -25,7 +25,7 @@
 #include "UObject/UObjectBase.h"
 #include "UObject/UObjectMarks.h"
 #include "UObject/ObjectFwd.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 class UClass;
 class UObject;

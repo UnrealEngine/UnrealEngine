@@ -2,7 +2,7 @@
 
 #include "Serialization/TransactionallySafeAsyncLoading.h"
 #include "Serialization/AsyncPackageLoader.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/Map.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/Package.h"

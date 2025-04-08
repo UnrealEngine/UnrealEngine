@@ -2,7 +2,7 @@
 
 #include "AutoRTFMTesting.h"
 #include "Misc/AutomationTest.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include "Framework/Text/CharRangeList.h"
 

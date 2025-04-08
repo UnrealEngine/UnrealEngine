@@ -27,7 +27,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Templates/ValueOrError.h"
 #include "Trace/Detail/Channel.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Async/TransactionallySafeMutex.h"
 
 #define LOCTEXT_NAMESPACE "TextFormatter"

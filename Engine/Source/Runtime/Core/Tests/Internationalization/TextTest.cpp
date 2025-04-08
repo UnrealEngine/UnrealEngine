@@ -7,7 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/DateTime.h"
 #include "CoreGlobals.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Internationalization/Text.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"

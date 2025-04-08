@@ -16,7 +16,7 @@
 #include "Async/Fundamental/Scheduler.h"
 #include "Tasks/Pipe.h"
 #include "Experimental/Coroutine/Coroutine.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"

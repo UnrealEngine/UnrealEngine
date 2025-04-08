@@ -10,7 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "PSOPrecache.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #if WITH_EDITORONLY_DATA
 #include "Streaming/UVChannelDensity.h"
 #endif

@@ -39,7 +39,7 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Greater.h"
 #include "Misc/AsciiSet.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #ifndef USE_FNAME_MMAP
 #define USE_FNAME_MMAP 0

@@ -10,7 +10,7 @@
 #include "Templates/RemoveReference.h"
 #include "Templates/SharedPointerFwd.h"
 #include "Templates/TypeCompatibleBytes.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include <atomic>
 #include <type_traits>
 

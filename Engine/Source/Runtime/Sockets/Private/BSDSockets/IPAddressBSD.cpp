@@ -4,7 +4,7 @@
 
 #include "Math/NumericLimits.h"
 #include "SocketSubsystemBSD.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if PLATFORM_HAS_BSD_SOCKETS || PLATFORM_HAS_BSD_IPV6_SOCKETS
 

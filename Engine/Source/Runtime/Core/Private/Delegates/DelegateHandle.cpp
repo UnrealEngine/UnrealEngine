@@ -3,7 +3,7 @@
 #include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Templates/Atomic.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 namespace UE::Delegates::Private
 {

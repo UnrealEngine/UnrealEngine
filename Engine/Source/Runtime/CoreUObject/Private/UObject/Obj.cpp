@@ -78,7 +78,7 @@
 #include "Serialization/LoadTimeTracePrivate.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyBagRepository.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "VerseVM/VVMVerseClass.h"
 
 DEFINE_LOG_CATEGORY(LogObj);

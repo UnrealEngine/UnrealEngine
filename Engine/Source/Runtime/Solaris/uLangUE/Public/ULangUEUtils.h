@@ -6,7 +6,7 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Containers/Utf8String.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/Symbol.h"

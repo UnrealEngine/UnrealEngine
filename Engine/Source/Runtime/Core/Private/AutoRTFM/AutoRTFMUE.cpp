@@ -4,7 +4,7 @@
 
 #if UE_AUTORTFM
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"

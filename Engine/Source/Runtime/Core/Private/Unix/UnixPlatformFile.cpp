@@ -8,7 +8,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
 #include "Async/MappedFileHandle.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include <sys/file.h>
 #include <sys/mman.h>
 

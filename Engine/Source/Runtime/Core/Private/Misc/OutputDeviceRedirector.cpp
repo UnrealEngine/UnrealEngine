@@ -3,7 +3,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 
 #include "Async/EventCount.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/BitArray.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "Experimental/ConcurrentLinearAllocator.h"

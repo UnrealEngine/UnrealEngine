@@ -3,7 +3,7 @@
 #pragma once
 
 #include "HAL/CriticalSection.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
 
 #if UE_AUTORTFM

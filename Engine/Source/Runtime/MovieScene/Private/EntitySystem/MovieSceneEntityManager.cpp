@@ -9,14 +9,14 @@
 #include "Algo/Find.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Containers/SortedMap.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include "HAL/PlatformProcess.h"
 #include "Misc/FeedbackContext.h"
 
 #include "EntitySystem/EntityAllocationIterator.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if DO_GUARD_SLOW
 

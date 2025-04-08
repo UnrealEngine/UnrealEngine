@@ -20,7 +20,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 	#include "FramePro.h"
 #endif
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 //------------------------------------------------------------------------
 #if FRAMEPRO_ENABLED

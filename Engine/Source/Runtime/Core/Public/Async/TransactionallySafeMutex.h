@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Async/Mutex.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE

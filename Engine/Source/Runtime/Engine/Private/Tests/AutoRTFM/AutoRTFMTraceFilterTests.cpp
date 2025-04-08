@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "TraceFilter.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "AutoRTFMTestObject.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

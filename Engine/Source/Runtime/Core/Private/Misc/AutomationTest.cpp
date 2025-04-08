@@ -4,7 +4,7 @@
 
 #include <inttypes.h>
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Algo/Copy.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformStackWalk.h"

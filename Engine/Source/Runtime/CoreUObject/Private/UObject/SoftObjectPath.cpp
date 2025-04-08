@@ -16,7 +16,7 @@
 #include "Misc/RedirectCollector.h"
 #include "Misc/AutomationTest.h"
 #include "String/Find.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 namespace SoftObjectPath
 {

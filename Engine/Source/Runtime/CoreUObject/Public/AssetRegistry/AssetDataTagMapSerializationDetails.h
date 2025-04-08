@@ -5,7 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "Async/Async.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
 
 struct FAssetRegistrySerializationOptions;

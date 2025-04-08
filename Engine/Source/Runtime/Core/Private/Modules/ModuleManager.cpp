@@ -21,7 +21,7 @@
 #include "Stats/Stats.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 

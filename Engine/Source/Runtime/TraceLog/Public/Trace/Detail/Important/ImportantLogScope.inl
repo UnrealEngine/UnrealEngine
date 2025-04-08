@@ -9,7 +9,7 @@
 #include "Trace/Detail/Writer.inl"
 #include "Trace/Detail/Field.h"
 #include "Trace/Detail/EventNode.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 namespace UE {
 namespace Trace {

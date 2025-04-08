@@ -7,7 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Logging/LogMacros.h"
 #include "HAL/PlatformTime.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #include <signal.h>
 #include <unistd.h>

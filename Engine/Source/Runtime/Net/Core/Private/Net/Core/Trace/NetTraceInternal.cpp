@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Net/Core/Trace/NetDebugName.h"

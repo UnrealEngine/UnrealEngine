@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectArray.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Misc/ScopeLock.h"

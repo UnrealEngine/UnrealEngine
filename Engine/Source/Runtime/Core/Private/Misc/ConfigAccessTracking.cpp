@@ -3,7 +3,7 @@
 #include "Misc/ConfigAccessTracking.h"
 
 #if UE_WITH_CONFIG_TRACKING
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"

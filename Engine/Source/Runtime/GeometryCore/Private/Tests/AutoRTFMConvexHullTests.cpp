@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "CompGeom/ConvexHull3.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"

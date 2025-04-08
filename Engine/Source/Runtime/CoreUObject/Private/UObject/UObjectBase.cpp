@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "UObject/UObjectBase.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"

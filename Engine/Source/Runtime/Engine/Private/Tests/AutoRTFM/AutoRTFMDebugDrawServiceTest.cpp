@@ -3,7 +3,7 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "Misc/AutomationTest.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UnrealClient.h"
 #include "HitProxies.h"
 

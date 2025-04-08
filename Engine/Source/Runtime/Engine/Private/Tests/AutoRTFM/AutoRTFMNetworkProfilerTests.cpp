@@ -6,7 +6,7 @@
 #include "Engine/DemoNetDriver.h"
 #include "Engine/NetDriver.h"
 #include "Misc/AutomationTest.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Net/NetworkProfiler.h"
 #include "UObject/UnrealType.h"
 

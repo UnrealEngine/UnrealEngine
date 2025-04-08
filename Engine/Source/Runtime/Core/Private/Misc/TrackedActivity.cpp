@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/TrackedActivity.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/UnrealString.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"

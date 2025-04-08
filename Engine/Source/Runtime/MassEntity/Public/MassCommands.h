@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ProfilingDebugging/CsvProfilerConfig.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "MassEntityTypes.h"
 #include "MassEntityUtils.h"

@@ -3,7 +3,7 @@
 #include "Stats/HitchTrackingStatScope.h"
 
 #if USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadManager.h"
 #include "Logging/LogMacros.h"

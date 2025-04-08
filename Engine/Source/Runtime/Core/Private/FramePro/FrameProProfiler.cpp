@@ -14,7 +14,7 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "Runtime/Launch/Resources/Version.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogFramePro, Log, All);
 

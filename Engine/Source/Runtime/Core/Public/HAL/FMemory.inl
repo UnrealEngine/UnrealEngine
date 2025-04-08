@@ -9,7 +9,7 @@
 #endif
 
 #include "HAL/LowLevelMemTracker.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 struct FMemory;
 struct FScopedMallocTimer;

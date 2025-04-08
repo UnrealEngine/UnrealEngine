@@ -12,7 +12,7 @@
 #include "LogScope.h"
 #include "Protocol.h"
 #include "Writer.inl"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 namespace UE {
 namespace Trace {

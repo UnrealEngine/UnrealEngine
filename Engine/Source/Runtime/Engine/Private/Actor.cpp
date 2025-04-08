@@ -45,7 +45,7 @@
 #include "ObjectTrace.h"
 #include "Engine/AutoDestroySubsystem.h"
 #include "WorldPartition/WorldPartitionRuntimeCellInterface.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"

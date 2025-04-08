@@ -9,7 +9,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Delegates/MulticastDelegateBase.h" // IWYU pragma: export
 #include "Delegates/IntegerSequence.h" // IWYU pragma: export
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 /**
  *  C++ DELEGATES

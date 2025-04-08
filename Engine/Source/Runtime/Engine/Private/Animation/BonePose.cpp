@@ -5,7 +5,7 @@
 #include "AnimationRuntime.h"
 #include "AnimEncoding.h"
 #include "Animation/AnimSequenceHelpers.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/IConsoleManager.h"
 
 #if INTEL_ISPC

@@ -9,7 +9,7 @@
 // UE_USE_LIGHTWEIGHT_STATS is defined in StatsCommon.h
 #if UE_USE_LIGHTWEIGHT_STATS
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Hash/Fnv.h"
 #include "Math/Color.h"
 #include "Misc/NotNull.h"

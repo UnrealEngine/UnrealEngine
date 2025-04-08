@@ -4,7 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"

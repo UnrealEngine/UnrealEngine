@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "LowLevelMemTrackerDefines.h" // LLM_ENABLED_IN_CONFIG
 #include "ProfilingDebugging/TagTrace.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #ifndef PLATFORM_SUPPORTS_LLM
 #define PLATFORM_SUPPORTS_LLM 1

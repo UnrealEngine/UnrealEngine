@@ -2,7 +2,7 @@
 #pragma once
 
 #include <atomic>
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Misc/AssertionMacros.h"
 
 namespace Chaos

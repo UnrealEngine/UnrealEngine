@@ -32,7 +32,7 @@
 #include "UObject/SparseClassDataUtils.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Serialization/AsyncPackageLoader.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintGeneratedClass)

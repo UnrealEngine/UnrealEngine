@@ -8,7 +8,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/AlignmentTemplates.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if PLATFORM_USE_ANSI_POSIX_MALLOC
 	#include <malloc.h>

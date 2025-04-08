@@ -11,7 +11,7 @@
 #include "Async/ParallelFor.h"
 #include <atomic>
 #include "HAL/CriticalSection.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
 
 #ifndef PHYSICS_THREAD_CONTEXT

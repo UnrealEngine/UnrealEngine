@@ -22,7 +22,7 @@
 #include "Chaos/MLLevelset.h"
 #include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UObject/Package.h"
 
 #if INTEL_ISPC

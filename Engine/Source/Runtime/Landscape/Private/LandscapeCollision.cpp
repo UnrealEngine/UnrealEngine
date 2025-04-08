@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "GenericPlatform/GenericPlatformStackWalk.h"
 #include "Materials/Material.h"
 #include "Misc/Guid.h"

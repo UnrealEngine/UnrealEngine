@@ -2,7 +2,7 @@
 
 #include "Internationalization/TextKey.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/ChunkedArray.h"
 #include "Containers/Map.h"

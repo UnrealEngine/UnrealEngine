@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "Misc/ScopeLock.h"

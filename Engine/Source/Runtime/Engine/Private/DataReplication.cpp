@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "Net/DataReplication.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/StaticBitArray.h"
 #include "EngineStats.h"
 #include "Engine/World.h"

@@ -15,7 +15,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "HAL/CriticalSection.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Templates/Atomic.h"
 
 

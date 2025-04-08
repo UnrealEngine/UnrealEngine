@@ -2,7 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/App.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Chaos/RefCountedObject.h"
 #include "Templates/UniquePtr.h"
 

@@ -4,7 +4,7 @@
 	GCObjectReferencer.cpp: Implementation of UGCObjectReferencer
 =============================================================================*/
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Misc/ScopeLock.h"
 #include "UObject/ObjectMacros.h"

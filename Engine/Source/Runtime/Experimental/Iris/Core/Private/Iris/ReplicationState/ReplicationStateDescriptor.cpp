@@ -4,7 +4,7 @@
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializer.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/PlatformAtomics.h"
 #include "UObject/UnrealType.h"
 #include "UObject/CoreNetTypes.h"

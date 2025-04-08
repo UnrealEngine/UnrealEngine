@@ -10,7 +10,7 @@
 #include "Chaos/AABB.h"
 #include "Chaos/RefCountedObject.h"
 #include "Templates/RefCounting.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #ifndef TRACK_CHAOS_GEOMETRY
 #define TRACK_CHAOS_GEOMETRY !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

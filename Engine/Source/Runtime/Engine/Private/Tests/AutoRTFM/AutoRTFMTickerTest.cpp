@@ -2,7 +2,7 @@
 
 #include "Containers/Ticker.h"
 #include "Misc/AutomationTest.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include <vector>
 
 #if WITH_DEV_AUTOMATION_TESTS

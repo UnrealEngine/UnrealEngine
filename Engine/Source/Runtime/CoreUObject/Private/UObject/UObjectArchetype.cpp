@@ -4,7 +4,7 @@
 	UObjectArchetype.cpp: Unreal object archetype relationship management
 =============================================================================*/
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "UObject/UObjectArchetypeInternal.h"
 #include "CoreMinimal.h"
 #include "UObject/UObjectHash.h"

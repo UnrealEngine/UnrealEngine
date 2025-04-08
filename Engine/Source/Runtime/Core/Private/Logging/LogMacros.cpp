@@ -10,7 +10,7 @@
 #include "Misc/VarargsHelper.h"
 #include "Stats/Stats.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
 

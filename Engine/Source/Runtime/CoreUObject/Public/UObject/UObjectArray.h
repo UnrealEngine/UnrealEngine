@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Containers/LockFreeList.h"
 #include "Misc/ScopeLock.h"

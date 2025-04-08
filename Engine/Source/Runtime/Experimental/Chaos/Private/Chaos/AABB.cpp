@@ -3,7 +3,7 @@
 #include "Chaos/Real.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/Capsule.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #if INTEL_ISPC
 #include "AABB.ispc.generated.h"
 

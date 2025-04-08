@@ -42,7 +42,7 @@
 #include "Internationalization/Culture.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Misc/CoreDelegates.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "FramePro/FrameProProfiler.h"
 
 #if UE_ENABLE_ICU

@@ -41,7 +41,7 @@
 #include "PSOPrecacheMaterial.h"
 #include "Materials/MaterialInterface.h"
 #include "ObjectCacheContext.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Streaming/AsyncRegisterLevelContext.h"
 
 #if WITH_EDITOR

@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "Net/NetworkProfiler.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"

@@ -2,7 +2,7 @@
 
 #include "Serialization/LargeMemoryData.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/LockFreeList.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/UnrealMemory.h"

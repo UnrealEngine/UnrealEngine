@@ -21,7 +21,7 @@
 #include "Serialization/DeferredMessageLog.h"
 #include "Templates/Casts.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if WITH_EDITOR
 #include "Misc/RedirectCollector.h"

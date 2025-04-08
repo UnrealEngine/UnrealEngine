@@ -3,7 +3,7 @@
 #include "UObject/ObjectHandleTracking.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/ScopeRWLock.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 

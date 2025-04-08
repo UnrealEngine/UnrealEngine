@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Async/RecursiveMutex.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 #if UE_AUTORTFM
 #include "Misc/TransactionallySafeCriticalSection.h"

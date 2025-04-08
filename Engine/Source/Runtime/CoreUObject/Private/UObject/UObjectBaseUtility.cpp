@@ -20,7 +20,7 @@
 #include "Containers/VersePath.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 
 /***********************/
 /******** Names ********/

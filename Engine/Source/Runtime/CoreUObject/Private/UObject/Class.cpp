@@ -68,7 +68,7 @@
 #include "HAL/PlatformStackWalk.h"
 #include "String/Find.h"
 #include "String/ParseTokens.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/TestUndeclaredScriptStructObjectReferences.h"
 #include "UObject/OverridableManager.h"

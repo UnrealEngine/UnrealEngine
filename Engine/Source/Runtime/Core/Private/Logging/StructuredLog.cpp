@@ -5,7 +5,7 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AllOf.h"
 #include "Algo/NoneOf.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/AnsiString.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
