@@ -28,13 +28,8 @@ namespace UE
 
 			virtual EInterchangeTaskThread GetTaskThread() const override
 			{
-				TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin();
-				if (AsyncHelper.IsValid() && AsyncHelper->bRunSynchronous)
-				{
-					return EInterchangeTaskThread::GameThread;
-				}
-
-				return EInterchangeTaskThread::AsyncThread;
+				// TODO: Find a way to run this task on Async Thread without causing issues for GC.
+				return EInterchangeTaskThread::GameThread;
 			}
 
 			virtual void Execute() override;

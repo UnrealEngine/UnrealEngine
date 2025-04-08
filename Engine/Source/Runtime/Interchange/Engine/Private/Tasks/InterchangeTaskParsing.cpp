@@ -206,34 +206,6 @@ void UE::Interchange::FTaskParsing::Execute()
 		}
 	}
 
-	auto CreateTasksForEachTaskData = [](TArray<FTaskData>& TaskDatas, TFunction<uint64(FTaskData&)> CreateTasksFunc) -> TArray<uint64>
-	{
-		TArray<uint64> GraphEvents;
-
-		for (int32 TaskIndex = 0; TaskIndex < TaskDatas.Num(); ++TaskIndex)
-		{
-			FTaskData& TaskData = TaskDatas[TaskIndex];
-
-			if (TaskData.Dependencies.Num() > 0)
-			{
-				//Search the previous node to find the dependence
-				for (int32 DepTaskIndex = 0; DepTaskIndex < TaskIndex; ++DepTaskIndex)
-				{
-					if (TaskData.Dependencies.Contains(TaskDatas[DepTaskIndex].UniqueID))
-					{
-						//Add has prerequisite
-						TaskData.Prerequisites.Add(TaskDatas[DepTaskIndex].GraphEventRef);
-					}
-				}
-			}
-
-			TaskData.GraphEventRef = CreateTasksFunc(TaskData);
-			GraphEvents.Add(TaskData.GraphEventRef);
-		}
-
-		return GraphEvents;
-	};
-
 	struct FTaskParsingRenameInfo
 	{
 		UInterchangeFactoryBaseNode* FactoryNode = nullptr;
