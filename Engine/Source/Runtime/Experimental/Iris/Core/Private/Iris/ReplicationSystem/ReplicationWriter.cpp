@@ -94,6 +94,9 @@ static int32 GReplicationWriterCannotSendWarningInterval = 256;
 static FAutoConsoleVariableRef CVarReplicationWriterCannotSendWarningInterval(TEXT("net.Iris.ReplicationWriterCannotSendWarningInterval"), GReplicationWriterCannotSendWarningInterval,
 	TEXT("Warn if we are prevented from Sending for more than a certain number of updates, setting it to 0 will disable warning"));
 
+static bool bAllowSendStateWithEndReplicationForSubObjects = false;
+static FAutoConsoleVariableRef CvarAllowSendStateWithEndReplicationForSubObjects(TEXT("net.Iris.AllowSendStateWithEndReplicationForSubObjects"), bAllowSendStateWithEndReplicationForSubObjects, TEXT("Allow state to be sent together with subobject destroy. Default is false. Cannot be true if net.Iris.ImmediateDispatchEndReplicationForSubObjects is true."));
+
 static const FName NetError_ObjectStateTooLarge("Object state is too large to be split.");
 
 const TCHAR* FReplicationWriter::LexToString(const EReplicatedObjectState State)
@@ -697,6 +700,13 @@ void FReplicationWriter::SetPendingDestroyOrSubObjectPendingDestroyState(uint32 
 				MarkObjectDirty(InternalIndex, "SetPendingDestroyOrSubObjectPendingDestroyState2");
 				ObjectsPendingDestroy.SetBit(InternalIndex);
 				Info.SubObjectPendingDestroy = 1U;
+				if (!bAllowSendStateWithEndReplicationForSubObjects)
+				{
+					// For clarity clear HasDirtyChangeMask as we do not intend to replicate state. The object itself needs to remain dirty in ObjectsWithDirtyChanges though.
+					Info.HasDirtyChangeMask = 0U;
+					// One cannot cancel a subobject destroy so we should not send any attachments for this subobject going forward
+					Info.HasAttachments = 0U;
+				}
 				ensure(!Info.TearOff || (GetFlushStatus(InternalIndex, Info, Info.FlushFlags) == FlushFlags_None));
 				return;
 			}
@@ -2385,10 +2395,11 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	}
 	Info.HasDirtyConditionals = 0;
 
+	const bool bAllowStateAndAttachmentSending = (!Info.SubObjectPendingDestroy || bAllowSendStateWithEndReplicationForSubObjects);
 	const bool bIsObjectIndexForAttachment = IsObjectIndexForOOBAttachment(InternalIndex);
-	const bool bHasState = (bIsInitialState || Info.HasDirtyChangeMask) && !!(WriteObjectFlags & EWriteObjectFlag::WriteObjectFlag_State);
-	const bool bHasAttachments = (Info.HasAttachments || bIsObjectIndexForAttachment);
-	const bool bWriteAttachments = bHasAttachments && !!(WriteObjectFlags & EWriteObjectFlag::WriteObjectFlag_Attachments);
+	const bool bHasState = (bIsInitialState || Info.HasDirtyChangeMask) && !!(WriteObjectFlags & EWriteObjectFlag::WriteObjectFlag_State) && bAllowStateAndAttachmentSending;
+	const bool bHasAttachments = (Info.HasAttachments || bIsObjectIndexForAttachment) && bAllowStateAndAttachmentSending;
+	const bool bWriteAttachments = bHasAttachments && !!(WriteObjectFlags & EWriteObjectFlag::WriteObjectFlag_Attachments) && bAllowStateAndAttachmentSending;
 	BatchEntry.bHasUnsentAttachments = bHasAttachments;
 
 	// Check if we must defer tearoff until after flush

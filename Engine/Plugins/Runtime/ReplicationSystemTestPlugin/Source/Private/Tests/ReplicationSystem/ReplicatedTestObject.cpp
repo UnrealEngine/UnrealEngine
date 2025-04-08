@@ -248,7 +248,13 @@ void UTestReplicatedIrisObject::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntA, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntB, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntC, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, IntDWithOnRep, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, StructD, Params);
+}
+
+void UTestReplicatedIrisObject::OnRep_IntD()
+{
+	bIntDHitOnRep = true;
 }
 
 void UTestReplicatedIrisObject::AddComponents(const UTestReplicatedIrisObject::FComponents& InComponents)

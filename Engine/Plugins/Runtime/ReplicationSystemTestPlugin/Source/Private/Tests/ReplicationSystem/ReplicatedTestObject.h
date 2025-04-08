@@ -328,8 +328,16 @@ public:
 	UPROPERTY(Transient, Replicated)
 	int8 IntC;
 
+	UPROPERTY(Transient, ReplicatedUsing=OnRep_IntD)
+	int32 IntDWithOnRep;
+	bool bIntDHitOnRep = false;
+
 	UPROPERTY(Transient, Replicated)
 	FTestReplicatedIrisObject_Struct StructD;
+
+protected:
+	UFUNCTION()
+	void OnRep_IntD();
 
 public:
 	TArray<TStrongObjectPtr<UTestReplicatedIrisPropertyComponent>> Components;

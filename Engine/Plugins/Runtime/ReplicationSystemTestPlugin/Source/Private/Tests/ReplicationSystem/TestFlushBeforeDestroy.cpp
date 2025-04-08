@@ -2244,4 +2244,43 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestSubObjectIsNotDestroyedB
 	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ServerSubObject1->NetRefHandle));
 }
 
+// The following test can crash if the state update is sent with the destroy
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestSubObjectStateIsNotSentWithDestroy)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject();
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ObjectHandle);
+	FNetRefHandle SubObjectHandle = ServerSubObject->NetRefHandle;
+
+	Server->PreSendUpdate();
+	Server->SendAndDeliverTo(Client, DeliverPacket);
+	Server->PostSendUpdate();
+
+	// Verify that objects is created
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(SubObjectHandle));
+
+	// Modify state on SubObject
+	ServerSubObject->IntDWithOnRep += 3;
+
+	// Update but do not ack/nak the packet just yet
+	Server->PreSendUpdate();
+	Server->SendTo(Client);
+	Server->PostSendUpdate();
+
+	// Destroy subobject without flush
+	Server->DestroyObject(ServerSubObject);
+
+	// Fail to deliver subobject update
+	Server->DeliverTo(Client, DoNotDeliverPacket);
+
+	// Update and deliver packet
+	Server->UpdateAndSend({Client}, DeliverPacket);
+
+	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(SubObjectHandle));
+}
+
 }
