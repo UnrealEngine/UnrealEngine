@@ -1115,6 +1115,16 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh
 		SkeletalLODInfo->LODMaterialMap.Empty();
 		
 		ToSkeletalMeshAsset->SetMaterials(NewMaterials);
+
+		// Set material slot names on the mesh description
+		TPolygonGroupAttributesRef<FName> PolygonGroupImportedMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+		for (int32 SlotIdx = 0; SlotIdx < NewMaterials.Num(); ++SlotIdx)
+		{
+			if (SlotIdx < PolygonGroupImportedMaterialSlotNames.GetNumElements())
+			{
+				PolygonGroupImportedMaterialSlotNames.Set(SlotIdx, NewMaterials[SlotIdx].ImportedMaterialSlotName);
+			}
+		}
 	}
 
 	ToSkeletalMeshAsset->CommitMeshDescription(TargetLOD.LODIndex);
