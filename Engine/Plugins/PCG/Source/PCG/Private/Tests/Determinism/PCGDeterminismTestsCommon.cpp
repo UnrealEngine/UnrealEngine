@@ -109,13 +109,13 @@ namespace PCGDeterminismTests
 			PCGComponentCopy->RegisterComponentWithWorld(PCGActor->GetWorld());
 		}
 
-		FPCGGraphExecutor Executor;
+		TSharedPtr<FPCGGraphExecutor> Executor = MakeShared<FPCGGraphExecutor>();
 
 		ON_SCOPE_EXIT
 		{
-			if (Executor.IsGraphCurrentlyExecuting(InPCGGraph))
+			if (Executor->IsGraphCurrentlyExecuting(InPCGGraph))
 			{
-				Executor.CancelAll();
+				Executor->CancelAll();
 			}
 
 			// Clean up anything generated
@@ -134,10 +134,10 @@ namespace PCGDeterminismTests
 			volatile bool bTasksComplete = false;
 
 			// Clear the cache between runs
-			Executor.GetCache().ClearCache();
+			Executor->GetCache().ClearCache();
 
 			// Schedule final task for waiting
-			Executor.ScheduleGeneric([&bTasksComplete]()
+			Executor->ScheduleGeneric([&bTasksComplete]()
 			{
 				bTasksComplete = true;
 				return true;
@@ -152,11 +152,11 @@ namespace PCGDeterminismTests
 			{
 				if (ExecutionCount++ < CVarDeterminismGraphTestCycleLimit.GetValueOnAnyThread())
 				{
-					Executor.Execute();
+					Executor->Execute();
 				}
 				else
 				{
-					Executor.CancelAll();
+					Executor->CancelAll();
 					return false;
 				}
 			}
@@ -174,7 +174,7 @@ namespace PCGDeterminismTests
 		};
 
 		// Schedule the graph execution
-		FPCGTaskId FinalTaskID = Executor.ScheduleDebugWithTaskCallback(PCGComponentCopy, RecordMappedOutput);
+		FPCGTaskId FinalTaskID = Executor->ScheduleDebugWithTaskCallback(PCGComponentCopy, RecordMappedOutput);
 
 		TMap<FPCGTaskId, TTuple<const UPCGNode*, const FPCGDataCollection>> FirstIntermediateOutputArray;
 		bool bExecutionCompleted = ScheduleAndWaitForExecution(FinalTaskID);
@@ -188,7 +188,7 @@ namespace PCGDeterminismTests
 			PCGComponentCopy->Cleanup();
 
 			// Run again
-			FinalTaskID = Executor.ScheduleDebugWithTaskCallback(PCGComponentCopy, RecordMappedOutput);
+			FinalTaskID = Executor->ScheduleDebugWithTaskCallback(PCGComponentCopy, RecordMappedOutput);
 			bExecutionCompleted &= ScheduleAndWaitForExecution(FinalTaskID);
 		}
 

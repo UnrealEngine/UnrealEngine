@@ -431,7 +431,7 @@ private:
 	void ExecuteBeginTickActions();
 
 	APCGWorldActor* PCGWorldActor = nullptr;
-	FPCGGraphExecutor* GraphExecutor = nullptr;
+	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
 	FPCGRuntimeGenScheduler* RuntimeGenScheduler = nullptr;
 	bool bHasTickedOnce = false;
 	FPCGActorAndComponentMapping ActorAndComponentMapping;

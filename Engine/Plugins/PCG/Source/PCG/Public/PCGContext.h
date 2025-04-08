@@ -217,26 +217,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Handle.ToWeakPtr();
 	}
 
-	static void Release(FPCGContext* InContext)
-	{
-		if(!InContext)
-		{
-			return;
-		}
-		
-		InContext->GraphExecutor = nullptr;
-
-		if (!InContext->Handle)
-		{
-			delete InContext;
-		}
-		else
-		{
-			// Release the Handle SharedPtr (at this point only captured and pinned Handles can keep the Context alive)
-			// The Context will get deleted when the handle gets released
-			InContext->Handle = nullptr;
-		}
-	}
+	static void Release(FPCGContext* InContext);
 
 	template <typename ContextType>
 	UE_DEPRECATED(5.6, "Use FSharedContext instead")
@@ -316,7 +297,7 @@ private:
 	TSharedPtr<FPCGContextHandle> Handle;
 
 	// Graph Executor that scheduled the task
-	FPCGGraphExecutor* GraphExecutor = nullptr;
+	TWeakPtr<FPCGGraphExecutor> GraphExecutor;
 
 	/** Handle for the current call stack. */
 	FPCGStackHandle StackHandle;

@@ -2,6 +2,7 @@
 
 #include "PCGData.h"
 
+#include "PCGCommon.h"
 #include "PCGContext.h"
 #include "PCGNode.h"
 #include "PCGParamData.h"
@@ -16,6 +17,8 @@
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGData)
+
+//#define PCG_DATA_USAGE_LOGGING
 
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -69,7 +72,8 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 
 	Usage &= ~static_cast<__underlying_type(EPCGDataUsage)>(InUsage);
 
-	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None))
+	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && 
+		(!PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread() || CollectionRefCount == 0))
 	{
 #ifdef PCG_DATA_USAGE_LOGGING
 		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
@@ -77,7 +81,47 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 
 		VisitDataNetwork([](const UPCGData* InData)
 		{
-			const_cast<UPCGData*>(InData)->ReleaseTransientResources(TEXT("Data unused"));
+			if (InData)
+			{
+				const_cast<UPCGData*>(InData)->ReleaseTransientResources(TEXT("Data unused"));
+			}
+		});
+	}
+}
+
+bool UPCGData::HasUsage(EPCGDataUsage InUsage) const
+{
+	return !!(Usage & static_cast<__underlying_type(EPCGDataUsage)>(InUsage));
+}
+
+void UPCGData::IncCollectionRefCount() const
+{
+	++CollectionRefCount;
+}
+
+void UPCGData::DecCollectionRefCount() const
+{
+	--CollectionRefCount;
+
+	if (!PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	ensure(CollectionRefCount >= 0);
+
+	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && CollectionRefCount == 0)
+	{
+#ifdef PCG_DATA_USAGE_LOGGING
+		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
+#endif
+
+		VisitDataNetwork([](const UPCGData* InData)
+		{
+			if (InData)
+			{
+				const_cast<UPCGData*>(InData)->ReleaseTransientResources(TEXT("Data unused"));
+			}
 		});
 	}
 }
@@ -512,7 +556,7 @@ void FPCGDataCollection::AddReferences(FReferenceCollector& Collector)
 	{
 		if (Data.Data)
 		{
-			Collector.AddReferencedObject(Data.Data);
+			Collector.AddReferencedObject(Data.Data.Data);
 		}
 	}
 }

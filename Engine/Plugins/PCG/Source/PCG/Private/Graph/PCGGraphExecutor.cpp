@@ -860,7 +860,7 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 			PCGGraphExecutor::TScopeLock PausedLock(PausedTaskSuccessorsLock);
 			PCGGraphExecutor::TScopeLock CachingResultsScopeLock(CachingResultsLock);
 			// This is a safeguard to check if we're in a stuck state
-			if (CollectGCCachingResults.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
+			if (CachingResultsForGC.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
 			{
 				UE_LOG(LogPCG, Error, TEXT("PCG Graph executor error: tasks are in a deadlocked state. Will drop all tasks."));
 				ClearAllTasks();
@@ -1182,7 +1182,9 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 		// If the task is a post execute, then we can safely clear the data after getting it from the results.
 		bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
 
-		if (!bNeedsManualClear)
+		// Data holding transient resources needed originally to be released late (at the end of the generation)
+		// because we had no way to assess input usage. With the cvar here (if it's true), it's not the case anymore.
+		if (!bNeedsManualClear && !PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread())
 		{
 			for (const FPCGTaggedData& TaggedData : ActiveTask.Context->OutputData.TaggedData)
 			{
@@ -1211,6 +1213,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 		{
 			check(ActiveTaskArray[TaskIndex] == ActiveTaskPtr);
 			// Remove current active task from list
+			AddReleasedContextForGC(ActiveTaskArray[TaskIndex]->Context.Get());
 			PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(ActiveTaskArray, TaskIndex);
 		}
 
@@ -1346,8 +1349,8 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		bResultAlreadyInCache = (CacheStatus == EPCGCachingStatus::Cached);
 		if (bResultAlreadyInCache)
 		{
-			check(!CollectGCCachingResults.Contains(Task.NodeId));
-			TUniquePtr<FCachedResult>& CachingResultPtr = CollectGCCachingResults.Add(Task.NodeId, MakeUnique<FCachedResult>());
+			check(!CachingResultsForGC.Contains(Task.NodeId));
+			TUniquePtr<FCachedResult>& CachingResultPtr = CachingResultsForGC.Add(Task.NodeId, MakeUnique<FCachedResult>());
 			OutCachedResult = CachingResultPtr.Get();
 			OutCachedResult->TaskId = Task.NodeId;
 			OutCachedResult->Output = MoveTemp(LocalCachedResult.Output);
@@ -1400,7 +1403,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 	
 	{
 		Task.Context = Task.Element->Initialize(FPCGInitializeElementParams(&Task.TaskInput, Task.ExecutionSource.Get(), Task.Node));
-		Task.Context->GraphExecutor = this;
+		Task.Context->GraphExecutor = this->AsWeak();
 
 		// Skip PostLoad only when not on GameThread
 		// The reason is that some nodes like SpawnActor / CreateTargetActor have TemplateActor subobjects that need PostLoad calls to function properly
@@ -1431,7 +1434,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
 		Task.Context->OutputData = MoveTemp(OutCachedResult->Output);
 		OutCachedResult = nullptr;
-		CollectGCCachingResults.Remove(Task.NodeId);
+		CachingResultsForGC.Remove(Task.NodeId);
 	}
 #endif
 }
@@ -1974,8 +1977,8 @@ TArray<FPCGTaskId> FPCGGraphExecutor::ProcessCachedResultsInternal(TArray<FCache
 		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
 		for (const FCachedResult* CachedResult : CachedResults)
 		{
-			check(CollectGCCachingResults.Contains(CachedResult->TaskId));
-			CollectGCCachingResults.Remove(CachedResult->TaskId);
+			check(CachingResultsForGC.Contains(CachedResult->TaskId));
+			CachingResultsForGC.Remove(CachedResult->TaskId);
 		}
 
 		// Next Scheduling call needs to check if this task completion unblocked some paused task(s)
@@ -2499,6 +2502,18 @@ void FPCGGraphExecutor::SendInactivePinNotification(const UPCGNode* InNode, cons
 }
 #endif
 
+void FPCGGraphExecutor::AddReleasedContextForGC(FPCGContext* InContext)
+{
+	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	ReleasedContextsForGC.Add(InContext);
+}
+
+void FPCGGraphExecutor::RemoveReleasedContextForGC(FPCGContext* InContext)
+{
+	PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+	ensure(ReleasedContextsForGC.Remove(InContext) > 0);
+}
+
 void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::AddReferencedObjects);
@@ -2551,7 +2566,7 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 	{
 		PCGGraphExecutor::TScopeLock ScopeLock(CachingResultsLock);
-		Algo::ForEach(CollectGCCachingResults, [&Collector](auto& CachingResult)
+		Algo::ForEach(CachingResultsForGC, [&Collector](auto& CachingResult)
 		{
 			CachingResult.Value->Output.AddReferences(Collector);
 		});
@@ -2576,6 +2591,17 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 		{
 			It.Value().AddStructReferencedObjects(Collector);
 		}
+	}
+
+	{
+		PCGGraphExecutor::TScopeLock ScopeLock(ReleasedContextLock);
+		Algo::ForEach(ReleasedContextsForGC, [&Collector](FPCGContext* InContext)
+		{
+			if(ensure(InContext))
+			{
+				InContext->AddStructReferencedObjects(Collector);
+			}
+		});
 	}
 
 	GraphCompiler.AddReferencedObjects(Collector);

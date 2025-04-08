@@ -17,7 +17,7 @@ bool FPCGGraphExecutorTests::RunTest(const FString& Parameters)
 	TArray<PCGTestsCommon::FTestData> TestData;
 	TestData.SetNum(ComponentsNum);
 
-	FPCGGraphExecutor Executor;
+	TSharedPtr<FPCGGraphExecutor> Executor = MakeShared<FPCGGraphExecutor>();
 	TArray<TArray<FPCGTaskId>> Tasks;
 	TArray<TArray<bool>> bExecuted;
 	TArray<TArray<bool>> bAborted;
@@ -49,7 +49,7 @@ bool FPCGGraphExecutorTests::RunTest(const FString& Parameters)
 					PreviousTasks.Add(Tasks[ComponentIndex][TaskIndex - 1]);
 				}
 
-				ComponentTasks[TaskIndex] = Executor.ScheduleGeneric(
+				ComponentTasks[TaskIndex] = Executor->ScheduleGeneric(
 					[&bExecuted, ComponentIndex, TaskIndex]()
 					{
 						bExecuted[ComponentIndex][TaskIndex] = true;
@@ -67,7 +67,7 @@ bool FPCGGraphExecutorTests::RunTest(const FString& Parameters)
 	{
 		for (int i = 0; i < NTimes; ++i)
 		{
-			Executor.Execute();
+			Executor->Execute();
 		}
 	};
 
@@ -79,21 +79,21 @@ bool FPCGGraphExecutorTests::RunTest(const FString& Parameters)
 	// First test: schedule all three tasks, and cancel them, checking that the appropriate number is cancelled.
 	{
 		AddTasks(1);
-		Executor.Cancel(TestData[0].TestPCGComponent);
+		Executor->Cancel(TestData[0].TestPCGComponent);
 		ExecuteAll();
 
 		bTestPassed &= TestTrue(TEXT("Expect that no tasks are executed"), !bExecuted[0][0] && !bExecuted[1][0] && !bExecuted[2][0]);
 		bTestPassed &= TestTrue(TEXT("Expect that all tasks are aborted"), bAborted[0][0] && bAborted[1][0] && bAborted[2][0]);
 
 		AddTasks(1);
-		Executor.Cancel(TestData[1].TestPCGComponent);
+		Executor->Cancel(TestData[1].TestPCGComponent);
 		ExecuteAll();
 
 		bTestPassed &= TestTrue(TEXT("Expect that only task from A is executed"), bExecuted[0][0] && !bExecuted[1][0] && !bExecuted[2][0]);
 		bTestPassed &= TestTrue(TEXT("Expect that only task from A is not aborted"), !bAborted[0][0] && bAborted[1][0] && bAborted[2][0]);
 
 		AddTasks(1);
-		Executor.Cancel(TestData[2].TestPCGComponent);
+		Executor->Cancel(TestData[2].TestPCGComponent);
 		ExecuteAll();
 
 		bTestPassed &= TestTrue(TEXT("Expect that only task from C is not executed"), bExecuted[0][0] && bExecuted[1][0] && !bExecuted[2][0]);
@@ -131,7 +131,7 @@ bool FPCGGraphExecutorTests::RunTest(const FString& Parameters)
 			if (ComponentIndex < ComponentsNum)
 			{
 				FirstTaskCancelled = Tasks[ComponentIndex][ComponentTaskIndex];
-				Executor.Cancel(TestData[ComponentIndex].TestPCGComponent);
+				Executor->Cancel(TestData[ComponentIndex].TestPCGComponent);
 			}
 
 			// Finish execution
