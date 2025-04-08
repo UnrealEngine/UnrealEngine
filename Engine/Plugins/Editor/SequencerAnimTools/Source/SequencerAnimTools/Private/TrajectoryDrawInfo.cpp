@@ -2,7 +2,6 @@
 
 #include "TrajectoryDrawInfo.h"
 #include "SceneView.h"
-#include "TrajectoryCache.h"
 #include "Framework/Application/SlateApplication.h"
 
 

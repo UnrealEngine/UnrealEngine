@@ -10,7 +10,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "SceneManagement.h"
 #include "Tools/MotionTrailOptions.h"
-#include "TrajectoryCache.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -78,54 +77,54 @@ void FTrail::GetColor(const FFrameNumber& CurrentTime, FColorState& State)
 
 void FTrailHierarchyRenderer::Render(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
-	const FDateTime RenderStartTime = FDateTime::Now();
-	
-	const int32 NumEvalTimes = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / OwningHierarchy->GetFramesPerFrame().Value) + 1;
-	const int32 NumLinesReserveSize = int32(NumEvalTimes * OwningHierarchy->GetAllTrails().Num() * 1.3);
-	PDI->AddReserveLines(SDPG_Foreground, NumLinesReserveSize);
-
-	TArray<FGuid> TrailsToRemove; //if trail is not visible we just get rid of it
-	// <parent, current>
-	FColorState ColorState;
-	ColorState.Setup(OwningHierarchy);
-	const FCurrentFramesInfo* CurrentFramesInfo = OwningHierarchy->GetCurrentFramesInfo();
-	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
+	if (CachedOptions)
 	{
-		FTrajectoryDrawInfo* CurDrawInfo = GuidTrailPair.Value->GetDrawInfo();
-		if (CurDrawInfo && OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get()))
-		{
-			if (OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true))
-			{
-				GuidTrailPair.Value->RenderEvaluating(GuidTrailPair.Key, View, PDI);
-				continue;
-			}
-			if (GuidTrailPair.Value.Get()->GetCacheState() != ETrailCacheState::UpToDate)
-			{
-				continue;
-			}
-			//the above check so that if we are evaluating something that is getting drawn indirectly we skip drawing it, but if it is
-			//getting manipulated we still want to draw it. If it's not evaluating though we don't use sparse time values, instead do every frame.
-			const bool bTrailDirectlyEvaluating = OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, false);
-			GuidTrailPair.Value->ReadyToDrawTrail(ColorState, CurrentFramesInfo, bTrailDirectlyEvaluating,  OwningHierarchy->GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key));
-			GuidTrailPair.Value->Render(GuidTrailPair.Key,View,PDI);
-		}
-		else
-		{
-			TrailsToRemove.Add(GuidTrailPair.Key);
-		}
+		//options object won't change over lifetime of the renderer functions
+		const FDateTime RenderStartTime = FDateTime::Now();
 
+		const int32 NumEvalTimes = int32((OwningHierarchy->GetViewFrameRange().GetUpperBoundValue().Value - OwningHierarchy->GetViewFrameRange().GetLowerBoundValue().Value) / OwningHierarchy->GetFramesPerFrame().Value) + 1;
+		const int32 NumLinesReserveSize = int32(NumEvalTimes * OwningHierarchy->GetAllTrails().Num() * 1.3);
+		PDI->AddReserveLines(SDPG_Foreground, NumLinesReserveSize);
+
+		TArray<FGuid> TrailsToRemove; //if trail is not visible we just get rid of it
+		// <parent, current>
+		FColorState ColorState;
+		ColorState.Setup(OwningHierarchy);
+		const FCurrentFramesInfo* CurrentFramesInfo = OwningHierarchy->GetCurrentFramesInfo();
+		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
+		{
+			FTrajectoryDrawInfo* CurDrawInfo = GuidTrailPair.Value->GetDrawInfo();
+			if (CurDrawInfo && OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get(), CachedOptions->bShowSelectedTrails))
+			{
+				if (OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true))
+				{
+					GuidTrailPair.Value->RenderEvaluating(GuidTrailPair.Key, View, PDI);
+					continue;
+				}
+				if (GuidTrailPair.Value.Get()->GetCacheState() != ETrailCacheState::UpToDate)
+				{
+					continue;
+				}
+				//the above check so that if we are evaluating something that is getting drawn indirectly we skip drawing it, but if it is
+				//getting manipulated we still want to draw it. If it's not evaluating though we don't use sparse time values, instead do every frame.
+				const bool bTrailDirectlyEvaluating = OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, false);
+				GuidTrailPair.Value->ReadyToDrawTrail(ColorState, CurrentFramesInfo, bTrailDirectlyEvaluating, OwningHierarchy->GetVisibilityManager().IsTrailAlwaysVisible(GuidTrailPair.Key));
+				GuidTrailPair.Value->Render(GuidTrailPair.Key, View, PDI);
+			}
+			
+		}
+		for (const FGuid& Key : TrailsToRemove)
+		{
+			OwningHierarchy->RemoveTrail(Key);
+		}
+		const FTimespan RenderTimespan = FDateTime::Now() - RenderStartTime;
+		OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::Render", RenderTimespan);
 	}
-	for (const FGuid& Key : TrailsToRemove)
-	{
-		OwningHierarchy->RemoveTrail(Key);
-	}
-	const FTimespan RenderTimespan = FDateTime::Now() - RenderStartTime;
-	OwningHierarchy->GetTimingStats().Add("FTrailHierarchyRenderer::Render", RenderTimespan);
 }
 
 void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 {
-	if (UMotionTrailToolOptions::GetTrailOptions()->bShowMarks)
+	if (CachedOptions && CachedOptions->bShowMarks)
 	{
 		const FDateTime DrawHUDStartTime = FDateTime::Now();
 		const FFrameNumber FramesPerMark = OwningHierarchy->GetFramesPerFrame();
@@ -139,7 +138,7 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 
 		for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : OwningHierarchy->GetAllTrails())
 		{
-			if (OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get()))
+			if (OwningHierarchy->GetVisibilityManager().IsTrailVisible(GuidTrailPair.Key, GuidTrailPair.Value.Get(), CachedOptions->bShowSelectedTrails))
 			{
 				if (OwningHierarchy->IsTrailEvaluating(GuidTrailPair.Key, true) || GuidTrailPair.Value.Get()->GetCacheState() != ETrailCacheState::UpToDate)
 				{

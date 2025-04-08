@@ -6,7 +6,6 @@
 #include "Trail.h"
 #include "MotionTrailMovieSceneKey.h"
 #include "MovieSceneTrack.h"
-#include "TrajectoryCache.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "Misc/Optional.h"
 
