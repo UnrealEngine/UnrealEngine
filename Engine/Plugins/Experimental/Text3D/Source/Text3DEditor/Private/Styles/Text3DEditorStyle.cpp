@@ -17,8 +17,17 @@ FText3DEditorStyle::FText3DEditorStyle()
 
 	ContentRootDir = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Resources"));
 
-	Set("ClassIcon.Text3DActor", new IMAGE_BRUSH("Text3DActor_16x", FVector2D (16.0f, 16.0f)));
+	// ClassIcon
+	Set("ClassIcon.Text3DActor", new IMAGE_BRUSH("Text3DActor_16x", Icon16x16));
 	Set("ClassThumbnail.Text3DActor", new IMAGE_BRUSH("Text3DActor_64x", FVector2D (64.0f, 64.0f)));
+
+	// Alignments
+	Set("Icons.Alignment.Left", new IMAGE_BRUSH_SVG("AlignLeft", Icon16x16));
+	Set("Icons.Alignment.Center_Y", new IMAGE_BRUSH_SVG("AlignCenterHoriz", Icon16x16));
+	Set("Icons.Alignment.Right", new IMAGE_BRUSH_SVG("AlignRight", Icon16x16));
+	Set("Icons.Alignment.Top", new IMAGE_BRUSH_SVG("AlignTop", Icon16x16));
+	Set("Icons.Alignment.Center_Z", new IMAGE_BRUSH_SVG("AlignCenterVert", Icon16x16));
+	Set("Icons.Alignment.Bottom", new IMAGE_BRUSH_SVG("AlignBottom", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

@@ -3,23 +3,10 @@
 #pragma once
 
 #include "Math/Box.h"
+#include "Text3DTypes.h"
 #include "Text3DRendererBase.generated.h"
 
 class UText3DComponent;
-
-enum class EText3DRendererFlags : uint8
-{
-	/** Update whole geometry for text */
-	Geometry = 1 << 0,
-	/** Update layout for characters (transform) */
-	Layout = 1 << 1,
-	/** Update visibility properties */
-	Visibility = 1 << 2,
-	/** Update materials slots */
-	Material = 1 << 3,
-	/** Update everything */
-	All = Geometry | Layout | Visibility | Material
-};
 
 /**
  * Base class for a rendering implementation of Text3D
@@ -66,6 +53,9 @@ protected:
 	virtual FBox OnCalculateBounds() const PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCalculateBounds, return FBox(ForceInitToZero); );
 
 	UText3DComponent* GetText3DComponent() const;
+
+	/** Recalculates bounds when a layout or geometry change happened */
+	void RefreshBounds();
 
 private:
 	TOptional<FBox> CachedBounds;

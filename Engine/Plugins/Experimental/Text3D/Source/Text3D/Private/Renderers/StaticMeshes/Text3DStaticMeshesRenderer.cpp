@@ -7,6 +7,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Extensions/Text3DGeometryExtensionBase.h"
+#include "Extensions/Text3DLayoutExtensionBase.h"
+#include "Extensions/Text3DMaterialExtensionBase.h"
+#include "Extensions/Text3DRenderingExtensionBase.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
 #include "Logs/Text3DLogs.h"
@@ -14,26 +18,29 @@
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "Extensions/Text3DTransformExtensionBase.h"
 
 void UText3DStaticMeshesRenderer::OnCreate()
 {
 	if (!TextRoot)
 	{
 		UText3DComponent* TextComponent = GetText3DComponent();
-		TextRoot = NewObject<USceneComponent>(TextComponent, TEXT("Text3DRoot"), RF_Transient);
+		TextRoot = NewObject<USceneComponent>(TextComponent, TEXT("TextRoot"), RF_Transient);
 		TextRoot->SetupAttachment(TextComponent);
 	}
 }
 
 void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 {
-	UText3DComponent* TextComponent = GetText3DComponent();
+	const UText3DComponent* TextComponent = GetText3DComponent();
 
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Geometry))
 	{
-		TextRoot->SetRelativeScale3D(TextComponent->GetTextScale());
-		
-		const TSharedPtr<FText3DShapedGlyphText> ShapedText = TextComponent->GetShapedText();
+		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
+
+		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
+
+		const TSharedPtr<FText3DShapedGlyphText> ShapedText = LayoutExtension->GetShapedText();
 
 		// Pre-allocate, avoid new'ing!
 		AllocateGlyphs(Algo::TransformAccumulate(ShapedText->Lines, [](const FShapedGlyphLine& ShapedLine)
@@ -45,16 +52,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 		},
 		0));
 
-		UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
-
-		const uint32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
-		FCachedFontData& CachedFontData = Subsystem->GetCachedFontData(TextComponent->GetFont(), TypefaceIndex);
-		FGlyphMeshParameters GlyphMeshParameters{TextComponent->GetExtrude(), TextComponent->GetBevel(), TextComponent->GetBevelType(), TextComponent->GetBevelSegments(), TextComponent->HasOutline(), TextComponent->GetOutlineExpand(), TypefaceIndex};
+		const UText3DGeometryExtensionBase* GeometryExtension = TextComponent->GetGeometryExtension();
 
 		int32 GlyphIndex = 0;
 		for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
 		{
-			FVector LineLocation = TextComponent->GetLineLocation(ShapedLine.GetIndex());
+			FVector LineLocation = LayoutExtension->GetLineLocation(ShapedLine.GetIndex());
 
 			for (TConstEnumerateRef<FShapedGlyphEntry> ShapedGlyph : EnumerateRange(ShapedLine->GlyphsToRender))
 			{
@@ -70,7 +73,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 				const int32 GlyphId = GlyphIndex++;
 
 				const FFreeTypeFace* FontFace = ShapedText->GlyphIndexToFontFace[ShapedGlyph->GlyphIndex];
-				UStaticMesh* CachedMesh = CachedFontData.GetGlyphMesh(ShapedGlyph->GlyphIndex, GlyphMeshParameters, FontFace);
+				UStaticMesh* CachedMesh = GeometryExtension->GetGlyphMesh(ShapedGlyph->GlyphIndex, FontFace);
 				if (!CachedMesh || FMath::IsNearlyZero(CachedMesh->GetBounds().SphereRadius))
 				{
 					continue;
@@ -80,42 +83,33 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 				{
 					UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[GlyphId];
 					StaticMeshComponent->SetStaticMesh(CachedMesh);
-					StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
-					StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
-					StaticMeshComponent->SetCastShadow(TextComponent->CastsShadow());
 				}
 				else
 				{
 					// @note: This shouldn't occur, but it does under unknown circumstances (UE-164789) so it should be handled
 					UE_LOG(LogText3D, Error, TEXT("CharacterMesh not found at index %d"), GlyphId);
 				}
-
-				if (CharacterKernings.IsValidIndex(GlyphId))
-				{
-					FTransform Transform;
-					Transform.SetLocation(GlyphLocation);
-					USceneComponent* CharacterKerningComponent = CharacterKernings[GlyphId];
-					CharacterKerningComponent->SetRelativeTransform(Transform);
-				}
-				else
-				{
-					// @note: This shouldn't occur, but it does under unknown circumstances (UE-164789) so it should be handled
-					UE_LOG(LogText3D, Error, TEXT("CharacterKerning not found at index %d"), GlyphId);
-				}
 			}
 		}
+
+		RefreshBounds();
 	}
 
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Layout))
 	{
-		TextRoot->SetRelativeScale3D(TextComponent->GetTextScale());
+		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
 
-		const TSharedPtr<FText3DShapedGlyphText> ShapedText = TextComponent->GetShapedText();
+		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
 
+		const TSharedPtr<FText3DShapedGlyphText> ShapedText = LayoutExtension->GetShapedText();
+
+		const TConstArrayView<UText3DTransformExtensionBase*> TransformExtensions = TextComponent->GetTransformExtensions();
+
+		const int32 GlyphCount = CharacterMeshes.Num();
 		int32 GlyphIndex = 0;
 		for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
 		{
-			FVector Location = TextComponent->GetLineLocation(ShapedLine.GetIndex());
+			FVector Location = LayoutExtension->GetLineLocation(ShapedLine.GetIndex());
 
 			for (TConstEnumerateRef<FShapedGlyphEntry> ShapedGlyph : EnumerateRange(ShapedLine->GlyphsToRender))
 			{
@@ -132,24 +126,33 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 					GlyphKerningComponent->SetRelativeLocation(CharLocation);
 				}
 
+				if (UStaticMeshComponent* GlyphMeshComponent = GetGlyphMeshComponent(GlyphIndex))
+				{
+					FTransform GlyphTransform = FTransform::Identity;
+
+					for (UText3DTransformExtensionBase* TransformExtension : TransformExtensions)
+					{
+						if (TransformExtension && TransformExtension->GetTargetRange().IsInRange(GlyphIndex))
+						{
+							TransformExtension->ApplyTransform(GlyphIndex, GlyphCount, GlyphTransform);
+						}
+					}
+
+					GlyphMeshComponent->SetRelativeTransform(GlyphTransform);
+				}
+
 				GlyphIndex++;
 			}
 		}
-	}
-
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Visibility))
-	{
-		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
-		{
-			StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
-			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
-			StaticMeshComponent->SetCastShadow(TextComponent->CastsShadow());
-		}
+		
+		RefreshBounds();
 	}
 
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Material))
 	{
 		using namespace UE::Text3D::Materials;
+
+		const UText3DMaterialExtensionBase* MaterialExtensionBase = TextComponent->GetMaterialExtension();
 
 		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
 		{
@@ -162,13 +165,26 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 					continue;
 				}
 
-				UMaterialInterface* Material = TextComponent->GetMaterial(static_cast<EText3DGroupType>(GroupIndex));
+				UMaterialInterface* Material = MaterialExtensionBase->GetMaterial(static_cast<EText3DGroupType>(GroupIndex));
 
 				if (Material != StaticMeshComponent->GetMaterial(MaterialIndex))
 				{
 					StaticMeshComponent->SetMaterial(MaterialIndex, Material);
 				}
 			}
+		}
+	}
+
+	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Visibility))
+	{
+		const UText3DRenderingExtensionBase* RenderingExtension = TextComponent->GetRenderingExtension();
+
+		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
+		{
+			StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
+			StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag());
+			StaticMeshComponent->SetCastShadow(RenderingExtension->GetTextCastShadow());
+			StaticMeshComponent->SetCastHiddenShadow(RenderingExtension->GetTextCastHiddenShadow());
 		}
 	}
 }
@@ -334,7 +350,7 @@ const TArray<USceneComponent*>& UText3DStaticMeshesRenderer::GetGlyphKerningComp
 
 UStaticMeshComponent* UText3DStaticMeshesRenderer::GetGlyphMeshComponent(int32 Index)
 {
-	if (!CharacterKernings.IsValidIndex(Index))
+	if (!CharacterMeshes.IsValidIndex(Index))
 	{
 		return nullptr;
 	}

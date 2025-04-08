@@ -21,6 +21,7 @@ public class AvalancheTextEditor : ModuleRules
 			{
 				"Avalanche",
 				"AvalancheComponentVisualizers",
+				"AvalancheEditorCore",
 				"AvalancheInteractiveTools",
 				"AvalancheLevelViewport",
 				"AvalancheText",
@@ -28,12 +29,10 @@ public class AvalancheTextEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DynamicMaterialEditor",
-				"EditorScriptingUtilities",
-				"EditorSubsystem",
 				"Engine",
-				"FreeType2",
-				"InputCore",
+				"EditorScriptingUtilities",
 				"InteractiveToolsFramework",
+				"InputCore",
 				"Projects",
 				"PropertyEditor",
 				"Slate",
@@ -42,33 +41,5 @@ public class AvalancheTextEditor : ModuleRules
 				"UnrealEd",
 			}
 		);
-
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-		{
-			PrivateDependencyModuleNames.Add("DirectX");
-
-			PublicAdditionalLibraries.AddRange(new string[] {
-				Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dwrite.lib")
-			});
-		}
-
-		// Needed for FreeType/Font functionality
-		AddEngineThirdPartyPrivateStaticDependencies(Target,
-			"zlib",
-			"UElibPNG"
-		);
-
-		if (Target.Type == TargetRules.TargetType.Editor)
-		{
-			PrivateDependencyModuleNames.AddRange(new string[]
-			{
-				"AvalancheEditorCore"
-			});
-		}
-
-		if (Target.Platform == UnrealTargetPlatform.Mac)
-		{
-			PublicFrameworks.AddRange(new string[] { "Foundation", "CoreText", "ApplicationServices"});
-		}
 	}
 }

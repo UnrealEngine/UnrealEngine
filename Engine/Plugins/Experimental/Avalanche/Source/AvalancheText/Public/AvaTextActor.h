@@ -6,7 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "AvaTextActor.generated.h"
 
-class UAvaTextCharacterTransform;
+class UText3DCharacterTransform;
 struct FAvaColorChangeData;
 
 UCLASS(MinimalAPI, ClassGroup = (Text3D), DisplayName = "Motion Design Text", meta = (ComponentWrapperClass))
@@ -23,13 +23,13 @@ public:
 	}
 
 	AVALANCHETEXT_API FAvaColorChangeData GetColorData() const;
-
 	AVALANCHETEXT_API void SetColorData(const FAvaColorChangeData& InColorData);
 
 private:
 	UPROPERTY(Category = "Text", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UText3DComponent> Text3DComponent;
 
-	UPROPERTY(Category = "Layout", EditAnywhere, BlueprintReadWrite, meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UAvaTextCharacterTransform> Text3DCharacterTransform;
+	UE_DEPRECATED(5.6, "Use Transform Extension instead")
+	UPROPERTY()
+	TObjectPtr<UText3DCharacterTransform> Text3DCharacterTransform;
 };

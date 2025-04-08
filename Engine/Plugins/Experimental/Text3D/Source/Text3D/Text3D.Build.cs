@@ -10,13 +10,16 @@ public class Text3D : ModuleRules
 		bEnableExceptions = true;
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] {
+		PublicDependencyModuleNames.AddRange(new string[] 
+		{
 			"Core",
 			"CoreUObject",
 			"Engine",
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] {
+		PrivateDependencyModuleNames.AddRange(new string[] 
+		{
+			"DeveloperSettings",
 			"FreeType2",
 			"GeometryAlgorithms",
 			"GeometryCore",

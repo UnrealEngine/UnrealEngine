@@ -2,15 +2,13 @@
 
 #include "AvaTextActor.h"
 #include "AvaDefs.h"
-#include "AvaTextCharacterTransform.h"
+#include "Characters/Text3DCharacterTransform.h"
+#include "Extensions/Text3DDefaultMaterialExtension.h"
 
 AAvaTextActor::AAvaTextActor()
 {
 	Text3DComponent = CreateDefaultSubobject<UAvaText3DComponent>(TEXT("Text3DComponent"));
 	RootComponent = Text3DComponent;
-	
-	Text3DCharacterTransform = CreateDefaultSubobject<UAvaTextCharacterTransform>(TEXT("Text3DCharacterTransform"));
-	Text3DCharacterTransform->SetupAttachment(RootComponent);
 }
 
 FAvaColorChangeData AAvaTextActor::GetColorData() const
@@ -18,27 +16,30 @@ FAvaColorChangeData AAvaTextActor::GetColorData() const
 	FAvaColorChangeData ColorData;
 	ColorData.ColorStyle = EAvaColorStyle::None;
 
-	if (const UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(Text3DComponent))
+	if (Text3DComponent)
 	{
-		switch (AvaTextComponent->GetColoringStyle())
+		if (const UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 		{
-		case EAvaTextColoringStyle::Solid:
-			ColorData.ColorStyle = EAvaColorStyle::Solid;
-			ColorData.PrimaryColor = AvaTextComponent->GetColor();
-			ColorData.SecondaryColor = AvaTextComponent->GetColor();
-			break;
+			switch (MaterialExtension->GetStyle())
+			{
+			case EText3DMaterialStyle::Solid:
+				ColorData.ColorStyle = EAvaColorStyle::Solid;
+				ColorData.PrimaryColor = MaterialExtension->GetFrontColor();
+				ColorData.SecondaryColor = MaterialExtension->GetFrontColor();
+				break;
 
-		case EAvaTextColoringStyle::Gradient:
-			ColorData.ColorStyle = EAvaColorStyle::LinearGradient;
-			ColorData.PrimaryColor = AvaTextComponent->GetGradientSettings().ColorA;
-			ColorData.SecondaryColor = AvaTextComponent->GetGradientSettings().ColorB;
-			break;
+			case EText3DMaterialStyle::Gradient:
+				ColorData.ColorStyle = EAvaColorStyle::LinearGradient;
+				ColorData.PrimaryColor = MaterialExtension->GetGradientColorA();
+				ColorData.SecondaryColor = MaterialExtension->GetGradientColorB();
+				break;
 
-		default:
-			break;
-		}
+			default:
+				break;
+			}
 		
-		ColorData.bIsUnlit = AvaTextComponent->GetIsUnlit();
+			ColorData.bIsUnlit = MaterialExtension->GetIsUnlit();
+		}
 	}
 
 	return ColorData;
@@ -46,24 +47,31 @@ FAvaColorChangeData AAvaTextActor::GetColorData() const
 
 void AAvaTextActor::SetColorData(const FAvaColorChangeData& NewColorData)
 {
-	if (UAvaText3DComponent* const AvaTextComponent = Cast<UAvaText3DComponent>(Text3DComponent))
+	if (Text3DComponent)
 	{
-		switch (NewColorData.ColorStyle)
+		if (UText3DDefaultMaterialExtension* MaterialExtension = Text3DComponent->GetCastedMaterialExtension<UText3DDefaultMaterialExtension>())
 		{
+			switch (NewColorData.ColorStyle)
+			{
 			case EAvaColorStyle::Solid:
-				AvaTextComponent->SetColoringStyle(EAvaTextColoringStyle::Solid);
-				AvaTextComponent->SetColor(NewColorData.PrimaryColor);
+				MaterialExtension->SetStyle(EText3DMaterialStyle::Solid);
+				MaterialExtension->SetFrontColor(NewColorData.PrimaryColor);
+				MaterialExtension->SetBackColor(NewColorData.PrimaryColor);
+				MaterialExtension->SetBevelColor(NewColorData.PrimaryColor);
+				MaterialExtension->SetExtrudeColor(NewColorData.PrimaryColor);
 				break;
 
 			case EAvaColorStyle::LinearGradient:
-				AvaTextComponent->SetColoringStyle(EAvaTextColoringStyle::Gradient);
-				AvaTextComponent->SetGradientColors(NewColorData.PrimaryColor, NewColorData.SecondaryColor);
+				MaterialExtension->SetStyle(EText3DMaterialStyle::Gradient);
+				MaterialExtension->SetGradientColorA(NewColorData.PrimaryColor);
+				MaterialExtension->SetGradientColorB(NewColorData.SecondaryColor);
 				break;
 
 			default:
 				break;
-		}
+			}
 
-		AvaTextComponent->SetIsUnlit(NewColorData.bIsUnlit);
+			MaterialExtension->SetIsUnlit(NewColorData.bIsUnlit);
+		}
 	}
 }

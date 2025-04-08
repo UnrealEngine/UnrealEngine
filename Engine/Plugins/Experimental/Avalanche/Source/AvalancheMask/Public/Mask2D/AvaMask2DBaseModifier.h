@@ -168,7 +168,7 @@ protected:
 	/** Returns or resolves the currently referenced canvas. */
 	UGeometryMaskCanvas* GetCurrentCanvas();
 	
-	virtual void OnMaterialsChanged(UPrimitiveComponent* InPrimitiveComponent, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
+	virtual void OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
 
 #if WITH_EDITOR
 	UFUNCTION(CallInEditor, Category = "Mask2D")
@@ -230,9 +230,6 @@ protected:
 	/** Reference to the Canvas used */
 	UPROPERTY(EditAnywhere, Transient, DuplicateTransient, Category = "Mask2D|Shared", NoClear,	meta = (DisplayName = "Canvas", AllowPrivateAccess = "true", ShowInnerProperties, NoResetToDefault))
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
-
-	/** Reference to the underlying canvas texture */
-	TWeakObjectPtr<UTexture> CanvasTextureWeak;
 
 	UPROPERTY(DuplicateTransient)
 	TMap<TWeakObjectPtr<UObject>, FInstancedStruct> MaterialCollectionHandleData;

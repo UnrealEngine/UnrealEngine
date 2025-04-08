@@ -58,13 +58,6 @@ void UAvaObjectHandleSubsystem::FindObjectHandleFactories()
 	// Material Collection Handles
 	{
 		ObjectHandleFactories.Add({
-			FAvaMaskAvaTextActorMaterialCollectionHandle::IsSupported
-			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
-			{
-				return MakeShared<FAvaMaskAvaTextActorMaterialCollectionHandle>(InObject.GetTypedObject<AActor>());
-			}});
-
-		ObjectHandleFactories.Add({
 			FAvaMaskAvaShapeMaterialCollectionHandle::IsSupported
 			, [](const FAvaMaskMaterialReference& InObject) -> TSharedPtr<IAvaMaskMaterialCollectionHandle>
 			{

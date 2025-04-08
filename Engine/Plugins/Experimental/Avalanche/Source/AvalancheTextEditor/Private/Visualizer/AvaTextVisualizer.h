@@ -133,7 +133,6 @@ protected:
 	FProperty* MaxWidthProperty;
 	FProperty* MaxHeightProperty;
 	FProperty* ScaleProportionallyProperty;
-	FProperty* GradientProperty;
 
 	TWeakObjectPtr<UAvaText3DComponent> TextComponent;
 	mutable FBox Bounds;

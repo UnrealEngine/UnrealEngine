@@ -2,7 +2,51 @@
 
 #pragma once
 
+#include "Misc/EnumClassFlags.h"
 #include "Text3DTypes.generated.h"
+
+/** Enumerate Text3D update flags based on their priority */
+enum class EText3DRendererFlags : uint8
+{
+	None,
+	/** Update whole geometry for text */
+	Geometry = 1 << 0,
+	/** Update layout for characters (transform) */
+	Layout = 1 << 1,
+	/** Update materials slots */
+	Material = 1 << 2,
+	/** Update visibility/lighting properties */
+	Visibility = 1 << 3,
+	/** Update everything */
+	All = Geometry | Layout | Visibility | Material
+};
+
+UENUM()
+enum class EText3DMaterialStyle : uint8 
+{
+	Invalid UMETA(Hidden),
+	Solid,
+	Gradient,
+	Texture,
+	Custom
+};
+
+UENUM()
+enum class EText3DMaterialBlendMode : uint8
+{
+	Invalid UMETA(Hidden),
+	Opaque,
+	Translucent
+};
+
+UENUM()
+enum class EText3DFontStyleFlags : uint8
+{
+	None = 0,
+	Monospace = 1 << 0,
+	Bold = 1 << 1,
+	Italic = 1 << 2,
+};
 
 UENUM()
 enum class EText3DBevelType : uint8
@@ -53,18 +97,6 @@ enum class EText3DMaxWidthHandling : uint8
 };
 
 UENUM()
-enum class EText3DModifyFlags : uint8
-{
-	None = 0,
-	Layout = 1 << 0,
-	Geometry = 1 << 1,
-	Unfreeze = 1 << 2,
-
-	All = Layout | Geometry | Unfreeze
-};
-ENUM_CLASS_FLAGS(EText3DModifyFlags)
-
-UENUM()
 enum class EText3DCharacterEffectOrder : uint8
 {
 	Normal			UMETA(DisplayName = "Normal"),
@@ -86,4 +118,96 @@ struct FText3DStatistics
 {
 	TArray<FText3DWordStatistics> Words;
 	int32 WhiteSpaces;
+};
+
+struct FText3DFontFamily
+{
+	void AddFontFace(const FString& InFontFaceName, const FString& InFontFacePath)
+	{
+		if (FontFacePaths.Contains(InFontFaceName))
+		{
+			return;
+		}
+
+		FontFacePaths.Add(InFontFaceName, InFontFacePath);
+	}
+
+	/** Family these font faces belong to */
+	FString FontFamilyName;
+
+	/** Map of each font face with name -> path */
+	TMap<FString, FString> FontFacePaths;
+};
+
+/** Used to identify a specific material type */
+USTRUCT()
+struct FText3DMaterialKey
+{
+	GENERATED_BODY()
+
+	FText3DMaterialKey() = default;
+	explicit FText3DMaterialKey(EText3DMaterialBlendMode InBlend, bool bInIsUnlit)
+		: BlendMode(InBlend)
+		, bIsUnlit(bInIsUnlit)
+	{}
+		
+	bool operator==(const FText3DMaterialKey& Other) const
+	{
+		return BlendMode == Other.BlendMode
+			&& bIsUnlit == Other.bIsUnlit;
+	}
+
+	bool operator!=(const FText3DMaterialKey& Other) const
+	{
+		return !(*this == Other);
+	}
+	
+	friend uint32 GetTypeHash(const FText3DMaterialKey& InMaterialSettings)
+	{
+		return HashCombineFast(GetTypeHash(InMaterialSettings.BlendMode), GetTypeHash(InMaterialSettings.bIsUnlit));
+	}
+
+	UPROPERTY()
+	EText3DMaterialBlendMode BlendMode = EText3DMaterialBlendMode::Invalid;
+
+	UPROPERTY()
+	bool bIsUnlit = false;
+};
+
+USTRUCT()
+struct FText3DMaterialGroupKey
+{
+	GENERATED_BODY()
+
+	FText3DMaterialGroupKey() = default;
+	explicit FText3DMaterialGroupKey(FText3DMaterialKey InKey, EText3DGroupType InGroup, EText3DMaterialStyle InStyle)
+		: Key(InKey)
+		, Group(InGroup)
+		, Style(InStyle)
+	{}
+
+	bool operator==(const FText3DMaterialGroupKey& Other) const
+	{
+		return Key == Other.Key
+			&& Group == Other.Group
+			&& Style == Other.Style;
+	}
+
+	bool operator!=(const FText3DMaterialGroupKey& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend uint32 GetTypeHash(const FText3DMaterialGroupKey& InMaterialSettings)
+	{
+		return HashCombineFast(HashCombineFast(GetTypeHash(InMaterialSettings.Key), GetTypeHash(InMaterialSettings.Group)), GetTypeHash(InMaterialSettings.Style));
+	}
+
+	UPROPERTY()
+	FText3DMaterialKey Key;
+
+	EText3DGroupType Group = EText3DGroupType::Front;
+
+	UPROPERTY()
+	EText3DMaterialStyle Style = EText3DMaterialStyle::Invalid;
 };

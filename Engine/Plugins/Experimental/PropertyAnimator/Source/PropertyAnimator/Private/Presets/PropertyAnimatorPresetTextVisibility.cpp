@@ -15,7 +15,7 @@ void UPropertyAnimatorPresetTextVisibility::GetPresetProperties(const AActor* In
 		return;
 	}
 
-	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(1);
+	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(0);
 	if (!TextRootComponent)
 	{
 		return;

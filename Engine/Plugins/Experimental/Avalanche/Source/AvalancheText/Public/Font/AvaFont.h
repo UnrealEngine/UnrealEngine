@@ -8,7 +8,7 @@
 
 #include "AvaFont.generated.h"
 
-USTRUCT(BlueprintType, meta=(DisplayName="Motion Design Font"))
+USTRUCT()
 struct FAvaFont
 {
 	friend class UAvaText3DComponent;

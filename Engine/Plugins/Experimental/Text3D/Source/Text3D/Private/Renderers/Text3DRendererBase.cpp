@@ -2,6 +2,11 @@
 
 #include "Renderers/Text3DRendererBase.h"
 
+#include "Extensions/Text3DGeometryExtensionBase.h"
+#include "Extensions/Text3DLayoutExtensionBase.h"
+#include "Extensions/Text3DMaterialExtensionBase.h"
+#include "Extensions/Text3DRenderingExtensionBase.h"
+#include "Extensions/Text3DTransformExtensionBase.h"
 #include "GameFramework/Actor.h"
 #include "Logs/Text3DLogs.h"
 #include "Text3DComponent.h"
@@ -9,6 +14,11 @@
 UText3DComponent* UText3DRendererBase::GetText3DComponent() const
 {
 	return GetTypedOuter<UText3DComponent>();
+}
+
+void UText3DRendererBase::RefreshBounds()
+{
+	CachedBounds = OnCalculateBounds();
 }
 
 void UText3DRendererBase::Create()
@@ -42,15 +52,67 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		return;
 	}
 
-	OnUpdate(InFlags);
-	
-	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Geometry)
-		|| EnumHasAnyFlags(InFlags, EText3DRendererFlags::Layout))
+	TArray<UText3DExtensionBase*, TInlineAllocator<5>> Extensions
 	{
-		CachedBounds = OnCalculateBounds();
+		Text3DComponent->GetGeometryExtension(),
+		Text3DComponent->GetLayoutExtension(),
+		Text3DComponent->GetMaterialExtension(),
+		Text3DComponent->GetRenderingExtension()
+	};
+
+	Extensions.Append(Text3DComponent->GetTransformExtensions());
+
+	uint8 Flag = 1 << 0;
+
+	while (Flag < static_cast<uint8>(EText3DRendererFlags::All))
+	{
+		const EText3DRendererFlags FlagCasted = static_cast<EText3DRendererFlags>(Flag);
+
+		if (EnumHasAnyFlags(InFlags, FlagCasted))
+		{
+			for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
+			{
+				if (UText3DExtensionBase* Extension = Extensions[Index])
+				{
+					const EText3DExtensionResult ExtensionStatus = Extension->PreRendererUpdate(FlagCasted);
+
+					if (ExtensionStatus == EText3DExtensionResult::Failed)
+					{
+						UE_LOG(LogText3D, Error, TEXT("Failed to PRE update Text3D %s extension"), *GetNameSafe(Extension->GetClass()))
+						return;
+					}
+					else if (ExtensionStatus == EText3DExtensionResult::Finished)
+					{
+						Extensions.RemoveAt(Index);
+					}
+				}
+			}
+
+			OnUpdate(FlagCasted);
+
+			for (int32 Index = Extensions.Num() - 1; Index >= 0; --Index)
+			{
+				if (UText3DExtensionBase* Extension = Extensions[Index])
+				{
+					const EText3DExtensionResult ExtensionStatus = Extension->PostRendererUpdate(FlagCasted);
+
+					if (ExtensionStatus == EText3DExtensionResult::Failed)
+					{
+						UE_LOG(LogText3D, Error, TEXT("Failed to POST update Text3D %s extension"), *GetNameSafe(Extension->GetClass()))
+						return;
+					}
+					else if (ExtensionStatus == EText3DExtensionResult::Finished)
+					{
+						Extensions.RemoveAt(Index);
+					}
+				}
+			}
+		}
+
+		Flag <<= 1;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString(), InFlags)
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Updated with flags %i"), *Text3DComponent->GetOwner()->GetActorNameOrLabel(), *GetName().ToString(), InFlags)
 }
 
 void UText3DRendererBase::Clear()
@@ -70,7 +132,7 @@ void UText3DRendererBase::Clear()
 	CachedBounds.Reset();
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Cleared"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetName().ToString())
+	UE_LOG(LogText3D, Log, TEXT("%s : Text3DRenderer %s Cleared"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetName().ToString())
 }
 
 void UText3DRendererBase::Destroy()

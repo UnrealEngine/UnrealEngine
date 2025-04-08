@@ -10,11 +10,6 @@
 #include "ColorPicker/AvaViewportColorPickerAdapter.h"
 #include "DMObjectMaterialProperty.h"
 #include "DetailsView/AvaLinearGradientSettingsCustomization.h"
-#include "DetailsView/AvaTextAlignmentCustomization.h"
-#include "DetailsView/AvaTextComponentCustomization.h"
-#include "DetailsView/AvaTextFieldCustomization.h"
-#include "Font/AvaFontDetailsCustomization.h"
-#include "Font/AvaFontManagerSubsystem.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IAvalancheComponentVisualizersModule.h"
 #include "IDynamicMaterialEditorModule.h"
@@ -69,20 +64,8 @@ void FAvaTextEditorModule::RegisterCustomLayouts()
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
 
 	// Text
-	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaFont::StaticStruct()->GetFName()
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaFontDetailsCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaTextAlignment::StaticStruct()->GetFName()
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaTextAlignmentCustomization::MakeInstance));
-
 	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaLinearGradientSettings::StaticStruct()->GetFName()
 		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaLinearGradientSettingsCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(FAvaTextField::StaticStruct()->GetFName()
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FAvaTextFieldCustomization::MakeInstance));
-
-	PropertyModule.RegisterCustomClassLayout(UAvaText3DComponent::StaticClass()->GetFName()
-		, FOnGetDetailCustomizationInstance::CreateStatic(&FAvaTextComponentCustomization::MakeInstance));
 }
 
 void FAvaTextEditorModule::UnregisterCustomLayouts()
@@ -94,10 +77,7 @@ void FAvaTextEditorModule::UnregisterCustomLayouts()
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(PropertyEditor);
 
 		// Text
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaFont::StaticStruct()->GetFName());
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaTextAlignment::StaticStruct()->GetFName());
 		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaLinearGradientSettings::StaticStruct()->GetFName());
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FAvaTextField::StaticStruct()->GetFName());
 	}
 }
 

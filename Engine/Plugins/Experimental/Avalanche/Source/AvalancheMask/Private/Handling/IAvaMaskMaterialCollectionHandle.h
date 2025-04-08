@@ -25,7 +25,7 @@ public:
 	UE_AVA_INHERITS(IAvaMaskMaterialCollectionHandle, IAvaObjectHandle);
 	
 	using FOnSourceMaterialPreAssignment = TDelegate<UMaterialInterface*(const UMaterialInterface* InPreviousMaterial, UMaterialInterface* InNewMaterial)>;
-	using FOnSourceMaterialsChanged = TDelegate<void(UPrimitiveComponent* InComponent, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles)>;
+	using FOnSourceMaterialsChanged = TDelegate<void(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles)>;
 	
 public:
 	virtual ~IAvaMaskMaterialCollectionHandle() override = default;

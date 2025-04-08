@@ -27,8 +27,6 @@ struct FAvaSystemFontMetrics
 	bool bIsBold;
 
 	bool bIsItalic;
-
-	FString FamilyName;
 };
 
 struct FSystemFontsRetrieveParams
@@ -55,7 +53,7 @@ private:
 	TArray<FString> FontFacePaths;
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class AVALANCHETEXT_API UAvaFontObject : public UObject
 {
 	GENERATED_BODY()
@@ -68,9 +66,6 @@ private:
 	EAvaFontSource Source = EAvaFontSource::System;
 
 	FAvaSystemFontMetrics Metrics;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UFontFace>> FontFaces;
 
 	FSystemFontsRetrieveParams FontParameters;
 

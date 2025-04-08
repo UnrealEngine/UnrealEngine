@@ -15,7 +15,7 @@ void UPropertyAnimatorPresetTextScale::GetPresetProperties(const AActor* InActor
 		return;
 	}
 
-	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(1);
+	USceneComponent* TextRootComponent = TextComponent->GetChildComponent(0);
 	if (!TextRootComponent)
 	{
 		return;
