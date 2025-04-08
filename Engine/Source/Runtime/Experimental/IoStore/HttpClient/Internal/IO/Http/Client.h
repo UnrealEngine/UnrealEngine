@@ -223,8 +223,8 @@ public:
 	struct FRequestParams
 	{
 		FCertRootsRef		VerifyCert		= {};
+		uint32				ContentSizeEst	= 0;
 		uint16				BufferSize		= 256;
-		uint16				ContentEstKiB	= 0;
 		bool				bAutoRedirect	= false;
 		bool				bAllowChunked	= true;
 	};
