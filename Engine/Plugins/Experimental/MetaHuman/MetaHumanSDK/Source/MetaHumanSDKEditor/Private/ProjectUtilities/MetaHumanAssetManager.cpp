@@ -23,6 +23,7 @@
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
 #include "Logging/StructuredLog.h"
+#include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 
 using namespace UE::MetaHuman;
@@ -198,80 +199,189 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 	return Asset;
 }
 
-FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHumanAssetDescription& Asset)
+void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 {
-	bool bAllTexturesSquare = true;
-	static constexpr int LodZeroIndex = 0; // We will get all statistics for Lod 0 only
-
-	// Reset details data
-	// TODO - spin off into own struct
-	Asset.Bounds = FBox();
-	Asset.TotalSize = 0;
-	Asset.TextureCount = 0;
-	Asset.UniqueMeshes = 0;
-	Asset.TriangleCount = 0;
-	Asset.VertexCount = 0;
-
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	for (const FName& Package : Asset.DependentPackages)
 	{
-		FString FileName = FPackageName::LongPackageNameToFilename(Package.ToString(), FPackageName::GetAssetPackageExtension());
-		Asset.TotalSize += IFileManager::Get().FileSize(*FileName);
-
 		TArray<FAssetData> PackagedAssets;
 		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)
 		{
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
-				if (AssetClass->IsChildOf<UTexture>())
+				if (AssetClass->IsChildOf<UGroomAsset>())
 				{
-					Asset.TextureCount += 1;
-					if (bAllTexturesSquare && AssetClass->IsChildOf<UTexture2D>())
+					if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
-						if (const UTexture2D* Texture = Cast<UTexture2D>(AssetData.GetSoftObjectPath().TryLoad()))
+						Asset.Details.NumUniqueGrooms += 1;
+						Asset.Details.StrandsCount += GroomAsset->GetHairDescription().GetNumStrands();
+						Asset.Details.StrandsPointCount += GroomAsset->GetHairDescription().GetNumVertices();
+
+						Asset.Details.bPhysics = GroomAsset->GetHairGroupsPhysics().Num() != 0;
+						Asset.Details.bHasLods = GroomAsset->GetLODCount() != 1;
+
+						for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 						{
-							if (Texture->GetSizeX() != Texture->GetSizeY())
+							Asset.Details.CardMeshCount += 1;
+							for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
 							{
-								bAllTexturesSquare = false;
+								Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
+							}
+							for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
+							{
+								if (Texture)
+								{
+									Asset.Details.CardMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.X, Texture->GetSizeX());
+									Asset.Details.CardMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.Y, Texture->GetSizeY());
+								}
+							}
+						}
+						for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
+						{
+							Asset.Details.VolumeMeshCount += 1;
+							if (Meshes.ImportedMesh)
+							{
+								for (int LodIndex = 0; LodIndex < Meshes.ImportedMesh->GetNumLODs(); LodIndex++)
+								{
+									Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(LodIndex);
+								}
+								for (const TObjectPtr<UTexture2D>& Texture : Meshes.Textures.Textures)
+								{
+									if (Texture)
+									{
+										Asset.Details.VolumeMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.X, Texture->GetSizeX());
+										Asset.Details.VolumeMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.VolumeMeshTextureResolution.Y, Texture->GetSizeY());
+									}
+								}
 							}
 						}
 					}
 				}
-				else if (AssetClass->IsChildOf<UStaticMesh>())
+				else if (AssetClass->IsChildOf<UMaterial>())
 				{
-					Asset.UniqueMeshes += 1;
-					if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					Asset.Details.NumMaterials += 1;
+				}
+			}
+		}
+	}
+}
+
+void AddClothingDetails(FMetaHumanAssetDescription& Asset)
+{
+	Asset.Details.bResizesWithBlendableBodies = false;
+
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		TArray<FAssetData> PackagedAssets;
+		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
+		for (const FAssetData& AssetData : PackagedAssets)
+		{
+			if (const UClass* AssetClass = AssetData.GetClass())
+			{
+				if (AssetClass->IsChildOf<USkeletalMesh>())
+				{
+					Asset.Details.NumUniqueClothingItems += 1;
+					if (USkeletalMesh* SkelMeshAsset = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
 					{
-						Asset.Bounds += StaticMesh->GetBounds().GetBox();
-						Asset.VertexCount += StaticMesh->GetNumVertices(LodZeroIndex);
-						Asset.TriangleCount += StaticMesh->GetNumTriangles(LodZeroIndex);
+						Asset.Details.IncludedLods = SkelMeshAsset->GetLODNum();
+						if (Asset.Details.IncludedLods)
+						{
+							Asset.Details.Lod0VertCount = SkelMeshAsset->GetMeshDescription(0)->Vertices().Num();
+						}
 					}
 				}
-				else if (AssetClass->IsChildOf<USkeletalMesh>())
+			}
+		}
+	}
+}
+
+void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
+{
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		TArray<FAssetData> PackagedAssets;
+		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
+		for (const FAssetData& AssetData : PackagedAssets)
+		{
+			if (const UClass* AssetClass = AssetData.GetClass())
+			{
+				if (AssetClass->IsChildOf<UGroomAsset>())
 				{
-					Asset.UniqueMeshes += 1;
-					if (const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(AssetData.GetSoftObjectPath().TryLoad()))
+					Asset.Details.bContainsGrooms = true;
+				}
+				if (AssetClass->IsChildOf<USkeletalMesh>())
+				{
+					if (!AssetData.GetFullName().EndsWith("_FaceMesh") && !AssetData.GetFullName().EndsWith("_body"))
 					{
-						Asset.Bounds += SkeletalMesh->GetBounds().GetBox();
-						Asset.VertexCount += SkeletalMesh->GetMeshDescription(LodZeroIndex)->Vertices().Num();
-						Asset.TriangleCount += SkeletalMesh->GetMeshDescription(LodZeroIndex)->Triangles().Num();
+						Asset.Details.bContainsClothing = true;
 					}
 				}
-				else if (AssetClass->IsChildOf<UGroomAsset>())
+				if (AssetClass->IsChildOf<UBlueprint>())
 				{
-					if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(AssetData.GetSoftObjectPath().TryLoad()))
+					static const FName MetaHumanAssetQualityLevelKey = TEXT("MHExportQuality");
+					if (const UObject* BluePrint = AssetData.GetSoftObjectPath().TryLoad())
 					{
-						Asset.Bounds += FBox(GroomAsset->GetHairDescriptionGroups().Bounds.GetBox());
-						Asset.TriangleCount += GroomAsset->GetHairDescription().GetNumStrands();
-						Asset.VertexCount += GroomAsset->GetHairDescription().GetNumVertices();
+						if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(BluePrint))
+						{
+							if (const FString* AssetQualityMetaData = Metadata->Find(MetaHumanAssetQualityLevelKey))
+							{
+								const int64 ParsedValue = StaticEnum<EMetaHumanQualityLevel>()->GetValueByName(FName(*AssetQualityMetaData));
+								if (ParsedValue != INDEX_NONE)
+								{
+									Asset.Details.PlatformsIncluded.Add(static_cast<EMetaHumanQualityLevel>(ParsedValue));
+								}
+							}
+						}
 					}
 				}
 			}
 		}
 	}
 
-	Asset.bHasSquareTextures = Asset.TextureCount != 0 && bAllTexturesSquare;
+	if (Asset.Details.PlatformsIncluded.IsEmpty())
+	{
+		// If there is no information in the scene assume there is one cinematic character
+		Asset.Details.PlatformsIncluded.Add(EMetaHumanQualityLevel::Cinematic);
+	}
+
+	// We only support legacy characters for now.
+	Asset.Details.bIsEditableCharacter = false;
+
+	// We only support single characters for now.
+	Asset.Details.NumUniqueCharacters = 1;
+}
+
+FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHumanAssetDescription& Asset)
+{
+	// Gather generic data
+	Asset.TotalSize = 0;
+
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		FString FileName = FPackageName::LongPackageNameToFilename(Package.ToString(), FPackageName::GetAssetPackageExtension());
+		Asset.TotalSize += IFileManager::Get().FileSize(*FileName);
+	}
+
+	// Gather type-specific details
+	Asset.Details = {};
+	if (Asset.AssetType == EMetaHumanAssetType::Groom)
+	{
+		AddGroomDetails(Asset);
+	}
+
+	if (Asset.AssetType == EMetaHumanAssetType::Clothing)
+	{
+		AddClothingDetails(Asset);
+	}
+
+	if (Asset.AssetType == EMetaHumanAssetType::MetaHuman)
+	{
+		AddCharacterDetails(Asset);
+	}
+
 
 	return Asset;
 }

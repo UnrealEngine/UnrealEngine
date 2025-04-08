@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetaHumanTypes.h"
 #include "AssetRegistry/AssetData.h"
 #include "Async/Future.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -57,6 +58,147 @@ struct FMetaHumanAssetDetailsEntry
 	int32 Size = 0;
 };
 
+
+/**
+ * Details about the assets contained in a MetaHuman Package
+ */
+USTRUCT(BlueprintType)
+struct METAHUMANSDKEDITOR_API FMetaHumanAggregateDetails
+{
+	GENERATED_BODY()
+
+	// From the spec found here: https://docs.google.com/spreadsheets/d/1coHD8hnr4lxpDCfPCGCkCkZyffWCh3px83rAHTGXYTs/edit?gid=1418369635#gid=1418369635
+	// Clothing
+	/**
+	 * Clothing will resize to blendable bodies in UEMHC
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bResizesWithBlendableBodies = false;
+
+	/**
+	 * Which LODs are included for this item
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 IncludedLods = 0;
+
+	/**
+	 * Vert Count for LOD0 (if single item in listing)
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 Lod0VertCount = 0;
+
+	/**
+	 * Number of clothing items
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumUniqueClothingItems = 0;
+
+	// Characters
+
+	/**
+	 * Does this character contain one or more grooms
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bContainsGrooms = false;
+
+	/**
+	 * Does this character come with clothing
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bContainsClothing = false;
+
+	/**
+	 * Is this a character a user can open up in UEMHC and edit?
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bIsEditableCharacter = false;
+
+	/**
+	 * Cinematic and/or Optimized
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	TArray<EMetaHumanQualityLevel> PlatformsIncluded;
+
+	/**
+	 * How many Characters are included in this listing
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumUniqueCharacters = 0;
+
+	// Grooms
+	/**
+	 * Number of grooms
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumUniqueGrooms = 0;
+
+	/**
+	 * Simulation enabled
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bPhysics = false;
+
+	/**
+	 * Number of curves
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 StrandsCount = 0;
+
+	/**
+	 * Number of CVs
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 StrandsPointCount = 0;
+
+	/**
+	 * LODs available
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	bool bHasLods = false;
+
+	/**
+	 * Number of card assets
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 CardMeshCount = 0;
+
+	/**
+	 * Number of verts
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 CardMeshVertices = 0;
+
+	/**
+	 * Texture Atlas resolution
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	FIntVector2 CardMeshTextureResolution = FIntVector2::ZeroValue;
+
+	/**
+	 * Number of meshes
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 VolumeMeshCount = 0;
+
+	/**
+	 * Number of verts
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 VolumeMeshVertices = 0;
+
+	/**
+	 * Textures resolution
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	FIntVector2 VolumeMeshTextureResolution = FIntVector2::ZeroValue;
+
+	/**
+	 * Number of material or material instances
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumMaterials = 0;
+};
+
 /**
  * Description of a MetaHuman asset including verification status
  */
@@ -92,41 +234,9 @@ struct METAHUMANSDKEDITOR_API FMetaHumanAssetDescription
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
 	EMetaHumanAssetType AssetType = EMetaHumanAssetType::MetaHuman;
 
-	/**
-	 * The Bounding box that contains the Asset (Lod 0)
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	FBox Bounds;
 
-	/**
-	 * The number of triangles in the Asset (Lod 0)
-	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int32 TriangleCount = 0;
-
-	/**
-	 * The number of vertices in the Asset (Lod 0)
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int32 VertexCount = 0;
-
-	/**
-	 * The number of unique meshes in the Asset (Lod 0)
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int32 UniqueMeshes = 0;
-
-	/**
-	 * The number of textures included in the Asset
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int32 TextureCount = 0;
-
-	/**
-	 * Whether the Asset has square textures
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	bool bHasSquareTextures = false;
+	FMetaHumanAggregateDetails Details;
 
 	/**
 	 * The total size of all assets
