@@ -13,6 +13,21 @@
 #include "Interfaces/IPluginManager.h"
 
 //------------------------------------------------------------------------------
+static bool GPersistentMappingMetallib = 0;
+static FAutoConsoleVariableRef CVarPersistentMappingMetallib(
+	TEXT("r.Metal.PersistentMappingMetallib"),
+	GPersistentMappingMetallib,
+	TEXT("Makes the metallib file mapping persistent."),
+	ECVF_Default
+);
+
+static void ReleaseLibraryMemory(FMetalShaderLibrary::FShaderLibDataOwner* LibraryMemOwner)
+{
+	if (!GPersistentMappingMetallib)
+	{
+		delete LibraryMemOwner;
+	}
+}
 
 #pragma mark - Metal Dynamic RHI Shader Methods
 
@@ -151,25 +166,25 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 #endif
 	};
 
-	auto MapShaderLibraryFile = [](const FString& FilePath, FMetalShaderLibrary::FShaderLibDataOwner* MemOwner)
+	auto MapShaderLibraryFile = [](const FString& FilePath, FMetalShaderLibrary::FShaderLibDataOwner& MemOwner)
 	{
 		if (FPlatformProperties::SupportsMemoryMappedFiles())
 		{
 			FOpenMappedResult Res = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*FilePath);
-			MemOwner->MappedCacheFile = Res.HasError() ? nullptr : Res.StealValue();
-			if (MemOwner->MappedCacheFile.IsValid())
+			MemOwner.MappedCacheFile = Res.HasError() ? nullptr : Res.StealValue();
+			if (MemOwner.MappedCacheFile.IsValid())
 			{
-				MemOwner->MappedRegion = TUniquePtr<IMappedFileRegion>(MemOwner->MappedCacheFile->MapRegion(0, MemOwner->MappedCacheFile->GetFileSize()));
+				MemOwner.MappedRegion = TUniquePtr<IMappedFileRegion>(MemOwner.MappedCacheFile->MapRegion(0, MemOwner.MappedCacheFile->GetFileSize(), EMappedFileFlags::ENone));
 			}
 		}
 	};
 
- #if !USE_MMAPPED_SHADERARCHIVE
+#if !USE_MMAPPED_SHADERARCHIVE
     FArchive* BinaryShaderAr = IFileManager::Get().CreateFileReader(*BinaryShaderFile);
 #else
 	FStaticMemoryReader* BinaryShaderAr = nullptr;
     TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> MemOwner = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
-	MapShaderLibraryFile(BinaryShaderFile, MemOwner.Get());
+	MapShaderLibraryFile(BinaryShaderFile, *MemOwner);
 	if (MemOwner->MappedRegion.IsValid())
 	{
 		UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
@@ -203,24 +218,58 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         {
             check(((SerializedShaders.GetNumShaders() + Header.NumShadersPerLibrary - 1) / Header.NumShadersPerLibrary) == Header.NumLibraries);
 
-			TArray<TUniquePtr<FMetalShaderLibrary::FMetalLibDataOwner>> LibraryMemOwner;
-
-			LibraryMemOwner.Empty(Header.NumLibraries);
+			TArray<MTLLibraryPtr> Libraries;
+			Libraries.Empty(Header.NumLibraries);
 
             for (uint32 i = 0; i < Header.NumLibraries; i++)
             {
 				FString MetalLibraryFilePath = (FilePath / LibName) + FString::Printf(TEXT(".%d.metallib"), i);
+				NS::Error* Error;
 
-				TUniquePtr<FMetalShaderLibrary::FMetalLibDataOwner> MemOwnerLibrary = MakeUnique<FMetalShaderLibrary::FMetalLibDataOwner>();
-				MemOwnerLibrary->MetalLibraryFilePath = MetalLibraryFilePath;
-				MapShaderLibraryFile(MetalLibraryFilePath, MemOwnerLibrary.Get());
-				
-				LibraryMemOwner.Add(MoveTemp(MemOwnerLibrary));
+				MTLLibraryPtr Library;
+				TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> LibraryMemOwner = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
+
+				MapShaderLibraryFile(MetalLibraryFilePath, *LibraryMemOwner);
+				if (LibraryMemOwner->MappedRegion.IsValid())
+				{
+					UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *MetalLibraryFilePath, LibraryMemOwner->MappedCacheFile->GetFileSize());
+					FMetalShaderLibrary::FShaderLibDataOwner* MyLibraryMemOwner = LibraryMemOwner.Release();
+					dispatch_data_t data = dispatch_data_create(MyLibraryMemOwner->MappedRegion->GetMappedPtr(), MyLibraryMemOwner->MappedRegion->GetMappedSize(), nil, ^(void) { 
+						ReleaseLibraryMemory(MyLibraryMemOwner);
+					});
+					Library = NS::TransferPtr(Device->GetDevice()->newLibrary(data, &Error));
+					dispatch_release(data);
+				}
+
+				if (Library.get() == nullptr)
+				{
+					TArray<uint8>& FileData = LibraryMemOwner->Mem;
+					if (FFileHelper::LoadFileToArray(FileData, *MetalLibraryFilePath))
+					{
+						UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *MetalLibraryFilePath, FileData.Num());
+						FMetalShaderLibrary::FShaderLibDataOwner* MyLibraryMemOwner = LibraryMemOwner.Release();
+						dispatch_data_t data = dispatch_data_create(FileData.GetData(), FileData.Num(), nil, ^(void) { 
+							ReleaseLibraryMemory(MyLibraryMemOwner);
+						});
+						Library = NS::TransferPtr(Device->GetDevice()->newLibrary(data, &Error));
+						dispatch_release(data);
+					}
+				}
+
+				if (Library.get() != nullptr)
+				{
+					Libraries.Add(MoveTemp(Library));
+				}
+				else
+				{
+					UE_LOG(LogMetal, Display, TEXT("Failed to create library: %s"), *MetalLibraryFilePath);
+					return nullptr;
+				}
             }
 
-            FMetalShaderLibrary* MtlLib = new FMetalShaderLibrary(*Device, Platform, Name, BinaryShaderFile, Header, MoveTemp(SerializedShaders), MoveTemp(ShaderCode), MoveTemp(LibraryMemOwner)
+			FMetalShaderLibrary* MtlLib = new FMetalShaderLibrary(*Device, Platform, Name, BinaryShaderFile, Header, MoveTemp(SerializedShaders), MoveTemp(ShaderCode), Libraries
 #if USE_MMAPPED_SHADERARCHIVE
-				,MoveTemp(MemOwner)
+				, MoveTemp(MemOwner)
 #endif
 			);
             Result = MtlLib;
