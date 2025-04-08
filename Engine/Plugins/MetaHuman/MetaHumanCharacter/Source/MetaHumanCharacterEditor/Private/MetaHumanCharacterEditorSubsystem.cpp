@@ -19,6 +19,7 @@
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
@@ -3208,9 +3209,10 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	
 	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
 
-	FScopedSlowTask InitFromPresetTask{ 0.0f, LOCTEXT("InitFromPresetTask", "Initializing character from a Preset") };
+	FScopedSlowTask InitFromPresetTask{ 4.0f, LOCTEXT("InitFromPresetTask", "Initializing character from a Preset") };
 	InitFromPresetTask.MakeDialog();
 
+	InitFromPresetTask.EnterProgressFrame();
 	if (InPresetCharacter->HasFaceDNA())
 	{
 		// If there is a face DNA available, then apply to actor
@@ -3233,6 +3235,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		}
 		CommitFaceState(InMetaHumanCharacter, CharacterData->FaceState);
 	}
+	InitFromPresetTask.EnterProgressFrame();
 	// Apply body state
 	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
 	{
@@ -3241,6 +3244,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	}
 	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
 
+	InitFromPresetTask.EnterProgressFrame();
 	CharacterData->SkinSettings.Reset();	
 	if (InPresetCharacter->HasSynthesizedTextures())
 	{
@@ -3252,12 +3256,86 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InPresetCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
 		}
 	}
+	UpdateCharacterPreviewMaterial(InMetaHumanCharacter, InPresetCharacter->PreviewMaterialType);
 	CommitSkinSettings(InMetaHumanCharacter, InPresetCharacter->SkinSettings);
 	CommitMakeupSettings(InMetaHumanCharacter, InPresetCharacter->MakeupSettings);
 	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
 	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
 
-	//TODO: Replace character palette for clothing and grooms.
+	TNotNull<UMetaHumanCollection*> InCollection = InPresetCharacter->GetMutableInternalCollection();	
+	TNotNull<UMetaHumanCollection*> OutCollection = InMetaHumanCharacter->GetMutableInternalCollection();	
+	TArray<FName> SpecificationSlotNames;
+	OutCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
+	// Remove all the existing palette items from the editing character.
+	for (FName SlotName : SpecificationSlotNames)
+	{
+		if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		{
+			continue;
+		}
+
+		OutCollection->RemoveAllItemsForSlot(SlotName);
+	}
+	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = InCollection->GetItems();
+	InitFromPresetTask.EnterProgressFrame();
+	for (int32 ItemIndex = 0; ItemIndex < PresetItems.Num(); ItemIndex++)
+	{
+		const FMetaHumanCharacterPaletteItem& PresetItem = PresetItems[ItemIndex];
+		if (PresetItem.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
+		{
+			continue;
+		}
+		FMetaHumanCharacterPaletteItem CopyItem;
+		CopyItem.DisplayName = PresetItem.DisplayName;
+		CopyItem.SlotName = PresetItem.SlotName;
+		CopyItem.Variation = PresetItem.Variation;
+		if (PresetItem.WardrobeItem->IsExternal())
+		{
+			CopyItem.WardrobeItem = PresetItem.WardrobeItem;
+		}
+		else
+		{
+			CopyItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(PresetItem.WardrobeItem, OutCollection);
+		}
+
+		ensure(OutCollection->TryAddItem(CopyItem));
+		FMetaHumanPaletteItemKey PaletteItemKey = CopyItem.GetItemKey();
+		const FMetaHumanPipelineSlotSelection SlotSelectionItem(CopyItem.SlotName, PaletteItemKey);
+		const FMetaHumanCharacterPipelineSlot* Slot = OutCollection->GetPipeline()->GetSpecification()->Slots.Find(CopyItem.SlotName);
+		if (Slot->bAllowsMultipleSelection)
+		{
+			ensure(OutCollection->GetMutableDefaultInstance()->TryAddSlotSelection(SlotSelectionItem));
+		}
+		else
+		{
+			OutCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(CopyItem.SlotName, PaletteItemKey);
+		}
+	}
+
+	FInstancedStruct BuildInput;
+	const TObjectPtr<UScriptStruct> BuildInputStruct = InMetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+	if (BuildInputStruct
+		&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
+	{
+		// Initialize to the struct that the pipeline is expecting.
+		//
+		// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
+		// their default values.
+		BuildInput.InitializeAs(BuildInputStruct);
+
+		FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
+		TypedBuildInput.EditorPreviewCharacter = InMetaHumanCharacter->GetInternalCollectionKey();
+	}
+	
+	OutCollection->Build(
+		TArray<FMetaHumanPaletteItemPath>(),
+		BuildInput,
+		EMetaHumanCharacterPaletteBuildQuality::Preview,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		UMetaHumanCollection::FOnBuildComplete());
+
+	OutCollection->GetMutableDefaultInstance()->Assemble();
+
 	WaitForSynthesizedTextures(InMetaHumanCharacter, CharacterData, InMetaHumanCharacter->SynthesizedFaceTextures);
 }
 
