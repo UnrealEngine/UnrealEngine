@@ -233,7 +233,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 	using namespace UE::NNE;
 
 	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/royal-sweep-1-49_80ms_kalman.royal-sweep-1-49_80ms_kalman");
+	UNNEModelData* ModelData = LoadAudioModel("RealtimeAudio/ethereal-2_80ms_kalman.ethereal-2_80ms_kalman");
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
