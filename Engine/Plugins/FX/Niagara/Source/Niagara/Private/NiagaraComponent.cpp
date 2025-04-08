@@ -2045,7 +2045,6 @@ void UNiagaraComponent::PostApplyToComponent()
 	// Without this calls to set override data interface values can fail as the DI may not be present in the override parameter store
 	if (Asset != nullptr)
 	{
-		OverrideParameters.UnbindAll();
 		CopyParametersFromAsset(false);
 	}
 	ApplyOverridesToParameterStore();
@@ -3554,6 +3553,9 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 	Swap(ExistingOverrideParameters, OverrideParameters);
 	OverrideParameters = AssetExposedParameters;
 	OverrideParameters.SetOwner(this);
+
+	// Make sure to transfer bindings over
+	ExistingOverrideParameters.TransferBindings(OverrideParameters);
 
 	// Copy Existing Variables into new parameter data
 	if (bResetExistingOverrideParameters == false)
