@@ -395,6 +395,11 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(TNotNull<UMetaHumanC
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create editing state for %s"), *InCharacter->GetFullName());
 	}
 
+	if (!InCharacter->HasSynthesizedTextures())
+	{
+		StoreSynthesizedTextures(InCharacter);
+	}
+
 	return CharacterData.IsValid();
 }
 
@@ -1743,6 +1748,23 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 	}
 }
 
+void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	if (!InCharacter->HasHighResolutionTextures())
+	{
+		// Store the textures as compressed data in the character asset
+		for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
+		{
+			if (CharacterData->CachedSynthesizedImages.Contains(TextureType))
+			{
+				InCharacter->StoreSynthesizedFaceTexture(TextureType, CharacterData->CachedSynthesizedImages[TextureType]);
+			}
+		}
+	}
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType)
 {
 	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadPreviewMaterialInstance(InPreviewMaterialType);
@@ -1784,18 +1806,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitSkinSettings(TNotNull<UMetaHumanC
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
-
-	if (!InCharacter->HasHighResolutionTextures())
-	{
-		// Store the textures as compressed data in the character asset
-		for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
-		{
-			if (CharacterData->CachedSynthesizedImages.Contains(TextureType))
-			{
-				InCharacter->StoreSynthesizedFaceTexture(TextureType, CharacterData->CachedSynthesizedImages[TextureType]);
-			}
-		}
-	}
+	StoreSynthesizedTextures(InCharacter);
 }
 
 void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<UMetaHumanCharacter*> InCharacter, ERequestTextureResolution InResolution)

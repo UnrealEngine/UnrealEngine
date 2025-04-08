@@ -516,6 +516,11 @@ public:
 private:
 
 	/**
+	 * Stores the synthesized textures in the character asset to be serialized
+	 */
+	void StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const;
+
+	/**
 	 * Update the preview material for the actors corresponding to the character data
 	 */
 	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
