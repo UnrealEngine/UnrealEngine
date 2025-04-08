@@ -124,7 +124,6 @@ namespace uba
 		u8 m_memKillLoadPercent;
 		bool m_disableCustomAllocator;
 		bool m_useBinariesAsVersion;
-		bool m_connected = false;
 		bool m_dedicated = false;
 		bool m_useStorage = true;
 		bool m_downloadDetoursLib = true;
