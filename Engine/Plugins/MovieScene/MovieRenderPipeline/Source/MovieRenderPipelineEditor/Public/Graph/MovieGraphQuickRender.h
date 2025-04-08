@@ -124,6 +124,12 @@ private:
 	 */
 	TRange<FFrameNumber> GetPlaybackRange();
 
+	/**
+	 * Converts a frame number in the focused level sequence to the equivalent in the root level sequence. If the focused and root level sequences
+	 * are the same, this just returns the provided frame number. The "focused" level sequence might be a subsequence, for example.
+	 */
+	FFrameNumber ConvertSubSequenceFrameToRootFrame(const int32 FrameNum) const;
+
 	/** Does any setup needed in the PIE world prior to the render starting. */
 	void PerformPreRenderSetup(const EMovieGraphQuickRenderMode QuickRenderMode, UWorld* InEditorWorld);
 
