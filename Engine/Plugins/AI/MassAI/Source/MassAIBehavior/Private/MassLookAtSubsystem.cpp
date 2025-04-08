@@ -211,7 +211,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 
 } // UE::Mass::LookAt::Private
 
-FMassLookAtRequestHandle UMassLookAtSubsystem::CreateRequest(AActor* ViewerActor, FMassLookAtPriority Priority, const FVector TargetLocation) const
+FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(AActor* ViewerActor, FMassLookAtPriority Priority, const FVector TargetLocation) const
 {
 	const UWorld* World = GetWorld();
 
@@ -232,7 +232,7 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateRequest(AActor* ViewerActor
 	const FMassEntityHandle ViewerEntity = ActorSubsystem->GetEntityHandleFromActor(ViewerActor);
 	if (!ViewerEntity.IsSet())
 	{
-		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to the player"), __FUNCTION__);
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to '%s'"), __FUNCTION__, *GetNameSafe(ViewerActor));
 		return {};
 	}
 
@@ -257,6 +257,63 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateRequest(AActor* ViewerActor
 		(FMassEntityManager& InEntityManager)
 		{
 			UE::Mass::LookAt::Private::CreateTargets(InEntityManager, TargetArchetype, { TargetEntity }, { TargetTransform }, Priority);
+			UE::Mass::LookAt::Private::CreateRequests(InEntityManager, RequestArchetype, { ViewerEntity }, { RequestEntity }, TargetEntity, Priority);
+		});
+
+	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
+
+	return FMassLookAtRequestHandle{RequestEntity, TargetEntity};
+}
+
+FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(AActor* ViewerActor, FMassLookAtPriority Priority, AActor* TargetActor) const
+{
+	const UWorld* World = GetWorld();
+
+	UMassActorSubsystem* ActorSubsystem = World->GetSubsystem<UMassActorSubsystem>();
+	if (ActorSubsystem == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find MassActorSubsystem"), __FUNCTION__);
+		return {};
+	}
+
+	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
+	if (EntitySubsystem == nullptr)
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find UMassEntitySubsystem"), __FUNCTION__);
+		return {};
+	}
+
+	const FMassEntityHandle ViewerEntity = ActorSubsystem->GetEntityHandleFromActor(ViewerActor);
+	if (!ViewerEntity.IsSet())
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to '%s'"), __FUNCTION__, *GetNameSafe(ViewerActor));
+		return {};
+	}
+
+	const FMassEntityHandle TargetEntity = ActorSubsystem->GetEntityHandleFromActor(TargetActor);
+	if (!TargetEntity.IsSet())
+	{
+		UE_VLOG_UELOG(this, LogMassBehavior, Error, TEXT("%hs failed: unable to find a MassEntity associated to '%s'"), __FUNCTION__, *GetNameSafe(TargetActor));
+		return {};
+	}
+
+	// @todo: once available, consider using incoming EntityBuilder improvements for this whole creation step
+	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+	FMassEntityHandle RequestEntity = EntityManager.ReserveEntity();
+
+	// Push command to create a new entity representing a LookAt target along with a request to look at it
+	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
+	CommandBuffer->PushCommand<FMassDeferredCreateCommand>(
+		[
+			TargetArchetype = TargetArchetype
+			, RequestArchetype = RequestArchetype
+			, RequestEntity
+			, ViewerEntity
+			, TargetEntity
+			, Priority
+		]
+		(FMassEntityManager& InEntityManager)
+		{
 			UE::Mass::LookAt::Private::CreateRequests(InEntityManager, RequestArchetype, { ViewerEntity }, { RequestEntity }, TargetEntity, Priority);
 		});
 
