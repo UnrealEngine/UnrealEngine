@@ -24,7 +24,7 @@ public class DirectML : ModuleRules
 		string BinDirPath = Path.GetFullPath(Path.Combine(ModuleDirectory, "bin", PlatformDir));
 
 		string LibFileName = "DirectML";
-		string LibSubDir = "DML";
+		string LibSubDir = "DML" + $"/{Target.Architecture.WindowsLibDir}/";
 		string DllFileName = LibFileName + ".dll";
 		string DbgDllFileName = LibFileName + ".Debug.dll";
 

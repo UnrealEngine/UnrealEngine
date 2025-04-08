@@ -39,11 +39,11 @@ public class DX12 : ModuleRules
 			// If a wrong d3d12SDKLayers.dll is present in PATH, it will be blindly loaded and the engine will crash.
 
 			RuntimeDependencies.Add(
-				"$(TargetOutputDir)/D3D12/D3D12Core.dll",
+				"$(TargetOutputDir)/D3D12/" + Target.Architecture.WindowsLibDir + "/D3D12Core.dll",
 				Path.Combine(Target.WindowsPlatform.DirectXDllDir, "D3D12Core.dll"));
 
 			RuntimeDependencies.Add(
-				"$(TargetOutputDir)/D3D12/d3d12SDKLayers.dll",
+				"$(TargetOutputDir)/D3D12/" + Target.Architecture.WindowsLibDir + "/d3d12SDKLayers.dll",
 				Path.Combine(Target.WindowsPlatform.DirectXDllDir, "d3d12SDKLayers.dll"));
 
 			// Always delay-load D3D12
