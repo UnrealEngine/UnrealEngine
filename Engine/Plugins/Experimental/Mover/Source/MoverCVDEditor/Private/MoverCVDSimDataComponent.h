@@ -8,6 +8,14 @@
 struct FMoverSyncState;
 struct FMoverCVDSimDataWrapper;
 struct FMoverInputCmdContext;
+struct FMoverDataCollection;
+
+struct FDeserializedMoverStates
+{
+	TSharedPtr<FMoverSyncState> SyncState;
+	TSharedPtr<FMoverInputCmdContext> InputCommand;
+	TSharedPtr<FMoverDataCollection> LocalSimData;
+};
 
 /** Component holding Mover data for the current visualized frame */
 UCLASS()
@@ -33,13 +41,13 @@ public:
 		uint32 ParticleID,
 		TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper,
 		TSharedPtr<FMoverSyncState>& OutSyncState,
-		TSharedPtr<FMoverInputCmdContext>& OutInputCmd);
+		TSharedPtr<FMoverInputCmdContext>& OutInputCmd,
+		TSharedPtr<FMoverDataCollection>& OutLocalSimData);
 
 private:
 	// This is the array of FMoverCVDSimDataWrapper for the current frame (as it is updated in UpdateFromNewGameFrameData)
 	// and corresponding to this DataComponent's SolverID
 	TArray<TSharedPtr<FMoverCVDSimDataWrapper>> FrameSimDataArray;
 
-	TMap<FMoverCVDSimDataWrapper*, TSharedPtr<FMoverSyncState>> DeserializedSyncStates;
-	TMap<FMoverCVDSimDataWrapper*, TSharedPtr<FMoverInputCmdContext>> DeserializedInputCmds;
+	TMap<FMoverCVDSimDataWrapper*, TSharedPtr<FDeserializedMoverStates>> DeserializedStates;
 };

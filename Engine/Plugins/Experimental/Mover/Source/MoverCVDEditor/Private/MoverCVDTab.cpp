@@ -120,7 +120,7 @@ void FMoverCVDTab::DisplaySingleParticleInfo(int32 SelectedSolverID, int32 Selec
 			UMoverCVDSimDataComponent* SimDataComponent = SimDataComponentSharedPtr.Get();
 			if (IsValid(SimDataComponent))
 			{
-				if (SimDataComponent->FindAndUnwrapSimDataForParticle(SelectedParticleID, MoverSimDataWrapper, MoverSyncState, MoverInputCmd))
+				if (SimDataComponent->FindAndUnwrapSimDataForParticle(SelectedParticleID, MoverSimDataWrapper, MoverSyncState, MoverInputCmd, MoverLocalSimData))
 				{
 					if (MoverSimDataWrapper && MoverInputCmd && MoverSyncState)
 					{
@@ -128,19 +128,39 @@ void FMoverCVDTab::DisplaySingleParticleInfo(int32 SelectedSolverID, int32 Selec
 						{
 							MultiViewWrapper.Clear();
 
-							FMoverCVDSimDataParticleInfo MoverParticleInfo;
-							MoverParticleInfo.ParticleID = MoverSimDataWrapper->ParticleID;
-							MoverParticleInfo.SolverID = MoverSimDataWrapper->SolverID;
+							// This displays the particle ID and solver ID
 							MultiViewWrapper.AddData(MoverSimDataWrapper.Get());
 
+							// Input Command Context structs
 							for (const TSharedPtr<FMoverDataStructBase>& InputDataStructSharedPtr : MoverInputCmd->InputCollection.GetDataArray())
 							{
-								if (FMoverDataStructBase* MoverDataStructBase = MoverInputCmd->InputCollection.GetDataArray()[0].Get())
+								if (FMoverDataStructBase* MoverDataStructBase = InputDataStructSharedPtr.Get())
 								{
 									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
 								}
 							}
+
 							MultiViewWrapper.AddData(MoverSyncState.Get());
+							// Sync State Data Collection structs
+							for (const TSharedPtr<FMoverDataStructBase>& InputDataStructSharedPtr : MoverSyncState->SyncStateCollection.GetDataArray())
+							{
+								if (FMoverDataStructBase* MoverDataStructBase = InputDataStructSharedPtr.Get())
+								{
+									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
+								}
+							}
+
+							// Local Simulation State structs
+							if (MoverLocalSimData)
+							{
+								for (const TSharedPtr<FMoverDataStructBase>& LocalSimDataStructSharedPtr : MoverLocalSimData->GetDataArray())
+								{
+									if (FMoverDataStructBase* MoverDataStructBase = LocalSimDataStructSharedPtr.Get())
+									{
+										MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
+									}
+								}
+							}
 
 							WasDataFoundForParticle = true;
 

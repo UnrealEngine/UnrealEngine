@@ -23,8 +23,7 @@ void UMoverCVDSimDataComponent::UpdateFromSolverFrameData(const FChaosVDSolverFr
 			FrameSimDataArray = *RecordedData;
 
 			// Also, clear all cached deserialized data, we're starting from scratch at a new frame
-			DeserializedSyncStates.Empty();
-			DeserializedInputCmds.Empty();
+			DeserializedStates.Empty();
 		}
 	}
 }
@@ -34,7 +33,7 @@ void UMoverCVDSimDataComponent::ClearData()
 	FrameSimDataArray.Reset();
 }
 
-bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleID, TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverInputCmdContext>& OutInputCmd)
+bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleID, TSharedPtr<FMoverCVDSimDataWrapper>& OutSimDataWrapper, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverDataCollection>& OutLocalSimData)
 {
 	// Look for a sim data corresponding to ParticleID
 	TSharedPtr<FMoverCVDSimDataWrapper>* FoundSimData = FrameSimDataArray.FindByPredicate
@@ -55,13 +54,19 @@ bool UMoverCVDSimDataComponent::FindAndUnwrapSimDataForParticle(uint32 ParticleI
 	OutSimDataWrapper = *FoundSimData;
 
 	// Did we previously deserialize?
-	OutSyncState = DeserializedSyncStates.FindOrAdd(SimDataPtr);
-	OutInputCmd = DeserializedInputCmds.FindOrAdd(SimDataPtr);
-	if (!OutSyncState || !OutInputCmd)
+	TSharedPtr<FDeserializedMoverStates> DeserializedMoverStates = DeserializedStates.FindOrAdd(SimDataPtr);
+	if (!DeserializedMoverStates)
 	{
+		DeserializedMoverStates = MakeShared<FDeserializedMoverStates>();
 		// This means that the SimData wasn't deserialized yet, so we do it now
 		// Otherwise we use the cached version
-		FMoverCVDRuntimeTrace::UnwrapSimData(*SimDataPtr, OutInputCmd, OutSyncState);
+		FMoverCVDRuntimeTrace::UnwrapSimData(*SimDataPtr, DeserializedMoverStates->InputCommand, DeserializedMoverStates->SyncState, DeserializedMoverStates->LocalSimData);
+	}
+	if (DeserializedMoverStates)
+	{
+		OutSyncState = DeserializedMoverStates->SyncState;
+		OutInputCmd = DeserializedMoverStates->InputCommand;
+		OutLocalSimData = DeserializedMoverStates->LocalSimData;
 	}
 
 	return true;

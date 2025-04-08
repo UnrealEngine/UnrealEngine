@@ -8,18 +8,6 @@
 
 #include "MoverCVDDataWrappers.generated.h"
 
-USTRUCT(DisplayName="Mover Particle Info")
-struct FMoverCVDSimDataParticleInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY(VisibleAnywhere, Category="Mover Info")
-	int32 SolverID = INDEX_NONE;
-
-	UPROPERTY(VisibleAnywhere, Category="Mover Info")
-	int32 ParticleID = INDEX_NONE;
-};
-
 USTRUCT(DisplayName="Mover Sim Data")
 struct FMoverCVDSimDataWrapper : public FChaosVDWrapperDataBase
 {
@@ -27,8 +15,12 @@ struct FMoverCVDSimDataWrapper : public FChaosVDWrapperDataBase
 	
 	inline static FStringView WrapperTypeName = TEXT("FMoverCVDSimDataWrapper");
 
+	UPROPERTY(VisibleAnywhere, Category="Mover Info")
 	int32 SolverID = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category="Mover Info")
 	int32 ParticleID = INDEX_NONE;
+
 	TArray<uint8> SyncStateBytes;
 	TArray<uint8> InputCmdBytes;
 	TArray<uint8> InputMoverDataCollectionBytes;

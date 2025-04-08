@@ -12,19 +12,19 @@ struct MOVEREXAMPLES_API FMoverExampleAbilityInputs : public FMoverDataStructBas
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bIsDashJustPressed = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
     bool bIsAimPressed = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bIsVaultJustPressed = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bWantsToStartZiplining = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bWantsToBeCrouched = false;
 
 	// Implementation of FMoverDataStructBase

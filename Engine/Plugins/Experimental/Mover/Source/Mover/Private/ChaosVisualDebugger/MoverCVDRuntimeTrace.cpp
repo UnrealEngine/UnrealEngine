@@ -19,7 +19,8 @@
 #include "Interfaces/IPhysicsComponent.h"
 #include "Engine/World.h"
 
-CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
+CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverNetworkedData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
+CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverLocalSimData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
 
 // FSkipObjectRefsMemoryWriter and FSkipObjectRefsMemoryReader are a 
 // workaround for serializing mover info structs with object references in them, such as the mover base
@@ -52,7 +53,7 @@ public:
 	}
 };
 
-void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDataWrapper, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverSyncState>& OutSyncState)
+void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDataWrapper, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverDataCollection>& OutLocalSimData)
 {
 	// Consider using Chaos::VisualDebugger::FChaosVDMemoryReader
 
@@ -60,25 +61,26 @@ void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDa
 	{
 		// Deserialize into a new struct allocated dynamically
 		FMemoryReader ArReader(InSimDataWrapper.InputCmdBytes, true);
-		FMoverInputCmdContext* NewStruct = new FMoverInputCmdContext;
-		FMoverInputCmdContext::StaticStruct()->SerializeBin(ArReader, NewStruct);
+		OutInputCmd = MakeShared<FMoverInputCmdContext>();
+		FMoverInputCmdContext::StaticStruct()->SerializeBin(ArReader, OutInputCmd.Get());
 		// Input cmd's Collection of Custom Input Structs
 		FSkipObjectRefsMemoryReader ArInputCollectionReader(InSimDataWrapper.InputMoverDataCollectionBytes, true);
-		NewStruct->InputCollection.SerializeDebugData(ArInputCollectionReader);
-		OutInputCmd = TSharedPtr<FMoverInputCmdContext>(NewStruct);
+		OutInputCmd->InputCollection.SerializeDebugData(ArInputCollectionReader);
 	}
 
 	// Sync State
 	{
 		// Deserialize into a new struct allocated dynamically
 		FMemoryReader ArReader(InSimDataWrapper.SyncStateBytes, true);
-		FMoverSyncState* NewStruct = new FMoverSyncState;
-		FMoverSyncState::StaticStruct()->SerializeBin(ArReader, NewStruct);
-		OutSyncState = TSharedPtr<FMoverSyncState>(NewStruct);
+		OutSyncState = MakeShared<FMoverSyncState>();
+		FMoverSyncState::StaticStruct()->SerializeBin(ArReader, OutSyncState.Get());
+
+		OutLocalSimData = MakeShared<FMoverDataCollection>();
+		OutLocalSimData->SerializeDebugData(ArReader);
 	}
 }
 
-void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext& InInputCmd, const FMoverSyncState& InSyncState, FMoverCVDSimDataWrapper& OutSimDataWrapper)
+void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext& InInputCmd, const FMoverSyncState& InSyncState, const FMoverDataCollection* LocalSimData, FMoverCVDSimDataWrapper& OutSimDataWrapper)
 {
 	OutSimDataWrapper.SolverID = SolverID;
 	OutSimDataWrapper.ParticleID = ParticleID;
@@ -103,21 +105,32 @@ void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, cons
 		FMemoryWriter ArWriter(OutSimDataWrapper.SyncStateBytes, true);
 		// This is not version friendly, we need to instead use SerializeTagParticles. Slower and Sergio is working on a faster version, but it's not available yet.
 		InSyncState.StaticStruct()->SerializeBin(ArWriter, &const_cast<FMoverSyncState&>(InSyncState));
+
+		// Local Sim Data Collection
+		if (LocalSimData)
+		{
+			(const_cast<FMoverDataCollection*>(LocalSimData))->SerializeDebugData(ArWriter);
+		}
+		else
+		{
+			FMoverDataCollection EmptyDataCollection;
+			EmptyDataCollection.SerializeDebugData(ArWriter);
+		}
 	}
 }
 
-void FMoverCVDRuntimeTrace::TraceMoverData(UMoverComponent* MoverComponent, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState)
+void FMoverCVDRuntimeTrace::TraceMoverData(UMoverComponent* MoverComponent, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState, const FMoverDataCollection* LocalSimData)
 {
 	if (!FChaosVisualDebuggerTrace::IsTracing())
 	{
 		return;
 	}
 
-	if (!CVDDC_MoverData->IsChannelEnabled())
+	if (!CVDDC_MoverNetworkedData->IsChannelEnabled())
 	{
 		return;
 	}
-	
+
 	if (!InputCmd || !SyncState)
 	{
 		return;
@@ -135,14 +148,36 @@ void FMoverCVDRuntimeTrace::TraceMoverData(UMoverComponent* MoverComponent, cons
 		}
 
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
-		TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState);
+		// LocalSimState could add a lot of extra bytes, especially without some sort of delta serialization, so it is only optionally recorded
+		const FMoverDataCollection* RecordedLocalSimData = CVDDC_MoverLocalSimData->IsChannelEnabled() ? LocalSimData : nullptr;
+		TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, RecordedLocalSimData);
 	}
 }
 
-void FMoverCVDRuntimeTrace::TraceMoverDataPrivate(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState)
+void FMoverCVDRuntimeTrace::TraceMoverData(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState, const FMoverDataCollection* LocalSimData)
+{
+	if (!FChaosVisualDebuggerTrace::IsTracing())
+	{
+		return;
+	}
+
+	if (!CVDDC_MoverNetworkedData->IsChannelEnabled())
+	{
+		return;
+	}
+
+	if (!InputCmd || !SyncState)
+	{
+		return;
+	}
+		
+	TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, LocalSimData);
+}
+
+void FMoverCVDRuntimeTrace::TraceMoverDataPrivate(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState, const FMoverDataCollection* LocalSimData)
 {
 	FMoverCVDSimDataWrapper SimDataWrapper;
-	WrapSimData(SolverID, ParticleID, *InputCmd, *SyncState, SimDataWrapper);
+	WrapSimData(SolverID, ParticleID, *InputCmd, *SyncState, LocalSimData, SimDataWrapper);
 	SimDataWrapper.MarkAsValid();
 
 	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;

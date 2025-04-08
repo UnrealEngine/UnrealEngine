@@ -15,6 +15,7 @@ class FName;
 struct FMoverSyncState;
 struct FMoverInputCmdContext;
 struct FMoverCVDSimDataWrapper;
+struct FMoverDataCollection;
 class UMoverCVDSimDataComponent;
 
 /** This tab is an additional details tab displaying mover info corresponding to the selected particles if they are moved by a Mover component */
@@ -55,6 +56,7 @@ private:
 	TSharedPtr<FMoverCVDSimDataWrapper> MoverSimDataWrapper;
 	TSharedPtr<FMoverSyncState> MoverSyncState;
 	TSharedPtr<FMoverInputCmdContext> MoverInputCmd;
+	TSharedPtr<FMoverDataCollection> MoverLocalSimData;
 };
 
 
