@@ -46,24 +46,29 @@ public:
 		return QueueType;
 	}
 
-	inline uint32 GetFamilyIndex() const
+	uint32 GetFamilyIndex() const
 	{
 		return FamilyIndex;
 	}
 
-	inline uint32 GetQueueIndex() const
+	uint32 GetQueueIndex() const
 	{
 		return QueueIndex;
 	}
 
-	inline VkQueue GetHandle() const
+	VkQueue GetHandle() const
 	{
 		return Queue;
 	}
 
-	inline VkPipelineStageFlags GetSupportedStageBits() const
+	VkPipelineStageFlags GetSupportedStageBits() const
 	{
 		return SupportedStages;
+	}
+
+	VkAccessFlags GetSupportedAccessFlags() const
+	{
+		return SupportedAccess;
 	}
 
 	const VulkanRHI::FSemaphore* GetTimelineSemaphore() const
@@ -92,7 +97,7 @@ public:
 #if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 #endif
-
+	
 private:
 	void SubmitPayloads(TArrayView<FVulkanPayload*> Payloads, TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& InOutSignaledSemas);
 	void Submit(TArrayView<VkSubmitInfo> InSubmitInfos, VulkanRHI::FFence* Fence);
@@ -119,7 +124,8 @@ private:
 
 	mutable FCriticalSection CS;
 	uint64 SubmitCounter;
-	VkPipelineStageFlags SupportedStages;
+	VkPipelineStageFlags SupportedStages = VK_PIPELINE_STAGE_NONE;
+	VkAccessFlags SupportedAccess = VK_ACCESS_NONE;
 
 	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
 	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
