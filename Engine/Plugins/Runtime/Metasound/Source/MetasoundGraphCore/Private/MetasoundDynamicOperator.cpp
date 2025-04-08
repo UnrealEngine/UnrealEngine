@@ -335,7 +335,7 @@ namespace Metasound
 			FOperatorInfo* OpInfo = InGraphOperatorData.OperatorMap.Find(OperatorID);
 			if (nullptr == OpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when adding input %s."), OperatorID, *VertexName.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when adding input %s."), OperatorID, *VertexName.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -409,7 +409,7 @@ namespace Metasound
 			FOperatorInfo* OpInfo = InGraphOperatorData.OperatorMap.Find(OperatorID);
 			if (nullptr == OpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when adding output %s."), OperatorID, *VertexName.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when adding output %s."), OperatorID, *VertexName.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -495,20 +495,20 @@ namespace Metasound
 
 			if (nullptr == FromOpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when connecting from %d:%s to %d:%s"), FromOpID, FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when connecting from %" UPTRINT_FMT ":%s to %" UPTRINT_FMT ":%s"), FromOpID, FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
 			if (nullptr == ToOpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when connecting from %d:%s to %d:%s"), ToOpID, FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when connecting from %" UPTRINT_FMT ":%s to %" UPTRINT_FMT ":%s"), ToOpID, FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
 			const FAnyDataReference* FromRef = FromOpInfo->VertexData.GetOutputs().FindDataReference(FromVert);
 			if (nullptr == FromRef)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find output data reference with vertex name %s when connecting from %d:%s to %d:%s"), *FromVert.ToString(), FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find output data reference with vertex name %s when connecting from %" UPTRINT_FMT ":%s to %" UPTRINT_FMT ":%s"), *FromVert.ToString(), FromOpID, *FromVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -550,7 +550,7 @@ namespace Metasound
 
 			if (nullptr == OriginalFromOpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when disconnecting from %d:%s to %d:%s"), OriginalFromOpID, OriginalFromOpID, *OriginalFromVert.ToString(), ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when disconnecting from %" UPTRINT_FMT ":%s to %" UPTRINT_FMT ":%s"), OriginalFromOpID, OriginalFromOpID, *OriginalFromVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -585,7 +585,7 @@ namespace Metasound
 
 			if (nullptr == FromOpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when disconnecting from %d:%s to %d:%s"), FromOpID, FromOpID, *FromVertName.ToString(), ToOpID, *ToVertName.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when disconnecting from %" UPTRINT_FMT ":%s to %" UPTRINT_FMT ":%s"), FromOpID, FromOpID, *FromVertName.ToString(), ToOpID, *ToVertName.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -621,14 +621,14 @@ namespace Metasound
 
 			if (nullptr == ToOpInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when setting value for %d:%s"), ToOpID, ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when setting value for %" UPTRINT_FMT ":%s"), ToOpID, ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
 			const FAnyDataReference* Ref = ToOpInfo->VertexData.GetInputs().FindDataReference(ToVert);
 			if (nullptr == Ref)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find input data reference with vertex name %s when setting %d:%s"), *ToVert.ToString(), ToOpID, *ToVert.ToString());
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find input data reference with vertex name %s when setting %" UPTRINT_FMT ":%s"), *ToVert.ToString(), ToOpID, *ToVert.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 						
@@ -692,7 +692,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when applying audio fade out."), OperatorIDToFade);
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when applying audio fade out."), OperatorIDToFade);
 			}
 			
 			return EDynamicOperatorTransformQueueAction::Continue;
@@ -720,7 +720,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %d when applying audio fade out."), OperatorIDToFade);
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find operator with ID %" UPTRINT_FMT " when applying audio fade out."), OperatorIDToFade);
 			}
 			
 			return EDynamicOperatorTransformQueueAction::Continue;

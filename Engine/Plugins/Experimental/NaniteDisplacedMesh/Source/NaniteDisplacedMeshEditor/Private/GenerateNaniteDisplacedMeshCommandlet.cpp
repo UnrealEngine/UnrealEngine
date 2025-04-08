@@ -467,12 +467,12 @@ int32 UGenerateNaniteDisplacedMeshCommandlet::Main(const FString& CmdLineParams)
 	CollectGarbage(RF_NoFlags);
 
 	const FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Peak virtual memory usage: %u MiB"), MemoryStats.PeakUsedVirtual / (1024 * 1024));
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Peak physical memory usage: %u MiB"), MemoryStats.PeakUsedPhysical / (1024 * 1024));
+	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Peak virtual memory usage: %" UINT64_FMT " MiB"), MemoryStats.PeakUsedVirtual / (1024 * 1024));
+	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Peak physical memory usage: %" UINT64_FMT " MiB"), MemoryStats.PeakUsedPhysical / (1024 * 1024));
 
 	const uint64 EndTime = FPlatformTime::Cycles64();
 	const int64 DurationInSeconds = FMath::CeilToInt(FPlatformTime::ToSeconds64(EndTime - StartTime));
-	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Commandlet duration: %d second(s)"), DurationInSeconds);
+	UE_LOG(LogNaniteDisplacedMesh, Display, TEXT("Commandlet duration: %" INT64_FMT " second(s)"), DurationInSeconds);
 
 	return bSuccess ? 0 : 1;
 }

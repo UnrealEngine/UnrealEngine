@@ -853,7 +853,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			{
 				// just truncate the large mips off the front of the buffer
 				
-				UE_LOG(LogInterchangeImport, Display, TEXT("Image %s larger than GetAutoLimitPixelCount.  Dropping existing mips: %d x %d -> %d x %d (%d slices)"),
+				UE_LOG(LogInterchangeImport, Display, TEXT("Image %s larger than GetAutoLimitPixelCount.  Dropping existing mips: %d x %d -> %" INT64_FMT " x %" INT64_FMT " (%" INT64_FMT " slices)"),
 					*Texture->GetName(),
 					Image.SizeX,Image.SizeY,
 					NewSizeX,NewSizeY,

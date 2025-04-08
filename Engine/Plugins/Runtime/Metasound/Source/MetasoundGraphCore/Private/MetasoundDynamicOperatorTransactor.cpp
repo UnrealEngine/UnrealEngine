@@ -175,7 +175,7 @@ namespace Metasound
 
 				static void LogMissingEdge(const TCHAR* InWhereIsMissing, const FOperatorEdge& InEdge)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("%s Missing Edge %d %s -> %d %s"), InWhereIsMissing, InEdge.FromOperator, *InEdge.FromVertex.ToString(), InEdge.ToOperator, *InEdge.ToVertex.ToString());
+					UE_LOG(LogMetaSound, Display, TEXT("%s Missing Edge %" UPTRINT_FMT " %s -> %" UPTRINT_FMT " %s"), InWhereIsMissing, InEdge.FromOperator, *InEdge.FromVertex.ToString(), InEdge.ToOperator, *InEdge.ToVertex.ToString());
 				}
 
 				// Returns true if arrays are equivalent, false otherwise. 
@@ -312,7 +312,7 @@ namespace Metasound
 
 			if (FIncrementalSortOperatorInfo* Info = OperatorMap.Find(InOperator))
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Attempt to add operator %d when operator already exists"), InOperator);
+				UE_LOG(LogMetaSound, Warning, TEXT("Attempt to add operator %" UPTRINT_FMT " when operator already exists"), InOperator);
 				Info->Ordinal = NewOrdinal;
 			}
 			else
@@ -379,14 +379,14 @@ namespace Metasound
 			FIncrementalSortOperatorInfo* FromInfo = OperatorMap.Find(InFromOperatorID);
 			if (!FromInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find source operator ID %d for adding edge. Dynamic MetaSound may not render properly."), InFromOperatorID);
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find source operator ID %" UPTRINT_FMT " for adding edge. Dynamic MetaSound may not render properly."), InFromOperatorID);
 				return;
 			}
 
 			FIncrementalSortOperatorInfo* ToInfo = OperatorMap.Find(InToOperatorID);
 			if (!ToInfo)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find destination operator ID %d for adding edge. Dynamic MetaSound may not render properly."), InToOperatorID);
+				UE_LOG(LogMetaSound, Error, TEXT("Could not find destination operator ID %" UPTRINT_FMT " for adding edge. Dynamic MetaSound may not render properly."), InToOperatorID);
 				return;
 				
 			}
@@ -421,7 +421,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Could not find source operator ID %d for removing edge. Dynamic MetaSound may not render properly."), InFromOperatorID);
+				UE_LOG(LogMetaSound, Warning, TEXT("Could not find source operator ID %" UPTRINT_FMT " for removing edge. Dynamic MetaSound may not render properly."), InFromOperatorID);
 			}
 
 			if (FIncrementalSortOperatorInfo* ToInfo = OperatorMap.Find(InToOperatorID))
@@ -430,7 +430,7 @@ namespace Metasound
 			}
 			else	
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Could not find destination operator ID %d for removing edge. Dynamic MetaSound may not render properly."), InToOperatorID);
+				UE_LOG(LogMetaSound, Warning, TEXT("Could not find destination operator ID %" UPTRINT_FMT " for removing edge. Dynamic MetaSound may not render properly."), InToOperatorID);
 			}
 		}
 

@@ -73,7 +73,7 @@ void SNPSimFrameContents::NotifyContentClicked(const FSimContentsView& InContent
 		uint64 EngineFrameHyperLink = 0;
 		if (Info.State)
 		{
-			HeaderText = FString::Printf(TEXT("%s [Sim: %d. <a id=\"engine\">Engine: %d</>. %s]"), Info.Heading, Info.State->SimFrame, Info.State->EngineFrame, LexToString(Info.State->Source));
+			HeaderText = FString::Printf(TEXT("%s [Sim: %d. <a id=\"engine\">Engine: %" UINT64_FMT "</>. %s]"), Info.Heading, Info.State->SimFrame, Info.State->EngineFrame, LexToString(Info.State->Source));
 			UserStr = Info.State->UserStr;
 			
 			if (HighlightUserStr)

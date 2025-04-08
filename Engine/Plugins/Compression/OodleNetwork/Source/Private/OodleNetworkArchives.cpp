@@ -201,7 +201,7 @@ void FPacketCaptureArchive::SerializePacket(void* PacketData, uint32& PacketSize
 
 		if (PacketSize > (InnerArchive.TotalSize() - InnerArchive.Tell()))
 		{
-			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("PacketSize '%i' greater than remaining file data '%i'. Truncated file? ")
+			UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("PacketSize '%i' greater than remaining file data '%" INT64_FMT "'. Truncated file? ")
 					TEXT("(run server with -forcelogflush to reduce chance of truncated capture files)"),
 					PacketSize, (InnerArchive.TotalSize() - InnerArchive.Tell()));
 

@@ -1640,7 +1640,7 @@ public:
 		OutImage.RawData.AddUninitialized(OutBytesTotal);
 		}
 
-		UE_LOG(LogTextureFormatOodle, Verbose, TEXT("TFO out size=%dx%d stride=%d total=%d"),
+		UE_LOG(LogTextureFormatOodle, Verbose, TEXT("TFO out size=%dx%d stride=%d total=%" PTRINT_FMT),
 			OutImage.SizeX,OutImage.SizeY,
 			NumBlocksX * BytesPerBlock,
 			OutBytesTotal);

@@ -1335,7 +1335,7 @@ FReply SNPSimFrameView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 				
 				if (MouseOver.DrawSimTick)
 				{
-					FString Text = FString::Printf(TEXT("Sim Tick: Jump To %d"), MouseOver.DrawSimTick->Source.Tick.EngineFrame);
+					FString Text = FString::Printf(TEXT("Sim Tick: Jump To %" UINT64_FMT), MouseOver.DrawSimTick->Source.Tick.EngineFrame);
 
 					MenuBuilder.AddMenuEntry(
 						FText::FromString(Text), 
@@ -1349,7 +1349,7 @@ FReply SNPSimFrameView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPoin
 					
 				if (NetRecv)
 				{
-					FString Text = FString::Printf(TEXT("Net Recv: Jump To %d"), NetRecv->EngineFrame);
+					FString Text = FString::Printf(TEXT("Net Recv: Jump To %" UINT64_FMT), NetRecv->EngineFrame);
 
 					MenuBuilder.AddMenuEntry(
 						FText::FromString(Text),

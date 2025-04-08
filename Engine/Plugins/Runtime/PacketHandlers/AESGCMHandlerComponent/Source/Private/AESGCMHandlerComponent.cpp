@@ -267,7 +267,7 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 					return;
 				}
 
-				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %d bytes after encryption."), NewPacket.GetNumBytes());
+				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AESGCM packet handler sending %" INT64_FMT " bytes after encryption."), NewPacket.GetNumBytes());
 			}
 		}
 		else

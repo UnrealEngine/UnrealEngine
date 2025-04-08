@@ -286,7 +286,7 @@ void UPropertyValueSoftObject::SetRecordedData(const uint8* NewDataBytes, int32 
 {
 	if (NumBytes != sizeof(UObject*))
 	{
-		UE_LOG(LogVariantContent, Log, TEXT("Attempting to set a UPropertyValueSoftObject with data that is %d bytes long, instead of %d! It should receive just an object pointer, and not a full FSoftObjectPtr!"), NumBytes, sizeof(UObject*));
+		UE_LOG(LogVariantContent, Log, TEXT("Attempting to set a UPropertyValueSoftObject with data that is %d bytes long, instead of %" SIZE_T_FMT "! It should receive just an object pointer, and not a full FSoftObjectPtr!"), NumBytes, sizeof(UObject*));
 		return;
 	}
 

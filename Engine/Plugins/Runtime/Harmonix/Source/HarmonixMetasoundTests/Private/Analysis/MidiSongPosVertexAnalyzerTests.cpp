@@ -190,7 +190,7 @@ namespace HarmonixMetasoundTests::MidiSongPosVertexAnalyzer
 				}
 				LastTick = Pos.UpToTick;
 
-				UE_LOG(LogMIDI, VeryVerbose, TEXT("POSITION: SampleCount = %d, Transport = %s"), Pos.SampleCount, *MusicPlayerTransportStateToString(Pos.CurrentTransportState));
+				UE_LOG(LogMIDI, VeryVerbose, TEXT("POSITION: SampleCount = %" INT64_FMT ", Transport = %s"), Pos.SampleCount, *MusicPlayerTransportStateToString(Pos.CurrentTransportState));
 				
 				NewSongPos.SetByTick(LastTick, *(ClockHistory->GetLatestMapsForConsumer()->SongMaps));
 

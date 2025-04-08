@@ -107,7 +107,7 @@ namespace UE::GPUTextureTransfer::Private
 			TextureInfo = RegisteredTextures.Find(InRHITexture);	
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("GPUDirect::WaitForGPU (%d)"), TextureInfo->DVPHandle));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("GPUDirect::WaitForGPU (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
 		DVP_CALL(dvpBegin());
 		DVP_CALL(dvpMapBufferWaitDVP(TextureInfo->DVPHandle));
 		DVP_CALL(dvpEnd());
@@ -141,7 +141,7 @@ namespace UE::GPUTextureTransfer::Private
 		{
 			if (Info->GPUMemorySync && Info->SystemMemorySync)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("BeginSync Texture: %d, Buffer %d"), Info->PendingTextureHandle, Info->DVPHandle));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("BeginSync Texture: %" UINT64_FMT ", Buffer %" UINT64_FMT), Info->PendingTextureHandle, Info->DVPHandle));
 				Info->GPUMemorySync->AcquireValue++;
 
 				Info->SystemMemorySync->ReleaseValue++;
@@ -195,13 +195,13 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (!BufferInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, CPU Buffer %u was not registered."), reinterpret_cast<uintptr_t>(InBuffer));
+			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, CPU Buffer %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InBuffer));
 			return false;
 		}
 
 		if (!TextureInfo)
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, texture %u was not registered."), reinterpret_cast<uintptr_t>(InRHITexture));
+			UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture, texture %" UPTRINT_FMT " was not registered."), reinterpret_cast<uintptr_t>(InRHITexture));
 			return false;
 		}
 
@@ -215,7 +215,7 @@ namespace UE::GPUTextureTransfer::Private
 			DVPStatus Status = DVP_STATUS_OK;
 
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMemcpy2D (%d)"), TextureInfo->DVPHandle));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMemcpy2D (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
 
 				if (TransferDirection == ETransferDirection::GPU_TO_CPU)
 				{
@@ -234,7 +234,7 @@ namespace UE::GPUTextureTransfer::Private
 			BufferInfo->SystemMemorySync->AcquireValue++;
 
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndDVP (%d)"), TextureInfo->DVPHandle));
+				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndDVP (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
 				DVP_CALL(dvpMapBufferEndDVP(TextureInfo->DVPHandle));
 			}
 
@@ -371,7 +371,7 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferWaitAPI_Impl (%d)"), TextureInfo->DVPHandle));
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferWaitAPI_Impl (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
 			DVP_CALL(MapBufferWaitAPI_Impl(TextureInfo->DVPHandle));
 		}
 	}
@@ -384,7 +384,7 @@ namespace UE::GPUTextureTransfer::Private
 		FScopeLock ScopeLock{ &CriticalSection };
 		if (FTextureInfo* TextureInfo = RegisteredTextures.Find(InRHITexture))
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferEndAPI_Impl (%d)"), TextureInfo->DVPHandle));
+			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("MapBufferEndAPI_Impl (%" UINT64_FMT ")"), TextureInfo->DVPHandle));
 			DVP_CALL(MapBufferEndAPI_Impl(TextureInfo->DVPHandle));
 		}
 	}
@@ -409,13 +409,13 @@ namespace UE::GPUTextureTransfer::Private
 
 	DVPStatus FTextureTransferBase::MapBufferWaitAPI_Impl(DVPBufferHandle Handle) const
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferWaitAPI (%d)"), Handle));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferWaitAPI (%" UINT64_FMT ")"), Handle));
 		return dvpMapBufferWaitAPI(Handle);
 	}
 
 	DVPStatus FTextureTransferBase::MapBufferEndAPI_Impl(DVPBufferHandle Handle) const
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndAPI (%d)"), Handle));
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("dvpMapBufferEndAPI (%" UINT64_FMT ")"), Handle));
 		return dvpMapBufferEndAPI(Handle);
 	}
 

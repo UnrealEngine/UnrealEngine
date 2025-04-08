@@ -515,7 +515,7 @@ namespace Metasound
 				// removed and replaced with this new operator.
 				// Another option would be to leave the existing operator unchanged. 
 				// Neither option is satisfactory.
-				UE_LOG(LogMetaSound, Warning, TEXT("Overriding existing operator with the same operator ID %d. Duplicate operator IDs will lead to undefined behavior. Remove existing operators before adding a new one with the same ID"), InOperatorID);
+				UE_LOG(LogMetaSound, Warning, TEXT("Overriding existing operator with the same operator ID %" UPTRINT_FMT ". Duplicate operator IDs will lead to undefined behavior. Remove existing operators before adding a new one with the same ID"), InOperatorID);
 
 				TArray<FOperatorID> ConnectionsToRemove;
 				RemoveOperator(InOperatorID, ConnectionsToRemove, InOutGraphOperatorData);

@@ -348,7 +348,7 @@ static TArray<FPakFileEntry> ParseManifest(const FString& ManifestPath, TMap<FSt
 					) == 5))
 #endif
 					{
-						UE_LOG(LogChunkDownloader, Error, TEXT("Manifest parse error at %s:%d"), *ManifestPath, LineNum);
+						UE_LOG(LogChunkDownloader, Error, TEXT("Manifest parse error at %s:%" UINT64_FMT), *ManifestPath, LineNum);
 						continue;
 					}
 

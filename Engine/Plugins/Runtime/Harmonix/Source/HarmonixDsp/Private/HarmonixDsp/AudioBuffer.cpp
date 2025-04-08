@@ -81,7 +81,7 @@ void HarmonixDsp::FAudioBuffer::DebugLog(const int16* InData, uint64 InNumSample
 			Db = -99.9f;
 		}
 		constexpr int32 ColumnWidth = 6;
-		DebugString += FString::Printf(TEXT("%u: %d %d %s (%f db)\n"), SampleIdx, ColumnWidth, InData[SampleIdx], *GetAsciiArtLevel(Sample), Db);
+		DebugString += FString::Printf(TEXT("%" UINT64_FMT ": %d %d %s (%f db)\n"), SampleIdx, ColumnWidth, InData[SampleIdx], *GetAsciiArtLevel(Sample), Db);
 	}
 	DebugString += FString("------------------------------------\n");
 
@@ -99,7 +99,7 @@ void HarmonixDsp::FAudioBuffer::DebugLog(const float* InData, uint64 InNumSample
 		{
 			Db = -99.9f;
 		}
-		DebugString += FString::Printf(TEXT("%u:%f  %s (%f dB)\n"), SampleIdx, InData[SampleIdx], *GetAsciiArtLevel(InData[SampleIdx]), Db);
+		DebugString += FString::Printf(TEXT("%" UINT64_FMT ":%f  %s (%f dB)\n"), SampleIdx, InData[SampleIdx], *GetAsciiArtLevel(InData[SampleIdx]), Db);
 	}
 	DebugString += FString("------------------------------------\n");
 	UE_LOG(LogAudioBuffer, Verbose, TEXT("%s"), *DebugString);

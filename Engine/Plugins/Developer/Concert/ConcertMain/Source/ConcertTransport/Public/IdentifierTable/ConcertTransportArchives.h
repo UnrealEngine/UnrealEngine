@@ -85,7 +85,7 @@ protected:
 		// The data must be the same size to avoid serialization issues with tagged data
 		{
 			const int64 NewDataSize = ScratchBytes.Num();
-			if (ensureAlwaysMsgf(OldDataSize == NewDataSize, TEXT("FConcertIdentifierRewriter: Rewritten data must be the same size to avoid issues with tagged property serialization! (old: %d, new: %d)"), OldDataSize, NewDataSize))
+			if (ensureAlwaysMsgf(OldDataSize == NewDataSize, TEXT("FConcertIdentifierRewriter: Rewritten data must be the same size to avoid issues with tagged property serialization! (old: %" INT64_FMT ", new: %" INT64_FMT ")"), OldDataSize, NewDataSize))
 			{
 				FMemory::Memcpy(Bytes.GetData() + OldDataOffset, ScratchBytes.GetData(), NewDataSize);
 			}

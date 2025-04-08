@@ -348,7 +348,7 @@ void FStdMidiFileReader::ReadTrackHeader()
 {
 	check(State == EState::NewTrack);
 
-	UE_LOG(LogMIDI, VeryVerbose, TEXT("Reading track header (starting %d bytes into file)..."), Archive->Tell());
+	UE_LOG(LogMIDI, VeryVerbose, TEXT("Reading track header (starting %" INT64_FMT " bytes into file)..."), Archive->Tell());
 
 	FMidiChunkHeader TrackHeader(*Archive);
 

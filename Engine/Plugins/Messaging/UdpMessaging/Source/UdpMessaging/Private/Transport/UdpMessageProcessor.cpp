@@ -600,7 +600,7 @@ bool FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& Out
 		}
 		for (FNodeInfo *RecipientNodeInfo : Recipients)
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("Passing %d byte message to be segement-sent to %s with id %s"),
+			UE_LOG(LogUdpMessaging, Verbose, TEXT("Passing %" INT64_FMT " byte message to be segement-sent to %s with id %s"),
 				   OutboundMessage.SerializedMessage->TotalSize(),
 				   *RecipientNodeInfo->Endpoint.ToString(),
 				   *RecipientNodeInfo->NodeId.ToString());
@@ -1229,7 +1229,7 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentForMessageId(FNodeInfo& No
 			DataChunk.Serialize(*Writer, Header.ProtocolVersion);
 		}
 
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("FUdpMessageProcessor::UpdateSegmenters: Sending msg %d as segment %d/%d of %d bytes to %s"),
+		UE_LOG(LogUdpMessaging, Verbose, TEXT("FUdpMessageProcessor::UpdateSegmenters: Sending msg %d as segment %d/%d of %" INT64_FMT " bytes to %s"),
 			   DataChunk.MessageId,
 			   DataChunk.SegmentNumber + 1,
 			   DataChunk.TotalSegments,

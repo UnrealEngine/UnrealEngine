@@ -720,7 +720,7 @@ void FContentSteeringHandler::FinishedDownloadRequestOn(const Metrics::FSegmentD
 		CDNAccessDisplay.Append(ReferencedCDNsSinceLastUpdate[i]);
 		if (ObservedBandwidths.Contains(ReferencedCDNsSinceLastUpdate[i]))
 		{
-			CDNAccessDisplay.Append(FString::Printf(TEXT(" (%d Kbps)"), ObservedBandwidths[ReferencedCDNsSinceLastUpdate[i]].Bandwidth.GetSMA() / 1000));
+			CDNAccessDisplay.Append(FString::Printf(TEXT(" (%" INT64_FMT " Kbps)"), ObservedBandwidths[ReferencedCDNsSinceLastUpdate[i]].Bandwidth.GetSMA() / 1000));
 		}
 	}
 }

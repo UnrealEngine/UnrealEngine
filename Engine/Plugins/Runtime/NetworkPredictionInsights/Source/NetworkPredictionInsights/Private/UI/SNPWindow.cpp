@@ -633,7 +633,7 @@ FText SNPWindow::PIESessionComboBox_GetSelectionText() const
 		ActualSession = *PIESessionOptions.Last();
 	}
 
-	return FText::FromString( FString::Printf(TEXT("PIE Session: %d"), ActualSession) );
+	return FText::FromString( FString::Printf(TEXT("PIE Session: %" UINT64_FMT), ActualSession) );
 }
 
 void SNPWindow::PIESessionComboBox_OnSelectionChanged(TSharedPtr<int32> NewPIEMode, ESelectInfo::Type SelectInfo)
