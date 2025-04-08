@@ -62,6 +62,13 @@ static TAutoConsoleVariable<int> CVarLumenVisualizeCullingMode(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenVisualizeToneMap(
+	TEXT("r.Lumen.Visualize.ToneMap"),
+	true,
+	TEXT("Whether to apply tone mapping to Lumen visualization."),
+	ECVF_RenderThreadSafe
+);
+
 int32 GVisualizeLumenSceneGridPixelSize = 32;
 FAutoConsoleVariableRef CVarVisualizeLumenSceneGridPixelSize(
 	TEXT("r.Lumen.Visualize.GridPixelSize"),
@@ -534,10 +541,20 @@ namespace LumenVisualize
 	FTonemappingParameters GetTonemappingParameters(
 		FRDGBuilder& GraphBuilder,
 		FRDGTextureRef ColorGradingTexture,
-		FRDGBufferRef EyeAdaptationBuffer)
+		FRDGBufferRef EyeAdaptationBuffer,
+		bool bToneMap)
 	{
 		FTonemappingParameters TonemappingParameters;
-		TonemappingParameters.Tonemap = (EyeAdaptationBuffer != nullptr && ColorGradingTexture != nullptr) ? 1 : 0;
+
+		TonemappingParameters.Tonemap = 0;
+		if (EyeAdaptationBuffer != nullptr 
+			&& ColorGradingTexture != nullptr 
+			&& bToneMap
+			&& CVarLumenVisualizeToneMap.GetValueOnRenderThread())
+		{
+			TonemappingParameters.Tonemap = 1;
+		}
+
 		TonemappingParameters.ColorGradingLUT = ColorGradingTexture;
 		TonemappingParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		TonemappingParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
@@ -582,7 +599,7 @@ void RenderVisualizeTraces(
 
 		FVisualizeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeTracesCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer);
+		PassParameters->TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer, /*bTonemMap*/ true);
 		PassParameters->VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
 		PassParameters->NumTracesToVisualize = NumTraces;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
@@ -757,7 +774,16 @@ void SetupVisualizeParameters(
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, CommonParameters.ShaderPrintUniformBuffer);
 
-		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer);
+		bool bToneMap = true;
+		if (VisualizeMode == VISUALIZE_MODE_ALBEDO
+			|| VisualizeMode == VISUALIZE_MODE_NORMALS
+			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS
+			|| VisualizeMode == VISUALIZE_MODE_OPACITY)
+		{
+			bToneMap = false;
+		}
+
+		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer, bToneMap);
 		CommonParameters.VisualizeHiResSurface = GVisualizeLumenSceneHiResSurface ? 1 : 0;
 		CommonParameters.VisualizeMode = VisualizeMode;
 		CommonParameters.VisualizeCullingMode = CVarLumenVisualizeCullingMode.GetValueOnRenderThread();
