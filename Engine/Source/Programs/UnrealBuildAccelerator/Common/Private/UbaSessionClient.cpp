@@ -940,11 +940,13 @@ namespace uba
 
 	bool SessionClient::GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg)
 	{
-		// TODO: There is a potential risk here where two different applications asks for the full name of a file
-		// and they have different bin/working dir.. and there are two versions of this file.
+		StringKeyHasher hasher;
+		hasher.UpdateNoCheck(msg.process.m_startInfo.applicationStr);
+		hasher.UpdateNoCheck(msg.fileName);
+		StringKey nameKey = ToStringKey(hasher);
 
 		SCOPED_FUTEX(m_nameToNameLookupLock, lock);
-		auto insres = m_nameToNameLookup.try_emplace(msg.fileName.data);
+		auto insres = m_nameToNameLookup.try_emplace(nameKey);
 		NameRec& rec = insres.first->second;
 		lock.Leave();
 		SCOPED_FUTEX(rec.lock, lock2);

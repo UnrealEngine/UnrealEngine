@@ -147,7 +147,7 @@ namespace uba
 
 		Futex m_nameToNameLookupLock;
 		struct NameRec { TString name; TString virtualName; Futex lock; bool handled = false; };
-		UnorderedMap<TString, NameRec> m_nameToNameLookup;
+		UnorderedMap<StringKey, NameRec> m_nameToNameLookup;
 
 		struct HashRec { CasKey key; u64 serverTime = 0; Futex lock; };
 		UnorderedMap<StringKey, HashRec> m_nameToHashLookup;

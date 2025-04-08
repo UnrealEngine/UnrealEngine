@@ -23,6 +23,12 @@ namespace uba
 			blake3_hasher_update((blake3_hasher*)&hasher, str, strLen * sizeof(tchar));
 	}
 
+	void StringKeyHasher::UpdateNoCheck(const StringView& str)
+	{
+		if (str.count != 0)
+			blake3_hasher_update((blake3_hasher*)&hasher, str.data, str.count * sizeof(tchar));
+	}
+
 	StringKey ToStringKey(const tchar* str, u64 strLen)
 	{
 		CHECK_PATH(StringView(str, u32(strLen)));

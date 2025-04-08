@@ -98,6 +98,7 @@ namespace uba
 		StringKeyHasher();
 		void Update(const StringView& str);
 		void Update(const tchar* str, u64 strLen);
+		void UpdateNoCheck(const StringView& str);
 		u64 hasher[1912 / sizeof(u64)];
 	};
 
