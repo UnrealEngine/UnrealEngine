@@ -12,6 +12,9 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Editor/RigVMActionMenuUtils.h"
 #include "BlueprintEditorSettings.h"
+#include "BlueprintNodeSpawner.h"
+#include "K2Node_Variable.h"
+#include "RigVMActionMenuItem.h"
 #include "RigVMBlueprint.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
@@ -330,7 +333,28 @@ TSharedRef<SWidget> SRigVMActionMenu::OnCreateWidgetForAction(FCreateWidgetForAc
 	FSlateColor        SecondaryIconColor   = FSlateColor::UseForeground();
 	FText			   IconToolTip = GraphAction->GetTooltipDescription();
 	FString			   IconDocLink, IconDocExcerpt;
-	//GetPaletteItemIcon(GraphAction, Blueprint, IconBrush, IconColor, IconToolTip, IconDocLink, IconDocExcerpt, SecondaryBrush, SecondaryIconColor);
+	
+	// Get Palette Item Icon
+	{
+		// Default to tooltip based on action supplied
+		IconToolTip = GraphAction->GetTooltipDescription().IsEmpty() ? GraphAction->GetMenuDescription() : GraphAction->GetTooltipDescription();
+
+		if (GraphAction->GetTypeId() == FRigVMActionMenuItem::StaticGetTypeId())
+		{
+			FRigVMActionMenuItem* NodeSpawnerAction = (FRigVMActionMenuItem*)GraphAction.Get();
+			IconBrush = NodeSpawnerAction->GetMenuIcon(IconColor);
+
+			TSubclassOf<UEdGraphNode> VarNodeClass = NodeSpawnerAction->GetRawAction()->NodeClass;
+
+			// if the node is a variable getter or setter, use the variable icon instead, because maps need two brushes
+			if (*VarNodeClass && VarNodeClass->IsChildOf(UK2Node_Variable::StaticClass()))
+			{
+				const UK2Node_Variable* TemplateNode = Cast<UK2Node_Variable>(NodeSpawnerAction->GetRawAction()->GetTemplateNode());
+				FProperty* Property = TemplateNode->GetPropertyForVariable();
+				IconBrush = FRigVMEditorBase::GetVarIconAndColorFromProperty(Property, IconColor, SecondaryBrush, SecondaryIconColor);
+			}
+		}
+	}
 	TSharedRef<SWidget> IconWidget = SPinTypeSelector::ConstructPinTypeImage(
 		IconBrush, 
 		IconColor, 

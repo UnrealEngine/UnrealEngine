@@ -346,4 +346,10 @@ UBlueprintNodeSpawner const* FRigVMActionMenuItem::GetRawAction() const
 	return Action;
 }
 
+FSlateBrush const* FRigVMActionMenuItem::GetMenuIcon(FSlateColor& ColorOut)
+{
+	ColorOut = IconTint;
+	return IconBrush;
+}
+
 #undef LOCTEXT_NAMESPACE

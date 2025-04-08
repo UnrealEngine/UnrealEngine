@@ -290,6 +290,28 @@ public:
 	virtual bool IsEditable(UEdGraph* InGraph) const override;
 
 	virtual void OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> InDragDropOp, UEdGraph* InGraph, const FVector2D& InNodePosition, const FVector2D& InScreenPosition) override;
+
+	/**
+	 * Util for finding a glyph and color for a variable.
+	 *
+	 * @param Property       The variable's property
+	 * @param IconColorOut      The resulting color for the glyph
+	 * @param SecondaryBrushOut The resulting secondary glyph brush (used for Map types)
+	 * @param SecondaryColorOut The resulting secondary color for the glyph (used for Map types)
+	 * @return					The resulting glyph brush
+	 */
+	static FSlateBrush const* GetVarIconAndColorFromProperty(const FProperty* Property, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut);
+
+	/**
+	* Util for finding a glyph and color for a variable.
+	*
+	* @param PinType       The variable's pin type
+	* @param IconColorOut      The resulting color for the glyph
+	* @param SecondaryBrushOut The resulting secondary glyph brush (used for Map types)
+	* @param SecondaryColorOut The resulting secondary color for the glyph (used for Map types)
+	* @return					The resulting glyph brush
+	*/
+	static FSlateBrush const* GetVarIconAndColorFromPinType(const FEdGraphPinType& PinType, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut);
 	
 protected:
 	
