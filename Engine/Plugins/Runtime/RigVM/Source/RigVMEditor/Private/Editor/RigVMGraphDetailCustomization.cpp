@@ -2481,19 +2481,20 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
         	}
         }
 
-		TSharedPtr<SWidget> ValueWidget = PropertyHandle->CreatePropertyValueWidgetWithCustomization(DetailLayout.GetDetailsViewSharedPtr().Get());
+		TSharedPtr<SWidget> NameWidget;
+		TSharedPtr<SWidget> ValueWidget;
+		Row->GetDefaultWidgets(NameWidget, ValueWidget, /*bAddWidgetDecoration*/true);
 
-		constexpr bool bShowChildren = true;
-		Row->CustomWidget(bShowChildren)
-		.NameContent()
-		[
-			LabelWidget
-		]
-		.ValueContent()
-		[
-			ValueWidget ? ValueWidget.ToSharedRef() : SNullWidget::NullWidget
-		]
-		.OverrideResetToDefault(ResetToDefault);
+		Row->CustomWidget(/*bShowChildren*/true)
+			.NameContent()
+			[
+				LabelWidget
+			]
+			.ValueContent()
+			[
+				ValueWidget.ToSharedRef()
+			]
+			.OverrideResetToDefault(ResetToDefault);
 	}
 
 	// now loop over all handles and determine expansion states of the corresponding pins
