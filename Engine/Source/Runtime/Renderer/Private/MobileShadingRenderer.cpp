@@ -1187,6 +1187,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		if (bUseVirtualTexturing)
 		{
 			FVirtualTextureSystem::Get().EndUpdate(GraphBuilder, MoveTemp(VirtualTextureUpdater), FeatureLevel);
+			FVirtualTextureSystem::Get().FinalizeRequests(GraphBuilder);
 		}
 
 		if (bDeferredShading ||

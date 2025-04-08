@@ -1905,13 +1905,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	bool bAnyLumenEnabled = false;
 
 	// Virtual texturing isn't needed for depth prepass
-	if (RendererOutput != ERendererOutput::DepthPrepassOnly)
+	if (bUseVirtualTexturing && RendererOutput != ERendererOutput::DepthPrepassOnly)
 	{
-		if (bUseVirtualTexturing)
-		{
-			// Note, should happen after the GPU-Scene update to ensure rendering to runtime virtual textures is using the correctly updated scene
-			FVirtualTextureSystem::Get().EndUpdate(GraphBuilder, MoveTemp(VirtualTextureUpdater), FeatureLevel);
-		}
+		// Note, should happen after the GPU-Scene update to ensure rendering to runtime virtual textures is using the correctly updated scene
+		FVirtualTextureSystem::Get().EndUpdate(GraphBuilder, MoveTemp(VirtualTextureUpdater), FeatureLevel);
 	}
 
 	UE::Tasks::TTask<FSortedLightSetSceneInfo*> GatherAndSortLightsTask;
@@ -2007,6 +2004,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (IsMaterialCacheEnabled(Scene->GetShaderPlatform()))
 	{
 		MaterialCacheRenderPages(GraphBuilder, this);
+	}
+
+	// Virtual texturing isn't needed for depth prepass
+	if (bUseVirtualTexturing && RendererOutput != ERendererOutput::DepthPrepassOnly)
+	{
+		FVirtualTextureSystem::Get().FinalizeRequests(GraphBuilder);
 	}
 
 	{
