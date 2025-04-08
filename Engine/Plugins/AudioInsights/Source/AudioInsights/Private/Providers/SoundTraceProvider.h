@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceChannelHandle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Messages/SoundTraceMessages.h"
 #include "UObject/NameTypes.h"
@@ -13,7 +12,7 @@ namespace UE::Audio::Insights
 		, public TSharedFromThis<FSoundTraceProvider>
 	{
 	public:
-		FSoundTraceProvider(TSharedRef<FTraceChannelManager> InManager);
+		FSoundTraceProvider();
 		virtual ~FSoundTraceProvider() = default;
 
 		static FName GetName_Static();
@@ -34,7 +33,5 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		FSoundMessages TraceMessages;
-
-		TSet<FTraceChannelHandle> Channels;
 	};
 } // namespace UE::Audio::Insights

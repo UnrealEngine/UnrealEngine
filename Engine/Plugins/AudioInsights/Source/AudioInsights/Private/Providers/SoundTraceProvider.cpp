@@ -34,10 +34,10 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 	}
 
-	FSoundTraceProvider::FSoundTraceProvider(TSharedRef<FTraceChannelManager> InManager)
+	FSoundTraceProvider::FSoundTraceProvider()
 		: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FSoundDashboardEntry>>(GetName_Static())
 	{
-		Channels.Add(InManager->CreateHandle({ TEXT("AudioMixerChannel") }));
+		
 	}
 
 	FName FSoundTraceProvider::GetName_Static()

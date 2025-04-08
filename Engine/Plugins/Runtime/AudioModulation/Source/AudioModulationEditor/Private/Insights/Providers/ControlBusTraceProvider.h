@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceChannelHandle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Insights/Messages/ControlBusTraceMessages.h"
 
@@ -13,10 +12,10 @@ namespace AudioModulationEditor
 		, public TSharedFromThis<FControlBusTraceProvider>
 	{
 	public:
-		FControlBusTraceProvider(TSharedRef<UE::Audio::Insights::FTraceChannelManager> InManager)
+		FControlBusTraceProvider()
 			: UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FControlBusDashboardEntry>>(GetName_Static())
 		{
-			Channels.Add(InManager->CreateHandle({ TEXT("AudioChannel") }));
+
 		}
 
 		virtual ~FControlBusTraceProvider() = default;
@@ -28,6 +27,5 @@ namespace AudioModulationEditor
 	private:
 
 		FControlBusMessages TraceMessages;
-		TSet<UE::Audio::Insights::FTraceChannelHandle> Channels;
 	};
 } // namespace AudioModulationEditor

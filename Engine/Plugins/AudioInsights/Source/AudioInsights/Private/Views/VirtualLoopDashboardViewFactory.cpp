@@ -28,10 +28,15 @@ namespace UE::Audio::Insights
 
 	FVirtualLoopDashboardViewFactory::FVirtualLoopDashboardViewFactory()
 	{
-		const FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+
+		const TSharedPtr<FVirtualLoopTraceProvider> VirtualLoopTraceProvider = MakeShared<FVirtualLoopTraceProvider>();
+
+		AudioInsightsTraceModule.AddTraceProvider(VirtualLoopTraceProvider);
+
 		Providers = TArray<TSharedPtr<FTraceProviderBase>>
 		{
-			TraceModule.FindAudioTraceProvider<FVirtualLoopTraceProvider>()
+			VirtualLoopTraceProvider
 		};
 	}
 

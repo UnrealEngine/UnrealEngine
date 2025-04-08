@@ -66,13 +66,18 @@ namespace UE::Audio::Insights
 
 	FMixerSourceDashboardViewFactory::FMixerSourceDashboardViewFactory()
 	{
-		FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+
+		const TSharedPtr<FMixerSourceTraceProvider> MixerSourceTraceProvider = MakeShared<FMixerSourceTraceProvider>();
+
+		AudioInsightsTraceModule.AddTraceProvider(MixerSourceTraceProvider);
+
 		Providers = TArray<TSharedPtr<FTraceProviderBase>>
 		{
-			TraceModule.FindAudioTraceProvider<FMixerSourceTraceProvider>()
+			MixerSourceTraceProvider
 		};
 
-		TraceModule.OnAnalysisStarting.AddRaw(this, &FMixerSourceDashboardViewFactory::OnAnalysisStarting);
+		AudioInsightsTraceModule.OnAnalysisStarting.AddRaw(this, &FMixerSourceDashboardViewFactory::OnAnalysisStarting);
 	}
 
 	FMixerSourceDashboardViewFactory::~FMixerSourceDashboardViewFactory()

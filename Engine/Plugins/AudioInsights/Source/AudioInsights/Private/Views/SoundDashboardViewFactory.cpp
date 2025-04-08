@@ -43,7 +43,7 @@ namespace UE::Audio::Insights
 	{
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 
-		const TSharedPtr<FSoundTraceProvider> SoundsTraceProvider = MakeShared<FSoundTraceProvider>(AudioInsightsTraceModule.GetChannelManager());
+		const TSharedPtr<FSoundTraceProvider> SoundsTraceProvider = MakeShared<FSoundTraceProvider>();
 
 		AudioInsightsTraceModule.AddTraceProvider(SoundsTraceProvider);
 

@@ -25,21 +25,12 @@ namespace UE::Audio::Insights
 	}
 
 	FTraceModule::FTraceModule()
-		: ChannelManager(MakeShared<FTraceChannelManager>())
 #if !WITH_EDITOR
-		, AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName } )
+		: AudioChannels({ FTraceModulePrivate::AudioChannelName, FTraceModulePrivate::AudioMixerChannelName } )
 		, EmptyArray()
 #endif
 	{
-		// Don't run providers in any commandlet to avoid additional, unnecessary overhead as audio insights is dormant.
-		if (!IsRunningCommandlet())
-		{
-			TSharedPtr<FMixerSourceTraceProvider> SourceProvider = MakeShared<FMixerSourceTraceProvider>(ChannelManager);
-			TSharedPtr<FVirtualLoopTraceProvider> VirtualLoopProvider = MakeShared<FVirtualLoopTraceProvider>(ChannelManager);
 
-			TraceProviders.Add(SourceProvider->GetName(), SourceProvider);
-			TraceProviders.Add(VirtualLoopProvider->GetName(), VirtualLoopProvider);
-		}
 	}
 
 	void FTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
@@ -51,11 +42,6 @@ namespace UE::Audio::Insights
 	void FTraceModule::AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider)
 	{
 		TraceProviders.Add(TraceProvider->GetName(), TraceProvider);
-	}
-
-	TSharedRef<FTraceChannelManager> FTraceModule::GetChannelManager()
-	{
-		return ChannelManager;
 	}
 
 	const FName FTraceModule::GetName()

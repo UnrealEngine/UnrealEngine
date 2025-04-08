@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceChannelHandle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Messages/MixerSourceTraceMessages.h"
 #include "UObject/NameTypes.h"
@@ -14,10 +13,10 @@ namespace UE::Audio::Insights
 		, public TSharedFromThis<FMixerSourceTraceProvider>
 	{
 	public:
-		FMixerSourceTraceProvider(TSharedRef<FTraceChannelManager> InManager)
+		FMixerSourceTraceProvider()
 			: TDeviceDataMapTraceProvider<uint32, TSharedPtr<FMixerSourceDashboardEntry>>(GetName_Static())
 		{
-			Channels.Add(InManager->CreateHandle({ TEXT("AudioMixerChannel") }));
+			
 		}
 
 		virtual ~FMixerSourceTraceProvider() = default;
@@ -39,7 +38,5 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		FMixerSourceMessages TraceMessages;
-
-		TSet<FTraceChannelHandle> Channels;
 	};
 } // namespace UE::Audio::Insights

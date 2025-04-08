@@ -33,8 +33,6 @@ namespace UE::Audio::Insights
 
 		virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
 
-		virtual TSharedRef<FTraceChannelManager> GetChannelManager() override;
-
 		virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) override;
 		virtual bool IsTraceAnalysisActive() const override;
 		virtual void StopTraceAnalysis() override;
@@ -66,7 +64,6 @@ namespace UE::Audio::Insights
 		bool GetAudioTracesAreEnabled() const;
 #endif
 
-		TSharedRef<FTraceChannelManager> ChannelManager;
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
 

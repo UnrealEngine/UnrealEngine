@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceChannelHandle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "TraceServices/ModuleService.h"
 
@@ -27,8 +26,6 @@ public:
 	virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) = 0;
 
 	virtual bool AudioChannelsCanBeManuallyEnabled() const = 0;
-
-	virtual TSharedRef<UE::Audio::Insights::FTraceChannelManager> GetChannelManager() = 0;
 
 #if !WITH_EDITOR
 	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;

@@ -7,11 +7,9 @@
 
 namespace AudioModulationEditor
 {
-	FModulationMatrixTraceProvider::FModulationMatrixTraceProvider(TSharedRef<UE::Audio::Insights::FTraceChannelManager> InManager)
+	FModulationMatrixTraceProvider::FModulationMatrixTraceProvider()
 		: UE::Audio::Insights::TDeviceDataMapTraceProvider<uint32, TSharedPtr<FModulationMatrixDashboardEntry>>(GetName_Static())
 	{
-		Channels.Add(InManager->CreateHandle({ TEXT("AudioChannel") }));
-
 		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddRaw(this, &FModulationMatrixTraceProvider::OnAudioDeviceDestroyed);
 	}
 

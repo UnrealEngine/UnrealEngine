@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "AudioInsightsTraceChannelHandle.h"
 #include "AudioInsightsTraceProviderBase.h"
 #include "Containers/Map.h"
 #include "Delegates/DelegateCombinations.h"
@@ -14,7 +13,7 @@ namespace AudioModulationEditor
 		, public TSharedFromThis<FModulationMatrixTraceProvider>
 	{
 	public:
-		FModulationMatrixTraceProvider(TSharedRef<UE::Audio::Insights::FTraceChannelManager> InManager);
+		FModulationMatrixTraceProvider();
 
 		virtual ~FModulationMatrixTraceProvider();
 
@@ -43,7 +42,6 @@ namespace AudioModulationEditor
 		void OnAudioDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		FModulationMatrixMessages TraceMessages;
-		TSet<UE::Audio::Insights::FTraceChannelHandle> Channels;
 
 		TMap<::Audio::FDeviceId, TSet<uint32>> DeviceIdToActiveModulatorSourceIdsMap;
 		BusIdToBusInfoMap ActiveControlBuses;

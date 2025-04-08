@@ -32,7 +32,7 @@ namespace AudioModulationEditor
 	{
 		IAudioInsightsTraceModule& AudioInsightsTraceModule = IAudioInsightsEditorModule::GetChecked().GetTraceModule();
 
-		ModulationMatrixTraceProvider = MakeShared<FModulationMatrixTraceProvider>(AudioInsightsTraceModule.GetChannelManager());
+		ModulationMatrixTraceProvider = MakeShared<FModulationMatrixTraceProvider>();
 
 		AudioInsightsTraceModule.AddTraceProvider(ModulationMatrixTraceProvider);
 
