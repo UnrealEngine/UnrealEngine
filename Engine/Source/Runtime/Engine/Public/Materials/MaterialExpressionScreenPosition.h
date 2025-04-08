@@ -5,12 +5,12 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionScreenPosition.generated.h"
 
 
 UCLASS(collapsecategories, hidecategories=Object)
-class UMaterialExpressionScreenPosition : public UMaterialExpression
+class UMaterialExpressionScreenPosition : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

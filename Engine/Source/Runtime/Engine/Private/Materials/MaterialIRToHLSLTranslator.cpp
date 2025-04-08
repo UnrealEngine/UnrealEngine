@@ -539,7 +539,18 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		else
 		{
 			check(ExternalCode->ExternalCodeDeclaration != nullptr);
-			PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->Definition);
+			if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDX))
+			{
+				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->DefinitionDDX);
+			}
+			else if (ExternalCode->HasFlags(MIR::EValueFlags::DerivativeDDY))
+			{
+				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->DefinitionDDY);
+			}
+			else
+			{
+				PrintHLSLCode(ExternalCode->ExternalCodeDeclaration->Definition);
+			}
 		}
 	}
 

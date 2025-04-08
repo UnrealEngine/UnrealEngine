@@ -2153,17 +2153,13 @@ FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, TConstArrayVie
 	return EmitPrototype(this, Prototype);
 }
 
-FValue* FEmitter::EmitInlineHLSL(const FType* Type, FString Code, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
-{
-	return EmitInlineHLSL(Type, MoveTemp(Code), {}, ValueFlags, UsedGraphProperties);
-}
-
-FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValue*> InArguments, EGraphProperties UsedGraphProperties)
+FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValue*> InArguments, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
 {
 	check(InExternalCodeDeclaration != nullptr);
 	const FType* ReturnType = FType::FromMaterialValueType(InExternalCodeDeclaration->GetReturnTypeValue());
 
 	MIR::FInlineHLSL Prototype = MakePrototype<MIR::FInlineHLSL>(ReturnType);
+	Prototype.Flags = ValueFlags;
 	Prototype.GraphProperties = UsedGraphProperties;
 	Prototype.ExternalCodeDeclaration = InExternalCodeDeclaration;
 
@@ -2175,11 +2171,6 @@ FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExter
 	}
 
 	return EmitPrototype(this, Prototype);
-}
-
-FValue* FEmitter::EmitInlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, EGraphProperties UsedGraphProperties)
-{
-	return EmitInlineHLSL(InExternalCodeDeclaration, {}, UsedGraphProperties);
 }
 
 const FType* FEmitter::TryGetCommonType(const FType* A, const FType* B)
@@ -2262,6 +2253,26 @@ static FValue* DifferentiateExternalInput(FEmitter& Emitter, FExternalInput* Ext
 	// All other inputs are assumed constant.
 	const MIR::FPrimitiveType* PrimType = static_cast<const MIR::FPrimitiveType*>(ExternalInput->Type);
 	return Emitter.EmitConstruct(PrimType, Emitter.EmitConstantScalarZero(PrimType->ScalarKind));
+}
+
+static FValue* EmitDifferentialInlineHLSL(FEmitter& Emitter, const FPrimitiveType* PrimitiveType, FInlineHLSL* InlineHLSL, EDerivativeAxis Axis)
+{
+	if (InlineHLSL->ExternalCodeDeclaration)
+	{
+		if (InlineHLSL->ExternalCodeDeclaration->Derivative == EDerivativeStatus::Valid)
+		{
+			const TConstArrayView<FValue*> InlineHLSLArguments(InlineHLSL->Arguments, InlineHLSL->NumArguments);
+			return Emitter.EmitInlineHLSL(InlineHLSL->ExternalCodeDeclaration, InlineHLSLArguments, Axis == EDerivativeAxis::X ? EValueFlags::DerivativeDDX : EValueFlags::DerivativeDDY);
+		}
+		else if (InlineHLSL->ExternalCodeDeclaration->Derivative == EDerivativeStatus::NotValid)
+		{
+			Emitter.Errorf(TEXT("External code declaration `%s` does not provide a valid derivative."), *InlineHLSL->ExternalCodeDeclaration->Name.ToString());
+			return FPoison::Get();
+		}
+	}
+
+	// If inline HLSL was dynamically generated and not provided from an external code declaration, simply return constant zero as no derivative is available.
+	return Emitter.EmitConstruct(PrimitiveType, Emitter.EmitConstantScalarZero(PrimitiveType->ScalarKind));
 }
 
 static FValue* DifferentiateOperator(FEmitter& Emitter, FOperator* Op, EDerivativeAxis Axis)
@@ -2526,8 +2537,13 @@ FValue* FEmitter::EmitAnalyticalPartialDerivative(FValue* Value, EDerivativeAxis
 		case MIR::VK_Constant:
 		case MIR::VK_UniformParameter:
 		case MIR::VK_TextureRead:
-		case MIR::VK_InlineHLSL:
 			return EmitConstruct(ValuePrimitiveType, EmitConstantScalarZero(ValuePrimitiveType->ScalarKind));
+
+		case MIR::VK_InlineHLSL:
+		{
+			FInlineHLSL* InlineHLSL = Value->As<FInlineHLSL>();
+			return EmitDifferentialInlineHLSL(*this, ValuePrimitiveType, InlineHLSL, Axis);
+		}
 
 		default:
 			UE_MIR_UNREACHABLE();

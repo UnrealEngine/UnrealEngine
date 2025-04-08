@@ -8,11 +8,11 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
-#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionExternalCodeBase.h"
 #include "MaterialExpressionPixelDepth.generated.h"
 
 UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
-class UMaterialExpressionPixelDepth : public UMaterialExpression
+class UMaterialExpressionPixelDepth : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 

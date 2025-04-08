@@ -107,9 +107,22 @@ public:
 	UPROPERTY(Config)
 	FName Name;
 
+	/** Primary external code definition provided as HLSL shader code expression. */
 	UPROPERTY(Config)
 	FString Definition;
 
+	/** Secondary external code definition for custom DDX derivatives. */
+	UPROPERTY(Config)
+	FString DefinitionDDX;
+
+	/** Secondary external code definition for custom DDY derivatives. */
+	UPROPERTY(Config)
+	FString DefinitionDDY;
+
+	/**
+	 * Specifies the kind of derivative this code declaration provides.
+	 * If this is EDerivativeStatus::Valid, DefinitionDDX and DefinitionDDY provides the code definitions for the DDX and DDY derivatives respectively.
+	 */
 	UPROPERTY(Config)
 	EDerivativeStatus Derivative = EDerivativeStatus::NotAware;
 
@@ -146,6 +159,9 @@ class UMaterialExternalCodeCollection : public UObject
 public:
 	UPROPERTY(Config)
 	TArray<FMaterialExternalCodeDeclaration> ExternalCodeDeclarations;
+
+public:
+	virtual void PostInitProperties() override;
 
 };
 

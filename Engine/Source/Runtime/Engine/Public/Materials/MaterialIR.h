@@ -57,6 +57,12 @@ enum class EValueFlags : uint8
 
 	/** Whether 'FInlineHLSL::Code' field is used. Otherwise, 'ExternalCodeDeclaration' is used. */
 	HasDynamicHLSLCode = 1 << 4, 
+
+	/** External code declaration must emit the secondary definition for the DDX derivative. */
+	DerivativeDDX = 1 << 5,
+
+	/** External code declaration must emit the secondary definition for the DDY derivative. */
+	DerivativeDDY = 1 << 6,
 };
 
 ENUM_CLASS_FLAGS(EValueFlags);

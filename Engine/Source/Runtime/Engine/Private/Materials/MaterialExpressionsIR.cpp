@@ -648,6 +648,31 @@ void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
 	BuildPeriodicTrigonometricOperatorFromInput(Emitter, MIR::UO_Tan, &Input, Period);
 }
 
+void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* Value = Emitter.Input(&Input);
+
+	MIR::FSwizzleMask Mask;
+	if (R)
+	{
+		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::X;
+	}
+	if (G)
+	{
+		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::Y;
+	}
+	if (B)
+	{
+		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::Z;
+	}
+	if (A)
+	{
+		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::W;
+	}
+
+	Emitter.Output(0, Emitter.EmitSwizzle(Value, Mask));
+}
+
 static MIR::FValue* EmitInlineHLSL(const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, MIR::FEmitter& Emitter, int32 InExternalCodeIdentifierIndex, TConstArrayView<MIR::FValue*> InArguments)
 {
 	checkf(
@@ -1121,7 +1146,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Emitter)
 
 	if (!bOverride_Period)
 	{
-		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, TimeFieldName, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, TimeFieldName, {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 	}
 	else if (Period == 0.0f)
 	{
@@ -1310,12 +1335,12 @@ static MIR::FValue* BuildViewProperty(MIR::FEmitter& Emitter, EMaterialExposedVi
 		// Fall back to compute the property's inverse from PropertyCode
 		return Emitter.EmitOperator(MIR::BO_Divide,
 			Emitter.EmitConstantFloatScalar(1.0f),
-			Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+			Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 	}
 	else
 	{
 		// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-		return Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), MIR::EValueFlags::SubstituteTagsInInlineHLSL);
+		return Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
 	}
 }
 
@@ -1340,7 +1365,7 @@ void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Emitter)
 
 void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Emitter)
 {
-	MIR::FValue* Output = Emitter.EmitInlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EGraphProperties::ReadsPixelNormal);
+	MIR::FValue* Output = Emitter.EmitInlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
 	Emitter.Output(0, Output);
 }
 

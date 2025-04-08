@@ -47,6 +47,56 @@ void FMaterialExternalCodeDeclaration::UpdateHash(FSHA1& Hasher) const
 
 
 /*
+ * UMaterialExternalCodeCollection
+ */
+
+void UMaterialExternalCodeCollection::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	TStringBuilder<2048> InvalidPropertiesList;
+
+	auto AppendInvalidProperty = [&InvalidPropertiesList](const TCHAR* PropertyDescription) -> void
+		{
+			if (InvalidPropertiesList.Len() > 0)
+			{
+				InvalidPropertiesList.Append(TEXT(", "));
+			}
+			InvalidPropertiesList.Append(PropertyDescription);
+		};
+
+	for (const FMaterialExternalCodeDeclaration& ExternalCode : ExternalCodeDeclarations)
+	{
+		InvalidPropertiesList.Reset();
+
+		// Validate basic properties
+		if (ExternalCode.Definition.IsEmpty())
+		{
+			AppendInvalidProperty(TEXT("Definition is empty"));
+		}
+
+		// Validate derivative configuration properties
+		if (ExternalCode.Derivative == EDerivativeStatus::Valid)
+		{
+			if (ExternalCode.DefinitionDDX.IsEmpty())
+			{
+				AppendInvalidProperty(TEXT("DefinitionDDX is empty"));
+			}
+			if (ExternalCode.DefinitionDDY.IsEmpty())
+			{
+				AppendInvalidProperty(TEXT("DefinitionDDY is empty"));
+			}
+		}
+
+		if (InvalidPropertiesList.Len() > 0)
+		{
+			UE_LOG(LogMaterial, Error, TEXT("External HLSL code declaration '%s' is invalid: %s"), *ExternalCode.Name.ToString(), *InvalidPropertiesList);
+		}
+	}
+}
+
+
+/*
  * MaterialExternalCodeRegistry
  */
 
