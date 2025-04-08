@@ -44,5 +44,12 @@
 			"Name": "EOSShared",
 			"Enabled":  true
 		}
+	],
+	"LocalizationTargets": [
+		{
+			"Name": "MetaHumanSDK",
+			"LoadingPolicy": "Editor",
+			"ConfigGenerationPolicy": "Auto"
+		}
 	]
 }

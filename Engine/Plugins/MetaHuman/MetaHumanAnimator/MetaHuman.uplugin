@@ -330,7 +330,7 @@
 		{
 			"Name": "MetaHuman",
 			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "User"
+			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

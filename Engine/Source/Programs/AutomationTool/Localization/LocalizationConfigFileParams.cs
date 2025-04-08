@@ -89,7 +89,9 @@ namespace EpicGames.Localization
 			gatherTextFromAssets.ExcludePathFilters.Add(Path.Combine(localizationTargetRootDirectory, "Content", "*Test", "*"));
 			
 			gatherTextFromAssets.PackageFileNameFilters= new List<string>() { "*.umap", "*.uasset" };
-			gatherTextFromAssets.WorldCollectionFilters = new List<string>() { "Audit_InCook" };
+			// @TODOLocalization: Decide whether or not to relax the errors when gathering assets as right now allowing this as a collection will cause
+			// Engine plugins that rely on default auto plugin localization to fail 
+			//gatherTextFromAssets.WorldCollectionFilters = new List<string>() { "Audit_InCook" };
 
 			gatherTextFromAssets.bShouldExcludeDerivedClasses = false;
 			gatherTextFromAssets.bShouldGatherFromEditorOnlyData = false;

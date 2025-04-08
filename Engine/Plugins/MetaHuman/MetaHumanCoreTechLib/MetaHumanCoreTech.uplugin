@@ -84,7 +84,7 @@
 		{
 			"Name": "MetaHumanCoreTech",
 			"LoadingPolicy": "Editor",
-			"ConfigGenerationPolicy": "User"
+			"ConfigGenerationPolicy": "Auto"
 		}
 	]
 }

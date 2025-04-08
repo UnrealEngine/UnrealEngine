@@ -139,5 +139,12 @@
 				"Editor"
 			]
 		}
+	],
+	"LocalizationTargets": [
+		{
+			"Name": "MetaHumanCharacter",
+			"LoadingPolicy": "Editor",
+			"ConfigGenerationPolicy": "Auto"
+		}
 	]
 }
