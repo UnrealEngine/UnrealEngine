@@ -51,7 +51,7 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 
 	const FMoverTickStartData& StartState = Params.StartState;
 
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = StartState.AuxState.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
 		UMoverBlackboard* Blackboard = Simulation->GetBlackboard_Mutable();
 		check(Blackboard);

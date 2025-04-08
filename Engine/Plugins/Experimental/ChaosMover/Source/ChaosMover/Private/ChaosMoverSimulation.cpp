@@ -29,6 +29,29 @@ UChaosMoverSimulation::UChaosMoverSimulation()
 	Blackboard = CreateDefaultSubobject<UMoverBlackboard>(TEXT("ChaosMoverSimulationBlackboard"));
 }
 
+const UMoverBlackboard* UChaosMoverSimulation::GetBlackboard() const
+{
+	return Blackboard;
+}
+
+UMoverBlackboard* UChaosMoverSimulation::GetBlackboard_Mutable()
+{
+	return Blackboard;
+}
+
+const FMoverDataCollection& UChaosMoverSimulation::GetLocalSimInput() const
+{
+	return LocalSimInput;
+}
+
+FMoverDataCollection& UChaosMoverSimulation::GetLocalSimInput_Mutable()
+{
+	// Only the Gameplay Thread is allowed to write to the local simulation input data collection
+	Chaos::EnsureIsInGameThreadContext();
+
+	return LocalSimInput;
+}
+
 const UBaseMovementMode* UChaosMoverSimulation::GetCurrentMovementMode() const
 {
 	return StateMachine.GetCurrentMode().Get();
@@ -262,40 +285,30 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 	// Copy the sync state locally and to the output data
 	OutputData.SyncState = TickEndData.SyncState;
 	OutputData.LastUsedInputCmd = InputData.InputCmd;
-
-	// Store the delta position and rotation locally
-	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = UChaosMoverSimulation::GetControlledParticle())
-	{
-		const FMoverDefaultSyncState* DefaultSyncState = OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-		check(DefaultSyncState);
-
-		FRotator DeltaRotation = DefaultSyncState->GetOrientation_WorldSpace() - FRotator(ParticleHandle->GetR());
-		FRotator Winding, Remainder;
-		DeltaRotation.GetWindingAndRemainder(Winding, Remainder);
-
-		TargetDeltaPosition = DefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
-		TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
-	}
-	else
-	{
-		TargetDeltaPosition = FVector::ZeroVector;
-		TargetDeltaFacing = 0.0f;
-	}
 }
 
 void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
+	FChaosMoverCharacterSimState& CharacterSimState = InternalSimData.FindOrAddMutableDataByType<FChaosMoverCharacterSimState>();
 	const FMoverDefaultSyncState* DefaultSyncState = OutputData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(DefaultSyncState);
 
-	// Set the particle velocity to hit the target sync state transform
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = UChaosMoverSimulation::GetControlledParticle())
 	{
+		// Store the delta position and rotation locally
+		FRotator DeltaRotation = DefaultSyncState->GetOrientation_WorldSpace() - FRotator(ParticleHandle->GetR());
+		FRotator Winding, Remainder;
+		DeltaRotation.GetWindingAndRemainder(Winding, Remainder);
+
+		CharacterSimState.TargetDeltaPosition = DefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
+		CharacterSimState.TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
+
+		// Set the particle velocity to hit the target sync state transform
 		ParticleHandle->SetV(DefaultSyncState->GetVelocity_WorldSpace());
 		const float DeltaTimeSeconds = TimeStep.StepMs * 0.001f;
 		if (DeltaTimeSeconds > UE_SMALL_NUMBER)
 		{
-			FVector AngularVelocity = (TargetDeltaFacing / DeltaTimeSeconds) * FVector::UpVector;
+			FVector AngularVelocity = (CharacterSimState.TargetDeltaFacing / DeltaTimeSeconds) * FVector::UpVector;
 
 			if (!CharacterMode.ShouldCharacterRemainUpright())
 			{
@@ -306,6 +319,11 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 			ParticleHandle->SetW(AngularVelocity);
 		}
+	}
+	else
+	{
+		CharacterSimState.TargetDeltaPosition = FVector::ZeroVector;
+		CharacterSimState.TargetDeltaFacing = 0.0f;
 	}
 }
 
@@ -379,10 +397,13 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 			WalkableSlopeCosine = 2.0f;
 		}
 
+		FChaosMoverCharacterSimState* CharacterSimState = InternalSimData.FindMutableDataByType<FChaosMoverCharacterSimState>();
+		check(CharacterSimState);
+
 		ConstraintHandle->SetData({
 			FloorResult.HitResult.ImpactNormal,
-			TargetDeltaPosition,
-			TargetDeltaFacing,
+			CharacterSimState->TargetDeltaPosition,
+			CharacterSimState->TargetDeltaFacing,
 			FloorResult.FloorDist,
 			WalkableSlopeCosine
 			});

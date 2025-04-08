@@ -32,16 +32,16 @@ public:
 	UChaosMoverSimulation();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	const UMoverBlackboard* GetBlackboard() const
-	{
-		return Blackboard;
-	}
+	const UMoverBlackboard* GetBlackboard() const;
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	UMoverBlackboard* GetBlackboard_Mutable()
-	{
-		return Blackboard;
-	}
+	UMoverBlackboard* GetBlackboard_Mutable();
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	const FMoverDataCollection& GetLocalSimInput() const;
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	FMoverDataCollection& GetLocalSimInput_Mutable();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const UBaseMovementMode* GetCurrentMovementMode() const;
@@ -102,8 +102,8 @@ protected:
 	void DisableCharacterConstraint();
 
 	FMoverSyncState CurrentSyncState;
-	FVector TargetDeltaPosition;
-	float TargetDeltaFacing;
+	FMoverDataCollection InternalSimData;
+	FMoverDataCollection LocalSimInput;
 
 	UE::ChaosMover::FMoverStateMachine StateMachine;
 

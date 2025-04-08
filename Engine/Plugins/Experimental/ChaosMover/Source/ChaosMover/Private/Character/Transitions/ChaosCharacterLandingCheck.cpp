@@ -29,7 +29,7 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 	const FMoverTickStartData& StartState = Params.StartState;
 
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = StartState.AuxState.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
 		const UMoverBlackboard* Blackboard = Simulation->GetBlackboard();
 		check(Blackboard);

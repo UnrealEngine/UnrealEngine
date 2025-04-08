@@ -331,7 +331,7 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	UMoverComponent& MoverComp = GetMoverComponent();
 
 	// Add default simulation input data
-	FChaosMoverSimulationDefaultInputs& SimInputs = InputData.LocalInputParams.AuxStateCollection.FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
+	FChaosMoverSimulationDefaultInputs& SimInputs = Simulation->GetLocalSimInput_Mutable().FindOrAddMutableDataByType<FChaosMoverSimulationDefaultInputs>();
 	SimInputs.Gravity = MoverComp.GetGravityAcceleration();
 	SimInputs.UpDir = MoverComp.GetUpDirection();
 	SimInputs.OwningActor = GetOwner();
@@ -407,7 +407,7 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInSeconds)
 	if (FChaosVisualDebuggerTrace::IsTracing())
 	{
 		const UE::ChaosMover::FSimulationOutputData& LatestOutput = SimOutputRecord.GetLatest();
-		FMoverCVDRuntimeTrace::TraceMoverData(&MoverComp, &InterpolatedOutput.LastUsedInputCmd, &InterpolatedOutput.SyncState);
+		FMoverCVDRuntimeTrace::TraceMoverData(&MoverComp, &InterpolatedOutput.LastUsedInputCmd, &InterpolatedOutput.SyncState, &Simulation->GetLocalSimInput());
 	}
 #endif
 
