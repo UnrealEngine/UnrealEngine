@@ -73,7 +73,36 @@ namespace UE
 					return nullptr;
 				}
 
-				const FString TextureFilename = FbxTexture ? UTF8_TO_TCHAR(FbxTexture->GetFileName()) : TEXT("");
+				const FString TextureFilename = [this, FbxTexture]
+				{
+					// try opening from absolute path
+					FString AbsolueTextureFilepath = UTF8_TO_TCHAR(FbxTexture->GetFileName());
+					FPaths::NormalizeFilename(AbsolueTextureFilepath);
+					if( FPaths::FileExists(AbsolueTextureFilepath) )
+					{
+						return AbsolueTextureFilepath;
+					}
+
+					FString FileBasePath = FPaths::GetPath(Parser.GetSourceFilename());
+					// try fbx file base path + relative path
+					FString RelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetRelativeFileName());
+					FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
+					if( FPaths::FileExists(RelativeToFBXTextureFilepath) )
+					{
+						return RelativeToFBXTextureFilepath;
+					}
+
+					// Some fbx files do not store the actual absolute filename as absolute and it is actually relative.  Try to get it relative to the FBX file we are importing
+					FString AbosluteAsRelativeToFBXTextureFilepath = FileBasePath / UTF8_TO_TCHAR(FbxTexture->GetFileName());
+					FPaths::NormalizeFilename(AbosluteAsRelativeToFBXTextureFilepath);
+					if( FPaths::FileExists(AbosluteAsRelativeToFBXTextureFilepath) )
+					{
+						return AbosluteAsRelativeToFBXTextureFilepath;
+					}
+
+					return FString();
+				}();
+
 				const FString NodeName = TEXT("Sampler_") + InputName;
 
 				// Return already created node if applicable.

@@ -107,6 +107,9 @@ namespace UE
 				double GetFrameRate() { return FrameRate; }
 
 				bool IsCreatorBlender() { return bCreatorIsBlender; }
+
+				const FString& GetSourceFilename() const { return SourceFilename; }
+
 				/**
 				 * Critical section to avoid getting multiple payload in same time.
 				 * The FBX evaluator use a cache mechanism for evaluating global transform that is not thread safe.
