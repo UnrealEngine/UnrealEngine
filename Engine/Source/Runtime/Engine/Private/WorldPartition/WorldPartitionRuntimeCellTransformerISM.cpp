@@ -20,8 +20,6 @@
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
 
-static const FName NAME_AutoInstancedActor(TEXT("AutoInstancedActor"));
-
 UWorldPartitionRuntimeCellTransformerISM::UWorldPartitionRuntimeCellTransformerISM(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -111,7 +109,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 
 	if (NumInstancedComponents)
 	{
-		AActor* PackedActor = NewObject<AWorldPartitionAutoInstancedActor>(InLevel, NAME_AutoInstancedActor);
+		AActor* PackedActor = NewObject<AWorldPartitionAutoInstancedActor>(InLevel);
 
 		for (auto& [ISMComponentDescriptor, ActorComponentBatcherDescriptor] : ISMComponentBatchers)
 		{
