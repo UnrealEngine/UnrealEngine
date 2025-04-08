@@ -80,6 +80,6 @@ void FEditorSysConfigFeatureUSNJournal::StartSystemCheck()
 
 void FEditorSysConfigFeatureUSNJournal::ApplySysConfigChanges(TArray<FString>& OutElevatedCommands)
 {
-	OutElevatedCommands.Add(FString::Printf(TEXT("fsutil usn createjournal %s -m=%d"), *VolumeName, RecommendedJournalSizeBytes));
+	OutElevatedCommands.Add(FString::Printf(TEXT("fsutil usn createjournal %s m=%" UINT64_FMT ""), *VolumeName, RecommendedJournalSizeBytes));
 }
 #endif // PLATFORM_WINDOWS
