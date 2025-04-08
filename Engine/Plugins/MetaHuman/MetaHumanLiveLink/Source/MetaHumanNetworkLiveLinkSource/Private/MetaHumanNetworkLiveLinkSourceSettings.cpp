@@ -4,7 +4,9 @@
 
 #include "MetaHumanNetworkLiveLinkSource.h"
 
-#include "IPAddress.h"
+#include "Internationalization/Regex.h"
+
+const FRegexPattern UMetaHumanNetworkLiveLinkSourceSettings::IPAddressRegexPattern = FRegexPattern(TEXT("^((25[0-5]|(2[0-4]|1\\d|[1-9]|)\\d)\\.?\\b){4}$"));
 
 void UMetaHumanNetworkLiveLinkSourceSettings::Init(FMetaHumanNetworkLiveLinkSource* InSource, const FString& InConnectionString)
 {
@@ -15,12 +17,12 @@ void UMetaHumanNetworkLiveLinkSourceSettings::Init(FMetaHumanNetworkLiveLinkSour
 		return;
 	}
 	
-	FString ParsedHost, PortString;
-	const bool bSplitSuccess = InConnectionString.Split(TEXT(":"), &ParsedHost, &PortString);
+	FString ParsedAddress, PortString;
+	const bool bSplitSuccess = InConnectionString.Split(TEXT(":"), &ParsedAddress, &PortString);
 
 	if (!bSplitSuccess)
 	{
-		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Failed to extract host and port from connection string: '%s'"), *InConnectionString)
+		UE_LOG(LogMetaHumanNetworkLiveLinkSource, Error, TEXT("Failed to extract address and port from connection string: '%s'"), *InConnectionString)
 		return;
 	}
 
@@ -31,13 +33,13 @@ void UMetaHumanNetworkLiveLinkSourceSettings::Init(FMetaHumanNetworkLiveLinkSour
 		return;
 	}
 
-	Host = ParsedHost;
+	Address = ParsedAddress;
 	Port = FCString::Atoi(*PortString);
 }
 
-void UMetaHumanNetworkLiveLinkSourceSettings::SetHost(const FString& InHost)
+void UMetaHumanNetworkLiveLinkSourceSettings::SetAddress(const FString& InAddress)
 {
-	Host = InHost;
+	Address = InAddress;
 }
 
 void UMetaHumanNetworkLiveLinkSourceSettings::SetPort(const uint16 InPort)
@@ -49,7 +51,7 @@ bool UMetaHumanNetworkLiveLinkSourceSettings::RequestConnect()
 {
 	check(Source);
 
-	if (!IsValid())
+	if (!IsAddressValid())
 	{
 		return false;
 	}
@@ -61,20 +63,15 @@ bool UMetaHumanNetworkLiveLinkSourceSettings::RequestConnect()
 	return true;
 }
 
-bool UMetaHumanNetworkLiveLinkSourceSettings::IsValid() const
+bool UMetaHumanNetworkLiveLinkSourceSettings::IsAddressValid() const
 {
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
-	check(SocketSubsystem);
-
-	TSharedRef<FInternetAddr> TestAddress = SocketSubsystem->CreateInternetAddr();
-	bool bIsValidAddress = false;
-	TestAddress->SetIp(*Host, bIsValidAddress);
-	return bIsValidAddress;
+	FRegexMatcher RegexMatcher(IPAddressRegexPattern, Address);
+	return RegexMatcher.FindNext();
 }
 
-const FString& UMetaHumanNetworkLiveLinkSourceSettings::GetHost() const
+const FString& UMetaHumanNetworkLiveLinkSourceSettings::GetAddress() const
 {
-	return Host;
+	return Address;
 }
 
 const uint16 UMetaHumanNetworkLiveLinkSourceSettings::GetPort() const
@@ -84,5 +81,5 @@ const uint16 UMetaHumanNetworkLiveLinkSourceSettings::GetPort() const
 
 void UMetaHumanNetworkLiveLinkSourceSettings::UpdateConnectionString()
 {
-	ConnectionString = FString::Format(TEXT("{0}:{1}"),{ Host, Port }); 
+	ConnectionString = FString::Format(TEXT("{0}:{1}"),{ Address, Port }); 
 }

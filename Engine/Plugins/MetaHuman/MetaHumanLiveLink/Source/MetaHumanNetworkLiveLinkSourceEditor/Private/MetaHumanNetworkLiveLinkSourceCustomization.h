@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "IDetailCustomization.h"
-#include "SMetaHumanNetworkLiveLinkSourceAddressPanel.h"
+
+class UMetaHumanNetworkLiveLinkSourceSettings;
 
 class FMetaHumanNetworkLiveLinkSourceCustomization : public IDetailCustomization
 {
@@ -16,7 +19,14 @@ public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 private:
-			
-	TSharedPtr<SMetaHumanNetworkLiveLinkSourceAddressPanel> AddressPanel;
+
+	bool bIsConnectEnabled = false;
+
+	FTextBlockStyle ButtonTextStyle;
+	
+	TSharedPtr<SEditableTextBox> AddressTextBox;
+	TSharedPtr<SNumericEntryBox<uint16>> PortEntryBox;
+	
+	bool Validate(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings);
 
 };

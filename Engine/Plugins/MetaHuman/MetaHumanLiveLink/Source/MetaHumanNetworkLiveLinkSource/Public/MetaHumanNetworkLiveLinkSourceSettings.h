@@ -7,6 +7,7 @@
 #include "MetaHumanNetworkLiveLinkSourceSettings.generated.h"
 
 class FMetaHumanNetworkLiveLinkSource;
+class FRegexPattern;
 
 UCLASS()
 class METAHUMANNETWORKLIVELINKSOURCE_API UMetaHumanNetworkLiveLinkSourceSettings : public ULiveLinkSourceSettings
@@ -15,11 +16,11 @@ public:
 
 	GENERATED_BODY()
 
-	/** Initialize the source settings with the owning source and a connection string in the format 'HOST:PORT' **/
+	/** Initialize the source settings with the owning source and a connection string in the format 'ADDRESS:PORT' **/
 	void Init(FMetaHumanNetworkLiveLinkSource* InSource, const FString& InConnectionString);
 
-	/** Update the stored host value **/
-	void SetHost(const FString& InHost);
+	/** Update the stored address value **/
+	void SetAddress(const FString& InAddress);
 
 	/** Update the stored port value **/
 	void SetPort(const uint16 InPort);
@@ -27,19 +28,21 @@ public:
 	/** Request the owning live link source to connect to the server **/
 	bool RequestConnect();
 
-	/** Check whether the stored server information is valid **/
-	bool IsValid() const;
+	/** Check whether the stored address is valid **/
+	bool IsAddressValid() const;
 
-	/** Get the stored host value **/
-	const FString& GetHost() const;
+	/** Get the stored address value **/
+	const FString& GetAddress() const;
 
 	/** Get the stored port value **/
 	const uint16 GetPort() const;
 
 private:
 
+	static const FRegexPattern IPAddressRegexPattern;
+
 	FMetaHumanNetworkLiveLinkSource* Source = nullptr;
-	FString Host;
+	FString Address;
 	uint16 Port = 14785;
 
 	void UpdateConnectionString();

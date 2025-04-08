@@ -91,9 +91,9 @@ void FMetaHumanNetworkLiveLinkSource::InitializeSettings(ULiveLinkSourceSettings
 
 	InitUdpReceiver();
 	
-	// Only connect to the server if the settings are already valid.
+	// Only connect to the server if the address is valid.
 	// This should only be the case if we have loaded a preset and populated the settings with a valid connection string.
-	if (!NetworkLiveLinkSourceSettings->IsValid())
+	if (!NetworkLiveLinkSourceSettings->IsAddressValid())
 	{
 		return;
 	}
@@ -112,7 +112,7 @@ void FMetaHumanNetworkLiveLinkSource::Connect(const UMetaHumanNetworkLiveLinkSou
 	}
 	RemoteSubjects.Reset();
 	
-	const FString& Host = InSettings->GetHost();
+	const FString& Host = InSettings->GetAddress();
 	const uint16 Port = InSettings->GetPort();
 	
 	UE_LOG(LogMetaHumanNetworkLiveLinkSource, Display, TEXT("Connecting to Host %s Port: %d"), *Host, Port)

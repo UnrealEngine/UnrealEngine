@@ -103,11 +103,11 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
 			[
 				SNew(SButton)
 				.Text(LOCTEXT("Connect", "Connect"))
 				.TextStyle(&ButtonTextStyle)
+				.HAlign(HAlign_Center)
 				.IsEnabled_Lambda([this]()
 				{
 					return MediaSource->CanCreate();

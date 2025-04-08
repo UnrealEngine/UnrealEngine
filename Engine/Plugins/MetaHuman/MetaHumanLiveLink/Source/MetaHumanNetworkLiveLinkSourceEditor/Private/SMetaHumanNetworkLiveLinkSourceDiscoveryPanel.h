@@ -5,6 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Misc/App.h"
 #include "MetaHumanNetworkDiscovery.h"
+#include "Brushes/SlateColorBrush.h"
 
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -16,12 +17,13 @@ class STableViewBase;
 
 using FDiscoveryResultPtr = TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer, ESPMode::ThreadSafe>;
 
-DECLARE_DELEGATE_TwoParams(FOnMetaHumanNetworkServerSelected, FString IpAddress, uint16 Port);
+DECLARE_DELEGATE_TwoParams(FOnMetaHumanNetworkServerSelected, FString Address, uint16 Port);
 
 class SMetaHumanNetworkLiveLinkSourceDiscoveryPanel : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SMetaHumanNetworkLiveLinkSourceDiscoveryPanel) {}
-		SLATE_EVENT(FOnMetaHumanNetworkServerSelected, OnServerSelected)
+		SLATE_EVENT(FOnMetaHumanNetworkServerSelected, OnServerSingleClicked)
+		SLATE_EVENT(FOnMetaHumanNetworkServerSelected, OnServerDoubleClicked)
 	SLATE_END_ARGS()
 
 	SMetaHumanNetworkLiveLinkSourceDiscoveryPanel();
@@ -40,14 +42,19 @@ private:
 	bool bShouldRefreshUI = true;
 	bool bDelayedRefreshUIAfterDiscovery = false;
 
+	FSlateColorBrush DiscoveryListBorderBrush;
+	
 	/** The widgets displayed in the list. */
 	TSharedPtr<SListView<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>>> ListView;
 
 	/** The servers displayed by the list. */
 	TArray<TSharedPtr<FMetaHumanNetworkDiscovery::FDiscoveredServer>> Servers;
 
-	/** The last server that was selected. */
-	FOnMetaHumanNetworkServerSelected OnServerSelected;
+	/** A server in the list was single-clicked. */
+	FOnMetaHumanNetworkServerSelected OnServerSingleClicked;
 
+	/** A server in the list was double-clicked. */
+	FOnMetaHumanNetworkServerSelected OnServerDoubleClicked;
+	
 	TSharedPtr<FMetaHumanNetworkDiscovery> Discovery;
 };

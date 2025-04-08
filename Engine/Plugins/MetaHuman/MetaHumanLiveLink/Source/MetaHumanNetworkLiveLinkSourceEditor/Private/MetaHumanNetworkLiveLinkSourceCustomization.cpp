@@ -3,12 +3,12 @@
 #include "MetaHumanNetworkLiveLinkSourceCustomization.h"
 
 #include "SMetaHumanNetworkLiveLinkSourceDiscoveryPanel.h"
-#include "SMetaHumanNetworkLiveLinkSourceAddressPanel.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "MetaHumanNetworkLiveLinkSourceSettings.h"
+#include "Widgets/Input/SButton.h"
 
 #include "Widgets/Text/STextBlock.h"
 
@@ -27,31 +27,121 @@ void FMetaHumanNetworkLiveLinkSourceCustomization::CustomizeDetails(IDetailLayou
 	               .WholeRowContent()
 	[
 		SNew(SMetaHumanNetworkLiveLinkSourceDiscoveryPanel)
-		.OnServerSelected_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
+		.OnServerSingleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
 		{
-			Settings->SetHost(InServerHost);
+			Settings->SetAddress(InServerHost);
 			Settings->SetPort(InServerPort);
-			AddressPanel->Validate(*Settings);
+			Validate(Settings);
+		})
+		.OnServerDoubleClicked_Lambda([this, Settings](const FString& InServerHost, const uint16 InServerPort)
+		{
+			Settings->SetAddress(InServerHost);
+			Settings->SetPort(InServerPort);
+			if (Validate(Settings))
+			{
+				Settings->RequestConnect();
+			}
 		})
 	];
 
-	AddressPanel = SNew(SMetaHumanNetworkLiveLinkSourceAddressPanel)
-		.Settings(Settings)
-		.OnConnect_Lambda([Settings]
+	AddressTextBox = SNew(SEditableTextBox)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		
+		.Text_Lambda([Settings]
+		{
+			return FText::FromString(Settings->GetAddress());
+		})
+		.OnTextChanged_Lambda([this, Settings](const FText& InAddress)
+		{
+			Settings->SetAddress(InAddress.ToString());
+			Validate(Settings);
+		});
+
+	const FText AddressLabel = LOCTEXT("Address", "Address");
+	CategoryBuilder.AddCustomRow(AddressLabel)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ToolTipText(LOCTEXT("AddressTooltip", "The network address of the server."))
+		.Text(AddressLabel)
+	]
+	.ValueContent()
+	[
+		AddressTextBox.ToSharedRef()
+	];
+
+	PortEntryBox = SNew(SNumericEntryBox<uint16>)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.Value_Lambda([Settings]
+		{
+			return Settings->GetPort();
+		})
+		.OnValueChanged_Lambda([this, Settings](const uint16 InPort)
+		{
+			Settings->SetPort(InPort);
+			Validate(Settings);
+		});
+
+	const FText PortLabel = LOCTEXT("Port", "Port");
+	CategoryBuilder.AddCustomRow(PortLabel)
+	.NameContent()
+	[
+		SNew(STextBlock)
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.ToolTipText(LOCTEXT("PortTooltip", "The control port of the server."))
+		.Text(PortLabel)
+	]
+	.ValueContent()
+	[
+		PortEntryBox.ToSharedRef()
+	];
+	
+	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
+	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
+
+	CategoryBuilder.AddCustomRow(LOCTEXT("Connect", "Connect"))
+	.ValueContent()
+	[
+		SNew(SButton)
+		.Text(LOCTEXT("Connect", "Connect"))
+		.TextStyle(&ButtonTextStyle)
+		.HAlign(HAlign_Center)
+		.IsEnabled_Lambda([this]
+		{
+			return bIsConnectEnabled;
+		})
+		.OnClicked_Lambda([Settings]()
 		{
 			Settings->RequestConnect();
-		});
-	
-	CategoryBuilder.AddCustomRow(LOCTEXT("Address", "Address"))
-	               .WholeRowContent()
-	[
-		AddressPanel.ToSharedRef()
+			return FReply::Handled();
+		})
 	];
 }
 
 TSharedRef<IDetailCustomization> FMetaHumanNetworkLiveLinkSourceCustomization::MakeInstance()
 {
 	return MakeShared<FMetaHumanNetworkLiveLinkSourceCustomization>();
+}
+
+bool FMetaHumanNetworkLiveLinkSourceCustomization::Validate(const UMetaHumanNetworkLiveLinkSourceSettings* InSettings)
+{
+	if (ensure(IsValid(InSettings)))
+	{
+		const bool bIsAddressValid = InSettings->IsAddressValid();
+		if (!bIsAddressValid)
+		{
+			AddressTextBox->SetError(LOCTEXT("InvalidAddress", "Invalid address"));
+		}
+		else
+		{
+			AddressTextBox->SetError(TEXT(""));
+		}
+		bIsConnectEnabled = bIsAddressValid;
+		return bIsAddressValid;
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
