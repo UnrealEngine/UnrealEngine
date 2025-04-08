@@ -13,6 +13,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Object.h"
+#include "UObject/ObjectKey.h"
 #include "Misc/NetworkGuid.h"
 #include "UObject/CoreNet.h"
 #include "Channel.h"
@@ -1328,6 +1329,9 @@ private:
 	/** Cached list of analytic attributes that can be appended via FNetAnalyticsAggregator::AppendGameInstanceAttributes */
 	TMap<FString, FString> CachedNetAnalyticsAttributes;
 
+	/** Maps an object to the respective FReplicationChangelistMgr */
+	TMap<FObjectKey, TSharedPtr<FReplicationChangelistMgr>>	ReplicationChangeListMap;
+
 public:
 
 	const TSet<FNetworkGUID>& GetDestroyedStartupOrDormantActors(const FName& LevelName)
@@ -1353,29 +1357,6 @@ public:
 
 	/** Maps FRepLayout to the respective UClass */
 	TMap<TWeakObjectPtr<UObject>, TSharedPtr<FRepLayout>, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<UObject>, TSharedPtr<FRepLayout> > >	RepLayoutMap;
-
-	class FReplicationChangelistMgrWrapper
-	{
-	public:
-		FReplicationChangelistMgrWrapper(UObject* Obj, const TSharedPtr<FReplicationChangelistMgr>& InReplicationChangelistMgr) : ReplicationChangelistMgr(InReplicationChangelistMgr), WeakObjectPtr(Obj) {}
-
-		const FReplicationChangelistMgr* operator->() const { return ReplicationChangelistMgr.Get(); }
-		FReplicationChangelistMgr* operator->() { return ReplicationChangelistMgr.Get(); }
-
-		bool IsValid() const { return ReplicationChangelistMgr.IsValid(); }
-		bool IsObjectValid() const { return WeakObjectPtr.IsValid(); }
-
-		TWeakObjectPtr<UObject> GetWeakObjectPtr() const { return WeakObjectPtr; }
-
-		TSharedPtr<FReplicationChangelistMgr> ReplicationChangelistMgr;
-
-		void CountBytes(FArchive& Ar) const;
-
-	private:
-		TWeakObjectPtr<UObject> WeakObjectPtr;
-	};
-	/** Maps an object to the respective FReplicationChangelistMgr */
-	TMap< UObject*, FReplicationChangelistMgrWrapper >	ReplicationChangeListMap;
 
 	/** Creates if necessary, and returns a FRepLayout that maps to the passed in UClass */
 	TSharedPtr< FRepLayout >	GetObjectClassRepLayout( UClass * InClass );

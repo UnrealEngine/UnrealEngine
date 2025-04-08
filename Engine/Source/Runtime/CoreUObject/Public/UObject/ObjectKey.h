@@ -171,6 +171,21 @@ public:
 		return WeakPtr.GetEvenIfUnreachable();
 	}
 
+	/**
+	 * Create an FWeakObjectPtr that points to the same object as this key.
+	 * @return The new FWeakObjectPtr.
+	 */
+	FWeakObjectPtr GetWeakObjectPtr() const
+	{
+		FWeakObjectPtr WeakPtr;
+		WeakPtr.ObjectIndex = ObjectIndex;
+		WeakPtr.ObjectSerialNumber = ObjectSerialNumber;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WeakPtr.ObjectRemoteId = RemoteId;
+#endif
+		return WeakPtr;
+	}
+
 	/** Hash function */
 	[[nodiscard]] friend uint32 GetTypeHash(const FObjectKey& Key)
 	{

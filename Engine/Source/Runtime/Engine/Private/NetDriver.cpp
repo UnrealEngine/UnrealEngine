@@ -1330,7 +1330,7 @@ void UNetDriver::CleanupStaleDormantReplicators()
 
 		for (auto It = ReplicationChangeListMap.CreateIterator(); It; ++It)
 		{
-			if (!It.Value().IsObjectValid())
+			if (!It.Key().GetWeakObjectPtr().IsValid())
 			{
 				It.RemoveCurrent();
 			}
@@ -3235,15 +3235,6 @@ void UNetDriver::SetAnalyticsProvider(TSharedPtr<IAnalyticsProvider> InProvider)
 	}
 }
 
-void UNetDriver::FReplicationChangelistMgrWrapper::CountBytes(FArchive& Ar) const
-{
-	if (FReplicationChangelistMgr const * const ChangelistMgr = ReplicationChangelistMgr.Get())
-	{
-		Ar.CountBytes(sizeof(FReplicationChangelistMgr), sizeof(FReplicationChangelistMgr));
-		ChangelistMgr->CountBytes(Ar);
-	}
-}
-
 void UNetDriver::Serialize( FArchive& Ar )
 {
 	GRANULAR_NETWORK_MEMORY_TRACKING_INIT(Ar, "UNetDriver::Serialize");
@@ -3327,7 +3318,11 @@ void UNetDriver::Serialize( FArchive& Ar )
 
 			for (const auto& ReplicationChangeListPair : ReplicationChangeListMap)
 			{
-				ReplicationChangeListPair.Value.CountBytes(Ar);
+				if (FReplicationChangelistMgr const* const ChangelistMgr = ReplicationChangeListPair.Value.Get())
+				{
+					Ar.CountBytes(sizeof(FReplicationChangelistMgr), sizeof(FReplicationChangelistMgr));
+					ChangelistMgr->CountBytes(Ar);
+				}
 			}
 		);
 
@@ -4634,7 +4629,7 @@ void UNetDriver::PostGarbageCollect()
 
 	for (auto It = ReplicationChangeListMap.CreateIterator(); It; ++It)
 	{
-		if (!It.Value().IsObjectValid())
+		if (!It.Key().GetWeakObjectPtr().IsValid())
 		{
 			It.RemoveCurrent();
 		}
@@ -7582,27 +7577,19 @@ TSharedPtr<FRepLayout> UNetDriver::GetStructRepLayout( UStruct * Struct )
 	return *RepLayoutPtr;
 }
 
-TSharedPtr< FReplicationChangelistMgr > UNetDriver::GetReplicationChangeListMgr( UObject* Object )
+TSharedPtr<FReplicationChangelistMgr> UNetDriver::GetReplicationChangeListMgr(UObject* Object)
 {
 	check(IsServer() || MaySendProperties());
 
-	FReplicationChangelistMgrWrapper* ReplicationChangeListMgrPtr = ReplicationChangeListMap.Find(Object);
-
-	// Object can be a new object with a pointer that matches an old, no longer valid, object
-	if (ReplicationChangeListMgrPtr != nullptr && !ReplicationChangeListMgrPtr->IsObjectValid())
-	{
-		ReplicationChangeListMap.Remove(Object);
-		ReplicationChangeListMgrPtr = nullptr;
-	}
+	TSharedPtr<FReplicationChangelistMgr>* ReplicationChangeListMgrPtr = ReplicationChangeListMap.Find(Object);
 
 	if (!ReplicationChangeListMgrPtr)
 	{
 		const TSharedPtr<const FRepLayout> RepLayout = GetObjectClassRepLayout(Object->GetClass());
-		FReplicationChangelistMgrWrapper Wrapper(Object, RepLayout->CreateReplicationChangelistMgr(Object, GetCreateReplicationChangelistMgrFlags()));
-		ReplicationChangeListMgrPtr = &ReplicationChangeListMap.Add(Object, Wrapper);
+		ReplicationChangeListMgrPtr = &ReplicationChangeListMap.Add(Object, RepLayout->CreateReplicationChangelistMgr(Object, GetCreateReplicationChangelistMgrFlags()));
 	}
 
-	return ReplicationChangeListMgrPtr->ReplicationChangelistMgr;
+	return *ReplicationChangeListMgrPtr;
 }
 
 void UNetDriver::RemoveDestroyedGuidsByLevel(const ULevel* Level, const TArray<FNetworkGUID>& RemovedGUIDs)
