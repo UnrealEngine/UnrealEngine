@@ -93,7 +93,12 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGComputeGraphElement::ExecuteInternal);
 	check(InContext);
-	check(InContext->ExecutionSource.IsValid());
+
+	if (!InContext->ExecutionSource.IsValid())
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGComputeGraphElement: Execution source lost, element execution halted."));
+		return true;
+	}
 
 	FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext);
 

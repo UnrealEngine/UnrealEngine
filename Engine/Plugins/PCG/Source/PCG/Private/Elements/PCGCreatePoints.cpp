@@ -67,8 +67,12 @@ FPCGElementPtr UPCGCreatePointsSettings::CreateElement() const
 bool FPCGCreatePointsElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGCreatePointsElement::Execute);
-	
-	check(Context && Context->ExecutionSource.Get());
+	check(Context);
+
+	if (!Context->ExecutionSource.IsValid())
+	{
+		return true;
+	}
 
 	const UPCGCreatePointsSettings* Settings = Context->GetInputSettings<UPCGCreatePointsSettings>();
 	check(Settings);
