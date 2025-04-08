@@ -110,9 +110,9 @@ private:
 
 namespace ElectraSubtitleDecoderTTMLOptions
 {
+	static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
 	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
 	static const FName SourceID(TEXT("source_id"));
-	static const FName PTO(TEXT("PTO"));
 	static const FName Width(TEXT("width"));
 	static const FName Height(TEXT("height"));
 	static const FName OffsetX(TEXT("offset_x"));
@@ -189,7 +189,7 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 			NewTimelineHandler.Handler = SubtitleHandler;
 			NewTimelineHandler.AbsoluteTimeRange.Start = InAbsoluteTimestamp;
 			NewTimelineHandler.AbsoluteTimeRange.End = InAbsoluteTimestamp + InDuration;
-			NewTimelineHandler.MediaLocalPTO = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::PTO).SafeGetTimeValue(Electra::FTimeValue::GetZero());
+			NewTimelineHandler.MediaLocalPTO = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::PresentationTimeOffset).SafeGetTimeValue(Electra::FTimeValue::GetZero());
 			TimelineHandlers.Emplace(MoveTemp(NewTimelineHandler));
 		}
 	}
@@ -226,7 +226,7 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 				NewTimelineHandler.Handler = SubtitleHandler;
 				NewTimelineHandler.AbsoluteTimeRange.Start = InAbsoluteTimestamp;
 				NewTimelineHandler.AbsoluteTimeRange.End = InAbsoluteTimestamp + InDuration;
-				NewTimelineHandler.MediaLocalPTO = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::PTO).SafeGetTimeValue(Electra::FTimeValue::GetZero());
+				NewTimelineHandler.MediaLocalPTO = InAdditionalInfo.GetValue(ElectraSubtitleDecoderTTMLOptions::PresentationTimeOffset).SafeGetTimeValue(Electra::FTimeValue::GetZero());
 				TimelineHandlers.Emplace(MoveTemp(NewTimelineHandler));
 				TimelineHandlers.StableSort([](const FTimelineHandlers& e1, const FTimelineHandlers& e2)
 				{

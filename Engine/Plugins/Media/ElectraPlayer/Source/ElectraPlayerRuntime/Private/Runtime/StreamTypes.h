@@ -716,6 +716,7 @@ namespace Electra
 		static const FName SampleSize(TEXT("SampleSize"));
 		static const FName ConstBytesPerAudioPacket(TEXT("ConstBytesPerAudioPacket"));
 		static const FName ConstLPCMFramesPerAudioPacket(TEXT("ConstLPCMFramesPerAudioPacket"));
+		static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
 	}
 
 

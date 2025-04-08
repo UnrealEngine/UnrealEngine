@@ -1795,6 +1795,9 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 								LogMessage(IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Track timescale %u differs from timescale of %u in MPD or segment index. This may cause playback problems!"), TrackTimescale, InRequest->Segment.Timescale));
 							}
 						}
+						// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
+						// The only use we have for it so far is to remap subtitle timestamps to split periods.
+						CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(FTimeValue(CurrentlyActiveTrackData->PTO, TrackTimescale)));
 
 						// Producer reference time (DASH only)
 						if (InRequest->Segment.MeasureLatencyViaReferenceTimeInfoID >= 0 && InRequest->Segment.ProducerReferenceTimeInfos.Num())
@@ -3488,6 +3491,10 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 			LatestPTS.SetToPositiveInfinity();
 		}
 		LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
+		// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
+		// The only use we have for it so far is to remap subtitle timestamps to split periods.
+		CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(PTO));
 
 		// Create an access unit
 		FAccessUnit *AccessUnit = FAccessUnit::Create(Parameters.MemoryProvider);

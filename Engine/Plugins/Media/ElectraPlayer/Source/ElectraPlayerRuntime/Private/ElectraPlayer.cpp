@@ -2212,10 +2212,7 @@ void FElectraPlayer::HandlePlayerEventTracksChanged()
 	bAudioTrackIndexDirty = true;
 	bSubtitleTrackIndexDirty = true;
 
-	/*
-	Note: Do not send TracksChanged here since this would trigger a re-selecting of the default tracks.
-		DeferredEvents.Enqueue(IElectraPlayerAdapterDelegate::EPlayerEvent::TracksChanged);
-	*/
+	DeferredEvents.Enqueue(IElectraPlayerAdapterDelegate::EPlayerEvent::TracksChanged);
 }
 
 

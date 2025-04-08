@@ -10,6 +10,7 @@ namespace Electra
 
 namespace SubtitleOptionKeys
 {
+	static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
 	static const FName SendEmptySubtitleDuringGaps(TEXT("sendEmptySubtitleDuringGaps"));
 	static const FName SourceID(TEXT("source_id"));
 	static const FName Width(TEXT("width"));
@@ -431,6 +432,10 @@ void FSubtitleDecoder::AUdataPushAU(FAccessUnit* AccessUnit)
 			if (AccessUnit->BufferSourceInfo.IsValid())
 			{
 				Addtl.Set(SubtitleOptionKeys::SourceID, FVariantValue(AccessUnit->BufferSourceInfo->PeriodAdaptationSetID));
+			}
+			if (AccessUnit->AUCodecData.IsValid() && AccessUnit->AUCodecData->ParsedInfo.GetExtras().HaveKey(StreamCodecInformationOptions::PresentationTimeOffset))
+			{
+				Addtl.Set(SubtitleOptionKeys::PresentationTimeOffset, AccessUnit->AUCodecData->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::PresentationTimeOffset));
 			}
 			PluginDecoder->AddStreamedSubtitleData(TArray<uint8>((const uint8*)AccessUnit->AUData, (int32)AccessUnit->AUSize), AccessUnit->PTS, AccessUnit->Duration, Addtl);
 		}
