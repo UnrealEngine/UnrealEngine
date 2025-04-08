@@ -8,6 +8,7 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Engine/World.h"
+#include "Types/SlateVector2.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
@@ -184,7 +185,7 @@ public:
 	bool bIsExpanded;
 
 	UPROPERTY()
-	FVector2D NodeSize;
+	FDeprecateSlateVector2D NodeSize;
 
 	UPROPERTY()
 	int32 GroupId;

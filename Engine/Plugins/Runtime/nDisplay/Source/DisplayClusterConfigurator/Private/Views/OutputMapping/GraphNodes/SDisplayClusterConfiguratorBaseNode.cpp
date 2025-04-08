@@ -445,7 +445,7 @@ void SDisplayClusterConfiguratorBaseNode::SetNodeSize(const FVector2D InLocalSiz
 		AlignmentOffset.Y = FMath::Max(AlignmentOffset.Y, -BestSize.Y);
 	}
 
-	GraphNode->ResizeNode(BestSize + AlignmentOffset);
+	GraphNode->ResizeNode(UE::Slate::FDeprecateVector2DParameter(BestSize + AlignmentOffset));
 
 	// If the parent node is being auto-positioned, add it to the undo stack here because we need to store its old position with the this node's old position
 	// so that if the move operation is undone, this node can appropriately reset the backing config object's position without requiring a full auto-positioning pass.

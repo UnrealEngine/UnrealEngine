@@ -3,6 +3,7 @@
 #pragma once
 
 #include "OptimusNode.h"
+#include "Types/SlateVector2.h"
 
 #include "OptimusNode_Comment.generated.h"
 
@@ -25,8 +26,8 @@ public:
 
 	FName GetNodeCategory() const override {return NAME_None;}
 
-	bool SetSize(const FVector2D& InSize);
-	const FVector2D& GetSize() {return Size;}
+	bool SetSize(const UE::Slate::FDeprecateVector2DParameter& InSize);
+	const UE::Slate::FDeprecateVector2DResult& GetSize() {return Size;}
 	void SetComment(const FString& InNewComment);
 	const FString& GetComment() {return Comment;}
 	
@@ -55,10 +56,10 @@ public:
 private:
 	friend class UOptimusNodeGraph;
 	friend struct FOptimusCommentNodeAction_ResizeNode;
-	bool SetSizeDirect(const FVector2D& InNewSize);	
+	bool SetSizeDirect(const FVector2f& InNewSize);	
 
 	UPROPERTY(NonTransactional)
-	FVector2D Size = FVector2D(400, 100);	
+	FDeprecateSlateVector2D Size = FVector2f(400, 100);
 	
 	FOnOptimusCommentNodePropertyChanged OnPropertyChangedDelegate;
 };

@@ -43,7 +43,7 @@ public:
 	//~ Begin UEdGraphNode Interface
 	METASOUNDEDITOR_API virtual bool CanUserDeleteNode() const override;
 	METASOUNDEDITOR_API virtual void OnRenameNode(const FString& NewName) override;
-	METASOUNDEDITOR_API virtual void ResizeNode(const FVector2D& NewSize) override;
+	METASOUNDEDITOR_API virtual void ResizeNode(const FVector2f& NewSize) override;
 	//~ End UEdGraphNode Interface
 
 	/** Set the Bounds for the comment node */

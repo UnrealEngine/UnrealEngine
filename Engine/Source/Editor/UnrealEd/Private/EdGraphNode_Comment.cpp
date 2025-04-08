@@ -154,7 +154,7 @@ FLinearColor UEdGraphNode_Comment::GetNodeCommentColor() const
 		: FLinearColor::White;
 }
 
-void UEdGraphNode_Comment::ResizeNode(const FVector2D& NewSize)
+void UEdGraphNode_Comment::ResizeNode(const FVector2f& NewSize)
 {
 	if (bCanResizeNode) 
 	{

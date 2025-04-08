@@ -353,29 +353,29 @@ UEdGraph* UEdGraph::GetOuterGraph(UObject* Obj)
 	return nullptr;
 }
 
-FVector2D UEdGraph::GetGoodPlaceForNewNode()
+UE::Slate::FDeprecateVector2DResult UEdGraph::GetGoodPlaceForNewNode()
 {
-	FVector2D BottomLeft(0,0);
+	FVector2f BottomLeft(0.0f, 0.0f);
 
 	if(Nodes.Num() > 0)
 	{
 		UEdGraphNode* Node = Nodes[0];
 		if (Node)
 		{
-			BottomLeft = FVector2D(Node->NodePosX, Node->NodePosY);
+			BottomLeft = FVector2f(Node->NodePosX, Node->NodePosY);
 			for (int32 i = 1; i < Nodes.Num(); i++)
 			{
 				Node = Nodes[i];
 				if (Node)
 				{
-					BottomLeft.X = FMath::Min<float>(BottomLeft.X, Node->NodePosX);
-					BottomLeft.Y = FMath::Max<float>(BottomLeft.Y, Node->NodePosY);
+					BottomLeft.X = FMath::Min(BottomLeft.X, Node->NodePosX);
+					BottomLeft.Y = FMath::Max(BottomLeft.Y, Node->NodePosY);
 				}
 			}
 		}
 	}
 
-	return BottomLeft + FVector2D(0, 256);
+	return BottomLeft + FVector2f(0.0f, 256.0f);
 }
 
 #if WITH_EDITOR

@@ -75,7 +75,7 @@ TSharedPtr<class INameValidatorInterface> UDataprepGraphActionNode::MakeNameVali
 	return MakeShareable(new FDummyNameValidator(EValidatorResult::Ok));
 }
 
-void UDataprepGraphActionNode::ResizeNode(const FVector2D& NewSize)
+void UDataprepGraphActionNode::ResizeNode(const FVector2f& NewSize)
 {
 	if ( DataprepActionAsset )
 	{
@@ -157,7 +157,7 @@ FText UDataprepGraphActionGroupNode::GetNodeTitle(ENodeTitleType::Type TitleType
 	return FText::FromString( NodeTitle );
 }
 
-void UDataprepGraphActionGroupNode::ResizeNode(const FVector2D& NewSize)
+void UDataprepGraphActionGroupNode::ResizeNode(const FVector2f& NewSize)
 {
 	DataprepAssetPtr->Modify();
 

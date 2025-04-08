@@ -73,7 +73,7 @@ void UMetasoundEditorGraphCommentNode::PostEditChangeProperty(FPropertyChangedEv
 	}
 }
 
-void UMetasoundEditorGraphCommentNode::ResizeNode(const FVector2D& NewSize)
+void UMetasoundEditorGraphCommentNode::ResizeNode(const FVector2f& NewSize)
 {
 	using namespace Metasound::Engine;
 
@@ -82,7 +82,7 @@ void UMetasoundEditorGraphCommentNode::ResizeNode(const FVector2D& NewSize)
 	{
 		UMetasoundEditorGraph& Graph = *CastChecked<UMetasoundEditorGraph>(GetGraph());
 		UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Graph.GetMetasoundChecked());
-		Builder.FindOrAddGraphComment(CommentID).Size = FVector2D(NodeWidth, NodeHeight);
+		Builder.FindOrAddGraphComment(CommentID).Size = FVector2f(NodeWidth, NodeHeight);
 	}
 }
 

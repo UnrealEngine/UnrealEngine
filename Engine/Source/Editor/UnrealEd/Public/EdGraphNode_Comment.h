@@ -93,7 +93,7 @@ public:
 	UNREALED_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UNREALED_API virtual bool ShouldOverridePinNames() const override { return true; }
 	UNREALED_API virtual FText GetPinNameOverride(const UEdGraphPin& Pin) const override;
-	UNREALED_API virtual void ResizeNode(const FVector2D& NewSize) override;
+	UNREALED_API virtual void ResizeNode(const FVector2f& NewSize) override;
 	UNREALED_API virtual void PostPlacedNewNode() override;
 	UNREALED_API virtual void OnRenameNode(const FString& NewName) override;
 	UNREALED_API virtual TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;

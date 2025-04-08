@@ -65,12 +65,12 @@ FText UEdGraphNode_Documentation::GetPinNameOverride(const UEdGraphPin& Pin) con
 	return GetNodeTitle( ENodeTitleType::ListView );
 }
 
-void UEdGraphNode_Documentation::ResizeNode(const FVector2D& NewSize)
+void UEdGraphNode_Documentation::ResizeNode(const FVector2f& NewSize)
 {
 	if( bCanResizeNode ) 
 	{
-		NodeHeight = NewSize.Y;
-		NodeWidth = NewSize.X;
+		NodeHeight = UE::LWC::FloatToIntCastChecked<int32>(NewSize.Y);
+		NodeWidth = UE::LWC::FloatToIntCastChecked<int32>(NewSize.X);
 	}
 }
 
@@ -79,7 +79,7 @@ void UEdGraphNode_Documentation::SetBounds( const class FSlateRect& Rect )
 	NodePosX = Rect.Left;
 	NodePosY = Rect.Top;
 
-	FVector2D Size = Rect.GetSize();
+	FVector2f Size = Rect.GetSize();
 	NodeWidth = Size.X;
 	NodeHeight = Size.Y;
 }

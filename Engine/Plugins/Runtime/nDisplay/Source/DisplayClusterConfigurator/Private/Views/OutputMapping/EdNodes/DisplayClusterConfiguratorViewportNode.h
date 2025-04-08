@@ -27,7 +27,7 @@ public:
 
 	//~ Begin EdGraphNode Interface
 	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
-	virtual void ResizeNode(const FVector2D& NewSize) override;
+	virtual void ResizeNode(const FVector2f& NewSize) override;
 	virtual bool CanDuplicateNode() const override { return true; }
 	virtual bool CanUserDeleteNode() const override { return true; }
 	//~ End EdGraphNode Interface

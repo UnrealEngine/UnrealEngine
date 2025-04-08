@@ -42,27 +42,27 @@ TSharedPtr<SGraphNode> UDisplayClusterConfiguratorViewportNode::CreateVisualWidg
 	return SNew(SDisplayClusterConfiguratorViewportNode, this, ToolkitPtr.Pin().ToSharedRef());
 }
 
-void UDisplayClusterConfiguratorViewportNode::ResizeNode(const FVector2D& NewSize)
+void UDisplayClusterConfiguratorViewportNode::ResizeNode(const FVector2f& NewSize)
 {
 	// If the viewport is rotated, there are some sizes the node (which represents the bounding box of the rotated viewport)
-	// cannot take on, beucase such sizes cause the viewport to have negative width or height. Find an appropriate size for the
+	// cannot take on, because such sizes cause the viewport to have negative width or height. Find an appropriate size for the
 	// node by computing the possible viewport size, and clamping it to valid values, and recompute a corrected node size from the
 	// clamped viewport size, to ensure the viewport size never becomes negative
 
 	const FDisplayClusterConfigurationViewport_RemapData& CfgRemap = GetCfgViewportRemap();
 	const FMatrix2x2 RotMat = GetSizeRotationMatrix(CfgRemap.Angle);
 
-	FVector2D CorrectedNewSize = NewSize;
+	FVector2f CorrectedNewSize = NewSize;
 	if (IsRotationAngleDegenerate(CfgRemap.Angle) || RotMat.Determinant() == 0.0f)
 	{
 		// The bounding box for a 45 degree rotation is always a square, so correct the size to the smallest square.
-		CorrectedNewSize = FVector2D(NewSize.GetMin());
+		CorrectedNewSize = FVector2f(NewSize.GetMin());
 	}
 	else
 	{
 		const FMatrix2x2 InvRotMat = RotMat.Inverse();
-		const FVector2D UnrotatedSize = InvRotMat.TransformVector(NewSize);
-		const FVector2D ClampedSize = UnrotatedSize.ClampAxes(UDisplayClusterConfigurationViewport::ViewportMinimumSize, UDisplayClusterConfigurationViewport::ViewportMaximumSize);
+		const FVector2f UnrotatedSize = InvRotMat.TransformVector(NewSize);
+		const FVector2f ClampedSize = UnrotatedSize.ClampAxes(UDisplayClusterConfigurationViewport::ViewportMinimumSize, UDisplayClusterConfigurationViewport::ViewportMaximumSize);
 
 		CorrectedNewSize = RotMat.TransformVector(ClampedSize);
 	}

@@ -58,12 +58,12 @@ void UDisplayClusterConfiguratorBaseNode::PostPlacedNewNode()
 	ReadNodeStateFromObject();
 }
 
-void UDisplayClusterConfiguratorBaseNode::ResizeNode(const FVector2D& NewSize)
+void UDisplayClusterConfiguratorBaseNode::ResizeNode(const FVector2f& NewSize)
 {
 	Modify();
 
-	NodeWidth = NewSize.X;
-	NodeHeight = NewSize.Y;
+	NodeHeight = UE::LWC::FloatToIntCastChecked<int32>(NewSize.Y);
+	NodeWidth = UE::LWC::FloatToIntCastChecked<int32>(NewSize.X);
 
 	UpdateObject();
 }

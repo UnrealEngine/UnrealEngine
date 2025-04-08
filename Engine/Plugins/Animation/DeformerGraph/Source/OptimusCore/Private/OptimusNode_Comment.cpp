@@ -19,12 +19,12 @@ void UOptimusNode_Comment::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 #endif
 
-bool UOptimusNode_Comment::SetSize(const FVector2D& InSize)
+bool UOptimusNode_Comment::SetSize(const UE::Slate::FDeprecateVector2DParameter& InSize)
 {
-	return GetActionStack()->RunAction<FOptimusCommentNodeAction_ResizeNode>(this, InSize);
+	return GetActionStack()->RunAction<FOptimusCommentNodeAction_ResizeNode>(this, FVector2D(InSize));
 }
 
-bool UOptimusNode_Comment::SetSizeDirect(const FVector2D& InNewSize)
+bool UOptimusNode_Comment::SetSizeDirect(const FVector2f& InNewSize)
 {
 	if (Size == InNewSize || InNewSize.ContainsNaN())
 	{

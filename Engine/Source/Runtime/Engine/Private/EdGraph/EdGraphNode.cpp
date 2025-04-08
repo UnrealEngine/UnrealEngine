@@ -623,6 +623,13 @@ FString UEdGraphNode::GetDescriptiveCompiledName() const
 	return GetFName().GetPlainNameString();
 }
 
+void UEdGraphNode::ResizeNode(const FVector2f& NewSize)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ResizeNode(FVector2D(NewSize));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 bool UEdGraphNode::IsDeprecated() const
 {
 	return GetClass()->HasAnyClassFlags(CLASS_Deprecated);

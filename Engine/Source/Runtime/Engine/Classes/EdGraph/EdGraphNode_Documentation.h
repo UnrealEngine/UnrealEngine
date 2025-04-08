@@ -35,7 +35,7 @@ public:
 	ENGINE_API virtual FText GetTooltipText() const override;
 	ENGINE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	ENGINE_API virtual FText GetPinNameOverride(const UEdGraphPin& Pin) const override;
-	ENGINE_API virtual void ResizeNode(const FVector2D& NewSize) override;
+	ENGINE_API virtual void ResizeNode(const FVector2f& NewSize) override;
 	ENGINE_API virtual void PostPlacedNewNode() override;
 	ENGINE_API virtual void OnRenameNode(const FString& NewName) override;
 	ENGINE_API virtual TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;

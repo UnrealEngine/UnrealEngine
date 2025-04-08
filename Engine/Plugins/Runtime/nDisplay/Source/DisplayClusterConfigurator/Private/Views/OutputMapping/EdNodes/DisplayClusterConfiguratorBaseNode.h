@@ -66,7 +66,7 @@ public:
 
 	//~ Begin UEdGraphNode Interface
 	virtual void PostPlacedNewNode() override;
-	virtual void ResizeNode(const FVector2D& NewSize) override;
+	virtual void ResizeNode(const FVector2f& NewSize) override;
 	virtual bool CanDuplicateNode() const override { return false; }
 	virtual bool CanUserDeleteNode() const override { return false; }
 	//~ End UEdGraphNode Interface

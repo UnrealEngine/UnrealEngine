@@ -22,7 +22,7 @@ public:
 
 	void OnPositionChanged();
 
-	void ResizeNode(const FVector2D& NewSize) override;
+	void ResizeNode(const FVector2f& NewSize) override;
 	void PostPlacedNewNode() override;
 	
 	FOptimusCommentNodeSizeChanged& GetOnSizeChanged() {return OnSizeChangedDelegate; }

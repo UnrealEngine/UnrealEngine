@@ -76,7 +76,7 @@ public:
 	virtual void OnRenameNode(const FString& NewName) override;
 	virtual void DestroyNode() override;
 	TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;
-	virtual void ResizeNode(const FVector2D& NewSize) override;
+	virtual void ResizeNode(const FVector2f& NewSize) override;
 	// End EdGraphNode interface
 
 	void Initialize(TWeakObjectPtr<UDataprepAsset> InDataprepAssetPtr, UDataprepActionAsset* InDataprepActionAsset, int32 InExecutionOrder);
@@ -112,7 +112,7 @@ public:
 	virtual bool ShowPaletteIconOnNode() const override { return false; }
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;
-	virtual void ResizeNode(const FVector2D& NewSize) override;
+	virtual void ResizeNode(const FVector2f& NewSize) override;
 	// End EdGraphNode interface
 
 	void Initialize(TWeakObjectPtr<UDataprepAsset> InDataprepAssetPtr, TArray<UDataprepActionAsset*>& InActions, int32 InExecutionOrder);

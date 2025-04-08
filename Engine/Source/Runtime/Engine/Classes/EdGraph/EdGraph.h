@@ -208,7 +208,7 @@ public:
 	static ENGINE_API UEdGraph* GetOuterGraph(UObject* Obj);
 
 	/** Util to find a good place for a new node */
-	ENGINE_API FVector2D GetGoodPlaceForNewNode();
+	ENGINE_API UE::Slate::FDeprecateVector2DResult GetGoodPlaceForNewNode();
 
 #if WITH_EDITOR
 	/** Notify the graph and its associated listeners that a property is about to change  */

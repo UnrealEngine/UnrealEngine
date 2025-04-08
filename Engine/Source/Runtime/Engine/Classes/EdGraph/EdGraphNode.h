@@ -7,6 +7,7 @@
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Types/SlateVector2.h"
 #include "EdGraphNode.generated.h"
 
 class INameValidatorInterface;
@@ -843,7 +844,9 @@ public:
 	ENGINE_API virtual FString GetDescriptiveCompiledName() const;
 
 	/** Update node size to new value */
-	virtual void ResizeNode(const FVector2D& NewSize) {}
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f")
+	ENGINE_API virtual void ResizeNode(const FVector2D& NewSize) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION {}
+	ENGINE_API virtual void ResizeNode(const FVector2f& NewSize);
 
 	/**
 	 * Returns whether or not this node has dependencies on an external structure

@@ -4,6 +4,7 @@
 
 #include "OptimusAction.h"
 #include "OptimusNodePin.h"
+#include "Types/SlateVector2.h"
 
 #include "OptimusNodeActions.generated.h"
 
@@ -65,10 +66,10 @@ private:
 	FString NodePath;
 
 	// The node's new position
-	FVector2D NewPosition;
+	FDeprecateSlateVector2D NewPosition;
 
 	// The node's old position
-	FVector2D OldPosition;
+	FDeprecateSlateVector2D OldPosition;
 };
 
 USTRUCT()
@@ -82,7 +83,7 @@ public:
 
 	FOptimusCommentNodeAction_ResizeNode(
 		UOptimusNode_Comment* InNode,
-		const FVector2D& InNewSize
+		const UE::Slate::FDeprecateVector2DParameter& InNewSize
 	);
 
 protected:
@@ -93,9 +94,9 @@ private:
 	// The path of the node to be resized
 	FString NodePath;
 
-	FVector2D OldSize;
+	FDeprecateSlateVector2D OldSize;
 
-	FVector2D NewSize;
+	FDeprecateSlateVector2D NewSize;
 };
 
 USTRUCT()

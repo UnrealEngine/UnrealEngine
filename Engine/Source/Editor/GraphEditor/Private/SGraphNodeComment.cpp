@@ -293,7 +293,7 @@ FReply SGraphNodeComment::OnMouseButtonUp( const FGeometry& MyGeometry, const FP
 		UserSize.X = FMath::RoundToFloat(UserSize.X);
 		UserSize.Y = FMath::RoundToFloat(UserSize.Y);
 
-		GetNodeObj()->ResizeNode(FVector2D(UserSize));
+		GetNodeObj()->ResizeNode(UserSize);
 
 		// End resize transaction
 		ResizeTransactionPtr.Reset();

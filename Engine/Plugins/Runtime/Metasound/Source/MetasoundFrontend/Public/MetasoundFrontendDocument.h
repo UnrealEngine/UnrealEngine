@@ -17,6 +17,7 @@
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
+#include "Types/SlateVector2.h"
 #include "UObject/NoExportTypes.h"
 
 #include "MetasoundFrontendDocument.generated.h"
@@ -196,10 +197,10 @@ struct METASOUNDFRONTEND_API FMetaSoundFrontendGraphComment
 	int32 FontSize = 0;
 
 	UPROPERTY()
-	FVector2D Position = FVector2D::Zero();
+	FDeprecateSlateVector2D Position = FVector2f::ZeroVector;
 
 	UPROPERTY()
-	FVector2D Size = FVector2D::Zero();
+	FDeprecateSlateVector2D Size = FVector2f::ZeroVector;
 
 	UPROPERTY()
 	EMetaSoundFrontendGraphCommentMoveMode MoveMode = EMetaSoundFrontendGraphCommentMoveMode::GroupMovement;

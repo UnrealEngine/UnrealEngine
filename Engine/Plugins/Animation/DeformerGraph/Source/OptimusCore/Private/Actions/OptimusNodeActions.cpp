@@ -91,7 +91,7 @@ bool FOptimusNodeAction_MoveNode::Undo(IOptimusPathResolver* InRoot)
 
 FOptimusCommentNodeAction_ResizeNode::FOptimusCommentNodeAction_ResizeNode(
 	UOptimusNode_Comment* InNode,
-	const FVector2D& InNewSize)
+	const UE::Slate::FDeprecateVector2DParameter& InNewSize)
 {
 	NodePath = InNode->GetNodePath();
 	OldSize = InNode->GetSize();	

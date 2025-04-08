@@ -48,7 +48,7 @@ void UOptimusEditorGraphNode_Comment::OnPositionChanged()
 	OnPositionChangedDelegate.ExecuteIfBound();
 }
 
-void UOptimusEditorGraphNode_Comment::ResizeNode(const FVector2D& NewSize)
+void UOptimusEditorGraphNode_Comment::ResizeNode(const FVector2f& NewSize)
 {
 	Super::ResizeNode(NewSize);
 

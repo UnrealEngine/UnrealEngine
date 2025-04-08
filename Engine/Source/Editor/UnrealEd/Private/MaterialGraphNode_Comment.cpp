@@ -157,7 +157,7 @@ void UMaterialGraphNode_Comment::OnRenameNode(const FString& NewName)
 	}
 }
 
-void UMaterialGraphNode_Comment::ResizeNode(const FVector2D& NewSize)
+void UMaterialGraphNode_Comment::ResizeNode(const FVector2f& NewSize)
 {
 	Super::ResizeNode(NewSize);
 
