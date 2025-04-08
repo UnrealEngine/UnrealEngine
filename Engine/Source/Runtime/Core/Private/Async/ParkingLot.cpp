@@ -729,9 +729,9 @@ uint32 WakeMultiple(const void* const Address, const uint32 WakeCount)
 	return uint32(WakeThreads.Num());
 }
 
-void WakeAll(const void* Address)
+uint32 WakeAll(const void* Address)
 {
-	WakeMultiple(Address, MAX_uint32);
+	return WakeMultiple(Address, MAX_uint32);
 }
 
 } // UE::ParkingLot

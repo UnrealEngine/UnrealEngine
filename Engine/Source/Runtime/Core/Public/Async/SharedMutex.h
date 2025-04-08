@@ -49,7 +49,7 @@ public:
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 		uint32 LastState = State.fetch_sub(IsLockedFlag, std::memory_order_release);
 		checkSlow(LastState & IsLockedFlag);
-		if (LIKELY(!(LastState & (HasWaitingLockFlag | HasWaitingSharedLockFlag))))
+		if (LIKELY(!(LastState & (MayHaveWaitingLockFlag | MayHaveWaitingSharedLockFlag))))
 		{
 			return;
 		}
@@ -59,7 +59,7 @@ public:
 	inline bool TryLockShared()
 	{
 		uint32 Expected = State.load(std::memory_order_relaxed);
-		return !(Expected & (IsLockedFlag | HasWaitingLockFlag)) &&
+		return !(Expected & (IsLockedFlag | MayHaveWaitingLockFlag)) &&
 			State.compare_exchange_strong(Expected, Expected + (1 << SharedLockCountShift),
 				std::memory_order_acquire, std::memory_order_relaxed);
 	}
@@ -67,7 +67,7 @@ public:
 	inline void LockShared()
 	{
 		uint32 Expected = State.load(std::memory_order_relaxed);
-		if (LIKELY(!(Expected & (IsLockedFlag | HasWaitingLockFlag)) &&
+		if (LIKELY(!(Expected & (IsLockedFlag | MayHaveWaitingLockFlag)) &&
 			State.compare_exchange_weak(Expected, Expected + (1 << SharedLockCountShift),
 				std::memory_order_acquire, std::memory_order_relaxed)))
 		{
@@ -81,8 +81,8 @@ public:
 		// Unlock immediately to allow other threads to acquire the lock while this thread looks for a thread to wake.
 		const uint32 LastState = State.fetch_sub(1 << SharedLockCountShift, std::memory_order_release);
 		checkSlow(LastState & SharedLockCountMask);
-		constexpr uint32 WakeState = HasWaitingLockFlag | (1 << SharedLockCountShift);
-		if (LIKELY((LastState & ~HasWaitingSharedLockFlag) != WakeState))
+		constexpr uint32 WakeState = MayHaveWaitingLockFlag | (1 << SharedLockCountShift);
+		if (LIKELY((LastState & ~MayHaveWaitingSharedLockFlag) != WakeState))
 		{
 			return;
 		}
@@ -99,8 +99,8 @@ private:
 	const void* GetSharedLockAddress() const;
 
 	static constexpr uint32 IsLockedFlag = 1 << 0;
-	static constexpr uint32 HasWaitingLockFlag = 1 << 1;
-	static constexpr uint32 HasWaitingSharedLockFlag = 1 << 2;
+	static constexpr uint32 MayHaveWaitingLockFlag = 1 << 1;
+	static constexpr uint32 MayHaveWaitingSharedLockFlag = 1 << 2;
 	static constexpr uint32 SharedLockCountShift = 3;
 	static constexpr uint32 SharedLockCountMask = 0xffff'fff8;
 

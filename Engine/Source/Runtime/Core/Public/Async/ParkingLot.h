@@ -28,7 +28,7 @@ struct FWakeState final
 {
 	/** Did a thread wake up? */
 	bool bDidWake = false;
-	/** Does the queue have another thread waiting? */
+	/** Does the queue MAYBE have another thread waiting on this address? */
 	bool bHasWaitingThreads = false;
 };
 
@@ -114,8 +114,9 @@ UE_API uint32 WakeMultiple(const void* Address, uint32 WakeCount);
  * Wake all threads from the queue of threads waiting on the address.
  *
  * @param Address   Address to use as the key for the queue. Must match the address used in Wait.
+ * @return The number of threads that this call woke up.
  */
-UE_API void WakeAll(const void* Address);
+UE_API uint32 WakeAll(const void* Address);
 
 } // UE::ParkingLot
 

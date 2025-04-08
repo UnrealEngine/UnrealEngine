@@ -61,8 +61,8 @@ private:
 	const void* GetLockAddress() const;
 	const void* GetSharedLockAddress() const;
 
-	static constexpr uint32 HasWaitingLockFlag = 1 << 0;
-	static constexpr uint32 HasWaitingSharedLockFlag = 1 << 1;
+	static constexpr uint32 MayHaveWaitingLockFlag = 1 << 0;
+	static constexpr uint32 MayHaveWaitingSharedLockFlag = 1 << 1;
 	static constexpr uint32 LockCountShift = 2;
 	static constexpr uint32 LockCountMask = 0x0000'0ffc;
 	static constexpr uint32 SharedLockCountShift = 12;
