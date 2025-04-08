@@ -494,6 +494,9 @@ namespace UnrealConversionUtils
 		check(LODResource.MultiSizeIndexContainer.GetDataTypeSize() == ElementSize);
 		
 		const int32 MaxNumIndices = LODResource.RenderSections.Last().BaseIndex + (LODResource.RenderSections.Last().NumTriangles * 3);
+
+		// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
+		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(MaxNumIndices);
 		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, MaxNumIndices);
 
 		if (IndexCount == MaxNumIndices)
