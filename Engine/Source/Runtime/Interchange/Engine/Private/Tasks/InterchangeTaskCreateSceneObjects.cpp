@@ -86,6 +86,7 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		ULevel* FactoryImportLevel = ImportLevel;
 		UWorld* FactoryImportWorld = ImportWorld;
 
+		// Check whether the factory node is part of a specific sub-level. If so, set the latter as the target level.
 		FString FactoryNodeLevelUid;
 		if (FactoryNode->GetCustomLevelUid(FactoryNodeLevelUid))
 		{

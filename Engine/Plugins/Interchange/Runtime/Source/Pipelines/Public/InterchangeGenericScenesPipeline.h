@@ -120,13 +120,10 @@ protected:
 
 	struct FPostPipelineImportData
 	{
-		void AddWorld(UWorld* World);
 		void AddLevelInstanceActor(ALevelInstance* LevelInstanceActor, UWorld* ReferenceWorld);
 	private:
-		bool UpdateLevelInstanceInternal(ALevelInstance* LevelInstanceActor, UWorld* ReferenceWorld);
 
-		//The bool is to know if we have already update this world
-		TMap<UWorld*, bool> Worlds;
+		TSet<UWorld*> Worlds;
 		TMap<ALevelInstance*, UWorld*> ReferenceWorldPerLevelInstanceToUpdates;
 	};
 

@@ -45,18 +45,6 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 		{
 			TargetAsset = Arguments.ReimportObject;
 		}
-		else
-		{
-			FSoftObjectPath ExistingWorldAssetPath;
-			if (Arguments.AssetNode->GetCustomReferenceObject(ExistingWorldAssetPath))
-			{
-				TargetAsset = ExistingWorldAssetPath.TryLoad();
-			}
-			if (!TargetAsset)
-			{
-				TargetAsset = StaticFindObject(nullptr, Arguments.Parent, *Arguments.AssetName);
-			}
-		}
 		
 		bool bCreateWorldPartition = false;
 		//Verify and ensure if we should create a level or not

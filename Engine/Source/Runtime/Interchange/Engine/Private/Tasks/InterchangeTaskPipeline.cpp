@@ -156,8 +156,9 @@ void UE::Interchange::FTaskPostImport_GameThread::Execute()
 			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedInfos)
 			{
 				UObject* ImportedObject = ObjectInfo.ImportedObject.TryLoad();
-				if (!ObjectInfo.bPostEditChangeCalled)
+				if (ImportedObject && !ObjectInfo.bPostEditChangeCalled)
 				{
+					ObjectInfo.bPostEditChangeCalled = true;
 					ImportedObject->PostEditChange();
 				}
 			}

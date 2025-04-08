@@ -51,9 +51,6 @@ public:
 	INTERCHANGEENGINE_API void RegisterWorldRenameCallbacks();
 #endif
 
-	/** Return the original level we import actor into. Return nullptr if no level was found */
-	INTERCHANGEENGINE_API ULevel* GetOriginalLevel() const;
-
 	/** Updates the SceneObjects cache based on the node container stored in AssetImportData */
 	INTERCHANGEENGINE_API void UpdateSceneObjects();
 

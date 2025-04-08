@@ -67,35 +67,17 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 		return nullptr;
 	}
 
-	FString TargetLevelFactoryNodeUid;
-	if (!FactoryNode->GetCustomLevelUid(TargetLevelFactoryNodeUid))
+	//Reference world must be saved if we want to update the level instance actor
+	if (UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities())
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Actor level instance do not have a valid target world to be created."));
-		return nullptr;
+		if (!EditorUtilities->SaveAsset(ReferenceWorld))
+		{
+			UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot save the level instance actor (%s) referenced world (%s)"), *FactoryNode->GetDisplayLabel(), *ReferenceWorld->GetName());
+		}
 	}
 
-	UInterchangeLevelFactoryNode* TargetLevelFactoryNode = Cast<UInterchangeLevelFactoryNode>(CreateSceneObjectsParams.NodeContainer->GetFactoryNode(TargetLevelFactoryNodeUid));
-	if (!TargetLevelFactoryNode)
-	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Target Level factory node is invalid."));
-		return nullptr;
-	}
-
-	FSoftObjectPath TargetWorldPath;
-	if (!TargetLevelFactoryNode->GetCustomReferenceObject(TargetWorldPath))
-	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Target Level factory node do not point on a valid UWorld."));
-		return nullptr;
-	}
-
-	UWorld* TargetWorld = Cast<UWorld>(TargetWorldPath.TryLoad());
-	if (!TargetWorld)
-	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot load a valid target UWorld."));
-		return nullptr;
-	}
-	//ALevelInstanceActor is always created in the target world persistent level
-	ensure(TargetWorld->PersistentLevel == CreateSceneObjectsParams.Level);
+	UWorld* TargetWorld = CreateSceneObjectsParams.Level ? CreateSceneObjectsParams.Level->GetWorld() : GWorld->GetCurrentLevel()->GetWorld();
+	ensure (TargetWorld);
 
 	const bool bIsPackedActor = FactoryNode->GetObjectClass()->IsChildOf<APackedLevelActor>();
 
@@ -117,36 +99,6 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 			UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot save the level instance actor (%s) referenced world (%s)"), *FactoryNode->GetDisplayLabel(), *ReferenceWorld->GetName());
 		}
 	}
-
-	auto FindLevelInstance = [TargetWorld, LevelInstanceClass](FName LevelInstanceName)->ALevelInstance*
-		{
-			ALevelInstance* LevelInstanceActor = nullptr;
-			for (ULevel* Level : TargetWorld->GetLevels())
-			{
-				if (LevelInstanceActor)
-				{
-					break;
-				}
-				for (TObjectPtr<AActor> Actor : Level->Actors)
-				{
-					if (!Actor)
-					{
-						continue;
-					}
-					if (FName(*Actor->GetName()) == LevelInstanceName)
-					{
-						if (!Actor->GetClass()->IsChildOf(LevelInstanceClass))
-						{
-							UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: There is an existing level instance actor with the same name we want to create/search but with a different class type."));
-							return nullptr;
-						}
-						LevelInstanceActor = Cast<ALevelInstance>(Actor);
-						break;
-					}
-				}
-			}
-			return LevelInstanceActor;
-		};
 
 	ALevelInstance* LevelInstanceActor = nullptr;
 	//Packed level actor need a blueprint between the reference level and the actor
@@ -203,7 +155,8 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 				AssetInfo.FactoryNode = BpFactoryNode;
 				AssetInfo.bIsReimport = false;
 			}
-			LevelInstanceActor = FindLevelInstance(SpawnParameters.Name);
+
+			LevelInstanceActor = Cast<ALevelInstance>(CreateSceneObjectsParams.ReimportObject);
 			if(!LevelInstanceActor)
 			{
 				LevelInstanceActor = TargetWorld->SpawnActor<APackedLevelActor>(NewBP->GeneratedClass, SpawnParameters);
@@ -218,7 +171,7 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 	}
 	else
 	{
-		LevelInstanceActor = FindLevelInstance(SpawnParameters.Name);
+		LevelInstanceActor = Cast<ALevelInstance>(CreateSceneObjectsParams.ReimportObject);
 		if(!LevelInstanceActor)
 		{
 			//simple Level Instance actor simply need to spawn the actor, the reference level is already setup
@@ -230,6 +183,12 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 	{
 		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot create/Find a level instance actor in the target world."));
 		return nullptr;
+	}
+
+	AActor* ParentActor = UE::Interchange::ActorHelper::GetSpawnedParentActor(CreateSceneObjectsParams.NodeContainer, FactoryNode);
+	if (ParentActor || !LevelInstanceActor->IsAttachedTo(ParentActor))
+	{
+		LevelInstanceActor->AttachToActor(ParentActor, FAttachmentTransformRules::KeepWorldTransform);
 	}
 
 	FactoryNode->SetCustomReferenceObject(LevelInstanceActor);

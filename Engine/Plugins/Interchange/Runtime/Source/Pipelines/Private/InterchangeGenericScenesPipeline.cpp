@@ -227,7 +227,7 @@ void UInterchangeGenericLevelPipeline::AdjustSettingsForContext(const FInterchan
 {
 	Super::AdjustSettingsForContext(ContextParams);
 
-	bIsReimportContext = ContextParams.ReimportAsset != nullptr;
+	bIsReimportContext |= ContextParams.ReimportAsset != nullptr;
 }
 
 void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* InBaseNodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath)
@@ -282,93 +282,48 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 #if WITH_EDITORONLY_DATA
 	const FString FilePath = FPaths::ConvertRelativePathToFull(InSourceDatas[0]->GetFilename());
 
-	UWorld* TargetWorld = nullptr;
-	//Create the preview scene if its a reimport and we have to reimport a ALevelInstance or a APackedLevelActor
-	//In this case we dont want to add a new actor since those import type generate a kind of prefab
-	//that can be instanced multiple time in one or more world.
-	if (bIsReimportContext && SceneHierarchyType != EInterchangeSceneHierarchyType::CreateLevelActors)
-	{
-		PreviewScene = new FPreviewScene(FPreviewScene::ConstructionValues().SetTransactional(false));
-		TargetWorld = PreviewScene->GetWorld();
-	}
-
-	if(!TargetWorld)
-	{
-		TargetWorld = GWorld->GetCurrentLevel()->GetWorld();
-	}
-
-	UInterchangeLevelFactoryNode* ParentLevelFactoryNode = nullptr;
-	LevelInstanceActorFactoryNode = nullptr;
-
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
 
-	if (TargetWorld)
+	if (SceneHierarchyType != EInterchangeSceneHierarchyType::CreateLevelActors)
 	{
-		//create the parent level factory node
-		ParentLevelFactoryNode = NewObject<UInterchangeLevelFactoryNode>(BaseNodeContainer, NAME_None);
-		const FString ParentDisplayLabel = TEXT("ParentLevel_") + TargetWorld->GetName();
-		const FString ParentNodeUid = ParentDisplayLabel;
-		ParentLevelFactoryNode->InitializeNode(ParentNodeUid, ParentDisplayLabel, EInterchangeNodeContainerType::FactoryData);
-		ParentLevelFactoryNode->SetCustomShouldCreateLevel(false);
-		ParentLevelFactoryNode->SetCustomReferenceObject(TargetWorld);
-		UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(ParentLevelFactoryNode, SourceNode);
-		BaseNodeContainer->AddNode(ParentLevelFactoryNode);
+		ensure(!LevelFactoryNode);
+		const bool bCreatePackedActor = SceneHierarchyType == EInterchangeSceneHierarchyType::CreatePackedActor;
+		const FString DisplayLabel = ("Level_") + FPaths::GetBaseFilename(FilePath);
+		const FString NodeUid = TEXT("Level_") + FilePath;
+		ensure(!BaseNodeContainer->IsNodeUidValid(NodeUid));
 
-		UWorld* ReimportReferenceWorld = nullptr;
-		if (ULevel* Level = Cast<ULevel>(ReimportLevel.TryLoad()))
+		LevelFactoryNode = NewObject<UInterchangeLevelFactoryNode>(BaseNodeContainer, NAME_None);
+		LevelFactoryNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+		
+		LevelFactoryNode->SetCustomCreateWorldPartitionLevel(false);
+		LevelFactoryNode->SetCustomShouldCreateLevel(!bIsReimportContext);
+		UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(LevelFactoryNode, SourceNode);
+			
+		if (bIsReimportContext)
 		{
-			ReimportReferenceWorld = Level->GetWorld();
+			//When we re-import we want the FinalizeObject_GameThread to be call on the level factory for this level node
+			LevelFactoryNode->SetForceNodeReimport();
 		}
 
-		const bool bReimportReferenceWorld = ReimportReferenceWorld && ReimportReferenceWorld == TargetWorld;
+		BaseNodeContainer->AddNode(LevelFactoryNode);
 
-		if (!bReimportReferenceWorld && SceneHierarchyType != EInterchangeSceneHierarchyType::CreateLevelActors)
+		//Create a level instance or packed actor
 		{
-			ensure(!LevelFactoryNode);
-			const bool bCreatePackedActor = SceneHierarchyType == EInterchangeSceneHierarchyType::CreatePackedActor;
-			const FString DisplayLabel = ReimportReferenceWorld ? ReimportReferenceWorld->GetName() : ("Level_") + FPaths::GetBaseFilename(FilePath);
-			const FString NodeUid = TEXT("Level_") + FilePath;
-			ensure(!BaseNodeContainer->IsNodeUidValid(NodeUid));
-			LevelFactoryNode = NewObject<UInterchangeLevelFactoryNode>(BaseNodeContainer, NAME_None);
-			LevelFactoryNode->InitializeNode(NodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
-			LevelFactoryNode->SetCustomCreateWorldPartitionLevel(false);
-			LevelFactoryNode->SetCustomShouldCreateLevel(true);
-			UE::Interchange::PipelineHelper::FillSubPathFromSourceNode(LevelFactoryNode, SourceNode);
+			LevelInstanceActorFactoryNode = NewObject<UInterchangeLevelInstanceActorFactoryNode>(BaseNodeContainer, NAME_None);
 
-			if (ReimportReferenceWorld)
+			if (ensure(LevelInstanceActorFactoryNode))
 			{
-				LevelFactoryNode->SetCustomShouldCreateLevel(false);
-				LevelFactoryNode->SetCustomReferenceObject(ReimportReferenceWorld);
-				//When we re-import we want the FinalizeObject_GameThread to be call on the level factory for this level node
-				LevelFactoryNode->SetForceNodeReimport();
-			}
-			//Look at the parent level factory node before the level factory node
-			LevelFactoryNode->AddFactoryDependencyUid(ParentLevelFactoryNode->GetUniqueID());
+				const UClass* LevelInstanceClass = bCreatePackedActor ? APackedLevelActor::StaticClass() : ALevelInstance::StaticClass();
+				LevelInstanceActorFactoryNode->SetCustomActorClassName(LevelInstanceClass->GetPathName());
 
-			BaseNodeContainer->AddNode(LevelFactoryNode);
-
-			//Create a level instance actor
-			{
-				LevelInstanceActorFactoryNode = NewObject<UInterchangeLevelInstanceActorFactoryNode>(BaseNodeContainer, NAME_None);
-
-				if (ensure(LevelInstanceActorFactoryNode))
-				{
-					UClass* LevelInstanceClass = bCreatePackedActor ? APackedLevelActor::StaticClass() : ALevelInstance::StaticClass();
-					LevelInstanceActorFactoryNode->SetCustomActorClassName(LevelInstanceClass->GetPathName());
-					//This actor has the same name has the level it reference
-					const FString ActorDisplayLabel = DisplayLabel;
-					FString ActorNodeUid = TEXT("LevelInstance_") + FilePath;
-					LevelInstanceActorFactoryNode->InitializeNode(ActorNodeUid, ActorDisplayLabel, EInterchangeNodeContainerType::FactoryData);
-					ActorNodeUid = BaseNodeContainer->AddNode(LevelInstanceActorFactoryNode);
-					//Set the level this actor is referring
-					LevelInstanceActorFactoryNode->SetCustomLevelReference(LevelFactoryNode->GetUniqueID());
-					//We ensure the actor will be created after the parent and reference world are create or ready
-					LevelInstanceActorFactoryNode->AddFactoryDependencyUid(LevelFactoryNode->GetUniqueID());
-					//Add the Level instance actor into the parent level (TargetWorld)
-					LevelInstanceActorFactoryNode->SetCustomLevelUid(ParentLevelFactoryNode->GetUniqueID());
-					//Add the actor to the world that we want to create the actor
-					ParentLevelFactoryNode->AddCustomActorFactoryNodeUid(ActorNodeUid);
-				}
+				const FString ActorNodeUid = TEXT("LevelInstance_") + FilePath;
+				LevelInstanceActorFactoryNode->InitializeNode(ActorNodeUid, DisplayLabel, EInterchangeNodeContainerType::FactoryData);
+				BaseNodeContainer->AddNode(LevelInstanceActorFactoryNode);
+				
+				//Set the level this actor is referring
+				LevelInstanceActorFactoryNode->SetCustomLevelReference(LevelFactoryNode->GetUniqueID());
+				//We ensure the actor will be created after the parent and reference world are create or ready
+				LevelInstanceActorFactoryNode->AddFactoryDependencyUid(LevelFactoryNode->GetUniqueID());
 			}
 		}
 	}
@@ -395,7 +350,6 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 
 		BaseNodeContainer->AddNode(SceneImportFactoryNode);
 	}
-
 #endif
 
 	/* Find all scene node that are active joint. Non active joint should be convert to actor if they are in a static mesh hierarchy */
@@ -1396,11 +1350,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 		}
 	}
 
-	if (UWorld* World = Cast<UWorld>(CreatedAsset))
-	{
-		PostPipelineImportData.AddWorld(World);
-	}
-	else if (ALevelInstance* LevelInstanceActor = Cast<ALevelInstance>(CreatedAsset))
+	if (ALevelInstance* LevelInstanceActor = Cast<ALevelInstance>(CreatedAsset))
 	{
 		const UInterchangeLevelInstanceActorFactoryNode* LevelInstanceFactoryNode = Cast<UInterchangeLevelInstanceActorFactoryNode>(InBaseNodeContainer->GetFactoryNode(NodeKey));
 		FString LevelFactoryNodeUid;
@@ -1484,85 +1434,47 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 
 #if WITH_EDITORONLY_DATA
 
-void UInterchangeGenericLevelPipeline::FPostPipelineImportData::AddWorld(UWorld* World)
+void UInterchangeGenericLevelPipeline::FPostPipelineImportData::AddLevelInstanceActor(ALevelInstance* LevelInstanceActor, UWorld* ReferencedWorld)
 {
-	if (!Worlds.Contains(World))
-	{
-		Worlds.Add(World, false);
-		TArray<ALevelInstance*> CompletedLevelInstances;
-		for (TPair<ALevelInstance*, UWorld*>& LevelInstanceAndReferenceWorld : ReferenceWorldPerLevelInstanceToUpdates)
-		{
-			if (UpdateLevelInstanceInternal(LevelInstanceAndReferenceWorld.Key, LevelInstanceAndReferenceWorld.Value))
-			{
-				CompletedLevelInstances.Add(LevelInstanceAndReferenceWorld.Key);
-			}
-		}
+	bool bReferencedWorldAlreadyProcess = Worlds.Contains(ReferencedWorld);
 
-		//Remove level instance completed
-		for (ALevelInstance* CompletedLevelInstance : CompletedLevelInstances)
-		{
-			ReferenceWorldPerLevelInstanceToUpdates.Remove(CompletedLevelInstance);
-		}
-	}
-}
-
-void UInterchangeGenericLevelPipeline::FPostPipelineImportData::AddLevelInstanceActor(ALevelInstance* LevelInstanceActor, UWorld* ReferenceWorld)
-{
-	if (!UpdateLevelInstanceInternal(LevelInstanceActor, ReferenceWorld))
-	{
-		ReferenceWorldPerLevelInstanceToUpdates.Add(LevelInstanceActor, ReferenceWorld);
-	}
-}
-
-bool UInterchangeGenericLevelPipeline::FPostPipelineImportData::UpdateLevelInstanceInternal(ALevelInstance* LevelInstanceActor, UWorld* ReferencedWorld)
-{
-	if (!Worlds.Contains(ReferencedWorld))
-	{
-		return false;
-	}
 	UWorld* ParentWorld = LevelInstanceActor->GetWorld();
-	if (!Worlds.Contains(ParentWorld))
-	{
-		return false;
-	}
 
-	bool& bWorldUpdate = Worlds.FindChecked(ReferencedWorld);
-
-	if (!bWorldUpdate)
+	if (!bReferencedWorldAlreadyProcess)
 	{
 		if (UInterchangeEditorUtilitiesBase* EditorUtilities = UInterchangeManager::GetInterchangeManager().GetEditorUtilities())
 		{
 			if (!EditorUtilities->SaveAsset(ReferencedWorld))
 			{
-				UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericAssetsPipeline: Cannot save the level instance actor (%s) referenced world (%s)"), *LevelInstanceActor->GetName(), *ReferencedWorld->GetName());
+				UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericScenesPipeline: Cannot save the level instance actor (%s) referenced world (%s)"), *LevelInstanceActor->GetName(), *ReferencedWorld->GetName());
 			}
 		}
 
 		// Make sure newly created level asset gets scanned
 		ULevel::ScanLevelAssets(ReferencedWorld->GetPackage()->GetName());
+	}
 
-		ParentWorld->PreEditChange(nullptr);
+	ParentWorld->PreEditChange(nullptr);
 
-		bool bIsPackedLevelActor = false;
-		LevelInstanceActor->SetWorldAsset(ReferencedWorld);
-		if (APackedLevelActor* PackedLevelActor = Cast<APackedLevelActor>(LevelInstanceActor))
-		{
-			bIsPackedLevelActor = true;
-			constexpr bool bCheckoutAndSaveFalse = false;
-			constexpr bool bPromptForSaveFalse = false;
-			//Get the blueprint
-			UBlueprint* Blueprint = PackedLevelActor->GetRootBlueprint();
-			ULevel::ScanLevelAssets(Blueprint->GetPackage()->GetName());
-			//Update the blueprint with the reference level content
-			FPackedLevelActorBuilder::CreateDefaultBuilder()->CreateOrUpdateBlueprint(ReferencedWorld, Blueprint, bCheckoutAndSaveFalse, bPromptForSaveFalse);
-		}
+	LevelInstanceActor->SetWorldAsset(ReferencedWorld);
+	if (APackedLevelActor* PackedLevelActor = Cast<APackedLevelActor>(LevelInstanceActor))
+	{
+		constexpr bool bCheckoutAndSaveFalse = false;
+		constexpr bool bPromptForSaveFalse = false;
+		//Get the blueprint
+		UBlueprint* Blueprint = PackedLevelActor->GetRootBlueprint();
+		ULevel::ScanLevelAssets(Blueprint->GetPackage()->GetName());
+		//Update the blueprint with the reference level content
+		FPackedLevelActorBuilder::CreateDefaultBuilder()->CreateOrUpdateBlueprint(ReferencedWorld, Blueprint, bCheckoutAndSaveFalse, bPromptForSaveFalse);
+	}
+	else
+	{
+		LevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
+		LevelInstanceActor->LoadLevelInstance();
+	}
 
-		if(!bIsPackedLevelActor)
-		{
-			LevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
-			LevelInstanceActor->LoadLevelInstance();
-		}
-
+	if (!bReferencedWorldAlreadyProcess)
+	{
 		//Reference world must be cleanup since they are not the main world.
 		//This remove all the world managers and prevent GC issue when unloading the main world referencing this world.
 		if (ReferencedWorld->bIsWorldInitialized)
@@ -1570,12 +1482,10 @@ bool UInterchangeGenericLevelPipeline::FPostPipelineImportData::UpdateLevelInsta
 			ReferencedWorld->CleanupWorld();
 		}
 
-		ParentWorld->PostEditChange();
-
-		bWorldUpdate = true;
+		Worlds.Add(ReferencedWorld);
 	}
 
-	return true;
+	ParentWorld->PostEditChange();
 }
 
 #endif //WITH_EDITORONLY_DATA

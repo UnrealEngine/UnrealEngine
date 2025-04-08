@@ -1961,7 +1961,6 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 							{
 								MutableImportAssetParameters->ReimportAsset = ExistingAsset;
 								MutableImportAssetParameters->ReimportSourceIndex = INDEX_NONE;
-								MutableImportAssetParameters->ImportLevel = (bImportScene && SceneImportAsset) ? SceneImportAsset->GetOriginalLevel() : nullptr;
 								MutableImportAssetParameters->bReplaceExisting |= bImportScene;
 							}
 							UInterchangeAssetImportData* MutableOriginalAssetImportData = UInterchangeAssetImportData::GetFromObject(ImportAssetParameters.ReimportAsset);
@@ -2002,6 +2001,37 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	else
 	{
 		ContentBasePath = FPaths::GetPath(ImportAssetParameters.ReimportAsset->GetPathName());
+
+		// Check whether asset has been imported with a sub-folder
+		FString SubPath;
+		if (UInterchangeAssetImportData* ImportData = UInterchangeAssetImportData::GetFromObject(ImportAssetParameters.ReimportAsset))
+		{
+			UInterchangeBaseNodeContainer* AssetContainer = ImportData->GetNodeContainer();
+			ensure(AssetContainer);
+
+			FSoftObjectPath AssetObjectPath(ImportAssetParameters.ReimportAsset);
+
+			AssetContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([&SubPath, &AssetObjectPath](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+				{
+					if (SubPath.IsEmpty())
+					{
+						FSoftObjectPath ObjectPath;
+						if (FactoryNode->GetCustomReferenceObject(ObjectPath))
+						{
+							if (ObjectPath == AssetObjectPath)
+							{
+								FactoryNode->GetCustomSubPath(SubPath);
+							}
+						}
+					}
+				});
+		}
+
+		// Remove sub-path from ContentBasePath
+		if (!SubPath.IsEmpty())
+		{
+			ContentBasePath.LeftChopInline(SubPath.EndsWith(TEXT("/")) ? SubPath.Len() : SubPath.Len() + 1, EAllowShrinking::No);
+		}
 	}
 
 	const bool bIsReimport = OriginalAssetImportData && OriginalAssetImportData->GetPipelines().Num() > 0;
@@ -2110,7 +2140,6 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				Context = bImportScene ? EInterchangePipelineContext::SceneImport : EInterchangePipelineContext::AssetImport;
 			}
 			Pipeline->ContentImportPath = ContentBasePath;
-			Pipeline->ReimportLevel = bIsReimport && bImportScene ? TaskData.ImportLevel : nullptr;
 			FInterchangePipelineContextParams ContextParams;
 			ContextParams.ContextType = Context;
 			ContextParams.ReimportAsset = TaskData.ReimportObject;
