@@ -234,6 +234,9 @@ protected:
 	/** Split segment using given interpolation value, selects the new point */
 	void SplitSegment(const int32 InSegmentIndex, const float SegmentSplitT, UZoneShapeComponent* ShapeComp = nullptr) const;
 
+	/** Add segment using given position and index, selects the new point */
+	void AddSegment(const FVector& InWorldPos, const int32 InSelectedIndex, UZoneShapeComponent* InShapeComp = nullptr) const;
+
 	/** Duplicates selected points and selects them. */
 	void DuplicateSelectedPoints(const FVector& WorldOffset = FVector::ZeroVector, bool bInsertAfter = true) const;
 
