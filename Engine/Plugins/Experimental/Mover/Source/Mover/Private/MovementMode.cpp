@@ -31,7 +31,14 @@ void UBaseMovementMode::OnRegistered(const FName ModeName)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
-		Transition->OnRegistered();
+		if (Transition)
+		{
+			Transition->OnRegistered();
+		}
+		else
+		{
+			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+		}
 	}
 	
 	K2_OnRegistered(ModeName);
@@ -41,7 +48,14 @@ void UBaseMovementMode::OnUnregistered()
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
-		Transition->OnUnregistered();
+		if (Transition)
+		{
+			Transition->OnUnregistered();
+		}
+		else
+		{
+			UE_LOG(LogMover, Error, TEXT("Invalid or missing transition object on mode of type %s of component %s for actor %s"), *GetPathNameSafe(this), *GetNameSafe(GetOuter()), *GetNameSafe(GetOutermost()));
+		}
 	}
 
 	K2_OnUnregistered();
