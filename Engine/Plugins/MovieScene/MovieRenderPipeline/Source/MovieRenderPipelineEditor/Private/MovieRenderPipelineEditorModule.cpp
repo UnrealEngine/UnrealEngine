@@ -237,7 +237,7 @@ void FMovieRenderPipelineEditorModule::UnregisterTypeCustomizations()
 
 void FMovieRenderPipelineEditorModule::RegisterToolbarItem()
 {
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");
+	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.AssetsToolBar");
 	
 	UnregisterToolbarItem();
 	
@@ -246,11 +246,7 @@ void FMovieRenderPipelineEditorModule::RegisterToolbarItem()
 
 void FMovieRenderPipelineEditorModule::UnregisterToolbarItem()
 {
-	if (UToolMenus* ToolMenus = UToolMenus::Get())
-	{
-		UToolMenu* Menu = ToolMenus->FindMenu("LevelEditor.LevelEditorToolBar.User");
-		FMoviePipelineQuickRenderMenu::RemoveQuickRenderButtonToolMenu(Menu);
-	}
+	FMoviePipelineQuickRenderMenu::RemoveQuickRenderButtonToolMenu();
 }
 
 void FMovieRenderPipelineEditorModule::StartupModule()

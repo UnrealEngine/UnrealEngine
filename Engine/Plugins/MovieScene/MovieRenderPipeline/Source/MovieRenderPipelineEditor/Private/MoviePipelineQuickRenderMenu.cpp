@@ -36,15 +36,15 @@ void FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(UToolMenu* In
 		return;
 	}
 	
-	FToolMenuSection& Section = InMenu->AddSection(QuickRenderToolbarId);
-	Section.AddSeparator("QuickRenderSeparator");
+	// Add to the existing "Content" section in the Assets toolbar
+	FToolMenuSection& Section = InMenu->FindOrAddSection("Content");
 	
 	const FToolMenuEntry QuickRenderLaunchButton =
 		FToolMenuEntry::InitToolBarButton(
-			"QuickRenderToolbarButton",
+			"QuickRender",
 			FUIAction(
 				FExecuteAction::CreateStatic(&FMoviePipelineQuickRenderMenu::QuickRenderButtonPressed)),
-			TAttribute<FText>(),
+			LOCTEXT("QuickRenderButtonName", "Quick Render"),
 			TAttribute<FText>::Create(
 				TAttribute<FText>::FGetter::CreateLambda([]()
 				{
@@ -69,16 +69,11 @@ void FMoviePipelineQuickRenderMenu::AddQuickRenderButtonToToolMenu(UToolMenu* In
 	Section.AddEntry(QuickRenderOptionsButton);
 }
 
-void FMoviePipelineQuickRenderMenu::RemoveQuickRenderButtonToolMenu(UToolMenu* InMenu)
+void FMoviePipelineQuickRenderMenu::RemoveQuickRenderButtonToolMenu()
 {
-	if (!InMenu)
+	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
 	{
-		return;
-	}
-	
-	if (InMenu->FindSection(QuickRenderToolbarId))
-	{
-		InMenu->RemoveSection(QuickRenderToolbarId);
+		ToolMenus->RemoveEntry("LevelEditor.LevelEditorToolBar.AssetsToolBar", "Content", "QuickRender");
 	}
 }
 

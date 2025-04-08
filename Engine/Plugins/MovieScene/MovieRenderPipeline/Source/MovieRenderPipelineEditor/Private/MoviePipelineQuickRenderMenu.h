@@ -20,8 +20,8 @@ public:
 	/** Adds the Quick Render button to the specified tool menu. */
 	static void AddQuickRenderButtonToToolMenu(UToolMenu* InMenu);
 
-	/** Removes the Quick Render button from the specified tool menu. */
-	static void RemoveQuickRenderButtonToolMenu(UToolMenu* InMenu);
+	/** Removes the Quick Render button from level editor toolbar. */
+	static void RemoveQuickRenderButtonToolMenu();
 
 private:
 	static void LoadQuickRenderSettings();
@@ -47,9 +47,6 @@ private:
 	static void UpdateVariableAssignmentsForCurrentGraph();
 
 private:
-	/** The ID of the Quick Render toolbar that's added to the viewport toolbar. */
-	inline static const FName QuickRenderToolbarId = TEXT("MovieRenderGraphQuickRender");
-
 	/** Weak pointer to the Settings window widget. */
 	inline static TWeakPtr<SWindow> WeakQuickRenderSettingsWindow;
 
