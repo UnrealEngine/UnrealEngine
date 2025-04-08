@@ -19,6 +19,8 @@ namespace UnrealBuildTool
 		private static bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacyxcode", StringComparison.OrdinalIgnoreCase);
 		private static bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
+		private static DirectoryReference? _MobileProvisionDir;
+
 		/// <summary>
 		///  True if we should force disable entitlements based on "-noEntitlements"
 		/// </summary>
@@ -317,7 +319,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// FInds the latest .xcarchive for a given Target name (the .xcarchive will start with this name then have a data appended)
+		/// Finds the latest .xcarchive for a given Target name (the .xcarchive will start with this name then have a data appended)
 		/// </summary>
 		/// <param name="TargetName">Name of the target to look for, this will be the prefix for the .xcarchive to search for</param>
 		/// <param name="SearchPath">If null, look in Xcode Archives library, otherwiwse, look here</param>
@@ -347,6 +349,63 @@ namespace UnrealBuildTool
 			}
 
 			return null;
+		}
+		
+		/// <summary>
+		/// Returns the location of the Mobile Provisioning directory. Handles Mac and Windows.
+		/// On mac, this value changed starting with Xcode16
+		/// </summary>
+		/// <returns>The location of the Mobile Provisioning directory</returns>
+		public static DirectoryReference GetProvisionDirectory()
+		{
+			if (!String.IsNullOrEmpty(_MobileProvisionDir?.FullName))
+			{
+				return _MobileProvisionDir!;
+			}
+			
+			if (OperatingSystem.IsMacOS())
+			{
+				// Default to the Xcode15 and less location
+				string MobileProvisionDir = "/Library/MobileDevice/Provisioning Profiles/";
+				
+				// Find out the version number in Xcode.app/Contents/Info.plist
+				int ExitCode;
+				string XcodeVersion = Utils.RunLocalProcessAndReturnStdOut("/bin/sh",
+					$"-c 'plutil -extract CFBundleShortVersionString raw $(xcode-select -p)/../Info.plist'", out ExitCode);
+				if (ExitCode == 0 && XcodeVersion != null)
+				{
+					// parse it into Major/Minor version numbers
+					int Major = 15;
+					int Minor = 0;
+					try
+					{
+						string[] Tokens = XcodeVersion!.Split(".".ToCharArray());
+						if (Tokens.Length >= 2)
+						{
+							Major = Int32.Parse(Tokens[0]);
+							Minor = Int32.Parse(Tokens[1]);
+						}
+					}
+					catch (Exception)
+					{
+					}
+
+					if (Major >= 16)
+					{
+						MobileProvisionDir = "/Library/Developer/Xcode/UserData/Provisioning Profiles/";
+					}
+				}
+
+				_MobileProvisionDir = new DirectoryReference(Environment.GetEnvironmentVariable("HOME") + MobileProvisionDir);
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				return _MobileProvisionDir!;
+			}
+			else
+			{
+				_MobileProvisionDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				return _MobileProvisionDir!;
+			}
 		}
 	}
 }

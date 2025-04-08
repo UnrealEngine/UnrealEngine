@@ -31,7 +31,7 @@ namespace UnrealBuildTool
 		// this shouldn't get called if there's no SDK installed
 		public static DirectoryReference DeveloperDir => _DeveloperDir.Value!;
 
-		// the vrsion of Xcode that is installed, not any of the SDKs inside
+		// the version of Xcode that is installed, not any of the SDKs inside
 		public static Lazy<string?> InstalledXcodeVersion => new(() => _GetInstalledSDKVersion());
 
 		public static DirectoryReference GetToolchainDirectory()

@@ -29,6 +29,8 @@ namespace UnrealBuildTool
 		}
 		bool bForDistribution = false;
 
+		private static readonly DirectoryReference MobileProvisionDirRef = AppleExports.GetProvisionDirectory();
+
 		protected class VersionUtilities
 		{
 			public static string? BuildDirectory
@@ -1082,7 +1084,7 @@ namespace UnrealBuildTool
 					throw new DirectoryNotFoundException(String.Format("Provision Directory {0} not found.", ProvisionDir), null);
 				}
 
-				string LocalProvisionFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Library/MobileDevice/Provisioning Profiles");
+				string LocalProvisionFolder = MobileProvisionDirRef.FullName;
 				if (!Directory.Exists(LocalProvisionFolder))
 				{
 					Logger.LogDebug("Local Provision Folder {LocalProvisionFolder} not found, attempting to create...", LocalProvisionFolder);
@@ -1171,7 +1173,7 @@ namespace UnrealBuildTool
 			Directory.CreateDirectory(PayloadDirectory);
 			Directory.CreateDirectory(AppDirectory);
 			Directory.CreateDirectory(BuildDirectory);
-			Directory.CreateDirectory(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles");
+			Directory.CreateDirectory(MobileProvisionDirRef.FullName);
 
 			// create the entitlements file
 
@@ -1216,14 +1218,16 @@ namespace UnrealBuildTool
 			}
 			if (File.Exists(ProvisionWithPrefix))
 			{
-				Directory.CreateDirectory(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/");
-				if (File.Exists(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + ProjectProvision))
+				Directory.CreateDirectory(MobileProvisionDirRef.FullName);
+
+				string ProjectProvisionPath = DirectoryReference.Combine(MobileProvisionDirRef, ProjectProvision).FullName;
+				if (File.Exists(ProjectProvisionPath))
 				{
-					DestFileInfo = new FileInfo(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + ProjectProvision);
+					DestFileInfo = new FileInfo(ProjectProvisionPath);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
-				File.Copy(ProvisionWithPrefix, Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + ProjectProvision, true);
-				DestFileInfo = new FileInfo(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + ProjectProvision);
+				File.Copy(ProvisionWithPrefix, ProjectProvisionPath, true);
+				DestFileInfo = new FileInfo(ProjectProvisionPath);
 				DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 			}
 			if (!File.Exists(ProvisionWithPrefix) || Unreal.IsBuildMachine())
@@ -1258,13 +1262,16 @@ namespace UnrealBuildTool
 			}
 			if (File.Exists(ProvisionWithPrefix))
 			{
-				if (File.Exists(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + InProjectName + "_Distro.mobileprovision"))
+				Directory.CreateDirectory(MobileProvisionDirRef.FullName);
+				
+				string InProjectProvisionPath = DirectoryReference.Combine(MobileProvisionDirRef, InProjectName, "_Distro.mobileprovision").FullName;
+				if (File.Exists(InProjectProvisionPath))
 				{
-					DestFileInfo = new FileInfo(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + InProjectName + "_Distro.mobileprovision");
+					DestFileInfo = new FileInfo(InProjectProvisionPath);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 				}
-				File.Copy(ProvisionWithPrefix, Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + InProjectName + "_Distro.mobileprovision", true);
-				DestFileInfo = new FileInfo(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + InProjectName + "_Distro.mobileprovision");
+				File.Copy(ProvisionWithPrefix, InProjectProvisionPath, true);
+				DestFileInfo = new FileInfo(InProjectProvisionPath);
 				DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
 			}
 

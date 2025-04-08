@@ -1307,7 +1307,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					FileReference ProfileFile = AppleExports.ConvertFilePath(UnrealData.UProjectFileLocation?.Directory, ProvisionSetting);
 
-					// get mobile provision UUID, either directly or from the probision
+					// get mobile provision UUID, either directly or from the provision
 					if (ProfileFile.GetExtension() == ".mobileprovision")
 					{
 						// security will read the provision and dump out the text (plist) bits of the profile, and plutil will extract the UUID to stdout
@@ -1315,15 +1315,14 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 						// make sure it's living in user's library
 						// (note: i couldn't find a way to install it without opening Xcode, so copying it works well enough)
-						DirectoryReference UserDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-						FileReference InstalledProfileFile = FileReference.Combine(UserDir, "Library", "MobileDevice", "Provisioning Profiles", $"{UUID}.mobileprovision");
+						FileReference InstalledProfileFile = FileReference.Combine(AppleExports.GetProvisionDirectory(), $"{UUID}.mobileprovision");
 
 						// copy if needed
 						if (!FileReference.Exists(InstalledProfileFile))
 						{
 							DirectoryReference.CreateDirectory(InstalledProfileFile.Directory);
 							FileReference.Copy(ProfileFile, InstalledProfileFile);
-							Logger.LogInformation("Copying project's provision '{SourceProvision}' to your libary: '{TargetProvision}'", ProfileFile, InstalledProfileFile);
+							Logger.LogInformation("Copying project's provision '{SourceProvision}' to your library: '{TargetProvision}'", ProfileFile, InstalledProfileFile);
 						}
 
 						SigningName = UUID;
@@ -1403,7 +1402,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							XcodeCopyAppExtFilesBuildPhase EmbedAppExt = new XcodeCopyAppExtFilesBuildPhase(Project.FileCollection);
 							
 							// Get the source files
-							// XcodeFileCollection AppExtFiles = new XcodeFileCollection();
 							foreach (FileSystemInfo FSI in DI.EnumerateFileSystemInfos())
 							{
 								if (FSI.Name.StartsWith(".") || FSI.Name.EndsWith(".plist"))
@@ -1415,7 +1413,6 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 								FileReference FileRef = new FileReference(FSI.FullName);
 								XcodeSourceFile SourceFile = new XcodeSourceFile(FileRef, FileRef.Directory, XcodeProjectFileGenerator.MakeXcodeGuid());
 								Project.FileCollection.ProcessFile(SourceFile, true, false, "Source");
-
 							}
 							
 							Project.FileCollection.AddFileReference(ExtensionGuid, Extension, "explicitFileType", "wrapper.app-extension", "BUILT_PRODUCTS_DIR", "Products");
@@ -2460,11 +2457,17 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bMacSignToRunLocally", out bMacSignToRunLocally);
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningTeam", out SigningTeam);
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "CodeSigningPrefix", out SigningPrefix);
-			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{Platform}ProvisioningProfile", out ProvisioningProfile);
+			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{Platform}ProvisioningProfile_{TargetName}", out ProvisioningProfile);
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{Platform}SigningIdentity", out SigningIdentity);
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "AppCategory", out AppCategory);
 			PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "ApplicationDisplayName", out ApplicationDisplayName);
 
+			// If there's no specific App Extension signing profile, default to the app's profile
+			if (String.IsNullOrEmpty(ProvisioningProfile))
+			{
+				PlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", $"{Platform}ProvisioningProfile", out ProvisioningProfile);
+			}
+			
 			if (Platform == UnrealTargetPlatform.Mac)
 			{
 				// editor vs game metadata

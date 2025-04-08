@@ -42,20 +42,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The shared provision library directory (on PC)
 		/// </summary>
-		public static string ProvisionDirectory
-		{
-			get
-			{
-				if (OperatingSystem.IsMacOS())
-				{
-					return Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/";
-				}
-				else
-				{
-					return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/";
-				}
-			}
-		}
+		public static readonly string ProvisionDirectory = AppleExports.GetProvisionDirectory().FullName;
 
 		/// <summary>
 		/// Get the name from the Certificate
@@ -197,9 +184,9 @@ namespace UnrealBuildTool
 
 			List<FileReference> Provisions = new();
 
-			if (!Directory.Exists(CodeSigningConfig.ProvisionDirectory))
+			if (!Directory.Exists(ProvisionDirectory))
 			{
-				_logger?.LogError("Could not find provision directory '{0}'.", CodeSigningConfig.ProvisionDirectory);
+				_logger?.LogError("Could not find provision directory '{0}'.", ProvisionDirectory);
 				MatchedProvision = null;
 				return Provisions;
 			}
@@ -212,7 +199,7 @@ namespace UnrealBuildTool
 
 			Dictionary<string, MobileProvision> ProvisionLibrary = new Dictionary<string, MobileProvision>();
 
-			foreach (string ProvisionFile in Directory.EnumerateFiles(CodeSigningConfig.ProvisionDirectory, "*.mobileprovision"))
+			foreach (string ProvisionFile in Directory.EnumerateFiles(ProvisionDirectory, "*.mobileprovision"))
 			{
 				MobileProvision Provision = MobileProvisionParser.ParseFile(ProvisionFile);
 				ProvisionLibrary.Add(ProvisionFile, Provision);
@@ -805,10 +792,11 @@ namespace UnrealBuildTool
 		public static void CacheMobileProvisions()
 		{
 			_logger?.LogInformation("Caching provisions");
-			if (!Directory.Exists(CodeSigningConfig.ProvisionDirectory))
+			string ProvisionDirectory = AppleCodeSign.ProvisionDirectory;
+			if (!Directory.Exists(ProvisionDirectory))
 			{
-				_logger?.LogInformation("Provision Folder {0} doesn't exist, creating..", CodeSigningConfig.ProvisionDirectory);
-				Directory.CreateDirectory(CodeSigningConfig.ProvisionDirectory);
+				_logger?.LogInformation("Provision Folder {0} doesn't exist, creating..", ProvisionDirectory);
+				Directory.CreateDirectory(ProvisionDirectory);
 			}
 
 			List<string> ProvisionCopySrcDirectories = new List<string>();
@@ -842,7 +830,7 @@ namespace UnrealBuildTool
 					_logger?.LogInformation("Finding provisions in {0}", ProvisionCopySrcDirectory);
 					foreach (string Provision in Directory.EnumerateFiles(ProvisionCopySrcDirectory, "*.mobileprovision", SearchOption.AllDirectories))
 					{
-						string TargetFile = CodeSigningConfig.ProvisionDirectory + Path.GetFileName(Provision);
+						string TargetFile = ProvisionDirectory + Path.GetFileName(Provision);
 						if (!File.Exists(TargetFile) || File.GetLastWriteTime(TargetFile) < File.GetLastWriteTime(Provision))
 						{
 							FileInfo DestFileInfo;
@@ -874,14 +862,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void CleanMobileProvisions()
 		{
-			if (!Directory.Exists(CodeSigningConfig.ProvisionDirectory))
+			if (!Directory.Exists(AppleCodeSign.ProvisionDirectory))
 			{
-				_logger?.LogInformation("Provision Folder {0} doesn't exist, nothing to do.", CodeSigningConfig.ProvisionDirectory);
+				_logger?.LogInformation("Provision Folder {0} doesn't exist, nothing to do.", AppleCodeSign.ProvisionDirectory);
 			}
 			else
 			{
-				_logger?.LogInformation("Cleaning out contents of  Provision Folder {0}", CodeSigningConfig.ProvisionDirectory);
-				foreach (string Provision in Directory.GetFiles(CodeSigningConfig.ProvisionDirectory))
+				_logger?.LogInformation("Cleaning out contents of  Provision Folder {0}", AppleCodeSign.ProvisionDirectory);
+				foreach (string Provision in Directory.GetFiles(AppleCodeSign.ProvisionDirectory))
 				{
 					File.Delete(Provision);
 				}
@@ -906,16 +894,17 @@ namespace UnrealBuildTool
 			}
 
 			// ensure the provision directory exists
-			if (!Directory.Exists(CodeSigningConfig.ProvisionDirectory))
+			string ProvisionDirectory = AppleCodeSign.ProvisionDirectory;
+			if (!Directory.Exists(ProvisionDirectory))
 			{
-				Directory.CreateDirectory(CodeSigningConfig.ProvisionDirectory);
+				Directory.CreateDirectory(ProvisionDirectory);
 			}
 
 			if (CodeSigningConfig.bProvision)
 			{
-				if (File.Exists(CodeSigningConfig.ProvisionDirectory + "/" + CodeSigningConfig.Provision))
+				if (File.Exists(ProvisionDirectory + "/" + CodeSigningConfig.Provision))
 				{
-					return CodeSigningConfig.ProvisionDirectory + "/" + CodeSigningConfig.Provision;
+					return ProvisionDirectory + "/" + CodeSigningConfig.Provision;
 				}
 			}
 
@@ -925,25 +914,25 @@ namespace UnrealBuildTool
 
 			// cache the provision library
 			Dictionary<string, MobileProvision> ProvisionLibrary = new Dictionary<string, MobileProvision>();
-			foreach (string Provision in Directory.EnumerateFiles(CodeSigningConfig.ProvisionDirectory, "*.mobileprovision"))
+			foreach (string Provision in Directory.EnumerateFiles(ProvisionDirectory, "*.mobileprovision"))
 			{
 				MobileProvision? p = MobileProvisionParser.ParseFile(Provision);
 				if (p != null)
 				{
 					ProvisionLibrary.Add(Provision, p);
-					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID) && !File.Exists(Path.Combine(CodeSigningConfig.ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
+					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID) && !File.Exists(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
 					{
-						File.Copy(Provision, Path.Combine(CodeSigningConfig.ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
-						p = MobileProvisionParser.ParseFile(Path.Combine(CodeSigningConfig.ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
+						File.Copy(Provision, Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
+						p = MobileProvisionParser.ParseFile(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
 						if (p != null)
 						{
-							ProvisionLibrary.Add(Path.Combine(CodeSigningConfig.ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"), p);
+							ProvisionLibrary.Add(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"), p);
 						}
 					}
 				}
 			}
 
-			_logger?.LogInformation("Searching for mobile provisions that match the game '{0}' (distribution: {3}) with CFBundleIdentifier='{1}' in '{2}'", GameName, CFBundleIdentifier, CodeSigningConfig.ProvisionDirectory, CodeSigningConfig.bForDistribution);
+			_logger?.LogInformation("Searching for mobile provisions that match the game '{0}' (distribution: {3}) with CFBundleIdentifier='{1}' in '{2}'", GameName, CFBundleIdentifier, ProvisionDirectory, CodeSigningConfig.bForDistribution);
 
 			// first sort all profiles so we look at newer ones first.
 			IEnumerable<string> ProfileKeys = ProvisionLibrary.Select(KV => KV.Key)
@@ -1575,24 +1564,6 @@ namespace UnrealBuildTool
 				return Path.GetFullPath(Directory.Exists(StandardGameBuildDir) ?
 					StandardGameBuildDir :
 					GameDirectory + @"\Resources\IOS");
-			}
-		}
-
-		/// <summary>
-		/// The shared provision library directory (on PC)
-		/// </summary>
-		public static string ProvisionDirectory
-		{
-			get
-			{
-				if (Environment.OSVersion.Platform == PlatformID.MacOSX || Environment.OSVersion.Platform == PlatformID.Unix)
-				{
-					return Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/";
-				}
-				else
-				{
-					return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/";
-				}
 			}
 		}
 

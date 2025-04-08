@@ -1129,10 +1129,12 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			if (!string.IsNullOrEmpty(Provision))
 			{
 				// read the provision to get the UUID
-				if (File.Exists(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + Provision))
+				DirectoryReference MobileProvisionDir = AppleExports.GetProvisionDirectory();
+				FileReference MobileProvisionFile = FileReference.Combine(MobileProvisionDir, Provision);
+				if (File.Exists(MobileProvisionFile.FullName))
 				{
 					string UUID = "";
-					string AllText = File.ReadAllText(Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/" + Provision);
+					string AllText = File.ReadAllText(MobileProvisionDir.FullName);
 					int idx = AllText.IndexOf("<key>UUID</key>");
 					if (idx > 0)
 					{
@@ -2379,16 +2381,7 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 		string AppName = SC.IsCodeBasedProject ? SC.StageExecutables[0].Split("-".ToCharArray())[0] : "UnrealGame";
 
 		// mobile provisioning file
-		DirectoryReference MobileProvisionDir;
-		if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac)
-		{
-			MobileProvisionDir = DirectoryReference.Combine(new DirectoryReference(Environment.GetEnvironmentVariable("HOME")), "Library", "MobileDevice", "Provisioning Profiles");
-		}
-		else
-		{
-			MobileProvisionDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData), "Apple Computer", "MobileDevice", "Provisioning Profiles");
-		}
-
+		DirectoryReference MobileProvisionDir = AppleExports.GetProvisionDirectory();
 		FileReference MobileProvisionFile = null;
 		
 		if(MobileProvisionDir != null && Params.Provision != null)
