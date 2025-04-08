@@ -34,7 +34,11 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 		bHasExports = true;
 		bForceEnableExceptions = true;
 
-		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0"); // For DirectLinkUI (see FDatasmithExporterManager::FInitOptions)
+		// For DirectLinkUI (see FDatasmithExporterManager::FInitOptions)
+		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
+		
+		// Disable CrashReporter
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 
 		// todo: remove?
 		// bSupportEditAndContinue = true;

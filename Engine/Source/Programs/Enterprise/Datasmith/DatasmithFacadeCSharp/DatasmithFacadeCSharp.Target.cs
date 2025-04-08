@@ -37,6 +37,9 @@ public class DatasmithFacadeCSharpTarget : TargetRules
 		 */
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 
+		// Disable CrashReporter
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
+
 		AddPreBuildSteps(Target.Platform);
 		AddPostBuildSteps(Target.Platform);
 	}

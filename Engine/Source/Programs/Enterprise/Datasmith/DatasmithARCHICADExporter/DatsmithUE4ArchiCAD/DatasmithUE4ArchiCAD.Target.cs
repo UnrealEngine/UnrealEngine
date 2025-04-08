@@ -36,5 +36,8 @@ public class DatasmithUE4ArchiCADTarget : TargetRules
 		bHasExports = true;
 
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0"); // For DirectLinkUI (see FDatasmithExporterManager::FInitOptions)
+
+		// Disable CrashReporter
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 	}
 }

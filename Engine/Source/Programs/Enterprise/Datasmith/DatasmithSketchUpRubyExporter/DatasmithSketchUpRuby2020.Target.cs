@@ -29,6 +29,9 @@ public abstract class DatasmithSketchUpRubyBaseTarget : TargetRules
 		bForceEnableExceptions = true;
 
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0"); // For DirectLinkUI (see FDatasmithExporterManager::FInitOptions)
+
+		// Disable CrashReporter
+		GlobalDefinitions.Add("NOINITCRASHREPORTER=1");
 	}
 
 	protected void AddCopyPostBuildStep(TargetInfo Target)
