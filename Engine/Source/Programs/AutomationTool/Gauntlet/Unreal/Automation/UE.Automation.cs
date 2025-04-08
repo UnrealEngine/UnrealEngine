@@ -274,7 +274,7 @@ namespace UE
 				}
 				else
 				{
-					AppConfig.CommandLine += " -dpcvars=r.RayTracing=0";
+					AppConfig.CommandLine += " -noraytracing";
 				}
 				
 				// Options specific to Desktop platforms
