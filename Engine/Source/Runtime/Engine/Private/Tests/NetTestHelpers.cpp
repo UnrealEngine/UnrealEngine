@@ -336,7 +336,7 @@ bool FTestWorlds::CreateAndConnectClient()
 
 bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 {
-	return TickAllUntil([&Client]()
+	bool bConnected = TickAllUntil([&Client]()
 	{
 		if (UWorld* World = Client.GetWorld())
 		{
@@ -345,6 +345,13 @@ bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 		}
 		return false;
 	});
+
+	if (bConnected)
+	{
+		OnClientConnected.Broadcast(Client);
+	}
+
+	return bConnected;
 }
 
 void FTestWorlds::TickAll(int32 NumTicks)

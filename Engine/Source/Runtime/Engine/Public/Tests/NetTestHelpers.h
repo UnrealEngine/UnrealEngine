@@ -195,10 +195,6 @@ struct FTestWorlds
 	template<class PredicateT>
 	bool TickAllUntil(const PredicateT& Predicate, float DeltaSeconds = 0.0166f, int32 MaxTicks = 60);
 
-	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
-	/** Delegate called before a TickAll is executed */
-	FPreTickAll PreTickAllDelegate;
-
 	/** Ticks all server & client worlds until the passed in client world has a valid client PlayerController. */
 	ENGINE_API bool WaitForClientConnect(FTestWorldInstance& Client);
 
@@ -231,6 +227,16 @@ struct FTestWorlds
 	 * @param ServerObject The server object you want to see if it is replicated
 	 */
 	ENGINE_API bool IsServerObjectReplicated(const UObject* ServerObject) const;
+
+public:
+
+	/** Delegate called before a TickAll is executed */
+	DECLARE_MULTICAST_DELEGATE(FPreTickAll);
+	FPreTickAll PreTickAllDelegate;
+
+	/** Delegate called after a client finished connecting to the server */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnClientConnected, const FTestWorldInstance& Client);
+	FOnClientConnected OnClientConnected;
 
 public:
 
