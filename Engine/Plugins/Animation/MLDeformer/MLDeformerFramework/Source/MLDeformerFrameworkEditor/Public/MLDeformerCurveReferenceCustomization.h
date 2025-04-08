@@ -7,7 +7,7 @@
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 
-class USkeleton;
+class USkeletalMesh;
 
 namespace UE::MLDeformer
 {
@@ -33,12 +33,12 @@ namespace UE::MLDeformer
 		/** Property to change after curve has been picked. */
 		TSharedPtr<IPropertyHandle> CurveNameProperty = nullptr;
 
-		/** The Skeleton we get the curves from. */
-		TObjectPtr<USkeleton> Skeleton = nullptr;
+		/** The skeletal mesh we get the curves from. */
+		TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 
 	private:
 		virtual void OnCurveSelectionChanged(const FString& Name);
 		virtual FString OnGetSelectedCurve() const;
-		virtual USkeleton* OnGetSkeleton() const;
+		virtual USkeletalMesh* OnGetSkeletalMesh() const;
 	};
 }	// namespace UE::MLDeformer

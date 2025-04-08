@@ -111,7 +111,7 @@ namespace UE::NeuralMorphModel
 
 		TSharedPtr<SMLDeformerCurvePickerDialog> Dialog = 
 			SNew(SMLDeformerCurvePickerDialog)
-			.Skeleton(SkelMesh->GetSkeleton())
+			.SkeletalMesh(SkelMesh)
 			.AllowMultiSelect(true)
 			.IncludeList(InputInfo->GetCurveNames());
 
@@ -249,7 +249,7 @@ namespace UE::NeuralMorphModel
 		const FLinearColor HighlightColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.HighlightColor");
 		TSharedPtr<SMLDeformerCurvePickerDialog> Dialog = 
 			SNew(SMLDeformerCurvePickerDialog)
-			.Skeleton(SkelMesh->GetSkeleton())
+			.SkeletalMesh(SkelMesh)
 			.AllowMultiSelect(true)
 			.HighlightCurveNames(HighlightedCurves)
 			.HighlightCurveNamesColor(HighlightColor)

@@ -13,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "ScopedTransaction.h"
+#include "Animation/AnimCurveMetadata.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerInputCurvesWidget"
 
@@ -68,14 +69,14 @@ namespace UE::MLDeformer
 		Elements.Add(Element);
 	}
 
-	void SMLDeformerInputCurveListWidget::RefreshElements(const TArray<FName>& CurveNames, const USkeleton* Skeleton)
+	void SMLDeformerInputCurveListWidget::RefreshElements(const TArray<FName>& CurveNames, USkeletalMesh* SkeletalMesh)
 	{
 		Elements.Reset();
 
 		const FLinearColor ErrorColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.ErrorColor");
 
-		// If we have no reference skeleton, just add everything as flat list as we don't have hierarchy data.
-		if (Skeleton == nullptr)
+		// If we have no skeletal mesh, just add everything as flat list as we don't have hierarchy data.
+		if (SkeletalMesh == nullptr)
 		{
 			for (const FName CurveName : CurveNames)
 			{
@@ -90,13 +91,29 @@ namespace UE::MLDeformer
 		}
 		else
 		{
-			TArray<FName> SkeletonCurveNames;
-			Skeleton->GetCurveMetaDataNames(SkeletonCurveNames);
+			TArray<FName> AssetCurveNames;
+			if (SkeletalMesh)
+			{
+				const UAnimCurveMetaData* SkelMeshCurveData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+				if (SkelMeshCurveData)
+				{
+					TArray<FName> SkelMeshCurveNames;
+					SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
+					AssetCurveNames.Append(SkelMeshCurveNames);
+				}
+			}
+			
+			if (SkeletalMesh->GetSkeleton())
+			{
+				TArray<FName> SkeletonCurveNames;
+				SkeletalMesh->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
+				AssetCurveNames.Append(SkeletonCurveNames);
+			}
 
 			for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); ++CurveIndex)
 			{
 				const FName CurveName = CurveNames[CurveIndex];
-				const bool bExistsInSkel = SkeletonCurveNames.Contains(CurveName);
+				const bool bExistsInSkel = AssetCurveNames.Contains(CurveName);
 
 				if (InputCurvesWidget->FilterText.IsEmpty() || CurveName.ToString().Contains(InputCurvesWidget->FilterText))
 				{
@@ -231,7 +248,7 @@ namespace UE::MLDeformer
 
 			TSharedPtr<SMLDeformerCurvePickerDialog> Dialog = 
 				SNew(SMLDeformerCurvePickerDialog)
-				.Skeleton(SkelMesh->GetSkeleton())
+				.SkeletalMesh(SkelMesh)
 				.AllowMultiSelect(true)
 				.HighlightCurveNamesColor(FSlateColor(HighlightColor))
 				.HighlightCurveNames(HighlightCurveNames);
@@ -341,8 +358,7 @@ namespace UE::MLDeformer
 			CurveNames.Add(CurveRef.CurveName);		
 		}
 
-		const USkeleton* Skeleton = Model->GetSkeletalMesh() ? Model->GetSkeletalMesh()->GetSkeleton() : nullptr;
-		ListWidget->RefreshElements(CurveNames, Skeleton);
+		ListWidget->RefreshElements(CurveNames, Model->GetSkeletalMesh());
 		ListWidget->RequestListRefresh();
 
 		UMLDeformerInputInfo* InputInfo = EditorModel->GetEditorInputInfo();

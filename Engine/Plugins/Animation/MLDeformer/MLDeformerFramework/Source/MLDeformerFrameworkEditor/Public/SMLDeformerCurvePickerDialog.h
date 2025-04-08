@@ -11,6 +11,7 @@
 #include "MLDeformerEditorStyle.h"
 
 class USkeleton;
+class USkeletalMesh;
 
 namespace UE::MLDeformer
 {
@@ -77,7 +78,7 @@ namespace UE::MLDeformer
 		friend class SMLDeformerCurvePickerListView;
 
 		SLATE_BEGIN_ARGS(SMLDeformerCurvePickerDialog) {}
-		SLATE_ARGUMENT(USkeleton*, Skeleton)					// The skeleton to pick the curves from.
+		SLATE_ARGUMENT(USkeletalMesh*, SkeletalMesh)			// The skeleton to pick the curves from.
 		SLATE_ARGUMENT(TArray<FName>, IncludeList)				// If empty, all curves can be picked. If not empty, only show curves with names inside this list.
 		SLATE_ARGUMENT(TArray<FName>, HighlightCurveNames)		// The curve names to highlight, if any.
 		SLATE_ARGUMENT(FSlateColor, HighlightCurveNamesColor)	// The text color to use for this highlighting.
@@ -107,7 +108,7 @@ namespace UE::MLDeformer
 		TArray<FName> PickedCurveNames;
 		TArray<FName> IncludeList;
 		FString FilterText;
-		TObjectPtr<USkeleton> Skeleton;
+		TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 		TArray<FName> HighlightCurveNames;
 		FSlateColor HighlightColor = FSlateColor(FLinearColor::White);
 		bool bAllowMultiSelect = true;

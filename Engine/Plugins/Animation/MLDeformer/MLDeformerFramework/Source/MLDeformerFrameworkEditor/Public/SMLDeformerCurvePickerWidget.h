@@ -11,13 +11,13 @@
 
 class SComboButton;
 class SSearchBox;
-class USkeleton;
+class USkeletalMesh;
 
 DECLARE_DELEGATE_OneParam(FOnCurveSelectionChanged, const FString&);
 DECLARE_DELEGATE_OneParam(FOnCurveNamePicked, const FString&)
 
 DECLARE_DELEGATE_RetVal(FString, FOnGetSelectedCurve);
-DECLARE_DELEGATE_RetVal(USkeleton*, FOnGetSkeleton);
+DECLARE_DELEGATE_RetVal(USkeletalMesh*, FOnGetSkeletalMesh)
 
 
 namespace UE::MLDeformer
@@ -31,7 +31,7 @@ namespace UE::MLDeformer
 	public:
 		SLATE_BEGIN_ARGS(SCurvePickerWidget) {}
 		SLATE_EVENT(FOnCurveNamePicked, OnCurveNamePicked)
-		SLATE_EVENT(FOnGetSkeleton, OnGetSkeleton)
+		SLATE_EVENT(FOnGetSkeletalMesh, OnGetSkeletalMesh)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs);
@@ -49,14 +49,14 @@ namespace UE::MLDeformer
 		/** Delegate fired when a curve name is picked. */
 		FOnCurveNamePicked OnCurveNamePicked;
 
-		/** Provide us with a skeleton. */
-		FOnGetSkeleton OnGetSkeleton;
+		/** Provide us with a skeletal mesh. */
+		FOnGetSkeletalMesh OnGetSkeletalMesh;
 
 		/** The search filter box. */
 		TSharedPtr<SSearchBox> SearchBox;
 
-		/** The skeleton to get the curves from. */
-		TObjectPtr<USkeleton> Skeleton;
+		/** The skeletal mesh to get the curves from. */
+		TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
 		/** The names of the curves we are displaying. */
 		TArray<TSharedPtr<FString>> CurveNames;
@@ -81,7 +81,7 @@ namespace UE::MLDeformer
 		SLATE_BEGIN_ARGS(SCurveSelectionWidget) {}
 			SLATE_EVENT(FOnCurveSelectionChanged, OnCurveSelectionChanged);
 			SLATE_EVENT(FOnGetSelectedCurve, OnGetSelectedCurve);
-			SLATE_EVENT(FOnGetSkeleton, OnGetSkeleton)
+			SLATE_EVENT(FOnGetSkeletalMesh, OnGetSkeletalMesh)
 		SLATE_END_ARGS();
 
 		void Construct(const FArguments& InArgs);
@@ -89,7 +89,7 @@ namespace UE::MLDeformer
 	private: 
 		TSharedRef<SWidget> CreateSkeletonWidgetMenu();
 		void OnSelectionChanged(const FString& CurveName);
-		USkeleton* GetSkeleton() const;
+		USkeletalMesh* GetSkeletalMesh() const;
 		FText GetCurrentCurveName() const;
 		FText GetFinalToolTip() const;
 
@@ -97,7 +97,7 @@ namespace UE::MLDeformer
 		TSharedPtr<SComboButton> CurvePickerButton;
 		FOnCurveSelectionChanged OnCurveSelectionChanged;
 		FOnGetSelectedCurve OnGetSelectedCurve;
-		FOnGetSkeleton OnGetSkeleton;
+		FOnGetSkeletalMesh OnGetSkeletalMesh;
 		FText SuppliedToolTip;
 		FText SelectedCurve;
 	};

@@ -30,15 +30,13 @@ namespace UE::MLDeformer
 				SNew(SCurveSelectionWidget)
 				.OnCurveSelectionChanged(this, &FMLDeformerCurveReferenceCustomization::OnCurveSelectionChanged)
 				.OnGetSelectedCurve(this, &FMLDeformerCurveReferenceCustomization::OnGetSelectedCurve)
-				.OnGetSkeleton(this, &FMLDeformerCurveReferenceCustomization::OnGetSkeleton)
+				.OnGetSkeletalMesh(this, &FMLDeformerCurveReferenceCustomization::OnGetSkeletalMesh)
 			];
 		}
 	}
 
 	void FMLDeformerCurveReferenceCustomization::SetSkeleton(TSharedRef<IPropertyHandle> StructPropertyHandle) 
 	{
-		Skeleton = nullptr;
-
 		TArray<UObject*> Objects;
 		StructPropertyHandle->GetOuterObjects(Objects);
 		check(Objects.Num() == 1);
@@ -47,7 +45,7 @@ namespace UE::MLDeformer
 		check(DeformerModel);
 
 		bool bInvalidSkeletonIsError = false;
-		Skeleton = DeformerModel->GetSkeleton(bInvalidSkeletonIsError, nullptr);
+		SkeletalMesh = DeformerModel->GetSkeletalMesh();
 	}
 
 	TSharedPtr<IPropertyHandle> FMLDeformerCurveReferenceCustomization::FindStructMemberProperty(TSharedRef<IPropertyHandle> PropertyHandle, const FName& PropertyName)
@@ -84,8 +82,8 @@ namespace UE::MLDeformer
 		return CurveName;
 	}
 
-	USkeleton* FMLDeformerCurveReferenceCustomization::OnGetSkeleton() const
+	USkeletalMesh* FMLDeformerCurveReferenceCustomization::OnGetSkeletalMesh() const
 	{
-		return Skeleton;
+		return SkeletalMesh;
 	}
 }	// namespace UE::MLDeformer

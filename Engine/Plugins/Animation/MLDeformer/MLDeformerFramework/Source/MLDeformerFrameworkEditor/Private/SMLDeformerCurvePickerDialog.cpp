@@ -5,6 +5,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Dialog/SCustomDialog.h"
 #include "Animation/Skeleton.h"
+#include "Animation/AnimCurveMetadata.h"
+#include "Engine/SkeletalMesh.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerCurvePickerWidget"
 
@@ -98,7 +100,7 @@ namespace UE::MLDeformer
 			.AllowMultiSelect(bAllowMultiSelect)
 			.PickerDialog(SharedThis(this));
 
-		if (Skeleton == nullptr)
+		if (SkeletalMesh == nullptr)
 		{
 			return ListView;
 		}
@@ -140,27 +142,43 @@ namespace UE::MLDeformer
 
 		return FReply::Unhandled();
 	}
-
+	
 	void SMLDeformerCurvePickerDialog::RefreshListElements() const 
 	{
 		CurveListView->Clear();
 
-		TArray<FName> SkeletonCurveNames;
-		Skeleton->GetCurveMetaDataNames(SkeletonCurveNames);
+		TArray<FName> CurveNames;
+		const UAnimCurveMetaData* SkelMeshCurveData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+		if (SkelMeshCurveData)
+		{
+			TArray<FName> SkelMeshCurveNames;
+			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
+			CurveNames.Append(SkelMeshCurveNames);
+		}
+		
+		if (SkeletalMesh->GetSkeleton())
+		{
+			TArray<FName> SkeletonCurveNames;
+			SkeletalMesh->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
+			for (const FName& CurveName : SkeletonCurveNames)
+			{
+				CurveNames.AddUnique(CurveName);
+			}
+		}
 
-		for (const FName SkelCurveName : SkeletonCurveNames)
+		for (const FName CurveName : CurveNames)
 		{
 			// Check if we want to include this bone.
-			bool bIncludeCurve = (FilterText.IsEmpty() || SkelCurveName.ToString().Contains(FilterText));
+			bool bIncludeCurve = (FilterText.IsEmpty() || CurveName.ToString().Contains(FilterText));
 			if (!IncludeList.IsEmpty())
 			{
-				bIncludeCurve &= IncludeList.Contains(SkelCurveName);
+				bIncludeCurve &= IncludeList.Contains(CurveName);
 			}
 
 			if (bIncludeCurve)
 			{
-				TSharedPtr<FMLDeformerCurvePickerElement> Element = MakeShared<FMLDeformerCurvePickerElement>(SkelCurveName, FSlateColor::UseForeground());
-				Element->TextColor = (HighlightCurveNames.Contains(SkelCurveName)) ? HighlightColor : FSlateColor::UseForeground();
+				TSharedPtr<FMLDeformerCurvePickerElement> Element = MakeShared<FMLDeformerCurvePickerElement>(CurveName, FSlateColor::UseForeground());
+				Element->TextColor = (HighlightCurveNames.Contains(CurveName)) ? HighlightColor : FSlateColor::UseForeground();
 				CurveListView->AddElement(Element);
 			}
 		}
@@ -176,7 +194,7 @@ namespace UE::MLDeformer
 	void SMLDeformerCurvePickerDialog::Construct(const FArguments& InArgs)
 	{
 		HighlightCurveNames = InArgs._HighlightCurveNames;
-		Skeleton = InArgs._Skeleton;
+		SkeletalMesh = InArgs._SkeletalMesh;
 		HighlightColor = InArgs._HighlightCurveNamesColor;
 		bAllowMultiSelect = InArgs._AllowMultiSelect;
 		IncludeList = InArgs._IncludeList;

@@ -1762,13 +1762,29 @@ namespace UE::MLDeformer
 		}
 
 		check(Model->GetSkeletalMesh());
-		USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
+
+		TArray<FName> CurveList;
+		if (Model->GetSkeletalMesh()->GetSkeleton())
+		{
+			Model->GetSkeletalMesh()->GetSkeleton()->GetCurveMetaDataNames(CurveList);
+		}
+
+		const UAnimCurveMetaData* SkelMeshCurveData = Model->GetSkeletalMesh()->GetAssetUserData<UAnimCurveMetaData>();
+		if (SkelMeshCurveData)
+		{
+			TArray<FName> SkelMeshCurveNames;
+			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
+			for (const FName CurveName : SkelMeshCurveNames)
+			{
+				CurveList.AddUnique(CurveName);
+			}
+		}
+		
+		const USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		check(Skeleton);
 
 		TArray<FName> AnimatedCurveList;
-		TArray<FName> SkeletonCurveNames;
-		Skeleton->GetCurveMetaDataNames(SkeletonCurveNames);
-		for (const FName SkeletonCurveName : SkeletonCurveNames)
+		for (const FName SkeletonCurveName : CurveList)
 		{
 			const TArray<FFloatCurve>& AnimCurves = DataModel->GetFloatCurves();
 			for (const FFloatCurve& AnimCurve : AnimCurves)
@@ -1795,10 +1811,10 @@ namespace UE::MLDeformer
 			}
 		}
 
-		TArray<FMLDeformerCurveReference>& CurveList = Model->GetCurveIncludeList();
+		TArray<FMLDeformerCurveReference>& CurveIncludeList = Model->GetCurveIncludeList();
 		for (const FName CurveName : AnimatedCurveList)
 		{
-			CurveList.AddUnique(FMLDeformerCurveReference(CurveName));
+			CurveIncludeList.AddUnique(FMLDeformerCurveReference(CurveName));
 		}
 	}
 

@@ -9,6 +9,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Animation/Skeleton.h"
+#include "Engine/SkeletalMesh.h"
 
 #define LOCTEXT_NAMESPACE "SCurvePickerWidget"
 
@@ -17,11 +18,11 @@ namespace UE::MLDeformer
 	void SCurvePickerWidget::Construct(const FArguments& InArgs)
 	{
 		OnCurveNamePicked = InArgs._OnCurveNamePicked;
-		OnGetSkeleton = InArgs._OnGetSkeleton;
+		OnGetSkeletalMesh = InArgs._OnGetSkeletalMesh;
 
-		if (OnGetSkeleton.IsBound())
+		if (OnGetSkeletalMesh.IsBound())
 		{
-			Skeleton = OnGetSkeleton.Execute();
+			SkeletalMesh = OnGetSkeletalMesh.Execute();
 		}
 
 		ChildSlot
@@ -74,13 +75,21 @@ namespace UE::MLDeformer
 		CurveNames.Empty();
 		UniqueCurveNames.Empty();
 
-		// Get the curve names.
-		if (Skeleton)
+		const UAnimCurveMetaData* SkelMeshCurveData = SkeletalMesh->GetAssetUserData<UAnimCurveMetaData>();
+		if (SkelMeshCurveData)
+		{
+			TArray<FName> SkelMeshCurveNames;
+			SkelMeshCurveData->GetCurveMetaDataNames(SkelMeshCurveNames);
+			for (const FName& CurveName : SkelMeshCurveNames)
+			{
+				UniqueCurveNames.Add(CurveName.ToString());
+			}
+		}
+		
+		if (SkeletalMesh->GetSkeleton())
 		{
 			TArray<FName> SkeletonCurveNames;
-			Skeleton->GetCurveMetaDataNames(SkeletonCurveNames);
-
-			UniqueCurveNames.Reserve(SkeletonCurveNames.Num());
+			SkeletalMesh->GetSkeleton()->GetCurveMetaDataNames(SkeletonCurveNames);
 			for (const FName& CurveName : SkeletonCurveNames)
 			{
 				UniqueCurveNames.Add(CurveName.ToString());
@@ -117,7 +126,7 @@ namespace UE::MLDeformer
 	{
 		OnCurveSelectionChanged = InArgs._OnCurveSelectionChanged;
 		OnGetSelectedCurve = InArgs._OnGetSelectedCurve;
-		OnGetSkeleton = InArgs._OnGetSkeleton;
+		OnGetSkeletalMesh = InArgs._OnGetSkeletalMesh;
 
 		SuppliedToolTip = InArgs._ToolTipText.Get();
 
@@ -142,7 +151,7 @@ namespace UE::MLDeformer
 
 		TSharedRef<SCurvePickerWidget> ListWidget = SNew(SCurvePickerWidget)
 			.OnCurveNamePicked(this, &SCurveSelectionWidget::OnSelectionChanged)
-			.OnGetSkeleton(OnGetSkeleton);
+			.OnGetSkeletalMesh(OnGetSkeletalMesh);
 
 		CurvePickerButton->SetMenuContentWidgetToFocus(ListWidget->GetFilterTextWidget());
 
@@ -175,11 +184,11 @@ namespace UE::MLDeformer
 		return FText::Format(LOCTEXT("CurveClickToolTip", "Curve: {0}\n\n{1}"), GetCurrentCurveName(), SuppliedToolTip);
 	}
 
-	USkeleton* SCurveSelectionWidget::GetSkeleton() const
+	USkeletalMesh* SCurveSelectionWidget::GetSkeletalMesh() const
 	{
-		if (OnGetSkeleton.IsBound())
+		if (OnGetSkeletalMesh.IsBound())
 		{
-			return OnGetSkeleton.Execute();
+			return OnGetSkeletalMesh.Execute();
 		}
 
 		return nullptr;

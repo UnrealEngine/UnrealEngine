@@ -11,7 +11,7 @@
 #include "UObject/NameTypes.h"
 #include "Styling/SlateColor.h"
 
-class USkeleton;
+class USkeletalMesh;
 
 namespace UE::MLDeformer
 {
@@ -72,7 +72,7 @@ namespace UE::MLDeformer
 		void Construct(const FArguments& InArgs);
 		const TArray<TSharedPtr<FMLDeformerInputCurveListElement>>& GetElements() const	{ return Elements; }
 		void AddElement(TSharedPtr<FMLDeformerInputCurveListElement> Element);
-		void RefreshElements(const TArray<FName>& CurveNames, const USkeleton* Skeleton);
+		void RefreshElements(const TArray<FName>& CurveNames, USkeletalMesh* SkeletalMesh);
 
 	private:
 		TSharedRef<ITableRow> MakeTableRowWidget(TSharedPtr<FMLDeformerInputCurveListElement> InItem, const TSharedRef<STableViewBase>& OwnerTable);
