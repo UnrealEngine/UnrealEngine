@@ -21,7 +21,6 @@ namespace RemoteControlPresetColumns
 	static FName OwnerName = TEXT("OwnerName");
 	static FName SubobjectPath = TEXT("Subobject Path");
 	static FName Description = TEXT("Description");
-	static FName Mask = TEXT("Mask");
 	static FName Value = TEXT("Value");
 	static FName BindingStatus = TEXT("BindingStatus");
 	static FName Status = TEXT("Status");

@@ -483,10 +483,7 @@ namespace UE::RemoteControl::ProtocolEntityProcessor
 				const TTuple<FRemoteControlProtocolEntity*, double>* EntityToValuePtr = Algo::FindByPredicate(PropertyData.EntityToValueMap,
 					[&PropertyName, &PropertyData](const TTuple<FRemoteControlProtocolEntity*, double>& EntityToValuePair)
 					{
-						const ERCMask Mask = EntityToValuePair.Key->GetOverridenMask() == ERCMask::NoMask ?
-							PropertyData.Property->GetActiveMasks() :
-							EntityToValuePair.Key->GetOverridenMask();
-
+						const ERCMask Mask = EntityToValuePair.Key->GetOverridenMask();
 						return Masking::IsInMask<VectorType>(PropertyName, Mask);
 					});
 
@@ -763,11 +760,6 @@ namespace UE::RemoteControl::ProtocolEntityProcessor
 			if (!PropertyToDataPair.Value.Property->IsBound())
 			{
 				UE_LOG(LogRemoteControl, Warning, TEXT("Entity isn't bound to any objects."));
-				continue;
-			}
-
-			if (RemoteControlProperty->GetActiveMasks() == ERCMask::NoMask)
-			{
 				continue;
 			}
 

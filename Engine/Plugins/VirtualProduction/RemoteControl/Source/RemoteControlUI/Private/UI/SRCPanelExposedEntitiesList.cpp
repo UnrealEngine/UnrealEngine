@@ -42,8 +42,6 @@
 #define LOCTEXT_NAMESPACE "RemoteControlPanelEntitiesList"
 
 TSet<FName> SRCPanelExposedEntitiesList::DefaultProtocolColumns = {
-//	RemoteControlPresetColumns::LinkIdentifier,
-	RemoteControlPresetColumns::Mask,
 	RemoteControlPresetColumns::Status,
 	RemoteControlPresetColumns::BindingStatus,
 };
@@ -120,10 +118,6 @@ public:
 			if (InColumnName == RemoteControlPresetColumns::Status || InColumnName == RemoteControlPresetColumns::BindingStatus)
 			{
 				HorizontalAlignment = HAlign_Center;
-			}
-			else if (InColumnName == RemoteControlPresetColumns::Mask)
-			{
-				HorizontalAlignment = HAlign_Left;
 			}
 
 			HorizontalBox->AddSlot()
@@ -2080,11 +2074,7 @@ SHeaderRow::FColumn::FArguments SRCPanelExposedEntitiesList::CreateColumn(const 
 
 int32 SRCPanelExposedEntitiesList::GetColumnIndex(const FName& ForColumn) const
 {
-	if (ForColumn == RemoteControlPresetColumns::Mask)
-	{
-		return GetColumnIndex_Internal(ForColumn, RemoteControlPresetColumns::Description, ERCColumn::ERC_After);
-	}
-	else if (ForColumn == RemoteControlPresetColumns::Status)
+	if (ForColumn == RemoteControlPresetColumns::Status)
 	{
 		return GetColumnIndex_Internal(ForColumn, RemoteControlPresetColumns::Value, ERCColumn::ERC_After);
 	}
@@ -2155,10 +2145,6 @@ FText SRCPanelExposedEntitiesList::GetColumnLabel(const FName& ForColumn) const
 	else if (ForColumn == RemoteControlPresetColumns::PropertyIdentifier)
 	{
 		return LOCTEXT("RCPresetPropertyIdColumnHeader_Label", "Property ID");
-	}
-	else if (ForColumn == RemoteControlPresetColumns::Mask)
-	{
-		return LOCTEXT("RCPresetMaskColumnHeader", "Mask");
 	}
 	else if (ForColumn == RemoteControlPresetColumns::Status)
 	{

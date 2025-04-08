@@ -150,17 +150,30 @@ bool FRemoteControlField::CanBindObject(const UObject* InObjectToBind) const
 
 void FRemoteControlField::ClearMask(ERCMask InMaskBit)
 {
-	ActiveMasks &= ~(uint8)InMaskBit;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActiveMasks_DEPRECATED &= ~(uint8)InMaskBit;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FRemoteControlField::EnableMask(ERCMask InMaskBit)
 {
-	ActiveMasks |= (uint8)InMaskBit;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActiveMasks_DEPRECATED |= (uint8)InMaskBit;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FRemoteControlField::HasMask(ERCMask InMaskBit) const
 {
-	return (ActiveMasks & (uint8)InMaskBit) != (uint8)ERCMask::NoMask;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return (ActiveMasks_DEPRECATED & (uint8)InMaskBit) != (uint8)ERCMask::NoMask;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+ERCMask FRemoteControlField::GetActiveMasks() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return (ERCMask)ActiveMasks_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FRemoteControlField::PostSerialize(const FArchive& Ar)

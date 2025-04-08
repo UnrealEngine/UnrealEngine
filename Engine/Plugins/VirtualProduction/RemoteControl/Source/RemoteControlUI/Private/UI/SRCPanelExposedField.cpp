@@ -408,11 +408,7 @@ TSharedRef<SWidget> SRCPanelExposedField::GetWidget(const FName ForColumnName, c
 {
 	if (HasProtocolExtension())
 	{
-		if (ForColumnName == RemoteControlPresetColumns::Mask)
-		{
-			return SNew(SRCProtocolMask, WeakField);
-		}
-		else if (ForColumnName == RemoteControlPresetColumns::Status)
+		if (ForColumnName == RemoteControlPresetColumns::Status)
 		{
 			return SNew(STextBlock)
 				.Text(LOCTEXT("StatusText", "!"))
