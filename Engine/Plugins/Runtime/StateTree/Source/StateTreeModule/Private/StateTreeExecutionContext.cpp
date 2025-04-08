@@ -1539,7 +1539,7 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 			// Enter state tasks can fail/succeed, treat it same as tick.
 			const EStateTreeRunStatus LastTickStatus = EnterState(NextTransition);
 
-			NextTransition.Reset();
+			NextTransition = FStateTreeTransitionResult();
 
 			Exec.LastTickStatus = LastTickStatus;
 
@@ -2138,11 +2138,21 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 		return EStateTreeRunStatus::Failed;
 	}
 
-	FStateTreeTransitionResult TransitionResult = FStateTreeTransitionResult(Transition);
+	// A reentrant call to ForceTransition or a call from Start, Tick or Stop must be deferred.
+	if (GetExecState().CurrentPhase != EStateTreeUpdatePhase::Unset)
+	{
+		UE_STATETREE_DEBUG_LOG_EVENT(this, Warning, TEXT("Can't force a transition while %s"), *UEnum::GetDisplayValueAsText(GetExecState().CurrentPhase).ToString());
+		return EStateTreeRunStatus::Unset;
+	}
 
-	ExitState(TransitionResult);
+	TOptional<FStateTreeTransitionResult> TransitionResult = MakeTransitionResult(Transition);
+	if (!TransitionResult.IsSet())
+	{
+		return EStateTreeRunStatus::Unset;
+	}
 
-	return EnterState(TransitionResult);
+	ExitState(TransitionResult.GetValue());
+	return EnterState(TransitionResult.GetValue());
 }
 
 FStateTreeDataView FStateTreeExecutionContext::GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle)
@@ -2677,7 +2687,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 
 	if (bRecordTransitions)
 	{
-		RecordedTransitions.Add(FRecordedStateTreeTransitionResult(Transition));
+		RecordedTransitions.Add(MakeRecordedTransitionResult(Transition));
 	}
 
 	// Allocate new tasks.
@@ -2722,10 +2732,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 		// We'll add new states one by one, so that active states contain only the states which have EnterState called.
 		CurrentFrame.ActiveStates.Reset();
 
-		// Create new status
-		const FCompactStateTreeFrame* FrameInfo = NextFrame.StateTree->GetFrameFromHandle(NextFrame.RootState);
-		ensureAlwaysMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the root frame."));
-		CurrentFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
+		if (!ensureMsgf(CurrentFrame.ActiveTasksStatus.IsValid(), TEXT("Frame is not formed correct.")))
+		{
+			// Create the status. We lost the previous tasks' completion status.
+			const FCompactStateTreeFrame* FrameInfo = NextFrame.StateTree->GetFrameFromHandle(NextFrame.RootState);
+			ensureAlwaysMsgf(FrameInfo, TEXT("The compiled data is invalid. It should contains the information for the root frame."));
+			CurrentFrame.ActiveTasksStatus = FrameInfo ? FStateTreeTasksCompletionStatus(*FrameInfo) : FStateTreeTasksCompletionStatus();
+		}
 
 		// Get previous active states, they are used to calculate transition type.
 		FStateTreeActiveStates PreviousActiveStates;
@@ -4428,7 +4441,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Trigger transitions with events: %s"), *DebugGetEventsAsString());
 	}
 
-	NextTransition.Reset();
+	NextTransition = FStateTreeTransitionResult();
 
 	//
 	// Process transition requests
@@ -5036,13 +5049,119 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// now starting from the linked parent state. If we run out of retires in the selection loop (e.g. very deep hierarchy)
 				// we will continue on next tick.
 				TriggerTransitionsFromFrameIndex = ParentFrameIndex;
-				NextTransition.Reset();
+				NextTransition = FStateTreeTransitionResult();
 				return false;
 			}
 		}
 	}
 
 	return NextTransition.TargetState.IsValid();
+}
+
+TOptional<FStateTreeTransitionResult> FStateTreeExecutionContext::MakeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition) const
+{
+	FStateTreeTransitionResult Result;
+
+	for (int32 RecordedFrameIndex = 0; RecordedFrameIndex < RecordedTransition.NextActiveFrames.Num(); RecordedFrameIndex++)
+	{
+		const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame = RecordedTransition.NextActiveFrames[RecordedFrameIndex];
+
+		if (RecordedExecutionFrame.StateTree == nullptr)
+		{
+			return {};
+		}
+
+		if (RecordedExecutionFrame.StateTree->GetStateFromHandle(RecordedExecutionFrame.RootState) == nullptr)
+		{
+			return {};
+		}
+
+		const FCompactStateTreeFrame* CompactFrame = RecordedExecutionFrame.StateTree->GetFrameFromHandle(RecordedExecutionFrame.RootState);
+		if (CompactFrame == nullptr)
+		{
+			return {};
+		}
+
+		FStateTreeExecutionFrame& ExecutionFrame = Result.NextActiveFrames.AddDefaulted_GetRef();
+		ExecutionFrame.StateTree = RecordedExecutionFrame.StateTree;
+		ExecutionFrame.RootState = RecordedExecutionFrame.RootState;
+		ExecutionFrame.ActiveStates = RecordedExecutionFrame.ActiveStates;
+		ExecutionFrame.ActiveTasksStatus = FStateTreeTasksCompletionStatus(*CompactFrame);
+		ExecutionFrame.bIsGlobalFrame = RecordedExecutionFrame.bIsGlobalFrame;
+
+		FStateTreeFrameStateSelectionEvents& StateTreeFrameStateSelectionEvents = Result.NextActiveFrameEvents.AddDefaulted_GetRef();
+		for (int32 EventIdx = 0; EventIdx < RecordedExecutionFrame.EventIndices.Num(); EventIdx++)
+		{
+			if (RecordedTransition.NextActiveFrameEvents.IsValidIndex(EventIdx))
+			{
+				const FStateTreeEvent& RecordedStateTreeEvent = RecordedTransition.NextActiveFrameEvents[EventIdx];
+				StateTreeFrameStateSelectionEvents.Events[EventIdx] = FStateTreeSharedEvent(RecordedStateTreeEvent);
+			}
+		}
+	}
+
+
+	if (Result.NextActiveFrames.Num() != Result.NextActiveFrameEvents.Num())
+	{
+		return {};
+	}
+
+	if (RecordedTransition.SourceStateTree == nullptr)
+	{
+		return {};
+	}
+
+	if (RecordedTransition.SourceStateTree->GetFrameFromHandle(RecordedTransition.SourceRootState) == nullptr)
+	{
+		return {};
+	}
+
+	Result.SourceState = RecordedTransition.SourceState;
+	Result.TargetState = RecordedTransition.TargetState;
+	Result.Priority = RecordedTransition.Priority;
+	Result.SourceStateTree = RecordedTransition.SourceStateTree;
+	Result.SourceRootState = RecordedTransition.SourceRootState;
+
+	return Result;
+}
+
+FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const
+{
+	check(Transition.NextActiveFrames.Num() == Transition.NextActiveFrameEvents.Num());
+
+	const FStateTreeExecutionState& Exec = GetExecState();
+
+	FRecordedStateTreeTransitionResult Result;
+
+	for (int32 FrameIndex = 0; FrameIndex < Transition.NextActiveFrames.Num(); FrameIndex++)
+	{
+		const FStateTreeExecutionFrame& ExecutionFrame = Transition.NextActiveFrames[FrameIndex];
+		const FStateTreeFrameStateSelectionEvents& StateSelectionEvents = Transition.NextActiveFrameEvents[FrameIndex];
+
+		FRecordedStateTreeExecutionFrame& RecordedFrame = Result.NextActiveFrames.AddDefaulted_GetRef();
+		RecordedFrame.StateTree = ExecutionFrame.StateTree;
+		RecordedFrame.RootState = ExecutionFrame.RootState;
+		RecordedFrame.ActiveStates = ExecutionFrame.ActiveStates;
+		RecordedFrame.bIsGlobalFrame = ExecutionFrame.bIsGlobalFrame;
+
+		for (int32 StateIndex = 0; StateIndex < ExecutionFrame.ActiveStates.Num(); StateIndex++)
+		{
+			const FStateTreeEvent* Event = StateSelectionEvents.Events[StateIndex].Get();
+			if (Event)
+			{
+				const int32 EventIndex = Result.NextActiveFrameEvents.Add(*Event);
+				RecordedFrame.EventIndices[StateIndex] = static_cast<uint8>(EventIndex);
+			}
+		}
+	}
+
+	Result.SourceState = Transition.SourceState;
+	Result.TargetState = Transition.TargetState;
+	Result.Priority = Transition.Priority;
+	Result.SourceStateTree = Transition.SourceStateTree;
+	Result.SourceRootState = Transition.SourceRootState;
+
+	return Result;
 }
 
 bool FStateTreeExecutionContext::SelectState(const FStateTreeExecutionFrame& CurrentFrame,

@@ -893,6 +893,11 @@ protected:
 	 */
 	bool TriggerTransitions();
 
+	/** Create a new transition result from a recorded transition result. It will fail if the recorded transition is malformed. */
+	TOptional<FStateTreeTransitionResult> MakeTransitionResult(const FRecordedStateTreeTransitionResult& Transition) const;
+	/** Create a new recorded transition from a transition result. */
+	FRecordedStateTreeTransitionResult MakeRecordedTransitionResult(const FStateTreeTransitionResult& Transition) const;
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Replaced with FStateTreeTasksCompletionStatus")
 	/** Confirms that the frame and state ID are valid and the task index is correct. */

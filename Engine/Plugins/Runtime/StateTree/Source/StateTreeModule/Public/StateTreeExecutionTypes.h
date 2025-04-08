@@ -870,8 +870,10 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 	GENERATED_BODY()
 
 	FStateTreeExecutionFrame() = default;
+	UE_DEPRECATED(5.6, "The recorded frame doesn't have all the needed information to properly form an FStateTreeExecutionFrame.")
 	FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame);
 
+	//@todo Refactor IsSameFrame to use FrameID
 	bool IsSameFrame(const FStateTreeExecutionFrame& OtherFrame) const
 	{
 		return StateTree == OtherFrame.StateTree && RootState == OtherFrame.RootState;
@@ -1122,16 +1124,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStateTreeTransitionResult& operator=(FStateTreeTransitionResult&&) = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeTransitionResult to crate a new transition.")
 	FStateTreeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition);
-	
+
 	void Reset()
 	{
-		NextActiveFrames.Reset();
-		CurrentRunStatus = EStateTreeRunStatus::Unset;
-		TargetState = FStateTreeStateHandle::Invalid;
-		CurrentState = FStateTreeStateHandle::Invalid;
-		ChangeType = EStateTreeStateChangeType::Changed;
-		Priority = EStateTreeTransitionPriority::None;
+		*this = FStateTreeTransitionResult();
 	}
 
 	/** States selected as result of the transition. */
@@ -1195,6 +1193,7 @@ struct STATETREEMODULE_API FRecordedStateTreeExecutionFrame
 	GENERATED_BODY()
 
 	FRecordedStateTreeExecutionFrame() = default;
+	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to crate a new recorded transition.")
 	FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame);
 
 	/** The State Tree used for ticking this frame. */
@@ -1218,10 +1217,10 @@ struct STATETREEMODULE_API FRecordedStateTreeExecutionFrame
 };
 
 /*
-* Captured state tree transition result that can be cached for recording purposes.
-* Primarily, when transitions are recorded through this structure, we can replicate them down
-* to clients to keep our state tree in sync.
-*/
+ * Captured state tree transition result that can be cached for recording purposes.
+ * Primarily, when transitions are recorded through this structure, we can replicate them down
+ * to clients to keep our state tree in sync.
+ */
 USTRUCT()
 struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 {
@@ -1231,7 +1230,7 @@ struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 	FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition);
 
    	/** States selected as result of the transition. */
-    UPROPERTY()
+	UPROPERTY()
 	TArray<FRecordedStateTreeExecutionFrame> NextActiveFrames;
 
 	/** Captured events from the transition that we've recorded */

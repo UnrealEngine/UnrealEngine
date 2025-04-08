@@ -303,6 +303,12 @@ public:
 	[[nodiscard]] STATETREEMODULE_API UE::StateTree::FTasksCompletionStatus GetStatus(TNotNull<const UStateTree*> StateTree);
 	[[nodiscard]] STATETREEMODULE_API UE::StateTree::FConstTasksCompletionStatus GetStatus(TNotNull<const UStateTree*> StateTree) const;
 
+	/** @return true when the status is initialized correctly. */
+	[[nodiscard]] bool IsValid() const
+	{
+		return BufferNum > 0;
+	}
+
 	STATETREEMODULE_API void Push(const FCompactStateTreeState& State);
 
 	STATETREEMODULE_API bool Serialize(FArchive& Ar);
