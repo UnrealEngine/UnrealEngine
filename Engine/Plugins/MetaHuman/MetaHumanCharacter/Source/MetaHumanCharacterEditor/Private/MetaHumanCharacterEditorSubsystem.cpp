@@ -67,6 +67,7 @@
 #include "ControlRigBlueprint.h"
 #include "DNAUtilities.h"
 #include "Tasks/Task.h"
+#include "ChaosClothAsset/BodyUserData.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -840,11 +841,11 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 			// Add body user data
 			{
 				// Body data that we want to record as asset user data
-				UMetaHumanCharacterMergedBodyAssetUserData* BodyUserData = OutGeneratedAssets.MergedBodyAndFaceSkelMesh->GetAssetUserData<UMetaHumanCharacterMergedBodyAssetUserData>();
+				UChaosOutfitAssetBodyUserData* BodyUserData = OutGeneratedAssets.MergedBodyAndFaceSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
 
 				if (!BodyUserData)
 				{
-					BodyUserData = NewObject<UMetaHumanCharacterMergedBodyAssetUserData>(OutGeneratedAssets.MergedBodyAndFaceSkelMesh);
+					BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(OutGeneratedAssets.MergedBodyAndFaceSkelMesh);
 					OutGeneratedAssets.MergedBodyAndFaceSkelMesh->AddAssetUserData(BodyUserData);
 				}
 
