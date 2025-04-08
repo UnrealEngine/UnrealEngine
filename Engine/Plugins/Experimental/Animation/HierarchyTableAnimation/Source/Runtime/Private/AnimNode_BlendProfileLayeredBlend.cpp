@@ -225,8 +225,11 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 				TargetCurve,
 				[this](UE::Anim::FCurveElement& InOutBaseElement, const UE::Anim::FCurveElement& InBlendElement, UE::Anim::ENamedValueUnionFlags InFlags)
 					{
-						InOutBaseElement.Value = FMath::Lerp(InOutBaseElement.Value, InBlendElement.Value, BlendWeight);
-						InOutBaseElement.Flags |= InBlendElement.Flags; // Should this only apply when the weight is relevant?
+						if (InFlags == UE::Anim::ENamedValueUnionFlags::BothArgsValid || InFlags == UE::Anim::ENamedValueUnionFlags::ValidArg1)
+						{
+							InOutBaseElement.Value = FMath::Lerp(InOutBaseElement.Value, InBlendElement.Value, BlendWeight);
+							InOutBaseElement.Flags |= InBlendElement.Flags; // Should this only apply when the weight is relevant?
+						}
 					});
 		}
 	}
