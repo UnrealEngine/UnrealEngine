@@ -538,14 +538,19 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 	if (GIasReportHttpAnalyticsEnabled)
 	{
+		const int64 ByteCount = GDeltaTracking.Get(TEXTVIEW("IasHttpDownloadedBytes"), GHttpDownloadedBytes.Get());
+		const double DataRateBPS = GHttpDurationMsSum > 0 ? static_cast<double>(ByteCount) / (static_cast<double>(GHttpDurationMsSum) / 1000.0) : 0.0;
+
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 			,TRACK_DELTA("IasHttpErrorCount", GHttpErrorCount.Get())
 			,TRACK_DELTA("IasHttpDecodeErrors", GHttpDecodeErrorCount.Get())
 			,TRACK_DELTA("IasHttpRetryCount", GHttpRetryCount.Get())
 			,TRACK_DELTA("IasHttpGetCount", GHttpGetCount.Get())
-			,TRACK_DELTA("IasHttpDownloadedBytes", GHttpDownloadedBytes.Get())
-			,TEXT("IasHttpDurationMeanAvg"), GHttpAvgDuration.GetMean()
-			,TEXT("IasHttpDurationStdDev"), GHttpAvgDuration.GetDeviation()
+			//,TRACK_DELTA("IasHttpDownloadedBytes", GHttpDownloadedBytes.Get()) // Disabled for now as we need ByteCount for DataRateBPS above.
+			, TEXT("IasHttpDownloadedBytes"), ByteCount
+			,TEXT("IasHttpDurationMean"), GHttpAvgDuration.GetMean()
+			,TEXT("IasHttpDurationSum"), GHttpDurationMsSum
+			,TEXT("IasHttpDataRateMean"), DataRateBPS
 		);
 	}
 
@@ -575,6 +580,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 		// These values we can just reset as they are only being used with analytics
 		GHttpAvgDuration.Reset();
+		GHttpDurationMsSum = 0;
 	}
 
 #undef TRACK_DELTA
@@ -625,17 +631,25 @@ private:
 	void Report(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override
 	{
 		// Report if the system has ever actually managed to make a connection
-		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0);
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
+			,TEXT("IasHttpDistributedEndpointResolved"), GHttpDistributedEndpointResolved
+			,TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0
+		);
 
 		if (GIasReportHttpAnalyticsEnabled)
 		{
+			const double DataRateBPS = Http.TotalDuration.GetValue() > 0 ? static_cast<double>(Http.DownloadedBytes.GetValue()) / (static_cast<double>(Http.TotalDuration.GetValue()) / 1000.0) : 0.0;
+			const double DurationMean = Http.GetCount.GetValue() ? static_cast<double>(Http.TotalDuration.GetValue()) / static_cast<double>(Http.GetCount.GetValue()) : 0.0;
+
 			AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 				, TEXT("IasHttpErrorCount"), Http.ErrorCount.GetValue()
 				, TEXT("IasHttpDecodeErrorCount"), Http.DecodeErrorCount.GetValue()
 				, TEXT("IasHttpRetryCount"), Http.RetryCount.GetValue()
 				, TEXT("IasHttpGetCount"), Http.GetCount.GetValue()
 				, TEXT("IasHttpDownloadedBytes"), Http.DownloadedBytes.GetValue()
-				, TEXT("IasHttpTotalDuration"), Http.TotalDuration.GetValue()
+				, TEXT("IasHttpDurationMean"), DurationMean
+				, TEXT("IasHttpDurationSum"), Http.TotalDuration.GetValue()
+				, TEXT("IasHttpDataRateMean"), DataRateBPS
 			);
 		}
 

@@ -1540,7 +1540,7 @@ void FOnDemandIoBackend::ProcessHttpRequests(FMultiEndpointHttpClient& HttpClien
 								ChunkRequest->HostGroup.OnSuccessfulResponse();
 
 								ChunkRequest->Chunk = MoveTemp(HttpResponse.Body);
-								Stats.OnHttpGet(ChunkRequest->Chunk.DataSize(), HttpResponse.DurationMilliseconds);
+								Stats.OnHttpGet(ChunkRequest->Chunk.DataSize(), HttpResponse.Sample.RecvMs);
 
 								UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
 									{

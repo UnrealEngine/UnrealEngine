@@ -55,13 +55,14 @@ struct FMultiEndpointHttpClientResponse
 {
 	const bool	IsOk() const { return StatusCode > 199 && StatusCode < 299; }
 
-	FIoBuffer	Body;
-	FString		Reason;
-	uint64		DurationMilliseconds = 0;
-	uint32		StatusCode = 0;
-	uint32		RetryCount = 0;
-	int32		HostIndex = INDEX_NONE;
-	int8		CDNCacheStatus = -1;
+	FIoBuffer					Body;
+	FString						Reason;
+	HTTP::FTicketPerf::FSample	Sample;
+	uint64						DurationMilliseconds = 0;
+	uint32						StatusCode = 0;
+	uint32						RetryCount = 0;
+	int32						HostIndex = INDEX_NONE;
+	int8						CDNCacheStatus = -1;
 };
 
 /**

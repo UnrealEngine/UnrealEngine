@@ -8,7 +8,7 @@
 #endif
 
 #if !defined(IAS_HTTP_WITH_PERF)
-#	define IAS_HTTP_WITH_PERF !UE_BUILD_SHIPPING
+#	define IAS_HTTP_WITH_PERF 1
 #endif
 
 #define UE_API IOSTOREHTTPCLIENT_API
