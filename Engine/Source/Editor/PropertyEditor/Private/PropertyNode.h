@@ -1046,6 +1046,11 @@ public:
 	bool ParentOrSelfHasMetaData(const FName& MetaDataKey) const;
 
 	/**
+	 * Gets the property we should use to read meta-data
+	 */
+	FProperty* GetMetaDataProperty();
+
+	/**
 	 * Invalidates the cached state of this node in all children;
 	 */
 	void InvalidateCachedState();

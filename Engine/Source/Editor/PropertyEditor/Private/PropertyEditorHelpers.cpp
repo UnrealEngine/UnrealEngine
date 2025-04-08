@@ -715,6 +715,9 @@ namespace PropertyEditorHelpers
 			return;
 		}
 
+		const FProperty* MetadataProperty = PropertyNode->GetMetaDataProperty();
+		check(MetadataProperty); // As NodeProperty is non-null, this should always be valid at this point.
+
 		// If the property is an item of a const container, don't create any buttons.
 		const FArrayProperty* OuterArrayProp = NodeProperty->GetOwner<FArrayProperty>();
 		const FSetProperty* OuterSetProp = NodeProperty->GetOwner<FSetProperty>();
@@ -759,7 +762,7 @@ namespace PropertyEditorHelpers
 					Class = NodeProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MetaClass"));
 				}
 
-				if (Class && FKismetEditorUtilities::CanCreateBlueprintOfClass(Class) && !NodeProperty->HasMetaData("DisallowCreateNew"))
+				if (Class && FKismetEditorUtilities::CanCreateBlueprintOfClass(Class) && !MetadataProperty->HasMetaData("DisallowCreateNew"))
 				{
 					OutRequiredButtons.Add(EPropertyButton::NewBlueprint);
 				}
@@ -848,9 +851,9 @@ namespace PropertyEditorHelpers
 
 		if( OuterArrayProp )
 		{
-			if( PropertyNode->HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly) && !(OuterArrayProp->PropertyFlags & CPF_EditFixedSize) )
+			if( PropertyNode->HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly) && !(MetadataProperty->PropertyFlags & CPF_EditFixedSize) )
 			{
-				if (OuterArrayProp->HasMetaData(TEXT("NoElementDuplicate")))
+				if (MetadataProperty->HasMetaData(TEXT("NoElementDuplicate")))
 				{
 					OutRequiredButtons.Add( EPropertyButton::Insert_Delete );
 				}

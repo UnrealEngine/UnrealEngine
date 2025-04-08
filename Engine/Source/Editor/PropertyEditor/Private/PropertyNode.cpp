@@ -3698,6 +3698,23 @@ bool FPropertyNode::ParentOrSelfHasMetaData(const FName& MetaDataKey) const
 	return false;
 }
 
+FProperty* FPropertyNode::GetMetaDataProperty()
+{
+	FProperty* MetaDataProperty = GetProperty();
+
+	// If we are part of an array, we need to take our meta-data from the array property
+	if (GetArrayIndex() != INDEX_NONE)
+	{
+		FPropertyNode* ParentNode = GetParentNode();
+		if (ParentNode)
+		{
+			MetaDataProperty = ParentNode->GetProperty();
+		}
+	}
+	
+	return MetaDataProperty;
+}
+
 void FPropertyNode::InvalidateCachedState()
 {
 	bUpdateDiffersFromDefault = true;

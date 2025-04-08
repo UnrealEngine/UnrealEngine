@@ -3019,25 +3019,13 @@ FProperty* FPropertyHandleBase::GetProperty() const
 
 FProperty* FPropertyHandleBase::GetMetaDataProperty() const
 {
-	FProperty* MetaDataProperty = nullptr;
-
 	TSharedPtr<FPropertyNode> PropertyNode = Implementation->GetPropertyNode();
 	if( PropertyNode.IsValid() )
 	{
-		MetaDataProperty = PropertyNode->GetProperty();
-		
-		// If we are part of an array, we need to take our meta-data from the array property
-		if( PropertyNode->GetArrayIndex() != INDEX_NONE )
-		{
-			TSharedPtr<FPropertyNode> ParentNode = PropertyNode->GetParentNodeSharedPtr();
-			if (ParentNode)
-			{
-				MetaDataProperty = ParentNode->GetProperty();
-			}
-		}
+		return PropertyNode->GetMetaDataProperty();
 	}
 
-	return MetaDataProperty;
+	return nullptr;
 }
 
 bool FPropertyHandleBase::HasMetaData(const FName& Key) const
