@@ -207,10 +207,11 @@ void FPackagesDialogModule::RemoveAllPackageItems()
 void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState InChecked, 
 	bool InDisabled/*=false*/, FString InIconName/*=TEXT("SavePackages.SCC_DlgNoIcon")*/, FString InIconToolTip/*=TEXT("")*/)
 {
-	FName AssetName;
-	FName OwnerName;
+	FString AssetDisplayName;
+	UE::Core::FVersePath VersePath;
+	FString OwnerName;
 
-	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
 
 	// Lookup for the first asset in the package
 	UObject* FoundAsset = nullptr;
@@ -238,29 +239,34 @@ void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState I
 		TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(FoundAsset->GetClass());
 		if (AssetTypeActions.IsValid())
 		{
-			AssetName = *AssetTypeActions.Pin()->GetObjectDisplayName(FoundAsset);
+			AssetDisplayName = AssetTypeActions.Pin()->GetObjectDisplayName(FoundAsset);
 		}
 		else
 		{
-			AssetName = FoundAsset->GetFName();
+			AssetDisplayName = FoundAsset->GetName();
 		}
 
-		OwnerName = FoundAsset->GetOutermostObject()->GetFName();
+		if (AssetToolsModule.Get().ShowingContentVersePath())
+		{
+			VersePath = FoundAsset->GetVersePath();
+		}
+
+		OwnerName = FoundAsset->GetOutermostObject()->GetName();
 	}
 
 	// Last resort, display the package name
-	if (AssetName == NAME_None)
+	if (AssetDisplayName.IsEmpty())
 	{
-		AssetName = *FPackageName::GetShortName(InPackage->GetFName());
+		AssetDisplayName = FPackageName::GetShortName(InPackage->GetFName());
 	}
 
-	const FString Extension = (InPackage->GetPackageFlags() & PKG_ContainsMap) ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+	const FString& Extension = (InPackage->GetPackageFlags() & PKG_ContainsMap) ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
 	FString FileName = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(InPackage->GetName(), Extension));
 
 	// Ensure that the filename is formatted in a way that the current platform natively understands. 
 	FPaths::MakePlatformFilename(FileName);
 	
-	PackagesDialogWidget.Get()->Add(MakeShareable(new FPackageItem(InPackage, AssetName.ToString(), FileName, OwnerName.ToString(), InChecked, InDisabled, InIconName, InIconToolTip)));
+	PackagesDialogWidget.Get()->Add(MakeShareable(new FPackageItem(InPackage, MoveTemp(AssetDisplayName), MoveTemp(FileName), MoveTemp(VersePath), MoveTemp(OwnerName), InChecked, InDisabled, MoveTemp(InIconName), MoveTemp(InIconToolTip))));
 }
 
 /**

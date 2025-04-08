@@ -7,6 +7,7 @@
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
 #include "Containers/UnrealString.h"
+#include "Containers/VersePath.h"
 #include "Delegates/Delegate.h"
 #include "HAL/PlatformCrt.h"
 #include "ISourceControlModule.h"
@@ -148,16 +149,17 @@ private:
 class FPackageItem : public TSharedFromThis<FPackageItem>
 {
 public:
-	FPackageItem(UPackage* InPackage, const FString& InAssetName, const FString& InFileName, const FString& InOwnerName, ECheckBoxState InState, bool InDisabled = false, FString InIconName=TEXT(""), FString InIconToolTip=TEXT(""))
+	FPackageItem(UPackage* InPackage, FString&& InAssetDisplayName, FString&& InFileName, UE::Core::FVersePath&& InVersePath, FString&& InOwnerName, ECheckBoxState InState, bool InDisabled, FString&& InIconName, FString&& InIconToolTip)
 		: Package(InPackage)
-		, AssetName(InAssetName)
+		, AssetDisplayName(MoveTemp(InAssetDisplayName))
 		, PackageName(FPackageName::ObjectPathToPackageName(InPackage->GetName()))
-		, FileName(InFileName)
-		, OwnerName(InOwnerName)
+		, FileName(MoveTemp(InFileName))
+		, VersePath(MoveTemp(InVersePath))
+		, OwnerName(MoveTemp(InOwnerName))
 		, State(InState)
 		, Disabled(InDisabled)
-		, IconName(InIconName)
-		, IconToolTip(InIconToolTip)
+		, IconName(MoveTemp(InIconName))
+		, IconToolTip(MoveTemp(InIconToolTip))
 	{
 		/** if the item is checked and disabled make the state Undetermined */
 		if(State == ECheckBoxState::Checked && Disabled)
@@ -240,11 +242,11 @@ public:
 	bool IsDisabled() const { return Disabled; }
 
 	/**
-	 * Gets the name of the asset item
+	 * Gets the display name of the primary asset item
 	 *
-	 * @return the name of the asset item
+	 * @return the display name of the asset item
 	 */
-	const FString& GetAssetName() const { return AssetName; }
+	const FString& GetAssetDisplayName() const { return AssetDisplayName; }
 
 	/**
 	 * Gets the name of the package item
@@ -259,6 +261,13 @@ public:
 	 * @return the name of the file item
 	 */
 	const FString& GetFileName() const { return FileName; }
+
+	/**
+	 * Gets the Verse path of the primary asset item
+	 *
+	 * @return the Verse path of the primary asset item
+	 */
+	const UE::Core::FVersePath& GetVersePath() const { return VersePath; }
 
 	/**
 	 * Gets the name of the file owner item
@@ -353,9 +362,10 @@ public:
 
 private:
 	UPackage* Package; 						// The package associated with this entry
-	FString AssetName;						// Name of the asset to display
+	FString AssetDisplayName;				// Name of the asset to display
 	FString PackageName;					// Name of the package to display
 	FString FileName;						// Name of the file
+	UE::Core::FVersePath VersePath;			// Verse path to display
 	FString OwnerName;						// Name of the owner of the file
 	ECheckBoxState State;					// The state of the checkbox
 	bool Disabled; 							// if the entry is disabled

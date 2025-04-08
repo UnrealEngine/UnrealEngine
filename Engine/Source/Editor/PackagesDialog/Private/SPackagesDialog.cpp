@@ -564,20 +564,7 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 {
 	check(Item.IsValid());
 
-	// Choose the icon based on the severity
-	const FSlateBrush* IconBrush = Item->GetIconName().IsEmpty() ? FStyleDefaults::GetNoBrush() : FAppStyle::GetBrush(*(Item->GetIconName()));
-
 	const FMargin RowPadding(3, 3, 3, 3);
-
-	// Extract the type and color for the package
-	FColor PackageColor;
-	FText PackageType;
-	Item->GetTypeNameAndColor(PackageType, PackageColor);
-
-	const FString AssetName = Item->GetAssetName();
-	const FString OwnerName = Item->GetOwnerName();
-	const FString PackageName = Item->GetPackageName();
-	const FString FileName = Item->GetFileName();
 
 	TSharedPtr<SWidget> ItemContentWidget;
 
@@ -620,6 +607,9 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_IconLabel)
 	{
+		// Choose the icon based on the severity
+		const FSlateBrush* IconBrush = Item->GetIconName().IsEmpty() ? FStyleDefaults::GetNoBrush() : FAppStyle::GetBrush(*(Item->GetIconName()));
+
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.HAlign(HAlign_Center)
@@ -633,17 +623,21 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_AssetLabel)
 	{
+		const FString& AssetDisplayName = Item->GetAssetDisplayName();
+
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(RowPadding)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(AssetName))
+				.Text(FText::FromString(AssetDisplayName))
 				.IsEnabled(!Item->IsDisabled())
 			];
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_OwnerLabel)
 	{
+		const FString& OwnerName = Item->GetOwnerName();
+
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(RowPadding)
@@ -656,18 +650,28 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_PackageLabel)
 	{
+		const FString& PackageName = Item->GetPackageName();
+		const FString& FileName = Item->GetFileName();
+		const UE::Core::FVersePath& VersePath = Item->GetVersePath();
+
+		// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(RowPadding)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(PackageName))
+				.Text(FText::FromString(VersePath.IsValid() ? VersePath.ToString() : PackageName))
 				.ToolTipText(FText::FromString(FileName))
 				.IsEnabled(!Item->IsDisabled())
 			];
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_TypeLabel)
 	{
+		// Extract the type and color for the package
+		FColor PackageColor;
+		FText PackageType;
+		Item->GetTypeNameAndColor(PackageType, PackageColor);
+
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(RowPadding)
@@ -725,6 +729,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 					FExecuteAction::CreateLambda( [SelectedItems] ()
 					{
 						TArray<FString> Paths;
+						Paths.Reserve(SelectedItems.Num());
 						for (const TSharedPtr<FPackageItem>& PackageItem: SelectedItems)
 						{
 							if (!PackageItem->GetFileName().IsEmpty())
@@ -732,7 +737,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 								Paths.Add(PackageItem->GetFileName());
 							}
 						}
-						FPlatformApplicationMisc::ClipboardCopy(*FString::Join(Paths, TEXT("\n")));
+						FPlatformApplicationMisc::ClipboardCopy(*FString::Join(Paths, LINE_TERMINATOR));
 					} ),
 					FCanExecuteAction::CreateLambda( [SelectedItems] ()
 					{
@@ -751,6 +756,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 					FExecuteAction::CreateLambda( [SelectedItems] ()
 					{
 						TArray<FString> Paths;
+						Paths.Reserve(SelectedItems.Num());
 						for (const TSharedPtr<FPackageItem>& PackageItem: SelectedItems)
 						{
 							if (!PackageItem->GetFileName().IsEmpty())
@@ -758,10 +764,42 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 								Paths.Add(PackageItem->GetPackageName());
 							}
 						}
-						FPlatformApplicationMisc::ClipboardCopy(*FString::Join(Paths, TEXT("\n")));
+						FPlatformApplicationMisc::ClipboardCopy(*FString::Join(Paths, LINE_TERMINATOR));
 					} )
 				)
 			);	
+
+			const FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
+			if (AssetToolsModule.Get().ShowingContentVersePath())
+			{
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("SCCCopyVersePathToClipboard", "Copy Verse Path"),
+					LOCTEXT("SCCCopyVersePathToClipboardTooltip", "Copies the Verse path to the clipboard."),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([SelectedItems]()
+						{
+							TArray<FString> VersePaths;
+							VersePaths.Reserve(SelectedItems.Num());
+							for (const TSharedPtr<FPackageItem>& PackageItem: SelectedItems)
+							{
+								if (PackageItem->GetVersePath().IsValid())
+								{
+									VersePaths.Add(PackageItem->GetVersePath().ToString());
+								}
+							}
+							FPlatformApplicationMisc::ClipboardCopy(*FString::Join(VersePaths, LINE_TERMINATOR));
+						} ),
+						FCanExecuteAction::CreateLambda([SelectedItems]()
+						{
+							return Algo::AnyOf(SelectedItems, [](const TSharedPtr<FPackageItem>& PackageItem)
+							{
+								return PackageItem->GetVersePath().IsValid();
+							});
+						})
+					)
+				);
+			}
 		}
 		MenuBuilder.EndSection();
 	}
@@ -938,82 +976,82 @@ void SPackagesDialog::RequestSort()
 
 void SPackagesDialog::SortTree()
 {
+	TFunction<int32(const TSharedPtr<FPackageItem>&, const TSharedPtr<FPackageItem>&)> CompareColumn;
+
 	if (SortByColumn == SPackagesDialogDefs::ColumnID_AssetLabel)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetAssetName() < B->GetAssetName(); } );
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetAssetName() >= B->GetAssetName(); } );
-		}
+			return A->GetAssetDisplayName().Compare(B->GetAssetDisplayName());
+		};
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_OwnerLabel)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetOwnerName() < B->GetOwnerName(); } );
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetOwnerName() >= B->GetOwnerName(); } );
-		}
+			return A->GetOwnerName().Compare(B->GetOwnerName());
+		};
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_PackageLabel)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetPackageName() < B->GetPackageName(); } );
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetPackageName() >= B->GetPackageName(); } );
-		}
+			if (A->GetVersePath().IsValid() && B->GetVersePath().IsValid())
+			{
+				return A->GetVersePath().Compare(B->GetVersePath());
+			}
+			else if (A->GetVersePath().IsValid())
+			{
+				return A->GetVersePath().ToString().Compare(B->GetPackageName());
+			}
+			else if (B->GetVersePath().IsValid())
+			{
+				return A->GetPackageName().Compare(B->GetVersePath().ToString());
+			}
+			else
+			{
+				return A->GetPackageName().Compare(B->GetPackageName());
+			}
+		};
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_TypeLabel)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetTypeName().CompareTo(B->GetTypeName()) < 0; } );
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetTypeName().CompareTo(B->GetTypeName()) >= 0; } );
-		}
+			return A->GetTypeName().CompareTo(B->GetTypeName());
+		};
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_IconLabel)
 	{
-		if (SortMode == EColumnSortMode::Ascending)
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetIconName() < B->GetIconName(); } );
-		}
-		else if (SortMode == EColumnSortMode::Descending)
-		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetIconName() >= B->GetIconName(); } );
-		}
+			return A->GetIconName().Compare(B->GetIconName());
+		};
 	}
 	else if (SortByColumn == SPackagesDialogDefs::ColumnID_CheckedOutByLabel)
 	{
+		CompareColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+		{
+			return A->GetCheckedOutByString().Compare(B->GetCheckedOutByString());
+		};
+	}
+
+	if (CompareColumn)
+	{
 		if (SortMode == EColumnSortMode::Ascending)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetCheckedOutByString() < B->GetCheckedOutByString(); });
+			Items.Sort([&CompareColumn](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return CompareColumn(A, B) < 0;
+			});
 		}
 		else if (SortMode == EColumnSortMode::Descending)
 		{
-			Items.Sort([](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B) {
-				return A->GetCheckedOutByString() >= B->GetCheckedOutByString(); });
+			Items.Sort([&CompareColumn](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
+			{
+				return CompareColumn(A, B) > 0;
+			});
 		}
 	}
 }
