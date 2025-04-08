@@ -48,15 +48,6 @@ namespace PCGContextHelpers
 
 FPCGContext::~FPCGContext()
 {
-	// Release the collection data before removing from GC gathering list from the executor to make sure there's no gap in coverage here
-	InputData.Reset();
-	OutputData.Reset();
-
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
-	{
-		Executor->RemoveReleasedContextForGC(this);
-	}
-
 	// This should not happen, might be a missing call to FPCGContext::Release
 	// Clear Handle context pointer so that we don't double delete the FPCGContext
 	ensureMsgf(!Handle, TEXT("FPCGContext deleted without first setting the Handle to nullptr, probably a delete that should be replaced by a FPCGContext::Release call"));
@@ -539,36 +530,11 @@ void FPCGContext::AddStructReferencedObjects(FReferenceCollector& Collector)
 	AddExtraStructReferencedObjects(Collector);
 }
 
-void FPCGContext::Release(FPCGContext* InContext)
-{
-	if (!InContext)
-	{
-		return;
-	}
-
-	// Adds this to the tracked contexts so we ensure that the data isn't GC'ed too early for the context destructor to behave properly.
-	if(TSharedPtr<FPCGGraphExecutor> Executor = InContext->GraphExecutor.Pin())
-	{
-		Executor->AddReleasedContextForGC(InContext);
-	}
-
-	if (!InContext->Handle)
-	{
-		delete InContext;
-	}
-	else
-	{
-		// Release the Handle SharedPtr (at this point only captured and pinned Handles can keep the Context alive)
-		// The Context will get deleted when the handle gets released
-		InContext->Handle = nullptr;
-	}
-}
-
 FPCGTaskId FPCGContext::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin(); Executor && InParams.ExecutionSource)
+	if (GraphExecutor && InParams.ExecutionSource)
 	{
-		return Executor->ScheduleGraph(InParams);
+		return GraphExecutor->ScheduleGraph(InParams);
 	}
 	else
 	{
@@ -578,9 +544,9 @@ FPCGTaskId FPCGContext::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 
 FPCGTaskId FPCGContext::ScheduleGeneric(const FPCGScheduleGenericParams& InParams)
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
+	if (GraphExecutor)
 	{
-		return Executor->ScheduleGeneric(InParams);
+		return GraphExecutor->ScheduleGeneric(InParams);
 	}
 	else
 	{
@@ -590,9 +556,9 @@ FPCGTaskId FPCGContext::ScheduleGeneric(const FPCGScheduleGenericParams& InParam
 
 bool FPCGContext::GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData)
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
+	if (GraphExecutor)
 	{
-		return Executor->GetOutputData(InTaskId, OutData);
+		return GraphExecutor->GetOutputData(InTaskId, OutData);
 	}
 	else
 	{
@@ -602,9 +568,9 @@ bool FPCGContext::GetOutputData(FPCGTaskId InTaskId, FPCGDataCollection& OutData
 
 void FPCGContext::ClearOutputData(FPCGTaskId InTaskId)
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
+	if (GraphExecutor)
 	{
-		Executor->ClearOutputData(InTaskId);
+		GraphExecutor->ClearOutputData(InTaskId);
 	}
 }
 
@@ -616,17 +582,17 @@ void FPCGContext::InitializeGraphExecutor(FPCGContext* InContext)
 
 void FPCGContext::StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput)
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
+	if (GraphExecutor)
 	{
-		Executor->GetCache().StoreInCache(Params, InOutput);
+		GraphExecutor->GetCache().StoreInCache(Params, InOutput);
 	}
 }
 
 bool FPCGContext::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const
 {
-	if (TSharedPtr<FPCGGraphExecutor> Executor = GraphExecutor.Pin())
+	if (GraphExecutor)
 	{
-		return Executor->GetCache().GetFromCache(Params, OutOutput);
+		return GraphExecutor->GetCache().GetFromCache(Params, OutOutput);
 	}
 	else
 	{

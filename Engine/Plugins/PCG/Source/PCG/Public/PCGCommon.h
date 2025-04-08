@@ -274,8 +274,6 @@ namespace PCGSystemSwitches
 	extern TAutoConsoleVariable<bool> CVarDirtyLoadAsPreviewOnLoad;
 	extern TAutoConsoleVariable<bool> CVarForceDynamicGraphDispatch;
 #endif
-
-	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 }
 
 /** Describes space referential for operations that create data */

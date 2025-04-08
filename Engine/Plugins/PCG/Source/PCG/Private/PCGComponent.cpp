@@ -2100,12 +2100,11 @@ bool UPCGComponent::CanEditChange(const FProperty* InProperty) const
 
 void UPCGComponent::BeginDestroy()
 {
-	GeneratedGraphOutput.Reset();
-	PerPinGeneratedOutput.Reset();
-
 #if WITH_EDITOR
 	// BeginDestroy will end up calling OnComponentDestroyed and in this specific case we don't want to rename our Outputs to transient package.
 	// Known case where GeneratedGraphOutput can be non empty here is the editor exit purge.
+	GeneratedGraphOutput.Reset();
+
 	if (GraphInstance)
 	{
 		GraphInstance->OnGraphChangedDelegate.RemoveAll(this);

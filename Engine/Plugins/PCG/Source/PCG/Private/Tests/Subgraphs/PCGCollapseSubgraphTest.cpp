@@ -271,7 +271,7 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 	// Temporary solution to run a full graph and extract the resulting points.
 	auto ExecuteGraph = [&TestData](UPCGGraph* GraphToExecute, double FirstConstant, double SecondConstant) -> TArray<FPCGPoint>
 	{
-		TSharedPtr<FPCGGraphExecutor> GraphExecutor = MakeShared<FPCGGraphExecutor>();
+		FPCGGraphExecutor GraphExecutor;
 		TArray<FPCGPoint> OutputPoints;
 		bool bDone = false;
 
@@ -279,15 +279,15 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 		TestData.TestPCGComponent->GetGraphInstance()->SetGraphParameter<double>(TEXT("FloatConstant"), FirstConstant);
 		TestData.TestPCGComponent->GetGraphInstance()->SetGraphParameter<double>(TEXT("AnotherConstant"), SecondConstant);
 
-		const FPCGTaskId TaskId = GraphExecutor->Schedule(TestData.TestPCGComponent);
+		const FPCGTaskId TaskId = GraphExecutor.Schedule(TestData.TestPCGComponent);
 
 		// TODO: Post-release GraphExecutor should be setting this on the Component
 		TestData.SetCurrentGenerationTask(TaskId);
 
-		const FPCGTaskId FinalTaskId = GraphExecutor->ScheduleGeneric([&OutputPoints, &GraphExecutor, TaskId, &bDone]() -> bool
+		const FPCGTaskId FinalTaskId = GraphExecutor.ScheduleGeneric([&OutputPoints, &GraphExecutor, TaskId, &bDone]() -> bool
 		{
 			FPCGDataCollection OutputData{};
-			GraphExecutor->GetOutputData(TaskId, OutputData);
+			GraphExecutor.GetOutputData(TaskId, OutputData);
 
 			if (OutputData.TaggedData.Num() == 1)
 			{
@@ -303,7 +303,7 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 
 		while(!bDone)
 		{
-			GraphExecutor->Execute();
+			GraphExecutor.Execute();
 		}
 
 		return OutputPoints;
