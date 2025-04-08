@@ -7,7 +7,6 @@
 #include "Online/LeaderboardsEOSGS.h"
 #include "Online/LobbiesEOSGS.h"
 #include "Online/OnlineIdEOSGS.h"
-#include "Online/OnlineServicesEOSGSPlatformFactory.h"
 #include "Online/StatsEOSGS.h"
 #include "Online/SessionsEOSGS.h"
 #include "Online/TitleFileEOSGS.h"

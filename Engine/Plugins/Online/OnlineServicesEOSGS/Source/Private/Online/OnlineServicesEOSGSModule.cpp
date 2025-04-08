@@ -7,7 +7,6 @@
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
 #include "Online/OnlineServicesRegistry.h"
-#include "Online/OnlineServicesEOSGSPlatformFactory.h"
 #include "Online/SessionsEOSGS.h"
 
 namespace UE::Online
@@ -58,9 +57,6 @@ void FOnlineServicesEOSGSModule::StartupModule()
 
 	static FOnlineSessionInviteIdRegistryEOSGS SessionInviteIdRegistry(EOnlineServices::Epic);
 	FOnlineIdRegistryRegistry::Get().RegisterSessionInviteIdRegistry(EOnlineServices::Epic, &SessionInviteIdRegistry, GetRegistryPriority());
-
-	// Initialize the platform factory on startup.  This is necessary for the SDK to bind to rendering and input very early.
-	FOnlineServicesEOSGSPlatformFactory::Get();
 }
 
 void FOnlineServicesEOSGSModule::ShutdownModule()
@@ -69,8 +65,6 @@ void FOnlineServicesEOSGSModule::ShutdownModule()
 	FOnlineIdRegistryRegistry::Get().UnregisterAccountIdRegistry(EOnlineServices::Epic, GetRegistryPriority());
 	FOnlineIdRegistryRegistry::Get().UnregisterSessionIdRegistry(EOnlineServices::Epic, GetRegistryPriority());
 	FOnlineIdRegistryRegistry::Get().UnregisterSessionInviteIdRegistry(EOnlineServices::Epic, GetRegistryPriority());
-
-	UE::Online::FOnlineServicesEOSGSPlatformFactory::TearDown();
 }
 
 /* UE::Online */ }
