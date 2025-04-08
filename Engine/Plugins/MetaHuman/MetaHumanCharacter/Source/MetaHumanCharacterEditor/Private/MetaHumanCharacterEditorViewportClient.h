@@ -24,24 +24,37 @@ public:
 	virtual bool InputAxis(const FInputKeyEventArgs& InEventArgs) override;
 	virtual void OverridePostProcessSettings(FSceneView& View) override;
 	virtual void SetupViewForRendering(FSceneViewFamily& InViewFamily, FSceneView& InOutView) override;
+	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
+	virtual bool ShouldOrbitCamera() const override;
 	//~End FEditorViewportClientInterface
 
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> WeakCharacterActor;
 	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter;
 
-	void FocusOnFace();
-
-	void FocusOnBody();
-
-	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame);
+	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
+	void SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
 
 	void ChangeRenderQuality(EMetaHumanCharacterRenderingQuality InRenderQuality);
 
+	void SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget);
+
 private:
-	
+
+	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);
+
+	void FocusOnBody(float InDistanceScale, const FVector& InOffset, bool bInInstant);
+
 	struct FPostProcessSettings PostProcessSettings;
 
 	void SetTransmissionForAllLights(bool bTransmissionEnabled);
 
+private:
+	/** Flag whether an initial viewport camera framing has been performed. */
+	bool bIsViewportFramed;
 
+	/** Camera framing for auto framing mode. */
+	EMetaHumanCharacterCameraFrame AutoSelectedFrame;
+
+	/** Last selected camera framing in viewport. */
+	EMetaHumanCharacterCameraFrame LastSelectedFrame;
 };

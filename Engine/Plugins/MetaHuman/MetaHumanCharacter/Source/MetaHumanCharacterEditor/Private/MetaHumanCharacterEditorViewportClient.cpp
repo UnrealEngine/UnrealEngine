@@ -13,15 +13,17 @@
 #include "Engine/Light.h"
 #include "Components/LightComponent.h"
 
-
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorModeTools* InModeTools, 
-	FPreviewScene* InPreviewScene, 
+	FPreviewScene* InPreviewScene,
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> InEditingActor,
 	TWeakObjectPtr<UMetaHumanCharacter> InCharacter)
 	: FEditorViewportClient{ InModeTools, InPreviewScene }
 	, WeakCharacterActor{InEditingActor}
 	, WeakCharacter{InCharacter}
+	, bIsViewportFramed{false}
+	, AutoSelectedFrame{EMetaHumanCharacterCameraFrame::Face}
+	, LastSelectedFrame{EMetaHumanCharacterCameraFrame::Auto}
 {
 	// The real time override is required to make sure the world ticks while the viewport is not active
 	// or this requires the user to interact with the viewport to get up to date lighting and textures
@@ -46,8 +48,6 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
 }
 
-static int32 NumTick = 0;
-
 void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 {
 	FEditorViewportClient::Tick(InDeltaSeconds);
@@ -56,19 +56,20 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 	{
 		GetPreviewScene()->GetWorld()->Tick(LEVELTICK_ViewportsOnly, InDeltaSeconds);
 	}
+
+	if (!bIsViewportFramed && Viewport->GetSizeXY().X > 0 && Viewport->GetSizeXY().Y > 0)
+	{
+		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+		{
+			// initial focus on the camera frame as stored in the character
+			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ true);
+		}
+		bIsViewportFramed = true;
+	}
 }
 
 bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 {
-	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
-	{
-		if (Character->ViewportSettings.CameraFrame != EMetaHumanCharacterCameraFrame::Auto)
-		{
-			Character->ViewportSettings.CameraFrame = EMetaHumanCharacterCameraFrame::Auto;
-			Character->MarkPackageDirty();
-		}
-	}
-	
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	check(Settings);
 
@@ -77,6 +78,24 @@ bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args
 	ModifiedArgs.AmountDepressed = AdjustedMoveDelta;
 	
 	return FEditorViewportClient::InputAxis(ModifiedArgs);
+}
+
+bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
+{
+	if (InEventArgs.Key == EKeys::F && InEventArgs.Event == IE_Pressed)
+	{
+		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+		{
+			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift));
+			return true;
+		}
+	}
+	return FEditorViewportClient::InputKey(InEventArgs);
+}
+
+bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
+{
+	return true;
 }
 
 void FMetaHumanCharacterViewportClient::OverridePostProcessSettings(FSceneView& View)
@@ -96,7 +115,26 @@ void FMetaHumanCharacterViewportClient::SetupViewForRendering(FSceneViewFamily& 
 	IStreamingManager::Get().AddViewInformation(InOutView.ViewMatrices.GetViewOrigin(), SizeX, FOVScreenSize, StreamingBoost);
 }
 
-void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame)
+void FMetaHumanCharacterViewportClient::SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
+{
+	if (SelectedFrame != EMetaHumanCharacterCameraFrame::Auto)
+	{
+		AutoSelectedFrame = SelectedFrame;
+
+		if (AutoSelectedFrame != LastSelectedFrame)
+		{
+			if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				if (Character->ViewportSettings.CameraFrame == EMetaHumanCharacterCameraFrame::Auto)
+				{
+					FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, bInRotate);
+				}
+			}
+		}
+	}
+}
+
+void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
 {
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 	{
@@ -107,26 +145,37 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 		}
 	}
 
-	FVector CurrentLoc = GetViewLocation();
+	// make sure the viewport is in orbit camera mode
+	ToggleOrbitCamera(true);
+
+	if (SelectedFrame == EMetaHumanCharacterCameraFrame::Auto)
+	{
+		SelectedFrame = AutoSelectedFrame;
+	}
+	LastSelectedFrame = SelectedFrame;
+
 	switch (SelectedFrame)
 	{
 	case EMetaHumanCharacterCameraFrame::Face:
-		SetViewRotation(FRotator{ 3, -90, 0 });
-		FocusOnFace();
-
-		CurrentLoc = GetViewLocation();
-		SetViewLocation(FVector{ CurrentLoc.X, CurrentLoc.Y - 75, CurrentLoc.Z + 10 });
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ 3, 180, 0 });
+		}
+		FocusOnFace(0.8f, FVector{ 0, 0, 10 }, /*bInInstant*/false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Body:
-		SetViewRotation(FRotator{ 3, -90, 0 });
-		FocusOnBody();
-		CurrentLoc = GetViewLocation();
-		SetViewLocation(FVector{ CurrentLoc.X, CurrentLoc.Y - 60, CurrentLoc.Z + 5 });
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ 3, 180, 0 });
+		}
+		FocusOnBody(0.9f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
 		break;
 	case EMetaHumanCharacterCameraFrame::Far:
-		SetViewLocation(FVector{ 3, 1500, 245 });
-		SetViewRotation(FRotator{ -3, -90, 0 });
-		SetLookAtLocation(FVector{ 3, -305, 150 });
+		if (bInRotate)
+		{
+			SetViewRotation(FRotator{ 3, 180, 0 });
+		}
+		FocusOnBody(1.25f, FVector{ 0, 0, 0 }, /*bInInstant*/false);
 		break;
 	default:
 		break;
@@ -216,20 +265,27 @@ void FMetaHumanCharacterViewportClient::SetTransmissionForAllLights(bool bTransm
 	}
 }
 
-void FMetaHumanCharacterViewportClient::FocusOnFace()
+void FMetaHumanCharacterViewportClient::FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant)
 {
 	if (IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
 	{
 		FBoxSphereBounds FaceBounds = CharacterActor->GetFaceComponent()->Bounds;
-		FocusViewportOnBox(FaceBounds.GetBox());
+		FaceBounds.Origin += InOffset;
+		FocusViewportOnBox(FaceBounds.ExpandBy((InDistanceScale - 1.0f) * FaceBounds.SphereRadius).GetBox(), bInInstant);
 	}
 }
 
-void FMetaHumanCharacterViewportClient::FocusOnBody()
+void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const FVector& InOffset, bool bInInstant)
 {
 	if (IMetaHumanCharacterEditorActorInterface* CharacterActor = WeakCharacterActor.Get())
 	{
 		FBoxSphereBounds BodyBounds = CharacterActor->GetBodyComponent()->Bounds;
-		FocusViewportOnBox(BodyBounds.GetBox());
+		BodyBounds.Origin += InOffset;
+		FocusViewportOnBox(BodyBounds.ExpandBy((InDistanceScale - 1.0f) * BodyBounds.SphereRadius).GetBox(), bInInstant);
 	}
+}
+
+void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget)
+{
+	EditorViewportWidget = InEditorViewportWidget;
 }

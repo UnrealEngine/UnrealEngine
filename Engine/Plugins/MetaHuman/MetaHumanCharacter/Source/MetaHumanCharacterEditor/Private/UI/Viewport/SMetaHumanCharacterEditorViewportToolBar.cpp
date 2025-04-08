@@ -294,13 +294,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateCameraMenu
 
 	for (EMetaHumanCharacterCameraFrame FrameOption : TEnumRange<EMetaHumanCharacterCameraFrame>())
 	{
+		const bool Rotate = false;
 		MenuBuilder.AddMenuEntry(
 			CharacterFrameEnum->GetDisplayNameTextByValue((uint8)FrameOption),
 			CharacterFrameEnum->GetDisplayNameTextByValue((uint8)FrameOption),
 			FSlateIcon(),
 			FUIAction(FExecuteAction::CreateLambda([this, FrameOption]() {
 				check(GetMetaHumanCharacterViewportClient()->WeakCharacter.IsValid());
-				GetMetaHumanCharacterViewportClient()->FocusOnSelectedFrame(FrameOption);
+				GetMetaHumanCharacterViewportClient()->FocusOnSelectedFrame(FrameOption, /*bInRotate*/ Rotate);
 				}))
 		);
 	}

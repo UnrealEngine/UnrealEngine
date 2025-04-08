@@ -846,7 +846,7 @@ public:
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::Auto;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
-	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Face;
+	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Auto;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;

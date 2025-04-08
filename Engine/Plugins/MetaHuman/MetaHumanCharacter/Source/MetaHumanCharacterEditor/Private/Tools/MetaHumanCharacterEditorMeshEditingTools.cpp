@@ -403,12 +403,10 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
 	FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
  
 	check(ViewportClient);
- 
-	const FRotator CameraRot = ViewportClient->GetViewRotation();
- 
-	const FVector CameraForward = CameraRot.Vector();
-	const FVector CameraRight = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Y);
-	const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
+
+	const FMatrix CameraRot = ViewportClient->GetViewTransform().ComputeOrbitMatrix();
+	const FVector CameraRight = CameraRot.GetTransposed().GetUnitAxis(EAxis::Y);
+	const FVector CameraUp = CameraRot.GetTransposed().GetUnitAxis(EAxis::Z);
 	
 	// We just use three meshes around the circle here, can be adjusted for multiple
 	const float StartingAngleDegrees = 90.f;
@@ -503,11 +501,9 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
  
 		check(ViewportClient);
  
-		const FRotator CameraRot = ViewportClient->GetViewRotation();
- 
-		const FVector CameraForward = CameraRot.Vector();
-		const FVector CameraRight = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Y);
-		const FVector CameraUp = FRotationMatrix(CameraRot).GetUnitAxis(EAxis::Z);
+		const FMatrix CameraRot = ViewportClient->GetViewTransform().ComputeOrbitMatrix();
+		const FVector CameraRight = CameraRot.GetTransposed().GetUnitAxis(EAxis::Y);
+		const FVector CameraUp = CameraRot.GetTransposed().GetUnitAxis(EAxis::Z);
  
 		// We project the move delta to Camera-Facing plane to calculate the offset in that 2D plane
 		const float X = FVector::DotProduct(FVector(BeginDragMoveDelta), CameraRight);

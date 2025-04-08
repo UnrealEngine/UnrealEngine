@@ -10,6 +10,7 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorToolkitBuilder.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
@@ -593,6 +594,19 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 	}
 
 	HandleAutoActivatingTools();
+
+	UEditorInteractiveToolsContext* ToolsContext = GetScriptableEditorMode()->GetInteractiveToolsContext();
+	FViewport* Viewport = ToolsContext->ToolManager->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MHCViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
+	if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadHeadTools->GetCommandName())
+	{
+		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Face, /*bInRotate*/false);
+	}
+	else if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadBodyTools->GetCommandName())
+	{
+		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Body, /*bInRotate*/false);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

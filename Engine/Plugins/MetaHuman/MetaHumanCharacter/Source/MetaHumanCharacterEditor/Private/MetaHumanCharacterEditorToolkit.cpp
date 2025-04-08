@@ -353,14 +353,7 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	// Same FoV used in MHC
 	ViewportClient->ViewFOV = 18.001738f;
 
-	// Get camera to Face position
-	// TODO : Fix the initial framing, it is not working correctly
-	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
-	MHCViewportClient->FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame::Face);
-
-	// Enable the orbit camera by default
-	ViewportClient->ToggleOrbitCamera(true);
-
+	
 	UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
@@ -370,6 +363,11 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	MetaHumanCharacterSubsystem->OnLightRotationChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnLightRotationChanged);
 	MetaHumanCharacterSubsystem->OnLightTonemapperChanged(MetaHumanCharacter).BindSP(this, &FMetaHumanCharacterEditorToolkit::OnTonemapperEnvironmentChanged);
 
+	// Set widget of viewport client
+	TSharedRef<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(ViewportClient).ToSharedRef();
+	TSharedPtr<SEditorViewport> ViewportWidget = StaticCastSharedPtr<SMetaHumanCharacterEditorViewport>(ViewportTabContent->GetFirstViewport());
+	MHCViewportClient->SetViewportWidget(ViewportWidget);
+	
 
 	// Load all of the lighting environments which are represented as streaming levels
 	TArray<FSoftObjectPath> LightingScenarioPaths =
