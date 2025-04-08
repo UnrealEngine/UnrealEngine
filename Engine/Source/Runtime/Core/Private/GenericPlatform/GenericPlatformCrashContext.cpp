@@ -1572,7 +1572,7 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 	// If we have a memory only log, make sure it's dumped to file before we attach it to the report
 #if !NO_LOGGING
 	bool bMemoryOnly = FPlatformOutputDevices::GetLog()->IsMemoryOnly();
-	bool bBacklogEnabled = FOutputDeviceRedirector::Get()->IsBacklogEnabled();
+	bool bBacklogEnabled = FOutputDeviceRedirector::Get()->HasBacklogForCrash();
 
 	if (bMemoryOnly || bBacklogEnabled)
 	{
@@ -1586,7 +1586,7 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 			else
 			{
 				FOutputDeviceArchiveWrapper Wrapper(LogFile.Get());
-				GLog->SerializeBacklog(&Wrapper);
+				GLog->SerializeBacklogForCrash(&Wrapper);
 			}
 
 			LogFile->Flush();
