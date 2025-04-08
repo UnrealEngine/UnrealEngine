@@ -8,6 +8,11 @@
 
 namespace UE::MLDeformer
 {
+	namespace TrainingDataProcessor
+	{
+		class FTrainingDataProcessorTool;
+	}
+
 	/**
 	 * The ML Deformer editor module.
 	 * This registers the editor mode and custom property customizations.
@@ -18,8 +23,8 @@ namespace UE::MLDeformer
 	{
 	public:
 		// IModuleInterface overrides.
-		void StartupModule() override;
-		void ShutdownModule() override;
+		virtual void StartupModule() override;
+		virtual void ShutdownModule() override;
 		// ~END IModuleInterface overrides.
 
 		/**

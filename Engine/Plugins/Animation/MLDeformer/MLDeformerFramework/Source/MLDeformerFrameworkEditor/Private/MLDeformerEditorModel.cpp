@@ -52,6 +52,7 @@
 #include "Slate/SceneViewport.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Async/ParallelFor.h"
+#include "Misc/TransactionObjectEvent.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerEditorModel"
 
@@ -72,6 +73,21 @@ namespace UE::MLDeformer
 		if (PostEditPropertyDelegateHandle.IsValid())
 		{
 			Model->OnPostEditChangeProperty().Remove(PostEditPropertyDelegateHandle);
+		}
+
+		if (PreEditUndoDelegateHandle.IsValid())
+		{
+			Model->OnPreEditUndo().Remove(PreEditUndoDelegateHandle);
+		}
+
+		if (PostEditUndoDelegateHandle.IsValid())
+		{
+			Model->OnPostEditUndo().Remove(PostEditUndoDelegateHandle);
+		}
+
+		if (PostTransactedDelegateHandle.IsValid())
+		{
+			Model->OnPostTransacted().Remove(PostTransactedDelegateHandle);
 		}
 
 		ClearWorld();
@@ -106,8 +122,11 @@ namespace UE::MLDeformer
 		WorkingRange = TRange<double>(0.0, 100.0);
 		PlaybackRange = TRange<double>(0.0, 100.0);
 
-		// Start listening to property changes in the ML Deformer model.
+		// Start listening to property changes and transactions to the ML Deformer model.
 		PostEditPropertyDelegateHandle = Model->OnPostEditChangeProperty().AddRaw(this, &FMLDeformerEditorModel::OnPostEditChangeProperty);
+		PostTransactedDelegateHandle = Model->OnPostTransacted().AddRaw(this, &FMLDeformerEditorModel::OnPostTransacted);
+		PreEditUndoDelegateHandle = Model->OnPreEditUndo().AddRaw(this, &FMLDeformerEditorModel::OnPreEditUndo);
+		PostEditUndoDelegateHandle = Model->OnPostEditUndo().AddRaw(this, &FMLDeformerEditorModel::OnPostEditUndo);
 
 		// Start listening for object modified and object property changed events.
 		// We use this to trigger reinits of the UI and components, when one of our input assets got modified (by property changes, or reimports, etc).
@@ -1309,6 +1328,18 @@ namespace UE::MLDeformer
 			UpdateDeformerGraph();
 			GetEditor()->GetVizSettingsDetailsView()->ForceRefresh();
 			GetEditor()->GetModelDetailsView()->ForceRefresh();
+		}
+	}
+
+	void FMLDeformerEditorModel::OnPostTransacted(const FTransactionObjectEvent& Event)
+	{
+		const TArray<FName>& PropertiesChanged = Event.GetChangedProperties();
+		for (const FName Name : PropertiesChanged)
+		{
+			if (Event.GetEventType() == ETransactionObjectEventType::UndoRedo)
+			{
+				BroadcastPropertyChanged(Name);
+			}
 		}
 	}
 
@@ -3369,6 +3400,18 @@ namespace UE::MLDeformer
 		return TVertexAttributesConstRef<float>();
 	}
 
+	void FMLDeformerEditorModel::BroadcastPropertyChanged(const FName PropertyName)
+	{
+		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
+		if (Property == nullptr)
+		{
+			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			return;
+		}
+
+		FPropertyChangedEvent Event(Property, EPropertyChangeType::ValueSet);
+		Model->PostEditChangeProperty(Event);
+	}
 }	// namespace UE::MLDeformer
 
 #undef LOCTEXT_NAMESPACE

@@ -228,6 +228,12 @@ namespace UE::MLDeformer
 		FMLDeformerInputCurvesWidgetCommands::Register();
 	}
 
+	void SMLDeformerInputWidget::UnregisterCommands()
+	{
+		FMLDeformerInputBonesWidgetCommands::Unregister();
+		FMLDeformerInputCurvesWidgetCommands::Unregister();
+	}
+	
 	TSharedPtr<FUICommandList> SMLDeformerInputWidget::GetBonesCommandList() const
 	{ 
 		return BonesCommandList;

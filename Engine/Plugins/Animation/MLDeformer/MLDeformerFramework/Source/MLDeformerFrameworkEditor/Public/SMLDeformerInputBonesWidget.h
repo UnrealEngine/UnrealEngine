@@ -84,6 +84,7 @@ namespace UE::MLDeformer
 		void RecursiveSortElements(TSharedPtr<FMLDeformerInputBoneTreeElement> Element);
 		void RecursiveAddNames(const FMLDeformerInputBoneTreeElement& Element, TArray<FName>& OutNames) const;
 		void OnSelectionChanged(TSharedPtr<FMLDeformerInputBoneTreeElement> Selection, ESelectInfo::Type SelectInfo);
+		TSharedPtr<FMLDeformerInputBoneTreeElement> FindParentElementForBone(FName BoneName, const FReferenceSkeleton& RefSkeleton, const TMap<FName, TSharedPtr<FMLDeformerInputBoneTreeElement>>& NameToElementMap) const;
 
 	private:
 		TArray<TSharedPtr<FMLDeformerInputBoneTreeElement>> RootElements;

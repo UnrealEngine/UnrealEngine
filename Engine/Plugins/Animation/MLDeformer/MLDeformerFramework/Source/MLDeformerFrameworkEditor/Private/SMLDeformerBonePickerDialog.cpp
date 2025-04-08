@@ -25,7 +25,7 @@ namespace UE::MLDeformer
 		SuperArgs.OnGetChildren(this, &SMLDeformerBonePickerTreeWidget::HandleGetChildrenForTree);
 		SuperArgs.OnMouseButtonDoubleClick(this, &SMLDeformerBonePickerTreeWidget::OnMouseDoubleClicked);
 		SuperArgs.HighlightParentNodesForSelection(false);
-		SuperArgs.AllowInvisibleItemSelection(true);  // Without this we deselect everything when we filter or we collapse.
+		SuperArgs.AllowInvisibleItemSelection(true);
 
 		STreeView<TSharedPtr<FMLDeformerBonePickerTreeElement>>::Construct(SuperArgs);
 	}
@@ -99,7 +99,7 @@ namespace UE::MLDeformer
 		return FText();
 	}
 
-	void SMLDeformerBonePickerDialog::RefreshBoneTreeElements()
+	void SMLDeformerBonePickerDialog::RefreshBoneTreeElements() const
 	{
 		BoneTreeWidget->Clear();
 

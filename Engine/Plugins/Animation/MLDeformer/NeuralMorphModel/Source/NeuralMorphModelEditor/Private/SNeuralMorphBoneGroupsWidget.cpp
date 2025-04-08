@@ -9,6 +9,7 @@
 #include "MLDeformerEditorStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/SkeletalMesh.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "NeuralMorphBoneGroupsWidget"
 
@@ -132,6 +133,9 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
+		FScopedTransaction Transaction(TEXT("SNeuralMorphBoneGroupsWidget"), LOCTEXT("CreateBoneGroupText", "Create Bone Group"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		NeuralMorphModel->BoneGroups.AddDefaulted();
 		FNeuralMorphBoneGroup& BoneGroup = NeuralMorphModel->BoneGroups.Last();
 		BoneGroup.GroupName = EditorModel->GenerateUniqueBoneGroupName();
@@ -168,6 +172,9 @@ namespace UE::NeuralMorphModel
 		}
 
 		UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+
+		FScopedTransaction Transaction(TEXT("SNeuralMorphBoneGroupsWidget"), LOCTEXT("RemoveBoneGroupItemsText", "Remove Bone Group Items"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
 
 		// Remove all selected bones.
 		if (!SelectedBones.IsEmpty())
@@ -220,6 +227,9 @@ namespace UE::NeuralMorphModel
 	void SNeuralMorphBoneGroupsWidget::OnClearBoneGroups()
 	{
 		UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+		FScopedTransaction Transaction(TEXT("SNeuralMorphBoneGroupsWidget"), LOCTEXT("ClearBoneGroupItemsText", "Clear Bone Groups"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		NeuralMorphModel->BoneGroups.Empty();
 		NeuralMorphModel->BoneGroupMaskInfoMap.Empty();
 		RefreshTree(true);
@@ -269,6 +279,9 @@ namespace UE::NeuralMorphModel
 		const TArray<FName>& BoneNames = Dialog->GetPickedBoneNames();
 		if (!BoneNames.IsEmpty())
 		{
+			FScopedTransaction Transaction(TEXT("SNeuralMorphBoneGroupsWidget"), LOCTEXT("AddBoneGroupItemsText", "Add Bones To Group"), NeuralMorphModel);
+			NeuralMorphModel->Modify();
+
 			for (const FName BoneName : BoneNames)
 			{
 				BoneGroup.BoneNames.AddUnique(BoneName);

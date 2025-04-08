@@ -10,7 +10,6 @@
 #include "MLDeformerEditorActor.h"
 #include "Misc/FrameTime.h"
 #include "MLDeformerVizSettings.h"
-#include "MLDeformerModule.h"
 #include "MLDeformerModel.h"
 #include "MLDeformerSampler.h"
 #include "MeshDescription.h"
@@ -45,13 +44,13 @@ enum class ETrainingResult : uint8
 	/** The user has aborted the training process. */
 	Aborted,
 
-	/** The user has aborted the training process and we can't use the resulting network. */
+	/** The user has aborted the training process, and we can't use the resulting network. */
 	AbortedCantUse,
 
 	/** The input or output data to the network has issues, which means we cannot train. */
 	FailOnData,
 
-	/** The python script has some error (see output log). Or it's missing some required model training class. */
+	/** The python script has some error (see output log). Or it's missing some required model training class. Or an actual python code syntax error or failed imports. */
 	FailPythonError,
 
 	/** Any other error, for example when some exception got thrown during training. */
@@ -91,7 +90,7 @@ namespace UE::MLDeformer
 		 * The destructor, which unregisters the instance of this editor model from the model registry.
 		 * It also deletes the editor actors and unregisters from the OnPostEditChangeProperty delegate.
 		 */
-		virtual ~FMLDeformerEditorModel();
+		virtual ~FMLDeformerEditorModel() override;
 
 		// FGCObject overrides.
 		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -108,7 +107,7 @@ namespace UE::MLDeformer
 		/**
 		 * Change the skeletal mesh on a specific skeletal mesh component.
 		 * This internally will not only call SkelMeshComponent->SetSkeletalMesh(Mesh), but also will reassign the materials.
-		 * The reason for this is because if there are material instances set already, the skeletal mesh component will not override them to preserve changes done by the user.
+		 * The reason for this is that if there are material instances set already, the skeletal mesh component will not override them to preserve changes done by the user.
 		 * This helper function will force these to be updated as well. This was needed in case of Metahumans.
 		 * Metahumans use a PostProcessAnimBP with a ControlRig node in it, which drives material curves.
 		 * In order to drive this, material instances are needed instead of regular materials. But as mentioned before, when switching the mesh the 
@@ -321,7 +320,7 @@ namespace UE::MLDeformer
 
 		/**
 		 * Check if this model is compatible with a specific deformer asset.
-		 * For example it will check whether the other deformer asset's skeletal mesh is the same as the one used
+		 * For example, it will check whether the other deformer asset's skeletal mesh is the same as the one used
 		 * by this model.
 		 * @param Deformer The deformer asset to check against.
 		 * @return Returns true if the specified asset is compatible with this one, otherwise false is returned.
@@ -399,6 +398,22 @@ namespace UE::MLDeformer
 		virtual void OnPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
 
 		/**
+		 * This is called before undo is called on the model.
+		 */
+		virtual void OnPreEditUndo() {}
+
+		/**
+		 * This is called after undo is performed on the model.
+		 */
+		virtual void OnPostEditUndo() {}
+
+		/**
+		 * This is called whenever a transaction happened on the model.
+		 * @param Event Information about the event.
+		 */
+		virtual void OnPostTransacted(const FTransactionObjectEvent& Event);
+
+		/**
 		 * Executed when the user presses the play button in the timeline.
 		 * On default this will start playing the anim sequence related to whether we are in training or testing mode.
 		 */
@@ -406,7 +421,7 @@ namespace UE::MLDeformer
 
 		/**
 		 * This is called just before we start the training process.
-		 * You can use it to backup any specific values that might be modified by the training process.
+		 * You can use it to back up any specific values that might be modified by the training process.
 		 * Sometimes you want to restore specific values when the user aborts the training, while the training already modified those values.
 		 */
 		virtual void OnPreTraining() {}
@@ -421,9 +436,9 @@ namespace UE::MLDeformer
 
 		/**
 		 * This is executed when the training process got aborted by the user.
-		 * You can use this method to restore any values you had to backup during OnPreTraining for example.
-		 * @param bUsePartiallyTrainedWhenAborted When the user aborts training, they can get offered to use the partially trained neural network. This boolean 
-		 *                                        specifies whether they picked "Yes" (true) or "No" (false) to that question.
+		 * You can use this method to restore any values you had to back up during OnPreTraining for example.
+		 * @param bUsePartiallyTrainedData When the user aborts training, they can get offered to use the partially trained neural network. This boolean 
+		 *                                 specifies whether they picked "Yes" (true) or "No" (false) to that question.
 		 */
 		virtual void OnTrainingAborted(bool bUsePartiallyTrainedData) {}
 
@@ -533,7 +548,7 @@ namespace UE::MLDeformer
 
 		/**
 		 * Update the state that is used to decide whether the Train button in the UI is enabled or not.
-		 * One criteria could be to check whether we have all required inputs, such as a skeletal mesh, target mesh and anim sequence.
+		 * A criteria could be to check whether we have all required inputs, such as a skeletal mesh, target mesh and anim sequence.
 		 * This should set the bIsReadyForTraining bool to true when it is ready, or false if not.
 		 */
 		virtual void UpdateIsReadyForTrainingState() { bIsReadyForTraining = false; }
@@ -696,6 +711,7 @@ namespace UE::MLDeformer
 		 * Generate the normals for a given morph target.
 		 * @param LOD The LOD level.
 		 * @param SkelMesh The skeletal mesh to get the mesh data from.
+		 * @param MorphTargetIndex The index of the morph target to generate the normals for.
 		 * @param Deltas The per vertex deltas. The number of elements in this array is NumMorphTargets * NumImportedVertices.
 		 * @param BaseVertexPositions The positions of the base/neutral mesh, basically the unskinned vertices.
 		 * @param BaseNormals The normals of the base mesh.
@@ -935,7 +951,7 @@ namespace UE::MLDeformer
 		/**
 		 * Get the editor's input info object.
 		 * This is the information the user currently has setup in the UI, so not the input info of the runtime model.
-		 * The runtime model's input info contains the data inputs the model has been trained on, which can be different than what the user currently has setup in the UI.
+		 * The runtime model's input info contains the data inputs the model has been trained on, which can be different from what the user currently has set up in the UI.
 		 * @return A pointer to the editor's input info object.
 		 */
 		UMLDeformerInputInfo* GetEditorInputInfo() const { return EditorInputInfo.Get(); }	
@@ -948,7 +964,7 @@ namespace UE::MLDeformer
 		/**
 		 * This will call OnInputAssetsChanged first, followed by OnPostInputAssetChanged.
 		 * It then will update the editor only flags for the assets, and then forces a refresh of the model details panel and optionally also the visualization settings panel.
-		 * @param RefreshVizSettings Set to true if you want the visualization settings details panel to also refresh.
+		 * @param bRefreshVizSettings Set to true if you want the visualization settings details panel to also refresh.
 		 */
 		void TriggerInputAssetChanged(bool bRefreshVizSettings=false);
 
@@ -986,7 +1002,7 @@ namespace UE::MLDeformer
 		/**
 		 * Get the currently desired training frame number.
 		 * You can call CheckTrainingFrameChanged in order to make the desired frame the actual frame.
-		 * @return The currently desired training frame number, which might not the the same as the real training frame number.
+		 * @return The currently desired training frame number, which might not be the same as the real training frame number.
 		 */
 		int32 GetCurrentTrainingFrame() const { return CurrentTrainingFrame; }
 
@@ -1018,15 +1034,15 @@ namespace UE::MLDeformer
 
 		/**
 		 * Correct floating point errors that can cause issues when sampling animation using step timing.
-		 * @param FrameNumber The desired frame number
-		 * @param FrameTimeForFrameNumber The frame time computed for the frame number, which may have conversion errors
-		 * @Param FrameRate The frame rate for conversion
-		 * @return A corrected frame time, which is equal to FrameTimeForFrameNumber unless a floating point error means the floor is not equal to the FrameNumber
+		 * @param FrameNumber The desired frame number.
+		 * @param FrameTimeForFrameNumber The frame time computed for the frame number, which may have conversion errors.
+		 * @param FrameRate The frame rate for conversion.
+		 * @return A corrected frame time, which is equal to FrameTimeForFrameNumber unless a floating point error means the floor is not equal to the FrameNumber.
 		 */
 		static float CorrectedFrameTime(int32 FrameNumber, float FrameTimeForFrameNumber, FFrameRate FrameRate);
 
-		TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const			{ return InputWidget; }
-		void SetInputWidget(TSharedPtr<SMLDeformerInputWidget> Widget)		{ InputWidget = Widget; }
+		TSharedPtr<SMLDeformerInputWidget> GetInputWidget() const				{ return InputWidget; }
+		void SetInputWidget(const TSharedPtr<SMLDeformerInputWidget>& Widget)	{ InputWidget = Widget; }
 
 		FMLDeformerSampler* GetSamplerForActiveAnim() const;
 
@@ -1063,6 +1079,12 @@ namespace UE::MLDeformer
 		 * This internally calls OnPropertyChanged.
 		 */
 		void OnPostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+
+		/**
+		 * Trigger a PostEditChangeProperty using a ValueSet event type, on the model, which will also trigger the OnPostEditChangeProperty.
+		 * @param PropertyName The name of the property to trigger it for.
+		 */
+		void BroadcastPropertyChanged(const FName PropertyName);
 
 		/**
 		 * Called whenever an engine object is being modified.
@@ -1108,8 +1130,6 @@ namespace UE::MLDeformer
 		 *        recomputing normals can lead to lower quality results, in trade for faster performance.
 		 * @param MaskChannel The weight mask mode, which specifies what channel to get the weight data from. Such channel allows the user to define what areas the deformer should for example not be active in.
 		 * @param bInvertMaskChannel Specifies whether the weight mask should be inverted or not.
-		 * @param MaskBuffer An optional mask buffer that contains 'Model->GetNumBaseMeshVerts() * (MorphModel->GetNumMorphTargets()- 1)' number of floats. Deltas will be multiplied by this value. 
-		 *        When the mask buffer is an empty array, it will be ignored.
 		 */
 		UE_DEPRECATED(5.3, "Please call FMLDeformerMorphModelEditorModel::CreateMorphTargets instead.")
 		void CreateEngineMorphTargets(
@@ -1145,22 +1165,22 @@ namespace UE::MLDeformer
 
 		/**
 		 * Get the base actor depending on the currently active mode (train or test mode).
-		 * The base actor is the linear skinned one.
+		 * The base actor is the linear-skinned one.
 		 * @return A pointer to the linear skinned actor in either test or training mode.
 		 */
 		FMLDeformerEditorActor* GetVisualizationModeBaseActor() const;
 
 		/**
 		 * Get the animation sequence, either the test or training one, depending on in which mode we are in.
-		 * This can return a nullptr if no anim sequence has been setup yet.
+		 * This can return a nullptr if no anim sequence has been set up yet.
 		 * @return A pointer to the test sequence when we are in test mode, or the training anim sequence if we are in training mode.
 		 */
 		const UAnimSequence* GetAnimSequence() const;
 
 		/**
-		 * Calculate the current time line position offset, of the currently selected frame.
+		 * Calculate the current timeline position offset, of the currently selected frame.
 		 * This depends on whether we are in test or training mode.
-		 * @return The time line offset, in seconds.
+		 * @return The timeline offset, in seconds.
 		 */
 		double CalcTimelinePosition() const;
 
@@ -1245,6 +1265,15 @@ namespace UE::MLDeformer
 
 		/** The delegate handle to the post edit property event. */
 		FDelegateHandle PostEditPropertyDelegateHandle;
+
+		/** The delegate handle linked to PostTransacted of the model. */
+		FDelegateHandle PostTransactedDelegateHandle;
+
+		/** The delegate handle linked to PreEditUndo of the model. */
+		FDelegateHandle PreEditUndoDelegateHandle;
+
+		/** The delegate handle linked to PostEditUndo of the model. */
+		FDelegateHandle PostEditUndoDelegateHandle;
 
 		/** The current training frame. */
 		int32 CurrentTrainingFrame = -1;

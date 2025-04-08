@@ -23,6 +23,7 @@
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "ReferenceSkeleton.h"
 #include "Widgets/SBoxPanel.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "SNeuralMorphBoneGroupsWidget.h"
 #include "SNeuralMorphCurveGroupsWidget.h"
 #include "SNeuralMorphInputWidget.h"

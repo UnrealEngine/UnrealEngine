@@ -12,6 +12,7 @@
 #include "SMLDeformerCurvePickerDialog.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerInputCurvesWidget"
 
@@ -240,12 +241,16 @@ namespace UE::MLDeformer
 			const TArray<FName>& PickerCurveNames = Dialog->GetPickedCurveNames();
 			if (!PickerCurveNames.IsEmpty())
 			{
+				UMLDeformerModel* Model = EditorModel->GetModel();
+				FScopedTransaction Transaction(TEXT("SMLDeformerInputCurvesWidget"), LOCTEXT("AddInputCurvesText", "Add Input Curves"), Model);
+				Model->Modify();
+
 				TArray<FName> CurvesAdded;
 				CurvesAdded.Reserve(PickerCurveNames.Num());
 				for (const FName CurveName : PickerCurveNames)
 				{
 					// Only add when the curve isn't already int he list.
-					TArray<FMLDeformerCurveReference>& ModelCurveIncludeList = EditorModel->GetModel()->GetCurveIncludeList();
+					TArray<FMLDeformerCurveReference>& ModelCurveIncludeList = Model->GetCurveIncludeList();
 					if (ModelCurveIncludeList.Find(CurveName) == INDEX_NONE)
 					{
 						ModelCurveIncludeList.Add(FMLDeformerCurveReference(CurveName));
@@ -269,7 +274,11 @@ namespace UE::MLDeformer
 
 	void SMLDeformerInputCurvesWidget::OnClearInputCurves()
 	{
-		EditorModel->GetModel()->GetCurveIncludeList().Empty();
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("ClearInputCurvesText", "Clear Input Curves"));
+		Model->Modify();
+
+		Model->GetCurveIncludeList().Empty();
 		RefreshList();
 		ListWidget->ClearSelection();
 		InputWidget->OnClearInputCurves();
@@ -283,7 +292,11 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		TArray<FMLDeformerCurveReference>& ModelCurveIncludeList = EditorModel->GetModel()->GetCurveIncludeList();
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("RemoveInputCurvesText", "Remove Input Curves"));
+		Model->Modify();
+
+		TArray<FMLDeformerCurveReference>& ModelCurveIncludeList = Model->GetCurveIncludeList();
 		TArray<FName> CurvesToRemove;
 		CurvesToRemove.Reserve(SelectedItems.Num());
 		for (const TSharedPtr<FMLDeformerInputCurveListElement>& Item : SelectedItems)
@@ -302,6 +315,10 @@ namespace UE::MLDeformer
 
 	void SMLDeformerInputCurvesWidget::OnAddAnimatedCurves()
 	{
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("AddAnimatedInputCurvesText", "Add Animated Input Curves"));
+		Model->Modify();
+
 		EditorModel->AddAnimatedCurvesToCurvesIncludeList();
 		EditorModel->SetResamplingInputOutputsNeeded(true);
 		RefreshList();

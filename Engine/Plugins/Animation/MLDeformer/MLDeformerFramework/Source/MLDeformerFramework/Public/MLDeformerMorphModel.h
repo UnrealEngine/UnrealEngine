@@ -30,6 +30,7 @@ public:
 	virtual bool DoesSupportQualityLevels() const override			{ return true; }	// We can disable morph targets based on the Deformer LOD float value.
 	virtual bool DoesSupportLOD() const override					{ return true; }	// We support deformations in different LOD levels.
 	virtual void Serialize(FArchive& Archive) override;
+	virtual UMLDeformerInputInfo* CreateInputInfo() override;
 	virtual UMLDeformerModelInstance* CreateModelInstance(UMLDeformerComponent* Component) override;
 #if WITH_EDITOR
 	virtual void UpdateMemoryUsage() override;
@@ -319,8 +320,11 @@ private:
 	/**
 	 * The entire set of uncompressed morph target deltas, 3 per vertex, for each morph target, as one flattened buffer.
 	 * So the size of this buffer is: (NumVertsPerMorphTarget * 3 * NumMorphTargets).
+	 * You can get the number of vertices per morph target using Model->GetInputInfo()->GetNumBaseMeshVerts().
+	 * This property is Transient, because we don't want it included in undo/redo, as this can be a few hundred megabytes large.
+	 * Instead, this data is serialized manually inside the Serialize method.
 	 */
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	TArray<FVector3f> MorphTargetDeltas;
 
 	/** The number of morph targets. */

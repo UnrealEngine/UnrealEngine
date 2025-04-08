@@ -35,7 +35,7 @@ bool UMLDeformerModelInstance::IsReadyForFinishDestroy()
 
 USkeletalMeshComponent* UMLDeformerModelInstance::GetSkeletalMeshComponent() const
 { 
-	return SkeletalMeshComponent;
+	return SkeletalMeshComponent.Get();
 }
 
 UMLDeformerModel* UMLDeformerModelInstance::GetModel() const
@@ -128,7 +128,7 @@ void UMLDeformerModelInstance::Init(USkeletalMeshComponent* SkelMeshComponent)
 
 void UMLDeformerModelInstance::UpdateCompatibilityStatus()
 {
-	bIsCompatible = SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset() && CheckCompatibility(SkeletalMeshComponent, true).IsEmpty();
+	bIsCompatible = SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset() && CheckCompatibility(SkeletalMeshComponent.Get(), true).IsEmpty();
 }
 
 FString UMLDeformerModelInstance::CheckCompatibility(USkeletalMeshComponent* InSkelMeshComponent, bool bLogIssues)
@@ -177,7 +177,7 @@ USkeletalMeshComponent* UMLDeformerModelInstance::GetFinalSkeletalMeshComponent(
 		}
 	#endif
 
-	return SkeletalMeshComponent;
+	return SkeletalMeshComponent.Get();
 }
 
 

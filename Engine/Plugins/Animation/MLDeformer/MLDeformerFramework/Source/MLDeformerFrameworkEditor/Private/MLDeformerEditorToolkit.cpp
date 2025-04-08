@@ -47,6 +47,7 @@ namespace UE::MLDeformer
 
 	FMLDeformerEditorToolkit::~FMLDeformerEditorToolkit()
 	{
+		GEditor->UnregisterForUndo(this);
 		ActiveModel.Reset();
 	}
 
@@ -122,6 +123,7 @@ namespace UE::MLDeformer
 			ActiveModel->SetTrainingFrame(ActiveModel->GetModel()->GetVizSettings()->GetTrainingFrameNumber(), false);
 			ActiveModel->SetTestFrame(ActiveModel->GetModel()->GetVizSettings()->GetTestingFrameNumber(), false);
 			ActiveModel->InvalidateDeltas();
+			ActiveModel->GetModel()->GetVizSettings()->SetFlags(RF_Transactional);
 		}
 
 		if (DeformerModel)
@@ -139,6 +141,8 @@ namespace UE::MLDeformer
 		GetVizSettingsDetailsView()->ForceRefresh();
 
 		ShowNoModelsWarningIfNeeded();
+
+		GEditor->RegisterForUndo(this);
 
 		bIsInitialized = true;
 	}
@@ -253,6 +257,12 @@ namespace UE::MLDeformer
 		const bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, InCommandList);
 
+		// Sort the tools menu items before we add them.
+		ToolsMenuExtenders.Sort([this](const TUniquePtr<FToolsMenuExtender>& A, const TUniquePtr<FToolsMenuExtender>& B)
+			{
+				return A->GetMenuEntry(*this).LabelOverride.Get().ToString() < B->GetMenuEntry(*this).LabelOverride.Get().ToString();
+			} );
+
 		for (const TUniquePtr<FToolsMenuExtender>& Extender : ToolsMenuExtenders)
 		{
 			MenuBuilder.AddMenuEntry(Extender->GetMenuEntry(*this));
@@ -323,7 +333,7 @@ namespace UE::MLDeformer
 		// Get the runtime model type based on the index, and create an instance of it.
 		TArray<UClass*> ModelTypes;
 		ModelRegistry.GetRegisteredModels().GenerateKeyArray(ModelTypes);
-		TObjectPtr<UMLDeformerModel> Model = NewObject<UMLDeformerModel>(DeformerAsset, ModelTypes[Index]);
+		TObjectPtr<UMLDeformerModel> Model = NewObject<UMLDeformerModel>(DeformerAsset, ModelTypes[Index], NAME_None, RF_Transactional);
 		check(Model);
 		Model->Init(DeformerAsset);
 		DeformerAsset->SetModel(Model);
@@ -843,6 +853,22 @@ namespace UE::MLDeformer
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FMLDeformerEditorToolkit, STATGROUP_Tickables);
 	}
 
+	void FMLDeformerEditorToolkit::PostUndo(bool bSuccess)
+	{
+		if (ActiveModel && !IsPaintModeActive())
+		{
+			ActiveModel->TriggerInputAssetChanged(true);
+		}
+	}
+
+	void FMLDeformerEditorToolkit::PostRedo(bool bSuccess)
+	{
+		if (ActiveModel && !IsPaintModeActive())
+		{
+			ActiveModel->TriggerInputAssetChanged(true);
+		}
+	}
+
 	void FMLDeformerEditorToolkit::HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene)
 	{
 		if (ActiveModel)
@@ -1207,8 +1233,8 @@ namespace UE::MLDeformer
 		// Update the actor visibility as the mode changes that.
 		if (ActiveModel.IsValid())
 		{
-			ActiveModel->UpdateActorVisibility();
 			ActiveModel->UpdateLabels();
+			ActiveModel->TriggerInputAssetChanged(false);
 		}
 	}
 

@@ -67,6 +67,7 @@ namespace UE::MLDeformer
 
 		// Registers the commands that are being executed by the different widgets.
 		static void RegisterCommands();
+		static void UnregisterCommands();
 
 	protected:
 		void AddSectionSeparator();

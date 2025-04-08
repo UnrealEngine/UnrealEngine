@@ -43,12 +43,12 @@ UDetailPoseModel::UDetailPoseModel(const FObjectInitializer& ObjectInitializer)
 
 UMLDeformerModelInstance* UDetailPoseModel::CreateModelInstance(UMLDeformerComponent* Component)
 {
-	return NewObject<UDetailPoseModelInstance>(Component);
+	return NewObject<UDetailPoseModelInstance>(Component, NAME_None, RF_Transactional);
 }
 
 UMLDeformerInputInfo* UDetailPoseModel::CreateInputInfo()
 {
-	return NewObject<UDetailPoseModelInputInfo>(this);
+	return NewObject<UDetailPoseModelInputInfo>(this, NAME_None, RF_Transactional);
 }
 
 #if WITH_EDITORONLY_DATA

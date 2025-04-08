@@ -141,7 +141,7 @@ namespace UE::MLDeformer
 		return FReply::Unhandled();
 	}
 
-	void SMLDeformerCurvePickerDialog::RefreshListElements()
+	void SMLDeformerCurvePickerDialog::RefreshListElements() const 
 	{
 		CurveListView->Clear();
 

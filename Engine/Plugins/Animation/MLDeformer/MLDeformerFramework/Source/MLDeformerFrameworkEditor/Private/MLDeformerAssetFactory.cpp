@@ -37,7 +37,7 @@ UObject* UMLDeformerFactory::FactoryCreateNew(UClass* Class, UObject* InParent, 
 
 		// Create the highest priority ML model on default and use that in our asset.
 		const int32 HighestPriorityIndex = ModelRegistry.GetHighestPriorityModelIndex();
-		TObjectPtr<UMLDeformerModel> Model = NewObject<UMLDeformerModel>(DeformerAsset, ModelTypes[HighestPriorityIndex]);
+		TObjectPtr<UMLDeformerModel> Model = NewObject<UMLDeformerModel>(DeformerAsset, ModelTypes[HighestPriorityIndex], NAME_None, RF_Transactional);
 		check(Model);
 
 		Model->Init(DeformerAsset);

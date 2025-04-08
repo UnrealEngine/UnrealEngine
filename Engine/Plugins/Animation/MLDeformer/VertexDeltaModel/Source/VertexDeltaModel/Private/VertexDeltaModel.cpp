@@ -51,7 +51,7 @@ void UVertexDeltaModel::SetNNEModelData(TObjectPtr<UNNEModelData> ModelData)
 
 UMLDeformerModelInstance* UVertexDeltaModel::CreateModelInstance(UMLDeformerComponent* Component)
 {
-	return NewObject<UVertexDeltaModelInstance>(Component);
+	return NewObject<UVertexDeltaModelInstance>(Component, NAME_None, RF_Transactional);
 }
 
 FString UVertexDeltaModel::GetDefaultDeformerGraphAssetPath() const 

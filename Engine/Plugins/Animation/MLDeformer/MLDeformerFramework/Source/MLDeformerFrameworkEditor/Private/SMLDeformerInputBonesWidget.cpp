@@ -11,6 +11,7 @@
 #include "SMLDeformerInputWidget.h"
 #include "SMLDeformerBonePickerDialog.h"
 #include "Engine/SkeletalMesh.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "MLDeformerInputBonesWidget"
 
@@ -118,90 +119,81 @@ namespace UE::MLDeformer
 	{
 		RootElements.Reset();
 
-		const FLinearColor ErrorColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.ErrorColor");
+		const FSlateColor ErrorColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.ErrorColor");
 
 		// If we have no reference skeleton, just add everything as flat list as we don't have hierarchy data.
-		if (RefSkeleton == nullptr)
+		const FString& FilterText = InputBonesWidget->FilterText;
+		if (!RefSkeleton)
 		{
 			for (const FName BoneName : BoneNames)
 			{
-				if (InputBonesWidget->FilterText.IsEmpty() || BoneName.ToString().Contains(InputBonesWidget->FilterText))
+				if (FilterText.IsEmpty() || BoneName.ToString().Contains(FilterText))
 				{
 					TSharedPtr<FMLDeformerInputBoneTreeElement> Element = MakeShared<FMLDeformerInputBoneTreeElement>();
 					Element->Name = BoneName;
-					Element->TextColor = FSlateColor(ErrorColor);
-					AddElement(Element, nullptr);
+					Element->TextColor = ErrorColor;
+					RootElements.Add(Element);
 				}
 			}
 		}
 		else
 		{
-			const int32 NumRefBones = RefSkeleton->GetNum();
-
-			// Show the list of bones that doesn't exist in the ref skeleton first, marked as errors.
-			for (int32 BoneIndex = 0; BoneIndex < BoneNames.Num(); ++BoneIndex)
-			{
-				const FName BoneName = BoneNames[BoneIndex];
-				bool bExistsInRefSkel = false;
-
-				for (int32 Index = 0; Index < NumRefBones; ++Index)
-				{
-					if (RefSkeleton->GetBoneName(Index) == BoneName)
-					{
-						bExistsInRefSkel = true;
-						break;
-					}
-				}
-
-				if (!bExistsInRefSkel)
-				{
-					TSharedPtr<FMLDeformerInputBoneTreeElement> Element = MakeShared<FMLDeformerInputBoneTreeElement>();
-					Element->Name = BoneName;
-					Element->TextColor = FSlateColor(ErrorColor);
-					AddElement(Element, nullptr);
-				}
-			}
-
+			// Add all the bones to some element map so we know the tree element for a given bone name.
 			TMap<FName, TSharedPtr<FMLDeformerInputBoneTreeElement>> NameToElementMap;
-			for (int32 Index = 0; Index < NumRefBones; ++Index)
+			for (const FName BoneName : BoneNames)
 			{
-				const FName RefBoneName = RefSkeleton->GetBoneName(Index);
-				if (!InputBonesWidget->FilterText.IsEmpty() && !RefBoneName.ToString().Contains(InputBonesWidget->FilterText))
+				if (!BoneName.ToString().Contains(FilterText))
 				{
 					continue;
 				}
 
-				// If this is a bone in our list.
-				if (BoneNames.Contains(RefBoneName))
-				{
-					// First try to find the parent.
-					TSharedPtr<FMLDeformerInputBoneTreeElement> ParentElement;
-					const int32 ParentIndex = RefSkeleton->GetParentIndex(Index);
-					if (ParentIndex != INDEX_NONE)
-					{
-						const FName ParentBoneName = RefSkeleton->GetBoneName(ParentIndex);
-						if (BoneNames.Contains(ParentBoneName))
-						{
-							const TSharedPtr<FMLDeformerInputBoneTreeElement>* ParentElementPtr = NameToElementMap.Find(ParentBoneName);
-							if (ParentElementPtr)
-							{
-								ParentElement = *ParentElementPtr;
-							}
-						}
-					}
+				const int32 RefSkelBoneIndex = RefSkeleton->FindBoneIndex(BoneName);			
+				TSharedPtr<FMLDeformerInputBoneTreeElement> Element = MakeShared<FMLDeformerInputBoneTreeElement>();
+				Element->Name = BoneName;
+				Element->TextColor = (RefSkelBoneIndex != INDEX_NONE) ? FSlateColor::UseForeground() : ErrorColor;
+				NameToElementMap.Add(BoneName, Element);
+			}
 
-					// If we haven't already added this bone.
-					TSharedPtr<FMLDeformerInputBoneTreeElement> Element = MakeShared<FMLDeformerInputBoneTreeElement>();
-					Element->Name = RefBoneName;
-					Element->TextColor = FSlateColor::UseForeground();
-					AddElement(Element, ParentElement);
-					SetItemExpansion(Element, true);
-					NameToElementMap.Add(RefBoneName, Element);
+			// Handle parents and specify root items.
+			for (auto& Element : NameToElementMap)
+			{
+				TSharedPtr<FMLDeformerInputBoneTreeElement> ParentElement = FindParentElementForBone(Element.Key, *RefSkeleton, NameToElementMap);
+				if (ParentElement.IsValid())
+				{
+					ParentElement->Children.Add(Element.Value);
 				}
+				else
+				{
+					RootElements.Add(Element.Value);
+				}
+
+				SetItemExpansion(Element.Value, true);
 			}
 		}
 
 		RecursiveSortElements(TSharedPtr<FMLDeformerInputBoneTreeElement>());
+	}
+
+	TSharedPtr<FMLDeformerInputBoneTreeElement> SMLDeformerInputBoneTreeWidget::FindParentElementForBone(FName BoneName, const FReferenceSkeleton& RefSkeleton, const TMap<FName, TSharedPtr<FMLDeformerInputBoneTreeElement>>& NameToElementMap) const
+	{
+		const int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
+		if (BoneIndex != INDEX_NONE)
+		{
+			int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+			while (ParentIndex != INDEX_NONE)
+			{
+				const FName ParentName = RefSkeleton.GetBoneName(ParentIndex);
+				const TSharedPtr<FMLDeformerInputBoneTreeElement>* ParentElementPtr = NameToElementMap.Find(ParentName);
+				if (ParentElementPtr)
+				{
+					return *ParentElementPtr;
+				}
+
+				ParentIndex = RefSkeleton.GetParentIndex(ParentIndex);
+			}
+		}
+
+		return TSharedPtr<FMLDeformerInputBoneTreeElement>();
 	}
 
 	TSharedRef<ITableRow> SMLDeformerInputBoneTreeWidget::MakeTableRowWidget(TSharedPtr<FMLDeformerInputBoneTreeElement> InItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -322,13 +314,13 @@ namespace UE::MLDeformer
 		USkeletalMesh* SkelMesh = EditorModel->GetModel()->GetSkeletalMesh();
 		if (SkelMesh)
 		{
-			const FLinearColor HighlightColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.HighlightColor");
+			const FSlateColor HighlightColor = FMLDeformerEditorStyle::Get().GetColor("MLDeformer.InputsWidget.HighlightColor");
 
 			TSharedPtr<SMLDeformerBonePickerDialog> Dialog = 
 				SNew(SMLDeformerBonePickerDialog)
 				.RefSkeleton(&SkelMesh->GetRefSkeleton())
 				.AllowMultiSelect(true)
-				.HighlightBoneNamesColor(FSlateColor(HighlightColor))
+				.HighlightBoneNamesColor(HighlightColor)
 				.HighlightBoneNames(TreeWidget->ExtractAllElementNames())
 				.ExtraWidget(InputWidget->GetExtraBonePickerWidget());
 
@@ -337,10 +329,14 @@ namespace UE::MLDeformer
 			const TArray<FName>& BoneNames = Dialog->GetPickedBoneNames();
 			if (!BoneNames.IsEmpty())
 			{
+				UMLDeformerModel* Model = EditorModel->GetModel();
+				FScopedTransaction Transaction(LOCTEXT("AddInputBonesText", "Add Input Bones"));
+				Model->Modify();
+
 				TArray<FName> BonesAdded;
 				for (const FName BoneName : BoneNames)
 				{
-					TArray<FBoneReference>& ModelBoneIncludeList = EditorModel->GetModel()->GetBoneIncludeList();
+					TArray<FBoneReference>& ModelBoneIncludeList = Model->GetBoneIncludeList();
 					
 					if (!ModelBoneIncludeList.Contains(BoneName))
 					{
@@ -365,7 +361,10 @@ namespace UE::MLDeformer
 
 	void SMLDeformerInputBonesWidget::OnClearInputBones()
 	{
-		EditorModel->GetModel()->GetBoneIncludeList().Empty();
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("ClearInputBonesText", "Clear Input Bones"));
+		Model->Modify();
+		Model->GetBoneIncludeList().Empty();
 		RefreshTree();
 		TreeWidget->ClearSelection();
 		InputWidget->OnClearInputBones();
@@ -379,7 +378,11 @@ namespace UE::MLDeformer
 			return;
 		}
 
-		TArray<FBoneReference>& ModelBoneIncludeList = EditorModel->GetModel()->GetBoneIncludeList();
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("RemoveInputBonesText", "Remove Input Bones"));
+		Model->Modify();
+
+		TArray<FBoneReference>& ModelBoneIncludeList = Model->GetBoneIncludeList();
 		TArray<FName> BoneNamesToRemove;
 		BoneNamesToRemove.Reserve(SelectedItems.Num());
 		for (const TSharedPtr<FMLDeformerInputBoneTreeElement>& Item : SelectedItems)
@@ -398,6 +401,10 @@ namespace UE::MLDeformer
 
 	void SMLDeformerInputBonesWidget::OnAddAnimatedBones()
 	{
+		UMLDeformerModel* Model = EditorModel->GetModel();
+		FScopedTransaction Transaction(LOCTEXT("AddAnimatedInputBonesText", "Add Animated Input Bones"));
+		Model->Modify();
+
 		EditorModel->AddAnimatedBonesToBonesIncludeList();
 		EditorModel->SetResamplingInputOutputsNeeded(true);
 		RefreshTree();

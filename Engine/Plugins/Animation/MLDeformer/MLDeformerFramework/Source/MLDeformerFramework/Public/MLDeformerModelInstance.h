@@ -255,7 +255,7 @@ protected:
 
 	/** The skeletal mesh component we work with. This is mainly used for compatibility checks. */
 	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = nullptr;
+	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 
 	/** The cached current local space bone transforms for the current frame. */
 	TArray<FTransform> TrainingBoneTransforms;

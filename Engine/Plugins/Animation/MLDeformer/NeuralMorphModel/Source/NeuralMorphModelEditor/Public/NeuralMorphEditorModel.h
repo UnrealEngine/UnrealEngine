@@ -29,8 +29,6 @@ namespace UE::NeuralMorphModel
 
 		// FGCObject overrides.
 		virtual FString GetReferencerName() const override		{ return TEXT("FNeuralMorphEditorModel"); }
-		virtual bool LoadTrainedNetwork() const override;
-		virtual void UpdateIsReadyForTrainingState() override;
 		// ~END FGCObject overrides.
 	
 		// FMLDeformerEditorModel overrides.
@@ -45,6 +43,8 @@ namespace UE::NeuralMorphModel
 		virtual bool GetSupportsPerTrainingInputAnimVertexMask() const override	{ return true; }
 		virtual void UpdateTrainingDeviceList() override;
 		virtual UMeshDeformer* GetActiveHeatMapDeformer() const override;
+		virtual void UpdateIsReadyForTrainingState() override;
+		virtual bool LoadTrainedNetwork() const override;
 		// ~END FMLDeformerEditorModel overrides.
 
 		// FMLDeformerMorphModelEditorModel overrides.

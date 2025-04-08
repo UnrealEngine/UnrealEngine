@@ -27,6 +27,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "MeshDescription.h"
 #include "IDetailsView.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "NeuralMorphInputWidget"
 
@@ -123,7 +124,13 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
+
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();		
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ResetAllBoneMaskText", "Reset All Bone Masks"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		HierarchyDepth = 1;
 		NeuralEditorModel->GenerateBoneMaskInfos(HierarchyDepth);
 		NeuralEditorModel->RebuildEditorMaskInfo();
@@ -139,12 +146,16 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
+		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();		
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ResetSelectedBoneMaskText", "Reset Selected Bone Masks"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		// Get the selected input bones.
 		check(InputBonesWidget.IsValid());
 		check(InputBonesWidget->GetTreeWidget().IsValid());
 		TArray<TSharedPtr<FMLDeformerInputBoneTreeElement>> SelectedItems = InputBonesWidget->GetTreeWidget()->GetSelectedItems();
 
-		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		UNeuralMorphInputInfo* EditorInputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 		check(EditorInputInfo);
 
@@ -212,7 +223,11 @@ namespace UE::NeuralMorphModel
 		// If we picked some bones.
 		const TArray<FName>& PickedBoneNames = Dialog->GetPickedBoneNames();
 		if (!PickedBoneNames.IsEmpty())
-		{			
+		{	
+			UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();		
+			FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("EditBoneMaskText", "Edit Bone Mask"), NeuralMorphModel);
+			NeuralMorphModel->Modify();
+
 			// For all bones we have selected, add the picked mask bones to the mask info.
 			for (const TSharedPtr<FMLDeformerInputBoneTreeElement>& Item : SelectedItems)
 			{
@@ -222,10 +237,10 @@ namespace UE::NeuralMorphModel
 				// Add the picked bone name to the mask info of the selected bone.
 				const int32 BoneIndex = EditorInputInfo->GetBoneNames().Find(SelectedInputBoneName);
 				check(BoneIndex != INDEX_NONE);
-				FMLDeformerMaskInfo* MaskInfo = NeuralEditorModel->GetNeuralMorphModel()->BoneMaskInfoMap.Find(SelectedInputBoneName);
+				FMLDeformerMaskInfo* MaskInfo = NeuralMorphModel->BoneMaskInfoMap.Find(SelectedInputBoneName);
 				if (MaskInfo == nullptr)
 				{
-					MaskInfo = &NeuralEditorModel->GetNeuralMorphModel()->BoneMaskInfoMap.Add(SelectedInputBoneName, FMLDeformerMaskInfo());
+					MaskInfo = &NeuralMorphModel->BoneMaskInfoMap.Add(SelectedInputBoneName, FMLDeformerMaskInfo());
 				}
 
 				check(MaskInfo);
@@ -252,6 +267,10 @@ namespace UE::NeuralMorphModel
 		}
 
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ConfigureBoneMaskText", "Configure Bone Mask"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+		
 		HierarchyDepth = 1;
 		NeuralEditorModel->GenerateBoneGroupMaskInfos(HierarchyDepth);
 		NeuralEditorModel->RebuildEditorMaskInfo();
@@ -274,6 +293,10 @@ namespace UE::NeuralMorphModel
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
 		UNeuralMorphInputInfo* EditorInputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 		check(EditorInputInfo);
+
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ResetSelectedBoneGroupMask", "Reset Selected Bone Group Mask"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
 
 		// For all bone groups we have selected, reset the mask info.
 		HierarchyDepth = 1;
@@ -322,6 +345,7 @@ namespace UE::NeuralMorphModel
 
 		// If we only selected one item, we can highlight the bones already in the mask info.
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
 		UNeuralMorphInputInfo* EditorInputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 		check(EditorInputInfo);
 		TArray<FName> HighlightedBones;
@@ -330,7 +354,7 @@ namespace UE::NeuralMorphModel
 			check(LastSelectedGroup->IsGroup());
 			const int32 GroupIndex = LastSelectedGroup->GroupIndex;
 			check(GroupIndex!= INDEX_NONE);
-			const FMLDeformerMaskInfo* MaskInfo = NeuralEditorModel->GetNeuralMorphModel()->BoneGroupMaskInfoMap.Find(LastSelectedGroup->Name);
+			const FMLDeformerMaskInfo* MaskInfo = NeuralMorphModel->BoneGroupMaskInfoMap.Find(LastSelectedGroup->Name);
 			if (MaskInfo)
 			{
 				HighlightedBones = MaskInfo->BoneNames;
@@ -351,7 +375,10 @@ namespace UE::NeuralMorphModel
 		// If we picked some bones.
 		const TArray<FName>& PickedBoneNames = Dialog->GetPickedBoneNames();
 		if (!PickedBoneNames.IsEmpty())
-		{			
+		{	
+			FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("EditBoneGroupMaskText", "Edit Bone Group Mask"), NeuralMorphModel);
+			NeuralMorphModel->Modify();
+
 			// For all groups we selected.
 			for (const TSharedPtr<FNeuralMorphBoneGroupsTreeElement>& Item : SelectedItems)
 			{
@@ -363,10 +390,10 @@ namespace UE::NeuralMorphModel
 				}
 
 				// Add the picked bone name to the mask info of the selected group.
-				FMLDeformerMaskInfo* MaskInfo = NeuralEditorModel->GetNeuralMorphModel()->BoneGroupMaskInfoMap.Find(Item->Name);
+				FMLDeformerMaskInfo* MaskInfo = NeuralMorphModel->BoneGroupMaskInfoMap.Find(Item->Name);
 				if (MaskInfo == nullptr)
 				{
-					MaskInfo = &NeuralEditorModel->GetNeuralMorphModel()->BoneGroupMaskInfoMap.Add(Item->Name, FMLDeformerMaskInfo());
+					MaskInfo = &NeuralMorphModel->BoneGroupMaskInfoMap.Add(Item->Name, FMLDeformerMaskInfo());
 				}
 				check(MaskInfo);
 				MaskInfo->BoneNames.Reset();
@@ -818,6 +845,7 @@ namespace UE::NeuralMorphModel
 	void SNeuralMorphInputWidget::OnAddInputCurves(const TArray<FName>& Names)
 	{
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
 		NeuralEditorModel->RebuildEditorMaskInfo();
 	}
 
@@ -850,6 +878,9 @@ namespace UE::NeuralMorphModel
 		{
 			NeuralMaskInfo = *NeuralModel->BoneMaskInfoMap.Find(BoneName);
 		}
+
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ConfigureBoneMaskText", "Configure Bone Mask"), NeuralModel);
+		NeuralModel->Modify();
 
 		// Show the mask configuration dialog.
 		TSharedPtr<SMLDeformerMaskConfigDialog> Dialog = SNew(SMLDeformerMaskConfigDialog, EditorModel)
@@ -914,6 +945,7 @@ namespace UE::NeuralMorphModel
 
 		// If we only selected one item, we can highlight the bones already in the mask info.
 		FNeuralMorphEditorModel* NeuralEditorModel = static_cast<FNeuralMorphEditorModel*>(EditorModel);
+		UNeuralMorphModel* NeuralMorphModel = NeuralEditorModel->GetNeuralMorphModel();
 		UNeuralMorphInputInfo* EditorInputInfo = Cast<UNeuralMorphInputInfo>(NeuralEditorModel->GetEditorInputInfo());
 		check(EditorInputInfo);
 
@@ -923,7 +955,7 @@ namespace UE::NeuralMorphModel
 			check(LastSelectedGroup->IsGroup());
 			const int32 GroupIndex = LastSelectedGroup->GroupIndex;
 			check(GroupIndex!= INDEX_NONE);
-			GroupMaskInfo = NeuralEditorModel->GetNeuralMorphModel()->BoneGroupMaskInfoMap.Find(LastSelectedGroup->Name);
+			GroupMaskInfo = NeuralMorphModel->BoneGroupMaskInfoMap.Find(LastSelectedGroup->Name);
 			if (!GroupMaskInfo)
 			{
 				return;
@@ -936,6 +968,9 @@ namespace UE::NeuralMorphModel
 
 		check(GroupMaskInfo);
 		const FName GroupName = LastSelectedGroup->Name;
+
+		FScopedTransaction Transaction(TEXT("SNeuralMorphInputWidget"), LOCTEXT("ConfigureBoneGroupMaskText", "Configure Bone Group Mask"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
 
 		// Show the mask configuration dialog.
 		TSharedPtr<SMLDeformerMaskConfigDialog> Dialog = SNew(SMLDeformerMaskConfigDialog, EditorModel)

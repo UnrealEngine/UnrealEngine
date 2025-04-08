@@ -22,6 +22,9 @@ namespace UE::MLDeformer
 			// We deprecated the UNeuralMorphMaskInfo and should use FMLDeformerMaskInfo instead.
 			MaskInfoMovedToFramework,
 
+			// Undo support added.
+			UndoSupportAdded,
+
 			// ----- New versions can be added above this line -----
 			VersionPlusOne,
 			LatestVersion = VersionPlusOne - 1

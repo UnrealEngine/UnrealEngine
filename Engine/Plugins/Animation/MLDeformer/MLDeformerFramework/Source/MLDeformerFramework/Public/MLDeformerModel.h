@@ -20,6 +20,7 @@ class UMLDeformerVizSettings;
 class UMLDeformerModelInstance;
 class UMLDeformerComponent;
 class UMLDeformerInputInfo;
+class UMLDeformerTrainingDataProcessorSettings;
 
 /** The channel to get the mask data from. */
 UENUM()
@@ -99,6 +100,9 @@ namespace UE::MLDeformer
 
 // DEPRECATED: Use FMLDeformerReinitModelInstancesDelegate instead.
 DECLARE_EVENT_OneParam(UMLDeformerModel, FMLDeformerModelOnPostEditProperty, FPropertyChangedEvent&)
+DECLARE_EVENT_OneParam(UMLDeformerModel, FMLDeformerModelOnPostTransacted, const FTransactionObjectEvent&)
+DECLARE_EVENT(UMLDeformerModel, FMLDeformerModelOnPreEditUndo)
+DECLARE_EVENT(UMLDeformerModel, FMLDeformerModelOnPostEditUndo)
 
 /**
  * The ML Deformer runtime model base class.
@@ -454,6 +458,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	// UObject overrides.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostTransacted(const FTransactionObjectEvent& Event) override;
+	virtual void PreEditUndo() override;
+	virtual void PostEditUndo() override;
 	// ~END UObject overrides.
 
 	/**
@@ -499,7 +506,25 @@ public:
 	 * The delegate that gets fired when a property value changes.
 	 * @return A reference to the delegate.
 	 */
-	FMLDeformerModelOnPostEditProperty& OnPostEditChangeProperty() { return PostEditPropertyDelegate; }
+	FMLDeformerModelOnPostEditProperty& OnPostEditChangeProperty()	{ return PostEditPropertyDelegate; }
+
+	/**
+	 * Get the delegate that gets fired when a transaction is done on this model.
+	 * @return A reference to the delegate.
+	 */
+	FMLDeformerModelOnPostTransacted& OnPostTransacted()		{ return PostTransactedDelegate; }
+
+	/**
+	 * Get the delegate that gets fired before we do undo.
+	 * @return A reference to the delegate.
+	 */
+	FMLDeformerModelOnPreEditUndo& OnPreEditUndo()				{ return PreEditUndoDelegate; }
+
+	/**
+	 * Get the delegate that gets fired after we do undo.
+	 * @return A reference to the delegate.
+	 */
+	FMLDeformerModelOnPostEditUndo& OnPostEditUndo()			{ return PostEditUndoDelegate; }
 
 	/**
 	 * Get the visualization settings for this model. These settings are only used in the editor.
@@ -628,6 +653,19 @@ public:
 	 */
 	void SetVizSettings(UMLDeformerVizSettings* VizSettingsObject)			{ VizSettings = VizSettingsObject; }
 
+	/**
+	 * Get the settings that have been configured inside the Training Data Processor tool.
+	 * These settings are stored as part of the ML Deformer model. When this hasn't been set up it will return a nullptr.
+	 * @return A pointer to the training data processor settings, or a nullptr in case no settings have been setup before.
+	 */
+	UMLDeformerTrainingDataProcessorSettings* GetTrainingDataProcessorSettings() const			{ return TrainingDataProcessorSettings; }
+
+	/**
+	 * Set the object that is used to store the settings for the training data processor tool.
+	 * @param Settings The training settings, which will be saved along with the ML Deformer model.
+	 */
+	void SetTrainingDataProcessorSettings(UMLDeformerTrainingDataProcessorSettings* Settings)	{ TrainingDataProcessorSettings = Settings; }
+
 	// Get property names.
 	UE_DEPRECATED(5.4, "This method will be removed.")
 	static FName GetAnimSequencePropertyName()			{ return GET_MEMBER_NAME_CHECKED(UMLDeformerModel, AnimSequence_DEPRECATED); }
@@ -720,6 +758,15 @@ private:
 	/** The delegate that gets fired when a property is being modified. */
 	FMLDeformerModelOnPostEditProperty PostEditPropertyDelegate;
 
+	/** The delegate to capture PostTransacted on this model uobject. */
+	FMLDeformerModelOnPostTransacted PostTransactedDelegate;
+
+	/** The delegate to capture PreEditUndo on this model uobject. */
+	FMLDeformerModelOnPreEditUndo PreEditUndoDelegate;
+
+	/** The delegate to capture PostEditUndo on this model uobject. */
+	FMLDeformerModelOnPostEditUndo PostEditUndoDelegate;
+
 	/** GPU buffers for Vertex Map. */
 	UE::MLDeformer::FVertexMapBuffer VertexMapBuffer;
 
@@ -771,6 +818,10 @@ private:
 	UPROPERTY()
 	TArray<int32> VertexMap;
 
+	/** The settings for the training data processor. */
+	UPROPERTY()
+	TObjectPtr<UMLDeformerTrainingDataProcessorSettings> TrainingDataProcessorSettings;
+
 	/** The skeletal mesh that represents the linear skinned mesh. */
 	UPROPERTY(EditAnywhere, Category = "Base Mesh")
 	TObjectPtr<USkeletalMesh> SkeletalMesh;
@@ -820,7 +871,7 @@ private:
 	UE_DEPRECATED(5.5, "This property has been removed.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been removed and isn't used anymore."))
 	float DeltaCutoffLength_DEPRECATED = 30.0f;
-	
+
 	/** 
 	 * Do we want to recover stripped data at the end of the Serialize call during cook?
 	 * This is enabled on default, but some automated tests might disable this.

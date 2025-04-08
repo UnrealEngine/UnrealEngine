@@ -40,7 +40,7 @@ namespace UE::MLDeformer
 		EditorModel = nullptr;
 		if (Objects.Num() == 1 && Objects[0] != nullptr)
 		{
-			Model = static_cast<UMLDeformerModel*>(Objects[0].Get());
+			Model = Cast<UMLDeformerModel>(Objects[0].Get());
 
 			// Get the editor model for this runtime model.
 			FMLDeformerEditorModule& EditorModule = FModuleManager::LoadModuleChecked<FMLDeformerEditorModule>("MLDeformerFrameworkEditor");

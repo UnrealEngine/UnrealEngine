@@ -82,7 +82,7 @@ namespace UE::MLDeformer
 		friend class SMLDeformerBonePickerTreeWidget;
 
 		SLATE_BEGIN_ARGS(SMLDeformerBonePickerDialog) {}
-		SLATE_ARGUMENT(FReferenceSkeleton*, RefSkeleton)		// The reference skeleton to grab the bone names and hierarchy from.
+		SLATE_ARGUMENT(FReferenceSkeleton const*, RefSkeleton)		// The reference skeleton to grab the bone names and hierarchy from.
 		SLATE_ARGUMENT(TArray<FName>, HighlightBoneNames)		// Highlight bones in this list.
 		SLATE_ARGUMENT(TArray<FName>, InitialSelectedBoneNames)	// Select all bones in this list.
 		SLATE_ARGUMENT(FSlateColor, HighlightBoneNamesColor)	// Bones inside the HighlightBoneNames list will use this color.
@@ -107,7 +107,7 @@ namespace UE::MLDeformer
 		void OnOkClicked();
 		void OnCancelClicked();
 		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshBoneTreeElements();
+		void RefreshBoneTreeElements() const;
 		void SelectInitialItems();
 		void SelectInitialItemsRecursive(const TSharedPtr<FMLDeformerBonePickerTreeElement>& Item);
 
@@ -117,7 +117,7 @@ namespace UE::MLDeformer
 		TArray<FName> HighlightBoneNames;
 		TArray<FName> InitialSelectedBoneNames;
 		TArray<FName> IncludeList;
-		FReferenceSkeleton* RefSkeleton = nullptr;
+		FReferenceSkeleton const* RefSkeleton = nullptr;
 		TArray<FName> PickedBoneNames;
 		FSlateColor HighlightColor;
 		bool bAllowMultiSelect = true;

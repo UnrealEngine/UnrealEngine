@@ -9,6 +9,8 @@
 #include "MLDeformerEditorStyle.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Engine/SkeletalMesh.h"
+#include "ScopedTransaction.h"
+
 
 #define LOCTEXT_NAMESPACE "NeuralMorphCurveGroupsWidget"
 
@@ -121,6 +123,9 @@ namespace UE::NeuralMorphModel
 			return;
 		}
 
+		FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("CreateCurveGroupText", "Create Curve Group"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		NeuralMorphModel->CurveGroups.AddDefaulted();
 		FNeuralMorphCurveGroup& CurveGroup = NeuralMorphModel->CurveGroups.Last();
 		CurveGroup.GroupName = EditorModel->GenerateUniqueCurveGroupName();
@@ -156,6 +161,9 @@ namespace UE::NeuralMorphModel
 		}
 
 		UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+
+		FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("RemoveCurveGroupItemsText", "Remove Curve Group Items"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
 
 		// Remove all selected bones.
 		if (!SelectedCurves.IsEmpty())
@@ -202,6 +210,10 @@ namespace UE::NeuralMorphModel
 	void SNeuralMorphCurveGroupsWidget::OnClearCurveGroups()
 	{
 		UNeuralMorphModel* NeuralMorphModel = EditorModel->GetNeuralMorphModel();
+
+		FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("ClearCurveGroupText", "Clear Curve Groups"), NeuralMorphModel);
+		NeuralMorphModel->Modify();
+
 		NeuralMorphModel->CurveGroups.Empty();
 		RefreshTree(true);
 		EditorModel->RebuildEditorMaskInfo();
@@ -248,6 +260,9 @@ namespace UE::NeuralMorphModel
 		const TArray<FName>& CurveNames = Dialog->GetPickedCurveNames();
 		if (!CurveNames.IsEmpty())
 		{
+			FScopedTransaction Transaction(TEXT("SNeuralMorphCurveGroupsWidget"), LOCTEXT("AddCurveToGroupText", "Add Curves To Group"), NeuralMorphModel);
+			NeuralMorphModel->Modify();
+
 			for (const FName CurveName : CurveNames)
 			{
 				CurveGroup.CurveNames.Add(CurveName);

@@ -100,7 +100,7 @@ namespace UE::MLDeformer
 		void OnOkClicked();
 		void OnCancelClicked();
 		void OnFilterTextChanged(const FText& InFilterText);
-		void RefreshListElements();
+		void RefreshListElements() const;
 
 	private:
 		TSharedPtr<SMLDeformerCurvePickerListView> CurveListView;

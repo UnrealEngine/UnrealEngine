@@ -17,6 +17,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Misc/TransactionObjectEvent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MLDeformerModel)
 
@@ -62,7 +63,7 @@ FString UMLDeformerModel::GetDisplayName() const
 
 UMLDeformerInputInfo* UMLDeformerModel::CreateInputInfo()
 { 
-	return NewObject<UMLDeformerInputInfo>(this);
+	return NewObject<UMLDeformerInputInfo>(this, NAME_None, RF_Transactional);
 }
 
 UMLDeformerModelInstance* UMLDeformerModel::CreateModelInstance(UMLDeformerComponent* Component)
@@ -159,6 +160,8 @@ void UMLDeformerModel::PostLoad()
 	#if WITH_EDITOR
 		UpdateMemoryUsage();
 	#endif
+
+	SetFlags(RF_Transactional);
 }
 
 // Used for the FBoenReference, so it knows what skeleton to pick bones from.
@@ -365,8 +368,28 @@ void UMLDeformerModel::SetTrainingDevice(const FString& DeviceName)
 		}
 	}
 
+	void UMLDeformerModel::PostTransacted(const FTransactionObjectEvent& Event)
+	{
+		Super::PostTransacted(Event);
+		OnPostTransacted().Broadcast(Event);
+	}
+
+	void UMLDeformerModel::PreEditUndo()
+	{
+		Super::PreEditUndo();
+		OnPreEditUndo().Broadcast();
+	}
+
+	void UMLDeformerModel::PostEditUndo()
+	{
+		Super::PostEditUndo();
+		OnPostEditUndo().Broadcast();
+	}
+
 	void UMLDeformerModel::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	{
+		Super::PostEditChangeProperty(PropertyChangedEvent);
+
 		const FProperty* Property = PropertyChangedEvent.Property;
 		if (Property == nullptr)
 		{

@@ -1288,7 +1288,7 @@ void UNearestNeighborModel::FinalizeMorphTargets()
 
 UMLDeformerInputInfo* UNearestNeighborModel::CreateInputInfo()
 {
-	return NewObject<UNearestNeighborModelInputInfo>(this);
+	return NewObject<UNearestNeighborModelInputInfo>(this, NAME_None, RF_Transactional);
 }
 
 FString UNearestNeighborModel::GetDisplayName() const
@@ -1315,7 +1315,7 @@ FString UNearestNeighborModel::GetDefaultDeformerGraphAssetPath() const
 
 UMLDeformerModelInstance* UNearestNeighborModel::CreateModelInstance(UMLDeformerComponent* Component)
 {
-	return NewObject<UNearestNeighborModelInstance>(Component);
+	return NewObject<UNearestNeighborModelInstance>(Component, NAME_None, RF_Transactional);
 }
 
 void UNearestNeighborModel::Serialize(FArchive& Archive)
