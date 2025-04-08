@@ -68,10 +68,30 @@ public:
 
 	struct FOnOpenStreamParams
 	{
+		/**!
+		 * Name of Implementation.
+		 */
 		FString Name;
-		int32 NumFrames = INDEX_NONE; 
+
+		/**
+		 * Number of frames per callback buffer. INDEX_NONE if not set.
+		 */
+		int32 NumFrames = INDEX_NONE;
+
+		/**
+		 * Number of channels we're rendering at i.e. Stereo=2. INDEX_NONE if not set.
+		 */
 		int32 NumChannels = INDEX_NONE;
+
+		/**
+		 * Sample rate of AL implementation. INDEX_NONE if not set.
+		 */
 		int32 SampleRate = INDEX_NONE;
+
+		/**
+		 * Num of Sources that AL is limited to. INDEX_NONE if not set.
+		 */
+		int32 NumSources = INDEX_NONE;
 	};
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOpenStream, const FOnOpenStreamParams&);
@@ -95,4 +115,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEndRender, const FOnRenderParams&);
 	virtual FDelegateHandle RegisterEndRenderDelegate(const FOnEndRender::FDelegate&) = 0;
 	virtual bool RemoveEndRenderDelegate(const FDelegateHandle&) = 0;
+
+	/**
+	 * Gets any OpenStreamParams that were sent ahead of synchronizing existing.
+	 * @return TOptional<FOpenStreamParams> (set if data is available).
+	 */
+	virtual TOptional<FOnOpenStreamParams> GetCachedOpenStreamParams() const { return {}; }
 };

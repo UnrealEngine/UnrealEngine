@@ -35,20 +35,28 @@ namespace Audio
 	private:
 		void MakeDeviceInfo(int32 InNumChannels, int32 InSampleRate, const FString& InName);
 
-		void OnLinkSuspend();
-		void OnLinkResume();
-		void OnLinkCloseStream();
 		void OnLinkOpenStream(const IAudioLinkSynchronizer::FOnOpenStreamParams&);
 		void OnLinkRenderBegin(const IAudioLinkSynchronizer::FOnRenderParams&);
 		void OnLinkRenderEnd(const IAudioLinkSynchronizer::FOnRenderParams&);
 
+		IAudioLinkSynchronizer* GetOrCreateSynchronizer() const;
+
 		bool bSuspended = false;
 		bool bInitialized = false;
+		
+		// Atomic flag that's set by unreal, but read in callback from other host engines.
+		std::atomic<bool> bAtomicStreamRunning;
+		
 		IAudioLinkFactory* Factory = nullptr;
-		IAudioLinkFactory::FAudioLinkSynchronizerSharedPtr SynchronizeLink;
+		mutable IAudioLinkFactory::FAudioLinkSynchronizerSharedPtr SynchronizeLink;
 		FAudioPlatformDeviceInfo DeviceInfo;
 		uint32 LastBufferTickID = 0;
 		int32 FrameRemainder = 0;
+
+		FDelegateHandle OpenStreamHandle;
+		FDelegateHandle RenderBeginHandle;
+		FDelegateHandle RenderEndHandle;
 	};
+
 }
 
