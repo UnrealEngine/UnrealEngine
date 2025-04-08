@@ -6,7 +6,6 @@
 #include "MediaPlateComponent.h"
 
 class IPropertyHandle;
-class UMediaSource;
 struct EVisibility;
 struct FMediaPlateResource;
 
@@ -26,22 +25,22 @@ public:
 	//~ End IPropertyTypeCustomization
 
 private:
-	EMediaPlateResourceType GetAssetType() const;
+	TOptional<EMediaPlateResourceType> GetAssetType() const;
 
-	FString GetMediaAssetPath() const;
-	FString GetPlaylistPath() const;
 	FString GetMediaPath() const;
 
-	void OnAssetTypeChanged(EMediaPlateResourceType InMediaSourceType);
-	void OnPlaylistChanged(const FAssetData& InAssetData);
-	void OnMediaAssetChanged(const FAssetData& InAssetData);
+	void OnAssetTypeChanged(TOptional<EMediaPlateResourceType> InResourceType);
 	void OnMediaPathPicked(const FString& InPickedPath);
 
 	EVisibility GetAssetSelectorVisibility() const;
 	EVisibility GetFileSelectorVisibility() const;
 	EVisibility GetPlaylistSelectorVisibility() const;
-	FMediaPlateResource* GetMediaPlateSourcePtr() const;
-	UObject* GetMediaPlateResourceOwner() const;
+	EVisibility GetMultipleValuesVisibility() const;
 
+
+	TSharedPtr<IPropertyHandle> ResourceTypePropertyHandle;
 	TSharedPtr<IPropertyHandle> MediaPlateResourcePropertyHandle;
+	TSharedPtr<IPropertyHandle> ExternalMediaPathPropertyHandle;
+	TSharedPtr<IPropertyHandle> MediaAssetPropertyHandle;
+	TSharedPtr<IPropertyHandle> SourcePlaylistPropertyHandle;
 };

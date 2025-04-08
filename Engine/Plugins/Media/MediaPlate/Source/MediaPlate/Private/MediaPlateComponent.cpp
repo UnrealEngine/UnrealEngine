@@ -155,6 +155,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		InitializeMediaPlateResource();
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	// Ensure the external media source is loaded.
+	if (MediaPlateResource.Type == EMediaPlateResourceType::External && !ExternalMediaSource)
+	{
+		RefreshExternalMediaSource();
+	}
+
+	// Ensure active playlist is refreshed.
+	if (!ActivePlaylist)
+	{
+		RefreshActivePlaylist();
+	}
 }
 #endif // WITH_EDITOR
 
@@ -509,7 +521,25 @@ void UMediaPlateComponent::SetLoop(bool bInLoop)
 
 UMediaPlaylist* UMediaPlateComponent::GetMediaPlaylist() const
 {
-	return MediaPlateResource.GetActivePlaylist();
+	return ActivePlaylist;
+}
+
+void UMediaPlateComponent::SelectExternalMedia(const FString& InFilePath)
+{
+	MediaPlateResource.LoadExternalMedia(InFilePath);
+	RefreshMediaPlateResource();
+}
+
+void UMediaPlateComponent::SelectMediaSourceAsset(const UMediaSource* InMediaSource)
+{
+	MediaPlateResource.SelectAsset(InMediaSource);
+	RefreshMediaPlateResource();
+}
+
+void UMediaPlateComponent::SelectMediaPlaylistAsset(const UMediaPlaylist* InMediaPlaylist)
+{
+	MediaPlateResource.SelectPlaylist(InMediaPlaylist);
+	RefreshMediaPlateResource();
 }
 
 void UMediaPlateComponent::SetMediaPlateResource(const FMediaPlateResource& InMediaPlayerResource)
@@ -517,16 +547,13 @@ void UMediaPlateComponent::SetMediaPlateResource(const FMediaPlateResource& InMe
 #if WITH_EDITOR
 	const FScopedTransaction Transaction(LOCTEXT("SetMediaPlateResource", "Set media plate resource"));
 	this->Modify();
-	MediaPlateResource.Modify();
+	if (GetMediaPlaylist())
+	{
+		GetMediaPlaylist()->Modify();
+	}
 #endif
 
 	MediaPlateResource.Init(InMediaPlayerResource);
-
-	if (MediaPlateResource.GetResourceType() == EMediaPlateResourceType::External)
-	{
-		MediaPlateResource.LoadExternalMedia(FString(InMediaPlayerResource.GetExternalMediaPath()), this);
-	}
-
 	RefreshMediaPlateResource();
 }
 
@@ -1425,11 +1452,11 @@ void UMediaPlateComponent::InitializeMediaPlateResource()
 	if (PlaylistElementsNum > 1)
 	{
 		// Playlist has more than one element, source type will be set to playlist
-		MediaPlateResource.SelectPlaylist(Playlist);
+		SelectMediaPlaylistAsset(Playlist);
 	}
 	else
 	{
-		if (UMediaSource* MediaSource = Playlist->Get(0))
+		if (const UMediaSource* MediaSource = Playlist->Get(0))
 		{
 			// If outer is this, source has been created from external file
 			if (MediaSource->GetOuter() == this)
@@ -1447,14 +1474,11 @@ void UMediaPlateComponent::InitializeMediaPlateResource()
 					MediaPath = MediaPath.RightChop(ImgPrefix.Len());
 				}
 
-				MediaPlateResource.ExternalMediaPath = MediaPath;
-				MediaPlateResource.ExternalMedia = MediaSource;
-				MediaPlateResource.SetResourceType(EMediaPlateResourceType::External);
-				MediaPlateResource.RefreshActivePlaylist(this);
+				SelectExternalMedia(MediaPath);
 			}
 			else
 			{
-				MediaPlateResource.SelectAsset(MediaSource, this);
+				SelectMediaSourceAsset(MediaSource);
 			}
 		}
 	}
@@ -1466,7 +1490,8 @@ void UMediaPlateComponent::InitializeMediaPlateResource()
 
 void UMediaPlateComponent::RefreshMediaPlateResource()
 {
-	MediaPlateResource.RefreshActivePlaylist(this);
+	RefreshExternalMediaSource();
+	RefreshActivePlaylist();
 
 	// Remote Control may call PostEditChangeProperty more than once from various paths
 	// with some delays causing Media Plate to close when it shouldn't. We mitigate that by
@@ -1492,6 +1517,47 @@ void UMediaPlateComponent::RefreshMediaPlateResource()
 	if (IMediaAssetsModule* MediaAssets = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets"))
 	{
 		MediaAssets->BroadcastOnMediaStateChangedEvent({GetOwner()->GetPathName()}, static_cast<uint8>(State));
+	}
+}
+
+void UMediaPlateComponent::RefreshExternalMediaSource()
+{
+	if (MediaPlateResource.GetResourceType() == EMediaPlateResourceType::External)
+	{
+		ExternalMediaSource = UMediaSource::SpawnMediaSourceForString(MediaPlateResource.ExternalMediaPath, this);
+	}
+}
+
+void UMediaPlateComponent::RefreshActivePlaylist()
+{
+	UMediaSource* SelectedMediaSource = nullptr;
+	
+	switch (MediaPlateResource.GetResourceType())
+	{
+	case EMediaPlateResourceType::Playlist:
+		ActivePlaylist = MediaPlateResource.GetSourcePlaylist();
+		return;
+
+	case EMediaPlateResourceType::External:
+		if (!ExternalMediaSource)
+		{
+			RefreshExternalMediaSource();
+		}
+		SelectedMediaSource = ExternalMediaSource;
+		break;
+
+	case EMediaPlateResourceType::Asset:
+		SelectedMediaSource = MediaPlateResource.GetMediaAsset();
+		break;
+
+	default:
+		break;
+	}
+
+	if (SelectedMediaSource)
+	{
+		ActivePlaylist = NewObject<UMediaPlaylist>(this, NAME_None, RF_Transactional);
+		ActivePlaylist->Add(SelectedMediaSource);
 	}
 }
 
@@ -1629,12 +1695,34 @@ void UMediaPlateComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	}
 }
 
+void UMediaPlateComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(InPropertyChangedEvent);
+
+	static const FName TypePropertyName = GET_MEMBER_NAME_CHECKED(FMediaPlateResource, Type);
+	static const FName MediaAssetPropertyName = GET_MEMBER_NAME_CHECKED(FMediaPlateResource, MediaAsset);
+	static const FName ExternalMediaPathPropertyName = GET_MEMBER_NAME_CHECKED(FMediaPlateResource, ExternalMediaPath);
+	static const FName SourcePlaylistPropertyName = GET_MEMBER_NAME_CHECKED(FMediaPlateResource, SourcePlaylist);
+
+	const FName MemberName = InPropertyChangedEvent.GetMemberPropertyName();
+	
+	if (MemberName == TypePropertyName
+		|| MemberName == MediaAssetPropertyName
+		|| MemberName == ExternalMediaPathPropertyName
+		|| MemberName == SourcePlaylistPropertyName)
+	{
+		RefreshMediaPlateResource();
+	}
+}
+
 void UMediaPlateComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 	
 	// Try to salvage the restored component. 
 	RefreshMediaSoundComponent();
+
+	RefreshMediaPlateResource();
 }
 #endif // WITH_EDITOR
 

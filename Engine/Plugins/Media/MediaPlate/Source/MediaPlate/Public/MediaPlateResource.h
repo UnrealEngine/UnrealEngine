@@ -33,20 +33,9 @@ struct FMediaPlateResource
 
 public:
 	/**
-	 * Returns the currently selected Media Source, based on current source Type.
-	 * If current type is Playlist, it will return nullptr
-	 */
-	MEDIAPLATE_API UMediaSource* GetSelectedMedia() const;
-
-	/**
 	 * Returns the current source playlist, if any
 	 */
 	MEDIAPLATE_API UMediaPlaylist* GetSourcePlaylist() const;
-
-	/**
-	 * Returns the active playlist, if any
-	 */
-	MEDIAPLATE_API UMediaPlaylist* GetActivePlaylist() const;
 
 	/**
 	 * Returns the current external media path, if any
@@ -71,57 +60,63 @@ public:
 	/**
 	 * Select asset based media source. Will also update source type to Asset
 	 */
-	MEDIAPLATE_API void SelectAsset(const UMediaSource* InMediaSource, UObject* InOuter);
+	MEDIAPLATE_API void SelectAsset(const UMediaSource* InMediaSource);
 
 	/**
 	 * Loads the external source at the specified path, creating a media source with the specified outer.
 	 * Will also update source type to External
 	 */
-	MEDIAPLATE_API void LoadExternalMedia(const FString& InFilePath, UObject* InOuter);
+	MEDIAPLATE_API void LoadExternalMedia(const FString& InFilePath);
 
 	/**
 	 * Select the specified playlist. Will also update source type to Playlist
 	 */
 	MEDIAPLATE_API void SelectPlaylist(const UMediaPlaylist* InPlaylist);
 
+	UE_DEPRECATED(5.6, "Use UMediaPlateComponent::GetSelectedMediaSource() instead.")
+	UMediaSource* GetSelectedMedia() const { return nullptr; }
+
+	UE_DEPRECATED(5.6, "Use UMediaPlateComponent::GetMediaPlaylist() instead.")
+	UMediaPlaylist* GetActivePlaylist() const { return nullptr; }
+
+	UE_DEPRECATED(5.6, "Use UMediaPlateComponent::SelectMediaSourceAsset() instead.")
+	void SelectAsset(const UMediaSource* InMediaSource, UObject* InOuter)
+	{
+		SelectAsset(InMediaSource);
+	}
+
+	UE_DEPRECATED(5.6, "Use UMediaPlateComponent::SelectExternalMedia() instead.")
+	void LoadExternalMedia(const FString& InFilePath, UObject* InOuter)
+	{
+		LoadExternalMedia(InFilePath);
+	}
+
 #if WITH_EDITOR
-	/**
-	 * Note that the Active Playlist will be modified.
-	 * Convenience function to avoid having to check and get the Playlist everytime to call Modify() on it.
-	 */
-	MEDIAPLATE_API void Modify() const;
-#endif
+	UE_DEPRECATED(5.6, "Use UMediaPlateComponent::GetMediaPlaylist()->Modify() instead")
+	void Modify() const {}
+#endif	
 
 private:
 friend class UMediaPlateComponent;
+friend class FMediaPlateResourceCustomization;
 	/**
 	 * Initialize member properties from another MediaPlayerResource. Empty or null property will not be copied over.
 	 */
 	void Init(const FMediaPlateResource& InOther);
 
-	void RefreshActivePlaylist(UObject* InOuter);
-
 	/** Media Source Type */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "MediaPlateResource")
 	EMediaPlateResourceType Type = EMediaPlateResourceType::Asset;
 
 	/** A path pointing to an external media resource */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "MediaPlateResource")
 	FString ExternalMediaPath;
 
-	/** Media Source loaded from external path */
-	UPROPERTY(Instanced)
-	TObjectPtr<UMediaSource> ExternalMedia;
-
 	/** Media source coming from MediaSource asset*/
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "MediaPlateResource")
 	TSoftObjectPtr<UMediaSource> MediaAsset;
 
 	/** User facing Playlist asset */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "MediaPlateResource")
 	TSoftObjectPtr<UMediaPlaylist> SourcePlaylist;
-
-	/** Currently running Playlist asset */
-	UPROPERTY(Instanced)
-	TObjectPtr<UMediaPlaylist> ActivePlaylist;
 };

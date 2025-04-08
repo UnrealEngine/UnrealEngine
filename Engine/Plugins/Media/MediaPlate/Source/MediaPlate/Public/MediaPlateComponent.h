@@ -91,6 +91,7 @@ public:
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
 
@@ -207,6 +208,27 @@ public:
 	 */
 	UMediaPlaylist* GetMediaPlaylist() const;
 
+	/**
+	 * @brief Select the external media file (non-UE asset) to be opened.
+	 * @param InFilePath non-UFS path (absolute or relative to executable) to the media file.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	void SelectExternalMedia(const FString& InFilePath);
+	
+	/**
+	 * @brief Select the media source asset to be opened. 
+	 * @param InMediaSource media source asset to open.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	void SelectMediaSourceAsset(const UMediaSource* InMediaSource);
+
+	/**
+	 * @brief Select the media playlist asset to be opened. 
+	 * @param InMediaPlaylist media playlist asset to open.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|MediaPlateComponent")
+	void SelectMediaPlaylistAsset(const UMediaPlaylist* InMediaPlaylist);
+	
 	/**
 	 * Update Media Player Resource. This will also refresh Playlist accordingly.
 	 */
@@ -467,6 +489,17 @@ private:
 	UPROPERTY(Instanced)
 	TObjectPtr<UMediaPlayer> MediaPlayer;
 
+	/** Embedded Media Source loaded from external path specified in MediaPlateResource. */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMediaSource> ExternalMediaSource;
+
+	/**
+	 * Currently running Playlist.
+	 * It can either be a stand alone or embedded asset depending on the media plate resource type. 
+	 */
+	UPROPERTY(Instanced)
+	TObjectPtr<UMediaPlaylist> ActivePlaylist;
+	
 	/** Info representing this object. */
 	TSharedPtr<FMediaTextureTrackerObject, ESPMode::ThreadSafe> MediaTextureTrackerObject;
 	/** Our media clock sink. */
@@ -646,6 +679,16 @@ private:
 	 */
 	void RefreshMediaPlateResource();
 
+	/**
+	 * If the current resource type is external path, this will load a new media source from that path.
+	 */
+	void RefreshExternalMediaSource();
+	
+	/**
+	 * Refresh the ActivePlaylist from the current configuration of MediaPlateResource.
+	 */
+	void RefreshActivePlaylist();
+	
 	/**
 	 * Refresh the media sound component according to the bEnableAudio variable.
 	 */

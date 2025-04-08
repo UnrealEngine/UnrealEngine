@@ -77,7 +77,7 @@ void UActorFactoryMediaPlate::SetUpActor(UObject* Asset, AActor* Actor)
 								MediaSource->Rename(nullptr, MediaPlateComponent);
 
 								// Let's initialize the plate source with the now non-transient MediaSource
-								MediaPlateComponent->MediaPlateResource.SelectAsset(MediaSource, MediaPlateComponent);
+								MediaPlateComponent->SelectMediaSourceAsset(MediaSource);
 							}
 						}
 					});
@@ -85,7 +85,7 @@ void UActorFactoryMediaPlate::SetUpActor(UObject* Asset, AActor* Actor)
 				else
 				{
 					// MediaSource is non-transient, we can initialize the plate source right away
-					MediaPlate->MediaPlateComponent->MediaPlateResource.SelectAsset(MediaSource, MediaPlate->MediaPlateComponent);
+					MediaPlate->MediaPlateComponent->SelectMediaSourceAsset(MediaSource);
 				}
 			}
 		}
