@@ -1625,7 +1625,7 @@ void FPropertyNode::ToggleEditConditionState()
 						uint8* ConditionedPropertyAddress = GetValueAddressFromObject(ArchetypeInstances[InstanceIndex]);
 						const int32 ConditionedPropertyOffset = GetProperty()->GetOffset_ForInternal();
 						uint8* OwningStructStartAddress = ConditionedPropertyAddress - ConditionedPropertyOffset;
-						ArchetypeBaseOffset = EditConditionProperty->ContainerPtrToValuePtr<uint8>(OwningStructStartAddress);
+						ArchetypeBaseOffset = OwningStructStartAddress;
 					}
 					
 					uint8* ArchetypeValueAddr = EditConditionProperty->ContainerPtrToValuePtr<uint8>(ArchetypeBaseOffset);
