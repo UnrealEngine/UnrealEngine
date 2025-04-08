@@ -96,10 +96,7 @@ struct FSharedMarkingJob
 	uint VirtualShadowMapId;
 	uint MipLevel;
 	uint FlagMask;
-	bool bInvalidatePages;
-	bool bShouldCacheAsStatic;
-	bool bIsViewUncached;
-	bool bAllowWPO;
+	uint MarkPageDirtyFlags;
 };
 
 groupshared uint NumSharedMarkingJobs;
@@ -115,10 +112,7 @@ uint2 PackJob(FSharedMarkingJob Job)
 		| Job.FlagMask;
 	Packed.y = (Job.VirtualShadowMapId << 8U) 
 		| (Job.MipLevel << 4U) 
-		| (Job.bAllowWPO ?            (1U << 3) : 0U)
-		| (Job.bIsViewUncached ?      (1U << 2) : 0U)
-		| (Job.bInvalidatePages ? (1U << 1) : 0U) 
-		| (Job.bShouldCacheAsStatic ?  1U : 0U);
+		| (Job.MarkPageDirtyFlags & 0xF);
 	return Packed;
 }
 
@@ -132,11 +126,7 @@ FSharedMarkingJob UnpackJob(uint2 Packed)
 	Job.FlagMask = Packed.x & 0xFu;
 	Job.VirtualShadowMapId = Packed.y >> 8U;
 	Job.MipLevel = (Packed.y >> 4) & 0x7;
-	Job.bAllowWPO = (Packed.y & (1U << 3)) != 0U;
-	Job.bIsViewUncached = (Packed.y & (1U << 2)) != 0U;
-	Job.bInvalidatePages = (Packed.y & (1U << 1)) != 0U;
-	Job.bShouldCacheAsStatic = (Packed.y & 0x1) != 0U;
-
+	Job.MarkPageDirtyFlags = (Packed.y & 0xF);
 	return Job;
 }
 
@@ -144,18 +134,15 @@ bool MarkPageDirty(
 	FVirtualSMLevelOffset PageTableLevelOffset,
 	uint2 vPage,
 	uint MipLevel,
-	bool bInvalidatePages,
-	bool bCacheAsStatic,
-	bool bIsViewUncached,
-	bool bAllowWPO,
-	uint PageFlagMask)
+	uint PageFlagMask,
+	uint MarkPageDirtyFlags)
 {
 	// TODO: Do we actually even need this check?
 	FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, MipLevel, vPage);
 	uint PageFlag = VirtualShadowMapGetPageFlag(PageFlagOffset);
 	if ((PageFlag & PageFlagMask) != 0)
 	{
-		return VirtualShadowMapMarkPageDirty(PageFlagOffset, bInvalidatePages, bCacheAsStatic, bIsViewUncached, bAllowWPO);
+		return VirtualShadowMapMarkPageDirty(PageFlagOffset, MarkPageDirtyFlags);
 	}
 	return false;
 }
@@ -348,17 +335,21 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 						uint NumMappedPages = 0U;
 						{
+							const uint MarkPageDirtyFlags = VirtualShadowMapGetMarkPageDirtyFlags(bInvalidatePages, bCacheAsStatic, Cull.bIsViewUncached, bAllowWPO);
+
 							uint2 RectPagesSize = (RectPages.zw + 1u) - RectPages.xy;
 							bool bIsSmallJob = RectPagesSize.x * RectPagesSize.y <= MAX_SINGLE_THREAD_MARKING_AREA;
 
+							// NOTE: Large job only necessary if we actually have flags to write
+							bool bDoLargeJob = !bIsSmallJob && (MarkPageDirtyFlags != 0);
+
 							uint LargeJobIndex = 0U;
-							if (!bIsSmallJob)
+							if (bDoLargeJob)
 							{
 								// allocate slot to defer the work and use all threads in group
 								InterlockedAdd(NumSharedMarkingJobs, 1U, LargeJobIndex);
+								bMarkingJobQueueOverflow = bMarkingJobQueueOverflow || LargeJobIndex >= MARKING_JOB_QUEUE_SIZE;
 							}
-
-							bMarkingJobQueueOverflow = bMarkingJobQueueOverflow || LargeJobIndex >= MARKING_JOB_QUEUE_SIZE;
 
 							if (bIsSmallJob || bMarkingJobQueueOverflow)
 							{
@@ -368,7 +359,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 								{
 									for (uint X = RectPages.x; X <= RectPages.z; ++X)
 									{
-										if (MarkPageDirty(PageTableLevelOffset, uint2(X, Y), MipLevel, bInvalidatePages, bCacheAsStatic, Cull.bIsViewUncached, bAllowWPO, FlagMask))
+										if (MarkPageDirty(PageTableLevelOffset, uint2(X, Y), MipLevel, FlagMask, MarkPageDirtyFlags))
 										{
 											// Count pages if we're touching all of them anyway
 											++NumMappedPages;
@@ -378,17 +369,17 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 							}
 							else
 							{
-								// defer the work and use all threads in group
-								FSharedMarkingJob Job;
-								Job.RectPages = RectPages;
-								Job.VirtualShadowMapId = VirtualShadowMapId;
-								Job.MipLevel = MipLevel;
-								Job.FlagMask = FlagMask;
-								Job.bAllowWPO = bAllowWPO;
-								Job.bInvalidatePages = bInvalidatePages;
-								Job.bShouldCacheAsStatic = bCacheAsStatic;
-								Job.bIsViewUncached = Cull.bIsViewUncached;
-								SharedMarkingJobs[LargeJobIndex] = PackJob(Job);
+								if (bDoLargeJob)
+								{
+									// defer the work and use all threads in group
+									FSharedMarkingJob Job;
+									Job.RectPages = RectPages;
+									Job.VirtualShadowMapId = VirtualShadowMapId;
+									Job.MipLevel = MipLevel;
+									Job.FlagMask = FlagMask;
+									Job.MarkPageDirtyFlags = MarkPageDirtyFlags;
+									SharedMarkingJobs[LargeJobIndex] = PackJob(Job);
+								}
 								// Must assume we have mapped pages (or defer the cmd write also...)
 								NumMappedPages = 1U;
 							}
@@ -451,7 +442,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			uint2 vPage = Job.RectPages.xy + uint2(Index - RectPagesSize.x * LocalPageY, LocalPageY);
 
 			// We don't need to add the correct flag mask here, as we don't look at the VSM_FLAG_DETAIL_GEOMETRY for invalidaiton processing
-			MarkPageDirty(PageTableLevelOffset, vPage, Job.MipLevel, Job.bInvalidatePages, Job.bShouldCacheAsStatic, Job.bIsViewUncached, Job.bAllowWPO, Job.FlagMask);
+			MarkPageDirty(PageTableLevelOffset, vPage, Job.MipLevel, Job.FlagMask, Job.MarkPageDirtyFlags);
 		}
 	}
 }

@@ -373,37 +373,62 @@ bool IsDetailGeometry(bool bCacheAsStatic, bool bIsNaniteGeometry, float Instanc
 
 RWStructuredBuffer<uint> OutDirtyPageFlags;
 
-bool VirtualShadowMapMarkPageDirty(
-	FVSMPageOffset PageFlagOffset,
+// Allow computing the page flags we are going to write up front so we can skip the entire page loop if
+// we aren't intending to write anything.
+// NOTE: If you add flags here the encoding in PackJob in VirtualShadowMapPhysicalPageManagement.usf may also need to be updated
+#define VSM_MARK_PAGE_DIRTY_FLAG_HZB 					1
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC 	2
+#define VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC 		4
+#define VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED			8
+
+// If return flags are 0, it's safe to skip page marking
+uint VirtualShadowMapGetMarkPageDirtyFlags(
 	bool bInvalidatePage,
 	bool bCacheAsStatic,
 	bool bIsViewUncached,
 	bool bWPOAllowed)
+{
+	uint Flags = 0;
+	if (bCacheAsStatic || bIsViewUncached)
+	{
+		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_HZB;
+	}
+	if (bInvalidatePage)
+	{
+		Flags |= bCacheAsStatic ? VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC : VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC;
+	}
+	else if (bWPOAllowed)
+	{
+		Flags |= VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED;
+	}
+	return Flags;
+}
+
+bool VirtualShadowMapMarkPageDirty(
+	FVSMPageOffset PageFlagOffset,
+	uint MarkPageDirtyFlags)
 {
 	FShadowPhysicalPage PhysPage = ShadowGetPhysicalPage(PageFlagOffset);
 	if (PhysPage.bThisLODValid)
 	{
 		// Mark the page dirty so we regenerate HZB, etc.
 		uint PhysPageIndex = VSMPhysicalPageAddressToIndex(PhysPage.PhysicalAddress);
-		if (bCacheAsStatic || bIsViewUncached)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_HZB)
 		{
 			OutDirtyPageFlags[PhysPageIndex] = 1U;
 		}
-		if (bInvalidatePage)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_DYNAMIC)
 		{
-			uint Offset = VirtualShadowMap.MaxPhysicalPages * (bCacheAsStatic ? 2U : 1U);
-			// Store invalidation flags after the dirty flags.
-			OutDirtyPageFlags[Offset + PhysPageIndex] = 1U;
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 1U) + PhysPageIndex] = 1U;
 		}
-		else if (bWPOAllowed)
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_INVALIDATE_STATIC)
 		{
-			uint Offset = VirtualShadowMap.MaxPhysicalPages * 3U;
-			// If WPO is allowed in this page, we store a bit even if we are not currently animating/invalidating
-			// This allows us to keep considering this page in future renders in case WPO animating starts,
-			// which will trigger a full invalidation and thus a re-render on the subsequent frame.
-			OutDirtyPageFlags[Offset + PhysPageIndex] = 1U;
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 2U) + PhysPageIndex] = 1U;
 		}
-
+		if (MarkPageDirtyFlags & VSM_MARK_PAGE_DIRTY_FLAG_WPO_ALLOWED)
+		{
+			OutDirtyPageFlags[(VirtualShadowMap.MaxPhysicalPages * 3U) + PhysPageIndex] = 1U;
+		}
 		return true;
 	}
 	return false;
