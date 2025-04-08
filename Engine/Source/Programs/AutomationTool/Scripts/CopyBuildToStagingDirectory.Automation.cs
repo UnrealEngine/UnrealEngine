@@ -67,8 +67,11 @@ namespace AutomationScripts
 				if (index != -1)
 				{
 					index++;
-					string Number = FileName.Substring(index, FileName.Length - index);
-					AppendOrder = Convert.ToInt32(Number);
+					string Suffix = FileName.Substring(index, FileName.Length - index);
+					if (int.TryParse(Suffix, out int Order))
+					{
+						AppendOrder = Order;
+					}
 				}
 
 				if(OrderType == OrderFileType.Cooker && AppendOrder == -1)
@@ -3778,7 +3781,7 @@ namespace AutomationScripts
 						}
 					}
 
-					OrderFileSpecs.Add(new OrderFileSpec { FileNamePattern = FilePattern, OrderType = OrderFile.OrderFileType.Custom, Required = FilePattern.Contains("*") == false, Priority = Priority });
+					OrderFileSpecs.Add(new OrderFileSpec { FileNamePattern = FilePattern, OrderType = OrderFile.OrderFileType.Custom, Required = false, Priority = Priority });
 				}
 			}
 
