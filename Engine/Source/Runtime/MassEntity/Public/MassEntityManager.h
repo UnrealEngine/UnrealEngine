@@ -1196,19 +1196,6 @@ private:
 	/** Never access directly, use GetOrMakeCreationContext instead. */
 	TWeakPtr<FEntityCreationContext> ActiveCreationContext;
 
-	std::atomic<bool> bCommandBufferFlushingInProgress = false;
-
-	/**
-	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place 
-	 * in the game thread and pushing commands to the buffer fetched by Defer() is only supported also on the game thread
-	 * (due to checking the cached thread ID).
-	 * The whole CL aims to support non-mass code trying to push commands while the flushing is going on (as triggered
-	 * by MassObservers reacting to the commands being flushed currently).
-	 */
-	uint8 OpenedCommandBufferIndex = 0;
-	static constexpr int32 NumCommandBuffers = 2;
-	TStaticArray<TSharedPtr<FMassCommandBuffer>, NumCommandBuffers> DeferredCommandBuffers;
-	
 	std::atomic<int32> ProcessingScopeCount = 0;
 
 	// the "version" number increased every time an archetype gets added
@@ -1306,10 +1293,29 @@ private:
 
 	FOnNewArchetypeDelegate OnNewArchetypeEvent;
 
-	bool bInitialized = false;
+	FDelegateHandle OnPostForkHandle;
+
+	/**
+	 * This index will be enough to control which buffer is available for pushing commands since flashing is taking place 
+	 * in the game thread and pushing commands to the buffer fetched by Defer() is only supported also on the game thread
+	 * (due to checking the cached thread ID).
+	 * The whole CL aims to support non-mass code trying to push commands while the flushing is going on (as triggered
+	 * by MassObservers reacting to the commands being flushed currently).
+	 */
+	static constexpr int32 NumCommandBuffers = 2;
+	TStaticArray<TSharedPtr<FMassCommandBuffer>, NumCommandBuffers> DeferredCommandBuffers;
+	uint8 OpenedCommandBufferIndex = 0;
+	std::atomic<bool> bCommandBufferFlushingInProgress = false;
 	bool bFirstCommandFlush = true;
 
-	FDelegateHandle OnPostForkHandle;
+	enum class EInitializationState : uint8
+	{
+		Uninitialized,
+		Initialized,
+		Deinitialized
+	};
+
+	EInitializationState InitializationState = EInitializationState::Uninitialized;
 
 	//-----------------------------------------------------------------------------
 	// DEPRECATED
