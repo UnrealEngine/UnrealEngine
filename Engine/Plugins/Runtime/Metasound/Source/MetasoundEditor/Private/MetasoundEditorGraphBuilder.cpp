@@ -1560,7 +1560,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UMetasoundEditorGraph* Graph = Cast<UMetasoundEditorGraph>(MetaSound.GetGraph());
 			if (!Graph)
 			{
-				Graph = NewObject<UMetasoundEditorGraph>(MetaSound.GetOwningAsset(), FName(), RF_Transactional);
+				Graph = NewObject<UMetasoundEditorGraph>(MetaSound.GetOwningAsset(), FName(), RF_Transactional | RF_Transient);
 				Graph->Schema = UMetasoundEditorGraphSchema::StaticClass();
 				MetaSound.SetGraph(Graph);
 				bNewGraphBound = true;
