@@ -61,7 +61,7 @@ void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContain
 		for (int32 RequiredBoneIndex = 0; RequiredBoneIndex < NumRequiredBones; RequiredBoneIndex++)
 		{
 			const int32 SkeletonBoneIndex = RequiredBones.GetSkeletonIndex(FCompactPoseBoneIndex(RequiredBoneIndex));
-			if (ensure(SkeletonBoneIndex != INDEX_NONE))
+			if (HierarchyTableBlendProfile.IsValidBoneIndex(SkeletonBoneIndex))
 			{
 				DesiredBoneBlendWeights[RequiredBoneIndex] = HierarchyTableBlendProfile.GetBoneBlendScale(SkeletonBoneIndex);
 			}

@@ -144,3 +144,8 @@ void FHierarchyTableBlendProfile::ConstructBlendProfile(const TObjectPtr<UBlendP
 		OutBlendProfile->SetBoneBlendScale(BoneIndex, BlendWeight, false /* bRecurse */, true /* bCreate */);
 	}
 }
+
+bool FHierarchyTableBlendProfile::IsValidBoneIndex(const int32 BoneIndex) const
+{
+	return BoneBlendWeights.IsValidIndex(BoneIndex);
+}

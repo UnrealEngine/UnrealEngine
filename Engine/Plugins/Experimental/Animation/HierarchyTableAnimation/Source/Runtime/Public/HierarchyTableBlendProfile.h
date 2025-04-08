@@ -40,6 +40,8 @@ public:
 
 	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
 
+	bool IsValidBoneIndex(const int32 BoneIndex) const;
+
 private:
 	TObjectPtr<USkeleton> Skeleton;
 
