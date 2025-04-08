@@ -329,6 +329,7 @@ void FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 
 	FEventLoop::FRequestParams RequestParams = 
 		{
+			.ContentSizeEst = uint32(Request.Range.GetLength()),
 			.bAutoRedirect = Config.Redirects == EHttpRedirects::Follow,
 			.bAllowChunked = Config.bAllowChunkedTransfer
 		};
