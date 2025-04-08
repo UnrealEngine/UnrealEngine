@@ -2522,9 +2522,9 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 				Properties.IgnoreDenyList = true;
 			}
 			FScanDirAndParentData ControlDirData;
-			FStringView RelPathFromControlDir;
+			FStringView RelPathFromControlDirView;
 			bool bMadeChanges;
-			MountDir->TrySetDirectoryProperties(QueryPath, Properties, &ControlDirData, &RelPathFromControlDir, &bMadeChanges);
+			MountDir->TrySetDirectoryProperties(QueryPath, Properties, &ControlDirData, &RelPathFromControlDirView, &bMadeChanges);
 			if (bMadeChanges)
 			{
 				SetIsIdle(false);
@@ -2576,6 +2576,9 @@ void FAssetDataDiscovery::SetPropertiesAndWait(TArrayView<FPathExistence> QueryP
 				// So early exit (after check for bForceRescan) if and only if IsComplete && !HasExistenceData.
 				continue;
 			}
+
+			// Save a copy of RelPathFromControlDirView; it points into QueryPath.AbsolutePath which might change
+			FString RelPathFromControlDir(RelPathFromControlDirView);
 
 			// After this point we are no longer in the common case of having no work to do, so now we can pay the IO
 			// cost of loading the querypath's existence data, if we haven't already encountered that not-in-common-case
