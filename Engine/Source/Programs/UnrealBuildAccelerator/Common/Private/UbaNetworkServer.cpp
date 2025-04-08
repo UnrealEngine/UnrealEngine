@@ -124,10 +124,7 @@ namespace uba
 			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs);
 
 			if (requiresCrypto)
-			{
-				m_backend.SetAllowLessThanBodySize(m_backendConnection, true);
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 0, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
-			}
 			else
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 4, ReceiveVersion, nullptr, TC("ReceiveVersion"));
 		}
@@ -241,7 +238,6 @@ namespace uba
 					return logger.Warning(TC("Connection %u Crypto mismatch... (Handshake string is encrypted with different key than any registered keys)"), conn.m_id);
 			}
 
-			conn.m_backend.SetAllowLessThanBodySize(conn.m_backendConnection, false);
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, 4, ReceiveVersion, nullptr, TC("ReceiveVersion"));
 
 			return true;
