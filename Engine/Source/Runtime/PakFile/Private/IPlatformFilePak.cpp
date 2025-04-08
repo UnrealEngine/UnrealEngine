@@ -5465,16 +5465,22 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 	{
 		TArray<FString>& FoundPakFiles;
 		const FString& WildCard;
-		const FString& SkipPaksWildCard;
+
+		FString SkipPaksWildCard;
 		bool bSkipOptionalPakFiles;
+		bool bSkipOnDemandPakFiles;
 
 	public:
-		FPakSearchVisitor(TArray<FString>& InFoundPakFiles, const FString& InWildCard, const FString& InSkipPaksWildCard, bool bInSkipOptionalPakFiles)
+		FPakSearchVisitor(TArray<FString>& InFoundPakFiles, const FString& InWildCard)
 			: FoundPakFiles(InFoundPakFiles)
 			, WildCard(InWildCard)
-			, SkipPaksWildCard(InSkipPaksWildCard)
-			, bSkipOptionalPakFiles(bInSkipOptionalPakFiles)
-		{}
+		{
+			bSkipOptionalPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOptionalPakFiles"));
+			bSkipOnDemandPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOnDemandPakFiles"));
+
+			FParse::Value(FCommandLine::Get(), TEXT("-SkipStartupPaksWildCard="), SkipPaksWildCard);
+		}
+
 		virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
 		{
 			if (bIsDirectory == false)
@@ -5493,6 +5499,11 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 						return true;
 					}
 
+					if (bSkipOnDemandPakFiles && Filename.Contains("ondemand"))
+					{
+						return true;
+					}
+
 					if (!SkipPaksWildCard.IsEmpty() && Filename.MatchesWildcard(SkipPaksWildCard))
 					{
 						return true;
@@ -5506,12 +5517,10 @@ void FPakPlatformFile::FindPakFilesInDirectory(IPlatformFile* LowLevelFile, cons
 		}
 	};
 
-	bool bSkipOptionalPakFiles = FParse::Param(FCommandLine::Get(), TEXT("SkipOptionalPakFiles"));
-	FString SkipPaksWildCard;
-	FParse::Value(FCommandLine::Get(), TEXT("-SkipStartupPaksWildCard="), SkipPaksWildCard);
+	
 
 	// Find all pak files.
-	FPakSearchVisitor Visitor(OutPakFiles, WildCard, SkipPaksWildCard, bSkipOptionalPakFiles);
+	FPakSearchVisitor Visitor(OutPakFiles, WildCard);
 	LowLevelFile->IterateDirectoryRecursively(Directory, Visitor);
 }
 
