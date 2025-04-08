@@ -20,6 +20,7 @@
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/DateTime.h"
 #include "StateGraphFwd.h"
 #include "Templates/IsClass.h"
 #include "Templates/IsInvocable.h"
@@ -90,6 +91,16 @@ public:
 	/** Set timeout in seconds from when Start is run until Complete is run. If this timeout is exceeded, the Status is set to TimedOut. */
 	void SetTimeout(double InTimeout);
 
+	FDateTime GetStartTime() const
+	{
+		return StartTime;
+	}
+
+	FDateTime GetCompletedTime() const
+	{
+		return CompletedTime;
+	}
+
 	/** Get duration of time that the node has taken to run. Returns 0 if not yet started. */
 	double GetDuration() const;
 
@@ -155,8 +166,8 @@ private:
 	FString ConfigSectionName;
 	EStatus Status = EStatus::NotStarted;
 	FStateGraphWeakPtr StateGraphWeakPtr;
-	double StartTime = 0.f;
-	double CompletedTime = 0.f;
+	FDateTime StartTime = 0.f;
+	FDateTime CompletedTime = 0.f;
 	double Timeout = 0.f;
 
 	friend FStateGraph;
@@ -261,6 +272,16 @@ public:
 
 	/** Set timeout in seconds from the initial run call (when Status changes from NotStarted to Running) to when Status changes to Completed. */
 	void SetTimeout(double InTimeout);
+
+	FDateTime GetStartTime() const
+	{
+		return StartTime;
+	}
+
+	FDateTime GetCompletedTime() const
+	{
+		return CompletedTime;
+	}
 
 	/** Get duration of time that the state graph has taken to run. Returns 0 if not yet started. */
 	double GetDuration() const;
@@ -391,8 +412,8 @@ protected:
 	FString LogName;
 	FString ConfigSectionName;
 	EStatus Status = EStatus::NotStarted;
-	double StartTime = 0.f;
-	double CompletedTime = 0.f;
+	FDateTime StartTime = 0.f;
+	FDateTime CompletedTime = 0.f;
 	double Timeout = 0.f;
 	TMap<FName, FStateGraphNodeRef> Nodes;
 	bool bRunning = false;
