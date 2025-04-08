@@ -396,12 +396,11 @@ void UMoverStandaloneLiaisonComponent::OnControllerChanged(APawn* Pawn, AControl
 
 void FMoverStandaloneProduceInputTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+	// ExecuteTickHelper does the null check
+	UMoverStandaloneLiaisonComponent* TargetComp = Target.Get();
+	FActorComponentTickFunction::ExecuteTickHelper(TargetComp, /*bTickInEditor=*/ false, DeltaTime, TickType, [TargetComp](float DilatedTime)
 		{
-			if (Target.IsValid())
-			{
-				Target->TickInputProduction(DilatedTime);
-			}
+			TargetComp->TickInputProduction(DilatedTime);
 		});
 }
 
@@ -424,12 +423,10 @@ FName FMoverStandaloneProduceInputTickFunction::DiagnosticContext(bool bDetailed
 
 void FMoverStandaloneSimulateMovementTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+	UMoverStandaloneLiaisonComponent* TargetComp = Target.Get();
+	FActorComponentTickFunction::ExecuteTickHelper(TargetComp, /*bTickInEditor=*/ false, DeltaTime, TickType, [TargetComp](float DilatedTime)
 		{
-			if (Target.IsValid())
-			{
-				Target->TickMovementSimulation(DilatedTime);
-			}
+			TargetComp->TickMovementSimulation(DilatedTime);
 		});
 }
 
@@ -453,12 +450,10 @@ FName FMoverStandaloneSimulateMovementTickFunction::DiagnosticContext(bool bDeta
 
 void FMoverStandaloneApplyStateTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+	UMoverStandaloneLiaisonComponent* TargetComp = Target.Get();
+	FActorComponentTickFunction::ExecuteTickHelper(TargetComp, /*bTickInEditor=*/ false, DeltaTime, TickType, [TargetComp](float DilatedTime)
 		{
-			if (Target.IsValid())
-			{
-				Target->TickApplySimulationState(DilatedTime);
-			}
+			TargetComp->TickApplySimulationState(DilatedTime);
 		});
 }
 

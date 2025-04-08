@@ -296,12 +296,7 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 	}
 	else
 	{
-		// TODO: This is distasteful duplication -- consider moving to a util function
-		CachedLastSyncState = *SyncState;
-		LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-		CachedLastAuxState = *AuxState;
-		CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
-		CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+		UpdateCachedFrameState(SyncState, AuxState);
 	}
 
 	if (OnPostFinalize.IsBound())
@@ -749,18 +744,21 @@ void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemo
 	ExternalGameplayTags.RemoveTags(TagsToRemove);
 }
 
-void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState)
+void UMoverComponent::UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
 {
-
-	// TODO: This is distasteful duplication -- consider moving to a util function
-	// Copy these as the last official state, so they can be queried by other systems outside of the NP simulation
+	// TODO integrate dirty tracking
 	CachedLastSyncState = *SyncState;
 	LastMoverDefaultSyncState = CachedLastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	CachedLastAuxState = *AuxState;
 	CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+}
 
-	if (FMoverDefaultSyncState* MoverState = CachedLastSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
+void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState)
+{
+	UpdateCachedFrameState(SyncState, AuxState);
+
+	if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
 	{
 		if (bRebaseBasedState && MoverState->GetMovementBase())
 		{

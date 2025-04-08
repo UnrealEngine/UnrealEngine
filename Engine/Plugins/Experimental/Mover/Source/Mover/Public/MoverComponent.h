@@ -508,6 +508,9 @@ protected:
 	*/
 	void SetFrameStateFromContext(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, bool bRebaseBasedState);
 
+	/** Update cached frame state if it has changed */
+	void UpdateCachedFrameState(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
+
 public:
 	bool InitMoverSimulation();	// Intended to be called by the backend only
 
