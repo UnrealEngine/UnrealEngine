@@ -1793,7 +1793,7 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendGraphClass : public FMetasoundFro
 
 public:
 	FMetasoundFrontendGraphClass();
-	virtual ~FMetasoundFrontendGraphClass() = default;
+	virtual ~FMetasoundFrontendGraphClass();
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecationMessage = "5.5 - GraphClasses now support multiple paged graphs. Use the provided page graph accessors"))
