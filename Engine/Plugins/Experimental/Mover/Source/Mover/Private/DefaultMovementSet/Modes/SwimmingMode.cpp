@@ -174,7 +174,7 @@ void USwimmingMode::OnRegistered(const FName ModeName)
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
 		CommonLegacySettings = MoverComp->FindSharedSettings<UCommonLegacyMovementSettings>();
-		OriginalCapsuleHalfHeight = MoverComp->GetOwner()->GetClass()->GetDefaultObject<AActor>()->GetSimpleCollisionHalfHeight();
+		OriginalCapsuleHalfHeight = MoverComp->GetOwner()->GetSimpleCollisionHalfHeight();
 	}
 	ensureMsgf(CommonLegacySettings, TEXT("Failed to find instance of CommonLegacyMovementSettings on %s. Movement may not function properly."), *GetPathNameSafe(this));
 }
