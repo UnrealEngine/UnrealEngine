@@ -48,4 +48,38 @@ void InsetQuadBy(FVector2D& A, FVector2D& B, FVector2D& C, FVector2D& D, float I
 	C = C + -InsetAmount * (InwardBC + InwardCD).GetSafeNormal();
 	D = D + -InsetAmount * (InwardCD + InwardDA).GetSafeNormal();
 }
+
+FTransform2d TransformRectBetweenSpaces(
+	const FVector2D& InMinSource, const FVector2D& InMaxSource,
+	const FVector2D& InMinTarget, const FVector2D& InMaxTarget
+	)
+{
+	const FVector2D DeltaLattice = InMaxSource - InMinSource;
+	const FVector2D DeltaCurveSpace = InMaxTarget - InMinTarget; 
+	const FTransform2d ToCurveSpace = Concatenate(
+		-InMinSource,									// Translate absolute to origin 
+		FScale2d(FVector2D(1., 1.) / DeltaLattice),	// Normalize to [0,1] range
+		FScale2d(DeltaCurveSpace),					// Rescale to curve space
+		InMinTarget								// Translate to curve space offset
+		);
+	return ToCurveSpace;
+}
+	
+FVector2D TransformAbsoluteToCurveSpace(const FTransform2d& InAbsToCurveSpace, const FVector2D& InPoint)
+{
+	double M00, M01, M10, M11;
+	InAbsToCurveSpace.GetMatrix().GetMatrix(M00, M01, M10, M11);
+
+	FVector2D CurveSpacePosition = InPoint - InAbsToCurveSpace.GetTranslation();
+	CurveSpacePosition.X /= M00;
+	CurveSpacePosition.Y /= M11;
+	return CurveSpacePosition;
+}
+	
+FVector2D TransformCurveSpaceToAbsolute(const FTransform2d& InAbsToCurveSpace, const FVector2D& InPoint)
+{
+	double M00, M01, M10, M11;
+	InAbsToCurveSpace.GetMatrix().GetMatrix(M00, M01, M10, M11);
+	return FVector2D(M00, M11) * InPoint + InAbsToCurveSpace.GetTranslation();
+}
 }

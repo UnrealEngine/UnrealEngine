@@ -7,7 +7,6 @@
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
-#include "Misc/KeyInCurveId.h"
 #include "Templates/FunctionFwd.h"
 
 namespace UE::CurveEditorTools
@@ -31,6 +30,17 @@ struct FLatticeControlEdge
 	explicit FLatticeControlEdge(const FVector2D& Start, const FVector2D& End)
 		: Points{ Start, End }
 	{}
+};
+
+/** Describes how to locate a key in FLatticeDeformer2D */
+struct FPointIndex
+{
+	/** Index of the cell in the lattice. */
+	int32 CellIndex;
+	/** Index in the cell's key array. */
+	int32 IndexInCell;
+
+	explicit FPointIndex(int32 InCellIndex, int32 InIndexInCell) : CellIndex(InCellIndex), IndexInCell(InIndexInCell) {}
 };
 
 /** Identifies the normalized coordinates a key has in a cell. */
@@ -69,18 +79,11 @@ public:
 
 	/** Completely resets this deformer and sets a new grid.  */
 	explicit FLatticeDeformer2D(int32 InNumCellsInX, int32 InNumCellsInY, const FVector2D& InBottomLeft, const FVector2D& InTopRight);
-
-	/**
-	 * Computes the weights for each of the points.
-	 * 
-	 * This function assumes that none of the control points have yet been moved: if so, the computed weights are incorrect.
-	 * The computation of the weights requires that all cells are rectangular.
-	 */
-	void AddPoints_BeforeLatticeMoved(TConstArrayView<FKeyInCurveId> InKeys, TConstArrayView<FVector2D> InPoints);
 	
 	/** Moves the specified control points and recomputes the affected points. */
-	void UpdateControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
-		const TFunctionRef<void(const FKeyInCurveId&, const FVector2D&)> HandleKeyChange
+	void UpdateControlPoints(
+		TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
+		const TFunctionRef<void(const FPointIndex&, const FVector2D&)> HandleKeyChange
 		);
 
 	/** Sets the value of the control points without recomputing the values of the keys. Useful if you are resetting to a previous state. */
@@ -102,11 +105,6 @@ public:
 	 */
 	FCellVertexIndices GetCellIndices(int32 InCellIndex) const;
 
-	/** Sets the key IDs of the keys in the cell. */
-	void SetKeyIdsInCell(int32 InCellIndex, TArray<FKeyInCurveId> InNewKeyCoords);
-	/** @return The key IDs of the keys in the cell. */
-	TConstArrayView<FKeyInCurveId> GetKeyIdsInCell(int32 InCellIndex) const;
-
 	/** Sets the key coords of keys in the cell. This is useful for restoring previous data. */
 	void SetKeyCoordsInCell(int32 InCellIndex, TArray<FLatticeKeyCoords> InNewKeyCoords);
 	/** @return The coordinates of the keys in the cell. */
@@ -114,6 +112,9 @@ public:
 	
 	/** @return The vertices of the cell containing InPoint, or all INDEX_NONE if not contained.  */
 	int32 FindCellContainingPoint(const FVector2D& InPoint) const;
+
+	/** @return Counts the number of keys stored in all cells. */
+	int32 NumKeys() const;
 	
 	int32 NumControlPoints() const { return ControlPoints.Num(); }
 	int32 NumPointsInWidth() const { return CellDimensions.X + 1; }
@@ -122,6 +123,25 @@ public:
 	int32 NumCellsInWidth() const { return CellDimensions.X; }
 	int32 NumCellsInHeight() const { return CellDimensions.Y; }
 	int32 NumCells() const;
+
+protected:
+	
+	/**
+	 * Adds the given points to the lattice grid.
+	 * 
+	 * This function assumes that none of the control points have yet been moved: if so, the computed weights are incorrect.
+	 * The computation of the weights requires that all cells are rectangular.
+	 *
+	 * Exposed only to subclasses so subclasses can control how points are added.
+	 * If this was public, you could downcast sub-classes to this base class and break the Liskov-Substitution principle.
+	 */
+	void AddPoints_BeforeLatticeMoved(
+		TConstArrayView<FVector2D> InPoints,
+		TFunctionRef<void(int32 InputIndex, const FPointIndex&)> OnPointIndexed = [](auto, auto){}
+		);
+	
+	/** Computes the weights for InKeyData such that only the corners of the cell it is in affect it. */
+	FLatticeKeyCoords ComputeSingleCellWeights(const FCellVertexIndices& InIndices, const FVector2D& InPoint) const;
 	
 private:
 	
@@ -138,7 +158,6 @@ private:
 
 	struct FCellData
 	{
-		TArray<FKeyInCurveId> KeyIds;
 		TArray<FLatticeKeyCoords> KeyCoords;
 	};
 	/**
@@ -150,12 +169,86 @@ private:
 	TArray<FCellData> Cells;
 
 	/** Recomputes all key positions in the cell. Call this when cell has changed its control points. */
-	void RecomputeCell(int32 InCellIndex, const TFunctionRef<void(const FKeyInCurveId&, const FVector2D&)> HandleKeyChange);
+	void RecomputeCell(int32 InCellIndex, const TFunctionRef<void(const FPointIndex&, const FVector2D&)> HandleKeyChange);
 
 	/** Computes the value the key should by computing the weighted linear product of all control points affecting it. */
 	FVector2D RecomputeKeyValue(const FLatticeKeyCoords& InPointCoords, const FCellVertexIndices& InIndices) const;
-	/** Computes the weights for InKeyData such that only the corners of the cell it is in affect it. */
-	FLatticeKeyCoords ComputeSingleCellWeights(const FCellVertexIndices& InIndices, const FVector2D& InPoint) const;
+};
+
+/** Allows you to attach meta-data to each key position. */
+template<typename TPointMetaData>
+class TLatticeDeformer2D : public FLatticeDeformer2D
+{
+	using Super = FLatticeDeformer2D;
+	
+public:
+
+	/** Completely resets this deformer and sets a new grid.  */
+	explicit TLatticeDeformer2D(int32 InNumCellsInX, int32 InNumCellsInY, const FVector2D& InBottomLeft, const FVector2D& InTopRight)
+		: Super(InNumCellsInX, InNumCellsInY, InBottomLeft, InTopRight)
+	{
+		CellMetaData.SetNum(NumCells());
+	}
+
+	/**
+	 * Computes the weights for each of the points.
+	 * 
+	 * This function assumes that none of the control points have yet been moved: if so, the computed weights are incorrect.
+	 * The computation of the weights requires that all cells are rectangular.
+	 */
+	void AddPoints_BeforeLatticeMoved(TConstArrayView<TPointMetaData> InKeys, TConstArrayView<FVector2D> InPoints)
+	{
+		if (!ensure(InKeys.Num() == InPoints.Num()))
+		{
+			return;
+		}
+		
+		Super::AddPoints_BeforeLatticeMoved(InPoints, [this, &InKeys](int32 InputIndex, const FPointIndex& PointIndex)
+		{
+			TArray<TPointMetaData>& MetaData = CellMetaData[PointIndex.CellIndex].PointMetaData;
+			MetaData.SetNum(PointIndex.IndexInCell + 1); // Handles the case that API user called Super::AddPoints_BeforeLatticeMoved 
+			MetaData[PointIndex.IndexInCell] = InKeys[InputIndex];
+		});
+	}
+	
+	/** Moves the specified control points and recomputes the affected points. */
+	void UpdateControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
+		const TFunctionRef<void(const TPointMetaData&, const FVector2D&)> HandleKeyChange
+		)
+	{
+		Super::UpdateControlPoints(InControlPointsToUpdate, InNewControlPoints,
+			[this, &HandleKeyChange](const FPointIndex& PointIndex, const FVector2D& UpdatedPosition)
+			{
+				const TPointMetaData& MetaData = CellMetaData[PointIndex.CellIndex].PointMetaData[PointIndex.IndexInCell];
+				HandleKeyChange(MetaData, UpdatedPosition);
+			});
+	}
+	
+	/** @return The key IDs of the keys in the cell. */
+	TConstArrayView<TPointMetaData> GetCellMetaData(int32 InCellIndex) const
+	{
+		return ensure(CellMetaData.IsValidIndex(InCellIndex)) ? CellMetaData[InCellIndex].PointMetaData : TConstArrayView<TPointMetaData>();
+	}
+	
+	/** Sets the key IDs of the keys in the cell. */
+	void SetCellMetaData(int32 InCellIndex, TArray<TPointMetaData> InNewKeyCoords)
+	{
+		if (ensure(CellMetaData.IsValidIndex(InCellIndex)))
+		{
+			CellMetaData[InCellIndex].PointMetaData = MoveTemp(InNewKeyCoords);
+		}
+	}
+
+private:
+
+	struct FCellMetaData
+	{
+		/** Same length as the equivalent KeyCoords array of FCellData. */
+		TArray<TPointMetaData> PointMetaData;
+	};
+
+	/** Same length as FLatticeDeformer2D::Cells */
+	TArray<FCellMetaData> CellMetaData;
 };
 }
 

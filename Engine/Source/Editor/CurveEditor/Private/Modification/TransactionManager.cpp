@@ -20,6 +20,7 @@ void FTransactionManager::AppendChange(TUniquePtr<FCurveEditorCommandChange> InC
 	if (ensureAlways(GUndo) && ensure(DummyTransactionObject) && ensure(InChange))
 	{
 		GUndo->StoreUndo(DummyTransactionObject, MoveTemp(InChange));
+		OnCommandAppendedDelegate.Broadcast(*InChange);
 	}
 }
 

@@ -30,6 +30,10 @@ public:
 	 */
 	void AppendChange(TUniquePtr<FCurveEditorCommandChange> InChange) const;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnCommandAppended, const FCurveEditorCommandChange&);
+	/** Invoked after a command has been appended to the undo stack. */
+	FOnCommandAppended& OnCommandAppended() { return OnCommandAppendedDelegate; }
+
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
@@ -39,6 +43,9 @@ private:
 
 	/** The UObject that transactions are associated with. The transaction system needs to associate FCommandChanges with an UObject. */
 	TObjectPtr<UCurveEditorTransactionObject> DummyTransactionObject;
+
+	/** Invoked after a command has been appended to the undo stack. */
+	FOnCommandAppended OnCommandAppendedDelegate;
 };
 }
 

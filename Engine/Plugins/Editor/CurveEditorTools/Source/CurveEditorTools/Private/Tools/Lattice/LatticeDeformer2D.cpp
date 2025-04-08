@@ -34,57 +34,18 @@ namespace UE::CurveEditorTools
 {
 FLatticeDeformer2D::FLatticeDeformer2D(int32 InNumCellsInX, int32 InNumCellsInY, const FVector2D& InBottomLeft, const FVector2D& InTopRight)
 	: CellDimensions(InNumCellsInX, InNumCellsInY)
+	, ControlPoints(GenerateControlPoints(InNumCellsInX, InNumCellsInY, InBottomLeft, InTopRight))
 {
-	// Lattice with 0 width or height does not make sense. We'd divide by 0 in ComputeCoordinatesInCell.
-	if (!ensure(InBottomLeft.X < InTopRight.X) || !ensure(InBottomLeft.Y < InTopRight.Y))
+	if (!ControlPoints.IsEmpty())
 	{
-		// User specified invalid bounds. The lattice will be empty.
-		return;
-	}
-	ControlPoints.SetNumUninitialized(NumPointsInWidth() * NumPointsInHeight());
-
-	const double DeltaX = (InTopRight.X - InBottomLeft.X) / static_cast<double>(InNumCellsInX);
-	const double DeltaY = (InTopRight.Y - InBottomLeft.Y) / static_cast<double>(InNumCellsInY);
-	for (int32 X = 0; X < NumPointsInWidth(); ++X)
-	{
-		for (int32 Y = 0; Y < NumPointsInWidth(); ++Y)
-		{
-			const int32 Index = MatrixIndicesToFlatIndex(X, Y, NumPointsInWidth());
-			const FVector2D ControlPosition(InBottomLeft.X + DeltaX * X, InBottomLeft.Y + DeltaY * Y);
-			ControlPoints[Index] = ControlPosition;
-		}
-	}
-
-	Cells.SetNum(NumCells());
-}
-
-void FLatticeDeformer2D::AddPoints_BeforeLatticeMoved(TConstArrayView<FKeyInCurveId> InKeys, TConstArrayView<FVector2D> InPoints)
-{
-	if (!ensure(InKeys.Num() == InPoints.Num()))
-	{
-		return;
-	}
-
-	// No need to make this ParallelFor: 4500 keys take about 0.6ms.
-	for (int32 KeyIndex = 0; KeyIndex < InKeys.Num(); ++KeyIndex)
-	{
-		const FVector2D& KeyPoint = InPoints[KeyIndex];
-		// Check whether in cell is relatively cheap (addition & multiplication) ...
-		const int32 CellIndex = FindCellContainingPoint(KeyPoint);
-		if (!Cells.IsValidIndex(CellIndex))
-		{
-			continue;
-		}
-		
-		TArray<FLatticeKeyCoords>& Keys = Cells[CellIndex].KeyCoords;
-		TArray<FKeyInCurveId>& KeyIds = Cells[CellIndex].KeyIds;
-		KeyIds.Emplace(InKeys[KeyIndex]);
-		Keys.Emplace(ComputeSingleCellWeights(GetCellIndices(CellIndex), InPoints[KeyIndex]));
+		Cells.SetNum(NumCells());
 	}
 }
 
-void FLatticeDeformer2D::UpdateControlPoints(TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
-	const TFunctionRef<void(const FKeyInCurveId&, const FVector2D&)> HandleKeyChange)
+void FLatticeDeformer2D::UpdateControlPoints(
+	TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
+	const TFunctionRef<void(const FPointIndex&, const FVector2D&)> HandleKeyChange
+	)
 {
 	const bool bValidIndices = Algo::AllOf(InControlPointsToUpdate, [this](int32 InIndex){ return ControlPoints.IsValidIndex(InIndex); });
 	if (!ensure(bValidIndices && InControlPointsToUpdate.Num() == InNewControlPoints.Num())
@@ -165,19 +126,6 @@ FCellVertexIndices FLatticeDeformer2D::GetCellIndices(int32 InCellIndex) const
 	return ensure(bIsInRange) ? CurveEditorTools::GetCellIndices(InCellIndex, NumPointsInWidth()) : FCellVertexIndices();
 }
 
-void FLatticeDeformer2D::SetKeyIdsInCell(int32 InCellIndex, TArray<FKeyInCurveId> InNewKeyCoords)
-{
-	if (ensure(Cells.IsValidIndex(InCellIndex)))
-	{
-		Cells[InCellIndex].KeyIds = MoveTemp(InNewKeyCoords);
-	}
-}
-
-TConstArrayView<FKeyInCurveId> FLatticeDeformer2D::GetKeyIdsInCell(int32 InCellIndex) const
-{
-	return ensure(Cells.IsValidIndex(InCellIndex)) ? Cells[InCellIndex].KeyIds : TConstArrayView<FKeyInCurveId>();
-} 
-
 void FLatticeDeformer2D::SetKeyCoordsInCell(int32 InCellIndex, TArray<FLatticeKeyCoords> InNewKeyCoords)
 {
 	if (ensure(Cells.IsValidIndex(InCellIndex)))
@@ -215,6 +163,16 @@ int32 FLatticeDeformer2D::FindCellContainingPoint(const FVector2D& InPoint) cons
 	}
 }
 
+int32 FLatticeDeformer2D::NumKeys() const
+{
+	int32 Count = 0;
+	for (int32 CellIndex = 0; CellIndex < Cells.Num(); ++CellIndex)
+	{
+		Count += Cells[CellIndex].KeyCoords.Num();
+	}
+	return Count;
+}
+
 int32 FLatticeDeformer2D::NumEdges() const
 {
 	if (NumPointsInWidth() == 0 || NumPointsInHeight() == 0)
@@ -233,8 +191,40 @@ int32 FLatticeDeformer2D::NumCells() const
 {
 	return (NumPointsInWidth() - 1) * (NumPointsInHeight() - 1);
 }
+	
+void FLatticeDeformer2D::AddPoints_BeforeLatticeMoved(
+	TConstArrayView<FVector2D> InPoints,
+	TFunctionRef<void(int32 InputIndex, const FPointIndex&)> OnPointIndexed
+	)
+{
+	// No need to make this ParallelFor: 4500 keys take about 0.6ms.
+	for (int32 PointIndex = 0; PointIndex < InPoints.Num(); ++PointIndex)
+	{
+		const FVector2D& KeyPoint = InPoints[PointIndex];
+		// Checking whether the point is in the cell is relatively cheap (addition & multiplication) ...
+		const int32 CellIndex = FindCellContainingPoint(KeyPoint);
+		if (!Cells.IsValidIndex(CellIndex))
+		{
+			continue;
+		}
+		
+		TArray<FLatticeKeyCoords>& Keys = Cells[CellIndex].KeyCoords;
+		const int32 ItemIndex = Keys.Emplace(ComputeSingleCellWeights(GetCellIndices(CellIndex), InPoints[PointIndex]));
+		OnPointIndexed(PointIndex, FPointIndex(CellIndex, ItemIndex));
+	}
+}
 
-void FLatticeDeformer2D::RecomputeCell(int32 InCellIndex, const TFunctionRef<void(const FKeyInCurveId&, const FVector2D&)> HandleKeyChange)
+FLatticeKeyCoords FLatticeDeformer2D::ComputeSingleCellWeights(const FCellVertexIndices& InIndices, const FVector2D& InPoint) const
+{
+	const auto[TopLeft, TopRight, BottomRight, BottomLeft] = InIndices;
+	const FVector2D Vertex_TopRight = ControlPoints[TopRight];
+	const FVector2D Vertex_BottomLeft = ControlPoints[BottomLeft];
+	return Math::ComputeCoordinatesInCell(InPoint, Vertex_BottomLeft, Vertex_TopRight);
+}
+
+void FLatticeDeformer2D::RecomputeCell(
+	int32 InCellIndex, const TFunctionRef<void(const FPointIndex&, const FVector2D&)> HandleKeyChange
+	)
 {
 	if (!Cells.IsValidIndex(InCellIndex))
 	{
@@ -253,10 +243,9 @@ void FLatticeDeformer2D::RecomputeCell(int32 InCellIndex, const TFunctionRef<voi
 		Positions[KeyIndex] = RecomputeKeyValue(KeyData, CellVertices);
 	});
 
-	TArray<FKeyInCurveId>& KeyIds = Cells[InCellIndex].KeyIds;
 	for (int32 Index = 0; Index < Keys.Num(); ++Index)
 	{
-		HandleKeyChange(KeyIds[Index], Positions[Index]);
+		HandleKeyChange(FPointIndex(InCellIndex, Index), Positions[Index]);
 	}
 }
 
@@ -273,13 +262,5 @@ FVector2D FLatticeDeformer2D::RecomputeKeyValue(const FLatticeKeyCoords& PointCo
 
 	const FVector2D FinalPoint = BottomLeft + TopLeft + BottomRight + TopRight;
 	return { FinalPoint.X, FinalPoint.Y };
-}
-
-FLatticeKeyCoords FLatticeDeformer2D::ComputeSingleCellWeights(const FCellVertexIndices& InIndices, const FVector2D& InPoint) const
-{
-	const auto[TopLeft, TopRight, BottomRight, BottomLeft] = InIndices;
-	const FVector2D Vertex_TopRight = ControlPoints[TopRight];
-	const FVector2D Vertex_BottomLeft = ControlPoints[BottomLeft];
-	return Math::ComputeCoordinatesInCell(InPoint, Vertex_BottomLeft, Vertex_TopRight);
 }
 }

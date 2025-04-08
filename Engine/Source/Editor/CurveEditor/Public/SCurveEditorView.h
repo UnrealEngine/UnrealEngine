@@ -140,6 +140,9 @@ public:
 	 */
 	FCurveEditorScreenSpace GetCurveSpace(FCurveModelID CurveID) const;
 
+	/** @return The transform used to translate view space (absolute key coordinates) to the curve space (e.g. 0-1 range in normalized view). */
+	FTransform2d GetViewToCurveTransform(FCurveModelID CurveID) const;
+
 	/**
 	 * Retrieve the horizontal screen-space information for the specified axis
 	 */

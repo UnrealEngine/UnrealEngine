@@ -86,32 +86,55 @@ FCellVertexIndices GetCellIndices(int32 InCellIndex, int32 InNumPointsInWidth)
 	return CellIndices;
 }
 
-void AddSelectionToDeformer(FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor)
+bool IsLatticeTooSmall(const FVector2D& InMin, const FVector2D& InMax)
 {
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : InCurveEditor.Selection.GetAll())
+	const FVector2D DeltaValues = InMax - InMin;
+	const bool bTooSmall = DeltaValues.X < UE_KINDA_SMALL_NUMBER || DeltaValues.Y < UE_KINDA_SMALL_NUMBER;
+	return bTooSmall;
+}
+	
+TArray<FVector2D> GenerateControlPoints(int32 InNumCellsInX, int32 InNumCellsInY, const FVector2D& InBottomLeft, const FVector2D& InTopRight)
+{
+	TArray<FVector2D> ControlPoints;
+	// Lattice with 0 width or height does not make sense. 
+	if (!ensure(InBottomLeft.X < InTopRight.X) || !ensure(InBottomLeft.Y < InTopRight.Y))
 	{
-		const FCurveModelID CurveId = Pair.Key;
-		const FCurveModel* CurveModel = InCurveEditor.FindCurve(CurveId);
-		if (!CurveModel)
-		{
-			continue;
-		}
+		return ControlPoints;
+	}
 
-		// Looping like this avoids allocating a big FKeyPosition array.
-		TConstArrayView<FKeyHandle> Keys = Pair.Value.AsArray();
-		for (int32 Index = 0; Index < Keys.Num(); ++Index)
-		{
-			const FKeyHandle& KeyId = Keys[Index];
-				
-			FKeyPosition Position;
-			TConstArrayView<FKeyHandle> SingleKeyView(&KeyId, 1);
-			TArrayView<FKeyPosition> SinglePositionView(&Position, 1);
-			CurveModel->GetKeyPositions(SingleKeyView, SinglePositionView);
+	const int32 NumPointsInWidth = InNumCellsInX + 1;
+	const int32 NumPointsInHeight = InNumCellsInY + 1;
+	const int32 NumControlPoints = NumPointsInWidth * NumPointsInHeight;
+	if (NumControlPoints <= 0)
+	{
+		return ControlPoints;
+	}
+	ControlPoints.SetNumUninitialized(NumControlPoints);
 
-			const FVector2D AsVector{ Position.InputValue, Position.OutputValue };
-			const TConstArrayView<FVector2D> KeyView(&AsVector, 1);
-			InDeformer.AddPoints_BeforeLatticeMoved({ FKeyInCurveId{ KeyId, CurveId } }, KeyView);
+	const double DeltaX = (InTopRight.X - InBottomLeft.X) / static_cast<double>(InNumCellsInX);
+	const double DeltaY = (InTopRight.Y - InBottomLeft.Y) / static_cast<double>(InNumCellsInY);
+	for (int32 X = 0; X < NumPointsInWidth; ++X)
+	{
+		for (int32 Y = 0; Y < NumPointsInWidth; ++Y)
+		{
+			const int32 Index = MatrixIndicesToFlatIndex(X, Y, NumPointsInWidth);
+			const FVector2D ControlPosition(InBottomLeft.X + DeltaX * X, InBottomLeft.Y + DeltaY * Y);
+			ControlPoints[Index] = ControlPosition;
 		}
 	}
+
+	return ControlPoints;
+}
+
+TArray<FVector2D> TransformPoints(const FTransform2d& InTransform, TConstArrayView<FVector2D> InControlPoints)
+{
+	TArray<FVector2D> TransformedPoints;
+	TransformedPoints.Reserve(InControlPoints.Num());
+	Algo::Transform(InControlPoints, TransformedPoints, [&InTransform](const FVector2D& ControlPoint)
+	{
+		const FVector2D Transformed = InTransform.TransformPoint(ControlPoint);
+		return Transformed;
+	});
+	return TransformedPoints;
 }
 }

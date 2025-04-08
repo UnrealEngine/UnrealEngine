@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Math/TransformCalculus2D.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
 #include "HAL/Platform.h"
@@ -12,7 +13,8 @@ template<typename OptionalType> struct TOptional;
 /** Put utils specific to lattice deforming into this file */
 namespace UE::CurveEditorTools
 {
-class FLatticeDeformer2D;
+template<typename T> class TLatticeDeformer2D;
+struct FKeyInCurveId;
 	
 /** @return Index you can use in a TArray representing a 2D matrix. */
 int32 MatrixIndicesToFlatIndex(int32 InColumn, int32 InRow, int32 InNumColumns);
@@ -68,9 +70,6 @@ struct FCellVertexIndices
  */
 FCellVertexIndices GetCellIndices(int32 InCellIndex, int32 InNumPointsInWidth);
 
-/** Adds InCurveEditor's selection to InDeformer. */
-void AddSelectionToDeformer(FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor);
-
 enum class ELatticeEdgeType : uint8
 {
 	Top,
@@ -85,6 +84,15 @@ constexpr ELatticeEdgeType GetEdgeTypeFromIndexInSingleCellGrid(int32 InEdgeInde
 	
 /** @return The opposite edge of the passed in edge */
 constexpr ELatticeEdgeType GetOppositeEdge(ELatticeEdgeType Type);
+
+/** @return Whether a lattice can be formed by these points. */
+bool IsLatticeTooSmall(const FVector2D& InMin, const FVector2D& InMax);
+	
+/** @return The lattice control points given the construction arguments. Use GetCellIndices to access cell control points. */
+TArray<FVector2D> GenerateControlPoints(int32 InNumCellsInX, int32 InNumCellsInY, const FVector2D& InBottomLeft, const FVector2D& InTopRight);
+
+/** @return InControlPoints transformed by InTransform. */
+TArray<FVector2D> TransformPoints(const FTransform2d& InTransform, TConstArrayView<FVector2D> InControlPoints);
 }
 
 namespace UE::CurveEditorTools

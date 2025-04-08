@@ -151,7 +151,6 @@ FCurveEditorScreenSpace SCurveEditorView::GetCurveSpace(FCurveModelID CurveID) c
 	FCurveInfo CurveInfo = CurveInfoByID.FindRef(CurveID);
 
 	FTransform2d CurveTransform = CurveInfo.ViewToCurveTransform;
-	FScale2d     AxisScale(0.0, 0.0);
 
 	double InputMin = 0.0, InputMax = 1.0;
 	GetInputBounds(InputMin, InputMax);
@@ -170,6 +169,13 @@ FCurveEditorScreenSpace SCurveEditorView::GetCurveSpace(FCurveModelID CurveID) c
 	}
 
 	return FCurveEditorScreenSpace(GetCachedGeometry().GetLocalSize(), InputMin, InputMax, AxisOutputMin, AxisOutputMax).ToCurveSpace(CurveTransform);
+}
+
+FTransform2d SCurveEditorView::GetViewToCurveTransform(FCurveModelID CurveID) const
+{
+	FCurveInfo CurveInfo = CurveInfoByID.FindRef(CurveID);
+	FTransform2d CurveTransform = CurveInfo.ViewToCurveTransform;
+	return CurveTransform;
 }
 
 FCurveEditorScreenSpaceH SCurveEditorView::GetHorizontalAxisSpace(FCurveEditorViewAxisID ID) const

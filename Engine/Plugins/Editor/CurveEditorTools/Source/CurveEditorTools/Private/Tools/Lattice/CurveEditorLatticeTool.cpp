@@ -2,9 +2,9 @@
 
 #include "CurveEditorLatticeTool.h"
 
+#include "CoreGlobals.h"
 #include "CurveEditor.h"
 #include "CurveEditorToolCommands.h"
-#include "CoreGlobals.h"
 #include "Drag/LatticeDragOp_MoveControlPoints.h"
 #include "Editor.h"
 #include "Editor/TransBuffer.h"
@@ -12,14 +12,17 @@
 #include "Mirror/LatticeEdgeTangentMirrorOp.h"
 #include "Mirror/LatticePointTangentMirrorOp.h"
 #include "Misc/CurvePointSnapper.h"
+#include "Misc/DeformerUtils.h"
 #include "Misc/LatticeDrawUtils.h"
 #include "Misc/LatticeUtils.h"
-#include "Misc/VectorMathUtils.h"
 #include "Misc/Mirror/MirrorUtils.h"
+#include "Misc/VectorMathUtils.h"
+#include "SCurveEditorPanel.h"
+#include "SCurveEditorView.h"
 #include "Templates/UnrealTemplate.h"
-#include "UObject/LatticeUndoData.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
+#include "Undo/LatticeUndoObject.h"
 
 #define LOCTEXT_NAMESPACE "FCurveEditorLatticeTool"
 
@@ -29,7 +32,7 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 	: WeakCurveEditor(InCurveEditor)
 	, FinalMouseScreenSpacePosition()
 	, UndoObject(
-		NewObject<UCurveEditorTools_LatticeUndoData>(GetTransientPackage(), UCurveEditorTools_LatticeUndoData::StaticClass(), NAME_None, RF_Transactional)
+		NewObject<UCurveEditorTools_LatticeUndoObject>(GetTransientPackage(), UCurveEditorTools_LatticeUndoObject::StaticClass(), NAME_None, RF_Transactional)
 	)
 {
 	UndoObject->OnPostEditUndo.AddLambda([this, CurveEditor = InCurveEditor]
@@ -43,25 +46,15 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 		// LatticeDeformerState is unset if the user redo-es the first transaction which set the initial selection...
 		if (LatticeDeformerState)
 		{
-			UndoObject->RestoreDeformerState(GetDeformer());
-			
-			UndoObject->RestoreEditorState(*Editor);
-			// We need to overwrite our serial number of next frame UpdateDeformerBounds will think that the selection has changed and reinit.
-			SelectionSerialNumber = UndoObject->GetSelectionSerialNumber();
-
+			ApplyUndoState(*Editor);
 			// If user undo-es the first transaction, next tick we'll notice that nothing is selected and destroy the deformer.
-		}
-		else
-		{
-			// ... in that case, we refresh the selection and next tick, we'll compute the bounds, which will end up have the rectangular starting shape.
-			UndoObject->RestoreEditorState(*Editor);
 		}
 	});
 }
 
 FCurveEditorLatticeTool::~FCurveEditorLatticeTool()
 {
-	UnregisterTransactionStateChanged();
+	UnregisterDelegates();
 }
 
 void FCurveEditorLatticeTool::Tick(const FGeometry& InViewContainerGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -118,24 +111,31 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDoubleClick(
 	)
 {
 	CancelDrag();
-	const bool bHandled = ComputeHoverStateForLeftClick(InViewContainerGeometry, InMouseEvent,
-		[this](const FLatticeHoverState& HoverState, const FLatticeBounds&)
+	
+	const bool bHandled = ComputeHoverStateForLeftClick(
+		InViewContainerGeometry, InMouseEvent,
+		[this](const FLatticeHoverState& HoverState, const FLatticeBounds&, const FCurveEditor& InCurveEditor)
 		{
 			// Double clicking the center will mirror everything with the midpoint being a horizontal line through center of the grid.
 			if (HoverState.HoveredCell)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlipCurves", "Flip curves"));
-				MirrorGrid();
+				UndoObject->Modify();
+				HandleMirrorGrid();
+				SaveUndoState(InCurveEditor);
 				return true;
 			}
 			if (HoverState.HoveredEdge)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("FlattenCurves", "Flatten curves"));
-				MoveEdgeToOpposite(*HoverState.HoveredEdge);
+				UndoObject->Modify();
+				HandleMoveEdgeToOpposite(*HoverState.HoveredEdge);
+				SaveUndoState(InCurveEditor);
 				return true;
 			}
 			return false;
 		});
+	
 	return bHandled
 		// Capturing the mouse is important so OnMouseButtonDown and OnMouseButtonUp are called on us instead of bubbling them up the hierarchy.
 		// Without this, SInteractiveCurveEditorView::OnMouseButtonUp can cause a curve to be clicked and select all keys under it.
@@ -149,7 +149,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonDown(
 {
 	CancelDrag();
 	const bool bHandled = ComputeHoverStateForLeftClick(InViewContainerGeometry, InMouseEvent,
-		[this, &InMouseEvent](const FLatticeHoverState& HoverState, const FLatticeBounds& Bounds)
+		[this, &InMouseEvent](const FLatticeHoverState& HoverState, const FLatticeBounds& Bounds, const FCurveEditor&)
 		{
 			if (HoverState.IsHovered())
 			{
@@ -204,10 +204,7 @@ FReply FCurveEditorLatticeTool::OnMouseMove(
 		}
 		else if (DelayedDragData->DelayedDrag.AttemptDragStart(InMouseEvent))
 		{
-			StartDragDrop(DelayedDragData->Bounds, DelayedDragData->HoverState);
-			DelayedDragData->ActiveOperation->DragOp->BeginDrag(
-				InViewContainerGeometry, InMouseEvent, DelayedDragData->DelayedDrag.GetInitialPosition()
-				);
+			StartDragDrop(InViewContainerGeometry, InMouseEvent);
 		}
 			
 		// Steal the capture, as we're now the authoritative widget in charge of a mouse-drag operation
@@ -231,6 +228,7 @@ void FCurveEditorLatticeTool::OnToolActivated()
 	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
 	{
 		UpdateDeformerBounds(CurveEditor.ToSharedRef());
+		CurveEditor->GetTransactionManager()->OnCommandAppended().AddRaw(this, &FCurveEditorLatticeTool::OnUndoCommandAppended);
 	}
 	
 	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
@@ -243,7 +241,7 @@ void FCurveEditorLatticeTool::OnToolDeactivated()
 {
 	// Clear data. We'll recompute a new grid next time the user activate the tool
 	LatticeDeformerState.Reset();
-	UnregisterTransactionStateChanged();
+	UnregisterDelegates();
 }
 
 void FCurveEditorLatticeTool::BindCommands(TSharedRef<FUICommandList> CommandBindings)
@@ -281,9 +279,27 @@ void FCurveEditorLatticeTool::AddReferencedObjects(FReferenceCollector& Collecto
 }
 
 FCurveEditorLatticeTool::FLatticeDeformerState::FLatticeDeformerState(const FLatticeBounds& Lattice, const TSharedRef<FCurveEditor>& InCurveEditor)
-	: Deformer(1, 1, Lattice.MinValues, Lattice.MaxValues)
+	: ControlPointToCurveSpace(
+		TransformRectBetweenSpaces(Lattice.MinValues, Lattice.MaxValues, Lattice.MinValuesCurveSpace, Lattice.MaxValuesCurveSpace)
+		)
+	, GlobalDeformer(1, 1, Lattice.MinValues, Lattice.MaxValues)
+	, PerCurveData(BuildPerLatticeData(Lattice, *InCurveEditor))
 	, CurveChangeListener(InCurveEditor)
+	, PanelRebuildListener(InCurveEditor)
 {}
+	
+TArray<FVector2D> FCurveEditorLatticeTool::FLatticeDeformerState::TransformControlPointsToCurveSpace() const
+{
+	const TConstArrayView<FVector2D> ControlPoints = GlobalDeformer.GetControlPoints();
+	TArray<FVector2D> Result;
+	Result.Reserve(ControlPoints.Num());
+	Algo::Transform(ControlPoints, Result, [this](const FVector2D& ControlPoint)
+	{
+		const FVector2D Transformed = ControlPointToCurveSpace.TransformPoint(ControlPoint);
+		return Transformed;
+	});
+	return Result;
+}
 
 void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
 {
@@ -301,21 +317,13 @@ void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor
 	// Handle the edge case of all points overlapping, or a single key selection.
 	// The lattice math does not work when widht or height are 0 due to division by 0; fyi, the deformer handles it with an ensure.
 	const FLatticeBounds Bounds = ComputeBounds(*InCurveEditor);
-	const FVector2D DeltaValues = Bounds.MaxValues - Bounds.MinValues;
-	const bool bTooSmall = DeltaValues.X < UE_KINDA_SMALL_NUMBER || DeltaValues.Y < UE_KINDA_SMALL_NUMBER || InCurveEditor->Selection.Count() <= 1;
-	if (Bounds.bIsVisible && !bTooSmall)
+	if (Bounds.bIsVisible && !IsLatticeTooSmall(Bounds.MinValues, Bounds.MaxValues) && InCurveEditor->Selection.Count() > 1)
 	{
 		SelectionSerialNumber = InCurveEditor->Selection.GetSerialNumber();
 		LatticeDeformerState.Emplace(Bounds, InCurveEditor);
-		AddSelectionToDeformer(GetDeformer(), *InCurveEditor);
 		LatticeDeformerState->CurveChangeListener.OnCurveModified().AddRaw(this, &FCurveEditorLatticeTool::OnCurvesModified);
-
-		const bool bActuallyTransact = !EnumHasAnyFlags(InRefreshFlags, ELatticeUpdateFlags::NoTransaction)
-			// Re-use ongoing transaction if currently recording into buffer
-			&& GUndo == nullptr && !GIsTransacting; 
-		FScopedTransaction Transaction(TEXT("CurveEditorLatticeTool"), LOCTEXT("SetSelection", "Set lattice selection"), nullptr, bActuallyTransact);
-		UndoObject->Modify();
-		UndoObject->SaveState(*InCurveEditor, GetDeformer());
+		LatticeDeformerState->PanelRebuildListener.OnCurveViewRebuilt().AddRaw(this, &FCurveEditorLatticeTool::OnCurvePanelRebuilt);
+		SaveUndoState(*InCurveEditor);
 	}
 }
 
@@ -337,13 +345,40 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 	LatticeDeformerState->bHasRequestedRefresh = true;
 }
 
+void FCurveEditorLatticeTool::OnUndoCommandAppended(const CurveEditor::FCurveEditorCommandChange& InCommand)
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
+	{
+		// This will diff the selection serial number and modify the undo object.
+		UpdateDeformerBounds(CurveEditor.ToSharedRef(), ELatticeUpdateFlags::NoTransaction);
+	}
+}
+
 void FCurveEditorLatticeTool::OnTransactionStateChanged(
 	const FTransactionContext& Context, ETransactionStateEventType TransactionStateEvent
 	)
 {
-	// Technically, we should check whether the transaction actually affected the lattice... but this isn't computationally expensive so whatever.
-	const bool bNeedsRecompute_UndoRedo = TransactionStateEvent == ETransactionStateEventType::UndoRedoFinalized;
-	if (bNeedsRecompute_UndoRedo)
+	UTransBuffer* TransBuffer = GEditor ? CastChecked<UTransBuffer>(GEditor->Trans) : nullptr;
+	if (!TransBuffer || TransactionStateEvent != ETransactionStateEventType::UndoRedoFinalized)
+	{
+		return;
+	}
+	const TSharedRef<FTransaction>* CurrentTransaction = TransBuffer->UndoBuffer.FindByPredicate(
+		[&Context](const TSharedRef<FTransaction>& Transaction)
+		{
+			return Transaction->GetOperationId() == Context.OperationId;
+		});
+	
+	// We're trying to handle cases where curves are changed but OnCurvesModified, i.e. FCurveModel::OnCurveModified, is not triggered...
+	// This happens e.g. when underlying Sequencer data changes, which is under the hood of the FCurveModel interface.
+	// We'll just always regenerat the grid, i.e. a new rectangular lattice will be placed around the selection.
+	//
+	// Sadly, this means that undos / redos on totally unrelated places in the engine (e.g. undo an edit operation in details panel), will cause the
+	// lattice to be regenerated, too. This is fine as long as it does not happen while the user is actively working in the curve editor.
+	// This is why we check whether the UndoObject is in the current transaction... in that case we do NOT recompute the lattice since our custom
+	// undo logic may change control points directly.
+	const bool bAppliesToLattice = CurrentTransaction && CurrentTransaction->Get().ContainsObject(UndoObject);
+	if (!bAppliesToLattice)
 	{
 		RecomputeLatticeGrid();
 	}
@@ -357,21 +392,12 @@ void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor
 	LatticeDeformerState.Reset();
 	UpdateDeformerBounds(InCurveEditor, InRefreshFlags);
 }
-
-void FCurveEditorLatticeTool::CancelDrag()
-{
-	if (DelayedDragData && DelayedDragData->ActiveOperation)
-	{
-		DelayedDragData->ActiveOperation->DragOp->CancelDrag();
-	}
-	DelayedDragData.Reset();
-}
 	
 void FCurveEditorLatticeTool::RecomputeDrawData(const FGeometry& InViewContainerGeometry, const TSharedPtr<FCurveEditor>& InCurveEditor)
 {
 	// The widget hierarchy is SCurveEditorViewContainer -> SCurveEditorViewAbsolute.
 	// InAllottedGeometry is that of SCurveEditorViewContainer.
-	DrawData->MatrixWidth = GetDeformer().NumPointsInWidth();
+	DrawData->MatrixWidth = GetGlobalDeformer().NumPointsInWidth();
 	DrawData->ControlPoints = ComputeDrawControlPoints(*InCurveEditor);
 	const bool bHasControlData = !DrawData->ControlPoints.IsEmpty();
 	if (!bHasControlData)
@@ -386,7 +412,7 @@ void FCurveEditorLatticeTool::RecomputeDrawData(const FGeometry& InViewContainer
 		DrawData->HoverState = ComputeLatticeHoverState(
 			InViewContainerGeometry, FinalMouseScreenSpacePosition,
 			DrawData->ControlPoints,DrawData->ControlEdges,
-			GetDeformer().NumPointsInWidth(), GetDeformer().NumCells()
+			GetGlobalDeformer().NumPointsInWidth(), GetGlobalDeformer().NumCells()
 		);
 	}
 }
@@ -395,8 +421,8 @@ TArray<FVector2D> FCurveEditorLatticeTool::ComputeDrawControlPoints(const FCurve
 {
 	check(LatticeDeformerState);
 	TArray<FVector2D> Result;
-
-	const TConstArrayView<FVector2D> ControlPoints = GetDeformer().GetControlPoints();
+	
+	const TArray<FVector2D> ControlPoints = LatticeDeformerState->TransformControlPointsToCurveSpace();
 	Result.SetNumUninitialized(ControlPoints.Num());
 	if (!TransformViewToViewContainer(InCurveEditor, ControlPoints, Result))
 	{
@@ -408,115 +434,327 @@ TArray<FVector2D> FCurveEditorLatticeTool::ComputeDrawControlPoints(const FCurve
 TArray<FLatticeControlEdge> FCurveEditorLatticeTool::ComputeDrawControlEdges(TConstArrayView<FVector2D> InControlPoints) const
 {
 	TArray<FLatticeControlEdge> ControlEdges;
-	ControlEdges.SetNumUninitialized(GetDeformer().NumEdges());
-	for (int32 EdgeIndex = 0; EdgeIndex < GetDeformer().NumEdges(); ++EdgeIndex)
+	ControlEdges.SetNumUninitialized(GetGlobalDeformer().NumEdges());
+	for (int32 EdgeIndex = 0; EdgeIndex < GetGlobalDeformer().NumEdges(); ++EdgeIndex)
 	{
-		const auto[Start, End] = GetDeformer().GetEdgeIndices(EdgeIndex);
+		const auto[Start, End] = GetGlobalDeformer().GetEdgeIndices(EdgeIndex);
 		ControlEdges[EdgeIndex] = FLatticeControlEdge(InControlPoints[Start], InControlPoints[End]);
 	}
 	return ControlEdges;
 }
 
-void FCurveEditorLatticeTool::StartDragDrop(const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState)
+static FText LexViewMode(ECurveEditorViewID ViewMode)
 {
-	const TConstArrayView<FVector2D> ControlPoints = GetDeformer().GetControlPoints();
+	switch (ViewMode)
+	{
+	case ECurveEditorViewID::Absolute: return LOCTEXT("Absolute", "Absolute");
+	case ECurveEditorViewID::Normalized: return LOCTEXT("Normalized", "Normalized");
+	case ECurveEditorViewID::Stacked: return LOCTEXT("Stacked", "Stacked");
+	default: return LOCTEXT("Custom", "Custom");
+	}
+}
+	
+void FCurveEditorLatticeTool::CancelDrag()
+{
+	if (DelayedDragData && DelayedDragData->ActiveOperation)
+	{
+		DelayedDragData->ActiveOperation->DragOp->CancelDrag();
+	}
+	DelayedDragData.Reset();
+}
+	
+void FCurveEditorLatticeTool::StartDragDrop(const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (TOptional<FDragOpData> DragDrop = CreateDragDrop(DelayedDragData->Bounds, DelayedDragData->HoverState))
+	{
+		DelayedDragData->ActiveOperation = MoveTemp(*DragDrop);
+		DelayedDragData->ActiveOperation->DragOp->BeginDrag(
+			InViewContainerGeometry, InMouseEvent, DelayedDragData->DelayedDrag.GetInitialPosition()
+		);
+	}
+}
+	
+TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
+	const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
+	)
+{
 	if (InHoverState.HoveredControlPoint)
 	{
-		const int32 ControlPointIndex = *InHoverState.HoveredControlPoint;
-		TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-			WeakCurveEditor,
-			FControlPointArray{ ControlPoints[ControlPointIndex] },
-			InBounds,
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, ControlPointIndex](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{ OnMoveControlPoint({ ControlPointIndex }, InNewControlPointPositions, EPropertyChangeType::Interactive); }
-			),
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, ControlPointIndex](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{ OnMoveControlPoint({ ControlPointIndex }, InNewControlPointPositions, EPropertyChangeType::ValueSet); }
-			)
-		);
-		DelayedDragData->ActiveOperation.Emplace(MoveTemp(Op), LOCTEXT("MoveControlPoint", "Move control point"));
-		DelayedDragData->PointDragTangentMirrorOperation = FLatticePointTangentsMirrorOp::MakeFromDraggedControlPoint(
-			ControlPointIndex, GetDeformer(), *WeakCurveEditor.Pin()
-			);
+		return CreateDragDrop_Point(InBounds, *InHoverState.HoveredControlPoint);
 	}
-
 	if (InHoverState.HoveredEdge)
 	{
-		const int32 EdgeIndex = *InHoverState.HoveredEdge;
-		const auto[Start, End] = GetDeformer().GetEdgeIndices(EdgeIndex);
-		TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-			WeakCurveEditor,
-			FControlPointArray{ ControlPoints[Start], ControlPoints[End] },
-			InBounds,
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, Start, End](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{ OnMoveEdge({ Start, End }, InNewControlPointPositions, EPropertyChangeType::Interactive); }
-			),
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, Start, End](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{ OnMoveEdge({ Start, End }, InNewControlPointPositions, EPropertyChangeType::ValueSet); }
-			)
-		);
-		DelayedDragData->ActiveOperation.Emplace(MoveTemp(Op), LOCTEXT("MoveEdge", "Move edge"));
-		DelayedDragData->EdgeDragTangentMirrorOperation = FLatticeEdgeTangentsMirrorOp::MakeFromDraggedEdge(
-			EdgeIndex, GetDeformer(), *WeakCurveEditor.Pin()
-			);
+		return CreateDragDrop_Edge(InBounds, *InHoverState.HoveredEdge);
 	}
-
 	if (InHoverState.HoveredCell)
 	{
-		const auto[TopLeft, TopRight, BottomRight, BottomLeft] = GetDeformer().GetCellIndices(*InHoverState.HoveredCell);
-		TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
-			WeakCurveEditor,
-			FControlPointArray{ ControlPoints[TopLeft], ControlPoints[TopRight], ControlPoints[BottomRight], ControlPoints[BottomLeft] },
-			InBounds,
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, TopLeft, TopRight, BottomRight, BottomLeft](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+		return CreateDragDrop_Cell(InBounds, *InHoverState.HoveredCell);
+	}
+
+	return {};
+}
+
+TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
+	const FLatticeBounds& InBounds, const int32 InControlPointIndex
+	)
+{
+	using FHandleMovedPoints = FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved;
+	const TConstArrayView<FVector2D> ControlPoints = GetGlobalDeformer().GetControlPoints();
+	
+	const auto MakeDelegate = [this, InControlPointIndex](EPropertyChangeType::Type ChangeType)
+	{
+		return FHandleMovedPoints::CreateLambda(
+			[this, InControlPointIndex, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			{
+				const int32 Indices[1] { InControlPointIndex };
+				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveControlPoint,Indices, InNewControlPointPositions, ChangeType);
+				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
+
+				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
+				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
+				if (bIsDragFinished)
 				{
-					OnSetControlPoints({ TopLeft, TopRight, BottomRight, BottomLeft }, InNewControlPointPositions, EPropertyChangeType::Interactive);
+					SaveUndoState(*WeakCurveEditor.Pin());
 				}
-			),
-			FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved::CreateLambda(
-				[this, TopLeft, TopRight, BottomRight, BottomLeft](const TConstArrayView<FVector2D>& InNewControlPointPositions)
-				{
-					OnSetControlPoints({ TopLeft, TopRight, BottomRight, BottomLeft }, InNewControlPointPositions, EPropertyChangeType::ValueSet);
-				}
-			)
+			});
+	};
+	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
+	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
+	
+	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
+		WeakCurveEditor, FControlPointArray{ ControlPoints[InControlPointIndex] }, InBounds, HandleDrag, HandleFinishDrag
+	);
+	FDragOpData DragDrop(
+		MoveTemp(Op),
+		FText::Format(LOCTEXT("MoveControlPoint", "Move control point ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
 		);
-		DelayedDragData->ActiveOperation.Emplace(MoveTemp(Op), LOCTEXT("MoveCell", "Move cell"));
+
+	const FCurveEditor& CurveEditor = *WeakCurveEditor.Pin();
+	for (const TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		const FPerCurveDeformer2D& Deformer = Pair.Value.CurveDeformer;
+		TOptional<FLatticePointTangentsMirrorOp> MirrorOp = FLatticePointTangentsMirrorOp::MakeMirrorOpForDragLatticeControlPoint(
+			InControlPointIndex, Pair.Key, Deformer, CurveEditor
+		);
+		if (MirrorOp)
+		{
+			DragDrop.PointTangentMirroringOps.Add(Pair.Key, MoveTemp(*MirrorOp));
+		}
+	}
+	return DragDrop;
+}
+
+TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
+	const FLatticeBounds& InBounds, int32 InEdgeIndex
+	)
+{
+	using FHandleMovedPoints = FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved;
+	const TConstArrayView<FVector2D> ControlPoints = GetGlobalDeformer().GetControlPoints();
+	const FEdgeVertexIndices EdgeIndices = GetGlobalDeformer().GetEdgeIndices(InEdgeIndex);
+	const auto MakeDelegate = [this, EdgeIndices](EPropertyChangeType::Type ChangeType)
+	{
+		return FHandleMovedPoints::CreateLambda(
+			[this, EdgeIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			{
+				const int32 Indices[2]{ EdgeIndices.Start, EdgeIndices.End };
+				HandleDragPoints(&FCurveEditorLatticeTool::OnMoveEdge, Indices, InNewControlPointPositions, ChangeType);
+				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
+
+				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
+				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
+				if (bIsDragFinished)
+				{
+					SaveUndoState(*WeakCurveEditor.Pin());
+				}
+			});
+	};
+	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
+	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
+		
+	FControlPointArray EdgePoints{ ControlPoints[EdgeIndices.Start], ControlPoints[EdgeIndices.End] };
+	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
+		WeakCurveEditor, MoveTemp(EdgePoints), InBounds, HandleDrag, HandleFinishDrag
+	);
+	FDragOpData DragDrop(
+		MoveTemp(Op),
+		FText::Format(LOCTEXT("MoveEdge", "Move edge ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
+		);
+
+	const FCurveEditor& CurveEditor = *WeakCurveEditor.Pin();
+	for (const TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		const FPerCurveDeformer2D& Deformer = Pair.Value.CurveDeformer;
+		TOptional<FLatticeEdgeTangentsMirrorOp> MirrorOp = FLatticeEdgeTangentsMirrorOp::MakeMirrorOpForDragLatticeEdge(
+			InEdgeIndex, Pair.Key, Deformer, CurveEditor
+			);
+		if (MirrorOp)
+		{
+			DragDrop.EdgeTangentMirroringOps.Emplace(Pair.Key, MoveTemp(*MirrorOp));
+		}
+	}
+	return DragDrop;
+}
+
+TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
+	const FLatticeBounds& InBounds, int32 InCellIndex
+	)
+{
+	using FHandleMovedPoints = FLatticeDragOp_MoveControlPoints::FOnControlPointsMoved;
+	const TConstArrayView<FVector2D> ControlPoints = GetGlobalDeformer().GetControlPoints();
+	
+	const FCellVertexIndices CellIndices = GetGlobalDeformer().GetCellIndices(InCellIndex);
+	const auto MakeDelegate = [this, CellIndices](EPropertyChangeType::Type ChangeType)
+	{
+		return FHandleMovedPoints::CreateLambda(
+			[this, CellIndices, ChangeType](const TConstArrayView<FVector2D>& InNewControlPointPositions)
+			{
+				const int32 Indices[4]{ CellIndices.TopLeft, CellIndices.TopRight, CellIndices.BottomRight, CellIndices.BottomLeft };
+				HandleDragPoints(&FCurveEditorLatticeTool::OnSetControlPoints, Indices, InNewControlPointPositions, ChangeType);
+				GetGlobalDeformer().UpdateControlPoints(Indices, InNewControlPointPositions, [](auto, auto){});
+				
+				// When the drag is finished, save where the lattice is so its shape can be transacted correctly.
+				const bool bIsDragFinished = ChangeType == EPropertyChangeType::ValueSet; 
+				if (bIsDragFinished)
+				{
+					SaveUndoState(*WeakCurveEditor.Pin());
+				}
+			});
+	};
+	const FHandleMovedPoints HandleDrag = MakeDelegate(EPropertyChangeType::Interactive);
+	const FHandleMovedPoints HandleFinishDrag = MakeDelegate(EPropertyChangeType::ValueSet);
+		
+	const auto[TopLeft, TopRight, BottomRight, BottomLeft] = CellIndices;
+	FControlPointArray CellPoints{ ControlPoints[TopLeft], ControlPoints[TopRight], ControlPoints[BottomRight], ControlPoints[BottomLeft] };
+	TUniquePtr<FLatticeDragOp> Op = MakeUnique<FLatticeDragOp_MoveControlPoints>(
+		WeakCurveEditor, MoveTemp(CellPoints), InBounds, HandleDrag, HandleFinishDrag
+	);
+	return FDragOpData(
+		MoveTemp(Op),
+		FText::Format(LOCTEXT("MoveCell", "Move cell ({0})"), LexViewMode(WeakCurveEditor.Pin()->GetPanel()->GetViewMode()))
+		);
+}
+
+void FCurveEditorLatticeTool::HandleDragPoints(
+	FMovePointsSignature InMovePointsCallback, TConstArrayView<int32> InVertexIndices,
+	TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType
+	)
+{
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	if (!CurveEditorPin)
+	{
+		return;
+	}
+
+	if (!DelayedDragData->ActiveOperation->bSavedUndoState)
+	{
+		DelayedDragData->ActiveOperation->bSavedUndoState = true;
+		UndoObject->Modify();
+	}
+	
+	for (TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		FCurveModel* CurveModel = CurveEditorPin->FindCurve(Pair.Key);
+		if (!CurveModel)
+		{
+			continue;
+		}
+
+		// InNewControlPoints are in absolute space (literal FKeyPosition::InputValue / OutputValue).
+		// Each curve's lattice is still in absolute space but depending on the view, the lattice may have been adjusted to a smaller area.
+		// We need to transform the dragged control points to the space used by the per-curve lattice.
+		const TArray<FVector2D> CurveRelativeControlPoints = TransformPoints(Pair.Value.GlobalDeformerToCurveDeformer, InNewControlPoints);
+		
+		FPerCurveDeformer2D& PerCurveDeformer = Pair.Value.CurveDeformer;
+		(this->*InMovePointsCallback)(PerCurveDeformer, *CurveModel, InVertexIndices, CurveRelativeControlPoints, InChangeType);
 	}
 }
 
-void FCurveEditorLatticeTool::OnMoveControlPoint(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
+void FCurveEditorLatticeTool::HandleMoveEdgeToOpposite(int32 InEdgeIndex)
+{
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	const TOptional<FMoveEdgeToOppositeData> MoveData = ComputeMoveEdgeToOppositeData(GetGlobalDeformer(), InEdgeIndex);
+	if (!CurveEditorPin || !MoveData)
+	{
+		return;
+	}
+	
+	// Move the per-curve deformers.
+	for (TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		if (FCurveModel* Curve = CurveEditorPin->FindCurve(Pair.Key))
+		{
+			MoveEdgeToOpposite(Pair.Value.CurveDeformer, *Curve, *CurveEditorPin, InEdgeIndex);
+		}
+	}
+
+	// Move the UI only deformer.
+	const auto NoOp = [](auto, auto){};
+	GetGlobalDeformer().UpdateControlPoints({ MoveData->EdgeIndices.Start, MoveData->EdgeIndices.End }, MoveData->EdgeControlPoints.Points, NoOp);
+}
+
+void FCurveEditorLatticeTool::HandleMirrorGrid()
+{
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	if (!CurveEditorPin)
+	{
+		return;
+	}
+	
+	// 1. Mirror all the keys
+	for (TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		if (FCurveModel* Curve = CurveEditorPin->FindCurve(Pair.Key))
+		{
+			MirrorGrid(Pair.Value.CurveDeformer, *Curve, *CurveEditorPin);
+		}
+	}
+	
+	// 2. Recompute lattice grid
+	// This will calculate a new rectangular grid around the points. Instead, we could try to preserve the existing shape... but nobody cares, so lets not implement it.
+	LatticeDeformerState.Reset();
+	UpdateDeformerBounds(CurveEditorPin.ToSharedRef());
+}
+
+void FCurveEditorLatticeTool::OnMoveControlPoint(
+	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
+	EPropertyChangeType::Type InChangeType
+	)
 {
 	check(InVertexIndices.Num() == 1 && InNewControlPointPositions.Num() == 1);
 	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
 	
-	if (DelayedDragData->PointDragTangentMirrorOperation)
+	const FCurveModelID& CurveId = *InCurveModel.GetId();
+	if (FLatticePointTangentsMirrorOp* MirrorOp = DelayedDragData->ActiveOperation->PointTangentMirroringOps.Find(CurveId))
 	{
-		DelayedDragData->PointDragTangentMirrorOperation->OnMovePoint(InNewControlPointPositions[0]);
+		MirrorOp->OnMovePoint(InNewControlPointPositions[0], *WeakCurveEditor.Pin());
 	}
 	
-	OnSetControlPoints(InVertexIndices, InNewControlPointPositions, InChangeType);
+	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType);
 }
 
-void FCurveEditorLatticeTool::OnMoveEdge(TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions, EPropertyChangeType::Type InChangeType)
+void FCurveEditorLatticeTool::OnMoveEdge(
+	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
+	EPropertyChangeType::Type InChangeType
+	)
 {
 	check(InVertexIndices.Num() == 2 && InNewControlPointPositions.Num() == 2);
 	TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
-	
-	if (DelayedDragData->EdgeDragTangentMirrorOperation)
+
+	const FCurveModelID& CurveId = *InCurveModel.GetId();
+	if (FLatticeEdgeTangentsMirrorOp* MirrorOp = DelayedDragData->ActiveOperation->EdgeTangentMirroringOps.Find(CurveId))
 	{
-		DelayedDragData->EdgeDragTangentMirrorOperation->OnMoveEdge(InNewControlPointPositions);
+		MirrorOp->OnMoveEdge(InNewControlPointPositions, *WeakCurveEditor.Pin());
 	}
 
-	OnSetControlPoints(InVertexIndices, InNewControlPointPositions, InChangeType);
+	OnSetControlPoints(InDeformer, InCurveModel, InVertexIndices, InNewControlPointPositions, InChangeType);
 }
 
 void FCurveEditorLatticeTool::OnSetControlPoints(
-	TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints, EPropertyChangeType::Type InChangeType
+	FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
+	TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
+	EPropertyChangeType::Type InChangeType
 	)
 {
 	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
@@ -530,35 +768,22 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	
 	// Combining Handles & Keys into large arrays like this is significantly faster than feeding each key into SetKeyPositions separately.
 	// For 9000 keys it goes from 2136 ms to 238 ms.
-	struct FCurveChanges
-	{
-		TArray<FKeyHandle> Handles;
-		TArray<FKeyPosition> Keys;
-	};
-
-	TMap<FCurveModelID, FCurveChanges> Changes;
-	// Pre-allocating saves about 0.060ms
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->Selection.GetAll())
-	{
-		FCurveChanges& CurveChanges = Changes.Add(Pair.Key);
-		CurveChanges.Handles.Reserve(Pair.Value.Num());
-		CurveChanges.Keys.Reserve(Pair.Value.Num());
-	}
+	TArray<FKeyHandle> Handles;
+	TArray<FKeyPosition> Keys;
 	
-	// The actual re-computation takes about 0.083 ms
-	GetDeformer().UpdateControlPoints(InControlPointsToUpdate, InNewControlPoints,
-		[&Snapper, &Changes](const FKeyInCurveId& Handle, const FVector2D& KeyPosition)
+	// Pre-allocating saves about 0.060ms (also it is needed because UpdateControlPoints is executed in parallel).
+	const int32 NumKeys = InDeformer.NumKeys();
+	Handles.Reserve(NumKeys);
+	Keys.Reserve(NumKeys);
+	
+	InDeformer.UpdateControlPoints(InControlPointsToUpdate, InNewControlPoints,
+		[&Snapper, &Handles, &Keys](const FKeyHandle& KeyHandle, const FVector2D& KeyPosition)
 		{
-			FCurveChanges& CurveChanges = Changes.FindOrAdd(Handle.CurveId);
-			CurveChanges.Handles.Add(Handle.KeyId);
-			CurveChanges.Keys.Add(
+			Handles.Add(KeyHandle);
+			Keys.Add(
 				Snapper->SnapKey(FKeyPosition{ KeyPosition.X, KeyPosition.Y })
 				);
 		});
-
-	// FDragOpData has started a FScopedTransaction and will release it once dragging has stopped.
-	UndoObject->Modify();
-	UndoObject->SaveState(*CurveEditor, GetDeformer());
 
 	// Some stats all with 9000 keys. Varying degree of changed keys, i.e. how far you move your mouse in quick succession.
 	// Sorted by little to a lot of changes:
@@ -566,85 +791,57 @@ void FCurveEditorLatticeTool::OnSetControlPoints(
 	// - SetKeyPositions 138.954 ms		- Total 139.229 ms
 	// - SetKeyPositions 269.523 ms		- Total 269.811 ms
 	// Conclusion: The following SetKeyPositions block is slow.
-	for (auto It = Changes.CreateConstIterator(); It; ++It)
-	{
-		const FCurveChanges& Pair = It->Value;
-		if (FCurveModel* Model = CurveEditor->FindCurve(It->Key); ensure(Model))
-		{
-			Model->Modify();
-			Model->SetKeyPositions(Pair.Handles, Pair.Keys, InChangeType);
-		}
-	}
+	InCurveModel.Modify();
+	InCurveModel.SetKeyPositions(Handles, Keys, InChangeType);
 }
 
-void FCurveEditorLatticeTool::MoveEdgeToOpposite(int32 InEdgeIndex)
+void FCurveEditorLatticeTool::MoveEdgeToOpposite(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, FCurveEditor& InCurveEditor, int32 InEdgeIndex)
 {
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-	const FLatticeDeformer2D& Deformer = GetDeformer();
-	// At time of implementation, we only have a single cell. Should that change, adjust this implementation.
-	if (Deformer.NumCells() != 1 || !CurveEditor)
+	const TOptional<FMoveEdgeToOppositeData> MoveData = ComputeMoveEdgeToOppositeData(InDeformer, InEdgeIndex);
+	if (!MoveData)
 	{
 		return;
 	}
-
-	const ELatticeEdgeType EdgeType = GetEdgeTypeFromIndexInSingleCellGrid(InEdgeIndex);
-	if (EdgeType != ELatticeEdgeType::Top && EdgeType != ELatticeEdgeType::Bottom)
-	{
-		return;
-	}
-	
-	const ELatticeEdgeType OppositeEdge = GetOppositeEdge(EdgeType);
-	const int32 OppositeEdgeIndex = GetEdgeIndexInSingleCellGrid(OppositeEdge);
-	const auto[MovedEdgeStartVertIdx, MovedEdgeEndVertIdx] = Deformer.GetEdgeIndices(OppositeEdgeIndex);
-	const FLatticeControlEdge& Edge = Deformer.GetControlEdge(InEdgeIndex);
-	const TArray<FVector2D, TInlineAllocator<2>> NewEdge = { Edge.Start(), Edge.End() };
 	
 	// OnSetControlPoints modifies the curves too late - MirrorTangents will already have modified them.
-	const TConstArrayView<FKeyInCurveId> DeformerKeys = Deformer.GetKeyIdsInCell(0);
-	ModifyCurves(DeformerKeys, *CurveEditor); 
+	InCurveModel.Modify();
 	
 	// Flatten tangents if moving top or bottom edge...
-	TOptional<FLatticeEdgeTangentsMirrorOp> MirrorOp = FLatticeEdgeTangentsMirrorOp::MakeFromDraggedEdge(
-		OppositeEdgeIndex, GetDeformer(), *WeakCurveEditor.Pin()
+	const FCurveEditor& CurveEditor = *WeakCurveEditor.Pin();
+	TOptional<FLatticeEdgeTangentsMirrorOp> MirrorOp = FLatticeEdgeTangentsMirrorOp::MakeMirrorOpForDragLatticeEdge(
+		MoveData->OppositeEdgeIndex, *InCurveModel.GetId(), InDeformer, CurveEditor
 		);
-	// Even though we've checked that we're moving a top or bottom edge, the mirror op can still be unset if all keys are set to auto interpolate.
 	if (MirrorOp) 
 	{
-		MirrorOp->OnMoveEdge(NewEdge);
+		MirrorOp->OnMoveEdge(MoveData->EdgeControlPoints.Points, CurveEditor);
 	}
+	
 	// ... then move the grid
-	OnSetControlPoints({ MovedEdgeStartVertIdx, MovedEdgeEndVertIdx }, NewEdge, EPropertyChangeType::ValueSet);
+	OnSetControlPoints(
+		InDeformer, InCurveModel,
+		{ MoveData->EdgeIndices.Start, MoveData->EdgeIndices.End }, MoveData->EdgeControlPoints.Points,
+		EPropertyChangeType::ValueSet
+		);
 }
 
-void FCurveEditorLatticeTool::MirrorGrid()
+void FCurveEditorLatticeTool::MirrorGrid(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, FCurveEditor& InCurveEditor)
 {
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-	const FLatticeDeformer2D& Deformer = GetDeformer();
 	// At time of implementation, we only have a single cell. Should that change, adjust this implementation.
-	if (Deformer.NumCells() != 1 || !CurveEditor)
+	if (InDeformer.NumCells() != 1)
 	{
 		return;
 	}
-
-	const TConstArrayView<FKeyInCurveId> DeformerKeys = Deformer.GetKeyIdsInCell(0);
-	ModifyCurves(DeformerKeys, *CurveEditor); // OnSetControlPoints modifies the curves too late - MirrorTangents will already have modified them.
-
-	// 1. Mirror all the keys
-	const TMap<FCurveModelID, TArray<FKeyHandle>> SplitCurves = SplitKeysInCurves(DeformerKeys);
-	CurveEditor::MirrorOnMidpoint(SplitCurves, *CurveEditor, [&CurveEditor](
-		TConstArrayView<FKeyHandle> Keys, const FCurveModelID& CurveId, double Min, double Max, double Midpoint)
-		{
-			CurveEditor::MirrorTangents(Keys, CurveId, Min, Max, Midpoint, *CurveEditor);
-			CurveEditor::MirrorKeyPositions(Keys, CurveId, Min, Max, Midpoint, *CurveEditor);
-		});
-
-	// 2. Recompute lattice grid
-	// This will calculate a new rectangular grid around the points. Instead, we could try to preserve the existing shape... but nobody cares, so lets not implement it.
-	LatticeDeformerState.Reset();
-	UpdateDeformerBounds(CurveEditor.ToSharedRef());
+	
+	InCurveModel.Modify(); 
+	
+	const TConstArrayView<FKeyHandle> Keys = InDeformer.GetCellMetaData(0);
+	const auto[Min, Max] = CurveEditor::FindMinMaxHeight(Keys, InCurveModel);
+	const double Midpoint = Min + (Max - Min) * 0.5;
+	CurveEditor::MirrorTangents(Keys, *InCurveModel.GetId(), Min, Max, Midpoint, InCurveEditor);
+	CurveEditor::MirrorKeyPositions(Keys, *InCurveModel.GetId(), Min, Max, Midpoint, InCurveEditor);
 }
 
-template <typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&>
+template <typename TCallback> requires std::is_invocable_r_v<bool, TCallback, const FLatticeHoverState&, const FLatticeBounds&, const FCurveEditor&>
 bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 	const FGeometry& InViewContainerGeometry, const FPointerEvent& InMouseEvent, TCallback&& InCallback
 	)
@@ -662,19 +859,54 @@ bool FCurveEditorLatticeTool::ComputeHoverStateForLeftClick(
 		const FLatticeHoverState HoverState = ComputeLatticeHoverState(
 			InViewContainerGeometry, InMouseEvent.GetScreenSpacePosition(),
 			ControlPointsInSlate, ComputeDrawControlEdges(ControlPointsInSlate),
-			GetDeformer().NumPointsInWidth(), GetDeformer().NumCells()
+			GetGlobalDeformer().NumPointsInWidth(), GetGlobalDeformer().NumCells()
 			);
-		return InCallback(HoverState, Bounds);
+		return InCallback(HoverState, Bounds, *CurveEditor);
 	}
 
 	return false;
 }
 	
-void FCurveEditorLatticeTool::UnregisterTransactionStateChanged() const
+void FCurveEditorLatticeTool::UnregisterDelegates() const
 {
+	if (const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin())
+	{
+		CurveEditor->GetTransactionManager()->OnCommandAppended().RemoveAll(this);
+	}
+	
 	if (UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr)
 	{
 		Transactor->OnTransactionStateChanged().RemoveAll(this);
+	}
+}
+
+void FCurveEditorLatticeTool::SaveUndoState(const FCurveEditor& InCurveEditor)
+{
+	if (ensure(LatticeDeformerState) && GUndo)
+	{
+		UndoObject->Modify();
+		UndoObject->Snapshot = TakeSnapshot(
+			InCurveEditor,
+			LatticeDeformerState->ControlPointToCurveSpace, LatticeDeformerState->GlobalDeformer, LatticeDeformerState->PerCurveData
+			);
+	}
+}
+
+void FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
+{
+	const bool bWereViewModesCompatible = ApplySnapshot(
+		UndoObject->Snapshot, InCurveEditor,
+		LatticeDeformerState->ControlPointToCurveSpace,
+		LatticeDeformerState->GlobalDeformer, LatticeDeformerState->PerCurveData,
+		// We need to overwrite our serial number, or else in the next frame UpdateDeformerBounds will think the selection has changed and reinit.
+		SelectionSerialNumber
+		);
+
+	// The snapshot could e.g. have been taken in Absolute view mode, but we might currently be in Normalized view.
+	// Since the lattice shapes are incompatible between modes, we'll just regenerate the entire grid.
+	if (!bWereViewModesCompatible)
+	{
+		RecomputeLatticeGrid(InCurveEditor.AsShared());
 	}
 }
 }

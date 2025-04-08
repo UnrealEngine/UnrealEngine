@@ -25,6 +25,20 @@ FSlateLayoutTransform ComputeViewToViewContainerTransform(const SCurveEditorView
 	return ViewToViewContainerTransform;
 }
 
+FLatticeBounds FLatticeBounds::MakeCombined(const FLatticeBounds& InFirst, const FLatticeBounds& InOther)
+{
+	return FLatticeBounds
+	{
+		InFirst.bIsVisible || InOther.bIsVisible,
+		FVector2d::Min(InFirst.MinValues, InOther.MinValues),
+		FVector2d::Max(InFirst.MaxValues, InOther.MaxValues),
+		FVector2d::Min(InFirst.MinSlatePosition, InOther.MinSlatePosition),
+		FVector2d::Max(InFirst.MaxSlatePosition, InOther.MaxSlatePosition),
+		FVector2d::Min(InFirst.MinValuesCurveSpace, InOther.MinValuesCurveSpace),
+		FVector2d::Max(InFirst.MaxValuesCurveSpace, InOther.MaxValuesCurveSpace)
+	};
+}
+	
 FLatticeBounds ComputeBounds(const FCurveEditor& InCurveEditor)
 {
 	FLatticeBounds Bounds;
@@ -32,54 +46,77 @@ FLatticeBounds ComputeBounds(const FCurveEditor& InCurveEditor)
 	Bounds.MaxValues = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
 	Bounds.MinSlatePosition = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
 	Bounds.MaxSlatePosition = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+	Bounds.MinValuesCurveSpace = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+	Bounds.MaxValuesCurveSpace = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
 	
 	const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeySet = InCurveEditor.Selection.GetAll();
 	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : SelectedKeySet)
 	{
-		const SCurveEditorView* View = InCurveEditor.FindFirstInteractiveView(Pair.Key);
-		if (!View)
-		{
-			continue;
-		}
-
-		// A newly created view may have a zero-size until the next tick which is a problem if
-		// we ask the View for it's curve space, so we skip over it until it has a size.
-		if(View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
-		{
-			continue;
-		}
-		
-		FCurveModel* CurveModel = InCurveEditor.FindCurve(Pair.Key);
-		check(CurveModel);
-
-		TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
-
-		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(KeyHandles.Num());
-		CurveModel->GetKeyPositions(KeyHandles, KeyPositions);
-
-		FCurveEditorScreenSpace ViewSpace = View->GetViewSpace();
-		const FSlateLayoutTransform ViewToViewContainerTransform = ComputeViewToViewContainerTransform(*View, InCurveEditor);
-		for (int32 i = 0; i < KeyPositions.Num(); ++i)
-		{
-			const FKeyPosition& KeyPosition = KeyPositions[i];
-			const FVector2D Position_ViewSpace = FVector2D(
-				ViewSpace.SecondsToScreen(KeyPosition.InputValue), ViewSpace.ValueToScreen(KeyPosition.OutputValue)
-				);
-			const FVector2D PanelSpaceLocation = ViewToViewContainerTransform.TransformPoint(Position_ViewSpace);
-
-			Bounds.bIsVisible = true;
-			
-			Bounds.MinValues.X = FMath::Min(KeyPosition.InputValue, Bounds.MinValues.X);
-			Bounds.MinValues.Y = FMath::Min(KeyPosition.OutputValue, Bounds.MinValues.Y);
-			Bounds.MaxValues.X = FMath::Max(KeyPosition.InputValue, Bounds.MaxValues.X);
-			Bounds.MaxValues.Y = FMath::Max(KeyPosition.OutputValue, Bounds.MaxValues.Y);
-			
-			Bounds.MinSlatePosition = FVector2D::Min(PanelSpaceLocation, Bounds.MinSlatePosition);
-			Bounds.MaxSlatePosition = FVector2D::Max(PanelSpaceLocation, Bounds.MaxSlatePosition);
-		}
+		Bounds = FLatticeBounds::MakeCombined(Bounds, ComputeCurveBounds(InCurveEditor, Pair.Key, Pair.Value.AsArray()));
 	}
 	
+	return Bounds;
+}
+	
+FLatticeBounds ComputeCurveBounds(const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, TConstArrayView<FKeyHandle> InKeys)
+{
+	FLatticeBounds Bounds;
+	Bounds.MinValues = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+	Bounds.MaxValues = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+	Bounds.MinSlatePosition = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+	Bounds.MaxSlatePosition = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+	Bounds.MinValuesCurveSpace = { TNumericLimits<double>::Max(), TNumericLimits<double>::Max() };
+	Bounds.MaxValuesCurveSpace = { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+
+	const SCurveEditorView* View = InCurveEditor.FindFirstInteractiveView(InCurveId);
+	if (!View)
+	{
+		return Bounds;
+	}
+
+	// A newly created view may have a zero-size until the next tick which is a problem if
+	// we ask the View for it's curve space, so we skip over it until it has a size.
+	if(View->GetCachedGeometry().GetLocalSize() == FVector2D::ZeroVector)
+	{
+		return Bounds;
+	}
+	
+	FCurveModel* CurveModel = InCurveEditor.FindCurve(InCurveId);
+	check(CurveModel);
+
+	TArray<FKeyPosition> KeyPositions;
+	KeyPositions.SetNumUninitialized(InKeys.Num());
+	CurveModel->GetKeyPositions(InKeys, KeyPositions);
+	
+	const FTransform2d AbsToCurveSpace = View->GetViewToCurveTransform(InCurveId);
+	double M00, M01, M10, M11;
+	AbsToCurveSpace.GetMatrix().GetMatrix(M00, M01, M10, M11);
+
+	FCurveEditorScreenSpace ViewSpace = View->GetCurveSpace(InCurveId);
+	const FSlateLayoutTransform ViewToViewContainerTransform = ComputeViewToViewContainerTransform(*View, InCurveEditor);
+	for (int32 i = 0; i < KeyPositions.Num(); ++i)
+	{
+		const FKeyPosition& KeyPosition = KeyPositions[i];
+		const FVector2D Position_ViewSpace = FVector2D(
+			ViewSpace.SecondsToScreen(KeyPosition.InputValue), ViewSpace.ValueToScreen(KeyPosition.OutputValue)
+			);
+		const FVector2D PanelSpaceLocation = ViewToViewContainerTransform.TransformPoint(Position_ViewSpace);
+
+		Bounds.bIsVisible = true;
+		
+		Bounds.MinValues.X = FMath::Min(KeyPosition.InputValue, Bounds.MinValues.X);
+		Bounds.MinValues.Y = FMath::Min(KeyPosition.OutputValue, Bounds.MinValues.Y);
+		Bounds.MaxValues.X = FMath::Max(KeyPosition.InputValue, Bounds.MaxValues.X);
+		Bounds.MaxValues.Y = FMath::Max(KeyPosition.OutputValue, Bounds.MaxValues.Y);
+		
+		Bounds.MinSlatePosition = FVector2D::Min(PanelSpaceLocation, Bounds.MinSlatePosition);
+		Bounds.MaxSlatePosition = FVector2D::Max(PanelSpaceLocation, Bounds.MaxSlatePosition);
+
+		const FVector2D CurveSpacePosition = TransformAbsoluteToCurveSpace(AbsToCurveSpace, FVector2D{ KeyPosition.InputValue, KeyPosition.OutputValue });
+		Bounds.MinValuesCurveSpace = FVector2D::Min(CurveSpacePosition, Bounds.MinValuesCurveSpace);
+		Bounds.MaxValuesCurveSpace = FVector2D::Max(CurveSpacePosition, Bounds.MaxValuesCurveSpace);
+	}
+
 	return Bounds;
 }
 

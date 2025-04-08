@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Misc/Mirror/TangentMirrorSolver.h"
+#include "Tools/Lattice/LatticeDeformer2D.h"
 
 class FCurveEditor;
 namespace UE::CurveEditor { class FTangentMirrorSolver; }
@@ -13,6 +14,7 @@ template<typename OptionalType> struct TOptional;
 namespace UE::CurveEditorTools
 {
 class FLatticeDeformer2D;
+struct FKeyInCurveId;
 
 /**
  * Provides functionality to drag a control point of a lattice grid and mirror the tangents accordingly.
@@ -26,35 +28,46 @@ class FLatticePointTangentsMirrorOp
 {
 public:
 
-	/** @return Constructed instance that will mirror all keys in InDeformer. Returns valid if in a single celled grid. */
-	static TOptional<FLatticePointTangentsMirrorOp> MakeFromDraggedControlPoint(
-		int32 InControlPointIndex, const FLatticeDeformer2D& InDeformer, const FCurveEditor& InCurveEditor UE_LIFETIMEBOUND
+	/**
+	 * When dragging InControlPointIndex, checks whether the deformer contains keys that need mirroring, which are those that are user specified.
+	 * @return Set if there were keys to mirror when dragging the specifiec control point. Unset otherwise.
+	 */
+	static TOptional<FLatticePointTangentsMirrorOp> MakeMirrorOpForDragLatticeControlPoint(
+		int32 InControlPointIndex, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer,
+		const FCurveEditor& InCurveEditor UE_LIFETIMEBOUND
 		);
-
+	
 	/** Call with info about where the new control point is located. */
-	void OnMovePoint(const FVector2D& InControlPoint);
+	void OnMovePoint(const FVector2D& InControlPoint, const FCurveEditor& CurveEditor);
 
 private:
+	
+	struct FCurveMirrorData
+	{
+		/** CurveId of the curve whose tangents are being mirrored */
+		FCurveModelID CurveId;
+		/** Mirrors the curve's keys. */
+		CurveEditor::FTangentMirrorSolver TangentMirrorSolver;
+		/** Equal length as TangentMirrorSolver.CurveData.KeyHandles. Contains the falloff values we pre-computed for each key. */
+		TArray<float> FalloffValues;
 
-	/** Used to get and set key attributes */
-	const FCurveEditor& CurveEditor;
-
-	/** Computes the tangents */
-	CurveEditor::FTangentMirrorSolver TangentMirrorSolver;
-
-	/**
-	 * Binds the curves to an array containing falloff values for each key. The array is equal lenght as FCurveTangentMirrorData::KeyHandles.
-	 * The falloff values are between 1 and 0: 1 the closer the key is to the dragged control point and 0 on the other side.
-	 * This is used so tangents closer the control point are flattened more.
-	 */
-	TMap<FCurveModelID, TArray<float>> CurveToFalloffValues;
-
-	FLatticePointTangentsMirrorOp(
-		const FCurveEditor& InCurveEditor, CurveEditor::FTangentMirrorSolver InSolver, TMap<FCurveModelID, TArray<float>> CurveToFalloffValues
-		)
-		: CurveEditor(InCurveEditor)
-		, TangentMirrorSolver(MoveTemp(InSolver))
-		, CurveToFalloffValues(MoveTemp(CurveToFalloffValues))
+		explicit FCurveMirrorData(FCurveModelID CurveId, CurveEditor::FTangentMirrorSolver&& TangentMirrorSolver, TArray<float>&& FalloffValues)
+			: CurveId(CurveId), TangentMirrorSolver(MoveTemp(TangentMirrorSolver)), FalloffValues(MoveTemp(FalloffValues))
+		{}
+	};
+	/** Per curve data for performing mirroring. */
+	FCurveMirrorData CurveData;
+	
+	explicit FLatticePointTangentsMirrorOp(FCurveMirrorData&& InCurveData)
+		: CurveData(MoveTemp(InCurveData))
 	{}
+	
+	/**
+	 * Adds all keys that can be mirrored to this operation.
+	 * @return True, if any of the lattice's keys need mirroring.
+	 */
+	static TOptional<FCurveMirrorData> ComputeTangentMirrorData(
+		int32 InControlPointIndex, const FCurveEditor& CurveEditor, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer
+		);
 };
 }

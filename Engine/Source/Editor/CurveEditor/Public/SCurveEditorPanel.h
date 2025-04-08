@@ -185,6 +185,9 @@ class CURVEEDITOR_API SCurveEditorPanel : public SCompoundWidget
 
 	/** Enable/disable pending focus */
 	void EnablePendingFocusOnHovering(const bool InEnabled);
+	
+	/** Broadcasts after the curve views have been rebuilt (by RebuildCurveViews). */
+	FSimpleMulticastDelegate& OnPostRebuildCurveViews() { return OnPostRebuildCurveViewsDelegate; }
 
 private:
 	// SWidget Interface
@@ -429,6 +432,9 @@ private:
 
 	/** The last set View Mode for this UI. */
 	ECurveEditorViewID DefaultViewID;
+
+	/** Broadcasts after the curve views have been rebuilt (by RebuildCurveViews). */
+	FSimpleMulticastDelegate OnPostRebuildCurveViewsDelegate;
 
 	TMultiMap<ECurveEditorViewID, TSharedRef<SCurveEditorView>> FreeViewsByType;
 

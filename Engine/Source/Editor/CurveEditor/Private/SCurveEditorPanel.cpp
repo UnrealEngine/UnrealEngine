@@ -514,7 +514,6 @@ void SCurveEditorPanel::UpdateAxisSnapping()
 
 void SCurveEditorPanel::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	bool bWasRefreshed = false;
 	if (bNeedsRefresh || CachedActiveCurvesSerialNumber != CurveEditor->GetActiveCurvesSerialNumber())
 	{
 		RebuildCurveViews();
@@ -525,7 +524,6 @@ void SCurveEditorPanel::Tick(const FGeometry& AllottedGeometry, const double InC
 		}
 		bNeedsRefresh = false;
 		CachedActiveCurvesSerialNumber = CurveEditor->GetActiveCurvesSerialNumber();
-		bWasRefreshed = true;
 	}
 
 	UpdateCommonCurveInfo();
@@ -743,6 +741,8 @@ void SCurveEditorPanel::RebuildCurveViews()
 	{
 		CurveViewsContainer->AddView(View.ToSharedRef());
 	}
+
+	OnPostRebuildCurveViewsDelegate.Broadcast();
 }
 
 void SCurveEditorPanel::UpdateCommonCurveInfo()
