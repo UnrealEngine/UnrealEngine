@@ -6,6 +6,7 @@
 #include <CoreText/CoreText.h>
 #include <Foundation/Foundation.h>
 #include "Logs/Text3DEditorLogs.h"
+#include "Misc/Paths.h"
 #include "Text3DTypes.h"
 
 namespace UE::Text3D::Private::Fonts
