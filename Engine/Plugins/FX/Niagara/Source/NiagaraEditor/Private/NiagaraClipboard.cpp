@@ -66,7 +66,7 @@ const UNiagaraClipboardFunctionInput* UNiagaraClipboardFunctionInput::CreateLoca
 	return NewInput;
 }
 
-const UNiagaraClipboardFunctionInput* UNiagaraClipboardFunctionInput::CreateLinkedValue(UObject* InOuter, FName InInputName, FNiagaraTypeDefinition InInputType, TOptional<bool> bInEditConditionValue, FName InLinkedValue)
+const UNiagaraClipboardFunctionInput* UNiagaraClipboardFunctionInput::CreateLinkedValue(UObject* InOuter, FName InInputName, FNiagaraTypeDefinition InInputType, TOptional<bool> bInEditConditionValue, const FNiagaraVariableBase& InLinkedValue)
 {
 	UNiagaraClipboardFunctionInput* NewInput = MakeNewInput(InOuter, InInputName, InInputType, bInEditConditionValue, ENiagaraClipboardFunctionInputValueMode::Linked);
 	NewInput->Linked = InLinkedValue;
@@ -550,12 +550,13 @@ UNiagaraClipboardFunctionInput* UNiagaraClipboardEditorScriptingUtilities::Creat
 	FNiagaraTypeDefinition InputType = GetRegisteredTypeDefinitionByName(InInputTypeName);
 	if (InputType.IsValid())
 	{
+		FNiagaraVariableBase LinkedParameter = FNiagaraVariableBase(InputType, InLinkedValue);
 		return const_cast<UNiagaraClipboardFunctionInput*>(UNiagaraClipboardFunctionInput::CreateLinkedValue(
 			InOuter != nullptr ? InOuter : GetTransientPackage(),
 			InInputName,
 			InputType,
 			bInHasEditCondition ? TOptional<bool>(bInEditConditionValue) : TOptional<bool>(),
-			InLinkedValue));
+			LinkedParameter));
 	}
 	return nullptr;
 }

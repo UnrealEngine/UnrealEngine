@@ -177,7 +177,7 @@ FString UNiagaraPythonScriptModuleInput::AsLinkedValue() const
 {
 	if (IsLinkedValue())
 	{
-		return Input->Linked.ToString();
+		return Input->Linked.GetName().ToString();
 	}
 	return FString();
 }
@@ -313,7 +313,8 @@ void UUpgradeNiagaraScriptResults::SetLinkedInput(const FString& InputName, FStr
 	if (UNiagaraPythonScriptModuleInput* ModuleInput = GetNewInput(FName(InputName)))
 	{
 		const UNiagaraClipboardFunctionInput* CurrentInput = ModuleInput->Input;
-		ModuleInput->Input = UNiagaraClipboardFunctionInput::CreateLinkedValue(ModuleInput, CurrentInput->InputName, CurrentInput->InputType, CurrentInput->bEditConditionValue, FName(Value));
+		FNiagaraVariableBase LinkedParameter = FNiagaraVariableBase(CurrentInput->InputType, *Value);
+		ModuleInput->Input = UNiagaraClipboardFunctionInput::CreateLinkedValue(ModuleInput, CurrentInput->InputName, CurrentInput->InputType, CurrentInput->bEditConditionValue, LinkedParameter);
 	}
 }
 

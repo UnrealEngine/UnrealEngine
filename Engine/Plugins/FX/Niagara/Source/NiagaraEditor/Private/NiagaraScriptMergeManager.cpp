@@ -82,15 +82,16 @@ FNiagaraStackFunctionInputOverrideMergeAdapter::FNiagaraStackFunctionInputOverri
 		if (OverridePin->LinkedTo[0]->GetOwningNode()->IsA<UNiagaraNodeParameterMapGet>())
 		{
 			LinkedValueData = FNiagaraStackLinkedValueData();
-			LinkedValueData->LinkedValueHandle = FNiagaraParameterHandle(OverridePin->LinkedTo[0]->PinName);
-			if (LinkedValueData->LinkedValueHandle.IsOutputHandle() ||
-				LinkedValueData->LinkedValueHandle.IsStackContextHandle() ||
-				LinkedValueData->LinkedValueHandle.IsEmitterHandle() ||
-				LinkedValueData->LinkedValueHandle.IsParticleAttributeHandle())
+			LinkedValueData->LinkedParameterValue = NiagaraSchema->PinToNiagaraVariable(OverridePin->LinkedTo[0]);
+			FNiagaraParameterHandle LinkedValueHandle = FNiagaraParameterHandle(LinkedValueData->LinkedParameterValue.GetName());
+			if (LinkedValueHandle.IsOutputHandle() ||
+				LinkedValueHandle.IsStackContextHandle() ||
+				LinkedValueHandle.IsEmitterHandle() ||
+				LinkedValueHandle.IsParticleAttributeHandle())
 			{
 				// If the linked handle is a module output or module data set attribute, record the node id so that we can check for renamed nodes
 				// when applying the diff.
-				TArray<FName> HandleParts = LinkedValueData->LinkedValueHandle.GetHandleParts();
+				TArray<FName> HandleParts = LinkedValueHandle.GetHandleParts();
 				if (HandleParts.Num() > 2)
 				{
 					FString FunctionName = HandleParts[1].ToString();
@@ -3042,10 +3043,10 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::AddInp
 			else if (OverrideToAdd->GetLinkedValueData().IsSet())
 			{
 				check(OverrideToAdd->GetOverrideNode() && OverrideToAdd->GetOverrideNode()->GetNiagaraGraph());
-				FNiagaraParameterHandle OldLinkedValueHandle = OverrideToAdd->GetLinkedValueData()->LinkedValueHandle;
+				FNiagaraVariableBase OldLinkedParameter = OverrideToAdd->GetLinkedValueData()->LinkedParameterValue;
+				FNiagaraParameterHandle OldLinkedParameterHandle = FNiagaraParameterHandle(OldLinkedParameter.GetName());
 				FGuid LinkedFunctionCallNodeId = OverrideToAdd->GetLinkedValueData()->LinkedFunctionNodeId;
-				FNiagaraVariable OldLinkedValueVariable = FNiagaraVariable(InputType, OldLinkedValueHandle.GetParameterHandleString());
-				UNiagaraScriptVariable* ScriptVar = OverrideToAdd->GetOverrideNode()->GetNiagaraGraph()->GetScriptVariable(OldLinkedValueVariable);
+				UNiagaraScriptVariable* ScriptVar = OverrideToAdd->GetOverrideNode()->GetNiagaraGraph()->GetScriptVariable(OldLinkedParameter);
 				ENiagaraDefaultMode DesiredMode = ENiagaraDefaultMode::Value;
 				if (ScriptVar)
 					DesiredMode = ScriptVar->DefaultMode;
@@ -3054,22 +3055,24 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::AddInp
 
 				// If the linked value handle has a valid function call node id, then we need to check to see if that function call node has been
 				// renamed due to the merge, and if so we need to update the handle.
-				FNiagaraParameterHandle NewLinkedValueHandle;
+				FNiagaraVariableBase NewLinkedParameter;
 				if (LinkedFunctionCallNodeId.IsValid() &&
-					(OldLinkedValueHandle.IsOutputHandle() || OldLinkedValueHandle.IsStackContextHandle() ||
-						OldLinkedValueHandle.IsEmitterHandle() || OldLinkedValueHandle.IsParticleAttributeHandle()) &&
-					OldLinkedValueHandle.GetHandleParts().Num() > 2)
+					OldLinkedParameterHandle.GetHandleParts().Num() >= 3 && (
+						OldLinkedParameterHandle.IsOutputHandle() ||
+						OldLinkedParameterHandle.IsStackContextHandle() ||
+						OldLinkedParameterHandle.IsEmitterHandle() ||
+						OldLinkedParameterHandle.IsParticleAttributeHandle()))
 				{
 					TObjectPtr<UEdGraphNode>* ReferencedFunctionCallNodePtr = TargetFunctionCall.GetGraph()->Nodes.FindByPredicate(
 						[&LinkedFunctionCallNodeId](UEdGraphNode* Node) { return Node->IsA<UNiagaraNodeFunctionCall>() && Node->NodeGuid == LinkedFunctionCallNodeId; });
 					if (ReferencedFunctionCallNodePtr != nullptr)
 					{
 						UNiagaraNodeFunctionCall* ReferencedFunctionCallNode = CastChecked<UNiagaraNodeFunctionCall>(*ReferencedFunctionCallNodePtr);
-						FString FunctionName = OldLinkedValueHandle.GetHandleParts()[1].ToString();
+						FString FunctionName = OldLinkedParameterHandle.GetHandleParts()[1].ToString();
 						if (ReferencedFunctionCallNode->GetFunctionName() != FunctionName)
 						{
 							// The function node has been renamed so we need to update the handle.  The handle is in the format [Namespace].[Function Call Name].[NameParts]
-							TArray<FName> OldHandleParts = OldLinkedValueHandle.GetHandleParts();
+							TArray<FName> OldHandleParts = OldLinkedParameterHandle.GetHandleParts();
 							TArray<FString> NewHandleNameParts;
 							NewHandleNameParts.Add(OldHandleParts[0].ToString());
 							NewHandleNameParts.Add(ReferencedFunctionCallNode->GetFunctionName());
@@ -3077,23 +3080,21 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::AddInp
 							{
 								NewHandleNameParts.Add(OldHandleParts[i].ToString());
 							}
-							NewLinkedValueHandle = FNiagaraParameterHandle(*FString::Join(NewHandleNameParts, TEXT(".")));
+							NewLinkedParameter = FNiagaraVariableBase(OldLinkedParameter.GetType(), *FString::Join(NewHandleNameParts, TEXT(".")));
 						}
 					}
 				}
-				if (NewLinkedValueHandle.IsValid() == false)
+				if (NewLinkedParameter.IsValid() == false)
 				{
-					NewLinkedValueHandle = OldLinkedValueHandle;
+					NewLinkedParameter = OldLinkedParameter;
 				}
 
-				FNiagaraVariable NewLinkedValueVariable = FNiagaraVariable(OverrideToAdd->GetType(), NewLinkedValueHandle.GetParameterHandleString());
-				TSet KnownParameters = { NewLinkedValueVariable };
-				FNiagaraStackGraphUtilities::SetLinkedValueHandleForFunctionInput(InputOverridePin, NewLinkedValueHandle, KnownParameters, DesiredMode, OverrideToAdd->GetOverrideNodeId());
-				FGuid LinkedOutputId = FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameterHandle(
-					OldLinkedValueHandle, OverrideToAdd->GetType(), *TargetFunctionCall.GetNiagaraGraph());
+				TSet KnownParameters = { NewLinkedParameter };
+				FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(InputOverridePin, NewLinkedParameter, KnownParameters, DesiredMode, OverrideToAdd->GetOverrideNodeId());
+				FGuid LinkedOutputId = FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameter(NewLinkedParameter, *TargetFunctionCall.GetNiagaraGraph());
 				if (LinkedOutputId.IsValid())
 				{
-					TargetFunctionCall.UpdateInputNameBinding(LinkedOutputId, NewLinkedValueHandle.GetParameterHandleString());
+					TargetFunctionCall.UpdateInputNameBinding(LinkedOutputId, NewLinkedParameter.GetName());
 				}
 				Results.bSucceeded = true;
 			}

@@ -34,12 +34,12 @@ class FNiagaraStackFunctionMergeAdapter;
 
 struct FNiagaraStackLinkedValueData
 {
-	FNiagaraParameterHandle LinkedValueHandle;
+	FNiagaraVariableBase LinkedParameterValue;
 	FGuid LinkedFunctionNodeId;
 
 	bool operator==(const FNiagaraStackLinkedValueData& Other) const
 	{
-		return LinkedValueHandle == Other.LinkedValueHandle && LinkedFunctionNodeId == Other.LinkedFunctionNodeId;
+		return LinkedParameterValue == Other.LinkedParameterValue && LinkedFunctionNodeId == Other.LinkedFunctionNodeId;
 	}
 };
 

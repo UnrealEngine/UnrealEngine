@@ -1086,7 +1086,7 @@ void FNiagaraSystemToolkitParameterPanelViewModel::OnParameterItemSelected(const
 	InvalidateCachedDependencies();
 }
 
-bool FNiagaraSystemToolkitParameterPanelViewModel::IsVariableSelected(FNiagaraVariableBase& InVar) const
+bool FNiagaraSystemToolkitParameterPanelViewModel::IsVariableSelected(const FNiagaraVariableBase& InVar) const
 {
 	if (VariableObjectSelection.IsValid())
 	{

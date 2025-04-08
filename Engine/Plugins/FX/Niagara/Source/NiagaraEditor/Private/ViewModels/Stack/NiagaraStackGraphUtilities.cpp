@@ -2084,25 +2084,26 @@ UEdGraphPin* FNiagaraStackGraphUtilities::GetLinkedValueHandleForFunctionInput(c
 	return GetOutputPin;
 }
 
-TSet<FNiagaraVariable> FNiagaraStackGraphUtilities::GetParametersForContext(UEdGraph* InGraph, UNiagaraSystem& System)
+void FNiagaraStackGraphUtilities::GetParametersForContext(UEdGraph* InGraph, UNiagaraSystem& System, TSet<FNiagaraVariableBase>& OutParameters)
 {
-	TSet<FNiagaraVariable> Result;
 	if (UNiagaraGraph* NiagaraGraph = Cast<UNiagaraGraph>(InGraph))
 	{
-		const TMap<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& ReferenceMap = NiagaraGraph->GetParameterReferenceMap();
-		ReferenceMap.GetKeys(Result);
+		for (const TPair<FNiagaraVariable, FNiagaraGraphParameterReferenceCollection>& ReferencePair : NiagaraGraph->GetParameterReferenceMap())
+		{
+			OutParameters.Add(ReferencePair.Key);
+		}
 	}
+
 	TArray<FNiagaraVariable> UserParams;
 	System.GetExposedParameters().GetUserParameters(UserParams);
 	for (FNiagaraVariable& Var : UserParams)
 	{
 		FNiagaraUserRedirectionParameterStore::MakeUserVariable(Var);
+		OutParameters.Add(Var);
 	}
-	Result.Append(UserParams);
-	return Result;
 }
 
-void FNiagaraStackGraphUtilities::SetLinkedValueHandleForFunctionInput(UEdGraphPin& OverridePin, FNiagaraParameterHandle LinkedParameterHandle, const TSet<FNiagaraVariable>& KnownParameters, ENiagaraDefaultMode DesiredDefaultMode, const FGuid& NewNodePersistentId)
+void FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(UEdGraphPin& OverridePin, const FNiagaraVariableBase& LinkedParameter, const TSet<FNiagaraVariableBase>& KnownParameters, ENiagaraDefaultMode DesiredDefaultMode, const FGuid& NewNodePersistentId)
 {
 	checkf(OverridePin.LinkedTo.Num() == 0, TEXT("Can't set a linked value handle when the override pin already has a value."));
 	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
@@ -2125,12 +2126,12 @@ void FNiagaraStackGraphUtilities::SetLinkedValueHandleForFunctionInput(UEdGraphP
 	const UEdGraphSchema_Niagara* NiagaraSchema = GetDefault<UEdGraphSchema_Niagara>();
 	FNiagaraTypeDefinition InputType = NiagaraSchema->PinToTypeDefinition(&OverridePin);
 
-	FNiagaraVariable ParameterToRead(InputType, LinkedParameterHandle.GetParameterHandleString());
+	FNiagaraVariableBase ParameterToRead = LinkedParameter;
 	if (Settings->bEnforceStrictStackTypes == false && (InputType == FNiagaraTypeDefinition::GetVec3Def() || InputType == FNiagaraTypeDefinition::GetPositionDef()))
 	{
 		// see if the requested input exists or if we can use one of the equivalent loose types
 		FNiagaraTypeDefinition AlternateType = InputType == FNiagaraTypeDefinition::GetVec3Def() ? FNiagaraTypeDefinition::GetPositionDef() : FNiagaraTypeDefinition::GetVec3Def();
-		FNiagaraVariable ParameterAlternative(AlternateType, LinkedParameterHandle.GetParameterHandleString());
+		FNiagaraVariable ParameterAlternative(AlternateType, LinkedParameter.GetName());
 		if (KnownParameters.Contains(ParameterToRead) == false && KnownParameters.Contains(ParameterAlternative))
 		{
 			ParameterToRead = ParameterAlternative;
@@ -2140,14 +2141,14 @@ void FNiagaraStackGraphUtilities::SetLinkedValueHandleForFunctionInput(UEdGraphP
 	{
 		// check if a static var of the requested input exists and use that instead
 		FNiagaraTypeDefinition StaticInputType = InputType.ToStaticDef();
-		FNiagaraVariable StaticParameter(StaticInputType, LinkedParameterHandle.GetParameterHandleString());
+		FNiagaraVariable StaticParameter(StaticInputType, LinkedParameter.GetName());
 		if (KnownParameters.Contains(StaticParameter))
 		{
 			ParameterToRead = StaticParameter;
 		}
 	}
 	
-	UEdGraphPin* GetOutputPin = GetNode->RequestNewTypedPin(EGPD_Output, ParameterToRead.GetType(), LinkedParameterHandle.GetParameterHandleString());
+	UEdGraphPin* GetOutputPin = GetNode->RequestNewTypedPin(EGPD_Output, ParameterToRead.GetType(), ParameterToRead.GetName());
 	MakeLinkTo(GetInputPin, PreviousStackNodeOutputPin);
 	MakeLinkTo(GetOutputPin, &OverridePin);
 
@@ -4258,10 +4259,15 @@ void FNiagaraStackGraphUtilities::SynchronizeReferencingMapPinsWithFunctionCall(
 	}
 }
 
-FGuid FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameterHandle(const FNiagaraParameterHandle& LinkedHandle, FNiagaraTypeDefinition LinkedType, UNiagaraGraph& TargetGraph)
+FGuid FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameter(const FNiagaraVariableBase& LinkedParameter, UNiagaraGraph& TargetGraph)
 {
-	if (LinkedHandle.GetHandleParts().Num() >= 3 &&
-		(LinkedHandle.IsOutputHandle() || LinkedHandle.IsStackContextHandle() || LinkedHandle.IsSystemHandle() || LinkedHandle.IsEmitterHandle() || LinkedHandle.IsParticleAttributeHandle()))
+	FNiagaraParameterHandle LinkedHandle = FNiagaraParameterHandle(LinkedParameter.GetName());
+	if (LinkedHandle.GetHandleParts().Num() >= 3 && (
+			LinkedHandle.IsOutputHandle() ||
+			LinkedHandle.IsStackContextHandle() ||
+			LinkedHandle.IsSystemHandle() ||
+			LinkedHandle.IsEmitterHandle() ||
+			LinkedHandle.IsParticleAttributeHandle()))
 	{
 		// First find the source function call node.
 		FString LinkedFunctionName = LinkedHandle.GetHandleParts()[1].ToString();
@@ -4274,8 +4280,7 @@ FGuid FNiagaraStackGraphUtilities::GetScriptVariableIdForLinkedModuleParameterHa
 			UNiagaraGraph* CalledGraph = (*SourceFunctionCallNodePtr)->GetCalledGraph();
 			if (CalledGraph != nullptr)
 			{
-				FNiagaraVariable LinkedVariable(LinkedType, LinkedHandle.GetParameterHandleString());
-				FNiagaraVariable LinkedModuleVariable = FNiagaraUtilities::ResolveAliases(LinkedVariable, FNiagaraAliasContext()
+				FNiagaraVariable LinkedModuleVariable = FNiagaraUtilities::ResolveAliases(LinkedParameter, FNiagaraAliasContext()
 					.ChangeModuleNameToModule(LinkedFunctionName));
 				for (const TPair<FNiagaraVariable, TObjectPtr<UNiagaraScriptVariable>>& VariableMetadataPair : CalledGraph->GetAllMetaData())
 				{

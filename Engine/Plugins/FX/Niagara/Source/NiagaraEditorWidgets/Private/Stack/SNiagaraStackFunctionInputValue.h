@@ -137,8 +137,8 @@ private:
 
 	void CreateScratchSelected();
 
-	void ParameterHandleSelected(FNiagaraParameterHandle Handle);
-	void ConversionHandleSelected(FNiagaraVariable Handle, UNiagaraScript* ConversionScript);
+	void ParameterSelected(FNiagaraVariableBase Parameter);
+	void ParameterWithConversionSelected(FNiagaraVariableBase Parameter, UNiagaraScript* ConversionScript);
 
 	EVisibility GetResetButtonVisibility() const;
 

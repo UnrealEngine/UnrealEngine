@@ -106,6 +106,7 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 
 	if (BindingMode == ENiagaraDataInterfaceEmitterBindingMode::Self)
 	{
+		// First check if this data interface is owned directly by an emitter.
 		if (UNiagaraEmitter* OwnerEmitter = DataInterface->GetTypedOuter<UNiagaraEmitter>())
 		{
 			for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
@@ -118,6 +119,7 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 		}
 		else
 		{
+			// Try to find this data interface in one of the emitter's particle scripts.
 			for (const FNiagaraEmitterHandle& EmitterHandle : OwnerSystem->GetEmitterHandles())
 			{
 				FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData();
@@ -143,6 +145,22 @@ const FNiagaraEmitterHandle* FNiagaraDataInterfaceEmitterBinding::ResolveHandle(
 					if (bFoundDI)
 					{
 						return bIsEmitterNamespace ? &EmitterHandle : nullptr;
+					}
+				}
+			}
+			// Check the system scripts since they contain the compiled emitter data.
+			TArray<UNiagaraScript*> SystemScripts = { OwnerSystem->GetSystemSpawnScript(), OwnerSystem->GetSystemUpdateScript() };
+			for (UNiagaraScript* SystemScript : SystemScripts)
+			{
+				for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDI : SystemScript->GetResolvedDataInterfaces())
+				{
+					if (ResolvedDI.ResolvedDataInterface == DataInterface)
+					{
+						if (ResolvedDI.ResolvedSourceEmitterName.IsEmpty() == false)
+						{
+							return OwnerSystem->GetEmitterHandles().FindByPredicate([&ResolvedDI](const FNiagaraEmitterHandle& EmitterHandle)
+								{ return EmitterHandle.GetUniqueInstanceName() == ResolvedDI.ResolvedSourceEmitterName; });
+						}
 					}
 				}
 			}

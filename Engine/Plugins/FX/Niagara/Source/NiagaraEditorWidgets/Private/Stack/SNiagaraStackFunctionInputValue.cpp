@@ -320,9 +320,9 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::ConstructValueWidgets()
 			.ParameterName(this, &SNiagaraStackFunctionInputValue::GetLinkedValueHandleName)
 			.OnDoubleClicked(this, &SNiagaraStackFunctionInputValue::OnLinkedInputDoubleClicked);
 
-		if(FunctionInput->GetLinkedValueHandle().IsUserHandle())
+		FNiagaraParameterHandle ParameterHandle = FNiagaraParameterHandle(FunctionInput->GetLinkedParameterValue().GetName());
+		if(ParameterHandle.IsUserHandle())
 		{
-			FNiagaraParameterHandle ParameterHandle = FunctionInput->GetLinkedValueHandle();
 			TArray<FNiagaraVariable> UserParameters;
 			FunctionInput->GetSystemViewModel()->GetSystem().GetExposedParameters().GetUserParameters(UserParameters);
 			FNiagaraVariable* MatchingVariable = UserParameters.FindByPredicate([ParameterHandle](const FNiagaraVariable& Variable)
@@ -689,7 +689,7 @@ void SNiagaraStackFunctionInputValue::ParameterPropertyValueChanged(const FPrope
 
 FName SNiagaraStackFunctionInputValue::GetLinkedValueHandleName() const
 {
-	return FunctionInput->GetLinkedValueHandle().GetParameterHandleString();
+	return FunctionInput->GetLinkedParameterValue().GetName();
 }
 
 FText SNiagaraStackFunctionInputValue::GetDataValueText() const
@@ -777,7 +777,9 @@ FReply SNiagaraStackFunctionInputValue::OnLinkedInputDoubleClicked(const FGeomet
 {
 	FString ParamCollection;
 	FString ParamName;
-	FunctionInput->GetLinkedValueHandle().GetName().ToString().Split(TEXT("."), &ParamCollection, &ParamName);
+
+	FNiagaraParameterHandle ParameterHandle = FNiagaraParameterHandle(FunctionInput->GetLinkedParameterValue().GetName());
+	ParameterHandle.GetName().ToString().Split(TEXT("."), &ParamCollection, &ParamName);
 
 	TArray<UNiagaraParameterCollection*> AvailableParameterCollections;
 	FNiagaraEditorUtilities::GetAvailableParameterCollections(AvailableParameterCollections);
@@ -936,14 +938,14 @@ void SNiagaraStackFunctionInputValue::CreateScratchSelected()
 	FunctionInput->SetScratch();
 }
 
-void SNiagaraStackFunctionInputValue::ParameterHandleSelected(FNiagaraParameterHandle Handle)
+void SNiagaraStackFunctionInputValue::ParameterSelected(FNiagaraVariableBase Parameter)
 {
-	FunctionInput->SetLinkedValueHandle(Handle);
+	FunctionInput->SetLinkedParameterValue(Parameter);
 }
 
-void SNiagaraStackFunctionInputValue::ConversionHandleSelected(FNiagaraVariable Handle, UNiagaraScript* ConversionScript)
+void SNiagaraStackFunctionInputValue::ParameterWithConversionSelected(FNiagaraVariableBase Parameter, UNiagaraScript* ConversionScript)
 {
-	FunctionInput->SetLinkedInputViaConversionScript(Handle, ConversionScript);
+	FunctionInput->SetLinkedParameterValueViaConversionScript(Parameter, *ConversionScript);
 }
 
 EVisibility SNiagaraStackFunctionInputValue::GetResetButtonVisibility() const
@@ -1035,14 +1037,19 @@ FReply SNiagaraStackFunctionInputValue::OnFunctionInputDrop(const FGeometry& InG
 			if (FNiagaraEditorUtilities::AreTypesAssignable(FromType, ToType))
 			{
 				// the types are the same, so we can just link the value directly
-				FunctionInput->SetLinkedValueHandle(FNiagaraParameterHandle(Action->GetParameter().GetName()));
+				FunctionInput->SetLinkedParameterValue(Action->GetParameter());
+				return FReply::Handled();
 			}
 			else
 			{
 				// the types don't match, so we use a dynamic input to convert from one to the other
-				FunctionInput->SetLinkedInputViaConversionScript(Action->GetParameter().GetName(), FromType);
+				TArray<UNiagaraScript*> ConversionScripts = FunctionInput->GetPossibleConversionScripts(FromType);
+				if (ConversionScripts.Num() > 0)
+				{
+					FunctionInput->SetLinkedParameterValueViaConversionScript(Action->GetParameter(), *ConversionScripts[0]);
+					return FReply::Handled();
+				}
 			}
-			return FReply::Handled();
 		}
 	}
 
@@ -1281,14 +1288,18 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 	}
 
 	// Link existing attribute
-	TArray<FNiagaraParameterHandle> AvailableHandles;
-	TMap<FNiagaraVariable, UNiagaraScript*> AvailableConversionHandles;
-	FunctionInput->GetAvailableParameterHandles(AvailableHandles, AvailableConversionHandles);
+	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
+	bool bAllowConversions = ensure(Settings != nullptr) && Settings->bShowConvertibleInputsInStack;
+
+	TArray<FNiagaraVariableBase> AvailableParameters;
+	TMap<FNiagaraVariableBase, UNiagaraScript*> AvailableParametersWithConversion;
+	FunctionInput->GetAvailableParameters(AvailableParameters, AvailableParametersWithConversion, bAllowConversions);
 
 	const FString RootCategoryName = FString("Link Inputs");
 	const FText MapInputFormat = LOCTEXT("LinkInputFormat", "Link this input to {0}");
-	for (const FNiagaraParameterHandle& AvailableHandle : AvailableHandles)
+	for (const FNiagaraVariableBase& AvailableParameter : AvailableParameters)
 	{
+		FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameter.GetName());
 		TArray<FName> HandleParts = AvailableHandle.GetHandleParts();
 		FNiagaraNamespaceMetadata NamespaceMetadata = GetDefault<UNiagaraEditorSettings>()->GetMetaDataForNamespaces(HandleParts);
 		if (NamespaceMetadata.IsValid())
@@ -1300,7 +1311,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			const FText Tooltip = FText::Format(MapInputFormat, FText::FromName(AvailableHandle.GetParameterHandleString()));
 			
 			TSharedPtr<FNiagaraMenuAction_Generic> LinkAction(new FNiagaraMenuAction_Generic(
-				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterHandleSelected, AvailableHandle),
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterSelected, AvailableParameter),
 				DisplayName, ENiagaraMenuSections::General, {RootCategoryName, Category.ToString()}, Tooltip, FText()));
 			
 			LinkAction->SetParameterVariable(FNiagaraVariable(FunctionInput->GetInputType(), AvailableHandle.GetParameterHandleString()));
@@ -1310,15 +1321,10 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		}
 	}
 
-	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
-	if (ensure(Settings) && Settings->bShowConvertibleInputsInStack == false)
-	{
-		AvailableConversionHandles.Empty();
-	}
 	const FText ConvertInputFormat = LOCTEXT("ConvertInputFormat", "Link this input to {0} via a conversion script");
-	for (const auto& Entry : AvailableConversionHandles)
+	for (const auto& Entry : AvailableParametersWithConversion)
 	{
-		FNiagaraVariable ParameterVariable = Entry.Key;
+		FNiagaraVariableBase ParameterVariable = Entry.Key;
 		UNiagaraScript* ConversionScript = Entry.Value;
 		const FNiagaraParameterHandle& AvailableHandle(ParameterVariable.GetName());
 		TArray<FName> HandleParts = AvailableHandle.GetHandleParts();
@@ -1332,7 +1338,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			const FText Tooltip = FText::Format(ConvertInputFormat, FText::FromName(AvailableHandle.GetParameterHandleString()));
 
 			TSharedPtr<FNiagaraMenuAction_Generic> LinkAction(new FNiagaraMenuAction_Generic(
-				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ConversionHandleSelected, ParameterVariable, ConversionScript),
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterWithConversionSelected, ParameterVariable, ConversionScript),
 				DisplayName, ENiagaraMenuSections::General, {RootCategoryName, Category.ToString()}, Tooltip, FText()));
 
 			LinkAction->SetParameterVariable(ParameterVariable);
@@ -1362,18 +1368,21 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		for (const FName& AvailableNamespace : AvailableNamespaces)
 		{
 			FNiagaraParameterHandle HandleToRead(AvailableNamespace, InputName);
-			bool bIsContained = AvailableHandles.Contains(HandleToRead);
+			FNiagaraVariableBase ParameterToRead = FNiagaraVariableBase(FunctionInput->GetInputType(), HandleToRead.GetParameterHandleString());
+			bool bIsContained = AvailableParameters.Contains(ParameterToRead);
 
 			if(bIsContained)
 			{
 				TSet<FName> ExistingNames;
-				for(const FNiagaraParameterHandle& Handle : AvailableHandles)
+				for(const FNiagaraVariableBase& AvailableParameter : AvailableParameters)
 				{
-					ExistingNames.Add(Handle.GetName());
+					FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameter.GetName());
+					ExistingNames.Add(AvailableHandle.GetName());
 				}
 
 				// let's get a unique name as the previous parameter already existed
 				HandleToRead = FNiagaraParameterHandle(AvailableNamespace, FNiagaraUtilities::GetUniqueName(InputName, ExistingNames));
+				ParameterToRead = FNiagaraVariableBase(FunctionInput->GetInputType(), HandleToRead.GetParameterHandleString());
 			}
 			
 			FFormatNamedArguments Args;
@@ -1383,7 +1392,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			const FText Tooltip = FText::Format(LOCTEXT("ReadToolTipFormat", "Read this input from a new parameter in the {AvailableNamespace} namespace."), Args);
 
 			TSharedPtr<FNiagaraMenuAction_Generic> MakeAction(new FNiagaraMenuAction_Generic(
-				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterHandleSelected, HandleToRead),         
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterSelected, ParameterToRead),         
 		        DisplayName, ENiagaraMenuSections::General, {CategoryName.ToString()}, Tooltip, FText()));
 
 			MakeAction->SourceData = NiagaraSourceData;
