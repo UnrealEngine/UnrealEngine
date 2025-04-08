@@ -1619,22 +1619,22 @@ struct FMeshDrawCommandCullingPayload
 		struct
 		{
 			uint32 LodIndex : 4;
-			uint32 MinScreenSize : 12;
-			uint32 MaxScreenSize : 12;
+			uint32 MinScreenSize : 13;
+			uint32 MaxScreenSize : 13;
 		};
 	};
 
-	// Pack screen sizes into fixed point 3.9
+	// Pack screen sizes into fixed point 3.10
 	static uint32 PackScreenSize(float ScreenSize)
 	{
-		constexpr float MaxExpressibleValue = (float)(0xFFFU) / (float)(1 << 9);
+		constexpr float MaxExpressibleValue = (float)(0x1FFFU) / (float)(1 << 10);
 		ScreenSize = FMath::Clamp(ScreenSize, 0.f, MaxExpressibleValue);
-		return (uint32)(ScreenSize * (1 << 9)) & 0xFFF;
+		return (uint32)(ScreenSize * (1 << 10)) & 0x1FFF;
 	}
 
 	static float UnpackScreenSize(uint32 PackedScreenSize)
 	{
-		return (float)(PackedScreenSize & 0xFFFU) / (float)(1 << 9);
+		return (float)(PackedScreenSize & 0x1FFFU) / (float)(1 << 10);
 	}
 };
 

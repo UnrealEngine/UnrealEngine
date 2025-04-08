@@ -85,7 +85,7 @@ static uint32 PackDrawCommandDesc(bool bMaterialUsesWorldPositionOffset, bool bM
 	}
 	if (EnumHasAnyFlags(CullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MaxScreenSizeCull))
 	{
-		PackedData |= CullingPayload.MaxScreenSize << 18;
+		PackedData |= CullingPayload.MaxScreenSize << 19;
 	}
 	return PackedData;
 }
