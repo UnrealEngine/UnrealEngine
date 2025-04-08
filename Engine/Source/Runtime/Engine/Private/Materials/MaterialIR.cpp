@@ -390,12 +390,12 @@ bool FConstant::IsBool() const
 
 bool FConstant::IsInteger() const
 {
-	return Type == FPrimitiveType::GetInt1();
+	return Type == FPrimitiveType::GetInt();
 }
 
 bool FConstant::IsFloat() const
 {
-	return Type == FPrimitiveType::GetFloat1();
+	return Type == FPrimitiveType::GetFloat();
 }
 
 const TCHAR* LexToString(EExternalInput Input)
@@ -441,8 +441,8 @@ const FType* GetExternalInputType(EExternalInput Id)
 	
 	switch (Id)
 	{
-		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat1();
-		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FPrimitiveType::GetFloat1();
+		case EExternalInput::ViewMaterialTextureMipBias: return FPrimitiveType::GetFloat();
+		case EExternalInput::ViewMaterialTextureDerivativeMultiply: return FPrimitiveType::GetFloat();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -584,30 +584,10 @@ bool IsTernaryOperator(EOperator Op)
 
 const TCHAR* LexToString(EOperator Op)
 {
+	// Note: sorted alphabetically
 	switch (Op)
 	{
-		// Note: sorted alphabetically
-		case BO_Add: return TEXT("Add");
-		case BO_And: return TEXT("And");
-		case BO_Cross: return TEXT("Cross");
-		case BO_Divide: return TEXT("Divide");
-		case BO_Dot: return TEXT("Dot");
-		case BO_Equals: return TEXT("Equals");
-		case BO_Fmod: return TEXT("Fmod");
-		case BO_GreaterThan: return TEXT("GreaterThan");
-		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
-		case BO_LessThan: return TEXT("LessThan");
-		case BO_LessThanOrEquals: return TEXT("LessThanOrEquals");
-		case BO_Max: return TEXT("Max");
-		case BO_Min: return TEXT("Min");
-		case BO_Multiply: return TEXT("Multiply");
-		case BO_NotEquals: return TEXT("NotEquals");
-		case BO_Or: return TEXT("Or");
-		case BO_Subtract: return TEXT("Subtract");
-		case TO_Clamp: return TEXT("Clamp");
-		case TO_Lerp: return TEXT("Lerp");
-		case TO_Select: return TEXT("Select");
-		case TO_Smoothstep: return TEXT("Smoothstep");
+		/* Unary operators */
 		case UO_Abs: return TEXT("Abs");
 		case UO_ACos: return TEXT("ACos");
 		case UO_ASin: return TEXT("ASin");
@@ -631,6 +611,31 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Tan: return TEXT("Tan");
 		case UO_Truncate: return TEXT("Truncate");
 
+		/* Binary operators */
+		case BO_Add: return TEXT("Add");
+		case BO_And: return TEXT("And");
+		case BO_Cross: return TEXT("Cross");
+		case BO_Divide: return TEXT("Divide");
+		case BO_Dot: return TEXT("Dot");
+		case BO_Equals: return TEXT("Equals");
+		case BO_Fmod: return TEXT("Fmod");
+		case BO_GreaterThan: return TEXT("GreaterThan");
+		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
+		case BO_LessThan: return TEXT("LessThan");
+		case BO_LessThanOrEquals: return TEXT("LessThanOrEquals");
+		case BO_Max: return TEXT("Max");
+		case BO_Min: return TEXT("Min");
+		case BO_Multiply: return TEXT("Multiply");
+		case BO_NotEquals: return TEXT("NotEquals");
+		case BO_Or: return TEXT("Or");
+		case BO_Subtract: return TEXT("Subtract");
+
+		/* Ternary operators */
+		case TO_Clamp: return TEXT("Clamp");
+		case TO_Lerp: return TEXT("Lerp");
+		case TO_Select: return TEXT("Select");
+		case TO_Smoothstep: return TEXT("Smoothstep");
+		
 		case O_Invalid: return TEXT("Invalid");
 		case OperatorCount: UE_MIR_UNREACHABLE();
 	}

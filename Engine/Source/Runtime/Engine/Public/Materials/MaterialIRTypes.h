@@ -66,6 +66,9 @@ struct FType
 
 	/// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
 	const FPrimitiveType* AsPrimitive() const;
+	
+	/// Returns this type upcast this type to PrimitiveType if it is one, otherwise nullptr.
+	const FPrimitiveType* AsArithmetic() const;
 
 	/// Returns this type upcast this type to PrimitiveType if it's a scalar, otherwise nullptr.
 	const FPrimitiveType* AsScalar() const;
@@ -120,24 +123,56 @@ struct FPrimitiveType : FType
 	/// Number of columns (rows > 1 and columns == 1, this is a vector).
 	int NumColumns;
 
-	static const FPrimitiveType* GetBool1();
-	static const FPrimitiveType* GetInt1();
-	static const FPrimitiveType* GetFloat1();
+	// Returns the boolean scalar type.
+	static const FPrimitiveType* GetBool();
+	
+	// Returns the integer scalar type.
+	static const FPrimitiveType* GetInt();
+	
+	// Returns the floating point scalar type.
+	static const FPrimitiveType* GetFloat();
+	
+	// Returns the floating point 2D vector type.
 	static const FPrimitiveType* GetFloat2();
+	
+	// Returns the floating point 3D vector type.
 	static const FPrimitiveType* GetFloat3();
+	
+	// Returns the floating point 4D vector type.
 	static const FPrimitiveType* GetFloat4();
 
+	// Returns the scalar type with given kind.
 	static const FPrimitiveType* GetScalar(EScalarKind InScalarKind);
+
+	// Returns the column vector type with given kind and number of rows.
 	static const FPrimitiveType* GetVector(EScalarKind InScalarKind, int NumRows);
-	static const FPrimitiveType* GetMatrix(EScalarKind InScalarKind, int NumColumns, int NumRows);
+	
+	// Returns the primitive type with given kind and number of columns and rows.
 	static const FPrimitiveType* Get(EScalarKind InScalarKind, int NumRows, int NumColumns);
 
+	// Returns the number of components in this primitive type.
 	int  GetNumComponents() const { return NumRows * NumColumns; }
+
+	// Whether this primitive type is scalar.
 	bool IsScalar() const { return GetNumComponents() == 1; }
+	
+	// Whether this primitive type is a column vector.
 	bool IsVector() const { return NumRows > 1 && NumColumns == 1; }
+	
+	// Whether this primitive type is a matrix.
 	bool IsMatrix() const { return NumRows > 1 && NumColumns > 1; }
+	
+	// Whether this primitive type is arithmetic (it supports arithemtic operations like addition).
+	bool IsArithmetic() const { return ScalarKindIsArithmetic(ScalarKind); }
+
+	// Returns this primitive type with a different scalar kind.
+	const FPrimitiveType* WithScalarKind(EScalarKind InScalarKind) const;
+	
+	// Returns the scalar type with this type scalar kind
 	const FPrimitiveType* ToScalar() const;
-	const FPrimitiveType* ToScalarKind(EScalarKind InScalarKind) const;
+	
+	// Returns the vector type with this type scalar kind
+	const FPrimitiveType* ToVector(int NumRows) const;
 };
 
 struct FObjectType : FType

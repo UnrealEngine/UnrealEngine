@@ -44,9 +44,6 @@ struct FMaterialIRValueAnalyzer
 		
 	//
 	FMaterialInsights* Insights{}; // Optional
-
-	//
-	FMaterialIRStateTracker* StateTracker{};
 };
 
 #endif // #if WITH_EDITOR

@@ -24,7 +24,6 @@ struct FMaterialInputDescription;
 struct FMaterialInsights;
 struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
-struct FMaterialIRStateTracker;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
 

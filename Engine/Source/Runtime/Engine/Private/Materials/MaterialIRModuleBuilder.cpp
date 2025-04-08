@@ -103,11 +103,11 @@ struct FMaterialIRModuleBuilderImpl
 		FMaterialInputDescription Input;
 		Builder->Material->GetExpressionInputDescription(Property, Input);
 
-		MIR::FSetMaterialOutput* Output = Emitter->EmitSetMaterialOutput(Property, nullptr);
+		MIR::FSetMaterialOutput* Output = Emitter->SetMaterialOutput(Property, nullptr);
 
 		if (Input.bUseConstant)
 		{
-			Output->Arg = Emitter->EmitConstantFromShaderValue(Input.ConstantValue);
+			Output->Arg = Emitter->ConstantFromShaderValue(Input.ConstantValue);
 		}
 		else if (!Input.Input->IsConnected())
 		{
@@ -228,7 +228,7 @@ struct FMaterialIRModuleBuilderImpl
 			if (Value)
 			{
 				const MIR::FType* Type = MIR::FType::FromMaterialValueType(FunctionInput.ExpressionInput->GetInputValueType(0));
-				CallInputValues[i] = Emitter->EmitConstruct(Type, Value);
+				CallInputValues[i] = Emitter->Cast(Value, Type);
 			}
 		}
 
@@ -287,7 +287,7 @@ struct FMaterialIRModuleBuilderImpl
 			const MIR::FType* OutputType = MIR::FType::FromMaterialValueType(FunctionOutput.ExpressionOutput->GetOutputValueType(0));
 
 			// Cast the value to the expected output type. This may fail (value will be poison). 
-			Value = Emitter->EmitConstruct(OutputType, Value);
+			Value = Emitter->Cast(Value, OutputType);
 
 			// And flow it to the relative function *call* output in the parent context.
 			ParentContext.SetOutputValue(Call->GetOutput(i), Value);
@@ -319,7 +319,7 @@ struct FMaterialIRModuleBuilderImpl
 					MIR::Internal::BindValueToExpressionInput(this, Input.Input, *ValuePtr);
 
 					const MIR::FType* OutputArgType = MIR::FType::FromShaderType(Input.Type);
-					Output->Arg = Emitter->EmitConstruct(OutputArgType, *ValuePtr);
+					Output->Arg = Emitter->Cast(*ValuePtr, OutputArgType);
 				}
 
 				// Push this connection insight

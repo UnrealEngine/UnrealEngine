@@ -90,7 +90,7 @@ const FType* FType::FromMaterialParameterType(EMaterialParameterType Type)
 {
 	switch (Type)
 	{
-		case EMaterialParameterType::Scalar: return FPrimitiveType::GetFloat1();
+		case EMaterialParameterType::Scalar: return FPrimitiveType::GetFloat();
 		case EMaterialParameterType::Vector: return FPrimitiveType::GetFloat4();
 		case EMaterialParameterType::DoubleVector: UE_MIR_TODO();
 		case EMaterialParameterType::Texture: return FObjectType::GetTexture2D();
@@ -98,7 +98,7 @@ const FType* FType::FromMaterialParameterType(EMaterialParameterType Type)
 		case EMaterialParameterType::Font: UE_MIR_TODO();
 		case EMaterialParameterType::RuntimeVirtualTexture: UE_MIR_TODO();
 		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();
-		case EMaterialParameterType::StaticSwitch: return FPrimitiveType::GetBool1();
+		case EMaterialParameterType::StaticSwitch: return FPrimitiveType::GetBool();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -195,7 +195,7 @@ bool FType::IsInteger() const
 
 bool FType::IsBoolScalar() const
 {
-	return this == FPrimitiveType::GetBool1();
+	return this == FPrimitiveType::GetBool();
 }
 
 bool FType::IsObjectOfKind(EObjectKind ObjectKind) const
@@ -219,6 +219,13 @@ bool FType::IsTexture() const
 const FPrimitiveType* FType::AsPrimitive() const
 {
 	return Kind == TypeKind_Primitive ? static_cast<const FPrimitiveType*>(this) : nullptr; 
+}
+
+const FPrimitiveType* FType::AsArithmetic() const
+{
+	return Kind == TypeKind_Primitive && static_cast<const FPrimitiveType*>(this)->IsArithmetic()
+		? static_cast<const FPrimitiveType*>(this)
+		: nullptr; 
 }
 
 const FObjectType* FType::AsObject() const
@@ -265,17 +272,17 @@ const TCHAR* ScalarKindToString(EScalarKind Kind)
 	}
 }
 
-const FPrimitiveType* FPrimitiveType::GetBool1()
+const FPrimitiveType* FPrimitiveType::GetBool()
 {
 	return GetScalar(ScalarKind_Bool);
 }
 
-const FPrimitiveType* FPrimitiveType::GetInt1()
+const FPrimitiveType* FPrimitiveType::GetInt()
 {
 	return GetScalar(ScalarKind_Int);
 }
 
-const FPrimitiveType* FPrimitiveType::GetFloat1()
+const FPrimitiveType* FPrimitiveType::GetFloat()
 {
 	return GetScalar(ScalarKind_Float);
 }
@@ -300,17 +307,10 @@ const FPrimitiveType* FPrimitiveType::GetScalar(EScalarKind InScalarKind)
 	return Get(InScalarKind, 1, 1);
 }
 
-const FPrimitiveType* FPrimitiveType::GetVector(EScalarKind InScalarKind, int NumComponents)
+const FPrimitiveType* FPrimitiveType::GetVector(EScalarKind InScalarKind, int NumRows)
 {
-	check(NumComponents >= 1 && NumComponents <= 4);
-	return Get(InScalarKind, NumComponents, 1);
-}
-
-const FPrimitiveType* FPrimitiveType::GetMatrix(EScalarKind InScalarKind, int NumRows, int NumColumns)
-{
-	check(NumColumns > 1 && NumColumns <= 4);
-	check(NumRows > 1 && NumRows <= 4);
-	return Get(InScalarKind, NumRows, NumColumns);
+	check(NumRows >= 1 && NumRows <= 4);
+	return Get(InScalarKind, NumRows, 1);
 }
 
 const FPrimitiveType* FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows, int NumColumns)
@@ -380,9 +380,14 @@ const FPrimitiveType* FPrimitiveType::ToScalar() const
 	return FPrimitiveType::GetScalar(ScalarKind);
 }
 
-const FPrimitiveType* FPrimitiveType::ToScalarKind(EScalarKind InScalarKind) const
+const FPrimitiveType* FPrimitiveType::WithScalarKind(EScalarKind InScalarKind) const
 {
 	return FPrimitiveType::Get(InScalarKind, NumRows, NumColumns);
+}
+
+const FPrimitiveType* FPrimitiveType::ToVector(int InNumRows) const
+{
+	return FPrimitiveType::GetVector(ScalarKind, InNumRows);
 }
 
 const FType* FObjectType::GetTexture2D()

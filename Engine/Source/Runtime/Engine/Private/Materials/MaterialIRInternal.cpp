@@ -62,19 +62,19 @@ MIR::FValue* CreateMaterialAttributeDefaultValue(FEmitter& Emitter, const UMater
 
 	switch (Type)
 	{
-		case MCT_ShadingModel: return Emitter.EmitConstantIntScalar(Material->GetShadingModels().GetFirstShadingModel());
+		case MCT_ShadingModel: return Emitter.ConstantInt(Material->GetShadingModels().GetFirstShadingModel());
 
-		case MCT_Float1: return Emitter.EmitConstantFloatScalar(  DefaultValue.X );
-		case MCT_Float2: return Emitter.EmitConstantFloat2({ DefaultValue.X, DefaultValue.Y });
-		case MCT_Float3: return Emitter.EmitConstantFloat3({ DefaultValue.X, DefaultValue.Y, DefaultValue.Z });
+		case MCT_Float1: return Emitter.ConstantFloat(  DefaultValue.X );
+		case MCT_Float2: return Emitter.ConstantFloat2({ DefaultValue.X, DefaultValue.Y });
+		case MCT_Float3: return Emitter.ConstantFloat3({ DefaultValue.X, DefaultValue.Y, DefaultValue.Z });
 		case MCT_Float:
-		case MCT_Float4: return Emitter.EmitConstantFloat4(DefaultValue);
+		case MCT_Float4: return Emitter.ConstantFloat4(DefaultValue);
 
-		case MCT_UInt1: return Emitter.EmitConstantIntScalar(  (int32)DefaultValue.X );
-		case MCT_UInt2: return Emitter.EmitConstantInt2({ (int32)DefaultValue.X, (int32)DefaultValue.Y });
-		case MCT_UInt3: return Emitter.EmitConstantInt3({ (int32)DefaultValue.X, (int32)DefaultValue.Y, (int32)DefaultValue.Z });
+		case MCT_UInt1: return Emitter.ConstantInt((TInteger)DefaultValue.X);
+		case MCT_UInt2: return Emitter.ConstantInt2({ (TInteger)DefaultValue.X, (TInteger)DefaultValue.Y });
+		case MCT_UInt3: return Emitter.ConstantInt3({ (TInteger)DefaultValue.X, (TInteger)DefaultValue.Y, (TInteger)DefaultValue.Z });
 		case MCT_UInt:
-		case MCT_UInt4: return Emitter.EmitConstantInt4({ (int32)DefaultValue.X, (int32)DefaultValue.Y, (int32)DefaultValue.Z, (int32)DefaultValue.W });
+		case MCT_UInt4: return Emitter.ConstantInt4({ (TInteger)DefaultValue.X, (TInteger)DefaultValue.Y, (TInteger)DefaultValue.Z, (TInteger)DefaultValue.W });
 
 		default: UE_MIR_UNREACHABLE();
 	}

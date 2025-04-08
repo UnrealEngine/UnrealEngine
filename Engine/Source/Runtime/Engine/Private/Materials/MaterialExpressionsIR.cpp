@@ -243,43 +243,45 @@
 
 #include "Materials/MaterialIREmitter.h"
 
+using FValueRef = MIR::FValueRef;
+
 /* Constants */
 
-void UMaterialExpression::Build(MIR::FEmitter& Emitter)
+void UMaterialExpression::Build(MIR::FEmitter& Em)
 {
-	Emitter.Error(TEXT("Unsupported material expression."));
+	Em.Error(TEXT("Unsupported material expression."));
 } 
 
-void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* OutputValue = Emitter.TryInput(&Preview);
+	FValueRef OutputValue = Em.TryInput(&Preview);
 	if (OutputValue)
 	{
-		Emitter.Output(0, OutputValue);
+		Em.Output(0, OutputValue);
 		return;
 	}
 
 	switch (InputType)
 	{
 		case FunctionInput_Scalar:
-			OutputValue = Emitter.EmitConstantFloatScalar(PreviewValue.X);
+			OutputValue = Em.ConstantFloat(PreviewValue.X);
 			break;
 
 		case FunctionInput_Vector2:
-			OutputValue = Emitter.EmitConstantFloat2({ PreviewValue.X, PreviewValue.Y });
+			OutputValue = Em.ConstantFloat2({ PreviewValue.X, PreviewValue.Y });
 			break;
 
 		case FunctionInput_Vector3:
-			OutputValue = Emitter.EmitConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
+			OutputValue = Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
 			break;
 
 		case FunctionInput_Vector4:
-			OutputValue = Emitter.EmitConstantFloat4(PreviewValue);
+			OutputValue = Em.ConstantFloat4(PreviewValue);
 			break;
 
 		case FunctionInput_Bool:
 		case FunctionInput_StaticBool:
-			OutputValue = Emitter.EmitConstantBoolScalar(PreviewValue.X != 0.0f);
+			OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
 
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
@@ -288,168 +290,139 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Emitter)
 		case FunctionInput_MaterialAttributes:
 		case FunctionInput_TextureExternal:
 		case FunctionInput_Substrate:
-			Emitter.Error(TEXT("Function input of object type requires preview input to be provided."));
+			Em.Error(TEXT("Function input of object type requires preview input to be provided."));
 			return;
 
 		default:
 			UE_MIR_UNREACHABLE();
 	}
 
-	Emitter.Output(0, OutputValue);
+	Em.Output(0, OutputValue);
 }
 
-void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionFunctionOutput::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, Emitter.Input(&A));
+	Em.Output(0, Em.Input(&A));
 }
 
-void UMaterialExpressionConstant::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionConstant::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.EmitConstantFloatScalar(R);
-	Emitter.Output(GetOutput(0), Value);
+	FValueRef Value = Em.ConstantFloat(R);
+	Em.Output(0, Value);
 }
 
-void UMaterialExpressionConstant2Vector::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionConstant2Vector::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.EmitConstantFloat2({ R, G });
-	Emitter.Output(GetOutput(0), Value);
+	FValueRef Value = Em.ConstantFloat2({ R, G });
+	Em.Output(0, Value);
 	for (int i = 0; i < 2; ++i)
 	{
-		Emitter.Output(GetOutput(i + 1), Emitter.EmitSubscript(Value, i));
+		Em.Output(i + 1, Em.Subscript(Value, i));
 	}
 }
 
-void UMaterialExpressionConstant3Vector::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionConstant3Vector::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.EmitConstantFloat3({ Constant.R, Constant.G, Constant.B });
-	Emitter.Output(GetOutput(0), Value);
+	FValueRef Value = Em.ConstantFloat3({ Constant.R, Constant.G, Constant.B });
+	Em.Output(0, Value);
 	for (int i = 0; i < 3; ++i)
 	{
-		Emitter.Output(GetOutput(i + 1), Emitter.EmitSubscript(Value, i));
+		Em.Output(i + 1, Em.Subscript(Value, i));
 	}
 }
 
-void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.EmitConstantFloat4(Constant);
-	Emitter.Output(GetOutput(0), Value);
+	FValueRef Value = Em.ConstantFloat4(Constant);
+	Em.Output(0, Value);
 	for (int i = 0; i < 4; ++i)
 	{
-		Emitter.Output(GetOutput(i + 1), Emitter.EmitSubscript(Value, i));
+		Em.Output(i + 1, Em.Subscript(Value, i));
 	}
 }
 
-void UMaterialExpressionStaticBool::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticBool::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, Emitter.EmitConstantBoolScalar(Value));
+	Em.Output(0, Em.ConstantBool(Value));
 }
 
-static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParameter* ParameterExpr, MIR::FEmitter& Emitter)
+static FValueRef BuildMaterialExpressionParameter(MIR::FEmitter& Em, UMaterialExpressionParameter* ParameterExpr)
 {
 	FMaterialParameterMetadata Metadata;
 	if (!ParameterExpr->GetParameterValue(Metadata))
 	{
-		Emitter.Error(TEXT("Could not get parameter value."));
-		return MIR::FPoison::Get();
+		Em.Error(TEXT("Could not get parameter value."));
+		return Em.Poison();
 	}
 
-	return Emitter.EmitParameter(ParameterExpr->GetParameterName(), Metadata);
+	return Em.Parameter(ParameterExpr->GetParameterName(), Metadata);
 }
 
-void UMaterialExpressionParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionParameter::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, BuildMaterialExpressionParameter(this, Emitter));
+	Em.Output(0, BuildMaterialExpressionParameter(Em, this));
 }
 
-void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionVectorParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
-	Emitter.Output(0, Value);
-	Emitter.Output(1, Emitter.EmitSubscript(Value, 0));
-	Emitter.Output(2, Emitter.EmitSubscript(Value, 1));
-	Emitter.Output(3, Emitter.EmitSubscript(Value, 2));
-	Emitter.Output(4, Emitter.EmitSubscript(Value, 3));
+	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
+	Em.Output(0, Value);
+	Em.Output(1, Em.Subscript(Value, 0));
+	Em.Output(2, Em.Subscript(Value, 1));
+	Em.Output(3, Em.Subscript(Value, 2));
+	Em.Output(4, Em.Subscript(Value, 3));
 }
 
-void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* InputValue = Emitter.Input(&Input);
-	InputValue = Emitter.EmitConstruct(MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, 4), InputValue);
-	MIR::FValue* ParameterValue = BuildMaterialExpressionParameter(this, Emitter);
-	MIR::FValue* DotResult = Emitter.EmitOperator(MIR::BO_Dot, InputValue, ParameterValue);
+	FValueRef DotResult = Em.Dot(
+		Em.CastToFloat(Em.Input(&Input), 4),
+		BuildMaterialExpressionParameter(Em, this));
 
-	Emitter.Output(0, DotResult);
-	Emitter.Output(1, Emitter.EmitSubscript(DotResult, 0));
-	Emitter.Output(2, Emitter.EmitSubscript(DotResult, 1));
-	Emitter.Output(3, Emitter.EmitSubscript(DotResult, 2));
-	Emitter.Output(4, Emitter.EmitSubscript(DotResult, 3));
+	Em.Output(0, DotResult);
+	Em.Output(1, Em.Subscript(DotResult, 1));
+	Em.Output(2, Em.Subscript(DotResult, 2));
+	Em.Output(3, Em.Subscript(DotResult, 3));
+	Em.Output(4, Em.Subscript(DotResult, 4));
 }
 
-void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
-	
-	// Check value is a static bool scalar.
-	Emitter.ToConstantBoolScalar(Value);
-
-	Emitter.Output(0, Value);
+	FValueRef Value = BuildMaterialExpressionParameter(Em, this);
+	Em.ToConstantBool(Value); // Check that it is a constant boolean
+	Em.Output(0, Value);
 }
 
-void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	Emitter.DefaultInputToBoolScalar(&Value, (bool)DefaultValue);
-	bool bCondition = Emitter.InputConstantBoolScalar(&Value);
+	bool bCondition = Em.ConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
+	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
 
-	UE_MIR_CHECKPOINT();
-
-	Emitter.Output(0, Emitter.Input(bCondition ? &A : &B));
+	Em.Output(0, Em.Input(bCondition ? &A : &B));
 }
 
-void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
+	bool bCondition = Em.ToConstantBool(BuildMaterialExpressionParameter(Em, this));
+	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
 
-	// Expect it to be a constant bool scalar, get its value.
-	bool bCondition = Emitter.ToConstantBoolScalar(Value);
-
-	UE_MIR_CHECKPOINT();
-
-	// Select active input
-	FExpressionInput* ActiveInput = bCondition ? &A : &B;
-
-	// And bypass its value to our output
-	Emitter.Output(0, Emitter.Input(ActiveInput));
+	Em.Output(0, Em.Input(bCondition ? &A : &B));
 }
 
-void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* AValue = Emitter.InputPrimitive(&A);
-	MIR::FValue* BValue = Emitter.TryInput(&B) ? Emitter.InputPrimitive(&B) : nullptr;
+	FValueRef AVal = Em.CheckIsScalarOrVector(Em.Input(&A));
+	FValueRef BVal = Em.CheckIsScalarOrVector(Em.TryInput(&B));
 
-	UE_MIR_CHECKPOINT();
+	UE_MIR_CHECKPOINT(Em);
 
-	const MIR::FPrimitiveType* AType = AValue->Type->AsPrimitive();
-	if (AType->IsMatrix())
-	{
-		Emitter.Error(TEXT("Input A does not have scalar or vector type."));
-		return;
-	}
-
-	const MIR::FPrimitiveType* BType = nullptr;
-	if (BValue)
-	{
-		BType = BValue->Type->AsPrimitive();
-		if (BType->IsMatrix()) 
-		{
-			Emitter.Error(TEXT("Input B does not have scalar or vector type."));
-			return;
-		}
-	}
+	const MIR::FPrimitiveType* AType = AVal->Type->AsPrimitive();
+	const MIR::FPrimitiveType* BType = BVal ? BVal->Type->AsPrimitive() : nullptr;
 
 	int Dimensions = AType->NumRows + (BType ? BType->NumRows : 0);
 	if (Dimensions > 4)
 	{
-		Emitter.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
+		Em.Errorf(TEXT("The resulting vector would have %d component (it can have at most 4)."), Dimensions);
 		return;
 	}
 
@@ -459,198 +432,119 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 	const MIR::FPrimitiveType* ResultType = MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, Dimensions);
 
 	// Set up each output vector component 
-	MIR::FValue* Components[4] = { nullptr, nullptr, nullptr, nullptr };
+	FValueRef Components[4] = { nullptr, nullptr, nullptr, nullptr };
 	int ComponentIndex = 0;
 	for (int i = 0; i < AType->NumRows; ++i, ++ComponentIndex)
 	{
-		Components[ComponentIndex] = Emitter.EmitSubscript(AValue, i);
+		Components[ComponentIndex] = Em.Subscript(AVal, i);
 	}
 
 	if (BType)
 	{
 		for (int i = 0; i < BType->NumRows; ++i, ++ComponentIndex)
 		{
-			Components[ComponentIndex] = Emitter.EmitSubscript(BValue, i);
+			Components[ComponentIndex] = Em.Subscript(BVal, i);
 		}
 	}
 
 	// Create the vector value and output it.
-	MIR::FValue* Output{};
+	FValueRef Output{};
 	if (Dimensions == 2)
 	{
-		Output = Emitter.EmitVector2(Components[0], Components[1]);
+		Output = Em.Vector2(Components[0], Components[1]);
 	}
 	else if (Dimensions == 3)
 	{
-		Output = Emitter.EmitVector3(Components[0], Components[1], Components[2]);
+		Output = Em.Vector3(Components[0], Components[1], Components[2]);
 	}
 	else
 	{
-		Output = Emitter.EmitVector4(Components[0], Components[1], Components[2], Components[3]);
+		Output = Em.Vector4(Components[0], Components[1], Components[2], Components[3]);
 	}
 
-	Emitter.Output(0, Output);
+	Em.Output(0, Output);
 }
 
 /* Unary Operators */
-static void BuildUnaryArithmeticOperatorFromValue(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	MIR::FValue* Value)
-{
-	// Emit the unary operator.
-	Value = Emitter.EmitOperator(Op, Value);
 
-	// And flow it out of the expression's only output.
-	Emitter.Output(0, Value);
+void UMaterialExpressionAbs::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Abs(Em.Input(&Input)));
 }
 
-static void BuildUnaryArithmeticOperatorFromInputWithDefault(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* Input,
-	float Const)
+void UMaterialExpressionCeil::Build(MIR::FEmitter& Em)
 {
-	// Default input to its relative constants if disconnected, then get it after checking it has primitive type.
-	MIR::FValue* Value = Emitter.DefaultInputToFloatScalar(Input, Const).Input(Input);
-	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
+	Em.Output(0, Em.Ceil(Em.Input(&Input)));
 }
 
-// Special case function which doesn't try to emit a default value and will error if you don't have an Input
-static void BuildUnaryArithmeticOperatorFromInput(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* Input)
+void UMaterialExpressionFloor::Build(MIR::FEmitter& Em)
 {
-	// Get input after checking it has primitive type.
-	MIR::FValue* Value = Emitter.Input(Input);
-	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
+	Em.Output(0, Em.Floor(Em.Input(&Input)));
 }
 
-static void BuildPeriodicTrigonometricOperatorFromInput(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* Input,
-	float Period)
+void UMaterialExpressionFrac::Build(MIR::FEmitter& Em)
 {
-	// Get input after checking it has primitive type.
-	MIR::FValue* Value = Emitter.Input(Input);
-
-	if (Period > 0.0f)
-	{
-		Value = Emitter.EmitOperator(MIR::BO_Multiply, Value, Emitter.EmitConstantFloatScalar(2.0f * (float)UE_PI / Period));
-	}
-
-	BuildUnaryArithmeticOperatorFromValue(Emitter, Op, Value);
+	Em.Output(0, Em.Frac(Em.Input(&Input)));
 }
 
-
-// TODO: Add the missing expressions
-
-void UMaterialExpressionAbs::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionLength::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Abs, &Input);
+	Em.Output(0, Em.Length(Em.Input(&Input)));
 }
 
-void UMaterialExpressionCeil::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionRound::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Ceil, &Input);
+	Em.Output(0, Em.Round(Em.Input(&Input)));
 }
 
-void UMaterialExpressionFloor::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionExponential::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Floor, &Input);
+	Em.Output(0, Em.Exponential(Em.Input(&Input)));
 }
 
-void UMaterialExpressionFrac::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionExponential2::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Frac, &Input);
+	Em.Output(0, Em.Exponential2(Em.Input(&Input)));
 }
 
-void UMaterialExpressionLength::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.Input(&Input);
-	BuildUnaryArithmeticOperatorFromValue(Emitter, MIR::UO_Length, Value);
+	Em.Output(0, Em.Logarithm(Em.Input(&Input)));
 }
 
-void UMaterialExpressionRound::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm2::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Round, &Input);
+	Em.Output(0, Em.Logarithm2(Em.Input(&X)));
 }
 
-void UMaterialExpressionExponential::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionLogarithm10::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Exponential, &Input);
+	Em.Output(0, Em.Logarithm10(Em.Input(&X)));
 }
 
-void UMaterialExpressionExponential2::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTruncate::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Exponential2, &Input);
+	Em.Output(0, Em.Truncate(Em.Input(&Input)));
 }
 
-void UMaterialExpressionLogarithm::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionArccosine::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm, &Input);
+	Em.Output(0, Em.ACos(Em.Input(&Input)));
 }
 
-void UMaterialExpressionLogarithm2::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionArcsine::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm2, &X);
+	Em.Output(0, Em.ASin(Em.Input(&Input)));
 }
 
-void UMaterialExpressionLogarithm10::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionArctangent::Build(MIR::FEmitter& Em)
 {
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Logarithm10, &X);
-}
-
-void UMaterialExpressionTruncate::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Truncate, &Input);
-}
-
-void UMaterialExpressionArccosine::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ACos, &Input);
-}
-
-void UMaterialExpressionArcsine::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ASin, &Input);
-}
-
-void UMaterialExpressionArctangent::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_ATan, &Input);
-}
-
-void UMaterialExpressionCosine::Build(MIR::FEmitter& Emitter)
-{
-	BuildPeriodicTrigonometricOperatorFromInput(Emitter, MIR::UO_Cos, &Input, Period);
-}
-
-void UMaterialExpressionSine::Build(MIR::FEmitter& Emitter)
-{
-	BuildPeriodicTrigonometricOperatorFromInput(Emitter, MIR::UO_Sin, &Input, Period);
-}
-
-void UMaterialExpressionSaturate::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Saturate, &Input);
-}
-
-void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Emitter)
-{
-	BuildUnaryArithmeticOperatorFromInput(Emitter, MIR::UO_Sqrt, &Input);
-}
-
-void UMaterialExpressionTangent::Build(MIR::FEmitter& Emitter)
-{
-	BuildPeriodicTrigonometricOperatorFromInput(Emitter, MIR::UO_Tan, &Input, Period);
+	Em.Output(0, Em.ATan(Em.Input(&Input)));
 }
 
 void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Emitter)
 {
-	MIR::FValue* Value = Emitter.Input(&Input);
+	FValueRef Value = Emitter.Input(&Input);
 
 	MIR::FSwizzleMask Mask;
 	if (R)
@@ -670,291 +564,233 @@ void UMaterialExpressionComponentMask::Build(MIR::FEmitter& Emitter)
 		Mask.Components[Mask.NumComponents++] = MIR::EVectorComponent::W;
 	}
 
-	Emitter.Output(0, Emitter.EmitSwizzle(Value, Mask));
+	Emitter.Output(0, Emitter.Swizzle(Value, Mask));
 }
 
-static MIR::FValue* EmitInlineHLSL(const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, MIR::FEmitter& Emitter, int32 InExternalCodeIdentifierIndex, TConstArrayView<MIR::FValue*> InArguments)
+
+static FValueRef GetTrigonometricInputWithPeriod(MIR::FEmitter& Em, const FExpressionInput* Input, float Period)
 {
-	checkf(
-		InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(),
-		TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExternalCodeExpression.ExternalCodeIdentifiers.Num()
-	);
+	// Get input after checking it has primitive type.
+	FValueRef Value = Em.CheckIsArithmetic(Em.Input(Input));
+	if (Period > 0.0f)
+	{
+		Value = Em.Multiply(Value, Em.ConstantFloat(2.0f * (float)UE_PI / Period));
+	}
+	return Value;
+}
+
+void UMaterialExpressionCosine::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Cos(GetTrigonometricInputWithPeriod(Em, &Input, Period)));
+}
+
+void UMaterialExpressionSine::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Sin(GetTrigonometricInputWithPeriod(Em, &Input, Period)));
+}
+
+void UMaterialExpressionTangent::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Tan(GetTrigonometricInputWithPeriod(Em, &Input, Period)));
+}
+
+void UMaterialExpressionSaturate::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Saturate(Em.Input(&Input)));
+}
+
+void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Sqrt(Em.Input(&Input)));
+}
+
+static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, int32 InExternalCodeIdentifierIndex, TConstArrayView<FValueRef> InArguments)
+{
+	checkf(InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(),
+		TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExternalCodeExpression.ExternalCodeIdentifiers.Num());
 
 	const FName& ExternalCodeIdentifier = InExternalCodeExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
 	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
 	if (!ExternalCodeDeclaration)
 	{
-		Emitter.Errorf(TEXT("Missing external code declaration for '%s' [Index=%d]"), *ExternalCodeIdentifier.ToString(), InExternalCodeIdentifierIndex);
-		return nullptr;
+		Em.Errorf(TEXT("Missing external code declaration for '%s' [Index=%d]"), *ExternalCodeIdentifier.ToString(), InExternalCodeIdentifierIndex);
+		return {};
 	}
 
-	return Emitter.EmitInlineHLSL(ExternalCodeDeclaration, InArguments);
+	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments);
 }
 
-static void BuildInlineHLSLOutput(const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, MIR::FEmitter& Emitter, TConstArrayView<MIR::FValue*> InArguments)
+static void BuildInlineHLSLOutput(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, TConstArrayView<FValueRef> InArguments)
 {
 	for (int32 OutputIndex = 0; OutputIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
 	{
-		Emitter.Output(OutputIndex, EmitInlineHLSL(InExternalCodeExpression, Emitter, OutputIndex, InArguments));
+		Em.Output(OutputIndex, EmitInlineHLSL(Em, InExternalCodeExpression, OutputIndex, InArguments));
 	}
 }
 
-void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Em)
 {
-	BuildInlineHLSLOutput(*this, Emitter, {});
+	BuildInlineHLSLOutput(Em, *this, {});
 }
 
 /* Binary Operators */
 
-static void BuildBinaryOperatorFromValue(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	MIR::FValue* LhsValue,
-	MIR::FValue* RhsValue)
+void UMaterialExpressionDesaturation::Build(MIR::FEmitter& Em)
 {
-	// Finally emit the binary operator.
-	MIR::FValue* Value = Emitter.EmitOperator(Op, LhsValue, RhsValue);
-
-	// And flow it out of the expression's only output.
-	Emitter.Output(0, Value);
-}
-
-static void BuildBinaryOperatorFromInputWithDefault(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* LhsInput,
-	float LhsConst,
-	FExpressionInput* RhsInput,
-	float RhsConst)
-{
-	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
-	MIR::FValue* LhsValue = Emitter.DefaultInputToFloatScalar(LhsInput, LhsConst).InputPrimitive(LhsInput);
-	MIR::FValue* RhsValue = Emitter.DefaultInputToFloatScalar(RhsInput, RhsConst).InputPrimitive(RhsInput);
-
-	UE_MIR_CHECKPOINT();
-
-	BuildBinaryOperatorFromValue(Emitter, Op, LhsValue, RhsValue);
-}
-
-static void BuildBinaryOperatorFromInput(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* LhsInput,
-	FExpressionInput* RhsInput)
-{
-	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
-	MIR::FValue* LhsValue = Emitter.Input(LhsInput);
-	MIR::FValue* RhsValue = Emitter.Input(RhsInput);
-
-	UE_MIR_CHECKPOINT();
-
-	BuildBinaryOperatorFromValue(Emitter, Op, LhsValue, RhsValue);
-}
-
-void UMaterialExpressionAdd::Build(MIR::FEmitter& Emitter)
-{ 
-	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Add, &A, ConstA, &B, ConstB);
-}
-
-void UMaterialExpressionDesaturation::Build(MIR::FEmitter& Emitter)
-{
-	MIR::FValue* ColorValue = Emitter.Input(&Input);
-	UE_MIR_CHECKPOINT();
-
-	ColorValue = Emitter.EmitConstruct(MIR::FPrimitiveType::GetVector(MIR::ScalarKind_Float, 3), ColorValue);
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* GreyOrLerpValue = Emitter.EmitOperator(MIR::BO_Dot, ColorValue, Emitter.EmitConstantFloat3(FVector3f(LuminanceFactors)));
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* FractionValue = Emitter.TryInput(&Fraction);
+	FValueRef ColorValue = Em.CastToFloat(Em.Input(&Input), 3);
+	FValueRef GreyOrLerpValue = Em.Dot(ColorValue, Em.ConstantFloat3(FVector3f(LuminanceFactors))); // todo: check
+	FValueRef FractionValue = Em.TryInput(&Fraction);
 	if (FractionValue)
 	{
-		// Cast the Grey and Fraction value to the color type value so the lerp op works below.
-		GreyOrLerpValue = Emitter.EmitConstruct(ColorValue->Type, GreyOrLerpValue);
-		FractionValue = Emitter.EmitConstruct(ColorValue->Type, FractionValue);
-
-		UE_MIR_CHECKPOINT();
-
-		GreyOrLerpValue = Emitter.EmitOperator(MIR::TO_Lerp, ColorValue, GreyOrLerpValue, FractionValue);
+		GreyOrLerpValue = Em.Lerp(ColorValue, GreyOrLerpValue, FractionValue);
 	}
-
-	UE_MIR_CHECKPOINT();
-
-	Emitter.Output(0, GreyOrLerpValue);
+	Em.Output(0, GreyOrLerpValue);
 }
 
-void UMaterialExpressionDistance::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionDistance::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* LhsValue = Emitter.Input(&A);
-	MIR::FValue* RhsValue = Emitter.Input(&B);
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* DeltaValue = Emitter.EmitOperator(MIR::BO_Subtract, LhsValue, RhsValue);
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* ResultValue = Emitter.EmitOperator(MIR::UO_Length, DeltaValue);
-	UE_MIR_CHECKPOINT();
-
-	Emitter.Output(0, ResultValue);
+	Em.Output(0, Em.Length(Em.Subtract(Em.Input(&A), Em.Input(&B))));
 }
 
-void UMaterialExpressionFmod::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionFmod::Build(MIR::FEmitter& Em)
 { 
-	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Fmod, &A, &B);
+	Em.Output(0, Em.Fmod(Em.Input(&A), Em.Input(&B)));
 }
 
-void UMaterialExpressionSubtract::Build(MIR::FEmitter& Emitter)
-{ 
-	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Subtract, &A, ConstA, &B, ConstB);
-}
-
-void UMaterialExpressionMultiply::Build(MIR::FEmitter& Emitter)
-{ 
-	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Multiply, &A, ConstA, &B, ConstB);
-}
-
-void UMaterialExpressionDivide::Build(MIR::FEmitter& Emitter)
-{ 
-	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
-}
-
-void UMaterialExpressionMin::Build(MIR::FEmitter& Emitter)
-{ 
-	BuildBinaryOperatorFromInputWithDefault(Emitter, MIR::BO_Min, &A, ConstA, &B, ConstB);
-}
-
-void UMaterialExpressionDotProduct::Build(MIR::FEmitter& Emitter)
+static void BuildBinaryOperatorWithDefaults(MIR::FEmitter& Em, MIR::EOperator Op, const FExpressionInput* A, float ConstA, const FExpressionInput* B, float ConstB)
 {
-	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Dot, &A, &B);
+	FValueRef AVal = Em.InputDefaultFloat(A, ConstA);
+	FValueRef BVal = Em.InputDefaultFloat(B, ConstB);
+	Em.Output(0, Em.Operator(Op, AVal, BVal));
 }
 
-void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Emitter)
-{
-	BuildBinaryOperatorFromInput(Emitter, MIR::BO_Cross, &A, &B);
+void UMaterialExpressionAdd::Build(MIR::FEmitter& Em)
+{ 
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Add, &A, ConstA, &B, ConstB);
 }
 
-void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionSubtract::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* LightValue = Emitter
-		.DefaultInputToFloat3(&LightValueInput, { 1.0f, 1.0f, 1.0f })
-		.InputFloatVector(&LightValueInput, 3);
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Subtract, &A, ConstA, &B, ConstB);
+}
 
-	MIR::FValue* AlphaValue = Emitter
-		.DefaultInputToFloatScalar(&AlphaInput, 1.0f)
-		.InputFloatScalar(&AlphaInput);
+void UMaterialExpressionMultiply::Build(MIR::FEmitter& Em)
+{
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Multiply, &A, ConstA, &B, ConstB);
+}
 
-	UE_MIR_CHECKPOINT();
+void UMaterialExpressionDivide::Build(MIR::FEmitter& Em)
+{
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Divide, &A, ConstA, &B, ConstB);
+}
 
+void UMaterialExpressionMin::Build(MIR::FEmitter& Em)
+{ 
+	BuildBinaryOperatorWithDefaults(Em, MIR::BO_Min, &A, ConstA, &B, ConstB);
+}
+
+void UMaterialExpressionDotProduct::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Dot(Em.Input(&A), Em.Input(&B)));
+}
+
+void UMaterialExpressionCrossProduct::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Cross(Em.Input(&A), Em.Input(&B)));
+}
+
+void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Em)
+{
 	check(ExternalCodeIdentifiers.Num() == 1);
-	MIR::FValue* MultiplierValue = EmitInlineHLSL(*this, Emitter, 0, { AlphaValue });
-
-	Emitter.Output(0, Emitter.EmitOperator(MIR::BO_Multiply, LightValue, MultiplierValue));
+	FValueRef LightValue = Em.CastToFloat(Em.InputDefaultFloat(&LightValueInput, 1.0f), 3);
+	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&AlphaInput, 1.0f), 1);
+	FValueRef MultiplierValue = EmitInlineHLSL(Em, *this, 0, { AlphaValue });
+	Em.Output(0, Em.Multiply(LightValue, MultiplierValue));
 }
 
-void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionOneMinus::Build(MIR::FEmitter& Em)
 {
 	// Default input to zero if not connected, then get it as a primitive.
-	MIR::FValue* Value = Emitter.DefaultInputToFloatScalar(&Input, 0.0f).InputPrimitive(&Input);
-	
-	UE_MIR_CHECKPOINT();
+	FValueRef Value = Em.InputDefaultFloat(&Input, 0.0f);
 
 	// Make a "One" value of the same type and dimension as input's.
-	MIR::FValue* OneValue = Emitter.EmitConstruct(Value->Type, Emitter.EmitConstantFloatScalar(1.0f));
+	FValueRef One = Em.ConstantOne(Value->Type->AsPrimitive()->ScalarKind);
 
-	UE_MIR_CHECKPOINT();
-
-	// Finally emit the binary operator.
-	MIR::FValue* Output = Emitter.EmitOperator(MIR::BO_Subtract, OneValue, Value);
-
-	// And flow it out of the expression's only output.
-	Emitter.Output(0, Output);
+	// And flow the subtraction out of the expression's only output.
+	Em.Output(0, Em.Subtract(One, Value));
 }
 
-void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Em)
 {
-	// If Condition isn't connected, default its value to false
-	Emitter.DefaultInputToBoolScalar(&Condition, false);
-
 	// Get the condition value checking it is a bool scalar
-	MIR::FValue* ConditionValue = Emitter.InputBoolScalar(&Condition);
+	FValueRef ConditionValue = Em.CastToBool(Em.InputDefaultBool(&Condition, false), 1);
 
-	UE_MIR_CHECKPOINT();
+	UE_MIR_CHECKPOINT(Em); // Make sure the condition value is valid
 	
 	// If condition boolean is constant, select which input is active and simply
 	// bypass its value to our output.
 	if (MIR::FConstant* Constant = ConditionValue->As<MIR::FConstant>())
 	{
 		FExpressionInput* ActiveInput = Constant->Boolean ? &True : &False;
-		Emitter.Output(0, Emitter.Input(ActiveInput));
+		Em.Output(0, Em.Input(ActiveInput));
 		return;
 	}
 
 	// The condition isn't static; Get the true and false values.
 	// If any is disconnected, the emitter will report an error.
-	MIR::FValue* ThenValue = Emitter.Input(&True);
-	MIR::FValue* ElseValue = Emitter.Input(&False);
+	FValueRef ThenValue = Em.Input(&True);
+	FValueRef ElseValue = Em.Input(&False);
 	
-	UE_MIR_CHECKPOINT();
+	const MIR::FType* CommonType = Em.GetCommonType(ThenValue->Type, ElseValue->Type);
 
-	// Convert the false type to the true's
-	ElseValue = Emitter.EmitConstruct(ThenValue->Type, ElseValue);
+	UE_MIR_CHECKPOINT(Em); // Make sure the common type is valid
+
+	// Cast the "then" and "else" values to the common type.
+	ThenValue = Em.Cast(ThenValue, CommonType);
+	ElseValue = Em.Cast(ElseValue, CommonType);
 
 	// Emit the branch instruction
-	MIR::FValue* OutputValue = Emitter.EmitBranch(ConditionValue, ThenValue, ElseValue);
+	FValueRef OutputValue = Em.Branch(ConditionValue, ThenValue, ElseValue);
 
-	Emitter.Output(0, OutputValue);
+	Em.Output(0, OutputValue);
 }
 
-static MIR::FValue* EmitAlmostEquals(MIR::FEmitter& Emitter, MIR::FValue* A, MIR::FValue* B, float Threshold)
+static FValueRef EmitAlmostEquals(MIR::FEmitter& Em, FValueRef A, FValueRef B, float Threshold)
 {
-	return Emitter.EmitOperator(
-		MIR::BO_LessThanOrEquals, 
-		Emitter.EmitOperator(MIR::UO_Abs, Emitter.EmitOperator(MIR::BO_Subtract, A, B)),
-		Emitter.EmitConstantFloatScalar(Threshold));
+	// abs(A - B) <= Threshold
+	return Em.LessThanOrEquals(Em.Abs(Em.Subtract(A, B)), Em.ConstantFloat(Threshold));
 }
 
-void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 {
-	// Create default values flowing into disconnected inputs
-	Emitter.DefaultInputToFloatScalarZero(&A);
-	Emitter.DefaultInputToFloatScalar(&B, ConstB);
-	Emitter.DefaultInputToFloatScalarZero(&AGreaterThanB);
-	Emitter.DefaultInputToFloatScalarZero(&AEqualsB);
-	Emitter.DefaultInputToFloatScalarZero(&ALessThanB);
-
 	// Get input values and check their types are what we expect.
-	MIR::FValue* AValue = Emitter.InputScalar(&A);
-	MIR::FValue* BValue = Emitter.InputScalar(&B);
-	MIR::FValue* AGreaterThanBValue = Emitter.InputPrimitive(&AGreaterThanB);
-	MIR::FValue* AEqualsBValue = Emitter.InputPrimitive(&AEqualsB);
-	MIR::FValue* ALessThanBValue = Emitter.InputPrimitive(&ALessThanB);
+	FValueRef AValue = Em.CheckIsScalar(Em.InputDefaultFloat(&A, 0.f));
+	FValueRef BValue = Em.CheckIsScalar(Em.InputDefaultFloat(&B, ConstB));
+	FValueRef AGreaterThanBValue = Em.InputDefaultFloat(&AGreaterThanB, 0.f);
+	FValueRef AEqualsBValue = Em.InputDefaultFloat(&AEqualsB, 0.f);
+	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
 	// Emit the comparison expressions.
-	MIR::FValue* ALessThanBConditionValue = Emitter.EmitOperator(MIR::BO_LessThan, AValue, BValue);
-	MIR::FValue* AEqualsBConditionValue = EmitAlmostEquals(Emitter, AValue, BValue, EqualsThreshold);
+	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
+	FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
 
 	// And finally emit the full conditional expression.
-	MIR::FValue* OutputValue = Emitter.EmitBranch(AEqualsBConditionValue, AEqualsBValue, AGreaterThanBValue);
-	OutputValue = Emitter.EmitBranch(ALessThanBConditionValue, ALessThanBValue, OutputValue);
+	FValueRef OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, AGreaterThanBValue);
+	OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, OutputValue);
 
-	Emitter.Output(0, OutputValue);
+	Em.Output(0, OutputValue);
 }
 
-void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionSphericalParticleOpacity::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* DensityValue = Emitter
-		.DefaultInputToFloatScalar(&Density, ConstantDensity)
-		.Input(&Density);
-		
-	UE_MIR_CHECKPOINT();
-
-	BuildInlineHLSLOutput(*this, Emitter, { DensityValue });
+	FValueRef DensityValue = Em.InputDefaultFloat(&Density, ConstantDensity);
+	UE_MIR_CHECKPOINT(Em); // Early out in case of errors
+	BuildInlineHLSLOutput(Em, *this, { DensityValue });
 }
 
-void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureObject::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, Emitter.EmitTextureObject(Texture, SamplerType));
+	Em.Output(0, Em.TextureObject(Texture, SamplerType));
 }
 
 static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
@@ -969,73 +805,71 @@ static MIR::ETextureReadMode TextureGatherModeToMIR(::ETextureGatherMode Mode)
 	}
 }
 
-static void BuildTextureSampleExpression(MIR::FValue* Texture, UMaterialExpressionTextureSample* Expr, MIR::FEmitter& Emitter)
+static void BuildTextureSampleExpression(MIR::FEmitter& Em, UMaterialExpressionTextureSample* Expr, FValueRef Texture)
 {
-	MIR::FValue* TexCoords = Emitter.TryInput(&Expr->Coordinates);
+	FValueRef TexCoords = Em.TryInput(&Expr->Coordinates);
 	if (!TexCoords)
 	{
-		TexCoords = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
+		TexCoords = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
 	}
 
-	MIR::FValue* TextureRead{};
+	FValueRef TextureRead{};
 	if (Expr->GatherMode != TGM_None)
 	{
 		if (Expr->MipValueMode != TMVM_None)
 		{
-			Emitter.Errorf(TEXT("Texture gather does not support mipmap overrides (it implicitly accesses a specific mip)."));
+			Em.Errorf(TEXT("Texture gather does not support mipmap overrides (it implicitly accesses a specific mip)."));
 			return;
 		}
 
-		TextureRead = Emitter.EmitTextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), Expr->SamplerSource, Expr->SamplerType);
+		TextureRead = Em.TextureGather(Texture, TexCoords, TextureGatherModeToMIR(Expr->GatherMode), Expr->SamplerSource, Expr->SamplerType);
 	} 
 	else
 	{
 		// Determine if automatic view mip bias should be used, by trying ot acquire a its input as a static boolean.
-		bool bAutomaticViewMipBias = Emitter
-			.DefaultInputToBoolScalar(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias)
-			.InputConstantBoolScalar(&Expr->AutomaticViewMipBiasValue);
+		bool bAutomaticViewMipBias = Em.ToConstantBool(Em.InputDefaultBool(&Expr->AutomaticViewMipBiasValue, Expr->AutomaticViewMipBias));
 	
-		UE_MIR_CHECKPOINT();
+		UE_MIR_CHECKPOINT(Em);
 
 		// Get the mip value level (either through the expression input or using the given constant if disconnected).
-		MIR::FValue* MipValue = (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
-			? Emitter.DefaultInputToFloatScalar(&Expr->MipValue, Expr->ConstMipValue).InputScalar(&Expr->MipValue)
-			: MIR::FPoison::Get();
+		FValueRef MipValue = (Expr->MipValueMode == TMVM_MipLevel || Expr->MipValueMode == TMVM_MipBias)
+			? Em.CheckIsScalar(Em.InputDefaultInt(&Expr->MipValue, Expr->ConstMipValue))
+			: Em.Poison();
 
 		switch (Expr->MipValueMode)
 		{
 			case TMVM_None:
-				TextureRead = Emitter.EmitTextureSample(Texture, TexCoords, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				TextureRead = Em.TextureSample(Texture, TexCoords, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
 				break;
 		
 			case TMVM_MipBias:
-				TextureRead = Emitter.EmitTextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				TextureRead = Em.TextureSampleBias(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
 				break;
 		
 			case TMVM_MipLevel:
-				TextureRead = Emitter.EmitTextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				TextureRead = Em.TextureSampleLevel(Texture, TexCoords, MipValue, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
 				break;
 
 			case TMVM_Derivative:
 			{
-				MIR::FValue* TexCoordsDdx = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDX));
-				MIR::FValue* TexCoordsDdy = Emitter.EmitConstruct(TexCoords->Type, Emitter.Input(&Expr->CoordinatesDY));
-				TextureRead = Emitter.EmitTextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
+				FValueRef TexCoordsDdx = Em.Cast(Em.Input(&Expr->CoordinatesDX), TexCoords->Type);
+				FValueRef TexCoordsDdy = Em.Cast(Em.Input(&Expr->CoordinatesDY), TexCoords->Type);
+				TextureRead = Em.TextureSampleGrad(Texture, TexCoords, TexCoordsDdx, TexCoordsDdy, bAutomaticViewMipBias, Expr->SamplerSource, Expr->SamplerType);
 				break;
 			}
 		}
 	}
 
-	Emitter.Output(0, Emitter.EmitSwizzle(TextureRead, MIR::FSwizzleMask::XYZ()));
-	Emitter.Output(1, Emitter.EmitSubscript(TextureRead, 0));
-	Emitter.Output(2, Emitter.EmitSubscript(TextureRead, 1)); 
-	Emitter.Output(3, Emitter.EmitSubscript(TextureRead, 2));
-	Emitter.Output(4, Emitter.EmitSubscript(TextureRead, 3));
-	Emitter.Output(5, TextureRead); 
+	Em.Output(0, Em.Swizzle(TextureRead, MIR::FSwizzleMask::XYZ()));
+	Em.Output(1, Em.Subscript(TextureRead, 0));
+	Em.Output(2, Em.Subscript(TextureRead, 1));
+	Em.Output(3, Em.Subscript(TextureRead, 2));
+	Em.Output(4, Em.Subscript(TextureRead, 3));
+	Em.Output(5, TextureRead); 
 }
 
 // Returns this value's textures if it has one (nullptr otherwise).
-static EMaterialSamplerType GetValueMaterialSamplerType(const MIR::FValue* Value)
+static EMaterialSamplerType GetValueMaterialSamplerType(FValueRef Value)
 {
 	if (auto TextureObject = MIR::As<MIR::FTextureObject>(Value))
 	{
@@ -1048,188 +882,164 @@ static EMaterialSamplerType GetValueMaterialSamplerType(const MIR::FValue* Value
 	return SAMPLERTYPE_MAX;
 }
 
-void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureSample::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* TextureValue = Emitter.TryInput(&TextureObject);
-	if (TextureValue)
-	{
-		TextureValue = Emitter.InputTexture(&TextureObject);
-	}
-	else
+	FValueRef TextureValue = Em.TryInput(&TextureObject);
+	if (!TextureValue)
 	{
 		if (!Texture)
 		{
-			Emitter.Error(TEXT("No texture specified for this expression."));
+			Em.Error(TEXT("No texture specified for this expression."));
 			return;
 		}
 
-		TextureValue = Emitter.EmitTextureObject(Texture.Get(), SamplerType);
+		TextureValue = Em.TextureObject(Texture.Get(), SamplerType);
 	}
 
-	UE_MIR_CHECKPOINT();
+	UE_MIR_CHECKPOINT(Em);
 
 	if (TextureValue && GetValueMaterialSamplerType(TextureValue) != SAMPLERTYPE_Color)
 	{
-		Emitter.Error(TEXT("Input texture sampler type must be color."));
+		Em.Error(TEXT("Input texture sampler type must be color."));
 		return;
 	}
 
-	BuildTextureSampleExpression(TextureValue, this, Emitter);
+	BuildTextureSampleExpression(Em, this, TextureValue);
 }
 
-static MIR::FValue* BuildTextureObjectParameter(MIR::FEmitter& Emitter, UMaterialExpressionTextureSampleParameter* Expr)
+static FValueRef BuildTextureObjectParameter(MIR::FEmitter& Em, UMaterialExpressionTextureSampleParameter* Expr)
 {
 	FMaterialParameterMetadata Param;
 	if (!Expr->GetParameterValue(Param))
 	{
-		Emitter.Error(TEXT("Failed to get parameter value"));
+		Em.Error(TEXT("Failed to get parameter value"));
 		return nullptr;
 	}
 
-	MIR::FValue* ParameterValue = Emitter.EmitParameter(Expr->GetParameterName(), Param, Expr->SamplerType);
+	FValueRef ParameterValue = Em.Parameter(Expr->GetParameterName(), Param, Expr->SamplerType);
 	if (!ParameterValue->Type->IsTexture())
 	{
-		Emitter.Error(TEXT("Parameter is not a texture"));
+		Em.Error(TEXT("Parameter is not a texture"));
 		return nullptr;
 	}
 
 	return ParameterValue;
 }
 
-void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureSampleParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
-	UE_MIR_CHECKPOINT();
-	BuildTextureSampleExpression(ParameterValue, this, Emitter);
+	FValueRef ParameterValue = BuildTextureObjectParameter(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+	BuildTextureSampleExpression(Em, this, ParameterValue);
 }
 
-void UMaterialExpressionTextureSampleParameterCube::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureSampleParameterCube::Build(MIR::FEmitter& Em)
 {
-	if (!Coordinates.GetTracedInput().Expression)
-	{
-		Emitter.Error(TEXT("Cube sample needs UV input"));
-		return;
-	}
-
-	UMaterialExpressionTextureSampleParameter::Build(Emitter);
+	Em.Input(&Coordinates); // Cubemap sampling requires coordinates input specified
+	UE_MIR_CHECKPOINT(Em);
+	UMaterialExpressionTextureSampleParameter::Build(Em);
 }
 
-void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureObjectParameter::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* ParameterValue = BuildTextureObjectParameter(Emitter, this);
-	UE_MIR_CHECKPOINT();
-	Emitter.Output(0, ParameterValue);
+	Em.Output(0, BuildTextureObjectParameter(Em, this));
 }
 
-void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTextureCoordinate::Build(MIR::FEmitter& Em)
 {
 	if (UnMirrorU || UnMirrorV)
 	{
-		Emitter.Error(TEXT("Unmirroring unsupported"));
+		Em.Error(TEXT("Unmirroring unsupported"));
 		return;
 	}
 
-	MIR::FValue* OutputValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
+	FValueRef OutputValue = Em.ExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
 	
 	// Multiply the UV input by the UV tiling constants
-	OutputValue = Emitter.EmitOperator(MIR::BO_Multiply, OutputValue, Emitter.EmitConstantFloat2({ UTiling, VTiling }));
+	OutputValue = Em.Multiply(OutputValue, Em.ConstantFloat2({ UTiling, VTiling }));
 	
-	Emitter.Output(GetOutput(0), OutputValue);
+	Em.Output(GetOutput(0), OutputValue);
 }
 
-void UMaterialExpressionTime::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 {
 	const MIR::FType* ScalarFloatType = MIR::FPrimitiveType::GetScalar(MIR::ScalarKind_Float);
 
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	const TCHAR* TimeFieldName = bIgnorePause ? TEXT("View.<PREV>RealTime") : TEXT("View.<PREV>GameTime");
-
 	if (!bOverride_Period)
 	{
-		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, TimeFieldName, {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		Em.Output(0, Em.InlineHLSL(ScalarFloatType, TimeFieldName, {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 	}
 	else if (Period == 0.0f)
 	{
-		Emitter.Output(0, Emitter.EmitConstantFloatScalar(0.0f));
+		Em.Output(0, Em.ConstantFloat(0.0f));
 	}
 	else
 	{
 		// Note: Don't use IR intrinsic for Fmod() here to avoid conversion to fp16 on mobile.
 		// We want full 32 bit float precision until the fmod when using a period.
-		MIR::FValue* PeriodValue = Emitter.EmitConstantFloatScalar(Period);
-		Emitter.Output(0, Emitter.EmitInlineHLSL(ScalarFloatType, FString::Printf(TEXT("fmod(%s,$0)"), TimeFieldName), { PeriodValue }, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		FValueRef PeriodValue = Em.ConstantFloat(Period);
+		Em.Output(0, Em.InlineHLSL(ScalarFloatType, FString::Printf(TEXT("fmod(%s,$0)"), TimeFieldName), { PeriodValue }, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 	}
 }
 
-void UMaterialExpressionReroute::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionReroute::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Value = Emitter.Input(&Input);
-	Emitter.Output(0, Value);
+	FValueRef Value = Em.Input(&Input);
+	Em.Output(0, Value);
 }
 
-void BuildTernaryArithmeticOperator(
-	MIR::FEmitter& Emitter,
-	MIR::EOperator Op,
-	FExpressionInput* A,
-	float ConstA,
-	FExpressionInput* B,
-	float ConstB,
-	FExpressionInput* C,
-	float ConstC)
+void UMaterialExpressionClamp::Build(MIR::FEmitter& Em)
 {
-	Emitter.DefaultInputToFloatScalar(A, ConstA);
-	Emitter.DefaultInputToFloatScalar(B, ConstB);
-	Emitter.DefaultInputToFloatScalar(C, ConstC);
+	FValueRef InputValue = Em.Input(&Input);
+	FValueRef MinValue = Em.InputDefaultFloat(&Min, MinDefault);
+	FValueRef MaxValue = Em.InputDefaultFloat(&Max, MaxDefault);
 
-	MIR::FValue* ValueA = Emitter.InputPrimitive(A);
-	MIR::FValue* ValueB = Emitter.Input(B);
-	MIR::FValue* ValueC = Emitter.Input(C);
-
-	Emitter.Output(0, Emitter.EmitOperator(Op, ValueA, ValueB, ValueC));
-}
-
-void UMaterialExpressionClamp::Build(MIR::FEmitter& Emitter)
-{
-	MIR::FValue* InputValue = Emitter.Input(&Input);
-	MIR::FValue* MinValue = Emitter.DefaultInputToFloatScalar(&Min, MinDefault).Input(&Min);
-	MIR::FValue* MaxValue = Emitter.DefaultInputToFloatScalar(&Max, MaxDefault).Input(&Max);
-
-	MIR::FValue* OutputValue = nullptr;
+	FValueRef OutputValue = nullptr;
 	if (ClampMode == CMODE_Clamp)
 	{
-		OutputValue = Emitter.EmitOperator(MIR::TO_Clamp, InputValue, MinValue, MaxValue);
+		OutputValue = Em.Clamp(InputValue, MinValue, MaxValue);
 	}
 	else if (ClampMode == CMODE_ClampMin)
 	{
-		OutputValue = Emitter.EmitOperator(MIR::BO_Max, InputValue, MinValue);
+		OutputValue = Em.Max(InputValue, MinValue);
 	}
 	else if (ClampMode == CMODE_ClampMax)
 	{
-		OutputValue = Emitter.EmitOperator(MIR::BO_Min, InputValue, MaxValue);
+		OutputValue = Em.Min(InputValue, MaxValue);
 	}
 
-	Emitter.Output(0, OutputValue);
+	Em.Output(0, OutputValue);
 }
 
-void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Emitter)
+void BuildTernaryArithmeticOperator(MIR::FEmitter& Em, MIR::EOperator Op, FExpressionInput* A, float ConstA, FExpressionInput* B, float ConstB, FExpressionInput* C, float ConstC)
 {
-	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Lerp, &A, ConstA, &B, ConstB, &Alpha, ConstAlpha);
+	FValueRef ValueA = Em.InputDefaultFloat(A, ConstA);
+	FValueRef ValueB = Em.InputDefaultFloat(B, ConstB);
+	FValueRef ValueC = Em.InputDefaultFloat(C, ConstC);
+	Em.Output(0, Em.Operator(Op, ValueA, ValueB, ValueC));
 }
 
-void UMaterialExpressionSmoothStep::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionLinearInterpolate::Build(MIR::FEmitter& Em)
 {
-	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Smoothstep, &Min, ConstMin, &Max, ConstMax, &Value, ConstValue);
+	BuildTernaryArithmeticOperator(Em, MIR::TO_Lerp, &A, ConstA, &B, ConstB, &Alpha, ConstAlpha);
 }
 
-void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionSmoothStep::Build(MIR::FEmitter& Em)
 {
-	TArray<MIR::FValue*, TInlineAllocator<8>> InputValues;
+	BuildTernaryArithmeticOperator(Em, MIR::TO_Smoothstep, &Min, ConstMin, &Max, ConstMax, &Value, ConstValue);
+}
+
+void UMaterialExpressionConvert::Build(MIR::FEmitter& Em)
+{
+	TArray<FValueRef, TInlineAllocator<8>> InputValues;
 	InputValues.Init(nullptr, ConvertInputs.Num());
 
 	for (int32 OutputIndex = 0; OutputIndex < ConvertOutputs.Num(); ++OutputIndex)
 	{
 		const FMaterialExpressionConvertOutput& ConvertOutput = ConvertOutputs[OutputIndex];
-		MIR::FValue* OutComponents[4] = { nullptr, nullptr, nullptr, nullptr };
+		FValueRef OutComponents[4] = { nullptr, nullptr, nullptr, nullptr };
 
 		for (const FMaterialExpressionConvertMapping& Mapping : ConvertMappings)
 		{
@@ -1242,14 +1052,14 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 			const int32 OutputComponentIndex = Mapping.OutputComponentIndex;
 			if (!IsValidComponentIndex(OutputComponentIndex, ConvertOutput.Type))
 			{
-				Emitter.Errorf(TEXT("Convert mapping's output component `%d` is invalid."), OutputComponentIndex);
+				Em.Errorf(TEXT("Convert mapping's output component `%d` is invalid."), OutputComponentIndex);
 				continue;
 			}
 
 			const int32 InputIndex = Mapping.InputIndex;
 			if (!ConvertInputs.IsValidIndex(InputIndex))
 			{
-				Emitter.Errorf(TEXT("Convert mapping's input `%d` is invalid."), InputIndex);
+				Em.Errorf(TEXT("Convert mapping's input `%d` is invalid."), InputIndex);
 				continue;
 			}
 
@@ -1257,7 +1067,7 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 			const int32 InputComponentIndex = Mapping.InputComponentIndex;
 			if (!IsValidComponentIndex(InputComponentIndex, ConvertInput.Type))
 			{
-				Emitter.Errorf(TEXT("Convert mapping's input component `%d` is invalid."), InputComponentIndex);
+				Em.Errorf(TEXT("Convert mapping's input component `%d` is invalid."), InputComponentIndex);
 				continue;
 			}
 
@@ -1267,13 +1077,13 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 			if (!InputValues[InputIndex])
 			{
 				// Read the input's value (or read float zero if disconnected).
-				InputValues[InputIndex] = Emitter.DefaultInputToFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue).Input(&ConvertInput.ExpressionInput);
+				InputValues[InputIndex] = Em.InputDefaultFloat4(&ConvertInput.ExpressionInput, ConvertInput.DefaultValue);
 
 				// Expect type to be primitive.
 				const MIR::FPrimitiveType* InputPrimitiveType = InputValues[InputIndex]->Type->AsPrimitive();
 				if (!InputPrimitiveType)
 				{
-					Emitter.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, InputValues[InputIndex]->Type->GetSpelling().GetData());
+					Em.Errorf(TEXT("Input `%d` of type `%s` is not primitive."), InputComponentIndex, InputValues[InputIndex]->Type->GetSpelling().GetData());
 					continue;
 				}
 
@@ -1281,11 +1091,11 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 				const MIR::FType* InputType = MIR::FPrimitiveType::GetVector(InputPrimitiveType->ScalarKind, MaterialExpressionConvertType::GetComponentCount(ConvertInput.Type));
 
 				// Cast the input value to the target type.
-				InputValues[InputIndex] = Emitter.EmitConstruct(InputType, InputValues[InputIndex]);
+				InputValues[InputIndex] = Em.Cast(InputValues[InputIndex], InputType);
 			}
 
 			// Subscript the input value to the specified component index.
-			OutComponents[OutputComponentIndex] = Emitter.EmitSubscript(InputValues[InputIndex], InputComponentIndex);
+			OutComponents[OutputComponentIndex] = Em.Subscript(InputValues[InputIndex], InputComponentIndex);
 		}
 
 		const int32 OutputNumComponents = MaterialExpressionConvertType::GetComponentCount(ConvertOutput.Type);
@@ -1296,35 +1106,34 @@ void UMaterialExpressionConvert::Build(MIR::FEmitter& Emitter)
 			// If we don't have a compile result here, default it to a that component's default value
 			if (!OutComponents[OutputComponentIndex])
 			{
-				OutComponents[OutputComponentIndex] = Emitter.EmitConstantFloatScalar(ConvertOutput.DefaultValue.Component(OutputComponentIndex));
+				OutComponents[OutputComponentIndex] = Em.ConstantFloat(ConvertOutput.DefaultValue.Component(OutputComponentIndex));
 			}
 		}
 
 		// Finally create the output dimensional value by combining the output components.
-		MIR::FValue* OutValue = nullptr;
+		FValueRef OutValue;
 		switch (OutputNumComponents)
 		{
 			case 1: OutValue = OutComponents[0]; break;
-			case 2: OutValue = Emitter.EmitVector2(OutComponents[0], OutComponents[1]); break;
-			case 3: OutValue = Emitter.EmitVector3(OutComponents[0], OutComponents[1], OutComponents[2]); break;
-			case 4: OutValue = Emitter.EmitVector4(OutComponents[0], OutComponents[1], OutComponents[2], OutComponents[3]); break;
+			case 2: OutValue = Em.Vector2(OutComponents[0], OutComponents[1]); break;
+			case 3: OutValue = Em.Vector3(OutComponents[0], OutComponents[1], OutComponents[2]); break;
+			case 4: OutValue = Em.Vector4(OutComponents[0], OutComponents[1], OutComponents[2], OutComponents[3]); break;
 			
 			default:
-				OutValue = MIR::FPoison::Get();
-				Emitter.Errorf(TEXT("Convert node has an invalid component count of %d"), OutputNumComponents);
+				OutValue = Em.Poison();
+				Em.Errorf(TEXT("Convert node has an invalid component count of %d"), OutputNumComponents);
 				break;
 		}
 
-		Emitter.Output(OutputIndex, OutValue);
+		Em.Output(OutputIndex, OutValue);
 	}
 }
 
-static MIR::FValue* BuildViewProperty(MIR::FEmitter& Emitter, EMaterialExposedViewProperty InProperty, bool bInvProperty = false)
+static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty InProperty, bool bInvProperty = false)
 {
 	check(InProperty < MEVP_MAX);
 
 	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(InProperty);
-
 	const bool bHasCustomInverseCode = PropertyMeta.InvPropertyCode != nullptr;
 
 	FString HLSLCode = bInvProperty && bHasCustomInverseCode ? PropertyMeta.InvPropertyCode : PropertyMeta.PropertyCode;
@@ -1333,50 +1142,48 @@ static MIR::FValue* BuildViewProperty(MIR::FEmitter& Emitter, EMaterialExposedVi
 	if (bInvProperty && !bHasCustomInverseCode)
 	{
 		// Fall back to compute the property's inverse from PropertyCode
-		return Emitter.EmitOperator(MIR::BO_Divide,
-			Emitter.EmitConstantFloatScalar(1.0f),
-			Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
+		return Em.Divide(Em.ConstantFloat(1.0f), Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL));
 	}
 	else
 	{
 		// @todo-laura.hermanns - old translator used CastToNonLWCIfDisabled(), but LWC not supported in MIR yet
-		return Emitter.EmitInlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
+		return Em.InlineHLSL(HLSLCodeType, MoveTemp(HLSLCode), {}, MIR::EValueFlags::SubstituteTagsInInlineHLSL);
 	}
 }
 
-void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionViewProperty::Build(MIR::FEmitter& Em)
 {
 	for (int32 OutputIndex = 0; OutputIndex < 2; ++OutputIndex)
 	{
 		const bool bInvProperty = OutputIndex == 1;
-		Emitter.Output(OutputIndex, BuildViewProperty(Emitter, Property, bInvProperty));
+		Em.Output(OutputIndex, BuildViewProperty(Em, Property, bInvProperty));
 	}
 }
 
-void UMaterialExpressionViewSize::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionViewSize::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, BuildViewProperty(Emitter, MEVP_ViewSize));
+	Em.Output(0, BuildViewProperty(Em, MEVP_ViewSize));
 }
 
-void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionCameraPositionWS::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, BuildViewProperty(Emitter, MEVP_WorldSpaceCameraPosition));
+	Em.Output(0, BuildViewProperty(Em, MEVP_WorldSpaceCameraPosition));
 }
 
-void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionPixelNormalWS::Build(MIR::FEmitter& Em)
 {
-	MIR::FValue* Output = Emitter.EmitInlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
-	Emitter.Output(0, Output);
+	FValueRef Output = Em.InlineHLSL(MIR::FPrimitiveType::GetFloat3(), "Parameters.WorldNormal", {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
+	Em.Output(0, Output);
 }
 
-void UMaterialExpressionDDX::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionDDX::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, Emitter.EmitPartialDerivative(Emitter.Input(&Value), MIR::EDerivativeAxis::X));
+	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::X));
 }
 
-void UMaterialExpressionDDY::Build(MIR::FEmitter& Emitter)
+void UMaterialExpressionDDY::Build(MIR::FEmitter& Em)
 {
-	Emitter.Output(0, Emitter.EmitPartialDerivative(Emitter.Input(&Value), MIR::EDerivativeAxis::Y));
+	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::Y));
 }
 
 #endif // WITH_EDITOR
