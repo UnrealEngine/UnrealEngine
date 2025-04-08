@@ -55,6 +55,7 @@ private:
 	FFastGeoTransformResult CanTransformComponent(UPrimitiveComponent* InComponent) const;
 	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
 	bool CanRemoveActor(AActor* InActor, TSet<UActorComponent*>& InIgnoredComponents) const;
+	bool CanAlwaysIgnoreActor(AActor* InActor) const;
 	void OnSelectionChanged(UObject* Object);
 	bool IsDebugMode() const;
 #endif
