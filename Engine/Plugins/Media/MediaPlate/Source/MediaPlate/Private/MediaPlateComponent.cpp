@@ -1035,7 +1035,7 @@ bool UMediaPlateComponent::RestartPlayer()
 {
 	if (MediaPlayer != nullptr)
 	{
-		if (IntendedPlaybackState == EPlaybackState::Playing)
+		if (bIsMediaPlatePlaying && IntendedPlaybackState == EPlaybackState::Playing)
 		{
 			MediaPlayer->Close();
 			Open();
