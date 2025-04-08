@@ -1364,7 +1364,6 @@ namespace uba
 
 		BuildEnvironmentVariables(reader);
 
-		m_loop = true;
 		m_loopThread.Start([this]() { ThreadCreateProcessLoop(); return 0; }, TC("UbaCreateProcessLoop"));
 	}
 
@@ -1734,6 +1733,8 @@ namespace uba
 
 	void SessionClient::ThreadCreateProcessLoop()
 	{
+		m_sendPing = true;
+
 		// Ask for dir and hash table straight away to minimize latency
 		m_client.AddWork([this](const WorkContext&)
 			{
@@ -2585,7 +2586,7 @@ namespace uba
 
 	void SessionClient::TraceSessionUpdate()
 	{
-		if (m_loop)
+		if (m_loop && m_sendPing)
 			SendPing(m_memAvail, m_memTotal);
 
 		// TODO: There should be some sort of log entry if we have a process that has done no progress for 30 minutes

@@ -163,6 +163,7 @@ namespace uba
 		Event m_waitToSendEvent;
 		Thread m_loopThread;
 		Atomic<bool> m_loop;
+		Atomic<bool> m_sendPing;
 		Atomic<bool> m_allowSpawn;
 
 		Function<void(const ProcessHandle&)> m_processFinished;
