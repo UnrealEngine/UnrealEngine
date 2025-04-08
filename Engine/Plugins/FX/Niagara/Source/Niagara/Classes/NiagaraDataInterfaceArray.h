@@ -131,6 +131,10 @@ public:
 	//~ INiagaraSimCacheCustomStorageInterface interface END
 	NIAGARA_API FString SimCacheVisualizerRead(const UNDIArraySimCacheData* CacheData, const FNDIArraySimCacheDataFrame& FrameData, int Element) const;
 
+#if WITH_EDITOR
+	NIAGARA_API void CreateAndSetVariant(UNiagaraComponent* NiagaraComponent, FName OverrideName, TFunction<void(UNiagaraDataInterfaceArray*)> SetDataDelegate);
+#endif
+
 	/** ReadWrite lock to ensure safe access to the underlying array. */
 	FTransactionallySafeRWLock ArrayRWGuard;
 

@@ -37,25 +37,16 @@ void SetNiagaraArray(UNiagaraComponent* NiagaraComponent, FName OverrideName, TC
 	{
 		auto* ArrayProxy = static_cast<typename TDataInterace::FProxyType*>(ArrayDI->GetProxy());
 		ArrayProxy->SetArrayData(InArray);
-#if WITH_EDITOR
-		// We only need to do this for editor instances of the component as we are storing instance data on them
-		// For runtime instances they already have a unique copy of the data interface that we are modifying
-		UWorld* World = NiagaraComponent->GetWorld();
-		if (World && !World->IsGameWorld())
-		{
-			TDataInterace* VariantDI = CastChecked<TDataInterace>(DuplicateObject(ArrayDI, NiagaraComponent));
-			ArrayDI->CopyTo(VariantDI);
-			VariantDI->SetVariantArrayData(InArray);
-			NiagaraComponent->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(TDataInterace::StaticClass()), OverrideName), FNiagaraVariant(VariantDI));
-
-			// We reinitialize the system as we need to flush out any queue'ed up GPU ticks as the DI could be GCed.
-			// This would normally occur naturally on the next system tick, but we may not tick the system before rendering
-			if (NiagaraComponent->IsActive())
+	#if WITH_EDITOR
+		ArrayDI->CreateAndSetVariant(
+			NiagaraComponent,
+			OverrideName,
+			[InArray](UNiagaraDataInterfaceArray* VariantDI)
 			{
-				NiagaraComponent->ReinitializeSystem();
+				CastChecked<TDataInterace>(VariantDI)->SetVariantArrayData(InArray);
 			}
-		}
-#endif
+		);
+	#endif
 	}
 }
 

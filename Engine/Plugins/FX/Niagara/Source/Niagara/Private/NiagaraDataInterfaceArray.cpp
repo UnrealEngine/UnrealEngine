@@ -2,8 +2,11 @@
 
 #include "NiagaraDataInterfaceArray.h"
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraComponent.h"
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraSystemInstance.h"
+
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceArray)
 
@@ -166,6 +169,32 @@ FString UNiagaraDataInterfaceArray::SimCacheVisualizerRead(const UNDIArraySimCac
 	const INDIArrayProxyBase* ArrayProxy = GetProxyAs<INDIArrayProxyBase>();
 	return ArrayProxy->SimCacheVisualizerRead(CacheData, FrameData, Element);
 }
+
+#if WITH_EDITOR
+
+void UNiagaraDataInterfaceArray::CreateAndSetVariant(UNiagaraComponent* NiagaraComponent, FName OverrideName, TFunction<void(UNiagaraDataInterfaceArray*)> SetDataDelegate)
+{
+	// We only need to do this for editor instances of the component as we are storing instance data on them
+	// For runtime instances they already have a unique copy of the data interface that we are modifying
+	UWorld* World = NiagaraComponent ? NiagaraComponent->GetWorld() : nullptr;
+	if (World && !World->IsGameWorld())
+	{
+		NiagaraComponent->Modify();
+
+		UNiagaraDataInterfaceArray* VariantDI = CastChecked<UNiagaraDataInterfaceArray>(DuplicateObject(this, NiagaraComponent));
+		CopyTo(VariantDI);
+		SetDataDelegate(VariantDI);
+		NiagaraComponent->SetParameterOverride(FNiagaraVariableBase(FNiagaraTypeDefinition(GetClass()), OverrideName), FNiagaraVariant(VariantDI));
+	
+		// We reinitialize the system as we need to flush out any queue'ed up GPU ticks as the DI could be GCed.
+		// This would normally occur naturally on the next system tick, but we may not tick the system before rendering
+		if (NiagaraComponent->IsActive())
+		{
+			NiagaraComponent->ReinitializeSystem();
+		}
+	}
+}
+#endif
 
 int32 UNDIArraySimCacheData::FindOrAddData(TConstArrayView<uint8> ArrayData)
 {

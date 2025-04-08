@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
+#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraEmitterInstanceImpl.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraFunctionLibrary.h"
@@ -189,6 +190,16 @@ void UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(UNiagaraComponent* Niag
 	#if WITH_EDITORONLY_DATA
 		ArrayDI->AddMeshChangedDelegates();
 	#endif
+	#if WITH_EDITOR
+		ArrayDI->CreateAndSetVariant(
+			NiagaraComponent,
+			OverrideName,
+			[ArrayData](UNiagaraDataInterfaceArray* VariantDI)
+			{
+				CastChecked<UNiagaraDataInterfaceArrayMesh>(VariantDI)->SetVariantArrayData(MakeConstArrayView(ArrayData));
+			}
+		);
+	#endif
 	}
 }
 
@@ -203,6 +214,16 @@ void UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMeshSM(UNiagaraComponent* Ni
 		ArrayProxy->SetArrayDataAndRecreateRenderState(MakeArrayView(ArrayData));
 	#if WITH_EDITORONLY_DATA
 		ArrayDI->AddMeshChangedDelegates();
+	#endif
+	#if WITH_EDITOR
+		ArrayDI->CreateAndSetVariant(
+			NiagaraComponent,
+			OverrideName,
+			[ArrayData](UNiagaraDataInterfaceArray* VariantDI)
+			{
+				CastChecked<UNiagaraDataInterfaceArrayMesh>(VariantDI)->SetVariantArrayData(MakeConstArrayView(ArrayData));
+			}
+		);
 	#endif
 	}
 }
