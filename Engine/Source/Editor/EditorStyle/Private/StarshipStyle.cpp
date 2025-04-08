@@ -2672,6 +2672,12 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			Set("ViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
 			Set("ViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
 			Set("ViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
+			
+			// Ensure split buttons don't have rounded corners on the inside
+			Set("ViewportToolbar.SplitToggleButton", ToggleButtonStyleStart);
+			FComboButtonStyle SplitComboButton = ViewportToolbarStyle.ComboButtonStyle;
+			SplitComboButton.ButtonStyle = ButtonStyleEnd;
+			Set("ViewportToolbar.SplitComboButton", SplitComboButton);
 		}
 
 		// Special styling for top-level raised buttons.
@@ -2747,18 +2753,14 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			Set("ViewportToolbar.Raised.ToggleButton.Start", ToggleButtonStyleRaisedStart);
 			Set("ViewportToolbar.Raised.ToggleButton.Middle", ToggleButtonStyleRaisedMiddle);
 			Set("ViewportToolbar.Raised.ToggleButton.End", ToggleButtonStyleRaisedEnd);
+			
+			// Ensure split buttons don't have rounded corners on the inside
+			Set("ViewportToolbar.Raised.SplitToggleButton", ToggleButtonStyleRaisedStart);
+			FComboButtonStyle SplitComboButton = ViewportToolbarRaisedStyle.ComboButtonStyle;
+			SplitComboButton.ButtonStyle = ButtonStyleRaisedEnd;
+			Set("ViewportToolbar.Raised.SplitComboButton", SplitComboButton);
 		}
 
-		// Create a special viewport toolbar style for the level editor. To accomodate the persistent top-right min/max
-		// button, we put the overflow wrap button at index -3. This adds the wrap button to the left of the min/max
-		// button, keeping it in the far-right position even as toolbar size is constrained.
-		{
-			FToolBarStyle LevelEditorViewportToolbarStyle = FToolBarStyle(ViewportToolbarStyle).SetWrapButtonIndex(-3);
-
-			Set("LevelEditorViewportToolbar", LevelEditorViewportToolbarStyle);
-			Set("LevelEditorViewportToolbar.Raised", ViewportToolbarRaisedStyle);
-		}
-		
 		// Special style for raised transform buttons
 		{
 			FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"));

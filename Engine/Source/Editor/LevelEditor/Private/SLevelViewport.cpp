@@ -105,6 +105,7 @@
 #include "EditorViewportTabContent.h"
 #include "EditorViewportCommands.h"
 #include "FunctionalUIScreenshotTest.h"
+#include "LevelEditorStyle.h"
 #include "SActionableMessageViewportWidget.h"
 #include "SkeletalRenderPublic.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
@@ -2060,7 +2061,8 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				ViewportToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
 			);
 
-			ViewportToolbarMenu->StyleName = "LevelEditorViewportToolbar";
+			ViewportToolbarMenu->SetStyleSet(&FLevelEditorStyle::Get());
+			ViewportToolbarMenu->StyleName = "ViewportToolbar";
 			ViewportToolbarMenu->bSeparateSections = false;
 
 			// Add the left-aligned part of the viewport toolbar.

@@ -185,11 +185,14 @@ protected:
 
 	/** True if we have an action bound */
 	bool HasAction() const;
+	
+	/** True if we have IsChecked bound */ 
+	bool HasCheckedState() const;
 
 	/**
 	 * @return Gets the effective checkbox style for this widget. 
 	 */
-	const FCheckBoxStyle* GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName) const;
+	const FCheckBoxStyle* GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName, bool bIsSplitButton) const;
 	
 	/**
 	 * Called by Slate to determine if this button is visible

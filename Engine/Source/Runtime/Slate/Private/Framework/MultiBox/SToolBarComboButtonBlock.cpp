@@ -257,8 +257,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		UserInterfaceType = UICommand->GetUserInterfaceType();
 	}
 	
-	// Cache the checkbox style for icon coloration
-	CheckBoxStyle = GetCheckBoxStyle(StyleSet, StyleName);
+	const FCheckBoxStyle* CheckStyle = GetCheckBoxStyle(StyleSet, StyleName, bIsSplitButton);
 	
 	LeftHandSideWidget = SNullWidget::NullWidget;
 
@@ -271,10 +270,16 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			ComboStyle = &ToolBarStyle.SettingsComboButton;
 			ButtonStyle = &ComboStyle->ButtonStyle;
 		}
+		else
+		{
+			// Allow for optional style customization of a split combo button 
+			ComboStyle = &StyleSet->GetWidgetStyle<FComboButtonStyle>(StyleName, ".SplitComboButton", ComboStyle);
+			ButtonStyle = &ComboStyle->ButtonStyle;
+		}
 	
 		// clang-format off
 		SAssignNew(LeftHandSideWidget, SCheckBox)
-			.Style(CheckBoxStyle)
+			.Style(CheckStyle)
 			.CheckBoxContentUsesAutoWidth(false)
 			.OnCheckStateChanged(this, &SToolBarComboButtonBlock::OnCheckStateChanged)
 			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
@@ -289,6 +294,12 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				]
 			];
 		// clang-format on
+	}
+	else if (HasCheckedState())
+	{
+		// Only cache the checkbox style if we need to perform coloration
+		// on icons in non-checkbox widgets
+		CheckBoxStyle = CheckStyle;
 	}
 	
 	// clang-format off
@@ -385,31 +396,37 @@ void SToolBarComboButtonBlock::OnCheckStateChanged(const ECheckBoxState NewCheck
 	OnClicked();
 }
 
-const FCheckBoxStyle* SToolBarComboButtonBlock::GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName) const
+const FCheckBoxStyle* SToolBarComboButtonBlock::GetCheckBoxStyle(const ISlateStyle* StyleSet, const FName& StyleName, bool bIsSplitButton) const
 {
 	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
 	EMultiBlockLocation::Type BlockLocation = GetMultiBlockLocation();
 
 	const FCheckBoxStyle* CheckStyle;
-	
-	if (!MultiBlock->HasIcon())
+
+	if (OptionsBlockWidget.IsValid())
+	{
+		CheckStyle = &ToolBarStyle.SettingsToggleButton;
+	}	
+	else if (!MultiBlock->HasIcon())
 	{
 		CheckStyle = &FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Checkbox");
 	}
 	else if (BlockLocation == EMultiBlockLocation::None)
 	{
-		CheckStyle = &ToolBarStyle.ToggleButton;
+		if (bIsSplitButton)
+		{
+			CheckStyle = &StyleSet->GetWidgetStyle<FCheckBoxStyle>(StyleName, ".SplitToggleButton", &ToolBarStyle.ToggleButton);
+		}
+		else
+		{
+			CheckStyle = &ToolBarStyle.ToggleButton;	
+		}
 	}
 	else
 	{
 		CheckStyle = &StyleSet->GetWidgetStyle<FCheckBoxStyle>(EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".ToggleButton"), BlockLocation));
 	}
 
-	if (OptionsBlockWidget.IsValid())
-	{
-		CheckStyle = &ToolBarStyle.SettingsToggleButton;
-	}
-	
 	return CheckStyle;
 }
 
@@ -448,6 +465,18 @@ bool SToolBarComboButtonBlock::HasAction() const
 {
 	return (MultiBlock->GetActionList().IsValid() && MultiBlock->GetAction().IsValid()) ||
 		MultiBlock->GetDirectActions().IsBound();
+}
+
+bool SToolBarComboButtonBlock::HasCheckedState() const
+{
+	if (MultiBlock->GetActionList() && MultiBlock->GetAction())
+	{
+		if (const FUIAction* Action = MultiBlock->GetActionList()->GetActionForCommand(MultiBlock->GetAction()))
+		{
+			return Action->GetActionCheckState.IsBound();
+		}
+	}
+	return MultiBlock->GetDirectActions().GetActionCheckState.IsBound();
 }
 
 EVisibility SToolBarComboButtonBlock::GetVisibility() const
@@ -510,14 +539,32 @@ FSlateColor SToolBarComboButtonBlock::GetIconForegroundColor() const
 	
 	if (CheckBoxStyle)
 	{
-		switch (GetCheckState())
+		const ECheckBoxState CheckState = GetCheckState();
+		const bool bIsHovered = LeftHandSideWidget != SNullWidget::NullWidget ? LeftHandSideWidget->IsHovered() : ComboButtonWidget->IsHovered();
+		
+		if (bIsHovered)
 		{
-		case ECheckBoxState::Unchecked:
-			return CheckBoxStyle->ForegroundColor;
-		case ECheckBoxState::Checked:
-			return CheckBoxStyle->CheckedForeground;
-		case ECheckBoxState::Undetermined:
-			return CheckBoxStyle->UndeterminedForeground;
+			switch (CheckState)
+			{
+			case ECheckBoxState::Unchecked:
+				return CheckBoxStyle->HoveredForeground;
+			case ECheckBoxState::Checked:
+				return CheckBoxStyle->CheckedHoveredForeground;
+			case ECheckBoxState::Undetermined:
+				return CheckBoxStyle->HoveredForeground;
+			}
+		}
+		else
+		{
+			switch (CheckState)
+			{
+			case ECheckBoxState::Unchecked:
+				return CheckBoxStyle->ForegroundColor;
+			case ECheckBoxState::Checked:
+				return CheckBoxStyle->CheckedForeground;
+			case ECheckBoxState::Undetermined:
+				return CheckBoxStyle->UndeterminedForeground;
+			}
 		}
 	}
 	
