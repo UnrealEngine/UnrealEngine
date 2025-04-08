@@ -18,18 +18,18 @@ namespace UE::Mass
 		AppendCollection(InEntityCollection);
 	}
 
-	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InCreatedEntities)
-		: EntityHandles(InCreatedEntities)
+	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles)
+		: EntityHandles(InEntityHandles)
 	{	
 	}
 
-	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection)
-		: EntityHandles(InCreatedEntities)
+	FEntityCollection::FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles, FMassArchetypeEntityCollection&& InEntityCollection)
+		: EntityHandles(InEntityHandles)
 	{
 		CachedCollections.Add(Forward<FMassArchetypeEntityCollection>(InEntityCollection));
 	}
 
-	TConstArrayView<FMassArchetypeEntityCollection> FEntityCollection::GetUpToDatePerArchetypeCollections(const FMassEntityManager& EntityManager) const
+	void FEntityCollection::ConditionallyUpdate(const FMassEntityManager& EntityManager) const
 	{
 		if (IsUpToDate() == false)
 		{
@@ -38,8 +38,6 @@ namespace UE::Mass
 				, CollectionCreationDuplicatesHandling
 				, CachedCollections);
 		}
-
-		return CachedCollections;
 	}
 
 	void FEntityCollection::AppendHandles(TConstArrayView<FMassEntityHandle> Handles)

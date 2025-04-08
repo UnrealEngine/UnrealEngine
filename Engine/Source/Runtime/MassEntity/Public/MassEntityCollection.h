@@ -32,8 +32,8 @@ namespace UE::Mass
 		 */
 		MASSENTITY_API explicit FEntityCollection(FMassArchetypeEntityCollection&& InEntityCollection);
 		MASSENTITY_API explicit FEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection);
-		MASSENTITY_API explicit FEntityCollection(const TConstArrayView<FMassEntityHandle> InCreatedEntities);
-		MASSENTITY_API FEntityCollection(const TConstArrayView<FMassEntityHandle> InCreatedEntities, FMassArchetypeEntityCollection&& InEntityCollection);
+		MASSENTITY_API explicit FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles);
+		MASSENTITY_API FEntityCollection(const TConstArrayView<FMassEntityHandle> InEntityHandles, FMassArchetypeEntityCollection&& InEntityCollection);
 
 		//-----------------------------------------------------------------------------
 		// mutating API
@@ -137,7 +137,20 @@ namespace UE::Mass
 		 * Fetches up-to-date FMassArchetypeEntityCollection instances matching stored
 		 * entity handles.
 		 */
-		MASSENTITY_API TConstArrayView<FMassArchetypeEntityCollection> GetUpToDatePerArchetypeCollections(const FMassEntityManager& EntityManager) const;
+		MASSENTITY_API TConstArrayView<FMassArchetypeEntityCollection> GetUpToDatePerArchetypeCollections(const FMassEntityManager& EntityManager) const
+		{
+			ConditionallyUpdate(EntityManager);
+			return CachedCollections;
+		}
+
+		/**
+		 * Updates cached archetype collections and returns the container with move semantics
+		 */
+		MASSENTITY_API TArray<FMassArchetypeEntityCollection> ConsumeArchetypeCollections(const FMassEntityManager& EntityManager) &&
+		{
+			ConditionallyUpdate(EntityManager);
+			return MoveTemp(CachedCollections);
+		}
 
 	private:
 		template<typename T> requires std::is_same_v<typename TDecay<T>::Type, FMassArchetypeEntityCollection>
@@ -164,6 +177,8 @@ namespace UE::Mass
 				CachedCollections.Reset();
 			}
 		}
+
+		void ConditionallyUpdate(const FMassEntityManager& EntityManager) const;
 
 		/**
 		 * these are the entities represented by given instance of FEntityCollection.
