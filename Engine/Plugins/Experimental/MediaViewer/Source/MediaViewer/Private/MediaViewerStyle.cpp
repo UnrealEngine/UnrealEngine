@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MediaViewerStyle.h"
+
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Styling/SlateTypes.h"
+#include "Styling/ToolBarStyle.h"
+
+namespace UE::MediaViewer::Private
+{
+
+const FName FMediaViewerStyle::StyleName("MediaViewerStyle");
+
+FMediaViewerStyle::FMediaViewerStyle()
+	: FSlateStyleSet(StyleName)
+{
+	FSlateStyleSet::SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
+	FSlateStyleSet::SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
+	const FTextBlockStyle NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+	Set("RichTextBlock.Red", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(1.0f, 0.1f, 0.1f)));
+	Set("RichTextBlock.Green", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 1.0f, 0.1f)));
+	Set("RichTextBlock.Blue", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 0.1f, 1.0f)));
+
+	FSlateBrush* BrushTableRowOdd = new FSlateBrush();
+	BrushTableRowOdd->TintColor = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+	Set("TableRowOdd", BrushTableRowOdd);
+
+	FButtonStyle LibraryButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+	LibraryButtonStyle.SetNormalPadding(FMargin(3.f, 0.f, 3.f, 0.f));
+	LibraryButtonStyle.SetPressedPadding(FMargin(3.f, 0.f, 3.f, 0.f));
+	Set("LibraryButtonStyle", LibraryButtonStyle);
+
+	FButtonStyle ToolbarButtonStyle = FAppStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+	ToolbarButtonStyle.SetNormalPadding(FMargin(0.f, 0.f, 0.f, 0.f));
+	ToolbarButtonStyle.SetPressedPadding(FMargin(0.f, 0.f, 0.f, 0.f));
+	Set("ToolbarButtonStyle", ToolbarButtonStyle);
+
+	FSlateStyleRegistry::RegisterSlateStyle(*this);
+}
+
+FMediaViewerStyle::~FMediaViewerStyle()
+{
+	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+}
+
+FMediaViewerStyle& FMediaViewerStyle::Get()
+{
+	static FMediaViewerStyle Instance;
+	return Instance;
+}
+
+} // UE::MediaViewer::Private

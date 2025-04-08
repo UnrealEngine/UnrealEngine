@@ -1,0 +1,393 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ImageViewers/MaterialInterfaceImageViewer.h"
+
+#include "AssetRegistry/AssetData.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstance.h"
+#include "Math/Vector2D.h"
+#include "MediaViewerUtils.h"
+#include "Misc/Optional.h"
+#include "Misc/TVariant.h"
+
+#define LOCTEXT_NAMESPACE "MaterialInterfaceImageViewer"
+
+namespace UE::MediaViewer::Private
+{
+
+const FLazyName FMaterialInterfaceImageViewer::ItemTypeName = TEXT("MaterialInterface");
+
+bool FMaterialInterfaceImageViewer::FFactory::SupportsAsset(const FAssetData& InAssetData) const
+{
+	if (UObject* Object = InAssetData.GetAsset())
+	{
+		return SupportsObject(TNotNull<UObject*>(Object));
+	}
+
+	return false;
+}
+
+TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FFactory::CreateImageViewer(const FAssetData& InAssetData) const
+{
+	if (UObject* Object = InAssetData.GetAsset())
+	{
+		return CreateImageViewer(TNotNull<UObject*>(Object));
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FFactory::CreateLibraryItem(const FAssetData& InAssetData) const
+{
+	if (UObject* Object = InAssetData.GetAsset())
+	{
+		return CreateLibraryItem(TNotNull<UObject*>(Object));
+	}
+
+	return nullptr;
+}
+
+bool FMaterialInterfaceImageViewer::FFactory::SupportsObject(TNotNull<UObject*> InObject) const
+{
+	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(InObject))
+	{
+		return MaterialInterface->IsUIMaterial();
+	}
+
+	return false;
+}
+
+TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FFactory::CreateImageViewer(TNotNull<UObject*> InObject) const
+{
+	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(InObject))
+	{
+		return MakeShared<FMaterialInterfaceImageViewer>(MaterialInterface);
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FFactory::CreateLibraryItem(TNotNull<UObject*> InObject) const
+{
+	if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(InObject))
+	{
+		return MakeShared<FMaterialInterfaceImageViewer::FItem>(
+			FText::FromName(MaterialInterface->GetFName()),
+			FText::Format(LOCTEXT("ToolTipFromat", "{0} [Material]"), FText::FromString(MaterialInterface->GetPathName())),
+			MaterialInterface->HasAnyFlags(EObjectFlags::RF_Transient) || MaterialInterface->IsIn(GetTransientPackage()),
+			MaterialInterface
+		);
+	}
+
+	return nullptr;
+}
+
+bool FMaterialInterfaceImageViewer::FFactory::SupportsItemType(FName InItemType) const
+{
+	return InItemType == FMaterialInterfaceImageViewer::ItemTypeName;
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FFactory::CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const
+{
+	return MakeShared<FMaterialInterfaceImageViewer::FItem>(FPrivateToken(), InSavedItem);
+}
+
+FMaterialInterfaceImageViewer::FItem::FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UMaterialInterface*> InMaterial)
+	: FItem(FGuid::NewGuid(), InName, InToolTip, bInTransient, InMaterial)
+{
+}
+
+FMaterialInterfaceImageViewer::FItem::FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient,
+	TNotNull<UMaterialInterface*> InMaterial)
+	: FMediaViewerLibraryItem(InId, InName, InToolTip, bInTransient, InMaterial->GetPathName())
+{
+}
+
+FMaterialInterfaceImageViewer::FItem::FItem(FPrivateToken&& InPrivateToken, const FMediaViewerLibraryItem& InItem)
+	: FMediaViewerLibraryItem(InItem.GetId(), InItem.Name, InItem.ToolTip, InItem.IsTransient(), InItem.GetStringValue())
+{
+}
+
+FName FMaterialInterfaceImageViewer::FItem::GetItemType() const
+{
+	return FMaterialInterfaceImageViewer::ItemTypeName;
+}
+
+FText FMaterialInterfaceImageViewer::FItem::GetItemTypeDisplayName() const
+{
+	return LOCTEXT("Material", "Material");
+}
+
+void FMaterialInterfaceImageViewer::FItem::CreateRenderTargetThumbnail()
+{
+	if (StringValue.IsEmpty())
+	{
+		return;
+	}
+
+	UMaterialInterface* MaterialInterface = LoadAssetFromString<UMaterialInterface>(StringValue);
+
+	if (!MaterialInterface)
+	{
+		return;
+	}
+
+	RenderTarget = FMediaViewerUtils::RenderMaterial(MaterialInterface);
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::FItem::Clone() const
+{
+	if (StringValue.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FMaterialInterfaceImageViewer::FItem>(FPrivateToken(), *this);
+}
+
+TSharedPtr<FSlateBrush> FMaterialInterfaceImageViewer::FItem::CreateThumbnail()
+{
+	if (StringValue.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	if (!RenderTarget)
+	{
+		CreateRenderTargetThumbnail();
+	}
+
+	return MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+}
+
+TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FItem::CreateImageViewer() const
+{
+	if (StringValue.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	UMaterialInterface* MaterialInterface = LoadAssetFromString<UMaterialInterface>(StringValue);
+
+	if (!MaterialInterface)
+	{
+		return nullptr;
+	}
+
+	if (Id.IsValid())
+	{
+		return MakeShared<FMaterialInterfaceImageViewer>(Id, MaterialInterface);
+	}
+
+	return MakeShared<FMaterialInterfaceImageViewer>(MaterialInterface);
+}
+
+FString FMaterialInterfaceImageViewer::FItem::GetReferencerName() const
+{
+	static const FString ReferencerName = TEXT("FMaterialInterfaceImageViewer");
+	return ReferencerName;
+}
+
+void FMaterialInterfaceImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (RenderTarget)
+	{
+		Collector.AddReferencedObject(RenderTarget);
+	}
+}
+
+FMaterialInterfaceImageViewer::FMaterialInterfaceImageViewer(TNotNull<UMaterialInterface*> InMaterialInterface)
+	: FMaterialInterfaceImageViewer(FGuid::NewGuid(), InMaterialInterface)
+{
+}
+
+FMaterialInterfaceImageViewer::FMaterialInterfaceImageViewer(const FGuid& InId, TNotNull<UMaterialInterface*> InMaterialInterface)
+	: FMediaImageViewer({
+		InId,
+		FIntPoint(1, 1),
+		1,
+		FText::FromName(InMaterialInterface->GetFName())
+	})
+{
+	MaterialSettings.MaterialInterface = InMaterialInterface;
+
+	CreateBrush();
+
+	UMaterial::OnMaterialCompilationFinished().AddRaw(this, &FMaterialInterfaceImageViewer::OnMaterialCompiled);
+}
+
+FMaterialInterfaceImageViewer::~FMaterialInterfaceImageViewer()
+{
+	if (UObjectInitialized())
+	{
+		UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
+	}
+}
+
+TSharedPtr<FMediaViewerLibraryItem> FMaterialInterfaceImageViewer::CreateLibraryItem() const
+{
+	UMaterialInterface* MaterialInterface = MaterialSettings.MaterialInterface;
+
+	if (!MaterialInterface)
+	{
+		return nullptr;
+	}
+
+	return MakeShared<FItem>(
+		ImageInfo.Id,
+		FText::FromName(MaterialInterface->GetFName()),
+		FText::Format(LOCTEXT("ToolTipFromat", "{0} [Material]"), FText::FromString(MaterialInterface->GetPathName())),
+		MaterialInterface->HasAnyFlags(EObjectFlags::RF_Transient) || MaterialInterface->IsIn(GetTransientPackage()),
+		MaterialInterface
+	);
+}
+
+TOptional<TVariant<FColor, FLinearColor>> FMaterialInterfaceImageViewer::GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const
+{
+	if (InPixelCoords.X < 0 || InPixelCoords.Y < 0)
+	{
+		return {};
+	}
+
+	UTextureRenderTarget2D* RenderTarget = MaterialSettings.RenderTarget;
+
+	if (!RenderTarget)
+	{
+		return {};
+	}
+
+	const FIntPoint RenderTargetSize = {static_cast<int32>(RenderTarget->Source.GetSizeX()), static_cast<int32>(RenderTarget->Source.GetSizeY())};
+
+	if (InPixelCoords.X >= RenderTargetSize.X || InPixelCoords.Y >= RenderTargetSize.Y)
+	{
+		return {};
+	}
+
+	const FImage* CachedMip = MipCache.GetMipImage(InMipLevel);
+
+	if (!CachedMip)
+	{
+		return {};
+	}
+
+	TVariant<FColor, FLinearColor> Pixel;
+	Pixel.Set<FLinearColor>(CachedMip->GetOnePixelLinear(InPixelCoords.X, InPixelCoords.Y));
+
+	return Pixel;
+}
+
+TSharedPtr<FStructOnScope> FMaterialInterfaceImageViewer::GetCustomSettingsOnScope() const
+{
+	return MakeShared<FStructOnScope>(
+		FMaterialInterfaceImageViewerSettings::StaticStruct(), 
+		reinterpret_cast<uint8*>(&const_cast<FMaterialInterfaceImageViewerSettings&>(MaterialSettings))
+	);
+}
+
+void FMaterialInterfaceImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
+{
+	if (MaterialSettings.bRealTime)
+	{
+		RenderMaterial();
+	}
+
+	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
+}
+
+void FMaterialInterfaceImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	FMediaImageViewer::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMaterialInterfaceImageViewerSettings, RenderTargetSize))
+	{
+		CreateBrush();
+	}
+}
+
+FString FMaterialInterfaceImageViewer::GetReferencerName() const
+{
+	static const FString ReferencerName = TEXT("FMaterialInterfaceImageViewer");
+	return ReferencerName;
+}
+
+void FMaterialInterfaceImageViewer::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddPropertyReferencesWithStructARO(
+		FMaterialInterfaceImageViewerSettings::StaticStruct(),
+		&MaterialSettings
+	);
+}
+
+void FMaterialInterfaceImageViewer::CreateBrush()
+{
+	ImageInfo.Size.X = MaterialSettings.RenderTargetSize;
+	ImageInfo.Size.Y = MaterialSettings.RenderTargetSize;
+
+	UTextureRenderTarget2D* RenderTarget = FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface);
+	MaterialSettings.RenderTarget = RenderTarget;
+
+	MipCache = FTextureMipCache(RenderTarget);
+
+	Brush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+}
+
+void FMaterialInterfaceImageViewer::RenderMaterial()
+{
+	if (::IsValid(MaterialSettings.MaterialInterface) && ::IsValid(MaterialSettings.RenderTarget))
+	{
+		FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface, MaterialSettings.RenderTarget);
+		MipCache.Invalidate();
+	}
+}
+
+void FMaterialInterfaceImageViewer::OnMaterialCompiled(UMaterialInterface* InMaterialInterface)
+{
+	// We're already rendering every frame.
+	if (MaterialSettings.bRealTime)
+	{
+		return;
+	}
+
+	UMaterialInterface* MyMaterial = MaterialSettings.MaterialInterface;
+
+	if (!::IsValid(MyMaterial))
+	{
+		return;
+	}
+
+	bool bNeedsRender = false;
+	
+	if (InMaterialInterface == MyMaterial)
+	{
+		bNeedsRender = true;
+	}
+
+	if (UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(InMaterialInterface))
+	{
+		if (MaterialInstance->GetMaterial() == MyMaterial)
+		{
+			bNeedsRender = true;
+		}
+	}
+
+	if (!bNeedsRender)
+	{
+		return;
+	}
+
+	if (::IsValid(MaterialSettings.RenderTarget))
+	{
+		RenderMaterial();
+	}
+	else
+	{
+		CreateBrush();
+	}
+}
+
+} // UE::MediaViewer::Private
+
+#undef LOCTEXT_NAMESPACE
