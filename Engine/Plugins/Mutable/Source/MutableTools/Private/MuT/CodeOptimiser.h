@@ -35,48 +35,6 @@ namespace mu
     };
 
 
-    /** Scan a subtree and return true if any op of a type in the provided subset is found.
-    * Intermediate data is used between calls to apply, so don't remove program code or directly
-    * change the instructions. Adding new instructions is ok.
-    */
-    class FFindOpTypeVisitor
-    {
-    public:
-
-		FFindOpTypeVisitor(const TArray<EOpType>&);
-        bool Apply( FProgram&, OP::ADDRESS );
-
-    private:
-
-        TArray<EOpType> TypesToFind;
-
-		TArray< TPair<bool,OP::ADDRESS> > Pending;
-
-        // 0 not visited
-        // 1 children pending
-        // 2 visited and not found
-        // 3 visited and found
-		TArray<uint8> Visited;
-    };
-
-
-    /** Scan a subtree and return true if the expression is constant.
-    * It has the same restrictions that FindOpTypeVisitor
-    */
-    class IsConstantVisitor
-    {
-    public:
-
-        IsConstantVisitor();
-
-        bool Apply( FProgram&, OP::ADDRESS );
-
-    private:
-
-        TUniquePtr<FFindOpTypeVisitor> FindOpTypeVisitor;
-    };
-
-
     /** ConstantGenerator replaces constant subtrees of operations with an equivalent single */
     extern bool ConstantGenerator( const CompilerOptions::Private*, Ptr<ASTOp>& Root, int32 Pass );
 

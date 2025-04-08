@@ -14,28 +14,4 @@ namespace mu
     /** Convert constant data to different formats, based on their usage. */
     extern void DataOptimise( const CompilerOptions*, ASTOpList& roots );
 
-    //---------------------------------------------------------------------------------------------
-    //! Find the given constant in a subtree
-    //---------------------------------------------------------------------------------------------
-    class SubtreeSearchConstantVisitor
-    {
-    public:
-
-        SubtreeSearchConstantVisitor( FProgram&, OP::ADDRESS Constant, EOpType );
-
-        bool Run( OP::ADDRESS root );
-
-
-    private:
-
-        FProgram& Program;
-        OP::ADDRESS Constant;
-        EOpType OpType;
-
-        //! 0: not visited
-        //! 1: visited and not found
-        //! 2: visited and found
-        TArray<uint8> Visited;
-    };
-
 }
