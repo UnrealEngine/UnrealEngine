@@ -746,7 +746,7 @@ namespace uba
 	#endif
 	}
 
-	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func)
+	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func, const TraverseThreadErrorFunc& errorFunc)
 	{
 		UnorderedMap<CasKey, CallstackInfo> callstacks;
 
@@ -769,7 +769,7 @@ namespace uba
 					cs.desc = desc;
 				cs.data.resize(stackWriter.GetPosition());
 				memcpy(cs.data.data(), stackWriter.GetData(), cs.data.size());
-			});
+			}, errorFunc);
 		for (auto& kv : callstacks)
 		{
 			CallstackInfo& cs = kv.second;
@@ -794,6 +794,10 @@ namespace uba
 				static auto& sb = *new StringBuffer<16*1024>();
 				ParseCallstack(sb.Clear(), stackReader);
 				logger.Info(TC("%s%s"), cs.desc.c_str(), sb.data);
+			},
+			[&](const StringView& error)
+			{
+				logger.Info(error.data);
 			});
 	}
 }

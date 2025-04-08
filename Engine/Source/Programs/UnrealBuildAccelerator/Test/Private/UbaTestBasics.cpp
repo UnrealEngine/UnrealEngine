@@ -601,6 +601,10 @@ namespace uba
 
 				ParseCallstackInfo(sb, reader, executable, searchPaths);
 				LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("THREAD %u%s"), tid, sb.data);
+			},
+			[&](const StringView& error)
+			{
+				logger.Info(error.data);
 			});
 
 

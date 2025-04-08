@@ -13,6 +13,7 @@ namespace uba
 	class StringBufferBase;
 	struct BinaryReader;
 	struct StringView;
+	using TraverseThreadErrorFunc = Function<void(const StringView& error)>;
 
 	struct LogEntry
 	{
@@ -99,6 +100,6 @@ namespace uba
 	void PrintContentionSummary(class Logger& logger);
 
 	struct CallstackInfo { Vector<u8> data; Vector<u32> threadIds; TString desc; };
-	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func);
+	void TraverseAllCallstacks(const Function<void(const CallstackInfo&)>& func, const TraverseThreadErrorFunc& errorFunc);
 	void PrintAllCallstacks(Logger& logger);
 }

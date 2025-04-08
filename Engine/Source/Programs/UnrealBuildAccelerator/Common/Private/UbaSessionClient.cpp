@@ -1637,6 +1637,10 @@ namespace uba
 					BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
 					TString infoString = resultReader.ReadString();
 					m_logger.Info(TC("%s%s"), cs.desc.c_str(), infoString.c_str());
+				},
+				[&](const StringView& error)
+				{
+					m_logger.Info(error.data);
 				});
 		}
 	}

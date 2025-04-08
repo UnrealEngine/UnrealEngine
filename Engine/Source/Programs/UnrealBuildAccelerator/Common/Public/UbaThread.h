@@ -12,6 +12,7 @@ namespace uba
 	class Event;
 	struct GroupAffinity;
 	using TraverseThreadFunc = Function<void(u32 tid, void** callstack, u32 callstackCount, const tchar* description)>;
+	using TraverseThreadErrorFunc = Function<void(const StringView& error)>;
 
 	class Thread
 	{
@@ -40,7 +41,7 @@ namespace uba
 		Thread(const Thread&) = delete;
 		void operator=(const Thread&) = delete;
 
-		friend bool TraverseAllThreads(const TraverseThreadFunc& func);
+		friend bool TraverseAllThreads(const TraverseThreadFunc& func, const TraverseThreadErrorFunc& errorFunc);
 	};
 
 
@@ -51,5 +52,5 @@ namespace uba
 	};
 	bool SetThreadGroupAffinity(void* nativeThreadHandle, const GroupAffinity& affinity);
 	bool AlternateThreadGroupAffinity(void* nativeThreadHandle);
-	bool TraverseAllThreads(const TraverseThreadFunc& func);
+	bool TraverseAllThreads(const TraverseThreadFunc& func, const TraverseThreadErrorFunc& errorFunc);
 }

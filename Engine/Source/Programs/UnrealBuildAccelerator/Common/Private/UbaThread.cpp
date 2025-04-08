@@ -206,9 +206,11 @@ namespace uba
 #endif
 	}
 
-	bool TraverseAllThreads(const TraverseThreadFunc& func)
+	bool TraverseAllThreads(const TraverseThreadFunc& func, const TraverseThreadErrorFunc& errorFunc)
 	{
 #if PLATFORM_WINDOWS
+		StringBuffer<256> error;
+		auto reportError = [&](HANDLE hThread, const tchar* call) { errorFunc(error.Clear().Appendf(TC("%s failed for thread %llu (%s)"), call, u64(hThread), LastErrorToText().data)); };
 
 #if UBA_TRACK_THREADS
 		DWORD currentThreadId = GetCurrentThreadId();
@@ -219,13 +221,20 @@ namespace uba
 			if (currentThreadId == GetThreadId(hThread))
 				continue;
 			if (SuspendThread(hThread) == -1)
+			{
+				reportError(hThread, TC("SuspendThread"));
 				continue;
+			}
+			auto rtg = MakeGuard([&]() { ResumeThread(hThread); });
 			CONTEXT ctx;
 			memset(&ctx, 0, sizeof(CONTEXT));
 			ctx.ContextFlags = CONTEXT_FULL;
-			GetThreadContext(hThread, &ctx);
+			if (!GetThreadContext(hThread, &ctx))
+			{
+				reportError(hThread, TC("GetThreadContext"));
+				continue;
+			}
 			func(0, &ctx);
-			ResumeThread(hThread);
 		}
 #else
 		DWORD pid = GetCurrentProcessId();
@@ -244,21 +253,31 @@ namespace uba
 				continue;
 			HANDLE hThread = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, FALSE, te32.th32ThreadID);
 			if (!hThread)
+			{
+				reportError(hThread, TC("OpenThread"));
 				continue;
+			}
 			auto tg = MakeGuard([&]() { CloseHandle(hThread); });
 			if (SuspendThread(hThread) == -1)
+			{
+				reportError(hThread, TC("SuspendThread"));
 				continue;
+			}
+			auto rtg = MakeGuard([&]() { ResumeThread(hThread); });
 			PWSTR threadDesc = nullptr;
 			GetThreadDescription(hThread, &threadDesc);
 			LocalFree(threadDesc);
 			CONTEXT ctx;
 			memset(&ctx, 0, sizeof(CONTEXT));
 			ctx.ContextFlags = CONTEXT_FULL;
-			GetThreadContext(hThread, &ctx);
+			if (!GetThreadContext(hThread, &ctx))
+			{
+				reportError(hThread, TC("GetThreadContext"));
+				continue;
+			}
 			void* callstack[100];
 			u32 callstackCount = GetCallstack(callstack, 100, 1, &ctx);
 			func(te32.th32ThreadID, callstack, callstackCount, threadDesc);
-			ResumeThread(hThread);
 		}
 		while (Thread32Next(hSnapshot, &te32));
 #endif
