@@ -889,17 +889,20 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 		// @todo_pcg: We could avoid polling for VT components every frame if they were registered somewhere instead.
 		TArray<UObject*> FoundComponents;
-		GetObjectsOfClass(URuntimeVirtualTextureComponent::StaticClass(), FoundComponents, /*bIncludeDerivedClasses=*/false);
+		GetObjectsOfClass(URuntimeVirtualTextureComponent::StaticClass(), FoundComponents, /*bIncludeDerivedClasses=*/false, RF_ClassDefaultObject, EInternalObjectFlags::Garbage);
 
 		for (UObject* FoundComponent : FoundComponents)
 		{
-			URuntimeVirtualTextureComponent* VirtualTextureComponent = Cast<URuntimeVirtualTextureComponent>(FoundComponent);
-			URuntimeVirtualTexture* VirtualTexture = VirtualTextureComponent ? VirtualTextureComponent->GetVirtualTexture() : nullptr;
-
-			if (VirtualTexture)
+			if (FoundComponent && FoundComponent->GetWorld() == World)
 			{
-				TArray<URuntimeVirtualTextureComponent*>& VirtualTextureComponents = VirtualTextureToComponents.FindOrAdd(VirtualTexture);
-				VirtualTextureComponents.Add(VirtualTextureComponent);
+				URuntimeVirtualTextureComponent* VirtualTextureComponent = Cast<URuntimeVirtualTextureComponent>(FoundComponent);
+				URuntimeVirtualTexture* VirtualTexture = VirtualTextureComponent ? VirtualTextureComponent->GetVirtualTexture() : nullptr;
+
+				if (VirtualTexture)
+				{
+					TArray<URuntimeVirtualTextureComponent*>& VirtualTextureComponents = VirtualTextureToComponents.FindOrAdd(VirtualTexture);
+					VirtualTextureComponents.Add(VirtualTextureComponent);
+				}
 			}
 		}
 	}
