@@ -15,6 +15,7 @@
 
 #if PLATFORM_WINDOWS
 #include "Windows/EditorSysConfigFeatureLastAccessTime.h"
+#include "Windows/EditorSysConfigFeatureUSNJournal.h"
 #endif
 
 static const FName EditorSysConfigAssistantTabName("EditorSysConfigAssistant");
@@ -35,6 +36,7 @@ public:
 private:
 #if PLATFORM_WINDOWS
 	FEditorSysConfigFeatureLastAccessTime LastAccessTimeFeature;
+	FEditorSysConfigFeatureUSNJournal USNJournalFeature;
 #endif // PLATFORM_WINDOWS
 };
 
@@ -58,12 +60,14 @@ void FEditorSysConfigAssistantModule::StartupModule()
 
 #if PLATFORM_WINDOWS
 	IModularFeatures::Get().RegisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
+	IModularFeatures::Get().RegisterModularFeature(USNJournalFeature.GetModularFeatureName(), &USNJournalFeature);
 #endif // PLATFORM_WINDOWS
 }
 
 void FEditorSysConfigAssistantModule::ShutdownModule()
 {
 #if PLATFORM_WINDOWS
+	IModularFeatures::Get().UnregisterModularFeature(USNJournalFeature.GetModularFeatureName(), &USNJournalFeature);
 	IModularFeatures::Get().UnregisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
 #endif // PLATFORM_WINDOWS
 }
