@@ -28,6 +28,18 @@ void UWaveformTransformationMarkers::OverwriteTransformation()
 	Markers->Reset();
 }
 
+void UWaveformTransformationMarkers::ModifyMarkerLoopRegion(ELoopModificationControls Modification) const
+{
+	check(Markers != nullptr);
+	Markers->ModifyMarkerLoop.ExecuteIfBound(Modification);
+}
+
+void UWaveformTransformationMarkers::CycleMarkerLoopRegion(ELoopModificationControls Modification) const
+{
+	check(Markers != nullptr);
+	Markers->CycleMarkerLoop.ExecuteIfBound(Modification);
+}
+
 #if WITH_EDITOR
 void UWaveformTransformationMarkers::OverwriteSoundWaveData(USoundWave& InOutSoundWave)
 {

@@ -2,6 +2,7 @@
 
 #include "SWaveformTransformationRenderLayer.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
 
 void SWaveformTransformationRenderLayer::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
@@ -40,6 +41,7 @@ FReply SWaveformTransformationRenderLayer::OnMouseButtonDown(const FGeometry& My
 
 FReply SWaveformTransformationRenderLayer::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	FSlateApplication::Get().SetKeyboardFocus(SharedThis(this));
 	return TransformationRenderer->OnMouseButtonUp(*this, MyGeometry, MouseEvent);
 }
 
@@ -66,5 +68,10 @@ void SWaveformTransformationRenderLayer::OnMouseEnter(const FGeometry& MyGeometr
 void SWaveformTransformationRenderLayer::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	return TransformationRenderer->OnMouseLeave(MouseEvent);
+}
+
+FReply SWaveformTransformationRenderLayer::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return TransformationRenderer->OnKeyUp(MyGeometry, InKeyEvent);
 }
 

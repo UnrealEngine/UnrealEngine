@@ -25,6 +25,7 @@
 #include "WaveformEditorToolMenuContext.h"
 #include "WaveformEditorTransformationsSettings.h"
 #include "WaveformEditorWaveWriter.h"
+#include "WaveformTransformationMarkers.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "WaveformEditor"
@@ -284,6 +285,59 @@ void FWaveformEditor::ToggleFadeOut()
 bool FWaveformEditor::CanFadeOut()
 {
 	return true;
+}
+
+TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransformation()
+{
+	check(SoundWave);
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
+
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+	{
+		MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
+		if (MarkersTransformation)
+		{
+			break;
+		}
+	}
+
+	if (MarkersTransformation == nullptr)
+	{
+		EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
+
+		if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			MaskedOuterFlags |= RF_ArchetypeObject;
+		}
+
+		MarkersTransformation = NewObject<UWaveformTransformationMarkers>(SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
+
+		SoundWave->Modify();
+		SoundWave->Transformations.Add(MarkersTransformation);
+
+		NotifyPostTransformationChange();
+	}
+
+	return MarkersTransformation;
+}
+
+void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
+{
+	check(SoundWave);
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = GetOrAddMarkerTransformation();
+	check(MarkersTransformation);
+
+	MarkersTransformation->ModifyMarkerLoopRegion(Modification);
+}
+
+void FWaveformEditor::CycleMarkerLoopRegion(ELoopModificationControls Modification)
+{
+	check(SoundWave);
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation = GetOrAddMarkerTransformation();
+	check(MarkersTransformation);
+
+	MarkersTransformation->CycleMarkerLoopRegion(Modification);
 }
 
 bool FWaveformEditor::InitializeAudioComponent()
@@ -864,6 +918,38 @@ bool FWaveformEditor::BindCommands()
 		FExecuteAction::CreateLambda([this] { FadeOutCurve = UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
 		FIsActionChecked::CreateLambda([this] {return FadeOutCurve == UWaveformTransformationTrimFade::FadeModeToCurveValueMap[EWaveEditorFadeMode::Sigmoid]; }));
+
+	ToolkitCommands->MapAction(
+		Commands.LeftBoundsIncrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::LeftHandleIncrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.LeftBoundsDecrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::LeftHandleDecrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.RightBoundsIncrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::RightHandleIncrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.RightBoundsDecrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::RightHandleDecrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.BoundsIncrementIncrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::IncreaseIncrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.BoundsIncrementDecrease,
+		FExecuteAction::CreateLambda([this] { ModifyMarkerLoopRegion(ELoopModificationControls::DecreaseIncrement); }));
+
+	ToolkitCommands->MapAction(
+		Commands.SelectNextLoop,
+		FExecuteAction::CreateLambda([this] { CycleMarkerLoopRegion(ELoopModificationControls::SelectNextLoop); }));
+
+	ToolkitCommands->MapAction(
+		Commands.SelectPreviousLoop,
+		FExecuteAction::CreateLambda([this] { CycleMarkerLoopRegion(ELoopModificationControls::SelectPreviousLoop); }));
 
 	return true;
 }

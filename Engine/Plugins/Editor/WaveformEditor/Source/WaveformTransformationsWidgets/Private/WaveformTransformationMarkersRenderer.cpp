@@ -218,6 +218,167 @@ void FWaveformTransformationMarkerRenderer::SetPropertyHandles(const TArray<TSha
 	FWaveformTransformationRendererBase::SetPropertyHandles(InPropertyHandles);
 
 	MarkersHandle = GetPropertyHandle(GET_MEMBER_NAME_CHECKED(UWaveformTransformationMarkers, Markers));
+
+	MarkersArray = CastChecked<UWaveCueArray>(GetPropertyValue<UObject*>(MarkersHandle));
+
+	MarkersArray->ModifyMarkerLoop.BindLambda([this](ELoopModificationControls Modification) { ModifyMarkerLoopRegion(Modification); });
+	MarkersArray->CycleMarkerLoop.BindLambda([this](ELoopModificationControls Modification) { CycleMarkerLoopRegion(Modification); });
+}
+
+void FWaveformTransformationMarkerRenderer::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
+{
+	FSoundWaveCuePoint* LoopRegion = GetSelectedMarker();
+
+	if (LoopRegion == nullptr)
+	{
+		return;
+	}
+
+	check(MarkersArray);
+	check(TransformationWaveInfo.NumChannels > 0);
+	check(TransformationWaveInfo.NumAvilableSamples > 0);
+	check(SizeIncrements.Num() > 0);
+
+	int32 FramesToShift = (SizeIncrements[SelectedIncrement] / 1000.0f) * TransformationWaveInfo.SampleRate;
+	int32 MaxFrames = TransformationWaveInfo.NumAvilableSamples;
+
+	MarkersArray->Modify();
+
+	switch (Modification)
+	{
+	case ELoopModificationControls::None:
+		break;
+	case ELoopModificationControls::LeftHandleIncrement:
+	{
+		LoopRegion->FramePosition -= FramesToShift;
+		LoopRegion->FrameLength += FramesToShift;
+	}
+		break;
+	case ELoopModificationControls::LeftHandleDecrement:
+	{
+		LoopRegion->FramePosition += FramesToShift;
+		LoopRegion->FrameLength -= FramesToShift;
+	}
+		break;
+	case ELoopModificationControls::RightHandleIncrement:
+	{
+		LoopRegion->FrameLength += FramesToShift;
+	}
+		break;
+	case ELoopModificationControls::RightHandleDecrement:
+	{
+		LoopRegion->FrameLength -= FramesToShift;
+	}
+		break;
+	case ELoopModificationControls::IncreaseIncrement:
+	{
+		if (SelectedIncrement < SizeIncrements.Num() - 1)
+		{
+			++SelectedIncrement;
+		}
+	}
+	break;
+	case ELoopModificationControls::DecreaseIncrement:
+	{
+		if (SelectedIncrement > 0)
+		{
+			--SelectedIncrement;
+		}
+	}
+	default:
+		break;
+	}
+
+	LoopRegion->FramePosition = FMath::Clamp(LoopRegion->FramePosition, 0, LoopRegion->FramePosition);
+	LoopRegion->FrameLength = FMath::Clamp(LoopRegion->FrameLength, 0, MaxFrames - LoopRegion->FramePosition);
+
+	EndTransaction();
+}
+
+void FWaveformTransformationMarkerRenderer::CycleMarkerLoopRegion(ELoopModificationControls Modification)
+{
+	check(MarkersArray);
+
+	const int32 MarkerArrayLength = MarkersArray->WaveCues.Num();
+
+	// If there is no active selection, pick first or last elmeent
+	if (SelectedCue == INDEX_NONE && MarkerArrayLength > 0)
+	{
+		switch (Modification)
+		{
+		case ELoopModificationControls::SelectNextLoop:
+		{
+			SelectedCue = MarkersArray->WaveCues[0].CuePointID;
+		}
+			break;
+		case ELoopModificationControls::SelectPreviousLoop:
+		{
+			SelectedCue = MarkersArray->WaveCues[MarkerArrayLength - 1].CuePointID;
+		}
+			break;
+		default:
+			break;
+		}
+	}
+
+	// Since cues can be removed and added the ids do not match list indexes, so search for matches
+	for (int i = 0; i < MarkerArrayLength; i++)
+	{
+		if (MarkersArray->WaveCues[i].CuePointID == SelectedCue)
+		{
+			// Check if we move backwards of forwards
+			if (Modification == ELoopModificationControls::SelectNextLoop && i < MarkerArrayLength - 1)
+			{
+				SelectedCue = MarkersArray->WaveCues[i + 1].CuePointID;
+				break;
+			}
+			else if (Modification == ELoopModificationControls::SelectPreviousLoop && i > 0)
+			{
+				SelectedCue = MarkersArray->WaveCues[i - 1].CuePointID;
+				break;
+			}
+		}
+	}
+
+}
+
+FSoundWaveCuePoint* FWaveformTransformationMarkerRenderer::GetSelectedMarker() const
+{
+	check(MarkersArray);
+
+	if (SelectedCue == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
+	for (int i = 0; i < MarkersArray->WaveCues.Num(); i++)
+	{
+		if (MarkersArray->WaveCues[i].CuePointID == SelectedCue)
+		{
+			return &MarkersArray->WaveCues[i];
+		}
+	}
+
+	return nullptr;
+}
+
+void FWaveformTransformationMarkerRenderer::SelectLoopRegionByKeyboard(const FKey& PressedKey)
+{
+	check(MarkersArray);
+
+	for (int i = 0; i < IndexKeyCodes.Num(); i++)
+	{
+		// Check we have loop regions in this index
+		if (MarkersArray->WaveCues.Num() <= i)
+		{
+			return;
+		}
+
+		if (PressedKey == IndexKeyCodes[i])
+		{
+			SelectedCue = i;
+		}
+	}
 }
 
 void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -377,6 +538,12 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 	}
 
 	return FCursorReply::Unhandled();
+}
+
+FReply FWaveformTransformationMarkerRenderer::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	SelectLoopRegionByKeyboard(InKeyEvent.GetKey());
+	return FReply::Handled();
 }
 
 void FWaveformTransformationMarkerRenderer::OnWidgetSettingsUpdated(const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)

@@ -43,6 +43,11 @@ FCursorReply FWaveformTransformationRendererBase::OnCursorQuery(const FGeometry&
 	return FCursorReply::Unhandled();
 }
 
+FReply FWaveformTransformationRendererBase::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	return FReply::Unhandled();
+}
+
 void FWaveformTransformationRendererBase::SetTransformationWaveInfo(const FWaveformTransformationRenderInfo& InWaveInfo)
 {
 	TransformationWaveInfo = InWaveInfo;

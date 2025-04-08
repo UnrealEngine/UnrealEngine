@@ -19,8 +19,14 @@ public:
 	virtual FReply OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	virtual void SetPropertyHandles(const TArray<TSharedRef<IPropertyHandle>>& InPropertyHandles) override;
+
+	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
+	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
+	FSoundWaveCuePoint* GetSelectedMarker() const;
+	void SelectLoopRegionByKeyboard(const FKey& PressedKey);
 
 private:
 	int32 DrawMarkerHandles(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
@@ -92,5 +98,9 @@ private:
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;
 
 	TSharedPtr<IPropertyHandle> MarkersHandle;
+
 	TWeakPtr<SWindow> CreateLoopMenuWindow;
+	const TArray<int32> SizeIncrements = { 1, 10, 50, 100 };
+	const TArray<FKey> IndexKeyCodes = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine };
+	int32 SelectedIncrement = 0;
 };

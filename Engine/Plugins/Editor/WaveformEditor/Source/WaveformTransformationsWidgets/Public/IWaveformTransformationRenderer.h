@@ -12,6 +12,7 @@ class FReply;
 class FSlateRect;
 class FSlateWindowElementList;
 class FWidgetStyle;
+struct FKeyEvent;
 class SWidget;
 class UClass;
 struct FGeometry;
@@ -41,6 +42,7 @@ public:
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) = 0;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) = 0;
 	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const = 0;
+	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) = 0;
 
 	/* Gets info about the transformation being rendered */
 	virtual void SetTransformationWaveInfo(const FWaveformTransformationRenderInfo& InWaveInfo) = 0;

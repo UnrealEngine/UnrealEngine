@@ -43,4 +43,13 @@ public:
 	TSharedPtr<FUICommandInfo> FadeOutExponential;
 	TSharedPtr<FUICommandInfo> FadeOutLogarithmic;
 	TSharedPtr<FUICommandInfo> FadeOutSigmoid;
+
+	TSharedPtr<FUICommandInfo> LeftBoundsIncrease;
+	TSharedPtr<FUICommandInfo> LeftBoundsDecrease;
+	TSharedPtr<FUICommandInfo> RightBoundsIncrease;
+	TSharedPtr<FUICommandInfo> RightBoundsDecrease;
+	TSharedPtr<FUICommandInfo> BoundsIncrementIncrease;
+	TSharedPtr<FUICommandInfo> BoundsIncrementDecrease;
+	TSharedPtr<FUICommandInfo> SelectNextLoop;
+	TSharedPtr<FUICommandInfo> SelectPreviousLoop;
 };

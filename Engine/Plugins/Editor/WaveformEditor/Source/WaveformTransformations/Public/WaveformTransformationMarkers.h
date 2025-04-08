@@ -8,6 +8,19 @@
 
 class USoundWave;
 
+enum class ELoopModificationControls : uint8
+{
+	None = 0,
+	LeftHandleIncrement,
+	LeftHandleDecrement,
+	RightHandleIncrement,
+	RightHandleDecrement,
+	IncreaseIncrement,
+	DecreaseIncrement,
+	SelectNextLoop,
+	SelectPreviousLoop,
+};
+
 //Used to make CuePoints work with PropertyHandles
 UCLASS(BlueprintType, DefaultToInstanced)
 class WAVEFORMTRANSFORMATIONS_API UWaveCueArray : public UObject
@@ -25,6 +38,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> WaveCues;
+
+	DECLARE_DELEGATE_OneParam(ModifyMarkerLoopRegionDelegate, ELoopModificationControls);
+	ModifyMarkerLoopRegionDelegate ModifyMarkerLoop;
+
+	DECLARE_DELEGATE_OneParam(CycleMarkerLoopRegionDelegate, ELoopModificationControls);
+	CycleMarkerLoopRegionDelegate CycleMarkerLoop;
 
 private:
 	UPROPERTY()
@@ -51,6 +70,9 @@ public:
 
 	void UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration) override;
 	void OverwriteTransformation() override;
+
+	void ModifyMarkerLoopRegion(ELoopModificationControls Modification) const;
+	void CycleMarkerLoopRegion(ELoopModificationControls Modification) const;
 
 #if WITH_EDITOR
 	void OverwriteSoundWaveData(USoundWave& InOutSoundWave) override;

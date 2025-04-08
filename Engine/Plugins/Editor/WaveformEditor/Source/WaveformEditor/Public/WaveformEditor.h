@@ -10,6 +10,7 @@
 #include "WaveformEditorZoomController.h"
 #include "WaveformTransformationTrimFade.h"
 #include "TransformedWaveformView.h"
+#include <WaveformTransformationMarkers.h>
 
 class IToolkitHost;
 class SDockTab;
@@ -110,6 +111,10 @@ private:
 
 	void ToggleFadeOut();
 	bool CanFadeOut();
+
+	TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
+	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
+	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
 	FTransformedWaveformView  WaveformView;
 
