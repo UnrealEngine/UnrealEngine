@@ -157,6 +157,7 @@ void VisualizeQuadsCS(
 	}
 
 	LumenVisualizationFinalize(
+		OutputScreenCoord,
 		ViewportUV,
 		CameraVector,
 		FinalColor.xyz);

@@ -4,6 +4,7 @@
 #define EYE_ADAPTATION_LOOSE_PARAMETERS 1
 #include "../EyeAdaptationCommon.ush"
 #include "../TonemapCommon.ush"
+#include "../ShaderPrint.ush"
 #include "LumenReflectionsCombine.ush"
 #include "LumenMaterial.ush"
 
@@ -44,15 +45,31 @@ float3 VisualizeTonemap(float3 LinearColor)
  * Common Lumen Visualization part, shared between SWRT and HWRT visualization shaders.
  */
 void LumenVisualizationFinalize(
+	uint2 OutputScreenCoord,
 	float2 ViewportUV,
 	float3 CameraVector,
 	inout float3 FinalColor)
 {
-	// The overview outputs after the tonemapper to overwrite editor primitives and must apply its own tonemapping
-	FinalColor.rgb = VisualizeTonemap(FinalColor.rgb);
+#if ENABLE_VISUALIZE_MODE
+	const int2 DebugScreenCoord = View.CursorPosition.x >= 0 ? View.CursorPosition : View.BufferSizeAndInvSize.xy / 2;
+	FShaderPrintContext DebugContext = InitShaderPrintContext(all(OutputScreenCoord == DebugScreenCoord), float2(0.6, 0.1));
+	if (DebugContext.bIsActive && VisualizeMode == VISUALIZE_MODE_ALBEDO)
+	{
+		Print(DebugContext, TEXT("LinearDiffuseColor: "));
+		Print(DebugContext, FinalColor);
+	}
+
+	if (VisualizeMode == VISUALIZE_MODE_ALBEDO)
+	{
+		FinalColor = LinearToSrgbBranchless(FinalColor);
+	}
+	else
+	{
+		// The overview outputs after the tonemapper to overwrite editor primitives and must apply its own tonemapping
+		FinalColor.rgb = VisualizeTonemap(FinalColor.rgb);	
+	}
 
 	// #lumen_todo: Implement Substrate support
-	#if ENABLE_VISUALIZE_MODE == 1
 	if (VisualizeMode == VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS)
 	{
 		const float2 GBufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + 0.5f) * View.BufferSizeAndInvSize.zw;
@@ -73,5 +90,5 @@ void LumenVisualizationFinalize(
 			FinalColor.rgb = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
 		}
 	}
-	#endif
+#endif
 }

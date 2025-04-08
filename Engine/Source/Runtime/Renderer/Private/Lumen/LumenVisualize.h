@@ -8,6 +8,7 @@
 #include "ShaderParameterMacros.h"
 #include "Math/IntPoint.h"
 #include "LumenReflections.h"
+#include "ShaderPrintParameters.h"
 
 class FScene;
 class FSceneTextureParameters;
@@ -39,6 +40,7 @@ namespace LumenVisualize
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSceneParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenVisualize::FTonemappingParameters, TonemappingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER(FIntPoint, InputViewSize)
 		SHADER_PARAMETER(FIntPoint, InputViewOffset)
 		SHADER_PARAMETER(FIntPoint, OutputViewSize)

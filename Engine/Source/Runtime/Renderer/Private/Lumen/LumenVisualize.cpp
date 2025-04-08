@@ -11,7 +11,6 @@
 #include "LumenMeshCards.h"
 #include "LumenRadianceCache.h"
 #include "DynamicMeshBuilder.h"
-#include "ShaderPrintParameters.h"
 #include "LumenScreenProbeGather.h"
 #include "DistanceFieldAtlas.h"
 #include "LumenSurfaceCacheFeedback.h"
@@ -386,7 +385,6 @@ class FVisualizeLumenSceneCursorDataCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenCardTracingParameters, TracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenVisualizeSceneSoftwareRayTracingParameters, VisualizeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DebugData)
-		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWSceneColor)
 	END_SHADER_PARAMETER_STRUCT()
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -756,6 +754,9 @@ void SetupVisualizeParameters(
 	{
 		LumenVisualize::FSceneParameters& CommonParameters = VisualizeParameters.CommonParameters;
 
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, CommonParameters.ShaderPrintUniformBuffer);
+
 		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer);
 		CommonParameters.VisualizeHiResSurface = GVisualizeLumenSceneHiResSurface ? 1 : 0;
 		CommonParameters.VisualizeMode = VisualizeMode;
@@ -949,15 +950,12 @@ void VisualizeLumenScene(
 
 	if (FrameTemporaries.DebugData != nullptr)
 	{
-		ShaderPrint::SetEnabled(true);
-
 		FVisualizeLumenSceneCursorDataCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeLumenSceneCursorDataCS::FParameters>();
 		PassParameters->DebugData = FrameTemporaries.DebugData;
 		PassParameters->RWSceneColor = SceneColorUAV;
 		PassParameters->SceneTextures = SceneTextures;
 		PassParameters->VisualizeParameters = VisualizeParameters;
 		PassParameters->TracingParameters = TracingParameters;
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 
 		FVisualizeLumenSceneCursorDataCS::FPermutationDomain PermutationVector;
 		auto ComputeShader = View.ShaderMap->GetShader<FVisualizeLumenSceneCursorDataCS>(PermutationVector);
@@ -1163,7 +1161,6 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 		PassParameters->SceneTextures = Inputs.SceneTextures;
 		PassParameters->VisualizeParameters = VisualizeParameters;
 		PassParameters->TracingParameters = TracingParameters;
-		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
 
 		FVisualizeLumenSceneCursorDataCS::FPermutationDomain PermutationVector;
 		auto ComputeShader = View.ShaderMap->GetShader<FVisualizeLumenSceneCursorDataCS>(PermutationVector);

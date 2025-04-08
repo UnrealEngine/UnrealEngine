@@ -649,6 +649,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		}
 
 		LumenVisualizationFinalize(
+			OutputScreenCoord,
 			ViewportUV,
 			Ray.Direction,
 			TraceResult.Lighting);
