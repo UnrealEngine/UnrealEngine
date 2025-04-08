@@ -130,7 +130,14 @@ void UCommonActivatableWidgetContainerBase::ReleaseSlateResources(bool bReleaseC
 	ReleasedWidgets.Empty();
 	WidgetList.Reset();
 
-	GeneratedWidgetsPool.ReleaseAll(true);
+	if (bResetPoolWhenReleasingSlateResources)
+	{
+		GeneratedWidgetsPool.ResetPool();
+	}
+	else
+	{
+		GeneratedWidgetsPool.ReleaseAll(true);
+	}
 }
 
 void UCommonActivatableWidgetContainerBase::OnWidgetRebuilt()

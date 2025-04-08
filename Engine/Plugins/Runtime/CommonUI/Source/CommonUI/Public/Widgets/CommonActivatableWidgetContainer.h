@@ -114,6 +114,14 @@ protected:
 	float TransitionDuration = 0.4f;
 
 	/**
+	 * Whether to completely reset the pool of widgets when slate resources are released.
+	 * This usually happens when changing maps. You may not want to have all frontend screens loaded taking up memory while in game and vice versa.
+	 * Enabling this means widgets will have to be loaded again when re-entering the map next time.
+	 */
+	UPROPERTY(EditAnywhere, Category = Performance)
+	bool bResetPoolWhenReleasingSlateResources = false;
+
+	/**
 	 * Controls how we will choose another widget if a transitioning widget is removed during the transition.
 	 * Note for Queues and Stacks, ECommonSwitcherTransitionFallbackStrategy::Previous is a good option.
 	 */
