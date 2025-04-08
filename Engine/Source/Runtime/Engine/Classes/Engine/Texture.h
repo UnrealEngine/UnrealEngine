@@ -1771,6 +1771,13 @@ public:
 		int32 IgnoredSizeZ;
 		GetBuiltTextureSize(TargetPlatformSettings,TargetPlatformControls,OutSizeX,OutSizeY,IgnoredSizeZ);
 	}
+	
+	/**
+	 * Get the dimensions of the largest mip of the texture when built, accounting for LODBias and other constraints
+	 *	 Returns the 3d size when built for the current platform.  Does not cause texture to get built.
+	 */
+	UFUNCTION(BlueprintCallable, meta = (DisplayName = "GetBuiltTextureSize"), Category = "Rendering|Texture")
+	FVector3f Blueprint_GetBuiltTextureSize();
 
 	/**
 	 * Serializes cooked platform data.
