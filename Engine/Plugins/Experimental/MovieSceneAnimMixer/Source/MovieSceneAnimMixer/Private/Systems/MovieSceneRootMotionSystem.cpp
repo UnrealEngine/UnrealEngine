@@ -178,17 +178,18 @@ void FMovieSceneMixerRootMotionComponentData::Initialize()
 		|| (RootDestination == EMovieSceneRootMotionDestination::Component && RootComponent != Target);
 }
 
-FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions)
+FAnimNextConvertRootMotionToWorldSpaceTask::FAnimNextConvertRootMotionToWorldSpaceTask(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InRootTransform, const FVector& InRootOffsetOrigin, ESpaceConversions InConversions)
 	: WeakRootMotionData(InRootMotionData)
-	, BaseTransform(InBaseTransform)
+	, RootTransform(InRootTransform)
 	, TransformOrigin(InTransformOrigin)
+	, RootOffsetOrigin(InRootOffsetOrigin)
 	, Conversions(InConversions)
 {
 }
 
-FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpaceTask::Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InBaseTransform, ESpaceConversions InConversions)
+FAnimNextConvertRootMotionToWorldSpaceTask FAnimNextConvertRootMotionToWorldSpaceTask::Make(const TSharedPtr<FMovieSceneMixerRootMotionComponentData>& InRootMotionData, const FTransform& InTransformOrigin, const FTransform& InRootTransform, const FVector& InRootOffsetOrigin, ESpaceConversions InConversions)
 {
-	return FAnimNextConvertRootMotionToWorldSpaceTask(InRootMotionData, InTransformOrigin, InBaseTransform, InConversions);
+	return FAnimNextConvertRootMotionToWorldSpaceTask(InRootMotionData, InTransformOrigin, InRootTransform, InRootOffsetOrigin, InConversions);
 }
 
 void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
@@ -215,7 +216,9 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluati
 		return;
 	}
 
-	FTransform RelativeTransform = RootMotionAttribute->Value;
+	FTransform RelativeTransform = EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOverride)
+		? RootTransform
+		: RootMotionAttribute->Value;
 
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = WeakRootMotionData.Pin();
 	if (RootMotionData)
@@ -228,16 +231,20 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::AnimNext::FEvaluati
 				RelativeTransform.SetTranslation(InverseMeshToActorRotation.GetValue() * RelativeTransform.GetTranslation());
 			}
 		}
+	}
 
-		if (EnumHasAnyFlags(Conversions, ESpaceConversions::PreBaseTransform))
-		{
-			RelativeTransform = RelativeTransform * BaseTransform;
-		}
-		else if (EnumHasAnyFlags(Conversions, ESpaceConversions::PostBaseTransform))
-		{
-			RelativeTransform = BaseTransform * RelativeTransform;
-		}
+	// Apply root transform offsets if necessary
+	if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+	{
+		// Multiply by the inverse of the root origin to get the root motion relative to the origin
+		RelativeTransform *= FTransform(-RootOffsetOrigin);
+		RelativeTransform = RelativeTransform * RootTransform;
+		// Put the transform back in component space
+		RelativeTransform *= FTransform(RootOffsetOrigin);
+	}
 
+	if (RootMotionData)
+	{
 		if (EnumHasAnyFlags(Conversions, ESpaceConversions::AnimationToWorld))
 		{
 			RelativeTransform *= RootMotionData->ActorTransform;

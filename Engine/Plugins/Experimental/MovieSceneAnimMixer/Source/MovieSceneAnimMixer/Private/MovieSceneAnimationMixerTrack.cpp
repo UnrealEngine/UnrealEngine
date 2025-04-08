@@ -5,7 +5,23 @@
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "AnimMixerComponentTypes.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
+
+#define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrack"
+
+bool FMovieSceneByteChannelDefaultOnly::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	static const FName MovieSceneByteChannel("MovieSceneByteChannel");
+	if (Tag.GetType().IsStruct(MovieSceneByteChannel))
+	{
+		StaticStruct()->SerializeItem(Slot, this, nullptr);
+		return true;
+	}
+
+	return false;
+}
 
 UMovieSceneAnimationBaseTransformDecoration::UMovieSceneAnimationBaseTransformDecoration(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
@@ -19,72 +35,104 @@ UMovieSceneAnimationBaseTransformDecoration::UMovieSceneAnimationBaseTransformDe
 
 	RootMotionSpace.SetEnum(StaticEnum<EMovieSceneRootMotionSpace>());
 	RootMotionSpace.SetDefault((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
+
+	TransformMode.SetEnum(StaticEnum<EMovieSceneRootMotionTransformMode>());
+	TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
+}
+
+EMovieSceneRootMotionTransformMode UMovieSceneAnimationBaseTransformDecoration::GetRootTransformMode() const
+{
+	return (EMovieSceneRootMotionTransformMode)TransformMode.GetDefault().Get((uint8)EMovieSceneRootMotionTransformMode::Offset);
 }
 
 EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData)
 {
-#if WITH_EDITOR
+	EMovieSceneRootMotionTransformMode CurrentTransformMode = GetRootTransformMode();
 
-	FText LocationGroup = NSLOCTEXT("BaseTransformDecoration", "RootBaseLocation", "Root Base Location");
+#if WITH_EDITOR
+	FText Group = LOCTEXT("RootMotion", "Root Motion");
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseLocation.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), LocationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+		ChannelMetaData.SetIdentifiers("Space", LOCTEXT("Space", "Space"), Group);
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = 0;
-		OutProxyData.Add(Location[0], ChannelMetaData, TMovieSceneExternalValue<double>());
+		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseLocation.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), LocationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+		ChannelMetaData.SetIdentifiers("Root Mode", LOCTEXT("Mode", "Mode"), Group);
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = 1;
-		OutProxyData.Add(Location[1], ChannelMetaData, TMovieSceneExternalValue<double>());
-	}
-	{
-		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseLocation.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), LocationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 2;
-		OutProxyData.Add(Location[2], ChannelMetaData, TMovieSceneExternalValue<double>());
+		OutProxyData.Add(TransformMode, ChannelMetaData, TMovieSceneExternalValue<uint8>());
 	}
 
-	FText RotationGroup = NSLOCTEXT("BaseTransformDecoration", "RootBaseRotation", "Root Base Rotation");
+	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Asset)
 	{
-		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseRotation.X", NSLOCTEXT("BaseTransformDecoration", "RotationX", "Roll"), RotationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 3;
-		OutProxyData.Add(Rotation[0], ChannelMetaData, TMovieSceneExternalValue<double>());
-	}
-	{
-		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseRotation.Y", NSLOCTEXT("BaseTransformDecoration", "RotationY", "Pitch"), RotationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 4;
-		OutProxyData.Add(Rotation[1], ChannelMetaData, TMovieSceneExternalValue<double>());
-	}
-	{
-		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("RootBaseRotation.Z", NSLOCTEXT("BaseTransformDecoration", "RotationZ", "Yaw"), RotationGroup);
-		ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 5;
-		OutProxyData.Add(Rotation[2], ChannelMetaData, TMovieSceneExternalValue<double>());
-	}
-	{
-		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("Space", NSLOCTEXT("BaseTransformDecoration", "Space", "Space"));
-		ChannelMetaData.WeakOwningObject = this;
-		ChannelMetaData.SortOrder = 6;
-		OutProxyData.Add(RootMotionSpace, ChannelMetaData, TMovieSceneExternalValue<uint8>());
+		FName SliderExponent("SliderExponent");
+
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.X", AxisDisplayInfo::GetAxisDisplayName(EAxisList::X), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 2;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Location[0], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.Y", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Y), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 3;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Location[1], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseLocation.Z", AxisDisplayInfo::GetAxisDisplayName(EAxisList::Z), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 4;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Location[2], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.X", LOCTEXT("RotationX", "Roll"), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 5;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Rotation[0], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.Y", LOCTEXT("RotationY", "Pitch"), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 6;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Rotation[1], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
+		{
+			FMovieSceneChannelMetaData ChannelMetaData;
+			ChannelMetaData.SetIdentifiers("RootBaseRotation.Z", LOCTEXT("RotationZ", "Yaw"), Group);
+			ChannelMetaData.Color = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+			ChannelMetaData.WeakOwningObject = this;
+			ChannelMetaData.SortOrder = 7;
+			ChannelMetaData.PropertyMetaData.Add(SliderExponent, TEXT("0.2"));
+			OutProxyData.Add(Rotation[2], ChannelMetaData, TMovieSceneExternalValue<double>());
+		}
 	}
 
 #else
+
+	if (CurrentTransformMode != EMovieSceneRootMotionTransformMode::Asset)
+	{
+		OutProxyData.Add(RootMotionSpace);
+		OutProxyData.Add(TransformMode);
+	}
 
 	OutProxyData.Add(Location[0]);
 	OutProxyData.Add(Location[1]);
@@ -94,27 +142,41 @@ EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::Populat
 	OutProxyData.Add(Rotation[1]);
 	OutProxyData.Add(Rotation[2]);
 
-	OutProxyData.Add(RootMotionSpace);
-
 #endif
 
-	return EMovieSceneChannelProxyType::Static;
+	return EMovieSceneChannelProxyType::Dynamic;
 }
 
 void UMovieSceneAnimationBaseTransformDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
+	FMovieSceneRootMotionSettings RootMotionSettings;
+	{
+		RootMotionSettings.RootMotionSpace = (EMovieSceneRootMotionSpace)RootMotionSpace.GetDefault().Get((uint8)EMovieSceneRootMotionSpace::AnimationSpace);
+		RootMotionSettings.TransformMode   = GetRootTransformMode();
+
+		UMovieSceneSkeletalAnimationSection* AnimSection = GetTypedOuter<UMovieSceneSkeletalAnimationSection>();
+		if (AnimSection)
+		{
+			RootMotionSettings.LegacySwapRootBone = AnimSection->Params.SwapRootBone;
+		}
+	}
+
+	RootMotionSettings.RootOriginLocation = RootOriginLocation;
+
+	const bool bAddTransform = RootMotionSettings.TransformMode != EMovieSceneRootMotionTransformMode::Asset;
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
-		.Add(BuiltInComponents->DoubleChannel[0], &Location[0])
-		.Add(BuiltInComponents->DoubleChannel[1], &Location[1])
-		.Add(BuiltInComponents->DoubleChannel[2], &Location[2])
-		.Add(BuiltInComponents->DoubleChannel[3], &Rotation[0])
-		.Add(BuiltInComponents->DoubleChannel[4], &Rotation[1])
-		.Add(BuiltInComponents->DoubleChannel[5], &Rotation[2])
-		.Add(BuiltInComponents->ByteChannel, &RootMotionSpace)
+		.AddConditional(BuiltInComponents->DoubleChannel[0], &Location[0], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[1], &Location[1], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[2], &Location[2], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[3], &Rotation[0], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[4], &Rotation[1], bAddTransform)
+		.AddConditional(BuiltInComponents->DoubleChannel[5], &Rotation[2], bAddTransform)
+		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
 	);
 }
 
@@ -227,3 +289,6 @@ bool UMovieSceneAnimationMixerTrack::CanRename() const
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+
+#undef LOCTEXT_NAMESPACE

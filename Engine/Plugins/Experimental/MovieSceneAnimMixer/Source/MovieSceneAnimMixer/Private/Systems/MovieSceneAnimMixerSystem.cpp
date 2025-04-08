@@ -222,39 +222,61 @@ namespace UE::MovieScene
 					// Evaluate the pose itself
 					Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry->EvalTask);
 
-					FTransform TransformOrigin;
-					ESpaceConversions Conversion = ESpaceConversions::None;
-
-					EMovieSceneRootMotionSpace ThisRootSpace = MixerEntry->RootMotionSettings
-						? MixerEntry->RootMotionSettings->RootMotionSpace
-						: EMovieSceneRootMotionSpace::AnimationSpace;
-
-					FTransform RootBaseTransform = MixerEntry->RootMotionSettings
-						? FTransform(MixerEntry->RootMotionSettings->RootBaseRotation, MixerEntry->RootMotionSettings->RootBaseLocation)
-						: FTransform::Identity;
-
-					if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+					// Handle root space conversions and manipulations
 					{
-						Conversion = ESpaceConversions::ComponentToActorRotation | ESpaceConversions::PreBaseTransform;
-						if (bRootComponentHasKeyedTransform)
+						FTransform TransformOrigin  = FTransform::Identity;
+						FTransform RootTransform    = FTransform::Identity;
+						FVector    RootOffsetOrigin = FVector(ForceInitToZero);
+
+						ESpaceConversions Conversion = ESpaceConversions::None;
+						EMovieSceneRootMotionSpace ThisRootSpace = EMovieSceneRootMotionSpace::AnimationSpace;
+
+						if (MixerEntry->RootMotionSettings)
 						{
-							Conversion |= ESpaceConversions::AnimationToWorld;
-						}
-						else if (TransformOriginSystem && TransformOriginSystem->GetTransformOrigin(MixerEntry->InstanceHandle, TransformOrigin))
-						{
-							Conversion |= ESpaceConversions::TransformOriginToWorld;
-						}
-					}
-					else if (RootBaseTransform.GetLocation().IsZero() || !RootBaseTransform.GetRotation().IsIdentity())
-					{
-						Conversion = ESpaceConversions::PostBaseTransform;
-					}
+							ThisRootSpace = MixerEntry->RootMotionSettings->RootMotionSpace;
 
-					if (Conversion != ESpaceConversions::None)
-					{
-						// Need to convert root motion attribute to world space for blending, insert task to do that
-						Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(
-							RootMotion, TransformOrigin, RootBaseTransform, Conversion));
+							// If we have a root location or rotation offset/override, set that up
+							const bool bHasLocation = !MixerEntry->RootMotionSettings->RootLocation.IsZero();
+							const bool bHasRotation = !MixerEntry->RootMotionSettings->RootRotation.IsIdentity();
+							if (bHasLocation || bHasRotation)
+							{
+								if (MixerEntry->RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Offset)
+								{
+									Conversion |= ESpaceConversions::RootTransformOffset;
+									RootOffsetOrigin = MixerEntry->RootMotionSettings->RootOriginLocation;
+								}
+								else
+								{
+									Conversion |= ESpaceConversions::RootTransformOverride;
+								}
+
+								RootTransform = FTransform(
+									MixerEntry->RootMotionSettings->RootRotation,
+									MixerEntry->RootMotionSettings->RootLocation
+									);
+							}
+						}
+
+						if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)
+						{
+							Conversion |= ESpaceConversions::ComponentToActorRotation;
+
+							if (bRootComponentHasKeyedTransform)
+							{
+								Conversion |= ESpaceConversions::AnimationToWorld;
+							}
+							else if (TransformOriginSystem && TransformOriginSystem->GetTransformOrigin(MixerEntry->InstanceHandle, TransformOrigin))
+							{
+								Conversion |= ESpaceConversions::TransformOriginToWorld;
+							}
+						}
+
+						if (Conversion != ESpaceConversions::None)
+						{
+							// Need to convert root motion attribute to world space for blending, insert task to do that
+							Mixer->EvaluationProgram->AppendTask(FAnimNextConvertRootMotionToWorldSpaceTask::Make(
+								RootMotion, TransformOrigin, RootTransform, RootOffsetOrigin, Conversion));
+						}
 					}
 
 					if (MixerEntry->bRequiresBlend)

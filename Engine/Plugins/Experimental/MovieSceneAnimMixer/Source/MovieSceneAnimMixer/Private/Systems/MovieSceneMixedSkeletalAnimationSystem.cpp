@@ -28,7 +28,6 @@
 #include "Component/AnimNextComponent.h"
 #include "Systems/MovieSceneComponentTransformSystem.h"
 #include "Systems/MovieSceneQuaternionInterpolationRotationSystem.h"
-#include "Systems/ByteChannelEvaluatorSystem.h"
 #include "Systems/MovieSceneTransformOriginSystem.h"
 #include "EntitySystem/MovieSceneBoundObjectInstantiator.h"
 #include "EntitySystem/MovieSceneBoundSceneComponentInstantiator.h"
@@ -133,10 +132,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 				}
 
 				OutPriorities[Index] = SkeletalAnim.Section->MixedAnimationPriority;
-				OutRootMotionSettings[Index].RootMotionSpace = EMovieSceneRootMotionSpace::AnimationSpace;
 
-
-				bool bHasRootMotionOverride = false;
 				UMovieSceneCommonAnimationTrack* Track = SkeletalAnim.Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 				UMovieSceneSkeletalAnimationTrack* SkelAnimTrack = Cast<UMovieSceneSkeletalAnimationTrack>(Track);
 
@@ -167,6 +163,8 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					}
 				}
 
+				OutRootMotionSettings[Index].bHasRootMotionOverride = false;
+
 				if (Track)
 				{
 					if (Track->RootMotionParams.bRootMotionsDirty) 
@@ -177,14 +175,8 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 
 					if (Track->RootMotionParams.bHaveRootMotion)
 					{
-						bHasRootMotionOverride = true;
-						OutRootMotionSettings[Index].RootMotionOverride.Emplace();
+						OutRootMotionSettings[Index].bHasRootMotionOverride = true;
 					}
-				}
-
-				if (!bHasRootMotionOverride)
-				{
-					OutRootMotionSettings[Index].RootMotionOverride.Reset();
 				}
 			}
 		}
@@ -198,26 +190,20 @@ struct FGatherMixableRootMotion
 	static void ForEachEntity(
 		const FMovieSceneSkeletalAnimationComponentData& SkeletalAnimation,
 		FFrameTime EvalTime,
-		const uint8* RootMotionSpace,
 		FMovieSceneRootMotionSettings& RootMotionSettings
 		)
 	{
-		if (RootMotionSpace)
-		{
-			RootMotionSettings.RootMotionSpace = (EMovieSceneRootMotionSpace)*RootMotionSpace;
-		}
-
-		if (RootMotionSettings.RootMotionOverride.IsSet())
+		if (RootMotionSettings.bHasRootMotionOverride)
 		{
 			UMovieSceneSkeletalAnimationSection::FRootMotionParams RootMotionParams;
 
 			SkeletalAnimation.Section->GetRootMotion(EvalTime, RootMotionParams);
 			if (RootMotionParams.Transform.IsSet())
 			{
-				RootMotionSettings.RootMotionOverride = FSkeletalAnimationRootMotionOverride();
-				RootMotionSettings.RootMotionOverride->RootMotion = RootMotionParams.Transform.GetValue();
-				RootMotionSettings.RootMotionOverride->bBlendFirstChildOfRoot = RootMotionParams.bBlendFirstChildOfRoot;
-				RootMotionSettings.RootMotionOverride->ChildBoneIndex = RootMotionParams.ChildBoneIndex;
+				RootMotionSettings.RootOverrideLocation = RootMotionParams.Transform->GetLocation();
+				RootMotionSettings.RootOverrideRotation = RootMotionParams.Transform->GetRotation();
+				RootMotionSettings.bBlendFirstChildOfRoot = RootMotionParams.bBlendFirstChildOfRoot;
+				RootMotionSettings.ChildBoneIndex = RootMotionParams.ChildBoneIndex;
 			}
 		}
 	}
@@ -247,7 +233,6 @@ struct FGatherMixableSkeletalAnimations
 		TWriteOptional<FMovieSceneRootMotionSettings> OptionalRootMotionSettings,
 		const double* OptLocationX, const double* OptLocationY, const double* OptLocationZ,
 		const double* OptRotationX, const double* OptRotationY, const double* OptRotationZ,
-		const uint8* OptSpaces,
 		TWrite<TSharedPtr<FAnimNextEvaluationTask>> EvalTask) const
 	{
 		// Gather all the skeletal animations currently active in all sequences.
@@ -348,8 +333,19 @@ struct FGatherMixableSkeletalAnimations
 			AnimData.AnimSequence = AnimSequence;
 			if (OptionalRootMotionSettings)
 			{
-				AnimData.RootMotionOverride = OptionalRootMotionSettings[Index].RootMotionOverride;
-				AnimData.LegacySwapRootBone = OptionalRootMotionSettings[Index].LegacySwapRootBone;
+				if (OptionalRootMotionSettings[Index].bHasRootMotionOverride)
+				{
+					FSkeletalAnimationRootMotionOverride NewOverride;
+					NewOverride.RootMotion = FTransform(OptionalRootMotionSettings[Index].RootOverrideRotation, OptionalRootMotionSettings[Index].RootOverrideLocation);
+					NewOverride.ChildBoneIndex = OptionalRootMotionSettings[Index].ChildBoneIndex;
+					NewOverride.bBlendFirstChildOfRoot = OptionalRootMotionSettings[Index].bBlendFirstChildOfRoot;
+
+					AnimData.RootMotionOverride = NewOverride;
+				}
+				else
+				{
+					AnimData.RootMotionOverride.Reset();
+				}
 			}
 			AnimData.FromPosition = PreviousEvalTime;
 			AnimData.ToPosition = EvalTime;
@@ -370,8 +366,8 @@ struct FGatherMixableSkeletalAnimations
 
 			if (OptionalRootMotionSettings)
 			{
-				FVector  CurrentLocation = OptionalRootMotionSettings[Index].RootBaseLocation;
-				FRotator CurrentRotation = OptionalRootMotionSettings[Index].RootBaseRotation.Rotator();
+				FVector  CurrentLocation = OptionalRootMotionSettings[Index].RootLocation;
+				FRotator CurrentRotation = OptionalRootMotionSettings[Index].RootRotation.Rotator();
 
 				if (OptLocationX) { CurrentLocation.X = OptLocationX[Index]; }
 				if (OptLocationY) { CurrentLocation.Y = OptLocationY[Index]; }
@@ -380,8 +376,8 @@ struct FGatherMixableSkeletalAnimations
 				if (OptRotationY) { CurrentRotation.Pitch = OptRotationY[Index]; }
 				if (OptRotationZ) { CurrentRotation.Yaw   = OptRotationZ[Index]; }
 
-				OptionalRootMotionSettings[Index].RootBaseLocation = CurrentLocation;
-				OptionalRootMotionSettings[Index].RootBaseRotation = CurrentRotation.Quaternion();
+				OptionalRootMotionSettings[Index].RootLocation = CurrentLocation;
+				OptionalRootMotionSettings[Index].RootRotation = CurrentRotation.Quaternion();
 			}
 		}
 	}
@@ -518,7 +514,6 @@ UMovieSceneMixedSkeletalAnimationSystem::UMovieSceneMixedSkeletalAnimationSystem
 		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get(); 
 
 		DefineImplicitPrerequisite(UMovieSceneEvalTimeSystem::StaticClass(), GetClass());
-		DefineImplicitPrerequisite(UByteChannelEvaluatorSystem::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneGenericBoundObjectInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneBoundSceneComponentInstantiator::StaticClass(), GetClass());
 		DefineImplicitPrerequisite(UMovieSceneTransformOriginSystem::StaticClass(), GetClass());
@@ -572,7 +567,6 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 	FTaskID GatherRootMotionTask = FEntityTaskBuilder()
 		.Read(TrackComponents->SkeletalAnimation)
 		.Read(BuiltInComponents->EvalTime)
-		.ReadOptional(BuiltInComponents->ByteResult)      // Root Space
 		.Write(AnimMixerComponents->RootMotionSettings)
 		.SetDesiredThread(ENamedThreads::GameThread_Local)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -592,7 +586,6 @@ void UMovieSceneMixedSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::Movi
 		.ReadOptional(BuiltInComponents->DoubleResult[3]) // Root Rotation Offset X
 		.ReadOptional(BuiltInComponents->DoubleResult[4]) // Root Rotation Offset Y
 		.ReadOptional(BuiltInComponents->DoubleResult[5]) // Root Rotation Offset Z
-		.ReadOptional(BuiltInComponents->ByteResult)      // Root Space
 		.Write(AnimMixerComponents->Task)
 		.FilterAll( { TrackComponents->Tags.AnimMixerPoseProducer })
 		.FilterNone({ BuiltInComponents->Tags.Ignored})

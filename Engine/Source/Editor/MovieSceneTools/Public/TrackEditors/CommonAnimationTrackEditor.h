@@ -178,7 +178,7 @@ protected:
 protected:
 
 	/** The section we are visualizing */
-	UMovieSceneSkeletalAnimationSection& Section;
+	TWeakObjectPtr<UMovieSceneSkeletalAnimationSection> WeakSection;
 
 	/** Used to draw animation frame, need selection state and local time*/
 	TWeakPtr<ISequencer> Sequencer;

@@ -598,7 +598,7 @@ private:
 
 
 FCommonAnimationSection::FCommonAnimationSection( UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer)
-	: Section(*CastChecked<UMovieSceneSkeletalAnimationSection>(&InSection))
+	: WeakSection(CastChecked<UMovieSceneSkeletalAnimationSection>(&InSection))
 	, Sequencer(InSequencer)
 	, PreDilatePlayRate(1.0)
 {
@@ -610,16 +610,22 @@ FCommonAnimationSection::~FCommonAnimationSection()
 
 void FCommonAnimationSection::BeginDilateSection()
 {
-	if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
 	{
-		PreDilatePlayRate = Section.Params.PlayRate.AsFixedPlayRate(); //make sure to cache the play rate
+		return;
 	}
-	else if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+
+	if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
 	{
-		FMovieSceneTimeWarpChannel* Channel = Section.GetChannelProxy().GetChannel<FMovieSceneTimeWarpChannel>(0);
+		PreDilatePlayRate = Section->Params.PlayRate.AsFixedPlayRate(); //make sure to cache the play rate
+	}
+	else if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+	{
+		FMovieSceneTimeWarpChannel* Channel = Section->GetChannelProxy().GetChannel<FMovieSceneTimeWarpChannel>(0);
 		if (Channel)
 		{
-			Section.Params.PlayRate.AsCustom()->Modify();
+			Section->Params.PlayRate.AsCustom()->Modify();
 			PreDilateChannel = MakeUnique<FMovieSceneTimeWarpChannel>(*Channel);
 		}
 	}
@@ -627,13 +633,19 @@ void FCommonAnimationSection::BeginDilateSection()
 
 void FCommonAnimationSection::DilateSection(const TRange<FFrameNumber>& NewRange, float DilationFactor)
 {
-	if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
 	{
-		Section.Params.PlayRate.Set(PreDilatePlayRate / DilationFactor);
+		return;
 	}
-	else if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+
+	if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
 	{
-		FMovieSceneTimeWarpChannel* Channel = Section.GetChannelProxy().GetChannel<FMovieSceneTimeWarpChannel>(0);
+		Section->Params.PlayRate.Set(PreDilatePlayRate / DilationFactor);
+	}
+	else if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+	{
+		FMovieSceneTimeWarpChannel* Channel = Section->GetChannelProxy().GetChannel<FMovieSceneTimeWarpChannel>(0);
 		if (Channel)
 		{
 			*Channel = *PreDilateChannel;
@@ -641,28 +653,34 @@ void FCommonAnimationSection::DilateSection(const TRange<FFrameNumber>& NewRange
 			// Dilate the times
 			Dilate(Channel, FFrameNumber(0), DilationFactor);
 
-			Section.Params.PlayRate.AsCustom()->MarkAsChanged();
+			Section->Params.PlayRate.AsCustom()->MarkAsChanged();
 		}
 	}
-	Section.SetRange(NewRange);
+	Section->SetRange(NewRange);
 }
 
 UMovieSceneSection* FCommonAnimationSection::GetSectionObject()
 { 
-	return &Section;
+	return WeakSection.Get();
 }
 
 FText FCommonAnimationSection::GetSectionTitle() const
 {
-	if (Section.Params.Animation != nullptr)
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
 	{
-		if (!Section.Params.MirrorDataTable)
+		return FText();
+	}
+
+	if (Section->Params.Animation != nullptr)
+	{
+		if (!Section->Params.MirrorDataTable)
 		{
-			return FText::FromString( Section.Params.Animation->GetName() );
+			return FText::FromString( Section->Params.Animation->GetName() );
 		}
 		else
 		{
-			return FText::Format(LOCTEXT("SectionTitleContentFormat", "{0} mirrored with {1}"), FText::FromString(Section.Params.Animation->GetName()), FText::FromString(Section.Params.MirrorDataTable->GetName()));
+			return FText::Format(LOCTEXT("SectionTitleContentFormat", "{0} mirrored with {1}"), FText::FromString(Section->Params.Animation->GetName()), FText::FromString(Section->Params.MirrorDataTable->GetName()));
 		}
 	}
 	return LOCTEXT("NoAnimationSection", "No Animation");
@@ -670,22 +688,23 @@ FText FCommonAnimationSection::GetSectionTitle() const
 
 FText FCommonAnimationSection::GetSectionToolTip() const
 {
-	if (Section.Params.Animation != nullptr && Section.HasStartFrame() && Section.HasEndFrame())
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (Section && Section->Params.Animation != nullptr && Section->HasStartFrame() && Section->HasEndFrame())
 	{
-		UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
+		UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>();
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 
-		FMovieSceneSequenceTransform Transform = Section.Params.MakeTransform(TickResolution, Section.GetRange());
+		FMovieSceneSequenceTransform Transform = Section->Params.MakeTransform(TickResolution, Section->GetRange());
 
 		const double StartTime     = Transform.TransformTime(0).AsDecimal();
-		const float  SectionLength = Section.GetRange().Size<FFrameTime>() / TickResolution;
+		const float  SectionLength = Section->GetRange().Size<FFrameTime>() / TickResolution;
 
-		if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
+		if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::FixedPlayRate)
 		{
-			const double PlayRate = Section.Params.PlayRate.AsFixedPlayRate();
+			const double PlayRate = Section->Params.PlayRate.AsFixedPlayRate();
 			return FText::Format(LOCTEXT("ToolTipContentFormat_FixedPlayRate", "Start: {0}s\nDuration: {1}s\nPlay Rate: {2}x"), StartTime, SectionLength, PlayRate);
 		}
-		else if (Section.Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+		else if (Section->Params.PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
 		{
 			return FText::Format(LOCTEXT("ToolTipContentFormat_TimwWarp", "Start: {0}s\nDuration: {1}s\nPlay Rate: Variable"), StartTime, SectionLength);
 		}
@@ -695,13 +714,15 @@ FText FCommonAnimationSection::GetSectionToolTip() const
 
 TOptional<FFrameTime> FCommonAnimationSection::GetSectionTime(FSequencerSectionPainter& InPainter) const
 {
-	if (!InPainter.bIsSelected || !Sequencer.Pin() || Section.Params.Animation == nullptr)
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+
+	if (!Section || !InPainter.bIsSelected || !Sequencer.Pin() || Section->Params.Animation == nullptr)
 	{
 		return TOptional<FFrameTime>();
 	}
 
 	FFrameTime CurrentTime = Sequencer.Pin()->GetLocalTime().Time;
-	if (!Section.GetRange().Contains(CurrentTime.FrameNumber))
+	if (!Section->GetRange().Contains(CurrentTime.FrameNumber))
 	{
 		return TOptional<FFrameTime>();
 	}
@@ -710,11 +731,11 @@ TOptional<FFrameTime> FCommonAnimationSection::GetSectionTime(FSequencerSectionP
 	FFrameRate TickResolution = TimeToPixelConverter.GetTickResolution();
 
 	// Draw the current time next to the scrub handle
-	const double AnimTime = Section.MapTimeToAnimation(CurrentTime, TickResolution);
-	const FFrameRate SamplingFrameRate = Section.Params.Animation->GetSamplingFrameRate();
+	const double AnimTime = Section->MapTimeToAnimation(CurrentTime, TickResolution);
+	const FFrameRate SamplingFrameRate = Section->Params.Animation->GetSamplingFrameRate();
 
 	FQualifiedFrameTime HintFrameTime;
-	if (!UAnimationBlueprintLibrary::EvaluateRootBoneTimecodeAttributesAtTime(Section.Params.Animation, static_cast<float>(AnimTime), HintFrameTime))
+	if (!UAnimationBlueprintLibrary::EvaluateRootBoneTimecodeAttributesAtTime(Section->Params.Animation, static_cast<float>(AnimTime), HintFrameTime))
 	{
 		const FFrameTime FrameTime = SamplingFrameRate.AsFrameTime(AnimTime);
 		HintFrameTime = FQualifiedFrameTime(FrameTime, SamplingFrameRate);
@@ -741,7 +762,7 @@ TOptional<FFrameTime> FCommonAnimationSection::GetSectionTime(FSequencerSectionP
 	FFrameNumberInterface FrameNumberInterface(DisplayFormatAttr, ZeroPadFrameNumbersAttr, TickResolutionAttr, DisplayRateAttr);
 
 	float Subframe = 0.0f;
-	if (UAnimationBlueprintLibrary::EvaluateRootBoneTimecodeSubframeAttributeAtTime(Section.Params.Animation, static_cast<float>(AnimTime), Subframe))
+	if (UAnimationBlueprintLibrary::EvaluateRootBoneTimecodeSubframeAttributeAtTime(Section->Params.Animation, static_cast<float>(AnimTime), Subframe))
 	{
 		if (FMath::IsNearlyEqual(Subframe, FMath::RoundToFloat(Subframe)))
 		{
@@ -773,29 +794,35 @@ int32 FCommonAnimationSection::OnPaintSection( FSequencerSectionPainter& Painter
 {
 	using namespace UE::MovieScene;
 
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
+	{
+		return Painter.LayerId;
+	}
+
 	const ESlateDrawEffect DrawEffects = Painter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 	
 	const FTimeToPixel& TimeToPixelConverter = Painter.GetTimeConverter();
 
 	int32 LayerId = Painter.PaintSectionBackground();
 
-	if (!Section.HasStartFrame() || !Section.HasEndFrame())
+	if (!Section->HasStartFrame() || !Section->HasEndFrame())
 	{
 		return LayerId;
 	}
 
 	FFrameRate TickResolution = TimeToPixelConverter.GetTickResolution();
 
-	const FFrameNumber StartFrame = Section.GetInclusiveStartFrame();
-	const FFrameNumber EndFrame   = Section.GetExclusiveEndFrame();
+	const FFrameNumber StartFrame = Section->GetInclusiveStartFrame();
+	const FFrameNumber EndFrame   = Section->GetExclusiveEndFrame();
 
-	if (UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>())
+	if (UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>())
 	{
 		FFrameRate FrameRate = MovieScene->GetTickResolution();
-		FMovieSceneSequenceTransform OuterToInnerTransform = Section.Params.MakeTransform(FrameRate, Section.GetRange());
+		FMovieSceneSequenceTransform OuterToInnerTransform = Section->Params.MakeTransform(FrameRate, Section->GetRange());
 
 		// As seconds represented as a FFrameTime
-		FFrameTime LoopStart = FFrameTime::FromDecimal(Section.Params.StartFrameOffset / FrameRate);
+		FFrameTime LoopStart = FFrameTime::FromDecimal(Section->Params.StartFrameOffset / FrameRate);
 
 		FLinearColor SectionTint = Painter.GetSectionColor().LinearRGBToHSV();
 		SectionTint.B *= 0.1f;
@@ -837,16 +864,24 @@ int32 FCommonAnimationSection::OnPaintSection( FSequencerSectionPainter& Painter
 
 void FCommonAnimationSection::BeginResizeSection()
 {
-	const FFrameRate FrameRate = Section.GetTypedOuter<UMovieScene>()->GetTickResolution();
-	InitialDragTransform = MakeUnique<FMovieSceneSequenceTransform>(Section.Params.MakeTransform(FrameRate, Section.GetRange()));
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
+	{
+		return;
+	}
+
+	const FFrameRate FrameRate = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+	InitialDragTransform = MakeUnique<FMovieSceneSequenceTransform>(Section->Params.MakeTransform(FrameRate, Section->GetRange()));
 }
 
 void FCommonAnimationSection::ResizeSection(ESequencerSectionResizeMode ResizeMode, FFrameNumber ResizeTime)
 {
-	if (ResizeMode == SSRM_LeadingEdge && Section.Params.PlayRate.GetType() != EMovieSceneTimeWarpType::Custom)
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+
+	if (Section && ResizeMode == SSRM_LeadingEdge && Section->Params.PlayRate.GetType() != EMovieSceneTimeWarpType::Custom)
 	{
-		const FFrameRate FrameRate = Section.GetTypedOuter<UMovieScene>()->GetTickResolution();
-		Section.Params.FirstLoopStartFrameOffset = (InitialDragTransform->TransformTime(ResizeTime).AsDecimal() * FrameRate).RoundToFrame();
+		const FFrameRate FrameRate = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		Section->Params.FirstLoopStartFrameOffset = (InitialDragTransform->TransformTime(ResizeTime).AsDecimal() * FrameRate).RoundToFrame();
 	}
 
 	ISequencerSection::ResizeSection(ResizeMode, ResizeTime);
@@ -859,15 +894,23 @@ void FCommonAnimationSection::BeginSlipSection()
 
 void FCommonAnimationSection::SlipSection(FFrameNumber SlipTime)
 {
-	const FFrameRate FrameRate = Section.GetTypedOuter<UMovieScene>()->GetTickResolution();
-	Section.Params.FirstLoopStartFrameOffset = (InitialDragTransform->TransformTime(SlipTime).AsDecimal() * FrameRate).RoundToFrame();
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (Section)
+	{
+		const FFrameRate FrameRate = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		Section->Params.FirstLoopStartFrameOffset = (InitialDragTransform->TransformTime(SlipTime).AsDecimal() * FrameRate).RoundToFrame();
+	}
 	ISequencerSection::SlipSection(SlipTime);
 }
 
 bool FCommonAnimationSection::RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePath)
 {
-	Section.Modify();
-	Section.DeleteChannels(KeyAreaNamePath);
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (Section)
+	{
+		Section->Modify();
+		Section->DeleteChannels(KeyAreaNamePath);
+	}
 	return true;
 }
 
@@ -886,7 +929,13 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 		return;
 	}
 
-	UMovieSceneCommonAnimationTrack* const Track = Section.GetTypedOuter<UMovieSceneCommonAnimationTrack>();
+	UMovieSceneSkeletalAnimationSection* Section = WeakSection.Get();
+	if (!Section)
+	{
+		return;
+	}
+
+	UMovieSceneCommonAnimationTrack* const Track = Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 	if (!IsValid(Track))
 	{
 		return;
@@ -906,10 +955,10 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 		BoneNames.Add(Skeleton->GetReferenceSkeleton().GetBoneName(BoneIndex));
 	}
 
-	auto MatchToBone = [this, ObjectBinding, Skeleton](bool bMatchPrevious, int32 Index)
+	auto MatchToBone = [this, ObjectBinding, Skeleton, Section](bool bMatchPrevious, int32 Index)
 	{
 		return FUIAction(
-			FExecuteAction::CreateLambda([this, ObjectBinding, Skeleton, bMatchPrevious, Index]
+			FExecuteAction::CreateLambda([this, ObjectBinding, Skeleton, bMatchPrevious, Index, Section]
 				{
 					const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 					if (!SequencerPtr.IsValid())
@@ -917,25 +966,25 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						return;
 					}
 
-					UMovieSceneCommonAnimationTrack* const Track = Section.GetTypedOuter<UMovieSceneCommonAnimationTrack>();
+					UMovieSceneCommonAnimationTrack* const Track = Section->GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 					if (!IsValid(Track))
 					{
 						return;
 					}
 
 					FScopedTransaction MatchSection(LOCTEXT("MatchSectionByBone_Transaction", "Match Section By Bone"));
-					Section.Modify();	
-					Section.bMatchWithPrevious = bMatchPrevious;
+					Section->Modify();	
+					Section->bMatchWithPrevious = bMatchPrevious;
 					if (Index >= 0)
 					{
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FName Name = Skeleton->GetReferenceSkeleton().GetBoneName(Index);
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Name);
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Name);
 					}
 					else
 					{
-						Section.ClearMatchedOffsetTransforms();
+						Section->ClearMatchedOffsetTransforms();
 					}
 					SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 
@@ -945,7 +994,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 				{ 
 					return Sequencer.IsValid(); 
 				}),
-			FIsActionChecked::CreateLambda([this, ObjectBinding, Index]() -> bool
+			FIsActionChecked::CreateLambda([this, ObjectBinding, Index, Section]() -> bool
 				{
 					const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 					if (!SequencerPtr.IsValid())
@@ -962,10 +1011,10 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 					if (Index >= 0)
 					{
 						FName Name = Skeleton->GetReferenceSkeleton().GetBoneName(Index);
-						return (Section.MatchedBoneName == Name);
+						return (Section->MatchedBoneName == Name);
 					}
 
-					return (Section.MatchedBoneName == NAME_None);
+					return (Section->MatchedBoneName == NAME_None);
 				})
 			);
 	};
@@ -1022,7 +1071,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			LOCTEXT("MatchTranslationTooltip", "Match the Translation to the Specified Bone"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this, ObjectBinding]()
+				FExecuteAction::CreateLambda([this, ObjectBinding, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1033,18 +1082,18 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FScopedTransaction MatchTransaction(LOCTEXT("MatchTranslation_Transaction", "Match Translation"));
-						Section.Modify();	
-						Section.ToggleMatchTranslation();
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section.MatchedBoneName);
+						Section->Modify();	
+						Section->ToggleMatchTranslation();
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section->MatchedBoneName);
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 					}),
 				FCanExecuteAction::CreateLambda([]() -> bool
 					{
 						return true;
 					}),
-				FIsActionChecked::CreateLambda([this]() -> bool
+				FIsActionChecked::CreateLambda([Section]() -> bool
 					{
-						return Section.bMatchTranslation;
+						return Section->bMatchTranslation;
 					})),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton);
@@ -1054,7 +1103,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			LOCTEXT("MatchZHeightTooltip", "Match the Z Height, may want this off for better matching"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this, ObjectBinding]()
+				FExecuteAction::CreateLambda([this, ObjectBinding, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1065,18 +1114,18 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FScopedTransaction MatchTransaction(LOCTEXT("MatchZHeight_Transaction", "Match Z Height"));
-						Section.Modify();
-						Section.ToggleMatchIncludeZHeight(); 
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section.MatchedBoneName);
+						Section->Modify();
+						Section->ToggleMatchIncludeZHeight(); 
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section->MatchedBoneName);
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 					}),
 					FCanExecuteAction::CreateLambda([]() -> bool
 						{
 							return true;
 						}),
-					FIsActionChecked::CreateLambda([this]() -> bool
+					FIsActionChecked::CreateLambda([Section]() -> bool
 						{
-							return Section.bMatchIncludeZHeight;
+							return Section->bMatchIncludeZHeight;
 						})),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton
@@ -1087,7 +1136,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			LOCTEXT("MatchYawRotationTooltip", "Match the Yaw Rotation, may want this off for better matching"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this, ObjectBinding]()
+				FExecuteAction::CreateLambda([this, ObjectBinding, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1098,17 +1147,17 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FScopedTransaction MatchTransaction(LOCTEXT("MatchYawRotation_Transaction", "Match Yaw Rotation"));
-						Section.Modify();
-						Section.ToggleMatchIncludeYawRotation();
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section.MatchedBoneName);
+						Section->Modify();
+						Section->ToggleMatchIncludeYawRotation();
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section->MatchedBoneName);
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged); }),
 					FCanExecuteAction::CreateLambda([]() -> bool
 						{
 							return true;
 						}),
-					FIsActionChecked::CreateLambda([this]() -> bool
+					FIsActionChecked::CreateLambda([Section]() -> bool
 						{
-							return Section.bMatchRotationYaw;
+							return Section->bMatchRotationYaw;
 						})),
 				NAME_None,
 				EUserInterfaceActionType::ToggleButton);
@@ -1118,7 +1167,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			LOCTEXT("MatchPitchRotationTooltip", "Match the Pitch Rotation, may want this off for better matching"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this, ObjectBinding]()
+				FExecuteAction::CreateLambda([this, ObjectBinding, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1129,18 +1178,18 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FScopedTransaction MatchTransaction(LOCTEXT("MatchPitchRotation_Transaction", "Match Pitch Rotation"));
-						Section.Modify();
-						Section.ToggleMatchIncludePitchRotation();
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section.MatchedBoneName);
+						Section->Modify();
+						Section->ToggleMatchIncludePitchRotation();
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section->MatchedBoneName);
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 					}),
 					FCanExecuteAction::CreateLambda([]() -> bool
 						{
 							return true;
 						}),
-					FIsActionChecked::CreateLambda([this]() -> bool
+					FIsActionChecked::CreateLambda([Section]() -> bool
 						{
-							return Section.bMatchRotationPitch;
+							return Section->bMatchRotationPitch;
 						})),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton);
@@ -1150,7 +1199,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			LOCTEXT("MatchRollRotationTooltip", "Match the Roll Rotation, may want this off for better matching"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this, ObjectBinding]()
+				FExecuteAction::CreateLambda([this, ObjectBinding, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1161,18 +1210,18 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 						USkeletalMeshComponent* const SkelMeshComp = UE::Sequencer::FCommonAnimationTrackEditor::AcquireSkeletalMeshFromObjectGuid(ObjectBinding, SequencerPtr);
 
 						FScopedTransaction MatchTransaction(LOCTEXT("MatchRollRotation_Transaction", "Match Roll Rotation"));
-						Section.Modify();
-						Section.ToggleMatchIncludeRollRotation();
-						Section.MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section.MatchedBoneName);
+						Section->Modify();
+						Section->ToggleMatchIncludeRollRotation();
+						Section->MatchSectionByBoneTransform(SkelMeshComp, SequencerPtr->GetLocalTime().Time, SequencerPtr->GetLocalTime().Rate, Section->MatchedBoneName);
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 					}),
 				FCanExecuteAction::CreateLambda([]() -> bool
 					{
 						return true;
 					}),
-				FIsActionChecked::CreateLambda([this]() -> bool
+				FIsActionChecked::CreateLambda([Section]() -> bool
 					{
-						return Section.bMatchRotationRoll;
+						return Section->bMatchRotationRoll;
 					})),
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton);
@@ -1186,7 +1235,7 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 			NSLOCTEXT("Sequencer", "ShowSkeletonsTooltip", "Show A Skeleton for this Section."),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateLambda([this]()
+				FExecuteAction::CreateLambda([this, Section]()
 					{
 						const TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 						if (!SequencerPtr.IsValid())
@@ -1194,16 +1243,16 @@ void FCommonAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder,
 							return;
 						}
 
-						Section.ToggleShowSkeleton();
+						Section->ToggleShowSkeleton();
 						SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 					}),
 				FCanExecuteAction::CreateLambda([this]() -> bool
 					{
 						return Sequencer.IsValid();
 					}),
-				FIsActionChecked::CreateLambda([this]() -> bool
+				FIsActionChecked::CreateLambda([Section]() -> bool
 					{
-						return Section.bShowSkeleton;
+						return Section->bShowSkeleton;
 					})),
 				NAME_None,
 				EUserInterfaceActionType::ToggleButton);

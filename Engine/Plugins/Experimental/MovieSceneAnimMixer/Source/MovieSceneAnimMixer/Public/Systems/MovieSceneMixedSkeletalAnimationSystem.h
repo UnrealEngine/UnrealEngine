@@ -34,9 +34,6 @@ struct FMixedAnimSkeletalAnimationData
 	double ToPosition = -1.0f;
 
 	UPROPERTY()
-	ESwapRootBone LegacySwapRootBone = ESwapRootBone::SwapRootBone_None;
-
-	UPROPERTY()
 	bool bFireNotifies = true;
 
 	UPROPERTY()

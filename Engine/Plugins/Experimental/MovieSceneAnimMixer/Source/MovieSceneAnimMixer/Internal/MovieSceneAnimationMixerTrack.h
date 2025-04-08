@@ -25,6 +25,42 @@ enum class EMovieSceneRootMotionSpace : uint8
 	WorldSpace
 };
 
+
+// Enum describing what space that root motion should be applied in.
+UENUM()
+enum class EMovieSceneRootMotionTransformMode : uint8
+{
+	Asset,
+	Offset,
+	Override,
+};
+
+
+USTRUCT()
+struct FMovieSceneByteChannelDefaultOnly : public FMovieSceneByteChannel
+{
+	GENERATED_BODY()
+
+	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+};
+
+template<>
+struct TStructOpsTypeTraits<FMovieSceneByteChannelDefaultOnly> : public TStructOpsTypeTraitsBase2<FMovieSceneByteChannelDefaultOnly>
+{
+	enum { WithStructuredSerializeFromMismatchedTag = true };
+};
+
+template<>
+struct TMovieSceneChannelTraits<FMovieSceneByteChannelDefaultOnly> : TMovieSceneChannelTraitsBase<FMovieSceneByteChannelDefaultOnly>
+{
+#if WITH_EDITOR
+
+	/** Byte channels can have external values (ie, they can get their values from external objects for UI purposes) */
+	typedef TMovieSceneExternalValue<uint8> ExtendedEditorDataType;
+
+#endif
+};
+
 UINTERFACE(MinimalAPI)
 class UMovieSceneAnimationSectionInterface : public UInterface
 {
@@ -63,9 +99,13 @@ class UMovieSceneAnimationBaseTransformDecoration
 	, public IMovieSceneChannelDecoration
 	, public IMovieSceneEntityDecorator
 {
+public:
+
 	GENERATED_BODY()
 
 	UMovieSceneAnimationBaseTransformDecoration(const FObjectInitializer& ObjInit);
+
+	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionTransformMode GetRootTransformMode() const;
 
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
@@ -76,8 +116,14 @@ class UMovieSceneAnimationBaseTransformDecoration
 	UPROPERTY()
 	FMovieSceneDoubleChannel Rotation[3];
 
+	UPROPERTY(EditAnywhere, Category="Root Transform")
+	FVector RootOriginLocation;
+
 	UPROPERTY()
-	FMovieSceneByteChannel RootMotionSpace;
+	FMovieSceneByteChannelDefaultOnly RootMotionSpace;
+
+	UPROPERTY()
+	FMovieSceneByteChannelDefaultOnly TransformMode;
 };
 
 
