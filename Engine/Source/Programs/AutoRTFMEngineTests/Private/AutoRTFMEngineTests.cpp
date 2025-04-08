@@ -7,7 +7,7 @@
 #include "AutomationTestRunner.h"
 #include "NullTestRunner.h"
 #include "Materials/Material.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "AutoRTFMTestEngine.h"
 #include "UObject/CoreRedirects.h"
 
