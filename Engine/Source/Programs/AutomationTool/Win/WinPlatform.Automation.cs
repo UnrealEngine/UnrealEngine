@@ -120,14 +120,38 @@ public class Win64Platform : Platform
 		// Stage the bootstrap executable
 		if (!Params.NoBootstrapExe)
 		{
-			foreach(StageTarget Target in SC.StageTargets)
+			// one bootstrap per configuration, per target
+			foreach (UnrealTargetConfiguration Configuration in SC.StageTargetConfigurations)
 			{
-				BuildProduct Executable = Target.Receipt.BuildProducts.FirstOrDefault(x => x.Type == BuildProductType.Executable);
-				if(Executable != null)
+				foreach (string TargetName in SC.StageTargets.Select( T => T.Receipt.TargetName ).Distinct())
 				{
-					// only create bootstraps for executables
-					List<StagedFileReference> StagedFiles = SC.FilesToStage.NonUFSFiles.Where(x => x.Value == Executable.Path).Select(x => x.Key).ToList();
-					if (StagedFiles.Count > 0 && Executable.Path.HasExtension(".exe"))
+					Dictionary<UnrealArch,StagedFileReference> RemappedStagedFiles = [];
+					BuildProduct PrimaryExecutable = null;
+					StageTarget? PrimaryTarget = null;
+
+					// collected the staged executable files for each staged architecture
+					foreach (StageTarget Target in SC.StageTargets.Where( T => T.Receipt.Configuration == Configuration && T.Receipt.TargetName == TargetName))
+					{
+						BuildProduct Executable = Target.Receipt.BuildProducts.FirstOrDefault(x => x.Type == BuildProductType.Executable);
+						if (Executable != null)
+						{
+							// only create bootstraps for executables
+							List<StagedFileReference> StagedFiles = SC.FilesToStage.NonUFSFiles.Where(x => x.Value == Executable.Path).Select(x => x.Key).ToList();
+							if (StagedFiles.Count > 0 && Executable.Path.HasExtension(".exe"))
+							{
+								UnrealArch Architecture = Target.Receipt.Architectures.SingleArchitecture;
+								RemappedStagedFiles[Architecture] = DeploymentContext.ApplyDirectoryRemap(SC, StagedFiles.First());
+
+								if (PrimaryExecutable == null || Architecture.bIsX64) // prefer x64 for the BootstrapExeName because it is undecorated
+								{
+									PrimaryExecutable = Executable;
+									PrimaryTarget = Target;
+								}
+							}
+						}
+					}
+					
+					if (RemappedStagedFiles.Any())
 					{
 						string BootstrapArguments = "";
 						if (!ShouldStageCommandLine(Params, SC))
@@ -145,21 +169,24 @@ public class Win64Platform : Platform
 						string BootstrapExeName;
 						if(SC.StageTargetConfigurations.Count > 1)
 						{
-							BootstrapExeName = Executable.Path.GetFileName();
+							BootstrapExeName = PrimaryExecutable.Path.GetFileName();
 						}
 						else if(Params.IsCodeBasedProject)
 						{
-							BootstrapExeName = Target.Receipt.TargetName + ".exe";
+							BootstrapExeName = PrimaryTarget.Value.Receipt.TargetName + ".exe";
 						}
 						else
 						{
 							BootstrapExeName = SC.ShortProjectName + ".exe";
 						}
 
-						foreach (StagedFileReference StagePath in StagedFiles)
+						if (RemappedStagedFiles.Count == 1)
 						{
-							StagedFileReference RemappedStagePath = DeploymentContext.ApplyDirectoryRemap(SC, StagePath);
-							StageBootstrapExecutable(SC, BootstrapExeName, Executable.Path, RemappedStagePath, BootstrapArguments);
+							StageBootstrapExecutable(SC, BootstrapExeName, PrimaryExecutable.Path, RemappedStagedFiles.Values.First(), BootstrapArguments);
+						}
+						else
+						{
+							StageBootstrapExecutable(SC, BootstrapExeName, PrimaryExecutable.Path, null, BootstrapArguments, RemappedStagedFiles);
 						}
 					}
 				}
@@ -199,7 +226,7 @@ public class Win64Platform : Platform
 		CommandUtils.CopyFile(SourceFile.FullName, LocalFile);
 	}
 
-	void StageBootstrapExecutable(DeploymentContext SC, string ExeName, FileReference TargetFile, StagedFileReference StagedRelativeTargetPath, string StagedArguments)
+	void StageBootstrapExecutable(DeploymentContext SC, string ExeName, FileReference TargetFile, StagedFileReference StagedRelativeTargetPath, string StagedArguments, Dictionary<UnrealArch,StagedFileReference> PerArchitectureStagedRelativeTargetPath = null)
 	{
 		UnrealTargetPlatform BootstrapPlatform = (BootstrapExePlatform ?? SC.StageTargetPlatform.PlatformType);
 		FileReference InputFile = FileReference.Combine(SC.LocalRoot, "Engine", "Binaries", BootstrapPlatform.ToString(), String.Format("BootstrapPackagedGame-{0}-Shipping.exe", BootstrapPlatform));
@@ -234,9 +261,38 @@ public class Win64Platform : Platform
 					const int IconResourceId = 101;
 					if(GroupIcon != null) Update.SetIcons(IconResourceId, GroupIcon);
 
-					const int ExecFileResourceId = 201;
-					Update.SetData(ExecFileResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes(StagedRelativeTargetPath.ToString().Replace('/', '\\') + "\0"));
+					if (PerArchitectureStagedRelativeTargetPath == null)
+					{
+						const int ExecFileResourceId = 201;
+						Update.SetData(ExecFileResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes(StagedRelativeTargetPath.ToString().Replace('/', '\\') + "\0"));
+					}
+					else
+					{
+						foreach (KeyValuePair<UnrealArch,StagedFileReference> ExtraTargetPath in PerArchitectureStagedRelativeTargetPath)
+						{
+							if (ExtraTargetPath.Key == UnrealArch.X64)
+							{
+								const int ExecFileResourceId_X64 = 201;
+								Update.SetData(ExecFileResourceId_X64, ResourceType.RawData, Encoding.Unicode.GetBytes(ExtraTargetPath.Value.ToString().Replace('/', '\\') + "\0"));
+							}
+							else if (ExtraTargetPath.Key == UnrealArch.Arm64)
+							{
+								const int ExecFileResourceId_ARM64 = 203;
+								Update.SetData(ExecFileResourceId_ARM64, ResourceType.RawData, Encoding.Unicode.GetBytes(ExtraTargetPath.Value.ToString().Replace('/', '\\') + "\0"));
 
+							}
+							else if (ExtraTargetPath.Key == UnrealArch.Arm64ec)
+							{
+								const int ExecFileResourceId_ARM64EC = 204;
+								Update.SetData(ExecFileResourceId_ARM64EC, ResourceType.RawData, Encoding.Unicode.GetBytes(ExtraTargetPath.Value.ToString().Replace('/', '\\') + "\0"));
+							}
+							else
+							{
+								throw new AutomationException("Unexpected architecture {arch} for bootstrap executable", ExtraTargetPath.Key);
+							}
+						}
+					}
+					
 					const int ExecArgsResourceId = 202;
 					Update.SetData(ExecArgsResourceId, ResourceType.RawData, Encoding.Unicode.GetBytes(StagedArguments + "\0"));
 				}

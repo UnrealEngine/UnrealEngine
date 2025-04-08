@@ -4,6 +4,8 @@
 
 #define IDI_EXEC_FILE 201
 #define IDI_EXEC_ARGS 202
+#define IDI_EXEC_FILE_ARM64 203
+#define IDI_EXEC_FILE_ARM64EC 204
 
 struct VersionInfo
 {
@@ -367,6 +369,41 @@ int SpawnTarget(WCHAR* CmdLine)
 	return (int)ExitCode;
 }
 
+WCHAR* FindBestExecFile(HINSTANCE hInstance, const WCHAR* BaseDirectory)
+{
+	bool bIsARM64HostPlatform = IsARM64HostPlatform();
+	if (bIsARM64HostPlatform)
+	{
+		WCHAR ExePath[MAX_PATH];
+
+		WCHAR* ExecFileARM64 = ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_FILE_ARM64));
+		if (ExecFileARM64 != nullptr)
+		{
+			wsprintf(ExePath, L"%s\\%s", BaseDirectory, ExecFileARM64);
+			if(GetFileAttributes(ExecFileARM64) != INVALID_FILE_ATTRIBUTES)
+			{
+				return ExecFileARM64;
+			}
+
+			delete[] ExecFileARM64;
+		}
+
+		WCHAR* ExecFileARM64EC = ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_FILE_ARM64EC));
+		if (ExecFileARM64EC != nullptr)
+		{
+			wsprintf(ExePath, L"%s\\%s", BaseDirectory, ExecFileARM64EC);
+			if(GetFileAttributes(ExecFileARM64EC) != INVALID_FILE_ATTRIBUTES)
+			{
+				return ExecFileARM64EC;
+			}
+
+			delete[] ExecFileARM64EC;
+		}
+	}
+
+	return ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_FILE));
+}
+
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ LPWSTR CmdLine, _In_ int ShowCmd)
 {
 	(void)hPrevInstance;
@@ -382,7 +419,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	PathRemoveFileSpec(BaseDirectory);
 
 	// Get the executable to run
-	WCHAR* ExecFile = ReadResourceString(hInstance, MAKEINTRESOURCE(IDI_EXEC_FILE));
+	WCHAR* ExecFile = FindBestExecFile(hInstance, BaseDirectory);
 	if(ExecFile == NULL)
 	{
 		MessageBoxW(NULL, L"This program is used for packaged games and is not meant to be run directly.", NULL, MB_OK);
