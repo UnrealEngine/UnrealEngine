@@ -19,7 +19,6 @@ public:
 
 private:
 	virtual void CreateWaveformEditor(TArray<USoundWave*> SoundWavesToEdit) override;
-	void ExecuteCreateWaveformEditor(const FToolMenuContext& MenuContext);
 	void ExecuteReImportAndOverwriteTransformations(const FToolMenuContext& MenuContext);
 	bool CanSoundWaveBeOpenedInEditor(const USoundWave* SoundWaveToEdit);
 	void DisplayErrorDialog(const FText& ErrorMessage) const;
