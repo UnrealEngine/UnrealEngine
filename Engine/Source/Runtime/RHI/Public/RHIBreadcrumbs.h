@@ -9,6 +9,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 
+#include "GpuProfilerTrace.h"
 #include "RHIFwd.h"
 #include "RHIPipeline.h"
 #include "MultiGPU.h"
@@ -247,6 +248,9 @@ namespace UE::RHI::GPUProfiler
 
 		FRHIBreadcrumbNode* GetParent() const { return Parent; }
 		inline void SetParent(FRHIBreadcrumbNode* Node);
+
+		virtual void TraceBeginGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
+		virtual void TraceEndGPU(uint32 QueueId, uint64 GPUTimestampTOP) const = 0;
 
 		inline void BeginCPU() const;
 		inline void EndCPU() const;
@@ -716,6 +720,11 @@ namespace UE::RHI::GPUProfiler
 					: Inner(Value.Value)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Value);
+			}
 		};
 
 		// Disallow all pointer types. Provide a specific assert message for TCHAR pointers.
@@ -749,6 +758,8 @@ namespace UE::RHI::GPUProfiler
 					: Inner(0)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const {}
 		};
 
 		// String literal - keep the string pointer
@@ -770,6 +781,11 @@ namespace UE::RHI::GPUProfiler
 					: Inner(Value.Value)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Value);
+			}
 		};
 
 		// FName - keep the FName itself and defer resolving
@@ -791,6 +807,11 @@ namespace UE::RHI::GPUProfiler
 					Name.Value.ToStringTruncate(Inner);
 				}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Value);
+			}
 		};
 
 		// FDebugName - keep the FDebugName itself and defer resolving
@@ -812,6 +833,11 @@ namespace UE::RHI::GPUProfiler
 					Name.Value.ToStringTruncate(Inner);
 				}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Value);
+			}
 		};
 
 		// FString - Take an immediate copy of the string. Total length is limited by fixed buffer size.
@@ -833,6 +859,11 @@ namespace UE::RHI::GPUProfiler
 					: Inner(String.Buffer)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Buffer);
+			}
 		};
 
 		// Determines if a vararg type is a string literal / value tuple, as defined by RHI_BREADCRUMB_FIELD.
@@ -1005,6 +1036,9 @@ namespace UE::RHI::GPUProfiler
 			// Array of the string literal field names
 			std::array<TCHAR const*, NumFields> const FieldNames;
 
+			// Id of the spec of the gpu events associated with this breadcrumb.
+			mutable uint32 TraceGpuSpecId = 0;
+
 			template <typename... TInnerValues>
 			TRHIBreadcrumbDesc(FRHIBreadcrumbData&& BaseData, TFormatString FormatString, TInnerValues&&... Values)
 				: FRHIBreadcrumbData(MoveTemp(BaseData))
@@ -1015,6 +1049,38 @@ namespace UE::RHI::GPUProfiler
 			TCHAR const* ToString(FRHIBreadcrumbNode::FBuffer& Buffer, TValuesTuple const& Values) const
 			{
 				return TFormatString::ToStringImpl(StaticName, Buffer, Values, TValuesIndexSequence());
+			}
+
+			void SerializeValues(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer, TValuesTuple const& Values) const
+			{
+				std::apply([&](const auto&... Value)
+					{
+						(SerializeValue(Value, Serializer), ...);
+					}, Values);
+			}
+
+			uint32 GetTraceGpuSpec() const
+			{
+				if (TraceGpuSpecId == 0 && UE::RHI::GPUProfiler::FGpuProfilerTrace::IsAvailable())
+				{
+					if constexpr (FormatStringSize > 0)
+					{
+						TraceGpuSpecId = UE::RHI::GPUProfiler::FGpuProfilerTrace::BreadcrumbSpec(StaticName, TFormatString::FormatString, FieldNames);
+					}
+					else
+					{
+						TraceGpuSpecId = UE::RHI::GPUProfiler::FGpuProfilerTrace::BreadcrumbSpec(StaticName, TEXT(""), FieldNames);
+					}
+				}
+
+				return TraceGpuSpecId;
+			}
+
+		private:
+			template<typename T>
+			void SerializeValue(const T& Item, UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Item.Serialize(Serializer);
 			}
 		};
 
@@ -1044,6 +1110,24 @@ namespace UE::RHI::GPUProfiler
 			TCHAR const* GetTCHAR(FBuffer& Buffer) const override
 			{
 				return Desc.ToString(Buffer, *this);
+			}
+
+			virtual void TraceBeginGPU(uint32 QueueId, uint64 GPUTimestampTOP) const override
+			{
+				if (uint32 SpecId = Desc.GetTraceGpuSpec())
+				{
+					UE::RHI::GPUProfiler::FMetadataSerializer Serializer;
+					Desc.SerializeValues(Serializer, *this);
+					UE::RHI::GPUProfiler::FGpuProfilerTrace::BeginBreadcrumb(SpecId, QueueId, GPUTimestampTOP, Serializer.GetData());
+				}
+			}
+
+			virtual void TraceEndGPU(uint32 QueueId, uint64 GPUTimestampBOP) const override
+			{
+				if (Desc.TraceGpuSpecId)
+				{
+					UE::RHI::GPUProfiler::FGpuProfilerTrace::EndBreadcrumb(QueueId, GPUTimestampBOP);
+				}
 			}
 
 		private:

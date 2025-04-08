@@ -51,6 +51,7 @@ public:
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const override;
 	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const override;
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const override;
+	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const;
 	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const override;
 	virtual ITimingProfilerButterfly* CreateButterfly(const FCreateButterflyParams& Params) const override;
 
@@ -67,6 +68,9 @@ public:
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
 	virtual uint32 AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata) override;
 	virtual TArrayView<uint8> GetEditableMetadata(uint32 MetadataTimerId) override;
+
+	virtual uint32 AddMetadataSpec(FMetadataSpec&& Metadata) override;
+	virtual void SetMetadataSpec(uint32 TimerId, uint32 MetadataSpecId) override;
 
 	virtual void AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name) override;
 	virtual void AddGpuSignalFence(uint32 QueueId, const FGpuSignalFence& SignalFence) override;
@@ -89,6 +93,7 @@ private:
 
 	IAnalysisSession& Session;
 	TArray<FMetadata> Metadatas;
+	TArray<FMetadataSpec> MetadataSpecs;
 	TArray<FTimingProfilerTimer> Timers;
 	TArray<TSharedRef<TimelineInternal>> Timelines;
 	TMap<uint32, uint32> CpuThreadTimelineIndexMap; // CPU Thread Id --> timeline index, in Timelines

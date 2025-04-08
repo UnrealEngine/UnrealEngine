@@ -87,6 +87,14 @@ void FTimingProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringVie
 	Timer.Line = Line;
 }
 
+void FTimingProfilerProvider::SetMetadataSpec(uint32 TimerId, uint32 MetadataSpecId)
+{
+	Session.WriteAccessCheck();
+
+	FTimingProfilerTimer& Timer = Timers[TimerId];
+	Timer.MetadataSpecId = MetadataSpecId;
+}
+
 uint32 FTimingProfilerProvider::AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata)
 {
 	Session.WriteAccessCheck();
@@ -152,6 +160,28 @@ TArrayView<uint8> FTimingProfilerProvider::GetEditableMetadata(uint32 MetadataTi
 
 	FMetadata& Metadata = Metadatas[MetadataTimerId];
 	return Metadata.Payload;
+}
+
+uint32 FTimingProfilerProvider::AddMetadataSpec(FMetadataSpec&& Metadata)
+{
+	Session.WriteAccessCheck();
+
+	uint32 MetadataSpecId = MetadataSpecs.Num();
+	MetadataSpecs.Add(MoveTemp(Metadata));
+
+	return MetadataSpecId;
+}
+
+const FMetadataSpec* FTimingProfilerProvider::GetMetadataSpec(uint32 MetadataSpecId) const
+{
+	Session.ReadAccessCheck();
+
+	if (MetadataSpecId < (uint32)MetadataSpecs.Num())
+	{
+		return &MetadataSpecs[MetadataSpecId];
+	}
+
+	return nullptr;
 }
 
 IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)

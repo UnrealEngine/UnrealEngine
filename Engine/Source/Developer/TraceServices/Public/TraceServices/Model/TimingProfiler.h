@@ -19,10 +19,20 @@ namespace TraceServices
 template <typename InEventType> class IEditableTimeline;
 template <typename RowType> class ITable;
 
+struct FMetadataSpec
+{
+	const TCHAR* Format = nullptr;
+	TArray<const TCHAR*> FieldNames;
+
+	static const uint32 InvalidMetadataSpecId = (uint32)-1;
+};
+
 struct FTimingProfilerTimer
 {
 	const TCHAR* Name = nullptr;
 	const TCHAR* File = nullptr;
+	uint32 MetadataSpecId = FMetadataSpec::InvalidMetadataSpecId;
+
 	uint32 Id = 0;
 	union
 	{
@@ -33,6 +43,11 @@ struct FTimingProfilerTimer
 		};
 		uint32 LineAndFlags = 0; // used only to default initialize Line and IsGpuTimer with 0
 	};
+
+	bool HasValidMetadataSpecId() const
+	{
+		return MetadataSpecId != FMetadataSpec::InvalidMetadataSpecId;
+	}
 };
 
 struct FTimingProfilerEvent
@@ -227,6 +242,14 @@ public:
 	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); }
 
 	/**
+	* Get the metadata spec associated with the MetadataSpecId.
+	*
+	* @param MetadataSpecId The Metadata spec id.
+	* @return A pointer to the FMetadataSpec or nullptr if no spec is associated with the provided Id. The pointer is only valid in the same Session Read Scope as the function call.
+	*/
+	virtual const FMetadataSpec* GetMetadataSpec(uint32 MetadataSpecId) const { return nullptr; }
+
+	/**
 	* Creates a table of aggregated stats.
 	*
 	* @param Params	The params for the aggregation.
@@ -304,6 +327,14 @@ public:
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) = 0;
 
 	/*
+	* Sets the metadata spec for an existing timer.
+	*
+	* @param TimerId		The identity of the timer to update.
+	* @param MetadataSpecId	The metadata spec to associate with the timer.
+	*/
+	virtual void SetMetadataSpec(uint32 TimerId, uint32 MetadataSpecId) {}
+
+	/*
 	* Adds metadata to a CPU or GPU timer.
 	*
 	* @param OriginalTimerId	The identity of the timer to add metadata to.
@@ -321,6 +352,15 @@ public:
 	* @return The metadata.
 	*/
 	virtual TArrayView<uint8> GetEditableMetadata(uint32 MetadataTimerId) = 0;
+
+	/*
+	* Adds a metadata spec to storage.
+	*
+	* @param Metadata	The metadata spec to add.
+	*
+	* @return			The identity of the metadata spec.
+	*/
+	virtual uint32 AddMetadataSpec(FMetadataSpec&& Metadata) { return 0; }
 
 	/*
 	* Adds a new GPU queue.

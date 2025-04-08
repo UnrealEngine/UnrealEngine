@@ -382,6 +382,11 @@ private:
 					: Inner(Value.StringPointer)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(StringPointer);
+			}
 		};
 
 		// Type to force the selection of the below TValue specialization.
@@ -409,6 +414,11 @@ private:
 					: Inner(Value.Value)
 				{}
 			};
+
+			void Serialize(UE::RHI::GPUProfiler::FMetadataSerializer& Serializer) const
+			{
+				Serializer.AppendValue(Value);
+			}
 		};
 	}
 

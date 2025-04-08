@@ -11,6 +11,7 @@ public class RHI : ModuleRules
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("TraceLog");
 		PrivateDependencyModuleNames.Add("ApplicationCore");
+		PrivateDependencyModuleNames.Add("Cbor");
 
 		// @todo - new gpu profiler. This is experimental.
 		PublicDefinitions.Add("RHI_NEW_GPU_PROFILER=0");

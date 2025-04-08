@@ -41,28 +41,55 @@ INSIGHTS_IMPLEMENT_RTTI(FThreadTimingTrack);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void AppendMetadataToTooltip(FTooltipDrawState& Tooltip, TArrayView<const uint8>& Metadata)
+static void AppendMetadataToTooltip(FTooltipDrawState& Tooltip, const TraceServices::FMetadataSpec* MetadataSpec, TArrayView<const uint8>& Metadata)
 {
 	FMemoryReaderView MemoryReader(Metadata);
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
 
-	if (!CborReader.ReadNext(Context) || Context.MajorType() != ECborCode::Map)
+	if (MetadataSpec == nullptr)
 	{
-		return;
+		if (!CborReader.ReadNext(Context))
+		{
+			return;
+		}
+
+		if (Context.MajorType() != ECborCode::Map)
+		{
+			return;
+		}
 	}
 
 	Tooltip.AddTitle(TEXT("Metadata:"));
 
+	uint32 Index = 0;
 	while (true)
 	{
-		// Read key
-		if (!CborReader.ReadNext(Context) || !Context.IsString())
+		FString Key;
+
+		if (MetadataSpec)
 		{
-			break;
+			if (Index < (uint32) MetadataSpec->FieldNames.Num())
+			{
+				Key = MetadataSpec->FieldNames[Index];
+				++Index;
+			}
+			else
+			{
+				Key = TEXT("UndefinedField");
+			}
+		}
+		else
+		{
+			// Read key
+			if (!CborReader.ReadNext(Context) || !Context.IsString())
+			{
+				break;
+			}
+
+			Key = FString::ConstructFromPtrSize(Context.AsCString(), static_cast<int32>(Context.AsLength()));
 		}
 
-		FString Key = FString::ConstructFromPtrSize(Context.AsCString(), static_cast<int32>(Context.AsLength()));
 		Key += TEXT(":");
 
 		if (!CborReader.ReadNext(Context))
@@ -98,8 +125,7 @@ static void AppendMetadataToTooltip(FTooltipDrawState& Tooltip, TArrayView<const
 
 		case ECborCode::ByteString:
 			{
-				FAnsiStringView Value(Context.AsCString(), static_cast<int32>(Context.AsLength()));
-				FString ValueStr(Value);
+				FString ValueStr = FString::ConstructFromPtrSize(Context.AsCString(), static_cast<int32>(Context.AsLength()));
 				Tooltip.AddNameValueTextLine(Key, ValueStr);
 				continue;
 			}
@@ -186,30 +212,30 @@ static void AppendMetadataToString(FString& Str, TArrayView<const uint8>& Metada
 		{
 		case ECborCode::Int:
 		case ECborCode::Uint:
+		{
+			uint64 Value = Context.AsUInt();
+			if (Value > 999'999'999ULL)
 			{
-				uint64 Value = Context.AsUInt();
-				if (Value > 999'999'999ULL)
-				{
-					Str += FString::Printf(TEXT("0x%llX"), Value);
-				}
-				else
-				{
-					Str += FString::Printf(TEXT("%llu"), Value);
-				}
-				continue;
+				Str += FString::Printf(TEXT("0x%llX"), Value);
 			}
+			else
+			{
+				Str += FString::Printf(TEXT("%llu"), Value);
+			}
+			continue;
+		}
 
 		case ECborCode::TextString:
-			{
-				Str += Context.AsString();
-				continue;
-			}
+		{
+			Str += Context.AsString();
+			continue;
+		}
 
 		case ECborCode::ByteString:
-			{
-				Str.AppendChars(Context.AsCString(), static_cast<int32>(Context.AsLength()));
-				continue;
-			}
+		{
+			Str.AppendChars(Context.AsCString(), static_cast<int32>(Context.AsLength()));
+			continue;
+		}
 		}
 
 		if (Context.RawCode() == (ECborCode::Prim | ECborCode::Value_4Bytes))
@@ -243,6 +269,146 @@ static void AppendMetadataToString(FString& Str, TArrayView<const uint8>& Metada
 			CborReader.SkipContainer(ECborCode::Array);
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static void AppendMetadataToString(FString& Str, const TraceServices::FMetadataSpec* MetadataSpec, TArrayView<const uint8>& Metadata)
+{
+	if (MetadataSpec == nullptr)
+	{
+		return;
+	}
+
+	FMemoryReaderView MemoryReader(Metadata);
+	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
+	FCborContext Context;
+
+	FString Format;
+	Format = MetadataSpec->Format;
+
+	const FString Specifiers = TEXT("diuoxXfFeEgGaAcspn");
+
+	auto GetNextFormatSection = [&Format, &Specifiers]()
+	{
+		int Index = 0;
+		bool bIsInFormatSpecifier = false;
+		while (Index < Format.Len())
+		{
+			if (bIsInFormatSpecifier)
+			{
+				int32 SpecIndex = -1;
+				if (Specifiers.FindChar(Format[Index], SpecIndex))
+				{
+					FString NextFormat = Format.Left(Index+1);
+					Format.MidInline(Index+1);
+					return NextFormat;
+				}
+			}
+
+			if (Format[Index] == TEXT('%'))
+			{
+				bIsInFormatSpecifier = !bIsInFormatSpecifier;
+			}
+
+			++Index;
+		}
+
+		FString Copy = Format;
+		Format.Empty();
+		return Copy;
+	};
+
+	bool bFirst = true;
+
+	while (!Format.IsEmpty())
+	{
+		if (!CborReader.ReadNext(Context))
+		{
+			break;
+		}
+
+		if (bFirst)
+		{
+			bFirst = false;
+			Str += TEXT(" - ");
+		}
+		else
+		{
+			if (Format.IsEmpty())
+			{
+				Str += TEXT(", ");
+			}
+		}
+		
+		constexpr int MaxLength = 256;
+		TCHAR Data[MaxLength];
+
+		auto AddValueToName = [&Str](TCHAR* Dest, int MaxLength, const FString& Format, auto Value)
+		{
+			int32 Result = FCString::Snprintf(Dest, MaxLength, reinterpret_cast<TCHAR const(&)[1]>(**Format), Value);
+			if (Result > 0)
+			{
+				Str.Append(Dest);
+			}
+		};
+
+		switch (Context.MajorType())
+		{
+		case ECborCode::Int:
+		case ECborCode::Uint:
+			{
+				uint64 Value = Context.AsUInt();
+				AddValueToName(Data, MaxLength, GetNextFormatSection(), Value);
+
+				continue;
+			}
+
+		case ECborCode::TextString:
+			{
+				AddValueToName(Data, MaxLength, GetNextFormatSection(), *Context.AsString());
+				continue;
+			}
+
+		case ECborCode::ByteString:
+			{
+				AddValueToName(Data, FMath::Min(MaxLength, (int)Context.AsLength()), GetNextFormatSection(), Context.AsCString());
+				continue;
+			}
+		}
+
+		if (Context.RawCode() == (ECborCode::Prim | ECborCode::Value_4Bytes))
+		{
+			AddValueToName(Data, MaxLength, GetNextFormatSection(), Context.AsFloat());
+			continue;
+		}
+
+		if (Context.RawCode() == (ECborCode::Prim | ECborCode::Value_8Bytes))
+		{
+			AddValueToName(Data, MaxLength, GetNextFormatSection(), Context.AsDouble());
+			continue;
+		}
+
+		if (Context.RawCode() == (ECborCode::Prim | ECborCode::False))
+		{
+			AddValueToName(Data, MaxLength, GetNextFormatSection(), false);
+			continue;
+		}
+
+		if (Context.RawCode() == (ECborCode::Prim | ECborCode::True))
+		{
+			AddValueToName(Data, MaxLength, GetNextFormatSection(), true);
+			continue;
+		}
+
+		if (Context.IsFiniteContainer())
+		{
+			CborReader.SkipContainer(ECborCode::Array);
+		}
+	}
+
+	// Append what's left of the format string.
+	Str.Append(Format);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -311,9 +477,23 @@ static void AddTimingEventToBuilder(ITimingEventsTrackDrawStateBuilder& Builder,
 					TimingProfilerProvider.ReadTimers([&TimerReader](const TraceServices::ITimingProfilerTimerReader& Out) { TimerReader = &Out; });
 
 					TArrayView<const uint8> Metadata = TimerReader->GetMetadata(TimerIndex);
+
 					if (Metadata.Num() > 0)
 					{
-						AppendMetadataToString(EventName, Metadata);
+						const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+						if (Timer && Timer->HasValidMetadataSpecId())
+						{
+							MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
+						}
+
+						if (MetadataSpec)
+						{
+							AppendMetadataToString(EventName, MetadataSpec, Metadata);
+						}
+						else
+						{
+							AppendMetadataToString(EventName, Metadata);
+						}
 					}
 				}
 			}
@@ -743,10 +923,15 @@ void FThreadTimingTrackImpl::InitTooltip(FTooltipDrawState& InOutTooltip, const 
 
 		InOutTooltip.AddNameValueTextLine(TEXTVIEW("Depth:"), FString::Printf(TEXT("%d"), TooltipEvent.GetDepth()));
 
+		const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+		if (Timer && Timer->HasValidMetadataSpecId())
+		{
+			MetadataSpec = TimingProfilerProvider.GetMetadataSpec(Timer->MetadataSpecId);
+		}
 		TArrayView<const uint8> Metadata = TimerReader->GetMetadata(TooltipEvent.GetTimerIndex());
 		if (Metadata.Num() > 0)
 		{
-			AppendMetadataToTooltip(InOutTooltip, Metadata);
+			AppendMetadataToTooltip(InOutTooltip, MetadataSpec, Metadata);
 		}
 
 		PostInitTooltip(InOutTooltip, TooltipEvent, *Session.Get(), TimerName);
@@ -958,9 +1143,14 @@ void FThreadTimingTrackImpl::OnClipboardCopyEvent(const ITimingEvent& InSelected
 			if (int32(TimerIndex) < 0) // has metadata?
 			{
 				TArrayView<const uint8> Metadata = TimerReader->GetMetadata(TimerIndex);
+				const TraceServices::FMetadataSpec* MetadataSpec = nullptr;
+				if (TimerPtr && TimerPtr->HasValidMetadataSpecId())
+				{
+					MetadataSpec = TimingProfilerProvider.GetMetadataSpec(TimerPtr->MetadataSpecId);
+				}
 				if (Metadata.Num() > 0)
 				{
-					AppendMetadataToString(EventName, Metadata);
+					AppendMetadataToString(EventName, MetadataSpec, Metadata);
 				}
 			}
 

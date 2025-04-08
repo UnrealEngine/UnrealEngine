@@ -1970,14 +1970,14 @@ namespace UE::RHI::GPUProfiler
 				}
 
 				Breadcrumb = Event.Breadcrumb;
-
-				FRHIBreadcrumb::FBuffer Buffer;
-				const TCHAR* Name = Event.Breadcrumb->GetTCHAR(Buffer);
-				FGpuProfilerTrace::BeginBreadcrumb(Queue.Value, Event.GPUTimestampTOP, Name);
+				Breadcrumb->TraceBeginGPU(Queue.Value, Event.GPUTimestampTOP);
 
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)
 				{
+					FRHIBreadcrumb::FBuffer Buffer;
+					const TCHAR* Name = Event.Breadcrumb->GetTCHAR(Buffer);
+
 					// Push a new node
 					Profile.PushNode(Name);
 				}
@@ -2006,12 +2006,11 @@ namespace UE::RHI::GPUProfiler
 					check(ActiveStatsStack.Last() == Stat);
 					ActiveStatsStack.RemoveAt(ActiveStatsStack.Num() - 1, EAllowShrinking::No);
 				}
+				
+				Breadcrumb->TraceEndGPU(Queue.Value, Event.GPUTimestampBOP);
 
 				Breadcrumb = Event.Breadcrumb->GetParent();
 
-				FRHIBreadcrumb::FBuffer Buffer;
-				const TCHAR* Name = Event.Breadcrumb->GetTCHAR(Buffer);
-				FGpuProfilerTrace::EndBreadcrumb(Queue.Value, Event.GPUTimestampBOP, Name);
 
 			#if WITH_PROFILEGPU
 				if (Profile.bProfileFrame)

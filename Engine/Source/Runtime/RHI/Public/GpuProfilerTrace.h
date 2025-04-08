@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/StringFwd.h"
+#include "RHIDefinitions.h"
 #include "Trace/Config.h"
+#include "UObject/NameTypes.h"
 
 #if !defined(GPUPROFILERTRACE_ENABLED)
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
@@ -66,12 +69,79 @@ struct FGpuProfilerTrace
 #define TRACE_GPUPROFILER_END_FRAME(...)                 UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_END_FRAME has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
 #define TRACE_GPUPROFILER_DEINITIALIZE(...)              UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_DEINITIALIZE has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
 
+class FCborWriter;
+class FDebugName;
+class FMemoryWriter;
+
 namespace UE::RHI::GPUProfiler
 {
+class FMetadataSerializer
+{
+public:
+	RHI_API FMetadataSerializer();
+	RHI_API ~FMetadataSerializer();
+
+	RHI_API void AppendValue(const ANSICHAR* Value);
+	RHI_API void AppendValue(const WIDECHAR* Value);
+	RHI_API void AppendValue(const UTF8CHAR* Value);
+	RHI_API void AppendValue(uint64 Value);
+	RHI_API void AppendValue(int64 Value);
+	RHI_API void AppendValue(bool Value);
+	RHI_API void AppendValue(const FName& Value);
+	RHI_API void AppendValue(const FString& Value);
+	RHI_API void AppendValue(const FDebugName& Value);
+	RHI_API void AppendValue(double Value);
+
+	RHI_API void AppendValue(int32 Value)
+	{
+		AppendValue((int64)Value);
+	}
+	RHI_API void AppendValue(int16 Value)
+	{
+		AppendValue((int64)Value);
+	}
+	RHI_API void AppendValue(int8 Value)
+	{
+		AppendValue((int64)Value);
+	}
+	RHI_API void AppendValue(uint32 Value)
+	{
+		AppendValue((uint64)Value);
+	}
+	RHI_API void AppendValue(uint16 Value)
+	{
+		AppendValue((uint64)Value);
+	}
+	RHI_API void AppendValue(uint8 Value)
+	{
+		AppendValue((uint64)Value);
+	}
+
+	RHI_API void AppendValue(float Value)
+	{
+		AppendValue((double)Value);
+	}
+
+	RHI_API const TArray<uint8>& GetData() const { return CborData; }
+
+private:
+	FCborWriter* CborWriter;
+	FMemoryWriter* MemoryWriter;
+	TArray<uint8> CborData;
+};
 
 struct FGpuProfilerTrace
 {
 #if UE_TRACE_GPU_PROFILER_ENABLED
+private:
+	
+	RHI_API static uint32 InternalBreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const TArray<uint8>& FieldNames);
+
+	static std::atomic<uint32> NextSpecId;
+	static TMap<const void*, uint32> DynamicNamesMap;
+	static FCriticalSection Cs;
+
+public:
 
 	/**
 	 * Returns true if the Gpu channel is enabled.
@@ -94,14 +164,26 @@ struct FGpuProfilerTrace
 	RHI_API static void FrameBoundary(uint32 QueueId, uint32 FrameId);
 
 	/**
-	 * Trace the start of a breadcrump on a Gpu Queue. 
+	 * Traces a breadcrumb spec and returns an id that can be used in BeginBreadcrumb. 
 	 */
-	RHI_API static void BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name);
+	template<size_t Size>
+	static uint32 BreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const std::array<const TCHAR*, Size>& FieldNames)
+	{
+			FMetadataSerializer Serializer;
+			for (const TCHAR* FieldName : FieldNames)
+			{
+				Serializer.AppendValue(FieldName);
+			}
+
+			return InternalBreadcrumbSpec(StaticName, NameFormat, Serializer.GetData());
+	}
+
+	RHI_API static void BeginBreadcrumb(uint32 SpecId, uint32 QueueId, uint64 GPUTimestampTOP, const TArray<uint8>& CborData);
 
 	/**
-	 * Trace the end of a breadcrump on a Gpu Queue. 
+	 * Trace the end of a breadcrumb on a Gpu Queue. 
 	 */
-	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP, const TCHAR* Name);
+	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP);
 	
 	/**
 	 * Trace the start of a work event on a Gpu Queue. 
@@ -138,14 +220,17 @@ struct FGpuProfilerTrace
 	RHI_API static void Initialize() {}
 	RHI_API static void InitializeQueue(uint32 QueueId, const TCHAR* Name) {}
 	RHI_API static void FrameBoundary(uint32 QueueId, uint32 FrameId) {}
-	RHI_API static void BeginBreadcrumb(uint32 QueueId, uint64 GPUTimestampTOP, const TCHAR* Name) {}
-	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP, const TCHAR* Name) {}
+	RHI_API static void BeginBreadcrumb(uint32 SpecId, uint32 QueueId, uint64 GPUTimestampTOP, const TArray<uint8>& CborData) {}
+	RHI_API static void EndBreadcrumb(uint32 QueueId, uint64 GPUTimestampBOP) {}
 	RHI_API static void BeginWork(uint32 QueueId, uint64 GPUTimestampTOP, uint64 CPUTimestamp) {}
 	RHI_API static void EndWork(uint32 QueueId, uint64 GPUTimestampBOP) {}
 	RHI_API static void TraceWait(uint32 QueueId, uint64 StartTime, uint64 EndTime) {}
 	RHI_API static void Stats(uint32 QueueId, uint32 NumDraws, uint32 NumPrimitives) {}
 	RHI_API static void SignalFence(uint32 QueueId, uint64 ResolvedTimestamp, uint64 Value) {}
 	RHI_API static void WaitFence(uint32 QueueId, uint64 ResolvedTimestamp, uint32 QueueToWaitForId, uint64 Value) {}
+	
+	template<size_t Size>
+	static uint32 BreadcrumbSpec(const TCHAR* StaticName, const TCHAR* NameFormat, const std::array<const TCHAR*, Size>& FieldNames) { return 0; }
 #endif
 };
 
