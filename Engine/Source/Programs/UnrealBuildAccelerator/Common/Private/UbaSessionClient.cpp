@@ -1630,7 +1630,7 @@ namespace uba
 
 		if (reader.ReadBool()) // abort
 		{
-			LoggerWithWriter(g_consoleLogWriter).Info("Got abort from server");
+			LoggerWithWriter(g_consoleLogWriter).Info(TC("Got abort from server"));
 			abort();
 		}
 		if (reader.ReadBool()) // crashdump
