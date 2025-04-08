@@ -183,6 +183,8 @@ namespace EngineTestMetaSoundSourcePrivate
 		// uses a weird mix of builder API & controller API calls.
 
 		FMetasoundFrontendDocument Document;
+		Document.RootGraph.ID = FGuid::NewGuid();
+
 		FMetaSoundFrontendDocumentBuilder::InitGraphClassMetadata(Document.RootGraph.Metadata);
 		Document.RootGraph.InitDefaultGraphPage();
 

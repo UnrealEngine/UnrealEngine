@@ -98,6 +98,8 @@ class METASOUNDFRONTEND_API UMetaSoundBuilderDocument : public UObject, public I
 	GENERATED_BODY()
 
 public:
+	UMetaSoundBuilderDocument(const FObjectInitializer& ObjectInitializer);
+
 	UE_DEPRECATED(5.5, "Use overload supplying MetaSound to copy (builder documents no longer supported for cases outside of cloned document registration.")
 	static UMetaSoundBuilderDocument& Create(const UClass& InBuilderClass);
 

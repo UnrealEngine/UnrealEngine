@@ -66,6 +66,11 @@ UMetaSoundPatch::UMetaSoundPatch(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, FMetasoundAssetBase()
 {
+	// Default Root Graph uses static ID to distinguish between a default constructed document
+	// (invalid ID) and CDO.  A MetaSoundSource asset should only be constructed using the Document
+	// Builder API to avoid ID collisions, but underlying UObjects must always be deterministically
+	// generated using NewObject for serialization (and for CDOs).
+	RootMetaSoundDocument.RootGraph.ID = FGuid(0x4d657461, 0x536f756e, 0x64506174, 0x63680000);
 }
 
 Metasound::Frontend::FDocumentAccessPtr UMetaSoundPatch::GetDocumentAccessPtr()

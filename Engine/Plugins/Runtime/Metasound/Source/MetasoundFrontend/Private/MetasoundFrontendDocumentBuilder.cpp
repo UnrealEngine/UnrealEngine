@@ -708,6 +708,11 @@ namespace Metasound::Frontend
 	}
 } // namespace Metasound::Frontend
 
+UMetaSoundBuilderDocument::UMetaSoundBuilderDocument(const FObjectInitializer& ObjectInitializer)
+{
+	Document.RootGraph.ID = FGuid::NewGuid();
+}
+
 UMetaSoundBuilderDocument& UMetaSoundBuilderDocument::Create(const UClass& InMetaSoundUClass)
 {
 	UMetaSoundBuilderDocument* DocObject = NewObject<UMetaSoundBuilderDocument>();

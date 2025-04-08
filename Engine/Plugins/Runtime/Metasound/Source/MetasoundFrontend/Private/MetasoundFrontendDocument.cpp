@@ -1447,7 +1447,6 @@ FMetasoundFrontendVersionNumber FMetasoundFrontendDocument::GetMaxVersion()
 
 FMetasoundFrontendDocument::FMetasoundFrontendDocument()
 {
-	RootGraph.ID = FGuid::NewGuid();
 	RootGraph.Metadata.SetType(EMetasoundFrontendClassType::Graph);
 
 #if WITH_EDITORONLY_DATA

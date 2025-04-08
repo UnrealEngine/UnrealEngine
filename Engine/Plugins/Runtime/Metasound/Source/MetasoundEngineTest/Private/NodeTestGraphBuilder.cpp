@@ -12,6 +12,7 @@ namespace Metasound::Test
 
 	FNodeTestGraphBuilder::FNodeTestGraphBuilder()
 	{
+		Document.RootGraph.ID = FGuid::NewGuid();
 		Document.RootGraph.Metadata.SetClassName({ "Metasound", "TestNodes", *LexToString(FGuid::NewGuid()) });
 		Document.RootGraph.Metadata.SetType(EMetasoundFrontendClassType::Graph);
 		Document.RootGraph.InitDefaultGraphPage();
