@@ -46,6 +46,8 @@
 #include "GeometryScript/CreateNewAssetUtilityFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "TextureCompiler.h"
+
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -111,12 +113,7 @@ namespace UE::MetaHuman::Build
 		const UObject* InSourceObject,
 		bool bMakePackageTransient)
 	{
-		UPackage* AssetPackage = FindOrCreatePackage(InAssetRootPath, InAssetName, InAssetClass);
-
-		if (bMakePackageTransient)
-		{
-			AssetPackage->SetFlags(RF_Transient);
-		}
+		UPackage* AssetPackage = bMakePackageTransient ? GetTransientPackage() : FindOrCreatePackage(InAssetRootPath, InAssetName, InAssetClass);
 
 		// Attempt to load an object from this package to see if one already exists
 		const FString AssetPath = AssetPackage->GetPathName() + TEXT(".") + InAssetName;
@@ -131,16 +128,16 @@ namespace UE::MetaHuman::Build
 			}
 		}
 
-		const EObjectFlags DefaultFlags = RF_Public | RF_Transactional | RF_Standalone;
+		const EObjectFlags DefaultFlags = bMakePackageTransient ? RF_Transient : (RF_Public | RF_Standalone);
 
-		UObject* NewAsset;
+		UObject* NewAsset = nullptr;
 		if (InSourceObject)
 		{
 			check(InSourceObject->GetClass() == InAssetClass);
 
 			NewAsset = DuplicateObject<UObject>(InSourceObject, AssetPackage, *InAssetName);
-			NewAsset->ClearFlags(RF_AllFlags);
 
+			NewAsset->ClearFlags(RF_AllFlags);
 			NewAsset->SetFlags(DefaultFlags);
 		}
 		else
@@ -148,14 +145,12 @@ namespace UE::MetaHuman::Build
 			NewAsset = NewObject<UObject>(AssetPackage, InAssetClass, *FPackageName::GetShortName(AssetPackage), DefaultFlags);
 		}
 
-		if (bMakePackageTransient)
+		if (!bMakePackageTransient)
 		{
-			NewAsset->SetFlags(RF_Transient);
+			NewAsset->MarkPackageDirty();
 		}
 
-		NewAsset->MarkPackageDirty();
-
-		if (!ExistingAsset)
+		if (!ExistingAsset && !bMakePackageTransient)
 		{
 			FAssetRegistryModule::AssetCreated(NewAsset);
 		}
@@ -294,7 +289,15 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	{
 		if (UEFNPlugin.IsValid())
 		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			// TODO: Disables the verification for assets that are still in memory when unloading a plugin
+			// This is a hack to prevent an engine crash until this issue is resolved. 
+			// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
+			IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
+			check(CVarVerifyUnload);
+
+			const bool bPreviousValue = CVarVerifyUnload->GetBool();
+
+			CVarVerifyUnload->Set(false);
 
 			FText UnloadFailReason;
 			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
@@ -302,6 +305,8 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 				const FText SourceMessageText = FText::GetEmpty();
 				ReportErrors(false, SourceMessageText, UnloadFailReason);
 			}
+
+			CVarVerifyUnload->Set(bPreviousValue);
 		}
 	};
 
@@ -398,7 +403,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		return;
 	}
 
-	if (!InParams.AbsoluteBuildPath.IsEmpty())
+	if (!InParams.AbsoluteBuildPath.IsEmpty() || !bGenerateCollectionAndInstanceAssets)
 	{
 		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
 		Collection->UnpackFolderPath = TargetBuildPath / CharacterName;
@@ -669,6 +674,8 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 
 			// DownsizeTextureSourceData did the PreEditChange
 			InTexture->PostEditChange();
+
+			FTextureCompilingManager::Get().FinishCompilation({ InTexture });
 		}
 	}
 }

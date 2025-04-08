@@ -238,11 +238,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 					UE::MetaHuman::Private::ReparentSkinLODMaterials(GeneratedAssets);
 
-					if (bUnpackCommonDependencies)
-					{
-						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
-					}
-
 					// Downsize any textures if specified in the pipeline
 					if (!MaxTextureResolutions.Face.IsEmpty())
 					{
@@ -256,6 +251,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 								FMetaHumanCharacterEditorBuild::DownsizeTexture(*FoundTexture, static_cast<int32>(TargetResolution), TargetPlatform);
 							}
 						}
+					}
+
+					if (bUnpackCommonDependencies)
+					{
+						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
 					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
@@ -781,7 +781,9 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			return false;
 		}
 
-		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, GeneratedAssetOuter);
+		UObject* TextureGraphOuter = InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets ? GeneratedAssetOuter : GetTransientPackage();
+		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, TextureGraphOuter);
+
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked
 		if (InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
 		{
