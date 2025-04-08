@@ -4,17 +4,27 @@
 
 #include "HAL/FileManager.h"
 #include "Settings/CaptureManagerSettings.h"
+#include "ImageUtils.h"
 
 #include "CaptureManagerMediaRWModule.h"
 
-#include "Utils/MonoVideoDeviceTokenParser.h"
+#include "Utils/VideoDeviceTokenParser.h"
+#include "Utils/VideoDeviceThumbnailExtractor.h"
 
-#include "MonoVideoLiveLinkDeviceLog.h"
+#include "VideoLiveLinkDeviceLog.h"
 
-DEFINE_LOG_CATEGORY(LogMonoVideoLiveLinkDevice);
+DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 
 namespace UE::MonoVideoLiveLinkDevice::Private
 {
+
+static const TArray<FString::ElementType> Delimiters =
+{
+	'-',
+	'_',
+	'.'
+};
+
 static const TArray<FStringView> SupportedVideoFormats =
 {
 	TEXTVIEW("mp4"),
@@ -195,23 +205,23 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	FString FileName = FPaths::GetBaseFilename(InCurrentTakeFile);
 
 	FString SlateName;
-	FString UserId;
+	FString Name;
 	int32 TakeNumber = INDEX_NONE;
 
 	if (!FileNameFormat.IsEmpty())
 	{
-		FMonoVideoDeviceTokenParser TokenParser(FileNameFormat, FileName);
+		FVideoDeviceTokenParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
 		bool bParse = TokenParser.Parse();
 
 		if (!bParse)
 		{
-			UE_LOG(LogMonoVideoLiveLinkDevice, Warning, TEXT("Failed to match the specified format (%s) with the video file (%s)"), *(FileNameFormat), *InCurrentTakeFile);
+			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to match the specified format (%s) with the video file (%s)"), *(FileNameFormat), *InCurrentTakeFile);
 			return {};
 		}
 
 		SlateName = TokenParser.GetSlateName();
 		TakeNumber = TokenParser.GetTakeNumber();
-		UserId = TokenParser.GetUserId();
+		Name = TokenParser.GetName();
 	}
 
 	if (SlateName.IsEmpty())
@@ -224,9 +234,9 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 		TakeNumber = 1;
 	}
 
-	if (UserId.IsEmpty())
+	if (Name.IsEmpty())
 	{
-		UserId = TEXT("video");
+		Name = TEXT("video");
 	}
 
 	TakeMetadata.Version.Major = 4;
@@ -235,7 +245,7 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	TakeMetadata.Slate = MoveTemp(SlateName);
 	TakeMetadata.TakeNumber = TakeNumber;
 
-	// Create new guid for old takes
+	// Create new guid
 	TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
 	TakeMetadata.DateTime = FileData.CreationTime;
 	TakeMetadata.Device.Model = TEXT("MonoVideo");
@@ -244,14 +254,31 @@ TOptional<FTakeMetadata> UMonoVideoLiveLinkDevice::ReadTake(const FString& InCur
 	TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(InCurrentTakeFile);
 	if (VideoReaderResult.HasValue())
 	{
-		Video.FrameRate = static_cast<float>(VideoReaderResult.StealValue()->GetFrameRate().AsDecimal());
+		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
+		Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
+		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
+		if (TextureSampleResult.HasValue())
+		{
+			FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+			UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
+
+			TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
+
+			if (ThumbnailRawColorData.Num() > 0)
+			{
+				TArray<uint8> ThumbnailData;
+				FImageUtils::ThumbnailCompressImageArray(Sample->Dimensions.X, Sample->Dimensions.Y, ThumbnailRawColorData, ThumbnailData);
+
+				TakeMetadata.Thumbnail = ThumbnailData;
+			}
+		}
 	}
 	else
 	{
-		UE_LOG(LogMonoVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s"), *InCurrentTakeFile);
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s"), *InCurrentTakeFile);
 	}
 
-	Video.Name = MoveTemp(UserId);
+	Video.Name = MoveTemp(Name);
 	Video.Format = FPaths::GetExtension(InCurrentTakeFile);
 	Video.Path = InCurrentTakeFile;
 	Video.PathType = FTakeMetadata::FVideo::EPathType::File;

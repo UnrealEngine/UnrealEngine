@@ -22,10 +22,10 @@ class UMonoVideoLiveLinkDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Live Link Device")
-	FString DisplayName = TEXT("Mono Video Live Link Device");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
+	FString DisplayName = TEXT("Mono Video Device");
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Live Link Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
 	FDirectoryPath StoragePath;
 
 	/** 
@@ -33,18 +33,18 @@ public:
 	 *		Available tokens:
 	 *			* {SlateName}
 	 *			* {TakeNumber}
-	 *			* {UserId}
+	 *			* {Name}
 	 *			* {Any}
 	 *		Available delimiters: '_', '-', '.' 
 	 * 
 	 * Leave empty to parse every video file in the specified directory
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Live Link Device")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
 	FString FileNameFormat = TEXT("{SlateName}_{TakeNumber}_{Any}");
 };
 
 
-UCLASS(BlueprintType, meta = (DisplayName = "Mono Video"))
+UCLASS(BlueprintType, meta = (DisplayName = "Mono Video Device"))
 class UMonoVideoLiveLinkDevice final : public UBaseIngestLiveLinkDevice
 	, public ILiveLinkDeviceCapability_Connection
 {

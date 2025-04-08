@@ -31,6 +31,16 @@
 			"Name": "FilesystemLiveLinkDevice",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "StereoVideoLiveLinkDevice",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "VideoLiveLinkDeviceCommon",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

@@ -10,13 +10,13 @@ public class CaptureManagerMediaRW : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core"
+			"Core",
+			"Media"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Engine",
-			"Media",
 			"RenderCore",
 			"ImageWriteQueue",
 			"ImageCore",

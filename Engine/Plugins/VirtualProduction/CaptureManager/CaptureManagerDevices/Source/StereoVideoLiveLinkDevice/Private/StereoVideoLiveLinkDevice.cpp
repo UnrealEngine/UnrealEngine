@@ -1,0 +1,563 @@
+	// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StereoVideoLiveLinkDevice.h"
+
+#include "HAL/FileManager.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "ImageUtils.h"
+#include "CaptureManagerMediaRWModule.h"
+#include "Asset/CaptureAssetSanitization.h"
+#include "Misc/FileHelper.h"
+#include "Engine/Texture2D.h"
+
+#include "Utils/VideoDeviceTokenParser.h"
+#include "Utils/VideoDeviceThumbnailExtractor.h"
+
+#include "VideoLiveLinkDeviceLog.h"
+
+DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
+#define LOCTEXT_NAMESPACE "StereoVideoLLDevice"
+
+namespace UE::StereoVideoLiveLinkDevice::Private
+{
+	static const TArray<FString::ElementType> Delimiters =
+	{
+		'-',
+		'_',
+		'.',
+		'/'
+	};
+
+	static const TArray<FStringView> SupportedVideoExtensions =
+	{
+		TEXTVIEW("mp4"),
+		TEXTVIEW("mov")
+	};
+
+	static const TArray<FStringView> SupportedAudioExtensions =
+	{
+		TEXTVIEW("wav")
+	};
+
+	static const TArray<FStringView> SupportedImageSequenceExtensions =
+	{
+		TEXTVIEW("jpg"),
+		TEXTVIEW("jpeg"),
+		TEXTVIEW("png")
+	};
+
+	FMediaRWManager& GetMediaRWManager()
+	{
+		return FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
+	}
+}
+
+const UStereoVideoLiveLinkDeviceSettings* UStereoVideoLiveLinkDevice::GetSettings() const
+{
+	return GetDeviceSettings<UStereoVideoLiveLinkDeviceSettings>();
+}
+
+TSubclassOf<ULiveLinkDeviceSettings> UStereoVideoLiveLinkDevice::GetSettingsClass() const
+{
+	return UStereoVideoLiveLinkDeviceSettings::StaticClass();
+}
+
+FText UStereoVideoLiveLinkDevice::GetDisplayName() const
+{
+	return FText::FromString(GetSettings()->DisplayName);
+}
+
+EDeviceHealth UStereoVideoLiveLinkDevice::GetDeviceHealth() const
+{
+	return EDeviceHealth::Nominal;
+}
+
+FText UStereoVideoLiveLinkDevice::GetHealthText() const
+{
+	return FText::FromString("Nominal");
+}
+
+void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::OnSettingChanged(InPropertyChangedEvent);
+
+	FString Path = GetSettings()->StoragePath.Path;
+	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
+	}
+	else
+	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+	}
+
+}
+
+FString UStereoVideoLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
+{
+	if (const FString* TakePath = FullTakePaths.Find(InTakeId))
+	{
+		return *TakePath;
+	}
+
+	return FString();
+}
+
+void UStereoVideoLiveLinkDevice::RunIngestTake(int32 InTakeId, const UIngestCapability_Options* InIngestOptions)
+{
+	AsyncTask(ENamedThreads::AnyThread, [this,
+		TakeId = InTakeId,
+		IngestOptions = InIngestOptions]()
+		{
+			static constexpr uint32 NumberOfTasks = 2;
+
+			using namespace UE::CaptureManager;
+			TSharedPtr<FTaskProgress> TaskProgress
+				= MakeShared<FTaskProgress>(NumberOfTasks, FTaskProgress::FProgressReporter::CreateLambda([this, TakeId](double InProgress)
+					{
+						ExecuteProcessProgressReporter(TakeId, InProgress);
+					}));
+
+			Super::IngestTake(TakeId, IngestOptions, MoveTemp(TaskProgress));
+		});
+}
+
+int32 UStereoVideoLiveLinkDevice::FTakeWithComponents::CountComponents(UStereoVideoLiveLinkDevice::ETakeComponentType Type)
+{
+	int32 Count = 0;
+	for (const UStereoVideoLiveLinkDevice::FTakeWithComponents::Component& Component : Components)
+	{
+		if (Component.Type == Type)
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation()
+{
+	RemoveAllTakes();
+
+	FString StoragePath = GetSettings()->StoragePath.Path;
+
+	TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
+
+	TArray<FString> SlateNames;
+	TakesWithComponentsCandidates.GetKeys(SlateNames);
+
+	for (const FString& SlateName : SlateNames)
+	{
+		FTakeWithComponents& TakeWithComponents = TakesWithComponentsCandidates[SlateName];
+
+		bool TakeAsExpected = ((TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 2 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 0) ||
+			(TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 0 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 2)) &&
+			TakeWithComponents.CountComponents(ETakeComponentType::AUDIO) <= 1;
+
+		if (!TakeAsExpected)
+		{
+			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
+			continue;
+		}
+
+		TOptional<FTakeMetadata> TakeInfoResult = CreateTakeMetadata(TakeWithComponents);
+
+		if (TakeInfoResult.IsSet())
+		{
+			FTakeMetadata TakeMetadata = TakeInfoResult.GetValue();
+
+			int32 TakeId = AddTake(MoveTemp(TakeMetadata));
+			FullTakePaths.Add(TakeId, TakeWithComponents.TakePath);
+		}
+	}
+
+	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
+}
+
+TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::DiscoverTakes(FString StoragePath)
+{
+	TMap<FString, FTakeWithComponents> TakesWithComponentsCandidates;
+
+	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InPath, bool bInIsDirectory)
+		{
+			FString Extension = FPaths::GetExtension(InPath);
+
+			if (UE::StereoVideoLiveLinkDevice::Private::SupportedVideoExtensions.Contains(Extension))
+			{
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::VIDEO, GetSettings()->VideoFileNameFormat, "UnknownVideoName", TakesWithComponentsCandidates);
+			}
+			else if (UE::StereoVideoLiveLinkDevice::Private::SupportedImageSequenceExtensions.Contains(Extension))
+			{
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::IMAGE_SEQUENCE, GetSettings()->VideoFileNameFormat, "UnknownImageSequenceName", TakesWithComponentsCandidates);
+			}
+			else if (UE::StereoVideoLiveLinkDevice::Private::SupportedAudioExtensions.Contains(Extension))
+			{
+				ExtractTakeComponents(InPath, StoragePath, ETakeComponentType::AUDIO, GetSettings()->AudioFileNameFormat, "UnknownAudioName", TakesWithComponentsCandidates);
+			}
+
+			return true;
+		});
+
+	return TakesWithComponentsCandidates;
+}
+
+void UStereoVideoLiveLinkDevice::ExtractTakeComponents(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType, FString Format, FString UnknownComponentName, TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& OutTakesWithComponentsCandidates)
+{
+	TOptional<FTakeWithComponents> TakeWithComponents;
+
+	if (Format == TEXT("{Any}"))
+	{
+		TakeWithComponents = ExtractTakeComponentsFromDirectoryStructure(ComponentPath, StoragePath, ComponentType);
+	}
+	else
+	{
+		TakeWithComponents = ExtractTakeComponentsUsingTokens(ComponentPath, StoragePath, Format, ComponentType);
+	}
+	
+	if (!TakeWithComponents.IsSet())
+	{
+		FString ComponentRootPath;
+		FString FileName;
+		FString Extension;
+		FPaths::Split(ComponentPath, ComponentRootPath, FileName, Extension);
+
+		TakeWithComponents = { ComponentRootPath, "Slate name not determined", -1, {{UnknownComponentName, ComponentType, ComponentPath}} };
+	}
+
+	GroupFoundComponents(OutTakesWithComponentsCandidates, TakeWithComponents.GetValue());
+};
+
+TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::ExtractTakeComponentsUsingTokens(FString ComponentPath, FString StoragePath, FString Format, ETakeComponentType ComponentType)
+{
+	FStringView InPathStringView(ComponentPath);
+	FString RelativePath = FString(InPathStringView.SubStr(StoragePath.Len(), InPathStringView.Len() - StoragePath.Len()));
+
+	FVideoDeviceTokenParser TokenParser(Format, RelativePath, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
+
+	FString StorageLeafWithRelativePath = FPaths::GetPathLeaf(StoragePath) + RelativePath;
+	FVideoDeviceTokenParser WithLeafTokenParser(Format, StorageLeafWithRelativePath, UE::StereoVideoLiveLinkDevice::Private::Delimiters);
+
+	FString TakePath;
+	FVideoDeviceTokenParser* SuccessfulParser = nullptr;
+	if (TokenParser.Parse())
+	{
+		SuccessfulParser = &TokenParser;
+		TArray<FString> RelativePathParts;
+		FPaths::NormalizeDirectoryName(RelativePath);
+		RelativePath.ParseIntoArray(RelativePathParts, TEXT("/"));
+		TakePath = StoragePath + RelativePathParts[0];
+	}
+	else if (WithLeafTokenParser.Parse())
+	{
+		SuccessfulParser = &WithLeafTokenParser;
+		TakePath = StoragePath;
+	}
+
+	if (SuccessfulParser != nullptr)
+	{
+		return FTakeWithComponents{ TakePath, SuccessfulParser->GetSlateName(), SuccessfulParser->GetTakeNumber(), { { SuccessfulParser->GetName(), ComponentType, ComponentPath } } };
+	}
+
+	return {};
+};
+
+TOptional<UStereoVideoLiveLinkDevice::FTakeWithComponents> UStereoVideoLiveLinkDevice::ExtractTakeComponentsFromDirectoryStructure(FString ComponentPath, FString StoragePath, ETakeComponentType ComponentType)
+{
+	FStringView InPathStringView(ComponentPath);
+	FString RelativePath = FString(InPathStringView.SubStr(StoragePath.Len(), InPathStringView.Len() - StoragePath.Len()));
+
+	FString TakePath;
+	FString TakeName;
+
+	if (ComponentType == ETakeComponentType::VIDEO || ComponentType == ETakeComponentType::AUDIO)
+	{
+		// Use video file container folder name as TakeName
+		// this is for case where user navigate StoragePath to a container folder
+		TArray<FString> Parts;
+		FPaths::NormalizeDirectoryName(RelativePath);
+		RelativePath.ParseIntoArray(Parts, TEXT("/"));
+		if (Parts.Num() > 1)
+		{
+			TakeName = Parts[0];
+			TakePath = StoragePath + "/" + TakeName;
+		}
+		else
+		{
+			// If the above fails, because user navigates StoragePath to TakeFolder, 
+			// we could use specified storage path leaf folder as TakeName
+			TakeName = FPaths::GetPathLeaf(StoragePath);
+			TakePath = StoragePath;
+		}
+	}
+	else if (ComponentType == ETakeComponentType::IMAGE_SEQUENCE)
+	{
+		// Assumption is that frames are stored in separate folders
+		TArray<FString> Parts;
+		FPaths::NormalizeDirectoryName(RelativePath);
+		RelativePath.ParseIntoArray(Parts, TEXT("/"));
+		if (Parts.Num() > 2)
+		{
+			TakeName = Parts[0];
+			TakePath = StoragePath + "/" + TakeName;
+		}
+		else
+		{
+			TakePath = StoragePath;
+			TakeName = FPaths::GetPathLeaf(StoragePath);
+		}
+
+		{
+			FString Filename, Extension;
+			FPaths::Split(ComponentPath, ComponentPath, Filename, Extension);
+		}
+	}
+
+	if (TakeName.IsEmpty())
+	{
+		return {}; // Failed to match TakeName
+	}
+
+	FString SlateName = TakeName;
+	int32 TakeNumber = -1;
+	FString Name;
+
+	return FTakeWithComponents{ TakePath, SlateName, TakeNumber, { { Name, ComponentType, ComponentPath } } };
+
+};
+
+void UStereoVideoLiveLinkDevice::GroupFoundComponents(TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents>& TakesWithComponentsCandidates, FTakeWithComponents TakeWithComponents)
+{
+	FString SlateName = TakeWithComponents.SlateName;
+
+	FTakeWithComponents* TakeWithComponentsPtr = TakesWithComponentsCandidates.Find(SlateName);
+	if (TakeWithComponentsPtr == nullptr)
+	{
+		TakeWithComponentsPtr = &TakesWithComponentsCandidates.Add(SlateName, { TakeWithComponents.TakePath, TakeWithComponents.SlateName, TakeWithComponents.TakeNumber, {} });
+	}
+
+	for (FTakeWithComponents::Component& Component : TakeWithComponents.Components)
+	{
+		FTakeWithComponents::Component* TakeComponentPtr = TakeWithComponentsPtr->Components.FindByPredicate(
+			[&Component](const FTakeWithComponents::Component& Other)
+			{
+				return Other.Path == Component.Path;
+			});
+
+		if (TakeComponentPtr == nullptr)
+		{
+			TakeWithComponentsPtr->Components.Add(MoveTemp(Component));
+		}
+	}
+};
+
+ELiveLinkDeviceConnectionStatus UStereoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const
+{
+	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	FString Path = DeviceSettings->StoragePath.Path;
+
+	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+	{
+		return ELiveLinkDeviceConnectionStatus::Connected;
+	}
+
+	return ELiveLinkDeviceConnectionStatus::Disconnected;
+}
+
+FString UStereoVideoLiveLinkDevice::GetHardwareId_Implementation() const
+{
+	return FPlatformMisc::GetDeviceId();
+}
+
+bool UStereoVideoLiveLinkDevice::SetHardwareId_Implementation(const FString& HardwareID)
+{
+	return false;
+}
+
+bool UStereoVideoLiveLinkDevice::Connect_Implementation()
+{
+	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
+	FString Path = DeviceSettings->StoragePath.Path;
+
+	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+	{
+		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
+		return true;
+	}
+
+	return false;
+}
+
+bool UStereoVideoLiveLinkDevice::Disconnect_Implementation()
+{
+	SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+	return true;
+}
+
+bool UStereoVideoLiveLinkDevice::IsVideoFile(const FString& InFileNameWithExtension)
+{
+	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
+
+	return UE::StereoVideoLiveLinkDevice::Private::SupportedVideoExtensions.Contains(Extension);
+}
+
+bool UStereoVideoLiveLinkDevice::IsFrameInSequenceFile(const FString& InFileNameWithExtension)
+{
+	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
+
+	return UE::StereoVideoLiveLinkDevice::Private::SupportedImageSequenceExtensions.Contains(Extension);
+}
+
+bool UStereoVideoLiveLinkDevice::IsAudioFile(const FString& InFileNameWithExtension)
+{
+	FString Extension = FPaths::GetExtension(InFileNameWithExtension);
+
+	return UE::StereoVideoLiveLinkDevice::Private::SupportedAudioExtensions.Contains(Extension);
+}
+
+TOptional<FTakeMetadata> UStereoVideoLiveLinkDevice::CreateTakeMetadata(const FTakeWithComponents& InTakeWithComponents) const
+{
+	using namespace UE::CaptureManager;
+
+	FMediaRWManager& MediaManager = UE::StereoVideoLiveLinkDevice::Private::GetMediaRWManager();
+
+	FTakeMetadata TakeMetadata;
+
+	int32 TakeNumber = InTakeWithComponents.TakeNumber;
+
+	if (TakeNumber == INDEX_NONE)
+	{
+		TakeNumber = 1;
+	}
+
+	TakeMetadata.Version.Major = 4;
+	TakeMetadata.Version.Minor = 1;
+
+	TakeMetadata.Slate = InTakeWithComponents.SlateName;
+	TakeMetadata.TakeNumber = TakeNumber;
+
+	// Create new guid
+	TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
+
+	FString InCurrentTakeFile = InTakeWithComponents.Components[0].Path;
+	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
+	TakeMetadata.DateTime = FileData.CreationTime;
+
+	TakeMetadata.Device.Model = TEXT("StereoHMC");
+
+	int32 AudioNameCounter = 1;
+
+	for (const FTakeWithComponents::Component& TakeComponent : InTakeWithComponents.Components)
+	{
+		if (TakeComponent.Type == ETakeComponentType::VIDEO || TakeComponent.Type == ETakeComponentType::IMAGE_SEQUENCE)
+		{
+			FTakeMetadata::FVideo Video;
+
+			FString Name = TakeComponent.Name;
+			if (Name.IsEmpty())
+			{
+				Name = TakeComponent.Path.Mid(InTakeWithComponents.TakePath.Len() + 1);
+				SanitizePackagePath(Name, '_');
+			}
+
+			Video.Name = MoveTemp(Name);
+			Video.Format = FPaths::GetExtension(TakeComponent.Path);
+
+			if (TakeComponent.Type == ETakeComponentType::VIDEO)
+			{
+				Video.PathType = FTakeMetadata::FVideo::EPathType::File;
+
+				TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(TakeComponent.Path);
+				if (VideoReaderResult.HasValue())
+				{
+					TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
+					Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
+					TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
+					if (TextureSampleResult.HasValue())
+					{
+						FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+						UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
+
+						TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
+
+						if (ThumbnailRawColorData.Num() > 0) {
+							TArray<uint8> ThumbnailData;
+							FImageUtils::ThumbnailCompressImageArray(Sample->Dimensions.X, Sample->Dimensions.Y, ThumbnailRawColorData, ThumbnailData);
+
+							TakeMetadata.Thumbnail = ThumbnailData;
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s"), *TakeComponent.Path);
+				}
+
+				Video.Path = TakeComponent.Path;
+
+			}
+			else
+			{
+				Video.PathType = FTakeMetadata::FVideo::EPathType::Folder;
+
+				int32 FramesCount = 0;
+				bool FirstFrame = true;
+
+				bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*TakeComponent.Path, [&](const TCHAR* InPath, bool bInIsDirectory)
+					{
+						if (FirstFrame)
+						{
+							FirstFrame = false;
+
+							if (!TakeMetadata.Thumbnail.GetThumbnailData().IsSet())
+							{
+								TArray<uint8> ThumbnailData;
+								if (FFileHelper::LoadFileToArray(ThumbnailData, InPath))
+								{
+									TakeMetadata.Thumbnail = ThumbnailData;
+								}
+							}
+
+							FString Path, Filename, Extension;
+							FPaths::Split(InPath, Path, Filename, Extension);
+							Video.Format = Extension;
+
+							Video.Path = TakeComponent.Path;
+							{
+								TObjectPtr<class UTexture2D> Texture = FImageUtils::ImportFileAsTexture2D(InPath);
+								if (Texture)
+								{
+									Video.FrameWidth = Texture->GetSizeX();
+									Video.FrameHeight = Texture->GetSizeY();
+								}
+							}
+						}
+
+						FramesCount++;
+
+						return true;
+					});
+
+				Video.FramesCount = FramesCount;
+			}
+
+			TakeMetadata.Video.Add(MoveTemp(Video));
+		}
+		else if (TakeComponent.Type == ETakeComponentType::AUDIO)
+		{
+			FTakeMetadata::FAudio Audio;
+			FString Name = TakeComponent.Name;
+			if (Name.IsEmpty())
+			{
+				Name = TEXT("audio") + FString::FromInt(AudioNameCounter++);
+			}
+			Audio.Name = Name;
+			Audio.Path = TakeComponent.Path;
+			Audio.Duration = 0;
+
+			TakeMetadata.Audio.Add(MoveTemp(Audio));
+		}
+	}
+	return TakeMetadata;
+}
+
+#undef LOCTEXT_NAMESPACE

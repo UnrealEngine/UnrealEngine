@@ -19,7 +19,7 @@ public:
 	/** Construct thumbnail from file path. */
 	FTakeThumbnailData(FString InThumbnailPath);
 
-	/** Construct thumbnail from data array. */
+	/** Construct thumbnail from file data array. */
 	FTakeThumbnailData(TArray<uint8> InThumbnailData);
 
 	/** Get thumbnail. */
