@@ -213,10 +213,9 @@ namespace uba
 			{
 				UNWIND_HISTORY_TABLE unwindHistoryTable;
 				RtlZeroMemory(&unwindHistoryTable, sizeof(UNWIND_HISTORY_TABLE));
-				for (u32 i=0; i<MaxDepth && GET_PC(context); ++i)
+				while (count < MaxDepth && GET_PC(context))
 				{
-					callers[i] = (void*)GET_PC(context);
-					count = i;
+					callers[count++] = (void*)GET_PC(context);
 					ULONG64 ImageBase = 0;
 					if (PRUNTIME_FUNCTION RuntimeFunction = RtlLookupFunctionEntry(GET_PC(context), &ImageBase, &unwindHistoryTable); RuntimeFunction)
 					{
@@ -228,7 +227,13 @@ namespace uba
 					}
 					else
 					{
-						GET_PC(context) = (*(u64*)GET_SP(context));
+						u64* spPtr = (u64*)GET_SP(context);
+						if (!spPtr)
+							break;
+						u64 sp = *spPtr;
+						if (!sp)
+							break;
+						GET_PC(context) = sp;
 						GET_SP(context) += 8;
 					}
 				}

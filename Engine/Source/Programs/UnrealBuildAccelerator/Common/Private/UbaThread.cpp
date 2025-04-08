@@ -249,7 +249,7 @@ namespace uba
 			return false;
 		do
 		{
-			if (te32.th32OwnerProcessID != pid || te32.th32ThreadID == tid)
+			if (te32.th32OwnerProcessID != pid || te32.th32ThreadID == tid || te32.th32ThreadID == 0)
 				continue;
 			HANDLE hThread = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_QUERY_INFORMATION, FALSE, te32.th32ThreadID);
 			if (!hThread)
@@ -266,10 +266,9 @@ namespace uba
 			auto rtg = MakeGuard([&]() { ResumeThread(hThread); });
 			PWSTR threadDesc = nullptr;
 			GetThreadDescription(hThread, &threadDesc);
-			LocalFree(threadDesc);
-			CONTEXT ctx;
-			memset(&ctx, 0, sizeof(CONTEXT));
-			ctx.ContextFlags = CONTEXT_FULL;
+			auto tdg = MakeGuard([&]() { LocalFree(threadDesc); });
+			CONTEXT ctx = {};
+			ctx.ContextFlags = CONTEXT_ALL;
 			if (!GetThreadContext(hThread, &ctx))
 			{
 				reportError(hThread, TC("GetThreadContext"));
