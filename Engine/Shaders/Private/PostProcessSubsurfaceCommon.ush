@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	PostProcessSubsurfaceTile.usf: Screenspace subsurface scattering common shaders.
+=============================================================================*/
+
+#pragma once
+
+#include "Common.ush"
+#include "SubsurfaceProfileCommon.ush"
+
+// the same to FSubsurfaceTiles::ETileType
+#define SUBSURFACE_TILE_TYPE_AFIS		0
+#define SUBSURFACE_TILE_TYPE_SEPARABLE	1
+#define SUBSURFACE_TILE_TYPE_ALL		2
+#define SUBSURFACE_TILE_TYPE_COUNT		3
+
+#define TYPE_SEPARABLE   0x1
+#define TYPE_BURLEY      0x2
+#define TYPE_IN_VIEWPORT 0x4
+
+groupshared uint SubsurfaceTypeFlag;

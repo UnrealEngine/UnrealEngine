@@ -535,12 +535,14 @@ public:
 		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler0)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, SetupTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, GroupBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSeparableGroupBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWBurleyGroupBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWAllGroupBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileTypeCountBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, ProfileIdTexture)
 		SHADER_PARAMETER_STRUCT_REF(FSubsurfaceUniformParameters, SubsurfaceUniformParameters)
+		RDG_BUFFER_ACCESS(IndirectDispatchArgsBuffer, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
 	
 	// Controls the quality of lighting reconstruction.
@@ -748,8 +750,13 @@ public:
 				static_cast<int32>(FSubsurfaceIndirectDispatchCS::EBilateralFilterKernelFunctionType::DepthAndNormal)));
 	}
 
-	static FSubsurfaceTiles::ETileType ToSubsurfaceTileType(ESubsurfaceType Type)
+	static FSubsurfaceTiles::ETileType ToSubsurfaceTileType(ESubsurfaceType Type, bool bForceSeparable)
 	{
+		if (bForceSeparable)
+		{
+			return FSubsurfaceTiles::ETileType::All;
+		}
+
 		FSubsurfaceTiles::ETileType TileType = FSubsurfaceTiles::ETileType::AFIS;
 
 		switch (Type)
@@ -1097,44 +1104,7 @@ void AddSubsurfaceViewPass(
 
 		FRDGTextureRef VelocityTexture = GetIfProduced(SceneTextures.Velocity, SystemTextures.Black);
 		
-		// Initialize tile buffers.
-		{
-			check(FSubsurfaceTiles::TilePerThread_GroupSize == 64); // If this value change, we need to update the shaders using 
-			check(FSubsurfaceTiles::TileSize == 8); // only size supported for now
-
-			Tiles.TileDimension = FIntPoint::DivideAndRoundUp(SubsurfaceViewport.Extent, FSubsurfaceTiles::TileSize);
-			Tiles.TileCount = Tiles.TileDimension.X * Tiles.TileDimension.Y;
-			Tiles.bRectPrimitive = GRHISupportsRectTopology;
-			Tiles.TileTypeCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileCountBuffer"));
-			Tiles.TileIndirectDispatchBuffer = 
-				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileIndirectDispatchBuffer"));
-			Tiles.TileIndirectDrawBuffer =
-				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileIndirectDrawBuffer"));
-
-			Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::All)] = 
-				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2 * Tiles.TileCount), TEXT("Subsurface.TileDataBuffer(All)"));
-			Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::AFIS)] = 
-				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2 * Tiles.TileCount), TEXT("Subsurface.TileDataBuffer(AFIS)"));
-			Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE)] = 
-				GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 2 * Tiles.TileCount), TEXT("Subsurface.TileDataBuffer(SEPARABLE)"));
-
-			for (uint32 BufferIt = 0; BufferIt < FSubsurfaceTiles::TileTypeCount; ++BufferIt)
-			{
-				if (Tiles.TileDataBuffer[BufferIt])
-				{
-					Tiles.TileDataSRV[BufferIt] = GraphBuilder.CreateSRV(Tiles.TileDataBuffer[BufferIt], PF_R32_UINT);
-				}
-			}
-		}
-
-		// Initialize the group counters
-		{
-			typedef FSubsurfaceInitValueBufferCS SHADER;
-			TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
-			SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
-			PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("SSS::InitGroupCounter"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
-		}
+		Tiles = ClassifySSSTiles(GraphBuilder, View, SceneTextures, SceneViewportParameters, SubsurfaceViewportParameters, bHalfRes);
 
 		FSubsurfaceUniformRef UniformBuffer = CreateUniformBuffer(View, Tiles.TileCount);
 
@@ -1155,8 +1125,9 @@ void AddSubsurfaceViewPass(
 			}
 			PassParameters->RWBurleyGroupBuffer = GraphBuilder.CreateUAV(Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::AFIS)], EPixelFormat::PF_R32_UINT);
 			PassParameters->RWSeparableGroupBuffer = GraphBuilder.CreateUAV(Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE)], EPixelFormat::PF_R32_UINT);
-			PassParameters->RWAllGroupBuffer = GraphBuilder.CreateUAV(Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::All)], EPixelFormat::PF_R32_UINT);
 			PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
+			PassParameters->IndirectDispatchArgsBuffer = Tiles.TileIndirectDispatchBuffer;
+			PassParameters->GroupBuffer = Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::All);
 
 			PassParameters->SubsurfaceUniformParameters = UniformBuffer;
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
@@ -1182,11 +1153,15 @@ void AddSubsurfaceViewPass(
 					SubsurfaceViewport.Extent.Y),
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(SubsurfaceViewport.Extent, FSubsurfaceTiles::TileSize));
+				PassParameters->IndirectDispatchArgsBuffer, 
+				Tiles.GetIndirectDispatchArgOffset(FSubsurfaceTiles::ETileType::All));
 		}
 
-		// Setup the indirect dispatch & draw arguments.
+	
+		if (!bForceRunningInSeparable)
 		{
+			// Setup the indirect dispatch & draw arguments if not running in separable mode.
+			{
 				typedef FSubsurfaceBuildIndirectDispatchArgsCS ARGSETUPSHADER;
 				ARGSETUPSHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<ARGSETUPSHADER::FParameters>();
 				PassParameters->SubsurfaceUniformParameters = UniformBuffer;
@@ -1195,33 +1170,34 @@ void AddSubsurfaceViewPass(
 				PassParameters->TileTypeCountBuffer = GraphBuilder.CreateSRV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
 				TShaderMapRef<ARGSETUPSHADER> ComputeShader(View.ShaderMap);
 				FComputeShaderUtils::AddPass(GraphBuilder, FRDGEventName(TEXT("SSS::BuildIndirectArgs(Dispatch & Draw)")), ComputeShader, PassParameters, FIntVector(1, 1, 1));
-		}
-
-		// In half resolution, only Separable is used. We do not need this mipmap.
-		if (!bForceRunningInSeparable)
-		{
-			FRDGBufferRef MipsConditionBuffer = GraphBuilder.CreateBuffer(
-				FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.MipsConditionBuffer"));
-			const int32 Offset = ToIndex(FSubsurfaceTiles::ETileType::AFIS);
-
-			{
-				typedef FFillMipsConditionBufferCS SHADER;
-				TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
-				SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
-				PassParameters->MinGenerateMipsTileCount = MinGenerateMipsTileCount;
-				PassParameters->Offset = Offset;
-				PassParameters->TileTypeCountBuffer = GraphBuilder.CreateSRV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
-				PassParameters->RWMipsConditionBuffer = GraphBuilder.CreateUAV(MipsConditionBuffer, EPixelFormat::PF_R32_UINT);
-
-				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("SSS::FillMipsConditionBufferCS"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
 			}
 
-			// Generate mipmap for the diffuse scene color and depth, use bilinear filter conditionally
-			FGenerateMips::ExecuteCompute(GraphBuilder, View.FeatureLevel, SetupTexture, BilinearBorderSampler, MipsConditionBuffer, Offset);
+			// Separable does not need this mipmap.
+			{
+				FRDGBufferRef MipsConditionBuffer = GraphBuilder.CreateBuffer(
+					FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.MipsConditionBuffer"));
+				const int32 Offset = ToIndex(FSubsurfaceTiles::ETileType::AFIS);
+
+				{
+					typedef FFillMipsConditionBufferCS SHADER;
+					TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
+					SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+					PassParameters->MinGenerateMipsTileCount = MinGenerateMipsTileCount;
+					PassParameters->Offset = Offset;
+					PassParameters->TileTypeCountBuffer = GraphBuilder.CreateSRV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
+					PassParameters->RWMipsConditionBuffer = GraphBuilder.CreateUAV(MipsConditionBuffer, EPixelFormat::PF_R32_UINT);
+
+					FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("SSS::FillMipsConditionBufferCS"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
+				}
+
+				// Generate mipmap for the diffuse scene color and depth, use bilinear filter conditionally
+				FGenerateMips::ExecuteCompute(GraphBuilder, View.FeatureLevel, SetupTexture, BilinearBorderSampler, MipsConditionBuffer, Offset);
+			}
 		}
 
 		// Allocate auxiliary buffers
 		{
+			const int32 Offset = ToIndex(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::All : FSubsurfaceTiles::ETileType::SEPARABLE);
 			// Pre-allocate black UAV if we have separable tiles.
 			SubsurfaceSubpassOneTex = CreateBlackUAVTexture(
 				GraphBuilder, 
@@ -1230,7 +1206,7 @@ void AddSubsurfaceViewPass(
 				RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)",TEXT("Subsurface.SubpassOneTex"), ToString(FSubsurfaceTiles::ETileType::SEPARABLE)),
 				SubsurfaceViewport,
 				Tiles.TileTypeCountBuffer,
-				ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE));
+				Offset);
 
 			// Pre-allocate black UAV for the second buffer if the separable tiles are rendered in half resolution.
 			if (bHalfRes)
@@ -1242,7 +1218,7 @@ void AddSubsurfaceViewPass(
 					RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)", TEXT("Subsurface.SubpassTwoTex"), ToString(FSubsurfaceTiles::ETileType::SEPARABLE)),
 					SubsurfaceViewport,
 					Tiles.TileTypeCountBuffer,
-					ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE));
+					Offset);
 			}
 			else
 			{
@@ -1285,7 +1261,9 @@ void AddSubsurfaceViewPass(
 				{	 TEXT("SSS::PassFour_BVar"),	SubsurfaceSubpassOneTex, SubsurfaceSubpassTwoTex, SHADER::ESubsurfaceType::BURLEY	 , SHADER::ESubsurfacePass::PassTwo}  //Burley Variance
 			};
 
-			const FRDGBufferSRVRef SubsurfaceBufferUsage[] = { Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::AFIS), Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::SEPARABLE) };
+			const FRDGBufferSRVRef SubsurfaceBufferUsage[] = { 
+				Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::AFIS), 
+				Tiles.GetTileBufferSRV(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::All : FSubsurfaceTiles::ETileType::SEPARABLE) };
 
 			//Dispatch the two phase for both SSS
 			for (int PassIndex = 0; PassIndex < NumOfSubsurfacePass; ++PassIndex)
@@ -1362,7 +1340,8 @@ void AddSubsurfaceViewPass(
 						ComputeShaderPermutationVector.Get<SHADER::FRunningInSeparable>() ? TEXT(" RunningInSeparable") : TEXT("")),
 					ComputeShader,
 					PassParameters,
-					PassParameters->IndirectDispatchArgsBuffer, Tiles.GetIndirectDispatchArgOffset(SHADER::ToSubsurfaceTileType(SubsurfaceType)));
+					PassParameters->IndirectDispatchArgsBuffer, 
+					Tiles.GetIndirectDispatchArgOffset(SHADER::ToSubsurfaceTileType(SubsurfaceType,bForceRunningInSeparable)));
 			}
 		}
 	}
