@@ -104,11 +104,6 @@ namespace Metasound::Frontend
 		return Registry;
 	}
 
-	TUniquePtr<INodeTransform> INodeTemplate::GenerateNodeTransform(FMetasoundFrontendDocument& InDocument) const
-	{
-		return nullptr;
-	}
-
 	const TArray<FMetasoundFrontendClassInputDefault>* FNodeTemplateBase::FindNodeClassInputDefaults(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FGuid& InPageID, const FGuid& InNodeID, FName VertexName) const
 	{
 		if (const FMetasoundFrontendVertex* Vertex = InBuilder.FindNodeInput(InNodeID, VertexName, &InPageID))
@@ -185,18 +180,6 @@ namespace Metasound::Frontend
 		FNodeClassRegistry::Get().RegisterNodeTemplate(MoveTemp(RegEntry));
 
 		static_cast<FNodeTemplateRegistry&>(INodeTemplateRegistry::Get()).Register(MoveTemp(InTemplate));
-	}
-
-	void UnregisterNodeTemplate(const FMetasoundFrontendVersion& InVersion)
-	{
-		FMetasoundFrontendClassName ClassName;
-		FMetasoundFrontendClassName::Parse(InVersion.Name.ToString(), ClassName);
-		const FNodeClassRegistryKey Key = FNodeClassRegistryKey(EMetasoundFrontendClassType::Template, ClassName, InVersion.Number);
-		if (ensure(Key.IsValid()))
-		{
-			FNodeClassRegistry::Get().UnregisterNodeTemplate(Key);
-			static_cast<FNodeTemplateRegistry&>(INodeTemplateRegistry::Get()).Unregister(Key);
-		}
 	}
 
 	void UnregisterNodeTemplate(const FMetasoundFrontendClassName& InClassName, const FMetasoundFrontendVersionNumber& InTemplateVersion)

@@ -1010,16 +1010,20 @@ UMetaSoundPatchBuilder* UMetaSoundBuilderSubsystem::CreatePatchPresetBuilder(FNa
 	return nullptr;
 }
 
-UMetaSoundBuilderBase& UMetaSoundBuilderSubsystem::CreatePresetBuilder(FName BuilderName, const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedPatchClass, EMetaSoundBuilderResult& OutResult)
+UMetaSoundBuilderBase& UMetaSoundBuilderSubsystem::CreatePresetBuilder(FName BuilderName, const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedMetaSound, EMetaSoundBuilderResult& OutResult)
 {
-	const UClass& Class = ReferencedPatchClass->GetBaseMetaSoundUClass();
+	check(ReferencedMetaSound.GetObject());
+
+	const UClass& Class = ReferencedMetaSound->GetBaseMetaSoundUClass();
 	if (&Class == UMetaSoundSource::StaticClass())
 	{
-		return *CreateSourcePresetBuilder(BuilderName, ReferencedPatchClass, OutResult);
+		UMetaSoundSource* Source = CastChecked<UMetaSoundSource>(ReferencedMetaSound.GetObject());
+		return *CreateSourcePresetBuilder(BuilderName, Source, OutResult);
 	}
 	else if (&Class == UMetaSoundPatch::StaticClass())
 	{
-		return *CreatePatchPresetBuilder(BuilderName, ReferencedPatchClass, OutResult);
+		UMetaSoundPatch* Patch = CastChecked<UMetaSoundPatch>(ReferencedMetaSound.GetObject());
+		return *CreatePatchPresetBuilder(BuilderName, Patch, OutResult);
 	}
 	else
 	{

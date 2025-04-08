@@ -58,14 +58,9 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendDocument& Document = DocumentInterface->GetConstDocument();
 
 #if WITH_EDITOR
-			// Only assets require template node processing
-			if (DocObject->IsAsset())
-			{
-				DocumentInterface = &UMetaSoundBuilderDocument::Create(*DocumentInterface.GetInterface());
-				FMetaSoundFrontendDocumentBuilder Builder(DocumentInterface);
-				Builder.TransformTemplateNodes();
-			}
-
+			DocumentInterface = &UMetaSoundBuilderDocument::Create(*DocumentInterface.GetInterface());
+			FMetaSoundFrontendDocumentBuilder Builder(DocumentInterface);
+			Builder.TransformTemplateNodes();
 			return DocumentInterface;
 #else
 			const bool bIsBuilding = DocumentInterface->IsActivelyBuilding();
