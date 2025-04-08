@@ -425,34 +425,57 @@ FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::FInvalidati
 
 void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddPrimitivesToInvalidate()
 {	
-	for (auto& CacheEntry : Manager.CacheEntries)
+	const TBitArray<>& ManagerCachePrimitiveAsDynamic = Manager.CachePrimitiveAsDynamic;
+
+	for (auto& CacheEntryIt : Manager.CacheEntries)
 	{
-		for (const auto& SmCacheEntry : CacheEntry.Value->ShadowMapEntries)
+		FVirtualShadowMapPerLightCacheEntry& CacheEntry = *CacheEntryIt.Value;
+
+		// Global invalidations
+		for (const FVirtualShadowMapInstanceRange& Range : Manager.ShadowInvalidatingInstancesImplementation.PrimitiveInstancesToInvalidate)
 		{
-			const uint32 Payload = EncodeInstanceInvalidationPayload(SmCacheEntry.CurrentVirtualShadowMapId);
-
-			// Global invalidations
-			for (const FVirtualShadowMapInstanceRange& Range : Manager.ShadowInvalidatingInstancesImplementation.PrimitiveInstancesToInvalidate)
+			// If something doesn't have a valid persistent primitive index, it is treated as a dynamic primitive
+			// See GetCachePrimitiveAsDynamic
+			bool bCachePrimativeAsDynamic = true;
+			if (Range.PersistentPrimitiveIndex.IsValid())
 			{
-				Instances.Add(Range.InstanceSceneDataOffset, Range.NumInstanceSceneDataEntries, Payload);
-				if (Range.bMarkAsDynamic && Range.PersistentPrimitiveIndex.IsValid())
+				bCachePrimativeAsDynamic = ManagerCachePrimitiveAsDynamic[Range.PersistentPrimitiveIndex.Index];
+				if (Range.bMarkAsDynamic)
 				{
 					InvalidatedPrimitives[Range.PersistentPrimitiveIndex.Index] = true;
 				}
 			}
 
-			// Per-light invalidations
-			for (const FVirtualShadowMapInstanceRange& Range : CacheEntry.Value->PrimitiveInstancesToInvalidate)
-			{
-				Instances.Add(Range.InstanceSceneDataOffset, Range.NumInstanceSceneDataEntries, Payload);
-				check(Range.PersistentPrimitiveIndex.IsValid());		// Should always be valid currently in this path
-				if (Range.bMarkAsDynamic && Range.PersistentPrimitiveIndex.IsValid())
-				{
-					InvalidatedPrimitives[Range.PersistentPrimitiveIndex.Index] = true;
-				}
-			}
+			AddInvalidation(
+				CacheEntry,
+				Range.InstanceSceneDataOffset,
+				Range.NumInstanceSceneDataEntries,
+				bCachePrimativeAsDynamic);
 		}
-		CacheEntry.Value->PrimitiveInstancesToInvalidate.Reset();
+
+		// Per-light invalidations
+		for (const FVirtualShadowMapInstanceRange& Range : CacheEntry.PrimitiveInstancesToInvalidate)
+		{
+			check(Range.PersistentPrimitiveIndex.IsValid());		// Should always be valid currently in this path
+
+			bool bCachePrimativeAsDynamic = true;
+			if (Range.PersistentPrimitiveIndex.IsValid())
+			{
+				bCachePrimativeAsDynamic = ManagerCachePrimitiveAsDynamic[Range.PersistentPrimitiveIndex.Index];
+				if (Range.bMarkAsDynamic)
+				{
+					InvalidatedPrimitives[Range.PersistentPrimitiveIndex.Index] = true;
+				}
+			}
+
+			AddInvalidation(
+				CacheEntry,
+				Range.InstanceSceneDataOffset,
+				Range.NumInstanceSceneDataEntries,
+				bCachePrimativeAsDynamic);
+		}
+
+		CacheEntry.PrimitiveInstancesToInvalidate.Reset();
 	}
 	Manager.ShadowInvalidatingInstancesImplementation.PrimitiveInstancesToInvalidate.Reset();
 }
@@ -502,33 +525,51 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	
 	const int32 NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
 	const FBoxSphereBounds PrimitiveBounds = PrimitiveSceneInfo->Proxy->GetBounds();
-
 	const bool bCachePrimativeAsDynamic = Manager.CachePrimitiveAsDynamic[PersistentPrimitiveIndex.Index];
-
+	
 	for (auto& CacheEntry : Manager.CacheEntries)
 	{
-		// We don't need explicit invalidations for force invalidated/uncached lights
-		// We don't need explicit dynamic invalidations when using receiver mask
-		if (!CacheEntry.Value->IsUncached() &&
-			!(bCachePrimativeAsDynamic && CacheEntry.Value->ShouldUseReceiverMask())
-		   )
-		{
-			// Quick bounds overlap check to eliminate stuff that is too far away to affect a light
-			if (GVSMLightRadiusInvalidationCulling == 0 || CacheEntry.Value->AffectsBounds(PrimitiveBounds))
-			{
-				// Add item for each shadow map explicitly, inflates host data but improves load balancing,
-				for (const auto& SmCacheEntry : CacheEntry.Value->ShadowMapEntries)
-				{
-					Instances.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, EncodeInstanceInvalidationPayload(SmCacheEntry.CurrentVirtualShadowMapId));
-				}
-			}
-			else
-			{
-				//UE_LOG(LogRenderer, Display, TEXT("VirtualShadowMapCacheManager: Skipped invalidation %s!"), *PrimitiveSceneInfo->GetOwnerActorNameOrLabelForDebuggingOnly());
-			}
-		}
+		AddInvalidation(
+			*CacheEntry.Value,
+			InstanceSceneDataOffset,
+			NumInstanceSceneDataEntries,
+			bCachePrimativeAsDynamic,
+			(GVSMLightRadiusInvalidationCulling != 0),
+			PrimitiveBounds);
 	}
 }
+
+void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInvalidation(
+	const FVirtualShadowMapPerLightCacheEntry& CacheEntry,
+	int32 InstanceSceneDataOffset,
+	int32 NumInstanceSceneDataEntries,
+	bool bCachePrimitiveAsDynamic,
+	bool bLightRadiusCulling,
+	const FBoxSphereBounds& PrimitiveBounds)
+{
+	// We don't need explicit invalidations for force invalidated/uncached lights
+	if (CacheEntry.IsUncached())
+	{
+		return;
+	}
+	// We don't need explicit dynamic invalidations when using receiver mask
+	if (bCachePrimitiveAsDynamic && CacheEntry.ShouldUseReceiverMask())
+	{
+		return;
+	}
+	// Quick bounds overlap check to eliminate stuff that is too far away to affect a light
+	if (bLightRadiusCulling && !CacheEntry.AffectsBounds(PrimitiveBounds))
+	{
+		return;
+	}
+	
+	// Add item for each shadow map explicitly, inflates host data but improves load balancing,
+	for (const auto& SmCacheEntry : CacheEntry.ShadowMapEntries)
+	{
+		Instances.Add(InstanceSceneDataOffset, NumInstanceSceneDataEntries, EncodeInstanceInvalidationPayload(SmCacheEntry.CurrentVirtualShadowMapId));
+	}
+}
+
 
 
 FVirtualShadowMapFeedback::FVirtualShadowMapFeedback()

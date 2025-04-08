@@ -395,6 +395,14 @@ public:
 
 		void AddInvalidation(FPrimitiveSceneInfo* PrimitiveSceneInfo, EInvalidationCause InvalidationCause);
 
+		void AddInvalidation(
+			const FVirtualShadowMapPerLightCacheEntry& CacheEntry,
+			int32 InstanceSceneDataOffset,
+			int32 NumInstanceSceneDataEntries,
+			bool bCachePrimitiveAsDynamic,
+			bool bLightRadiusCulling = false,
+			const FBoxSphereBounds& PrimitiveBounds = FBoxSphereBounds());
+
 		FScene& Scene;
 		FVirtualShadowMapArrayCacheManager& Manager;
 	};
