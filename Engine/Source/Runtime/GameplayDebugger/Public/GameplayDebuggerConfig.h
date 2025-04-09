@@ -252,6 +252,12 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger, meta = (UIMin = 0, ClampMin = 0, UIMax = 180, ClampMax = 180, Units = deg))
 	float MaxViewAngle = 45.f;
 
+	/** 
+	 * Persist which categories are enabled across editor sessions. Saved to disk as names since index is unstable. 
+	 */
+	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger)
+	TSet<FName> EnabledCategories;
+
 protected:
 	/** Font Size used by Gameplay Debugger */ 
 	UPROPERTY(config, EditAnywhere, Category = GameplayDebugger)

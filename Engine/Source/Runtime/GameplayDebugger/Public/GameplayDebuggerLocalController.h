@@ -168,4 +168,7 @@ protected:
 
 	/** called when known category set has changed */
 	void OnCategoriesChanged();
+
+	/** restore enabled categories from last session */
+	void RestoreCategories();
 };
