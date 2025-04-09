@@ -217,13 +217,17 @@ public:
 	void SetTimersViewGroupingMode(int32 InValue) { TimersViewGroupingMode = InValue; }
 	void SetAndSaveTimersViewGroupingMode(int32 InValue) { SET_AND_SAVE(TimersViewGroupingMode, InValue); }
 
-	bool GetTimersViewShowCpuEvents() const { return bTimersViewShowCpuTimers; }
-	void SetTimersViewShowCpuEvents(bool InValue) { bTimersViewShowCpuTimers = InValue; }
-	void SetAndSaveTimersViewShowCpuEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowCpuTimers, InValue); }
-
 	bool GetTimersViewShowGpuEvents() const { return bTimersViewShowGpuTimers; }
 	void SetTimersViewShowGpuEvents(bool InValue) { bTimersViewShowGpuTimers = InValue; }
 	void SetAndSaveTimersViewShowGpuEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowGpuTimers, InValue); }
+
+	bool GetTimersViewShowVerseEvents() const { return bTimersViewShowVerseTimers; }
+	void SetTimersViewShowVerseEvents(bool InValue) { bTimersViewShowVerseTimers = InValue; }
+	void SetAndSaveTimersViewShowVerseEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowVerseTimers, InValue); }
+
+	bool GetTimersViewShowCpuEvents() const { return bTimersViewShowCpuTimers; }
+	void SetTimersViewShowCpuEvents(bool InValue) { bTimersViewShowCpuTimers = InValue; }
+	void SetAndSaveTimersViewShowCpuEvents(bool InValue) { SET_AND_SAVE(bTimersViewShowCpuTimers, InValue); }
 
 	bool GetTimersViewShowZeroCountTimers() const { return bTimersViewShowZeroCountTimers; }
 	void SetTimersViewShowZeroCountTimers(bool InValue) { bTimersViewShowZeroCountTimers = InValue; }
@@ -376,11 +380,14 @@ private:
 	/** The grouping mode for the timers panel. */
 	int32 TimersViewGroupingMode = 3; // ByType
 
-	/** If enabled, CPU timers will be displayed in the Timing View. */
-	bool bTimersViewShowCpuTimers = true;
-
 	/** If enabled, GPU timers will be displayed in the Timing View. */
 	bool bTimersViewShowGpuTimers = true;
+
+	/** If enabled, Verse timers will be displayed in the Timing View. */
+	bool bTimersViewShowVerseTimers = true;
+
+	/** If enabled, CPU timers will be displayed in the Timing View. */
+	bool bTimersViewShowCpuTimers = true;
 
 	/** If enabled, timers with no instances in the selected interval will still be displayed in the Timers View. */
 	bool bTimersViewShowZeroCountTimers = true;

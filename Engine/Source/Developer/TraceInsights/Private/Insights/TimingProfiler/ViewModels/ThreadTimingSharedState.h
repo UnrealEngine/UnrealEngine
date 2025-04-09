@@ -25,6 +25,7 @@ class FCpuTimingTrack;
 class FGpuTimingTrack;
 class FGpuQueueTimingTrack;
 class FGpuQueueWorkTimingTrack;
+class FVerseTimingTrack;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -129,6 +130,7 @@ public:
 	TSharedPtr<FGpuTimingTrack> GetOldGpu1Track() { return OldGpu1Track; }
 	TSharedPtr<FGpuTimingTrack> GetOldGpu2Track() { return OldGpu2Track; }
 	TSharedPtr<FGpuQueueTimingTrack> GetGpuTrack(uint32 InQueueId);
+	TSharedPtr<FVerseTimingTrack> GetVerseSamplingTrack() { return VerseSamplingTrack; }
 	TSharedPtr<FCpuTimingTrack> GetCpuTrack(uint32 InThreadId);
 	const TMap<uint32, TSharedPtr<FCpuTimingTrack>> GetAllCpuTracks() { return CpuTracks; }
 
@@ -136,6 +138,7 @@ public:
 	bool IsOldGpu2TrackVisible() const;
 	bool IsAnyGpuTrackVisible() const;
 	bool IsGpuTrackVisible(uint32 InQueueId) const;
+	bool IsVerseSamplingTrackVisible() const;
 	bool IsCpuTrackVisible(uint32 InThreadId) const;
 
 	void GetVisibleGpuQueues(TSet<uint32>& OutSet) const;
@@ -160,6 +163,12 @@ public:
 	void ShowAllGpuTracks() { SetAllGpuTracksToggle(true); }
 	void HideAllGpuTracks() { SetAllGpuTracksToggle(false); }
 	void ShowHideAllGpuTracks() { SetAllGpuTracksToggle(!IsAllGpuTracksToggleOn()); }
+
+	bool IsAllVerseTracksToggleOn() const { return bShowHideAllVerseTracks; }
+	void SetAllVerseTracksToggle(bool bOnOff);
+	void ShowAllVerseTracks() { SetAllVerseTracksToggle(true); }
+	void HideAllVerseTracks() { SetAllVerseTracksToggle(false); }
+	void ShowHideAllVerseTracks() { SetAllVerseTracksToggle(!IsAllVerseTracksToggleOn()); }
 
 	bool IsAllCpuTracksToggleOn() const { return bShowHideAllCpuTracks; }
 	void SetAllCpuTracksToggle(bool bOnOff);
@@ -224,6 +233,7 @@ private:
 	STimingView* TimingView = nullptr;
 
 	bool bShowHideAllGpuTracks = false;
+	bool bShowHideAllVerseTracks = false;
 	bool bShowHideAllCpuTracks = false;
 
 	TSharedPtr<FGpuTimingTrack> OldGpu1Track;
@@ -231,6 +241,8 @@ private:
 
 	/** Maps GPU queue id to track pointer. */
 	TMap<uint32, TSharedPtr<FGpuQueueTimingTrack>> GpuTracks;
+
+	TSharedPtr<FVerseTimingTrack> VerseSamplingTrack;
 
 	/** Maps CPU thread id to track pointer. */
 	TMap<uint32, TSharedPtr<FCpuTimingTrack>> CpuTracks;

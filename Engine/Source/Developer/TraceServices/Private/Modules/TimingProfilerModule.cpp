@@ -5,6 +5,7 @@
 #include "AnalysisServicePrivate.h"
 #include "Analyzers/CpuProfilerTraceAnalysis.h"
 #include "Analyzers/GpuProfilerTraceAnalysis.h"
+#include "Analyzers/VerseTraceAnalysis.h"
 #include "Model/CountersPrivate.h"
 #include "Model/ThreadsPrivate.h"
 #include "Model/TimingProfilerPrivate.h"
@@ -30,6 +31,9 @@ void FTimingProfilerModule::OnAnalysisBegin(IAnalysisSession& InSession)
 	Session.AddProvider(GetTimingProfilerProviderName(), TimingProfilerProvider, TimingProfilerProvider);
 	Session.AddAnalyzer(new FCpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditableThreadProvider));
 	Session.AddAnalyzer(new FGpuProfilerAnalyzer(Session, *TimingProfilerProvider, EditCounterProvider(Session)));
+#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+	Session.AddAnalyzer(new FVerseAnalyzer(Session, *TimingProfilerProvider));
+#endif
 }
 
 void FTimingProfilerModule::GetLoggers(TArray<const TCHAR*>& OutLoggers)

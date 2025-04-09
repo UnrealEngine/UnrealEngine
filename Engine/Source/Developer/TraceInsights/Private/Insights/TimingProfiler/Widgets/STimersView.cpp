@@ -38,8 +38,10 @@
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
+#include "Insights/Table/ViewModels/TableCommands.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
+#include "Insights/TimingProfiler/Tracks/VerseTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNodeHelper.h"
 #include "Insights/TimingProfiler/ViewModels/TimersViewColumnFactory.h"
@@ -51,7 +53,6 @@
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/ViewModels/TimingGraphTrack.h"
 #include "Insights/Widgets/STimingView.h"
-#include "Insights/Table/ViewModels/TableCommands.h"
 
 #include <limits>
 
@@ -277,6 +278,17 @@ void STimersView::Construct(const FArguments& InArgs)
 				[
 					GetToggleButtonForTimerType(ETimerNodeType::GpuScope)
 				]
+
+#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+				// Filter by type (Verse)
+				+ SHorizontalBox::Slot()
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					GetToggleButtonForTimerType(ETimerNodeType::VerseScope)
+				]
+#endif
 
 				// Filter by type (CPU)
 				+ SHorizontalBox::Slot()
@@ -2474,7 +2486,9 @@ void STimersView::RebuildTree(bool bResync)
 			{
 				const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader->GetTimer(TimerIndex));
 				ensure(Timer.Id == TimerIndex);
-				const ETimerNodeType Type = Timer.IsGpuTimer ? ETimerNodeType::GpuScope : ETimerNodeType::CpuScope;
+				const ETimerNodeType Type = Timer.IsGpuTimer ?	 ETimerNodeType::GpuScope :
+											Timer.IsVerseTimer ? ETimerNodeType::VerseScope :
+																 ETimerNodeType::CpuScope;
 				FTimerNodePtr TimerNodePtr = MakeShared<FTimerNode>(Timer.Id, Timer.Name, Type, false);
 				TimerNodePtr->SetDefaultSortOrder(TimerIndex + 1);
 
@@ -3086,6 +3100,9 @@ void STimersView::ContextMenu_ExportTimingEventsSelection_Execute() const
 		ExcludedThreads.Add(FGpuTimingTrack::Gpu1ThreadId);
 		ExcludedThreads.Add(FGpuTimingTrack::Gpu2ThreadId);
 
+		// Add the Verse Sampling fake thread to the ExcludedThreads list.
+		ExcludedThreads.Add(FVerseTimingTrack::VerseThreadId);
+
 		// Add available CPU threads to the ExcludedThreads list.
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
@@ -3490,8 +3507,9 @@ void STimersView::SaveSettings()
 
 	Settings.SetTimersViewMode(static_cast<int32>(ModeFrameType));
 	Settings.SetTimersViewGroupingMode(static_cast<int32>(GroupingMode));
-	Settings.SetTimersViewShowCpuEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)]));
 	Settings.SetTimersViewShowGpuEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)]));
+	Settings.SetTimersViewShowVerseEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseScope)]));
+	Settings.SetTimersViewShowCpuEvents(static_cast<int32>(bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)]));
 	Settings.SetTimersViewShowZeroCountTimers(!bFilterOutZeroCountTimers);
 
 	Settings.SaveToConfig();
@@ -3545,8 +3563,9 @@ void STimersView::LoadSettings()
 
 	ModeFrameType = static_cast<ETraceFrameType>(Settings.GetTimersViewMode());
 	GroupingMode = static_cast<ETimerGroupingMode>(Settings.GetTimersViewGroupingMode());
-	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)] = Settings.GetTimersViewShowCpuEvents();
 	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::GpuScope)] = Settings.GetTimersViewShowGpuEvents();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::VerseScope)] = Settings.GetTimersViewShowVerseEvents();
+	bTimerTypeIsVisible[static_cast<int32>(ETimerNodeType::CpuScope)] = Settings.GetTimersViewShowCpuEvents();
 	bFilterOutZeroCountTimers = !Settings.GetTimersViewShowZeroCountTimers();
 
 	LoadVisibleColumnsSettings();

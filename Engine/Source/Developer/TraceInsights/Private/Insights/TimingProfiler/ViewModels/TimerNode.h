@@ -18,14 +18,14 @@ namespace UE::Insights::TimingProfiler
 
 enum class ETimerNodeType
 {
-	/** The TimerNode is a CPU Scope timer. */
-	CpuScope,
-
 	/** The TimerNode is a GPU Scope timer. */
 	GpuScope,
 
-	/** The TimerNode is a Compute Scope timer. */
-	ComputeScope,
+	/** The TimerNode is a Verse Scope timer. */
+	VerseScope,
+
+	/** The TimerNode is a CPU Scope timer. */
+	CpuScope,
 
 	/** The TimerNode is a group node. */
 	Group,
@@ -62,6 +62,7 @@ public:
 	static constexpr uint32 InvalidTimerId = uint32(-1);
 
 	static const FName GpuGroup;
+	static const FName VerseGroup;
 	static const FName CpuGroup;
 
 public:

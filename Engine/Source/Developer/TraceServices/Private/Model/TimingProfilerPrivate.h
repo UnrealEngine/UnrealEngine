@@ -39,6 +39,7 @@ public:
 	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const override;
 	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const override;
 	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const override;
+	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const override;
 
 	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const override;
 	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const override;
@@ -64,6 +65,7 @@ public:
 	// IEditableTimingProfilerProvider
 	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
 	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
+	virtual uint32 AddVerseTimer(FStringView Name, const TCHAR* File = nullptr, uint32 Line = 0) override;
 	virtual void SetTimerName(uint32 TimerId, FStringView Name) override;
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
 	virtual uint32 AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata) override;
@@ -79,11 +81,19 @@ public:
 	virtual IEditableTimeline<FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) override;
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueEditableTimeline(uint32 QueueId) override;
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) override;
-	
+	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() override;
+
 	virtual const ITimingProfilerProvider* GetReadProvider() const override { return this; }
 
 private:
-	FTimingProfilerTimer& AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, bool IsGpuEvent);
+	enum class ETimingProfilerTimerType : uint32
+	{
+		Cpu,
+		Gpu,
+		Verse
+	};
+
+	FTimingProfilerTimer& AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, ETimingProfilerTimerType TimerType);
 
 	struct FMetadata
 	{
@@ -99,10 +109,12 @@ private:
 	TMap<uint32, uint32> CpuThreadTimelineIndexMap; // CPU Thread Id --> timeline index, in Timelines
 	static const uint32 GpuTimelineIndex = 0;
 	static const uint32 Gpu2TimelineIndex = 1;
+	static const uint32 VerseTimelineIndex = 2;
 	TArray<FGpuQueueInfo> GpuQueues;
 	TArray<FGpuQueueData> GpuQueueData;
 	TMap<uint32, uint32> GpuQueueIdToQueueIndexMap; // GPU Queue Id --> queue index, in GpuQueues
 	TTableLayout<FTimingProfilerAggregatedStats> AggregatedStatsTableLayout;
+
 };
 
 } // namespace TraceServices

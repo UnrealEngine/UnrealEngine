@@ -15,9 +15,12 @@ namespace TraceServices
 FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 	: Session(InSession)
 {
-	// Adds the GPU timeline.
+	// Adds the old GPU timelines.
 	Timelines.Add(MakeShared<TimelineInternal>(Session.GetLinearAllocator())); // GPU Index 0
 	Timelines.Add(MakeShared<TimelineInternal>(Session.GetLinearAllocator())); // GPU Index 1
+
+	// Adds the Verse Sampling timeline.
+	Timelines.Add(MakeShared<TimelineInternal>(Session.GetLinearAllocator())); // Verse Sampling
 
 	AggregatedStatsTableLayout.
 		AddColumn<const TCHAR*>([](const FTimingProfilerAggregatedStats& Row)
@@ -46,7 +49,7 @@ uint32 FTimingProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR* File,
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, false);
+	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Cpu);
 	return Timer.Id;
 }
 
@@ -54,18 +57,27 @@ uint32 FTimingProfilerProvider::AddGpuTimer(FStringView Name, const TCHAR* File,
 {
 	Session.WriteAccessCheck();
 
-	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, true);
+	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Gpu);
 	return Timer.Id;
 }
 
-FTimingProfilerTimer& FTimingProfilerProvider::AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, bool IsGpuTimer)
+uint32 FTimingProfilerProvider::AddVerseTimer(FStringView Name, const TCHAR* File, uint32 Line)
+{
+	Session.WriteAccessCheck();
+
+	FTimingProfilerTimer& Timer = AddTimerInternal(Name, File, Line, ETimingProfilerTimerType::Verse);
+	return Timer.Id;
+}
+
+FTimingProfilerTimer& FTimingProfilerProvider::AddTimerInternal(FStringView Name, const TCHAR* File, uint32 Line, ETimingProfilerTimerType TimerType)
 {
 	FTimingProfilerTimer& Timer = Timers.AddDefaulted_GetRef();
 	Timer.Id = Timers.Num() - 1;
 	Timer.Name = Session.StoreString(Name);
 	Timer.File = File ? Session.StoreString(File) : nullptr;
 	Timer.Line = Line;
-	Timer.IsGpuTimer = IsGpuTimer;
+	Timer.IsGpuTimer = (TimerType == ETimingProfilerTimerType::Gpu);
+	Timer.IsVerseTimer = (TimerType == ETimingProfilerTimerType::Verse);
 	return Timer;
 }
 
@@ -576,6 +588,21 @@ bool FTimingProfilerProvider::GetGpuQueueTimelineIndex(uint32 QueueId, uint32& O
 	return false;
 }
 
+bool FTimingProfilerProvider::GetVerseTimelineIndex(uint32& OutTimelineIndex) const
+{
+	Session.ReadAccessCheck();
+
+	OutTimelineIndex = VerseTimelineIndex;
+	return true;
+}
+
+IEditableTimeline<FTimingProfilerEvent>* FTimingProfilerProvider::GetVerseEditableTimeline()
+{
+	Session.WriteAccessCheck();
+
+	return &Timelines[VerseTimelineIndex].Get();
+}
+
 bool FTimingProfilerProvider::ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline &)> Callback) const
 {
 	Session.ReadAccessCheck();
@@ -627,14 +654,10 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 	Session.ReadAccessCheck();
 
 	TArray<const TimelineInternal*> IncludedTimelines;
-	if (Params.bIncludeOldGpu1)
-	{
-		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
-	}
-	if (Params.bIncludeOldGpu2)
-	{
-		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
-	}
+
+	//////////////////////////////////////////////////
+	// GPU
+
 	if (Params.GpuQueueFilter)
 	{
 		for (const FGpuQueueInfo& GpuQueue : GpuQueues)
@@ -645,6 +668,26 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			}
 		}
 	}
+	if (Params.bIncludeOldGpu1)
+	{
+		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+	}
+	if (Params.bIncludeOldGpu2)
+	{
+		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
+	}
+
+	//////////////////////////////////////////////////
+	// Verse
+
+	if (Params.bIncludeVerseSampling)
+	{
+		IncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
+	}
+
+	//////////////////////////////////////////////////
+	// CPU
+
 	if (Params.CpuThreadFilter)
 	{
 		for (const auto& KV : CpuThreadTimelineIndexMap)
@@ -655,6 +698,8 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			}
 		}
 	}
+
+	//////////////////////////////////////////////////
 
 	auto BucketMappingFunc = [this](const TimelineInternal::EventType& Event) -> const FTimingProfilerTimer*
 	{
@@ -904,14 +949,10 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreate
 	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
 
 	TArray<const TimelineInternal*> IncludedTimelines;
-	if (Params.bIncludeOldGpu1)
-	{
-		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
-	}
-	if (Params.bIncludeOldGpu2)
-	{
-		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
-	}
+
+	//////////////////////////////////////////////////
+	// GPU
+
 	if (Params.GpuQueueFilter)
 	{
 		for (const FGpuQueueInfo& GpuQueue : GpuQueues)
@@ -922,6 +963,26 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreate
 			}
 		}
 	}
+	if (Params.bIncludeOldGpu1)
+	{
+		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+	}
+	if (Params.bIncludeOldGpu2)
+	{
+		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
+	}
+
+	//////////////////////////////////////////////////
+	// Verse
+
+	if (Params.bIncludeVerseSampling)
+	{
+		IncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
+	}
+
+	//////////////////////////////////////////////////
+	// CPU
+
 	if (Params.CpuThreadFilter)
 	{
 		for (const auto& KV : CpuThreadTimelineIndexMap)
@@ -932,6 +993,8 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreate
 			}
 		}
 	}
+
+	//////////////////////////////////////////////////
 
 	FTimingProfilerCallstackKey CurrentCallstackKey;
 	CurrentCallstackKey.TimerStack.Reserve(1024);

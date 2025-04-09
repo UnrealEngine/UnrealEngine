@@ -20,7 +20,7 @@ FText TimerNodeTypeHelper::ToText(const ETimerNodeType NodeType)
 	switch (NodeType)
 	{
 		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Name_Gpu", "GPU");
-		case ETimerNodeType::ComputeScope:	return LOCTEXT("Timer_Name_Compute", "Compute");
+		case ETimerNodeType::VerseScope:	return LOCTEXT("Timer_Name_Verse", "Verse");
 		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Name_Cpu", "CPU");
 		case ETimerNodeType::Group:			return LOCTEXT("Timer_Name_Group", "Group");
 		default:							return LOCTEXT("InvalidOrMax", "InvalidOrMax");
@@ -35,7 +35,7 @@ FText TimerNodeTypeHelper::ToDescription(const ETimerNodeType NodeType)
 	switch (NodeType)
 	{
 		case ETimerNodeType::GpuScope:		return LOCTEXT("Timer_Desc_Gpu", "GPU scope timer");
-		case ETimerNodeType::ComputeScope:	return LOCTEXT("Timer_Desc_Compute", "Compute scope timer");
+		case ETimerNodeType::VerseScope:	return LOCTEXT("Timer_Desc_Verse", "Verse scope timer");
 		case ETimerNodeType::CpuScope:		return LOCTEXT("Timer_Desc_Cpu", "CPU scope timer");
 		case ETimerNodeType::Group:			return LOCTEXT("Timer_Desc_Group", "Group timer node");
 		default:							return LOCTEXT("InvalidOrMax", "InvalidOrMax");
@@ -57,7 +57,7 @@ const FSlateBrush* TimerNodeTypeHelper::GetIconForTimerNodeType(const ETimerNode
 	switch (NodeType)
 	{
 		case ETimerNodeType::GpuScope:		return FInsightsStyle::GetBrush("Icons.GpuTimer.TreeItem");
-		case ETimerNodeType::ComputeScope:	return FInsightsStyle::GetBrush("Icons.GpuTimer.TreeItem");
+		case ETimerNodeType::VerseScope:	return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
 		case ETimerNodeType::CpuScope:		return FInsightsStyle::GetBrush("Icons.CpuTimer.TreeItem");
 		case ETimerNodeType::Group:			return FInsightsStyle::GetBrush("Icons.Group.TreeItem");
 		default:							return nullptr;

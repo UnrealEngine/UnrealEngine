@@ -22,6 +22,7 @@
 #include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
+#include "Insights/TimingProfiler/Tracks/VerseTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/GpuFenceRelation.h"
 #include "Insights/Widgets/STimingView.h"
 
@@ -54,14 +55,17 @@ public:
 	/** Shows/hides the extended vertical lines at the edges of each GPU work event. */
 	TSharedPtr<FUICommandInfo> Command_ShowGpuWorkExtendedLines;
 
-	/** If enabled, relations between Signal and Wait fences will be displayed when selecting a Timing Event in a Gpu Queue Track. */
+	/** If enabled, relations between Signal and Wait fences will be displayed when selecting a Timing Event in a GPU Queue Track. */
 	TSharedPtr<FUICommandInfo> Command_ShowGpuFenceRelations;
 
-	/** Shows/hides the gpu fences child track. */
+	/** Shows/hides the GPU fences child track. */
 	TSharedPtr<FUICommandInfo> Command_ShowGpuFencesTrack;
 
-	/** Shows/hides the extended vertical lines at the location of gpu fences. */
+	/** Shows/hides the extended vertical lines at the location of GPU fences. */
 	TSharedPtr<FUICommandInfo> Command_ShowGpuFencesExtendedLines;
+
+	/** Toggles visibility for all Verse tracks at once. */
+	TSharedPtr<FUICommandInfo> ShowHideAllVerseTracks;
 
 	/** Toggles visibility for all CPU thread tracks at once. */
 	TSharedPtr<FUICommandInfo> ShowHideAllCpuTracks;
@@ -125,6 +129,12 @@ void FThreadTimingViewCommands::RegisterCommands()
 		"Shows/hides the extended vertical lines at the location of GPU fences.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
+
+	UI_COMMAND(ShowHideAllVerseTracks,
+		"Verse Sampling Track",
+		"Shows/hides the Verse Sampling track.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::V, EModifierKey::Shift));
 
 	UI_COMMAND(ShowHideAllCpuTracks,
 		"CPU Thread Tracks",
@@ -191,6 +201,13 @@ bool FThreadTimingSharedState::IsGpuTrackVisible(uint32 InQueueId) const
 {
 	const TSharedPtr<FGpuQueueTimingTrack>* const TrackPtrPtr = GpuTracks.Find(InQueueId);
 	return TrackPtrPtr && (*TrackPtrPtr)->IsVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::IsVerseSamplingTrackVisible() const
+{
+	return VerseSamplingTrack != nullptr && VerseSamplingTrack->IsVisible();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -282,9 +299,11 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 		return;
 	}
 
-	if (TimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
+	if (TimingView &&
+		TimingView->GetName() == FInsightsManagerTabs::TimingProfilerTabId)
 	{
 		bShowHideAllGpuTracks = true;
+		bShowHideAllVerseTracks = true;
 		bShowHideAllCpuTracks = true;
 
 		Settings = MakeShared<FThreadSharedStatePersistentSettings>();
@@ -292,6 +311,7 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 	else
 	{
 		bShowHideAllGpuTracks = false;
+		bShowHideAllVerseTracks = false;
 		bShowHideAllCpuTracks = false;
 	}
 
@@ -304,7 +324,10 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
 
-	TimingView->OnSelectedEventChanged().AddSP(this, &FThreadTimingSharedState::OnTimingEventSelected);
+	if (TimingView)
+	{
+		TimingView->OnSelectedEventChanged().AddSP(this, &FThreadTimingSharedState::OnTimingEventSelected);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -317,6 +340,7 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 	}
 
 	bShowHideAllGpuTracks = false;
+	bShowHideAllVerseTracks = false;
 	bShowHideAllCpuTracks = false;
 
 	OldGpu1Track = nullptr;
@@ -328,7 +352,10 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 	TimingProfilerTimelineCount = 0;
 	LoadTimeProfilerTimelineCount = 0;
 
-	TimingView->OnSelectedEventChanged().RemoveAll(this);
+	if (TimingView)
+	{
+		TimingView->OnSelectedEventChanged().RemoveAll(this);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -432,6 +459,21 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				GpuTrackOrder += 100;
 			});
 
+#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+			// Check if we have the Verse sampling timeline.
+			if (!VerseSamplingTrack.IsValid())
+			{
+				uint32 VerseTimelineIndex;
+				if (TimingProfilerProvider->GetVerseTimelineIndex(VerseTimelineIndex))
+				{
+					VerseSamplingTrack = MakeShared<FVerseTimingTrack>(*this, TEXT("Verse Sampling"), VerseTimelineIndex);
+					VerseSamplingTrack->SetOrder(FTimingTrackOrder::Cpu - 100);
+					VerseSamplingTrack->SetVisibilityFlag(bShowHideAllVerseTracks);
+					InSession.AddScrollableTrack(VerseSamplingTrack);
+				}
+			}
+#endif
+
 			// Iterate through threads.
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(InAnalysisSession);
 			ThreadProvider.EnumerateThreads([this, &InSession, &bTracksOrderChanged, &CpuTrackOrder, TimingProfilerProvider, LoadTimeProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
@@ -485,6 +527,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 						ThreadGroup.NumTimelines++;
 
 						if (bIsLoadingThread &&
+							TimingView &&
 							TimingView->GetName() == FInsightsManagerTabs::LoadingProfilerTabId)
 						{
 							Track->SetVisibilityFlag(true);
@@ -552,6 +595,14 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 		return;
 	}
 
+#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+	InOutMenuBuilder.BeginSection("VerseTracks", LOCTEXT("ContextMenu_Section_VerseTracks", "Verse Tracks"));
+	{
+		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllVerseTracks);
+	}
+	InOutMenuBuilder.EndSection();
+#endif
+
 	InOutMenuBuilder.BeginSection("CpuTracks", LOCTEXT("ContextMenu_Section_CpuTracks", "CPU Tracks"));
 	{
 		InOutMenuBuilder.AddMenuEntry(FThreadTimingViewCommands::Get().ShowHideAllCpuTracks);
@@ -568,6 +619,11 @@ void FThreadTimingSharedState::ExtendCpuTracksFilterMenu(Timing::ITimingViewSess
 void FThreadTimingSharedState::BindCommands()
 {
 	FThreadTimingViewCommands::Register();
+
+	if (!TimingView)
+	{
+		return;
+	}
 
 	TSharedPtr<FUICommandList> CommandList = TimingView->GetCommandList();
 	ensure(CommandList.IsValid());
@@ -614,6 +670,14 @@ void FThreadTimingSharedState::BindCommands()
 		FCanExecuteAction::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuFencesRelations_CanExecute),
 		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::Command_ShowGpuFencesRelations_IsChecked));
 
+#if UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+	CommandList->MapAction(
+		FThreadTimingViewCommands::Get().ShowHideAllVerseTracks,
+		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllVerseTracks),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FThreadTimingSharedState::IsAllVerseTracksToggleOn));
+#endif
+
 	CommandList->MapAction(
 		FThreadTimingViewCommands::Get().ShowHideAllCpuTracks,
 		FExecuteAction::CreateSP(this, &FThreadTimingSharedState::ShowHideAllCpuTracks),
@@ -656,6 +720,23 @@ void FThreadTimingSharedState::CreateThreadGroupsMenu(FMenuBuilder& InOutMenuBui
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FThreadTimingSharedState::SetAllVerseTracksToggle(bool bOnOff)
+{
+	bShowHideAllVerseTracks = bOnOff;
+
+	if (VerseSamplingTrack.IsValid())
+	{
+		VerseSamplingTrack->SetVisibilityFlag(bShowHideAllVerseTracks);
+	}
+
+	if (TimingView)
+	{
+		TimingView->HandleTrackVisibilityChanged();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 {
 	bShowHideAllCpuTracks = bOnOff;
@@ -671,7 +752,10 @@ void FThreadTimingSharedState::SetAllCpuTracksToggle(bool bOnOff)
 		KV.Value.bIsVisible = bShowHideAllCpuTracks;
 	}
 
-	TimingView->HandleTrackVisibilityChanged();
+	if (TimingView)
+	{
+		TimingView->HandleTrackVisibilityChanged();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -694,7 +778,10 @@ void FThreadTimingSharedState::SetAllGpuTracksToggle(bool bOnOff)
 		Track.SetVisibilityFlag(bShowHideAllGpuTracks);
 	}
 
-	TimingView->HandleTrackVisibilityChanged();
+	if (TimingView)
+	{
+		TimingView->HandleTrackVisibilityChanged();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -727,7 +814,10 @@ void FThreadTimingSharedState::ToggleTrackVisibilityByGroup_Execute(const TCHAR*
 			}
 		}
 
-		TimingView->HandleTrackVisibilityChanged();
+		if (TimingView)
+		{
+			TimingView->HandleTrackVisibilityChanged();
+		}
 	}
 }
 

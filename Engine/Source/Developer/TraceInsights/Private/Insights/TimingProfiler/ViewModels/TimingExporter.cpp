@@ -21,6 +21,7 @@
 #include "Insights/Log.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
+#include "Insights/TimingProfiler/Tracks/VerseTimingTrack.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FTimingExporter"
 
@@ -164,6 +165,14 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 		StringBuilder.Append(UTF8TEXT("GPU2"));
 		Writer.AppendSeparator();
 		StringBuilder.Append(UTF8TEXT("GPU"));
+		Writer.AppendLineEnd();
+		++ThreadCount;
+
+		StringBuilder.Appendf(UTF8TEXT("%u"), FVerseTimingTrack::VerseThreadId);
+		Writer.AppendSeparator();
+		StringBuilder.Append(UTF8TEXT("VerseSampling"));
+		Writer.AppendSeparator();
+		StringBuilder.Append(UTF8TEXT("Verse"));
 		Writer.AppendLineEnd();
 		++ThreadCount;
 
@@ -484,6 +493,18 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 				uint32 GpuTimelineIndex2 = 0;
 				TimingProfilerProvider.GetGpu2TimelineIndex(GpuTimelineIndex2);
 				TimingProfilerProvider.ReadTimeline(GpuTimelineIndex2, TimelineEnumerator);
+			}
+		}
+
+		// Iterate the Verse timelines.
+		{
+			if (!Params.UserParams.ThreadFilter || Params.UserParams.ThreadFilter(FVerseTimingTrack::VerseThreadId))
+			{
+				Params.ThreadId = FVerseTimingTrack::VerseThreadId;
+				Params.ThreadName = TEXT("VerseSampling");
+				uint32 VerseTimelineIndex = 0;
+				TimingProfilerProvider.GetVerseTimelineIndex(VerseTimelineIndex);
+				TimingProfilerProvider.ReadTimeline(VerseTimelineIndex, TimelineEnumerator);
 			}
 		}
 
@@ -897,9 +918,10 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 		ButterflyParams.IntervalStart = Params.IntervalStartTime;
 		// The region end interval may be inf if the capture ended before the region was closed.
 		ButterflyParams.IntervalEnd = FMath::Min(Session.GetDurationSeconds(), Params.IntervalEndTime);
+		ButterflyParams.GpuQueueFilter = [](uint32) { return true; };
 		ButterflyParams.bIncludeOldGpu1 = Params.ThreadFilter(FGpuTimingTrack::Gpu1ThreadId);
 		ButterflyParams.bIncludeOldGpu2 = Params.ThreadFilter(FGpuTimingTrack::Gpu2ThreadId);
-		ButterflyParams.GpuQueueFilter = [](uint32) { return true; };
+		ButterflyParams.bIncludeVerseSampling = Params.ThreadFilter(FVerseTimingTrack::VerseThreadId);
 		ButterflyParams.CpuThreadFilter = Params.ThreadFilter;
 
 		return TUniquePtr<TraceServices::ITimingProfilerButterfly>{ TimingProfilerProvider->CreateButterfly(ButterflyParams) };
@@ -1014,6 +1036,9 @@ FTimingExporter::FThreadFilterFunc FTimingExporter::MakeThreadFilterInclusive(co
 	Threads.Add(FString("GPU"), FGpuTimingTrack::Gpu1ThreadId);
 	Threads.Add(FString("GPU1"), FGpuTimingTrack::Gpu1ThreadId);
 	Threads.Add(FString("GPU2"), FGpuTimingTrack::Gpu2ThreadId);
+
+	// Add the Verse Sampling fake thread.
+	Threads.Add(FString("VerseSampling"), FVerseTimingTrack::VerseThreadId);
 
 	// Iterate the CPU threads.
 	{

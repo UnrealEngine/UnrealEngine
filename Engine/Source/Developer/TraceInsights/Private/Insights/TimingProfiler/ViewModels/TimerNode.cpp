@@ -20,6 +20,7 @@ namespace UE::Insights::TimingProfiler
 INSIGHTS_IMPLEMENT_RTTI(FTimerNode)
 
 const FName FTimerNode::GpuGroup(TEXT("GPU"));
+const FName FTimerNode::VerseGroup(TEXT("Verse"));
 const FName FTimerNode::CpuGroup(TEXT("CPU"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -27,7 +28,10 @@ const FName FTimerNode::CpuGroup(TEXT("CPU"));
 FTimerNode::FTimerNode(uint32 InTimerId, const TCHAR* InName, ETimerNodeType InType, bool bInIsGroup)
 	: FBaseTreeNode(FName(InName), bInIsGroup)
 	, TimerId(InTimerId)
-	, MetaGroupName(InType == ETimerNodeType::CpuScope ? CpuGroup : InType == ETimerNodeType::GpuScope ? GpuGroup : NAME_None)
+	, MetaGroupName(InType == ETimerNodeType::GpuScope ? GpuGroup :
+					InType == ETimerNodeType::VerseScope ? VerseGroup :
+					InType == ETimerNodeType::CpuScope ? CpuGroup :
+					NAME_None)
 	, Type(InType)
 	, NumGraphs(0)
 	, bIsHotPath(false)

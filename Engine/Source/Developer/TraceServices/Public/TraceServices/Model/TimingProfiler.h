@@ -14,6 +14,10 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"
 
+#ifndef UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED
+#define UE_EXPERIMENTAL_VERSE_INSIGHTS_ENABLED 0
+#endif
+
 namespace TraceServices
 {
 template <typename InEventType> class IEditableTimeline;
@@ -40,6 +44,7 @@ struct FTimingProfilerTimer
 		{
 			uint32 Line : 24;
 			uint32 IsGpuTimer : 1;
+			uint32 IsVerseTimer : 1;
 		};
 		uint32 LineAndFlags = 0; // used only to default initialize Line and IsGpuTimer with 0
 	};
@@ -103,11 +108,20 @@ struct FCreateAggregationParams
 	// The end timestamp in seconds.
 	double IntervalEnd = 0.0;
 
+	// A function to filter the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu1 = false;
 
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu2 = false;
+
+	// A boolean value to specify if aggregation should include the Verse Sampling timeline.
+	bool bIncludeVerseSampling = false;
+
+	// A function to filter the CPU threads to aggregate.
+	TFunction<bool(uint32)> CpuThreadFilter;
 
 	// Whether to sort the table by a field
 	ESortBy SortBy = ESortBy::DontSort;
@@ -117,12 +131,6 @@ struct FCreateAggregationParams
 
 	// Limit the entries in aggregation (e.g. "top 100")
 	int TableEntryLimit = 0;
-
-	// A function to filter the GPU queues to aggregate.
-	TFunction<bool(uint32)> GpuQueueFilter;
-
-	// A function to filter the CPU threads to aggregate.
-	TFunction<bool(uint32)> CpuThreadFilter;
 
 	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
 	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
@@ -138,14 +146,17 @@ struct FCreateButterflyParams
 	// The end timestamp in seconds.
 	double IntervalEnd = 0.0;
 
+	// A function to filter the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu1 = false;
 
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu2 = false;
 
-	// A function to filter the GPU queues to aggregate.
-	TFunction<bool(uint32)> GpuQueueFilter;
+	// A boolean value to specify if aggregation should include the Verse Sampling timeline.
+	bool bIncludeVerseSampling = false;
 
 	// A function to filter the CPU threads to aggregate.
 	TFunction<bool(uint32)> CpuThreadFilter;
@@ -226,7 +237,8 @@ public:
 	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const = 0;
 	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const = 0;
 	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const {}
-	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const { return false; };
+	virtual bool GetGpuQueueTimelineIndex(uint32 QueueId, uint32& OutTimelineIndex) const { return false; }
+	virtual bool GetVerseTimelineIndex(uint32& OutTimelineIndex) const { return false; }
 
 	virtual void EnumerateGpuSignalFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuSignalFencesCallback Callback) const {}
 	virtual void EnumerateGpuWaitFences(uint32 QueueId, double StartTime, double EndTime, EnumerateGpuWaitFencesCallback Callback) const {}
@@ -271,7 +283,6 @@ public:
 		Params.IntervalEnd = IntervalEnd;
 		Params.bIncludeOldGpu1 = bIncludeGpu;
 		Params.bIncludeOldGpu2 = bIncludeGpu;
-		//Params.GpuQueueFilter = ;
 		Params.CpuThreadFilter = [CpuThreadFilter](uint32 QueueId) { return CpuThreadFilter(QueueId); };
 		return CreateButterfly(Params);
 	}
@@ -307,6 +318,17 @@ public:
 	* @return The identity of the GPU timer.
 	*/
 	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
+
+	/*
+	* Adds/registers a new Verse timer.
+	*
+	* @param Name	The name attached to the timer.
+	* @param File	The source file in which the timer is defined.
+	* @param Line	The line number of the source file in which the timer is defined.
+	*
+	* @return The identity of the GPU timer.
+	*/
+	virtual uint32 AddVerseTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
 
 	/*
 	* Updates an existing timer with information. Some information is unavailable when it's created.
@@ -403,6 +425,13 @@ public:
 	*/
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueEditableTimeline(uint32 QueueId) { return nullptr; }
 	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) { return nullptr; }
+
+	/*
+	* Gets an object to receive ordered timeline events for the Verse sampling.
+	*
+	* @return The object to receive the serial events for Verse sampling.
+	*/
+	virtual IEditableTimeline<FTimingProfilerEvent>* GetVerseEditableTimeline() { return nullptr; }
 
 	/*
 	* Gets the read provider.
