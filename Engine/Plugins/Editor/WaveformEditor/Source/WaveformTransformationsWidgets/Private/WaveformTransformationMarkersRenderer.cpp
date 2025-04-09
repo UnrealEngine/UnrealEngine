@@ -393,8 +393,8 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 	FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
 	MousePosition = AllottedGeometry.AbsoluteToLocal(MouseAbsolutePosition);
 
-	MarkersArray = CastChecked<UWaveCueArray>(GetPropertyValue<UObject*>(MarkersHandle));
-	
+	check(MarkersArray != nullptr);
+
 	TMap<uint32, FSoundWaveCuePoint> CuePointMap;
 	CuePointMap.Reserve(MarkersArray->WaveCues.Num());
 
@@ -465,6 +465,11 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 		FSlateApplication::Get().RequestDestroyWindow(LockedFadeModeMenuWindow.ToSharedRef());
 	}
 
+	if (MarkersArray == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
 	if (MarkerInteractionType != EMarkerInteractionType::None)
 	{
 		MarkersArray->Modify();
@@ -489,6 +494,11 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseMove(SWidget& OwnerWidget, 
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared());
 	}
 
+	if (MarkersArray == nullptr)
+	{
+		return FReply::Unhandled();
+	}
+
 	// Evaluate highlight state for loop handles
 	HighlightedCue = INDEX_NONE;
 	for (const FSoundWaveCuePoint& CuePoint : MarkersArray->WaveCues)
@@ -508,6 +518,11 @@ FCursorReply FWaveformTransformationMarkerRenderer::OnCursorQuery(const FGeometr
 	if (MarkerInteractionType == EMarkerInteractionType::MarkerHandle)
 	{
 		return FCursorReply::Cursor(EMouseCursor::GrabHandClosed);
+	}
+
+	if (MarkersArray == nullptr)
+	{
+		return FCursorReply::Unhandled();
 	}
 
 	// Set resize on loop handle hover, loops are seperated as we want highlight interactions to superscede region highlights
@@ -652,6 +667,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 {
 	check(TransformationWaveInfo.NumChannels > 0);
 	ensure(LoopHandlePixelWidth > 0);
+	check(MarkersArray != nullptr);
 
 	InteractionRanges.Reset(MarkersArray->WaveCues.Num());
 	
@@ -726,6 +742,8 @@ bool FWaveformTransformationMarkerRenderer::SelectLoopArea(const FVector2D& InLo
 
 void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID)
 {
+	check(MarkersArray != nullptr);
+
 	MarkersHandle->NotifyPreChange();
 	MarkersArray->Modify();
 	SelectedCue = CuePointID;
@@ -751,6 +769,11 @@ FWaveformTransformationMarkerRenderer::EMarkerInteractionType FWaveformTransform
 	}
 
 	if (MouseButton != EKeys::LeftMouseButton)
+	{
+		return EMarkerInteractionType::None;
+	}
+
+	if (MarkersArray == nullptr)
 	{
 		return EMarkerInteractionType::None;
 	}
@@ -846,6 +869,7 @@ void FWaveformTransformationMarkerRenderer::SetPropertyValueDependingOnInteracti
 void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, FSoundWaveCuePoint* CueToModify)
 {
 	check(CueToModify);
+	check(MarkersArray != nullptr);
 	const FVector2D LocalCursorPosition = MouseEvent.GetScreenSpacePosition();
 
 	TSharedRef<SVerticalBox> MenuContent = SNew(SVerticalBox);
@@ -862,7 +886,6 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 				.Text(LOCTEXT("WaveformTransformationMarkerRendererConvertLoop","Convert To Loop Region"))
 				.OnClicked_Lambda([this, CueToModify]() -> FReply
 					{
-						//ToggleLoopRegion(CueToModify);
 						MarkersArray->EnableLoopRegion(CueToModify);
 						CueToModify->FrameLength = MarkerInInteractionRange.GetMinLoopSize();
 

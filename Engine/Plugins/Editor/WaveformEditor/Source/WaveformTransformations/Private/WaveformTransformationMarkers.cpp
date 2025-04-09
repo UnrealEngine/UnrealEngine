@@ -88,12 +88,10 @@ void UWaveCueArray::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, WaveCues) &&
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveCueArray, WaveCues) && WaveCues.Num() > 0 &&
 		(PropertyChangedEvent.ChangeType & (EPropertyChangeType::ArrayAdd | EPropertyChangeType::ResetToDefault | 
 			EPropertyChangeType::Unspecified | EPropertyChangeType::Redirected)))
 	{
-		check(WaveCues.Num() > 0);
-
 		int32 LargestCuePointID = 1;
 		for (int32 Index = WaveCues.Num()-1; Index >= 0; Index--)
 		{
