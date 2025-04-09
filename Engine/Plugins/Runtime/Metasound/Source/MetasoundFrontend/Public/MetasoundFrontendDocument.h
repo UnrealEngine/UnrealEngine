@@ -501,7 +501,10 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendNodeInterface
 	// Create a node interface which satisfies an existing class interface.
 	FMetasoundFrontendNodeInterface(const FMetasoundFrontendClassInterface& InClassInterface);
 
+	UE_INTERNAL
 	void Update(const FMetasoundFrontendClassInterface& InClassInterface);
+
+	UE_INTERNAL
 	void Update(const FMetasoundFrontendClassInterface& InClassInterface, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveInput, TFunctionRef<void(const FMetasoundFrontendVertex&)> OnPreRemoveOutput);
 
 	// Input vertices to node.
@@ -523,7 +526,6 @@ struct METASOUNDFRONTEND_API FMetaSoundFrontendNodeConfiguration
 	GENERATED_BODY()
 
 	virtual ~FMetaSoundFrontendNodeConfiguration() = default;
-	// TODO: Markup with special experimental API Stuff
 
 	/* Get the current interface for the class based upon the node extension */
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const;

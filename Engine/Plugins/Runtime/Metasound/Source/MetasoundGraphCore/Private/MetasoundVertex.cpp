@@ -41,6 +41,7 @@ namespace Metasound
 			SubInterfaces->Reserve(Num);
 		}
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		void FSubInterfaceDeclarationBuilder::Add(FBeginSubInterface&& InSubInterface)
 		{
 			PushSubInterfaceDeclaration(InSubInterface.Name);
@@ -50,6 +51,7 @@ namespace Metasound
 		{
 			PopSubInterfaceDeclaration();
 		}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		void FSubInterfaceDeclarationBuilder::OnVertexAdded(const FVertexName& InName)
 		{
@@ -598,6 +600,7 @@ namespace Metasound
 		return !(InLHS == InRHS);
 	}
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	FClassVertexInterface::FClassVertexInterface(FVertexInterface InInterface)
 	: FClassVertexInterface(MoveTemp(InInterface.GetInputInterface()), MoveTemp(InInterface.GetOutputInterface()), MoveTemp(InInterface.GetEnvironmentInterface()))
 	{
@@ -629,6 +632,7 @@ namespace Metasound
 
 		return FVertexInterface(MoveTemp(NewInputs), MoveTemp(NewOutputs), Environment);
 	}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
 FString LexToString(Metasound::EVertexAccessType InAccessType)

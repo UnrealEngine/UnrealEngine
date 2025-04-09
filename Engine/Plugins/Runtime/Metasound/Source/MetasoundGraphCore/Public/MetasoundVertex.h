@@ -350,6 +350,14 @@ namespace Metasound
 			AddOrUpdateVertex(MoveTemp(InVertex));
 		}
 
+		void Append(TArrayView<const VertexType> InVertices)
+		{
+			for (const VertexType& Vertex : InVertices)
+			{
+				Add(Vertex);
+			}
+		}
+
 		/** Remove a vertex by key. */
 		bool Remove(const FVertexName& InKey)
 		{
@@ -445,12 +453,14 @@ namespace Metasound
 	using TVertexInterfaceGroup UE_DEPRECATED(5.6, "Use TVertexInterfaceImpl instead") = TVertexInterfaceImpl<VertexType>;
 
 	/** Declare the beginning of a sub interface in a vertex interface declaration. */
+	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FBeginSubInterface;
 	struct FBeginSubInterface
 	{
 		FName Name; //< Name of the sub interface. 
 	};
 
 	/** Declare the ending of a sub interface in a vertex interface declaration. */
+	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FEndSubInterface;
 	struct FEndSubInterface
 	{
 	};
@@ -500,10 +510,12 @@ namespace Metasound
 			virtual ~FSubInterfaceDeclarationBuilder();
 
 			// Handler for the beginning of a sub interface. 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			void Add(FBeginSubInterface&& InSubInterface);
 
 			// Handler for the ending of a sub interface. 
 			void Add(FEndSubInterface&& InSubInterface);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			// Allocate memory for a known number of sub interfaces.
 			void ReserveSubInterfaces(int32 Num);
@@ -537,8 +549,10 @@ namespace Metasound
 					Vertices.Reserve(NumVertices);
 				}
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 				// Size sub interfaces exactly to avoid wasted memory in array allocations
 				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				if constexpr (NumSubInterfaces > 0)
 				{
 					ReserveSubInterfaces(NumSubInterfaces);
@@ -574,8 +588,10 @@ namespace Metasound
 					Vertices.Reserve(NumVertices);
 				}
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 				// Size sub interfaces exactly to avoid wasted memory in array allocations
 				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				if constexpr (NumSubInterfaces > 0)
 				{
 					ReserveSubInterfaces(NumSubInterfaces);
@@ -646,7 +662,7 @@ namespace Metasound
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
-		explicit FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces);
+		FInputVertexInterface(TArray<FInputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
 
 		/** Iterate through all repetitions of a sub interface. */
 		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FInputDataVertex>)> Callable) const;
@@ -688,7 +704,7 @@ namespace Metasound
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
-		explicit FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces);
+		FOutputVertexInterface(TArray<FOutputDataVertex> InVertices, TArray<VertexPrivate::FSubInterfaceLayout> InSubInterfaces={});
 
 		/** Iterate through all repetitions of a sub interface. */
 		void ForEachSubInterfaceInstance(const FName& InSubInterfaceName, TFunctionRef<void (TConstArrayView<FOutputDataVertex>)> Callable) const;
@@ -788,6 +804,7 @@ namespace Metasound
 	};
 
 	/** A description of a sub interface which is used when declaring a FClassVertexInterface */
+	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceDescription;
 	struct FSubInterfaceDescription
 	{
 		FName SubInterfaceName;
@@ -798,6 +815,7 @@ namespace Metasound
 
 	/** A sub interface configuration is used to create a FVertexInterface from 
 	 * a FClassVertexInterface. */
+	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceConfiguration;
 	struct FSubInterfaceConfiguration
 	{
 		FName SubInterfaceName;
@@ -806,20 +824,27 @@ namespace Metasound
 
 	/** FClassVertexInterface describes the interface of a node class. It is an 
 	 * immutable factory for FVertexInterfaces. */
+	class UE_EXPERIMENTAL(5.6, "FClassVertexInterfaces are experimental") FClassVertexInterface;
+
 	class METASOUNDGRAPHCORE_API FClassVertexInterface
 	{
 	public:
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		FClassVertexInterface() = default;
+		~FClassVertexInterface() = default;
 		FClassVertexInterface(FVertexInterface InInterface);
 		FClassVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
 		FClassVertexInterface(TArray<FSubInterfaceDescription> InSubInterfactDescriptions, FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
 
 		/** Create a FVertexInterface with the given configuration. */
 		FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations) const;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	private:
 
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		TArray<FSubInterfaceDescription> SubInterfaces;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		FInputVertexInterface Inputs;
 		FOutputVertexInterface Outputs;
 		FEnvironmentVertexInterface Environment;

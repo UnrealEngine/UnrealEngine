@@ -565,6 +565,10 @@ namespace Metasound
 		 */
 		void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
 
+		/** Returns true if a vertex exists with the provided name. This does not
+		 * reflect whether the vertex is bound or not. */
+		bool Contains(const FVertexName& InVertexName) const;
+
 		/** Set the value of a vertex. */
 		template<typename DataType>
 		void SetValue(const FVertexName& InVertexName, const DataType& InValue)
@@ -642,6 +646,7 @@ namespace Metasound
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
 		/** Return the number of instances of a particular sub interface. */
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 		/** Bind the vertices of a sub interface vertex. 
@@ -650,6 +655,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
@@ -665,6 +671,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceWriteVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
@@ -680,6 +687,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceReadVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			auto BindData = [&InOutDataReferences](uint32 Index, FInputBinding& Binding)
@@ -695,6 +703,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void SetSubInterfaceValues(const FName& InSubInterfaceName, const FName& InVertexName, const RangeType& InValues)
 		{
 			auto BindData = [&InValues](uint32 Index, FInputBinding& Binding)
@@ -905,6 +914,7 @@ namespace Metasound
 		 * @param InSettings         - Operator settings to use if creating a data reference.
 		 */
 		template<typename DataReferenceType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<DataReferenceType> GetOrCreateDefaultSubInterfaceAs(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
 		{
 			TArray<DataReferenceType> References;
@@ -924,6 +934,7 @@ namespace Metasound
 		 * @param InSettings         - Operator settings to use if creating a data reference.
 		 */
 		template<typename DataType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<TDataReadReference<DataType>> GetOrCreateDefaultSubInterfaceDataReadReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
 		{
 			return GetOrCreateDefaultSubInterfaceAs<TDataReadReference<DataType>>(InSubInterfaceName, InVertexName, InSettings);
@@ -935,6 +946,7 @@ namespace Metasound
 		 * @param InSettings         - Operator settings to use if creating a data reference.
 		 */
 		template<typename DataType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<TDataWriteReference<DataType>> GetOrCreateDefaultSubInterfaceDataWriteReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
 		{
 			return GetOrCreateDefaultSubInterfaceAs<TDataWriteReference<DataType>>(InSubInterfaceName, InVertexName, InSettings);
@@ -946,6 +958,7 @@ namespace Metasound
 		 * @param InSettings         - Operator settings to use if creating a data reference.
 		 */
 		template<typename DataType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<DataType> GetOrCreateDefaultSubInterfaceValues(const FName& InSubInterfaceName, const FVertexName& InVertexName, const FOperatorSettings& InSettings) const
 		{
 			return GetOrCreateDefaultSubInterfaceAs<DataType>(InSubInterfaceName, InVertexName, InSettings);
@@ -958,6 +971,7 @@ namespace Metasound
 		 * @param InSubInterfaceName - Name of the sub interface
 		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
 		 */
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:
@@ -1009,6 +1023,10 @@ namespace Metasound
 		 * add the missing vertex.
 		 */
 		void SetIsVertexInterfaceFrozen(bool bInIsVertexInterfaceFrozen);
+
+		/** Returns true if a vertex exists with the provided name. This does not
+		 * reflect whether the vertex is bound or not. */
+		bool Contains(const FVertexName& InVertexName) const;
 
 		/** Set the value of a vertex. */
 		template<typename DataType>
@@ -1110,6 +1128,7 @@ namespace Metasound
 		void BindVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference);
 
 		/** Return the number of instances of a particular sub interface. */
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		uint32 GetNumSubInterfaceInstances(const FName& InSubInterfaceName) const;
 
 		/** Bind the vertices of a sub interface vertex. 
@@ -1118,6 +1137,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			using namespace VertexDataPrivate;
@@ -1135,6 +1155,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceWriteVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			using namespace VertexDataPrivate;
@@ -1152,6 +1173,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void BindSubInterfaceReadVertices(const FName& InSubInterfaceName, const FName& InVertexName, RangeType& InOutDataReferences)
 		{
 			using namespace VertexDataPrivate;
@@ -1169,6 +1191,7 @@ namespace Metasound
 		 * @param InOutDataReferences - An indexable sequence container of data references. 
 		 */
 		template<typename RangeType>
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		void SetSubInterfaceValues(const FName& InSubInterfaceName, const FName& InVertexName, const RangeType& InValues)
 		{
 			using namespace VertexDataPrivate;
@@ -1323,6 +1346,7 @@ namespace Metasound
 		 * @param InSubInterfaceName - Name of the sub interface
 		 * @param InVertexName       - Name of the prototype vertex in the sub interface.
 		 */
+		UE_EXPERIMENTAL(5.6, "Sub interfaces are still under development")
 		TArray<const FAnyDataReference*> FindSubInterfaceReferences(const FName& InSubInterfaceName, const FVertexName& InVertexName) const;
 	
 	private:

@@ -479,6 +479,11 @@ namespace Metasound
 		checkf(bIsVertexInterfaceFrozen || SubInterfaces.Num() == 0, TEXT("Interfaces containing sub interfaces cannot be unfrozen"));
 	}
 
+	bool FInputVertexInterfaceData::Contains(const FVertexName& InVertexName) const
+	{
+		return VertexDataPrivate::Find(Bindings, InVertexName) != nullptr;
+	}
+
 	void FInputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference)
 	{
 		BindVertex(InVertexName, const_cast<FAnyDataReference&>(InOutDataReference));
@@ -713,6 +718,11 @@ namespace Metasound
 	{
 		bIsVertexInterfaceFrozen = bInFreezeVertices;
 		checkf(bIsVertexInterfaceFrozen || SubInterfaces.Num() == 0, TEXT("Interfaces containing sub interfaces cannot be unfrozen"));
+	}
+
+	bool FOutputVertexInterfaceData::Contains(const FVertexName& InVertexName) const
+	{
+		return VertexDataPrivate::Find(Bindings, InVertexName) != nullptr;
 	}
 
 	void FOutputVertexInterfaceData::BindVertex(const FVertexName& InVertexName, const FAnyDataReference& InOutDataReference)
