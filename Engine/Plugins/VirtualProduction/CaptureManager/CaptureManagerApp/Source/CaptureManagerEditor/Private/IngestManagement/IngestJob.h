@@ -24,7 +24,7 @@ public:
 	{
 		struct FVideoSettings
 		{
-			FString Format;
+			::EOutputImageFormat Format;
 			FString FileNamePrefix;
 			::EImagePixelFormat ImagePixelFormat;
 			::EImageRotation ImageRotation;
@@ -32,7 +32,7 @@ public:
 
 		struct FAudioSettings
 		{
-			FString Format;
+			::EAudioFormat Format;
 			FString FileNamePrefix;
 		};
 

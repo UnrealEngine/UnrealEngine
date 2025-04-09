@@ -96,8 +96,15 @@ public:
 	void StartExport(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
 	void CancelExport(FTakeId InTakeId);
 
-	void FetchThumbnail(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
+	/** Fetches the thumbnail for a single take. */
+	void FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
+	/** Fetches the thumbnails for all takes. */
 	void FetchThumbnails(TUniquePtr<FBaseStream> InStream);
+
+	/** Fetches the sepcified file for a single take. */
+	void FetchFileForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream, const FString& InFileName);
+	/** Fetches the specified files for all takes. */
+	void FetchFiles(TUniquePtr<FBaseStream> InStream, TArray<FString> InFileNames);
 
 private:
 

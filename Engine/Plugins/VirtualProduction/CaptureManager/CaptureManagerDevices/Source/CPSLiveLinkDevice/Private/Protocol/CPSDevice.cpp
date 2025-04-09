@@ -266,10 +266,18 @@ void FCPSDevice::CancelExport(FTakeId InTakeId)
 	}
 }
 
-void FCPSDevice::FetchThumbnail(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream)
+void FCPSDevice::FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream)
 {
-	static constexpr FStringView FileName = TEXTVIEW("thumbnail.jpg");
+	FetchFileForTake(InTakeId, MoveTemp(InStream), FString("thumbnail.jpg"));
+}
 
+void FCPSDevice::FetchThumbnails(TUniquePtr<FBaseStream> InStream)
+{
+	FetchFiles(MoveTemp(InStream), TArray<FString>{ FString("thumbnail.jpg") });
+}
+
+void FCPSDevice::FetchFileForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream, const FString& InFileName)
+{
 	FScopeLock Lock(&Mutex);
 	if (FGetTakeMetadataResponse::FTakeObject* TakeObjectPtr = TakeMetadata.Find(InTakeId))
 	{
@@ -282,7 +290,7 @@ void FCPSDevice::FetchThumbnail(FTakeId InTakeId, TUniquePtr<FBaseStream> InStre
 		uint64 Length = 0;
 		for (const FGetTakeMetadataResponse::FFileObject& FileObject : TakeObject.Files)
 		{
-			if (FileObject.Name == FileName)
+			if (FileObject.Name == InFileName)
 			{
 				Length = FileObject.Length;
 			}
@@ -294,7 +302,7 @@ void FCPSDevice::FetchThumbnail(FTakeId InTakeId, TUniquePtr<FBaseStream> InStre
 		}
 
 		FTakeFile TakeFile;
-		TakeFile.FileName = FileName;
+		TakeFile.FileName = InFileName;
 		TakeFile.Length = Length;
 		TakeFile.Offset = 0;
 
@@ -302,10 +310,8 @@ void FCPSDevice::FetchThumbnail(FTakeId InTakeId, TUniquePtr<FBaseStream> InStre
 	}
 }
 
-void FCPSDevice::FetchThumbnails(TUniquePtr<FBaseStream> InStream)
+void FCPSDevice::FetchFiles(TUniquePtr<FBaseStream> InStream, TArray<FString> InFileNames)
 {
-	static constexpr FStringView FileName = TEXTVIEW("thumbnail.jpg");
-
 	TMap<FString, FExportClient::FTakeFileArray> TakeFileArrayMap;
 
 	FScopeLock Lock(&Mutex);
@@ -315,25 +321,30 @@ void FCPSDevice::FetchThumbnails(TUniquePtr<FBaseStream> InStream)
 		const FGetTakeMetadataResponse::FTakeObject& TakeObject = TakePair.Value;
 
 		uint64 Length = 0;
+		FString FileName;
+		FExportClient::FTakeFileArray FileArray;
 		for (const FGetTakeMetadataResponse::FFileObject& FileObject : TakeObject.Files)
 		{
-			if (FileObject.Name == FileName)
+			if (InFileNames.Contains(FileObject.Name))
 			{
 				Length = FileObject.Length;
+				FileName = FileObject.Name;
+
+				if (Length == 0)
+				{
+					continue;
+				}
+
+				FTakeFile TakeFile;
+				TakeFile.FileName = FileName;
+				TakeFile.Length = Length;
+				TakeFile.Offset = 0;
+
+				FileArray.Add(MoveTemp(TakeFile));
 			}
 		}
 
-		if (Length == 0)
-		{
-			continue;
-		}
-
-		FTakeFile TakeFile;
-		TakeFile.FileName = FileName;
-		TakeFile.Length = Length;
-		TakeFile.Offset = 0;
-
-		TakeFileArrayMap.Add(TakeObject.Name, { MoveTemp(TakeFile) });
+		TakeFileArrayMap.Add(TakeObject.Name, MoveTemp(FileArray));
 	}
 
 	// Unlock earlier as there is no need to lock the ExporFiles function

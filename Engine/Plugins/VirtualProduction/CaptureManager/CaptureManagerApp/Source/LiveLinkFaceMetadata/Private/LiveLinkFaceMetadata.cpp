@@ -153,6 +153,7 @@ public:
 
 	static EMediaOrientation ParseOrientation(int32 InOrientation = 4);
 	static bool ParseVideoMetadata(const FString& InTakeDirectory, FLiveLinkFaceVideoMetadata& OutVideoMetadata);
+	static bool ParseVideoMetadataFromString(const FString& InJsonString, FLiveLinkFaceVideoMetadata& OutVideoMetadata);
 	static bool ParseDepthMetadata(const FString& InTakeDirectory, FLiveLinkFaceDepthMetadata& OutDepthMetadata);
 	static bool ParseAudioMetadata(const FString& InTakeDirectory, FLiveLinkFaceAudioMetadata& OutAudioMetadata);
 	static bool ParseTakeInfo(const FString& InTakeDirectory, FLiveLinkFaceTakeInfo& OutTakeInfo);
@@ -167,7 +168,9 @@ private:
 	static FLiveLinkTakeMetadataVoidResult ParseBool(const TSharedPtr<FJsonObject> JsonObject, const FString& Key, bool& OutBool);
 	static FLiveLinkTakeMetadataError CreateErrorForMissingJsonKey(const FString& Key);
 	static TArray<TSharedPtr<class FJsonValue>> ParseJsonArrayFromFile(const FString& InFilePath);
-	static TSharedPtr<class FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath);
+	//static TSharedPtr<class FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath);
+	static const FString ParseJsonStringFromFile(const FString& InFilePath);
+	static TSharedPtr<class FJsonObject> ParseJsonObjectFromString(const FString& InJsonString);
 };
 
 static bool ContainsWhitespace(const FString& InStr)
@@ -316,8 +319,14 @@ EMediaOrientation FLiveLinkFaceMetadataParser::ParseOrientation(int32 InOrientat
 bool FLiveLinkFaceMetadataParser::ParseVideoMetadata(const FString& InTakeDirectory, FLiveLinkFaceVideoMetadata& OutVideoMetadata)
 {
 	const FString& VideoMetadataFile = InTakeDirectory / FLiveLinkFaceStaticFileNames::VideoMetadata;
+	const FString& VideoMetadataString = ParseJsonStringFromFile(VideoMetadataFile);
 
-	if (TSharedPtr<FJsonObject> VideoMetadataJson = ParseJsonObjectFromFile(VideoMetadataFile))
+	return !VideoMetadataString.IsEmpty() && ParseJsonObjectFromString(VideoMetadataString);
+}
+
+bool FLiveLinkFaceMetadataParser::ParseVideoMetadataFromString(const FString& InJsonString, FLiveLinkFaceVideoMetadata& OutVideoMetadata)
+{
+	if (TSharedPtr<FJsonObject> VideoMetadataJson = ParseJsonObjectFromString(InJsonString))
 	{
 		// Sample video_metadata.json
 		// {
@@ -356,7 +365,9 @@ bool FLiveLinkFaceMetadataParser::ParseDepthMetadata(const FString& InTakeDirect
 {
 	const FString& DepthMetadataFile = InTakeDirectory / FLiveLinkFaceStaticFileNames::DepthMetadata;
 
-	if (TSharedPtr<FJsonObject> DepthMetadataJson = ParseJsonObjectFromFile(DepthMetadataFile))
+	const FString& DepthMetadataString = ParseJsonStringFromFile(DepthMetadataFile);
+
+	if (TSharedPtr<FJsonObject> DepthMetadataJson = ParseJsonObjectFromString(DepthMetadataString))
 	{
 		DepthMetadataJson->TryGetStringField(TEXT("Build"), OutDepthMetadata.Build);
 		DepthMetadataJson->TryGetStringField(TEXT("Compression"), OutDepthMetadata.Compression);
@@ -438,7 +449,9 @@ bool FLiveLinkFaceMetadataParser::ParseAudioMetadata(const FString& InTakeDirect
 {
 	const FString& AudioMetadataFile = InTakeDirectory / FLiveLinkFaceStaticFileNames::AudioMetadata;
 
-	if (TSharedPtr<FJsonObject> AudioMetadataJson = ParseJsonObjectFromFile(AudioMetadataFile))
+	const FString& AudioMetadataString = ParseJsonStringFromFile(AudioMetadataFile);
+
+	if (TSharedPtr<FJsonObject> AudioMetadataJson = ParseJsonObjectFromString(AudioMetadataString))
 	{
 		// Sample audio_metadata.json
 		// {
@@ -463,7 +476,8 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 {
 	const FString TakeMetadataFile = InTakeDirectory / FLiveLinkFaceStaticFileNames::TakeMetadata;
 
-	const TSharedPtr TakeMetadataJson = ParseJsonObjectFromFile(TakeMetadataFile);
+	const FString& TakeMetadataString = ParseJsonStringFromFile(TakeMetadataFile);
+	const TSharedPtr TakeMetadataJson = ParseJsonObjectFromString(TakeMetadataString);
 
 	if (!TakeMetadataJson.IsValid())
 	{
@@ -629,27 +643,32 @@ TArray<TSharedPtr<FJsonValue>> FLiveLinkFaceMetadataParser::ParseJsonArrayFromFi
 	return TArray<TSharedPtr<FJsonValue>>();
 }
 
-TSharedPtr<FJsonObject> FLiveLinkFaceMetadataParser::ParseJsonObjectFromFile(const FString& InFilePath)
+const FString FLiveLinkFaceMetadataParser::ParseJsonStringFromFile(const FString& InFilePath)
 {
 	FString JsonStringBuffer;
 
 	if (!IFileManager::Get().FileExists(*InFilePath))
 	{
 		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("File not found: %s"), *InFilePath);
-		return nullptr;
+		return {};
 	}
 
 	if (!FFileHelper::LoadFileToString(JsonStringBuffer, *InFilePath))
 	{
 		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Failed to load file (check permissions): %s"), *InFilePath);
-		return nullptr;
+		return {};
 	}
 
+	return JsonStringBuffer;
+}
+
+TSharedPtr<FJsonObject> FLiveLinkFaceMetadataParser::ParseJsonObjectFromString(const FString& InJsonString)
+{
 	TSharedPtr<FJsonObject> Result;
 
-	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonStringBuffer), Result))
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InJsonString), Result))
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Failed to load json file (check for syntax errors): %s"), *InFilePath);
+		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Failed to parse json string (check for syntax errors): %s"), *InJsonString);
 		return nullptr;
 	}
 
@@ -1033,6 +1052,14 @@ TOptional<FTakeMetadata> ParseOldLiveLinkTakeMetadata(const FString& InTakeDirec
 	}
 
 	return ConvertOldToNewTakeMetadata(TakeInfo);
+}
+
+LIVELINKFACEMETADATA_API TArray<FTakeMetadata::FVideo> ParseOldLiveLinkVideoMetadataFromString(const FString& InJsonString, TArray<FText>& OutValidationErrors)
+{
+	FLiveLinkFaceTakeInfo TakeInfo;
+	REPORT_IF_ERROR_AND_RETURN(FLiveLinkFaceMetadataParser::ParseVideoMetadataFromString(InJsonString, TakeInfo.VideoMetadata), LOCTEXT("ParseOldTakeMetadata_ParseVideoInfoFailed", "Failed to parse take video metadata"));
+
+	return ConvertOldToNewTakeMetadata(TakeInfo).Video;
 }
 
 }

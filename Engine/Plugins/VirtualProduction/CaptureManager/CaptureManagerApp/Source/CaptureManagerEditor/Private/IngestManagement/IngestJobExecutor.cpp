@@ -231,7 +231,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			FNamingTokenResultData VideoPrefixResult = NamingTokensSubsystem->EvaluateTokenString(FileNamePrefix, GeneralNamingTokenArgs);
 			FIngestCapability_VideoOptions VideoOptions;
 			VideoOptions.FileNamePrefix = VideoPrefixResult.EvaluatedText.ToString();
-			VideoOptions.Format = Settings.VideoSettings.Format;
+			VideoOptions.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings.VideoSettings.Format)).ToString();
 			VideoOptions.PixelFormat = ConvertImagePixelFormat(Settings.VideoSettings.ImagePixelFormat);
 			VideoOptions.Rotation = ConvertImageRotation(Settings.VideoSettings.ImageRotation);
 			IngestOptions->Video = VideoOptions;
@@ -240,7 +240,7 @@ UIngestCapability_ProcessHandle* FIngestJobExecutor::RunIngest(FIngestJob& InJob
 			FNamingTokenResultData AudioPrefixResult = NamingTokensSubsystem->EvaluateTokenString(AudioPrefix, GeneralNamingTokenArgs);
 			FIngestCapability_AudioOptions AudioOptions;
 			AudioOptions.FileNamePrefix = AudioPrefixResult.EvaluatedText.ToString();
-			AudioOptions.Format = Settings.AudioSettings.Format;
+			AudioOptions.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings.AudioSettings.Format)).ToString();
 			IngestOptions->Audio = AudioOptions;
 
 			IngestOptions->UploadHostName = Settings.UploadHostName;

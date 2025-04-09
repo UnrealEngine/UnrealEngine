@@ -36,16 +36,20 @@ bool FCPSDataStream::FinishFile(const FString& InTakeName, const FString& InFile
 
 	if (FMemory::Memcmp(Hash.GetBytes(), InHash.GetData(), Hash.GetSize()) != 0)
 	{
-		FileExportFinished.ExecuteIfBound(InTakeName, FCaptureProtocolError(TEXT("Invalid file hash")));
+		TMap<FString, UE::CaptureManager::TProtocolResult<FData>>& TakeEntry = ExportResults.FindOrAdd(InTakeName);
+		TakeEntry.Add(InFileName, FCaptureProtocolError(TEXT("Invalid file hash")));
+		return true;
 	}
 
-	FileExportFinished.ExecuteIfBound(InTakeName, MoveTemp(Data));
+	TMap<FString, UE::CaptureManager::TProtocolResult<FData>>& TakeEntry = ExportResults.FindOrAdd(InTakeName);
+	TakeEntry.Add(InFileName, MoveTemp(Data));
 
 	return true;
 }
 
 void FCPSDataStream::Finalize(UE::CaptureManager::TProtocolResult<void> InResult)
 {
+	FileExportFinished.ExecuteIfBound(MoveTemp(ExportResults));
 }
 
 }

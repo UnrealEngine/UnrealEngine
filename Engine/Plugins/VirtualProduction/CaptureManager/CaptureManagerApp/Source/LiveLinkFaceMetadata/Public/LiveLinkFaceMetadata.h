@@ -13,5 +13,6 @@ namespace UE::CaptureManager::LiveLinkMetadata
 {
 
 LIVELINKFACEMETADATA_API TOptional<FTakeMetadata> ParseOldLiveLinkTakeMetadata(const FString& InJsonFile, TArray<FText>& OutValidationError);
+LIVELINKFACEMETADATA_API TArray<FTakeMetadata::FVideo> ParseOldLiveLinkVideoMetadataFromString(const FString& InJsonString, TArray<FText>& OutValidationError);
 
 }

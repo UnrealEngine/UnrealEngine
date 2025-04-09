@@ -259,6 +259,22 @@ FTakesView::FTakesView(TWeakPtr<FCaptureManagerPanelController> InController) :
 	CreateTakesView();
 }
 
+EImageRotation FTakesView::ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const
+{
+	switch (InOrientation.Get(FTakeMetadata::FVideo::EOrientation::Original))
+	{
+		case FTakeMetadata::FVideo::EOrientation::CW90:
+			return EImageRotation::CW_270;
+		case FTakeMetadata::FVideo::EOrientation::CW180:
+			return EImageRotation::CW_180;
+		case FTakeMetadata::FVideo::EOrientation::CW270:
+			return EImageRotation::CW_90;
+		case FTakeMetadata::FVideo::EOrientation::Original:
+		default:
+			return EImageRotation::None;
+	}
+}
+
 void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettingsBase& InJobPreset)
 {
 	using namespace UE::CaptureManager;
@@ -276,6 +292,10 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 
 	for (const TStrongObjectPtr<UTakeVirtualAsset>& TakeAsset : InTakeAssets)
 	{
+
+		EImageRotation ImageRotationToApply =
+			TakeAsset->Metadata.Video.IsEmpty() ? InJobPreset.ImageRotation : ConvertOrientation(TakeAsset->Metadata.Video[0].Orientation);
+
 		// We convert the UObject based settings into something that the ingest job can truly own
 		FIngestJob::FSettings IngestJobSettings =
 		{
@@ -283,13 +303,14 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TStrongObjectPtr<UTakeVirtua
 			.DownloadFolder = InJobPreset.DownloadFolder.Path,
 			.VideoSettings =
 			{
-				.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(InJobPreset.ImageFormat)).ToString(),
+				.Format = InJobPreset.ImageFormat,
 				.FileNamePrefix = InJobPreset.ImageFileNamePrefix,
-				.ImagePixelFormat = InJobPreset.ImagePixelFormat
+				.ImagePixelFormat = InJobPreset.ImagePixelFormat,
+				.ImageRotation = ImageRotationToApply
 			},
 			.AudioSettings =
 			{
-				.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(InJobPreset.AudioFormat)).ToString(),
+				.Format = InJobPreset.AudioFormat,
 				.FileNamePrefix = InJobPreset.AudioFileNamePrefix
 			},
 			.UploadHostName = InJobPreset.UploadHostName

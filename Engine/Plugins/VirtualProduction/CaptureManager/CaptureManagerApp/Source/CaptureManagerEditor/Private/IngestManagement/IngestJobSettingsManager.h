@@ -4,6 +4,8 @@
 
 #include "UIngestJobSettings.h"
 
+#include "IngestJob.h"
+
 namespace UE::CaptureManager
 {
 
@@ -16,7 +18,7 @@ public:
 	bool SelectPresetByDisplayName(const FText& DisplayName);
 
 	TStrongObjectPtr<const UIngestJobSettingsBase> GetSelectedPreset() const;
-	void CreateSettingsFromSelectedPreset(const FGuid& InJobGuid);
+	void ApplyJobSpecificSettings(const FGuid& InJobGuid, const FIngestJob::FSettings& InSettings);
 	TArray<TWeakObjectPtr<UIngestJobSettingsBase>> GetSettings(const TArray<FGuid>& InJobGuids) const;
 
 	int32 RemoveSettings(const TArray<FGuid>& InJobGuids);

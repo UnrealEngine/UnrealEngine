@@ -67,12 +67,21 @@ TStrongObjectPtr<const UIngestJobSettingsBase> FIngestJobSettingsManager::GetSel
 	return TStrongObjectPtr<const UIngestJobSettingsBase>(SelectedPreset);
 }
 
-void FIngestJobSettingsManager::CreateSettingsFromSelectedPreset(const FGuid& JobGuid)
+void FIngestJobSettingsManager::ApplyJobSpecificSettings(const FGuid& InJobGuid, const FIngestJob::FSettings& InSettings)
 {
 	FScopeLock Lock(&CriticalSection);
 
 	TStrongObjectPtr<UIngestJobSettingsBase>& Object = Settings.Emplace_GetRef(DuplicateObject(SelectedPreset, nullptr));
-	Object->JobGuid = JobGuid;
+	Object->JobGuid = InJobGuid;
+	Object->AudioFileNamePrefix = InSettings.AudioSettings.FileNamePrefix;
+	Object->AudioFormat = InSettings.AudioSettings.Format;
+	Object->UploadHostName = InSettings.UploadHostName;
+	Object->WorkingDirectory = FDirectoryPath(InSettings.WorkingDirectory);
+	Object->DownloadFolder = FDirectoryPath(InSettings.DownloadFolder);
+	Object->ImageFileNamePrefix = InSettings.VideoSettings.FileNamePrefix;
+	Object->ImageFormat = InSettings.VideoSettings.Format;
+	Object->ImagePixelFormat = InSettings.VideoSettings.ImagePixelFormat;
+	Object->ImageRotation = InSettings.VideoSettings.ImageRotation;
 }
 
 int32 FIngestJobSettingsManager::RemoveSettings(const TArray<FGuid>& JobGuids)

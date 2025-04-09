@@ -99,8 +99,7 @@ private:
 	TOptional<FTakeMetadata> ParseTake(const FString& InTakeDirectory, const FString& InTakeName);
 	FTakeMetadata ParseTakeMetadata(const UE::CaptureManager::FGetTakeMetadataResponse::FTakeObject& InTake);
 
-	void FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId);
-	void FetchThumbnails(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap);
+	void FetchPreIngestFiles(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap);
 
 	void RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId);
 

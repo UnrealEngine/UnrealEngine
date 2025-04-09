@@ -89,7 +89,7 @@ void ULiveLinkFaceDevice::UpdateTakeList_Implementation()
 		NameToIdMap.Add(Take.Name, TakeId);
 	}
 
-	FetchThumbnails(MoveTemp(NameToIdMap));
+	FetchPreIngestFiles(MoveTemp(NameToIdMap));
 
 	ExecuteUpdateTakeListCallback(Execute_GetTakeIdentifiers(this));
 }
@@ -316,7 +316,10 @@ void ULiveLinkFaceDevice::HandleCPSEvent(TSharedPtr<const UE::CaptureManager::FC
 
 			PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
 
-			FetchThumbnail(TakeName, TakeId);
+			TMap<FString, UE::CaptureManager::FTakeId> NameToIdMap;
+			NameToIdMap.Add(TakeName, TakeId);
+
+			FetchPreIngestFiles(MoveTemp(NameToIdMap));
 		}
 	}
 	else if (Event->UpdateMessage->GetAddressPath() == CPS::AddressPaths::GTakeRemoved)
@@ -457,48 +460,64 @@ TOptional<FTakeMetadata> ULiveLinkFaceDevice::ParseTake(const FString& InTakeDir
 	return {};
 }
 
-void ULiveLinkFaceDevice::FetchThumbnail(const FString& InTakeName, UE::CaptureManager::FTakeId InTakeId)
-{
-	TMap<FString, UE::CaptureManager::FTakeId> NameToIdMap;
-	NameToIdMap.Add(InTakeName, InTakeId);
-
-	FetchThumbnails(MoveTemp(NameToIdMap));
-}
-
-void ULiveLinkFaceDevice::FetchThumbnails(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
+void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
 {
 	using namespace UE::CaptureManager;
 
 	FCPSDataStream::FFileExportFinished OnFileExportFinishedCallback = FCPSDataStream::FFileExportFinished::CreateLambda(
-		[this, NameToIdMap = MoveTemp(InNameToIdMap)](const FString& InTakeName, TProtocolResult<FCPSDataStream::FData> InData)
+		[this, NameToIdMap = MoveTemp(InNameToIdMap)](TMap<FString, TMap<FString, TProtocolResult<FCPSDataStream::FData>>> InData)
 		{
-			if (InData.HasError())
+			for (const TPair<FString, TMap<FString, TProtocolResult<FCPSDataStream::FData>>>& TakePair : InData)
 			{
-				return;
-			}
-
-			FCPSDataStream::FData Data = InData.StealValue();
-
-			if (const FTakeId* TakeId = NameToIdMap.Find(InTakeName))
-			{
-				TOptional<FTakeMetadata> TakeMetadataOpt = GetTakeMetadata(*TakeId);
-				if (!TakeMetadataOpt.IsSet())
+				const FString& TakeName = TakePair.Key;
+				for (const TPair<FString, TProtocolResult<FCPSDataStream::FData>>& FilePair : TakePair.Value)
 				{
-					return;
+					const FString& FileName = FilePair.Key;
+					TProtocolResult<FCPSDataStream::FData> Result = FilePair.Value;
+
+					if (Result.HasError())
+					{
+						continue;
+					}
+
+					if (const FTakeId* TakeId = NameToIdMap.Find(TakeName))
+					{
+						TOptional<FTakeMetadata> TakeMetadataOpt = GetTakeMetadata(*TakeId);
+						if (!TakeMetadataOpt.IsSet())
+						{
+							return;
+						}
+
+						FTakeMetadata TakeMetadata = TakeMetadataOpt.GetValue();
+
+						FCPSDataStream::FData Data = Result.GetValue();
+
+						if (FileName == "thumbnail.jpg")
+						{
+							TakeMetadata.Thumbnail = FTakeThumbnailData(MoveTemp(Data));
+						}
+						else if (FileName == "video_metadata.json")
+						{
+
+							FString DataString = FString(StringCast<UTF8CHAR>(reinterpret_cast<const char*>(Data.GetData()), Data.Num()));
+
+							TArray<FText> ValidationFailures;
+							TArray<FTakeMetadata::FVideo> ParsedVideoObject = LiveLinkMetadata::ParseOldLiveLinkVideoMetadataFromString(DataString, ValidationFailures);
+
+							TakeMetadata.Video = ParsedVideoObject;
+						}
+
+						UpdateTake(*TakeId, MoveTemp(TakeMetadata));
+
+						PublishEvent<FIngestCapability_TakeUpdatedEvent>(*TakeId);
+					}
 				}
-
-				FTakeMetadata TakeMetadata = TakeMetadataOpt.GetValue();
-				TakeMetadata.Thumbnail = FTakeThumbnailData(MoveTemp(Data));
-
-				UpdateTake(*TakeId, MoveTemp(TakeMetadata));
-
-				PublishEvent<FIngestCapability_TakeUpdatedEvent>(*TakeId);
 			}
 		});
 
 	TUniquePtr<FCPSDataStream> DataStream = MakeUnique<FCPSDataStream>(MoveTemp(OnFileExportFinishedCallback));
 
-	Device->FetchThumbnails(MoveTemp(DataStream));
+	Device->FetchFiles(MoveTemp(DataStream), { FString("thumbnail.jpg"), FString("video_metadata.json") });
 }
 
 void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId)

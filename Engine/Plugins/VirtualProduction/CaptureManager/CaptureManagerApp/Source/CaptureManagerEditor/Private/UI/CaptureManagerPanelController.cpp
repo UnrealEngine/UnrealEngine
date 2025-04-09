@@ -218,7 +218,7 @@ void FCaptureManagerPanelController::OnJobsAdded(TArray<TSharedRef<UE::CaptureMa
 
 	for (const TSharedRef<FIngestJob>& IngestJob : IngestJobs)
 	{
-		IngestJobSettingsManager->CreateSettingsFromSelectedPreset(IngestJob->GetGuid());
+		IngestJobSettingsManager->ApplyJobSpecificSettings(IngestJob->GetGuid(), IngestJob->GetSettings());
 	}
 }
 
@@ -286,14 +286,14 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 				.DownloadFolder = Settings->DownloadFolder.Path,
 				.VideoSettings =
 				{
-					.Format = StaticEnum<EOutputImageFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EOutputImageFormat>>(Settings->ImageFormat)).ToString(),
+					.Format = Settings->ImageFormat,
 					.FileNamePrefix = Settings->ImageFileNamePrefix,
 					.ImagePixelFormat = Settings->ImagePixelFormat,
 					.ImageRotation = Settings->ImageRotation
 				},
 				.AudioSettings =
 				{
-					.Format = StaticEnum<EAudioFormat>()->GetDisplayNameTextByValue(static_cast<std::underlying_type_t<EAudioFormat>>(Settings->AudioFormat)).ToString(),
+					.Format = Settings->AudioFormat,
 					.FileNamePrefix = Settings->AudioFileNamePrefix
 				},
 				.UploadHostName = Settings->UploadHostName

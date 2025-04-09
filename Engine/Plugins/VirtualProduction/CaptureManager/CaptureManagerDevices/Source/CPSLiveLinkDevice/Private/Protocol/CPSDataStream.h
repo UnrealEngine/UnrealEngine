@@ -4,14 +4,17 @@
 
 #include "ExportClient/ExportClient.h"
 
+#include "Containers/Map.h"
+
 namespace UE::CaptureManager {
 
 class FCPSDataStream : public UE::CaptureManager::FBaseStream
 {
 public:
 	using FData = TArray<uint8>;
+	using FResults = TMap<FString, TMap<FString, UE::CaptureManager::TProtocolResult<FData>>>;
 
-	DECLARE_DELEGATE_TwoParams(FFileExportFinished, const FString& InTakeName, UE::CaptureManager::TProtocolResult<FData> InDataResult);
+	DECLARE_DELEGATE_OneParam(FFileExportFinished, FResults InExportResults);
 
 	FCPSDataStream(FFileExportFinished InFileExportFinished);
 
@@ -22,9 +25,10 @@ public:
 	void Finalize(UE::CaptureManager::TProtocolResult<void> InResult) override;
 
 private:
-
 	FData Data;
 	FFileExportFinished FileExportFinished;
+
+	FResults ExportResults;
 };
 
 }
