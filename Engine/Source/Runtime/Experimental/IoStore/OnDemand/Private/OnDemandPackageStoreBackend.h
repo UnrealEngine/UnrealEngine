@@ -27,7 +27,22 @@ class IOnDemandPackageStoreBackend
 public:
 	virtual ~IOnDemandPackageStoreBackend() = default;
 
-	virtual void NeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags = EOnDemandPackageStoreUpdateFlags::Full) = 0;
+	virtual void BeginNeedsUpdate() = 0;
+
+	virtual void EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) = 0;
+};
+
+// Update wrapper to help enforce mutex locking order between this and FOnDemandIoStore
+struct FOnDemandPackageStoreUpdateScope
+{
+	FOnDemandPackageStoreUpdateScope(
+		IOnDemandPackageStoreBackend& InPackageStore, 
+		TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> InGetFlags = nullptr);
+	~FOnDemandPackageStoreUpdateScope();
+	
+private:
+	IOnDemandPackageStoreBackend& PackageStore;
+	TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> GetFlags;
 };
 
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);

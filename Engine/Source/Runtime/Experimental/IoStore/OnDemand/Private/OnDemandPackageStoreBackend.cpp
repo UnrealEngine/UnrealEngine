@@ -49,7 +49,8 @@ public:
 						FOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);
 						virtual ~FOnDemandPackageStoreBackend ();
 
-	virtual void		NeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) override;
+	virtual void		BeginNeedsUpdate() override;
+	virtual void		EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) override;
 
 	virtual void		OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) override;
 	virtual void 		BeginRead() override;
@@ -90,10 +91,15 @@ FOnDemandPackageStoreBackend::~FOnDemandPackageStoreBackend()
 {
 }
 
-void FOnDemandPackageStoreBackend::NeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags)
+void FOnDemandPackageStoreBackend::BeginNeedsUpdate()
 {
-	UE::TUniqueLock Lock(Mutex);
+	Mutex.Lock();
+}
+
+void FOnDemandPackageStoreBackend::EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags)
+{
 	NeedsUpdateFlags |= Flags;
+	Mutex.Unlock();
 }
 
 void FOnDemandPackageStoreBackend::OnMounted(TSharedRef<const FPackageStoreBackendContext> Context)
@@ -180,6 +186,8 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 
 void FOnDemandPackageStoreBackend::UpdateLookupTables()
 {
+	// This must be locked before FOnDemandIoStore::ContainerMutex is locked in the call to GetReferencedContent below
+	// We need to maintain this lock order to not deadlock
 	check(Mutex.IsLocked());
 
 	EOnDemandPackageStoreUpdateFlags LocalNeedsUpdate = NeedsUpdateFlags;
@@ -324,6 +332,21 @@ void FOnDemandPackageStoreBackend::UpdateReferencedPackages()
 
 		++ContainerIdx;
 	}
+}
+
+///////////////////////////////////////////////////////////////////////////////
+FOnDemandPackageStoreUpdateScope::FOnDemandPackageStoreUpdateScope(
+	IOnDemandPackageStoreBackend& InPackageStore, TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> InGetFlags)
+	: PackageStore(InPackageStore)
+	, GetFlags(MoveTemp(InGetFlags))
+{
+	PackageStore.BeginNeedsUpdate();
+}
+
+FOnDemandPackageStoreUpdateScope::~FOnDemandPackageStoreUpdateScope()
+{
+	EOnDemandPackageStoreUpdateFlags Flags = GetFlags ? GetFlags() : EOnDemandPackageStoreUpdateFlags::Full;
+	PackageStore.EndNeedsUpdate(Flags);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
