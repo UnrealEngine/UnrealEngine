@@ -158,7 +158,7 @@ namespace UE::CoreUObject
 				FObjectHandleTrackingCallbackId Result;
 				UE_AUTORTFM_OPEN
 				{
-					HandleReadCallbackQuantity.fetch_add(1, std::memory_order_release);
+					HandleReadCallbackQuantity.fetch_add(1, std::memory_order_relaxed);
 					FLightweightWriteScopeLock _(HandleLock);
 					NextHandleId++;
 					ReadHandleCallbacks.Add({ NextHandleId, Func });
@@ -171,7 +171,7 @@ namespace UE::CoreUObject
 			{
 				UE_AUTORTFM_OPEN
 				{
-					HandleReadCallbackQuantity.fetch_sub(1, std::memory_order_release);
+					HandleReadCallbackQuantity.fetch_sub(1, std::memory_order_relaxed);
 					FLightweightWriteScopeLock _(HandleLock);
 					for (int32 i = ReadHandleCallbacks.Num() - 1; i >= 0; --i)
 					{

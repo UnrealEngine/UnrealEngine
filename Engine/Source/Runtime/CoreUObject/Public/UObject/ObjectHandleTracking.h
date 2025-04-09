@@ -108,14 +108,14 @@ namespace UE::CoreUObject::Private
 	COREUOBJECT_API void OnHandleReadInternal(const UObject* Object);
 	inline void OnHandleRead(TArrayView<const UObject* const> Objects)
 	{
-		if (HandleReadCallbackQuantity.load(std::memory_order_acquire) > 0)
+		if (HandleReadCallbackQuantity.load(std::memory_order_relaxed) > 0)
 		{
 			OnHandleReadInternal(Objects);
 		}
 	}
 	inline void OnHandleRead(const UObject* Object)
 	{
-		if (HandleReadCallbackQuantity.load(std::memory_order_acquire) > 0)
+		if (HandleReadCallbackQuantity.load(std::memory_order_relaxed) > 0)
 		{
 			OnHandleReadInternal(Object);
 		}
