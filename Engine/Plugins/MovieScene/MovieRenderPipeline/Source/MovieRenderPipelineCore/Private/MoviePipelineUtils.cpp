@@ -44,6 +44,12 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Graph/Nodes/MovieGraphSubgraphNode.h"
 
+static TAutoConsoleVariable<bool> CVarMoviePipelineAlphaOutputOverride(
+	TEXT("MoviePipeline.AlphaOutputOverride"),
+	true,
+	TEXT("Always overrides the \"Alpha Output\" renderer project setting by controlling r.PostProcessing.PropagateAlpha during movie pipeline renders.\n"),
+	ECVF_Default);
+
 namespace UE
 {
 	namespace MovieRenderPipeline
@@ -832,6 +838,11 @@ namespace UE
 	{
 		DECLARE_CYCLE_STAT(TEXT("STAT_MoviePipeline_HardwareMetadata"), STAT_HardwareMetadata, STATGROUP_MoviePipeline);
 		DECLARE_CYCLE_STAT(TEXT("STAT_MoviePipeline_ClothAdjust"), STAT_ClothSubstepAdjust, STATGROUP_MoviePipeline);
+
+		bool GetAlphaOutputOverride()
+		{
+			return CVarMoviePipelineAlphaOutputOverride.GetValueOnAnyThread();
+		}
 
 		void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName)
 		{

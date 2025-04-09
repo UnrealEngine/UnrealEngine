@@ -12,9 +12,6 @@ class MOVIERENDERPIPELINECORE_API UMoviePipelineRenderPass : public UMoviePipeli
 {
 	GENERATED_BODY()
 public:
-	// UMoviePipelineSetting Interface
-	virtual void ValidateStateImpl() override;
-	// ~UMoviePipelineSetting Interface
 	
 	void Setup(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings)
 	{
@@ -45,9 +42,10 @@ public:
 		RenderSample_GameThreadImpl(InSampleState);
 	}
 
+	UE_DEPRECATED(5.6, "This function is no longer in use.")
 	bool IsAlphaInTonemapperRequired() const
 	{
-		return IsAlphaInTonemapperRequiredImpl();
+		return false;
 	}
 
 	virtual bool NeedsFrameThrottle() const { return false; }
@@ -66,5 +64,4 @@ protected:
 	virtual void OnFrameStartImpl() {}
 	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) {}
 	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) {}
-	virtual bool IsAlphaInTonemapperRequiredImpl() const { return false; }
 };

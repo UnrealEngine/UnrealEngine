@@ -220,6 +220,7 @@ private:
 	int32 PreviousChaosClothUseTimeStepSmoothing;
 	int32 PreviousSkipWaterInfoTextureRenderWhenWorldRenderingDisabled;
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
+	int32 PreviousAlphaOutput;
 
 #if WITH_EDITOR
 	int32 PreviousGeoCacheStreamerShowNotification;

@@ -101,25 +101,6 @@ void UMoviePipeline::ValidateSequenceAndSettings() const
 {
 	// ToDo: 
 	// Warn for Blueprint Streaming Levels
-
-	// Check to see if they're trying to output alpha and don't have the required project setting set.
-	{
-		IConsoleVariable* TonemapAlphaCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha"));
-		check(TonemapAlphaCVar);
-
-		TArray<UMoviePipelineRenderPass*> OutputSettings = GetPipelinePrimaryConfig()->FindSettings<UMoviePipelineRenderPass>();
-		bool bAnyOutputWantsAlpha = false;
-
-		for (const UMoviePipelineRenderPass* Output : OutputSettings)
-		{
-			bAnyOutputWantsAlpha |= Output->IsAlphaInTonemapperRequired();
-		}
-
-		if (bAnyOutputWantsAlpha && TonemapAlphaCVar->GetBool() == false)
-		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("An output requested Alpha Support but the required project setting is not enabled! Go to Project Settings > Rendering > PostProcessing > 'Alpha Output' and set it to 'True'."));
-		}
-	}
 }
 
 void UMoviePipeline::Initialize(UMoviePipelineExecutorJob* InJob)

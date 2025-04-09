@@ -50,6 +50,23 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 }
 
+#define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL(InOutVariable, CVarName, OverrideValue, bUseOverride) \
+{ \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	if(ensureMsgf(CVar, TEXT("Failed to find CVar " #CVarName " to override."))) \
+	{ \
+		if(bUseOverride) \
+		{ \
+			InOutVariable = CVar->GetBool(); \
+			CVar->SetWithCurrentPriority(OverrideValue); \
+		} \
+		else \
+		{ \
+			CVar->SetWithCurrentPriority(InOutVariable); \
+		} \
+	} \
+}
+
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
@@ -75,6 +92,23 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 		if(bUseOverride) \
 		{ \
 			InOutVariable = CVar->GetFloat(); \
+			CVar->SetWithCurrentPriority(OverrideValue); \
+		} \
+		else \
+		{ \
+			CVar->SetWithCurrentPriority(InOutVariable); \
+		} \
+	} \
+}
+
+#define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL_IF_EXIST(InOutVariable, CVarName, OverrideValue, bUseOverride) \
+{ \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	if(CVar) \
+	{ \
+		if(bUseOverride) \
+		{ \
+			InOutVariable = CVar->GetBool(); \
 			CVar->SetWithCurrentPriority(OverrideValue); \
 		} \
 		else \
@@ -138,6 +172,8 @@ namespace UE
 
 	namespace MoviePipeline
 	{
+		/** Get the value of the MovieRenderPipeline.AlphaOutputOverride console variable. */
+		MOVIERENDERPIPELINECORE_API bool GetAlphaOutputOverride();
 		MOVIERENDERPIPELINECORE_API void ConformOutputFormatStringToken(FString& InOutFilenameFormatString, const FStringView InToken, const FName& InNodeName, const FName& InBranchName);
 		MOVIERENDERPIPELINECORE_API void ValidateOutputFormatString(FString& InOutFilenameFormatString, const bool bTestRenderPass, const bool bTestFrameNumber, const bool bIncludeCameraName = false);
 		MOVIERENDERPIPELINECORE_API void RemoveFrameNumberFormatStrings(FString& InOutFilenameFormatString, const bool bIncludeShots);
