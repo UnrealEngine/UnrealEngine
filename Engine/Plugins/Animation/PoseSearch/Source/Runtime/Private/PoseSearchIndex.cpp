@@ -316,6 +316,7 @@ FArchive& operator<<(FArchive& Ar, FSearchStats& Stats)
 #if WITH_EDITOR
 void FEventDataCollector::Emplace(const FGameplayTag& EventTag, int32 PoseIdx)
 {
+	check(PoseIdx >= 0);
 	Data.FindOrAdd(EventTag).Add(PoseIdx);
 }
 
@@ -328,6 +329,7 @@ void FEventDataCollector::MergeWith(const FEventDataCollector& Other)
 		// adding all the missing poses of OtherTagToPoseIndexes to PoseIndexes
 		for (int32 OtherPoseIdx : OtherTagToPoseIndexes.Value)
 		{
+			check(OtherPoseIdx >= 0);
 			PoseIndexes.Add(OtherPoseIdx);
 		}
 	}

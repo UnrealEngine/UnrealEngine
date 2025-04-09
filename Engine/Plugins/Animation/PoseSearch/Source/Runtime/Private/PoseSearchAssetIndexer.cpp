@@ -289,7 +289,10 @@ void FAssetIndexer::Process(int32 AssetIdx)
 					if (EventNotify->EventTag.IsValid())
 					{
 						const int32 PoseIdx = SearchIndexAsset.GetPoseIndexFromTime(AnimNotifyEvent.GetTime(), Schema.SampleRate);
-						EventDataCollector.Emplace(EventNotify->EventTag, PoseIdx);
+						if (PoseIdx != INDEX_NONE)
+						{
+							EventDataCollector.Emplace(EventNotify->EventTag, PoseIdx);
+						}
 					}
 				}
 			}
