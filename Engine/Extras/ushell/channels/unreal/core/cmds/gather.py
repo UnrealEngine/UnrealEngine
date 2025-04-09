@@ -4,7 +4,7 @@ from pathlib import Path
 
 #-------------------------------------------------------------------------------
 def _find_ushell_dir(start_path):
-    start_path = Path(start_path) or Path(__file__)
+    start_path = (Path(start_path) / "x") or Path(__file__)
     for item in start_path.parents:
         if (item / ("ushell.bat")).is_file():
             return item;

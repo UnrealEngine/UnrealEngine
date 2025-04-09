@@ -117,19 +117,16 @@ class Uat(unrealcmd.MultiPlatformCmd):
         return engine_dir / f"Source/Programs/AutomationTool/bin/{variant}/AutomationTool.exe"
 
     def main(self):
-        if self.get_os_name() != "nt":
-            self.print_warning("Disabling --debug as I haven't tried non-NT platforms")
-            self.args.debug = False
-
         self.use_all_platforms()
 
-        if ret := self._build():
-            return ret
-
-        ue_context = self.get_unreal_context()
+        if self.get_os_name() == "nt":
+            # POSIX's BuildUAT.sh script isn't self-contained and doesn't run alone
+            if ret := self._build():
+                return ret
 
         args = (self.args.command,)
 
+        ue_context = self.get_unreal_context()
         if project := ue_context.get_project():
             if args[0] and not self.args.unprojected:
                 args = (*args, "-project=" + str(project.get_path()))
