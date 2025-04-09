@@ -494,30 +494,36 @@ void UPoseSearchInteractionSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-bool UPoseSearchInteractionSubsystem::IsThereAnyAvailability() const
-{
-	check(IsInGameThread());
-	return !AvailabilitiesMap.IsEmpty();
-}
-
 void UPoseSearchInteractionSubsystem::AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory)
 {
-	FScopeLock Lock(&AvailabilitiesMapMutex);
-	AvailabilitiesMap.AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
-}
+	using namespace UE::PoseSearch;
 
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-const UE::PoseSearch::FInteractionAvailabilities* UPoseSearchInteractionSubsystem::FindAvailabilities(const UObject* AnimContext) const
-{
-	check(IsInGameThread());
-	return AvailabilitiesMap.Find(AnimContext);
-}
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
+	// collecting valid availabilities indexes here to minimize the time spent on the lock and avoid locking at all 
+	// if there're actually no valid availabilities (as well as avoiding polluting AvailabilitiesMap with an empty entry).
+	// This is unfortunately a common setup, and that's the main reason we optimize against it
+	TArray<int32, TInlineAllocator<64>> ValidAvailabilityIndexes;
+	for (int32 AvailabilityIndex = 0; AvailabilityIndex < Availabilities.Num(); ++AvailabilityIndex)
+	{
+		const FPoseSearchInteractionAvailability& Availability = Availabilities[AvailabilityIndex];
+		if (Availability.Database || Availability.IsTagValid())
+		{
+			ValidAvailabilityIndexes.Add(AvailabilityIndex);
+		}
+	}
 
-void UPoseSearchInteractionSubsystem::ResetAvailabilities()
-{
-	check(IsInGameThread());
-	AvailabilitiesMap.Reset();
+	if (!ValidAvailabilityIndexes.IsEmpty())
+	{
+		FScopeLock Lock(&AvailabilitiesMapMutex);
+		FInteractionAvailabilities& InteractionAvailabilities = AvailabilitiesMap.FindOrAdd(AnimContext);
+		for (const int32 AvailabilityIndex : ValidAvailabilityIndexes)
+		{
+			// Avoiding adding trivial duplicates. FInteractionAvailability could not be fully specified to understand if it's an actual duplicate in case the pose
+			// history is passed by name or the Availability.Database is null and supposed to be resolved using other availabilities Database(s) with the same Availability.Tag.
+			// The duplicated availabilities are excluded when creating the combinations of possible interactions during FAnimContextInfoVisitor when 
+			// FRoledAnimContextInfos.AddRoledAnimContextInfos calls FRoledAnimContextInfos.AddUnique
+			InteractionAvailabilities.AddUnique(FInteractionAvailability(Availabilities[AvailabilityIndex], PoseHistoryName, PoseHistory));
+		}
+	}
 }
 
 void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const
@@ -1112,7 +1118,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	FMemMark Mark(FMemStack::Get());
 	UpdateValidInteractionSearches();
 
-	if (!IsThereAnyAvailability())
+	if (AvailabilitiesMap.IsEmpty())
 	{
 		bool bAllUninjected = true;
 		for (FInteractionIsland* Island : Islands)
@@ -1153,7 +1159,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	RegenerateAllIslands(SearchContexts);
 
 	// clearing up AvailabilitiesMap for the next frame
-	ResetAvailabilities();
+	AvailabilitiesMap.Reset();
 
 #if DO_CHECK
 	check(ValidateAllIslands());
@@ -1209,10 +1215,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	}
 
 	// queuing the availabilities for the next frame Query_AnyThread
-	if (!Availabilities.IsEmpty())
-	{
-		AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
-	}
+	AddAvailabilities(Availabilities, AnimContext, PoseHistoryName, PoseHistory);
 }
 
 void UPoseSearchInteractionSubsystem::GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors)
@@ -1272,7 +1275,7 @@ void UPoseSearchInteractionSubsystem::DebugDrawIslands() const
 				{
 					if (const UObject* AnimContext = SearchContext.AnimContexts[Index].Get())
 					{
-						if (const FInteractionAvailabilities* Availabilities = FindAvailabilities(AnimContext))
+						if (const FInteractionAvailabilities* Availabilities = AvailabilitiesMap.Find(AnimContext))
 						{
 							float MaxBroadPhaseRadius = 0.f;
 							for (const FInteractionAvailability& Availability : *Availabilities)
