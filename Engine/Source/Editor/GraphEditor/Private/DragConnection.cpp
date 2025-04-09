@@ -264,7 +264,7 @@ FDragConnection::FDragConnection(const TSharedRef<SGraphPanel>& GraphPanelIn, co
 			const UEdGraphPin* PinObj = FDraggedPinTable::TConstIterator(DraggedPinsIn)->GetPinObj(*GraphPanelIn);
 			if (PinObj && PinObj->Direction == EGPD_Input)
 			{
-				DecoratorAdjust *= FVector2D(-1.0f, 1.0f);
+				DecoratorAdjust *= FVector2f(-1.0f, 1.0f);
 			}
 		}
 
@@ -282,7 +282,7 @@ FDragConnection::FDragConnection(const TSharedRef<SGraphPanel>& GraphPanelIn, co
 			const UEdGraphPin* PinObj = SourcePinHandle.GetPinObj(*GraphPanel.Get());
 			if (PinObj && PinObj->Direction == EGPD_Input)
 			{
-				DecoratorAdjust *= FVector2D(-1.0f, 1.0f);
+				DecoratorAdjust *= FVector2f(-1.0f, 1.0f);
 			}
 		}
 
@@ -292,7 +292,7 @@ FDragConnection::FDragConnection(const TSharedRef<SGraphPanel>& GraphPanelIn, co
 	}
 }
 
-FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FDragConnection::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	bool bError = false;
 	TSet<FEdGraphNodeHandle> NodeList;
@@ -430,7 +430,7 @@ FReply FDragConnection::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPo
 	return FReply::Handled();
 }
 
-FReply FDragConnection::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FDragConnection::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	if (DragMode != EDragMode::CreateConnection)
 	{
@@ -489,7 +489,7 @@ FReply FDragConnection::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphP
 	return bHandledPinDropOnNode? FReply::Handled() : FReply::Unhandled();
 }
 
-FReply FDragConnection::DroppedOnPanel( const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FDragConnection::DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	if (DragMode != EDragMode::CreateConnection)
 	{

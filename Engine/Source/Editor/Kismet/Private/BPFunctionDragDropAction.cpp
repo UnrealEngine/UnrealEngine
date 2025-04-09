@@ -146,7 +146,7 @@ void FKismetDragDropAction::HoverTargetChanged()
 }
 
 //------------------------------------------------------------------------------
-FReply FKismetDragDropAction::DroppedOnPanel( const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FKismetDragDropAction::DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {	
 	FReply Reply = FReply::Unhandled();
 
@@ -243,13 +243,13 @@ FKismetFunctionDragDropAction::FKismetFunctionDragDropAction()
 }
 
 //------------------------------------------------------------------------------
-FReply FKismetFunctionDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FKismetFunctionDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	return DroppedOnPin(ScreenPosition, GraphPosition);
 }
 
 //------------------------------------------------------------------------------
-FReply FKismetFunctionDragDropAction::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FKismetFunctionDragDropAction::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	FReply Reply = FReply::Unhandled();
 
@@ -275,7 +275,7 @@ FReply FKismetFunctionDragDropAction::DroppedOnPin(FVector2D ScreenPosition, FVe
 					const FScopedTransaction Transaction(LOCTEXT("KismetFunction_DroppedOnPanel", "Function Dropped on Graph"));
 
 					IBlueprintNodeBinder::FBindingSet Bindings;
-					UEdGraphNode* ResultNode = FunctionNodeSpawner->Invoke(Graph, Bindings, GraphPosition);
+					UEdGraphNode* ResultNode = FunctionNodeSpawner->Invoke(Graph, Bindings, FDeprecateSlateVector2D(GraphPosition));
 
 					// Autowire the node if we were dragging on top of a pin
 					if (ResultNode != nullptr)
@@ -376,7 +376,7 @@ FKismetMacroDragDropAction::FKismetMacroDragDropAction()
 }
 
 //------------------------------------------------------------------------------
-FReply FKismetMacroDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FKismetMacroDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {	
 	check(Macro);
 	check(CanBeDroppedDelegate.IsBound());
@@ -390,7 +390,7 @@ FReply FKismetMacroDragDropAction::DroppedOnPanel(TSharedRef<SWidget> const& Pan
 	{
 		FEdGraphSchemaAction_K2NewNode::SpawnNode<UK2Node_MacroInstance>(
 			&Graph,
-			GraphPosition,
+			FDeprecateSlateVector2D(GraphPosition),
 			EK2NewNodeFlags::SelectNewNode,
 			[MacroForCapture, &AnalyticCallbackForCapture](UK2Node_MacroInstance* NewInstance)
 			{

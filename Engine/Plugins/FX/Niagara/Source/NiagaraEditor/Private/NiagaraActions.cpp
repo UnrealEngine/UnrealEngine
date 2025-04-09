@@ -388,7 +388,7 @@ void FNiagaraParameterGraphDragOperation::HoverTargetChanged()
 	FGraphSchemaActionDragDropAction::HoverTargetChanged();
 }
 
-FReply FNiagaraParameterGraphDragOperation::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FNiagaraParameterGraphDragOperation::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	FNiagaraParameterAction* ParameterAction = (FNiagaraParameterAction*)SourceAction.Get();
 	if (ParameterAction)
@@ -433,7 +433,7 @@ FReply FNiagaraParameterGraphDragOperation::DroppedOnNode(FVector2D ScreenPositi
 	return FReply::Handled();
 }
 
-FReply FNiagaraParameterGraphDragOperation::DroppedOnPanel(const TSharedRef<SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FNiagaraParameterGraphDragOperation::DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	if (Graph.GetSchema()->IsA<UEdGraphSchema_Niagara>())
 	{

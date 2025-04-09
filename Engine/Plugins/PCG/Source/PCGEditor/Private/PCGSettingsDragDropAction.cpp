@@ -6,7 +6,7 @@
 #include "PCGEditorGraphSchema.h"
 #include "PCGEditorGraphSchemaActions.h"
 
-FReply FPCGSettingsDragDropAction::DroppedOnPanel(const TSharedRef<class SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FPCGSettingsDragDropAction::DroppedOnPanel(const TSharedRef<class SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	if (!Graph.GetSchema()->IsA<UPCGEditorGraphSchema>())
 	{
@@ -19,7 +19,7 @@ FReply FPCGSettingsDragDropAction::DroppedOnPanel(const TSharedRef<class SWidget
 		return FReply::Unhandled();
 	}
 
-	FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextualMenu(Panel, ScreenPosition, &Graph, { SettingsObjectPath }, { GraphPosition }, /*bSelectNewNodes=*/true);
+	FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNodesOrContextualMenu(Panel, FDeprecateSlateVector2D(ScreenPosition), &Graph, { SettingsObjectPath }, { FDeprecateSlateVector2D(GraphPosition) }, /*bSelectNewNodes=*/true);
 
 	return FReply::Handled();
 }

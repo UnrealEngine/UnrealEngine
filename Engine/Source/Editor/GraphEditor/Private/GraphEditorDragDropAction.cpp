@@ -115,6 +115,41 @@ void FGraphEditorDragDropAction::SetHoveredAction(TSharedPtr<struct FEdGraphSche
 	}
 }
 
+FReply FGraphEditorDragDropAction::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition)
+{
+	return FReply::Unhandled();
+}
+
+FReply FGraphEditorDragDropAction::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DroppedOnPin(FVector2D(ScreenPosition), FVector2D(GraphPosition));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FReply FGraphEditorDragDropAction::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+{
+	return FReply::Unhandled();
+}
+
+FReply FGraphEditorDragDropAction::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DroppedOnNode(FVector2D(ScreenPosition), FVector2D(GraphPosition));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FReply FGraphEditorDragDropAction::DroppedOnPanel(const TSharedRef<SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+{
+	return FReply::Unhandled();
+}
+
+FReply FGraphEditorDragDropAction::DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return DroppedOnPanel(Panel, FVector2D(ScreenPosition), FVector2D(GraphPosition), Graph);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
 
 void FGraphEditorDragDropAction::Construct()
 {
@@ -237,19 +272,19 @@ void FGraphSchemaActionDragDropAction::GetDefaultStatusSymbol(const FSlateBrush*
 	SecondaryColorOut = FLinearColor::White;
 }
 
-FReply FGraphSchemaActionDragDropAction::DroppedOnPanel( const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FGraphSchemaActionDragDropAction::DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	if (SourceAction.IsValid())
 	{
 		TArray<UEdGraphPin*> DummyPins;
-		SourceAction->PerformAction(&Graph, DummyPins, GraphPosition);
+		SourceAction->PerformAction(&Graph, DummyPins, FDeprecateSlateVector2D(GraphPosition));
 
 		return FReply::Handled();
 	}
 	return FReply::Unhandled();
 }
 
-FReply FGraphSchemaActionDragDropAction::DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FGraphSchemaActionDragDropAction::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	if (UEdGraph* Graph = GetHoveredGraph())
 	{
@@ -261,7 +296,7 @@ FReply FGraphSchemaActionDragDropAction::DroppedOnPin(FVector2D ScreenPosition, 
 				DummyPins.Add(Pin);
 			}
 
-			SourceAction->PerformAction(Graph, DummyPins, GraphPosition);
+			SourceAction->PerformAction(Graph, DummyPins, FDeprecateSlateVector2D(GraphPosition));
 
 			return FReply::Handled();
 		}

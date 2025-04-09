@@ -504,8 +504,8 @@ public:
 
 	// FGraphEditorDragDropAction interface
 	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override;
-	virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphEditorDragDropAction
 
 	/** Node(s) that we started the drag from */
@@ -581,7 +581,7 @@ void FSubobjectRowDragDropOp::HoverTargetChanged()
 	}
 }
 
-FReply FSubobjectRowDragDropOp::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FSubobjectRowDragDropOp::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	// Only allow dropping on another node if there is only a single source item
 	if(SourceNodes.Num() == 1)
@@ -591,7 +591,7 @@ FReply FSubobjectRowDragDropOp::DroppedOnNode(FVector2D ScreenPosition, FVector2
 	return FReply::Handled();
 }
 
-FReply FSubobjectRowDragDropOp::DroppedOnPanel(const TSharedRef<class SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FSubobjectRowDragDropOp::DroppedOnPanel(const TSharedRef<class SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SSubobjectEditorAddMultipleNodes", "Add Component Nodes"));
 
@@ -599,6 +599,7 @@ FReply FSubobjectRowDragDropOp::DroppedOnPanel(const TSharedRef<class SWidget>& 
 	Graph.GetNodesOfClass<UK2Node_VariableGet>(OriginalVariableNodes);
 
 	// Add source items to the graph in turn
+	FVector2f GraphPositionToPlace = GraphPosition;
 	for (FSubobjectEditorTreeNodePtrType& SourceNode : SourceNodes)
 	{
 		FSubobjectData* Data = SourceNode->GetDataSource();
@@ -608,9 +609,9 @@ FReply FSubobjectRowDragDropOp::DroppedOnPanel(const TSharedRef<class SWidget>& 
 		}
 		
 		VariableName = Data->GetVariableName();
-		FKismetVariableDragDropAction::DroppedOnPanel(Panel, ScreenPosition, GraphPosition, Graph);
+		FKismetVariableDragDropAction::DroppedOnPanel(Panel, ScreenPosition, GraphPositionToPlace, Graph);
 
-		GraphPosition.Y += 50.0f;
+		GraphPositionToPlace.Y += 50.0f;
 	}
 
 	TArray<UK2Node_VariableGet*> ResultVariableNodes;

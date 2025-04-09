@@ -555,10 +555,10 @@ FReply SGraphSnapContainerEntry::OnDrop(const FGeometry& MyGeometry, const FDrag
 		DragConnectionOp->SetHoveredNode(TargetNode);
 		DragConnectionOp->SetHoveredPin(TargetPin);
 
-		//const FVector2D NodeAddPosition = NodeCoordToGraphCoord(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));
-		const FVector2D NodeAddPosition = FVector2D(TargetNode->NodePosX, TargetNode->NodePosY) +
-			FVector2D(0.0f, 64.0f) * TargetNode->Pins.Find(TargetPin) +
-			FVector2D((TargetPin->Direction == EGPD_Output) ? 200.0f : -180.0f, 0.0f);
+		//const FVector2f NodeAddPosition = NodeCoordToGraphCoord(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));
+		const FVector2f NodeAddPosition = FVector2f(TargetNode->NodePosX, TargetNode->NodePosY) +
+			FVector2f(0.0f, 64.0f) * TargetNode->Pins.Find(TargetPin) +
+			FVector2f((TargetPin->Direction == EGPD_Output) ? 200.0f : -180.0f, 0.0f);
 
 		FReply Result = DragConnectionOp->DroppedOnPin(DragDropEvent.GetScreenSpacePosition(), NodeAddPosition);
 

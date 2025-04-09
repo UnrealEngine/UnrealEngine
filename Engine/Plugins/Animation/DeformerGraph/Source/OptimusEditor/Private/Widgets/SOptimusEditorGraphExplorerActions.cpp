@@ -57,8 +57,8 @@ TSharedRef<FOptimusEditorGraphDragAction_Binding> FOptimusEditorGraphDragAction_
 
 FReply FOptimusEditorGraphDragAction_Binding::DroppedOnPanel(
 	const TSharedRef<SWidget>& InPanel,
-	FVector2D InScreenPosition,
-	FVector2D InGraphPosition,
+	const FVector2f& InScreenPosition,
+	const FVector2f& InGraphPosition,
 	UEdGraph& InGraph
 	)
 {
@@ -81,7 +81,7 @@ FReply FOptimusEditorGraphDragAction_Binding::DroppedOnPanel(
 
 	UOptimusNodeGraph* ModelGraph = Graph->GetModelGraph();
 
-	ModelGraph->AddComponentBindingGetNode(Binding, InGraphPosition);
+	ModelGraph->AddComponentBindingGetNode(Binding, FDeprecateSlateVector2D(InGraphPosition));
 
 	return FReply::Handled();
 }
@@ -109,8 +109,8 @@ void FOptimusEditorGraphDragAction_Variable::HoverTargetChanged()
 
 FReply FOptimusEditorGraphDragAction_Variable::DroppedOnPanel(
 	const TSharedRef<SWidget>& InPanel, 
-	FVector2D InScreenPosition, 
-	FVector2D InGraphPosition, 
+	const FVector2f& InScreenPosition,
+	const FVector2f& InGraphPosition,
 	UEdGraph& InGraph
 	)
 {
@@ -133,7 +133,7 @@ FReply FOptimusEditorGraphDragAction_Variable::DroppedOnPanel(
 
 	UOptimusNodeGraph* ModelGraph = Graph->GetModelGraph();
 
-	ModelGraph->AddVariableGetNode(VariableDesc, InGraphPosition);
+	ModelGraph->AddVariableGetNode(VariableDesc, FDeprecateSlateVector2D(InGraphPosition));
 
 	return FReply::Handled();
 }
@@ -172,8 +172,8 @@ void FOptimusEditorGraphDragAction_Resource::HoverTargetChanged()
 
 FReply FOptimusEditorGraphDragAction_Resource::DroppedOnPanel(
 	const TSharedRef<SWidget>& InPanel, 
-	FVector2D InScreenPosition, 
-	FVector2D InGraphPosition, 
+	const FVector2f& InScreenPosition,
+	const FVector2f& InGraphPosition,
 	UEdGraph& InGraph
 	)
 {
@@ -207,7 +207,7 @@ FReply FOptimusEditorGraphDragAction_Resource::DroppedOnPanel(
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([ModelGraph, ResourceDesc, InGraphPosition]() {
-				ModelGraph->AddResourceNode(ResourceDesc, InGraphPosition);
+				ModelGraph->AddResourceNode(ResourceDesc, FDeprecateSlateVector2D(InGraphPosition));
 			}),
 			FCanExecuteAction()));
 
@@ -217,7 +217,7 @@ FReply FOptimusEditorGraphDragAction_Resource::DroppedOnPanel(
 	    FSlateIcon(),
 	    FUIAction(
 	        FExecuteAction::CreateLambda([ModelGraph, ResourceDesc, InGraphPosition]() { 
-				ModelGraph->AddResourceGetNode(ResourceDesc, InGraphPosition); 
+				ModelGraph->AddResourceGetNode(ResourceDesc, FDeprecateSlateVector2D(InGraphPosition)); 
 			}), 
 			FCanExecuteAction()));
 
@@ -227,7 +227,7 @@ FReply FOptimusEditorGraphDragAction_Resource::DroppedOnPanel(
 	    FSlateIcon(),
 	    FUIAction(
 	        FExecuteAction::CreateLambda([ModelGraph, ResourceDesc, InGraphPosition]() {
-		        ModelGraph->AddResourceSetNode(ResourceDesc, InGraphPosition);
+		        ModelGraph->AddResourceSetNode(ResourceDesc, FDeprecateSlateVector2D(InGraphPosition));
 	        }), 
 	        FCanExecuteAction()));
 

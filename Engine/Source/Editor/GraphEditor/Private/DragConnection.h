@@ -37,9 +37,9 @@ public:
 
 	// FGraphEditorDragDropAction interface
 	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition) override;
-	virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override;
-	virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	virtual void OnDragged(const class FDragDropEvent& DragDropEvent) override;
 	// End of FGraphEditorDragDropAction interface
 
@@ -60,7 +60,7 @@ protected:
 	EDragMode DragMode = EDragMode::CreateConnection;
 
 	/** Offset information for the decorator widget */
-	FVector2D DecoratorAdjust;
+	FDeprecateSlateVector2D DecoratorAdjust;
 
 	FGraphPinHandle SourcePinHandle;
 	FGraphPinHandle TargetPinHandle;

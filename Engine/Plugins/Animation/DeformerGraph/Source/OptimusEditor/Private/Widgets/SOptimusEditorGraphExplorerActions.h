@@ -26,8 +26,8 @@ public:
 	// FGraphEditorDragDropAction overrides
 	FReply DroppedOnPanel(
 		const TSharedRef<SWidget>& InPanel, 
-		FVector2D InScreenPosition, 
-		FVector2D InGraphPosition, 
+		const FVector2f& InScreenPosition,
+		const FVector2f& InGraphPosition,
 		UEdGraph& InGraph
 		) override;
 	
@@ -51,8 +51,8 @@ public:
 	void HoverTargetChanged() override;
 	FReply DroppedOnPanel(
 		const TSharedRef<SWidget>& InPanel, 
-		FVector2D InScreenPosition, 
-		FVector2D InGraphPosition, 
+		const FVector2f& InScreenPosition,
+		const FVector2f& InGraphPosition,
 		UEdGraph& InGraph
 		) override;
 	
@@ -86,8 +86,8 @@ public:
 	void HoverTargetChanged() override;
 	FReply DroppedOnPanel(
 	    const TSharedRef<SWidget>& InPanel,
-	    FVector2D InScreenPosition,
-	    FVector2D InGraphPosition,
+		const FVector2f& InScreenPosition,
+		const FVector2f& InGraphPosition,
 	    UEdGraph& InGraph) override;
 
 protected:

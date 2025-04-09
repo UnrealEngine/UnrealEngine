@@ -163,12 +163,12 @@ void FDragNode::HoverTargetChanged()
 	}
 }
 
-FReply FDragNode::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FDragNode::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	return FReply::Handled();
 }
 
-FReply FDragNode::DroppedOnPanel( const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FDragNode::DroppedOnPanel( const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	return FReply::Handled();
 }

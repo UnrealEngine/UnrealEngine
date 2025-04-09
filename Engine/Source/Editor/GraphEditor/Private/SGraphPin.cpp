@@ -876,7 +876,7 @@ FReply SGraphPin::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dra
 			
 		}
 
-		return DragConnectionOp->DroppedOnPin(DragDropEvent.GetScreenSpacePosition(), FVector2D(NodeAddPosition));
+		return DragConnectionOp->DroppedOnPin(DragDropEvent.GetScreenSpacePosition(), NodeAddPosition);
 	}
 	// handle dropping an asset on the pin
 	else if (Operation->IsOfType<FAssetDragDropOp>() && NodeWidget.IsValid())

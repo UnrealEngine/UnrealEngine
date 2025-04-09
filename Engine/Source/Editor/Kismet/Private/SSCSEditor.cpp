@@ -349,8 +349,8 @@ public:
 
 	// FGraphEditorDragDropAction interface
 	virtual void HoverTargetChanged() override;
-	virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override;
-	virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphEditorDragDropAction
 
 	/** Node(s) that we started the drag from */
@@ -426,7 +426,7 @@ void FSCSRowDragDropOp::HoverTargetChanged()
 	}
 }
 
-FReply FSCSRowDragDropOp::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FSCSRowDragDropOp::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	// Only allow dropping on another node if there is only a single source item
 	if(SourceNodes.Num() == 1)
@@ -436,20 +436,21 @@ FReply FSCSRowDragDropOp::DroppedOnNode(FVector2D ScreenPosition, FVector2D Grap
 	return FReply::Handled();
 }
 
-FReply FSCSRowDragDropOp::DroppedOnPanel(const TSharedRef< class SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FSCSRowDragDropOp::DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	const FScopedTransaction Transaction(LOCTEXT("SCSEditorAddMultipleNodes", "Add Component Nodes"));
 
 	TArray<UK2Node_VariableGet*> OriginalVariableNodes;
 	Graph.GetNodesOfClass<UK2Node_VariableGet>(OriginalVariableNodes);
 
+	FVector2f GraphPositionToPlace = GraphPosition;
 	// Add source items to the graph in turn
 	for (FSCSEditorTreeNodePtrType& SourceNode : SourceNodes)
 	{
 		VariableName = SourceNode->GetVariableName();
-		FKismetVariableDragDropAction::DroppedOnPanel(Panel, ScreenPosition, GraphPosition, Graph);
+		FKismetVariableDragDropAction::DroppedOnPanel(Panel, ScreenPosition, GraphPositionToPlace, Graph);
 
-		GraphPosition.Y += 50;
+		GraphPositionToPlace.Y += 50;
 	}
 
 	TArray<UK2Node_VariableGet*> ResultVariableNodes;

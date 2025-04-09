@@ -32,10 +32,8 @@ public:
 
 	// FGraphEditorDragDropAction interface
 	virtual void HoverTargetChanged() override { FMyBlueprintItemDragDropAction::HoverTargetChanged(); }
-	virtual FReply DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition) override { return FGraphEditorDragDropAction::DroppedOnPin(ScreenPosition, GraphPosition); }
-	virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override { return FGraphEditorDragDropAction::DroppedOnNode(ScreenPosition, GraphPosition); }
 
-	virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnPanel(const TSharedRef< SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 
 	virtual bool IsSupportedBySchema(const class UEdGraphSchema* Schema) const override;
 	// End of FGraphEditorDragDropAction
@@ -56,7 +54,7 @@ public:
 	/** Structure for required node construction parameters */
 	struct FNodeConstructionParams
 	{
-		FVector2D GraphPosition;
+		FDeprecateSlateVector2D GraphPosition;
 		UEdGraph* Graph;
 		bool bSelfContext;
 		const FProperty* Property;

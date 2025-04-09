@@ -329,7 +329,7 @@ namespace Metasound
 
 			DRAG_DROP_OPERATOR_TYPE(FMetaSoundDragDropMemberAction, FGraphSchemaActionDragDropAction)
 
-			virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& InPanel, FVector2D InScreenPosition, FVector2D InGraphPosition, UEdGraph& InGraph) override
+			virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& InPanel, const FVector2f& InScreenPosition, const FVector2f& InGraphPosition, UEdGraph& InGraph) override
 			{
 				if (!GraphMember.IsValid() || &InGraph != GraphMember->GetOwningGraph())
 				{
@@ -338,8 +338,8 @@ namespace Metasound
 
 				return DroppedOnPin(InScreenPosition, InGraphPosition);
 			}
-			virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override { return FReply::Unhandled(); }
-			virtual FReply DroppedOnPin(FVector2D InScreenPosition, FVector2D InGraphPosition) override
+			virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override { return FReply::Unhandled(); }
+			virtual FReply DroppedOnPin(const FVector2f& InScreenPosition, const FVector2f& InGraphPosition) override
 			{
 				using namespace Engine;
 				using namespace Frontend;
@@ -370,7 +370,7 @@ namespace Metasound
 					if (UMetasoundEditorGraphNode* NewGraphNode = FGraphBuilder::AddInputNode(ParentMetaSound, TemplateNode->GetID()))
 					{
 						NewGraphNode->Modify();
-						NewGraphNode->UpdateFrontendNodeLocation(InGraphPosition);
+						NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
 						NewGraphNode->SyncLocationFromFrontendNode();
 
 						TryConnectToHoveredPin(NewGraphNode);
@@ -394,7 +394,7 @@ namespace Metasound
 						if (UMetasoundEditorGraphOutputNode* NewGraphNode = FGraphBuilder::AddOutputNode(ParentMetaSound, Output->NodeID))
 						{
 							NewGraphNode->Modify();
-							NewGraphNode->UpdateFrontendNodeLocation(InGraphPosition);
+							NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
 							NewGraphNode->SyncLocationFromFrontendNode();
 
 							TryConnectToHoveredPin(NewGraphNode);
@@ -486,7 +486,7 @@ namespace Metasound
 					{
 						if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(ParentMetaSound, NewVariableNode->GetID()))
 						{
-							NewGraphNode->UpdateFrontendNodeLocation(InGraphPosition);
+							NewGraphNode->UpdateFrontendNodeLocation(FDeprecateSlateVector2D(InGraphPosition));
 							NewGraphNode->SyncLocationFromFrontendNode();
 
 							TryConnectToHoveredPin(NewGraphNode);

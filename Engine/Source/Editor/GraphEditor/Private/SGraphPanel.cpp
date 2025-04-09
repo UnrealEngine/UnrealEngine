@@ -1347,7 +1347,7 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 		TSharedPtr<FGraphEditorDragDropAction> DragConn = StaticCastSharedPtr<FGraphEditorDragDropAction>(Operation);
 		if (DragConn.IsValid() && DragConn->IsSupportedBySchema(GraphObj->GetSchema()))
 		{
-			return DragConn->DroppedOnPanel(SharedThis(this), FVector2D(DragDropEvent.GetScreenSpacePosition()), FVector2D(NodeAddPosition), *GraphObj);
+			return DragConn->DroppedOnPanel(SharedThis(this), DragDropEvent.GetScreenSpacePosition(), NodeAddPosition, *GraphObj);
 		}
 
 		return FReply::Unhandled();

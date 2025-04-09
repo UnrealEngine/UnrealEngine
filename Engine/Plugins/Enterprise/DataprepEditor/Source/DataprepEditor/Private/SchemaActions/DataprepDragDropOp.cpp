@@ -174,7 +174,7 @@ EVisibility FDataprepDragDropOp::GetErrorIconVisible() const
 	return bDropTargetValid || bCopyRequested ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
-FReply FDataprepDragDropOp::DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition)
+FReply FDataprepDragDropOp::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	if(UDataprepGraphActionStepNode* ActionStepNode = Cast<UDataprepGraphActionStepNode>(GetHoveredNode()))
 	{

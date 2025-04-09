@@ -94,7 +94,7 @@ void FSequencerOutlinerDragDropOp::HoverTargetChanged()
 	}
 }
 
-FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph)
+FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	using namespace MovieScene;
 
@@ -106,6 +106,7 @@ FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWi
 		FEdGraphSchemaAction_NewNode Action;
 		Action.NodeTemplate = Template;
 
+		FVector2f AddGraphPosition = GraphPosition;
 		for (const TWeakViewModelPtr<IOutlinerExtension>& WeakModel : GetDraggedViewModels())
 		{
 			FViewModelPtr Model = WeakModel.Pin();
@@ -121,11 +122,11 @@ FReply FSequencerOutlinerDragDropOp::DroppedOnPanel( const TSharedRef< class SWi
 				// Fixed bindings always resolve from the root
 				Template->SetSequence(SequenceModel->GetSequencer()->GetRootMovieSceneSequence());
 				Template->Binding = FFixedObjectBindingID(ObjectBinding->GetObjectGuid(), SequenceModel->GetSequenceID());
-				UEdGraphNode* NewNode = Action.PerformAction(&Graph, GetHoveredPin(), GraphPosition, false);
+				UEdGraphNode* NewNode = Action.PerformAction(&Graph, GetHoveredPin(), FDeprecateSlateVector2D(AddGraphPosition), false);
 
 				int32 Offset = FMath::Max(NewNode->NodeHeight, 100);
 				Offset += Offset % 16;
-				GraphPosition.Y += Offset;
+				AddGraphPosition.Y += Offset;
 			}
 		}
 	}

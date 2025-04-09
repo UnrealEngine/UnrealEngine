@@ -296,8 +296,8 @@ public:
 
 	// FGraphEditorDragDropAction interface
 	NIAGARAEDITOR_API virtual void HoverTargetChanged() override;
-	NIAGARAEDITOR_API virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override;
-	NIAGARAEDITOR_API virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	NIAGARAEDITOR_API virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	NIAGARAEDITOR_API virtual FReply DroppedOnPanel(const TSharedRef< class SWidget >& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// End of FGraphEditorDragDropAction
 
 	/** Set if operation is modified by alt */
@@ -321,7 +321,7 @@ protected:
 		FNiagaraParameterNodeConstructionParams() = delete;
 
 		FNiagaraParameterNodeConstructionParams(
-			const FVector2D& InGraphPosition,
+			const UE::Slate::FDeprecateVector2DParameter& InGraphPosition,
 			UEdGraph* InGraph,
 			const FNiagaraVariable& InParameter,
 			const UNiagaraScriptVariable* InScriptVar)
@@ -331,7 +331,7 @@ protected:
 			, ScriptVar(InScriptVar)
 		{};
 
-		const FVector2D GraphPosition;
+		const FDeprecateSlateVector2D GraphPosition;
 		UEdGraph* Graph;
 		const FNiagaraVariable Parameter;
 		const UNiagaraScriptVariable* ScriptVar;

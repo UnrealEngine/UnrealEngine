@@ -624,7 +624,7 @@ FReply FMovieGraphDragAction_Variable::DroppedOnCategory(FText Category)
 }
 
 FReply FMovieGraphDragAction_Variable::DroppedOnPanel(
-	const TSharedRef<SWidget>& InPanel, FVector2D InScreenPosition, FVector2D InGraphPosition, UEdGraph& InGraph)
+	const TSharedRef<SWidget>& InPanel, const FVector2f& InScreenPosition, const FVector2f& InGraphPosition, UEdGraph& InGraph)
 {
 	const UMovieGraphVariable* VariableMember = WeakVariable.Get();
 	if (!VariableMember)
@@ -639,7 +639,7 @@ FReply FMovieGraphDragAction_Variable::DroppedOnPanel(
 	
 	constexpr UEdGraphPin* FromPin = nullptr;
 	constexpr bool bSelectNewNode = true;
-	NewAction->PerformAction(&InGraph, FromPin, InGraphPosition, bSelectNewNode);
+	NewAction->PerformAction(&InGraph, FromPin, FDeprecateSlateVector2D(InGraphPosition), bSelectNewNode);
 
 	return FReply::Handled();
 }
