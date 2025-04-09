@@ -802,11 +802,11 @@ FString UsdUtils::GetPrimPathForObject(
 
 		if (USceneComponent* ParentComp = Component->GetAttachParent())
 		{
-			FoundParentPath = GetPrimPathForObject(ParentComp, TEXT(""), bUseActorFolders);
+			FoundParentPath = GetPrimPathForObject(ParentComp, TEXT(""), bUseActorFolders, RootPrimName);
 		}
 		else
 		{
-			FoundParentPath = TEXT("/") + RootPrimName;
+			FoundParentPath = TEXT("/") + UsdUtils::SanitizeUsdIdentifier(*RootPrimName);
 		}
 
 		Path = FoundParentPath / Path;

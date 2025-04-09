@@ -1634,7 +1634,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 		// the same DisplayRate as the original exported sequence
 		UsdStage.SetFramesPerSecond(MovieScene->GetDisplayRate().AsDecimal());
 
-		const FString RootPrimPath = TEXT("/") + Context.ExportOptions->LevelExportOptions.RootPrimName;
+		const FString RootPrimPath = TEXT("/") + UsdUtils::SanitizeUsdIdentifier(*Context.ExportOptions->LevelExportOptions.RootPrimName);
 		UE::FUsdPrim RootPrim = UsdStage.OverridePrim(UE::FSdfPath(*RootPrimPath));
 		if (!RootPrim)
 		{
