@@ -705,16 +705,14 @@ class DeviceUnreal(Device):
             attr_name='retrieve_logs',
             nice_name='Retrieve Logs',
             value=True,
-            tool_tip=(
-                'When checked, retrieves the logs and traces after Unreal Engine terminates. \n'),
+            tool_tip='When checked, retrieves the logs and traces after Unreal Engine terminates.',
             category="UE Settings",
         ),
         'livelink_preset': LiveLinkPresetSetting(
             attr_name='livelink_preset',
             nice_name='LiveLink Preset',
             value='',
-            tool_tip=(
-                'Adds the selected LiveLink preset to the command line \n'),
+            tool_tip='Adds the selected LiveLink preset to the command line',
             category="Tools Settings",
         ),
         'mediaprofile': MediaProfileSetting(
@@ -2588,6 +2586,19 @@ class DeviceUnreal(Device):
                 f"{self.name}: on_program_ended with unknown id {puuid}")
             return
 
+        self.do_program_ended_update(
+            program_name=program_name,
+            returncode=returncode,
+            get_stdout_str=get_stdout_str,
+        )
+
+    def do_program_ended_update(
+        self,
+        *,
+        program_name: str,
+        returncode: int,
+        get_stdout_str: Callable[[], str]
+    ):
         # Update the widget classes (e.g. open button icon) once the
         # program_start_queue has been updated, since the status of the
         # queue may affect the widget classes.
@@ -3479,6 +3490,10 @@ class DeviceWidgetUnreal(DeviceWidget):
             lambda _, enabled: self.sync_button.setVisible(enabled))
 
     @property
+    def app_name(self):
+        return 'Unreal'
+
+    @property
     def exclude_from_build(self):
         return self._exclude_from_build
 
@@ -3548,7 +3563,7 @@ class DeviceWidgetUnreal(DeviceWidget):
 
         self.open_button = self.add_control_button(
             icon_size=CONTROL_BUTTON_ICON_SIZE,
-            tool_tip='Start Unreal',
+            tool_tip=f'Start {self.app_name}',
             hover_focus=False,
             name='open')
 
@@ -3692,11 +3707,11 @@ class DeviceWidgetUnreal(DeviceWidget):
 
         if self.open_button.isChecked():
             if self.open_button.isEnabled():
-                self.open_button.setToolTip('Stop Unreal')
+                self.open_button.setToolTip(f'Stop {self.app_name}')
             else:
-                self.open_button.setToolTip('Stopping Unreal...')
+                self.open_button.setToolTip(f'Stopping {self.app_name}...')
         else:
-            self.open_button.setToolTip('Start Unreal')
+            self.open_button.setToolTip(f'Start {self.app_name}')
 
     def update_project_changelist(self, required_cl: str, current_device_cl: str):
         self.project_changelist_label.setText(f'P: {current_device_cl}')

@@ -85752,6 +85752,7 @@
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/livelinkface/icons/disabled.png" Hash="7c65c2b6953272d4a6302f30141bb2c3b4318f67" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/livelinkface/icons/enabled.png" Hash="aefa9670eb009aa3afe10b317eeb77168a6aac11" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/livelinkface/icons/hover.png" Hash="782c93a1da2e1f7b3de4940d1f8fb8d3ab15c9e6" />
+    <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/livelinkhub/icons/enabled.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/multiplayerserver/icons/disabled.png" Hash="667f2a527f2a84d72d60af8af9b8029f619d3b1e" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/multiplayerserver/icons/enabled.png" Hash="1e48a56a2dee9d910ccef725bdfd42689f213702" />
     <File Name="Engine/Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/multiplayerserver/icons/hover.png" Hash="b42de426362c97241ab81d635f137896ce3ba2ec" />

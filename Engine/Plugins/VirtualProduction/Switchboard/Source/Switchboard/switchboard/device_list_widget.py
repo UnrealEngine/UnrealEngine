@@ -138,6 +138,9 @@ class DeviceListWidget(QtWidgets.QListWidget):
         header_widget = self.itemWidget(header_item)
         assert isinstance(header_widget, DeviceWidgetHeader)
 
+        if header_widget.autojoin_mu is None:
+            return
+
         any_set = False
         for device in self.devices():
             is_autojoin_set = device.autojoin_mu_server and device.autojoin_mu_server.get_value()
