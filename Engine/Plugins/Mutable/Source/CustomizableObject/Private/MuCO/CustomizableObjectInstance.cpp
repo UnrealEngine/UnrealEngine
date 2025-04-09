@@ -1357,6 +1357,23 @@ USkeleton* UCustomizableInstancePrivate::MergeSkeletons(UCustomizableObject& Cus
 
 namespace
 {
+	FORCEINLINE TObjectPtr<UPhysicsConstraintTemplate> ClonePhysicsConstraintTemplate(
+			const TObjectPtr<UPhysicsConstraintTemplate>& From, 
+			const TObjectPtr<UObject>& Outer,
+			FName Name = NAME_None)
+	{
+		// We don't use DuplicateObject here beacuse it is too slow.
+		TObjectPtr<UPhysicsConstraintTemplate> Result = NewObject<UPhysicsConstraintTemplate>(Outer, Name);
+		
+		Result->DefaultInstance = From->DefaultInstance;
+		Result->ProfileHandles = From->ProfileHandles;
+#if WITH_EDITOR
+		Result->SetDefaultProfile(From->DefaultInstance);
+#endif
+
+		return Result;
+	}
+
 	FKAggregateGeom MakeAggGeomFromMutablePhysics(int32 BodyIndex, const mu::FPhysicsBody* MutablePhysicsBody)
 	{
 		FKAggregateGeom BodyAggGeom;
@@ -1581,7 +1598,21 @@ namespace
 		if (!bTemplateBodyNotUsedFound)
 		{
 			Result->CollisionDisableTable = TemplateAsset->CollisionDisableTable;
-			Result->ConstraintSetup = TemplateAsset->ConstraintSetup;
+
+			const int32 NumConstraints = TemplateAsset->ConstraintSetup.Num();
+			Result->ConstraintSetup.SetNum(NumConstraints);	
+	
+			for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ++ConstraintIndex)
+			{
+				const TObjectPtr<UPhysicsConstraintTemplate>& TemplateConstraint = TemplateAsset->ConstraintSetup[ConstraintIndex];
+
+				if (!TemplateConstraint)
+				{
+					continue;
+				}
+
+				Result->ConstraintSetup[ConstraintIndex] = ClonePhysicsConstraintTemplate(TemplateConstraint, Result);
+			}
 		}
 		else
 		{
@@ -1599,28 +1630,30 @@ namespace
 			}
 
 			// Only add constraints that are part of the bones used for the mutable physics volumes description.
-			for (const TObjectPtr<UPhysicsConstraintTemplate>& Constrain : TemplateAsset->ConstraintSetup)
+			Result->ConstraintSetup.Reserve(TemplateAsset->ConstraintSetup.Num());
+			for (const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : TemplateAsset->ConstraintSetup)
 			{
-				const FName BoneA = Constrain->DefaultInstance.ConstraintBone1;
-				const FName BoneB = Constrain->DefaultInstance.ConstraintBone2;
+				if (!Constraint)
+				{
+					continue;
+				}
+
+				const FName BoneA = Constraint->DefaultInstance.ConstraintBone1;
+				const FName BoneB = Constraint->DefaultInstance.ConstraintBone2;
 
 				if (BonesInUse.Find(BoneA) && BonesInUse.Find(BoneB))
 				{
-					Result->ConstraintSetup.Add(Constrain);
+					Result->ConstraintSetup.AddDefaulted_GetRef() = ClonePhysicsConstraintTemplate(Constraint, Result);
 				}	
 			}
 		}
-		
-		Result->ConstraintSetup = TemplateAsset->ConstraintSetup;
-		
+
 		Result->UpdateBodySetupIndexMap();
 		Result->UpdateBoundsBodiesArray();
 
-
-
-	#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
 		Result->ConstraintProfiles = TemplateAsset->ConstraintProfiles;
-	#endif
+#endif
 
 		return Result;
 	}
@@ -1813,7 +1846,6 @@ UPhysicsAsset* UCustomizableInstancePrivate::GetOrBuildMainPhysicsAsset(
 		}
 	
 		// Remap collision indices removing invalid ones.
-
 		CollisionDisableTable.Reserve(CollisionDisableTable.Num() + ValidAssets[CollisionSetIndex]->CollisionDisableTable.Num());
 		for (const TPair<FRigidBodyIndexPair, bool>& DisabledCollision : ValidAssets[CollisionSetIndex]->CollisionDisableTable)
 		{
@@ -1832,14 +1864,20 @@ UPhysicsAsset* UCustomizableInstancePrivate::GetOrBuildMainPhysicsAsset(
 		}
 
 		// Only add constraints that are part of the bones used for the mutable physics volumes description.
-		for (const TObjectPtr<UPhysicsConstraintTemplate>& Constrain : ValidAssets[CollisionSetIndex]->ConstraintSetup)
+		Result->ConstraintSetup.Reserve(Result->ConstraintSetup.Num() + ValidAssets[CollisionSetIndex]->ConstraintSetup.Num());
+		for (const TObjectPtr<UPhysicsConstraintTemplate>& Constraint : ValidAssets[CollisionSetIndex]->ConstraintSetup)
 		{
-			FName BoneA = Constrain->DefaultInstance.ConstraintBone1;
-			FName BoneB = Constrain->DefaultInstance.ConstraintBone2;
+			if (!Constraint)
+			{
+				continue;
+			}
+
+			FName BoneA = Constraint->DefaultInstance.ConstraintBone1;
+			FName BoneB = Constraint->DefaultInstance.ConstraintBone2;
 
 			if (BonesInUse.Find(BoneA) && BonesInUse.Find(BoneB))
 			{
-				Result->ConstraintSetup.Add(Constrain);
+				Result->ConstraintSetup.AddDefaulted_GetRef() = ClonePhysicsConstraintTemplate(Constraint, Result); 
 			}
 		}
 
@@ -7356,8 +7394,15 @@ void UCustomizableInstancePrivate::RegenerateImportedModels()
 
 				if (RenderSection.ClothMappingDataLODs.Num())
 				{
-					ImportedSection.ClothMappingDataLODs.SetNum(1);
-					ImportedSection.ClothMappingDataLODs[0] = RenderSection.ClothMappingDataLODs[0];
+					TArray<FMeshToMeshVertData>& ImportedClothMappingData = ImportedSection.ClothMappingDataLODs.AddDefaulted_GetRef();
+					
+					const int32 NumClothVerts = LODRenderData.ClothVertexBuffer.GetNumVertices();
+					ImportedClothMappingData.SetNumUninitialized(NumClothVerts);
+				
+					for (int32 ClothVertDataIndex = 0; ClothVertDataIndex < NumClothVerts; ++ClothVertDataIndex)
+					{
+						ImportedClothMappingData[ClothVertDataIndex] = LODRenderData.ClothVertexBuffer.MappingData(ClothVertDataIndex);
+					}
 				}
 
 				// Vertices

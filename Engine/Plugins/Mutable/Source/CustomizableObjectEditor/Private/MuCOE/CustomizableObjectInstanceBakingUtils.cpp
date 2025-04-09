@@ -34,6 +34,7 @@ const FString MaterialInstanceAssetPrefix = TEXT("MI_");
 const FString MaterialDynamicInstanceAssetPrefix = TEXT("MID_");
 const FString MaterialConstantInstanceAssetPrefix = TEXT("MIC_");
 const FString SkeletonAssetPrefix = TEXT("SKEL_");
+const FString PhysicsAssetPrefix = TEXT("PHYS_");
 
 
 /**
@@ -810,7 +811,7 @@ bool BakeCustomizableObjectInstance(
 		{
 			const bool bTransient = Skeleton->GetPackage() == GetTransientPackage();
 
-			// Don't duplicate if not transient or export all assets.
+			// Duplicate only if transient or export all assets.
 			if (bTransient || bExportAllResources)
 			{
 				FString SkeletonName = Mesh->GetName();
@@ -834,6 +835,40 @@ bool BakeCustomizableObjectInstance(
 				ReplacementMap.Add(Skeleton, DuplicatedSkeleton);
 			}
 		}
+
+		// Skeletal Mesh's Physics Asset
+		bool bNewPhysicsAssetCreated = false;
+		if (UPhysicsAsset* PhysicsAsset = Mesh->GetPhysicsAsset())
+		{
+			const bool bTransient = PhysicsAsset->GetPackage() == GetTransientPackage();
+
+			// Duplicate only if transient or export all assets.
+			if (bTransient || bExportAllResources)
+			{
+				FString PhysicsAssetName = Mesh->GetName();
+				RemovePrefix(PhysicsAssetName, {SkeletalMeshAssetPrefix});
+				ComposeResourceName(PhysicsAssetPrefix, ObjectBaseName, PhysicsAssetName);
+				MakeResourceNameUnique(PhysicsAssetName, CachedResourceNames);
+				
+				EPackageSaveResolutionType SaveType = EPackageSaveResolutionType::None;
+				if (!CreateAssetAtPath(AssetPath, PhysicsAssetName, bUsedGrantedOverridingRights, bIsUnattendedExecution, SaveType))
+				{
+					return false;
+				}
+
+				FString PhysicsAssetPkgName = AssetPath + FString("/") + PhysicsAssetName;
+				UObject* DuplicatedPhysicsAsset = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(PhysicsAsset, PhysicsAssetName, 
+					PhysicsAssetPkgName, false, ReplacementMap, bUsedGrantedOverridingRights, false);
+
+				CachedObjects.Add(DuplicatedPhysicsAsset);
+				TPair<EPackageSaveResolutionType, UPackage*> PackageToSave {SaveType, DuplicatedPhysicsAsset->GetPackage()};
+				OutSavedPackages.Add(PackageToSave);
+				ReplacementMap.Add(PhysicsAsset, DuplicatedPhysicsAsset);
+
+				bNewPhysicsAssetCreated = true;
+			}
+		}
+
 
 		// Skeletal Mesh
 		EPackageSaveResolutionType SaveType = EPackageSaveResolutionType::None;
@@ -900,16 +935,6 @@ bool BakeCustomizableObjectInstance(
 				}
 			}
 
-			// Duplicate PhysicsAsset
-			{
-				if (const UPhysicsAsset* PhysicsAsset = Mesh->GetPhysicsAsset())
-				{
-					// Duplicate to change from the Transient Package to the baked mesh one
-					UPhysicsAsset* NewPhysicsAsset = Cast<UPhysicsAsset>(StaticDuplicateObject(PhysicsAsset, SkeletalMesh));
-					SkeletalMesh->SetPhysicsAsset(NewPhysicsAsset);
-				}
-			}
-
 			// Copy LODSettings from the Reference Skeletal Mesh
 			{
 				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
@@ -917,6 +942,12 @@ bool BakeCustomizableObjectInstance(
 					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMeshLODSettings;
 					SkeletalMesh->SetLODSettings(LODSettings);
 				}
+			}
+
+			// Set the physics asset preview mesh if the SkeletalMesh physics assets has been generated as part of the bake.
+			if (SkeletalMesh->GetPhysicsAsset() && bNewPhysicsAssetCreated)
+			{
+				SkeletalMesh->GetPhysicsAsset()->SetPreviewMesh(SkeletalMesh);
 			}
 
 			// Generate render data
