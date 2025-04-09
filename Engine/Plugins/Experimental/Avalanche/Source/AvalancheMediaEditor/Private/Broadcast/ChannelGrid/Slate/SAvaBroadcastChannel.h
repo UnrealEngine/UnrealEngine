@@ -117,8 +117,8 @@ protected:
 
 	void OnChannelQualitySettingsChanged(const FPropertyChangedEvent& InEvent);
 
-	TSharedRef<SWidget> GetQualitySettingsDetails() const;
-	
+	TSharedRef<SWidget> GetQualitySettingsDetails();
+
 	FName ChannelName = NAME_None;
 
 	TSharedPtr<SMenuAnchor> ChannelStatusOptions;
