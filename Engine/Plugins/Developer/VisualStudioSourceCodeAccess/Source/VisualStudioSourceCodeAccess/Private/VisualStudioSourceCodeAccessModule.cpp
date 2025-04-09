@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualStudioSourceCodeAccessModule.h"
+#include "VisualStudioSourceCodeAccessSettings.h"
 #include "Features/IModularFeatures.h"
 #include "Modules/ModuleManager.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "ISettingsModule.h"
 
 IMPLEMENT_MODULE( FVisualStudioSourceCodeAccessModule, VisualStudioSourceCodeAccess );
 
@@ -28,6 +30,18 @@ void FVisualStudioSourceCodeAccessModule::StartupModule()
 
 	// Bind our source control provider to the editor
 	IModularFeatures::Get().RegisterModularFeature(TEXT("SourceCodeAccessor"), &VisualStudioSourceCodeAccessor.Get() );
+
+	// Register to display our settings
+	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+
+	if (SettingsModule != nullptr)
+	{
+		SettingsModule->RegisterSettings("Editor", "Plugins", "Visual Studio",
+			LOCTEXT("TargetSettingsName", "Visual Studio"),
+			LOCTEXT("TargetSettingsDescription", "Control how Visual Studio accesses source code, when set as the source code accessor."),
+			GetMutableDefault<UVisualStudioSourceCodeAccessSettings>()
+		);
+	}
 }
 
 void FVisualStudioSourceCodeAccessModule::ShutdownModule()

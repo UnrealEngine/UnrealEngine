@@ -99,7 +99,7 @@ private:
 	/** 
 	 * Add a new version of Visual Studio to the supported locations array
 	 * 
-	 * @param	MajorVersion	The major version number of Visual Studio (eg, 11 for VS2012, 12 for VS2013)
+	 * @param	MajorVersion	The major version number of Visual Studio (eg, 17 for VS2022)
 	 * @param	bAllowExpress	true to also add the express version of Visual Studio to the list of locations
 	 */
 	void AddVisualStudioVersion(const int MajorVersion, const bool bAllowExpress = true);
@@ -107,9 +107,20 @@ private:
 	/**
 	 * Add a new version of Visual Studio to the supported locations array using the Visual Studio Setup API
 	 *
-	 * @param	MajorVersion	The major version number of Visual Studio (eg, 16 for VS2019)
+	 * @param	MinimumVersionNumber	The minimum major version number of Visual Studio (eg, 17 for VS2022) to return
 	 */
-	void AddVisualStudioVersionUsingVisualStudioSetupAPI(const int MajorVersion);
+	void AddVisualStudioVersionUsingVisualStudioSetupAPI(const int MinimumVersionNumber);
+
+	/**
+	 * Get the sort weight of a Visual Studio install when ordering by priority. 
+	 * 
+	 * @param	InLocation		The Visual Studio install
+	 * @param	ExactVersion	The specific major version number of Visual Studio to prioritize
+	 * @param	bPreferPreview	true if preview releases should be prioritized
+	 *
+	 * @return	The sort weight of an install location
+	 */
+	int32 VisualStudioVersionSortWeight(const VisualStudioLocation& InLocation, const int32 ExactVersion, const bool bPreferPreview) const;
 
 	/** 
 	 * Get the prioritized list of VS install locations based upon the version of the given solution
@@ -147,6 +158,9 @@ private:
 
 private:
 
+	/** The minimum major version of Visual Studio we support (eg, 17 for Visual Studio 2022) */
+	static constexpr int32 MinimumVisualStudioVersion = 17;
+
 	/** The versions of VS we support, in preference order */
 	TArray<VisualStudioLocation> Locations;
 
@@ -157,7 +171,7 @@ private:
 	mutable FString CachedSolutionPathOverride;
 
 	/** If !0 it represents the time at which the a VS instance was opened */
-	double	VSLaunchTime;
+	double VSLaunchTime;
 
 	/** Critical section for updating DeferredRequests */
 	FCriticalSection DeferredRequestsCriticalSection;
