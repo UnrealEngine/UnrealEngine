@@ -81,14 +81,21 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
-	FString Path = GetSettings()->StoragePath.Path;
-	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
+
+	if (GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, StoragePath) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoFileNameFormat) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioFileNameFormat) == PropertyName)
 	{
-		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
-	}
-	else
-	{
-		SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+		FString Path = GetSettings()->StoragePath.Path;
+		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
+		{
+			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
+		}
+		else
+		{
+			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Disconnected);
+		}
 	}
 
 }
