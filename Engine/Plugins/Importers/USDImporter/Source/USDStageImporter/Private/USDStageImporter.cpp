@@ -144,6 +144,10 @@ namespace UE::USDStageImporter::Private
 			ImportContext.Stage = UE::FUsdStage();
 			USD_LOG_USERERROR(FText::Format(LOCTEXT("CouldNotImportUSDFile", "Could not import USD file {0}"), FText::FromString(FilePath)));
 		}
+		else
+		{
+			ImportContext.Stage = Stage;
+		}
 	}
 
 	FString FindValidPackagePath(const FString& InPackagePath)
