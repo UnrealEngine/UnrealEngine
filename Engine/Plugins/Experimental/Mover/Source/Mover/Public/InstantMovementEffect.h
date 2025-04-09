@@ -6,6 +6,7 @@
 #include "InstantMovementEffect.generated.h"
 
 class UMoverComponent;
+class UMoverSimulation;
 struct FMoverTimeStep;
 struct FMoverTickStartData;
 struct FMoverSyncState;
@@ -29,6 +30,7 @@ struct FApplyMovementEffectParams
  */
 struct FApplyMovementEffectParams_Async
 {
+	UMoverSimulation* Simulation;
 	const FMoverTickStartData* StartState;
 	const FMoverTimeStep* TimeStep;
 };
