@@ -1021,7 +1021,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			{
 				const FText Message = FText::Format(
 					LOCTEXT("BakeFaceMatsFailure_MaterialSlotNotFoundForBakedMaterial", "Failed to find material slot {0} on face mesh. This is referenced from the Baked Materials array."),
-					FText::FromName(NewMaterialInstance.Key));
+					FText::FromName(AdditionalMaterialSlotName));
 
 				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
 

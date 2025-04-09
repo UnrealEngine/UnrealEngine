@@ -38,3 +38,8 @@ void UMetaHumanDefaultPipelineDCC::PostInitProperties()
 	}
 #endif
 }
+
+TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanDefaultPipelineDCC::GetSpecification() const
+{
+	return NewObject<UMetaHumanCharacterPipelineSpecification>();
+}

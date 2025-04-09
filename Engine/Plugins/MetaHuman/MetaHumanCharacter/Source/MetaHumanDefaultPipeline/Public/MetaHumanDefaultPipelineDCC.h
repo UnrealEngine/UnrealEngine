@@ -31,4 +31,11 @@ public:
 	TObjectPtr<UMetaHumanCollectionEditorPipeline> EditorPipeline;
 #endif
 
+	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const;
+	virtual void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
+		const FOnAssemblyComplete& OnComplete) const override
+	{ }
 };
