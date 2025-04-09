@@ -40,7 +40,7 @@ int32 UMaterialExpressionMaterialXMinus::Compile(FMaterialCompiler* Compiler, in
 	int32 IndexAlpha = Alpha.GetTracedInput().Expression ? Alpha.Compile(Compiler) : Compiler->Constant(ConstAlpha);
 
 	int32 IndexB = B.Compile(Compiler);
-	int32 Sub = Compiler->Sub(A.Compile(Compiler), IndexB);
+	int32 Sub = Compiler->Sub(IndexB, A.Compile(Compiler));
 	return Compiler->Lerp(IndexB, Sub, IndexAlpha);
 }
 

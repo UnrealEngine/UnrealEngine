@@ -40,7 +40,7 @@ int32 UMaterialExpressionMaterialXDifference::Compile(FMaterialCompiler* Compile
 	int32 IndexAlpha = Alpha.GetTracedInput().Expression ? Alpha.Compile(Compiler) : Compiler->Constant(ConstAlpha);
 
 	int32 IndexB = B.Compile(Compiler);
-	int32 Diff = Compiler->Abs(Compiler->Sub(A.Compile(Compiler), IndexB));
+	int32 Diff = Compiler->Abs(Compiler->Sub(IndexB, A.Compile(Compiler)));
 	return Compiler->Lerp(IndexB, Diff, IndexAlpha);
 }
 

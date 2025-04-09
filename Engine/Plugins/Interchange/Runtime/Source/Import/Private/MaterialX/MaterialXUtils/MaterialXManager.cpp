@@ -6,6 +6,7 @@
 #include "UObject/SoftObjectPath.h"
 
 #if WITH_EDITOR
+#include "MaterialXFormat/Util.h"
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
 #include "MaterialX/MaterialXUtils/MaterialXOpenPBRSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceShader.h"
@@ -20,7 +21,9 @@
 
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeImportLog.h"
+#include "InterchangeHelper.h"
 
+#define LOCTEXT_NAMESPACE "InterchangeMaterialXManager"
 
 namespace mx = MaterialX;
 
@@ -132,7 +135,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Magnitude,    UE::Expressions::Names::Length},
 		{mx::Category::Max,          UE::Expressions::Names::Max},
 		{mx::Category::Min,          UE::Expressions::Names::Min},
-		{mx::Category::Modulo,       UE::Expressions::Names::Fmod},
+		{mx::Category::Modulo,       UE::Expressions::Names::MaterialXMod},
 		{mx::Category::Multiply,     UE::Expressions::Names::Multiply},
 		{mx::Category::Normalize,    UE::Expressions::Names::Normalize},
 		{mx::Category::Power,        UE::Expressions::Names::Power},
@@ -235,8 +238,13 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxSrgbDisplayP3ToRec709}},
 		{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxSrgbToRec709}},
 		// Procedural
+		{mx::Category::Checkerboard,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxCheckerboard}},
+		{mx::Category::Circle,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxCircle}},
+		{mx::Category::Line,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxLine}},
 		{mx::Category::RandomFloat,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomFloat}},
 		{mx::Category::RandomColor,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxRandomColor}},
+		{mx::Category::TiledCircles,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxTiledCircles}},
+		{mx::Category::UnifiedNoise3D,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxUnifiedNoise3D}},
 		// Adjustment
 		{mx::Category::ColorCorrect,	        FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxColorCorrect}},
 		{mx::Category::HsvAdjust,	            FMaterialXMaterialFunction{TInPlaceType<FString>{}, UE::MaterialFunctions::Path::MxHsvAdjust}},
@@ -246,6 +254,8 @@ FMaterialXManager::FMaterialXManager()
 	, CategoriesToSkip {
 		mx::Category::ACEScgToLinRec709,
 		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::Checkerboard,
+		mx::Category::Circle,
 		mx::Category::ColorCorrect,
 		mx::Category::Contrast,
 		mx::Category::Distance,
@@ -253,6 +263,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Fractal3D,
 		mx::Category::GoochShade,
 		mx::Category::HsvAdjust,
+		mx::Category::Line,
 		mx::Category::LinAdobeRgbToLinRec709,
 		mx::Category::LinDisplayP3ToLinRec709,
 		mx::Category::Noise2D,
@@ -272,15 +283,24 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::SrgbDisplayP3ToLinRec709,
 		mx::Category::SrgbTextureToLinRec709,
 		mx::Category::StandardSurface,
+		mx::Category::TiledCircles,
+		mx::Category::UnifiedNoise3D,
 		mx::Category::UsdPreviewSurface
 	}
 	, NodeDefsCategories{
+		mx::Category::Add,
+		mx::Category::Combine2,
+		mx::Category::Combine3,
+		mx::Category::Combine4,
+		mx::Category::Constant,
+		mx::Category::Divide,
 		mx::Category::IfEqual,
 		mx::Category::IfGreater,
 		mx::Category::IfGreaterEq,
 		mx::Category::Max,
 		mx::Category::Min,
-		mx::Category::Modulo,
+		mx::Category::Rotate3D,
+		mx::Category::Sub,
 	}
 	, NodeInputsToRemove{
 		{mx::Category::GeomColor, {"index"}},                          // There's only one set of VertexColor
@@ -314,6 +334,201 @@ FMaterialXManager& FMaterialXManager::GetInstance()
 {
 	static FMaterialXManager Instance;
 	return Instance;
+}
+
+
+
+namespace
+{
+	bool ValidateDocument(MaterialX::DocumentPtr Document, const UInterchangeTranslatorBase* Translator = nullptr)
+	{
+		namespace mx = MaterialX;
+
+		if (std::string MaterialXMessage; !Document->validate(&MaterialXMessage))
+		{
+			if(Translator)
+			{
+				UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+				Message->Text = FText::Format(LOCTEXT("MaterialXDocumentInvalid", "{0}"),
+											  FText::FromString(MaterialXMessage.c_str()));
+			}
+			else
+			{
+				UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(MaterialXMessage.c_str()));
+			}
+			return false;
+		}
+
+		for (mx::ElementPtr Elem : Document->traverseTree())
+		{
+			//make sure to read only the current file otherwise we'll process the entire library
+			if (Elem->getActiveSourceUri() != Document->getActiveSourceUri())
+			{
+				continue;
+			}
+
+			mx::NodePtr Node = Elem->asA<mx::Node>();
+
+			if (Node)
+			{
+				// Validate that all nodes in the file are strictly respecting their node definition
+				if (!Node->getNodeDef())
+				{
+					if(Translator)
+					{
+						UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+						Message->Text = FText::Format(LOCTEXT("NodeDefNotFound", "<{0}> has no matching NodeDef, aborting import..."),
+													  FText::FromString(Node->getName().c_str()));
+					}
+					else
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching NodeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+					}
+					return false;
+				}
+
+				//verify first if it's not a multioutput node (weird that there's no typedef for it)
+				if (!Node->getTypeDef() && Node->getType() != "multioutput")
+				{
+					if(Translator)
+					{
+						UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+						Message->Text = FText::Format(LOCTEXT("TypeDefNotFound", "<{0}> has no matching TypeDef, aborting import..."),
+													  FText::FromString(Node->getName().c_str()));
+					}
+					else
+					{
+						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching TypeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+					}
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+}
+
+bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator)
+{
+	bool bIsDocumentValid = false;
+
+	if (!FPaths::FileExists(Filename))
+	{
+		return false;
+	}
+
+	try
+	{
+		mx::FileSearchPath MaterialXFolder{ TCHAR_TO_UTF8(*FPaths::Combine(
+			FPaths::EngineDir(),
+			TEXT("Binaries"),
+			TEXT("ThirdParty"),
+			TEXT("MaterialX"))) };
+
+		mx::DocumentPtr MaterialXLibrary = mx::createDocument();
+
+		mx::StringSet LoadedLibs = mx::loadLibraries({ mx::Library::Libraries }, MaterialXFolder, MaterialXLibrary);
+		if (LoadedLibs.empty())
+		{
+			if (Translator)
+			{
+				UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+				Message->Text = FText::Format(LOCTEXT("MaterialXLibrariesNotFound", "Couldn't load MaterialX libraries from {0}"),
+											  FText::FromString(MaterialXFolder.asString().c_str()));
+			}
+			else
+			{
+				UE_LOG(LogInterchangeImport, Error, TEXT("Couldn't load MaterialX libraries from %s"), UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
+			}
+			return false;
+		}
+
+		mx::DocumentPtr Document = mx::createDocument();
+		mx::readFromXmlFile(Document, TCHAR_TO_UTF8(*Filename));
+		Document->importLibrary(MaterialXLibrary);
+
+		bIsDocumentValid = Translate(Document, BaseNodeContainer, Translator);
+	}
+	catch (std::exception& Exception)
+	{
+		bIsDocumentValid = false;
+		if (Translator)
+		{
+			UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+			Message->Text = FText::Format(LOCTEXT("MaterialXException", "{0}"),
+										  FText::FromString(Exception.what()));
+		}
+		else
+		{
+			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+		}
+	}
+
+	return bIsDocumentValid;
+}
+
+bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator)
+{
+	bool bIsDocumentValid;
+	UE::Interchange::FScopedLambda ScopedLambda([this](){TextureNodeUids.Empty();});
+
+	try
+	{
+		// Read the document to be sure that the file is valid (meaning all nodes have their nodedef and typedef well-defined)
+		bIsDocumentValid = ValidateDocument(Document, Translator);
+		if (!bIsDocumentValid)
+		{
+			return false;
+		}
+
+		//Update the document by initializing and reorganizing the different nodes and subgraphs
+		FMaterialXBase::UpdateDocumentRecursively(Document);
+
+		// coming to this point we know for sure that the document is valid
+		for (mx::ElementPtr Elem : Document->traverseTree())
+		{
+			//make sure to read only the current file otherwise we'll process the entire library
+			if (Elem->getActiveSourceUri() != Document->getActiveSourceUri())
+			{
+				continue;
+			}
+
+			mx::NodePtr Node = Elem->asA<mx::Node>();
+
+			if (Node)
+			{
+				bool bIsMaterialShader = Node->getType() == mx::Type::Material;
+				bool bIsLightShader = Node->getType() == mx::Type::LightShader;
+
+				//The entry point is only surfacematerial or lightshader
+				if (bIsMaterialShader || bIsLightShader)
+				{
+					TSharedPtr<FMaterialXBase> ShaderTranslator = FMaterialXManager::GetInstance().GetShaderTranslator(Node->getCategory().c_str(), BaseNodeContainer);
+					if (ShaderTranslator)
+					{
+						ShaderTranslator->Translate(Node);
+					}
+				}
+			}
+		}
+	}
+	catch (std::exception& Exception)
+	{
+		bIsDocumentValid = false;
+		if (Translator)
+		{
+			UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
+			Message->Text = FText::Format(LOCTEXT("MaterialXException", "{0}"),
+										  FText::FromString(Exception.what()));
+		}
+		else
+		{
+			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+		}
+	}
+
+	return bIsDocumentValid;
 }
 
 const FString* FMaterialXManager::FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup) const
@@ -405,6 +620,25 @@ void FMaterialXManager::RemoveInputs(MaterialX::NodePtr Node) const
 	}
 }
 
+FString FMaterialXManager::FindOrAddTextureNodeUid(const FString& TexturePath)
+{
+	FString TextureNodeUid;
+	if (const FString* TextureUidPtr = TextureNodeUids.Find(TexturePath))
+	{
+		TextureNodeUid =*TextureUidPtr;
+	}
+	else
+	{
+		FSHA1 SHA1;
+		SHA1.UpdateWithString(*TexturePath, TexturePath.Len());
+		FSHAHash Hash = SHA1.Finalize();
+		TextureNodeUid = Hash.ToString();
+		TextureNodeUid = TEXT("\\Texture\\") + TextureNodeUid + TEXT("\\") + FPaths::GetCleanFilename(TexturePath);
+		TextureNodeUids.Emplace(TexturePath, TextureNodeUid);
+	}
+	return TextureNodeUid;
+}
+
 void FMaterialXManager::AddInputsFromNodeDef(MaterialX::NodePtr Node) const
 {
 	if (NodeDefsCategories.find(Node->getCategory()) != NodeDefsCategories.cend())
@@ -468,6 +702,11 @@ namespace UE::Interchange::MaterialX
 																UE::MaterialFunctions::Path::MxColorCorrect,
 																UE::MaterialFunctions::Path::MxHsvAdjust,
 																UE::MaterialFunctions::Path::MxGoochShade,
+																UE::MaterialFunctions::Path::MxCircle,
+																UE::MaterialFunctions::Path::MxCheckerboard,
+																UE::MaterialFunctions::Path::MxTiledCircles,
+																UE::MaterialFunctions::Path::MxUnifiedNoise3D,
+																UE::MaterialFunctions::Path::MxLine,
 															  });
 
 		return bPackagesLoaded;
@@ -476,3 +715,5 @@ namespace UE::Interchange::MaterialX
 #endif
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 

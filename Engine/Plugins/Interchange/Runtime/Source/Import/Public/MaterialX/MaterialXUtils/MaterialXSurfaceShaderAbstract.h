@@ -132,7 +132,7 @@ protected:
 	 * @return true if the attribute was successfully added.
 	 */
 	bool AddVectorAttribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, const FVector4f& DefaultValue = FVector4f{ std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max() }, int32 OutputIndex = 0);
-
+	bool AddVector2Attribute(MaterialX::InputPtr Input, const FString& InputChannelName, UInterchangeShaderNode* ShaderNode, const FVector2f& DefaultValue = FVector2f{ std::numeric_limits<float>::max(), std::numeric_limits<float>::max()}, int32 OutputIndex = 0);
 	/**
 	 * Connect an output either from a node name or a node graph from a MaterialX input to the shader node.
 	 * 
@@ -399,11 +399,13 @@ protected:
 				}
 
 				const FString Filename = FPaths::GetCleanFilename(Filepath);
-				FString TextureNodeUID = TEXT("\\Texture\\") + Filename;
+				
+				FString TextureNodeUID = FMaterialXManager::GetInstance().FindOrAddTextureNodeUid(Filepath);				
+				
 				// We need to duplicate the texture for a geomprop, at the end the texture will be the baking texture
 				if (bGeomPropImage)
 				{
-					TextureNodeUID += TEXT("_") + SurfaceMaterialName + Node->getName().c_str();
+					TextureNodeUID = FPaths::GetPath(TextureNodeUID) + TEXT("\\") + SurfaceMaterialName + TEXT("_") + Node->getName().c_str();
 				}
 
 				//Only add the TextureNode once

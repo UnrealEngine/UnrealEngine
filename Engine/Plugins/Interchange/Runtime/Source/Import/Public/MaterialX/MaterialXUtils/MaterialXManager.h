@@ -15,6 +15,7 @@ class FMaterialXBase;
 class UInterchangeBaseNodeContainer;
 class UInterchangeShaderNode;
 class FMaterialXSurfaceShaderAbstract;
+class UInterchangeTranslatorBase;
 
 class INTERCHANGEIMPORT_API FMaterialXManager
 {
@@ -23,6 +24,19 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<FMaterialXBase>, FOnGetMaterialXInstance, UInterchangeBaseNodeContainer&);
 
 	static FMaterialXManager& GetInstance();
+
+	/** 
+	 * Translate a MaterialX file
+	 * @param Filename - Name of the MaterialX file to translate
+	 * @param BaseNodeContainer - Node Container
+	 * @param Translator - The Translator if this function is called from a Translaotr, used to log errors, otherwise the errors are logged in the default output
+	 * 
+	 * @return true if the file has been successfully translated
+	 */
+	bool Translate(const FString& Filename, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
+
+	/** Translate a MaterialX Document */
+	bool Translate(MaterialX::DocumentPtr Document, UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeTranslatorBase* Translator = nullptr);
 
 	/** Find a corresponding Material Expression Input given a (Category [NodeGroup], Input) pair*/
 	const FString* FindMatchingInput(const FString& CategoryKey, const FString& InputKey, const FString& NodeGroup = {}) const;
@@ -47,6 +61,9 @@ public:
 
 	/** Remove the inputs of a node with no match in UE Material Expressions*/
 	void RemoveInputs(MaterialX::NodePtr Node) const;
+
+	/** Find or Add a Texture Node UID, if not found it creates a hash of the path*/
+	FString FindOrAddTextureNodeUid(const FString& TexturePath);
 
 	/**
 	 * Add all the inputs from the nodedef in case the node doesn't have them all (we don't have a 1:1 match on the default values otherwise)
@@ -114,6 +131,14 @@ private:
 
 	/** Given a MaterialX node category, return the UE material function, used for BSDF nodes*/
 	TMap<FString, FMaterialXMaterialFunction> MatchingMaterialFunctions;
+
+	/**
+	 * Mapping between texture fullpath and their UID
+	 * used to allow same name textures with different path,
+	 * but avoid duplicating textures across different materials in the same file (for example the chess_set)
+	 * The map is reset after each translate
+	 */
+	TMap<FString, FString> TextureNodeUids;
 
 	/** Categories of nodes to skip during the phase of flattening the subgraphs. Basically if a node has a nodegraph it will be processed as is instead of its nodegraph*/
 	std::unordered_set<std::string> CategoriesToSkip;

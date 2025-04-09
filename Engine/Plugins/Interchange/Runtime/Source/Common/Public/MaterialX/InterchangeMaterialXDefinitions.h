@@ -158,7 +158,6 @@ namespace UE
 			static constexpr const TCHAR* Dotproduct = TEXT("Dotproduct");
 			static constexpr const TCHAR* Exponential = TEXT("Exponential");
 			static constexpr const TCHAR* Floor = TEXT("Floor");
-			static constexpr const TCHAR* Fmod = TEXT("Fmod");
 			static constexpr const TCHAR* HsvToRgb = TEXT("HsvToRgb");
 			static constexpr const TCHAR* If = TEXT("If");
 			static constexpr const TCHAR* Logarithm = TEXT("Logarithm");
@@ -177,6 +176,7 @@ namespace UE
 			static constexpr const TCHAR* MaterialXMask = TEXT("MaterialXMask");
 			static constexpr const TCHAR* MaterialXMatte = TEXT("MaterialXMatte");
 			static constexpr const TCHAR* MaterialXMinus = TEXT("MaterialXMinus");
+			static constexpr const TCHAR* MaterialXMod = TEXT("MaterialXMod");
 			static constexpr const TCHAR* MaterialXOut = TEXT("MaterialXOut");
 			static constexpr const TCHAR* MaterialXOver = TEXT("MaterialXOver");
 			static constexpr const TCHAR* MaterialXOverlay = TEXT("MaterialXOverlay");
@@ -292,9 +292,12 @@ namespace UE
 			constexpr const TCHAR* MxACEScgToRec709 = TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709");
 			constexpr const TCHAR* MxAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709");
 			constexpr const TCHAR* MxArtisticIOR = TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR");
+			constexpr const TCHAR* MxCircle = TEXT("/InterchangeAssets/Functions/MX_Circle.MX_Circle");
+			constexpr const TCHAR* MxCheckerboard = TEXT("/InterchangeAssets/Functions/MX_Checkerboard.MX_Checkerboard");
 			constexpr const TCHAR* MxColorCorrect = TEXT("/InterchangeAssets/Functions/MX_ColorCorrect.MX_ColorCorrect");
 			constexpr const TCHAR* MxGoochShade = TEXT("/InterchangeAssets/Functions/MX_GoochShade.MX_GoochShade");
 			constexpr const TCHAR* MxHsvAdjust = TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust");
+			constexpr const TCHAR* MxLine = TEXT("/InterchangeAssets/Functions/MX_Line.MX_Line");
 			constexpr const TCHAR* MxLinearAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709");
 			constexpr const TCHAR* MxLinearDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709");
 			constexpr const TCHAR* MxPlace2D = TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D");
@@ -304,6 +307,8 @@ namespace UE
 			constexpr const TCHAR* MxRoughnessDual = TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual");
 			constexpr const TCHAR* MxSrgbDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709");
 			constexpr const TCHAR* MxSrgbToRec709 = TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709");
+			constexpr const TCHAR* MxUnifiedNoise3D = TEXT("/InterchangeAssets/Functions/MX_UnifiedNoise3d.MX_UnifiedNoise3d");
+			constexpr const TCHAR* MxTiledCircles = TEXT("/InterchangeAssets/Functions/MX_TiledCircles.MX_TiledCircles");
 			constexpr const TCHAR* NormalFromHeightMap = TEXT("/Engine/Functions/Engine_MaterialFunctions03/Procedurals/NormalFromHeightmap.NormalFromHeightmap");
 			constexpr const TCHAR* Refract = TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract");
 		}
@@ -725,6 +730,9 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* Constant = "constant";
 		// Procedural2D nodes
 		static constexpr const char* CellNoise2D = "cellnoise2d";
+		static constexpr const char* Checkerboard = "checkerboard";
+		static constexpr const char* Circle = "circle";
+		static constexpr const char* Line = "line";
 		static constexpr const char* Noise2D = "noise2d";
 		static constexpr const char* Ramp4 = "ramp4";
 		static constexpr const char* RampLR = "ramplr";
@@ -732,12 +740,14 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* RandomFloat = "randomfloat";
 		static constexpr const char* SplitLR = "splitlr";
 		static constexpr const char* SplitTB = "splittb";
+		static constexpr const char* TiledCircles = "tiledcircles";
 		static constexpr const char* WorleyNoise2D = "worleynoise2d";
 		// Procedural3D nodes 
 		static constexpr const char* CellNoise3D = "cellnoise3d";
 		static constexpr const char* Fractal3D = "fractal3d";
 		static constexpr const char* Noise3D = "noise3d";
 		static constexpr const char* RandomColor = "randomcolor";
+		static constexpr const char* UnifiedNoise3D = "unifiednoise3d";
 		static constexpr const char* WorleyNoise3D = "worleynoise3d";
 		// Organization nodes 
 		static constexpr const char* Dot = "dot";
