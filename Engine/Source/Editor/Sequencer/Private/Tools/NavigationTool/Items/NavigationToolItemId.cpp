@@ -110,7 +110,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
 		ReferenceId = ObjectBindingExtension->GetObjectGuid().ToString();
 	}
 
-	this->FNavigationToolItemId::FNavigationToolItemId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
+	FNavigationToolItemId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
 	CalculateTypeHash();
 }
 
