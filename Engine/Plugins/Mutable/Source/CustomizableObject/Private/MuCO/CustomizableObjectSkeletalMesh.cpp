@@ -79,7 +79,7 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 			? FRenderAssetUpdate::TT_Async
 			: FRenderAssetUpdate::TT_Render;
 
-		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, bHighPrio, CreateResourcesThread, ModelStreamableBulkData);
+		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread, ModelStreamableBulkData);
 
 		return !PendingUpdate->IsCancelled();
 	}

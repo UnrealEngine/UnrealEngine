@@ -6,6 +6,7 @@ CustomizableObjectMeshUpdate.cpp: Helpers to stream in CustomizableObject skelet
 
 
 #include "MuCO/CustomizableObjectMeshUpdate.h"
+#include "Components/SkinnedMeshComponent.h"
 
 #include "MutableStreamRequest.h"
 #include "MuCO/CustomizableObjectSystem.h"
@@ -35,11 +36,9 @@ FAutoConsoleVariableRef CVarMutableEnableGCHangFix(
 
 FCustomizableObjectMeshStreamIn::FCustomizableObjectMeshStreamIn(
 	const UCustomizableObjectSkeletalMesh* InMesh,
-	bool bInHighPrio,
 	EThreadType CreateResourcesThread,
 	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData) :
-	FSkeletalMeshStreamIn(InMesh, CreateResourcesThread),
-	bHighPriority(bInHighPrio)
+	FSkeletalMeshStreamIn(InMesh, CreateResourcesThread)
 {
 	OperationData = MakeShared<FMutableMeshOperationData>();
 
@@ -126,11 +125,17 @@ void FCustomizableObjectMeshStreamIn::DoConvertResources(const FContext& Context
 
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::DoConvertResources)
 
-	ConvertMesh(Context);
+	bool bMarkRenderStateDirty = false;
+	ConvertMesh(Context, bMarkRenderStateDirty);
 
-	PushTask(Context
-		, CreateResourcesThread, SRA_UPDATE_CALLBACK(DoCreateBuffers)
-		, (EThreadType)Context.CurrentThread, SRA_UPDATE_CALLBACK(DoCancel));
+	if (bMarkRenderStateDirty)
+	{
+		PushTask(Context, TT_GameThread, SRA_UPDATE_CALLBACK(MarkRenderStateDirty), TT_None, SRA_UPDATE_CALLBACK(DoCancel));
+	}
+	else
+	{
+		PushTask(Context, CreateResourcesThread, SRA_UPDATE_CALLBACK(DoCreateBuffers), static_cast<EThreadType>(Context.CurrentThread), SRA_UPDATE_CALLBACK(DoCancel));
+	}
 }
 
 void FCustomizableObjectMeshStreamIn::DoCreateBuffers(const FContext& Context)
@@ -362,7 +367,7 @@ void FCustomizableObjectMeshStreamIn::CancelMeshUpdate(const FContext& Context)
 }
 
 
-void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
+void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::ConvertMesh);
 
@@ -397,7 +402,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
 		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
-		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), Mesh->SurfaceIDs[LODIndex]);
+		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), Mesh->SurfaceIDs[LODIndex], bOutMarkRenderStateDirty);
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndex, MutableMesh.Get(), Mesh->SkinWeightProfileIDs);
 		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), OperationData->MorphTargetMeshData, LODIndex);
 		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get(), OperationData->ClothingMeshData, LODIndex);
@@ -407,4 +412,33 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context)
 
 	// Clear MeshUpdate data
 	OperationData = nullptr;
+}
+
+
+void FCustomizableObjectMeshStreamIn::MarkRenderStateDirty(const FContext& Context)
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::ModifyRenderData);
+
+	check(Context.CurrentThread == TT_GameThread);
+	
+	const USkeletalMesh* Mesh = Context.Mesh;
+	FSkeletalMeshRenderData* RenderData = Context.RenderData;
+	
+	if (!IsCancelled() && Mesh && RenderData)
+	{
+		TArray<const UPrimitiveComponent*> Components;
+		IStreamingManager::Get().GetRenderAssetStreamingManager().GetAssetComponents(Mesh, Components);
+
+		for (const UPrimitiveComponent* ConstComponent : Components)
+		{
+			UPrimitiveComponent* Component = const_cast<UPrimitiveComponent*>(ConstComponent);
+			CastChecked<USkinnedMeshComponent>(Component)->MarkRenderStateDirty();
+		}
+	}
+	else
+	{
+		Abort();
+	}
+	
+	PushTask(Context, CreateResourcesThread, SRA_UPDATE_CALLBACK(DoCreateBuffers), (EThreadType)Context.CurrentThread, SRA_UPDATE_CALLBACK(DoCancel));
 }

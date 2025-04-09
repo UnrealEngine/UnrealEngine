@@ -439,7 +439,8 @@ namespace MutableMeshPreviewUtils
 			}
 
 			// Copy index buffers or fail to generate the mesh
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, SurfaceIDs))
+			bool bMarkRenderStateDirty = false;
+			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, InMutableMesh, SurfaceIDs, bMarkRenderStateDirty))
 			{
 				return false;
 			}

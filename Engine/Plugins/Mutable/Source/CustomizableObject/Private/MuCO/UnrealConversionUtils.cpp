@@ -464,7 +464,8 @@ namespace UnrealConversionUtils
 	bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const mu::FMesh* InMutableMesh,
-		const TArray<uint32>& SurfaceIDs)
+		const TArray<uint32>& SurfaceIDs,
+		bool& bOutMarkRenderStateDirty)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableIndexBuffers);
 
@@ -492,31 +493,60 @@ namespace UnrealConversionUtils
 		}
 		
 		check(LODResource.MultiSizeIndexContainer.GetDataTypeSize() == ElementSize);
-		
-		const int32 MaxNumIndices = LODResource.RenderSections.Last().BaseIndex + (LODResource.RenderSections.Last().NumTriangles * 3);
+
+		const int32 NumIndices = LODResource.RenderSections.Last().BaseIndex + (LODResource.RenderSections.Last().NumTriangles * 3);
 
 		// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
-		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(MaxNumIndices);
-		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, MaxNumIndices);
-
-		if (IndexCount == MaxNumIndices)
+		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(NumIndices);
+		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, NumIndices);
+		
+		FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, IndexCount * ElementSize);
+		
+		for (int32 SectionIndex = 0; SectionIndex < LODResource.RenderSections.Num(); ++SectionIndex)
 		{
-			FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, IndexCount * ElementSize);
-		}
-		else
-		{
-			for (const mu::FMeshSurface& Surface : InMutableMesh->Surfaces)
+			FSkelMeshRenderSection& Section = LODResource.RenderSections[SectionIndex];
+			
+			const int32 SurfaceID = SurfaceIDs[SectionIndex];
+			const mu::FMeshSurface* Surface = InMutableMesh->Surfaces.FindByPredicate([SurfaceID](const mu::FMeshSurface& Surface)
 			{
-				const int32 SectionIndex = SurfaceIDs.Find(Surface.Id);
-				if (LODResource.RenderSections.IsValidIndex(SectionIndex) && !Surface.SubMeshes.IsEmpty())
-				{
-					void* DestPtr = LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(LODResource.RenderSections[SectionIndex].BaseIndex);
-					const int32 DataOffset = Surface.SubMeshes[0].IndexBegin * ElementSize;
-					const int32 DataSize = Surface.SubMeshes.Last().IndexEnd * ElementSize - DataOffset;
-					FMemory::Memcpy(DestPtr, DataPtr + DataOffset, DataSize);
-				}
+				return Surface.Id == SurfaceID;
+			});
+			
+			if (Surface)
+			{
+				const int32 NumVertices = Surface->SubMeshes.Last().VertexEnd - Surface->SubMeshes[0].VertexBegin;
+
+				bOutMarkRenderStateDirty |= Section.NumVertices != NumVertices;
+				Section.NumVertices = NumVertices;
+
+				const int32 IndexBegin = Surface->SubMeshes[0].IndexBegin; 
+				const int32 IndexEnd = Surface->SubMeshes.Last().IndexEnd; 
+				
+				const int32 NumTriangles = (IndexEnd - IndexBegin) / 3;
+
+				bOutMarkRenderStateDirty |= Section.NumTriangles != NumTriangles;
+				Section.NumTriangles = NumTriangles;
+
+				bOutMarkRenderStateDirty |= Section.BaseIndex != IndexBegin;
+				Section.BaseIndex = IndexBegin;
+
+				const int32 VertexBegin = Surface->SubMeshes[0].VertexBegin;
+
+				bOutMarkRenderStateDirty |= Section.BaseVertexIndex != VertexBegin;
+				Section.BaseVertexIndex = VertexBegin;
+			}
+			else
+			{
+				Section.bDisabled = true;
+				Section.NumTriangles = 0;
+				Section.NumVertices = 0;
+				Section.BaseIndex = 0;
+				Section.BaseVertexIndex = 0;
+
+				bOutMarkRenderStateDirty = true;	
 			}
 		}
+		
 		return true;
 	}
 

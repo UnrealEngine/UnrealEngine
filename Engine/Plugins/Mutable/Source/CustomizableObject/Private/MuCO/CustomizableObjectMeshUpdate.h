@@ -68,7 +68,6 @@ class FCustomizableObjectMeshStreamIn : public FSkeletalMeshStreamIn
 public:
 	FCustomizableObjectMeshStreamIn(
 		const UCustomizableObjectSkeletalMesh* InMesh,
-		bool bInHighPrio,
 		EThreadType CreateResourcesThread,
 		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData);
 
@@ -94,10 +93,9 @@ private:
 	void CancelMeshUpdate(const FContext& Context);
 
 	/** Converts from mu::FMesh to FSkeletalMeshLODRenderData. */
-	void ConvertMesh(const FContext& Context);
+	void ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty);
 
-	/** TODO: Stream priority. */
-	bool bHighPriority = false;
+	void MarkRenderStateDirty(const FContext& Context);
 
 	/** Context of the MeshUpdate. */
 	TSharedPtr<FMutableMeshOperationData> OperationData;

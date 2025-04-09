@@ -108,7 +108,8 @@ namespace UnrealConversionUtils
 	CUSTOMIZABLEOBJECT_API bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const mu::FMesh* InMutableMesh,
-		const TArray<uint32>& SurfaceIDs);
+		const TArray<uint32>& SurfaceIDs,
+		bool& bOutMarkRenderStateDirty);
 	
 
 	/**
