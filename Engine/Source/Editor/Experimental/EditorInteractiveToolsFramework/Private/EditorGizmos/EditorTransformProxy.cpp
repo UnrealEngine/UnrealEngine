@@ -37,6 +37,7 @@ void UEditorTransformProxy::InputTranslateDelta(const FVector& InDeltaTranslate,
 		// Set legacy widget axis temporarily because InputWidgetDelta branches/overrides may expect it
 		ViewportClient->SetCurrentWidgetAxis(InAxisList);
 		ViewportClient->InputWidgetDelta(ViewportClient->Viewport, InAxisList, Translate, Rot, Scale);
+		OnTransformChanged.Broadcast(this, FTransform(Rot, Translate, Scale));
 		ViewportClient->SetCurrentWidgetAxis(EAxisList::None);
 	}
 }
@@ -52,6 +53,7 @@ void UEditorTransformProxy::InputScaleDelta(const FVector& InDeltaScale, EAxisLi
 		// Set legacy widget axis temporarily because InputWidgetDelta validates the axis in some crashes and crashes if it is not set
 		ViewportClient->SetCurrentWidgetAxis(InAxisList);
 		ViewportClient->InputWidgetDelta(ViewportClient->Viewport, InAxisList, Translate, Rot, Scale);
+		OnTransformChanged.Broadcast(this, FTransform(Rot, Translate, Scale));
 		ViewportClient->SetCurrentWidgetAxis(EAxisList::None);
 	}
 }
@@ -67,6 +69,7 @@ void UEditorTransformProxy::InputRotateDelta(const FRotator& InDeltaRotate, EAxi
 		// Set legacy widget axis temporarily because InputWidgetDelta branches/overrides may expect it
 		ViewportClient->SetCurrentWidgetAxis(InAxisList);
 		ViewportClient->InputWidgetDelta(ViewportClient->Viewport, InAxisList, Translate, Rot, Scale);
+		OnTransformChanged.Broadcast(this, FTransform(Rot, Translate, Scale));
 		ViewportClient->SetCurrentWidgetAxis(EAxisList::None);
 	}
 }

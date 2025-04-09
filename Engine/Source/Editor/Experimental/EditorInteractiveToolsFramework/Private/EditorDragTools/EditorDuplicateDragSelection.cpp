@@ -61,6 +61,8 @@ void FEditorDuplicateDragSelection::Initialize()
 				this, &FEditorDuplicateDragSelection::OnGizmoMovementBegin
 			);
 
+			TransformProxy->OnTransformChanged.AddRaw(this, &FEditorDuplicateDragSelection::OnGizmoTransformChanged);
+
 			TransformProxy->OnEndTransformEdit.AddRaw(
 				this, &FEditorDuplicateDragSelection::OnGizmoMovementEnd
 			);
@@ -77,6 +79,7 @@ void FEditorDuplicateDragSelection::Reset()
 		{
 			TransformProxy->OnBeginTransformEdit.RemoveAll(this);
 			TransformProxy->OnEndTransformEdit.RemoveAll(this);
+			TransformProxy->OnTransformChanged.RemoveAll(this);
 		}
 
 		TransformGizmo = nullptr;
@@ -150,19 +153,29 @@ void FEditorDuplicateDragSelection::OnGizmoMovementBegin(UTransformProxy* InTran
 	if (!bGizmoIsDragged)
 	{
 		bGizmoIsDragged = true;
-
-		if (bModifierKeyIsPressed)
-		{
-			// Duplicate selection and select the newly created objects
-			constexpr bool bSelectNewElements = true;
-			DuplicateSelection(bSelectNewElements);
-		}
 	}
 }
 
 void FEditorDuplicateDragSelection::OnGizmoMovementEnd(UTransformProxy* InTransformProxy)
 {
 	bGizmoIsDragged = false;
+	bGizmoTransformHasChanged = false;
+}
+
+void FEditorDuplicateDragSelection::OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform)
+{
+	if (bGizmoTransformHasChanged || InTransform.GetTranslation().IsNearlyZero())
+	{
+		return;
+	}
+
+	bGizmoTransformHasChanged = true;
+	if (bModifierKeyIsPressed)
+	{
+		// Duplicate selection and select the newly created objects
+		constexpr bool bSelectNewElements = true;
+		DuplicateSelection(bSelectNewElements);
+	}
 }
 
 void FEditorDuplicateDragSelection::DuplicateSelection(bool bInSelectNewElements) const

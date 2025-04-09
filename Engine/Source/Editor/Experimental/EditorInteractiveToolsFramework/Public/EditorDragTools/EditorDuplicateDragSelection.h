@@ -39,6 +39,7 @@ protected:
 
 	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
 	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
+	void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
 
 	void Initialize();
 	void Reset();
@@ -58,4 +59,5 @@ private:
 
 	bool bGizmoIsDragged = false;
 	bool bModifierKeyIsPressed = false;
+	bool bGizmoTransformHasChanged = false;
 };
