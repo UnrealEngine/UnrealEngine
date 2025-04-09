@@ -8,7 +8,7 @@
 #include "Substrate/Substrate.ush"
 #include "PostProcessCommon.ush"
 #include "DeferredShadingCommon.ush"
-#include "PostProcessSubsurfaceCommon.ush"
+#include "SubsurfaceProfileCommon.ush"
 
 // for VisualizeSSS
 #include "MiniFontCommon.ush"
@@ -46,6 +46,12 @@ SCREEN_PASS_TEXTURE_VIEWPORT(SubsurfaceInput1)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
 RWTexture2D<uint> ProfileIdTexture;
+
+// the same to FSubsurfaceTiles::ETileType
+#define SUBSURFACE_TILE_TYPE_AFIS		0
+#define SUBSURFACE_TILE_TYPE_SEPARABLE	1
+#define SUBSURFACE_TILE_TYPE_ALL		2
+#define SUBSURFACE_TILE_TYPE_COUNT		3
 
 #define SUBSURFACE_PASS_ONE 0
 #define SUBSURFACE_PASS_TWO 1
@@ -642,6 +648,7 @@ bool ShouldGenerateMipmaps(uint TileType)
 // Indirect dispatch parameters
 RWBuffer<uint> RWSeparableGroupBuffer;
 RWBuffer<uint> RWBurleyGroupBuffer;
+RWBuffer<uint> RWAllGroupBuffer;
 RWBuffer<uint> RWIndirectDispatchArgsBuffer;
 RWBuffer<uint> RWIndirectDrawArgsBuffer;
 RWBuffer<uint> RWTileTypeCountBuffer;
@@ -672,7 +679,7 @@ void FillMipsConditionBufferCS()
 [numthreads(8, 1, 1)]
 void BuildIndirectDispatchArgsCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (DispatchThreadId.y == 0 && DispatchThreadId.x < SUBSURFACE_TILE_TYPE_COUNT && DispatchThreadId.x != SUBSURFACE_TILE_TYPE_ALL)
+	if (DispatchThreadId.y == 0 && DispatchThreadId.x < SUBSURFACE_TILE_TYPE_COUNT)
 	{
 		uint TileType = DispatchThreadId.x;
 		const uint TileCount = TileTypeCountBuffer[TileType];
@@ -688,6 +695,16 @@ void BuildIndirectDispatchArgsCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		WriteDispatchIndirectArgs(RWIndirectDispatchArgsBuffer, TileType, IndirectDispatchSize, 1, 1);
 	}
 }
+
+#define TYPE_SEPARABLE 0x1
+#define TYPE_BURLEY    0x2
+#define TYPE_IN_VIEWPORT 0x4
+
+// 0, no subsurface
+// 1, Separable
+// 2, Burley
+// 3, Both
+groupshared uint SubsurfaceTypeFlag;
 
 uint GetSubsurfaceType(uint ProfileId)
 {
@@ -706,7 +723,8 @@ void AddSeparableGroup(uint2 GroupXY)
 		return;
 	}
 
-	RWSeparableGroupBuffer[IndexToStore] = PackTileCoord12bits(GroupXY);
+	RWSeparableGroupBuffer[2 * IndexToStore + 0] = GroupXY.x;
+	RWSeparableGroupBuffer[2 * IndexToStore + 1] = GroupXY.y;
 }
 
 void AddBurleyGroup(uint2 GroupXY)
@@ -721,21 +739,29 @@ void AddBurleyGroup(uint2 GroupXY)
 		return;
 	}
 
-	RWBurleyGroupBuffer[IndexToStore] = PackTileCoord12bits(GroupXY);
+	RWBurleyGroupBuffer[2* IndexToStore + 0] = GroupXY.x;
+	RWBurleyGroupBuffer[2* IndexToStore + 1] = GroupXY.y;
+}
+
+void AddAllGroup(uint2 GroupXY)
+{
+	//buffer counter is stored in the .Count in the first element.
+	uint IndexToStore = 0;
+
+	InterlockedAdd(RWTileTypeCountBuffer[SUBSURFACE_TILE_TYPE_ALL], 1, IndexToStore);
+
+	if (IndexToStore >= SubsurfaceUniformParameters.MaxGroupCount)
+	{
+		return;
+	}
+
+	RWAllGroupBuffer[2 * IndexToStore + 0] = GroupXY.x;
+	RWAllGroupBuffer[2 * IndexToStore + 1] = GroupXY.y;
 }
 
 void AddSubsurfaceComputeGroup(uint GI, uint Type, uint2 GroupXY)
 {
-#if COMPILER_SUPPORTS_WAVE_VOTE && COMPILER_SUPPORTS_WAVE_BIT_ORAND
-	const uint AnySSSInViewInWave = WaveActiveBitOr(Type);
-	if (WaveIsFirstLane() && AnySSSInViewInWave)
-	{
-		InterlockedOr(SubsurfaceTypeFlag, AnySSSInViewInWave);
-	}
-
-#else
 	InterlockedOr(SubsurfaceTypeFlag, Type);
-#endif
 
 	GroupMemoryBarrierWithGroupSync();
 
@@ -748,14 +774,22 @@ void AddSubsurfaceComputeGroup(uint GI, uint Type, uint2 GroupXY)
 	{
 		AddBurleyGroup(GroupXY);
 	}
+
+	if (GI == 0 && ((SubsurfaceTypeFlag & TYPE_IN_VIEWPORT) &&
+				   ((SubsurfaceTypeFlag &	TYPE_SEPARABLE) ||
+					(SubsurfaceTypeFlag &	   TYPE_BURLEY))))
+	{
+		AddAllGroup(GroupXY);
+	}
 }
 
 RWTexture2D<float4> SetupTexture;
 RWTexture2D<float4> ProfileEdgeMask;
 
-[numthreads(THREAD_SIZE_X*THREAD_SIZE_Y, 1, 1)]
-void SetupIndirectCS(	
-	uint3 IndirectG_ID : SV_GroupID,
+[numthreads(THREAD_SIZE_X, THREAD_SIZE_Y, 1)]
+void SetupIndirectCS(uint3 DT_ID : SV_DispatchThreadID,
+	uint3 G_ID : SV_GroupID,
+	uint3 GT_ID : SV_GroupThreadID,
 	uint  GI : SV_GroupIndex)
 {
 	// initalize the group shared variable
@@ -764,9 +798,6 @@ void SetupIndirectCS(
 		SubsurfaceTypeFlag = 0;
 	}
 	GroupMemoryBarrierWithGroupSync();
-
-	uint2 G_ID = UnpackTileCoord12bits(GroupBuffer[IndirectG_ID.x]);
-	uint2 DT_ID = G_ID * float2(THREAD_SIZE_X, THREAD_SIZE_Y) + float2(GI % THREAD_SIZE_X, GI / THREAD_SIZE_X);
 
 	uint2 Pos = DT_ID.xy + Output_ViewportMin;
 	float2 BufferUV = ConvertGridPos2UV(Pos);
@@ -881,9 +912,7 @@ void SetupIndirectCS(
 #endif
 	}
 
-#if !SUBSURFACE_FORCE_SEPARABLE
 	AddSubsurfaceComputeGroup(GI, Type, G_ID.xy);
-#endif
 }
 
 [numthreads(THREAD_SIZE_X*THREAD_SIZE_Y, 1, 1)]
@@ -892,7 +921,8 @@ void MainIndirectDispatchCS(
 	uint  GI : SV_GroupIndex
 ) 
 {
-	uint2 G_ID = UnpackTileCoord12bits(GroupBuffer[IndirectG_ID.x]);
+	// The first element is used for counting
+	uint2 G_ID = uint2(GroupBuffer[2 * IndirectG_ID.x + 0], GroupBuffer[2 * IndirectG_ID.x + 1]);
 	uint2 DT_ID = G_ID * float2(THREAD_SIZE_X, THREAD_SIZE_Y) + float2(GI % THREAD_SIZE_X, GI / THREAD_SIZE_X);
 
 
