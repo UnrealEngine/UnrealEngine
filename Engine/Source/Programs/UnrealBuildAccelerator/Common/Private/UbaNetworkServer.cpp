@@ -1223,24 +1223,34 @@ namespace uba
 			case SystemMessageType_SetConnectionCount:
 			{
 				u32 connectionCount = reader.ReadU32();
+				u32 connectionId = connectionInfo.GetId();
 
 				SCOPED_READ_LOCK(m_clientsLock, lock);
-				auto findIt = m_clients.find(connectionInfo.GetId());
+				auto findIt = m_clients.find(connectionId);
 				if (findIt == m_clients.end())
 					return true;
 				Client& c = findIt->second;
+
+				u32 currentCount = c.connectionCount + c.queuedConnectionCount;
+				if (currentCount >= connectionCount)
+					return true;
+				u32 toAdd = connectionCount - currentCount;
+				c.queuedConnectionCount += toAdd;
 				lock.Leave();
 
-				if (c.connectionCount >= connectionCount)
-					return true;
-				u32 toAdd = connectionCount - c.connectionCount;
-
-				u32 connectionId = connectionInfo.GetId();
 				SCOPED_FUTEX(m_addConnectionsLock, lock2);
 				for (u32 i = 0; i != toAdd; ++i)
 				{
 					m_addConnections.emplace_back([this, connectionId]()
 						{
+							auto cg = MakeGuard([&]()
+								{
+									SCOPED_READ_LOCK(m_clientsLock, lock);
+									auto findIt = m_clients.find(connectionId);
+									if (findIt != m_clients.end())
+										--findIt->second.queuedConnectionCount;
+								});
+
 							Connection* conn = nullptr;
 							SCOPED_READ_LOCK(m_connectionsLock, lock);
 							for (auto& c : m_connections)

@@ -177,6 +177,7 @@ namespace uba
 			Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
 			Guid uid;
 			u32 id;
+			u32 queuedConnectionCount = 0;
 			Atomic<u32> refCount;
 			Atomic<u32> connectionCount;
 			Atomic<u64> sendBytes;
