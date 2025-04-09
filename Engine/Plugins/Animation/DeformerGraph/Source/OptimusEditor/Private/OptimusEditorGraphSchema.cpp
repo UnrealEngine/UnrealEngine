@@ -226,12 +226,33 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 		
 		for (const FAssetData& AssetData : AssetDatas)
 		{
+			bool bPublicFunctionImported = false;
+			// New public function exports
+			{
+				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsWithGuidAssetTagName);
+
+				if (!PublicFunctionString.IsEmpty())
+				{
+					bPublicFunctionImported = true;
+					FOptimusFunctionNodeGraphHeaderWithGuidArray PublicFunctionHeaderArray;
+
+					FOptimusFunctionNodeGraphHeaderWithGuidArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
+
+					for (const FOptimusFunctionNodeGraphHeaderWithGuid& Header : PublicFunctionHeaderArray.Headers)
+					{
+						AddPublicFunctionAction(AssetData, Header);	
+					}
+				}	
+			}
+			
 			// Old public function exports
+			if (!bPublicFunctionImported)
 			{
 				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsAssetTagName);
 
 				if (!PublicFunctionString.IsEmpty())
 				{
+					bPublicFunctionImported = true;
 					FOptimusFunctionNodeGraphHeaderArray PublicFunctionHeaderArray;
 
 					FOptimusFunctionNodeGraphHeaderArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
@@ -249,22 +270,7 @@ void UOptimusEditorGraphSchema::GetGraphActions(
 				}	
 			}
 
-			// New public function exports
-			{
-				FString PublicFunctionString = AssetData.GetTagValueRef<FString>(UOptimusDeformer::PublicFunctionsWithGuidAssetTagName);
-
-				if (!PublicFunctionString.IsEmpty())
-				{
-					FOptimusFunctionNodeGraphHeaderWithGuidArray PublicFunctionHeaderArray;
-
-					FOptimusFunctionNodeGraphHeaderWithGuidArray::StaticStruct()->ImportText(*PublicFunctionString, &PublicFunctionHeaderArray, nullptr, PPF_None, nullptr, {});
-
-					for (const FOptimusFunctionNodeGraphHeaderWithGuid& Header : PublicFunctionHeaderArray.Headers)
-					{
-						AddPublicFunctionAction(AssetData, Header);	
-					}
-				}	
-			}	
+			
 		}	
 	}
 	

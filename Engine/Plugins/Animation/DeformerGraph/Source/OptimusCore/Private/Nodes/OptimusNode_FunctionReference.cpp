@@ -17,7 +17,12 @@
 
 UOptimusFunctionNodeGraph* FOptimusFunctionGraphIdentifier::Resolve()
 {
-	return Asset->FindFunctionByGuid(Guid);
+	if (Asset)
+	{
+		return Asset->FindFunctionByGuid(Guid);
+	}
+
+	return nullptr;
 }
 
 FName UOptimusNode_FunctionReference::GetNodeCategory() const
