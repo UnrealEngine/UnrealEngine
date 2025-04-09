@@ -1515,7 +1515,7 @@ private:
 	// is not guaranteed.  We resolve this by renaming our invalidated DI, thus creating room for the newly created DI to be named properly.  The last caveat is that
 	// we have to be careful about when we rename the DI as the package containing the DI may get reloaded, which would recreate the DI (with the original name) leaving
 	// us, once again, in a state where the named slot is taken.
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UNiagaraDataInterface>> DataInterfacesPendingInvalidation;
 
 	enum EDataInterfaceInvalidationMode

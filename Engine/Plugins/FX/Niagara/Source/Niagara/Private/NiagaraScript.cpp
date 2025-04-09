@@ -1605,7 +1605,7 @@ void UNiagaraScript::InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, E
 
 	if (InvalidationMode == EDataInterfaceInvalidationMode::ProcessInvaliation)
 	{
-		const ERenameFlags RenameFlags = REN_NonTransactional | REN_DoNotDirty;
+		const ERenameFlags RenameFlags = REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors;
 
 		for (UNiagaraDataInterface* DataInterface : DataInterfacesPendingInvalidation)
 		{
@@ -1617,6 +1617,7 @@ void UNiagaraScript::InvalidateAndEmptyDefaultDataInterfaces(int32 SlackCount, E
 
 			FName NewName(InvalidatedName.ToView());
 
+			DataInterface->ClearFlags(RF_Public);
 			while (!DataInterface->Rename(*NewName.ToString(), nullptr, (RenameFlags | REN_Test)))
 			{
 				NewName.SetNumber(NewName.GetNumber() + 1);
