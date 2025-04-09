@@ -1036,7 +1036,8 @@ namespace uba
 
 
 			tchar driveLetters[MAX_PATH] = {0};
-			if (GetVolumePathNamesForVolumeNameW(volumeName, driveLetters, sizeof_array(driveLetters), NULL))
+			DWORD cchReturnLength = 0;
+			if (GetVolumePathNamesForVolumeNameW(volumeName, driveLetters, sizeof_array(driveLetters), &cchReturnLength))
 			{
 				StringBuffer<128> drives;
 				for (tchar* p = driveLetters; *p; p += TStrlen(p) + 1)

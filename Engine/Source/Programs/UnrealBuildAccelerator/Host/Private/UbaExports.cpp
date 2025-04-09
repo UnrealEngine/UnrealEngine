@@ -283,8 +283,9 @@ extern "C"
 	uba::StorageServer* StorageServer_InternalCreate(uba::StorageServerCreateInfo& info)
 	{
 		using namespace uba;
-		#ifndef __clang_analyzer__
 		#if UBA_USE_CLOUD
+		auto oldDir = info.rootDir;
+		auto oldZone = info.zone;
 		StringBuffer<> fixedRootDir;
 		fixedRootDir.count = GetFullPathNameW(info.rootDir, fixedRootDir.capacity, fixedRootDir.data, NULL);
 		fixedRootDir.Replace('/', PathSeparator).EnsureEndsWithSlash();
@@ -296,7 +297,6 @@ extern "C"
 			if (cloud.QueryAvailabilityZone(downgradedLogger, info.rootDir))
 				info.zone = cloud.GetAvailabilityZone();
 		}
-		#endif
 
 		StringBuffer<256> zoneTemp;
 		if (!info.zone || !*info.zone)
@@ -308,7 +308,14 @@ extern "C"
 
 		#endif
 
-		return new StorageServer(info);
+		auto storageServer = new StorageServer(info);
+
+		#if UBA_USE_CLOUD
+		info.rootDir = oldDir;
+		info.zone = oldZone;
+		info.exclusiveMutex = InvalidMutexHandle;
+		#endif
+		return storageServer;
 	}
 
 	uba::StorageServer* StorageServer_Create(uba::NetworkServer& server, const uba::tchar* rootDir, uba::u64 casCapacityBytes, bool storeCompressed, uba::LogWriter& writer, const uba::tchar* zone)

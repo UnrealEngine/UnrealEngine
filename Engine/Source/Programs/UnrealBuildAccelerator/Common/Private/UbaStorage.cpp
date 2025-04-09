@@ -1305,7 +1305,6 @@ namespace uba
 			return exclusiveMutex;
 
 		CloseMutex(exclusiveMutex);
-		exclusiveMutex = InvalidMutexHandle;
 		if (reportError)
 			logger.Error(TC("Needs exclusive access to storage %s. Another process is running"), rootDir.data);
 		return InvalidMutexHandle;

@@ -554,7 +554,7 @@ namespace uba
 			{
 				if (storage.fullFileCount == storage.fileCount)
 				{
-					m_logger.Error(TC("%s - All files are full!"), file->name);
+					m_logger.Error(TC("All files are full!"));
 					return nullptr;
 				}
 				lock.Leave();

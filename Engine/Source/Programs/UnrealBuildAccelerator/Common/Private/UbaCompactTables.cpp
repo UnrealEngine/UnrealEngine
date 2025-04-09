@@ -382,7 +382,7 @@ namespace uba
 
 	u32 CompactPathTable::InternalAddWithNewSegment(u32 offset, u32 parentOffset, bool separator, const StringView& segment)
 	{
-		u32 parentRelativeOffset = ((offset - parentOffset) << 1) + separator;
+		u32 parentRelativeOffset = ((offset - parentOffset) << 1u) + u32(separator);
 
 		// Put string directly after current element and set segment offset to 0
 		u64 bytesForString = GetStringWriteSize(segment.data, segment.count);
@@ -398,7 +398,7 @@ namespace uba
 
 	void CompactPathTable::InternalAddWithExistingSegment(u32 offset, u32 parentOffset, bool separator, u32 segmentOffset)
 	{
-		u32 parentRelativeOffset = ((offset - parentOffset) << 1) + separator;
+		u32 parentRelativeOffset = ((offset - parentOffset) << 1u) + u32(separator);
 
 		u8 bytesForParent = Get7BitEncodedCount(parentRelativeOffset);
 		u64 memSize = bytesForParent + Get7BitEncodedCount(segmentOffset);

@@ -371,7 +371,8 @@ namespace uba
 				if (fetchId == FetchCasIdDisallowed)
 				{
 					m_logger.Error(TC("Disallowed cas %s (%s)"), casFile.data, hint); // Log first since Disconnect mute log
-					casEntry->disallowed = true;
+					if (casEntry)
+						casEntry->disallowed = true;
 					casEntryLock.Execute();
 					if (proxy)
 						proxy->client.Disconnect();

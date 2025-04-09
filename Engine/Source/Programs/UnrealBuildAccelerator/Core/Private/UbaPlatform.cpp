@@ -196,7 +196,7 @@ namespace uba
 	{
 #if PLATFORM_WINDOWS
 		constexpr int MaxDepth = 16;// 62;
-		void* callers[MaxDepth];
+		void* callers[MaxDepth] = {0};
 		u32 count = 0;//RtlCaptureStackBackTrace(0, MaxDepth, callers, NULL); // For some reason this does not work on wine
 		if (!count)
 		{

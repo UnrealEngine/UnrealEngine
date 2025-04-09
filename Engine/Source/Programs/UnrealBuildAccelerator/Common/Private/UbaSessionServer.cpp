@@ -335,6 +335,10 @@ namespace uba
 			void* knownInputsCopy = malloc(knownInputsBytes);
 			memcpy(knownInputsCopy, knownInputs, knownInputsBytes);
 
+			#ifdef __clang_analyzer__
+			free(knownInputsCopy); // doesn't seem to understand it is handed over
+			#endif
+
 			m_server.AddWork([remoteProcess, this, knownInputsCopy, knownInputsCount, rules](const WorkContext& context)
 				{
 					auto keys = remoteProcess->m_knownInputs = new RemoteProcess::KnownInput[knownInputsCount];

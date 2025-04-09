@@ -380,6 +380,8 @@ namespace uba
 						if (!destinationFile.Write(mem, fileSize, 0, true))
 							return false;
 					}
+
+					writtenSize = fileSize;
 				}
 
 				if (u64 time = file.lastWriteTime)
@@ -388,8 +390,6 @@ namespace uba
 
 				if (!destinationFile.Close(file.lastWriteTime ? nullptr : &file.lastWriteTime))
 					return false;
-
-				writtenSize = fileSize;
 			}
 
 			// There are directory crawlers happening in parallel so we need to really make sure to invalidate this one since a crawler can actually

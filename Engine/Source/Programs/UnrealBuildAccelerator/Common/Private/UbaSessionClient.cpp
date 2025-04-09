@@ -553,6 +553,10 @@ namespace uba
 			u64 fileSize = InvalidValue;
 			CasKey newCasKey;
 
+			#ifdef __clang_analyzer__
+			newCasKey = {};
+			#endif
+
 			u32 memoryMapAlignment = 0;
 			if (m_allowMemoryMaps)
 			{
