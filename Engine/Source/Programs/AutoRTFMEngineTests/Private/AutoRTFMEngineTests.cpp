@@ -22,6 +22,11 @@ typedef UE::AutoRTFM::FAutomationTestRunner TestRunner;
 typedef FNullTestRunner TestRunner;
 #endif
 
+namespace AutoRTFM
+{
+	void FunctionMapDumpStats();
+}
+
 DEFINE_LOG_CATEGORY(LogAutoRTFMEngineTests);
 
 IMPLEMENT_APPLICATION(AutoRTFMEngineTests, "AutoRTFMEngineTests");
@@ -113,6 +118,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		}
 
 	}
+
+	/* AutoRTFM::FunctionMapDumpStats(); */
 
 	TearDown();
 
