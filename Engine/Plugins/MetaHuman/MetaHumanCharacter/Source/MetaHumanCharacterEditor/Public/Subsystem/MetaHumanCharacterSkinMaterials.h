@@ -72,6 +72,9 @@ struct FMetaHumanCharacterSkinMaterials
 
 	static const FName EyeLeftSlotName;
 	static const FName EyeRightSlotName;
+	static const FName SalivaSlotName;
+	static const FName EyeShellSlotName;
+	static const FName EyeEdgeSlotName;
 	static const FName TeethSlotName;
 	static const FName EyelashesSlotName;
 	static const FName EyelashesHiLodSlotName;

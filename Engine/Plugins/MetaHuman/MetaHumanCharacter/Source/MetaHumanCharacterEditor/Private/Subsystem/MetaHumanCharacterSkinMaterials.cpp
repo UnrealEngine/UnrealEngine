@@ -70,6 +70,9 @@ namespace UE::MetaHuman
 
 const FName FMetaHumanCharacterSkinMaterials::EyeLeftSlotName = TEXT("eyeLeft_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyeRightSlotName = TEXT("eyeRight_shader_shader");
+const FName FMetaHumanCharacterSkinMaterials::SalivaSlotName = TEXT("saliva_shader_shader");
+const FName FMetaHumanCharacterSkinMaterials::EyeShellSlotName = TEXT("eyeshell_shader_shader");
+const FName FMetaHumanCharacterSkinMaterials::EyeEdgeSlotName = TEXT("eyeEdge_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::TeethSlotName = TEXT("teeth_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesSlotName = TEXT("eyelashes_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName = TEXT("eyelashes_HiLOD_shader_shader");
@@ -148,6 +151,10 @@ void FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(const FMetaHumanCh
 
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeLeftSlotName, InMaterialSet.Eyes);
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeRightSlotName, InMaterialSet.Eyes);
+	
+	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, SalivaSlotName, InMaterialSet.LacrimalFluid);
+	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeEdgeSlotName, InMaterialSet.LacrimalFluid);
+	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, EyeShellSlotName, InMaterialSet.EyeShell);
 
 	UE::MetaHuman::TrySetMaterialByName(MaterialSlots, TeethSlotName, InMaterialSet.Teeth);
 
@@ -181,6 +188,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 	FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
 	{
 		.Eyes = GetMaterialByName(EyeLeftSlotName),
+		.EyeShell = GetMaterialByName(EyeShellSlotName),
+		.LacrimalFluid = GetMaterialByName(SalivaSlotName),
 		.Teeth = GetMaterialByName(TeethSlotName),
 		.Eyelashes = GetMaterialByName(EyelashesSlotName),
 		.EyelashesHiLods = GetMaterialByName(EyelashesHiLodSlotName),
@@ -541,6 +550,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 	UMaterialInterface* BaseHeadMaterialLOD4 = nullptr;
 	UMaterialInterface* BaseHeadMaterialLOD57 = nullptr;
 	UMaterialInterface* BaseEyeMaterial = nullptr;
+	UMaterialInterface* BaseLacrimalFluidMaterial = nullptr;
+	UMaterialInterface* BaseEyeOcclusionMaterial = nullptr;
 	UMaterialInterface* BaseTeethMaterial = nullptr;
 	UMaterialInterface* BaseEyelashesMaterialLOD0 = nullptr;
 	UMaterialInterface* BaseEyelashesMaterialHiLODs = nullptr;
@@ -558,6 +569,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			BaseHeadMaterialLOD57 = BaseHeadMaterialLOD0;
 			BaseEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Eyes.M_GrayTexture_Eyes'"));
 			BaseTeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Teeth.M_GrayTexture_Teeth'"));
+			BaseLacrimalFluidMaterial = UE::MetaHuman::GetEmptyMaterial();
+			BaseEyeOcclusionMaterial = UE::MetaHuman::GetEmptyMaterial();
 			BaseEyelashesMaterialLOD0 = UE::MetaHuman::GetEmptyMaterial();
 			BaseEyelashesMaterialHiLODs = UE::MetaHuman::GetEmptyMaterial();
 			break;
@@ -571,6 +584,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			BaseHeadMaterialLOD4 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD4.MI_Skin_Head_UI_LOD4'"));
 			BaseHeadMaterialLOD57 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Skin_Head_UI_LOD57.MI_Skin_Head_UI_LOD57'"));
 			BaseEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eye_MHC.MI_Eye_MHC'"));
+			BaseLacrimalFluidMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Lookdev_UHM/Eye/Materials/MI_eye_lacrimal_fluid_unified.MI_eye_lacrimal_fluid_unified'"));
+			BaseEyeOcclusionMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Lookdev_UHM/Eye/Materials/MI_eye_occlusion_unified.MI_eye_occlusion_unified'"));
 			BaseTeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Teeth_MHC_UI.MI_Teeth_MHC_UI'"));
 			BaseEyelashesMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_LowerLODs.MI_Eyelashes_LowerLODs'"));
 			BaseEyelashesMaterialHiLODs = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eyelashes_HigherLODs.MI_Eyelashes_HigherLODs'"));
@@ -587,6 +602,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 	check(BaseHeadMaterialLOD4);
 	check(BaseHeadMaterialLOD57);
 	check(BaseEyeMaterial);
+	check(BaseLacrimalFluidMaterial);
+	check(BaseEyeOcclusionMaterial);
 	check(BaseTeethMaterial);
 	check(BaseEyelashesMaterialLOD0);
 	check(BaseEyelashesMaterialHiLODs);
@@ -603,6 +620,8 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			{ EMetaHumanCharacterSkinMaterialSlot::LOD5to7, UE::MetaHuman::CreateMaterialInstance(BaseHeadMaterialLOD57, InPreviewMaterialType) },
 		},
 		.Eyes = UE::MetaHuman::CreateMaterialInstance(BaseEyeMaterial, InPreviewMaterialType),
+		.EyeShell = UE::MetaHuman::CreateMaterialInstance(BaseEyeOcclusionMaterial, InPreviewMaterialType),
+		.LacrimalFluid = UE::MetaHuman::CreateMaterialInstance(BaseLacrimalFluidMaterial, InPreviewMaterialType),
 		.Teeth = UE::MetaHuman::CreateMaterialInstance(BaseTeethMaterial, InPreviewMaterialType),
 		.Eyelashes = UE::MetaHuman::CreateMaterialInstance(BaseEyelashesMaterialLOD0, InPreviewMaterialType),
 		.EyelashesHiLods = UE::MetaHuman::CreateMaterialInstance(BaseEyelashesMaterialHiLODs, InPreviewMaterialType),

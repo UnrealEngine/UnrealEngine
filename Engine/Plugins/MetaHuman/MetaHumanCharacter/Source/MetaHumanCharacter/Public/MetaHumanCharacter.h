@@ -879,6 +879,12 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterFaceMaterialSet
 	TObjectPtr<class UMaterialInstance> Eyes;
 
 	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> EyeShell;
+
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstance> LacrimalFluid;
+
+	UPROPERTY()
 	TObjectPtr<class UMaterialInstance> Teeth;
 
 	UPROPERTY()

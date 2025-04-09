@@ -880,6 +880,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
 		{
 			.Eyes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes, InOuterForGeneratedAssets),
+			.EyeShell = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeShell, InOuterForGeneratedAssets),
+			.LacrimalFluid = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.LacrimalFluid, InOuterForGeneratedAssets),
 			.Teeth = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth, InOuterForGeneratedAssets),
 			.Eyelashes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyelashes, InOuterForGeneratedAssets),
 			.EyelashesHiLods = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyelashesHiLods, InOuterForGeneratedAssets)
@@ -908,6 +910,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyelashes, TEXT("Face/Materials"), TEXT("MI_Face_Eyelashes"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyelashesHiLods, TEXT("Face/Materials"), TEXT("MI_Face_EyelashesHiLODs"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Eyes, TEXT("Face/Materials"), TEXT("MI_Face_Eye"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.EyeShell, TEXT("Face/Materials"), TEXT("MI_Face_EyeShell"));
+			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.LacrimalFluid, TEXT("Face/Materials"), TEXT("MI_Face_LacrimalFluid"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));
 		}
 
