@@ -130,7 +130,7 @@ TAutoConsoleVariable<bool> CVarIgnoreFirstAvailableLODCalculation(
 
 TAutoConsoleVariable<bool> CVarForceGeometryOnFirstGeneration(
 	TEXT("mutable.ForceGeometryOnFirstGeneration"),
-	true,
+	false,
 	TEXT("If set to true, forces geometry generation on first generation even if the LOD will be streamed."));
 
 #if WITH_EDITOR
