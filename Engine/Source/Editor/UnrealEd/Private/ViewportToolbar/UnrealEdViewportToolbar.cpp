@@ -29,6 +29,7 @@
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
 #include "ToolMenusEditor.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Tests/ToolMenusTestUtilities.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -969,29 +970,28 @@ FToolMenuEntry CreateTransformsSubmenu()
 						.FillWidth(0.9f)
 						[
 							SNew(SSpinBox<int32>)
-								.MinValue(-10)
-								.MaxValue(150)
+								.MinValue(-10.0f)
+								.MaxValue(150.0f)
 								.ToolTipText_Lambda(
 									[]() -> FText
 									{
 										return FText::AsNumber(
-											GetDefault<ULevelEditorViewportSettings>()->TransformWidgetSizeAdjustment
+											GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize
 										);
 									}
 								)
 								.Value_Lambda(
 									[]() -> float
 									{
-										return GetDefault<ULevelEditorViewportSettings>()->TransformWidgetSizeAdjustment;
+										return GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 									}
 								)
 								.OnValueChanged_Lambda(
 									[](float InValue)
 									{
-										ULevelEditorViewportSettings* ViewportSettings =
-											GetMutableDefault<ULevelEditorViewportSettings>();
-										ViewportSettings->TransformWidgetSizeAdjustment = InValue;
-										ViewportSettings->PostEditChange();
+										UTransformGizmoEditorSettings* ViewportSettings =
+											GetMutableDefault<UTransformGizmoEditorSettings>();
+										ViewportSettings->SetTransformGizmoSize(InValue);
 									}
 								)
 						]

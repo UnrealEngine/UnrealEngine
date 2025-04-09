@@ -22,6 +22,7 @@
 #include "Snapping/EditorSnappingManager.h"
 #include "Templates/Casts.h"
 #include "ToolContextInterfaces.h"
+#include "TransformGizmoEditorSettings.h"
 #include "EditorGizmos/TransformGizmo.h"
 
 class FCanvas;
@@ -30,7 +31,6 @@ class FCanvas;
 
 namespace GizmoManagerLocals
 {
-	static bool UseNewTRSWidget = false;
 	static TOptional<FGizmosParameters> OptDefaultParameters;
 	static UEditorInteractiveGizmoManager::FOnUsesNewTRSGizmosChanged OnUsesNewTRSGizmosChanged;
 	static UEditorInteractiveGizmoManager::FOnGizmosParametersChanged OnGizmosParametersChanged;
@@ -38,15 +38,22 @@ namespace GizmoManagerLocals
 
 bool UEditorInteractiveGizmoManager::UsesNewTRSGizmos()
 {
-	return GizmoManagerLocals::UseNewTRSWidget;
+	if (const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>())
+	{
+		return TransformGizmoEditorSettings->UsesNewTRSGizmo();
+	}
+
+	return false;
 }
 
 void UEditorInteractiveGizmoManager::SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos)
 {
-	if (bUseNewTRSGizmos != GizmoManagerLocals::UseNewTRSWidget)
+	if (UTransformGizmoEditorSettings* const TransformGizmoEditorSettings = GetMutableDefault<UTransformGizmoEditorSettings>())
 	{
-		GizmoManagerLocals::UseNewTRSWidget = bUseNewTRSGizmos;
-		GizmoManagerLocals::OnUsesNewTRSGizmosChanged.Broadcast(GizmoManagerLocals::UseNewTRSWidget);
+		if (bUseNewTRSGizmos != TransformGizmoEditorSettings->UsesNewTRSGizmo())
+		{
+			TransformGizmoEditorSettings->SetUsesLegacyGizmo(!bUseNewTRSGizmos);
+		}
 	}
 }
 
@@ -57,8 +64,10 @@ UEditorInteractiveGizmoManager::FOnUsesNewTRSGizmosChanged& UEditorInteractiveGi
 
 void UEditorInteractiveGizmoManager::SetGizmosParameters(const FGizmosParameters& InParameters)
 {
-	GizmoManagerLocals::OptDefaultParameters = InParameters;
-	GizmoManagerLocals::OnGizmosParametersChanged.Broadcast(InParameters);
+	if (UTransformGizmoEditorSettings* const TransformGizmoEditorSettings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	{
+		TransformGizmoEditorSettings->SetGizmosParameters(InParameters);
+	}
 }
 
 UEditorInteractiveGizmoManager::FOnGizmosParametersChanged& UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate()
@@ -68,6 +77,11 @@ UEditorInteractiveGizmoManager::FOnGizmosParametersChanged& UEditorInteractiveGi
 
 const TOptional<FGizmosParameters>& UEditorInteractiveGizmoManager::GetDefaultGizmosParameters()
 {
+	if (const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>())
+	{
+		GizmoManagerLocals::OptDefaultParameters = TransformGizmoEditorSettings->GizmosParameters;
+	}\
+
 	static const TOptional<FGizmosParameters> Invalid;
 	return GizmoManagerLocals::OptDefaultParameters.IsSet() ? GizmoManagerLocals::OptDefaultParameters : Invalid;
 }

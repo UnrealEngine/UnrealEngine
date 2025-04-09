@@ -81,6 +81,7 @@
 #include "GameFramework/ActorPrimitiveColorHandler.h"
 #include "LandscapeRender.h"
 #include "LandscapeSettings.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Misc/AxisDisplayInfo.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewportClient"
@@ -5476,9 +5477,10 @@ void FEditorViewportClient::SetCurrentWidgetAxis(EAxisList::Type InAxis)
 
 void FEditorViewportClient::AdjustTransformWidgetSize(const int32 SizeDelta)
 {
-	 ULevelEditorViewportSettings &ViewportSettings = *GetMutableDefault<ULevelEditorViewportSettings>();
-	 ViewportSettings.TransformWidgetSizeAdjustment = FMath::Clamp(ViewportSettings.TransformWidgetSizeAdjustment + SizeDelta, -10, 150);
-	 ViewportSettings.PostEditChange();
+	 if (UTransformGizmoEditorSettings* TransformEditorSettings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	 {
+		 TransformEditorSettings->SetTransformGizmoSize(FMath::Clamp(TransformEditorSettings->TransformGizmoSize + SizeDelta, -10.0f, 150.0f));
+	 }
 }
 
 float FEditorViewportClient::GetNearClipPlane() const

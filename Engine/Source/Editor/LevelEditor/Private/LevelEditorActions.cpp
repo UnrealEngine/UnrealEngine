@@ -3831,6 +3831,7 @@ void FLevelEditorActionCallbacks::ToggleAllowArcballRotation()
 	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
 	{
 		ViewportSettings->bAllowArcballRotate = !ViewportSettings->bAllowArcballRotate;
+		ViewportSettings->OnSettingChanged().Broadcast(GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowArcballRotate));
 	}
 }
 
@@ -3849,6 +3850,7 @@ void FLevelEditorActionCallbacks::ToggleAllowScreenspaceRotation()
 	if (ULevelEditorViewportSettings* ViewportSettings = GetMutableDefault<ULevelEditorViewportSettings>())
 	{
 		ViewportSettings->bAllowScreenRotate = !ViewportSettings->bAllowScreenRotate;
+		ViewportSettings->OnSettingChanged().Broadcast(GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, bAllowScreenRotate));
 	}
 }
 

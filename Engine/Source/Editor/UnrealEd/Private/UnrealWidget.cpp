@@ -15,6 +15,7 @@
 #include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "SnappingUtils.h"
+#include "TransformGizmoEditorSettings.h"
 
 IMPLEMENT_HIT_PROXY(HWidgetAxis, HHitProxy);
 
@@ -252,7 +253,7 @@ void FWidget::ConvertMouseToAxis_Rotate(FVector2D TangentDir, FVector2D DragDir,
 			if (Distance < CircleRadius)
 			{
 				const float ScaleInScreen = InView->WorldToScreen(InViewportClient->GetWidgetLocation()).W * (4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetProjectionMatrix().M[0][0]);
-				const float SphereRadius = CircleRadius * ScaleInScreen  + GetDefault<ULevelEditorViewportSettings>()->TransformWidgetSizeAdjustment;
+				const float SphereRadius = CircleRadius * ScaleInScreen  + GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 				FVector OldLocation, NewLocation;
 				FMath::SphereDistToLine(InViewportClient->GetWidgetLocation(), SphereRadius, MouseViewportRay.GetOrigin(), OldCameraToPixelDir, OldLocation);
 				FMath::SphereDistToLine(InViewportClient->GetWidgetLocation(), SphereRadius, MouseViewportRay.GetOrigin(), CameraToPixelDir, NewLocation);
@@ -268,7 +269,7 @@ void FWidget::ConvertMouseToAxis_Rotate(FVector2D TangentDir, FVector2D DragDir,
 				const float Scale = ScreenLocation.W *
 					(4.0f / InView->UnscaledViewRect.Width() / InView->ViewMatrices.GetProjectionMatrix().M[0][0]);
 				const float Radius = (CircleRadius * Scale) +
-					GetDefault<ULevelEditorViewportSettings>()->TransformWidgetSizeAdjustment;
+					GetDefault<UTransformGizmoEditorSettings>()->TransformGizmoSize;
 				const float LengthOfAdjacent = Length - Radius;
 				RotationAngle = FMath::Acos(FVector::DotProduct(OldCameraToPixelDir, CameraToPixelDir));
 				const float OppositeSize = FMath::Tan(RotationAngle) * LengthOfAdjacent;

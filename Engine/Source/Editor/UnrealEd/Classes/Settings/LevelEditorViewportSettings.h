@@ -571,8 +571,9 @@ public:
 	float BillboardScale;
 
 	/** The size adjustment to apply to the translate/rotate/scale widgets (in Unreal units). */
-	UPROPERTY(EditAnywhere, config, Category=LookAndFeel, AdvancedDisplay, meta=(ClampMin="-10",ClampMax="150") )
-	int32 TransformWidgetSizeAdjustment;
+	UE_DEPRECATED(5.6, "TransformWidgetSizeAdjustment. See UTransformGizmoEditorSettings::TransformGizmoSize")
+	UPROPERTY(config)
+	int32 TransformWidgetSizeAdjustment_DEPRECATED;
 
 	/** When enabled, engine stats that are enabled in level viewports are preserved between editor sessions */
 	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category = LookAndFeel)

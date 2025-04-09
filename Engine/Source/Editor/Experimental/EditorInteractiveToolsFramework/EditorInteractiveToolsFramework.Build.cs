@@ -24,6 +24,7 @@ public class EditorInteractiveToolsFramework : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"DeveloperSettings",
 				"Engine",
 				"RenderCore",
 				"Slate",

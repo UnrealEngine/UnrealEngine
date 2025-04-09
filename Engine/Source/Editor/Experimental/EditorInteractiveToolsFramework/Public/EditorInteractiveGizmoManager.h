@@ -10,6 +10,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "EditorGizmos/TransformGizmo.h"
 
 #include "EditorInteractiveGizmoManager.generated.h"
 
@@ -26,7 +27,6 @@ class UObject;
 class UTypedElementSelectionSet;
 struct FToolBuilderState;
 class UTransformGizmo;
-struct FGizmosParameters;
 
 USTRUCT()
 struct FActiveEditorGizmo
@@ -197,6 +197,9 @@ protected:
 	/** set of Currently-active Gizmos */
 	UPROPERTY()
 	TArray<FActiveEditorGizmo> ActiveEditorGizmos;
+
+	UPROPERTY()
+	TOptional<FGizmosParameters> DefaultGizmoParameters;
 
 	/** If false, only search gizmo builders in current gizmo manager. If true, also search gizmo subsystem */
 	bool bSearchLocalBuildersOnly = false;

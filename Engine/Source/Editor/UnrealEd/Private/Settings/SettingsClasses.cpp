@@ -42,6 +42,7 @@
 #include "DrawDebugHelpers.h"
 #include "LevelEditorActions.h"
 #include "ToolMenus.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "SettingsClasses"
@@ -954,7 +955,6 @@ ULevelEditorViewportSettings::ULevelEditorViewportSettings( const FObjectInitial
 	MinimumOrthographicZoom = 250.0f;
 	bLevelStreamingVolumePrevis = false;
 	BillboardScale = 1.0f;
-	TransformWidgetSizeAdjustment = 0.0f;
 	MeasuringToolUnits = MeasureUnits_Centimeters;
 	bAllowArcballRotate = false;
 	bAllowScreenRotate = false;

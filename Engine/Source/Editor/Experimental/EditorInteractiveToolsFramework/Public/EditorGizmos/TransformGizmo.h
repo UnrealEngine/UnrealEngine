@@ -112,16 +112,22 @@ struct FGizmosParameters
 {
 	GENERATED_BODY()
 
-	/** Rotate mode used when manipulating axis rotation handles. */
-	UPROPERTY(EditAnywhere, Category = NewTRSGizmo)
+	/** Determines how dragging the rotate gizmo affects the selected objects */
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::Arc;
-	
-	/** Property used to define whether the Y axis is indirectly controlled via CTRL+MMB or CTRL+RMB (and Z via CTRL+RMB or CTRL+LMB+RMB). */
-	UPROPERTY(EditAnywhere, Category = NewTRSGizmo)
+
+	/**
+	 * When enabled, Ctrl+MMB activates the Y axis and Ctrl+RMB activates the Z axis.
+	 * When disabled, Ctrl+RMB activates the Y axis and Ctrl+LMB+RMB activates the Z axis.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
 	bool bCtrlMiddleDoesY = true;
 
-	/** Enable/Disable the explicit coordinate system. */
-	UPROPERTY(EditAnywhere, Category = NewTRSGizmo)
+	/**
+	 * When enabled, the list of coordinate spaces in the viewport toolbar offers rig space: a coordinate system that is
+	 * similar to parent space but uses gimbal rotations.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo")
 	bool bEnableExplicit = false;
 };
 
