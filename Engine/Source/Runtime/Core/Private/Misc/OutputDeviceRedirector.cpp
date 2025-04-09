@@ -64,17 +64,8 @@ struct FOutputDeviceLine
 	const FName Category;
 	const ELogVerbosity::Type Verbosity;
 
-	FOutputDeviceLine(const FOutputDeviceLine&) = delete;
-	FOutputDeviceLine& operator=(const FOutputDeviceLine&) = delete;
-
-	FORCEINLINE FOutputDeviceLine(FOutputDeviceLine&& Other)
-		: Time(Other.Time)
-		, Data(Other.Data)
-		, Category(Other.Category)
-		, Verbosity(Other.Verbosity)
-	{
-		Other.Data = nullptr;
-	}
+	FOutputDeviceLine(const FBufferedLine&) = delete;
+	FOutputDeviceLine& operator=(const FBufferedLine&) = delete;
 
 	FORCEINLINE FOutputDeviceLine(const TCHAR* const InData, const FName& InCategory, const ELogVerbosity::Type InVerbosity, const double InTime)
 		: Time(InTime)
@@ -86,10 +77,7 @@ struct FOutputDeviceLine
 
 	FORCEINLINE ~FOutputDeviceLine()
 	{
-		if (Data)
-		{
-			FOutputDeviceLinearAllocator::Free(const_cast<TCHAR*>(Data));
-		}
+		FOutputDeviceLinearAllocator::Free(const_cast<TCHAR*>(Data));
 	}
 
 private:
@@ -114,12 +102,6 @@ struct FOutputDeviceItem
 		: Value(TInPlaceType<FLogRecord>(), Record)
 	{
 	}
-
-	FOutputDeviceItem(FOutputDeviceItem&&) = default;
-	FOutputDeviceItem& operator=(FOutputDeviceItem&&) = default;
-
-	FOutputDeviceItem(const FOutputDeviceItem&) = delete;
-	FOutputDeviceItem& operator=(const FOutputDeviceItem&) = delete;
 };
 
 static constexpr uint64 CalculateRedirectorCacheLinePadding(const uint64 Size)
@@ -172,7 +154,7 @@ struct FOutputDeviceRedirectorState
 	std::atomic<bool> bThreadStarted = false;
 
 	/** Whether the backlog is enabled. */
-	bool bEnableBacklog = !IS_PROGRAM; // Programs may not use FEngineLoop which disables the backlog but other targets do.
+	bool bEnableBacklog = false;
 
 	/** Whether the output device at the corresponding index can be used on the panic thread. */
 	TBitArray<TInlineAllocator<1>> BufferedOutputDevicesCanBeUsedOnPanicThread;
@@ -234,7 +216,6 @@ struct FOutputDeviceRedirectorState
 
 	FORCENOINLINE void AddToBacklog(const FLogRecord& Record);
 	FORCENOINLINE void AddToBacklog(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category, double Time);
-	FORCENOINLINE void SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice);
 };
 
 /**
@@ -558,15 +539,6 @@ void FOutputDeviceRedirectorState::AddToBacklog(
 	BacklogLines.Emplace(Data, Category, Verbosity, Time);
 }
 
-void FOutputDeviceRedirectorState::SerializeBacklog(TNotNull<FOutputDevice*> OutputDevice)
-{
-	FReadScopeLock ScopeLock(BacklogLock);
-	for (const FBufferedLine& BacklogLine : BacklogLines)
-	{
-		OutputDevice->Serialize(BacklogLine.Data.Get(), BacklogLine.Verbosity, BacklogLine.Category, BacklogLine.Time);
-	}
-}
-
 } // UE::Private
 
 FOutputDeviceRedirector::FOutputDeviceRedirector()
@@ -595,10 +567,6 @@ void FOutputDeviceRedirector::AddOutputDevice(FOutputDevice* OutputDevice)
 	if (OutputDevice)
 	{
 		State->AddOutputDevice(OutputDevice);
-		if (State->bEnableBacklog)
-		{
-			State->SerializeBacklog(OutputDevice);
-		}
 	}
 }
 
@@ -638,7 +606,11 @@ void FOutputDeviceRedirector::FlushThreadedLogs(EOutputDeviceRedirectorFlushOpti
 
 void FOutputDeviceRedirector::SerializeBacklog(FOutputDevice* OutputDevice)
 {
-	// Deprecated. Do nothing because AddOutputDevice now serializes the backlog.
+	FReadScopeLock ScopeLock(State->BacklogLock);
+	for (const FBufferedLine& BacklogLine : State->BacklogLines)
+	{
+		OutputDevice->Serialize(BacklogLine.Data.Get(), BacklogLine.Verbosity, BacklogLine.Category, BacklogLine.Time);
+	}
 }
 
 void FOutputDeviceRedirector::EnableBacklog(bool bEnable)
@@ -874,18 +846,8 @@ void FOutputDeviceRedirector::TearDown()
 
 bool FOutputDeviceRedirector::IsBacklogEnabled() const
 {
-	return HasBacklogForCrash();
-}
-
-bool FOutputDeviceRedirector::HasBacklogForCrash() const
-{
 	FReadScopeLock Lock(State->BacklogLock);
 	return State->bEnableBacklog;
-}
-
-void FOutputDeviceRedirector::SerializeBacklogForCrash(TNotNull<FOutputDevice*> OutputDevice) const
-{
-	State->SerializeBacklog(OutputDevice);
 }
 
 CORE_API FOutputDeviceRedirector* GetGlobalLogSingleton()

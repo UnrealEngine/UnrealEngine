@@ -642,7 +642,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 
 #if !NO_LOGGING
 			bool bMemoryOnly = FPlatformOutputDevices::GetLog()->IsMemoryOnly();
-			bool bBacklogEnabled = FOutputDeviceRedirector::Get()->HasBacklogForCrash();
+			bool bBacklogEnabled = FOutputDeviceRedirector::Get()->IsBacklogEnabled();
 
 			// The minimum free space on drive for saving a crash log
 			const uint64 MinDriveSpaceForCrashLog = 250 * 1024 * 1024;
@@ -675,7 +675,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 						else
 						{
 							FOutputDeviceArchiveWrapper Wrapper(LogFile);
-							GLog->SerializeBacklogForCrash(&Wrapper);
+							GLog->SerializeBacklog(&Wrapper);
 						}
 
 						LogFile->Flush();

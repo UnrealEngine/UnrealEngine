@@ -62,6 +62,7 @@ public:
 	FOutputLogHistory()
 	{
 		GLog->AddOutputDevice(this);
+		GLog->SerializeBacklog(this);
 	}
 
 	~FOutputLogHistory()

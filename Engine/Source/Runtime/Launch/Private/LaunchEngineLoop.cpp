@@ -1586,11 +1586,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	// This lazy initialization can happen during initialization of a DLL, which Windows does on a
 	// worker thread, which makes that worker thread the primary thread. Make this the primary thread
 	// until initialization is far enough along to try to start a dedicated primary thread.
-	GLog->SetCurrentThreadAsPrimaryThread();
-
-	// Most targets have the backlog enabled by default. Enable it as early as possible here for
-	// cases where it is disabled by default. It will be disabled when module loading is complete.
-	GLog->EnableBacklog(true);
+	if (GLog)
+	{
+		GLog->SetCurrentThreadAsPrimaryThread();
+	}
 
 	// Command line option for enabling named events
 	if (FParse::Param(CmdLine, TEXT("statnamedevents")))
@@ -1734,6 +1733,10 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		GScopedLogConsole = TUniquePtr<FOutputDeviceConsole>(FPlatformApplicationMisc::CreateConsoleOutputDevice());
 	}
 #endif
+
+	// Always enable the backlog so we get all messages, we will disable and clear it in the game
+	// as soon as we determine whether GIsEditor == false
+	GLog->EnableBacklog(true);
 
 	// Initialize std out device as early as possible if requested in the command line
 #if PLATFORM_DESKTOP

@@ -18,6 +18,8 @@ namespace UE::Audio::Insights
 	class AUDIOINSIGHTS_API FLogDashboardViewFactory : public IDashboardViewFactory
 	{
 	public:
+		FLogDashboardViewFactory();
+
 		virtual FName GetName() const override;
 		virtual FText GetDisplayName() const override;
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
@@ -31,6 +33,7 @@ namespace UE::Audio::Insights
 			~FLogCategoryCollector();
 
 			FDefaultCategorySelectionMap GetCollectedCategories() const;
+			void RunAsync();
 
 			virtual bool IsMemoryOnly() const override;
 			virtual void Serialize(const TCHAR* InMsg, ELogVerbosity::Type Verbosity, const FName& InCategory) override;
