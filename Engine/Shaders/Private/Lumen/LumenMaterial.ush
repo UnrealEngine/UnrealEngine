@@ -39,7 +39,7 @@ FLumenMaterialCoord GetLumenMaterialCoord(in uint2 SvPosition, uint InClosureInd
 {
 	FLumenMaterialCoord Out = (FLumenMaterialCoord)0;
 	Out.SvPosition = SvPosition;	
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	Out.ClosureIndex  = InClosureIndex;
 #else
 	Out.ClosureIndex  = 0;
@@ -393,11 +393,13 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 		if (InClosureIndex < SubstratePixelHeader.ClosureCount)
 		{
 			// Move data read address to the requested BDSF
+			#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 			if (InClosureIndex > 0)
 			{
 				const uint AddressOffset = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[InCoord], InClosureIndex, SubstratePixelHeader.ClosureCount);
 				SubstrateSeekClosure(SubstrateAddressing, AddressOffset);
 			}
+			#endif
 
 			const FSubstrateSubsurfaceHeader SSSHeader			= SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, InCoord);
 			FSubstrateBSDF BSDF									= UnpackSubstrateBSDFIn(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);

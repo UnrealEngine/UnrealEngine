@@ -287,7 +287,7 @@ void RenderHardwareRayTracingShortRangeAO(
 	};
 
 	ShortAORTPass(false /*bOverflow*/);
-	if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()) && GRHISupportsRayTracingDispatchIndirect)
+	if (Lumen::SupportsMultipleClosureEvaluation(View) && GRHISupportsRayTracingDispatchIndirect)
 	{
 		ShortAORTPass(true /*bOverflow*/);
 	}

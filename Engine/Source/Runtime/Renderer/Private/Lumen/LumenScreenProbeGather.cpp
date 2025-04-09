@@ -1529,7 +1529,7 @@ void InterpolateAndIntegrate(
 			};
 		
 			ScreenProbeTileClassificationMark(false);
-			if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
+			if (Lumen::SupportsMultipleClosureEvaluation(View))
 			{
 				ScreenProbeTileClassificationMark(true);
 			}
@@ -1586,7 +1586,7 @@ void InterpolateAndIntegrate(
 			};
 		
 			ScreenProbeTileClassificationBuildLists(false);
-			if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
+			if (Lumen::SupportsMultipleClosureEvaluation(View))
 			{
 				ScreenProbeTileClassificationBuildLists(true);
 			}
@@ -1652,7 +1652,7 @@ void InterpolateAndIntegrate(
 			};
 
 			ScreenProbeIntegrate(false);
-			if (Substrate::IsSubstrateEnabled())
+			if (Lumen::SupportsMultipleClosureEvaluation(View))
 			{
 				ScreenProbeIntegrate(true);
 			}
@@ -1725,7 +1725,7 @@ void InterpolateAndIntegrate(
 		};
 
 		ScreenProbeIntegrate(false);
-		if (Substrate::IsSubstrateEnabled())
+		if (Lumen::SupportsMultipleClosureEvaluation(View))
 		{
 			ScreenProbeIntegrate(true);
 		}
@@ -1939,7 +1939,7 @@ void UpdateHistoryScreenProbeGather(
 		#endif
 		{
 			FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FScreenProbeTemporalReprojectionCS::GetGroupSize());
-			DispatchCount.Z = Substrate::IsSubstrateEnabled() ? ClosureCount : 1u;
+			DispatchCount.Z = Lumen::SupportsMultipleClosureEvaluation(View) ? ClosureCount : 1u;
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("TemporalReprojection(%ux%u)", View.ViewRect.Width(), View.ViewRect.Height()),
@@ -1953,7 +1953,7 @@ void UpdateHistoryScreenProbeGather(
 	ScreenProbeTemporalReprojection(false);
 	// SUBSTRATE_TODO: Reenable once history tracking is correct
 	#if 0
-	if (SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
+	if (SupportsMultipleClosureEvaluation(View))
 	{
 		ScreenProbeTemporalReprojection(true);
 	}

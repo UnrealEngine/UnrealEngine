@@ -179,6 +179,11 @@ namespace Lumen
 	{
 		return Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 	}
+
+	bool SupportsMultipleClosureEvaluation(const FViewInfo& View)
+	{
+		return Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(View.GetShaderPlatform()) && View.SubstrateViewData.SceneData->EffectiveMaxClosurePerPixel > 1;
+	}
 }
 
 bool Lumen::IsUsingDistanceFieldRepresentationBit(const FViewInfo& View)

@@ -274,11 +274,13 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 				#if SUBSTRATE_STOCHASTIC_LIGHTING && SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 				if (bStochasticLighting)
 				{
+					#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 					if (SubstratePixelHeader.ClosureCount > 1)
 					{
 						const uint AddressOffset = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[SubstrateAddressing.PixelCoords], Material.ClosureIndex, SubstratePixelHeader.ClosureCount);
 						SubstrateSeekClosure(SubstrateAddressing, AddressOffset);
 					}
+					#endif
 					SubstratePixelHeader.ClosureCount = 1;
 				}
 				#endif

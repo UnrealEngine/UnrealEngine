@@ -175,14 +175,16 @@ FSubstrateSampledMaterial GetSampledMaterial(uint2 InPixelCoord, uint ClosureInd
 	const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, bRoughDiffuse, PeelLayersAboveDepth, bRoughnessTracking);
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(InPixelCoord, uint2(View.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(MaterialTextureArray, SubstrateAddressing, TopLayerTexture);
-	const uint ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT);
+	const uint ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
 
 	// * Force single closure evaluation
+	#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (ClosureCount > 1)
 	{
 		const uint AddressOffset = UnpackClosureOffsetAtIndex(ClosureOffsetTexture[SubstrateAddressing.PixelCoords], ClosureIndex, SubstratePixelHeader.ClosureCount);
 		SubstrateSeekClosure(SubstrateAddressing, AddressOffset);
 	}
+	#endif
 	SubstratePixelHeader.ClosureCount = 1;
 
 	FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
@@ -279,7 +281,7 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, bRoughDiffuse, PeelLayersAboveDepth, bRoughnessTracking);
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(MaterialTextureArray, SubstrateAddressing, TopLayerTexture);
-		const uint ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT);
+		const uint ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
 
 		#if DEBUG_ENABLED
 		FShaderPrintContext Ctx = InitShaderPrintContextAtCursor(PixelCoord, uint2(50, 50));
@@ -298,6 +300,7 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 			float SlabPdf = 1.0;
 			uint ClosureIndex = 0;
+			#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 			if (ClosureCount > 1)
 			{
 				// Uniform sampling rather directional albedo sampling seems to give better results as we can reuse neighborhood 
@@ -309,12 +312,12 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 				ClosureIndex = clamp(RandSample, 0, ClosureCount-1);
 				SlabPdf = 1.f / float(ClosureCount);
 				#else
-				float SlabCDF[SUBSTRATE_MAX_CLOSURE_COUNT];
+				float SlabCDF[SUBSTRATE_MATERIAL_CLOSURE_COUNT];
 				float SlabCDFSum = 0.0;
 
 				// Build Slabs' CDF 
 				{
-					UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT)
+					UNROLL_N(SUBSTRATE_MATERIAL_CLOSURE_COUNT)
 					for (uint ClosureIndex = 0; ClosureIndex < ClosureCount; ++ClosureIndex)
 					{
 						const FSubstrateBSDF BSDF = UnpackSubstrateBSDFIn(MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
@@ -351,6 +354,7 @@ void SubstrateMaterialSamplingCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 				#endif // USE_UNIFORM_SAMPLING
 			}
 			else
+			#endif // SUBSTRATE_MATERIAL_CLOSURE_COUNT
 			{
 				ClosureIndex = 0;
 				SlabPdf = 1.0;

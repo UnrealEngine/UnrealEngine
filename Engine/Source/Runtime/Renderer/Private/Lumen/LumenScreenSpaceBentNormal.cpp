@@ -338,7 +338,7 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 		};
 
 		ScreenSpaceShortRangeAO(false);
-		if (Lumen::SupportsMultipleClosureEvaluation(View.GetShaderPlatform()))
+		if (Lumen::SupportsMultipleClosureEvaluation(View))
 		{
 			ScreenSpaceShortRangeAO(true);
 		}

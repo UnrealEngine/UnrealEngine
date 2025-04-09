@@ -538,7 +538,7 @@ struct FScreenProbeIntegrateTileData
 uint PackScreenProbeIntegrateTileData(FScreenProbeIntegrateTileData In)
 {
 	return 
-#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1
+#if SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 		((In.ClosureIndex & 0x7) << 24) |
 #endif
 		PackTileCoord12bits(In.Coord);
@@ -548,7 +548,7 @@ FScreenProbeIntegrateTileData UnpackScreenProbeIntegrateTileData(uint In)
 {
 	FScreenProbeIntegrateTileData Out;
 	Out.Coord     = UnpackTileCoord12bits(In);
-	Out.ClosureIndex = SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT == 1 ? ((In>>24) & 0x7) : 0;
+	Out.ClosureIndex = SUBSTRATE_ENABLED && SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1? ((In>>24) & 0x7) : 0;
 	return Out;
 }
 

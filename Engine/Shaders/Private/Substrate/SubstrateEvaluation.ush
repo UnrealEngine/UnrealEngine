@@ -74,7 +74,8 @@
 //		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
 //		...
 // }
-#if (SUBSTRATE_FASTPATH == 0 && SUBSTRATE_SINGLEPATH == 0 && SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 0)
+
+#if (SUBSTRATE_FASTPATH == 0 && SUBSTRATE_SINGLEPATH == 0 && SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 0 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1)
 	#if COMPILER_FXC
 		#define Substrate_for(X,Y,Z) [loop] for(X;Y;Z)
 	#else

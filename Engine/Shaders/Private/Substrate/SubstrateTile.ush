@@ -55,7 +55,7 @@ FSubstrateClosureTile UnpackClosureTile(uint In)
 // Store the material slice index offset for each closure, for pixels containing several closures
 struct FSubstrateClosureOffset
 {
-	uint ClosureOffsets[SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET];
+	uint ClosureOffsets[SUBSTRATE_MATERIAL_CLOSURE_COUNT];
 	uint ClosureCount;
 };
 
@@ -75,11 +75,12 @@ uint PackClosureOffset(FSubstrateClosureOffset In)
 	//   Clos 0   Clos 1   Clos 2   Clos 3  ...   Clos (2^N - 1)
 
 	uint Out = 0;
-	const uint ClosureCount = min(In.ClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET);
+	const uint ClosureCount = min(In.ClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
+	#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (ClosureCount > 0)
 	{
 		Out = In.ClosureOffsets[0] & SUBSTRATE_CLOSURE_OFFSET_BIT_MASK;
-		UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET-1)
+		UNROLL_N(SUBSTRATE_MATERIAL_CLOSURE_COUNT-1)
 		for (uint i = 1; i < ClosureCount; i++)
 		{
 			const uint Curr = In.ClosureOffsets[i];
@@ -87,6 +88,7 @@ uint PackClosureOffset(FSubstrateClosureOffset In)
 			Out = Out | (((Curr - Prev) & SUBSTRATE_CLOSURE_OFFSET_BIT_MASK) << (SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT * i));
 		}
 	}
+	#endif
 	return Out;
 }
 
@@ -95,14 +97,16 @@ FSubstrateClosureOffset UnpackClosureOffset(uint In, uint InClosureCount)
 	FSubstrateClosureOffset Out = (FSubstrateClosureOffset)0;
 	if (InClosureCount > 0)
 	{
-		Out.ClosureCount = min(InClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET);
+		Out.ClosureCount = min(InClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
 		Out.ClosureOffsets[0] = (In & SUBSTRATE_CLOSURE_OFFSET_BIT_MASK);
 
-		UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET-1)
+		#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
+		UNROLL_N(SUBSTRATE_MATERIAL_CLOSURE_COUNT-1)
 		for (uint i = 1; i < Out.ClosureCount; i++)
 		{
 			Out.ClosureOffsets[i] = Out.ClosureOffsets[i-1] + ((In>>(SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT * i)) & SUBSTRATE_CLOSURE_OFFSET_BIT_MASK);
 		}
+		#endif
 	}
 	return Out;
 }
@@ -110,15 +114,17 @@ FSubstrateClosureOffset UnpackClosureOffset(uint In, uint InClosureCount)
 uint UnpackClosureOffsetAtIndex(uint In, uint InIndex, uint InClosureCount)
 {
 	uint Out = 0;
+	#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (InClosureCount > 0)
 	{
-		const uint OffsetCount = min3(InIndex+1, InClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET);
-		UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET)
+		const uint OffsetCount = min3(InIndex+1, InClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
+		UNROLL_N(SUBSTRATE_MATERIAL_CLOSURE_COUNT)
 		for (uint i = 0; i < OffsetCount; i++)
 		{
 			Out += ((In >> (SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT * i)) & SUBSTRATE_CLOSURE_OFFSET_BIT_MASK);
 		}
 	}
+	#endif
 	return Out;
 }
 

@@ -3910,6 +3910,7 @@ void GlobalBeginCompileShader(
 		{
 			// Some global uniform buffers reference this type -- so we need to have it defined in all cases
 			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_TOP_LAYER_TYPE, TEXT("uint"));
+			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_MATERIAL_CLOSURE_COUNT, 0);
 		}
 
 		const bool bSubstrateBackCompatibility = bSubstrate && Substrate::IsBackCompatibilityEnabled();

@@ -141,6 +141,7 @@ namespace Lumen
 	bool WriteWarnings(const FScene* Scene, const FEngineShowFlags& ShowFlags, const TArray<FViewInfo>& Views, FScreenMessageWriter* Writer);
 
 	bool SupportsMultipleClosureEvaluation(EShaderPlatform ShaderPlatform);
+	bool SupportsMultipleClosureEvaluation(const FViewInfo& View);
 };
 
 extern int32 GLumenFastCameraMode;

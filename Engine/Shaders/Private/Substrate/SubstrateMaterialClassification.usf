@@ -484,14 +484,14 @@ void ClosureTileMainCS(uint2 GroupThreadId : SV_GroupThreadID, uint2 GroupId : S
 	{
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(MaterialTextureArray, SubstrateAddressing, TopLayerTexture);
-		ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET);
+		ClosureCount = min(SubstratePixelHeader.ClosureCount, SUBSTRATE_MATERIAL_CLOSURE_COUNT);
 
 		if (ClosureCount > 0)
 		{
 			FSubstrateClosureOffset Offsets = (FSubstrateClosureOffset)0;
 			Offsets.ClosureCount = ClosureCount;
 
-			UNROLL_N(SUBSTRATE_MAX_CLOSURE_COUNT_FOR_CLOSUREOFFSET)
+			UNROLL_N(SUBSTRATE_MATERIAL_CLOSURE_COUNT)
 			for (uint ClosureIndex = 0; ClosureIndex < ClosureCount; ++ClosureIndex)
 			{
 				Offsets.ClosureOffsets[ClosureIndex] = SubstrateAddressing.CurrentIndex;
@@ -542,6 +542,7 @@ void ClosureTileMainCS(uint2 GroupThreadId : SV_GroupThreadID, uint2 GroupId : S
 
 #endif // PERMUTATION_WAVE_OPS
 
+	#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (LinearIndex == 0)
 	{
 		if (TileClosureCount > 1)
@@ -560,5 +561,6 @@ void ClosureTileMainCS(uint2 GroupThreadId : SV_GroupThreadID, uint2 GroupId : S
 			}
 		}
 	}
+	#endif
 }
 #endif // SHADER_CLOSURE_TILE

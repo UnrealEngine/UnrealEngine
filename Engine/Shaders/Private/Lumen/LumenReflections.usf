@@ -62,13 +62,13 @@ void ReflectionTileClassificationMarkCS(
 
 	bool bIsValid = all(DispatchThreadId.xy < View.ViewRectMinAndSize.zw);
 	bool bIsAnyValid = bIsValid;
-	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId.xy + View.ViewRectMinAndSize.xy, SUBTRATE_GBUFFER_FORMAT == 1 ? DispatchThreadId.z : 0);
+	const FLumenMaterialCoord Coord = GetLumenMaterialCoord(DispatchThreadId.xy + View.ViewRectMinAndSize.xy, DispatchThreadId.z);
 	const uint3 FlattenTileCoord = uint3(GroupId, Coord.ClosureIndex);
 
 	const uint2 DownSampleDepthCoord = DispatchThreadId.xy / ReflectionDownsampleFactorXY + ReflectionTracingViewMin;
 	const bool bIsDownSampleDepthCoordValid = all(DownSampleDepthCoord < ReflectionTracingViewMin + ReflectionTracingViewSize);
 
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	if (bIsValid && Coord.ClosureIndex > 0)
 	{
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(Coord.SvPosition, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
@@ -134,7 +134,7 @@ void ReflectionTileClassificationBuildListsCS(
 
 	uint  TileUsed = 0;
 	uint2 TileCoordinate = GroupId.xy * THREADGROUP_SIZE + GroupThreadId;
-	uint  ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 ? GroupId.z : 0;
+	uint  ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
 
 	// Gather whether any of the resolve tiles corresponding to this tracing tile were used
 	for (uint Y = 0; Y < ReflectionDownsampleFactorXY.y; Y++)
@@ -181,7 +181,7 @@ void ReflectionTileClassificationBuildListsCS(
 			// The tile locality ultimately affects trace coherency, since trace compaction pulls from neighboring tiles
 			FReflectionTileData TileData;
 			TileData.Coord        = GroupId.xy * THREADGROUP_SIZE + ThreadOffset;
-			TileData.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 ? GroupId.z : 0;
+			TileData.ClosureIndex = SUBTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1 ? GroupId.z : 0;
 			const bool bIsValid   = all(TileData.Coord < TileViewportDimensions);
 			#endif
 
@@ -321,11 +321,13 @@ void ReflectionGenerateRaysCS(
 				const FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 				const FSubstrateIntegrationSettings Settings = InitSubstrateIntegrationSettings(false /*bForceFullyRough*/, Substrate.bRoughDiffuse, Substrate.PeelLayersAboveDepth, Substrate.bRoughnessTracking);
 
+				#if SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 				if (Coord.ClosureIndex > 0)
 				{
 					const uint OffsetAddress = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[Coord.SvPosition], Coord.ClosureIndex, SubstratePixelHeader.ClosureCount);
 					SubstrateSeekClosure(SubstrateAddressing, OffsetAddress);
 				}
+				#endif
 				FSubstrateBSDF BSDF = UnpackSubstrateBSDF(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 
 				// We set slabs BSDFs as having a single specular lob without haziness.
@@ -408,7 +410,7 @@ void ReflectionGenerateRaysCS(
 		RWDownsampledClosureIndex[ReflectionTracingCoord.xy] = SubstratePackClosureIndex(Material.ClosureIndex);
 		#endif
 	}
-#if SUBTRATE_GBUFFER_FORMAT==1
+#if SUBTRATE_GBUFFER_FORMAT==1 && SUBSTRATE_MATERIAL_CLOSURE_COUNT > 1
 	// Check at the tile level if there are several BSDFs
 	else if (TileData.ClosureIndex > 0)
 	{
