@@ -1202,11 +1202,6 @@ mu::Ptr<mu::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutab
 			{
 				Result = GenerateMutableSourceImage(FollowPin, GenerationContext, ReferenceTextureSize);
 			}
-			else
-			{
-				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNotLinked_Image", "Macro Instance Pin {0} is not linked."), FText::FromName(Pin->PinName));
-				GenerationContext.Log(Msg, Node);
-			}
 		}
 		else
 		{

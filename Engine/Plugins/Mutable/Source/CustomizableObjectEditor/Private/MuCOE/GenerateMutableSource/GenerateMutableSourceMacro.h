@@ -52,11 +52,6 @@ mu::Ptr<T> GenerateMutableSourceMacro(const UEdGraphPin& Pin, FMutableGraphGener
 			{
 				Result = GenerationFunction(FollowPin, GenerationContext);
 			}
-			else
-			{
-				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNotLinked", "Macro Instance Pin {0} is not linked."), FText::FromName(Pin.PinName));
-				GenerationContext.Log(Msg, Node);
-			}
 		}
 		else
 		{

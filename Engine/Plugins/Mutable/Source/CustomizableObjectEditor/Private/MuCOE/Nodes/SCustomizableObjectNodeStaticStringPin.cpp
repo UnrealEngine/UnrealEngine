@@ -11,6 +11,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 
@@ -68,6 +69,16 @@ FText SCustomizableObjectNodeStaticStringPin::GetNodeStringValue() const
 	{
 		return FText::FromString(ParameterNode->GetParameterName());
 	}
+	else if (const UCustomizableObjectNodeVariation* VariationNode = Cast<UCustomizableObjectNodeVariation>(Node))
+	{
+		for (int32 VariationIndex = 0; VariationIndex < VariationNode->GetNumVariations(); ++VariationIndex)
+		{
+			if (VariationNode->VariationTagPin(VariationIndex) == GraphPinObj)
+			{
+				return FText::FromString(VariationNode->GetVariationTag(VariationIndex));
+			}
+		}
+	}
 
 	return FText();
 }
@@ -104,6 +115,18 @@ void SCustomizableObjectNodeStaticStringPin::OnTextCommited(const FText& InValue
 	else if (UCustomizableObjectNodeParameter* ParameterNode = Cast<UCustomizableObjectNodeParameter>(Node))
 	{
 		ParameterNode->SetParameterName(InValue.ToString());
+	}
+	else if (UCustomizableObjectNodeVariation* VariationNode = Cast<UCustomizableObjectNodeVariation>(Node))
+	{
+		for (int32 VariationIndex = 0; VariationIndex < VariationNode->GetNumVariations(); ++VariationIndex)
+		{
+			if (VariationNode->VariationTagPin(VariationIndex) == GraphPinObj && VariationNode->VariationsData.IsValidIndex(VariationIndex))
+			{
+				VariationNode->VariationsData[VariationIndex].Tag = InValue.ToString();
+
+				break;
+			}
+		}
 	}
 }
 

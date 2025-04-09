@@ -4640,11 +4640,6 @@ mu::Ptr<mu::NodeMesh> GenerateMutableSourceMesh(const UEdGraphPin* Pin,
 			{
 				Result = GenerateMutableSourceMesh(FollowPin, GenerationContext, BaseMeshData, bLinkedToExtendMaterial, bOnlyConnectedLOD);
 			}
-			else
-			{
-				FText Msg = FText::Format(LOCTEXT("MacroTunnelError_PinNotLinked_Mesh", "Macro Instance Pin {0} is not linked."), FText::FromName(Pin->PinName));
-				GenerationContext.Log(Msg, Node);
-			}
 		}
 		else
 		{

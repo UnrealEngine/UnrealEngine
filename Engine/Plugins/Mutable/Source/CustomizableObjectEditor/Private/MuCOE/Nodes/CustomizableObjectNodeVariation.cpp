@@ -162,6 +162,8 @@ void UCustomizableObjectNodeVariation::BackwardsCompatibleFixup(int32 Customizab
 	{
 		ReconstructNode();
 	}
+
+	// TODO(Max UE-268615): Remove the tag name from the variation pins since now there is a pin with a textbox for it.
 }
 
 
