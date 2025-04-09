@@ -217,6 +217,13 @@ bool IsHairStrandsSimulationEnable()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FVector3f FHairTransientResources::GetTranslatedWorldOffsetCorrection(const FViewInfo& View) const
+{ 
+	return FVector3f(View.ViewMatrices.GetPreViewTranslation() - TranslatedWorldOffsetView0); 
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FHairGroupPublicData::FHairGroupPublicData(uint32 InGroupIndex, const FName& InOwnerName)
 {
 	GroupIndex = InGroupIndex;
@@ -450,17 +457,22 @@ void UpdateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views
 
 			if (Out.InstancesVisibilityType.IsValidIndex(Instance->RegisteredIndex) && Out.InstancesVisibilityType[Instance->RegisteredIndex] == EHairInstanceVisibilityType::NotVisible && bCompatible)
 			{
-				if (IsHairStrandsVisibleInShadows(Views[0], *Instance))
+				for (const FViewInfo& View : Views)
 				{
-					if (bStrands) 		
-					{ 
-						Out.VisibleStrands.Add(Instance);
-						Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::StrandsShadowView;
-					}
-					else if (bCardsOrMeshes) 
-					{ 
-						Out.VisibleCardsOrMeshes_Shadow.Add(Instance);
-						Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::CardsOrMeshesShadowView;
+					if (IsHairStrandsVisibleInShadows(View, *Instance))
+					{
+						if (bStrands)
+						{ 
+							Out.VisibleStrands.Add(Instance);
+							Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::StrandsShadowView;
+							break;
+						}
+						else if (bCardsOrMeshes) 
+						{ 
+							Out.VisibleCardsOrMeshes_Shadow.Add(Instance);
+							Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::CardsOrMeshesShadowView;
+							break;
+						}
 					}
 				}
 			}
@@ -554,12 +566,10 @@ void AddVisibleShadowCastingLight(const FScene& Scene, TArray<FViewInfo>& Views,
 				}
 				Data.ViewFrustumInLightSpace.Init();
 				Data.LightInfo = LightSceneInfo;
-				break;
 			}
 			else
 			{
 				View.HairStrandsViewData.VisibleShadowCastingLights.Add(LightSceneInfo);
-				break;
 			}
 		}
 	}

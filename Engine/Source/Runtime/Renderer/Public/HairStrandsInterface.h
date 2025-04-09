@@ -429,6 +429,8 @@ struct FHairTransientResources
 	TBitArray<> bIsGroupAABBValid;
 	FRDGBufferRef    GroupAABBBuffer = nullptr;
 	FRDGBufferSRVRef GroupAABBSRV = nullptr;
+	FVector3d TranslatedWorldOffsetView0 = FVector3d::ZeroVector; // View[0]'s Translated World Offset, as all ClusterAABB & GroupAABB are expressed relative to this
+	FVector3f GetTranslatedWorldOffsetCorrection(const FViewInfo& View) const;
 
 	// Cluster AABB
 	TArray<FUintVector2> ClusterAABBOffetAndCounts;

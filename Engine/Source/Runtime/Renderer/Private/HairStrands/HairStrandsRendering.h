@@ -21,7 +21,7 @@
 #include "HairStrandsInterface.h"
 #include "HairStrandsData.h"
 
-FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilder, FScene* Scene);
+FHairTransientResources* AllocateHairTransientResources(FRDGBuilder& GraphBuilder, FScene* Scene, const TArray<FViewInfo>& Views);
 
 void RenderHairPrePass(
 	FRDGBuilder& GraphBuilder,

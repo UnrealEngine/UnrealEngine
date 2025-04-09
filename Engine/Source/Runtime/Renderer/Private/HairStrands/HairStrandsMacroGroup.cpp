@@ -31,6 +31,7 @@ class FHairMacroGroupAABBCS : public FGlobalShader
 		SHADER_PARAMETER(float, PixelSizeAtDepth1)
 		SHADER_PARAMETER(float, NumPixelPerVoxel)
 		SHADER_PARAMETER(uint32, VoxelPageResolution)
+		SHADER_PARAMETER(FVector3f, TranslatedWorldOffsetCorrection)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, RegisteredIndexBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<int>, InGroupAABBBuffer)
@@ -98,7 +99,8 @@ static void AddHairMacroGroupAABBPass(
 	Parameters->View			    			= View.ViewUniformBuffer;
 	Parameters->MacroGroupCount					= MacroGroupCount;
 	Parameters->PassCount						= FMath::DivideAndRoundUp(MacroGroupCount, FHairMacroGroupAABBCS::GetGroupSize());
-	
+	Parameters->TranslatedWorldOffsetCorrection = TransientResources.GetTranslatedWorldOffsetCorrection(View);
+
 	TShaderMapRef<FHairMacroGroupAABBCS> ComputeShader(View.ShaderMap);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

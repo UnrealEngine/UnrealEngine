@@ -12,6 +12,7 @@ float PixelSizeAtDepth1;
 float NumPixelPerVoxel;
 uint  VoxelPageResolution;
 uint  PassCount;
+float3 TranslatedWorldOffsetCorrection;
 
 // Group data packed as {uint3 AABBMin, uint3 AABBMax}
 Buffer<uint> RegisteredIndexBuffer;
@@ -37,7 +38,12 @@ void Main(uint2 DispatchThreadId : SV_DispatchThreadID, uint LinearIndex : SV_Gr
 		if (BoundIndex < MacroGroupCount)
 		{
 			const uint RegisteredIndex = RegisteredIndexBuffer[BoundIndex];
-			const FHairAABB Bound = ReadHairAABB(RegisteredIndex, InGroupAABBBuffer);
+			FHairAABB Bound = ReadHairAABB(RegisteredIndex, InGroupAABBBuffer);
+			
+			// Correct View0 translated world offset to ViewX translated world offset
+			Bound.Min += TranslatedWorldOffsetCorrection;
+			Bound.Max += TranslatedWorldOffsetCorrection;
+
 			if (PassIt == 0)
 			{
 				g_MinBounds[LinearIndex] = Bound.Min;

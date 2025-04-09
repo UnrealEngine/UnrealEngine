@@ -168,6 +168,7 @@ uint			MacroGroupId;
 uint			bUseMacroGroupBoundCPU;
 float3			MacroGroupBoundCPU_TranslatedWorldMinAABB;
 float3			MacroGroupBoundCPU_TranslatedWorldMaxAABB;
+float3			TranslatedWorldOffsetCorrection;
 
 Buffer<int>		GroupAABBsBuffer;
 Buffer<int>		ClusterAABBsBuffer;
@@ -280,6 +281,10 @@ void MarkValid_PrepareCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	{
 		MacroGroupBound = ReadHairAABB(MacroGroupId, MacroGroupVoxelAlignedAABBBuffer);
 		GroupBound = ReadHairAABB(InstanceRegisteredIndex, GroupAABBsBuffer);
+
+		// Correct View0 translated world offset to ViewX translated world offset
+		GroupBound.Min += TranslatedWorldOffsetCorrection;
+		GroupBound.Max += TranslatedWorldOffsetCorrection;
 	}
 
 	const uint3 MinCoord = PositionToCoord(GroupBound.Min, MacroGroupBound.Min, MacroGroupBound.Max, PageIndexResolution);

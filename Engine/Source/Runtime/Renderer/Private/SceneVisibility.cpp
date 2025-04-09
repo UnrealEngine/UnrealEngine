@@ -4760,7 +4760,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
 		{
 			CreateHairStrandsBookmarkParameters(Scene, Views, AllViews, Parameters, false /*bComputeVisibleInstances*/);
-			Parameters.TransientResources = AllocateHairTransientResources(GraphBuilder, Scene);
+			Parameters.TransientResources = AllocateHairTransientResources(GraphBuilder, Scene, Views);
 			if (Parameters.HasInstances())
 			{
 				if (Scene && IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()))
