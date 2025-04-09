@@ -316,6 +316,13 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 		TabManager->TryInvokeTab(ViewportTabID);
 	}
 
+	// default hide the details tab
+	TSharedPtr<SDockTab> DetailsTab = TabManager->FindExistingLiveTab(FBaseAssetToolkit::DetailsTabID);
+	if (DetailsTab.IsValid())
+	{
+		DetailsTab->RequestCloseTab();
+	}
+
 	check(ToolkitHost.IsValid());
 	TSharedPtr<IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
 	ModeUILayer = MakeShared<FMetaHumanCharacterEditorModeUILayer>(PinnedToolkitHost.Get());
@@ -1030,6 +1037,11 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 		{
 			switch (AnimationController)
 			{
+			case EMetaHumanCharacterAnimationController::None:
+			{
+				DrivingActor->ResetAnimInstance();
+				break;
+			}
 			case EMetaHumanCharacterAnimationController::AnimSequence:
 			{
 				DrivingActor->InitPreviewAnimInstance();

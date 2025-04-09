@@ -20,6 +20,7 @@ DECLARE_DELEGATE_OneParam(FOnMetaHumanPreviewModeChanged, EMetaHumanCharacterSki
 UENUM()
 enum class EMetaHumanCharacterAnimationController : uint8
 {
+	None UMETA(DisplayName = "None"),
 	AnimSequence UMETA(DisplayName = "AnimSequence"),
 	LiveLink UMETA(DisplayName = "LiveLink")
 };

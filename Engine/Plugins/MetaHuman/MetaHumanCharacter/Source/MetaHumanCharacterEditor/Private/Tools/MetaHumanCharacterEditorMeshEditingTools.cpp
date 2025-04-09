@@ -404,6 +404,8 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
  
 	check(ViewportClient);
 
+	// ensure we are in orbit mode
+	ViewportClient->ToggleOrbitCamera(true);
 	const FMatrix CameraRot = ViewportClient->GetViewTransform().ComputeOrbitMatrix();
 	const FVector CameraRight = CameraRot.GetTransposed().GetUnitAxis(EAxis::Y);
 	const FVector CameraUp = CameraRot.GetTransposed().GetUnitAxis(EAxis::Z);

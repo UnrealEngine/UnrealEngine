@@ -80,6 +80,15 @@ void AMetaHumanInvisibleDrivingActor::SetLiveLinkSubjectNameChanged(FName InLive
 	}
 }
 
+void AMetaHumanInvisibleDrivingActor::ResetAnimInstance()
+{
+	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();
+	if (ensure(SkelMeshComponent))
+	{
+		SkelMeshComponent->SetAnimInstanceClass(nullptr);
+	}
+}
+
 void AMetaHumanInvisibleDrivingActor::InitLiveLinkAnimInstance()
 {
 	USkeletalMeshComponent* SkelMeshComponent = GetSkeletalMeshComponent();

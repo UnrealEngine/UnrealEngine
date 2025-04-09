@@ -16,6 +16,7 @@ class AMetaHumanInvisibleDrivingActor : public ASkeletalMeshActor
 public:
 	AMetaHumanInvisibleDrivingActor();
 	void SetBodySkeletalMesh(TNotNull<USkeletalMesh*> InBodyMesh) const;
+	void ResetAnimInstance();
 	void InitPreviewAnimInstance();
 	void InitLiveLinkAnimInstance();
 
