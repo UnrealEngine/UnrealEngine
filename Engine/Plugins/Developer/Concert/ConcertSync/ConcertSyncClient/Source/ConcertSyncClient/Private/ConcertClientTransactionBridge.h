@@ -11,7 +11,7 @@ namespace ConcertClientTransactionBridgeUtil
 	struct FTransactedObjectState;
 }
 
-class FConcertClientTransactionBridge : public IConcertClientTransactionBridge
+class FConcertClientTransactionBridge final : public IConcertClientTransactionBridge
 {
 public:
 	FConcertClientTransactionBridge();
@@ -33,7 +33,10 @@ public:
 
 	virtual void RegisterTransactionFilter(FName FilterName, FOnFilterTransactionDelegate FilterDelegate) override;
 	virtual void UnregisterTransactionFilter(FName FilterName) override;
-	
+
+	virtual void StartBridge() override;
+	virtual void StopBridge() override;
+
 private:
 	/** Called to handle a transaction state change */
 	void HandleTransactionStateChanged(const FTransactionContext& InTransactionContext, const ETransactionStateEventType InTransactionState);

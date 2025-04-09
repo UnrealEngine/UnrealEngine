@@ -18,6 +18,8 @@
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/WeakObjectPtr.h"
 
 #if WITH_EDITOR
 	#include "Editor.h"
@@ -42,17 +44,31 @@ static TAutoConsoleVariable<int32> CVarIgnoreTransactionIncludeFilter(TEXT("Conc
 static TAutoConsoleVariable<int32> CVarAlwaysSuspendBroadcastUndoRedo(TEXT("Concert.AlwaysSuspendBroadcastUndoRedo"), 0,
 																	  TEXT("Always suspend the undo/redo broadcast message. Can help with transactions that steal user focus."));
 
+UClass* LoadClassHelper(const FSoftClassPath& ClassPath)
+{
+	static TMap<FSoftClassPath, TWeakObjectPtr<UClass>> ClassCache;
+	if (TWeakObjectPtr<UClass>* ExistingClass = ClassCache.Find(ClassPath))
+	{
+		if (ExistingClass->IsStale())
+		{
+			*ExistingClass = ClassPath.TryLoadClass<UObject>();
+		}
+		return ExistingClass->Get();
+	}
+	return ClassCache.Add(ClassPath, ClassPath.TryLoadClass<UObject>()).Get();
+}
+	
 bool RunTransactionFilters(const TArray<FTransactionClassFilter>& InFilters, UObject* InObject)
 {
 	bool bMatchFilter = false;
 	for (const FTransactionClassFilter& TransactionFilter : InFilters)
 	{
-		UClass* TransactionOuterClass = TransactionFilter.ObjectOuterClass.TryLoadClass<UObject>();
+		UClass* TransactionOuterClass = LoadClassHelper(TransactionFilter.ObjectOuterClass);
 		if (!TransactionOuterClass || InObject->IsInA(TransactionOuterClass))
 		{
 			for (const FSoftClassPath& ObjectClass : TransactionFilter.ObjectClasses)
 			{
-				UClass* TransactionClass = ObjectClass.TryLoadClass<UObject>();
+				UClass* TransactionClass = LoadClassHelper(ObjectClass);
 				if (TransactionClass && InObject->IsA(TransactionClass))
 				{
 					bMatchFilter = true;
@@ -714,27 +730,12 @@ FConcertClientTransactionBridge::FConcertClientTransactionBridge()
 	, bIncludeNonPropertyObjectData(true)
 	, bIncludeAnnotationObjectChanges(GetDefault<UConcertSyncConfig>()->bIncludeAnnotationObjectChanges)
 {
-	ConditionalBindUnderlyingLocalTransactionEvents();
-
-	FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FConcertClientTransactionBridge::OnEngineInitComplete);
 	FCoreDelegates::OnEndFrame.AddRaw(this, &FConcertClientTransactionBridge::OnEndFrame);
 }
 
 FConcertClientTransactionBridge::~FConcertClientTransactionBridge()
 {
-#if WITH_EDITOR
-	// Unregister Object Transaction events
-	if (GUnrealEd)
-	{
-		if (UTransBuffer* TransBuffer = Cast<UTransBuffer>(GUnrealEd->Trans))
-		{
-			TransBuffer->OnTransactionStateChanged().RemoveAll(this);
-		}
-	}
-	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
-#endif
-
-	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
+	StopBridge();
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 }
 
@@ -1314,6 +1315,43 @@ void FConcertClientTransactionBridge::ConditionalBindUnderlyingLocalTransactionE
 		}
 	}
 #endif
+}
+
+void FConcertClientTransactionBridge::StartBridge()
+{
+	if (GIsRunning)
+	{
+		ConditionalBindUnderlyingLocalTransactionEvents();
+	}
+	else
+	{
+		// Wait until the engine init has been completed to bind to transaction events.
+		FCoreDelegates::OnFEngineLoopInitComplete.AddRaw(this, &FConcertClientTransactionBridge::OnEngineInitComplete);
+	}
+}
+
+
+void FConcertClientTransactionBridge::StopBridge()
+{
+	FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
+
+	if (!bHasBoundUnderlyingLocalTransactionEvents)
+	{
+		return;
+	}
+	
+#if WITH_EDITOR
+	// Unregister Object Transaction events
+	if (GUnrealEd)
+	{
+		if (UTransBuffer* TransBuffer = Cast<UTransBuffer>(GUnrealEd->Trans))
+		{
+			TransBuffer->OnTransactionStateChanged().RemoveAll(this);
+		}
+	}
+	FCoreUObjectDelegates::OnObjectTransacted.RemoveAll(this);
+#endif
+	bHasBoundUnderlyingLocalTransactionEvents = false;
 }
 
 void FConcertClientTransactionBridge::OnEngineInitComplete()

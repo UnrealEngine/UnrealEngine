@@ -201,6 +201,20 @@ public:
 
 	/** Callback to register delegate for handling transaction events */
 	virtual void UnregisterTransactionFilter(FName FilterName) = 0;
+
+	/**
+	 * Bind to the transaction system to receive transaction events.  In past versions of IConcertClientTransactionBridge,
+	 * this binding happened automatically.  To prevent possible performance impact from handling editor transactions when the bridge is
+	 * not needed, users now have to indicate when they want to start the bridge which binds to the underlying transaction system.
+	 */
+	virtual void StartBridge() = 0;
+
+	/**
+	 * Stop briding the transaction system.  After this call the bridge will unbind from any handlers to the underlying transaction system and
+	 * transaction events will not be processed. 
+	 */
+	virtual void StopBridge() = 0;
+
 protected:
 	/**
 	 * Function to access the internal bool controlling whether local transactions are currently being tracked.

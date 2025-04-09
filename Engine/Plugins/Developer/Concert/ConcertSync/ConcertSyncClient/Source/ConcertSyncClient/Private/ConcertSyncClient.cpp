@@ -48,6 +48,7 @@ void FConcertSyncClient::Startup(const UConcertClientConfig* InClientConfig, con
 	// Boot the client instance
 	ConcertClient->Configure(InClientConfig);
 	ConcertClient->Startup();
+	Bridges.TransactionBridge->StartBridge();
 
 	// if auto connection, start auto-connection routine
 	if (InClientConfig->bAutoConnect && ConcertClient->CanAutoConnect())
@@ -58,6 +59,7 @@ void FConcertSyncClient::Startup(const UConcertClientConfig* InClientConfig, con
 
 void FConcertSyncClient::Shutdown()
 {
+	Bridges.TransactionBridge->StopBridge();
 	ConcertClient->Shutdown();
 }
 
