@@ -26,6 +26,10 @@ namespace UE::IoStore
 {
 
 FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded); 
+inline bool IsHttpStatusOk(uint32 StatusCode)
+{
+	return StatusCode > 199 && StatusCode < 300;
+}
 
 enum class EHttpRedirects
 {
@@ -53,7 +57,10 @@ struct FMultiEndpointHttpClientConfig
 
 struct FMultiEndpointHttpClientResponse
 {
-	const bool	IsOk() const { return StatusCode > 199 && StatusCode < 299; }
+	const bool	IsOk() const
+	{
+		return IsHttpStatusOk(StatusCode);
+	}
 
 	FIoBuffer					Body;
 	FString						Reason;

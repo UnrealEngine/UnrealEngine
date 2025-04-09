@@ -87,7 +87,7 @@ struct FHttpRequest
 
 	~FHttpRequest() = default;
 
-	void OnRequestCompleted(int32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
+	void OnRequestCompleted(uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 	{
 		CompletionCallback(StatusCode, ErrorReason, MoveTemp(Data));
 	}

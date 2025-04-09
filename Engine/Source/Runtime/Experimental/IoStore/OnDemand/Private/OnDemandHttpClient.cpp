@@ -156,7 +156,7 @@ TIoStatusOr<FMultiEndpointHttpClientResponse> FMultiEndpointHttpClient::Get(FAns
 			// Busy loop
 		}
 
-		if (StatusCode > 199 && StatusCode < 300)
+		if (IsHttpStatusOk(StatusCode))
 		{
 			FMultiEndpointHttpClientResponse Response
 			{

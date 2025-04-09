@@ -3,7 +3,7 @@
 #pragma once
 
 #ifndef UE_ENABLE_REQUEST_THREAD
-	#define UE_ENABLE_REQUEST_THREAD 0
+	#define UE_ENABLE_REQUEST_THREAD 1
 #endif
 
 #if UE_ENABLE_REQUEST_THREAD
@@ -33,7 +33,7 @@ class FOnDemandThread final
 	: public FRunnable
 {
 public:
-	using FCompletionCallback = TUniqueFunction<void(int32 /*StatusCode*/ , FStringView/*ErrorReason*/, FIoBuffer&& /*Data*/)>;
+	using FCompletionCallback = TUniqueFunction<void(uint32 /*StatusCode*/ , FStringView/*ErrorReason*/, FIoBuffer&& /*Data*/)>;
 	using FRequestHandle = void*;
 	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
 
