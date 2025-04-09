@@ -235,8 +235,8 @@ void SDockingArea::OnTabFoundNewHome( const TSharedRef<SDockTab>& RelocatedTab, 
 
 	// The last tab has been successfully relocated elsewhere.
 	// Destroy this window.
-	TSharedPtr<SWindow> ParentWindow = ParentWindowPtr.Pin();
-	if ( bManageParentWindow && bCleanUpUponTabRelocation && ParentWindow != NewOwnerWindow )
+	TSharedPtr<SWindow> ParentWindow = GetParentWindow();
+	if (ParentWindow.IsValid() && bManageParentWindow && bCleanUpUponTabRelocation && ParentWindow != NewOwnerWindow)
 	{
 		ParentWindow->SetRequestDestroyWindowOverride( FRequestDestroyWindowOverride() );
 		ParentWindow->RequestDestroyWindow();
