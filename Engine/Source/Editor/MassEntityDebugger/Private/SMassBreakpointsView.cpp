@@ -64,6 +64,11 @@ void SMassBreakpointsView::RefreshBreakpoints()
 	if (DebuggerModel && DebuggerModel->Environment && DebuggerModel->Environment->EntityManager.IsValid())
 	{
 		FMassDebugger::FEnvironment* Env = FMassDebugger::FindEnvironmentForEntityManager(DebuggerModel->Environment->EntityManager.Pin().ToSharedRef().Get());
+		if (Env == nullptr)
+		{
+			return;
+		}
+
 		TMultiMap<const UScriptStruct*, FMassEntityHandle>::TIterator FragmentIterator = Env->FragmentWriteBreakpoints.CreateIterator();
 		for (; FragmentIterator; ++FragmentIterator)
 		{
