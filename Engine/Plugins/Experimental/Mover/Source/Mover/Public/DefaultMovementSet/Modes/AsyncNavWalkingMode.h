@@ -67,6 +67,10 @@ public:
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
 
+	/** If attempting to stray off the nav mesh, should we slide along the edge instead? See @BehaviorOffNavMesh for cases where a sliding move can't be determined. */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
+	bool bSlideAlongNavMeshEdge = false;
+	
 
 	UPROPERTY(Transient)
 	float NavMeshProjectionTimer;

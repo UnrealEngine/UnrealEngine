@@ -226,7 +226,23 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		}
 		
 		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavDataInterface.Get());
+		bool bHasNavigationData = false;
+
+		if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
+		{
+			bHasNavigationData = NavDataInterface.Get()->FindMoveAlongSurface(CachedNavLocation, AdjustedDest, OUT DestNavLocation);
+
+			if (bHasNavigationData)
+			{
+				AdjustedDest = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(AdjustedDest, UpDirection);
+			}
+		}
+		else
+		{
+			bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavDataInterface.Get());
+		}
+
+
 		if (!bHasNavigationData)
 		{
 			// Can't find nav mesh at this location, so we need to do something else
@@ -249,6 +265,11 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 				case EOffNavMeshBehavior::DoNotMove:
 					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Cannot move."), *GetNameSafe(MoverComp->GetOwner()), *AdjustedDest.ToCompactString());
 					// nothing to be done
+					break;
+
+				case EOffNavMeshBehavior::RotateOnly:
+					FHitResult MoveHitResult;
+					UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, FVector::ZeroVector, TargetOrientQuat, /*bSweep?*/ false, MoveHitResult, ETeleportType::None, MoveRecord);
 					break;
 			}
 

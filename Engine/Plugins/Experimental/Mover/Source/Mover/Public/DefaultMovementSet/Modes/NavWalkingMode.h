@@ -22,14 +22,17 @@ namespace NavWalkingBlackBoard
 UENUM(BlueprintType)
 enum class EOffNavMeshBehavior : uint8
 {
-	/** We change to normal walking mode and re-attempt the move. Something will later need to switch back to nav walking. */
+	/** We change to normal walking mode and re-attempt the move. Typically this is more expensive than nav walking, and we'll later need to switch back to nav walking. */
 	SwitchToWalking = 0        UMETA(DisplayName = "Switch to Walking Mode"),
 
 	/** We proceed to move as directed, but height may diverge from the floor until we return to a valid nav mesh. */
 	MoveWithoutNavMesh = 1     UMETA(DisplayName = "Move Without Nav Mesh"),
 
-	/** We do not move. Movement will continue later if nav mesh becomes available. */
-	DoNotMove = 2			   UMETA(DisplayName = "Do Not Move"),
+	/** We do not move. Movement will continue once instructed to move over nav mesh again. */
+	DoNotMove = 2			   UMETA(DisplayName = "Do Not Move or Rotate"),
+
+	/** We do not move, but will allow rotation in place. Movement will continue once instructed to move over nav mesh again. */
+	RotateOnly = 3			   UMETA(DisplayName = "Rotate Only"),
 };
 
 
@@ -89,6 +92,9 @@ public:
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
 	EOffNavMeshBehavior BehaviorOffNavMesh = EOffNavMeshBehavior::SwitchToWalking;
 
+	/** If attempting to stray off the nav mesh, should we attempt to slide along the edge instead? See @BehaviorOffNavMesh for cases where a sliding move can't be determined. */
+	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadWrite)
+	bool bSlideAlongNavMeshEdge = false;
 	
 	UPROPERTY(Transient)
 	float NavMeshProjectionTimer;

@@ -185,7 +185,7 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	}
 	
 	bool bSameNavLocation = false;
-	if (CachedNavLocation.NodeRef != INVALID_NAVNODEREF)
+	if (CachedNavLocation.HasNodeRef())
 	{
 		if (bProjectNavMeshWalking)
 		{
@@ -232,7 +232,23 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		}
 		
 		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(TargetFeetLocation, DestNavLocation, NavDataInterface.Get());
+		bool bHasNavigationData = false;
+
+		if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
+		{
+			bHasNavigationData = NavDataInterface.Get()->FindMoveAlongSurface(CachedNavLocation, TargetFeetLocation, OUT DestNavLocation);
+
+			if (bHasNavigationData)
+			{
+				TargetFeetLocation = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(TargetFeetLocation, UpDirection);
+			}
+		}
+		else
+		{
+			bHasNavigationData = FindNavFloor(TargetFeetLocation, OUT DestNavLocation, NavDataInterface.Get());
+		}
+
+
 		if (!bHasNavigationData)
 		{
 			// Can't find nav mesh at this location, so we need to do something else
@@ -256,6 +272,10 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 				case EOffNavMeshBehavior::DoNotMove:
 					UE_LOG(LogMover, Verbose, TEXT("%s could not find valid navigation data at location %s. Cannot move."), *GetNameSafe(MoverComp->GetOwner()), *TargetFeetLocation.ToCompactString());
 					// nothing to be done
+					break;
+
+				case EOffNavMeshBehavior::RotateOnly:
+					RotationInProgress = TargetRotation;
 					break;
 			}
 
