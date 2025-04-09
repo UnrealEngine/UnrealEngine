@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/FileManager.h"
 #include "IMediaAssetsModule.h"
 #include "IMediaClock.h"
 #include "IMediaClockSink.h"
@@ -72,6 +73,69 @@ namespace UE::MediaPlateComponent
 	{
 		return InPlaylist ? InPlaylist->Get(InPlaylistIndex) : nullptr;
 	}
+
+#if WITH_EDITOR
+	/**
+	 * Legacy support code to extract a media path compatible with SpawnMediaSourceForString from the
+	 * existing MediaSource.
+	 * 
+	 * @param InExternalMediaSource Existing media source we want to extract a path from.
+	 * @param InOuter Outer object for the temporary creation of a media source to validate.
+	 * @return Extracted path.
+	 */
+	FString ExtractExternalMediaPath(const UMediaSource* InExternalMediaSource, UObject* InOuter)
+	{
+		FString MediaPath = InExternalMediaSource->GetUrl();
+
+		const FString FilePrefix(TEXT("file://"));
+		const FString ImgPrefix(TEXT("img://"));
+		if (MediaPath.StartsWith(FilePrefix))
+		{
+			MediaPath = MediaPath.RightChop(FilePrefix.Len());
+		}
+		else if (MediaPath.StartsWith(ImgPrefix))
+		{
+			// Special case of img sequence.
+			// We need to extract a path that is compatible with SpawnMediaSourceForString.
+			// As it currently stands, this requires a valid file path with extension.
+			
+			MediaPath = MediaPath.RightChop(ImgPrefix.Len());
+
+			// This is going to be a directory name
+			if (FPaths::DirectoryExists(MediaPath))
+			{
+				// Get the first compatible file.
+				TArray<FString> FoundFiles;
+				IFileManager::Get().FindFiles(FoundFiles, *MediaPath, TEXT("*"));
+				for (const FString& File : FoundFiles)
+				{
+					const FString Fullpath = FPaths::Combine(MediaPath, File);
+					if (UMediaSource::SpawnMediaSourceForString(Fullpath, InOuter))
+					{
+						MediaPath = Fullpath;
+						break;
+					}
+				}
+			}
+		}
+
+		// At least support the case if the path is within the project (otherwise, leave absolute)
+		FString RelativeToProject = MediaPath;
+		if (FPaths::MakePathRelativeTo(RelativeToProject, *FPaths::ProjectDir()))
+		{
+			if (!RelativeToProject.StartsWith(TEXT(".")))
+			{
+				// Project relative paths are expected to start with "./"
+				MediaPath = FPaths::Combine(TEXT("."), RelativeToProject);
+			}
+			else
+			{
+				MediaPath = RelativeToProject;
+			}
+		}
+		return MediaPath;
+	}
+#endif
 };
 
 /**
@@ -153,6 +217,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (MediaPlaylist_DEPRECATED)
 	{
 		InitializeMediaPlateResource();
+	}
+
+	if(MediaPlateResource.ExternalMedia_DEPRECATED)
+	{
+		// Move the existing media source.
+		ExternalMediaSource = MediaPlateResource.ExternalMedia_DEPRECATED;
+		MediaPlateResource.ExternalMedia_DEPRECATED = nullptr;
+		
+		// Update external media path to match (as best we can).
+		MediaPlateResource.LoadExternalMedia(UE::MediaPlateComponent::ExtractExternalMediaPath(ExternalMediaSource, this));
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
@@ -1460,25 +1534,14 @@ void UMediaPlateComponent::InitializeMediaPlateResource()
 	}
 	else
 	{
-		if (const UMediaSource* MediaSource = Playlist->Get(0))
+		if (UMediaSource* MediaSource = Playlist->Get(0))
 		{
 			// If outer is this, source has been created from external file
 			if (MediaSource->GetOuter() == this)
 			{
-				FString MediaPath = MediaSource->GetUrl();
-
-				const FString FilePrefix(TEXT("file://"));
-				const FString ImgPrefix(TEXT("img://"));
-				if (MediaPath.StartsWith(FilePrefix))
-				{
-					MediaPath = MediaPath.RightChop(FilePrefix.Len());
-				}
-				else if (MediaPath.StartsWith(ImgPrefix))
-				{
-					MediaPath = MediaPath.RightChop(ImgPrefix.Len());
-				}
-
-				SelectExternalMedia(MediaPath);
+				ExternalMediaSource = MediaSource;
+				// Update external media path to match (as best we can).
+				MediaPlateResource.LoadExternalMedia(UE::MediaPlateComponent::ExtractExternalMediaPath(ExternalMediaSource, this));
 			}
 			else
 			{

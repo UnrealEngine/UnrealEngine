@@ -96,6 +96,14 @@ public:
 	void Modify() const {}
 #endif	
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMediaPlateResource() = default;
+	FMediaPlateResource(const FMediaPlateResource& InOther) = default;
+	FMediaPlateResource(FMediaPlateResource&& InOther) = default;
+	FMediaPlateResource& operator=(const FMediaPlateResource&) = default;
+	FMediaPlateResource& operator=(FMediaPlateResource&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 private:
 friend class UMediaPlateComponent;
 friend class FMediaPlateResourceCustomization;
@@ -119,4 +127,10 @@ friend class FMediaPlateResourceCustomization;
 	/** User facing Playlist asset */
 	UPROPERTY(EditAnywhere, Category = "MediaPlateResource")
 	TSoftObjectPtr<UMediaPlaylist> SourcePlaylist;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "Moved to UMediaPlateComponent::ExternalMediaSource")
+	UPROPERTY(Instanced, meta=(DeprecatedProperty, DeprecationMessage="Moved to UMediaPlateComponent::ExternalMediaSource"))
+	TObjectPtr<UMediaSource> ExternalMedia_DEPRECATED;
+#endif
 };
