@@ -14,6 +14,26 @@
 
 namespace UE::Mass::ObserverManager
 {
+	struct FDeprecationHelper
+	{
+		static void HandleSingleElement(TNotNull<FMassObserverManager*> ObserverManager, const UScriptStruct& ElementType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
+		{
+			UE::Mass::FProcessingContext ProcessingContext(ObserverManager->EntityManager);
+			ProcessingContext.AuxData.InitializeAs(&ElementType);
+			FMassObserverManager::HandleElementsImpl(ProcessingContext, { EntityCollection }, MakeArrayView((const UScriptStruct**)&ElementType, 1), HandlersContainer);
+		}
+
+		static void HandleSingleElement(TNotNull<FMassObserverManager*> ObserverManager, const UScriptStruct& ElementType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation)
+		{
+			const int32 OperationIndex = int32(Operation);
+			const bool bIsFragment = UE::Mass::IsA<FMassFragment>(&ElementType);
+			check(bIsFragment || UE::Mass::IsA<FMassTag>(&ElementType));
+
+			HandleSingleElement(ObserverManager, ElementType, EntityCollection
+				, bIsFragment ? ObserverManager->FragmentObservers[OperationIndex] : ObserverManager->TagObservers[OperationIndex]);
+		}
+	};
+
 	namespace Tweakables
 	{
 		// Used as a template parameter for TInlineAllocator that we use when gathering UScriptStruct* of the observed types to process.
@@ -211,7 +231,7 @@ bool FMassObserverManager::OnCompositionChanged(UE::Mass::FProcessingContext& Pr
 		{
 			FragmentOverlap.ExportTypes(ObservedTypesOverlap);
 
-			HandleFragmentsImpl(ProcessingContext, EntityCollection, ObservedTypesOverlap, FragmentObservers[(uint8)Operation]);
+			HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypesOverlap, FragmentObservers[(uint8)Operation]);
 		}
 
 		if (bHasTagsOverlap)
@@ -219,7 +239,7 @@ bool FMassObserverManager::OnCompositionChanged(UE::Mass::FProcessingContext& Pr
 			ObservedTypesOverlap.Reset();
 			TagOverlap.ExportTypes(ObservedTypesOverlap);
 
-			HandleFragmentsImpl(ProcessingContext, EntityCollection, ObservedTypesOverlap, TagObservers[(uint8)Operation]);
+			HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypesOverlap, TagObservers[(uint8)Operation]);
 		}
 
 		return true;
@@ -249,51 +269,29 @@ bool FMassObserverManager::OnCompositionChanged(const FMassEntityHandle Entity, 
 		UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
 		ProcessingContext.bFlushCommandBuffer = false;
 		const FMassArchetypeHandle ArchetypeHandle = EntityManager.GetArchetypeForEntity(Entity);
+		FMassArchetypeEntityCollection EntityCollection(ArchetypeHandle, {Entity}, FMassArchetypeEntityCollection::NoDuplicates);
 
 		if (bHasFragmentsOverlap)
 		{
 			FragmentOverlap.ExportTypes(ObservedTypesOverlap);
-
-			HandleFragmentsImpl(ProcessingContext, FMassArchetypeEntityCollection(ArchetypeHandle, MakeArrayView(&Entity, 1)
-				, FMassArchetypeEntityCollection::NoDuplicates), ObservedTypesOverlap, FragmentObservers[(uint8)Operation]);
+			HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypesOverlap, FragmentObservers[(uint8)Operation]);
 		}
 
 		if (bHasTagsOverlap)
 		{
 			ObservedTypesOverlap.Reset();
 			TagOverlap.ExportTypes(ObservedTypesOverlap);
-
-			HandleFragmentsImpl(ProcessingContext, FMassArchetypeEntityCollection(ArchetypeHandle, MakeArrayView(&Entity, 1)
-				, FMassArchetypeEntityCollection::NoDuplicates), ObservedTypesOverlap, TagObservers[(uint8)Operation]);
+			HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypesOverlap, TagObservers[(uint8)Operation]);
 		}
 	}
 
 	return bHasFragmentsOverlap || bHasTagsOverlap;
 }
 
-void FMassObserverManager::OnElementOperation(TNotNull<const UScriptStruct*> ElementType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation)
-{
-	const bool bIsFragment = UE::Mass::IsA<FMassFragment>(ElementType);
-	check(bIsFragment || UE::Mass::IsA<FMassTag>(ElementType));
-
-	if (bIsFragment)
-	{
-		if (ObservedFragments[(uint8)Operation].Contains(*ElementType))
-		{
-			HandleSingleElementImpl(*ElementType, EntityCollection, FragmentObservers[(uint8)Operation]);
-		}
-	}
-	else if (ObservedTags[(uint8)Operation].Contains(*ElementType))
-	{
-		HandleSingleElementImpl(*ElementType, EntityCollection, TagObservers[(uint8)Operation]);
-	}
-}
-
-void FMassObserverManager::HandleFragmentsImpl(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection
-	, TArrayView<const UScriptStruct*> ObservedTypes
-	/*, const FMassFragmentBitSet& FragmentsBitSet*/, FMassObserversMap& HandlersContainer)
+void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+	, TArrayView<const UScriptStruct*> ObservedTypes, FMassObserversMap& HandlersContainer)
 {	
-	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleFragmentsImpl);
+	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleElementsImpl);
 
 	check(ObservedTypes.Num() > 0);
 
@@ -302,20 +300,8 @@ void FMassObserverManager::HandleFragmentsImpl(UE::Mass::FProcessingContext& Pro
 		ProcessingContext.AuxData.InitializeAs(Type);
 		FMassRuntimePipeline& Pipeline = (*HandlersContainer).FindChecked(Type);
 
-		UE::Mass::Executor::RunProcessorsView(Pipeline.GetMutableProcessors(), ProcessingContext, MakeArrayView(&EntityCollection, 1));
+		UE::Mass::Executor::RunProcessorsView(Pipeline.GetMutableProcessors(), ProcessingContext, EntityCollections);
 	}
-}
-
-void FMassObserverManager::HandleSingleElementImpl(const UScriptStruct& FragmentType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_HandleSingleEntityImpl);
-
-	UE::Mass::FProcessingContext ProcessingContext(EntityManager, /*DeltaSeconds=*/0.f);
-	ProcessingContext.bFlushCommandBuffer = false;
-	ProcessingContext.AuxData.InitializeAs(&FragmentType);
-	FMassRuntimePipeline& Pipeline = (*HandlersContainer).FindChecked(&FragmentType);
-
-	UE::Mass::Executor::RunProcessorsView(Pipeline.GetMutableProcessors(), ProcessingContext, MakeArrayView(&EntityCollection, 1));
 }
 
 void FMassObserverManager::AddObserverInstance(const UScriptStruct& ElementType, const EMassObservedOperation Operation, UMassProcessor& ObserverProcessor)
@@ -386,20 +372,26 @@ void FMassObserverManager::RemoveObserverInstance(const UScriptStruct& ElementTy
 //----------------------------------------------------------------------//
 void FMassObserverManager::HandleSingleEntityImpl(const UScriptStruct& FragmentType, const FMassArchetypeEntityCollection& EntityCollection, FMassObserversMap& HandlersContainer)
 {
-	HandleSingleElementImpl(FragmentType, EntityCollection, HandlersContainer);
+	UE::Mass::ObserverManager::FDeprecationHelper::HandleSingleElement(this, FragmentType, EntityCollection, HandlersContainer);
 }
 
 void FMassObserverManager::OnPostFragmentOrTagAdded(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection)
 {
-	OnPostElementAdded(&FragmentOrTagType, EntityCollection);
+	UE::Mass::ObserverManager::FDeprecationHelper::HandleSingleElement(this, FragmentOrTagType, EntityCollection, EMassObservedOperation::Add);
 }
 
 void FMassObserverManager::OnPreFragmentOrTagRemoved(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection)
 {
-	OnPreElementRemoved(&FragmentOrTagType, EntityCollection);
+	UE::Mass::ObserverManager::FDeprecationHelper::HandleSingleElement(this, FragmentOrTagType, EntityCollection, EMassObservedOperation::Remove);
 }
 
 void FMassObserverManager::OnFragmentOrTagOperation(const UScriptStruct& FragmentOrTagType, const FMassArchetypeEntityCollection& EntityCollection, const EMassObservedOperation Operation)
 {
-	OnElementOperation(&FragmentOrTagType, EntityCollection, Operation);
+	UE::Mass::ObserverManager::FDeprecationHelper::HandleSingleElement(this, FragmentOrTagType, EntityCollection, Operation);
+}
+
+void FMassObserverManager::HandleFragmentsImpl(UE::Mass::FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection
+		, TArrayView<const UScriptStruct*> ObservedTypes, FMassObserversMap& HandlersContainer)
+{
+	HandleElementsImpl(ProcessingContext, {EntityCollection}, ObservedTypes, HandlersContainer);
 }
