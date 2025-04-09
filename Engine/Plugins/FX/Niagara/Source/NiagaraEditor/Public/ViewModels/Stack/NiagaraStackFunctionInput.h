@@ -415,6 +415,7 @@ private:
 
 	NIAGARAEDITOR_API bool FilterInlineChildren(const UNiagaraStackEntry& Child) const;
 	NIAGARAEDITOR_API bool FilterForVisibleCondition(const UNiagaraStackEntry& NiagaraStackEntry) const;
+	bool FilterOnlyModified(const UNiagaraStackEntry& Child) const;
 	bool FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& NiagaraStackEntry) const;
 
 	void ReportScriptVersionChange() const;

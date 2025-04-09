@@ -33,6 +33,7 @@ protected:
 	NIAGARAEDITOR_API const TArray<UHierarchySection*>& GetHierarchySections() const;
 
 	NIAGARAEDITOR_API virtual bool FilterByActiveSection(const UNiagaraStackEntry& Child) const override;
+	bool FilterOnlyModified(const UNiagaraStackEntry& Child) const;
 private:
 	NIAGARAEDITOR_API void OnViewStateChanged();
 private:

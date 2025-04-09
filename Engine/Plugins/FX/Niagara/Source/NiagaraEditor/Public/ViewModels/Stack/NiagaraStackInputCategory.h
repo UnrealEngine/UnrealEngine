@@ -42,6 +42,7 @@ protected:
 private:
 private:
 	NIAGARAEDITOR_API bool FilterForVisibleCondition(const UNiagaraStackEntry& Child) const;
+	bool FilterOnlyModified(const UNiagaraStackEntry& Child) const;
 	NIAGARAEDITOR_API bool FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& Child) const;
 protected:
 	bool bShouldShowInStack;

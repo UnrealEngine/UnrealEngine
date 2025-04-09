@@ -31,6 +31,7 @@ void UNiagaraStackCategory::Initialize(FRequiredEntryData InRequiredEntryData, F
 {
 	Super::Initialize(InRequiredEntryData, InOwningStackItemEditorDataKey, InStackEditorDataKey);
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackCategory::FilterForVisibleCondition));
+	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackCategory::FilterOnlyModified));
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackCategory::FilterForIsInlineEditConditionToggle));
 	bShouldShowInStack = true;
 	CategorySpacer = nullptr;
@@ -90,6 +91,22 @@ bool UNiagaraStackCategory::FilterForVisibleCondition(const UNiagaraStackEntry& 
 {
 	const UNiagaraStackFunctionInput* StackFunctionInputChild = Cast<UNiagaraStackFunctionInput>(&Child);
 	return StackFunctionInputChild == nullptr || StackFunctionInputChild->GetShouldPassFilterForVisibleCondition();
+}
+
+bool UNiagaraStackCategory::FilterOnlyModified(const UNiagaraStackEntry& Child) const
+{
+	if(GetStackEditorData().GetShowOnlyModified() == false)
+	{
+		return true;
+	}
+	
+	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
+	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 bool UNiagaraStackCategory::FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& Child) const

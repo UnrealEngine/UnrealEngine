@@ -13,9 +13,11 @@
 #include "IPropertyRowGenerator.h"
 #include "PropertyEditorModule.h"
 #include "IDetailTreeNode.h"
+#include "PropertyHandle.h"
 
 #include "NiagaraPlatformSet.h"
 #include "DataHierarchyViewModelBase.h"
+#include "NiagaraStackEditorData.h"
 #include "ViewModels/Stack/NiagaraStackObjectIssueGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackObject)
@@ -43,6 +45,8 @@ void UNiagaraStackObject::Initialize(FRequiredEntryData InRequiredEntryData, UOb
 		, FObjectKey(InObject)
 		, MessageManagerRegistrationKey
 	).BindUObject(this, &UNiagaraStackObject::OnMessageManagerRefresh);
+
+	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackObject::FilterOnlyModified));
 }
 
 void UNiagaraStackObject::Initialize(
@@ -63,6 +67,8 @@ void UNiagaraStackObject::Initialize(
 	bIsTopLevel = bInIsTopLevelStruct;
 	bHideTopLevelCategories = bInHideTopLevelCategories;
 	OwningNiagaraNode = InOwningNiagaraNode;
+
+	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackObject::FilterOnlyModified));
 }
 
 void UNiagaraStackObject::SetOnFilterDetailNodes(FNiagaraStackObjectShared::FOnFilterDetailNodes InOnFilterDetailNodes, EDetailNodeFilterMode InFilterMode)
@@ -416,6 +422,33 @@ void UNiagaraStackObject::RefreshChildrenInternal(const TArray<UNiagaraStackEntr
 void UNiagaraStackObject::PostRefreshChildrenInternal()
 {
 	Super::PostRefreshChildrenInternal();
+}
+
+bool UNiagaraStackObject::FilterOnlyModified(const UNiagaraStackEntry& Child) const
+{
+	if(GetStackEditorData().GetShowOnlyModified() == false)
+	{
+		return true;
+	}
+	
+	const UNiagaraStackPropertyRow* PropertyRow = Cast<UNiagaraStackPropertyRow>(&Child);
+	if (PropertyRow == nullptr)
+	{
+		return true;
+	}
+
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow->GetDetailTreeNode()->CreatePropertyHandle();
+	if(PropertyHandle == nullptr)
+	{
+		return true;
+	}
+	
+	if(PropertyHandle->CanResetToDefault())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void UNiagaraStackObject::PropertyRowsRefreshed()

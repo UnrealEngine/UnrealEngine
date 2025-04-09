@@ -158,6 +158,12 @@ public:
 	*/
 	void SetStackEntryDisplayName(const FString& StackEntryKey, const FText& InDisplayName);
 
+	/** Gets whether or not only modified properties should be shown in the stack. */
+	bool GetShowOnlyModified() const;
+
+	/** Sets whether or not only modified properties should be shown in the stack. */
+	void SetShowOnlyModified(bool bInShowOnlyModified);
+	
 	/* Gets whether or not all advanced items should be shown in the stack. */
 	bool GetShowAllAdvanced() const;
 
@@ -247,14 +253,16 @@ private:
 	TMap<FString, FText> StackEntryKeyToDisplayName;
 	
 #endif
+
+	bool bShowOnlyModified = false;
 	
-	bool bShowAllAdvanced;
+	bool bShowAllAdvanced = false;
 
-	bool bShowOutputs;
+	bool bShowOutputs = false;
 
-	bool bShowLinkedInputs;
+	bool bShowLinkedInputs = false;
 
-	bool bShowOnlyIssues;
+	bool bShowOnlyIssues = false;
 
 	double LastScrollPosition;
 

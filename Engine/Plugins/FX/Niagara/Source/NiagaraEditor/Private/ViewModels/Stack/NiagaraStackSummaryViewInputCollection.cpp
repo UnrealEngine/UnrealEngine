@@ -43,6 +43,8 @@ void UNiagaraStackSummaryViewCollection::Initialize(FRequiredEntryData InRequire
 	GetEmitterViewModel()->GetEditorData().OnSummaryViewStateChanged().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnViewStateChanged);
 	GetEmitterViewModel()->GetSummaryHierarchyViewModel()->OnHierarchyChanged().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnViewStateChanged);
 	GetEmitterViewModel()->GetSummaryHierarchyViewModel()->OnHierarchyPropertiesChanged().AddUObject(this, &UNiagaraStackSummaryViewCollection::OnViewStateChanged);
+
+	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackSummaryViewCollection::FilterOnlyModified));
 }
 
 void UNiagaraStackSummaryViewCollection::FinalizeInternal()
@@ -618,6 +620,22 @@ bool UNiagaraStackSummaryViewCollection::FilterByActiveSection(const UNiagaraSta
 	}
 	
 	return bIsAllowed;
+}
+
+bool UNiagaraStackSummaryViewCollection::FilterOnlyModified(const UNiagaraStackEntry& Child) const
+{
+	if(GetStackEditorData().GetShowOnlyModified() == false)
+	{
+		return true;
+	}
+	
+	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
+	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void UNiagaraStackSummaryViewCollection::OnViewStateChanged()

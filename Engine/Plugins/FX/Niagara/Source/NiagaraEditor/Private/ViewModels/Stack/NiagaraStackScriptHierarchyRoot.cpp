@@ -35,6 +35,8 @@ void UNiagaraStackScriptHierarchyRoot::Initialize(FRequiredEntryData InRequiredE
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackScriptHierarchyRoot::FilterForVisibleCondition));
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackScriptHierarchyRoot::FilterForIsInlineEditConditionToggle));
 	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackScriptHierarchyRoot::FilterByActiveSection));
+	AddChildFilter(FOnFilterChild::CreateUObject(this, &UNiagaraStackScriptHierarchyRoot::FilterOnlyModified));
+	
 	FText LastActiveSection = GetStackEditorData().GetStackEntryActiveSection(GetStackEditorDataKey(), AllSectionName);
 	ActiveSection = FindSectionByName(FName(LastActiveSection.ToString()));
 }
@@ -336,6 +338,22 @@ bool UNiagaraStackScriptHierarchyRoot::FilterForVisibleCondition(const UNiagaraS
 {
 	const UNiagaraStackFunctionInput* StackFunctionInputChild = Cast<UNiagaraStackFunctionInput>(&Child);
 	return StackFunctionInputChild == nullptr || StackFunctionInputChild->GetShouldPassFilterForVisibleCondition();
+}
+
+bool UNiagaraStackScriptHierarchyRoot::FilterOnlyModified(const UNiagaraStackEntry& Child) const
+{
+	if(GetStackEditorData().GetShowOnlyModified() == false)
+	{
+		return true;
+	}
+	
+	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
+	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 bool UNiagaraStackScriptHierarchyRoot::FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& Child) const

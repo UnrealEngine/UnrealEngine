@@ -211,6 +211,16 @@ void UNiagaraStackEditorData::SetStackEntryDisplayName(const FString& StackEntry
 	}
 }
 
+bool UNiagaraStackEditorData::GetShowOnlyModified() const
+{
+	return bShowOnlyModified;
+}
+
+void UNiagaraStackEditorData::SetShowOnlyModified(bool bInShowOnlyModified)
+{
+	bShowOnlyModified = bInShowOnlyModified;
+}
+
 bool UNiagaraStackEditorData::GetShowAllAdvanced() const
 {
 	return bShowAllAdvanced;

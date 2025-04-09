@@ -83,6 +83,7 @@ protected:
 	const UHierarchySection* FindSectionByName(FName SectionName);
 	NIAGARAEDITOR_API virtual bool FilterByActiveSection(const UNiagaraStackEntry& Child) const;
 	NIAGARAEDITOR_API bool FilterForVisibleCondition(const UNiagaraStackEntry& NiagaraStackEntry) const;
+	bool FilterOnlyModified(const UNiagaraStackEntry& Child) const;
 	bool FilterForIsInlineEditConditionToggle(const UNiagaraStackEntry& NiagaraStackEntry) const;
 	
 	const FNiagaraScriptInstanceData& GetScriptInstanceData() const { return ScriptInstanceData; }

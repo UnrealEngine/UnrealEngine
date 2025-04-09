@@ -695,6 +695,32 @@ UNiagaraStackViewModel::FOnDataObjectChanged& UNiagaraStackViewModel::OnDataObje
 	return DataObjectChangedDelegate;
 }
 
+bool UNiagaraStackViewModel::GetShowOnlyModified() const
+{
+	for (TSharedRef<FTopLevelViewModel> TopLevelViewModel : TopLevelViewModels)
+	{
+		if (TopLevelViewModel->IsValid() && TopLevelViewModel->GetStackEditorData()->GetShowOnlyModified())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UNiagaraStackViewModel::SetShowOnlyModified(bool bInShowOnlyModified)
+{
+	for (TSharedRef<FTopLevelViewModel> TopLevelViewModel : TopLevelViewModels)
+	{
+		if (TopLevelViewModel->IsValid()) 
+		{
+			TopLevelViewModel->GetStackEditorData()->SetShowOnlyModified(bInShowOnlyModified);
+		}
+	}
+
+	RestartSearch();
+	RootEntry->RefreshFilteredChildren();
+}
+
 bool UNiagaraStackViewModel::GetShowAllAdvanced() const
 {
 	for (TSharedRef<FTopLevelViewModel> TopLevelViewModel : TopLevelViewModels)

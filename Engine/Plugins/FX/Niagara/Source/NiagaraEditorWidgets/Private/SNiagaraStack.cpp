@@ -59,6 +59,7 @@
 #include "Styling/StyleColors.h"
 #include "SResetToDefaultPropertyEditor.h"
 #include "Stack/SNiagaraStackScriptHierarchyRoot.h"
+#include "Widgets/Images/SLayeredImage.h"
 
 #include "ViewModels/NiagaraSystemSelectionViewModel.h"
 #include "ViewModels/Stack/NiagaraStackNote.h"
@@ -364,7 +365,9 @@ void SNiagaraStack::SynchronizeTreeExpansion()
 
 TSharedRef<SWidget> SNiagaraStack::ConstructHeaderWidget()
 {
-	return SNew(SVerticalBox)
+	TSharedPtr<SLayeredImage> ViewOptionsImage;
+	
+	TSharedRef<SWidget> Result = SNew(SVerticalBox)
 		//~ Top level object list view
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -409,12 +412,16 @@ TSharedRef<SWidget> SNiagaraStack::ConstructHeaderWidget()
 				.MenuPlacement(MenuPlacement_BelowRightAnchor)
 				.ButtonContent()
 				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+					SAssignNew(ViewOptionsImage, SLayeredImage)
+					.Image(FAppStyle::Get().GetBrush("DetailsView.ViewOptions"))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 			]
 		];
+
+	ViewOptionsImage->AddLayer(TAttribute<const FSlateBrush*>(this, &SNiagaraStack::GetViewOptionsBadgeIcon));
+
+	return Result;
 }
 
 void SNiagaraStack::UpdateSearchTextFromExternal(FText NewSearchText)
@@ -550,6 +557,16 @@ TSharedRef<SWidget> SNiagaraStack::GetViewOptionsMenu() const
 {
 	FMenuBuilder MenuBuilder(false, nullptr);
 
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ShowOnlyModifiedLabel", "Show Only Modified Properties"),
+		LOCTEXT("ShowOnlyModifiedToolTip", "Displays only properties that have been changes from their default."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this]() { StackViewModel->SetShowOnlyModified(!StackViewModel->GetShowOnlyModified()); }),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([this]() { return StackViewModel->GetShowOnlyModified() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })),
+		NAME_None, EUserInterfaceActionType::Check);
+	
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ShowAllAdvancedLabel", "Show All Advanced"),
 		LOCTEXT("ShowAllAdvancedToolTip", "Forces all advanced items to be showing in the stack."),
@@ -1283,6 +1300,16 @@ void SNiagaraStack::OnCycleThroughIssues()
 	SynchronizeTreeExpansion();
 
 	StackTree->RequestScrollIntoView(StackEntry);
+}
+
+const FSlateBrush* SNiagaraStack::GetViewOptionsBadgeIcon() const
+{
+	// Badge the icon if any view option that narrows down the results is checked
+	bool bHasBadge = (StackViewModel->GetShowOnlyModified() || StackViewModel->GetShowOnlyIssues()
+		|| StackViewModel->GetShowAllAdvanced() || StackViewModel->GetShowLinkedInputs()
+		|| StackViewModel->GetShowOutputs());
+	
+	return bHasBadge ? FAppStyle::Get().GetBrush("Icons.BadgeModified") : nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE

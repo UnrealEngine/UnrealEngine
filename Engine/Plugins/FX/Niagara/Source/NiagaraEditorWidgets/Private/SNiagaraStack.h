@@ -122,6 +122,7 @@ private:
 	FReply OnCycleThroughSystemIssues(TSharedPtr<FNiagaraSystemViewModel> SystemViewModel);
 	void OnCycleThroughIssues();
 
+	const FSlateBrush* GetViewOptionsBadgeIcon() const;
 private:
 	UNiagaraStackViewModel* StackViewModel;
 

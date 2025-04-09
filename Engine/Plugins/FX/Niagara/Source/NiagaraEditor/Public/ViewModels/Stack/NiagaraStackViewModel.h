@@ -100,6 +100,9 @@ public:
 	NIAGARAEDITOR_API FOnSearchCompleted& OnSearchCompleted();
 	NIAGARAEDITOR_API FOnDataObjectChanged& OnDataObjectChanged();
 
+	NIAGARAEDITOR_API bool GetShowOnlyModified() const;
+	NIAGARAEDITOR_API void SetShowOnlyModified(bool bInShowOnlyModified);
+	
 	NIAGARAEDITOR_API bool GetShowAllAdvanced() const;
 	NIAGARAEDITOR_API void SetShowAllAdvanced(bool bInShowAllAdvanced);
 
