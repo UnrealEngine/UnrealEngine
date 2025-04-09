@@ -708,10 +708,6 @@ namespace UnrealBuildTool
 
 			switch (CppStandard)
 			{
-				case CppStandardVersion.Cpp14:
-					OutFile.AddField("cStandard", "c11");
-					OutFile.AddField("cppStandard", "c++14");
-					break;
 				case CppStandardVersion.Cpp17:
 					OutFile.AddField("cStandard", "c17");
 					OutFile.AddField("cppStandard", "c++17");

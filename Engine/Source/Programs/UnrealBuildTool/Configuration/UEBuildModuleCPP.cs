@@ -1709,7 +1709,6 @@ namespace UnrealBuildTool
 			// Always add the cpp standard into the filename to prevent variants when the engine standard is mismatched with a project
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp14: Variant += ".Cpp14"; break;
 				case CppStandardVersion.Cpp17: Variant += ".Cpp17"; break;
 				case CppStandardVersion.Cpp20: Variant += ".Cpp20"; break;
 				case CppStandardVersion.Latest: Variant += ".CppLatest"; break;

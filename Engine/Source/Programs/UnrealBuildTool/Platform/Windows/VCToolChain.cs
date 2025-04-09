@@ -1262,12 +1262,8 @@ namespace UnrealBuildTool
 				Arguments.Add("/GR-");
 			}
 
-		
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp14:
-					Arguments.Add("/std:c++14");
-					break;
 				case CppStandardVersion.Cpp17:
 					Arguments.Add("/std:c++17");
 					break;

@@ -28,17 +28,18 @@ namespace UnrealBuildTool
 	public enum CppStandardVersion
 	{
 		/// <summary>
-		/// Supports C++14. No longer supported, code may not compile with this version.
+		/// Obsolete C++14 standard. No longer allowed, code will not compile with this version.
 		/// </summary>
+		[Obsolete("C++14 is no longer allowed, code will not compile with this version")]
 		Cpp14,
 
 		/// <summary>
-		/// Supports C++17. No longer supported, code may not compile with this version.
+		/// C++17 standard. No longer supported, code may not compile with this version.
 		/// </summary>
 		Cpp17,
 
 		/// <summary>
-		/// Supports C++20
+		/// C++20 standard
 		/// </summary>
 		Cpp20,
 
@@ -56,6 +57,11 @@ namespace UnrealBuildTool
 		/// Use the default standard version for engine modules
 		/// </summary>
 		EngineDefault = Cpp20,
+
+		/// <summary>
+		/// The minimum allowed C++ standard version. Lower values than this will cause a build error.
+		/// </summary>
+		Minimum = Cpp17,
 	}
 
 	/// <summary>

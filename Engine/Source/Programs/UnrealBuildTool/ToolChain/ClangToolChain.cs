@@ -381,9 +381,6 @@ namespace UnrealBuildTool
 			// https://clang.llvm.org/cxx_status.html
 			switch (CompileEnvironment.CppStandard)
 			{
-				case CppStandardVersion.Cpp14:
-					Arguments.Add("-std=c++14");
-					break;
 				case CppStandardVersion.Cpp17:
 					Arguments.Add("-std=c++17");
 					break;

@@ -201,7 +201,7 @@ namespace UnrealBuildTool
 		/// <param name="lowerBound">The lower bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
 		/// <param name="upperBound">The upper bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
 #pragma warning disable CA1019 // Define accessors for attribute arguments
-		public CppStandardConstrainedFilterAttribute(FilterID filterID, CppStandardVersion lowerBound = CppStandardVersion.Cpp14, CppStandardVersion upperBound = CppStandardVersion.Latest) : base(filterID)
+		public CppStandardConstrainedFilterAttribute(FilterID filterID, CppStandardVersion lowerBound = CppStandardVersion.Minimum, CppStandardVersion upperBound = CppStandardVersion.Latest) : base(filterID)
 #pragma warning restore CA1019 // Define accessors for attribute arguments
 		{
 			_lowerBound = lowerBound;
@@ -214,7 +214,7 @@ namespace UnrealBuildTool
 		/// <param name="filterName">The filter name that describes the instance of the ApplyWarningsFilter attribute.</param>
 		/// <param name="lowerBound">The lower bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
 		/// <param name="upperBound">The upper bound of the <see cref="CppStandardVersion"/> to constrain this warning attribute to.</param>
-		public CppStandardConstrainedFilterAttribute(string filterName, CppStandardVersion lowerBound = CppStandardVersion.Cpp14, CppStandardVersion upperBound = CppStandardVersion.Latest) : base(filterName)
+		public CppStandardConstrainedFilterAttribute(string filterName, CppStandardVersion lowerBound = CppStandardVersion.Minimum, CppStandardVersion upperBound = CppStandardVersion.Latest) : base(filterName)
 		{
 			_lowerBound = lowerBound;
 			_upperBound = upperBound;
