@@ -633,6 +633,12 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	if (!Result || Result->IsLateBound())
 		return false;
 
+	return false;
+
+	/// There is a bug in this code. It basically (incorrectly) treats a full (non-tiled) blob and tries to 
+	/// cull the job that generates it. Disabling for the time being as it's not a particular performance
+	/// deterrant. But this needs to be tweaked for these kinds of jobs (like T_Transform for instance)
+#if 0
 	check(Result->IsPromise());
 	TiledBlob_PromisePtr ResultPromise = GetResultPromise();
 	size_t NumRows = ResultPromise->Rows();
@@ -683,6 +689,7 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	SetPromise(0);
 
 	return bIsCulled;
+#endif 
 }
 
 AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)

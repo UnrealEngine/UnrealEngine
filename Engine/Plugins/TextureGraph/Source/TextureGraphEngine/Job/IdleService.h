@@ -30,6 +30,7 @@ public:
 	virtual							~IdleService() { }
 	virtual AsyncJobResultPtr		Tick() = 0;
 	virtual void					Stop() = 0;
+	virtual bool					ShouldRunDuringBusyUpdate() const { return false; }
 
 	void							UpdateStats(double StartTime, double EndTime, bool DidOffendTimeLimit);
 

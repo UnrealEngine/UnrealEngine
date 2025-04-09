@@ -33,6 +33,7 @@ public:
 
 	virtual AsyncJobResultPtr		Tick() override;
 	virtual void					Stop() override;
+	virtual bool					ShouldRunDuringBusyUpdate() const override { return true; }
 
 	virtual	void					QueueTransfer(BlobPtr BlobObj, Device* TargetDevice);
 	virtual void					AbortTransfer(HashType HashValue);

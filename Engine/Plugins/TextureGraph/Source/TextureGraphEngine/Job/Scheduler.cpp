@@ -69,7 +69,7 @@ void Scheduler::Update(float dt)
 	double Delta = Util::TimeDelta(TimeSinceIdleBatchRan);
 	if (Delta > IdleBusyTimeInterval)
 	{
-		UpdateIdle(true);
+		UpdateIdle(true, true);
 		ObserverSource->UpdateIdle();
 	}
 
@@ -218,11 +218,13 @@ void Scheduler::SetCaptureRenderDocNextBatch(bool bCapture /* = true */)
 	bCaptureNextBatch = bCapture;
 }
 
-AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index)
+AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index, bool bIsBusyUpdate)
 {
 	check(Index < IdleServices.size());
 	IdleServicePtr Batch = IdleServices[Index];
 	double StartTime = Util::Time();
+	if (bIsBusyUpdate && !Batch->ShouldRunDuringBusyUpdate())
+		return cti::make_ready_continuable(std::make_shared<JobResult>());
 
 	return Batch->Tick().then([this, Batch, StartTime](JobResultPtr result)
 		{
@@ -242,7 +244,7 @@ AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index)
 		});
 }
 
-void Scheduler::UpdateIdle(bool bForce)
+void Scheduler::UpdateIdle(bool bForce, bool bIsBusyUpdate)
 {
 	if (bIsDisableIdle)
 		return;
@@ -304,7 +306,7 @@ void Scheduler::UpdateIdle(bool bForce)
 
 	for (size_t IdleBatchIndex = 0; IdleBatchIndex < NumIdleBatches; IdleBatchIndex++)
 	{
-		auto Promise = UpdateIdleBatch(IdleBatchIndex);
+		auto Promise = UpdateIdleBatch(IdleBatchIndex, bIsBusyUpdate);
 		Promises.push_back(std::move(Promise));
 	}
 

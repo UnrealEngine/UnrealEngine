@@ -53,7 +53,6 @@ protected:
 	JobPArray						Parents;			/// [upstream] Jobs that this job is dependent on
 	JobPtrArray						Children;			/// [downstream] Jobs that are dependent on this job
 
-	bool							bIsTiled = true;	/// Whether the job runs in tiled mode or not. You can override this and force the job to run in non-tiled mode
 	int32							TargetId = -1;		/// What is our target
 
 	TileInvalidateMatrix			TileInvalidationMatrix; /// The tiles that were actually invalidated
@@ -69,6 +68,7 @@ protected:
 
 	int32							ReplayCount = 0;	/// Counting the number of debug replay of this job
 	bool							bIsNoCache = false;	/// Whether we should ignore the cache
+	bool							bIsTiled = true;	/// Whether the job runs in tiled mode or not. You can override this and force the job to run in non-tiled mode
 
 	JobPtrVec						JobsGeneratedPrior;	/// [Prior] The jobs that were generated from this job
 	JobPtrVec						JobsGeneratedAfter;	/// [After] The jobs that were generated from this job

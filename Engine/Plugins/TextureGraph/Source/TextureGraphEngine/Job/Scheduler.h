@@ -94,8 +94,8 @@ private:
 	void								Stop();
 	void								StopServices();
 
-	AsyncJobResultPtr					UpdateIdleBatch(size_t index);
-	void								UpdateIdle(bool bForce);
+	AsyncJobResultPtr					UpdateIdleBatch(size_t index, bool bIsBusyUpdate);
+	void								UpdateIdle(bool bForce, bool bIsBusyUpdate = false);
 
 public:
 										Scheduler();
