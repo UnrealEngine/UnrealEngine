@@ -1082,7 +1082,7 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 	}
 
 #if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(&ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
 		[this, ChunkRequest](FIoBuffer ChunkData)
 		{
 			ChunkRequest->Chunk = MoveTemp(ChunkData);
@@ -1182,7 +1182,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
 #if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(&ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
 		[this, ChunkRequest](FIoBuffer ChunkData)
 		{
 			ChunkRequest->Chunk = MoveTemp(ChunkData);

@@ -187,6 +187,21 @@ struct FOnDemandChunkInfo
 		: Entry(FOnDemandChunkEntry::Null)
 	{ }
 
+	FOnDemandChunkInfo(const FOnDemandChunkInfo& Other)
+		: SharedContainer(Other.SharedContainer)
+		, Entry(Other.Entry)
+	{
+
+	}
+
+	FOnDemandChunkInfo(FOnDemandChunkInfo&& Other)
+		: SharedContainer(MoveTemp(Other.SharedContainer))
+		, Entry(Other.Entry)
+	{
+
+	}
+
+
 	const									FIoHash& Hash() const { return Entry.Hash; }
 	uint32									RawSize() const { return Entry.RawSize; }
 	uint32									EncodedSize() const { return Entry.EncodedSize; }

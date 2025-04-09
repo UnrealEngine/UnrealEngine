@@ -41,8 +41,10 @@ public:
 	virtual ~FOnDemandThread();
 
 	static FOnDemandThread& Get();
+	
+	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
+	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
 
-	FRequestHandle IssueRequest(const FOnDemandChunkInfo* ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
 	void ReprioritizeRequest(FRequestHandle Request);
 
 	void CancelRequest(FRequestHandle Request);
@@ -65,7 +67,8 @@ private:
 	bool TryCreateHttpClient();
 	void UpdateThreadPriorityIfNeeded();
 
-	FHttpRequest* AllocateRequest();
+	FHttpRequest* AllocateRequest(FOnDemandChunkInfo&& ChunkInfo);
+
 	void DestroyRequest(FHttpRequest* Request);
 
 private:

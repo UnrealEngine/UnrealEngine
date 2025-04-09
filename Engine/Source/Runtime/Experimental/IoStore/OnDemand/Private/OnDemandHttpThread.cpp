@@ -78,6 +78,15 @@ const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
 
 struct FHttpRequest
 {
+	FHttpRequest() = default;
+	FHttpRequest(FOnDemandChunkInfo&& InChunkInfo)
+		: ChunkInfo(MoveTemp(InChunkInfo))
+	{
+
+	}
+
+	~FHttpRequest() = default;
+
 	void OnRequestCompleted(FIoBuffer&& ChunkData)
 	{
 		CompletionCallback(ChunkData);
@@ -85,17 +94,17 @@ struct FHttpRequest
 
 	FIASHostGroup HostGroup()
 	{
-		return ChunkInfo->HostGroup();
+		return ChunkInfo.HostGroup();
 	}
 
 	void GetUrl(FAnsiStringBuilderBase& Url) const
 	{
-		ChunkInfo->GetUrl(Url);
+		ChunkInfo.GetUrl(Url);
 	}
 
 	FHttpRequest* NextRequest = nullptr;
 	FOnDemandThread::FCompletionCallback CompletionCallback;
-	const FOnDemandChunkInfo* ChunkInfo = nullptr;
+	FOnDemandChunkInfo ChunkInfo;
 	FIoOffsetAndLength ChunkRange;
 	bool bCancelled = false;
 	int32 Priority = 0;
@@ -136,15 +145,17 @@ FOnDemandThread& FOnDemandThread::Get()
 	return *SingletonInstance;
 }
 
-FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo* ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
+FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
+{
+	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, MoveTemp(CompletionCallback));
+}
+
+FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueRequest);
 
-	checkf(ChunkInfo != nullptr, TEXT("FOnDemandThread::IssueRequest requires a valid ChunkInfo"));
+	FHttpRequest* Request = AllocateRequest(MoveTemp(ChunkInfo));
 
-	FHttpRequest* Request = AllocateRequest();
-
-	Request->ChunkInfo = ChunkInfo;
 	Request->ChunkRange = ReadRange;
 	Request->CompletionCallback = MoveTemp(CompletionCallback);
 
@@ -395,10 +406,10 @@ void FOnDemandThread::UpdateThreadPriorityIfNeeded()
 	}
 }
 
-FHttpRequest* FOnDemandThread::AllocateRequest()
+FHttpRequest* FOnDemandThread::AllocateRequest(FOnDemandChunkInfo&& ChunkInfo)
 {
 	UE::TUniqueLock _(AllocatorMutex);
-	return RequestAllocator.Construct();
+	return RequestAllocator.Construct(MoveTemp(ChunkInfo));
 }
 
 void FOnDemandThread::DestroyRequest(FHttpRequest* Request)
