@@ -15,23 +15,50 @@ namespace UE::Sequencer::NavigationTool
 
 EItemRevisionControlState GetRevisionControlState(const FNavigationToolItemPtr& InItem)
 {
-	if (const IRevisionControlExtension* const RevisionControlExt = InItem->CastTo<IRevisionControlExtension>())
+	if (!InItem.IsValid())
 	{
-		return RevisionControlExt->GetRevisionControlState();
+		return EItemRevisionControlState::None;
 	}
-	return EItemRevisionControlState::None;
+
+	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
+	if (!RevisionControlItem)
+	{
+		return EItemRevisionControlState::None;
+	}
+
+	return RevisionControlItem->GetRevisionControlState();
 }
 
-void SetIsRevisionControlled(const FNavigationToolItemPtr& InItem, const bool bInIsRevisionControlled)
+const FSlateBrush* GetRevisionControlStatusIcon(const FNavigationToolItemPtr& InItem)
 {
-	if (IRevisionControlExtension* const RevisionControlExt = InItem->CastTo<IRevisionControlExtension>())
+	if (!InItem.IsValid())
 	{
-		const bool bItemRevisionControlled = RevisionControlExt->GetRevisionControlState() == EItemRevisionControlState::CheckedOut;
-		if (bItemRevisionControlled != bInIsRevisionControlled)
-		{
-			RevisionControlExt->SetIsRevisionControlled(bInIsRevisionControlled);
-		}
+		return nullptr;
 	}
+
+	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
+	if (!RevisionControlItem)
+	{
+		return nullptr;
+	}
+
+	return RevisionControlItem->GetRevisionControlStatusIcon();
+}
+
+FText GetRevisionControlStatusText(const FNavigationToolItemPtr& InItem)
+{
+	if (!InItem.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	const IRevisionControlExtension* const RevisionControlItem = InItem->CastTo<IRevisionControlExtension>();
+	if (!RevisionControlItem)
+	{
+		return FText::GetEmpty();
+	}
+
+	return RevisionControlItem->GetRevisionControlStatusText();
 }
 
 void SNavigationToolRevisionControl::Construct(const FArguments& InArgs
@@ -54,119 +81,26 @@ void SNavigationToolRevisionControl::Construct(const FArguments& InArgs
 
 FSlateColor SNavigationToolRevisionControl::GetForegroundColor() const
 {
-	const IRevisionControlExtension* const RevisionControlExt = WeakItem.Pin()->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlExt)
-	{
-		return FStyleColors::Transparent;
-	}
-
-	switch (GetRevisionControlState())
+	switch (GetRevisionControlState(WeakItem.Pin()))
 	{
 	case EItemRevisionControlState::None:
 		return FStyleColors::Transparent;
-	case EItemRevisionControlState::PartiallyCheckedOut:
+	case EItemRevisionControlState::PartiallySourceControlled:
 		return FStyleColors::White25;
-	case EItemRevisionControlState::CheckedOut:
+	case EItemRevisionControlState::SourceControlled:
 		return FStyleColors::Foreground;
 	}
-
 	return FStyleColors::Transparent;
 }
 
 const FSlateBrush* SNavigationToolRevisionControl::GetBrush() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
-	if (!Item.IsValid())
-	{
-		return nullptr;
-	}
-
-	const IRevisionControlExtension* const RevisionControlExt = Item->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlExt)
-	{
-		return nullptr;
-	}
-
-	return RevisionControlExt->GetRevisionControlStatusIcon();
+	return GetRevisionControlStatusIcon(WeakItem.Pin());
 }
 
 FText SNavigationToolRevisionControl::GetToolTipText() const
 {
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
-	if (!Item.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	const IRevisionControlExtension* const RevisionControlExt = Item->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlExt)
-	{
-		return FText::GetEmpty();
-	}
-
-	return RevisionControlExt->GetRevisionControlStatusText();
-}
-
-EItemRevisionControlState SNavigationToolRevisionControl::GetRevisionControlState() const
-{
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
-	if (!Item.IsValid())
-	{
-		return EItemRevisionControlState::None;
-	}
-
-	const IRevisionControlExtension* const RevisionControlExt = Item->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlExt)
-	{
-		return EItemRevisionControlState::None;
-	}
-
-	return RevisionControlExt->GetRevisionControlState();
-}
-
-void SNavigationToolRevisionControl::SetIsRevisionControlled(const bool bInRevisionControlled)
-{
-	const FNavigationToolItemPtr Item = WeakItem.Pin();
-	if (!Item.IsValid())
-	{
-		return;
-	}
-
-	const IRevisionControlExtension* const RevisionControlExt = Item->CastTo<IRevisionControlExtension>();
-	if (!RevisionControlExt)
-	{
-		return;
-	}
-
-	const bool bIsRevisionControlled = RevisionControlExt->GetRevisionControlState() == EItemRevisionControlState::CheckedOut;
-	if (bIsRevisionControlled == bInRevisionControlled)
-	{
-		return;
-	}
-
-	OnSetIsRevisionControlled(Item, bInRevisionControlled);
-
-	if (const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin())
-	{
-		ToolView->RequestRefresh();
-	}
-}
-
-void SNavigationToolRevisionControl::OnSetIsRevisionControlled(const FNavigationToolItemPtr& InItem, const bool bInIsRevisionControlled)
-{
-	if (IRevisionControlExtension* const RevisionControlExt = InItem->CastTo<IRevisionControlExtension>())
-	{
-		RevisionControlExt->SetIsRevisionControlled(bInIsRevisionControlled);
-	}
-
-	// Apply the same visibility to the children
-	for (const FNavigationToolItemPtr& Child : InItem->GetChildren())
-	{
-		if (IRevisionControlExtension* const RevisionControlExt = Child->CastTo<IRevisionControlExtension>())
-		{
-			RevisionControlExt->SetIsRevisionControlled(bInIsRevisionControlled);
-		}
-	}
+	return GetRevisionControlStatusText(WeakItem.Pin());
 }
 
 }

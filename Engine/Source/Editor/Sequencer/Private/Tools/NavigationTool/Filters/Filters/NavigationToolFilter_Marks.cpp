@@ -51,13 +51,13 @@ bool FNavigationToolFilter_Marks::PassesFilter(FNavigationToolFilterType InItem)
 	}
 
 	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
-	if (IsValid(Sequence))
+	if (!IsValid(Sequence))
 	{
 		return false;
 	}
 
 	UMovieScene* const MovieScene = Sequence->GetMovieScene();
-	if (IsValid(MovieScene))
+	if (!IsValid(MovieScene))
 	{
 		return false;
 	}

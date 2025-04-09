@@ -8,7 +8,9 @@
 #include "Sequencer.h"
 #include "Stats/StatsMisc.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_CustomText.h"
+#include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Dirty.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Marks.h"
+#include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Playhead.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Unbound.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterBase.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterCollection.h"
@@ -103,6 +105,8 @@ void FNavigationToolFilterBar::CreateDefaultFilters()
 	// Add misc category filters
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Unbound>(*this, MiscCategory));
 	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Marks>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Playhead>(*this, MiscCategory));
+	AddFilterIfSupported(CommonFilters, MakeShared<FNavigationToolFilter_Dirty>(*this, MiscCategory));
 
 	// Add global user-defined filters
 	for (TObjectIterator<UNavigationToolFilterExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
@@ -171,11 +175,11 @@ void FNavigationToolFilterBar::BindCommands(const TSharedPtr<FUICommandList>& In
 
 	CommandList->MapAction(FilterCommands.ActivateAllFilters,
 		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, true, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, true, TArray<FString>()));
+		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, false, TArray<FString>()));
 
 	CommandList->MapAction(FilterCommands.DeactivateAllFilters,
 		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, false, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, false, TArray<FString>()));
+		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, true, TArray<FString>()));
 
 	// Bind all filter actions
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
@@ -535,7 +539,8 @@ bool FNavigationToolFilterBar::SetFilterActive(const TSharedRef<FNavigationToolF
 		InFilter->SetActive(bNewActive);
 		InFilter->ActiveStateChanged(bNewActive);
 
-		const ENavigationToolFilterChange FilterChangeType = bNewActive ? ENavigationToolFilterChange::Activate : ENavigationToolFilterChange::Deactivate;
+		const ENavigationToolFilterChange FilterChangeType = bNewActive
+			? ENavigationToolFilterChange::Activate : ENavigationToolFilterChange::Deactivate;
 		BroadcastFiltersChanged(InFilter, FilterChangeType);
 
 		if (bInRequestFilterUpdate)
@@ -818,7 +823,8 @@ bool FNavigationToolFilterBar::SetFilterEnabled(const TSharedRef<FNavigationTool
 	{
 		ToolSettings->SaveConfig();
 
-		const ENavigationToolFilterChange FilterChangeType = bInEnabled ? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
+		const ENavigationToolFilterChange FilterChangeType = bInEnabled
+			? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
 		BroadcastFiltersChanged(InFilter, FilterChangeType);
 
 		if (!bInEnabled && IsFilterActive(InFilter))
@@ -862,7 +868,8 @@ void FNavigationToolFilterBar::EnableFilters(const bool bInEnable
 				const FString FilterName = InFilter->GetDisplayName().ToString();
 				if (Config.SetFilterEnabled(FilterName, bInEnable))
 				{
-					const ENavigationToolFilterChange FilterChangeType = bInEnable ? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
+					const ENavigationToolFilterChange FilterChangeType = bInEnable
+						? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
 					BroadcastFiltersChanged(InFilter, FilterChangeType);
 
 					if (!bInEnable && IsFilterActive(InFilter))
@@ -1112,7 +1119,8 @@ void FNavigationToolFilterBar::EnableCustomTextFilters(const bool bInEnable, con
 					CustomTextFilter->ActiveStateChanged(false);
 				}
 
-				const ENavigationToolFilterChange FilterChangeType = bInEnable ? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
+				const ENavigationToolFilterChange FilterChangeType = bInEnable
+					? ENavigationToolFilterChange::Enable : ENavigationToolFilterChange::Disable;
 				BroadcastFiltersChanged(CustomTextFilter, FilterChangeType);
 			}
 		}
@@ -1752,7 +1760,7 @@ void FNavigationToolFilterBar::BroadcastStateChanged()
 {
 	const UNavigationToolSettings* const Settings = GetDefault<UNavigationToolSettings>();
 	const EFilterBarLayout Layout = IsValid(Settings) ? Settings->GetFilterBarLayout() : EFilterBarLayout::Horizontal;
-	StateChangedEvent.Broadcast(ShouldShowFilterBarWidget(), Layout);
+	StateChangedEvent.Broadcast(IsFilterBarVisible(), Layout);
 }
 
 void FNavigationToolFilterBar::BroadcastFiltersChanged(const TSharedRef<FNavigationToolFilter>& InFilter, const ENavigationToolFilterChange InChangeType)

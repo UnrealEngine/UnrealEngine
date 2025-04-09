@@ -43,6 +43,12 @@ protected:
 public:
 	UE_NAVIGATIONTOOL_INHERITS(INavigationToolItem, INavigationToolItemTypeCastable);
 
+	/** Determines whether the Item properties are in a valid state */
+	virtual bool IsItemValid() const = 0;
+
+	/** Gets the UObject that this item represents. May be null due if no item association or multiple. */
+	virtual UObject* GetItemObject() const { return nullptr; }
+
 	/** Gets the module provider responsible for the creation of this item */
 	virtual TSharedPtr<FNavigationToolProvider> GetProvider() const = 0;
 
@@ -63,9 +69,6 @@ public:
 
 	/** Gets the Navigation Tool that owns this item */
 	virtual INavigationTool& GetOwnerTool() const = 0;
-
-	/** Determines whether the Item properties are in a valid state */
-	virtual bool IsItemValid() const = 0;
 
 	/** Called when the Item has been registered into the Navigation Tool */
 	virtual void OnItemRegistered() {}
@@ -237,6 +240,82 @@ public:
 
 	/** Sets the Parent. Note that the Parent must've already have this instance as a child (check is done) */
 	virtual void SetParent(FNavigationToolItemPtr InParent) = 0;
+
+	template<typename InItemType>
+	InItemType* FindAncestorOfType(const bool bInIncludeThis = false) const
+	{
+		if (bInIncludeThis)
+		{
+			if (InItemType* const CastedParent = const_cast<InItemType*>(CastTo<const InItemType>()))
+			{
+				return CastedParent;
+			}
+		}
+
+		FNavigationToolItemPtr CurrentParent = GetParent();
+
+		while (CurrentParent.IsValid())
+		{
+			if (InItemType* const CastedParent = CurrentParent->CastTo<InItemType>())
+			{
+				return CastedParent;
+			}
+
+			CurrentParent = CurrentParent->GetParent();
+		}
+
+		return nullptr;
+	}
+
+	template<typename InItemType>
+	TArray<InItemType*> FindAncestorsOfType(const bool bInIncludeThis = false) const
+	{
+		TArray<InItemType*> OutAncestors;
+
+		if (bInIncludeThis)
+		{
+			if (InItemType* const CastedParent = const_cast<InItemType*>(CastTo<const InItemType>()))
+			{
+				OutAncestors.Add(CastedParent);
+			}
+		}
+
+		FNavigationToolItemPtr CurrentParent = GetParent();
+
+		while (CurrentParent.IsValid())
+		{
+			if (InItemType* const CastedParent = CurrentParent->CastTo<InItemType>())
+			{
+				OutAncestors.Add(CastedParent);
+			}
+
+			CurrentParent = CurrentParent->GetParent();
+		}
+
+		return OutAncestors;
+	}
+
+	TArray<FNavigationToolItemPtr> GetDescendants(const bool bInIncludeThis = false)
+	{
+		TArray<FNavigationToolItemPtr> OutDescendants;
+
+		if (bInIncludeThis)
+		{
+			OutDescendants.Add(AsShared());
+		}
+
+		for (const FNavigationToolItemPtr& Child : GetChildren())
+		{
+			OutDescendants.Add(Child);
+
+			if (Child.IsValid())
+			{
+				OutDescendants.Append(Child->GetDescendants());
+			}
+		}
+
+		return OutDescendants;
+	}
 
 	template<typename InItemType>
 	TArray<InItemType*> GetDescendantsOfType(const bool bInIncludeThis = false) const

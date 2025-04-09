@@ -26,6 +26,7 @@ struct FNavigationToolBuiltInFilterParams
 		, const FSlateBrush* const InIconBrush = nullptr
 		, const FText& InDisplayName = FText::GetEmpty()
 		, const FText& InTooltipText = FText::GetEmpty()
+		, const TSharedPtr<FUICommandInfo>& InToggleCommand = nullptr
 		, const bool InEnabledByDefault = true
 		, const EClassFlags InRequiredClassFlags = CLASS_None
 		, const EClassFlags InRestrictedClassFlags = CLASS_None);
@@ -44,6 +45,8 @@ struct FNavigationToolBuiltInFilterParams
 
 	bool IsEnabledByDefault() const;
 
+	TSharedPtr<FUICommandInfo> GetToggleCommand() const;
+
 	void SetOverrideIconColor(const FSlateColor& InNewIconColor);
 
 	bool IsValidItemClass(const UE::Sequencer::NavigationTool::FNavigationToolItemTypeId InClassTypeId) const;
@@ -51,7 +54,7 @@ struct FNavigationToolBuiltInFilterParams
 
 	void SetFilterText(const FText& InText);
 
-	bool PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolObject& InItem) const;
+	bool PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InItem) const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "Filter")
@@ -82,6 +85,8 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Filter", meta=(InlineEditConditionToggle))
 	bool bEnabledByDefault = true;
+
+	TSharedPtr<FUICommandInfo> ToggleCommand;
 
 	const FSlateBrush* IconBrush = nullptr;
 

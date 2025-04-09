@@ -2,12 +2,12 @@
 
 #include "Tools/NavigationTool/DragDropOps/NavigationToolItemDragDropOp.h"
 #include "GameFramework/Actor.h"
+#include "LevelSequenceActor.h"
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
-#include "Tools/NavigationTool/DragDropOps/Handlers/NavigationToolActorDropHandler.h"
+#include "Tools/NavigationTool/DragDropOps/Handlers/NavigationToolSequenceDropHandler.h"
 #include "Tools/NavigationTool/DragDropOps/Handlers/NavigationToolItemDropHandler.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
-#include "Tools/NavigationTool/Items/NavigationToolActor.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 
@@ -51,24 +51,6 @@ TSharedRef<FNavigationToolItemDragDropOp> FNavigationToolItemDragDropOp::New(con
 	TSharedRef<FNavigationToolItemDragDropOp> DragDropOp = MakeShared<FNavigationToolItemDragDropOp>();
 	DragDropOp->Init(InItems, InToolView, InActionType);
 	return DragDropOp;
-}
-
-void FNavigationToolItemDragDropOp::GetDragDropOpActors(TArray<TWeakObjectPtr<AActor>>& OutActors) const
-{
-	for (const FNavigationToolItemPtr& Item : Items)
-	{
-		if (!Item.IsValid())
-		{
-			continue;
-		}
-		if (FNavigationToolActor* const ActorItem = Item->CastTo<FNavigationToolActor>())
-		{
-			if (AActor* const UnderlyingActor = ActorItem->GetActor())
-			{
-				OutActors.Add(UnderlyingActor);
-			}
-		}
-	}
 }
 
 FReply FNavigationToolItemDragDropOp::Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
@@ -130,14 +112,14 @@ void FNavigationToolItemDragDropOp::Init(const TArray<FNavigationToolItemPtr>& I
 	, const TSharedPtr<FNavigationToolView>& InToolView
 	, ENavigationToolDragDropActionType InActionType)
 {
-	Items            = InItems;
+	Items = InItems;
 	WeakToolView = InToolView;
-	ActionType       = InActionType;
-	MouseCursor      = EMouseCursor::GrabHandClosed;
+	ActionType = InActionType;
+	MouseCursor = EMouseCursor::GrabHandClosed;
 
 	CurrentIconBrush = Items.Num() == 1
 		? Items[0]->GetIconBrush()
-		: FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetIcon();
+		: FSlateIconFinder::FindIconForClass(ALevelSequenceActor::StaticClass()).GetIcon();
 
 	CurrentHoverText = FText::Format(LOCTEXT("HoverText", "{0} {1}")
 		, GetActionName(InActionType)
@@ -149,7 +131,7 @@ void FNavigationToolItemDragDropOp::Init(const TArray<FNavigationToolItemPtr>& I
 	Construct();
 
 	// Add Default Drop Handlers 
-	AddDropHandler<FNavigationToolActorDropHandler>();
+	AddDropHandler<FNavigationToolSequenceDropHandler>();
 
 	FNavigationToolExtender::OnItemDragDropOpInitialized().Broadcast(*this);
 }

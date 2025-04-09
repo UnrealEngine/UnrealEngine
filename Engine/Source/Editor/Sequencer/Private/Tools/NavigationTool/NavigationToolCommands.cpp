@@ -121,6 +121,12 @@ void FNavigationToolCommands::RegisterCommands()
 		, "Sets this sequence as the root sequence to focus on in the Sequencer"
 		, EUserInterfaceActionType::Button
 		, FInputChord());
+
+	UI_COMMAND(FocusInContentBrowser
+		, "Focus in Content Browser"
+		, "Focus this sequence in the Content Browser"
+		, EUserInterfaceActionType::Button
+		, FInputChord());
 }
 
 }

@@ -37,6 +37,11 @@ public:
 	/** Saves the editor only state data to be restored */
 	virtual void SetSaveState(const INavigationTool& InTool, const FNavigationToolSaveState& InSaveState) const = 0;
 
+	virtual void OnRegistered() {}
+	virtual void OnUnregistered() {}
+
+	virtual void BindCommands(const TSharedRef<FUICommandList>& InCommandList) {}
+
 	/**
 	 * Extends the available list of columns that can be displayed in the Navigation Tool instance.
 	 * Users can override this method to add or modify columns in the Navigation Tool interface.
@@ -63,7 +68,6 @@ public:
 		, const FNavigationToolItemPtr& InParentItem
 		, TArray<FNavigationToolItemPtr>& OutChildren
 		, const bool bInRecursive) {}
-
 
 	/**
 	 * Extends the list of item proxies for a specific item in a Navigation Tool instance.

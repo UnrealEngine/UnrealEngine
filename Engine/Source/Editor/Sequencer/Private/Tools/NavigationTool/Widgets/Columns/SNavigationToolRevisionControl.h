@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "ScopedTransaction.h"
-#include "Templates/UniquePtr.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
 #include "Widgets/Images/SImage.h"
 
@@ -13,7 +11,6 @@ namespace UE::Sequencer::NavigationTool
 class FNavigationToolRevisionControlColumn;
 class INavigationToolView;
 class SNavigationToolTreeRow;
-enum class EItemRevisionControlState;
 
 class SNavigationToolRevisionControl : public SImage
 {
@@ -32,11 +29,6 @@ private:
 	
 	virtual const FSlateBrush* GetBrush() const;
 	virtual FText GetToolTipText() const;
-	
-	virtual void OnSetIsRevisionControlled(const FNavigationToolItemPtr& InItem, const bool bInIsRevisionControlled);
-
-	EItemRevisionControlState GetRevisionControlState() const;
-	void SetIsRevisionControlled(const bool bInRevisionControlled);
 
 	TWeakPtr<FNavigationToolRevisionControlColumn> WeakColumn;
 

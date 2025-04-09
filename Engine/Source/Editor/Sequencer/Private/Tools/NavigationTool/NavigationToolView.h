@@ -359,6 +359,9 @@ protected:
 	bool CanFocusSingleSelection() const;
 	void FocusSingleSelection();
 
+	bool CanFocusInContentBrowser() const;
+	void FocusInContentBrowser();
+
 	bool UpdateFilters();
 
 	/** Local Identifier of this Instance */

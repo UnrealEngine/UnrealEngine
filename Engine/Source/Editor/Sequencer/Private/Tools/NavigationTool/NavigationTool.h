@@ -5,6 +5,7 @@
 #include "EditorUndoClient.h"
 #include "EditorSequenceNavigationDefs.h"
 #include "Engine/EngineTypes.h"
+#include "SequencerCoreFwd.h"
 #include "Tools/NavigationTool/INavigationTool.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemId.h"
@@ -53,8 +54,6 @@ public:
 
 	bool CanProcessSequenceSpawn(UMovieSceneSequence* const InSequence) const;
 
-	TSharedPtr<FUICommandList> GetBaseCommandList() const;
-
 	FOnToolLoaded OnToolLoaded;
 
 	/** Gathers all previously existing and new Item Proxies for a given Item */
@@ -69,6 +68,8 @@ public:
 	void HandleUndoRedoTransaction(const FTransaction* const InTransaction, const bool bInIsUndo);
 
 	//~ Begin INavigationTool
+
+	virtual TSharedPtr<FUICommandList> GetBaseCommandList() const override;
 
 	virtual bool IsToolTabVisible() const override;
 	virtual void ShowHideToolTab(const bool bInVisible) override;
@@ -95,6 +96,7 @@ public:
 	virtual TSharedRef<FNavigationToolItem> GetTreeRoot() const override;
 
 	virtual FNavigationToolItemPtr FindItem(const FNavigationToolItemId& InItemId) const override;
+	virtual TArray<FNavigationToolItemPtr> TryFindItems(const FViewModelPtr& InViewModel) const override;
 
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) override;
 
@@ -181,8 +183,6 @@ public:
 	/** Marks the Navigation Tool dirty. This triggers INavigationToolProvider::OnToolModified on next tick */
 	void SetToolModified();
 
-	void OnTreeViewChanged();
-
 private:
 	friend class FNavigationToolView;
 	friend class FNavigationToolToolbarMenu;
@@ -210,6 +210,13 @@ private:
 		, FNavigationToolSerializedTree* const InSerializedTree);
 
 	USequencerSettings* GetSequencerSettings() const;
+
+	void OnTreeViewChanged();
+
+	void OnSequencerSelectionChanged();
+
+	TArray<FNavigationToolItemPtr> FindItemsFromMovieSceneObject(UObject* const InObject) const;
+	TArray<FNavigationToolItemPtr> FindItemsFromObjectGuid(const FGuid& InObjectGuid) const;
 
 	TWeakPtr<ISequencer> WeakSequencer;
 

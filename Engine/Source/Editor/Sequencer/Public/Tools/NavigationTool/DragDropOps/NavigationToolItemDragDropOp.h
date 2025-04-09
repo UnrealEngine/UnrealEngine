@@ -39,9 +39,6 @@ public:
 		return ActionType;
 	}
 
-	/** Retrieves the Actors found in the DragDropOp, assuming this is of type FNavigationToolItemDragDropOp */
-	SEQUENCER_API void GetDragDropOpActors(TArray<TWeakObjectPtr<AActor>>& OutActors) const;
-
 	template<typename InDropHandlerType
 		, typename = typename TEnableIf<TIsDerivedFrom<InDropHandlerType, FNavigationToolItemDropHandler>::Value>::Type
 		, typename... InArgTypes>

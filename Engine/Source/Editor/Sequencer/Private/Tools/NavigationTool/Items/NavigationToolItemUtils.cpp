@@ -2,40 +2,40 @@
 
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Containers/Array.h"
-#include "ISourceControlModule.h"
-#include "ISourceControlProvider.h"
 #include "MovieSceneSequence.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sequencer.h"
-#include "SequencerUtilities.h"
+#include "ISequencer.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/Items/NavigationToolTreeRoot.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
-#include "Tools/NavigationTool/Items/NavigationToolSubTrack.h"
+#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
 #include "TrackEditors/SubTrackEditorBase.h"
-#include "Tracks/MovieSceneSubTrack.h"
+
+#define LOCTEXT_NAMESPACE "NavigationToolItemUtils"
 
 namespace UE::Sequencer::NavigationTool
 {
 
-bool CompareToolItemOrder(const FNavigationToolItemPtr& A, const FNavigationToolItemPtr& B)
+bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB)
 {
-	if (!A.IsValid())
+	if (!InA.IsValid())
 	{
 		return false;
 	}
-	if (!B.IsValid())
+
+	if (!InB.IsValid())
 	{
 		return false;
 	}
-	if (const FNavigationToolItemPtr LowestCommonAncestor = FNavigationTool::FindLowestCommonAncestor({A, B}))
+
+	if (const FNavigationToolItemPtr LowestCommonAncestor = FNavigationTool::FindLowestCommonAncestor({ InA, InB }))
 	{
-		const TArray<FNavigationToolItemPtr> PathToA = LowestCommonAncestor->FindPath({A});
-		const TArray<FNavigationToolItemPtr> PathToB = LowestCommonAncestor->FindPath({B});
+		const TArray<FNavigationToolItemPtr> PathToA = LowestCommonAncestor->FindPath({ InA });
+		const TArray<FNavigationToolItemPtr> PathToB = LowestCommonAncestor->FindPath({ InB });
 
 		int32 Index = 0;
 	
@@ -57,8 +57,10 @@ bool CompareToolItemOrder(const FNavigationToolItemPtr& A, const FNavigationTool
 			PathBIndex = LowestCommonAncestor->GetChildIndex(PathToB[Index]);
 			++Index;
 		}
+
 		return PathAIndex < PathBIndex;
 	}
+
 	return false;
 }
 
@@ -106,87 +108,76 @@ UMovieSceneMetaData* GetSequenceItemMetaData(const TSharedPtr<INavigationToolIte
 	return nullptr;
 }
 
-FText SequenceDisplayNameWithModifyAndInactiveStatus(const TSharedPtr<FNavigationToolSequence>& InSequenceItem
-	, const bool bInRemoveParentName
-	, const bool bInIsActive)
+void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName
+	, const TSharedRef<FNavigationToolSequence>& InSequenceItem)
 {
-	if (!InSequenceItem.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
 	UMovieSceneSequence* const Sequence = InSequenceItem->GetSequence();
 	if (!IsValid(Sequence))
 	{
-		return FText::GetEmpty();
+		return;
 	}
 
-	UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(InSequenceItem->GetSubSection());
+	const FNavigationToolItemPtr Parent = InSequenceItem->GetParent();
+	if (!Parent.IsValid() || Parent->IsA<FNavigationToolTreeRoot>())
+	{
+		return;
+	}
 
-	const FText OriginalSequenceName = IsValid(ShotSection)
+	// Go up the hierarchy to find the parent sequence
+	const FNavigationToolSequence* const ParentSequenceItem = InSequenceItem->FindAncestorOfType<FNavigationToolSequence>();
+	if (!ParentSequenceItem)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence();
+	if (!IsValid(ParentSequence))
+	{
+		return;
+	}
+
+	const UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(InSequenceItem->GetSubSection());
+
+	FText NewSequenceName = IsValid(ShotSection)
 		? FText::FromString(ShotSection->GetShotDisplayName()) : Sequence->GetDisplayName();
-
-	FText ParentSequenceName = FText::GetEmpty();
-	FText NewSequenceName = OriginalSequenceName;
-
-	// Remove parent name from child name if it contains it
-	if (bInRemoveParentName)
+	if (NewSequenceName.IsEmpty())
 	{
-		if (const FNavigationToolItemPtr Parent = InSequenceItem->GetParent())
+		return;
+	}
+
+	// Remove the parent prefix from child name
+	static FString SeparatorString = TEXT("_");
+	const FString ParentSequenceNameStr = ParentSequence->GetDisplayName().ToString();
+
+	FString Prefix;
+	FString BaseName;
+	if (ParentSequenceNameStr.Split(SeparatorString, &Prefix, &BaseName))
+	{
+		Prefix += SeparatorString;
+
+		FString NewSequenceNameStr = NewSequenceName.ToString();
+
+		if (NewSequenceNameStr.StartsWith(Prefix)
+			&& NewSequenceNameStr.Len() > Prefix.Len())
 		{
-			if (!Parent->IsA<FNavigationToolTreeRoot>())
-			{
-				// Go up the hierarchy to find the parent sequence
-				if (const FNavigationToolSequence* const ParentSequenceItem = InSequenceItem->FindAncestorOfType<FNavigationToolSequence>())
-				{
-					UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence();
-					if (IsValid(ParentSequence))
-					{
-						ParentSequenceName = ParentSequence->GetDisplayName();
-					}
-				}
-
-				// Remove the parent name from children
-				FString NewSequenceNameStr = ParentSequenceName.IsEmpty() ? NewSequenceName.ToString() : ParentSequenceName.ToString();
-				const FString ParentSequenceNameStr = ParentSequenceName.ToString();
-
-				if (NewSequenceNameStr.StartsWith(ParentSequenceNameStr) && NewSequenceNameStr.Len() > ParentSequenceNameStr.Len())
-				{
-					NewSequenceNameStr.RemoveFromStart(ParentSequenceNameStr);
-					ParentSequenceName = FText::FromString(NewSequenceNameStr);
-				}
-			}
+			NewSequenceNameStr.RemoveFromStart(Prefix);
+			NewSequenceName = FText::FromString(NewSequenceNameStr);
 		}
 	}
 
-	FText OutText = NewSequenceName;
+	InOutDisplayName = NewSequenceName;
+}
 
-	const bool bIsDirty = Sequence->GetPackage()->IsDirty();
-
-	if (bInIsActive)
+void AppendSequenceDisplayNameDirtyStatus(FText& InOutDisplayName
+	, const UMovieSceneSequence& InSequence)
+{
+	UPackage* const Package = InSequence.GetPackage();
+	if (IsValid(Package) && Package->IsDirty())
 	{
-		if (bIsDirty)
-		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "ActiveDirtySequenceFormat", "{0}*"), NewSequenceName);
-		}
+		InOutDisplayName = FText::Format(LOCTEXT("DirtySymbol", "{0}*"), InOutDisplayName);
 	}
-	else
-	{
-		const FText InactiveSequenceLabel = NSLOCTEXT("Sequencer", "InactiveSequenceLabel", "Inactive");
-
-		if (bIsDirty)
-		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveDirtySequenceFormat", "{0}* [{1}]")
-				, NewSequenceName, InactiveSequenceLabel);
-		}
-		else
-		{
-			OutText = FText::Format(NSLOCTEXT("Sequencer", "InactiveSequenceFormat", "{0} [{1}]")
-				, NewSequenceName, InactiveSequenceLabel);
-		}
-	}
-
-	return OutText;
 }
 
 }
+
+#undef LOCTEXT_NAMESPACE

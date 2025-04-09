@@ -5,7 +5,6 @@
 #include "Containers/ContainersFwd.h"
 #include "NavigationToolSequence.h"
 #include "Algo/AllOf.h"
-#include "MVVM/ViewModelPtr.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
 
@@ -23,7 +22,7 @@ class FNavigationToolSequence;
  * Compares the absolute order of the items in the Navigation Tool and returns true if A comes before B in the Navigation Tool.
  * Useful to use when sorting Items.
  */
-bool CompareToolItemOrder(const FNavigationToolItemPtr& A, const FNavigationToolItemPtr& B);
+bool CompareToolItemOrder(const FNavigationToolItemPtr& InA, const FNavigationToolItemPtr& InB);
 
 /** Returns two subset arrays of Items: one is containing only Sortable Items and the other Non Sortable Items */
 void SplitSortableAndUnsortableItems(const TArray<FNavigationToolItemPtr>& InItems
@@ -36,12 +35,22 @@ UMovieSceneSubSection* GetSequenceItemSubSection(const FNavigationToolItemPtr& I
 /**  */
 UMovieSceneMetaData* GetSequenceItemMetaData(const TSharedPtr<INavigationToolItem>& InItem);
 
-/**  */
-SEQUENCER_API FText SequenceDisplayNameWithModifyAndInactiveStatus(const TSharedPtr<FNavigationToolSequence>& InSequenceItem
-	, const bool bInRemoveParentName
-	, const bool bInIsActive);
+/**
+ * Removes the parent sequence prefix from the display name of a child sequence item.
+ * @param InOutDisplayName The display name to modify, which will have the parent prefix removed if found.
+ * @param InSequenceItem The child sequence item whose display name is being adjusted.
+ */
+void RemoveSequenceDisplayNameParentPrefix(FText& InOutDisplayName, const TSharedRef<FNavigationToolSequence>& InSequenceItem);
 
-/**  */
+/**
+ * Appends the dirty symbol to the given display name.
+ * If the associated package is dirty, a "*" tag is appended to the display name.
+ * @param InOutDisplayName The display name to be appended with the status.
+ * @param InSequence The sequence whose package is checked for a dirty status.
+ */
+void AppendSequenceDisplayNameDirtyStatus(FText& InOutDisplayName, const UMovieSceneSequence& InSequence);
+
+/** The result of an item comparison */
 enum class ENavigationToolCompareState
 {
 	NoneTrue    = 0,
@@ -50,7 +59,16 @@ enum class ENavigationToolCompareState
 };
 ENUM_CLASS_FLAGS(ENavigationToolCompareState)
 
-/**  */
+/**
+ * Evaluates an items children based on a predicate function and determines
+ * whether all, none, or some of the children match the condition.
+ * @param InItem The item which to evaluate the children of.
+ * @param InTrueFunction A function that defines the true condition.
+ * @param InFalseFunction A function that defines the false condition.
+ * @return ENavigationToolCompareState::AllTrue if all items satisfy the condition
+ *         ENavigationToolCompareState::NoneTrue if no items satisfy the condition
+ *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
+ */
 template<typename InItemType>
 ENavigationToolCompareState CompareChildrenItemState(const INavigationToolItem* const InItem
 	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction
@@ -91,7 +109,15 @@ ENavigationToolCompareState CompareChildrenItemState(const INavigationToolItem* 
 	return ENavigationToolCompareState::PartialTrue;
 }
 
-/**  */
+/**
+ * Evaluates an items children based on a predicate function and determines
+ * whether all, none, or some of the children match the condition.
+ * @param InItem The item which to evaluate the children of.
+ * @param InTrueFunction A function that defines the true condition.
+ * @return ENavigationToolCompareState::AllTrue if all items satisfy the condition
+ *         ENavigationToolCompareState::NoneTrue if no items satisfy the condition
+ *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
+ */
 template<typename InItemType>
 ENavigationToolCompareState CompareChildrenItemStateSimple(const INavigationToolItem* const InItem
 	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction)
@@ -126,7 +152,16 @@ ENavigationToolCompareState CompareChildrenItemStateSimple(const INavigationTool
 	return ENavigationToolCompareState::PartialTrue;
 }
 
-/**  */
+/**
+ * Evaluates the state of items in an array based on a predicate function
+ * and determines whether all, none, or some of the items match the condition.
+ * @param InArray The array of items to evaluate.
+ * @param InTrueFunction A function that defines the true condition.
+ * @param InFalseFunction A function that defines the false condition.
+ * @return ENavigationToolCompareState::AllTrue if all items satisfy the condition
+ *         ENavigationToolCompareState::NoneTrue if no items satisfy the condition
+ *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
+ */
 template<typename InItemType>
 ENavigationToolCompareState CompareArrayState(const TArray<InItemType*>& InArray
 	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction
@@ -160,7 +195,15 @@ ENavigationToolCompareState CompareArrayState(const TArray<InItemType*>& InArray
 	return ENavigationToolCompareState::PartialTrue;
 }
 
-/**  */
+/**
+ * Evaluates the state of items in an array based on a predicate function
+ * and determines whether all, none, or some of the items match the condition.
+ * @param InArray The array of items to evaluate.
+ * @param InTrueFunction A function that defines the true condition.
+ * @return ENavigationToolCompareState::AllTrue if all items satisfy the condition
+ *         ENavigationToolCompareState::NoneTrue if no items satisfy the condition
+ *         ENavigationToolCompareState::PartialTrue if some items satisfy the condition
+ */
 template<typename InItemType>
 ENavigationToolCompareState CompareArrayStateSimple(const TArray<InItemType*>& InArray
 	, const TFunctionRef<bool(const InItemType* const)>& InTrueFunction)

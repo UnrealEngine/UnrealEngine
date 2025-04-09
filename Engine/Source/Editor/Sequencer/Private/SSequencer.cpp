@@ -1668,7 +1668,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 		FToolMenuEntry ShowNavigationToolEntry = FToolMenuEntry::InitToolBarButton(
 			FSequencerCommands::Get().ToggleNavigationToolVisible,
 			TAttribute<FText>(),TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("GraphEditor.Sequence_16x")));
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.NavigationTool")));
 		ShowNavigationToolEntry.StyleNameOverride = SequencerToolbarStyleName;
 		NavigationToolSection.AddEntry(ShowNavigationToolEntry);
 	}

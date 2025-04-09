@@ -3,10 +3,12 @@
 #pragma once
 
 #include "MovieSceneBinding.h"
+#include "MVVM/ViewModels/ObjectBindingModel.h"
+#include "NavigationToolItem.h"
 #include "Textures/SlateIcon.h"
+#include "Tools/NavigationTool/Extensions/IPlayheadExtension.h"
 #include "Tools/NavigationTool/Extensions/IRenameableExtension.h"
 #include "Tools/NavigationTool/Extensions/ISequenceLockableExtension.h"
-#include "Tools/NavigationTool/Items/NavigationToolObject.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -20,12 +22,14 @@ class SEQUENCER_API FNavigationToolBinding
 	: public FNavigationToolItem
 	, public IRenameableExtension
 	//, public ISequenceLockableExtension
+	, public IPlayheadExtension
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolBinding
 		, FNavigationToolItem
 		, IRenameableExtension
-		/*, ISequenceLockableExtension*/);
+		/*, ISequenceLockableExtension*/
+		, IPlayheadExtension);
 
 	FNavigationToolBinding(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
@@ -35,6 +39,8 @@ public:
 	//~ Begin INavigationToolItem
 
 	virtual bool IsItemValid() const override;
+	virtual UObject* GetItemObject() const override;
+	virtual bool IsAllowedInTool() const override;
 
 	virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
 
@@ -69,15 +75,24 @@ public:
 	//virtual void SetIsLocked(const bool bInIsLocked) override;
 	//~ End ISequenceLockableExtension
 
+	//~ Begin IPlayheadExtension
+	virtual EItemContainsPlayhead ContainsPlayhead() const override;
+	//~ End IPlayheadExtension
+
 	const UClass* GetBoundObjectClass() const;
 
 	const FMovieSceneBinding& GetBinding() const;
+
+	/** @return The Sequence this binding belongs to */
+	UMovieSceneSequence* GetSequence() const;
 
 	/** @return The cached object that is bound in sequencer. */
 	UObject* GetCachedBoundObject() const;
 
 	/** Caches the object if it's not already been cached and returns the result. */
 	UObject* CacheBoundObject();
+
+	TViewModelPtr<FObjectBindingModel> GetViewModel() const;
 
 protected:
 	TWeakPtr<FNavigationToolSequence> WeakParentSequenceItem;

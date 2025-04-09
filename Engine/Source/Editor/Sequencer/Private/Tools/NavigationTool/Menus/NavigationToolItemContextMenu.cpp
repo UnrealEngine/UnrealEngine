@@ -35,7 +35,7 @@ TSharedRef<SWidget> FNavigationToolItemContextMenu::CreateMenu(const TSharedRef<
 	UNavigationToolItemMenuContext* const ContextObject = NewObject<UNavigationToolItemMenuContext>();
 	ContextObject->Init(InToolView->GetOwnerTool(), InItemList);
 
-	FToolMenuContext Context(InToolView->GetViewCommandList(), nullptr, ContextObject);
+	FToolMenuContext Context(InToolView->GetBaseCommandList(), nullptr, ContextObject);
 	return ToolMenus->GenerateWidget(MenuName, Context);
 }
 
@@ -82,7 +82,8 @@ void FNavigationToolItemContextMenu::PopulateMenu(UToolMenu* const InMenu)
 
 void FNavigationToolItemContextMenu::CreateGenericSection(UToolMenu& InMenu)
 {
-	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+	// Disabling all for now
+	/*const FGenericCommands& GenericCommands = FGenericCommands::Get();
 
 	FToolMenuSection& GenericSection = InMenu.FindOrAddSection(TEXT("GenericActions"), LOCTEXT("GenericActionsHeader", "Generic Actions"));
 
@@ -91,7 +92,7 @@ void FNavigationToolItemContextMenu::CreateGenericSection(UToolMenu& InMenu)
 	//GenericSection.AddMenuEntry(GenericCommands.Paste);
 	//GenericSection.AddMenuEntry(GenericCommands.Duplicate);
 	GenericSection.AddMenuEntry(GenericCommands.Delete);
-	GenericSection.AddMenuEntry(GenericCommands.Rename);
+	GenericSection.AddMenuEntry(GenericCommands.Rename);*/
 }
 
 void FNavigationToolItemContextMenu::CreateToolSection(UToolMenu& InMenu)
@@ -100,11 +101,23 @@ void FNavigationToolItemContextMenu::CreateToolSection(UToolMenu& InMenu)
 
 	FToolMenuSection& ToolSection = InMenu.FindOrAddSection(TEXT("ToolActions"), LOCTEXT("ToolActionsHeader", "Navigation Tool Actions"));
 
-	ToolSection.AddMenuEntry(ToolCommands.ExpandAll);
-	ToolSection.AddMenuEntry(ToolCommands.CollapseAll);
-	ToolSection.AddMenuEntry(ToolCommands.SelectAllChildren);
-	ToolSection.AddMenuEntry(ToolCommands.SelectImmediateChildren);
-	ToolSection.AddMenuEntry(ToolCommands.FocusSingleSelection);
+	FToolMenuEntry& ExpandAllEntry = ToolSection.AddMenuEntry(ToolCommands.ExpandAll);
+	ExpandAllEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("TreeArrow_Expanded"));
+
+	FToolMenuEntry& CollapseAllEntry = ToolSection.AddMenuEntry(ToolCommands.CollapseAll);
+	CollapseAllEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("TreeArrow_Collapsed"));
+
+	FToolMenuEntry& SelectAllChildrenEntry = ToolSection.AddMenuEntry(ToolCommands.SelectAllChildren);
+	SelectAllChildrenEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants"));
+
+	FToolMenuEntry& SelectImmediateChildrenEntry = ToolSection.AddMenuEntry(ToolCommands.SelectImmediateChildren);
+	SelectImmediateChildrenEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren"));
+
+	FToolMenuEntry& FocusSelectionEntry = ToolSection.AddMenuEntry(ToolCommands.FocusSingleSelection);
+	FocusSelectionEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("WorldPartition.FocusSelection"));
+
+	FToolMenuEntry& FocusInContentBrowserEntry = ToolSection.AddMenuEntry(ToolCommands.FocusInContentBrowser);
+	FocusInContentBrowserEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.TabIcon"));
 }
 
 }

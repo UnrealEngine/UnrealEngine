@@ -2,14 +2,14 @@
 
 #include "Tools/NavigationTool/Menus/NavigationToolFilterMenu.h"
 #include "Sequencer.h"
+#include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "ToolMenuSection.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_CustomText.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterBase.h"
 #include "Tools/NavigationTool/Filters/NavigationToolFilterBar.h"
 #include "Tools/NavigationTool/Menus/NavigationToolFilterBarContext.h"
 #include "Tools/NavigationTool/NavigationToolSettings.h"
-#include "ToolMenu.h"
-#include "ToolMenus.h"
-#include "ToolMenuSection.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolFilterMenu"
 
@@ -237,7 +237,7 @@ void FNavigationToolFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 
 		const FText DisplayName = Filter->GetDisplayName();
 
-		InOutSection.AddMenuEntry(*DisplayName.ToString(),
+		FToolMenuEntry& NewMenuEntry = InOutSection.AddMenuEntry(*DisplayName.ToString(),
 			DisplayName,
 			Filter->GetToolTipText(),
 			Filter->GetIcon(),
@@ -253,6 +253,11 @@ void FNavigationToolFilterMenu::FillFiltersMenuCategory(FToolMenuSection& InOutS
 					})
 			),
 			EUserInterfaceActionType::ToggleButton);
+
+		if (const TSharedPtr<FUICommandInfo> ToggleCommand = Filter->GetToggleCommand())
+		{
+			NewMenuEntry.InputBindingLabel = ToggleCommand->GetInputText();
+		}
 	}
 }
 

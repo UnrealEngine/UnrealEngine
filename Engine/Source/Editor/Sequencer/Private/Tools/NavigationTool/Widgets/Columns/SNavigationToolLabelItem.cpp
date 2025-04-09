@@ -2,11 +2,10 @@
 
 #include "SNavigationToolLabelItem.h"
 #include "ActorEditorUtils.h"
-#include "Tools/NavigationTool/NavigationToolSettings.h"
+#include "Tools/NavigationTool/INavigationTool.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
-#include "Tools/NavigationTool/NavigationToolView.h"
-#include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
+#include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolExpanderArrow.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "Widgets/Images/SImage.h"
@@ -133,19 +132,6 @@ FText SNavigationToolLabelItem::GetItemText() const
 	if (bInEditingMode)
 	{
 		return Item->GetDisplayName();
-	}
-
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
-	if (FNavigationToolSequence* const SequenceItem = Item->CastTo<FNavigationToolSequence>())
-	{
-		const TSharedRef<FNavigationToolSequence> SequenceItemRef = StaticCastSharedRef<FNavigationToolSequence>(SequenceItem->AsShared());
-		const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
-		return SequenceDisplayNameWithModifyAndInactiveStatus(SequenceItemRef, ToolSettings->ShouldUseShortNames(), true);
 	}
 
 	return Item->GetDisplayName();

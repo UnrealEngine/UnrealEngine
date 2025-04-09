@@ -16,6 +16,7 @@
 #include "Tools/NavigationTool/Columns/NavigationToolLockColumn.h"
 #include "Tools/NavigationTool/Columns/NavigationToolMarkerVisibilityColumn.h"
 #include "Tools/NavigationTool/Columns/NavigationToolOutTimeColumn.h"
+#include "Tools/NavigationTool/Columns/NavigationToolPlayheadColumn.h"
 #include "Tools/NavigationTool/Columns/NavigationToolRevisionControlColumn.h"
 #include "Tools/NavigationTool/Columns/NavigationToolStartFrameOffsetColumn.h"
 #include "Tools/NavigationTool/Columns/NavigationToolTakeColumn.h"
@@ -40,11 +41,6 @@ FLevelSequenceNavigationToolProvider::FLevelSequenceNavigationToolProvider()
 {
 }
 
-void FLevelSequenceNavigationToolProvider::BindCommands(const TSharedRef<FUICommandList>& InCommandList)
-{
-	InCommandList->Append(ToolCommands);
-}
-
 FName FLevelSequenceNavigationToolProvider::GetIdentifier() const
 {
 	return Identifier;
@@ -55,8 +51,34 @@ FName FLevelSequenceNavigationToolProvider::GetDefaultColumnView() const
 	return AnimationColumnViewId;
 }
 
+void FLevelSequenceNavigationToolProvider::BindCommands(const TSharedRef<FUICommandList>& InCommandList)
+{
+	InCommandList->Append(ToolCommands);
+}
+
+void FLevelSequenceNavigationToolProvider::OnRegistered()
+{
+	// @TODO: Move from core Navigation Tool
+	/*ExtendToolToolBar();
+	ExtendToolItemContextMenu();
+
+	DragDropInitializedDelegate = FNavigationToolExtender::OnItemDragDropOpInitialized()
+		.AddSP(this, &FAvaNavigationToolProvider::ExtendToolItemDragDropOp);*/
+}
+
+void FLevelSequenceNavigationToolProvider::OnUnregistered()
+{
+	// @TODO: Move from core Navigation Tool
+	/*RemoveToolToolBarExtension();
+	RemoveToolItemContextMenuExtension();
+
+	FNavigationToolExtender::OnItemDragDropOpInitialized()
+		.Remove(DragDropInitializedDelegate);*/
+}
+
 void FLevelSequenceNavigationToolProvider::OnExtendColumns(FNavigationToolColumnExtender& OutExtender)
 {
+	OutExtender.AddColumn<FNavigationToolPlayheadColumn>();
 	OutExtender.AddColumn<FNavigationToolDeactiveStateColumn>();
 	OutExtender.AddColumn<FNavigationToolMarkerVisibilityColumn>();
 	OutExtender.AddColumn<FNavigationToolLockColumn>();
@@ -87,6 +109,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendColumnViews(TSet<FNavigationT
 
 	AnimationColumnView.VisibleColumns =
 		{
+			FNavigationToolPlayheadColumn::GetStaticTypeId().ToName(),
 			FNavigationToolColorColumn::GetStaticTypeId().ToName(),
 			FNavigationToolLabelColumn::GetStaticTypeId().ToName(),
 			FNavigationToolItemsColumn::GetStaticTypeId().ToName(),

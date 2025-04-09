@@ -2513,6 +2513,9 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 
 	// Navigation Tool Styling
 	{
+		Set("Sequencer.NavigationTool", new IMAGE_BRUSH_SVG("Sequencer/SequenceNavigator/SequenceNavigator_20", Icon20x20));
+		Set("Sequencer.NavigationTool.TabIcon", new IMAGE_BRUSH_SVG("Sequencer/SequenceNavigator/SequenceNavigator_16", Icon16x16));
+
 		const FTableRowStyle& AlternatingTableRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("TableView.AlternatingRow"));
 		Set("Sequencer.NavigationTool.TableViewRow", FTableRowStyle(AlternatingTableRowStyle));
 

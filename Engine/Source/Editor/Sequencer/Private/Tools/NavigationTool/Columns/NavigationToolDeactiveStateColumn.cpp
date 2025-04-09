@@ -17,7 +17,7 @@ namespace UE::Sequencer::NavigationTool
 
 FText FNavigationToolDeactiveStateColumn::GetColumnDisplayNameText() const
 {
-	return LOCTEXT("NavigationToolMuteStateColumn", "Sequence Evaluation Mute State");
+	return LOCTEXT("NavigationToolMuteStateColumn", "Sequence Evaluation");
 }
 
 const FSlateBrush* FNavigationToolDeactiveStateColumn::GetIconBrush() const

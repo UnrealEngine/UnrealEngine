@@ -53,6 +53,8 @@ public:
 	TSharedPtr<FUICommandInfo> SaveCurrentColumnView;
 
 	TSharedPtr<FUICommandInfo> FocusSingleSelection;
+
+	TSharedPtr<FUICommandInfo> FocusInContentBrowser;
 };
 
 }

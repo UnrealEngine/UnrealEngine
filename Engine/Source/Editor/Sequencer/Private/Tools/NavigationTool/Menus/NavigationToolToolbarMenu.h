@@ -29,6 +29,7 @@ protected:
 	void CreateSettingsMenu(UToolMenu* const InMenu);
 	void CreateItemViewOptionsMenu(UToolMenu* const InMenu);
 	void CreateColumnViewOptionsMenu(UToolMenu* const InMenu);
+	void CreateFilterBarOptionsMenu(UToolMenu* const InMenu);
 
 	ECheckBoxState GetCustomColumnViewMenuItemCheckState(const FName InColumnId, const TSharedRef<FNavigationToolView> InToolView) const;
 	void OnDeleteCustomColumnViewMenuItemClick(const FName InColumnId);

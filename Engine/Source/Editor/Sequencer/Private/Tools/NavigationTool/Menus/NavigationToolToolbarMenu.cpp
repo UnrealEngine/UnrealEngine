@@ -38,6 +38,7 @@ TSharedRef<SWidget> FNavigationToolToolbarMenu::CreateToolbar(const TSharedRef<F
 		ToolBar->StyleName = TEXT("StatusBarToolBar");
 		ToolBar->bToolBarForceSmallIcons = true;
 		ToolBar->bToolBarIsFocusable = true;
+		ToolBar->bShouldCloseWindowAfterMenuSelection = false;
 		ToolBar->AddDynamicSection(TEXT("Main"), FNewToolMenuDelegate::CreateLambda([this](UToolMenu* const InMenu)
 			{
 				UNavigationToolViewMenuContext* const Context = InMenu->FindContext<UNavigationToolViewMenuContext>();
@@ -109,34 +110,31 @@ void FNavigationToolToolbarMenu::CreateSettingsMenu(UToolMenu* const InMenu)
 	}
 
 	const FNavigationToolCommands& ToolCommands = FNavigationToolCommands::Get();
-	const FNavigationToolFilterCommands& FilterCommands = FNavigationToolFilterCommands::Get();
 
 	FToolMenuSection& ViewOptionsSection = InMenu->FindOrAddSection(TEXT("ViewOptions")
 		, LOCTEXT("ViewOptionsHeading", "View Options"));
 
 	ViewOptionsSection.AddMenuEntry(ToolCommands.ExpandAll);
 	ViewOptionsSection.AddMenuEntry(ToolCommands.CollapseAll);
-	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleMutedHierarchy);
+	// Disable until this is applicable
+	//ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleMutedHierarchy);
 	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleAutoExpandToSelection);
 	ViewOptionsSection.AddMenuEntry(ToolCommands.ToggleShortNames);
 
 	CreateItemViewOptionsMenu(InMenu);
 
-	CreateColumnViewOptionsMenu(InMenu);
-
-	FToolMenuSection& FilterVisibilitySection = InMenu->FindOrAddSection(TEXT("Visibility")
-		, LOCTEXT("VisibilityHeading", "Filter Bar"));
-
-	FilterVisibilitySection.AddMenuEntry(FilterCommands.ToggleFilterBarVisibility);
-
-	FToolMenuSection& FilterLayoutSection = InMenu->FindOrAddSection(TEXT("Layout")
-		, LOCTEXT("LayoutHeading", "Filter Bar Layout"));
-
-	FilterLayoutSection.AddMenuEntry(FilterCommands.SetToVerticalLayout);
-	FilterLayoutSection.AddMenuEntry(FilterCommands.SetToHorizontalLayout);
-
 	FToolMenuSection& MiscSection = InMenu->FindOrAddSection(TEXT("Misc")
 		, LOCTEXT("MiscHeading", "Misc"));
+
+	MiscSection.AddSubMenu(TEXT("ColumnViews")
+		, LOCTEXT("ColumnViewsSubMenu", "Column Views")
+		, LOCTEXT("ColumnViewsSubMenuTooltip", "")
+		, FNewToolMenuDelegate::CreateSP(this, &FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu));
+
+	MiscSection.AddSubMenu(TEXT("FilterBarOptions")
+		, LOCTEXT("FilterBarOptionsSubMenu", "Filter Bar Options")
+		, LOCTEXT("FilterBarOptionsSubMenuTooltip", "")
+		, FNewToolMenuDelegate::CreateSP(this, &FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu));
 
 	MiscSection.AddMenuEntry(ToolCommands.OpenToolSettings);
 }
@@ -260,7 +258,7 @@ void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMe
 	{
 		const TSharedRef<FNavigationToolBuiltInFilter> FilterRef = Filter.ToSharedRef();
 
-		GlobalFiltersSection.AddMenuEntry(NAME_None,
+		FToolMenuEntry& NewMenuEntry = GlobalFiltersSection.AddMenuEntry(NAME_None,
 			Filter->GetDisplayName(),
 			Filter->GetToolTipText(),
 			Filter->GetIcon(),
@@ -270,6 +268,11 @@ void FNavigationToolToolbarMenu::CreateItemViewOptionsMenu(UToolMenu* const InMe
 				FIsActionChecked::CreateSP(this, &FNavigationToolToolbarMenu::IsGlobalFilterActive, FilterRef)
 			),
 			EUserInterfaceActionType::ToggleButton);
+
+		if (const TSharedPtr<FUICommandInfo> ToggleCommand = FilterRef->GetToggleCommand())
+		{
+			NewMenuEntry.InputBindingLabel = ToggleCommand->GetInputText();
+		}
 	}
 }
 
@@ -324,6 +327,27 @@ void FNavigationToolToolbarMenu::CreateColumnViewOptionsMenu(UToolMenu* const In
 			ColumnViewsSection.AddEntry(FToolMenuEntry::InitWidget(NAME_None, MenuItemWidget, FText()));
 		}
 	}
+}
+
+void FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu(UToolMenu* const InMenu)
+{
+	if (!IsValid(InMenu))
+	{
+		return;
+	}
+
+	const FNavigationToolFilterCommands& FilterCommands = FNavigationToolFilterCommands::Get();
+
+	FToolMenuSection& FilterBarVisibilitySection = InMenu->FindOrAddSection(TEXT("FilterBarVisibility")
+		, LOCTEXT("FilterBarVisibilityHeading", "Filter Bar"));
+
+	FilterBarVisibilitySection.AddMenuEntry(FilterCommands.ToggleFilterBarVisibility);
+
+	FToolMenuSection& FilterBarLayoutSection = InMenu->FindOrAddSection(TEXT("FilterBarLayout")
+		, LOCTEXT("FilterBarLayoutHeading", "Filter Bar Layout"));
+
+	FilterBarLayoutSection.AddMenuEntry(FilterCommands.SetToVerticalLayout);
+	FilterBarLayoutSection.AddMenuEntry(FilterCommands.SetToHorizontalLayout);
 }
 
 ECheckBoxState FNavigationToolToolbarMenu::GetCustomColumnViewMenuItemCheckState(const FName InColumnId, const TSharedRef<FNavigationToolView> InToolView) const

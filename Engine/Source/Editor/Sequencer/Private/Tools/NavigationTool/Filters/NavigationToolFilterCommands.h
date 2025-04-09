@@ -38,9 +38,12 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleFilter_Sequence;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Track;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Binding;
 
 	TSharedPtr<FUICommandInfo> ToggleFilter_Unbound;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Marks;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Playhead;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Dirty;
 };
 
 #undef LOCTEXT_NAMESPACE

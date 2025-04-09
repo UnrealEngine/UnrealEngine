@@ -47,16 +47,17 @@ FSlateIcon FNavigationToolBuiltInFilter::GetIcon() const
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), GetIconName());
 }
 
+TSharedPtr<FUICommandInfo> FNavigationToolBuiltInFilter::GetToggleCommand() const
+{
+	return FilterParams.GetToggleCommand();
+}
+
 bool FNavigationToolBuiltInFilter::PassesFilter(const FNavigationToolFilterType InItem) const
 {
 	auto ItemObjectPassesFilter = [this](const FNavigationToolItemPtr& InItem)
 		{
-			if (const FNavigationToolObject* ObjectItem = InItem->CastTo<FNavigationToolObject>())
-			{
-				const UObject* const Object = ObjectItem->GetObject();
-				return IsValid(Object) && FilterParams.IsValidObjectClass(Object->GetClass());
-			}
-			return false;
+			UObject* const ItemObject = InItem->GetItemObject();
+			return IsValid(ItemObject) && FilterParams.IsValidObjectClass(ItemObject->GetClass());
 		};
 
 	auto ItemTypePassesFilter = [this](const FNavigationToolItemPtr& InItem)

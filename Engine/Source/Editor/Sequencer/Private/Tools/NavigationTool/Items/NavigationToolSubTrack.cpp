@@ -44,15 +44,15 @@ void FNavigationToolSubTrack::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 		const TSharedRef<FNavigationToolSubTrack> SharedThisRef = SharedThis(this);
 
 		const TArray<UMovieSceneSection*>& AllSections = SubTrack->GetAllSections();
-		for (int32 SectionIndex = 0; SectionIndex < AllSections.Num(); ++SectionIndex)
+		for (int32 Index = 0; Index < AllSections.Num(); ++Index)
 		{
-			UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[SectionIndex]);
+			UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(AllSections[Index]);
 			if (IsValid(SubSection))
 			{
 				UMovieSceneSequence* const Sequence = SubSection->GetSequence();
 				if (ensure(IsValid(Sequence)))
 				{
-					const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(GetProvider(), SharedThisRef, Sequence, SubSection, SectionIndex);
+					const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolSequence>(GetProvider(), SharedThisRef, Sequence, SubSection, Index);
 					OutChildren.Add(NewItem);
 					if (bInRecursive)
 					{

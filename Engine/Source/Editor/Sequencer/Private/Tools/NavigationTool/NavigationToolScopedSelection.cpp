@@ -7,9 +7,10 @@
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/TrackModelStorageExtension.h"
+#include "MVVM/TrackRowModelStorageExtension.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
-#include "SSequencer.h"
+#include "Utils/NavigationToolMiscUtils.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -141,8 +142,16 @@ void FNavigationToolScopedSelection::SyncSelections()
 		return;
 	}
 
-	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget());
-	const TSharedPtr<SOutlinerView> SequencerOutlinerView = SequencerWidget.IsValid() ? SequencerWidget->GetTreeView() : nullptr;
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	const bool bPreviouslySyncingSelectionToNavigationTool = ToolSettings->ShouldSyncSelectionToNavigationTool();
+
+	if (!ModifierKeys.IsAltDown())
+	{
+		ToolSettings->SetSyncSelectionToNavigationTool(false);
+	}
+
+	const TSharedPtr<SOutlinerView> OutlinerView = GetOutlinerViewWidget(Sequencer);
 
 	Sequencer.EmptySelection();
 
@@ -154,10 +163,25 @@ void FNavigationToolScopedSelection::SyncSelections()
 			{
 				Selection->Outliner.Select(ObjectBindingModel);
 
-				if (SequencerOutlinerView.IsValid())
+				if (OutlinerView.IsValid())
 				{
-					SequencerOutlinerView->ExpandCollapseNode(ObjectBindingModel, true, ETreeRecursion::NonRecursive);
-					SequencerOutlinerView->RequestScrollIntoView(ObjectBindingModel);
+					OutlinerView->RequestScrollIntoView(ObjectBindingModel);
+				}
+			}
+		}
+	}
+
+	for (UMovieSceneTrack* const Track : SelectedTracks)
+	{
+		if (FTrackModelStorageExtension* const TrackModelStorage = RootViewModel->CastDynamic<FTrackModelStorageExtension>())
+		{
+			if (const TSharedPtr<FTrackModel> TrackModel = TrackModelStorage->FindModelForTrack(Track))
+			{
+				Selection->Outliner.Select(TrackModel);
+
+				if (OutlinerView.IsValid())
+				{
+					OutlinerView->RequestScrollIntoView(TrackModel);
 				}
 			}
 		}
@@ -173,31 +197,18 @@ void FNavigationToolScopedSelection::SyncSelections()
 
 				if (const TViewModelPtr<IOutlinerExtension> LinkedOutlinerItem = SectionModel->GetLinkedOutlinerItem())
 				{
-					if (SequencerOutlinerView.IsValid())
+					if (OutlinerView.IsValid())
 					{
-						SequencerOutlinerView->ExpandCollapseNode(LinkedOutlinerItem, true, ETreeRecursion::NonRecursive);
-						SequencerOutlinerView->RequestScrollIntoView(LinkedOutlinerItem);
+						OutlinerView->RequestScrollIntoView(LinkedOutlinerItem);
 					}
 				}
 			}
 		}
 	}
 
-	for (UMovieSceneTrack* const Track : SelectedTracks)
+	if (!ModifierKeys.IsAltDown())
 	{
-		if (FTrackModelStorageExtension* const TrackModelStorage = RootViewModel->CastDynamic<FTrackModelStorageExtension>())
-		{
-			if (const TSharedPtr<FTrackModel> TrackModel = TrackModelStorage->FindModelForTrack(Track))
-			{
-				Selection->TrackArea.Select(TrackModel);
-
-				if (SequencerOutlinerView.IsValid())
-				{
-					SequencerOutlinerView->ExpandCollapseNode(TrackModel, true, ETreeRecursion::NonRecursive);
-					SequencerOutlinerView->RequestScrollIntoView(TrackModel);
-				}
-			}
-		}
+		ToolSettings->SetSyncSelectionToNavigationTool(bPreviouslySyncingSelectionToNavigationTool);
 	}
 }
 

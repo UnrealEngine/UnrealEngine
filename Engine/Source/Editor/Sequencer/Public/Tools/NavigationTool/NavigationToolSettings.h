@@ -64,7 +64,7 @@ public:
 
 	bool ShouldUseShortNames() const;
 	void SetUseShortNames(const bool bInUseShortNames);
-	
+
 	bool ShouldUseMutedHierarchy() const;
 	void SetUseMutedHierarchy(const bool bInUseMutedHierarchy);
 
@@ -106,6 +106,12 @@ public:
 	float GetLastFilterBarSizeCoefficient() const;
 	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
 
+	bool ShouldSyncSelectionToNavigationTool() const;
+	void SetSyncSelectionToNavigationTool(const bool bInSync);
+
+	bool ShouldSyncSelectionToSequencer() const;
+	void SetSyncSelectionToSequencer(const bool bInSync);
+
 private:
 	/** Applies the default column view set by the provider when a view is loaded */
 	UPROPERTY(Config, EditAnywhere, Category = "Editor UX")
@@ -116,11 +122,11 @@ private:
 	bool bUseShortNames = true;
 
 	/** Whether to show the parent of the shown items, even if the parents are filtered out */
-	UPROPERTY(Config, EditAnywhere, Category = "Initial Values")
+	UPROPERTY(Config, EditAnywhere, Category = "Editor UX")
 	bool bUseMutedHierarchy = true;
 
 	/** Whether to auto expand the hierarchy to show the item when selected */
-	UPROPERTY(Config, EditAnywhere, Category = "Initial Values")
+	UPROPERTY(Config, EditAnywhere, Category = "Editor UX")
 	bool bAutoExpandToSelection = true;
 
 	/** Whether to show the lock state always, rather than only showing when the item is locked or hovered */
@@ -128,11 +134,11 @@ private:
 	bool bAlwaysShowLockState = false;
 
 	/** The View Mode a Non-Actor / Non-Component Item supports by default */
-	UPROPERTY(Config, EditAnywhere, Category = "Initial Values", meta=(Bitmask, BitmaskEnum="/Script/Sequencer.ENavigationToolItemViewMode"))
+	UPROPERTY(Config, EditAnywhere, Category = "Editor UX", meta=(Bitmask, BitmaskEnum="/Script/Sequencer.ENavigationToolItemViewMode"))
 	ENavigationToolItemViewMode ItemDefaultViewMode = ENavigationToolItemViewMode::None;
 
 	/** The View Mode a Proxy Item supports by default */
-	UPROPERTY(Config, EditAnywhere, Category = "Initial Values", meta=(Bitmask, BitmaskEnum="/Script/Sequencer.ENavigationToolItemViewMode"))
+	UPROPERTY(Config, EditAnywhere, Category = "Editor UX", meta=(Bitmask, BitmaskEnum="/Script/Sequencer.ENavigationToolItemViewMode"))
 	ENavigationToolItemViewMode ItemProxyViewMode = ENavigationToolItemViewMode::None;
 
 	UPROPERTY(Config)
@@ -164,4 +170,12 @@ private:
 	/** Last saved size of the filter bar to restore after closed */
 	UPROPERTY(config)
 	float LastFilterBarSizeCoefficient = 0.05f;
+
+	/** If true, syncs selections in Sequencer to Navigation Tool */
+	UPROPERTY(config, EditAnywhere, Category = "Editor UX")
+	bool bSyncSelectionToNavigationTool = true;
+
+	/** If true, syncs selections in Navigation Tool to Sequencer */
+	UPROPERTY(config, EditAnywhere, Category = "Editor UX")
+	bool bSyncSelectionToSequencer = true;
 };

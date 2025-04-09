@@ -55,6 +55,9 @@ public:
 	SEQUENCER_API virtual void ShowHideToolTab(const bool bInVisible) = 0;
 	SEQUENCER_API virtual void ToggleToolTabVisible() = 0;
 
+	/** Gets the Command List that the Navigation Tool Views will use to append their Command Lists to */
+	virtual TSharedPtr<FUICommandList> GetBaseCommandList() const = 0;
+
 	/** Sets the Command List that the Navigation Tool Views will use to append their Command Lists to */
 	virtual void SetBaseCommandList(const TSharedPtr<FUICommandList>& InBaseCommandList) = 0;
 
@@ -167,15 +170,22 @@ public:
 	virtual TSharedRef<FNavigationToolItem> GetTreeRoot() const = 0;
 
 	/**
-	 * Finds the Registered Item that has the given Id
-	 * @returns the Item with the given Id, or null if the item does not exist or was not registered to the Navigation Tool
+	 * Finds the registered item that has the given Id
+	 * @returns The item with the given Id, or null if the item does not exist or was not registered to the Navigation Tool
 	 */
 	virtual FNavigationToolItemPtr FindItem(const FNavigationToolItemId& InItemId) const = 0;
 
 	/**
+	 * Attempts to find all items associated with a Sequencer view model
+	 * @param InViewModel The Sequencer view model to find the items of
+	 * @return The list of Navigation Tool items found
+	 */
+	virtual TArray<FNavigationToolItemPtr> TryFindItems(const FViewModelPtr& InViewModel) const = 0;
+
+	/**
  	 * Adds or Removes the Ignore Notify Flags to prevent certain actions from automatically happening when they're triggered
  	 * @param InFlag the ignore flag to add or remove
- 	 * @param bIgnore whether to add (true) or remove (false) the flag
+ 	 * @param bInIgnore whether to add (true) or remove (false) the flag
  	 */
 	virtual void SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore) = 0;
 

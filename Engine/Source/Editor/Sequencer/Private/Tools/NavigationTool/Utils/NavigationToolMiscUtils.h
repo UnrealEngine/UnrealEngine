@@ -2,8 +2,13 @@
 
 #pragma once
 
+#include "ISequencer.h"
 #include "ISourceControlState.h"
+#include "Tools/NavigationTool/NavigationToolDefines.h"
 
+class FNavigationToolBinding;
+class FNavigationToolSequence;
+class FNavigationToolTrack;
 class FText;
 class ISequencer;
 class UMovieSceneSequence;
@@ -11,6 +16,11 @@ class UPackage;
 struct FGuid;
 struct FMovieSceneSequenceID;
 struct FSlateBrush;
+
+namespace UE::Sequencer
+{
+class SOutlinerView;
+}
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -38,8 +48,50 @@ const FSlateBrush* FindSourceControlStatusBrush(UPackage* const InPackage);
  */
 FText FindSourceControlStatusText(UPackage* const InPackage);
 
-/** Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer. */
+TSharedPtr<SOutlinerView> GetOutlinerViewWidget(const ISequencer& InSequencer);
+
+/**
+ * Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer.
+ * @param InTool The Navigation Tool that manages scene sequences.
+ * @param InSequence The movie scene sequence to focus on.
+ */
 void FocusSequence(const INavigationTool& InTool, UMovieSceneSequence& InSequence);
+
+/**
+ * Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer.
+ * @param InTool The Navigation Tool that manages scene sequences.
+ * @param InSequence The movie scene sequence to focus on.
+ * @param InSequenceItem Optional sequence item to select in the sequence.
+ */
+void FocusSequence(const INavigationTool& InTool
+	, UMovieSceneSequence& InSequence
+	, const FNavigationToolSequence& InSequenceItem);
+
+/**
+ * Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer.
+ * @param InTool The Navigation Tool that manages scene sequences.
+ * @param InSequence The movie scene sequence to focus on.
+ * @param InTrackItem Optional track item to select in the sequence.
+ */
+void FocusSequence(const INavigationTool& InTool
+	, UMovieSceneSequence& InSequence
+	, const FNavigationToolTrack& InTrackItem);
+
+/**
+ * Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer.
+ * @param InTool The Navigation Tool that manages scene sequences.
+ * @param InSequence The movie scene sequence to focus on.
+ * @param InBindingItem Optional binding item to select in the sequence.
+ */
+void FocusSequence(const INavigationTool& InTool
+	, UMovieSceneSequence& InSequence
+	, const FNavigationToolBinding& InBindingItem);
+
+/** Selects an object binding track in a sequencer. */
+void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InObjectId);
+
+void FocusItemInSequencer(const INavigationTool& InTool
+	, const FNavigationToolItemPtr& InItem);
 
 /**
  * Resolve the sequence ID for a given sequence within the provided sequencer.
@@ -47,7 +99,7 @@ void FocusSequence(const INavigationTool& InTool, UMovieSceneSequence& InSequenc
  * @param InSequence The sequence whose ID is to be resolved.
  * @return The resolved sequence ID if found, otherwise an empty sequence ID.
  */
-FMovieSceneSequenceID ResolveSequenceID(ISequencer& InSequencer, UMovieSceneSequence* const InSequence);
+FMovieSceneSequenceID ResolveSequenceID(const ISequencer& InSequencer, UMovieSceneSequence* const InSequence);
 
 /**
  * Resolves the objects bound to a specified binding ID within a sequence.
@@ -56,7 +108,7 @@ FMovieSceneSequenceID ResolveSequenceID(ISequencer& InSequencer, UMovieSceneSequ
  * @param InBindingId The binding ID whose bound objects are being resolved.
  * @return A view of the objects bound to the specified binding ID in the specified sequence.
  */
-TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(ISequencer& InSequencer
+TArrayView<TWeakObjectPtr<>> ResolveBoundObjects(const ISequencer& InSequencer
 	, UMovieSceneSequence* const InSequence, const FGuid& InBindingId);
 
 }

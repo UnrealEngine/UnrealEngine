@@ -108,17 +108,4 @@ void GetSequenceSubSections(UMovieSceneSequence* const InSequence, TArray<UMovie
 	}
 }
 
-const UClass* GetBindingObjectClass(UMovieScene& InMovieScene, const FGuid& InBindingGuid)
-{
-	if (const FMovieScenePossessable* const Possessable = InMovieScene.FindPossessable(InBindingGuid))
-	{
-		return Possessable->GetPossessedObjectClass();
-	}
-	if (const FMovieSceneSpawnable* const Spawnable = InMovieScene.FindSpawnable(InBindingGuid))
-	{
-		return Spawnable->GetObjectTemplate()->GetClass();
-	}
-	return nullptr;
-}
-
 }

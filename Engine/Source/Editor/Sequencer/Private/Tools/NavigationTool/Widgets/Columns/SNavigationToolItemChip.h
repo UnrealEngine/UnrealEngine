@@ -44,10 +44,10 @@ public:
 	virtual FReply OnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual void OnMouseCaptureLost(const FCaptureLostEvent& InCaptureLostEvent) override;
-	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	/*virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
 	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;*/
 	//~ End SWidget
 
 	bool IsSelected() const;
@@ -62,6 +62,8 @@ private:
 	static EItemDropZone GetHoverZone(const FVector2f& InLocalPosition, const FVector2f& InLocalSize);
 
 	FSlateColor GetIconColor() const;
+
+	FText GetTooltipText() const;
 
 	FNavigationToolItemWeakPtr WeakItem;
 

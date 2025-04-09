@@ -5,15 +5,14 @@
 #include "GameFramework/Actor.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSequence.h"
 #include "ScopedTransaction.h"
 #include "Tools/NavigationTool/Items/NavigationToolComponent.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
-#include "Tools/NavigationTool/ItemProxies/NavigationToolComponentProxy.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolSettings.h"
 #include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
-#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolActor"
 
@@ -68,7 +67,7 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 	for (const FMovieSceneBinding& CurrentBinding : Bindings)
 	{
 		const FGuid& CurrentBindingGuid = CurrentBinding.GetObjectGuid();
-		const UClass* const CurrentObjectClass = GetBindingObjectClass(*MovieScene, CurrentBindingGuid);
+		const UClass* const CurrentObjectClass = MovieSceneHelpers::GetBoundObjectClass(Sequence, CurrentBindingGuid);
 		if (CurrentObjectClass && CurrentObjectClass->IsChildOf<UActorComponent>())
 		{
 			const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, CurrentBindingGuid);
@@ -78,7 +77,7 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 			if (IsValid(CurrentBoundActorComponent) && CurrentBoundActorComponent->GetOwner() == ThisActor)
 			{
 				const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolComponent>(GetProvider()
-					, SharedThisRef, WeakParentSequenceItem.Pin(), CurrentBinding);
+					, SharedThisRef, ParentSequenceItem, CurrentBinding);
 				OutChildren.Add(NewItem);
 				if (bInRecursive)
 				{
@@ -86,16 +85,6 @@ void FNavigationToolActor::FindChildren(TArray<FNavigationToolItemPtr>& OutChild
 				}
 			}
 		}
-	}
-}
-
-void FNavigationToolActor::GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies)
-{
-	Super::GetItemProxies(OutItemProxies);
-
-	if (const TSharedPtr<FNavigationToolItemProxy> ComponentItemProxy = Tool.GetOrCreateItemProxy<FNavigationToolComponentProxy>(SharedThis(this)))
-	{
-		OutItemProxies.Add(ComponentItemProxy);
 	}
 }
 

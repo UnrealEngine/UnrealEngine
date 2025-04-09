@@ -3,6 +3,9 @@
 #include "SNavigationToolItemList.h"
 #include "Tools/NavigationTool/Items/NavigationToolItem.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
+#include "Tools/NavigationTool/Items/NavigationToolBinding.h"
+#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
+#include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
 #include "Tools/NavigationTool/Widgets/Columns/SNavigationToolItemChip.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -129,8 +132,8 @@ void SNavigationToolItemList::Refresh()
 			.Padding(0.f, 1.f)
 			[
 				SNew(SNavigationToolItemChip, Item.ToSharedRef(), ToolView)
-				.OnItemChipClicked(this, &SNavigationToolItemList::OnItemChipSelected)
 				.ChipStyle(TreeRow->GetStyle())
+				.OnItemChipClicked(this, &SNavigationToolItemList::OnItemChipSelected)
 				.OnValidDragOver(this, &SNavigationToolItemList::OnItemChipValidDragOver)
 			];
 	}
@@ -146,74 +149,19 @@ FReply SNavigationToolItemList::OnItemChipSelected(const FNavigationToolItemPtr&
 		return FReply::Unhandled();
 	}
 
-	TArray<FNavigationToolItemPtr> SelectedItems = ToolView->GetSelectedItems();
-
-	ENavigationToolItemSelectionFlags SelectionFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange;
-
-	if (InMouseEvent.IsControlDown())
+	if (InMouseEvent.IsAltDown())
 	{
-		// Deselect if the Item in question is already selected (i.e. CTRL also behaves like a Toggle)
-		if (ToolView->IsItemSelected(InItem))
-		{
-			SelectedItems.Remove(InItem);
-			ToolView->SelectItems(MoveTemp(SelectedItems), SelectionFlags);
-			return FReply::Handled();
-		}
+		constexpr ENavigationToolItemSelectionFlags SelectionFlags = ENavigationToolItemSelectionFlags::SignalSelectionChange;
+		ToolView->SelectItems({ InItem }, SelectionFlags);
 
-		SelectionFlags |= ENavigationToolItemSelectionFlags::AppendToCurrentSelection;
+		return FReply::Handled();
 	}
 
-	// add the given item since it will be selected regardless if Shift (Range Selection) is pressed or not
-	TArray<FNavigationToolItemPtr> ItemsToSelect { InItem };
-
-	if (InMouseEvent.IsShiftDown() && !SelectedItems.IsEmpty())
+	if (const TSharedPtr<INavigationTool> Tool = ToolView->GetOwnerTool())
 	{
-		// Similar to Control, Shift should always append Selections, never remove
-		SelectionFlags |= ENavigationToolItemSelectionFlags::AppendToCurrentSelection;
-
-		int32 StartIndex = INDEX_NONE;
-
-		// Find whether there's a Child in the Selected Item List.
-		// Iterate in Reverse order since we want more recent Selections to take precedence
-		for (int32 ItemIndex = SelectedItems.Num() - 1; ItemIndex >= 0; --ItemIndex)
-		{
-			StartIndex = WeakChildItems.Find(SelectedItems[ItemIndex]);
-			if (StartIndex != INDEX_NONE)
-			{
-				break;
-			}
-		}
-
-		// If we manage to find an already selected child, start the range selection
-		if (StartIndex != INDEX_NONE)
-		{
-			int32 TargetIndex = WeakChildItems.Find(InItem);
-
-			StartIndex  = FMath::Clamp(StartIndex, 0, WeakChildItems.Num());
-			TargetIndex = FMath::Clamp(TargetIndex, 0, WeakChildItems.Num());
-
-			// If Target Index comes before, just iterate normally, and reverse later
-			if (TargetIndex < StartIndex)
-			{
-				Swap(StartIndex, TargetIndex);
-			}
-
-			// Empty List as we're going to add the InItem anyway through the List Iteration
-			ItemsToSelect.Empty(TargetIndex - StartIndex);
-
-			for (int32 ItemIndex = StartIndex; ItemIndex <= TargetIndex; ++ItemIndex)
-			{
-				ItemsToSelect.Add(WeakChildItems[ItemIndex].Pin());
-			}
-
-			if (TargetIndex < StartIndex)
-			{
-				Algo::Reverse(ItemsToSelect);
-			}
-		}
+		FocusItemInSequencer(*Tool, InItem);
 	}
 
-	ToolView->SelectItems(MoveTemp(ItemsToSelect), SelectionFlags);
 	return FReply::Handled();
 }
 

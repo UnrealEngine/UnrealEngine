@@ -1,21 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NavigationToolActorDropHandler.h"
+#include "NavigationToolSequenceDropHandler.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Tools/NavigationTool/ItemActions/NavigationToolAddItem.h"
-#include "Tools/NavigationTool/Items/NavigationToolActor.h"
+#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Widgets/Views/STableRow.h"
 
 namespace UE::Sequencer::NavigationTool
 {
 
-bool FNavigationToolActorDropHandler::IsDraggedItemSupported(const TSharedPtr<INavigationToolItem>& InDraggedItem) const
+bool FNavigationToolSequenceDropHandler::IsDraggedItemSupported(const TSharedPtr<INavigationToolItem>& InDraggedItem) const
 {
-	return InDraggedItem->IsA<FNavigationToolActor>();
+	return InDraggedItem->IsA<FNavigationToolSequence>();
 }
 
-TOptional<EItemDropZone> FNavigationToolActorDropHandler::CanDrop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const
+TOptional<EItemDropZone> FNavigationToolSequenceDropHandler::CanDrop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem) const
 {
 	/*switch (ActionType)
 	{
@@ -34,26 +34,27 @@ TOptional<EItemDropZone> FNavigationToolActorDropHandler::CanDrop(EItemDropZone 
 	return TOptional<EItemDropZone>();
 }
 
-bool FNavigationToolActorDropHandler::Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+bool FNavigationToolSequenceDropHandler::Drop(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
 {
-	/*switch (ActionType)
+	// Disabling drag and drop for now
+	switch (ActionType)
 	{
 	case ENavigationToolDragDropActionType::Move:
-		MoveItems(InDropZone, InTargetItem);
+		//MoveItems(InDropZone, InTargetItem);
 		break;
 
 	case ENavigationToolDragDropActionType::Copy:
-		StaticCastSharedRef<FNavigationTool>(InTargetItem->GetOwnerTool())->DuplicateItems(Items, InTargetItem, InDropZone);
+		//StaticCastSharedRef<FNavigationTool>(InTargetItem->GetOwnerTool())->DuplicateItems(Items, InTargetItem, InDropZone);
 		break;
 
 	default:
 		return false;
-	}*/
+	}
 
 	return false;
 }
 
-void FNavigationToolActorDropHandler::MoveItems(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
+void FNavigationToolSequenceDropHandler::MoveItems(EItemDropZone InDropZone, const FNavigationToolItemPtr& InTargetItem)
 {
 	// Can't access this mouse event at this point, so use the Slate Application to check modifiers.
 	/*const FAttachmentTransformRules& TransformRules = InTargetItem->GetOwnerTool()->GetProvider().GetTransformRule(!FSlateApplication::Get().GetModifierKeys().IsShiftDown());

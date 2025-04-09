@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Items/NavigationToolItemId.h"
-#include "MovieSceneSequence.h"
+#include "MovieScene.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneSequence.h"
+#include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "Sequencer.h"
 #include "Tools/NavigationTool/Items/INavigationToolItem.h"
-#include "Tools/NavigationTool/Items/NavigationToolItem.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -14,12 +16,6 @@ FNavigationToolItemId FNavigationToolItemId::RootId = FNavigationToolItemId(TEXT
 FNavigationToolItemId::FNavigationToolItemId(const FString& InUniqueId)
 {
 	Id = InUniqueId;
-	CalculateTypeHash();
-}
-
-FNavigationToolItemId::FNavigationToolItemId(const UObject* InObject)
-{
-	Id = GetObjectPath(InObject);
 	CalculateTypeHash();
 }
 
@@ -64,7 +60,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 
 	AddSeparatedSegment(Id, GetObjectPath(InSequence));
 
-	if (InSection)
+	if (IsValid(InSection))
 	{
 		AddSeparatedSegment(Id, GetObjectPath(InSection));
 		AddSeparatedSegment(Id, FString::FromInt(InSectionIndex));
@@ -74,6 +70,48 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 	{
 		AddSeparatedSegment(Id, InReferenceId);
 	}
+
+	CalculateTypeHash();
+}
+
+FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
+{
+	check(InViewModel.IsValid());
+
+	const TViewModelPtr<FSectionModel> SectionModel = InViewModel->FindAncestorOfType<FSectionModel>(true);
+	const TViewModelPtr<FSequenceModel> SequenceModel = InViewModel->FindAncestorOfType<FSequenceModel>();
+
+	UMovieSceneSequence* const Sequence = SequenceModel->GetSequence();
+	UMovieSceneSection* const Section = SectionModel.IsValid() ? SectionModel->GetSection() : nullptr;
+
+	int32 SectionIndex = 0;
+	FString ReferenceId;
+
+	const TArray<UMovieSceneSection*> AllSections = SequenceModel->GetMovieScene()->GetAllSections();
+	for (int32 Index = 0; Index < AllSections.Num(); ++Index)
+	{
+		if (AllSections[Index] == Section)
+		{
+			SectionIndex = Index;
+			break;
+		}
+	}
+
+	if (const TViewModelPtr<ITrackExtension> TrackExtension = InViewModel.ImplicitCast())
+	{
+		const UMovieSceneTrack* const Track = TrackExtension->GetTrack();
+		if (IsValid(Track))
+		{
+			ReferenceId = GetObjectPath(Track);
+		}
+	}
+	else if (const TViewModelPtr<IObjectBindingExtension> ObjectBindingExtension = InViewModel.ImplicitCast())
+	{
+		ReferenceId = ObjectBindingExtension->GetObjectGuid().ToString();
+	}
+
+	FNavigationToolItemId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
+	CalculateTypeHash();
 }
 
 FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemId& Other)
@@ -105,7 +143,7 @@ bool FNavigationToolItemId::operator==(const FNavigationToolItemId& Other) const
 	return Id == Other.Id && CachedHash == Other.CachedHash;
 }
 
-bool FNavigationToolItemId::IsValid() const
+bool FNavigationToolItemId::IsValidId() const
 {
 	return bHasCachedHash;
 }

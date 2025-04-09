@@ -28,6 +28,8 @@ public:
 
 	virtual FSlateIcon GetIcon() const;
 
+	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const;
+
 	virtual bool IsActive() const;
 	virtual void SetActive(const bool bInActive);
 

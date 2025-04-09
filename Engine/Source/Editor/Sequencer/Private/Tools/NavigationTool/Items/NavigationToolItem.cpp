@@ -7,13 +7,11 @@
 #include "Styling/StyleColors.h"
 #include "Textures/SlateIcon.h"
 #include "Tools/NavigationTool/DragDropOps/NavigationToolItemDragDropOp.h"
-#include "Tools/NavigationTool/Items/NavigationToolActor.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
 #include "Tools/NavigationTool/ItemActions/NavigationToolAddItem.h"
 #include "Tools/NavigationTool/ItemActions/NavigationToolRemoveItem.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
-#include "Tools/NavigationTool/NavigationToolScopedSelection.h"
 #include "Tools/NavigationTool/Providers/NavigationToolProvider.h"
 #include "Tools/NavigationTool/Widgets/Columns/SNavigationToolLabelItem.h"
 #include "Widgets/Views/STableRow.h"
@@ -22,32 +20,6 @@
 
 namespace UE::Sequencer::NavigationTool
 {
-
-EDetachmentRule GetDetachmentRuleFromAttachmentRule(EAttachmentRule AttachmentRule)
-{
-	switch (AttachmentRule)
-	{
-		case EAttachmentRule::KeepRelative:
-			return EDetachmentRule::KeepRelative;
-
-		default:
-			return EDetachmentRule::KeepWorld;
-	}
-};
-
-FDetachmentTransformRules GetDetachmentRulesFromAttachmentRules(const TOptional<FAttachmentTransformRules>& AttachmentTransformRules)
-{
-	if (AttachmentTransformRules.IsSet())
-	{
-		return FDetachmentTransformRules(
-			GetDetachmentRuleFromAttachmentRule(AttachmentTransformRules->LocationRule),
-			GetDetachmentRuleFromAttachmentRule(AttachmentTransformRules->RotationRule),
-			GetDetachmentRuleFromAttachmentRule(AttachmentTransformRules->ScaleRule),
-			true
-		);
-	}
-	return FDetachmentTransformRules::KeepWorldTransform;
-};
 
 FNavigationToolItem::FNavigationToolItem(INavigationTool& InTool, const FNavigationToolItemPtr& InParentItem)
 	: Tool(InTool)
@@ -244,7 +216,7 @@ ENavigationToolItemViewMode FNavigationToolItem::GetSupportedViewModes(const INa
 
 FNavigationToolItemId FNavigationToolItem::GetItemId() const
 {
-	if (ItemId.IsValid())
+	if (ItemId.IsValidId())
 	{
 		return ItemId;
 	}
@@ -306,8 +278,14 @@ TOptional<EItemDropZone> FNavigationToolItem::CanAcceptDrop(const FDragDropEvent
 		const TOptional<EItemDropZone> DropZone = ItemDragDropOp->CanDrop(InDropZone, SharedThis(this));
 		if (DropZone.IsSet())
 		{
+			if (GetItemId() != FNavigationToolItemId::RootId)
+			{
+				ItemDragDropOp->CurrentIconBrush = GetIconBrush();
+			}
 			return *DropZone;
 		}
+
+		ItemDragDropOp->CurrentIconBrush = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 	}
 
 	const TSharedRef<FNavigationToolItem> SharedThisRef = SharedThis(this);

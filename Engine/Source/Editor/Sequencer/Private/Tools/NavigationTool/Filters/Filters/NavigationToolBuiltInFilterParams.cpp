@@ -4,6 +4,7 @@
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
 #include "Styling/SlateIconFinder.h"
+#include "Tools/NavigationTool/Filters/NavigationToolFilterCommands.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilter_Text.h"
 #include "Tools/NavigationTool/Items/NavigationToolActor.h"
 #include "Tools/NavigationTool/Items/NavigationToolBinding.h"
@@ -19,6 +20,7 @@ FNavigationToolBuiltInFilterParams::FNavigationToolBuiltInFilterParams(const FNa
 	, const FSlateBrush* const InIconBrush
 	, const FText& InDisplayName
 	, const FText& InTooltipText
+	, const TSharedPtr<FUICommandInfo>& InToggleCommand
 	, const bool InEnabledByDefault
 	, const EClassFlags InRequiredClassFlags
 	, const EClassFlags InRestrictedClassFlags)
@@ -30,6 +32,7 @@ FNavigationToolBuiltInFilterParams::FNavigationToolBuiltInFilterParams(const FNa
 	, TooltipText(InTooltipText)
 	, bUseOverrideIcon(false)
 	, bEnabledByDefault(InEnabledByDefault)
+	, ToggleCommand(InToggleCommand)
 	, IconBrush(InIconBrush)
 	, RequiredClassFlags(InRequiredClassFlags)
 	, RestrictedClassFlags(InRestrictedClassFlags)
@@ -110,6 +113,11 @@ bool FNavigationToolBuiltInFilterParams::IsEnabledByDefault() const
 	return bEnabledByDefault;
 }
 
+TSharedPtr<FUICommandInfo> FNavigationToolBuiltInFilterParams::GetToggleCommand() const
+{
+	return ToggleCommand;
+}
+
 void FNavigationToolBuiltInFilterParams::SetOverrideIconColor(const FSlateColor& InNewIconColor)
 {
 	OverrideIcon.TintColor = InNewIconColor;
@@ -150,7 +158,7 @@ void FNavigationToolBuiltInFilterParams::SetFilterText(const FText& InText)
 	FilterText = InText;
 }
 
-bool FNavigationToolBuiltInFilterParams::PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolObject& InItem) const
+bool FNavigationToolBuiltInFilterParams::PassesFilterText(const UE::Sequencer::NavigationTool::FNavigationToolItemPtr& InItem) const
 {
 	// Since it needs to be a const function we have to create the TextFilter here instead of being a variable
 	if (FilterText.IsEmptyOrWhitespace())
@@ -173,7 +181,8 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateSeq
 		, ENavigationToolFilterMode::MatchesType
 		, FSlateIconFinder::FindIconForClass(ALevelSequenceActor::StaticClass()).GetIcon()
 		, LOCTEXT("LevelSequenceFilterDisplayName", "Level Sequence")
-		, LOCTEXT("LevelSequenceFilterTooltip", "Level Sequence"));
+		, LOCTEXT("LevelSequenceFilterTooltip", "Level Sequence")
+		, FNavigationToolFilterCommands::Get().ToggleFilter_Sequence);
 }
 
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateTrackFilter()
@@ -184,7 +193,8 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateTra
 		, ENavigationToolFilterMode::MatchesType
 		, FSlateIconFinder::FindIconForClass(UMovieSceneTrack::StaticClass()).GetIcon()
 		, LOCTEXT("TrackFilterDisplayName", "Track")
-		, LOCTEXT("TrackFilterTooltip", "Track"));
+		, LOCTEXT("TrackFilterTooltip", "Track")
+		, FNavigationToolFilterCommands::Get().ToggleFilter_Track);
 }
 
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBindingFilter()
@@ -198,7 +208,7 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBin
 		, nullptr
 		, LOCTEXT("BindingFilterDisplayName", "Binding")
 		, LOCTEXT("BindingFilterTooltip", "Binding")
-		, false);
+		, FNavigationToolFilterCommands::Get().ToggleFilter_Binding);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolView.h"
+#include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IContentBrowserSingleton.h"
+#include "LevelSequence.h"
 #include "Misc/MessageDialog.h"
 #include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
@@ -292,6 +295,10 @@ void FNavigationToolView::BindCommands(const TSharedPtr<FUICommandList>& InBaseC
 	ViewCommandList->MapAction(ToolCommands.FocusSingleSelection
 		, FExecuteAction::CreateSP(this, &FNavigationToolView::FocusSingleSelection)
 		, FCanExecuteAction::CreateSP(this, &FNavigationToolView::CanFocusSingleSelection));
+
+	ViewCommandList->MapAction(ToolCommands.FocusInContentBrowser
+		, FExecuteAction::CreateSP(this, &FNavigationToolView::FocusInContentBrowser)
+		, FCanExecuteAction::CreateSP(this, &FNavigationToolView::CanFocusInContentBrowser));
 }
 
 TSharedPtr<FUICommandList> FNavigationToolView::GetBaseCommandList() const
@@ -747,11 +754,11 @@ void FNavigationToolView::NotifyItemSelectionChanged(const TArray<FNavigationToo
 		return;
 	}
 	TGuardValue<bool> Guard(bSyncingItemSelection, true);
-	
+
 	SelectedItems            = InSelectedItems;
 	SortedSelectedItems      = InSelectedItems;
 	NextSelectedItemIntoView = -1;
-	
+
 	FNavigationTool::SortItems(SortedSelectedItems);
 
 	//If we have Pending Items Remaining but we switched Selection via Navigation, treat it as "I want to rename this too"
@@ -759,11 +766,15 @@ void FNavigationToolView::NotifyItemSelectionChanged(const TArray<FNavigationToo
 	{
 		bRequestedRename = true;
 	}
-	
+
 	const TSharedPtr<FNavigationTool> Tool = WeakTool.Pin();
 	if (bUpdateModeTools && Tool.IsValid())
 	{
-		Tool->SyncSequencerSelection(SelectedItems);
+		if (ToolSettings->ShouldSyncSelectionToSequencer())
+		{
+			Tool->SyncSequencerSelection(SelectedItems);
+		}
+
 		Tool->SelectItems(SelectedItems, ENavigationToolItemSelectionFlags::None);
 	}
 }
@@ -2151,18 +2162,12 @@ void FNavigationToolView::ApplyCustomColumnView(const FName InColumnViewName)
 
 bool FNavigationToolView::CanFocusSingleSelection() const
 {
-	if (SelectedItems.Num() != 1 || !GetOwnerTool().IsValid())
+	if (SelectedItems.Num() == 1)
 	{
-		return false;
+		const FNavigationToolSequence* const SequenceItem = SelectedItems[0]->CastTo<FNavigationToolSequence>();
+		return SequenceItem && IsValid(SequenceItem->GetSequence());
 	}
-
-	const FNavigationToolSequence* const SequenceItem = SelectedItems[0]->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSequence()))
-	{
-		return false;
-	}
-
-	return true;
+	return false;
 }
 
 void FNavigationToolView::FocusSingleSelection()
@@ -2191,6 +2196,59 @@ void FNavigationToolView::FocusSingleSelection()
 	}
 
 	FocusSequence(*Tool, *Sequence);
+}
+
+bool FNavigationToolView::CanFocusInContentBrowser() const
+{
+	if (SelectedItems.Num() != 1)
+	{
+		return false;
+	}
+
+	const FNavigationToolSequence* const SequenceItem = SelectedItems[0]->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem)
+	{
+		return false;
+	}
+
+	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
+	if (!IsValid(Sequence))
+	{
+		return false;
+	}
+
+	return Cast<ULevelSequence>(Sequence) != nullptr;
+}
+
+void FNavigationToolView::FocusInContentBrowser()
+{
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+
+	const FNavigationToolSequence* const SequenceItem = SelectedItems[0]->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* const Sequence = SequenceItem->GetSequence();
+	if (!IsValid(Sequence))
+	{
+		return;
+	}
+
+	ULevelSequence* const LevelSequence = Cast<ULevelSequence>(Sequence);
+	if (!IsValid(LevelSequence))
+	{
+		return;
+	}
+
+	const TArray<UObject*> ObjectsToSync = { LevelSequence };
+
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	ContentBrowserModule.Get().SyncBrowserToAssets(ObjectsToSync);
 }
 
 bool FNavigationToolView::UpdateFilters()

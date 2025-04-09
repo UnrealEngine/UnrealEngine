@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
-#include "ISourceControlState.h"
 #include "LevelSequenceActor.h"
 #include "GameFramework/Actor.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
+#include "MVVM/SectionModelStorageExtension.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -30,24 +32,28 @@ FNavigationToolSequence::FNavigationToolSequence(INavigationTool& InTool
 	, const FNavigationToolItemPtr& InParentItem
 	, UMovieSceneSequence* const InSequence
 	, UMovieSceneSubSection* const InSubSection
-    , const int32 InSubSectionIndex)
-	: Super(InTool, InParentItem, InSequence)
+	, const int32 InSubSectionIndex)
+	: Super(InTool, InParentItem)
+	, IRevisionControlExtension(InSequence)
 	, WeakSubSection(InSubSection)
 	, SubSectionIndex(InSubSectionIndex)
+	, WeakSequence(InSequence)
 {
 }
 
-bool FNavigationToolSequence::IsSelected(const FNavigationToolScopedSelection& InSelection) const
+bool FNavigationToolSequence::IsItemValid() const
 {
-	return WeakSubSection.IsValid() && InSelection.IsSelected(WeakSubSection.Get());
+	return WeakSequence.IsValid();
 }
 
-void FNavigationToolSequence::Select(FNavigationToolScopedSelection& InSelection) const
+UObject* FNavigationToolSequence::GetItemObject() const
 {
-	if (WeakSubSection.IsValid())
-	{
-		InSelection.Select(WeakSubSection.Get());
-	}
+	return GetSequence();
+}
+
+bool FNavigationToolSequence::IsAllowedInTool() const
+{
+	return WeakSequence.IsValid();
 }
 
 void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
@@ -100,7 +106,7 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 	for (const FMovieSceneBinding& Binding : Bindings)
 	{
 		const FGuid& BindingObjectGuid = Binding.GetObjectGuid();
-		const UClass* const BoundObjectClass = GetBindingObjectClass(*MovieScene, BindingObjectGuid);
+		const UClass* const BoundObjectClass = MovieSceneHelpers::GetBoundObjectClass(Sequence, BindingObjectGuid);
 		if (BoundObjectClass && BoundObjectClass->IsChildOf<AActor>())
 		{
 			const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolActor>(GetProvider()
@@ -138,26 +144,45 @@ ENavigationToolItemViewMode FNavigationToolSequence::GetSupportedViewModes(const
 	return ENavigationToolItemViewMode::ItemTree | ~ENavigationToolItemViewMode::HorizontalItemList;
 }
 
-bool FNavigationToolSequence::IsAllowedInTool() const
-{
-	return GetSequence() != nullptr;
-}
-
 FText FNavigationToolSequence::GetDisplayName() const
 {
-	UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(WeakSubSection.Get());
+	FText NewDisplayName = FText::GetEmpty();
+
+	const UMovieSceneCinematicShotSection* const ShotSection = Cast<UMovieSceneCinematicShotSection>(WeakSubSection.Get());
 	if (IsValid(ShotSection))
 	{
-		return FText::FromString(ShotSection->GetShotDisplayName());
+		NewDisplayName = FText::FromString(ShotSection->GetShotDisplayName());
+	}
+	else
+	{
+		const UMovieSceneSequence* const Sequence = GetSequence();
+		if (IsValid(Sequence))
+		{
+			NewDisplayName = Sequence->GetDisplayName();
+		}
 	}
 
-	UMovieSceneSequence* const Sequence = GetSequence();
+	if (NewDisplayName.IsEmpty())
+	{
+		return NewDisplayName;
+	}
+
+	// Apply additional options to display name
+	const TSharedRef<FNavigationToolSequence> ThisSequenceRef = SharedThis(const_cast<FNavigationToolSequence*>(this));
+	const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
+
+	if (ToolSettings->ShouldUseShortNames())
+	{
+		RemoveSequenceDisplayNameParentPrefix(NewDisplayName, ThisSequenceRef);
+	}
+
+	UMovieSceneSequence* const Sequence = ThisSequenceRef->GetSequence();
 	if (IsValid(Sequence))
 	{
-		return Sequence->GetDisplayName();
+		AppendSequenceDisplayNameDirtyStatus(NewDisplayName, *Sequence);
 	}
 
-	return FText::GetEmpty();
+	return NewDisplayName;
 }
 
 FText FNavigationToolSequence::GetClassName() const
@@ -177,7 +202,20 @@ FSlateIcon FNavigationToolSequence::GetIcon() const
 
 FText FNavigationToolSequence::GetIconTooltipText() const
 {
-	return FText::GetEmpty();
+	return ALevelSequenceActor::StaticClass()->GetDisplayNameText();
+}
+
+bool FNavigationToolSequence::IsSelected(const FNavigationToolScopedSelection& InSelection) const
+{
+	return WeakSubSection.IsValid() && InSelection.IsSelected(WeakSubSection.Get());
+}
+
+void FNavigationToolSequence::Select(FNavigationToolScopedSelection& InSelection) const
+{
+	if (WeakSubSection.IsValid())
+	{
+		InSelection.Select(WeakSubSection.Get());
+	}
 }
 
 void FNavigationToolSequence::OnSelect()
@@ -187,14 +225,41 @@ void FNavigationToolSequence::OnSelect()
 
 void FNavigationToolSequence::OnDoubleClick()
 {
-	// Allow selection of this item
-	Super::OnDoubleClick();
-
 	UMovieSceneSequence* const Sequence = GetSequence();
-	if (IsValid(Sequence))
+	if (!IsValid(Sequence))
 	{
-		FocusSequence(Tool, *Sequence);
+		return;
 	}
+
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+
+	if (ModifierKeys.IsAltDown())
+	{
+		// Instead of focusing the sequence in the Sequencer, focus the parent sequence and select sequence
+		if (const FNavigationToolSequence* const ParentSequenceItem = FindAncestorOfType<FNavigationToolSequence>())
+		{
+			UMovieSceneSequence* const ParentSequence = ParentSequenceItem->GetSequence();
+			if (IsValid(ParentSequence))
+			{
+				FocusSequence(Tool, *ParentSequence, *this);
+			}
+		}
+	}
+
+	FocusSequence(Tool, *Sequence);
+}
+
+void FNavigationToolSequence::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive)
+{
+	// Get the Object even if it's Pending Kill (most likely it is)
+	const UMovieSceneSequence* const ObjectPendingKill = WeakSequence.Get(true);
+	if (ObjectPendingKill && InReplacementMap.Contains(ObjectPendingKill))
+	{
+		WeakSequence = Cast<UMovieSceneSequence>(InReplacementMap[ObjectPendingKill]);
+	}
+
+	// This handles calling OnObjectsReplaced for every child item
+	Super::OnObjectsReplaced(InReplacementMap, bInRecursive);
 }
 
 FNavigationToolItemId FNavigationToolSequence::CalculateItemId() const
@@ -204,7 +269,9 @@ FNavigationToolItemId FNavigationToolSequence::CalculateItemId() const
 
 bool FNavigationToolSequence::CanRename() const
 {
-	const UMovieSceneSequence* const Sequence = GetSequence();
+	// Disable for now
+	return false;
+	/*const UMovieSceneSequence* const Sequence = GetSequence();
 	if (!IsValid(Sequence))
 	{
 		return false;
@@ -216,7 +283,7 @@ bool FNavigationToolSequence::CanRename() const
 		return false;
 	}
 
-	return !MovieScene->IsReadOnly();
+	return !MovieScene->IsReadOnly();*/
 }
 
 bool FNavigationToolSequence::Rename(const FString& InName)
@@ -406,66 +473,75 @@ void FNavigationToolSequence::SetColor(const TOptional<FColor>& InColor)
 
 EItemRevisionControlState FNavigationToolSequence::GetRevisionControlState() const
 {
-	if (!WeakSubSection.IsValid())
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (!IsValid(Sequence))
 	{
 		return EItemRevisionControlState::None;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return EItemRevisionControlState::None;
-	}
-
-	const FSourceControlStatePtr RevisionControlState = FindSourceControlState(WeakSubSection->GetPackage());
+	const FSourceControlStatePtr RevisionControlState = FindSourceControlState(Sequence->GetPackage());
 	if (!RevisionControlState.IsValid())
 	{
 		return EItemRevisionControlState::None;
 	}
 
-	return RevisionControlState->IsCheckedOut() ? EItemRevisionControlState::CheckedOut : EItemRevisionControlState::None;
-}
-
-void FNavigationToolSequence::SetIsRevisionControlled(const bool bInIsRevisionControlled)
-{
-	// Revision Control is only used to view state.
+	return EItemRevisionControlState::SourceControlled;
 }
 
 const FSlateBrush* FNavigationToolSequence::GetRevisionControlStatusIcon() const
 {
-	if (!WeakSubSection.IsValid())
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (IsValid(Sequence))
 	{
-		return nullptr;
+		return FindSourceControlStatusBrush(Sequence->GetPackage());
 	}
-
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return nullptr;
-	}
-
-	return FindSourceControlStatusBrush(WeakSubSection->GetPackage());
+	return nullptr;
 }
 
 FText FNavigationToolSequence::GetRevisionControlStatusText() const
 {
-	if (!WeakSubSection.IsValid())
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (IsValid(Sequence))
 	{
-		return FText::GetEmpty();
+		return FindSourceControlStatusText(Sequence->GetPackage());
 	}
+	return FText::GetEmpty();
+}
 
+EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
+{
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
 	if (!Sequencer.IsValid())
 	{
-		return FText::GetEmpty();
+		return EItemContainsPlayhead::None;
 	}
 
-	return FindSourceControlStatusText(WeakSubSection->GetPackage());
+	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+
+	UMovieSceneSubSection* const SubSection = GetSubSection();
+	if (IsValid(SubSection))
+	{
+		return SubSection->GetTrueRange().Contains(PlayheadTime.Time.FrameNumber)
+			? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
+	}
+
+	UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
+	if (IsValid(RootSequence))
+	{
+		UMovieScene* const RootSequenceMovieScene = RootSequence->GetMovieScene();
+		if (IsValid(RootSequenceMovieScene))
+		{
+			return RootSequenceMovieScene->GetPlaybackRange().Contains(PlayheadTime.Time.FrameNumber)
+				? EItemContainsPlayhead::ContainsPlayhead : EItemContainsPlayhead::None;
+		}
+	}
+
+	return EItemContainsPlayhead::None;
 }
 
 UMovieSceneSequence* FNavigationToolSequence::GetSequence() const
 {
-	return Cast<UMovieSceneSequence>(GetObject());
+	return WeakSequence.Get();
 }
 
 UMovieSceneSubSection* FNavigationToolSequence::GetSubSection() const
@@ -510,6 +586,40 @@ TArray<FMovieSceneBinding> FNavigationToolSequence::GetSortedBindings() const
 		});
 
 	return MoveTemp(Bindings);
+}
+
+TViewModelPtr<FSectionModel> FNavigationToolSequence::GetViewModel() const
+{
+	if (!WeakSubSection.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FViewModelPtr RootViewModel = ViewModel->GetRootModel();
+	if (!RootViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FSectionModelStorageExtension* const StorageExtension = RootViewModel->CastDynamic<FSectionModelStorageExtension>();
+	if (!StorageExtension)
+	{
+		return nullptr;
+	}
+
+	return StorageExtension->FindModelForSection(WeakSubSection.Get());
 }
 
 }

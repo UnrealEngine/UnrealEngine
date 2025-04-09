@@ -57,15 +57,20 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<INavigationT
 	const FName Identifier = InProvider->GetIdentifier();
 	if (const TSharedPtr<FNavigationToolProvider> Provider = FindToolProvider(RawToolRef, Identifier))
 	{
-		UnregisterToolProvider(InTool, Identifier);
-		//return false;
+		return false;
 	}
 
 	// Add the provider if an entry for this tool already exists
 	if (FNavigationToolProviderEntry* const Entry = FindToolProvidersEntry(RawToolRef))
 	{
 		Entry->WeakProviders.Add(InProvider);
-		UE_LOG(LogSequencer, Display, TEXT("Navigation Tool Provider Added: %s"), *InProvider->GetIdentifier().ToString());
+		UE_LOG(LogSequencer, Warning, TEXT("Found Registered Navigation Tool Provider: %s"), *InProvider->GetIdentifier().ToString());
+
+		if (const TSharedPtr<FUICommandList> BaseCommandList = InTool->GetBaseCommandList())
+		{
+			InProvider->BindCommands(BaseCommandList.ToSharedRef());
+		}
+		InProvider->OnRegistered();
 
 		ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, InProvider, ENavigationToolProvidersChangeType::Add);
 
@@ -85,7 +90,13 @@ bool FNavigationToolExtender::RegisterToolProvider(const TSharedRef<INavigationT
 	FNavigationToolProviderEntry NewEntry(InTool, { InProvider });
 
 	ThisInstance.ToolProviders.Add(MoveTemp(NewEntry));
-	UE_LOG(LogSequencer, Display, TEXT("Navigation Tool Provider Entry Added: %s"), *ToolInstanceName.ToString());
+	UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Registered: %s"), *ToolInstanceName.ToString());
+
+	if (const TSharedPtr<FUICommandList> BaseCommandList = InTool->GetBaseCommandList())
+	{
+		InProvider->BindCommands(BaseCommandList.ToSharedRef());
+	}
+	InProvider->OnRegistered();
 
 	ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, InProvider, ENavigationToolProvidersChangeType::Add);
 
@@ -118,9 +129,13 @@ bool FNavigationToolExtender::UnregisterToolProvider(const TSharedRef<INavigatio
 					{
 						if (Provider->GetIdentifier() == InProviderId)
 						{
-							ProviderIter.RemoveCurrent();
+							Provider->OnUnregistered();
 
 							ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, Provider.ToSharedRef(), ENavigationToolProvidersChangeType::Remove);
+
+							UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Unregistered: %s"), *Provider->GetIdentifier().ToString());
+
+							ProviderIter.RemoveCurrent();
 
 							return true;
 						}
@@ -153,14 +168,14 @@ void FNavigationToolExtender::UnregisterAllToolProviders(const TSharedRef<INavig
 				{
 					if (const TSharedPtr<FNavigationToolProvider> Provider = ProviderIter->Pin())
 					{
-						ProviderIter.RemoveCurrent();
+						Provider->OnUnregistered();
 
 						ThisInstance.ProvidersChangedDelegate.Broadcast(InTool, Provider.ToSharedRef(), ENavigationToolProvidersChangeType::Remove);
+
+						UE_LOG(LogSequencer, Log, TEXT("Navigation Tool Provider Unregistered: %s"), *Provider->GetIdentifier().ToString());
 					}
-					else
-					{
-						ProviderIter.RemoveCurrent();
-					}
+
+					ProviderIter.RemoveCurrent();
 				}
 			}
 		}

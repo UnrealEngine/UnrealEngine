@@ -217,3 +217,25 @@ void UNavigationToolSettings::SetLastFilterBarSizeCoefficient(const float bInSiz
 	LastFilterBarSizeCoefficient = bInSizeCoefficient;
 	SaveConfig();
 }
+
+bool UNavigationToolSettings::ShouldSyncSelectionToNavigationTool() const
+{
+	return bSyncSelectionToNavigationTool;
+}
+
+void UNavigationToolSettings::SetSyncSelectionToNavigationTool(const bool bInSync)
+{
+	bSyncSelectionToNavigationTool = bInSync;
+    SaveConfig();
+}
+
+bool UNavigationToolSettings::ShouldSyncSelectionToSequencer() const
+{
+	return bSyncSelectionToSequencer;
+}
+
+void UNavigationToolSettings::SetSyncSelectionToSequencer(const bool bInSync)
+{
+	bSyncSelectionToSequencer = bInSync;
+	SaveConfig();
+}

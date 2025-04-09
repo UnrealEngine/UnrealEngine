@@ -17,14 +17,17 @@
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sequencer.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/ViewModels/TrackRowModel.h"
+#include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "Textures/SlateIcon.h"
 #include "Tools/NavigationTool/Customization/NavigationToolExtender.h"
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolBuiltInFilter.h"
 #include "Tools/NavigationTool/ItemActions/NavigationToolItemAction.h"
 #include "Tools/NavigationTool/ItemProxies/NavigationToolItemProxyRegistry.h"
+#include "Tools/NavigationTool/Items/NavigationToolBinding.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
-#include "Tools/NavigationTool/Items/NavigationToolObjectReference.h"
-#include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/Items/NavigationToolTreeRoot.h"
 #include "Tools/NavigationTool/NavigationToolEditorSelection.h"
 #include "Tools/NavigationTool/NavigationToolScopedSelection.h"
@@ -73,7 +76,7 @@ void FNavigationTool::Init()
 				OnTreeViewChanged();
 			});
 		Sequencer->OnTreeViewChanged().AddSP(this, &FNavigationTool::OnTreeViewChanged);
-
+		Sequencer->OnEndScrubbingEvent().AddSP(this, &FNavigationTool::OnTreeViewChanged);
 		Sequencer->OnCloseEvent().AddSPLambda(this, [this](const TSharedRef<ISequencer> InSequencer)
 			{
 				if (InSequencer == WeakSequencer.Pin())
@@ -81,6 +84,8 @@ void FNavigationTool::Init()
 					Shutdown();
 				}
 			});
+		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
 	}
 
 	// Listen to object replacement changes
@@ -102,13 +107,17 @@ void FNavigationTool::Shutdown()
 {
 	SaveAllProviderStates();
 
-	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	if (const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin()))
 	{
 		Sequencer->OnChannelChanged().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsPasted().RemoveAll(this);
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
 		Sequencer->OnTreeViewChanged().RemoveAll(this);
+		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
+		Sequencer->OnCloseEvent().RemoveAll(this);
+		Sequencer->GetSelection().Outliner.OnChanged.RemoveAll(this);
+		Sequencer->GetSelection().TrackArea.OnChanged.RemoveAll(this);
 	}
 
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
@@ -170,11 +179,11 @@ void FNavigationTool::OnProvidersChanged(const TSharedRef<INavigationTool>& InTo
 		const UNavigationToolSettings* const ToolSettings = GetDefault<UNavigationToolSettings>();
 		if (ensure(IsValid(ToolSettings)))
 		{
-			LoadProviderState(InProvider);
+			//LoadProviderState(InProvider);
 
 			ForEachToolView([&InProvider](const TSharedPtr<FNavigationToolView>& InToolView)
 				{
-					InToolView->LoadViewState(InProvider);
+					//InToolView->LoadViewState(InProvider);
 
 					InToolView->CreateColumns(InProvider);
 					InToolView->CreateDefaultColumnViews(InProvider);
@@ -657,6 +666,35 @@ FNavigationToolItemPtr FNavigationTool::FindItem(const FNavigationToolItemId& In
 	return nullptr;
 }
 
+TArray<FNavigationToolItemPtr> FNavigationTool::TryFindItems(const FViewModelPtr& InViewModel) const
+{
+	if (const TViewModelPtr<FTrackModel> TrackModel = InViewModel.ImplicitCast())
+	{
+		return FindItemsFromMovieSceneObject(TrackModel->GetTrack());
+	}
+
+	if (const TViewModelPtr<FTrackRowModel> TrackRowModel = InViewModel.ImplicitCast())
+	{
+		return FindItemsFromMovieSceneObject(TrackRowModel->GetTrack());
+	}
+
+	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InViewModel.ImplicitCast())
+	{
+		return FindItemsFromObjectGuid(ObjectBindingModel->GetObjectGuid());
+	}
+
+	if (const TViewModelPtr<FSectionModel> SectionModel = InViewModel.ImplicitCast())
+	{
+		UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(SectionModel->GetSection());
+		if (IsValid(SubSection))
+		{
+			return FindItemsFromMovieSceneObject(SubSection->GetSequence());
+		}
+	}
+
+	return {};
+}
+
 void FNavigationTool::SetIgnoreNotify(const ENavigationToolIgnoreNotifyFlags InFlag, const bool bInIgnore)
 {
 	if (bInIgnore)
@@ -718,19 +756,7 @@ void FNavigationTool::Tick(const float InDeltaTime)
 			{
 				if (Object.IsValid())
 				{
-					if (const FNavigationToolItemPtr Item = FindItem(FNavigationToolItemId(Object.Get())))
-					{
-						// If it's a Shared Object, select all its References as Shared Objects are not in the Navigation Tool directly
-						// and the outliner does not know which Object Reference should be selected
-						if (const FNavigationToolSharedObject* const SharedObjectItem = Item->CastTo<FNavigationToolSharedObject>())
-						{
-							ItemsToSelect.Append(SharedObjectItem->GetObjectReferences());
-						}
-						else
-						{
-							ItemsToSelect.Add(Item);
-						}
-					}
+					ItemsToSelect = FindItemsFromMovieSceneObject(Object.Get());
 				}
 			}
 		}
@@ -1327,6 +1353,82 @@ void FNavigationTool::OnTreeViewChanged()
 	}
 
 	RequestRefresh();
+}
+
+void FNavigationTool::OnSequencerSelectionChanged()
+{
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ToolSettings->ShouldSyncSelectionToNavigationTool())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin());
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+
+	// Unbind to stop circular loop
+	SequencerSelection.Outliner.OnChanged.RemoveAll(this);
+
+	const bool bPreviouslySyncingSelectionToSequencer = ToolSettings->ShouldSyncSelectionToSequencer();
+	ToolSettings->SetSyncSelectionToSequencer(false);
+
+	TArray<FNavigationToolItemPtr> ItemsToSelect;
+
+	for (const FViewModelPtr OutlinerItem : SequencerSelection.Outliner)
+	{
+		ItemsToSelect.Append(TryFindItems(OutlinerItem));
+	}
+	for (const FViewModelPtr TrackAreaItem : SequencerSelection.TrackArea)
+	{
+		ItemsToSelect.Append(TryFindItems(TrackAreaItem));
+	}
+
+	SelectItems(ItemsToSelect);
+
+	// Bind from stopping circular loop
+	SequencerSelection.Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+
+	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer);
+}
+
+TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
+{
+	TArray<FNavigationToolItemPtr> OutItems;
+	if (IsValid(InObject))
+	{
+		for (const FNavigationToolItemPtr& Item : RootItem->GetDescendants())
+		{
+			if (Item->GetItemObject() == InObject)
+			{
+				OutItems.Add(Item);
+			}
+		}
+	}
+	return OutItems;
+}
+
+TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromObjectGuid(const FGuid& InObjectGuid) const
+{
+	TArray<FNavigationToolItemPtr> OutItems;
+	if (InObjectGuid.IsValid())
+	{
+		for (const FNavigationToolItemPtr& Item : RootItem->GetDescendants())
+		{
+			if (const FNavigationToolBinding* const BindingItem = Item->CastTo<FNavigationToolBinding>())
+			{
+				if (BindingItem->GetBinding().GetObjectGuid() == InObjectGuid)
+				{
+					OutItems.Add(Item);
+				}
+			}
+		}
+	}
+	return OutItems;
 }
 
 }

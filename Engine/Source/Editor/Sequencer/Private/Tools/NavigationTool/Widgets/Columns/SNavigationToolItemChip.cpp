@@ -11,6 +11,8 @@
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Views/STableRow.h"
 
+#define LOCTEXT_NAMESPACE "SNavigationToolItemChip"
+
 namespace UE::Sequencer::NavigationTool
 {
 
@@ -44,7 +46,8 @@ void SNavigationToolItemChip::Construct(const FArguments& InArgs
 				]
 			]
 		]);
-	SetToolTipText(TAttribute<FText>(InItem, &INavigationToolItem::GetDisplayName));
+
+	SetToolTipText(TAttribute<FText>::CreateSP(this, &SNavigationToolItemChip::GetTooltipText));
 	SetBorderImage(TAttribute<const FSlateBrush*>(this, &SNavigationToolItemChip::GetItemBackgroundBrush));
 }
 
@@ -138,7 +141,7 @@ void SNavigationToolItemChip::OnMouseCaptureLost(const FCaptureLostEvent& InCapt
 	Release();
 }
 
-FReply SNavigationToolItemChip::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+/*FReply SNavigationToolItemChip::OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
 	const FNavigationToolItemPtr Item = WeakItem.Pin();
 	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
@@ -202,7 +205,7 @@ FReply SNavigationToolItemChip::OnDrop(const FGeometry& InGeometry, const FDragD
 void SNavigationToolItemChip::OnDragLeave(const FDragDropEvent& InDragDropEvent)
 {
 	ItemDropZone = TOptional<EItemDropZone>();
-}
+}*/
 
 bool SNavigationToolItemChip::IsSelected() const
 {
@@ -274,4 +277,22 @@ FSlateColor SNavigationToolItemChip::GetIconColor() const
 	return IsHovered() ? FStyleColors::ForegroundHover : FStyleColors::Foreground;
 }
 
+FText SNavigationToolItemChip::GetTooltipText() const
+{
+	const FNavigationToolItemPtr Item = WeakItem.Pin();
+	if (!Item.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	const FText ItemDisplayName = Item->GetDisplayName();
+
+	return FText::Format(LOCTEXT("TooltipText", "{0}\n\n"
+		"Click to select in Sequencer\n\n"
+		"Alt + Click to select item in Navigation Tool tree")
+		, ItemDisplayName);
 }
+
+}
+
+#undef LOCTEXT_NAMESPACE

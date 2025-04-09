@@ -5,11 +5,9 @@
 #include "Containers/Array.h"
 
 class ISequencer;
-class UClass;
 class UMovieScene;
 class UMovieSceneSequence;
 class UMovieSceneSubSection;
-struct FGuid;
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -50,8 +48,5 @@ void ModifySequenceAndMovieScene(UMovieSceneSequence* const InSequence);
  * @param OutSubSections The array to be populated with found movie scene subsections.
  */
 void GetSequenceSubSections(UMovieSceneSequence* const InSequence, TArray<UMovieSceneSubSection*>& OutSubSections);
-
-/** Attempts to get the bound object class from a binding */
-const UClass* GetBindingObjectClass(UMovieScene& InMovieScene, const FGuid& InBindingGuid);
 
 }

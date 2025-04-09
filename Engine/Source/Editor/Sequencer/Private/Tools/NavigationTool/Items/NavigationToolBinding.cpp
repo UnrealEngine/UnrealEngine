@@ -4,6 +4,9 @@
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "ScopedTransaction.h"
+#include "MVVM/ObjectBindingModelStorageExtension.h"
+#include "MVVM/TrackModelStorageExtension.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Styling/SlateIconFinder.h"
 #include "Tools/NavigationTool/INavigationTool.h"
@@ -28,12 +31,24 @@ FNavigationToolBinding::FNavigationToolBinding(INavigationTool& InTool
 	, WeakParentSequenceItem(InParentSequenceItem)
 	, Binding(InBinding)
 {
+	Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.InvalidSpawnableIcon"));
+
 	CacheBoundObject();
 }
 
 bool FNavigationToolBinding::IsItemValid() const
 {
-	return FNavigationToolItem::IsItemValid() && Binding.GetObjectGuid().IsValid();
+	return Binding.GetObjectGuid().IsValid();
+}
+
+UObject* FNavigationToolBinding::GetItemObject() const
+{
+	return GetCachedBoundObject();
+}
+
+bool FNavigationToolBinding::IsAllowedInTool() const
+{
+	return IsItemValid();
 }
 
 void FNavigationToolBinding::FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive)
@@ -77,12 +92,42 @@ FText FNavigationToolBinding::GetIconTooltipText() const
 
 FLinearColor FNavigationToolBinding::GetItemBrushColor() const
 {
-	const UObject* const UnderlyingObject = GetCachedBoundObject();
-	if (IsValid(UnderlyingObject))
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
 	{
-		return FNavigationToolItem::GetItemBrushColor();
+		return FLinearColor::Red;
 	}
-	return FStyleColors::Error.GetSpecifiedColor();
+
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (!IsValid(Sequence))
+	{
+		return FLinearColor::Red;
+	}
+
+	const TArrayView<TWeakObjectPtr<>> BoundObjects = ResolveBoundObjects(*Sequencer, Sequence, Binding.GetObjectGuid());
+	if (BoundObjects.Num() > 0)
+	{
+		int32 NumValidObjects = 0;
+		for (const TWeakObjectPtr<>& BoundObject : BoundObjects)
+		{
+			if (BoundObject.IsValid())
+			{
+				++NumValidObjects;
+			}
+		}
+
+		if (NumValidObjects == BoundObjects.Num())
+		{
+			return FNavigationToolItem::GetItemBrushColor();
+		}
+
+		if (NumValidObjects > 0)
+		{
+			return FLinearColor::Yellow;
+		}
+	}
+
+	return FLinearColor::Red;
 }
 
 bool FNavigationToolBinding::IsSelected(const FNavigationToolScopedSelection& InSelection) const
@@ -92,7 +137,11 @@ bool FNavigationToolBinding::IsSelected(const FNavigationToolScopedSelection& In
 
 void FNavigationToolBinding::Select(FNavigationToolScopedSelection& InSelection) const
 {
-	InSelection.Select(Binding.GetObjectGuid());
+	const FGuid ObjectGuid = Binding.GetObjectGuid();
+	if (ObjectGuid.IsValid())
+	{
+		InSelection.Select(ObjectGuid);
+	}
 }
 	
 void FNavigationToolBinding::OnSelect()
@@ -102,27 +151,18 @@ void FNavigationToolBinding::OnSelect()
 
 void FNavigationToolBinding::OnDoubleClick()
 {
-	Super::OnDoubleClick();
-
-	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
-	if (!Sequencer.IsValid())
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (IsValid(Sequence))
 	{
-		return;
+		FocusSequence(Tool, *Sequence, *this);
 	}
-
-	UObject* const BoundObject = GetCachedBoundObject();
-	if (!IsValid(BoundObject))
-	{
-		return;
-	}
-
-	const FGuid ObjectId = Sequencer->FindObjectId(*BoundObject, Sequencer->GetFocusedTemplateID());
-	Sequencer->SelectObject(ObjectId);
 }
 
 bool FNavigationToolBinding::CanDelete() const
 {
-	return WeakBoundObject.IsValid();
+	// Disable for now
+	return false;
+	//return WeakBoundObject.IsValid();
 }
 
 bool FNavigationToolBinding::Delete()
@@ -139,12 +179,14 @@ FNavigationToolItemId FNavigationToolBinding::CalculateItemId() const
 		, ParentSequenceItem->GetSequence()
 		, ParentSequenceItem->GetSubSection()
 		, ParentSequenceItem->GetSubSectionIndex()
-		, Binding.GetName());
+		, Binding.GetObjectGuid().ToString());
 }
 
 bool FNavigationToolBinding::CanRename() const
 {
-	return WeakBoundObject.IsValid();
+	// Disable for now
+	return false;
+	//return WeakBoundObject.IsValid();
 }
 
 bool FNavigationToolBinding::Rename(const FString& InName)
@@ -199,15 +241,54 @@ void FNavigationToolBinding::SetIsLocked(const bool bInIsLocked)
 	}
 }*/
 
+EItemContainsPlayhead FNavigationToolBinding::ContainsPlayhead() const
+{
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return EItemContainsPlayhead::None;
+	}
+
+	FTrackModelStorageExtension* const TrackModelStorage = Sequencer->GetViewModel()->CastDynamic<FTrackModelStorageExtension>();
+	if (!TrackModelStorage)
+	{
+		return EItemContainsPlayhead::None;
+	}
+
+	const FQualifiedFrameTime PlayheadTime = Sequencer->GetLocalTime();
+
+	for (UMovieSceneTrack* const Track : Binding.GetTracks())
+	{
+		const TSharedPtr<FTrackModel> TrackModel = TrackModelStorage->FindModelForTrack(Track);
+		if (!TrackModel.IsValid())
+		{
+			continue;
+		}
+
+		for (const TViewModelPtr<ILayerBarExtension>& TrackAreaModel : TrackModel->GetTrackAreaModelListAs<ILayerBarExtension>())
+		{
+			if (const TViewModelPtr<ILayerBarExtension> BarModel = TrackAreaModel.ImplicitCast())
+			{
+				if (BarModel->GetLayerBarRange().Contains(PlayheadTime.Time.FrameNumber))
+				{
+					return EItemContainsPlayhead::ContainsPlayhead;
+				}
+			}
+		}
+	}
+
+	return EItemContainsPlayhead::None;
+}
+
 const UClass* FNavigationToolBinding::GetBoundObjectClass() const
 {
-	const TSharedPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin();
-	if (!ParentSequenceItem.IsValid())
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
 	{
 		return nullptr;
 	}
 
-	UMovieSceneSequence* const Sequence = ParentSequenceItem->GetSequence();
+	UMovieSceneSequence* const Sequence = GetSequence();
 	if (!IsValid(Sequence))
 	{
 		return nullptr;
@@ -219,7 +300,7 @@ const UClass* FNavigationToolBinding::GetBoundObjectClass() const
 		return nullptr;
 	}
 
-	return GetBindingObjectClass(*MovieScene, Binding.GetObjectGuid());
+	return MovieSceneHelpers::GetBoundObjectClass(Sequence, Binding.GetObjectGuid());
 }
 
 UObject* FNavigationToolBinding::GetCachedBoundObject() const
@@ -229,29 +310,74 @@ UObject* FNavigationToolBinding::GetCachedBoundObject() const
 
 UObject* FNavigationToolBinding::CacheBoundObject()
 {
-	if (const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer())
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
 	{
-		UMovieSceneSequence* const Sequence = WeakParentSequenceItem.Pin()->GetSequence();
-		const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, Binding.GetObjectGuid());
-		WeakBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
-
-		if (WeakBoundObject.IsValid())
-		{
-			Icon = FSlateIconFinder::FindIconForClass(WeakBoundObject->GetClass());
-		}
-		else
-		{
-			Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.InvalidSpawnableIcon"));
-		}
-
-		return WeakBoundObject.Get();
+		return nullptr;
 	}
-	return nullptr;
+
+	UMovieSceneSequence* const Sequence = GetSequence();
+	if (!IsValid(Sequence))
+	{
+		return nullptr;
+	}
+
+	const TArrayView<TWeakObjectPtr<>> WeakBoundObjects = ResolveBoundObjects(*Sequencer, Sequence, Binding.GetObjectGuid());
+	WeakBoundObject = WeakBoundObjects.IsEmpty() ? nullptr : WeakBoundObjects[0];
+
+	const UClass* const BoundObjectClass = MovieSceneHelpers::GetBoundObjectClass(Sequence, Binding.GetObjectGuid());
+	Icon = FSlateIconFinder::FindIconForClass(BoundObjectClass);
+
+	return WeakBoundObject.Get();
 }
 
 const FMovieSceneBinding& FNavigationToolBinding::GetBinding() const
 {
 	return Binding;
+}
+
+UMovieSceneSequence* FNavigationToolBinding::GetSequence() const
+{
+	if (const TSharedPtr<FNavigationToolSequence> ParentSequenceItem = WeakParentSequenceItem.Pin())
+	{
+		return ParentSequenceItem->GetSequence();
+	}
+	return nullptr;
+}
+
+TViewModelPtr<FObjectBindingModel> FNavigationToolBinding::GetViewModel() const
+{
+	const FGuid ObjectGuid = Binding.GetObjectGuid();
+	if (!ObjectGuid.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FViewModelPtr RootViewModel = ViewModel->GetRootModel();
+	if (!RootViewModel.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FObjectBindingModelStorageExtension* const StorageExtension = RootViewModel->CastDynamic<FObjectBindingModelStorageExtension>();
+	if (!StorageExtension)
+	{
+		return nullptr;
+	}
+
+	return StorageExtension->FindModelForObjectBinding(ObjectGuid);
 }
 
 }

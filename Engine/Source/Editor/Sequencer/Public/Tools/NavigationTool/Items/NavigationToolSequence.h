@@ -3,8 +3,8 @@
 #pragma once
 
 #include "NavigationToolItem.h"
-#include "NavigationToolObject.h"
 #include "Tools/NavigationTool/Extensions/IMarkerVisibilityExtension.h"
+#include "Tools/NavigationTool/Extensions/IPlayheadExtension.h"
 #include "Tools/NavigationTool/Extensions/IRenameableExtension.h"
 #include "Tools/NavigationTool/Extensions/IRevisionControlExtension.h"
 #include "Tools/NavigationTool/Extensions/ISequenceLockableExtension.h"
@@ -17,7 +17,7 @@ struct FMovieSceneBinding;
 
 namespace UE::Sequencer
 {
-	class FSequenceModel;
+class FSectionModel;
 }
 
 namespace UE::Sequencer::NavigationTool
@@ -27,21 +27,23 @@ namespace UE::Sequencer::NavigationTool
  * Item in Navigation Tool representing a Sequence.
  */
 class FNavigationToolSequence
-	: public FNavigationToolObject
+	: public FNavigationToolItem
 	, public IRenameableExtension
 	, public ISequenceInactivableExtension
 	, public ISequenceLockableExtension
 	, public IMarkerVisibilityExtension
 	, public IRevisionControlExtension
+	, public IPlayheadExtension
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolSequence
-		, FNavigationToolObject
+		, FNavigationToolItem
 		, IRenameableExtension
 		, ISequenceInactivableExtension
 		, ISequenceLockableExtension
 		, IMarkerVisibilityExtension
-		, IRevisionControlExtension);
+		, IRevisionControlExtension
+		, IPlayheadExtension);
 
 	SEQUENCER_API FNavigationToolSequence(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
@@ -50,21 +52,33 @@ public:
 		, const int32 InSubSectionIndex);
 
 	//~ Begin INavigationToolItem
-	SEQUENCER_API virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
-	SEQUENCER_API virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
+
+	SEQUENCER_API virtual bool IsItemValid() const override;
+	SEQUENCER_API virtual UObject* GetItemObject() const override;
+	SEQUENCER_API virtual bool IsAllowedInTool() const override;
+
 	SEQUENCER_API virtual void FindChildren(TArray<FNavigationToolItemPtr>& OutChildren, const bool bInRecursive) override;
 	SEQUENCER_API virtual void GetItemProxies(TArray<TSharedPtr<FNavigationToolItemProxy>>& OutItemProxies) override;
+
 	SEQUENCER_API virtual bool AddChild(const FNavigationToolAddItemParams& InAddItemParams) override;
 	SEQUENCER_API virtual bool RemoveChild(const FNavigationToolRemoveItemParams& InRemoveItemParams) override;
+
 	SEQUENCER_API virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual bool CanBeTopLevel() const override { return true; }
-	SEQUENCER_API virtual bool IsAllowedInTool() const override;
+
 	virtual FText GetDisplayName() const override;
 	SEQUENCER_API virtual FText GetClassName() const override;
 	virtual FSlateIcon GetIcon() const override;
 	SEQUENCER_API virtual FText GetIconTooltipText() const override;
+
+	SEQUENCER_API virtual bool IsSelected(const FNavigationToolScopedSelection& InSelection) const override;
+	SEQUENCER_API virtual void Select(FNavigationToolScopedSelection& InSelection) const override;
+
 	SEQUENCER_API virtual void OnSelect() override;
 	SEQUENCER_API virtual void OnDoubleClick() override;
+
+	SEQUENCER_API virtual void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementMap, bool bInRecursive) override;
+
 	//~ End INavigationToolItem
 
 	//~ Begin IRenameableExtension
@@ -94,10 +108,13 @@ public:
 
 	//~ Begin IRevisionControlExtension
 	SEQUENCER_API virtual EItemRevisionControlState GetRevisionControlState() const override;
-	SEQUENCER_API virtual void SetIsRevisionControlled(const bool bInIsRevisionControlled) override;
 	SEQUENCER_API virtual const FSlateBrush* GetRevisionControlStatusIcon() const override;
 	SEQUENCER_API virtual FText GetRevisionControlStatusText() const override;
 	//~ End IRevisionControlExtension
+
+	//~ Begin IPlayheadExtension
+	SEQUENCER_API virtual EItemContainsPlayhead ContainsPlayhead() const override;
+	//~ End IPlayheadExtension
 
 	SEQUENCER_API UMovieSceneSequence* GetSequence() const;
 
@@ -108,6 +125,8 @@ public:
 
 	SEQUENCER_API TArray<FMovieSceneBinding> GetSortedBindings() const;
 
+	TViewModelPtr<FSectionModel> GetViewModel() const;
+
 protected:
 	//~Begin FNavigationToolItem
 	SEQUENCER_API virtual FNavigationToolItemId CalculateItemId() const override;
@@ -115,6 +134,7 @@ protected:
 
 	TWeakObjectPtr<UMovieSceneSubSection> WeakSubSection;
 	int32 SubSectionIndex = 0;
+	TWeakObjectPtr<UMovieSceneSequence> WeakSequence;
 };
 
 }

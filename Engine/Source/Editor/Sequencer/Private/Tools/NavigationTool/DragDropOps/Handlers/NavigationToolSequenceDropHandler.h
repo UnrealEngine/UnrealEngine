@@ -7,11 +7,11 @@
 namespace UE::Sequencer::NavigationTool
 {
 
-/** Class that handles Dropping Actor Items into a Target Item */
-class FNavigationToolActorDropHandler : public FNavigationToolItemDropHandler
+/** Class that handles Dropping Sequence Items into a Target Item */
+class FNavigationToolSequenceDropHandler : public FNavigationToolItemDropHandler
 {
 public:
-	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolActorDropHandler, FNavigationToolItemDropHandler);
+	UE_NAVIGATIONTOOL_INHERITS(FNavigationToolSequenceDropHandler, FNavigationToolItemDropHandler);
 
 private:
 	//~ Begin FNavigationToolItemDropHandler

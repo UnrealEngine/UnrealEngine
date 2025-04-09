@@ -14,7 +14,6 @@ namespace UE::Sequencer::NavigationTool
 class FNavigationToolItem;
 class FNavigationTool;
 class INavigationToolView;
-class SNavigationToolView;
 class SNavigationToolTreeRow;
 
 class SNavigationToolLabelItem : public SCompoundWidget

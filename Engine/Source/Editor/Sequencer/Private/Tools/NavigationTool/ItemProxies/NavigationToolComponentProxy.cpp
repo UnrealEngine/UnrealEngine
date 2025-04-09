@@ -1,11 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/ItemProxies/NavigationToolComponentProxy.h"
-#include "Components/ActorComponent.h"
-#include "GameFramework/Actor.h"
 #include "Styling/SlateIconFinder.h"
-#include "Tools/NavigationTool/Items/NavigationToolActor.h"
-#include "Tools/NavigationTool/Items/NavigationToolObject.h"
 #include "Tools/NavigationTool/NavigationTool.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolComponentProxy"
@@ -42,26 +38,6 @@ ENavigationToolItemViewMode FNavigationToolComponentProxy::GetSupportedViewModes
 
 void FNavigationToolComponentProxy::GetProxiedItems(const TSharedRef<INavigationToolItem>& InParent, TArray<FNavigationToolItemPtr>& OutChildren, bool bInRecursive)
 {
-	if (const FNavigationToolActor* const ActorItem = InParent->CastTo<FNavigationToolActor>())
-	{
-		const AActor* const Actor = ActorItem->GetActor();
-		if (!IsValid(Actor))
-		{
-			return;
-		}
-
-		const TSharedRef<FNavigationToolComponentProxy> SharedThisRef = SharedThis(this);
-
-		for (UActorComponent* const ActorComponent : Actor->GetComponents())
-		{
-			const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolObject>(InParent->GetProvider(), SharedThisRef, ActorComponent, SharedThisRef);
-			OutChildren.Add(NewItem);
-			if (bInRecursive)
-			{
-				NewItem->FindChildren(OutChildren, bInRecursive);
-			}
-		}
-	}
 }
 
 }

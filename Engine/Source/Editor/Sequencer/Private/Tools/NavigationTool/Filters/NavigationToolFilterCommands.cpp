@@ -78,25 +78,43 @@ void FNavigationToolFilterCommands::RegisterCommands()
 	UI_COMMAND(ToggleFilter_Sequence
 		, "Toggle Sequence Filter"
 		, "Toggle the filter for Sequence items"
-		, EUserInterfaceActionType::Button
+		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
 	UI_COMMAND(ToggleFilter_Track
 		, "Toggle Track Filter"
 		, "Toggle the filter for Track items"
-		, EUserInterfaceActionType::Button
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(ToggleFilter_Binding
+		, "Toggle Binding Filter"
+		, "Toggle the filter for Binding items"
+		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
 	UI_COMMAND(ToggleFilter_Unbound
 		, "Toggle Unbound Filter"
 		, "Toggle the filter for displaying items that contain unbound tracks"
-		, EUserInterfaceActionType::Button
+		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
 	UI_COMMAND(ToggleFilter_Marks
 		, "Toggle Marks Filter"
 		, "Toggle the filter for displaying items that contain marked frames"
-		, EUserInterfaceActionType::Button
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(ToggleFilter_Playhead
+		, "Toggle Playhead Filter"
+		, "Toggle the filter for displaying items whose range contains the current playhead location"
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(ToggleFilter_Dirty
+		, "Toggle Dirty Filter"
+		, "Toggle the filter for displaying items whose package is marked dirty"
+		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 }
 

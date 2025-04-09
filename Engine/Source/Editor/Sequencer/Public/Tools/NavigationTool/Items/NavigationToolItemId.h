@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SequencerCoreFwd.h"
 #include "Tools/NavigationTool/ItemProxies/INavigationToolItemProxyFactory.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -28,13 +29,6 @@ struct SEQUENCER_API FNavigationToolItemId
 
 	/** More flexible option to just specify the string directly. Could be used for folders (e.g. for a nested folder C could be "A/B/C" */
 	FNavigationToolItemId(const FString& InUniqueId);
-
-	/**
-	 * Ctor used for Objects that appear ONCE in the Navigation Tool (e.g. an Actor or Component), so only the Object itself is needed for the Id
-	 * for objects that can appear multiple times because they're referenced multiple times, see the ctor below that takes in a Referencing Item and Referencing Id
-	 * @param InObject The object that the item represents
-	 */
-	FNavigationToolItemId(const UObject* InObject);
 
 	/**
 	 * Ctor used for Objects that are expected to appear multiple times in the Navigation Tool (e.g. a Material Ref)
@@ -86,6 +80,12 @@ struct SEQUENCER_API FNavigationToolItemId
 		, const int32 InSectionIndex = 0
 		, const FString& InReferenceId = FString());
 
+	/**
+	 * Ctor used for making the Item Id from a Sequencer view model
+	 * @param InViewModel The view model to construct the Id from
+	 */
+	FNavigationToolItemId(const FViewModelPtr& InViewModel);
+
 	FNavigationToolItemId(const FNavigationToolItemId& Other);
 	FNavigationToolItemId(FNavigationToolItemId&& Other) noexcept;
 
@@ -100,7 +100,7 @@ struct SEQUENCER_API FNavigationToolItemId
 	}
 
 	/** Returns whether this Id has a cached hash (i.e. ran any ctor except the default one) */
-	bool IsValid() const;
+	bool IsValidId() const;
 
 	FString GetStringId() const;
 

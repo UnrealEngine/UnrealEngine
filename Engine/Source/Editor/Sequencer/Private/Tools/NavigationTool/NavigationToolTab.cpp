@@ -72,8 +72,6 @@ void FNavigationToolTab::ShowHideToolTab(const bool bInVisible)
 		{
 			TabManager->TryInvokeTab(NavigationToolTabId);
 		}
-
-		OwnerTool.Refresh();
 	}
 	else
 	{
@@ -156,7 +154,7 @@ void FNavigationToolTab::RegisterToolTab()
 	TabManager->RegisterTabSpawner(NavigationToolTabId, FOnSpawnTab::CreateSP(this, &FNavigationToolTab::SpawnToolTab))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
 		.SetDisplayName(LOCTEXT("NavigationToolTab", "Sequence Nav"))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("GraphEditor.Sequence_16x")));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.NavigationTool.TabIcon")));
 }
 
 void FNavigationToolTab::UnregisterToolTab()
