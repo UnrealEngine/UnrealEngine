@@ -3,7 +3,7 @@
 #pragma once
 
 #ifndef UE_ENABLE_REQUEST_THREAD
-	#define UE_ENABLE_REQUEST_THREAD 1
+	#define UE_ENABLE_REQUEST_THREAD 0
 #endif
 
 #if UE_ENABLE_REQUEST_THREAD
