@@ -104,6 +104,10 @@ public:
 	void BeginRenderPass(const FVulkanRenderTargetLayout& Layout, class FVulkanRenderPass* RenderPass, class FVulkanFramebuffer* Framebuffer, const VkClearValue* AttachmentClearValues);
 	void EndRenderPass();
 
+	// Split barriers
+	void BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
+	void EndSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo);
+
 	//#todo-rco: Hide this
 	FVulkanDescriptorPoolSetContainer* CurrentDescriptorPoolSetContainer = nullptr;
 
@@ -158,6 +162,8 @@ private:
 	FVulkanCommandBufferPool* CommandBufferPool = nullptr;
 
 	uint64 LastValidTiming = 0;
+
+	TArray<VkEvent> EndedBarrierEvents;
 
 	void AcquirePoolSetContainer();
 

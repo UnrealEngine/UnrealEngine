@@ -564,6 +564,9 @@ public:
 		return *GlobalSamplers[(uint32)Type];
 	}
 
+	VkEvent GetBarrierEvent();
+	void ReleaseBarrierEvent(VkEvent Handle);
+
 	VkBuffer CreateBuffer(VkDeviceSize BufferSize, VkBufferUsageFlags BufferUsageFlags, VkBufferCreateFlags BufferCreateFlags=0) const;
 
 	const TArray<uint32>& GetActiveQueueFamilies() const
@@ -633,6 +636,10 @@ private:
 	FCriticalSection QueryPoolLock;
 	uint32 OcclusionQueryPoolSize = 256;
 	TStaticArray<TArray<FVulkanQueryPool*>, (int32)EVulkanQueryPoolType::Count> FreeQueryPools;
+
+	// Reusable gpu-only barrier events
+	FCriticalSection BarrierEventLock;
+	TArray<VkEvent> BarrierEvents;
 
 	uint64 TimestampValidBitsMask = 0;
 

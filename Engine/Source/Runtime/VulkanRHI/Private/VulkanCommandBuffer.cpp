@@ -114,6 +114,12 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't End as we're inside a render pass! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
 
+	// Reset barrier events for next use
+	for (VkEvent BarrierEvent : EndedBarrierEvents)
+	{
+		VulkanRHI::vkCmdResetEvent(GetHandle(), BarrierEvent, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+	}
+
 #if RHI_NEW_GPU_PROFILER
 	if (QueryPool)
 	{
@@ -242,6 +248,12 @@ void FVulkanCommandBuffer::ResetFenceStatus()
 			check(TypedDescriptorPoolSets.Num() == 0);
 		}
 
+		for (VkEvent BarrierEvent : EndedBarrierEvents)
+		{
+			Device.ReleaseBarrierEvent(BarrierEvent);
+		}
+		EndedBarrierEvents.Reset();
+
 		// Change state at the end to be safe
 		State = EState::NeedReset;
 	}
@@ -253,6 +265,18 @@ void FVulkanCommandBuffer::SetSubmitted()
 	State = FVulkanCommandBuffer::EState::Submitted;
 	SubmittedTime = FPlatformTime::Seconds();
 }
+
+void FVulkanCommandBuffer::BeginSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo)
+{
+	VulkanRHI::vkCmdSetEvent2KHR(GetHandle(), BarrierEvent, &DependencyInfo);
+}
+
+void FVulkanCommandBuffer::EndSplitBarrier(VkEvent BarrierEvent, const VkDependencyInfo& DependencyInfo)
+{
+	VulkanRHI::vkCmdWaitEvents2KHR(GetHandle(), 1, &BarrierEvent, &DependencyInfo);
+	EndedBarrierEvents.Add(BarrierEvent);
+}
+
 
 FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
 	: Device(InDevice)
@@ -334,3 +358,4 @@ FVulkanCommandBuffer* FVulkanCommandBufferPool::Create()
 	check(CmdBuffer);
 	return CmdBuffer;
 }
+

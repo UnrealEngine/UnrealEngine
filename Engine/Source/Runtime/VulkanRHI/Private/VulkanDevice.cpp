@@ -429,7 +429,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	}
 	else
 	{
-		bAsyncComputeQueue = true;
+			bAsyncComputeQueue = true;
 		ActiveQueueFamilies.Add(ComputeQueueFamilyIndex);
 	}
 	Queues[(int32)EVulkanQueueType::AsyncCompute] = new FVulkanQueue(*this, ComputeQueueFamilyIndex, EVulkanQueueType::AsyncCompute);
@@ -1545,6 +1545,12 @@ void FVulkanDevice::Destroy()
 
 	FVulkanUploadContext::DestroyPool();
 
+	for (VkEvent Event : BarrierEvents)
+	{
+		VulkanRHI::vkDestroyEvent(Device, Event, VULKAN_CPU_ALLOCATOR);
+	}
+	BarrierEvents.Empty();
+
 	delete TempBlockAllocator;
 	TempBlockAllocator = nullptr;
 
@@ -1805,4 +1811,37 @@ VkBuffer FVulkanDevice::CreateBuffer(VkDeviceSize BufferSize, VkBufferUsageFlags
 	VkBuffer BufferHandle = VK_NULL_HANDLE;
 	VERIFYVULKANRESULT(VulkanRHI::vkCreateBuffer(Device, &BufferCreateInfo, VULKAN_CPU_ALLOCATOR, &BufferHandle));
 	return BufferHandle;
+}
+
+VkEvent FVulkanDevice::GetBarrierEvent()
+{
+	check(SupportsParallelRendering());
+
+	VkEvent Handle = VK_NULL_HANDLE;
+
+	// Check if we already have one
+	{
+		FScopeLock Lock(&BarrierEventLock);
+		if (BarrierEvents.Num())
+		{
+			Handle = BarrierEvents.Pop(EAllowShrinking::No);
+		}
+	}
+
+	// Create a new handle if none were available
+	if (!Handle)
+	{
+		VkEventCreateInfo Info;
+		ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_EVENT_CREATE_INFO);
+		Info.flags = VK_EVENT_CREATE_DEVICE_ONLY_BIT;
+		VERIFYVULKANRESULT(VulkanRHI::vkCreateEvent(Device, &Info, VULKAN_CPU_ALLOCATOR, &Handle));
+	}
+
+	return Handle;
+}
+
+void FVulkanDevice::ReleaseBarrierEvent(VkEvent Handle)
+{
+	FScopeLock Lock(&BarrierEventLock);
+	BarrierEvents.Add(Handle);
 }
