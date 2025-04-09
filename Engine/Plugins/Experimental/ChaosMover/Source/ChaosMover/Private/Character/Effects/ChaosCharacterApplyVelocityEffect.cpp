@@ -3,16 +3,29 @@
 #include "ChaosMover/Character/Effects/ChaosCharacterApplyVelocityEffect.h"
 
 #include "Chaos/PhysicsObjectInternalInterface.h"
-#include "ChaosMover/ChaosMoverSimulationTypes.h"
+#include "ChaosMover/ChaosMoverLog.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 
 bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)
 {
 	check(ApplyEffectParams.StartState);
 	const FMoverDefaultSyncState* CurrentSyncState = ApplyEffectParams.StartState->SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	const FChaosMoverSimulationDefaultInputs* SimInputs = ApplyEffectParams.StartState->AuxState.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>();
-
-	if (!CurrentSyncState || !SimInputs)
+	if (!CurrentSyncState)
 	{
+		return false;
+	}
+
+	const UChaosMoverSimulation* Simulation = Cast<UChaosMoverSimulation>(ApplyEffectParams.Simulation);
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosCharacterApplyVelocityEffect"));
+		return false;
+	}
+
+	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (!SimInputs)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs"));
 		return false;
 	}
 

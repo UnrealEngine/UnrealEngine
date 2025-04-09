@@ -8,6 +8,8 @@
 #include "MovementMode.h"
 #include "Templates/SubclassOf.h"
 
+class UChaosMoverSimulation;
+
 namespace UE::ChaosMover
 {
 	/** Mode change event structure, used to postpone callbacks to gameplay code when a mode has changed */
@@ -24,6 +26,14 @@ namespace UE::ChaosMover
 	public:
 		FMoverStateMachine();
 		virtual ~FMoverStateMachine();
+
+		struct FInitParams
+		{
+			TWeakObjectPtr<UChaosMoverSimulation> Simulation;
+			TWeakObjectPtr<UNullMovementMode> NullMovementMode;
+			TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateMovementModeTransition;
+		};
+		void Init(const FInitParams& Params);
 
 		void RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode = false);
 
@@ -63,8 +73,6 @@ namespace UE::ChaosMover
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
 
-		void InitDefaultModesAndTransitions(const TWeakObjectPtr<UImmediateMovementModeTransition> ImmediateMovementModeTransition, const TWeakObjectPtr<UNullMovementMode> NullMovementMode);
-
 	protected:
 
 		TMap<FName, TWeakObjectPtr<UBaseMovementMode>> Modes;
@@ -89,6 +97,8 @@ namespace UE::ChaosMover
 
 		/** This queue is used to record movement mode transitions and postpone the execution of their callbacks */
 		TArray<FMovementModeChangeEvent> QueuedModeChangeEvents;
+
+		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
 
 	private:
 		void ConstructDefaultModes();

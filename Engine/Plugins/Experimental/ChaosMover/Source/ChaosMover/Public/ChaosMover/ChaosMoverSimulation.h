@@ -7,6 +7,7 @@
 #include "ChaosMoverStateMachine.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoverSimulation.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ChaosMoverSimulation.generated.h"
@@ -23,19 +24,12 @@ namespace UE::ChaosMover
 }
 
 UCLASS(BlueprintType)
-class CHAOSMOVER_API UChaosMoverSimulation : public UObject
+class CHAOSMOVER_API UChaosMoverSimulation : public UMoverSimulation
 {
 	GENERATED_BODY()
 
 public:
-
 	UChaosMoverSimulation();
-
-	UFUNCTION(BlueprintPure, Category = Mover)
-	const UMoverBlackboard* GetBlackboard() const;
-
-	UFUNCTION(BlueprintPure, Category = Mover)
-	UMoverBlackboard* GetBlackboard_Mutable();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
 	const FMoverDataCollection& GetLocalSimInput() const;
@@ -106,9 +100,6 @@ protected:
 	FMoverDataCollection LocalSimInput;
 
 	UE::ChaosMover::FMoverStateMachine StateMachine;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverBlackboard> Blackboard = nullptr;
 
 	TWeakObjectPtr<UMovementMixer> MovementMixerWeakPtr = nullptr;
 	Chaos::FCharacterGroundConstraintProxy* CharacterConstraintProxy = nullptr;

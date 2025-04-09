@@ -47,7 +47,13 @@ FTransitionEvalResult UChaosCharacterJumpCheck::Evaluate_Implementation(const FS
 
 void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Params.StartState.AuxState.AuxStateCollection.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterJumpCheck"));
+		return;
+	}
+
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 	{
 		FVector JumpVelocity = JumpUpwardsSpeed * SimInputs->UpDir;
 
@@ -55,26 +61,23 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 		JumpMove->VelocityOrImpulseToApply = JumpVelocity;
 		JumpMove->Mode = EChaosMoverVelocityEffectMode::AdditiveVelocity;
 
-		if (ensure(Simulation))
-		{
-			Simulation->QueueInstantMovementEffect(JumpMove);
+		Simulation->QueueInstantMovementEffect(JumpMove);
 
-			// Apply an equal and opposite impulse to the ground
-			if (FractionalGroundReactionImpulse > 0.0f)
+		// Apply an equal and opposite impulse to the ground
+		if (FractionalGroundReactionImpulse > 0.0f)
+		{
+			FFloorCheckResult FloorResult;
+			const UMoverBlackboard* Blackboard = Simulation->GetBlackboard();
+			if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
 			{
-				FFloorCheckResult FloorResult;
-				const UMoverBlackboard* Blackboard = Simulation->GetBlackboard();
-				if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+				if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
 				{
-					if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
+					Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+					const float CharacterMass = Interface.GetMass({ SimInputs->PhysicsObject });
+					FVector ImpulseToApply = -FractionalGroundReactionImpulse * CharacterMass * JumpVelocity;
+					if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
 					{
-						Chaos::FWritePhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-						const float CharacterMass = Interface.GetMass({ SimInputs->PhysicsObject });
-						FVector ImpulseToApply = -FractionalGroundReactionImpulse * CharacterMass * JumpVelocity;
-						if (Chaos::FPBDRigidParticleHandle* GroundParticle = Interface.GetRigidParticle(GroundObject))
-						{
-							Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
-						}
+						Private::ApplyImpulse(GroundParticle, ImpulseToApply, FloorResult.HitResult.ImpactPoint);
 					}
 				}
 			}

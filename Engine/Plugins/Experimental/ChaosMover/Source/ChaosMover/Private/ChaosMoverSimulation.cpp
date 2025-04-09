@@ -26,17 +26,6 @@
 
 UChaosMoverSimulation::UChaosMoverSimulation()
 {
-	Blackboard = CreateDefaultSubobject<UMoverBlackboard>(TEXT("ChaosMoverSimulationBlackboard"));
-}
-
-const UMoverBlackboard* UChaosMoverSimulation::GetBlackboard() const
-{
-	return Blackboard;
-}
-
-UMoverBlackboard* UChaosMoverSimulation::GetBlackboard_Mutable()
-{
-	return Blackboard;
 }
 
 const FMoverDataCollection& UChaosMoverSimulation::GetLocalSimInput() const
@@ -98,9 +87,11 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 	CurrentSyncState = InitParams.InitialSyncState;
 
-	StateMachine.InitDefaultModesAndTransitions(InitParams.ImmediateModeTransition, InitParams.NullMovementMode);
-	StateMachine.ClearAllMovementModes();
-	StateMachine.ClearAllGlobalTransitions();
+	UE::ChaosMover::FMoverStateMachine::FInitParams StateMachineInitParams;
+	StateMachineInitParams.ImmediateMovementModeTransition = InitParams.ImmediateModeTransition;
+	StateMachineInitParams.NullMovementMode = InitParams.NullMovementMode;
+	StateMachineInitParams.Simulation = this;
+	StateMachine.Init(StateMachineInitParams);
 
 	for (const TPair<FName, TWeakObjectPtr<UBaseMovementMode>>& Element : InitParams.ModesToRegister)
 	{

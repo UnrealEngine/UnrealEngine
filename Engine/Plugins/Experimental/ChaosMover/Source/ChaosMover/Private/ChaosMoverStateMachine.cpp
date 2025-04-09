@@ -6,6 +6,7 @@
 #include "Backends/ChaosMoverSubsystem.h"
 #include "ChaosMover/ChaosMoverDeveloperSettings.h"
 #include "ChaosMover/ChaosMoverLog.h"
+#include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MovementModeTransition.h"
@@ -22,6 +23,16 @@ namespace UE::ChaosMover
 
 	FMoverStateMachine::~FMoverStateMachine()
 	{
+	}
+
+	void FMoverStateMachine::Init(const FInitParams& Params)
+	{
+		ImmediateMovementModeTransitionWeakPtr = Params.ImmediateMovementModeTransition;
+		NullMovementModeWeakPtr = Params.NullMovementMode;
+		Simulation = Params.Simulation;
+
+		ClearAllMovementModes();
+		ClearAllGlobalTransitions();
 	}
 
 	void FMoverStateMachine::RegisterMovementMode(FName ModeName, TWeakObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode)
@@ -454,12 +465,6 @@ namespace UE::ChaosMover
 		ClearQueuedMode();
 	}
 
-	void FMoverStateMachine::InitDefaultModesAndTransitions(const TWeakObjectPtr<UImmediateMovementModeTransition> InImmediateMovementModeTransition, const TWeakObjectPtr<UNullMovementMode> InNullMovementMode)
-	{
-		ImmediateMovementModeTransitionWeakPtr = InImmediateMovementModeTransition;
-		NullMovementModeWeakPtr = InNullMovementMode;
-	}
-
 	void FMoverStateMachine::AdvanceToNextMode()
 	{
 		TStrongObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition = QueuedModeTransitionWeakPtr.Pin();
@@ -521,6 +526,7 @@ namespace UE::ChaosMover
 		FApplyMovementEffectParams_Async EffectParams_Async;
 		EffectParams_Async.StartState = &SubstepStartData;
 		EffectParams_Async.TimeStep = &SubTimeStep;
+		EffectParams_Async.Simulation = Simulation.Get();
 
 		bool bInstantMovementEffectApplied = false;
 
