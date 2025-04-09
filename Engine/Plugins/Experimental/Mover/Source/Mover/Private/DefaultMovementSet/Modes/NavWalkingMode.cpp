@@ -23,6 +23,7 @@ UNavWalkingMode::UNavWalkingMode()
 	, NavMeshProjectionInterpSpeed(12.f)
 	, NavMeshProjectionTimer(0)
 	, NavMoverComponent(nullptr)
+	, NavDataInterface(nullptr)
 	, bProjectNavMeshOnBothWorldChannels(true)
 {
 	GameplayTags.AddTag(Mover_IsOnGround);
@@ -172,7 +173,11 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 	float SimpleHalfHeight = 0;
 	NavMoverComponent->GetSimpleCollisionCylinder(SimpleRadius, SimpleHalfHeight);
 	
-	const INavigationDataInterface* NavData = nullptr;
+	if (!NavDataInterface.IsValid())
+	{
+		NavDataInterface = GetNavData();
+	}
+	
 	bool bSameNavLocation = false;
 	if (CachedNavLocation.NodeRef != INVALID_NAVNODEREF)
 	{
@@ -194,11 +199,9 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 		if (bDeltaMoveNearlyZero && bSameNavLocation)
 		{
-			NavData = GetNavData();
-			
-			if (NavData)
+			if (NavDataInterface.IsValid())
 			{
-				if (!NavData->IsNodeRefValid(CachedNavLocation.NodeRef))
+				if (!NavDataInterface->IsNodeRefValid(CachedNavLocation.NodeRef))
 				{
 					CachedNavLocation.NodeRef = INVALID_NAVNODEREF;
 					bSameNavLocation = false;
@@ -221,14 +224,9 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		{
 			UMovementUtils::SetGravityVerticalComponent(AdjustedDest, CachedNavLocation.Location.Dot(UpDirection), UpDirection);
 		}
-
-		if (!NavData)
-		{
-			NavData = GetNavData();
-		}
 		
 		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavData);
+		const bool bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavDataInterface.Get());
 		if (!bHasNavigationData)
 		{
 			// Can't find nav mesh at this location, so we need to do something else
@@ -369,6 +367,8 @@ void UNavWalkingMode::Activate()
 {
 	Super::Activate();
 	SetCollisionForNavWalking(true);
+
+	NavDataInterface = GetNavData();
 }
 
 void UNavWalkingMode::Deactivate()
@@ -579,6 +579,7 @@ void UNavWalkingMode::OnRegistered(const FName ModeName)
 void UNavWalkingMode::OnUnregistered()
 {
 	CommonLegacySettings = nullptr;
+	NavDataInterface = nullptr;
 
 	Super::OnUnregistered();
 }

@@ -117,6 +117,9 @@ protected:
 	/** Associated Movement component that will actually move the actor */ 
 	UPROPERTY(BlueprintReadOnly, Category="Nav Movement")
 	TObjectPtr<UNavMoverComponent> NavMoverComponent;
+
+	// Note: This isn't guaranteed to be valid at all times. It will be most of the time but re-entering this mode to call Activate() will search for NavData again and update it accordingly.
+	TWeakInterfacePtr<const INavigationDataInterface> NavDataInterface;
 	
 	/** Use both WorldStatic and WorldDynamic channels for NavWalking geometry conforming */
 	UPROPERTY(Category = "NavMesh Movement", EditAnywhere, BlueprintReadOnly, AdvancedDisplay)

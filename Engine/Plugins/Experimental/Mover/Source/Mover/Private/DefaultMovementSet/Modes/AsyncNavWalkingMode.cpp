@@ -28,6 +28,7 @@ UAsyncNavWalkingMode::UAsyncNavWalkingMode()
 	, NavMeshProjectionInterpSpeed(12.f)
 	, NavMeshProjectionTimer(0)
 	, NavMoverComponent(nullptr)
+	, NavDataInterface(nullptr)
 	, bProjectNavMeshOnBothWorldChannels(true)
 {
 	GameplayTags.AddTag(Mover_IsOnGround);
@@ -178,7 +179,11 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 	float SimpleHalfHeight = 0;
 	NavMoverComponent->GetSimpleCollisionCylinder(OUT SimpleRadius, OUT SimpleHalfHeight);
 
-	const INavigationDataInterface* NavData = nullptr;
+	if (!NavDataInterface.IsValid())
+	{
+		NavDataInterface = GetNavData();
+	}
+	
 	bool bSameNavLocation = false;
 	if (CachedNavLocation.NodeRef != INVALID_NAVNODEREF)
 	{
@@ -200,11 +205,9 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 
 		if (bDeltaMoveNearlyZero && bSameNavLocation)
 		{
-			NavData = GetNavData();
-			
-			if (NavData)
+			if (NavDataInterface.IsValid())
 			{
-				if (!NavData->IsNodeRefValid(CachedNavLocation.NodeRef))
+				if (!NavDataInterface->IsNodeRefValid(CachedNavLocation.NodeRef))
 				{
 					CachedNavLocation.NodeRef = INVALID_NAVNODEREF;
 					bSameNavLocation = false;
@@ -227,14 +230,9 @@ void UAsyncNavWalkingMode::SimulationTick_Implementation(const FSimulationTickPa
 		{
 			UMovementUtils::SetGravityVerticalComponent(TargetFeetLocation, CachedNavLocation.Location.Dot(UpDirection), UpDirection);
 		}
-
-		if (!NavData)
-		{
-			NavData = GetNavData();
-		}
 		
 		// Find the point on the NavMesh
-		const bool bHasNavigationData = FindNavFloor(TargetFeetLocation, DestNavLocation, NavData);
+		const bool bHasNavigationData = FindNavFloor(TargetFeetLocation, DestNavLocation, NavDataInterface.Get());
 		if (!bHasNavigationData)
 		{
 			// Can't find nav mesh at this location, so we need to do something else
@@ -356,6 +354,8 @@ void UAsyncNavWalkingMode::Activate()
 		}
 	}
 
+	NavDataInterface = GetNavData();
+	
 	NavMeshProjectionTimer = (NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavMeshProjectionInterval, 0.f) : 0.f;
 }
 
@@ -379,7 +379,7 @@ const INavigationDataInterface* UAsyncNavWalkingMode::GetNavData() const
 	}
 
 
-	const INavigationDataInterface* NavData = FNavigationSystem::GetNavDataForActor(*MoverComponentOwner);
+	INavigationDataInterface* NavData = FNavigationSystem::GetNavDataForActor(*MoverComponentOwner);
 
 	return NavData;
 }
@@ -564,6 +564,7 @@ void UAsyncNavWalkingMode::OnUnregistered()
 {
 	CommonLegacySettings = nullptr;
 	NavMoverComponent = nullptr;
+	NavDataInterface = nullptr;
 
 	Super::OnUnregistered();
 }
