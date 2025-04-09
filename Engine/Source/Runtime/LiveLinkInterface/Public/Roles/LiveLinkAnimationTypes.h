@@ -57,3 +57,41 @@ public:
 	TArray<FTransform> Transforms;
 };
 
+/** Single-precision floating point equivalent of FLiveLinkAnimationFrameData. */
+USTRUCT()
+struct FLiveLinkFloatAnimationFrameData : public FLiveLinkBaseFrameData
+{
+	GENERATED_BODY();
+
+	// Converts double-precision float animation data to single-precision float animation data.
+	static FLiveLinkFloatAnimationFrameData FromAnimData(const FLiveLinkAnimationFrameData& InAnimData)
+	{
+		FLiveLinkFloatAnimationFrameData FloatData;
+
+		const FLiveLinkBaseFrameData* BaseFrameData = &InAnimData;
+		*dynamic_cast<FLiveLinkBaseFrameData*>(&FloatData) = *BaseFrameData;
+
+		FloatData.Transforms.Reserve(InAnimData.Transforms.Num());
+		Algo::Transform(InAnimData.Transforms, FloatData.Transforms, [](const FTransform& Transform) { return FTransform3f(Transform); });
+
+		return FloatData;
+	}
+
+	// Converts single-precision float animation data to double-precision float animation data.
+	static FLiveLinkAnimationFrameData ToAnimData(const FLiveLinkFloatAnimationFrameData& InFloatData)
+	{
+		FLiveLinkAnimationFrameData AnimData;
+
+		const FLiveLinkBaseFrameData* BaseFrameData = &InFloatData;
+		*dynamic_cast<FLiveLinkBaseFrameData*>(&AnimData) = *BaseFrameData;
+
+		AnimData.Transforms.Reserve(InFloatData.Transforms.Num());
+		Algo::Transform(InFloatData.Transforms, AnimData.Transforms, [](const FTransform3f& Transform) { return FTransform(Transform); });
+
+		return AnimData;
+	}
+
+	// Array of transforms for each bone of the skeleton
+	UPROPERTY()
+	TArray<FTransform3f> Transforms;
+};

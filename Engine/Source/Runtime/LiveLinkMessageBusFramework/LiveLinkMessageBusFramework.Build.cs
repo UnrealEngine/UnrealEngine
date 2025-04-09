@@ -12,6 +12,7 @@ public class LiveLinkMessageBusFramework : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"Serialization",
 				"LiveLinkInterface",
 				"MessagingCommon"
 			}
