@@ -90,7 +90,9 @@ void ReconstructMorphTargets(const mu::FMesh& Mesh, const TArray<FName>& GlobalN
  *  @param MutableDataStreamer Streamer to request the blocks.
  *  @param Mesh Mutable mesh to obtain which blocks to load.
  *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+
+void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
 
 /** Request the Mutable Data Streamer to load Cloth blocks. Does not stream them.

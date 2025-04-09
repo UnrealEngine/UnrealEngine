@@ -4863,9 +4863,9 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 }
 
 
-void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult)
+void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult)
 {
-	MUTABLE_CPUPROFILER_SCOPE(LoadMorphTargets);
+	MUTABLE_CPUPROFILER_SCOPE(LoadMorphTargetsData);
 
 	if (!CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
 	{
@@ -4890,7 +4890,7 @@ void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedR
 			}
 			else
 			{
-				UE_LOG(LogMutable, Error, TEXT("Invalid streamed real time morph target data block [%d] found."), TypedResourceId.Id);
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed real time morph target data block [%llu] found."), TypedResourceId.Id);
 			}
 		}
 	}
@@ -4919,6 +4919,41 @@ void LoadMorphTargets(FMutableStreamRequest& MutableDataStreamer, const TSharedR
 			Block,
 			MutablePrivate::EStreamableDataType::RealTimeMorph,
 			MakeArrayView(reinterpret_cast<uint8*>(ReadDestData.Data.GetData()), ReadDestData.Data.Num() * sizeof(FMorphTargetVertexData)));
+	}
+}
+
+
+void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const mu::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult)
+{
+	MUTABLE_CPUPROFILER_SCOPE(LoadMorphTargetsMetadata);
+
+	if (!CVarEnableRealTimeMorphTargets.GetValueOnAnyThread())
+	{
+		return;
+	}
+
+	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = MutableDataStreamer.GetModelStreamableBulkData();
+
+	const TArray<uint64>& StreamedResources = Mesh->GetStreamedResources();
+
+	for (uint64 ResourceId : StreamedResources)
+	{
+		FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
+						
+		if (TypedResourceId.Type == static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::RealTimeMorphTarget))
+		{
+			check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
+
+			if (ModelStreamableBulkData->RealTimeMorphStreamables.Contains(static_cast<uint32>(TypedResourceId.Id)))
+			{
+				FMorphTargetMeshData& ReadDestData = StreamingResult.FindOrAdd(TypedResourceId.Id);
+				ReadDestData.NameResolutionMap = ModelStreamableBulkData->RealTimeMorphStreamables[TypedResourceId.Id].NameResolutionMap;
+			}
+			else
+			{
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed real time morph target data block [%llu] found."), TypedResourceId.Id);
+			}
+		}
 	}
 }
 
