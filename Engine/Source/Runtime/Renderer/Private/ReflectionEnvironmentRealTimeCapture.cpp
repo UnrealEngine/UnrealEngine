@@ -628,46 +628,53 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 				for (int32 CubeFace = StartCubeFace; CubeFace < EndCubeFace; CubeFace++)
 				{
 					RDG_EVENT_SCOPE(GraphBuilder, "Capture Volumetric Cloud Face=%d", CubeFace);
-
-					FRDGTextureRef& LowResCloudTexture = LowResCloudTextureArray[CubeFace];
 					const uint32 CubeWidthLow = CubeWidth / CloudResolutionDivider;
 
-					FMatrix LowResCubeProjectionMatrix;
-					FViewInfo* LowResCubeViewPtr = nullptr;
-					CreateMainViewSnapshotForRealTimeCapture(LowResCubeViewPtr, LowResCubeProjectionMatrix, CubeWidthLow);
-					FViewInfo& LowResCubeView = *CubeViewPtr;
-
-					FViewMatrices CubeViewMatrices;
-					SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
-
-					// We have rendered a sky dome with identity rotation at the SkyLight position for the capture.
-					SetupViewSkyAtmosphereParametersAndResources(LowResCubeView);
-
-					LowResCubeView.CreateViewUniformBuffers(*LowResCubeView.CachedViewUniformShaderParameters);
-					CloudRC.ViewUniformBuffer = LowResCubeView.ViewUniformBuffer;
-
 					// Create a texture to render the clouds at a given resolution
+					FRDGTextureRef& LowResCloudTexture = LowResCloudTextureArray[CubeFace];
 					FRDGTextureDesc LowResCloudTexDesc = FRDGTextureDesc::Create2D(FIntPoint(CubeWidthLow, CubeWidthLow), PF_FloatRGBA,
 						FClearValueBinding::Black,
 						TexCreate_RenderTargetable | TexCreate_UAV | TexCreate_ShaderResource);
 					LowResCloudTexture = GraphBuilder.CreateTexture(LowResCloudTexDesc, TEXT("SkyLight.LowResCloudTexture"));
 
-					// Render
-					CloudRC.RenderTargets[0] = FRenderTargetBinding(LowResCloudTexture, ERenderTargetLoadAction::EClear);
-					CloudRC.bDisableCloudBlending = true;
+					if (CloudRC.CloudInfo->GetVolumetricCloudSceneProxy().bVisibleInRealTimeSkyCaptures)
+					{
+						FMatrix LowResCubeProjectionMatrix;
+						FViewInfo* LowResCubeViewPtr = nullptr;
+						CreateMainViewSnapshotForRealTimeCapture(LowResCubeViewPtr, LowResCubeProjectionMatrix, CubeWidthLow);
+						FViewInfo& LowResCubeView = *CubeViewPtr;
 
-					FCloudShadowAOData CloudShadowAOData;
-					GetCloudShadowAOData(GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
-					SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
-					SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
-					SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
-					SkyRC.bShouldSampleCloudSkyAO = CloudShadowAOData.bShouldSampleCloudSkyAO;
-					SkyRC.VolumetricCloudSkyAO = CloudShadowAOData.VolumetricCloudSkyAO;
-					// TODO this CloudShadowAOData management looks a bit heavy, simplify or make common
-					CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
-					CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
+						FViewMatrices CubeViewMatrices;
+						SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
 
-					SceneRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, FIntPoint(CubeWidthLow, CubeWidthLow));
+						// We have rendered a sky dome with identity rotation at the SkyLight position for the capture.
+						SetupViewSkyAtmosphereParametersAndResources(LowResCubeView);
+
+						LowResCubeView.CreateViewUniformBuffers(*LowResCubeView.CachedViewUniformShaderParameters);
+						CloudRC.ViewUniformBuffer = LowResCubeView.ViewUniformBuffer;
+
+
+						// Render
+						CloudRC.RenderTargets[0] = FRenderTargetBinding(LowResCloudTexture, ERenderTargetLoadAction::EClear);
+						CloudRC.bDisableCloudBlending = true;
+
+						FCloudShadowAOData CloudShadowAOData;
+						GetCloudShadowAOData(GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
+						SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
+						SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
+						SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
+						SkyRC.bShouldSampleCloudSkyAO = CloudShadowAOData.bShouldSampleCloudSkyAO;
+						SkyRC.VolumetricCloudSkyAO = CloudShadowAOData.VolumetricCloudSkyAO;
+						// TODO this CloudShadowAOData management looks a bit heavy, simplify or make common
+						CloudRC.VolumetricCloudShadowTexture[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
+						CloudRC.VolumetricCloudShadowTexture[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
+
+						SceneRenderer.RenderVolumetricCloudsInternal(GraphBuilder, CloudRC, InstanceCullingManager, FIntPoint(CubeWidthLow, CubeWidthLow));
+					}
+					else
+					{
+						AddClearRenderTargetPass(GraphBuilder, LowResCloudTexture);
+					}
 				}
 			}
 

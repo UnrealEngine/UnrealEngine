@@ -42,6 +42,7 @@ public:
 	bool bUsePerSampleAtmosphericLightTransmittance;
 	bool bHoldout;
 	bool bRenderInMainPass;
+	bool bVisibleInRealTimeSkyCaptures;
 	float SkyLightCloudBottomOcclusion;
 	
 	float ViewSampleCountScale;

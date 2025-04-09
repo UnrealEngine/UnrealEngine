@@ -62,6 +62,7 @@ UVolumetricCloudComponent::UVolumetricCloudComponent(const FObjectInitializer& O
 	, AerialPespectiveMieScatteringFadeDistance(0.0f)
 	, bHoldout(false)
 	, bRenderInMainPass(true)
+	, bVisibleInRealTimeSkyCaptures(true)
 	, VolumetricCloudSceneProxy(nullptr)
 	, MaterialLifetimePtr(nullptr)
 {
@@ -219,6 +220,15 @@ void UVolumetricCloudComponent::SetRenderInMainPass(bool bValue)
 	if (bRenderInMainPass != bValue)
 	{
 		bRenderInMainPass = bValue;
+		MarkRenderStateDirty();
+	}
+}
+
+void UVolumetricCloudComponent::SetVisibleInRealTimeSkyCaptures(bool bValue)
+{
+	if (bVisibleInRealTimeSkyCaptures != bValue)
+	{
+		bVisibleInRealTimeSkyCaptures = bValue;
 		MarkRenderStateDirty();
 	}
 }
