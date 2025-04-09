@@ -17,6 +17,8 @@
 #include "Instrumentation/Types.h"
 #include "Instrumentation/Containers.h"
 
+extern int32 GRaceDetectorHistoryLength;
+
 namespace UE::Sanitizer::RaceDetector {
 
 	using namespace UE::Instrumentation;
@@ -92,7 +94,6 @@ namespace UE::Sanitizer::RaceDetector {
 		void* Locations[256] = {};
 	};
 
-
 	// ------------------------------------------------------------------------------
 	// Memory access.
 	// ------------------------------------------------------------------------------
@@ -107,7 +108,8 @@ namespace UE::Sanitizer::RaceDetector {
 		ACCESS_TYPE_ATOMIC_WRITE = ACCESS_TYPE_ATOMIC | ACCESS_TYPE_WRITE,
 		ACCESS_TYPE_ATOMIC_READ_WRITE = ACCESS_TYPE_ATOMIC_READ | ACCESS_TYPE_ATOMIC_WRITE
 	};
-	ENUM_CLASS_FLAGS(EMemoryAccessType);
+	INSTRUMENTATION_ENUM_CLASS_FLAGS(EMemoryAccessType);
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES inline const TCHAR* AccessTypeToString(EMemoryAccessType AccessType)
 	{
 		switch (AccessType & ACCESS_TYPE_ATOMIC_READ_WRITE)
@@ -152,12 +154,13 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType, bool bInHasSyncObjectAttached)
-			: Clock(InClock)
-			, ContextId(InContextId)
-			, Access((uint8)(((1ul<<InSize) - 1ul) << InOffset))
-			, AccessType(InAccessType)
-			, bHasSyncObjectAttached(bInHasSyncObjectAttached)
 		{
+			// Apparently this is much faster than using the bitfields. 30% faster in warm TSAN benchmark!!!
+			// The constructor was accessing the same value in memory/store buffer multiple time doing its bit tweaking and it caused tons of Core::X86::Pmc::Core::LsBadStatus2.
+			// That ended up stalling on S[0].RawValue == CurrentAccess.RawValue in InstrumentMemoryAccess when trying to extract the full uint64.
+			// https://blog.stuffedcow.net/2014/01/x86-memory-disambiguation/
+			const uint8 AccessValue = (uint8)(((1ull << InSize) - 1ull) << InOffset);
+			RawValue = (uint64)bInHasSyncObjectAttached << 56 | (uint64)InAccessType << 48 | (uint64)AccessValue << 40 | (uint64)InContextId << 32 | (uint64)InClock;
 		}
 		
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE uint8 GetOffset() const { return (uint8)FMath::CountTrailingZeros(Access); }
@@ -166,57 +169,339 @@ namespace UE::Sanitizer::RaceDetector {
 
 		union
 		{
+			// If you touch this layout, make sure to update the constructor above
 			struct
 			{
-				FClock     Clock;
-				FContextId ContextId;
+				FClock     Clock;                    // 0
+				FContextId ContextId;                // 4
 				// Each bit represent a 1-byte slot used in our 8 byte shadow
 				// and can easily be tested for overlaps with other accesses.
-				uint8      Access; 
+				uint8      Access;                   // 5
 				union
 				{
 					struct
 					{
-						uint8 bIsRead : 1;
-						uint8 bIsWrite : 1;
+						uint8 bIsRead   : 1;
+						uint8 bIsWrite  : 1;
 						uint8 bIsAtomic : 1;
-						uint8 bIsVPtr : 1;
+						uint8 bIsVPtr   : 1;
 					};
-					EMemoryAccessType AccessType : 4;
+					EMemoryAccessType AccessType : 4; // 6  plenty of bits left here
 				};
-				uint8 bHasSyncObjectAttached : 1;
+				uint8 bHasSyncObjectAttached : 1;     // 7  plenty of bits left here
 			};
 
 			uint64 RawValue;
 		};
 	};
 
-	// Used to store all accesses made by a thread since we don't have 
-	// enough space in the shadow memory to store callstacks.
-	// Storage space can certainly be improved by storing
-	// function entry and exit instead of full callstack every time.
-	// The current setup amount to about 8MB of memory per thread
-	// for a maximum of 256 thread the shadow memory can account for.
-	// This is totally acceptable for race detection purpose for now
-	// and can be revisited later if needed.
+	enum class EHistoryEntryType : uint8
+	{
+                Invalid       = 0,     // Just make sure we do not mistake 0 memory for something valid
+		FunctionEntry = 0xAA,  // Any number will do but make them stand out in the trace
+		MemoryAccess  = 0xBB,
+		FunctionExit  = 0xCC
+	};
+
+	struct FHistoryEntryBase
+	{
+		EHistoryEntryType  Type;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FHistoryEntryBase(EHistoryEntryType InType)
+			: Type(InType)
+		{
+		}
+	};
+
+	struct FHistoryEntryAccess : public FHistoryEntryBase
+	{
+		void*          Pointer;
+		FMemoryAccess  Access;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FHistoryEntryAccess(void* InPointer, uint64 InRawAccess)
+			: FHistoryEntryBase(EHistoryEntryType::MemoryAccess)
+			, Pointer(InPointer)
+			, Access(InRawAccess)
+		{
+		}
+	};
+
+	struct FHistoryEntryFunctionEntry : public FHistoryEntryBase
+	{
+		void* ReturnAddress;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FHistoryEntryFunctionEntry(void* InReturnAddress)
+			: FHistoryEntryBase(EHistoryEntryType::FunctionEntry)
+			, ReturnAddress(InReturnAddress)
+		{
+		}
+	};
+
+	struct FHistoryEntryFunctionExit : public FHistoryEntryBase
+	{
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FHistoryEntryFunctionExit()
+			: FHistoryEntryBase(EHistoryEntryType::FunctionExit)
+		{
+		}
+	};
+
+	struct FHistoryChunk
+	{
+		SAFE_OPERATOR_NEW_DELETE()
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FHistoryChunk();
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FHistoryChunk();
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitStack();
+
+		uint32 StartClock = 0;
+		uint32 EndClock = 0;
+		uint32 Offset = 0;
+		double LastUsed = FPlatformTime::Seconds();
+		uint8  Buffer[2*1024*1024];
+		FHistoryChunk* Prev = nullptr;
+		FHistoryChunk* Next = nullptr;
+	};
+
+	struct FClockRange
+	{
+		FClock First;
+		FClock Last;
+	};
+
 	struct FAccessHistory
 	{
 		SAFE_OPERATOR_NEW_DELETE()
 
-		struct FEntry
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FAccessHistory()
 		{
-			void*              Pointer;
-			FMemoryAccess      Access;
-			FCallstackLocation Location;
-			UPTRINT            Data;
-		};
+			Tail = Head = new FHistoryChunk();
+			Tail->InitStack();
+			NumChunks++;
+		}
 
-		static const uint32 NumEntry = 128 * 1024;
-		uint32 Index;
-		uint64 ResetCount;
-		double LastReset;
-		uint32 LastResetClock;
-		FEntry Entries[NumEntry];
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FAccessHistory()
+		{
+			UE::TWriteScopeLock Scope(Lock);
+
+			while (Head)
+			{
+				FHistoryChunk* ToDelete = Head;
+				Head = Head->Next;
+				delete ToDelete;
+			}
+
+			NumChunks = 0;
+			Head = Tail = nullptr;
+
+			while (Spare)
+			{
+				FHistoryChunk* Next = Spare->Next;
+				delete Spare;
+				Spare = Next;
+			}
+		}
+
+		// Number of chunks that have been recycled
+		uint64 RecycleCount = 0;
+
+		// Total number of chunks currently allocated
+		int32  NumChunks = 0;
+		int32  NumSpares = 0;
+
+		// Used to dump information in case we can't find the memory access in the history
+		double LastRecycle = 0.0;
+
+		// Just used on the slow path between recycling and scanning.
+		UE::FRWSpinLock Lock;
+
+		// Can be used by other threads doing race reporting
+		FHistoryChunk* Head = nullptr;
+
+		// Only used by the owner thread
+		FHistoryChunk* Tail = nullptr;
+
+		// Only used by the owner thread to store unused buffers
+		FHistoryChunk* Spare = nullptr;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES bool HasTooManyChunks() const
+		{
+			// We need to have at least 2 chunks so that we always have one filled with data
+			// while we start filling the new one.
+			return NumChunks > 2 && NumChunks > GRaceDetectorHistoryLength;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void TrimChunks()
+		{
+			if (HasTooManyChunks())
+			{
+				UE::TWriteScopeLock Scope(Lock);
+
+				while (HasTooManyChunks())
+				{
+					FHistoryChunk* Recycle = Head;
+					Head = Head->Next;
+					Head->Prev = nullptr;
+
+					RecycleCount++;
+					LastRecycle = Recycle->LastUsed;
+
+					Recycle->Next = Spare;
+					Spare = Recycle;
+
+					Spare->StartClock = 0;
+					Spare->EndClock = 0;
+					Spare->Offset = 0;
+					Spare->LastUsed = 0.0;
+
+					NumChunks--;
+					NumSpares++;
+				}
+			}
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCENOINLINE void EnsureNewChunk()
+		{
+			FHistoryChunk* NewChunk = nullptr;
+			if (Spare)
+			{
+				NumSpares--;
+				NewChunk = Spare;
+				Spare = Spare->Next;
+				NewChunk->Next = nullptr;
+			}
+			else
+			{
+				NewChunk = new FHistoryChunk();
+			}
+
+			NewChunk->InitStack();
+
+			Tail->LastUsed = FPlatformTime::Seconds();
+			NewChunk->Prev = Tail;
+			Tail->Next = NewChunk;
+			Tail = NewChunk;
+			NumChunks++;
+
+			TrimChunks();
+		}
+
+		template <typename EntryType, typename... ArgsType>
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void EmplaceEntry(ArgsType&&... Args)
+		{
+			if (UNLIKELY(Tail->Offset + sizeof(EntryType) > UE_ARRAY_COUNT(Tail->Buffer)))
+			{
+				EnsureNewChunk();
+			}
+
+			new (Tail->Buffer + Tail->Offset) EntryType(Forward<ArgsType>(Args)...);
+
+			FPlatformMisc::AsymmetricThreadFenceLight();
+			Tail->Offset += sizeof(EntryType);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddFunctionEntry(void* InReturnAddress)
+		{
+			EmplaceEntry<FHistoryEntryFunctionEntry>(InReturnAddress);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddMemoryAccess(void* InPointer, const FMemoryAccess& InAccess)
+		{
+			EmplaceEntry<FHistoryEntryAccess>(InPointer, InAccess.RawValue);
+			Tail->EndClock = InAccess.Clock;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddFunctionExit()
+		{
+			EmplaceEntry<FHistoryEntryFunctionExit>();
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ResolveAccess(const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange)
+		{
+			UE::TReadScopeLock Scope(Lock);
+
+			// Make sure we sync with the light fence.
+			FPlatformMisc::AsymmetricThreadFenceHeavy();
+
+			OutClockRange.First = MAX_uint32;
+			OutClockRange.Last  = 0;
+
+			for (FHistoryChunk* Chunk = Head; Chunk; Chunk = Chunk->Next)
+			{
+				if (Chunk->StartClock < OutClockRange.First)
+				{
+					OutClockRange.First = Chunk->StartClock;
+				}
+
+				if (Chunk->EndClock > OutClockRange.Last)
+				{
+					OutClockRange.Last = Chunk->EndClock;
+				}
+
+				// Do not bother searching a chunk that is outside the range we're looking for.
+				if (InAccess.Clock >= Chunk->StartClock && InAccess.Clock <= Chunk->EndClock)
+				{
+					int32 StackDepth = 0;
+					void* Stack[1024];
+					Stack[StackDepth] = 0;
+
+					int32 Offset = 0;
+					while (Offset < Chunk->Offset)
+					{
+						FHistoryEntryBase* Entry = (FHistoryEntryBase*)(Chunk->Buffer + Offset);
+						switch (Entry->Type)
+						{
+							case EHistoryEntryType::FunctionEntry:
+								check(StackDepth < UE_ARRAY_COUNT(Stack));
+								Stack[StackDepth++] = ((FHistoryEntryFunctionEntry*)Entry)->ReturnAddress;
+								Offset += sizeof(FHistoryEntryFunctionEntry);
+							break;
+							case EHistoryEntryType::MemoryAccess:
+							{
+								FHistoryEntryAccess* MemoryAccessEntry = (FHistoryEntryAccess*)Entry;
+								if (MemoryAccessEntry->Pointer == InAlignedPointer &&
+									MemoryAccessEntry->Access.RawValue == InAccess.RawValue)
+								{
+									OutLocation = FCallstackLocation::FromCallstackFrames(Stack, StackDepth, StackDepth + 1);
+									return true;
+								}
+								Offset += sizeof(FHistoryEntryAccess);
+							}
+							break;
+							case EHistoryEntryType::FunctionExit:
+								Stack[StackDepth--] = 0;
+								check(StackDepth >= 0);
+								Offset += sizeof(FHistoryEntryBase);
+							break;
+							default:
+								check(false);
+								// This should never happen, but if it does it is most likely a race condition
+								// so just restart the tracing from the beginning as a last resort.
+								StackDepth = 0;
+								Stack[StackDepth] = 0;
+								Offset = 0;
+							break;
+						}
+					}
+				}
+			}
+
+			// We should never end up empty handed unless the clock is from
+			// a long time ago and outside the history range.
+			// We have no choice but to include the equality comparison here
+			// since we have no idea if the chunk that got recycled had some
+			// entry for this clock.
+			check(InAccess.Clock <= OutClockRange.First);
+			if (OutClockRange.First == MAX_uint32)
+			{
+				OutClockRange.First = OutClockRange.Last;
+			}
+			return false;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetOffset() const
+		{
+			return Tail->Offset;
+		}
 	};
 
 	// ------------------------------------------------------------------------------
@@ -229,9 +514,18 @@ namespace UE::Sanitizer::RaceDetector {
 	struct FContext : public TRefCountingMixin<FContext> {
 		SAFE_OPERATOR_NEW_DELETE()
 
-			INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext(uint32 InThreadId)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FContext(uint32 InThreadId)
 			: ThreadId(InThreadId)
 		{
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FContext()
+		{
+			if (AccessHistory)
+			{
+				delete AccessHistory;
+				AccessHistory = nullptr;
+			}
 		}
 
 		uint32 GlobalEpoch = 0;
@@ -254,7 +548,7 @@ namespace UE::Sanitizer::RaceDetector {
 		// Each thread holds a bank of clocks to synchronize with every other context.
 		FClockBank ClockBank;
 		// We need to keep the callstack for each thread 
-		static constexpr SIZE_T MaxCallstackSize = 512;
+		static constexpr SIZE_T MaxCallstackSize = 1024; // Yes, callstacks can get huge in UE!
 		void* CurrentCallstack[MaxCallstackSize];
 		uint16 CurrentCallstackSize = 0;
 		// We use this to pass thread arguments to functions that dont have parameters (i.e. ExitThread).
@@ -277,8 +571,8 @@ namespace UE::Sanitizer::RaceDetector {
 			}
 		}
 
-		// Lazily created on first instrumented access
-		TUniquePtr<FAccessHistory> AccessHistory;
+		// Avoid using UniquePtr because it's instrumented and each access has a cost.
+		FAccessHistory* AccessHistory = nullptr;
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool IsValid(FContext* Context)
 		{

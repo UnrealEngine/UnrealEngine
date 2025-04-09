@@ -14,10 +14,20 @@
 #include "HAL/PlatformStackWalk.h"
 #include "Hash/CityHash.h"
 
+#define INSTRUMENTATION_ENUM_CLASS_FLAGS(Enum) \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator|=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator&=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES           Enum& operator^=(Enum& Lhs, Enum Rhs) { return Lhs = (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator| (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs | (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator& (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs & (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator^ (Enum  Lhs, Enum Rhs) { return (Enum)((__underlying_type(Enum))Lhs ^ (__underlying_type(Enum))Rhs); } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr bool  operator! (Enum  E)             { return !(__underlying_type(Enum))E; } \
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES constexpr Enum  operator~ (Enum  E)             { return (Enum)~(__underlying_type(Enum))E; }
+
 namespace UE::Sanitizer {
 
 	struct FLocation {
-		FLocation(const FString& ModuleName, const FString& FunctionName, const FString& Filename, uint32 Line, UPTRINT ProgramCounter)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FLocation(const FString& ModuleName, const FString& FunctionName, const FString& Filename, uint32 Line, UPTRINT ProgramCounter)
 			: ModuleName(ModuleName), FunctionName(FunctionName), Filename(Filename), Line(Line), ProgramCounter(ProgramCounter)
 		{
 		}
@@ -28,21 +38,31 @@ namespace UE::Sanitizer {
 		const uint32  Line;
 		const UPTRINT ProgramCounter;
 
-		int32 GetAlignment() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetAlignment() const
 		{
+			if (Filename.Len() == 0)
+			{
+				return ModuleName.Len() - 3 /* Remove 1 space and () for line number */ ;
+			}
 			return Filename.Len() + GetDigits(Line);
 		}
 
-		FString ToString(int32 Alignment = 0) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FString ToString(int32 Alignment = 0) const
 		{
 			Alignment = FMath::Max(0, Alignment - GetAlignment());
 
+			if (Filename.Len() == 0)
+			{
+				// Format in a way that visual studio can understand so we can click the file and goto source.
+				return FString::Printf(TEXT("%s:%s %s 0x%p"), *ModuleName, FCString::Spc(Alignment), FunctionName.Len() == 0 ? TEXT("[Unknown Function]") : *FunctionName, (void*)ProgramCounter);
+			}
+
 			// Format in a way that visual studio can understand so we can click the file and goto source.
-			return FString::Printf(TEXT("%s (%d):%s %s 0x%p"), *Filename, Line, FCString::Spc(Alignment), *FunctionName, (void*)ProgramCounter);
+			return FString::Printf(TEXT("%s (%d):%s %s 0x%p"), *Filename, Line, FCString::Spc(Alignment), FunctionName.Len() == 0 ? TEXT("[Unknown Function]") : *FunctionName, (void*)ProgramCounter);
 		}
 
 	private:
-		static int32 GetDigits(int32 Value)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static int32 GetDigits(int32 Value)
 		{
 			int32 Digits = 0;
 			do
@@ -58,9 +78,9 @@ namespace UE::Sanitizer {
 	struct FFullLocation {
 		TArray<FLocation> Locations;
 
-		int32 Num() const { return Locations.Num(); }
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Num() const { return Locations.Num(); }
 
-		int32 GetAlignment() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetAlignment() const
 		{
 			int32 MaxAlign = 0;
 			for (const FLocation& Location : Locations)
@@ -71,7 +91,7 @@ namespace UE::Sanitizer {
 			return MaxAlign;
 		}
 
-		FString ToString(int32 Alignment = 0) const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FString ToString(int32 Alignment = 0) const
 		{
 			if (Alignment == 0)
 			{
@@ -98,7 +118,7 @@ namespace UE::Sanitizer {
 	// ------------------------------------------------------------------------------
 	class FCallstackLocation {
 	private:
-		static constexpr uint32 NumCallstackFrames = 5;
+		static constexpr uint32 NumCallstackFrames = 1024;
 
 		static constexpr UPTRINT NoCallstackMarker = 0;
 		static constexpr UPTRINT OverflowCallstackMarker = 0x1;
@@ -106,12 +126,12 @@ namespace UE::Sanitizer {
 		static constexpr const TCHAR* OverflowString = TEXT("[Uncaptured frames, callstack too deep]");
 
 	public:
-		FCallstackLocation()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FCallstackLocation()
 		{
 			Callstack[0] = NoCallstackMarker;
 		}
 
-		static FCallstackLocation FromCallstackFrames(const void* InCallstack, uint32 NumFrames, uint32 MaxNumFrames)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static FCallstackLocation FromCallstackFrames(const void* InCallstack, uint32 NumFrames, uint32 MaxNumFrames)
 		{
 			FCallstackLocation Location;
 
@@ -137,7 +157,7 @@ namespace UE::Sanitizer {
 			return Location;
 		}
 
-		FFullLocation GetFullLocation() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FFullLocation GetFullLocation() const
 		{
 			FFullLocation Loc;
 			if (Callstack[0] == NoCallstackMarker)
@@ -171,7 +191,7 @@ namespace UE::Sanitizer {
 					// By using Frame - 1, we make sure that we actually point inside the chunk of assembly that represents the function call and it is enough
 					// to make symbol decode correct since we only need to point inside a valid range of a symbol entry, not directly at the start of it.
 					FPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(Frame - 1, bIncludeInlineFrames, 
-						[&Loc, Frame](FProgramCounterSymbolInfo& SymbolInfo)
+						[&Loc, Frame](FProgramCounterSymbolInfo& SymbolInfo) INSTRUMENTATION_FUNCTION_ATTRIBUTES
 						{
 							Loc.Locations.Emplace(FString(SymbolInfo.ModuleName), FString(SymbolInfo.FunctionName), FString(SymbolInfo.Filename), SymbolInfo.LineNumber, Frame);
 						}
@@ -182,7 +202,7 @@ namespace UE::Sanitizer {
 			return Loc;
 		}
 
-		uint32 GetHash() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES uint32 GetHash() const
 		{
 			if (Callstack[0] == NoCallstackMarker)
 			{
@@ -192,7 +212,7 @@ namespace UE::Sanitizer {
 			return CityHash32((const char*)Callstack, sizeof(UPTRINT) * NumCallstackFrames);
 		}
 
-		UPTRINT GetLastFrame() const
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetLastFrame() const
 		{
 			for (int32 Idx = NumCallstackFrames - 1; Idx >= 0; --Idx)
 			{
