@@ -70,9 +70,9 @@ namespace FastGeo
 	static FString GetComponentShortName(UActorComponent* InComponent)
 	{
 		TStringBuilder<256> Builder;
-		Builder += InComponent->GetName();
-		Builder += TEXT(".");
 		Builder += InComponent->GetOwner()->GetName();
+		Builder += TEXT(".");
+		Builder += InComponent->GetName();
 		return *Builder;
 	}
 
