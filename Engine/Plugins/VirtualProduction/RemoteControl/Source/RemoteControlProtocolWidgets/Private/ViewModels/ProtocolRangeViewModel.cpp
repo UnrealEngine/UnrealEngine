@@ -154,7 +154,10 @@ void FProtocolRangeViewModel::CopyInputValue(const TSharedPtr<IPropertyHandle>& 
 {
 	check(IsValid());
 
-	GetRangesData()->CopyRawRangeData<FProperty>(InDstHandle);
+	if (FRemoteControlProtocolMapping* RangesData = GetRangesData())
+	{
+		RangesData->CopyRawRangeData<FProperty>(InDstHandle);
+	}
 }
 
 void FProtocolRangeViewModel::SetInputData(const TSharedPtr<IPropertyHandle>& InSrcHandle) const
