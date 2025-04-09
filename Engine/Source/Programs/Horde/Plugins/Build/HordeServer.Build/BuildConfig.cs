@@ -92,7 +92,7 @@ namespace HordeServer
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 
 		/// <inheritdoc/>
-		public void PostLoad(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
 			Streams = Projects.SelectMany(x => x.Streams).ToList();
@@ -116,6 +116,8 @@ namespace HordeServer
 			}
 
 			UpdateWorkspacesForPools(configOptions.Plugins);
+
+			return Task.CompletedTask;
 		}
 
 		void UpdateWorkspacesForPools(IEnumerable<IPluginConfig> plugins)

@@ -146,7 +146,7 @@ public class AgentServiceTest : BuildTestSetup
 			new AgentRateConfig() { Condition = "aws-instance-type == 'c4.4xlarge' && osfamily == 'windows'", Rate = 300 }
 		};
 
-		UpdateConfig(x => ((ComputeConfig)x.Plugins[new PluginName("compute")]).Rates = agentRateConfigs);
+		await UpdateConfigAsync(x => ((ComputeConfig)x.Plugins[new PluginName("compute")]).Rates = agentRateConfigs);
 
 		double? rate1 = await AgentService.GetRateAsync(agent1.Id);
 		Assert.AreEqual(200, rate1!.Value, 0.1);

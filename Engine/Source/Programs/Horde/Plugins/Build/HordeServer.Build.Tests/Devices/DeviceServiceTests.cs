@@ -154,7 +154,7 @@ namespace HordeServer.Tests.Devices
 				devices.Platforms.Add(platform);
 			}
 
-			UpdateConfig(x => x.Plugins.GetBuildConfig().Devices = devices);
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Devices = devices);
 
 			for (int i = 1; i < 4; i++)
 			{

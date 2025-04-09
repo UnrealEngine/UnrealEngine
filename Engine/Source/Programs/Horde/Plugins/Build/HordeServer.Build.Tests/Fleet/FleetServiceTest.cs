@@ -95,9 +95,10 @@ namespace HordeServer.Tests.Fleet
 	{
 		readonly FleetManagerSpy _fleetManagerSpy = new();
 
-		public FleetServiceTest()
+		[TestInitialize]
+		public async Task UpdateConfigAsync()
 		{
-			UpdateConfig(x => x.Plugins.GetComputeConfig().Pools.Clear());
+			await UpdateConfigAsync(x => x.Plugins.GetComputeConfig().Pools.Clear());
 		}
 
 		[TestMethod]

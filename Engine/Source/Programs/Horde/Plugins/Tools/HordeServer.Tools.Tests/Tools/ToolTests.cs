@@ -16,7 +16,8 @@ namespace HordeServer.Tests.Tools
 	{
 		readonly ToolId _toolId = new ToolId("ugs");
 
-		public ToolTests()
+		[TestInitialize]
+		public async Task AddPluginsAsync()
 		{
 			AddPlugin<StoragePlugin>();
 			AddPlugin<ToolsPlugin>();
@@ -33,7 +34,7 @@ namespace HordeServer.Tests.Tools
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddStorageConfig(storageConfig);
 			globalConfig.Plugins.AddToolsConfig(toolsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 		}
 
 		[TestMethod]

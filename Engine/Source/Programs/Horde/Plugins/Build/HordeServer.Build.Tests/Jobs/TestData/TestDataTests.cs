@@ -37,7 +37,7 @@ namespace HordeServer.Tests.Jobs.TestData
 		const string ReleaseStreamName = "//UE5/Release";
 		readonly StreamId _releaseStreamId = new StreamId(StringId.Sanitize(ReleaseStreamName));
 
-		readonly IGraph _graph;
+		IGraph _graph = default!;
 
 		TestDataController? _testDataController;
 
@@ -80,7 +80,8 @@ namespace HordeServer.Tests.Jobs.TestData
 			return streamConfig;
 		}
 
-		public TestDataTests()
+		[TestInitialize]
+		public async Task SetupAsync()
 		{
 			ProjectConfig projectConfig = new ProjectConfig { Id = new ProjectId("ue5"), Name = "UE5" };
 			projectConfig.Streams.Add(CreateStream(_mainStreamId, MainStreamName));
@@ -92,7 +93,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			List<INode> nodes = new List<INode>();
 			nodes.Add(MockNode("Update Version Files", NodeAnnotations.Empty));

@@ -21,7 +21,7 @@ namespace HordeServer.Tests.Storage
 			AddPlugin<StoragePlugin>();
 		}
 
-		IStorageNamespace GetStorageNamespace()
+		async Task<IStorageNamespace> GetStorageNamespaceAsync()
 		{
 			StorageConfig storageConfig = new StorageConfig();
 			storageConfig.Backends.Add(new BackendConfig { Id = new BackendId("default-backend"), Type = StorageBackendType.Memory });
@@ -29,7 +29,7 @@ namespace HordeServer.Tests.Storage
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.Add(new PluginName("storage"), storageConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			return StorageService.GetNamespace(new NamespaceId("default"));
 		}
@@ -94,7 +94,7 @@ namespace HordeServer.Tests.Storage
 		[TestMethod]
 		public async Task LeafTestAsync()
 		{
-			IStorageNamespace store = GetStorageNamespace();
+			IStorageNamespace store = await GetStorageNamespaceAsync();
 
 			byte[] input = CreateTestData(256, 0);
 
@@ -109,7 +109,7 @@ namespace HordeServer.Tests.Storage
 		[TestMethod]
 		public async Task ReferenceTestAsync()
 		{
-			IStorageNamespace store = GetStorageNamespace();
+			IStorageNamespace store = await GetStorageNamespaceAsync();
 
 			byte[] input1 = CreateTestData(256, 1);
 			HashedBlobRefValue locator1 = await WriteBlobAsync(store, new Blob(input1, Array.Empty<HashedBlobRefValue>()));
@@ -141,7 +141,7 @@ namespace HordeServer.Tests.Storage
 		[TestMethod]
 		public async Task RefExpiryTestAsync()
 		{
-			IStorageNamespace store = GetStorageNamespace();
+			IStorageNamespace store = await GetStorageNamespaceAsync();
 
 			Blob blob1 = new Blob(new byte[] { 1, 2, 3 }, Array.Empty<HashedBlobRefValue>());
 			HashedBlobRefValue target = await WriteBlobAsync(store, blob1);
@@ -186,7 +186,7 @@ namespace HordeServer.Tests.Storage
 		[TestMethod]
 		public async Task AliasTestAsync()
 		{
-			IStorageNamespace store = GetStorageNamespace();
+			IStorageNamespace store = await GetStorageNamespaceAsync();
 
 			BlobType type = new BlobType(Guid.Empty, 0);
 
@@ -215,7 +215,7 @@ namespace HordeServer.Tests.Storage
 		[TestMethod]
 		public async Task MultipleAliasTestsAsync()
 		{
-			IStorageNamespace store = GetStorageNamespace();
+			IStorageNamespace store = await GetStorageNamespaceAsync();
 
 			BlobType type = new BlobType(Guid.Empty, 0);
 

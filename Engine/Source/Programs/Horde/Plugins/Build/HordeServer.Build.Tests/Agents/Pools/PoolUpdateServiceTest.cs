@@ -14,21 +14,18 @@ namespace HordeServer.Tests.Agents.Pools;
 [TestClass]
 public class PoolUpdateServiceTest : BuildTestSetup
 {
-	private readonly PoolUpdateService _pus;
+	private PoolUpdateService _pus = default!;
 	private IPool _pool = default!;
 	private IAgent _enabledAgent = default!;
 	private IAgent _disabledAgent = default!;
 	private IAgent _disabledAgentBeyondGracePeriod = default!;
 
-	public PoolUpdateServiceTest()
-	{
-		UpdateConfig(x => x.Plugins.GetComputeConfig().Pools.Clear());
-		_pus = new PoolUpdateService(AgentService, PoolService, PoolCollection, Clock, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>(), Tracer, new NullLogger<PoolUpdateService>());
-	}
 
 	[TestInitialize]
 	public async Task SetupAsync()
 	{
+		await UpdateConfigAsync(x => x.Plugins.GetComputeConfig().Pools.Clear());
+		_pus = new PoolUpdateService(AgentService, PoolService, PoolCollection, Clock, ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>(), Tracer, new NullLogger<PoolUpdateService>());
 		_pool = await CreatePoolAsync(new PoolConfig { Name = "testPool", EnableAutoscaling = true });
 		_enabledAgent = await CreateAgentAsync(_pool, true);
 		_disabledAgent = await CreateAgentAsync(_pool, false, status: AgentStatus.Stopped);
@@ -67,7 +64,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	public async Task ShutdownDisabledAgents_WithGlobalGracePeriod_RequestsShutdownAsync()
 	{
 		// Arrange
-		UpdateConfig(config => config.Plugins.GetBuildConfig().AgentShutdownIfDisabledGracePeriod = TimeSpan.FromHours(3.0));
+		await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().AgentShutdownIfDisabledGracePeriod = TimeSpan.FromHours(3.0));
 
 		// Act
 		await _pus.ShutdownDisabledAgentsAsync(CancellationToken.None);
@@ -84,7 +81,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	{
 		// Arrange
 		// Explicitly set the grace period for the pool to be longer than the default of 8 hours
-		UpdateConfig(config => config.Plugins.GetComputeConfig().Pools[0].ShutdownIfDisabledGracePeriod = TimeSpan.FromHours(24.0));
+		await UpdateConfigAsync(config => config.Plugins.GetComputeConfig().Pools[0].ShutdownIfDisabledGracePeriod = TimeSpan.FromHours(24.0));
 
 		// Act
 		await _pus.ShutdownDisabledAgentsAsync(CancellationToken.None);
@@ -100,7 +97,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	public async Task ShutdownDisabledAgents_WithAutoScalingOff_DoesNotRequestShutdownAsync()
 	{
 		// Arrange
-		UpdateConfig(config => config.Plugins.GetComputeConfig().Pools[0].EnableAutoscaling = false);
+		await UpdateConfigAsync(config => config.Plugins.GetComputeConfig().Pools[0].EnableAutoscaling = false);
 
 		// Act
 		await _pus.ShutdownDisabledAgentsAsync(CancellationToken.None);
@@ -147,7 +144,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 			workspaceTypes[workspaceId] = new WorkspaceConfig { Identifier = workspaceId, ConformDiskFreeSpace = autoConformThresholdsMb[i] };
 		}
 		
-		UpdateConfig(x =>
+		await UpdateConfigAsync(x =>
 		{
 			x.Plugins.GetBuildConfig().Projects.Clear();
 			x.Plugins.GetBuildConfig().Projects.Add(new ProjectConfig { Streams = [new StreamConfig { WorkspaceTypes = workspaceTypes, AgentTypes = agentTypes }]});

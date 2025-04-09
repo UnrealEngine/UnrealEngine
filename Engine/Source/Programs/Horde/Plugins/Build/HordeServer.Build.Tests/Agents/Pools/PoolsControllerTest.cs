@@ -9,9 +9,10 @@ namespace HordeServer.Tests.Agents.Pools
 	[TestClass]
 	public class PoolsControllerTest : BuildTestSetup
 	{
-		public PoolsControllerTest()
+		[TestInitialize]
+		public async Task UpdateConfigAsync()
 		{
-			UpdateConfig(x => x.Plugins.GetComputeConfig().Pools.Clear());
+			await UpdateConfigAsync(x => x.Plugins.GetComputeConfig().Pools.Clear());
 		}
 
 		[TestMethod]
@@ -24,7 +25,7 @@ namespace HordeServer.Tests.Agents.Pools
 			};
 #pragma warning restore CS0618
 
-			UpdateConfig(config =>
+			await UpdateConfigAsync(config =>
 			{
 				ComputeConfig computeConfig = config.Plugins.GetComputeConfig();
 				computeConfig.Pools.Clear();
@@ -54,7 +55,7 @@ namespace HordeServer.Tests.Agents.Pools
 			};
 #pragma warning restore CS0618
 
-			UpdateConfig(config =>
+			await UpdateConfigAsync(config =>
 			{
 				ComputeConfig computeConfig = config.Plugins.GetComputeConfig();
 				computeConfig.Pools.Clear();

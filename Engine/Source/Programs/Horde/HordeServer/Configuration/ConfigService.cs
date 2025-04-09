@@ -282,7 +282,7 @@ namespace HordeServer.Configuration
 			try
 			{
 				GlobalConfig globalConfig = await ReadGlobalConfigAsync(context, cancellationToken);
-				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
 
 				foreach (OverrideConfigFile file in overrideFiles.Values)
 				{
@@ -392,7 +392,7 @@ namespace HordeServer.Configuration
 					data = SerializeSnapshot(snapshot);
 				}
 
-				ConfigState state = new ConfigState(IoHash.Compute(data.Span), CreateGlobalConfig(data));
+				ConfigState state = new ConfigState(IoHash.Compute(data.Span), await CreateGlobalConfigAsync(data));
 				await _health.UpdateAsync(HealthStatus.Healthy);
 
 				return state;
@@ -608,7 +608,7 @@ namespace HordeServer.Configuration
 				}
 
 				// Execute a PostLoad before returning so we can validate that everything is valid
-				globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+				await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
 
 				return snapshot;
 			}
@@ -841,13 +841,13 @@ namespace HordeServer.Configuration
 			IoHash hash = IoHash.Compute(data.Span);
 			if (hash != state.Hash && state.Hash != IoHash.Zero) // Don't replace any explicit config override
 			{
-				GlobalConfig globalConfig = CreateGlobalConfig(data);
+				GlobalConfig globalConfig = await CreateGlobalConfigAsync(data);
 				_logger.LogInformation("Updating config state from Redis (hash: {OldHash} -> {NewHash}, new size: {Size})", state.Hash, hash, data.Length);
 				Set(hash, globalConfig);
 			}
 		}
 
-		GlobalConfig CreateGlobalConfig(ReadOnlyMemory<byte> data)
+		async Task<GlobalConfig> CreateGlobalConfigAsync(ReadOnlyMemory<byte> data)
 		{
 			// Decompress the snapshot object
 			ConfigSnapshot snapshot = DeserializeSnapshot(data);
@@ -857,7 +857,7 @@ namespace HordeServer.Configuration
 			globalConfig.Revision = IoHash.Compute(data.Span).ToString();
 
 			// Run the postload callbacks on all the config objects
-			globalConfig.PostLoad(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
+			await globalConfig.PostLoadAsync(_serverSettings, _pluginCollection.LoadedPlugins, _defaultAclModifiers);
 			return globalConfig;
 		}
 	}

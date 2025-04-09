@@ -313,7 +313,7 @@ namespace HordeServer.Tests.Server
 			ToolsConfig toolsConfig = new ();
 			toolsConfig.Tools.Add(new ToolConfig(_dedicatedAgentToolId) { Acl = new AclConfig() { Entries = [aclEntryConfig] } });
 			toolsConfig.Tools.Add(new ToolConfig(_workstationAgentToolId) { Public = true });
-			UpdateConfig(gc => gc.Plugins.AddToolsConfig(toolsConfig) );
+			await UpdateConfigAsync(gc => gc.Plugins.AddToolsConfig(toolsConfig) );
 			
 			IToolCollection collection = ServiceProvider.GetRequiredService<IToolCollection>();
 			await CreateAgentToolDeploymentAsync(collection, _dedicatedAgentToolId, "1", cancellationToken);

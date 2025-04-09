@@ -21,7 +21,7 @@ namespace HordeServer.Tools
 		private readonly Dictionary<ToolId, ToolConfig> _toolLookup = new Dictionary<ToolId, ToolConfig>();
 
 		/// <inheritdoc/>
-		public void PostLoad(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions)
 		{
 			_toolLookup.Clear();
 			foreach (ToolConfig tool in Tools)
@@ -29,6 +29,8 @@ namespace HordeServer.Tools
 				_toolLookup.Add(tool.Id, tool);
 				tool.PostLoad(configOptions.ParentAcl);
 			}
+
+			return Task.CompletedTask;
 		}
 
 		/// <summary>

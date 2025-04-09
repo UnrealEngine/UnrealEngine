@@ -173,7 +173,7 @@ namespace HordeServer.Tests.Configuration
 		}
 
 		[TestMethod]
-		public void WorkspaceConfig()
+		public async Task WorkspaceConfigAsync()
 		{
 			Dictionary<string, WorkspaceConfig> inputWorkspaces = new();
 			inputWorkspaces["base"] = new WorkspaceConfig { Identifier = "base", Cluster = "myCluster", MinScratchSpace = 111 };
@@ -186,7 +186,7 @@ namespace HordeServer.Tests.Configuration
 			GlobalConfig gc = new();
 			gc.Plugins.AddComputeConfig(new ComputeConfig());
 			gc.Plugins.AddBuildConfig(buildConfig);
-			gc.PostLoad(new ServerSettings(), Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
+			await gc.PostLoadAsync(new ServerSettings(), Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
 
 			Dictionary<string,WorkspaceConfig> workspaces = gc.Plugins.GetBuildConfig().Projects[0].Streams[0].WorkspaceTypes;
 			Assert.AreEqual(3, workspaces.Count);
@@ -196,7 +196,7 @@ namespace HordeServer.Tests.Configuration
 		}
 
 		[TestMethod]
-		public void WorkspaceInheritFromProjectConfig()
+		public async Task WorkspaceInheritFromProjectConfigAsync()
 		{
 			List<string> autoSdkViews = ["foo", "bar"];
 
@@ -221,7 +221,7 @@ namespace HordeServer.Tests.Configuration
 			GlobalConfig gc = new();
 			gc.Plugins.AddComputeConfig(new ComputeConfig());
 			gc.Plugins.AddBuildConfig(buildConfig);
-			gc.PostLoad(new ServerSettings(), Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
+			await gc.PostLoadAsync(new ServerSettings(), Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
 
 			Dictionary<string, WorkspaceConfig> workspaces = gc.Plugins.GetBuildConfig().Projects[0].Streams[0].WorkspaceTypes;
 			Assert.AreEqual(4, workspaces.Count);

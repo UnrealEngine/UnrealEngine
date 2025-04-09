@@ -170,9 +170,9 @@ namespace HordeServer.Tests.Notifications
 			return node;
 		}
 
-		void UpdateGlobalConfig()
+		async Task UpdateGlobalConfigAsync()
 		{
-			UpdateConfig(globalConfig =>
+			await UpdateConfigAsync(globalConfig =>
 			{
 				ProjectConfig projectConfig = new() { Id = new ProjectId("ue4") };
 				projectConfig.Streams.Add(new StreamConfig { Id = _streamId });
@@ -361,7 +361,7 @@ namespace HordeServer.Tests.Notifications
 		[TestMethod]
 		public async Task NotifyJobCompleteAsync()
 		{
-			UpdateGlobalConfig();
+			await UpdateGlobalConfigAsync();
 
 			FakeNotificationSink fakeSink = ServiceProvider.GetRequiredService<FakeNotificationSink>();
 
@@ -401,7 +401,7 @@ namespace HordeServer.Tests.Notifications
 		[TestMethod]
 		public async Task NotifyJobAbortedAsync()
 		{
-			UpdateGlobalConfig();
+			await UpdateGlobalConfigAsync();
 
 			FakeNotificationSink fakeSink = ServiceProvider.GetRequiredService<FakeNotificationSink>();
 

@@ -36,7 +36,7 @@ namespace HordeServer.Tests.Jobs
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			CreateJobOptions options = new CreateJobOptions();
 			options.PreflightCommitId = CommitId.FromPerforceChange(999);

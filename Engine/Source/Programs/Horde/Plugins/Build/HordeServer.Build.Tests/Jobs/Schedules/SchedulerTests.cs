@@ -26,12 +26,13 @@ namespace HordeServer.Tests.Jobs.Schedules
 		StreamId StreamId { get; } = new StreamId("ue5-main");
 		TemplateId TemplateId { get; } = new TemplateId("template1");
 
-		readonly ITemplate _template;
-		readonly HashSet<JobId> _initialJobIds;
+		ITemplate _template = default!;
+		HashSet<JobId> _initialJobIds = default!;
 
-		public SchedulerTests()
+		[TestInitialize]
+		public async Task SetupAsync()
 		{
-			IUser bob = UserCollection.FindOrAddUserByLoginAsync("Bob").Result;
+			IUser bob = await UserCollection.FindOrAddUserByLoginAsync("Bob");
 
 			BuildConfig buildConfig = new BuildConfig();
 			buildConfig.Projects.Add(new ProjectConfig { Id = ProjectId, Name = "UE4" });
@@ -39,11 +40,11 @@ namespace HordeServer.Tests.Jobs.Schedules
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
-			_template = TemplateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" }).Result;
+			_template = await TemplateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" });
 
-			_initialJobIds = new HashSet<JobId>(JobCollection.FindAsync(new FindJobOptions()).Result.Select(x => x.Id));
+			_initialJobIds = new HashSet<JobId>((await JobCollection.FindAsync(new FindJobOptions())).Select(x => x.Id));
 
 			PerforceService.Changes.Clear();
 			PerforceService.AddChange(StreamId, 100, bob, "", new[] { "code.cpp" });
@@ -61,7 +62,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { TemplateId } });
 			streamConfig.Templates.Add(new TemplateRefConfig { Id = TemplateId, Name = "Test", Schedule = schedule });
 
-			UpdateConfig(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { streamConfig });
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { streamConfig });
 
 			return (await StreamCollection.GetAsync(streamConfig.Id))!;
 		}
@@ -446,7 +447,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			config.Name = "//UE5/Main";
 			config.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { newTemplateRefId1, newTemplateRefId2 } });
 			config.Templates = new() { new TemplateRefConfig { Id = newTemplateRefId1 }, new TemplateRefConfig { Id = newTemplateRefId2 } };
-			UpdateConfig(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { config });
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { config });
 
 			IStream stream = (await StreamCollection.GetAsync(config.Id))!;
 
@@ -538,7 +539,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			config.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { newTemplateRefId1, newTemplateRefId2 } });
 			config.Templates.Add(newTemplate1);
 			config.Templates.Add(newTemplate2);
-			UpdateConfig(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { config });
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { config });
 
 			IStream stream = (await StreamCollection.GetAsync(config.Id))!;
 
@@ -701,7 +702,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			streamConfig.Name = "//UE5/Main";
 			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { TemplateId } });
 			streamConfig.Templates.Add(templateConfig);
-			UpdateConfig(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { streamConfig });
+			await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects[0].Streams = new List<StreamConfig> { streamConfig });
 
 			// Make sure we don't have any jobs to start with
 			await ScheduleService.TickForTestingAsync();

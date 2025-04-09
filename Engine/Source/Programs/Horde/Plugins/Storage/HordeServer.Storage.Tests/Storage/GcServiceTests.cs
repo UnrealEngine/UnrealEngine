@@ -30,7 +30,7 @@ namespace HordeServer.Tests.Storage
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.Add(new PluginName("storage"), storageConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			IStorageNamespace store = StorageService.GetNamespace(new NamespaceId("default"));
 

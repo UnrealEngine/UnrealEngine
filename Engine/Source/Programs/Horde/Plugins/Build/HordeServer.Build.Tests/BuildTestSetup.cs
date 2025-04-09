@@ -351,7 +351,7 @@ namespace HordeServer.Tests
 		
 		protected async Task<IPool> CreatePoolViaConfigAsync(PoolConfig poolConfig)
 		{
-			UpdateConfig(config => config.Plugins.GetComputeConfig().Pools.Add(poolConfig));
+			await UpdateConfigAsync(config => config.Plugins.GetComputeConfig().Pools.Add(poolConfig));
 			return await PoolCollection.GetAsync(poolConfig.Id) ?? throw new Exception($"Unable to get pool ID {poolConfig.Id}");
 		}
 		

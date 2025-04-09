@@ -45,7 +45,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -86,7 +86,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -167,7 +167,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -234,7 +234,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -274,7 +274,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -325,7 +325,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
@@ -386,7 +386,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
 			IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();

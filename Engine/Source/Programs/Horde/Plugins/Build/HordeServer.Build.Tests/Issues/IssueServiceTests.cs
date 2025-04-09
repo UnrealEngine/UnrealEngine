@@ -116,15 +116,16 @@ namespace HordeServer.Tests.Issues
 
 		const string DevStreamName = "//UE4/Dev";
 		readonly StreamId _devStreamId = new StreamId("ue4-dev");
-		readonly IGraph _graph;
-		readonly PerforceServiceStub _perforce;		
-		readonly UserId _jerryId;
-		readonly UserId _bobId;
-		readonly UserId _chrisId;
-		readonly DirectoryReference _autoSdkDir;
-		readonly DirectoryReference _workspaceDir;
+		IGraph _graph = default!;
+		PerforceServiceStub _perforce = default!;
+		UserId _jerryId;
+		UserId _bobId;
+		UserId _chrisId;
+		DirectoryReference _autoSdkDir = default!;
+		DirectoryReference _workspaceDir = default!;
 
-		public IssueServiceTests()
+		[TestInitialize]
+		public async Task SetupAsync()
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
@@ -155,7 +156,7 @@ namespace HordeServer.Tests.Issues
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 			globalConfig.Plugins.AddStorageConfig(storageConfig);
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			static StreamConfig CreateStream(StreamId streamId, string streamName)
 			{
@@ -173,16 +174,16 @@ namespace HordeServer.Tests.Issues
 				};
 			}
 
-			IUser bill = UserCollection.FindOrAddUserByLoginAsync("Bill").Result;
-			IUser anne = UserCollection.FindOrAddUserByLoginAsync("Anne").Result;
-			IUser bob = UserCollection.FindOrAddUserByLoginAsync("Bob").Result;
-			IUser jerry = UserCollection.FindOrAddUserByLoginAsync("Jerry").Result;
-			IUser chris = UserCollection.FindOrAddUserByLoginAsync("Chris").Result;
-			IUser tim = UserCollection.FindOrAddUserByLoginAsync("Tim").Result;
-			
+			IUser bill = await UserCollection.FindOrAddUserByLoginAsync("Bill");
+			IUser anne = await UserCollection.FindOrAddUserByLoginAsync("Anne");
+			IUser bob = await UserCollection.FindOrAddUserByLoginAsync("Bob");
+			IUser jerry = await UserCollection.FindOrAddUserByLoginAsync("Jerry");
+			IUser chris = await UserCollection.FindOrAddUserByLoginAsync("Chris");
+			IUser tim = await UserCollection.FindOrAddUserByLoginAsync("Tim");
+
 			_chrisId = chris.Id;
-			_jerryId = UserCollection.FindOrAddUserByLoginAsync("Jerry").Result.Id;
-			_bobId = UserCollection.FindOrAddUserByLoginAsync("Bob").Result.Id;
+			_jerryId = (await UserCollection.FindOrAddUserByLoginAsync("Jerry")).Id;
+			_bobId = (await UserCollection.FindOrAddUserByLoginAsync("Bob")).Id;
 
 			_perforce = PerforceService;
 			_perforce.AddChange(_mainStreamId, 100, bill, "Description", new string[] { "a/b.cpp" });
@@ -424,7 +425,7 @@ namespace HordeServer.Tests.Issues
 			// Scenario: Stream is deleted
 			// Expected: Issue is closed
 			{
-				UpdateConfig(x => x.Plugins.GetBuildConfig().Projects.Clear());
+				await UpdateConfigAsync(x => x.Plugins.GetBuildConfig().Projects.Clear());
 				await Clock.AdvanceAsync(TimeSpan.FromHours(1.0));
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();

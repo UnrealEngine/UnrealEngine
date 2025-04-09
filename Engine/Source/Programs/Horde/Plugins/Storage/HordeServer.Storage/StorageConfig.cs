@@ -74,7 +74,7 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Called after the config has been read from disk
 		/// </summary>
-		public void PostLoad(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions)
 		{
 			Acl = configOptions.ParentAcl;
 
@@ -123,6 +123,8 @@ namespace HordeServer.Storage
 			// Create a unique id to allow detect changes
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes<StorageConfig>(this, JsonUtils.DefaultSerializerOptions);
 			Revision = IoHash.Compute(data).ToString();
+
+			return Task.CompletedTask;
 		}
 
 		static BackendConfig MergeBackendConfigs(BackendId backendId, Dictionary<BackendId, BackendConfig> baseIdToConfig, Dictionary<BackendId, BackendConfig> mergedIdToConfig)

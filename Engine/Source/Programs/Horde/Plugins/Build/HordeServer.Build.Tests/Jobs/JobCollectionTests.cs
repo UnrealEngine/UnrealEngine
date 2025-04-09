@@ -68,9 +68,10 @@ namespace HordeServer.Tests.Jobs
 			return result.Value! as T;
 		}
 
-		public JobCollectionTests()
+		[TestInitialize]
+		public async Task UpdateConfigAsync()
 		{
-			UpdateConfig(globalConfig =>
+			await UpdateConfigAsync(globalConfig =>
 			{
 				ProjectConfig projectConfig = new() { Id = new ProjectId("ue4") };
 				projectConfig.Streams.Add(new StreamConfig { Id = _streamId });
@@ -961,7 +962,7 @@ namespace HordeServer.Tests.Jobs
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 
-			SetConfig(globalConfig);
+			await SetConfigAsync(globalConfig);
 
 			CreateJobRequest request = new CreateJobRequest(new StreamId("ue5-main"), new TemplateId("template1"));
 			request.CommitId = CommitIdWithOrder.FromPerforceChange(123);

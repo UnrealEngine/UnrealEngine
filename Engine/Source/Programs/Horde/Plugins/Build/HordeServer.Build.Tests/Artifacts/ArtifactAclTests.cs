@@ -28,9 +28,10 @@ namespace HordeServer.Tests.Artifacts
 		const string NormalReadRole = "normal-read";
 		const string SecretReadRole = "secret-read";
 
-		public ArtifactAclTests()
+		[TestInitialize]
+		public async Task UpdateConfigAsync()
 		{
-			UpdateConfig(SetupFixture);
+			await UpdateConfigAsync(SetupFixture);
 		}
 
 		void SetupFixture(GlobalConfig globalConfig)

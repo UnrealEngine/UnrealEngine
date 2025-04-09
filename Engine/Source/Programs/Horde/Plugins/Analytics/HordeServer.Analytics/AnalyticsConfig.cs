@@ -26,7 +26,7 @@ namespace HordeServer
 		private readonly Dictionary<TelemetryStoreId, TelemetryStoreConfig> _telemetryStoreLookup = new Dictionary<TelemetryStoreId, TelemetryStoreConfig>();
 
 		/// <inheritdoc/>
-		public void PostLoad(PluginConfigOptions configOptions)
+		public Task PostLoadAsync(PluginConfigOptions configOptions)
 		{
 			_parentAcl = configOptions.ParentAcl;
 
@@ -36,6 +36,8 @@ namespace HordeServer
 				_telemetryStoreLookup.Add(telemetryStore.Id, telemetryStore);
 				telemetryStore.PostLoad(configOptions.ParentAcl);
 			}
+
+			return Task.CompletedTask;
 		}
 
 		/// <inheritdoc cref="AclConfig.Authorize(AclAction, ClaimsPrincipal)"/>

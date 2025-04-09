@@ -17,9 +17,9 @@ namespace HordeServer.Tests.Acls
 	public class AclTests : BuildTestSetup
 	{
 		[TestMethod]
-		public void TestCustomProfile()
+		public async Task TestCustomProfileAsync()
 		{
-			UpdateConfig(globalConfig =>
+			await UpdateConfigAsync(globalConfig =>
 			{
 				globalConfig.Acl.Profiles = new List<AclProfileConfig>
 				{
@@ -78,9 +78,9 @@ namespace HordeServer.Tests.Acls
 		}
 
 		[TestMethod]
-		public void TestDefaultProfile()
+		public async Task TestDefaultProfileAsync()
 		{
-			UpdateConfig(globalConfig =>
+			await UpdateConfigAsync(globalConfig =>
 			{
 				ProjectConfig projectConfig = new ProjectConfig();
 				projectConfig.Id = new ProjectId("ue5");

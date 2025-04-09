@@ -117,7 +117,7 @@ namespace HordeServer.Tests.Fleet
 		/// <param name="isDowntimeActive"></param>
 		private async Task<(JobQueueStrategy, PoolSizeResult, IPool, List<IAgent> agents)> SetUpJobsAsync(int numBatchesRunning, int numBatchesReady, int numAgents = 8, bool isDowntimeActive = false)
 		{
-			SetConfig(new GlobalConfig());
+			await SetConfigAsync(new GlobalConfig());
 
 			IPool pool = await CreatePoolAsync(new PoolConfig { Name = "bogusPool" + ++s_uniqueId, EnableAutoscaling = true, MinAgents = 0, NumReserveAgents = 0 });
 			List<IAgent> agents = new();
@@ -137,7 +137,7 @@ namespace HordeServer.Tests.Fleet
 			projectConfig.Id = new ProjectId("ue5");
 			projectConfig.Streams.Add(streamConfig);
 
-			UpdateConfig(config => config.Plugins.GetBuildConfig().Projects = new List<ProjectConfig> { projectConfig });
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().Projects = new List<ProjectConfig> { projectConfig });
 
 			string nodeForAgentType1 = "bogusNodeOnAgentType" + ++s_uniqueId;
 			IGraph graph = await GraphCollection.AppendAsync(null, new()

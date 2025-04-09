@@ -15,7 +15,8 @@ namespace HordeServer.Tests.Artifacts
 	[TestClass]
 	public class ArtifactTests : BuildTestSetup
 	{
-		public ArtifactTests()
+		[TestInitialize]
+		public async Task UpdateConfigAsync()
 		{
 			void SetupFixture(GlobalConfig globalConfig)
 			{
@@ -27,7 +28,7 @@ namespace HordeServer.Tests.Artifacts
 				buildConfig.Projects.Add(projectConfig);
 			}
 
-			UpdateConfig(SetupFixture);
+			await UpdateConfigAsync(SetupFixture);
 		}
 
 		[TestMethod]
@@ -63,7 +64,7 @@ namespace HordeServer.Tests.Artifacts
 			ArtifactCollection expirationService = ServiceProvider.GetRequiredService<ArtifactCollection>();
 
 			ArtifactType type = new ArtifactType("my-artifact");
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepDays = 1 }));
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepDays = 1 }));
 
 			await expirationService.StartAsync(CancellationToken.None);
 
@@ -92,7 +93,7 @@ namespace HordeServer.Tests.Artifacts
 			DateTime startTime = Clock.UtcNow;
 
 			ArtifactType type = new ArtifactType("my-artifact");
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepDays = 1 }));
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepDays = 1 }));
 
 			ArtifactCollection expirationService = ServiceProvider.GetRequiredService<ArtifactCollection>();
 
@@ -109,7 +110,7 @@ namespace HordeServer.Tests.Artifacts
 				Assert.AreEqual(artifact.Id, artifacts[0].Id);
 			}
 
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 4 } });
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 4 } });
 			await Clock.AdvanceAsync(TimeSpan.FromDays(2.0));
 
 			{
@@ -117,7 +118,7 @@ namespace HordeServer.Tests.Artifacts
 				Assert.AreEqual(1, artifacts.Count);
 			}
 
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 1 } });
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 1 } });
 			await Clock.AdvanceAsync(TimeSpan.FromDays(1.0));
 
 			{
@@ -132,7 +133,7 @@ namespace HordeServer.Tests.Artifacts
 			DateTime startTime = Clock.UtcNow;
 
 			ArtifactType type = new ArtifactType("my-artifact");
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
 
 			ArtifactCollection expirationService = ServiceProvider.GetRequiredService<ArtifactCollection>();
 			await expirationService.StartAsync(CancellationToken.None);
@@ -171,7 +172,7 @@ namespace HordeServer.Tests.Artifacts
 				}
 			}
 
-			UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 1 } });
+			await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes = new List<ArtifactTypeConfig> { new ArtifactTypeConfig { Type = type, KeepDays = 1 } });
 			await Clock.AdvanceAsync(TimeSpan.FromDays(2.0));
 
 			{
@@ -197,14 +198,14 @@ namespace HordeServer.Tests.Artifacts
 
 			// Orphan the artifact type
 			{
-				UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
+				await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
 				IArtifactBuilder artifact = await artifactCollection.CreateAsync(new ArtifactName($"default"), type, null, fooStreamId, CommitIdWithOrder.FromPerforceChange(1), new string[] { "test1", "test2" }, Array.Empty<string>());
 
 				await Clock.AdvanceAsync(TimeSpan.FromDays(30.0));
 				IArtifact? artifact2 = await artifactCollection.GetAsync(artifact.Id);
 				Assert.IsNotNull(artifact2);
 
-				UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Clear());
+				await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Clear());
 				IArtifact? artifact3 = await artifactCollection.GetAsync(artifact.Id);
 				Assert.IsNotNull(artifact3);
 
@@ -215,14 +216,14 @@ namespace HordeServer.Tests.Artifacts
 
 			// Orphan the stream
 			{
-				UpdateConfig(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
+				await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().ArtifactTypes.Add(new ArtifactTypeConfig { Type = type, KeepCount = 4 }));
 				IArtifactBuilder artifact = await artifactCollection.CreateAsync(new ArtifactName($"default"), type, null, fooStreamId, CommitIdWithOrder.FromPerforceChange(1), new string[] { "test1", "test2" }, Array.Empty<string>());
 
 				await Clock.AdvanceAsync(TimeSpan.FromDays(30.0));
 				IArtifact? artifact2 = await artifactCollection.GetAsync(artifact.Id);
 				Assert.IsNotNull(artifact2);
 
-				UpdateConfig(config => config.Plugins.GetBuildConfig().Projects.Clear());
+				await UpdateConfigAsync(config => config.Plugins.GetBuildConfig().Projects.Clear());
 				IArtifact? artifact3 = await artifactCollection.GetAsync(artifact.Id);
 				Assert.IsNotNull(artifact3);
 

@@ -13,11 +13,11 @@ namespace HordeServer.Plugins
 		/// Called to fixup a plugin's configuration after deserialization
 		/// </summary>
 		/// <param name="configOptions">Options for configuring the plugin</param>
-		void PostLoad(PluginConfigOptions configOptions);
+		Task PostLoadAsync(PluginConfigOptions configOptions);
 	}
 
 	/// <summary>
-	/// Options passed to <see cref="IPluginConfig.PostLoad(PluginConfigOptions)"/>
+	/// Options passed to <see cref="IPluginConfig.PostLoadAsync(PluginConfigOptions)"/>
 	/// </summary>
 	public record class PluginConfigOptions(ConfigVersion Version, IEnumerable<IPluginConfig> Plugins, AclConfig ParentAcl);
 
@@ -27,7 +27,9 @@ namespace HordeServer.Plugins
 	public sealed class EmptyPluginConfig : IPluginConfig
 	{
 		/// <inheritdoc/>
-		public void PostLoad(PluginConfigOptions configOptions)
-		{ }
+		public Task PostLoadAsync(PluginConfigOptions configOptions)
+		{
+			return Task.CompletedTask;
+		}
 	}
 }

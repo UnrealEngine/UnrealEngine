@@ -72,17 +72,17 @@ namespace HordeServer.Tests
 				.CreateLogger();
 		}
 
-		protected void SetConfig(GlobalConfig globalConfig)
+		protected async Task SetConfigAsync(GlobalConfig globalConfig)
 		{
-			globalConfig.PostLoad(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers);
+			await globalConfig.PostLoadAsync(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers);
 			ConfigService.OverrideConfig(globalConfig);
 		}
 
-		protected void UpdateConfig(Action<GlobalConfig> action)
+		protected async Task UpdateConfigAsync(Action<GlobalConfig> action)
 		{
 			GlobalConfig globalConfig = GlobalConfig.CurrentValue;
 			action(globalConfig);
-			globalConfig.PostLoad(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers);
+			await globalConfig.PostLoadAsync(ServerSettings, _pluginCollection.LoadedPlugins, DefaultAclModifiers);
 			ConfigService.OverrideConfig(globalConfig);
 		}
 

@@ -47,7 +47,12 @@ namespace HordeServer.Tests.Ddc.FunctionalTests.References
 		public ReferencesTests()
 		{
 			_httpClient = Client;
+			_serviceScope = ServiceProvider.CreateAsyncScope();
+		}
 
+		[TestInitialize]
+		public async Task AddConfigsAsync()
+		{
 			ServerSettings serverSettings = ServiceProvider.GetRequiredService<IOptions<ServerSettings>>().Value;
 
 			StorageConfig storageConfig = new StorageConfig();
@@ -56,12 +61,10 @@ namespace HordeServer.Tests.Ddc.FunctionalTests.References
 
 			GlobalConfig globalConfig = ServiceProvider.GetRequiredService<IOptions<GlobalConfig>>().Value;
 			globalConfig.Plugins.AddStorageConfig(storageConfig);
-			globalConfig.PostLoad(serverSettings, Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
+			await globalConfig.PostLoadAsync(serverSettings, Array.Empty<ILoadedPlugin>(), Array.Empty<IDefaultAclModifier>());
 
 			ConfigService configService = ServiceProvider.GetRequiredService<ConfigService>();
 			configService.OverrideConfig(globalConfig);
-
-			_serviceScope = ServiceProvider.CreateAsyncScope();
 		}
 
 		public override async ValueTask DisposeAsync()
