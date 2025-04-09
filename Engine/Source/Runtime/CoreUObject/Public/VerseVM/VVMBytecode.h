@@ -130,22 +130,11 @@ struct FRegisterIndex
 	// Unsigned, but must be less than INT32_MAX
 	uint32 Index{UNINITIALIZED};
 
-	explicit operator bool() const
-	{
-		return Index < UNINITIALIZED;
-	}
-	friend bool operator==(FRegisterIndex Left, FRegisterIndex Right)
-	{
-		return Left.Index == Right.Index;
-	}
-	friend bool operator!=(FRegisterIndex Left, FRegisterIndex Right)
-	{
-		return Left.Index != Right.Index;
-	}
-	bool operator<(const FRegisterIndex& Other) const
-	{
-		return Index < Other.Index;
-	}
+	explicit operator bool() const { return Index < UNINITIALIZED; }
+	friend bool operator==(FRegisterIndex Left, FRegisterIndex Right) { return Left.Index == Right.Index; }
+	friend bool operator!=(FRegisterIndex Left, FRegisterIndex Right) { return Left.Index != Right.Index; }
+	bool operator<(const FRegisterIndex& Other) const { return Index < Other.Index; }
+	bool operator>=(const FRegisterIndex& Other) const { return Index >= Other.Index; }
 	FRegisterIndex& operator++()
 	{
 		++Index;

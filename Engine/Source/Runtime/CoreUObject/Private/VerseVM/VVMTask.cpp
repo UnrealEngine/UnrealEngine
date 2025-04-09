@@ -287,8 +287,12 @@ struct
 
 void VTask::InitializeGlobals(FAllocationContext Context)
 {
-	VUniqueString& EmptyString = VUniqueString::New(Context, "");
-	FOpEmitter Emitter(Context, EmptyString, EmptyString, 0, 0);
+	VUniqueString& FunctionName = VUniqueString::New(Context, "__SpawnReturnImpl__");
+	FOpEmitter Emitter(Context, FunctionName, FunctionName, 0, 0);
+	// We capture ResultRegister here, so we can't let register allocation change it.
+	// There is really only one way to allocate this function, but this is here just
+	// to safeguard in case we ever add more registers.
+	Emitter.DisableRegisterAllocation();
 	EndTaskHelper.ResultRegister = Emitter.AllocateRegister(EmptyLocation());
 	FOpEmitter::FLabel EndTasklabel = Emitter.AllocateLabel();
 	Emitter.EnterUnwindRegion(EndTasklabel);

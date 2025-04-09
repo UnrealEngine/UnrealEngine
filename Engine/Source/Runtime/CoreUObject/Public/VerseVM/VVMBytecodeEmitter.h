@@ -202,6 +202,8 @@ struct FOpEmitter
 
 	FFailureContextId GetNextFailureContextId() { return FFailureContextId(NextFailureContextId++); }
 
+	void DisableRegisterAllocation() { bEnableRegisterAllocation = false; }
+
 private:
 	TWriteBarrier<VUniqueString> FilePath;
 	TWriteBarrier<VUniqueString> ProcedureName;
@@ -214,6 +216,7 @@ private:
 	TArray<FLabel> Labels;
 	TArray<FUnwindEdge> UnwindEdges;
 	uint32 NextFailureContextId{0};
+	bool bEnableRegisterAllocation{true};
 
 	// An open region of the program with an associated unwind label. Nested regions wrap this label with their own.
 	// As code generation proceeds, this stack is flattened into a series of non-overlapping "unwind edges."

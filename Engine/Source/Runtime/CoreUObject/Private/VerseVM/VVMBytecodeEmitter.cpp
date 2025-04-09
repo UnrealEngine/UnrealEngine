@@ -107,7 +107,7 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		FixupLabel(UnwindEdge->OnUnwind, LabelOffsetOffset);
 	}
 
-	if (CVarDoBytecodeRegisterAllocation.GetValueOnAnyThread())
+	if (bEnableRegisterAllocation && CVarDoBytecodeRegisterAllocation.GetValueOnAnyThread())
 	{
 		BytecodeAnalysis::AllocateRegisters(Procedure);
 	}

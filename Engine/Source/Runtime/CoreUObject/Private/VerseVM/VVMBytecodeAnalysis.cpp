@@ -519,7 +519,10 @@ struct FRegisterAllocator
 				if (TaskCount)
 				{
 					Op.ForEachReg(Procedure, [&](EOperandRole, FRegisterIndex Register) {
-						RegistersUsedInTasks.Add(Register);
+						if (Register >= PinnedEnd)
+						{
+							RegistersUsedInTasks.Add(Register);
+						}
 					});
 				}
 				if (Op.Opcode == EOpcode::EndTask)
@@ -530,15 +533,15 @@ struct FRegisterAllocator
 			});
 			V_DIE_UNLESS(TaskCount == 0);
 
-			// TODO SOL-7948: We should be able to assign these to lower register indices, not just pin them at their original index.
-			// However, doing that is leading to a crash that needs to be investigated.
+			FRegisterIndex NextToAssign = PinnedEnd;
 			for (FRegisterIndex UsedInTask : RegistersUsedInTasks)
 			{
 				for (FRegisterIndex I = FRegisterIndex{0}; I < FRegisterIndex{Procedure.NumRegisters}; ++I)
 				{
 					InterferenceGraph.AddEdge(UsedInTask, I);
 				}
-				RegisterAssignments[UsedInTask.Index] = UsedInTask;
+				RegisterAssignments[UsedInTask.Index] = NextToAssign;
+				++NextToAssign;
 			}
 		}
 
