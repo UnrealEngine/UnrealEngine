@@ -140,17 +140,20 @@ namespace UE::MetaHuman
 				Quality->set_refinement_level(metahuman_service_api::REFINEMENT_LEVEL_NONE);
 				break;
 			}
-			metahuman_service_api::ExportLayers export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_UNKNOWN;
 			switch (SolveParameters.ExportLayers)
 			{
 			case EExportLayers::Rbf:
-				export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_RBF;
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_RBF);
 				break;
 			case EExportLayers::None:
-				export_layers = metahuman_service_api::ExportLayers::EXPORT_LAYER_NONE;
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_NONE);
 				break;
-			default:;
-			}			
+			case EExportLayers::Default:
+			default:
+				Quality->set_export_layers(metahuman_service_api::ExportLayers::EXPORT_LAYER_UNKNOWN);
+				break;
+			}
+
 			ProtoRequest.set_allocated_quality(Quality);
 			
 			const size_t SizeOfProtoRequest = ProtoRequest.ByteSizeLong();
