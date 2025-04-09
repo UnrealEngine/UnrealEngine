@@ -318,7 +318,7 @@ TOptional<FSequencerSnapField::FSnapResult> FSequencerSnapField::Snap(const TArr
 		}
 
 		const bool bShouldTrySnappingToInterval = !bSnapToLikeTypes || IntervalSnapThreshold > Threshold;
-		if (bSnapToInterval && bShouldTrySnappingToInterval)
+		if (bSnapToInterval || bShouldTrySnappingToInterval)
 		{
 			FFrameTime ThisTime = ThisSnap.IsSet() ? ThisSnap->SnappedTime : Time;
 			FFrameTime IntervalTime = FFrameRate::TransformTime(ThisTime, TickResolution, DisplayRate);
