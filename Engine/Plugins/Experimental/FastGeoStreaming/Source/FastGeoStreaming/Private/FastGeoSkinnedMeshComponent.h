@@ -68,8 +68,8 @@ protected:
 
 	FBoxSphereBounds CalcMeshBound(const FVector3f& InRootOffset, bool bInUsePhysicsAsset, const FTransform& InLocalToWorld) const;
 	USkinnedAsset* GetSkinnedAsset() const { return GetSkinnedMeshSceneProxyDesc().GetSkinnedAsset(); }
-	FSkeletalMeshObject* GetMeshObject() { return GetSkinnedMeshSceneProxyDesc().MeshObject; }
-	const FSkeletalMeshObject* GetMeshObject() const { return GetSkinnedMeshSceneProxyDesc().MeshObject; }
+	FSkeletalMeshObject* GetMeshObject() { return MeshObject; }
+	const FSkeletalMeshObject* GetMeshObject() const { return MeshObject; }
 	void DestroyMeshObject();
 
 	//~ Begin Unsupported
