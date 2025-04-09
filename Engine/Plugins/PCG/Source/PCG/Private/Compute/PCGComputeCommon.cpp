@@ -141,6 +141,17 @@ namespace PCGComputeHelpers
 	{
 		return FString::Format(TEXT("{0}_DataResolver"), { *InPinLabel.ToString() });
 	}
+
+#if WITH_EDITOR
+	void ConvertObjectPathToShaderFilePath(FString& InOutPath)
+	{
+		// Shader compiler recognizes "/Engine/Generated/..." path as special. 
+		// It doesn't validate file suffix etc.
+		InOutPath = FString::Printf(TEXT("/Engine/Generated/UObject%s.ush"), *InOutPath);
+		// Shader compilation result parsing will break if it finds ':' where it doesn't expect.
+		InOutPath.ReplaceCharInline(TEXT(':'), TEXT('@'));
+	}
+#endif
 }
 
 namespace PCGComputeDummies

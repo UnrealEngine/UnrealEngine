@@ -1424,6 +1424,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			// TODO: Instead of passing a half-baked compute graph into this virtual call, we should pass in a compilation context per compute graph.
 			FString Source = KernelWithBindings.Kernel->GetCookedSource(InOutComputeGraph);
 			KernelSource->SetSource(MoveTemp(Source));
+			KernelWithBindings.Kernel->CreateAdditionalSources(InOutContext, KernelWithBindings.Kernel, KernelSource->AdditionalSources);
 
 			if (Settings->bDumpCookedHLSL)
 			{

@@ -8,8 +8,12 @@
 #include "PCGNode.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeGraph.h"
+#include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
+
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeKernel)
 
@@ -58,6 +62,30 @@ bool UPCGComputeKernel::AreKernelSettingsValid(FPCGContext* InContext) const
 
 	return !bHasStaticValidationErrors;
 }
+
+#if WITH_EDITOR
+void UPCGComputeKernel::CreateAdditionalSources(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
+{
+	auto AddComputeSourceForFile = [&InOutContext, InObjectOuter, &OutAdditionalSources](const FString& InSourceFile)
+	{
+		FString Source;
+
+		if (ensure(LoadShaderSourceFile(*InSourceFile, EShaderPlatform::SP_PCD3D_SM5, &Source, nullptr)))
+		{
+			UPCGComputeSource* AdditionalSource = InOutContext.NewObject_AnyThread<UPCGComputeSource>(InObjectOuter);
+			AdditionalSource->SetSource(MoveTemp(Source));
+			OutAdditionalSources.Add(AdditionalSource);
+		}
+	};
+
+	AddComputeSourceForFile(TEXT("/Engine/Private/ComputeShaderUtils.ush"));
+	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGShaderUtils.ush"));
+	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGShaderUtilsInternal.ush"));
+
+	// Note: PCGDataCollectionDataInterface.ush depends on PCGQuaternion.ush, therefore all kernels also depend on PCGQuaternion.ush
+	AddComputeSourceForFile(TEXT("/Plugin/PCG/Private/PCGQuaternion.ush"));
+}
+#endif
 
 void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, FPCGDataCollectionDesc& OutPinDesc) const
 {

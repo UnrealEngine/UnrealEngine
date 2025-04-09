@@ -2,15 +2,6 @@
 
 // Kernel for GPU implementation of Metadata Partition node.
 
-#include "/Engine/Private/ComputeShaderUtils.ush"
-#include "/Engine/Private/Quaternion.ush"
-#include "/Plugin/PCG/Private/PCGShaderUtils.ush"
-#include "/Plugin/PCG/Private/PCGShaderUtilsInternal.ush"
-
-// TODO: should be code-gen'd from PCGComputeCommon.h
-#define MAX_NUM_ATTRS 128
-#define NUM_RESERVED_ATTRS 32
-
 [numthreads(64, 1, 1)]
 void PCGMetadataPartitionCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {

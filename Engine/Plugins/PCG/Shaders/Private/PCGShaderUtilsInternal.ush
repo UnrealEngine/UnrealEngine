@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 // Must match C++ constants in PCGComputeCommon.h
 #ifndef NUM_RESERVED_ATTRS
 #define NUM_RESERVED_ATTRS 32

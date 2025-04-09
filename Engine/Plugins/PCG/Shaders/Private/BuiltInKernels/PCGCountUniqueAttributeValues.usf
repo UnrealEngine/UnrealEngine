@@ -5,15 +5,6 @@
 // Input: Input elements with attribute.
 // Output: Attribute set with a ValueCount attribute which has the count of each value. Number of elements is set to the number of unique values (known CPU-side).
 
-#include "/Engine/Private/ComputeShaderUtils.ush"
-#include "/Engine/Private/Quaternion.ush"
-#include "/Plugin/PCG/Private/PCGShaderUtils.ush"
-#include "/Plugin/PCG/Private/PCGShaderUtilsInternal.ush"
-
-// TODO: should be code-gen'd from PCGComputeCommon.h
-#define MAX_NUM_ATTRS 128
-#define NUM_RESERVED_ATTRS 32
-
 [numthreads(64, 1, 1)]
 void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {

@@ -129,6 +129,10 @@ namespace PCGComputeHelpers
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
+
+#if WITH_EDITOR
+	void ConvertObjectPathToShaderFilePath(FString& InOutPath);
+#endif
 }
 
 namespace PCGComputeDummies

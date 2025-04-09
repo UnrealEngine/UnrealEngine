@@ -16,8 +16,6 @@
 //   For each present attribute:
 //     <Packed element data> (element count * stride)
 
-#include "/Engine/Private/Quaternion.ush"
-
 // TODO: These defines could be code-gen'd to stay in sync with our PCGComputeConstants, see UComputeDataInterface::GetDefines()
 #define POINT_POSITION_ID 0
 #define POINT_ROTATION_ID 1
@@ -38,10 +36,6 @@
 #define DATA_HEADER_SIZE_BYTES 1036
 #define ATTRIBUTE_HEADER_SIZE_BYTES 8
 #define KERNEL_EXECUTED_FLAG (1u << 31)
-
-// TODO: should be code-gen'd from PCGComputeCommon.h
-#define MAX_NUM_ATTRS 128
-#define NUM_RESERVED_ATTRS 32
 
 RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 

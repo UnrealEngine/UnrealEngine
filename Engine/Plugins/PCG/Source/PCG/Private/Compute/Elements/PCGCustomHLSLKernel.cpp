@@ -7,10 +7,11 @@
 #include "PCGModule.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 
-#include "Internationalization/Regex.h"
 #include "Containers/StaticArray.h"
+#include "Internationalization/Regex.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCustomHLSLKernel)
 
@@ -20,15 +21,6 @@ namespace PCGCustomHLSLKernel
 {
 	constexpr TCHAR AttributeFunctionGet[] = { TEXT("Get") };
 	constexpr TCHAR AttributeFunctionSet[] = { TEXT("Set") };
-
-	void ConvertObjectPathToShaderFilePath(FString& InOutPath)
-	{
-		// Shader compiler recognizes "/Engine/Generated/..." path as special. 
-		// It doesn't validate file suffix etc.
-		InOutPath = FString::Printf(TEXT("/Engine/Generated/UObject%s.ush"), *InOutPath);
-		// Shader compilation result parsing will break if it finds ':' where it doesn't expect.
-		InOutPath.ReplaceCharInline(TEXT(':'), TEXT('@'));
-	}
 
 	FString GetKernelAttributeKeyAsString(const FPCGKernelAttributeKey& Key)
 	{
@@ -324,29 +316,18 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 {
 	check(InComputeGraph);
 
+	// @todo_pcg: Allow overriding kernel source from an external kernel source
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(Settings);
 	FString Source = CustomHLSLSettings->ShaderSource;
 	FString Functions = TEXT("\n\n// User kernel functions\n") + CustomHLSLSettings->ShaderFunctions;
 
+	// @todo_pcg: Include additional source files in custom HLSL parsing pass, so that they support attribute names, data labels, etc.
 	ProcessShaderSource(InComputeGraph, Source, Functions);
 
 	FString ShaderPathName = CustomHLSLSettings->GetPathName();
-	PCGCustomHLSLKernel::ConvertObjectPathToShaderFilePath(ShaderPathName);
+	PCGComputeHelpers::ConvertObjectPathToShaderFilePath(ShaderPathName);
 
 	//const bool bHasKernelKeyword = Source.Contains(TEXT("KERNEL"), ESearchCase::CaseSensitive);
-
-	FString Includes;
-	{
-		// Add with caution: Pulling in external includes has the danger that 1) we may pull in more than we expect
-		// if they include additional things in the future, and 2) if their functions change it could break user's
-		// kernel source. The latter may be mitigated by branching our own PCG version of these if needed in the future.
-
-		// TODO bring these in via additional sources so that their contents get hashed. Also these could generate declarations.
-		Includes += TEXT("#include \"/Engine/Private/ComputeShaderUtils.ush\"\n");
-		Includes += TEXT("#include \"/Engine/Private/Quaternion.ush\"\n");
-		Includes += TEXT("#include \"/Plugin/PCG/Private/PCGShaderUtils.ush\"\n");
-		Includes += TEXT("#include \"/Plugin/PCG/Private/PCGShaderUtilsInternal.ush\"\n");
-	}
 
 	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 	const FString KernelFunc = FString::Printf(
@@ -444,7 +425,6 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 	else*/
 	{
 		Result = FString::Printf(TEXT(
-			"%s\n\n" // Includes
 			"%s\n\n" // Functions
 			"%s\n" // KernelFunc
 			"{\n"
@@ -455,7 +435,7 @@ FString UPCGCustomHLSLKernel::GetCookedSource(const UPCGComputeGraph* InComputeG
 			"#line 0 \"%s\"\n" // ShaderPathName
 			"%s\n" // Source
 			"}\n"),
-			*Includes, *Functions, *KernelFunc, *SetAsExecuted, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
+			*Functions, *KernelFunc, *SetAsExecuted, *UnWrappedDispatchThreadId, *KernelSpecificPreamble, *ShaderPathName, *Source);
 	}
 
 	return Result;
