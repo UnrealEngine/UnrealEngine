@@ -52,4 +52,8 @@ public:
 	TSharedPtr<FUICommandInfo> BoundsIncrementDecrease;
 	TSharedPtr<FUICommandInfo> SelectNextLoop;
 	TSharedPtr<FUICommandInfo> SelectPreviousLoop;
+
+	TSharedPtr<FUICommandInfo> CreateMarker;
+	TSharedPtr<FUICommandInfo> CreateLoopRegion;
+	TSharedPtr<FUICommandInfo> DeleteMarker;
 };

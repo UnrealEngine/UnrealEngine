@@ -96,7 +96,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 		float colorMultiplier = 0.5;
 
 		// Highlight selection
-		if (SelectedCue != INDEX_NONE && SelectedCue == LoopRegion.CuePointID)
+		if (MarkersArray->SelectedCue != INDEX_NONE && MarkersArray->SelectedCue == LoopRegion.CuePointID)
 		{
 			colorMultiplier = 0.9;
 		}
@@ -195,7 +195,7 @@ int32 FWaveformTransformationMarkerRenderer::DrawMarkerHandles(const FGeometry& 
 			HandleGeometry,
 			&RoundedBoxBrush,
 			ESlateDrawEffect::None,
-			MarkerColor
+			MarkersArray->SelectedCue == Marker.CuePointID ? SelectedMarkerColor : MarkerColor
 		);
 
 		FVector2D TextOffset(MarkerPosition + MarkerWidth, 0);
@@ -302,18 +302,18 @@ void FWaveformTransformationMarkerRenderer::CycleMarkerLoopRegion(ELoopModificat
 	const int32 MarkerArrayLength = MarkersArray->WaveCues.Num();
 
 	// If there is no active selection, pick first or last elmeent
-	if (SelectedCue == INDEX_NONE && MarkerArrayLength > 0)
+	if (MarkersArray->SelectedCue == INDEX_NONE && MarkerArrayLength > 0)
 	{
 		switch (Modification)
 		{
 		case ELoopModificationControls::SelectNextLoop:
 		{
-			SelectedCue = MarkersArray->WaveCues[0].CuePointID;
+			MarkersArray->SelectedCue = MarkersArray->WaveCues[0].CuePointID;
 		}
 			break;
 		case ELoopModificationControls::SelectPreviousLoop:
 		{
-			SelectedCue = MarkersArray->WaveCues[MarkerArrayLength - 1].CuePointID;
+			MarkersArray->SelectedCue = MarkersArray->WaveCues[MarkerArrayLength - 1].CuePointID;
 		}
 			break;
 		default:
@@ -324,17 +324,17 @@ void FWaveformTransformationMarkerRenderer::CycleMarkerLoopRegion(ELoopModificat
 	// Since cues can be removed and added the ids do not match list indexes, so search for matches
 	for (int i = 0; i < MarkerArrayLength; i++)
 	{
-		if (MarkersArray->WaveCues[i].CuePointID == SelectedCue)
+		if (MarkersArray->WaveCues[i].CuePointID == MarkersArray->SelectedCue)
 		{
 			// Check if we move backwards of forwards
 			if (Modification == ELoopModificationControls::SelectNextLoop && i < MarkerArrayLength - 1)
 			{
-				SelectedCue = MarkersArray->WaveCues[i + 1].CuePointID;
+				MarkersArray->SelectedCue = MarkersArray->WaveCues[i + 1].CuePointID;
 				break;
 			}
 			else if (Modification == ELoopModificationControls::SelectPreviousLoop && i > 0)
 			{
-				SelectedCue = MarkersArray->WaveCues[i - 1].CuePointID;
+				MarkersArray->SelectedCue = MarkersArray->WaveCues[i - 1].CuePointID;
 				break;
 			}
 		}
@@ -346,14 +346,14 @@ FSoundWaveCuePoint* FWaveformTransformationMarkerRenderer::GetSelectedMarker() c
 {
 	check(MarkersArray);
 
-	if (SelectedCue == INDEX_NONE)
+	if (MarkersArray->SelectedCue == INDEX_NONE)
 	{
 		return nullptr;
 	}
 
 	for (int i = 0; i < MarkersArray->WaveCues.Num(); i++)
 	{
-		if (MarkersArray->WaveCues[i].CuePointID == SelectedCue)
+		if (MarkersArray->WaveCues[i].CuePointID == MarkersArray->SelectedCue)
 		{
 			return &MarkersArray->WaveCues[i];
 		}
@@ -376,7 +376,7 @@ void FWaveformTransformationMarkerRenderer::SelectLoopRegionByKeyboard(const FKe
 
 		if (PressedKey == IndexKeyCodes[i])
 		{
-			SelectedCue = i;
+			MarkersArray->SelectedCue = i;
 		}
 	}
 }
@@ -676,6 +676,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 		if (IsPositionInInteractionRange(CuePoint.FramePosition, InLocalCursorPosition, WidgetGeometry))
 		{
 			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint);
+			MarkersArray->SelectedCue = CuePoint.CuePointID;
 			
 			return true;
 		}
@@ -705,7 +706,7 @@ bool FWaveformTransformationMarkerRenderer::SetMarkerInInteractionRange(const FV
 			int32 LoopRegionPosition = (InLocalCursorPosition.X / PixelsPerFrame) - StartFrameOffset - CuePoint.FramePosition;
 
 			MarkerInInteractionRange.SetMarkerInInteractionRange(&CuePoint, false, LoopRegionPosition);
-			SelectedCue = CuePoint.CuePointID;
+			MarkersArray->SelectedCue = CuePoint.CuePointID;
 
 			return true;
 		}
@@ -746,7 +747,7 @@ void FWaveformTransformationMarkerRenderer::SetActiveLoopRegion(int32 CuePointID
 
 	MarkersHandle->NotifyPreChange();
 	MarkersArray->Modify();
-	SelectedCue = CuePointID;
+	MarkersArray->SelectedCue = CuePointID;
 	EndTransaction();
 	MarkersHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 }

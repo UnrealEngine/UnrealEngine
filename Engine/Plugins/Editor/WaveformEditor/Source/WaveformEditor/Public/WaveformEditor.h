@@ -10,7 +10,7 @@
 #include "WaveformEditorZoomController.h"
 #include "WaveformTransformationTrimFade.h"
 #include "TransformedWaveformView.h"
-#include <WaveformTransformationMarkers.h>
+#include "WaveformTransformationMarkers.h"
 
 class IToolkitHost;
 class SDockTab;
@@ -106,13 +106,15 @@ private:
 	void NotifyPostTransformationChange(const EPropertyChangeType::Type& PropertyChangeType = EPropertyChangeType::ArrayAdd);
 	TObjectPtr<UWaveformTransformationTrimFade> GetOrAddTrimFadeTransformation();
 
+	TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
 	void ToggleFadeIn();
 	bool CanFadeIn();
 
 	void ToggleFadeOut();
 	bool CanFadeOut();
+	void CreateMarker(bool bIsLoopRegion);
+	void DeleteMarker();
 
-	TObjectPtr<UWaveformTransformationMarkers> GetOrAddMarkerTransformation();
 	void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 

@@ -89,10 +89,10 @@ private:
 
 	FVector2D MousePosition;
 	FSoundWaveCuePoint* MarkerToModify = nullptr;
-	int32 SelectedCue = INDEX_NONE;
 	int32 HighlightedCue = INDEX_NONE;
 
 	FLinearColor MarkerColor = WaveformTransformationWidgetSharedDefaults::DefaultMarkerColor;
+	FLinearColor SelectedMarkerColor = WaveformTransformationWidgetSharedDefaults::DefaultSelectedMarkerColor;
 	TArray<FLinearColor> LoopColors = WaveformTransformationWidgetSharedDefaults::DefaultLoopColors;
 	FLinearColor LabelTextColor = WaveformTransformationWidgetSharedDefaults::DefaultLabelTextColor;
 	float LabelFontSize = WaveformTransformationWidgetSharedDefaults::DefaultLabelFontSize;

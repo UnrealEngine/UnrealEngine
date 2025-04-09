@@ -209,6 +209,42 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 	return TrimFadeTransformation;
 }
 
+TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransformation()
+{
+	check(SoundWave);
+
+	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
+
+	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+	{
+		MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
+		if (MarkersTransformation)
+		{
+			break;
+		}
+	}
+
+	if (MarkersTransformation == nullptr)
+	{
+		EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
+
+		if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			MaskedOuterFlags |= RF_ArchetypeObject;
+		}
+
+		MarkersTransformation = NewObject<UWaveformTransformationMarkers>(SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
+
+		SoundWave->Modify();
+		SoundWave->Transformations.Add(MarkersTransformation);
+
+		NotifyPostTransformationChange();
+	}
+
+	return MarkersTransformation;
+}
+
+
 void FWaveformEditor::ToggleFadeIn()
 {
 	check(SoundWave);
@@ -287,39 +323,58 @@ bool FWaveformEditor::CanFadeOut()
 	return true;
 }
 
-TObjectPtr<UWaveformTransformationMarkers> FWaveformEditor::GetOrAddMarkerTransformation()
+void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 {
-	check(SoundWave);
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
+	check(MarkerTransformation);
 
-	TObjectPtr<UWaveformTransformationMarkers> MarkersTransformation;
+	int32 HighestCueID = INDEX_NONE;
 
-	for (TObjectPtr<UWaveformTransformationBase> Transformation : SoundWave->Transformations)
+	SoundWave->Modify();
+
+	for (FSoundWaveCuePoint CuePoint : MarkerTransformation->Markers->WaveCues)
 	{
-		MarkersTransformation = Cast<UWaveformTransformationMarkers>(Transformation);
-		if (MarkersTransformation)
+		if (CuePoint.CuePointID > HighestCueID)
 		{
+			HighestCueID = CuePoint.CuePointID;
+		}
+	}
+
+	FSoundWaveCuePoint NewCuePoint;
+	NewCuePoint.CuePointID = HighestCueID + 1;
+	NewCuePoint.FramePosition = TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples;
+
+	if (bIsLoopRegion)
+	{
+		NewCuePoint.SetLoopRegion(true);
+		NewCuePoint.FrameLength = SoundWave->TotalSamples * 0.1; // Default loop region to 10% of samples for easier tuning
+	}
+
+	MarkerTransformation->Markers->WaveCues.Add(NewCuePoint);
+	NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
+}
+
+void FWaveformEditor::DeleteMarker()
+{
+	TObjectPtr<UWaveformTransformationMarkers> MarkerTransformation = GetOrAddMarkerTransformation();
+	check(MarkerTransformation);
+
+	int32 CueToDelete = MarkerTransformation->Markers->SelectedCue;
+
+	if (CueToDelete == INDEX_NONE)
+	{
+		return; // No cue to selected
+	}
+
+	for (int i = 0; i < MarkerTransformation->Markers->WaveCues.Num(); i++)
+	{
+		if (CueToDelete == MarkerTransformation->Markers->WaveCues[i].CuePointID)
+		{
+			MarkerTransformation->Markers->WaveCues.RemoveAt(i);
+			MarkerTransformation->Markers->SelectedCue = INDEX_NONE;
 			break;
 		}
 	}
-
-	if (MarkersTransformation == nullptr)
-	{
-		EObjectFlags MaskedOuterFlags = SoundWave ? SoundWave->GetMaskedFlags(RF_PropagateToSubObjects) : RF_NoFlags;
-
-		if (SoundWave->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-		{
-			MaskedOuterFlags |= RF_ArchetypeObject;
-		}
-
-		MarkersTransformation = NewObject<UWaveformTransformationMarkers>(SoundWave, UWaveformTransformationMarkers::StaticClass(), NAME_None, MaskedOuterFlags);
-
-		SoundWave->Modify();
-		SoundWave->Transformations.Add(MarkersTransformation);
-
-		NotifyPostTransformationChange();
-	}
-
-	return MarkersTransformation;
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -708,6 +763,55 @@ bool FWaveformEditor::RegisterToolbar()
 					InSection.AddEntry(ExportOptionsEntry);
 				}
 			}));
+
+		TransformationSection.AddDynamicEntry("CreateMarkerButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (Context && Context->WaveformEditor.IsValid())
+				{
+					FToolMenuEntry CreateMarker = FToolMenuEntry::InitToolBarButton(
+						Commands.CreateMarker,
+						FText(),
+						LOCTEXT("WaveformEditorCreateMarkerButtonTooltip", "Create a marker cue for the soundwave"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Event")
+					);
+					InSection.AddEntry(CreateMarker);
+				}
+			}));
+
+
+		TransformationSection.AddDynamicEntry("CreateLoopRegionButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (Context && Context->WaveformEditor.IsValid())
+				{
+					FToolMenuEntry CreateLoopRegion = FToolMenuEntry::InitToolBarButton(
+						Commands.CreateLoopRegion,
+						FText(),
+						LOCTEXT("WaveformEditorCreateLoopRegionButtonTooltip", "Create a marker loop region for the soundwave"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Graph.Node.Loop")
+					);
+					InSection.AddEntry(CreateLoopRegion);
+				}
+			}));
+
+		TransformationSection.AddDynamicEntry("DeleteMarkerButton", FNewToolMenuSectionDelegate::CreateLambda([this, Commands](FToolMenuSection& InSection)
+			{
+				const UWaveformEditorToolMenuContext* Context = InSection.FindContext<UWaveformEditorToolMenuContext>();
+
+				if (Context && Context->WaveformEditor.IsValid())
+				{
+					FToolMenuEntry DeleteLoopRegion = FToolMenuEntry::InitToolBarButton(
+						Commands.DeleteMarker,
+						FText(),
+						LOCTEXT("WaveformEditorDeleteMarkerButtonTooltip", "Delete a marker cue or loop region for the soundwave"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Symbols.X")
+					);
+					InSection.AddEntry(DeleteLoopRegion);
+				}
+			}));
 	}
 
 	return true;
@@ -950,6 +1054,18 @@ bool FWaveformEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.SelectPreviousLoop,
 		FExecuteAction::CreateLambda([this] { CycleMarkerLoopRegion(ELoopModificationControls::SelectPreviousLoop); }));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateMarker,
+		FExecuteAction::CreateLambda([this] { FWaveformEditor::CreateMarker(false); }));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateLoopRegion,
+		FExecuteAction::CreateLambda([this] { FWaveformEditor::CreateMarker(true); }));
+
+	ToolkitCommands->MapAction(
+		Commands.DeleteMarker,
+		FExecuteAction::CreateSP(this, &FWaveformEditor::DeleteMarker));
 
 	return true;
 }

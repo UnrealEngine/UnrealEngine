@@ -10,7 +10,8 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWaveformTransformationsWidgetsSettingsCh
 
 namespace WaveformTransformationWidgetSharedDefaults
 {
-	const FLinearColor DefaultMarkerColor			= FLinearColor(1.f, 0.9f, 0, 0.75f);
+	const FLinearColor DefaultMarkerColor			= FLinearColor(1.f, 0.9f, 0, 0.5f);
+	const FLinearColor DefaultSelectedMarkerColor = FLinearColor(1.f, 0.9f, 0, 1.f);
 	const TArray<FLinearColor> DefaultLoopColors	= { FLinearColor(0.8f, 0.6f, 1.f, 0.75f), FLinearColor(0.2f, 0.7f, 1.f, 0.75f) };
 	const FLinearColor DefaultLabelTextColor		= FLinearColor(0.9f, 0.9f, 0.9, 1.f);
 	const float DefaultLabelFontSize				= 10.f;

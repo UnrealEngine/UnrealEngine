@@ -38,6 +38,7 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Markers")
 	TArray<FSoundWaveCuePoint> WaveCues;
+	int32 SelectedCue = INDEX_NONE;
 
 	DECLARE_DELEGATE_OneParam(ModifyMarkerLoopRegionDelegate, ELoopModificationControls);
 	ModifyMarkerLoopRegionDelegate ModifyMarkerLoop;
