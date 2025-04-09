@@ -211,7 +211,7 @@ public:
 IMPLEMENT_GLOBAL_SHADER(FDeepShadowCreateViewInfoCS, "/Engine/Private/HairStrands/HairStrandsDeepShadowAllocation.usf", "CreateViewInfo", SF_Compute);
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool IsHairStrandsForVoxelTransmittanceAndShadowEnable();
+bool IsHairStrandsForVoxelTransmittanceAndShadowEnable(EShaderPlatform ShaderPlatform);
 float GetDeepShadowMaxFovAngle();
 float GetDeepShadowRasterizationScale();
 float GetDeepShadowAABBScale();
@@ -248,7 +248,7 @@ void RenderHairStrandsDeepShadows(
 
 		if (MacroGroupDatas.Num() == 0 || 
 			VisibleLights.Num() == 0 ||
-			IsHairStrandsForVoxelTransmittanceAndShadowEnable()) 
+			IsHairStrandsForVoxelTransmittanceAndShadowEnable(View.GetShaderPlatform())) 
 		{
 			return; 
 		}

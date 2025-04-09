@@ -139,14 +139,14 @@ static bool IsHairStrandsAdaptiveVoxelAllocationEnable()
 	return GHairVirtualVoxelAdaptive_Enable > 0;
 }
 
-bool IsHairStrandsVoxelizationEnable()
+bool IsHairStrandsVoxelizationEnable(EShaderPlatform ShaderPlatform)
 {
-	return GHairVoxelizationEnable > 0;
+	return RHISupportsVolumeTextureAtomics(ShaderPlatform) && GHairVoxelizationEnable > 0;
 }
 
-bool IsHairStrandsForVoxelTransmittanceAndShadowEnable()
+bool IsHairStrandsForVoxelTransmittanceAndShadowEnable(EShaderPlatform ShaderPlatform)
 {
-	return IsHairStrandsVoxelizationEnable() && GHairForVoxelTransmittanceAndShadow > 0;
+	return IsHairStrandsVoxelizationEnable(ShaderPlatform) && GHairForVoxelTransmittanceAndShadow > 0;
 }
 
 bool IsHairStrandsGPUDrivenVoxelizationEnabled()
@@ -1299,7 +1299,7 @@ void VoxelizeHairStrands(
 	FHairTransientResources* TransientResources = Scene->HairStrandsSceneData.TransientResources;
 
 	// Simple early out to check if voxelization is needed
-	if (!IsHairStrandsVoxelizationEnable() || MacroGroupDatas.Num() == 0)
+	if (!IsHairStrandsVoxelizationEnable(View.GetShaderPlatform()) || MacroGroupDatas.Num() == 0)
 	{
 		VirtualVoxelResources = AllocateDummyVirtualVoxelResources(GraphBuilder, View, MacroGroupDatas);
 		return;

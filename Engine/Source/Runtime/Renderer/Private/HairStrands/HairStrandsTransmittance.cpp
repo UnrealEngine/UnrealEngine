@@ -767,7 +767,7 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 	if (MacroGroupDatas.Num() == 0)
 		return Out;
 
-	if (!HasDeepShadowData(LightSceneInfo, MacroGroupDatas) && !IsHairStrandsVoxelizationEnable())
+	if (!HasDeepShadowData(LightSceneInfo, MacroGroupDatas) && !IsHairStrandsVoxelizationEnable(View.GetShaderPlatform()))
 		return Out;
 
 	DECLARE_GPU_STAT(HairStrandsTransmittanceMask);
@@ -778,7 +778,7 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 	FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
 
 	bool bHasFoundLight = false;
-	if (!IsHairStrandsForVoxelTransmittanceAndShadowEnable())
+	if (!IsHairStrandsForVoxelTransmittanceAndShadowEnable(View.GetShaderPlatform()))
 	{
 		FHairStrandsDeepShadowTransmittanceLightParams Params;
 		Params.DeepShadow_DensityScale = GetDeepShadowDensityScale();
@@ -929,7 +929,7 @@ static void InternalRenderHairStrandsShadowMask(
 	if (InMacroGroupDatas.Num() == 0)
 		return;
 
-	if (!HasDeepShadowData(LightSceneInfo, InMacroGroupDatas) && !IsHairStrandsVoxelizationEnable())
+	if (!HasDeepShadowData(LightSceneInfo, InMacroGroupDatas) && !IsHairStrandsVoxelizationEnable(View.GetShaderPlatform()))
 		return;
 
 	DECLARE_GPU_STAT(HairStrandsOpaqueMask);
@@ -964,7 +964,7 @@ static void InternalRenderHairStrandsShadowMask(
 	AtlasSlotIndexData.Reserve(InMacroGroupDatas.Num());
 	float LayerDistribution = 0;
 	FIntPoint AtlasResolution = FIntPoint::ZeroValue;
-	if (!IsHairStrandsForVoxelTransmittanceAndShadowEnable())
+	if (!IsHairStrandsForVoxelTransmittanceAndShadowEnable(View.GetShaderPlatform()))
 	{
 		for (const FHairStrandsMacroGroupData& MacroGroupData : InMacroGroupDatas)
 		{

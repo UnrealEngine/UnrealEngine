@@ -13,8 +13,8 @@
 
 
 /// Global enable/disable for hair voxelization
-bool IsHairStrandsVoxelizationEnable();
-bool IsHairStrandsForVoxelTransmittanceAndShadowEnable();
+bool IsHairStrandsVoxelizationEnable(EShaderPlatform ShaderPlatform);
+bool IsHairStrandsForVoxelTransmittanceAndShadowEnable(EShaderPlatform ShaderPlatform);
 
 void VoxelizeHairStrands(
 	FRDGBuilder& GraphBuilder,
