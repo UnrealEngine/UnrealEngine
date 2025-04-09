@@ -15,9 +15,8 @@
 FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
 	: Device(InDevice)
 	, Queue(InQueue)
-	, Pool(InDevice, *this)
+	, Pool(InDevice, InQueue)
 {
-	Pool.Create(Queue.GetFamilyIndex());
 }
 
 FVulkanContextCommon::~FVulkanContextCommon()

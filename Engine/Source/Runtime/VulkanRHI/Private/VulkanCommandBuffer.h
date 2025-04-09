@@ -34,11 +34,6 @@ protected:
 	~FVulkanCommandBuffer();
 
 public:
-	FVulkanCommandBufferPool* GetOwner()
-	{
-		return &CommandBufferPool;
-	}
-
 	bool IsInsideRenderPass() const
 	{
 		return State == EState::IsInsideRenderPass;
@@ -189,7 +184,7 @@ public:
 class FVulkanCommandBufferPool
 {
 public:
-	FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext);
+	FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
 	~FVulkanCommandBufferPool();
 
 	VkCommandPool GetHandle() const
@@ -202,18 +197,18 @@ public:
 		return &CS;
 	}
 
-	void FreeUnusedCmdBuffers(FVulkanQueue* Queue, bool bTrimMemory);
-
-	FVulkanContextCommon& GetContext()
+	FVulkanQueue& GetQueue()
 	{
-		return Context;
+		return Queue;
 	}
+
+	void FreeUnusedCmdBuffers(FVulkanQueue* Queue, bool bTrimMemory);
 
 private:
 	FVulkanDevice& Device;
-	FVulkanContextCommon& Context;
+	FVulkanQueue& Queue;
 
-	VkCommandPool Handle;
+	VkCommandPool Handle = VK_NULL_HANDLE;
 
 	TArray<FVulkanCommandBuffer*> CmdBuffers;
 	TArray<FVulkanCommandBuffer*> FreeCmdBuffers;
@@ -221,8 +216,6 @@ private:
 	FCriticalSection CS;
 
 	FVulkanCommandBuffer* Create();
-
-	void Create(uint32 QueueFamilyIndex);
 
 	friend FVulkanContextCommon;
 };

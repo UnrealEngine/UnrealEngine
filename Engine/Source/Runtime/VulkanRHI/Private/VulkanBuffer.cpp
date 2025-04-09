@@ -360,9 +360,16 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				// We need to do this on the active command buffer instead of using an upload command buffer. The high level code sometimes reuses the same
 				// buffer in sequences of upload / dispatch, upload / dispatch, so we need to order the copy commands correctly with respect to the dispatches.
 				// Unless this is the first time any data is pushed into this buffer, then ordering doesn't matter and UploadContext can be used
-				FVulkanCommandBuffer& CommandBuffer = PendingLock.FirstLock ? 
-					FVulkanUploadContext::Get(CmdList).GetCommandBuffer() :
-					FVulkanCommandListContext::Get(CmdList).GetCommandBuffer();
+				FVulkanContextCommon* CommonContext = nullptr;
+				if (PendingLock.FirstLock)
+				{
+					CommonContext = &FVulkanUploadContext::Get(CmdList);
+				}
+				else
+				{
+					CommonContext = &FVulkanCommandListContext::Get(CmdList);
+				}
+				FVulkanCommandBuffer& CommandBuffer = CommonContext->GetCommandBuffer();
 				check(CommandBuffer.IsOutsideRenderPass());
 				VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
 
@@ -379,7 +386,7 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
 				VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 
-				Buffer->GetParent()->GetStagingManager().ReleaseBuffer(&CommandBuffer.GetOwner()->GetContext(), StagingBuffer);
+				Buffer->GetParent()->GetStagingManager().ReleaseBuffer(CommonContext, StagingBuffer);
 			}
 		});
 	}

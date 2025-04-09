@@ -18,7 +18,7 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 	: Device(InDevice)
 	, CommandBufferPool(InCommandBufferPool)
 #if RHI_NEW_GPU_PROFILER
-	, EventStream(InCommandBufferPool.GetContext().Queue.GetProfilerQueue())
+	, EventStream(InCommandBufferPool.GetQueue().GetProfilerQueue())
 #endif
 {
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
@@ -165,8 +165,7 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool)
 	if (Device.SupportsBindless())
 	{
 		FVulkanBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
-		FVulkanQueue& Queue = GetOwner()->GetContext().Queue;
-		const VkPipelineStageFlags SupportedStages = Queue.GetSupportedStageBits();
+		const VkPipelineStageFlags SupportedStages = CommandBufferPool.GetQueue().GetSupportedStageBits();
 		BindlessDescriptorManager->BindDescriptorBuffers(CommandBufferHandle, SupportedStages);
 	}
 
@@ -278,11 +277,15 @@ void FVulkanCommandBuffer::EndSplitBarrier(VkEvent BarrierEvent, const VkDepende
 }
 
 
-FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext)
+FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
 	: Device(InDevice)
-	, Context(InContext)
-	, Handle(VK_NULL_HANDLE)
+	, Queue(InQueue)
 {
+	VkCommandPoolCreateInfo CmdPoolInfo;
+	ZeroVulkanStruct(CmdPoolInfo, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
+	CmdPoolInfo.queueFamilyIndex = InQueue.GetFamilyIndex();
+	CmdPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT; // :todo: Investigate use of VK_COMMAND_POOL_CREATE_TRANSIENT_BIT?
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateCommandPool(Device.GetInstanceHandle(), &CmdPoolInfo, VULKAN_CPU_ALLOCATOR, &Handle));
 }
 
 FVulkanCommandBufferPool::~FVulkanCommandBufferPool()
@@ -302,17 +305,6 @@ FVulkanCommandBufferPool::~FVulkanCommandBufferPool()
 	VulkanRHI::vkDestroyCommandPool(Device.GetInstanceHandle(), Handle, VULKAN_CPU_ALLOCATOR);
 	Handle = VK_NULL_HANDLE;
 }
-
-void FVulkanCommandBufferPool::Create(uint32 QueueFamilyIndex)
-{
-	VkCommandPoolCreateInfo CmdPoolInfo;
-	ZeroVulkanStruct(CmdPoolInfo, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);
-	CmdPoolInfo.queueFamilyIndex =  QueueFamilyIndex;
-	//#todo-rco: Should we use VK_COMMAND_POOL_CREATE_TRANSIENT_BIT?
-	CmdPoolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	VERIFYVULKANRESULT(VulkanRHI::vkCreateCommandPool(Device.GetInstanceHandle(), &CmdPoolInfo, VULKAN_CPU_ALLOCATOR, &Handle));
-}
-
 
 void FVulkanCommandBufferPool::FreeUnusedCmdBuffers(FVulkanQueue* InQueue, bool bTrimMemory)
 {
