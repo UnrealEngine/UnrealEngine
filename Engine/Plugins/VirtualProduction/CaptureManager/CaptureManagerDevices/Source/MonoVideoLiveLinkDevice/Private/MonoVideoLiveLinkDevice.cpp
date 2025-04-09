@@ -67,7 +67,10 @@ void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InP
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
-	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, StoragePath) == InPropertyChangedEvent.GetMemberPropertyName())
+	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
+
+	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, StoragePath) == PropertyName
+		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, FileNameFormat) == PropertyName)
 	{
 		FString Path = GetSettings()->StoragePath.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))

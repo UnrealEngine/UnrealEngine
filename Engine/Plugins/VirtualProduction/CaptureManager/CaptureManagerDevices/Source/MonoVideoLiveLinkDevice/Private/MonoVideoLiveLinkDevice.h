@@ -40,7 +40,7 @@ public:
 	 * Leave empty to parse every video file in the specified directory
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
-	FString FileNameFormat = TEXT("{SlateName}_{TakeNumber}_{Any}");
+	FString FileNameFormat = TEXT("{Any}");
 };
 
 
