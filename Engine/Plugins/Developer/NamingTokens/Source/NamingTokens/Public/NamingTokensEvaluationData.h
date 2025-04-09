@@ -19,7 +19,7 @@ public:
 	FNamingTokensEvaluationData();
 	
 	/** The current date time. */
-	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens")
+	UPROPERTY(BlueprintReadOnly, Category = "NamingTokens", meta = (IgnoreForMemberInitializationTest))
 	FDateTime CurrentDateTime;
 
 	/** An optional array of context objects for this evaluation. */
