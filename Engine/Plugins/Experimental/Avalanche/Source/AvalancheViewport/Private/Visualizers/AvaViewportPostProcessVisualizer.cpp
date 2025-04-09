@@ -76,7 +76,7 @@ bool FAvaViewportPostProcessVisualizer::CanActivate(bool bInSilent) const
 
 	const EAppReturnType::Type Response = FMessageDialog::Open(
 		EAppMsgType::YesNoCancel,
-		LOCTEXT("AlphaChannelInPostProcessingRequiredMessage", "This Post Process effect will not work without enabling Alpha Support in the Tonemapper settings via Project Settings > Engine > Rendering > Post Processing > Enable Alpha Channel Support. It must be set to Allow Though Tonemapper.\n\nEnable this setting now? (Restart and shader recompilation required.)"),
+		LOCTEXT("AlphaChannelInPostProcessingRequiredMessage", "This Post Process effect will not work without enabling Alpha Output via Project Settings > Engine > Rendering > Default Settings > 'Alpha Ouput'. Warning: update can add renderer performance costs.\n\nEnable this setting in DefaultEngine.ini now?"),
 		LOCTEXT("AlphaChannelInPostProcessingRequiredTitle", "Project Setting Required")
 	);
 

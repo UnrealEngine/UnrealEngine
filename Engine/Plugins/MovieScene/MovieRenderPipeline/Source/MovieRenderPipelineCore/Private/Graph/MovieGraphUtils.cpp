@@ -115,8 +115,8 @@ namespace UE::MovieGraph
 
 			const FText AlphaOutputSettingOption = LOCTEXT("MovieAlphaSetting_AlphaOutput", "\n- Alpha Output");
 			const FText PrimitiveHoldoutSettingOption = LOCTEXT("MovieAlphaSetting_PrimitiveHoldout", "\n- Support Primitive Alpha Holdout");
-			const FText MovieAlphaText = FText::Format(LOCTEXT("MovieAlphaSettingPrompt", "The following project setting(s) must be enabled for Movie Render Graph's {0}:{1}{2}"), InRequestingFeatureName, bAlphaOutputMissing ? AlphaOutputSettingOption : FText::GetEmpty(), bPrimitiveHoldoutMissing ? PrimitiveHoldoutSettingOption : FText::GetEmpty());
-			const FText MovieAlphaConfirmText = LOCTEXT("MovieAlphaSettingConfirm", "Enable");
+			const FText MovieAlphaText = FText::Format(LOCTEXT("MovieAlphaSettingPrompt", "The 'Support Primitive Alpha Holdout' project setting w/ 'Alpha Ouput' must be enabled for Movie Render Graph's {0}.\n\nWarning: update can add renderer performance costs."), InRequestingFeatureName);
+			const FText MovieAlphaConfirmText = LOCTEXT("MovieAlphaSettingConfirm", "Enable (DefaultEngine.ini)");
 			const FText MovieAlphaCancelText = LOCTEXT("MovieAlphaSettingCancel", "Not Now");
 
 			/** Utility functions for notifications */

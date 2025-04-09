@@ -307,8 +307,9 @@ void SAvaRundownPagePreview::HandleCheckerboardActionExecute() const
 		if (PropagateAlphaCVar && PropagateAlphaCVar->GetBool() != true)
 		{
 			const FText NotificationText = LOCTEXT("AlphaSupport",
-				"An output requested Alpha Support but the required project setting is not enabled!\n"
-				"Go to Project Settings > Rendering > PostProcessing > 'Alpha Output' and enable it.");
+				"An output requested alpha but the required project setting is not enabled!\n"
+				"Warning: update can add renderer performance costs.\n"
+				"Go to Project Settings > Rendering > Default Settings > 'Alpha Output' to enable it in DefaultEngine.ini.");
 
 			FNotificationInfo Info(NotificationText);
 			Info.ExpireDuration = 5.0f;	// The message is long, need more time to read it.
