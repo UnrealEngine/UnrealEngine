@@ -34,11 +34,12 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		virtual bool ProcessMessages() override;
+		virtual bool ProcessManuallyUpdatedEntries() override;
 
 	private:
 		void InitLambdas();
 		void GetActiveSoundEntryFromIDs(const uint32 PlayOrderID, const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry>& OutSoundEntry);
-		void RemoveActiveSoundEntry(const FSoundStopMessage& Msg, TSharedPtr<FSoundDashboardEntry> OutEntry);
+		void RemoveActiveSoundEntry(const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry> OutEntry);
 
 #if !WITH_EDITOR
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
@@ -50,11 +51,18 @@ namespace UE::Audio::Insights
 
 		struct SoundEntryKeys
 		{
-			ESoundDashboardEntryType EntryType;
-			FString AssetName;
+			const ESoundDashboardEntryType EntryType;
+			const FString AssetName;
+		};
+
+		struct SoundMessageIDs
+		{
+			const ::Audio::FDeviceId DeviceId;
+			const uint32 PlayOrder;
 		};
 
 		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
+		TArray<SoundMessageIDs> EntriesTimingOut;
 
 		TFunction<TSharedPtr<FSoundDashboardEntry>*(const FSoundStartMessage& Msg)> GetOrCreateActiveSoundEntry;
 	};

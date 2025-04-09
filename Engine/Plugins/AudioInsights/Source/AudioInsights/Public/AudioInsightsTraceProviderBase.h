@@ -43,6 +43,11 @@ namespace UE::Audio::Insights
 			return true;
 		}
 
+		virtual bool ProcessManuallyUpdatedEntries()
+		{ 
+			return false;
+		};
+
 		uint64 GetLastUpdateId() const
 		{
 			return LastUpdateId;
@@ -51,6 +56,16 @@ namespace UE::Audio::Insights
 		bool IsUpdated() const
 		{
 			return GetLastMessageId() == LastUpdateId;
+		}
+
+		bool ShouldForceUpdate() const
+		{
+			return bForceUpdate;
+		}
+
+		void ResetShouldForceUpdate()
+		{
+			bForceUpdate = false;
 		}
 
 #if !WITH_EDITOR
@@ -87,6 +102,7 @@ namespace UE::Audio::Insights
 		}
 
 		uint64 LastUpdateId = 0;
+		bool bForceUpdate = false;
 
 	private:
 		std::atomic<uint64> LastMessageId { 0 };
@@ -115,6 +131,13 @@ namespace UE::Audio::Insights
 					ProcessMessages();
 				}
 				LastUpdateId = GetLastMessageId();
+
+				const bool bShouldForceUpdate = ProcessManuallyUpdatedEntries();
+				if (bShouldForceUpdate)
+				{
+					bForceUpdate = true;
+				}
+
 				return true;
 			});
 

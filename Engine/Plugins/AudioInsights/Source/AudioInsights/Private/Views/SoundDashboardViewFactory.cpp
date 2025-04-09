@@ -333,6 +333,8 @@ namespace UE::Audio::Insights
 				}
 			};
 
+			const FSlateFontInfo BoldFontInfo = FCoreStyle::GetDefaultFontStyle("Bold", 10);
+
 			return SNew(SHorizontalBox)
 				// Tree expander arrow
 				+ SHorizontalBox::Slot()
@@ -354,7 +356,10 @@ namespace UE::Audio::Insights
 				.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f, 0.0f, 2.0f)
 				.AutoWidth()
 				[
-					SNew(STextBlock).Text(InValueText)
+					SNew(STextBlock)
+						.Font(BoldFontInfo)
+						.Text(InValueText)
+						.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 				// Number of children text
 				+ SHorizontalBox::Slot()
@@ -408,6 +413,7 @@ namespace UE::Audio::Insights
 
 		const FText ValueText  = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 		const FName& ValueIcon = ColumnData.GetIconName.IsSet() ? ColumnData.GetIconName(InRowData.Get()) : NAME_None;
+		const FSlateColor ValueTextColor = ColumnData.GetTextColorValue.IsSet() ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
 
 		if (ValueText.IsEmpty() && ValueIcon.IsNone())
 		{
@@ -441,6 +447,13 @@ namespace UE::Audio::Insights
 
 					return IconName != NAME_None ? FSlateStyle::Get().GetBrush(IconName) : nullptr;
 				})
+				.ColorAndOpacity_Lambda([this, InRowData, InColumn]()
+				{
+					const FColumnData& ColumnData = GetColumns()[InColumn];
+					const FSlateColor TextColor = ColumnData.GetTextColorValue.IsSet() ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
+
+					return TextColor;
+				})
 			]
 			// Text (optional)
 			+ SHorizontalBox::Slot()
@@ -454,6 +467,13 @@ namespace UE::Audio::Insights
 					const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 
 					return ValueText;
+				})
+				.ColorAndOpacity_Lambda([this, InRowData, InColumn]()
+				{
+					const FColumnData& ColumnData = GetColumns()[InColumn];
+					const FSlateColor TextColor = ColumnData.GetTextColorValue.IsSet() ? ColumnData.GetTextColorValue(InRowData.Get()) : FSlateColor::UseForeground();
+
+					return TextColor;
 				})
 			]
 			// Number of children text (if is not leaf item)
@@ -667,6 +687,12 @@ namespace UE::Audio::Insights
 						}
 
 						return NAME_None;
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
@@ -695,6 +721,12 @@ namespace UE::Audio::Insights
 						{
 							return FText::AsNumber(GetLastEntryArrayValue(PriorityDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
 						}
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
@@ -711,6 +743,12 @@ namespace UE::Audio::Insights
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& DistanceDataPoints = SoundDashboardEntry.DistanceDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(DistanceDataPoints), FSlateStyle::Get().GetDefaultFloatFormat());
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
@@ -727,6 +765,12 @@ namespace UE::Audio::Insights
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& AmplitudeDataPoints = SoundDashboardEntry.AmplitudeDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(AmplitudeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
@@ -743,6 +787,12 @@ namespace UE::Audio::Insights
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& VolumeDataPoints = SoundDashboardEntry.VolumeDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(VolumeDataPoints), FSlateStyle::Get().GetAmpFloatFormat());
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			},
@@ -759,6 +809,12 @@ namespace UE::Audio::Insights
 
 						const ::Audio::TCircularAudioBuffer<FDataPoint>& PitchDataPoints = SoundDashboardEntry.PitchDataPoints;
 						return FText::AsNumber(GetLastEntryArrayValue(PitchDataPoints), FSlateStyle::Get().GetPitchFloatFormat());
+					},
+					.GetTextColorValue = [](const IDashboardDataTreeViewEntry& InData) -> FSlateColor
+					{
+						const FSoundDashboardEntry& SoundDashboardEntry = CastEntry(InData);
+						return SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT ? FSlateColor::UseForeground()
+																					   : FSlateColor(FSlateStyle::Get().GetColor("SoundDashboard.TimingOutTextColor"));
 					}
 				}
 			}

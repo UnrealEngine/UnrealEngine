@@ -314,6 +314,7 @@ namespace UE::Audio::Insights
 		};
 
 		ActiveSoundToEntryKeysMap.Empty();
+		EntriesTimingOut.Empty();
 
 		return new FSoundTraceAnalyzer(AsShared(), InSession);
 	}
@@ -513,11 +514,50 @@ namespace UE::Audio::Insights
 
 			if (OutActiveSoundEntry && OutActiveSoundEntry->IsValid() && (*OutActiveSoundEntry)->Timestamp < Msg.Timestamp)
 			{
-				RemoveActiveSoundEntry(Msg, *OutActiveSoundEntry);
+				static constexpr double DashboardTimeoutTime = 3.0;
+				(*OutActiveSoundEntry)->TimeoutTimestamp = FPlatformTime::Seconds() + DashboardTimeoutTime;
+				EntriesTimingOut.Push(SoundMessageIDs{ Msg.DeviceId, Msg.PlayOrder });
 			}
 		});
 
 		return true;
+	}
+
+	bool FSoundTraceProvider::ProcessManuallyUpdatedEntries()
+	{
+		// Timeout old dashboard entries
+		const double CurrentTimeStamp = FPlatformTime::Seconds();
+
+		int32 NumToTrim = 0;
+		for (const SoundMessageIDs SoundMessageIDs : EntriesTimingOut)
+		{
+			TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry = nullptr;
+			GetActiveSoundEntryFromIDs(SoundMessageIDs.PlayOrder, SoundMessageIDs.DeviceId, ActiveSoundEntry);
+
+			if (!ActiveSoundEntry.IsValid())
+			{
+				NumToTrim++;
+				continue;
+			}
+
+			if (ActiveSoundEntry->TimeoutTimestamp <= CurrentTimeStamp)
+			{
+				RemoveActiveSoundEntry(SoundMessageIDs.DeviceId, ActiveSoundEntry);
+				NumToTrim++;
+			}
+			else
+			{
+				break;
+			}
+		}
+
+		if (NumToTrim >= 0)
+		{
+			EntriesTimingOut.RemoveAt(0, NumToTrim, EAllowShrinking::No);
+			return true;
+		}
+
+		return false;
 	}
 
 	void FSoundTraceProvider::InitLambdas()
@@ -578,6 +618,15 @@ namespace UE::Audio::Insights
 				else
 				{
 					TSharedPtr<FSoundDashboardEntry> NewEntry = StaticCastSharedPtr<FSoundDashboardEntry>(*SoundEntry);
+					if (NewEntry->TimeoutTimestamp != INVALID_TIMEOUT)
+					{
+						NewEntry->TimeoutTimestamp = INVALID_TIMEOUT;
+
+						EntriesTimingOut.RemoveAll([&Msg](const SoundMessageIDs& SoundMessageIDs)
+						{
+							return Msg.DeviceId == SoundMessageIDs.DeviceId && Msg.PlayOrder == SoundMessageIDs.PlayOrder;
+						});
+					}
 					ReturnedSoundEntry = &NewEntry;
 				}
 
@@ -606,7 +655,7 @@ namespace UE::Audio::Insights
 		FSoundTraceProviderPrivate::FindActiveSoundEntryInCategory(CategoryEntry, SoundEntryKeys->AssetName, ActiveSoundPlayOrder, OutActiveSoundEntry);
 	}
 
-	void FSoundTraceProvider::RemoveActiveSoundEntry(const FSoundStopMessage& Msg, TSharedPtr<FSoundDashboardEntry> OutActiveSoundEntry)
+	void FSoundTraceProvider::RemoveActiveSoundEntry(const ::Audio::FDeviceId DeviceId, TSharedPtr<FSoundDashboardEntry> OutActiveSoundEntry)
 	{
 		if (!OutActiveSoundEntry.IsValid())
 		{
@@ -621,7 +670,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		TSharedPtr<FSoundDashboardEntry>* CategoryEntry = FindDeviceEntry(Msg.DeviceId, SoundEntryKeys->EntryType);
+		TSharedPtr<FSoundDashboardEntry>* CategoryEntry = FindDeviceEntry(DeviceId, SoundEntryKeys->EntryType);
 
 		// First remove the entry from the asset name
 		TSharedPtr<FSoundDashboardEntry> AssetEntry = nullptr;
@@ -639,7 +688,7 @@ namespace UE::Audio::Insights
 
 			if ((*CategoryEntry)->Children.Num() == 0)
 			{
-				RemoveDeviceEntry(Msg.DeviceId, OutActiveSoundEntry->EntryType);
+				RemoveDeviceEntry(DeviceId, OutActiveSoundEntry->EntryType);
 			}
 		}
 
@@ -735,9 +784,9 @@ namespace UE::Audio::Insights
 
 			TSharedPtr<FSoundDashboardEntry>* ActiveSoundEntry = GetActiveSoundEntryFromStopMessage(StopCachedMessage);
 
-			if (ActiveSoundEntry && (*ActiveSoundEntry)->Timestamp < StopCachedMessage.Timestamp)
+			if (ActiveSoundEntry && ActiveSoundEntry->IsValid() && (*ActiveSoundEntry)->Timestamp < StopCachedMessage.Timestamp)
 			{
-				RemoveActiveSoundEntry(StopCachedMessage, *ActiveSoundEntry);
+				RemoveActiveSoundEntry(StopCachedMessage.DeviceId, *ActiveSoundEntry);
 			}
 		}
 		

@@ -16,6 +16,8 @@
 
 namespace UE::Audio::Insights
 {
+	static constexpr double INVALID_TIMEOUT = -1.0;
+
 	enum class ESoundDashboardEntryType : uint8
 	{
 		None,
@@ -155,6 +157,7 @@ namespace UE::Audio::Insights
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;
 		double Timestamp = 0.0;
+		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FString Name;
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		bool bShouldForceExpandChildren = true;

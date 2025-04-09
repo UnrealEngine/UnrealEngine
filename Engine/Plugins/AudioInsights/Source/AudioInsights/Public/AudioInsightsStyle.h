@@ -174,6 +174,9 @@ namespace UE::Audio::Insights
 			Set("SoundDashboard.PinnedColor", FLinearColor(0.9f, 0.9f, 0.9f));
 			Set("SoundDashboard.HiddenColor", FLinearColor(0.4f, 0.4f, 0.4f));
 
+			// Text colors
+			Set("SoundDashboard.TimingOutTextColor", FLinearColor(1.0f, 1.0f, 1.0f, 0.25f));
+
 			// Table style
 			Set("SoundDashboard.TableViewRow", FTableRowStyle(FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
 				.SetOddRowBackgroundBrush(FSlateColorBrush(FStyleColors::Recessed))

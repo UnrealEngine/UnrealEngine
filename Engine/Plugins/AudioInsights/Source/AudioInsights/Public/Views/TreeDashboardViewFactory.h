@@ -73,6 +73,7 @@ namespace UE::Audio::Insights
 		{
 			const TFunction<FText(const IDashboardDataTreeViewEntry&)> GetDisplayValue;
 			const TFunction<FName(const IDashboardDataTreeViewEntry&)> GetIconName;
+			const TFunction<FSlateColor(const IDashboardDataTreeViewEntry&)> GetTextColorValue;
 		};
 
 		virtual TSharedPtr<SWidget> GetFilterBarWidget();
@@ -172,6 +173,7 @@ namespace UE::Audio::Insights
 		EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
 		void RequestSort();
 		void OnColumnSortModeChanged(const EColumnSortPriority::Type InSortPriority, const FName& InColumnId, const EColumnSortMode::Type InSortMode);
+		void HandleRecursiveExpansion(TSharedPtr<IDashboardDataTreeViewEntry> Item, bool bIsItemExpanded);
 
 		TSharedPtr<SSearchBox> SearchBoxWidget;
 		FText SearchBoxFilterText;

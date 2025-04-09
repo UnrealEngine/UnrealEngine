@@ -137,6 +137,7 @@ namespace UE::Audio::Insights
 							}
 						}
 					})
+					.OnSetExpansionRecursive(this, &FTraceTreeDashboardViewFactory::HandleRecursiveExpansion)
 				]
 			];
 		}
@@ -261,6 +262,16 @@ namespace UE::Audio::Insights
 		RequestSort();
 	}
 
+	void FTraceTreeDashboardViewFactory::HandleRecursiveExpansion(TSharedPtr<IDashboardDataTreeViewEntry> Item, bool bIsItemExpanded)
+	{
+		for (TSharedPtr<IDashboardDataTreeViewEntry> ChildItem : Item->Children)
+		{
+			HandleRecursiveExpansion(ChildItem, bIsItemExpanded);
+		}
+
+		FilteredEntriesListView->SetItemExpansion(Item, bIsItemExpanded);
+	}
+
 	void FTraceTreeDashboardViewFactory::Tick(float InElapsed)
 	{
 		for (const TSharedPtr<FTraceProviderBase>& Provider : Providers)
@@ -270,7 +281,13 @@ namespace UE::Audio::Insights
 				continue;
 			}
 
-			if (const uint64* FoundCurrentUpdateId = UpdateIds.Find(Provider->GetName()))
+			if (Provider->ShouldForceUpdate())
+			{
+				Provider->ResetShouldForceUpdate();
+
+				UpdateFilterReason = EProcessReason::EntriesUpdated;
+			}
+			else if (const uint64* FoundCurrentUpdateId = UpdateIds.Find(Provider->GetName()))
 			{
 				if (*FoundCurrentUpdateId != Provider->GetLastUpdateId())
 				{
