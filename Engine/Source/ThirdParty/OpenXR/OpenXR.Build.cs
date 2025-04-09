@@ -31,5 +31,25 @@ public class OpenXR : ModuleRules
 			PublicAdditionalLibraries.Add(OpenXRPath);
 			RuntimeDependencies.Add(OpenXRPath);
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// toolchain will filter
+			string[] Architectures = new string[] {
+				"arm64-v8a",
+				"armeabi-v7a",
+				"x86",
+				"x86_64",
+			};
+
+			string BasePath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/Android/";
+			foreach (string Architecture in Architectures)
+			{
+				string OpenXRPath = Path.Combine(BasePath, Architecture, "libopenxr_loader.so");
+				PublicAdditionalLibraries.Add(OpenXRPath);
+				RuntimeDependencies.Add(OpenXRPath);
+			}
+
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", "Source/ThirdParty/OpenXR/OpenXR_APL.xml");
+		}
 	}
 }
