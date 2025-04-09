@@ -96,6 +96,10 @@ void UReplicationBridge::OnPostSendUpdate()
 {
 }
 
+void UReplicationBridge::OnPostTickDispatch()
+{
+}
+
 void UReplicationBridge::UpdateInstancesWorldLocation()
 {
 }

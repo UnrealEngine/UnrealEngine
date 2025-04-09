@@ -7463,7 +7463,13 @@ void UNetDriver::PostDispatchSendUpdate()
 			return;
 		}
 
-		ReplicationSystem->PreSendUpdate(UReplicationSystem::FSendUpdateParams { .SendPass = UE::Net::EReplicationSystemSendPass::PostTickDispatch });
+		const UReplicationSystem::FSendUpdateParams Params
+		{ 
+			.SendPass = UE::Net::EReplicationSystemSendPass::PostTickDispatch 
+			//no delta time passed for PostTickDispatch
+		};
+
+		ReplicationSystem->PreSendUpdate(Params);
 
 		ReplicationSystem->SendUpdate([this](TArrayView<uint32> ConnectionsToSend)
 		{

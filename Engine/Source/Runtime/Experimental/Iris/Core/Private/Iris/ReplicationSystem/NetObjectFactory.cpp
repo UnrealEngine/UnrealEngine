@@ -36,6 +36,11 @@ void UNetObjectFactory::Deinit()
 	Bridge = nullptr;
 }
 
+void UNetObjectFactory::PostTickDispatch()
+{
+	OnPostTickDispatch();
+}
+
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::CreateHeader(UE::Net::FNetRefHandle Handle, UE::Net::FReplicationProtocolIdentifier ProtocolId)
 {
 	using namespace UE::Net;

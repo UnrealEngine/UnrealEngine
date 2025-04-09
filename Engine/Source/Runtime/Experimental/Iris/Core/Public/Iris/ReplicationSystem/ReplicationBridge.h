@@ -142,6 +142,9 @@ protected:
 	
 	/** Invoked after we sent data to all connections. */
 	IRISCORE_API virtual void OnPostSendUpdate();
+
+	/** Invoked after we processed all incoming data */
+	IRISCORE_API virtual void OnPostTickDispatch();
 	
 	/** Invoked before ReplicationSystem copies dirty state data for a single replicated object. */
 	IRISCORE_API virtual void PreSendUpdateSingleHandle(FNetRefHandle Handle);

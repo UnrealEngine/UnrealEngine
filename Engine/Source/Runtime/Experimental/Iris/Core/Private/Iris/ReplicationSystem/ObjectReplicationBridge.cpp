@@ -1108,6 +1108,14 @@ void UObjectReplicationBridge::OnPostSendUpdate()
 	bBlockStartRootObjectReplication = false;
 }
 
+void UObjectReplicationBridge::OnPostTickDispatch()
+{
+	for (UNetObjectFactory* NetFactory : NetObjectFactories)
+	{
+		NetFactory->PostTickDispatch();
+	}
+}
+
 void UObjectReplicationBridge::PruneStaleObjects()
 {
 	using namespace UE::Net;

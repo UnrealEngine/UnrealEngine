@@ -82,6 +82,7 @@ public:
 
 	void Init(UE::Net::FNetObjectFactoryId InId, UObjectReplicationBridge* InBridge);
 	void Deinit();
+	void PostTickDispatch();
 
 	struct FInstantiateResult;
 	struct FInstantiateContext;
@@ -263,8 +264,14 @@ public:
 
 protected:
 
+	/** Called when the netfactory is created */
 	virtual void OnInit() {}
+
+	/** Called before the netfactory will be destroyed */
 	virtual void OnDeinit() {}
+
+	/** Called after we finished processing all incoming packets */
+	virtual void OnPostTickDispatch() {}
 
 	/**
 	 * Create the correct header type for a given replicated object and fill the header with the information representing it.

@@ -8,15 +8,14 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/Core/NetObjectReference.h"
 
-#include "Net/Core/Trace/NetTrace.h"
-#include "Net/Core/Misc/NetConditionGroupManager.h"
 #include "Net/Core/Connection/NetEnums.h"
+#include "Net/Core/Misc/NetConditionGroupManager.h"
 #include "Net/Core/NetToken/NetToken.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 #include "Iris/ReplicationState/ReplicationStateUtil.h"
+
 #include "Iris/ReplicationSystem/ChangeMaskCache.h"
-#include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
-#include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
@@ -25,6 +24,10 @@
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Iris/ReplicationSystem/ReplicationWriter.h"
+
+#include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
+#include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
+
 #include "Iris/DataStream/DataStreamManager.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
@@ -126,9 +129,9 @@ public:
 		const uint32 ReplicationSystemId = ReplicationSystem->GetId();
 
 		// Verify that we got a NetTokenStore and that it is configured as we expect.
-		bool bHasValidNetTokenStore = ensureAlwaysMsgf(Params.NetTokenStore, TEXT("ReplicationSystem cannot be initialized without a valid NetTokenStore"));
-		bHasValidNetTokenStore = bHasValidNetTokenStore && ensureAlwaysMsgf(Params.NetTokenStore->GetDataStore<FStringTokenStore>(), TEXT("ReplicationSystem cannot be initialized without a StringTokenStore"));
-		bHasValidNetTokenStore = bHasValidNetTokenStore && ensureAlwaysMsgf(Params.NetTokenStore->GetDataStore<FNameTokenStore>(), TEXT("ReplicationSystem cannot be initialized without a NameTokenStore"));
+		bool bHasValidNetTokenStore = ensureMsgf(Params.NetTokenStore, TEXT("ReplicationSystem cannot be initialized without a valid NetTokenStore"));
+		bHasValidNetTokenStore = bHasValidNetTokenStore && ensureMsgf(Params.NetTokenStore->GetDataStore<FStringTokenStore>(), TEXT("ReplicationSystem cannot be initialized without a StringTokenStore"));
+		bHasValidNetTokenStore = bHasValidNetTokenStore && ensureMsgf(Params.NetTokenStore->GetDataStore<FNameTokenStore>(), TEXT("ReplicationSystem cannot be initialized without a NameTokenStore"));
 
 		if (!bHasValidNetTokenStore)
 		{
@@ -578,6 +581,11 @@ public:
 		NetBlobManager.ProcessOOBNetObjectAttachmentSendQueue(ConnectionsPendingPostTickDispatchSend);
 	}
 
+	void PostTickDispatch()
+	{
+		ReplicationSystemInternal.GetReplicationBridge()->OnPostTickDispatch();
+	}
+
 	void ResetNetObjectAttachmentSendQueue()
 	{
 		FNetBlobManager& NetBlobManager = ReplicationSystemInternal.GetNetBlobManager();
@@ -831,7 +839,7 @@ void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
 
 	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationSystem_PreSendUpdate);
 
-	ensureAlways(Impl->CurrentSendPass == EReplicationSystemSendPass::Invalid);
+	ensureMsgf(Impl->CurrentSendPass == EReplicationSystemSendPass::Invalid, TEXT("PostSendUpdate was not called after the last PreSendUpdate."));
 	Impl->CurrentSendPass = Params.SendPass;
 
 	FReplicationSystemInternal& InternalSys = Impl->ReplicationSystemInternal;
@@ -929,12 +937,19 @@ void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
 	{
 		// Forward attachments scheduled to use the OOBChannel and mark connetions needing immediate send
 		Impl->ProcessOOBNetObjectAttachmentSendQueue();
+
+		Impl->PostTickDispatch();
 	}
 }
 
 void UReplicationSystem::PreSendUpdate(float DeltaSeconds)
 {
-	PreSendUpdate(FSendUpdateParams {.SendPass = UE::Net::EReplicationSystemSendPass::TickFlush, .DeltaSeconds = DeltaSeconds });
+	const FSendUpdateParams Params
+	{ 
+		.SendPass = UE::Net::EReplicationSystemSendPass::TickFlush, 
+		.DeltaSeconds = DeltaSeconds 
+	};
+	PreSendUpdate(Params);
 }
 
 IRISCORE_API void UReplicationSystem::SendUpdate(TFunctionRef<void(TArrayView<uint32>)> SendFunction)
