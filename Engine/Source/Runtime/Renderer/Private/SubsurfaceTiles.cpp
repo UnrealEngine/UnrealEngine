@@ -139,3 +139,185 @@ const TCHAR* ToString(FSubsurfaceTiles::ETileType Type)
 	default:											return TEXT("Unknown");
 	}
 }
+
+class FSSSTileCategorisationMarkCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSSSTileCategorisationMarkCS);
+	SHADER_USE_PARAMETER_STRUCT(FSSSTileCategorisationMarkCS, FGlobalShader)
+
+	class FDimensionHalfRes : SHADER_PERMUTATION_BOOL("SUBSURFACE_HALF_RES");
+	using FPermutationDomain = TShaderPermutationDomain<FDimensionHalfRes>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SubsurfaceInput0)
+		SHADER_PARAMETER(FIntPoint, TiledViewRes)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, TileMaskBufferOut)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		return PermutationVector;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		OutEnvironment.SetDefine(TEXT("TILE_CATERGORISATION_SHADER"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_TILE_SIZE"), FSubsurfaceTiles::TileSize);
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSSSTileCategorisationMarkCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "SSSTileCategorisationMarkCS", SF_Compute);
+
+class FSSSTileClassificationBuildListsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSSSTileClassificationBuildListsCS);
+	SHADER_USE_PARAMETER_STRUCT(FSSSTileClassificationBuildListsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+		SHADER_PARAMETER(uint32, VertexCountPerInstanceIndirect)
+		SHADER_PARAMETER(FIntPoint, TiledViewRes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileMaskBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDrawArgsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWIndirectDispatchArgsBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileTypeCountBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWSSSTileListDataBuffer)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+	}
+
+	static int32 GetGroupSize()
+	{
+		return FSubsurfaceTiles::TileSize;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("TILE_CATERGORISATION_SHADER"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_TILE_SIZE"), GetGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSSSTileClassificationBuildListsCS, "/Engine/Private/PostProcessSubsurfaceTile.usf", "SSSTileClassificationBuildListsCS", SF_Compute);
+
+
+/**
+* Code adapted from ScreenSpaceReflectionTiles to reduce Setup SSS cost.
+* Build lists of 8x8 tiles used by SSS pixels
+* Mark and build list steps are separated in order to build a more coherent list (z-ordered over a larger region), which is important for the performance of future passes due to neighbor diffusion.
+*/
+FSubsurfaceTiles ClassifySSSTiles(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneTextures& SceneTextures, 
+	const FScreenPassTextureViewportParameters SceneViewportParameters, const FScreenPassTextureViewportParameters SubsurfaceViewportParameters, const bool IsHalfRes)
+{
+	FSubsurfaceTiles Result;
+	
+	{
+		check(FSubsurfaceTiles::TilePerThread_GroupSize == 64); // If this value change, we need to update the shaders using 
+		check(FSubsurfaceTiles::TileSize == 8); // only size supported for now
+
+		FIntPoint SubsurfaceExtent = FIntPoint(SubsurfaceViewportParameters.ViewportSize.X, SubsurfaceViewportParameters.ViewportSize.Y);
+		Result.TileDimension = FIntPoint::DivideAndRoundUp(SubsurfaceExtent, FSubsurfaceTiles::TileSize);
+		Result.TileCount = Result.TileDimension.X * Result.TileDimension.Y;
+		Result.bRectPrimitive = GRHISupportsRectTopology;
+		Result.TileTypeCountBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileCountBuffer"));
+		Result.TileIndirectDispatchBuffer = 
+			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileIndirectDispatchBuffer"));
+		Result.TileIndirectDrawBuffer =
+			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDrawIndirectParameters>(FSubsurfaceTiles::TileTypeCount), TEXT("Subsurface.TileIndirectDrawBuffer"));
+
+		Result.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::All)] = 
+			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TileCount), TEXT("Subsurface.TileDataBuffer(All)"));
+		Result.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::AFIS)] = 
+			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TileCount), TEXT("Subsurface.TileDataBuffer(AFIS)"));
+		Result.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE)] = 
+			GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TileCount), TEXT("Subsurface.TileDataBuffer(SEPARABLE)"));
+
+		for (uint32 BufferIt = 0; BufferIt < FSubsurfaceTiles::TileTypeCount; ++BufferIt)
+		{
+			if (Result.TileDataBuffer[BufferIt])
+			{
+				Result.TileDataSRV[BufferIt] = GraphBuilder.CreateSRV(Result.TileDataBuffer[BufferIt], PF_R32_UINT);
+			}
+		}
+
+		// We write to FSubsurfaceTiles::All,
+		FRDGBufferRef TileListDataBuffer = Result.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::All)];//GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), Result.TileDimension.X * Result.TileDimension.Y), TEXT("Subsurface.TileListDataBuffer"));
+		FRDGBufferSRVRef TileListDataBufferSRV = Result.TileDataSRV[ToIndex(FSubsurfaceTiles::ETileType::All)];//GraphBuilder.CreateSRV(TileListDataBuffer, PF_R32_UINT);
+
+		FRDGBufferUAVRef DrawIndirectParametersBufferUAV = GraphBuilder.CreateUAV(Result.TileIndirectDrawBuffer, EPixelFormat::PF_R32_UINT);
+		FRDGBufferUAVRef DispatchIndirectParametersBufferUAV = GraphBuilder.CreateUAV(Result.TileIndirectDispatchBuffer, EPixelFormat::PF_R32_UINT);
+
+		// Allocate buffer with 1 bit / tile
+		FRDGBufferRef TileMaskBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::DivideAndRoundUp(Result.TileDimension.X * Result.TileDimension.Y, 32)), TEXT("SSR.Classify.TileMaskBuffer"));
+		FRDGBufferUAVRef TileMaskBufferUAV = GraphBuilder.CreateUAV(TileMaskBuffer);
+		
+		AddClearUAVPass(GraphBuilder, TileMaskBufferUAV, 0);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result.TileTypeCountBuffer,EPixelFormat::PF_R32_UINT), 0);
+
+		// Mark used tiles based on SHADING_MODEL_ID only
+		{
+			typedef FSSSTileCategorisationMarkCS SHADER;
+			SHADER::FPermutationDomain PermutationVector;
+			PermutationVector.Set<SHADER::FDimensionHalfRes>(IsHalfRes);
+			TShaderMapRef<SHADER> ComputeShader(View.ShaderMap, PermutationVector);
+
+			SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+			PassParameters->SceneTextures = SceneTextures.UniformBuffer;
+			PassParameters->View = View.GetShaderParameters();
+			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+			PassParameters->Output = SubsurfaceViewportParameters;
+			PassParameters->SubsurfaceInput0 = SceneViewportParameters;
+			PassParameters->TiledViewRes = Result.TileDimension;
+			PassParameters->TileMaskBufferOut = TileMaskBufferUAV;
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("SSS::TileCategorisationMarkTiles(All)"),
+				ComputeShader,
+				PassParameters,
+				FIntVector(Result.TileDimension.X, Result.TileDimension.Y, 1)
+			);
+		}
+
+		// Build compacted and coherent z-order tile lists from bit-marked tiles
+		{
+			typedef FSSSTileClassificationBuildListsCS SHADER;
+			TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
+
+			SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+
+			PassParameters->View = View.GetShaderParameters();
+			PassParameters->TiledViewRes = Result.TileDimension;
+			PassParameters->VertexCountPerInstanceIndirect = GRHISupportsRectTopology ? 4 : 6;
+			PassParameters->TileMaskBuffer = GraphBuilder.CreateSRV(TileMaskBuffer);
+
+			PassParameters->RWIndirectDrawArgsBuffer = DrawIndirectParametersBufferUAV;
+			PassParameters->RWIndirectDispatchArgsBuffer = DispatchIndirectParametersBufferUAV;
+			PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Result.TileTypeCountBuffer, PF_R32_UINT);
+			PassParameters->RWSSSTileListDataBuffer = GraphBuilder.CreateUAV(TileListDataBuffer, PF_R32_UINT);
+			
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("SSS::TileCategorisationBuildList(All)"),
+				ComputeShader,
+				PassParameters,
+				FComputeShaderUtils::GetGroupCount(Result.TileDimension, SHADER::GetGroupSize())
+			);
+		}
+	}
+	return Result;
+}
