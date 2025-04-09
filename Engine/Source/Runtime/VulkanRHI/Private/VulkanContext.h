@@ -129,11 +129,6 @@ public:
 	// Should only ne used when we are certain there are no other pending contexts (like UploadContext)
 	void FlushCommands(EVulkanFlushFlags FlushFlags = EVulkanFlushFlags::None);
 
-	uint64 GetFrameCounter() const
-	{
-		return FrameCounter;
-	}
-
 	// Public immutable references, access them directly
 	FVulkanDevice& Device;
 	FVulkanQueue& Queue;
@@ -190,10 +185,6 @@ public:
 		return GetCurrentTimestampQueryPool(GetPayload(EPhase::Execute));
 	}
 
-protected:
-	// Number of times EndFrame() has been called on this context
-	uint64 FrameCounter = 0;
-
 private:
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
 	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
@@ -217,7 +208,7 @@ private:
 class FVulkanCommandListContext : public FVulkanContextCommon, public IRHICommandContext
 {
 public:
-	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
+	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
 	virtual ~FVulkanCommandListContext();
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
@@ -382,7 +373,6 @@ public:
 	FVulkanQueryPool* GetCurrentOcclusionQueryPool();
 
 protected:
-	FVulkanDynamicRHI* RHI;
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
 
@@ -443,7 +433,7 @@ public:
 		return static_cast<FVulkanCommandListContextImmediate&>(RHICmdList.GetContext().GetLowestLevelContext());
 	}
 
-	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice);
+	FVulkanCommandListContextImmediate(FVulkanDevice& InDevice);
 };
 
 class FVulkanUploadContext : public FVulkanContextCommon, public IRHIUploadContext

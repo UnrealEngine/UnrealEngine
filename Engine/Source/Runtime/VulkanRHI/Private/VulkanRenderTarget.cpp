@@ -466,7 +466,7 @@ void FVulkanDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntR
 
 VkFormat FVulkanCommandListContext::GetSwapchainImageFormat() const
 {
-	TArray<FVulkanViewport*>& viewports = RHI->GetViewports();
+	TArray<FVulkanViewport*>& viewports = FVulkanDynamicRHI::Get().GetViewports();
 	if (viewports.Num() == 0)
 	{
 		return VK_FORMAT_UNDEFINED;
@@ -477,7 +477,7 @@ VkFormat FVulkanCommandListContext::GetSwapchainImageFormat() const
 
 FVulkanSwapChain* FVulkanCommandListContext::GetSwapChain() const
 {
-	TArray<FVulkanViewport*>& viewports = RHI->GetViewports();
+	TArray<FVulkanViewport*>& viewports = FVulkanDynamicRHI::Get().GetViewports();
 	uint32 numViewports = viewports.Num();
 
 	if (viewports.Num() == 0)
@@ -490,7 +490,7 @@ FVulkanSwapChain* FVulkanCommandListContext::GetSwapChain() const
 
 bool FVulkanCommandListContext::IsSwapchainImage(FRHITexture* InTexture) const
 {
-	TArray<FVulkanViewport*>& Viewports = RHI->GetViewports();
+	TArray<FVulkanViewport*>& Viewports = FVulkanDynamicRHI::Get().GetViewports();
 	uint32 NumViewports = Viewports.Num();
 
 	for (uint32 i = 0; i < NumViewports; i++)

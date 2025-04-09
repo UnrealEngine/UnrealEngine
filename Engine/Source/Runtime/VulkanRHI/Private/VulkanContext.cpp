@@ -173,9 +173,8 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 }
 
 
-FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
 	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline))
-	, RHI(InRHI)
 	, Immediate(InImmediate)
 	, RHIPipeline(InPipeline)
 #if (RHI_NEW_GPU_PROFILER == 0)
@@ -214,8 +213,7 @@ FVulkanCommandListContext::~FVulkanCommandListContext()
 #endif
 	}
 
-	delete PendingGfxState;
-	delete PendingComputeState;
+	ReleasePendingState();
 }
 
 

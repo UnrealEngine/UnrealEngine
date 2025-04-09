@@ -243,7 +243,6 @@ protected:
 	}
 
 	bool bCalculatedHash = false;
-	void CalculateRenderPassHashes(const FRHISetRenderTargetsInfo& RTInfo);
 
 	friend class FVulkanPipelineStateCacheManager;
 	friend struct FGfxPipelineDesc;

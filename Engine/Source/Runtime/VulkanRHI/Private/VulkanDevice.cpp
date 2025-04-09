@@ -1419,7 +1419,7 @@ void FVulkanDevice::InitGPU()
 	// always look in the saved directory (for the cache from previous run that wasn't moved over to stage directory)
 	CacheFilenames.Add(VulkanRHI::GetPipelineCacheFilename());
 
-	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this);
+	ImmediateContext = new FVulkanCommandListContextImmediate(*this);
 
 	extern TAutoConsoleVariable<int32> GRHIThreadCvar;
 	if (GRHIThreadCvar->GetInt() > 1)
@@ -1427,7 +1427,7 @@ void FVulkanDevice::InitGPU()
 		int32 Num = FTaskGraphInterface::Get().GetNumWorkerThreads();
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, ERHIPipeline::Graphics, ImmediateContext);
+			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(*this, ERHIPipeline::Graphics, ImmediateContext);
 			CommandContexts[ERHIPipeline::Graphics].Add(CmdContext);
 		}
 	}
@@ -1626,7 +1626,7 @@ FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext(ERHIPipeline Pi
 
 	if (Contexts.Num() == 0)
 	{
-		return new FVulkanCommandListContext(GVulkanRHI, *this, Pipeline, ImmediateContext);
+		return new FVulkanCommandListContext(*this, Pipeline, ImmediateContext);
 	}
 
 	return Contexts.Pop(EAllowShrinking::No);

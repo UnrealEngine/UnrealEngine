@@ -421,8 +421,8 @@ FDynamicRHI* FVulkanDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type InRequest
 IMPLEMENT_MODULE(FVulkanDynamicRHIModule, VulkanRHI);
 
 
-FVulkanCommandListContextImmediate::FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice)
-	: FVulkanCommandListContext(InRHI, InDevice, ERHIPipeline::Graphics, nullptr)
+FVulkanCommandListContextImmediate::FVulkanCommandListContextImmediate(FVulkanDevice& InDevice)
+	: FVulkanCommandListContext(InDevice, ERHIPipeline::Graphics, nullptr)
 {
 }
 
@@ -1115,8 +1115,6 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		Context.Device.GetBindlessDescriptorManager()->UpdateUBAllocator();
 		Context.Device.GetTempBlockAllocator().UpdateBlocks();
-
-		++Context.FrameCounter;
 	});
 
 	FDynamicRHI::RHIEndFrame_RenderThread(RHICmdList);
@@ -1214,7 +1212,7 @@ void FVulkanCommandListContext::RHIBeginDrawingViewport(FRHIViewport* ViewportRH
 	//FRCLog::Printf(FString::Printf(TEXT("FVulkanCommandListContext::RHIBeginDrawingViewport\n")));
 	check(ViewportRHI);
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
-	RHI->DrawingViewport = Viewport;
+	FVulkanDynamicRHI::Get().DrawingViewport = Viewport;
 
 	FRHICustomPresent* CustomPresent = Viewport->GetCustomPresent();
 	if (CustomPresent)
@@ -1229,7 +1227,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	//FRCLog::Printf(FString::Printf(TEXT("FVulkanCommandListContext::RHIEndDrawingViewport()")));
 	check(IsImmediate());
 	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
-	check(Viewport == RHI->DrawingViewport);
+	check(Viewport == FVulkanDynamicRHI::Get().DrawingViewport);
 
 	//#todo-rco: Unbind all pending state
 /*
@@ -1245,7 +1243,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 		//#todo-rco: Check for r.FinishCurrentFrame
 	}
 
-	RHI->DrawingViewport = nullptr;
+	FVulkanDynamicRHI::Get().DrawingViewport = nullptr;
 }
 
 #if WITH_RHI_BREADCRUMBS
