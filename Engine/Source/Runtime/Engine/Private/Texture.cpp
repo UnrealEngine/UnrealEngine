@@ -4016,7 +4016,7 @@ void UTexture::GetBuiltTextureSize(const ITargetPlatformSettings* TargetPlatform
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	if ( SizeX == 0 )
+	if ( SizeX == 0 ) //-V547
 	{
 		// no Editor data
 		//	can't support a query about arbitrary target platform
