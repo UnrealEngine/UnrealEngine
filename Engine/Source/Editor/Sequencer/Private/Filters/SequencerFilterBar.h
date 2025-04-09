@@ -64,7 +64,7 @@ public:
 	virtual bool CanResetFilters() const override;
 	virtual void ResetFilters() override;
 
-	FSequencerFiltersChanged& GetOnFiltersChanged() { return FiltersChangedEvent; }
+	FSequencerFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 
 	TSharedRef<FSequencerTrackFilter_Text> GetTextFilter() const;
 	FText GetFilterErrorText() const;

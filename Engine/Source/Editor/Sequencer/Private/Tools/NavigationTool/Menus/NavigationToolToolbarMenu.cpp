@@ -133,7 +133,7 @@ void FNavigationToolToolbarMenu::CreateSettingsMenu(UToolMenu* const InMenu)
 
 	MiscSection.AddSubMenu(TEXT("FilterBarOptions")
 		, LOCTEXT("FilterBarOptionsSubMenu", "Filter Bar Options")
-		, LOCTEXT("FilterBarOptionsSubMenuTooltip", "")
+		, LOCTEXT("FilterBarOptionsSubMenuTooltip", "Filter Bar Options")
 		, FNewToolMenuDelegate::CreateSP(this, &FNavigationToolToolbarMenu::CreateFilterBarOptionsMenu));
 
 	MiscSection.AddMenuEntry(ToolCommands.OpenToolSettings);

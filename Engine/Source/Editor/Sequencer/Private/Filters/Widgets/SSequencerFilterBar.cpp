@@ -20,7 +20,7 @@ SSequencerFilterBar::~SSequencerFilterBar()
 {
 	if (const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin())
 	{
-		FilterBar->GetOnFiltersChanged().RemoveAll(this);
+		FilterBar->OnFiltersChanged().RemoveAll(this);
 	}
 
 	ContextMenu.Reset();
@@ -87,7 +87,7 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	CreateFilterWidgetsFromConfig();
 
-	InFilterBar->GetOnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
+	InFilterBar->OnFiltersChanged().AddSP(this, &SSequencerFilterBar::OnFiltersChanged);
 }
 
 FReply SSequencerFilterBar::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

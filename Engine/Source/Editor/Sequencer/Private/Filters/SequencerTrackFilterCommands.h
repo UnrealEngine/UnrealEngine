@@ -21,6 +21,9 @@ public:
 
 	TSharedPtr<FUICommandInfo> ToggleFilterBarVisibility;
 
+	TSharedPtr<FUICommandInfo> SetToVerticalLayout;
+	TSharedPtr<FUICommandInfo> SetToHorizontalLayout;
+
 	TSharedPtr<FUICommandInfo> ResetFilters;
 
 	TSharedPtr<FUICommandInfo> ToggleMuteFilters;

@@ -20,7 +20,8 @@ protected:
 	void PopulateFiltersSection(UToolMenu& InMenu);
 	void PopulateSortAndOrganizeSection(UToolMenu& InMenu);
 	void PopulateFilterOptionsSection(UToolMenu& InMenu);
-	void PopulateLayoutSection(UToolMenu& InMenu);
+
+	void CreateFilterBarOptionsSection(UToolMenu* const InMenu);
 
 	bool IsFilterLayout(const EFilterBarLayout InLayout) const;
 	void SetFilterLayout(const EFilterBarLayout InLayout);

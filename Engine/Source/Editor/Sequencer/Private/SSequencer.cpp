@@ -274,7 +274,11 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 
 	ViewOptionsMenu = MakeShared<FSequencerViewOptionsMenu>();
 
-	GetFilterBar()->GetOnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
+	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
+	{
+		FilterBar->OnStateChanged().AddSP(this, &SSequencer::OnFilterBarStateChanged);
+		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
+	}
 
 	ChildSlot
 	[
@@ -4117,6 +4121,11 @@ void SSequencer::SetFilterBarLayout(const EFilterBarLayout InLayout)
 		SequencerSettings->SetFilterBarLayout(InLayout);
 	}
 
+	RebuildFilterBarContent();
+}
+
+void SSequencer::OnFilterBarStateChanged(const bool bInIsVisible, const EFilterBarLayout InNewLayout)
+{
 	RebuildFilterBarContent();
 }
 

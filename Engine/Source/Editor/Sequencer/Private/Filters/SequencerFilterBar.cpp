@@ -187,6 +187,16 @@ void FSequencerFilterBar::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(SequencerWidget, &SSequencer::IsFilterBarVisible));
 
+	CommandList->MapAction(TrackFilterCommands.SetToVerticalLayout,
+		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToVerticalLayout),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Vertical));
+
+	CommandList->MapAction(TrackFilterCommands.SetToHorizontalLayout,
+		FExecuteAction::CreateSP(this, &FSequencerFilterBar::SetToHorizontalLayout),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FSequencerFilterBar::IsFilterBarLayout, EFilterBarLayout::Horizontal));
+
 	CommandList->MapAction(TrackFilterCommands.ResetFilters,
 		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ResetFilters),
 		FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::CanResetFilters));
