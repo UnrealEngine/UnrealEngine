@@ -412,7 +412,7 @@ void USkelMeshDNAUtils::RebuildRenderData(USkeletalMesh* InSkelMesh)
 	}
 }
 
-void USkelMeshDNAUtils::RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMesh)
+void USkelMeshDNAUtils::RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMesh, bool InRebuildTangents)
 {
 	if (!FApp::CanEverRender())
 	{
@@ -432,7 +432,7 @@ void USkelMeshDNAUtils::RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMe
 			FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIdx];
 
 			ENQUEUE_RENDER_COMMAND(FSkelMeshDNAUpdatePositions)
-				([&LODModel, &LODRenderData](FRHICommandListImmediate& RHICmdList)
+				([&LODModel, &LODRenderData, InRebuildTangents](FRHICommandListImmediate& RHICmdList)
 					{
 						LLM_SCOPE(ELLMTag::SkeletalMesh);
 
@@ -443,12 +443,24 @@ void USkelMeshDNAUtils::RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMe
 						for (int32 i = 0; i < Vertices.Num(); i++)
 						{
 							LODRenderData.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(i) = Vertices[i].Position;
+							if (InRebuildTangents)
+							{
+								LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(i, Vertices[i].TangentX, Vertices[i].TangentY, Vertices[i].TangentZ);
+							}
 						}
 
-						auto& VertexBuffer = LODRenderData.StaticVertexBuffers.PositionVertexBuffer;
+						FPositionVertexBuffer& VertexBuffer = LODRenderData.StaticVertexBuffers.PositionVertexBuffer;
 						void* VertexBufferData = RHICmdList.LockBuffer(VertexBuffer.VertexBufferRHI, 0, VertexBuffer.GetNumVertices() * VertexBuffer.GetStride(), RLM_WriteOnly);
 						FMemory::Memcpy(VertexBufferData, VertexBuffer.GetVertexData(), VertexBuffer.GetNumVertices() * VertexBuffer.GetStride());
 						RHICmdList.UnlockBuffer(VertexBuffer.VertexBufferRHI);
+
+						if (InRebuildTangents)
+						{
+							FStaticMeshVertexBuffer& TangentsVertexBuffer = LODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer;
+							void* TangentsBufferData = RHICmdList.LockBuffer(TangentsVertexBuffer.TangentsVertexBuffer.VertexBufferRHI, 0, TangentsVertexBuffer.GetTangentSize(), RLM_WriteOnly);
+							FMemory::Memcpy(TangentsBufferData, TangentsVertexBuffer.GetTangentData(), TangentsVertexBuffer.GetTangentSize());
+							RHICmdList.UnlockBuffer(TangentsVertexBuffer.TangentsVertexBuffer.VertexBufferRHI);
+						}
 					});
 		}
 	}

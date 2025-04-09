@@ -326,7 +326,6 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 	UpdateMeshDescriptionFromLODModel(OutSkeletalMesh);
 	//OutSkeletalMesh->InvalidateDeriveDataCacheGUID();
 
-	// Force a build of the Skeletal Mesh asset, updating the render data
 	OutSkeletalMesh->PostEditChange();
 
 	// Update the DNA vertex map since building the Skeletal Mesh can result in re-ordering of the render vertices

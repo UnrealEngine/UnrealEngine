@@ -4,18 +4,17 @@
 
 #include "InteractiveToolBuilder.h"
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "MetaHumanCharacterBodyIdentity.h"
-#include "HAL/Runnable.h"
-#include "HAL/RunnableThread.h"
 
 #include "MetaHumanCharacterEditorBodyEditingTools.generated.h"
 
 UENUM()
 enum class EMetaHumanCharacterBodyEditingTool : uint8
 {
+	Model,
 	Blend,
-	Fit,
 	Legacy
 };
 
@@ -41,72 +40,64 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
-USTRUCT()
-struct FMetaHumanCharacterBodyConstraintProperties
+UCLASS(Abstract)
+class UMetaHumanCharacterBodyModelSubToolBase : public UInteractiveToolPropertySet
 {
 	GENERATED_BODY()
 
-	UPROPERTY(VisibleAnywhere, Category = "Body")
+public:
+	virtual void SetEnabled(bool bInIsEnabled) {};
+};
+
+
+struct FMetaHumanCharacterBodyConstraintItem
+{
 	FName Name;
-	
-	UPROPERTY(EditAnywhere, Category = "Body")
 	bool bIsActive = false;
-	
-	UPROPERTY(EditAnywhere, Category = "Body")
 	float TargetMeasurement = 100.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Body")
 	float ActualMeasurement = 100.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Body")
 	float MinMeasurement = 0.0f;
-	
-	UPROPERTY(EditAnywhere, Category = "Body")
 	float MaxMeasurement = 200.0f;
+};
 
-	bool operator==(const FMetaHumanCharacterBodyConstraintProperties& Other) const
-	{
-		return Name == Other.Name && bIsActive == Other.bIsActive && TargetMeasurement == Other.TargetMeasurement;
-	}
+using FMetaHumanCharacterBodyConstraintItemPtr = TSharedPtr<FMetaHumanCharacterBodyConstraintItem>;
+
+
+UCLASS()
+class UMetaHumanCharacterParametricBodyProperties : public UMetaHumanCharacterBodyModelSubToolBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual void SetEnabled(bool bInIsEnabled) override;
+
+	void OnConstraintItemsChanged(bool bInCommitChange);
+
+	TArray<FMetaHumanCharacterBodyConstraintItemPtr> GetConstraintItems(const TArray<FName>& ConstraintNames);
+	void OnBodyStateChanged();
+	void UpdateMeasurements();
+
+	UPROPERTY(Transient)
+	bool bShowMeasurements = true;
+
+	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
+	TArray<TArray<FVector>> ActiveContours;
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyFitToolProperties : public UInteractiveToolPropertySet
+class UMetaHumanCharacterFixedCompatibilityBodyProperties : public UMetaHumanCharacterBodyModelSubToolBase
 {
 	GENERATED_BODY()
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Body")
-	TArray<FMetaHumanCharacterBodyConstraintProperties> BodyConstraints;
+	UPROPERTY(EditAnywhere, Category = "Test")
+	bool bFixedProperty = true;
 };
 
-class FMetaHumanCharacterBodyConstraintsRunner : public FRunnable
-{
-public:
-	FMetaHumanCharacterBodyConstraintsRunner(UMetaHumanCharacterEditorBodyFitTool* InBodyFitTool, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOriginalState);
-
-	void StartThread();
-
-	void EvaluateBodyConstraints(const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
-
-	virtual uint32 Run() override;
-	virtual void Stop() override;
-
-private:
-	std::atomic<bool> bIsRunning = false;
-	TUniquePtr<FRunnableThread> Thread;
-
-	TQueue<TArray<FMetaHumanCharacterBodyConstraint>> EvaluationQueue;
-	TWeakObjectPtr<UMetaHumanCharacterEditorBodyFitTool> BodyFitTool;
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> WorkingState;
-};
-
-/**
- * The Body Fit Tool allows the user to edit body constraints to fit a body to
- */
 UCLASS()
-class UMetaHumanCharacterEditorBodyFitTool : public USingleTargetWithSelectionTool
+class UMetaHumanCharacterEditorBodyModelTool : public UMetaHumanCharacterEditorToolWithSubTools
 {
 	GENERATED_BODY()
 
@@ -115,34 +106,18 @@ public:
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	
-	virtual bool HasCancel() const override { return true; }
-	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override { return true; }
 
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	//~End UInteractiveTool interface
 
-protected:
-	// Properties of the Body Tool. These are displayed in the details panel when the tool is activated
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorBodyFitToolProperties> BodyProperties;
-
-	// Reference to the MetaHumanCharacterActor being edited
-	UPROPERTY()
-	TObjectPtr<class UMetaHumanCharacter> MetaHumanCharacter;
-
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState;
+	void SetEnabledSubTool(UMetaHumanCharacterBodyModelSubToolBase* InSubTool, bool bInEnabled);
 
 private:
-	void OnBodyConstraintsChanged(const TArray<FMetaHumanCharacterBodyConstraintProperties>& InBodyConstraints);
-	void OnBodyConstraintEvaluationComplete(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InNewBodyState);
-	void UpdateActiveContours();
-
-	TUniquePtr<FMetaHumanCharacterBodyConstraintsRunner> BodyConstraintsRunner;
-	friend FMetaHumanCharacterBodyConstraintsRunner;
-
-	TArray<TArray<FVector>> ActiveContours;
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterParametricBodyProperties> ParametricBodyProperties;
+	
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterFixedCompatibilityBodyProperties> FixedCompatibilityBodyProperties;
 };
 
 UENUM()

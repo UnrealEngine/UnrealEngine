@@ -42,6 +42,7 @@ class SMetaHumanCharacterEditorToolPanel : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolPanel)
 		: _Content()
+		, _HeaderContent()
 		, _RoundedBorders(true)
 		, _Padding(FMargin(0.f))
 		{}
@@ -51,6 +52,9 @@ public:
 
 		/** The panel's main slot, used for displaying content. */
 		SLATE_DEFAULT_SLOT(FArguments, Content)
+		
+		/** The panel's additional header slot, used for displaying content in top right of header. */
+		SLATE_NAMED_SLOT(FArguments, HeaderContent)
 
 		/** Whether the panel should have rounded borders. */
 		SLATE_ARGUMENT(bool, RoundedBorders)

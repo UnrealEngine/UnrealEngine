@@ -86,8 +86,10 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/ConformTool_16", Icon16));
-	
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFitTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
+
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginLegacyBodyTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 
@@ -101,6 +103,32 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadCostumeTools"), new IMAGE_BRUSH_SVG("UI/Icons/CostumeToolsCategory", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/PipelineToolsCategory", Icon16));
+
+	// Parametric Body Checkbox
+	Set("MetaHumanCharacterEditorTools.ParametricBody.CheckBox", FCheckBoxStyle()
+		.SetUncheckedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/unpinned_20"), Icon20))
+		.SetUncheckedHoveredImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/unpinned_20"), Icon20))
+		.SetUncheckedPressedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/unpinned_20"), Icon20))
+		.SetCheckedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/pinned_20"), Icon20))
+		.SetCheckedHoveredImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/pinned_20"), Icon20))
+		.SetCheckedPressedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/pinned_20"), Icon20))
+		.SetUndeterminedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/mixed_pinned_20"), Icon20))
+		.SetUndeterminedHoveredImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/mixed_pinned_20"), Icon20))
+		.SetUndeterminedPressedImage(IMAGE_BRUSH(TEXT("UI/ParametricBody/mixed_pinned_20"), Icon20)));
+
+	Set("MetaHumanCharacterEditorTools.ParametricBody.TableRow", FTableRowStyle()
+		.SetSelectorFocusedBrush(FSlateNoResource())
+		.SetEvenRowBackgroundBrush(FSlateNoResource())
+		.SetOddRowBackgroundBrush(FSlateNoResource())
+		.SetEvenRowBackgroundHoveredBrush(FSlateNoResource())
+		.SetOddRowBackgroundHoveredBrush(FSlateNoResource())
+		.SetActiveBrush(FSlateNoResource())
+		.SetActiveHoveredBrush(FSlateNoResource())
+		.SetInactiveBrush(FSlateNoResource())
+		.SetInactiveHoveredBrush(FSlateNoResource()));
+
+	Set("MetaHumanCharacterEditorTools.ParametricBody.TableView", FTableViewStyle()
+		.SetBackgroundBrush(FSlateNoResource()));
 
 	// Skin
 	Set(TEXT("Skin.Accents.Head"), new IMAGE_BRUSH(TEXT("UI/SkinAccentRegions/SkinAccentsHead"), FVector2D{ 221.0, 285.0 }));

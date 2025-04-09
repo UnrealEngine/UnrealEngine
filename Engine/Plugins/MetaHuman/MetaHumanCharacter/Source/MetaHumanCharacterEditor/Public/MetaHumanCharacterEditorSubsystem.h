@@ -855,7 +855,7 @@ private:
 	 * This function does not evaluate the model and purely updates the skeletal mesh. It is the caller
 	 * responsibility to call Evaluate and obtain the vertices and normals to pass to this function.
 	 */
-	static void UpdateFaceMeshInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption, bool bInUpdateVertexNormals);
+	static void UpdateFaceMeshInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanRigEvaluatedState& InVerticesAndNormals, ELodUpdateOption InUpdateOption);
 
 
 	/**
@@ -889,7 +889,7 @@ public:
 	* Commits the Body State into the Character asset in order to be serialized when the asset is saved.
 	* If there are live Character actors registered against the subsystem, also update their face state.
 	*/
-	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState);
+	void CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode = EBodyMeshUpdateMode::Full);
 
 	/** 
 	 * Returns a reference to a delegate that fires whenever the body editing state of the given character is modified.
@@ -943,6 +943,8 @@ public:
 	 */
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
+	void SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
+
 	/**
 	 * Sets the body shape blendable type on the body editing state
 	 */
@@ -979,13 +981,11 @@ private:
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 		const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
 		ELodUpdateOption InUpdateOption, 
-		bool bInUpdateVertexNormals,
 		bool bInUpdateDnaState);
 
 	static void UpdateFaceFromBodyInternal(
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
-		ELodUpdateOption InUpdateOption, 
-		bool bInUpdateVertexNormals,
+		ELodUpdateOption InUpdateOption,
 		bool bInUpdateNeutral);
 	
 	static void ApplyBodyState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode);

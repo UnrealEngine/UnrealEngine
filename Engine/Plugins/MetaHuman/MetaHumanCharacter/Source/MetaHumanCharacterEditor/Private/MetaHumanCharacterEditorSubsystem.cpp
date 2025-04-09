@@ -1053,7 +1053,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHuma
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterIdentity::FState> InState)
 {
 	InCharacterData->FaceState = InState;
-	UpdateFaceMeshInternal(InCharacterData, InState->Evaluate(), ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true);
+	UpdateFaceMeshInternal(InCharacterData, InState->Evaluate(), ELodUpdateOption::All);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
 
 	InCharacterData->OnFaceStateChangedDelegate.Broadcast();
@@ -1128,7 +1128,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			check(UserData);
 
 			// this is needed to update the normals
-			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption, /*bInUpdateVertexNormals*/ true); 
+			UpdateFaceMeshInternal(CharacterData, VerticesAndNormals, InLodUpdateOption); 
 
 			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one
 			// For now test updating only the new data since the base mesh should match and the skinning may not be correct
@@ -1259,7 +1259,7 @@ void UMetaHumanCharacterEditorSubsystem::ResetCharacterFace(TNotNull<const UMeta
 
 	CharacterData->FaceState->Reset();
 
-	UpdateFaceMeshInternal(CharacterData, CharacterData->FaceState->Evaluate(), GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	UpdateFaceMeshInternal(CharacterData, CharacterData->FaceState->Evaluate(), GetUpdateOptionForEditing());
 }
 
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetFaceGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -1284,7 +1284,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceGizmo(
 	CharacterData->FaceState->TranslateGizmo(InGizmoIndex, InDelta, bInTranslateSymmetrically);
 
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
 
 	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 
@@ -1313,7 +1313,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmark(
 	CharacterData->FaceState->TranslateLandmark(InLandmarkIndex, InDelta, bInTranslateSymmetrically);
 	
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
 
 	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 
@@ -1373,7 +1373,7 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 		CharacterData->FaceState->BlendPresets(InRegionIndex, PresetStateWeights, InBlendOptions, bInBlendSymmetrically);
 
 		const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
-		UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+		UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
 	}
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
@@ -1561,7 +1561,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceS
 
 	// Update the actor face skel mesh to apply eyelashes and/or teeth geometry.
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
 }
 
 
@@ -1684,7 +1684,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinPropertiesToFaceState(TSharedR
 
 	// Update the actor face skel mesh
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing(), /*bInUpdateVertexNormals*/ false);
+	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateHFVariantFromSkinProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterSkinProperties& InSkinProperties) const
@@ -2191,33 +2191,20 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 	const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
-	ELodUpdateOption InUpdateOption,
-	bool bInUpdateVertexNormals)
+	ELodUpdateOption InUpdateOption)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal");
 
-	if (bInUpdateVertexNormals)
-	{
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
-			InCharacterData->FaceMesh,
-			InVerticesAndNormals,
-			*InCharacterData->FaceState,
-			*InCharacterData->FaceDnaToSkelMeshMap,
-			InUpdateOption,
-			EVertexPositionsAndNormals::Both);
-		USkelMeshDNAUtils::RebuildRenderData(InCharacterData->FaceMesh);
-	}
-	else
-	{
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
-			InCharacterData->FaceMesh,
-			InVerticesAndNormals,
-			*InCharacterData->FaceState,
-			*InCharacterData->FaceDnaToSkelMeshMap,
-			InUpdateOption,
-			EVertexPositionsAndNormals::PositionOnly);
-		USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->FaceMesh);
-	}
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		InCharacterData->FaceMesh,
+		InVerticesAndNormals,
+		*InCharacterData->FaceState,
+		*InCharacterData->FaceDnaToSkelMeshMap,
+		InUpdateOption,
+		EVertexPositionsAndNormals::Both);
+
+	const bool bRebuildTangents = true;
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->FaceMesh, bRebuildTangents);
 
 	ForEachCharacterActor(InCharacterData,
 		[](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
@@ -2452,32 +2439,32 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 
 	if (InUpdateMode == EBodyMeshUpdateMode::Minimal)
 	{
-		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ false);
-		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ false, /*bInUpdateNeutral*/ false);
+		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateFromStateDna*/ false);
+		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateNeutral*/ false);
 	}
 	else
 	{
 		check(InUpdateMode == EBodyMeshUpdateMode::Full);
 
-		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ true);
-		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
+		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
+		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
 	}
 
 	InCharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState)
+void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InState, EBodyMeshUpdateMode InUpdateMode)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::CommitBodyState");
 
 	FSharedBuffer BodyStateData;
 	InState->Serialize(BodyStateData);
-
+	
 	InCharacter->SetBodyStateData(BodyStateData);
 	InCharacter->MarkPackageDirty();
-
-	ApplyBodyState(InCharacter, InState, EBodyMeshUpdateMode::Full);
+	
+	ApplyBodyState(InCharacter, InState, InUpdateMode);
 }
 
 
@@ -2633,6 +2620,17 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 	return false;
 }
 
+void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	CharacterData->BodyState->EvaluateBodyConstraints(InBodyConstraints);
+	
+	// Update mesh
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ false);
+	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ false);
+}
+
 void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType");
@@ -2643,8 +2641,8 @@ void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMe
 
 	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ true);
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
+	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
+	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
@@ -2660,8 +2658,8 @@ void UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType(TNotNull<const UMetaH
 
 	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ true);
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateVertexNormals*/ true, /*bInUpdateNeutral*/ true);
+	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All,  /*bInUpdateFromStateDna*/ true);
+	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
@@ -2670,35 +2668,20 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, 
 	const FMetaHumanRigEvaluatedState& InVerticesAndNormals, 
 	ELodUpdateOption InUpdateOption, 
-	bool bInUpdateVertexNormals,
 	bool bInUpdateFromStateDna)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal");
 
-	if (bInUpdateVertexNormals)
-	{
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
-			InCharacterData->BodyMesh,
-			InVerticesAndNormals,
-			*InCharacterData->BodyState,
-			*InCharacterData->BodyDnaToSkelMeshMap,
-			InUpdateOption,
-			EVertexPositionsAndNormals::Both);
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		InCharacterData->BodyMesh,
+		InVerticesAndNormals,
+		*InCharacterData->BodyState,
+		*InCharacterData->BodyDnaToSkelMeshMap,
+		InUpdateOption,
+		EVertexPositionsAndNormals::Both);
 
-		USkelMeshDNAUtils::RebuildRenderData(InCharacterData->BodyMesh);
-	}
-	else
-	{
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
-			InCharacterData->BodyMesh,
-			InVerticesAndNormals,
-			*InCharacterData->BodyState,
-			*InCharacterData->BodyDnaToSkelMeshMap,
-			InUpdateOption,
-			EVertexPositionsAndNormals::PositionOnly);
-
-		USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->BodyMesh);
-	}
+	const bool bRebuildTangents = true;
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->BodyMesh, bRebuildTangents);
 
 	if (bInUpdateFromStateDna)
 	{
@@ -2707,9 +2690,16 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		{
 			TSharedRef<IDNAReader> StateDnaReader = InCharacterData->BodyState->StateToDna(BodyDNA);
 
+			// Already updated vertex positions and don't need to rebuild skel mesh
+			const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+
 			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
 				StateDnaReader, 
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All & ~FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh, // Already updated vertex positions
+				UpdateFlags,
 				InCharacterData->BodyDnaToSkelMeshMap, 
 				EMetaHumanCharacterOrientation::Y_UP,
 				InCharacterData->BodyMesh);
@@ -2721,7 +2711,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, ELodUpdateOption InUpdateOption, bool bInUpdateVertexNormals, bool bInUpdateNeutral)
+void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, ELodUpdateOption InUpdateOption, bool bInUpdateNeutral)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal");
 
@@ -2733,7 +2723,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<F
 
 	// Update face mesh
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
-	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, InUpdateOption, bInUpdateVertexNormals);
+	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, InUpdateOption);
 
 	// Update face mesh neutral
 	if (bInUpdateNeutral)
@@ -2769,8 +2759,8 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendBodyRegion(TNotNull<c
 
 		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
 
-		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ true, /*bInUpdateFromStateDna*/ false);
-		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateVertexNormals*/ false, /*bInUpdateNeutral*/ false);
+		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateFromStateDna*/ false);
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateNeutral*/ false);
 	}
 
 	return CharacterData->BodyState->GetRegionGizmos();

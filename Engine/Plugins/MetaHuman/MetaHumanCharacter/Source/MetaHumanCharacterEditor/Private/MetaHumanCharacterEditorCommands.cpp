@@ -4,6 +4,7 @@
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorEyesTool.h"
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
@@ -87,7 +88,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginBodyConformTools, "Conform", "Tool to conform body geometry", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyConformImportBodyDNATool, "Import DNA", "Conform from DNA", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyConformImportBodyTemplateTool, "From Template", "Conform from Template", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginBodyFitTool, "Body Fit", "Body Fit Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyModelTool, "Model", "Tool to edit body model", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyModelParametricTool, "Parametric", "Parametric Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginBodyFixedCompatibilityTool, "Fixed (Compatibility)", "Fixed Compatibility Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
@@ -122,7 +125,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
 {
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorPresetsTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyFitTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyConformTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyModelTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyBlendTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());

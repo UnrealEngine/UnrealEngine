@@ -130,12 +130,12 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 								.BorderImage(this, &SMetaHumanCharacterEditorToolPanel::GetPanelBorderBrush)
 								.BorderBackgroundColor(BorderBackgroundColor)
 								.Padding(2.f, 0.f)
-								.HAlign(HAlign_Left)
 								.VAlign(VAlign_Center)
 								[
 									SNew(SHorizontalBox)
 
 									+SHorizontalBox::Slot()
+									.HAlign(HAlign_Left)
 									.AutoWidth()
 									[
 										SAssignNew(ArrowButton, SMetaHumanCharacterEditorArrowButton)
@@ -143,11 +143,21 @@ void SMetaHumanCharacterEditorToolPanel::Construct(const FArguments& InArgs)
 									+ SHorizontalBox::Slot()
 									.Padding(4.f, 0.f)
 									.VAlign(VAlign_Center)
+									.HAlign(HAlign_Left)
 									.AutoWidth()
 									[
 										SNew(STextBlock)
 										.Text(InArgs._Label)
 										.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
+									]
+									+ SHorizontalBox::Slot()
+									.HAlign(HAlign_Right)
+									.Padding(2.f, 0.f)
+									[
+										SNew(SBox)
+										[
+											InArgs._HeaderContent.Widget
+										]
 									]
 								]
 							]

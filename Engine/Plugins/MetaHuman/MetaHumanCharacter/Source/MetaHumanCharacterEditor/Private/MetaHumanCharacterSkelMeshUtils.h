@@ -34,7 +34,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 		SkinWeights = 1 << 2,
 		DNABehavior = 1 << 3,
 		DNAGeometry = 1 << 4,
-		//MorphTargets = 1 << 5, // TODO
+		//MorphTargets = 1 << 6, // TODO
 		All = MAX_uint32
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EUpdateFlags);

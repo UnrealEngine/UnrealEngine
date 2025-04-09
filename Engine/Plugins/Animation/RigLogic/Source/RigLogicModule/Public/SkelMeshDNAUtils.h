@@ -48,8 +48,8 @@ public:
 	static void UpdateSkinWeights(USkeletalMesh* InSkelMesh, IDNAReader* InDNAReader, FDNAToSkelMeshMap* InDNAToSkelMeshMap, ELodUpdateOption InUpdateOption = ELodUpdateOption::LOD0Only);
 	/** Rechunks the mesh after the update **/
 	static void RebuildRenderData(USkeletalMesh* InSkelMesh);
-	/** Re-initialize vertex positions for rendering after the update **/
-	static void RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMesh);
+	/** Re-initialize vertex positions for rendering after the update, and optionally tangents **/
+	static void RebuildRenderData_VertexPosition(USkeletalMesh* InSkelMesh, bool InRebuildTangents = false);
 	/** Update joint behavior **/
 	/*  NOTE: DNAAsset->SetBehaviorReader needs to be called before this */
 	static void UpdateJointBehavior(USkeletalMeshComponent* InSkelMeshComponent);

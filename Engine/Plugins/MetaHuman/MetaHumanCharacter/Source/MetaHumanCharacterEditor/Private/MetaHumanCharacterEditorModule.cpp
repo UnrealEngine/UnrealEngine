@@ -16,7 +16,6 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorWardrobeToolCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterEditorBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorLegacyBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
@@ -106,9 +105,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorBodyFitToolProperties::StaticClass()->GetFName(),
-											 FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorBodyToolDetailCustomization::MakeInstance));
-
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorLegacyBodyToolProperties::StaticClass()->GetFName(),
 											 FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorLegacyBodyToolDetailCustomization::MakeInstance));
 
@@ -147,7 +143,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 	{
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorBodyFitToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorLegacyBodyToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName());

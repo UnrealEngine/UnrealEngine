@@ -1,0 +1,306 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SMetaHumanCharacterEditorBodyModelToolView.h"
+
+#include "Tools/MetahumanCharacterEditorBodyEditingTools.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SScrollBox.h"
+
+#define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBodyModelToolView"
+
+void SMetaHumanCharacterEditorBodyModelToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorToolWithSubTools* InTool)
+{
+	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetToolProperties() const
+{
+	TArray<UObject*> ToolProperties;
+	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
+	
+	constexpr bool bOnlyEnabled = true;
+	if (IsValid(BodyModelTool))
+	{
+		ToolProperties = BodyModelTool->GetToolProperties(bOnlyEnabled);
+	}
+
+	UObject* const* SubToolProperties = Algo::FindByPredicate(ToolProperties,
+		[](UObject* ToolProperty)
+		{
+			return IsValid(Cast<UMetaHumanCharacterBodyModelSubToolBase>(ToolProperty));
+		});
+
+	return SubToolProperties ? Cast<UInteractiveToolPropertySet>(*SubToolProperties) : nullptr;
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::MakeToolView()
+{
+	if(ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(ParametricSubToolView, SVerticalBox)
+					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolViewVisibility)
+				]
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(FixedCompatibilitySubToolView, SVerticalBox)
+					.Visibility(this, &SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility)
+				]
+			];
+
+		MakeParametricSubToolView();
+		MakeFixedCompatibilitySubToolView();
+
+		Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified);
+	}
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetParametricProperties() const
+{
+	UMetaHumanCharacterParametricBodyProperties* ParametricToolProperties = nullptr;
+	if (Tool.IsValid())
+	{
+		constexpr bool bOnlyEnabled = false;
+		Tool->GetToolProperties(bOnlyEnabled).FindItemByClass<UMetaHumanCharacterParametricBodyProperties>(&ParametricToolProperties);
+	}
+
+	return ParametricToolProperties;
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilityProperties() const
+{
+	UMetaHumanCharacterFixedCompatibilityBodyProperties* FixedCompatibilityToolProperties = nullptr;
+	if (Tool.IsValid())
+	{
+		constexpr bool bOnlyEnabled = false;
+		Tool->GetToolProperties(bOnlyEnabled).FindItemByClass<UMetaHumanCharacterFixedCompatibilityBodyProperties>(&FixedCompatibilityToolProperties);
+	}
+
+	return FixedCompatibilityToolProperties;
+}
+
+
+void SMetaHumanCharacterEditorBodyModelToolView::MakeParametricSubToolView()
+{
+	if (ParametricSubToolView.IsValid())
+	{
+		ParametricSubToolView->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateParametricSubToolViewSection()
+				]
+			];
+	}
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilitySubToolView()
+{
+	if (FixedCompatibilitySubToolView.IsValid())
+	{
+		FixedCompatibilitySubToolView->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateFixedCompatibilitySubToolViewMaterialSection()
+				]
+			];
+	}
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
+{
+	const TSharedRef<SWidget> ParametricConstraintsWidget =
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelShape", "Shape"), {
+				FName(TEXT("Body Type")),
+				FName(TEXT("Muscularity")),
+				FName(TEXT("Fat")),
+				FName(TEXT("Height"))
+			})
+		]
+		
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelUpperTorso", "Upper Torso"), {
+					FName(TEXT("Bust")),
+					FName(TEXT("Underbust")),
+					FName(TEXT("Bust Span")),
+					FName(TEXT("Across Shoulder")),
+					FName(TEXT("Neck to Waist"))
+				})
+			]
+
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLowerTorso", "Lower Torso"), {
+					FName(TEXT("Waist")),
+					FName(TEXT("Hip")),
+					FName(TEXT("High Hip"))
+				})
+			]
+
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelNeck", "Neck"), {
+					FName(TEXT("Neck")),
+					FName(TEXT("Neck Base"))
+				})
+			]
+
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelArms", "Arms"), {
+					FName(TEXT("Upper Arm Length")),
+					FName(TEXT("Lower Arm Length")),
+					FName(TEXT("Bicep")),
+					FName(TEXT("Elbow")),
+					FName(TEXT("Wrist"))
+				})
+			]
+
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelLegs", "Legs"), {
+					FName(TEXT("Knee")),
+					FName(TEXT("Thigh")),
+					FName(TEXT("Calf"))
+				})
+			]
+
+		+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateParametricConstraintsPanel(LOCTEXT("ConstraintGroupLabelDiagnostics", "Diagnostics"), {
+					FName(TEXT("Inseam")),
+					FName(TEXT("Front Interscye Length")),
+					FName(TEXT("Rise"))
+					},
+					true)
+			];
+
+	return ParametricConstraintsWidget;
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricConstraintsPanel(const FText& Label, const TArray<FName>& ConstraintNames, bool bDiagnosticsView)
+{
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties());
+	TArray<FMetaHumanCharacterBodyConstraintItemPtr> Constraints = ParametricBodyProperties->GetConstraintItems(ConstraintNames);
+
+	return SNew(SMetaHumanCharacterEditorParametricConstraintsPanel)
+				.Label(Label)
+				.ListItemsSource(&Constraints)
+				.OnConstraintsChanged(this, &SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged)
+				.DiagnosticsView(bDiagnosticsView);
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(bool bInCommit)
+{
+	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnConstraintItemsChanged(bInCommit);
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateFixedCompatibilitySubToolViewMaterialSection()
+{
+	return SNullWidget::NullWidget;
+}
+
+void SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified()
+{
+	UMetaHumanCharacterBodyModelSubToolBase* EnabledSubToolProperties = Cast<UMetaHumanCharacterBodyModelSubToolBase>(GetToolProperties());
+	if (EnabledSubToolProperties)
+	{
+		UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
+		if (BodyModelTool)
+		{
+			BodyModelTool->SetEnabledSubTool(EnabledSubToolProperties, true);
+	
+			TArray<UObject*> AllSubToolProperties = Tool->GetToolProperties(false);
+			for (int32 Ind = 0; Ind < AllSubToolProperties.Num(); ++Ind)
+			{
+				if (AllSubToolProperties[Ind] != EnabledSubToolProperties)
+				{
+					UMetaHumanCharacterBodyModelSubToolBase* SubTool = Cast<UMetaHumanCharacterBodyModelSubToolBase>(AllSubToolProperties[Ind]);
+					if (SubTool)
+					{
+						BodyModelTool->SetEnabledSubTool(SubTool, false);
+					}
+				}
+			}
+		}
+	}
+}
+
+EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetParametricSubToolViewVisibility() const
+{
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties()));
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SMetaHumanCharacterEditorBodyModelToolView::GetFixedCompatibilitySubToolViewVisibility() const
+{
+	const bool bIsVisible = IsValid(Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetToolProperties()));
+	return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+#undef LOCTEXT_NAMESPACE
