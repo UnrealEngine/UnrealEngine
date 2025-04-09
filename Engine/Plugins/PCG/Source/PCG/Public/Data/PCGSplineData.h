@@ -28,8 +28,31 @@ class PCG_API UPCGSplineData : public UPCGPolyLineData
 public:
 	UPCGSplineData();
 
+	/**
+	 * Initialize a spline data from a Spline Component.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SplineData", meta = (DisplayName = "Initialize From Spline Component"))
 	void Initialize(const USplineComponent* InSpline);
+
+	/**
+	 * Initialize a spline data
+	 * @param InSplinePoints       List of control points.
+	 * @param bInClosedLoop        If the spline is closed or not.
+	 * @param InTransform          Transform of the spline
+	 * @param InOptionalEntryKeys  Optional list of metadata entry keys to setup for the control points. Need to the same size as the number of control points.
+	 */
 	void Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bInClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys = {});
+
+	/**
+	 * Initialize a spline data
+	 * @param InSplinePoints       List of control points.
+	 * @param bInClosedLoop        If the spline is closed or not.
+	 * @param InTransform          Transform of the spline
+	 * @param InOptionalEntryKeys  Optional list of metadata entry keys to setup for the control points. Need to the same size as the number of control points.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "SplineData", meta = (DisplayName = "Initialize From Spline Points", AutoCreateRefTerm = "InOptionalEntryKeys"))
+	void K2_Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bInClosedLoop, const FTransform& InTransform, TArray<int64> InOptionalEntryKeys);
+	
 	void Initialize(const FPCGSplineStruct& InSplineStruct);
 	void ApplyTo(USplineComponent* InSpline) const;
 
@@ -82,6 +105,12 @@ protected:
 	virtual void CopySplineData(UPCGSplineData* InCopy) const;
 
 	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
+
+	UFUNCTION(BlueprintCallable, Category = "SplineData")
+	TArray<FSplinePoint> GetSplinePoints() const;
+
+	UFUNCTION(BlueprintCallable, Category = "SplineData")
+	TArray<int64> GetMetadataEntryKeysForSplinePoints() const;
 
 public:
 	// Minimal data needed to replicate the behavior from USplineComponent

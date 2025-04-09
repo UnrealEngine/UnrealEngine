@@ -32,6 +32,11 @@ FVector::FReal UPCGPolyLineData::GetLength() const
 	return Length;
 }
 
+FTransform UPCGPolyLineData::K2_GetTransformAtDistance(int SegmentIndex, double Distance, FBox& OutBounds, bool bWorldSpace) const
+{
+	return GetTransformAtDistance(SegmentIndex, Distance, bWorldSpace, &OutBounds);
+}
+
 float UPCGPolyLineData::GetInputKeyAtAlpha(float Alpha) const
 {
 	Alpha = FMath::Clamp(Alpha, 0, 1);

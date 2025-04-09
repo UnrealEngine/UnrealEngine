@@ -64,6 +64,12 @@ void UPCGSplineData::Initialize(const TArray<FSplinePoint>& InSplinePoints, bool
 	CachedBounds = CachedBounds.TransformBy(InTransform);
 }
 
+void UPCGSplineData::K2_Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bInClosedLoop, const FTransform& InTransform,
+	TArray<int64> InOptionalEntryKeys)
+{
+	Initialize(InSplinePoints, bInClosedLoop, InTransform, std::move(InOptionalEntryKeys));
+}
+
 void UPCGSplineData::Initialize(const FPCGSplineStruct& InSplineStruct)
 {
 	SplineStruct = InSplineStruct;
@@ -425,6 +431,34 @@ const UPCGBasePointData* UPCGSplineData::CreateBasePointData(FPCGContext* Contex
 	UE_LOG(LogPCG, Verbose, TEXT("Spline generated %d points"), Data->GetNumPoints());
 
 	return Data;
+}
+
+TArray<FSplinePoint> UPCGSplineData::GetSplinePoints() const
+{
+	const FInterpCurveVector& ControlPointsPosition = SplineStruct.GetSplinePointsPosition();
+	const FInterpCurveQuat& ControlPointsRotation = SplineStruct.GetSplinePointsRotation();
+	const FInterpCurveVector& ControlPointsScale = SplineStruct.GetSplinePointsScale();
+
+	TArray<FSplinePoint> ControlPoints;
+	ControlPoints.Reserve(ControlPointsPosition.Points.Num());
+
+	for (int i = 0; i < ControlPointsPosition.Points.Num() - 1; ++i)
+	{
+		ControlPoints.Emplace(static_cast<float>(ControlPoints.Num()),
+			ControlPointsPosition.Points[i].OutVal,
+			ControlPointsPosition.Points[i].ArriveTangent,
+			ControlPointsPosition.Points[i].LeaveTangent,
+			ControlPointsRotation.Points[i].OutVal.Rotator(),
+			ControlPointsScale.Points[i].OutVal,
+			ConvertInterpCurveModeToSplinePointType(ControlPointsPosition.Points[i].InterpMode));
+	}
+
+	return ControlPoints;
+}
+
+TArray<int64> UPCGSplineData::GetMetadataEntryKeysForSplinePoints() const
+{
+	return TArray<int64>(SplineStruct.GetConstControlPointsEntryKeys());
 }
 
 FBox UPCGSplineData::GetBounds() const
