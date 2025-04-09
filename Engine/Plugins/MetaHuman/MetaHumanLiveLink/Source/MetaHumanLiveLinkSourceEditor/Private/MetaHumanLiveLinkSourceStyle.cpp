@@ -4,14 +4,15 @@
 
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "Styling/CoreStyle.h"
 
 
 
 FMetaHumanLiveLinkSourceStyle::FMetaHumanLiveLinkSourceStyle() : FSlateStyleSet(TEXT("MetaHumanLiveLinkSourceStyle"))
 {
-	SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate/Icons"));
+	SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	Set("Refresh", new IMAGE_BRUSH(TEXT("icon_Refresh_16x"), FVector2D(16, 16)));
+	Set("Refresh", new IMAGE_BRUSH_SVG("Starship/Common/Update", CoreStyleConstants::Icon16x16));
 }
 
 void FMetaHumanLiveLinkSourceStyle::Register()
