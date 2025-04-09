@@ -103,6 +103,7 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 			[
 				SNew(SImage)
 				.DesiredSizeOverride(FVector2D(ImageSize))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(FAppStyle::GetBrush(TEXT("HorizontalAlignment_Left")))
 			]
 		]
@@ -146,6 +147,7 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 					.Padding(0.f, 4.f)
 					[
 						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image_Lambda([this]()
 							{
 								const FName BrushName = (WeakTool.IsValid() && WeakTool.Pin()->IsAutoAppying())
@@ -177,6 +179,7 @@ TSharedRef<SWidget> SAvaStaggerTool::ConstructApplyRow()
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(FVector2D(ImageSize))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::GetBrush(TEXT("PropertyWindow.DiffersFromDefault")))
 				]
 			]

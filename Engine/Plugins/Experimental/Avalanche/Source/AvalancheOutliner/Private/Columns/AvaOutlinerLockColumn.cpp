@@ -24,6 +24,7 @@ SHeaderRow::FColumn::FArguments FAvaOutlinerLockColumn::ConstructHeaderRowColumn
 		.DefaultTooltip(GetColumnDisplayNameText())
 		[
 			SNew(SImage)
+			.ColorAndOpacity(FSlateColor::UseForeground())
 			.Image(FAppStyle::GetBrush("Icons.Lock"))
 		];
 }

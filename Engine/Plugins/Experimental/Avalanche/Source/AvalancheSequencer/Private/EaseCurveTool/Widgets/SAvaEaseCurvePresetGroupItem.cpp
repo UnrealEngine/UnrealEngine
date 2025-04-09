@@ -70,7 +70,7 @@ void SAvaEaseCurvePresetGroupItem::Construct(const FArguments& InArgs, const TSh
 							SNew(STextBlock)
 							.TextStyle(FAppStyle::Get(), TEXT("Menu.Label"))
 							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-							.ColorAndOpacity(FStyleColors::White)
+							.ColorAndOpacity(FSlateColor::UseForeground())
 							.Text(FText::FromString(Preset->Name))
 							.ToolTipText(ItemTooltipText)
 						]
@@ -91,6 +91,7 @@ void SAvaEaseCurvePresetGroupItem::Construct(const FArguments& InArgs, const TSh
 								[
 									SNew(SImage)
 									.DesiredSizeOverride(FVector2D(10.f))
+									.ColorAndOpacity(FSlateColor::UseForeground())
 									.Image(FAppStyle::GetBrush(TEXT("Icons.Delete")))
 								]
 							]

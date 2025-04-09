@@ -80,6 +80,7 @@ void SAvaOutlinerItemFilters::Construct(const FArguments& InArgs, const TSharedR
 				+ SOverlay::Slot()
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAvaOutlinerStyle::Get().GetBrush(TEXT("AvaOutliner.FilterIcon")))
 					.DesiredSizeOverride(FVector2D(24.f))
 				]
@@ -88,6 +89,7 @@ void SAvaOutlinerItemFilters::Construct(const FArguments& InArgs, const TSharedR
 				.VAlign(VAlign_Bottom)
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(this, &SAvaOutlinerItemFilters::GetFilterItemMenuButtonIcon)
 					.DesiredSizeOverride(FVector2D(12.f))
 					.RenderTransform(FSlateRenderTransform(FVector2f(2.f, 0.f)))

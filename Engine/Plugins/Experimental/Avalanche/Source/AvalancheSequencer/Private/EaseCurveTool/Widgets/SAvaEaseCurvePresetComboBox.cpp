@@ -68,6 +68,7 @@ TSharedRef<SWidget> SAvaEaseCurvePresetComboBox::GenerateSearchRowWidget()
 			[
 				SNew(SImage)
 				.DesiredSizeOverride(ButtonImageSize)
+				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(FAppStyle::GetBrush(TEXT("Icons.Refresh")))
 			]
 		];
@@ -87,6 +88,7 @@ TSharedRef<SWidget> SAvaEaseCurvePresetComboBox::GenerateSearchRowWidget()
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(ButtonImageSize)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::GetBrush(TEXT("Icons.FolderOpen")))
 				]
 			];
@@ -108,6 +110,7 @@ TSharedRef<SWidget> SAvaEaseCurvePresetComboBox::GenerateSearchRowWidget()
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(ButtonImageSize)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::GetBrush(TEXT("Icons.Edit")))
 				]
 			];
@@ -128,6 +131,7 @@ TSharedRef<SWidget> SAvaEaseCurvePresetComboBox::GenerateSearchRowWidget()
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(ButtonImageSize)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::GetBrush(TEXT("Icons.Plus")))
 				]
 			];
@@ -180,6 +184,7 @@ void SAvaEaseCurvePresetComboBox::UpdateGroupsContent()
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.TextStyle(FAppStyle::Get(), TEXT("HintText"))
 					.Text(InText)
 				];

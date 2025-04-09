@@ -35,6 +35,7 @@ void SAvaOutlinerItemChip::Construct(const FArguments& InArgs
 				.Stretch(EStretch::ScaleToFit)
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(InItem, &IAvaOutlinerItem::GetIconBrush)
 				]
 			]

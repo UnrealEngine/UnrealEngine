@@ -61,10 +61,12 @@ void SAvaEaseCurvePreset::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.DesiredSizeOverride(FVector2D(FAvaEaseCurveStyle::Get().GetFloat(TEXT("ToolButton.ImageSize"))))
+						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image(FAppStyle::GetBrush(TEXT("Icons.Plus")))
 					]
 				]
 			]
+			
 			+ SWidgetSwitcher::Slot()
 			[
 				SNew(SHorizontalBox)
@@ -90,6 +92,7 @@ void SAvaEaseCurvePreset::Construct(const FArguments& InArgs)
 					[
 						SNew(SImage)
 						.DesiredSizeOverride(FVector2D(FAvaEaseCurveStyle::Get().GetFloat(TEXT("ToolButton.ImageSize"))))
+						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image(FAppStyle::GetBrush(TEXT("Icons.X")))
 					]
 				]

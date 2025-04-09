@@ -116,6 +116,7 @@ TSharedRef<SCheckBox> SAvaStaggerOperationPoint::CreateButton(const float InValu
 			.VAlign(VAlign_Center)
 			[
 				SNew(SImage)
+				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(FAppStyle::GetBrush(InImageBrushName))
 			]
 		];

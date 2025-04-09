@@ -101,6 +101,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 				.ButtonContent()
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
 				]
 			]
@@ -114,6 +115,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 				.ToolTipText(LOCTEXT("ChannelPinToolTip", "Pin the channel across all profiles."))
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(this, &SAvaBroadcastChannel::GetChannelPinBrush)
 				]
 			]
@@ -127,6 +129,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 				.ToolTipText(this, &SAvaBroadcastChannel::GetChannelMaximizeRestoreTooltipText)
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(this, &SAvaBroadcastChannel::GetChannelMaximizeRestoreBrush)
 				]
 			]
@@ -141,6 +144,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 				.ToolTipText(LOCTEXT("ChannelRemoveToolTip", "Remove this channel."))
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Icons.X"))
 				]
 			]
@@ -165,6 +169,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 					.OnGetMenuContent(this, &SAvaBroadcastChannel::GetChannelStatusOptions)
 					[
 						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
 						.Image(this, &SAvaBroadcastChannel::GetChannelStatusBrush)
 					]				
 				]
@@ -192,6 +197,7 @@ void SAvaBroadcastChannel::Construct(const FArguments& InArgs, const TSharedPtr<
 				.ToolTipText(LOCTEXT("ChannelTypeToggleToolTip", "Toggles between \"Program\" or \"Preview\" channel type."))
 				[
 					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(this, &SAvaBroadcastChannel::GetChannelTypeBrush)
 				]
 			]
@@ -806,8 +812,11 @@ void SAvaBroadcastChannel::OnChannelQualitySettingsChanged(const FPropertyChange
 	}
 }
 
-TSharedRef<SWidget> SAvaBroadcastChannel::GetQualitySettingsDetails() const
+TSharedRef<SWidget> SAvaBroadcastChannel::GetQualitySettingsDetails()
 {
+	// We need to recreate the details view to update presets from the config the user may have changed
+	CreateQualitySettingsDetails();
+
 	return SNew(SBox)
 		.MaxDesiredHeight(500.f)
 		.MinDesiredWidth(120.f)

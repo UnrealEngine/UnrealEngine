@@ -86,6 +86,7 @@ void SAvaEaseCurvePresetGroup::Construct(const FArguments& InArgs)
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(FVector2D(10.f))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::GetBrush(TEXT("Icons.Delete")))
 				]
 			]
