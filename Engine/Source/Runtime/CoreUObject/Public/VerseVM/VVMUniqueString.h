@@ -12,6 +12,7 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMGlobalHeapCensusRoot.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMLazyInitialized.h"
 #include "VerseVM/VVMWeakBarrier.h"
 
 namespace Verse

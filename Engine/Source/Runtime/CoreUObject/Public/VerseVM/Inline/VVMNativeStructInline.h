@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMObject.h"
 

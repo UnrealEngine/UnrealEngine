@@ -86,6 +86,14 @@ public:
 		return *this;
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Value)
+	{
+		InnerArchive << Value;
+		return *this;
+	}
+#endif
+
 	virtual void Serialize(void* V, int64 Length) override
 	{
 		InnerArchive.Serialize(V, Length);

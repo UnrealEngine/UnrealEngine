@@ -12,13 +12,12 @@ namespace Verse
 
 inline VValueObject& VValueObject::NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType)
 {
-	return *new (AllocateCell(Context, InEmergentType)) VValueObject(Context, InEmergentType);
+	return *new (AllocateCell(Context, *InEmergentType.CppClassInfo, InEmergentType.Shape->NumIndexedFields)) VValueObject(Context, InEmergentType);
 }
 
-inline std::byte* VValueObject::AllocateCell(FAllocationContext Context, VEmergentType& InEmergentType)
+inline std::byte* VValueObject::AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields)
 {
-	const uint64 NumIndexedFields = InEmergentType.Shape->NumIndexedFields;
-	return Context.AllocateFastCell(DataOffset(*InEmergentType.CppClassInfo) + NumIndexedFields * sizeof(VRestValue));
+	return Context.AllocateFastCell(DataOffset(CppClassInfo) + NumIndexedFields * sizeof(VRestValue));
 }
 
 inline VValueObject::VValueObject(FAllocationContext Context, VEmergentType& InEmergentType)

@@ -50,7 +50,6 @@ private:
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Value(Context, InValue)
 	{
-		check(!InValue.IsUninitialized());
 	}
 
 	TWriteBarrier<VValue> Value;

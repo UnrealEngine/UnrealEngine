@@ -339,6 +339,18 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(NextTask, TEXT("NextTask"));
 }
 
+void VTask::SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor)
+{
+	// VTask does not support serialization
+	VCell::SerializeLayout(Context, This, Visitor);
+}
+
+void VTask::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	// VTask does not support serialization
+	VCell::SerializeImpl(Context, Visitor);
+}
+
 DEFINE_DERIVED_VCPPCLASSINFO(VSemaphore);
 TGlobalTrivialEmergentTypePtr<&VSemaphore::StaticCppClassInfo> VSemaphore::GlobalTrivialEmergentType;
 

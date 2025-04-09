@@ -14,6 +14,7 @@
 namespace Verse
 {
 DEFINE_DERIVED_VCPPCLASSINFO(VValueObject);
+TGlobalTrivialEmergentTypePtr<&VValueObject::StaticCppClassInfo> VValueObject::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
 void VValueObject::VisitReferencesImpl(TVisitor& Visitor)
@@ -172,5 +173,89 @@ FOpResult VValueObject::FreezeImpl(FAllocationContext Context)
 	V_RETURN(NewObject);
 }
 
+void VValueObject::SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor)
+{
+	uint32 NumIndexedFields = 0;
+	if (!Visitor.IsLoading())
+	{
+		VEmergentType* EmergentType = This->GetEmergentType();
+		NumIndexedFields = EmergentType->Shape->NumIndexedFields;
+	}
+
+	Visitor.Visit(NumIndexedFields, TEXT("NumIndexedFields"));
+	if (Visitor.IsLoading())
+	{
+		VEmergentType& TrivialEmergentType = GlobalTrivialEmergentType.Get(Context, true);
+		This = new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VValueObject(Context, TrivialEmergentType);
+		for (uint64 Index = 0; Index < NumIndexedFields; ++Index)
+		{
+			new (This->GetFieldData(StaticCppClassInfo) + Index) VRestValue();
+		}
+	}
+}
+
+void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+{
+	VClass* Class = nullptr;
+	TArray<TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>> Fields;
+	if (!Visitor.IsLoading())
+	{
+		VEmergentType* EmergentType = GetEmergentType();
+		Class = &EmergentType->Type->StaticCast<VClass>();
+		Fields.Reserve(EmergentType->Shape->NumIndexedFields);
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			if (It->Value.Type == EFieldType::Offset)
+			{
+				TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field = Fields.Emplace_GetRef();
+				Field.Key.Set(Context, *It->Key);
+				Field.Value.Set(Context, GetFieldData(StaticCppClassInfo)[It->Value.Index].Get(Context));
+			}
+		}
+	}
+
+	Visitor.Visit(reinterpret_cast<VCell*&>(Class), TEXT("Class"));
+	int32 NumIndexedFields = Fields.Num();
+	Visitor.Visit(NumIndexedFields, TEXT("NumIndexedFields"));
+	if (Visitor.IsLoading())
+	{
+		Fields.SetNum(NumIndexedFields);
+	}
+	Visitor.Visit(Fields.GetData(), Fields.Num(), TEXT("Fields"));
+	if (Visitor.IsLoading())
+	{
+		TArray<VArchetype::VEntry> Entries;
+		Entries.Reserve(Fields.Num());
+		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)
+		{
+			Entries.Add(VArchetype::VEntry::Field(Context, *Field.Key, false, false, false, VValue()));
+		}
+		VArchetype& Archetype = VArchetype::New(Context, Entries);
+		Archetype.Class.Set(Context, *Class);
+		Archetype.NextArchetype.Set(Context, Class->GetArchetype());
+
+		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForVObject(Context, &StaticCppClassInfo, Archetype);
+		SetEmergentType(Context, &EmergentType);
+		if (Class->IsStruct())
+		{
+			SetIsStruct();
+		}
+		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)
+		{
+			bool bCreated = CreateField(*Field.Key);
+			V_DIE_UNLESS(bCreated);
+			Verse::FOpResult Result = SetField(Context, *Field.Key, Field.Value.Get());
+			V_DIE_UNLESS(Result.IsReturn());
+		}
+
+		// TODO(FORT-881643): Run the class constructor to initialize new defaulted fields.
+		//
+		// Classes exported from the same package cannot introduce new fields without also
+		// recooking the object, so this only matters for imported classes.
+		//
+		// However, the class constructor is not guaranteed to be invokable by this point.
+		// This guarantee may be simpler to provide for imported classes only.
+	}
+}
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

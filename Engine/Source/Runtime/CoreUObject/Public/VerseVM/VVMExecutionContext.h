@@ -56,7 +56,7 @@ struct FExecutionContext
 #endif
 	}
 
-#if !WITH_VERSE_BPVM
+#if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 	::Verse::FRunningContext GetContext()
 	{
 		return Impl;

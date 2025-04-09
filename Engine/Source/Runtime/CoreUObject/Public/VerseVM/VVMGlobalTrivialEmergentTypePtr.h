@@ -4,33 +4,21 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VVMEmergentType.h"
-#include "VVMGlobalHeapRoot.h"
-#include "VVMLazyInitialized.h"
-#include "VVMMarkStack.h"
-#include "VVMWriteBarrier.h"
+#include "VerseVM/VVMContext.h"
+#include <atomic>
 
 namespace Verse
 {
 
-struct FGlobalTrivialEmergentTypePtrRoot : FGlobalHeapRoot
-{
-	FGlobalTrivialEmergentTypePtrRoot(FAccessContext Context, VEmergentType* Type)
-		: EmergentType(Context, Type)
-	{
-	}
-
-	COREUOBJECT_API void Visit(FMarkStackVisitor& Visitor) override;
-
-	TWriteBarrier<VEmergentType> EmergentType;
-};
+struct VCppClassInfo;
+struct VEmergentType;
 
 struct FGlobalTrivialEmergentTypePtr
 {
 	FGlobalTrivialEmergentTypePtr() = default;
 
 protected:
-	VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo)
+	VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape)
 	{
 		VEmergentType* Result = EmergentType.load(std::memory_order_relaxed);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
@@ -40,11 +28,11 @@ protected:
 		}
 		else
 		{
-			return Create(Context, ClassInfo);
+			return GetSlow(Context, ClassInfo, bWithShape);
 		}
 	}
 
-	COREUOBJECT_API VEmergentType& Create(FAllocationContext Context, VCppClassInfo* ClassInfo);
+	COREUOBJECT_API VEmergentType& GetSlow(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape);
 
 	std::atomic<VEmergentType*> EmergentType = nullptr;
 };
@@ -54,9 +42,9 @@ struct TGlobalTrivialEmergentTypePtr : public FGlobalTrivialEmergentTypePtr
 {
 	TGlobalTrivialEmergentTypePtr() = default;
 
-	VEmergentType& Get(FAllocationContext Context)
+	VEmergentType& Get(FAllocationContext Context, bool bWithShape = false)
 	{
-		return FGlobalTrivialEmergentTypePtr::Get(Context, ClassInfo);
+		return FGlobalTrivialEmergentTypePtr::Get(Context, ClassInfo, bWithShape);
 	}
 };
 

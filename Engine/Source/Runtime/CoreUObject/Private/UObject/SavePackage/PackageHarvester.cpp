@@ -781,6 +781,7 @@ void FPackageHarvester::ProcessCellExport(const FExportWithContext& InProcessCon
 	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 	FStructuredArchiveFromArchive StructuredArchive(*this);
 	Verse::FStructuredArchiveVisitor Visitor(Context, StructuredArchive.GetSlot().EnterRecord());
+	Export->GetCppClassInfo()->SerializeLayout(Context, Export, Visitor);
 	Export->Serialize(Context, Visitor);
 }
 

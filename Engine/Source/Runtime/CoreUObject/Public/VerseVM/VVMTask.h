@@ -79,7 +79,8 @@ struct VTask : VValueObject
 	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
-		VTask& Result = *new (AllocateCell(Context, TaskEmergentType)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
+		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
+		VTask& Result = *new (AllocateCell(Context, StaticCppClassInfo, NumIndexedFields)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
 		if (FDebugger* Debugger = GetDebugger())
 		{
 			Debugger->AddTask(Context, Result);
@@ -189,6 +190,9 @@ struct VTask : VValueObject
 	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
 
 	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
+
+	static void SerializeLayout(FAllocationContext Context, VTask*& This, FStructuredArchiveVisitor& Visitor);
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	enum class EEndTaskProcedureRegister : uint32

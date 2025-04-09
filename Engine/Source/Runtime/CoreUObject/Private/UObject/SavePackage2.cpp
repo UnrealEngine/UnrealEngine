@@ -54,7 +54,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseStruct.h"
 #endif
@@ -1804,44 +1806,18 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 				// TODO: This may make more sense behind something like GetPreloadCellDependencies
 				Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
-				if (Export.Object->IsA(UVerseClass::StaticClass()))
+				if (Export.Object->IsA(UVerseClass::StaticClass()) || Export.Object->IsA(UVerseStruct::StaticClass()))
 				{
-					// Load inheritance chain and native methods before linking
+					// VClass is used to construct VShape during linking.
 					Verse::VClass* Class = CastChecked<UVerseClass>(Export.Object)->Class.Get();
-					for (Verse::TWriteBarrier<Verse::VClass>& Inherited : Class->GetInherited())
-					{
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Inherited.Get()]);
-					}
-					Verse::VArchetype& Archetype = Class->GetArchetype();
-					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Archetype]);
-					for (int32 Index = 0; Index < Archetype.NumEntries; ++Index)
-					{
-						Verse::VArchetype::VEntry& Entry = Archetype.Entries[Index];
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Entry.Name.Get()]);
-						if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
-						{
-							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
-						}
-					}
+					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Class]);
 
-					// Load VPackage entries used for native binding before linking
+					// Native members are bound via the VPackage during linking.
+					// Their names are VUniqueStrings, which are fully deserialized at creation time.
 					if (Class->IsNativeBound())
 					{
 						Verse::VPackage* VersePackage = &Class->GetPackage();
-						Verse::VArray* VersePackageName = &VersePackage->GetName();
 						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackage]);
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackageName]);
-					}
-				}
-				if (Export.Object->IsA(UVerseStruct::StaticClass()))
-				{
-					Verse::VClass* Class = CastChecked<UVerseStruct>(Export.Object)->Class.Get();
-					if (Class->IsNativeBound())
-					{
-						Verse::VPackage* VersePackage = &Class->GetPackage();
-						Verse::VArray* VersePackageName = &VersePackage->GetName();
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackage]);
-						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[VersePackageName]);
 					}
 				}
 #endif
@@ -2002,11 +1978,47 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 			{
+				// TODO: These may make more sense behind something like GetPreloadCellDependencies
 				SerializationBeforeSerializationDependencies.Reset();
-				if (Verse::VPackage* Package = Export.Cell->DynamicCast<Verse::VPackage>())
+				if (Verse::VMapBase* Map = Export.Cell->DynamicCast<Verse::VMapBase>())
 				{
-					FPackageIndex Index = Linker->CellIndicesMap[&Package->GetName()];
-					SerializationBeforeSerializationDependencies.Add(Index);
+					// Map keys are compared during insertion.
+					for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
+					{
+						if (Verse::VCell* Key = Pair.Key.ExtractCell())
+						{
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Key]);
+						}
+					}
+				}
+				if (Verse::VClass* Class = Export.Cell->DynamicCast<Verse::VClass>())
+				{
+					// VClass and VArchetype hierarchy is used when constructing VShapes.
+					// This is done both by UVerseClass/UVerseStruct linking and VValueObject serialization.
+					for (Verse::TWriteBarrier<Verse::VClass>& Inherited : Class->GetInherited())
+					{
+						SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Inherited.Get()]);
+					}
+					Verse::VArchetype& Archetype = Class->GetArchetype();
+					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Archetype]);
+					for (int32 Index = 0; Index < Archetype.NumEntries; ++Index)
+					{
+						Verse::VArchetype::VEntry& Entry = Archetype.Entries[Index];
+						// TODO: VTypes also depend on their component types (array element, etc.)
+						if (Verse::VCell* Type = Entry.Type.Get().ExtractCell())
+						{
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Type]);
+						}
+						if (Verse::VCell* Value = Entry.Value.Get().ExtractCell())
+						{
+							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value]);
+						}
+					}
+				}
+				if (Verse::VValueObject* Object = Export.Cell->DynamicCast<Verse::VValueObject>())
+				{
+					Verse::VClass& Class = Object->GetEmergentType()->Type->StaticCast<Verse::VClass>();
+					SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[&Class]);
 				}
 			}
 #endif

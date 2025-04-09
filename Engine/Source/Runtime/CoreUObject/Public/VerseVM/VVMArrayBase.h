@@ -7,12 +7,14 @@
 #include "Containers/StringView.h"
 #include "Containers/Utf8String.h"
 #include "Misc/Optional.h"
-#include "VVMAtomics.h"
-#include "VVMAux.h"
-#include "VVMEmergentTypeCreator.h"
-#include "VVMGlobalTrivialEmergentTypePtr.h"
-#include "VVMHeap.h"
+#include "VerseVM/VVMAtomics.h"
+#include "VerseVM/VVMAux.h"
+#include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMEmergentTypeCreator.h"
+#include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
