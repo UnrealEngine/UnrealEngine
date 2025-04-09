@@ -189,8 +189,8 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 #endif
 
 	// Create Pending state, contains pipeline states such as current shader and etc..
-	PendingGfxState = new FVulkanPendingGfxState(&Device, *this);
-	PendingComputeState = new FVulkanPendingComputeState(&Device, *this);
+	PendingGfxState = new FVulkanPendingGfxState(Device);
+	PendingComputeState = new FVulkanPendingComputeState(Device);
 
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }

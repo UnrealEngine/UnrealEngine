@@ -19,11 +19,11 @@ extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
 
 
 // Common Pipeline state
-class FVulkanCommonPipelineDescriptorState : public VulkanRHI::FDeviceChild
+class FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanCommonPipelineDescriptorState(FVulkanDevice* InDevice, uint32 InMaxNumSets, bool InUsesBindless)
-		: VulkanRHI::FDeviceChild(InDevice)
+	FVulkanCommonPipelineDescriptorState(FVulkanDevice& InDevice, uint32 InMaxNumSets, bool InUsesBindless)
+		: Device(InDevice)
 		, MaxNumSets(InMaxNumSets)
 		, bUseBindless(InUsesBindless)
 	{
@@ -148,6 +148,8 @@ protected:
 
 	void CreateDescriptorWriteInfos();
 
+	FVulkanDevice& Device;
+
 	const uint32 MaxNumSets;
 
 	//#todo-rco: Won't work multithreaded!
@@ -178,7 +180,7 @@ protected:
 class FVulkanComputePipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanComputePipelineDescriptorState(FVulkanDevice* InDevice, FVulkanComputePipeline* InComputePipeline);
+	FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipeline* InComputePipeline);
 	virtual ~FVulkanComputePipelineDescriptorState()
 	{
 		ComputePipeline->Release();
@@ -196,22 +198,22 @@ public:
 		PackedUniformBuffers.SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty);
 	}
 
-	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer)
+	bool UpdateDescriptorSets(FVulkanCommandListContext& Context)
 	{
 		check(!bUseBindless);
 
 		const bool bUseDynamicGlobalUBs = (GDynamicGlobalUBs->GetInt() > 0);
 		if (bUseDynamicGlobalUBs)
 		{
-			return InternalUpdateDescriptorSets<true>(CmdListContext, CmdBuffer);
+			return InternalUpdateDescriptorSets<true>(Context);
 		}
 		else
 		{
-			return InternalUpdateDescriptorSets<false>(CmdListContext, CmdBuffer);
+			return InternalUpdateDescriptorSets<false>(Context);
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer& CommandBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -226,7 +228,7 @@ protected:
 	FVulkanComputePipeline* ComputePipeline;
 
 	template<bool bUseDynamicGlobalUBs>
-	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
+	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);
 
 	friend class FVulkanPendingComputeState;
 	friend class FVulkanCommandListContext;
@@ -235,7 +237,7 @@ protected:
 class FVulkanGraphicsPipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice* InDevice, FVulkanRHIGraphicsPipelineState* InGfxPipeline);
+	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanRHIGraphicsPipelineState* InGfxPipeline);
 	virtual ~FVulkanGraphicsPipelineDescriptorState()
 	{
 		GfxPipeline->Release();
@@ -247,22 +249,22 @@ public:
 		PackedUniformBuffers[Stage].SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty[Stage]);
 	}
 
-	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer)
+	bool UpdateDescriptorSets(FVulkanCommandListContext& Context)
 	{
 		check(!bUseBindless);
 
 		const bool bUseDynamicGlobalUBs = (GDynamicGlobalUBs->GetInt() > 0);
 		if (bUseDynamicGlobalUBs)
 		{
-			return InternalUpdateDescriptorSets<true>(CmdListContext, CmdBuffer);
+			return InternalUpdateDescriptorSets<true>(Context);
 		}
 		else
 		{
-			return InternalUpdateDescriptorSets<false>(CmdListContext, CmdBuffer);
+			return InternalUpdateDescriptorSets<false>(Context);
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer& CommandBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -284,7 +286,7 @@ protected:
 	FVulkanRHIGraphicsPipelineState* GfxPipeline;
 
 	template<bool bUseDynamicGlobalUBs>
-	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
+	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);
 
 	friend class FVulkanPendingGfxState;
 	friend class FVulkanCommandListContext;

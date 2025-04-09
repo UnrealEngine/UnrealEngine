@@ -339,7 +339,7 @@ void FVulkanPendingComputeState::SetUAVForUBResource(uint32 DescriptorSet, uint3
 }
 
 
-void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandBuffer& InCommandBuffer)
+void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDispatchCallPrepareTime);
@@ -347,21 +347,21 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandBuffer& InComm
 
 	check(CurrentState);
 
-	VkCommandBuffer CommandBufferHandle = InCommandBuffer.GetHandle();
-
 	if (CurrentPipeline->UsesBindless())
 	{
-		CurrentState->UpdateBindlessDescriptors(&Context, InCommandBuffer);
-		CurrentPipeline->Bind(CommandBufferHandle);
+		CurrentState->UpdateBindlessDescriptors(Context);
+		CurrentPipeline->Bind(Context.GetCommandBuffer().GetHandle());
 	}
 	else
 	{
-		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, &InCommandBuffer);
+		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(Context);
 
 		//#todo-rco: Move this to SetComputePipeline()
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPipelineBind);
 #endif
+
+		const VkCommandBuffer CommandBufferHandle = Context.GetCommandBuffer().GetHandle();
 		CurrentPipeline->Bind(CommandBufferHandle);
 		if (bHasDescriptorSets)
 		{
@@ -381,19 +381,19 @@ FVulkanPendingGfxState::~FVulkanPendingGfxState()
 	}
 }
 
-void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer& CommandBuffer)
+void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDrawCallPrepareTime);
 #endif
 
-	check(CommandBuffer.bHasPipeline);
+	check(Context.GetCommandBuffer().bHasPipeline);
 
 	if (CurrentPipeline->UsesBindless())
 	{
 		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
-		UpdateDynamicStates(CommandBuffer);
-		CurrentState->UpdateBindlessDescriptors(&Context, CommandBuffer);
+		UpdateDynamicStates(Context.GetCommandBuffer());
+		CurrentState->UpdateBindlessDescriptors(Context);
 	}
 	else
 	{
@@ -404,13 +404,13 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer& CommandBuffer)
 			UpdateInputAttachments(CurrentFramebuffer);
 		}
 
-		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, &CommandBuffer);
+		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(Context);
 
-		UpdateDynamicStates(CommandBuffer);
+		UpdateDynamicStates(Context.GetCommandBuffer());
 
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(CommandBuffer.GetHandle());
+			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
 		}
 	}
 
@@ -483,7 +483,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer& CommandBuffer)
 			// Incorrect:	1, 0, 2, 3
 			// Incorrect:	0, 2, 3, 5
 			// Reordering and creation of stream binding index is done in "GenerateVertexInputStateInfo()"
-			VulkanRHI::vkCmdBindVertexBuffers(CommandBuffer.GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
+			VulkanRHI::vkCmdBindVertexBuffers(Context.GetCommandBuffer().GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
 		}
 
 		bDirtyVertexStreams = false;
