@@ -4392,8 +4392,17 @@ public:
 	 */
 	FRigControlValue GetControlValue(FRigControlElement* InControlElement, ERigControlValueType InValueType, bool bUsePreferredAngles = true) const;
 
-	void SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement, const FRigControlValue& InValue,
-	                                      const ERigControlValueType& InValueType, bool bFixEulerFlips);
+	/**
+	 * Sets a control's preferred euler angle.
+	 * @param InControlElement The element to set the current value for
+	 * @param InValue The value to ge the angle from to set on the control
+	 * @param InValueType The type of value to set
+	 * @param bFixEulerFlips If true the angle will use the shortest path
+	 */
+	void SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement,
+		const FRigControlValue& InValue,
+		const ERigControlValueType& InValueType,
+		bool bFixEulerFlips) const;
 
 	template<typename T>
 	T GetControlValue(FRigControlElement* InControlElement, ERigControlValueType InValueType) const

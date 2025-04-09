@@ -5827,14 +5827,24 @@ FRigControlValue URigHierarchy::GetControlValue(FRigControlElement* InControlEle
 	return Value;
 }
 
-void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement, const FRigControlValue& InValue, const ERigControlValueType& InValueType, const bool bFixEulerFlips)
+void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InControlElement,
+	const FRigControlValue& InValue,
+	const ERigControlValueType& InValueType,
+	const bool bFixEulerFlips) const
 {
 	const bool bInitial = InValueType == ERigControlValueType::Initial;
+
+	FRigPreferredEulerAngles& PreferredEulerAngles = InControlElement->PreferredEulerAngles;
+	const EEulerRotationOrder RotationOrder = PreferredEulerAngles.RotationOrder;
+	
 	switch(InControlElement->Settings.ControlType)
 	{
 	case ERigControlType::Rotator:
 		{
-			InControlElement->PreferredEulerAngles.SetRotator(GetRotatorFromControlValue(InValue), bInitial, bFixEulerFlips);
+			const FVector3f EulerXYZf = InValue.Get<FVector3f>();
+			const FVector EulerXYZ(EulerXYZf.X, EulerXYZf.Y, EulerXYZf.Z);
+			const FVector Angle = AnimationCore::ChangeEulerRotationOrder(EulerXYZ, EEulerRotationOrder::XYZ, RotationOrder);
+			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);
 			break;
 		}
 	case ERigControlType::EulerTransform:
@@ -5842,7 +5852,7 @@ void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InContr
 			FEulerTransform EulerTransform = GetEulerTransformFromControlValue(InValue);
 			FQuat Quat = EulerTransform.GetRotation();
 			const FVector Angle = GetControlAnglesFromQuat(InControlElement, Quat, bFixEulerFlips);
-			InControlElement->PreferredEulerAngles.SetAngles(Angle, bInitial, InControlElement->PreferredEulerAngles.RotationOrder, bFixEulerFlips);
+			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);
 			break;
 		}
 	case ERigControlType::Transform:
@@ -5850,7 +5860,7 @@ void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InContr
 			FTransform Transform = GetTransformFromControlValue(InValue);
 			FQuat Quat = Transform.GetRotation();
 			const FVector Angle = GetControlAnglesFromQuat(InControlElement, Quat, bFixEulerFlips);
-			InControlElement->PreferredEulerAngles.SetAngles(Angle, bInitial, InControlElement->PreferredEulerAngles.RotationOrder, bFixEulerFlips);
+			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);
 			break;
 		}
 	case ERigControlType::TransformNoScale:
@@ -5858,7 +5868,7 @@ void URigHierarchy::SetPreferredEulerAnglesFromValue(FRigControlElement* InContr
 			FTransform Transform = GetTransformNoScaleFromControlValue(InValue);
 			FQuat Quat = Transform.GetRotation();
 			const FVector Angle = GetControlAnglesFromQuat(InControlElement, Quat, bFixEulerFlips);
-			InControlElement->PreferredEulerAngles.SetAngles(Angle, bInitial, InControlElement->PreferredEulerAngles.RotationOrder, bFixEulerFlips);
+			PreferredEulerAngles.SetAngles(Angle, bInitial, RotationOrder, bFixEulerFlips);
 			break;
 		}
 	default:
