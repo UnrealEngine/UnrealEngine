@@ -4946,10 +4946,8 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 				}
 			}
 		}
-		else
-		{
-			return 0;
-		}
+
+		return 0;
 	};
 
 	auto GetConnectionWithPlayerController = [](UNetDriver* Driver, APlayerController* PlayerController)
