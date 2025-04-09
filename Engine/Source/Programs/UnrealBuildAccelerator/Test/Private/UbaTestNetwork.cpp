@@ -175,6 +175,8 @@ namespace uba
 			return logger.Error(TC("Failed to get message"));
 
 		u8 value = reader.ReadByte();
+		if (value != 42)
+			return logger.Error(TC("Got wrong value %u, expected 42"), value);
 		logger.Info(TC("Got value %u"), value);
 		return true;
 	}
