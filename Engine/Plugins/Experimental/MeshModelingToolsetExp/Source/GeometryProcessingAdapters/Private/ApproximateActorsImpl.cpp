@@ -35,6 +35,7 @@
 #include "Scene/SceneCapturePhotoSet.h"
 #include "AssetUtils/Texture2DBuilder.h"
 
+#include "Engine/StaticMesh.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -1417,9 +1418,22 @@ UStaticMesh* FApproximateActorsImpl::EmitGeneratedMeshAsset(
 	{
 		MeshAssetOptions.AssetMaterials.Add(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
+
+	MeshAssetOptions.bDeferPostEditChange = true; // Defer static mesh build to control options
+
 	FStaticMeshResults MeshAssetOutputs;
 	ECreateStaticMeshResult ResultCode = UE::AssetUtils::CreateStaticMeshAsset(MeshAssetOptions, MeshAssetOutputs);
 	ensure(ResultCode == ECreateStaticMeshResult::Ok);
+
+	
+	UStaticMesh::FBuildParameters BuildParameters;
+
+	// Nanite meshes can sometime contain smaller triangles that could be discarded in the proxy mesh.
+	// If those are found on the outskirt of a merged mesh, the static mesh build will complain about
+	// the bounds delta being too high.
+	BuildParameters.bIgnoreBoundsDiff = Options.bGenerateNaniteEnabledMesh; 
+
+	MeshAssetOutputs.StaticMesh->Build(BuildParameters);
 
 	ResultsOut.NewMeshAssets.Add(MeshAssetOutputs.StaticMesh);
 

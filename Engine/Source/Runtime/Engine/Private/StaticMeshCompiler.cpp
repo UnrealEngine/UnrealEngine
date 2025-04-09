@@ -402,6 +402,7 @@ void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 				StaticMesh->FinishBuildInternal(
 					ComponentsToUpdate,
 					LocalAsyncTask->GetTask().BuildContext->bHasRenderDataChanged,
+					LocalAsyncTask->GetTask().BuildContext->BuildParameters.bIgnoreBoundsDiff,
 					LocalAsyncTask->GetTask().BuildContext->bShouldComputeExtendedBounds
 				);
 

@@ -2738,7 +2738,17 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 			StaticMesh->CalculateExtendedBounds();
 		}		
 
-		StaticMesh->PostEditChange();
+		UStaticMesh::FBuildParameters BuildParameters;
+		BuildParameters.bInSilent = true;
+		BuildParameters.bInRebuildUVChannelData = true;
+		BuildParameters.bInEnforceLightmapRestrictions = true;
+		
+		// Nanite meshes can sometime contain smaller triangles that could be discarded in the proxy mesh.
+		// If those are found on the outskirt of a merged mesh, the static mesh build will complain about
+		// the bounds delta being too high.
+		BuildParameters.bIgnoreBoundsDiff = StaticMesh->NaniteSettings.bEnabled;
+
+		StaticMesh->Build(BuildParameters);
 
 		OutAssetsToSync.Add(StaticMesh);
 		OutMergedActorLocation = MergedAssetPivot;

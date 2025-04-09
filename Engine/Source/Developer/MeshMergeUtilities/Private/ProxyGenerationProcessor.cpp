@@ -343,8 +343,6 @@ void FProxyGenerationProcessor::ProcessJob(const FGuid& JobGuid, FProxyGeneratio
 		SectionIndex++;
 	}
 
-	StaticMesh->Build();
-
 	if (ImposterBounds.IsValid)
 	{
 		const FBox StaticMeshBox = StaticMesh->GetBoundingBox();
@@ -354,7 +352,14 @@ void FProxyGenerationProcessor::ProcessJob(const FGuid& JobGuid, FProxyGeneratio
 		StaticMesh->CalculateExtendedBounds();
 	}
 
-	StaticMesh->PostEditChange();	
+	UStaticMesh::FBuildParameters BuildParameters;
+
+	// Nanite meshes can sometime contain smaller triangles that could be discarded in the proxy mesh.
+	// If those are found on the outskirt of a merged mesh, the static mesh build will complain about
+	// the bounds delta being too high.
+	BuildParameters.bIgnoreBoundsDiff = StaticMesh->NaniteSettings.bEnabled;
+
+	StaticMesh->Build(BuildParameters);
 
 	OutAssetsToSync.Add(StaticMesh);
 

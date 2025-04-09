@@ -1802,6 +1802,7 @@ public:
 			, OutErrors(nullptr)
 			, bInRebuildUVChannelData(false)
 			, bInEnforceLightmapRestrictions(false)
+			, bIgnoreBoundsDiff(false)
 		{
 		}
 #endif
@@ -1817,6 +1818,9 @@ public:
 
 		// Whether to call EnforceLightmapRestrictions as part of the build process.
 		bool bInEnforceLightmapRestrictions = false;
+
+		// Whether to avoid outputting a warning if the render data and MeshDescription bounds differ too much.
+		bool bIgnoreBoundsDiff = false;
 	};
 
 	/**
@@ -2184,7 +2188,7 @@ private:
 	/**
 	 * Complete the static mesh building process - Can't be done in parallel.
 	 */
-	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bShouldComputeExtendedBounds = true);
+	void FinishBuildInternal(const TArray<IStaticMeshComponent*>& InAffectedComponents, bool bHasRenderDataChanged, bool bIgnoreBoundsDiff, bool bShouldComputeExtendedBounds = true);
 
 #if WITH_EDITORONLY_DATA
 	/**
