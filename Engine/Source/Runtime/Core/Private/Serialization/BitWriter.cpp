@@ -94,6 +94,12 @@ void FBitWriter::SerializeBits( void* Src, int64 LengthBits )
 				Buffer[Num>>3] |= GShift[Num&7];
 			Num++;
 		}
+		else if (Num == 0)
+		{
+			// Just use memcpy when setting bits directy after Reset()
+			FMemory::Memcpy(Buffer.GetData(), Src, (LengthBits + 7) / 8);
+			Num = LengthBits;
+		}
 		else
 		{
 			appBitsCpy(Buffer.GetData(), Num, (uint8*)Src, 0, LengthBits);
