@@ -142,7 +142,7 @@ namespace UE::LiveLink::Compression
 		{
 			return ELiveLinkCompressionBias::Size;
 		}
-		else if (COMPRESS_BiasSpeed)
+		else if (Flags == COMPRESS_BiasSpeed)
 		{
 			return ELiveLinkCompressionBias::Speed;
 		}
