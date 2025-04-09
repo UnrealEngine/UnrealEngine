@@ -5,7 +5,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Misc/NotNull.h"
 #include "Templates/SubclassOf.h"
 #include "TextureGraph.h"

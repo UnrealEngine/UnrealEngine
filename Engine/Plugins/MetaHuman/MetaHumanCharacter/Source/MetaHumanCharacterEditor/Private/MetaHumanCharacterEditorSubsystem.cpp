@@ -68,7 +68,7 @@
 #include "ControlRigBlueprint.h"
 #include "DNAUtilities.h"
 #include "Tasks/Task.h"
-#include "ChaosClothAsset/BodyUserData.h"
+#include "ChaosOutfitAsset/BodyUserData.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 

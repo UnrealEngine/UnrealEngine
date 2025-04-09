@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetDefinition_OutfitAsset.h"
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/AssetDefinition_OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowEditor.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_OutfitAsset"
 
-namespace UE::Chaos::ClothAsset::Private
+namespace UE::Chaos::OutfitAsset::Private
 {
 	static const FLinearColor OutfitAssetColor = FColor(162, 108, 99);
 }
@@ -24,7 +24,7 @@ TSoftClassPtr<UObject> UAssetDefinition_OutfitAsset::GetAssetClass() const
 
 FLinearColor UAssetDefinition_OutfitAsset::GetAssetColor() const
 {
-	return UE::Chaos::ClothAsset::Private::OutfitAssetColor;
+	return UE::Chaos::OutfitAsset::Private::OutfitAssetColor;
 }
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_OutfitAsset::GetAssetCategories() const

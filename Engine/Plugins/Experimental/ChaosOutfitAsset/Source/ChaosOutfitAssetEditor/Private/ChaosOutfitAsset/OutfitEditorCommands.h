@@ -4,7 +4,7 @@
 
 #include "BaseCharacterFXEditorCommands.h"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	class FOutfitEditorCommands final : public TBaseCharacterFXEditorCommands<FOutfitEditorCommands>
 	{
@@ -29,4 +29,4 @@ namespace UE::Chaos::ClothAsset
 
 		TSharedPtr<FUICommandInfo> OpenOutfitEditor;
 	};
-} // namespace UE::Chaos::ClothAsset
+} // namespace UE::Chaos::OutfitAsset

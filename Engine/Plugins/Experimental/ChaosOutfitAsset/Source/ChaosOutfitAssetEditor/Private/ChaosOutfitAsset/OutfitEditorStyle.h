@@ -5,7 +5,7 @@
 #include "Styling/SlateStyle.h"
 #include "Misc/LazySingleton.h"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	/**
 	 * Slate style set for Cloth Editor.
@@ -24,4 +24,4 @@ namespace UE::Chaos::ClothAsset
 		FOutfitEditorStyle();
 		virtual ~FOutfitEditorStyle() override;
 	};
-} // namespace UE::Chaos::ClothAsset
+} // namespace UE::Chaos::OutfitAsset

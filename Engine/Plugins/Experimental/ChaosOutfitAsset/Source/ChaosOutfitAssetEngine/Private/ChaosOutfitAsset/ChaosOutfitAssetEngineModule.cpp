@@ -2,13 +2,13 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "ChaosClothAsset/OutfitAssetPrivate.h"
+#include "ChaosOutfitAsset/OutfitAssetPrivate.h"
 
 #define LOCTEXT_NAMESPACE "OutfitAssetEngineModule"
 
 DEFINE_LOG_CATEGORY(LogChaosOutfitAsset);
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	class FOutfitAssetEngineModule : public IModuleInterface
 	{
@@ -21,8 +21,8 @@ namespace UE::Chaos::ClothAsset
 		{
 		}
 	};
-}  // namespace UE::Chaos::ClothAsset
+}  // namespace UE::Chaos::OutfitAsset
 
-IMPLEMENT_MODULE(UE::Chaos::ClothAsset::FOutfitAssetEngineModule, ChaosOutfitAssetEngine);
+IMPLEMENT_MODULE(UE::Chaos::OutfitAsset::FOutfitAssetEngineModule, ChaosOutfitAssetEngine);
 
 #undef LOCTEXT_NAMESPACE

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "ChaosClothAsset/ClothAssetBase.h"
-#include "ChaosClothAsset/Outfit.h"
+#include "ChaosOutfitAsset/Outfit.h"
 #include "OutfitAsset.generated.h"
 
 struct FChaosOutfitPiece;

@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/ClothAssetAnyType.h"
-#include "ChaosClothAsset/GetClothAssetNode.h"
-#include "ChaosClothAsset/GetOutfitAssetNode.h"
-#include "ChaosClothAsset/MakeOutfitNode.h"
-#include "ChaosClothAsset/MakeSizedOutfitNode.h"
-#include "ChaosClothAsset/MergeOutfitsNode.h"
-#include "ChaosClothAsset/OutfitAssetTerminalNode.h"
-#include "ChaosClothAsset/SizedOutfitSourceAnyType.h"
+#include "ChaosOutfitAsset/ClothAssetAnyType.h"
+#include "ChaosOutfitAsset/GetClothAssetNode.h"
+#include "ChaosOutfitAsset/GetOutfitAssetNode.h"
+#include "ChaosOutfitAsset/MakeOutfitNode.h"
+#include "ChaosOutfitAsset/MakeSizedOutfitNode.h"
+#include "ChaosOutfitAsset/MergeOutfitsNode.h"
+#include "ChaosOutfitAsset/OutfitAssetTerminalNode.h"
+#include "ChaosOutfitAsset/SizedOutfitSourceAnyType.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
@@ -17,7 +17,7 @@
 
 #define LOCTEXT_NAMESPACE "OutfitAssetDataflowNodesModule"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	namespace Private
 	{
@@ -68,6 +68,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 }  // namespace UE::Chaos::ClothAsset
 
-IMPLEMENT_MODULE(UE::Chaos::ClothAsset::FOutfitAssetDataflowNodesModule, ChaosOutfitAssetDataflowNodes);
+IMPLEMENT_MODULE(UE::Chaos::OutfitAsset::FOutfitAssetDataflowNodesModule, ChaosOutfitAssetDataflowNodes);
 
 #undef LOCTEXT_NAMESPACE

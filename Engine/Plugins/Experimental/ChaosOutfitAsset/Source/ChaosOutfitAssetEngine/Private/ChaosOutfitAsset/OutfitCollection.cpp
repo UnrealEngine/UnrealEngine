@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitCollection.h"
+#include "ChaosOutfitAsset/OutfitCollection.h"
 
 namespace UE::Chaos::OutfitAsset
 {
@@ -54,5 +54,5 @@ namespace UE::Chaos::OutfitAsset
 				const FName Name(TEXT("Name"));  // FString
 			}
 		}
-	}
-}
+	}  // namespace OutfitCollection
+}  // namespace UE::Chaos::OutfitAsset

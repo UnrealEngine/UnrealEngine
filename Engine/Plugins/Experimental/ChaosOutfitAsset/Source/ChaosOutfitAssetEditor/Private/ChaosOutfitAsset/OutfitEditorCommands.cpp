@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitEditorCommands.h"
-#include "ChaosClothAsset/OutfitEditorStyle.h"
+#include "ChaosOutfitAsset/OutfitEditorCommands.h"
+#include "ChaosOutfitAsset/OutfitEditorStyle.h"
 
 #define LOCTEXT_NAMESPACE "ChaosClothAssetOutfitEditorCommands"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	FOutfitEditorCommands::FOutfitEditorCommands()
 		: TBaseCharacterFXEditorCommands<FOutfitEditorCommands>(
@@ -37,6 +37,6 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 	}
-} // namespace UE::Chaos::ClothAsset
+} // namespace UE::Chaos::OutfitAsset
 
 #undef LOCTEXT_NAMESPACE

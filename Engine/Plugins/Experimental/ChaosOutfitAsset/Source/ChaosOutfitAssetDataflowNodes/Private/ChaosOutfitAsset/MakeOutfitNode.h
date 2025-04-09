@@ -2,7 +2,7 @@
 
 #pragma once 
 
-#include "ChaosClothAsset/ClothAssetAnyType.h"
+#include "ChaosOutfitAsset/ClothAssetAnyType.h"
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "MakeOutfitNode.generated.h"

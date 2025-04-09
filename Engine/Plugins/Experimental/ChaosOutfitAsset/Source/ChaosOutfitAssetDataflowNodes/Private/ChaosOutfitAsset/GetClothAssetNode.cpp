@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/GetClothAssetNode.h"
+#include "ChaosOutfitAsset/GetClothAssetNode.h"
 #include "ChaosClothAsset/ClothAsset.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GetClothAssetNode)

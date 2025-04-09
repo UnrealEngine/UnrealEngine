@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitAssetEditorStyle.h"
+#include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/LazySingleton.h"
 #include "Styling/SlateStyleRegistry.h"
-#include "Interfaces/IPluginManager.h"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	FOutfitAssetEditorStyle::FOutfitAssetEditorStyle()
 		: FSlateStyleSet("OutfitAssetEditorStyle")
@@ -35,4 +35,4 @@ namespace UE::Chaos::ClothAsset
 	{
 		TLazySingleton<FOutfitAssetEditorStyle>::TearDown();
 	}
-} // namespace UE::Chaos::ClothAsset
+} // namespace UE::Chaos::OutfitAsset

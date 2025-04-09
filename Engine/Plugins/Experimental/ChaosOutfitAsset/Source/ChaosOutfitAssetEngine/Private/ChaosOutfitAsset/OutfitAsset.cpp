@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
-#include "ChaosClothAsset/CollectionOutfitFacade.h"
+#include "ChaosOutfitAsset/CollectionOutfitFacade.h"
 #include "Engine/SkeletalMesh.h"
 #if WITH_EDITOR
 #include "DerivedDataCacheInterface.h"

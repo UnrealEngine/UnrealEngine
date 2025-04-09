@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitAssetTerminalNode.h"
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAssetTerminalNode.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowInputOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAssetTerminalNode)

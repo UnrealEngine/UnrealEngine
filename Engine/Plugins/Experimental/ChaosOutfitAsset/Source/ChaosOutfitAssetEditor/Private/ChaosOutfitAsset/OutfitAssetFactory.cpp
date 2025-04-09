@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/OutfitAssetFactory.h"
+#include "ChaosOutfitAsset/OutfitAssetFactory.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowObject.h"
 #include "Misc/PackageName.h"
 

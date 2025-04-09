@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/MakeSizedOutfitNode.h"
-#include "ChaosClothAsset/CollectionOutfitFacade.h"
-#include "ChaosClothAsset/ClothAssetAnyType.h"
-#include "ChaosClothAsset/Outfit.h"
-#include "ChaosClothAsset/BodyUserData.h"
+#include "ChaosOutfitAsset/MakeSizedOutfitNode.h"
+#include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "ChaosOutfitAsset/ClothAssetAnyType.h"
+#include "ChaosOutfitAsset/Outfit.h"
+#include "ChaosOutfitAsset/BodyUserData.h"
 #include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MakeSizedOutfitNode)

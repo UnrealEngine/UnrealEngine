@@ -5,7 +5,7 @@
 #include "Dataflow/DataflowAnyType.h"
 #include "Dataflow/DataflowTypePolicy.h"
 #include "ChaosClothAsset/ClothAsset.h"
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Misc/TVariant.h"
 
 #include "ClothAssetAnyType.generated.h"

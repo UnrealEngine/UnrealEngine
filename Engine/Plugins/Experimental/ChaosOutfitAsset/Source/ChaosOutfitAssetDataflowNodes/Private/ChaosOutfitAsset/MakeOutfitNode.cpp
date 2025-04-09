@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/MakeOutfitNode.h"
-#include "ChaosClothAsset/ClothAssetAnyType.h"
-#include "ChaosClothAsset/Outfit.h"
+#include "ChaosOutfitAsset/MakeOutfitNode.h"
+#include "ChaosOutfitAsset/ClothAssetAnyType.h"
+#include "ChaosOutfitAsset/Outfit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MakeOutfitNode)
 

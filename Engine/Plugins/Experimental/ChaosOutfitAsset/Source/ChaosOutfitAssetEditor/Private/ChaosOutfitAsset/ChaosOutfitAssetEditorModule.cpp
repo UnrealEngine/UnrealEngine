@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/AssetDefinition_OutfitAsset.h"
-#include "ChaosClothAsset/OutfitAssetEditorStyle.h"
-#include "ChaosClothAsset/OutfitEditorCommands.h"
+#include "ChaosOutfitAsset/AssetDefinition_OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
+#include "ChaosOutfitAsset/OutfitEditorCommands.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "OutfitAssetEngineModule"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	class FOutfitAssetEditorModule : public IModuleInterface
 	{
@@ -33,8 +33,8 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 	};
-} // namespace UE::Chaos::ClothAsset
+} // namespace UE::Chaos::OutfitAsset
 
-IMPLEMENT_MODULE(UE::Chaos::ClothAsset::FOutfitAssetEditorModule, ChaosOutfitAssetEditor);
+IMPLEMENT_MODULE(UE::Chaos::OutfitAsset::FOutfitAssetEditorModule, ChaosOutfitAssetEditor);
 
 #undef LOCTEXT_NAMESPACE

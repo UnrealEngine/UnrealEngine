@@ -5,7 +5,7 @@
 #include "Styling/SlateStyle.h"
 #include "Misc/LazySingleton.h"
 
-namespace UE::Chaos::ClothAsset
+namespace UE::Chaos::OutfitAsset
 {
 	/**
 	 * Editor style setting up the outfit asset icons in editor.
@@ -22,4 +22,4 @@ namespace UE::Chaos::ClothAsset
 		FOutfitAssetEditorStyle();
 		virtual ~FOutfitAssetEditorStyle() override;
 	};
-}  // namespace UE::Chaos::ClothAsset
+}  // namespace UE::Chaos::OutfitAsset

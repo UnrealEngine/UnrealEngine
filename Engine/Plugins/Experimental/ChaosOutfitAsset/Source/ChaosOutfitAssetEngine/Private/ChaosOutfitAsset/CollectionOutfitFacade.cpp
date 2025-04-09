@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/CollectionOutfitFacade.h"
-#include "ChaosClothAsset/BodyUserData.h"
-#include "ChaosClothAsset/OutfitAssetPrivate.h"
-#include "ChaosClothAsset/OutfitCollection.h"
+#include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "ChaosOutfitAsset/BodyUserData.h"
+#include "ChaosOutfitAsset/OutfitAssetPrivate.h"
+#include "ChaosOutfitAsset/OutfitCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #define LOCTEXT_NAMESPACE "CollectionOutfitFacade"

@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/Outfit.h"
-#include "ChaosClothAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/Outfit.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothSimulationModel.h"
-#include "ChaosClothAsset/CollectionOutfitFacade.h"
-#include "ChaosClothAsset/OutfitAssetPrivate.h"
+#include "ChaosOutfitAsset/CollectionOutfitFacade.h"
+#include "ChaosOutfitAsset/OutfitAsset.h"
+#include "ChaosOutfitAsset/OutfitAssetPrivate.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -102,7 +102,7 @@ struct UChaosOutfit::FRenderData
 	}
 };
 
-namespace UE::Chaos::ClothAsset::Private
+namespace UE::Chaos::OutfitAsset::Private
 {
 	// Merge bone to a new skeleton and return its new index in the new skeleton
 	// returns INDEX_NONE oif the parent don't match
@@ -430,7 +430,7 @@ namespace UE::Chaos::ClothAsset::Private
 		ReferenceSkeleton.EnsureParentsExistAndSort(OutBoneIndices);
 		OutBoneIndices.Shrink();
 	}
-}  // namespace UE::Chaos::ClothAsset::Private
+}  // namespace UE::Chaos::OutfitAsset::Private
 
 FChaosOutfitPiece::FChaosOutfitPiece()
 	: ClothSimulationModel(MakeShared<FChaosClothSimulationModel>())
@@ -697,7 +697,7 @@ void UChaosOutfit::MergeLODRenderDatas(
 	const TArray<int32>& BoneMap,
 	OutLODRenderDataType& OutLODRenderData)
 {
-	using namespace UE::Chaos::ClothAsset::Private;
+	using namespace UE::Chaos::OutfitAsset::Private;
 
 	const uint32 VertexOffset = OutLODRenderData.GetNumVertices();
 	const uint32 NumVertices = VertexOffset + LODRenderData.GetNumVertices();
@@ -898,7 +898,7 @@ void UChaosOutfit::Merge(
 	TArray<FSkeletalMaterial>& OutMaterials,
 	FManagedArrayCollection& OutOutfitCollection)
 {
-	using namespace UE::Chaos::ClothAsset::Private;
+	using namespace UE::Chaos::OutfitAsset::Private;
 
 	check(InSkeletalMeshRenderData);
 

@@ -49,5 +49,5 @@ namespace UE::Chaos::OutfitAsset
 				CHAOSOUTFITASSETENGINE_API extern const FName Name;  // FString
 			}
 		}
-	}
-}
+	}  // namespace OutfitCollection
+}  // namespace UE::Chaos::OutfitAsset

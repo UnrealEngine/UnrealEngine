@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosClothAsset/MergeOutfitsNode.h"
-#include "ChaosClothAsset/Outfit.h"
+#include "ChaosOutfitAsset/MergeOutfitsNode.h"
+#include "ChaosOutfitAsset/Outfit.h"
 #include "Dataflow/DataflowInputOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MergeOutfitsNode)
