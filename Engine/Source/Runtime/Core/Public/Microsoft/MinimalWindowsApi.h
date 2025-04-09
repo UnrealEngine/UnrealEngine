@@ -104,8 +104,8 @@ namespace Windows
 	};
 
 	// Constants
-	static constexpr BOOL TRUE = 1;
-	static constexpr BOOL FALSE = 0;
+	inline constexpr BOOL TRUE = 1;
+	inline constexpr BOOL FALSE = 0;
 
 	// Modules
 	MINIMAL_WINDOWS_API HMODULE WINAPI LoadLibraryW(LPCTSTR lpFileName);

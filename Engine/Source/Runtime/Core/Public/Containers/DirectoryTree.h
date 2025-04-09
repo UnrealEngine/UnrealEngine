@@ -340,9 +340,9 @@ private:
 		void FixupDirectChildrenPathSeparator(TCHAR OldSeparator, TCHAR NewSeparator);
 
 	private:
-		const static uint32 NumFlagBits = 1;
-		const static uint32 FlagsShift = (8 * sizeof(uint32) - NumFlagBits);
-		const static uint32 FlagsMask = 0x1 << FlagsShift;
+		static constexpr uint32 NumFlagBits = 1u;
+		static constexpr uint32 FlagsShift = (8u * sizeof(uint32) - NumFlagBits);
+		static constexpr uint32 FlagsMask = 0x1u << FlagsShift;
 		void SetNumChildNodes(int32 InNumChildNodes);
 
 		/**

@@ -845,7 +845,7 @@ public:
 
 	struct FAudioVolumeSettings
 	{
-		uint32 AudioVolumeID = INDEX_NONE;
+		uint32 AudioVolumeID = uint32(INDEX_NONE);
 		float Priority = 0.0f;
 		FReverbSettings ReverbSettings;
 		FInteriorSettings InteriorSettings;

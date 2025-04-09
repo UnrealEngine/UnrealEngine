@@ -362,42 +362,42 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostMeshCache, class USkeletalMesh*);
 #if WITH_EDITORONLY_DATA
 namespace NSSkeletalMeshSourceFileLabels
 {
-	static FText GeoAndSkinningText()
+	inline FText GeoAndSkinningText()
 	{
 		static FText GeoAndSkinningText = (NSLOCTEXT("FBXReimport", "ImportContentTypeAll", "Geometry and Skinning Weights"));
 		return GeoAndSkinningText;
 	}
 
-	static FText GeometryText()
+	inline FText GeometryText()
 	{
 		static FText GeometryText = (NSLOCTEXT("FBXReimport", "ImportContentTypeGeometry", "Geometry"));
 		return GeometryText;
 	}
-	static FText SkinningText()
+	inline FText SkinningText()
 	{
 		static FText SkinningText = (NSLOCTEXT("FBXReimport", "ImportContentTypeSkinning", "Skinning Weights"));
 		return SkinningText;
 	}
 
-	static const FString& GeoAndSkinningMetaDataValue()
+	inline const FString& GeoAndSkinningMetaDataValue()
 	{
 		static FString GeoAndSkinningName(TEXT("All"));
 		return GeoAndSkinningName;
 	}
 
-	static const FString& GeometryMetaDataValue()
+	inline const FString& GeometryMetaDataValue()
 	{
 		static FString GeometryName(TEXT("Geometry"));
 		return GeometryName;
 	}
 
-	static const FString& SkinningMetaDataValue()
+	inline const FString& SkinningMetaDataValue()
 	{
 		static FString SkinningName(TEXT("SkinningWeights"));
 		return SkinningName;
 	}
 
-	static FName GetSkeletalMeshLastImportContentTypeMetadataKey()
+	inline FName GetSkeletalMeshLastImportContentTypeMetadataKey()
 	{
 		static FName SkeletalMeshLastImportContentTypeMetadataKey("SkeletalMeshLastImportContentTypeMetadataKey");
 		return SkeletalMeshLastImportContentTypeMetadataKey;

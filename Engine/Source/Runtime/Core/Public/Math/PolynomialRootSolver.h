@@ -177,7 +177,7 @@ struct TPolynomialRootSolver
 					{
 						RealType SearchBegin = CurStart, SearchBeginValue = CurStartValue;
 						RealType BeginSign = FMath::Sign(SearchBeginValue);
-						RealType SearchEnd = CurEnd, SearchEndValue = CurEndValue;
+						RealType SearchEnd = CurEnd;
 						RealType SearchParam = (RealType).5 * (SearchBegin + SearchEnd);
 						int32 SearchIters = MaxNewtonIterations;
 						RealType SearchStepSize;

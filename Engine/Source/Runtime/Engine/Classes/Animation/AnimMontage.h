@@ -20,6 +20,7 @@
 
 class UAnimInstance;
 class UAnimMontage;
+class UAnimNotifyState;
 class UAnimSequence;
 class UBlendProfile;
 class USkeletalMeshComponent;

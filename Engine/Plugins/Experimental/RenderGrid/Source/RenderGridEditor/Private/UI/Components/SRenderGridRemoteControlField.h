@@ -10,6 +10,7 @@
 
 
 class IDetailTreeNode;
+class IPropertyRowGenerator;
 class URemoteControlPreset;
 enum class EExposedFieldType : uint8;
 struct FGuid;

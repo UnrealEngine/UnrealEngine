@@ -802,7 +802,7 @@ private:
 
 //////////////////////////////////////////////////////////////////////////
 
-static const int MAX_MOBILE_SHADOWCASCADES = 4;
+inline constexpr int MAX_MOBILE_SHADOWCASCADES = 4;
 
 /** The uniform shader parameters for a mobile directional light and its shadow.
   * One uniform buffer will be created for the first directional light in each lighting channel.
@@ -1800,7 +1800,7 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Default destructor */
-	virtual ~FSceneView() = default;
+	ENGINE_API virtual ~FSceneView();
 
 #if DO_CHECK || USING_CODE_ANALYSIS
 	/** Verifies all the assertions made on members. */

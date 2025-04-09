@@ -101,7 +101,7 @@ namespace EAudioMixerChannel
 		DefaultChannel = FrontLeft
 	};
 
-	static const int32 MaxSupportedChannel = EAudioMixerChannel::TopCenter;
+	inline constexpr int32 MaxSupportedChannel = EAudioMixerChannel::TopCenter;
 
 	inline const TCHAR* ToString(EAudioMixerChannel::Type InType)
 	{

@@ -1181,8 +1181,6 @@ FORCEINLINE TVector2<T> TVector2<T>::GetRotated(const T AngleDeg) const
 	T S, C;
 	FMath::SinCos(&S, &C, FMath::DegreesToRadians(AngleDeg));
 
-	const T OMC = 1.0f - C;
-
 	return TVector2<T>(
 		C * X - S * Y,
 		S * X + C * Y);

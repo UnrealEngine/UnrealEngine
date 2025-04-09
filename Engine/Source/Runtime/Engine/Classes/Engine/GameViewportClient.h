@@ -964,7 +964,7 @@ private:
 
 protected:
 	/** Handle to the audio device created for this viewport. Each viewport (for multiple PIE) will have its own audio device. */
-	uint32 AudioDeviceHandle = INDEX_NONE;
+	uint32 AudioDeviceHandle = uint32(INDEX_NONE);
 
 	/** Whether or not this audio device is in audio-focus */
 	bool bHasAudioFocus = false;

@@ -24,7 +24,7 @@ void FChaosVDCommands::RegisterCommands()
     UI_COMMAND(PrevFrame, "Prev Frame", "Plays the previous frame of the current track", EUserInterfaceActionType::Button, FInputChord(EKeys::Comma));
 
     UI_COMMAND(NextStage, "Next Stage", "Plays the next solver stage of the current track", EUserInterfaceActionType::Button, FInputChord(FInputChord(EModifierKey::Shift, EKeys::Period)));
-    UI_COMMAND(PrevStage, "Prev Stage", "Plays the previous solver stage of the current track", EUserInterfaceActionType::Button, FInputChord(FInputChord(EModifierKey::Shift, EKeys::EKeys::Comma)));
+    UI_COMMAND(PrevStage, "Prev Stage", "Plays the previous solver stage of the current track", EUserInterfaceActionType::Button, FInputChord(FInputChord(EModifierKey::Shift, EKeys::Comma)));
 }
 
 #undef LOCTEXT_NAMESPACE

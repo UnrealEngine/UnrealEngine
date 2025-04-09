@@ -156,10 +156,10 @@ inline FRHIResourceReplaceBatcher::~FRHIResourceReplaceBatcher()
 
 	namespace UE::RHI::Breadcrumbs::Private
 	{
-		static inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList) { return RHICmdList; }
-		static inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext) { return static_cast<FRHIComputeCommandList&>(RHIContext.GetExecutingCommandList()); }
+		inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList) { return RHICmdList; }
+		inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext) { return static_cast<FRHIComputeCommandList&>(RHIContext.GetExecutingCommandList()); }
 
-		static inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext)
+		inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext)
 		{
 			FRHICommandListBase& RHICmdList = GetRHICmdList(RHICmdList_Or_RHIContext);
 			FRHIBreadcrumbNode* Node = RHICmdList.GetCurrentBreadcrumbRef();

@@ -96,7 +96,7 @@ enum EPrimitiveIdMode
 };
 
 // Flag used to mark a primtive ID as dynamic, and thus needing translation (by adding the offset from the dynamic primitive collector).
-static constexpr int32 GPrimIDDynamicFlag = 1 << 31;
+inline constexpr int32 GPrimIDDynamicFlag = 1 << 31;
 
 struct FMeshBatchElementDynamicIndexBuffer
 {

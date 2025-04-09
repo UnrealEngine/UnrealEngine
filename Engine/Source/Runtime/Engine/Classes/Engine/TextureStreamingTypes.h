@@ -29,7 +29,7 @@ struct FStreamingTextureBuildInfo;
 struct FMaterialTextureInfo;
 
 // The PackedRelativeBox value that return the bound unaltered
-static const uint32 PackedRelativeBox_Identity = 0xffff0000;
+inline constexpr uint32 PackedRelativeBox_Identity = 0xffff0000;
 
 /** Information about a streaming texture/mesh that a primitive uses for rendering. */
 USTRUCT()
@@ -104,7 +104,7 @@ struct FStreamingRenderAssetPrimitiveInfo
 };
 
 // Invalid streamable texture registration index
-static const uint16 InvalidRegisteredStreamableTexture = (uint16)INDEX_NONE;
+inline constexpr uint16 InvalidRegisteredStreamableTexture = (uint16)INDEX_NONE;
 
 /**
  * Interface for texture streaming container

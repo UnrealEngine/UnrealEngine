@@ -26,7 +26,7 @@ class UToolMenu;
 
 namespace UE::PropertyEditor
 {
-	static FName RowContextMenuName = TEXT("PropertyEditor.RowContextMenu");
+	inline const FName RowContextMenuName = TEXT("PropertyEditor.RowContextMenu");
 }
 
 /**

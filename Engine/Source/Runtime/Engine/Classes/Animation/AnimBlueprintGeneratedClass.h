@@ -26,6 +26,7 @@ class UAnimStateTransitionNode;
 class UEdGraph;
 class USkeleton;
 class UPoseWatch;
+class UPoseWatchPoseElement;
 struct FAnimSubsystem;
 struct FAnimSubsystemInstance;
 struct FPropertyAccessLibrary;

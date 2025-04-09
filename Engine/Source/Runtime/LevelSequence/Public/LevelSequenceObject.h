@@ -59,9 +59,9 @@ public:
 	 * @param Y The second binding to compare.
 	 * @return true if the bindings refer to the same object, false otherwise.
 	 */
-	friend bool operator==(const FLevelSequenceObject& X, const FLevelSequenceObject& Y)
+	bool operator==(const FLevelSequenceObject& Other) const
 	{
-		return (X.ObjectOrOwner == Y.ObjectOrOwner) && (X.ComponentName == Y.ComponentName);
+		return (ObjectOrOwner == Other.ObjectOrOwner) && (ComponentName == Other.ComponentName);
 	}
 
 	/**

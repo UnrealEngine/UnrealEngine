@@ -15809,7 +15809,7 @@ int FMaterialLayersFunctionsTree::RemoveNodeBranch(FNode* BranchParentNode, TArr
 	return NumRemoved;
 }
 #if WITH_EDITOR
-int32 FMaterialLayersFunctionsRuntimeGraphCache::FMaterialLayersFunctionsRuntimeGraphCache::FindExpressionIndex(FGuid InExpressionGuid, const FMaterialLayersFunctions* Layersfunctions) const
+int32 FMaterialLayersFunctionsRuntimeGraphCache::FindExpressionIndex(FGuid InExpressionGuid, const FMaterialLayersFunctions* Layersfunctions) const
 {
 	TArray<int32> NodeIndicesLayer; 
 	TArray<int32> NodeIndicesBlends;
@@ -15845,7 +15845,7 @@ int32 FMaterialLayersFunctionsRuntimeGraphCache::FMaterialLayersFunctionsRuntime
 	return NodeIndex;
 }
 
-void FMaterialLayersFunctionsRuntimeGraphCache::FMaterialLayersFunctionsRuntimeGraphCache::GetNodeIndices(FGuid InExpressionGuid,
+void FMaterialLayersFunctionsRuntimeGraphCache::GetNodeIndices(FGuid InExpressionGuid,
 	const TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& ExpressionArrayToUse, TArray<int32>& OutIndices) const
 {
 	const int32 NumGraphExpressions = ExpressionArrayToUse.Num();

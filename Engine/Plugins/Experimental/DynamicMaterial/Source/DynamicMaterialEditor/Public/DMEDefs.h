@@ -15,6 +15,8 @@
 class FAssetThumbnailPool;
 class FProperty;
 class IDetailTreeNode;
+class IPropertyHandle;
+class IPropertyRowGenerator;
 class SDMMaterialComponentEditor;
 class SDMMaterialStageEdit;
 class SVerticalBox;

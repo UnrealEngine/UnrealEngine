@@ -237,10 +237,10 @@ namespace Scalability
 	ENGINE_API FQualityLevels GetQualityLevelCounts();
 
 	/** Minimum single axis scale for render resolution */
-	static const float MinResolutionScale = 0.0f;
+	inline constexpr float MinResolutionScale = 0.0f;
 
 	/** Maximum single axis scale for render resolution */
-	static const float MaxResolutionScale = 100.0f;
+	inline constexpr float MaxResolutionScale = 100.0f;
 
 	UE_DEPRECATED(5.3, "Uses FLegacyScreenPercentageDriver::GetCVarResolutionFraction() instead")
 	ENGINE_API float GetResolutionScreenPercentage();

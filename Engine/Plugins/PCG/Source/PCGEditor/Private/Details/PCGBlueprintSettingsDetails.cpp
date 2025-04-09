@@ -129,7 +129,7 @@ void FPCGBlueprintSettingsDetails::AddCallInEditorMethods(IDetailLayoutBuilder& 
 		for (UFunction* Function : CallInEditorFunctions)
 		{
 			FName FunctionCategoryName(NAME_Default);
-			if (Function->HasMetaData(FBlueprintMetadata::FBlueprintMetadata::MD_FunctionCategory))
+			if (Function->HasMetaData(FBlueprintMetadata::MD_FunctionCategory))
 			{
 				FunctionCategoryName = FName(*Function->GetMetaData(FBlueprintMetadata::MD_FunctionCategory));
 			}

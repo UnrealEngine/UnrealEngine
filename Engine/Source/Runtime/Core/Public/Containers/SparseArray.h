@@ -1610,6 +1610,9 @@ inline void* operator new(size_t Size,const FSparseArrayAllocationInfo& Allocati
 	UE_ASSUME(Allocation.Pointer);
 	return Allocation.Pointer;
 }
+inline void operator delete(void* ,const FSparseArrayAllocationInfo& Allocation)
+{
+}
 
 /** Serializer. */
 template<typename ElementType,typename Allocator>

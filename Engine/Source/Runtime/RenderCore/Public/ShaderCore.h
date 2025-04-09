@@ -805,7 +805,7 @@ enum class EShaderCompileJobPriority : uint8
 	ForceLocal, // Force shader to skip distributed build and compile on local machine
 	Num,
 };
-static constexpr int32 NumShaderCompileJobPriorities = (int32)EShaderCompileJobPriority::Num;
+inline constexpr int32 NumShaderCompileJobPriorities = (int32)EShaderCompileJobPriority::Num;
 
 inline const TCHAR* ShaderCompileJobPriorityToString(EShaderCompileJobPriority InPriority)
 {

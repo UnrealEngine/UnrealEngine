@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "GroomActor.generated.h"
 
+class UBillboardComponent;
 
 /** An actor that renders a simulated hair */
 UCLASS(HideCategories = (Input, Replication, Mobility), showcategories = ("Input|MouseInput", "Input|TouchInput"))

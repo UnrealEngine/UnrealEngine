@@ -8,6 +8,7 @@
 #include "Engine/Engine.h" // for FWorldContext
 
 class IARSystemSupport;
+class IXRTrackingSystem;
 
 DECLARE_MULTICAST_DELEGATE(FARSystemOnSessionStarted);
 DECLARE_MULTICAST_DELEGATE_OneParam(FARSystemOnAlignmentTransformUpdated, const FTransform&);

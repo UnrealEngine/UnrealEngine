@@ -108,7 +108,7 @@ protected:
 
 	FThreadSafeBool bChanged;
 	TWeakObjectPtr<USoundEffectPreset> Preset;
-	uint32 ParentPresetUniqueId = INDEX_NONE;
+	uint32 ParentPresetUniqueId = uint32(INDEX_NONE);
 
 	FThreadSafeBool bIsRunning;
 	FThreadSafeBool bIsActive;

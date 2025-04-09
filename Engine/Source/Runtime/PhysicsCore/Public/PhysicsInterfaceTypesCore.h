@@ -89,7 +89,7 @@ struct FBodyCollisionData
 	FBodyCollisionFlags CollisionFlags;
 };
 
-static void SetupNonUniformHelper(FVector InScale3D, double& OutMinScale, double& OutMinScaleAbs, FVector& OutScale3DAbs)
+inline void SetupNonUniformHelper(FVector InScale3D, double& OutMinScale, double& OutMinScaleAbs, FVector& OutScale3DAbs)
 {
 	// if almost zero, set min scale
 	// @todo fixme
@@ -112,7 +112,7 @@ static void SetupNonUniformHelper(FVector InScale3D, double& OutMinScale, double
 	}
 }
 
-static void SetupNonUniformHelper(FVector InScale3D, float& OutMinScale, float& OutMinScaleAbs, FVector& OutScale3DAbs)
+inline void SetupNonUniformHelper(FVector InScale3D, float& OutMinScale, float& OutMinScaleAbs, FVector& OutScale3DAbs)
 {
 	double OutMinScaleD, OutMinScaleAbsD;
 	SetupNonUniformHelper(InScale3D, OutMinScaleD, OutMinScaleAbsD, OutScale3DAbs);
@@ -122,7 +122,7 @@ static void SetupNonUniformHelper(FVector InScale3D, float& OutMinScale, float& 
 
 
 /** Util to determine whether to use NegX version of mesh, and what transform (rotation) to apply. */
-static bool CalcMeshNegScaleCompensation(const FVector& InScale3D, FTransform& OutTransform)
+inline bool CalcMeshNegScaleCompensation(const FVector& InScale3D, FTransform& OutTransform)
 {
 	OutTransform = FTransform::Identity;
 
@@ -163,7 +163,7 @@ static bool CalcMeshNegScaleCompensation(const FVector& InScale3D, FTransform& O
 // TODO: Fixup types, these are more or less the PhysX types renamed as a temporary solution.
 // Probably should move to different header as well.
 
-inline const uint32 AggregateMaxSize = 128;
+inline constexpr uint32 AggregateMaxSize = 128;
 
 class UPhysicalMaterial;
 class UPrimitiveComponent;

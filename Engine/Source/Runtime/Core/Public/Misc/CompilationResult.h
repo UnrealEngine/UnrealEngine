@@ -46,7 +46,7 @@ namespace ECompilationResult
 	/**
 	* Converts ECompilationResult enum to string.
 	*/
-	static FORCEINLINE const TCHAR* ToString(ECompilationResult::Type Result)
+	inline const TCHAR* ToString(ECompilationResult::Type Result)
 	{
 		switch (Result)
 		{
@@ -77,7 +77,7 @@ namespace ECompilationResult
 	/**
 	* Returns false if the provided Result is either UpToDate or Succeeded.
 	*/
-	static FORCEINLINE bool Failed(ECompilationResult::Type Result)
+	inline bool Failed(ECompilationResult::Type Result)
 	{
 		return !(Result == ECompilationResult::Succeeded || Result == ECompilationResult::UpToDate);
 	}

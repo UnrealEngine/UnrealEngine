@@ -23,7 +23,7 @@ namespace UE::AssetRegistry
  * so we use a naming convention on the Name. The FAssetRegistryTagsContextData API prepends CookTagPrefix
  * to tags specified as CookTags, and gives a warning and ignores any regular tags starting with CookTagPrefix.
  */
-constexpr FStringView CookTagPrefix = TEXTVIEW("Cook_");
+inline constexpr FStringView CookTagPrefix = TEXTVIEW("Cook_");
 
 }
 

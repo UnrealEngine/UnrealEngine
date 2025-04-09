@@ -34,7 +34,7 @@ public:
 
 protected:
 
-	Audio::FDeviceId OwningDeviceID = INDEX_NONE;
+	Audio::FDeviceId OwningDeviceID = Audio::FDeviceId(INDEX_NONE);
 };
 
 /**

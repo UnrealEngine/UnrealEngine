@@ -137,7 +137,7 @@ enum class EValueType : uint8
 
 	Num,
 };
-static constexpr int32 NumValueTypes = (int32)EValueType::Num;
+inline constexpr int32 NumValueTypes = (int32)EValueType::Num;
 
 struct FValueTypeDescription
 {

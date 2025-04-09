@@ -26,7 +26,7 @@ namespace EWindowMode
 		NumWindowModes
 	};
 
-	static inline Type ConvertIntToWindowMode(int32 InWindowMode)
+	inline Type ConvertIntToWindowMode(int32 InWindowMode)
 	{
 		Type WindowMode = Windowed;
 		switch (InWindowMode)

@@ -161,18 +161,18 @@ struct FReplayCustomVersion
 	FReplayCustomVersion() = delete;
 };
 
-inline static const uint32 NETWORK_DEMO_MAGIC = 0x2CF5A13D;
+inline constexpr uint32 NETWORK_DEMO_MAGIC = 0x2CF5A13D;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UE_DEPRECATED(5.2, "Now using custom versions, see FReplayCustomVersion::Latest")
-inline static const uint32 NETWORK_DEMO_VERSION = ENetworkVersionHistory::HISTORY_LATEST;
+inline constexpr uint32 NETWORK_DEMO_VERSION = ENetworkVersionHistory::HISTORY_LATEST;
 UE_DEPRECATED(5.2, "Using custom versions instead going forward.")
-inline static const uint32 MIN_NETWORK_DEMO_VERSION = ENetworkVersionHistory::HISTORY_CHARACTER_MOVEMENT;
+inline constexpr uint32 MIN_NETWORK_DEMO_VERSION = ENetworkVersionHistory::HISTORY_CHARACTER_MOVEMENT;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UE_DEPRECATED(5.2, "No longer used.")
-inline static const uint32 NETWORK_DEMO_METADATA_MAGIC = 0x3D06B24E;
+inline constexpr uint32 NETWORK_DEMO_METADATA_MAGIC = 0x3D06B24E;
 UE_DEPRECATED(5.2, "No longer used.")
-inline static const uint32 NETWORK_DEMO_METADATA_VERSION = 0;
+inline constexpr uint32 NETWORK_DEMO_METADATA_VERSION = 0;
 
 struct FNetworkDemoHeader
 {

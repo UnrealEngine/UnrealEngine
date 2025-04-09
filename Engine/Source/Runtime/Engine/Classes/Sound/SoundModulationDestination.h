@@ -204,7 +204,7 @@ namespace Audio
 
 			struct FModulationDestinationData
 			{
-				FDeviceId DeviceId = INDEX_NONE;
+				FDeviceId DeviceId = FDeviceId(INDEX_NONE);
 
 				float ValueTarget = 1.0f;
 

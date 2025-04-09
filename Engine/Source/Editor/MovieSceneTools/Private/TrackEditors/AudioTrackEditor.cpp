@@ -253,11 +253,11 @@ float DeriveUnloopedDuration(UMovieSceneAudioSection* AudioSection)
 }
 
 /** The maximum number of channels we support */
-static const int32 MaxSupportedChannels = 2;
+inline constexpr int32 MaxSupportedChannels = 2;
 /** The number of pixels between which to place control points for cubic interpolation */
-static const int32 SmoothingAmount = 6;
+inline constexpr int32 SmoothingAmount = 6;
 /** The size of the sroked border of the audio wave */
-static const int32 StrokeBorderSize = 2;
+inline constexpr int32 StrokeBorderSize = 2;
 
 /** A specific sample from the audio, specifying peak and average amplitude over the sample's range */
 struct FAudioSample

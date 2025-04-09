@@ -795,6 +795,6 @@ enum class EShaderCompileJobType : uint8
 	Pipeline,
 	Num,
 };
-static constexpr int32 NumShaderCompileJobTypes = (int32)EShaderCompileJobType::Num;
+inline constexpr int32 NumShaderCompileJobTypes = (int32)EShaderCompileJobType::Num;
 
 

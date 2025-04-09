@@ -21,7 +21,7 @@ namespace Audio
 	struct FParameterTransmitterInitParams
 	{
 		// Unique ID for this audio instance.
-		uint64 InstanceID = INDEX_NONE;
+		uint64 InstanceID = uint64(INDEX_NONE);
 
 		// Audio sample rate.
 		float SampleRate = 0.0f;
@@ -29,7 +29,7 @@ namespace Audio
 		TArray<FAudioParameter> DefaultParams;
 
 		// Audio device ID
-		DeviceID AudioDeviceID = INDEX_NONE;
+		DeviceID AudioDeviceID = DeviceID(INDEX_NONE);
 
 	};
 

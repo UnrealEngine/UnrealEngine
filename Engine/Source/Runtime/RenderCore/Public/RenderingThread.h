@@ -67,13 +67,13 @@ extern RENDERCORE_API bool GUseThreadedRendering;
 extern RENDERCORE_API TOptional<bool> GPendingUseThreadedRendering;
 
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	static FORCEINLINE void CheckNotBlockedOnRenderThread() {}
+	FORCEINLINE void CheckNotBlockedOnRenderThread() {}
 #else // #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	/** Whether the main thread is currently blocked on the rendering thread, e.g. a call to FlushRenderingCommands. */
 	extern RENDERCORE_API TAtomic<bool> GMainThreadBlockedOnRenderThread;
 
 	/** Asserts if called from the main thread when the main thread is blocked on the rendering thread. */
-	static FORCEINLINE void CheckNotBlockedOnRenderThread() { ensure(!GMainThreadBlockedOnRenderThread.Load(EMemoryOrder::Relaxed) || !IsInGameThread()); }
+	FORCEINLINE void CheckNotBlockedOnRenderThread() { ensure(!GMainThreadBlockedOnRenderThread.Load(EMemoryOrder::Relaxed) || !IsInGameThread()); }
 #endif // #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 

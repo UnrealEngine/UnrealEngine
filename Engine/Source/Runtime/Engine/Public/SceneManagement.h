@@ -356,16 +356,16 @@ private:
 
 
 /** The number of coefficients that are stored for each light sample. */ 
-static const int32 NUM_STORED_LIGHTMAP_COEF = 4;
+inline constexpr int32 NUM_STORED_LIGHTMAP_COEF = 4;
 
 /** The number of directional coefficients which the lightmap stores for each light sample. */ 
-static const int32 NUM_HQ_LIGHTMAP_COEF = 2;
+inline constexpr int32 NUM_HQ_LIGHTMAP_COEF = 2;
 
 /** The number of simple coefficients which the lightmap stores for each light sample. */ 
-static const int32 NUM_LQ_LIGHTMAP_COEF = 2;
+inline constexpr int32 NUM_LQ_LIGHTMAP_COEF = 2;
 
 /** The index at which simple coefficients are stored in any array containing all NUM_STORED_LIGHTMAP_COEF coefficients. */ 
-static const int32 LQ_LIGHTMAP_COEF_INDEX = 2;
+inline constexpr int32 LQ_LIGHTMAP_COEF_INDEX = 2;
 
 /** Compile out low quality lightmaps to save memory */
 // @todo-mobile: Need to fix this!

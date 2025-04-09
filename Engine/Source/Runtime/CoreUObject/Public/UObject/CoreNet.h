@@ -730,7 +730,7 @@ struct FNetDeltaSerializeInfo
 	/** When non-null, this indicates the given Guid has become unmapped and any references to it should be updated. */
 	const FNetworkGUID* MoveGuidToUnmapped = nullptr;
 
-	uint16 CustomDeltaIndex = INDEX_NONE;
+	uint16 CustomDeltaIndex = uint16(INDEX_NONE);
 
 	// Debugging variables
 	FString DebugName;

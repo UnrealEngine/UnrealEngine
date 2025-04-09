@@ -670,9 +670,9 @@ namespace Chaos
 			{
 				FVertexPlanes& VertexPlane = VertexPlanes[VertexIndex];
 				VertexPlane.NumPlaneIndices = 0;
-				VertexPlane.PlaneIndices[0] = INDEX_NONE;
-				VertexPlane.PlaneIndices[1] = INDEX_NONE;
-				VertexPlane.PlaneIndices[2] = INDEX_NONE;
+				VertexPlane.PlaneIndices[0] = FIndex(INDEX_NONE);
+				VertexPlane.PlaneIndices[1] = FIndex(INDEX_NONE);
+				VertexPlane.PlaneIndices[2] = FIndex(INDEX_NONE);
 
 				const int32 FirstHalfEdgeIndex = GetVertex(VertexIndex).FirstHalfEdgeIndex;
 				int32 HalfEdgeIndex = FirstHalfEdgeIndex;

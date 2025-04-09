@@ -13,7 +13,7 @@
 
 namespace FGameplayTasks
 {
-	static const uint8 DefaultPriority = 127;
-	static const uint8 ScriptedPriority = 192;
+	inline constexpr uint8 DefaultPriority = 127;
+	inline constexpr uint8 ScriptedPriority = 192;
 }
 

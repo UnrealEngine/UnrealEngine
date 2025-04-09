@@ -133,6 +133,6 @@ public:
 namespace EditorActorSelectionDefs
 {
 	/** The maximum number of actors we should select before a performance warning message is displayed to the user */
-	static const int32 MaxActorsToSelectBeforeWarning = 5000;
+	inline constexpr int32 MaxActorsToSelectBeforeWarning = 5000;
 };
 

@@ -17,8 +17,8 @@
 
 namespace WindowsPlatformTLS_Private
 {
-	constexpr uint32 MaxSlots = WINDOWS_MAX_NUM_TLS_SLOTS; // how many slots are available
-	constexpr uint32 MaxThreads = WINDOWS_MAX_NUM_THREADS_WITH_TLS_SLOTS; // how many threads can use TLS
+	inline constexpr uint32 MaxSlots = WINDOWS_MAX_NUM_TLS_SLOTS; // how many slots are available
+	inline constexpr uint32 MaxThreads = WINDOWS_MAX_NUM_THREADS_WITH_TLS_SLOTS; // how many threads can use TLS
 
 	// a single OS TLS slot that is used to store the thread storage
 	CORE_API extern uint32 PrimarySlot;

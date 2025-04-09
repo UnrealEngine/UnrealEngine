@@ -15,7 +15,7 @@ enum class ERayTracingMode : uint8;
 extern RENDERCORE_API void RenderUtilsInit();
 
 #define NUM_DEBUG_UTIL_COLORS (32)
-static const FColor DebugUtilColor[NUM_DEBUG_UTIL_COLORS] = 
+inline constexpr FColor DebugUtilColor[NUM_DEBUG_UTIL_COLORS] = 
 {
 	FColor(20,226,64),
 	FColor(210,21,0),

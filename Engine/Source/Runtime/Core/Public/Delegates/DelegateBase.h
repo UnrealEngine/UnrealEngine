@@ -411,3 +411,8 @@ FORCEINLINE void* operator new(size_t Size, const TWriteLockedDelegateAllocation
 {
 	return UE::Core::Private::DelegateAllocate(Size, LockedAllocation.Allocation);
 }
+
+template <typename ThreadSafetyMode>
+FORCEINLINE void operator delete(void*, const TWriteLockedDelegateAllocation<ThreadSafetyMode>& LockedAllocation)
+{
+}

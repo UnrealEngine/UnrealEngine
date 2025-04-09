@@ -303,7 +303,7 @@ inline IndexType recommended ( IndexType nnz, IndexType n_row, IndexType n_col)
  * \param knobs parameter settings for colamd
  */
 
-static inline void set_defaults(double knobs[NKnobs])
+inline void set_defaults(double knobs[NKnobs])
 {
   /* === Local variables ================================================== */
 

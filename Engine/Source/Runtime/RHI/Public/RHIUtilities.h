@@ -14,7 +14,7 @@
 #include "RHICommandList.h"
 #include "Tasks/Task.h"
 
-static inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat Format)
+inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat Format)
 {
 	switch (Format)
 	{
@@ -38,7 +38,7 @@ static inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat F
 	return Format;
 }
 
-static bool IsUnormFormat(EPixelFormat Format)
+inline bool IsUnormFormat(EPixelFormat Format)
 {
 	switch (Format)
 	{
@@ -53,7 +53,7 @@ static bool IsUnormFormat(EPixelFormat Format)
 	return false;
 }
 
-static bool IsSnormFormat(EPixelFormat Format)
+inline bool IsSnormFormat(EPixelFormat Format)
 {
 	switch (Format)
 	{
@@ -68,7 +68,7 @@ static bool IsSnormFormat(EPixelFormat Format)
 	return false;
 }
 
-static bool IsUintFormat(EPixelFormat Format)
+inline bool IsUintFormat(EPixelFormat Format)
 {
 	switch (Format)
 	{
@@ -88,7 +88,7 @@ static bool IsUintFormat(EPixelFormat Format)
 	return false;
 }
 
-static bool IsSintFormat(EPixelFormat Format)
+inline bool IsSintFormat(EPixelFormat Format)
 {
 	switch (Format)
 	{

@@ -43,10 +43,10 @@ namespace UE::UnifiedError
 	
 	namespace DetailsTypes
 	{
-		const int32 IERROR_DETAILS_TYPE = 1;
-		const int32 STATIC_ERROR_DETAILS_TYPE = 2;
-		const int32 DYNAMIC_ERROR_DETAILS_TYPE = 3;
-		const int32 FIRST_CUSTOM_DETAILS_TYPE = 4;
+		inline constexpr int32 IERROR_DETAILS_TYPE = 1;
+		inline constexpr int32 STATIC_ERROR_DETAILS_TYPE = 2;
+		inline constexpr int32 DYNAMIC_ERROR_DETAILS_TYPE = 3;
+		inline constexpr int32 FIRST_CUSTOM_DETAILS_TYPE = 4;
 	}
 
 	/// <summary>

@@ -107,7 +107,7 @@ struct FStreamedAudioChunk
 	int32 AudioDataSize = 0;
 
 	/** Chunk position in samples frames in the stream. (NOTE: != INDEX_NONE will assume the presence of a seektable). */
-	uint32 SeekOffsetInAudioFrames = INDEX_NONE;
+	uint32 SeekOffsetInAudioFrames = uint32(INDEX_NONE);
 
 	/** Bulk data if stored in the package. */
 	FByteBulkData BulkData;
@@ -368,7 +368,7 @@ enum class ESoundAssetCompressionType : uint8
 
 namespace Audio
 {
-	static FName ToName(ESoundAssetCompressionType InDecoderType)
+	inline FName ToName(ESoundAssetCompressionType InDecoderType)
 	{
 		switch (InDecoderType)
 		{
@@ -385,7 +385,7 @@ namespace Audio
 		}
 	}
 
-	static ESoundAssetCompressionType ToSoundAssetCompressionType(EDefaultAudioCompressionType InDefaultCompressionType)
+	inline ESoundAssetCompressionType ToSoundAssetCompressionType(EDefaultAudioCompressionType InDefaultCompressionType)
 	{
 		switch (InDefaultCompressionType)
 		{
@@ -1788,6 +1788,6 @@ public:
 	
 private:
 	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr;
-	uint32 TypeHash = INDEX_NONE;
+	uint32 TypeHash = uint32(INDEX_NONE);
 };
 

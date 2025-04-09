@@ -56,7 +56,7 @@ enum EAnimAssetCurveFlags : int
 	// disabled, right now it's used by track
 	AACF_Disabled = 0x00000040 UMETA(Hidden), // per asset
 };
-static const EAnimAssetCurveFlags AACF_DefaultCurve = AACF_Editable;
+inline constexpr EAnimAssetCurveFlags AACF_DefaultCurve = AACF_Editable;
 
 ENUM_RANGE_BY_FIRST_AND_LAST(EAnimAssetCurveFlags, AACF_DriveMorphTarget_DEPRECATED, AACF_Disabled);
 

@@ -324,13 +324,13 @@ namespace Chaos
 		/**
 		 * Calculate the world-space inertia (or inverse inertia) for a body with center-of-mass rotation "CoMRotation" and local-space inertia/inverse-inertia "I".
 		 */
-		static FMatrix33 ComputeWorldSpaceInertia(const FRotation3& CoMRotation, const FMatrix33& I)
+		inline FMatrix33 ComputeWorldSpaceInertia(const FRotation3& CoMRotation, const FMatrix33& I)
 		{
 			FMatrix33 QM = CoMRotation.ToMatrix();
 			return MultiplyAB(QM, MultiplyABt(I, QM));
 		}
 
-		static FMatrix33 ComputeWorldSpaceInertia(const FRotation3& CoMRotation, const FVec3& I)
+		inline FMatrix33 ComputeWorldSpaceInertia(const FRotation3& CoMRotation, const FVec3& I)
 		{
 			// @todo(ccaulfield): optimize ComputeWorldSpaceInertia
 			return ComputeWorldSpaceInertia(CoMRotation, FMatrix33(I.X, I.Y, I.Z));

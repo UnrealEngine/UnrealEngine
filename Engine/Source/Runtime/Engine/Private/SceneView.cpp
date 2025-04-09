@@ -1065,6 +1065,8 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 #endif
 }
 
+FSceneView::~FSceneView() = default;
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 const FViewMatrices& FSceneView::GetShadowViewMatrices() const
 {

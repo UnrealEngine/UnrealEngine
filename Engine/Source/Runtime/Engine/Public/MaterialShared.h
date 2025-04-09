@@ -515,7 +515,7 @@ enum class EMaterialTextureParameterType : uint32
 
 	Count,
 };
-static const uint32 NumMaterialTextureParameterTypes = (uint32)EMaterialTextureParameterType::Count;
+inline constexpr uint32 NumMaterialTextureParameterTypes = (uint32)EMaterialTextureParameterType::Count;
 
 class FMaterialTextureParameterInfo
 {

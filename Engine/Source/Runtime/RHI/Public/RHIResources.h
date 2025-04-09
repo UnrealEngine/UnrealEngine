@@ -3955,7 +3955,7 @@ public:
 	uint32 MipIndex = 0;
 
 	/** Array slice or texture cube face.  Only valid if texture resource was created with TexCreate_TargetArraySlicesIndependently! */
-	uint32 ArraySliceIndex = -1;
+	uint32 ArraySliceIndex = ~0u;
 
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
 	ERenderTargetStoreAction StoreAction = ERenderTargetStoreAction::ENoAction;

@@ -219,7 +219,7 @@ struct FSlateBrushOutlineSettings
 
 namespace SlateBrushDefs
 {
-	static const float DefaultImageSize = 32.0f;
+	inline constexpr float DefaultImageSize = 32.0f;
 }
 
 // Hacky base class to avoid 8 bytes of padding after the vtable

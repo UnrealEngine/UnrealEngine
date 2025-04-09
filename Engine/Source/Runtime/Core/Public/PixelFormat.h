@@ -267,7 +267,7 @@ ENUM_CLASS_FLAGS(EPixelFormatCapabilities);
 // type conversion warnings
 #define UE_PIXELFORMAT_TO_UINT8(argument) static_cast<uint8>(argument)
 
-static inline bool IsETCBlockCompressedPixelFormat(EPixelFormat PixelFormat)
+inline bool IsETCBlockCompressedPixelFormat(EPixelFormat PixelFormat)
 {
 	PRAGMA_DISABLE_SWITCH_UNHANDLED_ENUM_CASE_WARNINGS;
 	switch (PixelFormat)

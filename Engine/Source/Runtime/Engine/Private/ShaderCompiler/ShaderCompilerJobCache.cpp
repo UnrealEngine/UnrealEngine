@@ -449,11 +449,11 @@ public:
 class FShaderCompilerJobTable
 {
 public:
-	static const int32 NUM_STRIPE_BITS = 6;
-	static const int32 NUM_STRIPES = 1 << NUM_STRIPE_BITS;
+	static constexpr int32 NUM_STRIPE_BITS = 6;
+	static constexpr int32 NUM_STRIPES = 1 << NUM_STRIPE_BITS;
 
 	/** We want to use the high bits of the hash for the stripe index, as it won't have influence on the hash table index within the stripe */
-	static const int32 STRIPE_SHIFT = 32 - NUM_STRIPE_BITS;
+	static constexpr int32 STRIPE_SHIFT = 32 - NUM_STRIPE_BITS;
 
 	template<typename JobType, typename KeyType>
 	FShaderCommonCompileJobPtr PrepareJob(uint32 InId, const KeyType& InKey, EShaderCompileJobPriority InPriority, bool& bOutNewJob)
