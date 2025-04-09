@@ -3914,8 +3914,8 @@ public:
 			NumViews = FMath::Clamp(V, 1, 32);
 		}
 
-		// mobile rendering path does not use side-by-side normally
-		bLayeredRTs = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel) == EShadingPath::Mobile;
+		const UE::StereoRenderUtils::FStereoShaderAspects Aspects(GMaxRHIShaderPlatform);
+		bLayeredRTs = Aspects.IsMobileMultiViewEnabled();
 	}
 
 	virtual ~FFakeStereoRenderingDevice() {}
