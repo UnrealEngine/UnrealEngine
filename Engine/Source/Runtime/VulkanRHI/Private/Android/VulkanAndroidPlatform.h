@@ -58,7 +58,7 @@ public:
 				// the context should be locked at the beginning of the update process, this overload is used for GT initiated events.
 				check(IsInGameThread());
 				WindowContainer = AndroidWindow->GetANativeAccessor(false);
-				NativeWindow = WindowContainer->GetANativeWindow();
+				NativeWindow = WindowContainer.IsSet() ? WindowContainer->GetANativeWindow() : nullptr;
 			}
 		}
 	}
@@ -80,6 +80,10 @@ public:
 	// we dont have a locked window to create swapchains during present, android will use the 
 	// SetRHIOnReleaseWindowCallback / SetRHIOnReInitWindowCallback to create as required.
 	static bool CanCreateSwapchainOnDemand() { return false; }
+	bool IsValid() const
+	{
+		return FAndroidMisc::UseNewWindowBehavior() ? GetANativeWindow() != nullptr : true;
+	}
 
 	ANativeWindow* GetANativeWindow() const
 	{

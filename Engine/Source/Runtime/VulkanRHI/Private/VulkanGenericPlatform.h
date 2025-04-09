@@ -31,6 +31,7 @@ public:
 	void* GetWindowHandle() const { return WindowHandle; }
 	// whether the platform can attempt to create a swapchains during present
 	static bool CanCreateSwapchainOnDemand() { return true; }
+	bool IsValid() const { return true; }
 protected:
 	void* WindowHandle = nullptr;
 };
