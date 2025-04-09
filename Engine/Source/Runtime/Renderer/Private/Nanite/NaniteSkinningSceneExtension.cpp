@@ -311,8 +311,6 @@ void FSkinningSceneExtension::PerformSkinning(
 	FRDGBuilder& GraphBuilder
 )
 {
-	RDG_EVENT_SCOPE(GraphBuilder, "NaniteSkinning");
-
 	const float CurrentDeltaTime = TickState->DeltaTime;
 	TickState->DeltaTime = 0.0f;
 
@@ -322,8 +320,6 @@ void FSkinningSceneExtension::PerformSkinning(
 		{
 			FPrimitiveSceneInfo** Primitives = GraphBuilder.AllocPODArray<FPrimitiveSceneInfo*>(HeaderData.Num());
 			uint32* TransformOffsets = GraphBuilder.AllocPODArray<uint32>(HeaderData.Num());
-			TArray<uint8, FConcurrentLinearArrayAllocator> PrimitivesToRangeIndex;
-			PrimitivesToRangeIndex.Reserve(HeaderData.Num());
 
 			uint32 TotalOffset = 0;
 
@@ -332,8 +328,6 @@ void FSkinningSceneExtension::PerformSkinning(
 			// instancing would be used. If we need a ton of primitives, revisit this algorithm.
 
 			const TArray<FGuid> ProviderIds = TransformProvider->GetProviderIds();
-			checkf(ProviderIds.Num() < 256, TEXT("The number of provider ids exceeds storage capacity for PrimitivesToRangeIndex."));
-
 			TArray<FSkinningTransformProvider::FProviderRange, TInlineAllocator<8>> Ranges;
 			Ranges.Reserve(ProviderIds.Num());
 			for (const FGuid& ProviderId : ProviderIds)
@@ -348,22 +342,20 @@ void FSkinningSceneExtension::PerformSkinning(
 			for (typename TSparseArray<FHeaderData>::TConstIterator It(HeaderData); It; ++It)
 			{
 				const FHeaderData& Header = *It;
-				int32 RangeIndex = 0;
 
-				for (; RangeIndex < Ranges.Num(); ++RangeIndex)
+				const FPrimitiveSceneInfo* Primitive = Header.PrimitiveSceneInfo;
+				auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
+
+				const FGuid ProviderId = SkinnedProxy->GetTransformProviderId();
+				for (FSkinningTransformProvider::FProviderRange& Range : Ranges)
 				{
-					FSkinningTransformProvider::FProviderRange& Range = Ranges[RangeIndex];
-
-					if (Header.ProviderId == Range.Id)
+					if (ProviderId == Range.Id)
 					{
 						++Range.Count;
 						break;
 					}
 				}
 
-				check(RangeIndex != Ranges.Num());
-
-				PrimitivesToRangeIndex[PrimitiveCount] = RangeIndex;
 				Primitives[PrimitiveCount] = Header.PrimitiveSceneInfo;
 				TransformOffsets[PrimitiveCount] = Header.TransformBufferOffset;
 
@@ -382,9 +374,19 @@ void FSkinningSceneExtension::PerformSkinning(
 			FUintVector2* PrimitiveIndices = GraphBuilder.AllocPODArray<FUintVector2>(IndirectionCount);
 			for (uint32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 			{
-				FSkinningTransformProvider::FProviderRange& Range = Ranges[PrimitivesToRangeIndex[PrimitiveIndex]];
-				PrimitiveIndices[Range.Offset + Range.Count] = FUintVector2(PrimitiveIndex, TransformOffsets[PrimitiveIndex] * sizeof(FCompressedBoneTransform));
-				++Range.Count;
+				const FPrimitiveSceneInfo* Primitive = Primitives[PrimitiveIndex];
+				auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
+				const FGuid ProviderId = SkinnedProxy->GetTransformProviderId();
+
+				for (FSkinningTransformProvider::FProviderRange& Range : Ranges)
+				{
+					if (ProviderId == Range.Id)
+					{
+						PrimitiveIndices[Range.Offset + Range.Count] = FUintVector2(PrimitiveIndex, TransformOffsets[PrimitiveIndex] * sizeof(FCompressedBoneTransform));
+						++Range.Count;
+						break;
+					}
+				}
 			}
 
 			TConstArrayView<FPrimitiveSceneInfo*> PrimitivesView(Primitives, PrimitiveCount);
@@ -644,7 +646,6 @@ void FSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilde
 					FHeaderData NewHeader;
 					NewHeader.InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
 					NewHeader.NumInstanceSceneDataEntries = PrimitiveSceneInfo->GetNumInstanceSceneDataEntries();
-					NewHeader.ProviderId = SkinnedProxy->GetTransformProviderId();
 					NewHeader.PrimitiveSceneInfo = PrimitiveSceneInfo;
 					NewHeader.MaxTransformCount = SkinnedProxy->GetMaxBoneTransformCount();
 					NewHeader.MaxInfluenceCount = SkinnedProxy->GetMaxBoneInfluenceCount();
@@ -1241,14 +1242,8 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	);
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FCopyBufferParameters, )
-	RDG_BUFFER_ACCESS(SrcBuffer, ERHIAccess::CopySrc)
-	RDG_BUFFER_ACCESS(DstBuffer, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
 void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransforms);
 	uint32 GlobalTransformCount = 0;
 
 	for (const FUintVector2& Indirection : Context.Indirections)
@@ -1266,7 +1261,8 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	}
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-	FCompressedBoneTransform* Transforms = reinterpret_cast<FCompressedBoneTransform*>(GraphBuilder.Alloc(sizeof(FCompressedBoneTransform) * GlobalTransformCount));
+	FCompressedBoneTransform* Transforms = GraphBuilder.AllocPODArray<FCompressedBoneTransform>(GlobalTransformCount);
+	uint32 TransformWrite = 0;
 
 	struct FCopyCommand
 	{
@@ -1275,78 +1271,70 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 		uint32 NumBytes		= 0;
 	};
 
-	auto& CopyCommands = *GraphBuilder.AllocObject<TArray<FCopyCommand, SceneRenderingAllocator>>();
+	TArray<FCopyCommand, SceneRenderingAllocator> CopyCommands;
 	CopyCommands.Reserve(Context.Indirections.Num());
 
-	GraphBuilder.AddSetupTask([&CopyCommands, Transforms, Indirections = Context.Indirections, Primitives = Context.Primitives]
+	for (const FUintVector2& Indirection : Context.Indirections)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransformsTask);
+		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.X];
+		auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
 
-		uint32 TransformWrite = 0;
+		const uint32 TransformCount = SkinnedProxy->GetMaxBoneTransformCount();
+		const uint32 AnimationCount = SkinnedProxy->GetUniqueAnimationCount();
+		const uint32 TotalTransformCount = (TransformCount * AnimationCount) * 2; // Current and Previous
 
-		for (const FUintVector2& Indirection : Indirections)
+		// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
+		const TArray<FMatrix3x4>* SrcCurrentTransforms = SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
+		const TArray<FMatrix3x4>* SrcPreviousTransforms = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
+
+		FCompressedBoneTransform* DstCurrentTransforms	= Transforms + TransformWrite;
+		FCompressedBoneTransform* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
+
+		if (SrcCurrentTransforms != nullptr && SrcPreviousTransforms != nullptr &&
+			(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount))
 		{
-			const FPrimitiveSceneInfo* Primitive = Primitives[Indirection.X];
-			auto* SkinnedProxy = static_cast<Nanite::FSkinnedSceneProxy*>(Primitive->Proxy);
+			const FMatrix3x4* SrcCurrentTransformsPtr  = SrcCurrentTransforms->GetData();
+			const FMatrix3x4* SrcPreviousTransformsPtr = SrcPreviousTransforms->GetData();
 
-			const uint32 TransformCount = SkinnedProxy->GetMaxBoneTransformCount();
-			const uint32 AnimationCount = SkinnedProxy->GetUniqueAnimationCount();
-			const uint32 TotalTransformCount = (TransformCount * AnimationCount) * 2; // Current and Previous
+			const uint32 StridedPtrStep = TransformCount * 2u;
 
-			// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
-			const TArray<FMatrix3x4>* SrcCurrentTransforms = SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
-			const TArray<FMatrix3x4>* SrcPreviousTransforms = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
-
-			FCompressedBoneTransform* DstCurrentTransforms	= Transforms + TransformWrite;
-			FCompressedBoneTransform* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
-
-			if (SrcCurrentTransforms != nullptr && SrcPreviousTransforms != nullptr &&
-				(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount))
+			for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
 			{
-				const FMatrix3x4* SrcCurrentTransformsPtr  = SrcCurrentTransforms->GetData();
-				const FMatrix3x4* SrcPreviousTransformsPtr = SrcPreviousTransforms->GetData();
-
-				const uint32 StridedPtrStep = TransformCount * 2u;
-
-				for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
+			#if USE_COMPRESSED_BONE_TRANSFORM
+				for (uint32 i = 0; i < TransformCount; i++)
 				{
-				#if USE_COMPRESSED_BONE_TRANSFORM
-					for (uint32 i = 0; i < TransformCount; i++)
-					{
-						StoreCompressedBoneTransform(DstCurrentTransforms[i], SrcCurrentTransformsPtr[i]);
-						StoreCompressedBoneTransform(DstPreviousTransforms[i], SrcPreviousTransformsPtr[i]);
-					}
-				#else			
-					FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FCompressedBoneTransform) * TransformCount);
-					FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FCompressedBoneTransform) * TransformCount);
-				#endif
-
-					DstCurrentTransforms  += StridedPtrStep;
-					DstPreviousTransforms += StridedPtrStep;
-
-					SrcCurrentTransforms  += TransformCount;
-					SrcPreviousTransforms += TransformCount;
+					StoreCompressedBoneTransform(DstCurrentTransforms[i], SrcCurrentTransformsPtr[i]);
+					StoreCompressedBoneTransform(DstPreviousTransforms[i], SrcPreviousTransformsPtr[i]);
 				}
+			#else			
+				FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FCompressedBoneTransform) * TransformCount);
+				FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FCompressedBoneTransform) * TransformCount);
+			#endif
+
+				DstCurrentTransforms  += StridedPtrStep;
+				DstPreviousTransforms += StridedPtrStep;
+
+				SrcCurrentTransforms  += TransformCount;
+				SrcPreviousTransforms += TransformCount;
 			}
-			else
+		}
+		else
+		{
+			// Data is invalid, replace with reference pose
+			for (uint32 TransformIndex = 0; TransformIndex < (TransformCount * AnimationCount); ++TransformIndex)
 			{
-				// Data is invalid, replace with reference pose
-				for (uint32 TransformIndex = 0; TransformIndex < (TransformCount * AnimationCount); ++TransformIndex)
-				{
-					SetCompressedBoneTransformIdentity(DstCurrentTransforms[TransformIndex]);
-					SetCompressedBoneTransformIdentity(DstPreviousTransforms[TransformIndex]);
-				}
+				SetCompressedBoneTransformIdentity(DstCurrentTransforms[TransformIndex]);
+				SetCompressedBoneTransformIdentity(DstPreviousTransforms[TransformIndex]);
 			}
-
-			FCopyCommand& Command = CopyCommands.Emplace_GetRef();
-			Command.SrcOffset = TransformWrite * sizeof(FCompressedBoneTransform);
-			Command.DstOffset = Indirection.Y;
-			Command.NumBytes  = TotalTransformCount * sizeof(FCompressedBoneTransform);
-
-			TransformWrite += TotalTransformCount;
 		}
 
-	}, UE::Tasks::ETaskPriority::High);
+		FCopyCommand& Command = CopyCommands.Emplace_GetRef();
+		Command.SrcOffset = TransformWrite * sizeof(FCompressedBoneTransform);
+		Command.DstOffset = Indirection.Y;
+		Command.NumBytes  = TotalTransformCount * sizeof(FCompressedBoneTransform);
+
+		TransformWrite += TotalTransformCount;
+	}
 
 	FRDGBufferRef SrcTransformBuffer = CreateUploadBuffer(
 		GraphBuilder,
@@ -1359,21 +1347,17 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 		ERDGInitialDataFlags::NoCopy
 	);
 
-	FCopyBufferParameters* PassParameters = GraphBuilder.AllocParameters<FCopyBufferParameters>();
-	PassParameters->SrcBuffer = SrcTransformBuffer;
-	PassParameters->DstBuffer = Context.TransformBuffer;
-
-	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("CopyBuffer (%s Size=%ubytes)", SrcTransformBuffer->Name, SrcTransformBuffer->Desc.GetSize()),
-		PassParameters,
-		ERDGPassFlags::Copy,
-		[PassParameters, &CopyCommands](FRDGAsyncTask, FRHICommandList& RHICmdList)
+	for (const FCopyCommand& Command : CopyCommands)
 	{
-		for (const FCopyCommand& Command : CopyCommands)
-		{
-			RHICmdList.CopyBufferRegion(PassParameters->DstBuffer->GetRHI(), Command.DstOffset, PassParameters->SrcBuffer->GetRHI(), Command.SrcOffset, Command.NumBytes);
-		}
-	});
+		AddCopyBufferPass(
+			GraphBuilder,
+			Context.TransformBuffer,
+			uint64(Command.DstOffset),
+			SrcTransformBuffer,
+			uint64(Command.SrcOffset),
+			uint64(Command.NumBytes)
+		);
+	}
 }
 
 } // Nanite
