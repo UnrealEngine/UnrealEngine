@@ -748,7 +748,7 @@ static FString NetRPC_GetDebugFunctionName(const UReplicationSystem* Replication
 		return TEXT("InvalidFunctionIndex");
 	}
 
-	return Descriptor->MemberFunctionDescriptors[FunctionLocator.FunctionIndex].Function->GetName();
+	return GetNameSafe(Descriptor->MemberFunctionDescriptors[FunctionLocator.FunctionIndex].Function);
 }
 
 static FString NetRPC_GetDebugObjectRefName(FNetSerializationContext& Context, const FNetObjectReference& ObjectReference, UObject* ObjectPtr)
