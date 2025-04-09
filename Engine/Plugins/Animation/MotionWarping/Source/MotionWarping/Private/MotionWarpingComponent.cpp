@@ -249,6 +249,32 @@ FTransform UMotionWarpingUtilities::CalculateRootTransformRelativeToWarpPointAtT
 	return RootTransform.GetRelativeTransform((MeshCompRelativeRotInverse * WarpPointTransform));
 }
 
+void UMotionWarpingUtilities::ExtractBoneTransformFromAnimationAtTime(const UAnimInstance* AnimInstance, const UAnimSequenceBase* Animation, float Time, bool bExtractRootMotion, FName BoneName, bool bLocalSpace, FTransform& OutTransform)
+{
+	OutTransform = FTransform::Identity;
+
+	if (AnimInstance && Animation)
+	{
+		FMemMark Mark(FMemStack::Get());
+
+		const int32 BoneIndex = AnimInstance->GetRequiredBones().GetPoseBoneIndexForBoneName(BoneName);
+		if (BoneIndex != INDEX_NONE)
+		{
+			if (bLocalSpace)
+			{
+				FCompactPose Pose;
+				ExtractLocalSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
+				OutTransform = Pose[FCompactPoseBoneIndex(BoneIndex)];
+			}
+			else
+			{
+				FCSPose<FCompactPose> Pose;
+				UMotionWarpingUtilities::ExtractComponentSpacePose(Animation, AnimInstance->GetRequiredBones(), Time, bExtractRootMotion, Pose);
+				OutTransform = Pose.GetComponentSpaceTransform(FCompactPoseBoneIndex(BoneIndex));
+			}
+		}
+	}
+}
 
 // UMotionWarpingComponent
 ///////////////////////////////////////////////////////////////////////

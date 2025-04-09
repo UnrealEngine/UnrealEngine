@@ -11,6 +11,7 @@ struct FSwitchOffConditionData;
 template <class T> class TAutoConsoleVariable;
 
 class ACharacter;
+class UAnimInstance;
 class UAnimSequenceBase;
 class UCharacterMovementComponent;
 class UMotionWarpingBaseAdapter;
@@ -83,6 +84,10 @@ public:
 	/** @return root transform relative to the warp point transform at the supplied time */
 	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const ACharacter& Character, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
 	static FTransform CalculateRootTransformRelativeToWarpPointAtTime(const UMotionWarpingBaseAdapter& WarpingAdapter, const UAnimSequenceBase* Animation, float Time, const FTransform& WarpPointTransform);
+
+	/** Extract bone transform from animation at a given time */
+	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
+	static void ExtractBoneTransformFromAnimationAtTime(const UAnimInstance* AnimInstance, const UAnimSequenceBase* Animation, float Time, bool bExtractRootMotion, FName BoneName, bool bLocalSpace, FTransform& OutTransform);
 };
 
 
