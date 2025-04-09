@@ -50,54 +50,57 @@ void UFractureToolDeleteBranch::Execute(TWeakPtr<FFractureEditorModeToolkit> InT
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-			FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
-			UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
-
-			const TManagedArray<int32>& ExemplarIndex = GeometryCollection->ExemplarIndex;
-			const TManagedArray<TSet<int32>>& Children = GeometryCollection->Children;
-			
-			// Removing the root node amounts to full deletion -- we don't allow this here.
-			Context.RemoveRootNodes();
-			Context.Sanitize();
-
-			TArray<int32> NodesForDeletion;
-
-			for (int32 Select : Context.GetSelection())
+			if (Context.GetGeometryCollection())
 			{
-				FGeometryCollectionClusteringUtility::RecursiveAddAllChildren(Children, Select, NodesForDeletion);
-			}
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+				FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
+				UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
 
-			// Clean up any embedded geometry removal
-			TArray<int32> UninstancedExemplars;
-			UninstancedExemplars.Reserve(NodesForDeletion.Num());
-			for (int32 DeleteNode : NodesForDeletion)
-			{
-				if (ExemplarIndex[DeleteNode] > INDEX_NONE)
+				const TManagedArray<int32>& ExemplarIndex = GeometryCollection->ExemplarIndex;
+				const TManagedArray<TSet<int32>>& Children = GeometryCollection->Children;
+
+				// Removing the root node amounts to full deletion -- we don't allow this here.
+				Context.RemoveRootNodes();
+				Context.Sanitize();
+
+				TArray<int32> NodesForDeletion;
+
+				for (int32 Select : Context.GetSelection())
 				{
-					if ((--FracturedGeometryCollection->EmbeddedGeometryExemplar[ExemplarIndex[DeleteNode]].InstanceCount) < 1)
+					FGeometryCollectionClusteringUtility::RecursiveAddAllChildren(Children, Select, NodesForDeletion);
+				}
+
+				// Clean up any embedded geometry removal
+				TArray<int32> UninstancedExemplars;
+				UninstancedExemplars.Reserve(NodesForDeletion.Num());
+				for (int32 DeleteNode : NodesForDeletion)
+				{
+					if (ExemplarIndex[DeleteNode] > INDEX_NONE)
 					{
-						UE_LOG(LogFractureTool, Warning, TEXT("Exemplar Index %d is empty. Removing Exemplar from Geometry Collection."), ExemplarIndex[DeleteNode]);
-						UninstancedExemplars.Add(ExemplarIndex[DeleteNode]);
+						if ((--FracturedGeometryCollection->EmbeddedGeometryExemplar[ExemplarIndex[DeleteNode]].InstanceCount) < 1)
+						{
+							UE_LOG(LogFractureTool, Warning, TEXT("Exemplar Index %d is empty. Removing Exemplar from Geometry Collection."), ExemplarIndex[DeleteNode]);
+							UninstancedExemplars.Add(ExemplarIndex[DeleteNode]);
+						}
 					}
 				}
+
+				UninstancedExemplars.Sort();
+				FracturedGeometryCollection->RemoveExemplars(UninstancedExemplars);
+				GeometryCollection->ReindexExemplarIndices(UninstancedExemplars);
+
+				NodesForDeletion.Sort();
+				GeometryCollection->RemoveElements(FGeometryCollection::TransformGroup, NodesForDeletion);
+
+				FGeometryCollectionClusteringUtility::RemoveDanglingClusters(GeometryCollection);
+
+				Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
+
+				// Proximity is invalidated.
+				ClearProximity(Context.GetGeometryCollection().Get());
+
+				Refresh(Context, Toolkit, true);
 			}
-
-			UninstancedExemplars.Sort();
-			FracturedGeometryCollection->RemoveExemplars(UninstancedExemplars);
-			GeometryCollection->ReindexExemplarIndices(UninstancedExemplars);
-
-			NodesForDeletion.Sort();
-			GeometryCollection->RemoveElements(FGeometryCollection::TransformGroup, NodesForDeletion);
-
-			FGeometryCollectionClusteringUtility::RemoveDanglingClusters(GeometryCollection);
-
-			Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
-
-			// Proximity is invalidated.
-			ClearProximity(Context.GetGeometryCollection().Get());
-
-			Refresh(Context, Toolkit, true);
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -139,20 +142,23 @@ void UFractureToolMergeSelected::Execute(TWeakPtr<FFractureEditorModeToolkit> In
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-			FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
+			if (Context.GetGeometryCollection())
+			{
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+				FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
 
-			Context.Sanitize();
+				Context.Sanitize();
 
-			const TArray<int32>& NodesForMerge = Context.GetSelection();
+				const TArray<int32>& NodesForMerge = Context.GetSelection();
 
-			constexpr bool bBooleanUnion = false;
-			MergeAllSelectedBones(*GeometryCollection, NodesForMerge, bBooleanUnion);
+				constexpr bool bBooleanUnion = false;
+				MergeAllSelectedBones(*GeometryCollection, NodesForMerge, bBooleanUnion);
 
-			// Proximity is invalidated.
-			ClearProximity(Context.GetGeometryCollection().Get());
+				// Proximity is invalidated.
+				ClearProximity(Context.GetGeometryCollection().Get());
 
-			Refresh(Context, Toolkit, true);
+				Refresh(Context, Toolkit, true);
+			}
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -193,24 +199,27 @@ void UFractureToolSplitSelected::Execute(TWeakPtr<FFractureEditorModeToolkit> In
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-			FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
-
-			Context.Sanitize();
-
-			TArray<int32> NodesForSplit;
-
-			for (int32 Select : Context.GetSelection())
+			if (Context.GetGeometryCollection())
 			{
-				FGeometryCollectionClusteringUtility::GetLeafBones(GeometryCollection, Select, true, NodesForSplit);
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+				FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
+
+				Context.Sanitize();
+
+				TArray<int32> NodesForSplit;
+
+				for (int32 Select : Context.GetSelection())
+				{
+					FGeometryCollectionClusteringUtility::GetLeafBones(GeometryCollection, Select, true, NodesForSplit);
+				}
+
+				SplitIslands(*GeometryCollection, NodesForSplit, 0, nullptr);
+
+				// Proximity is invalidated.
+				ClearProximity(Context.GetGeometryCollection().Get());
+
+				Refresh(Context, Toolkit, true);
 			}
-
-			SplitIslands(*GeometryCollection, NodesForSplit, 0, nullptr);
-
-			// Proximity is invalidated.
-			ClearProximity(Context.GetGeometryCollection().Get());
-
-			Refresh(Context, Toolkit, true);
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -252,33 +261,36 @@ void UFractureToolHide::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolkit)
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-			FGeometryCollection* GeometryCollection = Edit.GetRestCollection()->GetGeometryCollection().Get();
-			UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
-
-			Context.ConvertSelectionToRigidNodes();
-
-			const TManagedArray<int32>&	TransformToGeometryIndex = GeometryCollection->TransformToGeometryIndex;
-			const TManagedArray<int32>&	FaceStart = GeometryCollection->FaceStart;
-			const TManagedArray<int32>&	FaceCount = GeometryCollection->FaceCount;
-			TManagedArray<bool>& Visible = GeometryCollection->Visible;
-
-
-			const TArray<int32>& Selection = Context.GetSelection();
-			for (int32 Idx : Selection)
+			if (Context.GetGeometryCollection())
 			{
-				// Iterate the faces in the geometry of this rigid node and set invisible.
-				if (TransformToGeometryIndex[Idx] > INDEX_NONE)
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+				FGeometryCollection* GeometryCollection = Edit.GetRestCollection()->GetGeometryCollection().Get();
+				UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
+
+				Context.ConvertSelectionToRigidNodes();
+
+				const TManagedArray<int32>& TransformToGeometryIndex = GeometryCollection->TransformToGeometryIndex;
+				const TManagedArray<int32>& FaceStart = GeometryCollection->FaceStart;
+				const TManagedArray<int32>& FaceCount = GeometryCollection->FaceCount;
+				TManagedArray<bool>& Visible = GeometryCollection->Visible;
+
+
+				const TArray<int32>& Selection = Context.GetSelection();
+				for (int32 Idx : Selection)
 				{
-					int32 CurrFace = FaceStart[TransformToGeometryIndex[Idx]];
-					for (int32 FaceOffset = 0; FaceOffset < FaceCount[TransformToGeometryIndex[Idx]]; ++FaceOffset)
+					// Iterate the faces in the geometry of this rigid node and set invisible.
+					if (TransformToGeometryIndex[Idx] > INDEX_NONE)
 					{
-						Visible[CurrFace + FaceOffset] = false;
+						int32 CurrFace = FaceStart[TransformToGeometryIndex[Idx]];
+						for (int32 FaceOffset = 0; FaceOffset < FaceCount[TransformToGeometryIndex[Idx]]; ++FaceOffset)
+						{
+							Visible[CurrFace + FaceOffset] = false;
+						}
 					}
 				}
-			}
 
-			Refresh(Context, Toolkit, true);
+				Refresh(Context, Toolkit, true);
+			}
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -320,33 +332,36 @@ void UFractureToolUnhide::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolkit
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-			FGeometryCollection* GeometryCollection = Edit.GetRestCollection()->GetGeometryCollection().Get();
-			UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
-
-			Context.ConvertSelectionToRigidNodes();
-
-			const TManagedArray<int32>& TransformToGeometryIndex = GeometryCollection->TransformToGeometryIndex;
-			const TManagedArray<int32>& FaceStart = GeometryCollection->FaceStart;
-			const TManagedArray<int32>& FaceCount = GeometryCollection->FaceCount;
-			TManagedArray<bool>& Visible = GeometryCollection->Visible;
-
-
-			const TArray<int32>& Selection = Context.GetSelection();
-			for (int32 Idx : Selection)
+			if (Context.GetGeometryCollection())
 			{
-				// Iterate the faces in the geometry of this rigid node and set invisible.
-				if (TransformToGeometryIndex[Idx] > INDEX_NONE)
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+				FGeometryCollection* GeometryCollection = Edit.GetRestCollection()->GetGeometryCollection().Get();
+				UGeometryCollection* FracturedGeometryCollection = Context.GetFracturedGeometryCollection();
+
+				Context.ConvertSelectionToRigidNodes();
+
+				const TManagedArray<int32>& TransformToGeometryIndex = GeometryCollection->TransformToGeometryIndex;
+				const TManagedArray<int32>& FaceStart = GeometryCollection->FaceStart;
+				const TManagedArray<int32>& FaceCount = GeometryCollection->FaceCount;
+				TManagedArray<bool>& Visible = GeometryCollection->Visible;
+
+
+				const TArray<int32>& Selection = Context.GetSelection();
+				for (int32 Idx : Selection)
 				{
-					int32 CurrFace = FaceStart[TransformToGeometryIndex[Idx]];
-					for (int32 FaceOffset = 0; FaceOffset < FaceCount[TransformToGeometryIndex[Idx]]; ++FaceOffset)
+					// Iterate the faces in the geometry of this rigid node and set invisible.
+					if (TransformToGeometryIndex[Idx] > INDEX_NONE)
 					{
-						Visible[CurrFace + FaceOffset] = true;
+						int32 CurrFace = FaceStart[TransformToGeometryIndex[Idx]];
+						for (int32 FaceOffset = 0; FaceOffset < FaceCount[TransformToGeometryIndex[Idx]]; ++FaceOffset)
+						{
+							Visible[CurrFace + FaceOffset] = true;
+						}
 					}
 				}
-			}
 
-			Refresh(Context, Toolkit, true);
+				Refresh(Context, Toolkit, true);
+			}
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);

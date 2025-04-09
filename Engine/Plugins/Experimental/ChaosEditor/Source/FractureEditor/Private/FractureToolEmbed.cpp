@@ -63,49 +63,52 @@ void UFractureToolAddEmbeddedGeometry::Execute(TWeakPtr<FFractureEditorModeToolk
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit GeometryCollectionEdit = Context.GetGeometryCollectionComponent()->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
-			UGeometryCollection* FracturedGeometryCollection = GeometryCollectionEdit.GetRestCollection();
-
-			FFractureToolContext::FGeometryCollectionPtr GeometryCollection = Context.GetGeometryCollection();
-			const TManagedArray<FTransform3f>& Transform = GeometryCollection->Transform;
-			const TManagedArray<int32>& Parent = GeometryCollection->Parent;
-
-			int32 StartTransformCount = Transform.Num();
-			
-			const FTransform TargetActorTransform(Context.GetGeometryCollectionComponent()->GetOwner()->GetTransform());
-
-			Context.ConvertSelectionToRigidNodes();
-			const TArray<int32>& SelectedBones = Context.GetSelection();
-			for (const int32 SelectedBone : SelectedBones)
+			if (Context.GetGeometryCollection())
 			{
-				FTransform BoneGlobalTransform = GeometryCollectionAlgo::GlobalMatrix(Transform, Parent, SelectedBone);
+				FGeometryCollectionEdit GeometryCollectionEdit = Context.GetGeometryCollectionComponent()->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
+				UGeometryCollection* FracturedGeometryCollection = GeometryCollectionEdit.GetRestCollection();
 
-				for (UStaticMeshComponent* SelectedStaticMeshComponent : SelectedStaticMeshComponents)
+				FFractureToolContext::FGeometryCollectionPtr GeometryCollection = Context.GetGeometryCollection();
+				const TManagedArray<FTransform3f>& Transform = GeometryCollection->Transform;
+				const TManagedArray<int32>& Parent = GeometryCollection->Parent;
+
+				int32 StartTransformCount = Transform.Num();
+
+				const FTransform TargetActorTransform(Context.GetGeometryCollectionComponent()->GetOwner()->GetTransform());
+
+				Context.ConvertSelectionToRigidNodes();
+				const TArray<int32>& SelectedBones = Context.GetSelection();
+				for (const int32 SelectedBone : SelectedBones)
 				{
-					const AActor* Actor = SelectedStaticMeshComponent->GetOwner();
-					check(Actor)
+					FTransform BoneGlobalTransform = GeometryCollectionAlgo::GlobalMatrix(Transform, Parent, SelectedBone);
 
-					const FTransform SMActorTransform(Actor->GetTransform());
-
-					UStaticMesh* ComponentStaticMesh = SelectedStaticMeshComponent->GetStaticMesh();
-					
-					FTransform ComponentTransform = SMActorTransform.GetRelativeTransform(TargetActorTransform);
-					FTransform BoneTransform = ComponentTransform.GetRelativeTransform(BoneGlobalTransform);
-
-					int32 ExemplarIndex = FracturedGeometryCollection->AttachEmbeddedGeometryExemplar(ComponentStaticMesh);
-					if (GeometryCollection->AppendEmbeddedInstance(ExemplarIndex, SelectedBone, BoneTransform))
+					for (UStaticMeshComponent* SelectedStaticMeshComponent : SelectedStaticMeshComponents)
 					{
-						FracturedGeometryCollection->EmbeddedGeometryExemplar[ExemplarIndex].InstanceCount++;
+						const AActor* Actor = SelectedStaticMeshComponent->GetOwner();
+						check(Actor)
+
+							const FTransform SMActorTransform(Actor->GetTransform());
+
+						UStaticMesh* ComponentStaticMesh = SelectedStaticMeshComponent->GetStaticMesh();
+
+						FTransform ComponentTransform = SMActorTransform.GetRelativeTransform(TargetActorTransform);
+						FTransform BoneTransform = ComponentTransform.GetRelativeTransform(BoneGlobalTransform);
+
+						int32 ExemplarIndex = FracturedGeometryCollection->AttachEmbeddedGeometryExemplar(ComponentStaticMesh);
+						if (GeometryCollection->AppendEmbeddedInstance(ExemplarIndex, SelectedBone, BoneTransform))
+						{
+							FracturedGeometryCollection->EmbeddedGeometryExemplar[ExemplarIndex].InstanceCount++;
+						}
 					}
 				}
+
+				Context.GenerateGuids(StartTransformCount);
+
+				Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
+				Refresh(Context, Toolkit);
+
+				FracturedGeometryCollection->MarkPackageDirty();
 			}
-
-			Context.GenerateGuids(StartTransformCount);
-
-			Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
-			Refresh(Context, Toolkit);
-
-			FracturedGeometryCollection->MarkPackageDirty();
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -191,40 +194,43 @@ void UFractureToolAutoEmbedGeometry::Execute(TWeakPtr<FFractureEditorModeToolkit
 
 			for (FFractureToolContext& Context : Contexts)
 			{
-				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
-
-				FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
-				FGeometryCollectionConvexUtility::FGeometryCollectionConvexData ConvexData = FGeometryCollectionConvexUtility::GetValidConvexHullData(GeometryCollection);
-				const TManagedArray<FTransform3f>& Transform = GeometryCollection->Transform;
-				const TManagedArray<int32>& Parent = GeometryCollection->Parent;
-				const TManagedArray<int32>& SimulationType = GeometryCollection->SimulationType;
-				TArray<FTransform> BoneGlobalTransforms;
-				GeometryCollectionAlgo::GlobalMatrices(Transform, Parent, BoneGlobalTransforms);
-
-				FTransform WorldToComponent = Context.GetGeometryCollectionComponent()->GetComponentToWorld().Inverse();
-				FVector ComponentSpaceLocation = WorldToComponent.TransformPosition(SMLocation);
-
-				int32 NumConvex = ConvexData.ConvexHull.Num();
-				for (int32 TransformIndex = 0; TransformIndex < Transform.Num(); TransformIndex++)
+				if (Context.GetGeometryCollection())
 				{
-					if (SimulationType[TransformIndex] != FGeometryCollection::ESimulationTypes::FST_Rigid)
-					{
-						continue;
-					}
+					FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
 
-					FVector BoneSpaceLocation = BoneGlobalTransforms[TransformIndex].InverseTransformPosition(ComponentSpaceLocation);
-					for (int32 ConvexIndex : ConvexData.TransformToConvexIndices[TransformIndex])
+					FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get();
+					FGeometryCollectionConvexUtility::FGeometryCollectionConvexData ConvexData = FGeometryCollectionConvexUtility::GetValidConvexHullData(GeometryCollection);
+					const TManagedArray<FTransform3f>& Transform = GeometryCollection->Transform;
+					const TManagedArray<int32>& Parent = GeometryCollection->Parent;
+					const TManagedArray<int32>& SimulationType = GeometryCollection->SimulationType;
+					TArray<FTransform> BoneGlobalTransforms;
+					GeometryCollectionAlgo::GlobalMatrices(Transform, Parent, BoneGlobalTransforms);
+
+					FTransform WorldToComponent = Context.GetGeometryCollectionComponent()->GetComponentToWorld().Inverse();
+					FVector ComponentSpaceLocation = WorldToComponent.TransformPosition(SMLocation);
+
+					int32 NumConvex = ConvexData.ConvexHull.Num();
+					for (int32 TransformIndex = 0; TransformIndex < Transform.Num(); TransformIndex++)
 					{
-						Chaos::FVec3 Normal;
-						Chaos::FReal Phi = ConvexData.ConvexHull[ConvexIndex]->PhiWithNormal(BoneSpaceLocation, Normal);
-						UE_LOG(LogTemp, Warning, TEXT(" Cone %d Phi %f"), TransformIndex, Phi);
-						if (Phi < ClosestPhi)
+						if (SimulationType[TransformIndex] != FGeometryCollection::ESimulationTypes::FST_Rigid)
 						{
-							ClosestPhi = Phi;
-							ClosestGeometryCollection = Context.GetGeometryCollection();
-							ClosestConvex = ConvexIndex;
-							ClosestComponent = Context.GetGeometryCollectionComponent();
-							ClosestContext = &Context;
+							continue;
+						}
+
+						FVector BoneSpaceLocation = BoneGlobalTransforms[TransformIndex].InverseTransformPosition(ComponentSpaceLocation);
+						for (int32 ConvexIndex : ConvexData.TransformToConvexIndices[TransformIndex])
+						{
+							Chaos::FVec3 Normal;
+							Chaos::FReal Phi = ConvexData.ConvexHull[ConvexIndex]->PhiWithNormal(BoneSpaceLocation, Normal);
+							UE_LOG(LogTemp, Warning, TEXT(" Cone %d Phi %f"), TransformIndex, Phi);
+							if (Phi < ClosestPhi)
+							{
+								ClosestPhi = Phi;
+								ClosestGeometryCollection = Context.GetGeometryCollection();
+								ClosestConvex = ConvexIndex;
+								ClosestComponent = Context.GetGeometryCollectionComponent();
+								ClosestContext = &Context;
+							}
 						}
 					}
 				}
@@ -372,78 +378,81 @@ void UFractureToolFlushEmbeddedGeometry::Execute(TWeakPtr<FFractureEditorModeToo
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			if (!Context.GetGeometryCollection()->HasAttribute("ExemplarIndex", FGeometryCollection::TransformGroup))
+			if (Context.GetGeometryCollection())
 			{
-				continue;
-			}
-			
-			const TManagedArray<int32>& ExemplarIndex = Context.GetGeometryCollection()->GetAttribute<int32>("ExemplarIndex", FGeometryCollection::TransformGroup);
-			const TManagedArray<FTransform3f>& Transforms = Context.GetGeometryCollection()->GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-			const TManagedArray<int32>& ParentIndices = Context.GetGeometryCollection()->GetAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
-
-			TArray<FMatrix> GlobalMatrices;
-			GeometryCollectionAlgo::GlobalMatrices(Transforms, ParentIndices, GlobalMatrices);
-			
-			TArray<int32> RemovalList;
-			RemovalList.Reserve(ExemplarIndex.Num());
-
-			TMap<int32,TArray<FTransform>> ExemplarTransforms;
-
-			// Filter for instanced embedded geometry
-			for (int32 TransformIndex = 0; TransformIndex < ExemplarIndex.Num(); ++TransformIndex)
-			{
-				if (ExemplarIndex[TransformIndex] > INDEX_NONE)
+				if (!Context.GetGeometryCollection()->HasAttribute("ExemplarIndex", FGeometryCollection::TransformGroup))
 				{
-					RemovalList.Add(TransformIndex);
-					TArray<FTransform>& InstanceTransforms = ExemplarTransforms.FindOrAdd(ExemplarIndex[TransformIndex]);
-					InstanceTransforms.Add(FTransform(GlobalMatrices[TransformIndex]));
+					continue;
 				}
-			}
 
-			if (RemovalList.Num())
-			{
-				// Remove all instanced embedded geometry.
-				FGeometryCollectionEdit GeometryCollectionEdit = Context.GetGeometryCollectionComponent()->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
-				UGeometryCollection* FracturedCollection = GeometryCollectionEdit.GetRestCollection();
-				FracturedCollection->GetGeometryCollection()->RemoveElements(FGeometryCollection::TransformGroup, RemovalList);
+				const TManagedArray<int32>& ExemplarIndex = Context.GetGeometryCollection()->GetAttribute<int32>("ExemplarIndex", FGeometryCollection::TransformGroup);
+				const TManagedArray<FTransform3f>& Transforms = Context.GetGeometryCollection()->GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
+				const TManagedArray<int32>& ParentIndices = Context.GetGeometryCollection()->GetAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
 
-				if (FlushEmbeddedGeometrySettings->bExtractAsStaticMeshActors)
+				TArray<FMatrix> GlobalMatrices;
+				GeometryCollectionAlgo::GlobalMatrices(Transforms, ParentIndices, GlobalMatrices);
+
+				TArray<int32> RemovalList;
+				RemovalList.Reserve(ExemplarIndex.Num());
+
+				TMap<int32, TArray<FTransform>> ExemplarTransforms;
+
+				// Filter for instanced embedded geometry
+				for (int32 TransformIndex = 0; TransformIndex < ExemplarIndex.Num(); ++TransformIndex)
 				{
-					FActorSpawnParameters SpawnParameters;
-					
-					FTransform ComponentSpace = Context.GetGeometryCollectionComponent()->GetComponentTransform();
-					
-					if (UWorld* TargetWorld = Context.GetGeometryCollectionComponent()->GetOwner()->GetWorld())
+					if (ExemplarIndex[TransformIndex] > INDEX_NONE)
 					{
-						// Place Static Mesh Actors
-						for (auto It = ExemplarTransforms.CreateConstIterator(); It; ++It)
-						{
-							FSoftObjectPath ExemplarPath = FracturedCollection->EmbeddedGeometryExemplar[It->Key].StaticMeshExemplar;
-							UObject* LoadedExemplarAsset = ExemplarPath.TryLoad();
-							if (UActorFactory* ActorFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(LoadedExemplarAsset))
-							{
-
-								for (const FTransform& Transform : It->Value)
-								{
-									ActorFactory->CreateActor(LoadedExemplarAsset, TargetWorld->GetCurrentLevel(), Transform * ComponentSpace, SpawnParameters);
-								}
-							}
-
-						}
+						RemovalList.Add(TransformIndex);
+						TArray<FTransform>& InstanceTransforms = ExemplarTransforms.FindOrAdd(ExemplarIndex[TransformIndex]);
+						InstanceTransforms.Add(FTransform(GlobalMatrices[TransformIndex]));
 					}
-					
 				}
-								
-				// Remove all Exemplars from asset.
-				FracturedCollection->EmbeddedGeometryExemplar.Empty();
-				
-				Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
 
-				FScopedColorEdit ScopedEdit(Context.GetGeometryCollectionComponent());
-				ScopedEdit.ResetBoneSelection();
-				Refresh(Context, Toolkit);
-				FracturedCollection->MarkPackageDirty();
-			}	
+				if (RemovalList.Num())
+				{
+					// Remove all instanced embedded geometry.
+					FGeometryCollectionEdit GeometryCollectionEdit = Context.GetGeometryCollectionComponent()->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, true /*bShapeIsUnchanged*/);
+					UGeometryCollection* FracturedCollection = GeometryCollectionEdit.GetRestCollection();
+					FracturedCollection->GetGeometryCollection()->RemoveElements(FGeometryCollection::TransformGroup, RemovalList);
+
+					if (FlushEmbeddedGeometrySettings->bExtractAsStaticMeshActors)
+					{
+						FActorSpawnParameters SpawnParameters;
+
+						FTransform ComponentSpace = Context.GetGeometryCollectionComponent()->GetComponentTransform();
+
+						if (UWorld* TargetWorld = Context.GetGeometryCollectionComponent()->GetOwner()->GetWorld())
+						{
+							// Place Static Mesh Actors
+							for (auto It = ExemplarTransforms.CreateConstIterator(); It; ++It)
+							{
+								FSoftObjectPath ExemplarPath = FracturedCollection->EmbeddedGeometryExemplar[It->Key].StaticMeshExemplar;
+								UObject* LoadedExemplarAsset = ExemplarPath.TryLoad();
+								if (UActorFactory* ActorFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(LoadedExemplarAsset))
+								{
+
+									for (const FTransform& Transform : It->Value)
+									{
+										ActorFactory->CreateActor(LoadedExemplarAsset, TargetWorld->GetCurrentLevel(), Transform * ComponentSpace, SpawnParameters);
+									}
+								}
+
+							}
+						}
+
+					}
+
+					// Remove all Exemplars from asset.
+					FracturedCollection->EmbeddedGeometryExemplar.Empty();
+
+					Context.GetGeometryCollectionComponent()->InitializeEmbeddedGeometry();
+
+					FScopedColorEdit ScopedEdit(Context.GetGeometryCollectionComponent());
+					ScopedEdit.ResetBoneSelection();
+					Refresh(Context, Toolkit);
+					FracturedCollection->MarkPackageDirty();
+				}
+			}
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);

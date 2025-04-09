@@ -165,8 +165,11 @@ void UFractureToolAutoUV::UpdateUVChannels(int32 TargetNumUVChannels)
 	GetSelectedGeometryCollectionComponents(GeomCompSelection);
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		int32 NumChannels = GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->NumUVLayers();
-		MinUVChannels = FMath::Min(MinUVChannels, NumChannels);
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			const int32 NumChannels = GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->NumUVLayers();
+			MinUVChannels = FMath::Min(MinUVChannels, NumChannels);
+		}
 	}
 
 	if (TargetNumUVChannels > -1 && TargetNumUVChannels != MinUVChannels)
@@ -176,27 +179,30 @@ void UFractureToolAutoUV::UpdateUVChannels(int32 TargetNumUVChannels)
 		bool bIsIncreasing = TargetNumUVChannels > MinUVChannels;
 		for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 		{
-			int32 NumChannels = GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->NumUVLayers();
-			// not if num channels is decreasing, all channels will be >= min channels so we apply the size change to all
-			// but if we're increasing the number of channels, some geometry collections may have more channels already and we leave those alone
-			if (NumChannels < TargetNumUVChannels || !bIsIncreasing)
+			if (GeometryCollectionComponent->GetRestCollection())
 			{
-				FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::Rest, true);
-				GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->SetNumUVLayers(TargetNumUVChannels);
-				if (bIsIncreasing)
+				const int32 NumChannels = GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->NumUVLayers();
+				// not if num channels is decreasing, all channels will be >= min channels so we apply the size change to all
+				// but if we're increasing the number of channels, some geometry collections may have more channels already and we leave those alone
+				if (NumChannels < TargetNumUVChannels || !bIsIncreasing)
 				{
-					// Copy UV layer 0 into new UV layer
-					FGeometryCollection& Collection = *GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection();
-					GeometryCollection::UV::FUVLayers Layers = GeometryCollection::UV::FindActiveUVLayers(Collection);
-					for (int32 Idx = 0; Idx < Layers[0].Num(); Idx++)
+					FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::Rest, true);
+					GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection()->SetNumUVLayers(TargetNumUVChannels);
+					if (bIsIncreasing)
 					{
-						for (int32 Ch = NumChannels; Ch < TargetNumUVChannels; Ch++)
+						// Copy UV layer 0 into new UV layer
+						FGeometryCollection& Collection = *GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection();
+						GeometryCollection::UV::FUVLayers Layers = GeometryCollection::UV::FindActiveUVLayers(Collection);
+						for (int32 Idx = 0; Idx < Layers[0].Num(); Idx++)
 						{
-							Layers[Ch][Idx] = Layers[0][Idx];
+							for (int32 Ch = NumChannels; Ch < TargetNumUVChannels; Ch++)
+							{
+								Layers[Ch][Idx] = Layers[0][Idx];
+							}
 						}
 					}
+					Edit.GetRestCollection()->RebuildRenderData();
 				}
-				Edit.GetRestCollection()->RebuildRenderData();
 			}
 		}
 		MinUVChannels = TargetNumUVChannels;
@@ -213,9 +219,12 @@ void UFractureToolAutoUV::DisableBoneColors()
 	FScopedTransaction Transaction(LOCTEXT("DisableBoneColors", "Disable Bone Colors"), !GeomCompSelection.IsEmpty());
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		GeometryCollectionComponent->Modify();
-		GeometryCollectionComponent->SetShowBoneColors(false);
-		GeometryCollectionComponent->MarkRenderStateDirty();
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			GeometryCollectionComponent->Modify();
+			GeometryCollectionComponent->SetShowBoneColors(false);
+			GeometryCollectionComponent->MarkRenderStateDirty();
+		}
 	}
 }
 
@@ -232,16 +241,19 @@ void UFractureToolAutoUV::BoxProjectUVs()
 	FScopedTransaction Transaction(LOCTEXT("BoxProjectUVs", "Box Project UVs"), !GeomCompSelection.IsEmpty());
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::Rest, true);
-		UE::PlanarCut::BoxProjectUVs(UVLayer,
-			*GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection(),
-			(FVector3d)AutoUVSettings->ProjectionScale,
-			TargetFaces,
-			!TargetsMaterialIDs(AutoUVSettings->TargetFaces) ? EmptyMaterialIDs : AutoUVSettings->MaterialIDs,
-			(FVector2f)AutoUVSettings->ProjectionUVOffset,
-			AutoUVSettings->bAutoFitToBounds, AutoUVSettings->bCenterAtPivot, AutoUVSettings->bUniformProjectionScale);
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::Rest, true);
+			UE::PlanarCut::BoxProjectUVs(UVLayer,
+				*GeometryCollectionComponent->GetRestCollection()->GetGeometryCollection(),
+				(FVector3d)AutoUVSettings->ProjectionScale,
+				TargetFaces,
+				!TargetsMaterialIDs(AutoUVSettings->TargetFaces) ? EmptyMaterialIDs : AutoUVSettings->MaterialIDs,
+				(FVector2f)AutoUVSettings->ProjectionUVOffset,
+				AutoUVSettings->bAutoFitToBounds, AutoUVSettings->bCenterAtPivot, AutoUVSettings->bUniformProjectionScale);
 
-		Edit.GetRestCollection()->RebuildRenderData();
+			Edit.GetRestCollection()->RebuildRenderData();
+		}
 	}
 }
 
@@ -264,31 +276,34 @@ TArray<FFractureToolContext> UFractureToolAutoUV::GetFractureToolContexts() cons
 
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		// Generate a context for each selected node
-		FFractureToolContext FullSelection(GeometryCollectionComponent);
-		FullSelection.ConvertSelectionToRigidNodes();
-		
-		// Update global transforms and bounds -- TODO: pull this bounds update out to a shared function?
-		const TManagedArray<FTransform3f>& Transform = FullSelection.GetGeometryCollection()->Transform;
-		const TManagedArray<int32>& TransformToGeometryIndex = FullSelection.GetGeometryCollection()->TransformToGeometryIndex;
-		const TManagedArray<FBox>& BoundingBoxes = FullSelection.GetGeometryCollection()->BoundingBox;
-
-		TArray<FTransform> Transforms;
-		GeometryCollectionAlgo::GlobalMatrices(Transform, FullSelection.GetGeometryCollection()->Parent, Transforms);
-
-		FBox Bounds(ForceInit);
-		for (int32 BoneIndex : FullSelection.GetSelection())
+		if (GeometryCollectionComponent->GetRestCollection())
 		{
-			int32 GeometryIndex = TransformToGeometryIndex[BoneIndex];
-			if (GeometryIndex > INDEX_NONE)
-			{
-				FBox BoneBound = BoundingBoxes[GeometryIndex].TransformBy(Transforms[BoneIndex]);
-				Bounds += BoneBound;
-			}
-		}
-		FullSelection.SetBounds(Bounds);
+			// Generate a context for each selected node
+			FFractureToolContext FullSelection(GeometryCollectionComponent);
+			FullSelection.ConvertSelectionToRigidNodes();
 
-		Contexts.Add(FullSelection);
+			// Update global transforms and bounds -- TODO: pull this bounds update out to a shared function?
+			const TManagedArray<FTransform3f>& Transform = FullSelection.GetGeometryCollection()->Transform;
+			const TManagedArray<int32>& TransformToGeometryIndex = FullSelection.GetGeometryCollection()->TransformToGeometryIndex;
+			const TManagedArray<FBox>& BoundingBoxes = FullSelection.GetGeometryCollection()->BoundingBox;
+
+			TArray<FTransform> Transforms;
+			GeometryCollectionAlgo::GlobalMatrices(Transform, FullSelection.GetGeometryCollection()->Parent, Transforms);
+
+			FBox Bounds(ForceInit);
+			for (int32 BoneIndex : FullSelection.GetSelection())
+			{
+				int32 GeometryIndex = TransformToGeometryIndex[BoneIndex];
+				if (GeometryIndex > INDEX_NONE)
+				{
+					FBox BoneBound = BoundingBoxes[GeometryIndex].TransformBy(Transforms[BoneIndex]);
+					Bounds += BoneBound;
+				}
+			}
+			FullSelection.SetBounds(Bounds);
+
+			Contexts.Add(FullSelection);
+		}
 	}
 
 	return Contexts;
@@ -452,11 +467,14 @@ void UFractureToolAutoUV::LayoutUVs()
 	FScopedTransaction Transaction(LOCTEXT("LayoutUVs", "Layout UVs"), !GeomCompSelection.IsEmpty());
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::None);
-		Edit.GetRestCollection()->Modify();
-		LayoutUVsForComponent(GeometryCollectionComponent);
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			FGeometryCollectionEdit Edit(GeometryCollectionComponent, GeometryCollection::EEditUpdate::None);
+			Edit.GetRestCollection()->Modify();
+			LayoutUVsForComponent(GeometryCollectionComponent);
 
-		Edit.GetRestCollection()->RebuildRenderData();
+			Edit.GetRestCollection()->RebuildRenderData();
+		}
 	}
 }
 
@@ -523,7 +541,10 @@ void UFractureToolAutoUV::BakeTexture()
 	FScopedTransaction Transaction(LOCTEXT("BakeTexture", "Bake Texture"), !GeomCompSelection.IsEmpty());
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		BakeTextureForComponent(GeometryCollectionComponent);
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			BakeTextureForComponent(GeometryCollectionComponent);
+		}
 	}
 }
 

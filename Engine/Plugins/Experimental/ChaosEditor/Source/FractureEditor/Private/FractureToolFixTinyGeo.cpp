@@ -182,48 +182,51 @@ void UFractureToolFixTinyGeo::FractureContextChanged()
 	TArray<int32> Leaves;
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		// Get a non-const rest collection to support update of the Volume attribute
-		FGeometryCollectionEdit EditCollection = GeometryCollectionComponent->EditRestCollection(GeometryCollection::EEditUpdate::None, true);
-		FGeometryCollection& Collection = *EditCollection.GetRestCollection()->GetGeometryCollection();
-		GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(Collection);
-
-		TArray<int32> SelectedBones = GeometryCollectionComponent->GetSelectedBones();
-		
-		int CollectionIdx = VisualizedCollections.Emplace(GeometryCollectionComponent);
-
-		TArray<int32> SmallIndices;
-		TArray<double> Volumes;
-		double MinVolume;
-		CollectTargetBones(Collection, SelectedBones, SmallIndices, Volumes, MinVolume);
-
-		FTransform OuterTransform = GeometryCollectionComponent->GetOwner()->GetActorTransform();
-		for (int32 TransformIdx : SmallIndices) // small transforms
+		if (GeometryCollectionComponent->GetRestCollection())
 		{
-			FTransform InnerTransform = GeometryCollectionAlgo::GlobalMatrix(Collection.Transform, Collection.Parent, TransformIdx);
+			// Get a non-const rest collection to support update of the Volume attribute
+			FGeometryCollectionEdit EditCollection = GeometryCollectionComponent->EditRestCollection(GeometryCollection::EEditUpdate::None, true);
+			FGeometryCollection& Collection = *EditCollection.GetRestCollection()->GetGeometryCollection();
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(Collection);
 
+			TArray<int32> SelectedBones = GeometryCollectionComponent->GetSelectedBones();
 
-			FTransform CombinedTransform = InnerTransform * OuterTransform;
+			int CollectionIdx = VisualizedCollections.Emplace(GeometryCollectionComponent);
 
-			FBox Bounds(EForceInit::ForceInit);
-			Leaves.Reset();
-			SelectionFacade.ConvertSelectionToRigidNodes(TransformIdx, Leaves);
-			for (int32 LeafIdx : Leaves)
+			TArray<int32> SmallIndices;
+			TArray<double> Volumes;
+			double MinVolume;
+			CollectTargetBones(Collection, SelectedBones, SmallIndices, Volumes, MinVolume);
+
+			FTransform OuterTransform = GeometryCollectionComponent->GetOwner()->GetActorTransform();
+			for (int32 TransformIdx : SmallIndices) // small transforms
 			{
-				int32 GeometryIdx = Collection.TransformToGeometryIndex[LeafIdx];
-				if (GeometryIdx == INDEX_NONE)
+				FTransform InnerTransform = GeometryCollectionAlgo::GlobalMatrix(Collection.Transform, Collection.Parent, TransformIdx);
+
+
+				FTransform CombinedTransform = InnerTransform * OuterTransform;
+
+				FBox Bounds(EForceInit::ForceInit);
+				Leaves.Reset();
+				SelectionFacade.ConvertSelectionToRigidNodes(TransformIdx, Leaves);
+				for (int32 LeafIdx : Leaves)
 				{
-					ensure(false); // already filtered for small geo, shouldn't have any missing-geo transforms in the list
-					continue;
+					int32 GeometryIdx = Collection.TransformToGeometryIndex[LeafIdx];
+					if (GeometryIdx == INDEX_NONE)
+					{
+						ensure(false); // already filtered for small geo, shouldn't have any missing-geo transforms in the list
+						continue;
+					}
+					int32 VStart = Collection.VertexStart[GeometryIdx];
+					int32 VEnd = VStart + Collection.VertexCount[GeometryIdx];
+					for (int32 VIdx = VStart; VIdx < VEnd; VIdx++)
+					{
+						Bounds += CombinedTransform.TransformPosition((FVector)Collection.Vertex[VIdx]);
+					}
 				}
-				int32 VStart = Collection.VertexStart[GeometryIdx];
-				int32 VEnd = VStart + Collection.VertexCount[GeometryIdx];
-				for (int32 VIdx = VStart; VIdx < VEnd; VIdx++)
-				{
-					Bounds += CombinedTransform.TransformPosition((FVector)Collection.Vertex[VIdx]);
-				}
+				ToRemoveMappings.AddMapping(CollectionIdx, TransformIdx, ToRemoveBounds.Num());
+				ToRemoveBounds.Add(Bounds);
 			}
-			ToRemoveMappings.AddMapping(CollectionIdx, TransformIdx, ToRemoveBounds.Num());
-			ToRemoveBounds.Add(Bounds);
 		}
 	}
 }
@@ -273,53 +276,56 @@ void UFractureToolFixTinyGeo::Execute(TWeakPtr<FFractureEditorModeToolkit> InToo
 	GetSelectedGeometryCollectionComponents(GeomCompSelection);
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		FGeometryCollectionEdit CollectionEdit = GeometryCollectionComponent->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, false);
-		FGeometryCollection& Collection = *CollectionEdit.GetRestCollection()->GetGeometryCollection();
-		TArray<int32> SelectedBones = GeometryCollectionComponent->GetSelectedBones();
-
-		TArray<int32> SmallIndices;
-		TArray<double> Volumes;
-		double MinVolume;
-		if (!CollectTargetBones(Collection, SelectedBones, SmallIndices, Volumes, MinVolume))
+		if (GeometryCollectionComponent->GetRestCollection())
 		{
-			continue;
-		}
+			FGeometryCollectionEdit CollectionEdit = GeometryCollectionComponent->EditRestCollection(GeometryCollection::EEditUpdate::RestPhysicsDynamic, false);
+			FGeometryCollection& Collection = *CollectionEdit.GetRestCollection()->GetGeometryCollection();
+			TArray<int32> SelectedBones = GeometryCollectionComponent->GetSelectedBones();
 
-		// convert ENeighborSelectionMethod to the PlanarCut module version (the only difference is it's not a UENUM)
-		UE::PlanarCut::ENeighborSelectionMethod SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::LargestNeighbor;
-		if (TinyGeoSettings->NeighborSelection == ENeighborSelectionMethod::NearestCenter)
-		{
-			SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
-		}
+			TArray<int32> SmallIndices;
+			TArray<double> Volumes;
+			double MinVolume;
+			if (!CollectTargetBones(Collection, SelectedBones, SmallIndices, Volumes, MinVolume))
+			{
+				continue;
+			}
 
-		if (TinyGeoSettings->MergeType == EMergeType::MergeGeometry)
-		{
-			MergeBones(
-				Collection,
-				TArrayView<const int32>(), // empty view == consider all bones
-				Volumes,
-				MinVolume,
-				SmallIndices,
-				false, /*bUnionJoinedPieces*/ // Note: Union-ing the pieces is nicer in theory, but can leave cracks and non-manifold garbage
-				SelectionMethod
-			);
-		}
-		else
-		{
-			MergeClusters(
-				Collection,
-				Volumes,
-				MinVolume,
-				SmallIndices,
-				SelectionMethod,
-				TinyGeoSettings->bOnlyToConnected,
-				TinyGeoSettings->bOnlySameParent
-			);
-		}
+			// convert ENeighborSelectionMethod to the PlanarCut module version (the only difference is it's not a UENUM)
+			UE::PlanarCut::ENeighborSelectionMethod SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::LargestNeighbor;
+			if (TinyGeoSettings->NeighborSelection == ENeighborSelectionMethod::NearestCenter)
+			{
+				SelectionMethod = UE::PlanarCut::ENeighborSelectionMethod::NearestCenter;
+			}
 
-		// Refresh component with cleared selection
-		TArray<int32> EmptySelection;
-		Refresh(GeometryCollectionComponent, Toolkit, EmptySelection, true /*bClearSelection*/, true /*bMustUpdateBoneColors*/);
+			if (TinyGeoSettings->MergeType == EMergeType::MergeGeometry)
+			{
+				MergeBones(
+					Collection,
+					TArrayView<const int32>(), // empty view == consider all bones
+					Volumes,
+					MinVolume,
+					SmallIndices,
+					false, /*bUnionJoinedPieces*/ // Note: Union-ing the pieces is nicer in theory, but can leave cracks and non-manifold garbage
+					SelectionMethod
+				);
+			}
+			else
+			{
+				MergeClusters(
+					Collection,
+					Volumes,
+					MinVolume,
+					SmallIndices,
+					SelectionMethod,
+					TinyGeoSettings->bOnlyToConnected,
+					TinyGeoSettings->bOnlySameParent
+				);
+			}
+
+			// Refresh component with cleared selection
+			TArray<int32> EmptySelection;
+			Refresh(GeometryCollectionComponent, Toolkit, EmptySelection, true /*bClearSelection*/, true /*bMustUpdateBoneColors*/);
+		}
 	}
 
 	// Update overall outliner (including stats, etc)

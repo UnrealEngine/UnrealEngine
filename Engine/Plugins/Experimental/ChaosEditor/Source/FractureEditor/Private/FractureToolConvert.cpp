@@ -105,31 +105,34 @@ TArray<FFractureToolContext> UFractureToolConvert::GetFractureToolContexts() con
 
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		// Generate a context for each selected node
-		FFractureToolContext FullSelection(GeometryCollectionComponent);
-		FullSelection.ConvertSelectionToRigidNodes();
-		
-		// Update global transforms and bounds -- TODO: pull this bounds update out to a shared function?
-		const TManagedArray<FTransform3f>& Transform = FullSelection.GetGeometryCollection()->Transform;
-		const TManagedArray<int32>& TransformToGeometryIndex = FullSelection.GetGeometryCollection()->TransformToGeometryIndex;
-		const TManagedArray<FBox>& BoundingBoxes = FullSelection.GetGeometryCollection()->BoundingBox;
-
-		TArray<FTransform> Transforms;
-		GeometryCollectionAlgo::GlobalMatrices(Transform, FullSelection.GetGeometryCollection()->Parent, Transforms);
-
-		FBox Bounds(ForceInit);
-		for (int32 BoneIndex : FullSelection.GetSelection())
+		if (GeometryCollectionComponent->GetRestCollection())
 		{
-			int32 GeometryIndex = TransformToGeometryIndex[BoneIndex];
-			if (GeometryIndex > INDEX_NONE)
-			{
-				FBox BoneBound = BoundingBoxes[GeometryIndex].TransformBy(Transforms[BoneIndex]);
-				Bounds += BoneBound;
-			}
-		}
-		FullSelection.SetBounds(Bounds);
+			// Generate a context for each selected node
+			FFractureToolContext FullSelection(GeometryCollectionComponent);
+			FullSelection.ConvertSelectionToRigidNodes();
 
-		Contexts.Add(FullSelection);
+			// Update global transforms and bounds -- TODO: pull this bounds update out to a shared function?
+			const TManagedArray<FTransform3f>& Transform = FullSelection.GetGeometryCollection()->Transform;
+			const TManagedArray<int32>& TransformToGeometryIndex = FullSelection.GetGeometryCollection()->TransformToGeometryIndex;
+			const TManagedArray<FBox>& BoundingBoxes = FullSelection.GetGeometryCollection()->BoundingBox;
+
+			TArray<FTransform> Transforms;
+			GeometryCollectionAlgo::GlobalMatrices(Transform, FullSelection.GetGeometryCollection()->Parent, Transforms);
+
+			FBox Bounds(ForceInit);
+			for (int32 BoneIndex : FullSelection.GetSelection())
+			{
+				int32 GeometryIndex = TransformToGeometryIndex[BoneIndex];
+				if (GeometryIndex > INDEX_NONE)
+				{
+					FBox BoneBound = BoundingBoxes[GeometryIndex].TransformBy(Transforms[BoneIndex]);
+					Bounds += BoneBound;
+				}
+			}
+			FullSelection.SetBounds(Bounds);
+
+			Contexts.Add(FullSelection);
+		}
 	}
 
 	return Contexts;

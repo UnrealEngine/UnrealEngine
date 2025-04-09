@@ -47,36 +47,39 @@ void UFractureToolFlattenAll::Execute(TWeakPtr<FFractureEditorModeToolkit> InToo
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-
-			if (!Context.GetGeometryCollection()->HasAttribute("Level", FGeometryCollection::TransformGroup))
+			if (Context.GetGeometryCollection())
 			{
-				FGeometryCollectionClusteringUtility::UpdateHierarchyLevelOfChildren(Edit.GetRestCollection()->GetGeometryCollection().Get(), -1);
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+
+				if (!Context.GetGeometryCollection()->HasAttribute("Level", FGeometryCollection::TransformGroup))
+				{
+					FGeometryCollectionClusteringUtility::UpdateHierarchyLevelOfChildren(Edit.GetRestCollection()->GetGeometryCollection().Get(), -1);
+				}
+				const TManagedArray<int32>& Levels = Context.GetGeometryCollection()->GetAttribute<int32>("Level", FGeometryCollection::TransformGroup);
+
+				Context.Sanitize();
+				Context.FilterSelectionBySimulationType(FGeometryCollection::FST_Clustered);
+
+				int32 MaxClusterLevel = -1;
+				for (int32 ClusterIndex : Context.GetSelection())
+				{
+					TArray<int32> LeafBones;
+					MaxClusterLevel = FMath::Max(MaxClusterLevel, Levels[ClusterIndex]);
+					FGeometryCollectionClusteringUtility::GetLeafBones(Context.GetGeometryCollection().Get(), ClusterIndex, true, LeafBones);
+					FGeometryCollectionClusteringUtility::ClusterBonesUnderExistingNode(Context.GetGeometryCollection().Get(), ClusterIndex, LeafBones);
+				}
+
+				// if not viewing all levels, switch the view level to show make sure we can see the cluster levels
+				if (Toolkit->GetLevelViewValue() != -1 && MaxClusterLevel != -1)
+				{
+					Toolkit->OnSetLevelViewValue(MaxClusterLevel + 1);
+				}
+
+				// Cleanup: Remove any clusters remaining in the flattened branch.
+				FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
+
+				Refresh(Context, Toolkit, true);
 			}
-			const TManagedArray<int32>& Levels = Context.GetGeometryCollection()->GetAttribute<int32>("Level", FGeometryCollection::TransformGroup);
-
-			Context.Sanitize();
-			Context.FilterSelectionBySimulationType(FGeometryCollection::FST_Clustered);
-
-			int32 MaxClusterLevel = -1;
-			for (int32 ClusterIndex : Context.GetSelection())
-			{
-				TArray<int32> LeafBones;
-				MaxClusterLevel = FMath::Max(MaxClusterLevel, Levels[ClusterIndex]);
-				FGeometryCollectionClusteringUtility::GetLeafBones(Context.GetGeometryCollection().Get(), ClusterIndex, true, LeafBones);
-				FGeometryCollectionClusteringUtility::ClusterBonesUnderExistingNode(Context.GetGeometryCollection().Get(), ClusterIndex, LeafBones);
-			}
-
-			// if not viewing all levels, switch the view level to show make sure we can see the cluster levels
-			if (Toolkit->GetLevelViewValue() != -1 && MaxClusterLevel != -1)
-			{
-				Toolkit->OnSetLevelViewValue(MaxClusterLevel + 1);
-			}
-
-			// Cleanup: Remove any clusters remaining in the flattened branch.
-			FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
-
-			Refresh(Context, Toolkit, true);
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -121,11 +124,14 @@ void UFractureToolCluster::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolki
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-
-			if (FFractureEngineClustering::ClusterSelected(*Context.GetGeometryCollection(), Context.GetSelection()))
+			if (Context.GetGeometryCollection())
 			{
-				Refresh(Context, Toolkit);
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+
+				if (FFractureEngineClustering::ClusterSelected(*Context.GetGeometryCollection(), Context.GetSelection()))
+				{
+					Refresh(Context, Toolkit);
+				}
 			}
 		}
 
@@ -172,22 +178,25 @@ void UFractureToolUncluster::Execute(TWeakPtr<FFractureEditorModeToolkit> InTool
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-
-			const TManagedArray<TSet<int32>>& Children = Context.GetGeometryCollection()->GetAttribute<TSet<int32>>("Children", FGeometryCollection::TransformGroup);
-			if (!Context.GetGeometryCollection()->HasAttribute("Level", FGeometryCollection::TransformGroup))
+			if (Context.GetGeometryCollection())
 			{
-				FGeometryCollectionClusteringUtility::UpdateHierarchyLevelOfChildren(Edit.GetRestCollection()->GetGeometryCollection().Get(), -1);
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+
+				const TManagedArray<TSet<int32>>& Children = Context.GetGeometryCollection()->GetAttribute<TSet<int32>>("Children", FGeometryCollection::TransformGroup);
+				if (!Context.GetGeometryCollection()->HasAttribute("Level", FGeometryCollection::TransformGroup))
+				{
+					FGeometryCollectionClusteringUtility::UpdateHierarchyLevelOfChildren(Edit.GetRestCollection()->GetGeometryCollection().Get(), -1);
+				}
+				const TManagedArray<int32>& Levels = Context.GetGeometryCollection()->GetAttribute<int32>("Level", FGeometryCollection::TransformGroup);
+
+				Context.ConvertSelectionToClusterNodes();
+				Context.RemoveRootNodes();
+
+				FGeometryCollectionClusteringUtility::CollapseHierarchyOneLevel(Context.GetGeometryCollection().Get(), Context.GetSelection());
+
+				FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
+				Refresh(Context, Toolkit, true);
 			}
-			const TManagedArray<int32>& Levels = Context.GetGeometryCollection()->GetAttribute<int32>("Level", FGeometryCollection::TransformGroup);
-
-			Context.ConvertSelectionToClusterNodes();
-			Context.RemoveRootNodes();
-
-			FGeometryCollectionClusteringUtility::CollapseHierarchyOneLevel(Context.GetGeometryCollection().Get(), Context.GetSelection());
-			
-			FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
-			Refresh(Context, Toolkit, true);
 		}
 		
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -229,14 +238,17 @@ void UFractureToolMoveUp::Execute(TWeakPtr<FFractureEditorModeToolkit> InToolkit
 
 		for (FFractureToolContext& Context: Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+			if (Context.GetGeometryCollection())
+			{
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
 
-			Context.ConvertEmbeddedSelectionToParents(); // it's not valid to 'move up' embedded geo
-			Context.RemoveChildrenOfSelectedNodesFromSelection(); // if a node's children are also selected, just move up the parent node
-			
-			FGeometryCollectionClusteringUtility::MoveUpOneHierarchyLevel(Context.GetGeometryCollection().Get(), Context.GetSelection());
-			FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
-			Refresh(Context, Toolkit, true);
+				Context.ConvertEmbeddedSelectionToParents(); // it's not valid to 'move up' embedded geo
+				Context.RemoveChildrenOfSelectedNodesFromSelection(); // if a node's children are also selected, just move up the parent node
+
+				FGeometryCollectionClusteringUtility::MoveUpOneHierarchyLevel(Context.GetGeometryCollection().Get(), Context.GetSelection());
+				FGeometryCollectionClusteringUtility::RemoveDanglingClusters(Context.GetGeometryCollection().Get());
+				Refresh(Context, Toolkit, true);
+			}
 		}
 		
 		SetOutlinerComponents(Contexts, Toolkit);
@@ -278,11 +290,14 @@ void UFractureToolClusterMerge::Execute(TWeakPtr<FFractureEditorModeToolkit> InT
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-
-			if (FFractureEngineClustering::MergeSelectedClusters(*Context.GetGeometryCollection(), Context.GetSelection()))
+			if (Context.GetGeometryCollection())
 			{
-				Refresh(Context, Toolkit);
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+
+				if (FFractureEngineClustering::MergeSelectedClusters(*Context.GetGeometryCollection(), Context.GetSelection()))
+				{
+					Refresh(Context, Toolkit);
+				}
 			}
 		}
 

@@ -29,20 +29,23 @@ FFractureToolContext::FFractureToolContext(UGeometryCollectionComponent* InGeome
 void FFractureToolContext::Sanitize(bool bFavorParents)
 {
 	// Ensure that selected indices are valid
-	int NumTransforms = GeometryCollection->NumElements(FGeometryCollection::TransformGroup);
-	SelectedBones.RemoveAll([this, NumTransforms](int32 Index) {
-		return Index == INDEX_NONE || !ensure(Index < NumTransforms);
-		});
-	
-	// Ensure that children of a selected node are not also selected.
-	if (bFavorParents)
+	if (GeometryCollection)
 	{
-		SelectedBones.RemoveAll([this](int32 Index) {
-			return !IsValidBone(Index) || HasSelectedAncestor(Index);
+		int NumTransforms = GeometryCollection->NumElements(FGeometryCollection::TransformGroup);
+		SelectedBones.RemoveAll([this, NumTransforms](int32 Index) {
+			return Index == INDEX_NONE || !ensure(Index < NumTransforms);
 			});
-	}
 
-	SelectedBones.Sort();
+		// Ensure that children of a selected node are not also selected.
+		if (bFavorParents)
+		{
+			SelectedBones.RemoveAll([this](int32 Index) {
+				return !IsValidBone(Index) || HasSelectedAncestor(Index);
+				});
+		}
+
+		SelectedBones.Sort();
+	}
 }
 
 void FFractureToolContext::RemoveRootNodes()

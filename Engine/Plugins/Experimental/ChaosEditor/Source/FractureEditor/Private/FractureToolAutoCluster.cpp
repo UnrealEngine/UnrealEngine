@@ -127,51 +127,54 @@ void UFractureToolAutoCluster::FractureContextChanged()
 
 	for (FFractureToolContext& Context : Contexts)
 	{
-		Context.ConvertSelectionToClusterNodes();
-
-		if (const FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get())
+		if (Context.GetGeometryCollection())
 		{
-			int CollectionIdx = VisualizedCollections.Emplace(Context.GetGeometryCollectionComponent());
-			FTransform ContextTransform = Context.GetTransform();
+			Context.ConvertSelectionToClusterNodes();
 
-			for (const int32 ClusterIndex : Context.GetSelection())
+			if (const FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get())
 			{
-				GridPointsMappings.AddMapping(CollectionIdx, ClusterIndex, ShowGridPoints.Num());
-				FBox Bounds;
-				TArray<FVector> LocalGridPoints = FFractureEngineClustering::GenerateGridSites(
-					*GeometryCollection, ClusterIndex,
-					AutoClusterSettings->ClusterGridWidth,
-					AutoClusterSettings->ClusterGridDepth,
-					AutoClusterSettings->ClusterGridHeight,
-					&Bounds);
-				for (FVector LocalPt : LocalGridPoints)
+				int CollectionIdx = VisualizedCollections.Emplace(Context.GetGeometryCollectionComponent());
+				FTransform ContextTransform = Context.GetTransform();
+
+				for (const int32 ClusterIndex : Context.GetSelection())
 				{
-					ShowGridPoints.Add(ContextTransform.TransformPosition(LocalPt));
-				}
-				GridLinesMappings.AddMapping(CollectionIdx, ClusterIndex, ShowGridLines.Num());
-				FIntVector3 Dims(
-					AutoClusterSettings->ClusterGridWidth,
-					AutoClusterSettings->ClusterGridDepth,
-					AutoClusterSettings->ClusterGridHeight);
-				FVector InvDims(1.0 / double(Dims.X), 1.0 / double(Dims.Y), 1.0 / double(Dims.Z));
-				FVector Diag = Bounds.Max - Bounds.Min;
-				for (int32 Dim = 0; Dim < 3; ++Dim)
-				{
-					FIntVector3 DMap(Dim, (Dim + 1) % 3, (Dim + 2) % 3);
-					FVector Start, End;
-					Start[DMap.Z] = Bounds.Min[DMap.Z];
-					End[DMap.Z] = Bounds.Max[DMap.Z];
-					for (int32 W = 0; W <= Dims[DMap.X]; ++W)
+					GridPointsMappings.AddMapping(CollectionIdx, ClusterIndex, ShowGridPoints.Num());
+					FBox Bounds;
+					TArray<FVector> LocalGridPoints = FFractureEngineClustering::GenerateGridSites(
+						*GeometryCollection, ClusterIndex,
+						AutoClusterSettings->ClusterGridWidth,
+						AutoClusterSettings->ClusterGridDepth,
+						AutoClusterSettings->ClusterGridHeight,
+						&Bounds);
+					for (FVector LocalPt : LocalGridPoints)
 					{
-						double AlongW = W * InvDims[DMap.X];
-						Start[DMap.X] = Bounds.Min[DMap.X] + AlongW * Diag[DMap.X];
-						End[DMap.X] = Start[DMap.X];
-						for (int32 H = 0; H <= Dims[DMap.Y]; ++H)
+						ShowGridPoints.Add(ContextTransform.TransformPosition(LocalPt));
+					}
+					GridLinesMappings.AddMapping(CollectionIdx, ClusterIndex, ShowGridLines.Num());
+					FIntVector3 Dims(
+						AutoClusterSettings->ClusterGridWidth,
+						AutoClusterSettings->ClusterGridDepth,
+						AutoClusterSettings->ClusterGridHeight);
+					FVector InvDims(1.0 / double(Dims.X), 1.0 / double(Dims.Y), 1.0 / double(Dims.Z));
+					FVector Diag = Bounds.Max - Bounds.Min;
+					for (int32 Dim = 0; Dim < 3; ++Dim)
+					{
+						FIntVector3 DMap(Dim, (Dim + 1) % 3, (Dim + 2) % 3);
+						FVector Start, End;
+						Start[DMap.Z] = Bounds.Min[DMap.Z];
+						End[DMap.Z] = Bounds.Max[DMap.Z];
+						for (int32 W = 0; W <= Dims[DMap.X]; ++W)
 						{
-							double AlongH = H * InvDims[DMap.Y];
-							Start[DMap.Y] = Bounds.Min[DMap.Y] + AlongH * Diag[DMap.Y];
-							End[DMap.Y] = Start[DMap.Y];
-							ShowGridLines.Emplace(ContextTransform.TransformPosition(Start), ContextTransform.TransformPosition(End));
+							double AlongW = W * InvDims[DMap.X];
+							Start[DMap.X] = Bounds.Min[DMap.X] + AlongW * Diag[DMap.X];
+							End[DMap.X] = Start[DMap.X];
+							for (int32 H = 0; H <= Dims[DMap.Y]; ++H)
+							{
+								double AlongH = H * InvDims[DMap.Y];
+								Start[DMap.Y] = Bounds.Min[DMap.Y] + AlongH * Diag[DMap.Y];
+								End[DMap.Y] = Start[DMap.Y];
+								ShowGridLines.Emplace(ContextTransform.TransformPosition(Start), ContextTransform.TransformPosition(End));
+							}
 						}
 					}
 				}
@@ -196,41 +199,44 @@ void UFractureToolAutoCluster::Execute(TWeakPtr<FFractureEditorModeToolkit> InTo
 		
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
-
-			Context.ConvertSelectionToClusterNodes();
-			if (FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get())
+			if (Context.GetGeometryCollection())
 			{
-				int32 StartTransformCount = GeometryCollection->Transform.Num();
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
 
-				for (const int32 ClusterIndex : Context.GetSelection())
+				Context.ConvertSelectionToClusterNodes();
+				if (FGeometryCollection* GeometryCollection = Context.GetGeometryCollection().Get())
 				{
-					int32 KMeansIterations = AutoClusterSettings->ClusterSizeMethod == EClusterSizeMethod::ByGrid ? AutoClusterSettings->DriftIterations : 500;
-					// note: bPreferConvexity is incompatible with grid clustering
-					bool bPreferConvexity = AutoClusterSettings->bPreferConvexity && AutoClusterSettings->ClusterSizeMethod != EClusterSizeMethod::ByGrid;
-					FFractureEngineClustering::AutoCluster(*GeometryCollection,
-						ClusterIndex,
-						(EFractureEngineClusterSizeMethod)AutoClusterSettings->ClusterSizeMethod,
-						AutoClusterSettings->SiteCount,
-						AutoClusterSettings->SiteCountFraction,
-						AutoClusterSettings->SiteSize,
-						AutoClusterSettings->bEnforceConnectivity,
-						AutoClusterSettings->bAvoidIsolated,
-						AutoClusterSettings->bEnforceSiteParameters,
-						AutoClusterSettings->ClusterGridWidth,
-						AutoClusterSettings->ClusterGridDepth,
-						AutoClusterSettings->ClusterGridHeight,
-						AutoClusterSettings->MinimumSize,
-						KMeansIterations, 
-						bPreferConvexity, 
-						AutoClusterSettings->ConcavityTolerance
-					);
+					int32 StartTransformCount = GeometryCollection->Transform.Num();
+
+					for (const int32 ClusterIndex : Context.GetSelection())
+					{
+						int32 KMeansIterations = AutoClusterSettings->ClusterSizeMethod == EClusterSizeMethod::ByGrid ? AutoClusterSettings->DriftIterations : 500;
+						// note: bPreferConvexity is incompatible with grid clustering
+						bool bPreferConvexity = AutoClusterSettings->bPreferConvexity && AutoClusterSettings->ClusterSizeMethod != EClusterSizeMethod::ByGrid;
+						FFractureEngineClustering::AutoCluster(*GeometryCollection,
+							ClusterIndex,
+							(EFractureEngineClusterSizeMethod)AutoClusterSettings->ClusterSizeMethod,
+							AutoClusterSettings->SiteCount,
+							AutoClusterSettings->SiteCountFraction,
+							AutoClusterSettings->SiteSize,
+							AutoClusterSettings->bEnforceConnectivity,
+							AutoClusterSettings->bAvoidIsolated,
+							AutoClusterSettings->bEnforceSiteParameters,
+							AutoClusterSettings->ClusterGridWidth,
+							AutoClusterSettings->ClusterGridDepth,
+							AutoClusterSettings->ClusterGridHeight,
+							AutoClusterSettings->MinimumSize,
+							KMeansIterations,
+							bPreferConvexity,
+							AutoClusterSettings->ConcavityTolerance
+						);
+					}
+
+					Context.GenerateGuids(StartTransformCount);
 				}
 
-				Context.GenerateGuids(StartTransformCount);
+				Refresh(Context, Toolkit);
 			}
-			
-			Refresh(Context, Toolkit);
 		}
 		SetOutlinerComponents(Contexts, Toolkit);
 	}

@@ -81,18 +81,21 @@ void UFractureToolClusterMagnet::Execute(TWeakPtr<FFractureEditorModeToolkit> In
 
 		for (FFractureToolContext& Context : Contexts)
 		{
-			FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
+			if (Context.GetGeometryCollection())
+			{
+				FGeometryCollectionEdit Edit(Context.GetGeometryCollectionComponent(), GeometryCollection::EEditUpdate::RestPhysicsDynamic);
 
-			TArray<int32> Selection = Context.GetSelection();
-			int32 StartTransformCount = Context.GetGeometryCollection()->NumElements(FGeometryCollection::TransformGroup);
-			FFractureEngineClustering::ClusterMagnet(
-				*Context.GetGeometryCollection(),
-				Selection,
-				ClusterMagnetSettings->Iterations);
+				TArray<int32> Selection = Context.GetSelection();
+				int32 StartTransformCount = Context.GetGeometryCollection()->NumElements(FGeometryCollection::TransformGroup);
+				FFractureEngineClustering::ClusterMagnet(
+					*Context.GetGeometryCollection(),
+					Selection,
+					ClusterMagnetSettings->Iterations);
 
-			Context.GenerateGuids(StartTransformCount);
+				Context.GenerateGuids(StartTransformCount);
 
-			Refresh(Context, Toolkit);
+				Refresh(Context, Toolkit);
+			}
 		}
 
 		SetOutlinerComponents(Contexts, Toolkit);

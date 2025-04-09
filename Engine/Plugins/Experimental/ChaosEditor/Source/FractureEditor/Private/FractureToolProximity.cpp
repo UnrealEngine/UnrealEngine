@@ -104,63 +104,66 @@ void UFractureToolProximity::UpdateVisualizations()
 
 	for (const FFractureToolContext& FractureContext : FractureContexts)
 	{
-		FGeometryCollection& Collection = *FractureContext.GetGeometryCollection();
-
-		if (!Collection.HasAttribute("Proximity", FGeometryCollection::GeometryGroup))
+		if (FractureContext.GetGeometryCollection())
 		{
-			continue;
-		}
-		const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
+			FGeometryCollection& Collection = *FractureContext.GetGeometryCollection();
 
-		// Save the geometry collection component for rendering
-		int32 CollectionIdx = VisualizedCollections.Add(FractureContext.GetGeometryCollectionComponent());
-		FCollectionVisInfo& Vis = ProximityVisualizations.Emplace_GetRef();
-		Vis.CollectionIndex = CollectionIdx;
-
-		// Get proximity graph node positions as bounding box centers for each piece of geometry
-		Vis.GeoCenters.SetNum(Collection.NumElements(FGeometryCollection::GeometryGroup));
-		TArray<FTransform> GlobalTransformArray;
-		GeometryCollectionAlgo::GlobalMatrices(Collection.Transform, Collection.Parent, GlobalTransformArray);
-		for (int32 GeoIdx = 0; GeoIdx < Collection.NumElements(FGeometryCollection::GeometryGroup); ++GeoIdx)
-		{
-			int32 TransformIdx = Collection.TransformIndex[GeoIdx];
-			FVector BoxCenter = GlobalTransformArray[TransformIdx].TransformPosition(Collection.BoundingBox[GeoIdx].GetCenter());
-			Vis.GeoCenters[GeoIdx] = BoxCenter;
-		}
-
-		// Collect relevant proximity graph edges to render
-		auto AddEdgesForGeoIdx = [&Proximity, &Vis](int32 GeoIdx, bool bAddAll)
-		{
-			for (int32 GeoNbr : Proximity[GeoIdx])
+			if (!Collection.HasAttribute("Proximity", FGeometryCollection::GeometryGroup))
 			{
-				if (bAddAll || GeoIdx < GeoNbr)
-				{
-					Vis.ProximityEdges.Add(FEdgeVisInfo{ GeoIdx, GeoNbr });
-				}
+				continue;
 			}
-		};
-		if (ProximitySettings->bOnlyShowForSelected)
-		{
-			TArray<int32> SelectedRigids;
-			for (int32 TransformIdx : FractureContext.GetSelection())
+			const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>("Proximity", FGeometryCollection::GeometryGroup);
+
+			// Save the geometry collection component for rendering
+			int32 CollectionIdx = VisualizedCollections.Add(FractureContext.GetGeometryCollectionComponent());
+			FCollectionVisInfo& Vis = ProximityVisualizations.Emplace_GetRef();
+			Vis.CollectionIndex = CollectionIdx;
+
+			// Get proximity graph node positions as bounding box centers for each piece of geometry
+			Vis.GeoCenters.SetNum(Collection.NumElements(FGeometryCollection::GeometryGroup));
+			TArray<FTransform> GlobalTransformArray;
+			GeometryCollectionAlgo::GlobalMatrices(Collection.Transform, Collection.Parent, GlobalTransformArray);
+			for (int32 GeoIdx = 0; GeoIdx < Collection.NumElements(FGeometryCollection::GeometryGroup); ++GeoIdx)
 			{
-				SelectedRigids.Reset();
-				FGeometryCollectionClusteringUtility::GetLeafBones(&Collection, TransformIdx, true, SelectedRigids);
-				for (int32 RigidIdx : SelectedRigids)
+				int32 TransformIdx = Collection.TransformIndex[GeoIdx];
+				FVector BoxCenter = GlobalTransformArray[TransformIdx].TransformPosition(Collection.BoundingBox[GeoIdx].GetCenter());
+				Vis.GeoCenters[GeoIdx] = BoxCenter;
+			}
+
+			// Collect relevant proximity graph edges to render
+			auto AddEdgesForGeoIdx = [&Proximity, &Vis](int32 GeoIdx, bool bAddAll)
 				{
-					int32 GeoIdx = Collection.TransformToGeometryIndex[RigidIdx];
-					if (GeoIdx != INDEX_NONE)
+					for (int32 GeoNbr : Proximity[GeoIdx])
 					{
-						AddEdgesForGeoIdx(GeoIdx, true);
+						if (bAddAll || GeoIdx < GeoNbr)
+						{
+							Vis.ProximityEdges.Add(FEdgeVisInfo{ GeoIdx, GeoNbr });
+						}
+					}
+				};
+			if (ProximitySettings->bOnlyShowForSelected)
+			{
+				TArray<int32> SelectedRigids;
+				for (int32 TransformIdx : FractureContext.GetSelection())
+				{
+					SelectedRigids.Reset();
+					FGeometryCollectionClusteringUtility::GetLeafBones(&Collection, TransformIdx, true, SelectedRigids);
+					for (int32 RigidIdx : SelectedRigids)
+					{
+						int32 GeoIdx = Collection.TransformToGeometryIndex[RigidIdx];
+						if (GeoIdx != INDEX_NONE)
+						{
+							AddEdgesForGeoIdx(GeoIdx, true);
+						}
 					}
 				}
 			}
-		}
-		else
-		{
-			for (int32 GeoIdx = 0; GeoIdx < Collection.NumElements(FGeometryCollection::GeometryGroup); ++GeoIdx)
+			else
 			{
-				AddEdgesForGeoIdx(GeoIdx, false);
+				for (int32 GeoIdx = 0; GeoIdx < Collection.NumElements(FGeometryCollection::GeometryGroup); ++GeoIdx)
+				{
+					AddEdgesForGeoIdx(GeoIdx, false);
+				}
 			}
 		}
 	}
@@ -217,10 +220,13 @@ TArray<FFractureToolContext> UFractureToolProximity::GetFractureToolContexts() c
 
 	for (UGeometryCollectionComponent* GeometryCollectionComponent : GeomCompSelection)
 	{
-		// Generate a context for each selected node
-		FFractureToolContext FullSelection(GeometryCollectionComponent);
+		if (GeometryCollectionComponent->GetRestCollection())
+		{
+			// Generate a context for each selected node
+			FFractureToolContext FullSelection(GeometryCollectionComponent);
 
-		Contexts.Add(FullSelection);
+			Contexts.Add(FullSelection);
+		}
 	}
 
 	return Contexts;
