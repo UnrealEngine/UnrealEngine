@@ -1282,14 +1282,7 @@ void SDataHierarchyEditor::ClearSourceItems() const
 
 void SDataHierarchyEditor::DeleteItems(TArray<TSharedPtr<FHierarchyElementViewModel>> ItemsToDelete) const
 {
-	TArray<FHierarchyElementIdentity> DeletionIdentities;
-	
-	for(TSharedPtr<FHierarchyElementViewModel>& SelectedItem : ItemsToDelete)
-	{
-		DeletionIdentities.Add(SelectedItem->GetData()->GetPersistentIdentity());
-	}
-
-	HierarchyViewModel->DeleteElementsWithIdentities(DeletionIdentities);
+	HierarchyViewModel->DeleteElements(ItemsToDelete);
 }
 
 void SDataHierarchyEditor::DeleteSelectedHierarchyItems() const

@@ -411,6 +411,25 @@ void UHierarchyCategory::FixupSectionLinkage()
 	}
 }
 
+FHierarchyElementIdentity UHierarchyCategory::ConstructIdentity()
+{
+	FHierarchyElementIdentity Identity;
+	Identity.Names.Add("Category");
+	Identity.Guids.Add(FGuid::NewGuid());
+	return Identity;
+}
+
+void UHierarchyCategory::PostLoad()
+{
+	Super::PostLoad();
+	
+	// Some categories were never initialized with a proper identity. We fix this up here.
+	if(Identity.IsValid() == false)
+	{
+		SetIdentity(UHierarchyCategory::ConstructIdentity());
+	}
+}
+
 void UHierarchySection::SetSectionNameAsText(const FText& Text)
 {
 	Section = FName(Text.ToString());
@@ -1732,7 +1751,8 @@ void UDataHierarchyViewModelBase::AddCategory(TSharedPtr<FHierarchyElementViewMo
 	GetHierarchyRoot()->Modify();
 
 	UClass* CategoryClass = GetCategoryDataClass();
-	UHierarchyCategory* Category = Cast<UHierarchyCategory>(CategoryParent->AddChild(CategoryClass, FHierarchyElementIdentity()));
+	
+	UHierarchyCategory* Category = Cast<UHierarchyCategory>(CategoryParent->AddChild(CategoryClass, UHierarchyCategory::ConstructIdentity()));
 	
 	TSharedPtr<FHierarchyElementViewModel> ViewModel = CategoryParent->FindViewModelForChild(Category, false);
 	if(ensureMsgf(ViewModel.IsValid(), TEXT("Could not find view model for new category of type '%s'. Please ensure your 'CreateViewModelForData' function creates a view model."), *CategoryClass->GetName()))
@@ -1807,6 +1827,11 @@ UHierarchyElement* UDataHierarchyViewModelBase::AddElementUnderRoot(TSubclassOf<
 
 void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIdentity Identity)
 {
+	if(Identity.IsValid() == false)
+	{
+		return;
+	}
+	
 	FScopedTransaction Transaction(LOCTEXT("Transaction_DeleteItem", "Deleted hierarchy item"));
 	HierarchyRoot->Modify();
 
@@ -1835,30 +1860,10 @@ void UDataHierarchyViewModelBase::DeleteElementWithIdentity(FHierarchyElementIde
 		HierarchyRootViewModel->SyncViewModelsToData();
 		OnHierarchyChangedDelegate.Broadcast();
 	}
-}
-
-void UDataHierarchyViewModelBase::DeleteElementsWithIdentities(TArray<FHierarchyElementIdentity> Identities)
-{
-	TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModelsToDelete;
-	
-	for(FHierarchyElementIdentity& Identity : Identities)
+	else
 	{
-		if(TSharedPtr<FHierarchyElementViewModel> ViewModel = HierarchyRootViewModel->FindViewModelForChild(Identity, true))
-		{
-			ViewModelsToDelete.Add(ViewModel);
-		}
-
-		TArray<TSharedPtr<FHierarchySectionViewModel>> SectionViewModels = HierarchyRootViewModel->GetSectionViewModels();
-		for(TSharedPtr<FHierarchySectionViewModel> SectionViewModel : SectionViewModels)
-		{
-			if(SectionViewModel->GetData()->GetPersistentIdentity() == Identity)
-			{
-				ViewModelsToDelete.Add(SectionViewModel);
-			}
-		}
+		Transaction.Cancel();
 	}
-
-	DeleteElements(ViewModelsToDelete);
 }
 
 void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const
@@ -1880,6 +1885,10 @@ void UDataHierarchyViewModelBase::DeleteElements(TArray<TSharedPtr<FHierarchyEle
 	{
 		HierarchyRootViewModel->SyncViewModelsToData();
 		OnHierarchyChangedDelegate.Broadcast();
+	}
+	else
+	{
+		Transaction.Cancel();
 	}
 }
 

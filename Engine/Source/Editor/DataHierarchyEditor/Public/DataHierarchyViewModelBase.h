@@ -364,6 +364,11 @@ public:
 	 *  This function expects the correct section with the same identity to exist already at the root level
 	 */
 	void FixupSectionLinkage();
+
+	static FHierarchyElementIdentity ConstructIdentity();
+
+protected:
+	virtual void PostLoad() override;
 private:
 	UPROPERTY()
 	FName Category;
@@ -503,9 +508,11 @@ public:
 	void AddCategory(TSharedPtr<FHierarchyElementViewModel> CategoryParent = nullptr) const;
 	void AddSection() const;
 
-	void DeleteElementWithIdentity(FHierarchyElementIdentity Identity);
-	void DeleteElementsWithIdentities(TArray<FHierarchyElementIdentity> Identities);
+	/** Delete all specified elements. */
 	void DeleteElements(TArray<TSharedPtr<FHierarchyElementViewModel>> ViewModels) const;
+	/** Special case for deleting a specific element based on its identity.
+	 *  Useful for externally removing an element from the hierarchy when you don't have access to the view model.*/
+	void DeleteElementWithIdentity(FHierarchyElementIdentity Identity);
 
 	void NavigateToElementInHierarchy(const FHierarchyElementIdentity& HierarchyIdentity) const;
 	void NavigateToElementInHierarchy(const TSharedRef<FHierarchyElementViewModel> HierarchyElement) const;
