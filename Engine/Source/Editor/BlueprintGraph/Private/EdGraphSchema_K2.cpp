@@ -1747,6 +1747,12 @@ void UEdGraphSchema_K2::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContext
 							InSection.AddMenuEntry(FGraphEditorCommands::Get().DistributeNodesHorizontally);
 							InSection.AddMenuEntry(FGraphEditorCommands::Get().DistributeNodesVertically);
 						}
+
+						{
+							FToolMenuSection& InSection = AlignmentMenu->AddSection("EdGraphSchemaStack", LOCTEXT("StackHeader", "Stack"));
+							InSection.AddMenuEntry(FGraphEditorCommands::Get().StackNodesHorizontally);
+							InSection.AddMenuEntry(FGraphEditorCommands::Get().StackNodesVertically);						
+						}
 					}));
 				}
 			}

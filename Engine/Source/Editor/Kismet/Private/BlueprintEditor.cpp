@@ -1567,6 +1567,14 @@ TSharedRef<SGraphEditor> FBlueprintEditor::CreateGraphEditorWidget(TSharedRef<FT
 				FExecuteAction::CreateSP( this, &FBlueprintEditor::OnDistributeNodesV )
 				);
 
+			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StackNodesHorizontally,
+				FExecuteAction::CreateSP(this, &FBlueprintEditor::OnStackNodesH)
+				);
+
+			GraphEditorCommands->MapAction(FGraphEditorCommands::Get().StackNodesVertically,
+				FExecuteAction::CreateSP(this, &FBlueprintEditor::OnStackNodesV)
+				);
+
 			GraphEditorCommands->MapAction( FGenericCommands::Get().Rename,
 				FExecuteAction::CreateSP( this, &FBlueprintEditor::OnRenameNode ),
 				FCanExecuteAction::CreateSP( this, &FBlueprintEditor::CanRenameNodes )
@@ -6968,6 +6976,24 @@ void FBlueprintEditor::OnDistributeNodesV()
 	if (FocusedGraphEd.IsValid())
 	{
 		FocusedGraphEd->OnDistributeNodesV();
+	}
+}
+
+void FBlueprintEditor::OnStackNodesH()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnStackNodesH();
+	}
+}
+
+void FBlueprintEditor::OnStackNodesV()
+{
+	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
+	if (FocusedGraphEd.IsValid())
+	{
+		FocusedGraphEd->OnStackNodesV();
 	}
 }
 

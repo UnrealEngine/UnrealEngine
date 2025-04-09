@@ -1816,6 +1816,113 @@ void SGraphEditorImpl::OnDistributeNodesV()
 	}
 }
 
+/** Distribute the specified array of node data evenly and align left when aligning vertically, and align top when aligning horizontally */
+void StackNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
+{
+	// Sort the data
+	InData.Sort([](const FAlignmentData& A, const FAlignmentData& B) {
+		return A.TargetProperty < B.TargetProperty;
+	});
+
+	float TargetPosition = InData[0].TargetProperty;
+	float StackAxisPosition = 0.0f;
+	float PaddingAmount = SNodePanel::GetSnapGridSize();
+
+	if (bIsHorizontal)
+	{
+		StackAxisPosition = InData[0].Node->NodePosY;
+		PaddingAmount *= 2.0f;
+	}
+	else
+	{
+		StackAxisPosition = InData[0].Node->NodePosX;
+	}
+
+	// Now set all the properties on the target
+	if (InData.Num() > 1)
+	{
+		UEdGraph* Graph = InData[0].Node->GetGraph();
+		if (Graph)
+		{
+			const UEdGraphSchema* Schema = Graph->GetSchema();
+
+			if (Schema)
+			{
+				for (int32 Index = 0; Index < InData.Num(); ++Index)
+				{
+					FAlignmentData& Entry = InData[Index];
+
+					FVector2D Target2DPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+
+					if (bIsHorizontal)
+					{
+						Target2DPosition.X = TargetPosition;
+						Target2DPosition.Y = StackAxisPosition;
+					}
+					else
+					{
+						Target2DPosition.X = StackAxisPosition;
+						Target2DPosition.Y = TargetPosition;
+					}
+
+					Schema->SetNodePosition(Entry.Node, Target2DPosition);
+
+					TargetPosition = Entry.GetTarget() + PaddingAmount;
+				}
+
+				return;
+			}
+		}
+
+		// fall back to the old approach if there isn't a schema
+		for (int32 Index = 0; Index < InData.Num() - 1; ++Index)
+		{
+			FAlignmentData& Entry = InData[Index];
+
+			Entry.Node->Modify();
+			Entry.TargetProperty = TargetPosition;
+
+			TargetPosition = Entry.GetTarget() + PaddingAmount;
+		}
+	}
+}
+
+void SGraphEditorImpl::OnStackNodesH()
+{
+	TArray<FAlignmentData> AlignData;
+	for (UObject* It : GetSelectedNodes())
+	{
+		if (UEdGraphNode* Node = Cast<UEdGraphNode>(It))
+		{
+			AlignData.Add(FAlignmentData(Node, Node->NodePosX, GetNodeSize(*this, Node).X));
+		}
+	}
+
+	if (AlignData.Num() > 1)
+	{
+		const FScopedTransaction Transaction(FGraphEditorCommands::Get().StackNodesHorizontally->GetLabel());
+		StackNodes(AlignData, true);
+	}
+}
+
+void SGraphEditorImpl::OnStackNodesV()
+{
+	TArray<FAlignmentData> AlignData;
+	for (UObject* It : GetSelectedNodes())
+	{
+		if (UEdGraphNode* Node = Cast<UEdGraphNode>(It))
+		{
+			AlignData.Add(FAlignmentData(Node, Node->NodePosY, GetNodeSize(*this, Node).Y));
+		}
+	}
+
+	if (AlignData.Num() > 1)
+	{
+		const FScopedTransaction Transaction(FGraphEditorCommands::Get().StackNodesVertically->GetLabel());
+		StackNodes(AlignData, false);
+	}
+}
+
 int32 SGraphEditorImpl::GetNumberOfSelectedNodes() const
 {
 	return GetSelectedNodes().Num();

@@ -91,6 +91,9 @@ public:
 
 	TSharedPtr< FUICommandInfo > DistributeNodesHorizontally;
 	TSharedPtr< FUICommandInfo > DistributeNodesVertically;
+
+	TSharedPtr< FUICommandInfo > StackNodesHorizontally;
+	TSharedPtr< FUICommandInfo > StackNodesVertically;
 	
 	// Enable/disable commands
 	TSharedPtr< FUICommandInfo > EnableNodes;

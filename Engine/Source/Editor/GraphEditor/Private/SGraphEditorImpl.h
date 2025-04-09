@@ -354,6 +354,9 @@ public:
 	virtual void OnDistributeNodesH() override;
 	virtual void OnDistributeNodesV() override;
 
+	virtual void OnStackNodesH() override;
+	virtual void OnStackNodesV() override;
+
 	virtual int32 GetNumberOfSelectedNodes() const override;
 
 	virtual UEdGraphNode* GetSingleSelectedNode() const override;

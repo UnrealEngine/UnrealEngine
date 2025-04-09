@@ -628,6 +628,21 @@ public:
 		}
 	}
 
+	virtual void OnStackNodesH()
+	{
+		if (Implementation.IsValid())
+		{
+			Implementation->OnStackNodesH();
+		}
+	}
+
+	virtual void OnStackNodesV()
+	{
+		if (Implementation.IsValid())
+		{
+			Implementation->OnStackNodesV();
+		}
+	}
 
 	virtual int32 GetNumberOfSelectedNodes() const
 	{

@@ -1074,6 +1074,9 @@ protected:
 	void OnDistributeNodesH();
 	void OnDistributeNodesV();
 
+	void OnStackNodesH();
+	void OnStackNodesV();
+
 	void SelectAllNodes();
 	bool CanSelectAllNodes() const;
 
