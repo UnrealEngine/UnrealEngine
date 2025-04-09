@@ -23,26 +23,26 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 
-UUsdAssetImportData* UsdUnreal::ObjectUtils::GetAssetImportData(UObject* Asset)
+UAssetImportData* UsdUnreal::ObjectUtils::GetBaseAssetImportData(UObject* Asset)
 {
-	UUsdAssetImportData* ImportData = nullptr;
+	UAssetImportData* ImportData = nullptr;
 #if WITH_EDITORONLY_DATA
 	if (UStaticMesh* Mesh = Cast<UStaticMesh>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(Mesh->AssetImportData);
+		ImportData = Mesh->AssetImportData;
 	}
 	else if (USkeleton* Skeleton = Cast<USkeleton>(Asset))
 	{
 		if (USkeletalMesh* SkelMesh = Skeleton->GetPreviewMesh())
 		{
-			ImportData = Cast<UUsdAssetImportData>(SkelMesh->GetAssetImportData());
+			ImportData = SkelMesh->GetAssetImportData();
 		}
 	}
 	else if (UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(Asset))
 	{
 		if (USkeletalMesh* SkelMesh = PhysicsAsset->GetPreviewMesh())
 		{
-			ImportData = Cast<UUsdAssetImportData>(SkelMesh->GetAssetImportData());
+			ImportData = SkelMesh->GetAssetImportData();
 		}
 	}
 	else if (UAnimBlueprint* AnimBP = Cast<UAnimBlueprint>(Asset))
@@ -53,45 +53,50 @@ UUsdAssetImportData* UsdUnreal::ObjectUtils::GetAssetImportData(UObject* Asset)
 		{
 			if (USkeletalMesh* SkelMesh = AnimBPSkeleton->GetPreviewMesh())
 			{
-				ImportData = Cast<UUsdAssetImportData>(SkelMesh->GetAssetImportData());
+				ImportData = SkelMesh->GetAssetImportData();
 			}
 		}
 	}
 	else if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(SkelMesh->GetAssetImportData());
+		ImportData = SkelMesh->GetAssetImportData();
 	}
 	else if (UAnimSequence* SkelAnim = Cast<UAnimSequence>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(SkelAnim->AssetImportData);
+		ImportData = SkelAnim->AssetImportData;
 	}
 	else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(Material->AssetImportData);
+		ImportData = Material->AssetImportData;
 	}
 	else if (UTexture* Texture = Cast<UTexture>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(Texture->AssetImportData);
+		ImportData = Texture->AssetImportData;
 	}
 	else if (UGeometryCache* GeometryCache = Cast<UGeometryCache>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(GeometryCache->AssetImportData);
+		ImportData = GeometryCache->AssetImportData;
 	}
 	else if (UGroomAsset* Groom = Cast<UGroomAsset>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(Groom->AssetImportData);
+		ImportData = Groom->AssetImportData;
 	}
 	else if (UGroomCache* GroomCache = Cast<UGroomCache>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(GroomCache->AssetImportData);
+		ImportData = GroomCache->AssetImportData;
 	}
 	else if (UStreamableSparseVolumeTexture* SparseVolumeTexture = Cast<UStreamableSparseVolumeTexture>(Asset))
 	{
-		ImportData = Cast<UUsdAssetImportData>(SparseVolumeTexture->AssetImportData);
+		ImportData = SparseVolumeTexture->AssetImportData;
 	}
 
 #endif
 	return ImportData;
+}
+
+UUsdAssetImportData* UsdUnreal::ObjectUtils::GetAssetImportData(UObject* Asset)
+{
+	return Cast<UUsdAssetImportData>(GetBaseAssetImportData(Asset));
 }
 
 void UsdUnreal::ObjectUtils::SetAssetImportData(UObject* Asset, UAssetImportData* ImportData)

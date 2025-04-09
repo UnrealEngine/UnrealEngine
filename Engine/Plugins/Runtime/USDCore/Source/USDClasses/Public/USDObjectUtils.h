@@ -18,6 +18,7 @@ namespace UsdUnreal::ObjectUtils
 	 * we'll actually check it's preview mesh instead (since Skeletons don't have AssetImportData). The setter won't do
 	 * anything if you try setting asset import data on e.g. a Skeleton, on the other hand.
 	 */
+	USDCLASSES_API UAssetImportData* GetBaseAssetImportData(UObject* Asset);
 	USDCLASSES_API UUsdAssetImportData* GetAssetImportData(UObject* Asset);
 	USDCLASSES_API void SetAssetImportData(UObject* Asset, UAssetImportData* ImportData);
 

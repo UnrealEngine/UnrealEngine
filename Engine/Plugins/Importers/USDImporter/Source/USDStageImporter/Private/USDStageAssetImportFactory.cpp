@@ -121,7 +121,7 @@ void UUsdStageAssetImportFactory::CleanUp()
 
 bool UUsdStageAssetImportFactory::CanReimport(UObject* Obj, TArray<FString>& OutFilenames)
 {
-	if (UAssetImportData* ImportData = UsdUnreal::ObjectUtils::GetAssetImportData(Obj))
+	if (UAssetImportData* ImportData = UsdUnreal::ObjectUtils::GetBaseAssetImportData(Obj))
 	{
 		const FString FileName = ImportData->GetFirstFilename();
 		const FString FileExtension = FPaths::GetExtension(FileName);
@@ -163,6 +163,8 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 		return EReimportResult::Failed;
 	}
 
+	FScopedUsdMessageLog ScopedMessageLog;
+
 	FString ReimportFilePath;
 	FString OriginalPrimPath;
 	UObject* ReimportOptions = nullptr;
@@ -187,7 +189,10 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 	if (ReimportFilePath.IsEmpty() || OriginalPrimPath.IsEmpty())
 	{
 		USD_LOG_USERERROR(FText::Format(
-			LOCTEXT("ReimportErrorNoImportData", "Failed to reimport asset '{0}' as it doesn't seem to have valid USD import data or user data!"),
+			LOCTEXT(
+				"ReimportErrorNoImportData",
+				"Failed to reimport asset '{0}' as it doesn't seem to have valid USD import data or user data! Only assets created by the USD Importer plugin can be reimported via the USD Importer plugin."
+			),
 			FText::FromName(Obj->GetFName())
 		));
 		return EReimportResult::Failed;
@@ -215,8 +220,6 @@ EReimportResult::Type UUsdStageAssetImportFactory::Reimport(UObject* Obj)
 	}
 
 	ImportContext.PackagePath = Obj->GetOutermost()->GetPathName();
-
-	FScopedUsdMessageLog ScopedMessageLog;
 
 	UUsdStageImporter* USDImporter = IUsdStageImporterModule::Get().GetImporter();
 	UObject* ReimportedAsset = nullptr;
