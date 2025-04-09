@@ -403,7 +403,6 @@ FRigUnit_HierarchyImportFromSkeleton_Execute()
 			}
 		}
 	}
-	ensure(Items.Num() > 0);
 }
 
 FRigUnit_HierarchyRemoveElement_Execute()
