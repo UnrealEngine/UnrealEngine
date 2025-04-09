@@ -251,9 +251,15 @@ namespace UE::Dataflow
 		// in that case posting an invalid reference, will allow the evaluatino to go through and the node reading it will get a default value instead
 		void SetNullData(FContextCacheKey InKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
 		{
-			TUniquePtr<FContextCacheElementNull> CacheNullElement = MakeUnique<FContextCacheElementNull>(InNodeGuid, InProperty, InKey, InNodeHash, InTimestamp);
+			TUniquePtr<FContextCacheElementNull> CacheNullElement = MakeUnique<FContextCacheElementNull>(InNodeGuid, InProperty, InNodeHash, InTimestamp);
 			SetDataImpl(InKey, MoveTemp(CacheNullElement));
 		}
+
+		DATAFLOWCORE_API int32 GetArraySizeFromData(const FContextCacheKey InKey) const;
+
+		DATAFLOWCORE_API void SetArrayElementFromData(const FContextCacheKey InArrayKey, int32 Index, const FContextCacheKey InElementKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp);
+
+		DATAFLOWCORE_API bool CopyDataToAnotherContext(const FContextCacheKey InSourceKey, FContext& TargetContext, const FContextCacheKey InTargetKey) const;
 
 		template<class T>
 		const T& GetData(FContextCacheKey Key, const FProperty* InProperty, const T& Default = T()) const

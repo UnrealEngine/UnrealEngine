@@ -1443,6 +1443,45 @@ void FDataflowNode::ForwardInput(UE::Dataflow::FContext& Context, const UE::Data
 	}
 }
 
+void FDataflowNode::SetArraySizeFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, const int32* OutputReference) const
+{
+	int32 OutSize = 0;
+	if (const FDataflowInput* ArrayInput = FindInput(InputReference))
+	{
+		if (ArrayInput->IsConnected())
+		{
+			// Pull the value to populate the cache
+			ArrayInput->PullValue(Context);
+
+			OutSize = Context.GetArraySizeFromData(ArrayInput->GetConnection()->CacheKey());
+		}
+	}
+	SetValue(Context, OutSize, OutputReference);
+}
+
+void FDataflowNode::SetArrayElementFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, int32 Index, const void* OutputReference) const
+{
+	if (const FDataflowOutput* Output = FindOutput(OutputReference))
+	{
+		if (const FDataflowInput* ArrayInput = FindInput(InputReference))
+		{
+			if (ArrayInput->IsConnected())
+			{
+				// Pull the value to populate the cache
+				ArrayInput->PullValue(Context);
+
+				const UE::Dataflow::FContextCacheKey ArrayKey = ArrayInput->GetConnection()->CacheKey();
+				const UE::Dataflow::FContextCacheKey ElementKey = Output->CacheKey();
+
+				Context.SetArrayElementFromData(ArrayKey, Index, ElementKey, Output->GetProperty(), Output->GetOwningNodeGuid(), Output->GetOwningNodeValueHash(), Output->GetOwningNodeTimestamp());
+				return;
+			}
+		}
+		// at least return a default value 
+		Output->SetNullValue(Context);
+	}
+}
+
 bool FDataflowNode::TrySetConnectionType(FDataflowConnection* Connection, FName NewType)
 {
 	if (Connection)
@@ -1478,6 +1517,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+FName FDataflowNode::GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const
+{
+	// by default return the same type 
+	return SourceConnection.GetType();
+}
+
 bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connection)
 {
 	// detect if any of the dependent connections is connected
@@ -1496,12 +1541,12 @@ bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connectio
 
 	// Change all connection that share the same type dependecy group
 	bool bTypeChanged = false;
-	const FName NewType = Connection.GetType();
 	ForEachConnection(
-		[this, &bTypeChanged, &DependencyGroup, &NewType](FDataflowConnection* OtherConnection)
+		[this, &Connection, &bTypeChanged, &DependencyGroup](FDataflowConnection* OtherConnection)
 		{
 			if (OtherConnection && (OtherConnection->GetTypeDependencyGroup() == DependencyGroup))
 			{
+				const FName NewType = GetDependentConnectionType(Connection, *OtherConnection);
 				SetConnectionConcreteType(OtherConnection, NewType);
 				bTypeChanged = true;
 			}

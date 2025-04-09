@@ -385,6 +385,46 @@ namespace UE::Dataflow
 #endif // EDITOR_ONLY
 	}
 
+	int32 FContext::GetArraySizeFromData(const FContextCacheKey InKey) const
+	{
+		// Query the size without knowning the type ( the cache elements do know it )
+		const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryPr = GetDataImpl(InKey);
+		if (CacheEntryPr && CacheEntryPr->IsValid())
+		{
+			return (*CacheEntryPr)->GetNumArrayElements(*this);
+		}
+		return 0;
+	}
+
+	void FContext::SetArrayElementFromData(const FContextCacheKey InArrayKey, int32 Index, const FContextCacheKey InElementKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+	{
+		// get the element from the cache 
+		const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryPr = GetDataImpl(InArrayKey);
+		if (CacheEntryPr && CacheEntryPr->IsValid())
+		{
+			TUniquePtr<UE::Dataflow::FContextCacheElementBase> ArrayElementCacheEntry = (*CacheEntryPr)->CreateFromArrayElement(*this, Index, InProperty, InNodeGuid, InNodeHash, InTimestamp);
+			if (ArrayElementCacheEntry.IsValid())
+			{
+				SetDataImpl(InElementKey, MoveTemp(ArrayElementCacheEntry));
+				return;
+			}
+		}
+		// fallback 
+		SetNullData(InElementKey, InProperty, InNodeGuid, InNodeHash, InTimestamp);
+	}
+
+	bool FContext::CopyDataToAnotherContext(const FContextCacheKey InSourceKey, FContext& TargetContext, const FContextCacheKey InTargetKey) const
+	{
+		const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryToClone = GetDataImpl(InSourceKey);
+		if (CacheEntryToClone && CacheEntryToClone->IsValid())
+		{
+			TUniquePtr<UE::Dataflow::FContextCacheElementBase> ClonedCacheEntry = (*CacheEntryToClone)->Clone(*this);
+			TargetContext.SetDataImpl(InTargetKey, MoveTemp(ClonedCacheEntry));
+			return true;
+		}
+		return false;
+	}
+
 	void FContext::BeginContextEvaluation(const FDataflowNode * Node, const FDataflowOutput * Output)
 	{
 		if (Output)

@@ -218,6 +218,46 @@ struct TDataflowMultiTypePolicy<T, TTypes...>: public TDataflowMultiTypePolicy<T
 	}
 };
 
+struct FDataflowArrayTypePolicy: public IDataflowTypePolicy
+{
+	static constexpr TCHAR ArrayPrefix[] = TEXT("TArray<");
+	static constexpr TCHAR ArrayFormat[] = TEXT("TArray<{0}>");
+
+	virtual bool SupportsType(FName InType) const override
+	{
+		return FDataflowArrayTypePolicy::SupportsTypeStatic(InType);
+	}
+
+	static bool SupportsTypeStatic(FName InType)
+	{
+		return (InType.ToString().StartsWith(ArrayPrefix));
+	}
+
+	static IDataflowTypePolicy* GetInterface()
+	{
+		static FDataflowArrayTypePolicy Instance;
+		return &Instance;
+	}
+
+	static FName GetElementType(FName InType)
+	{
+		if (SupportsTypeStatic(InType))
+		{
+			const int32 ArrayPrefixLen = FCString::Strlen(ArrayPrefix);
+			const FString RightStr = InType.ToString().RightChop(ArrayPrefixLen);
+			check(!RightStr.IsEmpty() && RightStr[RightStr.Len() - 1] == '>');
+			return FName(RightStr.LeftChop(1)); // remove the last ">"
+		}
+		// not really an array just return the original type
+		return InType;
+	}
+
+	static FName GetArrayType(FName InType)
+	{
+		return FName(FString::Format(ArrayFormat, { InType.ToString() }));
+	}
+};
+
 struct FDataflowNumericTypePolicy : 
 	public TDataflowMultiTypePolicy<double, float, int64, uint64, int32, uint32, int16, uint16, int8, uint8>
 {

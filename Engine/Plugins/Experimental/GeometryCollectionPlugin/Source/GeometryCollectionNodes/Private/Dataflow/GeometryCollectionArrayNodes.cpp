@@ -23,6 +23,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRemoveFloatArrayElementDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFloatArrayComputeStatisticsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRandomizeFloatArrayDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetArraySizeNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowGetArrayElementNode);
+		
 	}
 }
 
@@ -608,5 +611,65 @@ void FRandomizeFloatArrayDataflowNode::Evaluate(UE::Dataflow::FContext& Context,
 		}
 
 		SetValue(Context, MoveTemp(OutFloatArray), &FloatArray);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FDataflowGetArraySizeNode::FDataflowGetArraySizeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Array);
+	RegisterOutputConnection(&Size);
+}
+
+void FDataflowGetArraySizeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Size))
+	{
+		SetArraySizeFromInput(Context, &Array, &Size);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FDataflowGetArrayElementNode::FDataflowGetArrayElementNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	static FName ArrayElementDependencyGroup("ArrayElement");
+	
+	RegisterInputConnection(&Array)
+		.SetTypeDependencyGroup(ArrayElementDependencyGroup);
+	RegisterInputConnection(&Index);
+	RegisterOutputConnection(&Array, &Array)
+		.SetTypeDependencyGroup(ArrayElementDependencyGroup);
+	RegisterOutputConnection(&Element)
+		.SetTypeDependencyGroup(ArrayElementDependencyGroup);
+}
+
+FName FDataflowGetArrayElementNode::GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const
+{
+	if (SourceConnection.IsA(&Array) && DependentConnection.IsA(&Element))
+	{
+		return FDataflowArrayTypePolicy::GetElementType(SourceConnection.GetType());
+	}
+	else if (SourceConnection.IsA(&Element) && DependentConnection.IsA(&Array))
+	{
+		return FDataflowArrayTypePolicy::GetArrayType(SourceConnection.GetType());
+	}
+	// default for all the rest 
+	return FDataflowNode::GetDependentConnectionType(SourceConnection, DependentConnection);
+}
+
+void FDataflowGetArrayElementNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Array))
+	{
+		ForwardInput(Context, &Array, &Array);
+	}
+	else if (Out->IsA(&Element))
+	{
+		const int32 InIndex = GetValue(Context, &Index);
+		SetArrayElementFromInput(Context, &Array, InIndex, &Element);
 	}
 }

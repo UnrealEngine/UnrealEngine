@@ -9,6 +9,7 @@ namespace UE::Dataflow
 	{
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowAnyType);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowAllTypes);
+		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowArrayTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowNumericTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowVectorTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowStringTypes);

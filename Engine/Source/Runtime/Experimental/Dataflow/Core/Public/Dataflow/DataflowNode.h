@@ -614,6 +614,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	/**
+	* This method infers the array size from an input and set it on the specified output.
+	* When called, the input will be pulled as a result.
+	* If the input is not an array, the value set on the output will be 0
+	*/
+	DATAFLOWCORE_API void SetArraySizeFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, const int32* OutputReference)  const;
+
+	/**
+	* This method extracts an element from the specified input at a specific index and set it as output to the specified output.
+	* When called, the input will be pulled as a result.
+	* If the input is not an array or if the index is out of bounds, a null value will be set on the output (which will result in a default value when read from) 
+	*/
+	DATAFLOWCORE_API void SetArrayElementFromInput(UE::Dataflow::FContext& Context, const UE::Dataflow::FConnectionReference& InputReference, int32 Index, const void* OutputReference) const;
+
 	/*
 	* Go through all connections and execute a function
 	* Signature of the function is bool Function(FDataflowConnection* Connection)
@@ -753,6 +767,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);
+
+	/** 
+	* When enforcing type dependency returns the type of the target connection from a source one being changed
+	* the default implementation returns the same type 
+	*/
+	DATAFLOWCORE_API virtual FName GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const;
 
 	UE_DEPRECATED(5.6, "Use inputs and outputs SetTypeDependencyGroup() to declare dependent types")
 	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; }

@@ -533,6 +533,60 @@ public:
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
+/**
+ * Ge size of an array
+ */
+USTRUCT()
+struct FDataflowGetArraySizeNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArraySizeNode, "GetArraySize", "Utilities|Array", "")
+
+private:
+	/** Array to get size from */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	FDataflowArrayTypes Array;
+
+	/** Computed value */
+	UPROPERTY(meta = (DataflowOutput))
+	int32 Size = 0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowGetArraySizeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Get an element from an array
+ */
+USTRUCT()
+struct FDataflowGetArrayElementNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetArrayElementNode, "GetArrayElement", "Utilities|Array", "")
+
+private:
+	/** Array to get size from */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Array", DataflowIntrinsic))
+	FDataflowArrayTypes Array;
+
+	/** Array to get size from */
+	UPROPERTY(EditAnywhere, Category = "Array", meta = (DataflowInput))
+	int32 Index = 0;
+
+	/** Element from the array at the specified index */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowAllTypes Element;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	virtual FName GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const override;
+
+public:
+	FDataflowGetArrayElementNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionArrayNodes();
