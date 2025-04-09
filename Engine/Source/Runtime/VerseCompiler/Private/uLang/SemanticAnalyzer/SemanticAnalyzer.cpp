@@ -19102,11 +19102,39 @@ private:
         case ETypeKind::Variable:
         {
             const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
-            if (TypeVariable._ExplicitParam)
+            TypeVariablePolarities.Add({&TypeVariable, Polarity});
+            // Use the same type that instantiation uses (and not `GetType()`).
+            const CTypeBase* NegativeType = TypeVariable._NegativeType;
+            if (!NegativeType)
             {
                 break;
             }
-            TypeVariablePolarities.Add({&TypeVariable, Polarity});
+            const CTypeType* NegativeTypeType = NegativeType->GetNormalType().AsNullable<CTypeType>();
+            if (!NegativeTypeType)
+            {
+                break;
+            }
+            if (Polarity == ETypePolarity::Negative)
+            {
+                // Recurse with the negative type, i.e. the negative `type`'s
+                // `PositiveType()`, if `Polarity` is negative.
+                FillTypeVariablePolaritiesImpl(
+                    NegativeTypeType->PositiveType(),
+                    ETypePolarity::Negative,
+                    TypeVariablePolarities,
+                    Visited);
+            }
+            else
+            {
+                // Otherwise, recurse with the positive type, i.e. the negative
+                // `type`'s `NegativeType()`.
+                ULANG_ASSERT(Polarity == ETypePolarity::Positive);
+                FillTypeVariablePolaritiesImpl(
+                    NegativeTypeType->NegativeType(),
+                    ETypePolarity::Positive,
+                    TypeVariablePolarities,
+                    Visited);
+            }
             break;
         }
         case ETypeKind::Named:
