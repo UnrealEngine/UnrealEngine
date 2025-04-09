@@ -4655,7 +4655,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString& PayloadKey,
 		TOptional<FString>& AlternateTexturePath,
 		const UInterchangeTranslatorBase* Translator,
-		UInterchangeUSDTranslatorImpl& Impl
+		UInterchangeUSDTranslatorImpl& Impl,
+		UInterchangeResultsContainer* Results
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetMaterialXTexturePayloadData)
@@ -4673,24 +4674,13 @@ namespace UE::InterchangeUsdTranslator::Private
 			CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
 		}
 #endif
-		UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(Filename);
-		FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
-
-		if (!PayloadSourceData)
-		{
-			return TexturePayloadData;
-		}
-
-		UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
-		FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
-		const IInterchangeTexturePayloadInterface* TextureTranslator = Cast<IInterchangeTexturePayloadInterface>(SourceTranslator);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results);
+		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
 		if (!TextureTranslator)
 		{
 			return TexturePayloadData;
 		}
-
-		SourceTranslator->SetResultsContainer(Translator->Results);
 
 		AlternateTexturePath = Impl.GetTextureSourcePath(Filename);
 
@@ -4770,7 +4760,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	// copying the behavior from InterchangeMaterialXTranslator
 	if (!TexturePayloadData.IsSet())
 	{
-		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr);
+		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this, *ImplPtr, Results);
 	}
 
 #endif	  // USE_USD_SDK

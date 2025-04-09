@@ -2,9 +2,9 @@
 
 #include "MaterialX/InterchangeMaterialXTranslator.h"
 #include "InterchangeManager.h"
+#include "InterchangeTranslatorHelper.h"
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 #include "Nodes/InterchangeSourceNode.h"
-#include "UObject/GCObjectScopeGuard.h"
 
 #if WITH_EDITOR
 #include "MaterialXFormat/Util.h"
@@ -202,24 +202,14 @@ TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTex
 		CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
 	}
 #endif
-	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(Filename);
-	FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
 
-	if(!PayloadSourceData)
-	{
-		return TOptional<UE::Interchange::FImportImage>();
-	}
-
-	UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
-	FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
-	const IInterchangeTexturePayloadInterface* TextureTranslator = Cast<IInterchangeTexturePayloadInterface>(SourceTranslator);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, Results);
+	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
 	if(!ensure(TextureTranslator))
 	{
 		return TOptional<UE::Interchange::FImportImage>();
 	}
-
-	SourceTranslator->SetResultsContainer(Results);
 
 	AlternateTexturePath = Filename;
 

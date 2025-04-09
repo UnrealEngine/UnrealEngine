@@ -36,6 +36,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureLightProfileNode.h"
 #include "InterchangeTextureLightProfileFactoryNode.h"
+#include "InterchangeTranslatorHelper.h"
 #include "InterchangeVariantSetNode.h"
 #include "StaticMeshOperations.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -759,26 +760,12 @@ TOptional<UE::Interchange::FImportImage> UInterchangeDatasmithTranslator::GetTex
 		return TOptional<UE::Interchange::FImportImage>();
 	}
 
-	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(TextureElement->GetFile());
-	FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
-
-	if (!PayloadSourceData)
-	{
-		return TOptional<UE::Interchange::FImportImage>();
-	}
-
-	PayloadSourceData->ClearInternalFlags(EInternalObjectFlags::Async);
-
-	UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
-	FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
-	const IInterchangeTexturePayloadInterface* TextureTranslator = Cast< IInterchangeTexturePayloadInterface >(SourceTranslator);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureElement->GetFile(), Results);
+	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface< IInterchangeTexturePayloadInterface >();
 	if (!ensure(TextureTranslator))
 	{
 		return TOptional<UE::Interchange::FImportImage>();
 	}
-
-	SourceTranslator->ClearInternalFlags(EInternalObjectFlags::Async);
-	SourceTranslator->SetResultsContainer(Results);
 
 	AlternateTexturePath = TextureElement->GetFile();
 
@@ -793,24 +780,12 @@ TOptional<UE::Interchange::FImportLightProfile> UInterchangeDatasmithTranslator:
 	}
 
 	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(PayloadKey);
-	FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
-	if (!PayloadSourceData)
-	{
-		return TOptional<UE::Interchange::FImportLightProfile>();
-	}
-
-	PayloadSourceData->ClearInternalFlags(EInternalObjectFlags::Async);
-
-	UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
-	FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
-	const IInterchangeTextureLightProfilePayloadInterface* TextureTranslator = Cast< IInterchangeTextureLightProfilePayloadInterface >(SourceTranslator);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayloadKey, Results);
+	const IInterchangeTextureLightProfilePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface< IInterchangeTextureLightProfilePayloadInterface >();
 	if (!ensure(TextureTranslator))
 	{
 		return TOptional<UE::Interchange::FImportLightProfile>();
 	}
-
-	SourceTranslator->ClearInternalFlags(EInternalObjectFlags::Async);
-	SourceTranslator->SetResultsContainer(Results);
 
 	AlternateTexturePath = PayloadKey;
 
