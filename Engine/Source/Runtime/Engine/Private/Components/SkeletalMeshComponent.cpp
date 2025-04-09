@@ -3340,6 +3340,10 @@ void USkeletalMeshComponent::SetSkeletalMesh(USkeletalMesh* InSkelMesh, bool bRe
 
 		if(IsPhysicsStateCreated())
 		{
+			// Make sure that required bones are invalidated as we have just changed our mesh
+			// RecalcRequiredBones will be called by RecreatePhysicsState (which may be called by UpdateBoneBodyMapping).
+			bRequiredBonesUpToDate = false;
+
 			if(GetPhysicsAsset() == OldPhysAsset && OldPhysAsset && Bodies.Num() == OldPhysAsset->SkeletalBodySetups.Num())	//Make sure that we actually created all the bodies for the asset (needed for old assets in editor)
 			{
 				UpdateBoneBodyMapping();
