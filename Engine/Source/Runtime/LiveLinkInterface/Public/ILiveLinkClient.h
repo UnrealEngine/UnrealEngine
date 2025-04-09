@@ -21,7 +21,7 @@ class ULiveLinkSourceSettings;
 
 
 /** Describes the state of a live link subject */
-UENUM()
+UENUM(BlueprintType)
 enum class ELiveLinkSubjectState : uint8
 {
 	/** The input is connected. */
