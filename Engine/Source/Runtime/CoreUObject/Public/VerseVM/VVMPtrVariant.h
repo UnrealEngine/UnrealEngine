@@ -24,6 +24,18 @@ struct TagOf<T, U, Ts...>
 	static constexpr uintptr_t Value = 1 + TagOf<T, Ts...>::Value;
 };
 
+#if !defined(__cpp_lib_int_pow2)
+inline constexpr size_t BitCeil(size_t X)
+{
+	size_t Pow2 = 1;
+	while (Pow2 < X)
+	{
+		Pow2 *= 2;
+	}
+	return Pow2;
+}
+#endif
+
 // Ts... are types which are ultimately pointers.
 // We tag which of Ts... the variant holds by tagging the lower bits, so the pointers
 // must be at least log(sizeof(Ts)...) + 1 byte aligned.
@@ -32,7 +44,11 @@ struct TPtrVariant
 {
 	static_assert(((sizeof(Ts) == sizeof(uintptr_t)) && ...));
 
+#if defined(__cpp_lib_int_pow2)
 	static constexpr uintptr_t Mask = std::bit_ceil(sizeof...(Ts)) - 1;
+#else
+	static constexpr uintptr_t Mask = BitCeil(sizeof...(Ts)) - 1;
+#endif
 
 	template <typename T>
 	TPtrVariant(T InT)
