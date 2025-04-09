@@ -90,7 +90,29 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 			return true;
 		}
 	}
-	return FEditorViewportClient::InputKey(InEventArgs);
+	TUniquePtr<FViewportCameraTransform> PreViewTransform;
+	if (InEventArgs.Key == EKeys::MouseScrollUp)
+	{
+		// make sure orbit camera is used
+		ToggleOrbitCamera(true);
+		PreViewTransform = MakeUnique<FViewportCameraTransform>(GetViewTransform());
+	}
+	const bool Success = FEditorViewportClient::InputKey(InEventArgs);
+	if (PreViewTransform && bUsingOrbitCamera)
+	{
+		float PreDist = (PreViewTransform->GetLookAt() - PreViewTransform->GetLocation()).Length();
+		float PostDist = (GetViewTransform().GetLookAt() - GetViewTransform().GetLocation()).Length();
+		float MinDist = 35.0f;
+		if (PostDist > PreDist || PostDist < MinDist)
+		{
+			GetViewTransform() = *PreViewTransform;
+			FVector Offset = GetViewTransform().GetLocation() - GetViewTransform().GetLookAt();
+			FVector OffsetNormalized = Offset.GetSafeNormal();
+			GetViewTransform().SetLocation(GetViewTransform().GetLookAt() + OffsetNormalized * MinDist);
+		}
+
+	}
+	return Success;
 }
 
 bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
