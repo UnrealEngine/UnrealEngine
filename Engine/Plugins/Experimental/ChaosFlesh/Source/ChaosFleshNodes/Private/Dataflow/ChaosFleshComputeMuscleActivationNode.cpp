@@ -229,6 +229,10 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 					const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 					GeometryCollection::Facades::FMuscleActivationFacade MuscleActivation(InCollection);
 					TArray<float> MinLengthRatio;
+					auto ScaledMinLength = [this](float Length) {
+						return 1.f - (1.f - Length) * ThresholdScalingPercent / 100.f;
+					};
+					
 					if (FindLowestMuscleLengthRatio(InCollection, *InAnimationAsset, *InSkeletalMesh, MinLengthRatio)) //success
 					{
 						const int32 NumMuscles = MinLengthRatio.Num();
@@ -238,15 +242,25 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 							const int32 MuscleIndex = MuscleActivation.FindMuscleIndexByName(MuscleName);
 							if (MinLengthRatio.IsValidIndex(MuscleIndex))
 							{
-								if (MinLengthRatio[MuscleIndex] > 0 && MinLengthRatio[MuscleIndex] < 1)
+								const float ScaledRatio = ScaledMinLength(MinLengthRatio[MuscleIndex]);
+								if (ScaledRatio > 0 && ScaledRatio < 1)
 								{
-									ParameterArray[Idx].MuscleLengthRatioThresholdForMaxActivation = MinLengthRatio[MuscleIndex];
+									ParameterArray[Idx].MuscleLengthRatioThresholdForMaxActivation = ScaledRatio;
 								}
 								else
 								{
-									UE_LOG(LogChaosFlesh, Warning,
-										TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%s] index [%d] has minimum origin-insertion length ratio %.2f across the whole animation."),
-										*MuscleName, MuscleIndex, MinLengthRatio[MuscleIndex]);
+									if (MinLengthRatio[MuscleIndex] > 0 && MinLengthRatio[MuscleIndex] < 1)
+									{
+										UE_LOG(LogChaosFlesh, Error,
+											TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%s] index [%d] has minimum origin-insertion length ratio %.2f (scaled to %.2f) across the whole animation."),
+											*MuscleName, MuscleIndex, MinLengthRatio[MuscleIndex], ScaledRatio);
+									}
+									else
+									{
+										UE_LOG(LogChaosFlesh, Warning,
+											TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%s] index [%d] has minimum origin-insertion length ratio %.2f across the whole animation."),
+											*MuscleName, MuscleIndex, MinLengthRatio[MuscleIndex]);
+									}
 								}
 							}
 							else
@@ -254,7 +268,10 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 								UE_LOG(LogChaosFlesh, Error,
 									TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Geometry [%s] is not a valid muscle."),
 									*MuscleName);
-								Context.Error(TEXT("ImportLowestMuscleLengthRatio: Geometry [%s] is not a valid muscle."), this);
+								Context.Error(FString::Printf(
+									TEXT("ImportLowestMuscleLengthRatio: Geometry [%s] is not a valid muscle."),
+									*MuscleName),
+									this);
 							}
 						}
 					}
@@ -363,7 +380,9 @@ bool FSetMuscleActivationParameterNode::ShouldInvalidateOnPropertyChanged(const 
 	const FName ChangedPropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 	if (ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ParameterArray) ||
 		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ImportAllMuscleNames) ||
-		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ResetToGlobalParameters))
+		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ResetToGlobalParameters) ||
+		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ThresholdScalingPercent) ||
+		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FSetMuscleActivationParameterNode, ImportLowestMuscleLengthRatio))
 	{
 		return false;
 	}

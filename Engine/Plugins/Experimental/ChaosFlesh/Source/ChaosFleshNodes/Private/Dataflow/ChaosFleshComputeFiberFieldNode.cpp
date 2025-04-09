@@ -142,16 +142,34 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		TArray<int32> GeometryIndex = MeshFacade.GetGeometryGroupIndexArray();
 		for (int32 OriginIdx : InOriginIndices)
 		{
+			// Verify origins
+			if (!Vertex->IsValidIndex(OriginIdx))
+			{
+				Context.Error(FString::Printf(
+					TEXT("OriginIdx %d is not a valid vertex index for vertex group size %d."),
+					OriginIdx, Vertex->Num()),
+					this);
+				return;
+			}
 			if (GeometryIndex.IsValidIndex(OriginIdx))
 			{
 				MuscleGeometries.Add(GeometryIndex[OriginIdx]);
 			}
 		}
-		for (int32 OriginIdx : InInsertionIndices)
+		for (int32 InsertionIdx : InInsertionIndices)
 		{
-			if (GeometryIndex.IsValidIndex(OriginIdx))
+			// Verify insertions
+			if (!Vertex->IsValidIndex(InsertionIdx))
 			{
-				MuscleGeometries.Add(GeometryIndex[OriginIdx]);
+				Context.Error(FString::Printf(
+					TEXT("OriginIdx %d is not a valid vertex index for vertex group size %d."),
+					InsertionIdx, Vertex->Num()),
+					this);
+				return;
+			}
+			if (GeometryIndex.IsValidIndex(InsertionIdx))
+			{
+				MuscleGeometries.Add(GeometryIndex[InsertionIdx]);
 			}
 		}
 		TArray<int32> MuscleElementIndices;

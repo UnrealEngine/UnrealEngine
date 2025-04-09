@@ -129,31 +129,37 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ButtonImage = "Icons.Refresh"))
 	FDataflowFunctionProperty ApplyGlobalParameters;
 
-	/* Muscles gain volume during contraction if > 1. Volume-preserving if 1. Default: 1*/
+	/** Muscles gain volume during contraction if > 1. Volume-preserving if 1. Default: 1 */
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", DisplayName = "Global Contraction Volume Scale", meta = (ClampMin = "0"))
 	float ContractionVolumeScale = 1.f;
 
-	/* How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction. Default: 0.5 */
+	/** How much muscle fibers shorten at max activation 1. A smaller value means more contraction in the fiber direction. Default: 0.5 */
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0", ClampMax = "1"))
 	float GlobalFiberLengthRatioAtMaxActivation = 0.5f;
 
-	/* Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1. Default: 0.75 */
+	/** Muscle length ratio (defined by origin-insertion distance) below this threshold is considered to reach max activation 1. Default: 0.75 */
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0", ClampMax = "1"))
 	float GlobalMuscleLengthRatioThresholdForMaxActivation = 0.75f;
 
-	/* Inflates muscle rest volume if > 1 and deflates muscle rest volume if < 1. Default: 1*/
+	/** Inflates muscle rest volume if > 1 and deflates muscle rest volume if < 1. Default: 1 */
 	UPROPERTY(EditAnywhere, Category = "Global Parameters", meta = (ClampMin = "0"))
 	float GlobalInflationVolumeScale = 1.f;
 	
-	/* Use minimum muscle lengths across this animation asset to infer MuscleLengthRatioThresholdForMaxActivation*/
+	/** Use minimum muscle lengths across this animation asset to infer MuscleLengthRatioThresholdForMaxActivation*/
 	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (DataflowInput))
 	TObjectPtr<UAnimSequence> AnimationAsset = nullptr;
 
-	/* Skeletal mesh used to linear blend skin kinematic origins and insertions. 
+	/** Skeletal mesh used to linear blend skin kinematic origins and insertions. 
 	* This must be the same as the one used to create TransformSource group. 
 	* Check geometry spreadsheet for more info.*/
 	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (DataflowInput))
 	TObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
+
+	/** This percentage (usually between 0 and 100%) globally scales minimum muscle lengths computed from the animation asset.
+	* For example, if minimum muscle length = 0.5 and ThresholdScalingPercent = 80%,
+	* the final MuscleLengthRatioThresholdForMaxActivation for this muscle is 1 - (1 - 0.5) * 80% = 0.6 */
+	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (ClampMin = "0.0", ClampMax = "200.0", UIMin = "0.0", UIMax = "200.0", Units = "Percent"))
+	float ThresholdScalingPercent = 100.f;
 
 	/** Click on this button to import the minimum muscle lengths across the animation asset as MuscleLengthRatioThresholdForMaxActivation*/
 	UPROPERTY(EditAnywhere, Category = "Animation Data", meta = (ButtonImage = "Icons.Import"))
