@@ -13321,7 +13321,7 @@ private:
     //-------------------------------------------------------------------------------------------------
     void RequireExpressionCanFail(const CExpressionBase& Expression, const char* Context)
     {
-        if (!Expression.CanFail()
+        if (!Expression.CanFail(_Context._Package)
             && !SemanticTypeUtils::IsUnknownType(Expression.GetResultType(*_Program)))
         {
             AppendGlitch(
@@ -15480,7 +15480,7 @@ private:
                         PairLiteralAst.SetRange(Move(NewValueAst.AsRef()));
                     }
 
-                    if (PairLiteralAst.Domain()->CanFail())
+                    if (PairLiteralAst.Domain()->CanFail(_Context._Package))
                     {
                         if (_Context._Package->_EffectiveVerseVersion < Verse::Version::MapLiteralKeysHandleIterationAndFailure)
                         {
@@ -17476,7 +17476,7 @@ private:
         ULANG_ASSERTF(Invocation.GetNodeType() == EAstNodeType::Invoke_Invocation, "Caller must ensure this!");
 
         // Disallow failure semantics
-        if (Invocation.CanFail())
+        if (Invocation.CanFail(_Context._Package))
         {
             AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_IncompatibleFailure, "`import` must be invoked with parentheses rather than square brackets.");
             return ReplaceMapping(DefinitionAst, TSRef<CExprError>::New());
@@ -17981,7 +17981,7 @@ private:
             }
 
             // If the RHS might fail, warn that the current behavior is deprecated and will eventually change.
-            if (Assignment.Rhs()->CanFail())
+            if (Assignment.Rhs()->CanFail(_Context._Package))
             {
                 if (ULANG_ENSURE(_Context._Package) && _Context._Package->_EffectiveVerseVersion < Verse::Version::SetMutatesFallibility)
                 {

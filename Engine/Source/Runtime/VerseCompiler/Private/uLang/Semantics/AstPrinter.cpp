@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Semantics/Definition.h"
 #include "uLang/Semantics/Expression.h"
+#include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Syntax/VstNode.h"
 
@@ -40,7 +41,7 @@ struct SPrintAstVisitor : public SAstVisitor
             const CTypeBase* ResultType = Expression->GetResultType(_Program);
             AppendNewline();
             _StringBuilder.AppendFormat("# CanFail()=%s DetermineInvokeTime()=%s GetResultType()=%s",
-                Expression->CanFail() ? "true" : "false",
+                Expression->CanFail(_Program._BuiltInPackage) ? "true" : "false",
                 InvokeTimeAsCString(Expression->DetermineInvokeTime(_Program)),
                 ResultType ? ResultType->AsCode().AsCString() : "<nullptr>");
         }

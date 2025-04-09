@@ -2115,6 +2115,9 @@ private:
         TGuardValue<CScope*> ScopeGuard(_Scope, AstNode._AssociatedScope.Get());
         ULANG_ASSERT(_Scope);
 
+        CAstPackage* ScopePackage = _Scope->GetPackage();
+        ULANG_ASSERT(ScopePackage);
+				
         TSRef<CExprCodeBlock> IrNode = NewIrNode<CExprCodeBlock>(2);
         TSRef<CExprCodeBlock> CurrentBlock = IrNode;
         bool bOutermost = true;
@@ -2132,7 +2135,7 @@ private:
                 For->_bGenerateResult = bGenerateResult;
                 if (bOutermost)
                 {
-                    For->_bCanFail = AstNode.CanFail();
+                  For->_bCanFail = AstNode.CanFail(ScopePackage);
                 }
                 bOutermost = false;
                 bGenerateResult = false;

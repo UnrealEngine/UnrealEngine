@@ -43,7 +43,7 @@ public:
     virtual EAstNodeType GetNodeType() const override    { return EAstNodeType::Error_; }
     virtual CUTF8String GetErrorDesc() const override    { return "error"; }
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return _bCanFail; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _bCanFail; }
 
     // We hold onto child expressions in service of semantic analysis -- we may want info
     // for nested expressions, which may be well-formed, even if this parent was not fully formed.

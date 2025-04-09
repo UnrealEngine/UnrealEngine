@@ -409,7 +409,7 @@ public:
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const  { return nullptr; }
 
     // Returns whether the expression may fail.
-    virtual bool CanFail() const { return false; }
+    virtual bool CanFail(const CAstPackage* Package) const { return false; }
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Type methods
@@ -507,7 +507,7 @@ public:
         _SubExprs.ReplaceAt(Move(SubExpr), Index);
     }
 
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override  { Visitor.VisitArray("SubExprs", _SubExprs); }
     virtual bool operator==(const CExpressionBase& Other) const override;
@@ -775,7 +775,7 @@ public:
     virtual bool MayHaveAttributes() const override { return true; }
 
     // CExpressionBase interface.
-    virtual bool CanFail() const override { return _Context.IsValid() && _Context->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Context.IsValid() && _Context->CanFail(Package); }
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override
     {
          const CExpressionBase* AsyncExpr = nullptr;
@@ -1259,7 +1259,7 @@ public:
 
     // CExpressionBase interface.
     virtual bool operator==(const CExpressionBase& Other) const override;
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
 
 protected:
@@ -1477,7 +1477,7 @@ public:
     /// Get the function that this invocation calls                     
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
 
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Invocation; }
     virtual CUTF8String GetErrorDesc() const override { return "invocation"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Callee", _Callee); Visitor.Visit("Argument", _Argument); }
@@ -1541,7 +1541,7 @@ public:
     CExprTupleElement(CExprInvocation& Invocation) : _TupleExpr(Invocation.TakeCallee()), _ElemIdx(-1) { Invocation.GetMappedVstNode()->AddMapping(this); }
     CExprTupleElement(TSPtr<CExpressionBase> TupleExpr, Integer ElemIdx, const Verse::Vst::Node* MappedVstNode) : _TupleExpr(TupleExpr), _ElemIdx(ElemIdx) { _MappedVstNode = MappedVstNode; }
 
-    virtual bool CanFail() const override { return _TupleExpr->CanFail() || (_ElemIdxExpr && _ElemIdxExpr->CanFail()); }
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override           { Visitor.Visit("TupleExpr", _TupleExpr); Visitor.Visit("ElemIdxExpr", _ElemIdxExpr); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override         { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("ElemIdx", _ElemIdx); }
     virtual EAstNodeType   GetNodeType() const override                       { return EAstNodeType::Invoke_TupleElement; }
@@ -1577,7 +1577,7 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Assignment; }
     virtual CUTF8String GetErrorDesc() const override { return "assignment"; }
     
-    virtual bool CanFail() const override { return _Lhs->CanFail() || _Rhs->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Lhs->CanFail(Package) || _Rhs->CanFail(Package); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Lhs", _Lhs); Visitor.Visit("Rhs", _Rhs); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("Op", Verse::Vst::AssignmentOpAsCString(_Op)); }
     virtual bool operator==(const CExpressionBase& Other) const override;
@@ -1647,7 +1647,7 @@ public:
 
 private:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_UnaryArithmetic; }
-    virtual bool CanFail() const override { return false; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return false; }
     virtual CUTF8String GetErrorDesc() const override { return "unary negation"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return CExprInvocation::operator==(Other); }
 
@@ -1717,7 +1717,7 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ShortCircuitAnd; }
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override { return Rhs()->GetResultType(Program); }
-    virtual bool CanFail() const override { return true; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return true; }
     virtual CUTF8String GetErrorDesc() const override    { return "logical '&&'"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 };
@@ -1740,7 +1740,7 @@ public:
     }
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ShortCircuitOr; }
-    virtual bool CanFail() const override { return Rhs()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Rhs()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override    { return "logical '||'"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 
@@ -1760,7 +1760,7 @@ public:
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_LogicalNot; }
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return true; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return true; }
     virtual CUTF8String GetErrorDesc() const override    { return "logical 'not'"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 };
@@ -1831,7 +1831,7 @@ public:
     }
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeOption; }
-    virtual bool CanFail() const override { return false; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return false; }
     virtual CUTF8String GetErrorDesc() const override { return "option value constructor"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 };
@@ -1874,7 +1874,7 @@ public:
     //~ Begin CExpressionBase interface
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeMap; }
     virtual CUTF8String GetErrorDesc() const override { return "map value"; }
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     //~ End CExpressionBase interface
 };
 
@@ -1917,7 +1917,7 @@ public:
 
     //~ Begin CExpressionBase interface
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_MakeRange; }
-    virtual bool CanFail() const override { return _Lhs->CanFail() || _Rhs->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Lhs->CanFail(Package) || _Rhs->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "range constructor"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
     //~ End CExpressionBase interface
@@ -1945,7 +1945,7 @@ public:
 
     //~ Begin CExpressionBase interface
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return _bIsFallible || _Argument->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _bIsFallible || _Argument->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Type; }
     virtual CUTF8String GetErrorDesc() const override { return "type invocation"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
@@ -1969,7 +1969,7 @@ public:
     CExprPointerToReference(TSRef<CExpressionBase>&& Variable) : CExprUnaryOp(Move(Variable)) {}
 
     //~ Begin CExpressionBase interface
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_PointerToReference; }
     virtual CUTF8String GetErrorDesc() const override { return "pointer to reference"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
@@ -1985,7 +1985,7 @@ class VERSECOMPILER_API CExprSet : public CExprUnaryOp
     using CExprUnaryOp::CExprUnaryOp;
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Set; }
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "set"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 };
@@ -2004,7 +2004,7 @@ public:
     {}
 
     //~ Begin CExpressionBase interface
-    virtual bool CanFail() const override { return _Value->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Value->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_NewPointer; }
     virtual CUTF8String GetErrorDesc() const override { return "pointer new"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
@@ -2021,7 +2021,7 @@ public:
     CExprReferenceToValue(TSPtr<CExpressionBase>&& Operand);
 
     //~ Begin CExpressionBase interface
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_ReferenceToValue; }
     virtual CUTF8String GetErrorDesc() const override { return "convert reference to value"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Invoke_ReferenceToValue && (*this) == static_cast<const CExprUnaryOp&>(Other); }
@@ -2076,7 +2076,7 @@ public:
     void SetFunction(const CFunction* Function) { _Function = Function; }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { return _Result.IsValid() ? _Result->FindFirstAsyncSubExpr(Program) : nullptr; }
-    virtual bool CanFail() const override { return _Result.IsValid() && _Result->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Result.IsValid() && _Result->CanFail(Package); }
     virtual EAstNodeType     GetNodeType() const override  { return EAstNodeType::Flow_Return; }
     virtual CUTF8String      GetErrorDesc() const override { return "return"; }
     virtual const CTypeBase* GetResultType(const CSemanticProgram& Program) const override;
@@ -2118,7 +2118,7 @@ public:
     void SetElseClause(TSPtr<CExpressionBase>&& ElseClause) { _ElseClause = Move(ElseClause); }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual EAstNodeType    GetNodeType() const override  { return EAstNodeType::Flow_If; }
     virtual CUTF8String     GetErrorDesc() const override { return "if"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Condition", _Condition); Visitor.Visit("ThenClause", _ThenClause); Visitor.Visit("ElseClause", _ElseClause); }
@@ -2148,7 +2148,7 @@ public:
     void AddFilter(TSRef<CExpressionBase>&& Filter) { _Filters.Add(Move(Filter)); }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return _Body->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Body->CanFail(Package); }
     virtual EAstNodeType   GetNodeType() const override  { return EAstNodeType::Flow_Iteration; }
     virtual CUTF8String    GetErrorDesc() const override { return "for"; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Filters", _Filters); Visitor.Visit("Body", _Body); }
@@ -2440,11 +2440,11 @@ public:
         return _Arguments.Add(Move(Argument));
     }
 
-    virtual bool CanFail() const override 
+    virtual bool CanFail(const CAstPackage* Package) const override 
     {
         for (const auto& Argument : _Arguments)
         {
-            if (Argument->CanFail())
+            if (Argument->CanFail(Package))
             {
                 return true;
             }
@@ -2606,8 +2606,8 @@ public:
     virtual EAstNodeType           GetNodeType() const override           { return EAstNodeType::Flow_Loop; }
     virtual CUTF8String            GetErrorDesc() const override          { return "loop"; }
 
-    virtual bool CanFail() const override {
-        return  _BlockExpr->CanFail();
+    virtual bool CanFail(const CAstPackage* Package) const override {
+        return  _BlockExpr->CanFail(Package);
     }
 };
 
@@ -2877,7 +2877,7 @@ public:
     virtual bool operator==(const CExpressionBase& Other) const override;
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override {return _Source->FindFirstAsyncSubExpr(Program); }
-    virtual bool CanFail() const override { return _Source->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Source->CanFail(Package); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Source", _Source); }
 
     TSRef<CExpressionBase> _Source;
@@ -2898,7 +2898,7 @@ public:
     virtual CUTF8String  GetErrorDesc() const override { return "map add"; }
     virtual bool operator==(const CExpressionBase&) const override;
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram&) const override;
-    virtual bool CanFail() const override;
+    virtual bool CanFail(const CAstPackage* Package) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override;
 
     TSRef<CExpressionBase> _Key;
@@ -2925,11 +2925,11 @@ public:
         return _Callee->FindFirstAsyncSubExpr(Program);
     }
 
-    virtual bool CanFail() const override
+    virtual bool CanFail(const CAstPackage* Package) const override
     {
         return
-            _Callee->CanFail() ||
-            _Argument->CanFail();
+            _Callee->CanFail(Package) ||
+            _Argument->CanFail(Package);
     }
 
     virtual void VisitChildren(SAstVisitor& Visitor) const override
@@ -2951,7 +2951,7 @@ public:
     CIrConvertToDynamic(const CTypeBase* ResultType, TSRef<CExpressionBase>&& Value);
 
     //~ Begin CExpressionBase interface
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ConvertToDynamic; }
     virtual CUTF8String GetErrorDesc() const override { return "convert value to dynamically typed value"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Ir_ConvertToDynamic && (*this) == static_cast<const CExprUnaryOp&>(Other); }
@@ -2967,7 +2967,7 @@ public:
     CIrConvertFromDynamic(const CTypeBase* ResultType, TSRef<CExpressionBase>&& Value);
 
     //~ Begin CExpressionBase interface
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ConvertFromDynamic; }
     virtual CUTF8String GetErrorDesc() const override { return "convert value from dynamically typed value"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return Other.GetNodeType() == EAstNodeType::Ir_ConvertFromDynamic && (*this) == static_cast<const CExprUnaryOp&>(Other); }
@@ -3004,7 +3004,7 @@ public:
     void SetBody(TSPtr<CExpressionBase>&& Body) { _Body = Move(Body); }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return _bCanFail; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _bCanFail; }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Definition", _Definition); Visitor.Visit("Body", _Body); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
@@ -3043,7 +3043,7 @@ public:
     void SetBody(TSPtr<CExpressionBase>&& Body) { _Body = Move(Body); }
 
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
-    virtual bool CanFail() const override { return _Body->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return _Body->CanFail(Package); }
     virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Body", _Body); }
     virtual void VisitImmediates(SAstVisitor& Visitor) const override {}
 
@@ -3231,7 +3231,7 @@ class VERSECOMPILER_API CExprVar : public CExprUnaryOp
     using CExprUnaryOp::CExprUnaryOp;
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Var; }
-    virtual bool CanFail() const override { return Operand()->CanFail(); }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual CUTF8String GetErrorDesc() const override { return "var"; }
     virtual bool operator==(const CExpressionBase& Other) const override;
 };
@@ -3288,9 +3288,9 @@ public:
         return _Value? _Value->FindFirstAsyncSubExpr(Program) : nullptr;
     }
 
-    virtual bool CanFail() const override
+    virtual bool CanFail(const CAstPackage* Package) const override
     {
-        return _Value? _Value->CanFail() : false;
+        return _Value? _Value->CanFail(Package) : false;
     }
 
 private:
