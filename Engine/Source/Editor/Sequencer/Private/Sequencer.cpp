@@ -2954,6 +2954,8 @@ void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewMod
 
 	TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
 
+	TSet<UMovieSceneSection*> SectionsWithKeys;
+
 	if (bSelectKeys)
 	{
 		TArray<FKeyHandle> HandlesScratch;
@@ -2967,6 +2969,11 @@ void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewMod
 			{
 				HandlesScratch.Reset();
 				KeyArea->GetKeyHandles(HandlesScratch, SelectionRange);
+
+				if (HandlesScratch.Num() > 0)
+				{
+					SectionsWithKeys.Add(Section);
+				}
 
 				for (int32 Index = 0; Index < HandlesScratch.Num(); ++Index)
 				{
@@ -2983,7 +2990,11 @@ void FSequencer::SelectInSelectionRange(const TSharedPtr<UE::Sequencer::FViewMod
 			TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
 			if (SectionRange.Overlaps(SelectionRange) && SectionRange.GetLowerBound().IsClosed() && SectionRange.GetUpperBound().IsClosed())
 			{
-				Selection->TrackArea.Select(SectionModel);
+				UMovieSceneSection* Section = SectionModel->GetSection();
+				if (!SectionsWithKeys.Contains(Section))
+				{
+					Selection->TrackArea.Select(SectionModel);
+				}
 			}
 		}
 	}
