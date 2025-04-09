@@ -2,15 +2,12 @@
 
 #include "SMetaHumanCharacterEditorParametricView.h"
 
-#include "Algo/Transform.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Modules/ModuleManager.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
-#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/NumericTypeInterface.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -44,9 +41,9 @@ struct TParametricTypeInterface : TDefaultNumericTypeInterface<NumericType>
 		return Result;
 	}
 
-	float SliderDistance = 100.f;
 	NumericType MinValue;
 	NumericType MaxValue;
+	float SliderDistance = 100.f;
 };
 
 template<typename NumericType>
