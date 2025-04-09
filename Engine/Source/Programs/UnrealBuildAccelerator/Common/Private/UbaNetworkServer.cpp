@@ -1236,7 +1236,7 @@ namespace uba
 					return true;
 				u32 toAdd = connectionCount - currentCount;
 				c.queuedConnectionCount += toAdd;
-				m_logger.Info(TC("Client requested %u connections. Has %u, queue %u"), connectionCount, c.connectionCount.load(), c.queuedConnectionCount);
+				m_logger.Detail(TC("Client %u requested %u connections. Has %u, queue %u"), c.id, connectionCount, c.connectionCount.load(), c.queuedConnectionCount);
 				lock.Leave();
 
 				SCOPED_FUTEX(m_addConnectionsLock, lock2);

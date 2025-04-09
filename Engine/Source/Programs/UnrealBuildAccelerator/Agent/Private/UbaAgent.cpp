@@ -1341,6 +1341,7 @@ namespace uba
 				{
 					if (connectionCount != targetConnectionCount)
 					{
+						logger.Info(TC("Updating desired connection count to %u"), connectionCount);
 						client->SetConnectionCount(targetConnectionCount);
 						connectionCount = targetConnectionCount;
 					}
