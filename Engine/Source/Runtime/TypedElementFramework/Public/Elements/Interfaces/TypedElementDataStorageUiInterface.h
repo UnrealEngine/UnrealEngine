@@ -3,10 +3,12 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Containers/StringFwd.h"
 #include "Elements/Common/TypedElementQueryConditions.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementSorter.h"
 #include "Features/IModularFeature.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Templates/SharedPointer.h"
@@ -92,6 +94,16 @@ public:
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments);
 	
+	/**
+	 * Constructs a list of classes that are used to sort the rows with the column(s) associated with this widget constructor. 
+	 * If this widget constructor is used to create multiple widgets, for instance when used in a column of a grid view, these sorters can
+	 * be used to order the rows in a logical order described by the sorter. A widget constructor can provide multiple constructors which will
+	 * allow the same list of rows to be sorted in different orders.
+	 */
+	TYPEDELEMENTFRAMEWORK_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments);
+
 	/** Initializes a new constructor based on the provided arguments.. */
 	UE_DEPRECATED(5.6, "Use Initialize that takes in the factory row handle instead")
 	TYPEDELEMENTFRAMEWORK_API virtual bool Initialize(const UE::Editor::DataStorage::FMetaDataView& InArguments,
@@ -279,7 +291,7 @@ namespace UE::Editor::DataStorage
 			SingleMatch
 		};
 
-		using FPurposeID = UE::Editor::DataStorage::FMapKey;
+		using FPurposeID = FMapKey;
 
 		/*
 		 * Struct describing the default init params for a widget purpose. These can also be added to the purpose row post init using the columns
@@ -330,7 +342,7 @@ namespace UE::Editor::DataStorage
 		 *
 		 * @param InPurposeInfo Struct with init params for the purpose
 		 */
-		virtual UE::Editor::DataStorage::RowHandle RegisterWidgetPurpose(const FPurposeInfo& InPurposeInfo) = 0;
+		virtual RowHandle RegisterWidgetPurpose(const FPurposeInfo& InPurposeInfo) = 0;
 	
 		/**
 		 * Overload for RegisterWidgetPurpose that allows you to use a custom ID to map to the TEDS Mapping table for lookup
@@ -338,7 +350,7 @@ namespace UE::Editor::DataStorage
 		 * @param PurposeID A unique ID for the purpose that can be used to look up the row handle later
 		 * @param InPurposeInfo Struct with init params for the purpose
 		 */
-		virtual UE::Editor::DataStorage::RowHandle RegisterWidgetPurpose(const FPurposeID& PurposeID, const FPurposeInfo& InPurposeInfo) = 0;
+		virtual RowHandle RegisterWidgetPurpose(const FPurposeID& PurposeID, const FPurposeInfo& InPurposeInfo) = 0;
 	
 	
 		/** 
@@ -348,7 +360,7 @@ namespace UE::Editor::DataStorage
 		 * options. If the purpose has not been registered the factory will not be recorded and a warning will be printed.
 		 * If registration is successful true will be returned otherwise false.
 		 */
-		virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, const UScriptStruct* Constructor) = 0;
+		virtual bool RegisterWidgetFactory(RowHandle PurposeRow, const UScriptStruct* Constructor) = 0;
 
 		/**
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -358,7 +370,7 @@ namespace UE::Editor::DataStorage
 		 * If registration is successful true will be returned otherwise false.
 		 */
 		template<typename ConstructorType>
-		bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow);
+		bool RegisterWidgetFactory(RowHandle PurposeRow);
 
 		/**
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -368,8 +380,8 @@ namespace UE::Editor::DataStorage
 		 * The provided columns will be used when matching the factory during widget construction.
 		 * If registration is successful true will be returned otherwise false.
 		 */
-		virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, const UScriptStruct* Constructor,
-			UE::Editor::DataStorage::Queries::FConditions Columns) = 0;
+		virtual bool RegisterWidgetFactory(RowHandle PurposeRow, const UScriptStruct* Constructor,
+			Queries::FConditions Columns) = 0;
 	
 		/**
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -380,7 +392,7 @@ namespace UE::Editor::DataStorage
 		 * If registration is successful true will be returned otherwise false.
 		 */
 		template<typename ConstructorType>
-		bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, UE::Editor::DataStorage::Queries::FConditions Columns);
+		bool RegisterWidgetFactory(RowHandle PurposeRow, Queries::FConditions Columns);
 
 		/**
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -389,7 +401,7 @@ namespace UE::Editor::DataStorage
 		 * used. If the purpose has not been registered the factory will not be recorded and a warning will be printed.
 		 * If registration is successful true will be returned otherwise false.
 		 */
-		virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) = 0;
+		virtual bool RegisterWidgetFactory(RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) = 0;
 	
 		/**
 		 * Registers a widget factory that will be called when the purpose it's registered under is requested.
@@ -399,8 +411,8 @@ namespace UE::Editor::DataStorage
 		 * The provided columns will be used when matching the factory during widget construction.
 		 * If registration is successful true will be returned otherwise false.
 		 */
-		virtual bool RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
-			UE::Editor::DataStorage::Queries::FConditions Columns) = 0;
+		virtual bool RegisterWidgetFactory(RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
+			Queries::FConditions Columns) = 0;
 	
 		/** 
 		 * Creates widget constructors for the requested purpose.
@@ -409,8 +421,8 @@ namespace UE::Editor::DataStorage
 		 * 
 		 * If no factories were found for the requested purpose, the purpose's parent chain will be traversed to try and find an ancestor purpose with factories
 		 */
-		virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, 
-			const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+		virtual void CreateWidgetConstructors(RowHandle PurposeRow, 
+			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
 	
 		/** 
 		 * Finds matching widget constructors for provided columns, preferring longer matches over shorter matches.
@@ -421,8 +433,8 @@ namespace UE::Editor::DataStorage
 		 * If there are still columns remaining after matching against the requested purpose, the purpose's parent chain will be traversed to try and match
 		 * the remaining columns
 		 */
-		virtual void CreateWidgetConstructors(UE::Editor::DataStorage::RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
-			const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+		virtual void CreateWidgetConstructors(RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
+			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
 	
 		/**
 		 * Creates all the widgets registered under the provided purpose. This may be a large number of widgets for a wide name
@@ -431,7 +443,7 @@ namespace UE::Editor::DataStorage
 		 * 
 		 * If no factories were found for the requested purpose, the purpose's parent chain will be traversed to try and find an ancestor purpose with factories
 		 */
-		virtual void ConstructWidgets(UE::Editor::DataStorage::RowHandle PurposeRow, const UE::Editor::DataStorage::FMetaDataView& Arguments,
+		virtual void ConstructWidgets(RowHandle PurposeRow, const FMetaDataView& Arguments,
 			const WidgetCreatedCallback& ConstructionCallback) = 0;
 	
 		/** 
@@ -439,8 +451,8 @@ namespace UE::Editor::DataStorage
 		 * The provided row will be used to store the widget information on. If columns have already been added to the row, the 
 		 * constructor is free to use that to configure the widget. Arguments are used by the constructor to configure the widget.
 		 */
-		virtual TSharedPtr<SWidget> ConstructWidget(UE::Editor::DataStorage::RowHandle Row, FTypedElementWidgetConstructor& Constructor,
-			const UE::Editor::DataStorage::FMetaDataView& Arguments) = 0;
+		virtual TSharedPtr<SWidget> ConstructWidget(RowHandle Row, FTypedElementWidgetConstructor& Constructor,
+			const FMetaDataView& Arguments) = 0;
 
 		/** Calls the provided callback for all known registered widget purposes. */
 		virtual void ListWidgetPurposes(const WidgetPurposeCallback& Callback) const = 0;
@@ -451,13 +463,13 @@ namespace UE::Editor::DataStorage
 		virtual void ListExtensions(TFunctionRef<void(FName)> Callback) const = 0;
 
 		/** Create the container widget that every TEDS UI widget is stored in */
-		virtual TSharedPtr<UE::Editor::DataStorage::ITedsWidget> CreateContainerTedsWidget(UE::Editor::DataStorage::RowHandle UiRowHandle) const = 0;
+		virtual TSharedPtr<ITedsWidget> CreateContainerTedsWidget(RowHandle UiRowHandle) const = 0;
 
 		/** Get the table where TEDS UI widgets are stored */
-		virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const = 0;
+		virtual TableHandle GetWidgetTable() const = 0;
 
 		/** Find the row handle for a purpose by looking it up using the purpose ID */
-		virtual UE::Editor::DataStorage::RowHandle FindPurpose(const FPurposeID& PurposeID) const = 0;
+		virtual RowHandle FindPurpose(const FPurposeID& PurposeID) const = 0;
 	
 		/** Get the name of the default TEDS UI widget purpose used to register default widgets for different types of data (e.g FText -> STextBlock) */
 		virtual FPurposeID GetDefaultWidgetPurposeID() const = 0;
@@ -476,34 +488,33 @@ namespace UE::Editor::DataStorage
 		bool RegisterWidgetFactory(FName Purpose);
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
-		virtual bool RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor,
-			UE::Editor::DataStorage::Queries::FConditions Columns) = 0;
+		virtual bool RegisterWidgetFactory(FName Purpose, const UScriptStruct* Constructor, Queries::FConditions Columns) = 0;
 
 		template<typename ConstructorType>
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
-		bool RegisterWidgetFactory(FName Purpose, UE::Editor::DataStorage::Queries::FConditions Columns);
+		bool RegisterWidgetFactory(FName Purpose, Queries::FConditions Columns);
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
 		virtual bool RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) = 0;
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
 		virtual bool RegisterWidgetFactory(FName Purpose, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor, 
-			UE::Editor::DataStorage::Queries::FConditions Columns) = 0;
+			Queries::FConditions Columns) = 0;
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
-		virtual void CreateWidgetConstructors(FName Purpose, 
-			const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+		virtual void CreateWidgetConstructors(FName Purpose, const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
 		virtual void CreateWidgetConstructors(FName Purpose, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
-			const UE::Editor::DataStorage::FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
-		virtual void ConstructWidgets(FName Purpose, const UE::Editor::DataStorage::FMetaDataView& Arguments,
-			const WidgetCreatedCallback& ConstructionCallback) = 0;
+		virtual void ConstructWidgets(FName Purpose, const FMetaDataView& Arguments, const WidgetCreatedCallback& ConstructionCallback) = 0;
 
 	};
 
+	using FWidgetConstructor = FTypedElementWidgetConstructor;
+	using FSimpleWidgetConstructor = FSimpleWidgetConstructor;
 
 	//
 	// Implementations
@@ -518,13 +529,13 @@ namespace UE::Editor::DataStorage
 	}
 
 	template<typename ConstructorType>
-	bool IUiProvider::RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow)
+	bool IUiProvider::RegisterWidgetFactory(RowHandle PurposeRow)
 	{
 		return this->RegisterWidgetFactory(PurposeRow, ConstructorType::StaticStruct());
 	}
 
 	template<typename ConstructorType>
-	bool IUiProvider::RegisterWidgetFactory(FName Purpose, UE::Editor::DataStorage::Queries::FConditions Columns)
+	bool IUiProvider::RegisterWidgetFactory(FName Purpose, Queries::FConditions Columns)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return this->RegisterWidgetFactory(Purpose, ConstructorType::StaticStruct(), Columns);
@@ -532,7 +543,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	template<typename ConstructorType>
-	bool IUiProvider::RegisterWidgetFactory(UE::Editor::DataStorage::RowHandle PurposeRow, UE::Editor::DataStorage::Queries::FConditions Columns)
+	bool IUiProvider::RegisterWidgetFactory(RowHandle PurposeRow, Queries::FConditions Columns)
 	{
 		return this->RegisterWidgetFactory(PurposeRow, ConstructorType::StaticStruct(), Columns);
 	}

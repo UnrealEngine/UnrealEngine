@@ -6,12 +6,17 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
-#include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Elements/Columns/WidgetPurposeColumns.h"
+#include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "Math/NumericLimits.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Widgets/SNullWidget.h"
 
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor"
+
+//
+// FTypedElementWidgetConstructor
+//
 
 FTypedElementWidgetConstructor::FTypedElementWidgetConstructor(const UScriptStruct* InTypeInfo)
 	: TypeInfo(InTypeInfo)
@@ -212,6 +217,13 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::Construct(
 	return nullptr;
 }
 
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypedElementWidgetConstructor::ConstructColumnSorters(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	return TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>();
+}
+
 TSharedPtr<SWidget> FTypedElementWidgetConstructor::CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	return nullptr;
@@ -287,6 +299,7 @@ UE::Editor::DataStorage::RowHandle FTypedElementWidgetConstructor::GetTargetRow(
 
 	return TargetRow;
 }
+
 
 
 // FSimpleWidgetConstructor
