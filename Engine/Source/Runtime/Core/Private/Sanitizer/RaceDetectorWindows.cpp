@@ -117,7 +117,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 	START_WINAPI_INSTRUMENTATION(ReleaseCurrentContext(); return);
 	if (Handle)
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(Handle);
+		FSyncObjectRef Sync = GetSyncObject(Handle);
 		Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), Handle, TEXT("InstrumentEndThread"));
 		Context.IncrementClock();
 	}
@@ -259,7 +259,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void AcquireWaitHandle(HANDLE Handle, void* 
 {
 	FContext& Context = EnsureCurrentContext();
 
-	TRefCountPtr<FSyncObject> Sync = GetSyncObject(Handle);
+	FSyncObjectRef Sync = GetSyncObject(Handle);
 	Sync->SyncAcquire(Context, []() {}, ReturnAddress, Handle, OpName);
 	Context.IncrementClock();
 }
@@ -306,7 +306,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredSetEvent(HANDLE hHandle)
 
 	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(hHandle);
+		FSyncObjectRef Sync = GetSyncObject(hHandle);
 		Sync->SyncRelease(Context, []() {}, _ReturnAddress(), hHandle, TEXT("SetEvent"));
 		Context.IncrementClock();
 	}
@@ -342,7 +342,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredWaitOnAddress(volatile V
 
 		if (bIsValueChanged)
 		{
-			TRefCountPtr<FSyncObject> Sync = GetSyncObject((void*)Address);
+			FSyncObjectRef Sync = GetSyncObject((void*)Address);
 			Sync->SyncAcquire(Context, []() {}, _ReturnAddress(), (void*)Address, TEXT("WaitOnAddress"));
 			Context.IncrementClock();
 		}
@@ -359,7 +359,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredWakeByAddressSingle(PVOI
 
 	{
 		FLastErrorPreservationScope LastErrorScope;
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(Address);
+		FSyncObjectRef Sync = GetSyncObject(Address);
 		Sync->SyncRelease(Context, []() {}, _ReturnAddress(), Address, TEXT("WakeByAddressSingle"));
 		Context.IncrementClock();
 	}
@@ -381,7 +381,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOL WINAPI DetouredTryEnterCriticalSection(
 	// If we entered the critical section, we are now the sole owner.
 	if (Result)
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(lpCriticalSection);
+		FSyncObjectRef Sync = GetSyncObject(lpCriticalSection);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), lpCriticalSection, TEXT("TryEnterCriticalSection"));
 		Context.IncrementClock();
 	}
@@ -401,7 +401,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredEnterCriticalSection(CRI
 	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
 	{
 		// We are now the sole owner.
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(lpCriticalSection);
+		FSyncObjectRef Sync = GetSyncObject(lpCriticalSection);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), lpCriticalSection, TEXT("EnterCriticalSection"));
 		Context.IncrementClock();
 	}
@@ -418,7 +418,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredLeaveCriticalSection(CRI
 		FLastErrorPreservationScope LastErrorScope;
 		// Assume this is called with the right semantics, i.e. that we are actual
 		// owners of the critical section.
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(lpCriticalSection);
+		FSyncObjectRef Sync = GetSyncObject(lpCriticalSection);
 		Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), lpCriticalSection, TEXT("LeaveCriticalSection"));
 		Context.IncrementClock();
 	}
@@ -438,7 +438,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredAcquireSRWLockShared(PSR
 
 	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), SRWLock, TEXT("AcquireSRWLockShared"));
 		Context.IncrementClock();
 	}
@@ -456,7 +456,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOLEAN WINAPI DetouredTryAcquireSRWLockShar
 	FLastErrorPreservationScope LastErrorScope;
 	if (Result)
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), SRWLock, TEXT("TryAcquireSRWLockShared"));
 		Context.IncrementClock();
 	}
@@ -472,7 +472,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredReleaseSRWLockShared(PSR
 
 	{
 		FLastErrorPreservationScope LastErrorScope;
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncRelease(Context, []() {}, _ReturnAddress(), SRWLock, TEXT("ReleaseSRWLockShared"));
 		Context.IncrementClock();
 	}
@@ -492,7 +492,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredAcquireSRWLockExclusive(
 
 	// The scope is important to make sure the TRefCountPtr is destroyed before we FINISH_WINAPI_INSTRUMENTATION.
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), SRWLock, TEXT("AcquireSRWLockExclusive"));
 		Context.IncrementClock();
 	}
@@ -510,7 +510,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES BOOLEAN WINAPI DetouredTryAcquireSRWLockExcl
 
 	if (Result)
 	{
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncAcquireAsSoleOwnerOrReadOwner(Context, _ReturnAddress(), SRWLock, TEXT("TryAcquireSRWLockExclusive"));
 		Context.IncrementClock();
 	}
@@ -526,7 +526,7 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void WINAPI DetouredReleaseSRWLockExclusive(
 
 	{
 		FLastErrorPreservationScope LastErrorScope;
-		TRefCountPtr<FSyncObject> Sync = GetSyncObject(SRWLock);
+		FSyncObjectRef Sync = GetSyncObject(SRWLock);
 		Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), SRWLock, TEXT("ReleaseSRWLockExclusive"));
 		Context.IncrementClock();
 	}
@@ -672,6 +672,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 
 	UPTRINT ShadowBase = 0;
 	UPTRINT ShadowSize = 0;
+	UPTRINT ShadowClockBase = 0;
 	UPTRINT ShadowEnd = 0;
 	UPTRINT ShadowBitmapBase = 0;
 	UPTRINT ShadowBitmapSize = 0;
@@ -907,24 +908,27 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// -----------
 		// High Application Address Space
 		// -----------
-		// We need to split the total address space in a way that we always have
-		// 4 times the shadow address space as the total address space usable by the application.
 		UPTRINT TotalAddressSpace = (UPTRINT)si.lpMaximumApplicationAddress - (UPTRINT)si.lpMinimumApplicationAddress;
 
-		// Reserve 7/8 of the space for the shadow so that we leave the application with 1/8 of the total address space
-		ShadowSize = Align(7 * (TotalAddressSpace >> 3), PageSize);
+		// We need 64 bytes of shadow for each 8 bytes of real application data. 8:1
+		// We need a pointer to a clock bank (8 bytes) for each 8 bytes of application data 1:1
+		// Reserve 9/10 of the space for the shadow so that we leave the application with 1/10 of the total address space
+		ShadowSize = Align(9 * (TotalAddressSpace / 10), PageSize);
+
+		// The 8:1 space so that we can compute the clock bank base address
+		UPTRINT ShadowAccessSize = Align(8 * (TotalAddressSpace / 10), PageSize);
 
 		// Because page faults are super slow when attached with a debugger
 		// we're going to use a bitmap view where each 4KB page of the shadow bitmap
 		// is a bit. When that bit is 1, the page has already been committed so we
 		// don't need to call VirtualAlloc for that page.
-		// The required memory for this scheme is a maximum of 4GB support 128TB of address space.
+		// The required memory for this scheme is a maximum of 4GB to support 128TB of address space.
 		ShadowBitmapSize = Align((ShadowSize / PageSize) >> 3, PageSize);
 
 		// Because zeroing 4GB is very slow when unmapping shadow.
 		// We keep another 128KB of bits to know which page in the ShadowBitmap have been committed
 		// so we just have to zero those page instead of uncommitting the whole 4GB and recommitting it.
-		DirtyShadowBitmapSize = (ShadowBitmapSize / PageSize) >> 3;
+		DirtyShadowBitmapSize = Align((ShadowBitmapSize / PageSize) >> 3, PageSize);
 
 		// Let VirtualAlloc decide the best region to reserve. This works around a Windows 10 bug where specifying 
 		// a base address when reserving large regions can cause extreme system-wide performance degradation.
@@ -946,6 +950,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		// Put the real shadow memory after the bitmaps.
 		ShadowBase = DirtyShadowBitmapEnd;
 		ShadowEnd = ShadowBase + ShadowSize;
+		ShadowClockBase = ShadowBase + ShadowAccessSize;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void DirtyShadowBitmapPage(UPTRINT ShadowBitmapAddress)
@@ -1142,6 +1147,11 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetShadowMemorySize()
 	{
 		return ShadowSize;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetShadowClockBase()
+	{
+		return ShadowClockBase;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetShadowMemoryUsage()

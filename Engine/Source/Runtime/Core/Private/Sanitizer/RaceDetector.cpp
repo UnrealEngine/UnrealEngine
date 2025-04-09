@@ -13,16 +13,13 @@
 
 #include "CoreTypes.h"
 #include "Trace/Trace.h"
-#include "Misc/SpinLock.h"
 #include "Misc/CString.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
 #include "Async/Mutex.h"
 #include "Misc/Parse.h"
 #include "Math/NumericLimits.h"
-#include "Algo/Reverse.h"
 #include "Misc/CommandLine.h"
-#include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
 #include "HAL/ThreadManager.h"
 #include "Tasks/Task.h"
@@ -122,24 +119,30 @@ namespace UE::Sanitizer::RaceDetector {
 
 	UPTRINT ShadowMemoryBase = 0;
 	UPTRINT ShadowMemorySize = 0;
+	UPTRINT ShadowClockBase = 0;
 	UPTRINT ShadowMemoryEnd = 0;
 	uint32  ContextTLSIndex  = UINT32_MAX;
 	volatile uint32 GlobalEpoch = 0;
-	volatile int64 FSyncObject::SyncObjectCount = 0;
+	volatile int64 FSyncObject::ObjectCount = 0;
+	volatile int64 FSyncObjectBank::ObjectCount = 0;
 	volatile FContextId CurrentContextId = 1;
 	volatile int64 HistoryChunkCount = 0;
 
-	UE::FSpinLock RaceReportsLock;
+	// Since the shadow space can be unmapped in a single shot loosing all our pointers,
+	// we need to keep a list of all the banks we've allocated so we can free them.
+	volatile FSyncObjectBank* SyncObjectBankHead = nullptr;
+
+	FRWSpinLock RaceReportsLock;
 	TArray<FString> RaceReports;
 
 	// Lock for both ContextMapping and FreeContexts
-	UE::FSpinLock ContextMappingLock; 
+	FRWSpinLock ContextMappingLock; 
 	TSafeMap<FContextId, TRefCountPtr<FContext>> ContextMapping;
 	TSafeArray<FContextId> FreeContexts;
 
 	// Used for filtering duplicates
 	TSafeSet<uint64> RaceHashes;
-	UE::FSpinLock RaceHashesLock;
+	FRWSpinLock RaceHashesLock;
 	UE::FTimeout RaceDetectorTimeout = UE::FTimeout::Never();
 	
 	volatile bool bIsResettingShadow = false;
@@ -150,7 +153,7 @@ namespace UE::Sanitizer::RaceDetector {
 	// Can't be an atomic as it might cause infinite recursion in debug when atomics
 	// are unoptimized and we end up with a function call to an instrumented function
 	// going directly back to the ShouldInstrument call. std::atomics that are tested
-	// after InstrumentationDepth should be OK.
+	// after InstrumentationDepth should work but are not optimal.
 	volatile bool bRaceDetectorActive = false;
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ShouldInstrument(FContext& Context)
 	{
@@ -169,7 +172,8 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetSyncObjectMemoryUsage()
 	{
-		return FSyncObject::GetSyncObjectCount() * Align(sizeof(FSyncObject), Platform::GetPageSize());
+		return FSyncObject::GetObjectCount() * Align(sizeof(FSyncObject), Platform::GetPageSize()) +
+			FSyncObjectBank::GetObjectCount() * Align(sizeof(FSyncObjectBank), Platform::GetPageSize());
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetHistoryChunkMemoryUsage()
@@ -223,7 +227,7 @@ namespace UE::Sanitizer::RaceDetector {
 		check(Context.AccessHistory == nullptr);
 		Context.AccessHistory = new FAccessHistory();
 
-		UE::TScopeLock Scope(ContextMappingLock);
+		TWriteScopeLock Scope(ContextMappingLock);
 		Context.GlobalEpoch = GlobalEpoch;
 		if (CurrentContextId < TNumericLimits<FContextId>::Max())
 		{
@@ -287,7 +291,7 @@ namespace UE::Sanitizer::RaceDetector {
 				// We don't destroy the context here as we want to leave a chance
 				// to find race in short lived threads or threads that race just
 				// before exiting. We'll recycle it when its ContextId gets reused.
-				UE::TScopeLock Scope(ContextMappingLock);
+				TWriteScopeLock Scope(ContextMappingLock);
 				FreeContexts.Push(Context->ContextId);
 				Context->ContextId = 0;
 			}
@@ -296,7 +300,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES TRefCountPtr<FContext> GetContextById(FContextId ContextId)
 	{
-		UE::TScopeLock Scope(ContextMappingLock);
+		TWriteScopeLock Scope(ContextMappingLock);
 		return ContextMapping.FindRef(ContextId);
 	}
 
@@ -335,76 +339,85 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 		return (FShadowMemory*)ShadowMemoryAddress;
 	}
-
-	// Reduce lock contention by striping the addresses into buckets.
-	constexpr uint32 STRIPING_BITS = 8;
-	constexpr uint32 STRIPING_SIZE = 1 << STRIPING_BITS;
-	constexpr uint32 STRIPING_MASK = STRIPING_SIZE - 1;
-
-	struct FSyncBanks
-	{
-		TSafeMap<UPTRINT, FSyncObjectBank> Map;
-		UE::FSpinLock Lock;
-	};
-	FSyncBanks StripedSyncBanks[STRIPING_SIZE];
 	
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES TRefCountPtr<FSyncObject> GetSyncObject(void* SyncAddr)
+	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetShadowClockBankMemoryAddress(UPTRINT Ptr)
 	{
-		UPTRINT Index    = UPTRINT(SyncAddr) & 7;
-		UPTRINT BankAddr = UPTRINT(SyncAddr) >> 3;
+		static_assert(sizeof(FShadowClockBankSlot) <= sizeof(UPTRINT));
 
-		FSyncBanks& SyncBanks = StripedSyncBanks[BankAddr & STRIPING_MASK];
+		// Map the higher address space as a continuation of the lower one by just removing the shadow size from it.
+		if (Ptr >= ShadowMemoryEnd)
+		{
+			Ptr -= ShadowMemorySize;
+		}
+
+		return ShadowClockBase + (Ptr >> 3) * sizeof(FShadowClockBankSlot);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FShadowClockBankSlot* GetShadowClockBank(UPTRINT Ptr)
+	{
+		UPTRINT ShadowMemoryAddress = GetShadowClockBankMemoryAddress(Ptr);
 		
-		UE::TScopeLock Scope(SyncBanks.Lock);
-		FSyncObjectBank* Bank = SyncBanks.Map.Find(BankAddr);
-		if (!Bank)
+		// Always do mapping to avoid reentrancy in the vectored exception handler that
+		// uses SRW lock and end up calling back into this function for another sync object.
+		Platform::MapShadowMemory(ShadowMemoryAddress, sizeof(FShadowClockBankSlot));
+
+		return (FShadowClockBankSlot*)ShadowMemoryAddress;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(void* SyncAddr)
+	{
+		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
+
+		if (ClockBankSlot->SyncObjectBank == nullptr)
 		{
-			Bank = &SyncBanks.Map.Emplace(BankAddr, FSyncObjectBank());
-		}
-		TRefCountPtr<FSyncObject>& SyncObject = Bank->SyncObjects[Index];
-		if (SyncObject == nullptr)
-		{
-			SyncObject = new FSyncObject();
+			FSyncObjectBank* SyncObjectBank = new FSyncObjectBank();
+			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, SyncObjectBank, nullptr) != nullptr)
+			{
+				// Should not happen very often, and at most once per thread taking part of the race
+				delete SyncObjectBank;
+			}
+			else
+			{
+				SyncObjectBank->AddRef();
+
+				// Publish the object in the linked-list
+				while (true)
+				{
+					FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)SyncObjectBankHead;
+					SyncObjectBank->Next = LocalSyncBankHead;
+
+					if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&SyncObjectBankHead, SyncObjectBank, LocalSyncBankHead) == LocalSyncBankHead)
+					{
+						break;
+					}
+				}
+			}
 		}
 
-		return SyncObject;
+		UPTRINT Index = UPTRINT(SyncAddr) & 7;
+		return FSyncObjectRef(ClockBankSlot->SyncObjectBank, ClockBankSlot->SyncObjectBank->GetSyncObject(Index));
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool HasInstrumentedAtomics()
 	{
 		FInstrumentationScope InstrumentationScope;
-		for (uint32 Index = 0; Index < STRIPING_SIZE; ++Index)
-		{
-			FSyncBanks& SyncBanks = StripedSyncBanks[Index];
-
-			TSafeMap<UPTRINT, FSyncObjectBank> OldMap;
-			{
-				UE::TScopeLock Scope(SyncBanks.Lock);
-				if (SyncBanks.Map.Num())
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
+		// Very handy way of knowing if we still have any clock banks left.
+		// This will make sure all the refcounting works and that we can free everything properly.
+		return GetSyncObjectMemoryUsage() != 0;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetInstrumentedAtomics()
 	{
 		FInstrumentationScope InstrumentationScope;
-		for (uint32 Index = 0; Index < STRIPING_SIZE; ++Index)
+		FSyncObjectBank* ClockBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedExchangePtr((void**)&SyncObjectBankHead, nullptr);
+		while (ClockBank)
 		{
-			FSyncBanks& SyncBanks = StripedSyncBanks[Index];
-
-			TSafeMap<UPTRINT, FSyncObjectBank> OldMap;
-			{
-				UE::TScopeLock Scope(SyncBanks.Lock);
-				OldMap = MoveTemp(SyncBanks.Map);
-			}
+			FSyncObjectBank* ToDelete = ClockBank;
+			ClockBank = ClockBank->Next;
+			ToDelete->Release();
 		}
 	}
-	
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void FreeMemoryRange(void* Ptr, uint64 Size)
 	{
 		if (!bRaceDetectorActive || bIsResettingShadow)
@@ -420,23 +433,6 @@ namespace UE::Sanitizer::RaceDetector {
 			if (Platform::IsShadowMemoryMapped(ShadowAddr, sizeof(FShadowMemory)))
 			{
 				FShadowMemory* Shadow = (FShadowMemory*)ShadowAddr;
-
-				// Best effort to clear sync objects if we know some were attached.
-				// If we miss any, they'll be cleaned up on the next shadow reset anyway.
-				const bool bHasSyncObject =
-					Shadow->Accesses[0].bHasSyncObjectAttached ||
-					Shadow->Accesses[1].bHasSyncObjectAttached ||
-					Shadow->Accesses[2].bHasSyncObjectAttached ||
-					Shadow->Accesses[3].bHasSyncObjectAttached;
-
-				if (bHasSyncObject)
-				{
-					FSyncBanks& SyncBanks = StripedSyncBanks[BankAddr & STRIPING_MASK];
-					{
-						UE::TScopeLock ScopeLock(SyncBanks.Lock);
-						SyncBanks.Map.Remove(BankAddr);
-					}
-				}
 
 				Shadow->Accesses[0].RawValue = 0;
 				Shadow->Accesses[1].RawValue = 0;
@@ -460,7 +456,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void WriteToLog(FString&& Msg)
 	{
-		UE::TScopeLock Lock(RaceReportsLock);
+		TWriteScopeLock Lock(RaceReportsLock);
 		RaceReports.Emplace(MoveTemp(Msg));
 	}
 
@@ -536,7 +532,7 @@ namespace UE::Sanitizer::RaceDetector {
 				uint64 LocationHash = FirstLocationLastFrame ^ SecondLocationLastFrame;
 				bool bAlreadyFound = false;
 				{
-					UE::TUniqueLock Lock(RaceHashesLock);
+					TWriteScopeLock Lock(RaceHashesLock);
 					RaceHashes.FindOrAdd(LocationHash, &bAlreadyFound);
 				}
 				if (bAlreadyFound)
@@ -673,7 +669,7 @@ namespace UE::Sanitizer::RaceDetector {
 		RaceCallbackFn.Reset();
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAccess(FContext& Context, void* Ptr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, void* ReturnAddress, const TCHAR* OpName, bool bHasSyncObjectAttached, bool& bHasAddedStack)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAccess(FContext& Context, void* Ptr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedStack)
 	{
 #if WITH_RACEDETECTOR_CHECK
 		// Validate size and alignment since it should have been done before entering this function.
@@ -700,7 +696,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		const uint32 Epoch = GlobalEpoch;
 		const uint8 Offset = GetOffsetInBytes(Ptr);
-		const FMemoryAccess CurrentAccess(Context.ContextId, Context.CurrentClock(), Offset, Size, AccessType, bHasSyncObjectAttached);
+		const FMemoryAccess CurrentAccess(Context.ContextId, Context.CurrentClock(), Offset, Size, AccessType);
 
 		// This is very practical to scope small section of code that we want to understand
 		// exactly what's going on inside.
@@ -848,12 +844,6 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAccess(FContext& Context, void* Ptr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
-	{
-		const bool bHasSyncObjectAttached = !IsAtomicOrderRelaxed(Order);
-		InstrumentAccess(Context, Ptr, Size, AccessType, Order, ReturnAddress, OpName, bHasSyncObjectAttached, bHasAddedCallstackFrame);
-	}
-
 	// Handles alignment and sizes bigger than a shadow cell
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void InstrumentAccessPreamble(FContext& Context, UPTRINT Ptr, uint32 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
 	{
@@ -878,7 +868,8 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, const TFunctionRef<void()>& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
+	template <typename AtomicOpType>
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder Order, AtomicOpType&& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
 	{
 #if WITH_RACEDETECTOR_CHECK
 		check(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
@@ -890,7 +881,7 @@ namespace UE::Sanitizer::RaceDetector {
 			return;
 		}
 
-		TRefCountPtr<FSyncObject> Atomic = GetSyncObject(AtomicAddr);
+		FSyncObjectRef Atomic = GetSyncObject(AtomicAddr);
 
 		if (AccessType == ACCESS_TYPE_ATOMIC_READ_WRITE && IsAtomicOrderAcquireRelease(Order))
 		{
@@ -912,7 +903,8 @@ namespace UE::Sanitizer::RaceDetector {
 		Context.IncrementClock();
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder, const TFunctionRef<bool()>& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
+	template <typename AtomicOpType>
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentAtomicAccess(FContext& Context, void* AtomicAddr, uint8 Size, EMemoryAccessType AccessType, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder, AtomicOpType&& AtomicOp, void* ReturnAddress, const TCHAR* OpName, bool& bHasAddedCallstackFrame)
 	{
 #if WITH_RACEDETECTOR_CHECK
 		check(FMath::Min((UPTRINT)Size, GetAlignedAddress((UPTRINT)AtomicAddr) + 8 - (UPTRINT)AtomicAddr) == (UPTRINT)Size);
@@ -929,8 +921,7 @@ namespace UE::Sanitizer::RaceDetector {
 			GetSyncObject(AtomicAddr)->SyncWithFailureSupport(Context, AtomicOp, AccessType, SuccessOrder, FailureOrder, ReturnAddress, AtomicAddr, OpName,
 				[&Context, AtomicAddr, Size, AccessType, ReturnAddress, &SuccessOrder, OpName, &bHasAddedCallstackFrame](FAtomicMemoryOrder ActualOrder) INSTRUMENTATION_FUNCTION_ATTRIBUTES
 				{
-					const bool bHasSyncObjectAttached = true;
-					InstrumentAccess(Context, AtomicAddr, Size, AccessType, ActualOrder, ReturnAddress, OpName, bHasSyncObjectAttached, bHasAddedCallstackFrame);
+					InstrumentAccess(Context, AtomicAddr, Size, AccessType, ActualOrder, ReturnAddress, OpName, bHasAddedCallstackFrame);
 				}
 			);
 		}
@@ -1037,7 +1028,7 @@ namespace UE::Sanitizer::RaceDetector {
 	{
 		TArray<FString> LocalReports;
 		{
-			UE::TScopeLock Lock(RaceReportsLock);
+			TWriteScopeLock Lock(RaceReportsLock);
 			LocalReports = MoveTemp(RaceReports);
 		}
 
@@ -1350,6 +1341,7 @@ namespace UE::Sanitizer::RaceDetector {
 		ShadowMemoryBase = Platform::GetShadowMemoryBase();
 		ShadowMemorySize = Platform::GetShadowMemorySize();
 		ShadowMemoryEnd = ShadowMemoryBase + ShadowMemorySize;
+		ShadowClockBase = Platform::GetShadowClockBase();
 
 		InitMemoryAllocator();
 		
@@ -1541,7 +1533,7 @@ extern "C" {
 		bool bHasAddedCallstackFrame = true;
 		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_RELEASE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
 
-		TRefCountPtr<FSyncObject> Atomic = GetSyncObject(addr);
+		FSyncObjectRef Atomic = GetSyncObject(addr);
 		Atomic->SyncRelease(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensBefore"));
 		Context.IncrementClock();
 		RemoveCallstackFrame(Context);
@@ -1557,7 +1549,7 @@ extern "C" {
 		bool bHasAddedCallstackFrame = true;
 		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_ACQUIRE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
 
-		TRefCountPtr<FSyncObject> Atomic = GetSyncObject(addr);
+		FSyncObjectRef Atomic = GetSyncObject(addr);
 		Atomic->SyncAcquire(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensAfter"));
 		Context.IncrementClock();
 		RemoveCallstackFrame(Context);

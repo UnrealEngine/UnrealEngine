@@ -7,7 +7,6 @@
 #if USING_INSTRUMENTATION
 
 #include "CoreTypes.h"
-#include "Templates/RefCounting.h"
 #include "Sanitizer/RaceDetectorTypes.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRaceDetector, Log, All);
@@ -30,6 +29,8 @@ namespace UE::Sanitizer::RaceDetector {
 		// Returns the size of the entire shadow memory address space.
 		// Note: InitShadowMemory must have been called before, otherwise this is meaningless.
 		UPTRINT GetShadowMemorySize();
+		// Get the base of the shadow memory for clock banks.
+		UPTRINT GetShadowClockBase();
 		// Returns the number of bytes currently mapped in the shadow memory.
 		uint64 GetShadowMemoryUsage();
 		// Returns whether a particular range is already accessible in shadow memory.
@@ -87,7 +88,7 @@ namespace UE::Sanitizer::RaceDetector {
 	// Releases the current thread context.
 	void ReleaseCurrentContext();
 	// Returns a sync object for the given address, initialize one if there isn't one already.
-	TRefCountPtr<FSyncObject> GetSyncObject(void* SyncAddr);
+	FSyncObjectRef GetSyncObject(void* SyncAddr);
 }
 
 #endif // USING_INSTRUMENTATION

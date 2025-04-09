@@ -8,11 +8,6 @@
 
 #include "CoreTypes.h"
 
-#include "Misc/EnumClassFlags.h"
-#include "Misc/RWSpinLock.h"
-#include "Misc/ScopeRWLock.h"
-#include "Templates/RefCounting.h"
-
 #include "Sanitizer/Types.h"
 #include "Instrumentation/Types.h"
 #include "Instrumentation/Containers.h"
@@ -24,6 +19,153 @@ namespace UE::Sanitizer::RaceDetector {
 	using namespace UE::Instrumentation;
 
 	extern volatile bool bDetailedLogGlobal;
+
+	// A read-write lock that doesn't put the thread into a WAIT state but instead repeatedly tries to acquire the lock.
+	// This version is customized to remove instrumentation and be as optimized as possible for instrumentation purpose.
+	// FPlatformAtomics are used to make sure all atomics are inlined.
+	// std::atomic often end up causing calls into non-inlined instrumented functions that causes costly reentrancy.
+	class FRWSpinLock
+	{
+	public:
+		UE_NONCOPYABLE(FRWSpinLock);
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FRWSpinLock() = default;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE bool TryWriteLock()
+		{
+			return FPlatformAtomics::InterlockedCompareExchange((volatile int32*)&Lock, UINT32_MAX, 0) == 0;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void WriteLock()
+		{
+			while (!TryWriteLock())
+			{
+				// Reduce contention by doing a simple relaxed read to see if we have a chance of being able to lock.
+				while (Lock != 0)
+				{
+					FPlatformProcess::Yield();
+				}
+			}
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void WriteUnlock()
+		{
+			Lock = 0;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE bool TryReadLock()
+		{
+			uint32 LocalValue = Lock;
+			// Check to make sure we don't already have a write lock or that we've not reached the limit of reader locks.
+			if (LocalValue >= UINT32_MAX - 1)
+			{
+				return false;
+			}
+
+			return FPlatformAtomics::InterlockedCompareExchange((volatile int32*)&Lock, LocalValue + 1, LocalValue) == LocalValue;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void ReadUnlock()
+		{
+			FPlatformAtomics::InterlockedDecrement((volatile int32*)&Lock);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void ReadLock()
+		{
+			while (!TryReadLock())
+			{
+				FPlatformProcess::Yield();
+			}
+		}
+
+	private:
+		volatile uint32 Lock = 0;
+	};
+
+	template<typename MutexType>
+	class TReadScopeLock
+	{
+	public:
+		UE_NONCOPYABLE(TReadScopeLock);
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE TReadScopeLock(MutexType& InMutex)
+			: Mutex(InMutex)
+		{
+			Mutex.ReadLock();
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~TReadScopeLock()
+		{
+			Mutex.ReadUnlock();
+		}
+
+	private:
+		MutexType& Mutex;
+	};
+
+	template<typename MutexType>
+	class TWriteScopeLock
+	{
+	public:
+		UE_NONCOPYABLE(TWriteScopeLock);
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE TWriteScopeLock(MutexType& InMutex)
+			: Mutex(InMutex)
+		{
+			Mutex.WriteLock();
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~TWriteScopeLock()
+		{
+			Mutex.WriteUnlock();
+		}
+
+	private:
+		MutexType& Mutex;
+	};
+
+	enum FRWScopeLockType
+	{
+		SLT_ReadOnly = 0,
+		SLT_Write,
+	};
+
+	template<typename MutexType>
+	class TRWScopeLock
+	{
+	public:
+		UE_NONCOPYABLE(TRWScopeLock);
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE TRWScopeLock(MutexType& InMutex, FRWScopeLockType InLockType)
+			: Mutex(InMutex)
+			, LockType(InLockType)
+		{
+			if (LockType == SLT_ReadOnly)
+			{
+				Mutex.ReadLock();
+			}
+			else
+			{
+				Mutex.WriteLock();
+			}
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~TRWScopeLock()
+		{
+			if (LockType == SLT_ReadOnly)
+			{
+				Mutex.ReadUnlock();
+			}
+			else
+			{
+				Mutex.WriteUnlock();
+			}
+		}
+
+	private:
+		MutexType& Mutex;
+		FRWScopeLockType LockType;
+	};
 
 	// ------------------------------------------------------------------------------
 	// Clocks.
@@ -153,14 +295,14 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType, bool bInHasSyncObjectAttached)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FMemoryAccess(FContextId InContextId, FClock InClock, uint8 InOffset, uint8 InSize, EMemoryAccessType InAccessType)
 		{
 			// Apparently this is much faster than using the bitfields. 30% faster in warm TSAN benchmark!!!
 			// The constructor was accessing the same value in memory/store buffer multiple time doing its bit tweaking and it caused tons of Core::X86::Pmc::Core::LsBadStatus2.
 			// That ended up stalling on S[0].RawValue == CurrentAccess.RawValue in InstrumentMemoryAccess when trying to extract the full uint64.
 			// https://blog.stuffedcow.net/2014/01/x86-memory-disambiguation/
 			const uint8 AccessValue = (uint8)(((1ull << InSize) - 1ull) << InOffset);
-			RawValue = (uint64)bInHasSyncObjectAttached << 56 | (uint64)InAccessType << 48 | (uint64)AccessValue << 40 | (uint64)InContextId << 32 | (uint64)InClock;
+			RawValue = (uint64)InAccessType << 48 | (uint64)AccessValue << 40 | (uint64)InContextId << 32 | (uint64)InClock;
 		}
 		
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE uint8 GetOffset() const { return (uint8)FMath::CountTrailingZeros(Access); }
@@ -188,7 +330,7 @@ namespace UE::Sanitizer::RaceDetector {
 					};
 					EMemoryAccessType AccessType : 4; // 6  plenty of bits left here
 				};
-				uint8 bHasSyncObjectAttached : 1;     // 7  plenty of bits left here
+				uint8 Reserved;                           // 7  plenty of bits left here
 			};
 
 			uint64 RawValue;
@@ -281,7 +423,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FAccessHistory()
 		{
-			UE::TWriteScopeLock Scope(Lock);
+			TWriteScopeLock Scope(Lock);
 
 			while (Head)
 			{
@@ -312,7 +454,7 @@ namespace UE::Sanitizer::RaceDetector {
 		double LastRecycle = 0.0;
 
 		// Just used on the slow path between recycling and scanning.
-		UE::FRWSpinLock Lock;
+		FRWSpinLock Lock;
 
 		// Can be used by other threads doing race reporting
 		FHistoryChunk* Head = nullptr;
@@ -334,7 +476,7 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 			if (HasTooManyChunks())
 			{
-				UE::TWriteScopeLock Scope(Lock);
+				TWriteScopeLock Scope(Lock);
 
 				while (HasTooManyChunks())
 				{
@@ -417,7 +559,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES bool ResolveAccess(const void* InAlignedPointer, FMemoryAccess InAccess, FCallstackLocation& OutLocation, FClockRange& OutClockRange)
 		{
-			UE::TReadScopeLock Scope(Lock);
+			TReadScopeLock Scope(Lock);
 
 			// Make sure we sync with the light fence.
 			FPlatformMisc::AsymmetricThreadFenceHeavy();
@@ -595,47 +737,55 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	};
 
-	class FSyncObject : public TRefCountingMixin<FSyncObject> {
+	struct FSyncObjectBank;
+	class FSyncObject
+	{
 	public:
-		SAFE_OPERATOR_NEW_DELETE()
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObject()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)
 		{
-			FPlatformAtomics::InterlockedIncrement(&SyncObjectCount);
-		}
-		
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FSyncObject()
-		{
-			FPlatformAtomics::InterlockedDecrement(&SyncObjectCount);
+			// Only count SyncObject that have been allocated separately to 
+			// avoid counting the one embedded in the SyncObjectBank.
+			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
+			return FInstrumentationSafeWinAllocator::Alloc(Size);
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquire(FContext& Context, const TFunctionRef<void()>& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void operator delete(void* Ptr)
 		{
-			UE::TWriteScopeLock Scope(Lock);
+			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
+			FInstrumentationSafeWinAllocator::Free(Ptr);
+		}
+
+		template <typename AtomicOpType>
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquire(FContext& Context, AtomicOpType&& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
+		{
+			TWriteScopeLock Scope(Lock);
 			SyncAcquireAsSoleOwnerOrReadOwner(Context, ReturnAddress, SyncAddress, OpName);
 			AtomicOp();
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncRelease(FContext& Context, const TFunctionRef<void()>& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
+		template <typename AtomicOpType>
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncRelease(FContext& Context, AtomicOpType&& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
 		{
-			UE::TWriteScopeLock Scope(Lock);
+			TWriteScopeLock Scope(Lock);
 			SyncReleaseAsSoleOwner(Context, ReturnAddress, SyncAddress, OpName);
 			AtomicOp();
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquireRelease(FContext& Context, const TFunctionRef<void()>& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
+		template <typename AtomicOpType>
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncAcquireRelease(FContext& Context, AtomicOpType&& AtomicOp, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName)
 		{
 			if (UNLIKELY(Context.DetailedLogDepth || bDetailedLogGlobal))
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %s acq_rel of 0x%p from function at 0x%p\n"), Context.ThreadId, OpName, SyncAddress, ReturnAddress);
 			}
 
-			UE::TWriteScopeLock Scope(Lock);
+			TWriteScopeLock Scope(Lock);
 			Context.ClockBank.AcquireRelease(ClockBank, ReturnAddress);
 			AtomicOp();
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncWithFailureSupport(FContext& Context, const TFunctionRef<bool()>& AtomicOp, EMemoryAccessType AccessType, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName, const TFunctionRef<void(FAtomicMemoryOrder ActualOrder)>& ActualAccessCallback)
+		template <typename AtomicOpType, typename ActualAccessCallbackType>
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncWithFailureSupport(FContext& Context, AtomicOpType&& AtomicOp, EMemoryAccessType AccessType, FAtomicMemoryOrder SuccessOrder, FAtomicMemoryOrder FailureOrder, void* ReturnAddress, void* SyncAddress, const TCHAR* OpName, ActualAccessCallbackType&& ActualAccessCallback)
 		{
 			using namespace UE::Instrumentation;
 
@@ -647,7 +797,7 @@ namespace UE::Sanitizer::RaceDetector {
 			// #17 Requires: The failure argument shall not be memory_order_release nor memory_order_acq_rel.
 			// 
 			// Also for the time being MSVC atomic implementation always combines both order so we have no way to test our support of different SuccessOrder and FailureOrder until they fix their implementation.
-			UE::TRWScopeLock Scope(Lock, IsAtomicOrderRelease(SuccessOrder) ? SLT_Write : SLT_ReadOnly);
+			TRWScopeLock Scope(Lock, IsAtomicOrderRelease(SuccessOrder) ? SLT_Write : SLT_ReadOnly);
 			bool bSucceeded = AtomicOp();
 
 			FAtomicMemoryOrder Order = bSucceeded ? SuccessOrder : FailureOrder;
@@ -722,14 +872,15 @@ namespace UE::Sanitizer::RaceDetector {
 			Context.ClockBank.Acquire(ClockBank, ReturnAddress);
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES static uint64 GetSyncObjectCount()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static uint64 GetObjectCount()
 		{
-			return SyncObjectCount;
+			return ObjectCount;
 		}
+
 	private:
-		UE::FRWSpinLock Lock;
+		FRWSpinLock Lock;
 		FClockBank ClockBank;
-		static volatile int64 SyncObjectCount;
+		static volatile int64 ObjectCount;
 	};
 
 	// One SyncObjectBank per 64-bit aligned address
@@ -737,8 +888,116 @@ namespace UE::Sanitizer::RaceDetector {
 	{
 		SAFE_OPERATOR_NEW_DELETE()
 
-		// Contains 8 sync object for each byte of the 64-bit.
-		TRefCountPtr<FSyncObject> SyncObjects[8];
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectBank()
+		{
+			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FSyncObjectBank()
+		{
+			for (int32 Index = 0; Index < 8; ++Index)
+			{
+				if (SyncObjects[Index])
+				{
+					delete SyncObjects[Index];
+				}
+			}
+
+			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static uint64 GetObjectCount()
+		{
+			return ObjectCount;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObject* GetSyncObject(int32 Index)
+		{
+			if (Index == 0)
+			{
+				return &EmbeddedObject;
+			}
+
+			Index--;
+			if (SyncObjects[Index] == nullptr)
+			{
+				FSyncObject* SyncObject = new FSyncObject();
+				if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&SyncObjects[Index], SyncObject, nullptr) != nullptr)
+				{
+					delete SyncObject;
+				}
+			}
+
+			return SyncObjects[Index];
+		}
+
+		// We maintain a linked list of clock banks for recycling purpose
+		FSyncObjectBank* Next = 0;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void AddRef()
+		{
+			FPlatformAtomics::InterlockedIncrement(&RefCount);
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void Release()
+		{
+			if (FPlatformAtomics::InterlockedDecrement(&RefCount) == 0)
+			{
+				delete this;
+			}
+		}
+
+		static volatile int64 ObjectCount;
+	private:
+		volatile int32 RefCount = 0;
+
+		// Save space by allocating the first sync object as part of the bank itself.
+		// Most of the time the sync object will be at offset 0.
+		// The safe allocator uses virtual memory with 4KB pages so this first entry
+		// is completely free.
+		FSyncObject  EmbeddedObject;
+
+		// Contains optional sync object for each unaligned bytes of the 64-bit.
+		FSyncObject* SyncObjects[7] = { 0 };
+	};
+
+	struct FSyncObjectRef
+	{
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FSyncObjectRef(FSyncObjectBank* InBank, FSyncObject* InSyncObject)
+			: Bank(InBank)
+			, Object(InSyncObject)
+		{
+			AddRef();
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~FSyncObjectRef()
+		{
+			Release();
+		}
+
+		// Not needed for now
+		FSyncObjectRef(const FSyncObjectRef&) = delete;
+		FSyncObjectRef(FSyncObjectRef&&) = delete;
+		FSyncObjectRef& operator=(const FSyncObjectRef&) = delete;
+		FSyncObjectRef& operator=(FSyncObjectRef&&) = delete;
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FSyncObject* operator->() const
+		{
+			return Object;
+		}
+	private:
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddRef()
+		{
+			Bank->AddRef();
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void Release()
+		{
+			Bank->Release();
+		}
+
+		FSyncObjectBank* Bank;
+		FSyncObject* Object;
 	};
 
 	// ------------------------------------------------------------------------------
@@ -747,6 +1006,11 @@ namespace UE::Sanitizer::RaceDetector {
 	struct FShadowMemory 
 	{
 		FMemoryAccess Accesses[4];
+	};
+
+	struct FShadowClockBankSlot
+	{
+		FSyncObjectBank* SyncObjectBank;
 	};
 
 } // UE::Sanitizer::RaceDetector
