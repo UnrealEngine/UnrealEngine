@@ -538,7 +538,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 {
 	for (FVulkanCommandBuffer* CommandBuffer : Payload->CommandBuffers)
 	{
-		CommandBuffer->ResetFenceStatus();
+		CommandBuffer->Reset();
 	}
 
 	struct FQueryResult

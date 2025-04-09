@@ -30,13 +30,13 @@ protected:
 	friend class FVulkanCommandBufferPool;
 	friend class FVulkanQueue;
 
-	FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool);
+	FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool& InCommandBufferPool);
 	~FVulkanCommandBuffer();
 
 public:
 	FVulkanCommandBufferPool* GetOwner()
 	{
-		return CommandBufferPool;
+		return &CommandBufferPool;
 	}
 
 	bool IsInsideRenderPass() const
@@ -157,9 +157,9 @@ private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
 
-	void ResetFenceStatus();
+	void Reset();
 
-	FVulkanCommandBufferPool* CommandBufferPool = nullptr;
+	FVulkanCommandBufferPool& CommandBufferPool;
 
 	uint64 LastValidTiming = 0;
 
