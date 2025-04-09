@@ -1835,7 +1835,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 		VulkanImage,
 		VulkanDeviceMemory,
 		SamplerYcbcrConversion,
-		HardwareBuffer
 	};
 
 	ExternalImageDeleteCallbackInfo =
