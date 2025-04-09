@@ -606,6 +606,14 @@ namespace UnrealBuildTool
 		public bool bDisableVolatileMetadata { get; set; } = false;
 
 		/// <summary>
+		/// Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module.
+		/// See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		public int? StructMemberAlignment { get; set; } = 8;
+
+		/// <summary>
 		/// Whether to request the linker create a stripped pdb file as part of the build.
 		/// If enabled the full debug pdb will have the extension .full.pdb
 		/// </summary>
@@ -996,6 +1004,8 @@ namespace UnrealBuildTool
 		public bool bStrictODRViolationConformance => Inner.bStrictODRViolationConformance;
 
 		public bool bDisableVolatileMetadata => Inner.bDisableVolatileMetadata;
+
+		public int? StructMemberAlignment => Inner.StructMemberAlignment;
 
 		public bool bStripPrivateSymbols => Inner.bStripPrivateSymbols;
 

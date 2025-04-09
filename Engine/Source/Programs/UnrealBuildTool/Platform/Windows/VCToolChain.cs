@@ -1161,8 +1161,10 @@ namespace UnrealBuildTool
 				Arguments.Add("/Zo");
 			}
 
-			// Pack struct members on 8-byte boundaries.
-			Arguments.Add("/Zp8");
+			if (Target.WindowsPlatform.StructMemberAlignment != null)
+			{
+				Arguments.Add($"/Zp{Target.WindowsPlatform.StructMemberAlignment}");
+			}
 
 			if (CompileEnvironment.DefaultWarningLevel == WarningLevel.Error)
 			{
