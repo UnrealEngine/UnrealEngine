@@ -1083,9 +1083,9 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 
 #if UE_ENABLE_REQUEST_THREAD
 	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
-		[this, ChunkRequest](FIoBuffer ChunkData)
+		[this, ChunkRequest](int32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
-			ChunkRequest->Chunk = MoveTemp(ChunkData);
+			ChunkRequest->Chunk = MoveTemp(Data);
 			CompleteRequest(ChunkRequest);
 		});
 
@@ -1183,9 +1183,9 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 #if UE_ENABLE_REQUEST_THREAD
 	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
-		[this, ChunkRequest](FIoBuffer ChunkData)
+		[this, ChunkRequest](int32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
-			ChunkRequest->Chunk = MoveTemp(ChunkData);
+			ChunkRequest->Chunk = MoveTemp(Data);
 			CompleteRequest(ChunkRequest);
 		});
 

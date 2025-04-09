@@ -33,7 +33,7 @@ class FOnDemandThread final
 	: public FRunnable
 {
 public:
-	using FCompletionCallback = TUniqueFunction<void(FIoBuffer /*ChunkData*/)>;
+	using FCompletionCallback = TUniqueFunction<void(int32 /*StatusCode*/ , FStringView/*ErrorReason*/, FIoBuffer&& /*Data*/)>;
 	using FRequestHandle = void*;
 	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
 

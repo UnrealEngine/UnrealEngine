@@ -87,9 +87,9 @@ struct FHttpRequest
 
 	~FHttpRequest() = default;
 
-	void OnRequestCompleted(FIoBuffer&& ChunkData)
+	void OnRequestCompleted(int32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 	{
-		CompletionCallback(ChunkData);
+		CompletionCallback(StatusCode, ErrorReason, MoveTemp(Data));
 	}
 
 	FIASHostGroup HostGroup()
@@ -257,14 +257,14 @@ void FOnDemandThread::TickRequests()
 
 				if (HttpRequest->bCancelled)
 				{
-					HttpRequest->OnRequestCompleted(FIoBuffer());
+					HttpRequest->OnRequestCompleted(0, TEXTVIEW("Request cancelled"), FIoBuffer());
 					FOnDemandIoBackendStats::Get()->OnHttpCancel();
 
 					DestroyRequest(HttpRequest);
 				}
 				else if (!HttpRequest->HostGroup().IsConnected() || !bHttpEnabled)
 				{
-					HttpRequest->OnRequestCompleted(FIoBuffer());
+					HttpRequest->OnRequestCompleted(0, TEXTVIEW("Hostgroup is disconnected"), FIoBuffer());
 
 					// Technically this request is being skipped because of a pre-existing error. It is not
 					// an error itself and it is not being canceled by higher level code. However we do not
@@ -302,10 +302,10 @@ void FOnDemandThread::TickRequests()
 
 								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
-								UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, HttpRequest, ChunkData = MoveTemp(HttpResponse.Body)]() mutable
+								UE::Tasks::Launch(UE_SOURCE_LOCATION, [HttpRequest, StatusCode = HttpResponse.StatusCode, ErrorReason = MoveTemp(HttpResponse.Reason), Data = MoveTemp(HttpResponse.Body)]() mutable
 									{
-										HttpRequest->OnRequestCompleted(MoveTemp(ChunkData));
-										DestroyRequest(HttpRequest);
+										HttpRequest->OnRequestCompleted(StatusCode, ErrorReason, MoveTemp(Data));
+										FOnDemandThread::Get().DestroyRequest(HttpRequest); // Don't pass the this pointer into the lambda to keep it below the small task allocation size
 									}, GetRequestCompletionTaskPriority());
 							}
 							else
@@ -318,7 +318,7 @@ void FOnDemandThread::TickRequests()
 									FOnDemandIoBackendStats::Get()->OnHttpDisconnected();
 								}
 
-								HttpRequest->OnRequestCompleted(FIoBuffer());
+								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, FIoBuffer());
 								DestroyRequest(HttpRequest);
 							}
 						});
@@ -368,7 +368,7 @@ void FOnDemandThread::DrainHttpRequests()
 		Iterator = Iterator->NextRequest;
 
 		FOnDemandIoBackendStats::Get()->OnHttpDequeue();
-		Request->OnRequestCompleted(FIoBuffer());
+		Request->OnRequestCompleted(0, TEXTVIEW("Request cancelled due to shutdown"), FIoBuffer());
 		DestroyRequest(Request);
 		FOnDemandIoBackendStats::Get()->OnHttpCancel();
 	}
