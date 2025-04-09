@@ -44,7 +44,7 @@ namespace UnrealBuildTool.Rules
 			CppCompileWarningSettings.UnusedWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.UndefinedVarTemplateWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.ProfileInstructWarningLevel = WarningLevel.Error;
-			CppCompileWarningSettings.BackendPluginWarningLevel = WarningLevel.Error;
+			// CppCompileWarningSettings.BackendPluginWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.UnusedValueWarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.Shorten64To32WarningLevel = WarningLevel.Error;
 			CppCompileWarningSettings.DllExportExplicitInstantiationDeclWarningLevel = WarningLevel.Error;
