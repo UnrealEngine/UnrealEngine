@@ -1071,10 +1071,10 @@ namespace Jupiter.Controllers
 					return new UnsupportedMediaTypeResult();
 				}
 
-				if (contentHash != null)
+				/*if (contentHash != null)
 				{
 					Response.Headers[CommonHeaders.HashHeaderName] = contentHash.ToString();
-				}
+				}*/
 
 				if (blobContents.RedirectUri != null)
 				{
