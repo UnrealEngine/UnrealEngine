@@ -1601,8 +1601,12 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	}
 
 	// Download all chunks
+	
+#if UE_ENABLE_IAD_REQUEST_THREAD
+	std::atomic<int32> ConcurrentRequests = 0;
+#else
 	const int32 MaxConcurrentRequests = 16;
-	int32		ConcurrentRequests = 0;
+	int32 ConcurrentRequests = 0;
 
 	FMultiEndpointHttpClientConfig HttpConfig;
 	HttpConfig.MaxConnectionCount = 8;
@@ -1615,6 +1619,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 		Status = FIoStatusBuilder(EIoErrorCode::InvalidCode) << TEXT("Failed to initialize HTTP client");
 		return OutResult;
 	}
+#endif // UE_ENABLE_IAD_REQUEST_THREAD
 
 	uint64 TotalChunkCount		= 0;
 	uint64 TotalBytes			= 0;
@@ -1655,86 +1660,134 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 
 	ProgressInstallRequest(InstallRequest, Progress);
 
-	for (const Private::FInstallData::ElementType& Kv : InstallData)
 	{
-		const FOnDemandContainer& Container			= *Kv.Key;
-		const Private::FContainerInstallData& Data	= Kv.Value;
-
-		for (const TPair<uint32, Private::EChunkCacheState>& ChunkPair : Data.ResolvedChunks)
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::InstallContent::HttpRequests);
+		for (const Private::FInstallData::ElementType& Kv : InstallData)
 		{
-			const int32 EntryIndex							= ChunkPair.Key;
-			const Private::EChunkCacheState ChunkCacheState	= ChunkPair.Value;
+			const FOnDemandContainer& Container			= *Kv.Key;
+			const Private::FContainerInstallData& Data	= Kv.Value;
 
-			const FIoChunkId& ChunkId						= Container.ChunkIds[EntryIndex];
-			const FOnDemandChunkEntry& ChunkEntry			= Container.ChunkEntries[EntryIndex];
-
-			if (ChunkCacheState == Private::EChunkCacheState::Cached)
+			for (const TPair<uint32, Private::EChunkCacheState>& ChunkPair : Data.ResolvedChunks)
 			{
-				continue;
-			}
+				const int32 EntryIndex							= ChunkPair.Key;
+				const Private::EChunkCacheState ChunkCacheState	= ChunkPair.Value;
 
-			ConcurrentRequests++;
-			HttpClient->Get(
-				Container.HostGroup,
-				Private::GetChunkUrl(Container, ChunkEntry, ChunkUrl).ToView(),
-				[this, &InstallRequest, &OutResult, ChunkId, ChunkEntry, &ConcurrentRequests]
-				(FMultiEndpointHttpClientResponse&& HttpResponse)
+				const FIoChunkId& ChunkId						= Container.ChunkIds[EntryIndex];
+				const FOnDemandChunkEntry& ChunkEntry			= Container.ChunkEntries[EntryIndex];
+
+				if (ChunkCacheState == Private::EChunkCacheState::Cached)
 				{
-					ConcurrentRequests--;
+					continue;
+				}
 
-					FIoStatus& Status					= OutResult.Status;
-					FOnDemandInstallProgress& Progress	= OutResult.Progress;
+#if UE_ENABLE_IAD_REQUEST_THREAD
+				++ConcurrentRequests;
 
-					if (!Status.IsOk())
+				FOnDemandThread::Get().IssueRequest(FOnDemandChunkInfo(Kv.Key, ChunkEntry), FIoOffsetAndLength(),
+					[this, &ConcurrentRequests, ChunkEntry, &OutResult, &InstallRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 					{
-						// a different request already failed, don't stomp the status if this one succeeded
-						return;
-					}
-					
-					if (!HttpResponse.IsOk())
+						--ConcurrentRequests;
+
+						if (!OutResult.Status.IsOk())
+						{
+							// A different request already failed, don't stomp the status if this one succeeded
+							return;
+						}
+
+						if (!IsHttpStatusOk(StatusCode))
+						{
+							OutResult.Status = FIoStatus(EIoErrorCode::ReadError) << FString::Printf(TEXT("HTTP Status %u, "), StatusCode) << ErrorReason;
+							return;
+						}
+
+						const FIoHash ChunkHash = FIoHash::HashBuffer(Data.GetView());
+						if (ChunkHash != ChunkEntry.Hash)
+						{
+							OutResult.Status = FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("Hash mismatch"));
+							return;
+						}
+						
+						OutResult.Status = InstallCache->PutChunk(MoveTemp(Data), ChunkHash);
+						if (!OutResult.Status.IsOk())
+						{
+							return;
+						}
+
+						// TODO: Is this good enough progress or should it be fine grained bytes from the HttpClient?
+						OutResult.Progress.CurrentInstallSize += ChunkEntry.EncodedSize;
+						ProgressInstallRequest(InstallRequest, OutResult.Progress);
+					});
+#else
+				HttpClient->Get(
+					Container.HostGroup,
+					Private::GetChunkUrl(Container, ChunkEntry, ChunkUrl).ToView(),
+					[this, &InstallRequest, &OutResult, ChunkId, ChunkEntry, &ConcurrentRequests]
+					(FMultiEndpointHttpClientResponse&& HttpResponse)
 					{
-						Status = FIoStatus(EIoErrorCode::ReadError) << 
-							FString::Printf(TEXT("HTTP Status %u, "), HttpResponse.StatusCode) << 
-							HttpResponse.Reason;
-						return;
-					}
+						ConcurrentRequests--;
 
-					FIoBuffer& Chunk		= HttpResponse.Body;
-					const FIoHash ChunkHash	= FIoHash::HashBuffer(Chunk.GetView());
-					if (ChunkHash != ChunkEntry.Hash)
-					{
-						Status = FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("Hash mismatch"));
-						return;
-					}
-					Status = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
-					if (!Status.IsOk())
-					{
-						return;
-					}
+						FIoStatus& Status					= OutResult.Status;
+						FOnDemandInstallProgress& Progress	= OutResult.Progress;
 
-					// TODO: Is this good enough progress or should it be fine grained bytes from the HttpClient?
-					Progress.CurrentInstallSize += ChunkEntry.EncodedSize;
-					ProgressInstallRequest(InstallRequest, Progress);
-				});
+						if (!Status.IsOk())
+						{
+							// a different request already failed, don't stomp the status if this one succeeded
+							return;
+						}
+						
+						if (!HttpResponse.IsOk())
+						{
+							Status = FIoStatus(EIoErrorCode::ReadError) << 
+								FString::Printf(TEXT("HTTP Status %u, "), HttpResponse.StatusCode) << 
+								HttpResponse.Reason;
+							return;
+						}
 
-			while (ConcurrentRequests >= MaxConcurrentRequests)
-			{
-				HttpClient->Tick();
-			}
+						FIoBuffer& Chunk		= HttpResponse.Body;
+						const FIoHash ChunkHash	= FIoHash::HashBuffer(Chunk.GetView());
+						if (ChunkHash != ChunkEntry.Hash)
+						{
+							Status = FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("Hash mismatch"));
+							return;
+						}
+						Status = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+						if (!Status.IsOk())
+						{
+							return;
+						}
 
-			if ((Status.IsOk() == false) || CheckAndSetCancelled())
-			{
-				// TODO: Should there be a way to flush/cancel the HTTPClient?
-				while (HttpClient->Tick())
-					;
+						// TODO: Is this good enough progress or should it be fine grained bytes from the HttpClient?
+						Progress.CurrentInstallSize += ChunkEntry.EncodedSize;
+						ProgressInstallRequest(InstallRequest, Progress);
+					});
 
-				return OutResult;
+				while (ConcurrentRequests >= MaxConcurrentRequests)
+				{
+					HttpClient->Tick();
+				}
+
+				if ((Status.IsOk() == false) || CheckAndSetCancelled())
+				{
+					// TODO: Should there be a way to flush/cancel the HTTPClient?
+					while (HttpClient->Tick())
+						;
+
+					return OutResult;
+				}
+#endif //UE_ENABLE_IAD_REQUEST_THREAD
 			}
 		}
-	}
 
-	while (HttpClient->Tick())
-		;
+#if UE_ENABLE_IAD_REQUEST_THREAD
+		while (ConcurrentRequests > 0)
+		{
+			FPlatformProcess::SleepNoStats(0.0f);
+		}
+#else
+		while (HttpClient->Tick())
+			;
+#endif //UE_ENABLE_IAD_REQUEST_THREAD
+	}
 
 	if (Status.IsOk() == false)
 	{
