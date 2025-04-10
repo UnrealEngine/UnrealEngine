@@ -223,6 +223,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API void ComputeChildrenCache();
 
+	/* Sets the children cache from an incoming data set. */
+	INTERCHANGECORE_API void SetChildrenCache(const TMap<FString, TArray<FString>>& InChildrenCache);
+
+	/* Gets the children cache. */
+	INTERCHANGECORE_API TMap<FString, TArray<FString>>& GetChildrenCache();
+
 	/* Reset the cache of children UIDs. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	void ResetChildrenCache()

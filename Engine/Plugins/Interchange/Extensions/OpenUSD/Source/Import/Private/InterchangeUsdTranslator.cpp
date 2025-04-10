@@ -3134,8 +3134,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		//    root bone anyway: The SkeletonPrimNode itself;
 		//  - If a skeleton has no bones at all somehow, we'll still make one "bone" for it (this node).
 		SkeletonPrimNode.AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
-		SkeletonPrimNode.SetCustomBindPoseLocalTransform(&NodeContainer, FTransform::Identity);
-		SkeletonPrimNode.SetCustomTimeZeroLocalTransform(&NodeContainer, FTransform::Identity);
+
+		constexpr bool bResetCache = false;
+		SkeletonPrimNode.SetCustomBindPoseLocalTransform(&NodeContainer, FTransform::Identity, bResetCache);
+		SkeletonPrimNode.SetCustomTimeZeroLocalTransform(&NodeContainer, FTransform::Identity, bResetCache);
+
 		const FString SkeletonPrimNodeUid = SkeletonPrimNode.GetUniqueID();
 
 #if WITH_EDITOR
@@ -3178,18 +3181,17 @@ namespace UE::InterchangeUsdTranslator::Private
 			BoneNode->InitializeNode(BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene);
 			BoneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
 
+			NodeContainer.AddNode(BoneNode);
+			NodeContainer.SetNodeParentUid(BoneNodeUid, ParentNode.GetUniqueID());
+
 			// Note that we use our rest transforms for the Interchange bind pose as well: This because Interchange
 			// will put this on the RefSkeleton and so it will make its way to the Skeleton asset. We already kind
 			// of bake in our skeleton bind pose directly into our skinned mesh, so we really just want to put the
 			// rest pose on the skeleton asset/ReferenceSkeleton
-			BoneNode->SetCustomBindPoseLocalTransform(&NodeContainer, Bone.LocalRestTransform);
-			BoneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, Bone.LocalRestTransform);
-
 			constexpr bool bResetCache = false;
+			BoneNode->SetCustomBindPoseLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
+			BoneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
 			BoneNode->SetCustomLocalTransform(&NodeContainer, Bone.LocalRestTransform, bResetCache);
-
-			NodeContainer.AddNode(BoneNode);
-			NodeContainer.SetNodeParentUid(BoneNodeUid, ParentNode.GetUniqueID());
 
 			BoneToUidAndBoneIndex.Add(ConcatBonePath, {BoneNodeUid, BoneIndex});
 
@@ -3437,7 +3439,13 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
 			SceneNode->InitializeNode(SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
+
 			NodeContainer.AddNode(SceneNode);
+			// Connect parent and child scene nodes
+			if (Info.ParentNode)
+			{
+				NodeContainer.SetNodeParentUid(SceneNodeUid, Info.ParentNode->GetUniqueID());
+			}
 
 			// Store our purpose here to be filtered on the pipeline
 			const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
@@ -3515,12 +3523,6 @@ namespace UE::InterchangeUsdTranslator::Private
 			if (AssetNodeUids.Num() != 0)
 			{
 				SceneNode->SetCustomAssetInstanceUid(AssetNodeUids[0]);
-			}
-
-			// Connect parent and child scene nodes
-			if (Info.ParentNode)
-			{
-				NodeContainer.SetNodeParentUid(SceneNode->GetUniqueID(), Info.ParentNode->GetUniqueID());
 			}
 
 			// Add animation tracks

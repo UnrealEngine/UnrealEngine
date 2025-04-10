@@ -813,7 +813,10 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		// NOTE: Could this be added as an array of FString attributes on the UInterchangeSkeletalAnimationTrackNode
 #if WITH_EDITOR
 		//Iterate all joints to set the meta data value in the anim sequence factory node
-		BaseNodeContainer->ComputeChildrenCache();
+		
+		//Note: We shouldn't be able to get to this point without the ChildrenCache already set, so there is no need to call ComputeChildrenCache.
+		// (Also trying to avoid recreating the ChildrenCache for every AnimSequenceFactoryNode creation call.)
+
 		UE::Interchange::Private::FSkeletonHelper::RecursiveAddSkeletonMetaDataValues(BaseNodeContainer, AnimSequenceFactoryNode, RootJointUid);
 #endif //WITH_EDITOR
 

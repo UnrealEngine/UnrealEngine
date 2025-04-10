@@ -297,18 +297,7 @@ TArray<FString> UInterchangeBaseNodeContainer::GetNodeChildrenUids(const FString
 		return *CacheChildrenPtr;
 	}
 
-	// Update the cache
-	TArray<FString>& CacheChildren = ChildrenCache.Add(NodeUniqueID);
-	for (const auto& NodeKeyValue : Nodes)
-	{
-		if (NodeKeyValue.Value->GetParentUid() == NodeUniqueID)
-		{
-			CacheChildren.Add(NodeKeyValue.Key);
-		}
-	}
-	//Reorder the children cache
-	InternalReorderChildren(CacheChildren);
-	return CacheChildren;
+	return {};
 }
 
 TArray<FString>* UInterchangeBaseNodeContainer::GetCachedNodeChildrenUids(const FString& NodeUniqueID) const
@@ -431,9 +420,6 @@ void UInterchangeBaseNodeContainer::ComputeChildrenCache()
 	ResetChildrenCache();
 	for (const auto& NodeKeyValue : Nodes)
 	{
-		//Force all node to have a cache, even if there is no parent
-		ChildrenCache.FindOrAdd(NodeKeyValue.Key);
-
 		//Update the parent cache
 		const FString ParentUid = NodeKeyValue.Value->GetParentUid();
 		if (!ParentUid.IsEmpty())
@@ -446,6 +432,19 @@ void UInterchangeBaseNodeContainer::ComputeChildrenCache()
 	{
 		InternalReorderChildren(ParentChildrenCache.Value);
 	}
+}
+
+void UInterchangeBaseNodeContainer::SetChildrenCache(const TMap<FString, TArray<FString>>& InChildrenCache)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::SetChildrenCache)
+
+	ChildrenCache.Reset();
+	ChildrenCache.Append(InChildrenCache);
+}
+
+TMap<FString, TArray<FString>>& UInterchangeBaseNodeContainer::GetChildrenCache()
+{
+	return ChildrenCache;
 }
 
 void UInterchangeBaseNodeContainer::InternalReorderChildren(TArray<FString>& Children) const

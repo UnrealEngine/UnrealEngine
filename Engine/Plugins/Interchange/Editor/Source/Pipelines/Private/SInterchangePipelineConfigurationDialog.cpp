@@ -1686,6 +1686,7 @@ void SInterchangePipelineConfigurationDialog::UpdatePreviewContainer(bool bUpdat
 		PreviewNodeContainer = nullptr;
 	}
 	PreviewNodeContainer = DuplicateObject<UInterchangeBaseNodeContainer>(BaseNodeContainer.Get(), GetTransientPackage());
+	PreviewNodeContainer->SetChildrenCache(BaseNodeContainer->GetChildrenCache());
 
 	TArray<UInterchangeSourceData*> SourceDatas;
 	SourceDatas.Add(SourceData.Get());

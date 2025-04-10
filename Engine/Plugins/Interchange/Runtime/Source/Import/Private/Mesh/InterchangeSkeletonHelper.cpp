@@ -189,7 +189,12 @@ namespace UE::Interchange::Private
 
 		// Iterate children
 		TArray<FString>* CachedChildren = NodeContainer->GetCachedNodeChildrenUids(JointUid);
-		check(CachedChildren); // Call ComputeChildrenCache() prior to calling this function
+
+		//Note: If CacheChildren is null, that just means that the JointUid does not have children.
+		if (!CachedChildren)
+		{
+			return;
+		}
 
 		const TArray<FString>& ChildrenIds = *CachedChildren;
 		for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)

@@ -54,6 +54,7 @@ void UE::Interchange::FTaskTranslator::Execute()
 	//Translate the source data
 	UInterchangeBaseNodeContainer& BaseNodeContainer = *(AsyncHelper->BaseNodeContainers[SourceIndex].Get());
 	Translator->Translate(BaseNodeContainer);
-	//Make sure the base node container cache is computed for all translated node
-	BaseNodeContainer.ComputeChildrenCache();
+
+	//Note: At this point All childrenCache should already be set, as SetNodeParentUid already handles the ChildrenCache.
+	//		(and FTaskParsing ComputesChildrenCache for any prior existing data/node set.)
 }
