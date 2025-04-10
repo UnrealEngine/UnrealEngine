@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Async/Future.h"
 #include "AudioMixerLog.h"
 #include "AudioMixerNullDevice.h"
 #include "AudioMixerTypes.h"
@@ -209,6 +210,7 @@ namespace Audio
 		AUDIOMIXERCORE_API static bool ShouldRecycleThreads();
 
 		/** Called by AudioMixer if it should use Cache for DeviceInfo Enumeration */
+		UE_DEPRECATED(5.6, "ShouldUseDeviceInfoCache functionality moved to IAudioMixerPlatformInterface.")
 		AUDIOMIXERCORE_API static bool ShouldUseDeviceInfoCache();
 
 
@@ -277,7 +279,7 @@ namespace Audio
 		FAudioPlatformDeviceInfo DeviceInfo;
 
 		/** The state of the output audio stream. */
-		EAudioOutputStreamState::Type StreamState;
+		std::atomic<EAudioOutputStreamState::Type> StreamState;
 
 		/** The callback to use for platform-independent layer. */
 		IAudioMixer* AudioMixer;
@@ -428,6 +430,31 @@ namespace Audio
 		virtual FString GetDeviceId() const { return FString(); }
 	};
 
+	
+	struct FDeviceSwapContext
+	{
+		FDeviceSwapContext() = delete;
+		FDeviceSwapContext(const FString& InRequestedDeviceID, const FString& InReason) :
+			RequestedDeviceId(InRequestedDeviceID),
+			DeviceSwapReason(InReason)
+		{}
+		virtual ~FDeviceSwapContext() = default;
+		
+		FString RequestedDeviceId;
+		FString DeviceSwapReason;
+		TOptional<FAudioPlatformDeviceInfo> NewDevice;
+	};
+
+	struct FDeviceSwapResult
+	{
+		virtual ~FDeviceSwapResult() = default;
+		
+		virtual bool IsNewDeviceReady() const { return false; }
+
+		FAudioPlatformDeviceInfo DeviceInfo;
+		FString SwapReason;
+		double SuccessfulDurationMs = 0.0;
+	};
 
 	/** Abstract interface for mixer platform. */
 	class IAudioMixerPlatformInterface : public FRunnable,
@@ -495,7 +522,9 @@ namespace Audio
 		virtual bool StopAudioStream() = 0;
 
 		/** Resets the audio stream to use a new audio device with the given device ID (empty string means default). */
-		virtual bool MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId) { return true;  }
+		UE_DEPRECATED(5.6, "Please use new version MoveAudioStreamToNewAudioDevice which takes no parameters.")
+		virtual bool MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId) { return MoveAudioStreamToNewAudioDevice();  }
+		virtual bool MoveAudioStreamToNewAudioDevice() { return true;  }
 
 		/** Sends a command to swap which output device is being used */
 		virtual bool RequestDeviceSwap(const FString& DeviceID, bool bInForce, const TCHAR* InReason = nullptr) { return false; }
@@ -539,6 +568,12 @@ namespace Audio
 		// Get the DeviceInfo Cache if one exists.
 		virtual IAudioPlatformDeviceInfoCache* GetDeviceInfoCache() const { return nullptr;  }
 
+		// Determine if the given device info struct is valid for use with this platform
+		virtual bool IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const { return false; }
+
+		// Subclasses can override to determine if it should use Cache for DeviceInfo Enumeration
+		virtual bool ShouldUseDeviceInfoCache() const { return false; }
+	
 	public: // Public Functions
 		//~ Begin FRunnable
 		AUDIOMIXERCORE_API uint32 Run() override;
@@ -693,6 +728,7 @@ namespace Audio
 		FCriticalSection DeviceSwapCriticalSection;
 
 		/** This is used if we are attempting to TryLock on DeviceSwapCriticalSection, but a buffer callback is being called in the current thread. */
+		UE_DEPRECATED(5.6, "bIsInDeviceSwap has been deprecated. AudioStreamInfo.StreamState can provide similar functionality.")
 		FThreadSafeBool bIsInDeviceSwap;
 
 		/** Event allows you to block until fadeout is complete. */
@@ -720,7 +756,9 @@ namespace Audio
 		FThreadSafeBool bFadedOut;
 		FThreadSafeBool bIsDeviceInitialized;
 
+		UE_DEPRECATED(5.6, "bMoveAudioStreamToNewAudioDevice has been deprecated. AudioStreamInfo.StreamState can provide similar functionality.")
 		FThreadSafeBool bMoveAudioStreamToNewAudioDevice;
+
 		FThreadSafeBool bIsUsingNullDevice;
 		FThreadSafeBool bIsGeneratingAudio;
 
@@ -733,6 +771,68 @@ namespace Audio
 	private:
 		TUniquePtr<FMixerNullCallback> NullDeviceCallback;
 	};
+
+	/** Audio mixer platform objects can subclass this in order to add device swap capabilities. */
+	class AUDIOMIXERCORE_API FAudioMixerPlatformSwappable : public IAudioMixerPlatformInterface
+	{
+	public:
+		FAudioMixerPlatformSwappable();
+		virtual ~FAudioMixerPlatformSwappable() override = default;
+
+		//~ Begin IAudioMixerPlatformInterface
+		virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
+		virtual bool CheckAudioDeviceChange() override;
+		virtual bool MoveAudioStreamToNewAudioDevice() override;
+		virtual void ResumePlaybackOnNewDevice() override;
+		//~ End IAudioMixerPlatformInterface
+
+		/** Called to determine if the current device swap request should be allowed to proceed. */
+		virtual bool AllowDeviceSwap(const bool bInForceSwap);
+
+		/** Initializes a new device swap context with the given parameters */
+		virtual bool InitializeDeviceSwapContext(const FString& InRequestedDeviceID, const TCHAR* InReason) = 0;
+
+		/** Called repeatedly to update an active, async device swap */
+		virtual bool CheckThreadedDeviceSwap();
+
+		/** Called at the beginning of a device swap to perform any needed initialization */
+		virtual bool PreDeviceSwap() { return true; }
+
+		/** Kicks of an async device swap task */
+		virtual void EnqueueAsyncDeviceSwap() = 0;
+
+		/** Performs a device swap synchronously in the current thread */
+		virtual void SynchronousDeviceSwap() = 0;
+
+		/** Called after a device swap completes, providing an opportunity for any needed cleanup */
+		virtual bool PostDeviceSwap() { return true; }
+
+	protected:
+		/** Used in OnDeviceAdded for determining if an added device is the same as the original device. */
+		FString GetOriginalAudioDeviceId() const { return OriginalAudioDeviceId; }
+		void SetOriginalAudioDeviceId(const FString& InAudioDeviceId) { OriginalAudioDeviceId = InAudioDeviceId; }
+		
+		/** Future which holds result of device swap upon completion. */
+		void SetActiveDeviceSwapFuture(TFuture<TUniquePtr<FDeviceSwapResult>>&& InFuture) { ActiveDeviceSwap = MoveTemp(InFuture); } 
+		void ResetActiveDeviceSwapFuture() { ActiveDeviceSwap.Reset(); }
+
+		/** The results produced from a device swap operation. The containing future retains memory ownership.
+		 *  Will be valid until PostDeviceSwap returns.
+		 */
+		const FDeviceSwapResult* GetDeviceSwapResult() const { return ActiveDeviceSwap.IsValid() ? ActiveDeviceSwap.Get().Get() : nullptr; }
+		FDeviceSwapResult* GetDeviceSwapResult() { return ActiveDeviceSwap.IsValid() ? ActiveDeviceSwap.Get().Get() : nullptr; }
+
+	private:
+		/** Used in OnDeviceAdded for determining if an added device is the same as the original device. */
+		FString OriginalAudioDeviceId;
+
+		/** Future which holds result of device swap upon completion. */
+		TFuture<TUniquePtr<FDeviceSwapResult>> ActiveDeviceSwap;
+		
+		/** Used to rate limit device swap attempts to ignore multiple requests */
+		double LastDeviceSwapTime = 0.0;
+	};
+
 }
 
 /**

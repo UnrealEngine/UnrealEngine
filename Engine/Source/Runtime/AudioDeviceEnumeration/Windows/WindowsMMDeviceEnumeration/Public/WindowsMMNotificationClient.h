@@ -4,8 +4,6 @@
 
 #include "HAL/Platform.h"
 
-#if PLATFORM_WINDOWS
-
 #include <atomic>
 #include "AudioMixer.h"	
 #include "Misc/ScopeRWLock.h"
@@ -27,15 +25,14 @@ namespace Audio
 {
 	class IAudioMixerDeviceChangedListener;
 
-	class FWindowsMMNotificationClient final : public IMMNotificationClient, public IAudioSessionEvents
+	class FWindowsMMNotificationClient final : public IMMNotificationClient
+#if PLATFORM_WINDOWS
+		, public IAudioSessionEvents
+#endif //PLATFORM_WINDOWS
 	{
 	public:
 		WINDOWSMMDEVICEENUMERATION_API FWindowsMMNotificationClient();
 		~FWindowsMMNotificationClient();
-
-		WINDOWSMMDEVICEENUMERATION_API bool RegisterForSessionNotifications(const TComPtr<IMMDevice>& InDevice);
-		WINDOWSMMDEVICEENUMERATION_API bool RegisterForSessionNotifications(const FString& InDeviceId);
-		WINDOWSMMDEVICEENUMERATION_API void UnregisterForSessionNotifications();
 
 		// TODO: Ideally we'd use the cache instead of ask for this.
 		WINDOWSMMDEVICEENUMERATION_API bool IsRenderDevice(const FString& InDeviceId) const;
@@ -62,6 +59,11 @@ namespace Audio
 		HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState) override;
 		HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId, const PROPERTYKEY key);
 		// End IMMNotificationClient overrides
+
+#if PLATFORM_WINDOWS
+		WINDOWSMMDEVICEENUMERATION_API bool RegisterForSessionNotifications(const TComPtr<IMMDevice>& InDevice);
+		WINDOWSMMDEVICEENUMERATION_API bool RegisterForSessionNotifications(const FString& InDeviceId);
+		WINDOWSMMDEVICEENUMERATION_API void UnregisterForSessionNotifications();
 
 		// Begin IAudioSessionEvents overrides
 		HRESULT STDMETHODCALLTYPE OnDisplayNameChanged(
@@ -95,20 +97,20 @@ namespace Audio
 		// End IAudioSessionEvents overrides
 
 	private:
-		LONG Ref;
-		TSet<Audio::IAudioMixerDeviceChangedListener*> Listeners;
-		FRWLock ListenersSetRwLock;
-
-		TComPtr<IMMDeviceEnumerator> DeviceEnumerator;
-
 		FCriticalSection SessionRegistrationCS;
 		TComPtr<IAudioSessionManager> SessionManager;
 		TComPtr<IAudioSessionControl> SessionControls;
 		TComPtr<IMMDevice> DeviceListeningToSessionEvents;
 
-		bool bComInitialized;
-		std::atomic<bool> bHasDisconnectSessionHappened;
-	};
-}// namespace Audio
+		bool bComInitialized = false;
+		std::atomic<bool> bHasDisconnectSessionHappened = false;
 
 #endif //PLATFORM_WINDOWS
+		
+	private:
+		LONG Ref = 1; // Start with self-reference
+		TSet<Audio::IAudioMixerDeviceChangedListener*> Listeners;
+		FRWLock ListenersSetRwLock;
+		TComPtr<IMMDeviceEnumerator> DeviceEnumerator = nullptr;
+	};
+}// namespace Audio

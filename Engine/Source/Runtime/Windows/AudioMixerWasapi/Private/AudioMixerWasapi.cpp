@@ -1,27 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioMixerWasapi.h"
-#include "WasapiAudioUtils.h"
-#include "WasapiDefaultDeviceMgr.h"
+
+#include "Async/Async.h"
+#include "ScopedCom.h"
 #include "WasapiAggregateDeviceMgr.h"
+#include "WasapiDefaultDeviceMgr.h"
 
 namespace Audio
 {
 	FAudioMixerWasapi::FAudioMixerWasapi(const bool bInUseAggregateDevice) :
 		bUseWasapiAggregateDevice(bInUseAggregateDevice)
 	{
-		if (bUseWasapiAggregateDevice)
-		{
-			ensure(DeviceManager = MakeUnique<FWasapiAggregateDeviceMgr>());
-		}
-		else
-		{
-			ensure(DeviceManager = MakeUnique<FWasapiDefaultDeviceMgr>());
-		}
+		CreateDeviceManager(bInUseAggregateDevice, DeviceManager);
 	}
 
 	FAudioMixerWasapi::~FAudioMixerWasapi()
 	{
+	}
+
+	void FAudioMixerWasapi::CreateDeviceManager(const bool bInUseAggregateDevice, TUniquePtr<IAudioMixerWasapiDeviceManager>& InDeviceManager)
+	{
+		if (bInUseAggregateDevice)
+		{
+			InDeviceManager = MakeUnique<FWasapiAggregateDeviceMgr>();
+		}
+		else
+		{
+			InDeviceManager = MakeUnique<FWasapiDefaultDeviceMgr>();
+		}
+
+		ensure(InDeviceManager);
 	}
 
 	bool FAudioMixerWasapi::InitializeHardware()
@@ -39,11 +48,20 @@ namespace Audio
 			return false;
 		}
 
-		TFunction<void()> ReadNextBufferCallback = [this]() { ReadNextBuffer(); };
+		// The ReadNextBufferCallback life cycle is tied to this object. It is ultimately bound to a delegate
+		// in the render stream object which will be unbound in TeardownHardware, prior to 'this' being deallocated.
+		TFunction<void()> ReadNextBufferCallback = [this](){ ReadNextBuffer(); };
 		if (!ensure(DeviceManager && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
 		{
 			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::InitializeHardware InitializeHardware() failed"), Warning);
 			return false;
+		}
+
+		if (IAudioMixer::ShouldRecycleThreads())
+		{
+			// Pre-create the null render device thread so we can simply wake it up when needed.
+			// Give it nothing to do, with a slow tick as the default, but ask it to wait for a signal to wake up.
+			CreateNullDeviceThread([] {}, 1.0f, true);
 		}
 
 		return true;
@@ -57,10 +75,12 @@ namespace Audio
 			return false;
 		}
 
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
 		if (DeviceManager.IsValid() && !DeviceManager->TeardownHardware())
 		{
 			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::TeardownHardware DeviceManager->TeardownHardware() failed."), Warning);
-			return false;
 		}
 
 		bIsInitialized = false;
@@ -70,17 +90,17 @@ namespace Audio
 
 	bool FAudioMixerWasapi::IsInitialized() const
 	{
-		return bIsInitialized && DeviceManager.IsValid() && DeviceManager->IsInitialized();
+		return bIsInitialized;
 	}
 
-	int32 FAudioMixerWasapi::GetNumFrames(const int32 InNumReqestedFrames)
+	int32 FAudioMixerWasapi::GetNumFrames(const int32 InNumRequestedFrames)
 	{
 		if (DeviceManager.IsValid())
 		{
-			return DeviceManager->GetNumFrames(InNumReqestedFrames);
+			return DeviceManager->GetNumFrames(InNumRequestedFrames);
 		}
 
-		return InNumReqestedFrames;
+		return InNumRequestedFrames;
 	}
 
 	bool FAudioMixerWasapi::GetNumOutputDevices(uint32& OutNumOutputDevices)
@@ -89,7 +109,7 @@ namespace Audio
 
 		OutNumOutputDevices = 0;
 
-		if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+		if (const IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
 		{
 			OutNumOutputDevices = Cache->GetAllActiveOutputDevices().Num();
 			return true;
@@ -105,7 +125,7 @@ namespace Audio
 	{
 		SCOPED_NAMED_EVENT(FAudioMixerWasapi_GetOutputDeviceInfo, FColor::Blue);
 
-		if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+		if (const IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
 		{
 			if (InDeviceIndex == AUDIO_MIXER_DEFAULT_DEVICE_INDEX)
 			{
@@ -151,11 +171,18 @@ namespace Audio
 			return false;
 		}
 
+		return InitStreamParams(DeviceInfo, InNumBufferFrames, InNumBuffers, InSampleRate, OutParams);
+	}
+	
+	bool FAudioMixerWasapi::InitStreamParams(const FAudioPlatformDeviceInfo& InDeviceInfo, const int32 InNumBufferFrames, const int32 InNumBuffers, const int32 InSampleRate, TArray<FWasapiRenderStreamParams>& OutParams) const
+	{
+		SCOPED_NAMED_EVENT(FAudioMixerWasapi_InitStreamParams, FColor::Blue);
+
 		if (bUseWasapiAggregateDevice)
 		{
-			if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+			if (const IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
 			{
-				FName DeviceId = *DeviceInfo.DeviceId;
+				const FName DeviceId = *InDeviceInfo.DeviceId;
 				TArray<FAudioPlatformDeviceInfo> AggregateDevice = Cache->GetAggregateDeviceInfo(DeviceId);
 
 				for (const FAudioPlatformDeviceInfo& AggregateDeviceInfo : AggregateDevice)
@@ -173,14 +200,14 @@ namespace Audio
 		}
 		else
 		{
-			TComPtr<IMMDevice> MMDevice = GetMMDevice(DeviceInfo.DeviceId);
+			const TComPtr<IMMDevice> MMDevice = GetMMDevice(InDeviceInfo.DeviceId);
 			if (!MMDevice)
 			{
 				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
 				return false;
 			}
 
-			OutParams.Emplace(FWasapiRenderStreamParams(MMDevice, DeviceInfo, InNumBufferFrames, InNumBuffers, InSampleRate));
+			OutParams.Emplace(FWasapiRenderStreamParams(MMDevice, InDeviceInfo, InNumBufferFrames, InNumBuffers, InSampleRate));
 		}
 
 		return true;
@@ -219,6 +246,12 @@ namespace Audio
 			return false;
 		}
 
+		// Store the device ID here in case it is removed. We can switch back if the device comes back.
+		if (Params.bRestoreIfRemoved)
+		{
+			SetOriginalAudioDeviceId(AudioStreamInfo.DeviceInfo.DeviceId);
+		}
+
 		bIsInitialized = true;
 
 		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi initialized: SampleRate=%d NumChannels=%d NumDirectOutChannels=%d AggregateMode=%d"), 
@@ -234,9 +267,16 @@ namespace Audio
 			return false;
 		}
 
-		if (!DeviceManager->CloseAudioStream())
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
+		// If we're closing the stream, we're not interested in the results of the device swap. 
+		// Reset the handle to the future.
+		ResetActiveDeviceSwapFuture();
+
+		if (DeviceManager.IsValid() && !DeviceManager->CloseAudioStream())
 		{
-			return false;
+			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::CloseAudioStream CloseAudioStream failed"));
 		}
 
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Closed;
@@ -246,16 +286,33 @@ namespace Audio
 
 	bool FAudioMixerWasapi::StartAudioStream()
 	{
-		if (IsInitialized() && DeviceManager->StartAudioStream())
+		bool bDidStartAudioStream = false;
+		
+		if (bIsInitialized)
 		{
-			BeginGeneratingAudio();
-
-			AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
-
-			return true;
+			if (DeviceManager.IsValid() && DeviceManager->IsInitialized())
+			{
+				bDidStartAudioStream = DeviceManager->StartAudioStream();
+			}
+			else
+			{
+				check(!bIsUsingNullDevice);
+				StartRunningNullDevice();
+			}
+			
+			// Can be called during device swap when AudioRenderEvent can be null
+			if (nullptr == AudioRenderEvent)
+			{
+				// This will set AudioStreamInfo.StreamState to EAudioOutputStreamState::Running
+				BeginGeneratingAudio();
+			}
+			else
+			{
+				AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
+			}
 		}
 
-		return false;
+		return bDidStartAudioStream;
 	}
 
 	bool FAudioMixerWasapi::StopAudioStream()
@@ -265,6 +322,9 @@ namespace Audio
 			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::StopAudioStream() not initialized."), Warning);
 			return false;
 		}
+
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
 
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
 		{
@@ -279,6 +339,11 @@ namespace Audio
 			}
 
 			check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
+		}
+		
+		if (bIsUsingNullDevice)
+		{
+			StopRunningNullDevice();
 		}
 
 		return true;
@@ -325,6 +390,318 @@ namespace Audio
 
 	IAudioPlatformDeviceInfoCache* FAudioMixerWasapi::GetDeviceInfoCache() const
 	{
-		return DeviceInfoCache.Get();
+		if (ShouldUseDeviceInfoCache())
+		{
+			return DeviceInfoCache.Get();
+		}
+
+		return nullptr;
 	}
+	
+	bool FAudioMixerWasapi::IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const
+	{
+		// Device enumeration will not return invalid devices. This
+		// is more of a sanity check.
+		if (InDeviceInfo.NumChannels > 0 && InDeviceInfo.SampleRate > 0)
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	void FAudioMixerWasapi::OnSessionDisconnect(IAudioMixerDeviceChangedListener::EDisconnectReason InReason)
+	{
+		// Device has disconnected from current session.
+		if (InReason == IAudioMixerDeviceChangedListener::EDisconnectReason::FormatChanged)
+		{
+			// OnFormatChanged, retry again same device.
+			RequestDeviceSwap(GetDeviceId(), /*force*/ true, TEXT("FAudioMixerWasapi::OnSessionDisconnect() - FormatChanged"));		
+		}
+		else if (InReason == IAudioMixerDeviceChangedListener::EDisconnectReason::DeviceRemoval)
+		{
+			// Ignore Device Removal, as this is handle by the Device Removal logic in the Notification Client.
+		}
+		else
+		{
+			// ServerShutdown, SessionLogoff, SessionDisconnected, ExclusiveModeOverride
+			// Attempt a default swap, will likely fail, but then we'll switch to a null device.
+			RequestDeviceSwap(TEXT(""), /*force*/ true, TEXT("FAudioMixerWasapi::OnSessionDisconnect() - Other"));
+		}
+	}
+	
+	bool FAudioMixerWasapi::CheckThreadedDeviceSwap()
+	{
+		bool bDidStopGeneratingAudio = false;
+#if PLATFORM_WINDOWS
+		bDidStopGeneratingAudio = FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap();
+#endif //PLATFORM_WINDOWS
+		return bDidStopGeneratingAudio;
+	}
+
+	bool FAudioMixerWasapi::InitializeDeviceSwapContext(const FString& InRequestedDeviceID, const TCHAR* InReason)
+	{
+		check(GetDeviceInfoCache());
+
+		// Look up device. Blank name looks up current default.
+		const FName NewDeviceName = *InRequestedDeviceID;
+		TOptional<FAudioPlatformDeviceInfo> DeviceInfo;
+	
+		if (TOptional<FAudioPlatformDeviceInfo> TempDeviceInfo = GetDeviceInfoCache()->FindActiveOutputDevice(NewDeviceName))
+		{
+			if (TempDeviceInfo.IsSet())
+			{
+				if (IsDeviceInfoValid(*TempDeviceInfo))
+				{
+					DeviceInfo = MoveTemp(TempDeviceInfo);
+				}
+				else
+				{
+					UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::InitializeDeviceSwapContext - Ignoring attempt to switch to device with unsupported params: Channels=%u, SampleRate=%u, Id=%s, Name=%s"),
+						(uint32)TempDeviceInfo->NumChannels, (uint32)TempDeviceInfo->SampleRate, *TempDeviceInfo->DeviceId, *TempDeviceInfo->Name);
+
+					return false;
+				}
+			}
+		}
+		
+		return InitDeviceSwapContextInternal(InRequestedDeviceID, InReason, DeviceInfo);
+	}
+
+	bool FAudioMixerWasapi::InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo)
+	{
+		// Access to device swap context must be protected by DeviceSwapCriticalSection
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+		
+		if (DeviceSwapContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::InitDeviceSwapContextInternal - DeviceSwapContext in-flight, ignoring"));
+			return false;
+		}
+
+		// Create the device swap context which will valid over the course of the swap
+		DeviceSwapContext = MakeUnique<FWasapiDeviceSwapContext>(InRequestedDeviceID, InReason);
+		if (!DeviceSwapContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformWasapi::CreateDeviceSwapContext - failed to create DeviceSwapContext"));
+			return false;
+		}
+
+		DeviceSwapContext->NewDevice = InDeviceInfo;
+		
+		const FAudioPlatformSettings EngineSettings = GetPlatformSettings();
+		TArray<FWasapiRenderStreamParams> StreamParams;
+
+		if (DeviceSwapContext->NewDevice.IsSet())
+		{
+			if (!InitStreamParams(*DeviceSwapContext->NewDevice, EngineSettings.CallbackBufferFrameSize, EngineSettings.NumBuffers, EngineSettings.SampleRate, StreamParams))
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::InitializeDeviceSwapContext - InitStreamParams() failed"));
+				DeviceSwapContext->NewDevice.Reset();
+
+				return false;
+			}
+		}
+
+		// Initialize remaining fields except for OldDeviceManager which will 
+		// happen later in CheckThreadedDeviceSwap from the Game thread.
+		DeviceSwapContext->ReadNextBufferCallback = [this](){ ReadNextBuffer(); };
+		DeviceSwapContext->StreamParams = StreamParams;
+		DeviceSwapContext->bUseAggregateDevice = bUseWasapiAggregateDevice;
+		DeviceSwapContext->PlatformSettings = EngineSettings;
+
+		return true;
+	}
+	
+	void FAudioMixerWasapi::EnqueueAsyncDeviceSwap()
+	{
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+		UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
+		
+		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
+		{
+			// Transfer ownership of DeviceSwapContext to the async task.
+			TUniquePtr<FWasapiDeviceSwapContext> TempContext;
+			{
+				FScopeLock Lock(&DeviceSwapCriticalSection);
+
+				if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
+				{
+					TempContext = MoveTemp(DeviceSwapContext);
+				}
+			}
+			
+			return PerformDeviceSwap(MoveTemp(TempContext));
+		};
+		SetActiveDeviceSwapFuture(Async(EAsyncExecution::TaskGraph, MoveTemp(AsyncDeviceSwap)));
+	}
+
+	void FAudioMixerWasapi::SynchronousDeviceSwap()
+	{
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
+		// Transfer ownership of DeviceSwapContext memory to the device swap routine
+		TUniquePtr<FDeviceSwapResult> DeviceSwapResult = PerformDeviceSwap(TUniquePtr<FWasapiDeviceSwapContext>(MoveTemp(DeviceSwapContext)));
+
+		// Set the promise and future result to replicate what the async task does
+		TPromise<TUniquePtr<FDeviceSwapResult>> Promise;
+		
+		// It's ok if DeviceSwapResult is null here. It indicates an invalid device which will be handled.
+		Promise.SetValue(MoveTemp(DeviceSwapResult));
+		SetActiveDeviceSwapFuture(Promise.GetFuture());
+	}
+	
+	TUniquePtr<FDeviceSwapResult> FAudioMixerWasapi::PerformDeviceSwap(TUniquePtr<FWasapiDeviceSwapContext>&& InDeviceContext)
+	{
+		// Static method enforces no other state sharing occurs with the object that called it. InDeviceContext
+		// should have no other references outside of this method so that the device swap operation is isolated.
+		SCOPED_NAMED_EVENT(FAudioMixerWasapi_PerformDeviceSwap, FColor::Blue);
+
+		const uint64 StartTimeCycles = FPlatformTime::Cycles64();
+		// This runs in an async task whose thread may not have initialized com
+		FScopedCoInitialize CoInitialize;
+
+		// No need to lock critical section here since this call has sole ownership of the context
+		if (InDeviceContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
+
+			if (InDeviceContext->OldDeviceManager.IsValid())
+			{
+				// Shutdown the current device manager
+				InDeviceContext->OldDeviceManager->StopAudioStream();
+				InDeviceContext->OldDeviceManager->CloseAudioStream();
+				InDeviceContext->OldDeviceManager->TeardownHardware();
+				InDeviceContext->OldDeviceManager.Reset();
+				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully shut down previous device manager"));
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - no device manager running, null renderer must be active"));
+			}
+
+			// Don't attempt to create a new setup if there's no devices available.
+			if (!InDeviceContext->NewDevice.IsSet())
+			{
+				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InDeviceContext->bSwitchingToValidDevice: false"));
+				return {};
+			}
+
+			TUniquePtr<FWasapiDeviceSwapResult> DeviceSwapResult = MakeUnique<FWasapiDeviceSwapResult>();
+			CreateDeviceManager(InDeviceContext->bUseAggregateDevice, DeviceSwapResult->NewDeviceManager);
+			
+			if (!DeviceSwapResult->NewDeviceManager.IsValid())
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InitializeHardware failed to create new device manager"));
+				return {};
+			}
+			
+			if (!DeviceSwapResult->NewDeviceManager->InitializeHardware(InDeviceContext->StreamParams, InDeviceContext->ReadNextBufferCallback))
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InitializeHardware failed while attempting to device swap"));
+				return {};
+			}
+			
+			if (!DeviceSwapResult->NewDeviceManager->OpenAudioStream(InDeviceContext->StreamParams))
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::PerformDeviceSwap - OpenAudioStream failed while attempting to device swap"));
+				return {};
+			}
+
+			DeviceSwapResult->SuccessfulDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
+			DeviceSwapResult->DeviceInfo = InDeviceContext->NewDevice.Get(FAudioPlatformDeviceInfo());
+			DeviceSwapResult->SwapReason = InDeviceContext->DeviceSwapReason;
+			UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully completed device swap"));
+
+			return DeviceSwapResult;
+		}
+		else
+		{
+			UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::PerformDeviceSwap - failed due to invalid DeviceSwapContext"));
+		}
+
+		return {};
+	}
+	
+	bool FAudioMixerWasapi::PreDeviceSwap()
+	{
+		if (DeviceManager.IsValid())
+		{
+			// Access to device swap context must be protected by DeviceSwapCriticalSection
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+
+			if (DeviceSwapContext.IsValid())
+			{
+				// Finish initializing the device swap context
+				check(!DeviceSwapContext->OldDeviceManager);
+				DeviceSwapContext->OldDeviceManager = MoveTemp(DeviceManager);
+				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerWasapi::PreDeviceSwap - null device swap context"));
+				return false;
+			}
+		}
+		else
+		{
+			// This is not an error because the null renderer could be running
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PreDeviceSwap - no device manager (null renderer must be running)"));
+		}
+
+		return true;
+	}
+	
+	bool FAudioMixerWasapi::PostDeviceSwap()
+	{
+		// Once the context is handed off to the device swap routine (either async or synchronous),
+		// it should no longer be valid.
+		check(!DeviceSwapContext.IsValid());
+		bool bDidSucceed = false;
+
+		FWasapiDeviceSwapResult* DeviceSwapResult = StaticCast<FWasapiDeviceSwapResult*>(GetDeviceSwapResult());
+			
+		if (DeviceSwapResult && DeviceSwapResult->IsNewDeviceReady())
+		{
+			SCOPED_NAMED_EVENT(FAudioMixerWasapiFAudioMixerWasapi_CheckThreadedDeviceSwap_EndSwap, FColor::Blue);
+
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+
+			// Copy our new Device Info into our active one.
+			AudioStreamInfo.DeviceInfo = DeviceSwapResult->DeviceInfo;
+
+			// Display our new XAudio2 Mastering voice details.
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PostDeviceSwap - successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s), Reason=%s, InstanceID=%d, DurationMS=%.2f"),
+				(uint32)AudioStreamInfo.DeviceInfo.NumChannels, (uint32)AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name,
+				*DeviceSwapResult->SwapReason, InstanceID, DeviceSwapResult->SuccessfulDurationMs);
+
+			// Reinitialize the output circular buffer to match the buffer math of the new audio device.
+			const int32 NumOutputSamples = AudioStreamInfo.NumOutputFrames * AudioStreamInfo.DeviceInfo.NumChannels;
+			if (ensure(NumOutputSamples > 0))
+			{
+				OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
+			}
+
+			check(!DeviceManager);
+			DeviceManager = MoveTemp(DeviceSwapResult->NewDeviceManager);
+
+			bDidSucceed = true;
+		}
+		else
+		{
+			if (!DeviceSwapResult)
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::PostDeviceSwap - null device swap result!)"));
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::PostDeviceSwap - DeviceSwapResult->IsNewDeviceReady() = %d)"), DeviceSwapResult->IsNewDeviceReady());
+			}
+		}
+		
+		ResetActiveDeviceSwapFuture();
+
+		return bDidSucceed;
+	}
+	
 }

@@ -7,6 +7,27 @@
 
 namespace Audio
 {
+	bool FWasapiDefaultRenderStream::InitializeHardware(const FWasapiRenderStreamParams& InParams)
+	{
+		if (FAudioMixerWasapiRenderStream::InitializeHardware(InParams))
+		{
+			NumPartialBuffersToWrite = 1;
+			const uint32 MinBufferSize = GetMinimumBufferSize(InParams.SampleRate);			
+			if (MinBufferSize > InParams.NumFrames)
+			{
+				NumPartialBuffersToWrite = FMath::DivideAndRoundUp(MinBufferSize, InParams.NumFrames);
+			}
+
+			WriteNumFrames = NumPartialBuffersToWrite * InParams.NumFrames;
+			AudioBufferTotalBytes = WriteNumFrames * AudioFormat.GetFrameSizeInBytes();
+			PartialBufferNumBytes = InParams.NumFrames * AudioFormat.GetFrameSizeInBytes();
+
+			return true;
+		}
+		
+		return false;
+	}
+	
 	bool FWasapiDefaultRenderStream::TeardownHardware()
 	{
 		ReadNextBufferDelegate.Unbind();
@@ -23,26 +44,39 @@ namespace Audio
 			uint32 NumFramesPadding = 0;
 			AudioClient->GetCurrentPadding(&NumFramesPadding);
 
-			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is gauranteed to 
+			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is guaranteed to 
 			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
 			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
 			// to determine how much space is available currently in the buffer.
 			const int32 NumFramesAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
-			if (NumFramesAvailable >= static_cast<int32>(RenderStreamParams.NumFrames))
+			
+			if (NumFramesAvailable >= WriteNumFrames)
 			{
-				check(!RenderBufferPtr);
+				check(RenderBufferView.IsEmpty());
 
-				if (SUCCEEDED(RenderClient->GetBuffer(RenderStreamParams.NumFrames, &RenderBufferPtr)))
+				uint8* BufferStartPtr = nullptr;
+				if (SUCCEEDED(RenderClient->GetBuffer(WriteNumFrames, &BufferStartPtr)))
 				{
-					ReadNextBufferDelegate.ExecuteIfBound();
+					TArrayView<uint8> BufferStartView(BufferStartPtr, AudioBufferTotalBytes);
+					
+					for (int32 i = 0; i < NumPartialBuffersToWrite; ++i)
+					{
+						const SIZE_T ByteOffset = i * PartialBufferNumBytes;
+						RenderBufferView = BufferStartView.Slice(ByteOffset, AudioBufferTotalBytes - ByteOffset);
+						
+						if (!ReadNextBufferDelegate.ExecuteIfBound())
+						{
+							++CallbackBufferErrors;
+						}
+					}
 
-					HRESULT Result = RenderClient->ReleaseBuffer(RenderStreamParams.NumFrames, 0 /* flags */);
+					HRESULT Result = RenderClient->ReleaseBuffer(WriteNumFrames, 0 /* flags */);
 					if (FAILED(Result))
 					{
 						++CallbackBufferErrors;
 					}
 
-					RenderBufferPtr = nullptr;
+					RenderBufferView = TArrayView<uint8>();
 				}
 				else
 				{
@@ -54,9 +88,12 @@ namespace Audio
 
 	void FWasapiDefaultRenderStream::SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames)
 	{
-		if (RenderBufferPtr)
+		if (RenderBufferView.Num() >= InNumFrames)
 		{
-			FMemory::Memcpy(RenderBufferPtr, InBuffer, InNumFrames * AudioFormat.GetFrameSizeInBytes());
+			check(InNumFrames == RenderStreamParams.NumFrames);
+			const SIZE_T NumBytes = InNumFrames * AudioFormat.GetFrameSizeInBytes();
+
+			FMemory::Memcpy(RenderBufferView.GetData(), InBuffer, NumBytes);
 		}
 	}
 }

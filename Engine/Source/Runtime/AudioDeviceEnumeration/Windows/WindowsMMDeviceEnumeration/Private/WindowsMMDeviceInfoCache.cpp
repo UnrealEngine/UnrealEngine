@@ -2,8 +2,6 @@
 
 #include "WindowsMMDeviceInfoCache.h"
 
-#if PLATFORM_WINDOWS
-
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/AllowWindowsPlatformAtomics.h"
 
@@ -17,6 +15,7 @@ THIRD_PARTY_INCLUDES_END
 
 #include "WindowsMMStringUtils.h"
 #include "ConversionHelpers.h"
+#include "Misc/ScopeRWLock.h"
 #include "WindowsMMCvarUtils.h"
 #include "WindowsMMDeviceEnumerationLog.h"
 
@@ -294,6 +293,8 @@ bool FWindowsMMDeviceCache::EnumerateHardwareTopology(const TComPtr<IMMDevice>& 
 {
 	SCOPED_NAMED_EVENT(FWindowsMMDeviceCache_EnumerateHardwareTopology, FColor::Blue);
 
+#if PLATFORM_WINDOWS
+
 	if (!DeviceEnumerator)
 	{
 		return false;
@@ -357,6 +358,9 @@ bool FWindowsMMDeviceCache::EnumerateHardwareTopology(const TComPtr<IMMDevice>& 
 	OutInfo.FilterId = TempFilterId;
 
 	return true;
+#else
+	return false;
+#endif //PLATFORM_WINDOWS
 }
 
 void FWindowsMMDeviceCache::EnumerateEndpoints()
@@ -728,5 +732,3 @@ TOptional<Audio::FAudioPlatformDeviceInfo> FWindowsMMDeviceCache::FindActiveOutp
 }
 
 } // namespace Audio
-
-#endif //PLATFORM_WINDOWS

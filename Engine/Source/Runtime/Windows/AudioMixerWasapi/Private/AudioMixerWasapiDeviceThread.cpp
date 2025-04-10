@@ -2,8 +2,8 @@
 
 #include "AudioMixerWasapiDeviceThread.h"
 #include "AudioMixer.h"	
-#include "AudioMixerWasapiLog.h"	
-
+#include "AudioMixerWasapiLog.h"
+#include "ScopedCom.h"
 
 namespace Audio
 {
@@ -59,7 +59,7 @@ namespace Audio
 	{
 		bIsRunning = true;
 
-		bool bCoInitialized = FWindowsPlatformMisc::CoInitialize(ECOMModel::Multithreaded);
+		FScopedCoInitialize ScopedCoInitialize;
 
 		const uint32 NumHandles = EventHandles.Num();
 		const HANDLE* Handles = EventHandles.GetData();
@@ -69,7 +69,7 @@ namespace Audio
 			static constexpr uint32 TimeoutInMs = 1000;
 
 			// WASAPI events for multiple audio devices will all be signaled at the
-			// same time when beloning to the same physical device.
+			// same time when belonging to the same physical device.
 			uint32 Result = ::WaitForMultipleObjects(NumHandles, Handles, true, TimeoutInMs);
 			if (Result == WAIT_TIMEOUT)
 			{
@@ -80,12 +80,7 @@ namespace Audio
 				DeviceRenderCallback();
 			}
 		}
-
-		if (bCoInitialized)
-		{
-			FWindowsPlatformMisc::CoUninitialize();
-		}
-
+		
 		return 0;
 	}
 
@@ -125,6 +120,7 @@ namespace Audio
 
 			bool bShouldWait = true;
 			DeviceRenderThread->Kill(bShouldWait);
+			DeviceRenderThread.Reset();
 		}
 	}
 
@@ -138,6 +134,7 @@ namespace Audio
 			// the stream is disposed of mid-callback.
 			bool bShouldWait = true;
 			DeviceRenderThread->Kill(bShouldWait);
+			DeviceRenderThread.Reset();
 		}
 	}
 }

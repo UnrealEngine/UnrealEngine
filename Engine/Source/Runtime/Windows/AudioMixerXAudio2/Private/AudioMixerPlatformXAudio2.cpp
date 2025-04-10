@@ -22,6 +22,7 @@
 #include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "ToStringHelpers.h"
+#include "ScopedCom.h"
 
 THIRD_PARTY_INCLUDES_START
 // Including initguid.h will define the PKEY symbols below which area used cross-platform
@@ -130,11 +131,9 @@ namespace Audio
 
 	FMixerPlatformXAudio2::FMixerPlatformXAudio2()
 		: XAudio2Dll(nullptr)
-		, bDeviceChanged(false)
 		, XAudio2System(nullptr)
 		, OutputAudioStreamMasteringVoice(nullptr)
 		, OutputAudioStreamSourceVoice(nullptr)
-		, LastDeviceSwapTime(0.0)
 		, TimeSinceNullDeviceWasLastChecked(0.0f)		
 		, bIsInitialized(false)
 		, bIsDeviceOpen(false)
@@ -160,328 +159,308 @@ namespace Audio
 	{
 		bool bDidStopGeneratingAudio = false;
 #if PLATFORM_WINDOWS
-		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckThreadedDeviceSwap, FColor::Blue);
+		bDidStopGeneratingAudio = FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap();
+#endif //PLATFORM_WINDOWS
+		return bDidStopGeneratingAudio;
+	}
+
+	bool FMixerPlatformXAudio2::PreDeviceSwap()
+	{
+		// Access to device swap context must be protected by DeviceSwapCriticalSection
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+		
+		if (DeviceSwapContext.IsValid())
+		{
+			// Finish initializing the device swap context
+			DeviceSwapContext->PreviousSystem = XAudio2System;
+			DeviceSwapContext->PreviousMasteringVoice = OutputAudioStreamMasteringVoice;
+			DeviceSwapContext->PreviousSourceVoice = OutputAudioStreamSourceVoice;
+			DeviceSwapContext->Callbacks = &OutputVoiceCallback;
+			DeviceSwapContext->RenderingSampleRate = OpenStreamParams.SampleRate;
+
+			// NULL our system / master / source voices. (as they are about to be torn down async).
+			XAudio2System = nullptr;
+			OutputAudioStreamMasteringVoice = nullptr;
+			OutputAudioStreamSourceVoice = nullptr;
+
+			UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
+
+			return true;
+		}
+		else
+		{
+			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - null device swap context"));
+			return false;
+		}
+
+		return false;
+	}
+	
+	void FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap()
+	{
+		UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+		
+		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
+		{
+			// Transfer ownership of DeviceSwapContext to the async task.
+			TUniquePtr<FXAudio2DeviceSwapContext> TempContext;
+			{
+				FScopeLock Lock(&DeviceSwapCriticalSection);
+
+				if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
+				{
+					TempContext = MoveTemp(DeviceSwapContext);
+				}
+			}
+			
+			return PerformDeviceSwap(MoveTemp(TempContext));
+		};
+		SetActiveDeviceSwapFuture(Async(EAsyncExecution::TaskGraph, MoveTemp(AsyncDeviceSwap)));
+	}
+	
+	bool FMixerPlatformXAudio2::PostDeviceSwap()
+	{
+		// Once the context is handed off to the device swap routine (either async or synchronous),
+		// it should no longer be valid.
+		check(!DeviceSwapContext.IsValid());
+		bool bDidSucceed = false;
+		const FXAudio2DeviceSwapResult* DeviceSwapResult = static_cast<const FXAudio2DeviceSwapResult*>(GetDeviceSwapResult());
+		
+		if (DeviceSwapResult && DeviceSwapResult->IsNewDeviceReady())
+		{
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+
+			XAudio2System = DeviceSwapResult->NewSystem;
+			OutputAudioStreamMasteringVoice = DeviceSwapResult->NewMasteringVoice;
+			OutputAudioStreamSourceVoice = DeviceSwapResult->NewSourceVoice;
+		
+			// Success?
+			if (XAudio2System && OutputAudioStreamSourceVoice && OutputAudioStreamMasteringVoice)
+			{
+				HRESULT Result;
+				{
+					SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_PostDeviceSwap_StartEngine, FColor::Blue);
+					Result = XAudio2System->StartEngine();
+				}
+				if (SUCCEEDED(Result))
+				{
+					// Copy our new Device Info into our active one.
+					AudioStreamInfo.DeviceInfo = DeviceSwapResult->DeviceInfo;
+
+					// Display our new XAudio2 Mastering voice details.
+					UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PostDeviceSwap - successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s), Reason=%s, InstanceID=%d, DurationMS=%.2f"),
+						(uint32)AudioStreamInfo.DeviceInfo.NumChannels, (uint32)AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name,
+						*DeviceSwapResult->SwapReason, InstanceID, DeviceSwapResult->SuccessfulDurationMs);
+
+					// Reinitialize the output circular buffer to match the buffer math of the new audio device.
+					const int32 NumOutputSamples = AudioStreamInfo.NumOutputFrames * AudioStreamInfo.DeviceInfo.NumChannels;
+					if (ensure(NumOutputSamples > 0))
+					{
+						OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
+					}
+
+					bDidSucceed = true;
+				}
+				else
+				{
+					XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->StartEngine()", Result, {/* nop */});
+				}
+			}
+			else // We either failed to init or deliberately switched to null device.
+			{
+				// Null renderer doesn't/shouldn't care about the format, so leave the format as it was before.
+			}
+		}
+
+		ResetActiveDeviceSwapFuture();
+		
+		return bDidSucceed;
+	}
+	
+
+	void FMixerPlatformXAudio2::SynchronousDeviceSwap()
+	{
+		// Transfer ownership of DeviceSwapContext memory to the device swap routine
+		TUniquePtr<FDeviceSwapResult> DeviceSwapResult = PerformDeviceSwap(TUniquePtr<FXAudio2DeviceSwapContext>(MoveTemp(DeviceSwapContext)));
+
+		// Set the promise and future result to replicate what the async task does
+		TPromise<TUniquePtr<FDeviceSwapResult>> Promise;
+		
+		// It's ok if DeviceSwapResult is null here. It indicates an invalid device which will be handled.
+		Promise.SetValue(MoveTemp(DeviceSwapResult));
+		SetActiveDeviceSwapFuture(Promise.GetFuture());
+	}
+	
+	TUniquePtr<FDeviceSwapResult> FMixerPlatformXAudio2::PerformDeviceSwap(TUniquePtr<FXAudio2DeviceSwapContext>&& InDeviceContext)
+	{
+		// Static method enforces no other state sharing occurs with the object that called it. InDeviceContext
+		// should have no other references outside of this method so that the device swap operation is isolated.
+		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_PerformDeviceSwap, FColor::Blue);
+
+		const uint64 StartTimeCycles = FPlatformTime::Cycles64();
 
 		static float ThreadedSwapDebugExtraTimeMsCVar = 0;
 		static FAutoConsoleVariableRef CVarOverrunTimeout(
 			TEXT("au.ThreadedSwapDebugExtraTime"),
 			ThreadedSwapDebugExtraTimeMsCVar,
-			TEXT("Simulate a slow device swap by adding addional time to the swap task"),
+			TEXT("Simulate a slow device swap by adding additional time to the swap task"),
 			ECVF_Default);
+
+		// New thread might not have COM setup.
+		FScopedCoInitialize ScopedCoInitialize;
+
+		// Critical section not required here as this function is now sole owner of context
+		if (!InDeviceContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Error, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - failed due to invalid DeviceSwapContext"));
+			return {};
+		}
+
+		UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
+
+		// Stop old engine running.
+		if (InDeviceContext->PreviousSystem)
+		{
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_StopEngine, FColor::Blue);
+			InDeviceContext->PreviousSystem->StopEngine();
+		}
+
+		// Kill source voice.
+		if (InDeviceContext->PreviousSourceVoice)
+		{
+			{
+				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_FlushSourceBuffers, FColor::Blue);
+				XAUDIO2_CALL_AND_HANDLE_ERROR(InDeviceContext->PreviousSourceVoice->FlushSourceBuffers(), /* nop */ );
+			}
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroySourceVoice, FColor::Blue);
+			InDeviceContext->PreviousSourceVoice->DestroyVoice();
+			InDeviceContext->PreviousSourceVoice = nullptr;
+		}
+
+		// Now destroy the mastering voice
+		if (InDeviceContext->PreviousMasteringVoice)
+		{
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroyMasterVoice, FColor::Blue);
+			InDeviceContext->PreviousMasteringVoice->DestroyVoice();
+			InDeviceContext->PreviousMasteringVoice = nullptr;
+		}
+
+		// Destroy System
+		{
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroySystem, FColor::Blue);
+			SAFE_RELEASE(InDeviceContext->PreviousSystem);
+			InDeviceContext->PreviousSystem = nullptr;
+		}
+
+		// Don't attempt to create a new setup if there's no devices available.
+		if (!InDeviceContext->NewDevice.IsSet())
+		{
+			return {};
+		}
+
+		TUniquePtr<FXAudio2DeviceSwapResult> DeviceSwapResult = MakeUnique<FXAudio2DeviceSwapResult>();
+		
+		// Create System.
+		{
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateSystem, FColor::Blue);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2Create(&DeviceSwapResult->NewSystem, 0, GetXAudio2ProcessorsToUse()), return {});
+		}
+
+		// Create Master
+		{
+			check(InDeviceContext->NewDevice->NumChannels <= XAUDIO2_MAX_AUDIO_CHANNELS);
+			check(InDeviceContext->NewDevice->SampleRate >= XAUDIO2_MIN_SAMPLE_RATE);
+			check(InDeviceContext->NewDevice->SampleRate <= XAUDIO2_MAX_SAMPLE_RATE);
+
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateMasterVoice, FColor::Blue);
+			HRESULT Result = DeviceSwapResult->NewSystem->CreateMasteringVoice(
+				&DeviceSwapResult->NewMasteringVoice,
+				(uint32)InDeviceContext->NewDevice->NumChannels,
+				(uint32)InDeviceContext->NewDevice->SampleRate,
+				0,
+				*InDeviceContext->NewDevice->DeviceId,
+				nullptr,
+				AudioCategory_GameEffects
+			);
+			if (FAILED(Result))
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("XAudio2System->CreateMasteringVoice() -> 0x%X: %s (line: %d) with Args (NumChannels=%u, SampleRate=%u, DeviceID=%s Name=%s)"),
+					Result, *Audio::ToErrorFString(Result), __LINE__, (uint32)InDeviceContext->NewDevice->NumChannels,
+					(uint32)InDeviceContext->NewDevice->SampleRate, *InDeviceContext->NewDevice->DeviceId, *InDeviceContext->NewDevice->Name);
+
+				if (DeviceSwapResult->NewMasteringVoice)
+				{
+					DeviceSwapResult->NewMasteringVoice->DestroyVoice();
+					DeviceSwapResult->NewMasteringVoice = nullptr;
+				}
+				
+				SAFE_RELEASE(DeviceSwapResult->NewSystem);
+				return {}; // FAIL.
+			}
+		}
+
+		// Create Source Voice.
+		{
+			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateSourceVoice, FColor::Blue);
+
+			// Setup the format of the output source voice
+			WAVEFORMATEX Format = { 0 };
+			Format.nChannels = InDeviceContext->NewDevice->NumChannels;
+			Format.nSamplesPerSec = InDeviceContext->RenderingSampleRate;		// NOTE: We use the Rendering sample rate here.
+			Format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+			Format.nAvgBytesPerSec = Format.nSamplesPerSec * sizeof(float) * Format.nChannels;
+			Format.nBlockAlign = sizeof(float) * Format.nChannels;
+			Format.wBitsPerSample = sizeof(float) * 8;
+
+			// Create the output source voice
+			HRESULT Result = DeviceSwapResult->NewSystem->CreateSourceVoice(
+				&DeviceSwapResult->NewSourceVoice,
+				&Format,
+				XAUDIO2_VOICE_NOPITCH,
+				XAUDIO2_DEFAULT_FREQ_RATIO,
+				InDeviceContext->Callbacks,
+				nullptr,
+				nullptr
+			);
+
+			if (FAILED(Result))
+			{
+				if (DeviceSwapResult->NewSourceVoice)
+				{
+					DeviceSwapResult->NewSourceVoice->DestroyVoice();
+					DeviceSwapResult->NewSourceVoice = nullptr;
+				}
+
+				if (DeviceSwapResult->NewMasteringVoice)
+				{
+					DeviceSwapResult->NewMasteringVoice->DestroyVoice();
+					DeviceSwapResult->NewMasteringVoice = nullptr;
+				}
+				
+				SAFE_RELEASE(DeviceSwapResult->NewSystem);
+				XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->CreateSourceVoice", Result, return {});
+			}
+		}
+
+		// Optionally for testing, sleep for some duration in order to help repro race conditions.
+		if (ThreadedSwapDebugExtraTimeMsCVar > 0.f)
+		{
+			FPlatformProcess::Sleep(ThreadedSwapDebugExtraTimeMsCVar/1000.f); 
+		}
+
+		// Listen session for changes to this device.
+#if PLATFORM_WINDOWS
+		RegisterForSessionEvents(InDeviceContext->RequestedDeviceId);
+#endif
+		
+		DeviceSwapResult->SuccessfulDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
+		DeviceSwapResult->DeviceInfo = InDeviceContext->NewDevice.Get(FAudioPlatformDeviceInfo());
+		DeviceSwapResult->SwapReason = InDeviceContext->DeviceSwapReason;
+		
+		return DeviceSwapResult;
+	}
 	
-		if (bMoveAudioStreamToNewAudioDevice || ActiveDeviceSwap.IsValid())
-		{
-			// Start a job?
-			if (!ActiveDeviceSwap.IsValid())
-			{
-				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckThreadedDeviceSwap_StartAsyncSwap, FColor::Blue);
-
-				UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::CheckThreadedDeviceSwap() Starting swap to [%s]"), NewAudioDeviceId.IsEmpty() ? TEXT("[System Default]") : *NewAudioDeviceId);
-
-				// Toggle move to audio stream now we're spawning a new job.
-				bMoveAudioStreamToNewAudioDevice = false;
-
-				// Look up device. Blank name looks up current default.
-				FName NewDeviceName = *NewAudioDeviceId;
-				FAudioPlatformDeviceInfo NewDevice;
-				bool bSwitchingToValidDevice = false;
-				check(GetDeviceInfoCache());
-				if (TOptional<FAudioPlatformDeviceInfo> DeviceInfo = GetDeviceInfoCache()->FindActiveOutputDevice(NewDeviceName))
-				{
-					if (DeviceInfo->NumChannels <= XAUDIO2_MAX_AUDIO_CHANNELS &&
-						DeviceInfo->SampleRate >= XAUDIO2_MIN_SAMPLE_RATE &&
-						DeviceInfo->SampleRate <= XAUDIO2_MAX_SAMPLE_RATE)
-					{
-						bSwitchingToValidDevice = true;
-						NewDevice = *DeviceInfo;
-					}
-					else
-					{
-						UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring attempt to switch to device with unsupported params: Channels=%u, SampleRate=%u, Id=%s, Name=%s"),
-							(uint32)DeviceInfo->NumChannels, (uint32)DeviceInfo->SampleRate, *DeviceInfo->DeviceId, *DeviceInfo->Name);
-
-						NewDevice.Reset();
-					}
-				}
-				else
-				{
-					// Failed to find any device/default or otherwise. Reset our current device and do a switch to a null device.
-					NewDevice.Reset();
-				}
-				
-				TFunction<FXAudio2AsyncCreateResult()> AsyncDeleteCreate;
-
-				{
-					// Lock for creation of lambda as we are copying state.
-					FScopeLock Lock(&AudioDeviceSwapCriticalSection);
-
-					// Build Delete/Create Async lambda
-					AsyncDeleteCreate = [
-						System = XAudio2System,
-						SourceVoice = OutputAudioStreamSourceVoice,
-						MasterVoice = OutputAudioStreamMasteringVoice,
-						NewDevice,
-						&Callbacks = OutputVoiceCallback,
-						RenderingSampleRate = OpenStreamParams.SampleRate,
-						bSwitchingToValidDevice,
-						SwapReason = DeviceSwapReason
-					]() mutable->FXAudio2AsyncCreateResult
-						{
-							uint64_t StartTimeCycles = FPlatformTime::Cycles64();
-							
-							SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate, FColor::Blue);
-							UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::CheckThreadedDeviceSwap() - AsyncTask Start. Because=%s"), *SwapReason);
-
-							// New thread might not have COM setup.
-							FPlatformMisc::CoInitialize();
-
-							{
-								// Stop old engine running.
-								if (System)
-								{
-									SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_StopEngine, FColor::Blue);
-									System->StopEngine();
-								}
-
-								// Kill source voice.
-								if (SourceVoice)
-								{
-									{
-										SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_FlushSourceBuffers, FColor::Blue);
-										XAUDIO2_CALL_AND_HANDLE_ERROR(SourceVoice->FlushSourceBuffers(), /* nop */ );
-									}
-									SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroySourceVoice, FColor::Blue);
-									SourceVoice->DestroyVoice();
-									SourceVoice = nullptr;
-								}
-
-								// Now destroy the mastering voice
-								if (MasterVoice)
-								{
-									SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroyMasterVoice, FColor::Blue);
-									MasterVoice->DestroyVoice();
-									MasterVoice = nullptr;
-								}
-
-
-								// Destroy System
-								{
-									SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroySystem, FColor::Blue);
-									SAFE_RELEASE(System);
-								}
-							}
-
-							FXAudio2AsyncCreateResult Results;
-							Results.SwapReason = SwapReason;
-
-							// Don't attempt to create a new setup if there's no devices available.
-							if (!bSwitchingToValidDevice)
-							{
-								return {};
-							}
-
-							// Create System.
-							{
-								SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateSystem, FColor::Blue);
-								XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2Create(&Results.XAudio2System, 0, GetXAudio2ProcessorsToUse()), return {});
-							}
-
-							// Create Master
-							{
-								check(NewDevice.NumChannels <= XAUDIO2_MAX_AUDIO_CHANNELS);
-								check(NewDevice.SampleRate >= XAUDIO2_MIN_SAMPLE_RATE);
-								check(NewDevice.SampleRate <= XAUDIO2_MAX_SAMPLE_RATE);
-
-								SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateMasterVoice, FColor::Blue);
-								HRESULT Result = Results.XAudio2System->CreateMasteringVoice(
-									&Results.OutputAudioStreamMasteringVoice,
-									(uint32)NewDevice.NumChannels,
-									(uint32)NewDevice.SampleRate,
-									0,
-									*NewDevice.DeviceId,
-									nullptr,
-									AudioCategory_GameEffects
-								);
-								if (FAILED(Result))
-								{
-									UE_LOG(LogAudioMixer, Error, TEXT("XAudio2System->CreateMasteringVoice() -> 0x%X: %s (line: %d) with Args (NumChannels=%u, SampleRate=%u, DeviceID=%s Name=%s)"),
-										Result, *Audio::ToErrorFString(Result), __LINE__, (uint32)NewDevice.NumChannels, (uint32)NewDevice.SampleRate, *NewDevice.DeviceId, *NewDevice.Name);
-									SAFE_RELEASE(Results.XAudio2System);
-									return {}; // FAIL.
-								}
-							}
-
-							// Create Source Voice.
-							{
-								SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateSourceVoice, FColor::Blue);
-
-								// Setup the format of the output source voice
-								WAVEFORMATEX Format = { 0 };
-								Format.nChannels = NewDevice.NumChannels;
-								Format.nSamplesPerSec = RenderingSampleRate;		// NOTE: We use the Rendering sample rate here.
-								Format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
-								Format.nAvgBytesPerSec = Format.nSamplesPerSec * sizeof(float) * Format.nChannels;
-								Format.nBlockAlign = sizeof(float) * Format.nChannels;
-								Format.wBitsPerSample = sizeof(float) * 8;
-
-								// Create the output source voice
-								HRESULT Result = Results.XAudio2System->CreateSourceVoice(
-									&Results.OutputAudioStreamSourceVoice,
-									&Format,
-									XAUDIO2_VOICE_NOPITCH,
-									XAUDIO2_DEFAULT_FREQ_RATIO,
-									&Callbacks,
-									nullptr,
-									nullptr
-								);
-
-								if (FAILED(Result))
-								{
-									Results.OutputAudioStreamMasteringVoice->DestroyVoice();
-									Results.OutputAudioStreamMasteringVoice = nullptr;
-									SAFE_RELEASE(Results.XAudio2System);
-									XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->CreateSourceVoice", Result, return {});
-								}
-							}
-
-							// Optionally for testing, sleep for some duration in order to help repro race conditions.
-							if (ThreadedSwapDebugExtraTimeMsCVar > 0.f)
-							{
-								FPlatformProcess::Sleep(ThreadedSwapDebugExtraTimeMsCVar/1000.f); 
-							}
-
-							// Listen session for changes to this device.
-							RegisterForSessionEvents(NewDevice.DeviceId);
-
-							FPlatformMisc::CoUninitialize();
-
-							// Success.
-							Results.SuccessfullDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
-							Results.DeviceInfo = NewDevice;
-							return Results;
-						}; // End of Lambda.
-
-						// Still inside CS here.
-						// NULL our system / master / source voices. (as they are about to be torn down async).
-						bIsInDeviceSwap = true;
-						XAudio2System = nullptr;
-						OutputAudioStreamMasteringVoice = nullptr;
-						OutputAudioStreamSourceVoice = nullptr;
-					} // End of Lambda Creation scope (with CS).
-
-				
-					{
-						SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_StopSource, FColor::Blue);
-
-						// Ask source voice to stop. 
-						if (OutputAudioStreamSourceVoice)
-						{
-							XAUDIO2_CALL_AND_HANDLE_ERROR(OutputAudioStreamSourceVoice->Stop(), /* nop */ );
-						}
-					}
-
-					// Start a new device swap.
-					{
-						SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_Async, FColor::Blue);
-						ActiveDeviceSwap = Async(EAsyncExecution::TaskGraph, MoveTemp(AsyncDeleteCreate));
-					}
-
-					if (!bIsUsingNullDevice)
-					{
-						StartRunningNullDevice();
-					}
-
-					// Return FALSE, as null can run with whatever the same config we were using before.
-					return false;
-			}
-			else // Running...
-			{
-				if (ActiveDeviceSwap.IsReady())  // Finished?
-				{
-					SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckThreadedDeviceSwap_FinishedJobSwitchOver, FColor::Blue);
-
-					XAudio2System = ActiveDeviceSwap.Get().XAudio2System;
-					OutputAudioStreamMasteringVoice = ActiveDeviceSwap.Get().OutputAudioStreamMasteringVoice;
-					OutputAudioStreamSourceVoice = ActiveDeviceSwap.Get().OutputAudioStreamSourceVoice;
-
-					// Success?
-					if (XAudio2System && OutputAudioStreamSourceVoice && OutputAudioStreamMasteringVoice)
-					{
-						HRESULT Result;
-						{
-							SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckThreadedDeviceSwap_StartEngine, FColor::Blue);
-							Result = XAudio2System->StartEngine();
-						}
-						if (SUCCEEDED(Result))
-						{
-							if (bIsUsingNullDevice)
-							{
-								StopRunningNullDevice();
-							}
-
-							StopGeneratingAudio();
-							bDidStopGeneratingAudio = true;
-
-							// Copy our new Device Info into our active one.
-							AudioStreamInfo.DeviceInfo = ActiveDeviceSwap.Get().DeviceInfo;
-
-							// Display our new XAudio2 Mastering voice details.
-							UE_LOG(LogAudioMixer, Display, TEXT("Successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s), Reason=%s, InstanceID=%d, DurationMS=%.2f"),
-								(uint32)AudioStreamInfo.DeviceInfo.NumChannels, (uint32)AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name, *ActiveDeviceSwap.Get().SwapReason, InstanceID, ActiveDeviceSwap.Get().SuccessfullDurationMs);
-
-							// Reinitialize the output circular buffer to match the buffer math of the new audio device.
-							const int32 NumOutputSamples = AudioStreamInfo.NumOutputFrames * AudioStreamInfo.DeviceInfo.NumChannels;
-							if (ensure(NumOutputSamples > 0))
-							{
-								OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
-							}
-						}
-						else
-						{
-							XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->StartEngine()", Result, {/* nop */});
-						}
-					}
-					else // We either failed to init or deliberately switched to null device.
-					{
-						// Null renderer doesn't/shouldn't care about the format, so leave the format as it was before.
-					}
-
-					{
-						SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckThreadedDeviceSwap_EndSwap, FColor::Blue);
-						bIsInDeviceSwap = false;
-						ActiveDeviceSwap.Reset();
-					}
-				}
-			}
-		}
-#endif //PLATFORM_WINDOWS
-
-		return bDidStopGeneratingAudio;
-	}
-
-	bool FMixerPlatformXAudio2::AllowDeviceSwap()
-	{
-
-		double CurrentTime = FPlatformTime::Seconds();
-
-		// If we're already in the process of swapping, we do not want to "double-trigger" a swap
-		if (bMoveAudioStreamToNewAudioDevice)
-		{
-			LastDeviceSwapTime = CurrentTime;
-			return false;
-		}
-
-		// Some devices spam device swap notifications, so we want to rate-limit them to prevent double/triple triggering.
-		static const int32 MinSwapTimeMs = 10;
-		if (CurrentTime - LastDeviceSwapTime > (double)MinSwapTimeMs / 1000.0)
-		{
-			LastDeviceSwapTime = CurrentTime;
-			return true;
-		}
-
-		return false;
-	}
-
 	bool FMixerPlatformXAudio2::ResetXAudio2System()
 	{
 		SAFE_RELEASE(XAudio2System);
@@ -562,6 +541,9 @@ namespace Audio
 			AUDIO_PLATFORM_LOG_ONCE(TEXT("XAudio2 was already tore down."), Warning);
 			return false;
 		}
+		
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
 
 		if (XAudio2System)
 		{
@@ -936,7 +918,7 @@ namespace Audio
 			// Store the device ID here in case it is removed. We can switch back if the device comes back.
 			if (Params.bRestoreIfRemoved)
 			{
-				OriginalAudioDeviceId = AudioStreamInfo.DeviceInfo.DeviceId;
+				SetOriginalAudioDeviceId(AudioStreamInfo.DeviceInfo.DeviceId);
 			}
 
 #if PLATFORM_WINDOWS			
@@ -1042,9 +1024,12 @@ namespace Audio
 			return false;
 		}
 
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
 		// If we're closing the stream, we're not interested in the results of the device swap. 
 		// Reset the handle to the future.
-		ActiveDeviceSwap.Reset();
+		ResetActiveDeviceSwapFuture();
 			
 		if (bIsDeviceOpen && !StopAudioStream())
 		{
@@ -1062,13 +1047,13 @@ namespace Audio
 			OutputAudioStreamSourceVoice = nullptr;
 		}
 
-		check(OutputAudioStreamMasteringVoice || bIsUsingNullDevice);
 		if (OutputAudioStreamMasteringVoice)
 		{
 			OutputAudioStreamMasteringVoice->DestroyVoice();
 			OutputAudioStreamMasteringVoice = nullptr;
 		}
-		else
+
+		if (bIsUsingNullDevice)
 		{
 			StopRunningNullDevice();
 		}
@@ -1083,19 +1068,28 @@ namespace Audio
 	bool FMixerPlatformXAudio2::StartAudioStream()
 	{
 		UE_LOG(LogAudioMixer, Log, TEXT("FMixerPlatformXAudio2::StartAudioStream() called. InstanceID=%d"), InstanceID);
-		// Start generating audio with our output source voice
-		BeginGeneratingAudio();
 
 		// If we already have a source voice, we can just restart it
 		if (OutputAudioStreamSourceVoice)
 		{
-			AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
 			OutputAudioStreamSourceVoice->Start();
 		}
 		else
 		{
 			check(!bIsUsingNullDevice);
 			StartRunningNullDevice();
+		}
+		
+		// Start generating audio with our output source voice
+		// Can be called during device swap when AudioRenderEvent can be null
+		if (nullptr == AudioRenderEvent)
+		{
+			// This will set AudioStreamInfo.StreamState to EAudioOutputStreamState::Running
+			BeginGeneratingAudio();
+		}
+		else
+		{
+			AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
 		}
 
 		return true;
@@ -1110,6 +1104,9 @@ namespace Audio
 		}
 
 		UE_LOG(LogAudioMixer, Log, TEXT("FMixerPlatformXAudio2::StopAudioStream() called. InstanceID=%d"), InstanceID);
+
+		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
+		FScopeLock Lock(&DeviceSwapCriticalSection);
 
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
 		{
@@ -1134,272 +1131,21 @@ namespace Audio
 	bool FMixerPlatformXAudio2::CheckAudioDeviceChange()
 	{
 #if XAUDIO_SUPPORTS_DEVICE_DETAILS
-
-		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_CheckAudioDeviceChange, FColor::Blue);
-
-		// Use threaded version? (It also requires the info cache).
-		if (IAudioMixer::ShouldUseThreadedDeviceSwap() && IAudioMixer::ShouldUseDeviceInfoCache())
-		{
-			return CheckThreadedDeviceSwap();
-		}
-
-		FScopeLock Lock(&AudioDeviceSwapCriticalSection);
-		if (bMoveAudioStreamToNewAudioDevice)
-		{
-			bMoveAudioStreamToNewAudioDevice = false;
-
-			return MoveAudioStreamToNewAudioDevice(NewAudioDeviceId);
-		}
+		return FAudioMixerPlatformSwappable::CheckAudioDeviceChange();
+#else
+		return false;
 #endif
-		return false;
 	}
-
-	bool FMixerPlatformXAudio2::RequestDeviceSwap(const FString& DeviceID, bool bInForce, const TCHAR* InReason)
-	{
-		if (!AllowDeviceSwap() && !bInForce)
-		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("NOT-ALLOWING attempt to swap audio render device to new device: '%s', because: '%s', force=%d, InstanceID=%d"),
-				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-				InReason ? InReason : TEXT("None specified"),
-				(int32)bInForce,
-				InstanceID
-			);
-			return false;
-		}
-
-		if (AudioDeviceSwapCriticalSection.TryLock())
-		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d, InstanceID=%d"),
-				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
-				InReason ? InReason : TEXT("None specified"),
-				(int32)bInForce,
-				InstanceID
-			);
-
-			NewAudioDeviceId = DeviceID;
-			bMoveAudioStreamToNewAudioDevice = true;
-			DeviceSwapReason = InReason;
-			
-			AudioDeviceSwapCriticalSection.Unlock();
-
-			return true;
-		}
-
-		UE_CLOG(bInForce,LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::RequestDeviceSwap(), Failed to acquire CS, device swap to '%s', will be ignored. InstanceID=%d"),
-			!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"), InstanceID );
-		return false;
-	}
-		
-	bool FMixerPlatformXAudio2::MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId)
+	
+	bool FMixerPlatformXAudio2::MoveAudioStreamToNewAudioDevice()
 	{
 		bool bDidStopGeneratingAudio = false;
-
 #if XAUDIO_SUPPORTS_DEVICE_DETAILS
-
-		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice, FColor::Blue);
-
-		uint32 NumDevices = 0;
-		if (!GetNumOutputDevices(NumDevices))
-		{
-			return bDidStopGeneratingAudio;
-		}
-
-		// If we're running the null device, This function is called every second or so.
-		// Because of this, we early exit from this function if we're running the null device
-		// and there still are no devices.
-		const bool bTrySwitchToHardwareDevice = NumDevices > 0;
-		const bool bContinueUsingNullDevice = bIsUsingNullDevice && !bTrySwitchToHardwareDevice;
-		const bool bSwitchToNullDevice = !bIsUsingNullDevice && !bTrySwitchToHardwareDevice;
-
-		if (bContinueUsingNullDevice)
-		{
-			// Audio device was not changed. Return false to avoid downstream device change logic.
-			return bDidStopGeneratingAudio;
-		}
-
-		UE_LOG(LogAudioMixer, Log, TEXT("Resetting audio stream to device id '%s'"), 
-			!InNewDeviceId.IsEmpty() ? *InNewDeviceId : TEXT("[System Default]") );
-
-		// Device swaps require reinitialization of output buffers to handle
-		// different channel formats. Stop generating audio to protect against
-		// accessing the OutputBuffer.
-		StopGeneratingAudio();
-		bDidStopGeneratingAudio = true;
-
-		// Stop currently running device
-		if (bIsUsingNullDevice)
-		{
-			StopRunningNullDevice();
-		}
-		else
-		{
-			// Not initialized!
-			if (!bIsInitialized)
-			{
-				return bDidStopGeneratingAudio;
-			}
-
-			SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_DestroyVoices, FColor::Blue);
-
-			// If an XAudio2 callback is in flight,
-			// we have to wait for it here.
-			FScopeLock ScopeLock(&DeviceSwapCriticalSection);
-
-			// Now that we've properly locked, raise the bIsInDeviceSwap flag
-			// in case FlushSourceBuffers() calls OnBufferEnd on this thread,
-			// and DeviceSwapCriticalSection.TryLock() is still returning true
-			bIsInDeviceSwap = true;
-
-			// Flush all buffers. Because we've locked DeviceSwapCriticalSection, ReadNextBuffer will early exit and we will not submit any additional buffers.
-			if (OutputAudioStreamSourceVoice)
-			{
-				OutputAudioStreamSourceVoice->FlushSourceBuffers();
-			}
-
-			if (OutputAudioStreamSourceVoice)
-			{
-				// Then destroy the current audio stream source voice
-				OutputAudioStreamSourceVoice->DestroyVoice();
-				OutputAudioStreamSourceVoice = nullptr;
-			}
-
-			// Now destroy the mastering voice
-			if (OutputAudioStreamMasteringVoice)
-			{
-				OutputAudioStreamMasteringVoice->DestroyVoice();
-				OutputAudioStreamMasteringVoice = nullptr;
-			}
-
-			bIsInDeviceSwap = false;
-		}
-
-		// In order to resume audio playback, this function must return true. 
-		// All code paths below return true, even it they encounter an error.
-		
-		if (bTrySwitchToHardwareDevice)
-		{
-			if (!ResetXAudio2System())
-			{
-				// Reinitializing the XAudio2System failed, so we have to exit here.
-				return bDidStopGeneratingAudio;
-			}
-
-			// Now get info on the new audio device we're trying to reset to
-			uint32 DeviceIndex = AUDIO_MIXER_DEFAULT_DEVICE_INDEX;
-			if (!InNewDeviceId.IsEmpty())
-			{
-				// XAudio2 for HoloLens doesn't have GetDeviceDetails, use local wrapper instead
-				FAudioPlatformDeviceInfo DeviceDetails;
-				for (uint32 i = 0; i < NumDevices; ++i)
-				{
-					GetOutputDeviceInfo(i, DeviceDetails);
-					if (DeviceDetails.DeviceId == InNewDeviceId)
-					{
-						DeviceIndex = i;
-						break;
-					}
-				}
-			}
-
-			// Update the audio stream info to the new device info
-			AudioStreamInfo.OutputDeviceIndex = DeviceIndex;
-
-			// Get the output device info at this new index
-			GetOutputDeviceInfo(AudioStreamInfo.OutputDeviceIndex, AudioStreamInfo.DeviceInfo);
-
-			// Create a new master voice
-			{
-				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_CreateMaster, FColor::Blue);
-
-				// open up on the default device
-				OutputAudioStreamMasteringVoice = nullptr;
-				XAUDIO2_CALL_AND_HANDLE_ERROR(
-					XAudio2System->CreateMasteringVoice(
-					&OutputAudioStreamMasteringVoice,
-					AudioStreamInfo.DeviceInfo.NumChannels,
-					AudioStreamInfo.DeviceInfo.SampleRate,
-					0,
-					*AudioStreamInfo.DeviceInfo.DeviceId,
-					nullptr,
-					AudioCategory_GameEffects),
-					/* nop */);
-							
-				UE_CLOG(OutputAudioStreamMasteringVoice, LogAudioMixer, Display, TEXT("XAudio2 CreateMasterVoice Channels=%u SampleRate=%u DeviceId=%s Name=%s"),
-					AudioStreamInfo.DeviceInfo.NumChannels, AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name
-				);
-			}
-
-			// Setup the format of the output source voice
-			WAVEFORMATEX Format = { 0 };
-			Format.nChannels = AudioStreamInfo.DeviceInfo.NumChannels;
-			Format.nSamplesPerSec = OpenStreamParams.SampleRate;
-			Format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
-			Format.nAvgBytesPerSec = Format.nSamplesPerSec * sizeof(float) * Format.nChannels;
-			Format.nBlockAlign = sizeof(float) * Format.nChannels;
-			Format.wBitsPerSample = sizeof(float) * 8;
-
-			{				
-				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_CreateSource, FColor::Blue);
-
-				// Create the output source voice
-				OutputAudioStreamSourceVoice = nullptr;
-					XAUDIO2_CALL_AND_HANDLE_ERROR(
-						XAudio2System->CreateSourceVoice(&OutputAudioStreamSourceVoice, &Format, XAUDIO2_VOICE_NOPITCH, 2.0f, &OutputVoiceCallback),
-						/* nop */);
-			}
-
-			// Reinitialize the output circular buffer to match the buffer math of the new audio device.
-			const int32 NumOutputSamples = AudioStreamInfo.NumOutputFrames * AudioStreamInfo.DeviceInfo.NumChannels;
-			if (ensure(NumOutputSamples > 0))
-			{
-				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_OutBufferInit, FColor::Blue);
-				OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
-			}
-		}
-		else
-		{	
-			check(bSwitchToNullDevice);
-
-			// If we don't have any hardware playback devices available, use the null device callback to render buffers.
-			// NullDevice is started when OutputAudioStreamSourceVoice is null
-			check(nullptr == OutputAudioStreamSourceVoice);
-
-			return bDidStopGeneratingAudio;
-		}
-		
-#endif // #if PLATFORM_WINDOWS
-
-		return bDidStopGeneratingAudio; 
+		bDidStopGeneratingAudio = FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice();
+#endif // XAUDIO_SUPPORTS_DEVICE_DETAILS
+		return bDidStopGeneratingAudio;
 	}
-
-	void FMixerPlatformXAudio2::ResumePlaybackOnNewDevice()
-	{
-		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_ResumePlaybackOnNewDevice, FColor::Blue);
-		
-		int32 NumSamplesPopped = 0;
-		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);
-		SubmitBuffer(PoppedAudio.GetData());
-
-		check(OpenStreamParams.NumFrames * AudioStreamInfo.DeviceInfo.NumChannels == OutputBuffer.GetNumSamples());
-
-		if (nullptr == AudioRenderEvent)
-		{
-			BeginGeneratingAudio();
-		}
-
-		AudioRenderEvent->Trigger();
-
-		if (OutputAudioStreamSourceVoice)
-		{
-			// Start the voice streaming
-			OutputAudioStreamSourceVoice->Start();
-		}
-		else
-		{
-			StartRunningNullDevice();
-		}
-	}
-
+	
 	void FMixerPlatformXAudio2::SubmitBuffer(const uint8* Buffer)
 	{
 		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_SubmitBuffer, FColor::Blue);
@@ -1423,6 +1169,58 @@ namespace Audio
 		}
 	}
 
+	bool FMixerPlatformXAudio2::InitializeDeviceSwapContext(const FString& InRequestedDeviceID, const TCHAR* InReason)
+	{
+		check(GetDeviceInfoCache());
+
+		// Look up device. Blank name looks up current default.
+		const FName NewDeviceName = *InRequestedDeviceID;
+		TOptional<FAudioPlatformDeviceInfo> DeviceInfo;
+		
+		if (TOptional<FAudioPlatformDeviceInfo> TempDeviceInfo = GetDeviceInfoCache()->FindActiveOutputDevice(NewDeviceName))
+		{
+			if (TempDeviceInfo.IsSet())
+			{
+				if (IsDeviceInfoValid(*TempDeviceInfo))
+				{
+					DeviceInfo = MoveTemp(TempDeviceInfo);
+				}
+				else
+				{
+					UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring attempt to switch to device with unsupported params: Channels=%u, SampleRate=%u, Id=%s, Name=%s"),
+						(uint32)TempDeviceInfo->NumChannels, (uint32)TempDeviceInfo->SampleRate, *TempDeviceInfo->DeviceId, *TempDeviceInfo->Name);
+					return false;
+				}
+			}
+		}
+		
+		return InitDeviceSwapContextInternal(InRequestedDeviceID, InReason, DeviceInfo);
+	}
+
+	bool FMixerPlatformXAudio2::InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo)
+	{
+		// Access to device swap context must be protected by DeviceSwapCriticalSection
+		FScopeLock Lock(&DeviceSwapCriticalSection);
+
+		if (DeviceSwapContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::InitDeviceSwapContextInternal DeviceSwapContext in-flight, ignoring"));
+			return false;
+		}
+		
+		// Create the device swap context which will be valid over the course of the swap
+		DeviceSwapContext = MakeUnique<FXAudio2DeviceSwapContext>(InRequestedDeviceID, InReason);
+		if (!DeviceSwapContext.IsValid())
+		{
+			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::InitDeviceSwapContextInternal failed to create DeviceSwapContext"));
+			return false;
+		}
+
+		DeviceSwapContext->NewDevice = InDeviceInfo;
+
+		return true;
+	}
+	
 	FString FMixerPlatformXAudio2::GetDefaultDeviceName()
 	{
 		return FString();
@@ -1443,12 +1241,24 @@ namespace Audio
 
 	Audio::IAudioPlatformDeviceInfoCache* FMixerPlatformXAudio2::GetDeviceInfoCache() const
 	{
-		if (IAudioMixer::ShouldUseDeviceInfoCache())
+		if (ShouldUseDeviceInfoCache())
 		{
 			return DeviceInfoCache.Get();
 		}
 		// Disabled.
 		return nullptr;
+	}
+
+	bool FMixerPlatformXAudio2::IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const
+	{
+		if (InDeviceInfo.NumChannels <= XAUDIO2_MAX_AUDIO_CHANNELS &&
+			InDeviceInfo.SampleRate >= XAUDIO2_MIN_SAMPLE_RATE &&
+			InDeviceInfo.SampleRate <= XAUDIO2_MAX_SAMPLE_RATE)
+		{
+			return true;
+		}
+
+		return false;
 	}
 
 	void FMixerPlatformXAudio2::OnSessionDisconnect(IAudioMixerDeviceChangedListener::EDisconnectReason InReason)
@@ -1487,7 +1297,8 @@ namespace Audio
 
 	void FMixerPlatformXAudio2::OnCriticalError(HRESULT Error)
 	{
-		// Windows handles this via session events, so no need to handle that here...
+		// Windows should handle this via session events, log if we receive one.
+		UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::OnCriticalError: 0x%X: %s"), Error, *Audio::ToErrorFString(Error));
 	}
 	
 }

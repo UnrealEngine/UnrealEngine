@@ -38,6 +38,9 @@ namespace Audio {
 
 			/** The audio output stream is open and running. */
 			Running,
+
+			/** The audio device hardware is being swapped */
+			SwappingDevice,
 		};
 	}
 

@@ -3,14 +3,13 @@
 #pragma once
 
 #include "HAL/Platform.h"
-
-#if PLATFORM_WINDOWS
+#include "Windows/WindowsPlatformMisc.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
-
 THIRD_PARTY_INCLUDES_START
 #include <combaseapi.h>
 THIRD_PARTY_INCLUDES_END
+#include "Windows/HideWindowsPlatformTypes.h"
 
 namespace Audio
 {
@@ -42,8 +41,28 @@ namespace Audio
 			}
 		}
 	};
+
+	class FScopedCoInitialize final
+	{
+	public:
+		FScopedCoInitialize()
+		{
+#if PLATFORM_WINDOWS
+			bCoInitialized = FPlatformMisc::CoInitialize(ECOMModel::Multithreaded);
+#endif	
+		}
+
+		~FScopedCoInitialize()
+		{
+#if PLATFORM_WINDOWS
+			if (bCoInitialized)
+			{
+				FPlatformMisc::CoUninitialize();
+			}
+#endif
+		}
+	private:
+		bool bCoInitialized = false;
+	};
+
 }
-
-#include "Windows/HideWindowsPlatformTypes.h"
-
-#endif // PLATFORM_WINDOWS

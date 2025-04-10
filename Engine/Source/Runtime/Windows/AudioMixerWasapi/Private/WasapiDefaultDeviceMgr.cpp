@@ -36,14 +36,14 @@ namespace Audio
 		return MainRenderStreamDevice.IsValid() && MainRenderStreamDevice->IsInitialized();
 	}
 
-	int32 FWasapiDefaultDeviceMgr::GetNumFrames(const int32 InNumReqestedFrames) const
+	int32 FWasapiDefaultDeviceMgr::GetNumFrames(const int32 InNumRequestedFrames) const
 	{ 
 		if (MainRenderStreamDevice.IsValid())
 		{
-			return MainRenderStreamDevice->GetNumFrames(InNumReqestedFrames);
+			return MainRenderStreamDevice->GetNumFrames(InNumRequestedFrames);
 		}
 
-		return InNumReqestedFrames;
+		return InNumRequestedFrames;
 	}
 
 	bool FWasapiDefaultDeviceMgr::OpenAudioStream(const TArray<FWasapiRenderStreamParams>& InParams)
@@ -63,7 +63,7 @@ namespace Audio
 			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream null EventHandle"));
 			return false;
 		}
-
+		
 		if (!MainRenderStreamDevice->OpenAudioStream(InParams[0], EventHandle))
 		{
 			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream failed to open main audio device"));
@@ -75,9 +75,14 @@ namespace Audio
 
 	bool FWasapiDefaultDeviceMgr::CloseAudioStream()
 	{
-		if (RenderDeviceThread.IsValid())
+		RenderDeviceThread.Reset();
+		
+		if (MainRenderStreamDevice.IsValid())
 		{
-			return MainRenderStreamDevice->CloseAudioStream();
+			bool bCloseSucceeded = MainRenderStreamDevice->CloseAudioStream();
+			MainRenderStreamDevice.Reset();
+
+			return bCloseSucceeded;
 		}
 
 		return false;

@@ -7,6 +7,13 @@
 
 namespace Audio
 {
+	uint32 FAudioMixerWasapiRenderStream::GetMinimumBufferSize(const uint32 InSampleRate)
+	{
+		// Can be called prior to InitializeHardware
+		// Makes assumption about minimum buffer size which we verify in InitializeHardware
+		return InSampleRate / 100;
+	}
+
 	FAudioMixerWasapiRenderStream::FAudioMixerWasapiRenderStream()
 	{
 	}
@@ -64,6 +71,8 @@ namespace Audio
 		REFERENCE_TIME DevicePeriodRefTime = 0;
 		// The second param to GetDevicePeriod is only valid for exclusive mode
 		// Note that GetDevicePeriod returns ref time which is sample rate agnostic
+		// In testing, IAudioClient3::GetSharedModeEnginePeriod() appears to return the same value as
+		// IAudioClient::GetDevicePeriod() so we use the older API.
 		Result = TempAudioClient->GetDevicePeriod(&DevicePeriodRefTime, nullptr);
 		if (FAILED(Result))
 		{
@@ -72,14 +81,30 @@ namespace Audio
 		}
 
 		DefaultDevicePeriod = FWasapiAudioUtils::RefTimeToFrames(DevicePeriodRefTime, InParams.SampleRate);
+		if (DefaultDevicePeriod == 0)
+		{
+			UE_LOG(LogAudioMixerWasapi, Error, TEXT("OpenAudioStream failed DefaultDevicePeriod = %d"), DefaultDevicePeriod);
+			return false;
+		}
 
-		REFERENCE_TIME DesiredBufferDuration = FWasapiAudioUtils::FramesToRefTime(FMath::Max<uint32>(InParams.NumFrames, DefaultDevicePeriod), InParams.SampleRate);
-		// Add two times the device period to the buffer size to ensure buffer phasing isn't an issue with larger buffer sizes.
-		// For example, with an engine period of 1024 and a device period of 480, we'll have two device periods to fetch the next engine buffer before underruning. 
-		DesiredBufferDuration += (DevicePeriodRefTime * 2);
-
+		// Verify that our assumption about the minimum/default buffer size is correct
+		check(DefaultDevicePeriod == GetMinimumBufferSize(InParams.SampleRate));
+		
+		// Determine buffer size to use. 
+		uint32 BufferFramesToRequest = FMath::Max<uint32>(InParams.NumFrames, DefaultDevicePeriod);
+		
+		// If the engine buffer size is not an integral multiple of the device period then we must
+		// account for buffer phasing by padding the requested buffer size.
+		if (BufferFramesToRequest % DefaultDevicePeriod != 0)
+		{
+			// Round up to nearest multiple of the device period
+			uint32 Multiple = FMath::CeilToInt32(static_cast<float>(BufferFramesToRequest + DefaultDevicePeriod - 1) / DefaultDevicePeriod);
+			BufferFramesToRequest = DefaultDevicePeriod * Multiple;
+		}
+		REFERENCE_TIME DesiredBufferDuration = FWasapiAudioUtils::FramesToRefTime(BufferFramesToRequest, InParams.SampleRate);
+		
 		// For shared mode, this is required to be zero
-		const REFERENCE_TIME Periodicity = 0;
+		constexpr REFERENCE_TIME Periodicity = 0;
 
 		// Audio events will be delivered to us rather than needing to poll
 		uint32 Flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
@@ -139,9 +164,9 @@ namespace Audio
 		return bIsInitialized;
 	}
 
-	int32 FAudioMixerWasapiRenderStream::GetNumFrames(const int32 InNumReqestedFrames) const
+	int32 FAudioMixerWasapiRenderStream::GetNumFrames(const int32 InNumRequestedFrames) const
 	{
-		return FMath::Max<uint32>(InNumReqestedFrames, DefaultDevicePeriod);
+		return InNumRequestedFrames;
 	}
 
 	bool FAudioMixerWasapiRenderStream::OpenAudioStream(const FWasapiRenderStreamParams& InParams, HANDLE InEventHandle)

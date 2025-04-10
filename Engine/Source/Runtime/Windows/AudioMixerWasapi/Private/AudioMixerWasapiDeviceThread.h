@@ -6,6 +6,7 @@
 
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "IAudioMixerWasapiDeviceManager.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
@@ -92,7 +93,7 @@ namespace Audio
 		/**
 		 * Start - Creates the FRunnableThread object which immediately begins running the FAudioMixerWasapiRunnable member.
 		 * 
-		 * @return - Boolean indicating of the thread was succesfully created.
+		 * @return - Boolean indicating of the thread was successfully created.
 		 */
 		bool Start();
 
@@ -100,9 +101,9 @@ namespace Audio
 		 * Stop - Gracefully shuts down the thread.
 		 */
 		void Stop();
-
+		
 		/**
-		 * Abort - Performs non-graceful shutdown of thread which will close the underyling thread handle 
+		 * Abort - Performs non-graceful shutdown of thread which will close the underlying thread handle 
 		 * without waiting for it to finish.
 		 */
 		void Abort();

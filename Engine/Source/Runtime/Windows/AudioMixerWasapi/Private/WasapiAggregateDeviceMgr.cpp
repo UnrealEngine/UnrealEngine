@@ -91,14 +91,14 @@ namespace Audio
 		return bIsInitialized;
 	}
 
-	int32 FWasapiAggregateDeviceMgr::GetNumFrames(const int32 InNumReqestedFrames) const
+	int32 FWasapiAggregateDeviceMgr::GetNumFrames(const int32 InNumRequestedFrames) const
 	{
 		if (!RenderStreamDevices.IsEmpty())
 		{
-			return RenderStreamDevices[0]->GetNumFrames(InNumReqestedFrames);
+			return RenderStreamDevices[0]->GetNumFrames(InNumRequestedFrames);
 		}
 
-		return InNumReqestedFrames;
+		return InNumRequestedFrames;
 	}
 
 	bool FWasapiAggregateDeviceMgr::OpenAudioStream(const TArray<FWasapiRenderStreamParams>& InParams)
@@ -126,7 +126,7 @@ namespace Audio
 			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream error creating EventHandles"));
 			return false;
 		}
-
+		
 		for (uint32 Index = 0; Index < NumRenderDevices; ++Index)
 		{
 			if (!RenderStreamDevices[Index]->OpenAudioStream(InParams[Index], EventHandles[Index]))
@@ -141,6 +141,8 @@ namespace Audio
 
 	bool FWasapiAggregateDeviceMgr::CloseAudioStream()
 	{
+		RenderDeviceThread.Reset();
+		
 		if (!RenderStreamDevices.IsEmpty())
 		{
 			bool bDidAllClose = true;

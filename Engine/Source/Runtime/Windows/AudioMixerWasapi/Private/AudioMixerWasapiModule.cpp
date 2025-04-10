@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AudioMixerWasapiModule.h"
 #include "AudioMixerWasapi.h"
 #include "AudioMixerWasapiLog.h"
 #include "Features/IModularFeatures.h"
@@ -8,30 +9,28 @@
 
 DEFINE_LOG_CATEGORY(LogAudioMixerWasapi);
 
-class FAudioMixerModuleWasapi : public IAudioDeviceModule
+void FAudioMixerModuleWasapi::StartupModule()
 {
-public:
-	virtual void StartupModule() override
-	{
-		IAudioDeviceModule::StartupModule();
+	IAudioDeviceModule::StartupModule();
 
-		FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
-		FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
-	}
+	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixer"));
+	FModuleManager::Get().LoadModuleChecked(TEXT("AudioMixerCore"));
+}
 
-	virtual bool IsAudioMixerModule() const override
-	{
-		return true;
-	}
+bool FAudioMixerModuleWasapi::IsAudioMixerModule() const
+{
+	return true;
+}
 
-	virtual Audio::IAudioMixerPlatformInterface* CreateAudioMixerPlatformInterface() override
-	{
-		bool bUseWasapiAggregateDevice = false;
+Audio::IAudioMixerPlatformInterface* FAudioMixerModuleWasapi::CreateAudioMixerPlatformInterface()
+{
+	bool bUseWasapiAggregateDevice = false;
 
-		GConfig->GetBool(TEXT("Audio"), TEXT("UseWasapiAggregateDevice"), bUseWasapiAggregateDevice, GEngineIni);
+	GConfig->GetBool(TEXT("Audio"), TEXT("UseWasapiAggregateDevice"), bUseWasapiAggregateDevice, GEngineIni);
 
-		return new Audio::FAudioMixerWasapi(bUseWasapiAggregateDevice);
-	}
-};
+	return new Audio::FAudioMixerWasapi(bUseWasapiAggregateDevice);
+}
 
+#if PLATFORM_WINDOWS
 IMPLEMENT_MODULE(FAudioMixerModuleWasapi, AudioMixerWasapi);
+#endif //PLATFORM_WINDOWS

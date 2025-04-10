@@ -10,26 +10,34 @@ namespace Audio
 {
 	bool FWasapiAggregateRenderStream::InitializeHardware(const FWasapiRenderStreamParams& InParams)
 	{
-		DirectOutBuffers.Reset();
-		DirectOutBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
-
-		for (TCircularAudioBuffer<float>& Buffer : DirectOutBuffers)
+		if (FAudioMixerWasapiRenderStream::InitializeHardware(InParams))
 		{
-			int32 NumOutputBuffers = FMath::Max(InParams.NumBuffers, 2);
-			int32 BufferCapacity = InParams.NumFrames * NumOutputBuffers;
+			DirectOutBuffers.Reset();
+			DirectOutBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
+		
+			for (TCircularAudioBuffer<float>& Buffer : DirectOutBuffers)
+			{
+				int32 NumOutputBuffers = FMath::Max(InParams.NumBuffers, 2);
+				int32 BufferCapacity = InParams.NumFrames * NumOutputBuffers;
 
-			Buffer.SetCapacity(BufferCapacity);
+				Buffer.SetCapacity(BufferCapacity);
+			}
+
+			InterleaveBuffers.Reset();
+			InterleaveBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
+
+			const uint32 MinBufferSize = GetMinimumBufferSize(InParams.SampleRate);			
+			WriteNumFrames = FMath::Max(MinBufferSize, InParams.NumFrames);
+
+			for (FAlignedFloatBuffer& Buffer : InterleaveBuffers)
+			{
+				Buffer.SetNumZeroed(WriteNumFrames);
+			}
+
+			return true;
 		}
 
-		InterleaveBuffers.Reset();
-		InterleaveBuffers.SetNum(InParams.HardwareDeviceInfo.NumChannels);
-
-		for (FAlignedFloatBuffer& Buffer : InterleaveBuffers)
-		{
-			Buffer.SetNumZeroed(InParams.NumFrames);
-		}
-
-		return FAudioMixerWasapiRenderStream::InitializeHardware(InParams);
+		return false;
 	}
 
 	bool FWasapiAggregateRenderStream::StartAudioStream()
@@ -61,20 +69,21 @@ namespace Audio
 			uint32 NumFramesPadding = 0;
 			AudioClient->GetCurrentPadding(&NumFramesPadding);
 
-			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is gauranteed to 
+			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is guaranteed to 
 			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
 			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
 			// to determine how much space is available currently in the buffer.
 			const int32 NumFramesAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
-			if (NumFramesAvailable >= static_cast<int32>(RenderStreamParams.NumFrames))
+			
+			if (NumFramesAvailable >= WriteNumFrames)
 			{
 				uint8* RenderBufferPtr = nullptr;
 
-				if (SUCCEEDED(RenderClient->GetBuffer(RenderStreamParams.NumFrames, &RenderBufferPtr)))
+				if (SUCCEEDED(RenderClient->GetBuffer(WriteNumFrames, &RenderBufferPtr)))
 				{
-					InterleaveOutput((float*)RenderBufferPtr, RenderStreamParams.NumFrames);
+					InterleaveOutput((float*)RenderBufferPtr, WriteNumFrames);
 					
-					HRESULT Result = RenderClient->ReleaseBuffer(RenderStreamParams.NumFrames, 0 /* flags */);
+					HRESULT Result = RenderClient->ReleaseBuffer(WriteNumFrames, 0 /* flags */);
 					if (FAILED(Result))
 					{
 						++CallbackBufferErrors;
@@ -103,7 +112,7 @@ namespace Audio
 
 				if (DirectOutBuffers[Index].Num() >= InNumFrames)
 				{
-					const int32 NumFramesPopped = DirectOutBuffers[Index].Pop(InterleaveBuffers[Index].GetData(), RenderStreamParams.NumFrames);
+					const int32 NumFramesPopped = DirectOutBuffers[Index].Pop(InterleaveBuffers[Index].GetData(), InNumFrames);
 				}
 			}
 

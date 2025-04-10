@@ -4,7 +4,6 @@
 
 #include "AudioMixer.h"	
 #include "IAudioMixerWasapiDeviceManager.h"
-#include "Misc/ScopeRWLock.h"
 #include "WasapiAudioFormat.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -27,7 +26,7 @@ namespace Audio
 	/**
 	 * FAudioMixerWasapiRenderStream
 	 */
-	class FAudioMixerWasapiRenderStream
+	class FAudioMixerWasapiRenderStream : public IDeviceRenderCallback
 	{
 	public:
 
@@ -37,17 +36,18 @@ namespace Audio
 		virtual bool InitializeHardware(const FWasapiRenderStreamParams& InParams);
 		virtual bool TeardownHardware();
 		virtual bool IsInitialized() const;
-		virtual int32 GetNumFrames(const int32 InNumReqestedFrames) const;
+		virtual int32 GetNumFrames(const int32 InNumRequestedFrames) const;
 		virtual bool OpenAudioStream(const FWasapiRenderStreamParams& InParams, HANDLE InEventHandle);
 		virtual bool CloseAudioStream();
 		virtual bool StartAudioStream();
 		virtual bool StopAudioStream();
 		virtual void SubmitBuffer(const uint8* Buffer, const SIZE_T InNumFrames) { }
 		virtual void SubmitDirectOutBuffer(const int32 InChannelIndex, const FAlignedFloatBuffer& InBuffer) { }
-		virtual void DeviceRenderCallback() = 0;
+
+		static uint32 GetMinimumBufferSize(const uint32 InSampleRate);
 
 	protected:
-
+		
 		/** COM pointer to the WASAPI audio client object. */
 		TComPtr<IAudioClient3> AudioClient;
 

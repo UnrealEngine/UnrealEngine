@@ -121,19 +121,15 @@ namespace Audio
 			return;
 		}
 		
-		if (AudioDeviceSwapCriticalSection.TryLock())
+		// If the device that was added is our original device and our current device is NOT our original device, 
+		// move our audio stream to this newly added device.
+		const FString AudioDeviceId = GetOriginalAudioDeviceId();
+		if (AudioStreamInfo.DeviceInfo.DeviceId != AudioDeviceId && DeviceId == AudioDeviceId)
 		{
-			// If the device that was added is our original device and our current device is NOT our original device, 
-			// move our audio stream to this newly added device.
-			if (AudioStreamInfo.DeviceInfo.DeviceId != OriginalAudioDeviceId && DeviceId == OriginalAudioDeviceId)
-			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2: Original audio device re-added. Moving audio back to original audio device: DeviceName=%s, bRenderDevice=%d, InstanceID=%d"), 
-					*WindowsNotificationClient->GetFriendlyName(*OriginalAudioDeviceId), (int32)bIsRenderDevice, InstanceID);
+			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2: Original audio device re-added. Moving audio back to original audio device: DeviceName=%s, bRenderDevice=%d, InstanceID=%d"), 
+				*WindowsNotificationClient->GetFriendlyName(*AudioDeviceId), (int32)bIsRenderDevice, InstanceID);
 
-				RequestDeviceSwap(OriginalAudioDeviceId, /*force */ true, TEXT("FMixerPlatformXAudio2::OnDeviceAdded"));
-			}
-
-			AudioDeviceSwapCriticalSection.Unlock();
+			RequestDeviceSwap(AudioDeviceId, /*force */ true, TEXT("FMixerPlatformXAudio2::OnDeviceAdded"));
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
@@ -150,17 +146,13 @@ namespace Audio
 			return;
 		}
 		
-		if (AudioDeviceSwapCriticalSection.TryLock())
+		// If the device we're currently using was removed... then switch to the new default audio device.
+		if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId)
 		{
-			// If the device we're currently using was removed... then switch to the new default audio device.
-			if (AudioStreamInfo.DeviceInfo.DeviceId == DeviceId)
-			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2: Audio device removed [%s], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d"), 
-					*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
+			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2: Audio device removed [%s], falling back to other windows default device. bIsRenderDevice=%d, InstanceID=%d"), 
+				*WindowsNotificationClient->GetFriendlyName(DeviceId), (int32)bIsRenderDevice, InstanceID);
 
-				RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FMixerPlatformXAudio2::OnDeviceRemoved"));
-			}
-			AudioDeviceSwapCriticalSection.Unlock();
+			RequestDeviceSwap(TEXT(""), /* force */ true, TEXT("FMixerPlatformXAudio2::OnDeviceRemoved"));
 		}
 
 		if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())

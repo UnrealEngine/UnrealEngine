@@ -4,12 +4,8 @@
 
 #include "HAL/Platform.h"
 
-#if PLATFORM_WINDOWS
-
 #include "AudioMixer.h"
-#include "Misc/ScopeRWLock.h"
 #include "ScopedCom.h"
-#include <atomic>
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/AllowWindowsPlatformAtomics.h"
@@ -112,5 +108,3 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 };
 
 }// namespace Audio
-
-#endif //PLATFORM_WINDOWS

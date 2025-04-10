@@ -4,8 +4,6 @@
 
 #include "HAL/Platform.h"
 
-#if PLATFORM_WINDOWS
-
 #include "AudioMixer.h"	
 #include "Windows/AllowWindowsPlatformTypes.h"
 
@@ -52,5 +50,3 @@ namespace Audio
 	}
 
 }
-
-#endif //PLATFORM_WINDOWS

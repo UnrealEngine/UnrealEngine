@@ -22,11 +22,15 @@ namespace Audio
 		virtual bool InitializeHardware(const FWasapiRenderStreamParams& InParams) override;
 		virtual bool StartAudioStream() override;
 		virtual void SubmitDirectOutBuffer(const int32 InChannelIndex, const FAlignedFloatBuffer& InBuffer) override;
-		virtual void DeviceRenderCallback() override;
 		//~ End FAudioMixerWasapiRenderStream
+
+		//~ Begin IDeviceRenderCallback
+		virtual void DeviceRenderCallback() override;
+		//~ End IDeviceRenderCallback
 
 	private:
 
+		int32 WriteNumFrames = 0;
 		TArray<FAlignedFloatBuffer> InterleaveBuffers;
 		TArray<TCircularAudioBuffer<float>> DirectOutBuffers;
 

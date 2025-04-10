@@ -15,7 +15,7 @@ namespace Audio
 	 * This provides the ability to address more than 8 channels of a physical device using the
 	 * Windows Audio Streaming API (WASAPI).
 	 */
-	class FWasapiAggregateDeviceMgr : public IAudioMixerWasapiDeviceManager
+	class FWasapiAggregateDeviceMgr : public IAudioMixerWasapiDeviceManager, public IDeviceRenderCallback
 	{
 	public:
 
@@ -27,7 +27,7 @@ namespace Audio
 		virtual bool TeardownHardware() override;
 		virtual bool IsInitialized() const override;
 		virtual int32 GetNumDirectOutChannels() const override { return NumDirectOutChannels; }
-		virtual int32 GetNumFrames(const int32 InNumReqestedFrames) const override;
+		virtual int32 GetNumFrames(const int32 InNumRequestedFrames) const override;
 		virtual bool OpenAudioStream(const TArray<FWasapiRenderStreamParams>& InParams) override;
 		virtual bool CloseAudioStream() override;
 		virtual bool StartAudioStream() override;
@@ -35,6 +35,10 @@ namespace Audio
 		virtual void SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames) override;
 		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) override;
 		//~ End IAudioMixerWasapiDeviceManager
+
+		//~ Begin IDeviceRenderCallback
+		virtual void DeviceRenderCallback() override;
+		//~ End IDeviceRenderCallback
 
 	private:
 
@@ -54,8 +58,5 @@ namespace Audio
 
 		/** The thread which provides an execution context during audio playback. */
 		TUniquePtr<FAudioMixerWasapiDeviceThread> RenderDeviceThread;
-
-		void DeviceRenderCallback();
-
 	};
  }

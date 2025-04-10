@@ -3,7 +3,6 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/Platform.h"
 
-#if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -12,7 +11,6 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 #include "Windows/HideWindowsPlatformTypes.h"
-#endif // PLATFORM_WINDOWS
 
 #include "WindowsMMNotificationClient.h"
 #include "WindowsMMDeviceInfoCache.h"

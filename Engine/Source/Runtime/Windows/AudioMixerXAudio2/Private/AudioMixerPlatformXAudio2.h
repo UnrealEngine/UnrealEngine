@@ -67,14 +67,40 @@ namespace Audio
 
 	};
 
-	class FMixerPlatformXAudio2 : public IAudioMixerPlatformInterface,
+	struct FXAudio2DeviceSwapContext : public FDeviceSwapContext
+	{
+		FXAudio2DeviceSwapContext() = delete;
+		FXAudio2DeviceSwapContext(const FString& InRequestedDeviceID, const FString& InReason) :
+			FDeviceSwapContext(InRequestedDeviceID, InReason)
+		{}
+		
+		IXAudio2* PreviousSystem = nullptr;
+		IXAudio2MasteringVoice* PreviousMasteringVoice = nullptr;
+		IXAudio2SourceVoice* PreviousSourceVoice = nullptr;
+		FXAudio2VoiceCallback* Callbacks = nullptr;
+		uint32 RenderingSampleRate = 0;
+	};
+
+	struct FXAudio2DeviceSwapResult : public FDeviceSwapResult
+	{
+		virtual bool IsNewDeviceReady() const override
+		{
+			return NewSystem && NewMasteringVoice && NewSourceVoice;
+		}
+
+		IXAudio2* NewSystem = nullptr;
+		IXAudio2MasteringVoice* NewMasteringVoice = nullptr;
+		IXAudio2SourceVoice* NewSourceVoice = nullptr;
+	};
+
+	class FMixerPlatformXAudio2 : public FAudioMixerPlatformSwappable,
 								  public IXAudio2EngineCallback
 	{
 
 	public:
 
 		FMixerPlatformXAudio2();
-		~FMixerPlatformXAudio2();
+		virtual ~FMixerPlatformXAudio2() override;
 
 		//~ Begin IAudioMixerPlatformInterface
 		virtual FString GetPlatformApi() const override { return TEXT("XAudio2"); }
@@ -90,9 +116,8 @@ namespace Audio
 		virtual bool CloseAudioStream() override;
 		virtual bool StartAudioStream() override;
 		virtual bool StopAudioStream() override;
-		virtual bool MoveAudioStreamToNewAudioDevice(const FString& InNewDeviceId) override;
-		virtual bool RequestDeviceSwap(const FString& DeviceID, bool bInForce, const TCHAR* InReason) override;
-		virtual void ResumePlaybackOnNewDevice() override;
+		virtual bool MoveAudioStreamToNewAudioDevice() override;
+		
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const override;
 		virtual void SubmitBuffer(const uint8* Buffer) override;
 		virtual bool DisablePCMAudioCaching() const override;		
@@ -100,6 +125,8 @@ namespace Audio
 		virtual FAudioPlatformSettings GetPlatformSettings() const override;
 		virtual void OnHardwareUpdate() override;
 		virtual IAudioPlatformDeviceInfoCache* GetDeviceInfoCache() const override;
+		virtual bool IsDeviceInfoValid(const FAudioPlatformDeviceInfo& InDeviceInfo) const override;
+		virtual bool ShouldUseDeviceInfoCache() const override { return true; }
 		//~ End IAudioMixerPlatformInterface
 
 		//~ Begin IAudioMixerDeviceChangedListener
@@ -114,6 +141,15 @@ namespace Audio
 		virtual FString GetDeviceId() const override;		
 		//~ End IAudioMixerDeviceChangedListener
 
+		//~ Begin FAudioMixerPlatformSwappable
+		virtual bool InitializeDeviceSwapContext(const FString& InRequestedDeviceID, const TCHAR* InReason) override;
+		virtual bool CheckThreadedDeviceSwap() override;
+		virtual bool PreDeviceSwap() override;
+		virtual void EnqueueAsyncDeviceSwap() override;
+		virtual void SynchronousDeviceSwap() override;
+		virtual bool PostDeviceSwap() override;
+		//~ End FAudioMixerPlatformSwappable
+	
 	protected:
 		virtual uint32 GetCreateFlags() const { return 0; }
 
@@ -122,44 +158,29 @@ namespace Audio
 		virtual void OnProcessingPassStart() override;
 		virtual void OnProcessingPassEnd() override;
 		//~ End IXAudio2EngineCallback
-			
-		struct FXAudio2AsyncCreateResult
-		{
-			IXAudio2* XAudio2System = nullptr;
-			IXAudio2MasteringVoice* OutputAudioStreamMasteringVoice = nullptr;
-			IXAudio2SourceVoice* OutputAudioStreamSourceVoice = nullptr;
-			FAudioPlatformDeviceInfo DeviceInfo;
-			FString SwapReason;
-			float SuccessfullDurationMs = 0.f;
-		};
-		TFuture<FXAudio2AsyncCreateResult> ActiveDeviceSwap;
-		bool CheckThreadedDeviceSwap();
-	
-		bool AllowDeviceSwap();
-
+		
 		// Used to teardown and reinitialize XAudio2.
 		// This must be done to repopulate the playback device list in XAudio 2.7.
 		bool ResetXAudio2System();
 
-
+		/** Can be used by subclasses to initialize a device swap context by supplying a specific 
+		 *  FAudioPlatformDeviceInfo rather than looking it up via the requested device Id.
+		 */
+		bool InitDeviceSwapContextInternal(const FString& InRequestedDeviceID, const TCHAR* InReason, const TOptional<FAudioPlatformDeviceInfo>& InDeviceInfo);
+		
 		// Handle to XAudio2DLL
 		HMODULE XAudio2Dll;
-
-
+		
 		// Bool indicating that the default audio device changed
 		// And that we need to restart the audio device.
+		UE_DEPRECATED(5.6, "bDeviceChanged has been deprecated.")
 		FThreadSafeBool bDeviceChanged;
 
 		IXAudio2* XAudio2System;
 		IXAudio2MasteringVoice* OutputAudioStreamMasteringVoice;
 		IXAudio2SourceVoice* OutputAudioStreamSourceVoice;
 		FXAudio2VoiceCallback OutputVoiceCallback;
-		FCriticalSection AudioDeviceSwapCriticalSection;
-		FString OriginalAudioDeviceId;
-		FString NewAudioDeviceId;
-		double LastDeviceSwapTime;
-		FString DeviceSwapReason;
-
+		
 		// When we are running the null device,
 		// we check whether a new audio device was connected every second or so.
 		float TimeSinceNullDeviceWasLastChecked;
@@ -170,6 +191,14 @@ namespace Audio
 
 		uint32 bIsInitialized : 1;
 		uint32 bIsDeviceOpen : 1;
+
+	private:
+		/** Context object holding state used during device swap. */
+		TUniquePtr<FXAudio2DeviceSwapContext> DeviceSwapContext;
+
+		/** Performs a device swap with the given context. Static method enforces no other state sharing occurs. */
+		static TUniquePtr<FDeviceSwapResult> PerformDeviceSwap(TUniquePtr<FXAudio2DeviceSwapContext>&& InDeviceContext);
 	};
+
 }
 

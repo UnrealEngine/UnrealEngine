@@ -24,13 +24,13 @@ namespace Audio
 		virtual bool TeardownHardware() override;
 		virtual bool IsInitialized() const override;
 		virtual int32 GetNumDirectOutChannels() const override { return 0; }
-		virtual int32 GetNumFrames(const int32 InNumReqestedFrames) const override;
+		virtual int32 GetNumFrames(const int32 InNumRequestedFrames) const override;
 		virtual bool OpenAudioStream(const TArray<FWasapiRenderStreamParams>& InParams) override;
 		virtual bool CloseAudioStream() override;
 		virtual bool StartAudioStream() override;
 		virtual bool StopAudioStream() override;
 		virtual void SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames) override;
-		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) { }
+		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) override { }
 		//~ End IAudioMixerWasapiDeviceManager
 
 	private:

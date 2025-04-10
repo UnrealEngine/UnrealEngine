@@ -71,7 +71,7 @@ namespace Audio
 		virtual bool TeardownHardware() = 0;
 		virtual bool IsInitialized() const = 0;
 		virtual int32 GetNumDirectOutChannels() const = 0;
-		virtual int32 GetNumFrames(const int32 InNumReqestedFrames) const = 0;
+		virtual int32 GetNumFrames(const int32 InNumRequestedFrames) const = 0;
 		virtual bool OpenAudioStream(const  TArray<FWasapiRenderStreamParams>& InParams) = 0;
 		virtual bool CloseAudioStream() = 0;
 		virtual bool StartAudioStream() = 0;
@@ -79,4 +79,17 @@ namespace Audio
 		virtual void SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames) = 0;
 		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) = 0;
 	};
+
+	/**
+	 * IDeviceRenderCallback - Interface for providing a callback from the device render thread.
+	 */
+	
+	class IDeviceRenderCallback
+	{
+	public:
+		virtual ~IDeviceRenderCallback() = default;
+		
+		virtual void DeviceRenderCallback() = 0;
+	};
+
 }
