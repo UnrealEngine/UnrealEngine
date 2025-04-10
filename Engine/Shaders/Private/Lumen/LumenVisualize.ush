@@ -37,6 +37,10 @@ float3 VisualizeTonemap(float3 LinearColor)
 	{
 		OutColor = ColorLookupTable(LinearColor * View.OneOverPreExposure * EyeAdaptationLookup());
 	}
+	else
+	{
+		OutColor = LinearToSrgbBranchless(LinearColor);
+	}
 
 	return OutColor;
 }
@@ -63,13 +67,18 @@ void LumenVisualizationFinalize(
 	{
 		FinalColor = LinearToSrgbBranchless(FinalColor);
 	}
+	else if (VisualizeMode == VISUALIZE_MODE_NORMALS
+			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS
+			|| VisualizeMode == VISUALIZE_MODE_OPACITY)
+	{
+		// Don't apply SRGB or tonemapping to material attribute visualizations
+	}
 	else
 	{
 		// The overview outputs after the tonemapper to overwrite editor primitives and must apply its own tonemapping
-		FinalColor.rgb = VisualizeTonemap(FinalColor.rgb);	
+		FinalColor = VisualizeTonemap(FinalColor);
 	}
 
-	// #lumen_todo: Implement Substrate support
 	if (VisualizeMode == VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS)
 	{
 		const float2 GBufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + 0.5f) * View.BufferSizeAndInvSize.zw;

@@ -541,15 +541,13 @@ namespace LumenVisualize
 	FTonemappingParameters GetTonemappingParameters(
 		FRDGBuilder& GraphBuilder,
 		FRDGTextureRef ColorGradingTexture,
-		FRDGBufferRef EyeAdaptationBuffer,
-		bool bToneMap)
+		FRDGBufferRef EyeAdaptationBuffer)
 	{
 		FTonemappingParameters TonemappingParameters;
 
 		TonemappingParameters.Tonemap = 0;
 		if (EyeAdaptationBuffer != nullptr 
 			&& ColorGradingTexture != nullptr 
-			&& bToneMap
 			&& CVarLumenVisualizeToneMap.GetValueOnRenderThread())
 		{
 			TonemappingParameters.Tonemap = 1;
@@ -599,7 +597,7 @@ void RenderVisualizeTraces(
 
 		FVisualizeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeTracesCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer, /*bTonemMap*/ true);
+		PassParameters->TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer);
 		PassParameters->VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
 		PassParameters->NumTracesToVisualize = NumTraces;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
@@ -774,16 +772,7 @@ void SetupVisualizeParameters(
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, CommonParameters.ShaderPrintUniformBuffer);
 
-		bool bToneMap = true;
-		if (VisualizeMode == VISUALIZE_MODE_ALBEDO
-			|| VisualizeMode == VISUALIZE_MODE_NORMALS
-			|| VisualizeMode == VISUALIZE_MODE_GEOMETRY_NORMALS
-			|| VisualizeMode == VISUALIZE_MODE_OPACITY)
-		{
-			bToneMap = false;
-		}
-
-		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer, bToneMap);
+		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, ColorGradingTexture, EyeAdaptationBuffer);
 		CommonParameters.VisualizeHiResSurface = GVisualizeLumenSceneHiResSurface ? 1 : 0;
 		CommonParameters.VisualizeMode = VisualizeMode;
 		CommonParameters.VisualizeCullingMode = CVarLumenVisualizeCullingMode.GetValueOnRenderThread();

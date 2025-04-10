@@ -10,7 +10,7 @@
 
 Texture2DArray<float4> SpecularLightingAndSecondMomentTexture;
 Texture2DArray<UNORM float> NumFramesAccumulatedTexture;
-RWTexture2DArray<float4> RWSpecularIndirectAccumulated;
+RWTexture2DArray<float3> RWSpecularIndirectAccumulated;
 
 Texture2D<float3> BackgroundVisibilityTexture;
 RWTexture2D<float4> RWTranslucencyLighting;
@@ -178,7 +178,7 @@ void LumenReflectionDenoiserSpatialCS(
 			RWTranslucencyLighting[Coord.SvPosition] = FinalLighting;
 		}
 	#else
-		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = FinalLighting;
+		RWSpecularIndirectAccumulated[Coord.SvPositionFlatten] = FinalLighting.xyz;
 	#endif
 	}
 #if RAY_TRACED_TRANSLUCENCY
