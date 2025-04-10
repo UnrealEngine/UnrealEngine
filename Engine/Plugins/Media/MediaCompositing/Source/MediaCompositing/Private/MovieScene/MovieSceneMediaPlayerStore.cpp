@@ -22,10 +22,10 @@ FMovieSceneMediaPlayerStore::~FMovieSceneMediaPlayerStore()
 	CloseRemainingPlayers();
 }
 
-void FMovieSceneMediaPlayerStore::ScheduleMediaPlayerForRelease(const UObject* InPersistentObject, UMediaPlayer* InMediaPlayer)
+void FMovieSceneMediaPlayerStore::ScheduleMediaPlayerForRelease(const FObjectKey& InPersistentObjectKey, UMediaPlayer* InMediaPlayer)
 {
 	// Validation code -- There shouldn't be more than one player per section in the current design.
-	if (UMediaPlayer** ExistingMediaPlayer = MediaPlayers.Find(InPersistentObject))
+	if (UMediaPlayer** ExistingMediaPlayer = MediaPlayers.Find(InPersistentObjectKey))
 	{
 		if (IsValid(*ExistingMediaPlayer) && *ExistingMediaPlayer != InMediaPlayer)
 		{
@@ -33,15 +33,15 @@ void FMovieSceneMediaPlayerStore::ScheduleMediaPlayerForRelease(const UObject* I
 		}
 	}
 	
-	MediaPlayers.Add(InPersistentObject, InMediaPlayer);
+	MediaPlayers.Add(InPersistentObjectKey, InMediaPlayer);
 }
 
-UMediaPlayer* FMovieSceneMediaPlayerStore::TryAcquireMediaPlayer(const UObject* InPersistentObject)
+UMediaPlayer* FMovieSceneMediaPlayerStore::TryAcquireMediaPlayer(const FObjectKey& InPersistentObjectKey)
 {
-	if (UMediaPlayer** FoundMediaPlayer = MediaPlayers.Find(InPersistentObject))
+	if (UMediaPlayer** FoundMediaPlayer = MediaPlayers.Find(InPersistentObjectKey))
 	{
 		UMediaPlayer* MediaPlayer = *FoundMediaPlayer;
-		MediaPlayers.Remove(InPersistentObject);
+		MediaPlayers.Remove(InPersistentObjectKey);
 		return MediaPlayer;
 	}
 	return nullptr;

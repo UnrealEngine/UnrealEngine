@@ -109,5 +109,5 @@ private:
 	TWeakPtr<FMovieSceneMediaPlayerStore> MediaPlayerStoreWeak;
 
 	/** Owning Media Section. Used as persistent identifier for media player data. */
-	const UObject* MediaSection = nullptr;
+	FObjectKey MediaSection;
 };

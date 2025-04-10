@@ -28,17 +28,17 @@ public:
 	 * If not acquired again with the given persistent object by the end of the frame,
 	 * it will be closed and discarded.
 	 * 
-	 * @param InPersistentObject Persistent object (ex section) we want to associate the player with.
+	 * @param InPersistentObjectKey Persistent object (ex section) we want to associate the player with.
 	 * @param InMediaPlayer Media player to reuse.
 	 */
-	void ScheduleMediaPlayerForRelease(const UObject* InPersistentObject, UMediaPlayer* InMediaPlayer);
+	void ScheduleMediaPlayerForRelease(const FObjectKey& InPersistentObjectKey, UMediaPlayer* InMediaPlayer);
 
 	/**
 	 * @brief Get the media player registered to the given persistent object. Remove from pool if found.
-	 * @param InPersistentObject Persistent object (ex section) the media player is associated with.
+	 * @param InPersistentObjectKey Persistent object (ex section) the media player is associated with.
 	 * @return pointer to media player if found, null otherwise.
 	 */
-	UMediaPlayer* TryAcquireMediaPlayer(const UObject* InPersistentObject);
+	UMediaPlayer* TryAcquireMediaPlayer(const FObjectKey& InPersistentObjectKey);
 
 	/**
 	 * @brief Close the given media player and remove from root.
