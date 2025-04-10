@@ -87,13 +87,9 @@ namespace UE::Dataflow::SubGraphNodes::Private
 						if (Evaluate(*OutputToEvaluate))
 						{
 							// copy the cache value from this cachestore to the parent one 
-							const TUniquePtr<FContextCacheElementBase>* CacheEntryToClone = GetDataImpl(OutputToEvaluate->CacheKey());
-							if (CacheEntryToClone && CacheEntryToClone->IsValid())
-							{
-								TUniquePtr<FContextCacheElementBase> ClonedCacheEntry = (*CacheEntryToClone)->Clone(*this);
-								ParentContext.SetDataImpl(CallerOutput.CacheKey(), MoveTemp(ClonedCacheEntry));
-								bEvaluationSuccess = true;
-							}
+							bEvaluationSuccess = CopyDataToAnotherContext(OutputToEvaluate->CacheKey(), ParentContext, CallerOutput.CacheKey(), 
+								CallerOutput.GetProperty(), CallerOutput.GetOwningNodeGuid(), CallerOutput.GetOwningNodeValueHash(), CallerOutput.GetOwningNodeTimestamp()
+							);
 						}
 
 						if (bHasError)
@@ -121,7 +117,11 @@ namespace UE::Dataflow::SubGraphNodes::Private
 			SubGraphCallback.EvaluateParentContext(ParentContext, *this, SubGraphOutput);
 		}
 
+		void SetCurrentArrayIndex(int32 Index) { CurrentArrayIndex = Index; }
+		int32 GetCurrentArrayIndex() const { return CurrentArrayIndex; }
+
 	private:
+		int32 CurrentArrayIndex = 0;
 		FContext& ParentContext;
 		const UE::Dataflow::ISubGraphContextCallback& SubGraphCallback;
 	};
@@ -235,6 +235,7 @@ namespace UE::Dataflow
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSubGraphInputNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSubGraphOutputNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSubGraphGetCurrentIndexNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCallSubGraphNode);
 	}
 }
@@ -338,6 +339,27 @@ const FDataflowConnection* FDataflowSubGraphOutputNode::OnDropConnectionOnNode(c
 		return FindInput(Desc.Name);
 	}
 	return nullptr;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////
+FDataflowSubGraphGetCurrentIndexNode::FDataflowSubGraphGetCurrentIndexNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid)
+	: FDataflowNode(Param, InGuid)
+{
+	RegisterOutputConnection(&Index);
+}
+
+void FDataflowSubGraphGetCurrentIndexNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	using namespace UE::Dataflow::SubGraphNodes::Private;
+
+	if (FContextSubGraph* SubGraphContext = Context.AsType<FContextSubGraph>())
+	{
+		SetValue(Context, SubGraphContext->GetCurrentArrayIndex(), &Index);
+	}
+	else
+	{
+		SetValue(Context, 0, &Index);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -464,6 +486,9 @@ void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDatafl
 
 		case UE::Dataflow::ESubGraphChangedReason::Deleted:
 			break;
+
+		case UE::Dataflow::ESubGraphChangedReason::ChangedType:
+			break;
 		}
 	}
 }
@@ -527,22 +552,49 @@ const FInstancedPropertyBag& FDataflowCallSubGraphNode::GetPropertyBag(const FDa
 
 void FDataflowCallSubGraphNode::EvaluateParentContext(UE::Dataflow::FContext& Context, UE::Dataflow::FContext& SubGraphContext, const FDataflowOutput& SubGraphOutput) const
 {
-	if (const FDataflowInput* Input = FindInput(SubGraphOutput.GetName()))
+	using namespace UE::Dataflow::SubGraphNodes::Private;
+
+	bool bIsFirstIteration = true;
+	if (FContextSubGraph* SubGraphContextPtr = SubGraphContext.AsType<FContextSubGraph>())
 	{
-		Input->PullValue(Context);
-		if (const FDataflowOutput* Output = Input->GetConnection())
+		bIsFirstIteration = (SubGraphContextPtr->GetCurrentArrayIndex() == 0);
+	}
+
+	// Do we have a matching internal output?
+	const FDataflowOutput* InternalOutput = FindOutput(SubGraphOutput.GetName());
+
+	const bool bGetDataFromExternalContext = bIsFirstIteration || (InternalOutput == nullptr);
+
+	bool bDataCopied = false;
+	// First iteration : we pull from the external/caller graph
+	if (bGetDataFromExternalContext)
+	{
+		if (const FDataflowInput* Input = FindInput(SubGraphOutput.GetName()))
 		{
-			const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryToClone = Context.GetDataImpl(Output->CacheKey());
-			if (CacheEntryToClone && CacheEntryToClone->IsValid())
+			Input->PullValue(Context);
+			if (const FDataflowOutput* Output = Input->GetConnection())
 			{
-				TUniquePtr<UE::Dataflow::FContextCacheElementBase> ClonedCacheEntry = (*CacheEntryToClone)->Clone(Context);
-				SubGraphContext.SetDataImpl(SubGraphOutput.CacheKey(), MoveTemp(ClonedCacheEntry));
-				return;
+				bDataCopied = Context.CopyDataToAnotherContext(Output->CacheKey(), SubGraphContext, SubGraphOutput.CacheKey(),
+					SubGraphOutput.GetProperty(), SubGraphOutput.GetOwningNodeGuid(), SubGraphOutput.GetOwningNodeValueHash(), SubGraphOutput.GetOwningNodeTimestamp()
+				);
 			}
 		}
 	}
-	// default pass when everything else failed
-	SubGraphOutput.SetNullValue(SubGraphContext);
+	else if (InternalOutput) // Second and subsequent iterations : copy from the previous outputs
+	{
+		// No need to pull the data since the output has already been evaluated
+		// todo(dataflow) : this is a fair assumption but feels there could be special cases
+		//					but also pulling the data here could result in weird infinite loops
+		bDataCopied = Context.CopyDataToAnotherContext(InternalOutput->CacheKey(), SubGraphContext, SubGraphOutput.CacheKey(),
+			SubGraphOutput.GetProperty(), SubGraphOutput.GetOwningNodeGuid(), SubGraphOutput.GetOwningNodeValueHash(), SubGraphOutput.GetOwningNodeTimestamp()
+		);
+	}
+
+	if (!bDataCopied)
+	{
+		// Default value when everything else failed
+		SubGraphOutput.SetNullValue(SubGraphContext);
+	}
 }
 
 void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -557,9 +609,45 @@ void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const 
 				{
 					// pulling the outputs and when the graph evaluate the remote left end of its graph OnInputValueRequested will be called
 					UE::Dataflow::SubGraphNodes::Private::FContextSubGraph SubGraphContext(Context, *this);
-					SubGraphContext.EvaluateSubGraph(*SubGraphOutputNode, *this, *Out);
+					int32 NumIterations = 1;
+					if (SubGraphToCall->IsForEachSubGraph())
+					{
+						FDataflowInput* FirstArrayInput = nullptr;
+						for (FDataflowInput* Input : GetInputs())
+						{
+							if (FDataflowArrayTypePolicy::SupportsTypeStatic(Input->GetType()))
+							{
+								FirstArrayInput = Input;
+								break;
+							}
+						}
+						if (FirstArrayInput)
+						{
+							if (!FirstArrayInput->IsConnected())
+							{
+								NumIterations = 0;
+							}
+							else
+							{
+								FirstArrayInput->PullValue(Context);
+								check(FirstArrayInput->GetConnection());
+								const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryToClone = Context.GetDataImpl(FirstArrayInput->GetConnection()->CacheKey());
+								if (CacheEntryToClone && CacheEntryToClone->IsValid())
+								{
+									NumIterations = (*CacheEntryToClone)->GetNumArrayElements(Context);
+								}
+							}
+						}
+					}
+					for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+					{
+						SubGraphContext.SetCurrentArrayIndex(Iteration);
+						SubGraphContext.EvaluateSubGraph(*SubGraphOutputNode, *this, *Out);
+						SubGraphContext.ClearAllData();
+					}
 				}
 			}
 		}
 	}
 }
+

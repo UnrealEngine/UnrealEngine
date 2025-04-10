@@ -104,6 +104,15 @@ namespace UE::Dataflow
 		// use this with caution: setting the property of a wrong type may cause problems
 		void SetProperty(const FProperty* NewProperty) { Property = NewProperty; }
 
+		// use this with caution: setting the property of a wrong type may cause problems
+		void UpdatePropertyAndNodeData(const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp)
+		{ 
+			Property = InProperty;
+			NodeGuid = InNodeGuid;
+			NodeHash = InNodeHash;
+			Timestamp = InTimestamp;
+		}
+
 	private:
 		friend struct FContextCache;
 

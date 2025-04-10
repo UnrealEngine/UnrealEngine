@@ -36,9 +36,10 @@ TSharedRef<SWidget> SDataflowSubGraphPaletteItem::CreateTextSlotWidget(FCreateWi
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
+		.Padding(FMargin(4,0))
 		[
 			SNew(SImage)
-				.Image(FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x")))
+				.Image(this,&SDataflowSubGraphPaletteItem::GetSubGraphIcon)
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -68,4 +69,13 @@ void SDataflowSubGraphPaletteItem::OnNameTextCommitted(const FText& InNewText, E
 	{
 		SubGraphAction->RenameItem(InNewText);
 	}
+}
+
+const FSlateBrush* SDataflowSubGraphPaletteItem::GetSubGraphIcon() const
+{
+	if (SubGraphAction && SubGraphAction->IsForEachSubGraph())
+	{
+		return FAppStyle::GetBrush(TEXT("GraphEditor.Macro.Loop_16x"));
+	}
+	return FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x")); // default
 }

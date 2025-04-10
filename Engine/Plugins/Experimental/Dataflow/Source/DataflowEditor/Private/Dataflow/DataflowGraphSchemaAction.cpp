@@ -259,11 +259,33 @@ const FName FEdGraphSchemaAction_DataflowSubGraph::GetSubGraphName() const
 	return {};
 }
 
+bool FEdGraphSchemaAction_DataflowSubGraph::IsForEachSubGraph() const
+{
+	if (TStrongObjectPtr<const UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (const UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			return SubGraph->IsForEachSubGraph();
+		}
+	}
+	return false;
+}
+
+void FEdGraphSchemaAction_DataflowSubGraph::SetForEachSubGraph(bool bValue)
+{
+	if (TStrongObjectPtr<UDataflow> DataflowAsset = DataflowAssetWeakPtr.Pin())
+	{
+		if (UDataflowSubGraph* SubGraph = DataflowAsset->FindSubGraphByGuid(SubGraphGuid))
+		{
+			return SubGraph->SetForEachSubGraph(bValue);
+		}
+	}
+}
+
 UEdGraphNode* FEdGraphSchemaAction_DataflowSubGraph::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
 {
-	// TODO : move this code to the FEditableDataflow eventually 
 	UEdGraphNode* NewEdNode = nullptr;
-	if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>  SubGraphNodeAction = FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ParentGraph, "FDataflowCallSubGraphNode", GetSubGraphName()))
+	if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>  SubGraphNodeAction = FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ParentGraph, FDataflowCallSubGraphNode::StaticType(), GetSubGraphName()))
 	{
 		UDataflowEdNode* DataflowEdNode = Cast<UDataflowEdNode>(SubGraphNodeAction->PerformAction(ParentGraph, nullptr, Location, false));
 		NewEdNode = DataflowEdNode;

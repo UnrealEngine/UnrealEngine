@@ -2,7 +2,9 @@
 
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
+#include "GraphEditAction.h"
 
 namespace UE::Dataflow::DataflowSubGraph::Private
 {
@@ -50,14 +52,34 @@ FDataflowSubGraphOutputNode* UDataflowSubGraph::GetOutputNode() const
 	return UE::Dataflow::DataflowSubGraph::Private::GetNodeByType<FDataflowSubGraphOutputNode>(*this);
 }
 
+bool UDataflowSubGraph::IsForEachSubGraph() const
+{
+	return bIsForEach;
+}
+
+void UDataflowSubGraph::SetForEachSubGraph(bool bValue)
+{
+	if (bValue != bIsForEach)
+	{
+		bIsForEach = bValue;
+
+		Modify();
+		if (UDataflow* DataflowAsset = UDataflow::GetDataflowAssetFromEdGraph(this))
+		{
+			DataflowAsset->Modify();
+			FDataflowAssetDelegates::OnSubGraphsChanged.Broadcast(DataflowAsset, SubGraphGuid, UE::Dataflow::ESubGraphChangedReason::ChangedType);
+		}
+	}
+}
+
 void UDataflowSubGraph::PostLoad()
 {
 	Super::PostLoad();
 	
 	bIsLoaded = true;
+
 	if (FDataflowSubGraphDelegates::OnSubGraphLoaded.IsBound())
 	{
 		FDataflowSubGraphDelegates::OnSubGraphLoaded.Broadcast(*this);
 	}
 }
-

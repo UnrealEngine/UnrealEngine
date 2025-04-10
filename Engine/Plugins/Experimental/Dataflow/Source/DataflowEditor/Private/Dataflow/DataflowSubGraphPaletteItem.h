@@ -25,6 +25,8 @@ private:
 	virtual void OnNameTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit) override;
 	// End of SGraphPaletteItem Interface
 
+	const FSlateBrush* GetSubGraphIcon() const;
+
 private:
 	TSharedPtr<FEdGraphSchemaAction_DataflowSubGraph> SubGraphAction;
 

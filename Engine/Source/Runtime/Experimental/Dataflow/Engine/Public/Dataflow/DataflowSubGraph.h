@@ -27,6 +27,9 @@ public:
 	FDataflowSubGraphInputNode* GetInputNode() const;
 	FDataflowSubGraphOutputNode* GetOutputNode() const;
 
+	DATAFLOWENGINE_API bool IsForEachSubGraph() const;
+	DATAFLOWENGINE_API void SetForEachSubGraph(bool bValue);
+
 	bool IsLoaded() const { return bIsLoaded; }
 	const FGuid& GetSubGraphGuid() const { return SubGraphGuid; }
 
@@ -39,6 +42,9 @@ private:
 	*/
 	UPROPERTY()
 	FGuid SubGraphGuid; 
+
+	UPROPERTY()
+	bool bIsForEach = false;
 
 	bool bIsLoaded : 1 = false;
 };

@@ -167,7 +167,9 @@ public:
 	static FName StaticGetTypeId() { static FName Type("FEdGraphSchemaAction_DataflowSubGraph"); return Type; }
 	virtual FName GetTypeId() const override { return StaticGetTypeId(); }
 
-	const FName GetSubGraphName() const;
+	DATAFLOWEDITOR_API const FName GetSubGraphName() const;
+	DATAFLOWEDITOR_API bool IsForEachSubGraph() const;
+	DATAFLOWEDITOR_API void SetForEachSubGraph(bool bValue);
 
 	// FEdGraphSchemaAction interface
 	virtual bool IsAVariable() const { return false; }

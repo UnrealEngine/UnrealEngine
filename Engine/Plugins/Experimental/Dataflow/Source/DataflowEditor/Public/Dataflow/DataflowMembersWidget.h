@@ -100,6 +100,7 @@ private:
 
 	void SelectItemByName(const FName& ItemName, ESelectInfo::Type SelectInfo = ESelectInfo::Direct, int32 SectionId = INDEX_NONE, bool bIsCategory = false);
 	bool IsAnyActionSelected() const;
+	bool IsOnlySubgraphActionsSelected() const;
 	TSharedPtr<FEdGraphSchemaAction> GetFirstSelectedAction() const;
 
 	const TSharedPtr<ISection> GetSectionById(int32 SectionId) const;
@@ -121,6 +122,8 @@ private:
 	bool CanDuplicate() const;
 	void OnDelete();
 	bool CanDelete() const;
+	bool IsSelectionForEachSubGraph() const;
+	void SetForEachSubGraphOnSelection(bool bValue);
 
 	// UI refresh 
 	void Refresh();

@@ -103,6 +103,31 @@ private:
 };
 
 
+/**
+* Get the current index in a subgraph
+* This is to be used in subgraph when iterating over an array
+*/
+USTRUCT(meta = (Icon = "GraphEditor.Function_16x"))
+struct FDataflowSubGraphGetCurrentIndexNode
+	: public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowSubGraphGetCurrentIndexNode, "GetCurrentIndex", "SubGraph", "")
+
+public:
+	FDataflowSubGraphGetCurrentIndexNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+	UPROPERTY(Meta = (DataflowOutput))
+	int32 Index = 0;
+};
+
+/**
+* Call a subgraph
+*/
 USTRUCT(meta = (Icon = "GraphEditor.Function_16x"))
 struct FDataflowCallSubGraphNode
 	: public FDataflowNode
@@ -111,7 +136,7 @@ struct FDataflowCallSubGraphNode
 {
 	GENERATED_USTRUCT_BODY()
 
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCallSubGraphNode, "CallSubGraph", "SubGraph", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowCallSubGraphNode, "SubGraphCall", "SubGraph", "")
 
 public:
 	DATAFLOWENGINE_API FDataflowCallSubGraphNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
@@ -133,6 +158,7 @@ private:
 	virtual const FInstancedPropertyBag& GetPropertyBag(const FDataflowDynamicConnections* Caller) override;
 	/* End IOwnerInterface */
 
+
 	void UnregisterHandlers(UDataflowSubGraph* SubGraph);
 	void RegisterHandlers(UDataflowSubGraph* SubGraph);
 	void OnSubGraphChanged(const struct FEdGraphEditAction& InAction);
@@ -141,6 +167,8 @@ private:
 	
 	void SyncInputsPropertyBagWithSubGraph();
 	void SyncOutputsPropertyBagWithSubGraph();
+
+	const FDataflowSubGraphOutputNode* GetSubGraphOutputNode() const;
 
 	bool IsValid() const;
 

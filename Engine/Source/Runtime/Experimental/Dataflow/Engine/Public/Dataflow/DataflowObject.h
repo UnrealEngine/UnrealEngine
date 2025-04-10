@@ -37,6 +37,7 @@ namespace UE::Dataflow
 		Renamed,
 		Deleting,
 		Deleted,
+		ChangedType,
 	};
 }
 

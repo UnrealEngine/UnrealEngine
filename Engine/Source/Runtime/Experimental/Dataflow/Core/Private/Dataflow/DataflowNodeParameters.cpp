@@ -413,13 +413,17 @@ namespace UE::Dataflow
 		SetNullData(InElementKey, InProperty, InNodeGuid, InNodeHash, InTimestamp);
 	}
 
-	bool FContext::CopyDataToAnotherContext(const FContextCacheKey InSourceKey, FContext& TargetContext, const FContextCacheKey InTargetKey) const
+	bool FContext::CopyDataToAnotherContext(const FContextCacheKey InSourceKey, FContext& TargetContext, const FContextCacheKey InTargetKey, const FProperty* InProperty, const FGuid& InNodeGuid, uint32 InNodeHash, const FTimestamp& InTimestamp) const
 	{
 		const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntryToClone = GetDataImpl(InSourceKey);
 		if (CacheEntryToClone && CacheEntryToClone->IsValid())
 		{
 			TUniquePtr<UE::Dataflow::FContextCacheElementBase> ClonedCacheEntry = (*CacheEntryToClone)->Clone(*this);
-			TargetContext.SetDataImpl(InTargetKey, MoveTemp(ClonedCacheEntry));
+			if (ClonedCacheEntry)
+			{
+				ClonedCacheEntry->UpdatePropertyAndNodeData(InProperty, InNodeGuid, InNodeHash, InTimestamp);
+				TargetContext.SetDataImpl(InTargetKey, MoveTemp(ClonedCacheEntry));
+			}
 			return true;
 		}
 		return false;

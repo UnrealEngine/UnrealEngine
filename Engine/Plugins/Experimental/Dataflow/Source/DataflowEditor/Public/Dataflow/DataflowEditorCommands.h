@@ -73,6 +73,8 @@ public:
 	TSharedPtr<FUICommandInfo> ZoomToFitGraph;
 	TSharedPtr<FUICommandInfo> AddNewVariable;
 	TSharedPtr<FUICommandInfo> AddNewSubGraph;
+	TSharedPtr<FUICommandInfo> ConvertToBasicSubGraph;
+	TSharedPtr<FUICommandInfo> ConvertToForEachSubGraph;
 
 	TMap<FName, TSharedPtr<FUICommandInfo>> SetConstructionViewModeCommands;
 

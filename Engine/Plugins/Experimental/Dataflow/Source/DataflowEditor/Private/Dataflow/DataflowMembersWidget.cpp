@@ -416,6 +416,14 @@ void SDataflowMembersWidget::InitializeCommands()
 		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::OnDelete),
 		FCanExecuteAction(), FIsActionChecked(),
 		FIsActionButtonVisible::CreateSP(this, &SDataflowMembersWidget::CanDelete));
+
+	CommandList->MapAction(FDataflowEditorCommands::Get().ConvertToBasicSubGraph,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::SetForEachSubGraphOnSelection, false),
+		FCanExecuteAction(), FIsActionChecked());
+
+	CommandList->MapAction(FDataflowEditorCommands::Get().ConvertToForEachSubGraph,
+		FExecuteAction::CreateSP(this, &SDataflowMembersWidget::SetForEachSubGraphOnSelection, true),
+		FCanExecuteAction(), FIsActionChecked());
 }
 
 void SDataflowMembersWidget::InitializeSections()
@@ -605,6 +613,7 @@ void SDataflowMembersWidget::OnSubGraphsChanged(const UDataflow* InDataflowAsset
 					break;
 
 				case UE::Dataflow::ESubGraphChangedReason::Deleted:
+				case UE::Dataflow::ESubGraphChangedReason::ChangedType:
 					// nothing to do 
 					break;
 				}
@@ -710,12 +719,31 @@ void SDataflowMembersWidget::OnActionDoubleClicked(const TArray< TSharedPtr<FEdG
 
 TSharedPtr<SWidget> SDataflowMembersWidget::OnContextMenuOpening()
 {
+	const TAttribute<FText> EmptyTextAttribute;
+
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
 	if (IsAnyActionSelected())
 	{
+		const bool bSubGraphActions = IsOnlySubgraphActionsSelected();
+
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		if (bSubGraphActions)
+		{
+			MenuBuilder.AddMenuSeparator();
+
+			if (IsSelectionForEachSubGraph())
+			{
+				const FSlateIcon FunctionIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Function_16x");
+				MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ConvertToBasicSubGraph, NAME_None, EmptyTextAttribute, EmptyTextAttribute, FunctionIcon);
+			}
+			else
+			{
+				const FSlateIcon LoopIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Macro.Loop_16x");
+				MenuBuilder.AddMenuEntry(FDataflowEditorCommands::Get().ConvertToForEachSubGraph, NAME_None, EmptyTextAttribute, EmptyTextAttribute, LoopIcon);
+			}
+		}
 		MenuBuilder.AddMenuSeparator();
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
@@ -822,6 +850,24 @@ bool SDataflowMembersWidget::IsAnyActionSelected() const
 	TArray<TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
 	GraphActionMenu->GetSelectedActions(SelectedActions);
 	return (SelectedActions.Num() > 0);
+}
+
+bool SDataflowMembersWidget::IsOnlySubgraphActionsSelected() const
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
+	GraphActionMenu->GetSelectedActions(SelectedActions);
+	if (SelectedActions.IsEmpty())
+	{
+		return false;
+	}
+	for (const TSharedPtr<FEdGraphSchemaAction>& Action : SelectedActions)
+	{
+		if (Action->GetTypeId() != FEdGraphSchemaAction_DataflowSubGraph::StaticGetTypeId())
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 TSharedPtr<FEdGraphSchemaAction> SDataflowMembersWidget::GetFirstSelectedAction() const
@@ -970,6 +1016,51 @@ bool SDataflowMembersWidget::CanDelete() const
 		}
 	}
 	return false;
+}
+
+
+void SDataflowMembersWidget::SetForEachSubGraphOnSelection(bool bValue)
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
+	GraphActionMenu->GetSelectedActions(SelectedActions);
+
+	for (TSharedPtr<FEdGraphSchemaAction>& Action : SelectedActions)
+	{
+		if (Action->GetTypeId() == FEdGraphSchemaAction_DataflowSubGraph::StaticGetTypeId())
+		{
+			if (FEdGraphSchemaAction_DataflowSubGraph* SubGraphAction = static_cast<FEdGraphSchemaAction_DataflowSubGraph*>(Action.Get()))
+			{
+				SubGraphAction->SetForEachSubGraph(bValue);
+			}
+		}
+	}
+}
+
+bool SDataflowMembersWidget::IsSelectionForEachSubGraph() const
+{
+	TArray<TSharedPtr<FEdGraphSchemaAction> > SelectedActions;
+	GraphActionMenu->GetSelectedActions(SelectedActions);
+
+	if (SelectedActions.IsEmpty())
+	{
+		return false;
+	}
+
+	int32 NumForEachSubGraph = 0;
+	for (const TSharedPtr<FEdGraphSchemaAction>& Action : SelectedActions)
+	{
+		if (Action->GetTypeId() == FEdGraphSchemaAction_DataflowSubGraph::StaticGetTypeId())
+		{
+			if (const FEdGraphSchemaAction_DataflowSubGraph* SubGraphAction = static_cast<FEdGraphSchemaAction_DataflowSubGraph*>(Action.Get()))
+			{
+				if (SubGraphAction->IsForEachSubGraph())
+				{
+					++NumForEachSubGraph;
+				}
+			}
+		}
+	}
+	return (NumForEachSubGraph > (SelectedActions.Num() / 2));
 }
 
 #undef LOCTEXT_NAMESPACE

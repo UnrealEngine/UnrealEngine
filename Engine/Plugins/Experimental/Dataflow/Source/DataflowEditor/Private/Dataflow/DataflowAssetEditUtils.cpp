@@ -144,13 +144,14 @@ namespace UE::Dataflow
 					Dataflow->Modify();
 					EdGraph->Modify();
 
+					// make sure we set the guid before adding to graph so that the listener to the graph notification have all the info needed
+					EdNode->SetDataflowGraph(Dataflow->GetDataflow());
+					EdNode->SetDataflowNodeGuid(DataflowNode->GetGuid());
+
 					EdGraph->AddNode(EdNode, /*bUserAction*/true, /*bSelectNewNode*/false);
 					
 					EdNode->CreateNewGuid();
 					EdNode->PostPlacedNewNode();
-
-					EdNode->SetDataflowGraph(Dataflow->GetDataflow());
-					EdNode->SetDataflowNodeGuid(DataflowNode->GetGuid());
 					EdNode->AllocateDefaultPins();
 
 					if (FromPin)
