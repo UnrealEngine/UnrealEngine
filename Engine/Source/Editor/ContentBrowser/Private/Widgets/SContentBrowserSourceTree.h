@@ -51,6 +51,7 @@ namespace UE::Editor::ContentBrowser::Private
 		public:
 			SSplitter::ESizeRule GetExpandedSizeRule() const;
 			float GetMinHeight() const;
+			float GetHeaderHeight() const;
 			float GetInitialSlotSize() const;
 			float GetSlotSize() const;
 			TSharedPtr<SContentBrowserSourceTreeArea> GetEntryWidget() const;
@@ -79,6 +80,7 @@ namespace UE::Editor::ContentBrowser::Private
 
 		SContentBrowserSourceTree()
 			: Slots(this)
+			, TotalHeaderHeight(0.0f)
 		{
 		}
 
@@ -93,15 +95,36 @@ namespace UE::Editor::ContentBrowser::Private
 
 		FScopedWidgetSlotArguments AddSlot(const int32 InAtIndex = INDEX_NONE);
 
+		/** Removes a slot from this panel which contains the specified SWidget
+		 *
+		 * @param InSlotWidget The widget to match when searching through the slots
+		 * @returns The index in the children array where the slot was removed and -1 if no slot was found matching the widget
+		 */
+		int32 RemoveSlot(const TSharedRef<SWidget>& InSlotWidget);
+
+		/** Removes all children from the panel. */
+		void ClearChildren();
+
+		/** @return the number of slots. */
+		int32 NumSlots() const;
+
+		/** @return if it's a valid index slot index. */
+		bool IsValidSlotIndex(int32 InIndex) const;
+
 	private:
 		float GetMinHeight(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const;
+		float GetTotalHeaderHeight() const;
 		SSplitter::ESizeRule GetExpandedSizeRule(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const;
 		float GetSlotSize(const int32 InSlotIdx) const;
 		void OnSlotResized(float InNewSize, const int32 InSlotIdx);
+		void UpdateTotalHeaderHeight();
 
 	private:
 		TSharedPtr<SSplitter> Splitter;
 		TPanelChildren<FSlot> Slots;
+
+		/** Cached total header height, recalculated one Slot Add/Remove. */
+		float TotalHeaderHeight;
 	};
 
 	/** Represents a single item in the source tree view, ie. "Favorites". */

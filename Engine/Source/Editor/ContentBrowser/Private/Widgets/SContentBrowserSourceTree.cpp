@@ -76,6 +76,11 @@ namespace UE::Editor::ContentBrowser::Private
 			: 0.0f;
 	}
 
+	float SContentBrowserSourceTree::FSlot::GetHeaderHeight() const
+	{
+		return HeaderHeight;
+	}
+
 	float SContentBrowserSourceTree::FSlot::GetInitialSlotSize() const
 	{
 		return InitialSlotSize;
@@ -119,7 +124,47 @@ namespace UE::Editor::ContentBrowser::Private
 				[
 					InSlotAdded->GetEntryWidget().ToSharedRef()
 				];
+
+				// ... and re-calculate total header height
+				UpdateTotalHeaderHeight();
 			}};
+	}
+
+	int32 SContentBrowserSourceTree::RemoveSlot(const TSharedRef<SWidget>& InSlotWidget)
+	{
+		if (!Splitter.IsValid())
+		{
+			return INDEX_NONE;
+		}
+
+		if (Slots.Remove(InSlotWidget) != INDEX_NONE)
+		{
+			const int32 RemovedIndex = Splitter->RemoveSlot(InSlotWidget);
+
+			UpdateTotalHeaderHeight();
+
+			return RemovedIndex;
+		}
+
+		return INDEX_NONE;
+	}
+
+	void SContentBrowserSourceTree::ClearChildren()
+	{
+		Slots.Empty();
+		Splitter->ClearChildren();
+
+		UpdateTotalHeaderHeight();
+	}
+
+	int32 SContentBrowserSourceTree::NumSlots() const
+	{
+		return Slots.Num();
+	}
+
+	bool SContentBrowserSourceTree::IsValidSlotIndex(int32 InIndex) const
+	{
+		return Slots.IsValidIndex(InIndex);
 	}
 
 	float SContentBrowserSourceTree::GetMinHeight(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const
@@ -133,6 +178,11 @@ namespace UE::Editor::ContentBrowser::Private
 		}
 
 		return 0.0f;
+	}
+
+	float SContentBrowserSourceTree::GetTotalHeaderHeight() const
+	{
+		return TotalHeaderHeight;
 	}
 
 	SSplitter::ESizeRule SContentBrowserSourceTree::GetExpandedSizeRule(TSharedPtr<SContentBrowserSourceTreeArea> InEntryWidget) const
@@ -166,6 +216,15 @@ namespace UE::Editor::ContentBrowser::Private
 		}
 	}
 
+	void SContentBrowserSourceTree::UpdateTotalHeaderHeight()
+	{
+		TotalHeaderHeight = 0.0f;
+		for (int32 SlotIdx = 0; SlotIdx < Slots.Num(); ++SlotIdx)
+		{
+			TotalHeaderHeight += Slots[SlotIdx].GetHeaderHeight();
+		}
+	}
+
 	void SContentBrowserSourceTree::Construct(const FArguments& InArgs)
 	{
 		using namespace UE::ContentBrowser::Private;
@@ -191,6 +250,11 @@ namespace UE::Editor::ContentBrowser::Private
 			.Visibility(Slot._Visibility);
 		}
 
+		const TAttribute<float> TotalHeaderHeightAttribute =
+			TAttribute<float>::Create(
+				TAttribute<float>::FGetter::CreateSP(
+					this, &SContentBrowserSourceTree::GetTotalHeaderHeight));
+
 		ChildSlot
 		.HAlign(HAlign_Fill)
 	    .VAlign(VAlign_Fill)
@@ -200,6 +264,7 @@ namespace UE::Editor::ContentBrowser::Private
 			+ SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
+			.MinHeight(TotalHeaderHeightAttribute)
 			.FillContentHeight(1.0f)
 			[
 				Splitter.ToSharedRef()
@@ -207,12 +272,10 @@ namespace UE::Editor::ContentBrowser::Private
 
 			+ SVerticalBox::Slot()
 			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Top)
+			.VAlign(VAlign_Fill)
 			.FillContentHeight(1.0f, 0.0f)
 			[
-				SNew(SColorBlock)
-				.Color(FLinearColor::Green)
-				.Size(FVector2D(0, 0))
+				SNullWidget::NullWidget
 			]
 		];
 	}
