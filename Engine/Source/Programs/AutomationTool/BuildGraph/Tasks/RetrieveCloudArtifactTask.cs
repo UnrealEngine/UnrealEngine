@@ -117,6 +117,12 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public string HttpVersion { get; set; } = "None";
+
+		/// <summary>
+		/// Increase the number of worker threads used by zen, may cause machine to be less responsive but will generally improve download times
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool BoostWorkers { get; set; } = false;
 	}
 
 	/// <summary>
@@ -377,7 +383,7 @@ namespace AutomationTool.Tasks
 			CbObjectId artifact = artifactIds.First();
 			Logger.LogInformation("Found artifact {ArtifactId}", artifact);
 
-			BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase));
+			BuildDownload.DownloadBuild(host, outputDir, ns, bucketId, artifact.ToString(), accessToken, allowMultipart: _parameters.AllowMultipart, assumeHttp2: String.Equals(httpVersion, "http2-only", StringComparison.OrdinalIgnoreCase), boostWorkers: _parameters.BoostWorkers);
 		}
 
 		static HttpClient BuildHttpClient(string host, string ns, string bucketId, string accessToken)
@@ -451,14 +457,15 @@ namespace AutomationTool.Tasks
 
 	static class BuildDownload
 	{
-		public static void DownloadBuild(string host, DirectoryReference targetDir, string namespaceId, string bucketId, string buildId, string accessToken, bool allowMultipart = false, bool assumeHttp2 = false)
+		public static void DownloadBuild(string host, DirectoryReference targetDir, string namespaceId, string bucketId, string buildId, string accessToken, bool allowMultipart = false, bool assumeHttp2 = false, bool boostWorkers = false)
 		{
 			FileInfo zenExe = new FileInfo("Engine/Binaries/Win64/zen.exe");
 
 			string http2Options = assumeHttp2 ? "--assume-http2" : "";
+			string boostWorkersOption = boostWorkers ? "--boost-workers" : "";
 			// pass the access token via environment variable to avoid showing it on the cli
 			string cmdline =
-				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} \"{targetDir}\" {buildId}";
+				$"builds download --url {host} --namespace {namespaceId} --bucket {bucketId} --access-token-env UE-CloudDataCacheAccessToken --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} \"{targetDir}\" {buildId}";
 			CommandUtils.RunAndLog(CommandUtils.CmdEnv, zenExe.FullName, cmdline, Options: CommandUtils.ERunOptions.Default,
 				EnvVars: new Dictionary<string, string> { { "UE-CloudDataCacheAccessToken", accessToken } });
 		}
