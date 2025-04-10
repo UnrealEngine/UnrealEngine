@@ -472,8 +472,8 @@ void FRigVMByteCode::Save(FArchive& Ar)
 	Ar << TempBranchInfos;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("BranchInfos"));
 
-	Ar << PublicContextPathName;
-	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicContextPathName"));
+	Ar << PublicContextAssetPath;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicContextAssetPath"));
 }
 
 void FRigVMByteCode::Load(FArchive& Ar)
@@ -681,10 +681,18 @@ void FRigVMByteCode::Load(FArchive& Ar)
 		BranchInfoLookup.Reset();
 	}
 
-	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMBytecodeStorePublicContextPath)
+	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMBytecodeStorePublicContextPathAsTopLevelAssetPath)
 	{
+		Ar << PublicContextAssetPath;
+		bHasPublicContextAssetPath = true;
+	}
+	else if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMBytecodeStorePublicContextPath)
+	{
+		FString PublicContextPathName; 
 		Ar << PublicContextPathName;
-		bHasPublicContextPathName = true;
+
+		PublicContextAssetPath = FTopLevelAssetPath(PublicContextPathName);
+		bHasPublicContextAssetPath = true;
 	}
 }
 
@@ -696,7 +704,7 @@ void FRigVMByteCode::Reset()
 	Entries.Reset();
 	BranchInfos.Reset();
 	BranchInfoLookup.Reset();
-	PublicContextPathName.Reset();
+	PublicContextAssetPath.Reset();
 
 #if WITH_EDITORONLY_DATA
 	SubjectPerInstruction.Reset();
@@ -717,7 +725,7 @@ void FRigVMByteCode::Empty()
 	bByteCodeIsAligned = false;
 	NumInstructions = 0;
 	Entries.Empty();
-	PublicContextPathName.Empty();
+	PublicContextAssetPath.Reset();
 
 #if WITH_EDITORONLY_DATA
 	SubjectPerInstruction.Empty();

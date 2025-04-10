@@ -60,6 +60,9 @@ struct RIGVM_API FRigVMObjectVersion
 		// Storing function graph collapse node content as part of the header
 		RigVMSaveSerializedGraphInGraphFunctionDataAsByteArray,
 
+		// VM Bytecode Stores the Public Context Path as a FTopLevelAssetPath 
+     	VMBytecodeStorePublicContextPathAsTopLevelAssetPath,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

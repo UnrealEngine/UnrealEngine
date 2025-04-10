@@ -1353,20 +1353,20 @@ public:
 
 	FString DumpToText() const;
 
-	bool HasPublicContextPathName() const
+	bool HasPublicContextAssetPath() const
 	{
-		return bHasPublicContextPathName;
+		return bHasPublicContextAssetPath;
 	}
 
-	const FString& GetPublicContextPathName() const
+	const FTopLevelAssetPath& GetPublicContextAssetPath() const
 	{
-		return PublicContextPathName;
+		return PublicContextAssetPath;
 	}
 
-	void SetPublicContextPathName(const FString& InPublicContextPathName)
+	void SetPublicContextAssetPath(const FTopLevelAssetPath& InPublicContextAssetPath)
 	{
-		PublicContextPathName = InPublicContextPathName;
-		bHasPublicContextPathName = true;
+		PublicContextAssetPath = InPublicContextAssetPath;
+		bHasPublicContextAssetPath = true;
 	}
 
 #if WITH_EDITOR
@@ -1538,7 +1538,7 @@ private:
 	TArray<FRigVMPredicateBranch> PredicateBranches;
 
 	UPROPERTY()
-	FString PublicContextPathName;
+	FTopLevelAssetPath PublicContextAssetPath;
 
 	const FRigVMBranchInfo* GetBranchInfo(const FRigVMBranchInfoKey& InBranchInfoKey) const;
 	mutable TMap<FRigVMBranchInfoKey, const FRigVMBranchInfo*> BranchInfoLookup;
@@ -1546,7 +1546,7 @@ private:
 	// if this is set to true the stored bytecode is aligned / padded
 	bool bByteCodeIsAligned;
 	// If the serialization has loaded a PublicContextPathName, so we check on new versions and skip check on older
-	bool bHasPublicContextPathName = false;
+	bool bHasPublicContextAssetPath = false;
 
 	static TArray<int32> EmptyInstructionIndices;
 
