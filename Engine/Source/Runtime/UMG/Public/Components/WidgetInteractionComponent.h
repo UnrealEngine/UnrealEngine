@@ -335,9 +335,14 @@ protected:
 	UPROPERTY(Transient)
 	FVector2D LastLocalHitLocation;
 
+	/** DEPRECATED - Use WeakHoveredWidgetComponent instead */
+	UE_DEPRECATED(5.6, "Property deprecated, please use WeakHoveredWidgetComponent instead.")
+	UPROPERTY(Transient)
+	TObjectPtr<UWidgetComponent> HoveredWidgetComponent = nullptr;
+
 	/** The widget component we're currently hovering over. */
 	UPROPERTY(Transient)
-	TObjectPtr<UWidgetComponent> HoveredWidgetComponent;
+	TWeakObjectPtr<UWidgetComponent> WeakHoveredWidgetComponent;
 
 	/** The last hit result we used. */
 	UPROPERTY(Transient)
