@@ -689,6 +689,33 @@ bool FSceneProxyBase::SupportsAlwaysVisible() const
 #endif
 }
 
+#if RHI_RAYTRACING
+void FSceneProxyBase::SetupRayTracingMaterials(TArray<FMeshBatch>& OutMaterials) const
+{
+	OutMaterials.SetNum(MaterialSections.Num());
+
+	for (int32 SectionIndex = 0; SectionIndex < OutMaterials.Num(); ++SectionIndex)
+	{
+		const FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
+
+		const bool bWireframe = false;
+		const bool bUseReversedIndices = false;
+
+		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
+		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
+
+		MeshBatch.VertexFactory = GVertexFactoryResource.GetVertexFactory();
+		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
+		MeshBatch.bWireframe = bWireframe;
+		MeshBatch.SegmentIndex = SectionIndex;
+		MeshBatch.LODIndex = 0;
+		MeshBatch.CastRayTracedShadow = MaterialSection.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
+
+		MeshBatchElement.PrimitiveUniformBufferResource = &GIdentityPrimitiveUniformBuffer;
+	}
+}
+#endif // RHI_RAYTRACING
+
 FSceneProxy::FSceneProxy(const FMaterialAudit& MaterialAudit, const FStaticMeshSceneProxyDesc& ProxyDesc, const TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& InInstanceDataSceneProxy)
 : FSceneProxyBase(ProxyDesc)
 , MeshInfo(ProxyDesc)
@@ -1770,31 +1797,6 @@ int32 FSceneProxy::GetFirstValidRaytracingGeometryLODIndex(ERayTracingMode RayTr
 	return INDEX_NONE;
 }
 
-void FSceneProxy::SetupRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const
-{
-	OutMaterials.SetNum(MaterialSections.Num());
-
-	for (int32 SectionIndex = 0; SectionIndex < OutMaterials.Num(); ++SectionIndex)
-	{
-		const FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
-
-		const bool bWireframe = false;
-		const bool bUseReversedIndices = false;
-
-		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
-		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
-
-		MeshBatch.VertexFactory = GVertexFactoryResource.GetVertexFactory();
-		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
-		MeshBatch.bWireframe = bWireframe;
-		MeshBatch.SegmentIndex = SectionIndex;
-		MeshBatch.LODIndex = 0;
-		MeshBatch.CastRayTracedShadow = MaterialSection.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
-
-		MeshBatchElement.PrimitiveUniformBufferResource = &GIdentityPrimitiveUniformBuffer;
-	}
-}
-
 void FSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, TArray<FMeshBatch>& OutMaterials) const
 {
 	const FStaticMeshRayTracingProxyLOD& LOD = RenderData->RayTracingProxy->LODs[LODIndex];
@@ -2122,7 +2124,7 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 
 	if (bUsingNaniteRayTracing)
 	{
-		SetupRayTracingMaterials(ValidLODIndex, RayTracingInstance.Materials);
+		SetupRayTracingMaterials(RayTracingInstance.Materials);
 	}
 	else
 	{
@@ -2519,6 +2521,14 @@ FSkinnedSceneProxy::~FSkinnedSceneProxy()
 void FSkinnedSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
 	check(Resources->RuntimeResourceID != INDEX_NONE && Resources->HierarchyOffset != INDEX_NONE);
+
+#if RHI_RAYTRACING
+	if (IsRayTracingAllowed())
+	{
+		// copy RayTracingGeometryGroupHandle from FSkeletalMeshRenderData since USkeletalMesh can be released before the proxy is destroyed
+		RayTracingGeometryGroupHandle = RenderData->RayTracingGeometryGroupHandle;
+	}
+#endif
 }
 
 SIZE_T FSkinnedSceneProxy::GetTypeHash() const
@@ -2742,6 +2752,69 @@ void FSkinnedSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCollecto
 }
 
 #if RHI_RAYTRACING
+
+int32 FSkinnedSceneProxy::GetFirstValidStaticRayTracingGeometryLODIndex() const
+{
+	const TIndirectArray<FSkeletalMeshLODRenderData>& LODs = RenderData->LODRenderData;
+	const int32 NumLODs = LODs.Num();
+
+	// TODO: Should use r.RayTracing.Geometry.SkeletalMeshes.LODBias here instead?
+	const int32 RayTracingLODBias = CVarRayTracingNaniteProxyMeshesLODBias.GetValueOnRenderThread();
+
+	int32 RayTracingMinLOD = RenderData->CurrentFirstLODIdx;
+	RayTracingMinLOD = FMath::Clamp(RayTracingMinLOD + RayTracingLODBias, RayTracingMinLOD, NumLODs - 1);
+
+	// find the first valid RT geometry index
+	for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
+	{
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+		const FRayTracingGeometry& RayTracingGeometry = LODData.StaticRayTracingGeometry;
+
+		if (RayTracingGeometry.IsValid() && !RayTracingGeometry.IsEvicted() && !RayTracingGeometry.HasPendingBuildRequest())
+		{
+			return LODIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+void FSkinnedSceneProxy::SetupFallbackRayTracingMaterials(int32 LODIndex, bool bUseStaticRayTracingGeometry, bool bWillCacheInstance, TArray<FMeshBatch>& OutMaterials) const
+{
+	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
+
+	OutMaterials.SetNum(LODData.RenderSections.Num());
+
+	for (int32 SectionIndex = 0; SectionIndex < OutMaterials.Num(); ++SectionIndex)
+	{
+		const bool bWireframe = false;
+
+		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
+		const FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
+
+		FMeshBatch& MeshBatch = OutMaterials[SectionIndex];
+		MeshBatch.Type = PT_TriangleList;
+		MeshBatch.VertexFactory = bUseStaticRayTracingGeometry
+			? MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing)
+			: MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
+		check(MeshBatch.VertexFactory != nullptr);
+
+		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
+		MeshBatch.bWireframe = bWireframe;
+		MeshBatch.SegmentIndex = SectionIndex;
+		MeshBatch.LODIndex = bWillCacheInstance ? 0 : LODIndex; // CacheRayTracingPrimitive(...) currently assumes that primitives with CacheInstances flag only cache mesh commands for one LOD
+		MeshBatch.CastRayTracedShadow = RenderSection.bCastShadow && CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
+
+		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
+		MeshBatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+		MeshBatchElement.FirstIndex = RenderSection.BaseIndex;
+		MeshBatchElement.MinVertexIndex = RenderSection.GetVertexBufferIndex();
+		MeshBatchElement.MaxVertexIndex = RenderSection.GetVertexBufferIndex() + RenderSection.GetNumVertices() - 1;
+		MeshBatchElement.NumPrimitives = RenderSection.NumTriangles;
+		MeshBatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
+	}
+}
+
 void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
 	if (!CVarRayTracingNaniteSkinnedProxyMeshes.GetValueOnRenderThread())
@@ -2797,38 +2870,122 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	RayTracingInstance.Geometry = RayTracingGeometry;
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
 
-	for (int32 SectionIndex = 0; SectionIndex < LODData.RenderSections.Num(); ++SectionIndex)
-	{
-		const FSkelMeshRenderSection& RenderSection = LODData.RenderSections[SectionIndex];
-		FMaterialSection& MaterialSection = MaterialSections[SectionIndex];
-
-		FMeshBatch MeshBatch;
-		MeshBatch.Type = PT_TriangleList;
-		MeshBatch.VertexFactory = bUseStaticRayTracingGeometry
-			? MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing)
-			: MeshObject->GetSkinVertexFactory(nullptr, LODIndex, SectionIndex, ESkinVertexFactoryMode::RayTracing);
-		check(MeshBatch.VertexFactory != nullptr);
-
-		MeshBatch.MaterialRenderProxy = MaterialSection.ShadingMaterialProxy;
-		MeshBatch.bWireframe = false;
-		MeshBatch.SegmentIndex = SectionIndex;
-		MeshBatch.LODIndex = LODIndex;
-		MeshBatch.CastRayTracedShadow = CastsDynamicShadow(); // Relying on BuildInstanceMaskAndFlags(...) to check Material.CastsRayTracedShadows()
-
-		FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
-		MeshBatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
-		MeshBatchElement.FirstIndex = RenderSection.BaseIndex;
-		MeshBatchElement.MinVertexIndex = RenderSection.GetVertexBufferIndex();
-		MeshBatchElement.MaxVertexIndex = RenderSection.GetVertexBufferIndex() + RenderSection.GetNumVertices() - 1;
-		MeshBatchElement.NumPrimitives = RenderSection.NumTriangles;
-		MeshBatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-
-		RayTracingInstance.Materials.Add(MeshBatch);
-	}
+	SetupFallbackRayTracingMaterials(LODIndex, bUseStaticRayTracingGeometry, /*bWillCacheInstance*/ false, RayTracingInstance.Materials);
 
 	Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
 }
-#endif
+
+ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)
+{
+	if (CVarRayTracingNaniteSkinnedProxyMeshes.GetValueOnRenderThread() == 0 || CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	if (bDynamicRayTracingGeometry)
+	{
+		// Skip Nanite implementation and use base implementation instead
+		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+	}
+
+	if (!HasRayTracingRepresentation())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden() || CastsHiddenShadow())) && !IsRayTracingFarField())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	static const auto RayTracingSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.SkeletalMeshes"));
+
+	if (RayTracingSkeletalMeshesCVar && RayTracingSkeletalMeshesCVar->GetValueOnRenderThread() <= 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	if (IsFirstPerson())
+	{
+		// First person primitives are currently not supported in raytracing as this kind of geometry only makes sense from the camera's point of view.
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
+	const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
+	const bool bIsRayTracingFarField = IsRayTracingFarField();
+
+	int32 LODIndex = INDEX_NONE;
+
+	if (bUsingNaniteRayTracing)
+	{
+		LODIndex = 0;
+		RayTracingInstance.Geometry = nullptr;
+	}
+	else
+	{
+		// try and find the first valid RT geometry index
+		LODIndex = GetFirstValidStaticRayTracingGeometryLODIndex();
+
+		if (LODIndex == INDEX_NONE)
+		{
+
+			// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
+			// ERayTracingPrimitiveFlags::Exclude should only be used for conditions that will cause proxy to be recreated when they change.
+			ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::Skip;
+
+			if (bIsRayTracingFarField)
+			{
+				ResultFlags |= ERayTracingPrimitiveFlags::FarField;
+			}
+
+			return ResultFlags;
+		}
+
+		RayTracingInstance.Geometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+	}
+
+	//checkf(SupportsInstanceDataBuffer() && InstanceSceneData.Num() <= GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries(),
+	//	TEXT("Primitives using ERayTracingPrimitiveFlags::CacheInstances require instance transforms available in GPUScene"));
+
+	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+	// When ERayTracingPrimitiveFlags::CacheInstances is used, instance transforms are copied from GPUScene while building ray tracing instance buffer.
+
+	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
+	if (bUsingNaniteRayTracing)
+	{
+		SetupRayTracingMaterials(RayTracingInstance.Materials);
+	}
+	else
+	{
+		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingInstance.Materials);
+	}
+
+	RayTracingInstance.InstanceLayer = bIsRayTracingFarField ? ERayTracingInstanceLayer::FarField : ERayTracingInstanceLayer::NearField;
+
+	// setup the flags
+	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::CacheInstances;
+
+	if (bIsRayTracingFarField)
+	{
+		ResultFlags |= ERayTracingPrimitiveFlags::FarField;
+	}
+
+	return ResultFlags;
+}
+
+RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const
+{
+	check(IsInRenderingThread() || IsInParallelRenderingThread());
+	return RayTracingGeometryGroupHandle;
+}
+
+TArray<FRayTracingGeometry*> FSkinnedSceneProxy::GetStaticRayTracingGeometries() const
+{
+	// TODO: implement support for bRenderStatic
+	return {};
+}
+
+#endif // RHI_RAYTRACING
 
 uint32 FSkinnedSceneProxy::GetMemoryFootprint() const
 {

@@ -88,6 +88,9 @@ public:
 		// Note: ideally this would be picked up from the Flags.bHasPerInstanceDynamicData above, but that path is not great at the moment.
 		bAlwaysHasVelocity = true;
 
+		// ISKM doesn't currently support skinning in ray tracing geometry
+		bDynamicRayTracingGeometry = false;
+
 		if (bUseAnimBank)
 		{
 			static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
