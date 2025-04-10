@@ -203,17 +203,6 @@ CORE_API PRAGMA_ENABLE_BUFFER_OVERRUN_WARNING
 			SetOverflowed(Pos - PrePos);
 		}
 	}
-	FORCEINLINE_DEBUGGABLE void Skip(int32 BitCount)
-	{
-		if (Pos + BitCount > Num)
-		{
-			SetOverflowed(Pos);
-		}
-		else
-		{
-			Pos += BitCount;
-		}
-	}
 
 	/**
 	 * Marks this bit reader as overflowed.

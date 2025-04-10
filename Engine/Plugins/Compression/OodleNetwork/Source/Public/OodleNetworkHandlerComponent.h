@@ -385,6 +385,9 @@ protected:
 	bool bCaptureMode;
 #endif
 
+	/** Cached reserved packet bits for Oodle */
+	uint32 OodleReservedPacketBits;
+
 	/** The net analytics aggregator data, which will take the above locally tracked variables, once they are complete */
 	TNetAnalyticsDataPtr<FOodleNetAnalyticsData> NetAnalyticsData;
 

@@ -185,6 +185,52 @@ static OO_BOOL STDCALL UEOodleDisplayAssert(const char* File, const int Line, co
 	return false;
 }
 
+
+/**
+ * Serialization functions which allow PacketSize == MAX_OODLE_PACKET_SIZE, by assuming PacketSize is never 0
+ */
+
+FORCEINLINE void SerializeOodlePacketSize(FBitWriter& Writer, uint32 PacketSize)
+{
+	if (PacketSize > 0)
+	{
+		PacketSize--;
+
+		// @todo #JohnB: Restore when serialize changes are stable
+		//Writer.NetSerializeInt<MAX_OODLE_PACKET_BYTES>(PacketSize);
+
+		// @todo #JohnB: Remove when restoring the above
+		Writer.SerializeInt(PacketSize, MAX_OODLE_PACKET_BYTES);
+	}
+	else
+	{
+		Writer.SetError();
+
+		UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Oodle attempted to process zero-size packet."));
+	}
+}
+
+FORCEINLINE void SerializeOodlePacketSize(FBitReader& Reader, uint32& OutPacketSize)
+{
+	// @todo Oodle FIX ME : these serializes are just raw bits up to MAX_PACKET_SIZE = 1024 (so 10 bits)
+
+	// @todo #JohnB: Restore when serialize changes are stable
+	//Reader.NetSerializeInt<MAX_OODLE_PACKET_BYTES>(OutPacketSize);
+
+	// @todo #JohnB: Remove when restoring the above
+	Reader.SerializeInt(OutPacketSize, MAX_OODLE_PACKET_BYTES);
+
+	if (!Reader.IsError())
+	{
+		OutPacketSize++;
+	}
+	else
+	{
+		OutPacketSize = 0;	
+	}
+}
+
+
 #if STATS
 /** The global net stats tracker for Oodle */
 static FOodleNetStats GOodleNetStats;
@@ -326,6 +372,7 @@ OodleNetworkHandlerComponent::OodleNetworkHandlerComponent()
 	, bUseDictionaryIfPresent(false)
 	, bCaptureMode(false)
 #endif
+	, OodleReservedPacketBits(0)
 	, NetAnalyticsData()
 	, bOodleNetworkAnalytics(false)
 	, ServerDictionary()
@@ -500,6 +547,32 @@ void OodleNetworkHandlerComponent::Initialize()
 		if (EnableMode == EOodleNetworkEnableMode::AlwaysEnabled)
 		{
 			InitializeDictionaries();
+		}
+	}
+
+	if (bEnableOodle)
+	{
+		// Add a bit for bCompressedPacket
+		OodleReservedPacketBits = 1;
+
+		// Oodle writes the decompressed packet size, as its addition to the protocol - it writes using SerializeInt however,
+		// so determine the worst case number of packed bits that will be written, based on the MAX_OODLE_PACKET_SIZE packet limit.
+		FBitWriter MeasureAr(0, true);
+		uint32 MaxOodlePacket = MAX_OODLE_PACKET_BYTES;
+
+		SerializeOodlePacketSize(MeasureAr, MaxOodlePacket);
+
+		if (!MeasureAr.IsError())
+		{
+			OodleReservedPacketBits += static_cast<uint32>(MeasureAr.GetNumBits());
+
+#if !UE_BUILD_SHIPPING
+			SET_DWORD_STAT(STAT_PacketReservedOodle, OodleReservedPacketBits);
+#endif
+		}
+		else
+		{
+			LowLevelFatalError(TEXT("Failed to determine OodleNetworkHandlerComponent reserved packet bits."));
 		}
 	}
 
@@ -953,11 +1026,10 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 
 	if (bEnableOodle)
 	{
-		const uint8* PacketData = Packet.GetData();
-		uint32 PacketBytes = Packet.GetNumBytes();
+		uint8 bCompressedPacket = Packet.ReadBit();
 
-		// If first byte of packet data is non-zero, then packet is compressed
-		if (PacketBytes > 0 && PacketData[0] != 0)
+		// If the packet is not compressed, no further processing is necessary
+		if (bCompressedPacket)
 		{
 			const bool bIsServer = (Handler->Mode == UE::Handler::Mode::Server);
 
@@ -972,35 +1044,39 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			if (CurDict != nullptr)
 			{
 				uint32 BeforeDecompressedLength = static_cast<uint32>(Packet.GetBytesLeft());
+				uint32 DecompressedLength;
 
-				// Decode uncompressed length of payload
-				uint32 ExtraBytes = 1;
-				uint32 DecompressedLength = PacketData[0];
-				if (DecompressedLength >= 252)
+				SerializeOodlePacketSize(Packet, DecompressedLength);
+
+				if ( DecompressedLength == 0 )
 				{
-					if (PacketBytes < 2)
-					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Couldn't decode uncompressed length"), 0);
+					UE_LOG(OodleNetworkHandlerComponentLog, Error,
+						TEXT("Couldn't SerializeOodlePacketSize"), 0);
 #endif
-						return;
-					}
-
-					ExtraBytes = 2;
-					DecompressedLength += PacketData[1] << 2;
+					return;
 				}
 
+#if !UE_BUILD_SHIPPING
 				// Never allow DecompressedLength values bigger than this, due to performance/security considerations
-				static_assert(MAX_OODLE_PACKET_BYTES <= 16384, "Oodle packet max size is too big");
+				check(MAX_OODLE_PACKET_BYTES <= 16384);
+#endif
 
 				if (DecompressedLength < MAX_OODLE_PACKET_BYTES)
 				{
-					uint32 CompressedLength = PacketBytes - ExtraBytes;
-					const uint8* CompressedData = PacketData + ExtraBytes;
+					// @todo Oodle FIX ME static buffers = not thread safe
+					//	can we gaurantee this is done single threaded?
+					static uint8 CompressedData[MAX_OODLE_BUFFER];
+					static uint8 DecompressedData[MAX_OODLE_BUFFER];
 
-					uint8 DecompressedData[MAX_OODLE_BUFFER];
+					const uint32 CompressedLength = static_cast<uint32>(Packet.GetBytesLeft());
 
-					bool bSuccess;
+					// @todo Oodle FIX ME : byte buffer serialized out of bit buffer
+					Packet.Serialize(CompressedData, CompressedLength);
+
+					bool bSuccess = !Packet.IsError();
+
+					if (bSuccess)
 					{
 						UE_OODLE_LIGHTWEIGHT_TIME_GUARD_DECLARE(Incoming, UE::Oodle::GOodleTimeguardThresholdMS);
 
@@ -1035,6 +1111,15 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 
 							AddToChainResultPtr(Traits.ExtendedError, EOodleNetResult::OodleDecodeFailed);
 						}
+					}
+					else
+					{
+#if !UE_BUILD_SHIPPING
+						UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Error serializing received packet data"));
+#endif
+
+						Packet.SetError();
+						AddToChainResultPtr(Traits.ExtendedError, EOodleNetResult::OodleSerializePayloadFail);
 					}
 
 					if (bSuccess)
@@ -1096,9 +1181,6 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 		}
 		else
 		{
-			// Skip first zero byte, rest of bytes contains uncompressed data
-			Packet.Skip(8);
-
 			if (bOodleNetworkAnalytics && NetAnalyticsData.IsValid())
 			{
 				FOodleNetworkAnalyticsVars* AnalyticsVars = NetAnalyticsData->GetLocalData();
@@ -1153,6 +1235,14 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 		}
 #endif
 
+		// @todo #JohnB: You should be able to share the same two buffers between Incoming and Outgoing, as an optimization
+		// @todo Oodle CB : static buffer, ugly, not thread safe
+		//	 presumably this function must be called single threaded as there's lots of non-thread-safe stuff
+		//	clarify that and clean this up
+		//	don't use static buffers, put them in the OodleNetworkHandlerComponent
+		static uint8 UncompressedData[MAX_OODLE_BUFFER];
+		static uint8 CompressedData[MAX_OODLE_BUFFER];
+
 		FOodleNetworkAnalyticsVars* AnalyticsVars = (bOodleNetworkAnalytics && NetAnalyticsData.IsValid()) ? NetAnalyticsData->GetLocalData() : nullptr;
 		const bool bIsServer = (Handler->Mode == UE::Handler::Mode::Server);
 		FOodleNetworkDictionary* CurDict = (bIsServer ? ServerDictionary.Get() : ClientDictionary.Get());
@@ -1185,7 +1275,7 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 #if !UE_BUILD_SHIPPING
 			check(MaxOutgoingBits <= (MAX_OODLE_PACKET_BYTES * 8));
 #endif
-			uint32 MaxAdjustedLengthBits = MaxOutgoingBits - GetReservedPacketBits();
+			uint32 MaxAdjustedLengthBits = MaxOutgoingBits - OodleReservedPacketBits;
 			uint32 UncompressedBits = static_cast<uint32>(Packet.GetNumBits());
 
 			bool bWithinBitBounds = UncompressedBits > 0 && ensure(UncompressedBits <= MaxAdjustedLengthBits) &&
@@ -1193,10 +1283,11 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 
 			if (bWithinBitBounds)
 			{
-				uint8* UncompressedData = Packet.GetData();
-				uint8 CompressedData[MAX_OODLE_BUFFER];
+				SSIZE_T CompressedLengthSINT = 0;
 
-				OO_SINTa CompressedLengthSINT;
+				// @todo #JohnB: Redundant memcpy?
+				FMemory::Memcpy(UncompressedData, Packet.GetData(), UncompressedBytes);
+					
 				{
 #if !UE_BUILD_SHIPPING
 					SCOPE_CYCLE_COUNTER(STAT_Oodle_OutCompressTime);
@@ -1211,51 +1302,28 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 
 				if (CompressedBytes <= UncompressedBytes)
 				{
-					// Max uncompressed length is 1024 = 10 bits
-					// If length is less then 252, that requires just one byte to encode
-					// Otherwise, (length-252) value is encoded in 2 low bits of first byte, and high 8 bits in second byte
-					// Thus max value this can encode is 255 + (255 << 2) = 1275
-					static_assert(MAX_OODLE_PACKET_BYTES <= 255 + (255 << 2), "Oodle packet max size is too big");
-
-					int32 ExtraBytes = (UncompressedBytes < 252) ? 1 : 2;
-
 					// It's possible for the packet to be within bit bounds, but to overstep bounds when rounded-up to nearest byte,
 					// after processing by Oodle.
 					// If this happens, the packet will fail to fit if Oodle failed to compress enough - so will be sent uncompressed.
-					bWithinBitBounds = (CompressedBytes * 8) <= (MaxOutgoingBits - ExtraBytes * 8);
+					bWithinBitBounds = (CompressedBytes * 8) <= MaxAdjustedLengthBits;
+
 
 					// Don't write the compressed data, if it's not within bit bounds, or compression failed to provide savings
 					uint8 bCompressedPacket = bWithinBitBounds && (CompressedBytes < UncompressedBytes);
+
+					Packet.Reset();
+					Packet.WriteBit(bCompressedPacket);
+
 					Traits.bIsCompressed = !!bCompressedPacket;
 
 					if (bCompressedPacket)
 					{
-						// Make sure there is enough space allocated for outgoing packet memory
-						int64 NewPacketByteCount = ExtraBytes + CompressedBytes;
-						if (NewPacketByteCount * 8 > Packet.GetMaxBits())
-						{
-							// Allocate max MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused easier
-							check(NewPacketByteCount <= MAX_PACKET_SIZE);
-							Packet = FBitWriter(MAX_PACKET_SIZE * 8);
-						}
+						// @todo #JohnB: Compress directly into a (deliberately oversized) FBitWriter buffer, which you can shrink after
+						//					(need to be careful of bit order)
 
-						uint8* NewPacketData = Packet.GetData();
-						if (ExtraBytes == 1)
-						{
-							// This value will always be non-zero
-							*NewPacketData++ = static_cast<uint8>(UncompressedBytes);
-						}
-						else
-						{
-							*NewPacketData++ = static_cast<uint8>(UncompressedBytes | 252);
-							*NewPacketData++ = static_cast<uint8>((UncompressedBytes - 252) >> 2);
-						}
+						SerializeOodlePacketSize(Packet, UncompressedBytes);
 
-						// Copy compressed bytes to new packet
-						FPlatformMemory::Memcpy(NewPacketData, CompressedData, CompressedBytes);
-
-						// Set valid bits in new packet
-						Packet.SetNumBits((ExtraBytes + CompressedBytes) * 8);
+						Packet.Serialize(CompressedData, CompressedBytes);
 
 #if STATS
 						GOodleNetStats.OutgoingStats(CompressedBytes, UncompressedBytes);
@@ -1276,23 +1344,9 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 							AnalyticsVars->OutNotCompressedFailedLengthTotal += UncompressedBytes;
 						}
 
-						// Make sure packet has space available for extra 8 bits
-						if (Packet.AllowAppend(8))
-						{
-							// Reserve one byte in packet data in the beginning
-							uint8* PacketData = Packet.GetData();
-							FPlatformMemory::Memmove(PacketData + 1, PacketData, Packet.GetNumBytes());
-
-							// First byte 0 means that packet contains uncompressed bytes
-							PacketData[0] = 0;
-
-							// Include first 8 bits in new packet data
-							Packet.SetNumBits(8 + Packet.GetNumBits());
-						}
-						else
-						{
-							Packet.SetOverflowed(Packet.GetNumBits());
-						}
+						// @todo #JohnB: Try to eliminate this appBitscpy, by reserving the bCompressedPacket bit and other data,
+						//					at the start of the bit writer
+						Packet.SerializeBits(UncompressedData, UncompressedBits);
 
 						if (!bWithinBitBounds)
 						{
@@ -1368,23 +1422,14 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 				AnalyticsVars->OutNotCompressedTooSmallNum += (uint8)bSkipCompressionTooSmall;
 			}
 
-			// Make sure packet has space available for extra 8 bits
-			if (Packet.AllowAppend(8))
-			{
-				// Reserve one byte in packet data in the beginning
-				uint8* PacketData = Packet.GetData();
-				FPlatformMemory::Memmove(PacketData + 1, PacketData, Packet.GetNumBytes());
+			uint8 bCompresedPacket = false;
+			uint32 UncompressedBits = static_cast<uint32>(Packet.GetNumBits());
 
-				// First byte 0 means that packet contains uncompressed bytes
-				PacketData[0] = 0;
+			FMemory::Memcpy(UncompressedData, Packet.GetData(), Packet.GetNumBytes());
 
-				// Include first 8 bits in new packet data
-				Packet.SetNumBits(8 + Packet.GetNumBits());
-			}
-			else
-			{
-				Packet.SetOverflowed(Packet.GetNumBits());
-			}
+			Packet.Reset();
+			Packet.WriteBit(bCompresedPacket);
+			Packet.SerializeBits(UncompressedData, UncompressedBits);
 		}
 		else // if (CurDict == nullptr)
 		{
@@ -1425,9 +1470,7 @@ bool OodleNetworkHandlerComponent::IsCompressionActive() const
 
 int32 OodleNetworkHandlerComponent::GetReservedPacketBits() const
 {
-	// Worst case is 16 bits - up to two bytes that encode uncompressed packet size
-	// For uncompressed packets it will just 1 byte, which is less
-	return 16;
+	return bEnableOodle ? OodleReservedPacketBits : 0;
 }
 
 void OodleNetworkHandlerComponent::NotifyAnalyticsProvider()

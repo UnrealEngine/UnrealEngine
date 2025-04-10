@@ -97,17 +97,6 @@ public:
 	}
 
 	/**
-	 * Sets how many bits packet actually contains
-	 * Must be not greater than max bits allowed
-	 * Useful when writing bytes to buffer manually via pointer from GetData()
-	 */
-	FORCEINLINE void SetNumBits(int64 NumBits)
-	{
-		check(NumBits <= Max);
-		Num = NumBits;
-	}
-
-	/**
 	 * Returns the number of bytes written.
 	 */
 	FORCEINLINE int64 GetNumBytes(void) const

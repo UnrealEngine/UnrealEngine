@@ -1243,19 +1243,7 @@ void StatelessConnectHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTr
 {
 	// All UNetConnection packets must specify a zero bHandshakePacket value
 	const int32 AdjustedSize = GetAdjustedSizeBits(Packet.GetNumBits(), LastRemoteHandshakeVersion);
-
-	// Try to reuse memory from previous Outgoing call if there is enough space
-	FBitWriter NewPacket = MoveTemp(OldPacket);
-	if (NewPacket.GetMaxBits() < AdjustedSize + 1)
-	{
-		// Otherwise allocate at least MAX_PACKET_SIZE bytes, just like PacketHandler does, so packet memory can be reused later
-		NewPacket = FBitWriter(FMath::Max(AdjustedSize + 1, MAX_PACKET_SIZE * 8), true);
-	}
-	else
-	{
-		NewPacket.Reset();
-	}
-
+	FBitWriter NewPacket(AdjustedSize + 1, true);
 	uint8 bHandshakePacket = 0;
 
 	if (MagicHeader.Num() > 0)
@@ -1271,9 +1259,6 @@ void StatelessConnectHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTr
 
 	NewPacket.WriteBit(bHandshakePacket);
 	NewPacket.SerializeBits(Packet.GetData(), Packet.GetNumBits());
-
-	// Remember bit writer memory of old packet, so it can be re-used next time
-	OldPacket = MoveTemp(Packet);
 
 	Packet = MoveTemp(NewPacket);
 }
