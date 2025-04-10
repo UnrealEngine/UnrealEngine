@@ -60,6 +60,9 @@ void FFastGeoInstancedSkinnedMeshComponent::InitializeFromComponent(UActorCompon
 
 	LocalBounds = FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, FTransform::Identity);
 	WorldBounds = FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, WorldTransform);
+
+	// ISKMC with no instances should never be transformed to FastGeo
+	check(!InstanceData.IsEmpty());
 }
 	
 void FFastGeoInstancedSkinnedMeshComponent::ResetSceneProxyDescUnsupportedProperties()

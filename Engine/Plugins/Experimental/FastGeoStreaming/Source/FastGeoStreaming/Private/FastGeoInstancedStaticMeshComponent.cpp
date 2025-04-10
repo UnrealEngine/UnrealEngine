@@ -64,6 +64,9 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 	PerInstanceSMCustomData = ISMComponent->PerInstanceSMCustomData;
 	InstancingRandomSeed = ISMComponent->InstancingRandomSeed;
 
+	// ISMC with no instances should never be transformed to FastGeo
+	check(!PerInstanceSMData.IsEmpty());
+
 	LocalBounds = CalculateBounds(EBoundsType::LocalBounds);
 	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();

@@ -676,6 +676,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		StaticMeshComponent->UpdateCollisionFromStaticMesh();
 	}
 
+	if (UInstancedStaticMeshComponent* InstancedStaticMeshComponent = Cast<UInstancedStaticMeshComponent>(InComponent))
+	{
+		if (InstancedStaticMeshComponent->GetNumInstances() == 0)
+		{
+			return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s has no instances"), *FastGeo::GetComponentShortName(InComponent)); } };
+		}
+	}
+
 	if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent))
 	{
 		if (!SkinnedMeshComponent->GetSkinnedAsset())
@@ -689,6 +697,14 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		}
 
 		bIsComponentVisible &= !SkinnedMeshComponent->bHideSkin;
+	}
+
+	if (UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent = Cast<UInstancedSkinnedMeshComponent>(InComponent))
+	{
+		if (InstancedSkinnedMeshComponent->GetInstanceCount() == 0)
+		{
+			return { EFastGeoTransform::Discard, [InComponent] { return FString::Printf(TEXT("Component %s has no instances"), *FastGeo::GetComponentShortName(InComponent)); } };
+		}
 	}
 
 	const bool bIsCollisionEnabled = FastGeo::IsCollisionEnabled(InComponent);
