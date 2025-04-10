@@ -659,6 +659,7 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 	
 	FPluginUtils::FNewPluginParamsWithDescriptor CreationParams;
 	CreationParams.TemplateFolders = PluginWizardDefinition->GetFoldersForSelection();
+	CreationParams.NameToReplace = GetCurrentPluginName().ToString();
 	CreationParams.Descriptor.bCanContainContent = Template->bCanContainContent;
 
 	if (bHasModules)
@@ -690,7 +691,7 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 	Template->CustomizeDescriptorBeforeCreation(CreationParams.Descriptor);
 
 
-	TSharedPtr<IPlugin> NewPlugin = FPluginUtils::CreateAndLoadNewPlugin(PluginName, GetCurrentPluginName().ToString(), PluginFolderPath, CreationParams, LoadParams);
+	TSharedPtr<IPlugin> NewPlugin = FPluginUtils::CreateAndLoadNewPlugin(PluginName, PluginFolderPath, CreationParams, LoadParams);
 	const bool bSucceeded = NewPlugin.IsValid();
 
 
