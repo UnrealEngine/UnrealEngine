@@ -172,7 +172,7 @@ bool FWidgetPath::MoveFocus(int32 PathLevel, EUINavigation NavigationType, bool 
 		if (NavigationType == EUINavigation::Next)
 		{
 			// EFocusMoveDirection::Next implies descend, so try to find a focusable descendant.
-			return ExtendPathTo( FFocusableWidgetMatcher() );
+			return ExtendPathTo( FFocusableWidgetMatcher(), EVisibility::Visible, EWidgetPathSearchPurpose::FocusHandling );
 		}
 		else
 		{
