@@ -679,6 +679,11 @@ FReply SSourceControlSubmitWidget::OnKeyDown( const FGeometry& MyGeometry, const
 	return FReply::Unhandled();
 }
 
+void SSourceControlSubmitWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	ISourceControlModule::Get().Tick();
+}
+
 TSharedRef<SWidget> SSourceControlSubmitWidget::GenerateWidgetForItemAndColumn(TSharedPtr<FFileTreeItem> Item, const FName ColumnID) const
 {
 	check(Item.IsValid());
@@ -717,7 +722,7 @@ TSharedRef<SWidget> SSourceControlSubmitWidget::GenerateWidgetForItemAndColumn(T
 			.Padding(RowPadding)
 			[
 				SNew(STextBlock)
-				.Text(Item->GetAssetName())
+				.Text_Lambda([Item]() { return Item->GetAssetName(); })
 			];
 	}
 	else if (ColumnID == SSourceControlSubmitWidgetDefs::ColumnID_FileLabel)
@@ -727,7 +732,7 @@ TSharedRef<SWidget> SSourceControlSubmitWidget::GenerateWidgetForItemAndColumn(T
 			.Padding(RowPadding)
 			[
 				SNew(STextBlock)
-				.Text(Item->GetPackageName())
+				.Text_Lambda([Item]() { return Item->GetPackageName(); })
 				.ToolTipText(Item->GetFileName())
 			];
 	}

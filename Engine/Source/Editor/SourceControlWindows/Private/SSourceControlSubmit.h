@@ -87,6 +87,9 @@ public:
 	/** Used to intercept Escape key press, and interpret it as cancel */
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
+	/** Used to tick the AssetDataCache via the SourceControlModule when the dialog is open to refresh asset names */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 	/** Get dialog result */
 	ESubmitResults::Type GetResult() { return DialogResult; }
 
