@@ -51,6 +51,7 @@ FUsdMaterialXShaderGraph::FUsdMaterialXShaderGraph(const pxr::UsdPrim& UsdShadeM
 		{"vector3f", "vector3"},
 		{"vector4f", "vector4"},
 		{"int",      "integer"},
+		{"bool",     "boolean"},
 	}
 	, TangentSpaceInputs{
 	    //UsdPreviewSurface
@@ -304,6 +305,10 @@ void FUsdMaterialXShaderGraph::SetInputValue(mx::InputPtr Input, const pxr::UsdS
 	else if (InputType == "integer")
 	{
 		SetInputValue(int32{});
+	}
+	else if (InputType == "boolean")
+	{
+		SetInputValue(bool{});
 	}
 	else if (InputType == "vector2")
 	{

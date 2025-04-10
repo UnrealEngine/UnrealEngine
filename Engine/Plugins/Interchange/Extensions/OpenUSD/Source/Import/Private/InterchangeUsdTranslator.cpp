@@ -1095,27 +1095,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			GeomPropValues = ShaderGraph.GetGeomPropValueNames();
 			if (MaterialX::DocumentPtr Document = ShaderGraph.GetDocument())
 			{
-				if (MaterialX::NodePtr SurfaceMaterial = Document->getNode(TCHAR_TO_UTF8(*Prim.GetName().ToString())))
-				{
-					try
-					{
-						TSharedPtr<FMaterialXBase> ShaderTranslator = FMaterialXManager::GetInstance().GetShaderTranslator(
-							SurfaceMaterial->getCategory().c_str(),
-							NodeContainer
-						);
-						bHasShaderGraph = ShaderTranslator.IsValid();
-						if (bHasShaderGraph)
-						{
-							ShaderTranslator->Translate(SurfaceMaterial);
-						}
-					}
-					catch (std::exception& Exception)
-					{
-						UE_LOG(LogUsd, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
-					}
-				}
-
-				return bHasShaderGraph;
+				return FMaterialXManager::GetInstance().Translate(Document, NodeContainer);
 			}
 #endif	  // PLATFORM_WINDOWS
 		}
