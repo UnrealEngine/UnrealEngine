@@ -80,7 +80,7 @@ namespace UE::PixelStreaming2
 		/**
 		 * This is broadcast each time audio is captured. Tracks should bind to this and push the audio into the track
 		 */
-		DECLARE_EVENT_FourParams(FAudioCapturer, FOnAudioBuffer, const int16_t*, int32, int32, const int32);
+		DECLARE_TS_MULTICAST_DELEGATE_FourParams(FOnAudioBuffer, const int16_t*, int32, int32, const int32);
 		FOnAudioBuffer OnAudioBuffer;
 
 	protected:

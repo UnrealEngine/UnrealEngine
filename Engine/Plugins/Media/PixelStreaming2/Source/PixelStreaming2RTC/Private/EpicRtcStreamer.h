@@ -147,6 +147,8 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FFreezeFrame>		  FreezeFrame;
 
 		TMap<FName, FString> ConfigOptions;
+		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */,  FString /*participant id*/> AudioTrackPlayerIdMap;
+		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */,  FString /*participant id*/> VideoTrackPlayerIdMap;
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
 
