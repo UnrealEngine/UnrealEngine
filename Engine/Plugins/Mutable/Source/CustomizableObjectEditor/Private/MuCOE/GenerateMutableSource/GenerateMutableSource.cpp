@@ -1087,7 +1087,9 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 		// External children
 		TArray<UCustomizableObjectNodeObject*> ExternalChildNodes;
 		GenerationContext.GroupIdToExternalNodeMap.MultiFind(TypedNodeGroup->NodeGuid, ExternalChildNodes);
-		GenerationContext.GuidToParamNameMap.Add(TypedNodeGroup->NodeGuid, TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack));
+		FMutableGraphGenerationContext::FParamInfo ParamInfo(TypedNodeGroup->GetGroupName(&GenerationContext.MacroNodesStack),
+															 TypedNodeGroup->GroupType == ECustomizableObjectGroupType::COGT_TOGGLE);
+		GenerationContext.GuidToParamNameMap.Add(TypedNodeGroup->NodeGuid, ParamInfo);
 
 		// Children
 		const TArray<UEdGraphPin*> ConnectedChildrenPins = FollowInputPinArray(*TypedNodeGroup->ObjectsPin());
@@ -1194,15 +1196,19 @@ mu::Ptr<mu::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableG
 
 				if (ParentId)
 				{
-					FString* ParentParamName = GenerationContext.GuidToParamNameMap.Find(*ParentId);
+					FMutableGraphGenerationContext::FParamInfo* ParentParamInfo = GenerationContext.GuidToParamNameMap.Find(*ParentId);
 
-					if (ParentParamName)
+					if (ParentParamInfo)
 					{
-						ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__ParentParamName"), *ParentParamName);
+						FString ParentParamName = ParentParamInfo->ParamName;
+
+						ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__ParentParamName"), 
+							ParentParamInfo->bIsToggle ? ValueName : *ParentParamName);
 
 						if (bHideWhenNotSelected)
 						{
-							ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__DisplayWhenParentValueEquals"), ValueName);
+							ParameterUIData.ParamUIMetadata.ExtraInformation.Add(FString("__DisplayWhenParentValueEquals"), 
+								ParentParamInfo->bIsToggle ? FString("1") : ValueName);
 						}
 
 						if (bCollapseUnderParent)

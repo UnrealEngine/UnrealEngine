@@ -633,6 +633,14 @@ struct FMutableGraphGenerationContext
 		uint32 ID;
 	};
 
+	struct FParamInfo
+	{
+		FString ParamName;
+		bool bIsToggle = false;
+
+		FParamInfo(const FString& InParamName, bool bInIsToggle) : ParamName(InParamName), bIsToggle(bInIsToggle) {}
+	};
+
 	// Cache of runtime pass-through meshes and their IDs used in the core to identify them.
 	// These meshes will remain as external references even in optimized models.
 	TMap<TSoftObjectPtr<UStreamableRenderAsset>, FGeneratedReferencedMesh> PassthroughMeshMap;
@@ -805,7 +813,7 @@ struct FMutableGraphGenerationContext
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> GroupIdToExternalNodeMap;
 
 	// Easily retrieve a parameter name from its node guid
-	TMap<FGuid, FString> GuidToParamNameMap;
+	TMap<FGuid, FParamInfo> GuidToParamNameMap;
 
 	// Graph cycle detection
 	/** Visited nodes during the DAC recursion traversal.

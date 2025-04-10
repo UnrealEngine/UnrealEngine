@@ -862,7 +862,13 @@ bool FCustomizableInstanceDetails::IsVisible(int32 ParamIndexInObject)
 	{
 		const FString* Value = UIMetadata.ExtraInformation.Find(FString("__DisplayWhenParentValueEquals"));
 
-		if (Value && CustomizableObject->GetPrivate()->FindParameter(*ParentName) != INDEX_NONE && CustomInstance->GetIntParameterSelectedOption(*ParentName) != *Value)
+		bool bParentIsBoolParam = CustomizableObject->GetParameterTypeByName(*ParentName) == EMutableParameterType::Bool;
+
+		FString SelectedOption = bParentIsBoolParam ?
+								 (CustomInstance->GetBoolParameterSelectedOption(*ParentName) ? FString("1") : FString("0")) :
+								 CustomInstance->GetIntParameterSelectedOption(*ParentName);
+
+		if (Value && CustomizableObject->GetPrivate()->FindParameter(*ParentName) != INDEX_NONE && SelectedOption != *Value)
 		{
 			return false;
 		}
