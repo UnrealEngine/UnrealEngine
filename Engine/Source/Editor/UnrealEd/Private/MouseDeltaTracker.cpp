@@ -11,6 +11,7 @@
 #include "SnappingUtils.h"
 #include "UnrealWidget.h"
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "Misc/AxisDisplayInfo.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -638,6 +639,11 @@ void FMouseDeltaTracker::ConvertMovementDeltaToDragRot(FSceneView* InView, FEdit
 	else
 	{
 		InViewportClient->ConvertMovementToDragRot( InOutDragDelta, OutDrag, OutRotation );
+	}
+
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward)
+	{
+		OutDrag.Y = -OutDrag.Y;
 	}
 }
 
