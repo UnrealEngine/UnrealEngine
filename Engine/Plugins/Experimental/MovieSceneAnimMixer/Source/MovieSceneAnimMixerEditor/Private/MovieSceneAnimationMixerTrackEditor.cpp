@@ -174,7 +174,7 @@ public:
 	}
 	void SetRootTransformOverride()
 	{
-		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOffset", "Override Root Transform"));
+		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOverride", "Override Root Transform"));
 
 		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
 		UMovieSceneAnimationBaseTransformDecoration* Decoration  = FindOrCreateRootDecoration();
@@ -187,7 +187,7 @@ public:
 	}
 	void RecenterRootTransform()
 	{
-		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOffset", "Override Root Transform"));
+		FScopedTransaction Transaction(LOCTEXT("RecenterRootTransform", "Recenter Root Transform"));
 
 		TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 
