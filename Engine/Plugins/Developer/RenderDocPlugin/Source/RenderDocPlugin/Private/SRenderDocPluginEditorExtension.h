@@ -20,6 +20,7 @@ public:
 
 private:
   void Initialize(FRenderDocPluginModule* ThePlugin);
+  void ExtendToolbar();
   void AddToolbarExtension(FToolBarBuilder& ToolbarBuilder, FRenderDocPluginModule* ThePlugin);
 
   TSharedPtr<const FExtensionBase> ToolbarExtension;
