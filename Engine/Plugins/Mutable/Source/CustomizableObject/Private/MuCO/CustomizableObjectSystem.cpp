@@ -3932,12 +3932,6 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 
 	// \TODO: Review: We should never compile an object from this tick, so this could be removed
 #if WITH_EDITOR
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-
-	if (AssetRegistryModule.Get().IsLoadingAssets())
-	{
-		return 0; // Assets are still being loaded, so subobjects won't be found, compiled objects incomplete and thus updates wrong
-	}
 
 	// See if any COs pending to load can be completed.
 	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )

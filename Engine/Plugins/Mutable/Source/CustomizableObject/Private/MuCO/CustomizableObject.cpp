@@ -664,7 +664,7 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDisk()
 			
 			TArray<uint8> HeaderBytes;
 
-			const int32 HeaderSize = sizeof(MutableCompiledDataStreamHeader);
+			constexpr int32 HeaderSize = sizeof(MutableCompiledDataStreamHeader);
 			HeaderBytes.SetNum(HeaderSize);
 			FileHandle->Read(HeaderBytes.GetData(), HeaderSize);
 			

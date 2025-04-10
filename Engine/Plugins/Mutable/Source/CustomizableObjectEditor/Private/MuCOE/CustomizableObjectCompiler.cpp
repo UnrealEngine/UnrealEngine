@@ -137,6 +137,13 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	
 	check(IsInGameThread());
 
+	{
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+		check (AssetRegistry.IsSearchAllAssets());	// At this point the search of all assets should have already been triggered
+		check (!AssetRegistry.IsGathering());		// And it should have also been completed as we wait for it to be done before asking for the compilation
+	}
+	
 	UCustomizableObject* Object = InCompileRequest->GetCustomizableObject();
 	if (!Object)
 	{
@@ -359,6 +366,30 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		return;
 	}
 		
+	{
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+		if (AssetRegistry.IsSearchAllAssets())
+		{
+			// The full search of the AR has already been requested, but we do not know if it has ended by this point
+			
+			// Wait for the search to be completed if this new compilation is SYNC
+			if (AssetRegistry.IsGathering() && !CompileRequest->bAsync)
+			{
+				UE_LOG(LogMutable, Log, TEXT("Waiting for the AR scan to be completed before enqueueing the compilation of the %s CO."), *CustomizableObject->GetName());
+				AssetRegistry.WaitForCompletion();
+			}
+		}
+		else
+		{
+			// Scan for all the assets async/sync based on the compilation options as the AR has not yet been scanned
+			UE_LOG(LogMutable, Display, TEXT("Performing full Asset Registry search as required by the CO compilation process."));
+			AssetRegistry.SearchAllAssets(!CompileRequest->bAsync);
+		}
+	}
+
+	
 	if (!CompileRequest->bAsync)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(SyncCompile)
@@ -1152,6 +1183,15 @@ bool FCustomizableObjectCompiler::TryPopCompileRequest()
 		return false;
 	}
 
+	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+	check(AssetRegistry.IsSearchAllAssets());	// in all cases this should return true as we are taking care of calling the searching of the AR before being able to add a request
+	if (AssetRegistry.IsGathering())
+	{
+		// AR search is in progress, skip the compilation operation for now until it is ready.
+		return false;
+	}
+	
 	UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();
 	if (SystemPrivate->CurrentMutableOperation)
 	{

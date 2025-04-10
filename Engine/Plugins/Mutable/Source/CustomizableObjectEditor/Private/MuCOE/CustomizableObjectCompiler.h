@@ -72,11 +72,6 @@ public:
 	void AddCompileNotification(const FText& CompilationStep) const;
 	static void RemoveCompileNotification();
 
-	/** Load required assets and compile.
-	 *
-	 * Loads assets which reference Object's package asynchronously before calling ProcessChildObjectsRecursively. */
-	void Compile(const TSharedRef<FCompilationRequest>& InCompileRequest);
-
 	/** Enqueue a new compile request.
 	 * @param bForceRequests enqueue even if the request is already in the queue. See FCompilationRequest::operator==(...). */
 	void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& CompileRequest, bool bForceRequests);
@@ -106,6 +101,11 @@ private:
 
 	void SetCompilationState(ECompilationStatePrivate State, ECompilationResultPrivate Result) const;
 	
+	/** Load required assets and compile.
+	 *
+	 * Loads assets which reference Object's package asynchronously before calling ProcessChildObjectsRecursively. */
+	void Compile(const TSharedRef<FCompilationRequest>& InCompileRequest);
+
 	void CompileInternal(bool bAsync = false);
 
 	void CompleteRequest(ECompilationStatePrivate State, ECompilationResultPrivate Result);

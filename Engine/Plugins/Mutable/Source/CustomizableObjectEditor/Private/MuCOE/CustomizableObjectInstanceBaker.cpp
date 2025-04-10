@@ -100,7 +100,7 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	TArray<FBakedResourceData> SavedPackagesData;
 	{
 		// Display a list with the paths of the assets saved
-		UE_LOG(LogMutable, Log, TEXT("Saved asets (%d) :"), SavedPackages.Num());
+		UE_LOG(LogMutable, Log, TEXT("Saved assets (%d) :"), SavedPackages.Num());
 		SavedPackagesData.Reserve(SavedPackages.Num());
 		for (const TPair<EPackageSaveResolutionType, UPackage*>& SavedPackagePair : SavedPackages)
 		{
@@ -120,7 +120,7 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	}
 
 	// Report that the baking operation has been completed
-	UE_LOG(LogMutable, Display, TEXT("Finsishing COI baking procedure."));
+	UE_LOG(LogMutable, Display, TEXT("Finishhing COI baking procedure."));
 	FinishBakingOperation(bBakeWasSuccessful, &SavedPackagesData);
 	
 	// Reset the GIsRunningUnattendedScript flag 

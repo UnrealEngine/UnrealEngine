@@ -171,7 +171,7 @@ FText SCustomizableObjectEditorViewport::GetCompileErrorOverlayText() const
 	}
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	if (AssetRegistryModule.Get().IsLoadingAssets())
+	if (AssetRegistryModule.Get().IsGathering())
 	{
 		return LOCTEXT("LoadingAssetRegistry", "Loading Asset Registry...");
 	}
