@@ -81,9 +81,18 @@ void AMetaHumanCharacterEditorActor::InitializeMetaHumanCharacterEditorActor(
 	{
 		LODSyncComponent->NumLODs = InNumLODs;
 
+		// Skeletal meshes
 		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Body"), ESyncOption::Drive));
 		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Face"), ESyncOption::Drive));
-	
+
+		// Grooms
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Hair"), ESyncOption::Passive));
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Eyebrows"), ESyncOption::Passive));
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Eyelashes"), ESyncOption::Passive));
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Mustache"), ESyncOption::Passive));
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Beard"), ESyncOption::Passive));
+		LODSyncComponent->ComponentsToSync.Add(FComponentSync(TEXT("Peachfuzz"), ESyncOption::Passive));
+
 		FLODMappingData& FaceMappingData = LODSyncComponent->CustomLODMapping.FindOrAdd(TEXT("Face"));
 		FaceMappingData.Mapping = InFaceLODMapping;
 
