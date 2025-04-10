@@ -875,7 +875,6 @@ namespace UnrealGameSync
 									{
 										logger.LogInformation("Fast Sync cannot be used with current changelist {CurrentChangelist} and target changelist {TargetChangelist} because workspace syncing backwards.", state.CurrentChangeNumber, Context.ChangeNumber);
 									}
-
 								}
 							}
 
@@ -897,7 +896,7 @@ namespace UnrealGameSync
 												syncFilter = Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) ? $"{Context.ChangeNumber}" : $"={Context.ChangeNumber}";
 												Context.Options &= ~WorkspaceUpdateOptions.FastSync;
 												syncTree.CanContainExcludedFiles = false;
-												logger.LogWarning($"Couldn't enumerate changes matching with fast sync enabled: {syncPath}. Disabling fast sync and retrying.");
+												logger.LogWarning("Couldn't enumerate changes matching with fast sync enabled: {SyncPath}. Disabling fast sync and retrying.", syncPath);
 
 												return await inlineGetSyncRecords(false);
 											}
@@ -978,7 +977,7 @@ namespace UnrealGameSync
 
 									// return success
 									return (WorkspaceUpdateResult.Success, String.Empty);
-								};
+								}
 
 								(WorkspaceUpdateResult, string) ret = await inlineGetSyncRecords(true);
 								if (ret.Item1 != WorkspaceUpdateResult.Success)
