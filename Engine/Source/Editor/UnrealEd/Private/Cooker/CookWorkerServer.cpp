@@ -1269,7 +1269,7 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 	else
 	{
 		DiscoveredPlatforms = Platforms.GetPlatforms(COTFS, &Instigator, OrderedSessionAndSpecialPlatforms,
-			DiscoveredReachability, &BufferPlatforms);
+			DiscoveredReachability, BufferPlatforms);
 	}
 
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&

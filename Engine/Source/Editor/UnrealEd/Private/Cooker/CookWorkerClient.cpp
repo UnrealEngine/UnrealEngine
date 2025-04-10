@@ -977,7 +977,7 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 			EReachability Reachability = AssignData.Reachability;
 			TConstArrayView<const ITargetPlatform*> NeedCommitPlatforms =
 				AssignData.NeedCommitPlatforms.GetPlatforms(COTFS, nullptr, OrderedSessionPlatforms,
-					Reachability, &NeedCommitPlatformsBuffer);
+					Reachability, NeedCommitPlatformsBuffer);
 			if (PackageData.IsInProgress())
 			{
 				// If already in progress but there are new platforms requested, demote the package back to Load

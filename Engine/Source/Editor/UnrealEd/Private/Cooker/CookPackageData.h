@@ -714,6 +714,12 @@ public:
 	TRefCountPtr<FGenerationHelper> GetOrFindParentGenerationHelper();
 	/**
 	 * Return the ParentGenerator's GenerationHelper if the pointer to it has already been set on this, otherwise
+	 * look for it on the ParentGenerator by calling GetGenerationHelper, return the found generator or null.
+	 * Does not cache the found generator on this if found.
+	 */
+	TRefCountPtr<FGenerationHelper> GetOrFindParentGenerationHelperNoCache();
+	/**
+	 * Return the ParentGenerator's GenerationHelper if the pointer to it has already been set on this, otherwise
 	 * try to find or create it by calling TryCreateValidGenerationHelper on the ParentGenerator.
 	 */
 	TRefCountPtr<FGenerationHelper> TryCreateValidParentGenerationHelper();
@@ -764,24 +770,29 @@ public:
 	/** Marshall this PackageData to a ConstructData that is used later or on a remote machine to reconstruct it. */
 	FConstructPackageData CreateConstructData();
 
-	/** Only used When IsDebugRecordUnsolicited: storage for the list of unsolicited packages for this package */
-	TMap<FPackageData*, EInstigator>& CreateOrGetUnsolicited();
-	TMap<FPackageData*, EInstigator> DetachUnsolicited();
-	void ClearUnsolicited();
+	/** Storage for dependencies discovered for the package during cook that are not reported by the AssetRegistry. */
+	void AddDiscoveredDependency(const FDiscoveredPlatformSet& Platforms, FPackageData* Dependency,
+		EInstigator Category);
+	void ClearDiscoveredDependencies();
+	TMap<FPackageData*, EInstigator>& CreateOrGetDiscoveredDependencies(const ITargetPlatform* TargetPlatform);
+	TMap<FPackageData*, EInstigator>* GetDiscoveredDependencies(const ITargetPlatform* TargetPlatform);
 
 	/**
 	 * Return the platforms for which the given Package has been marked reachable.
 	 * If the package does not exist, return the COTFS's list of Session platforms
 	 */
+	template <typename ArrayType>
 	static void GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
-		FPackageData* InInstigator, TArray<const ITargetPlatform*>& Platforms);
+		FPackageData* InInstigator, ArrayType& Platforms);
+	template <typename ArrayType>
 	static void GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
-		FName InInstigator, TArray<const ITargetPlatform*>& Platforms);
+		FName InInstigator, ArrayType& Platforms);
 private:
 	friend struct UE::Cook::FPackageDatas;
 
 	void UpdateContainerUrgency(EUrgency OldUrgency, EUrgency NewUrgency);
 	void SetInstigatorInternal(EReachability InReachability, FInstigator&& InInstigator);
+	static const TArray<const ITargetPlatform*>& GetSessionPlatformsInternal(UCookOnTheFlyServer& COTFS);
 	static void AddReachablePlatformsInternal(FPackageData& PackageData, EReachability InReachability,
 		TConstArrayView<const ITargetPlatform*> Platforms, FInstigator&& InInstigator);
 	static void QueueAsDiscoveredInternal(FPackageData& PackageData, FInstigator&& InInstigator,
@@ -844,7 +855,7 @@ private:
 
 	TArray<FCachedObjectInOuter> CachedObjectsInOuter;
 	FCompletionCallback CompletionCallback;
-	TUniquePtr<TMap<FPackageData*, EInstigator>> Unsolicited;
+	TUniquePtr<TMap<const ITargetPlatform*, TMap<FPackageData*, EInstigator>>> DiscoveredDependencies;
 	TUniquePtr<FBuildResultDependenciesMap> LoadDependencies;
 	FName PackageName;
 	FName FileName;
@@ -1680,6 +1691,30 @@ inline void FPackageData::GetReachablePlatforms(EReachability InReachability, Ar
 		{
 			OutPlatforms.Add(Pair.Key);
 		}
+	}
+}
+
+template <typename ArrayType>
+void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	FName InInstigator, ArrayType& Platforms)
+{
+	return GetReachablePlatformsForInstigator(InReachability, COTFS,
+		COTFS.PackageDatas->TryAddPackageDataByPackageName(InInstigator), Platforms);
+}
+
+template <typename ArrayType>
+void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
+	UE::Cook::FPackageData* InInstigator, ArrayType& Platforms)
+{
+	if (InInstigator)
+	{
+		InInstigator->GetReachablePlatforms(InReachability, Platforms);
+	}
+	else
+	{
+		const TArray<const ITargetPlatform*>& SessionPlatforms = GetSessionPlatformsInternal(COTFS);
+		Platforms.Reset(SessionPlatforms.Num() + 1);
+		Platforms.Append(SessionPlatforms);
 	}
 }
 

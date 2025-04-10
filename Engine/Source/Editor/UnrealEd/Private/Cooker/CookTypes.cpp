@@ -582,7 +582,7 @@ void FDiscoveredPlatformSet::ConvertToBitfield(TConstArrayView<const ITargetPlat
 
 TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCookOnTheFlyServer& COTFS,
 	FInstigator* Instigator, TConstArrayView<const ITargetPlatform*> OrderedPlatforms, EReachability Reachability,
-	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>* OutBuffer)
+	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>& OutBuffer) const
 {
 	switch (Source)
 	{
@@ -590,27 +590,27 @@ TConstArrayView<const ITargetPlatform*> FDiscoveredPlatformSet::GetPlatforms(UCo
 		return Platforms;
 	case EDiscoveredPlatformSet::EmbeddedBitField:
 	{
-		check(OutBuffer);
-		OutBuffer->Reset();
+		OutBuffer.Reset();
 		int32 NumPlatforms = OrderedPlatformBits.Num();
 		check(NumPlatforms == OrderedPlatforms.Num());
 		for (int32 Index = 0; Index < NumPlatforms; ++Index)
 		{
 			if (OrderedPlatformBits[Index])
 			{
-				OutBuffer->Add(OrderedPlatforms[Index]);
+				OutBuffer.Add(OrderedPlatforms[Index]);
 			}
 		}
-		return *OutBuffer;
+		return OutBuffer;
 	}
 	case EDiscoveredPlatformSet::CopyFromInstigator:
-		Platforms.Reset();
+		OutBuffer.Reset();
 		check(Instigator);
-		FPackageData::GetReachablePlatformsForInstigator(Reachability, COTFS, Instigator->Referencer, Platforms);
-		return Platforms;
+		FPackageData::GetReachablePlatformsForInstigator(Reachability, COTFS, Instigator->Referencer, OutBuffer);
+		return OutBuffer;
 	default:
 		checkNoEntry();
-		return Platforms;
+		OutBuffer.Reset();
+		return OutBuffer;
 	}
 }
 

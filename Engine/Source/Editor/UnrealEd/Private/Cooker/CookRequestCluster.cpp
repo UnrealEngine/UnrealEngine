@@ -200,6 +200,7 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 	: FRequestCluster(InCOTFS, EReachability::Runtime)
 {
 	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
+	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> ImmediateAddPlatforms;
 	if (!COTFS.bSkipOnlyEditorOnly)
 	{
 		BufferPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
@@ -209,131 +210,120 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, TRingBuffer<FDisc
 	while (!DiscoveryQueue.IsEmpty())
 	{
 		FDiscoveryQueueElement* Discovery = &DiscoveryQueue.First();
+		ON_SCOPE_EXIT
+		{
+			DiscoveryQueue.PopFrontNoCheck();
+		};
 		FPackageData& PackageData = *Discovery->PackageData;
 
 		TConstArrayView<const ITargetPlatform*> NewReachablePlatforms;
 		if (COTFS.bSkipOnlyEditorOnly)
 		{
 			NewReachablePlatforms = Discovery->ReachablePlatforms.GetPlatforms(COTFS, &Discovery->Instigator,
-				TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, &BufferPlatforms);
+				TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, BufferPlatforms);
 		}
 		else
 		{
 			NewReachablePlatforms = BufferPlatforms;
 		}
-		if (Discovery->Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency)
+
+		FPackageData* Referencer = COTFS.PackageDatas->FindPackageDataByPackageName(Discovery->Instigator.Referencer);
+		if (Referencer)
 		{
-			// This package was possibly previously marked as not explorable, but now it is marked as explorable.
-			// One example of this is externalactor packages - they are by default not cookable and not explorable
-			// (see comment in FRequestCluster::IsRequestCookable). But once WorldPartition loads them, we need to mark
-			// them as explored so that their imports are marked as expected and all of their soft dependencies
-			// are included.
+			// The discovery may have come from a cookworker; add it again in case it was not already added.
+			Referencer->AddDiscoveredDependency(Discovery->ReachablePlatforms, &PackageData, Discovery->Instigator.Category);
+		}
+
+		// Create a list of immediate add platforms: platforms for which the referencer is already reachable so we know
+		// we can add the Discovery to the cook now. For Platforms on which the 
+		// If its referencer is not reachable for a given platform, then take no further action for that
+		// platform now; if the referencer becomes reachable later, we will then add the target to the cook
+		// when we visit the referencer and traverse the DiscoveredDependency edge we just added.
+		if (!Referencer ||
+			Discovery->Urgency > PackageData.GetUrgency())
+		{
+			// In the no-referencer case, add all discovered reachability platforms immediately.
+			// And for urgent requests, also add them immediately. Urgency greater than normal can only be set from
+			// referencers that were already reachable; we currently rely on this so that we don't have to make
+			// another message type for them and can process them here in the DiscoveryQueue. If the discovery
+			// carries a raise in urgency, then add it to the cook even if the referencer is not yet reachable.
+			ImmediateAddPlatforms = NewReachablePlatforms;
+		}
+		else
+		{
+			ImmediateAddPlatforms.Reset();
 			for (const ITargetPlatform* TargetPlatform : NewReachablePlatforms)
 			{
-				if (TargetPlatform != CookerLoadingPlatformKey)
+				FPackagePlatformData& PlatformData = Referencer->FindOrAddPlatformData(TargetPlatform);
+				if (PlatformData.IsReachable(EReachability::Runtime) && PlatformData.IsExplorable())
 				{
-					PackageData.FindOrAddPlatformData(TargetPlatform).MarkAsExplorable();
+					ImmediateAddPlatforms.Add(TargetPlatform);
 				}
 			}
 		}
 
-		if (PackageData.HasReachablePlatforms(EReachability::Runtime, NewReachablePlatforms))
+		// Remove platforms that are already reachable and explorable from the ImmediateAddPlatforms.
+		// Also handle the ForceExplorableSaveTimeSoftDependency flag to mark the platform explorable.
+		for (TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>>::TIterator
+			Iter(ImmediateAddPlatforms); Iter; ++Iter)
 		{
-			// If there are no new reachable platforms, add it to the cluster for cooking if it needs
-			// it, otherwise let it remain where it is
-			EUrgency Urgency = Discovery->Urgency;
-			DiscoveryQueue.PopFrontValue();
-			Discovery = nullptr;
-			if (PackageData.IsInProgress())
+			const ITargetPlatform* TargetPlatform = *Iter;
+			FPackagePlatformData& PlatformData = PackageData.FindOrAddPlatformData(TargetPlatform);
+
+			if (Discovery->Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency &&
+				!PlatformData.IsExplorable())
 			{
-				PackageData.RaiseUrgency(Urgency, ESendFlags::QueueAddAndRemove);
+				PlatformData.MarkAsExplorable(); // Clears reachability so IsReachable below returns false.
 			}
-			else if (PackageData.GetPlatformsNeedingCommitNum(EReachability::Runtime) > 0 || !PackageData.AreAllReachablePlatformsVisitedByCluster(EReachability::Runtime))
+			if (PlatformData.IsReachable(EReachability::Runtime))
 			{
-				PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove,
-					EStateChangeReason::RequestCluster);
-				PackageData.RaiseUrgency(Urgency, ESendFlags::QueueNone);
-				FVertexData& Vertex = FindOrAddVertex(PackageData);
+				Iter.RemoveCurrentSwap();
+			}
+		}
+
+		bool bAddToCluster = !ImmediateAddPlatforms.IsEmpty();
+		// Handle the edge case that all of the Addable platforms are already reachable, and are not yet committed,
+		// but the package is not in progress.
+		// TODO: Is this edge case possible? How can it occur?
+		if (!bAddToCluster && !PackageData.IsInProgress()
+			&& (PackageData.GetPlatformsNeedingCommitNum(EReachability::Runtime) > 0
+				|| !PackageData.AreAllReachablePlatformsVisitedByCluster(EReachability::Runtime)))
+		{
+			bAddToCluster = true;
+		}
+
+		if (bAddToCluster)
+		{
+			// Add the new reachable platforms
+			PackageData.AddReachablePlatforms(*this, EReachability::Runtime, ImmediateAddPlatforms,
+				MoveTemp(Discovery->Instigator));
+
+			// Send it to the Request state if it's not already there, remove it from its old container
+			// and add it to this cluster.
+			FVertexData& Vertex = FindOrAddVertex(PackageData);
+			if (!Vertex.IsOwnedByCluster())
+			{
+				// QueueRemove in SendToState does not know how to handle Packages assigned to a cluster
+				// in construction, so we must pass in QueueRemove if and only if it's not in this cluster
+				PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove, EStateChangeReason::RequestCluster);
 				SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
-			}
-			continue;
-		}
-
-		// Startup packages and Generated packages are expected discovery types and do not need to add hidden
-		// dependencies.
-		if (Discovery->Instigator.Category != EInstigator::StartupPackage &&
-			Discovery->Instigator.Category != EInstigator::StartupPackageCookLoadScope &&
-			Discovery->Instigator.Category != EInstigator::GeneratedPackage)
-		{
-			// For unsolicited packages, we need to check load-reachability to decide whether the load was expected.
-			bool bExpectedDiscoveryType = false;
-			if (Discovery->Instigator.Category == EInstigator::Unsolicited)
-			{
-				bExpectedDiscoveryType = PackageData.FindOrAddPlatformData(CookerLoadingPlatformKey)
-					.IsReachable(EReachability::Runtime);
-				if (bExpectedDiscoveryType && COTFS.bSkipOnlyEditorOnly)
-				{
-					// In SkipOnlyEditorOnly mode, expected-load unsolicited packages are skipped; merely loading
-					// a package is not sufficient to add it to the cook. So take no action on this package.
-					DiscoveryQueue.PopFrontValue();
-					Discovery = nullptr;
-					continue;
-				}
 			}
 			else
 			{
-				// For other instigator types, the discovery is either expected or unexpected depending on type.
-				// Adding packages to the cook should happen only for a few types of instigators, from external
-				// package requests, or during cluster exploration. If not expected, add a diagnostic message.
-				bExpectedDiscoveryType = Discovery->Instigator.Category == EInstigator::SaveTimeHardDependency ||
-					Discovery->Instigator.Category == EInstigator::SaveTimeSoftDependency ||
-					Discovery->Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency;
-			}
-
-			// If there are other discovered packages we have already added to this cluster, then defer this one
-			// until we have explored those; add this one to the next cluster. Exploring those earlier discoveries
-			// might add this one through cluster exploration and not require a hidden dependency.
-			if (!ClusterPackages.IsEmpty())
-			{
-				break;
-			}
-
-			if (Discovery->ReachablePlatforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator)
-			{
-				// Add it as a hidden dependency so that future platforms discovered as reachable in
-				// the instigator will also be marked as reachable in the dependency.
-				if (COTFS.bSkipOnlyEditorOnly)
-				{
-					FPackageData* InstigatorPackageData = Discovery->Instigator.Referencer.IsNone() ? nullptr
-						: COTFS.PackageDatas->TryAddPackageDataByPackageName(Discovery->Instigator.Referencer);
-					if (InstigatorPackageData)
-					{
-						COTFS.DiscoveredDependencies.FindOrAdd(InstigatorPackageData->GetPackageName())
-							.Add(PackageData.GetPackageName());
-					}
-				}
-			}
-
-			if (!bExpectedDiscoveryType)
-			{
-				COTFS.OnDiscoveredPackageDebug(PackageData.GetPackageName(), Discovery->Instigator);
+				// If it is in this cluster, it should have already been put into the Request state.
+				ensure(PackageData.GetState() == EPackageState::Request);
 			}
 		}
-		// Add the new reachable platforms
-		PackageData.AddReachablePlatforms(*this, EReachability::Runtime, NewReachablePlatforms,
-			MoveTemp(Discovery->Instigator));
 
-		// Pop it off the list; note that this invalidates the pointers we had into the DiscoveryQueueElement
-		FDiscoveryQueueElement PoppedDiscovery = DiscoveryQueue.PopFrontValue();
-		Discovery = &PoppedDiscovery;
-		NewReachablePlatforms = TConstArrayView<const ITargetPlatform*>();
-
-		// Send it to the Request state if it's not already there, remove it from its old container
-		// and add it to this cluster.
-		PackageData.SendToState(EPackageState::Request, ESendFlags::QueueRemove, EStateChangeReason::RequestCluster);
-		PackageData.RaiseUrgency(Discovery->Urgency, ESendFlags::QueueNone);
-		FVertexData& Vertex = FindOrAddVertex(PackageData);
-		SetOwnedByCluster(Vertex, true /* bOwnedByCluster */, false /* bNeedsStateChange */);
+		// If urgency was specified and the package is now (or was already) in progress, raise the urgency
+		if (Discovery->Urgency > PackageData.GetUrgency() && PackageData.IsInProgress())
+		{
+			PackageData.RaiseUrgency(Discovery->Urgency,
+				// Raising urgency depending on state will need to remove and readd it, but don't allow that
+				// if we added it to this cluster because RaiseUrgency doesn't know how to handle adding and
+				// removing from the cluster.
+				bAddToCluster ? ESendFlags::QueueNone : ESendFlags::QueueAddAndRemove);
+		}
 	}
 }
 
@@ -1502,8 +1492,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::Initialize(FVertexData
 	LocalNumFetchPlatforms = Cluster.GetNumFetchPlatforms();
 	bFetchAnyTargetPlatform = false;
 
-	DiscoveredDependencies = Cluster.COTFS.DiscoveredDependencies.Find(PackageName);
-
 	GraphSearch.PendingTransitiveBuildDependencyVertices.Remove(Vertex);
 }
 
@@ -1567,7 +1555,8 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIterativel
 	}
 	else
 	{
-		GenerationHelper = PackageData->GetOrFindParentGenerationHelper();
+		GenerationHelper = Vertex->IsOwnedByCluster() ? PackageData->GetOrFindParentGenerationHelper()
+			: PackageData->GetOrFindParentGenerationHelperNoCache();
 		if (GenerationHelper)
 		{
 			ParentPackageData = &GenerationHelper->GetOwner();
@@ -1810,10 +1799,6 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculatePackageDataDe
 		HardDependenciesSet.Append(HardGameDependencies);
 		HardDependenciesSet.Append(HardEditorDependencies);
 	}
-	if (DiscoveredDependencies)
-	{
-		HardDependenciesSet.Append(*DiscoveredDependencies);
-	}
 	if (Cluster.bAllowSoftDependencies)
 	{
 		// bSkipOnlyEditorOnly is always true for soft dependencies; skip editoronly soft dependencies
@@ -1892,12 +1877,36 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::CalculateDependenciesA
 			AddPlatformDependencyRange(HardGameDependencies, PlatformIndex, EInstigator::HardDependency);
 			AddPlatformDependencyRange(HardEditorDependencies, PlatformIndex, EInstigator::HardEditorOnlyDependency);
 			AddPlatformDependencyRange(SoftGameDependencies, PlatformIndex, EInstigator::SoftDependency);
+			ProcessPlatformDiscoveredDependencies(PlatformIndex, TargetPlatform);
 			ProcessPlatformAttachments(PlatformIndex, TargetPlatform, FetchPlatformData, PackagePlatformData,
 				QueryPlatformData.CookAttachments, true /* bExploreRuntimeDependencies  */);
 		}
-		if (DiscoveredDependencies)
+	}
+}
+
+void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformDiscoveredDependencies(int32 PlatformIndex,
+	const ITargetPlatform* TargetPlatform)
+{
+	// nullptr in PackageData->GetDiscoveredDependencies means PlatformAgnostic; this function is for
+	// the platformspecific, so TargetPlatform must not be null.
+	check(TargetPlatform != nullptr);
+	const TMap<FPackageData*, EInstigator>* PlatformDependencies
+		= PackageData->GetDiscoveredDependencies(TargetPlatform);
+	const TMap<FPackageData*, EInstigator>* AgnosticDependencies
+		= PackageData->GetDiscoveredDependencies(nullptr);
+	for (const TMap<FPackageData*, EInstigator>* DependenciesMap : { AgnosticDependencies, PlatformDependencies })
+	{
+		if (DependenciesMap)
 		{
-			AddPlatformDependencyRange(*DiscoveredDependencies, PlatformIndex, EInstigator::HardDependency);
+			for (const TPair<FPackageData*, EInstigator>& PackagePair : *DependenciesMap)
+			{
+				// DiscoveredDependencies are always treated as Soft, but might also have the
+				// ForceExplorableSaveTimeSoftDependency property, which sets the explorable property on the target
+				// if it doesn't already have it.
+				EInstigator EdgeType = PackagePair.Value == EInstigator::ForceExplorableSaveTimeSoftDependency ?
+					EInstigator::ForceExplorableSaveTimeSoftDependency : EInstigator::SoftDependency;
+				AddPlatformDependency(PackagePair.Key->GetPackageName(), PlatformIndex, EdgeType);
+			}
 		}
 	}
 }
@@ -1918,6 +1927,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 		FName DependencyName = PlatformDependencyPair.Key;
 		TBitArray<>& HasRuntimePlatformByIndex = PlatformDependencyPair.Value.HasRuntimePlatformByIndex;
 		TBitArray<>& HasBuildPlatformByIndex = PlatformDependencyPair.Value.HasBuildPlatformByIndex;
+		TBitArray<>& ForceExplorableByIndex = PlatformDependencyPair.Value.ForceExplorableByIndex;
 		EInstigator InstigatorType = PlatformDependencyPair.Value.InstigatorType;
 		EInstigator BuildInstigatorType = PlatformDependencyPair.Value.BuildInstigatorType;
 
@@ -1950,6 +1960,22 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 			if (HasRuntimePlatformByIndex[PlatformIndex] && ClusterReachability == EReachability::Runtime)
 			{
 				// RuntimeDependencies only cause edges and reachability in EReachability::Runtime clusters.
+
+				if (TargetPlatform != CookerLoadingPlatformKey && ForceExplorableByIndex[PlatformIndex])
+				{
+					// This package was possibly previously marked as not explorable, but now the referencer wants to
+					// mark it as explorable. One example of this is externalactor packages - they are by default not
+					// cookable and not explorable (see comment in FRequestCluster::IsRequestCookable). But once
+					// WorldPartition loads them, we need to mark them as explored so that their imports are marked as
+					// expected and all of their soft dependencies are included.
+					if (!PlatformData.IsExplorableOverride())
+					{
+						// MarkAsExplorable calls ResetReachable, so we need to process this before testing IsReachable
+						// below.
+						PlatformData.MarkAsExplorable();
+					}
+				}
+
 				if (PlatformIndex == CookerLoadingPlatformIndex)
 				{
 					if (!Edges)
@@ -2034,6 +2060,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::AddPlatformDependency(
 	{
 		PlatformDependencyBits.HasRuntimePlatformByIndex.Init(false, LocalNumFetchPlatforms);
 		PlatformDependencyBits.HasBuildPlatformByIndex.Init(false, LocalNumFetchPlatforms);
+		PlatformDependencyBits.ForceExplorableByIndex.Init(false, LocalNumFetchPlatforms);
 		PlatformDependencyBits.InstigatorType = EInstigator::InvalidCategory;
 		PlatformDependencyBits.BuildInstigatorType = EInstigator::InvalidCategory;
 	}
@@ -2056,11 +2083,16 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::AddPlatformDependency(
 				PlatformDependencyBits.InstigatorType = InstigatorType;
 			}
 			break;
-		case EInstigator::SoftDependency:
+		case EInstigator::SoftDependency: [[fallthrough]];
+		case EInstigator::ForceExplorableSaveTimeSoftDependency:
 			if (PlatformDependencyBits.InstigatorType != EInstigator::HardDependency
 				&& PlatformDependencyBits.InstigatorType != EInstigator::HardEditorOnlyDependency)
 			{
 				PlatformDependencyBits.InstigatorType = InstigatorType;
+			}
+			if (InstigatorType == EInstigator::ForceExplorableSaveTimeSoftDependency)
+			{
+				PlatformDependencyBits.ForceExplorableByIndex[PlatformIndex] = true;
 			}
 			break;
 		case EInstigator::InvalidCategory:
@@ -2236,7 +2268,8 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 	{
 		FQueryPlatformData& PlatformAgnosticQueryData = Vertex->GetPlatformData()[PlatformAgnosticPlatformIndex];
 
-		if (PlatformAgnosticQueryData.bSchedulerThreadFetchCompleted)
+		if (PlatformAgnosticQueryData.bSchedulerThreadFetchCompleted
+			&& PlatformAgnosticQueryData.CookAttachments.Artifacts.IsValid())
 		{
 			const FAssetPackageData* OverrideAssetPackageData = nullptr;
 			TRefCountPtr<FGenerationHelper> GenerationHelper;
@@ -2246,7 +2279,8 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			}
 			else
 			{
-				GenerationHelper = PackageData->GetOrFindParentGenerationHelper();
+				GenerationHelper = Vertex->IsOwnedByCluster() ? PackageData->GetOrFindParentGenerationHelper()
+					: PackageData->GetOrFindParentGenerationHelperNoCache();
 			}
 			if (PlatformAgnosticQueryData.CookAttachments.Artifacts.HasKeyMatch(nullptr, GenerationHelper.GetReference()))
 			{
@@ -2582,7 +2616,7 @@ bool FRequestCluster::IsIncrementalCook() const
 	return bAllowIterativeResults && COTFS.bHybridIterativeEnabled;
 }
 
-void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackageData& PackageData,
+void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
 	UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
 {
 	FString LocalDLCPath;
@@ -2595,14 +2629,14 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackag
 	IsRequestCookable(Platform, PackageData, COTFS, LocalDLCPath, OutReason, bOutCookable, bOutExplorable);
 }
 
-void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackageData& PackageData,
+void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
 	ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable)
 {
 	return IsRequestCookable(Platform, PackageData, COTFS,
 		DLCPath, OutReason, bOutCookable, bOutExplorable);
 }
 
-void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackageData& PackageData,
+void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const FPackageData& PackageData,
 	UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 	bool& bOutExplorable)
 {
@@ -2623,7 +2657,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, FPackag
 		return;
 	}
 
-	FPackagePlatformData* PlatformData = PackageData.FindPlatformData(Platform);
+	const FPackagePlatformData* PlatformData = PackageData.FindPlatformData(Platform);
 	bool bExplorableOverride = PlatformData ? PlatformData->IsExplorableOverride() : false;
 	ON_SCOPE_EXIT
 	{

@@ -150,6 +150,7 @@ void FPackageData::ClearReferences()
 	{
 		PackagePreloader->Shutdown(); // Clears references to any other preloaders
 	}
+	ClearDiscoveredDependencies();
 }
 
 int32 FPackageData::GetPlatformsNeedingCommitNum(EReachability Reachability) const
@@ -206,26 +207,9 @@ bool FPackageData::AreAllReachablePlatformsVisitedByCluster(EReachability InReac
 	return true;
 }
 
-void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
-	FName InInstigator, TArray<const ITargetPlatform*>& Platforms)
+const TArray<const ITargetPlatform*>& FPackageData::GetSessionPlatformsInternal(UCookOnTheFlyServer& COTFS)
 {
-	return GetReachablePlatformsForInstigator(InReachability, COTFS,
-		COTFS.PackageDatas->TryAddPackageDataByPackageName(InInstigator), Platforms);
-}
-
-void FPackageData::GetReachablePlatformsForInstigator(EReachability InReachability, UCookOnTheFlyServer& COTFS,
-	UE::Cook::FPackageData* InInstigator, TArray<const ITargetPlatform*>& Platforms)
-{
-	if (InInstigator)
-	{
-		InInstigator->GetReachablePlatforms(InReachability, Platforms);
-	}
-	else
-	{
-		const TArray<const ITargetPlatform*>& SessionPlatforms = COTFS.PlatformManager->GetSessionPlatforms();
-		Platforms.Reset(SessionPlatforms.Num() + 1);
-		Platforms.Append(SessionPlatforms);
-	}
+	return COTFS.PlatformManager->GetSessionPlatforms();
 }
 
 void FPackageData::AddReachablePlatforms(FRequestCluster& RequestCluster, EReachability InReachability,
@@ -290,7 +274,7 @@ void FPackageData::QueueAsDiscoveredInternal(FPackageData& PackageData, FInstiga
 		TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
 		TConstArrayView<const ITargetPlatform*> PlatformArray =
 			ReachablePlatforms.GetPlatforms(COTFS, &InInstigator, TConstArrayView<const ITargetPlatform*>(),
-				EReachability::Build, &BufferPlatforms);
+				EReachability::Build, BufferPlatforms);
 		bool bHasNewPlatforms = !PackageData.HasAllCommittedPlatforms(PlatformArray);
 		if (bHasNewPlatforms)
 		{
@@ -1492,6 +1476,10 @@ void FPackageData::ClearCookedPlatformData()
 void FPackageData::OnRemoveSessionPlatform(const ITargetPlatform* Platform)
 {
 	PlatformDatas.Remove(Platform);
+	if (DiscoveredDependencies)
+	{
+		DiscoveredDependencies->Remove(Platform);
+	}
 }
 
 bool FPackageData::HasReferencedObjects() const
@@ -1508,6 +1496,17 @@ void FPackageData::RemapTargetPlatforms(const TMap<ITargetPlatform*, ITargetPlat
 	{
 		ITargetPlatform* NewKey = Remap[ExistingPair.Key];
 		NewPlatformDatas.FindOrAdd(NewKey) = MoveTemp(ExistingPair.Value);
+
+		if (DiscoveredDependencies)
+		{
+			TMap<FPackageData*, EInstigator>* OldValue = DiscoveredDependencies->Find(ExistingPair.Key);
+			if (OldValue)
+			{
+				TMap<FPackageData*, EInstigator> MovedValue = MoveTemp(*OldValue);
+				DiscoveredDependencies->Remove(ExistingPair.Key);
+				DiscoveredDependencies->Add(NewKey, MoveTemp(MovedValue));
+			}
+		}
 	}
 
 	// The save state (and maybe more in the future) by contract can depend on the order of the request platforms
@@ -1631,6 +1630,26 @@ TRefCountPtr<FGenerationHelper> FPackageData::GetOrFindParentGenerationHelper()
 
 	SetParentGenerationHelper(OwnerPackageData->GetGenerationHelper(), EStateChangeReason::Requested);
 	return ParentGenerationHelper;
+}
+
+TRefCountPtr<FGenerationHelper> FPackageData::GetOrFindParentGenerationHelperNoCache()
+{
+	if (ParentGenerationHelper)
+	{
+		return ParentGenerationHelper;
+	}
+	if (!IsGenerated())
+	{
+		return nullptr;
+	}
+
+	FPackageData* OwnerPackageData = PackageDatas.FindPackageDataByPackageName(GetParentGenerator());
+	if (!OwnerPackageData)
+	{
+		return nullptr;
+	}
+
+	return OwnerPackageData->GetGenerationHelper();
 }
 
 TRefCountPtr<FGenerationHelper> FPackageData::TryCreateValidParentGenerationHelper()
@@ -1767,32 +1786,72 @@ FConstructPackageData FPackageData::CreateConstructData()
 	return ConstructData;
 }
 
-TMap<FPackageData*, EInstigator>& FPackageData::CreateOrGetUnsolicited()
+void FPackageData::AddDiscoveredDependency(const FDiscoveredPlatformSet& Platforms, FPackageData* Dependency,
+	EInstigator Category)
 {
-	if (!Unsolicited)
+	TConstArrayView<const ITargetPlatform*> PlatformArray;
+	TArray<const ITargetPlatform*, TInlineAllocator<ExpectedMaxNumPlatforms>> BufferPlatforms;
+
+	if (Platforms.GetSource() == EDiscoveredPlatformSet::CopyFromInstigator)
 	{
-		Unsolicited = MakeUnique<TMap<FPackageData*, EInstigator>>();
+		BufferPlatforms.Add(nullptr); // PlatformAgnostic platform
+		PlatformArray = BufferPlatforms;
 	}
-	return *Unsolicited;
-}
-
-TMap<FPackageData*, EInstigator> FPackageData::DetachUnsolicited()
-{
-	TMap<FPackageData*, EInstigator> Result;
-	if (Unsolicited)
+	else
 	{
-		Result = MoveTemp(*Unsolicited);
-		Unsolicited.Reset();
+		UCookOnTheFlyServer& COTFS = PackageDatas.GetCookOnTheFlyServer();
+		PlatformArray = Platforms.GetPlatforms(COTFS, nullptr,
+			TConstArrayView<const ITargetPlatform*>(), EReachability::Runtime, BufferPlatforms);
+		if (PlatformArray.Num() == COTFS.PlatformManager->GetSessionPlatforms().Num())
+		{
+			BufferPlatforms.SetNum(1, EAllowShrinking::No);
+			BufferPlatforms[0] = nullptr; // PlatformAgnostic platform
+			PlatformArray = BufferPlatforms;
+		}
 	}
-	return Result;
+
+	if (!DiscoveredDependencies)
+	{
+		DiscoveredDependencies = MakeUnique<TMap<const ITargetPlatform*, TMap<FPackageData*, EInstigator>>>();
+	}
+
+	for (const ITargetPlatform* TargetPlatform : PlatformArray)
+	{
+		TMap<FPackageData*, EInstigator>& PlatformDependencies = DiscoveredDependencies->FindOrAdd(TargetPlatform);
+		EInstigator& ExistingEdgeType = PlatformDependencies.FindOrAdd(Dependency, Category);
+
+		// Overwrite the previous edge type with the new edge type if the new edge type is higher priority.
+		if (Category == EInstigator::ForceExplorableSaveTimeSoftDependency)
+		{
+			ExistingEdgeType = Category;
+		}
+	}
 }
 
-void FPackageData::ClearUnsolicited()
+void FPackageData::ClearDiscoveredDependencies()
 {
-	Unsolicited.Reset();
+	DiscoveredDependencies.Reset();
 }
 
+TMap<FPackageData*, EInstigator>& FPackageData::CreateOrGetDiscoveredDependencies(const ITargetPlatform* TargetPlatform)
+{
+	if (!DiscoveredDependencies)
+	{
+		DiscoveredDependencies = MakeUnique<TMap<const ITargetPlatform*, TMap<FPackageData*, EInstigator>>>();
+	}
+	return DiscoveredDependencies->FindOrAdd(TargetPlatform);
 }
+
+TMap<FPackageData*, EInstigator>* FPackageData::GetDiscoveredDependencies(const ITargetPlatform* TargetPlatform)
+{
+	if (!DiscoveredDependencies)
+	{
+		return nullptr;
+	}
+	return DiscoveredDependencies->Find(TargetPlatform);
+}
+
+} // namespace UE::Cook
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FConstructPackageData& PackageData)
 {

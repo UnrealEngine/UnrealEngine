@@ -461,6 +461,12 @@ void FSaveCookedPackageContext::FinishPlatform()
 	// Commit the saved bytes and the iterative cook data to the PackageWriter
 	if (bPlatformSetupSuccessful)
 	{
+		// ProcessUnsolicitedPackages so that we record discovereddependencies for any hidden dependency
+		// packages loaded during Save,BeginCacheForCookedPlatformData, or Generator functions. These dependencies
+		// are added to the runtime dependencies stored in the oplog, so we need to know them now.
+		COTFS.ProcessUnsolicitedPackages();
+
+		// Collect dependencies from all sources and record them.
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
 		// Note CalculateCookDependencies mutates this->SaveResult; it moves BuildResultDependencies out of it
@@ -612,7 +618,6 @@ void FSaveCookedPackageContext::FinishPackage()
 	{
 		if (COTFS.IsDebugRecordUnsolicited())
 		{
-			COTFS.ProcessUnsolicitedPackages();
 			TMap<FPackageData*, EInstigator> AllPlatformDependenciesBuffer;
 			TMap<FPackageData*, EInstigator>* AllPlatformDependencies = &PlatformDependencies[0].RuntimeDependencies;
 			if (PlatformsForPackage.Num() > 1)
@@ -624,7 +629,8 @@ void FSaveCookedPackageContext::FinishPackage()
 				}
 			}
 
-			FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData, PackageData.DetachUnsolicited(),
+			FDiagnostics::AnalyzeHiddenDependencies(COTFS, PackageData,
+				PackageData.GetDiscoveredDependencies(nullptr /* PlatformAgnostic TargetPlatform*/),
 				*AllPlatformDependencies, PlatformsForPackage, COTFS.bOnlyEditorOnlyDebug, COTFS.bHiddenDependenciesDebug);
 		}
 
@@ -702,8 +708,19 @@ void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 
 			if (COTFS.IsDebugRecordUnsolicited())
 			{
-				PackageData.CreateOrGetUnsolicited().Add(SoftObjectPackageData, EInstigator::SoftDependency);
+				PackageData.AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator,	SoftObjectPackageData,
+					EInstigator::Unspecified);
 			}
+		}
+	}
+
+	// Add discovered dependencies
+	TMap<FPackageData*, EInstigator>* DiscoveredDependencies = PackageData.GetDiscoveredDependencies(nullptr /* PlatformAgnostic */);
+	if (DiscoveredDependencies)
+	{
+		for (TPair<FPackageData*, EInstigator>& Pair : *DiscoveredDependencies)
+		{
+			AddDependency(PlatformAgnosticDependencies, Pair.Key, false /* bHard */);
 		}
 	}
 }
@@ -732,6 +749,16 @@ void FSaveCookedPackageContext::CalculatePlatformRuntimeDependencies()
 					AddDependency(CurrentDependencies, DependencyData, bHard);
 				}
 			}
+		}
+	}
+
+	// Add discovered dependencies
+	TMap<FPackageData*, EInstigator>* DiscoveredDependencies = PackageData.GetDiscoveredDependencies(TargetPlatform);
+	if (DiscoveredDependencies)
+	{
+		for (TPair<FPackageData*, EInstigator>& Pair : *DiscoveredDependencies)
+		{
+			AddDependency(CurrentDependencies, Pair.Key, false /* bHard */);
 		}
 	}
 }

@@ -174,7 +174,6 @@ namespace UE::Cook
 {
 	class FAssetRegistryMPCollector;
 	class FBuildDefinitions;
-	class FCachedDependencies;
 	class FCookDirector;
 	class FCookGCDiagnosticContext;
 	class FCookSandbox;
@@ -1524,11 +1523,6 @@ private:
 	 * Read/Write only within HiddenDependenciesLock.
 	 */
 	TSet<FName> HiddenDependenciesClassPathFilterList;
-	/**
-	 * A cache of TSet<FName> of dependencies for each Package, guarded by HiddenDependenciesLock.
-	 * Read/Write only within HiddenDependenciesLock.
-	 */
-	TUniquePtr<UE::Cook::FCachedDependencies> CachedDependencies;
 
 	/** Registration handle for TObjectPtr's OnRead delegate. */
 #if UE_WITH_OBJECT_HANDLE_TRACKING
@@ -1537,8 +1531,6 @@ private:
 	/** Data tracking the package currently having calls made (Load/Save/Other) from COTFS. Used for diagnostics. */
 	FActivePackageData ActivePackageData;
 
-	/** Package -> Package dependencies that were hidden and discovered when a package loaded or ran system-specific code. */
-	TMap<FName, TArray<FName>> DiscoveredDependencies;
 	/** Classes (and all subclasses) that were listed as the only classes that should be cooked in the filter settings. */
 	TSet<FName> CookFilterIncludedClasses;
 	/** Classes (and all subclasses) that were listed as the only asset classes that should be cooked in the filter settings. */

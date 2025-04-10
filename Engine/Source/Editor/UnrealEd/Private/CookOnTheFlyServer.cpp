@@ -246,6 +246,7 @@ UCookOnTheFlyServer* UCookOnTheFlyServer::ActiveCOTFS = nullptr;
 UCookOnTheFlyServer::FOnCookByTheBookStarted UCookOnTheFlyServer::CookByTheBookStartedEvent;
 UCookOnTheFlyServer::FOnCookByTheBookFinished UCookOnTheFlyServer::CookByTheBookFinishedEvent;
 
+static FName ScriptPackageNameEngine(TEXT("/Script/Engine"));
 
 namespace UE::Cook
 {
@@ -2714,7 +2715,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			if (GetCookPhase() == ECookPhase::Cook)
 			{
 				TUniquePtr<FRequestCluster> Cluster = MakeUnique<FRequestCluster>(*this, DiscoveryQueue);
-				if (Cluster->NumPackageDatas() > 0)
+				if (Cluster->NeedsProcessing())
 				{
 					RequestClusters.Add(MoveTemp(Cluster));
 				}
@@ -2740,7 +2741,7 @@ void UCookOnTheFlyServer::PumpRequests(UE::Cook::FTickStackData& StackData, int3
 			{
 				TUniquePtr<FRequestCluster> Cluster = MakeUnique<FRequestCluster>(*this,
 					FRequestCluster::BuildDependencyQueue, BuildDependencyDiscoveryQueue);
-				if (Cluster->NumPackageDatas() > 0)
+				if (Cluster->NeedsProcessing())
 				{
 					RequestClusters.Add(MoveTemp(Cluster));
 				}
@@ -3438,7 +3439,7 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 	else
 	{
 		DiscoveredPlatforms = ReachablePlatforms.GetPlatforms(*this, &Instigator,
-			TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, &BufferPlatforms);
+			TConstArrayView<const ITargetPlatform*>(), DiscoveredReachability, BufferPlatforms);
 	}
 	if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency &&
 		PackageData.HasReachablePlatforms(DiscoveredReachability, DiscoveredPlatforms))
@@ -4559,6 +4560,10 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 #if ENABLE_COOK_STATS
 			++DetailedCookStats::NumRequestedLoads;
 #endif
+			// Declare the package as being referenced by the ScriptPackageNameEngine; we look for this in
+			// ProcessUnsolicitedPackages so we can avoid adding an error for the package being loaded without a
+			// referencer.
+			UE_TRACK_REFERENCING_PACKAGE_SCOPED(ScriptPackageNameEngine, PackageAccessTrackingOps::NAME_Load);
 			LoadedPackage = LoadPackage(nullptr, *FileName, LOAD_None);
 		}
 		if (IsValid(LoadedPackage) && LoadedPackage->IsFullyLoaded())
@@ -4682,6 +4687,11 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		}
 		check(PackageStreamEvent.EventType == EPackageStreamEvent::PackageLoad);
 
+		if (Instigator.Referencer == ScriptPackageNameEngine)
+		{
+			// A load by the cooker, expected, no need to queue it as discovered.
+			continue;
+		}
 		FPackageData* PackageData = PackageDatas->TryAddPackageDataByPackageName(PackageName);
 		if (!PackageData)
 		{
@@ -4694,11 +4704,12 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 			continue; // Generated packages are queued separately (with the correct instigator) in QueueGeneratedPackages
 		}
 
-		// Packages loaded by an instanced package referencer need to redirect the Instigator to be the Instigator of
-		// the instanced package load, merged with the Instigator category based on the whether the loaded package is
-		// a recorded dependency of the instanced package's LoadPath package.
+		FPackageData* Referencer = nullptr;
 		if (!Instigator.Referencer.IsNone())
 		{
+			// Packages loaded by an instanced package referencer need to redirect the Instigator to be the Instigator of
+			// the instanced package load, merged with the Instigator category based on the whether the loaded package is
+			// a recorded dependency of the instanced package's LoadPath package.
 			TRefCountPtr<const FPackageStreamInstancedPackage> Instance
 				= PackageTracker->FindInstancedPackage(Instigator.Referencer);
 			if (Instance)
@@ -4717,6 +4728,7 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 				Instigator.Category = FPackageTracker::MergeReferenceCategories(
 					Instance->Instigator.Category, Instigator.Category);
 			}
+			Referencer = PackageDatas->FindPackageDataByPackageName(Instigator.Referencer);
 		}
 
 		if (Instigator.Category == EInstigator::EditorOnlyLoad)
@@ -4734,52 +4746,91 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 		AddToOutDiscovered(PackageData, Instigator);
 		TStringBuilder<256> PackageNameStr(InPlace, PackageData->GetPackageName());
 
-		if (bSkipOnlyEditorOnly &&
-			(Instigator.Category == EInstigator::ForceExplorableSaveTimeSoftDependency ||
-				(PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName()) &&
-					(INDEX_NONE != UE::String::FindFirst(PackageNameStr,
-						ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase) ||
-						INDEX_NONE != UE::String::FindFirst(PackageNameStr,
-							FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase)))))
+		if (!Referencer)
 		{
-			// ONLYEDITORONLY_TODO: WorldPartition should mark up these loads with EInstigator::ForceExplorableSaveTimeSoftDependency rather than
-			// needing to use a naming convention. We should also mark them once, during Save, rather than marking them
-			// and reexploring them every time they are loaded.
-			Instigator.Category = EInstigator::ForceExplorableSaveTimeSoftDependency;
-			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
-		}
-		else if (Instigator.Category != EInstigator::Unsolicited)
-		{
-			// A load undeclared in AssetRegistry dependencies, but one that has been marked up as a known issue and needed at runtime.
-			// Queue it for discovery and do not log a warning about it.
-			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
-		}
-		else if (PackageData->FindOrAddPlatformData(CookerLoadingPlatformKey).IsReachable(EReachability::Runtime))
-		{
-			// This load was expected so we do not need to add a hidden dependency for it.
-			// If we are using legacy WhatGetsCookedRules, queue the package for cooking because it was loaded.
-			if (!bSkipOnlyEditorOnly)
+			// Package loads after cook startup that were requested outside of a package operation are a bug unless
+			// marked from code as EInstigator::EditorOnlyLoad using an
+			// FCookLoadScope Scope(ECookLoadType::EditorOnly). Report it as a bug and add it to the cook.
+			// TODO: Incremental cook will not include these packages; add it?
+			if (Instigator.Category != EInstigator::StartupPackage &&
+				Instigator.Category != EInstigator::StartupPackageCookLoadScope &&
+				Instigator.Category != EInstigator::StartupSoftObjectPath)
 			{
-				QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
-			}
-		}
-		else
-		{
-			// Possibly an unexpected load, but it might be an expected load after we finish processing some other unexpected loads that were
-			// discovered earlier during the same LoadPackage call. Queue it for discovery and if it is still unreachable when its turn comes
-			// we will add the hidden dependency for it.
-			// as reachable in all of its instigator's reachable platforms
-			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
-
-			if (IsDebugRecordUnsolicited() && !Instigator.Referencer.IsNone())
-			{
-				FPackageData* InstigatorPackage = PackageDatas->TryAddPackageDataByPackageName(Instigator.Referencer);
-				if (InstigatorPackage && InstigatorPackage != PackageData)
+				FString Message = FString::Printf(
+					TEXT("Unsolicited package %s was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. ")
+					TEXT("Adding it to the current cook, but it will possibly not be found in future incremental cooks."),
+					*PackageNameStr);
+				if (bHiddenDependenciesDebug)
 				{
-					InstigatorPackage->CreateOrGetUnsolicited().FindOrAdd(PackageData, Instigator.Category);
+					UE_LOG(LogCook, Error, TEXT("%s"), *Message);
+				}
+				else
+				{
+					UE_LOG(LogCook, Display, TEXT("%s"), *Message);
+				}
+			}
+			QueueDiscoveredPackage(*PackageData, FInstigator(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
+			continue;
+		}
+
+		if (bSkipOnlyEditorOnly
+			&& Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency
+			&& PackageTracker->NeverCookPackageList.Contains(PackageData->GetPackageName())
+			&& (INDEX_NONE != UE::String::FindFirst(PackageNameStr,
+				ULevel::GetExternalActorsFolderName(), ESearchCase::IgnoreCase)
+				|| INDEX_NONE != UE::String::FindFirst(PackageNameStr,
+					FPackagePath::GetExternalObjectsFolderName(), ESearchCase::IgnoreCase)))
+		{
+			// ONLYEDITORONLY_TODO: WorldPartition should mark these loads as ForceExplorableSaveTimeSoftDependency
+			// rather than needing to use a naming convention. We should also mark them once, during Save, rather than
+			// marking them and reexploring them every time they are loaded. 
+			Instigator.Category = EInstigator::ForceExplorableSaveTimeSoftDependency;
+		}
+
+		// If we have already reported this discovery from the same referencer, at the same or lower edge priority,
+		// then there is no need to report it again so early exit to skip some unnecessary work.
+		TMap<FPackageData*, EInstigator>* DiscoveredDependencies = Referencer->GetDiscoveredDependencies(
+			nullptr /* PlatformAgnosticTargetPlatform */);
+		if (DiscoveredDependencies)
+		{
+			EInstigator* ExistingInstigator = DiscoveredDependencies->Find(PackageData);
+			if (ExistingInstigator)
+			{
+				if (Instigator.Category != EInstigator::ForceExplorableSaveTimeSoftDependency 
+					|| *ExistingInstigator == EInstigator::ForceExplorableSaveTimeSoftDependency)
+				{
+					continue;
 				}
 			}
 		}
+
+		if (Instigator.Category == EInstigator::Unsolicited)
+		{
+			// If it comes from an import that was declared to the assetregistry, then it is expected, and
+			// CookRequestCluster already handled or will handle adding it if necessary, and we can ignore it here.
+			if (AssetRegistry->ContainsDependency(Instigator.Referencer, PackageName,
+				UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard))
+			{
+				continue;
+			}
+
+			// Otherwise, it is a bug; unsolicited loads are not allowed. Report it, and add it as a
+			// discovered dependency.
+			FString Message = FString::Printf(
+				TEXT("Unsolicited package %s was loaded by package %s. This is a hidden dependency, causes poor cook performance, and it might be a bug to add it to the cook. Declare this package in the AssetRegistry dependencies of the loading package, or mark up its load with FCookLoadScope to specify whether it is runtime or editoronly."),
+				*PackageNameStr, *WriteToString<256>(Instigator.Referencer));
+			if (bHiddenDependenciesDebug)
+			{
+				UE_LOG(LogCook, Error, TEXT("%s"), *Message);
+			}
+			else
+			{
+				UE_LOG(LogCook, Display, TEXT("%s"), *Message);
+			}
+		}
+
+		Referencer->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, PackageData, Instigator.Category);
+		QueueDiscoveredPackage(*PackageData, MoveTemp(Instigator), EDiscoveredPlatformSet::CopyFromInstigator);
 	}
 }
 
@@ -5769,7 +5820,6 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	CookByTheBookOptions = MakeUnique<UE::Cook::FCookByTheBookOptions>();
 	CookOnTheFlyOptions = MakeUnique<UE::Cook::FCookOnTheFlyOptions>();
 	AssetRegistry = IAssetRegistry::Get();
-	CachedDependencies = MakeUnique<UE::Cook::FCachedDependencies>();
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
 	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
 
@@ -5835,10 +5885,13 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	PollNextTimeIdleSeconds = MAX_flt;
 
 	CurrentAsyncCacheForType = MaxAsyncCacheForType;
-	TSet<FName> StartupPackages;
-	PackageTracker->InitializeTracking(StartupPackages);
-	if (IsCookByTheBookMode())
+	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
+	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
+	// But for the CookOnTheFlyServer in the editor, or CookOnTheFly this is the only opportunity it has.
+	if (IsCookingInEditor() || (!IsCookByTheBookMode() && !IsCookWorkerMode()))
 	{
+		TSet<FName> StartupPackages;
+		PackageTracker->InitializeTracking(StartupPackages);
 		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
 	}
 
@@ -5887,9 +5940,6 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	FGenericCrashContext::OnAdditionalCrashContextDelegate().AddUObject(this, &UCookOnTheFlyServer::DumpCrashContext);
 #endif
 }
-
-
-
 
 void UCookOnTheFlyServer::InitializeAtFirstSession()
 {
@@ -7946,6 +7996,15 @@ void UCookOnTheFlyServer::BlockOnAssetRegistry(TConstArrayView<FString> Commandl
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
+
+	// CookCommandlet CookWorker and CookByTheBook do not initialize startup packages until BlockOnAssetRegistry,
+	// because systems that subscribe to the AssetRegistry's OnFilesLoaded can load further packages at that time.
+	if (!IsCookingInEditor() && (IsCookByTheBookMode() || IsCookWorkerMode()))
+	{
+		TSet<FName> StartupPackages;
+		PackageTracker->InitializeTracking(StartupPackages);
+		CookByTheBookOptions->StartupPackages = MoveTemp(StartupPackages);
+	}
 }
 
 void UCookOnTheFlyServer::RefreshPlatformAssetRegistries(const TArrayView<const ITargetPlatform* const>& TargetPlatforms)
@@ -11372,15 +11431,25 @@ FBeginCookContext UCookOnTheFlyServer::CreateCookWorkerContext()
 void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContext)
 {
 	TArray<ITargetPlatform*>& TargetPlatforms = BeginContext.TargetPlatforms;
-	TSet<FName> StartupSoftObjectPackages;
+	TMap<FName, FName> StartupSoftObjectPackageReferencers;
 	if (!CookByTheBookOptions->bSkipSoftReferences)
 	{
+		TSet<FName> PackagesFromRedirectCollector;
 		// Get the list of soft references, for both empty package and all startup packages
-		GRedirectCollector.ProcessSoftObjectPathPackageList(NAME_None, false, StartupSoftObjectPackages);
-
-		for (const FName& StartupPackage : CookByTheBookOptions->StartupPackages)
+		GRedirectCollector.ProcessSoftObjectPathPackageList(NAME_None, false, PackagesFromRedirectCollector);
+		for (FName PackageName : PackagesFromRedirectCollector)
 		{
-			GRedirectCollector.ProcessSoftObjectPathPackageList(StartupPackage, false, StartupSoftObjectPackages);
+			StartupSoftObjectPackageReferencers.Add(PackageName, NAME_None);
+		}
+
+		for (FName StartupPackage : CookByTheBookOptions->StartupPackages)
+		{
+			PackagesFromRedirectCollector.Empty();
+			GRedirectCollector.ProcessSoftObjectPathPackageList(StartupPackage, false, PackagesFromRedirectCollector);
+			for (FName PackageName : PackagesFromRedirectCollector)
+			{
+				StartupSoftObjectPackageReferencers.Add(PackageName, StartupPackage);
+			}
 		}
 	}
 	GRedirectCollector.OnStartupPackageLoadComplete();
@@ -11393,13 +11462,13 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 	{
 		for (FName AssetName : GameDefaultSet.Value)
 		{
-			StartupSoftObjectPackages.Remove(AssetName);
+			StartupSoftObjectPackageReferencers.Remove(AssetName);
 		}
 	}
 	// Strip out missing packages from SoftObjectPaths collected from startup packages.
-	for (TSet<FName>::TIterator It = StartupSoftObjectPackages.CreateIterator(); It; ++It)
+	for (TMap<FName,FName>::TIterator It = StartupSoftObjectPackageReferencers.CreateIterator(); It; ++It)
 	{
-		const FName PackageName = *It;
+		const FName PackageName = It.Key();
 		if (PackageName.IsNone() || PackageDatas->GetFileNameByPackageName(PackageName).IsNone())
 		{
 			It.RemoveCurrent();
@@ -11477,20 +11546,20 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 	}
 	if (!CookByTheBookOptions->bSkipSoftReferences && !EnumHasAnyFlags(CookOptions, ECookByTheBookOptions::NoStartupPackages))
 	{
-		for (FName SoftObjectPackage : StartupSoftObjectPackages)
+		for (TPair<FName,FName> SoftObjectReferencerPair : StartupSoftObjectPackageReferencers)
 		{
 			TMap<FSoftObjectPath, FSoftObjectPath> RedirectedPaths;
 
 			// If this is a redirector, extract destination from asset registry
-			if (ContainsRedirector(SoftObjectPackage, RedirectedPaths))
+			if (ContainsRedirector(SoftObjectReferencerPair.Key, RedirectedPaths))
 			{
 				for (TPair<FSoftObjectPath, FSoftObjectPath>& RedirectedPath : RedirectedPaths)
 				{
 					GRedirectCollector.AddAssetPathRedirection(RedirectedPath.Key, RedirectedPath.Value);
 				}
 			}
-			AddFileToCook(FilesInPath, FilesInPathInstigators, SoftObjectPackage.ToString(),
-				UE::Cook::EInstigator::StartupSoftObjectPath);
+			AddFileToCook(FilesInPath, FilesInPathInstigators, SoftObjectReferencerPair.Key.ToString(),
+				UE::Cook::FInstigator(UE::Cook::EInstigator::StartupSoftObjectPath, SoftObjectReferencerPair.Value));
 		}
 	}
 
@@ -12664,95 +12733,6 @@ EPackageWriterResult UCookOnTheFlyServer::SavePackageBeginCacheForCookedPlatform
 	return EPackageWriterResult::Success;
 }
 
-namespace UE::Cook
-{
-
-/**
- * Keep a map from PackageName to TSet<FName> package dependencies.
- * Prune old entries in the map when memory limit is reached.
- */
-class FCachedDependencies
-{
-public:
-	const TSet<FName>& FindOrAdd(FName PackageName);
-
-private:
-	struct FEntry
-	{
-		TSet<FName> Dependencies;
-		FName PackageName;
-	};
-
-	void CalculateDependencies(FEntry& Entry);
-
-	TRingBuffer<TUniquePtr<FEntry>> FIFOEntries;
-	TMap<FName, FEntry*> ExistingPackages;
-	TArray<FName> ScratchDependenciesArray;
-	int32 MaxNum = 1024;
-	int32 MaxEntryDependenciesKeepSize = 1024;
-};
-
-const TSet<FName>& FCachedDependencies::FindOrAdd(FName PackageName)
-{
-	FEntry* Entry;
-	FEntry*& EntryInExistingPackages = ExistingPackages.FindOrAdd(PackageName);
-	if (!EntryInExistingPackages)
-	{
-		TUniquePtr<FEntry> AllocatedEntry;
-		if (FIFOEntries.Num() >= MaxNum)
-		{
-			AllocatedEntry = FIFOEntries.PopFrontValue();
-			// If the PackageNames were equal, then setting the new name followed by removal of the old name would not work.
-			// They can't be equal because PackageName did not exist in ExistingPackages so it cannot exist in FIFOEntries.
-			check(AllocatedEntry->PackageName != PackageName);
-			EntryInExistingPackages = AllocatedEntry.Get();
-			ExistingPackages.Remove(AllocatedEntry->PackageName);
-			// After calling Remove, EntryInExistingPackages is possibly invalidated so we cannot access it
-		}
-		else
-		{
-			AllocatedEntry.Reset(new FEntry());
-			EntryInExistingPackages = AllocatedEntry.Get();
-		}
-		Entry = AllocatedEntry.Get();
-		FIFOEntries.Add(MoveTemp(AllocatedEntry));
-
-		Entry->PackageName = PackageName;
-		CalculateDependencies(*Entry);
-	}
-	else
-	{
-		Entry = EntryInExistingPackages;
-	}
-	return Entry->Dependencies;
-}
-
-void FCachedDependencies::CalculateDependencies(FEntry& Entry)
-{
-	// Get dependencies into the array scratch
-	ScratchDependenciesArray.Reset();
-	IAssetRegistry::GetChecked().GetDependencies(Entry.PackageName, ScratchDependenciesArray,
-		UE::AssetRegistry::EDependencyCategory::Package);
-
-	// Shrink the old Dependencies if it is over the keep size and we don't need the space, and reserve the new size
-	if (Entry.Dependencies.GetMaxIndex() > MaxEntryDependenciesKeepSize &&
-		ScratchDependenciesArray.Num() < MaxEntryDependenciesKeepSize / 2)
-	{
-		Entry.Dependencies.Empty();
-	}
-
-	// Copy the array into the Dependencies set
-	Entry.Dependencies.Append(ScratchDependenciesArray);
-
-	// Shrink the no-longer-needed array scratch if is over the keep size
-	if (ScratchDependenciesArray.Num() > MaxEntryDependenciesKeepSize)
-	{
-		ScratchDependenciesArray.Empty();
-	}
-}
-
-} // namespace UE::Cook
-
 void UCookOnTheFlyServer::OnDiscoveredPackageDebug(FName PackageName, const UE::Cook::FInstigator& Instigator)
 {
 	using namespace UE::Cook;
@@ -12884,20 +12864,11 @@ void UCookOnTheFlyServer::OnObjectHandleReadDebug(const TArrayView<const UObject
 		}
 		DependencyPackageNames.Add(DependencyPackageName);
 	}
-	if (DependencyPackageNames.IsEmpty())
-	{
-		return;
-	}
-
-	{
-		LLM_SCOPE_BYTAG(Cooker);
-		FScopeLock HiddenDependenciesScopeLock(&HiddenDependenciesLock);
-		const TSet<FName>& ExpectedDependencyPackageNames = CachedDependencies->FindOrAdd(ReferencerPackageName);
-		DependencyPackageNames.RemoveAllSwap([&ExpectedDependencyPackageNames](FName DependencyPackageName)
-			{
-				return ExpectedDependencyPackageNames.Contains(DependencyPackageName);
-			});
-	}
+	DependencyPackageNames.RemoveAllSwap([this, ReferencerPackageName](FName DependencyPackageName)
+		{
+			return AssetRegistry->ContainsDependency(ReferencerPackageName, DependencyPackageName,
+				UE::AssetRegistry::EDependencyCategory::Package);
+		});
 	if (DependencyPackageNames.IsEmpty())
 	{
 		return;
@@ -12978,32 +12949,14 @@ void UCookOnTheFlyServer::ReportHiddenDependency(FName Referencer, FName Depende
 		}
 	}
 
-	FString PrimaryAssetClassPath;
-	if (!Referencer.IsNone())
-	{
-		TArray<FAssetData> AssetDatas;
-		AssetRegistry->GetAssetsByPackageName(Referencer, AssetDatas, true /* bIncludeOnlyDiskAssets */);
-		TArray<const FAssetData*, TInlineAllocator<1>> AssetDataPtrs;
-		AssetDataPtrs.Reserve(AssetDatas.Num());
-		for (FAssetData& AssetData : AssetDatas)
-		{
-			AssetDataPtrs.Add(&AssetData);
-		}
-		const FAssetData* PrimaryAssetData = UE::AssetRegistry::GetMostImportantAsset(AssetDataPtrs);
-		if (PrimaryAssetData && PrimaryAssetData->AssetClassPath.IsValid())
-		{
-			PrimaryAssetClassPath = FString::Printf(TEXT(", PrimaryAssetClass=%s"),
-				*PrimaryAssetData->AssetClassPath.ToString());
-		}
-	}
 	FPackageData* ReferencerPackageData = PackageDatas->TryAddPackageDataByFileName(Referencer);
 	FPackageData* DependencyPackageData = PackageDatas->TryAddPackageDataByFileName(Dependency);
 	if (!ReferencerPackageData || !DependencyPackageData)
 	{
 		return;
 	}
-	TMap<FPackageData*, EInstigator>& Unsolicited = ReferencerPackageData->CreateOrGetUnsolicited();
-	Unsolicited.Add(DependencyPackageData, EInstigator::Unsolicited);
+	ReferencerPackageData->AddDiscoveredDependency(EDiscoveredPlatformSet::CopyFromInstigator, DependencyPackageData,
+		EInstigator::Unsolicited);
 }
 
 static

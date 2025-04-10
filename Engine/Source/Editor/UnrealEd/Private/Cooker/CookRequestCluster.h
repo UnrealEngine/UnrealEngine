@@ -68,6 +68,9 @@ public:
 	 */
 	void Process(const FCookerTimer& CookerTimer, bool& bOutComplete);
 
+	/** Return whether the cluster found work to do after construction and needs to be processed. */
+	bool NeedsProcessing() const;
+
 	/** PackageData container interface: return the number of PackageDatas owned by this container. */
 	int32 NumPackageDatas() const;
 	/** PackageData container interface: remove the PackageData from this container. */
@@ -96,7 +99,7 @@ public:
 
 	static TConstArrayView<FName> GetLocalizationReferences(FName PackageName, UCookOnTheFlyServer& InCOTFS);
 	static TArray<FName> GetAssetManagerReferences(FName PackageName);
-	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, FPackageData& PackageData,
+	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& COTFS, ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
 
 private:
@@ -182,7 +185,7 @@ private:
 		 */
 		bool IsOwnedByCluster() const;
 		void SetOwnedByCluster(bool bOwned);
-		
+
 		/**
 		 * Whether the package has already been pulled into the cluster once. If there is access from multiple
 		 * clusters this can be true even if GetOwnedByCluster is false.
@@ -361,6 +364,7 @@ private:
 		{
 			TBitArray<> HasRuntimePlatformByIndex;
 			TBitArray<> HasBuildPlatformByIndex;
+			TBitArray<> ForceExplorableByIndex;
 			EInstigator InstigatorType = EInstigator::InvalidCategory;
 			EInstigator BuildInstigatorType = EInstigator::InvalidCategory;
 		};
@@ -389,6 +393,7 @@ private:
 			void ProcessPlatformAttachments(int32 PlatformIndex, const ITargetPlatform* TargetPlatform,
 				FFetchPlatformData& FetchPlatformData, FPackagePlatformData& PackagePlatformData,
 				FIncrementalCookAttachments& PlatformAttachments, bool bExploreDependencies);
+			void ProcessPlatformDiscoveredDependencies(int32 PlatformIndex, const ITargetPlatform* TargetPlatform);
 
 			void SetIsIterativelyUnmodified(int32 PlatformIndex, bool bIterativelyUnmodified,
 				FPackagePlatformData& PackagePlatformData);
@@ -496,9 +501,9 @@ private:
 	void PumpExploration(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	void StartAsync(const FCookerTimer& CookerTimer, bool& bOutComplete);
 	bool IsIncrementalCook() const;
-	void IsRequestCookable(const ITargetPlatform* TargetPlatform, FPackageData& PackageData,
+	void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		ESuppressCookReason& OutReason, bool& bOutCookable, bool& bOutExplorable);
-	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, FPackageData& PackageData,
+	static void IsRequestCookable(const ITargetPlatform* TargetPlatform, const FPackageData& PackageData,
 		UCookOnTheFlyServer& InCOTFS, FStringView InDLCPath, ESuppressCookReason& OutReason, bool& bOutCookable,
 		bool& bOutExplorable);
 	/**
@@ -678,6 +683,11 @@ inline bool FRequestCluster::FQueryPlatformData::CompareExchangeAsyncQueryStatus
 		std::memory_order_release /* success memory order */,
 		std::memory_order_relaxed /* failure memory order */
 	);
+}
+
+inline bool FRequestCluster::NeedsProcessing() const
+{
+	return !ClusterPackages.IsEmpty() || !FilePlatformRequests.IsEmpty();
 }
 
 inline int32 FRequestCluster::NumPackageDatas() const
