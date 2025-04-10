@@ -82,7 +82,7 @@ private:
                  const float alpha_s_satu,
                  TITAN_NAMESPACE::TaskThreadPool* taskThreadPool = nullptr) const;
 
-    const std::string m_requiredTsModelVersion{"1.2-B"};
+    const std::string m_requiredTsModelVersion{"1.2-C"};
     TextureModelParams m_params;
     std::vector<CalibrationParams> m_calibration;
     SLModel m_slModel{};
