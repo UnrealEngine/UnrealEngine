@@ -315,11 +315,11 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets)  const
 {
 	// Bake face textures if needed
-	if (IsValid(MaterialBakingSettings))
+	if (!FaceMaterialBakingOptions.BakingSettings.IsNull())
 	{
 		// Output to the unpack folder of defined by palette
 		TArray<FSkeletalMaterial> FaceMeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
-		if (!TryBakeMaterials(TextureOutputFolder, MaterialBakingSettings, FaceMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
+		if (!TryBakeMaterials(TextureOutputFolder, FaceMaterialBakingOptions, FaceMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
 		{
 			return false;
 		}
@@ -360,10 +360,10 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 	}
 
 	// Bake body textures if needed
-	if (IsValid(BodyMaterialBakingSettings))
+	if (!BodyMaterialBakingOptions.BakingSettings.IsNull())
 	{
 		TArray<FSkeletalMaterial> BodyMeshMaterials = GeneratedAssets.BodyMesh->GetMaterials();
-		if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingSettings, BodyMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
+		if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingOptions, BodyMeshMaterials, OuterForGeneratedAssets, GeneratedAssets))
 		{
 			return false;
 		}
@@ -756,12 +756,13 @@ TSubclassOf<AActor> UMetaHumanDefaultEditorPipelineBase::GetEditorActorClass() c
 
 bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	const FString& BaseOutputFolder,
-	TNotNull<const UMetaHumanMaterialBakingSettings*> InMaterialBakingSettings,
+	const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 	TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
 	TNotNull<UObject*> GeneratedAssetOuter,
 	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
 {
-	//check(MaterialBakingSettings);
+	TNotNull<UMetaHumanMaterialBakingSettings*> BakingSettings = InMaterialBakingOptions.BakingSettings.LoadSynchronous();
+
 
 	FScopedSlowTask BakeTask{ 4, LOCTEXT("BakingFaceMaterialsTaskLabel", "Baking Face Materials") };
 	BakeTask.MakeDialog();
@@ -773,12 +774,12 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	};
 
 	TMap<FName, FGeneratedMaterialInstance> NewMaterialInstances;
-	NewMaterialInstances.Reserve(InMaterialBakingSettings->BakedMaterials.Num());
+	NewMaterialInstances.Reserve(BakingSettings->BakedMaterials.Num());
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingMaterialInstances", "Creating Material Instances"));
 
 	// Create a new Material Instance for each of the specified materials
-	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : InMaterialBakingSettings->BakedMaterials)
+	for (const FMetaHumanBakedMaterialProperties& BakedMaterial : BakingSettings->BakedMaterials)
 	{
 		const FName NewMaterialName = MakeUniqueObjectName(GeneratedAssetOuter, BakedMaterial.Material->GetClass(), BakedMaterial.Material->GetFName());
 
@@ -812,18 +813,18 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 
 	BakeTask.EnterProgressFrame(1.0f, LOCTEXT("RunningTextureGraphs", "Running Texture Graphs"));
 
-	for (const FMetaHumanTextureGraphOutputProperties& Graph : InMaterialBakingSettings->TextureGraphs)
+	for (const FMetaHumanTextureGraphOutputProperties& Graph : BakingSettings->TextureGraphs)
 	{
 		if (!Graph.TextureGraphInstance)
 		{
 			return false;
 		}
 
-		UObject* TextureGraphOuter = InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets ? GeneratedAssetOuter : GetTransientPackage();
+		UObject* TextureGraphOuter = BakingSettings->bGenerateTextureGraphInstanceAssets ? GeneratedAssetOuter : GetTransientPackage();
 		UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(Graph.TextureGraphInstance, TextureGraphOuter);
 
 		// If the user wants to keep the TGIs, generate metadata so that they get unpacked
-		if (InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
+		if (BakingSettings->bGenerateTextureGraphInstanceAssets)
 		{
 			FMetaHumanGeneratedAssetMetadata& Metadata = InOutGeneratedAssets.Metadata.AddDefaulted_GetRef();
 			Metadata.Object = TextureGraphInstance;
@@ -872,7 +873,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			UMaterialInterface* SourceMaterial = MaterialSlot->MaterialInterface;
 			if (SourceMaterial->GetOuter() == GeneratedAssetOuter)
 			{
-				if (!InMaterialBakingSettings->bGenerateTextureGraphInstanceAssets)
+				if (!BakingSettings->bGenerateTextureGraphInstanceAssets)
 				{
 					// The user doesn't want to keep the source materials, so remove them from the list of assets to unpack
 					InOutGeneratedAssets.RemoveAssetMetadata(SourceMaterial);
@@ -922,6 +923,25 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 				OutputSettings->BaseName = OutputTexture.OutputTextureName;
 			}
 
+			// Override the texture resolution if specified by the pipeline
+			if (const EMetaHumanBuildTextureResolution* OverrideResolution = InMaterialBakingOptions.TextureResolutionsOverrides.Find(OutputTexture.OutputTextureName))
+			{
+				const int32 Resolution = static_cast<int32>(*OverrideResolution);
+
+				if (Resolution <= 0 || Resolution > static_cast<int32>(EMetaHumanBuildTextureResolution::Res8192))
+				{
+					const FText Message = FText::Format(LOCTEXT("InvalidResolution", "Invalid texture resolution override for texture '{0}': '{1}'"),
+														FText::FromName(OutputTexture.OutputTextureName),
+														Resolution);
+					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+				}
+				else
+				{
+					OutputSettings->Width = static_cast<EResolution>(Resolution);
+					OutputSettings->Height = static_cast<EResolution>(Resolution);
+				}
+			}
+
 			for (const FName& OutputMaterialSlotName : OutputTexture.OutputMaterialSlotNames)
 			{
 				if (NewMaterialInstances.Contains(OutputMaterialSlotName))
@@ -966,6 +986,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			// This is important when exporting to UEFN as the project is mounted as a plugin and if there are objects that are not garbage collected the plugin
 			// will fail to unload. The textures exported here are meant to be referenced by some material so its safe to remove them from root here
 			ActualTexture->RemoveFromRoot();
+
+			UE_LOG(LogTemp, Warning, TEXT("%s: sRGB: %d"), *ActualTexture->GetName(), ActualTexture->SRGB);
 
 			// Add the texture metadata to the list of generated assets
 			FMetaHumanGeneratedAssetMetadata TextureMetadata;

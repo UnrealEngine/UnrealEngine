@@ -140,29 +140,6 @@ public:
 	bool bMergeClothingIntoOutfit = false;
 };
 
-UCLASS()
-class UMetaHumanMaterialBakingSettings : public UDataAsset
-{
-	GENERATED_BODY()
-
-public:
-
-	/** The Texture Graphs to use for baking */
-	UPROPERTY(EditAnywhere, Category = "Texture Baking")
-	TArray<FMetaHumanTextureGraphOutputProperties> TextureGraphs;
-
-	/** The output materials that the baked textures should be set on */
-	UPROPERTY(EditAnywhere, Category = "Texture Baking")
-	TArray<FMetaHumanBakedMaterialProperties> BakedMaterials;
-
-	/**
-	 * If this is enabled, the Texture Graph Instances and source textures for the bake will be
-	 * generated as assets so that the user can inspect them and re-run the bake if they wish.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Texture Baking")
-	bool bGenerateTextureGraphInstanceAssets = false;
-};
-
 /**
  * Configures the MetaHuman LODs that the pipeline uses to build a character
  */
@@ -196,6 +173,29 @@ struct FMetaHumanLODProperties
 	TSoftObjectPtr<class USkeletalMeshLODSettings> BodyLODSettings;
 };
 
+UCLASS()
+class UMetaHumanMaterialBakingSettings : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+
+	/** The Texture Graphs to use for baking */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<FMetaHumanTextureGraphOutputProperties> TextureGraphs;
+
+	/** The output materials that the baked textures should be set on */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<FMetaHumanBakedMaterialProperties> BakedMaterials;
+
+	/**
+	 * If this is enabled, the Texture Graph Instances and source textures for the bake will be
+	 * generated as assets so that the user can inspect them and re-run the bake if they wish.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	bool bGenerateTextureGraphInstanceAssets = false;
+};
+
 UENUM()
 enum class EMetaHumanBuildTextureResolution : int32
 {
@@ -207,11 +207,32 @@ enum class EMetaHumanBuildTextureResolution : int32
 	Res8192 = 8192 UMETA(DisplayName = "8192 x 8192"),
 };
 
+/**
+ * Options to configure how the pipeline should bake textures
+ */
+USTRUCT()
+struct FMetaHumanMaterialBakingOptions
+{
+	GENERATED_BODY()
+
+	// A settings object containing the texture graphs to be executed and their outputs
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	TSoftObjectPtr<UMetaHumanMaterialBakingSettings> BakingSettings;
+
+	// Overrides for the output texture resolutions
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	TMap<FName, EMetaHumanBuildTextureResolution> TextureResolutionsOverrides;
+};
+
+/**
+ * Options to configure the resolutions of synthesized textures
+ */
 USTRUCT()
 struct FMetaHumanBuildTextureProperties
 {
 	GENERATED_BODY()
 
+	// Set the override resolutions of the synthesized face textures
 	UPROPERTY(EditAnywhere, Category = "Face")
 	TMap<EFaceTextureType, EMetaHumanBuildTextureResolution> Face;
 };
@@ -275,12 +296,20 @@ public:
 	bool bBakeMaterials;
 
 	// Configure the material face baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", DisplayName = "Face Material Baking Settings", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TObjectPtr<UMetaHumanMaterialBakingSettings> MaterialBakingSettings;
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions;
 
 	// Configure the material body baking options for this pipeline
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TObjectPtr<UMetaHumanMaterialBakingSettings> BodyMaterialBakingSettings;
+	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions;
+
+	// Overrides for the output texture resolutions defined in the face baking options
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions;
+
+	// Overrides for the output texture resolutions defined in the body baking options
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
+	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions;
 
 	// Configure the maximum resolution for each of the generated textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
@@ -304,7 +333,7 @@ private:
 
 	bool TryBakeMaterials(
 		const FString& BaseOutputFolder,
-		TNotNull<const UMetaHumanMaterialBakingSettings*> InMaterialBakingSettings,
+		const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 		TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
 		TNotNull<UObject*> GeneratedAssetOuter,
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
