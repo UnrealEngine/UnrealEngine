@@ -452,6 +452,22 @@ void USmartObjectDefinition::PostEditChangeChainProperty(FPropertyChangedChainEv
 	Validate();
 }
 
+void USmartObjectDefinition::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	Super::GetPreloadDependencies(OutDeps);
+
+	for (FSmartObjectSlotDefinition& Slot : Slots)
+	{
+		for (USmartObjectBehaviorDefinition* BehaviorDefinition : Slot.BehaviorDefinitions)
+		{
+			if (BehaviorDefinition)
+			{
+				OutDeps.Add(BehaviorDefinition);
+			}
+		}
+	}
+}
+
 void USmartObjectDefinition::PreSave(FObjectPreSaveContext SaveContext)
 {
 	for (FSmartObjectSlotDefinition& Slot : Slots)
@@ -578,7 +594,11 @@ void USmartObjectDefinition::PostLoad()
 		WorldConditionSchemaClass = GetDefault<USmartObjectSettings>()->DefaultWorldConditionSchemaClass;
 	}
 
-	if (Preconditions.GetSchemaClass().Get() == nullptr)
+	if (Preconditions.GetSchemaClass().Get() != nullptr)
+	{
+		Preconditions.GetSchemaClass()->ConditionalPostLoad();
+	}
+	else
 	{
 		Preconditions.SetSchemaClass(WorldConditionSchemaClass);
 	}
@@ -644,6 +664,28 @@ void USmartObjectDefinition::PostLoad()
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	// Preload dependencies
+	TArray<UObject*> Dependencies;
+	GetPreloadDependencies(Dependencies);
+	for (FSmartObjectSlotDefinition& Slot : Slots)
+	{
+		for (USmartObjectBehaviorDefinition* BehaviorDefinition : Slot.BehaviorDefinitions)
+		{
+			if (BehaviorDefinition)
+			{
+				BehaviorDefinition->ConditionalPostLoad();
+				BehaviorDefinition->GetPreloadDependencies(Dependencies);
+			}
+		}
+	}
+	for (UObject* Dependency : Dependencies)
+	{
+		if (Dependency)
+		{
+			Dependency->ConditionalPostLoad();
+		}
+	}
+
 	EnsureValidGuids();
 #endif // WITH_EDITOR
 
@@ -660,7 +702,11 @@ void USmartObjectDefinition::PostLoad()
 #endif // WITH_EDITOR
 
 		// Fill in missing world condition schema for old data.
-		if (Slot.SelectionPreconditions.GetSchemaClass().Get() == nullptr)
+		if (Slot.SelectionPreconditions.GetSchemaClass().Get() != nullptr)
+		{
+			Slot.SelectionPreconditions.GetSchemaClass()->ConditionalPostLoad();
+		}
+		else
 		{
 			Slot.SelectionPreconditions.SetSchemaClass(WorldConditionSchemaClass);
 		}

@@ -29,4 +29,9 @@ public:
 		return StateTreeReference.GetStateTree();
 	}
 
+public:
+#if WITH_EDITOR
+	//~ UObject
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#endif //WITH_EDITOR
 };

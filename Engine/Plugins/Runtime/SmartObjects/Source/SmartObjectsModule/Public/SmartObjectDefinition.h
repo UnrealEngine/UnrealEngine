@@ -543,6 +543,7 @@ protected:
 
 	FSmartObjectDefinitionDataHandle GetDataHandleByID(const FGuid StructID);
 
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual void CollectSaveOverrides(FObjectCollectSaveOverridesContext SaveContext) override;

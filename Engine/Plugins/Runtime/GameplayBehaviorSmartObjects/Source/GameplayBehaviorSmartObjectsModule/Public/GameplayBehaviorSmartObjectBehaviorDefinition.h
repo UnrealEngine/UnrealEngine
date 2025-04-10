@@ -18,4 +18,10 @@ class GAMEPLAYBEHAVIORSMARTOBJECTSMODULE_API UGameplayBehaviorSmartObjectBehavio
 public:
 	UPROPERTY(EditDefaultsOnly, Category = SmartObject, Instanced)
 	TObjectPtr<UGameplayBehaviorConfig> GameplayBehaviorConfig;
+
+public:
+#if WITH_EDITOR
+	//~ UObject
+	virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
+#endif //WITH_EDITOR
 };
