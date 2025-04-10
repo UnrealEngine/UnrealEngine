@@ -2,6 +2,7 @@
 
 #include "FastGeoComponentCluster.h"
 #include "FastGeoContainer.h"
+#include "SceneInterface.h"
 
 const FFastGeoElementType FFastGeoComponentCluster::Type(&IFastGeoElement::Type);
 
@@ -122,16 +123,16 @@ void FFastGeoComponentCluster::UpdateVisibility()
 
 	if (!ShowProxies.IsEmpty() || !HideProxies.IsEmpty())
 	{
-		ENQUEUE_RENDER_COMMAND()([ShowProxies = MoveTemp(ShowProxies), HideProxies = MoveTemp(HideProxies)](FRHICommandListBase&)
+		ENQUEUE_RENDER_COMMAND()([ShowProxies = MoveTemp(ShowProxies), HideProxies = MoveTemp(HideProxies)](FRHICommandListBase&) mutable
 		{
-			for (FPrimitiveSceneProxy* Proxy : ShowProxies)
+			if (!ShowProxies.IsEmpty())
 			{
-				Proxy->SetDrawnInGame_RenderThread(true);
+				ShowProxies[0]->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(ShowProxies, true);
 			}
 
-			for (FPrimitiveSceneProxy* Proxy : HideProxies)
+			if (!HideProxies.IsEmpty())
 			{
-				Proxy->SetDrawnInGame_RenderThread(false);
+				HideProxies[0]->GetScene().UpdatePrimitivesDrawnInGame_RenderThread(HideProxies, false);
 			}
 		});
 	}

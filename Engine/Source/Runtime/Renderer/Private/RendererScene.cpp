@@ -2294,6 +2294,29 @@ void FScene::UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneInfo* PrimitiveS
 	PrimitiveUpdates.Enqueue(PrimitiveSceneInfo, MoveTemp(UpdateCommand));
 }
 
+void FScene::UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bDrawnInGame)
+{
+	check(IsInRenderingThread());
+
+	for (FPrimitiveSceneProxy* PrimitiveSceneProxy : InPrimitiveSceneProxies)
+	{
+		if (PrimitiveSceneProxy->IsDrawnInGame() != bDrawnInGame)
+		{
+			if (!bDrawnInGame)
+			{
+				DistanceFieldSceneData.RemovePrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+			}
+
+			PrimitiveSceneProxy->SetDrawnInGame_RenderThread(bDrawnInGame);
+
+			if (bDrawnInGame)
+			{
+				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneProxy->GetPrimitiveSceneInfo());
+			}
+		}
+	}
+}
+
 void FScene::UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive)
 {
 	UpdatePrimitiveInstances(*Primitive);
@@ -7160,6 +7183,9 @@ public:
 
 	virtual void StartUpdatePrimitiveTransform(int32 NumPrimitives) override {}
 	virtual void FinishUpdatePrimitiveTransform() override {}
+
+	virtual void UpdatePrimitivesDrawnInGame_RenderThread(TArrayView<FPrimitiveSceneProxy*> InPrimitiveSceneProxies, bool bDrawnInGame) override {}
+
 private:
 	UWorld* World;
 	class FFXSystemInterface* FXSystem;
