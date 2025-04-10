@@ -137,6 +137,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			".c",
 			".cc",
 			".cpp",
+			".cxx",
 			".m",
 			".mm",
 		};
@@ -147,6 +148,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			{ ".m", "sourcecode.c.objc" },
 			{ ".cc", "sourcecode.cpp.objcpp" },
 			{ ".cpp", "sourcecode.cpp.objcpp" },
+			{ ".cxx", "sourcecode.cpp.objcpp" },
 			{ ".mm", "sourcecode.cpp.objcpp" },
 			{ ".h", "sourcecode.c.h" },
 			{ ".hpp", "sourcecode.cpp.h" },

@@ -162,6 +162,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 					return "sourcecode.c.objc";
 				case ".cc":
 				case ".cpp":
+				case ".cxx":
 				case ".mm":
 					return "sourcecode.cpp.objcpp";
 				case ".h":
@@ -186,7 +187,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// </summary>
 		private bool IsSourceCode(string Extension)
 		{
-			return Extension == ".c" || Extension == ".cc" || Extension == ".cpp" || Extension == ".m" || Extension == ".mm";
+			return Extension == ".c" || Extension == ".cc" || Extension == ".cxx" || Extension == ".cpp" || Extension == ".m" || Extension == ".mm";
 		}
 
 		private bool ShouldIncludeFileInBuildPhaseSection(XcodeSourceFile SourceFile)

@@ -292,6 +292,11 @@ namespace UnrealBuildTool
 			CC,
 
 			/// <summary>
+			/// C++ (alternate extension)
+			/// </summary>
+			CXX,
+
+			/// <summary>
 			/// Objective-C
 			/// </summary>
 			M,

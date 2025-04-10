@@ -30,6 +30,7 @@ namespace UnrealBuildTool
 			public readonly List<FileItem> CPPFiles = new List<FileItem>();
 			public readonly List<FileItem> CFiles = new List<FileItem>();
 			public readonly List<FileItem> CCFiles = new List<FileItem>();
+			public readonly List<FileItem> CXXFiles = new List<FileItem>();
 			public readonly List<FileItem> MFiles = new List<FileItem>();
 			public readonly List<FileItem> MMFiles = new List<FileItem>();
 			public readonly List<FileItem> SwiftFiles = new List<FileItem>();
@@ -37,7 +38,7 @@ namespace UnrealBuildTool
 			public readonly List<FileItem> ISPCFiles = new List<FileItem>();
 
 			public IEnumerable<FileItem> AllHeaderFiles => HeaderFiles.Concat(ISPCHeaderFiles);
-			public IEnumerable<FileItem> AllCompiledFiles => IXXFiles.Concat(CPPFiles).Concat(CFiles).Concat(CCFiles).Concat(MFiles).Concat(MMFiles).Concat(SwiftFiles).Concat(RCFiles).Concat(ISPCFiles);
+			public IEnumerable<FileItem> AllCompiledFiles => IXXFiles.Concat(CPPFiles).Concat(CFiles).Concat(CCFiles).Concat(CXXFiles).Concat(MFiles).Concat(MMFiles).Concat(SwiftFiles).Concat(RCFiles).Concat(ISPCFiles);
 		}
 
 		/// <summary>
@@ -952,6 +953,25 @@ namespace UnrealBuildTool
 				else
 				{
 					LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(CCCompileEnvironment, InputFiles.CCFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
+				}
+			}
+
+			// Compile CXX files
+			if (InputFiles.CXXFiles.Count > 0)
+			{
+				CppCompileEnvironment CXXCompileEnvironment = new CppCompileEnvironment(CppCompileEnvironment);
+				CXXCompileEnvironment.bUseUnity = bModuleUsesUnityBuild && Rules.UnityFileTypes.HasFlag(ModuleRules.UnityFileType.CXX);
+				CreateHeaderForDefinitions(CXXCompileEnvironment, IntermediateDirectory, "cxx", Graph);
+
+				if (CXXCompileEnvironment.bUseUnity)
+				{
+					Unity.GenerateUnitySource(Target, InputFiles.CXXFiles, InputFiles.HeaderFiles, CXXCompileEnvironment, WorkingSet, Rules.ShortName ?? Name, IntermediateDirectory, Graph, SourceFileToUnityFile,
+						out List<FileItem> NormalFiles, out List<FileItem> AdaptiveFiles, NumIncludedBytesPerUnityCPP);
+					LinkInputFiles.AddRange(CompileFilesWithToolChain(Target, ToolChain, CXXCompileEnvironment, CppCompileEnvironment, NormalFiles, AdaptiveFiles, Graph, Logger).ObjectFiles);
+				}
+				else
+				{
+					LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(CXXCompileEnvironment, InputFiles.CXXFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
 				}
 			}
 
@@ -2622,7 +2642,7 @@ namespace UnrealBuildTool
 		static string[] KnownInputFileExtensions =
 		{
 			".h", ".ipsh",
-			".cpp", ".ixx", ".c", ".cc",
+			".cpp", ".cxx", ".ixx", ".c", ".cc",
 			".m", ".mm", ".swift",
 			".rc", ".ispc",
 		};
@@ -2681,6 +2701,11 @@ namespace UnrealBuildTool
 				{
 					SourceFiles.Add(InputFile);
 					InputFiles.CCFiles.Add(InputFile);
+				}
+				else if (InputFile.HasExtension(".cxx"))
+				{
+					SourceFiles.Add(InputFile);
+					InputFiles.CXXFiles.Add(InputFile);
 				}
 				else if (InputFile.HasExtension(".m"))
 				{

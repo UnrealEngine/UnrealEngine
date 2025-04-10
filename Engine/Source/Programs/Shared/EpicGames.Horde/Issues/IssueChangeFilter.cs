@@ -27,6 +27,7 @@ namespace EpicGames.Horde.Issues
 		{
 			"*.c",
 			"*.cc",
+			"*.cxx",
 			"*.cpp",
 			"*.inl",
 			"*.m",
