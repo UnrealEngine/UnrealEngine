@@ -17,6 +17,7 @@ class FVulkanRenderTargetLayout;
 class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
 class FVulkanQueryPool;
+struct FVulkanBeginRenderPassInfo;
 
 namespace VulkanRHI
 {
@@ -96,7 +97,7 @@ public:
 	uint8 bHasStencilRef				: 1 = 0;
 
 	// You never want to call Begin/EndRenderPass directly as it will mess up the layout manager.
-	void BeginRenderPass(const FVulkanRenderTargetLayout& Layout, class FVulkanRenderPass* RenderPass, class FVulkanFramebuffer* Framebuffer, const VkClearValue* AttachmentClearValues);
+	void BeginRenderPass(const FVulkanBeginRenderPassInfo& BeginRenderPassInfo, const VkClearValue* AttachmentClearValues);
 	void EndRenderPass();
 
 	// Split barriers

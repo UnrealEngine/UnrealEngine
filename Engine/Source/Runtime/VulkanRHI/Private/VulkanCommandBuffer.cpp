@@ -9,6 +9,7 @@
 #include "VulkanDescriptorSets.h"
 #include "VulkanMemory.h"
 #include "VulkanRayTracing.h"
+#include "VulkanRenderpass.h"
 
 
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
@@ -77,15 +78,17 @@ void FVulkanCommandBuffer::EndRenderPass()
 	State = EState::IsInsideBegin;
 }
 
-void FVulkanCommandBuffer::BeginRenderPass(const FVulkanRenderTargetLayout& Layout, FVulkanRenderPass* RenderPass, FVulkanFramebuffer* Framebuffer, const VkClearValue* AttachmentClearValues)
+void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& BeginRenderPassInfo, const VkClearValue* AttachmentClearValues)
 {
 	checkf(IsOutsideRenderPass(), TEXT("Can't BeginRP as already inside one! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
 
+	const FVulkanRenderTargetLayout& Layout = BeginRenderPassInfo.RenderPass.GetLayout();
+
 	VkRenderPassBeginInfo Info;
 	ZeroVulkanStruct(Info, VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO);
-	Info.renderPass = RenderPass->GetHandle();
-	Info.framebuffer = Framebuffer->GetHandle();
-	Info.renderArea = Framebuffer->GetRenderArea();
+	Info.renderPass = BeginRenderPassInfo.RenderPass.GetHandle();
+	Info.framebuffer = BeginRenderPassInfo.Framebuffer.GetHandle();
+	Info.renderArea = BeginRenderPassInfo.Framebuffer.GetRenderArea();
 	Info.clearValueCount = Layout.GetNumUsedClearValues();
 	Info.pClearValues = AttachmentClearValues;
 

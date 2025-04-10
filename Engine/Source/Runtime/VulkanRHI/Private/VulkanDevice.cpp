@@ -1397,7 +1397,7 @@ void FVulkanDevice::InitGPU()
 	}
 #endif
 
-	RenderPassManager = new FVulkanRenderPassManager(this);
+	RenderPassManager = new FVulkanRenderPassManager(*this);
 
 	if (UseVulkanDescriptorCache())
 	{

@@ -852,12 +852,17 @@ private:
 
 VkRenderPass CreateVulkanRenderPass(FVulkanDevice& Device, const FVulkanRenderTargetLayout& RTLayout);
 
+struct FVulkanBeginRenderPassInfo
+{
+	FVulkanRenderPass& RenderPass;
+	FVulkanFramebuffer& Framebuffer;
+	bool bIsParallelRenderPass;
+};
 
-
-class FVulkanRenderPassManager : public VulkanRHI::FDeviceChild
+class FVulkanRenderPassManager
 {
 public:
-	FVulkanRenderPassManager(FVulkanDevice* InDevice) : VulkanRHI::FDeviceChild(InDevice) {}
+	FVulkanRenderPassManager(FVulkanDevice& InDevice) : Device(InDevice) {}
 	~FVulkanRenderPassManager();
 
 	FVulkanFramebuffer* GetOrCreateFramebuffer(const FRHISetRenderTargetsInfo& RenderTargetsInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass);
@@ -874,7 +879,7 @@ public:
 			}
 		}
 
-		FVulkanRenderPass* RenderPass = new FVulkanRenderPass(*Device, RTLayout);
+		FVulkanRenderPass* RenderPass = new FVulkanRenderPass(Device, RTLayout);
 		{
 			FRWScopeLock ScopedWriteLock(RenderPassesLock, SLT_Write);
 			FVulkanRenderPass** FoundRenderPass = RenderPasses.Find(RenderPassHash);
@@ -888,7 +893,7 @@ public:
 		return RenderPass;
 	}
 
-	void BeginRenderPass(FVulkanCommandListContext& Context, FVulkanDevice& InDevice, const FRHIRenderPassInfo& RPInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass, FVulkanFramebuffer* Framebuffer);
+	void BeginRenderPass(FVulkanCommandListContext& Context, const FRHIRenderPassInfo& RPInfo, const FVulkanRenderTargetLayout& RTLayout, const FVulkanBeginRenderPassInfo& BeginRenderPassInfo);
 	void EndRenderPass(FVulkanCommandListContext& Context);
 
 	FRWLock RenderPassesLock;
@@ -905,4 +910,6 @@ private:
 		TArray<FVulkanFramebuffer*> Framebuffer;
 	};
 	TMap<uint32, FFramebufferList*> Framebuffers;
+
+	FVulkanDevice& Device;
 };
