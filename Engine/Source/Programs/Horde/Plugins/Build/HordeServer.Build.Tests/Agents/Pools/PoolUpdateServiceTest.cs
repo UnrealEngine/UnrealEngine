@@ -20,7 +20,6 @@ public class PoolUpdateServiceTest : BuildTestSetup
 	private IAgent _disabledAgent = default!;
 	private IAgent _disabledAgentBeyondGracePeriod = default!;
 
-
 	[TestInitialize]
 	public async Task SetupAsync()
 	{

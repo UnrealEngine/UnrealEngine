@@ -430,6 +430,7 @@ namespace EpicGames.Core
 		/// Process any data in the buffer
 		/// </summary>
 		/// <param name="bFlush">Whether we've reached the end of the stream</param>
+		/// <param name="disableMatching">Whether to skip matching</param>
 		void ProcessData(bool bFlush, bool disableMatching = false)
 		{
 			_activeTimer.Start();
