@@ -54,9 +54,13 @@ namespace UE::UnifiedError::StreamableManager
 			FDynamicErrorDetails::GetErrorProperties(Error, OutProperties);
 		}
 
-		virtual const FText& GetErrorFormatString(const FError& Error) const override
+		virtual const FText GetErrorFormatString(const FError& Error) const override
 		{
-			return ErrorFormatString;
+			const FText InnerFormatString = GetInnerErrorDetails()->GetErrorFormatString(Error);
+
+			FText MyFormatString = NSLOCTEXT("StreamableManager", "DetailsFormatString", "{FStreamableManagerAdditionalContext}");
+
+			return FText::Join(NSLOCTEXT("StreamableManager", "DetailsFormatStringDelimiter", " "), InnerFormatString, MyFormatString);
 		}
 
 		const FString& GetSoftObjectPath() const { return SoftObjectPath; }
@@ -65,4 +69,3 @@ namespace UE::UnifiedError::StreamableManager
 	UE::UnifiedError::FError GetStreamableError(EAsyncLoadingResult::Type Result);
 }
 
-//DECLARE_DYNAMIC_ERROR_CONTEXT(StreamableManagerContext, )

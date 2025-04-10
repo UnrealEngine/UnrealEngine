@@ -11,13 +11,13 @@ namespace UE::UnifiedError::IoStore
 	class FIoStoreErrorDetails : public UE::UnifiedError::FRefCountedErrorDetails
 	{
 	private:
-		FIoStatus::FErrorMessage ErrorMessage;
+		FString ErrorMessage;
 		mutable FUtf8String CachedErrorName;
 		static const FText GenericErrorFormatString;
 	public:
-		FIoStoreErrorDetails(const FIoStatus::FErrorMessage& InErrorMessage)
+		FIoStoreErrorDetails(const FStringView& InErrorMessage)
 		{
-			FCString::Strncpy(ErrorMessage, InErrorMessage, FIoStatus::MaxErrorMessageLength);
+			ErrorMessage = InErrorMessage;
 		}
 
 		virtual const FUtf8String& GetErrorName(const FError& Error) const final
@@ -28,33 +28,28 @@ namespace UE::UnifiedError::IoStore
 			}
 			return CachedErrorName;
 		}
-		virtual const FText& GetErrorFormatString(const FError& Error) const final
+		virtual const FText GetErrorFormatString(const FError& Error) const final
 		{
 			return GenericErrorFormatString;
 		}
 
 		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
 		{
-			OutProperties.AddProperty(UTF8TEXTVIEW("IoStoreErrorMessage"), FStringView(ErrorMessage));
+			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCodeString"), CachedErrorName);
+			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleIdString"), UE::UnifiedError::IoStore::StaticModuleId);
+			OutProperties.AddProperty(UTF8TEXTVIEW("ErrorCode"), Error.GetErrorCode());
+			OutProperties.AddProperty(UTF8TEXTVIEW("ModuleId"), Error.GetModuleId());
+			OutProperties.AddProperty(UTF8TEXTVIEW("IoStoreErrorMessage"), ErrorMessage);
 		}
 
 	};
 
 	const FText FIoStoreErrorDetails::GenericErrorFormatString = NSLOCTEXT("IoStore", "GenericErrorMessage", "{IoStoreErrorMessage}");
 
-	// allow access to the private FError implementation
-	class FIoStoreError : public FError
-	{
-	public:
-
-		FIoStoreError(const EIoErrorCode InErrorCode, const IErrorDetails* ErrorDetails) : FError(UE::UnifiedError::IoStore::StaticModuleId, (int32)(InErrorCode), ErrorDetails)
-		{
-		}
-	};
 
 	CORE_API UE::UnifiedError::FError ConvertError(const FIoStatus& Status)
 	{
-		FIoStoreErrorDetails* ErrorDetails = new FIoStoreErrorDetails(Status.GetErrorMessage());
-		return FIoStoreError(Status.GetErrorCode(), ErrorDetails);
+		TRefCountPtr<FIoStoreErrorDetails> ErrorDetails = new FIoStoreErrorDetails(Status.GetErrorMessage());
+		return FError(UE::UnifiedError::IoStore::StaticModuleId, (int32)(Status.GetErrorCode()), ErrorDetails);
 	}
 }

@@ -79,7 +79,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <returns></returns>
-		CORE_API virtual const FText& GetErrorFormatString(const FError& Error) const = 0;
+		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const = 0;
 
 		/// <summary>
 		/// GetErrorProperties; used to expose error properties in name:value format, Error properties can be used for string formating functions, searching, exposing context to higher level stacks
@@ -153,7 +153,7 @@ namespace UE::UnifiedError
 	/// </summary>
 	class FDynamicErrorDetails : public FRefCountedErrorDetails
 	{
-		DECLARE_FERROR_DETAILS(UnifiedError, FDynamicErrorDetails);
+		DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FDynamicErrorDetails);
 	private:
 		TRefCountPtr<const IErrorDetails> InnerErrorDetails;
 	public:
@@ -170,7 +170,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <returns></returns>
-		CORE_API virtual const FText& GetErrorFormatString(const FError& Error) const override;
+		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const override;
 
 		/// <summary>
 		/// GetErrorProperties; by default pass through to the InnerErrorDetails.
@@ -181,21 +181,6 @@ namespace UE::UnifiedError
 		CORE_API virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override;
 	};
 
-
-	/// <summary>
-	/// FDefaultErrorDetails; serializable FStaticErrorDetails standin. 
-	///  This class is primarily used as a stand in for FStaticErrorDetails in cases of serialization over network or to disk.
-	/// </summary>
-	class FDefaultErrorDetails
-	{
-	private:
-		FAnsiStringView ErrorName;
-		FAnsiStringView ModuleName;
-		FText ErrorFormatString;
-	public:
-		FDefaultErrorDetails() = default;
-
-	};
 
 	/// <summary>
 	/// FStaticErrorDetails; static error details and members are statically allocated
@@ -247,9 +232,7 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <param name="Error"></param>
 		/// <returns></returns>
-		CORE_API virtual const FText& GetErrorFormatString(const FError& Error) const final;
-
-
+		CORE_API virtual const FText GetErrorFormatString(const FError& Error) const final;
 
 
 		// IRefCountedObject implementation
@@ -307,9 +290,6 @@ namespace UE::UnifiedError
 		CORE_API const FAnsiStringView& GetModuleIdString() const;
 
 		CORE_API void PushErrorDetails(TRefCountPtr<IErrorDetails> InErrorDetails);
-
-		CORE_API FText GetErrorMessage() const;
-
 		template<typename DetailType>
 		TRefCountPtr<const DetailType> GetErrorDetails() const
 		{
@@ -324,6 +304,10 @@ namespace UE::UnifiedError
 			}
 			return nullptr;
 		}
+
+		CORE_API FText GetErrorMessage() const;
+		CORE_API FText GetFormatErrorText() const;
+
 
 		CORE_API TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() const;
 
@@ -344,12 +328,7 @@ namespace UE::UnifiedError
 		{
 			ErrorCode = 0;
 			ModuleId = 0;
-			ErrorDetails = nullptr;/*
-			if (ErrorDetails)
-			{
-				ErrorDetails->ReleaseRef();
-				ErrorDetails = nullptr;
-			}*/
+			ErrorDetails = nullptr;
 		}
 	private:
 		friend CORE_API bool operator==(const FError& Error, const FError& OtherError);
@@ -383,25 +362,27 @@ namespace UE::UnifiedError
 		FErrorRegistry() {}
 
 	public:
-		uint32 RegisterModule(const FStringView& ModuleName, uint32 ModuleId)
+		inline uint32 RegisterModule(const FStringView& ModuleName)
 		{
+			// todo: need to replace this with a stable hashing function
+			uint32 ModuleId = GetTypeHash(ModuleName);
 			checkf(ModuleNameMap.Contains(ModuleId) == false, TEXT("Module %s and %s are trying to register under module id %d"), ModuleName.GetData(), *ModuleNameMap.FindRef(ModuleId), ModuleId);
 			ModuleNameMap.Add(ModuleId, ModuleName.GetData());
 			return ModuleId;
 		}
 
-		void RegisterErrorCode(const FStringView& ErrorName, uint32 ModuleId, uint32 ErrorCode)
+		inline int32 RegisterErrorCode(const FStringView& ErrorName, int32 ModuleId, int32 ErrorCode)
 		{
-			int64 CombinedErrorCode = ((int64)ModuleId) << 32 | ErrorCode;
-			checkf(ErrorCodeNameMap.Contains(CombinedErrorCode) == false, TEXT("Error %s and %s are trying to register under same error code %d"), ErrorName.GetData(), *ErrorCodeNameMap.FindRef(CombinedErrorCode), CombinedErrorCode);
-			ErrorCodeNameMap.Add(CombinedErrorCode, ErrorName.GetData());
+			TPair<int32, int32> CombinedErrorId(ModuleId, ErrorCode);
+			checkf(ErrorCodeNameMap.Contains(CombinedErrorId) == false, TEXT("Error %s and %s are trying to register under same error code moduleid:%d errorcode:%d"), ErrorName.GetData(), *ErrorCodeNameMap.FindRef(CombinedErrorId), ModuleId, ErrorCode);
+			ErrorCodeNameMap.Add(CombinedErrorId, ErrorName.GetData());
+			return ErrorCode;
 		}
 
 	private:
-		TMap<uint32, FString> ModuleNameMap;
-		TMap<uint64, FString> ErrorCodeNameMap;
+		TMap<int32, FString> ModuleNameMap;
+		TMap<TPair<int32, int32>, FString> ErrorCodeNameMap;
 	};
-
 
 
 	class FTextFormatArgsPropertyExtractor : public IErrorPropertyExtractor
@@ -449,12 +430,10 @@ namespace UE::UnifiedError
 		}
 	};
 
-
-
-
 	CORE_API void SerializeForLog(FCbWriter& Writer, const FError& OnlineError);
 
 } // namespace UnifiedError
+
 
 
 CORE_API FString LexToString(const UE::UnifiedError::FError& Error);
@@ -469,40 +448,34 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 
 
 
+
 #define DECLARE_ERROR_MODULE(ModuleName, ModuleId) \
 	namespace UE::UnifiedError { namespace ModuleName {\
-		static constexpr uint32 StaticModuleId = ModuleId;\
+		inline const int32 StaticModuleId = UE::UnifiedError::FErrorRegistry::Get().RegisterModule(TEXTVIEW(#ModuleName));\
 		static constexpr FAnsiStringView StaticModuleName = ANSITEXTVIEW(#ModuleName);\
-		FORCEINLINE int32 GetNextErrorCode()  \
-		{\
-			static int32 ErrorCodeCounter = 0;\
-			++ErrorCodeCounter;\
-			return ErrorCodeCounter;\
-		}\
 	}}
 
 
 #define DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
 			static constexpr FAnsiStringView StaticErrorName = ANSITEXTVIEW(#ErrorName);\
-			FORCEINLINE const FStaticErrorDetails& GetStaticErrorDetails() \
+			FORCEINLINE TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() \
 			{\
 				static FStaticErrorDetails StaticErrorDetails(StaticErrorName, UE::UnifiedError::ModuleName::StaticModuleName, FormatString);\
-				return StaticErrorDetails;\
+				return TRefCountPtr<const FStaticErrorDetails>(&StaticErrorDetails);\
 			}\
+			inline const int32 ErrorCodeId = UE::UnifiedError::FErrorRegistry::Get().RegisterErrorCode(TEXTVIEW(#ErrorName), UE::UnifiedError::ModuleName::StaticModuleId, ErrorCode);\
 			FORCEINLINE int32 GetErrorCodeId() \
-			{ \
-				static int32 ErrorCodeId = ErrorCode < 0 ? UE::UnifiedError::ModuleName::GetNextErrorCode() : ErrorCode; \
-				return ErrorCodeId; \
-			} \
-			static const int32 ErrorCodeId = GetErrorCodeId(); \
+			{\
+				return ErrorCodeId;\
+			}\
 	}}}
 
 
 #define DECLARE_ERROR(ErrorName, ErrorCode, ModuleName, FormatString) \
 	DECLARE_ERROR_INTERNAL(ErrorName, ErrorCode, ModuleName, FormatString) \
 	namespace UE::UnifiedError { namespace ModuleName { namespace ErrorName {\
-			FORCEINLINE FError MakeError() { return FError(UE::UnifiedError::ModuleName::StaticModuleId, UE::UnifiedError::ModuleName::ErrorName::ErrorCodeId, &GetStaticErrorDetails()); }\
+			FORCEINLINE FError MakeError() { return FError(UE::UnifiedError::ModuleName::StaticModuleId, GetErrorCodeId(), TRefCountPtr<const IErrorDetails>(GetStaticErrorDetails().GetReference())); }\
 			FORCEINLINE const FError& GetStaticError() \
 			{\
 				static FError StaticError = MakeError();\
@@ -510,7 +483,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 			}\
 	}}}
 
-#define DEFINE_ERROR(ErrorName, ModuleName)
+
 
 
 #define DECLARE_ERROR_ONEPARAM(ErrorName, ErrorCode, ModuleName, FormatString, ParamOneType, ParamOneName, ParamOneDefault) \
@@ -523,7 +496,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 				ParamOneType ParamOneName; \
 				FDetails() : ParamOneName(ParamOneDefault) {}\
 			public: \
-				FDetails(const ParamOneType& In##ParamOneName, const IErrorDetails* InErrorDetails) : FDynamicErrorDetails(InErrorDetails) \
+				FDetails(const ParamOneType& In##ParamOneName, TRefCountPtr<const IErrorDetails> InErrorDetails) : FDynamicErrorDetails(InErrorDetails) \
 				{ \
 					ParamOneName = In##ParamOneName; \
 				} \
@@ -539,7 +512,7 @@ CORE_API constexpr uint32 GetTypeIdHash(const TCHAR* TypeName)
 			}; \
 			FORCEINLINE FError MakeError(ParamOneType ParamOneName = ParamOneDefault) \
 			{ \
-				FDetails* NewDetails = new FDetails(ParamOneName, &GetStaticErrorDetails()); \
+				FDetails* NewDetails = new FDetails(ParamOneName, TRefCountPtr<const IErrorDetails>(GetStaticErrorDetails().GetReference())); \
 				return FError(UE::UnifiedError::ModuleName::StaticModuleId, GetErrorCodeId(), NewDetails); \
 			} \
 			FORCEINLINE const FError& GetStaticError() \

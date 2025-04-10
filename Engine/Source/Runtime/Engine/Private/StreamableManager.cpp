@@ -2,6 +2,7 @@
 
 #include "Engine/StreamableManager.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
+#include "Engine/Experimental/StreamableManagerError.h"
 #include "Experimental/IO/IoStatusError.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/ObjectRedirector.h"

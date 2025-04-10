@@ -4,6 +4,7 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/Internationalization.h"
 #include "Logging/StructuredLog.h"
+#include "Logging/StructuredLogFormat.h"
 
 
 namespace UE::UnifiedError
@@ -44,6 +45,12 @@ TRefCountPtr<const IErrorDetails> FError::GetInnerMostErrorDetails() const
 		}
 	}
 }
+
+FText FError::GetFormatErrorText() const
+{
+	return ErrorDetails->GetErrorFormatString(*this);
+}
+
 
 FText FError::GetErrorMessage() const
 {
@@ -225,20 +232,16 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	Error.GetErrorProperties(ExtractToCbWriter);
 
 
-	// get the error message this error wants to produce
-	FText ErrorMessageText = Error.GetErrorMessage();
-	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), ErrorMessageText.ToString());
+	// build a format string
+	const FText StructuredLogFormatString = NSLOCTEXT("UnifiedError", "StructuredLogErrorMessage", "{ModuleIdString}.{ErrorCodeString}({ModuleId}.{ErrorCode}): ");
+	FText ErrorFormatText = FText::Join(FText::FromString(TEXT("")), StructuredLogFormatString, Error.GetFormatErrorText());
+	Writer.AddString(ANSITEXTVIEW("ErrorFormatString"), ErrorFormatText.ToString());
 
 	// build up a formatted error string including some additional information about the error
-	TRefCountPtr<const FStaticErrorDetails> StaticErrorDetails = Error.GetStaticErrorDetails();
 	FFormatNamedArguments ErrorMessageArgs;
 	FTextFormatArgsPropertyExtractor ExtractToFTextArgs(ErrorMessageArgs);
-	StaticErrorDetails->GetErrorProperties(Error, ExtractToFTextArgs);;
-	ErrorMessageArgs.Add(TEXT("ErrorMessage"), ErrorMessageText);
-
-	
-	Writer.AddString(ANSITEXTVIEW("ErrorFormatString"), StaticErrorDetails->GetErrorFormatString(Error).ToString());
-	Writer.AddString("$text", FText::Format(NSLOCTEXT("UnifiedError", "StructuredLogErrorMessage", "{ModuleIdString}.{ErrorCodeString}({ModuleId}.{ErrorCode}): {ErrorMessage}"), ErrorMessageArgs).ToString());
+	Error.GetErrorProperties(ExtractToFTextArgs);
+	Writer.AddString("$text", FText::Format(ErrorFormatText, MoveTemp(ErrorMessageArgs)).ToString());
 
 	Writer.EndObject();
 }
@@ -258,7 +261,7 @@ FDynamicErrorDetails::~FDynamicErrorDetails()
 {
 }
 
-const FText& FDynamicErrorDetails::GetErrorFormatString(const FError & Error) const
+const FText FDynamicErrorDetails::GetErrorFormatString(const FError & Error) const
 {
 	check(InnerErrorDetails);
 	return InnerErrorDetails->GetErrorFormatString(Error);
@@ -290,12 +293,6 @@ FStaticErrorDetails::FStaticErrorDetails(const FAnsiStringView& InErrorName, con
 }
 
 
-/*
-FStaticErrorDetails::FStaticErrorDetails(const FUtf8StringView& InErrorName, const FText& InErrorFormatString)
-{
-	ErrorName = InErrorName.GetData();
-	ErrorFormatString = InErrorFormatString;
-}*/
 
 void FStaticErrorDetails::GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const
 {
@@ -315,7 +312,7 @@ const FAnsiStringView& FStaticErrorDetails::GetModuleIdString() const
 	return ModuleName;
 }
 
-const FText& FStaticErrorDetails::GetErrorFormatString(const FError& Error) const
+const FText FStaticErrorDetails::GetErrorFormatString(const FError& Error) const
 {
 	return ErrorFormatString;
 }
