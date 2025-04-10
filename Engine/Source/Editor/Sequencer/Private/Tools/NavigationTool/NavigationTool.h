@@ -213,7 +213,8 @@ private:
 
 	void OnTreeViewChanged();
 
-	void OnSequencerSelectionChanged();
+	void OnSequencerOutlinerSelectionChanged();
+	void OnSequencerTrackAreaSelectionChanged();
 
 	TArray<FNavigationToolItemPtr> FindItemsFromMovieSceneObject(UObject* const InObject) const;
 	TArray<FNavigationToolItemPtr> FindItemsFromObjectGuid(const FGuid& InObjectGuid) const;

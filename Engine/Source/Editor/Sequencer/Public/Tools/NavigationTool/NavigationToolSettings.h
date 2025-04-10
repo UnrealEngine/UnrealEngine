@@ -110,7 +110,7 @@ public:
 	void SetSyncSelectionToNavigationTool(const bool bInSync);
 
 	bool ShouldSyncSelectionToSequencer() const;
-	void SetSyncSelectionToSequencer(const bool bInSync);
+	void SetSyncSelectionToSequencer(const bool bInSync, const bool bInSaveConfig = true);
 
 private:
 	/** Applies the default column view set by the provider when a view is loaded */

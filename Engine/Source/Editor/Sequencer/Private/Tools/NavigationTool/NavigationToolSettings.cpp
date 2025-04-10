@@ -234,8 +234,11 @@ bool UNavigationToolSettings::ShouldSyncSelectionToSequencer() const
 	return bSyncSelectionToSequencer;
 }
 
-void UNavigationToolSettings::SetSyncSelectionToSequencer(const bool bInSync)
+void UNavigationToolSettings::SetSyncSelectionToSequencer(const bool bInSync, const bool bInSaveConfig)
 {
 	bSyncSelectionToSequencer = bInSync;
-	SaveConfig();
+	if (bInSaveConfig)
+	{
+		SaveConfig();
+	}
 }

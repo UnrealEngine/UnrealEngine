@@ -84,8 +84,8 @@ void FNavigationTool::Init()
 					Shutdown();
 				}
 			});
-		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
-		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+		Sequencer->GetSelection().Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerOutlinerSelectionChanged);
+		Sequencer->GetSelection().TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerTrackAreaSelectionChanged);
 	}
 
 	// Listen to object replacement changes
@@ -1355,7 +1355,7 @@ void FNavigationTool::OnTreeViewChanged()
 	RequestRefresh();
 }
 
-void FNavigationTool::OnSequencerSelectionChanged()
+void FNavigationTool::OnSequencerOutlinerSelectionChanged()
 {
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
 	if (!ToolSettings->ShouldSyncSelectionToNavigationTool())
@@ -1371,11 +1371,14 @@ void FNavigationTool::OnSequencerSelectionChanged()
 
 	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
 
-	// Unbind to stop circular loop
+	// Unbind to avoid circular loop
 	SequencerSelection.Outliner.OnChanged.RemoveAll(this);
 
+	// Temporarily stop syncing selection to sequencer to avoid circular loop
+	// Calling SaveConfig() here will cause a massive slowdown and throw a log about "DeleteFile"
+	// in some cases. Not able to reproduce this locally.
 	const bool bPreviouslySyncingSelectionToSequencer = ToolSettings->ShouldSyncSelectionToSequencer();
-	ToolSettings->SetSyncSelectionToSequencer(false);
+	ToolSettings->SetSyncSelectionToSequencer(/*bInSync=*/false, /*bInSaveConfig=*/false);
 
 	TArray<FNavigationToolItemPtr> ItemsToSelect;
 
@@ -1383,6 +1386,41 @@ void FNavigationTool::OnSequencerSelectionChanged()
 	{
 		ItemsToSelect.Append(TryFindItems(OutlinerItem));
 	}
+
+	SelectItems(ItemsToSelect);
+
+	// Bind from avoiding circular loop
+	SequencerSelection.Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerOutlinerSelectionChanged);
+
+	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer, /*bInSaveConfig=*/false);
+}
+
+void FNavigationTool::OnSequencerTrackAreaSelectionChanged()
+{
+	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
+	if (!ToolSettings->ShouldSyncSelectionToNavigationTool())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = StaticCastSharedPtr<FSequencer>(WeakSequencer.Pin());
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+
+	// Unbind to avoid circular loop
+	SequencerSelection.TrackArea.OnChanged.RemoveAll(this);
+
+	// Calling SaveConfig() here will cause a massive slowdown and throw a log about "DeleteFile"
+	// in some cases. Not able to reproduce this locally.
+	const bool bPreviouslySyncingSelectionToSequencer = ToolSettings->ShouldSyncSelectionToSequencer();
+	ToolSettings->SetSyncSelectionToSequencer(/*bInSync=*/false, /*bInSaveConfig=*/false);
+
+	TArray<FNavigationToolItemPtr> ItemsToSelect;
+
 	for (const FViewModelPtr TrackAreaItem : SequencerSelection.TrackArea)
 	{
 		ItemsToSelect.Append(TryFindItems(TrackAreaItem));
@@ -1390,10 +1428,10 @@ void FNavigationTool::OnSequencerSelectionChanged()
 
 	SelectItems(ItemsToSelect);
 
-	// Bind from stopping circular loop
-	SequencerSelection.Outliner.OnChanged.AddSP(this, &FNavigationTool::OnSequencerSelectionChanged);
+	// Bind from avoiding circular loop
+	SequencerSelection.TrackArea.OnChanged.AddSP(this, &FNavigationTool::OnSequencerTrackAreaSelectionChanged);
 
-	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer);
+	ToolSettings->SetSyncSelectionToSequencer(bPreviouslySyncingSelectionToSequencer, /*bInSaveConfig=*/false);
 }
 
 TArray<FNavigationToolItemPtr> FNavigationTool::FindItemsFromMovieSceneObject(UObject* const InObject) const
