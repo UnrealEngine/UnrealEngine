@@ -23,6 +23,7 @@
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCharacterEditorSettings.h"
 
 #include "AssetEditorModeManager.h"
 #include "PreviewScene.h"
@@ -399,8 +400,9 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	LoadLightingScenariosInWorld(LightingScenarioPaths);
 
 
-	// Restore the light rotation stored in the character
+	// Restore the light rotation and tonemapper option stored in the character
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
+	OnTonemapperEnvironmentChanged(MetaHumanCharacter->ViewportSettings.bTonemapperEnabled);
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
@@ -1078,14 +1080,22 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 
 	// Initialize Animation on Editor start
 	SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
-	SceneDescription->BodyAnimation.AnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->BodyAnimation.BodyTemplateAnimation = EMetaHumanTemplateBodyAnimationType::BodyROM;
-	SceneDescription->FaceAnimation.AnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->FaceAnimation.FaceTemplateAnimation = EMetaHumanTemplateFaceAnimationType::BodyROM;
+	SceneDescription->BodyAnimationType = EMetaHumanAnimationType::TemplateAnimation;
+	SceneDescription->BodyTemplateAnimation = FName("BodyROM");
+	SceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
+	SceneDescription->FaceTemplateAnimation = FName("BodyROM");
 	SceneDescription->PlayRate = 1.f;
 	SceneDescription->PreviewMaterialType = MetaHumanCharacter->PreviewMaterialType;
 
-	DrivingActor->SetAnimation( FMetaHumanTemplateAnimationsMap::GetFaceTemplateAnimation(EMetaHumanTemplateFaceAnimationType::BodyROM), FMetaHumanTemplateAnimationsMap::GetBodyTemplateAnimation(EMetaHumanTemplateBodyAnimationType::BodyROM));
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (!Settings->TemplateAnimationDataTable.IsNull())
+	{
+		SceneDescription->TemplateAnimationDataTable = Settings->TemplateAnimationDataTable.LoadSynchronous();
+	}
+	
+	check(SceneDescription->TemplateAnimationDataTable);
+
+	DrivingActor->SetAnimation(SceneDescription->GetTemplateAnimation(true, FName("BodyROM")), SceneDescription->GetTemplateAnimation(false, FName("BodyROM")));
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
 			.SettingsObject(SceneDescription);
