@@ -9,6 +9,7 @@
 
 #include "UIFWidget.generated.h"
 
+struct FStreamableHandle;
 template <typename ObjectType> class TNonNullPtr;
 
 class FUIFrameworkModule;
@@ -138,7 +139,12 @@ public:
 		return LocalUMGWidget;
 	}
 
-	void LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> Owner, bool* bDidCreateWidgetPtr = nullptr);
+	// Can be used instead of manually calling LocalIsReplicationReady() and AsyncLoadWidgetClass()
+	UWidget* LocalGetOrCreateUMGWidgetIfReady();
+
+	TSharedPtr<FStreamableHandle> AsyncLoadWidgetClass();
+
+	void LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* Owner, bool* bDidCreateWidgetPtr = nullptr);
 	virtual void LocalAddChild(FUIFrameworkWidgetId ChildId);
 	void LocalDestroyUMGWidget();
 
@@ -208,4 +214,6 @@ private:
 	//~ LocalOnly
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> LocalUMGWidget;
+
+	TSharedPtr<FStreamableHandle> WidgetClassStreamableHandle;
 };

@@ -4,6 +4,7 @@
 //#include "UIFManagerSubsystem.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Engine/AssetManager.h"
 
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
@@ -97,7 +98,71 @@ void UUIFrameworkWidget::LocalAddChild(FUIFrameworkWidgetId ChildId)
 	}
 }
 
-void UUIFrameworkWidget::LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTreeOwner> InOwner, bool* bDidCreateWidgetPtr)
+UWidget* UUIFrameworkWidget::LocalGetOrCreateUMGWidgetIfReady()
+{
+	if (UWidget* Widget = LocalGetUMGWidget())
+	{
+		if (Widget->GetClass() == WidgetClass.Get())
+		{
+			return Widget;
+		}
+	}
+	
+	if (!LocalIsReplicationReady())
+	{
+		return nullptr;
+	}
+	
+	if (WidgetClass.IsNull())
+	{
+		return nullptr;
+	}
+
+	if (WidgetClass.IsPending())
+	{
+		AsyncLoadWidgetClass();
+		return nullptr;
+	}
+
+	LocalCreateUMGWidget(nullptr, nullptr);
+	return LocalGetUMGWidget();
+}
+
+TSharedPtr<FStreamableHandle> UUIFrameworkWidget::AsyncLoadWidgetClass()
+{
+	if (WidgetClassStreamableHandle.IsValid())
+	{
+		// Check that we're loading the correct class
+		TArray<FSoftObjectPath> LoadingWidgets;
+		constexpr bool bIncludeChildHandles = false;
+		WidgetClassStreamableHandle->GetRequestedAssets(LoadingWidgets, bIncludeChildHandles);
+		if (LoadingWidgets.Contains(WidgetClass.ToSoftObjectPath()))
+		{
+			return WidgetClassStreamableHandle;
+		}
+
+		// WidgetClass changed while we were loading
+		WidgetClassStreamableHandle->CancelHandle();
+		WidgetClassStreamableHandle.Reset();
+	}
+	
+	TWeakObjectPtr<ThisClass> WeakSelf = this;
+	WidgetClassStreamableHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+		WidgetClass.ToSoftObjectPath()
+		, [WeakSelf]()
+		{
+			if (ThisClass* StrongSelf = WeakSelf.Get())
+			{
+				StrongSelf->LocalCreateUMGWidget(nullptr, nullptr);
+				StrongSelf->WidgetClassStreamableHandle.Reset();
+			}
+		}
+	, FStreamableManager::AsyncLoadHighPriority, false, false, TEXT("UUIFrameworkWidget::WidgetClass"));
+
+	return WidgetClassStreamableHandle;
+}
+
+void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwner, bool* bDidCreateWidgetPtr)
 {
 	bool bIsNewWidget = false;
 	WidgetTreeOwner = InOwner;
@@ -113,7 +178,7 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTree
 		{
 			if (Class->IsChildOf(UUserWidget::StaticClass()))
 			{
-				FUIFrameworkWidgetOwner UserWidgetOwner = WidgetTreeOwner->GetWidgetOwner();
+				FUIFrameworkWidgetOwner UserWidgetOwner = WidgetTreeOwner ? WidgetTreeOwner->GetWidgetOwner() : FUIFrameworkWidgetOwner{ GetPlayerController() };
 				if (UserWidgetOwner.PlayerController)
 				{
 					LocalUMGWidget = CreateWidget(UserWidgetOwner.PlayerController, Class);
