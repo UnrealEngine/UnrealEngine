@@ -17,15 +17,10 @@
 #include "InputAction.h"
 #include "DefaultMovementSet/NavMoverComponent.h"
 
-static const FName Name_CharacterMotionComponent(TEXT("MoverComponent"));
-
 AMoverExamplesCharacter::AMoverExamplesCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, NavMoverComponent(nullptr)
 {
-	CharacterMotionComponent = CreateDefaultSubobject<UCharacterMoverComponent>(Name_CharacterMotionComponent);
-	ensure(CharacterMotionComponent);
-
 	PrimaryActorTick.bCanEverTick = true;
 
 	SetReplicatingMovement(false);	// disable Actor-level movement replication, since our Mover component will handle it
@@ -39,13 +34,22 @@ AMoverExamplesCharacter::AMoverExamplesCharacter(const FObjectInitializer& Objec
 	static FName ProduceInputBPFuncName = FName(TEXT("OnProduceInputInBlueprint"));
 	UFunction* ProduceInputFunction = GetClass()->FindFunctionByName(ProduceInputBPFuncName);
 	bHasProduceInputinBpFunc = IsImplementedInBlueprint(ProduceInputFunction);
-
-	if (USceneComponent* UpdatedComponent = CharacterMotionComponent->GetUpdatedComponent())
-	{
-		UpdatedComponent->SetCanEverAffectNavigation(bCanAffectNavigationGeneration);
-	}
 }
 
+void AMoverExamplesCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	CharacterMotionComponent = FindComponentByClass<UCharacterMoverComponent>();
+
+	if (CharacterMotionComponent)
+	{
+		if (USceneComponent* UpdatedComponent = CharacterMotionComponent->GetUpdatedComponent())
+		{
+			UpdatedComponent->SetCanEverAffectNavigation(bCanAffectNavigationGeneration);
+		}
+	}
+}
 
 // Called every frame
 void AMoverExamplesCharacter::Tick(float DeltaTime)

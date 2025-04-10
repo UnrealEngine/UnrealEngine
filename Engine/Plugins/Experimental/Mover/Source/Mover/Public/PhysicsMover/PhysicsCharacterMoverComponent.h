@@ -6,7 +6,7 @@
 #include "PhysicsCharacterMoverComponent.generated.h"
 
 
-UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
+UCLASS(BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class MOVER_API UPhysicsCharacterMoverComponent : public UCharacterMoverComponent
 {
 	GENERATED_BODY()

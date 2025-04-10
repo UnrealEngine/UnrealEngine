@@ -28,6 +28,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ChaosMover",
+			"Enabled": true
+		},
+		{
 			"Name": "EnhancedInput",
 			"Enabled": true
 		}
