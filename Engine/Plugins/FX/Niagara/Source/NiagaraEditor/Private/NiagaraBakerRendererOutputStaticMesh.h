@@ -9,6 +9,9 @@
 #include "NiagaraBakerRendererOutputStaticMesh.generated.h"
 
 class UTextureRenderTarget2D;
+class UStaticMesh;
+
+struct FNiagaraRendererReadbackResult;
 
 UCLASS()
 class UNiagaraBakerStaticMeshFactoryNew : public UFactory
@@ -33,6 +36,8 @@ public:
 	virtual bool BeginBake(FNiagaraBakerFeedbackContext& FeedbackContext, UNiagaraBakerOutput* InBakerOutput) override;
 	virtual void BakeFrame(FNiagaraBakerFeedbackContext& FeedbackContext, UNiagaraBakerOutput* InBakerOutput, int FrameIndex, const FNiagaraBakerRenderer& BakerRenderer) override;
 	virtual void EndBake(FNiagaraBakerFeedbackContext& FeedbackContext, UNiagaraBakerOutput* InBakerOutput) override;
+
+	static bool ConvertReadbackResultsToStaticMesh(const FNiagaraRendererReadbackResult& ReadbackResult, UStaticMesh* StaticMesh);
 
 private:
 	UTextureRenderTarget2D* BakeRenderTarget = nullptr;
