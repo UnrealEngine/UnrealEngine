@@ -19,6 +19,13 @@ static TAutoConsoleVariable<bool> CVarEnforceValidName(
 	true,
 	TEXT("Enforce valid naming on new and renamed property bag properties."));
 
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarValidatePropertyBagDescriptionEquality(
+	TEXT("StructUtils.ValidatePropertyBagDescriptionEquality"),
+	false,
+	TEXT("Do a full check on description equality. Otherwise, rely on the unique Guid."));
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBag)
 
 struct FPropertyBagCustomVersion
@@ -1516,6 +1523,56 @@ namespace UE::StructUtils::Private
 			return EPropertyBagAlterationResult::SourcePropertyNotFound;
 		}
 	}
+
+	EPropertyBagAlterationResult ReorderProperty(TArray<FPropertyBagPropertyDesc>& Descs, const int32 SourcePropertyIndex, const int32 TargetPropertyIndex, const bool bInsertBefore)
+	{
+		// If the source and the target are the same, the reordering needs no operation.
+		if (SourcePropertyIndex == TargetPropertyIndex)
+		{
+			return EPropertyBagAlterationResult::NoOperation;
+		}
+		else if (!Descs.IsValidIndex(SourcePropertyIndex))
+		{
+			return EPropertyBagAlterationResult::SourcePropertyNotFound;
+		}
+		else if (!Descs.IsValidIndex(TargetPropertyIndex))
+		{
+			return EPropertyBagAlterationResult::TargetPropertyNotFound;
+		}
+
+		TArray<FPropertyBagPropertyDesc> NewDescs;
+		NewDescs.Reserve(Descs.Num());
+
+		const int32 Min = std::min(SourcePropertyIndex, TargetPropertyIndex);
+		const int32 SourceSpacer = SourcePropertyIndex < TargetPropertyIndex;
+
+		// Elements before the source and target properties.
+		int32 ReadIndex;
+		for (ReadIndex = 0; ReadIndex < Min; ++ReadIndex)
+		{
+			NewDescs.Emplace(std::move(Descs[ReadIndex]));
+		}
+
+		// Between the source and target properties (skip source if needed)
+		for (ReadIndex += SourceSpacer; ReadIndex < TargetPropertyIndex; ++ReadIndex)
+		{
+			NewDescs.Emplace(std::move(Descs[ReadIndex]));
+		}
+
+		// Source and target property
+		NewDescs.Emplace(std::move(Descs[bInsertBefore ? SourcePropertyIndex : TargetPropertyIndex]));
+		NewDescs.Emplace(std::move(Descs[bInsertBefore ? TargetPropertyIndex : SourcePropertyIndex]));
+
+		// The remaining elements
+		for (++ReadIndex; ReadIndex < Descs.Num(); ++ReadIndex)
+		{
+			NewDescs.Emplace(std::move(Descs[ReadIndex]));
+		}
+
+		Descs = std::move(NewDescs);
+
+		return EPropertyBagAlterationResult::Success;
+	}
 } // UE::StructUtils::Private
 
 
@@ -1723,6 +1780,33 @@ bool FPropertyBagPropertyDesc::IsClassType() const
 	}
 }
 
+bool FPropertyBagPropertyDesc::operator==(const FPropertyBagPropertyDesc& OtherDesc) const
+{
+	if (ID.IsValid() && ID == OtherDesc.ID)
+	{
+#if WITH_EDITOR
+		if (CVarValidatePropertyBagDescriptionEquality.GetValueOnAnyThread())
+		{
+			check(CachedProperty == OtherDesc.CachedProperty);
+			check(ValueType == OtherDesc.ValueType);
+			check(ValueTypeObject == OtherDesc.ValueTypeObject);
+			check(Name == OtherDesc.Name);
+			check(ContainerTypes == OtherDesc.ContainerTypes);
+			check(PropertyFlags == OtherDesc.PropertyFlags);
+			check(CachedIndex == OtherDesc.CachedIndex);
+			check(MetaData == OtherDesc.MetaData);
+			check(MetaClass == OtherDesc.MetaClass);
+		}
+#endif // WITH_EDITOR
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
 bool FPropertyBagPropertyDesc::CompatibleType(const FPropertyBagPropertyDesc& Other) const
 {
 	// Containers must match
@@ -1910,7 +1994,39 @@ EPropertyBagAlterationResult FInstancedPropertyBag::RenameProperty(const FName P
 	}
 
 	const EPropertyBagAlterationResult Result = UE::StructUtils::Private::RenameProperty(Descs, PropertyToRename, NewName);
+	if (Result == EPropertyBagAlterationResult::Success)
+	{
+		const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
+		MigrateToNewBagStruct(NewBagStruct);
+	}
 
+	return Result;
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::ReorderProperty(const FName SourcePropertyName, const FName TargetPropertyName, const bool bInsertBefore)
+{
+	int32 SourceIndex = INDEX_NONE;
+	int32 TargetIndex = INDEX_NONE;
+	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
+	{
+		const FPropertyBagPropertyDesc* SourceDesc = CurrentBagStruct->FindPropertyDescByName(SourcePropertyName);
+		SourceIndex = SourceDesc ? SourceDesc->GetCachedIndex() : INDEX_NONE;
+		const FPropertyBagPropertyDesc* TargetDesc = CurrentBagStruct->FindPropertyDescByName(TargetPropertyName);
+		TargetIndex = TargetDesc ? TargetDesc->GetCachedIndex() : INDEX_NONE;
+	}
+
+	return ReorderProperty(SourceIndex, TargetIndex, bInsertBefore);
+}
+
+EPropertyBagAlterationResult FInstancedPropertyBag::ReorderProperty(const int32 SourcePropertyIndex, const int32 TargetPropertyIndex, const bool bInsertBefore)
+{
+	TArray<FPropertyBagPropertyDesc> Descs;
+	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
+	{
+		Descs = CurrentBagStruct->GetPropertyDescs();
+	}
+
+	const EPropertyBagAlterationResult Result = UE::StructUtils::Private::ReorderProperty(Descs, SourcePropertyIndex, TargetPropertyIndex, bInsertBefore);
 	if (Result == EPropertyBagAlterationResult::Success)
 	{
 		const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(Descs);
@@ -3770,7 +3886,8 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 #endif
 			NewProperty->SetPropertyFlags((EPropertyFlags)Desc.PropertyFlags);
 			NewBag->AddCppProperty(NewProperty);
-			Desc.CachedProperty = NewProperty; 
+			Desc.CachedProperty = NewProperty;
+			Desc.CachedIndex = DescIndex;
 		}
 	}
 
@@ -3900,7 +4017,12 @@ const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByPropertyName(con
 
 const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByProperty(const FProperty* Property) const
 {
-	return PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty && Desc.CachedProperty == Property; });
+	return Property ? PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty && Desc.CachedProperty == Property; }) : nullptr;
+}
+
+const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByIndex(const int32 Index) const
+{
+	return PropertyDescs.IsValidIndex(Index) ? &PropertyDescs[Index] : nullptr;
 }
 
 bool UPropertyBag::OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const

@@ -1,21 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PropertyBagDetails.h"
-#include "DetailWidgetRow.h"
+
 #include "DetailLayoutBuilder.h"
-#include "IPropertyUtilities.h"
+#include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
-#include "UObject/EnumProperty.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "Widgets/Input/SComboButton.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IPropertyUtilities.h"
+#include "PropertyBagDragDropHandler.h"
 #include "ScopedTransaction.h"
-#include "StructUtils/UserDefinedStruct.h"
 #include "SPinTypeSelector.h"
 #include "StructUtilsMetadata.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Templates/ValueOrError.h"
+#include "UObject/EnumProperty.h"
+
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PropertyBagDetails)
 
@@ -801,19 +804,21 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 	ChildRow.GetDefaultWidgets(NameWidget, ValueWidget, Row);
 
 	TSharedPtr<IPropertyHandle> ChildPropertyHandle = ChildRow.GetPropertyHandle();
-	
+	check(ChildPropertyHandle);
+
 	bool bSupportedType = true;
 	bool bEditable = true;
 
 	FText UnsupportedTypeWarning;
 
-	TArray<FPropertyBagPropertyDesc> PropertyDescs = UE::StructUtils::Private::GetCommonPropertyDescs(BagStructProperty);
+	const UPropertyBag* BagStruct = BagStructProperty ? UE::StructUtils::Private::GetCommonBagStruct(BagStructProperty) : nullptr;
 	const FProperty* Property = ChildPropertyHandle->GetProperty();
-	if (FPropertyBagPropertyDesc* Desc = PropertyDescs.FindByPredicate([Property](const FPropertyBagPropertyDesc& Desc){ return Desc.CachedProperty == Property; }))
+	const FPropertyBagPropertyDesc* PropertyDesc = BagStruct ? BagStruct->FindPropertyDescByProperty(Property) : nullptr;
+	if (PropertyDesc)
 	{
 		static const FName HideInDetailPanelsName(TEXT("HideInDetailPanel"));
 
-		if (Desc->ContainerTypes.Num() > 1)
+		if (PropertyDesc->ContainerTypes.Num() > 1)
 		{
 			static const FText UnsupportedTypeWarningNestedContainer = LOCTEXT("NestedContainersWarning", "This property type is not supported in the property bag UI.");
 
@@ -827,7 +832,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 		{
 			bEditable = BagStructProperty->IsEditable();
 
-			if ((Desc->ValueType == EPropertyBagPropertyType::UInt32 || Desc->ValueType == EPropertyBagPropertyType::UInt64)
+			if ((PropertyDesc->ValueType == EPropertyBagPropertyType::UInt32 || PropertyDesc->ValueType == EPropertyBagPropertyType::UInt64)
 				&& !bFixedLayout)
 			{
 				static const FText UnsupportedTypeWarningUnsigned = LOCTEXT("UnsignedTypesWarning", "Unsigned types are not supported throught the property type selection. If you change the type, you will not be able to change it back.");
@@ -945,11 +950,39 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 			ValueWidget.ToSharedRef()
 		];
 
+	TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
+
+	if (PropertyDesc)
+	{
+		ChildRow.DragDropHandler(MakeShared<FPropertyBagDetailsDragDropHandler>(*PropertyDesc, FOnPropertyBagDetailsRowDropOp::CreateLambda(
+			[WeakSelf, PropertyDesc = *PropertyDesc](const FPropertyBagPropertyDesc& DroppedPropertyDesc, EItemDropZone DropZone) -> FReply
+			{
+				const TSharedPtr<FPropertyBagInstanceDataDetails> DetailsSP = WeakSelf.Pin();
+				const UPropertyBag* ChildBagStruct = DetailsSP ? UE::StructUtils::Private::GetCommonBagStruct(DetailsSP->BagStructProperty) : nullptr;
+				// Validate these properties are still part of the bag.
+				if (!ChildBagStruct || !ChildBagStruct->FindPropertyDescByProperty(PropertyDesc.CachedProperty) || !ChildBagStruct->FindPropertyDescByProperty(DroppedPropertyDesc.CachedProperty))
+				{
+					return FReply::Unhandled();
+				}
+
+				EPropertyBagAlterationResult Result = EPropertyBagAlterationResult::InternalError;
+
+				DetailsSP->BagStructProperty->EnumerateRawData([DropZone, &PropertyDesc, &DroppedPropertyDesc, &Result](void* RawData, const int32 /*DataIndex*/, const int32 /*NumData*/)
+				{
+					if (FInstancedPropertyBag* PropertyBag = RawData ? static_cast<FInstancedPropertyBag*>(RawData) : nullptr)
+					{
+						Result = PropertyBag->ReorderProperty(DroppedPropertyDesc.Name, PropertyDesc.Name, DropZone == EItemDropZone::AboveItem);
+					}
+
+					return true;
+				});
+
+				return Result == EPropertyBagAlterationResult::Success ? FReply::Handled() : FReply::Unhandled();
+			})));
+	}
 
 	if (HasPropertyOverrides())
 	{
-		TWeakPtr<FPropertyBagInstanceDataDetails> WeakSelf = SharedThis<FPropertyBagInstanceDataDetails>(this);
-
 		TAttribute<bool> EditConditionValue = TAttribute<bool>::CreateLambda(
 			[WeakSelf, ChildPropertyHandle]() -> bool
 			{

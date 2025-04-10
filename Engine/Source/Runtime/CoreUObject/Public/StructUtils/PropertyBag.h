@@ -172,12 +172,14 @@ enum class EPropertyBagResult : uint8
 UENUM()
 enum class EPropertyBagAlterationResult : uint8
 {
-	Success,                       // Operation succeeded.
-	InternalError,                 // The operation could not be completed, due to an internal property bag error.
-	PropertyNameEmpty,             // The property name is empty.
-	PropertyNameInvalidCharacters, // The property name contains illegal characters. Consider using FInstancedPropertyBag::SanitizePropertyName.
-	SourcePropertyNotFound,        // The source property or property name was not found.
-	TargetPropertyAlreadyExists    // The target property or property name already exists.
+	Success,                             // Operation succeeded.
+	NoOperation = Success UMETA(Hidden), // No operation was necessary to warrant a successful operation. Semantic alias.
+	InternalError,                       // The operation could not be completed, due to an internal property bag error.
+	PropertyNameEmpty,                   // The property name is empty.
+	PropertyNameInvalidCharacters,       // The property name contains illegal characters. Consider using FInstancedPropertyBag::SanitizePropertyName.
+	SourcePropertyNotFound,              // The source property or property name was not found.
+	TargetPropertyNotFound,              // The target property or property name was not found.
+	TargetPropertyAlreadyExists          // The target property or property name already exists.
 };
 
 USTRUCT()
@@ -199,6 +201,11 @@ struct COREUOBJECT_API FPropertyBagPropertyDescMetaData
 	FString Value;
 
 	void Serialize(FArchive& Ar);
+
+	bool operator==(const FPropertyBagPropertyDescMetaData& Other) const
+	{
+		return Key == Other.Key && Value == Other.Value;
+	}
 
 	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDescMetaData& PropertyDescMetaData)
 	{
@@ -279,6 +286,12 @@ struct COREUOBJECT_API FPropertyBagPropertyDesc
 	/** @return true if the property type is class or soft class */
 	bool IsClassType() const;
 
+	/** @return index of the property after constructed in the bag */
+	int32 GetCachedIndex() const { return CachedIndex; }
+
+	/** @return true if the property bag's unique IDs match */
+	bool operator==(const FPropertyBagPropertyDesc& OtherDesc) const;
+
 	/** Pointer to object that defines the Enum, Struct, or Class. */
 	UPROPERTY(EditAnywhere, Category="Default")
 	TObjectPtr<const UObject> ValueTypeObject = nullptr;
@@ -315,6 +328,12 @@ struct COREUOBJECT_API FPropertyBagPropertyDesc
 
 	/** Cached property pointer, set in UPropertyBag::GetOrCreateFromDescs. */
 	const FProperty* CachedProperty = nullptr;
+
+private:
+	friend class UPropertyBag;
+
+	/** Index of the property in the bag, set in UPropertyBag::GetOrCreateFromDescs. */
+	int32 CachedIndex = INDEX_NONE;
 };
 
 /**
@@ -481,6 +500,24 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * @return The result of the alteration
 	 */
 	EPropertyBagAlterationResult RenameProperty(FName PropertyToRename, FName NewName);
+
+	/**
+	 * Reorders a property either before or after another target property.
+	 * @param SourcePropertyName The source property to insert elsewhere in the array.
+	 * @param TargetPropertyName The target property to conduct the reorder around (before or after).
+	 * @param bInsertBefore Insert the source property before the target property. If false, it will be inserted after.
+	 * @return The result of the alteration.
+	 */
+	EPropertyBagAlterationResult ReorderProperty(FName SourcePropertyName, FName TargetPropertyName, bool bInsertBefore = true);
+
+	/**
+	 * Reorders a property either before or after another target property.
+	 * @param SourcePropertyIndex The index of the source property to insert elsewhere in the array.
+	 * @param TargetPropertyIndex The index of the target property to conduct the reorder around (before or after).
+	 * @param bInsertBefore Insert the source property before the target property. If false, it will be inserted after.
+	 * @return The result of the alteration.
+	 */
+	EPropertyBagAlterationResult ReorderProperty(int32 SourcePropertyIndex, int32 TargetPropertyIndex, bool bInsertBefore = true);
 
 	/**
 	 * Changes the type of this bag and migrates existing values.
@@ -1247,6 +1284,9 @@ public:
 
 	/** @return property description based on pointer to property. */
 	const FPropertyBagPropertyDesc* FindPropertyDescByProperty(const FProperty* Property) const;
+
+	/** @return property description based on index. */
+	const FPropertyBagPropertyDesc* FindPropertyDescByIndex(int32 Index) const;
 
 	/** @return true if we own the supplied property description, false otherwise. */
 	bool OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const;
