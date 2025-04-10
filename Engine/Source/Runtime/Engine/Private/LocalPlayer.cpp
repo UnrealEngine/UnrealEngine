@@ -1222,17 +1222,9 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 	// Get the viewpoint.
 	FMinimalViewInfo ViewInfo;
 	GetViewPoint(/*out*/ ViewInfo);
+	
 
-#if WITH_EDITOR
-	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
-	{
-		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
-		{
-			ViewInfo.AspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
-			ViewInfo.bConstrainAspectRatio = true;
-		}
-	}
-#endif
+
 
 	// If stereo rendering is enabled, update the size and offset appropriately for this pass
 	const bool bNeedStereo = StereoViewIndex != INDEX_NONE && GEngine->IsStereoscopic3D();
@@ -1278,6 +1270,24 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 		FPlane(1,	0,	0,	0),
 		FPlane(0,	1,	0,	0),
 		FPlane(0,	0,	0,	1));
+
+#if WITH_EDITOR
+	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
+	{
+		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(GEditor->PreviewPlatform.GetConstrainedAspectRatio());
+
+		FVector4f Safezones = FVector4f::Zero();
+		Safezones = GEditor->PreviewPlatform.GetSafeZones();
+		FSlateApplication::Get().SetCustomSafeZone(Safezones);
+		FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(Safezones, true);
+	}
+	else
+	{
+		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(0.f);
+		FSlateApplication::Get().ResetCustomSafeZone();
+		FSlateApplication::Get().OnDebugSafeZoneChanged.Broadcast(FMargin(), true);
+	}
+#endif
 
 	// @todo viewext this use case needs to be revisited
 	if (!bNeedStereo)

@@ -219,11 +219,22 @@ struct FPreviewPlatformInfo
 	,	PreviewShaderPlatformName(NAME_None)
 	,	PreviewShaderPlatformFriendlyName()
 	,	ConstrainedAspectRatio(0.0f)
+	,	SafeZones(FVector4f(0))
 	{
 		InternalSetFriendlyName();
 	}
 
-	FPreviewPlatformInfo(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, FName InPreviewPlatformName = NAME_None, FName InPreviewShaderFormatName = NAME_None, FName InDeviceProfileName = NAME_None, bool InbPreviewFeatureLevelActive = false, FName InShaderPlatformName = NAME_None, FText InPreviewShaderPlatformFriendlyName = FText(), float InConstrainedAspectRatio = 0.0f)
+	FPreviewPlatformInfo(ERHIFeatureLevel::Type InFeatureLevel, 
+		EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, 
+		FName InPreviewPlatformName = NAME_None, 
+		FName InPreviewShaderFormatName = NAME_None, 
+		FName InDeviceProfileName = NAME_None, 
+		bool InbPreviewFeatureLevelActive = false, 
+		FName InShaderPlatformName = NAME_None, 
+		FText InPreviewShaderPlatformFriendlyName = FText(), 
+		float InConstrainedAspectRatio = 0.0f,
+		FVector4f InSafeZones = FVector4f::Zero()
+	)
 	:	PreviewFeatureLevel(InFeatureLevel)
 	,	ShaderPlatform(InShaderPlatform)
 	,	PreviewPlatformName(InPreviewPlatformName)
@@ -233,6 +244,7 @@ struct FPreviewPlatformInfo
 	,	PreviewShaderPlatformName(InShaderPlatformName)
 	,	PreviewShaderPlatformFriendlyName(InPreviewShaderPlatformFriendlyName)
 	,	ConstrainedAspectRatio(InConstrainedAspectRatio)
+	,	SafeZones(InSafeZones)
 	{
 		InternalSetFriendlyName();
 	}
@@ -271,9 +283,15 @@ struct FPreviewPlatformInfo
 	}
 
 	/** Return the Constrained Aspect Ratio of the preview platform */
-	float GetConstrainedAspectRatio()
+	UNREALED_API float GetConstrainedAspectRatio()
 	{
 		return ConstrainedAspectRatio;
+	}
+
+	/** Return the Safe Zones of the preview platform */
+	FVector4f GetSafeZones()
+	{
+		return SafeZones;
 	}
 
 	/** returns the preview feature level if active, or GMaxRHIFeatureLevel otherwise */
@@ -290,6 +308,9 @@ private:
 	
 	/** Constrained Aspect Ratio of the preview platform */
 	float ConstrainedAspectRatio;
+	
+	/** Safe Zones of the preview platform */
+	FVector4f SafeZones;
 
 	UNREALED_API void InternalSetFriendlyName();
 };

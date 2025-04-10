@@ -184,6 +184,18 @@ struct FPIEPreviewDeviceSpecifications
 	int32 ResolutionYImmersiveMode = 0;
 
 	UPROPERTY()
+	float InsetsLeft = 0.0f;
+	
+	UPROPERTY()
+	float InsetsTop = 0.0f;
+	
+	UPROPERTY()
+	float InsetsRight = 0.0f;
+	
+	UPROPERTY()
+	float InsetsBottom = 0.0f;
+
+	UPROPERTY()
 	int32 PPI = 0;
 
 	UPROPERTY()

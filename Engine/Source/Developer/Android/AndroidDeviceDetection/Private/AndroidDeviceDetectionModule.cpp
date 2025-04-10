@@ -636,6 +636,27 @@ private:
 					// It doesn't really matter if a mapping already exists. There is no listening local port so no contention between multiple editor instances
 					ExecuteAdbCommand(*DeviceCommand, nullptr, nullptr);
 				}
+
+				FString WindowDisplaysOutput;
+				const FString ExtensionsCommand = FString::Printf(TEXT("-s %s shell dumpsys window displays"), *NewDeviceInfo.SerialNumber);
+				if (!ExecuteAdbCommand(*ExtensionsCommand, &WindowDisplaysOutput, nullptr))
+				{
+					continue;
+				}
+				else
+				{
+					WindowDisplaysOutput = WindowDisplaysOutput.ToLower();
+					const FRegexPattern RegexPattern(TEXT(".*initcutout.*insets=rect\\((\\d+)\\W*,\\s*(\\d+)\\W*-\\s*(\\d+)\\W*,\\s*(\\d+)\\W*\\)"));
+					FRegexMatcher RegexMatcher(RegexPattern, *WindowDisplaysOutput);
+					if (RegexMatcher.FindNext())
+					{
+						// store the insets independently from the resolution.
+						NewDeviceInfo.InsetsLeft = FCString::Atof(*RegexMatcher.GetCaptureGroup(1)) / NewDeviceInfo.ResolutionX;
+						NewDeviceInfo.InsetsTop = FCString::Atof(*RegexMatcher.GetCaptureGroup(2)) / NewDeviceInfo.ResolutionY;
+						NewDeviceInfo.InsetsRight = FCString::Atof(*RegexMatcher.GetCaptureGroup(3)) / NewDeviceInfo.ResolutionX;
+						NewDeviceInfo.InsetsBottom = FCString::Atof(*RegexMatcher.GetCaptureGroup(4)) / NewDeviceInfo.ResolutionY;
+					}
+				}
 			}
 
 			// add the device to the map
@@ -839,6 +860,10 @@ public:
 			DeviceSpecs.DevicePlatform = EPIEPreviewDeviceType::Android;
 			DeviceSpecs.ResolutionX = DeviceInfo->ResolutionX;
 			DeviceSpecs.ResolutionY = DeviceInfo->ResolutionY;
+			DeviceSpecs.InsetsLeft = DeviceInfo->InsetsLeft;
+			DeviceSpecs.InsetsTop = DeviceInfo->InsetsTop;
+			DeviceSpecs.InsetsRight = DeviceInfo->InsetsRight;
+			DeviceSpecs.InsetsBottom = DeviceInfo->InsetsBottom;
 			DeviceSpecs.ResolutionYImmersiveMode = 0;
 			DeviceSpecs.PPI = DeviceInfo->DeviceDPI;
 			DeviceSpecs.ScaleFactors = { 0.25f, 0.5f, 0.75f, 1.0f };

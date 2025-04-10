@@ -333,9 +333,10 @@ private:
 	/** Total desires size along each axis. */
 	FVector2D TotalDesiredSizes;
 
+protected:
 	/** Fill coefficients for the columns */
-	TArray<TAttribute<float>> ColFillCoefficients;
+	mutable TArray<TAttribute<float>> ColFillCoefficients;
 
 	/** Fill coefficients for the rows */
-	TArray<TAttribute<float>> RowFillCoefficients;
+	mutable TArray<TAttribute<float>> RowFillCoefficients;
 };

@@ -43,6 +43,12 @@ struct FAndroidDeviceInfo
 	// Holds pixel per inch value.
 	int32 DeviceDPI = 0;
 
+	// Holds the safe zones for the device
+	float InsetsLeft;
+	float InsetsTop;
+	float InsetsRight;
+	float InsetsBottom;
+
 	// Holds the display resolution for the device
 	int32 ResolutionX = 0;
 	int32 ResolutionY = 0;

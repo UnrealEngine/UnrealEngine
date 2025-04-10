@@ -111,23 +111,12 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(FName(TEXT("SRC_TotalPhysicalGB")), AndroidProperties.TotalPhysicalGB);
 		OutDeviceParameters.Add(FName(TEXT("SRC_HMDSystemName")), TEXT(""));
 		OutDeviceParameters.Add(FName(TEXT("SRC_SM5Available")), AndroidProperties.SM5Available ? "true" : "false");
-
-		FString Orientation;
-		bool bNeedPortrait = false;
-		GConfig->GetString(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("Orientation"), Orientation, GEngineIni);
-		if (Orientation.ToLower().Equals("portrait") || Orientation.ToLower().Equals("reverseportrait") || Orientation.ToLower().Equals("sensorportrait"))
-		{
-			bNeedPortrait = true;
-		}
-
-		if (bNeedPortrait)
-		{
-			ConstrainedAspectRatio = float(DeviceSpecs.ResolutionX) / float(DeviceSpecs.ResolutionY);
-		}
-		else
-		{
-			ConstrainedAspectRatio = float(DeviceSpecs.ResolutionY) / float(DeviceSpecs.ResolutionX);
-		}
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX, FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionX));
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY, FString::Printf(TEXT("%d"), DeviceSpecs.ResolutionY));
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsLeft));
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsTop));
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsRight));
+		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsBottom));
 	}
 }
 #endif
@@ -174,5 +163,36 @@ bool FAndroidDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& 
 
 void FAndroidDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FName, FString>& SelectorPropertiesIn)
 {
+	const int32 ResolutionX = FCString::Atoi(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionX));
+	const int32 ResolutionY = FCString::Atoi(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_ResolutionY));
+	const float InsetsLeft = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsLeft));
+	const float InsetsTop = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsTop));
+	const float InsetsRight = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsRight));
+	const float InsetsBottom = FCString::Atof(*SelectorPropertiesIn.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom));
+
+	FString Orientation;
+	bool bNeedPortrait = false;
+	GConfig->GetString(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("Orientation"), Orientation, GEngineIni);
+	if (Orientation.ToLower().Equals("portrait") || Orientation.ToLower().Equals("reverseportrait") || Orientation.ToLower().Equals("sensorportrait"))
+	{
+		bNeedPortrait = true;
+	}
+
+	if (bNeedPortrait)
+	{
+		SafeZones.X = InsetsLeft;
+		SafeZones.Y = InsetsTop;
+		SafeZones.Z = InsetsRight;
+		SafeZones.W = InsetsBottom;
+		ConstrainedAspectRatio = float(ResolutionX) / float(ResolutionY);
+	}
+	else
+	{
+		SafeZones.X = InsetsTop;
+		SafeZones.Y = InsetsRight;
+		SafeZones.Z = InsetsBottom;
+		SafeZones.W = InsetsLeft;
+		ConstrainedAspectRatio = float(ResolutionY) / float(ResolutionX);
+	}
 	FAndroidDeviceProfileSelector::SetSelectorProperties(SelectorPropertiesIn);
 }

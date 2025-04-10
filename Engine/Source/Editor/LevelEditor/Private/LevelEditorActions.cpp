@@ -600,7 +600,16 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName 
 					auto GetPreviewFeatureLevelInfo = [&]()
 						{
 							const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
-							return FPreviewPlatformInfo(FeatureLevel, ShaderPlatform, PlatformName, FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform), DevileProfile->GetFName(), true, PreviewShaderPlatformName, FText::FromName(DevileProfile->GetFName()), ConstrainedAspectRatio);
+							return FPreviewPlatformInfo(
+								FeatureLevel, 
+								ShaderPlatform, PlatformName, 
+								FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform), 
+								DevileProfile->GetFName(), 
+								true, 
+								PreviewShaderPlatformName, 
+								FText::FromName(DevileProfile->GetFName()),
+								ConstrainedAspectRatio,
+								DPSelectorModule->GetSafeZones());
 						};
 
 					FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();

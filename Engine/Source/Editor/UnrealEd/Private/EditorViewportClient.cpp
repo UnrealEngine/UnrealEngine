@@ -1025,13 +1025,13 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	TimeForForceRedraw = 0.0;
 
 	bool bConstrainAspectRatio = bUseControllingActorViewInfo && ControllingActorViewInfo.bConstrainAspectRatio;
-	if (GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
+	if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 	{
-		if (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f)
-		{
-			AspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
-			bConstrainAspectRatio = true;
-		}
+		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(GEditor->PreviewPlatform.GetConstrainedAspectRatio());
+	}
+	else
+	{
+		FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(0.f);
 	}
 
 	EAspectRatioAxisConstraint AspectRatioAxisConstraint = GetDefault<ULevelEditorViewportSettings>()->AspectRatioAxisConstraint;

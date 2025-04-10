@@ -19,7 +19,10 @@ class IDeviceProfileSelectorModule
 	: public IModuleInterface
 {
 public:
-	IDeviceProfileSelectorModule() :ConstrainedAspectRatio(0.0f) {}
+	IDeviceProfileSelectorModule() :
+		ConstrainedAspectRatio(0.0f), 
+		SafeZones(FVector4f::Zero())
+	{}
 	
 	/**
 	 * Run the logic to choose an appropriate device profile for this session
@@ -53,6 +56,12 @@ public:
 	 *  @return ConstrinedAspectRatio of the Device
 	 */
 	virtual float GetConstrainedAspectRatio() { return ConstrainedAspectRatio; }
+	
+	/**
+	 * Get the Safe Zones of the Device
+	 *  @return Safe Zones of the Device
+	 */
+	virtual FVector4f GetSafeZones() { return SafeZones; }
 	
 	/**
 	 * Can we get device parameters from Json
@@ -91,4 +100,5 @@ public:
 
 protected:
 	float ConstrainedAspectRatio;
+	FVector4f SafeZones;
 };

@@ -13,6 +13,7 @@
 #include "Types/SlateVector2.h"
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnDebugSafeZoneChanged, const FMargin&, bool);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnConstrainedAspectRatioChanged, const float&);
 
 
 class FActiveTimerHandle;
@@ -666,7 +667,9 @@ public:
 #if WITH_EDITORONLY_DATA
 	FOnDebugSafeZoneChanged OnDebugSafeZoneChanged;
 #endif
-
+#if WITH_EDITOR
+	FOnConstrainedAspectRatioChanged OnConstrainedAspectRatioChanged;
+#endif
 protected:
 #if WITH_ACCESSIBILITY
 	/** Manager for widgets and application to interact with accessibility API */

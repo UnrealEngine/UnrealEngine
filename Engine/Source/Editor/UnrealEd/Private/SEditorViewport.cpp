@@ -35,6 +35,8 @@
 #if WITH_DUMPGPU
 	#include "RenderGraph.h"
 #endif
+#include "LevelEditorViewport.h"
+#include "SEditorViewportGridPanel.h"
 
 #define LOCTEXT_NAMESPACE "EditorViewport"
 
@@ -213,13 +215,51 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	}
 
 	// clang-format off
-	VerticalBox->AddSlot()
-	[
-		SNew(SGlobalPlayWorldActions)
-		[
-			ViewportWidget.ToSharedRef()
-		]
-	];
+	
+	bool bIsMainViewport = false;
+	float MainViewportX = 0;
+	float MainViewportY = 0;
+	TSharedPtr<FEditorViewportClient> EditorViewportClient = GetViewportClient();
+	if (EditorViewportClient.IsValid())
+	{
+		if (EditorViewportClient->IsLevelEditorClient())
+		{
+			const FLevelEditorViewportClient* LevelClient = static_cast<FLevelEditorViewportClient*>(EditorViewportClient.Get());
+			if (LevelClient->IsPerspective())
+			{
+				bIsMainViewport = true;
+			}
+
+			if (LevelClient->Viewport != nullptr)
+			{
+				MainViewportX = LevelClient->Viewport->GetSizeXY().X;
+				MainViewportY = LevelClient->Viewport->GetSizeXY().Y;
+			}
+		}
+	}
+
+	if (bIsMainViewport)
+	{
+		// We wrap the main editor viewport in the middle of a 3x3 grid in order to restrict aspect ratio for preview platforms that request it.
+		VerticalBox->AddSlot()
+			[
+				SNew(SGlobalPlayWorldActions)
+					[
+						SNew(SEditorViewportGridPanel)
+						.ViewportWidget(ViewportWidget)
+					]
+			];
+	}
+	else
+	{
+		VerticalBox->AddSlot()
+			[
+				SNew(SGlobalPlayWorldActions)
+					[
+						ViewportWidget.ToSharedRef()
+					]
+			];
+	}
 	// clang-format on
 
 	
