@@ -126,7 +126,7 @@ FVulkanFramebuffer* FVulkanRenderPassManager::GetOrCreateFramebuffer(const FRHIS
 	return Framebuffer;
 }
 
-void FVulkanRenderPassManager::BeginRenderPass(FVulkanCommandListContext& Context, FVulkanDevice& InDevice, FVulkanCommandBuffer* CmdBuffer, const FRHIRenderPassInfo& RPInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass, FVulkanFramebuffer* Framebuffer)
+void FVulkanRenderPassManager::BeginRenderPass(FVulkanCommandListContext& Context, FVulkanDevice& InDevice, const FRHIRenderPassInfo& RPInfo, const FVulkanRenderTargetLayout& RTLayout, FVulkanRenderPass* RenderPass, FVulkanFramebuffer* Framebuffer)
 {
 	// (NumRT + 1 [Depth] ) * 2 [surface + resolve]
 	VkClearValue ClearValues[(MaxSimultaneousRenderTargets + 1) * 2];
@@ -204,9 +204,11 @@ void FVulkanRenderPassManager::BeginRenderPass(FVulkanCommandListContext& Contex
 
 	ensure(ClearValueIndex <= RenderPass->GetNumUsedClearValues());
 
-	Barrier.Execute(CmdBuffer);
+	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 
-	CmdBuffer->BeginRenderPass(RenderPass->GetLayout(), RenderPass, Framebuffer, ClearValues);
+	Barrier.Execute(&CommandBuffer);
+
+	CommandBuffer.BeginRenderPass(RenderPass->GetLayout(), RenderPass, Framebuffer, ClearValues);
 
 	{
 		const VkExtent3D& Extents = RTLayout.GetExtent3D();
@@ -214,11 +216,12 @@ void FVulkanRenderPassManager::BeginRenderPass(FVulkanCommandListContext& Contex
 	}
 }
 
-void FVulkanRenderPassManager::EndRenderPass(FVulkanCommandBuffer* CmdBuffer)
+void FVulkanRenderPassManager::EndRenderPass(FVulkanCommandListContext& Context)
 {
-	CmdBuffer->EndRenderPass();
+	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+	CommandBuffer.EndRenderPass();
 
-	VulkanRHI::DebugHeavyWeightBarrier(CmdBuffer->GetHandle(), 1);
+	VulkanRHI::DebugHeavyWeightBarrier(CommandBuffer.GetHandle(), 1);
 }
 
 void FVulkanRenderPassManager::NotifyDeletedRenderTarget(VkImage Image)

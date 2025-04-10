@@ -569,7 +569,7 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 
 	FVulkanFramebuffer* Framebuffer = Device.GetRenderPassManager().GetOrCreateFramebuffer(RTInfo, RTLayout, RenderPass);
 	checkf(RenderPass != nullptr && Framebuffer != nullptr, TEXT("RenderPass not started! Bad combination of values? Depth %p #Color %d Color0 %p"), (void*)InInfo.DepthStencilRenderTarget.DepthStencilTarget, InInfo.GetNumColorRenderTargets(), (void*)InInfo.ColorRenderTargets[0].RenderTarget);
-	Device.GetRenderPassManager().BeginRenderPass(*this, Device, &GetCommandBuffer(), InInfo, RTLayout, RenderPass, Framebuffer);
+	Device.GetRenderPassManager().BeginRenderPass(*this, Device, InInfo, RTLayout, RenderPass, Framebuffer);
 
 	check(!CurrentRenderPass);
 	CurrentRenderPass = RenderPass;
@@ -578,8 +578,7 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 
 void FVulkanCommandListContext::RHIEndRenderPass()
 {
-	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
-	Device.GetRenderPassManager().EndRenderPass(&CommandBuffer);
+	Device.GetRenderPassManager().EndRenderPass(*this);
 
 	const bool bHasOcclusionQueries = (RenderPassInfo.NumOcclusionQueries > 0);
 	if (bHasOcclusionQueries)
