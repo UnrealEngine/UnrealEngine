@@ -25,7 +25,7 @@
 #include "MetalCompileShaderSPIRV.h"
 #include "MetalCompileShaderMSC.h"
 
-#if PLATFORM_MAC
+#if PLATFORM_MAC || PLATFORM_WINDOWS
 THIRD_PARTY_INCLUDES_START
 #include "metal_irconverter.h"
 THIRD_PARTY_INCLUDES_END
@@ -34,7 +34,6 @@ THIRD_PARTY_INCLUDES_END
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
-	#include "metal_irconverter.h"
 	#include <objbase.h>
 	#include <assert.h>
 	#include <stdio.h>
