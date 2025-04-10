@@ -61,10 +61,20 @@ struct FPlatformSocketSystem
 class FOnDemandIoStoreFactory final
 	: public IOnDemandIoStoreFactory
 {
-	virtual FSharedOnDemandIoStore CreateInstance() override
+public:
+	virtual IOnDemandIoStore* CreateInstance() override
 	{
-		return MakeShared<FOnDemandIoStore>();
+		IoStore = MakeShared<FOnDemandIoStore>();
+		return IoStore.Get();
 	}
+
+	virtual void DestroyInstance(IOnDemandIoStore* Instance)
+	{
+		IoStore.Reset();
+	}
+
+private:
+	FSharedOnDemandIoStore IoStore;
 };
 
 ////////////////////////////////////////////////////////////////////////////////

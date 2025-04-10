@@ -23,7 +23,7 @@ DEFINE_LOG_CATEGORY(LogIas);
 namespace UE::IoStore
 {
 
-FSharedOnDemandIoStore GOnDemandIoStore;
+IOnDemandIoStore* GOnDemandIoStore = nullptr;
 
 ///////////////////////////////////////////////////////////////////////////////
 #if !UE_BUILD_SHIPPING
@@ -368,15 +368,24 @@ IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandCoreModule, IoStoreOnDemandCore);
 ////////////////////////////////////////////////////////////////////////////////
 void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
-	if (Type != IOnDemandIoStoreFactory::FeatureName || GOnDemandIoStore.IsValid())
+	if (Type != IOnDemandIoStoreFactory::FeatureName || GOnDemandIoStore != nullptr)
 	{
 		return;
 	}
 
-	IOnDemandIoStoreFactory* Factory = static_cast<IOnDemandIoStoreFactory*>(ModularFeature);
-	FSharedOnDemandIoStore IoStore = Factory->CreateInstance();
+	IOnDemandIoStoreFactory* Factory	= static_cast<IOnDemandIoStoreFactory*>(ModularFeature);
+	IOnDemandIoStore* IoStore			= Factory->CreateInstance();
+
+	if (IoStore == nullptr)
+	{
+		UE_LOG(LogIoStoreOnDemand, Warning, TEXT("I/O store on-demand disabled, reason '%s'"), TEXT("Failed to create I/O store"));
+		return;
+	}
+
 	if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
 	{
+		Factory->DestroyInstance(IoStore);
+
 		if (Status.GetErrorCode() == EIoErrorCode::Disabled || Status.GetErrorCode() == EIoErrorCode::NotFound)
 		{
 			UE_LOG(LogIoStoreOnDemand, Log, TEXT("I/O store on-demand disabled, reason '%s'"), *Status.ToString());
@@ -420,21 +429,36 @@ void FIoStoreOnDemandCoreModule::StartupModule()
 
 void FIoStoreOnDemandCoreModule::ShutdownModule()
 {
-	GOnDemandIoStore.Reset();
+	IOnDemandIoStore* ToDestroy = nullptr;
+	Swap(ToDestroy, GOnDemandIoStore);
+
+	if (ToDestroy == nullptr)
+	{
+		return;
+	}
+
+	IModularFeatures& Features = IModularFeatures::Get();
+	if (Features.GetModularFeatureImplementationCount(IOnDemandIoStoreFactory::FeatureName) > 0)
+	{
+		IModularFeature* Feature			= Features.GetModularFeatureImplementation(IOnDemandIoStoreFactory::FeatureName, 0);
+		IOnDemandIoStoreFactory* Factory	= static_cast<IOnDemandIoStoreFactory*>(Feature);
+
+		Factory->DestroyInstance(ToDestroy);
+	}
 	IModularFeatures::Get().OnModularFeatureRegistered().RemoveAll(this);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 IOnDemandIoStore* TryGetOnDemandIoStore()
 {
-	return GOnDemandIoStore.Get();
+	return GOnDemandIoStore;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 IOnDemandIoStore& GetOnDemandIoStore()
 {
-	check(GOnDemandIoStore.IsValid());
-	return *GOnDemandIoStore.Get();
+	check(GOnDemandIoStore != nullptr);
+	return *GOnDemandIoStore;
 }
 
 FName IOnDemandIoStoreFactory::FeatureName = FName(TEXT("OnDemandIoStoreFactory"));

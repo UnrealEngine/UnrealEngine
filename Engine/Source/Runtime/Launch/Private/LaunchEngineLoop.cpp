@@ -4878,10 +4878,10 @@ void FEngineLoop::Exit()
 #endif
 #if USE_IO_DISPATCHER
 	FIoDispatcher::Shutdown();
+	FModuleManager::Get().UnloadModule("IoStoreOnDemandCore", true);
 #if UE_WITH_IOSTOREONDEMAND
 	FModuleManager::Get().UnloadModule("IoStoreOnDemand", true);
 #endif
-	FModuleManager::Get().UnloadModule("IoStoreOnDemandCore", true);
 #endif
 
 #if WITH_EDITOR

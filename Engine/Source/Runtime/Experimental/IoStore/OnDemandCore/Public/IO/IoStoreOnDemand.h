@@ -481,7 +481,9 @@ public:
 	/** Feature name. */
 	UE_API static FName FeatureName;
 	/** Create a new instance of the I/O store.  Called once the feature has been registered. */
-	virtual FSharedOnDemandIoStore CreateInstance() = 0;
+	virtual IOnDemandIoStore* CreateInstance() = 0;
+	/** Destroy the instance. */
+	virtual void DestroyInstance(IOnDemandIoStore* Instance) = 0;
 };
 
 /** Returns the on-demand I/O store if available. */
