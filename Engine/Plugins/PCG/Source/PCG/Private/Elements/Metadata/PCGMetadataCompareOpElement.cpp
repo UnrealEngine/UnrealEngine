@@ -14,7 +14,7 @@ namespace PCGMetadataCompareSettings
 	{
 		if (Operation == EPCGMetadataCompareOperation::Equal)
 		{
-			if constexpr (PCG::Private::MetadataTraits<T>::NeedsCompareTolerance)
+			if constexpr (PCG::Private::MetadataTraits<T>::IsFloatingPoint)
 			{
 				return PCG::Private::MetadataTraits<T>::Equal(Input1, Input2, Tolerance);
 			}
@@ -25,7 +25,7 @@ namespace PCGMetadataCompareSettings
 		}
 		else if (Operation == EPCGMetadataCompareOperation::NotEqual)
 		{
-			if constexpr (PCG::Private::MetadataTraits<T>::NeedsCompareTolerance)
+			if constexpr (PCG::Private::MetadataTraits<T>::IsFloatingPoint)
 			{
 				return !PCG::Private::MetadataTraits<T>::Equal(Input1, Input2, Tolerance);
 			}

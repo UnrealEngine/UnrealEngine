@@ -31,6 +31,7 @@ namespace UnrealBuildTool.Rules
 					"PCGCompute",
 					"Renderer",
 					"Voronoi",
+					"Json"
 				});
 
 			if (Target.bBuildEditor == true)

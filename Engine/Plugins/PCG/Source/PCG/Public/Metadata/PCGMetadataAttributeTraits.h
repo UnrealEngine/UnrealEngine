@@ -331,13 +331,13 @@ namespace PCG
 		* - CanSearchString: Can do string search operations like matching substrings.
 		* - CompressData: Uses value keys, so if two values are identical, we only store one.
 		* - NeedsConstruction: Whether type requires constructor for valid state (i.e. can't simply be zero initialized).
-		* - NeedsCompareTolerance: Whether the type itself or the container's value type is floating point and needs to account for tolerance.
+		* - IsFloatingPoint: Whether the type itself or the container's value type is floating point.
 		*/
 
 		template<typename T>
 		struct DefaultStringTraits
 		{
-			enum { NeedsCompareTolerance = false };
+			enum { IsFloatingPoint = false };
 
 			static FString ToString(const T& A)
 			{
@@ -369,7 +369,7 @@ namespace PCG
 		{
 			enum { CanSubAdd = true };
 			enum { CanMulDiv = true };
-			enum { NeedsCompareTolerance = false };
+			enum { IsFloatingPoint = false };
 
 			static bool Equal(const T& A, const T& B)
 			{
@@ -556,7 +556,7 @@ namespace PCG
 			enum { CompressData = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			static bool Equal(const float& A, const float& B, const double Tolerance = UE_SMALL_NUMBER)
 			{
@@ -577,7 +577,7 @@ namespace PCG
 			enum { CompressData = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			static bool Equal(const double& A, const double& B, const double Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
@@ -605,7 +605,7 @@ namespace PCG
 			enum { CanComputeDistance = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = false };
+			enum { IsFloatingPoint = false };
 
 			static bool ZeroValue()
 			{
@@ -676,7 +676,7 @@ namespace PCG
 			enum { NeedsConstruction = false };
 			enum { CanFindNearest = true };
 			enum { CanComputeDistance = true };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			using DistanceType = typename T::FReal;
 
@@ -860,7 +860,7 @@ namespace PCG
 			enum { CanCompare = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			using DistanceType = typename FQuat::FReal;
 
@@ -936,7 +936,7 @@ namespace PCG
 			enum { CanCompare = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			using DistanceType = typename FRotator::FReal;
 
@@ -1014,7 +1014,7 @@ namespace PCG
 			enum { CanComputeDistance = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
-			enum { NeedsCompareTolerance = true };
+			enum { IsFloatingPoint = true };
 
 			static bool Equal(const FTransform& A, const FTransform& B, const FTransform::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
