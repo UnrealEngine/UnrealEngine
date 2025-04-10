@@ -133,4 +133,6 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API void ChangePhysicsServerId(const UObject* Object, FRemoteServerId NewPhysicsServerId);
 
 	COREUOBJECT_API void ClearAllPhysicsServerId();
+
+	COREUOBJECT_API void UpdateAllPhysicsServerId(const TMap<uint32, uint32>& PhysicsServerMergingMap);
 }

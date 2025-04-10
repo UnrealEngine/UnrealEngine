@@ -119,6 +119,22 @@ public:
 	{
 		return AssetPaths.Find(ObjectId);
 	}
+	void UpdateAllPhysicsServerId(const TMap<uint32, uint32>& PhysicsServerMergingMap)
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		for (TPair<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>& Elem : RemoteObjects)
+		{
+			if (Elem.Value)
+			{
+				const uint64 OriginalPhysicsId = Elem.Value->PhysicsOverrideServerId.GetIdNumber();
+				if (const uint32* MergedPhysicsId = PhysicsServerMergingMap.Find(OriginalPhysicsId))
+				{
+					Elem.Value->PhysicsOverrideServerId = FRemoteServerId(*MergedPhysicsId);
+				}
+			}
+		}
+#endif
+	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
 
@@ -419,6 +435,16 @@ void ClearAllPhysicsServerId()
 	if (Private::ObjectMaps)
 	{
 		Private::ObjectMaps->ClearAllPhysicsIds();
+	}
+#endif
+}
+
+void UpdateAllPhysicsServerId(const TMap<uint32, uint32>& PhysicsServerMergingMap)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Private::ObjectMaps)
+	{
+		Private::ObjectMaps->UpdateAllPhysicsServerId(PhysicsServerMergingMap);
 	}
 #endif
 }
