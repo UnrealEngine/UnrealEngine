@@ -352,6 +352,11 @@ void UMoviePipeline::RenderFrame()
 	{
 		for (int32 TileX = 0; TileX < TileCount.X; TileX++)
 		{
+			for (UMoviePipelineRenderPass* RenderPass : InputBuffers)
+			{
+				RenderPass->OnTileStart(FIntPoint(TileX, TileY));
+			}
+
 			int NumSamplesToRender = (CurrentCameraCut.State == EMovieRenderShotState::WarmingUp) ? NumWarmupSamples : NumSpatialSamples;
 
 			// Now we want to render a user-configured number of spatial jitters to come up with the final output for this tile. 
@@ -479,6 +484,11 @@ void UMoviePipeline::RenderFrame()
 				{
 					RenderPass->RenderSample_GameThread(SampleStateForCurrentResolution);
 				}
+			}
+
+			for (UMoviePipelineRenderPass* RenderPass : InputBuffers)
+			{
+				RenderPass->OnTileEnd(FIntPoint(TileX, TileY));
 			}
 		}
 	}

@@ -4127,7 +4127,7 @@ public:
 
 		// We're only creating a 1x target here, but we don't know whether it'll be the targeted texture
 		// or the resolve texture. Because of this, we unify the input flags.
-		ETextureCreateFlags UnifiedCreateFlags = Flags | TargetableTextureFlags | TexCreate_Dynamic;
+		ETextureCreateFlags UnifiedCreateFlags = Flags | TargetableTextureFlags;
 
 		// We need to ensure we can sample from the texture in CopyTexture
 		UnifiedCreateFlags |= TexCreate_ShaderResource;

@@ -63,6 +63,7 @@ struct FEngineShowFlags;
 class FViewport;
 class FLandscapeRayTracingStateList;
 struct FPrimitiveUniformShaderParametersBuilder;
+struct FSceneViewStateSystemMemoryMirror;
 
 namespace RayTracing
 {
@@ -264,6 +265,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.3, "IsViewParent is deprecated")
 	bool IsViewParent() const { return false; }
 	
+	/**
+	* Scene view state mirroring to system memory, useful for offline high resolution tiled rendering (such as via Movie Render Queue).
+	* Very slow and memory intensive!  A single instance of FSceneViewStateSystemMemoryMirror should be shared for all tile scene view
+	* states, as it can internally share some of the memory cost.
+	*/
+	ENGINE_API static TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirrorAllocate();
+
+	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) = 0;
+	virtual void SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) = 0;
+
 protected:
 	// Don't allow direct deletion of the view state, Destroy should be called instead.
 	virtual ~FSceneViewStateInterface() {}

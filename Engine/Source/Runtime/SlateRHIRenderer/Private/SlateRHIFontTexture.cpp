@@ -26,7 +26,6 @@ void FSlateFontTextureRHIResource::InitRHI(FRHICommandListBase&)
 		const static FLazyName ClassName(TEXT("FSlateFontTextureRHIResource"));
 		FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FSlateFontTextureRHIResource"), Width, Height, PixelFormat)
-			.SetFlags(ETextureCreateFlags::Dynamic)
 			.SetClassName(ClassName);
 
 		switch (ContentType) {

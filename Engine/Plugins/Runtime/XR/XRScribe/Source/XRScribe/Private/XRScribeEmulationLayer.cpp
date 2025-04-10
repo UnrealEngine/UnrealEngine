@@ -700,10 +700,6 @@ ETextureCreateFlags FOpenXREmulationLayer::ConvertXrSwapchainFlagsToTextureCreat
 		TextureCreateFlags |= ETextureCreateFlags::DepthStencilResolveTarget | ETextureCreateFlags::InputAttachmentRead;
 
 	}
-	if ((CreateInfo->createFlags & XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT) == 0)
-	{
-		TextureCreateFlags |= ETextureCreateFlags::Dynamic;
-	}
 
 	return TextureCreateFlags;
 }

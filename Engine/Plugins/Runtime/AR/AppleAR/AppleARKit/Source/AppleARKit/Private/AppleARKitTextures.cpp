@@ -215,7 +215,7 @@ protected:
 			// Create the target texture that we'll update into
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FARKitTextureResource"), Size, PixelFormat)
-				.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
+				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
 			TextureRHI = RHICreateTexture(Desc);
 		}
@@ -955,12 +955,12 @@ public:
 			// Update the RHI texture wrapper for the Y and CbCr images
 			const FRHITextureCreateDesc YDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureY"), CapturedYImageSize, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
+				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
 				.SetBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedYImage));
 
 			const FRHITextureCreateDesc cBcRDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("VideoTextureCbCr"), CapturedCbCrImageSize, PF_B8G8R8A8)
-				.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
+				.SetFlags(ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource)
 				.SetBulkData(new FAppleARKitCameraTextureResourceWrapper(CapturedCbCrImage));
 
 			// pull the Y and CbCr textures out of the captured image planes (format is fake here, it will get the format from the FAppleARKitCameraTextureResourceWrapper)
@@ -1000,7 +1000,7 @@ public:
 			{
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("FARKitCameraVideoResource_DecodedTexture"), Size, PF_B8G8R8A8)
-					.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
+					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV);
 
 				FScopeLock ScopeLock(&DecodedTextureLock);
 				DecodedTextureRef = RHICreateTexture(Desc);

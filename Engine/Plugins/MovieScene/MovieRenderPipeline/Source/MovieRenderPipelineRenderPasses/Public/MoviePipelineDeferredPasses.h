@@ -11,6 +11,7 @@ struct FImageOverlappedAccumulator;
 class FSceneViewFamily;
 class FSceneView;
 struct FAccumulatorPool;
+struct FSceneViewStateSystemMemoryMirror;
 
 USTRUCT(BlueprintType)
 struct MOVIERENDERPIPELINERENDERPASSES_API FMoviePipelinePostProcessPass
@@ -58,6 +59,8 @@ protected:
 	// UMoviePipelineRenderPass API
 	virtual void SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings) override;
 	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) override;
+	virtual void OnTileStartImpl(FIntPoint TileIndexes) override;
+	virtual void OnTileEndImpl(FIntPoint TileIndexes) override;
 	virtual void TeardownImpl() override;
 #if WITH_EDITOR
 	virtual FText GetDisplayText() const override { return NSLOCTEXT("MovieRenderPipeline", "DeferredBasePassSetting_DisplayName_Lit", "Deferred Rendering"); }
@@ -192,6 +195,7 @@ protected:
 		};
 
 		TMap<FIntPoint, FPerTile> TileData;
+		TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
 	};
 
 	TArray<FMultiCameraViewStateData> CameraViewStateData;

@@ -59,7 +59,8 @@ struct FD3D12DeferredDeleteObject
 		CPUAllocation,
 		DescriptorBlock,
 		VirtualAllocation,
-		Func
+		Func,
+		TextureStagingBuffer
 	} Type;
 
 	union
@@ -92,6 +93,13 @@ struct FD3D12DeferredDeleteObject
 			uint64 CommittedTextureSize;
 			void* RawMemory;
 		} VirtualAllocDescriptor;
+
+		struct
+		{
+			FD3D12Texture* Texture;
+			alignas(alignof(TUniquePtr<FD3D12LockedResource>)) uint8 LockedResourceStorage[sizeof(TUniquePtr<FD3D12LockedResource>)];
+			uint32 Subresource;
+		} TextureStagingBufferData;
 	};
 
 	explicit FD3D12DeferredDeleteObject(FD3D12Resource* RHIObject)
@@ -148,6 +156,20 @@ struct FD3D12DeferredDeleteObject
 		: Type(EType::Func)
 		, Func(new TUniqueFunction<void()>(MoveTemp(Func)))
 	{}
+
+	explicit FD3D12DeferredDeleteObject(FD3D12Texture* InTexture, TUniquePtr<FD3D12LockedResource>&& InLockedResource, uint32 InSubresource)
+		: Type(EType::TextureStagingBuffer)
+	{
+		// Add a ref, in case texture gets destroyed while this deferred delete is in flight.  We can't use TRefCountPtr in the union.
+		TextureStagingBufferData.Texture = InTexture;
+		InTexture->AddRef();
+
+		// We can't use TUniquePtr in the union, so do placement new.
+		TUniquePtr<FD3D12LockedResource>* LockedResource = new (TextureStagingBufferData.LockedResourceStorage) TUniquePtr<FD3D12LockedResource>();
+		*LockedResource = MoveTemp(InLockedResource);
+
+		TextureStagingBufferData.Subresource = InSubresource;
+	}
 };
 
 enum class ED3D12Units

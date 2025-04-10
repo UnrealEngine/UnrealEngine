@@ -30,6 +30,8 @@
 #include "TextureResource.h"
 #include "HDRHelper.h"
 #include "VT/VirtualTextureScalability.h"
+#include "SceneViewStateSystemMemory.h"
+#include "RHIGPUReadback.h"
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -3201,3 +3203,8 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 }
 
 #endif // WITH_DEBUG_VIEW_MODES
+
+TPimplPtr<FSceneViewStateSystemMemoryMirror> FSceneViewStateInterface::SystemMemoryMirrorAllocate()
+{
+	return MakePimpl<FSceneViewStateSystemMemoryMirror>();
+}

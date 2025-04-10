@@ -104,7 +104,7 @@ namespace UE::PixelStreaming2
 							.SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::SRGB)
 							.SetInitialState(ERHIAccess::CPURead);
 #else
-							.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable | ETextureCreateFlags::SRGB)
+							.SetFlags(ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable | ETextureCreateFlags::SRGB)
 							.SetInitialState(ERHIAccess::SRVMask);
 #endif
 

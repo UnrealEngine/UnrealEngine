@@ -218,6 +218,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
 	bool bAutoExposureRenderPass;
 
+	/*
+	* If true, persistent data per high resolution tile is mirrored to system memory, allowing higher resolutions, but increasing render time.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
+	bool bSystemMemoryMirror;
+
 
 private:
 	/** What was the Burley CVar before we overrode it? */

@@ -514,7 +514,7 @@ namespace UE::RivermaxMedia
 	{
 		TRefCountPtr<FRHITexture> TextureToReturn;
 		// create output render target if necessary
-		ETextureCreateFlags OutputCreateFlags = TexCreate_Dynamic | (bInSRGB ? TexCreate_SRGB : TexCreate_None) | TexCreate_UAV;
+		ETextureCreateFlags OutputCreateFlags = (bInSRGB ? TexCreate_SRGB : TexCreate_None) | TexCreate_UAV;
 		OutputCreateFlags |= TexCreate_UAV;
 		OutputCreateFlags |= ETextureCreateFlags::RenderTargetable;
 

@@ -114,6 +114,14 @@ static TAutoConsoleVariable<float> CVarOrthoEditorDebugClipPlaneScale(
 	TEXT("Other light artefacts may appear when this value changes, this is unavoidable for now.\n"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarEditorViewGPUMirrorTest(
+	TEXT("r.Test.EditorViewGPUMirror"),
+	0,
+	TEXT("Tests FSceneViewStateInterface system memory mirror functionality in the editor viewport for debugging.\n")
+	TEXT("Mirroring is used for Movie Render Queue high resolution tiled rendering, but debugging it there can be\n")
+	TEXT("difficult, due to lack of interactivity, and multiple scene renders happening per frame.\n"),
+	ECVF_RenderThreadSafe);
+
 static bool GetDefaultLowDPIPreviewValue()
 {
 	static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
@@ -1327,6 +1335,17 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 	ViewInitOptions.ViewFamily = ViewFamily;
 	ViewInitOptions.SceneViewStateInterface = ( (ViewStateIndex == 0) ? ViewState.GetReference() : StereoViewStates[ViewStateIndex].GetReference() );
 	ViewInitOptions.StereoViewIndex = StereoViewIndex;
+
+	if (CVarEditorViewGPUMirrorTest.GetValueOnGameThread())
+	{
+		static TPimplPtr<FSceneViewStateSystemMemoryMirror> Mirror;
+		if (!Mirror)
+		{
+			Mirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
+		}
+		ViewInitOptions.SceneViewStateInterface->SystemMemoryMirrorBackup(Mirror.Get());
+		ViewInitOptions.SceneViewStateInterface->SystemMemoryMirrorRestore(Mirror.Get());
+	}
 
 	ViewInitOptions.ViewElementDrawer = this;
 

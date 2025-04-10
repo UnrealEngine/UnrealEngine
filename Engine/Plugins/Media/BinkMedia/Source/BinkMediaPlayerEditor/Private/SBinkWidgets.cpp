@@ -42,7 +42,7 @@ struct FBinkMediaPlayerEditorViewport : public ISlateViewport
 		{
 			const FIntPoint dim = MediaPlayer->GetDimensions();
 			EPixelFormat format = bink_force_pixel_format != PF_Unknown ? bink_force_pixel_format : bink_gpu_api_hdr ? PF_A2B10G10R10 : PF_B8G8R8A8;
-			SlateTexture = new FSlateTexture2DRHIRef(dim.X, dim.Y, format, nullptr, TexCreate_Dynamic | TexCreate_RenderTargetable, true);
+			SlateTexture = new FSlateTexture2DRHIRef(dim.X, dim.Y, format, nullptr, TexCreate_RenderTargetable, true);
 			EditorTexture = new FBinkMediaPlayerEditorTexture(SlateTexture, MediaPlayer);
 		}
 	}

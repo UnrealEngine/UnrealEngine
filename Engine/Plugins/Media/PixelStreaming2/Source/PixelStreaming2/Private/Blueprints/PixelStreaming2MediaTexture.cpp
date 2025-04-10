@@ -131,7 +131,7 @@ void UPixelStreaming2MediaTexture::InitializeResources()
 		FRHITextureCreateDesc RenderTargetTextureDesc =
 			FRHITextureCreateDesc::Create2D(TEXT(""), DEFAULT_WIDTH, DEFAULT_HEIGHT, EPixelFormat::PF_B8G8R8A8)
 				.SetClearValue(FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f)))
-				.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable)
+				.SetFlags(ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable)
 				.SetInitialState(ERHIAccess::SRVMask);
 
 		RenderableTexture = RHICmdList.CreateTexture(RenderTargetTextureDesc);

@@ -168,16 +168,13 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame>>
 void FWebMVideoDecoder::CreateTextures(const vpx_image_t* Image)
 {
 	const FRHITextureCreateDesc DecodedYDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedY"), Image->stride[0], Image->d_h, PF_G8)
-		.SetFlags(ETextureCreateFlags::Dynamic);
+		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedY"), Image->stride[0], Image->d_h, PF_G8);
 
 	const FRHITextureCreateDesc DecodedUDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedU"), Image->stride[1], Image->d_h / 2, PF_G8)
-		.SetFlags(ETextureCreateFlags::Dynamic);
+		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedU"), Image->stride[1], Image->d_h / 2, PF_G8);
 
 	const FRHITextureCreateDesc DecodedVDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedV"), Image->stride[2], Image->d_h / 2, PF_G8)
-		.SetFlags(ETextureCreateFlags::Dynamic);
+		FRHITextureCreateDesc::Create2D(TEXT("FWebMVideoDecoder_DecodedV"), Image->stride[2], Image->d_h / 2, PF_G8);
 
 	DecodedY = RHICreateTexture(DecodedYDesc);
 	DecodedU = RHICreateTexture(DecodedUDesc);

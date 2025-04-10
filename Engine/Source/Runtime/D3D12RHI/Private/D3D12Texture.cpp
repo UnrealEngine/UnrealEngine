@@ -13,6 +13,7 @@
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreStats.h"
 #include "RHICoreTexture.h"
+#include "RHITextureUtils.h"
 
 int64 FD3D12GlobalStats::GDedicatedVideoMemory = 0;
 int64 FD3D12GlobalStats::GDedicatedSystemMemory = 0;
@@ -1709,6 +1710,20 @@ void FD3D12Texture::AliasResources(FD3D12Texture* Texture)
 	}
 }
 
+void FD3D12Texture::ReuseStagingBuffer(TUniquePtr<FD3D12LockedResource>&& LockedResource, uint32 Subresource)
+{
+	// If we get multiple updates in a single command list, there could already be a recycled element
+	if (!LockedMap.Contains(Subresource))
+	{
+		LockedMap.Emplace(Subresource, MoveTemp(LockedResource));
+	}
+	else
+	{
+		// Move rvalue, so it gets destroyed
+		TUniquePtr<FD3D12LockedResource> DiscardLockedResource(MoveTemp(LockedResource));
+	}
+}
+
 FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const FRHILockTextureArgs& Arguments)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12LockTextureTime);
@@ -1725,9 +1740,6 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 	// Calculate the subresource index corresponding to the specified mip-map.
 	const uint32 Subresource = CalcSubresource(Arguments.MipIndex, ArrayIndex, this->GetNumMips());
 
-	check(LockedMap.Find(Subresource) == nullptr);
-	TUniquePtr<FD3D12LockedResource> LockedResource = MakeUnique<FD3D12LockedResource>(Device);
-
 	const D3D12_RESOURCE_DESC& ResourceDesc = GetResource()->GetDesc();
 
 	uint32 NumRows = 0;
@@ -1735,18 +1747,34 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 	D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint;
 	Device->GetDevice()->GetCopyableFootprints(&ResourceDesc, Subresource, 1, 0, &PlacedFootprint, &NumRows, nullptr, nullptr);
 
+	FRHILockTextureResult Result;
+	Result.Stride = PlacedFootprint.Footprint.RowPitch;
+	
+	const uint64 SubresourceSize = PlacedFootprint.Footprint.RowPitch * NumRows * PlacedFootprint.Footprint.Depth;
+	Result.ByteCount = SubresourceSize;
+
+	// With Dynamic set, entries in LockedMap are preserved after Unlock, and so may already exist in the map.  Check for an
+	// existing entry, and pull the address from there if possible.
+	if (Arguments.LockMode == RLM_WriteOnly && EnumHasAnyFlags(GetDesc().Flags, ETextureCreateFlags::Dynamic))
+	{
+		check(Arguments.LockMode == RLM_WriteOnly);
+		TUniquePtr<FD3D12LockedResource>* ExistingLockedResource = LockedMap.Find(Subresource);
+		if (ExistingLockedResource)
+		{
+			Result.Data = (*ExistingLockedResource)->ResourceLocation.GetMappedBaseAddress();
+			return Result;
+		}
+	}
+
+	check(LockedMap.Find(Subresource) == nullptr);
+	TUniquePtr<FD3D12LockedResource> LockedResource = MakeUnique<FD3D12LockedResource>(Device);
+
 	// GetCopyableFootprints returns the offset from the start of the resource to the specified subresource, but our staging buffer represents
 	// only the selected subresource, so we need to reset the offset to 0.
 	PlacedFootprint.Offset = 0;
 
 	// Store the footprint information so we don't have to recompute it in Unlock.
 	LockedResource->Footprint = PlacedFootprint.Footprint;
-
-	FRHILockTextureResult Result;
-	Result.Stride = LockedResource->Footprint.RowPitch;
-
-	const uint64 SubresourceSize = LockedResource->Footprint.RowPitch * NumRows * LockedResource->Footprint.Depth;
-	Result.ByteCount = SubresourceSize;
 
 	if (FD3D12DynamicRHI::GetD3DRHI()->HandleSpecialLock(Result, this, Arguments))
 	{
@@ -2031,7 +2059,7 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 			Subresource,
 			ArrayIndex,
 			LockedResource = MoveTemp(LockedResource)
-		](FRHICommandListBase& ExecutingCmdList)
+		](FRHICommandListBase& ExecutingCmdList) mutable		// Mutable required to allow DeferredDelete to move the captured LockedResource variable again
 		{
 			D3D12_PLACED_SUBRESOURCE_FOOTPRINT PlacedFootprint
 			{
@@ -2046,6 +2074,16 @@ void FD3D12Texture::Unlock(FRHICommandListBase& RHICmdList, const FRHILockTextur
 			{
 				FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, Texture.GetParentDevice()->GetGPUIndex());
 				Texture.UpdateTexture(Context, Subresource, 0, 0, 0, SourceCopyLocation);
+			}
+
+			// For Dynamic textures, the staging resource location is recycled back to the texture via the deferred deletion queue,
+			// saving the cost of reallocating it, or allowing it to be reused again more quickly in the context of high resolution tiled
+			// rendering (whenever commands get flushed, rather than at the end of the frame when pool elements are recycled).
+			if (EnumHasAnyFlags(RootTexture->GetDesc().Flags, ETextureCreateFlags::Dynamic) &&
+				(LockedResource->ResourceLocation.GetType() == FD3D12ResourceLocation::ResourceLocationType::eStandAlone ||
+				 LockedResource->ResourceLocation.GetAllocatorType() == FD3D12ResourceLocation::EAllocatorType::AT_Pool))
+			{
+				FD3D12DynamicRHI::GetD3DRHI()->DeferredDelete(RootTexture, MoveTemp(LockedResource), Subresource);
 			}
 		});
 
@@ -2074,12 +2112,30 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 	const uint32 HeightInBlocks = FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, FormatInfo.BlockSizeY);
 
 	// D3D12 requires specific alignments for pitch and size since we have to do the updates via buffers
-	const size_t StagingPitch = Align(static_cast<size_t>(WidthInBlocks) * FormatInfo.BlockBytes, FD3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+	size_t StagingPitch = Align(static_cast<size_t>(WidthInBlocks) * FormatInfo.BlockBytes, FD3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
 	const size_t StagingBufferSize = Align(StagingPitch * HeightInBlocks, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
 
 	FD3D12Device* Device = GetParentDevice();
 	FD3D12ResourceLocation UploadHeapResourceLocation(Device);
-	void* const StagingMemory = Device->GetDefaultFastAllocator().Allocate(StagingBufferSize, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &UploadHeapResourceLocation);
+	void* StagingMemory;
+
+	// Lock full texture if possible -- Lock/Unlock takes advantage of existing entries in LockedMap if present, potentially improving performance and saving memory.
+	// Besides the size matching, the command list must be immediate, otherwise it's not thread safe to access LockedMap.
+	uint32 MipBlockWidth = UE::RHITextureUtils::CalculateMipBlockCount(GetDesc().Extent.X, MipIndex, FormatInfo.BlockSizeX);
+	uint32 MipBlockHeight = UE::RHITextureUtils::CalculateMipBlockCount(GetDesc().Extent.Y, MipIndex, FormatInfo.BlockSizeY);
+	bool bLockFullTexture = RHICmdList.IsImmediate() && UpdateRegion.DestX == 0 && UpdateRegion.DestY == 0 && MipBlockWidth == WidthInBlocks && MipBlockHeight == HeightInBlocks;
+	FRHILockTextureArgs LockArgs = FRHILockTextureArgs::Lock2D(this, MipIndex, RLM_WriteOnly, false, false);
+
+	if (bLockFullTexture)
+	{
+		FRHILockTextureResult LockResult = Lock(RHICmdList, LockArgs);
+		StagingMemory = LockResult.Data;
+		StagingPitch = LockResult.Stride;
+	}
+	else
+	{
+		StagingMemory = Device->GetDefaultFastAllocator().Allocate(StagingBufferSize, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, &UploadHeapResourceLocation);
+	}
 	check(StagingMemory);
 
 	const uint8* CopySrc = SourceData + FormatInfo.BlockBytes * SrcXInBlocks + SourcePitch * SrcYInBlocks * FormatInfo.BlockSizeY;
@@ -2089,6 +2145,12 @@ void FD3D12Texture::UpdateTexture2D(FRHICommandListBase& RHICmdList, uint32 MipI
 		FMemory::Memcpy(CopyDst, CopySrc, WidthInBlocks * FormatInfo.BlockBytes);
 		CopySrc += SourcePitch;
 		CopyDst += StagingPitch;
+	}
+
+	if (bLockFullTexture)
+	{
+		Unlock(RHICmdList, LockArgs);
+		return;
 	}
 
 	check(StagingPitch % FD3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);

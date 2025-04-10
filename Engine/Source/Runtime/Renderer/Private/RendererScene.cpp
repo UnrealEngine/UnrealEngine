@@ -103,6 +103,7 @@
 #include "Animation/AnimBank.h"
 #include "Skinning/AnimBankTransformProvider.h"
 #include "Skinning/SkinningTransformProvider.h"
+#include "SceneViewStateSystemMemory.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -189,6 +190,9 @@ TRACE_DECLARE_INT_COUNTER(ScenePrimitivesUpdatesTransforms, TEXT("Scene/Primitiv
 TRACE_DECLARE_INT_COUNTER(ScenePrimitivesUpdatesInstances, TEXT("Scene/Primitives/Updates/Instances"));
 TRACE_DECLARE_INT_COUNTER(ScenePrimitivesArrayMax, TEXT("Scene/PrimitiveArrayMax"));
 TRACE_DECLARE_INT_COUNTER(SceneLights, TEXT("Scene/Lights"));
+
+DECLARE_GPU_STAT_NAMED(SystemMemoryBackup, TEXT("SystemMemoryBackup"));
+DECLARE_GPU_STAT_NAMED(SystemMemoryRestore, TEXT("SystemMemoryRestore"));
 
 /** Global primitive uniform buffer resource containing distance cull faded in */
 TGlobalResource< FGlobalDistanceCullFadeUniformBuffer > GDistanceCullFadedInUniformBuffer;
@@ -1252,6 +1256,289 @@ void FSceneViewState::RemoveLumenSceneData(FSceneInterface* InScene)
 bool FSceneViewState::HasLumenSceneData() const
 {
 	return bLumenSceneDataAdded;
+}
+
+static bool SystemMemoryBackupTextureSupported(const FRHITextureDesc& Desc)
+{
+	// Long term, it might be useful to support array textures and mips, but it would require multiple readbacks.  On high end systems most
+	// likely to do very high resolution rendering, system memory limits are hit before GPU memory limits, so it works for now.
+	return (Desc.Dimension == ETextureDimension::Texture2D || (Desc.Dimension == ETextureDimension::Texture2DArray && Desc.ArraySize == 1)) && Desc.NumMips == 1 && Desc.NumSamples == 1;
+}
+
+static void SystemMemoryBackupTextureBegin(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror, FSceneViewState& ViewState, TRefCountPtr<IPooledRenderTarget>& Texture)
+{
+	if (Texture.IsValid())
+	{
+		FRHITexture* TextureRHI = Texture->GetRHI();
+
+		if (TextureRHI && SystemMemoryBackupTextureSupported(TextureRHI->GetDesc()))
+		{
+			int64 StructureOffset = (uint8*)&Texture - (uint8*)&ViewState;
+			TArray<FSceneViewStateSystemMemoryTexture>& TextureMirrorArray = SystemMemoryMirror.TextureMirrors.FindOrAdd(StructureOffset);
+
+			// Enable Dynamic so staging buffers are cached (except depth stencil textures, which use a PF_R32_FLOAT format intermediate, with flag added to that below).
+			FRHITextureDesc Desc = TextureRHI->GetDesc();
+			if (Desc.Format != PF_DepthStencil)
+			{
+				Desc.Flags |= ETextureCreateFlags::Dynamic;
+			}
+
+			int32 MatchingIndex;
+			for (MatchingIndex = 0; MatchingIndex < TextureMirrorArray.Num(); MatchingIndex++)
+			{
+				if (TextureMirrorArray[MatchingIndex].Desc == Desc)
+				{
+					break;
+				}
+			}
+
+			if (MatchingIndex == TextureMirrorArray.Num())
+			{
+				FSceneViewStateSystemMemoryTexture& TextureMirror = TextureMirrorArray.AddDefaulted_GetRef();
+				TextureMirror.Desc = Desc;
+				TextureMirror.DebugName = Texture->GetDesc().DebugName;
+				TextureMirror.Readback = MakeUnique<FRHIGPUTextureReadback>(TextureMirror.DebugName);
+			}
+
+			FSceneViewStateSystemMemoryTexture& TextureMirror = TextureMirrorArray[MatchingIndex];
+
+			if (Desc.Format == PF_DepthStencil)
+			{
+				// Depth stencil doesn't support readback -- need to copy through an intermediate float texture.  Also, we are
+				// only copying the depth, not stencil, assuming previous frame stencil isn't used.
+				FRHITextureDesc TemporaryTextureDesc = TextureMirror.Desc;
+				TemporaryTextureDesc.Flags = ETextureCreateFlags::Dynamic;
+				TemporaryTextureDesc.Format = PF_R32_FLOAT;
+
+				TRefCountPtr<IPooledRenderTarget> TemporaryTexture;
+				GRenderTargetPool.FindFreeElement(RHICmdList, TemporaryTextureDesc, TemporaryTexture, TextureMirror.DebugName);
+
+				// Ensure texture isn't destroyed until commands finish
+				SystemMemoryMirror.TemporaryTextures.Add(TemporaryTexture);
+
+				RHICmdList.CopyTexture(Texture->GetRHI(), TemporaryTexture->GetRHI(), {});
+				TextureMirror.Readback->EnqueueCopy(RHICmdList, TemporaryTexture->GetRHI(), FIntVector(0, 0, 0), 0, FIntVector(0, 0, 0));
+			}
+			else
+			{
+				TextureMirror.Readback->EnqueueCopy(RHICmdList, TextureRHI, FIntVector(0, 0, 0), 0, FIntVector(0, 0, 0));
+			}
+		}
+	}
+}
+
+static void SystemMemoryBackupTextureEnd(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror, FSceneViewState& ViewState, TRefCountPtr<IPooledRenderTarget>& Texture)
+{
+	if (Texture.IsValid())
+	{
+		FRHITexture* TextureRHI = Texture->GetRHI();
+
+		if (TextureRHI && SystemMemoryBackupTextureSupported(TextureRHI->GetDesc()))
+		{
+			int64 StructureOffset = (uint8*)&Texture - (uint8*)&ViewState;
+			TArray<FSceneViewStateSystemMemoryTexture>& TextureMirrorArray = SystemMemoryMirror.TextureMirrors.FindOrAdd(StructureOffset);
+
+			// Enable Dynamic so staging buffers are cached (except depth stencil textures, which use a PF_R32_FLOAT format intermediate, with the array element not having the flag set).
+			FRHITextureDesc Desc = TextureRHI->GetDesc();
+			if (Desc.Format != PF_DepthStencil)
+			{
+				Desc.Flags |= ETextureCreateFlags::Dynamic;
+			}
+
+			int32 MatchingIndex;
+			for (MatchingIndex = 0; MatchingIndex < TextureMirrorArray.Num(); MatchingIndex++)
+			{
+				if (TextureMirrorArray[MatchingIndex].Desc == Desc)
+				{
+					break;
+				}
+			}
+			check(MatchingIndex < TextureMirrorArray.Num());
+
+			FSceneViewStateSystemMemoryTexture& TextureMirror = TextureMirrorArray[MatchingIndex];
+			int32 SrcPitchInPixels;
+			void* TextureBuffer = TextureMirror.Readback->Lock(SrcPitchInPixels);
+
+			// Align destination width to block size.  Depth is copied through a 32-bit float temporary.
+			EPixelFormat CopyFormat = Desc.Format == PF_DepthStencil ? PF_R32_FLOAT : Desc.Format;
+			const FPixelFormatInfo& FormatInfo = GPixelFormats[CopyFormat];
+			int32 DestPitchInPixels = (Desc.Extent.X + FormatInfo.BlockSizeX - 1) / FormatInfo.BlockSizeX * FormatInfo.BlockSizeX;
+
+			// Allocate storage
+			SIZE_T ImageSize = CalcTextureMipMapSize(DestPitchInPixels, Desc.Extent.Y, CopyFormat, 0);
+			TArray<uint8>& ImageBuffer = TextureMirror.Instances.FindOrAdd(ViewState.GetViewKey());
+			ImageBuffer.SetNumUninitialized(ImageSize);
+
+			// Compute stride in bytes
+			int32 SrcStrideInBytes = SrcPitchInPixels / FormatInfo.BlockSizeX * FormatInfo.BlockBytes;
+			int32 DestStrideInBytes = DestPitchInPixels / FormatInfo.BlockSizeX * FormatInfo.BlockBytes;
+
+			CopyTextureData2D(TextureBuffer, ImageBuffer.GetData(), Desc.Extent.Y, CopyFormat, SrcStrideInBytes, DestStrideInBytes);
+
+			TextureMirror.Readback->Unlock();
+
+			Texture = nullptr;
+		}
+	}
+}
+
+// Uses Lock / Unlock, rather than UpdateTexture2D, in case we want to extend the function to support array textures in the future (used by TSR).
+// UpdateTexture2D only works on the first array element.
+static void SystemMemoryUpdateTexture(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, const FRHITextureDesc& Desc, const uint8* CopySrc)
+{
+	FIntPoint Extent = Desc.Extent;
+	const FPixelFormatInfo& FormatInfo = GPixelFormats[Desc.Format];
+
+	// Align source width to block size
+	uint32 SourcePitchInPixels = (Extent.X + FormatInfo.BlockSizeX - 1) / FormatInfo.BlockSizeX * FormatInfo.BlockSizeX;
+	uint32 WidthInBlocks = (Extent.X + FormatInfo.BlockSizeX - 1) / FormatInfo.BlockSizeX;
+	uint32 HeightInBlocks = (Extent.Y + FormatInfo.BlockSizeY - 1) / FormatInfo.BlockSizeY;
+	uint32 SourcePitchInBytes = SourcePitchInPixels / FormatInfo.BlockSizeX * FormatInfo.BlockBytes;
+
+	FRHILockTextureArgs LockArgs = FRHILockTextureArgs::Lock2D(TextureRHI, 0, EResourceLockMode::RLM_WriteOnly, false, false);
+	FRHILockTextureResult LockResult = RHICmdList.LockTexture(LockArgs);
+
+	uint8* CopyDst = (uint8*)LockResult.Data;
+	for (uint32 BlockRow = 0; BlockRow < HeightInBlocks; BlockRow++)
+	{
+		FMemory::Memcpy(CopyDst, CopySrc, WidthInBlocks * FormatInfo.BlockBytes);
+		CopySrc += SourcePitchInBytes;
+		CopyDst += LockResult.Stride;
+	}
+
+	RHICmdList.UnlockTexture(LockArgs);
+}
+
+static void SystemMemoryRestoreTexture(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror, FSceneViewState& ViewState, TRefCountPtr<IPooledRenderTarget>& Texture)
+{
+	int64 StructureOffset = (uint8*)&Texture - (uint8*)&ViewState;
+	TArray<FSceneViewStateSystemMemoryTexture>* TextureMirrorArray = SystemMemoryMirror.TextureMirrors.Find(StructureOffset);
+
+	if (TextureMirrorArray)
+	{
+		int32 MatchingIndex;
+		for (MatchingIndex = 0; MatchingIndex < TextureMirrorArray->Num(); MatchingIndex++)
+		{
+			if ((*TextureMirrorArray)[MatchingIndex].Instances.Contains(ViewState.GetViewKey()))
+			{
+				break;
+			}
+		}
+
+		if (MatchingIndex < TextureMirrorArray->Num())
+		{
+			const FRHITextureDesc& Desc = (*TextureMirrorArray)[MatchingIndex].Desc;
+
+			GRenderTargetPool.FindFreeElement(RHICmdList, Desc, Texture, (*TextureMirrorArray)[MatchingIndex].DebugName);
+
+			TArray<uint8>* ImageBuffer = (*TextureMirrorArray)[MatchingIndex].Instances.Find(ViewState.GetViewKey());
+			check(ImageBuffer);
+
+			if (Desc.Format == PF_DepthStencil)
+			{
+				// For depth stencil, we only copy depth, assuming previous frame stencil isn't used
+				FRHITextureDesc TemporaryTextureDesc = (*TextureMirrorArray)[MatchingIndex].Desc;
+				TemporaryTextureDesc.Flags = ETextureCreateFlags::Dynamic;
+				TemporaryTextureDesc.Format = PF_R32_FLOAT;
+
+				TRefCountPtr<IPooledRenderTarget> TemporaryTexture;
+				GRenderTargetPool.FindFreeElement(RHICmdList, TemporaryTextureDesc, TemporaryTexture, (*TextureMirrorArray)[MatchingIndex].DebugName);
+
+				SystemMemoryUpdateTexture(RHICmdList, TemporaryTexture->GetRHI(), TemporaryTextureDesc, ImageBuffer->GetData());
+				RHICmdList.CopyTexture(TemporaryTexture->GetRHI(), Texture->GetRHI(), {});
+			}
+			else
+			{
+				SystemMemoryUpdateTexture(RHICmdList, Texture->GetRHI(), Desc, ImageBuffer->GetData());
+			}
+		}
+	}
+}
+
+static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSceneViewStateSystemMemoryMirror& SystemMemoryMirror, FSceneViewState& ViewState,
+	void (*TextureFunction)(FRHICommandListImmediate&, FSceneViewStateSystemMemoryMirror&, FSceneViewState&, TRefCountPtr<IPooledRenderTarget>&))
+{
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.DepthBuffer);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferA);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferB);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.GBufferC);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.DistortingDisplacementTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.CompressedDepthViewNormal);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.CompressedOpaqueDepth);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.CompressedOpaqueShadingModel);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.PrevFrameViewInfo.ScreenSpaceRayTracingInput);
+	
+	// NOTE:  not bothering to cache the numerous Temporal AA related render targets from PrevFrameViewInfo, as TAA is not supported with tiled rendering,
+	//        which is the use case for system memory mirroring of view state.
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.DiffuseIndirectHistoryRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.RoughSpecularIndirectHistoryRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.NumFramesAccumulatedRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.FastUpdateModeHistoryRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.ShortRangeAOHistoryRT);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.HistoryScreenProbeSceneDepth);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.HistoryScreenProbeTranslatedWorldPosition);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.ProbeHistoryScreenProbeRadiance);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ScreenProbeGatherState.ImportanceSamplingHistoryScreenProbeRadiance);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ReflectionState.SpecularAndSecondMomentHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.ReflectionState.NumFramesAccumulatedHistory);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucentReflectionState.SpecularAndSecondMomentHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucentReflectionState.NumFramesAccumulatedHistory);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.WaterReflectionState.SpecularAndSecondMomentHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.WaterReflectionState.NumFramesAccumulatedHistory);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.RadianceProbeAtlasTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.SkyVisibilityProbeAtlasTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.FinalRadianceAtlas);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.FinalSkyVisibilityAtlas);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.RadianceCacheState.DepthProbeAtlasTexture);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucencyVolumeRadianceCacheState.RadianceProbeAtlasTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucencyVolumeRadianceCacheState.SkyVisibilityProbeAtlasTexture);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucencyVolumeRadianceCacheState.FinalRadianceAtlas);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucencyVolumeRadianceCacheState.FinalSkyVisibilityAtlas);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.Lumen.TranslucencyVolumeRadianceCacheState.DepthProbeAtlasTexture);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneDepthHistory);
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.StochasticLighting.SceneNormalHistory);
+
+	TextureFunction(RHICmdList, SystemMemoryMirror, ViewState, ViewState.BloomFFTKernel.Spectral);
+}
+
+void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
+{
+	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryBackup)([&](FRHICommandListImmediate& RHICmdList)
+	{
+		{
+			SCOPED_GPU_STAT(RHICmdList, SystemMemoryBackup);
+			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
+		}
+	
+		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.FlushResources();
+
+		// Clear out any temporary textures used to copy depth
+		SystemMemoryMirror->TemporaryTextures.Reset();
+
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureEnd);
+	});
+
+	FlushRenderingCommands();
+}
+
+void FSceneViewState::SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
+{
+	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryRestore)([&](FRHICommandListImmediate& RHICmdList)
+	{
+		SCOPED_GPU_STAT(RHICmdList, SystemMemoryRestore);
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryRestoreTexture);
+	});
+
+	FlushRenderingCommands();
 }
 
 FLumenSceneData* FScene::FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) const

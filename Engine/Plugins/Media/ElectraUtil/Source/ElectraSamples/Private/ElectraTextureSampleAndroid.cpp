@@ -678,7 +678,7 @@ void FElectraTextureSample::InitializeTexture(EPixelFormat PixelFormat)
 		FRHITextureCreateDesc::Create2D(TEXT("FElectraTextureSample"))
 		.SetExtent(Dim)
 		.SetInitialState(ERHIAccess::SRVMask)
-		.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 		.SetFormat(PixelFormat);
 	Texture = RHICreateTexture(Desc);
 
@@ -1018,7 +1018,6 @@ bool FElectraTextureSample::ConvertCpuOutputPath(FRHICommandListImmediate& RHICm
 		// Make a source texture so we can convert from it...
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FMediaTextureResource"), SampleDim, VideoDecoderOutputAndroid->GetFormat())
-			.SetFlags(TexCreate_Dynamic)
 			.SetInitialState(ERHIAccess::SRVMask);
 		InputTexture = RHICmdList.CreateTexture(Desc);
 		if (!InputTexture.IsValid())

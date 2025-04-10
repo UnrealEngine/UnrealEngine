@@ -29,6 +29,16 @@ public:
 	{
 		OnFrameStartImpl();
 	}
+
+	/** Called at the start and end of tile rendering, allowing per-tile operations */
+	virtual void OnTileStart(FIntPoint TileIndexes)
+	{
+		OnTileStartImpl(TileIndexes);
+	}
+	virtual void OnTileEnd(FIntPoint TileIndexes)
+	{
+		OnTileEndImpl(TileIndexes);
+	}
 	
 	/** An array of identifiers for the output buffers expected as a result of this render pass. */
 	void GatherOutputPasses(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses)
@@ -62,6 +72,8 @@ protected:
 	virtual void WaitUntilTasksComplete() {}
 	virtual void TeardownImpl() {}
 	virtual void OnFrameStartImpl() {}
+	virtual void OnTileStartImpl(FIntPoint TileIndexes) {}
+	virtual void OnTileEndImpl(FIntPoint TileIndexes) {}
 	virtual void GatherOutputPassesImpl(TArray<FMoviePipelinePassIdentifier>& ExpectedRenderPasses) {}
 	virtual void RenderSample_GameThreadImpl(const FMoviePipelineRenderPassMetrics& InSampleState) {}
 };

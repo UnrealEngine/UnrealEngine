@@ -129,7 +129,7 @@ public:
 
 		FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FWmfMediaHardwareVideoDecodingTextureSample_DestinationTexture"), Dim, Format)
-			.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::DisableSRVCreation);
+			.SetFlags(ETextureCreateFlags::DisableSRVCreation);
 
 		if (bIsDestinationTextureSRGB)
 		{
@@ -155,7 +155,7 @@ public:
 
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(TEXT("FWmfMediaHardwareVideoDecodingTextureSample_DestinationAlphaTexture"), Dim, AlphaFormat)
-			.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::DisableSRVCreation);
+			.SetFlags(ETextureCreateFlags::DisableSRVCreation);
 		
 		DestinationAlphaTexture = RHICreateTexture(Desc);
 

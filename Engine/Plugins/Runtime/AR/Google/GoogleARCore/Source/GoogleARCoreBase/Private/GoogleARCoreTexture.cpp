@@ -147,7 +147,7 @@ public:
 		// But PF_R16_UINT doesn't work in the material and it's not easy to convert the data to PF_R16F on the CPU
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::Create2D(*Name, SizeX, SizeY, PF_R32_FLOAT)
-			.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource);
+			.SetFlags(ETextureCreateFlags::ShaderResource);
 
 		TextureRHI = RHICreateTexture(Desc);
 

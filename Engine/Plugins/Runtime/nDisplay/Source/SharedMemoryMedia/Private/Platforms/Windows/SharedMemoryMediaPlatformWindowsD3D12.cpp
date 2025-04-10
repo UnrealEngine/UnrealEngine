@@ -171,7 +171,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::CreateSharedTexture(EPixe
 
 	return GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(
 		Format,
-		TexCreate_Dynamic | TexCreate_DisableSRVCreation,
+		TexCreate_DisableSRVCreation,
 		FClearValueBinding::None,
 		CommittedResource[BufferIdx]
 	);
@@ -279,7 +279,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 		}
 	}
 
-	ETextureCreateFlags Flags = TexCreate_Dynamic | TexCreate_DisableSRVCreation;
+	ETextureCreateFlags Flags = TexCreate_DisableSRVCreation;
 	
 	if (OutTextureDescription.bSrgb)
 	{

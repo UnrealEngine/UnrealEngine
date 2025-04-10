@@ -71,7 +71,7 @@ FSlateUpdatableTexture *FCEFWebBrowserWindowRHIHelper::CreateTexture(void* Share
 
 	D3D11_TEXTURE2D_DESC TexDesc;
 	tex->GetDesc(&TexDesc);
-	FSlateTexture2DRHIRef* NewTexture = new FSlateTexture2DRHIRef(TexDesc.Width, TexDesc.Height, PF_R8G8B8A8, nullptr, TexCreate_Dynamic, true);
+	FSlateTexture2DRHIRef* NewTexture = new FSlateTexture2DRHIRef(TexDesc.Width, TexDesc.Height, PF_R8G8B8A8, nullptr, TexCreate_None, true);
 	if (IsInRenderingThread())
 	{
 		NewTexture->InitResource(FRHICommandListImmediate::Get());

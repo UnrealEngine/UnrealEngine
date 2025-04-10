@@ -1622,6 +1622,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		uint32 NumRequestedQueries = 0;
 	
 	} Occlusion;
+
+	virtual void SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
+	virtual void SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror) override final;
 };
 
 /** Rendering resource class that manages a cubemap array for reflections. */

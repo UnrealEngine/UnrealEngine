@@ -123,8 +123,7 @@ FTextureRHIRef FDisplayClusterFrameQueueItem::CreateTexture(FRHITexture* Referen
 			FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterFrameQueueCacheTexture"), SizeX, SizeY, Format)
 			.SetClearValue(FClearValueBinding::Black)
 			.SetNumMips(1)
-			.SetFlags(ETextureCreateFlags::Dynamic)
-			.AddFlags(ETextureCreateFlags::MultiGPUGraphIgnore)
+			.SetFlags(ETextureCreateFlags::MultiGPUGraphIgnore)
 			.SetInitialState(ERHIAccess::SRVMask);
 
 		// Leave original flags, but make sure it's ResolveTargetable but not RenderTargetable

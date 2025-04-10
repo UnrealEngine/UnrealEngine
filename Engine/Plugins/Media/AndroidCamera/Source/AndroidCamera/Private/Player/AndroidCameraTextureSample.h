@@ -146,7 +146,7 @@ public:
 			FRHITextureCreateDesc::Create2D(TEXT("DummyTexture2D"))
 			.SetExtent(Dim)
 			.SetFormat(PF_B8G8R8A8)
-			.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::SRGB | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
+			.SetFlags(ETextureCreateFlags::SRGB | ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 			.SetInitialState(ERHIAccess::SRVMask);
 
 		Texture = RHICreateTexture(Desc);

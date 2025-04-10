@@ -146,9 +146,9 @@ static BINKTEXTURES * Create_textures(BINKSHADERS * pshaders, HBINK bink, void *
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	EPixelFormat format = PF_R8;
 #if PLATFORM_HAS_DIRECT_TEXTURE_MEMORY_ACCESS 
-	ETextureCreateFlags TexCreateFlags = TexCreate_Dynamic | TexCreate_CPUReadback | TexCreate_CPUWritable | TexCreate_OfflineProcessed | TexCreate_NoTiling;
+	ETextureCreateFlags TexCreateFlags = TexCreate_CPUReadback | TexCreate_CPUWritable | TexCreate_OfflineProcessed | TexCreate_NoTiling;
 #else
-	ETextureCreateFlags TexCreateFlags = TexCreate_Dynamic | TexCreate_NoTiling;
+	ETextureCreateFlags TexCreateFlags = TexCreate_NoTiling;
 #endif
 
 	const FRHITextureCreateDesc YADesc =

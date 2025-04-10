@@ -135,6 +135,9 @@ public:
 	void AliasResources(FD3D12Texture* Texture);
 	void SetAliasingSource(FTextureRHIRef& SourceTextureRHI)	{ AliasingSourceTexture = SourceTextureRHI; }
 
+	// Staging buffer reuse
+	void ReuseStagingBuffer(TUniquePtr<FD3D12LockedResource>&& LockedResource, uint32 Subresource);
+
 protected:
 	// A shader resource view of the texture.
 	TSharedPtr<FD3D12ShaderResourceView> ShaderResourceView;

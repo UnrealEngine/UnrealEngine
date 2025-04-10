@@ -74,7 +74,7 @@ void FPixelStreamingVideoSink::OnFrame(const webrtc::VideoFrame& Frame)
     	                .SetFlags(ETextureCreateFlags::CPUReadback | ETextureCreateFlags::SRGB)
 	                    .SetInitialState(ERHIAccess::CPURead);
 #else
-        	            .SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable | ETextureCreateFlags::SRGB)
+        	            .SetFlags(ETextureCreateFlags::ShaderResource | TexCreate_RenderTargetable | ETextureCreateFlags::SRGB)
     	                .SetInitialState(ERHIAccess::SRVMask);
 #endif
 

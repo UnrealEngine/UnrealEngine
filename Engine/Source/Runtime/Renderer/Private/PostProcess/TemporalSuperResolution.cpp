@@ -1930,6 +1930,20 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			FMath::CeilToInt(OutputRect.Width() * HistoryUpscaleFactor),
 			FMath::CeilToInt(OutputRect.Height() * HistoryUpscaleFactor));
 
+		// Besides checking maximum texture dimension, we also need to consider the possibility that the history array texture will exceed the maximum
+		// allocation size for a single resource via CreateCommittedResource in D3D12, which is 4GB - 64KB.  The normal FrameStorageCount is 4, and
+		// the default HistoryUpscaleFactor is 2.0, so you can hit this limit at 8192x4096 resolution or equivalent, without triggering the logic
+		// above that forces HistoryUpscaleFactor to 1.0 based on individual dimensions:
+		//
+		//    (8192*2.0) * (4096*2.0) * 1 * 4 * 8 == 4GB
+		//
+		int64 MaxCreateCommittedResourceSize = (1ull << 32) - (1ull << 16);
+		if ((int64)HistorySize.X * (int64)HistorySize.Y * HistoryArrayIndices.Size * HistorySliceSequence.FrameStorageCount * 8 > MaxCreateCommittedResourceSize)
+		{
+			HistoryUpscaleFactor = 1.0f;
+			HistorySize = FIntPoint(OutputRect.Width(), OutputRect.Height());
+		}
+
 		FIntPoint QuantizedHistoryViewSize;
 		QuantizeSceneBufferSize(HistorySize, QuantizedHistoryViewSize);
 

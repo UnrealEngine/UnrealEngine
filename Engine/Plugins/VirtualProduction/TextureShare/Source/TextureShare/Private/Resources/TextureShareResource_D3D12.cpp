@@ -97,7 +97,7 @@ void FTextureShareResource::InitDynamicRHI_D3D12(FTextureRHIRef& OutTextureRHI)
 					FTextureShareCoreResourceHandle ResourceHandle;
 					if (ID3D12Resource* D3D12CrossAdapterResource = D3D12ResourcesCache->CreateCrossAdapterResource(CoreObject->GetObjectDesc_RenderThread(), D3D12DevicePtr, GetSizeX(), GetSizeY(), PlatformResourceFormat, ResourceDesc, ResourceHandle))
 					{
-						OutTextureRHI = GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(ResourceSettings.Format, TexCreate_Dynamic, FClearValueBinding::None, D3D12CrossAdapterResource);
+						OutTextureRHI = GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(ResourceSettings.Format, TexCreate_None, FClearValueBinding::None, D3D12CrossAdapterResource);
 
 						return;
 					}

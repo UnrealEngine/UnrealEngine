@@ -246,6 +246,11 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 		// But we do need the history for some features (like Lumen) to work, so it's optional.
 		int32 HighResTileCount = HighResSettings->bAllocateHistoryPerTile ? HighResSettings->TileCount : 1;
 
+		if (HighResTileCount > 1 && HighResSettings->bSystemMemoryMirror)
+		{
+			CameraData.SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
+		}
+
 		if (HighResSettings->bAutoExposureRenderPass && HighResTileCount > 1 && bRenderMainPass)
 		{
 			// Add view state for auto-exposure render pass
@@ -797,6 +802,36 @@ void UMoviePipelineDeferredPassBase::RenderSample_GameThreadImpl(const FMoviePip
 				KVP.Key->SetCustomDepthStencilValue(KVP.Value.CustomStencil);
 				KVP.Key->SetCustomDepthStencilWriteMask(KVP.Value.StencilMask);
 				KVP.Key->SetRenderCustomDepth(KVP.Value.bRenderCustomDepth);
+			}
+		}
+	}
+}
+
+void UMoviePipelineDeferredPassBase::OnTileStartImpl(FIntPoint TileIndexes)
+{
+	for (FMultiCameraViewStateData& CameraData : CameraViewStateData)
+	{
+		if (CameraData.SystemMemoryMirror && bRenderMainPass)
+		{
+			FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(TileIndexes);
+			if (TileData && TileData->SceneViewStates.Num())
+			{
+				TileData->SceneViewStates[0].GetReference()->SystemMemoryMirrorRestore(CameraData.SystemMemoryMirror.Get());
+			}
+		}
+	}
+}
+
+void UMoviePipelineDeferredPassBase::OnTileEndImpl(FIntPoint TileIndexes)
+{
+	for (FMultiCameraViewStateData& CameraData : CameraViewStateData)
+	{
+		if (CameraData.SystemMemoryMirror && bRenderMainPass)
+		{
+			FMultiCameraViewStateData::FPerTile* TileData = CameraData.TileData.Find(TileIndexes);
+			if (TileData && TileData->SceneViewStates.Num())
+			{
+				TileData->SceneViewStates[0].GetReference()->SystemMemoryMirrorBackup(CameraData.SystemMemoryMirror.Get());
 			}
 		}
 	}

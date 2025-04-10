@@ -17,10 +17,8 @@ FDisplayClusterViewportResource::~FDisplayClusterViewportResource()
 
 void FDisplayClusterViewportResource::ImplInitDynamicRHI_RenderTargetResource2D(FTextureRHIRef& OutRenderTargetTextureRHI, FTextureRHIRef& OutTextureRHI)
 {
-	ETextureCreateFlags CreateFlags = TexCreate_Dynamic;
-
 	// -- we will be manually copying this cross GPU, tell render graph not to
-	CreateFlags |= TexCreate_MultiGPUGraphIgnore;
+	ETextureCreateFlags CreateFlags = TexCreate_MultiGPUGraphIgnore;
 
 	// reflect srgb from settings
 	if (EnumHasAnyFlags(ResourceSettings.GetResourceFlags(), EDisplayClusterViewportResourceSettingsFlags::ShouldUseSRGB))
@@ -53,7 +51,7 @@ void FDisplayClusterViewportResource::ImplInitDynamicRHI_TextureResource2D(FText
 	FRHITextureCreateDesc Desc =
 		FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterViewportTextureResource"), ResourceSettings.GetSizeXY().X, ResourceSettings.GetSizeXY().Y, ResourceSettings.GetFormat())
 		.SetClearValue(FClearValueBinding::Black)
-		.SetFlags(ETextureCreateFlags::Dynamic | ETextureCreateFlags::ShaderResource)
+		.SetFlags(ETextureCreateFlags::ShaderResource)
 		// -- we will be manually copying this cross GPU, tell render graph not to
 		.AddFlags(ETextureCreateFlags::MultiGPUGraphIgnore)
 		.SetInitialState(ERHIAccess::SRVMask);

@@ -1090,7 +1090,7 @@ enum class ETextureCreateFlags : uint64
     NoTiling                          = 1ull << 6,
     // Texture will be used for video decode
     VideoDecode                       = 1ull << 7,
-    // Texture that may be updated every frame
+	// Texture expected to be updated by the CPU every frame, caches staging buffers on D3D12 to potentially improve performance and save memory
     Dynamic                           = 1ull << 8,
     // Texture will be used as a render pass attachment that will be read from
     InputAttachmentRead               = 1ull << 9,

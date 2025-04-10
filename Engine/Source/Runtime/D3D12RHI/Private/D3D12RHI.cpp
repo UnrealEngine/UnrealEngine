@@ -489,6 +489,11 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 					delete ObjectToDelete.Func;
 					break;
 
+				case FD3D12DeferredDeleteObject::EType::TextureStagingBuffer:
+					ObjectToDelete.TextureStagingBufferData.Texture->ReuseStagingBuffer(MoveTemp(*(TUniquePtr<FD3D12LockedResource>*)ObjectToDelete.TextureStagingBufferData.LockedResourceStorage), ObjectToDelete.TextureStagingBufferData.Subresource);
+					ObjectToDelete.TextureStagingBufferData.Texture->Release();
+					break;
+
 				default:
 					checkf(false, TEXT("Unknown ED3D12DeferredDeleteObjectType"));
 					break;

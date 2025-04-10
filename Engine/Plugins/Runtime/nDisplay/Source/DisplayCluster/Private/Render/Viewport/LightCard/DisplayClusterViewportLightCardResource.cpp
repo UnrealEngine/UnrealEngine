@@ -7,8 +7,7 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////
 void FDisplayClusterViewportLightCardResource::InitRHI(FRHICommandListBase&)
 {
-	ETextureCreateFlags CreateFlags = TexCreate_Dynamic;
-	CreateFlags |= TexCreate_MultiGPUGraphIgnore;
+	ETextureCreateFlags CreateFlags = TexCreate_MultiGPUGraphIgnore;
 
 	const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterViewportLightCardResource"))
 		.SetExtent(GetSizeX(), GetSizeY())
