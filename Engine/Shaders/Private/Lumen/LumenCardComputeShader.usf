@@ -214,6 +214,13 @@ void ProcessPixel(const FPackedNaniteView PackedView, uint ShadingBin, const uin
 	ShadedPixel.Target2 = float4(Emissive * LumenCardPass.CachedLightingPreExposure, 0.0f);
 
 	ExportPixel(PixelPos, ShadedPixel);
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(
+		MaterialParameters.VirtualTextureFeedback,
+		SvPosition,
+		View.VTFeedbackBuffer);
+#endif
 }
 
 struct FLumenShadingBinMeta

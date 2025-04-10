@@ -31,6 +31,7 @@
 #include "StereoRendering.h"
 #include "SkyAtmosphereRendering.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 
 int32 GLumenFastCameraMode = 0;
 FAutoConsoleVariableRef CVarLumenFastCameraMode(
@@ -2640,6 +2641,10 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						// Those are also view dependent so there is no reason to make them available for Lumen card.
 					}
 				}
+
+				VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
+				VirtualTexture::GetFeedbackShaderParams(VirtualTextureFeedbackShaderParams);
+				VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, *SharedView->CachedViewUniformShaderParameters);
 
 				SharedView->CreateViewUniformBuffers(*SharedView->CachedViewUniformShaderParameters);
 			}
