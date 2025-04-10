@@ -766,6 +766,10 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	{
 		FSimpleDelegate OnBrowseDelegate = InArgs._OnBrowseOverride.IsBound() ? InArgs._OnBrowseOverride : FSimpleDelegate::CreateSP(this, &SPropertyEditorAsset::OnBrowse);
 
+		// Only the default SPropertyEditorAsset::OnBrowse delegate supports alt+click to directly open the asset, so we only modify the icon if there is no browse override
+		TAttribute<const FSlateBrush*> IconDelegate = !InArgs._OnBrowseOverride.IsBound() ?
+			TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetOnBrowseIcon) : TAttribute<const FSlateBrush*>();
+
 		ButtonBox->AddSlot()
 		.Padding( 2.0f, 0.0f )
 		.AutoWidth()
@@ -775,7 +779,8 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 				OnBrowseDelegate,
 				TAttribute<FText>( this, &SPropertyEditorAsset::GetOnBrowseToolTip ),
 				true,
-				bIsActor
+				bIsActor,
+				IconDelegate
 				)
 		];
 	}
@@ -1556,29 +1561,42 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 {
 	FObjectOrAssetData Value;
 	GetValue( Value, FObjectOrAssetData::EAssetDataOptions::SkipAssetRegistryTagsGathering );
+	
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("AltOpen"), LOCTEXT( "HoldAltToOpenText", "(hold Alt to Open instead)"));
 
 	if (Value.Object)
 	{
-		FFormatNamedArguments Args;
 		Args.Add(TEXT("Asset"), FText::AsCultureInvariant(Value.Object->GetName()));
 		if (bIsActor)
 		{
-			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport"), Args);
+			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport {AltOpen}"), Args);
 		}
 		else
 		{
-			return FText::Format(LOCTEXT( "BrowseToSpecificAssetInContentBrowser", "Browse to '{Asset}' in Content Browser"), Args);
+			return FText::Format(LOCTEXT( "BrowseToSpecificAssetInContentBrowser", "Browse to '{Asset}' in Content Browser {AltOpen}"), Args);
 		}
 	}
 	
 	if (bIsActor)
 	{
-		return LOCTEXT("SelectActorInViewport", "Select Actor in the viewport");
+		return FText::Format(LOCTEXT("SelectActorInViewport", "Select Actor in the viewport {AltOpen}"), Args);
 	}
 	else
 	{
-		return LOCTEXT("BrowseToAssetInContentBrowser", "Browse to Asset in Content Browser");
+		return FText::Format(LOCTEXT("BrowseToAssetInContentBrowser", "Browse to Asset in Content Browser {AltOpen}"), Args);
 	}
+}
+
+const FSlateBrush* SPropertyEditorAsset::GetOnBrowseIcon() const
+{
+	// If the widget is hovered and alt is held down, show the edit icon
+	if (IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
+	{
+		return FAppStyle::Get().GetBrush("Icons.Edit");
+	}
+	
+	return bIsActor ? FAppStyle::Get().GetBrush("Icons.SelectInViewport") : FAppStyle::Get().GetBrush("Icons.BrowseContent");
 }
 
 void SPropertyEditorAsset::OnUse()

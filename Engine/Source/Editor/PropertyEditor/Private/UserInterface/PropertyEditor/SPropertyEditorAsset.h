@@ -273,6 +273,11 @@ private:
 	 * Get the tooltip text for the Browse button
 	 */
 	FText GetOnBrowseToolTip() const;
+	
+	/** 
+	 * Get the icon for the Browse button
+	 */
+	const FSlateBrush* GetOnBrowseIcon() const;
 
 	/** 
 	 * Use the selected object (replaces the referenced object if valid)
