@@ -52,6 +52,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerFwd.h"
+#include "Subsystems/BrowseToAssetOverrideSubsystem.h"
 
 IMPLEMENT_MODULE( FLevelInstanceEditorModule, LevelInstanceEditor );
 
@@ -937,6 +938,13 @@ void FLevelInstanceEditorModule::RegisterToFirstLevelEditor()
 	}
 }
 
+FName FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset(const UObject* Object) const
+{
+	// Level instances browse to both the level instance asset and the current level asset by default, while we only want to browse to the former
+	const ILevelInstanceInterface* LevelInstanceInterface = CastChecked<ILevelInstanceInterface>(Object);
+	return FName(LevelInstanceInterface->GetWorldAssetPackage());
+}
+
 void FLevelInstanceEditorModule::StartupModule()
 {
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -1002,10 +1010,21 @@ void FLevelInstanceEditorModule::StartupModule()
 	FLevelInstanceEditorModeCommands::Register();
 
 	ULevelInstanceSubsystem::RegisterPrimitiveColorHandler();
+
+	if (UBrowseToAssetOverrideSubsystem* BrowseToAssetOverrideSubsystem = UBrowseToAssetOverrideSubsystem::Get())
+	{
+		BrowseToAssetOverrideSubsystem->RegisterBrowseToAssetOverrideForInterface<ILevelInstanceInterface>(
+			FBrowseToAssetOverrideDelegate::CreateRaw(this, &FLevelInstanceEditorModule::GetBrowseToLevelInstanceAsset));
+	}
 }
 
 void FLevelInstanceEditorModule::ShutdownModule()
 {
+	if (UBrowseToAssetOverrideSubsystem* BrowseToAssetOverrideSubsystem = UBrowseToAssetOverrideSubsystem::Get())
+	{
+		BrowseToAssetOverrideSubsystem->UnregisterBrowseToAssetOverrideForInterface<ILevelInstanceInterface>();
+	}
+	
 	ULevelInstanceSubsystem::UnregisterPrimitiveColorHandler();
 
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))

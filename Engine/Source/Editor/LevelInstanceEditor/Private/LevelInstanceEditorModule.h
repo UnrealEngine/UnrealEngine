@@ -58,6 +58,7 @@ private:
 		
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterToFirstLevelEditor();
+	FName GetBrowseToLevelInstanceAsset(const UObject* Object) const;
 
 	void RegisterLevelInstanceColumn();
 	void UnregisterLevelInstanceColumn();

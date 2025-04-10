@@ -43,6 +43,24 @@ FName UBrowseToAssetOverrideSubsystem::GetBrowseToAssetOverride(const UObject* O
 		}
 	}
 
+	// Query all the class interfaces to see if there's a valid per-interface override for this instance
+	if (PerInterfaceOverrides.Num() > 0)
+	{
+		UClass* ObjectClass = Object->GetClass();
+		for (const FImplementedInterface& Interface : ObjectClass->Interfaces)
+		{
+			if (const FBrowseToAssetOverrideDelegate* CallbackPtr = PerInterfaceOverrides.Find(Interface.Class->GetClassPathName()))
+			{
+				FName CallbackBrowseToAssetOverride = CallbackPtr->IsBound() ? CallbackPtr->Execute(Object) : FName();
+				if (!CallbackBrowseToAssetOverride.IsNone())
+				{
+					return CallbackBrowseToAssetOverride;
+				}
+			}
+		}		
+	}
+
+
 	return FName();
 }
 
@@ -54,4 +72,14 @@ void UBrowseToAssetOverrideSubsystem::RegisterBrowseToAssetOverrideForClass(cons
 void UBrowseToAssetOverrideSubsystem::UnregisterBrowseToAssetOverrideForClass(const FTopLevelAssetPath& Class)
 {
 	PerClassOverrides.Remove(Class);
+}
+
+void UBrowseToAssetOverrideSubsystem::RegisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface, FBrowseToAssetOverrideDelegate&& Callback)
+{
+	PerInterfaceOverrides.Add(Interface, MoveTemp(Callback));
+}
+
+void UBrowseToAssetOverrideSubsystem::UnregisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface)
+{
+	PerInterfaceOverrides.Remove(Interface);
 }

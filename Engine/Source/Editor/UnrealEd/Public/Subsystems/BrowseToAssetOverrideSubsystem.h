@@ -46,7 +46,31 @@ public:
 	{
 		UnregisterBrowseToAssetOverrideForClass(ClassType::StaticClass()->GetClassPathName());
 	}
+
+	/**
+	 * Register a per-interface override for the "browse to asset" resolution.
+	 * @note Callback should return a package name, or None if there is no override.
+	 */
+	UNREALED_API void RegisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface, FBrowseToAssetOverrideDelegate&& Callback);
+
+	template <typename InterfaceType>
+	void RegisterBrowseToAssetOverrideForInterface(FBrowseToAssetOverrideDelegate&& Callback)
+	{
+		RegisterBrowseToAssetOverrideForInterface(InterfaceType::UClassType::StaticClass()->GetClassPathName(), MoveTemp(Callback));
+	}
+
+	/**
+	 * Unregister a per-interface override for the "browse to asset" resolution.
+	 */
+	UNREALED_API void UnregisterBrowseToAssetOverrideForInterface(const FTopLevelAssetPath& Interface);
+
+	template <typename InterfaceType>
+	void UnregisterBrowseToAssetOverrideForInterface()
+	{
+		UnregisterBrowseToAssetOverrideForInterface(InterfaceType::UClassType::StaticClass()->GetClassPathName());
+	}
 	
 private:
 	TMap<FTopLevelAssetPath, FBrowseToAssetOverrideDelegate> PerClassOverrides;
+	TMap<FTopLevelAssetPath, FBrowseToAssetOverrideDelegate> PerInterfaceOverrides;
 };
