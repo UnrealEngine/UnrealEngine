@@ -382,7 +382,7 @@ void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& 
 	}
 
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed() && bSupportRayTracing)
+	if (IsRayTracingEnabled() && bSupportRayTracing)
 	{
 		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
 	}
@@ -673,7 +673,7 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSke
 	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	// Init vertex factories for ray tracing entry in skin cache
-	if (IsRayTracingAllowed())
+	if (IsRayTracingEnabled())
 	{
 		MeshObjectWeightBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
 

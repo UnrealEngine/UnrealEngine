@@ -1849,15 +1849,15 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 	SET_DWORD_STAT(STAT_GPUSkinCache_NumDispatches, BatchDispatches.Num());
 
 #if RHI_RAYTRACING
-	if (IsGPUSkinCacheRayTracingSupported())
+	if (IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
 	{
 		for (FGPUSkinCacheEntry* SkinCacheEntry : PendingProcessRTGeometryEntries)
 		{
 			ProcessRayTracingGeometryToUpdate(*TaskData.RHICmdList, SkinCacheEntry);
 		}
-
-		PendingProcessRTGeometryEntries.Reset();
 	}
+
+	PendingProcessRTGeometryEntries.Reset();
 #endif
 }
 
@@ -2449,7 +2449,9 @@ bool FGPUSkinCache::IsGPUSkinCacheRayTracingSupported()
 
 void FGPUSkinCache::ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry)
 {
-	if (IsGPUSkinCacheRayTracingSupported() && SkinCacheEntry && SkinCacheEntry->GPUSkin && SkinCacheEntry->GPUSkin->bSupportRayTracing)
+	check(IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled());
+
+	if (SkinCacheEntry && SkinCacheEntry->GPUSkin && SkinCacheEntry->GPUSkin->bSupportRayTracing)
 	{
  		TArray<FBufferRHIRef> VertexBuffers;
  		SkinCacheEntry->GetRayTracingSegmentVertexBuffers(VertexBuffers);

@@ -590,7 +590,7 @@ void FSkeletalMeshObjectGPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc&
 	}
 
 #if RHI_RAYTRACING
-	if (IsRayTracingAllowed() && bSupportRayTracing)
+	if (IsRayTracingEnabled() && bSupportRayTracing)
 	{
 		BeginInitResource(&RayTracingGeometry, &UE::RenderCommandPipe::SkeletalMesh);
 	}
