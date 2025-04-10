@@ -3,7 +3,6 @@
 #include "SRCLogicPanelListBase.h"
 
 #include "Commands/RemoteControlCommands.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "SRCLogicPanelBase.h"
 #include "UI/SRemoteControlPanel.h"
 
@@ -13,13 +12,12 @@ void SRCLogicPanelListBase::Construct(const FArguments& InArgs, const TSharedRef
 {
 	LogicPanelWeakPtr = InLogicParentPanel;
 	RemoteControlPanelWeakPtr = InPanel;
+	CommandList = InPanel->GetCommandList();
 }
 
 TSharedPtr<SWidget> SRCLogicPanelListBase::GetContextMenuWidget()
 {
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
-
-	FMenuBuilder MenuBuilder(true, MainFrame.GetMainFrameCommandBindings());
+	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection*/true, CommandList);
 
 	// Special menu options
 	MenuBuilder.BeginSection("Advanced");

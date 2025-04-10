@@ -131,13 +131,13 @@ TSharedPtr<SRCPanelTreeNode> SRCPanelExposedField::MakeInstance(const FGenerateW
 	return SNew(SRCPanelExposedField, StaticCastSharedPtr<FRemoteControlField>(Args.Entity), Args.ColumnSizeData, Args.WidgetRegistry)
 		.Preset(Args.Preset)
 		.LiveMode(Args.bIsInLiveMode)
-		.HighlightText(Args.HighlightText);
+		.HighlightText(Args.HighlightText)
+		.CommandList(Args.CommandList);
 }
 
 void SRCPanelExposedField::Construct(const FArguments& InArgs, TWeakPtr<FRemoteControlField> InField, FRCColumnSizeData InColumnSizeData, TWeakPtr<FRCPanelWidgetRegistry> InWidgetRegistry)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRCPanelExposedField::Construct);
-
 
 	WeakField = MoveTemp(InField);
 
@@ -150,7 +150,12 @@ void SRCPanelExposedField::Construct(const FArguments& InArgs, TWeakPtr<FRemoteC
 
 	if (TSharedPtr<FRemoteControlField> FieldPtr = WeakField.Pin())
 	{
-		Initialize(FieldPtr->GetId(), InArgs._Preset.Get(), InArgs._LiveMode);
+		FInitParams InitParams;
+		InitParams.Preset = InArgs._Preset.Get();
+		InitParams.EntityId = FieldPtr->GetId();
+		InitParams.bLiveMode = InArgs._LiveMode;
+		InitParams.CommandList = InArgs._CommandList;
+		Initialize(InitParams);
 
 		CachedLabel = FieldPtr->GetLabel();
 		PropertyIdLabel = FieldPtr->PropertyId;

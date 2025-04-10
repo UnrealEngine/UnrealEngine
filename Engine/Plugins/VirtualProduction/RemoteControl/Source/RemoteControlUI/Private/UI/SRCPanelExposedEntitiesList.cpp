@@ -238,6 +238,8 @@ private:
 
 void SRCPanelExposedEntitiesList::Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, TWeakPtr<FRCPanelWidgetRegistry> InWidgetRegistry)
 {
+	CommandList = InArgs._CommandList;
+
 	bIsInLiveMode = InArgs._LiveMode;
 	bIsInProtocolsMode = InArgs._ProtocolsMode;
 	Preset = TStrongObjectPtr<URemoteControlPreset>(InPreset);
@@ -1051,6 +1053,7 @@ void SRCPanelExposedEntitiesList::GenerateListWidgets()
 			Args.WidgetRegistry = WidgetRegistry;
 			Args.ColumnSizeData = ColumnSizeData;
 			Args.bIsInLiveMode = bIsInLiveMode;
+			Args.CommandList = CommandList;
 
 			FieldWidgetMap.Add(Entity->GetId(), FRemoteControlUIModule::Get().GenerateEntityWidget(Args));
 		}
@@ -1116,7 +1119,8 @@ void SRCPanelExposedEntitiesList::RefreshGroups()
 			.OnFieldDropEvent(this, &SRCPanelExposedEntitiesList::OnDropOnGroup)
 			.OnGetGroupId(this, &SRCPanelExposedEntitiesList::GetGroupId)
 			.OnDeleteGroup(this, &SRCPanelExposedEntitiesList::OnDeleteGroup)
-			.LiveMode(bIsInLiveMode);
+			.LiveMode(bIsInLiveMode)
+			.CommandList(CommandList);
 		
 		FieldGroups.Add(FieldGroup);
 		FieldGroup->GetNodes().Reserve(RCGroup.GetFields().Num());
@@ -1750,6 +1754,7 @@ void SRCPanelExposedEntitiesList::OnEntityAdded(const FGuid& InEntityId)
 	Args.ColumnSizeData = ColumnSizeData;
 	Args.bIsInLiveMode = bIsInLiveMode;
 	Args.Entity = Preset->GetExposedEntity(InEntityId).Pin();
+	Args.CommandList = CommandList;
 
 	ExposeEntity(FRemoteControlUIModule::Get().GenerateEntityWidget(Args));
 }
@@ -1786,7 +1791,8 @@ void SRCPanelExposedEntitiesList::OnGroupAdded(const FRemoteControlPresetGroup& 
 		.OnFieldDropEvent(this, &SRCPanelExposedEntitiesList::OnDropOnGroup)
 		.OnGetGroupId(this, &SRCPanelExposedEntitiesList::GetGroupId)
 		.OnDeleteGroup(this, &SRCPanelExposedEntitiesList::OnDeleteGroup)
-		.LiveMode(bIsInLiveMode);
+		.LiveMode(bIsInLiveMode)
+		.CommandList(CommandList);
 	
 	FieldGroups.Add(FieldGroup);
 	

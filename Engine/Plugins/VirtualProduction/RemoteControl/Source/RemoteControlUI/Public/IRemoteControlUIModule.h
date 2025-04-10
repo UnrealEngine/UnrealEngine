@@ -13,12 +13,13 @@
 class FDelegateHandle;
 class FPropertyPath;
 class FRCPanelWidgetRegistry;
+class FUICommandList;
 class IDetailCategoryBuilder;
 class IDetailLayoutBuilder;
 class IPropertyHandle;
+class IRCExposedEntitiesPanelExtender;
 class IRCPanelExposedEntitiesGroupWidgetFactory;
 class IRCPanelExposedEntitiesListSettingsForProtocol;
-class IRCExposedEntitiesPanelExtender;
 class IRCPanelExposedEntityWidgetFactory;
 class IRCSignatureCustomization;
 class URCVirtualPropertyBase;
@@ -43,6 +44,7 @@ struct FGenerateWidgetArgs
 	TSharedPtr<FRemoteControlEntity> Entity;
 	TAttribute<bool> bIsInLiveMode;
 	TWeakPtr<FRCPanelWidgetRegistry> WidgetRegistry;
+	TSharedPtr<FUICommandList> CommandList;
 	FText HighlightText;
 };
 

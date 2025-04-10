@@ -39,8 +39,15 @@ struct SRCPanelExposedEntity : public SRCPanelTreeNode
 	virtual void Refresh() override;
 	
 protected:
-	void Initialize(const FGuid& InEntityId, URemoteControlPreset* InPreset, const TAttribute<bool>& InbLiveMode);
-	
+	struct FInitParams
+	{
+		FGuid EntityId;
+		URemoteControlPreset* Preset;
+		TAttribute<bool> bLiveMode;
+		TSharedPtr<FUICommandList> CommandList;
+	};
+	void Initialize(const FInitParams& InParams);
+
 	/** Create a widget that displays the rebind button. */
 	TSharedRef<SWidget> CreateInvalidWidget(const FText& InErrorText = FText::GetEmpty());
 
@@ -60,6 +67,8 @@ protected:
 	TWeakObjectPtr<URemoteControlPreset> Preset;
 	/** Whether the panel is in live mode or not. */
 	TAttribute<bool> bLiveMode;
+	/** Command list to use for the context menu */
+	TSharedPtr<FUICommandList> CommandList;
 	/** Name of the entity's owner (What actor it's bound to). */
 	FName CachedOwnerName;
 	/** Path from the entity owner to the object holding the exposed property. */

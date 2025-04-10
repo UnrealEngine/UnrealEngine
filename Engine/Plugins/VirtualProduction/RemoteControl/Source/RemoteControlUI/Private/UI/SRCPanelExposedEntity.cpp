@@ -14,7 +14,6 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "IRemoteControlModule.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "RemoteControlBinding.h"
 #include "RemoteControlEntity.h"
@@ -82,9 +81,7 @@ TSharedPtr<FRemoteControlEntity> SRCPanelExposedEntity::GetEntity() const
 
 TSharedPtr<SWidget> SRCPanelExposedEntity::GetContextMenu()
 {
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
-
-	FMenuBuilder MenuBuilder(true, MainFrame.GetMainFrameCommandBindings());
+	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection*/true, CommandList);
 
 	MenuBuilder.BeginSection("Common");
 
@@ -153,21 +150,27 @@ void SRCPanelExposedEntity::Refresh()
 {
 	if (EntityId.IsValid() && Preset.IsValid())
 	{
-		Initialize(EntityId, Preset.Get(), bLiveMode);
+		FInitParams InitParams;
+		InitParams.Preset = Preset.Get();
+		InitParams.EntityId = EntityId;
+		InitParams.bLiveMode = bLiveMode;
+		InitParams.CommandList = CommandList;
+		Initialize(InitParams);
 	}
 }
 
-void SRCPanelExposedEntity::Initialize(const FGuid& InEntityId, URemoteControlPreset* InPreset, const TAttribute<bool>& InbLiveMode)
+void SRCPanelExposedEntity::Initialize(const FInitParams& InParams)
 {
-	EntityId = InEntityId;
-	Preset = InPreset;
-	bLiveMode = InbLiveMode;
+	EntityId = InParams.EntityId;
+	Preset = InParams.Preset;
+	bLiveMode = InParams.bLiveMode;
+	CommandList = InParams.CommandList;
 
 	RCPanelStyle = &FRemoteControlPanelStyle::Get()->GetWidgetStyle<FRCPanelStyle>("RemoteControlPanel.MinorPanel");
 
-	if (ensure(InPreset))
+	if (ensure(InParams.Preset))
 	{
-		if (const TSharedPtr<FRemoteControlEntity> RCEntity = InPreset->GetExposedEntity(InEntityId).Pin())
+		if (const TSharedPtr<FRemoteControlEntity> RCEntity = InParams.Preset->GetExposedEntity(InParams.EntityId).Pin())
 		{
 			const FString BindingPath = RCEntity->GetLastBindingPath().ToString();
 			CachedLabel = RCEntity->GetLabel();

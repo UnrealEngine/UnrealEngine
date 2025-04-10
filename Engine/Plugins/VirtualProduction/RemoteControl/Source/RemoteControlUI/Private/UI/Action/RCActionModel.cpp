@@ -6,7 +6,6 @@
 #include "Commands/RemoteControlCommands.h"
 #include "Controller/RCController.h"
 #include "IDetailTreeNode.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "IPropertyRowGenerator.h"
 #include "RCVirtualProperty.h"
 #include "RCVirtualPropertyContainer.h"

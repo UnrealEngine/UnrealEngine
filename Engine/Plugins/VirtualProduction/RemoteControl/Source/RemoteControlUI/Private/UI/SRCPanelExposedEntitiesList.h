@@ -16,26 +16,27 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
-struct FRCPanelGroup;
-class FRCPanelWidgetRegistry;
 class FDragDropOperation;
-struct FGuid;
+class FRCPanelWidgetRegistry;
 class FReply;
-struct FRemoteControlProperty;
-struct FRemoteControlPresetGroup;
-struct FRemoteControlFunction;
 class ITableRow;
 class SComboButton;
 class SRCHeaderRow;
 class SRCPanelFilter;
 class SRCPanelGroup;
-struct SRCPanelTreeNode;
+class SRemoteControlPanel;
 class SRemoteControlTarget;
-struct SRCPanelExposedField;
 class SSearchBox;
 class STableViewBase;
 class URemoteControlPreset;
+struct FGuid;
+struct FRCPanelGroup;
 struct FRCPanelStyle;
+struct FRemoteControlFunction;
+struct FRemoteControlPresetGroup;
+struct FRemoteControlProperty;
+struct SRCPanelExposedField;
+struct SRCPanelTreeNode;
 
 enum class EEntitiesListMode : uint8
 {
@@ -74,6 +75,7 @@ public:
 		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, ExposeFunctionsComboButton)
 		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, ExposeActorsComboButton)
 		SLATE_EVENT(FSimpleDelegate, OnEntityListUpdated)
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, TWeakPtr<FRCPanelWidgetRegistry> InWidgetRegistry);
@@ -267,6 +269,8 @@ private:
 	void RecallListSettings();
 
 private:
+	/** Command list to use if specified */
+	TSharedPtr<FUICommandList> CommandList;
 	/** Holds the Groups list view. */
 	TSharedPtr<SListView<TSharedPtr<SRCPanelTreeNode>>> GroupsListView;
 	/** Holds the Fields list view. */

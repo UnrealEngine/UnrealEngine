@@ -25,7 +25,6 @@
 #include "ISettingsModule.h"
 #include "IStructureDetailsView.h"
 #include "Input/Reply.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Layout/Visibility.h"
 #include "Materials/Material.h"
@@ -142,61 +141,6 @@ namespace RemoteControlPanelUtils
 	}
 }
 
-class FRemoteControlPanelInputProcessor : public IInputProcessor
-{
-public:
-	FRemoteControlPanelInputProcessor(TSharedPtr<SRemoteControlPanel> InOwner)
-	{
-		Owner = InOwner;
-	}
-
-	void SetOwner(TSharedPtr<SRemoteControlPanel> InOwner)
-	{
-		Owner = InOwner;
-	}
-
-	virtual ~FRemoteControlPanelInputProcessor() = default;
-
-	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
-	{
-	}
-
-	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
-	{
-		if (const TSharedPtr<SRemoteControlPanel> PinnedOwner = Owner.Pin())
-		{
-			if (PinnedOwner->IsModeActive(ERCPanelMode::Live))
-			{
-				return false;
-			}
-
-			if (!SlateApp.HasFocusedDescendants(PinnedOwner.ToSharedRef()))
-			{
-				return false;
-			}
-
-			if (InKeyEvent.GetKey() == EKeys::Delete)
-			{
-				PinnedOwner->DeleteEntity();
-				return true;
-			}
-
-			if (InKeyEvent.GetKey() == EKeys::F2)
-			{
-				PinnedOwner->RenameEntity();
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	virtual const TCHAR* GetDebugName() const override { return TEXT("RemoteControlInputInterceptor"); }
-
-private:
-	TWeakPtr<SRemoteControlPanel> Owner;
-};
-
 void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPreset* InPreset, TSharedPtr<IToolkitHost> InToolkitHost)
 {
 	OnLiveModeChange = InArgs._OnLiveModeChange;
@@ -268,7 +212,8 @@ void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPres
 				UpdateEntityDetailsView(EntityList->GetSelectedEntity());
 				UpdateRebindButtonVisibility();
 				CachedExposedPropertyArgs.Reset();
-			});
+			})
+		.CommandList(CommandList);
 
 	EntityList->OnSelectionChange().AddSP(this, &SRemoteControlPanel::UpdateEntityDetailsView);
 
@@ -464,9 +409,6 @@ void SRemoteControlPanel::Construct(const FArguments& InArgs, URemoteControlPres
 			]
 		];
 
-	InputProcessor = MakeShared<FRemoteControlPanelInputProcessor>(SharedThis(this));
-	FSlateApplication::Get().RegisterInputPreProcessor(InputProcessor);
-
 	RegisterEvents();
 	CacheLevelClasses();
 	Refresh();
@@ -479,8 +421,6 @@ SRemoteControlPanel::~SRemoteControlPanel()
 
 	SaveSettings();
 	UnregisterEvents();
-
-	FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 
 	// Clear the log
 	FRemoteControlLogger::Get().ClearLog();
@@ -503,6 +443,15 @@ void SRemoteControlPanel::Tick(const FGeometry& AllottedGeometry, const double I
 		TriggerMaterialCompiledRefresh();
 		bMaterialsCompiledThisFrame = false;
 	}
+}
+
+FReply SRemoteControlPanel::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
 }
 
 bool SRemoteControlPanel::IsExposed(const FRCExposesPropertyArgs& InPropertyArgs)
@@ -1225,32 +1174,30 @@ TSharedRef<SWidget> SRemoteControlPanel::BuildSignaturesModeContent()
 
 void SRemoteControlPanel::BindRemoteControlCommands()
 {
+	CommandList = MakeShared<FUICommandList>();
+
 	const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
 
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
-
-	FUICommandList& ActionList = *MainFrame.GetMainFrameCommandBindings();
-
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.SavePreset,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::SaveAsset),
 		FCanExecuteAction(),
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SRemoteControlPanel::CanSaveAsset));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		FGlobalEditorCommonCommands::Get().FindInContentBrowser,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::FindInContentBrowser),
 		FCanExecuteAction::CreateSP(this, &SRemoteControlPanel::CanFindInContentBrowser));
 
-	auto MapModeAction = [&ActionList, this](const TSharedPtr<FUICommandInfo>& InCommand, ERCPanelMode InMode)
+	auto MapModeAction = [&CommandList = CommandList, This=this](const TSharedPtr<FUICommandInfo>& InCommand, ERCPanelMode InMode)
 		{
-			ActionList.MapAction(
+			CommandList->MapAction(
 				InCommand,
-				FExecuteAction::CreateSP(this, &SRemoteControlPanel::SetActiveMode, InMode),
-				FCanExecuteAction::CreateSP(this, &SRemoteControlPanel::CanActivateMode, InMode),
-				FIsActionChecked::CreateSP(this, &SRemoteControlPanel::IsModeActive, InMode),
-				FIsActionButtonVisible::CreateSP(this, &SRemoteControlPanel::CanActivateMode, InMode));
+				FExecuteAction::CreateSP(This, &SRemoteControlPanel::SetActiveMode, InMode),
+				FCanExecuteAction::CreateSP(This, &SRemoteControlPanel::CanActivateMode, InMode),
+				FIsActionChecked::CreateSP(This, &SRemoteControlPanel::IsModeActive, InMode),
+				FIsActionButtonVisible::CreateSP(This, &SRemoteControlPanel::CanActivateMode, InMode));
 		};
 
 	MapModeAction(Commands.ActivateLogicMode    , ERCPanelMode::Controller);
@@ -1259,43 +1206,43 @@ void SRemoteControlPanel::BindRemoteControlCommands()
 	MapModeAction(Commands.ActivateProtocolsMode, ERCPanelMode::Protocols);
 	MapModeAction(Commands.ActivateOutputLogMode, ERCPanelMode::OutputLog);
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.DeleteEntity,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::DeleteEntity_Execute),
 		FCanExecuteAction::CreateSP(this, &SRemoteControlPanel::CanDeleteEntity));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.RenameEntity,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::RenameEntity_Execute),
 		FCanExecuteAction::CreateSP(this, &SRemoteControlPanel::CanRenameEntity));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.ChangePropId,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::ChangePropertyId_Execute),
 		FCanExecuteAction::CreateSP(this, &SRemoteControlPanel::CanChangePropertyId));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.CopyItem,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::CopyItem_Execute),
 		FCanExecuteAction(),
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SRemoteControlPanel::CanCopyItem));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.PasteItem,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::PasteItem_Execute),
 		FCanExecuteAction(),
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SRemoteControlPanel::CanPasteItem));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.DuplicateItem,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::DuplicateItem_Execute),
 		FCanExecuteAction(),
 		FGetActionCheckState(),
 		FIsActionButtonVisible::CreateSP(this, &SRemoteControlPanel::CanDuplicateItem));
 
-	ActionList.MapAction(
+	CommandList->MapAction(
 		Commands.UpdateValue,
 		FExecuteAction::CreateSP(this, &SRemoteControlPanel::UpdateValue_Execute),
 		FCanExecuteAction(),
@@ -1812,11 +1759,10 @@ void SRemoteControlPanel::GenerateToolbar()
 		];
 
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
 
 	UToolMenu* GeneratedToolbar = ToolMenus->FindMenu(DefaultRemoteControlPanelToolBarName);
 
-	GeneratedToolbar->Context = FToolMenuContext(MainFrame.GetMainFrameCommandBindings());
+	GeneratedToolbar->Context = FToolMenuContext(CommandList);
 
 	TSharedRef<class SWidget> ToolBarWidget = ToolMenus->GenerateWidget(GeneratedToolbar);
 
@@ -2015,11 +1961,10 @@ void SRemoteControlPanel::GenerateAuxiliaryToolbar()
 		];
 
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
 
 	UToolMenu* GeneratedToolbar = ToolMenus->FindMenu(AuxiliaryRemoteControlPanelToolBarName);
 
-	GeneratedToolbar->Context = FToolMenuContext(MainFrame.GetMainFrameCommandBindings());
+	GeneratedToolbar->Context = FToolMenuContext(CommandList);
 
 	TSharedRef<class SWidget> ToolBarWidget = ToolMenus->GenerateWidget(GeneratedToolbar);
 

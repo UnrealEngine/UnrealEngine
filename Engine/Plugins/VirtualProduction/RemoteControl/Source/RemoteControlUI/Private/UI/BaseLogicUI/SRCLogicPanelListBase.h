@@ -12,6 +12,7 @@
 #include "UI/Controller/RCControllerModel.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FUICommandList;
 class SRCLogicPanelBase;
 class SRemoteControlPanel;
 
@@ -125,6 +126,9 @@ protected:
 			Reset();
 		}
 	}
+
+	/** Command list to build context menus for */
+	TSharedPtr<FUICommandList> CommandList;
 
 	/** The parent Remote Control Panel widget*/
 	TWeakPtr<SRemoteControlPanel> RemoteControlPanelWeakPtr;

@@ -18,7 +18,6 @@
 #include "Engine/StaticMesh.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "IRemoteControlModule.h"
 #include "Kismet2/ComponentEditorUtils.h"
 #include "LevelEditorSubsystem.h"
@@ -696,29 +695,6 @@ void FRemoteControlUIModule::BindRemoteControlCommands()
 
 void FRemoteControlUIModule::UnbindRemoteControlCommands()
 {
-	if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
-	{
-		const FRemoteControlCommands& Commands = FRemoteControlCommands::Get();
-
-		IMainFrameModule& MainFrame = FModuleManager::Get().LoadModuleChecked<IMainFrameModule>("MainFrame");
-
-		FUICommandList& ActionList = *MainFrame.GetMainFrameCommandBindings();
-
-		ActionList.UnmapAction(Commands.SavePreset);
-		ActionList.UnmapAction(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
-		ActionList.UnmapAction(Commands.ActivateLogicMode);
-		ActionList.UnmapAction(Commands.ActivateDetailsMode);
-		ActionList.UnmapAction(Commands.ActivateSignatureMode);
-		ActionList.UnmapAction(Commands.ActivateProtocolsMode);
-		ActionList.UnmapAction(Commands.ActivateOutputLogMode);
-		ActionList.UnmapAction(Commands.DeleteEntity);
-		ActionList.UnmapAction(Commands.RenameEntity);
-		ActionList.UnmapAction(Commands.CopyItem);
-		ActionList.UnmapAction(Commands.PasteItem);
-		ActionList.UnmapAction(Commands.DuplicateItem);
-		ActionList.UnmapAction(Commands.UpdateValue);
-	}
-
 	FRemoteControlCommands::Unregister();
 }
 
