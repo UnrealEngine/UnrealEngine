@@ -6,7 +6,7 @@
 #include "Misc/ScopeExit.h"
 #include "UObject/UnrealType.h"
 #include "Templates/UniquePtr.h"
-#include "GenericPlatform/GenericPlatformCriticalSection.h"
+#include "HAL/CriticalSection.h"
 #include "Dataflow/DataflowContextCache.h"
 #include "Serialization/Archive.h"
 

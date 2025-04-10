@@ -1,19 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	MacPlatformProcess.mm: Mac implementations of Process functions
-=============================================================================*/
+#include "Unix/UnixPlatformMutex.h"
 
-#include "Mac/MacCriticalSection.h"
+#include "Containers/StringConv.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "Misc/App.h"
-#include "Misc/DateTime.h"
-#include "Apple/PreAppleSystemHeaders.h"
-#include <mach-o/dyld.h>
-#include <libproc.h>
-#include "Apple/PostAppleSystemHeaders.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
 
-FMacSystemWideCriticalSection::FMacSystemWideCriticalSection(const FString& InName, FTimespan InTimeout)
+#include <fcntl.h>
+#include <float.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+namespace UE
+{
+
+FUnixSystemWideMutex::FUnixSystemWideMutex(const FString& InName, FTimespan InTimeout)
 {
 	check(InName.Len() > 0);
 	check(InTimeout >= FTimespan::Zero());
@@ -34,6 +37,7 @@ FMacSystemWideCriticalSection::FMacSystemWideCriticalSection(const FString& InNa
 		}
 
 		// If the file is open, try to lock it, but don't block. If the file is already locked by another process or another thread, blocking here may not honor InTimeout.
+		// NOTE: In old Linux kernels, flock() wasn't always atomic, but in recent ones, that was fixed and flock() is expected to be an atomic operation.
 		if (FileHandle != -1 && flock(FileHandle, LOCK_EX | LOCK_NB) == 0)
 		{
 			return; // Lock was successfully taken.
@@ -56,17 +60,17 @@ FMacSystemWideCriticalSection::FMacSystemWideCriticalSection(const FString& InNa
 	}
 }
 
-FMacSystemWideCriticalSection::~FMacSystemWideCriticalSection()
+FUnixSystemWideMutex::~FUnixSystemWideMutex()
 {
 	Release();
 }
 
-bool FMacSystemWideCriticalSection::IsValid() const
+bool FUnixSystemWideMutex::IsValid() const
 {
 	return FileHandle != -1;
 }
 
-void FMacSystemWideCriticalSection::Release()
+void FUnixSystemWideMutex::Release()
 {
 	if (IsValid())
 	{
@@ -75,3 +79,5 @@ void FMacSystemWideCriticalSection::Release()
 		FileHandle = -1;
 	}
 }
+
+} // UE

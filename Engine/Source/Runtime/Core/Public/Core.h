@@ -46,7 +46,7 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "HAL/PlatformTime.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/PlatformProcess.h"
-#include "GenericPlatform/GenericPlatformCriticalSection.h"
+#include "GenericPlatform/GenericPlatformMutex.h"
 #include "HAL/CriticalSection.h"
 #include "GenericPlatform/GenericPlatformAtomics.h"
 #include "HAL/PlatformAtomics.h"

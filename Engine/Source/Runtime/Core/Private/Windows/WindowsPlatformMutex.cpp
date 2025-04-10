@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Windows/WindowsCriticalSection.h"
-#include "Misc/AssertionMacros.h"
-#include "Math/UnrealMathUtility.h"
+#include "Windows/WindowsPlatformMutex.h"
+
 #include "Containers/UnrealString.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/AssertionMacros.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 
-FWindowsSystemWideCriticalSection::FWindowsSystemWideCriticalSection(const FString& InName, FTimespan InTimeout)
+namespace UE
+{
+
+FWindowsSystemWideMutex::FWindowsSystemWideMutex(const FString& InName, FTimespan InTimeout)
 {
 	// Check for valid name length not exceeding the Window mutex name length limit
 	check(InName.Len() > 0)
@@ -52,17 +56,17 @@ FWindowsSystemWideCriticalSection::FWindowsSystemWideCriticalSection(const FStri
 	}
 }
 
-FWindowsSystemWideCriticalSection::~FWindowsSystemWideCriticalSection()
+FWindowsSystemWideMutex::~FWindowsSystemWideMutex()
 {
 	Release();
 }
 
-bool FWindowsSystemWideCriticalSection::IsValid() const
+bool FWindowsSystemWideMutex::IsValid() const
 {
 	return Mutex != NULL;
 }
 
-void FWindowsSystemWideCriticalSection::Release()
+void FWindowsSystemWideMutex::Release()
 {
 	if (IsValid())
 	{
@@ -73,5 +77,7 @@ void FWindowsSystemWideCriticalSection::Release()
 		Mutex = NULL;
 	}
 }
+
+} // UE
 
 #include "Windows/HideWindowsPlatformTypes.h"

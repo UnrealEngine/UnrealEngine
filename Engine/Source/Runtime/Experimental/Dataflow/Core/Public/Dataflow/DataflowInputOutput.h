@@ -8,7 +8,7 @@
 #include "Dataflow/DataflowAnyType.h"
 #include "Templates/Function.h"
 #include "Async/Async.h"
-#include "GenericPlatform/GenericPlatformCriticalSection.h"
+#include "HAL/CriticalSection.h"
 
 #include "DataflowInputOutput.generated.h"
 

@@ -4,7 +4,7 @@
 #include "Misc/Timespan.h"
 #include "HAL/PlatformProperties.h"
 #include "HAL/PlatformProcess.h"
-#include "GenericPlatform/GenericPlatformCriticalSection.h"
+#include "GenericPlatform/GenericPlatformMutex.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
 #include "HAL/FileManager.h"
@@ -690,9 +690,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-FSystemWideCriticalSectionNotImplemented::FSystemWideCriticalSectionNotImplemented(const FString& Name, FTimespan Timeout)
+UE::FPlatformSystemWideMutexNotImplemented::FPlatformSystemWideMutexNotImplemented(const FString& Name, FTimespan Timeout)
 {
-	UE_LOG(LogHAL, Fatal, TEXT("FSystemWideCriticalSection not implemented on this platform"));
+	UE_LOG(LogHAL, Fatal, TEXT("FPlatformSystemWideMutex not implemented on this platform."));
 }
 
 void FGenericPlatformProcess::TearDown()

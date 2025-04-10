@@ -1,20 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Unix/UnixCriticalSection.h"
+#include "Mac/MacPlatformMutex.h"
 
-#include "Containers/StringConv.h"
-#include "HAL/CriticalSection.h"
-#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
-#include "Math/UnrealMathUtility.h"
-#include "Misc/AssertionMacros.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
+#include "Apple/PreAppleSystemHeaders.h"
+#include <mach-o/dyld.h>
+#include <libproc.h>
+#include "Apple/PostAppleSystemHeaders.h"
 
-#include <fcntl.h>
-#include <float.h>
-#include <sys/file.h>
-#include <unistd.h>
+namespace UE
+{
 
-FUnixSystemWideCriticalSection::FUnixSystemWideCriticalSection(const FString& InName, FTimespan InTimeout)
+FMacSystemWideMutex::FMacSystemWideMutex(const FString& InName, FTimespan InTimeout)
 {
 	check(InName.Len() > 0);
 	check(InTimeout >= FTimespan::Zero());
@@ -35,7 +34,6 @@ FUnixSystemWideCriticalSection::FUnixSystemWideCriticalSection(const FString& In
 		}
 
 		// If the file is open, try to lock it, but don't block. If the file is already locked by another process or another thread, blocking here may not honor InTimeout.
-		// NOTE: In old Linux kernels, flock() wasn't always atomic, but in recent ones, that was fixed and flock() is expected to be an atomic operation.
 		if (FileHandle != -1 && flock(FileHandle, LOCK_EX | LOCK_NB) == 0)
 		{
 			return; // Lock was successfully taken.
@@ -58,17 +56,17 @@ FUnixSystemWideCriticalSection::FUnixSystemWideCriticalSection(const FString& In
 	}
 }
 
-FUnixSystemWideCriticalSection::~FUnixSystemWideCriticalSection()
+FMacSystemWideMutex::~FMacSystemWideMutex()
 {
 	Release();
 }
 
-bool FUnixSystemWideCriticalSection::IsValid() const
+bool FMacSystemWideMutex::IsValid() const
 {
 	return FileHandle != -1;
 }
 
-void FUnixSystemWideCriticalSection::Release()
+void FMacSystemWideMutex::Release()
 {
 	if (IsValid())
 	{
@@ -77,3 +75,5 @@ void FUnixSystemWideCriticalSection::Release()
 		FileHandle = -1;
 	}
 }
+
+} // UE
