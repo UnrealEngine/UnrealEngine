@@ -449,6 +449,7 @@ namespace HordeServer.Accounts
 			payload[ClaimTypes.Name] = subject.Name;
 			payload[ClaimTypes.Email] = subject.Email;
 			payload[HordeClaimTypes.AccountId] = subject.Id.ToString();
+			payload[HordeClaimTypes.User] = subject.Login;
 			
 			foreach (IUserClaim claim in subject.Claims)
 			{
