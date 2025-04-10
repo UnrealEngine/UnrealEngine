@@ -14,7 +14,7 @@ namespace HordeServer
 	public class ComputeServerConfig : PluginServerConfig
 	{
 		/// <summary>
-		/// Whether to enable the upgrade task source.
+		/// Whether to enable the upgrade task source, always upgrading agents to the latest version
 		/// </summary>
 		public bool EnableUpgradeTasks { get; set; } = true;
 

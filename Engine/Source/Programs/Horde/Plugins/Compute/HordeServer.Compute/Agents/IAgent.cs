@@ -469,6 +469,17 @@ namespace HordeServer.Agents
 		}
 		
 		/// <summary>
+		/// Checks whether an agent wants to auto-update itself
+		/// </summary>
+		/// <param name="agent">Agent to query</param>
+		/// <returns>Default true, unless explicitly set to false</returns>
+		public static bool IsAutoUpdateEnabled(this IAgent agent)
+		{
+			string? value = agent.GetPropertyValues(KnownPropertyNames.AutoUpdate).FirstOrDefault();
+			return String.IsNullOrEmpty(value) || !String.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+		}
+		
+		/// <summary>
 		/// Get optional tool ID as reported by agent
 		/// <see cref="KnownPropertyNames.ToolId" />
 		/// </summary>

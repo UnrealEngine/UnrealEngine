@@ -156,6 +156,19 @@ public class AgentServiceTest : BuildTestSetup
 	}
 	
 	[TestMethod]
+	[DataRow($"unset=null", true)]
+	[DataRow($"{KnownPropertyNames.AutoUpdate}=true", true)]
+	[DataRow($"{KnownPropertyNames.AutoUpdate}=TrUE", true)]
+	[DataRow($"{KnownPropertyNames.AutoUpdate}=false", false)]
+	[DataRow($"{KnownPropertyNames.AutoUpdate}=FaLse", false)]
+	public async Task Properties_AutoUpdate_Async(string property, bool expected)
+	{
+		IAgent newAgent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId("agent1"), AgentMode.Dedicated, false, ""));
+		IAgent agent = await AgentService.CreateSessionAsync(newAgent, new RpcAgentCapabilities([property]), "test");
+		Assert.AreEqual(expected, agent.IsAutoUpdateEnabled());
+	}
+	
+	[TestMethod]
 	public async Task Properties_ServerDefined_AgentCannotOverride_Async()
 	{
 		IAgent newAgent = await AgentService.CreateAgentAsync(new CreateAgentOptions(new AgentId("agent1"), AgentMode.Dedicated, false, ""));

@@ -93,9 +93,15 @@ public static class KnownPropertyNames
 	public const string WineEnabled = "WineEnabled";
 	
 	/// <summary>
-	/// Whether the agent is trusted
+	/// Whether the agent is trusted (boolean)
 	/// </summary>
 	public const string Trusted = "Trusted";
+	
+	/// <summary>
+	/// Whether the agent want to receive software updates from the server (boolean)
+	/// In some cases, an external script/process will take care of updating the agent (for example, Unreal Toolbox)
+	/// </summary>
+	public const string AutoUpdate = "AutoUpdate";
 	
 	/// <summary>
 	/// ID of current lease

@@ -43,6 +43,11 @@ namespace HordeServer.Tasks
 			{
 				return SkipAsync(cancellationToken);
 			}
+			
+			if (!agent.IsAutoUpdateEnabled())
+			{
+				return SkipAsync(cancellationToken);
+			}
 
 			(ITool, IToolDeployment)? required = await GetRequiredSoftwareVersionAsync(agent, cancellationToken);
 			if (required == null)
