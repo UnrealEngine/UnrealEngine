@@ -312,10 +312,10 @@ TSharedPtr<SWidget> SChaosClothAssetEditorRestSpaceViewport::BuildViewportToolba
 		UToolMenu* ToolbarMenu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		ToolbarMenu->StyleName = "ViewportToolbar";
 		
-		ToolbarMenu->FindOrAddSection("Left");
+		ToolbarMenu->AddSection("Left");
 		
 		{
-			FToolMenuSection& RightSection = ToolbarMenu->FindOrAddSection("Right");
+			FToolMenuSection& RightSection = ToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			
 			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowAll()));

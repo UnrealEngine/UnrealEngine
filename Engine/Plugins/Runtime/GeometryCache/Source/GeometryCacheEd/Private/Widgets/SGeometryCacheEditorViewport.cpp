@@ -236,12 +236,12 @@ TSharedPtr<SWidget> SGeometryCacheEditorViewport::BuildViewportToolbar()
 
 		// Add the left-aligned part of the viewport toolbar.
 		{
-			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
 		}
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
-			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
+			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
 			// Add the "Camera" submenu.

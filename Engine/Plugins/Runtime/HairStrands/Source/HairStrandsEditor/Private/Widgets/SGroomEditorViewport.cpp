@@ -361,9 +361,9 @@ TSharedPtr<SWidget> SGroomEditorViewport::BuildViewportToolbar()
 		UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(ViewportToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		ToolMenu->StyleName = "ViewportToolbar";
 		
-		ToolMenu->FindOrAddSection("Left");
+		ToolMenu->AddSection("Left");
 		
-		FToolMenuSection& RightSection = ToolMenu->FindOrAddSection("Right");
+		FToolMenuSection& RightSection = ToolMenu->AddSection("Right");
 		RightSection.Alignment = EToolMenuSectionAlign::Last;
 		
 		

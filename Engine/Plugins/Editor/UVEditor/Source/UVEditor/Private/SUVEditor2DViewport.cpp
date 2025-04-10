@@ -167,7 +167,7 @@ TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()
 		Toolbar->StyleName = "ViewportToolbar";
 		
 		{
-			FToolMenuSection& LeftSection = Toolbar->FindOrAddSection("Left");
+			FToolMenuSection& LeftSection = Toolbar->AddSection("Left");
 			
 			{
 				FToolMenuEntry& TransformEntry = LeftSection.AddSubMenu(
@@ -176,7 +176,7 @@ TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()
 					LOCTEXT("TransformsSubmenuTooltip", "Viewport-related transforms tools"),
 					FNewToolMenuDelegate::CreateLambda([](UToolMenu* ToolMenu)
 					{
-						FToolMenuSection& TransformToolsSection = ToolMenu->FindOrAddSection(
+						FToolMenuSection& TransformToolsSection = ToolMenu->AddSection(
 							"TransformTools",
 							LOCTEXT("TransformToolsLabel", "Transform Tools")
 						);
@@ -204,7 +204,7 @@ TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()
 					LOCTEXT("MeshElementSelectionSubmenuTooltip", "Mesh Element Selection settings in the viewport"),
 					FNewToolMenuDelegate::CreateLambda([](UToolMenu* ToolMenu)
 					{
-						FToolMenuSection& ElementSection = ToolMenu->FindOrAddSection(
+						FToolMenuSection& ElementSection = ToolMenu->AddSection(
 							"Element Selection",
 							LOCTEXT("ElementSelectionLabel", "Element Selection")
 						);
@@ -247,7 +247,7 @@ TSharedPtr<SWidget> SUVEditor2DViewport::BuildViewportToolbar()
 		}
 		
 		{
-			FToolMenuSection& RightSection = Toolbar->FindOrAddSection("Right");
+			FToolMenuSection& RightSection = Toolbar->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 		}
 	}

@@ -2067,7 +2067,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 			// Add the left-aligned part of the viewport toolbar.
 			{
-				FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
+				FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
 
 				LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
 				UE::LevelEditor::ExtendTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
@@ -2078,7 +2078,7 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 
 			// Add the right-aligned part of the viewport toolbar.
 			{
-				FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
+				FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
 				RightSection.Alignment = EToolMenuSectionAlign::Last;
 
 				// Add the "Camera" submenu.
@@ -2164,18 +2164,18 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				// The following sections names are used in STransformViewportToolBar::MakeTransformToolBar(...),
 				// This allows legacy extensions to be added directly to the toolbar.
 
-				ViewportToolbarMenu->FindOrAddSection("Transform").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->FindOrAddSection("LocationGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->FindOrAddSection("RotationGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->FindOrAddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->FindOrAddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
-				ViewportToolbarMenu->FindOrAddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("Transform").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("LocationGridSnap").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("RotationGridSnap").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("Layer2DSnap").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("ScaleGridSnap").Alignment = EToolMenuSectionAlign::Last;
+				ViewportToolbarMenu->AddSection("CameraSpeed").Alignment = EToolMenuSectionAlign::Last;
 			}
 			
 			{
 				// The viewport sizing entries should _always_ be the last section.
 				// Doing otherwise breaks the customized behavior of the overflow menu.
-				FToolMenuSection& SizingSection = ViewportToolbarMenu->FindOrAddSection("ViewportSizing");
+				FToolMenuSection& SizingSection = ViewportToolbarMenu->AddSection("ViewportSizing");
 				SizingSection.Alignment = EToolMenuSectionAlign::Last;
 				SizingSection.AddEntry(UE::LevelEditor::CreateViewportSizingSubmenu());
 			}
@@ -2287,7 +2287,7 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 		ToolbarMenu->bSeparateSections = false;
 		
 		{
-			FToolMenuSection& LeftSection = ToolbarMenu->FindOrAddSection("Left");
+			FToolMenuSection& LeftSection = ToolbarMenu->AddSection("Left");
 			LeftSection.AddEntry(FToolMenuEntry::InitDynamicEntry(
 				"DynamicPIEDetachHint",
 				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
@@ -2328,7 +2328,7 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 		}
 		
 		{
-			FToolMenuSection& RightSection = ToolbarMenu->FindOrAddSection("Right");
+			FToolMenuSection& RightSection = ToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			
 			RightSection.AddEntry(UE::LevelEditor::CreatePIEPerformanceAndScalabilitySubmenu());

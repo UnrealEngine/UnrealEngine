@@ -59,9 +59,9 @@ TSharedPtr<SWidget> SUVEditor3DViewport::BuildViewportToolbar()
 		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		Toolbar->StyleName = "ViewportToolbar";
 		
-		Toolbar->FindOrAddSection("Left");
+		Toolbar->AddSection("Left");
 		
-		FToolMenuSection& RightSection = Toolbar->FindOrAddSection("Right");
+		FToolMenuSection& RightSection = Toolbar->AddSection("Right");
 		RightSection.Alignment = EToolMenuSectionAlign::Last;
 		
 		{

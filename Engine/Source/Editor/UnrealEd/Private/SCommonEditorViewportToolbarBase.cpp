@@ -374,13 +374,13 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 			
 			ViewportToolbarMenu->StyleName = "ViewportToolbar";
 			
-			FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
+			FToolMenuSection& LeftSection = ViewportToolbarMenu->AddSection("Left");
 			{
 				LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
 				LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 			}
 			
-			FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
+			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			{
 				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());

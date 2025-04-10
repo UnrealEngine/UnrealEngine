@@ -55,6 +55,16 @@ public:
 
 	void RemoveSection(const FName SectionName);
 
+	/**
+	 * Add a section to the menu.
+	 * When adding sections while registering a menu with UToolMenus::Get()->RegisterMenu(), always use this function.
+	 * This will ensure that sections have the right label and are presented in the intended order
+	 * regardless of when menu extensions are performed. 
+	 * @param SectionName The name of the section.
+	 * @param InLabel The label to set on the section.
+	 * @param InPosition The position of the section within its parent menu.
+	 * @return A reference to the created section.
+	 */
 	FToolMenuSection& AddSection(const FName SectionName, const TAttribute< FText >& InLabel = TAttribute<FText>(), const FToolMenuInsert InPosition = FToolMenuInsert());
 
 	/**

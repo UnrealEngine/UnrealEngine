@@ -133,7 +133,7 @@ TSharedPtr<SWidget> SDataflowSimulationViewport::BuildViewportToolbar()
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		Menu->StyleName = "ViewportToolbar";
 		
-		Menu->FindOrAddSection("Left");
+		Menu->AddSection("Left");
 		
 		{
 			FToolMenuSection& RightSection = Menu->AddSection("Right");
