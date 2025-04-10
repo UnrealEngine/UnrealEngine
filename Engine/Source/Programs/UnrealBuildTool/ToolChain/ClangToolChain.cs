@@ -234,8 +234,8 @@ namespace UnrealBuildTool
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)
 		{
 			base.GetExternalDependencies(ExternalDependencies);
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(LazyInfo.Value.Clang));
-			ExternalDependencies.Add(FileItem.GetItemByFileReference(LazyInfo.Value.Archiver));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(Info.Clang));
+			ExternalDependencies.Add(FileItem.GetItemByFileReference(Info.Archiver));
 		}
 
 		public override FileReference? GetCppCompilerPath()

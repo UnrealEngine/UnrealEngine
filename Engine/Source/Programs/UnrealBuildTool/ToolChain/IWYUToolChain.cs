@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 			string DevPath = ""; //@"include-what-you-use-0.19\vs_projects\bin\RelWithDebInfo";
 
 			FileReference IWYUPath = FileReference.Combine(Unreal.EngineDirectory, RelativePathToIWYUDirectory, DevPath, @"include-what-you-use.exe");
-			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, null!, Logger);
+			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, IWYUPath, Logger);
 		}
 
 		protected override string GetFileNameFromExtension(string AbsolutePath, string Extension)
