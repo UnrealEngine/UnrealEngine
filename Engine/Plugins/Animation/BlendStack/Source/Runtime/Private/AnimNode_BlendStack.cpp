@@ -969,26 +969,7 @@ static void RequestInertialBlend(const FAnimationUpdateContext& Context, float B
 
 	if (BlendTime > 0.0f)
 	{
-		UE::Anim::IInertializationRequester* InertializationRequester = nullptr;
-		// If was have an inertialization node tag, find the corresponding node
-		if (InertialBlendNodeTag != NAME_None)
-		{
-			InertializationRequester = Context.FindMessage<UE::Anim::IInertializationRequester>([&InertialBlendNodeTag](UE::Anim::IInertializationRequester& InMessage)
-				{
-					if (InMessage.GetTag() == InertialBlendNodeTag)
-					{
-						return true;
-					}
-					return false;
-				});
-			ensureMsgf(InertializationRequester, TEXT("FAnimNode_BlendStack with inertialization node tag '%s' could not find a matching node to inertialize"), *InertialBlendNodeTag.ToString());
-
-		}
-		else
-		{
-			InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
-		}
-		
+		UE::Anim::IInertializationRequester* InertializationRequester = Context.GetMessage<UE::Anim::IInertializationRequester>();
 		if (InertializationRequester)
 		{
 			FInertializationRequest Request;

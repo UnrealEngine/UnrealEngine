@@ -274,11 +274,7 @@ void FAnimNode_Inertialization::RequestInertialization(const FInertializationReq
 {
 	if (Request.Duration >= 0.0f)
 	{
-		// If the request has a specific tag, it needs to match ours
-		if (Request.Tag == NAME_None || Request.Tag == GetTag())
-		{
-			RequestQueue.AddUnique(Request);
-		}
+		RequestQueue.AddUnique(Request);
 	}
 }
 
@@ -465,6 +461,16 @@ void FAnimNode_Inertialization::Evaluate_AnyThread(FPoseContext& Output)
 		DeltaTime = 0.0f;
 
 		return;
+	}
+
+	// Filter requests with tags that do not match ours
+	for (int32 RequestIndex = RequestQueue.Num()-1; RequestIndex >= 0; --RequestIndex)
+	{
+		const FInertializationRequest& Request = RequestQueue[RequestIndex];
+		if (Request.Tag != NAME_None && Request.Tag != GetTag())
+		{
+			RequestQueue.RemoveAtSwap(RequestIndex);
+		}
 	}
 
 	// Update the inertialization state if a new inertialization request is pending

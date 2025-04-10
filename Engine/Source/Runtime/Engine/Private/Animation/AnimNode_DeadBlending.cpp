@@ -708,11 +708,7 @@ void FAnimNode_DeadBlending::RequestInertialization(const FInertializationReques
 {
 	if (Request.Duration >= 0.0f)
 	{
-		// If the request has a specific tag, it needs to match ours
-		if (Request.Tag == NAME_None || Request.Tag == GetTag())
-		{
-			RequestQueue.AddUnique(Request);
-		}
+		RequestQueue.AddUnique(Request);
 	}
 }
 
@@ -934,104 +930,111 @@ void FAnimNode_DeadBlending::Evaluate_AnyThread(FPoseContext& Output)
 
 	if (!RequestQueue.IsEmpty())
 	{
-		const int32 NumSkeletonBones = UE::Anim::DeadBlending::Private::GetNumSkeletonBones(Output.AnimInstanceProxy->GetRequiredBones());
 
 		// Find shortest request
-
 		int32 ShortestRequestIdx = INDEX_NONE;
 		float ShortestRequestDuration = UE_MAX_FLT;
 		for (int32 RequestIdx = 0; RequestIdx < RequestQueue.Num(); RequestIdx++)
 		{
-			if (RequestQueue[RequestIdx].Duration < ShortestRequestDuration)
+			const FInertializationRequest& Request = RequestQueue[RequestIdx];
+			
+			// If the request has a specific tag, it needs to match ours
+			if (Request.Tag == NAME_None || Request.Tag == GetTag())
 			{
-				ShortestRequestIdx = RequestIdx;
-				ShortestRequestDuration = RequestQueue[RequestIdx].Duration;
+				if (Request.Duration < ShortestRequestDuration)
+				{
+					ShortestRequestIdx = RequestIdx;
+					ShortestRequestDuration = Request.Duration;
+				}
 			}
 		}
 
-		// Record Request
-
-		InertializationTime = 0.0f;
-		InertializationDuration = BlendTimeMultiplier * RequestQueue[ShortestRequestIdx].Duration;
-		InertializationDurationPerBone.Init(InertializationDuration, NumSkeletonBones);
-
-		const USkeleton* TargetSkeleton = Output.AnimInstanceProxy->GetRequiredBones().GetSkeletonAsset();
-		if (RequestQueue[ShortestRequestIdx].BlendProfile)
+		if (ShortestRequestIdx != INDEX_NONE)
 		{
-			RequestQueue[ShortestRequestIdx].BlendProfile->FillSkeletonBoneDurationsArray(InertializationDurationPerBone, InertializationDuration, TargetSkeleton);
-		}
-		else if (DefaultBlendProfile)
-		{
-			DefaultBlendProfile->FillSkeletonBoneDurationsArray(InertializationDurationPerBone, InertializationDuration, TargetSkeleton);
-		}
+			const int32 NumSkeletonBones = UE::Anim::DeadBlending::Private::GetNumSkeletonBones(Output.AnimInstanceProxy->GetRequiredBones());
 
-		// Cache the maximum duration across all bones (so we know when to deactivate the inertialization request)
-		InertializationMaxDuration = FMath::Max(InertializationDuration, *Algo::MaxElement(InertializationDurationPerBone));
+			// Record Request
 
-		if (RequestQueue[ShortestRequestIdx].bUseBlendMode)
-		{
-			InertializationBlendMode = RequestQueue[ShortestRequestIdx].BlendMode;
-			InertializationCustomBlendCurve = RequestQueue[ShortestRequestIdx].CustomBlendCurve;
-		}
+			InertializationTime = 0.0f;
+			InertializationDuration = BlendTimeMultiplier * RequestQueue[ShortestRequestIdx].Duration;
+			InertializationDurationPerBone.Init(InertializationDuration, NumSkeletonBones);
+
+			const USkeleton* TargetSkeleton = Output.AnimInstanceProxy->GetRequiredBones().GetSkeletonAsset();
+			if (RequestQueue[ShortestRequestIdx].BlendProfile)
+			{
+				RequestQueue[ShortestRequestIdx].BlendProfile->FillSkeletonBoneDurationsArray(InertializationDurationPerBone, InertializationDuration, TargetSkeleton);
+			}
+			else if (DefaultBlendProfile)
+			{
+				DefaultBlendProfile->FillSkeletonBoneDurationsArray(InertializationDurationPerBone, InertializationDuration, TargetSkeleton);
+			}
+
+			// Cache the maximum duration across all bones (so we know when to deactivate the inertialization request)
+			InertializationMaxDuration = FMath::Max(InertializationDuration, *Algo::MaxElement(InertializationDurationPerBone));
+
+			if (RequestQueue[ShortestRequestIdx].bUseBlendMode)
+			{
+				InertializationBlendMode = RequestQueue[ShortestRequestIdx].BlendMode;
+				InertializationCustomBlendCurve = RequestQueue[ShortestRequestIdx].CustomBlendCurve;
+			}
 
 #if ANIM_TRACE_ENABLED
-		InertializationRequestDescription = RequestQueue[ShortestRequestIdx].DescriptionString;
-		InertializationRequestNodeId = RequestQueue[ShortestRequestIdx].NodeId;
-		InertializationRequestAnimInstance = RequestQueue[ShortestRequestIdx].AnimInstance;
+			InertializationRequestDescription = RequestQueue[ShortestRequestIdx].DescriptionString;
+			InertializationRequestNodeId = RequestQueue[ShortestRequestIdx].NodeId;
+			InertializationRequestAnimInstance = RequestQueue[ShortestRequestIdx].AnimInstance;
 #endif
 
-		// Override with defaults
+			// Override with defaults
 
-		if (bAlwaysUseDefaultBlendSettings)
-		{
-			InertializationDuration = BlendTimeMultiplier * DefaultBlendDuration;
-			InertializationDurationPerBone.Init(BlendTimeMultiplier * DefaultBlendDuration, NumSkeletonBones);
-			InertializationMaxDuration = BlendTimeMultiplier * DefaultBlendDuration;
-			InertializationBlendMode = DefaultBlendMode;
-			InertializationCustomBlendCurve = DefaultCustomBlendCurve;
+			if (bAlwaysUseDefaultBlendSettings)
+			{
+				InertializationDuration = BlendTimeMultiplier * DefaultBlendDuration;
+				InertializationDurationPerBone.Init(BlendTimeMultiplier * DefaultBlendDuration, NumSkeletonBones);
+				InertializationMaxDuration = BlendTimeMultiplier * DefaultBlendDuration;
+				InertializationBlendMode = DefaultBlendMode;
+				InertializationCustomBlendCurve = DefaultCustomBlendCurve;
+			}
+
+			check(InertializationDuration != UE_MAX_FLT);
+			check(InertializationMaxDuration != UE_MAX_FLT);
+
+			// Initialize the recorded pose state at the point of transition
+
+			if (!PrevPoseSnapshot.IsEmpty() && !CurrPoseSnapshot.IsEmpty())
+			{
+				// We have two previous poses and so can initialize as normal.
+
+				InitFrom(
+					Output.Pose,
+					Output.Curve,
+					Output.CustomAttributes,
+					PrevPoseSnapshot,
+					CurrPoseSnapshot);
+			}
+			else if (!CurrPoseSnapshot.IsEmpty())
+			{
+				// We only have a single previous pose. Repeat this pose assuming zero velocity.
+
+				InitFrom(
+					Output.Pose,
+					Output.Curve,
+					Output.CustomAttributes,
+					CurrPoseSnapshot,
+					CurrPoseSnapshot);
+			}
+			else
+			{
+				// This should never happen because we are not able to issue an inertialization 
+				// requested until we have at least one pose recorded in the snapshots.
+				check(false);
+			}
+
+			// Set state to active
+
+			InertializationState = EInertializationState::Active;
 		}
-
-		check(InertializationDuration != UE_MAX_FLT);
-		check(InertializationMaxDuration != UE_MAX_FLT);
-
 		// Reset Request Queue
-
 		RequestQueue.Reset();
-
-		// Initialize the recorded pose state at the point of transition
-
-		if (!PrevPoseSnapshot.IsEmpty() && !CurrPoseSnapshot.IsEmpty())
-		{
-			// We have two previous poses and so can initialize as normal.
-
-			InitFrom(
-				Output.Pose,
-				Output.Curve,
-				Output.CustomAttributes,
-				PrevPoseSnapshot,
-				CurrPoseSnapshot);
-		}
-		else if (!CurrPoseSnapshot.IsEmpty())
-		{
-			// We only have a single previous pose. Repeat this pose assuming zero velocity.
-
-			InitFrom(
-				Output.Pose,
-				Output.Curve,
-				Output.CustomAttributes,
-				CurrPoseSnapshot,
-				CurrPoseSnapshot);
-		}
-		else
-		{
-			// This should never happen because we are not able to issue an inertialization 
-			// requested until we have at least one pose recorded in the snapshots.
-			check(false);
-		}
-
-		// Set state to active
-
-		InertializationState = EInertializationState::Active;
 	}
 
 	// Update Time Since Transition and deactivate if blend is over

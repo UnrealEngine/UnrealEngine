@@ -39,7 +39,8 @@ struct FInertializationRequest
 			(A.BlendProfile == B.BlendProfile) &&
 			(A.bUseBlendMode == B.bUseBlendMode) &&
 			(A.BlendMode == B.BlendMode) &&
-			(A.CustomBlendCurve == B.CustomBlendCurve);
+			(A.CustomBlendCurve == B.CustomBlendCurve) &&
+			(A.Tag == B.Tag);
 	}
 
 	friend bool operator!=(const FInertializationRequest& A, const FInertializationRequest& B)
