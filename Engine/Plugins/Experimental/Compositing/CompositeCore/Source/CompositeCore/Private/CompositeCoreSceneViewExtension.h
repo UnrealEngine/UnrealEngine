@@ -18,6 +18,21 @@ struct FScreenPassTextureSlice;
 class UMaterialInterface;
 class UTexture;
 
+enum class EPostProcessMaterialInput : uint32;
+
+namespace UE
+{
+	namespace CompositeCore
+	{
+		/** External pooled render target and its accompanying metadata. */
+		struct FExternalRenderTarget
+		{
+			TRefCountPtr<IPooledRenderTarget> RenderTarget = {};
+			FResourceMetadata Metadata = {};
+		};
+	}
+}
+
 class FCompositeCoreSceneViewExtension : public FWorldSceneViewExtension
 {
 public:
@@ -61,18 +76,38 @@ protected:
 	//~ End ISceneViewExtension Interface
 
 private:
+	using FExternalTextureMap = TSortedMap<int32, UE::CompositeCore::FPassInput>;
+
 	/* Getter for the frame render work, either from the actor or default. */
 	const UE::CompositeCore::FPostRenderWork& GetRenderWork() const;
 
 	/* Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
 
-	TSortedMap<int32, FScreenPassTextureSlice> CreateInputOverridesMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
+	/* Convenience function to create an override map of external textures. */
+	FExternalTextureMap CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs) const;
+	
+	/* Convenience function to update the next pass inputs from the last pass' output. */
+	void UpdateNextPassInputs(
+		FRDGBuilder& GraphBuilder,
+		const UE::CompositeCore::FPassOutput& InOutput,
+		const int32 BindingIndex,
+		UE::CompositeCore::FPassInputArray& InOutInputs,
+		FExternalTextureMap& InOutExternalTextures
+	);
 
-	bool ApplyPasses_Recursive(FRDGBuilder& GraphBuilder, const FSceneView& InView,
-		const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation,
-		const TArray<const FCompositeCorePassProxy*> InPasses, const TSortedMap<int32, FScreenPassTextureSlice>& InputOverrides,
-		const FIntRect& SceneColorRect, int32 Level, FScreenPassTexture& Output);
+	/* Recursive pass application. */
+	bool ApplyPasses_Recursive(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		const UE::CompositeCore::FPassInputArray& Inputs,
+		const UE::CompositeCore::FPassInputArray& OriginalInputs,
+		UE::CompositeCore::FPassContext& PassContext,
+		const TArray<const FCompositeCorePassProxy*> InPasses,
+		FExternalTextureMap& InOutExternalTextures,
+		int32 RecursionLevel,
+		UE::CompositeCore::FPassOutput& Output
+	);
 
 	/* Callback for processing passes. */
 	FScreenPassTexture PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
@@ -85,7 +120,7 @@ private:
 	UE::CompositeCore::FBuiltInRenderPassOptions BuiltInRenderPassOptions;
 
 	/* Array of external texture inputs. */
-	TMap<UE::CompositeCore::ResourceId, TRefCountPtr<IPooledRenderTarget>> ExternalInputs_RenderThread;
+	TMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FExternalRenderTarget> ExternalInputs_RenderThread;
 
 	/* Custom render pass render targets for each active view .*/
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;

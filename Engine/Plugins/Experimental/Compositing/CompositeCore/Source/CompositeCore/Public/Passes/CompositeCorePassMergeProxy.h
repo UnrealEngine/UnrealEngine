@@ -10,6 +10,7 @@
 UENUM()
 enum class ECompositeCoreMergeOp : uint8
 {
+	None,
 	Over,
 	Add,
 	Multiply,
@@ -23,19 +24,15 @@ namespace UE
 		class COMPOSITECORE_API FMergePassProxy : public FCompositeCorePassProxy
 		{
 		public:
-			/** Constructor. */
-			FMergePassProxy(UE::CompositeCore::FPassInputArray InPassInputs);
+			using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-			FScreenPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs, const FIntRect& OutputViewRect, ISceneViewExtension::EPostProcessingPass InLocation) const override;
+			FPassOutput Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
 
-			/* Unpremultiplication required for recovering opaque colors for the default over blend. */
+			/** Unpremultiplication required for recovering opaque colors for the default over blend. */
 			bool bUnpremulInput1 = true;
-
-			/* Output is assumed to be scene color with inverted alpha. */
-			bool bOutputSceneColor = true;
 		};
 	}
 }

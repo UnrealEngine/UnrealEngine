@@ -13,10 +13,11 @@
 #define EDistortionUV_Distorted   1
 #define EDistortionUV_Undistorted 2
 
-#define ECompositeCoreMergeOp_Over 0
-#define ECompositeCoreMergeOp_Add  1
-#define ECompositeCoreMergeOp_Mul  2
-#define ECompositeCoreMergeOp_Div  3
+#define ECompositeCoreMergeOp_None 0
+#define ECompositeCoreMergeOp_Over 1
+#define ECompositeCoreMergeOp_Add  2
+#define ECompositeCoreMergeOp_Mul  3
+#define ECompositeCoreMergeOp_Div  4
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input0)
 SCREEN_PASS_TEXTURE_VIEWPORT(Input1)
@@ -43,7 +44,7 @@ SamplerState UndistortingDisplacementSampler;
 float2 DisplayGamma; // DisplayGamma, 1/DisplayGamma
 uint MergeOp;
 uint OutputEncoding;
-uint bFlags; // 0: bOutputSceneColor, 1: bUnpremulInput1
+uint bFlags; // 0: bInvertedAlphaOutput, 1: bUnpremulInput1
 
 float SafeRcp(float x)
 {
@@ -181,7 +182,6 @@ void MainPS(
     // Re-encode color
     OutColor.rgb = Encode(OutColor.rgb, OutputEncoding);
 
-    // Optionally re-invert alpha
-    const bool bOutputSceneColor = (bFlags & 1);
-    OutColor.a = saturate(select(bOutputSceneColor, 1.0 - OutColor.a, OutColor.a));
+	const bool bInvertedAlphaOutput = (bFlags & 1);
+	OutColor.a = saturate(select(bInvertedAlphaOutput, 1.0 - OutColor.a, OutColor.a));
 }

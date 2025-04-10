@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "Engine/Texture.h"
 #include "HDRHelper.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Rendering/CustomRenderPass.h"
 #include "RenderGraphBuilder.h"
@@ -126,14 +127,18 @@ void FCompositeCoreSceneViewExtension::SetPostRenderWork_GameThread(UE::Composit
 
 				for (int32 Index=0; Index < InWork.ExternalInputs.Num(); ++Index)
 				{
-					TStrongObjectPtr<UTexture> ExternalInput = InWork.ExternalInputs[Index].Pin();
+					const UE::CompositeCore::FExternalTexture& ExternalInput = InWork.ExternalInputs[Index];
+					TStrongObjectPtr<UTexture> ExternalTexture = ExternalInput.Texture.Pin();
 					
-					if (ExternalInput.IsValid())
+					if (ExternalTexture.IsValid())
 					{
-						if (FTextureResource* TexResource = ExternalInput->GetResource())
+						if (FTextureResource* TexResource = ExternalTexture->GetResource())
 						{
-							const int32 ExternalId = UE::CompositeCore::EXTERNAL_RANGE_START_ID + Index;
-							SVE->ExternalInputs_RenderThread.Add(ExternalId, CreateRenderTarget(TexResource->GetTextureRHI(), TEXT("CompositeExternalInput")));
+							const int32 MapIndex = UE::CompositeCore::EXTERNAL_RANGE_START_ID + Index;
+
+							UE::CompositeCore::FExternalRenderTarget& Target = SVE->ExternalInputs_RenderThread.Add(MapIndex);
+							Target.RenderTarget = CreateRenderTarget(TexResource->GetTextureRHI(), TEXT("CompositeExternalInput"));
+							Target.Metadata = ExternalInput.Metadata;
 						}
 					}
 				}
@@ -344,98 +349,167 @@ bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView)
 	return bIsActive;
 }
 
-TSortedMap<int32, FScreenPassTextureSlice> FCompositeCoreSceneViewExtension::CreateInputOverridesMap(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
+TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtension::CreateExternalTextureMap(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs) const
 {
 	using namespace UE::CompositeCore;
 
-	TSortedMap<int32, FScreenPassTextureSlice> InputOverrides;
+	TSortedMap<int32, FPassInput> InputOverrides;
 	InputOverrides.Reserve(2 + ExternalInputs_RenderThread.Num());
 
-	{
-		FScreenPassTexture ScreenTex = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
-		InputOverrides.Emplace(BUILT_IN_EMPTY_ID, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
-	}
+	InputOverrides.Emplace(BUILT_IN_EMPTY_ID, FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) });
 
 	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
 	if (CompositeRenderPassPtr != nullptr)
 	{
-		const FScreenPassTexture ScreenTex = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
-		InputOverrides.Emplace(BUILT_IN_CRP_ID, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
+		FPassInput& Resource = InputOverrides.Add(BUILT_IN_CRP_ID);
+		Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
+		Resource.Metadata.bInvertedAlpha = true;
 	}
 
 	for (const auto& Pair : ExternalInputs_RenderThread)
 	{
-		const FScreenPassTexture ScreenTex = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(Pair.Value) };
-		InputOverrides.Emplace(Pair.Key, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ScreenTex));
+		FPassInput& Resource = InputOverrides.Add(Pair.Key);
+		Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(Pair.Value.RenderTarget) };
+		Resource.Metadata = Pair.Value.Metadata;
 	}
 
 	return InputOverrides;
 }
 
-bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(FRDGBuilder& GraphBuilder, const FSceneView& InView,
-	const FPostProcessMaterialInputs& Inputs, ISceneViewExtension::EPostProcessingPass InLocation,
-	const TArray<const FCompositeCorePassProxy*> InPasses, const TSortedMap<int32, FScreenPassTextureSlice>& InputOverrides,
-	const FIntRect& SceneColorRect, int32 RecursionLevel, FScreenPassTexture& Output)
+void FCompositeCoreSceneViewExtension::UpdateNextPassInputs(
+	FRDGBuilder& GraphBuilder,
+	const UE::CompositeCore::FPassOutput& InOutput,
+	const int32 BindingIndex,
+	UE::CompositeCore::FPassInputArray& InOutInputs,
+	FExternalTextureMap& InOutExternalTextures
+)
 {
+	using namespace UE::CompositeCore;
+
+	if (InOutput.Override.IsSet())
+	{
+		const ResourceId& ExternalId = InOutput.Override.GetValue();
+
+		FPassInput* ExternalTexture = InOutExternalTextures.Find(ExternalId);
+		if (ensureMsgf(ExternalTexture != nullptr, TEXT("Unexpected missing external texture override as output.")))
+		{
+			*ExternalTexture = InOutput.Resource;
+		}
+	}
+	else
+	{
+		// Update input binding for the next pass(es)
+		InOutInputs[BindingIndex] = InOutput.Resource;
+	}
+}
+
+bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	const UE::CompositeCore::FPassInputArray& Inputs,
+	const UE::CompositeCore::FPassInputArray& OriginalInputs,
+	UE::CompositeCore::FPassContext& PassContext,
+	const TArray<const FCompositeCorePassProxy*> InPasses,
+	FExternalTextureMap& ExternalTextures,
+	int32 RecursionLevel,
+	UE::CompositeCore::FPassOutput& Output)
+{
+	using namespace UE::CompositeCore;
+
 	if (InPasses.IsEmpty())
 	{
 		return false;
 	}
 
 	// Default pass inputs
-	FPostProcessMaterialInputs BasePassInputs = Inputs;
+	FPassInputArray BasePassInputs = Inputs;
 	
 	// Iterate over all passes
-	for (int32 Index = 0; Index < InPasses.Num(); ++Index)
+	for (int32 PassIndex = 0; PassIndex < InPasses.Num(); ++PassIndex)
 	{
-		const FCompositeCorePassProxy* Pass = InPasses[Index];
+		const FCompositeCorePassProxy* Pass = InPasses[PassIndex];
 		
 		// Output override only applies to the (base) last pass
-		const bool bIsLastPass = (Index == InPasses.Num() - 1) && (RecursionLevel == 0);
+		const bool bIsLastPass = (PassIndex == InPasses.Num() - 1) && (RecursionLevel == 0);
 
 		// Update inputs for the current pass
-		FPostProcessMaterialInputs PassInputs = BasePassInputs;
+		FPassInputArray PassInputs = BasePassInputs;
 
-		for (int32 InputIndex = 0; InputIndex < Pass->GetNumInputs(); ++InputIndex)
+		// Iterate over declared pass inputs
+		for (int32 InputIndex = 0; InputIndex < Pass->GetNumDeclaredInputs(); ++InputIndex)
 		{
-			if (!ensureMsgf(InputIndex <= static_cast<int32>(EPostProcessMaterialInput::Velocity), TEXT("Inputs exceeding the number of post-process material inputs is currently not allowed.")))
-			{
-				break;
-			}
-
-			// Apply input overrides
-			const UE::CompositeCore::FPassInput& PassInput = Pass->GetPassInput(InputIndex);
-			if (PassInput.IsSet())
-			{
-				if (const FScreenPassTextureSlice* SliceInput = InputOverrides.Find(PassInput.GetValue().Id))
-				{
-					PassInputs.SetInput(static_cast<EPostProcessMaterialInput>(InputIndex), *SliceInput);
-				}
-			}
-
-			// Recursively apply sub-passes per input index, automatically overriding inputs.
 			const TArray<const FCompositeCorePassProxy*>* SubPasses = Pass->GetSubPasses(InputIndex);
 			if (SubPasses)
 			{
-				FScreenPassTexture SubPassOutput;
-				if (ApplyPasses_Recursive(GraphBuilder, InView, Inputs, InLocation, *SubPasses, InputOverrides, SceneColorRect, RecursionLevel + 1, SubPassOutput))
+				// Recursively apply sub-passes per input index, automatically overriding inputs.
+				UE::CompositeCore::FPassOutput SubPassOutput;
+				if (ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, *SubPasses, ExternalTextures, RecursionLevel + 1, SubPassOutput))
 				{
-					PassInputs.SetInput(static_cast<EPostProcessMaterialInput>(InputIndex), FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SubPassOutput));
+					UpdateNextPassInputs(GraphBuilder, SubPassOutput, InputIndex, PassInputs, ExternalTextures);
+				}
+			}
+			else
+			{
+				// No sub-pass input override, fetch the regular input index
+				const FPassInputDecl& DeclaredInput = Pass->GetDeclaredInput(InputIndex);
+
+				// If an internal texture resource is expected, connect the current input index with either the original or current bass pass input.
+				if (DeclaredInput.IsType<FPassInternalResourceDesc>())
+				{
+					const FPassInternalResourceDesc& Desc = DeclaredInput.Get<FPassInternalResourceDesc>();
+					const int32 DeclaredInputIndex = Desc.Index;
+
+					if (Desc.bOriginalCopyBeforePasses)
+					{
+						if (ensureMsgf(OriginalInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
+						{
+							PassInputs[InputIndex] = OriginalInputs[DeclaredInputIndex];
+						}
+					}
+					else
+					{
+						if (ensureMsgf(BasePassInputs.IsValidIndex(DeclaredInputIndex), TEXT("Invalid internal input: %d"), DeclaredInputIndex))
+						{
+							PassInputs[InputIndex] = BasePassInputs[DeclaredInputIndex];
+						}
+					}
+				}
+				// If an external texture resource is expected, connect the current input index with the resolved identifier
+				else if (DeclaredInput.IsType<FPassExternalResourceDesc>())
+				{
+					const FPassExternalResourceDesc& Desc = DeclaredInput.Get<FPassExternalResourceDesc>();
+					const ResourceId DeclaredExternalId = Desc.Id;
+
+					const FPassInput* SliceInput = ExternalTextures.Find(DeclaredExternalId);
+					if (ensureMsgf(SliceInput, TEXT("Invalid external input: %d"), DeclaredExternalId))
+					{
+						PassInputs[InputIndex] = *SliceInput;
+					}
+				}
+				else
+				{
+					checkNoEntry();
 				}
 			}
 		}
 
-		// Only apply the output override on the last pass
-		if (!bIsLastPass)
+		if (bIsLastPass)
 		{
+			// Invert alpha when writing back to scene color
+			PassContext.bOutputSceneColor = true;
+			// Optionally apply distortion
+			PassContext.bOutputDistortionEnabled = PassContext.Location > ISceneViewExtension::EPostProcessingPass::SSRInput;
+		}
+		else
+		{
+			// Only apply the output override on the last pass
 			PassInputs.OverrideOutput = FScreenPassRenderTarget{};
 		}
 
 		// Register pass and update output
-		Output = Pass->Add(GraphBuilder, InView, PassInputs, SceneColorRect, InLocation);
+		Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
 
-		// Update input 0 for the next pass
-		BasePassInputs.SetInput(EPostProcessMaterialInput::SceneColor, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Output));
+		UpdateNextPassInputs(GraphBuilder, Output, 0, BasePassInputs, ExternalTextures);
 	}
 
 	return true;
@@ -445,18 +519,28 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 {
 	using namespace UE::CompositeCore;
 
-	TSortedMap<int32, FScreenPassTextureSlice> InputOverrides = CreateInputOverridesMap(GraphBuilder, InView);
-	const FIntRect& SceneColorRect = Inputs.GetInput(EPostProcessMaterialInput::SceneColor).ViewRect;
+	FExternalTextureMap ExternalTextures = CreateExternalTextureMap(GraphBuilder, InView, Inputs);
 	const TArray<const FCompositeCorePassProxy*>& Passes = GetRenderWork().FramePasses[InLocation];
 
-	FScreenPassTexture Output;
+	FPassContext PassContext;
+	PassContext.SceneTextures = Inputs.SceneTextures;
+	PassContext.OutputViewRect = Inputs.GetInput(EPostProcessMaterialInput::SceneColor).ViewRect;
+	PassContext.Location = InLocation;
+	PassContext.bOutputSceneColor = false;
+	PassContext.bOutputDistortionEnabled = false;
+
+	const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
+	const bool bLensDistortionEnabled = LensDistortionLUT.IsEnabled() && (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR);
+
+	FPassInputArray ResolvedInputs(GraphBuilder, InView, Inputs, InLocation, bLensDistortionEnabled);
+	FPassOutput Output;
 	
 	constexpr int32 RecursionLevel = 0;
-	ApplyPasses_Recursive(GraphBuilder, InView, Inputs, InLocation, Passes, InputOverrides, SceneColorRect, RecursionLevel, Output);
+	ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, RecursionLevel, Output);
 
-	if (Output.IsValid())
+	if (Output.Resource.Texture.IsValid() && !Output.Override.IsSet())
 	{
-		return MoveTemp(Output);
+		return MoveTemp(Output.Resource.Texture);
 	}
 	else
 	{
