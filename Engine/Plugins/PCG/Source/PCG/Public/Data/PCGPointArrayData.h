@@ -38,7 +38,7 @@ public:
 	virtual void AllocateProperties(EPCGPointNativeProperties Properties) override;
 	virtual void FreeProperties(EPCGPointNativeProperties Properties) override;
 	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
-	virtual void CopyUnallocatedPropertiesTo(UPCGBasePointData* OutPointData) const override;
+	virtual void CopyUnallocatedPropertiesFrom(const UPCGBasePointData* InPointData) override;
 
 	virtual TArray<FTransform> GetTransformsCopy() const { return PointArray.GetTransformCopy(); }
 

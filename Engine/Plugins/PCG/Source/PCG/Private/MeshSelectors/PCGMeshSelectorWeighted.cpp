@@ -239,15 +239,7 @@ bool UPCGMeshSelectorWeighted::SelectMeshInstances(
 
 				if (OutPointData && OutAttribute)
 				{
-					OutRanges.TransformRange[Context.CurrentWriteIndex] = InTransform;
-					OutRanges.MetadataEntryRange[Context.CurrentWriteIndex] = InMetadataEntry;
-					OutRanges.SeedRange[Context.CurrentWriteIndex] = InSeed;
-
-					OutRanges.SteepnessRange[Context.CurrentWriteIndex] = InRanges.SteepnessRange[InPointIndex];
-					OutRanges.DensityRange[Context.CurrentWriteIndex] = InRanges.DensityRange[InPointIndex];
-					OutRanges.BoundsMinRange[Context.CurrentWriteIndex] = InRanges.BoundsMinRange[InPointIndex];
-					OutRanges.BoundsMaxRange[Context.CurrentWriteIndex] = InRanges.BoundsMaxRange[InPointIndex];
-					OutRanges.ColorRange[Context.CurrentWriteIndex] = InRanges.ColorRange[InPointIndex];
+					OutRanges.SetFromValueRanges(Context.CurrentWriteIndex, InRanges, InPointIndex);
 
 					PCGMetadataValueKey* OutValueKey = MeshToValueKey.Find(Mesh);
 					if (!OutValueKey)

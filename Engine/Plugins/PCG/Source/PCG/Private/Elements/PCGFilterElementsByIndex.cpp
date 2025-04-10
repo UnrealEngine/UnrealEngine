@@ -319,6 +319,7 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 				const int32 NumOutFilterPoints = InputPointData->GetNumPoints() - NumInFilterPoints;
 				OutFilterPointData->SetNumPoints(NumOutFilterPoints);
 				OutFilterPointData->AllocateProperties(InputPointData->GetAllocatedProperties());
+				OutFilterPointData->CopyUnallocatedPropertiesFrom(InputPointData);
 
 				AddNewOutput(OutFilterPointData, Constants::OutFilterOutputPinLabel);
 			}

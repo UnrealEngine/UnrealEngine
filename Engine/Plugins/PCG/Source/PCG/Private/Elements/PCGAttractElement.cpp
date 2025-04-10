@@ -570,7 +570,8 @@ bool FPCGAttractElement::ExecuteInternal(FPCGContext* InContext) const
 
 			AttractData.OutputData->SetNumPoints(NumPoints, /*bInitializeValues=*/false);
 			AttractData.OutputData->AllocateProperties(AttractData.SourceData->GetAllocatedProperties());
-			
+			AttractData.OutputData->CopyUnallocatedPropertiesFrom(AttractData.SourceData);
+
 			Mapping.Reserve(NumPoints);
 
 			const FConstPCGPointValueRanges SourceRanges(AttractData.SourceData);

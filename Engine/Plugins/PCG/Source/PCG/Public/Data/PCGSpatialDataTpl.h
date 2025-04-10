@@ -74,7 +74,7 @@ namespace FPCGSpatialDataProcessing
 		{
 			TargetData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
 			TargetData->AllocateProperties(PropertiesToAllocate);
-			SourceData->CopyUnallocatedPropertiesTo(TargetData);
+			TargetData->CopyUnallocatedPropertiesFrom(SourceData);
 		};
 
 		auto ProcessRange = [RangeFunc = MoveTemp(InProcessRange), SourceData, TargetData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count) -> int32

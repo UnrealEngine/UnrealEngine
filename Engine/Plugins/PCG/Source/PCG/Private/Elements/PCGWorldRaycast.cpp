@@ -499,6 +499,7 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 		if (OriginInputPointData)
 		{
 			OutputPointData->AllocateProperties(OriginInputPointData->GetAllocatedProperties());
+			OutputPointData->CopyUnallocatedPropertiesFrom(OriginInputPointData);
 		}
 
 		OutputPointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::MetadataEntry);

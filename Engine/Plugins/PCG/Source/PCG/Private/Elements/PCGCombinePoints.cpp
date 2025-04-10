@@ -55,6 +55,7 @@ bool FPCGCombinePointsElement::ExecuteInternal(FPCGContext* Context) const
 		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 		
 		OutputPointData->SetNumPoints(1);
+		OutputPointData->AllocateProperties(EPCGPointNativeProperties::All);
 		Output.Data = OutputPointData;
 
 		FPCGPoint OutPoint = FPCGPoint();

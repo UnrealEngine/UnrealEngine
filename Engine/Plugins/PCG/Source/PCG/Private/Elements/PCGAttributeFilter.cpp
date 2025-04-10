@@ -853,10 +853,12 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 				int32 InFilterWriteIndex = 0;
 				OperationData.InFilterPointData->SetNumPoints(NumInFilterPoints);
 				OperationData.InFilterPointData->AllocateProperties(OperationData.OriginalPointData->GetAllocatedProperties());
+				OperationData.InFilterPointData->CopyUnallocatedPropertiesFrom(OperationData.OriginalPointData);
 
 				int32 OutFilterWriteIndex = 0;
 				OperationData.OutFilterPointData->SetNumPoints(NumOutFilterPoints);
 				OperationData.OutFilterPointData->AllocateProperties(OperationData.OriginalPointData->GetAllocatedProperties());
+				OperationData.OutFilterPointData->CopyUnallocatedPropertiesFrom(OperationData.OriginalPointData);
 
 				const FConstPCGPointValueRanges OriginalRanges(OperationData.OriginalPointData);
 				FPCGPointValueRanges InFilterRanges(OperationData.InFilterPointData, /*bAllocate=*/false);

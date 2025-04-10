@@ -26,6 +26,7 @@ namespace PCGRandomChoice
 
 		OutPointData->SetNumPoints(InIndexes.Num());
 		OutPointData->AllocateProperties(InPointData->GetAllocatedProperties());
+		OutPointData->CopyUnallocatedPropertiesFrom(InPointData);
 
 		// Order needs to be stable to sort this part of the array
 		Algo::Sort(InIndexes);

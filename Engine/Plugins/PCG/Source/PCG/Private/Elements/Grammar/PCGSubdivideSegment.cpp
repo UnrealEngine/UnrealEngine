@@ -101,6 +101,7 @@ public:
 
 		InOutParameters.OutPointData->SetNumPoints(InOutParameters.OutPointData->GetNumPoints() + ModulesInstances.Num(), /*bInitializeValues=*/false);
 		InOutParameters.OutPointData->AllocateProperties(InOutParameters.InPointData->GetAllocatedProperties());
+		InOutParameters.OutPointData->CopyUnallocatedPropertiesFrom(InOutParameters.InPointData);
 		
 		FPCGPointValueRanges OutRanges(InOutParameters.OutPointData, /*bAllocateProperties=*/false);
 

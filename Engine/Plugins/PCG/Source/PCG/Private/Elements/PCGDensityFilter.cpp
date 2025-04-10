@@ -87,8 +87,8 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 		auto InitializeFunc = [FilteredData, OriginalData]()
 		{
 			FilteredData->SetNumPoints(OriginalData->GetNumPoints(), /*bInitializeValues=*/false);
-			FilteredData->AllocateProperties(OriginalData->GetAllocatedProperties());
-			OriginalData->CopyUnallocatedPropertiesTo(FilteredData);
+			FilteredData->AllocateProperties(OriginalData->GetAllocatedProperties() | EPCGPointNativeProperties::Density);
+			FilteredData->CopyUnallocatedPropertiesFrom(OriginalData);
 		};
 
 		auto AsyncProcessRangeFunc = [FilteredData, OriginalData, MinBound, MaxBound, bInvertFilter, bKeepZeroDensityPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
@@ -103,32 +103,21 @@ bool FPCGDensityFilterElement::ExecuteInternal(FPCGContext* Context) const
 				const int32 WriteIndex = StartWriteIndex + NumWritten;
 				const float ReadDensity = ReadRanges.DensityRange[ReadIndex];
 				const bool bInRange = (ReadDensity >= MinBound && ReadDensity <= MaxBound);
-				bool bCopyPoint = false;
 			
 				if (bInRange != bInvertFilter)
 				{
-					bCopyPoint = true;
+					WriteRanges.SetFromValueRanges(WriteIndex, ReadRanges, ReadIndex);
 					WriteRanges.DensityRange[WriteIndex] = ReadRanges.DensityRange[ReadIndex];
+					++NumWritten;
 				}
 #if WITH_EDITOR
 				else if (bKeepZeroDensityPoints)
 				{
-					bCopyPoint = true;
+					WriteRanges.SetFromValueRanges(WriteIndex, ReadRanges, ReadIndex);
 					WriteRanges.DensityRange[WriteIndex] = 0.f;
-				}
-#endif
-
-				if (bCopyPoint)
-				{
-					WriteRanges.TransformRange[WriteIndex] = ReadRanges.TransformRange[ReadIndex];
-					WriteRanges.SteepnessRange[WriteIndex] = ReadRanges.SteepnessRange[ReadIndex];
-					WriteRanges.BoundsMinRange[WriteIndex] = ReadRanges.BoundsMinRange[ReadIndex];
-					WriteRanges.BoundsMaxRange[WriteIndex] = ReadRanges.BoundsMaxRange[ReadIndex];
-					WriteRanges.ColorRange[WriteIndex] = ReadRanges.ColorRange[ReadIndex];
-					WriteRanges.MetadataEntryRange[WriteIndex] = ReadRanges.MetadataEntryRange[ReadIndex];
-					WriteRanges.SeedRange[WriteIndex] = ReadRanges.SeedRange[ReadIndex];
 					++NumWritten;
 				}
+#endif
 			}
 
 			return NumWritten;

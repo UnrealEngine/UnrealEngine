@@ -53,6 +53,7 @@ bool FPCGConvexHull2DElement::ExecuteInternal(FPCGContext* Context) const
 		
 		OutputPointData->SetNumPoints(ConvexHullIndices.Num());
 		OutputPointData->AllocateProperties(PointData->GetAllocatedProperties());
+		OutputPointData->CopyUnallocatedPropertiesFrom(PointData);
 
 		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);
 		int32 WriteIndex = 0;

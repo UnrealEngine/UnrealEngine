@@ -311,7 +311,7 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 
 		// @todo_pcg: try to optimize allocations here
 		PointData->AllocateProperties(SourcePointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density);
-		SourcePointData->CopyUnallocatedPropertiesTo(PointData);
+		PointData->CopyUnallocatedPropertiesFrom(SourcePointData);
 	};
 
 	auto MoveDataRangeFunc = [PointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)

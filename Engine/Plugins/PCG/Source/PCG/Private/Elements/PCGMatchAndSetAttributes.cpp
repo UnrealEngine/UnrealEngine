@@ -1098,6 +1098,7 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 			OutPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 			OutPointData->SetNumPoints(InPointData->GetNumPoints());
 			OutPointData->AllocateProperties(InPointData->GetAllocatedProperties() | EPCGPointNativeProperties::MetadataEntry);
+			OutPointData->CopyUnallocatedPropertiesFrom(InPointData);
 
 			OutState.OutData = OutPointData;
 		}

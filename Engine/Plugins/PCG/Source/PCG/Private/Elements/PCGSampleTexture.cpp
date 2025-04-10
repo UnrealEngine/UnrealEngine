@@ -111,6 +111,7 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 			}
 
 			OutPointData->AllocateProperties(PropertiesToAllocate);
+			OutPointData->CopyUnallocatedPropertiesFrom(PointData);
 		};
 
 		auto MoveDataRangeFunc = [OutPointData](int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements)

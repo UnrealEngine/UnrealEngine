@@ -71,6 +71,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			OutPointData->SetNumPoints(NumIterations, /*bInitializeValues=*/false);
 			OutPointData->AllocateProperties(InputPointData->GetAllocatedProperties() | EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+			OutPointData->CopyUnallocatedPropertiesFrom(InputPointData);
 		};
 
 		const FTransform& SourceDuplicateTransform = Settings->PointTransform;
@@ -125,6 +126,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 			{
 				const FConstPCGPointValueRanges InRanges(InputPointData);
 				FPCGPointValueRanges OutRanges(OutPointData, /*bAllocate=*/false);
+				const FConstPCGPointValueRanges ConstOutRanges(OutPointData);
 
 				int32 NumWritten = 0;
 				const int32 NumInputPoints = InputPointData->GetNumPoints();
@@ -139,7 +141,7 @@ bool FPCGDuplicatePointElement::ExecuteInternal(FPCGContext* Context) const
 
 					if (DuplicateIndex != 0)
 					{
-						const FVector DuplicateLocationOffset = ((OutRanges.BoundsMaxRange[WriteIndex] - OutRanges.BoundsMinRange[WriteIndex]) * Direction + SourceDuplicateTransform.GetLocation()) * DuplicateIndex;
+						const FVector DuplicateLocationOffset = ((ConstOutRanges.BoundsMaxRange[WriteIndex] - ConstOutRanges.BoundsMinRange[WriteIndex]) * Direction + SourceDuplicateTransform.GetLocation()) * DuplicateIndex;
 						const FRotator DuplicateRotationOffset = SourceDuplicateTransform.Rotator() * DuplicateIndex;
 						const FVector DuplicateScaleMultiplier = FVector(
 							FMath::Pow(SourceDuplicateTransform.GetScale3D().X, DuplicateIndex),

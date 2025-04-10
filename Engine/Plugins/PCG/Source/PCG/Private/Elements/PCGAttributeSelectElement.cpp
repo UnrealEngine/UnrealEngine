@@ -440,6 +440,7 @@ bool FPCGAttributeSelectElement::ExecuteInternal(FPCGContext* Context) const
 		OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 		OutputPointData->SetNumPoints(1);
+		OutputPointData->CopyUnallocatedPropertiesFrom(PointData);
 
 		const FConstPCGPointValueRanges InRanges(PointData);
 		FPCGPointValueRanges OutRanges(OutputPointData, /*bAllocate=*/false);

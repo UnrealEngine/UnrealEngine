@@ -71,6 +71,7 @@ bool FPCGSplitPointsElement::ExecuteInternal(FPCGContext* Context) const
 		if (!OutPointDataA->HasSpatialDataParent())
 		{
 			OutPointDataA->AllocateProperties(InputPointData->GetAllocatedProperties());
+			OutPointDataA->CopyUnallocatedPropertiesFrom(InputPointData);
 		}
 
 		OutPointDataA->AllocateProperties(EPCGPointNativeProperties::BoundsMax);
@@ -88,6 +89,7 @@ bool FPCGSplitPointsElement::ExecuteInternal(FPCGContext* Context) const
 		if (!OutPointDataB->HasSpatialDataParent())
 		{
 			OutPointDataB->AllocateProperties(InputPointData->GetAllocatedProperties());
+			OutPointDataB->CopyUnallocatedPropertiesFrom(InputPointData);
 		}
 
 		OutPointDataB->AllocateProperties(EPCGPointNativeProperties::BoundsMin);

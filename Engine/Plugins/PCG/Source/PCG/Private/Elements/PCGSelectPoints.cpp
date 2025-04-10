@@ -112,8 +112,8 @@ bool FPCGSelectPointsElement::ExecuteInternal(FPCGContext* Context) const
 			auto InitializeFunc = [SampledData, OriginalData]()
 			{
 				SampledData->SetNumPoints(OriginalData->GetNumPoints(), /*bInitializeValues=*/false);
-				SampledData->AllocateProperties(OriginalData->GetAllocatedProperties());
-				OriginalData->CopyUnallocatedPropertiesTo(SampledData);
+				SampledData->AllocateProperties(OriginalData->GetAllocatedProperties() | EPCGPointNativeProperties::Density);
+				SampledData->CopyUnallocatedPropertiesFrom(OriginalData);
 			};
 
 			auto AsyncProcessRangeFunc = [SampledData, OriginalData, Seed, Ratio, bKeepZeroDensityPoints](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
@@ -133,32 +133,20 @@ bool FPCGSelectPointsElement::ExecuteInternal(FPCGContext* Context) const
 					FRandomStream RandomSource(PCGHelpers::ComputeSeed(Seed, OriginalSeed));
 					float Chance = RandomSource.FRand();
 
-					bool bCopyPoint = false;
-
 					if (Chance < Ratio)
 					{
-						bCopyPoint = true;
+						SampledRanges.SetFromValueRanges(WriteIndex, OriginalRanges, ReadIndex);
 						SampledRanges.DensityRange[WriteIndex] = OriginalRanges.DensityRange[ReadIndex];
+						++NumWritten;
 					}
 #if WITH_EDITOR
 					else if (bKeepZeroDensityPoints)
 					{
-						bCopyPoint = true;
+						SampledRanges.SetFromValueRanges(WriteIndex, OriginalRanges, ReadIndex);
 						SampledRanges.DensityRange[WriteIndex] = 0.f;
-					}
-#endif
-					
-					if (bCopyPoint)
-					{
-						SampledRanges.TransformRange[WriteIndex] = OriginalRanges.TransformRange[ReadIndex];
-						SampledRanges.BoundsMinRange[WriteIndex] = OriginalRanges.BoundsMinRange[ReadIndex];
-						SampledRanges.BoundsMaxRange[WriteIndex] = OriginalRanges.BoundsMaxRange[ReadIndex];
-						SampledRanges.SeedRange[WriteIndex] = OriginalRanges.SeedRange[ReadIndex];
-						SampledRanges.MetadataEntryRange[WriteIndex] = OriginalRanges.MetadataEntryRange[ReadIndex];
-						SampledRanges.ColorRange[WriteIndex] = OriginalRanges.ColorRange[ReadIndex];
-						SampledRanges.SteepnessRange[WriteIndex] = OriginalRanges.SteepnessRange[ReadIndex];
 						++NumWritten;
 					}
+#endif
 				}
 							
 				return NumWritten;

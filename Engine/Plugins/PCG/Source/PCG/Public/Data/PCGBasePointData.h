@@ -70,7 +70,7 @@ public:
 	virtual void AllocateProperties(EPCGPointNativeProperties Properties) {}
 	virtual void FreeProperties(EPCGPointNativeProperties Properties) {}
 	virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) PURE_VIRTUAL(UPCGBasePointData::MoveRange, return;);
-	virtual void CopyUnallocatedPropertiesTo(UPCGBasePointData* OutPointData) const {}
+	virtual void CopyUnallocatedPropertiesFrom(const UPCGBasePointData* InPointData) {}
 
 	virtual TArray<FTransform> GetTransformsCopy() const PURE_VIRTUAL(UPCGBasePointData::GetTransformsCopy, return TArray<FTransform>(););
 	
@@ -349,14 +349,47 @@ struct FPCGPointValueRanges
 
 	FPCGPointValueRanges(UPCGBasePointData* InBasePointData, bool bAllocate = true)
 	{
-		TransformRange = InBasePointData->GetTransformValueRange(bAllocate);
-		DensityRange = InBasePointData->GetDensityValueRange(bAllocate);
-		SteepnessRange = InBasePointData->GetSteepnessValueRange(bAllocate);
-		BoundsMinRange = InBasePointData->GetBoundsMinValueRange(bAllocate);
-		BoundsMaxRange = InBasePointData->GetBoundsMaxValueRange(bAllocate);
-		ColorRange = InBasePointData->GetColorValueRange(bAllocate);
-		SeedRange = InBasePointData->GetSeedValueRange(bAllocate);
-		MetadataEntryRange = InBasePointData->GetMetadataEntryValueRange(bAllocate);
+		EPCGPointNativeProperties AllocatedProperties = InBasePointData->GetAllocatedProperties(/*bWithInheritance=*/false);
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Transform))
+		{
+			TransformRange = InBasePointData->GetTransformValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Density))
+		{
+			DensityRange = InBasePointData->GetDensityValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Steepness))
+		{
+			SteepnessRange = InBasePointData->GetSteepnessValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMin))
+		{
+			BoundsMinRange = InBasePointData->GetBoundsMinValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::BoundsMax))
+		{
+			BoundsMaxRange = InBasePointData->GetBoundsMaxValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Color))
+		{
+			ColorRange = InBasePointData->GetColorValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::Seed))
+		{
+			SeedRange = InBasePointData->GetSeedValueRange(bAllocate);
+		}
+
+		if (bAllocate || EnumHasAnyFlags(AllocatedProperties, EPCGPointNativeProperties::MetadataEntry))
+		{
+			MetadataEntryRange = InBasePointData->GetMetadataEntryValueRange(bAllocate);
+		}
 	}
 
 	TPCGValueRange<FTransform> TransformRange;
@@ -370,25 +403,87 @@ struct FPCGPointValueRanges
 
 	void SetFromPoint(int32 Index, const FPCGPoint& Point)
 	{
-		TransformRange[Index] = Point.Transform;
-		DensityRange[Index] = Point.Density;
-		SteepnessRange[Index] = Point.Steepness;
-		BoundsMinRange[Index] = Point.BoundsMin;
-		BoundsMaxRange[Index] = Point.BoundsMax;
-		ColorRange[Index] = Point.Color;
-		SeedRange[Index] = Point.Seed;
-		MetadataEntryRange[Index] = Point.MetadataEntry;
+		if (!TransformRange.IsEmpty())
+		{
+			TransformRange[Index] = Point.Transform;
+		}
+
+		if (!DensityRange.IsEmpty())
+		{
+			DensityRange[Index] = Point.Density;
+		}
+		
+		if (!SteepnessRange.IsEmpty())
+		{
+			SteepnessRange[Index] = Point.Steepness;
+		}
+
+		if (!BoundsMinRange.IsEmpty())
+		{
+			BoundsMinRange[Index] = Point.BoundsMin;
+		}
+
+		if (!BoundsMaxRange.IsEmpty())
+		{
+			BoundsMaxRange[Index] = Point.BoundsMax;
+		}
+
+		if (!ColorRange.IsEmpty())
+		{
+			ColorRange[Index] = Point.Color;
+		}
+		
+		if (!SeedRange.IsEmpty())
+		{
+			SeedRange[Index] = Point.Seed;
+		}
+
+		if (!MetadataEntryRange.IsEmpty())
+		{
+			MetadataEntryRange[Index] = Point.MetadataEntry;
+		}
 	}
 		
 	void SetFromValueRanges(int32 WriteIndex, const FConstPCGPointValueRanges& ReadRange, int32 ReadIndex)
 	{
-		TransformRange[WriteIndex] = ReadRange.TransformRange[ReadIndex];
-		DensityRange[WriteIndex] = ReadRange.DensityRange[ReadIndex];
-		SteepnessRange[WriteIndex] = ReadRange.SteepnessRange[ReadIndex];
-		BoundsMinRange[WriteIndex] = ReadRange.BoundsMinRange[ReadIndex];
-		BoundsMaxRange[WriteIndex] = ReadRange.BoundsMaxRange[ReadIndex];
-		ColorRange[WriteIndex] = ReadRange.ColorRange[ReadIndex];
-		SeedRange[WriteIndex] = ReadRange.SeedRange[ReadIndex];
-		MetadataEntryRange[WriteIndex] = ReadRange.MetadataEntryRange[ReadIndex];
+		if (!TransformRange.IsEmpty())
+		{
+			TransformRange[WriteIndex] = ReadRange.TransformRange[ReadIndex];
+		}
+
+		if (!DensityRange.IsEmpty())
+		{
+			DensityRange[WriteIndex] = ReadRange.DensityRange[ReadIndex];
+		}
+
+		if (!SteepnessRange.IsEmpty())
+		{
+			SteepnessRange[WriteIndex] = ReadRange.SteepnessRange[ReadIndex];
+		}
+
+		if (!BoundsMinRange.IsEmpty())
+		{
+			BoundsMinRange[WriteIndex] = ReadRange.BoundsMinRange[ReadIndex];
+		}
+
+		if (!BoundsMaxRange.IsEmpty())
+		{
+			BoundsMaxRange[WriteIndex] = ReadRange.BoundsMaxRange[ReadIndex];
+		}
+
+		if (!ColorRange.IsEmpty())
+		{
+			ColorRange[WriteIndex] = ReadRange.ColorRange[ReadIndex];
+		}
+
+		if (!SeedRange.IsEmpty())
+		{
+			SeedRange[WriteIndex] = ReadRange.SeedRange[ReadIndex];
+		}
+
+		if (!MetadataEntryRange.IsEmpty())
+		{
+			MetadataEntryRange[WriteIndex] = ReadRange.MetadataEntryRange[ReadIndex];
+		}
 	}
 };

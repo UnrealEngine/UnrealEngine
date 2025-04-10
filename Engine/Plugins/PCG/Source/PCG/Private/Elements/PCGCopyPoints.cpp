@@ -318,6 +318,7 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 			PropertiesToAllocate |= GetPropertyToAllocate(ColorInheritance, EPCGPointNativeProperties::Color);
 
 			OutPointData->AllocateProperties(PropertiesToAllocate);
+			OutPointData->CopyUnallocatedPropertiesFrom(SourcePointData);
 		};
 
 		const int32 TargetNumPoints = TargetPointData->GetNumPoints();
@@ -339,10 +340,7 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 				const int32 WriteIndex = StartWriteIndex + NumWritten;
 
 				// Copy properties from source
-				OutRanges.DensityRange[WriteIndex] = SourceRanges.DensityRange[SourceIndex];
-				OutRanges.SteepnessRange[WriteIndex] = SourceRanges.SteepnessRange[SourceIndex];
-				OutRanges.BoundsMinRange[WriteIndex] = SourceRanges.BoundsMinRange[SourceIndex];
-				OutRanges.BoundsMaxRange[WriteIndex] = SourceRanges.BoundsMaxRange[SourceIndex];
+				FPCGPoint OutPoint = SourceRanges.GetPoint(SourceIndex);
 
 				const FTransform& SourcePointTransform = SourceRanges.TransformRange[SourceIndex];
 				const FTransform& TargetPointTransform = TargetRanges.TransformRange[TargetIndex];
@@ -371,43 +369,43 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 					TargetTransform.SetScale3D(TargetPointTransform.GetScale3D());
 				}
 
-				OutRanges.TransformRange[WriteIndex] = SourceTransform * TargetTransform;
+				OutPoint.Transform = SourceTransform * TargetTransform;
 
 				if (RotationInheritance == EPCGCopyPointsInheritanceMode::Source && bApplyTargetRotationToPositions)
 				{
-					OutRanges.TransformRange[WriteIndex].SetRotation(SourcePointTransform.GetRotation());
+					OutPoint.Transform.SetRotation(SourcePointTransform.GetRotation());
 				}
 
 				if (ScaleInheritance == EPCGCopyPointsInheritanceMode::Source && bApplyTargetScaleToPositions)
 				{
-					OutRanges.TransformRange[WriteIndex].SetScale3D(SourcePointTransform.GetScale3D());
+					OutPoint.Transform.SetScale3D(SourcePointTransform.GetScale3D());
 				}
 
 				if (ColorInheritance == EPCGCopyPointsInheritanceMode::Relative)
 				{
-					OutRanges.ColorRange[WriteIndex] = SourceRanges.ColorRange[SourceIndex] * TargetRanges.ColorRange[TargetIndex];
+					OutPoint.Color = SourceRanges.ColorRange[SourceIndex] * TargetRanges.ColorRange[TargetIndex];
 				}
 				else if (ColorInheritance == EPCGCopyPointsInheritanceMode::Target)
 				{
-					OutRanges.ColorRange[WriteIndex] = TargetRanges.ColorRange[TargetIndex];
+					OutPoint.Color = TargetRanges.ColorRange[TargetIndex];
 				}
 				else // if (ColorInheritance == EPCGCopyPointsInheritanceMode::Source)
 				{
-					OutRanges.ColorRange[WriteIndex] = SourceRanges.ColorRange[SourceIndex];
+					OutPoint.Color = SourceRanges.ColorRange[SourceIndex];
 				}
 
 				// Set seed based on inheritance mode
 				if (SeedInheritance == EPCGCopyPointsInheritanceMode::Relative)
 				{
-					OutRanges.SeedRange[WriteIndex] = PCGHelpers::ComputeSeed(SourceRanges.SeedRange[SourceIndex], TargetRanges.SeedRange[TargetIndex]);
+					OutPoint.Seed = PCGHelpers::ComputeSeed(SourceRanges.SeedRange[SourceIndex], TargetRanges.SeedRange[TargetIndex]);
 				}
 				else if (SeedInheritance == EPCGCopyPointsInheritanceMode::Target)
 				{
-					OutRanges.SeedRange[WriteIndex] = TargetRanges.SeedRange[TargetIndex];
+					OutPoint.Seed = TargetRanges.SeedRange[TargetIndex];
 				}
 				else // if (SeedInheritance == EPCGCopyPointsInheritanceMode::Source)
 				{
-					OutRanges.SeedRange[WriteIndex] = SourceRanges.SeedRange[SourceIndex];
+					OutPoint.Seed = SourceRanges.SeedRange[SourceIndex];
 				}
 
 				if (bProcessMetadata)
@@ -415,8 +413,8 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 					const int64 RootMetadataEntry = bInheritMetadataFromSource ? SourceRanges.MetadataEntryRange[SourceIndex] : TargetRanges.MetadataEntryRange[TargetIndex];
 					const int64 NonRootMetadataEntry = bInheritMetadataFromSource ? TargetRanges.MetadataEntryRange[TargetIndex] : SourceRanges.MetadataEntryRange[SourceIndex];
 
-					OutRanges.MetadataEntryRange[WriteIndex] = OutMetadata->AddEntryPlaceholder();
-					AllMetadataEntries[Index] = TTuple<int64, int64>(OutRanges.MetadataEntryRange[WriteIndex], RootMetadataEntry);
+					OutPoint.MetadataEntry = OutMetadata->AddEntryPlaceholder();
+					AllMetadataEntries[Index] = TTuple<int64, int64>(OutPoint.MetadataEntry, RootMetadataEntry);
 
 					if (NonRootMetadata)
 					{
@@ -425,14 +423,14 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 						{
 							for (int32 AttributeIndex = 0; AttributeIndex < NonRootAttributes.Num(); ++AttributeIndex)
 							{
-								AttributeValuesToSet[AttributeIndex][Index] = TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>(OutRanges.MetadataEntryRange[WriteIndex], NonRootAttributes[AttributeIndex]->GetValueKey(NonRootMetadataEntry));
+								AttributeValuesToSet[AttributeIndex][Index] = TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>(OutPoint.MetadataEntry, NonRootAttributes[AttributeIndex]->GetValueKey(NonRootMetadataEntry));
 							}
 						}
 						else
 						{
 							for (int32 AttributeIndex = 0; AttributeIndex < NonRootAttributes.Num(); ++AttributeIndex)
 							{
-								AttributeValuesToSet[AttributeIndex][Index] = TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>(OutRanges.MetadataEntryRange[WriteIndex], PCGDefaultValueKey);
+								AttributeValuesToSet[AttributeIndex][Index] = TTuple<PCGMetadataEntryKey, PCGMetadataValueKey>(OutPoint.MetadataEntry, PCGDefaultValueKey);
 							}
 						}
 					}
@@ -440,9 +438,10 @@ bool FPCGCopyPointsElement::ExecuteInternal(FPCGContext* Context) const
 				else
 				{
 					// Reset the metadata entry if we have no metadata.
-					OutRanges.MetadataEntryRange[WriteIndex] = PCGInvalidEntryKey;
+					OutPoint.MetadataEntry = PCGInvalidEntryKey;
 				}
 
+				OutRanges.SetFromPoint(WriteIndex, OutPoint);
 				++NumWritten;
 			}
 

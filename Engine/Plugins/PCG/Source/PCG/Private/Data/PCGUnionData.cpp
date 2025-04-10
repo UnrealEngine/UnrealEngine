@@ -410,7 +410,7 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 	}
 	
 	OutPointData->SetNumPoints(PointInputCount, /*bInitializeValues=*/false);
-	OutPointData->AllocateProperties(PropertiesToAllocate);
+	OutPointData->AllocateProperties(PropertiesToAllocate | EPCGPointNativeProperties::MetadataEntry);
 
 	struct FIndexParams
 	{
@@ -543,6 +543,7 @@ void UPCGUnionData::CreateSequentialPointData(FPCGContext* Context, TArray<const
 		};
 
 		const UPCGBasePointData* CurrentPointData = PointInputDatas[DataIndex];
+		OutPointData->CopyUnallocatedPropertiesFrom(CurrentPointData);
 
 		FPCGAsync::AsyncProcessingRangeEx(
 			Context ? &Context->AsyncState : nullptr,

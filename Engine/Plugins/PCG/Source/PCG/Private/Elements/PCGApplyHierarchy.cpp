@@ -588,7 +588,7 @@ bool FPCGApplyHierarchyElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					FilteredData->SetNumPoints(OriginalData->GetNumPoints());
 					FilteredData->AllocateProperties(OriginalData->GetAllocatedProperties());
-					OriginalData->CopyUnallocatedPropertiesTo(FilteredData);
+					FilteredData->CopyUnallocatedPropertiesFrom(OriginalData);
 				};
 
 				auto AsyncProcessRangeFunc = [FilteredData, OriginalData, &IterState](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
