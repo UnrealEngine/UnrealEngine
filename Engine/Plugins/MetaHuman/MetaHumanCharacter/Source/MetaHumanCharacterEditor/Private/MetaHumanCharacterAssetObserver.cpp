@@ -2,6 +2,9 @@
 
 #include "MetaHumanCharacterAssetObserver.h"
 
+#include "MetaHumanWardrobeItem.h"
+
+#include "Algo/Transform.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -22,24 +25,43 @@ namespace UE::MetaHuman::Private
 		return nullptr;
 	}
 
-	FARCompiledFilter GetAssetFilter(FName InPackagePath, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
+	FARCompiledFilter GetAssetFilter(FName InPackagePath)
 	{
 		FARCompiledFilter Filter;
 		Filter.PackagePaths.Add(InPackagePath);
-		Filter.bIncludeOnlyOnDiskAssets = true;
-		for (const TSubclassOf<UObject>& Class : InClassesToFilter)
-		{
-			Filter.ClassPaths.Add(FTopLevelAssetPath(Class));
-		}
+		Filter.ClassPaths.Add(FTopLevelAssetPath(UMetaHumanWardrobeItem::StaticClass()));
 
 		return Filter;
 	}
 
-	TArray<FAssetData> GetAssetsInDirectory(const FName& InDirectory, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
+	TArray<FAssetData> GetWardrobeItemsInDirectory(const FName& InDirectory, const TSet<TSubclassOf<UObject>>& InClassesToFilter)
 	{
+		TSet<FTopLevelAssetPath> ClassAssetPathsToFilter;
+		Algo::Transform(InClassesToFilter, ClassAssetPathsToFilter, [](TSubclassOf<UObject> Class) { return FTopLevelAssetPath(Class); });
+
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		TArray<FAssetData> Assets;
-		AssetRegistry.GetAssets(GetAssetFilter(InDirectory, InClassesToFilter), Assets);
+		AssetRegistry.GetAssets(GetAssetFilter(InDirectory), Assets);
+
+		for (int32 AssetIndex = Assets.Num() - 1; AssetIndex >= 0; AssetIndex--)
+		{
+			const FAssetData& Asset = Assets[AssetIndex];
+			const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
+
+			if (WardrobeItem)
+			{
+				FAssetData PrincipalAsset;
+				if (AssetRegistry.TryGetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath(), PrincipalAsset) == UE::AssetRegistry::EExists::Exists
+					&& ClassAssetPathsToFilter.Contains(PrincipalAsset.AssetClassPath))
+				{
+					// This asset matches; keep it
+					continue;
+				}
+			}
+
+			// This asset doesn't match; remove it
+			Assets.RemoveAtSwap(AssetIndex, 1, EAllowShrinking::No);
+		}
 
 		return Assets;
 	}
@@ -168,7 +190,7 @@ bool FMetaHumanCharacterAssetObserver::GetAssets(
 {
 	if (const FObserverData* FoundData = ObserverData.Find(InDir))
 	{
-		OutAssets = UE::MetaHuman::Private::GetAssetsInDirectory(InDir, InClassesToFilter);
+		OutAssets = UE::MetaHuman::Private::GetWardrobeItemsInDirectory(InDir, InClassesToFilter);
 
 		return true;
 	}

@@ -31,6 +31,15 @@ public:
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& BuildOutput,
 		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanItemPipeline::AssembleItem,);
+
+	METAHUMANCHARACTERPALETTE_API virtual void AssembleItemSynchronous(
+		const FMetaHumanPaletteItemPath& BaseItemPath,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& BuildOutput,
+		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		FMetaHumanAssemblyOutput& OutAssemblyOutput) const;
 };

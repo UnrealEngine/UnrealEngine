@@ -32,7 +32,7 @@ public:
 	UPROPERTY()
 	FMetaHumanPipelineSlotSelection Selection;
 
-	// This overrides the pipeline on the palette for this item
+	// This overrides the pipeline on the palette for this item (not implemented yet)
 	UPROPERTY()
 	TObjectPtr<UMetaHumanItemPipeline> OverridePipelineInstance;
 };

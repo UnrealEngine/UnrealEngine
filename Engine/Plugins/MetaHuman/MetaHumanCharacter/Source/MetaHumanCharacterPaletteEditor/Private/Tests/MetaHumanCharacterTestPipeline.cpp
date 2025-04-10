@@ -37,6 +37,7 @@ void UMetaHumanCharacterTestPipeline::AssembleCollection(
 	TNotNull<const UMetaHumanCollection*> Collection,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 	const FInstancedStruct& AssemblyInput,
+	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
 	unimplemented();

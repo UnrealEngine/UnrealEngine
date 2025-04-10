@@ -5,9 +5,14 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
 
+#include "MaterialTypes.h"
+
 #include "MetaHumanGroomPipeline.generated.h"
 
 class UGroomBindingAsset;
+class UGroomComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USkeletalMesh;
 
 USTRUCT()
@@ -27,17 +32,66 @@ struct FMetaHumanGroomPipelineAssemblyInput
 
 public:
 	UPROPERTY()
-	TObjectPtr<USkeletalMesh> TargetMesh;
+	TObjectPtr<const USkeletalMesh> TargetMesh;
 };
 
-USTRUCT()
-struct FMetaHumanGroomPipelineAssemblyOutput
+USTRUCT(BlueprintType)
+struct METAHUMANDEFAULTPIPELINE_API FMetaHumanGroomPipelineAssemblyOutput
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY()
 	TObjectPtr<UGroomBindingAsset> Binding;
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+};
+
+USTRUCT()
+struct FMetaHumanGroomPipelineParameterContext
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TMap<FName, TObjectPtr<UMaterialInstanceDynamic>> MaterialSlotToMaterialInstance;
+};
+
+
+// Material parameters that can be changed at runtime
+//
+// A subset of EMaterialParameterType
+UENUM()
+enum class EMetaHumanRuntimeMaterialParameterType
+{
+	Scalar,
+	Vector,
+	DoubleVector,
+	Texture,
+	TextureCollection,
+	Font,
+	RuntimeVirtualTexture,
+	SparseVolumeTexture
+};
+
+USTRUCT()
+struct FMetaHumanGroomMaterialParameter
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FName InstanceParameterName;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FName MaterialSlot;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	FMaterialParameterInfo MaterialParameter;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	EMetaHumanRuntimeMaterialParameterType ParameterType;
 };
 
 UCLASS(Blueprintable, EditInlineNew)
@@ -59,13 +113,29 @@ public:
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& BuildOutput,
 		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const override;
+
+	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Character Pipeline")
+	static void ApplyGroomAssemblyOutputToGroomComponent(const FMetaHumanGroomPipelineAssemblyOutput& GroomAssemblyOutput, UGroomComponent* GroomComponent);
+
+	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	TArray<FMetaHumanGroomMaterialParameter> RuntimeMaterialParameters;
+
 private:
+#if WITH_EDITOR
+	TSubclassOf<UMetaHumanItemEditorPipeline> GetEditorPipelineClass() const;
+#endif
+
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, NoClear, Instanced, Category = "Character", meta = (FullyExpand, AllowedClasses = "/Script/MetaHumanDefaultEditorPipeline.MetaHumanGroomEditorPipeline"))
+	UPROPERTY(EditAnywhere, NoClear, Instanced, Category = "Pipeline", meta = (FullyExpand, AllowedClasses = "/Script/MetaHumanDefaultEditorPipeline.MetaHumanGroomEditorPipeline"))
 	TObjectPtr<UMetaHumanItemEditorPipeline> EditorPipeline;
 #endif
 

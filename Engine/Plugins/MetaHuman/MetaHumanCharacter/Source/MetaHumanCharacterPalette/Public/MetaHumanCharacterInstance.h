@@ -125,7 +125,7 @@ public:
 	const TArray<FMetaHumanPipelineSlotSelectionData>& GetSlotSelectionData() const;
 
 	/** 
-	 * Returns the Instance Parameters produced by the last assembly and their values.
+	 * Returns the Instance Parameters produced by the last assembly and their original values.
 	 * 
 	 * Instance Parameters are values that can be set after assembly, such as material parameters.
 	 * 
@@ -144,6 +144,15 @@ public:
 	 * These persist indefinitely until explicitly cleared.
 	 */
 	const TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& GetOverriddenInstanceParameters() const;
+
+	/**
+	 * Returns the Instance Parameters produced by the last assembly and their effective values.
+	 * 
+	 * If a parameter has an override value (from GetOverriddenInstanceParameters), it will be set 
+	 * to this override value. Otherwise, it will be set to the original value from the assembly
+	 * (from GetAssemblyInstanceParameters).
+	 */
+	FInstancedPropertyBag GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const;
 
 	/**
 	 * Set the overridden Instance Parameter values for a given item, or the Collection itself if

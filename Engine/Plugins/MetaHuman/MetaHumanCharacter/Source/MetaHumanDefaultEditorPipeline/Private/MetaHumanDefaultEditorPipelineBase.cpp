@@ -2,6 +2,8 @@
 
 #include "MetaHumanDefaultEditorPipelineBase.h"
 
+#include "Item/MetaHumanGroomEditorPipeline.h"
+#include "Item/MetaHumanGroomPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
@@ -90,6 +92,36 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 	Specification->BuildInputStruct = FMetaHumanBuildInputBase::StaticStruct();
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Hair");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Eyebrows");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Beard");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
+		
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Mustache");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
+		
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Eyelashes");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
+				
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd("Peachfuzz");
+		Slot.BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
+	}
 
 	FaceSkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Face/SKEL_Face.SKEL_Face'"));
 	BodySkeleton = FSoftObjectPath(TEXT("/Script/Engine.Skeleton'/" UE_PLUGIN_NAME "/Body/SKEL_MetaHuman_Base.SKEL_MetaHuman_Base'"));
@@ -306,7 +338,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 
 		// Groom slots are processed in a second pass, so that bindings can be generated for each Character
-		ProcessGroomAndClothSlots(CharacterPalette, BuiltData, OuterForGeneratedAssets);
+		ProcessGroomAndClothSlots(CharacterPalette, BuiltData, Quality, TargetPlatform, OuterForGeneratedAssets);
 	}
 
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, BuiltData);
@@ -376,19 +408,21 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(const FString& T
 void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	TNotNull<const UMetaHumanCollection*> CharacterCollection, 
 	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedAssets) const
 {
 	for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
 	{
-		if (Item.SlotName == NAME_None)
+		if (Item.SlotName == NAME_None
+			|| !Item.WardrobeItem)
 		{
 			continue;
 		}
 
-		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
-
 		const TOptional<FName> RealSlotName = GetRuntimePipeline()->GetSpecification()->ResolveRealSlotName(Item.SlotName);
-		if (!ensure(RealSlotName.IsSet()))
+		if (!ensure(RealSlotName.IsSet())
+			|| !ensure(GetRuntimePipeline()->GetSpecification()->Slots.Contains(RealSlotName.GetValue())))
 		{
 			// Since the spec was validated above, this shouldn't happen.
 			//
@@ -396,15 +430,77 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			continue;
 		}
 
+		const UMetaHumanItemPipeline* ItemPipeline = Item.WardrobeItem->GetPipeline();
+		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
+
 		if (UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(PrincipalAsset))
 		{
+			if (!ItemPipeline)
+			{
+				ItemPipeline = GetDefault<UMetaHumanGroomPipeline>();
+			}
+
+			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
+			if (!ItemEditorPipeline)
+			{
+				// Can't build this item without an editor pipeline
+
+				// TODO: Log
+				continue;
+			}
+
+			// TODO: Do this validation at the start of the build
+
+			// Ensure the item pipeline produces build output that's compatible with the slot it's
+			// assigned to.
+			//
+			// The item's output must be a superset of the slot's output, so that all the fields 
+			// that the slot is expecting will be initialized.
+			const UScriptStruct* ItemOutputStruct = ItemPipeline->GetSpecification()->BuildOutputStruct;
+			const UScriptStruct* SlotOutputStruct = GetRuntimePipeline()->GetSpecification()->Slots[RealSlotName.GetValue()].BuildOutputStruct;
+			if (!ItemOutputStruct)
+			{
+				// Items must produce build output in order to be valid
+
+				// TODO: Log
+				continue;
+			}
+
+			if (SlotOutputStruct
+				&& ItemOutputStruct
+				&& !ItemOutputStruct->IsChildOf(SlotOutputStruct))
+			{
+				// Item's output doesn't inherit from the slot's expected output, so this 
+				// item isn't compatible with this slot.
+
+				// TODO: Log
+				continue;
+			}
+
+			const UScriptStruct* ItemInputStruct = ItemEditorPipeline->GetSpecification()->BuildInputStruct;
+			const UScriptStruct* SlotInputStruct = Specification->SlotEditorData[RealSlotName.GetValue()].BuildInputStruct;
+			check(SlotInputStruct == FMetaHumanGroomPipelineBuildInput::StaticStruct());
+			if (ItemInputStruct != SlotInputStruct)
+			{
+				// The item and slot both need to implement the same struct, otherwise there's no
+				// guarantee they will be mutually compatible.
+				//
+				// For example, if a groom pipeline doesn't take an input to say which meshes to 
+				// bind to, how is it going to produce useful groom bindings? 
+				//
+				// Keeping this requirement strict should make it clearer which pipelines are
+				// compatible. In future, we could allow items to declare compatibility with 
+				// multiple build input structs if there's a need for more flexibility.
+
+				// TODO: Log
+				continue;
+			}
+
 			FMetaHumanPartSlotBuildOutput& GroomSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-			FInstancedStruct PartOutput;
 
-			FMetaHumanGroomPartOutput& GroomOutputStruct = PartOutput.InitializeAs<FMetaHumanGroomPartOutput>();
-
-			const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
-			if (CharacterSlotOutput)
+			FInstancedStruct BuildInput;
+			FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.InitializeAs<FMetaHumanGroomPipelineBuildInput>();
+			if (const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character))
 			{
 				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
 				{
@@ -412,23 +508,39 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 					if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
 					{
-						UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedAssets);
-						CharacterBinding->SetTargetSkeletalMesh(CharacterOutputStruct.GeneratedAssets.FaceMesh);
-
-						// Kick off the async binding build.
-						//
-						// Currently there's no reason to wait until this completes, as the 
-						// binding asset can still be set on a Groom Component while it's 
-						// building. The groom just won't appear on any actors using it until
-						// the build is finished.
-						CharacterBinding->Build();
-
-						GroomOutputStruct.CharacterGroomBindings.Add(CharacterItem.Key, CharacterBinding);
+						GroomBuildInput.BindingMeshes.Add(CharacterOutputStruct.GeneratedAssets.FaceMesh);
 					}
 				}
 			}
 
-			GroomSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
+			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			FInstancedStruct ItemOutput;
+
+			ItemEditorPipeline->BuildItemSynchronous(
+				Item.WardrobeItem,
+				BuildInput,
+				BuildCache,
+				Quality,
+				TargetPlatform,
+				OuterForGeneratedAssets,
+				ItemOutput);
+
+			if (ItemOutput.IsValid())
+			{
+				if (!ItemOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
+				{
+					// The item produced a struct that isn't compatible with the struct its 
+					// specification said it would produce.
+					//
+					// This behavior is not permitted, as it can cause downstream errors that are
+					// hard to diagnose, therefore we consider this a failed build.
+
+					// TODO: Log
+					continue;
+				}
+
+				GroomSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(ItemOutput));
+			}
 		}
 		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
 		{
@@ -727,21 +839,6 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	}
 
 	return true;
-}
-
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanDefaultEditorPipelineBase::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
-{
-	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(OuterForWardrobeItem);
-	WardrobeItem->PrincipalAsset = Asset.GetAsset();
-
-	TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = MakeShared<FMetaHumanCharacterPaletteItem>();
-	NewItem->WardrobeItem = WardrobeItem;
-	NewItem->SlotName = SlotName;
-
-	// Ensure the named slot supports this asset type
-	check(GetRuntimePipeline()->GetSpecification()->Slots[SlotName].SupportsAsset(Asset));
-
-	return NewItem;
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineBase::GetSpecification() const

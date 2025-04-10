@@ -142,6 +142,8 @@ public:
 
 	/** Convenience function to access the editor pipeline */
 	const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const;
+		
+	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const override;
 #endif
 
 	/**
@@ -149,26 +151,19 @@ public:
 	 * 
 	 * May be null if the user hasn't set a pipeline yet.
 	 */
-	UMetaHumanCollectionPipeline* GetMutablePipeline()
-	{
-		return Pipeline;
-	}
+	UMetaHumanCollectionPipeline* GetMutablePipeline();
 	
 	/**
 	 * The Pipeline targeted by this Collection. 
 	 * 
 	 * May be null if the user hasn't set a pipeline yet.
 	 */
-	const UMetaHumanCollectionPipeline* GetPipeline() const
-	{
-		return Pipeline;
-	}
+	const UMetaHumanCollectionPipeline* GetPipeline() const;
+
+	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const override;
 
 	/** Note that the returned data is not guaranteed to be valid. Call IsValid on the result to check. */
-	const FMetaHumanCollectionBuiltData& GetRunningPlatformBuiltData() const
-	{
-		return RunningPlatformBuiltData;
-	}
+	const FMetaHumanCollectionBuiltData& GetRunningPlatformBuiltData() const;
 	
 	/** 
 	 * The Collection contains a default instance that is used for preview. 
@@ -177,8 +172,8 @@ public:
 	 * 
 	 * Guaranteed to be non-null.
 	 */
-	TObjectPtr<UMetaHumanCharacterInstance> GetMutableDefaultInstance();
-	const TObjectPtr<UMetaHumanCharacterInstance> GetDefaultInstance() const;
+	TNotNull<UMetaHumanCharacterInstance*> GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanCharacterInstance*> GetDefaultInstance() const;
 		
 #if WITH_EDITORONLY_DATA
 	/**
@@ -204,7 +199,24 @@ public:
 #endif // WITH_EDITOR
 	// End UObject interface
 
+	/** Try to find the item and its containing palette referenced by the given path. */
+	[[nodiscard]] bool TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const;
+
+	/** 
+	 * Try to find the pipeline corresponding to the given item path.
+	 * 
+	 * Note that an empty item path refers to the Collection itself.
+	 */
 	[[nodiscard]] bool TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const;
+
+	/**
+	 * Same as TryResolvePipeline, except that it can only resolve item pipelines, not the 
+	 * Collection's pipeline.
+	 * 
+	 * This is convenient if you know the path corresponds to an item, because it saves you from
+	 * having to cast the return value to UMetaHumanItemPipeline.
+	 */
+	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/**
 	 * Resolves virtual slots in the given array of selections.

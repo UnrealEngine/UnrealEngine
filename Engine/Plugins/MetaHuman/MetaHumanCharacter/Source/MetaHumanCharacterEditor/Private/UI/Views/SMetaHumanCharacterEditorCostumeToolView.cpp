@@ -6,6 +6,7 @@
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -131,34 +132,34 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorCostumeToolView::CreateCostumeToolV
 }
 
 void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
-{;
+{
 	UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = Cast<UMetaHumanCharacterEditorCostumeToolProperties>(GetToolProperties());
 	if (!CostumeToolProperties || !GroomsBox.IsValid() || !OutfitClothingBox.IsValid())
 	{
 		return;
 	}
 
-	const TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = CostumeToolProperties->CostumeItems;
+	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = CostumeToolProperties->CostumeItems;
 
-	TMap<FName, TArray<const FMetaHumanCharacterEditorCostumeItem*>> SlotNameToItemsMap;
-	for (const FMetaHumanCharacterEditorCostumeItem& Item : CostumeItems)
+	TMap<FName, TArray<FMetaHumanCharacterEditorCostumeItem*>> SlotNameToItemsMap;
+	for (FMetaHumanCharacterEditorCostumeItem& Item : CostumeItems)
 	{
 		SlotNameToItemsMap.FindOrAdd(Item.SlotName).Add(&Item);
 	}
 
 	SlotNameToItemsMap.KeySort(FNameLexicalLess());
 
-	for (const TPair<FName, TArray<const FMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
+	for (const TPair<FName, TArray<FMetaHumanCharacterEditorCostumeItem*>>& SlotNameToItems : SlotNameToItemsMap)
 	{
 		const FName& SlotName = SlotNameToItems.Key;
-		const TArray<const FMetaHumanCharacterEditorCostumeItem*>& Items = SlotNameToItems.Value;
+		const TArray<FMetaHumanCharacterEditorCostumeItem*>& Items = SlotNameToItems.Value;
 		if (SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			continue;
 		}
 
 		TSharedPtr<SVerticalBox> ItemsSlotBox = nullptr;
-		for (const FMetaHumanCharacterEditorCostumeItem* Item : Items)
+		for (FMetaHumanCharacterEditorCostumeItem* Item : Items)
 		{
 			if (!Item || !Item->WardrobeItem.IsValid())
 			{
@@ -179,8 +180,50 @@ void SMetaHumanCharacterEditorCostumeToolView::MakeCostumeItemsBoxes()
 			StructureViewArgs.bShowClasses = true;
 			StructureViewArgs.bShowInterfaces = true;
 
-			const TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMetaHumanCharacterEditorCostumeItem::StaticStruct(), (uint8*)Item);
-			const TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(DetailsViewArgs, StructureViewArgs, StructOnScope);
+			const TSharedRef<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(
+				Item->InstanceParameters.GetPropertyBagStruct(), 
+				Item->InstanceParameters.GetMutableValue().GetMemory());
+
+			const TSharedRef<IStructureDetailsView> StructDetailsView = PropertyEditorModule.CreateStructureDetailView(
+				DetailsViewArgs, 
+				StructureViewArgs, 
+				StructOnScope,
+				LOCTEXT("CostumeOverridesCategoryName", "Overrides"));
+
+			StructDetailsView->GetOnFinishedChangingPropertiesDelegate().AddWeakLambda(CostumeToolProperties,
+				[CostumeToolProperties, StructOnScope, ItemPath = Item->ItemPath](const FPropertyChangedEvent& PropertyChangedEvent)
+				{
+					if (!CostumeToolProperties->Collection
+						|| !PropertyChangedEvent.MemberProperty)
+					{
+						return;
+					}
+
+					// Override only the specific property that was changed, so that we're not 
+					// saving default property values as overrides.
+					{
+						check(PropertyChangedEvent.MemberProperty->Owner == StructOnScope->GetStruct());
+
+						FInstancedPropertyBag InstanceParameterBag;
+
+						const EPropertyBagAlterationResult AddResult = InstanceParameterBag.AddProperty(
+							PropertyChangedEvent.MemberProperty->GetFName(), 
+							PropertyChangedEvent.MemberProperty);
+
+						if (ensure(AddResult == EPropertyBagAlterationResult::Success))
+						{
+							const EPropertyBagResult SetResult = InstanceParameterBag.SetValue(
+								PropertyChangedEvent.MemberProperty->GetFName(), 
+								PropertyChangedEvent.MemberProperty,
+								StructOnScope->GetStructMemory());
+
+							if (ensure(SetResult == EPropertyBagResult::Success))
+							{
+								CostumeToolProperties->Collection->GetMutableDefaultInstance()->OverrideInstanceParameters(ItemPath, InstanceParameterBag);
+							}
+						}
+					}
+				});
 
 			if (!ItemsSlotBox.IsValid())
 			{

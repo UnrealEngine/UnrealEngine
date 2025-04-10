@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Item/MetaHumanGroomPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionPipeline.h"
 
@@ -94,22 +95,22 @@ public:
 	TObjectPtr<class USkeletalMesh> ShoesMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> HairGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Hair;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> EyebrowsGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Eyebrows;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> BeardGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Beard;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> MustacheGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Mustache;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> EyelashesGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Eyelashes;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<class UGroomBindingAsset> PeachfuzzGroomBinding;
+	FMetaHumanGroomPipelineAssemblyOutput Peachfuzz;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<TObjectPtr<class UChaosClothAssetBase>> ClothAssets;
@@ -132,6 +133,7 @@ public:
 		TNotNull<const UMetaHumanCollection*> Collection,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override

@@ -71,8 +71,22 @@ class METAHUMANCHARACTERPALETTE_API UMetaHumanCharacterPalette : public UObject
 public:
 
 #if WITH_EDITOR
+	/** Creates a new internal Wardrobe Item for a principal asset and adds it to the palette. */
+	[[nodiscard]] bool TryAddItemFromPrincipalAsset(FName SlotName, const FSoftObjectPath& PrincipalAsset, FMetaHumanPaletteItemKey& OutNewItemKey);
+
 	/** 
-	 * Adds an item to this palette, if there's no existing item with the same key. 
+	 * Adds a Wardrobe Item to the palette. 
+	 * 
+	 * The Wardrobe Item must be a self-contained asset, rather than an internal Wardrobe Item from 
+	 * another palette. 
+	 */
+	[[nodiscard]] bool TryAddItemFromWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
+
+	/** 
+	 * Adds an item to this palette, if there's no existing item with the same key.
+	 * 
+	 * Prefer to call TryAddItemFromPrincipalAsset or TryAddItemFromWardrobeItem if possible, as
+	 * those handle setting up the item correctly for you.
 	 * 
 	 * This function is guaranteed to succeed if the item's Variation is set from a call to 
 	 * GenerateUniqueVariationName.
@@ -113,7 +127,10 @@ public:
 	 * 
 	 * If there is no matching item, simply returns SourceKey's Variation.
 	 */
-	FName GenerateUniqueVariationName(const FMetaHumanPaletteItemKey& SourceKey) const; 
+	FName GenerateUniqueVariationName(const FMetaHumanPaletteItemKey& SourceKey) const;
+
+	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const
+		PURE_VIRTUAL(UMetaHumanCharacterPalette::GetPaletteEditorPipeline, return nullptr;);
 #endif
 	
 	/** Returns true if an item with the given key exists in this palette */
@@ -127,6 +144,9 @@ public:
 	{
 		return Items;
 	}
+	
+	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const
+		PURE_VIRTUAL(UMetaHumanCharacterPalette::GetPalettePipeline, return nullptr;);
 
 protected:
 	/**
@@ -139,4 +159,9 @@ protected:
 	 */
 	UPROPERTY()
 	TArray<FMetaHumanCharacterPaletteItem> Items;
+
+private:
+#if WITH_EDITOR
+	void AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey);
+#endif
 };

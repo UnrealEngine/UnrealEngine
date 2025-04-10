@@ -2,9 +2,12 @@
 
 #pragma once
 
+#include "MetaHumanPaletteItemPath.h"
+
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "MetaHumanCharacterEditorCostumeTools.generated.h"
 
@@ -48,19 +51,13 @@ struct FMetaHumanCharacterEditorCostumeItem
 	FName SlotName;
 
 	UPROPERTY()
+	FMetaHumanPaletteItemPath ItemPath;
+
+	UPROPERTY()
 	TWeakObjectPtr<UMetaHumanWardrobeItem> WardrobeItem;
 
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (HideAlphaChannel))
-	FLinearColor PrimaryColor = FLinearColor::Black;
-
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (HideAlphaChannel))
-	FLinearColor SecondaryColor = FLinearColor::Black;
-
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float HorizontalShift = 0.5f;
-
-	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float VerticalShift = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (ShowOnlyInnerProperties))
+	FInstancedPropertyBag InstanceParameters;
 };
 
 /**

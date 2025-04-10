@@ -50,7 +50,7 @@ void UMetaHumanCollectionActorFactory::PostSpawnActor(UObject* Asset, AActor* Ne
 	if (!CharacterInstance)
 	{
 		UMetaHumanCollection* Collection = CastChecked<UMetaHumanCollection>(Asset);
-		CharacterInstance = Collection->GetDefaultInstance();
+		CharacterInstance = Collection->GetMutableDefaultInstance();
 	}
 
 	// If CanCreateActorFrom returned true, there must be a valid Character Instance reachable

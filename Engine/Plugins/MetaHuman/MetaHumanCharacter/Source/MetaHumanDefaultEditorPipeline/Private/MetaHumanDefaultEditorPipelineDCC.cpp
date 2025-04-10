@@ -498,13 +498,6 @@ void UMetaHumanDefaultEditorPipelineDCC::UnpackCharacterPaletteAssets(UMetaHuman
 	unimplemented();
 }
 
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanDefaultEditorPipelineDCC::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
-{
-	unimplemented();
-
-	return MakeShared<FMetaHumanCharacterPaletteItem>();
-}
-
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineDCC::GetSpecification() const
 {
 	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();

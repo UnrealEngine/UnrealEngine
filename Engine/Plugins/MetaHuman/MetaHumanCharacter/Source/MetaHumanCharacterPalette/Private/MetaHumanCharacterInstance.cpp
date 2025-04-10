@@ -43,6 +43,7 @@ void UMetaHumanCharacterInstance::Assemble(
 		Collection,
 		RealSlotSelections,
 		FInstancedStruct(),
+		this,
 		UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
 			this,
 			[this, OnAssembled, OnAssembledNative](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
@@ -332,6 +333,25 @@ static void CopyMatchingValuesByName(const FInstancedPropertyBag& SourceBag, FIn
 			}
 		}
 	}
+}
+
+FInstancedPropertyBag UMetaHumanCharacterInstance::GetCurrentInstanceParametersForItem(const FMetaHumanPaletteItemPath& ItemPath) const
+{
+	const FInstancedPropertyBag* AssemblyParameters = AssemblyInstanceParameters.Find(ItemPath);
+	if (!AssemblyParameters)
+	{
+		return FInstancedPropertyBag();
+	}
+
+	const FInstancedPropertyBag* OverriddenParameters = OverriddenInstanceParameters.Find(ItemPath);
+	if (!OverriddenParameters)
+	{
+		return *AssemblyParameters;
+	}
+
+	FInstancedPropertyBag Result = *AssemblyParameters;
+	CopyMatchingValuesByName(*OverriddenParameters, Result);
+	return Result;
 }
 
 void UMetaHumanCharacterInstance::OverrideInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath, const FInstancedPropertyBag& NewParameters)

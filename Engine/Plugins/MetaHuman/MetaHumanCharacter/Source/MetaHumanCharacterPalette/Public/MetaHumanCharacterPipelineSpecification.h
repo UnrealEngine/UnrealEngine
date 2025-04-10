@@ -42,9 +42,6 @@ public:
 	TArray<TSoftClassPtr<UObject>> SupportedPrincipalAssetTypes;
 
 	UPROPERTY()
-	TObjectPtr<UScriptStruct> BuildInputStruct;
-
-	UPROPERTY()
 	TObjectPtr<UScriptStruct> BuildOutputStruct;
 
 	UPROPERTY()
@@ -95,9 +92,6 @@ public:
 	 * If the slot name is not found, the return value will be unset.
 	 */
 	TOptional<FName> ResolveRealSlotName(FName SlotName) const;
-
-	UPROPERTY()
-	TObjectPtr<UScriptStruct> BuildInputStruct;
 
 	UPROPERTY()
 	TObjectPtr<UScriptStruct> BuildOutputStruct;

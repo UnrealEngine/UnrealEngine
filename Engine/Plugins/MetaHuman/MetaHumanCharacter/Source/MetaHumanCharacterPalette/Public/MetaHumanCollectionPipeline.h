@@ -30,6 +30,7 @@ public:
 		TNotNull<const UMetaHumanCollection*> Collection,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionPipeline::AssembleCollection,);
 

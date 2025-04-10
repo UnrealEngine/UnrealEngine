@@ -120,22 +120,22 @@ namespace UE::MetaHuman::Private
  */
 struct FScrollItemTileData
 {
-	FScrollItemTileData(const FAssetData& InAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
-		: AssetData(InAssetData)
+	FScrollItemTileData(const FAssetData& InWardrobeItemAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
+		: WardrobeItemAssetData(InWardrobeItemAssetData)
 		, SlotName(InSlotName)
 		, PaletteItemKey(InPaletteItemKey)
 	{
 		if (InAssetThumbnailPool)
 		{
 			Thumbnail = MakeShared<FAssetThumbnail>(
-				AssetData,
+				WardrobeItemAssetData,
 				UE::MetaHuman::Private::TileThumbnailSize,
 				UE::MetaHuman::Private::TileThumbnailSize,
 				InAssetThumbnailPool);
 		}
 	}
 
-	FAssetData AssetData;
+	FAssetData WardrobeItemAssetData;
 	FName SlotName;
 	FMetaHumanPaletteItemKey PaletteItemKey;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
@@ -210,7 +210,7 @@ public:
 				const TSoftObjectPtr<UObject>& Asset = DeletedAssets->operator[](i);
 
 				// Remove all items that reference this principal asset
-				for (int32 ItemIndex = PaletteItems.Num(); ItemIndex >= 0; ItemIndex--)
+				for (int32 ItemIndex = PaletteItems.Num() - 1; ItemIndex >= 0; ItemIndex--)
 				{
 					const FMetaHumanCharacterPaletteItem& Item = PaletteItems[ItemIndex];
 
@@ -249,7 +249,8 @@ public:
 					{
 						return Item.SlotName == SlotName
 							&& Item.WardrobeItem
-							&& Item.WardrobeItem->PrincipalAsset.ToSoftObjectPath() == Asset.GetSoftObjectPath();
+							&& Item.WardrobeItem->IsExternal()
+							&& FSoftObjectPath(Item.WardrobeItem) == Asset.ToSoftObjectPath();
 					});
 
 				if (FoundItem)
@@ -397,7 +398,7 @@ protected:
 				.AutoHeight()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromName(InItem->AssetData.AssetName))
+					.Text(FText::FromName(InItem->WardrobeItemAssetData.AssetName))
 				]
 			];
 	}
@@ -406,11 +407,12 @@ protected:
 	{
 		// First check if the asset is already prepared
 		const FMetaHumanCharacterPaletteItem* FoundItem = Collection->GetItems().FindByPredicate(
-			[&AssetData = SelectedTile->AssetData, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
+			[&WardrobeItemAssetData = SelectedTile->WardrobeItemAssetData, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
 			{
 				return Item.SlotName == SlotName
 					&& Item.WardrobeItem
-					&& Item.WardrobeItem->PrincipalAsset.ToSoftObjectPath() == AssetData.GetSoftObjectPath();
+					&& Item.WardrobeItem->IsExternal()
+					&& FSoftObjectPath(Item.WardrobeItem) == WardrobeItemAssetData.ToSoftObjectPath();
 			});
 
 		if (FoundItem)
@@ -419,17 +421,17 @@ protected:
 			SelectedTile->PaletteItemKey = FoundItem->GetItemKey();
 			return;
 		}
-		
-		TSharedRef<FMetaHumanCharacterPaletteItem> NewItem =
-			Collection->GetEditorPipeline()->MakePartFromAsset(Section.SlotName, SelectedTile->AssetData, Collection);
 
-		// Ensure new item key is unique
-		NewItem->Variation = Collection->GenerateUniqueVariationName(NewItem->GetItemKey());
-	
-		// The add operation should succeed because the key should be unique
-		ensure(Collection->TryAddItem(NewItem.Get()));
+		UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(SelectedTile->WardrobeItemAssetData.GetAsset());
+		if (!WardrobeItem)
+		{
+			return;
+		}
 
-		SelectedTile->PaletteItemKey = NewItem->GetItemKey();
+		if (!Collection->TryAddItemFromWardrobeItem(Section.SlotName, WardrobeItem, SelectedTile->PaletteItemKey))
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to prepare asset {WardrobeItem}", GetFullNameSafe(WardrobeItem));
+		}
 	}
 
 	void UnprepareAsset(TSharedRef<FScrollItemTileData> SelectedTile)
@@ -460,7 +462,9 @@ protected:
 		const FName SlotName = Section.SlotName;
 	
 		// Check if we can use this slot
-		if (!Collection->GetEditorPipeline()->CanMakePartFromAsset(SlotName, SelectedTile->AssetData))
+		const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(SelectedTile->WardrobeItemAssetData.GetAsset());
+		if (!WardrobeItem
+			|| !Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
 		{
 			return;
 		}
@@ -534,7 +538,7 @@ protected:
 			Algo::Transform(TileView->GetSelectedItems(), Items, [](const TSharedPtr<FScrollItemTileData>& Current)
 			{
 				return FMetaHumanCharacterEditorAssetsViewSelection::FItem(
-					Current->AssetData,
+					Current->WardrobeItemAssetData,
 					Current->SlotName);
 			});
 

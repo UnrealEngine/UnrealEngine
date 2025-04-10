@@ -27,7 +27,7 @@ void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanCollection
 	check(InObject);
 
 	Collection = InObject;
-	CharacterInstance = Collection->GetDefaultInstance();
+	CharacterInstance = Collection->GetMutableDefaultInstance();
 
 	bIsPaletteEditable = true;
 }

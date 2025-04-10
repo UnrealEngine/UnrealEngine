@@ -2,10 +2,60 @@
 
 #include "MetaHumanPaletteItemPath.h"
 
+#include "Algo/NoneOf.h"
+
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem)
+	: Item(InItem)
+{
+}
+
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const TArray<FMetaHumanPaletteItemKey>& InParentItems, const FMetaHumanPaletteItemKey& InItem)
+	: ParentItems(InParentItems)
+	, Item(InItem)
+{
+	check(Algo::NoneOf(InParentItems, &FMetaHumanPaletteItemKey::IsNull));
+}
+
+FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath& InParentItemPath, const FMetaHumanPaletteItemKey& InItem)
+	: Item(InItem)
+{
+	// Populate ParentItems only if it would be meaningful
+	if (!InParentItemPath.IsEmpty()
+		&& !InItem.IsNull())
+	{
+		ParentItems.Append(InParentItemPath.ParentItems);
+		ParentItems.Add(InParentItemPath.Item);
+	}
+}
+
 bool FMetaHumanPaletteItemPath::IsEmpty() const
 {
 	// If the path is non-empty, the last item in the path (stored in Item) must be valid.
 	return Item.IsNull();
+}
+
+int32 FMetaHumanPaletteItemPath::GetNumPathEntries() const
+{
+	if (Item.IsNull())
+	{
+		return 0;
+	}
+
+	return ParentItems.Num() + 1;
+}
+
+FMetaHumanPaletteItemKey FMetaHumanPaletteItemPath::GetPathEntry(int32 Index) const
+{
+	check(!Item.IsNull());
+	check(Index >= 0);
+	check(Index < GetNumPathEntries());
+
+	if (Index == ParentItems.Num())
+	{
+		return Item;
+	}
+	
+	return ParentItems[Index];
 }
 
 FString FMetaHumanPaletteItemPath::ToDebugString() const

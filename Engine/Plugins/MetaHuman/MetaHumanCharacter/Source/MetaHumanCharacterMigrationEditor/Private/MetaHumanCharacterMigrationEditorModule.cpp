@@ -604,12 +604,12 @@ void FMetaHumanCharacterMigrationEditorModule::SetGrooms(TNotNull<UMetaHumanChar
 			TSoftObjectPtr<UGroomBindingAsset> BindingRef{ *FoundBinding };
 			if (UGroomBindingAsset* Binding = BindingRef.LoadSynchronous())
 			{
-				if (Pipeline->CanMakePartFromAsset(SlotName, Binding))
+				if (Pipeline->IsPrincipalAssetClassCompatibleWithSlot(SlotName, Binding->GetClass()))
 				{
-					TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = Pipeline->MakePartFromAsset(SlotName, Binding, Collection);
-					ensure(Collection->TryAddItem(NewItem.Get()));
+					FMetaHumanPaletteItemKey NewItemKey;
+					ensure(Collection->TryAddItemFromPrincipalAsset(SlotName, Binding, NewItemKey));
 
-					InOutSlotSelections.Emplace(SlotName, NewItem->GetItemKey());
+					InOutSlotSelections.Emplace(SlotName, NewItemKey);
 				}
 			}
 		}

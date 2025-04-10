@@ -360,7 +360,7 @@ void UMetaHumanCharacter::ConfigureCollection()
 				&& Item.WardrobeItem->PrincipalAsset == this)
 			{
 				CharacterItemKey = Item.GetItemKey();
-				InternalCollection->GetDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterItemKey.GetValue());
+				InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterItemKey.GetValue());
 			}
 		}
 	}
@@ -378,25 +378,17 @@ void UMetaHumanCharacter::ConfigureCollection()
 
 	InternalCollection->RemoveAllItemsForSlot(UE::MetaHuman::CharacterPipelineSlots::Character);
 
-	const FAssetData CharacterAssetData(this);
-	if (!InternalCollection->GetEditorPipeline()->CanMakePartFromAsset(UE::MetaHuman::CharacterPipelineSlots::Character, CharacterAssetData))
+	if (!InternalCollection->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(UE::MetaHuman::CharacterPipelineSlots::Character, GetClass()))
 	{
 		UE_LOGFMT(LogMetaHumanCharacter, Error, "The Character Pipeline assigned to {Character} doesn't have a compatible Character slot", GetPathName());
 		return;
 	}
 
-	TSharedRef<FMetaHumanCharacterPaletteItem> Part = InternalCollection->GetEditorPipeline()->MakePartFromAsset(
+	verify(InternalCollection->TryAddItemFromPrincipalAsset(
 		UE::MetaHuman::CharacterPipelineSlots::Character,
-		CharacterAssetData,
-		InternalCollection);
+		this,
+		InternalCollectionKey));
 
-	// Ensure Character item key is unique
-	Part->Variation = InternalCollection->GenerateUniqueVariationName(Part->GetItemKey());
-	
-	// The add operation should succeed because the key should be unique
-	verify(InternalCollection->TryAddItem(Part.Get()));
-
-	InternalCollectionKey = Part->GetItemKey();
 	InternalCollection->GetMutableDefaultInstance()->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InternalCollectionKey);
 }
 

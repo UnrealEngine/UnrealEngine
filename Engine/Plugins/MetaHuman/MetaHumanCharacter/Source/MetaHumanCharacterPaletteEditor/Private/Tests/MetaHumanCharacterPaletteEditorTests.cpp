@@ -195,52 +195,53 @@ bool FMetaHumanCharacterCollectionTest::RunTest(const FString& InParams)
 	const USkeletalMesh* Asset = NewObject<USkeletalMesh>();
 	const FAssetData AssetData(Asset);
 
-	UTEST_TRUE("Test pipeline accepts an asset of the correct type", Pipeline->GetEditorPipeline()->CanMakePartFromAsset(SlotA, AssetData));
+	UTEST_TRUE("Test pipeline accepts an asset of the correct type", Pipeline->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotA, Asset->GetClass()));
 
-	TSharedRef<FMetaHumanCharacterPaletteItem> Item = Pipeline->GetEditorPipeline()->MakePartFromAsset(SlotA, AssetData, Collection);
-	UTEST_SAME_PTR("Test pipeline sets the principal asset correctly on a new item", Item->LoadPrincipalAssetSynchronous(), CastChecked<UObject>(Asset));
-	UTEST_EQUAL("Test pipeline sets the slot name correctly on a new item", Item->SlotName, SlotA);
+	FMetaHumanPaletteItemKey AssetItemKey;
+	UTEST_TRUE("An item may be added to a collection from its principal asset", Collection->TryAddItemFromPrincipalAsset(SlotA, Asset, AssetItemKey));
+	FMetaHumanCharacterPaletteItem Item;
+	UTEST_TRUE("An item that exists can be found from its key", Collection->TryFindItem(AssetItemKey, Item));
+	UTEST_SAME_PTR("Test pipeline sets the principal asset correctly on a new item", Item.LoadPrincipalAssetSynchronous(), CastChecked<UObject>(Asset));
+	UTEST_EQUAL("Test pipeline sets the slot name correctly on a new item", Item.SlotName, SlotA);
 
-	UTEST_EQUAL("An item may be added to an empty collection without changing its key", Collection->GenerateUniqueVariationName(Item->GetItemKey()), Item->Variation);
-	UTEST_TRUE("An item may be added to an empty collection", Collection->TryAddItem(Item.Get()));
-	UTEST_FALSE("The exact same item may not be added twice", Collection->TryAddItem(Item.Get()));
+	UTEST_FALSE("The exact same item may not be added twice", Collection->TryAddItem(Item));
 
-	const FName FirstGeneratedVariation = Collection->GenerateUniqueVariationName(Item->GetItemKey());
-	UTEST_NOT_EQUAL("A variation change is suggested when adding the same item twice", FirstGeneratedVariation, Item->Variation);
+	const FName FirstGeneratedVariation = Collection->GenerateUniqueVariationName(Item.GetItemKey());
+	UTEST_NOT_EQUAL("A variation change is suggested when adding the same item twice", FirstGeneratedVariation, Item.Variation);
 
 	// Note that this doesn't modify the item already added to the collection, because TryAddItem
 	// takes a copy of the item.
-	Item->Variation = FirstGeneratedVariation;
+	Item.Variation = FirstGeneratedVariation;
 
-	UTEST_TRUE("The same item may be added with a variation change", Collection->TryAddItem(Item.Get()));
+	UTEST_TRUE("The same item may be added with a variation change", Collection->TryAddItem(Item));
 
-	const FName SecondGeneratedVariation = Collection->GenerateUniqueVariationName(Item->GetItemKey());
-	UTEST_NOT_EQUAL("The third matching item to be added is given a different variation from the original item", SecondGeneratedVariation, Item->Variation);
+	const FName SecondGeneratedVariation = Collection->GenerateUniqueVariationName(Item.GetItemKey());
+	UTEST_NOT_EQUAL("The third matching item to be added is given a different variation from the original item", SecondGeneratedVariation, Item.Variation);
 	UTEST_NOT_EQUAL("The third matching item to be added is given a different variation from the second item", SecondGeneratedVariation, FirstGeneratedVariation);
 
-	Item->Variation = SecondGeneratedVariation;
+	Item.Variation = SecondGeneratedVariation;
 
-	UTEST_TRUE("The third matching item may be added with a variation change", Collection->TryAddItem(Item.Get()));
+	UTEST_TRUE("The third matching item may be added with a variation change", Collection->TryAddItem(Item));
 
 	Collection->RemoveAllItemsForSlot(SlotA);
 	UTEST_EQUAL("Removing all items for the only slot removes all items in the collection", Collection->GetItems().Num(), 0);
 
-	Item->Variation = NAME_None;
-	UTEST_TRUE("Add item with no variation", Collection->TryAddItem(Item.Get()));
+	Item.Variation = NAME_None;
+	UTEST_TRUE("Add item with no variation", Collection->TryAddItem(Item));
 
-	Item->Variation.SetNumber(1);
-	UTEST_TRUE("Add item with variation number 1", Collection->TryAddItem(Item.Get()));
+	Item.Variation.SetNumber(1);
+	UTEST_TRUE("Add item with variation number 1", Collection->TryAddItem(Item));
 
-	Item->Variation.SetNumber(2);
-	UTEST_TRUE("Add item with variation number 2", Collection->TryAddItem(Item.Get()));
+	Item.Variation.SetNumber(2);
+	UTEST_TRUE("Add item with variation number 2", Collection->TryAddItem(Item));
 
-	Item->Variation.SetNumber(MAX_int32);
-	UTEST_TRUE("Add item with variation number MAX_int32", Collection->TryAddItem(Item.Get()));
+	Item.Variation.SetNumber(MAX_int32);
+	UTEST_TRUE("Add item with variation number MAX_int32", Collection->TryAddItem(Item));
 	
-	const FName MaxIntGeneratedVariation = Collection->GenerateUniqueVariationName(Item->GetItemKey());
-	Item->Variation = MaxIntGeneratedVariation;
-	UTEST_FALSE("The variation generator can successfully generate a unique item variation starting from MAX_int32", Collection->ContainsItem(Item->GetItemKey()));
-	UTEST_TRUE("An item can be added to a collection that doesn't already contain it", Collection->TryAddItem(Item.Get()));
+	const FName MaxIntGeneratedVariation = Collection->GenerateUniqueVariationName(Item.GetItemKey());
+	Item.Variation = MaxIntGeneratedVariation;
+	UTEST_FALSE("The variation generator can successfully generate a unique item variation starting from MAX_int32", Collection->ContainsItem(Item.GetItemKey()));
+	UTEST_TRUE("An item can be added to a collection that doesn't already contain it", Collection->TryAddItem(Item));
 
 	return true;
 }

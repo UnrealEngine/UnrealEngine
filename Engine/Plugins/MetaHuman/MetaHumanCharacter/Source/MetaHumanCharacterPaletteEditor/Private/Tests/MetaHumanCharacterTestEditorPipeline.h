@@ -31,8 +31,6 @@ public:
 		UMetaHumanCollection* CharacterPalette,
 		const FOnUnpackComplete& OnComplete) const override;
 
-	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const override;
-
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;

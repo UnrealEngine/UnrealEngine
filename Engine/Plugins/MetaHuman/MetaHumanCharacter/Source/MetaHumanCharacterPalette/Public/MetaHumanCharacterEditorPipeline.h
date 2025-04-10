@@ -18,6 +18,7 @@ class UBlueprint;
 class UMetaHumanCharacterInstance;
 class UMetaHumanCharacterPipelineSpecification;
 class UMetaHumanCollection;
+class UMetaHumanWardrobeItem;
 
 UENUM()
 enum class EMetaHumanBuildStatus : uint8
@@ -55,16 +56,12 @@ public:
 		const FOnUnpackComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::UnpackCharacterPaletteAssets,);
 
-	METAHUMANCHARACTERPALETTE_API virtual bool CanMakePartFromAsset(FName SlotName, const FAssetData& Asset) const;
+	/** Returns true if an asset of the given class can be added to the given slot on a palette. */
+	METAHUMANCHARACTERPALETTE_API bool IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const;
+	
+	/** Returns true if the given Wardrobe Item can be added to the given slot on a palette. */
+	METAHUMANCHARACTERPALETTE_API bool IsWardrobeItemCompatibleWithSlot(FName SlotName, TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem) const;
 		
-	/** 
-	 * Makes a character part from the given asset.
-	 * 
-	 * Guaranteed to succeed if CanMakePartFromAsset returns true for the same asset.
-	 */
-	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
-		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::MakePartFromAsset, return MakeShared<FMetaHumanCharacterPaletteItem>(););
-
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const
 		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::GetSpecification, return NewObject<UMetaHumanCharacterEditorPipelineSpecification>(););
 #endif // WITH_EDITOR

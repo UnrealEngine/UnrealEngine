@@ -32,7 +32,7 @@ public:
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
-		UObject* OuterForGeneratedObjects,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnBuildComplete& OnComplete) const override;
 
 	virtual void UnpackCharacterPaletteAssets(

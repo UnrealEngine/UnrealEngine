@@ -2,6 +2,7 @@
 
 #include "MetaHumanWardrobeItem.h"
 
+#include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanItemPipeline.h"
 
 #include "UObject/Package.h"
@@ -24,7 +25,27 @@ void UMetaHumanWardrobeItem::SetPipeline(TNotNull<UMetaHumanItemPipeline*> InPip
 
 	// TODO: Delete any items belonging to slots that don't exist on the new pipeline
 }
+
+const UMetaHumanItemEditorPipeline* UMetaHumanWardrobeItem::GetEditorPipeline() const
+{
+	return Pipeline ? Pipeline->GetEditorPipeline() : nullptr;
+}
+
+const UMetaHumanCharacterEditorPipeline* UMetaHumanWardrobeItem::GetPaletteEditorPipeline() const
+{
+	return GetEditorPipeline();
+}
 #endif // WITH_EDITOR
+
+TObjectPtr<const UMetaHumanItemPipeline> UMetaHumanWardrobeItem::GetPipeline() const
+{
+	return Pipeline;
+}
+
+const UMetaHumanCharacterPipeline* UMetaHumanWardrobeItem::GetPalettePipeline() const
+{
+	return GetPipeline();
+}
 
 bool UMetaHumanWardrobeItem::IsExternal() const
 {

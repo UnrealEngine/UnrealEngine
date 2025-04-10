@@ -2,6 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineLegacy.h"
 
+#include "Item/MetaHumanGroomPipeline.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanDefaultPipelineLegacy.h"
@@ -49,27 +50,15 @@ namespace UE::MetaHuman::Private
 		return false;
 	}
 
-	template<>
-	bool TryAssignAsset<UGroomBindingAsset>(
+	void AssignGroom(
 		UActorComponent* InComponent,
-		TObjectPtr<UGroomBindingAsset> FMetaHumanDefaultAssemblyOutput::* InAssemblyStructBindingMember,
+		FMetaHumanGroomPipelineAssemblyOutput FMetaHumanDefaultAssemblyOutput::* InAssemblyStructMember,
 		const FMetaHumanDefaultAssemblyOutput* InAssemblyOutput)
 	{
 		if (UGroomComponent* GroomComponent = Cast<UGroomComponent>(InComponent))
 		{
-			if (UGroomBindingAsset* GroomBinding = (InAssemblyOutput->*InAssemblyStructBindingMember))
-			{
-				if (UGroomAsset* GroomAsset = GroomBinding->GetGroom())
-				{
-					GroomComponent->SetBindingAsset(GroomBinding);
-					GroomComponent->SetGroomAsset(GroomAsset);
-
-					return true;
-				}
-			}
+			UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(InAssemblyOutput->*InAssemblyStructMember, GroomComponent);
 		}
-
-		return false;
 	}
 }
 
@@ -167,27 +156,27 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			}
 			else if (ComponentName == TEXT("Hair"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::HairGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Hair, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Eyebrows"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::EyebrowsGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Eyebrows, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Eyelashes"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::EyelashesGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Eyelashes, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Mustache"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::MustacheGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Mustache, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Beard"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::BeardGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Beard, AssemblyStruct);
 			}
 			else if (ComponentName == TEXT("Fuzz"))
 			{
-				TryAssignAsset<UGroomBindingAsset>(ActorComponent, &FMetaHumanDefaultAssemblyOutput::PeachfuzzGroomBinding, AssemblyStruct);
+				AssignGroom(ActorComponent, &FMetaHumanDefaultAssemblyOutput::Peachfuzz, AssemblyStruct);
 			}
 			else if (UChaosClothComponent* ChaosComponent = Cast<UChaosClothComponent>(ActorComponent))
 			{

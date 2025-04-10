@@ -6,6 +6,7 @@
 
 #include "MetaHumanWardrobeItem.generated.h"
 
+class UMetaHumanItemEditorPipeline;
 class UMetaHumanItemPipeline;
 
 UCLASS()
@@ -18,7 +19,13 @@ public:
 #if WITH_EDITOR
 	/** Set the Pipeline for this Wardrobe Item to use. */
 	void SetPipeline(TNotNull<UMetaHumanItemPipeline*> InPipeline);
+
+	const UMetaHumanItemEditorPipeline* GetEditorPipeline() const;
+	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const override;
 #endif
+	
+	TObjectPtr<const UMetaHumanItemPipeline> GetPipeline() const;
+	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const override;
 
 	/**
 	 * Returns true if this Wardrobe Item is its own asset, false if it's a subobject of a Palette.

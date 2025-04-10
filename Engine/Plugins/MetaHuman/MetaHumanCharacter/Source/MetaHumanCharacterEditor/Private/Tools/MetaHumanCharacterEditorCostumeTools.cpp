@@ -92,18 +92,28 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 	TArray<FMetaHumanCharacterEditorCostumeItem>& CostumeItems = PropertyObject->CostumeItems;
 	CostumeItems.Reset();
 
-	const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = PropertyObject->Collection->GetItems();
-	for (const FMetaHumanCharacterPaletteItem& Item : PaletteItems)
+	TNotNull<const UMetaHumanCharacterInstance*> MetaHumanInstance = PropertyObject->Collection->GetDefaultInstance();
+	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections = MetaHumanInstance->GetSlotSelectionData();
+	for (const FMetaHumanPipelineSlotSelectionData& SlotSelection : SlotSelections)
 	{
-		UMetaHumanWardrobeItem* WardrobeItem = Item.WardrobeItem;
-		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character || !WardrobeItem)
+		if (SlotSelection.Selection.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			continue;
 		}
 
-		const int32 ItemIndex = CostumeItems.Add(FMetaHumanCharacterEditorCostumeItem());
-		CostumeItems[ItemIndex].SlotName = Item.SlotName;
-		CostumeItems[ItemIndex].WardrobeItem = WardrobeItem;
+		const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+		FMetaHumanCharacterPaletteItem Item;
+		if (!PropertyObject->Collection->TryResolveItem(SlotSelection.Selection.GetSelectedItemPath(), ContainingPalette, Item)
+			|| !Item.WardrobeItem)
+		{
+			continue;
+		}
+
+		FMetaHumanCharacterEditorCostumeItem& NewItem = CostumeItems.AddDefaulted_GetRef();
+		NewItem.SlotName = SlotSelection.Selection.SlotName;
+		NewItem.ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+		NewItem.WardrobeItem = Item.WardrobeItem;
+		NewItem.InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
 	}
 }
 

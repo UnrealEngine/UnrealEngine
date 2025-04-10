@@ -4,7 +4,38 @@
 
 #include "MetaHumanItemPipeline.h"
 
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+
 #if WITH_EDITOR
+
+void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
+	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+	const FInstancedStruct& BuildInput,
+	FMetaHumanPaletteBuildCacheEntry& BuildCache,
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	ITargetPlatform* TargetPlatform,
+	TNotNull<UObject*> OuterForGeneratedObjects,
+	FInstancedStruct& OutBuildOutput) const
+{
+	FSharedEventRef Event;
+
+	BuildItem(
+		WardrobeItem,
+		BuildInput,
+		BuildCache,
+		Quality,
+		TargetPlatform,
+		OuterForGeneratedObjects,
+		FOnBuildComplete::CreateLambda(
+			[&OutBuildOutput, Event](FInstancedStruct&& BuildOutput)
+			{
+				OutBuildOutput = MoveTemp(BuildOutput);
+				Event->Trigger();
+			}));
+
+	Event->Wait();
+}
 
 TNotNull<const UMetaHumanItemPipeline*> UMetaHumanItemEditorPipeline::GetRuntimePipeline() const
 {
@@ -18,15 +49,6 @@ TNotNull<const UMetaHumanItemPipeline*> UMetaHumanItemEditorPipeline::GetRuntime
 TNotNull<const UMetaHumanCharacterPipeline*> UMetaHumanItemEditorPipeline::GetRuntimeCharacterPipeline() const
 {
 	return GetRuntimePipeline();
-}
-
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanItemEditorPipeline::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
-{
-	// This pipeline doesn't support making parts
-	unimplemented();
-
-	// Return a null item to satisfy the function signature
-	return MakeShared<FMetaHumanCharacterPaletteItem>();
 }
 
 #endif // WITH_EDITOR

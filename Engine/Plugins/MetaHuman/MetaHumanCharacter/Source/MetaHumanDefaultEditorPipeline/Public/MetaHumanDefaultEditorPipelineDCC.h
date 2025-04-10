@@ -84,7 +84,6 @@ public:
 		return false;
 	}
 
-	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const override;
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 	//~End UMetaHumanCollectionEditorPipeline interface
 

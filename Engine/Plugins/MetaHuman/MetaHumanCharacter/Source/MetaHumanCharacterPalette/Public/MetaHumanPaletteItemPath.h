@@ -19,7 +19,17 @@ struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteItemPath
 	GENERATED_BODY()
 
 public:
+	FMetaHumanPaletteItemPath() = default;
+	explicit FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem);
+	FMetaHumanPaletteItemPath(const TArray<FMetaHumanPaletteItemKey>& InParentItems, const FMetaHumanPaletteItemKey& InItem);
+	FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath& InParentItemPath, const FMetaHumanPaletteItemKey& InItem);
+
 	bool IsEmpty() const;
+
+	int32 GetNumPathEntries() const;
+
+	/** Index must be in the range 0 .. GetNumPathEntries() - 1, otherwise an assertion will fail. */
+	FMetaHumanPaletteItemKey GetPathEntry(int32 Index) const;
 
 	FString ToDebugString() const;
 

@@ -26,19 +26,6 @@ void UMetaHumanCharacterTestEditorPipeline::UnpackCharacterPaletteAssets(UMetaHu
 	unimplemented();
 }
 
-TSharedRef<FMetaHumanCharacterPaletteItem> UMetaHumanCharacterTestEditorPipeline::MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const
-{
-	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(OuterForWardrobeItem);
-	WardrobeItem->PrincipalAsset = Asset.GetAsset();
-
-	TSharedRef<FMetaHumanCharacterPaletteItem> Result = MakeShared<FMetaHumanCharacterPaletteItem>();
-
-	Result->WardrobeItem = WardrobeItem;
-	Result->SlotName = SlotName;
-
-	return Result;
-}
-
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCharacterTestEditorPipeline::GetSpecification() const
 {
 	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();

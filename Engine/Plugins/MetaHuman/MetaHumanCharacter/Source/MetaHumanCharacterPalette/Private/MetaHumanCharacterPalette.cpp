@@ -8,6 +8,7 @@
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanPaletteItemPath.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
 
@@ -25,6 +26,44 @@ bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem
 	}
 
 	Items.Add(NewItem);
+	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryAddItemFromPrincipalAsset(FName SlotName, const FSoftObjectPath& PrincipalAsset, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	const UObject* LoadedPrincipalAsset = PrincipalAsset.TryLoad();
+
+	if (!LoadedPrincipalAsset
+		|| !GetPaletteEditorPipeline()
+		|| !GetPaletteEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, LoadedPrincipalAsset->GetClass()))
+	{
+		// Asset doesn't exist, or the slot doesn't support this asset type
+		return false;
+	}
+
+	UMetaHumanWardrobeItem* WardrobeItem = NewObject<UMetaHumanWardrobeItem>(this);
+	WardrobeItem->PrincipalAsset = PrincipalAsset;
+
+	AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
+	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	if (!WardrobeItem->IsExternal())
+	{
+		// Palettes can't directly reference Wardrobe Items that belong to other assets
+		return false;
+	}
+
+	if (!GetPaletteEditorPipeline()
+		|| !GetPaletteEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
+	{
+		// The slot doesn't support this asset type
+		return false;
+	}
+
+	AddItemFromKnownCompatibleWardrobeItem(SlotName, WardrobeItem, OutNewItemKey);
 	return true;
 }
 
@@ -174,3 +213,22 @@ bool UMetaHumanCharacterPalette::TryFindItem(const FMetaHumanPaletteItemKey& Key
 	OutItem = *FoundItem;
 	return true;
 }
+
+#if WITH_EDITOR
+void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
+{
+	OutNewItemKey.Reset();
+
+	TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = MakeShared<FMetaHumanCharacterPaletteItem>();
+	NewItem->WardrobeItem = WardrobeItem;
+	NewItem->SlotName = SlotName;
+
+	// Ensure new item key is unique
+	NewItem->Variation = GenerateUniqueVariationName(NewItem->GetItemKey());
+	
+	// The add operation should succeed because the key should be unique
+	verify(TryAddItem(NewItem.Get()));
+
+	OutNewItemKey = NewItem->GetItemKey();
+}
+#endif // WITH_EDITOR

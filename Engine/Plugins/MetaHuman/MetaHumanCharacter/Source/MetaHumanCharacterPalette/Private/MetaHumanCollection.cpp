@@ -8,6 +8,8 @@
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
+#include "MetaHumanItemPipeline.h"
+#include "MetaHumanWardrobeItem.h"
 
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
@@ -144,14 +146,40 @@ const UMetaHumanCollectionEditorPipeline* UMetaHumanCollection::GetEditorPipelin
 {
 	return Pipeline ? Pipeline->GetEditorPipeline() : nullptr;
 }
+
+const UMetaHumanCharacterEditorPipeline* UMetaHumanCollection::GetPaletteEditorPipeline() const
+{
+	return GetEditorPipeline();
+}
+
 #endif // WITH_EDITOR
 
-TObjectPtr<UMetaHumanCharacterInstance> UMetaHumanCollection::GetMutableDefaultInstance()
+UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()
+{
+	return Pipeline;
+}
+	
+const UMetaHumanCollectionPipeline* UMetaHumanCollection::GetPipeline() const
+{
+	return Pipeline;
+}
+
+const UMetaHumanCharacterPipeline* UMetaHumanCollection::GetPalettePipeline() const
+{
+	return GetPipeline();
+}
+
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetRunningPlatformBuiltData() const
+{
+	return RunningPlatformBuiltData;
+}
+
+TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
 {
 	return DefaultInstance;
 }
 
-const TObjectPtr<UMetaHumanCharacterInstance> UMetaHumanCollection::GetDefaultInstance() const
+TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultInstance() const
 {
 	return DefaultInstance;
 }
@@ -229,24 +257,74 @@ void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 #endif // WITH_EDITOR
 
-bool UMetaHumanCollection::TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const
+bool UMetaHumanCollection::TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const
 {
-	OutPipeline = nullptr;
+	OutContainingPalette = nullptr;
+	OutItem = FMetaHumanCharacterPaletteItem();
 
-	if (!ItemPath.IsEmpty())
+	if (ItemPath.IsEmpty())
 	{
-		// TODO: Support this
+		return false;
+	}
+
+	if (ItemPath.GetNumPathEntries() > 1)
+	{
+		// TODO: Support nested palettes
 		unimplemented();
 		return false;
 	}
 
-	if (!Pipeline)
+	const FMetaHumanPaletteItemKey ItemKey = ItemPath.GetPathEntry(0);
+	if (!TryFindItem(ItemKey, OutItem))
 	{
 		return false;
 	}
 
-	OutPipeline = Pipeline;
+	OutContainingPalette = this;
 	return true;
+}
+
+bool UMetaHumanCollection::TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const
+{
+	OutPipeline = nullptr;
+
+	if (ItemPath.IsEmpty())
+	{
+		if (!Pipeline)
+		{
+			return false;
+		}
+
+		OutPipeline = Pipeline;
+		return true;
+	}
+
+	const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+	FMetaHumanCharacterPaletteItem Item;
+	if (!TryResolveItem(ItemPath, ContainingPalette, Item))
+	{
+		return false;
+	}
+
+	if (!Item.WardrobeItem)
+	{
+		return false;
+	}
+
+	OutPipeline = Item.WardrobeItem->GetPipeline();
+	return OutPipeline != nullptr;
+}
+
+bool UMetaHumanCollection::TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const
+{
+	const UMetaHumanCharacterPipeline* CharacterPipeline = nullptr;
+	if (!TryResolvePipeline(ItemPath, CharacterPipeline))
+	{
+		return false;
+	}
+
+	OutPipeline = Cast<UMetaHumanItemPipeline>(CharacterPipeline);
+	return OutPipeline != nullptr;
 }
 
 TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtualSlotSelections(const TArray<FMetaHumanPipelineSlotSelectionData>& Selections) const

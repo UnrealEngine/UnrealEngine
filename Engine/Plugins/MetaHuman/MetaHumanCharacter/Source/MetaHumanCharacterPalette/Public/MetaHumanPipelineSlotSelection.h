@@ -33,6 +33,9 @@ public:
 	friend bool operator==(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 	friend bool operator!=(const FMetaHumanPipelineSlotSelection&, const FMetaHumanPipelineSlotSelection&) = default;
 
+	/** Returns the full path to the selected item */
+	FMetaHumanPaletteItemPath GetSelectedItemPath() const;
+
 	/**
 	 * The path to the Collection or Wardrobe Item that contains the slot referenced by SlotName.
 	 * 

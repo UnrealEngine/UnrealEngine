@@ -155,8 +155,21 @@ public:
 		PURE_VIRTUAL(UMetaHumanCharacterPipeline::SetDefaultEditorPipeline,);
 #endif
 
-	// If the parameter values are out of the expected range, implementations should try to handle this gracefully,
-	// e.g. by clamping to the allowed range. They may log warnings or errors about this, but should continue if possible.
+	/**
+	 * Apply the Instance Parameter values to the Assembly Output.
+	 * 
+	 * The Parameters argument is guaranteed to have the same members as the struct returned in the
+	 * FMetaHumanInstanceParameterOutput that was produced during assembly.
+	 * 
+	 * ParameterContext will be the same struct returned in FMetaHumanInstanceParameterOutput.
+	 * 
+	 * Implementations can assume that no member variables on this Pipeline instance have been 
+	 * modified since the assembly was done.
+	 * 
+	 * If the parameter values are out of the expected range, implementations should try to handle 
+	 * this gracefully, e.g. by clamping to the allowed range. They may log warnings or errors 
+	 * about this, but should not assert or crash if at all possible.
+	 */
 	METAHUMANCHARACTERPALETTE_API virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const;
 
 	/**

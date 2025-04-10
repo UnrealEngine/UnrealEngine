@@ -22,7 +22,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
-	UObject* OuterForGeneratedObjects,
+	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnBuildComplete& OnComplete) const
 {
 	if (!BuildInput.GetPtr<FMetaHumanGroomPipelineBuildInput>())

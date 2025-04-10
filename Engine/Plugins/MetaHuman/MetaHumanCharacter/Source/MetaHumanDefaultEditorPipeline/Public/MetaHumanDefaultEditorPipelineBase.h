@@ -265,7 +265,6 @@ public:
 		UMetaHumanCollection* CharacterPalette,
 		const FOnUnpackComplete& OnComplete) const override;
 
-	virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const override;
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;
 
@@ -401,6 +400,8 @@ private:
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,
 		TSharedRef<struct FMetaHumanCollectionBuiltData> BuiltData,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedAssets) const;
 	bool ProcessBakedMaterials(const FString& TextureOutputFolder, FMetaHumanCharacterGeneratedAssets& GeneratedAssets, TNotNull<UObject*> OuterForGeneratedAssets) const;
 };

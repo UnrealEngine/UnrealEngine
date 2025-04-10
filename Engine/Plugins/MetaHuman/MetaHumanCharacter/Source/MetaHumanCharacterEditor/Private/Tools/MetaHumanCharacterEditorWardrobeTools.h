@@ -47,13 +47,13 @@ struct FMetaHumanCharacterEditorAssetsViewSelection
 	struct FItem
 	{
 		FItem() = default;
-		FItem(const FAssetData& InAssetData, const FName& InSlotName)
-			: AssetData(InAssetData)
+		FItem(const FAssetData& InWardrobeItemAssetData, const FName& InSlotName)
+			: WardrobeItemAssetData(InWardrobeItemAssetData)
 			, SlotName(InSlotName)
 		{
 		}
 
-		FAssetData AssetData;
+		FAssetData WardrobeItemAssetData;
 		FName SlotName;
 	};
 

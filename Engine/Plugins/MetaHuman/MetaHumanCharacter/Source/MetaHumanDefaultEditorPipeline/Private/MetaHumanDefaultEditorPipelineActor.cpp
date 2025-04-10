@@ -52,23 +52,12 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 
 	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
-	HairComponent->SetGroomAsset(AssemblyOutput.HairGroomBinding ? AssemblyOutput.HairGroomBinding->GetGroom() : nullptr);
-	HairComponent->SetBindingAsset(AssemblyOutput.HairGroomBinding);
-
-	EyebrowsComponent->SetGroomAsset(AssemblyOutput.EyebrowsGroomBinding ? AssemblyOutput.EyebrowsGroomBinding->GetGroom() : nullptr);
-	EyebrowsComponent->SetBindingAsset(AssemblyOutput.EyebrowsGroomBinding);
-
-	BeardComponent->SetGroomAsset(AssemblyOutput.BeardGroomBinding ? AssemblyOutput.BeardGroomBinding->GetGroom() : nullptr);
-	BeardComponent->SetBindingAsset(AssemblyOutput.BeardGroomBinding);
-
-	MustacheComponent->SetGroomAsset(AssemblyOutput.MustacheGroomBinding ? AssemblyOutput.MustacheGroomBinding->GetGroom() : nullptr);
-	MustacheComponent->SetBindingAsset(AssemblyOutput.MustacheGroomBinding);
-
-	EyelashesComponent->SetGroomAsset(AssemblyOutput.EyelashesGroomBinding ? AssemblyOutput.EyelashesGroomBinding->GetGroom() : nullptr);
-	EyelashesComponent->SetBindingAsset(AssemblyOutput.EyelashesGroomBinding);
-
-	PeachfuzzComponent->SetGroomAsset(AssemblyOutput.PeachfuzzGroomBinding ? AssemblyOutput.PeachfuzzGroomBinding->GetGroom() : nullptr);
-	PeachfuzzComponent->SetBindingAsset(AssemblyOutput.PeachfuzzGroomBinding);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Hair, HairComponent);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyebrows, EyebrowsComponent);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Beard, BeardComponent);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Mustache, MustacheComponent);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyelashes, EyelashesComponent);
+	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Peachfuzz, PeachfuzzComponent);
 	
 	// Set up cloth components
 	{

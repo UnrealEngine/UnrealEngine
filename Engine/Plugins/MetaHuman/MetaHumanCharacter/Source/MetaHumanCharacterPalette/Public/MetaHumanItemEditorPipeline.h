@@ -39,23 +39,23 @@ public:
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
-		UObject* OuterForGeneratedObjects,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
+
+	METAHUMANCHARACTERPALETTE_API virtual void BuildItemSynchronous(
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+		const FInstancedStruct& BuildInput,
+		FMetaHumanPaletteBuildCacheEntry& BuildCache,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		ITargetPlatform* TargetPlatform,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		FInstancedStruct& OutBuildOutput) const;
 
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
 	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;
 
 	/** Calls GetRuntimePipeline. No need for subclasses to implement this. */
 	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
-
-	/** 
-	 * A default implementation is provided for item pipelines, as not all of them will need to 
-	 * support making parts.
-	 * 
-	 * The default implementation assumes that CanMakePartFromAsset always returns false, and 
-	 * therefore it's an error to call MakePartFromAsset.
-	 */
-	METAHUMANCHARACTERPALETTE_API virtual TSharedRef<FMetaHumanCharacterPaletteItem> MakePartFromAsset(FName SlotName, const FAssetData& Asset, UObject* OuterForWardrobeItem) const override;
 #endif // WITH_EDITOR
 };

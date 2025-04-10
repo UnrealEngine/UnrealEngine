@@ -217,7 +217,13 @@ FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragD
 		{
 			for (const FName& SlotName : TargetSlotNames)
 			{
-				if (CharacterPalette->GetEditorPipeline()->CanMakePartFromAsset(SlotName, Asset))
+				const UClass* AssetClass = Asset.GetClass(EResolveClass::Yes);
+				if (!AssetClass)
+				{
+					continue;
+				}
+
+				if (CharacterPalette->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, AssetClass))
 				{
 					return FReply::Handled();
 				}
@@ -250,25 +256,18 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 
 		for (const FName& SlotName : TargetSlotNames)
 		{
-			if (CharacterPalette->GetEditorPipeline()->CanMakePartFromAsset(SlotName, Asset))
+			FMetaHumanPaletteItemKey NewItemKey;
+			if (CharacterPalette->TryAddItemFromPrincipalAsset(SlotName, Asset.ToSoftObjectPath(), NewItemKey))
 			{
-				TSharedRef<FMetaHumanCharacterPaletteItem> NewItem = CharacterPalette->GetEditorPipeline()->MakePartFromAsset(SlotName, Asset, CharacterPalette.Get());
-
-				// Ensure new item key is unique
-				NewItem->Variation = CharacterPalette->GenerateUniqueVariationName(NewItem->GetItemKey());
-	
-				// The add operation should succeed because the key should be unique
-				if (!ensure(CharacterPalette->TryAddItem(NewItem.Get())))
-				{
-					continue;
-				}
-
 				if (!CharacterPalette->GetPipeline()->GetSpecification()->Slots[SlotName].bAllowsMultipleSelection)
 				{
-					CharacterPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, NewItem->GetItemKey());
+					CharacterPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, NewItemKey);
 				}
 
-				ListItems->Add(MakeShared<FPartsViewTileData>(NewItem));
+				FMetaHumanCharacterPaletteItem NewItem;
+				verify(CharacterPalette->TryFindItem(NewItemKey, NewItem));
+				
+				ListItems->Add(MakeShared<FPartsViewTileData>(MakeShared<FMetaHumanCharacterPaletteItem>(NewItem)));
 				bWereAnyAssetsModified = true;
 			}
 		}
