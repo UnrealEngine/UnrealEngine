@@ -8,7 +8,7 @@ from typing import Callable
 from PySide6 import QtCore, QtWidgets
 
 from switchboard import message_protocol, switchboard_widgets
-from switchboard.config import CONFIG, Setting, BoolSetting, StringSetting
+from switchboard.config import CONFIG, Setting, BoolSetting, FilePathSetting, StringSetting
 from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
 from switchboard.devices.unreal.plugin_unreal import DeviceUnreal, DeviceWidgetUnreal, ProgramStartQueueItem
 from switchboard.switchboard_logging import LOGGER
@@ -38,6 +38,13 @@ class DeviceLiveLinkHub(DeviceUnreal):
             nice_name='Command Line Arguments',
             value='',
             tool_tip='Additional command line arguments for Live Link Hub',
+            category='General Settings',
+        ),
+        'session_path': FilePathSetting(
+            attr_name='session_path',
+            nice_name='Session File Path',
+            value='',
+            tool_tip='Path to the Live Link Hub session file to load on startup',
             category='General Settings',
         ),
         'retrieve_logs': BoolSetting(
@@ -132,12 +139,16 @@ class DeviceLiveLinkHub(DeviceUnreal):
     #@override
     @property
     def executable_filename(self):
-        return self.csettings['executable_name'].get_value()
+        return DeviceLiveLinkHub.csettings['executable_name'].get_value()
 
     #@override
     @property
     def extra_cmdline_args_setting(self):
         return DeviceLiveLinkHub.csettings['command_line_arguments'].get_value(self.name)
+
+    @property
+    def session_path(self):
+        return DeviceLiveLinkHub.csettings['session_path'].get_value(self.name)
 
     #@override
     def get_remote_log_path(self):
@@ -151,7 +162,8 @@ class DeviceLiveLinkHub(DeviceUnreal):
 
         command_line_args += ' -hub' if self.is_primary() else ' -spoke'
 
-        # TODO: Specify config to load. Need to implement on LLH side first
+        if self.session_path:
+            command_line_args += f' -SessionPath="{self.session_path}"'
 
         return command_line_args
 

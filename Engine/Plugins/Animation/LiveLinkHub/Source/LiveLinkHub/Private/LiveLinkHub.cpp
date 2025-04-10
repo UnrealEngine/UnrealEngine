@@ -194,6 +194,12 @@ void FLiveLinkHub::InitializePostEngineInit()
 	GetDefault<ULiveLinkHubTimeAndSyncSettings>()->ApplyCustomTimeStep();
 
 	GIsRunning = true;
+
+	FString SessionPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SessionPath="), SessionPath) && SessionPath.Len())
+	{
+		SessionManager->RestoreSession(SessionPath);
+	}
 }
 
 FLiveLinkHub::~FLiveLinkHub()

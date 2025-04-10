@@ -45,8 +45,8 @@ public:
 	/** Prompt the user to save the current session in a given directory. */
 	virtual void SaveSessionAs() = 0;
 
-	/** Prompt the user to pick a session file to restore. */
-	virtual void RestoreSession() = 0;
+	/** Restore a session from file. If not provided, will prompt the user to browse for the file. */
+	virtual void RestoreSession(FStringView InSessionPath = {}) = 0;
 
 	/** Save the current session. If not path is specified, the last save path will be used. */
 	virtual void SaveCurrentSession(const FString& SavePath = TEXT("")) = 0;
@@ -202,35 +202,43 @@ public:
 		UE::LiveLinkHub::FileUtilities::Private::SaveConfig(LiveLinkHubSessionData, LastConfigPath);
 	}
 
-	virtual void RestoreSession() override
+	virtual void RestoreSession(FStringView InSessionPath /* = {} */) override
 	{
-		const FString FileDescription = UE::LiveLinkHub::FileUtilities::Private::ConfigDescription;
-		const FString Extensions = UE::LiveLinkHub::FileUtilities::Private::ConfigExtension;
-		const FString FileTypes = FString::Printf(TEXT("%s (*.%s)|*.%s"), *FileDescription, *Extensions, *Extensions);
-
-		const FString DefaultFile = UE::LiveLinkHub::FileUtilities::Private::ConfigDefaultFileName;
-
+		// If no path was provided, prompt the user to browse for a session file.
 		TArray<FString> OpenFileNames;
+		if (InSessionPath.IsEmpty())
+		{
+			const FString FileDescription = UE::LiveLinkHub::FileUtilities::Private::ConfigDescription;
+			const FString Extensions = UE::LiveLinkHub::FileUtilities::Private::ConfigExtension;
+			const FString FileTypes = FString::Printf(TEXT("%s (*.%s)|*.%s"), *FileDescription, *Extensions, *Extensions);
 
-		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-		const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-		OpenSessionTimestampsSeconds = FPlatformTime::Seconds();
-		const bool bFileSelected = DesktopPlatform->OpenFileDialog(
-			ParentWindowWindowHandle,
-			LOCTEXT("LiveLinkHubOpenTitle", "Open").ToString(),
-			FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN),
-			DefaultFile,
-			FileTypes,
-			EFileDialogFlags::None,
-			OpenFileNames);
+			const FString DefaultFile = UE::LiveLinkHub::FileUtilities::Private::ConfigDefaultFileName;
 
-		if (bFileSelected && OpenFileNames.Num() > 0)
+			IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+			const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+			OpenSessionTimestampsSeconds = FPlatformTime::Seconds();
+			const bool bFileSelected = DesktopPlatform->OpenFileDialog(
+				ParentWindowWindowHandle,
+				LOCTEXT("LiveLinkHubOpenTitle", "Open").ToString(),
+				FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN),
+				DefaultFile,
+				FileTypes,
+				EFileDialogFlags::None,
+				OpenFileNames);
+
+			if (bFileSelected && OpenFileNames.Num() > 0)
+			{
+				InSessionPath = OpenFileNames[0];
+			}
+		}
+
+		if (!InSessionPath.IsEmpty())
 		{
 			// Certain sources may take time to clean up. If they don't complete in time then the new config being loaded may not create
 			// duplicate sources correctly. There should be errors in the logs of the sources that failed to remove or were unable to be added.
 			constexpr bool bWaitForSourceRemoval = true;
 			ClearSession(bWaitForSourceRemoval);
-			RestoreSession(OpenFileNames[0]);
+			InternalRestoreSession(InSessionPath);
 		}
 	}
 
@@ -359,7 +367,7 @@ public:
 
 private:
 	/** Load a session from disk and restore its content. */
-	void RestoreSession(const FString& Path)
+	void InternalRestoreSession(FStringView Path)
 	{
 		LastConfigPath = Path;
 		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_OPEN, FPaths::GetPath(LastConfigPath));
