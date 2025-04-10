@@ -123,7 +123,7 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 	{
 		return;
 	}
-	for (const TPair<const FPackageData*, EInstigator>& UnsolicitedPair : *DiscoveredDependencies)
+	for (const TPair<FPackageData*, EInstigator>& UnsolicitedPair : *DiscoveredDependencies)
 	{
 		const FPackageData* Unsolicited = UnsolicitedPair.Key;
 		EInstigator Instigator = UnsolicitedPair.Value;
