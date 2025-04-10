@@ -40,7 +40,7 @@ TSharedRef<SWidget> FNavigationToolFilterContextMenu::CreateMenuWidget(const TSh
 
 	UNavigationToolFilterMenuContext* const ContextObject = NewObject<UNavigationToolFilterMenuContext>();
 	ContextObject->Init(InFilter);
-	ContextObject->OnPopulateMenu = FOnPopulateFilterBarMenu::CreateRaw(this, &FNavigationToolFilterContextMenu::PopulateMenu);
+	ContextObject->OnPopulateMenu = FOnPopulateFilterBarMenu::CreateSP(this, &FNavigationToolFilterContextMenu::PopulateMenu);
 
 	const FToolMenuContext MenuContext(CommandList, nullptr, ContextObject);
 	return UToolMenus::Get()->GenerateWidget(FilterMenuName, MenuContext);
@@ -110,13 +110,13 @@ void FNavigationToolFilterContextMenu::PopulateCustomFilterOptionsSection(UToolM
 		FText::Format(LOCTEXT("EditCustomTextFilter", "Edit: {0}"), FilterDisplayName),
 		LOCTEXT("EditCustomTextFilterTooltip", "Edit this custom text filter saved to config."),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Edit")),
-		FExecuteAction::CreateRaw(this, &FNavigationToolFilterContextMenu::OnEditFilter));
+		FExecuteAction::CreateSP(this, &FNavigationToolFilterContextMenu::OnEditFilter));
 
 	Section.AddMenuEntry(TEXT("DeleteCustomTextFilter"),
 		FText::Format(LOCTEXT("DeleteCustomTextFilter", "Delete: {0}"), FilterDisplayName),
 		LOCTEXT("DeleteCustomTextFilterTooltip", "Delete this custom text filter from config.\n\nCAUTION: This cannot be undone!"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Delete")),
-		FExecuteAction::CreateRaw(this, &FNavigationToolFilterContextMenu::OnDeleteFilter));
+		FExecuteAction::CreateSP(this, &FNavigationToolFilterContextMenu::OnDeleteFilter));
 }
 
 void FNavigationToolFilterContextMenu::PopulateBulkOptionsSection(UToolMenu& InMenu)
@@ -132,7 +132,6 @@ void FNavigationToolFilterContextMenu::PopulateBulkOptionsSection(UToolMenu& InM
 	Section.AddMenuEntry(FilterCommands.ResetFilters);
 	Section.AddSeparator(NAME_None);
 	Section.AddMenuEntry(FilterCommands.ToggleMuteFilters);
-	Section.AddMenuEntry(FilterCommands.DisableAllFilters);
 }
 
 void FNavigationToolFilterContextMenu::OnDisableFilter()

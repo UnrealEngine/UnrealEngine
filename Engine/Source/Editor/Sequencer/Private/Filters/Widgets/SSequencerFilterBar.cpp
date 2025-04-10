@@ -12,6 +12,7 @@
 #include "SequencerLog.h"
 #include "SSequencerFilter.h"
 #include "SSequencerCustomTextFilterDialog.h"
+#include "Tools/NavigationTool/Menus/NavigationToolFilterContextMenu.h"
 #include "Widgets/SSequencerSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerFilterBar"
@@ -22,8 +23,6 @@ SSequencerFilterBar::~SSequencerFilterBar()
 	{
 		FilterBar->OnFiltersChanged().RemoveAll(this);
 	}
-
-	ContextMenu.Reset();
 
 	if (SSequencerCustomTextFilterDialog::IsOpen())
 	{
@@ -45,6 +44,8 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 	FilterBarLayout = InArgs._FilterBarLayout;
 	bCanChangeOrientation = InArgs._CanChangeOrientation;
 	FilterPillStyle = InArgs._FilterPillStyle;
+
+	ContextMenu = MakeShared<FSequencerFilterBarContextMenu>();
 
 	HorizontalContainerWidget = SNew(SFilterBarClippingHorizontalBox)
 		.OnWrapButtonClicked(FOnGetContent::CreateSP(this, &SSequencerFilterBar::OnWrapButtonClicked))
@@ -82,8 +83,6 @@ void SSequencerFilterBar::Construct(const FArguments& InArgs, const TSharedRef<F
 	];
 
 	AttachFilterSearchBox(InArgs._FilterSearchBox);
-
-	ContextMenu = MakeShared<FSequencerFilterBarContextMenu>();
 
 	CreateFilterWidgetsFromConfig();
 
@@ -314,7 +313,7 @@ void SSequencerFilterBar::OnFilterDoubleClick(const TSharedRef<FSequencerTrackFi
 
 TSharedRef<SWidget> SSequencerFilterBar::OnGetMenuContent(const TSharedRef<FSequencerTrackFilter> InFilter)
 {
-	const TSharedRef<FSequencerTrackFilterContextMenu> FilterContextMenu = MakeShared<FSequencerTrackFilterContextMenu>();
+	FilterContextMenu = MakeShared<FSequencerTrackFilterContextMenu>();
 	return FilterContextMenu->CreateMenuWidget(InFilter);
 }
 
@@ -333,6 +332,11 @@ void SSequencerFilterBar::ActivateAllButThis(const bool bInActive, const TShared
 void SSequencerFilterBar::AddFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter, const TSharedRef<SSequencerFilter>& InFilterWidget)
 {
 	FilterWidgets.Add(InFilter, InFilterWidget);
+	FilterWidgets.KeySort([](const TSharedRef<FSequencerTrackFilter>& InFilterA
+		, const TSharedRef<FSequencerTrackFilter>& InFilterB)
+		{
+			return InFilterA->GetDisplayName().CompareTo(InFilterB->GetDisplayName()) < 0;
+		});
 
 	AddWidgetToLayout(InFilterWidget);
 }

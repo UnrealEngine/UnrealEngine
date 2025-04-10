@@ -71,6 +71,8 @@ public:
 	virtual void ResetFilters() override;
 
 	FNavigationToolFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
+	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
+	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 
 	TSharedRef<FNavigationToolFilter_Text> GetTextFilter() const;
 	FText GetFilterErrorText() const;
@@ -114,8 +116,6 @@ public:
 
 	virtual int32 GetTotalDisplayNodeCount() const override;
 	virtual int32 GetFilteredDisplayNodeCount() const override;
-
-	//virtual bool HasSelectedTracks() const override;
 
 	virtual const FTextFilterExpressionEvaluator& GetTextFilterExpressionEvaluator() const override;
 	virtual TArray<TSharedRef<ISequencerTextFilterExpressionContext>> GetTextFilterExpressionContexts() const override;
@@ -206,9 +206,6 @@ public:
 
 	bool IsFilterSupported(const TSharedRef<FNavigationToolFilter>& InFilter) const;
     bool IsFilterSupported(const FString& InFilterName) const;
-
-	virtual FOnFilterBarStateChanged& OnStateChanged() override { return StateChangedEvent; }
-	virtual FSimpleMulticastDelegate& OnRequestUpdate() override { return RequestUpdateEvent; }
 
 	virtual void OpenTextExpressionHelp() override;
 	virtual void SaveCurrentFilterSetAsCustomTextFilter() override;

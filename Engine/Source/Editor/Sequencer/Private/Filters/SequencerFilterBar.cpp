@@ -218,12 +218,10 @@ void FSequencerFilterBar::BindCommands()
 		FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::HasAnyFilterEnabled));
 
 	CommandList->MapAction(TrackFilterCommands.ActivateAllFilters,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ActivateAllEnabledFilters, true, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::AreAllEnabledFiltersActive, true, TArray<FString>()));
+		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ActivateAllEnabledFilters, true, TArray<FString>()));
 
 	CommandList->MapAction(TrackFilterCommands.DeactivateAllFilters,
-		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ActivateAllEnabledFilters, false, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FSequencerFilterBar::AreAllEnabledFiltersActive, false, TArray<FString>()));
+		FExecuteAction::CreateSP(this, &FSequencerFilterBar::ActivateAllEnabledFilters, false, TArray<FString>()));
 
 	// Bind all filter actions
 	UMovieSceneSequence* const FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
@@ -633,7 +631,8 @@ bool FSequencerFilterBar::SetFilterActive(const TSharedRef<FSequencerTrackFilter
 		InFilter->SetActive(bNewActive);
 		InFilter->ActiveStateChanged(bNewActive);
 
-		const ESequencerFilterChange FilterChangeType = bNewActive ? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
+		const ESequencerFilterChange FilterChangeType = bNewActive
+			? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
 		FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
 
 		if (bInRequestFilterUpdate)
@@ -900,7 +899,8 @@ bool FSequencerFilterBar::SetFilterEnabled(const TSharedRef<FSequencerTrackFilte
 	{
 		SequencerSettings->SaveConfig();
 
-		const ESequencerFilterChange FilterChangeType = bInEnabled ? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
+		const ESequencerFilterChange FilterChangeType = bInEnabled
+			? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
 		FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
 
 		if (!bInEnabled && IsFilterActive(InFilter))
@@ -935,7 +935,8 @@ void FSequencerFilterBar::EnableFilters(const bool bInEnable
 				const FString FilterName = InFilter->GetDisplayName().ToString();
 				if (Config.SetFilterEnabled(FilterName, bInEnable))
 				{
-					const ESequencerFilterChange FilterChangeType = bInEnable ? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
+					const ESequencerFilterChange FilterChangeType = bInEnable
+						? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
 					FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
 
 					if (!bInEnable && IsFilterActive(InFilter))
@@ -1136,7 +1137,8 @@ void FSequencerFilterBar::ActivateCustomTextFilters(const bool bInActivate, cons
 					CustomTextFilter->ActiveStateChanged(false);
 				}
 
-				const ESequencerFilterChange FilterChangeType = bInActivate ? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
+				const ESequencerFilterChange FilterChangeType = bInActivate
+					? ESequencerFilterChange::Activate : ESequencerFilterChange::Deactivate;
 				FiltersChangedEvent.Broadcast(FilterChangeType, CustomTextFilter);
 			}
 		}
@@ -1167,7 +1169,8 @@ void FSequencerFilterBar::EnableCustomTextFilters(const bool bInEnable, const TA
 					CustomTextFilter->ActiveStateChanged(false);
 				}
 
-				const ESequencerFilterChange FilterChangeType = bInEnable ? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
+				const ESequencerFilterChange FilterChangeType = bInEnable
+					? ESequencerFilterChange::Enable : ESequencerFilterChange::Disable;
 				FiltersChangedEvent.Broadcast(FilterChangeType, CustomTextFilter);
 			}
 		}

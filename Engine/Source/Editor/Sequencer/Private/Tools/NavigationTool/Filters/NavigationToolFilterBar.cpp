@@ -174,12 +174,10 @@ void FNavigationToolFilterBar::BindCommands(const TSharedPtr<FUICommandList>& In
 		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::HasAnyFilterEnabled));
 
 	CommandList->MapAction(FilterCommands.ActivateAllFilters,
-		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, true, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, false, TArray<FString>()));
+		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, true, TArray<FString>()));
 
 	CommandList->MapAction(FilterCommands.DeactivateAllFilters,
-		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, false, TArray<FString>()),
-		FCanExecuteAction::CreateSP(this, &FNavigationToolFilterBar::AreAllEnabledFiltersActive, true, TArray<FString>()));
+		FExecuteAction::CreateSP(this, &FNavigationToolFilterBar::ActivateAllEnabledFilters, false, TArray<FString>()));
 
 	// Bind all filter actions
 	const TSharedPtr<ISequencer> Sequencer = Tool.GetSequencer();

@@ -116,9 +116,10 @@ void SNavigationToolView::Construct(const FArguments& InArgs, const TSharedRef<F
 
 	ToolbarMenu = MakeShared<FNavigationToolToolbarMenu>();
 
-	if (const TSharedPtr<INavigationToolFilterBar> FilterBar = InToolView->GetFilterBar())
+	if (const TSharedPtr<FNavigationToolFilterBar> FilterBar = InToolView->GetFilterBar())
 	{
 		FilterBar->OnStateChanged().AddSP(this, &SNavigationToolView::OnFilterBarStateChanged);
+		FilterBar->OnFiltersChanged().AddSP(this, &SNavigationToolView::OnFiltersChanged);
 	}
 
 	RebuildWidget();
@@ -131,6 +132,7 @@ SNavigationToolView::~SNavigationToolView()
 		if (const TSharedPtr<FNavigationToolFilterBar> FilterBar = ToolView->GetFilterBar())
 		{
 			FilterBar->OnStateChanged().RemoveAll(this);
+			FilterBar->OnFiltersChanged().RemoveAll(this);
 		}
 	}
 }
@@ -623,6 +625,11 @@ void SNavigationToolView::SetFilterBarLayout(const EFilterBarLayout InLayout)
 }
 
 void SNavigationToolView::OnFilterBarStateChanged(const bool InIsVisible, const EFilterBarLayout InNewLayout)
+{
+	RebuildWidget();
+}
+
+void SNavigationToolView::OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter)
 {
 	RebuildWidget();
 }

@@ -6,7 +6,6 @@
 #include "Tools/NavigationTool/Filters/Filters/NavigationToolFilterBase.h"
 #include "Tools/NavigationTool/Filters/NavigationToolFilterBar.h"
 
-class FSequencer;
 class SFilterBarClippingHorizontalBox;
 class SFilterExpressionHelpDialog;
 class SSequencerFilter;
@@ -19,6 +18,7 @@ namespace UE::Sequencer::NavigationTool
 class FNavigationToolFilter;
 class FNavigationToolFilterBar;
 class FNavigationToolFilterBarContextMenu;
+class FNavigationToolFilterContextMenu;
 enum class ENavigationToolFilterChange : uint8;
 
 class SNavigationToolFilterBar : public SCompoundWidget
@@ -81,8 +81,6 @@ public:
 	// Set the state of the filter bar. Muted means that the filters are muted, but the context menu is still enabled and accessible.
 	void SetMuted(bool bInMuted);
 
-	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter);
-
 protected:
 	void AddWidgetToLayout(const TSharedRef<SWidget>& InWidget);
 	void RemoveWidgetFromLayout(const TSharedRef<SWidget>& InWidget);
@@ -115,6 +113,8 @@ protected:
 
 	void ActivateAllButThis(const bool bInActive, const TSharedRef<FNavigationToolFilter> InFilter);
 
+	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter);
+
 	TWeakPtr<FNavigationToolFilterBar> WeakFilterBar;
 
 	TWeakPtr<SSequencerSearchBox> WeakSearchBox;
@@ -132,6 +132,7 @@ protected:
 	TSharedPtr<SFilterExpressionHelpDialog> TextExpressionHelpDialog;
 
 	TSharedPtr<FNavigationToolFilterBarContextMenu> ContextMenu;
+	TSharedPtr<FNavigationToolFilterContextMenu> FilterContextMenu;
 };
 
 }

@@ -31,8 +31,6 @@ SNavigationToolFilterBar::~SNavigationToolFilterBar()
 		FilterBar->OnFiltersChanged().RemoveAll(this);
 	}
 
-	ContextMenu.Reset();
-
 	if (SNavigationToolCustomTextFilterDialog::IsOpen())
 	{
 		SNavigationToolCustomTextFilterDialog::CloseWindow();
@@ -53,6 +51,8 @@ void SNavigationToolFilterBar::Construct(const FArguments& InArgs, const TWeakPt
 	FilterBarLayout = InArgs._FilterBarLayout;
 	bCanChangeOrientation = InArgs._CanChangeOrientation;
 	FilterPillStyle = InArgs._FilterPillStyle;
+
+	ContextMenu = MakeShared<FNavigationToolFilterBarContextMenu>();
 
 	HorizontalContainerWidget = SNew(SFilterBarClippingHorizontalBox)
 		.OnWrapButtonClicked(FOnGetContent::CreateSP(this, &SNavigationToolFilterBar::OnWrapButtonClicked))
@@ -90,8 +90,6 @@ void SNavigationToolFilterBar::Construct(const FArguments& InArgs, const TWeakPt
 	];
 
 	AttachFilterSearchBox(InArgs._FilterSearchBox);
-
-	ContextMenu = MakeShared<FNavigationToolFilterBarContextMenu>();
 
 	CreateFilterWidgetsFromConfig();
 
@@ -327,7 +325,7 @@ FSlateColor SNavigationToolFilterBar::GetFilterBlockColor(const TSharedRef<FNavi
 
 TSharedRef<SWidget> SNavigationToolFilterBar::OnGetMenuContent(const TSharedRef<FNavigationToolFilter> InFilter)
 {
-	const TSharedRef<FNavigationToolFilterContextMenu> FilterContextMenu = MakeShared<FNavigationToolFilterContextMenu>();
+	FilterContextMenu = MakeShared<FNavigationToolFilterContextMenu>();
 	return FilterContextMenu->CreateMenuWidget(InFilter);
 }
 
@@ -346,6 +344,11 @@ void SNavigationToolFilterBar::ActivateAllButThis(const bool bInActive, const TS
 void SNavigationToolFilterBar::AddFilterWidget(const TSharedRef<FNavigationToolFilter>& InFilter, const TSharedRef<SSequencerFilter>& InFilterWidget)
 {
 	FilterWidgets.Add(InFilter, InFilterWidget);
+	FilterWidgets.KeySort([](const TSharedRef<FNavigationToolFilter>& InFilterA
+		, const TSharedRef<FNavigationToolFilter>& InFilterB)
+		{
+			return InFilterA->GetDisplayName().CompareTo(InFilterB->GetDisplayName()) < 0;
+		});
 
 	AddWidgetToLayout(InFilterWidget);
 }

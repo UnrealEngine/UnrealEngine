@@ -8,7 +8,7 @@
 class FSequencer;
 class FSequencerFilterBarContextMenu;
 class FSequencerFilterBar;
-class FSequencerTrackFilter_CustomText;
+class FSequencerTrackFilterContextMenu;
 class SFilterBarClippingHorizontalBox;
 class SFilterExpressionHelpDialog;
 class SSequencerFilter;
@@ -128,4 +128,5 @@ protected:
 	TSharedPtr<SFilterExpressionHelpDialog> TextExpressionHelpDialog;
 
 	TSharedPtr<FSequencerFilterBarContextMenu> ContextMenu;
+	TSharedPtr<FSequencerTrackFilterContextMenu> FilterContextMenu;
 };

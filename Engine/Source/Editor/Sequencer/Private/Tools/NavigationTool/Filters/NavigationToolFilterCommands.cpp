@@ -39,7 +39,7 @@ void FNavigationToolFilterCommands::RegisterCommands()
 		, LOCTEXT("ToggleMuteFilters", "Mute Filters")
 		, LOCTEXT("ToggleMuteFiltersTooltip", "Mute or Unmute all active filters")
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Denied"))
-		, EUserInterfaceActionType::Button
+		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
 	FUICommandInfo::MakeCommandInfo(AsShared()

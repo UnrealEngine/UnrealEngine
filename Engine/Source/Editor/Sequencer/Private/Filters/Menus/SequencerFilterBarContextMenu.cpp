@@ -116,11 +116,6 @@ void FSequencerFilterBarContextMenu::PopulateFilterBulkOptionsSection(UToolMenu&
 		, TrackFilterCommands.ToggleMuteFilters->GetLabel()
 		, TrackFilterCommands.ToggleMuteFilters->GetDescription()
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Denied")));
-
-	Section.AddMenuEntry(TrackFilterCommands.DisableAllFilters
-		, TrackFilterCommands.DisableAllFilters->GetLabel()
-		, TrackFilterCommands.DisableAllFilters->GetDescription()
-		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Minus")));
 }
 
 void FSequencerFilterBarContextMenu::OnActivateAllFilters(const bool bInActivate)

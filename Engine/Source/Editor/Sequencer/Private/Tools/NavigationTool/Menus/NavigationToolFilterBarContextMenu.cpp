@@ -116,11 +116,6 @@ void FNavigationToolFilterBarContextMenu::PopulateFilterBulkOptionsSection(UTool
 		, FilterCommands.ToggleMuteFilters->GetLabel()
 		, FilterCommands.ToggleMuteFilters->GetDescription()
 		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Denied")));
-
-	Section.AddMenuEntry(FilterCommands.DisableAllFilters
-		, FilterCommands.DisableAllFilters->GetLabel()
-		, FilterCommands.DisableAllFilters->GetDescription()
-		, FSlateIcon(FAppStyle::Get().GetStyleSetName(), TEXT("Icons.Minus")));
 }
 
 void FNavigationToolFilterBarContextMenu::OnActivateAllFilters(const bool bInActivate)

@@ -24,6 +24,7 @@ struct FCustomTextFilterData;
 namespace UE::Sequencer::NavigationTool
 {
 
+class FNavigationToolFilter;
 class FNavigationToolFilterBar;
 class FNavigationToolItemDragDropOp;
 class FNavigationToolToolbarMenu;
@@ -31,6 +32,7 @@ class FNavigationToolView;
 class SNavigationToolFilterBar;
 class SNavigationToolItemFilters;
 class SNavigationToolTreeView;
+enum class ENavigationToolFilterChange : uint8;
 
 class SNavigationToolView : public SCompoundWidget
 {
@@ -92,6 +94,7 @@ private:
 	void RebuildSearchAndFilterRow();
 
 	void OnFilterBarStateChanged(const bool InIsVisible, const EFilterBarLayout InNewLayout);
+	void OnFiltersChanged(const ENavigationToolFilterChange InChangeType, const TSharedRef<FNavigationToolFilter>& InFilter);
 
 	TSharedPtr<FNavigationToolFilterBar> GetFilterBar() const;
 
