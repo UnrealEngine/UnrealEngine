@@ -11,4 +11,6 @@ namespace uba
 	static constexpr u16 DefaultStorageProxyPort = DefaultPort + 1;
 	static constexpr u16 DefaultCachePort = DefaultPort + 2;
 	static constexpr u32 SendDefaultSize = 256*1024;
+	static constexpr u32 DefaultNetworkReceiveTimeoutSeconds = 10*60;
+	static constexpr u32 DefaultNetworkSendTimeoutSeconds = 10*60;
 }

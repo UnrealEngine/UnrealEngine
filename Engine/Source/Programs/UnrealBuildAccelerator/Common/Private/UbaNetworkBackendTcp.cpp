@@ -861,7 +861,7 @@ namespace uba
 							if (i == 0)
 							{
 								logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
-								timeoutMs = 10 * 60 * 1000; // 10 minutes send timeout
+								timeoutMs = DefaultNetworkSendTimeoutSeconds * 1000; // 10 minutes send timeout
 								continue;
 							}
 							logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
