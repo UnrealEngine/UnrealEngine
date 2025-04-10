@@ -9,6 +9,14 @@
 
 #include "MetaHumanCharacterEditorHeadModelTool.generated.h"
 
+UENUM()
+enum class EMetaHumanCharacterHeadModelTool : uint8
+{
+	Model,
+	Materials,
+	Grooms,	
+};
+
 UCLASS()
 class UMetaHumanCharacterEditorHeadModelToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
@@ -20,6 +28,9 @@ public:
 	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
+
+	UPROPERTY()
+	EMetaHumanCharacterHeadModelTool ToolType = EMetaHumanCharacterHeadModelTool::Model;
 
 protected:
 
@@ -136,12 +147,8 @@ public:
 
 protected:
 
-	void UpdateHeadModelState(bool bInCommitChange) const;
-
-	void ProcessPending();
-
-private:
-	friend class FMetaHumanCharacterEditorHeadModelToolCommandChange;
+	virtual void RegisterSubTools();
+	virtual const FText GetDescription() const;
 
 	/** Properties of the Head Model Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
@@ -149,6 +156,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterHeadModelTeethProperties> TeethProperties;
+
+private:
+	friend class FMetaHumanCharacterEditorHeadModelToolCommandChange;
 
 	/** Keep track of previously set head model settings */
 	FMetaHumanCharacterHeadModelSettings PreviousHeadModelSettings;
@@ -164,5 +174,25 @@ private:
 	* This is needed because Eyelashes and Teeth Type changes face geometry through FaceState.
 	*/
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
+
+	void UpdateHeadModelState(bool bInCommitChange) const;
+	void ProcessPending();
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorHeadMaterialsTool : public UMetaHumanCharacterEditorHeadModelTool
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UMetaHumanCharacterEditorToolWithSubTools interface
+	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
+	virtual void OnTick(float InDeltaTime);
+	//~End	 UMetaHumanCharacterEditorToolWithSubTools interface
+
+protected:
+	virtual void RegisterSubTools() override;
+	virtual const FText GetDescription() const override;
 
 };

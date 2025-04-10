@@ -591,6 +591,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
+	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
 
@@ -1559,10 +1560,30 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceS
 
 	if (bInUpdateTeeth)
 	{
-		UpdateTeethVariantFromProperties(InCharacterData->FaceState, InTeethProperties);
+		// set the expression activations (add this also as a method of the TeethProperties)
+		TMap<FString, float> ExpressionActivations;
+	#if WITH_EDITOR // if in the editor tool, we only want to enable the show teeth expression when the tool is enabled
+		if (InTeethProperties.EnableShowTeethExpression)
+	#endif
+		{
+			ExpressionActivations.Add("jaw_open", InTeethProperties.JawOpen);
+			ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 1.0f);
+		}
+	#if WITH_EDITOR
+		else
+
+		{
+			ExpressionActivations.Add("jaw_open", 0.0f);
+			ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.0f);
+		}
+	#endif
+		InCharacterData->FaceState->SetExpressionActivations(ExpressionActivations);
+		if (!InCharacterData->HeadModelSettings.IsSet() || InTeethProperties.IsVariantUpdated(InCharacterData->HeadModelSettings.GetValue().Teeth))
+		{
+			UpdateTeethVariantFromProperties(InCharacterData->FaceState, InTeethProperties);
+		}
 	}
 	
-
 	// Update the actor face skel mesh to apply eyelashes and/or teeth geometry.
 	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = InCharacterData->FaceState->Evaluate();
 	UpdateFaceMeshInternal(InCharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
@@ -1585,26 +1606,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateEyelashesVariantFromProperties(TS
 void UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUseExpressions) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateTeethVariantFromProperties");
-
-	// set the expression activations (add this also as a method of the TeethProperties)
-	TMap<FString, float> ExpressionActivations;
-#if WITH_EDITOR // if in the editor tool, we only want to enable the show teeth expression when the tool is enabled
-	if (InTeethProperties.EnableShowTeethExpression)
-#endif
-	{
-		ExpressionActivations.Add("jaw_open", InTeethProperties.JawOpen);
-		ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 1.0f);
-	}
-#if WITH_EDITOR
-	else
-
-	{
-		ExpressionActivations.Add("jaw_open", 0.0f);
-		ExpressionActivations.Add("McornerPull_Mstretch_MupperLipRaise_MlowerLipDepress_tgt", 0.0f);
-	}
-#endif
-
-	InOutFaceState->SetExpressionActivations(ExpressionActivations);
 
 	// set the variant weights
 	TArray<float> TeethVariantsWeights;
@@ -1981,17 +1982,24 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const bool bUpdateEyelashes = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
-	const bool bUpdateTeeth = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Teeth != InHeadModelSettings.Teeth;
-
-	if (bUpdateEyelashes || bUpdateTeeth)
+	const bool bUpdateEyelashesVariant = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
+	const bool bUpdateTeethVariant = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth != CharacterData->HeadModelSettings.GetValue().Teeth;
+	const bool bUpdateEyelashesMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Eyelashes.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Eyelashes);
+	const bool bUpdateTeethMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Teeth);
+	if (bUpdateEyelashesVariant || bUpdateTeethVariant)
 	{
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
-		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashes, bUpdateTeeth);
+		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant);
 	}
-	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant)
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+	}
+	if (bUpdateTeethMaterials)
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Teeth);
+	}
 	CharacterData->HeadModelSettings = InHeadModelSettings;
-
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)

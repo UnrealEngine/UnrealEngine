@@ -163,6 +163,7 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	RegisterToolHelper(ToolCommands.BeginConformTools, ConformToolBuilder);
 
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadModelToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
+	HeadModelToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Model;
 	RegisterToolHelper(ToolCommands.BeginHeadModelTools, HeadModelToolBuilder);
 
 	UMetaHumanCharacterEditorFaceEditingToolBuilder* ResetFaceToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
@@ -190,6 +191,10 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 
 	UMetaHumanCharacterEditorMakeupToolBuilder* MakeupToolBuilder = NewObject<UMetaHumanCharacterEditorMakeupToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginMakeupTool, MakeupToolBuilder);
+
+	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadMaterialsToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
+	HeadMaterialsToolBuilder->ToolType = EMetaHumanCharacterHeadModelTool::Materials;
+	RegisterToolHelper(ToolCommands.BeginHeadMaterialsTools, HeadMaterialsToolBuilder);
 
 	// Wardrobe Tools
 	UMetaHumanCharacterEditorWardrobeToolBuilder* WardrobeToolBuilder = NewObject<UMetaHumanCharacterEditorWardrobeToolBuilder>(this);

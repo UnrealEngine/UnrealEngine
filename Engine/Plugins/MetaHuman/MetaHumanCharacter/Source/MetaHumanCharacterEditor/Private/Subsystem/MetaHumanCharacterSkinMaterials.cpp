@@ -503,6 +503,17 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const 
 	);
 }
 
+void FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterTeethProperties& InTeethProperties)
+{
+	if (UMaterialInstanceDynamic* TeethMaterial = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Teeth))
+	{
+		TeethMaterial->SetVectorParameterValue(TEXT("Teeth Basecolor Multiply"), InTeethProperties.TeethColor);
+		TeethMaterial->SetVectorParameterValue(TEXT("Gums Basecolor Multiply"), InTeethProperties.GumColor);		
+		TeethMaterial->SetVectorParameterValue(TEXT("Plaque Basecolor Multiply"), InTeethProperties.PlaqueColor);
+		TeethMaterial->SetScalarParameterValue(TEXT("Plaque Amount"), InTeethProperties.PlaqueAmount);
+	}
+}
+
 UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
 {
 	UTexture2D* EyelashesMask = UE::MetaHuman::GetEmptyMask();

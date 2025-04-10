@@ -171,6 +171,11 @@ struct FMetaHumanCharacterSkinMaterials
 	static void ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties);
 
 	/**
+	* Applies teeth material properties to given face material set
+	*/
+	static void ApplyTeethPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterTeethProperties& InTeethProperties);
+
+	/**
 	 * Returns a new material instance for the head for a given preview material type
 	 */
 	static FMetaHumanCharacterFaceMaterialSet GetHeadPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);

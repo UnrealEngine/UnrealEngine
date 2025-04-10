@@ -2,10 +2,12 @@
 
 #include "MetaHumanCharacterEditorSubTools.h"
 
-void UMetaHumanCharacterEditorSubToolsProperties::RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools)
+void UMetaHumanCharacterEditorSubToolsProperties::RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools
+	, const TSharedPtr<FUICommandInfo> InDefaultCommand /* = nullptr */)
 {
 	CommandList = MakeShared<FUICommandList>();
 	SubToolsCommands = InSubTools;
+	DefaultCommand = InDefaultCommand;
 
 	for (TPair<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& SubToolsCommandsPair : SubToolsCommands)
 	{

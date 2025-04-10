@@ -40,6 +40,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -242,7 +243,8 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateSubToolsToolbar(
 	// Automatically trigger the first subtool action
 	if (SubToolCommands.Num() > 0)
 	{
-		TSharedPtr<FUICommandInfo> FirstCommand = SubToolCommands[0];
+		TSharedPtr<FUICommandInfo> FirstCommand = SubTools->GetDefaultCommand();
+		if (!FirstCommand) FirstCommand = SubToolCommands[0];
 		if (FirstCommand.IsValid() && CommandList.IsValid())
 		{
 			CommandList->TryExecuteAction(FirstCommand.ToSharedRef());
@@ -304,6 +306,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	else if (UMetaHumanCharacterEditorEyesTool* EyesTool = Cast<UMetaHumanCharacterEditorEyesTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorEyesToolView, EyesTool);
+	}
+	else if (UMetaHumanCharacterEditorHeadMaterialsTool* HeadMaterialsTool = Cast<UMetaHumanCharacterEditorHeadMaterialsTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorHeadMaterialsToolView, HeadMaterialsTool);
 	}
 	else if (UMetaHumanCharacterEditorHeadModelTool* HeadModelTool = Cast<UMetaHumanCharacterEditorHeadModelTool>(Tool))
 	{
@@ -458,6 +464,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginSkinTool,
 		Commands.BeginEyesTool,
 		Commands.BeginMakeupTool,
+		Commands.BeginHeadMaterialsTools,
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMaterialsTools, MaterialsCommands));
 

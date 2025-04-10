@@ -111,6 +111,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginSkinTool, "Skin", "Skin Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginEyesTool, "Eyes", "Eyes Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginMakeupTool, "Makeup", "Makeup Edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadMaterialsTools, "Head Model", "Tool to edit head materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadMaterialsTeethTool, "Teeth", "Teeth Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginHeadMaterialsEyelashesTool, "Eyelashes", "Eyelashes Materials", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadWardrobeTools, "Wardrobe", "Wardrobe Editing Tools", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginWardrobeTool, "Edit Wardrobe", "Wardrobe Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});

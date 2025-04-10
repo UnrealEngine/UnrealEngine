@@ -27,7 +27,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnSubToolActivated, UInteractiveToolPropertySet*, bool);
 	FOnSubToolActivated OnSetSubToolPropertySetEnabledDelegate;
 
-	void RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools);
+	void RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools, const TSharedPtr<FUICommandInfo> InDefaultCommand = nullptr);
 
 	TArray<UInteractiveToolPropertySet*> GetSubToolsPropertySets() const;
 
@@ -35,12 +35,16 @@ public:
 
 	TSharedPtr<FUICommandList> GetCommandList() const;
 
+	TSharedPtr<FUICommandInfo> GetDefaultCommand() const { return DefaultCommand; };
+
 private:
 
 	UPROPERTY()
 	FName ActiveSubToolName;
 
 	TSharedPtr<FUICommandList> CommandList;
+
+	TSharedPtr<FUICommandInfo> DefaultCommand;
 
 	TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>> SubToolsCommands;
 };

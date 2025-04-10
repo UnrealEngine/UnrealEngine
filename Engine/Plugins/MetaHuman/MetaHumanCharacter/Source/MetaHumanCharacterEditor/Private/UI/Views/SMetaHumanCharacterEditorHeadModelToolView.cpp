@@ -10,6 +10,7 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorHeadModelToolView"
 
@@ -61,8 +62,18 @@ void SMetaHumanCharacterEditorHeadModelToolView::MakeToolView()
 				]
 			];
 
-		MakeEyelashesSubToolView();
 		MakeTeethSubToolView();
+		MakeEyelashesSubToolView();
+		// First subtool that is opened does not trigger OnPropertySetsModified so it should be set enabled manually.
+		UMetaHumanCharacterHeadModelSubToolBase* EnabledSubToolProperties = Cast<UMetaHumanCharacterHeadModelSubToolBase>(GetToolProperties());
+		if (EnabledSubToolProperties)
+		{
+			UMetaHumanCharacterEditorHeadModelTool* HeadTool = Cast<UMetaHumanCharacterEditorHeadModelTool>(Tool);
+			if (HeadTool)
+			{
+				HeadTool->SetEnabledSubTool(EnabledSubToolProperties, true);
+			}
+		}
 
 		Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorHeadModelToolView::OnPropertySetsModified);
 	}
@@ -379,6 +390,33 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Jaw Open"), JawOpenProperty, TeethProperties)
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.Thickness(1.f)
+			]
+
+			+ SVerticalBox::Slot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					SNew(SBox)
+					.Padding(4.f)
+					[
+						SNew(SWarningOrErrorBox)
+						.AutoWrapText(false)
+						.MessageStyle(EMessageStyle::Warning)
+						.Message_Lambda([this] { return LOCTEXT("TeethToolLOD0Warning", "Teeth modeling is visible only on LOD0."); })		
+					]
+				]
 			]
 		];
 

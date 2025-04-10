@@ -86,6 +86,9 @@ public:
 	TSharedPtr<FUICommandInfo> BeginHeadModelTools;
 	TSharedPtr<FUICommandInfo> BeginHeadModelEyelashesTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTeethTool;
+	TSharedPtr<FUICommandInfo> BeginHeadMaterialsTools;
+	TSharedPtr<FUICommandInfo> BeginHeadMaterialsTeethTool;
+	TSharedPtr<FUICommandInfo> BeginHeadMaterialsEyelashesTool;
 	TSharedPtr<FUICommandInfo> ResetFaceTool;
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;

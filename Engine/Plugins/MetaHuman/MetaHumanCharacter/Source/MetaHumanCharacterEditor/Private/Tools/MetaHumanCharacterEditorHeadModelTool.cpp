@@ -110,7 +110,7 @@ public:
 	//~Begin FToolCommandChange interface
 	virtual FString ToString() const override
 	{
-		return TEXT("MetaHuman Character Edit Eyelashes Variant");
+		return TEXT("MetaHuman Character Edit Eyelashes Properties");
 	}
 
 	void Apply(UObject* InObject) override
@@ -147,61 +147,6 @@ private:
 	}
 };
 
-
-// Specialized version of the the head model edit command that also updates the face state Teeth variant
-class FMetaHumanCharacterEditorTeethTypeCommandChange : public FMetaHumanCharacterEditorHeadModelToolCommandChange
-{
-public:
-	FMetaHumanCharacterEditorTeethTypeCommandChange(const FMetaHumanCharacterHeadModelSettings& InOldHeadModelSettings,
-		const FMetaHumanCharacterHeadModelSettings& InNewHeadModelSettings,
-		TSharedRef<FMetaHumanCharacterIdentity::FState> InReferenceFaceState,
-		TNotNull<UInteractiveToolManager*> InToolManager)
-		: FMetaHumanCharacterEditorHeadModelToolCommandChange(InOldHeadModelSettings, InNewHeadModelSettings, InToolManager)
-		, ReferenceFaceState(InReferenceFaceState)
-	{
-	}
-
-	//~Begin FToolCommandChange interface
-	virtual FString ToString() const override
-	{
-		return TEXT("MetaHuman Character Edit Teeth Variant");
-	}
-
-	void Apply(UObject* InObject) override
-	{
-		ApplyHeadModelSettingsAndTeethVariant(InObject, NewHeadModelSettings);
-
-	}
-
-	void Revert(UObject* InObject) override
-	{
-		ApplyHeadModelSettingsAndTeethVariant(InObject, OldHeadModelSettings);
-	}
-	//~End FToolCommandChange interface
-
-private:
-	// State to be used for applying theTeeth variant from the Teeth type property
-	TSharedRef<FMetaHumanCharacterIdentity::FState> ReferenceFaceState;
-
-
-	void ApplyHeadModelSettingsAndTeethVariant(UObject* InObject, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings)
-	{
-		UMetaHumanCharacter* MetaHumanCharacter = CastChecked<UMetaHumanCharacter>(InObject);
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-		check(MetaHumanCharacterSubsystem);
-
-		MetaHumanCharacterSubsystem->CommitHeadModelSettings(MetaHumanCharacter, InHeadModelSettings);
-
-		// Copy the reference state and apply the teeth variant
-		TSharedRef<FMetaHumanCharacterIdentity::FState> NewState = MakeShared<FMetaHumanCharacterIdentity::FState>(*ReferenceFaceState);
-		MetaHumanCharacterSubsystem->UpdateTeethVariantFromProperties(NewState, InHeadModelSettings.Teeth);
-		MetaHumanCharacterSubsystem->CommitFaceState(MetaHumanCharacter, NewState);
-
-		UpdateHeadModelToolProperties(InHeadModelSettings);
-	}
-};
-
-
 bool UMetaHumanCharacterEditorHeadModelToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
 {
 	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
@@ -218,10 +163,31 @@ UInteractiveTool* UMetaHumanCharacterEditorHeadModelToolBuilder::BuildTool(const
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());
 	check(Target);
 
-	UMetaHumanCharacterEditorHeadModelTool* HeadModelTool = NewObject<UMetaHumanCharacterEditorHeadModelTool>(InSceneState.ToolManager);
-	HeadModelTool->SetTarget(Target);
+	switch (ToolType)
+	{
+		case EMetaHumanCharacterHeadModelTool::Model:
+		{
+			UMetaHumanCharacterEditorHeadModelTool* HeadModelTool = NewObject<UMetaHumanCharacterEditorHeadModelTool>(InSceneState.ToolManager);
+			HeadModelTool->SetTarget(Target);
+			return HeadModelTool;
+		}
+		case EMetaHumanCharacterHeadModelTool::Materials:
+		{
+			UMetaHumanCharacterEditorHeadMaterialsTool* HeadMaterialsTool = NewObject<UMetaHumanCharacterEditorHeadMaterialsTool>(InSceneState.ToolManager);
+			HeadMaterialsTool->SetTarget(Target);
+			return HeadMaterialsTool;
+		}
+		case EMetaHumanCharacterHeadModelTool::Grooms:
+		{
+			// TODO: Add groom model tool for eyelashes.
+			break;
+		}
+		default:
+			check(false);
+			break;
+	}
 
-	return HeadModelTool;
+	return nullptr;
 }
 
 const FToolTargetTypeRequirements& UMetaHumanCharacterEditorHeadModelToolBuilder::GetTargetRequirements() const
@@ -242,7 +208,7 @@ void UMetaHumanCharacterHeadModelEyelashesProperties::PostEditChangeProperty(FPr
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// When the reset to default button is clicked in the details panel ChangeType will have both ValueSet and ResetToDefault bits set
-	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u)
+	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault | EPropertyChangeType::Interactive)) != 0u)
 	{
 		bool bIsEyelashesTypeModified = false;
 		// The Eyelashes Type property is handled differently since we need to update both texture and face state
@@ -300,8 +266,6 @@ void UMetaHumanCharacterHeadModelTeethProperties::SetEnabled(bool bInIsEnabled)
 	}
 }
 
-
-
 void UMetaHumanCharacterEditorHeadModelTool::SetEnabledSubTool(UMetaHumanCharacterHeadModelSubToolBase* InSubTool, bool bInEnabled)
 {
 	if (InSubTool)
@@ -313,12 +277,11 @@ void UMetaHumanCharacterEditorHeadModelTool::SetEnabledSubTool(UMetaHumanCharact
 	}
 }
 
-
 void UMetaHumanCharacterEditorHeadModelTool::Setup()
 {
 	Super::Setup();
 
-	SetToolDisplayName(LOCTEXT("HeadModelToolName", "Model"));
+	SetToolDisplayName(GetDescription());
 
 	EyelashesProperties = NewObject<UMetaHumanCharacterHeadModelEyelashesProperties>(this);
 	EyelashesProperties->RestoreProperties(this);
@@ -326,12 +289,7 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 	TeethProperties = NewObject<UMetaHumanCharacterHeadModelTeethProperties>(this);
 	TeethProperties->RestoreProperties(this);
 
-	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
-	SubTools->RegisterSubTools(
-		{
-			{ Commands.BeginHeadModelEyelashesTool, EyelashesProperties },
-			{ Commands.BeginHeadModelTeethTool, TeethProperties },
-		});
+	RegisterSubTools();
 
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
@@ -395,6 +353,21 @@ void UMetaHumanCharacterEditorHeadModelTool::Setup()
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	EyelashesProperties->SilentUpdateWatched();
 	TeethProperties->SilentUpdateWatched();
+}
+
+void UMetaHumanCharacterEditorHeadModelTool::RegisterSubTools()
+{
+	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
+	SubTools->RegisterSubTools(
+		{
+			{ Commands.BeginHeadModelEyelashesTool, EyelashesProperties },
+			{ Commands.BeginHeadModelTeethTool, TeethProperties },
+		}, Commands.BeginHeadModelTeethTool);
+}
+
+const FText UMetaHumanCharacterEditorHeadModelTool::GetDescription() const
+{
+	return LOCTEXT("HeadModelToolName", "Model");
 }
 
 void UMetaHumanCharacterEditorHeadModelTool::Shutdown(EToolShutdownType InShutdownType)
@@ -467,6 +440,34 @@ void UMetaHumanCharacterEditorHeadModelTool::UpdateHeadModelState(bool bInCommit
 	}
 }
 
+void UMetaHumanCharacterEditorHeadMaterialsTool::Setup()
+{
+	Super::Setup();
+}
+
+void UMetaHumanCharacterEditorHeadMaterialsTool::RegisterSubTools()
+{
+	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
+	SubTools->RegisterSubTools(
+		{
+			{ Commands.BeginHeadMaterialsEyelashesTool, EyelashesProperties },
+			{ Commands.BeginHeadMaterialsTeethTool, TeethProperties },
+		}, Commands.BeginHeadMaterialsTeethTool);
+}
+
+const FText UMetaHumanCharacterEditorHeadMaterialsTool::GetDescription() const
+{
+	return LOCTEXT("HeadMaterialsToolName", "Head Model");
+}
+
+void UMetaHumanCharacterEditorHeadMaterialsTool::Shutdown(EToolShutdownType InShutdownType)
+{
+	Super::Shutdown(InShutdownType);
+}
+
+void UMetaHumanCharacterEditorHeadMaterialsTool::OnTick(float InDeltaTime)
+{
+	Super::OnTick(InDeltaTime);
+}
+
 #undef LOCTEXT_NAMESPACE
-
-
