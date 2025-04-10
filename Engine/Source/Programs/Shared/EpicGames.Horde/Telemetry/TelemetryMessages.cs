@@ -113,25 +113,13 @@ namespace EpicGames.Horde.Telemetry
 	public enum TelemetryMetricUnitType
 	{
 		/// <summary>
-		/// Time duration in seconds 
+		/// Time duration 
 		/// </summary>
-		Seconds,
-		/// <summary>
-		/// Ratio 0-1
-		/// </summary>
-		Ratio,
+		Time,
 		/// <summary>
 		/// Ratio 0-100%
 		/// </summary>
-		Percentage,
-		/// <summary>
-		/// Data size in bytes
-		/// </summary>
-		Bytes,
-		/// <summary>
-		/// Data transfer rate in bytes per second
-		/// </summary>
-		BytesPerSecond,
+		Ratio,
 		/// <summary>
 		/// Artbitrary numeric value
 		/// </summary>
@@ -189,7 +177,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The unit of the data to display
 		/// </summary>
-		public TelemetryMetricUnitType Unit { get; set; } = TelemetryMetricUnitType.Value;
+		public TelemetryMetricUnitType Unit { get; set; } = TelemetryMetricUnitType.Time;
 
 		/// <summary>
 		/// The graph type 
