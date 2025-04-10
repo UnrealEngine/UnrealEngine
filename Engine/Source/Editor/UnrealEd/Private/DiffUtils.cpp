@@ -821,6 +821,15 @@ static void IdenticalHelper(const FProperty* AProperty, const FProperty* BProper
 		return;
 	}
 
+	if (AValue == nullptr || BValue == nullptr)
+	{
+		if (AValue != BValue)
+		{
+			DifferingSubProperties.Push(DiffParameters.RootPath);
+		}
+		return;
+	}
+
 	if (DiffParameters.ShouldIgnorePropertyPredicate
 		&& DiffParameters.ShouldIgnorePropertyPredicate(*AProperty))
 	{
