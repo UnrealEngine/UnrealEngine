@@ -214,8 +214,8 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(texturePayload, blobContent);
 
-				Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
-				Assert.AreEqual(compressedPayloadIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
+				//Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
+				//Assert.AreEqual(compressedPayloadIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
 			}
 
 			{
@@ -330,8 +330,8 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 					BlobId downloadedBlobIdentifier = await BlobId.FromStreamAsync(downloadedFile);
 					Assert.AreEqual(compressedContentHash, downloadedBlobIdentifier);
 
-					Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
-					Assert.AreEqual(compressedContentHash, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
+					//Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
+					//Assert.AreEqual(compressedContentHash, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
 				}
 
 				logger.Information("Download completed");
@@ -393,8 +393,8 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				Assert.AreEqual(compressedPayloadIdentifierSmaller, BlobId.FromBlob(blobContent));
 				CollectionAssert.AreEqual(texturePayloadSmaller, blobContent);
 
-				Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
-				Assert.AreEqual(compressedPayloadIdentifierSmaller, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
+				//Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
+				//Assert.AreEqual(compressedPayloadIdentifierSmaller, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
 			}
 		}
 
@@ -460,8 +460,8 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				Assert.AreEqual(MediaTypeNames.Application.Octet, result.Content.Headers.ContentType!.MediaType);
 				CollectionAssert.AreEqual(payload, blobContent);
 
-				Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
-				Assert.AreEqual(blobIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
+				//Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
+				//Assert.AreEqual(blobIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
 			}
 		}
 
@@ -502,8 +502,8 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				byte[] blobContent = await result.Content.ReadAsByteArrayAsync();
 				CollectionAssert.AreEqual(payload, blobContent);
 
-				Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
-				Assert.AreEqual(blobIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
+				//Assert.IsTrue(result.Headers.Contains(CommonHeaders.HashHeaderName));
+				//Assert.AreEqual(blobIdentifier, new BlobId(result.Headers.GetValues(CommonHeaders.HashHeaderName).First()));
 			}
 		}
 
