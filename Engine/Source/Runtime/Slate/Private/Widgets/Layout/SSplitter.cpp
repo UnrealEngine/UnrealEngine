@@ -57,9 +57,29 @@ SSplitter::FSlot& SSplitter::SlotAt( int32 SlotIndex )
 	return Children[SlotIndex];
 }
 
+int32 SSplitter::RemoveSlot(const TSharedRef<SWidget>& SlotWidget)
+{
+	return Children.Remove(SlotWidget);
+}
+
 void SSplitter::RemoveAt( int32 IndexToRemove )
 {
 	Children.RemoveAt( IndexToRemove );
+}
+
+void SSplitter::ClearChildren()
+{
+	Children.Empty();
+}
+
+int32 SSplitter::NumSlots() const
+{
+	return Children.Num();
+}
+
+bool SSplitter::IsValidSlotIndex(int32 Index) const
+{
+	return Children.IsValidIndex(Index);
 }
 
 /**

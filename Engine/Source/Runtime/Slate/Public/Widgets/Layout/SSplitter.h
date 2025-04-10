@@ -228,6 +228,12 @@ public:
 	 */
 	SLATE_API SSplitter::FSlot& SlotAt( int32 SlotIndex );
 
+	/** Removes a slot from this splitter panel which contains the specified SWidget
+	 *
+	 * @param SlotWidget The widget to match when searching through the slots
+	 * @returns The index in the children array where the slot was removed and -1 if no slot was found matching the widget
+	 */
+	SLATE_API int32 RemoveSlot( const TSharedRef<SWidget>& SlotWidget );
 
 	/**
 	 * Remove the child at IndexToRemove
@@ -235,6 +241,15 @@ public:
 	 * @param IndexToRemove     Remove the slot and child at this index.
 	 */
 	SLATE_API void RemoveAt( int32 IndexToRemove );
+
+	/** Removes all children from the splitter. */
+	SLATE_API void ClearChildren();
+
+	/** @return the number of slots. */
+	SLATE_API int32 NumSlots() const;
+
+	/** @return if it's a valid index slot index. */
+	SLATE_API bool IsValidSlotIndex(int32 Index) const;
 
 public:
 
