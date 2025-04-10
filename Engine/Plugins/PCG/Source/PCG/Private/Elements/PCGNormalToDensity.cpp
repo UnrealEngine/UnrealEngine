@@ -1,10 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/PCGNormalToDensity.h"
-#include "Helpers/PCGSettingsHelpers.h"
-#include "Data/PCGPointData.h"
-#include "Kismet/KismetMathLibrary.h"
+
 #include "PCGContext.h"
+#include "Compute/Elements/PCGNormalToDensityKernel.h"
+#include "Data/PCGPointData.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
+#include "Helpers/PCGSettingsHelpers.h"
+
+#include "Kismet/KismetMathLibrary.h"
+
+#if WITH_EDITOR
+void UPCGNormalToDensitySettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	UPCGNormalToDensityKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGNormalToDensityKernel>(InObjectOuter);
+	Kernel->Initialize(this, bDumpDataDescriptions);
+	OutKernels.Add(Kernel);
+
+	// Connect node pins to kernel pins
+	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
+	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+}
+#endif // WITH_EDITOR
 
 FPCGElementPtr UPCGNormalToDensitySettings::CreateElement() const
 {
