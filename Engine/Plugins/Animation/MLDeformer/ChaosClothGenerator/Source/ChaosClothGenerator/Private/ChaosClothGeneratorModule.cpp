@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosClothGeneratorToolsMenuExtender.h"
 #include "MLDeformerEditorToolkit.h"
+#include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SClothGeneratorWidget.h"
 
