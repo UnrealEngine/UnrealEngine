@@ -257,16 +257,30 @@ namespace UE::MetaHuman::Build
 			return false;
 		}
 
-		OutUEFNPluginFilename = FPaths::GetPath(InUEFNProjectFile) / TEXT("Plugins") / FoundPluginName / FoundPluginName + FPluginDescriptor::GetFileExtension();
+		TArray<FString> PluginFilePaths;
+		IPluginManager::Get().FindPluginsUnderDirectory(FPaths::GetPath(InUEFNProjectFile), PluginFilePaths);
 
-		// Make sure the file exists
-		if (!FPaths::FileExists(OutUEFNPluginFilename))
+		for (const FString& PluginFilePath : PluginFilePaths)
 		{
-			OutFailReason = FText::Format(LOCTEXT("InvalidPluginFile", "Can't find plugin file '{0}'"), FText::FromString(FPaths::ConvertRelativePathToFull(OutUEFNPluginFilename)));
-			return false;
+			const FString PluginName = FPluginUtils::GetPluginName(PluginFilePath);
+			if (FoundPluginName == PluginName)
+			{
+				// Make sure the file exists
+				if (FPaths::FileExists(PluginFilePath))
+				{
+					OutUEFNPluginFilename = PluginFilePath;
+					return true;
+				}
+				else
+				{
+					OutFailReason = FText::Format(LOCTEXT("PluginFileDoesntExist", "Can't find plugin file '{0}'"), FText::FromString(FPaths::ConvertRelativePathToFull(PluginFilePath)));
+					return false;
+				}
+			}
 		}
 
-		return true;
+		OutFailReason = FText::Format(LOCTEXT("PluginFileNotFound", "Can't find plugin file for plugin '{0}'"), FText::FromString(FoundPluginName));
+		return false;
 	}
 }
 
