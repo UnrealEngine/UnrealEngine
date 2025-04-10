@@ -17,9 +17,13 @@ class UNiagaraStatelessAuditCommandlet : public UCommandlet
 private:
 	struct FModuleUsage
 	{
+		bool			bIsExperimental = false;
+		bool			bIsEarlyAccess = false;
+
 		int32			UsageCount = 0;
 		TArray<FString>	SystemNames;
 		TArray<FString>	EmitterNames;
+		TArray<FString> SystemAndEmitterNames;
 	};
 
 public:
@@ -35,4 +39,6 @@ private:
 private:
 	FString						AuditOutputFolder;
 	TMap<FName, FModuleUsage>	ModuleUsageMap;
+	bool						bAnyExperimentalModules = false;
+	bool						bAnyEarlyAccessModules = false;
 };
