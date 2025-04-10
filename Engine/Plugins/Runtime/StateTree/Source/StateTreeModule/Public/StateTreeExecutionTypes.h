@@ -1139,15 +1139,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Events used in state selection. */
 	TArray<FStateTreeFrameStateSelectionEvents> NextActiveFrameEvents;
 
-	/** Current Run status. */
-	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
-	EStateTreeRunStatus CurrentRunStatus = EStateTreeRunStatus::Unset;
+	/** Frame that was active when the transition was requested. */
+	UE::StateTree::FActiveFrameID SourceFrameID;
 
+	/**
+	 * The state the transition was requested from.
+	 * It can be invalid if the transition is requested outside the Tick.
+	 */
+	UE::StateTree::FActiveStateID SourceStateID;
+
+	UE_DEPRECATED(5.6, "Use SourceStateID instead. The value is valid for Blueprint backward compatibility.")
 	/** Transition source state. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	FStateTreeStateHandle SourceState = FStateTreeStateHandle::Invalid;
 
-	/** Transition target state. */
+	/** Transition target state. It can be a completion state. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	FStateTreeStateHandle TargetState = FStateTreeStateHandle::Invalid;
 
@@ -1155,6 +1161,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	FStateTreeStateHandle CurrentState = FStateTreeStateHandle::Invalid;
 	
+	/** Current Run status. */
+	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
+	EStateTreeRunStatus CurrentRunStatus = EStateTreeRunStatus::Unset;
+
 	/** If the change type is Sustained, then the CurrentState was reselected, or if Changed then the state was just activated. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	EStateTreeStateChangeType ChangeType = EStateTreeStateChangeType::Changed; 
@@ -1163,10 +1173,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::None;
 
+	UE_DEPRECATED(5.6, "Use SourceFrameID instead. The value is valid for Blueprint backward compatibility.")
 	/** StateTree asset that was active when the transition was requested. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	TObjectPtr<const UStateTree> SourceStateTree = nullptr;
 
+	UE_DEPRECATED(5.6, "Use SourceFrameID instead. The value is valid for Blueprint backward compatibility.")
 	/** Root state the execution frame where the transition was requested. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default", BlueprintReadOnly)
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
@@ -1193,7 +1205,7 @@ struct STATETREEMODULE_API FRecordedStateTreeExecutionFrame
 	GENERATED_BODY()
 
 	FRecordedStateTreeExecutionFrame() = default;
-	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to crate a new recorded transition.")
+	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to create a new recorded transition.")
 	FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame);
 
 	/** The State Tree used for ticking this frame. */
@@ -1227,6 +1239,7 @@ struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 	GENERATED_BODY()
 
 	FRecordedStateTreeTransitionResult() = default;
+	UE_DEPRECATED(5.6, "Use FStateTreeExecutionContext::MakeRecordedTransitionResult to create a new recorded transition.")
 	FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition);
 
    	/** States selected as result of the transition. */
