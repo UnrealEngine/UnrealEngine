@@ -1934,10 +1934,26 @@ void SControlRigOutliner::HandleControlSelected(UControlRig* Subject, FRigContro
 	}
 }
 
-void SControlRigOutliner::HandleRigVisibilityChanged(UControlRig* control_rig)
+void SControlRigOutliner::HandleRigVisibilityChanged(TArray<UControlRig*> InControlRigs)
 {
-	FControlRigBaseDockableView::HandleRigVisibilityChanged(control_rig);
-	HierarchyTreeView->GetTreeView()->RequestTreeViewRefresh();
+	FControlRigBaseDockableView::HandleRigVisibilityChanged(InControlRigs);
+
+	// If only modules or super items are selected, we might have to toggle the visibility ourselves (instead of relying on the edit mode)
+	TArray<FMultiRigData> Selected = HierarchyTreeView->GetTreeView()->GetSelectedData();
+	
+	for (const FMultiRigData& Data : Selected)
+	{
+		if (Data.IsModule())
+		{
+			if (FRigModuleInstance* Module = Data.GetModuleInstance())
+			{
+				if (!InControlRigs.Contains(Module->GetRig()))
+				{
+					Module->GetRig()->ToggleControlsVisible();
+				}
+			}
+		}
+	}
 }
 
 void SControlRigOutliner::HandleSelectionChanged(TSharedPtr<FMultiRigTreeElement> Selection, ESelectInfo::Type SelectInfo)

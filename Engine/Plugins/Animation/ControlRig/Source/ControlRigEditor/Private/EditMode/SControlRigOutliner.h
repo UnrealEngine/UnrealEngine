@@ -345,7 +345,7 @@ class SControlRigOutliner : public FControlRigBaseDockableView, public SCompound
 private:
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
 	virtual void HandleControlSelected(UControlRig* Subject, FRigControlElement* InControl, bool bSelected) override;
-	virtual void HandleRigVisibilityChanged(UControlRig* control_rig) override;
+	virtual void HandleRigVisibilityChanged(TArray<UControlRig*> InControlRigs) override;
 
 	//control rig delegates
 	void HandleOnControlRigBound(UControlRig* InControlRig);

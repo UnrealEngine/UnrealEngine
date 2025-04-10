@@ -3521,7 +3521,7 @@ void FControlRigEditMode::ToggleManipulators()
 				ControlRig->ToggleControlsVisible();
 				if (OnControlRigVisibilityChangedDelegate.IsBound())
 				{
-					OnControlRigVisibilityChangedDelegate.Broadcast(ControlRig);
+					OnControlRigVisibilityChangedDelegate.Broadcast({ControlRig});
 				}
 			}
 		}
@@ -3548,6 +3548,7 @@ void FControlRigEditMode::ToggleModuleManipulators()
 					if (UModularRig* ModularRig = Cast<UModularRig>(ControlRig))
 					{
 						TArray<FString> ModuleNames;
+						TArray<UControlRig*> ChangedRigs;
 						TArray<FRigElementKey> Selected = GetSelectedRigElements(ControlRig);
 						for (const FRigElementKey& Key : Selected)
 						{
@@ -3561,13 +3562,14 @@ void FControlRigEditMode::ToggleModuleManipulators()
 								if (UControlRig* Rig = Module->GetRig())
 								{
 									Rig->ToggleControlsVisible();
+									ChangedRigs.Add(Rig);
 								}
 							}
 						}
 
 						if (OnControlRigVisibilityChangedDelegate.IsBound())
 						{
-							OnControlRigVisibilityChangedDelegate.Broadcast(ControlRig);
+							OnControlRigVisibilityChangedDelegate.Broadcast(ChangedRigs);
 						}
 					}
 				}

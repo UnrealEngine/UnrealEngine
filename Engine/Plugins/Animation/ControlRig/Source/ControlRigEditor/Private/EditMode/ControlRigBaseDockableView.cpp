@@ -54,7 +54,7 @@ void FControlRigBaseDockableView::HandleControlAdded(UControlRig* ControlRig, bo
 {
 }
 
-void FControlRigBaseDockableView::HandleRigVisibilityChanged(UControlRig* control_rig)
+void FControlRigBaseDockableView::HandleRigVisibilityChanged(TArray<UControlRig*> InControlRigs)
 {
 }
 
