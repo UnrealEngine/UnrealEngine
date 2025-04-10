@@ -5,6 +5,9 @@
 // HEADER_UNIT_UNSUPPORTED - Unsupported platform
 
 #include "CoreTypes.h"
+
+#if PLATFORM_USE_PTHREADS
+
 #include "Misc/AssertionMacros.h"
 #include <pthread.h>
 #include <errno.h>
@@ -76,3 +79,5 @@ private:
 };
 
 } // UE
+
+#endif // PLATFORM_USE_PTHREADS
