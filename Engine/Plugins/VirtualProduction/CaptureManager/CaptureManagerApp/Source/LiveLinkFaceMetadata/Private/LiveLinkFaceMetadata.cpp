@@ -321,7 +321,7 @@ bool FLiveLinkFaceMetadataParser::ParseVideoMetadata(const FString& InTakeDirect
 	const FString& VideoMetadataFile = InTakeDirectory / FLiveLinkFaceStaticFileNames::VideoMetadata;
 	const FString& VideoMetadataString = ParseJsonStringFromFile(VideoMetadataFile);
 
-	return !VideoMetadataString.IsEmpty() && ParseJsonObjectFromString(VideoMetadataString);
+	return !VideoMetadataString.IsEmpty() && ParseVideoMetadataFromString(VideoMetadataString, OutVideoMetadata);
 }
 
 bool FLiveLinkFaceMetadataParser::ParseVideoMetadataFromString(const FString& InJsonString, FLiveLinkFaceVideoMetadata& OutVideoMetadata)
