@@ -3900,7 +3900,7 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
 		{
-			Chaos::FSerializedMultiPhysicsState MigratedState(ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External);
+			Chaos::FSerializedMultiPhysicsState MigratedState(ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Both : Chaos::ESerializedDataContext::External);
 			MigratedState.SetNumOfBodies(Bodies.Num());
 			MigratedState.SetNumOfConstraints(Constraints.Num());
 
@@ -3969,29 +3969,17 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 
 		UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString( MigratedState.GetHeader().DataContext));
 
-		// If we received an Internal physics state, we want to apply it to both, Internal and External so it is available immediatly in the game thread API
-		Chaos::ESerializedDataContext SerializationDataContext = MigratedStateHeader.DataContext == Chaos::ESerializedDataContext::Internal ? Chaos::ESerializedDataContext::Both : MigratedStateHeader.DataContext;
-
 		for (FBodyInstance* BodyInstanceIt : Bodies)
 		{
-			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
-			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
-
-			if (ensure(BodyInstanceIt))
-			{
-				BodyInstanceIt->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
-			}
+			check(BodyInstanceIt);
+			MigratedState.ApplyDataToElement(*BodyInstanceIt);
 		}
 
 		for (FConstraintInstance* ConstraintInstance : Constraints)
 		{
-			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
-			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
+			check(ConstraintInstance);
 
-			if (ensure(ConstraintInstance))
-			{
-				ConstraintInstance->ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
-			}
+			MigratedState.ApplyDataToElement(*ConstraintInstance);
 		}
 	}
 }

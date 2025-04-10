@@ -23,15 +23,52 @@ namespace Chaos
 		template<typename ElementType>
 		void AppendDataFromElement(ElementType& InElement)
 		{
+			if (Header.DataContext == ESerializedDataContext::Both)
+			{
+				AppendDataFromElement_Internal(InElement, ESerializedDataContext::Internal);
+				AppendDataFromElement_Internal(InElement, ESerializedDataContext::External);
+				return;
+			}
+			
+			AppendDataFromElement_Internal(InElement, Header.DataContext);
+		}
+
+		template<typename ElementType>
+		void ApplyDataToElement(ElementType& InElement)
+		{
+			if (Header.DataContext == ESerializedDataContext::Both)
+			{
+				ApplyDataToElement_Internal(InElement, ESerializedDataContext::Internal);
+				ApplyDataToElement_Internal(InElement, ESerializedDataContext::External);
+				return;
+			}
+			
+			ApplyDataToElement_Internal(InElement, Header.DataContext);
+		}
+
+	private:
+		template<typename ElementType>
+		void AppendDataFromElement_Internal(ElementType& InElement, ESerializedDataContext DataContext)
+		{
 			FDataEntryTag DataTag;
 			DataTag.DataOffset = GetSize();
-				
-			InElement.SerializeState(MigratedStateAsBytes, Header.DataContext);
+			
+			InElement.SerializeState(MigratedStateAsBytes, DataContext);
 
 			DataTag.DataSize = GetSize() - DataTag.DataOffset;
 
 			Header.DataTagPerElementIndex.Emplace(DataTag);
 		}
+
+		template<typename ElementType>
+		void ApplyDataToElement_Internal(ElementType& InElement, ESerializedDataContext DataContext)
+		{
+			FSerializedDataBufferPtr DataBuffer = MakeUnique<FSerializedDataBuffer>();
+			ReadElementDataIntoBuffer(*DataBuffer);
+			InElement.ApplySerializedState(MoveTemp(DataBuffer), DataContext);
+		}
+
+	public:
 
 		CHAOS_API void Serialize(FArchive& Ar);
 
@@ -82,7 +119,10 @@ namespace Chaos
 
 			bool IsValid() const
 			{
-				return DataContext != ESerializedDataContext::Invalid && NumBodies + NumConstraints == DataTagPerElementIndex.Num();
+				const int32 CurrentDataElementsNum = DataTagPerElementIndex.Num();
+				const int32 CurrentBodiesAndConstraintsNum = NumBodies + NumConstraints;
+				const int32 ExpectedDataElementsNum = DataContext == ESerializedDataContext::Both ? CurrentBodiesAndConstraintsNum * 2 : CurrentBodiesAndConstraintsNum;
+				return DataContext != ESerializedDataContext::Invalid && CurrentDataElementsNum == ExpectedDataElementsNum;
 			}
 		};
 

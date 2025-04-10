@@ -1350,7 +1350,7 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (CanSendMigratedPhysicsState(MigrationContext, ObjMigrationSendType))
 		{
-			const Chaos::ESerializedDataContext PhysicsDataContext = ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Internal : Chaos::ESerializedDataContext::External;
+			const Chaos::ESerializedDataContext PhysicsDataContext = ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership ? Chaos::ESerializedDataContext::Both : Chaos::ESerializedDataContext::External;
 			Chaos::FSerializedMultiPhysicsState MigratedState(PhysicsDataContext);
 
 			MigratedState.SetNumOfBodies(1);
@@ -1409,17 +1409,11 @@ void UPrimitiveComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuffer
 		
 		const Chaos::FSerializedMultiPhysicsState::FHeader& MigratedStateHeader = MigratedState.GetHeader();
 
-		if (MigratedStateHeader.IsValid())
+		if (ensure(MigratedStateHeader.IsValid()))
 		{
-			UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
+			UE_LOG(LogPrimitiveComponent, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString(MigratedStateHeader.DataContext));
 
-			Chaos::FSerializedDataBufferPtr DataBuffer = MakeUnique<Chaos::FSerializedDataBuffer>();
-			MigratedState.ReadElementDataIntoBuffer(*DataBuffer);
-
-			// If we received an Internal physics state, we want to apply it to both, Internal and External so it is available immediatly in the game thread API
-			Chaos::ESerializedDataContext SerializationDataContext = MigratedStateHeader.DataContext == Chaos::ESerializedDataContext::Internal ?  Chaos::ESerializedDataContext::Both : MigratedStateHeader.DataContext;
-
-			BodyInstance.ApplySerializedState(MoveTemp(DataBuffer), SerializationDataContext);
+			MigratedState.ApplyDataToElement(BodyInstance);
 		}	
 	}
 }
