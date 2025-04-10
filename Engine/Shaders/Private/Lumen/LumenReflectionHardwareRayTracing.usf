@@ -301,7 +301,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 		#endif
 
 		#if DISTANT_SCREEN_TRACES
-		if (Ray.TMin < Ray.TMax)
 		{
 			if (!Result.bIsHit)
 			{
