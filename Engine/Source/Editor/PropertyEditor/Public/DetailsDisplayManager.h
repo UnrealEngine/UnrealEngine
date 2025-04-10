@@ -34,7 +34,7 @@ public:
 	/**
 	 * Returns a boolean indicating if the Component Editor should be hidden 
 	 */
-	virtual bool ShouldHideComponentEditor();
+	PROPERTYEDITOR_API virtual bool ShouldHideComponentEditor();
 
 	/**
 	 * Returns a boolean indicating whether the sub-object editor should show regardless of
@@ -46,14 +46,14 @@ public:
 	 * Returns a @code bool @endcode indicating whether this @code DetailsViewObjectFilter @endcode instance
 	 * should show a category menu
 	 */
-	virtual bool ShouldShowCategoryMenu();
+	PROPERTYEDITOR_API virtual bool ShouldShowCategoryMenu();
 
 	/**
 	 * Gets the category menu SWidget and returns a shared pointer to it
 	 *
 	 *  @param InCategoryObjectName the name of the category
 	 */
-	virtual TSharedPtr<SWidget> GetCategoryMenu(FName InCategoryObjectName);
+	PROPERTYEDITOR_API virtual TSharedPtr<SWidget> GetCategoryMenu(FName InCategoryObjectName);
 
 	/**
 	 * Updates the current details view
@@ -63,7 +63,7 @@ public:
 	/**
 	 * Returns the @code FDetailsViewStyleKey @endcode that is the Key to the current FDetailsViewStyle style
 	 */
-	virtual const FDetailsViewStyleKey& GetDetailsViewStyleKey() const;
+	PROPERTYEDITOR_API virtual const FDetailsViewStyleKey& GetDetailsViewStyleKey() const;
 
 	/** sets whether the currently active category is an Outer category*/
 	void SetIsOuterCategory(bool bInIsOuterCategory);
@@ -161,7 +161,7 @@ public:
 	*
 	* @param InNode the @code UObject* @endcode which will be tested to see if it needs an empty category stub
 	*/
-	virtual bool ShowEmptyCategoryIfRootUObjectHasNoPropertyData(UObject* InNode) const;
+	PROPERTYEDITOR_API virtual bool ShowEmptyCategoryIfRootUObjectHasNoPropertyData(UObject* InNode) const;
 
 protected:
 
@@ -192,6 +192,7 @@ struct FConstructPropertyUpdatedWidgetBuilderArgs
 	
 	FExecuteAction ResetToDefaultAction;
 	TSharedPtr<FPropertyPath> PropertyPath;
+	FName Category = NAME_None;
 	FExecuteAction InvalidateCachedState;
 	TArray<TWeakObjectPtr<UObject>>* Objects = nullptr;
 };

@@ -547,6 +547,11 @@ void SKismetInspector::ShowDetailsForSingleObject(UObject* Object, const FShowDe
 		PropertyObjects.Add(Object);
 	}
 
+	if(PropertyView)
+	{
+		PropertyView->SetObjectFilter(nullptr);
+	}
+
 	ShowDetailsForObjects(PropertyObjects, Options);
 }
 

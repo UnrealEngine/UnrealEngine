@@ -132,6 +132,7 @@ void SDetailCategoryTableRow::Construct(const FArguments& InArgs, TSharedRef<FDe
 			}
 		});
 		Args.PropertyPath = nullptr;
+		Args.Category = InOwnerTreeNode->GetNodeName();
 		Args.Objects = InArgs._Objects;
 		
 		PropertyUpdatedWidgetBuilder = DisplayManager->ConstructPropertyUpdatedWidgetBuilder(Args);

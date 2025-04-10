@@ -648,6 +648,7 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 							Args.ResetToDefaultAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnResetToDefaultClicked);
 							Args.Objects = &Objects;
 							Args.PropertyPath = PropertyPath;
+							Args.Category = Category.IsValid() ? Category->GetCategoryName() : NAME_None;
 						
 							PropertyUpdatedWidgetBuilder = DisplayManager->ConstructPropertyUpdatedWidgetBuilder(Args);
 
@@ -665,6 +666,13 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 			if(PropertyUpdatedWidgetBuilder.IsValid())
 			{
 				RightmostWidget = PropertyUpdatedWidgetBuilder->GenerateWidget();
+			}
+
+			// also perform the two additional cases below in case
+			// PropertyUpdatedWidgetBuilder->GenerateWidget() return nullptr
+			if(RightmostWidget.IsValid())
+			{
+				// nothing to do
 			}
 			else if(WidgetRow.HasResetToDefaultContent())
 			{

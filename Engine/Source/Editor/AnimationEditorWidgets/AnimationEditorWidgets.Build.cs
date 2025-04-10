@@ -18,6 +18,9 @@ public class AnimationEditorWidgets : ModuleRules
 				"ToolWidgets",
 				"AnimationCore",
 				"ApplicationCore",
+				"PropertyEditor",
+				"WidgetRegistration",
+				"ToolMenus",
 			}
 		);
 
@@ -28,7 +31,6 @@ public class AnimationEditorWidgets : ModuleRules
 				"CoreUObject",
 				"UnrealEd",
 				"GraphEditor",
-				"PropertyEditor"
 			}
 		);
 	}
