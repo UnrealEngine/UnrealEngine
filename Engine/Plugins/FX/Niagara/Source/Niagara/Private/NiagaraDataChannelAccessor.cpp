@@ -18,7 +18,7 @@
 namespace NDCCVars
 {
 #if DEBUG_NDC_ACCESS
-	int32 MissingNDCAccessorMode = 2;
+	int32 MissingNDCAccessorMode = 1;
 	static FAutoConsoleVariableRef CVarMissingNDCAccessorMode(
 		TEXT("fx.Niagara.DataChannels.MissingNDCAccessorMode"), 
 		MissingNDCAccessorMode, 
