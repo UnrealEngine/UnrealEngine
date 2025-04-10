@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "MetaHumanInterchangeDnaTranslator.h"
+#include "MetaHumanDNAImportColorMap.h"
 
 #include "DNACommon.h"
 #include "DNAUtils.h"
@@ -678,6 +679,8 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	VertexIndexMapping.Init(0, VertexIndexMappingNum);
 	for (int32 i = 0; i < VertexIndexMappingNum; i++) {	VertexIndexMapping[i] = i;	}
 
+	TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
+
 	// Create vertices and initialize positions
 
 	TVertexAttributesRef<FVector3f> MeshPositions = Attributes.GetVertexPositions();
@@ -724,6 +727,8 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 		return FVector2f(InVector.X, 1.0f - InVector.Y);
 	};
 
+	UDNAMeshVertexColorDataAsset* ColorAsset = LoadObject<UDNAMeshVertexColorDataAsset>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Face/IdentityTemplate/MeshColorAsset.MeshColorAsset"));
+	
 	for (int32 FaceIndex = 0; FaceIndex < NumOfFaces; ++FaceIndex)
 	{
 		VertexInstanceIDs.Reset();
@@ -751,6 +756,8 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 				auto ObjUVVal = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, VertexData.TextureCoordinate);
 				Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(FVector2f(ObjUVVal.U, ObjUVVal.V));
 			}
+
+			VertexColor[VertexInstanceID] = ColorAsset->GetColorByMeshAndIndex(MeshName, VertexID);			
 		}
 
 		OutMeshDescription.CreatePolygon(PolygonGroupIndex, VertexInstanceIDs);
