@@ -4,6 +4,7 @@
 
 #include "Async/Fundamental/LocalQueue.h"
 #include "Async/Fundamental/Scheduler.h"
+#include "Async/UniqueLock.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Fork.h"
@@ -83,7 +84,7 @@ void FReserveScheduler::StartWorkers(uint32 NumWorkers, FThread::EForkable IsFor
 	{
 		LLM_SCOPE_BYNAME(TEXT("EngineMisc/WorkerThreads"));
 
-		FScopeLock Lock(&WorkerThreadsCS);
+		UE::TUniqueLock Lock(WorkerThreadsCS);
 		check(!WorkerThreads.Num());
 		check(NextWorkerId == 0);
 
@@ -103,7 +104,7 @@ void FReserveScheduler::StopWorkers()
 	uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 	if(OldActiveWorkers != 0 && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, 0, std::memory_order_relaxed))
 	{
-		FScopeLock Lock(&WorkerThreadsCS);
+		UE::TUniqueLock Lock(WorkerThreadsCS);
 
 		for (FYieldedWork& Event : ReserveEvents)
 		{

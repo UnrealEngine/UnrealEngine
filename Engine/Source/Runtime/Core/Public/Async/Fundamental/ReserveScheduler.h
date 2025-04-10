@@ -5,9 +5,9 @@
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/Thread.h"
 #include "Scheduler.h"
 #include "Templates/UniquePtr.h"
@@ -51,7 +51,7 @@ namespace LowLevelTasks
 		TEventStack<FYieldedWork> 						EventStack = { ReserveEvents };
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TAlignedArray<FYieldedWork>						ReserveEvents;
-		FCriticalSection 								WorkerThreadsCS;
+		UE::FPlatformRecursiveMutex						WorkerThreadsCS;
 		TArray<TUniquePtr<FThread>>						WorkerThreads;
 		std::atomic_uint								ActiveWorkers { 0 };
 		std::atomic_uint								NextWorkerId { 0 };
@@ -74,3 +74,7 @@ namespace LowLevelTasks
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "HAL/CriticalSection.h"
+#endif

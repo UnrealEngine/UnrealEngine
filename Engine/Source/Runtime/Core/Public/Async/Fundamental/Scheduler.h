@@ -10,9 +10,9 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/PlatformMutex.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Thread.h"
 #include "LocalQueue.h"
@@ -264,8 +264,8 @@ namespace LowLevelTasks
 	private:
 		Private::FWaitingQueue                         WaitingQueue[2] = { { WorkerEvents, OversubscriptionLimitReachedEvent }, { WorkerEvents, OversubscriptionLimitReachedEvent } };
 		FSchedulerTls::FQueueRegistry                  QueueRegistry;
-		FCriticalSection                               WorkerCreationCS;
-		FCriticalSection                               WorkerThreadsCS;
+		UE::FPlatformRecursiveMutex                    WorkerCreationCS;
+		UE::FPlatformRecursiveMutex                    WorkerThreadsCS;
 		TArray<std::atomic<FThread*>>                  WorkerThreads;
 		TAlignedArray<FSchedulerTls::FLocalQueueType>  WorkerLocalQueues;
 		TAlignedArray<Private::FWaitEvent>             WorkerEvents;
@@ -470,3 +470,6 @@ namespace LowLevelTasks
 	}
 }
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "HAL/CriticalSection.h"
+#endif

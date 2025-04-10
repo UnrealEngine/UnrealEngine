@@ -3,6 +3,7 @@
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/Fundamental/Task.h"
 #include "Async/TaskTrace.h"
+#include "Async/UniqueLock.h"
 #include "Logging/LogMacros.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "HAL/RunnableThread.h"
@@ -124,7 +125,7 @@ namespace LowLevelTasks
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 		if (OldActiveWorkers == 0 && bSupportsMultithreading && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, NumForegroundWorkers + NumBackgroundWorkers, std::memory_order_relaxed))
 		{
-			FScopeLock Lock(&WorkerThreadsCS);
+			UE::TUniqueLock Lock(WorkerThreadsCS);
 			check(!WorkerThreads.Num());
 			check(!WorkerLocalQueues.Num());
 			check(!WorkerEvents.Num());
@@ -151,7 +152,7 @@ namespace LowLevelTasks
 			auto CreateThread =
 				[this, IsForkable](Private::ELocalQueueType LocalQueueType, const TCHAR* ThreadGroup, const TCHAR* Prefix, std::atomic<int32>& CreationIndex, int32 NumWorkers, int32 NumMaxWorkers, EThreadPriority Priority, uint64 Affinity)
 				{
-					FScopeLock Lock(&WorkerCreationCS);
+					UE::TUniqueLock Lock(WorkerCreationCS);
 					LLM_SCOPE_BYNAME(TEXT("EngineMisc/WorkerThreads"));
 
 					// Thread creation can end up waiting, we don't want to recursively oversubscribe if that happens.
@@ -301,7 +302,7 @@ namespace LowLevelTasks
 		uint32 OldActiveWorkers = ActiveWorkers.load(std::memory_order_relaxed);
 		if (OldActiveWorkers != 0 && ActiveWorkers.compare_exchange_strong(OldActiveWorkers, 0, std::memory_order_relaxed))
 		{
-			FScopeLock Lock(&WorkerThreadsCS);
+			UE::TUniqueLock Lock(WorkerThreadsCS);
 
 			WaitingQueue[0].StartShutdown();
 			WaitingQueue[1].StartShutdown();
@@ -372,7 +373,7 @@ namespace LowLevelTasks
 
 	void FScheduler::RestartWorkers(uint32 NumForegroundWorkers, uint32 NumBackgroundWorkers, FThread::EForkable IsForkable, EThreadPriority InWorkerPriority, EThreadPriority InBackgroundPriority, uint64 InWorkerAffinity, uint64 InBackgroundAffinity)
 	{
-		FScopeLock Lock(&WorkerThreadsCS);
+		UE::TUniqueLock Lock(WorkerThreadsCS);
 		TemporaryShutdown.store(true, std::memory_order_release);
 		while (HasPendingWakeUp())
 		{
