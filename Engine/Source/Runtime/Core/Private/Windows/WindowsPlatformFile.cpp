@@ -866,6 +866,9 @@ public:
 			// Early out as a failure case if we didn't write all of the data we expected
 			if (BytesToWrite32 != NumWritten)
 			{
+				// Pick an error we can use to report to the caller why we failed. We arbitrarily use
+				// ERROR_CAN_NOT_COMPLETE, since it seems like one that WriteFile does not normally return.
+				SetLastError(ERROR_CAN_NOT_COMPLETE);
 				TRACE_PLATFORMFILE_END_WRITE(this, TotalNumWritten);
 				return false;
 			}
