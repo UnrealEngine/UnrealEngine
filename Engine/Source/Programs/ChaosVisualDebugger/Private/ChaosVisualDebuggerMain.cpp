@@ -46,7 +46,7 @@ int32 RunChaosVisualDebugger(const TCHAR* CommandLine)
 	FQueuedThreadPool::OverrideStackSize = 256 * 1024;
 
 	const FText AppName = NSLOCTEXT("ChaosVisualDebugger", "ChaosVisualDebuggerSplashText", "Chaos Visual Debugger");
-	FPlatformSplash::SetSplashText(SplashTextType::GameName, *AppName.ToString());
+	FPlatformSplash::SetSplashText(SplashTextType::GameName, AppName);
 
 	FString Command;
 	const bool bIsRunningCommand = FParse::Value(CommandLine, TEXT("-RUN="), Command);

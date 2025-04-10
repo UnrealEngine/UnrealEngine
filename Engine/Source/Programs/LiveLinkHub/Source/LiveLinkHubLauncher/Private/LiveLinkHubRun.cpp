@@ -34,7 +34,7 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 	FCommandLine::Set(CommandLine);
 
 	const FText AppName = NSLOCTEXT("LiveLinkHub", "SplashTextName", "Live Link Hub");
-	FPlatformSplash::SetSplashText(SplashTextType::GameName, *AppName.ToString());
+	FPlatformSplash::SetSplashText(SplashTextType::GameName, AppName);
 
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(CommandLine, TEXT("WaitForDebugger")))
