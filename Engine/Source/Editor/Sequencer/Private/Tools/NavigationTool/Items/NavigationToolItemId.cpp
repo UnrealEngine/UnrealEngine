@@ -51,26 +51,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemPtr& InPar
 	, const int32 InSectionIndex
 	, const FString& InReferenceId)
 {
-	check(InSequence);
-
-	if (InParentItem.IsValid())
-	{
-		AddSeparatedSegment(Id, InParentItem->GetFullPath());
-	}
-
-	AddSeparatedSegment(Id, GetObjectPath(InSequence));
-
-	if (IsValid(InSection))
-	{
-		AddSeparatedSegment(Id, GetObjectPath(InSection));
-		AddSeparatedSegment(Id, FString::FromInt(InSectionIndex));
-	}
-
-	if (!InReferenceId.IsEmpty())
-	{
-		AddSeparatedSegment(Id, InReferenceId);
-	}
-
+	ConstructId(InParentItem, InSequence, InSection, InSectionIndex, InReferenceId);
 	CalculateTypeHash();
 }
 
@@ -110,8 +91,35 @@ FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
 		ReferenceId = ObjectBindingExtension->GetObjectGuid().ToString();
 	}
 
-	FNavigationToolItemId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
+	ConstructId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
 	CalculateTypeHash();
+}
+
+void FNavigationToolItemId::ConstructId(const FNavigationToolItemPtr& InParentItem
+	, const UMovieSceneSequence* const InSequence
+	, const UMovieSceneSection* const InSection
+	, const int32 InSectionIndex
+	, const FString& InReferenceId)
+{
+	check(InSequence);
+
+	if (InParentItem.IsValid())
+	{
+		AddSeparatedSegment(Id, InParentItem->GetFullPath());
+	}
+
+	AddSeparatedSegment(Id, GetObjectPath(InSequence));
+
+	if (IsValid(InSection))
+	{
+		AddSeparatedSegment(Id, GetObjectPath(InSection));
+		AddSeparatedSegment(Id, FString::FromInt(InSectionIndex));
+	}
+
+	if (!InReferenceId.IsEmpty())
+	{
+		AddSeparatedSegment(Id, InReferenceId);
+	}
 }
 
 FNavigationToolItemId::FNavigationToolItemId(const FNavigationToolItemId& Other)

@@ -52,17 +52,6 @@ FNavigationToolView::~FNavigationToolView()
 	{
 		ToolSettings->OnSettingChanged().RemoveAll(this);
 	}
-
-	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
-	{
-		if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
-		{
-			if (const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection())
-			{
-				SequencerSelection->OnChanged.AddSP(this, &FNavigationToolView::OnSequencerOutlinerSelectionChanged);
-			}
-		}
-	}
 }
 
 void FNavigationToolView::Init(const TSharedRef<FNavigationTool>& InTool, const TSharedPtr<FUICommandList>& InBaseCommandList)
@@ -88,14 +77,6 @@ void FNavigationToolView::Init(const TSharedRef<FNavigationTool>& InTool, const 
 				ToolWidget->RebuildWidget();
 			}
 		});
-
-	if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
-	{
-		if (const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection())
-		{
-			SequencerSelection->OnChanged.AddSP(this, &FNavigationToolView::OnSequencerOutlinerSelectionChanged);
-		}
-	}
 
 	ToolSettings->OnSettingChanged().AddSP(this, &FNavigationToolView::OnToolSettingsChanged);
 
@@ -1677,50 +1658,6 @@ void FNavigationToolView::RefreshTool(bool bInImmediateRefresh)
 			Tool->RequestRefresh();
 		}
 	}
-}
-
-void FNavigationToolView::OnSequencerOutlinerSelectionChanged()
-{
-	using namespace UE::Sequencer;
-
-	const TSharedPtr<INavigationTool> Tool = GetOwnerTool();
-	if (!Tool.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = Tool->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	// @TODO: need to stop cyclical selection triggering
-	/*ClearItemSelection(false);
-
-	const TSharedPtr<FSequencerSelection> Selection = Sequencer->GetViewModel()->GetSelection();
-
-	TSet<FNavigationToolItemPtr> ItemsToSelect;
-
-	for (const TViewModelPtr<IOutlinerExtension>& OutlinerItem : Selection->Outliner)
-	{
-		const FNavigationToolItemPtr FoundItem = Tool->FindItem(FNavigationToolItemId(OutlinerItem));
-		if (FoundItem.IsValid())
-		{
-			ItemsToSelect.Add(FoundItem);
-		}
-	}
-
-	for (const TViewModelPtr<FViewModel>& TrackArea : Selection->TrackArea)
-	{
-		const FNavigationToolItemPtr FoundItem = Tool->FindItem(FNavigationToolItemId(TrackArea));
-		if (FoundItem.IsValid())
-		{
-			ItemsToSelect.Add(FoundItem);
-		}
-	}
-
-	SelectItems(ItemsToSelect.Array(), ENavigationToolItemSelectionFlags::ScrollIntoView);*/
 }
 
 void FNavigationToolView::EnsureToolViewCount(const int32 InToolViewId) const

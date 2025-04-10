@@ -27,7 +27,7 @@ class FNavigationToolFilterBar;
 class FNavigationToolItemContextMenu;
 class FNavigationToolProvider;
 class INavigationToolColumn;
-class INavigationToolProvider;
+
 class SNavigationToolView;
 
 /**
@@ -339,8 +339,6 @@ protected:
 
 	/** Triggers a Refresh on the FNavigationTool */
 	void RefreshTool(bool bInImmediateRefresh);
-
-	void OnSequencerOutlinerSelectionChanged();
 
 	void EnsureToolViewCount(const int32 InToolViewId) const;
 

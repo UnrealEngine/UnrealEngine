@@ -107,6 +107,20 @@ struct SEQUENCER_API FNavigationToolItemId
 private:
 	static void AddSeparatedSegment(FString& OutString, const FString& InSegment);
 
+	/**
+	 * Constructs an Item Id for most sequence items
+	 * @param InParentItem The parent item holding the item proxy
+	 * @param InSequence The parent sequence object
+	 * @param InSection The parent section this sequence belongs to, if any
+	 * @param InSectionIndex The parent section index, if any. Should be specified if InSection is used.
+	 * @param InReferenceId The optional additional reference string
+	 */
+	void ConstructId(const FNavigationToolItemPtr& InParentItem
+		, const UMovieSceneSequence* const InSequence
+		, const UMovieSceneSection* const InSection = nullptr
+		, const int32 InSectionIndex = 0
+		, const FString& InReferenceId = FString());
+
 	void CalculateTypeHash();
 
 	FString Id;
