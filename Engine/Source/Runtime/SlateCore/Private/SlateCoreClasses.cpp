@@ -18,6 +18,12 @@ TAutoConsoleVariable<float> GlobalScrollAmount(
 	32.0f,
 	TEXT("How much to scroll for each click of the mouse wheel (in Slate Screen Units)."));
 
+/** How much to scroll for each click of the mouse wheel (in Slate Screen Units). */
+TAutoConsoleVariable<float> GlobalGamepadScrollMultiplier(
+	TEXT("Slate.GlobalGamepadScrollMultiplier"),
+	1.0f,
+	TEXT("How much to multiply scroll amount when using gamepad."));
+
 
 float GSlateContrast = 1;
 

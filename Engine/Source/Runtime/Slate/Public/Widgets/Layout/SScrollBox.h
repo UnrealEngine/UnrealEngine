@@ -28,6 +28,10 @@ class FPaintArgs;
 class FSlateWindowElementList;
 class SScrollPanel;
 
+DECLARE_DELEGATE(FOnScrollBoxFocusReceived);
+DECLARE_DELEGATE(FOnScrollBoxFocusLost);
+
+
 /** Where to scroll the descendant to */
 UENUM(BlueprintType)
 enum class EDescendantScrollDestination : uint8
@@ -164,6 +168,8 @@ public:
 		, _ScrollWhenFocusChanges(EScrollWhenFocusChanges::NoScroll)
 		, _OnUserScrolled()
 	    , _OnScrollBarVisibilityChanged()
+		, _OnFocusReceived()
+		, _OnFocusLost()
 		, _ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		{
 			_Clipping = EWidgetClipping::ClipToBounds;
@@ -225,6 +231,12 @@ public:
 
 		/** Fired when scroll bar visibility changed */
 		SLATE_EVENT(FOnScrollBarVisibilityChanged, OnScrollBarVisibilityChanged)
+
+		/** If bIsFocusable is enabled, Called when the scrollbox focus is received */
+		SLATE_EVENT(FOnScrollBoxFocusReceived, OnFocusReceived)
+		
+		/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
+		SLATE_EVENT(FOnScrollBoxFocusLost, OnFocusLost)
 
 		SLATE_ARGUMENT(EConsumeMouseWheel, ConsumeMouseWheel);
 
@@ -318,6 +330,10 @@ public:
 
 	SLATE_API void SetConsumeMouseWheel(EConsumeMouseWheel NewConsumeMouseWheel);
 
+	SLATE_API void SetAnalogMouseWheelKey(FKey InAnalogKey);
+
+	SLATE_API void SetIsFocusable(bool bInIsFocusable);
+
 	/** Sets the current orientation of the scrollbox and updates the layout */
 	SLATE_API void SetOrientation(EOrientation InOrientation);
 
@@ -353,12 +369,16 @@ public:
 	SLATE_API virtual void OnMouseEnter( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual void OnMouseLeave( const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
+	SLATE_API virtual FReply OnAnalogValueChanged( const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent);
 	SLATE_API virtual FCursorReply OnCursorQuery( const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 	SLATE_API virtual FReply OnTouchEnded(const FGeometry& MyGeometry, const FPointerEvent& InTouchEvent) override;
 	SLATE_API virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
 	SLATE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent) override;
 	SLATE_API virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
+	SLATE_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	SLATE_API virtual void OnFocusLost(const FFocusEvent& InFocusEvent) override;
+	SLATE_API virtual bool SupportsKeyboardFocus() const override { return bIsFocusable; }
 	// End of SWidget interface
 
 protected:
@@ -497,6 +517,12 @@ protected:
 	/** Fired when scroll bar visibility changed */
 	FOnScrollBarVisibilityChanged OnScrollBarVisibilityChanged;
 
+	/** If bIsFocusable is enabled, Called when the scrollbox focus is received */
+	FOnScrollBoxFocusReceived OnScrollBoxFocusReceived;
+		
+	/** If bIsFocusable is enabled, Called when the scrollbox focus is lost */
+	FOnScrollBoxFocusLost OnScrollBoxFocusLost;
+
 	/** The scrolling and stacking orientation. */
 	EOrientation Orientation;
 
@@ -508,6 +534,9 @@ protected:
 
 	/** How we should handle scrolling with the mouse wheel */
 	EConsumeMouseWheel ConsumeMouseWheel;
+
+	/** Gamepad key used for scrolling. Will adhere to ConsumeMouseWheel */
+	FKey AnalogMouseWheelKey;
 
 	/** Cached geometry for use with the active timer */
 	FGeometry CachedGeometry;
@@ -555,6 +584,8 @@ protected:
 	bool bAllowsRightClickDragScrolling : 1;
 	
 	bool bTouchPanningCapture : 1;
+
+	bool bIsFocusable : 1;
 };
 
 class SScrollPanel : public SPanel

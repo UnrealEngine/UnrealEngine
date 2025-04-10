@@ -107,7 +107,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		.EnableTouchScrolling(bEnableTouchScrolling)
 		.ConsumePointerInput(bConsumePointerInput)
 		.OnUserScrolled(BIND_UOBJECT_DELEGATE(FOnUserScrolled, SlateHandleUserScrolled))
-		.OnScrollBarVisibilityChanged(BIND_UOBJECT_DELEGATE(FOnScrollBarVisibilityChanged, SlateHandleScrollBarVisibilityChanged));
+		.OnScrollBarVisibilityChanged(BIND_UOBJECT_DELEGATE(FOnScrollBarVisibilityChanged, SlateHandleScrollBarVisibilityChanged))
+		.OnFocusReceived(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusReceived, SlateHandleFocusReceived))
+		.OnFocusLost(BIND_UOBJECT_DELEGATE(FOnScrollBoxFocusLost, SlateHandleFocusLost));
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	for ( UPanelSlot* PanelSlot : Slots )
 	{
@@ -141,6 +143,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MyScrollBox->SetAllowOverscroll(AllowOverscroll ? EAllowOverscroll::Yes : EAllowOverscroll::No);
 	MyScrollBox->SetScrollBarRightClickDragAllowed(bAllowRightClickDragScrolling);
 	MyScrollBox->SetConsumeMouseWheel(ConsumeMouseWheel);
+	MyScrollBox->SetAnalogMouseWheelKey(AnalogMouseWheelKey);
+	MyScrollBox->SetIsFocusable(bIsFocusable);
 	MyScrollBox->SetAnimateWheelScrolling(bAnimateWheelScrolling);
 	MyScrollBox->SetScrollingAnimationInterpolationSpeed(ScrollAnimationInterpolationSpeed);
 	MyScrollBox->SetWheelScrollMultiplier(WheelScrollMultiplier);
@@ -150,6 +154,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MyScrollBox->InvalidateStyle();
 	MyScrollBox->SetScrollBarStyle(&WidgetBarStyle);
 	MyScrollBox->InvalidateScrollBarStyle();
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -539,6 +544,34 @@ void UScrollBox::EndInertialScrolling()
 	}
 }
 
+FKey UScrollBox::GetAnalogMouseWheelKey() const
+{
+	return AnalogMouseWheelKey;
+}
+
+void UScrollBox::SetAnalogMouseWheelKey(FKey InMouseWheelKey)
+{
+	AnalogMouseWheelKey = InMouseWheelKey;
+	if (MyScrollBox)
+	{
+		MyScrollBox->SetAnalogMouseWheelKey(AnalogMouseWheelKey);
+	}
+}
+
+bool UScrollBox::GetIsFocusable() const
+{
+	return bIsFocusable;
+}
+
+void UScrollBox::SetIsFocusable(bool bInIsFocusable)
+{	
+	bIsFocusable = bInIsFocusable;
+	if (MyScrollBox)
+	{
+		MyScrollBox->SetIsFocusable(bIsFocusable);
+	}
+}
+
 void UScrollBox::SetAlwaysShowScrollbarTrack(bool NewAlwaysShowScrollbarTrack)
 {
 	AlwaysShowScrollbarTrack = NewAlwaysShowScrollbarTrack;
@@ -609,6 +642,16 @@ void UScrollBox::SlateHandleUserScrolled(float CurrentOffset)
 void UScrollBox::SlateHandleScrollBarVisibilityChanged(EVisibility NewVisibility)
 {
 	OnScrollBarVisibilityChanged.Broadcast(ConvertRuntimeToSerializedVisibility(NewVisibility));
+}
+
+void UScrollBox::SlateHandleFocusReceived()
+{
+	OnFocusReceived.Broadcast();
+}
+
+void UScrollBox::SlateHandleFocusLost()
+{
+	OnFocusLost.Broadcast();
 }
 
 #if WITH_EDITOR

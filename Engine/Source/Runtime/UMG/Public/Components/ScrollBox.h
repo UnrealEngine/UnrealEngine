@@ -11,6 +11,8 @@
 #include "Containers/Ticker.h"
 #include "ScrollBox.generated.h"
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnScrollBoxFocusReceivedEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnScrollBoxFocusLostEvent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnUserScrolledEvent, float, CurrentOffset);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnScrollBarVisibilityChangedEvent, ESlateVisibility , NewVisibility);
 
@@ -34,6 +36,14 @@ private:
 	/** Option to pass touch input events to widgets behind the ScrollBox. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetConsumePointerInput", Setter = "SetConsumePointerInput", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "bEnableTouchScrolling"))
 	bool bConsumePointerInput = true;
+		
+	/** The virtual mouse wheel key for gamepad input */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetAnalogMouseWheelKey", Setter = "SetAnalogMouseWheelKey", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "bConsumePointerInput"))
+	FKey AnalogMouseWheelKey;
+
+	/** If true, scrollbox can receive focus. On gamepad, ensure AnalogMouseWheelKey is set to allow user interaction */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetIsFocusable", Setter = "SetIsFocusable", Category = "Scroll", meta = (AllowPrivateAccess = "true", DisplayAfter = "AnalogMouseWheelKey"))
+	bool bIsFocusable;
 
 public:
 
@@ -227,6 +237,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scroll")
 	UMG_API void EndInertialScrolling();
 
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API FKey GetAnalogMouseWheelKey() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API void SetAnalogMouseWheelKey(FKey InMouseWheelKey);
+
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API bool GetIsFocusable() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Scroll")
+	UMG_API void SetIsFocusable(bool bInIsFocusable);
+
 public:
 
 	/** Called when the scroll has changed */
@@ -236,6 +258,14 @@ public:
 	/** Called when the scrollbar visibility has changed */
 	UPROPERTY(BlueprintAssignable, Category = "Button|Event")
 	FOnScrollBarVisibilityChangedEvent OnScrollBarVisibilityChanged;
+
+	/** Called when the scroll has changed */
+	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
+	FOnScrollBoxFocusReceivedEvent OnFocusReceived;
+
+	/** Called when the scroll has changed */
+	UPROPERTY(BlueprintAssignable, Category = "Scroll|Event")
+	FOnScrollBoxFocusLostEvent OnFocusLost;
 
 	/**
 	 * Updates the scroll offset of the scrollbox.
@@ -321,6 +351,10 @@ protected:
 	UMG_API void SlateHandleUserScrolled(float CurrentOffset);
 
 	UMG_API void SlateHandleScrollBarVisibilityChanged(EVisibility NewVisibility);
+
+	UMG_API void SlateHandleFocusReceived();
+	
+	UMG_API void SlateHandleFocusLost();
 
 	// Initialize IsFocusable in the constructor before the SWidget is constructed.
 	UMG_API void InitBackPadScrolling(bool InBackPadScrolling);

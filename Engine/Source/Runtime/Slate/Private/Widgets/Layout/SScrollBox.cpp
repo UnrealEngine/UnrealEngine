@@ -121,7 +121,10 @@ void SScrollBox::Construct( const FArguments& InArgs )
 	NavigationScrollPadding = InArgs._NavigationScrollPadding;
 	NavigationDestination = InArgs._NavigationDestination;
 	ScrollWhenFocusChanges = InArgs._ScrollWhenFocusChanges;
+	OnScrollBoxFocusReceived = InArgs._OnFocusReceived;
+	OnScrollBoxFocusLost = InArgs._OnFocusLost;
 	bTouchPanningCapture = false;
+	bIsFocusable = false;
 	bVolatilityAlwaysInvalidatesPrepass = true;
 
 	if (InArgs._ExternalScrollbar.IsValid())
@@ -577,6 +580,17 @@ void SScrollBox::SetConsumeMouseWheel(EConsumeMouseWheel NewConsumeMouseWheel)
 	ConsumeMouseWheel = NewConsumeMouseWheel;
 }
 
+void SScrollBox::SetAnalogMouseWheelKey(FKey InAnalogKey)
+{
+	ensure(!InAnalogKey.IsValid() || InAnalogKey.IsAnalog());
+	AnalogMouseWheelKey = InAnalogKey;
+}
+
+void SScrollBox::SetIsFocusable(bool bInIsFocusable)
+{
+	bIsFocusable = bInIsFocusable;
+}
+
 void SScrollBox::SetOrientation(EOrientation InOrientation)
 {
 	if (Orientation != InOrientation)
@@ -975,6 +989,38 @@ FReply SScrollBox::OnMouseWheel( const FGeometry& MyGeometry, const FPointerEven
 	}
 }
 
+FReply SScrollBox::OnAnalogValueChanged(const FGeometry& MyGeometry, const FAnalogInputEvent& InAnalogInputEvent)
+{
+	const float AnalogInputThreshold = 0.2f;
+	if ((ScrollBar->IsNeeded() && ConsumeMouseWheel != EConsumeMouseWheel::Never) || ConsumeMouseWheel == EConsumeMouseWheel::Always)
+	{
+		const FKey& AnalogKey   = InAnalogInputEvent.GetKey();
+		const float AnalogValue = InAnalogInputEvent.GetAnalogValue();
+
+		// If not the correct input, or not within input thresholds, ignore.
+		if (AnalogKey != AnalogMouseWheelKey || (AnalogValue < AnalogInputThreshold && AnalogValue > -AnalogInputThreshold))
+		{
+			return FReply::Unhandled();
+		}
+		
+		// Make sure scroll velocity is cleared so it doesn't fight with the mouse wheel input
+		InertialScrollManager.ClearScrollVelocity();
+
+		const float ScrollAmount = GetGlobalScrollAmount() * GetGlobalGamepadScrollMultiplier() * WheelScrollMultiplier;
+		const bool bScrollWasHandled = ScrollBy(MyGeometry, -AnalogValue * ScrollAmount, EAllowOverscroll::No, bAnimateWheelScrolling);
+
+		if ( bScrollWasHandled && !bIsScrollingActiveTimerRegistered )
+		{
+			// Register the active timer to handle the inertial scrolling
+			CachedGeometry = MyGeometry;
+			BeginInertialScrolling();
+		}
+
+		return bScrollWasHandled ? FReply::Handled() : FReply::Unhandled();
+	}
+	return FReply::Unhandled();
+}
+
 bool SScrollBox::ScrollBy(const FGeometry& AllottedGeometry, float LocalScrollAmount, EAllowOverscroll Overscrolling, bool InAnimateScroll)
 {
 	Invalidate(EInvalidateWidget::LayoutAndVolatility);
@@ -1127,6 +1173,21 @@ FNavigationReply SScrollBox::OnNavigation(const FGeometry& MyGeometry, const FNa
 	}
 
 	return SCompoundWidget::OnNavigation(MyGeometry, InNavigationEvent);
+}
+
+FReply SScrollBox::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	if (OnScrollBoxFocusReceived.IsBound())
+	{
+		OnScrollBoxFocusReceived.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SScrollBox::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	OnScrollBoxFocusLost.ExecuteIfBound();
 }
 
 void SScrollBox::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
