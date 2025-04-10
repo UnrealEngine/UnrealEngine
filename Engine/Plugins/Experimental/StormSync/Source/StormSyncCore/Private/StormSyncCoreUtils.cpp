@@ -26,7 +26,7 @@ namespace UE::StormSyncCore::Private
 	// physical device's page size.
 	constexpr uint64 ChunkBufferSize = PLATFORM_FILE_WRITER_BUFFER_SIZE;
 
-	uint64 GetChunkBufferSize()
+	constexpr uint64 GetChunkBufferSize()
 	{
 		return ChunkBufferSize;
 	}
@@ -35,7 +35,7 @@ namespace UE::StormSyncCore::Private
 	void ArchiveCopy(FArchive& InReadArchive, FArchive& InWriteArchive, int64 InSizeToCopy, TArray64<uint8>& InChunkBuffer)
 	{
 		// Note: This should already be validated prior, but we ensure here as a precaution.
-		if(!ensure(InReadArchive.IsLoading()) || !ensure(InWriteArchive.IsSaving()))
+		if (!ensure(InReadArchive.IsLoading()) || !ensure(InWriteArchive.IsSaving()))
 		{
 			return;
 		}
@@ -236,7 +236,9 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, F
 
 	if (!OutPakArchive.IsSaving())
 	{
-		OutErrorText = FText::FromString(FString::Printf(TEXT("CreatePakBuffer: Archive \"%s\" is not writable."), *OutPakArchive.GetArchiveName()));
+		OutErrorText = FText::Format(
+			LOCTEXT("CreatePakBuffer_ArchiveNotWritable", "CreatePakBuffer: Archive \"{0}\" is not writable."),
+			FText::FromString(OutPakArchive.GetArchiveName()));
 		return false;
 	}
 

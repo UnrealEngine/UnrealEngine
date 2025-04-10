@@ -90,7 +90,7 @@ public:
 	 * the list of files that needs to be extracted and updated in this editor instance.
 	 *
 	 * @param InPackageDescriptor The package descriptor for this buffer extraction. Only used for UI message logs.
-	 * @param InArchive Source archive to be parse to extract content
+	 * @param InArchive Source archive to be parsed to extract content
 	 * @param bShowWizard Whether or not to show the import wizard
 	 * @param bDryRun Whether we should proceed to extraction or simply log to console buffer content
 	 * 

@@ -44,8 +44,8 @@ public:
 	explicit FStormSyncMemoryReader(const FStormSyncBufferPtr& InBuffer)
 		: Buffer(InBuffer)
 	{
-		this->SetIsLoading(true);
-		this->SetIsPersistent(false);
+		SetIsLoading(true);
+		SetIsPersistent(false);
 	}
 
 private:

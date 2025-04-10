@@ -28,7 +28,7 @@ FStormSyncTransportClientSocket::~FStormSyncTransportClientSocket()
 	
 	if (Thread != nullptr)
 	{
-		if(!bStopping)
+		if (!bStopping)
 		{
 			bStopping = true;
 			Thread->WaitForCompletion();
