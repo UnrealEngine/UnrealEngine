@@ -4,7 +4,6 @@
 
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/TypeHash.h"
-#include <bit>
 
 namespace Verse
 {
@@ -24,7 +23,7 @@ struct TagOf<T, U, Ts...>
 	static constexpr uintptr_t Value = 1 + TagOf<T, Ts...>::Value;
 };
 
-#if !defined(__cpp_lib_int_pow2)
+// Can't use std::bit_ceil yet.
 inline constexpr size_t BitCeil(size_t X)
 {
 	size_t Pow2 = 1;
@@ -34,7 +33,6 @@ inline constexpr size_t BitCeil(size_t X)
 	}
 	return Pow2;
 }
-#endif
 
 // Ts... are types which are ultimately pointers.
 // We tag which of Ts... the variant holds by tagging the lower bits, so the pointers
@@ -44,11 +42,7 @@ struct TPtrVariant
 {
 	static_assert(((sizeof(Ts) == sizeof(uintptr_t)) && ...));
 
-#if defined(__cpp_lib_int_pow2)
-	static constexpr uintptr_t Mask = std::bit_ceil(sizeof...(Ts)) - 1;
-#else
 	static constexpr uintptr_t Mask = BitCeil(sizeof...(Ts)) - 1;
-#endif
 
 	template <typename T>
 	TPtrVariant(T InT)
