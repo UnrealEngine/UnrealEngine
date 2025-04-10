@@ -209,6 +209,8 @@ public:
 	static FString MetalMobileSDK;
 	// The version of the windows native metal compiler
 	static FString WindowsToolchainVersion;
+	// The subversion needed for the windows native metal compiler after version 5.0
+	static FString WindowsToolchainSubversion;
 
 private:
 	// Members

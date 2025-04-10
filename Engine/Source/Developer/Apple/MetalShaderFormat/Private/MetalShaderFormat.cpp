@@ -619,7 +619,8 @@ FString FMetalCompilerToolchain::XcrunPath(TEXT("/usr/bin/xcrun"));
 FString FMetalCompilerToolchain::MetalMacSDK(TEXT("macosx"));
 FString FMetalCompilerToolchain::MetalMobileSDK(TEXT("iphoneos"));
 
-FString FMetalCompilerToolchain::WindowsToolchainVersion(TEXT("4.4"));
+FString FMetalCompilerToolchain::WindowsToolchainVersion(TEXT("5.0-beta2"));
+FString FMetalCompilerToolchain::WindowsToolchainSubversion(TEXT("32023"));
 
 // Static methods
 
@@ -929,23 +930,39 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 	if (SDKPath.Len() != 0)
 	{
 		FString HostPlatform(TEXT("HostWin64"));
-		ToolchainBase = FPaths::Combine(*SDKPath, *HostPlatform, TEXT("Win64"), TEXT("MetalDeveloperTools"), WindowsToolchainVersion);
+		ToolchainBase = FPaths::Combine(*SDKPath, *HostPlatform, TEXT("Win64"), TEXT("MetalDeveloperTools"), WindowsToolchainVersion, TEXT("metal"), WindowsToolchainSubversion);
 	}
 	
 	const bool bUseAutoSDK = (!ToolchainBase.IsEmpty() && FPaths::DirectoryExists(ToolchainBase));
 	if(!bUseAutoSDK)
 	{
+		// We expect WindowsMetalToolchainOverride to contains the path up to the folder that contains bin & lib
 		GConfig->GetString(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("WindowsMetalToolchainOverride"), ToolchainBase, GEngineIni);
 
 		const bool bUseOverride = (!ToolchainBase.IsEmpty() && FPaths::DirectoryExists(ToolchainBase));
 		if (!bUseOverride)
 		{
-			ToolchainBase = FPaths::Combine(*ProgramFilesPath, TEXT("Metal Developer Tools"));;
+			ToolchainBase = FPaths::Combine(*ProgramFilesPath, TEXT("Metal Developer Tools"), TEXT("metal"), WindowsToolchainSubversion);
 		}
 	}
-	// Look for the windows native toolchain
-	MetalFrontendBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("metal") / TEXT("macos") / TEXT("bin") / MetalFrontendBinary;
-	MetalFrontendBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("metal") / TEXT("ios") / TEXT("bin") / MetalFrontendBinary;
+
+	FString MacBinaryBasePath;
+	FString IOSBinaryBasePath;
+
+	// Starting Metal Developers Tools 5.0 we have a WindowsToolchainSubversion and mac & ios use the same binary on Windows
+	if (WindowsToolchainSubversion.IsEmpty())
+	{
+		MacBinaryBasePath = ToolchainBase / TEXT("macos") / TEXT("bin");
+		IOSBinaryBasePath = ToolchainBase / TEXT("ios") / TEXT("bin");
+	}
+	else
+	{
+		MacBinaryBasePath = ToolchainBase / TEXT("bin");
+		IOSBinaryBasePath = MacBinaryBasePath;
+	}
+
+	MetalFrontendBinaryCommand[AppleSDKMac] = MacBinaryBasePath / MetalFrontendBinary;
+	MetalFrontendBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / MetalFrontendBinary;
 
 	bool bUseLocalMetalToolchain = FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMac]) && FPaths::FileExists(MetalFrontendBinaryCommand[AppleSDKMobile]);
 	if (!bUseLocalMetalToolchain)
@@ -958,14 +975,14 @@ FMetalCompilerToolchain::EMetalToolchainStatus FMetalCompilerToolchain::DoWindow
 		return EMetalToolchainStatus::ToolchainNotFound;
 	}
 
-	MetalArBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("metal") / TEXT("macos") / TEXT("bin") / MetalArBinary;
-	MetalArBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("metal") / TEXT("ios") / TEXT("bin") / MetalArBinary;
+	MetalArBinaryCommand[AppleSDKMac] = MacBinaryBasePath / MetalArBinary;
+	MetalArBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / MetalArBinary;
 
-	MetalLibBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("metal") / TEXT("macos") / TEXT("bin") / MetalLibraryBinary;
-	MetalLibBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("metal") / TEXT("ios") / TEXT("bin") / MetalLibraryBinary;
+	MetalLibBinaryCommand[AppleSDKMac] = MacBinaryBasePath / MetalLibraryBinary;
+	MetalLibBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / MetalLibraryBinary;
 
-	AirPackBinaryCommand[AppleSDKMac] = ToolchainBase / TEXT("metal") / TEXT("macos") / TEXT("bin") / AirPackBinary;
-    AirPackBinaryCommand[AppleSDKMobile] = ToolchainBase / TEXT("metal") / TEXT("ios") / TEXT("bin") / AirPackBinary;
+	AirPackBinaryCommand[AppleSDKMac] = MacBinaryBasePath / AirPackBinary;
+    AirPackBinaryCommand[AppleSDKMobile] = IOSBinaryBasePath / AirPackBinary;
     
 	if (!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMac]) ||
 		!FPaths::FileExists(MetalArBinaryCommand[AppleSDKMobile]) ||

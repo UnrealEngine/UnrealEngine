@@ -34,6 +34,7 @@ THIRD_PARTY_INCLUDES_END
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
+	#include "metal_irconverter.h"
 	#include <objbase.h>
 	#include <assert.h>
 	#include <stdio.h>
@@ -523,7 +524,7 @@ void BuildMetalShaderOutput(
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
     if (bUseMetalShaderConverter)
     {
-#if PLATFORM_MAC
+#if PLATFORM_MAC || PLATFORM_WINDOWS
 		EnumAddFlags(Header.Bindings.Flags, EMetalBindingsFlags::UseMetalShaderConverter);
 				
 		// Only needed for VS Input (to generate the stage-in function used to convert inputs).
