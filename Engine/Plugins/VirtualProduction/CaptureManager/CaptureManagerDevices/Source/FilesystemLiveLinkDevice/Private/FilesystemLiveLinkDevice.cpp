@@ -43,9 +43,9 @@ void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& In
 {
 	Super::OnSettingChanged(InPropertyChangedEvent);
 
-	if (GET_MEMBER_NAME_CHECKED(UFilesystemLiveLinkDeviceSettings, StoragePath) == InPropertyChangedEvent.GetMemberPropertyName())
+	if (GET_MEMBER_NAME_CHECKED(UFilesystemLiveLinkDeviceSettings, TakeDirectory) == InPropertyChangedEvent.GetMemberPropertyName())
 	{
-		FString Path = GetSettings()->StoragePath.Path;
+		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{
 			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
@@ -59,7 +59,7 @@ void UFilesystemLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& In
 
 FString UFilesystemLiveLinkDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
-	FString StoragePath = GetSettings()->StoragePath.Path;
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
 
 	if (const FString* RelativeTakePath = RelativeTakePaths.Find(InTakeId))
 	{
@@ -94,7 +94,7 @@ void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation()
 	{
 		RemoveAllTakes();
 
-		FString StoragePath = GetSettings()->StoragePath.Path;
+		FString StoragePath = GetSettings()->TakeDirectory.Path;
 
 		TArray<FString> TakeMetadataFiles;
 		const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
@@ -137,7 +137,7 @@ void UFilesystemLiveLinkDevice::UpdateTakeList_Implementation()
 ELiveLinkDeviceConnectionStatus UFilesystemLiveLinkDevice::GetConnectionStatus_Implementation() const
 {
 	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{
@@ -160,7 +160,7 @@ bool UFilesystemLiveLinkDevice::SetHardwareId_Implementation(const FString& Hard
 bool UFilesystemLiveLinkDevice::Connect_Implementation()
 {
 	const UFilesystemLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{

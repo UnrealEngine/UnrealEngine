@@ -83,11 +83,11 @@ void UStereoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& I
 
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, StoragePath) == PropertyName
+	if (GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
 		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, VideoFileNameFormat) == PropertyName
 		|| GET_MEMBER_NAME_CHECKED(UStereoVideoLiveLinkDeviceSettings, AudioFileNameFormat) == PropertyName)
 	{
-		FString Path = GetSettings()->StoragePath.Path;
+		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{
 			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
@@ -146,7 +146,7 @@ void UStereoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 {
 	RemoveAllTakes();
 
-	FString StoragePath = GetSettings()->StoragePath.Path;
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
 
 	TMap<FString, UStereoVideoLiveLinkDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
 
@@ -360,7 +360,7 @@ void UStereoVideoLiveLinkDevice::GroupFoundComponents(TMap<FString, UStereoVideo
 ELiveLinkDeviceConnectionStatus UStereoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const
 {
 	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{
@@ -383,7 +383,7 @@ bool UStereoVideoLiveLinkDevice::SetHardwareId_Implementation(const FString& Har
 bool UStereoVideoLiveLinkDevice::Connect_Implementation()
 {
 	const UStereoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{

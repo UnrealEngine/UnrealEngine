@@ -25,8 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
 	FString DisplayName = TEXT("Filesystem Device");
 
+	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Filesystem Device")
-	FDirectoryPath StoragePath;
+	FDirectoryPath TakeDirectory;
 };
 
 

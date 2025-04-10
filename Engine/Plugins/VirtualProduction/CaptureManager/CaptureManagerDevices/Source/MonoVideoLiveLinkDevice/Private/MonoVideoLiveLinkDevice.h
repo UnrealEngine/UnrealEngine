@@ -25,8 +25,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
 	FString DisplayName = TEXT("Mono Video Device");
 
+	/* Path to a directory containing the take(s) data */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mono Video Device")
-	FDirectoryPath StoragePath;
+	FDirectoryPath TakeDirectory;
 
 	/** 
 	 * Format of the file name that the device expects

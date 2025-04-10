@@ -69,10 +69,10 @@ void UMonoVideoLiveLinkDevice::OnSettingChanged(const FPropertyChangedEvent& InP
 
 	const FName& PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
 
-	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, StoragePath) == PropertyName
+	if (GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, TakeDirectory) == PropertyName
 		|| GET_MEMBER_NAME_CHECKED(UMonoVideoLiveLinkDeviceSettings, FileNameFormat) == PropertyName)
 	{
-		FString Path = GetSettings()->StoragePath.Path;
+		FString Path = GetSettings()->TakeDirectory.Path;
 		if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 		{
 			SetConnectionStatus(ELiveLinkDeviceConnectionStatus::Connected);
@@ -117,7 +117,7 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 {
 	RemoveAllTakes();
 
-	FString StoragePath = GetSettings()->StoragePath.Path;
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
 
 	TArray<FString> SupportedVideoFiles;
 	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
@@ -147,7 +147,7 @@ void UMonoVideoLiveLinkDevice::UpdateTakeList_Implementation()
 ELiveLinkDeviceConnectionStatus UMonoVideoLiveLinkDevice::GetConnectionStatus_Implementation() const
 {
 	const UMonoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{
@@ -170,7 +170,7 @@ bool UMonoVideoLiveLinkDevice::SetHardwareId_Implementation(const FString& Hardw
 bool UMonoVideoLiveLinkDevice::Connect_Implementation()
 {
 	const UMonoVideoLiveLinkDeviceSettings* DeviceSettings = GetSettings();
-	FString Path = DeviceSettings->StoragePath.Path;
+	FString Path = DeviceSettings->TakeDirectory.Path;
 
 	if (!Path.IsEmpty() && FPaths::DirectoryExists(Path))
 	{
