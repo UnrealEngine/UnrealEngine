@@ -113,8 +113,8 @@ namespace UnattendedLoadTestImpl
 				LoadPackageAsync(PackageName.ToString(),
 					{
 						.ProgressDelegate = MakeUnique<FLoadPackageAsyncProgressDelegate>(
-							FLoadPackageAsyncProgressDelegate::CreateLambda(
-								[this, ExecutionCheck = FExecutionCheck()](const FLoadPackageAsyncProgressParams& Params) mutable
+							FLoadPackageAsyncProgressDelegate::DelegateType::CreateLambda(
+								[this, ExecutionCheck = FExecutionCheck()](FLoadPackageAsyncProgressParams& Params) mutable
 								{
 									// If we already triggered the next load from this callback, don't do anything else
 									if (ExecutionCheck.HasBeenExecuted())

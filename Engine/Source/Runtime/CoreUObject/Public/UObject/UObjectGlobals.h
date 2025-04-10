@@ -708,18 +708,50 @@ DECLARE_DELEGATE_ThreeParams(FLoadPackageAsyncDelegate, const FName& /*PackageNa
 struct FLoadPackageAsyncProgressParams
 {
 	/* Name of the package. */
-	FName PackageName { NAME_None };
+	const FName PackageName { NAME_None };
 	/* Pointer to UPackage being loaded, can be nullptr depending on async loading progress. */
-	UPackage* LoadedPackage { nullptr };
+	const UPackage* LoadedPackage { nullptr };
 	/* Progress of async loading. */
-	EAsyncLoadingProgress ProgressType { EAsyncLoadingProgress::Failed };
+	const EAsyncLoadingProgress ProgressType { EAsyncLoadingProgress::Failed };
+	/* Whether the current delegate should be released or destroyed when not required anymore. */
+	bool bReleaseDelegate { false };
 };
 
 /**
  * Thread-safe delegate called on progress of async package loading.
- * @param	Params        Struct containing the parameters for the callback.
  */
-using FLoadPackageAsyncProgressDelegate = TTSDelegate<void(const FLoadPackageAsyncProgressParams& Params)>;
+class FLoadPackageAsyncProgressDelegate
+{
+public:
+	using DelegateType = TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)>;
+
+	FLoadPackageAsyncProgressDelegate(DelegateType&& InDelegate, uint32 InMask = MAX_uint32)
+		: Delegate(InDelegate)
+		, Mask(InMask)
+	{}
+
+	constexpr static inline uint32 BuildMask(EAsyncLoadingProgress Progress)
+	{
+		return 1 << (uint32)Progress;
+	}
+
+	constexpr static inline uint32 BuildMask(auto... Types)
+	{
+		return (0 | ... | BuildMask(Types));
+	}
+
+	void Invoke(FLoadPackageAsyncProgressParams& Params)
+	{
+		if (Mask & BuildMask(Params.ProgressType))
+		{
+			Delegate.ExecuteIfBound(Params);
+		}
+	}
+
+private:
+	TTSDelegate<void(FLoadPackageAsyncProgressParams& Params)> Delegate;
+	const uint32 Mask { MAX_uint32 };
+};
 
 /**
  * Optional parameters passed to the LoadPackageAsync function.

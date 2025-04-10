@@ -4095,16 +4095,23 @@ private:
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(PackageProgressCallbacks_Completion);
 
-				const FLoadPackageAsyncProgressParams Params
-				{
-					.PackageName = PackageName,
-					.LoadedPackage = UPackage,
-					.ProgressType = Result == EAsyncLoadingResult::Succeeded ? EAsyncLoadingProgress::FullyLoaded : EAsyncLoadingProgress::Failed
-				};
-				
+				const EAsyncLoadingProgress ProgressType = Result == EAsyncLoadingResult::Succeeded ? EAsyncLoadingProgress::FullyLoaded : EAsyncLoadingProgress::Failed;
+
 				for (TUniquePtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
 				{
-					ProgressCallback->ExecuteIfBound(Params);
+					FLoadPackageAsyncProgressParams Params
+					{
+						.PackageName = PackageName,
+						.LoadedPackage = UPackage,
+						.ProgressType = ProgressType
+					};
+					
+					ProgressCallback->Invoke(Params);
+
+					if (Params.bReleaseDelegate)
+					{
+						verify(ProgressCallback.Release());
+					}
 				}
 				ProgressCallbacks.Empty();
 			}
@@ -7394,7 +7401,7 @@ void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
 
-		const FLoadPackageAsyncProgressParams Params
+		FLoadPackageAsyncProgressParams Params
 		{
 			.PackageName = Desc.UPackageName,
 			.LoadedPackage = GetLinkerRoot(),
@@ -7403,7 +7410,7 @@ void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
 
 		for (TUniquePtr<FLoadPackageAsyncProgressDelegate>& ProgressCallback : ProgressCallbacks)
 		{
-			ProgressCallback->ExecuteIfBound(Params);
+			ProgressCallback->Invoke(Params);
 		}
 	}
 }
@@ -10967,14 +10974,19 @@ void FAsyncLoadingThread2::QueueUnresolvedPackage(FAsyncLoadingThreadState2& Thr
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PackageProgressCallback_Failed);
 
-		const FLoadPackageAsyncProgressParams Params
+		FLoadPackageAsyncProgressParams Params
 		{
 			.PackageName = FailedPackageName,
 			.LoadedPackage = nullptr,
 			.ProgressType = EAsyncLoadingProgress::Failed
 		};
 
-		PackageProgressDelegate->ExecuteIfBound(Params);
+		PackageProgressDelegate->Invoke(Params);
+
+		if (Params.bReleaseDelegate)
+		{
+			verify(PackageProgressDelegate.Release());
+		}
 	}
 
 	if (PackageLoadedDelegate.IsValid())
