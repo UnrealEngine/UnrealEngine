@@ -12,12 +12,27 @@
 UENUM(Blueprintable)
 enum class EPCGSplineStructProperties : uint8
 {
-	Position       UMETA(Tooltip = "Location component of the control point's transform."),
-	Rotation       UMETA(Tooltip = "Rotation component of the control point's transform."),
-	Scale          UMETA(Tooltip = "Scale component of the control point's transform."),
-	ArriveTangent  UMETA(Tooltip = "Arrive Tangent at the control point."),
-	LeaveTangent   UMETA(Tooltip = "Leave Tangent at the control point."),
-	InterpType     UMETA(Tooltip = "Type of interpolation at the control point for position (same as set on the spline control point). Underlying enum: ESplinePointType.")
+	Position         UMETA(Tooltip = "Location component of the control point's transform in world coordinates."),
+	Rotation         UMETA(Tooltip = "Rotation component of the control point's transform in world coordinates."),
+	Scale            UMETA(Tooltip = "Scale component of the control point's transform in world coordinates."),
+	Transform        UMETA(Tooltip = "Control point's world transform."),
+	ArriveTangent    UMETA(Tooltip = "Arrive Tangent at the control point."),
+	LeaveTangent     UMETA(Tooltip = "Leave Tangent at the control point."),
+	InterpType       UMETA(Tooltip = "Type of interpolation at the control point for position (same as set on the spline control point). Underlying enum: ESplinePointType."),
+	LocalPosition    UMETA(Tooltip = "Location component of the control point's transform."),
+	LocalRotation    UMETA(Tooltip = "Rotation component of the control point's transform."),
+	LocalScale       UMETA(Tooltip = "Scale component of the control point's transform."),
+	LocalTransform   UMETA(Tooltip = "Control point's transform."),
+	SplineTransform	 UMETA(Tooltip = "Transform of the spline. Global parameter", PCG_MetadataDomain="Global"),
+	IsClosed		 UMETA(Tooltip = "If the spline is closed. Global parameter", PCG_MetadataDomain="Global"),
+};
+
+enum class EPCGControlPointsAccessorTarget
+{
+	Location,
+	Rotation,
+	Scale,
+	Transform
 };
 
 /** Subset of the Spline Component API in a standalone struct */
@@ -109,4 +124,8 @@ protected:
 private:
 	// Internal helper function called by ConvertSplineSegmentToPolyLine -- assumes the input is within a half-segment, so testing the distance to midpoint will be an accurate guide to subdivision. Taken from USplineComponent.
 	bool DivideSplineIntoPolylineRecursiveWithDistancesHelper(float StartDistanceAlongSpline, float EndDistanceAlongSpline, ESplineCoordinateSpace::Type CoordinateSpace, const float MaxSquareDistanceFromSpline, TArray<FVector>& OutPoints, TArray<double>& OutDistancesAlongSpline) const;
+
+	// Spline accessors need to access the Spline Curves, so make it friend.
+	template <typename T, EPCGControlPointsAccessorTarget Target, bool bWorldCoordinates>
+	friend class FPCGControlPointsAccessor;
 };

@@ -126,7 +126,7 @@ bool UPCGSplineData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainI
 {
 	if (InDomainID == PCGMetadataDomainID::Elements)
 	{
-		InOutSelector.SetDomainName(PCGSplineData::ControlPointDomainName);
+		InOutSelector.SetDomainName(PCGSplineData::ControlPointDomainName, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else
@@ -280,7 +280,7 @@ void UPCGSplineData::WriteMetadataToPoint(float InputKey, FPCGPoint& OutPoint, U
 
 TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
-	static const FProperty* PCGSplineStructProperty = UPCGSplineData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPCGSplineData, SplineStruct));
+	static const FStructProperty* PCGSplineStructProperty = CastFieldChecked<FStructProperty>(UPCGSplineData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UPCGSplineData, SplineStruct)));
 	static const FProperty* SplineCurveProperty = FPCGSplineStruct::StaticStruct()->FindPropertyByName(TEXT("SplineCurves"));
 
 	const FName DomainName = InSelector.GetDomainName();
@@ -288,22 +288,43 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 	if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && (DomainName.IsNone() || DomainName == PCGSplineData::ControlPointDomainName))
 	{
 		const FName PropertyName = InSelector.GetName();
-		TArray<const FProperty*> ExtraProperties = {PCGSplineStructProperty, SplineCurveProperty};
 		
-		if (PropertyName == TEXT("Position") || PropertyName == TEXT("Scale"))
+		if (PropertyName == TEXT("Position"))
 		{
-			const FStructProperty* VectorProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(PropertyName));
-			check(VectorProperty);
-			return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveVector>>(VectorProperty, std::move(ExtraProperties));
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::Location, /*bWorldCoordinates=*/true>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("LocalPosition"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::Location, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
 		}
 		else if (PropertyName == TEXT("Rotation"))
 		{
-			const FStructProperty* QuatProperty = CastField<FStructProperty>(FSplineCurves::StaticStruct()->FindPropertyByName(PropertyName));
-			check(QuatProperty);
-			return MakeUnique<FPCGInterpCurveAccessor<FInterpCurveQuat>>(QuatProperty, std::move(ExtraProperties));
+			return MakeUnique<FPCGControlPointsAccessor<FQuat, EPCGControlPointsAccessorTarget::Rotation, /*bWorldCoordinates=*/true>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("LocalRotation"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FQuat, EPCGControlPointsAccessorTarget::Rotation, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("Scale"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::Scale, /*bWorldCoordinates=*/true>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("LocalScale"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FVector, EPCGControlPointsAccessorTarget::Scale, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("Transform"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FTransform, EPCGControlPointsAccessorTarget::Transform, /*bWorldCoordinates=*/true>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("LocalTransform"))
+		{
+			return MakeUnique<FPCGControlPointsAccessor<FTransform, EPCGControlPointsAccessorTarget::Transform, /*bWorldCoordinates=*/false>>(PCGSplineStructProperty);
 		}
 		else if (PropertyName == TEXT("LeaveTangent") || PropertyName == TEXT("ArriveTangent") || PropertyName == TEXT("InterpType"))
 		{
+			TArray<const FProperty*> ExtraProperties = {PCGSplineStructProperty, SplineCurveProperty};
+			
 			// Implementation note:
 			// Tangents and Interpolation type are all linked to the Position property on FSplineCurves, even if technically the rotation and the scale also have tangents and interpolation type.
 			// But in the spline details view, and everywhere we have tangents and interpolation, they are always related to the Position interp curve.
@@ -329,6 +350,19 @@ TUniquePtr<IPCGAttributeAccessor> UPCGSplineData::CreateStaticAccessor(const FPC
 			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("FailCreateAccessor", "Property {0} is not valid for a control point."), FText::FromName(PropertyName)));
 		}
 	}
+	else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Property && DomainName == PCGDataConstants::GlobalDomainName)
+	{
+		const FName PropertyName = InSelector.GetName();
+		
+		if (PropertyName == TEXT("SplineTransform"))
+		{
+			return MakeUnique<FPCGSplineAccessor<FTransform, EPCGSplineAccessorTarget::Transform>>(PCGSplineStructProperty);
+		}
+		else if (PropertyName == TEXT("IsClosed"))
+		{
+			return MakeUnique<FPCGSplineAccessor<bool, EPCGSplineAccessorTarget::ClosedLoop>>(PCGSplineStructProperty);
+		}
+	}
 	
 	return {};
 }
@@ -352,7 +386,7 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 		
 		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
 		{
-			return MakeUnique<FPCGAttributeAccessorKeysSplineData>(SplineData);
+			return MakeUnique<FPCGAttributeAccessorKeysSplineData>(SplineData, InSelector.GetDomainName() == PCGDataConstants::GlobalDomainName);
 		}
 		else if (Selection == EPCGAttributePropertySelection::Attribute)
 		{
@@ -373,7 +407,7 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 		const EPCGAttributePropertySelection Selection = InSelector.GetSelection();
 		if (Selection == EPCGAttributePropertySelection::Property || Selection == EPCGAttributePropertySelection::ExtraProperty)
 		{
-			return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(SplineData);
+			return MakeUnique<const FPCGAttributeAccessorKeysSplineData>(SplineData, InSelector.GetDomainName() == PCGDataConstants::GlobalDomainName);
 		}
 		else if (Selection == EPCGAttributePropertySelection::Attribute)
 		{

@@ -196,6 +196,8 @@ void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* En
 
 	check(CurrentMenu);
 
+	static const FString EnumMetadataDomain_MetadataFlag = PCGObjectMetadata::EnumMetadataDomain.ToString();
+
 	const int32 NumEnums = EnumType->ContainsExistingMax() ? EnumType->NumEnums() - 1 : EnumType->NumEnums();
 	for (int32 i = 0; i < NumEnums; ++i)
 	{
@@ -208,8 +210,15 @@ void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* En
 		FText EnumName = EnumType->GetDisplayNameTextByIndex(i);
 		FText Tooltip = EnumType->GetToolTipTextByIndex(i);
 		const FString InvariantName = EnumType->GetNameStringByIndex(i); // Use string version as it strips out the namespace.
+		FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreatePropertySelector(*InvariantName);		
 
-		CurrentMenu->Entries.Emplace(std::move(EnumName), std::move(Tooltip), FPCGAttributePropertySelector::CreatePropertySelector(*InvariantName));
+		if (EnumType->HasMetaData(*EnumMetadataDomain_MetadataFlag, i))
+		{
+			const FString MetadataDomain = EnumType->GetMetaData(*EnumMetadataDomain_MetadataFlag, i);
+			Selector.SetDomainName(*MetadataDomain);
+		}
+
+		CurrentMenu->Entries.Emplace(std::move(EnumName), std::move(Tooltip), std::move(Selector));
 	}
 }
 #endif // WITH_EDITOR

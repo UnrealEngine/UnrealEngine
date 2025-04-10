@@ -439,9 +439,14 @@ protected:
 class FPCGAttributeAccessorKeysSplineData : public FPCGAttributeAccessorKeysSingleObjectPtr<UPCGSplineData>
 {
 public:
-	using FPCGAttributeAccessorKeysSingleObjectPtr::FPCGAttributeAccessorKeysSingleObjectPtr;
+	FPCGAttributeAccessorKeysSplineData();
+	explicit FPCGAttributeAccessorKeysSplineData(UPCGSplineData* InPtr, bool bInGlobalData);
+	explicit FPCGAttributeAccessorKeysSplineData(const UPCGSplineData* InPtr, bool bInGlobalData);
 	
 	virtual int32 GetNum() const override;
+	
+private:
+	bool bGlobalData = false;
 };
 
 /**

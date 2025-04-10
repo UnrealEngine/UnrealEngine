@@ -357,10 +357,34 @@ bool FPCGAttributeAccessorKeysPointsSubset::GetMetadataEntryKeys(int32 InStart, 
 }
 
 /////////////////////////////////////////////////////////
+FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData()
+	: FPCGAttributeAccessorKeysSingleObjectPtr()
+{}
+
+FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData(UPCGSplineData* InPtr, bool bInGlobalData)
+	: FPCGAttributeAccessorKeysSingleObjectPtr(InPtr)
+	, bGlobalData(bInGlobalData)
+{}
+
+FPCGAttributeAccessorKeysSplineData::FPCGAttributeAccessorKeysSplineData(const UPCGSplineData* InPtr, bool bInGlobalData)
+	: FPCGAttributeAccessorKeysSingleObjectPtr(InPtr)
+	, bGlobalData(bInGlobalData)
+{}
 
 int32 FPCGAttributeAccessorKeysSplineData::GetNum() const
 {
-	return Ptr ? Ptr->SplineStruct.GetSplinePointsPosition().Points.Num() : 0;
+	if (!Ptr)
+	{
+		return 0; 
+	}
+	else if (bGlobalData)
+	{
+		return 1;
+	}
+	else
+	{
+		return Ptr->SplineStruct.GetSplinePointsPosition().Points.Num();
+	}
 }
 
 /////////////////////////////////////////////////////////
