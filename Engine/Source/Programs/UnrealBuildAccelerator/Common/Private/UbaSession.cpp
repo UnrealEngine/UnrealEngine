@@ -1378,9 +1378,11 @@ namespace uba
 				return true; // TODO: We have to return true here because there are scenarios where failing is actually ok (it seems it can return false on crt shim libraries such as api-ms-win-crt*)
 			#elif PLATFORM_MAC
 			if (!loaderPaths)
-				return m_logger.Error("Failed to find file %s", applicationName);
+				return m_logger.Error("CopyImports - Failed to find file %s (no loader paths)", applicationName);
+			u32 loaderPathCount = 0;
 			for (auto it = loaderPaths; *it; ++it)
 			{
+				++loaderPathCount;
 				StringBuffer<> absolutePath;
 				absolutePath.Append(applicationDir, applicationDirEnd - applicationDir).Append(*it).EnsureEndsWithSlash().Append(library);
 				FixPath(absolutePath.data, nullptr, 0, temp3.Clear());
@@ -1391,7 +1393,7 @@ namespace uba
 				break;
 			}
 			if (attr == INVALID_FILE_ATTRIBUTES)
-				return m_logger.Error("Failed to find file %s", applicationName);
+				return m_logger.Error("CopyImports - Failed to find file %s (%u loader paths)", applicationName, loaderPathCount);
 			//UBA_ASSERTF(false, TC("DIR NOT FOUND: %s"), applicationName);
 			#else
 			return m_logger.Error("Code path not implemented for linux! (CopyImports %s)", library);

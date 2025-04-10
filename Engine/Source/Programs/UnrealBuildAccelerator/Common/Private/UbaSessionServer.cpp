@@ -902,7 +902,7 @@ namespace uba
 			#if 0
 			if (casKey == CasKeyZero)
 			{
-				m_logger.Warning(TC("Failed to find file %s"), fileName.data);
+				m_logger.Warning(TC("HandleEnsureBinaryFile - Failed to find file %s"), fileName.data);
 				for (auto& loaderPath : loaderPaths)
 				{
 					m_logger.Warning(TC("   LoaderPath %s"), loaderPath.c_str());
