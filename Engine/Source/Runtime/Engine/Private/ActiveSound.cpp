@@ -1040,7 +1040,7 @@ void FActiveSound::UpdateWaveInstances(TArray<FWaveInstance*> &InWaveInstances, 
 	if (FadeOut == EFadeOut::None || ComponentVolumeFader.IsActive())
 	{
 		bool bReverbSendLevelWasSet = false;
-		if (bHasAttenuationSettings)
+		if (bHasAttenuationSettings || bAudioLinkSpatializeAllSoundsCVar)
 		{
 			UpdateAttenuation(DeltaTime, ParseParams, ClosestListenerIndex);
 			bReverbSendLevelWasSet = true;
