@@ -3,6 +3,7 @@
 #include "PCGEditorGraph.h"
 
 #include "PCGEdge.h"
+#include "PCGEditorGraphSchemaActions.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
 #include "PCGPin.h"
@@ -41,6 +42,14 @@ namespace PCGEditorGraphUtils
 				break;
 			}
 		}
+	}
+
+	UPCGPin* GetPCGPinFromEdGraphPin(const UEdGraphPin* Pin)
+	{
+		UEdGraphNode* GraphNode = Pin ? Pin->GetOwningNodeUnchecked() : nullptr;
+		UPCGEditorGraphNodeBase* PCGGraphNode = GraphNode ? CastChecked<UPCGEditorGraphNodeBase>(GraphNode) : nullptr;
+		UPCGNode* PCGNode = PCGGraphNode ? PCGGraphNode->GetPCGNode() : nullptr;
+		return PCGNode ? (Pin->Direction == EGPD_Input ? PCGNode->GetInputPin(Pin->PinName) : PCGNode->GetOutputPin(Pin->PinName)) : nullptr;
 	}
 }
 
@@ -364,4 +373,54 @@ void UPCGEditorGraph::OnGraphUserParametersChanged(UPCGGraphInterface* InGraph, 
 	{
 		NodeToRemove->DestroyNode();
 	}
+}
+
+bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraphPin(const UEdGraphPin* Pin) const
+{
+	const UPCGPin* PCGPin = PCGEditorGraphUtils::GetPCGPinFromEdGraphPin(Pin);
+	return PCGPin
+	&& !PCGPin->IsOutputPin()
+	&& (PCGPin->EdgeCount() < 1 || PCGPin->AllowsMultipleConnections())
+	&& PCGPin->IsDownstreamCompatible(EPCGDataType::Param);
+}
+
+bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraphNode(const UEdGraphNode* Node) const
+{
+	// Currently no useful way to interpret dropping a user parameter on a node.
+	return false;
+}
+
+bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraph(const UEdGraph* Graph) const
+{
+	// Anywhere on the graph panel should be fine for creating a new get user parameter node.
+	return true;
+}
+
+FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraphPin* Pin, const FVector2D GraphPosition) const
+{
+	const UEdGraphNode* Node = Pin ? Pin->GetOwningNode() : nullptr;
+	if (Node && Node->GetGraph() && PropertyDesc.ID.IsValid() && PropertyDesc.CachedProperty)
+	{
+		FPCGEditorGraphSchemaAction_NewGetParameterElement Action;
+		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
+		Action.PropertyGuid = PropertyDesc.ID;
+		Action.PropertyName = PropertyDesc.Name;
+		Action.PerformAction(Node->GetGraph(), Pin, GraphPosition, /*bSelectNewNode=*/true);
+	}
+
+	return FReply::Handled();
+}
+
+FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraph* Graph, const FVector2D GraphPosition) const
+{
+	if (Graph && PropertyDesc.ID.IsValid() && PropertyDesc.CachedProperty)
+	{
+		FPCGEditorGraphSchemaAction_NewGetParameterElement Action;
+		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
+		Action.PropertyGuid = PropertyDesc.ID;
+		Action.PropertyName = PropertyDesc.Name;
+		Action.PerformAction(Graph, nullptr, GraphPosition, /*bSelectNewNode=*/true);
+	}
+
+	return FReply::Handled();
 }

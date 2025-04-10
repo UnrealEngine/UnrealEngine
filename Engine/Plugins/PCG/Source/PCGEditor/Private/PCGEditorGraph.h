@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IPropertyBagEditorGraph.h"
 #include "EdGraph/EdGraph.h"
 
 #include "PCGGraph.h"
@@ -20,7 +21,7 @@ namespace PCGEditorGraphUtils
 }
 
 UCLASS()
-class UPCGEditorGraph : public UEdGraph
+class UPCGEditorGraph : public UEdGraph, public IPropertyBagEdGraph
 {
 	GENERATED_BODY()
 
@@ -59,6 +60,14 @@ protected:
 	void CreateLinks(UPCGEditorGraphNodeBase* InGraphNode, bool bCreateInbound, bool bCreateOutbound, const TMap<UPCGNode*, UPCGEditorGraphNodeBase*>& InPCGNodeToPCGEditorNodeMap);
 
 	void OnGraphUserParametersChanged(UPCGGraphInterface* InGraph, EPCGGraphParameterEvent ChangeType, FName ChangedPropertyName);
+
+	// ~Begin IPropertyBagEdGraph interface
+	virtual bool CanReceivePropertyBagDetailsDropOnGraphPin(const UEdGraphPin* Pin) const override;
+	virtual bool CanReceivePropertyBagDetailsDropOnGraphNode(const UEdGraphNode* Node) const override;
+	virtual bool CanReceivePropertyBagDetailsDropOnGraph(const UEdGraph* Graph) const override;
+	virtual FReply OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraphPin* Pin, FVector2D GraphPosition) const override;
+	virtual FReply OnPropertyBagDetailsDropOnGraph(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraph* Graph, FVector2D GraphPosition) const override;
+	// ~End IPropertyBagEdGraph interface
 
 private:
 	UPROPERTY()
