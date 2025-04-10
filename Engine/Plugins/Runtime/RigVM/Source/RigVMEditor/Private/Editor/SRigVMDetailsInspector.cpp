@@ -9,6 +9,7 @@
 #include "PropertyEditorModule.h"
 #include "Editor/RigVMGraphDetailCustomization.h"
 #include "Editor/RigVMVariableDetailCustomization.h"
+#include "Editor/RigVMCommentNodeDetailCustomization.h"
 #include "Framework/Application/SlateApplication.h"
 #include "K2Node.h"
 
@@ -136,6 +137,7 @@ void SRigVMDetailsInspector::OnEditorClose(const IRigVMEditor* RigVMEditorBase, 
 {
 	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMEdGraph::StaticClass());
 	PropertyView->UnregisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass());
+	PropertyView->UnregisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass());
 }
 
 void SRigVMDetailsInspector::AddReferencedObjects(FReferenceCollector& Collector)
@@ -245,6 +247,9 @@ void SRigVMDetailsInspector::Construct(const FArguments& InArgs)
 
 	FOnGetDetailCustomizationInstance LayoutVariableDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMVariableDetailCustomization::MakeInstance, Editor);
 	PropertyView->RegisterInstancedCustomPropertyLayout(UPropertyWrapper::StaticClass(), LayoutVariableDetails);
+
+	FOnGetDetailCustomizationInstance CommentNodeDetails = FOnGetDetailCustomizationInstance::CreateStatic(&FRigVMCommentNodeDetailCustomization::MakeInstance);
+	PropertyView->RegisterInstancedCustomPropertyLayout(URigVMCommentNode::StaticClass(), CommentNodeDetails);
 
 	Editor->OnEditorClosed().AddSP(this, &SRigVMDetailsInspector::OnEditorClose);
 

@@ -2888,13 +2888,22 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		}
 		else if (URigVMCommentNode* CommentNode = Cast<URigVMCommentNode>(InObject))
 		{
-			if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetRigVMBlueprint()->GetEdGraph(CastChecked<URigVMNode>(InObject)->GetGraph())))
+			TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+			if (SharedApp->IsBlueprintEditor())
 			{
-				if(UEdGraphNode* EdGraphNode = EdGraph->FindNodeForModelNodeName(CommentNode->GetFName()))
+				if (URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetRigVMBlueprint()->GetEdGraph(CastChecked<URigVMNode>(InObject)->GetGraph())))
 				{
-					FilteredObjects.AddUnique(EdGraphNode);
-					continue;
+					if(UEdGraphNode* EdGraphNode = EdGraph->FindNodeForModelNodeName(CommentNode->GetFName()))
+					{
+						FilteredObjects.AddUnique(EdGraphNode);
+						continue;
+					}
 				}
+			}
+			else
+			{
+				FilteredObjects.AddUnique(CommentNode);
+				continue;
 			}
 		}
 
