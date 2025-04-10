@@ -80,6 +80,7 @@ public:
 
 	//~Begin IPCGSettingsDefaultValueProvider interface
 	virtual EPCGMetadataTypes GetPinInitialDefaultValueType(FName PinLabel) const override { return EPCGMetadataTypes::Double; }
+	virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 	//~End IPCGSettingsDefaultValueProvider interface
 
 protected:

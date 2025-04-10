@@ -167,6 +167,10 @@ namespace PCG
 #define PCGMetadataBroadcastable(FirstType, SecondType) Values[(uint8)EPCGMetadataTypes::FirstType][(uint8)EPCGMetadataTypes::SecondType] = true
 
 				// Finally set all cases where it is broadcastable
+				PCGMetadataBroadcastable(Boolean, Integer32);
+				PCGMetadataBroadcastable(Boolean, Integer64);
+				PCGMetadataBroadcastable(Boolean, Double);
+
 				PCGMetadataBroadcastable(Float, Double);
 				PCGMetadataBroadcastable(Float, Vector2);
 				PCGMetadataBroadcastable(Float, Vector);

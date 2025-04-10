@@ -146,8 +146,6 @@ namespace PCGMetadataMathsSettings
 			return PCGMetadataMaths::Pow(Value1, Value2);
 		case EPCGMetadataMathsOperation::Modulo:
 			return PCGMetadataMaths::Modulo(Value1, Value2);
-		case EPCGMetadataMathsOperation::Set:
-			return Value2;
 		default:
 			return T{};
 		}
@@ -167,6 +165,25 @@ namespace PCGMetadataMathsSettings
 		default:
 			return T{};
 		}
+	}
+
+	// Specialize bool to int32, as some math operations won't compile with boolean values.
+	template <>
+	bool UnaryOp(const bool& Value, EPCGMetadataMathsOperation Op)
+	{
+		return static_cast<bool>(UnaryOp(static_cast<int32>(Value), Op));
+	}
+
+	template <>
+	bool BinaryOp(const bool& Value1, const bool& Value2, EPCGMetadataMathsOperation Op)
+	{
+		return static_cast<bool>(BinaryOp(static_cast<int32>(Value1), static_cast<int32>(Value2), Op));
+	}
+
+	template <>
+	bool TernaryOp(const bool& Value1, const bool& Value2, const bool& Value3, EPCGMetadataMathsOperation Op)
+	{
+		return static_cast<bool>(TernaryOp(static_cast<int32>(Value1), static_cast<int32>(Value2), static_cast<int32>(Value3), Op));
 	}
 }
 
@@ -234,7 +251,15 @@ uint32 UPCGMetadataMathsSettings::GetOperandNum() const
 bool UPCGMetadataMathsSettings::IsSupportedInputType(uint16 TypeId, uint32 InputIndex, bool& bHasSpecialRequirement) const
 {
 	bHasSpecialRequirement = false;
-	return PCG::Private::IsOfTypes<float, double, int32, int64, FVector2D, FVector, FVector4>(TypeId);
+
+	if (Operation == EPCGMetadataMathsOperation::Set)
+	{
+		return PCG::Private::IsPCGType(TypeId);
+	}
+	else
+	{
+		return PCG::Private::IsOfTypes<bool, float, double, int32, int64, FVector2D, FVector, FVector4>(TypeId);
+	}
 }
 
 bool UPCGMetadataMathsSettings::ShouldForceOutputToInt(uint16 InputTypeId) const
@@ -286,6 +311,11 @@ FPCGAttributePropertyInputSelector UPCGMetadataMathsSettings::GetInputSource(uin
 	default:
 		return FPCGAttributePropertyInputSelector();
 	}
+}
+
+bool UPCGMetadataMathsSettings::IsPinDefaultValueMetadataTypeValid(const FName PinLabel, const EPCGMetadataTypes DataType) const
+{
+	return (Operation == EPCGMetadataMathsOperation::Set) || Super::IsPinDefaultValueMetadataTypeValid(PinLabel, DataType);
 }
 
 FString UPCGMetadataMathsSettings::GetAdditionalTitleInformation() const
@@ -341,13 +371,17 @@ bool FPCGMetadataMathsElement::DoOperation(PCGMetadataOps::FOperationData& Opera
 
 	auto MathFunc = [this, Operation = Settings->Operation, &OperationData]<typename AttributeType>(AttributeType) -> bool
 	{
-		// Need to remove types that would not compile
-		if constexpr (!PCG::Private::IsOfTypes<AttributeType, float, double, int32, int64, FVector2D, FVector, FVector4>())
+		if constexpr (PCG::Private::IsPCGType<AttributeType>()) // Types that wouldn't compile with operations. Only works with Set operation.
 		{
-			ensure(false);
-			return true;
+			if (Operation == EPCGMetadataMathsOperation::Set)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMetadataMathsElement::ExecuteInternal::BinaryOp);
+				DoBinaryOp<AttributeType, AttributeType>(OperationData, [](const AttributeType&, const AttributeType& Value2) -> AttributeType { return Value2; });
+				return true;
+			}
 		}
-		else
+
+		if constexpr (PCG::Private::IsOfTypes<AttributeType, bool, float, double, int32, int64, FVector2D, FVector, FVector4>())
 		{
 			if (PCGMetadataMathsSettings::IsUnaryOp(Operation))
 			{
@@ -379,6 +413,11 @@ bool FPCGMetadataMathsElement::DoOperation(PCGMetadataOps::FOperationData& Opera
 				ensure(false);
 				return true;
 			}
+		}
+		else // Some other type not supported
+		{
+			ensure(false);
+			return true;
 		}
 	};
 
