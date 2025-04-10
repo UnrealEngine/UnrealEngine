@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowNodeParameters.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 
 class UDataflowEditor;
 class USkeletalMeshComponent;
@@ -28,6 +29,17 @@ class DATAFLOWEDITOR_API FDataflowConstructionScene : public FDataflowPreviewSce
 {
 	/*(const void* ObjectPointer, const int32 ObjectIndex)*/
 	typedef TPair<TObjectPtr<const UDataflowEdNode>, int32> FDataflowRenderKey;
+
+	struct FDebugMesh
+	{
+		UE::Geometry::FDynamicMesh3 ResultMesh;
+		UE::Geometry::FDynamicMeshAABBTree3 Spatial;
+		TMap<int32, int32> VertexMap;
+		TMap<int32, int32> FaceMap;
+
+		void Reset();
+		void Build(const TArray<TObjectPtr<UDynamicMeshComponent>>& InDynamicMeshComponents);
+	};
 
 public:
 
@@ -57,6 +69,8 @@ public:
 
 	/** Array of all DynamicMeshComponents in the scene */
 	TArray<TObjectPtr<UDynamicMeshComponent>> GetDynamicMeshComponents() const;
+
+	FDebugMesh DebugMesh;
 
 private:
 

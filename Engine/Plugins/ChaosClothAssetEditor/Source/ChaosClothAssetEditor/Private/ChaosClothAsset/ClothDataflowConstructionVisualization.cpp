@@ -264,7 +264,7 @@ namespace UE::Chaos::ClothAsset
 		MenuBuilder.EndSection();
 	}
 
-	void FClothDataflowConstructionVisualization::Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI)
+	void FClothDataflowConstructionVisualization::Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI, const FSceneView* View)
 	{
 		if (!ConstructionScene)
 		{

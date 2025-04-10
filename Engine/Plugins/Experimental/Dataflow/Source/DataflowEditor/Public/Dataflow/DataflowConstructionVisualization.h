@@ -22,7 +22,7 @@ namespace UE::Dataflow
 
 		DATAFLOWEDITOR_API virtual FName GetName() const = 0;
 		DATAFLOWEDITOR_API virtual void ExtendViewportShowMenu(const TSharedPtr<FDataflowConstructionViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) {};
-		DATAFLOWEDITOR_API virtual void Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI) {};
+		DATAFLOWEDITOR_API virtual void Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI, const FSceneView* View = nullptr) {};
 		DATAFLOWEDITOR_API virtual void DrawCanvas(const FDataflowConstructionScene* ConstructionScene, FCanvas* Canvas, const FSceneView* SceneView) {};
 	};
 

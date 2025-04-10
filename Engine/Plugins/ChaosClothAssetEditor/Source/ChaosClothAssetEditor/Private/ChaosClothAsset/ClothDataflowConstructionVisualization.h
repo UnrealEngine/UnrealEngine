@@ -17,7 +17,7 @@ namespace UE::Chaos::ClothAsset
 		// IDataflowConstructionVisualization
 		virtual FName GetName() const override;
 		virtual void ExtendViewportShowMenu(const TSharedPtr<FDataflowConstructionViewportClient>& ViewportClient, FMenuBuilder& MenuBuilder) override;
-		virtual void Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI) override;
+		virtual void Draw(const FDataflowConstructionScene* ConstructionScene, FPrimitiveDrawInterface* PDI, const FSceneView* View = nullptr) override;
 
 		bool bSeamVisualizationEnabled = false;
 		bool bCollapseSeams = false;

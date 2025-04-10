@@ -337,7 +337,7 @@ void FDataflowConstructionViewportClient::Draw(const FSceneView* View, FPrimitiv
 	using namespace UE::Dataflow;
 	for (const TPair<FName, TUniquePtr<IDataflowConstructionVisualization>>& Visualization : FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
 	{
-		Visualization.Value->Draw(static_cast<FDataflowConstructionScene*>(PreviewScene), PDI);
+		Visualization.Value->Draw(static_cast<FDataflowConstructionScene*>(PreviewScene), PDI, View);
 	}
 }
 

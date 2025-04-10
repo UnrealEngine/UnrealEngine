@@ -130,12 +130,34 @@ void FDataflowConstructionScene::TickDataflowScene(const float DeltaSeconds)
 	}
 }
 
+void FDataflowConstructionScene::FDebugMesh::Reset()
+{
+	VertexMap.Reset();
+	FaceMap.Reset();
+}
+
+void FDataflowConstructionScene::FDebugMesh::Build(const TArray<TObjectPtr<UDynamicMeshComponent>>& InDynamicMeshComponents)
+{
+	ResultMesh.Clear();
+	ResultMesh.EnableAttributes();
+
+	for (const UDynamicMeshComponent* const DynamicMeshComponent : InDynamicMeshComponents)
+	{
+		if (const UE::Geometry::FDynamicMesh3* const Mesh = DynamicMeshComponent->GetMesh())
+		{
+			ResultMesh.AppendWithOffsets(*Mesh);
+		}
+	}
+
+	Spatial = UE::Geometry::FDynamicMeshAABBTree3(&ResultMesh, true);
+}
+
 void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 {
 	using namespace UE::Geometry;//FDynamicMesh3
 
 	// The preview scene for the construction view will be
-	// cleared and rebuilt from scratch. This will genrate a 
+	// cleared and rebuilt from scratch. This will generate a 
 	// list of UPrimitiveComponents for rendering.
 	ResetDynamicMeshComponents();
 
@@ -158,6 +180,16 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					UE::Dataflow::RenderNodeOutput(Facade, *Target, *EditorContent);
 
 					const int32 NumGeometry = Facade.NumGeometry();
+
+					DebugMesh.Reset();
+
+					int32 VertexIndex = 0, FaceIndex = 0;
+
+					const TManagedArray<int32>& VertexStart = Facade.GetVertexStart();
+					const TManagedArray<int32>& VertexCount = Facade.GetVertexCount();
+					const TManagedArray<int32>& FaceStart = Facade.GetIndicesStart();
+					const TManagedArray<int32>& FaceCount = Facade.GetIndicesCount();
+
 					for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
 					{
 						FDynamicMesh3 DynamicMesh;
@@ -184,11 +216,22 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 							}
 
 							AddDynamicMeshComponent({Target, MeshIndex}, MeshName, MoveTemp(DynamicMesh), Materials);
+
+							for (int32 Idx = 0; Idx < VertexCount[MeshIndex]; ++Idx)
+							{
+								DebugMesh.VertexMap.Add(VertexIndex, VertexStart[MeshIndex] + Idx);
+								VertexIndex++;
+							}
+
+							for (int32 Idx = 0; Idx < FaceCount[MeshIndex]; ++Idx)
+							{
+								DebugMesh.FaceMap.Add(FaceIndex, FaceStart[MeshIndex] + Idx);
+								FaceIndex++;
+							}
 						}
 					}
 				}
 			}
-
 
 			// If we have a single mesh component in the scene, select it
 			if (DynamicMeshComponents.Num() == 1 && DataflowModeManager)
@@ -221,6 +264,7 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 					UE::Dataflow::RenderNodeOutput(Facade, *Target, *EditorContent);
 
 					const int32 NumGeometry = Facade.NumGeometry();
+
 					for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
 					{
 						FDataflowRenderKey WireframeDynamicMeshKey{ Target, MeshIndex };
@@ -273,7 +317,11 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 				}
 			}
 		}
+	
+		// Build a single mesh out of all the components
+		DebugMesh.Build(GetDynamicMeshComponents());
 	}
+
 	bPreviewSceneDirty = true;
 }
 
@@ -302,7 +350,7 @@ void FDataflowConstructionScene::ResetDynamicMeshComponents()
 
 TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshComponent(FDataflowRenderKey InKey, const FString& MeshName, UE::Geometry::FDynamicMesh3&& DynamicMesh, const TArray<UMaterialInterface*>& MaterialSet)
 {
-	// Dont use the MakeUniqueObjectName for the component, we need to keep the name aligned with the collection so selection will work in 
+	// Don't use the MakeUniqueObjectName for the component, we need to keep the name aligned with the collection so selection will work in 
 	// other editors. 
 	// const FName UniqueObjectName = MakeUniqueObjectName(RootSceneActor, UDataflowEditorCollectionComponent::StaticClass(), FName(MeshName));
 	TObjectPtr<UDataflowEditorCollectionComponent> DynamicMeshComponent = NewObject<UDataflowEditorCollectionComponent>(RootSceneActor, FName(MeshName));

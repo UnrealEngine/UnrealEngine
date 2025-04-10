@@ -85,7 +85,8 @@ namespace UnrealBuildTool.Rules
 					"AnimGraph", 
 					"ChaosCaching", // UAnimSingleNodeInstance
 					"StructUtilsEditor",
-					"MessageLog"
+					"MessageLog",
+					"AppFramework"
 				}
 			);
 		}
