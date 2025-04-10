@@ -40,7 +40,7 @@ namespace UE::Editor::DataStorage
 
 		SLATE_BEGIN_ARGS(STedsTableViewer)
 			: _ListSelectionMode(ESelectionMode::Type::Single)
-			, _ItemHeight(48.f)
+			, _ItemHeight()
 			, _ItemPadding(FMargin(0.f))
 		{
 			

@@ -20,7 +20,7 @@ namespace UE::Editor::DataStorage
 		SLATE_BEGIN_ARGS( STedsTableViewerRow )
 			: _ParentWidgetRowHandle(InvalidRowHandle)
 			, _Padding(FMargin(0.f, 4.f))
-			, _ItemHeight(48.f)
+			, _ItemHeight()
 		{}
 
 		/** The list item for this row */

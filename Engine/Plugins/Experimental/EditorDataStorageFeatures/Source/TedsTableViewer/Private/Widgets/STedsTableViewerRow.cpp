@@ -36,6 +36,7 @@ namespace UE::Editor::DataStorage
 			{
 				return SNew(SBox)
 						.HeightOverride(this, &STedsTableViewerRow::GetCurrentItemHeight)
+						.MinDesiredHeight(20.f)
 						.VAlign(VAlign_Center)
 						[
 							RowWidget.ToSharedRef()
@@ -48,8 +49,7 @@ namespace UE::Editor::DataStorage
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const
 	{
-		static constexpr float ItemHeightDefaultValue = 48.f;
-		return ItemHeight.IsSet() ? ItemHeight.Get() : ItemHeightDefaultValue;
+		return ItemHeight.IsSet() ? ItemHeight.Get() : FOptionalSize();
 	}
 
 	TSharedRef<SWidget> SHierarchyViewerRow::GenerateWidgetForColumn(const FName& ColumnName)
