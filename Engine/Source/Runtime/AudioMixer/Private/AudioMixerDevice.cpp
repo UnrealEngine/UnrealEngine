@@ -2291,6 +2291,10 @@ namespace Audio
 					{
 						OmniPanFactor = *MappedOmniPanFactor;
 					}
+					else
+					{
+						OmniPanFactor = 0.0f;
+					}
 				}
 
 				float EffectivePan = 0.0f;
