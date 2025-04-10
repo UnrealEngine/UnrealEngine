@@ -85,7 +85,7 @@ FCaptureConvertAudioData::FResult FCaptureConvertAudioData::ConvertAudioFile()
 
 	if (AudioReaderResult.HasError())
 	{
-		FText Message = FText::Format(LOCTEXT("CaptureConvertAudioNode_UnsupportedFile", "Audio file format is unsupported {0}"), FText::FromString(AudioFilePath));
+		FText Message = FText::Format(LOCTEXT("CaptureConvertAudioNode_UnsupportedFile", "Audio file format is unsupported {0}. Consider enabling Third Party Encoder in Capture Manager settings."), FText::FromString(AudioFilePath));
 		return MakeError(MoveTemp(Message));
 	}
 

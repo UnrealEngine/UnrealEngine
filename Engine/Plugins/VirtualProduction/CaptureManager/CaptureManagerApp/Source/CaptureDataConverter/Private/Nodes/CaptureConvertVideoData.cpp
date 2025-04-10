@@ -72,7 +72,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::ConvertData()
 
 	if (VideoReaderResult.HasError() || ImageWriterResult.HasError())
 	{
-		FText Message = FText::Format(LOCTEXT("CaptureConvertVideo_UnsupportedFile", "Video file format is unsupported {0}"), FText::FromString(VideoFilePath));
+		FText Message = FText::Format(LOCTEXT("CaptureConvertVideo_UnsupportedFile", "Video file format is unsupported {0}. Consider enabling Third Party Encoder in Capture Manager settings."), FText::FromString(VideoFilePath));
 		return MakeError(MoveTemp(Message));
 	}
 
