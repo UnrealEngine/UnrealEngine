@@ -3,10 +3,12 @@
 #include "VirtualCamera.h"
 
 #include "AdvancedWidgetsModule.h"
+#include "LevelSequence/MovieSceneSpawnableVCamBinding.h"
 #include "Misc/CoreDelegates.h"
 
 #if WITH_EDITOR
 #include "ISettingsModule.h"
+#include "ITakeRecorderSourcesModule.h"
 #include "VCamUserSettings.h"
 #endif
 
@@ -20,12 +22,35 @@ namespace UE::VirtualCamera
 		// Loads widgets (ex. RadialSlider) that are potentially referenced by assets
 		FModuleManager::Get().LoadModuleChecked<FAdvancedWidgetsModule>("AdvancedWidgets");
 
-		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVirtualCameraModuleImpl::RegisterSettings);
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVirtualCameraModuleImpl::OnPostInitEngine);
 	}
 
 	void FVirtualCameraModuleImpl::ShutdownModule()
 	{
 		UnregisterSettings();
+
+#if WITH_EDITOR
+		using namespace TakeRecorderSources;
+		if (ITakeRecorderSourcesModule::IsAvailable())
+		{
+			ITakeRecorderSourcesModule::Get().UnregisterCanRecordDelegate(TEXT("VirtualCamera_CanRecordDelegate"));
+		}
+#endif
+	}
+
+	void FVirtualCameraModuleImpl::OnPostInitEngine()
+	{
+		RegisterSettings();
+
+#if WITH_EDITOR
+		using namespace TakeRecorderSources;
+		if (ITakeRecorderSourcesModule::IsAvailable())
+		{
+			ITakeRecorderSourcesModule::Get().RegisterCanRecordDelegate(
+				TEXT("VirtualCamera_CanRecordDelegate"), FCanRecordDelegate::CreateStatic(&UMovieSceneSpawnableVCamBinding::CanRecordComponent)
+				);
+		}
+#endif
 	}
 
 	void FVirtualCameraModuleImpl::RegisterSettings()

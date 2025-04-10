@@ -20,6 +20,8 @@ namespace UE::VirtualCamera
 
 	private:
 
+		void OnPostInitEngine();
+		
 		void RegisterSettings();
 		void UnregisterSettings();
 	};

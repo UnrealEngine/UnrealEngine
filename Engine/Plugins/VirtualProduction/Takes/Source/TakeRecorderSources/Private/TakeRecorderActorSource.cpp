@@ -48,6 +48,7 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #endif
 #include "SequencerUtilities.h"
+#include "TakeRecorderSourcesModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderActorSource)
 
@@ -386,6 +387,14 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 	}
 
 	TraversedObjects.Add(ObjectToRecord);
+	
+	// We asked external modules whether this object can be recorded when we generated PropertyMap. They might have changed their mind,
+	// e.g. if CanRecord depends on some dynamic state of the object, which the user has toggled since the last call.
+	using namespace UE::TakeRecorderSources;
+	if (!FTakeRecorderSourcesModule::Get().CanRecord(FCanRecordArgs(ObjectToRecord)))
+	{
+		return;
+	}
 
 	FGuid Guid = CachedObjectBindingGuid;
 	if (ObjectToRecord->IsA<UActorComponent>())
@@ -1085,7 +1094,8 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMap()
 	TrackRecorders.Empty();
 
 	// No target actor means no properties will get recorded
-	if (!Target.IsValid())
+	using namespace UE::TakeRecorderSources;
+	if (!Target.IsValid() || !FTakeRecorderSourcesModule::Get().CanRecord(FCanRecordArgs(Target.Get())))
 	{
 		return;
 	}
@@ -1460,6 +1470,9 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 		TArray<USceneComponent*> OutDirectChildren;
 		OnSceneComponent->GetChildrenComponents(bIncludeAllDescendants, OutDirectChildren);
 		
+		using namespace UE::TakeRecorderSources;
+		FTakeRecorderSourcesModule& Module = FTakeRecorderSourcesModule::Get();
+		
 		// Add Scene Components to the OutArray
 		for (USceneComponent* SceneComponent : OutDirectChildren)
 		{
@@ -1526,6 +1539,12 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 				continue;
 			}
 
+			if (!Module.CanRecord(FCanRecordArgs(SceneComponent)))
+			{
+				UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s because an external module skipped it"), *SceneComponent->GetName());
+				continue;
+			}
+
 			// We own this component so we're going to go ahead and return it so that we record it.
 			OutArray.Add(SceneComponent);
 		}
@@ -1539,6 +1558,9 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 		TInlineComponentArray<UActorComponent*> ActorComponents(OnActor);
 		OutArray.Reserve(ActorComponents.Num());
 
+		using namespace UE::TakeRecorderSources;
+		FTakeRecorderSourcesModule& Module = FTakeRecorderSourcesModule::Get();
+		
 		for (UActorComponent* ActorComponent : ActorComponents)
 		{
 			USceneComponent* SceneComponent = Cast<USceneComponent>(ActorComponent);
@@ -1559,6 +1581,12 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 				if (ActorComponent->ComponentHasTag(DoNotRecordTag))
 				{
 					UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s with do not record tag"), *ActorComponent->GetName());
+					continue;
+				}
+
+				if (!Module.CanRecord(FCanRecordArgs(ActorComponent)))
+				{
+					UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s because an external module skipped it"), *ActorComponent->GetName());
 					continue;
 				}
 

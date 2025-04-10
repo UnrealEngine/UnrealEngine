@@ -340,6 +340,11 @@ public:
 	bool GetDisableComponentWhenSpawnedBySequencer() const { return bDisableComponentWhenSpawnedBySequencer; }
 	UFUNCTION(BlueprintCallable, Category = "VirtualCamera")
 	void SetDisableComponentWhenSpawnedBySequencer(bool bValue) { bDisableComponentWhenSpawnedBySequencer = bValue; }
+
+	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
+	bool GetRecordAsCineCamera() const { return bRecordAsCineCamera; }
+	UFUNCTION(BlueprintCallable, Category = "VirtualCamera")
+	void SetRecordAsCineCamera(bool bValue) { bRecordAsCineCamera = bValue; }
 	
 	UFUNCTION(BlueprintPure, Category = "VirtualCamera")
 	bool GetDisableOutputOnMultiUserReceiver() const { return bDisableOutputOnMultiUserReceiver; }
@@ -357,7 +362,8 @@ public:
 	/** Propagates devices settings all the way to the player input. Causes input to be filtered / consumed differently. */
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category="VirtualCamera")
 	void SetInputDeviceSettings(const FVCamInputDeviceConfig& NewInputProfile);
-
+	
+	UInputComponent* GetInputComponent() const { return InputComponent; }
 	
 	/******************** Subsystem Queries ********************/
 
@@ -421,6 +427,10 @@ private:
 	/** If true, the component will force bEnabled to false when it is part of a spawnable in Sequencer */
 	UPROPERTY(EditAnywhere, BlueprintGetter = "GetDisableComponentWhenSpawnedBySequencer", BlueprintSetter = "SetDisableComponentWhenSpawnedBySequencer", Category = "VirtualCamera", meta = (AllowPrivateAccess = "true", DisplayPriority = "5"))
 	bool bDisableComponentWhenSpawnedBySequencer = true;
+
+	/** Affects recordings in Take Recorder. If true, the owning actor should be recorded as a spawnable ACineCameraActor. This allows you to disable the Virtual Camera plugin but still use the sequences taken by it. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = "GetDisableComponentWhenSpawnedBySequencer", BlueprintSetter = "SetDisableComponentWhenSpawnedBySequencer", Category = "VirtualCamera", meta = (AllowPrivateAccess = "true", DisplayPriority = "5"))
+	bool bRecordAsCineCamera = true;
 
 	/** Do we disable the output if the virtual camera is in a Multi-user session and the camera is a "receiver" from multi-user */
 	UPROPERTY(EditAnywhere, BlueprintGetter = "GetDisableOutputOnMultiUserReceiver", BlueprintSetter = "SetDisableOutputOnMultiUserReceiver", AdvancedDisplay, Category = "VirtualCamera", meta = (DisplayPriority = "6"))

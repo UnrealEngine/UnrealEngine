@@ -13,7 +13,6 @@ public class TakeRecorderSources : ModuleRules
 				"CoreUObject",
 				"EditorFramework",
 				"Engine",
-
 				"AudioCaptureEditor",
 				"InputCore",
 				"LevelEditor",
@@ -37,7 +36,8 @@ public class TakeRecorderSources : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
-                "TakeTrackRecorders",
+                "TakeTrackRecorders", 
+                "Core",
             }
         );
 	}

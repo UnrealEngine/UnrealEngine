@@ -20,6 +20,7 @@ public class VirtualCamera : ModuleRules
 				"LevelSequence",
 				"LiveLinkInterface",
 				"MovieScene",
+				"MovieSceneTracks",
 				"RemoteSession",
 				"TimeManagement",
 				"UMG",
@@ -55,6 +56,7 @@ public class VirtualCamera : ModuleRules
 				"EditorScriptingUtilities",
 				"LevelEditor",
 				"TakesCore",
+				"TakeRecorderSources",
 				"UnrealEd",
 				"VPUtilitiesEditor",
 			});
