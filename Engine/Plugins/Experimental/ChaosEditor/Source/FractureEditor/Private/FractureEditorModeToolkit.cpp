@@ -311,7 +311,7 @@ FReply FFractureEditorModeToolkit::OnDataflowOverridesUpdateAsset()
 	UFractureSettings* FractureSettings = GetMutableDefault<UFractureSettings>();
 	if (FractureSettings && FractureSettings->RestCollection.IsValid())
 	{
-		FractureSettings->RestCollection->GetDataflowInstance().UpdateOwnerAsset();
+		FractureSettings->RestCollection->GetDataflowInstance().UpdateOwnerAsset(/* bUpdateDependentAssets */true);
 	}
 	return FReply::Handled();
 }

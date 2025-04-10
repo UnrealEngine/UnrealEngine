@@ -121,7 +121,7 @@ public:
 	* Update the asset by re-evaluating the dataflow
 	* return true if the dataflow has been properly evaluated and the asset updated
 	*/
-	DATAFLOWENGINE_API bool UpdateOwnerAsset() const;
+	DATAFLOWENGINE_API bool UpdateOwnerAsset(bool bUpdateDependentAssets = false) const;
 
 #if WITH_EDITOR
 	DATAFLOWENGINE_API TSharedPtr<FStructOnScope> MakeStructOnScope() const;

@@ -368,15 +368,29 @@ void FDataflowInstance::SyncVariables()
 	VariableOverrides.SyncVariables();
 }
 
-bool FDataflowInstance::UpdateOwnerAsset() const
+bool FDataflowInstance::UpdateOwnerAsset(bool bUpdateDependentAssets) const
 {
+	bool bSuccess = false;
 	if (DataflowAsset && DataflowAsset->Dataflow && Owner)
 	{
-		if (const TSharedPtr<FDataflowNode> Node = DataflowAsset->Dataflow->FindFilteredNode(FDataflowTerminalNode::StaticType(), DataflowTerminal))
+		TArray<TSharedPtr<FDataflowNode>> NodesToEvaluate;
+
+		if (bUpdateDependentAssets)
 		{
-			if (const FDataflowTerminalNode* TerminalNode = Node->AsType<const FDataflowTerminalNode>())
+			// find all terminal nodes
+			NodesToEvaluate = DataflowAsset->Dataflow->GetFilteredNodes(FDataflowTerminalNode::StaticType());
+		}
+		else if (const TSharedPtr<FDataflowNode> Node = DataflowAsset->Dataflow->FindFilteredNode(FDataflowTerminalNode::StaticType(), DataflowTerminal))
+		{
+			// find only the specified one 
+			NodesToEvaluate.Add(Node);
+		}
+
+		UE::Dataflow::FEngineContext Context(Owner.Get());
+		for (TSharedPtr<FDataflowNode> Node: NodesToEvaluate)
+		{
+			if (const FDataflowTerminalNode* TerminalNode = Node? Node->AsType<const FDataflowTerminalNode>(): nullptr)
 			{
-				UE::Dataflow::FEngineContext Context(Owner.Get());
 				// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
 				//       Therefore the Evaluate method has to be called for whichever value of bActive.
 				//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
@@ -384,10 +398,10 @@ bool FDataflowInstance::UpdateOwnerAsset() const
 				if (TerminalNode->IsActive() && Owner)
 				{
 					TerminalNode->SetAssetValue(Owner, Context);
-					return true;
+					bSuccess = true;
 				}
 			}
 		}
 	}
-	return false;
+	return bSuccess;
 }
