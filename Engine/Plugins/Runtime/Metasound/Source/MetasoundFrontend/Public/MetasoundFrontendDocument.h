@@ -1717,7 +1717,10 @@ public:
 	TArray<FMetasoundFrontendVertexLiteral> InputLiterals;
 
 	// Instance of a configuration for this node.
-	UPROPERTY()
+	// This property is EditAnywhere with a false EditCondition 
+	// so child properties (ex. node configuration) have exposed property handles for details customization code, 
+	// but they should not be editable elsewhere in the editor (ex. property matrix)
+	UPROPERTY(EditAnywhere, Category = CustomView, meta = (EditCondition = "false", HideProperty))
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration;
 
 	// An optional override to the default class interface.
@@ -1767,7 +1770,10 @@ struct METASOUNDFRONTEND_API FMetasoundFrontendGraph
 	GENERATED_BODY()
 
 	// Node contained in graph
-	UPROPERTY()
+	// This property is EditAnywhere with a false EditCondition 
+	// so child properties (ex. node configuration) have exposed property handles for details customization code, 
+	// but they should not be editable elsewhere in the editor (ex. property matrix)
+	UPROPERTY(EditAnywhere, Category = CustomView, meta = (EditCondition = "false", HideProperty))
 	TArray<FMetasoundFrontendNode> Nodes;
 
 	// Connections between points on nodes.
@@ -1803,7 +1809,10 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 private:
-	UPROPERTY()
+	// This property is EditAnywhere with a false EditCondition 
+	// so child properties (ex. node configuration) have exposed property handles for details customization code, 
+	// but they should not be editable elsewhere in the editor (ex. property matrix)
+	UPROPERTY(EditAnywhere, Category = CustomView, meta = (EditCondition = "false", HideProperty))
 	TArray<FMetasoundFrontendGraph> PagedGraphs;
 
 public:

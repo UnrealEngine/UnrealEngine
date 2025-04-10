@@ -261,6 +261,8 @@ public:
 	const FMetasoundFrontendGraph& FindConstBuildGraphChecked() const;
 
 	const FMetasoundFrontendNode* FindNode(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
+	// Return the node's index in the document's specified paged graph's node array 
+	const int32* FindNodeIndex(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
 	const FMetasoundFrontendVertex* FindNodeInput(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
 	const FMetasoundFrontendVertex* FindNodeInput(const FGuid& InNodeID, FName InVertexName, const FGuid* InPageID = nullptr) const;
@@ -281,6 +283,9 @@ public:
 	const FMetasoundFrontendVertex* FindNodeOutput(const FGuid& InNodeID, FName InVertexName, const FGuid* InPageID = nullptr) const;
 	TArray<const FMetasoundFrontendVertex*> FindNodeOutputs(const FGuid& InNodeID, FName TypeName = FName(), const FGuid* InPageID = nullptr) const;
 	const FMetasoundFrontendVertex* FindNodeOutputConnectedToNodeInput(const FGuid& InInputNodeID, const FGuid& InInputVertexID, const FMetasoundFrontendNode** ConnectedOutputNode = nullptr, const FGuid* InPageID = nullptr) const;
+
+	// Return the index of the given page in the document's PagedGraphs array 
+	int32 FindPageIndex(const FGuid& InPageID) const;
 
 	const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
 	const IMetaSoundDocumentInterface& GetConstDocumentInterfaceChecked() const;
@@ -565,6 +570,10 @@ public:
 
 	bool UpdateDependencyRegistryData(const TMap<Metasound::Frontend::FNodeRegistryKey, Metasound::Frontend::FNodeRegistryKey>& OldToNewClassKeys);
 #endif // WITH_EDITOR
+
+	// If a node contains a node configuration, update the node class interface and interface.
+	// Returns true if node is found.
+	bool UpdateNodeInterfaceFromConfiguration(const FGuid& InNodeID, const FGuid* InPageID = nullptr);
 
 #if WITH_EDITORONLY_DATA
 	// Transforms template nodes within the given builder's document, which can include swapping associated edges and/or

@@ -11,6 +11,7 @@
 #include "IDetailCustomization.h"
 #include "IDetailPropertyExtensionHandler.h"
 #include "IDetailPropertyRow.h"
+#include "InstancedStructDetails.h"
 #include "IPropertyTypeCustomization.h"
 #include "Layout/Visibility.h"
 #include "MetasoundAssetBase.h"
@@ -316,6 +317,30 @@ namespace Metasound
 
 			FName BaseTypeName;
 			FName ArrayTypeName;
+		};
+
+		class FMetaSoundNodeConfigurationDataDetails : public FInstancedStructDataDetails
+		{
+		public:
+			FMetaSoundNodeConfigurationDataDetails(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
+				: FInstancedStructDataDetails(InStructProperty)
+				, GraphNode(InNode)
+			{
+			}
+
+			virtual void OnChildRowAdded(IDetailPropertyRow& ChildRow) override;
+		
+		private: 
+			void OnChildPropertyChanged();
+
+			TWeakObjectPtr<UMetasoundEditorGraphNode> GraphNode;
+		};
+
+		class FMetaSoundNodeDetailCustomization : public IDetailCustomization
+		{
+			// IDetailCustomization interface
+			virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout) override;
+			// End of IDetailCustomization interface
 		};
 
 		class FMetasoundMemberDetailCustomization : public IDetailCustomization

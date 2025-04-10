@@ -38,6 +38,7 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphConnectionDrawingPolicy.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
+#include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraphNodeFactory.h"
 #include "MetasoundEditorGraphNodeVisualization.h"
 #include "MetasoundEditorSettings.h"
@@ -864,6 +865,10 @@ namespace Metasound::Editor
 			PropertyModule.RegisterCustomClassLayout(
 				UMetasoundPagesView::StaticClass()->GetFName(),
 				FOnGetDetailCustomizationInstance::CreateLambda([]() { return MakeShared<FMetasoundPagesDetailCustomization>(); }));
+
+			PropertyModule.RegisterCustomClassLayout(
+				UMetasoundEditorGraphNode::StaticClass()->GetFName(),
+				FOnGetDetailCustomizationInstance::CreateLambda([]() { return MakeShared<FMetaSoundNodeDetailCustomization>(); }));
 
 			PropertyModule.RegisterCustomClassLayout(
 				UMetasoundEditorGraphInput::StaticClass()->GetFName(),

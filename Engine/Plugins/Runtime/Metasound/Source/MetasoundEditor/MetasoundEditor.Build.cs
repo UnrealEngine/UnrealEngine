@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 					"MetasoundGraphCore",
 					"MetasoundStandardNodes",
 					"SignalProcessing",
+					"StructUtilsEditor",
 					"SubobjectEditor",
 					"ToolMenus",
 					"ToolWidgets",

@@ -2617,6 +2617,14 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::FindNode(const 
 	return NodeCache.FindNode(InNodeID);
 }
 
+const int32* FMetaSoundFrontendDocumentBuilder::FindNodeIndex(const FGuid& InNodeID, const FGuid* InPageID) const
+{
+	using namespace Metasound::Frontend;
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
+	return NodeCache.FindNodeIndex(InNodeID);
+}
+
 bool FMetaSoundFrontendDocumentBuilder::FindNodeClassInterfaces(const FGuid& InNodeID, TSet<FMetasoundFrontendVersion>& OutInterfaces, const FGuid& InPageID) const
 {
 	using namespace Metasound;
@@ -2845,6 +2853,14 @@ const FMetasoundFrontendVertex* FMetaSoundFrontendDocumentBuilder::FindNodeOutpu
 		*ConnectedOutputNode = nullptr;
 	}
 	return nullptr;
+}
+
+int32 FMetaSoundFrontendDocumentBuilder::FindPageIndex(const FGuid& InPageID) const
+{
+	const FMetasoundFrontendDocument& Document = GetDocumentChecked();
+	const TArray<FMetasoundFrontendGraph>& GraphPages = Document.RootGraph.GetConstGraphPages();
+	auto MatchesPageID = [this, &InPageID](const FMetasoundFrontendGraph& Iter) { return Iter.PageID == InPageID; };
+	return GraphPages.IndexOfByPredicate(MatchesPageID);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -5589,6 +5605,37 @@ bool FMetaSoundFrontendDocumentBuilder::SwapGraphOutput(const FMetasoundFrontend
 	});
 
 	return true;
+}
+
+bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(const FGuid& InNodeID, const FGuid* InPageID)
+{
+	if (FMetasoundFrontendNode* Node = FindNodeInternal(InNodeID, InPageID))
+	{
+		if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Node->Configuration.GetPtr())
+		{
+			const FMetasoundFrontendClass* Class = FindDependency(Node->ClassID);
+			check(Class);
+
+			Node->ClassInterfaceOverride = ConfigurationPtr->OverrideDefaultInterface(*Class);
+			const FMetasoundFrontendClassInterface & ClassInterface = Class->GetInterfaceForNode(*Node);
+
+			auto DisconnectInput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeInput)
+			{
+				this->RemoveEdgeToNodeInput(InNodeID, InNodeInput.VertexID, InPageID);
+			};
+
+			auto DisconnectOutput = [this, &InNodeID, &InPageID](const FMetasoundFrontendVertex& InNodeOutput)
+			{
+				this->RemoveEdgesFromNodeOutput(InNodeID, InNodeOutput.VertexID, InPageID);
+			};
+
+			Node->Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::UnlinkVariableNode(const FGuid& InNodeID, const FGuid& InPageID)

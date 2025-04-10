@@ -1062,6 +1062,67 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 		}
+		
+		void FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
+		{
+			FInstancedStructDataDetails::OnChildRowAdded(ChildRow);
+
+			TSharedPtr<IPropertyHandle> ChildHandle = ChildRow.GetPropertyHandle();
+			if (ChildHandle)
+			{
+				const FSimpleDelegate OnChildPropertyChangedDelegate = FSimpleDelegate::CreateSP(this, &FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged);
+				ChildHandle->SetOnPropertyValueChanged(OnChildPropertyChangedDelegate);
+			}
+		}
+
+		void FMetaSoundNodeConfigurationDataDetails::OnChildPropertyChanged()
+		{
+			if (GraphNode.IsValid())
+			{
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = GraphNode->GetBuilderChecked().GetBuilder();
+				const FGuid& NodeID = GraphNode->GetNodeID();
+				DocBuilder.UpdateNodeInterfaceFromConfiguration(NodeID);
+
+				FMetasoundFrontendDocumentModifyContext& ModifyContext = FGraphBuilder::GetOutermostMetaSoundChecked(*GraphNode).GetModifyContext();
+				ModifyContext.AddNodeIDModified(NodeID);
+			}
+		}
+
+		void FMetaSoundNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailLayout)
+		{
+			TArray<TWeakObjectPtr<UObject>> Objects;
+			InDetailLayout.GetObjectsBeingCustomized(Objects);
+			if (!Objects.IsEmpty())
+			{
+				UMetasoundEditorGraphNode* Node = Cast<UMetasoundEditorGraphNode>(Objects.Last().Get());
+				const UEdGraph* EdGraph = Node->GetGraph();
+				const UMetasoundEditorGraph* MetasoundGraph = CastChecked<UMetasoundEditorGraph>(EdGraph);
+				const FMetaSoundFrontendDocumentBuilder& DocBuilder = MetasoundGraph->GetBuilderChecked().GetBuilder();
+				
+				// Walk the property path to find the node configuration handle
+				TSharedPtr<IPropertyHandle> DocumentHandle = InDetailLayout.AddObjectPropertyData({ MetasoundGraph->GetMetasound() }, FName(TEXT("RootMetasoundDocument")));
+				check(DocumentHandle);
+				TSharedPtr<IPropertyHandle> RootGraphHandle = DocumentHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, RootGraph));
+				TSharedPtr<IPropertyHandle> PagedGraphsHandle = RootGraphHandle->GetChildHandle(FName(TEXT("PagedGraphs")));
+
+				const FGuid& PageID = DocBuilder.GetBuildPageID();
+				const int32 PageIndex = DocBuilder.FindPageIndex(PageID);
+				TSharedRef<IPropertyHandle> GraphHandle = PagedGraphsHandle->AsArray()->GetElement(PageIndex);
+				TSharedPtr<IPropertyHandle> NodesHandle = GraphHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Nodes));
+				
+				const int32* NodeIndex = DocBuilder.FindNodeIndex(Node->GetNodeID());
+				if (NodeIndex != nullptr)
+				{
+					TSharedRef<IPropertyHandle> NodeHandle = NodesHandle->AsArray()->GetElement(*NodeIndex);
+					TSharedPtr<IPropertyHandle> ConfigurationHandle = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendNode, Configuration));
+
+					// Use a custom details builder to add custom child property update behavior
+					// and hide the struct picker since users should only be able edit child values, not the struct type 
+					TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
+					InDetailLayout.EditCategory("General").AddCustomBuilder(DataDetailsBuilder);
+				}
+			}
+		}
 
 		void FMetasoundMemberDetailCustomization::UpdateRenameDelegate(UMetasoundEditorGraphMember& InMember)
 		{
