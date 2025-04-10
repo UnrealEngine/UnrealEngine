@@ -58,7 +58,7 @@ void FVirtualizationOperation::ParseDefinition(const FString& InDefinition)
 
 bool FVirtualizationOperation::Activate()
 {
-	bIsValidSetup = FValidatorBase::Activate();
+	bIsValidSetup = FValidatorRunExecutable::Activate();
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 	static TArray<FString> ValidExtensions =
 	{
