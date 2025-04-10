@@ -630,7 +630,7 @@ bool UNiagaraStackSummaryViewCollection::FilterOnlyModified(const UNiagaraStackE
 	}
 	
 	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
-	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	if (FunctionInput == nullptr || FunctionInput->CanReset() || FunctionInput->HasAnyResettableChildrenInputs())
 	{
 		return true;
 	}

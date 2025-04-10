@@ -101,7 +101,7 @@ bool UNiagaraStackCategory::FilterOnlyModified(const UNiagaraStackEntry& Child) 
 	}
 	
 	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
-	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	if (FunctionInput == nullptr || FunctionInput->CanReset() || FunctionInput->HasAnyResettableChildrenInputs())
 	{
 		return true;
 	}

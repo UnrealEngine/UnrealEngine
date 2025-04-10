@@ -255,6 +255,22 @@ FNiagaraInputParameterCustomization UNiagaraStackFunctionInput::GetInputWidgetCu
 	return InputMetaData.IsSet() ? InputMetaData->WidgetCustomization : FNiagaraInputParameterCustomization();
 }
 
+bool UNiagaraStackFunctionInput::GetShouldShowInStack() const
+{
+	// Using the FilterOnlyModified child filter, we let inputs pass that are at default value but have modified children inputs
+	// If we removed them via filter, the modified children inputs also wouldn't be displayed.
+	// Instead, we remove these inputs from the display
+	if(IsFinalized() == false && GetStackEditorData().GetShowOnlyModified())
+	{
+		if(CanReset() == false)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 FText UNiagaraStackFunctionInput::GetTooltipText() const
 {
 	FText Description = SummaryViewTooltipOverride.IsSet() && !SummaryViewTooltipOverride->Get().IsEmptyOrWhitespace() ? SummaryViewTooltipOverride->Get() : InputMetaData.IsSet() ? InputMetaData->Description : FText::GetEmpty();
@@ -590,7 +606,7 @@ bool UNiagaraStackFunctionInput::FilterOnlyModified(const UNiagaraStackEntry& Ch
 	}
 	
 	const UNiagaraStackFunctionInput* FunctionInput = Cast<UNiagaraStackFunctionInput>(&Child);
-	if (FunctionInput == nullptr || FunctionInput->CanReset())
+	if (FunctionInput == nullptr || FunctionInput->CanReset() || FunctionInput->HasAnyResettableChildrenInputs())
 	{
 		return true;
 	}
@@ -2429,6 +2445,22 @@ void UNiagaraStackFunctionInput::Reset()
 			}
 		}
 	}
+}
+
+bool UNiagaraStackFunctionInput::HasAnyResettableChildrenInputs() const
+{
+	TArray<UNiagaraStackFunctionInput*> FilteredChildInputs;
+	GetFilteredChildInputs(FilteredChildInputs);
+	
+	for(UNiagaraStackFunctionInput* Input : FilteredChildInputs)
+	{
+		if(Input->CanReset())
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UNiagaraStackFunctionInput::IsStaticParameter() const

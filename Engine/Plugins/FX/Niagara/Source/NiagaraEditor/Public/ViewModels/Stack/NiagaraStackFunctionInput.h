@@ -104,6 +104,7 @@ public:
 	NIAGARAEDITOR_API FNiagaraInputParameterCustomization GetInputWidgetCustomization() const;
 
 	//~ UNiagaraStackEntry interface
+	virtual bool GetShouldShowInStack() const override;
 	NIAGARAEDITOR_API virtual FText GetDisplayName() const override;
 	NIAGARAEDITOR_API virtual FText GetTooltipText() const override;
 	NIAGARAEDITOR_API virtual bool GetIsEnabled() const override;
@@ -212,6 +213,8 @@ public:
 	/** Determine if this field is editable */
 	NIAGARAEDITOR_API bool IsEditable() const;
 
+	NIAGARAEDITOR_API bool HasAnyResettableChildrenInputs() const;
+	
 	/** If true the parameter can only be set to local constant values */
 	NIAGARAEDITOR_API bool IsStaticParameter() const;
 

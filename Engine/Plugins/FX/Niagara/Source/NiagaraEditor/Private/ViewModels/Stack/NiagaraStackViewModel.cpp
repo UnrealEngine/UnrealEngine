@@ -718,7 +718,7 @@ void UNiagaraStackViewModel::SetShowOnlyModified(bool bInShowOnlyModified)
 	}
 
 	RestartSearch();
-	RootEntry->RefreshFilteredChildren();
+	RootEntry->RefreshChildren();
 }
 
 bool UNiagaraStackViewModel::GetShowAllAdvanced() const
