@@ -780,7 +780,7 @@ void FWindowsPlatformSplash::SetProgress(int ProgressPercent)
 	}
 }
 
-void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, const TCHAR* InText )
+void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, const FText& InText )
 {
 	// We only want to bother drawing startup progress in the editor, since this information is
 	// not interesting to an end-user (also, it's not usually localized properly.)
@@ -795,9 +795,9 @@ void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, c
 			bool bWasUpdated = false;
 			{
 				// Update splash text
-				if( FCString::Strcmp( InText, *GSplashScreenText[ InType ].ToString() ) != 0 )
+				if (!InText.IdenticalTo(GSplashScreenText[InType], ETextIdenticalModeFlags::LexicalCompareInvariants))
 				{
-					GSplashScreenText[ InType ] = FText::FromString( InText );
+					GSplashScreenText[ InType ] = InText;
 					bWasUpdated = true;
 				}
 			}
@@ -813,10 +813,7 @@ void FWindowsPlatformSplash::SetSplashText( const SplashTextType::Type InType, c
 	else // We haven't started drawing yet we can set text ahead of time to show
 	{
 		// Update splash text
-		if (FCString::Strcmp(InText, *GSplashScreenText[InType].ToString()) != 0)
-		{
-			GSplashScreenText[InType] = FText::FromString(InText);
-		}
+		GSplashScreenText[InType] = InText;
 	}
 }
 

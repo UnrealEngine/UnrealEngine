@@ -32,6 +32,7 @@ namespace SplashTextType
 }
 
 class FString;
+class FText;
 
 /**
  * Generic implementation for most platforms
@@ -68,9 +69,10 @@ struct FGenericPlatformSplash
 	 * @param	InType		Type of text to change
 	 * @param	InText		Text to display
 	 */
-	FORCEINLINE static void SetSplashText( const SplashTextType::Type InType, const TCHAR* InText )
+	// TODO: Deprecate the const TCHAR* overload
+	static APPLICATIONCORE_API void SetSplashText( const SplashTextType::Type InType, const TCHAR* InText );
+	FORCEINLINE static void SetSplashText(const SplashTextType::Type InType, const FText& InText)
 	{
-
 	}
 
 	/**

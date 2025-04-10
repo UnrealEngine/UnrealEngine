@@ -29,7 +29,8 @@ struct FLinuxPlatformSplash : public FGenericPlatformSplash
 	 * @param	InType		Type of text to change
 	 * @param	InText		Text to display
 	 */
-	static APPLICATIONCORE_API void SetSplashText(const SplashTextType::Type InType, const TCHAR* InText);
+	using FGenericPlatformSplash::SetSplashText;
+	static APPLICATIONCORE_API void SetSplashText(const SplashTextType::Type InType, const FText& InText);
 };
 
 typedef FLinuxPlatformSplash FPlatformSplash;

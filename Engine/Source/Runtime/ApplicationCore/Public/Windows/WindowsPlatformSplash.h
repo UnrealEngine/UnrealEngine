@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformSplash.h"
 
-
 /**
  * Windows splash implementation.
  */
@@ -31,7 +30,8 @@ struct FWindowsPlatformSplash
 	 * @param InType Type of text to change.
 	 * @param InText Text to display.
 	 */
-	static APPLICATIONCORE_API void SetSplashText( const SplashTextType::Type InType, const TCHAR* InText );
+	using FGenericPlatformSplash::SetSplashText;
+	static APPLICATIONCORE_API void SetSplashText( const SplashTextType::Type InType, const FText& InText );
 
 	/**
 	 * Return whether the splash screen is being shown or not

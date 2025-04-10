@@ -26,7 +26,8 @@ struct APPLICATIONCORE_API FMacPlatformSplash : public FGenericPlatformSplash
 	 * @param	InType		Type of text to change
 	 * @param	InText		Text to display
 	 */
-	static void SetSplashText( const SplashTextType::Type InType, const TCHAR* InText );
+	using FGenericPlatformSplash::SetSplashText;
+	static void SetSplashText( const SplashTextType::Type InType, const FText& InText );
 
 	/**
 	 * Return whether the splash screen is being shown or not

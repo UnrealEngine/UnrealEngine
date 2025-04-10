@@ -620,7 +620,7 @@ bool FLinuxSplashState::InitSplashResources(const FText &AppName, const FString 
 void FLinuxSplashState::SetSplashText( const SplashTextType::Type InType, const FText& InText )
 {
 #if WITH_EDITOR
-	if (!InText.EqualTo(SplashText[ InType ]))
+	if (!InText.IdenticalTo(SplashText[ InType ], ETextIdenticalModeFlags::LexicalCompareInvariants))
 	{
 		SplashText[ InType ] = InText;
 		bStringsChanged = true;
@@ -816,7 +816,7 @@ void FLinuxPlatformSplash::Hide()
 * @param	InType		Type of text to change
 * @param	InText		Text to display
 */
-void FLinuxPlatformSplash::SetSplashText( const SplashTextType::Type InType, const TCHAR* InText )
+void FLinuxPlatformSplash::SetSplashText( const SplashTextType::Type InType, const FText& InText )
 {
 	if (GSplashState)
 	{
@@ -824,7 +824,7 @@ void FLinuxPlatformSplash::SetSplashText( const SplashTextType::Type InType, con
 		// not interesting to an end-user (also, it's not usually localized properly.)
 		if (InType == SplashTextType::CopyrightInfo || GIsEditor)
 		{
-			GSplashState->SetSplashText(InType, FText::FromString(InText));
+			GSplashState->SetSplashText(InType, InText);
 		}
 		GSplashState->Pump();
 	}

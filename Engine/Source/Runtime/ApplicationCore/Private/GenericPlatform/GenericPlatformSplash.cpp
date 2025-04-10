@@ -1,8 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformSplash.h"
+
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformSplash.h"
+#include "Internationalization/Text.h"
 #include "Misc/Paths.h"
 
 // Supported file extension for splash image
@@ -40,6 +43,11 @@ FString GetSplashFilename(const FString& ContentDir, const FString& Filename)
 void FGenericPlatformSplash::SetCustomSplashImage(const TCHAR* SplashFilename)
 {
 	GCustomSplashScreenFileName = SplashFilename;
+}
+
+void FGenericPlatformSplash::SetSplashText(const SplashTextType::Type InType, const TCHAR* InText)
+{
+	FPlatformSplash::SetSplashText(InType, FText::AsCultureInvariant(InText));
 }
 
 /**
