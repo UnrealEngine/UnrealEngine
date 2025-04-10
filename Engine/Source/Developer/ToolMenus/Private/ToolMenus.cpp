@@ -1820,8 +1820,11 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(FToolBarBuilder& Too
 		FMenuEntryResizeParams ResizeParams;
 		// Never show spacers in overflow menus.
 		ResizeParams.VisibleInOverflow = false;
+		// Default clipping priority is 0. Set to a negative number so that the spaces drop before any content.
+		ResizeParams.ClippingPriority = -100;
 
-		const FToolBarStyle ToolbarStyle = ParentMenu->GetStyleSet()->GetWidgetStyle<FToolBarStyle>(ParentMenu->StyleName);
+		const FName StyleName = InBlock.StyleNameOverride.IsNone() ? ParentMenu->StyleName : InBlock.StyleNameOverride;
+		const FToolBarStyle ToolbarStyle = ParentMenu->GetStyleSet()->GetWidgetStyle<FToolBarStyle>(StyleName);
 		ToolBarBuilder.AddWidget(
 			SNew(SSpacer).Size(FVector2D(ToolbarStyle.RaisedChildrenRightPadding, 0)),
 			StyleParams,

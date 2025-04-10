@@ -2545,26 +2545,21 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 {
 	// New viewport toolbar.
 	{
-		const FSlateRoundedBoxBrush TransparentBrush(FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f, FLinearColor(0.f, 0.f, 0.f, 0.f), 0.f);
+		const FSlateRoundedBoxBrush TransparentBrush(FStyleColors::Transparent, 0.f, FStyleColors::Transparent, 0.f);
 	
-		FLinearColor ToolbarBackgroundColor = FStyleColors::Dropdown.GetSpecifiedColor();
-		ToolbarBackgroundColor.A = .90f;
+		FSlateColor ToolbarBackgroundColor = FStyleColors::Dropdown;
 		const FSlateRoundedBoxBrush BackgroundBrush(ToolbarBackgroundColor, 5.f, ToolbarBackgroundColor, 1.0f);
 		const FSlateRoundedBoxBrush BackgroundBrushStart(ToolbarBackgroundColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarBackgroundColor, 1.0f);
 		const FSlateRoundedBoxBrush BackgroundBrushMiddle(ToolbarBackgroundColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarBackgroundColor, 1.0f);
 		const FSlateRoundedBoxBrush BackgroundBrushEnd(ToolbarBackgroundColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarBackgroundColor, 1.0f);
 
-		FLinearColor ToolbarHoveredColor = FStyleColors::Dropdown.GetSpecifiedColor();
-		ToolbarHoveredColor.R = FMath::Min(1.0f, ToolbarHoveredColor.R * 1.5f);
-		ToolbarHoveredColor.G = FMath::Min(1.0f, ToolbarHoveredColor.G * 1.5f);
-		ToolbarHoveredColor.B = FMath::Min(1.0f, ToolbarHoveredColor.B * 1.5f);
+		FSlateColor ToolbarHoveredColor = FStyleColors::Hover;
 		const FSlateRoundedBoxBrush HoveredButtonBrush(ToolbarHoveredColor, 5.f, ToolbarHoveredColor, 1.0f);
 		const FSlateRoundedBoxBrush HoveredButtonBrushStart(ToolbarHoveredColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarHoveredColor, 1.0f);
 		const FSlateRoundedBoxBrush HoveredButtonBrushMiddle(ToolbarHoveredColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarHoveredColor, 1.0f);
 		const FSlateRoundedBoxBrush HoveredButtonBrushEnd(ToolbarHoveredColor, FVector4(0.f, 5.f, 5.f, 0.f), ToolbarHoveredColor, 1.0f);
 
-		FLinearColor ToolbarPressedColor = FStyleColors::Recessed.GetSpecifiedColor();
-		ToolbarPressedColor.A = .50f;
+		FSlateColor ToolbarPressedColor = FStyleColors::Header;
 		const FSlateRoundedBoxBrush PressedButtonBrush(ToolbarPressedColor, 5.f, ToolbarPressedColor, 1.0f);
 		const FSlateRoundedBoxBrush PressedButtonBrushStart(ToolbarPressedColor, FVector4(5.f, 0.f, 0.f, 5.f), ToolbarPressedColor, 1.0f);
 		const FSlateRoundedBoxBrush PressedButtonBrushMiddle(ToolbarPressedColor, FVector4(0.f, 0.f, 0.f, 0.f), ToolbarPressedColor, 1.0f);
@@ -2578,7 +2573,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetNormalForeground(FStyleColors::ForegroundHeader)
 				.SetHoveredForeground(FStyleColors::ForegroundHover)
 				.SetPressedForeground(FStyleColors::ForegroundHover)
-				.SetDisabledForeground(FStyleColors::Foreground)
+				.SetDisabledForeground(FStyleColors::Hover2)
 				.SetNormalPadding(FMargin(6.0f, 4.0f))
 				.SetPressedPadding(FMargin(6.0f, 4.0f));
 		}
@@ -2743,8 +2738,9 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetToggleButtonStyle(ToggleButtonStyleRaised)
 				.SetComboButtonStyle(ComboStyleRaised)
 				.SetBlockHovered(BackgroundBrush)
-				.SetButtonPadding(FMargin(3.0f, 0))
-				.SetComboButtonPadding(FMargin(3.0f, 0))
+				// The offset gap allows raised buttons to be 6px away from themselves & their top-level parents
+				.SetButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
+				.SetComboButtonPadding(FMargin(2.f, 0.f, 4.f, 0.f))
 				.SetSettingsComboButtonStyle(SettingsComboStyleRaised);
 			
 			Set("ViewportToolbar.Raised", ViewportToolbarRaisedStyle);
@@ -2766,8 +2762,17 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 
 		// Special style for raised transform buttons
 		{
-			FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"));
-			RaisedTransformTools.SetButtonPadding(0);
+			FToolBarStyle TransformToolsParent = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar"))
+				// The raised children all have no padding, so the raised gap padding needs to be extended
+				// to make the sizing consistent.
+				// The design target is 24px from the last raised item to the next top-level item.
+				.SetRaisedChildrenRightPadding(20.f);
+		
+			FToolBarStyle RaisedTransformTools = FToolBarStyle(GetWidgetStyle<FToolBarStyle>("ViewportToolbar.Raised"))
+				.SetButtonPadding(0.f)
+				.SetComboButtonPadding(0.f);
+				
+			Set("ViewportToolbar.TransformTools", TransformToolsParent);
 			Set("ViewportToolbar.TransformTools.Raised", RaisedTransformTools);
 		}
 
@@ -2825,48 +2830,35 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		// Special style for the "Viewport Sizing" submenu, with rounded corners on the left.
 		{
 			const FButtonStyle ViewportSizingButtonStyle =
-				FButtonStyle(ButtonStyle)
-					.SetNormal(FSlateRoundedBoxBrush(ToolbarBackgroundColor, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
-					.SetHovered(FSlateRoundedBoxBrush(ToolbarHoveredColor, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
-					.SetPressed(FSlateRoundedBoxBrush(ToolbarPressedColor, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
-					.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
-					.SetNormalPadding(FMargin(0, 0, 2.f, 0))
-					.SetPressedPadding(FMargin(0, 0, 2.f, 0));
+				FButtonStyle(ButtonStyleStart)
+					.SetNormalPadding(FMargin(0.f))
+					.SetPressedPadding(FMargin(0.f));
 
 			const FComboButtonStyle ViewportSizingComboButtonStyle =
 				FComboButtonStyle(ComboButtonStyle)
-					.SetDownArrowPadding(FMargin(5.f, 0.f, 2.f, 0.f))
+					.SetDownArrowPadding(FMargin(5.f, 0.f, 5.f, 0.f))
 					.SetDownArrowImage(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2f(6.f, 20.f)))
 					.SetButtonStyle(ViewportSizingButtonStyle);
 
 			const FToolBarStyle ViewportSizingStyle = FToolBarStyle(ViewportToolbarStyle)
-														  .SetButtonStyle(ViewportSizingButtonStyle)
-														  .SetComboButtonStyle(ViewportSizingComboButtonStyle)
-														  .SetComboButtonPadding(FMargin(4.0f, 0, 1.0f, 0))
-														  .SetSeparatorPadding(FMargin(0.f, 0.f, 0.f, 0.f));
+				.SetButtonStyle(ViewportSizingButtonStyle)
+				.SetComboButtonStyle(ViewportSizingComboButtonStyle)
+				.SetComboButtonPadding(FMargin(4.0f, 0, 1.0f, 0))
+				.SetSeparatorPadding(FMargin(0.f));
 
 			Set("ViewportToolbarViewportSizingSubmenu", ViewportSizingStyle);
 
 			// A raised button keeps the gray background here, with rounded corners on the right.
 			{
-				FButtonStyle ButtonStyleRaised = ButtonStyle;
-				{
-					FLinearColor BackgroundColorRaised = FStyleColors::Dropdown.GetSpecifiedColor();
-					BackgroundColorRaised.A = .90f;
-					const FSlateRoundedBoxBrush BackgroundBrushRaised(BackgroundColorRaised, 5.f, BackgroundColorRaised, 1.0f);
-
-					ButtonStyleRaised.SetNormal(BackgroundBrushRaised)
-						.SetNormalForeground(FStyleColors::Foreground)
-						.SetNormal(FSlateRoundedBoxBrush(ToolbarBackgroundColor, FVector4(0.f, 4.0f, 4.0f, 0.f)))
-						.SetHovered(FSlateRoundedBoxBrush(ToolbarHoveredColor, FVector4(0.f, 4.0f, 4.0f, 0.f)))
-						.SetPressed(FSlateRoundedBoxBrush(ToolbarPressedColor, FVector4(0.f, 4.0f, 4.0f, 0.f)))
-						.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0.f, 4.0f, 4.0f, 0.f)));
-				}
-
+				FButtonStyle ButtonStyleRaised = FButtonStyle(ButtonStyleEnd)
+					// The icon cannot be perfectly centered, so it needs a 1px shove to the right
+					// to match the design spec.
+					.SetNormalPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f))
+					.SetPressedPadding(FMargin(7.0f, 4.0f, 6.0f, 4.0f));
 				const FToolBarStyle ViewportSizingRaisedStyle = FToolBarStyle(ViewportToolbarStyle)
-																	.SetButtonStyle(ButtonStyleRaised)
-																	.SetButtonPadding(0.f)
-																	.SetComboButtonPadding(FMargin(2.0f, 0.f));
+					.SetButtonStyle(ButtonStyleRaised)
+					.SetButtonPadding(FMargin(0.f, 0.f, 4.f, 0.f))
+					.SetComboButtonPadding(FMargin(2.0f, 0.f));
 
 				Set("ViewportToolbarViewportSizingSubmenu.Raised", ViewportSizingRaisedStyle);
 			}

@@ -733,41 +733,44 @@ FToolMenuEntry CreateTransformsSubmenu()
 			[](UToolMenu* Submenu) -> void
 			{
 				{
+					FToolMenuEntryToolBarData ToolBarData;
+					ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+				
 					FToolMenuSection& TransformToolsSection =
 						Submenu->FindOrAddSection("TransformTools", LOCTEXT("TransformToolsLabel", "Transform Tools"));
 
 					FToolMenuEntry SelectMode = FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().SelectMode);
 					SelectMode.SetShowInToolbarTopLevel(true);
-					SelectMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					SelectMode.ToolBarData = ToolBarData;
 					
 					TransformToolsSection.AddEntry(SelectMode);
 
 					FToolMenuEntry TranslateMode =
 						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().TranslateMode);
 					TranslateMode.SetShowInToolbarTopLevel(true);
-					TranslateMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					TranslateMode.ToolBarData = ToolBarData;
 					TransformToolsSection.AddEntry(TranslateMode);
 
 					FToolMenuEntry RotateMode = FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().RotateMode);
 					RotateMode.SetShowInToolbarTopLevel(true);
-					RotateMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					RotateMode.ToolBarData = ToolBarData;
 					TransformToolsSection.AddEntry(RotateMode);
 
 					FToolMenuEntry ScaleMode = FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().ScaleMode);
 					ScaleMode.SetShowInToolbarTopLevel(true);
-					ScaleMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					ScaleMode.ToolBarData = ToolBarData;
 					TransformToolsSection.AddEntry(ScaleMode);
 
 					FToolMenuEntry TranslateRotateMode =
 						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().TranslateRotateMode);
 					TranslateRotateMode.SetShowInToolbarTopLevel(true);
-					TranslateRotateMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					TranslateRotateMode.ToolBarData = ToolBarData;
 					TransformToolsSection.AddEntry(TranslateRotateMode);
 
 					FToolMenuEntry TranslateRotate2DMode =
 						FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().TranslateRotate2DMode);
 					TranslateRotate2DMode.SetShowInToolbarTopLevel(true);
-					TranslateRotate2DMode.ToolBarData.StyleNameOverride = "ViewportToolbar.TransformTools";
+					TranslateRotate2DMode.ToolBarData = ToolBarData;
 					TransformToolsSection.AddEntry(TranslateRotate2DMode);
 
 					// Build a submenu for selecting the coordinate system to use.
@@ -922,6 +925,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 												});
 										}
 
+										CoordinateSystemSubmenu.ToolBarData = ToolBarData;
 										CoordinateSystemSubmenu.ToolBarData.LabelOverride = FText();
 										CoordinateSystemSubmenu.ToolBarData.ActionOverride = CycleCoordSystemAction;
 										CoordinateSystemSubmenu.SetShowInToolbarTopLevel(true);
@@ -1036,6 +1040,7 @@ FToolMenuEntry CreateTransformsSubmenu()
 	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.SelectMode");
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
+	Entry.StyleNameOverride = "ViewportToolbar.TransformTools";
 
 	return Entry;
 }
