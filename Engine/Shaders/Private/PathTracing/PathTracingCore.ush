@@ -740,7 +740,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					PathState.RandSequence,
 					Interval.VolumeMask |
 					(VolumeFlags & ~PATH_TRACER_VOLUME_ENABLE_MASK) |
-					(min(Bounce, 31) << PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT) |
+					min(Bounce << PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT, PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK) |
 					(bNeedSample  ? PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE    : 0),
 					PathState.PathThroughput,
 					Interval.CloudDensity
@@ -777,7 +777,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 						CloudPayload.GetVolumetricCallableShaderOutputDualHGWeight(),
 						CloudPayload.GetVolumetricCallableShaderOutputDualHGPhaseData()
 					);
-					Result.SetCloudFactor(CloudPayload.GetVolumetricCallableCloudDensityFactor());
+					Result.SetCloudFactor(CloudPayload.GetVolumetricCallableShaderOutputCloudDensityFactor());
 					Payload = PackPathTracingPayload(Result);
 				}
 			}
@@ -787,7 +787,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 				// In order to use analytic transmittance, the user must have requested it _and_ we must be on an interval with no clouds or heterogeneous volumes
 				const bool bUseAnalyticTransmittance =
 					(VolumeFlags & PATH_TRACER_VOLUME_USE_ANALYTIC_TRANSMITTANCE) != 0 &&
-					(Interval.VolumeMask & (PATH_TRACER_VOLUME_ENABLE_CLOUDS | PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES)) == 0;
+					(Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_HETEROGENEOUS_VOLUMES) == 0;
 				// are there any holdouts on the current segment?
 				const bool bHaveHoldouts =
 					(Interval.VolumeMask << PATH_TRACER_MAX_VOLUMES) & VolumeFlags & PATH_TRACER_VOLUME_HOLDOUT_MASK != 0;
@@ -1771,22 +1771,19 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			float EquiAngularT = SampleResult.x;
 			float EquiAngularPathPdf = SampleResult.y;
 
-			// find out how much volume exists at the current point
-			const float3 TranslatedWorldPos = Ro + EquiAngularT * Rd;
-			const FVolumeShadedResult Result = VolumeGetDensity(TranslatedWorldPos, VolumeSegment.Interval.VolumeMask, bIsCameraRay);
-			const float3 SigmaT = Result.SigmaT;
-			const float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, SigmaT);
 
-			if (any(SigmaS > 0))
+			// Account for the transmittance up to the current point within the current slice of volume
+			VolumeSegment.Interval.VolumeTMax = EquiAngularT;
+			float CloudFactor = 1.0;
+			const FVolumeShadedResult Result = VolumeGetDensityAndTransmittance(Ro, Rd, VolumeSegment.Interval, Bounce, PathState.RandSequence, VolumeSegment.Throughput, CloudFactor);
+			float3 Contrib = VolumeSegment.Throughput;
+			if (any(Contrib > 0))
 			{
-				// Account for the transmittance up to the current point within the current slice of volume
-				VolumeSegment.Interval.VolumeTMax = EquiAngularT;
-				VolumeSegment.Throughput = VolumeGetTransmittance(VolumeSegment.Throughput, Ro, Rd, VolumeSegment.Interval, PathState.RandSequence);
-
-				float3 Contrib = VolumeSegment.Throughput * SigmaS;
-
 				// account for probability of the path prefix
 				Contrib /= EquiAngularPathPdf * LightPickPdf;
+
+				// find out how much volume exists at the current point
+				const float3 TranslatedWorldPos = Ro + EquiAngularT * Rd;
 
 				// prepare a minimal payload that describes the hit we need to shade
 				FPathTracingPayload VolPayload = CreateMediumHitPayload(EquiAngularT, TranslatedWorldPos, Result);
@@ -1794,7 +1791,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 
 				const bool bCastShadows = CastsVolumeShadow(LightSampleLightId);
 				const bool bCloudCastShadows = true; // volumes should get shadows from clouds
-				const float CloudFactor = 1.0; // TODO: the handling of local lights does not yet account for clouds correctly, need to fetch this from another call to the callable shader
+
 				const uint MissShaderIndex = GetLightMissShaderIndex(LightSampleLightId);
 				// compute direct light sampling?
 				if (MISMode != 0)

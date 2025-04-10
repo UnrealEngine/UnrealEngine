@@ -101,13 +101,19 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 	FRayDesc Ray = PackedPayload.GetVolumetricCallableShaderInputRay();
 	float3 PathThroughput = PackedPayload.GetVolumetricCallableShaderInputThroughput();
 	float CloudDensity = PackedPayload.GetVolumetricCallableShaderInputCloudDensity();
-	uint Flags = PackedPayload.GetVolumetricCallableShaderInputFlags();
+	const uint Flags = PackedPayload.GetVolumetricCallableShaderInputFlags();
+
+	const int Bounce = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK) >> PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT;
+	const bool bIsCameraRay = Bounce == 0;
 
 	// TODO: evaluate if it would be better to make a second shader for this (so that we don't get two copies of the shader eval in inner loops)
 	// TODO: evaluate if voxel traversal is worth it for transmittance
 	if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE)
 	{
-		float CloudFactor = PackedPayload.GetVolumetricCallableShaderInputCloudFactor();
+		const float CloudFactor = PackedPayload.GetVolumetricCallableShaderInputCloudFactor();
+		// Reset payload
+		PackedPayload = (FPackedPathTracingPayload)0;
+
 		// Transmittance loop for the cloud shader only
 		// NOTE: We have specialized this since we know our upper bound is a scalar value, most of the pdf math cancels out and we can take a faster path
 		float TMin = Ray.TMin;
@@ -139,15 +145,84 @@ RAY_TRACING_ENTRY_CALLABLE(PathTracingVolumetricCloudMaterialShader, FPackedPath
 			}
 		}
 
-		PackedPayload = (FPackedPathTracingPayload)0;
-		PackedPayload.SetVolumetricCallableShaderOutput(RandSeq, Throughput, 0.0 /* Albedo not used for transmittance */);
+		// Do we need to know the sample at the _end_ of the ray interval? capture it first in case it does not scatter any light
+		if (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE)
+		{
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+			FCloudMaterialMSParams MS = (FCloudMaterialMSParams)0; 
+			if (PathTracingCloudParameters.CloudShaderMultipleScatterApproxEnabled)
+			{
+				MS = CloudMaterialGetMSParams();
+			}
+			FRISContext HitSample = InitRISContext(RandomSequence_GenerateSample1D(RandSeq));
+			float3 FinalThroughput = 0;
+#endif
+
+			float3 TranslatedWorldPos = Ray.Origin + Ray.Direction * Ray.TMax;
+			FVolumeShadedResult CloudResult = (FVolumeShadedResult)0; 
+			MergeVolumeShadedResult(CloudResult, CloudsGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_CLOUDS) != 0);
+			FVolumeShadedResult Result = CloudResult;
+			if (Flags & PATH_TRACER_VOLUME_ENABLE_ATMOSPHERE)
+			{
+				MergeVolumeShadedResult(Result, AtmosphereGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_ATMOSPHERE) != 0);
+			}
+			if (Flags & PATH_TRACER_VOLUME_ENABLE_FOG)
+			{
+				MergeVolumeShadedResult(Result, FogGetDensity(TranslatedWorldPos), bIsCameraRay && (Flags & PATH_TRACER_VOLUME_HOLDOUT_FOG) != 0);
+			}
+
+			float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, Result.SigmaT);
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+			float3 Contrib = Throughput * SigmaS;
+			float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
+			if (HitSample.Accept(SelectionWeight))
+#else
+			Throughput *= SigmaS;
+#endif
+			{
+				const float3 RayleighWeight = select(SigmaS > 0.0, Result.SigmaSRayleigh / SigmaS, 0.0);
+				const float3 HGWeight       = select(SigmaS > 0.0, Result.SigmaSHG       / SigmaS, 0.0);
+				const float3 DualHGWeight   = select(SigmaS > 0.0, Result.SigmaSDualHG   / SigmaS, 0.0);
+				PackedPayload.SetVolumetricCallableShaderOutputSample(Ray.TMax, RayleighWeight, HGWeight, Result.PhaseG, DualHGWeight, Result.DualPhaseData, 0.0);
+				PackedPayload.SetVolumetricCallableShaderOutputCloudDensityFactor(1.0);
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+				FinalThroughput = Contrib / SelectionWeight;
+#endif
+			}
+#if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
+			float S = MS.ScattFactor, E = MS.ExtinFactor, P = MS.PhaseFactor;
+			for (int ms = 1; ms <= MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT; ms++)
+			{
+				CloudResult.SigmaSDualHG *= S;
+
+				// Propose a candidate hit with just the scaled cloud contribution
+				Contrib = Throughput * CloudResult.SigmaSDualHG;
+				SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
+				if (HitSample.Accept(SelectionWeight))
+				{
+					// stash this hit for next time
+					FinalThroughput = Contrib / SelectionWeight;
+					// We create a blend of SigmaHG (set to isotropic) and SigmaSDualHG (set to the original phase function) to match what raster does (lerp the eval)
+					PackedPayload.SetVolumetricCallableShaderOutputSample(Ray.TMax, 0.0, P, 0.0, 1.0 - P, CloudResult.DualPhaseData, 0.0);
+					PackedPayload.SetVolumetricCallableShaderOutputCloudDensityFactor(E); // so that future cloud shadow rays get attenuated
+				}
+
+				// Update scale factors for next iteration
+				S *= S;
+				P *= P;
+				E *= E;
+			}
+			Throughput = FinalThroughput * HitSample.GetNormalization();
+#endif
+		}
+
+		PackedPayload.SetVolumetricCallableShaderOutput(RandSeq, Throughput);
 	}
 	else
 	{
-		FRISContext HitSample = PackedPayload.GetVolumetricCallableShaderRISContext();
 		// Loop through combined density for sampling
-		const int Bounce = (Flags & PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK) >> PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT;
-		const bool bIsCameraRay = Bounce == 0;
+
+		FRISContext HitSample = PackedPayload.GetVolumetricCallableShaderRISContext();
 
 #if MATERIAL_VOLUMETRIC_ADVANCED_MULTISCATTERING_OCTAVE_COUNT > 0
 		FCloudMaterialMSParams MS = (FCloudMaterialMSParams)0; 

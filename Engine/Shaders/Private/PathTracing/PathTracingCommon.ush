@@ -534,9 +534,20 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	{
 		PackedData[0] = RandSeq.SampleIndex;
 		PackedData[1] = RandSeq.SampleSeed;
+		// sampling mode: need to pack transmittance and albedo together
 		PackedData[2] = PackFloat2ToUInt(Throughput.xy);
 		PackedData[3] = PackFloat2ToUInt(float2(Throughput.z, Albedo.x));
 		PackedData[4] = PackFloat2ToUInt(Albedo.yz);
+	}
+
+	void SetVolumetricCallableShaderOutput(RandomSequence RandSeq, float3 Throughput)
+	{
+		// Increased precision for Transmittance mode
+		PackedData[0] = RandSeq.SampleIndex;
+		PackedData[1] = RandSeq.SampleSeed;
+		PackedData[2] = asuint(Throughput.x);
+		PackedData[3] = asuint(Throughput.y);
+		PackedData[4] = asuint(Throughput.z);
 	}
 
 	void SetVolumetricCallableShaderOutputSample(float SampleT, float3 AlbedoRayleigh, float3 AlbedoHG1, float PhaseG, float3 AlbedoHG2, float3 DualPhaseData, float3 PayloadThroughput)
@@ -581,6 +592,12 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return float3(UnpackFloat2FromUInt(PackedData[3]).y, UnpackFloat2FromUInt(PackedData[4]));
 	}
 
+	float3 GetVolumetricCallableShaderOutputTransmittanceThroughput()
+	{
+		// Increased precision for Transmittance mode
+		return asfloat(uint3(PackedData[2], PackedData[3], PackedData[4]));
+	}
+
 	float3 GetVolumetricCallableShaderOutputPayloadThroughput()
 	{
 		return float3(UnpackFloat2FromUInt(PackedData[5]), UnpackFloat2FromUInt(PackedData[6]).x);
@@ -616,7 +633,7 @@ struct FPackedPathTracingPayload : FMinimalPayload
 		return f16tof32(PackedData[12]);
 	}
 
-	float GetVolumetricCallableCloudDensityFactor()
+	float GetVolumetricCallableShaderOutputCloudDensityFactor()
 	{
 		return f16tof32(PackedData[12] >> 16);
 	}

@@ -162,20 +162,8 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 			PATH_TRACER_REFERENCE_TRANSMITTANCE_LOOP(AtmosphereGetDensityBounds, AtmosphereGetDensity);
 		}
 	}
-#if PATH_TRACER_USE_CLOUD_SHADER
-	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS)
-	{
-		float TMin = Interval.VolumeTMin;
-		float TMax = Interval.VolumeTMax;
-		float SigmaBar = Interval.CloudDensity;
-		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
-		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE, Throughput, SigmaBar);
-		CloudPayload.SetVolumetricCallableShaderInputCloudFactor(1.0);
-		CallShader(CloudCallableShaderId, CloudPayload);
-		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
-		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
-	}
-#endif
+	// NOTE: This function does not include cloud transmittance as it should only be called when cloud density
+	//       has already been accounted for or is not present on this interval.
 	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_FOG)
 	{
 		float TMin = Interval.VolumeTMin;
@@ -227,7 +215,7 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 		CloudPayload.SetVolumetricCallableShaderInputCloudFactor(CloudFactor);
 		CallShader(CloudCallableShaderId, CloudPayload);
 		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
-		Throughput = CloudPayload.GetVolumetricCallableShaderOutputThroughput();
+		Throughput = CloudPayload.GetVolumetricCallableShaderOutputTransmittanceThroughput();
 	}
 #endif
 	if (IntersectionList.VolumeMask & PATH_TRACER_VOLUME_ENABLE_FOG)
@@ -250,6 +238,54 @@ float3 VolumeGetTransmittance(float3 StartThroughput, float3 Origin, float3 Dire
 		Throughput = HeterogeneousVolumesGetTransmittance(Throughput, Origin, Direction, TMin, TMax, RandSequence);
 	}
 	return Throughput;
+}
+
+FVolumeShadedResult VolumeGetDensityAndTransmittance(float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, uint Bounce, inout RandomSequence RandSequence, inout float3 Throughput, inout float CloudFactor)
+{
+	FVolumeShadedResult Result = (FVolumeShadedResult) 0;
+#if PATH_TRACER_USE_CLOUD_SHADER
+	if (Interval.VolumeMask & PATH_TRACER_VOLUME_ENABLE_CLOUDS)
+	{
+		float TMin = Interval.VolumeTMin;
+		float TMax = Interval.VolumeTMax;
+		float SigmaBar = Interval.CloudDensity;
+		FPackedPathTracingPayload CloudPayload = (FPackedPathTracingPayload) 0;
+		uint Flags = Interval.VolumeMask;
+		Flags |= VolumeFlags & ~PATH_TRACER_VOLUME_ENABLE_MASK;
+		Flags |= PATH_TRACER_VOLUME_CALLABLE_FLAGS_TRANSMITTANCE;
+		Flags |= PATH_TRACER_VOLUME_CALLABLE_FLAGS_GET_SAMPLE;
+		Flags |= min(PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_MASK, Bounce << PATH_TRACER_VOLUME_CALLABLE_FLAGS_BOUNCE_SHIFT);
+		CloudPayload.SetVolumetricCallableShaderInput(Origin, Direction, TMin, TMax, RandSequence, Flags, Throughput, SigmaBar);
+		CloudPayload.SetVolumetricCallableShaderInputCloudFactor(1.0);
+		CallShader(CloudCallableShaderId, CloudPayload);
+		RandSequence = CloudPayload.GetVolumetricCallableShaderOutputRandSeq();
+		Throughput = CloudPayload.GetVolumetricCallableShaderOutputTransmittanceThroughput();
+
+		Result = (FVolumeShadedResult) 0;
+		// NOTE: SigmaT is not used, SigmaS values are weights
+		Result.SigmaSRayleigh = CloudPayload.GetVolumetricCallableShaderOutputRayleighWeight();
+		float4 HGData = CloudPayload.GetVolumetricCallableShaderOutputHG();
+		Result.SigmaSHG = HGData.xyz;
+		Result.PhaseG = HGData.w;
+		Result.SigmaSDualHG = CloudPayload.GetVolumetricCallableShaderOutputDualHGWeight();
+		Result.DualPhaseData = CloudPayload.GetVolumetricCallableShaderOutputDualHGPhaseData();
+		CloudFactor = CloudPayload.GetVolumetricCallableShaderOutputCloudDensityFactor();
+	}
+	else
+#endif
+	{
+		// non-cloud case, just get density of all volumes
+		Result = VolumeGetDensity(Origin + Direction * Interval.VolumeTMax, Interval.VolumeMask, Bounce == 0);
+		CloudFactor = 1.0;
+		// Factor in SigmaS to throughput
+		Throughput *= Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG;
+	}
+	// Factor in remainder of transmittance terms from non-cloud volumes along the segment if we still have some energy left
+	if (any(Throughput > 0))
+	{
+		Throughput = VolumeGetTransmittance(Throughput, Origin, Direction, Interval, RandSequence);
+	}
+	return Result;
 }
 
 FVolumeTrackingResult VolumeSampleDistance(float3 PathThroughput, float3 Origin, float3 Direction, FVolumeIntersectionInterval Interval, bool bIsCameraRay, inout RandomSequence RandSequence)
