@@ -108,12 +108,12 @@ bool UPCGData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPC
 {
 	if (InDomainID == PCGMetadataDomainID::Data)
 	{
-		InOutSelector.SetDomainName(PCGDataConstants::GlobalDomainName);
+		InOutSelector.SetDomainName(PCGDataConstants::GlobalDomainName, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else if (InDomainID == PCGMetadataDomainID::Default)
 	{
-		InOutSelector.SetDomainName(NAME_None);
+		InOutSelector.SetDomainName(NAME_None, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else

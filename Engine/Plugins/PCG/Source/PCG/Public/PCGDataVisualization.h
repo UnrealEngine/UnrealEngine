@@ -46,15 +46,28 @@ struct FPCGTableVisualizerColumnInfo
 	float Width = -1.0f; // Will be calculated automatically if < 0
 	EPCGTableVisualizerCellAlignment CellAlignment = EPCGTableVisualizerCellAlignment::Right;
 	TSharedPtr<const IPCGAttributeAccessor> Accessor;
+	TSharedPtr<const IPCGAttributeAccessorKeys> AccessorKeys;
 };
 
 struct FPCGTableVisualizerInfo
 {
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPCGTableVisualizerInfo() = default;
+	~FPCGTableVisualizerInfo() = default;
+	FPCGTableVisualizerInfo(const FPCGTableVisualizerInfo&) = default;
+	FPCGTableVisualizerInfo(FPCGTableVisualizerInfo&&) = default;
+	FPCGTableVisualizerInfo& operator=(const FPCGTableVisualizerInfo&) = default;
+	FPCGTableVisualizerInfo& operator=(FPCGTableVisualizerInfo&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	const UPCGData* Data = nullptr;
 	TArray<FPCGTableVisualizerColumnInfo> ColumnInfos;
 	EPCGTableVisualizerColumnSortingMode SortingMode = EPCGTableVisualizerColumnSortingMode::Ascending;
 	FName SortingColumn = NAME_None;
 	TFunction<void(const UPCGData*, TArrayView<const int>)> FocusOnDataCallback = nullptr;
+	
+	UE_DEPRECATED(5.6, "Set the keys in the ColumnInfo")
 	TSharedPtr<const IPCGAttributeAccessorKeys> AccessorKeys;
 };
 

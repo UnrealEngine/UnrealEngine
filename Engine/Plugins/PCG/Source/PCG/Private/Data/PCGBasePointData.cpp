@@ -1112,7 +1112,7 @@ bool UPCGBasePointData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDoma
 {
 	if (InDomainID == PCGMetadataDomainID::Elements)
 	{
-		InOutSelector.SetDomainName(PCGPointDataConstants::ElementsDomainName);
+		InOutSelector.SetDomainName(PCGPointDataConstants::ElementsDomainName, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else

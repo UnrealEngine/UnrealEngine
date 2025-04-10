@@ -866,19 +866,21 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 			return;
 		}
 
+		int32 NumEntries = 0;
+
 		for (const FPCGTableVisualizerColumnInfo& ColumnInfo : TableVisualizerInfo.ColumnInfos)
 		{
-			AddColumn(DataToVisualize, ColumnInfo, TableVisualizerInfo.AccessorKeys);
+			AddColumn(DataToVisualize, ColumnInfo);
+			NumEntries = FMath::Max(NumEntries, ColumnInfo.AccessorKeys.IsValid() ? ColumnInfo.AccessorKeys->GetNum() : 0);
 		}
 
 		SortingColumn = TableVisualizerInfo.SortingColumn;
 		SortMode = (EColumnSortMode::Type)TableVisualizerInfo.SortingMode;
 		FocusOnDataCallback = TableVisualizerInfo.FocusOnDataCallback;
 
-		const uint32 NumEntries = TableVisualizerInfo.AccessorKeys.IsValid() ? TableVisualizerInfo.AccessorKeys->GetNum() : 0;
 		ListViewItems.Reserve(NumEntries);
 
-		for (uint32 Index = 0; Index < NumEntries; ++Index)
+		for (int32 Index = 0; Index < NumEntries; ++Index)
 		{
 			PCGListViewItemPtr ListViewItem = MakeShared<FPCGListViewItem>();
 			ListViewItem->Index = Index;
@@ -1508,11 +1510,11 @@ FReply SPCGEditorGraphAttributeListView::OnListViewKeyDown(const FGeometry& /*In
 	return FReply::Unhandled();
 }
 
-void SPCGEditorGraphAttributeListView::AddColumn(const UPCGData* InPCGData, const FPCGTableVisualizerColumnInfo& InColumnInfo, TSharedPtr<const IPCGAttributeAccessorKeys> InAccessorKeys)
+void SPCGEditorGraphAttributeListView::AddColumn(const UPCGData* InPCGData, const FPCGTableVisualizerColumnInfo& InColumnInfo)
 {
 	FPCGColumnData& ColumnData = PCGColumnData.Add(InColumnInfo.Id);
 	ColumnData.DataAccessor = InColumnInfo.Accessor;
-	ColumnData.DataKeys = InAccessorKeys;
+	ColumnData.DataKeys = InColumnInfo.AccessorKeys;
 
 	const float ColumnWidth = InColumnInfo.Width < 0.0f ? PCGEditorGraphAttributeListView::CalculateColumnWidth(InColumnInfo.Label) : InColumnInfo.Width;
 	ColumnsMaxWidthMapping.FindOrAdd(InColumnInfo.Id) = ColumnWidth;

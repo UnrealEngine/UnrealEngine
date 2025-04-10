@@ -263,9 +263,9 @@ FString FPCGAttributePropertySelector::GetAttributePropertyAccessorsString(bool 
 	}
 }
 
-FString FPCGAttributePropertySelector::ToString() const
+FString FPCGAttributePropertySelector::ToString(bool bSkipDomain) const
 {
-	const FString Domain = GetDomainString(/*bAddLeadingQualifier=*/true);
+	const FString Domain = !bSkipDomain ? GetDomainString(/*bAddLeadingQualifier=*/true) : FString{};
 	const FString Attribute = GetAttributePropertyString(/*bAddPropertyQualifier=*/true);
 	const FString Accessors = GetAttributePropertyAccessorsString(/*bAddLeadingSeparator*/true);
 

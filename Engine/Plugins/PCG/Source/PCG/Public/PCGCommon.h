@@ -233,6 +233,7 @@ namespace PCGObjectMetadata
 	const FName OverrideAliases = TEXT("PCG_OverrideAliases");
 	const FName DiscardPropertySelection = TEXT("PCG_DiscardPropertySelection");
 	const FName DiscardExtraSelection = TEXT("PCG_DiscardExtraSelection");
+	const FName EnumMetadataDomain = TEXT("PCG_MetadataDomain");
 
 	// Metadata usable in UPROPERTY for customizing the behavior when displaying the property in a property panel or graph node
 	enum
@@ -251,6 +252,13 @@ namespace PCGObjectMetadata
 
 		/// [PropertyMetadata] For FPCGAttributePropertySelector, won't display the extra property items in the dropdown
 		PCG_DiscardExtraSelection,
+	};
+
+	// Metadata usable in UENUM for customizing the entry in the attribute property selector
+	enum
+	{
+		/// [EnumMetadata] Specify the domain for this entry.
+		PCG_MetadataDomain
 	};
 }
 

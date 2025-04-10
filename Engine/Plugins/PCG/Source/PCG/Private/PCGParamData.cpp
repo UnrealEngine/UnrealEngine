@@ -180,7 +180,7 @@ bool UPCGParamData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID
 {
 	if (InDomainID == PCGMetadataDomainID::Elements)
 	{
-		InOutSelector.SetDomainName(PCGParamDataConstants::ElementsDomainName);
+		InOutSelector.SetDomainName(PCGParamDataConstants::ElementsDomainName, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else

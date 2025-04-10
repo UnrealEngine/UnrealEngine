@@ -80,7 +80,7 @@ public:
 	FName GetName() const;
 
 	// Returns qualified attribute/property name with the accessors.
-	FString ToString() const;
+	FString ToString(bool bSkipDomain = false) const;
 
 	// Returns attribute/property name only, with optional '@' qualifier for domains.
 	FString GetDomainString(bool bAddLeadingQualifier = true) const;
@@ -92,7 +92,7 @@ public:
 	FString GetAttributePropertyAccessorsString(bool bAddLeadingSeparator) const;
 
 	// Returns the text to display in the widget.
-	FText GetDisplayText() const { return FText::FromString(ToString()); }
+	FText GetDisplayText(bool bSkipDomain = false) const { return FText::FromString(ToString(bSkipDomain)); }
 
 	// Return true if the underlying name is valid.
 	bool IsValid() const;
