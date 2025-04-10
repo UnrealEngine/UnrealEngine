@@ -6472,7 +6472,7 @@ namespace mu
 			case 1:
 			{
 				// Get the variable result
-				int32 Var = LoadInt(FCacheAddress(VarAddress, Item));
+				int32 Var = LoadInt(FCacheAddress(VarAddress, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				OP::ADDRESS ValueAt = DefAddress;
 				for (uint32 C = 0; C < CaseCount; ++C)
@@ -6850,7 +6850,7 @@ namespace mu
 			{
 				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
 				
-				TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item));
+				TSharedPtr<const FLayout> Layout = LoadLayout(FCacheAddress(Args.Layout, Item.ExecutionIndex, Item.ExecutionOptions, FScheduledOp::EType::Full));
 
 				FIntPoint SizeInBlocks = Layout->GetGridSize();
 				FIntPoint BlockSizeInPixels(Args.BlockSize[0], Args.BlockSize[1]);

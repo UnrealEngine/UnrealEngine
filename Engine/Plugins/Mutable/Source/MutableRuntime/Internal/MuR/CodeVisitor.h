@@ -463,30 +463,5 @@ namespace mu
 
     };
 
-
-
-    /** Calculate all the parameters found under a particular operation
-    * It has an internal cache, so don't reuse objects of this class if the Program changes.
-	*/
-    class MUTABLERUNTIME_API SubtreeParametersVisitor
-    {
-    public:
-
-        void Run( OP::ADDRESS Root, const FProgram& );
-
-        //! After Run, list of relevant parameters.
-		TArray<int32> RelevantParams;
-
-    private:
-
-		TArray<int32> CurrentParams;
-		TArray<uint8> Visited;
-		TArray<OP::ADDRESS> Pending;
-
-        // Result cache
-        TMap< OP::ADDRESS, TArray<int32> > ResultCache;
-    };
-
-
 }
 
