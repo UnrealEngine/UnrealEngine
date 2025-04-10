@@ -24,6 +24,7 @@ namespace uba
 		if (const ConfigTable* table = config.GetTable(TC("Session")))
 		{
 			table->GetValueAsBool(useDependencyCrawler, TC("UseDependencyCrawler"));
+			table->GetValueAsU32(pingTimeoutSecondsPrintCallstacks, TC("PingTimeoutSecondsPrintCallstacks"));
 		}
 	}
 
@@ -57,6 +58,7 @@ namespace uba
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
 		m_memKillLoadPercent = info.memKillLoadPercent;
 		m_processFinished = info.processFinished;
+		m_pingTimeoutSecondsPrintCallstacks = info.pingTimeoutSecondsPrintCallstacks;
 
 		m_useDependencyCrawler = info.useDependencyCrawler;
 
@@ -1595,37 +1597,51 @@ namespace uba
 		writer.WriteU32(*(u32*)&cpuLoad);
 		StackBinaryReader<32> reader;
 
-		Event gotResponse(true);
-		auto doneFunc = [](bool error, void* userData) { ((Event*)userData)->Set(); };
+		struct Response
+		{
+			Event done;
+			u64 time;
+		} response{true, 0};
+
+		auto doneFunc = [](bool error, void* userData)
+			{
+				auto& response = *(Response*)userData;
+				response.time = GetTime();
+				response.done.Set();
+			};
 
 		time = GetTime();
 		
-		if (!msg.SendAsync(reader, doneFunc, &gotResponse))
+		if (!msg.SendAsync(reader, doneFunc, &response))
 		{
 			m_loop = false;
 			return;
 		}
 
 		#if PLATFORM_WINDOWS || PLATFORM_MAC // Linux will crash with print all callstacks
-		if (!gotResponse.IsSet(20*1000)) // We accept 20 seconds time out until we write out callstacks
+		u32 timeoutSeconds = 20;
+		if (m_pingTimeoutSecondsPrintCallstacks)
+			timeoutSeconds = m_pingTimeoutSecondsPrintCallstacks;
+		if (!response.done.IsSet(timeoutSeconds*1000))
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Took more than 20 seconds to send/receive ping. Printing callstacks"));
-			PrintAllCallstacks(logger);
+			logger.Info(TC("Took more than %u seconds to send/receive ping. Printing callstacks"), timeoutSeconds);
+			if (m_pingTimeoutSecondsPrintCallstacks)
+				PrintAllCallstacks(logger);
 		}
 		#endif
 		
-		gotResponse.IsSet(); // Wait forever (until message trigger error or finishes)
+		response.done.IsSet(); // Wait forever (until message trigger error or finishes)
 
 		if (!msg.ProcessAsyncResults(reader) || msg.GetError())
 		{
 			m_loop = false;
 			return;
 		}
-		u64 newTime = GetTime();
-		u64 lastPing = newTime - time;
+
+		u64 lastPing = response.time - time;
 		m_lastPing = lastPing;
-		m_lastPingSendTime = newTime;
+		m_lastPingSendTime = response.time;
 
 		if (lastPing < m_bestPing || m_bestPing == 0)
 			m_bestPing = lastPing;

@@ -1223,10 +1223,10 @@ namespace uba
 			case SystemMessageType_SetConnectionCount:
 			{
 				u32 connectionCount = reader.ReadU32();
-				u32 connectionId = connectionInfo.GetId();
+				u32 clientId = connectionInfo.GetId();
 
 				SCOPED_READ_LOCK(m_clientsLock, lock);
-				auto findIt = m_clients.find(connectionId);
+				auto findIt = m_clients.find(clientId);
 				if (findIt == m_clients.end())
 					return true;
 				Client& c = findIt->second;
@@ -1238,6 +1238,8 @@ namespace uba
 				c.queuedConnectionCount += toAdd;
 				m_logger.Detail(TC("Client %u requested %u connections. Has %u, queue %u"), c.id, connectionCount, c.connectionCount.load(), c.queuedConnectionCount);
 				lock.Leave();
+
+				u32 connectionId = ((NetworkServer::Connection*)connectionInfo.internalData)->m_id;
 
 				SCOPED_FUTEX(m_addConnectionsLock, lock2);
 				for (u32 i = 0; i != toAdd; ++i)

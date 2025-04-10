@@ -951,17 +951,23 @@ namespace uba
 	{
 		SCOPED_WRITE_LOCK(m_proxyClientLock, lock);
 		auto proxy = m_proxyClient;
-		if (!proxy)
+		if (!proxy || !proxy->client.IsConnected())
 			return;
 		u64 now = GetTime();
 		if (TimeToMs(now - m_proxyClientKeepAliveTime) < 30 * 1000)
 			return;
-		m_proxyClientKeepAliveTime = now;
 
 		++proxy->refCount;
 		lock.Leave();
 
-		m_proxyClient->client.SendKeepAlive();
+		proxy->client.SendKeepAlive();
+		u64 time = GetTime();
+		m_proxyClientKeepAliveTime = now;
+
+		u64 durationMs = TimeToMs(time - now);
+		if (durationMs > 20 * 1000)
+			m_logger.Info(TC("Took %llu seconds to ping proxy server"), durationMs/1000);
+
 
 		lock.Enter();
 		--proxy->refCount;
