@@ -11,19 +11,33 @@
 
 class UActorComponent;
 
+enum class EFastGeoTransform : uint32
+{
+	Allow,		//!< Actor or component can be transformed.
+	Reject,		//!< Actor or component can't be transformed.
+	Discard,	//!< Actor or component is not relevant and can be fully discarded without impact on the game.
+	MAX
+};
+
+inline constexpr uint32 EnumToIndex(EFastGeoTransform Value)
+{
+	return static_cast<uint32>(Value);
+}
+
 /** Used to conditionally report the error result when not a success. */
 struct FFastGeoTransformResult
 {
 public:
-	FFastGeoTransformResult(bool bInSuccess, const TCHAR* FailureReason = nullptr);
-	FFastGeoTransformResult(bool bInSuccess, TFunctionRef<FString()> FailureReasonFunc);
+	FFastGeoTransformResult(EFastGeoTransform InTransformResult, const TCHAR* FailureReason = nullptr);
+	FFastGeoTransformResult(EFastGeoTransform InTransformResult, TFunctionRef<FString()> FailureReasonFunc);
 
-	explicit operator bool() const { return bSuccess; }
+	EFastGeoTransform GetResult() const { return TransformResult; }
+	uint32 GetResultIndex() const { return EnumToIndex(TransformResult); }
 
 	static bool ShouldReport;
 
 private:
-	bool bSuccess;
+	EFastGeoTransform TransformResult;
 };
 
 UCLASS()
@@ -50,7 +64,7 @@ public:
 
 private:
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
-	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TSet<UActorComponent*>& OutTransformableComponents) const;
+	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
 	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformComponent(UPrimitiveComponent* InComponent) const;
 	FFastGeoTransformResult IsAllowedComponentClass(UActorComponent* InComponent) const;
