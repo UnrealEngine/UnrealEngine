@@ -385,8 +385,10 @@ namespace Metasound
 		// This map provides setters for all of the input nodes in the metasound graph. 
 		// It is used when processing named parameters in a parameter pack.
 		TMap<FName, MetasoundGeneratorPrivate::FParameterPackSetter> ParameterPackSetters;
-	private:
 
+		TSharedPtr<FGraphRenderCost> GraphRenderCost;
+		
+	private:
 		// While parameter packs may arrive via the IAudioParameterInterface system,
 		// a faster method of sending parameters is via the QueueParameterPack function 
 		// and this queue.
@@ -400,8 +402,7 @@ namespace Metasound
 		double RenderTime;
 		bool bDoRuntimeRenderTiming;
 		TUniquePtr<MetasoundGeneratorPrivate::FRenderTimer> RenderTimer;
-
-		TSharedPtr<FGraphRenderCost> GraphRenderCost;
+		
 		std::atomic<float> RelativeRenderCost;
 	};
 

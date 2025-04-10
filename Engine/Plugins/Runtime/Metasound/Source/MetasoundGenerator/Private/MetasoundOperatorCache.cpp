@@ -291,10 +291,10 @@ namespace Metasound
 		const FOperatorPoolEntryID EntryID{InOperatorID, FOperatorSettings{OperatorPoolPrivate::DefaultSampleRateForDeprecatedAPI, OperatorPoolPrivate::BlockRate}};
 		AddOperator(EntryID, MoveTemp(InOperator), MoveTemp(InputData));
 	}
-
-	void FOperatorPool::AddOperator(const FOperatorPoolEntryID& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InInputData)
+	
+	void FOperatorPool::AddOperator(const FOperatorPoolEntryID& InOperatorID, TUniquePtr<IOperator>&& InOperator, FInputVertexInterfaceData&& InInputData, TSharedPtr<FGraphRenderCost>&& InRenderCost)
 	{
-		AddOperator(InOperatorID, { MoveTemp(InOperator), MoveTemp(InInputData) });
+		AddOperator(InOperatorID, { MoveTemp(InOperator), MoveTemp(InInputData), MoveTemp(InRenderCost) });
 	}
 
 	bool FOperatorPool::ExecuteTaskAsync(FOperatorPool::FTaskFunction&& InFunction)

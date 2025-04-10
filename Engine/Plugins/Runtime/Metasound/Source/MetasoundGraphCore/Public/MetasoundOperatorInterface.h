@@ -190,5 +190,6 @@ namespace Metasound
 	{
 		TUniquePtr<IOperator> Operator;
 		FInputVertexInterfaceData Inputs;
+		TSharedPtr<FGraphRenderCost> RenderCost;
 	};
 }

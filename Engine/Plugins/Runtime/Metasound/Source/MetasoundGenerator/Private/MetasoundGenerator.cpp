@@ -329,19 +329,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ParameterPackSendAddress = UMetasoundParameterPack::CreateSendAddressFromEnvironment(InInitParams.Environment);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		ParameterPackReceiver = FDataTransmissionCenter::Get().RegisterNewReceiver<FMetasoundParameterStorageWrapper>(ParameterPackSendAddress, FReceiverInitParams{ OperatorSettings });
-
-		if (InInitParams.GraphRenderCost.IsValid())
-		{
-			// Use the provided render cost if it exists
-			GraphRenderCost = InInitParams.GraphRenderCost;
-		}
-		else
-		{
-			// If no render cost object is provided make one. 
-			GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
-			// Add to the init params so that it is available to metasound graph being built.
-			InInitParams.GraphRenderCost = GraphRenderCost;
-		}
 	}
 
 	bool FMetasoundGenerator::RemoveGraphSetCallback(const FDelegateHandle& Handle)
@@ -918,6 +905,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!bDidUseCachedOperator)
 		{
+			GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
+			InParams.GraphRenderCost = GraphRenderCost;
 			BuildGraph(MoveTemp(InParams));
 		}
 	}
@@ -960,11 +949,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Apply and default inputs to the operator.
 				GeneratorBuilder::ResetGraphOperatorInputs(OperatorSettings, MoveTemp(InInitParams.DefaultParameters), GraphOperatorAndInputs.Inputs);
 
+				GraphRenderCost = GraphOperatorAndInputs.RenderCost;
+				if (!GraphRenderCost)
+				{
+					GraphRenderCost = FGraphRenderCost::MakeGraphRenderCost();
+				}
+				
+				InInitParams.GraphRenderCost = GraphRenderCost;
+
 				// Reset operator internal state before playing it.
 				if (IOperator::FResetFunction Reset = GraphOperatorAndInputs.Operator->GetResetFunction())
 				{
 					EnvironmentPtr = MakeUnique<FMetasoundEnvironment>(InInitParams.Environment);
-					IOperator::FResetParams ResetParams {OperatorSettings, *EnvironmentPtr};
+					IOperator::FResetParams ResetParams {OperatorSettings, *EnvironmentPtr, GraphRenderCost.Get()};
 					Reset(GraphOperatorAndInputs.Operator.Get(), ResetParams);
 				}
 				
@@ -1016,8 +1013,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// references may result in a race condition on deallocating references.
 				ClearGraph();
 
-				OperatorPool->AddOperator(*OperatorPoolID, MoveTemp(GraphOperator), MoveTemp(InputData));
-
+				OperatorPool->AddOperator(*OperatorPoolID, MoveTemp(GraphOperator), MoveTemp(InputData), MoveTemp(GraphRenderCost));
 			}
 		}
 	}
