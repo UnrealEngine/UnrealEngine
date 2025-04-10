@@ -129,7 +129,7 @@ void RenderHairPrePass(
 	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
 	FInstanceCullingManager& InstanceCullingManager,
-	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType)
+	const FHairInstanceCullingResults& CullingResults)
 {
 	// Experimental curve raster pipeline. The function early outs when it is not enabled.
 	AddRenderCurveRasterPipeline(GraphBuilder, Scene, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target);
@@ -173,7 +173,7 @@ void RenderHairPrePass(
 			View.ViewState->HairStrandsViewStateData.Init();
 		}
 
-		CreateHairStrandsMacroGroups(GraphBuilder, Scene, View, InstancesVisibilityType, View.HairStrandsViewData);
+		CreateHairStrandsMacroGroups(GraphBuilder, Scene, View, CullingResults, View.HairStrandsViewData);
 
 		// Voxelization and Deep Opacity Maps
 		VoxelizeHairStrands(GraphBuilder, Scene, View, InstanceCullingManager, PreViewStereoCorrection);

@@ -776,7 +776,7 @@ static void AddHairDebugPrintInstancePass(
 	FHairTransientResources& TransientResources,
 	const FShaderPrintData* ShaderPrintData,
 	const FHairStrandsInstances& Instances,
-	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType)
+	const FHairInstanceCullingResults& CullingResults)
 {
 	if (!ShaderPrint::IsSupported(View.GetShaderPlatform()))
 	{
@@ -790,7 +790,8 @@ static void AddHairDebugPrintInstancePass(
 	InstanceCountPerType.Init(0u, uint32(EHairInstanceVisibilityType::Count));
 	for (uint32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
 	{
-		InstanceCountPerType[uint32(InstancesVisibilityType[Instances[InstanceIndex]->RegisteredIndex])]++;
+		const EHairInstanceVisibilityType VisibilityType = CullingResults.Is(View, *Instances[InstanceIndex]);
+		InstanceCountPerType[uint32(VisibilityType)]++;
 	}
 
 	// Force ShaderPrint on.
@@ -824,7 +825,7 @@ static void AddHairDebugPrintInstancePass(
 		const uint32 IntLODIndex = Instance->HairGroupPublicData->LODIndex;
 		const uint32 LODCount = Instance->HairGroupPublicData->GetLODScreenSizes().Num();
 		const EGroomCacheType ActiveGroomCacheType = GetHairInstanceCacheType(Instance);
-		const EHairInstanceVisibilityType VisibilityType = InstancesVisibilityType[Instance->RegisteredIndex];
+		const EHairInstanceVisibilityType VisibilityType = CullingResults.Is(View,*Instance);
 
 		FInstanceInfos& D = Infos.AddDefaulted_GetRef();
 		D.Data0.X =
@@ -1234,7 +1235,7 @@ void RunHairStrandsDebug(
 	FSceneInterface* Scene,
 	const FSceneView& View,
 	const FHairStrandsInstances& Instances,
-	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType,
+	const FHairInstanceCullingResults& CullingResults,
 	FHairTransientResources& TransientResources,
 	const FShaderPrintData* ShaderPrintData,
 	FRDGTextureRef SceneColorTexture,
@@ -1246,7 +1247,7 @@ void RunHairStrandsDebug(
 
 	if (ViewMode == EGroomViewMode::MacroGroups)
 	{
-		AddHairDebugPrintInstancePass(GraphBuilder, ShaderMap, View, TransientResources, ShaderPrintData, Instances, InstancesVisibilityType);
+		AddHairDebugPrintInstancePass(GraphBuilder, ShaderMap, View, TransientResources, ShaderPrintData, Instances, CullingResults);
 	}
 
 	if (ViewMode == EGroomViewMode::MeshProjection)

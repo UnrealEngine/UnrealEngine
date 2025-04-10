@@ -3169,7 +3169,7 @@ void RunHairStrandsDebug(
 	FSceneInterface* Scene,
 	const FSceneView& View,
 	const FHairStrandsInstances& Instances,
-	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType,
+	const FHairInstanceCullingResults& CullingResults,
 	FHairTransientResources& TransientResources,
 	const FShaderPrintData* ShaderPrintData,
 	FRDGTextureRef SceneColor,
@@ -3205,15 +3205,15 @@ void ProcessHairStrandsBookmark(
 		Instances = nullptr;
 		if (Bookmark == EHairStrandsBookmark::ProcessCardsAndMeshesInterpolation_PrimaryView)
 		{
-			Instances = &Parameters.VisibleCardsOrMeshes_Primary;
+			Instances = &Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Primary;
 		}
 		else if (Bookmark == EHairStrandsBookmark::ProcessCardsAndMeshesInterpolation_ShadowView)
 		{
-			Instances = &Parameters.VisibleCardsOrMeshes_Shadow;
+			Instances = &Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Shadow;
 		}
 		else if (Bookmark == EHairStrandsBookmark::ProcessStrandsInterpolation)
 		{
-			Instances = &Parameters.VisibleStrands;
+			Instances = &Parameters.CullingResults.VisibleInAnyViews_Strands;
 		}
 		else
 		{
@@ -3337,9 +3337,9 @@ void ProcessHairStrandsBookmark(
 		FHairStrandsInstances DebugInstances;
 		if (IsInstanceFrustumCullingEnable())
 		{
-			DebugInstances.Append(Parameters.VisibleStrands);
-			DebugInstances.Append(Parameters.VisibleCardsOrMeshes_Primary);
-			DebugInstances.Append(Parameters.VisibleCardsOrMeshes_Shadow);
+			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_Strands);
+			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Primary);
+			DebugInstances.Append(Parameters.CullingResults.VisibleInAnyViews_CardsOrMeshes_Shadow);
 			DebugInstances.Sort([](const FHairStrandsInstance& A, const FHairStrandsInstance& B)
 			{
 				return A.RegisteredIndex < B.RegisteredIndex;
@@ -3355,7 +3355,7 @@ void ProcessHairStrandsBookmark(
 			Parameters.Scene,
 			*Parameters.View,
 			*Instances,
-			Parameters.InstancesVisibilityType,
+			Parameters.CullingResults,
 			*Parameters.TransientResources,
 			Parameters.ShaderPrintData,
 			Parameters.SceneColorTexture,

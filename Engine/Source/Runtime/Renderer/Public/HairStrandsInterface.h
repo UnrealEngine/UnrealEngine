@@ -448,6 +448,39 @@ struct FHairTransientResources
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// FHairInstanceCullingResults
+
+enum class EHairInstanceVisibilityType : uint8
+{
+	NotVisible = 0,
+	StrandsPrimaryView = 1,
+	StrandsShadowView = 2,
+	CardsOrMeshesPrimaryView = 3,
+	CardsOrMeshesShadowView = 4,
+	Count
+};
+
+struct FHairInstanceCullingResults
+{
+	// List of instances visible in any views. 
+	// This is used to know what instance needs to run interpolation
+	FHairStrandsInstances VisibleInAnyViews_Strands; // Primary & Shadow
+	FHairStrandsInstances VisibleInAnyViews_CardsOrMeshes_Primary;
+	FHairStrandsInstances VisibleInAnyViews_CardsOrMeshes_Shadow;
+
+	// Visibility per instance per view 
+	// Store up to 8 view culling result per uint
+	TArray<uint32> InstancesVisibilityType;
+
+	void InitVisibility(uint32 InstanceCount);
+	void Add(const FViewInfo& View, const FHairStrandsInstance& Instance, EHairInstanceVisibilityType Flag);
+	bool IsVisibleInAnyViews(const FHairStrandsInstance& Instance) const;
+	bool Is(const FViewInfo& View, const FHairStrandsInstance& Instance, EHairInstanceVisibilityType Flag) const;
+	EHairInstanceVisibilityType Is(const FViewInfo& View, const FHairStrandsInstance& Instance) const;
+	RENDERER_API EHairInstanceVisibilityType Is(const FSceneView& View, const FHairStrandsInstance& Instance) const;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
 struct FPointPerCurveDispatchInfo
 {
@@ -521,16 +554,6 @@ enum class EHairStrandsBookmark : uint8
 	ProcessGuideDeformation
 };
 
-enum class EHairInstanceVisibilityType : uint8
-{
-	NotVisible = 0,
-	StrandsPrimaryView = 1,
-	StrandsShadowView = 2,
-	CardsOrMeshesPrimaryView = 3,
-	CardsOrMeshesShadowView = 4,
-	Count
-};
-
 struct FHairStrandsBookmarkParameters
 {
 	FShaderPrintData* ShaderPrintData = nullptr;
@@ -539,13 +562,10 @@ struct FHairStrandsBookmarkParameters
 	uint32 ViewUniqueID = ~0; // View 0
 	FIntRect ViewRect; // View 0
 
-	FHairStrandsInstances VisibleStrands; // Primary & Shadow
-	FHairStrandsInstances VisibleCardsOrMeshes_Primary;
-	FHairStrandsInstances VisibleCardsOrMeshes_Shadow;
+	FHairInstanceCullingResults CullingResults;
 	FHairTransientResources* TransientResources = nullptr;
 
 	FHairStrandsInstances* Instances = nullptr;
-	TArray<EHairInstanceVisibilityType> InstancesVisibilityType;
 	const FSceneView* View = nullptr;// // View 0
 	FSceneInterface* Scene = nullptr;
 	TArray<const FSceneView*> AllViews;

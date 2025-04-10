@@ -29,7 +29,7 @@ void RenderHairPrePass(
 	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
 	FInstanceCullingManager& InstanceCullingManager,
-	const TArray<EHairInstanceVisibilityType>& InstancesVisibilityType);
+	const FHairInstanceCullingResults& CullingResults);
 
 void RenderHairBasePass(
 	FRDGBuilder& GraphBuilder,

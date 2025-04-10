@@ -216,10 +216,59 @@ bool IsHairStrandsSimulationEnable()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FHairTransientResources
 
 FVector3f FHairTransientResources::GetTranslatedWorldOffsetCorrection(const FViewInfo& View) const
 { 
 	return FVector3f(View.ViewMatrices.GetPreViewTranslation() - TranslatedWorldOffsetView0); 
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// FHairInstanceCullingResults
+
+void FHairInstanceCullingResults::InitVisibility(uint32 InstanceCount)
+{
+	InstancesVisibilityType.Init(0u, InstanceCount);
+}
+
+void FHairInstanceCullingResults::Add(const FViewInfo& View, const FHairStrandsInstance& Instance, EHairInstanceVisibilityType Flag)
+{
+	if (InstancesVisibilityType.IsValidIndex(Instance.RegisteredIndex))
+	{
+		const uint32 ViewIndex = FMath::Min(View.SceneRendererPrimaryViewId, 7);
+		const uint32 ViewMask  = 0xF << (ViewIndex * 4u);
+		const uint32 BitsToAdd = uint32(Flag) << (ViewIndex * 4u);
+		InstancesVisibilityType[Instance.RegisteredIndex] &= ~ViewMask;
+		InstancesVisibilityType[Instance.RegisteredIndex] |=  BitsToAdd;
+	}
+}
+
+EHairInstanceVisibilityType FHairInstanceCullingResults::Is(const FViewInfo& View, const FHairStrandsInstance& Instance) const
+{
+	EHairInstanceVisibilityType Out = EHairInstanceVisibilityType::NotVisible;
+	if (InstancesVisibilityType.IsValidIndex(Instance.RegisteredIndex))
+	{
+		const uint32 ViewIndex = FMath::Min(View.SceneRendererPrimaryViewId, 7);
+		const uint32 ViewBits  = (InstancesVisibilityType[Instance.RegisteredIndex] >> (4u * ViewIndex)) & 0xF;
+//		const uint32 BitIndex = 31u - FMath::CountLeadingZeros(ViewBits);
+		Out = EHairInstanceVisibilityType(ViewBits);
+	}
+	return Out;
+}
+
+EHairInstanceVisibilityType FHairInstanceCullingResults::Is(const FSceneView& View, const FHairStrandsInstance& Instance) const
+{
+	return Is(*(FViewInfo*)(&View), Instance);
+}
+
+bool FHairInstanceCullingResults::Is(const FViewInfo& View, const FHairStrandsInstance& Instance, EHairInstanceVisibilityType Flag) const
+{
+	return Is(View, Instance) == Flag;
+}
+
+bool FHairInstanceCullingResults::IsVisibleInAnyViews(const FHairStrandsInstance& Instance) const
+{
+	return InstancesVisibilityType.IsValidIndex(Instance.RegisteredIndex) && InstancesVisibilityType[Instance.RegisteredIndex] != 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -385,16 +434,15 @@ void RunHairStrandsBookmark(EHairStrandsBookmark Bookmark, FHairStrandsBookmarkP
 	}
 }
 
-void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairStrandsBookmarkParameters& Out, bool bComputeVisibleInstances)
+void CullHairInstance(FScene* Scene, FViewInfo& View, FHairInstanceCullingResults& Out)
 {
 	// Only compute visible instances when required as this is expensive.
-	if (bComputeVisibleInstances)
 	{
 		const int32 ActiveInstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
-		Out.InstancesVisibilityType.Init(EHairInstanceVisibilityType::NotVisible, ActiveInstanceCount);
+		Out.InitVisibility(ActiveInstanceCount);
 	
 		// 1. Strands - Add all visible strands instances
-		Out.VisibleStrands.Reserve(View.HairStrandsMeshElements.Num());
+		Out.VisibleInAnyViews_Strands.Reserve(View.HairStrandsMeshElements.Num());
 		for (const FMeshBatchAndRelevance& MeshBatch : View.HairStrandsMeshElements)
 		{
 			check(MeshBatch.PrimitiveSceneProxy && MeshBatch.PrimitiveSceneProxy->ShouldRenderInMainPass());
@@ -403,14 +451,17 @@ void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairSt
 				FHairGroupPublicData* HairData = HairStrands::GetHairData(MeshBatch.Mesh);
 				if (HairData && HairData->Instance)
 				{
-					Out.VisibleStrands.Add(HairData->Instance);
-					Out.InstancesVisibilityType[HairData->Instance->RegisteredIndex] = EHairInstanceVisibilityType::StrandsPrimaryView;
+					if (!Out.IsVisibleInAnyViews(*HairData->Instance))
+					{
+						Out.VisibleInAnyViews_Strands.Add(HairData->Instance);
+					}
+					Out.Add(View, *HairData->Instance, EHairInstanceVisibilityType::StrandsPrimaryView);
 				}
 			}
 		}
 	
 		// 2. Cards/Meshes - Add all visible cards instances
-		Out.VisibleCardsOrMeshes_Primary.Reserve(View.HairCardsMeshElements.Num());
+		Out.VisibleInAnyViews_CardsOrMeshes_Primary.Reserve(View.HairCardsMeshElements.Num());
 		for (const FMeshBatchAndRelevance& MeshBatch : View.HairCardsMeshElements)
 		{
 			check(MeshBatch.PrimitiveSceneProxy && MeshBatch.PrimitiveSceneProxy->ShouldRenderInMainPass());
@@ -419,11 +470,61 @@ void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairSt
 				FHairGroupPublicData* HairData = HairStrands::GetHairData(MeshBatch.Mesh);
 				if (HairData && HairData->Instance)
 				{
-					Out.VisibleCardsOrMeshes_Primary.Add(HairData->Instance);
-					Out.InstancesVisibilityType[HairData->Instance->RegisteredIndex] = EHairInstanceVisibilityType::CardsOrMeshesPrimaryView;
+					if (!Out.IsVisibleInAnyViews(*HairData->Instance))
+					{
+						Out.VisibleInAnyViews_CardsOrMeshes_Primary.Add(HairData->Instance);
+					}
+					Out.Add(View, *HairData->Instance, EHairInstanceVisibilityType::CardsOrMeshesPrimaryView);
 				}
 			}
 		}
+	} 
+}
+
+void CullHairInstanceShadow(FScene* Scene, TArray<FViewInfo>& Views, FHairInstanceCullingResults& Out)
+{
+	const int32 ActiveInstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
+	for (FHairStrandsInstance* Instance : Scene->HairStrandsSceneData.RegisteredProxies)
+	{
+		// 2. Strands - Add all instances non-visible primary view(s) but visible in shadow view(s)
+		const bool bStrands = Instance->GetHairGeometry() == EHairGeometryType::Strands;
+		const bool bCardsOrMeshes = Instance->GetHairGeometry() == EHairGeometryType::Cards || Instance->GetHairGeometry() == EHairGeometryType::Meshes;
+		const bool bCompatible = bStrands || bCardsOrMeshes;
+
+		if (bCompatible)
+		{
+			for (const FViewInfo& View : Views)
+			{
+				if (Out.Is(View, *Instance) == EHairInstanceVisibilityType::NotVisible && IsHairStrandsVisibleInShadows(View, *Instance))
+				{
+					if (bStrands)
+					{ 
+						if (!Out.IsVisibleInAnyViews(*Instance))
+						{
+							Out.VisibleInAnyViews_Strands.Add(Instance);
+						}
+						Out.Add(View, *Instance, EHairInstanceVisibilityType::StrandsShadowView);
+					}
+					else if (bCardsOrMeshes) 
+					{ 
+						if (!Out.IsVisibleInAnyViews(*Instance))
+						{
+							Out.VisibleInAnyViews_CardsOrMeshes_Shadow.Add(Instance);
+						}
+						Out.Add(View, *Instance, EHairInstanceVisibilityType::CardsOrMeshesShadowView);
+					}
+				}
+			}
+		}
+	}
+}
+
+void CreateHairStrandsBookmarkParameters(FScene* Scene, FViewInfo& View, FHairStrandsBookmarkParameters& Out, bool bComputeVisibleInstances)
+{
+	// Only compute visible instances when required as this is expensive.
+	if (bComputeVisibleInstances)
+	{
+		CullHairInstance(Scene, View, Out.CullingResults);
 	}
 
 	Out.ShaderPrintData			= ShaderPrint::IsEnabled(View.ShaderPrintData) ? &View.ShaderPrintData : nullptr;
@@ -447,36 +548,7 @@ void UpdateHairStrandsBookmarkParameters(FScene* Scene, TArray<FViewInfo>& Views
 
 	if (IsHairStrandsNonVisibleShadowCastingEnable())
 	{
-		const int32 ActiveInstanceCount = Scene->HairStrandsSceneData.RegisteredProxies.Num();
-		for (FHairStrandsInstance* Instance : Scene->HairStrandsSceneData.RegisteredProxies)
-		{
-			// 2. Strands - Add all instances non-visible primary view(s) but visible in shadow view(s)
-			const bool bStrands = Instance->GetHairGeometry() == EHairGeometryType::Strands;
-			const bool bCardsOrMeshes = Instance->GetHairGeometry() == EHairGeometryType::Cards || Instance->GetHairGeometry() == EHairGeometryType::Meshes;
-			const bool bCompatible = bStrands || bCardsOrMeshes;
-
-			if (Out.InstancesVisibilityType.IsValidIndex(Instance->RegisteredIndex) && Out.InstancesVisibilityType[Instance->RegisteredIndex] == EHairInstanceVisibilityType::NotVisible && bCompatible)
-			{
-				for (const FViewInfo& View : Views)
-				{
-					if (IsHairStrandsVisibleInShadows(View, *Instance))
-					{
-						if (bStrands)
-						{ 
-							Out.VisibleStrands.Add(Instance);
-							Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::StrandsShadowView;
-							break;
-						}
-						else if (bCardsOrMeshes) 
-						{ 
-							Out.VisibleCardsOrMeshes_Shadow.Add(Instance);
-							Out.InstancesVisibilityType[Instance->RegisteredIndex] = EHairInstanceVisibilityType::CardsOrMeshesShadowView;
-							break;
-						}
-					}
-				}
-			}
-		}
+		CullHairInstanceShadow(Scene, Views, Out.CullingResults);
 	}
 }
 

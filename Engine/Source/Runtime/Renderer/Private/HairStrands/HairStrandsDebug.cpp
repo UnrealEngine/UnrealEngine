@@ -1147,7 +1147,13 @@ static void InternalRenderHairStrandsDebugInfo(
 
 	// Bookmark for calling debug rendering from the plugin
 	{
+		const FSceneView* View0 = Params.View;
+		FShaderPrintData* View0ShaderPrintData = Params.ShaderPrintData;
+		Params.View = &View;
+		Params.ShaderPrintData = &View.ShaderPrintData;
 		RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessDebug, Params);
+		Params.View = View0;
+		Params.ShaderPrintData = View0ShaderPrintData;
 	}
 
 	const EGroomViewMode ViewMode = GetGroomViewMode(View);
