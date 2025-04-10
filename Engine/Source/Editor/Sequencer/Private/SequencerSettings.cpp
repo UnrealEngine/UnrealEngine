@@ -19,8 +19,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bCreateSpawnableCameras = true;
 	bShowRangeSlider = false;
 	bIsSnapEnabled = true;
-	bSnapKeyTimesToKeys = true;
-	bSnapSectionTimesToSections = true;
+	bSnapKeyTimesToKeys = false;
+	bSnapSectionTimesToSections = false;
 	bSnapPlayTimeToKeys = false;
 	bSnapPlayTimeToSections = false;
 	bSnapPlayTimeToMarkers = false;
