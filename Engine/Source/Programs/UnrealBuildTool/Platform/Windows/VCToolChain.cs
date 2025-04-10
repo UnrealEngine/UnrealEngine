@@ -780,6 +780,18 @@ namespace UnrealBuildTool
 				AddSystemIncludePath(Arguments, DirectoryReference.Combine(EnvVars.CompilerDir, "crt", "src"), Target.WindowsPlatform.Compiler, CompileEnvironment.RootPaths);
 			}
 
+			if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
+			{
+				if (Target.WindowsPlatform.Compiler.IsClang())
+				{
+					Arguments.Add("-fsanitize=undefined");
+				}
+				else
+				{
+					Arguments.Add("/fsanitize=undefined");
+				}
+			}
+
 			if (Target.WindowsPlatform.bEnableLibFuzzer)
 			{
 				if (Target.WindowsPlatform.Compiler.IsClang())
@@ -1716,6 +1728,29 @@ namespace UnrealBuildTool
 					}
 
 					LinkEnvironment.Libraries.Add(FileReference.Combine(ASanRuntimeDir, $"clang_rt.asan_dynamic_runtime_thunk-{ASanArchSuffix}.lib"));
+				}
+			}
+
+			if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
+			{
+				// With clang we seemingly need to explicitly pass the .lib's to link against for UBSan.
+				if (Target.WindowsPlatform.Compiler.IsClang())
+				{
+					DirectoryReference UBSanRuntimeDir;
+					string UBSanArchSuffix;
+					if (EnvVars.Architecture == UnrealArch.X64)
+					{
+						VersionNumber ClangVersion = Target.WindowsPlatform.Compiler == WindowsCompiler.Intel ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
+						UBSanRuntimeDir = DirectoryReference.Combine(EnvVars.CompilerDir, "lib", "clang", $"{ClangVersion.Components[0]}", "lib", "windows");
+						//UBSanRuntimeDir = DirectoryReference.Combine(EnvVars.ToolChainDir, "lib", "x64");
+						UBSanArchSuffix = "x86_64";
+					}
+					else
+					{
+						throw new BuildException("Unsupported build architecture for Undefined Behavior Sanitizer");
+					}
+					string UBSanRuntimeLib = $"clang_rt.ubsan_standalone-{UBSanArchSuffix}.lib";
+					LinkEnvironment.Libraries.Add(FileReference.Combine(UBSanRuntimeDir, UBSanRuntimeLib));
 				}
 			}
 		}

@@ -487,12 +487,19 @@ namespace UnrealBuildTool
 		public string? ProductName;
 
 		/// <summary>
-		/// Enables address sanitizer (ASan). Only supported for Visual Studio 2019 16.7.0 and up.
+		/// Enables address sanitizer (ASan)
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAddressSanitizer")]
 		[CommandLine("-EnableASan")]
 		public bool bEnableAddressSanitizer = false;
 
+		/// <summary>
+		/// Enables undefined behavior sanitizer (UBSan)
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
+		[CommandLine("-EnableUBSan")]
+		public bool bEnableUndefinedBehaviorSanitizer = false;
+		
 		/// <summary>
 		/// Enables instrumentation.
 		/// </summary>
@@ -501,7 +508,7 @@ namespace UnrealBuildTool
 		public bool bEnableInstrumentation = false;
 
 		/// <summary>
-		/// Enables LibFuzzer. Only supported for Visual Studio 2022 17.0.0 and up.
+		/// Enables LibFuzzer.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableLibFuzzer")]
 		[CommandLine("-EnableLibFuzzer")]
@@ -973,6 +980,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
 
+		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
+
 		public bool bEnableInstrumentation => Inner.bEnableInstrumentation;
 
 		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
@@ -1299,6 +1308,15 @@ namespace UnrealBuildTool
 						// We always use clang linker with AutoRTFM.
 						Target.WindowsPlatform.bAllowClangLinker = true;
 						break;
+				}
+			}
+
+			if (Target.WindowsPlatform.bEnableUndefinedBehaviorSanitizer)
+			{
+				// UBSan currently requires a clang toolchain
+				if (!Target.WindowsPlatform.Compiler.IsClang())
+				{
+					Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 				}
 			}
 
