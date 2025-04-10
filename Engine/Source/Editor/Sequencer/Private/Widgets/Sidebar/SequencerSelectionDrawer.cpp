@@ -436,7 +436,7 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 
 	if (!WeakTrackObjects.IsEmpty())
 	{
-		SequencerHelpers::BuildEditTrackMenu(Sequencer, WeakTrackObjects, MenuBuilder, false);
+		SequencerHelpers::BuildEditTrackMenu(WeakSequencer, WeakTrackObjects, MenuBuilder, false);
 	}
 
 	// Only show section details for a selected track/trackrow if a single infinite section on the row
