@@ -96,9 +96,18 @@ namespace UnrealGameSync
 				await using ServiceProvider serviceProvider = services.BuildServiceProvider();
 
 				ICloudStorage cloudStorage = serviceProvider.GetRequiredService<ICloudStorage>();
-
+				ILogger logger = serviceProvider.GetRequiredService<ILogger<ArtifactDownload>>();
 				progress.Report("Connecting to server...");
-				await cloudStorage.DownloadBuildFromUriAsync(baseUri, outputDir, progress, cancellationToken);
+				bool failure = await cloudStorage.DownloadBuildFromUriAsync(baseUri, outputDir, progress, cancellationToken);
+
+				if (!failure)
+				{
+					logger.LogInformation("Download complete");
+				}
+				else
+				{
+					logger.LogError("Failed to delete from {Url} to {OutputDirectory}", baseUri, outputDir);
+				}
 			}
 		}
 
