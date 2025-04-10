@@ -1356,7 +1356,8 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 			}
 		}
 	}
-	
+
+	TGuardValue<bool> Guard(Delegates.bIsChangingRigHierarchy, true);
 	ClearSelection();
 
 	for (const TPair<UControlRig*, TArray<FRigElementKey>>& RigAndKeys : RigAndSelection)
