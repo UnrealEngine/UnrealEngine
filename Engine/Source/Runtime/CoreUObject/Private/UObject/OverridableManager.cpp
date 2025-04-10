@@ -154,7 +154,7 @@ void FOverridableManager::RestoreOverrideState(TNotNull<const UObject*> OldObjec
 EOverriddenState FOverridableManager::GetOverriddenState(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
-	if(const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(Object))
+	if (const FOverriddenPropertySet* OverriddenProperties = GetOverriddenProperties(Object))
 	{
 		// Transient should not affect the overridden state
 		if (Object->HasAnyFlags(RF_Transient))
@@ -318,7 +318,7 @@ EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation
 void FOverridableManager::ClearOverrides(TNotNull<UObject*> Object)
 {
 #if WITH_EDITORONLY_DATA
-	if(FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
+	if (FOverriddenPropertySet* ThisObjectOverriddenProperties = OverriddenObjectAnnotations.Find(Object))
 	{
 		ThisObjectOverriddenProperties->Reset();
 	}
@@ -398,7 +398,7 @@ void FOverridableManager::HandleObjectsReInstantiated(const TMap<UObject*, UObje
 	const TMap<const UObjectBase *, FOverriddenPropertyAnnotation>& AnnotationMap = OverriddenObjectAnnotations.GetAnnotationMap();
 	for (const auto& Pair : AnnotationMap)
 	{
-		if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
+		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 		{
 			OverriddenProperties->HandleObjectsReInstantiated(OldToNewInstanceMap);
 		}
@@ -411,12 +411,12 @@ void FOverridableManager::AddReferencedObjects(FReferenceCollector& Collector)
 #if WITH_EDITORONLY_DATA
 	// This isn't great but this object implements this FGCObject interface just to so 
 	// that the replace references archives go through this object
-	if (GIsReinstancing)
+	if (!GIsGarbageCollecting)
 	{
 		const TMap<const UObjectBase *, FOverriddenPropertyAnnotation>& AnnotationMap = OverriddenObjectAnnotations.GetAnnotationMap();
 		for (const auto& Pair : AnnotationMap)
 		{
-			if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
+			if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 			{
 				OverriddenProperties->AddReferencedObjects(Collector);
 			}
@@ -431,7 +431,7 @@ void FOverridableManager::HandleDeadObjectReferences(const TSet<UClass*>& DeadCl
 	const TMap<const UObjectBase *, FOverriddenPropertyAnnotation>& AnnotationMap = OverriddenObjectAnnotations.GetAnnotationMap();
 	for (const auto& Pair : AnnotationMap)
 	{
-		if( FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
+		if (FOverriddenPropertySet* OverriddenProperties = Pair.Value.OverriddenProperties.Get())
 		{
 			OverriddenProperties->HandleDeadObjectReferences(ActiveInstances, TemplateInstances);
 		}

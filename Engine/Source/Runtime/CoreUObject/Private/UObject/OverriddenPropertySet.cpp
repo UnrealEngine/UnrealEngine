@@ -403,9 +403,9 @@ void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*,
 	}
 }
 
-void FOverriddenPropertyNodeID::AddReferencedObjects(FReferenceCollector& Collector)
+void FOverriddenPropertyNodeID::AddReferencedObjects(FReferenceCollector& Collector, UObject* Owner)
 {
-	Collector.AddReferencedObject(Object);
+	Collector.AddReferencedObject(Object, Owner);
 }
 
 void FOverriddenPropertyNodeID::HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances)
@@ -1623,11 +1623,11 @@ void FOverriddenPropertySet::AddReferencedObjects(FReferenceCollector& Collector
 {
 	for (FOverriddenPropertyNode& Node : OverriddenPropertyNodes)
 	{
-		Node.NodeID.AddReferencedObjects(Collector);
+		Node.NodeID.AddReferencedObjects(Collector, Owner);
 		for (auto& Pair : Node.SubPropertyNodeKeys)
 		{
-			Pair.Key.AddReferencedObjects(Collector);
-			Pair.Value.AddReferencedObjects(Collector);
+			Pair.Key.AddReferencedObjects(Collector, Owner);
+			Pair.Value.AddReferencedObjects(Collector, Owner);
 		}
 	}
 }
