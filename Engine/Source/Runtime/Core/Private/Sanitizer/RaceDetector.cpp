@@ -37,6 +37,12 @@ UE_TRACE_CHANNEL_DEFINE(RaceDetectorChannel);
 #define WITH_RACEDETECTOR_CHECK 0
 #define WITH_RACEDETECTOR_DEBUG 0
 
+#if WITH_RACEDETECTOR_CHECK
+#define RACEDETECTOR_CHECK(cond) check(cond)
+#else
+#define RACEDETECTOR_CHECK(cond)
+#endif
+
 #if WITH_RACEDETECTOR_DEBUG
 UE_DISABLE_OPTIMIZATION
 #endif
@@ -324,7 +330,9 @@ namespace UE::Sanitizer::RaceDetector {
 			Ptr -= ShadowMemorySize;
 		}
 
-		return ShadowMemoryBase + (Ptr >> 3) * sizeof(FShadowMemory);
+		UPTRINT Result = ShadowMemoryBase + (Ptr >> 3) * sizeof(FShadowMemory);
+		RACEDETECTOR_CHECK(Result >= ShadowMemoryBase && Result < ShadowClockBase);
+		return Result;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FShadowMemory* GetShadowMemory(UPTRINT Ptr)
@@ -350,7 +358,9 @@ namespace UE::Sanitizer::RaceDetector {
 			Ptr -= ShadowMemorySize;
 		}
 
-		return ShadowClockBase + (Ptr >> 3) * sizeof(FShadowClockBankSlot);
+		UPTRINT Result = ShadowClockBase + (Ptr >> 3) * sizeof(FShadowClockBankSlot);
+		RACEDETECTOR_CHECK(Result >= ShadowMemoryBase && Result < ShadowMemoryEnd);
+		return Result;
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FShadowClockBankSlot* GetShadowClockBank(UPTRINT Ptr)
@@ -364,57 +374,74 @@ namespace UE::Sanitizer::RaceDetector {
 		return (FShadowClockBankSlot*)ShadowMemoryAddress;
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(void* SyncAddr)
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void PushSyncObjectBank(FSyncObjectBank* SyncObjectBank)
 	{
-		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
-
-		if (ClockBankSlot->SyncObjectBank == nullptr)
+		while (true)
 		{
-			FSyncObjectBank* SyncObjectBank = new FSyncObjectBank();
-			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, SyncObjectBank, nullptr) != nullptr)
-			{
-				// Should not happen very often, and at most once per thread taking part of the race
-				delete SyncObjectBank;
-			}
-			else
-			{
-				SyncObjectBank->AddRef();
+			FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)SyncObjectBankHead;
+			SyncObjectBank->Next = LocalSyncBankHead;
 
-				// Publish the object in the linked-list
-				while (true)
-				{
-					FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)SyncObjectBankHead;
-					SyncObjectBank->Next = LocalSyncBankHead;
-
-					if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&SyncObjectBankHead, SyncObjectBank, LocalSyncBankHead) == LocalSyncBankHead)
-					{
-						break;
-					}
-				}
+			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&SyncObjectBankHead, SyncObjectBank, LocalSyncBankHead) == LocalSyncBankHead)
+			{
+				break;
 			}
 		}
-
-		UPTRINT Index = UPTRINT(SyncAddr) & 7;
-		return FSyncObjectRef(ClockBankSlot->SyncObjectBank, ClockBankSlot->SyncObjectBank->GetSyncObject(Index));
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES bool HasInstrumentedAtomics()
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr)
 	{
-		FInstrumentationScope InstrumentationScope;
-		// Very handy way of knowing if we still have any clock banks left.
-		// This will make sure all the refcounting works and that we can free everything properly.
-		return GetSyncObjectMemoryUsage() != 0;
-	}
+		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
+		const UPTRINT Index = UPTRINT(SyncAddr) & 7;
+		RACEDETECTOR_CHECK(Context.BankHazard == nullptr);
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetInstrumentedAtomics()
-	{
-		FInstrumentationScope InstrumentationScope;
-		FSyncObjectBank* ClockBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedExchangePtr((void**)&SyncObjectBankHead, nullptr);
-		while (ClockBank)
+		// This can race with ResetShadow so use Hazard Pointer mechanism to avoid
+		// the object bank from being deleted while we're still adding a refcount to it.
+		while (true)
 		{
-			FSyncObjectBank* ToDelete = ClockBank;
-			ClockBank = ClockBank->Next;
-			ToDelete->Release();
+			FSyncObjectBank* LocalBank = ClockBankSlot->SyncObjectBank;
+			if (LocalBank == nullptr)
+			{
+				FSyncObjectBank* NewObjectBank = new FSyncObjectBank();
+
+				// When publishing in shadow memory, we need to make sure the refcount is not 0, since another thread could try to use
+				// the newly published bank from the shadow, perform an AddRef and then release it and we'd end up with
+				// an invalid NewObjectBank before even starting to use it.
+				RACEDETECTOR_CHECK(NewObjectBank->GetRefCount() == 1);
+
+				FSyncObjectBank* OldObjectBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, NewObjectBank, nullptr);
+				if (OldObjectBank == nullptr)
+				{
+					LocalBank = NewObjectBank;
+
+					// Take our refcount now so that we don't have to do any hazard pointer handling.
+					FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
+
+					// Publish the object in the linked-list
+					// The creation ref-count is now owned by the linked-list
+					PushSyncObjectBank(LocalBank);
+
+					Context.BankHazard = nullptr;
+					return MoveTemp(Result);
+				}
+
+				LocalBank = OldObjectBank;
+
+				// Should not happen very often, and at most once per thread taking part of the race
+				int32 Result = NewObjectBank->Release();
+				RACEDETECTOR_CHECK(Result == 0);
+			}
+
+			Context.BankHazard = LocalBank;
+			FPlatformMisc::AsymmetricThreadFenceLight();
+
+			// Confirm that the entry is still in the shadow slot, otherwise we iterate again as our
+			// hazard pointer protection wouldn't be guaranteed.
+			if (LocalBank == ClockBankSlot->SyncObjectBank)
+			{
+				FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
+				Context.BankHazard = nullptr;
+				return MoveTemp(Result);
+			}
 		}
 	}
 
@@ -881,7 +908,7 @@ namespace UE::Sanitizer::RaceDetector {
 			return;
 		}
 
-		FSyncObjectRef Atomic = GetSyncObject(AtomicAddr);
+		FSyncObjectRef Atomic = GetSyncObject(Context, AtomicAddr);
 
 		if (AccessType == ACCESS_TYPE_ATOMIC_READ_WRITE && IsAtomicOrderAcquireRelease(Order))
 		{
@@ -918,7 +945,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 		else
 		{
-			GetSyncObject(AtomicAddr)->SyncWithFailureSupport(Context, AtomicOp, AccessType, SuccessOrder, FailureOrder, ReturnAddress, AtomicAddr, OpName,
+			GetSyncObject(Context, AtomicAddr)->SyncWithFailureSupport(Context, AtomicOp, AccessType, SuccessOrder, FailureOrder, ReturnAddress, AtomicAddr, OpName,
 				[&Context, AtomicAddr, Size, AccessType, ReturnAddress, &SuccessOrder, OpName, &bHasAddedCallstackFrame](FAtomicMemoryOrder ActualOrder) INSTRUMENTATION_FUNCTION_ATTRIBUTES
 				{
 					InstrumentAccess(Context, AtomicAddr, Size, AccessType, ActualOrder, ReturnAddress, OpName, bHasAddedCallstackFrame);
@@ -979,6 +1006,23 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void UnhookInstrumentation();
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void HookInstrumentation();
+		
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES TSet<FSyncObjectBank*> GatherBankHazards()
+	{
+		// Make sure all threads have published their BankHazard
+		FPlatformMisc::AsymmetricThreadFenceHeavy();
+
+		TSet<FSyncObjectBank*> Hazards;
+		TReadScopeLock Scope(ContextMappingLock);
+		for (auto& Pair : ContextMapping)
+		{
+			if (FSyncObjectBank* BankHazard = Pair.Value->BankHazard)
+			{
+				Hazards.Add(BankHazard);
+			}
+		}
+		return Hazards;
+	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetShadow()
 	{
@@ -995,7 +1039,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Started\n"), Platform::GetCurrentThreadId());
 
-		bIsResettingShadow = true;
+		FPlatformAtomics::InterlockedExchange((volatile int8*)&bIsResettingShadow, (int8)1);
 
 		if (bRaceDetectorActive)
 		{
@@ -1006,10 +1050,32 @@ namespace UE::Sanitizer::RaceDetector {
 		// both collections are empty and coherent to together to avoid false positives.
 		do
 		{
+			// This need to synchronize with GetSyncObject so null the list before resetting shadow memory
+			FSyncObjectBank* ClockBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedExchangePtr((void**)&SyncObjectBankHead, nullptr);
+			
 			ResetShadowMemory();
-			ResetInstrumentedAtomics();
 
-		} while (Platform::HasShadowMemoryMapped() || HasInstrumentedAtomics());
+			TSet<FSyncObjectBank*> Hazards = GatherBankHazards();
+
+			// Garbage collect what we can and put back what we can't.
+			while (ClockBank)
+			{
+				FSyncObjectBank* ToDelete = ClockBank;
+				ClockBank = ClockBank->Next;
+
+				if (Hazards.Contains(ToDelete))
+				{
+					// Put it back in the list for next try.
+					PushSyncObjectBank(ToDelete);
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %p was in hazard list\n"), Platform::GetCurrentThreadId(), ToDelete);
+				}
+				else
+				{
+					ToDelete->Release();
+				}
+			}
+
+		} while (Platform::HasShadowMemoryMapped());
 
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Ended\n"), Platform::GetCurrentThreadId());
 		
@@ -1533,7 +1599,7 @@ extern "C" {
 		bool bHasAddedCallstackFrame = true;
 		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_RELEASE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
 
-		FSyncObjectRef Atomic = GetSyncObject(addr);
+		FSyncObjectRef Atomic = GetSyncObject(Context, addr);
 		Atomic->SyncRelease(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensBefore"));
 		Context.IncrementClock();
 		RemoveCallstackFrame(Context);
@@ -1549,7 +1615,7 @@ extern "C" {
 		bool bHasAddedCallstackFrame = true;
 		InstrumentAccess(Context, addr, sizeof(UPTRINT), ACCESS_TYPE_ATOMIC_READ, FAtomicMemoryOrder::MEMORY_ORDER_ACQUIRE, _ReturnAddress(), TEXT("AnnotateHappensBefore"), bHasAddedCallstackFrame);
 
-		FSyncObjectRef Atomic = GetSyncObject(addr);
+		FSyncObjectRef Atomic = GetSyncObject(Context, addr);
 		Atomic->SyncAcquire(Context, []() {}, _ReturnAddress(), addr, TEXT("AnnotateHappensAfter"));
 		Context.IncrementClock();
 		RemoveCallstackFrame(Context);

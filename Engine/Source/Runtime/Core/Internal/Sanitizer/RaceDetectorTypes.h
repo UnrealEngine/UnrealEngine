@@ -646,6 +646,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	};
 
+	struct FSyncObjectBank;
 	// ------------------------------------------------------------------------------
 	// Race Detector Context.
 	// ------------------------------------------------------------------------------
@@ -689,6 +690,8 @@ namespace UE::Sanitizer::RaceDetector {
 		FClock StandbyClock;
 		// Each thread holds a bank of clocks to synchronize with every other context.
 		FClockBank ClockBank;
+		// Hazard pointer used between GetSyncObject and ResetShadow
+		FSyncObjectBank* BankHazard = nullptr;
 		// We need to keep the callstack for each thread 
 		static constexpr SIZE_T MaxCallstackSize = 1024; // Yes, callstacks can get huge in UE!
 		void* CurrentCallstack[MaxCallstackSize];
@@ -737,7 +740,6 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 	};
 
-	struct FSyncObjectBank;
 	class FSyncObject
 	{
 	public:
@@ -934,22 +936,29 @@ namespace UE::Sanitizer::RaceDetector {
 		// We maintain a linked list of clock banks for recycling purpose
 		FSyncObjectBank* Next = 0;
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void AddRef()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 AddRef()
 		{
-			FPlatformAtomics::InterlockedIncrement(&RefCount);
+			return FPlatformAtomics::InterlockedIncrement(&RefCount);
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void Release()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Release()
 		{
-			if (FPlatformAtomics::InterlockedDecrement(&RefCount) == 0)
+			int32 NewRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
+			if (NewRefCount == 0)
 			{
 				delete this;
 			}
+			return NewRefCount;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetRefCount() const
+		{
+			return RefCount;
 		}
 
 		static volatile int64 ObjectCount;
 	private:
-		volatile int32 RefCount = 0;
+		volatile int32 RefCount = 1;
 
 		// Save space by allocating the first sync object as part of the bank itself.
 		// Most of the time the sync object will be at offset 0.
@@ -977,9 +986,17 @@ namespace UE::Sanitizer::RaceDetector {
 
 		// Not needed for now
 		FSyncObjectRef(const FSyncObjectRef&) = delete;
-		FSyncObjectRef(FSyncObjectRef&&) = delete;
 		FSyncObjectRef& operator=(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(FSyncObjectRef&&) = delete;
+
+		FSyncObjectRef(FSyncObjectRef&& Other)
+		{
+			Bank = Other.Bank;
+			Object = Other.Object;
+
+			Other.Bank = nullptr;
+			Other.Object = nullptr;
+		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FSyncObject* operator->() const
 		{
@@ -993,7 +1010,10 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void Release()
 		{
-			Bank->Release();
+			if (Bank)
+			{
+				Bank->Release();
+			}
 		}
 
 		FSyncObjectBank* Bank;

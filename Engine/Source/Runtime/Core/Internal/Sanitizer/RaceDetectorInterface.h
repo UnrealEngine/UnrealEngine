@@ -88,7 +88,7 @@ namespace UE::Sanitizer::RaceDetector {
 	// Releases the current thread context.
 	void ReleaseCurrentContext();
 	// Returns a sync object for the given address, initialize one if there isn't one already.
-	FSyncObjectRef GetSyncObject(void* SyncAddr);
+	FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr);
 }
 
 #endif // USING_INSTRUMENTATION
