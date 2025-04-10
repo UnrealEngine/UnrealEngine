@@ -113,6 +113,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "TextureResource.h"
+#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
 
@@ -3263,8 +3264,11 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				const bool RightMouseButtonDown = InViewport->KeyState(EKeys::RightMouseButton);
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
+				// Some functionality can be skipped if new gizmos and ITF drag tools are active
+				const bool bUseLegacyGizmoDragTools = !(UEditorInteractiveGizmoManager::UsesNewTRSGizmos() && UE::Editor::DragTools::UseEditorDragTools());
+
 				// If duplicate dragging . . .
-				if ( IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) )
+				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && bUseLegacyGizmoDragTools)
 				{
 					// The widget has been offset, so check if we should duplicate the selection.
 					if ( bDuplicateOnNextDrag )
@@ -3372,7 +3376,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				ModeTools->PivotLocation += Drag;
 				ModeTools->SnappedLocation += Drag;
 
-				if( IsShiftPressed() )
+				if (IsShiftPressed() && !UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
 				{
 					bApplyCameraSpeedScaleByDistance = false;
 					FVector CameraDelta( Drag );

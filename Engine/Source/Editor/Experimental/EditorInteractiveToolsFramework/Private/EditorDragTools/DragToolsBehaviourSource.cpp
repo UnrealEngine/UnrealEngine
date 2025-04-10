@@ -10,6 +10,7 @@
 #include "EditorDragTools/EditorViewportChange.h"
 #include "EditorModeManager.h"
 #include "EditorDragTools/EditorDuplicateDragSelection.h"
+#include "EditorDragTools/EditorMoveCameraWithObject.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
 void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
@@ -194,6 +195,17 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		KeyModifierInputBehavior->Initialize(
 			DuplicateDragSelection.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
 		);
+		KeyModifierInputBehavior->SetDefaultPriority(HANDLED_BEFORE_GIZMO_PRIORITY);
+
+		BehaviorSet->Add(KeyModifierInputBehavior);
+	}
+
+	// Move Camera with selection
+	{
+		MoveCameraWithObject = MakeShared<FEditorMoveCameraWithObject>(ToolManager);
+
+		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
+		KeyModifierInputBehavior->Initialize(MoveCameraWithObject.Get(), UE::Editor::DragTools::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
 		KeyModifierInputBehavior->SetDefaultPriority(HANDLED_BEFORE_GIZMO_PRIORITY);
 
 		BehaviorSet->Add(KeyModifierInputBehavior);

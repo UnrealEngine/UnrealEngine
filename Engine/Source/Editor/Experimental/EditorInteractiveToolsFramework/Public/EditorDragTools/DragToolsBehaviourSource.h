@@ -9,6 +9,7 @@
 
 class FEditorDuplicateDragSelection;
 class FEditorDragToolBehaviorTarget;
+class FEditorMoveCameraWithObject;
 class UEditorInteractiveToolsContext;
 
 /**
@@ -65,6 +66,11 @@ private:
 	 * Duplicate dragged selection tool
 	 */
 	TSharedPtr<FEditorDuplicateDragSelection> DuplicateDragSelection;
+
+	/**
+	 * Move camera together with dragged selection
+	 */
+	TSharedPtr<FEditorMoveCameraWithObject> MoveCameraWithObject;
 
 	/**
 	 * Which type of Drag tool is currently active
