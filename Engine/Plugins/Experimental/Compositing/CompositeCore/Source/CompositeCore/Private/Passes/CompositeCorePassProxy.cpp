@@ -14,7 +14,7 @@ namespace UE
 	namespace CompositeCore
 	{
 		FPassOutput::FPassOutput(FScreenPassTexture InTexture, FResourceMetadata InMetadata, TOptional<ResourceId> InOverride)
-			: Resource(MoveTemp(InTexture), MoveTemp(InMetadata))
+			: Resource({ MoveTemp(InTexture), MoveTemp(InMetadata) })
 			, Override(InOverride)
 		{
 		}
