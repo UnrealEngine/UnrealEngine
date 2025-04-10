@@ -472,6 +472,7 @@ void UEditorEngine::EndPlayMap()
 			Object->MarkAsGarbage();
 		};
 		ForEachObjectWithOuter(*It, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+		It->MarkAsGarbage();
 	}
 
 	// Flush any render commands and released accessed UTextures and materials to give them a chance to be collected.
@@ -510,6 +511,14 @@ void UEditorEngine::EndPlayMap()
 			{
 				LeakedObjectsSet.Add(ObjectPackage);
 			}
+		}
+	}
+
+	for (TObjectIterator<UGameInstance> It; It; ++It)
+	{
+		if (It->HasAnyInternalFlags(EInternalObjectFlags::Garbage))
+		{
+			LeakedObjectsSet.Add(*It);
 		}
 	}
 
