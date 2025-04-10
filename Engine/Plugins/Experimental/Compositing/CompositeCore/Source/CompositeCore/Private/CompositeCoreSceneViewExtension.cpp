@@ -356,7 +356,10 @@ TSortedMap<int32, UE::CompositeCore::FPassInput> FCompositeCoreSceneViewExtensio
 	TSortedMap<int32, FPassInput> InputOverrides;
 	InputOverrides.Reserve(2 + ExternalInputs_RenderThread.Num());
 
-	InputOverrides.Emplace(BUILT_IN_EMPTY_ID, FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) });
+	{
+		FPassInput& Resource = InputOverrides.Add(BUILT_IN_EMPTY_ID);
+		Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
+	}
 
 	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
 	if (CompositeRenderPassPtr != nullptr)
