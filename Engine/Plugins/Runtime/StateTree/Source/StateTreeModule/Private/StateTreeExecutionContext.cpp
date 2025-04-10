@@ -4876,7 +4876,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 						CurrentStatus = UE::StateTree::ExecutionContext::Private::CastToRunStatus(FrameTasksStatus);
 						FrameIndexToStart = ParentFrameIndex;
-						StateIndexToStart = ParentLinkedState.Index;
+						StateIndexToStart = ParentFrame.ActiveStates.Num() - 1;
 						break;
 					}
 				}
