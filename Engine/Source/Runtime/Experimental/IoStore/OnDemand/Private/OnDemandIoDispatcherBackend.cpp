@@ -722,6 +722,7 @@ private:
 	bool Resolve(FIoRequestImpl* Request);
 
 	void ConditionallyStartBackendThread();
+	void IssueHttpRequest(FChunkRequest* ChunkRequest);
 	void CompleteRequest(FChunkRequest* ChunkRequest);
 	void CompleteCacheRead(FChunkRequest* ChunkRequest);
 	bool ResolveDefaultHostGroup();
@@ -940,6 +941,35 @@ void FOnDemandIoBackend::ConditionallyStartBackendThread()
 #endif // UE_ENABLE_REQUEST_THREAD
 }
 
+void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
+{
+#if UE_ENABLE_REQUEST_THREAD
+
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
+		{
+			ChunkRequest->Chunk = MoveTemp(Data);
+
+			if (IsHttpStatusOk(StatusCode))
+			{
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ChunkRequest]()
+					{
+						CompleteRequest(ChunkRequest);
+					}, GetRequestCompletionTaskPriority());
+			}
+			else
+			{
+				CompleteRequest(ChunkRequest);
+			}
+		});
+
+	check(ChunkRequest->HttpRequest != nullptr);
+#else
+	Stats.OnHttpEnqueue();
+	HttpRequests.EnqueueByPriority(ChunkRequest);
+	TickBackendEvent->Trigger();
+#endif //UE_ENABLE_REQUEST_THREAD
+}
 
 void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 {
@@ -1081,21 +1111,7 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 		return;
 	}
 
-#if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
-		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
-		{
-			ChunkRequest->Chunk = MoveTemp(Data);
-			CompleteRequest(ChunkRequest);
-		});
-
-	check(ChunkRequest->HttpRequest != nullptr);
-
-#else
-	Stats.OnHttpEnqueue();
-	HttpRequests.EnqueueByPriority(ChunkRequest);
-	TickBackendEvent->Trigger();
-#endif //UE_ENABLE_REQUEST_THREAD
+	IssueHttpRequest(ChunkRequest);
 }
 
 bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
@@ -1181,20 +1197,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
 
-#if UE_ENABLE_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
-		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
-		{
-			ChunkRequest->Chunk = MoveTemp(Data);
-			CompleteRequest(ChunkRequest);
-		});
-
-	check(ChunkRequest->HttpRequest != nullptr);
-#else
-	Stats.OnHttpEnqueue();
-	HttpRequests.EnqueueByPriority(ChunkRequest);
-	TickBackendEvent->Trigger();
-#endif // UE_ENABLE_REQUEST_THREAD
+	IssueHttpRequest(ChunkRequest);
 
 	return true;
 }

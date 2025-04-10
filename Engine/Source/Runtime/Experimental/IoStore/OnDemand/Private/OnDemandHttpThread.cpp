@@ -14,7 +14,6 @@
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
 #include "Statistics.h"
-#include "Tasks/Task.h"
 
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
 static const TCHAR* LexToString(EThreadPriority Priority)
@@ -60,8 +59,6 @@ extern bool GIasHttpAllowChunkedXfer;
 extern int32 GIasHttpConcurrentRequests;
 extern int32 GIasHttpRateLimitKiBPerSecond;
 extern int32 GIasHttpPollTimeoutMs;
-
-extern UE::Tasks::ETaskPriority GetRequestCompletionTaskPriority();
 
 const int32 GREPLACEOnDemandBackendThreadPriorities[5] =
 {
@@ -302,11 +299,8 @@ void FOnDemandThread::TickRequests()
 
 								FOnDemandIoBackendStats::Get()->OnHttpGet(HttpResponse.Body.DataSize(), HttpResponse.DurationMilliseconds);
 
-								UE::Tasks::Launch(UE_SOURCE_LOCATION, [HttpRequest, StatusCode = HttpResponse.StatusCode, ErrorReason = MoveTemp(HttpResponse.Reason), Data = MoveTemp(HttpResponse.Body)]() mutable
-									{
-										HttpRequest->OnRequestCompleted(StatusCode, ErrorReason, MoveTemp(Data));
-										FOnDemandThread::Get().DestroyRequest(HttpRequest); // Don't pass the this pointer into the lambda to keep it below the small task allocation size
-									}, GetRequestCompletionTaskPriority());
+								HttpRequest->OnRequestCompleted(HttpResponse.StatusCode, HttpResponse.Reason, MoveTemp(HttpResponse.Body));
+								DestroyRequest(HttpRequest);
 							}
 							else
 							{

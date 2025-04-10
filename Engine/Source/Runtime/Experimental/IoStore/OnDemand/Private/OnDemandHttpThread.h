@@ -42,11 +42,33 @@ public:
 
 	static FOnDemandThread& Get();
 	
+	/**
+	 * Issue a http request to read from a chunk.
+	 * 
+	 * @param ChunkInfo		Info about the chunk to be read
+	 * @param ReadRange		The range from within the chunk to read. A default FIoOffsetAndLength will read the entire chunk.
+	 * @CompletionCallback	A callback that will be invoked when the http request has completed. This will be invoked on the
+	 *						thread that the http requests are being processed on and will block new requests being queued so
+	 *						care should be taken to do as little work in the callback as possible.
+	 * @return				A handle representing the request which can be used to modify it while the request is still in
+	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
+	 */
 	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
+	
+	/**
+	 * Issue a http request to read from a chunk.
+	 *
+	 * @param ChunkInfo		Info about the chunk to be read
+	 * @param ReadRange		The range from within the chunk to read. A default FIoOffsetAndLength will read the entire chunk.
+	 * @CompletionCallback	A callback that will be invoked when the http request has completed. This will be invoked on the
+	 *						thread that the http requests are being processed on and will block new requests being queued so
+	 *						care should be taken to do as little work in the callback as possible.
+	 * @return				A handle representing the request which can be used to modify it while the request is still in
+	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
+	 */
 	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
 
 	void ReprioritizeRequest(FRequestHandle Request);
-
 	void CancelRequest(FRequestHandle Request);
 
 	FOnTickIdle& OnTickIdle()
