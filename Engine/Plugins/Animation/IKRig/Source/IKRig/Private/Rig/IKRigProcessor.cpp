@@ -415,7 +415,10 @@ const FIKRigSolverBase* FIKRigProcessor::GetSolver(const int32 InSolverIndex) co
 
 void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAsset)
 {
-	check(SourceAsset)
+	if (!IsValid(SourceAsset))
+	{
+		return;
+	}
 	
 	if (!bInitialized)
 	{
@@ -426,17 +429,7 @@ void FIKRigProcessor::CopyAllSettingsFromAsset(const UIKRigDefinition* SourceAss
 	const TArray<UIKRigEffectorGoal*>& AssetGoals =  SourceAsset->GetGoalArray();
 	for (const UIKRigEffectorGoal* AssetGoal : AssetGoals)
 	{
-		if (FIKRigGoal* Goal = GoalContainer.FindGoalByName(AssetGoal->GoalName))
-		{
-			Goal->Position = AssetGoal->CurrentTransform.GetTranslation();
-			Goal->Rotation = AssetGoal->CurrentTransform.GetRotation().Rotator();
-			Goal->RotationAlpha = AssetGoal->RotationAlpha;
-			Goal->PositionAlpha = AssetGoal->PositionAlpha;
-		}
-		else
-		{
-			SetIKGoal(AssetGoal);
-		}
+		SetIKGoal(AssetGoal);
 	}
 
 	// copy solver settings
