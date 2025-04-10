@@ -26,6 +26,7 @@
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundGraphNode.h"
 #include "MetasoundLog.h"
 #include "MetasoundRouter.h"
 #include "MetasoundTrace.h"
@@ -104,118 +105,6 @@ namespace Metasound::Frontend
 			}
 #endif // WITH_EDITOR
 		}
-
-		// FGraphNode is used to create unique INodes based off of a IGraph.
-		//
-		// Individual nodes need to reflect their InstanceName and InstanceID, but otherwise
-		// they simply encapsulate a shared set of behavior. To minimize memory usage, a single
-		// shared IGraph is used for all nodes referring to the same IGraph.
-		class FGraphNode : public INode
-		{
-			// This adapter class forwards the correct FBuilderOperatorParams
-			// to the graph's operator creation method. Many operator creation
-			// methods downcast the supplied INode in `FBuilderOperatorParams`
-			// and so it is required that it point to the correct runtime instance
-			// when calling CreateOperator(...)
-			class FGraphOperatorFactoryAdapter : public IOperatorFactory 
-			{
-			public:
-				FGraphOperatorFactoryAdapter(const IGraph& InGraph)
-				: Graph(&InGraph)
-				, GraphFactory(InGraph.GetDefaultOperatorFactory())
-				{
-				}
-
-				virtual ~FGraphOperatorFactoryAdapter() = default;
-
-				virtual TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults) override
-				{
-					// Create default data references for inputs which do not have data references
-					// already provided. These need to be created here, but the defaults
-					// cannot be piped into the wrapped graph. The wrapped graph cannot
-					// be modified. 
-					FInputVertexInterfaceData InputData = InParams.InputData;
-					CreateDefaultsIfNotBound(InParams.OperatorSettings, InputData);
-
-					FBuildOperatorParams ForwardParams 
-					{
-						*Graph,  // Point to correct INode instance
-						InParams.OperatorSettings,
-						InputData,
-						InParams.Environment,
-						InParams.Builder,
-						InParams.GraphRenderCost
-					};
-					return GraphFactory->CreateOperator(ForwardParams, OutResults);
-				}
-			private:
-				const IGraph* Graph; // Only store pointer because owning node keeps wrapped IGraph alive.  
-				FOperatorFactorySharedRef GraphFactory;
-			};
-
-		public:
-			FGraphNode(const FNodeInitData& InNodeInitData, TSharedRef<const IGraph> InGraphToWrap)
-			: FGraphNode(FNodeData(InNodeInitData.InstanceName, InNodeInitData.InstanceID, InGraphToWrap->GetMetadata().DefaultInterface), MoveTemp(InGraphToWrap))
-			{
-			}
-
-			FGraphNode(FNodeData InNodeData, TSharedRef<const IGraph> InGraphToWrap)
-			: NodeData(MoveTemp(InNodeData))
-			, Factory(MakeShared<FGraphOperatorFactoryAdapter>(*InGraphToWrap))
-			, Graph(MoveTemp(InGraphToWrap))
-			{
-			}
-
-			virtual const FName& GetInstanceName() const override
-			{
-				// Use the instance name of underlying graph because it refers
-				// to the actual asset name.
-				return Graph->GetInstanceName();
-			}
-
-			virtual const FGuid& GetInstanceID() const override
-			{
-				return NodeData.ID;
-			}
-
-			virtual const FNodeClassMetadata& GetMetadata() const override
-			{
-				return Graph->GetMetadata();
-			}
-
-			virtual const FVertexInterface& GetVertexInterface() const override
-			{
-				return NodeData.Interface;
-			}
-
-			virtual void SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral) override
-			{
-				if (FInputDataVertex* Vertex = NodeData.Interface.GetInputInterface().Find(InVertexName))
-				{
-					Vertex->SetDefaultLiteral(InLiteral);
-				}
-				else
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("Could not set default input. Could not find input vertex %s on node %s of node class %s"), *InVertexName.ToString(), *GetInstanceName().ToString(), *GetMetadata().ClassName.ToString());
-				}
-			}
-
-			virtual TSharedPtr<const IOperatorData> GetOperatorData() const override
-			{
-				return NodeData.OperatorData;
-			}
-
-			virtual FOperatorFactorySharedRef GetDefaultOperatorFactory() const override
-			{
-				return Factory;
-			}
-
-		private:
-
-			FNodeData NodeData;
-			TSharedRef<FGraphOperatorFactoryAdapter> Factory;
-			TSharedRef<const IGraph> Graph;
-		};
 
 
 		// FDocumentNodeClassRegistryEntry encapsulates a node registry entry for a FGraph

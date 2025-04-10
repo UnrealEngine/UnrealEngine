@@ -25,6 +25,8 @@ namespace Metasound
 
 namespace Metasound::Frontend
 {
+	// Forward declare
+	class IDataTypeRegistry;
 
 	/** FGraphBuilder builds a FFrontendGraph from a FMetasoundDocument
 	 * or FMetasoundFrontendClass.
@@ -32,6 +34,39 @@ namespace Metasound::Frontend
 	class METASOUNDFRONTEND_API FGraphBuilder
 	{
 	public:
+
+		struct FCreateNodeParams
+		{
+			/** Debug name used for logging errors and warnings */
+			const FString& DebugAssetName;
+			/** The Frontend representation of the node being created. */
+			const FMetasoundFrontendNode& FrontendNode; 
+			/** The Frontend Node Class representing the node. */
+			const FMetasoundFrontendClass& FrontendNodeClass; 
+			/** The Frontend Graph which contains the Frontend Node being created. */
+			const FMetasoundFrontendGraph& OwningFrontendGraph;
+			/** The Frontend Graph Class which contains the OwningFrontendGraph. */
+			const FMetasoundFrontendGraphClass& OwningFrontendGraphClass;
+
+			/** Optional ProxyDataCache. This is needed for creating nodes when being
+			 * executed off of the game thread. */
+			const Frontend::FProxyDataCache* ProxyDataCache = nullptr;
+
+			/** Optional DataTypeRegistry. Providing a reusable data type registry
+			 * can avoid repeated lookups to gather the registry. */
+			const Frontend::IDataTypeRegistry* DataTypeRegistry = nullptr;
+
+			/** Optional subgraph map. Subgraphs are not fully supported in MetaSound
+			 * so this is kept optional to avoid creation of unused TMap<>s. */
+			const TMap<FGuid, TSharedPtr<const IGraph>>* Subgraphs = nullptr;
+		};
+
+		/** Create a INode from a document representation of the node. 
+		 *
+		 * Note: This does not connect the node or place it in any graph. 
+		 */
+		static TUniquePtr<INode> CreateNode(const FCreateNodeParams& InParams);
+
 		/** Check that all dependencies are C++ class dependencies. 
 		 * 
 		 * @param InDocument - Document containing dependencies.

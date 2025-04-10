@@ -16,6 +16,7 @@
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundGraph.h"
+#include "MetasoundGraphNode.h"
 #include "MetasoundLiteralNode.h"
 #include "MetasoundLog.h"
 #include "MetasoundNodeInterface.h"
@@ -27,18 +28,22 @@ namespace Metasound::Frontend
 		// Map of Input VertexID to variable data required to construct and connect default variable
 		using FNodeIDVertexID = TTuple<FGuid, FGuid>;
 		using FDependencyByIDMap = TMap<FGuid, const FMetasoundFrontendClass*>;
-		using FSharedNodeByIDMap = TMap<FGuid, TSharedPtr<const INode>>;
+		using FSharedNodeByIDMap = TMap<FGuid, TSharedPtr<const IGraph>>;
 
 		// Context used throughout entire graph build process
 		// (for both a root and nested subgraphs)
 		struct FBuildContext
 		{
-			FString DebugAssetName;
+			const FString& DebugAssetName;
+			const Frontend::IDataTypeRegistry& DataTypeRegistry;
+			const Frontend::FProxyDataCache* ProxyDataCache;
+		};
+
+		// Context related to the document being built. 
+		struct FBuildDocumentContext
+		{
 			FDependencyByIDMap FrontendClasses;
 			FSharedNodeByIDMap Graphs;
-			const Frontend::IDataTypeRegistry& DataTypeRegistry;
-			const Frontend::FProxyDataCache& ProxyDataCache;
-			FGuid GraphId;
 		};
 
 		// Transient context used for building a specific graph
@@ -47,7 +52,8 @@ namespace Metasound::Frontend
 			TUniquePtr<FFrontendGraph> Graph;
 			const FMetasoundFrontendGraphClass& GraphClass;
 			const FMetasoundFrontendGraph& PagedGraph;
-			FBuildContext& BuildContext;
+			const FBuildContext& BuildContext;
+			const FBuildDocumentContext& BuildDocumentContext;
 		};
 
 		template <typename ResolveType>
@@ -296,7 +302,7 @@ namespace Metasound::Frontend
 					// Note: stripping metadata here. If we make this function public, we may want to keep metadata if WITH_EDITORONLY_DATA
 					if (InFrontendLiteral)
 					{
-						FLiteral CoreLiteral = InFrontendLiteral->ToLiteral(DataTypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
+						FLiteral CoreLiteral = InFrontendLiteral->ToLiteral(DataTypeName, &InContext.DataTypeRegistry, InContext.ProxyDataCache);
 						return FInputDataVertex{Name, DataTypeName, FDataVertexMetadata{}, AccessType, MoveTemp(CoreLiteral)};
 					}
 					else
@@ -387,6 +393,24 @@ namespace Metasound::Frontend
 				CreateEnvironmentVertexInterface(InNode.Interface));
 		}
 
+		const FName& GetNodeName(const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClassInput* InOwningGraphClassInput=nullptr, const FMetasoundFrontendClassOutput* InOwningGraphClassOutput=nullptr)
+		{
+			// Make sure the node's name is correct when it is an input or output node. 
+			// The node name is used when adding the node to the FGraph as an input.
+			if (InOwningGraphClassInput)
+			{
+				return InOwningGraphClassInput->Name;
+			}
+			else if (InOwningGraphClassOutput)
+			{
+				return InOwningGraphClassOutput->Name;
+			}
+			else
+			{
+				return InNode.Name;
+			}
+		}
+
 		FNodeData CreateNodeData(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInterface& InClassInterface, const FMetasoundFrontendClassInput* InOwningGraphClassInput=nullptr, const FMetasoundFrontendClassOutput* InOwningGraphClassOutput=nullptr)
 		{
 			TSharedPtr<const IOperatorData> Config;
@@ -394,7 +418,10 @@ namespace Metasound::Frontend
 			{
 				Config = InNode.Configuration.Get().GetOperatorData();
 			}
-			return FNodeData(InNode.Name, InNode.GetID(), CreateVertexInterface(InContext, InNode, InClass, InClassInterface, InOwningGraphClassInput, InOwningGraphClassOutput), MoveTemp(Config));
+
+			const FName& NodeName = GetNodeName(InNode, InOwningGraphClassInput, InOwningGraphClassOutput);
+
+			return FNodeData(NodeName, InNode.GetID(), CreateVertexInterface(InContext, InNode, InClass, InClassInterface, InOwningGraphClassInput, InOwningGraphClassOutput), MoveTemp(Config));
 		}
 
 		const FMetasoundFrontendVariable* FindVariableForVariableNode(const FMetasoundFrontendNode& InVariableNode, const FMetasoundFrontendGraph& InGraph)
@@ -419,7 +446,7 @@ namespace Metasound::Frontend
 
 				if (IsLiteralParsableByDataType)
 				{
-					FLiteral Literal = FrontendVariable->Literal.ToLiteral(FrontendVariable->TypeName, &InContext.DataTypeRegistry, &InContext.ProxyDataCache);
+					FLiteral Literal = FrontendVariable->Literal.ToLiteral(FrontendVariable->TypeName, &InContext.DataTypeRegistry, InContext.ProxyDataCache);
 					return DataTypeRegistry.CreateVariableNode(FrontendVariable->TypeName, MoveTemp(Literal), CreateNodeData(InContext, InNode, InClass, InClassInterface));
 				}
 				else
@@ -509,6 +536,16 @@ namespace Metasound::Frontend
 			return INodeClassRegistry::Get()->CreateNode(Key, CreateNodeData(InContext, InNode, InClass, InClassInterface));
 		}
 
+		TUniquePtr<INode> CreateSubgraphNode(const FBuildContext& InContext, const TSharedRef<const IGraph>& InSubgraph, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInterface& InClassInterface)
+		{
+			using namespace Frontend;
+
+			check(InNode.ClassID == InClass.ID);
+			check(InterfacesHaveEqualSize(InClassInterface, InNode.Interface));
+
+			return MakeUnique<FGraphNode>(CreateNodeData(InContext, InNode, InClass, InClassInterface), InSubgraph);
+		}
+
 		const FMetasoundFrontendClassInput* FindClassInputForInputNode(const FMetasoundFrontendGraphClass& InOwningGraph, const FMetasoundFrontendNode& InInputNode)
 		{
 			// Input nodes should have exactly one input.
@@ -543,6 +580,7 @@ namespace Metasound::Frontend
 			return nullptr;
 		}
 
+
 		void LogFailedToCreateNode(const FString& InAssetName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InNodeClass)
 		{
 			UE_LOG(LogMetaSound, Error, TEXT("Metasound '%s': Failed to create node [NodeID:%s, NodeName:%s] from registry [Class: %s %s]"), *InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
@@ -550,135 +588,57 @@ namespace Metasound::Frontend
 
 		bool AddNodesToGraph(FBuildGraphContext& InGraphContext)
 		{
-			for (const FMetasoundFrontendNode& Node : InGraphContext.PagedGraph.Nodes)
+			for (const FMetasoundFrontendNode& FrontendNode : InGraphContext.PagedGraph.Nodes)
 			{
-				const FMetasoundFrontendClass* NodeClass = InGraphContext.BuildContext.FrontendClasses.FindRef(Node.ClassID);
+				const FMetasoundFrontendClass* FrontendNodeClass = InGraphContext.BuildDocumentContext.FrontendClasses.FindRef(FrontendNode.ClassID);
 
-				if (ensure(nullptr != NodeClass))
+				if (ensure(nullptr != FrontendNodeClass))
 				{
-					const FMetasoundFrontendClassInterface& ClassInterface = NodeClass->GetInterfaceForNode(Node);
-
-					// Check frontend node and class interfaces are compatible
-					if (ClassInterface.Inputs.Num() != Node.Interface.Inputs.Num())
+					const FGraphBuilder::FCreateNodeParams CreateNodeParams
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Skipping node. MetaSound %s contains mismatched number of inputs (%d / %d) on node %s class %s"), *InGraphContext.BuildContext.DebugAssetName, Node.Interface.Inputs.Num(), ClassInterface.Inputs.Num(), *Node.Name.ToString(), *NodeClass->Metadata.GetClassName().ToString());
+						InGraphContext.BuildContext.DebugAssetName,
+						FrontendNode,
+						*FrontendNodeClass,
+						InGraphContext.PagedGraph,
+						InGraphContext.GraphClass,
+						InGraphContext.BuildContext.ProxyDataCache, 
+						&InGraphContext.BuildContext.DataTypeRegistry,
+						&InGraphContext.BuildDocumentContext.Graphs
+					};
+					TUniquePtr<INode> Node = FGraphBuilder::CreateNode(CreateNodeParams);
+
+					if (!Node.IsValid())
+					{
+						LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, FrontendNode, *FrontendNodeClass);
 						continue;
 					}
-					else if (ClassInterface.Outputs.Num() != Node.Interface.Outputs.Num())
-					{
-						UE_LOG(LogMetaSound, Error, TEXT("Skipping node. MetaSound %s contains mismatched number of outputs (%d / %d) on node %s class %s"), *InGraphContext.BuildContext.DebugAssetName, Node.Interface.Outputs.Num(), ClassInterface.Outputs.Num(), *Node.Name.ToString(), *NodeClass->Metadata.GetClassName().ToString());
-						continue;
-					}
 
-
-					switch (NodeClass->Metadata.GetType())
+					switch (FrontendNodeClass->Metadata.GetType())
 					{
 						case EMetasoundFrontendClassType::Input:
-						{
-							const FMetasoundFrontendClassInput* ClassInput = FindClassInputForInputNode(InGraphContext.GraphClass, Node);
-
-							if (nullptr != ClassInput)
 							{
-								TUniquePtr<INode> InputNode = CreateInputNode(InGraphContext.BuildContext, Node, *NodeClass, ClassInterface, *ClassInput);
-								if (InputNode.IsValid())
-								{
-									InGraphContext.Graph->AddInputNode(Node.GetID(), ClassInput->Name, MoveTemp(InputNode));
-								}
-								else
-								{
-									LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
-								}
+								const FName& InputName = Node->GetInstanceName();
+								InGraphContext.Graph->AddInputNode(FrontendNode.GetID(), InputName, MoveTemp(Node));
 							}
-							else
-							{
-								const FString GraphClassIDString = InGraphContext.GraphClass.ID.ToString();
-								UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to match input node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] input."), *InGraphContext.BuildContext.DebugAssetName, *Node.GetID().ToString(), *Node.Name.ToString(), *GraphClassIDString);
-								return false;
-							}
-						}
 						break;
 
 						case EMetasoundFrontendClassType::Output:
-						{
-							const FMetasoundFrontendClassOutput* ClassOutput = FindClassOutputForOutputNode(InGraphContext.GraphClass, Node);
-							if (nullptr != ClassOutput)
 							{
-								TUniquePtr<INode> OutputNode = CreateOutputNode(InGraphContext.BuildContext, Node, *NodeClass, ClassInterface, *ClassOutput);
-								if (OutputNode)
-								{
-									InGraphContext.Graph->AddOutputNode(Node.GetID(), ClassOutput->Name, MoveTemp(OutputNode));
-								}
-								else
-								{
-									LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
-								}
+								const FName& OutputName = Node->GetInstanceName();
+								InGraphContext.Graph->AddOutputNode(FrontendNode.GetID(), OutputName, MoveTemp(Node));
 							}
-							else
-							{
-								const FString GraphClassIDString = InGraphContext.GraphClass.ID.ToString();
-								UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to match output node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] output."), *InGraphContext.BuildContext.DebugAssetName, *Node.GetID().ToString(), *Node.Name.ToString(), *GraphClassIDString);
-								return false;
-							}
-						}
-						break;
-
-						case EMetasoundFrontendClassType::Graph:
-						{
-							const TSharedPtr<const INode> SubgraphPtr = InGraphContext.BuildContext.Graphs.FindRef(Node.ClassID);
-
-							if (SubgraphPtr.IsValid())
-							{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-								InGraphContext.Graph->AddNode(Node.GetID(), SubgraphPtr);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-							}
-							else
-							{
-								UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to find subgraph for node [NodeID:%s, NodeName:%s, ClassID:%s]"), *InGraphContext.BuildContext.DebugAssetName, *Node.GetID().ToString(), *Node.Name.ToString(), *Node.ClassID.ToString());
-								return false;
-							}
-						}
 						break;
 
 						case EMetasoundFrontendClassType::Literal:
-						{
-							checkNoEntry(); // Unsupported.
-							return false;
-						}
-
+						case EMetasoundFrontendClassType::Graph:
 						case EMetasoundFrontendClassType::Variable:
-						{
-							TUniquePtr<INode> VariableNode = CreateVariableNode(InGraphContext.BuildContext, Node, *NodeClass, ClassInterface, InGraphContext.PagedGraph);
-							if (VariableNode)
-							{
-								InGraphContext.Graph->AddNode(Node.GetID(), MoveTemp(VariableNode));
-							}
-							else
-							{
-								LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
-							}
-						}
-						break;
-
-						// Templates, variable accessors and mutators are
-						// constructed with the same parameters as external nodes.
 						case EMetasoundFrontendClassType::Template:
 						case EMetasoundFrontendClassType::VariableAccessor:
 						case EMetasoundFrontendClassType::VariableDeferredAccessor:
 						case EMetasoundFrontendClassType::VariableMutator:
 						case EMetasoundFrontendClassType::External:
 						default:
-						{
-							TUniquePtr<INode> ExternalNode = CreateExternalNode(InGraphContext.BuildContext, Node, *NodeClass, ClassInterface);
-							if (ExternalNode)
-							{
-								InGraphContext.Graph->AddNode(Node.GetID(), MoveTemp(ExternalNode));
-							}
-							else
-							{
-								LogFailedToCreateNode(InGraphContext.BuildContext.DebugAssetName, Node, *NodeClass);
-							}
-						}
+							InGraphContext.Graph->AddNode(FrontendNode.GetID(), MoveTemp(Node));
 						break;
 					}
 				}
@@ -820,7 +780,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return bSuccess;
 		}
 
-		TUniquePtr<FFrontendGraph> CreateGraphInternal(FBuildContext& InContext, const FMetasoundFrontendGraphClass& InGraphClass)
+		TUniquePtr<FFrontendGraph> CreateGraphInternal(FBuildContext& InContext, const FBuildDocumentContext& InDocumentContext, const FMetasoundFrontendGraphClass& InGraphClass, const FGuid& InGraphId)
 		{
 			const FString GraphName = InContext.DebugAssetName;
 
@@ -828,10 +788,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const FMetasoundFrontendGraph& PageGraph = InGraphClass.FindConstGraphChecked(PageID);
 			FBuildGraphContext BuildGraphContext
 			{
-				MakeUnique<FFrontendGraph>(GraphName, InContext.GraphId),
+				MakeUnique<FFrontendGraph>(GraphName, InGraphId),
 				InGraphClass,
 				PageGraph,
-				InContext
+				InContext,
+				InDocumentContext
 			};
 
 			bool bSuccess = AddNodesToGraph(BuildGraphContext);
@@ -851,6 +812,125 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	} // namespace GraphBuilderPrivate
+	 
+	TUniquePtr<INode> FGraphBuilder::CreateNode(const FCreateNodeParams& InParams)
+	{
+		using namespace GraphBuilderPrivate;
+
+		checkf(InParams.ProxyDataCache != nullptr || IsInGameThread(), TEXT("An FProxyDataCache must be used if creating nodes on a thread other than the game thread"));
+
+
+		TUniquePtr<INode> Node;
+
+		const FMetasoundFrontendClassInterface& ClassInterface = InParams.FrontendNodeClass.GetInterfaceForNode(InParams.FrontendNode);
+
+		if (ClassInterface.Inputs.Num() != InParams.FrontendNode.Interface.Inputs.Num())
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Cannot create node. MetaSound %s contains mismatched number of inputs (%d / %d) on node %s class %s"), *InParams.DebugAssetName, InParams.FrontendNode.Interface.Inputs.Num(), ClassInterface.Inputs.Num(), *InParams.FrontendNode.Name.ToString(), *InParams.FrontendNodeClass.Metadata.GetClassName().ToString());
+			return Node;
+		}
+		else if (ClassInterface.Outputs.Num() != InParams.FrontendNode.Interface.Outputs.Num())
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Cannot create node. MetaSound %s contains mismatched number of outputs (%d / %d) on node %s class %s"), *InParams.DebugAssetName, InParams.FrontendNode.Interface.Outputs.Num(), ClassInterface.Outputs.Num(), *InParams.FrontendNode.Name.ToString(), *InParams.FrontendNodeClass.Metadata.GetClassName().ToString());
+			return Node;
+		}
+
+		FBuildContext BuildContext
+		{
+			InParams.DebugAssetName,
+			InParams.DataTypeRegistry ? *InParams.DataTypeRegistry : IDataTypeRegistry::Get(),
+			InParams.ProxyDataCache
+		};
+
+		switch (InParams.FrontendNodeClass.Metadata.GetType())
+		{
+			case EMetasoundFrontendClassType::Input:
+			{
+				const FMetasoundFrontendClassInput* ClassInput = FindClassInputForInputNode(InParams.OwningFrontendGraphClass, InParams.FrontendNode);
+
+				if (nullptr != ClassInput)
+				{
+					Node = CreateInputNode(BuildContext, InParams.FrontendNode, InParams.FrontendNodeClass, ClassInterface, *ClassInput);
+				}
+				else
+				{
+					const FString GraphClassIDString = InParams.OwningFrontendGraphClass.ID.ToString();
+					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to match input node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] input."), *InParams.DebugAssetName, *InParams.FrontendNode.GetID().ToString(), *InParams.FrontendNode.Name.ToString(), *GraphClassIDString);
+				}
+			}
+			break;
+
+			case EMetasoundFrontendClassType::Output:
+			{
+				const FMetasoundFrontendClassOutput* ClassOutput = FindClassOutputForOutputNode(InParams.OwningFrontendGraphClass, InParams.FrontendNode);
+				if (nullptr != ClassOutput)
+				{
+					Node = CreateOutputNode(BuildContext, InParams.FrontendNode, InParams.FrontendNodeClass, ClassInterface, *ClassOutput);
+				}
+				else
+				{
+					const FString GraphClassIDString = InParams.OwningFrontendGraphClass.ID.ToString();
+					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to match output node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] output."), *InParams.DebugAssetName, *InParams.FrontendNode.GetID().ToString(), *InParams.FrontendNode.Name.ToString(), *GraphClassIDString);
+				}
+			}
+			break;
+
+			case EMetasoundFrontendClassType::Graph:
+			{
+				if (InParams.Subgraphs == nullptr)
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to find subgraph for node [NodeID:%s, NodeName:%s, ClassID:%s] because of missing subgraph map"), *InParams.DebugAssetName, *InParams.FrontendNode.GetID().ToString(), *InParams.FrontendNode.Name.ToString(), *InParams.FrontendNode.ClassID.ToString());
+
+				}
+				else
+				{
+					TSharedPtr<const IGraph> SubgraphPtr = InParams.Subgraphs->FindRef(InParams.FrontendNode.ClassID);
+					if (SubgraphPtr.IsValid())
+					{
+						Node = CreateSubgraphNode(BuildContext, SubgraphPtr.ToSharedRef(), InParams.FrontendNode, InParams.FrontendNodeClass, ClassInterface);
+					}
+					else
+					{
+						UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Found invalid subgraph for node [NodeID:%s, NodeName:%s, ClassID:%s]"), *InParams.DebugAssetName, *InParams.FrontendNode.GetID().ToString(), *InParams.FrontendNode.Name.ToString(), *InParams.FrontendNode.ClassID.ToString());
+
+					}
+				}
+			}
+			break;
+
+			case EMetasoundFrontendClassType::Literal:
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("MetaSound '%s': Adding literal nodes is being deprecated. Please set literal values on the connected node interface directly."), *InParams.DebugAssetName);
+				const FName& DataTypeName = InParams.FrontendNodeClass.Metadata.GetClassName().Name;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				FDefaultLiteralNodeConstructorParams InitData { InParams.FrontendNode.Name, InParams.FrontendNode.GetID(), BuildContext.DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
+				Node = BuildContext.DataTypeRegistry.CreateLiteralNode(DataTypeName, MoveTemp(InitData));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				break;
+			}
+
+			case EMetasoundFrontendClassType::Variable:
+			{
+				Node = CreateVariableNode(BuildContext, InParams.FrontendNode, InParams.FrontendNodeClass, ClassInterface, InParams.OwningFrontendGraph);
+			}
+			break;
+
+			// Templates, variable accessors and mutators are
+			// constructed with the same parameters as external nodes.
+			case EMetasoundFrontendClassType::Template:
+			case EMetasoundFrontendClassType::VariableAccessor:
+			case EMetasoundFrontendClassType::VariableDeferredAccessor:
+			case EMetasoundFrontendClassType::VariableMutator:
+			case EMetasoundFrontendClassType::External:
+			default:
+			{
+				Node = CreateExternalNode(BuildContext, InParams.FrontendNode, InParams.FrontendNodeClass, ClassInterface);
+			}
+			break;
+		}
+
+		return Node;
+	}
 
 	/** Check that all dependencies are C++ class dependencies. */
 	bool FGraphBuilder::IsFlat(const FMetasoundFrontendDocument& InDocument)
@@ -905,21 +985,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FBuildContext Context
 		{
 			InDebugAssetName, 					// DebugAssetName
-			{}, 								// FrontendClasses
-			{}, 								// Graphs
 			Frontend::IDataTypeRegistry::Get(), // DataTypeRegistry
-			InProxyDataCache, 					// ProxyDataCache
-			InGraphId							// GraphId
+			&InProxyDataCache, 					// ProxyDataCache
 		};
+
+		FBuildDocumentContext DocumentContext;
 
 		// Gather all references to node classes from external dependencies and subgraphs.
 		for (const FMetasoundFrontendClass& ExtClass : InDependencies)
 		{
-			Context.FrontendClasses.Add(ExtClass.ID, &ExtClass);
+			DocumentContext.FrontendClasses.Add(ExtClass.ID, &ExtClass);
 		}
 		for (const FMetasoundFrontendClass& ExtClass : InSubgraphs)
 		{
-			Context.FrontendClasses.Add(ExtClass.ID, &ExtClass);
+			DocumentContext.FrontendClasses.Add(ExtClass.ID, &ExtClass);
 		}
 
 		// Sort subgraphs so that dependent subgraphs are created in correct order.
@@ -936,7 +1015,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Create each subgraph.
 		for (const FMetasoundFrontendGraphClass* FrontendSubgraphPtr : FrontendSubgraphPtrs)
 		{
-			TSharedPtr<const INode> Subgraph(CreateGraphInternal(Context, *FrontendSubgraphPtr).Release());
+			TSharedPtr<const IGraph> Subgraph(CreateGraphInternal(Context, DocumentContext, *FrontendSubgraphPtr, FrontendSubgraphPtr->ID).Release());
 			if (!Subgraph.IsValid())
 			{
 				UE_LOG(LogMetaSound, Warning, TEXT("Failed to create subgraph [SubgraphName: %s] in asset '%s'"), *FrontendSubgraphPtr->Metadata.GetClassName().ToString(), *InDebugAssetName);
@@ -944,12 +1023,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else
 			{
 				// Add subgraphs to context so they are accessible for subsequent graphs.
-				Context.Graphs.Add(FrontendSubgraphPtr->ID, Subgraph);
+				DocumentContext.Graphs.Add(FrontendSubgraphPtr->ID, Subgraph);
 			}
 		}
 
 		// Create parent graph.
-		return CreateGraphInternal(Context, InGraph);
+		return CreateGraphInternal(Context, DocumentContext, InGraph, InGraphId);
 	}
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName)

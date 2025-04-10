@@ -19,6 +19,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendGraphBuilder.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundFrontendTransform.h"
@@ -480,119 +481,21 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
-		const FMetasoundFrontendNode& AddedNode = GetConstTargetPageGraphChecked().Nodes[NodeIndex];
+		const FMetasoundFrontendGraphClass& OwningGraphClass = Builder.GetConstDocumentChecked().RootGraph;
+		const FMetasoundFrontendGraph& OwningGraph = GetConstTargetPageGraphChecked();
+		const FMetasoundFrontendNode& AddedNode = OwningGraph.Nodes[NodeIndex];
 		const FMetasoundFrontendClass* NodeClass = Builder.FindDependency(AddedNode.ClassID);
 		checkf(NodeClass, TEXT("Node successfully added to graph but document is missing associated dependency"));
 
-		// The logic for creating the FVertexInterface already lives in the FMetasoundFrontendGraphBuilder. 
-		// That logic should be exposed in an API that can be called here. In order
-		// to account for class overrides from node configurations, the vertex interface
-		// will need to be built from the `FMetasoundFrontendClass` & `FMetasoundFrontendNode`
-		// instead of being retrieved from the registry. 
-		// JIRA UE-235230
-
-		const FNodeRegistryKey& ClassKey = FNodeRegistryKey(NodeClass->Metadata);
-		FMetasoundFrontendRegistryContainer& NodeRegistry = *FMetasoundFrontendRegistryContainer::Get();
-		IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
-
-		TUniquePtr<INode> NewNode;
-
-		switch (NodeClass->Metadata.GetType())
+		FGraphBuilder::FCreateNodeParams CreateNodeParams
 		{
-			case EMetasoundFrontendClassType::VariableDeferredAccessor:
-			case EMetasoundFrontendClassType::VariableAccessor:
-			case EMetasoundFrontendClassType::VariableMutator:
-			case EMetasoundFrontendClassType::External:
-			case EMetasoundFrontendClassType::Graph:
-			{
-				FVertexInterface VertexInterface;
-				NodeRegistry.FindDefaultVertexInterface(ClassKey, VertexInterface);
-				NewNode = NodeRegistry.CreateNode(ClassKey, FNodeData{ AddedNode.Name, AddedNode.GetID() , VertexInterface });
-			}
-			break;
-
-			case EMetasoundFrontendClassType::Input:
-			{
-				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-				const FMetasoundFrontendVertex& InputVertex = AddedNode.Interface.Inputs.Last();
-
-				const FMetasoundFrontendLiteral* DefaultLiteral = nullptr;
-				auto HasEqualVertexID = [&VertexID = InputVertex.VertexID](const FMetasoundFrontendVertexLiteral& InVertexLiteral)
-				{
-					return InVertexLiteral.VertexID == VertexID;
-				};
-
-				// Check for default literal on Node
-				if (const FMetasoundFrontendVertexLiteral* VertexLiteralOnNode = AddedNode.InputLiterals.FindByPredicate(HasEqualVertexID))
-				{
-					DefaultLiteral = &(VertexLiteralOnNode->Value);
-				}
-				// Check for default literal on class input
-				else if (const FMetasoundFrontendClassInput* GraphInput = Builder.FindGraphInput(InputVertex.Name))
-				{
-					DefaultLiteral = &(GraphInput->FindConstDefaultChecked(Frontend::DefaultPageID));
-				}
-				else
-				{
-					// As a last resort, get default literal on node class 
-					// JIRA UE-235230 - This should use the applicable class interface instead of the default class interface
-					DefaultLiteral = &(NodeClass->GetDefaultInterface().Inputs.Last().FindConstDefaultChecked(Frontend::DefaultPageID));
-				}
-
-				TSharedPtr<const FNodeClassMetadata> InputClassMetadata = DataTypeRegistry.GetInputClassMetadata(DataTypeName);
-				checkf(InputClassMetadata, TEXT("Input class metadata could not be found from data type registry"));
-
-				FVertexInterface InputNodeInterface = InputClassMetadata->DefaultInterface;
-				// Vertex names must be set for input nodes
-				InputNodeInterface.GetInputInterface().At(0).VertexName = InputVertex.Name;
-				InputNodeInterface.GetOutputInterface().At(0).VertexName = InputVertex.Name;
-				InputNodeInterface.GetInputInterface().At(0).SetDefaultLiteral(DefaultLiteral->ToLiteral(DataTypeName));
-
-				NewNode = DataTypeRegistry.CreateInputNode(DataTypeName, FNodeData{ AddedNode.Name, AddedNode.GetID(), InputNodeInterface });
-			}
-			break;
-
-			case EMetasoundFrontendClassType::Variable:
-			{
-				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-				TSharedPtr<const FNodeClassMetadata> VariableMetadata = DataTypeRegistry.GetVariableClassMetadata(DataTypeName);
-				checkf(VariableMetadata, TEXT("Variable class metadata could not be found from data type registry"));
-				NewNode = DataTypeRegistry.CreateVariableNode(DataTypeName, DataTypeRegistry.CreateDefaultLiteral(DataTypeName),
-					FNodeData{ AddedNode.Name, AddedNode.GetID(), VariableMetadata->DefaultInterface }); 
-			}
-			break;
-
-			case EMetasoundFrontendClassType::Literal:
-			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Builder '%s': Adding literal nodes is being deprecated. Please set literal values on the connected node interface directly."), *GetName());
-				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				FDefaultLiteralNodeConstructorParams InitData { AddedNode.Name, AddedNode.GetID(), DataTypeRegistry.CreateDefaultLiteral(DataTypeName)};
-				NewNode = DataTypeRegistry.CreateLiteralNode(DataTypeName, MoveTemp(InitData));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			break;
-
-			case EMetasoundFrontendClassType::Output:
-			{
-				const FName& DataTypeName = NodeClass->Metadata.GetClassName().Name;
-				const FName& OutputVertexName = AddedNode.Interface.Outputs.Last().Name;
-
-				TSharedPtr<const FNodeClassMetadata> OutputClassMetadata = DataTypeRegistry.GetOutputClassMetadata(DataTypeName);
-				checkf(OutputClassMetadata, TEXT("Output class metadata could not be found from data type registry"));
-
-				FVertexInterface OutputNodeInterface = OutputClassMetadata->DefaultInterface;
-				// Vertex names must be set for output nodes
-				OutputNodeInterface.GetInputInterface().At(0).VertexName = OutputVertexName;
-				OutputNodeInterface.GetOutputInterface().At(0).VertexName = OutputVertexName;
-				NewNode = DataTypeRegistry.CreateOutputNode(DataTypeName, FNodeData{ AddedNode.Name, AddedNode.GetID(), OutputNodeInterface });
-			}
-			break;
-
-			case EMetasoundFrontendClassType::Template:
-			default:
-			static_assert(static_cast<int32>(EMetasoundFrontendClassType::Invalid) == 10, "Possible missed EMetasoundFrontendClassType case coverage");
+			GetName(), 
+			AddedNode,
+			*NodeClass,
+			OwningGraph,
+			OwningGraphClass
 		};
+		TUniquePtr<INode> NewNode = FGraphBuilder::CreateNode(CreateNodeParams);
 
 		if (!NewNode.IsValid())
 		{
