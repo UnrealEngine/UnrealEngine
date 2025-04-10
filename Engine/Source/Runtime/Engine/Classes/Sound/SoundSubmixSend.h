@@ -94,7 +94,7 @@ struct FSoundSubmixSendInfoBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESendLevelControlMethod SendLevelControlMethod;
 	
-	// The submix to send the audio to
+	// The Submix to send the audio to
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	TObjectPtr<USoundSubmixBase> SoundSubmix;
 
@@ -126,7 +126,7 @@ struct FSoundSubmixSendInfoBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod != ESendLevelControlMethod::Manual", EditConditionHides))
 	float MaxSendDistance;
 
-	// The custom reverb send curve to use for distance-based send level. (0.0-1.0 on curve maps to Min/Max Send Distance)
+	// The custom send curve to use for distance-based send level. (0.0-1.0 on the curve's X-axis maps to Min/Max Send Distance)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
 };
