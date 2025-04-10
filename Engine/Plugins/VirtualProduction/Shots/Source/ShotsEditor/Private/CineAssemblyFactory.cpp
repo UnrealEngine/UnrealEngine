@@ -2,8 +2,10 @@
 
 #include "CineAssemblyFactory.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
@@ -51,10 +53,33 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	FFrameRate TickResolution = CineAssemblyToConfigure->GetMovieScene()->GetTickResolution();
 	CineAssemblyToConfigure->GetMovieScene()->SetPlaybackRange((MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
 
-	// Create the subsequence assets associated with this assembly
 	if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
 	{
-		if (Schema->Subsequences.Num() > 0)
+		// Get the path where the top-level assembly will be created so we can create other assets relative to it
+		const FAssetData AssemblyAssetData = FAssetData(CineAssemblyToConfigure);
+		const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
+
+		// Create the default folders for this assembly, based on the schema
+		for (const FString& FolderPath : Schema->FoldersToCreate)
+		{
+			const FString PathToCreate = PackagePath / FolderPath;
+			const FString RelativeFilePath = FPackageName::LongPackageNameToFilename(PathToCreate);
+			const FString AbsoluteFilePath = FPaths::ConvertRelativePathToFull(RelativeFilePath);
+
+			// Create the directory on disk, then add its path to the asset registry so it appears in Content Browser
+			if (!IFileManager::Get().DirectoryExists(*AbsoluteFilePath))
+			{
+				constexpr bool bCreateParentFoldersIfMissing = true;
+				if (IFileManager::Get().MakeDirectory(*AbsoluteFilePath, bCreateParentFoldersIfMissing))
+				{
+					FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					AssetRegistryModule.Get().AddPath(PathToCreate);
+				}
+			}
+		}
+
+		// Create the subsequence assets associated with this assembly
+		if (Schema->SubsequencesToCreate.Num() > 0)
 		{
 			// Add a subsequence track to the assembly's sequence
 			UMovieScene* MovieScene = CineAssemblyToConfigure->GetMovieScene();
@@ -62,20 +87,16 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 
 			IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
-			// Get the path where the top-level assembly will be created so we can create the subsequences in the same location
-			// TODO: Once schemas support specifying the path for subsequences, this code should use those paths relative to this package path
-			const FAssetData AssemblyAssetData = FAssetData(CineAssemblyToConfigure);
-			const FString PackagePath = AssemblyAssetData.PackagePath.ToString();
-
 			// Create a new CineAssembly for each subsequence, set its playback range to match the parent sequence, and add it to the subsequence track
-			for (const FString& Subsequence : Schema->Subsequences)
+			for (const FString& Subsequence : Schema->SubsequencesToCreate)
 			{
 				// Before creating each subassembly, sanity check that each one will actually have a unique name (in case there are duplicates in the schema description)
 				FString UniquePackageName;
 				FString UniqueAssetName;
 				AssetTools.CreateUniqueAssetName(PackagePath / Subsequence, TEXT(""), UniquePackageName, UniqueAssetName);
 
-				UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, PackagePath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));
+				const FString SubAssemblyPath = FPaths::GetPath(UniquePackageName);
+				UCineAssembly* SubAssembly = Cast<UCineAssembly>(AssetTools.CreateAsset(UniqueAssetName, SubAssemblyPath, UCineAssembly::StaticClass(), NewObject<UCineAssemblyFactory>()));
 
 				if (SubAssembly)
 				{
