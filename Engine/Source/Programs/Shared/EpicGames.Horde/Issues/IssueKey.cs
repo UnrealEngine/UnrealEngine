@@ -204,7 +204,8 @@ namespace EpicGames.Horde.Issues
 		/// </summary>
 		/// <param name="keys">Set of keys</param>
 		/// <param name="issueEvent">The event data</param>
-		public static void AddSourceFiles(this HashSet<IssueKey> keys, IssueEvent issueEvent)
+		/// <param name="scope">The scope of the key to add</param>
+		public static void AddSourceFiles(this HashSet<IssueKey> keys, IssueEvent issueEvent, string? scope = null)
 		{
 			foreach (JsonLogEvent line in issueEvent.Lines)
 			{
@@ -223,11 +224,11 @@ namespace EpicGames.Horde.Issues
 					{
 						if (property.NameEquals("file") && property.Value.ValueKind == JsonValueKind.String)
 						{
-							keys.AddSourceFile(property.Value.GetString()!, type);
+							keys.AddSourceFile(property.Value.GetString()!, type, scope);
 						}
 						if (property.Value.HasStringProperty("$type", "SourceFile") && property.Value.TryGetStringProperty("relativePath", out string? value))
 						{
-							keys.AddSourceFile(value, type);
+							keys.AddSourceFile(value, type, scope);
 						}
 					}
 				}
@@ -240,12 +241,13 @@ namespace EpicGames.Horde.Issues
 		/// <param name="keys">List of source files</param>
 		/// <param name="relativePath">File to add</param>
 		/// <param name="type">Type of key to add</param>
-		public static void AddSourceFile(this HashSet<IssueKey> keys, string relativePath, IssueKeyType type)
+		/// <param name="scope">The scope of the key to add</param>
+		public static void AddSourceFile(this HashSet<IssueKey> keys, string relativePath, IssueKeyType type, string? scope = null)
 		{
 			int endIdx = relativePath.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
 
 			string fileName = relativePath.Substring(endIdx);
-			IssueKey key = new IssueKey(fileName, type);
+			IssueKey key = new IssueKey(fileName, type, scope);
 
 			keys.Add(key);
 		}
