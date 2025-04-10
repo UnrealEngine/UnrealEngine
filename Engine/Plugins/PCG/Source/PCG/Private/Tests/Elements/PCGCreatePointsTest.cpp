@@ -15,14 +15,23 @@ bool FPCGCreatePointsTest_Basic::RunTest(const FString& Parameters)
 	PCGTestsCommon::GenerateSettings<UPCGCreatePointsSettings>(TestData);
 	UPCGCreatePointsSettings* Settings = CastChecked<UPCGCreatePointsSettings>(TestData.Settings);
 	
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateRandomPointData(100, 42, false);
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateRandomBasePointData(100, 42, false);
 
 	// Setting the seed explicitly, first point will have a seed of 0, which mean it going to be changed and computed depending on the point position
 	// All the others should stay the same.
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-	for (int32 i = 0; i < Points.Num(); ++i)
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	for (int32 i = 0; i < PointData->GetNumPoints(); ++i)
 	{
-		Points[i].Seed = i;
+		SeedRange[i] = i;
+	}
+
+	const FConstPCGPointValueRanges ValueRange(PointData);
+	TArray<FPCGPoint> Points;
+	Points.Reserve(PointData->GetNumPoints());
+
+	for (int32 i = 0; i < PointData->GetNumPoints(); ++i)
+	{
+		Points.Add(ValueRange.GetPoint(i));
 	}
 
 	Settings->PointsToCreate = Points;

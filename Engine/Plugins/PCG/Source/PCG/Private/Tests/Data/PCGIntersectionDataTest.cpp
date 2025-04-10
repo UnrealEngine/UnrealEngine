@@ -9,11 +9,11 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGIntersectionDataTest, FPCGTestBaseCl
 
 bool FPCGIntersectionDataTest::RunTest(const FString& Parameters)
 {
-	UPCGPointData* InsidePoint = PCGTestsCommon::CreatePointData();
-	check(InsidePoint->GetPoints().Num() == 1);
+	UPCGBasePointData* InsidePoint = PCGTestsCommon::CreateBasePointData();
+	check(InsidePoint->GetNumPoints() == 1);
 
-	UPCGPointData* OutsidePoint = PCGTestsCommon::CreatePointData(FVector::OneVector * 10000);
-	check(OutsidePoint->GetPoints().Num() == 1);
+	UPCGBasePointData* OutsidePoint = PCGTestsCommon::CreateBasePointData(FVector::OneVector * 10000);
+	check(OutsidePoint->GetNumPoints() == 1);
 
 	UPCGVolumeData* Volume = PCGTestsCommon::CreateVolumeData(FBox::BuildAABB(FVector::ZeroVector, FVector::OneVector * 100));
 
@@ -37,23 +37,25 @@ bool FPCGIntersectionDataTest::RunTest(const FString& Parameters)
 		TestTrue("Valid bounds", Intersection->GetBounds() == InsidePoint->GetBounds());
 		TestTrue("Valid strict bounds", Intersection->GetStrictBounds() == InsidePoint->GetStrictBounds());
 
-		// Validate sample point		
-		const FPCGPoint& Point = InsidePoint->GetPoints()[0];
+		// Validate sample point
+		FConstPCGPointValueRanges ValueRanges(InsidePoint);
+		const FPCGPoint Point = ValueRanges.GetPoint(0);
 
 		FPCGPoint SampledPoint;
 		TestTrue("Successful point sampling", Intersection->SamplePoint(Point.Transform, Point.GetLocalBounds(), SampledPoint, nullptr));
 		TestTrue("Correct sampled point", PCGTestsCommon::PointsAreIdentical(Point, SampledPoint));
 
 		// Validate create point data
-		const UPCGPointData* OutputPointData = Intersection->ToPointData(nullptr);
+		const UPCGBasePointData* OutputPointData = Intersection->ToBasePointData(nullptr);
 		TestTrue("Successful ToPoint", OutputPointData != nullptr);
 		
 		if (OutputPointData)
 		{
-			TestTrue("Valid number of points in ToPoint", OutputPointData->GetPoints().Num() == 1);
-			if (OutputPointData->GetPoints().Num() == 1)
+			TestTrue("Valid number of points in ToPoint", OutputPointData->GetNumPoints() == 1);
+			if (OutputPointData->GetNumPoints() == 1)
 			{
-				TestTrue("Correct point in ToPoint", PCGTestsCommon::PointsAreIdentical(Point, OutputPointData->GetPoints()[0]));
+				const FConstPCGPointValueRanges OutValueRanges(OutputPointData);
+				TestTrue("Correct point in ToPoint", PCGTestsCommon::PointsAreIdentical(Point, OutValueRanges.GetPoint(0)));
 			}
 		}
 	};
@@ -75,18 +77,19 @@ bool FPCGIntersectionDataTest::RunTest(const FString& Parameters)
 		TestTrue("Null strict bounds", !Intersection->GetStrictBounds().IsValid);
 
 		// Validate that we're not able to sample a point
-		const FPCGPoint& Point = OutsidePoint->GetPoints()[0];
+		FConstPCGPointValueRanges ValueRanges(OutsidePoint);
+		const FPCGPoint Point = ValueRanges.GetPoint(0);
 
 		FPCGPoint SampledPoint;
 		TestTrue("Unsuccessful point sampling", !Intersection->SamplePoint(Point.Transform, Point.GetLocalBounds(), SampledPoint, nullptr));
 
 		// Validate empty point data
-		const UPCGPointData* OutputPointData = Intersection->ToPointData(nullptr);
+		const UPCGBasePointData* OutputPointData = Intersection->ToBasePointData(nullptr);
 		TestTrue("Successful ToPoint", OutputPointData != nullptr);
 
 		if (OutputPointData)
 		{
-			TestTrue("Empty point data", OutputPointData->GetPoints().Num() == 0);
+			TestTrue("Empty point data", OutputPointData->GetNumPoints() == 0);
 		}
 	};
 

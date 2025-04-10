@@ -23,7 +23,7 @@ bool FPCGAddTagTest_ZeroTags::RunTest(const FString& Parameters)
 
 	// At least one input data is required to add tags and get an output
 	FPCGTaggedData& NewTaggedData = Context->InputData.TaggedData.Emplace_GetRef();
-	NewTaggedData.Data = PCGTestsCommon::CreatePointData();
+	NewTaggedData.Data = PCGTestsCommon::CreateBasePointData();
 	NewTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	while (!TestElement->Execute(Context.Get())) {}
@@ -63,7 +63,7 @@ bool FPCGAddTagTest_OneTag::RunTest(const FString& Parameters)
 
 	// At least one input data is required to add tags and get an output
 	FPCGTaggedData& NewTaggedData = Context->InputData.TaggedData.Emplace_GetRef();
-	NewTaggedData.Data = PCGTestsCommon::CreatePointData();
+	NewTaggedData.Data = PCGTestsCommon::CreateBasePointData();
 	NewTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	while (!TestElement->Execute(Context.Get())) {}
@@ -110,7 +110,7 @@ bool FPCGAddTagTest_MultipleTags::RunTest(const FString& Parameters)
 
 	// At least one input data is required to add tags and get an output
 	FPCGTaggedData& NewTaggedData = Context->InputData.TaggedData.Emplace_GetRef();
-	NewTaggedData.Data = PCGTestsCommon::CreatePointData();
+	NewTaggedData.Data = PCGTestsCommon::CreateBasePointData();
 	NewTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 	while (!TestElement->Execute(Context.Get())) {}

@@ -26,16 +26,21 @@ namespace PCGPointFilterTest
 	const FName OutsideFilterLabel = TEXT("OutsideFilter");
 	const FName FilterLabel = TEXT("Filter");
 
-	UPCGPointData* GeneratePointDataWithRandomDensity(int32 InNumPoints, int32 InRandomSeed)
+	UPCGBasePointData* GeneratePointDataWithRandomDensity(int32 InNumPoints, int32 InRandomSeed)
 	{
-		UPCGPointData* PointData = PCGTestsCommon::CreateEmptyPointData();
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateEmptyBasePointData();
+		
+		PointData->SetNumPoints(InNumPoints);
+		PointData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Density | EPCGPointNativeProperties::Seed);
 
 		FRandomStream RandomSource(InRandomSeed);
 
+		FPCGPointValueRanges ValueRanges(PointData, /*bAllocate=*/false);
 		for (int I = 0; I < InNumPoints; ++I)
 		{
-			FPCGPoint& Point = Points.Emplace_GetRef(FTransform(), RandomSource.FRand(), I);
+			ValueRanges.TransformRange[I] = FTransform();
+			ValueRanges.DensityRange[I] = RandomSource.FRand();
+			ValueRanges.SeedRange[I] = I;
 		}
 
 		return PointData;
@@ -322,34 +327,32 @@ bool FPCGAttributeFilterSkipTestBug::RunTest(const FString& Parameters)
 	Settings->bUseSpatialQuery = true;
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
-	UPCGPointData* InputPointData = NewObject<UPCGPointData>();
-	UPCGPointData* ThresholdPointData = NewObject<UPCGPointData>();
-
-	TArray<FPCGPoint>& InputPoints = InputPointData->GetMutablePoints();
-	TArray<FPCGPoint>& ThresholdPoints = ThresholdPointData->GetMutablePoints();
+	UPCGBasePointData* InputPointData = PCGTestsCommon::CreateEmptyBasePointData();
+	UPCGBasePointData* ThresholdPointData = PCGTestsCommon::CreateEmptyBasePointData();
 
 	// Take a big number to make sure we go over the 256 default chunk size
 	constexpr int32 NumPoints = 2048;
 	constexpr int32 HalfNumPoints = NumPoints / 2;
-	InputPoints.Reserve(NumPoints);
-	ThresholdPoints.Reserve(NumPoints);
+	InputPointData->SetNumPoints(NumPoints);
+	TPCGValueRange<FTransform> InputTransformRange = InputPointData->GetTransformValueRange();
+
+	ThresholdPointData->SetNumPoints(NumPoints);
+	TPCGValueRange<FTransform> ThresholdTransformRange = ThresholdPointData->GetTransformValueRange();
+	TPCGValueRange<float> ThresholdDensityRange = ThresholdPointData->GetDensityValueRange();
 
 	for (int32 i = 0; i < NumPoints; ++i)
 	{
 		// First half are very different so the sampling should fail, second half are the same the sampling to succeed but the filtering to fail.
 		if (i >= HalfNumPoints)
 		{
-			FPCGPoint& Point = InputPoints.Emplace_GetRef();
-			Point.Transform.SetLocation(FVector(10 * i, 10 * i, 10 * i));
-			FPCGPoint& ThresholdPoint = ThresholdPoints.Add_GetRef(Point);
-			ThresholdPoint.Density = 0.5f;
+			InputTransformRange[i].SetLocation(FVector(10 * i, 10 * i, 10 * i));
+			ThresholdTransformRange[i] = InputTransformRange[i];
+			ThresholdDensityRange[i] = 0.5f;
 		}
 		else
 		{
-			FPCGPoint& Point = InputPoints.Emplace_GetRef();
-			Point.Transform.SetLocation(FVector(i, i, i));
-			FPCGPoint& ThresholdPoint = ThresholdPoints.Emplace_GetRef();
-			ThresholdPoint.Transform.SetLocation(FVector(-10 * i - 1000, -10 * i - 1000, -10 * i - 1000));
+			InputTransformRange[i].SetLocation(FVector(i, i, i));
+			ThresholdTransformRange[i].SetLocation(FVector(-10 * i - 1000, -10 * i - 1000, -10 * i - 1000));
 		}
 	}
 

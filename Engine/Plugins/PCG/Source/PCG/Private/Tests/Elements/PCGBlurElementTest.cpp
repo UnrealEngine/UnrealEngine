@@ -36,16 +36,23 @@ bool FPCGBlurElementTest_Density::RunTest(const FString& Parameters)
 	Settings->SearchDistance = SquareSize + 1.0; //+ 1 for approximation errors
 
 
-	UPCGPointData* InputPointData = PCGTestsCommon::CreateEmptyPointData();
-	TArray<FPCGPoint>& InputPoints = InputPointData->GetMutablePoints();
+	UPCGBasePointData* InputPointData = PCGTestsCommon::CreateEmptyBasePointData();
+	
+	InputPointData->SetNumPoints(4);
+	InputPointData->SetSeed(42);
 
-	for (int i = 0; i < 4; ++i)
+	TPCGValueRange<FTransform> TransformRange = InputPointData->GetTransformValueRange();
+	TPCGValueRange<float> DensityRange = InputPointData->GetDensityValueRange();
+
+	for (int i = 0; i < InputPointData->GetNumPoints(); ++i)
 	{
 		const int X = i / 2;
 		const int Y = i % 2;
 		const FVector Location = FVector(SquareSize * X, SquareSize * Y, 0.0);
 		const float Density = i == 0 ? 1.0f : 0.0f;
-		InputPoints.Emplace(FTransform(Location), Density, 42);
+		
+		TransformRange[i] = FTransform(Location);
+		DensityRange[i] = Density;
 	}
 
 	FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -61,18 +68,19 @@ bool FPCGBlurElementTest_Density::RunTest(const FString& Parameters)
 	TArray<FPCGTaggedData> Outputs = Context->OutputData.GetInputsByPin(PCGPinConstants::DefaultOutputLabel);
 	UTEST_EQUAL("There is one output", Outputs.Num(), 1);
 
-	const UPCGPointData* OutputPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData* OutputPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 	UTEST_NOT_NULL("Output is a point data", OutputPointData);
 
 	check(OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
-	UTEST_EQUAL("Output has as many points as input", OutputPoints.Num(), InputPoints.Num());
+	UTEST_EQUAL("Output has as many points as input", OutputPointData->GetNumPoints(), InputPointData->GetNumPoints());
 
 	constexpr float DensityValues[] = { 0.333333f, 0.222222f, 0.222222f, 0.222222f };
+
+	const TConstPCGValueRange<float> OutDensityRange = OutputPointData->GetConstDensityValueRange();
 	for (int32 i = 0; i < 4; ++i)
 	{
-		UTEST_EQUAL(*FString::Printf(TEXT("Point %d has the expected density."), i), OutputPoints[i].Density, DensityValues[i]);
+		UTEST_EQUAL(*FString::Printf(TEXT("Point %d has the expected density."), i), OutDensityRange[i], DensityValues[i]);
 	}
 
 	return true;

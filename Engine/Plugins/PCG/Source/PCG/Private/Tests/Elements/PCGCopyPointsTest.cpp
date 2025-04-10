@@ -26,8 +26,8 @@ protected:
 		EPCGCopyPointsInheritanceMode ColorInheritance = EPCGCopyPointsInheritanceMode::Relative;
 		EPCGCopyPointsInheritanceMode SeedInheritance = EPCGCopyPointsInheritanceMode::Relative;
 		EPCGCopyPointsMetadataInheritanceMode AttributeInheritance = EPCGCopyPointsMetadataInheritanceMode::SourceFirst;
-		TObjectPtr<UPCGPointData> SourceData = nullptr;
-		TObjectPtr<UPCGPointData> TargetData = nullptr;
+		TObjectPtr<UPCGBasePointData> SourceData = nullptr;
+		TObjectPtr<UPCGBasePointData> TargetData = nullptr;
 		TArray<FPCGPoint> ExpectedPoints;
 	};
 
@@ -36,8 +36,8 @@ protected:
 
 bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 {
-	UPCGPointData* SourceData = Parameters.SourceData;
-	UPCGPointData* TargetData = Parameters.TargetData;
+	UPCGBasePointData* SourceData = Parameters.SourceData;
+	UPCGBasePointData* TargetData = Parameters.TargetData;
 
 	check(SourceData && TargetData);
 
@@ -64,20 +64,19 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 	TargetData->Metadata->CreateFloatAttribute(LengthName, 1, bAllowsInterpolation, bOverrideParent);
 	TargetData->Metadata->CreateFloatAttribute(HeightName, 1, bAllowsInterpolation, bOverrideParent);
 
-	TArray<FPCGPoint>& SourcePoints = SourceData->GetMutablePoints();
-	TArray<FPCGPoint>& TargetPoints = TargetData->GetMutablePoints();
-
+	TPCGValueRange<int64> SourceMetadataEntryRange = SourceData->GetMetadataEntryValueRange();
 	FRandomStream RandomSource(TestData.Seed);
-	for (int I = 0; I < SourcePoints.Num(); ++I)
+	for (int I = 0; I < SourceData->GetNumPoints(); ++I)
 	{
 		// first half of the points have a non-default Length attribute value, the rest have a non-default width attribute value
-	 	UPCGMetadataAccessorHelpers::SetFloatAttribute(SourcePoints[I], SourceData->Metadata, (I < SourcePoints.Num() / 2) ? LengthName : WidthName, RandomSource.FRand());
+	 	UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(SourceMetadataEntryRange[I], SourceData->Metadata, (I < SourceData->GetNumPoints() / 2) ? LengthName : WidthName, RandomSource.FRand());
 	}
 
-	for (int I = 0; I < TargetPoints.Num(); ++I)
+	TPCGValueRange<int64> TargetMetadataEntryRange = TargetData->GetMetadataEntryValueRange();
+	for (int I = 0; I < TargetData->GetNumPoints(); ++I)
 	{
 		// first quarter of the points have a non-default Length attribute value, the rest have a non-default Height attribute value
-		UPCGMetadataAccessorHelpers::SetFloatAttribute(TargetPoints[I], TargetData->Metadata, (I < SourcePoints.Num() / 4) ? LengthName : HeightName, RandomSource.FRand());
+		UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(TargetMetadataEntryRange[I], TargetData->Metadata, (I < SourceData->GetNumPoints() / 4) ? LengthName : HeightName, RandomSource.FRand());
 	}
 
 	FPCGTaggedData& SourceTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -106,7 +105,7 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 	UTEST_NOT_NULL("Valid output point data", OutPointData);
 	check(OutPointData);
 
-	UTEST_EQUAL("Valid number of output points", SourcePoints.Num() * TargetPoints.Num(), OutPointData->GetNumPoints());
+	UTEST_EQUAL("Valid number of output points", SourceData->GetNumPoints() * TargetData->GetNumPoints(), OutPointData->GetNumPoints());
 	check(Parameters.ExpectedPoints.IsEmpty() || Parameters.ExpectedPoints.Num() == OutPointData->GetNumPoints());
 
 	const UPCGMetadata* RootMetadata = nullptr;
@@ -185,11 +184,13 @@ bool FPCGCopyPointsTestBase::RunTestInternal(FParameters& Parameters)
 	check(InheritedAttributeModes.Num() == InheritedAttributeModes.Num() && InheritedAttributeModes.Num() == OutAttributes.Num())
 
 	const FConstPCGPointValueRanges OutRanges(OutPointData);
+	const FConstPCGPointValueRanges SourceRanges(SourceData);
+	const FConstPCGPointValueRanges TargetRanges(TargetData);
 
 	for (int PointIndex = 0; PointIndex < OutPointData->GetNumPoints(); ++PointIndex)
 	{
-		const FPCGPoint& SourcePoint = SourcePoints[PointIndex / TargetPoints.Num()];
-		const FPCGPoint& TargetPoint = TargetPoints[PointIndex % TargetPoints.Num()];
+		const FPCGPoint SourcePoint = SourceRanges.GetPoint(PointIndex / TargetData->GetNumPoints());
+		const FPCGPoint TargetPoint = TargetRanges.GetPoint(PointIndex % TargetData->GetNumPoints());
 
 		auto FormatMessage = [PointIndex](const FString& Message)
 		{
@@ -301,22 +302,32 @@ bool FPCGCopyPointsTest_Relative::RunTest(const FString&)
 	Parameters.SeedInheritance = EPCGCopyPointsInheritanceMode::Relative;
 
 	// For relative, we hard code the results
-	UPCGPointData* SourceData = NewObject<UPCGPointData>();
-	UPCGPointData* TargetData = NewObject<UPCGPointData>();
-	TArray<FPCGPoint>& SourcePoints = SourceData->GetMutablePoints();
-	TArray<FPCGPoint>& TargetPoints = TargetData->GetMutablePoints();
+	UPCGBasePointData* SourceData = PCGTestsCommon::CreateEmptyBasePointData();
+	UPCGBasePointData* TargetData = PCGTestsCommon::CreateEmptyBasePointData();
 	
-	SourcePoints.Emplace(FTransform(FQuat::Identity, FVector(3.0, 4.0, 5.0), FVector(1.0, 1.0, 1.0)), 1.0f, 42);
-	SourcePoints.Emplace(FTransform(FQuat::MakeFromEuler(FVector(45.0, 45.0, 45.0)), FVector(2.0, 1.0, -1.0), FVector(1.0, 1.0, 1.0)), 1.0f, 43);
-	SourcePoints.Emplace(FTransform(FQuat::MakeFromEuler(FVector(46.0, 47.0, 48.0)), FVector(6.0, 2.0, 3.0), FVector(-1.0, 1.0, -1.0)), 1.0f, 44);
-	SourcePoints[0].Color = FVector4(0.1, 0.5, 0.2, 0.3);
-	SourcePoints[1].Color = FVector4(0.4, 0.1, 0.1, 0.6);
-	SourcePoints[2].Color = FVector4(0.7, 0.4, 0.9, 0.9);
+	SourceData->SetNumPoints(3);
+	SourceData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::Color);
+	SourceData->SetDensity(1.0f);
 
-	TargetPoints.Emplace(FTransform(FQuat::MakeFromEuler(FVector(20.0, 21.0, 22.0)), FVector(-6.0, -4.0, -1.0), FVector(1.0, 1.0, 1.0)), 1.0f, 45);
-	TargetPoints.Emplace(FTransform(FQuat::MakeFromEuler(FVector(22.0, 23.0, 24.0)), FVector(-7.0, -5.0, -10.0), FVector(-1.0, 1.0, -1.0)), 1.0f, 46);
-	TargetPoints[0].Color = FVector4(0.4, 0.3, 1.0, 1.0);
-	TargetPoints[1].Color = FVector4(0.1, 0.2, 0.7, 0.4);
+	FPCGPointValueRanges SourceRanges(SourceData, /*bAllocate=*/false);
+	SourceRanges.SetFromPoint(0, FPCGPoint(FTransform(FQuat::Identity, FVector(3.0, 4.0, 5.0), FVector(1.0, 1.0, 1.0)), 1.0f, 42));
+	SourceRanges.SetFromPoint(1, FPCGPoint(FTransform(FQuat::MakeFromEuler(FVector(45.0, 45.0, 45.0)), FVector(2.0, 1.0, -1.0), FVector(1.0, 1.0, 1.0)), 1.0f, 43));
+	SourceRanges.SetFromPoint(2, FPCGPoint(FTransform(FQuat::MakeFromEuler(FVector(46.0, 47.0, 48.0)), FVector(6.0, 2.0, 3.0), FVector(-1.0, 1.0, -1.0)), 1.0f, 44));
+		
+	SourceRanges.ColorRange[0] = FVector4(0.1, 0.5, 0.2, 0.3);
+	SourceRanges.ColorRange[1] = FVector4(0.4, 0.1, 0.1, 0.6);
+	SourceRanges.ColorRange[2] = FVector4(0.7, 0.4, 0.9, 0.9);
+
+	TargetData->SetNumPoints(2);
+	TargetData->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::Color);
+	TargetData->SetDensity(1.0f);
+
+	FPCGPointValueRanges TargetRanges(TargetData, /*bAllocate=*/false);
+	TargetRanges.SetFromPoint(0, FPCGPoint(FTransform(FQuat::MakeFromEuler(FVector(20.0, 21.0, 22.0)), FVector(-6.0, -4.0, -1.0), FVector(1.0, 1.0, 1.0)), 1.0f, 45));
+	TargetRanges.SetFromPoint(1, FPCGPoint(FTransform(FQuat::MakeFromEuler(FVector(22.0, 23.0, 24.0)), FVector(-7.0, -5.0, -10.0), FVector(-1.0, 1.0, -1.0)), 1.0f, 46));
+
+	TargetRanges.ColorRange[0] = FVector4(0.4, 0.3, 1.0, 1.0);
+	TargetRanges.ColorRange[1] = FVector4(0.1, 0.2, 0.7, 0.4);
 
 	// Hard coded values for the values above.
 	Parameters.ExpectedPoints.Emplace(FTransform(FQuat(-0.133360, -0.208748, 0.153700, 0.956564), FVector(-6.558469, 1.672731, 3.184284), FVector(1.000000, 1.000000, 1.000000)), 1.0f, -21834409);

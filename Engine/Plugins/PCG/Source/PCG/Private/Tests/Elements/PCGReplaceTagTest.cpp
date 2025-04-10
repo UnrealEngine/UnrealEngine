@@ -33,7 +33,7 @@ public:
 		TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
 
 		FPCGTaggedData& InputTaggedData = Context->InputData.TaggedData.Emplace_GetRef();
-		InputTaggedData.Data = PCGTestsCommon::CreatePointData();
+		InputTaggedData.Data = PCGTestsCommon::CreateBasePointData();
 		InputTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 		InputTaggedData.Tags = TSet<FString>{ TEXT("Awesome"), TEXT("Fun"), TEXT("Cool") };
 

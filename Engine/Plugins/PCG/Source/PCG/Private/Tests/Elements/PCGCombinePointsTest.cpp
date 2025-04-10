@@ -20,17 +20,16 @@ namespace CombinePointsCommonTests
 
 		FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 		Inputs.Pin = PCGPinConstants::DefaultInputLabel;
-		UPCGPointData* InData = PCGTestsCommon::CreateRandomPointData(5, 42, false);
+		UPCGBasePointData* InData = PCGTestsCommon::CreateRandomBasePointData(5, 42, false);
 		Inputs.Data = InData;
 
 		// Setting the transform explicitly
-		UPCGPointData* InputPointData = Cast<UPCGPointData>(InData);
-		TArray<FPCGPoint>& InPoints = InputPointData->GetMutablePoints();
-		for (int i = 0; i < InPoints.Num(); ++i)
+		TPCGValueRange<FTransform> TransformRange = InData->GetTransformValueRange();
+		for (int i = 0; i < InData->GetNumPoints(); ++i)
 		{
-			InPoints[i].Transform.SetLocation(FVector(10.0, 10.0, 10.0) * i);
-			InPoints[i].Transform.SetRotation(FQuat::Identity);
-			InPoints[i].Transform.SetScale3D(FVector::One() * i + 1);
+			TransformRange[i].SetLocation(FVector(10.0, 10.0, 10.0) * i);
+			TransformRange[i].SetRotation(FQuat::Identity);
+			TransformRange[i].SetScale3D(FVector::One() * i + 1);
 		}
 
 		FPCGElementPtr TestElement = TestData.Settings->GetElement();

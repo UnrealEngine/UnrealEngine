@@ -23,7 +23,7 @@ namespace PCGFilterByIndexTestPrivate
 		{
 			FPCGTaggedData& InputData = TestData.InputData.TaggedData.Emplace_GetRef();
 			InputData.Pin = PCGPinConstants::DefaultInputLabel;
-			InputData.Data = PCGTestsCommon::CreateRandomPointData(Index + 1, 42);
+			InputData.Data = PCGTestsCommon::CreateRandomBasePointData(Index + 1, 42);
 		}
 
 		TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
@@ -41,8 +41,8 @@ namespace PCGFilterByIndexTestPrivate
 
 		for (int I = 0; I < PCGFilterByIndexTestConstants::InputNum; ++I)
 		{
-			const UPCGPointData* OutPointData = Cast<UPCGPointData>(Outputs[I].Data);
-			if (!OutPointData || (OutPointData->GetPoints().Num() != I + 1))
+			const UPCGBasePointData* OutPointData = Cast<UPCGBasePointData>(Outputs[I].Data);
+			if (!OutPointData || (OutPointData->GetNumPoints() != I + 1))
 			{
 				return false;
 			}

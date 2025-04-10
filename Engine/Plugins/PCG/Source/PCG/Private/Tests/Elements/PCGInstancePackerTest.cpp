@@ -106,13 +106,13 @@ bool FPCGStaticMeshSpawnerInstancePackerByAttributeTest::RunTest(const FString& 
 	check(Settings);
 
 	FPCGTaggedData& SourceTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
-	TObjectPtr<UPCGPointData> SourceData = PCGTestsCommon::CreateRandomPointData(5, TestData.Seed);
+	TObjectPtr<UPCGBasePointData> SourceData = PCGTestsCommon::CreateRandomBasePointData(5, TestData.Seed);
 
 	// TODO - remove this code when the tests support flipped instances (generates multiple ISMC components)
-	TArray<FPCGPoint>& Points = SourceData->GetMutablePoints();
-	for (FPCGPoint& Point : Points)
+	TPCGValueRange<FTransform> TransformRange = SourceData->GetTransformValueRange();
+	for (FTransform& PointTransform : TransformRange)
 	{
-		Point.Transform.SetScale3D(Point.Transform.GetScale3D().GetAbs());
+		PointTransform.SetScale3D(PointTransform.GetScale3D().GetAbs());
 	}
 
 	SourceTaggedData.Data = SourceData;
@@ -148,8 +148,6 @@ bool FPCGStaticMeshSpawnerInstancePackerByAttributeTest::RunTest(const FString& 
 	SourceData->Metadata->CreateRotatorAttribute(RotatorName, FRotator::ZeroRotator, bAllowsInterpolation, bOverrideParent);
 	SourceData->Metadata->CreateQuatAttribute(QuatName, FQuat::Identity, bAllowsInterpolation, bOverrideParent);
 
-	TArray<FPCGPoint>& SourcePoints = SourceData->GetMutablePoints();
-
 	TArray<float> BoolValues;
 	TArray<float> FloatValues;
 	TArray<float> DoubleValues;
@@ -158,6 +156,8 @@ bool FPCGStaticMeshSpawnerInstancePackerByAttributeTest::RunTest(const FString& 
 	TArray<float> Vec4Values;
 	TArray<float> RotatorValues;
 	TArray<float> QuatValues;
+
+	TPCGValueRange<int64> MetadataEntryRange = SourceData->GetMetadataEntryValueRange();
 
 	FRandomStream RandomSource(TestData.Seed);
 	int NumPoints = 5;
@@ -191,14 +191,14 @@ bool FPCGStaticMeshSpawnerInstancePackerByAttributeTest::RunTest(const FString& 
 		QuatValues.Add(QuatValue.Z);
 		QuatValues.Add(QuatValue.W);
 
-		UPCGMetadataAccessorHelpers::SetBoolAttribute(SourcePoints[I], SourceData->Metadata, BoolName, BoolValue);
-		UPCGMetadataAccessorHelpers::SetFloatAttribute(SourcePoints[I], SourceData->Metadata, FloatName, FloatValue);
-		UPCGMetadataAccessorHelpers::SetDoubleAttribute(SourcePoints[I], SourceData->Metadata, DoubleName, DoubleValue);
-		UPCGMetadataAccessorHelpers::SetInteger64Attribute(SourcePoints[I], SourceData->Metadata, IntName, IntValue);
-		UPCGMetadataAccessorHelpers::SetVectorAttribute(SourcePoints[I], SourceData->Metadata, VecName, VecValue);
-		UPCGMetadataAccessorHelpers::SetVector4Attribute(SourcePoints[I], SourceData->Metadata, Vec4Name, Vec4Value);
-		UPCGMetadataAccessorHelpers::SetRotatorAttribute(SourcePoints[I], SourceData->Metadata, RotatorName, RotatorValue);
-		UPCGMetadataAccessorHelpers::SetQuatAttribute(SourcePoints[I], SourceData->Metadata, QuatName, QuatValue);
+		UPCGMetadataAccessorHelpers::SetBoolAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, BoolName, BoolValue);
+		UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, FloatName, FloatValue);
+		UPCGMetadataAccessorHelpers::SetDoubleAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, DoubleName, DoubleValue);
+		UPCGMetadataAccessorHelpers::SetInteger64AttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, IntName, IntValue);
+		UPCGMetadataAccessorHelpers::SetVectorAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, VecName, VecValue);
+		UPCGMetadataAccessorHelpers::SetVector4AttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, Vec4Name, Vec4Value);
+		UPCGMetadataAccessorHelpers::SetRotatorAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, RotatorName, RotatorValue);
+		UPCGMetadataAccessorHelpers::SetQuatAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, QuatName, QuatValue);
 	}
 
 	Settings->SetInstancePackerType(UPCGInstanceDataPackerByAttribute::StaticClass());
@@ -307,13 +307,13 @@ bool FPCGStaticMeshSpawnerInstancePackerByRegexTest::RunTest(const FString& Para
 	check(Settings);
 
 	FPCGTaggedData& SourceTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
-	TObjectPtr<UPCGPointData> SourceData = PCGTestsCommon::CreateRandomPointData(5, TestData.Seed);
+	TObjectPtr<UPCGBasePointData> SourceData = PCGTestsCommon::CreateRandomBasePointData(5, TestData.Seed);
 
 	// TODO - remove this code when the tests support flipped instances (generates multiple ISMC components)
-	TArray<FPCGPoint>& Points = SourceData->GetMutablePoints();
-	for (FPCGPoint& Point : Points)
+	TPCGValueRange<FTransform> TransformRange = SourceData->GetTransformValueRange();
+	for (FTransform& PointTransform : TransformRange)
 	{
-		Point.Transform.SetScale3D(Point.Transform.GetScale3D().GetAbs());
+		PointTransform.SetScale3D(PointTransform.GetScale3D().GetAbs());
 	}
 
 	SourceTaggedData.Data = SourceData;
@@ -334,13 +334,13 @@ bool FPCGStaticMeshSpawnerInstancePackerByRegexTest::RunTest(const FString& Para
 	SourceData->Metadata->CreateVectorAttribute(NameB1, FVector::Zero(), bAllowsInterpolation, bOverrideParent);
 	SourceData->Metadata->CreateVector4Attribute(NameB2, FVector4::Zero(), bAllowsInterpolation, bOverrideParent);
 
-	TArray<FPCGPoint>& SourcePoints = SourceData->GetMutablePoints();
-
 	TArray<float> FloatValues;
 	TArray<float> DoubleValues;
 	TArray<float> IntValues;
 	TArray<float> VecValues;
 	TArray<float> Vec4Values;
+
+	TPCGValueRange<int64> MetadataEntryRange = SourceData->GetMetadataEntryValueRange();
 
 	FRandomStream RandomSource(TestData.Seed);
 	int NumPoints = 5;
@@ -363,11 +363,11 @@ bool FPCGStaticMeshSpawnerInstancePackerByRegexTest::RunTest(const FString& Para
 		Vec4Values.Add(Vec4Value.Z);
 		Vec4Values.Add(Vec4Value.W);
 
-		UPCGMetadataAccessorHelpers::SetFloatAttribute(SourcePoints[I], SourceData->Metadata, NameA1, FloatValue);
-		UPCGMetadataAccessorHelpers::SetDoubleAttribute(SourcePoints[I], SourceData->Metadata, NameA2, DoubleValue);
-		UPCGMetadataAccessorHelpers::SetInteger64Attribute(SourcePoints[I], SourceData->Metadata, NameA3, IntValue);
-		UPCGMetadataAccessorHelpers::SetVectorAttribute(SourcePoints[I], SourceData->Metadata, NameB1, VecValue);
-		UPCGMetadataAccessorHelpers::SetVector4Attribute(SourcePoints[I], SourceData->Metadata, NameB2, Vec4Value);
+		UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, NameA1, FloatValue);
+		UPCGMetadataAccessorHelpers::SetDoubleAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, NameA2, DoubleValue);
+		UPCGMetadataAccessorHelpers::SetInteger64AttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, NameA3, IntValue);
+		UPCGMetadataAccessorHelpers::SetVectorAttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, NameB1, VecValue);
+		UPCGMetadataAccessorHelpers::SetVector4AttributeByMetadataKey(MetadataEntryRange[I], SourceData->Metadata, NameB2, Vec4Value);
 	}
 
 	Settings->SetInstancePackerType(UPCGInstanceDataPackerByRegex::StaticClass());

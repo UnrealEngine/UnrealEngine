@@ -37,7 +37,7 @@ namespace PCGMetadataMakeTransformTest
 
 	void GenerateSpatialData(PCGTestsCommon::FTestData& TestData)
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateRandomPointData(10, TestData.Seed);
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateRandomBasePointData(10, TestData.Seed);
 		
 		ConnectData(TestData.InputData, PointData);
 
@@ -47,14 +47,14 @@ namespace PCGMetadataMakeTransformTest
 		PointData->Metadata->CreateVectorAttribute(Vec3Attribute, FVector::ZeroVector, bAllowsInterpolation, bOverrideParent);
 		PointData->Metadata->CreateQuatAttribute(QuatAttribute, FQuat::Identity, bAllowsInterpolation, bOverrideParent);
 
-		TArray<FPCGPoint>& SourcePoints = PointData->GetMutablePoints();
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
 
 		// Randomize attribute values, and leave the second half to default value
 		FRandomStream RandomSource(TestData.Seed);
-		for (int I = 0; I < SourcePoints.Num() / 2; ++I)
+		for (int I = 0; I < PointData->GetNumPoints() / 2; ++I)
 		{
-			UPCGMetadataAccessorHelpers::SetVectorAttribute(SourcePoints[I], PointData->Metadata, Vec3Attribute, RandomSource.VRand());
-			UPCGMetadataAccessorHelpers::SetQuatAttribute(SourcePoints[I], PointData->Metadata, QuatAttribute, FRotator(RandomSource.FRand(), RandomSource.FRand(), RandomSource.FRand()).Quaternion());
+			UPCGMetadataAccessorHelpers::SetVectorAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, Vec3Attribute, RandomSource.VRand());
+			UPCGMetadataAccessorHelpers::SetQuatAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, QuatAttribute, FRotator(RandomSource.FRand(), RandomSource.FRand(), RandomSource.FRand()).Quaternion());
 		}
 	}
 

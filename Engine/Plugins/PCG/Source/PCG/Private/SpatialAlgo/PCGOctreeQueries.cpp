@@ -79,7 +79,7 @@ void UPCGOctreeQueries::GetClosestPoint(const UPCGPointData* InPointData, const 
 
 const FPCGPoint* UPCGOctreeQueries::GetClosestPoint(const UPCGPointData* InPointData, const FVector& InCenter, const bool bInDiscardCenter, const double InSearchDistance)
 {
-	int32 PointIndex = GetClosestPointIndex(InPointData, InCenter, bInDiscardCenter, InSearchDistance);
+	const int32 PointIndex = GetClosestPointIndex(InPointData, InCenter, bInDiscardCenter, InSearchDistance);
 	return PointIndex != INDEX_NONE ? &InPointData->GetPoints()[PointIndex] : nullptr;
 }
 
@@ -114,13 +114,29 @@ void UPCGOctreeQueries::GetClosestPointFromOtherPoint(const UPCGPointData* InPoi
 
 const FPCGPoint* UPCGOctreeQueries::GetClosestPointFromOtherPoint(const UPCGPointData* InPointData, const FPCGPoint& InPoint, const double InSearchDistance)
 {
-	int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, InPoint.Transform.GetLocation(), InSearchDistance, std::numeric_limits<double>::max(),
+	const int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, InPoint.Transform.GetLocation(), InSearchDistance, std::numeric_limits<double>::max(),
 		[&InPoint](double ChosenPointDistance, const UPCGBasePointData* BasePointData, int32 PointIndex, double SquaredDistance)
 		{
 			const UPCGPointData* PointData = CastChecked<UPCGPointData>(BasePointData);
 			return SquaredDistance <= ChosenPointDistance && &InPoint != &PointData->GetPoints()[PointIndex];
 		});
 	return PointIndex != INDEX_NONE ? &InPointData->GetPoints()[PointIndex] : nullptr;
+}
+
+int32 UPCGOctreeQueries::GetClosestPointIndexFromOtherPointIndex(const UPCGBasePointData* InPointData, int32 OtherPointIndex, const double InSearchDistance)
+{
+	const TConstPCGValueRange<FTransform> TransformRange = InPointData->GetConstTransformValueRange();
+	if (!TransformRange.IsValidIndex(OtherPointIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, TransformRange[OtherPointIndex].GetLocation(), InSearchDistance, std::numeric_limits<double>::max(),
+		[OtherPointIndex](double ChosenPointDistance, const UPCGBasePointData* BasePointData, int32 PointIndex, double SquaredDistance)
+		{
+			return SquaredDistance <= ChosenPointDistance && PointIndex != OtherPointIndex;
+		});
+	return PointIndex;
 }
 
 void UPCGOctreeQueries::GetFarthestPoint(const UPCGPointData* InPointData, const FVector& InCenter, bool& bOutFound, FPCGPoint& OutPoint, const double InSearchDistance)
@@ -135,7 +151,7 @@ void UPCGOctreeQueries::GetFarthestPoint(const UPCGPointData* InPointData, const
 
 const FPCGPoint* UPCGOctreeQueries::GetFarthestPoint(const UPCGPointData* InPointData, const FVector& InCenter, const double InSearchDistance)
 {
-	int32 PointIndex = GetFarthestPointIndex(InPointData, InCenter, InSearchDistance);
+	const int32 PointIndex = GetFarthestPointIndex(InPointData, InCenter, InSearchDistance);
 	return PointIndex != INDEX_NONE ? &InPointData->GetPoints()[PointIndex] : nullptr;
 }
 
@@ -170,11 +186,27 @@ void UPCGOctreeQueries::GetFarthestPointFromOtherPoint(const UPCGPointData* InPo
 
 const FPCGPoint* UPCGOctreeQueries::GetFarthestPointFromOtherPoint(const UPCGPointData* InPointData, const FPCGPoint& InPoint, const double InSearchDistance)
 {
-	int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, InPoint.Transform.GetLocation(), InSearchDistance, std::numeric_limits<double>::min(),
+	const int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, InPoint.Transform.GetLocation(), InSearchDistance, std::numeric_limits<double>::min(),
 		[&InPoint](double ChosenPointDistance, const UPCGBasePointData* BasePointData, int32 PointIndex, double SquaredDistance)
 		{
 			const UPCGPointData* PointData = CastChecked<UPCGPointData>(BasePointData);
 			return SquaredDistance >= ChosenPointDistance && &InPoint != &PointData->GetPoints()[PointIndex];
 		});
 	return PointIndex != INDEX_NONE ? &InPointData->GetPoints()[PointIndex] : nullptr;
+}
+
+int32 UPCGOctreeQueries::GetFarthestPointIndexFromOtherPointIndex(const UPCGBasePointData* InPointData, int32 OtherPointIndex, const double InSearchDistance)
+{
+	const TConstPCGValueRange<FTransform> TransformRange = InPointData->GetConstTransformValueRange();
+	if (!TransformRange.IsValidIndex(OtherPointIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 PointIndex = PCGOctreeQueries::GetPointIndexInSphereUnderCondition(InPointData, TransformRange[OtherPointIndex].GetLocation(), InSearchDistance, std::numeric_limits<double>::min(),
+		[OtherPointIndex](double ChosenPointDistance, const UPCGBasePointData* BasePointData, int32 PointIndex, double SquaredDistance)
+		{
+			return SquaredDistance >= ChosenPointDistance && PointIndex != OtherPointIndex;
+		});
+	return PointIndex;
 }

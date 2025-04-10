@@ -144,9 +144,11 @@ protected:
 			for (int32 InputIndex = 0; InputIndex < NumData; ++InputIndex)
 			{
 				int32 M = NumData * PinIndex + InputIndex + 1;
-				TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
-				TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-				Points.Emplace(FTransform(M * DefaultTranslation), static_cast<double>(NumData * NumPins) / M, M);
+				TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
+				PointData->SetNumPoints(1);
+				PointData->SetTransform(FTransform(M * DefaultTranslation));
+				PointData->SetDensity(static_cast<double>(NumData * NumPins) / M);
+				PointData->SetSeed(M);
 				TaggedData.Emplace_GetRef().Data = PointData;
 			}
 		}

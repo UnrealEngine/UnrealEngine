@@ -24,7 +24,7 @@ bool FPCGSanityCheckPointData_MinPointCount::RunTest(const FString& Parameters)
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 
-	UPCGPointData *SourceData = PCGTestsCommon::CreateRandomPointData(2, 42);
+	UPCGBasePointData *SourceData = PCGTestsCommon::CreateRandomBasePointData(2, 42);
 
 	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
 	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
@@ -52,7 +52,7 @@ bool FPCGSanityCheckPointData_MaxPointCount::RunTest(const FString& Parameters)
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 
-	UPCGPointData *SourceData = PCGTestsCommon::CreateRandomPointData(200, 42);
+	UPCGBasePointData *SourceData = PCGTestsCommon::CreateRandomBasePointData(200, 42);
 
 	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
 	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
@@ -80,7 +80,7 @@ bool FPCGSanityCheckPointData_Success::RunTest(const FString& Parameters)
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
 
-	UPCGPointData *SourceData = PCGTestsCommon::CreateRandomPointData(50, 42);
+	UPCGBasePointData *SourceData = PCGTestsCommon::CreateRandomBasePointData(50, 42);
 
 	FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
 	SourcePin.Pin = PCGPinConstants::DefaultInputLabel;

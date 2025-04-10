@@ -19,15 +19,20 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 	Settings->InputSource.SetPointProperty(EPCGPointProperties::Density);
 	FPCGElementPtr NoiseElement = TestData.Settings->GetElement();
 
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
 
 	FRandomStream RandomSource(TestData.Seed);
 	const int PointCount = 5;
+
+	PointData->SetNumPoints(PointCount);
+	
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
 	for (int I = 0; I < PointCount; ++I)
 	{
-		FPCGPoint& Point = Points.Emplace_GetRef(FTransform(), 1, I);
-		Point.Density = RandomSource.GetFraction();
+		DensityRange[I] = RandomSource.GetFraction();
+		SeedRange[I] = I;
 	}
 
 	FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -59,7 +64,7 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 			const UPCGSpatialData* InSpatialData = Cast<UPCGSpatialData>(Input.Data);
 			check(InSpatialData);
 
-			const UPCGPointData* InPointData = InSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* InPointData = InSpatialData->ToBasePointData(Context.Get());
 			check(InPointData);
 
 			const UPCGSpatialData* OutSpatialData = Cast<UPCGSpatialData>(Output.Data);
@@ -70,7 +75,7 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const UPCGPointData* OutPointData = OutSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* OutPointData = OutSpatialData->ToBasePointData(Context.Get());
 
 			if (!TestNotNull("Valid output PointData", OutPointData))
 			{
@@ -78,18 +83,16 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-			const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-			if (!TestEqual("Input and output point counts match", InPoints.Num(), OutPoints.Num()))
+			if (!TestEqual("Input and output point counts match", InPointData->GetNumPoints(), OutPointData->GetNumPoints()))
 			{ 
 				bTestPassed = false;
 				continue;
 			}
 
+			const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
 			for (int PointIndex = 0; PointIndex < ExpectedOutput.Num(); ++PointIndex)
 			{
-				bTestPassed &= TestEqual("Correct density", OutPoints[PointIndex].Density, ExpectedOutput[PointIndex]);
+				bTestPassed &= TestEqual("Correct density", DensityRange[PointIndex], ExpectedOutput[PointIndex]);
 			}
 		}
 
@@ -214,11 +217,11 @@ bool FPCGAttributeNoiseDensityTest::RunTest(const FString& Parameters)
 		Settings->NoiseMax = 0.f;
 		Settings->Mode = EPCGAttributeNoiseMode::Add;
 		bTestPassed &= ValidateDensityNoise({ 
-			Points[0].Density,
-			Points[1].Density,
-			Points[2].Density,
-			Points[3].Density,
-			Points[4].Density,
+			DensityRange[0],
+			DensityRange[1],
+			DensityRange[2],
+			DensityRange[3],
+			DensityRange[4],
 		});
 	}
 
@@ -243,7 +246,7 @@ bool FPCGAttributeNoiseNotExistingAttributeTest::RunTest(const FString& Paramete
 
 	Settings->InputSource.SetAttributeName(TEXT("Hi"));
 
-	UPCGPointData* PointData = PCGTestsCommon::CreateRandomPointData(/*PointCount*/5, /*Seed*/ 42, /*bRandomDensity=*/true);
+	UPCGBasePointData* PointData = PCGTestsCommon::CreateRandomBasePointData(/*PointCount*/5, /*Seed*/ 42, /*bRandomDensity=*/true);
 
 	FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef();
 	TaggedData.Data = PointData;
@@ -271,12 +274,14 @@ bool FPCGAttributeNoiseInvalidTypeTest::RunTest(const FString& Parameters)
 
 	Settings->InputSource.SetAttributeName(TEXT("MyStr"));
 
-	UPCGPointData* PointData = PCGTestsCommon::CreateRandomPointData(/*PointCount*/5, /*Seed*/ 42, /*bRandomDensity=*/true);
+	UPCGBasePointData* PointData = PCGTestsCommon::CreateRandomBasePointData(/*PointCount*/5, /*Seed*/ 42, /*bRandomDensity=*/true);
 	FPCGMetadataAttribute<FString>* StrAttribute = PointData->Metadata->CreateAttribute<FString>(TEXT("MyStr"), FString{}, /*bAllowInterpolation=*/false, /*bOverrideParent=*/false);
-	for (FPCGPoint& Point : PointData->GetMutablePoints())
+
+	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+	for (int64& MetadataEntry : MetadataEntryRange)
 	{
-		PointData->Metadata->InitializeOnSet(Point.MetadataEntry);
-		StrAttribute->SetValue(Point.MetadataEntry, TEXT("Hey"));
+		PointData->Metadata->InitializeOnSet(MetadataEntry);
+		StrAttribute->SetValue(MetadataEntry, TEXT("Hey"));
 	}
 
 	FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef();

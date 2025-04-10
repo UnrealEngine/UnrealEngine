@@ -66,6 +66,8 @@ namespace PCGTestsCommon
 		return NewObject<PointDataType>();
 	}
 
+	UPCGBasePointData* CreateBasePointData();
+
 	template <typename PointDataType = UPCGPointData, std::enable_if_t<std::is_base_of_v<UPCGBasePointData, PointDataType>, int> = 0>
 	PointDataType* CreatePointData()
 	{
@@ -77,6 +79,8 @@ namespace PCGTestsCommon
 
 		return SinglePointData;
 	}
+
+	UPCGBasePointData* CreateBasePointData(const FVector& InLocation);
 
 	template <typename PointDataType = UPCGPointData, std::enable_if_t<std::is_base_of_v<UPCGBasePointData, PointDataType>, int> = 0>
 	PointDataType* CreatePointData(const FVector& InLocation)
@@ -92,6 +96,8 @@ namespace PCGTestsCommon
 
 		return SinglePointData;
 	}
+
+	UPCGBasePointData* CreateRandomBasePointData(int32 PointCount, int32 Seed, bool bRandomDensity = false);
 
 	/** Creates a point data with PointCount many points, and randomizes the Transform, Color, and Density */
 	template <typename PointDataType = UPCGPointData, std::enable_if_t<std::is_base_of_v<UPCGBasePointData, PointDataType>, int> = 0>

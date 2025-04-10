@@ -38,7 +38,7 @@ protected:
 
 		FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 		Inputs.Pin = PCGPinConstants::DefaultInputLabel;
-		Inputs.Data = PCGTestsCommon::CreatePointData();
+		Inputs.Data = PCGTestsCommon::CreateBasePointData();
 
 		FPCGElementPtr TestElement = TestData.Settings->GetElement();
 

@@ -18,21 +18,28 @@ bool FPCGPointsBoundsModiferTest::RunTest(const FString& Parameters)
 	UPCGPointExtentsModifierSettings* Settings = CastChecked<UPCGPointExtentsModifierSettings>(TestData.Settings);
 	FPCGElementPtr BoundsModifierElement = TestData.Settings->GetElement();
 
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
+	
 	static const int PointCount = 4;
+	
+	PointData->SetNumPoints(PointCount);
+	PointData->SetDensity(1);
+	PointData->AllocateProperties(EPCGPointNativeProperties::Seed | EPCGPointNativeProperties::BoundsMin | EPCGPointNativeProperties::BoundsMax);
+	
+	FPCGPointValueRanges ValueRanges(PointData, /*bAllocate=*/false);
+
 	for (int I = 0; I < PointCount; ++I)
 	{
-		FPCGPoint& Point = Points.Emplace_GetRef(FTransform(), 1, I);
+		ValueRanges.SeedRange[I] = I;
+
 		const float Value = float(I+1);
 
-		Point.SetExtents(FVector(Value, Value, Value));
+		PCGPointHelpers::SetExtents(FVector(Value, Value, Value), ValueRanges.BoundsMinRange[I], ValueRanges.BoundsMaxRange[I]);
 
 		if (I == PointCount-1)
 		{
 			// make the last one off-center, so (-3,-3,-3),(5,5,5)
-			Point.SetLocalCenter(FVector(1.0f, 1.0f, 1.0f));
+			PCGPointHelpers::SetLocalCenter(FVector(1.0f, 1.0f, 1.0f), ValueRanges.BoundsMinRange[I], ValueRanges.BoundsMaxRange[I]);
 		}
 	}
 
@@ -70,7 +77,7 @@ bool FPCGPointsBoundsModiferTest::RunTest(const FString& Parameters)
 			const UPCGSpatialData* InSpatialData = Cast<UPCGSpatialData>(Input.Data);
 			check(InSpatialData);
 
-			const UPCGPointData* InPointData = InSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* InPointData = InSpatialData->ToBasePointData(Context.Get());
 			check(InPointData);
 
 			const UPCGSpatialData* OutSpatialData = Cast<UPCGSpatialData>(Output.Data);
@@ -81,7 +88,7 @@ bool FPCGPointsBoundsModiferTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const UPCGPointData* OutPointData = OutSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* OutPointData = OutSpatialData->ToBasePointData(Context.Get());
 
 			if (!TestNotNull("Valid output PointData", OutPointData))
 			{
@@ -89,25 +96,25 @@ bool FPCGPointsBoundsModiferTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-			const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-			if (!TestEqual("Input and output point counts match", InPoints.Num(), OutPoints.Num()))
+			if (!TestEqual("Input and output point counts match", InPointData->GetNumPoints(), OutPointData->GetNumPoints()))
 			{ 
 				bTestPassed = false;
 				continue;
 			}
 
-			if (!TestEqual("Test data has enough points", PointCount, OutPoints.Num()))
+			if (!TestEqual("Test data has enough points", PointCount, OutPointData->GetNumPoints()))
 			{
 				bTestPassed = false;
 				continue;
 			}
 
+			const TConstPCGValueRange<FVector> OutBoundsMinRange = OutPointData->GetConstBoundsMinValueRange();
+			const TConstPCGValueRange<FVector> OutBoundsMaxRange = OutPointData->GetConstBoundsMaxValueRange();
+
 			for (int PointIndex = 0; PointIndex < ExpectedOutput.Num()/2; ++PointIndex)
 			{
-				bTestPassed &= TestEqual("Correct BoundsMin", OutPoints[PointIndex].BoundsMin, ExpectedOutput[PointIndex*2+0]);
-				bTestPassed &= TestEqual("Correct BoundsMax", OutPoints[PointIndex].BoundsMax, ExpectedOutput[PointIndex*2+1]);
+				bTestPassed &= TestEqual("Correct BoundsMin", OutBoundsMinRange[PointIndex], ExpectedOutput[PointIndex*2+0]);
+				bTestPassed &= TestEqual("Correct BoundsMax", OutBoundsMaxRange[PointIndex], ExpectedOutput[PointIndex*2+1]);
 			}
 		}
 

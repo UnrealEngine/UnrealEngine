@@ -16,15 +16,14 @@ bool FPCGApplyScaleToBoundsTest_Basic::RunTest(const FString& Parameters)
 	FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 	Inputs.Pin = PCGPinConstants::DefaultInputLabel;
 	UPCGApplyScaleToBoundsSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGApplyScaleToBoundsSettings>(TestData);
-	UPCGPointData* InData = PCGTestsCommon::CreateRandomPointData(10, 42, false);
+	UPCGBasePointData* InData = PCGTestsCommon::CreateRandomBasePointData(10, 42, false);
 	Inputs.Data = InData;
 
 	// Setting the scale explicitly
-	UPCGPointData* InputPointData = Cast<UPCGPointData>(InData);
-	TArray<FPCGPoint>& InPoints = InputPointData->GetMutablePoints();
-	for (FPCGPoint& InPoint : InPoints)
+	TPCGValueRange<FTransform> TransformRange = InData->GetTransformValueRange();
+	for (FTransform& PointTransform : TransformRange)
 	{
-		InPoint.Transform.SetScale3D(FVector(3.0));
+		PointTransform.SetScale3D(FVector(3.0));
 	}
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement();
@@ -65,15 +64,14 @@ bool FPCGApplyScaleToBoundsTest_NegativeScale::RunTest(const FString& Parameters
 	FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 	Inputs.Pin = PCGPinConstants::DefaultInputLabel;
 	UPCGApplyScaleToBoundsSettings* Settings = PCGTestsCommon::GenerateSettings<UPCGApplyScaleToBoundsSettings>(TestData);
-	UPCGPointData* InData = PCGTestsCommon::CreateRandomPointData(10, 42, false);
+	UPCGBasePointData* InData = PCGTestsCommon::CreateRandomBasePointData(10, 42, false);
 	Inputs.Data = InData;
 
 	// Setting the scale explicitly
-	UPCGPointData* InputPointData = Cast<UPCGPointData>(InData);
-	TArray<FPCGPoint>& InPoints = InputPointData->GetMutablePoints();
-	for (FPCGPoint& InPoint : InPoints)
+	TPCGValueRange<FTransform> TransformRange = InData->GetTransformValueRange();
+	for (FTransform& PointTransform : TransformRange)
 	{
-		InPoint.Transform.SetScale3D(FVector(-2.0));
+		PointTransform.SetScale3D(FVector(-2.0));
 	}
 
 	FPCGElementPtr TestElement = TestData.Settings->GetElement(); // returns nullptr
@@ -93,15 +91,15 @@ bool FPCGApplyScaleToBoundsTest_NegativeScale::RunTest(const FString& Parameters
 
 	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 10);
 
-	const TConstPCGValueRange<FTransform> TransformRange = OutPointData->GetConstTransformValueRange();
-	const TConstPCGValueRange<FVector> BoundsMinRange = OutPointData->GetConstBoundsMinValueRange();
-	const TConstPCGValueRange<FVector> BoundsMaxRange = OutPointData->GetConstBoundsMaxValueRange();
+	const TConstPCGValueRange<FTransform> OutTransformRange = OutPointData->GetConstTransformValueRange();
+	const TConstPCGValueRange<FVector> OutBoundsMinRange = OutPointData->GetConstBoundsMinValueRange();
+	const TConstPCGValueRange<FVector> OutBoundsMaxRange = OutPointData->GetConstBoundsMaxValueRange();
 
 	for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Output points should have a Bounds Min of -2", BoundsMinRange[i], FVector(-2.0));
-		UTEST_EQUAL("Output points should have a Bounds Max of 2", BoundsMaxRange[i], FVector(2.0));
-		UTEST_EQUAL("Output points Bounds Max should be negative -1", TransformRange[i].GetScale3D(), FVector(-1.0));
+		UTEST_EQUAL("Output points should have a Bounds Min of -2", OutBoundsMinRange[i], FVector(-2.0));
+		UTEST_EQUAL("Output points should have a Bounds Max of 2", OutBoundsMaxRange[i], FVector(2.0));
+		UTEST_EQUAL("Output points Bounds Max should be negative -1", OutTransformRange[i].GetScale3D(), FVector(-1.0));
 	}
 
 	return true;

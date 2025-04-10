@@ -20,24 +20,34 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 	UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(TestData.Settings);
 	FPCGElementPtr TransformPointsElement = TestData.Settings->GetElement();
 
-	TObjectPtr<UPCGPointData> EmptyData = PCGTestsCommon::CreateEmptyPointData();
-	TObjectPtr<UPCGPointData> SimpleData = PCGTestsCommon::CreateEmptyPointData();
-	TObjectPtr<UPCGPointData> ComplexData = PCGTestsCommon::CreateEmptyPointData();
-
-	// SimplePoints are empty transforms, ComplexPoints have unique location, rotation, and scale
-	TArray<FPCGPoint>& SimplePoints = SimpleData->GetMutablePoints();
-	TArray<FPCGPoint>& ComplexPoints = ComplexData->GetMutablePoints();
+	TObjectPtr<UPCGBasePointData> EmptyData = PCGTestsCommon::CreateEmptyBasePointData();
+	TObjectPtr<UPCGBasePointData> SimpleData = PCGTestsCommon::CreateEmptyBasePointData();
+	TObjectPtr<UPCGBasePointData> ComplexData = PCGTestsCommon::CreateEmptyBasePointData();
 
 	FRandomStream RandomSource(PCGHelpers::ComputeSeed(TestData.Seed));
 	const int PointCount = 100;
+
+	// SimplePoints are empty transforms
+	SimpleData->SetNumPoints(PointCount);
+	SimpleData->SetDensity(1);
+	TPCGValueRange<int32> SimpleSeedRange = SimpleData->GetSeedValueRange();
+
+	// ComplexPoints have unique location, rotation, and scale
+	ComplexData->SetNumPoints(PointCount);
+	ComplexData->SetDensity(1);
+	TPCGValueRange<FTransform> ComplexTransformRange = ComplexData->GetTransformValueRange();
+	TPCGValueRange<int32> ComplexSeedRange = ComplexData->GetSeedValueRange();
+
 	for (int I = 0; I < PointCount; ++I)
 	{
-		SimplePoints.Emplace(FTransform(), 1, I);
+		SimpleSeedRange[I] = I;
 
 		const FRotator RandomRotation = FRotator(RandomSource.FRandRange(0.f, 360.f));
 		const FVector RandomLocation = RandomSource.VRand();
 		const FVector RandomScale = RandomSource.VRand().GetAbs();
-		ComplexPoints.Emplace(FTransform(RandomRotation, RandomLocation, RandomScale), 1, I);
+
+		ComplexSeedRange[I] = I;
+		ComplexTransformRange[I] = FTransform(RandomRotation, RandomLocation, RandomScale);
 	}
 
 	FPCGTaggedData& EmptyTaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -87,7 +97,7 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 			const UPCGSpatialData* InSpatialData = Cast<UPCGSpatialData>(Input.Data);
 			check(InSpatialData);
 
-			const UPCGPointData* InPointData = InSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* InPointData = InSpatialData->ToBasePointData(Context.Get());
 			check(InPointData);
 
 			if (!TestTrue("Valid output data", Output.Data != nullptr))
@@ -104,7 +114,7 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const UPCGPointData* OutPointData = OutSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* OutPointData = OutSpatialData->ToBasePointData(Context.Get());
 
 			if (!TestNotNull("Valid output PointData", OutPointData))
 			{
@@ -112,19 +122,19 @@ bool FPCGTransformPointsTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-			const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-			if (!TestEqual("Input and output point counts match", InPoints.Num(), OutPoints.Num()))
+			if (!TestEqual("Input and output point counts match", InPointData->GetNumPoints(), OutPointData->GetNumPoints()))
 			{ 
 				bTestPassed = false;
 				continue;
 			}
 
-			for (int PointIndex = 0; PointIndex < InPoints.Num(); ++PointIndex)
+			const FConstPCGPointValueRanges InRanges(InPointData);
+			const FConstPCGPointValueRanges OutRanges(OutPointData);
+
+			for (int PointIndex = 0; PointIndex < InPointData->GetNumPoints(); ++PointIndex)
 			{
-				const FPCGPoint& InPoint = InPoints[PointIndex];
-				const FPCGPoint& OutPoint = OutPoints[PointIndex];
+				const FPCGPoint InPoint = InRanges.GetPoint(PointIndex);
+				const FPCGPoint OutPoint = OutRanges.GetPoint(PointIndex);
 
 				FPCGPoint RepositionedPoint = InPoint;
 				RepositionedPoint.Transform = OutPoint.Transform;

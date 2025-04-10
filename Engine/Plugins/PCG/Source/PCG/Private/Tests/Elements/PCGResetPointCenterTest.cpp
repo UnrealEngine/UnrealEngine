@@ -18,16 +18,15 @@ namespace ResetPointCenterCommonTests
 
 		FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 		Inputs.Pin = PCGPinConstants::DefaultInputLabel;
-		UPCGPointData* InData = PCGTestsCommon::CreatePointData();
+		UPCGBasePointData* InData = PCGTestsCommon::CreateBasePointData();
 		Inputs.Data = InData;
 
 		// Setting the scale and rotation explicitly
-		UPCGPointData* InputPointData = Cast<UPCGPointData>(InData);
-		TArray<FPCGPoint>& InPoints = InputPointData->GetMutablePoints();
-		for (FPCGPoint& InPoint : InPoints)
+		TPCGValueRange<FTransform> TransformRange = InData->GetTransformValueRange();
+		for (FTransform& PointTransform : TransformRange)
 		{
-			InPoint.Transform.SetRotation(PointRotation.Quaternion());
-			InPoint.Transform.SetScale3D(PointScale);
+			PointTransform.SetRotation(PointRotation.Quaternion());
+			PointTransform.SetScale3D(PointScale);
 		}
 		
 		FPCGElementPtr TestElement = TestData.Settings->GetElement();

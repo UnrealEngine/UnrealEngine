@@ -23,16 +23,19 @@ namespace PCGOctreeQueriesTest
 	static constexpr double Distance = 100.0;
 	static constexpr int32 NumPoints = 10;
 
-	UPCGPointData* CreatePointData()
+	UPCGBasePointData* CreatePointData()
 	{
-		UPCGPointData* InputPointData = PCGTestsCommon::CreateEmptyPointData();
-		TArray<FPCGPoint>& InputPoints = InputPointData->GetMutablePoints();
-		InputPoints.Reserve(NumPoints);
+		UPCGBasePointData* InputPointData = PCGTestsCommon::CreateEmptyBasePointData();
+		InputPointData->SetNumPoints(NumPoints);
+		InputPointData->SetDensity(1.0f);
+		InputPointData->SetSeed(42);
+
+		TPCGValueRange<FTransform> TransformRange = InputPointData->GetTransformValueRange();
 
 		for (int32 i = 0; i < NumPoints; ++i)
 		{
 			FVector Location = FVector::OneVector * Distance * i;
-			InputPoints.Emplace(FTransform(Location), 1.0f, 42);
+			TransformRange[i] = FTransform(Location);
 		}
 
 		return InputPointData;
@@ -42,14 +45,13 @@ namespace PCGOctreeQueriesTest
 
 bool FPCGOctreeQueriesTest_Sphere::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
 	TArray<int32> ExpectedIndexes = { 0, 1, 2 };
 	int32 CountFound = 0;
-	UPCGOctreeQueries::ForEachPointInsideSphere(InputPointData, FVector::ZeroVector, 350.0, [&ExpectedIndexes, &CountFound, &InputPoints = InputPointData->GetPoints()](const FPCGPoint& InPoint, double)
+	UPCGOctreeQueries::ForEachPointInsideSphere(InputPointData, FVector::ZeroVector, 350.0, [&ExpectedIndexes, &CountFound](const UPCGBasePointData* PointData, int32 PointIndex, double)
 	{
-		const int32 PointIndex = static_cast<int32>(&InPoint - InputPoints.GetData());
 		if (ExpectedIndexes.Contains(PointIndex))
 		{
 			++CountFound;
@@ -74,13 +76,11 @@ bool FPCGOctreeQueriesTest_Sphere::RunTest(const FString& Parameters)
 
 bool FPCGOctreeQueriesTest_ClosestPoint::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
-	const FPCGPoint* ClosestPoint = UPCGOctreeQueries::GetClosestPoint(InputPointData, FVector::ZeroVector, /*bDiscardCenter=*/false, 350.0);
-	UTEST_NOT_NULL("Closest point was found", ClosestPoint);
-
-	const int32 PointIndex = static_cast<int32>(ClosestPoint - InputPointData->GetPoints().GetData());
+	const int32 PointIndex = UPCGOctreeQueries::GetClosestPointIndex(InputPointData, FVector::ZeroVector, /*bDiscardCenter=*/false, 350.0);
+	UTEST_NOT_EQUAL("Closest point was found", PointIndex, (int32)INDEX_NONE);
 
 	UTEST_EQUAL("Closest point is the right index", PointIndex, 0);
 	return true;
@@ -88,13 +88,11 @@ bool FPCGOctreeQueriesTest_ClosestPoint::RunTest(const FString& Parameters)
 
 bool FPCGOctreeQueriesTest_ClosestPointDiscardCenter::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
-	const FPCGPoint* ClosestPoint = UPCGOctreeQueries::GetClosestPoint(InputPointData, FVector::ZeroVector, /*bDiscardCenter=*/true, 350.0);
-	UTEST_NOT_NULL("Closest point was found", ClosestPoint);
-
-	const int32 PointIndex = static_cast<int32>(ClosestPoint - InputPointData->GetPoints().GetData());
+	const int32 PointIndex = UPCGOctreeQueries::GetClosestPointIndex(InputPointData, FVector::ZeroVector, /*bDiscardCenter=*/true, 350.0);
+	UTEST_NOT_EQUAL("Closest point was found", PointIndex, (int32)INDEX_NONE);
 
 	UTEST_EQUAL("Closest point is the right index", PointIndex, 1);
 	return true;
@@ -102,13 +100,11 @@ bool FPCGOctreeQueriesTest_ClosestPointDiscardCenter::RunTest(const FString& Par
 
 bool FPCGOctreeQueriesTest_ClosestPointFromOtherPoint::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
-	const FPCGPoint* ClosestPoint = UPCGOctreeQueries::GetClosestPointFromOtherPoint(InputPointData, InputPointData->GetPoints()[0], 350.0);
-	UTEST_NOT_NULL("Closest point was found", ClosestPoint);
-
-	const int32 PointIndex = static_cast<int32>(ClosestPoint - InputPointData->GetPoints().GetData());
+	const int32 PointIndex = UPCGOctreeQueries::GetClosestPointIndexFromOtherPointIndex(InputPointData, 0, 350.0);
+	UTEST_NOT_EQUAL("Closest point was found", PointIndex, (int32)INDEX_NONE);
 
 	UTEST_EQUAL("Closest point is the right index", PointIndex, 1);
 	return true;
@@ -116,13 +112,11 @@ bool FPCGOctreeQueriesTest_ClosestPointFromOtherPoint::RunTest(const FString& Pa
 
 bool FPCGOctreeQueriesTest_FarthestPoint::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
-	const FPCGPoint* FarthestPoint = UPCGOctreeQueries::GetFarthestPoint(InputPointData, FVector::ZeroVector, 350.0);
-	UTEST_NOT_NULL("Farthest point was found", FarthestPoint);
-
-	const int32 PointIndex = static_cast<int32>(FarthestPoint - InputPointData->GetPoints().GetData());
+	const int32 PointIndex = UPCGOctreeQueries::GetFarthestPointIndex(InputPointData, FVector::ZeroVector, 350.0);
+	UTEST_NOT_EQUAL("Farthest point was found", PointIndex, (int32)INDEX_NONE);
 
 	UTEST_EQUAL("Farthest point is the right index", PointIndex, 2);
 	return true;
@@ -130,13 +124,11 @@ bool FPCGOctreeQueriesTest_FarthestPoint::RunTest(const FString& Parameters)
 
 bool FPCGOctreeQueriesTest_FarthestPointFromOtherPoint::RunTest(const FString& Parameters)
 {
-	const UPCGPointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
+	const UPCGBasePointData* InputPointData = PCGOctreeQueriesTest::CreatePointData();
 	check(InputPointData);
 
-	const FPCGPoint* FarthestPoint = UPCGOctreeQueries::GetFarthestPointFromOtherPoint(InputPointData, InputPointData->GetPoints()[0], 10000.0);
-	UTEST_NOT_NULL("Farthest point was found", FarthestPoint);
-
-	const int32 PointIndex = static_cast<int32>(FarthestPoint - InputPointData->GetPoints().GetData());
+	const int32 PointIndex = UPCGOctreeQueries::GetFarthestPointIndexFromOtherPointIndex(InputPointData, 0, 10000.0);
+	UTEST_NOT_EQUAL("Farthest point was found", PointIndex, (int32)INDEX_NONE);
 
 	UTEST_EQUAL("Farthest point is the right index", PointIndex, 9);
 	return true;

@@ -21,11 +21,13 @@ bool FPCGNormalToDensityTest_Set::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Set;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
+		
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.5f;
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -45,14 +47,13 @@ bool FPCGNormalToDensityTest_Set::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.707f, 0.001f);
 
 	return true;
 }
@@ -70,9 +71,10 @@ bool FPCGNormalToDensityTest_CustomNormal::RunTest(const FString& Parameters)
 	Settings->Normal = FVector(0.707, 0, 0.707);
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
-		Point.Density = 0.5f;
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
+
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -92,14 +94,13 @@ bool FPCGNormalToDensityTest_CustomNormal::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.707f, 0.001f);
 
 	return true;
 }
@@ -118,9 +119,11 @@ bool FPCGNormalToDensityTest_Strength::RunTest(const FString& Parameters)
 	Settings->Normal = FVector(0.866, 0, 0.5); // so the dot with up is 0.5
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
-		Point.Density = 0.5f;
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
+
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+		DensityRange[0] = 0.5f;
+
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
 		TaggedData.Pin = PCGPinConstants::DefaultInputLabel;
@@ -139,14 +142,13 @@ bool FPCGNormalToDensityTest_Strength::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.707f, 0.001f);
 
 	return true;
 }
@@ -163,11 +165,13 @@ bool FPCGNormalToDensityTest_Minimum::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Minimum;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.5f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -187,14 +191,13 @@ bool FPCGNormalToDensityTest_Minimum::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.5f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.5f, 0.001f);
 
 	return true;
 }
@@ -211,11 +214,13 @@ bool FPCGNormalToDensityTest_Maximum::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Maximum;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.5f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -235,14 +240,13 @@ bool FPCGNormalToDensityTest_Maximum::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.707f, 0.001f);
 
 	return true;
 }
@@ -260,11 +264,13 @@ bool FPCGNormalToDensityTest_Add::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Add;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.1f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.1f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -284,14 +290,13 @@ bool FPCGNormalToDensityTest_Add::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.807f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.807f, 0.001f);
 
 	return true;
 }
@@ -308,11 +313,13 @@ bool FPCGNormalToDensityTest_Subtract::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Subtract;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.9f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.9f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -332,14 +339,13 @@ bool FPCGNormalToDensityTest_Subtract::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.9f-0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.9f - 0.707f, 0.001f);
 
 	return true;
 }
@@ -356,11 +362,13 @@ bool FPCGNormalToDensityTest_Multiply::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Multiply;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.5f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -380,14 +388,13 @@ bool FPCGNormalToDensityTest_Multiply::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.5f*0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.5f*0.707f, 0.001f);
 
 	return true;
 }
@@ -404,11 +411,13 @@ bool FPCGNormalToDensityTest_Divide::RunTest(const FString& Parameters)
 	Settings->DensityMode = PCGNormalToDensityMode::Divide;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreatePointData();
-		FPCGPoint& Point = PointData->GetMutablePoints()[0];
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateBasePointData();
 
-		Point.Transform.SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
-		Point.Density = 0.5f;
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
+		TransformRange[0].SetRotation(FQuat::MakeFromEuler(FVector(45.0, 0, 0)));
+		DensityRange[0] = 0.5f;
 
 		FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		TaggedData.Data = PointData;
@@ -428,14 +437,13 @@ bool FPCGNormalToDensityTest_Divide::RunTest(const FString& Parameters)
 
 	UTEST_NOT_NULL("Output data", OutputData);
 
-	const UPCGPointData* OutputPointData = OutputData->ToPointData(Context.Get());
+	const UPCGBasePointData* OutputPointData = OutputData->ToBasePointData(Context.Get());
 	UTEST_NOT_NULL("Output point data", OutputPointData);
 
-	const TArray<FPCGPoint>& OutputPoints = OutputPointData->GetPoints();
+	UTEST_EQUAL("Output point count", OutputPointData->GetNumPoints(), 1);
 
-	UTEST_EQUAL("Output point count", OutputPoints.Num(), 1);
-
-	UTEST_EQUAL_TOLERANCE("Output point density", OutputPoints[0].Density, 0.5f/0.707f, 0.001f);
+	const TConstPCGValueRange<float> DensityRange = OutputPointData->GetConstDensityValueRange();
+	UTEST_EQUAL_TOLERANCE("Output point density", DensityRange[0], 0.5f/0.707f, 0.001f);
 
 	return true;
 }

@@ -178,6 +178,42 @@ namespace PCGTestsCommon
 		}
 	}
 
+	UPCGBasePointData* CreateBasePointData()
+	{
+		if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+		{
+			return CreatePointData<UPCGPointArrayData>();
+		}
+		else
+		{
+			return CreatePointData<UPCGPointData>();
+		}
+	}
+
+	UPCGBasePointData* CreateBasePointData(const FVector& InLocation)
+	{
+		if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+		{
+			return CreatePointData<UPCGPointArrayData>(InLocation);
+		}
+		else
+		{
+			return CreatePointData<UPCGPointData>(InLocation);
+		}
+	}
+
+	UPCGBasePointData* CreateRandomBasePointData(int32 PointCount, int32 Seed, bool bRandomDensity)
+	{
+		if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+		{
+			return CreateRandomPointData<UPCGPointArrayData>(PointCount, Seed, bRandomDensity);
+		}
+		else
+		{
+			return CreateRandomPointData<UPCGPointData>(PointCount, Seed, bRandomDensity);
+		}
+	}
+
 	TArray<FPCGDataCollection> GenerateAllowedData(const FPCGPinProperties& PinProperties)
 	{
 		TArray<FPCGDataCollection> Data;

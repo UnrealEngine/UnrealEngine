@@ -99,14 +99,21 @@ protected:
 
 	TArray<FPCGTaggedData> PreparePointsAndSelectors(FPCGAttributePropertyInputSelector& DensitySelector, FPCGAttributePropertyInputSelector& PositionSelector)
 	{
-		UPCGPointData* PointData = PCGTestsCommon::CreateEmptyPointData();
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateEmptyBasePointData();
 
 		constexpr int32 PointCount = 5;
+		PointData->SetNumPoints(PointCount);
+		
+		TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+		TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+		TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+		
 		for (int32 i = 0; i < PointCount; ++i)
 		{
 			const FVector Position{ 3.0 * i, 3.0 * i + 1.0, 3.0 * i + 2.0 };
-			FPCGPoint& Point = Points.Emplace_GetRef(FTransform(Position), 0.1 * (i + 1), i);
+			TransformRange[i] = FTransform(Position);
+			DensityRange[i] = 0.1 * (i + 1);
+			SeedRange[i] = i;
 		}
 
 		TArray<FPCGTaggedData> Inputs;
@@ -152,19 +159,21 @@ protected:
 	{
 		const FName DoubleName = TEXT("double");
 
-		UPCGPointData* PointData = PCGTestsCommon::CreateEmptyPointData();
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateEmptyBasePointData();
 		FPCGMetadataAttribute<double>* PointsAttribute = PointData->Metadata->CreateAttribute<double>(DoubleName, 0.0, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/false);
 
 		UPCGParamData* ParamData = NewObject<UPCGParamData>();
 		FPCGMetadataAttribute<double>* ParamAttribute = ParamData->Metadata->CreateAttribute<double>(DoubleName, 0.0, /*bAllowsInterpolation=*/ true, /*bOverrideParent=*/false);
 
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
 		constexpr int32 EntryCount = 5;
+
+		PointData->SetNumPoints(5);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+
 		for (int32 i = 0; i < EntryCount; ++i)
 		{
-			FPCGPoint& Point = Points.Emplace_GetRef();
-			PointData->Metadata->InitializeOnSet(Point.MetadataEntry);
-			PointsAttribute->SetValue(Point.MetadataEntry, 0.1 * (i + 1));
+			PointData->Metadata->InitializeOnSet(MetadataEntryRange[i]);
+			PointsAttribute->SetValue(MetadataEntryRange[i], 0.1 * (i + 1));
 
 			ParamAttribute->SetValue(ParamData->Metadata->AddEntry(), 0.2 * (i + 1));
 		}

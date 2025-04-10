@@ -16,13 +16,13 @@ bool FPCGDifferenceDataTest::RunTest(const FString& Parameters)
 	const UPCGVolumeData* ThirdVolume = PCGTestsCommon::CreateVolumeData(FBox::BuildAABB(FVector::OneVector * 10000, FVector::OneVector * 500));
 
 	// Inside first volume
-	UPCGPointData* FirstVolumeTestPoint = PCGTestsCommon::CreatePointData(FVector::OneVector * 500);
+	UPCGBasePointData* FirstVolumeTestPoint = PCGTestsCommon::CreateBasePointData(FVector::OneVector * 500);
 	// Inside second volume
-	UPCGPointData* SecondVolumeTestPoint = PCGTestsCommon::CreatePointData(FVector::OneVector * -500);
+	UPCGBasePointData* SecondVolumeTestPoint = PCGTestsCommon::CreateBasePointData(FVector::OneVector * -500);
 	// Point at origin
-	UPCGPointData* OriginTestPoint = PCGTestsCommon::CreatePointData();
+	UPCGBasePointData* OriginTestPoint = PCGTestsCommon::CreateBasePointData();
 	// Point far from anything
-	UPCGPointData* FarOffTestPoint = PCGTestsCommon::CreatePointData(FVector::OneVector * -10000);
+	UPCGBasePointData* FarOffTestPoint = PCGTestsCommon::CreateBasePointData(FVector::OneVector * -10000);
 
 	// Tests for the DifferenceData itself
 	auto ValidateVolumeDifferenceData = [this](const UPCGVolumeData* OriginalVolume, const UPCGVolumeData* DifferenceVolume) -> const UPCGDifferenceData*
@@ -53,7 +53,7 @@ bool FPCGDifferenceDataTest::RunTest(const FString& Parameters)
 	};
 
 	// Tests points in the various volumes
-	auto ValidatePointsShouldExist = [this](const UPCGDifferenceData* DifferenceData, const UPCGPointData* PointData, bool PointShouldExist)
+	auto ValidatePointsShouldExist = [this](const UPCGDifferenceData* DifferenceData, const UPCGBasePointData* PointData, bool PointShouldExist)
 	{
 		check(PointData);
 
@@ -63,9 +63,10 @@ bool FPCGDifferenceDataTest::RunTest(const FString& Parameters)
 			return;
 		}
 
-		check(PointData->GetPoints().Num() == 1);
+		check(PointData->GetNumPoints() == 1);
 		// Validate that we're able to sample a point
-		const FPCGPoint& Point = PointData->GetPoints()[0];
+		const FConstPCGPointValueRanges ValueRanges(PointData);
+		FPCGPoint Point = ValueRanges.GetPoint(0);
 
 		FPCGPoint SampledPoint;
 		bool PointWasSampled = DifferenceData->SamplePoint(Point.Transform, Point.GetLocalBounds(), SampledPoint, nullptr);
@@ -78,11 +79,11 @@ bool FPCGDifferenceDataTest::RunTest(const FString& Parameters)
 		}
 
 		// Generate PointData
-		const UPCGPointData* OutputPointData = DifferenceData->ToPointData(nullptr);
+		const UPCGBasePointData* OutputPointData = DifferenceData->ToBasePointData(nullptr);
 		if (TestNotNull("PointData generated", OutputPointData))
 		{
 			// If the point should be generated
-			TestTrue("PointData exists", OutputPointData->GetPoints().Num() > 0);
+			TestTrue("PointData exists", OutputPointData->GetNumPoints() > 0);
 		}
 	};
 

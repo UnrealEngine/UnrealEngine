@@ -269,10 +269,10 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 	PCGTestsCommon::FTestData TestData{};
 
 	// Temporary solution to run a full graph and extract the resulting points.
-	auto ExecuteGraph = [&TestData](UPCGGraph* GraphToExecute, double FirstConstant, double SecondConstant) -> TArray<FPCGPoint>
+	auto ExecuteGraph = [&TestData](UPCGGraph* GraphToExecute, double FirstConstant, double SecondConstant) -> TArray<FTransform>
 	{
 		FPCGGraphExecutor GraphExecutor;
-		TArray<FPCGPoint> OutputPoints;
+		TArray<FTransform> OutputTransforms;
 		bool bDone = false;
 
 		TestData.TestPCGComponent->SetGraphLocal(GraphToExecute);
@@ -284,16 +284,16 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 		// TODO: Post-release GraphExecutor should be setting this on the Component
 		TestData.SetCurrentGenerationTask(TaskId);
 
-		const FPCGTaskId FinalTaskId = GraphExecutor.ScheduleGeneric([&OutputPoints, &GraphExecutor, TaskId, &bDone]() -> bool
+		const FPCGTaskId FinalTaskId = GraphExecutor.ScheduleGeneric([&OutputTransforms, &GraphExecutor, TaskId, &bDone]() -> bool
 		{
 			FPCGDataCollection OutputData{};
 			GraphExecutor.GetOutputData(TaskId, OutputData);
 
 			if (OutputData.TaggedData.Num() == 1)
 			{
-				if (const UPCGPointData* PointData = Cast<UPCGPointData>(OutputData.TaggedData[0].Data))
+				if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(OutputData.TaggedData[0].Data))
 				{
-					OutputPoints = PointData->GetPoints();
+					OutputTransforms = PointData->GetTransformsCopy();
 				}
 			}
 
@@ -306,15 +306,15 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 			GraphExecutor.Execute();
 		}
 
-		return OutputPoints;
+		return OutputTransforms;
 	};
 
-	auto ComparePoints = [this](const TArray<FPCGPoint>& InPointsA, const TArray<FPCGPoint>& InPointsB, const FString& Name) -> bool
+	auto CompareTransforms = [this](const TArray<FTransform>& TransformsA, const TArray<FTransform>& TransformsB, const FString& Name) -> bool
 	{
-		UTEST_EQUAL(*FString::Printf(TEXT("%s: Same number of points"), *Name), InPointsB.Num(), InPointsA.Num());
-		for (int i = 0; i < InPointsA.Num(); ++i)
+		UTEST_EQUAL(*FString::Printf(TEXT("%s: Same number of points"), *Name), TransformsB.Num(), TransformsA.Num());
+		for (int i = 0; i < TransformsA.Num(); ++i)
 		{
-			UTEST_EQUAL(*FString::Printf(TEXT("%s: Same position"), *Name), InPointsB[i].Transform.GetLocation(), InPointsA[i].Transform.GetLocation());
+			UTEST_EQUAL(*FString::Printf(TEXT("%s: Same position"), *Name), TransformsB[i].GetLocation(), TransformsA[i].GetLocation());
 		}
 
 		return true;
@@ -326,9 +326,9 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 	constexpr double SecondConstantValue2 = 5000.0;
 
 	// Run 3 times with different graph parameters on each
-	const TArray<FPCGPoint> FirstRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue, SecondConstantValue);
-	const TArray<FPCGPoint> SecondRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue2, SecondConstantValue);
-	const TArray<FPCGPoint> ThirdRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue, SecondConstantValue2);
+	const TArray<FTransform> FirstRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue, SecondConstantValue);
+	const TArray<FTransform> SecondRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue2, SecondConstantValue);
+	const TArray<FTransform> ThirdRunPoints = ExecuteGraph(UnitTestGraph, FirstConstantValue, SecondConstantValue2);
 
 	// Then do all the 4 nodes collapse combinations. We expect our initial node to have 12 nodes. 12 choose 4 is 495 (which is the sum of ExpectedNumberOfCycles and ExpectedNumberOfSuccess)
 	bool bSuccess = true;
@@ -358,13 +358,13 @@ bool FPCGCollapseSubgraphCombinationOfCollapses::RunTest(const FString& Paramete
 					{
 						Subgraph->SetFlags(RF_Transient);
 
-						const TArray<FPCGPoint> FirstRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue, SecondConstantValue);
-						const TArray<FPCGPoint> SecondRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue2, SecondConstantValue);
-						const TArray<FPCGPoint> ThirdRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue, SecondConstantValue2);
+						const TArray<FTransform> FirstRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue, SecondConstantValue);
+						const TArray<FTransform> SecondRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue2, SecondConstantValue);
+						const TArray<FTransform> ThirdRunCollapsedPoints = ExecuteGraph(OriginalGraph, FirstConstantValue, SecondConstantValue2);
 
-						bool bLocalSuccess = ComparePoints(FirstRunPoints, FirstRunCollapsedPoints, Name + TEXT(" First run"));
-						bLocalSuccess &= ComparePoints(SecondRunPoints, SecondRunCollapsedPoints, Name + TEXT(" Second run"));
-						bLocalSuccess &= ComparePoints(ThirdRunPoints, ThirdRunCollapsedPoints, Name + TEXT(" Third run"));
+						bool bLocalSuccess = CompareTransforms(FirstRunPoints, FirstRunCollapsedPoints, Name + TEXT(" First run"));
+						bLocalSuccess &= CompareTransforms(SecondRunPoints, SecondRunCollapsedPoints, Name + TEXT(" Second run"));
+						bLocalSuccess &= CompareTransforms(ThirdRunPoints, ThirdRunCollapsedPoints, Name + TEXT(" Third run"));
 
 						if (!bLocalSuccess)
 						{

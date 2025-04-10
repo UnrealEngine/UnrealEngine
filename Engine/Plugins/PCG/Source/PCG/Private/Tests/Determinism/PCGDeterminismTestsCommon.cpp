@@ -584,7 +584,7 @@ namespace PCGDeterminismTests
 
 	void AddSinglePointInputData(FPCGDataCollection& InputData, const FVector& Location, const FName& PinName)
 	{
-		UPCGPointData* PointData = PCGTestsCommon::CreatePointData(Location);
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateBasePointData(Location);
 
 		FPCGTaggedData& TaggedData = InputData.TaggedData.Emplace_GetRef();
 		TaggedData.Data = PointData;
@@ -593,8 +593,15 @@ namespace PCGDeterminismTests
 
 	void AddMultiplePointsInputData(FPCGDataCollection& InputData, const TArray<FPCGPoint>& Points, const FName& PinName)
 	{
-		UPCGPointData* PointData = PCGTestsCommon::CreateEmptyPointData();
-		PointData->SetPoints(Points);
+		UPCGBasePointData* PointData = PCGTestsCommon::CreateEmptyBasePointData();
+		PointData->SetNumPoints(Points.Num());
+		PointData->AllocateProperties(EPCGPointNativeProperties::All);
+
+		FPCGPointValueRanges ValueRanges(PointData, /*bAllocate=*/false);
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			ValueRanges.SetFromPoint(Index, Points[Index]);
+		}
 
 		FPCGTaggedData& TaggedData = InputData.TaggedData.Emplace_GetRef();
 		TaggedData.Data = PointData;

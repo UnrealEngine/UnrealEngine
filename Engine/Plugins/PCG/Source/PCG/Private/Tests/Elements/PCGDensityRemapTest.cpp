@@ -21,15 +21,20 @@ bool FPCGDensityRemapTest::RunTest(const FString& Parameters)
 	Settings->InputSource.SetPointProperty(EPCGPointProperties::Density);
 	Settings->bClampToUnitRange = true;
 
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
 
 	FRandomStream RandomSource(TestData.Seed);
 	const int PointCount = 6;
+
+	PointData->SetNumPoints(PointCount);
+	
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	TPCGValueRange<float> DensityRange = PointData->GetDensityValueRange();
+
 	for (int I = 0; I < PointCount; ++I)
 	{
-		FPCGPoint& Point = Points.Emplace_GetRef(FTransform(), 1, I);
-		Point.Density = static_cast<float>(I) / (PointCount - 1);
+		SeedRange[I] = I;
+		DensityRange[I] = static_cast<float>(I) / (PointCount - 1);
 	}
 
 	FPCGTaggedData& TaggedData = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -61,7 +66,7 @@ bool FPCGDensityRemapTest::RunTest(const FString& Parameters)
 			const UPCGSpatialData* InSpatialData = Cast<UPCGSpatialData>(Input.Data);
 			check(InSpatialData);
 
-			const UPCGPointData* InPointData = InSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* InPointData = InSpatialData->ToBasePointData(Context.Get());
 			check(InPointData);
 
 			const UPCGSpatialData* OutSpatialData = Cast<UPCGSpatialData>(Output.Data);
@@ -72,7 +77,7 @@ bool FPCGDensityRemapTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const UPCGPointData* OutPointData = OutSpatialData->ToPointData(Context.Get());
+			const UPCGBasePointData* OutPointData = OutSpatialData->ToBasePointData(Context.Get());
 
 			if (!TestNotNull("Valid output PointData", OutPointData))
 			{
@@ -80,18 +85,16 @@ bool FPCGDensityRemapTest::RunTest(const FString& Parameters)
 				continue;
 			}
 
-			const TArray<FPCGPoint>& InPoints = InPointData->GetPoints();
-			const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-			if (!TestEqual("Input and output point counts match", OutPoints.Num(), InPoints.Num()))
+			if (!TestEqual("Input and output point counts match", OutPointData->GetNumPoints(), InPointData->GetNumPoints()))
 			{ 
 				bTestPassed = false;
 				continue;
 			}
 
-			for (int PointIndex = 0; PointIndex < InPoints.Num(); ++PointIndex)
+			const TConstPCGValueRange<float> DensityRange = OutPointData->GetConstDensityValueRange();
+			for (int PointIndex = 0; PointIndex < InPointData->GetNumPoints(); ++PointIndex)
 			{
-				bTestPassed &= TestEqual("Correct density", OutPoints[PointIndex].Density, CorrectDensities[PointIndex]);
+				bTestPassed &= TestEqual("Correct density", DensityRange[PointIndex], CorrectDensities[PointIndex]);
 			}
 		}
 

@@ -19,23 +19,24 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	static const FName Attribute2Name = TEXT("StringAttr");
 	static const FName Attribute3Name = TEXT("IntAttr");
 
-	UPCGPointData* RootPointData = NewObject<UPCGPointData>();
-	TArray<FPCGPoint>& Points = RootPointData->GetMutablePoints();
+	UPCGBasePointData* RootPointData = PCGTestsCommon::CreateEmptyBasePointData();
 	FPCGMetadataAttribute<float>* Attribute1 = RootPointData->Metadata->CreateAttribute<float>(Attribute1Name, -0.1f, true, true);
 	FPCGMetadataAttribute<FString>* Attribute2 = RootPointData->Metadata->CreateAttribute<FString>(Attribute2Name, TEXT("Default"), true, true);
 
 	check(Attribute1 && Attribute2);
 	
-	for (int32 i = 0; i < 10; ++i)
+	RootPointData->SetNumPoints(10);
+
+	TPCGValueRange<int64> MetadataEntryRange = RootPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < RootPointData->GetNumPoints(); ++i)
 	{
-		FPCGPoint& Point = Points.Emplace_GetRef();
-		RootPointData->Metadata->InitializeOnSet(Point.MetadataEntry);
-		Attribute1->SetValue(Point.MetadataEntry, static_cast<float>(i) * 0.1f);
+		RootPointData->Metadata->InitializeOnSet(MetadataEntryRange[i]);
+		Attribute1->SetValue(MetadataEntryRange[i], static_cast<float>(i) * 0.1f);
 
 		if (i % 2 == 0)
 		{
 			// Will be either "0" or "1"
-			Attribute2->SetValue(Point.MetadataEntry, FString::Printf(TEXT("%d"), i % 4));
+			Attribute2->SetValue(MetadataEntryRange[i], FString::Printf(TEXT("%d"), i % 4));
 		}
 	}
 
@@ -44,7 +45,7 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	// for Attribute 2: ["0", "Default", "2", "Default", "0", ...]
 	UTEST_EQUAL("RootMetadata has 10 entries", RootPointData->Metadata->GetItemCountForChild(), 10);
 
-	UPCGPointData* FirstChildPointData = Cast<UPCGPointData>(RootPointData->DuplicateData(nullptr));
+	UPCGBasePointData* FirstChildPointData = Cast<UPCGBasePointData>(RootPointData->DuplicateData(nullptr));
 	Attribute1 = FirstChildPointData->Metadata->GetMutableTypedAttribute<float>(Attribute1Name);
 	Attribute2 = FirstChildPointData->Metadata->GetMutableTypedAttribute<FString>(Attribute2Name);
 
@@ -56,21 +57,20 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	FPCGMetadataAttribute<int>* Attribute3 = FirstChildPointData->Metadata->CreateAttribute<int>(Attribute3Name, -1, true, true);
 	check(Attribute3);
 
-	TArray<FPCGPoint>& FirstChildPoints = FirstChildPointData->GetMutablePoints();
-	
-	UTEST_EQUAL("First child has 10 points", FirstChildPoints.Num(), 10);
+	UTEST_EQUAL("First child has 10 points", FirstChildPointData->GetNumPoints(), 10);
 
-	for (int32 i = 0; i < 10; ++i)
+	TPCGValueRange<int64> FirstChildMetadataEntryRange = FirstChildPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < FirstChildPointData->GetNumPoints(); ++i)
 	{
-		FirstChildPointData->Metadata->InitializeOnSet(FirstChildPoints[i].MetadataEntry);
-		Attribute1->SetValue(FirstChildPoints[i].MetadataEntry, static_cast<float>(i) * 1.1f);
+		FirstChildPointData->Metadata->InitializeOnSet(FirstChildMetadataEntryRange[i]);
+		Attribute1->SetValue(FirstChildMetadataEntryRange[i], static_cast<float>(i) * 1.1f);
 
 		if (i % 2 == 0)
 		{
-			Attribute2->SetValue(FirstChildPoints[i].MetadataEntry, TEXT("0"));
+			Attribute2->SetValue(FirstChildMetadataEntryRange[i], TEXT("0"));
 		}
 
-		Attribute3->SetValue(FirstChildPoints[i].MetadataEntry, i);
+		Attribute3->SetValue(FirstChildMetadataEntryRange[i], i);
 	}
 
 	// At the end of the second set, metadata has 20 entries, and values for each points are
@@ -80,25 +80,30 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	UTEST_EQUAL("FirstChildMetadata has 20 entries", FirstChildPointData->Metadata->GetItemCountForChild(), 20);
 
 	// Second child is keeping the metadata entry for even numbers and reset metadata entry for the rest (point back to default). Also override Attribute 3 values for even numbers
-	UPCGPointData* SecondChildPointData = NewObject<UPCGPointData>();
-	SecondChildPointData->InitializeFromData(FirstChildPointData);
-	TArray<FPCGPoint>& SecondChildPoints = SecondChildPointData->GetMutablePoints();
+	UPCGBasePointData* SecondChildPointData = PCGTestsCommon::CreateEmptyBasePointData();
 
+	FPCGInitializeFromDataParams InitializeFromDataParams(FirstChildPointData);
+	InitializeFromDataParams.bInheritSpatialData = false;
+	SecondChildPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+	
 	Attribute3 = SecondChildPointData->Metadata->GetMutableTypedAttribute<int>(Attribute3Name);
 	UTEST_NOT_NULL("Attributes exists in first child", Attribute3);
 	check(Attribute3);
 
-	for (int32 i = 0; i < 10; ++i)
+	SecondChildPointData->SetNumPoints(FirstChildPointData->GetNumPoints());
+	UPCGBasePointData::SetPoints(FirstChildPointData, SecondChildPointData, {}, /*bCopyAll=*/true);
+
+	TPCGValueRange<int64> SecondChildMetadataEntryRange = SecondChildPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < SecondChildPointData->GetNumPoints(); ++i)
 	{
-		FPCGPoint& Point = SecondChildPoints.Add_GetRef(FirstChildPoints[i]);
 		if (i % 2 == 0)
 		{
-			SecondChildPointData->Metadata->InitializeOnSet(Point.MetadataEntry);
-			Attribute3->SetValue(Point.MetadataEntry, 10 * i);
+			SecondChildPointData->Metadata->InitializeOnSet(SecondChildMetadataEntryRange[i]);
+			Attribute3->SetValue(SecondChildMetadataEntryRange[i], 10 * i);
 		}
 		else
 		{
-			Point.MetadataEntry = PCGInvalidEntryKey;
+			SecondChildMetadataEntryRange[i] = PCGInvalidEntryKey;
 		}
 	}
 
@@ -109,7 +114,7 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	UTEST_EQUAL("SecondChildMetadata has 25 entries", SecondChildPointData->Metadata->GetItemCountForChild(), 25);
 
 	// For final set, duplicate the data and flatten it
-	UPCGPointData* FinalPointData = Cast<UPCGPointData>(SecondChildPointData->DuplicateData(nullptr));
+	UPCGBasePointData* FinalPointData = Cast<UPCGBasePointData>(SecondChildPointData->DuplicateData(nullptr));
 	FinalPointData->Flatten();
 
 	Attribute1 = FinalPointData->Metadata->GetMutableTypedAttribute<float>(Attribute1Name);
@@ -123,27 +128,28 @@ bool FPCGMetadataFlatten::RunTest(const FString& Parameters)
 	UTEST_EQUAL("Attribute 1 has 5 values", Attribute1->GetValueKeyOffsetForChild(), 5);
 	UTEST_EQUAL("Attribute 2 has 1 value", Attribute2->GetValueKeyOffsetForChild(), 1);
 	UTEST_EQUAL("Attribute 3 has 5 values", Attribute3->GetValueKeyOffsetForChild(), 5);
-	UTEST_EQUAL("Final point data has 10 points", FinalPointData->GetPoints().Num(), 10);
+	UTEST_EQUAL("Final point data has 10 points", FinalPointData->GetNumPoints(), 10);
 
 	// Validate the values
-	for (int32 i = 0; i < 10; ++i)
+	const TConstPCGValueRange<int64> FinalMetadataEntryRange = FinalPointData->GetConstMetadataEntryValueRange();
+	for (int32 i = 0; i < FinalPointData->GetNumPoints(); ++i)
 	{
 		auto FormatMessage = [i](const FString& Msg) { return FString::Printf(TEXT("Point %d: %s"), i, *Msg); };
 
-		const FPCGPoint& Point = FinalPointData->GetPoints()[i];
+		const int64 MetadataEntry = FinalMetadataEntryRange[i];
 		if (i % 2 == 0)
 		{
-			UTEST_EQUAL(*FormatMessage(TEXT("Valid metadata entry")), Point.MetadataEntry, static_cast<PCGMetadataEntryKey>(i / 2));
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 1 value")), Attribute1->GetValueFromItemKey(Point.MetadataEntry), i * 1.1f);
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 2 value")), Attribute2->GetValueFromItemKey(Point.MetadataEntry), TEXT("0"));
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 3 value")), Attribute3->GetValueFromItemKey(Point.MetadataEntry), i * 10);
+			UTEST_EQUAL(*FormatMessage(TEXT("Valid metadata entry")), MetadataEntry, static_cast<PCGMetadataEntryKey>(i / 2));
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 1 value")), Attribute1->GetValueFromItemKey(MetadataEntry), i * 1.1f);
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 2 value")), Attribute2->GetValueFromItemKey(MetadataEntry), TEXT("0"));
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 3 value")), Attribute3->GetValueFromItemKey(MetadataEntry), i * 10);
 		}
 		else
 		{
-			UTEST_EQUAL(*FormatMessage(TEXT("Invalid metadata entry")), Point.MetadataEntry, PCGInvalidEntryKey);
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 1 value")), Attribute1->GetValueFromItemKey(Point.MetadataEntry), -0.1f);
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 2 value")), Attribute2->GetValueFromItemKey(Point.MetadataEntry), TEXT("Default"));
-			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 3 value")), Attribute3->GetValueFromItemKey(Point.MetadataEntry), -1);
+			UTEST_EQUAL(*FormatMessage(TEXT("Invalid metadata entry")), MetadataEntry, PCGInvalidEntryKey);
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 1 value")), Attribute1->GetValueFromItemKey(MetadataEntry), -0.1f);
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 2 value")), Attribute2->GetValueFromItemKey(MetadataEntry), TEXT("Default"));
+			UTEST_EQUAL(*FormatMessage(TEXT("Attribute 3 value")), Attribute3->GetValueFromItemKey(MetadataEntry), -1);
 		}
 	}
 

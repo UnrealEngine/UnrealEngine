@@ -34,7 +34,7 @@ namespace PCGBreakVectorTest
 	void GenerateSpatialData(PCGTestsCommon::FTestData& TestData)
 	{
 		FPCGTaggedData& SpatialTaggedData = TestData.InputData.TaggedData.Emplace_GetRef();
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateRandomPointData(10, TestData.Seed);
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateRandomBasePointData(10, TestData.Seed);
 		SpatialTaggedData.Data = PointData;
 		SpatialTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
@@ -47,17 +47,17 @@ namespace PCGBreakVectorTest
 		PointData->Metadata->CreateRotatorAttribute(RotatorAttribute, FRotator::ZeroRotator, bAllowsInterpolation, bOverrideParent);
 		PointData->Metadata->CreateFloatAttribute(FloatAttribute, 0, bAllowsInterpolation, bOverrideParent);
 
-		TArray<FPCGPoint>& SourcePoints = PointData->GetMutablePoints();
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
 
 		// Randomize attribute values, and leave the second half to default value
 		FRandomStream RandomSource(TestData.Seed);
-		for (int I = 0; I < SourcePoints.Num() / 2; ++I)
+		for (int I = 0; I < PointData->GetNumPoints() / 2; ++I)
 		{
-			UPCGMetadataAccessorHelpers::SetVector2Attribute(SourcePoints[I], PointData->Metadata, Vec2Attribute, FVector2D(RandomSource.VRand()));
-			UPCGMetadataAccessorHelpers::SetVectorAttribute(SourcePoints[I], PointData->Metadata, Vec3Attribute, RandomSource.VRand());
-			UPCGMetadataAccessorHelpers::SetVector4Attribute(SourcePoints[I], PointData->Metadata, Vec4Attribute, FVector4(RandomSource.VRand(), RandomSource.FRand()));
-			UPCGMetadataAccessorHelpers::SetRotatorAttribute(SourcePoints[I], PointData->Metadata, RotatorAttribute, FRotator(RandomSource.FRand(), RandomSource.FRand(), RandomSource.FRand()));
-			UPCGMetadataAccessorHelpers::SetFloatAttribute(SourcePoints[I], PointData->Metadata, FloatAttribute, RandomSource.FRand());
+			UPCGMetadataAccessorHelpers::SetVector2AttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, Vec2Attribute, FVector2D(RandomSource.VRand()));
+			UPCGMetadataAccessorHelpers::SetVectorAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, Vec3Attribute, RandomSource.VRand());
+			UPCGMetadataAccessorHelpers::SetVector4AttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, Vec4Attribute, FVector4(RandomSource.VRand(), RandomSource.FRand()));
+			UPCGMetadataAccessorHelpers::SetRotatorAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, RotatorAttribute, FRotator(RandomSource.FRand(), RandomSource.FRand(), RandomSource.FRand()));
+			UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, FloatAttribute, RandomSource.FRand());
 		}
 	}
 

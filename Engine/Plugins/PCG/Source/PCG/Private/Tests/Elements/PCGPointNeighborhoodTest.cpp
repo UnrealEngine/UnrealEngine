@@ -43,24 +43,21 @@ protected:
 
 		FPCGTaggedData& Inputs = TestData.InputData.TaggedData.Emplace_GetRef();
 		Inputs.Pin = PCGPinConstants::DefaultInputLabel;
-		UPCGPointData* InData = PCGTestsCommon::CreatePointData();
+		UPCGBasePointData* InData = PCGTestsCommon::CreateBasePointData();
 		Inputs.Data = InData;
 
-		TArray<FPCGPoint>& InPoints = InData->GetMutablePoints();
-		InPoints.SetNum(9);
+		InData->SetNumPoints(9);
+		InData->SetBoundsMin(FVector(-10));
+		InData->SetBoundsMax(FVector(10));
+
+		TPCGValueRange<FTransform> TransformRange = InData->GetTransformValueRange();
 
 		for (int i = 0; i < 3; ++i)
 		{
 			for (int j = 0; j < 3; ++j)
 			{
-				InPoints[(i * 3) + j].Transform.SetLocation(FVector(j * 100.0, i * 100.0, 0.0));
+				TransformRange[(i * 3) + j].SetLocation(FVector(j * 100.0, i * 100.0, 0.0));
 			}
-		}
-
-		for (FPCGPoint& InPoint : InPoints)
-		{
-			InPoint.BoundsMin = FVector(-10.0);
-			InPoint.BoundsMax = FVector(10.0);
 		}
 
 		FPCGElementPtr TestElement = TestData.Settings->GetElement();

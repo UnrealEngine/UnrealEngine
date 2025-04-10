@@ -40,7 +40,7 @@ namespace PCGBreakTransformTest
 	void GenerateSpatialData(PCGTestsCommon::FTestData& TestData)
 	{
 		FPCGTaggedData& SpatialTaggedData = TestData.InputData.TaggedData.Emplace_GetRef();
-		TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateRandomPointData(10, TestData.Seed);
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateRandomBasePointData(10, TestData.Seed);
 		SpatialTaggedData.Data = PointData;
 		SpatialTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
@@ -50,14 +50,14 @@ namespace PCGBreakTransformTest
 		PointData->Metadata->CreateTransformAttribute(TransformAttribute, FTransform::Identity, bAllowsInterpolation, bOverrideParent);
 		PointData->Metadata->CreateFloatAttribute(InvalidAttribute, 0.0f, bAllowsInterpolation, bOverrideParent);
 
-		TArray<FPCGPoint>& SourcePoints = PointData->GetMutablePoints();
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
 
 		// Randomize attribute values, and leave the second half to default value
 		FRandomStream RandomSource(TestData.Seed);
-		for (int I = 0; I < SourcePoints.Num() / 2; ++I)
+		for (int I = 0; I < PointData->GetNumPoints() / 2; ++I)
 		{
-			UPCGMetadataAccessorHelpers::SetTransformAttribute(SourcePoints[I], PointData->Metadata, TransformAttribute, RandomTransform(RandomSource));
-			UPCGMetadataAccessorHelpers::SetFloatAttribute(SourcePoints[I], PointData->Metadata, InvalidAttribute, RandomSource.FRand());
+			UPCGMetadataAccessorHelpers::SetTransformAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, TransformAttribute, RandomTransform(RandomSource));
+			UPCGMetadataAccessorHelpers::SetFloatAttributeByMetadataKey(MetadataEntryRange[I], PointData->Metadata, InvalidAttribute, RandomSource.FRand());
 		}
 	}
 

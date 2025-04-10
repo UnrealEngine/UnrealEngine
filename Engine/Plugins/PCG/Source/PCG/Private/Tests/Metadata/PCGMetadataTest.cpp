@@ -23,22 +23,22 @@ bool FPCGMetadataTest_Inherit::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
-	UPCGPointData* PointData3 = nullptr;
+	UPCGBasePointData* PointData3 = nullptr;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = NewObject<UPCGPointData>();
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-		Points.SetNum(5);
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
+		PointData->SetNumPoints(5);
 		UPCGMetadata* PointMetadata = PointData->MutableMetadata();
 		FPCGMetadataAttribute<int32>* Attribute = PointMetadata->CreateAttribute<int32>(AttributeName, 0, true, false);
 	
-		for (int32 i = 0 ; i < Points.Num(); ++i)
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0 ; i < PointData->GetNumPoints(); ++i)
 		{
-			PointMetadata->InitializeOnSet(Points[i].MetadataEntry);
-			Attribute->SetValue(Points[i].MetadataEntry, i);
+			PointMetadata->InitializeOnSet(MetadataEntryRange[i]);
+			Attribute->SetValue(MetadataEntryRange[i], i);
 		}
 	
-		TObjectPtr<UPCGPointData> PointData2 = NewObject<UPCGPointData>();
+		TObjectPtr<UPCGBasePointData> PointData2 = PCGTestsCommon::CreateEmptyBasePointData();
 		UPCGMetadata* PointMetadata2 = PointData2->MutableMetadata();
 		PointMetadata2->Initialize(PointMetadata);
 
@@ -47,23 +47,25 @@ bool FPCGMetadataTest_Inherit::RunTest(const FString& Parameters)
 
 		FPCGMetadataAttribute<int32>* Attribute2 = PointMetadata2->GetMutableTypedAttribute<int32>(AttributeName);
 
-		TArray<FPCGPoint>& Points2 = PointData2->GetMutablePoints();
-		Points2 = Points;
-		Points2.SetNum(10);
+		UPCGBasePointData::SetPoints(PointData, PointData2, {}, /*bCopyAll=*/true);
+		PointData2->SetNumPoints(10);
 	
-		for (int32 i = Points.Num() ; i < Points2.Num(); ++i)
+		TPCGValueRange<int64> MetadataEntryRange2 = PointData2->GetMetadataEntryValueRange();
+		for (int32 i = PointData->GetNumPoints() ; i < PointData2->GetNumPoints(); ++i)
 		{
-			PointMetadata2->InitializeOnSet(Points2[i].MetadataEntry);
-			Attribute2->SetValue(Points2[i].MetadataEntry, i);
+			PointMetadata2->InitializeOnSet(MetadataEntryRange2[i]);
+			Attribute2->SetValue(MetadataEntryRange2[i], i);
 		}
 		
-		PointData3 = NewObject<UPCGPointData>();
+		PointData3 = PCGTestsCommon::CreateEmptyBasePointData();
 		UPCGMetadata* PointMetadata3 = PointData3->MutableMetadata();
 		PointMetadata3->Initialize(PointMetadata2);
 
 		UTEST_EQUAL("Initialization inherited", PointMetadata3->GetLocalItemCount(), 0);
-		
-		PointData3->GetMutablePoints() = Points2;
+
+		UPCGBasePointData::SetPoints(PointData2, PointData3, {}, /*bCopyAll=*/true);
+
+		UTEST_EQUAL("Same number of points", PointData2->GetNumPoints(), PointData3->GetNumPoints());
 	}
 
 	// Force a GC run
@@ -74,14 +76,14 @@ bool FPCGMetadataTest_Inherit::RunTest(const FString& Parameters)
 
 	// Verify that all the values are readable from the metadata
 	check(PointData3);
-	const TArray<FPCGPoint>& Points3 = PointData3->GetPoints();
 	const FPCGMetadataAttribute<int32>* Attribute = PointData3->ConstMetadata()->GetConstTypedAttribute<int32>(AttributeName);
 	UTEST_NOT_NULL("Attribute exists", Attribute);
 	check(Attribute);
-	
-	for (int32 i = 0; i < Points3.Num(); ++i)
+
+	TConstPCGValueRange<int64> MetadataEntryRange3 = PointData3->GetConstMetadataEntryValueRange();
+	for (int32 i = 0; i < PointData3->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Values are the same", Attribute->GetValueFromItemKey(Points3[i].MetadataEntry), i);
+		UTEST_EQUAL("Values are the same", Attribute->GetValueFromItemKey(MetadataEntryRange3[i]), i);
 	}
 	
 	return true;
@@ -91,22 +93,23 @@ bool FPCGMetadataTest_InheritCopy::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
-	UPCGPointData* PointData3 = nullptr;
+	UPCGBasePointData* PointData3 = nullptr;
 
 	{
-		TObjectPtr<UPCGPointData> PointData = NewObject<UPCGPointData>();
-		TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
-		Points.SetNum(5);
+		TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
+		PointData->SetNumPoints(5);
+		
 		UPCGMetadata* PointMetadata = PointData->MutableMetadata();
 		FPCGMetadataAttribute<int32>* Attribute = PointMetadata->CreateAttribute<int32>(AttributeName, 0, true, false);
 	
-		for (int32 i = 0 ; i < Points.Num(); ++i)
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0 ; i < PointData->GetNumPoints(); ++i)
 		{
-			PointMetadata->InitializeOnSet(Points[i].MetadataEntry);
-			Attribute->SetValue(Points[i].MetadataEntry, i);
+			PointMetadata->InitializeOnSet(MetadataEntryRange[i]);
+			Attribute->SetValue(MetadataEntryRange[i], i);
 		}
 	
-		TObjectPtr<UPCGPointData> PointData2 = NewObject<UPCGPointData>();
+		TObjectPtr<UPCGBasePointData> PointData2 = PCGTestsCommon::CreateEmptyBasePointData();
 		UPCGMetadata* PointMetadata2 = PointData2->MutableMetadata();
 		PointMetadata2->Initialize(PointMetadata);
 
@@ -115,24 +118,26 @@ bool FPCGMetadataTest_InheritCopy::RunTest(const FString& Parameters)
 
 		FPCGMetadataAttribute<int32>* Attribute2 = PointMetadata2->GetMutableTypedAttribute<int32>(AttributeName);
 
-		TArray<FPCGPoint>& Points2 = PointData2->GetMutablePoints();
-		Points2 = Points;
-		Points2.SetNum(10);
+		UPCGBasePointData::SetPoints(PointData, PointData2, {}, /*bCopyAll=*/true);
+		PointData2->SetNumPoints(10);
 	
-		for (int32 i = Points.Num() ; i < Points2.Num(); ++i)
+		TPCGValueRange<int64> MetadataEntryRange2 = PointData2->GetMetadataEntryValueRange();
+		for (int32 i = PointData->GetNumPoints(); i < PointData2->GetNumPoints(); ++i)
 		{
-			PointMetadata2->InitializeOnSet(Points2[i].MetadataEntry);
-			Attribute2->SetValue(Points2[i].MetadataEntry, i);
+			PointMetadata2->InitializeOnSet(MetadataEntryRange2[i]);
+			Attribute2->SetValue(MetadataEntryRange2[i], i);
 		}
 		
-		PointData3 = NewObject<UPCGPointData>();
+		PointData3 = PCGTestsCommon::CreateEmptyBasePointData();
 		UPCGMetadata* PointMetadata3 = PointData3->MutableMetadata();
 		PointMetadata3->InitializeAsCopy(FPCGMetadataInitializeParams(PointMetadata2));
 
 		// Verify that the initialization made a copy
 		UTEST_EQUAL("Initialization made a copy", PointMetadata3->GetLocalItemCount(), 5);
 		
-		PointData3->GetMutablePoints() = Points2;
+		UPCGBasePointData::SetPoints(PointData2, PointData3, {}, /*bCopyAll=*/true);
+
+		UTEST_EQUAL("Same number of points", PointData2->GetNumPoints(), PointData3->GetNumPoints());
 	}
 
 	// Force a GC run
@@ -143,14 +148,14 @@ bool FPCGMetadataTest_InheritCopy::RunTest(const FString& Parameters)
 
 	// Verify that all the values are readable from the metadata
 	check(PointData3);
-	const TArray<FPCGPoint>& Points3 = PointData3->GetPoints();
 	const FPCGMetadataAttribute<int32>* Attribute = PointData3->ConstMetadata()->GetConstTypedAttribute<int32>(AttributeName);
 	UTEST_NOT_NULL("Attribute exists", Attribute);
 	check(Attribute);
-	
-	for (int32 i = 0; i < Points3.Num(); ++i)
+
+	TConstPCGValueRange<int64> MetadataEntryRange3 = PointData3->GetConstMetadataEntryValueRange();
+	for (int32 i = 0; i < PointData3->GetNumPoints(); ++i)
 	{
-		UTEST_EQUAL("Values are the same", Attribute->GetValueFromItemKey(Points3[i].MetadataEntry), i);
+		UTEST_EQUAL("Values are the same", Attribute->GetValueFromItemKey(MetadataEntryRange3[i]), i);
 	}
 	
 	return true;

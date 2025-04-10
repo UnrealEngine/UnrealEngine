@@ -31,17 +31,25 @@ protected:
 		Settings->OutputType = static_cast<EPCGMetadataTypes>(PCG::Private::MetadataTypes<OutType>::Id);
 
 		PCGDataType* InputData = NewObject<PCGDataType>();
+		TPCGValueRange<int64> MetadataEntryRange;
+		if constexpr (std::is_same_v<PCGDataType, UPCGPointData> || std::is_same_v<PCGDataType, UPCGPointArrayData>)
+		{
+			InputData->SetNumPoints(InData.Num()-1);
+			MetadataEntryRange = InputData->GetMetadataEntryValueRange();
+		}
+
 		FPCGMetadataAttribute<InType>* Attribute = InputData->Metadata->template CreateAttribute<InType>(InputAttributeName, InData[0], true, false);
+		int32 WriteIndex = 0;
 		for (int32 i = 1; i < InData.Num(); ++i)
 		{
 			PCGMetadataEntryKey EntryKey = InputData->Metadata->AddEntry();
 			Attribute->SetValue(EntryKey, InData[i]);
 
-			if constexpr (std::is_same_v<PCGDataType, UPCGPointData>)
+			if constexpr (std::is_same_v<PCGDataType, UPCGPointData> || std::is_same_v<PCGDataType, UPCGPointArrayData>)
 			{
-				FPCGPoint& Point = InputData->GetMutablePoints().Emplace_GetRef();
-				Point.MetadataEntry = EntryKey;
+				MetadataEntryRange[WriteIndex] = EntryKey;
 			}
+			++WriteIndex;
 		}
 
 		FPCGTaggedData& InputTaggedData = TestData.InputData.TaggedData.Emplace_GetRef();
@@ -59,9 +67,9 @@ protected:
 
 		UTEST_NOT_NULL("Output is an of the same type as input", OutputData);
 
-		if constexpr (std::is_same_v<PCGDataType, UPCGPointData>)
+		if constexpr (std::is_same_v<PCGDataType, UPCGPointData> || std::is_same_v<PCGDataType, UPCGPointArrayData>)
 		{
-			UTEST_EQUAL("Output has the same number of points", InputData->GetPoints().Num(), OutputData->GetPoints().Num());
+			UTEST_EQUAL("Output has the same number of points", InputData->GetNumPoints(), OutputData->GetNumPoints());
 		}
 
 		const FPCGMetadataAttribute<OutType>* OutputAttribute = OutputData->Metadata->template GetConstTypedAttribute<OutType>(OutputAttributeName);
@@ -69,12 +77,19 @@ protected:
 		UTEST_NOT_NULL("Output metadata has the expected attribute", OutputAttribute);
 
 		UTEST_EQUAL("Default value was casted correctly", OutputAttribute->GetValue(PCGDefaultValueKey), ExpectedOutData[0]);
+
+		TConstPCGValueRange<int64> OutMetadataEntryRange;
+		if constexpr (std::is_same_v<PCGDataType, UPCGPointData> || std::is_same_v<PCGDataType, UPCGPointArrayData>)
+		{
+			OutMetadataEntryRange = OutputData->GetConstMetadataEntryValueRange();
+		}
+
 		for (int32 i = 1; i < ExpectedOutData.Num(); ++i)
 		{
 			PCGMetadataEntryKey EntryKey(i - 1);
-			if constexpr (std::is_same_v<PCGDataType, UPCGPointData>)
+			if constexpr (std::is_same_v<PCGDataType, UPCGPointData> || std::is_same_v<PCGDataType, UPCGPointArrayData>)
 			{
-				EntryKey = OutputData->GetPoints()[i-1].MetadataEntry;
+				EntryKey = OutMetadataEntryRange[i-1];
 			}
 
 			UTEST_EQUAL(*FString::Printf(TEXT("Entry %d was casted correctly"), i - 1), OutputAttribute->GetValueFromItemKey(EntryKey), ExpectedOutData[i]);
@@ -143,7 +158,14 @@ bool FPCGAttributeCast_AttributeSetQuatToRotator::RunTest(const FString& Paramet
 
 bool FPCGAttributeCast_PointsIntToDouble::RunTest(const FString& Parameters)
 {
-	return RunTestInternal<int, double, UPCGPointData>({ 5, 1, 2 }, { 5.0, 1.0, 2.0 });
+	if (CVarPCGEnablePointArrayData.GetValueOnAnyThread())
+	{
+		return RunTestInternal<int, double, UPCGPointArrayData>({ 5, 1, 2 }, { 5.0, 1.0, 2.0 });
+	}
+	else
+	{
+		return RunTestInternal<int, double, UPCGPointData>({ 5, 1, 2 }, { 5.0, 1.0, 2.0 });
+	}
 }
 
 bool FPCGAttributeCast_PointsIntToDoubleToDensity::RunTest(const FString& Parameters)
@@ -157,16 +179,16 @@ bool FPCGAttributeCast_PointsIntToDoubleToDensity::RunTest(const FString& Parame
 	Settings->OutputTarget.SetPointProperty(EPCGPointProperties::Density);
 	Settings->OutputType = EPCGMetadataTypes::Double;
 
-	UPCGPointData* InputPoints = NewObject<UPCGPointData>();
+	UPCGBasePointData* InputPoints = PCGTestsCommon::CreateEmptyBasePointData();
 	FPCGMetadataAttribute<int32>* Attribute = InputPoints->Metadata->CreateAttribute<int32>(InputAttributeName, 5, true, false);
 
-	TArray<FPCGPoint>& Points = InputPoints->GetMutablePoints();
-	FPCGPoint& Point1 = Points.Emplace_GetRef();
-	FPCGPoint& Point2 = Points.Emplace_GetRef();
-	InputPoints->Metadata->InitializeOnSet(Point1.MetadataEntry);
-	InputPoints->Metadata->InitializeOnSet(Point2.MetadataEntry);
-	Attribute->SetValue(Point1.MetadataEntry, 1);
-	Attribute->SetValue(Point2.MetadataEntry, 2);
+	InputPoints->SetNumPoints(2);
+	TPCGValueRange<int64> MetadataEntryRange = InputPoints->GetMetadataEntryValueRange();
+
+	InputPoints->Metadata->InitializeOnSet(MetadataEntryRange[0]);
+	InputPoints->Metadata->InitializeOnSet(MetadataEntryRange[1]);
+	Attribute->SetValue(MetadataEntryRange[0], 1);
+	Attribute->SetValue(MetadataEntryRange[1], 2);
 
 	FPCGTaggedData& InputTaggedData = TestData.InputData.TaggedData.Emplace_GetRef();
 	InputTaggedData.Data = InputPoints;
@@ -179,13 +201,14 @@ bool FPCGAttributeCast_PointsIntToDoubleToDensity::RunTest(const FString& Parame
 
 	UTEST_EQUAL("There is one output", Context->OutputData.TaggedData.Num(), 1);
 
-	const UPCGPointData* OutputPoints = Cast<const UPCGPointData>(Context->OutputData.TaggedData[0].Data);
+	const UPCGBasePointData* OutputPoints = Cast<const UPCGBasePointData>(Context->OutputData.TaggedData[0].Data);
 
 	UTEST_NOT_NULL("Output is a point data", OutputPoints);
-	UTEST_EQUAL("Output has 2 points", OutputPoints->GetPoints().Num(), 2);
+	UTEST_EQUAL("Output has 2 points", OutputPoints->GetNumPoints(), 2);
 
-	UTEST_EQUAL("First point has the right value", OutputPoints->GetPoint(0).Density, 1.0f);
-	UTEST_EQUAL("Second point has the right value", OutputPoints->GetPoint(1).Density, 2.0f);
+	const TConstPCGValueRange<float> DensityRange = OutputPoints->GetConstDensityValueRange();
+	UTEST_EQUAL("First point has the right value", DensityRange[0], 1.0f);
+	UTEST_EQUAL("Second point has the right value", DensityRange[1], 2.0f);
 
 	return true;
 }

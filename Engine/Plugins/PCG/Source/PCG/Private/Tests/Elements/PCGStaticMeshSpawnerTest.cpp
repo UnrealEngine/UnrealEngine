@@ -47,8 +47,8 @@ namespace
 	};
 }
 
-/** Finds the output UPCGPointData and builds a mapping from world-space position to each FPCGPoint */
-void GetOutputDataAndBuildPositionMap(FPCGTestBaseClass* Test, const TArray<FPCGTaggedData>& OutputData, TMap<FVector, FPCGPoint>& OutLocationToPoint, const UPCGPointData*& OutPointData)
+/** Finds the output UPCGBasePointData and builds a mapping from world-space position to each Point Index */
+void GetOutputDataAndBuildPositionMap(FPCGTestBaseClass* Test, const TArray<FPCGTaggedData>& OutputData, TMap<FVector, int32>& OutLocationToPoint, const UPCGBasePointData*& OutPointData)
 {
 	check(Test);
 
@@ -57,16 +57,16 @@ void GetOutputDataAndBuildPositionMap(FPCGTestBaseClass* Test, const TArray<FPCG
 		TObjectPtr<const UPCGSettings> OutSettings = Cast<UPCGSettings>(OutputData[0].Data);
 		Test->TestTrue("Valid output settings", OutSettings != nullptr);
 
-		OutPointData = Cast<UPCGPointData>(OutputData[1].Data);
+		OutPointData = Cast<UPCGBasePointData>(OutputData[1].Data);
 	}
 
 	if (Test->TestNotNull("Valid output data", OutPointData))
 	{
-		const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-		for (const FPCGPoint& OutPoint : OutPoints)
+		const TConstPCGValueRange<FTransform> TransformRange = OutPointData->GetConstTransformValueRange();
+		
+		for (int32 Index = 0; Index < OutPointData->GetNumPoints(); ++Index)
 		{
-			OutLocationToPoint.Emplace(OutPoint.Transform.GetLocation(), OutPoint);
+			OutLocationToPoint.Emplace(TransformRange[Index].GetLocation(), Index);
 		}
 	}
 }
@@ -75,9 +75,9 @@ void GetOutputDataAndBuildPositionMap(FPCGTestBaseClass* Test, const TArray<FPCG
 void ValidateOutPointData(
 	FPCGTestBaseClass* Test, 
 	const UInstancedStaticMeshComponent* ISMC, 
-	const TMap<FVector, FPCGPoint>& LocationToPoint, 
+	const TMap<FVector, int32>& LocationToPointIndex, 
 	const FName& OutputAttributeName, 
-	const UPCGPointData* OutPointData) 
+	const UPCGBasePointData* OutPointData) 
 {
 	check(Test);
 	check(ISMC);
@@ -107,16 +107,17 @@ void ValidateOutPointData(
 		}
 	}
 
+	const TConstPCGValueRange<int64> MetadataEntryRange = OutPointData->GetConstMetadataEntryValueRange();
 	for (int InstanceIndex = 0; InstanceIndex < ISMC->GetInstanceCount(); ++InstanceIndex)
 	{
 		FTransform Transform;
 		ISMC->GetInstanceTransform(InstanceIndex, Transform, /*bWorldSpace=*/true);
 
-		const FPCGPoint* OutPoint = LocationToPoint.Find(Transform.GetLocation());
+		const int32* OutPointIndex = LocationToPointIndex.Find(Transform.GetLocation());
 
-		if (Test->TestNotNull("Output point exists", OutPoint))
+		if (Test->TestNotNull("Output point index exists", OutPointIndex) && Test->TestNotEqual("Ouput point index is valid", *OutPointIndex, (int32)INDEX_NONE))
 		{
-			const PCGMetadataValueKey ValueKey = OutAttribute->GetValueKey(OutPoint->MetadataEntry);
+			const PCGMetadataValueKey ValueKey = OutAttribute->GetValueKey(MetadataEntryRange[*OutPointIndex]);
 			Test->TestEqual("Valid mesh stored in output point metadata", ValueKey, MeshValueKey);
 		}
 	}
@@ -144,12 +145,12 @@ void TestMeshSelectorByAttribute(
 	while (!StaticMeshSpawner->Execute(Context.Get()))
 	{}
 
-	TMap<FVector, FPCGPoint> LocationToPoint;
-	const UPCGPointData* OutPointData = nullptr;
+	TMap<FVector, int32> LocationToPointIndex;
+	const UPCGBasePointData* OutPointData = nullptr;
 
 	if (bValidateOutput)
 	{
-		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPoint, OutPointData);
+		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPointIndex, OutPointData);
 	}
 
 	struct FPCGByAttributeValidIndexList
@@ -234,7 +235,7 @@ void TestMeshSelectorByAttribute(
 
 			if (bValidateOutput)
 			{
-				ValidateOutPointData(Test, ISMC, LocationToPoint, Settings->OutAttributeName, OutPointData);
+				ValidateOutPointData(Test, ISMC, LocationToPointIndex, Settings->OutAttributeName, OutPointData);
 			}
 		}
 	}
@@ -267,12 +268,12 @@ void TestMeshSelectorWeighted(
 	while (!StaticMeshSpawner->Execute(Context.Get()))
 	{}
 
-	TMap<FVector, FPCGPoint> LocationToPoint;
-	const UPCGPointData* OutPointData = nullptr;
+	TMap<FVector, int32> LocationToPointIndex;
+	const UPCGBasePointData* OutPointData = nullptr;
 
 	if (bValidateOutput)
 	{
-		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPoint, OutPointData);
+		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPointIndex, OutPointData);
 	}
 
 	int TotalWeight = 0;
@@ -318,7 +319,7 @@ void TestMeshSelectorWeighted(
 
 			if (bValidateOutput)
 			{
-				ValidateOutPointData(Test, ISMC, LocationToPoint, Settings->OutAttributeName, OutPointData);
+				ValidateOutPointData(Test, ISMC, LocationToPointIndex, Settings->OutAttributeName, OutPointData);
 			}
 		}
 	}
@@ -355,12 +356,12 @@ void TestMeshSelectorWeightedByCategory(
 	{
 	}
 
-	TMap<FVector, FPCGPoint> LocationToPoint;
-	const UPCGPointData* OutPointData = nullptr;
+	TMap<FVector, int32> LocationToPointIndex;
+	const UPCGBasePointData* OutPointData = nullptr;
 
 	if (bValidateOutput)
 	{
-		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPoint, OutPointData);
+		GetOutputDataAndBuildPositionMap(Test, Context->OutputData.TaggedData, LocationToPointIndex, OutPointData);
 	}
 
 	check(TestData.TestPCGComponent);
@@ -396,7 +397,7 @@ void TestMeshSelectorWeightedByCategory(
 
 			if (bValidateOutput)
 			{
-				ValidateOutPointData(Test, ISMC, LocationToPoint, Settings->OutAttributeName, OutPointData);
+				ValidateOutPointData(Test, ISMC, LocationToPointIndex, Settings->OutAttributeName, OutPointData);
 			}
 		}
 	}
@@ -428,7 +429,7 @@ bool FPCGStaticMeshSpawnerByAttributeTest::RunTest(const FString& Parameters)
 	TSoftObjectPtr<UStaticMesh> ConeMesh(ConePath);
 
 	// compose the test data
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
 	PointData->TargetActor = TestData.TestActor;
 	PointData->Metadata->CreateStringAttribute(RockAttribute, ConePath.ToString(), false);
 	PointData->Metadata->CreateStringAttribute(TreeAttribute, ConePath.ToString(), false);
@@ -436,11 +437,18 @@ bool FPCGStaticMeshSpawnerByAttributeTest::RunTest(const FString& Parameters)
 
 	// first 20 points are Rock, next 50 are Tree, next 30 are Bush, for a total of 100 points
 	const int PointCount = 100;
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+	PointData->SetNumPoints(PointCount);
+	PointData->SetDensity(1);
+
+	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+	
 	for (int i = 0; i < PointCount; i++)
 	{
-		FVector Position(i, 0, 0);
-		Points.Emplace(FTransform(Position), 1, i);
+		const FVector Position(i, 0, 0);
+		TransformRange[i] = FTransform(Position);
+		SeedRange[i] = i;
 
 		FName AttributeName;
 		FSoftObjectPath ObjectPath;
@@ -462,7 +470,7 @@ bool FPCGStaticMeshSpawnerByAttributeTest::RunTest(const FString& Parameters)
 			ObjectPath = (i < 85) ? CubePath : CylinderPath; // half are CubePath, half are CylinderPath
 		}
 		
-		UPCGMetadataAccessorHelpers::SetStringAttribute(Points[i], PointData->Metadata, AttributeName, ObjectPath.ToString());
+		UPCGMetadataAccessorHelpers::SetStringAttributeByMetadataKey(MetadataEntryRange[i], PointData->Metadata, AttributeName, ObjectPath.ToString());
 	}
 	
 	FPCGTaggedData& TaggedDataPoints = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -513,14 +521,20 @@ bool FPCGStaticMeshSpawnerWeightedTest::RunTest(const FString& Parameters)
 
 	// compose the test data
 	const int PointCount = 1000;
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
 	PointData->TargetActor = TestData.TestActor;
 
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
+	PointData->SetNumPoints(PointCount);
+	PointData->SetDensity(1);
+
+	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	
 	for (int i = 0; i < PointCount; i++)
 	{
-		FVector Position(i, 0, 0);
-		Points.Emplace(FTransform(Position), 1, i);
+		const FVector Position(i, 0, 0);
+		TransformRange[i] = FTransform(Position);
+		SeedRange[i] = i;
 	}
 	
 	FPCGTaggedData& TaggedDataPoints = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
@@ -591,11 +605,9 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 	const FString InvalidRockType = TEXT("InvalidRockType");
 
 	// compose the test data
-	TObjectPtr<UPCGPointData> PointData = PCGTestsCommon::CreateEmptyPointData();
+	TObjectPtr<UPCGBasePointData> PointData = PCGTestsCommon::CreateEmptyBasePointData();
 	PointData->TargetActor = TestData.TestActor;
 	PointData->Metadata->CreateStringAttribute(AttributeName, DefaultRockType, false);
-
-	TArray<FPCGPoint>& Points = PointData->GetMutablePoints();
 
 	// first 1k are igneous, next 1.5k are sedimenatary, next 500 are metamorphic, then last 500 are Default
 	const int PointCount = 3500;
@@ -604,10 +616,18 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 	const int MetamorphicCategorySize = 500;
 	const int DefaultCategorySize = 500;
 
+	PointData->SetNumPoints(PointCount);
+	PointData->SetDensity(1);
+
+	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange();
+	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange();
+	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+
 	for (int i = 0; i < PointCount; i++)
 	{
-		FVector Position(i, 0, 0);
-		Points.Emplace(FTransform(Position), 1, i);
+		const FVector Position(i, 0, 0);
+		TransformRange[i] = FTransform(Position);
+		SeedRange[i] = i;
 
 		FString AttributeValue;
 		
@@ -628,7 +648,7 @@ bool FPCGStaticMeshSpawnerWeightedByCategoryTest::RunTest(const FString& Paramet
 			AttributeValue = DefaultRockType;
 		} 
 		
-		UPCGMetadataAccessorHelpers::SetStringAttribute(Points[i], PointData->Metadata, AttributeName, AttributeValue);
+		UPCGMetadataAccessorHelpers::SetStringAttributeByMetadataKey(MetadataEntryRange[i], PointData->Metadata, AttributeName, AttributeValue);
 	}
 	
 	FPCGTaggedData& TaggedDataPoints = TestData.InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());

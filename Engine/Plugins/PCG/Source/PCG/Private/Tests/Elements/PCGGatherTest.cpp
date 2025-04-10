@@ -20,7 +20,7 @@ bool FPCGGatherTest_Basic::RunTest(const FString& Parameters)
 	{
 		FPCGTaggedData& SourcePin = TestData.InputData.TaggedData.Emplace_GetRef();
 		SourcePin.Pin = PCGPinConstants::DefaultInputLabel;
-		SourcePin.Data = PCGTestsCommon::CreateRandomPointData(100, 42);
+		SourcePin.Data = PCGTestsCommon::CreateRandomBasePointData(100, 42);
 	}
 
 	TUniquePtr<FPCGContext> Context = TestData.InitializeTestContext();
@@ -32,13 +32,11 @@ bool FPCGGatherTest_Basic::RunTest(const FString& Parameters)
 
 	UTEST_EQUAL("Output count", Outputs.Num(), 1);
 
-	const UPCGPointData *OutPointData = Cast<UPCGPointData>(Outputs[0].Data);
+	const UPCGBasePointData *OutPointData = Cast<UPCGBasePointData>(Outputs[0].Data);
 
 	UTEST_NOT_NULL("Output point data", OutPointData);
 
-	const TArray<FPCGPoint>& OutPoints = OutPointData->GetPoints();
-
-	UTEST_EQUAL("Output point count", OutPoints.Num(), 100);
+	UTEST_EQUAL("Output point count", OutPointData->GetNumPoints(), 100);
 
 	return true;
 }
