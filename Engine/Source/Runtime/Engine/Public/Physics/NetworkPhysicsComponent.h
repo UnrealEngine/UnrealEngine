@@ -1453,7 +1453,7 @@ public:
 
 private:
 	// Initialize, bind delegates etc.
-	virtual void OnPostInitialize_Internal() override;
+	void OnInitialize_Internal();
 
 	// Uninitialize, unbind delegates etc.
 	void OnUninitialize_Internal();

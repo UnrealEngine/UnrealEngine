@@ -1966,10 +1966,7 @@ namespace Chaos
 		
 		for (ISimCallbackObject* SimCallbackObject : PushData.SimCallbackObjectsToAdd)
 		{
-			if (!SimCallbackObject->bPendingDelete)
-			{
-				SimCallbackObject->PostInitialize_Internal();
-			}
+			SimCallbackObject->PostInitialize_Internal();
 		}
 
 		if (MRewindCallback && !IsShuttingDown())

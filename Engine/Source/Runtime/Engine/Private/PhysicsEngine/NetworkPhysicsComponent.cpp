@@ -547,6 +547,18 @@ void UNetworkPhysicsComponent::InitializeComponent()
 				NetworkPhysicsComponent_Internal->bCompareInputToTriggerRewind = bCompareInputToTriggerRewind;
 				CreateAsyncDataHistory();
 				UpdateAsyncComponent(true);
+
+				/** Run OnInitialize_Internal on the ISimCallbackObject first thing on the next physics thread frame */
+				FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
+				Solver->EnqueueCommandImmediate(
+					[AsyncNetworkPhysicsComponent]()
+					{
+						if (AsyncNetworkPhysicsComponent)
+						{
+							AsyncNetworkPhysicsComponent->OnInitialize_Internal();
+						}
+					}
+				);
 			}
 		}
 	}
@@ -1508,7 +1520,7 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 {
 }
 
-void FAsyncNetworkPhysicsComponent::OnPostInitialize_Internal()
+void FAsyncNetworkPhysicsComponent::OnInitialize_Internal()
 {
 	if (Chaos::FPhysicsSolverBase* BaseSolver = GetSolver())
 	{
