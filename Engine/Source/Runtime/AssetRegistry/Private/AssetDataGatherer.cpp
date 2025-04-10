@@ -462,7 +462,6 @@ FScanDir::FScanDir(FMountDir& InMountDir, FScanDir* InParent, FStringView InRelP
 {
 	FAssetDataDiscovery& Discovery = InMountDir.GetDiscovery();
 	Discovery.NumDirectoriesToScan.Increment();
-	UE_CLOG(Discovery.bIsIdle, LogAssetRegistry, Warning, TEXT("AssetDataGatherer: FScanDir is constructed while bIsIdle=true."));
 }
 
 FScanDir::~FScanDir()
