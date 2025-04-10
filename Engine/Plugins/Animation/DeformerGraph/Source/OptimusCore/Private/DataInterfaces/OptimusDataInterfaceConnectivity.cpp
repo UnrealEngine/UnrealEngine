@@ -249,10 +249,6 @@ bool FOptimusConnectivityDataProviderProxy::IsValid(FValidationData const& InVal
 	{
 		return false;
 	}
-	if (SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[SkeletalMeshObject->GetLOD()].RenderSections.Num() != InValidationData.NumInvocations)
-	{
-		return false;
-	}
 
 	return true;
 }

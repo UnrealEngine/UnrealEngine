@@ -123,10 +123,7 @@ bool FOptimusMorphTargetDataProviderProxy::IsValid(FValidationData const& InVali
 	{
 		return false;
 	}
-	if (SkeletalMeshObject->GetSkeletalMeshRenderData().LODRenderData[SkeletalMeshObject->GetLOD()].RenderSections.Num() != InValidationData.NumInvocations)
-	{
-		return false;
-	}
+
 
 	return true;
 }

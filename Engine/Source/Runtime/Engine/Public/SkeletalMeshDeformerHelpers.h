@@ -62,6 +62,9 @@ public:
 
 	/** Returns the allocated writable color buffer if one has been allocated */	
 	ENGINE_API static FRDGBuffer* GetAllocatedColorBuffer(FRDGBuilder& GraphBuilder, FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
+
+	/** Returns the index of the first section that is not disabled */
+	ENGINE_API static int32 GetIndexOfFirstAvailableSection(FSkeletalMeshObject* InMeshObject, int32 InLodIndex);
 	
 #pragma endregion GetInternals
 
