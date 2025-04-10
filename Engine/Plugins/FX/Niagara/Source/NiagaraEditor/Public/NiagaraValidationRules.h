@@ -217,6 +217,28 @@ public:
 	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
 };
 
+/** Validation rule to check for lightweight usage. */
+UCLASS(Category = "Validation", DisplayName = "Lightweight Validation")
+class UNiagaraValidationRule_Lightweight : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	// Platforms this validation rule will apply to.
+	UPROPERTY(EditAnywhere, Category = Validation)
+	FNiagaraPlatformSet Platforms;
+
+	// When set if we have an emitter present it will be flagged at this severity
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TOptional<ENiagaraValidationSeverity> UsedWithEmitter;
+
+	// When set if an experimental module is found it will be flagged at this severity
+	UPROPERTY(EditAnywhere, Category = Validation)
+	TOptional<ENiagaraValidationSeverity> UsingExperimentalModule;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};
+
 /** This validation rule can ban the use of certain modules on all or a subset of platforms. */
 UCLASS(Category = "Validation", DisplayName = "Banned Modules")
 class UNiagaraValidationRule_BannedModules : public UNiagaraValidationRule
