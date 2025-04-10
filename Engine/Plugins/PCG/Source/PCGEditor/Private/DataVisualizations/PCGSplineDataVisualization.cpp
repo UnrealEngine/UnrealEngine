@@ -136,3 +136,5 @@ const UPCGBasePointData* IPCGSplineDataVisualization::CollapseToDebugBasePointDa
 
 	return nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE
