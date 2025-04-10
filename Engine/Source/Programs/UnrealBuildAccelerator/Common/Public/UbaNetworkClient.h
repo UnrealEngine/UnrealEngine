@@ -24,7 +24,7 @@ namespace uba
 		NetworkClientCreateInfo(LogWriter& w = g_consoleLogWriter) : logWriter(w) {}
 		LogWriter& logWriter;
 		u32 sendSize = SendDefaultSize;
-		u32 receiveTimeoutSeconds = 0;
+		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		u32 workerCount = ~0u; // ~0u means logical processor count will be used
 		u32 desiredConnectionCount = 1; // Desired connection count to server when connected
 		const u8* cryptoKey128 = nullptr;

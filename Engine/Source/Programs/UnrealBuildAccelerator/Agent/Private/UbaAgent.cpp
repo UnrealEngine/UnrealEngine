@@ -1018,10 +1018,6 @@ namespace uba
 		
 		do
 		{
-			// TODO: Revisit.. it could be that something stalls during startup so we can't have this timeout
-			//u32 receiveTimeoutSeconds = 60; // We are sending pings at 5 seconds cadence, so timeout if no data appears on recv socket within 60 seconds
-			u32 receiveTimeoutSeconds = 0;
-
 			NetworkBackendMemory networkBackendMem(logWriter);
 			NetworkBackend* networkBackend;
 			#if UBA_USE_QUIC
@@ -1035,7 +1031,7 @@ namespace uba
 			NetworkClientCreateInfo ncci(logWriter);
 			//ncci.Apply(config);
 			ncci.sendSize = sendSize;
-			ncci.receiveTimeoutSeconds = receiveTimeoutSeconds;
+			//ncci.receiveTimeoutSeconds = 0; // Use default 10 minutes
 			ncci.workerCount = maxWorkerCount;
 			if (hasCrypto)
 				ncci.cryptoKey128 = crypto;

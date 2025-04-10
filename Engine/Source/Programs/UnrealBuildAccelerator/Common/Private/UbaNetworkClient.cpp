@@ -87,6 +87,8 @@ namespace uba
 			Atomic<u8> error;
 		};
 
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000);
+
 		RecvContext rc(*this, backend, backendConnection);
 
 		// The only way out of this function is to get a call to one of the below callbacks since exitScopeEvent must be set.
@@ -223,6 +225,8 @@ namespace uba
 
 		m_logger.Detail(TC("Connected to server... (0x%p)"), backendConnection);
 		lock.Leave();
+
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000);
 
 		backend.SetDisconnectCallback(backendConnection, connection, DisconnectCallback);
 		backend.SetRecvCallbacks(backendConnection, connection, ReceiveHeaderSize, ReceiveResponseHeader, ReceiveResponseBody, TC("ReceiveMessageResponse"));
