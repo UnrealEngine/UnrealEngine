@@ -3015,6 +3015,17 @@ void FPropertyNode::FilterNodes( const TArray<FString>& InFilterStrings, const b
 			}
 		}
 
+		// Check keywords on the property.
+		static const FName KeywordPropertyName = FName(TEXT("Keywords"));
+		if (GetProperty())
+		{
+			const FString& KeywordProperty = GetProperty()->GetMetaData(KeywordPropertyName);
+			if (!KeywordProperty.IsEmpty())
+			{
+				AcceptableNames.Add(KeywordProperty);
+			}
+		}
+
 		// Get the basic name as well of the property
 		FProperty* TheProperty = GetProperty();
 		if (TheProperty && (TheProperty->GetName() != DisplayNameStr))

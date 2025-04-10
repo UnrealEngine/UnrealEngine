@@ -566,7 +566,7 @@ public:
 	uint8 bHasPixelAnimation : 1;
 	
 	/** Whether tessellation is enabled on the material. NOTE: Required for displacement to work. */
-	UPROPERTY(EditAnywhere, Category=Nanite)
+	UPROPERTY(EditAnywhere, Category=Nanite, meta = (Keywords = "Displacement"))
 	uint8 bEnableTessellation : 1;
 
 	/** Enables fading out and disabling of dynamic displacement in the distance, as displacement becomes unnoticeable */
