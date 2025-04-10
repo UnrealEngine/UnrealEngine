@@ -91,5 +91,3 @@ TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTex
 
 	return TexturePayloadData;
 }
-
-#undef LOCTEXT_NAMESPACE
