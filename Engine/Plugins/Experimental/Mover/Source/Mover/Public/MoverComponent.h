@@ -58,7 +58,7 @@ DECLARE_DYNAMIC_DELEGATE_ThreeParams(FMover_ProcessGeneratedMovement, const FMov
 /**
  * 
  */
-UCLASS(BlueprintType, meta = (BlueprintSpawnableComponent))
+UCLASS(Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent))
 class MOVER_API UMoverComponent : public UActorComponent
 {
 	GENERATED_BODY()
