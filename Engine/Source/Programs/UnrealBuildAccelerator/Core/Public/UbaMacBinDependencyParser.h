@@ -16,6 +16,7 @@ namespace uba
 {
 	struct BinaryInfo
 	{
+		u32 minVersion = 0;
 	};
 
 	inline bool IsKnownSystemFile(const tchar* fileName)
@@ -69,6 +70,21 @@ namespace uba
 			{
 				auto& lc = *(load_command*)memIt;
 				auto g = MakeGuard([&]() { memIt += lc.cmdsize; });
+
+				if (lc.cmd ==0x24) // LC_VERSION_MIN_MAXOSX
+				{
+					struct version_min_command { u32 cmd; u32 cmdsize; u32 version; u32 sdk; };
+					auto& version = *(version_min_command*)memIt;
+					outInfo.minVersion = version.version;
+					continue;
+				}
+				if (lc.cmd == LC_BUILD_VERSION)
+				{
+					auto& version = *(build_version_command*)memIt;
+					outInfo.minVersion = version.minos;
+					continue;
+				}
+
 				if (lc.cmd != LC_LOAD_DYLIB && lc.cmd != LC_RPATH) //  && lc.cmd != LC_LOAD_WEAK_DYLIB
 					continue;
 				auto& cmdData = *(dylib_command*)memIt;

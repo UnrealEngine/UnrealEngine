@@ -834,6 +834,9 @@ namespace uba
 
 				}, error))
 					return logger.Error(TC("%s"), error.data);
+				#if PLATFORM_MAC
+				logger.Info(TC("MinOsVersion: %u.%u.%u"), (info.minVersion >> 16) & 0xffff, (info.minVersion >> 8) & 0xff, info.minVersion & 0xff);
+				#endif
 				return true;
 			}
 		}
