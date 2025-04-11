@@ -298,9 +298,9 @@ public:
 		}
 	}
 
-	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	TOptional<UE::TRWScopeLock<FTransactionallySafeRWLock>> GuardWrapper;
-	UE::AssetRegistry::Private::ELockPriority Priority;
+	Private::FRWLockWithPriority& Lock;
+	TOptional<TRWScopeLock<Private::FRWLockWithPriority>> GuardWrapper;
+	Private::ELockPriority Priority;
 	FRWScopeLockType LockType;
 };
 
