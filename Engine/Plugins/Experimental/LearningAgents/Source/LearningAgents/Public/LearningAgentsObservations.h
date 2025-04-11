@@ -200,6 +200,48 @@ public:
 	static FLearningAgentsObservationSchemaElement SpecifyInclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const int32 Size, const FName Tag = TEXT("InclusiveDiscreteObservation"));
 
 	/**
+	 * Specifies a new named exclusive discrete observation. This represents a discrete observation which is an exclusive selection from multiple choices.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param ElementNames The names of the discrete options in the observation.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsObservationSchemaElement SpecifyNamedExclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const FName Tag = TEXT("NamedExclusiveDiscreteObservation"));
+
+	/**
+	 * Specifies a new named exclusive discrete observation. This represents a discrete observation which is an exclusive selection from multiple choices.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param ElementNames The names of the discrete options in the observation.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	static FLearningAgentsObservationSchemaElement SpecifyNamedExclusiveDiscreteObservationFromArrayView(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const FName Tag = TEXT("NamedExclusiveDiscreteObservation"));
+
+	/**
+	 * Specifies a new named inclusive discrete observation. This represents a discrete observation which is an inclusive selection from multiple choices.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param ElementNames The names of the discrete options in the observation.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsObservationSchemaElement SpecifyNamedInclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const FName Tag = TEXT("NamedInclusiveDiscreteObservation"));
+
+	/**
+	 * Specifies a new named inclusive discrete observation. This represents a discrete observation which is an inclusive selection from multiple choices.
+	 *
+	 * @param Schema The Observation Schema
+	 * @param ElementNames The names of the discrete options in the observation.
+	 * @param Tag The tag of this new observation. Used during observation object validation and debugging.
+	 * @return The newly created observation schema element.
+	 */
+	static FLearningAgentsObservationSchemaElement SpecifyNamedInclusiveDiscreteObservationFromArrayView(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const FName Tag = TEXT("NamedInclusiveDiscreteObservation"));
+
+	/**
 	 * Specifies a new count observation. This represents a count of something such as the size of, or index into, an array.
 	 *
 	 * @param Schema The Observation Schema
@@ -675,8 +717,7 @@ public:
 	 * Make a new exclusive discrete observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param DiscreteIndex The index of the discrete observation. Values must be smaller than the given Size.
-	 * @param Size The size of the discrete observation. Must be equal to the size given during Specify.
+	 * @param DiscreteIndex The index of the discrete observation.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
 	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
@@ -685,11 +726,10 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
 	static FLearningAgentsObservationObjectElement MakeExclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object, 
 		const int32 DiscreteIndex, 
-		const int32 Size,
 		const FName Tag = TEXT("ExclusiveDiscreteObservation"),
 		const bool bVisualLoggerEnabled = false,
 		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
@@ -701,8 +741,7 @@ public:
 	 * Make a new inclusive discrete observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param DiscreteIndices The indices of the discrete observations. All values must be smaller than the given Size.
-	 * @param Size The size of the discrete observation. Must be equal to the size given during Specify.
+	 * @param DiscreteIndices The indices of the discrete observations.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
 	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
@@ -711,11 +750,10 @@ public:
 	 * @param VisualLoggerColor The color for the visual logger display.
 	 * @return The newly created observation object element.
 	 */
-	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3, DefaultToSelf = "VisualLoggerListener"))
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
 	static FLearningAgentsObservationObjectElement MakeInclusiveDiscreteObservation(
 		ULearningAgentsObservationObject* Object, 
 		const TArray<int32>& DiscreteIndices, 
-		const int32 Size, 
 		const FName Tag = TEXT("InclusiveDiscreteObservation"),
 		const bool bVisualLoggerEnabled = false,
 		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
@@ -727,8 +765,7 @@ public:
 	 * Make a new inclusive discrete observation.
 	 *
 	 * @param Object The Observation Object
-	 * @param DiscreteIndices The indices of the discrete observations. All values must be smaller than the given Size.
-	 * @param Size The size of the discrete observation. Must be equal to the size given during Specify.
+	 * @param DiscreteIndices The indices of the discrete observations.
 	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
 	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
 	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
@@ -740,8 +777,78 @@ public:
 	static FLearningAgentsObservationObjectElement MakeInclusiveDiscreteObservationFromArrayView(
 		ULearningAgentsObservationObject* Object, 
 		const TArrayView<const int32> DiscreteIndices, 
-		const int32 Size, 
 		const FName Tag = TEXT("InclusiveDiscreteObservation"),
+		const bool bVisualLoggerEnabled = false,
+		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
+		const int32 VisualLoggerAgentId = -1,
+		const FVector VisualLoggerLocation = FVector::ZeroVector,
+		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+
+	/**
+	 * Make a new named exclusive discrete observation.
+	 *
+	 * @param Object The Observation Object
+	 * @param ElementName The name of the discrete observation.
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
+	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
+	 * @param VisualLoggerAgentId The agent id associated with this observation.
+	 * @param VisualLoggerLocation A location for the visual logger information in the world.
+	 * @param VisualLoggerColor The color for the visual logger display.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	static FLearningAgentsObservationObjectElement MakeNamedExclusiveDiscreteObservation(
+		ULearningAgentsObservationObject* Object,
+		const FName ElementName,
+		const FName Tag = TEXT("NamedExclusiveDiscreteObservation"),
+		const bool bVisualLoggerEnabled = false,
+		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
+		const int32 VisualLoggerAgentId = -1,
+		const FVector VisualLoggerLocation = FVector::ZeroVector,
+		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+
+	/**
+	 * Make a new named inclusive discrete observation.
+	 *
+	 * @param Object The Observation Object
+	 * @param ElementNames The names of the discrete observations.
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
+	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
+	 * @param VisualLoggerAgentId The agent id associated with this observation.
+	 * @param VisualLoggerLocation A location for the visual logger information in the world.
+	 * @param VisualLoggerColor The color for the visual logger display.
+	 * @return The newly created observation object element.
+	 */
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2, DefaultToSelf = "VisualLoggerListener"))
+	static FLearningAgentsObservationObjectElement MakeNamedInclusiveDiscreteObservation(
+		ULearningAgentsObservationObject* Object,
+		const TArray<FName>& ElementNames,
+		const FName Tag = TEXT("NamedInclusiveDiscreteObservation"),
+		const bool bVisualLoggerEnabled = false,
+		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
+		const int32 VisualLoggerAgentId = -1,
+		const FVector VisualLoggerLocation = FVector::ZeroVector,
+		const FLinearColor VisualLoggerColor = FLinearColor::Red);
+
+	/**
+	 * Make a new named inclusive discrete observation.
+	 *
+	 * @param Object The Observation Object
+	 * @param ElementNames The names of the discrete observations. 
+	 * @param Tag The tag of the corresponding observation. Must match the tag given during Specify.
+	 * @param bVisualLoggerEnabled When true, debug data will be sent to the visual logger.
+	 * @param VisualLoggerListener The listener object which is making this observation. This must be set to use logging.
+	 * @param VisualLoggerAgentId The agent id associated with this observation.
+	 * @param VisualLoggerLocation A location for the visual logger information in the world.
+	 * @param VisualLoggerColor The color for the visual logger display.
+	 * @return The newly created observation object element.
+	 */
+	static FLearningAgentsObservationObjectElement MakeNamedInclusiveDiscreteObservationFromArrayView(
+		ULearningAgentsObservationObject* Object,
+		const TArrayView<const FName> ElementNames,
+		const FName Tag = TEXT("NamedInclusiveDiscreteObservation"),
 		const bool bVisualLoggerEnabled = false,
 		ULearningAgentsManagerListener* VisualLoggerListener = nullptr,
 		const int32 VisualLoggerAgentId = -1,
@@ -1534,6 +1641,16 @@ public:
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
 	static bool GetInclusiveDiscreteObservation(TArray<int32>& OutIndices, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("InclusiveDiscreteObservation"));
 	static bool GetInclusiveDiscreteObservationToArrayView(TArrayView<int32> OutIndices, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("InclusiveDiscreteObservation"));
+
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static bool GetNamedExclusiveDiscreteObservation(FName& OutName, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("ExclusiveDiscreteObservation"));
+
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static bool GetNamedInclusiveDiscreteObservationNum(int32& OutNum, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("InclusiveDiscreteObservation"));
+
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static bool GetNamedInclusiveDiscreteObservation(TArray<FName>& OutNames, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("InclusiveDiscreteObservation"));
+	static bool GetNamedInclusiveDiscreteObservationToArrayView(TArrayView<FName> OutNames, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag = TEXT("InclusiveDiscreteObservation"));
 
 	UFUNCTION(BlueprintPure = false, Category = "LearningAgents", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
 	static bool GetCountObservation(int32& OutNum, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const int32 MaxNum, const FName Tag = TEXT("CountObservation"));

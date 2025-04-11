@@ -36,6 +36,13 @@ uint32 GetTypeHash(const FLearningAgentsObservationObjectElement& Element)
 
 namespace UE::Learning::Agents::Observation::Private
 {
+	// We declare this here instead of in LearningArray.h because FName is part of the UObject system and right now the 
+	// Learning core module does not have a dependency on the UObject part of UE which is a nice thing to preserve.	
+	static inline FString FormatNames(const TLearningArrayView<1, const FName> Array, const int32 MaxItemNum = 16)
+	{
+		return Array::Format<FName>(Array, [](const FName& Value) { return FString::Printf(TEXT("%s"), *Value.ToString()); }, MaxItemNum);
+	}
+
 	static inline bool ContainsDuplicates(const TArrayView<const int32> Indices)
 	{
 		TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>> IndicesSet;
@@ -56,6 +63,10 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 		case  Learning::Observation::EType::Null: return TEXT("Null");
 		case  Learning::Observation::EType::Continuous: return TEXT("Continuous");
+		case  Learning::Observation::EType::DiscreteExclusive: return TEXT("DiscreteExclusive");
+		case  Learning::Observation::EType::DiscreteInclusive: return TEXT("DiscreteInclusive");
+		case  Learning::Observation::EType::NamedDiscreteExclusive: return TEXT("NamedDiscreteExclusive");
+		case  Learning::Observation::EType::NamedDiscreteInclusive: return TEXT("NamedDiscreteInclusive");
 		case  Learning::Observation::EType::And: return TEXT("Struct");
 		case  Learning::Observation::EType::OrExclusive: return TEXT("ExclusiveUnion");
 		case  Learning::Observation::EType::OrInclusive: return TEXT("InclusiveUnion");
@@ -131,6 +142,101 @@ namespace UE::Learning::Agents::Observation::Private
 					SchemaElementSize,
 					ObjectElementSize);
 				return false;
+			}
+
+			return true;
+		}
+
+		case Learning::Observation::EType::DiscreteExclusive:
+		{
+			const int32 SchemaElementSize = Schema.GetDiscreteExclusive(SchemaElement).Num;
+			const int32 ObjectElementIndex = Object.GetDiscreteExclusive(ObjectElement).DiscreteIndex;
+
+			if (ObjectElementIndex < 0 || ObjectElementIndex >= SchemaElementSize)
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+					*ObservationSchemaElementTag.ToString(),
+					SchemaElementSize,
+					ObjectElementIndex);
+				return false;
+			}
+
+			return true;
+		}
+
+		case Learning::Observation::EType::DiscreteInclusive:
+		{
+			const int32 SchemaElementSize = Schema.GetDiscreteInclusive(SchemaElement).Num;
+			const TArrayView<const int32> ObjectElementIndices = Object.GetDiscreteInclusive(ObjectElement).DiscreteIndices;
+
+			if (ObjectElementIndices.Num() > SchemaElementSize)
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' too many indices provided. Expected at most '%i', got '%i'."),
+					*ObservationSchemaElementTag.ToString(),
+					SchemaElementSize,
+					ObjectElementIndices.Num());
+				return false;
+			}
+
+			for (int32 SubElementIdx = 0; SubElementIdx < ObjectElementIndices.Num(); SubElementIdx++)
+			{
+				if (ObjectElementIndices[SubElementIdx] < 0 || ObjectElementIndices[SubElementIdx] >= SchemaElementSize)
+				{
+					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+						*ObservationSchemaElementTag.ToString(),
+						SchemaElementSize,
+						ObjectElementIndices[SubElementIdx]);
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Learning::Observation::EType::NamedDiscreteExclusive:
+		{
+			const Learning::Observation::FSchemaNamedDiscreteExclusiveParameters SchemaParameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
+			const Learning::Observation::FObjectNamedDiscreteExclusiveParameters ObjectParameters = Object.GetNamedDiscreteExclusive(ObjectElement);
+			check(SchemaParameters.ElementNames.Num() == SchemaParameters.ElementNames.Num());
+
+			const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementName);
+
+			if (SchemaSubElementIdx == INDEX_NONE)
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+					*ObservationSchemaElementTag.ToString(),
+					*ObjectParameters.ElementName.ToString());
+				return false;
+			}
+
+			return true;
+		}
+
+		case Learning::Observation::EType::NamedDiscreteInclusive:
+		{
+			const Learning::Observation::FSchemaNamedDiscreteInclusiveParameters SchemaParameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
+			const Learning::Observation::FObjectNamedDiscreteInclusiveParameters ObjectParameters = Object.GetNamedDiscreteInclusive(ObjectElement);
+
+			if (ObjectParameters.ElementNames.Num() > SchemaParameters.ElementNames.Num())
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' too many sub-observations provided. Expected at most '%i', got '%i'."),
+					*ObservationSchemaElementTag.ToString(),
+					SchemaParameters.ElementNames.Num(),
+					ObjectParameters.ElementNames.Num());
+				return false;
+			}
+
+			for (int32 ObjectSubElementIdx = 0; ObjectSubElementIdx < ObjectParameters.ElementNames.Num(); ObjectSubElementIdx++)
+			{
+				const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectSubElementIdx]);
+
+				if (SchemaSubElementIdx == INDEX_NONE)
+				{
+					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+						*ObservationSchemaElementTag.ToString(),
+						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
+					return false;
+				}
 			}
 
 			return true;
@@ -348,6 +454,38 @@ namespace UE::Learning::Agents::Observation::Private
 			return;
 		}
 
+		case UE::Learning::Observation::EType::DiscreteExclusive:
+		{
+			const UE::Learning::Observation::FObjectDiscreteExclusiveParameters Parameters = Object.GetDiscreteExclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %i"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), Parameters.DiscreteIndex);
+			return;
+		}
+
+		case UE::Learning::Observation::EType::DiscreteInclusive:
+		{
+			const UE::Learning::Observation::FObjectDiscreteInclusiveParameters Parameters = Object.GetDiscreteInclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
+			return;
+		}
+
+		case UE::Learning::Observation::EType::NamedDiscreteExclusive:
+		{
+			const UE::Learning::Observation::FObjectNamedDiscreteExclusiveParameters Parameters = Object.GetNamedDiscreteExclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *Parameters.ElementName.ToString());
+			return;
+		}
+
+		case UE::Learning::Observation::EType::NamedDiscreteInclusive:
+		{
+			const UE::Learning::Observation::FObjectNamedDiscreteInclusiveParameters Parameters = Object.GetNamedDiscreteInclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Agents::Observation::Private::FormatNames(Parameters.ElementNames));
+			return;
+		}
+
 		case UE::Learning::Observation::EType::And:
 		{
 			const UE::Learning::Observation::FObjectAndParameters Parameters = Object.GetAnd(ObjectElement);
@@ -531,12 +669,84 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyCont
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const int32 Size, const FName Tag)
 {
-	return SpecifyContinuousObservation(Schema, Size, 1.0f, Tag);
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteObservation: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (Size < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteObservation: Invalid Exclusive Discrete Observation Size '%i'."), Size);
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	return { Schema->ObservationSchema.CreateDiscreteExclusive({ Size }, Tag) };
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyInclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const int32 Size, const FName Tag)
 {
-	return SpecifyContinuousObservation(Schema, Size, 1.0f, Tag);
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteObservation: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (Size < 0)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteObservation: Invalid Inclusive Discrete Observation Size '%i'."), Size);
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (Size == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveDiscreteObservation: Specifying zero-sized Inclusive Discrete Observation."));
+	}
+
+	return { Schema->ObservationSchema.CreateDiscreteInclusive({ Size }, Tag) };
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyNamedExclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const FName Tag)
+{
+	return SpecifyNamedExclusiveDiscreteObservationFromArrayView(Schema, ElementNames, Tag);
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyNamedExclusiveDiscreteObservationFromArrayView(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const FName Tag)
+{
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (ElementNames.Num() < 1)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Invalid Named Exclusive Discrete Observation Size '%i'."), ElementNames.Num());
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	return { Schema->ObservationSchema.CreateNamedDiscreteExclusive({ ElementNames }, Tag) };
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyNamedInclusiveDiscreteObservation(ULearningAgentsObservationSchema* Schema, const TArray<FName>& ElementNames, const FName Tag)
+{
+	return SpecifyNamedInclusiveDiscreteObservationFromArrayView(Schema, ElementNames, Tag);
+}
+
+FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyNamedInclusiveDiscreteObservationFromArrayView(ULearningAgentsObservationSchema* Schema, const TArrayView<const FName> ElementNames, const FName Tag)
+{
+	if (!Schema)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Schema is nullptr."));
+		return FLearningAgentsObservationSchemaElement();
+	}
+
+	if (ElementNames.Num() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Specifying zero-sized Named Inclusive Discrete Observation."));
+	}
+
+	return { Schema->ObservationSchema.CreateNamedDiscreteInclusive({ ElementNames }, Tag) };
 }
 
 FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyCountObservation(ULearningAgentsObservationSchema* Schema, const FName Tag)
@@ -1151,7 +1361,6 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeContinu
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusiveDiscreteObservation(
 	ULearningAgentsObservationObject* Object, 
 	const int32 DiscreteIndex, 
-	const int32 Size, 
 	const FName Tag,
 	const bool bVisualLoggerEnabled,
 	ULearningAgentsManagerListener* VisualLoggerListener,
@@ -1159,15 +1368,11 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusi
 	const FVector VisualLoggerLocation,
 	const FLinearColor VisualLoggerColor)
 {
-	if (DiscreteIndex < 0 || DiscreteIndex >= Size)
+	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteObservation: Discrete index out of range: Got %i, expected <= %i."), DiscreteIndex, Size);
+		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteObservation: Object is nullptr."));
 		return FLearningAgentsObservationObjectElement();
 	}
-
-	TArray<float, TInlineAllocator<32>> Values;
-	Values.Init(0.0f, Size);
-	Values[DiscreteIndex] = 1.0f;
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
 	if (bVisualLoggerEnabled && VisualLoggerListener)
@@ -1176,23 +1381,20 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusi
 
 		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
 			VisualLoggerColor.ToFColor(true),
-			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nSize: [%i]\nIndex: [%i]\nEncoded: %s"),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nIndex: [%i]"),
 			*VisualLoggerListener->GetName(),
 			*Tag.ToString(),
 			VisualLoggerAgentId,
-			Size,
-			DiscreteIndex,
-			*UE::Learning::Array::FormatFloat(Values, Size));
+			DiscreteIndex);
 	}
 #endif
 
-	return MakeContinuousObservationFromArrayView(Object, Values, Tag);
+	return { Object->ObservationObject.CreateDiscreteExclusive({ DiscreteIndex }, Tag) };
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveDiscreteObservation(
 	ULearningAgentsObservationObject* Object, 
 	const TArray<int32>& DiscreteIndices, 
-	const int32 Size, 
 	const FName Tag,
 	const bool bVisualLoggerEnabled,
 	ULearningAgentsManagerListener* VisualLoggerListener,
@@ -1200,13 +1402,12 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 	const FVector VisualLoggerLocation,
 	const FLinearColor VisualLoggerColor)
 {
-	return MakeInclusiveDiscreteObservationFromArrayView(Object, DiscreteIndices, Size, Tag, bVisualLoggerEnabled, VisualLoggerListener, VisualLoggerAgentId, VisualLoggerLocation, VisualLoggerColor);
+	return MakeInclusiveDiscreteObservationFromArrayView(Object, DiscreteIndices, Tag, bVisualLoggerEnabled, VisualLoggerListener, VisualLoggerAgentId, VisualLoggerLocation, VisualLoggerColor);
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusiveDiscreteObservationFromArrayView(
 	ULearningAgentsObservationObject* Object, 
 	const TArrayView<const int32> DiscreteIndices, 
-	const int32 Size, 
 	const FName Tag,
 	const bool bVisualLoggerEnabled,
 	ULearningAgentsManagerListener* VisualLoggerListener,
@@ -1214,24 +1415,50 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 	const FVector VisualLoggerLocation,
 	const FLinearColor VisualLoggerColor)
 {
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteObservation: Object is nullptr."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(DiscreteIndices))
 	{
 		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteObservationFromArrayView: Indices contain duplicates."));
 		return FLearningAgentsObservationObjectElement();
 	}
 
-	TArray<float, TInlineAllocator<32>> Values;
-	Values.Init(0.0f, Size);
-
-	for (int32 Idx = 0; Idx < DiscreteIndices.Num(); Idx++)
+#if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
+	if (bVisualLoggerEnabled && VisualLoggerListener)
 	{
-		if (DiscreteIndices[Idx] < 0 || DiscreteIndices[Idx] >= Size)
-		{
-			UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteObservationFromArrayView: Discrete index out of range: Got %i, expected <= %i."), DiscreteIndices[Idx], Size);
-			return FLearningAgentsObservationObjectElement();
-		}
+		const ULearningAgentsVisualLoggerObject* VisualLoggerObject = VisualLoggerListener->GetOrAddVisualLoggerObject(Tag);
 
-		Values[DiscreteIndices[Idx]] = 1.0f;
+		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
+			VisualLoggerColor.ToFColor(true),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nIndices: %s"),
+			*VisualLoggerListener->GetName(),
+			*Tag.ToString(),
+			VisualLoggerAgentId,
+			*UE::Learning::Array::FormatInt32(DiscreteIndices));
+	}
+#endif
+
+	return { Object->ObservationObject.CreateDiscreteInclusive({ DiscreteIndices }, Tag) };
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNamedExclusiveDiscreteObservation(
+	ULearningAgentsObservationObject* Object,
+	const FName ElementName,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteObservation: Object is nullptr."));
+		return FLearningAgentsObservationObjectElement();
 	}
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
@@ -1241,17 +1468,68 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 
 		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
 			VisualLoggerColor.ToFColor(true),
-			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nSize: [%i]\nIndices: %s\nEncoded: %s"),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nName: [%s]"),
 			*VisualLoggerListener->GetName(),
 			*Tag.ToString(),
 			VisualLoggerAgentId,
-			Size,
-			*UE::Learning::Array::FormatInt32(DiscreteIndices, Size),
-			*UE::Learning::Array::FormatFloat(Values, Size));
+			*ElementName.ToString());
 	}
 #endif
 
-	return MakeContinuousObservationFromArrayView(Object, Values, Tag);
+	return { Object->ObservationObject.CreateNamedDiscreteExclusive({ ElementName }, Tag) };
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNamedInclusiveDiscreteObservation(
+	ULearningAgentsObservationObject* Object,
+	const TArray<FName>& ElementNames,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	return MakeNamedInclusiveDiscreteObservationFromArrayView(Object, ElementNames, Tag, bVisualLoggerEnabled, VisualLoggerListener, VisualLoggerAgentId, VisualLoggerLocation, VisualLoggerColor);
+}
+
+FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNamedInclusiveDiscreteObservationFromArrayView(
+	ULearningAgentsObservationObject* Object,
+	const TArrayView<const FName> ElementNames,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteObservationFromArrayView: Object is nullptr."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteObservationFromArrayView: Names contain duplicates."));
+		return FLearningAgentsObservationObjectElement();
+	}
+
+#if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
+	if (bVisualLoggerEnabled && VisualLoggerListener)
+	{
+		const ULearningAgentsVisualLoggerObject* VisualLoggerObject = VisualLoggerListener->GetOrAddVisualLoggerObject(Tag);
+
+		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
+			VisualLoggerColor.ToFColor(true),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nNames: %s"),
+			*VisualLoggerListener->GetName(),
+			*Tag.ToString(),
+			VisualLoggerAgentId,
+			*UE::Learning::Agents::Observation::Private::FormatNames(ElementNames, 256));
+	}
+#endif
+
+	return { Object->ObservationObject.CreateNamedDiscreteInclusive({ ElementNames }, Tag) };
 }
 
 FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeCountObservation(
@@ -2581,57 +2859,71 @@ bool ULearningAgentsObservations::GetContinuousObservationToArrayView(TArrayView
 
 bool ULearningAgentsObservations::GetExclusiveDiscreteObservation(int32& OutIndex, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
 {
-	int32 DiscreteValueNum;
-	if (!GetContinuousObservationNum(DiscreteValueNum, Object, Element, Tag))
+	if (!Object)
 	{
-		OutIndex = INDEX_NONE;
+		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Object is nullptr."));
+		OutIndex = 0;
 		return false;
 	}
 
-	TArray<float, TInlineAllocator<32>> OneHot;
-	OneHot.SetNumUninitialized(DiscreteValueNum);
-	if (!GetContinuousObservationToArrayView(OneHot, Object, Element, Tag))
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		OutIndex = INDEX_NONE;
+		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Invalid Observation Object."));
+		OutIndex = 0;
 		return false;
 	}
 
-	OutIndex = INDEX_NONE;
-	for (int32 Idx = 0; Idx < DiscreteValueNum; Idx++)
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		if (OneHot[Idx])
-		{
-			OutIndex = Idx;
-			break;
-		}
+		UE_LOG(LogLearning, Warning, TEXT("GetExclusiveDiscreteObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
-	return OutIndex != INDEX_NONE;
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteExclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteExclusive));
+		OutIndex = 0;
+		return false;
+	}
+
+	OutIndex = Object->ObservationObject.GetDiscreteExclusive(Element.ObjectElement).DiscreteIndex;
+	return true;
 }
 
 bool ULearningAgentsObservations::GetInclusiveDiscreteObservationNum(int32& OutNum, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
 {
-	int32 DiscreteValueNum;
-	if (!GetContinuousObservationNum(DiscreteValueNum, Object, Element, Tag))
+	if (!Object)
 	{
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Object is nullptr."));
 		OutNum = 0;
 		return false;
 	}
 
-	TArray<float, TInlineAllocator<32>> OneHot;
-	OneHot.SetNumUninitialized(DiscreteValueNum);
-	if (!GetContinuousObservationToArrayView(OneHot, Object, Element, Tag))
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Invalid Observation Object."));
 		OutNum = 0;
 		return false;
 	}
 
-	OutNum = 0;
-	for (int32 Idx = 0; Idx < DiscreteValueNum; Idx++)
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		if (OneHot[Idx]) { OutNum++; }
+		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteInclusive));
+		OutNum = 0;
+		return false;
+	}
+
+	OutNum = Object->ObservationObject.GetDiscreteInclusive(Element.ObjectElement).DiscreteIndices.Num();
 	return true;
 }
 
@@ -2653,43 +2945,173 @@ bool ULearningAgentsObservations::GetInclusiveDiscreteObservationToArrayView(TAr
 	if (!Object)
 	{
 		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Object is nullptr."));
-		return false;
-	}
-
-	int32 DiscreteValueNum;
-	if (!GetContinuousObservationNum(DiscreteValueNum, Object, Element, Tag))
-	{
-		return false;
-	}
-
-	TArray<float, TInlineAllocator<32>> OneHot;
-	OneHot.SetNumUninitialized(DiscreteValueNum);
-	if (!GetContinuousObservationToArrayView(OneHot, Object, Element, Tag))
-	{
-		return false;
-	}
-
-	int32 IndicesNum = 0;
-	for (int32 Idx = 0; Idx < DiscreteValueNum; Idx++)
-	{
-		if (OneHot[Idx]) { IndicesNum++; }
-	}
-
-	if (IndicesNum != OutIndices.Num())
-	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation '%s' size does not match. Observation is '%i' indices but asked for '%i'."),
-			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
-			IndicesNum, OutIndices.Num());
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
 		return false;
 	}
 
-	int32 Offset = 0;
-	for (int32 Idx = 0; Idx < DiscreteValueNum; Idx++)
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		if (OneHot[Idx]) { OutIndices[Offset] = Idx; Offset++; }
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Invalid Observation Object."));
+		UE::Learning::Array::Zero<1, int32>(OutIndices);
+		return false;
 	}
 
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteInclusive));
+		UE::Learning::Array::Zero<1, int32>(OutIndices);
+		return false;
+	}
+
+	const TArrayView<const int32> Indices = Object->ObservationObject.GetDiscreteInclusive(Element.ObjectElement).DiscreteIndices;
+
+	if (Indices.Num() != OutIndices.Num())
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation '%s' size does not match. Observation is '%i' values but asked for '%i'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			Indices.Num(), OutIndices.Num());
+		UE::Learning::Array::Zero<1, int32>(OutIndices);
+		return false;
+	}
+
+	UE::Learning::Array::Copy<1, int32>(OutIndices, Indices);
+	return true;
+}
+
+bool ULearningAgentsObservations::GetNamedExclusiveDiscreteObservation(FName& OutName, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Object is nullptr."));
+		OutName = NAME_None;
+		return false;
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Invalid Observation Object."));
+		OutName = NAME_None;
+		return false;
+	}
+
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedExclusiveDiscreteObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteExclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteExclusive));
+		OutName = NAME_None;
+		return false;
+	}
+
+	OutName = Object->ObservationObject.GetNamedDiscreteExclusive(Element.ObjectElement).ElementName;
+	return true;
+}
+
+bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservationNum(int32& OutNum, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Object is nullptr."));
+		OutNum = 0;
+		return false;
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Invalid Observation Object."));
+		OutNum = 0;
+		return false;
+	}
+
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteInclusive));
+		OutNum = 0;
+		return false;
+	}
+
+	OutNum = Object->ObservationObject.GetNamedDiscreteInclusive(Element.ObjectElement).ElementNames.Num();
+	return true;
+}
+
+bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservation(TArray<FName>& OutNames, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	int32 OutNamesNum;
+	if (!GetNamedInclusiveDiscreteObservationNum(OutNamesNum, Object, Element, Tag))
+	{
+		OutNames.Empty();
+		return false;
+	}
+
+	OutNames.SetNumUninitialized(OutNamesNum);
+	return GetNamedInclusiveDiscreteObservationToArrayView(OutNames, Object, Element, Tag);
+}
+
+bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservationToArrayView(TArrayView<FName> OutNames, const ULearningAgentsObservationObject* Object, const FLearningAgentsObservationObjectElement Element, const FName Tag)
+{
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Object is nullptr."));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Invalid Observation Object."));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteInclusive));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	const TArrayView<const FName> Names = Object->ObservationObject.GetNamedDiscreteInclusive(Element.ObjectElement).ElementNames;
+
+	if (Names.Num() != OutNames.Num())
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation '%s' size does not match. Observation is '%i' values but asked for '%i'."),
+			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
+			Names.Num(), OutNames.Num());
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	UE::Learning::Array::Copy<1, FName>(OutNames, Names);
 	return true;
 }
 

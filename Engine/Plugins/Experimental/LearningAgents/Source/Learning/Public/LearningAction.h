@@ -33,20 +33,26 @@ namespace UE::Learning::Action
 		// Set of inclusive discrete actions
 		DiscreteInclusive	= 3,
 
+		// Set of named exclusive discrete actions
+		NamedDiscreteExclusive = 4,
+
+		// Set of named inclusive discrete actions
+		NamedDiscreteInclusive = 5,
+
 		// Combination of multiple actions
-		And					= 4,
+		And					= 6,
 
 		// Exclusive choice from a set of actions
-		OrExclusive			= 5,
+		OrExclusive			= 7,
 
 		// Inclusive choice from a set of actions
-		OrInclusive			= 6,
+		OrInclusive			= 8,
 
 		// Fixed sized array of actions
-		Array				= 7,
+		Array				= 9,
 
 		// Encoding of another action
-		Encoding			= 8,
+		Encoding			= 10,
 	};
 
 	/**
@@ -79,6 +85,24 @@ namespace UE::Learning::Action
 	{
 		// Number of choices in the discrete action
 		int32 Num = 0;
+
+		// Prior Probabilities of the discrete actions.
+		TArrayView<const float> PriorProbabilities;
+	};
+
+	struct FSchemaNamedDiscreteExclusiveParameters
+	{
+		// Names of the discrete actions.
+		TArrayView<const FName> ElementNames;
+
+		// Prior Probabilities of the discrete actions.
+		TArrayView<const float> PriorProbabilities;
+	};
+
+	struct FSchemaNamedDiscreteInclusiveParameters
+	{
+		// Names of the discrete actions.
+		TArrayView<const FName> ElementNames;
 
 		// Prior Probabilities of the discrete actions.
 		TArrayView<const float> PriorProbabilities;
@@ -163,6 +187,8 @@ namespace UE::Learning::Action
 		FSchemaElement CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateDiscreteExclusive(const FSchemaDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateDiscreteInclusive(const FSchemaDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateNamedDiscreteExclusive(const FSchemaNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateNamedDiscreteInclusive(const FSchemaNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateAnd(const FSchemaAndParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateOrExclusive(const FSchemaOrExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateOrInclusive(const FSchemaOrInclusiveParameters Parameters, const FName Tag = NAME_None);
@@ -172,6 +198,8 @@ namespace UE::Learning::Action
 		FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
 		FSchemaDiscreteInclusiveParameters GetDiscreteInclusive(const FSchemaElement Element) const;
+		FSchemaNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FSchemaElement Element) const;
+		FSchemaNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FSchemaElement Element) const;
 		FSchemaAndParameters GetAnd(const FSchemaElement Element) const;
 		FSchemaOrExclusiveParameters GetOrExclusive(const FSchemaElement Element) const;
 		FSchemaOrInclusiveParameters GetOrInclusive(const FSchemaElement Element) const;
@@ -231,6 +259,20 @@ namespace UE::Learning::Action
 			int32 PriorProbabilitiesOffset = INDEX_NONE;
 		};
 
+		struct FNamedDiscreteExclusiveData
+		{
+			int32 Num = INDEX_NONE;
+			int32 PriorProbabilitiesOffset = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
+		};
+
+		struct FNamedDiscreteInclusiveData
+		{
+			int32 Num = INDEX_NONE;
+			int32 PriorProbabilitiesOffset = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
+		};
+
 		struct FAndData
 		{
 			int32 Num = INDEX_NONE;
@@ -280,6 +322,8 @@ namespace UE::Learning::Action
 		TArray<FContinuousData> ContinuousData;
 		TArray<FDiscreteExclusiveData> DiscreteExclusiveData;
 		TArray<FDiscreteInclusiveData> DiscreteInclusiveData;
+		TArray<FNamedDiscreteExclusiveData> NamedDiscreteExclusiveData;
+		TArray<FNamedDiscreteInclusiveData> NamedDiscreteInclusiveData;
 		TArray<FAndData> AndData;
 		TArray<FOrExclusiveData> OrExclusiveData;
 		TArray<FOrInclusiveData> OrInclusiveData;
@@ -318,6 +362,18 @@ namespace UE::Learning::Action
 	{
 		// Inclusive discrete action indices
 		TArrayView<const int32> DiscreteIndices;
+	};
+
+	struct FObjectNamedDiscreteExclusiveParameters
+	{
+		// Named Exclusive discrete action name
+		FName ElementName = NAME_None;
+	};
+
+	struct FObjectNamedDiscreteInclusiveParameters
+	{
+		// Named Inclusive discrete action name
+		TArrayView<const FName> ElementNames;
 	};
 
 	struct FObjectAndParameters
@@ -372,6 +428,8 @@ namespace UE::Learning::Action
 		FObjectElement CreateContinuous(const FObjectContinuousParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateDiscreteExclusive(const FObjectDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateDiscreteInclusive(const FObjectDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateNamedDiscreteExclusive(const FObjectNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateNamedDiscreteInclusive(const FObjectNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateAnd(const FObjectAndParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateOrExclusive(const FObjectOrExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
@@ -381,6 +439,8 @@ namespace UE::Learning::Action
 		FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
 		FObjectDiscreteInclusiveParameters GetDiscreteInclusive(const FObjectElement Element) const;
+		FObjectNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FObjectElement Element) const;
+		FObjectNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FObjectElement Element) const;
 		FObjectAndParameters GetAnd(const FObjectElement Element) const;
 		FObjectOrExclusiveParameters GetOrExclusive(const FObjectElement Element) const;
 		FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
@@ -458,6 +518,18 @@ namespace UE::Learning::Action
 		TArrayView<const int32> MaskedIndices;
 	};
 
+	struct FModifierNamedDiscreteExclusiveParameters
+	{
+		// Disallowed actions
+		TArrayView<const FName> MaskedElementNames;
+	};
+
+	struct FModifierNamedDiscreteInclusiveParameters
+	{
+		// Disallowed actions
+		TArrayView<const FName> MaskedElementNames;
+	};
+
 	struct FModifierAndParameters
 	{
 		// Names of the modified sub-actions.
@@ -516,6 +588,8 @@ namespace UE::Learning::Action
 		FModifierElement CreateContinuous(const FModifierContinuousParameters Parameters, const FName Tag = NAME_None);
 		FModifierElement CreateDiscreteExclusive(const FModifierDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FModifierElement CreateDiscreteInclusive(const FModifierDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateNamedDiscreteExclusive(const FModifierNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateNamedDiscreteInclusive(const FModifierNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
 		FModifierElement CreateAnd(const FModifierAndParameters Parameters, const FName Tag = NAME_None);
 		FModifierElement CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FModifierElement CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag = NAME_None);
@@ -525,6 +599,8 @@ namespace UE::Learning::Action
 		FModifierContinuousParameters GetContinuous(const FModifierElement Element) const;
 		FModifierDiscreteExclusiveParameters GetDiscreteExclusive(const FModifierElement Element) const;
 		FModifierDiscreteInclusiveParameters GetDiscreteInclusive(const FModifierElement Element) const;
+		FModifierNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FModifierElement Element) const;
+		FModifierNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FModifierElement Element) const;
 		FModifierAndParameters GetAnd(const FModifierElement Element) const;
 		FModifierOrExclusiveParameters GetOrExclusive(const FModifierElement Element) const;
 		FModifierOrInclusiveParameters GetOrInclusive(const FModifierElement Element) const;

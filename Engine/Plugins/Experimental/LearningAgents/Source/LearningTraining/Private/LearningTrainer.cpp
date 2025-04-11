@@ -125,6 +125,56 @@ namespace UE::Learning::Trainer
 			break;
 		}
 
+		case Observation::EType::DiscreteExclusive:
+		{
+			const Observation::FSchemaDiscreteExclusiveParameters Parameters = ObservationSchema.GetDiscreteExclusive(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("DiscreteExclusive"));
+			Object->SetNumberField(TEXT("Num"), Parameters.Num);
+			break;
+		}
+
+		case Observation::EType::DiscreteInclusive:
+		{
+			const Observation::FSchemaDiscreteInclusiveParameters Parameters = ObservationSchema.GetDiscreteInclusive(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("DiscreteInclusive"));
+			Object->SetNumberField(TEXT("Num"), Parameters.Num);
+			break;
+		}
+
+		case Observation::EType::NamedDiscreteExclusive:
+		{
+			const Observation::FSchemaNamedDiscreteExclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteExclusive(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("NamedDiscreteExclusive"));
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames;
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				ElementNames.Add(MakeShared<FJsonValueString>(Parameters.ElementNames[ElementIdx].ToString()));
+			}
+
+			Object->SetArrayField(TEXT("ElementNames"), ElementNames);
+			break;
+		}
+
+		case Observation::EType::NamedDiscreteInclusive:
+		{
+			const Observation::FSchemaNamedDiscreteInclusiveParameters Parameters = ObservationSchema.GetNamedDiscreteInclusive(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("NamedDiscreteInclusive"));
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames;
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				ElementNames.Add(MakeShared<FJsonValueString>(Parameters.ElementNames[ElementIdx].ToString()));
+			}
+
+			Object->SetArrayField(TEXT("ElementNames"), ElementNames);
+			break;
+		}
+
 		case Observation::EType::And:
 		{
 			const Observation::FSchemaAndParameters Parameters = ObservationSchema.GetAnd(ObservationSchemaElement);
@@ -265,6 +315,38 @@ namespace UE::Learning::Trainer
 
 			Object->SetStringField(TEXT("Type"), TEXT("DiscreteInclusive"));
 			Object->SetNumberField(TEXT("Num"), Parameters.Num);
+			break;
+		}
+
+		case Action::EType::NamedDiscreteExclusive:
+		{
+			const Action::FSchemaNamedDiscreteExclusiveParameters Parameters = ActionSchema.GetNamedDiscreteExclusive(ActionSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("NamedDiscreteExclusive"));
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames;
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				ElementNames.Add(MakeShared<FJsonValueString>(Parameters.ElementNames[ElementIdx].ToString()));
+			}
+
+			Object->SetArrayField(TEXT("ElementNames"), ElementNames);
+			break;
+		}
+
+		case Action::EType::NamedDiscreteInclusive:
+		{
+			const Action::FSchemaNamedDiscreteInclusiveParameters Parameters = ActionSchema.GetNamedDiscreteInclusive(ActionSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("NamedDiscreteInclusive"));
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames;
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				ElementNames.Add(MakeShared<FJsonValueString>(Parameters.ElementNames[ElementIdx].ToString()));
+			}
+
+			Object->SetArrayField(TEXT("ElementNames"), ElementNames);
 			break;
 		}
 

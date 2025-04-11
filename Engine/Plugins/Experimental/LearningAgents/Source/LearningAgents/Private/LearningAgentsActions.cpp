@@ -42,6 +42,13 @@ uint32 GetTypeHash(const FLearningAgentsActionModifierElement& Element)
 
 namespace UE::Learning::Agents::Action::Private
 {
+	// We declare this here instead of in LearningArray.h because FName is part of the UObject system and right now the 
+	// Learning core module does not have a dependency on the UObject part of UE which is a nice thing to preserve.	
+	static inline FString FormatNames(const TLearningArrayView<1, const FName> Array, const int32 MaxItemNum = 16)
+	{
+		return Array::Format<FName>(Array, [](const FName& Value) { return FString::Printf(TEXT("%s"), *Value.ToString()); }, MaxItemNum);
+	}
+
 	static inline bool ContainsDuplicates(const TArrayView<const int32> Indices)
 	{
 		TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<32>> IndicesSet;
@@ -64,6 +71,8 @@ namespace UE::Learning::Agents::Action::Private
 		case Learning::Action::EType::Continuous: return TEXT("Continuous");
 		case Learning::Action::EType::DiscreteExclusive: return TEXT("DiscreteExclusive");
 		case Learning::Action::EType::DiscreteInclusive: return TEXT("DiscreteInclusive");
+		case Learning::Action::EType::NamedDiscreteExclusive: return TEXT("NamedDiscreteExclusive");
+		case Learning::Action::EType::NamedDiscreteInclusive: return TEXT("NamedDiscreteInclusive");
 		case Learning::Action::EType::And: return TEXT("Struct");
 		case Learning::Action::EType::OrExclusive: return TEXT("ExclusiveUnion");
 		case Learning::Action::EType::OrInclusive: return TEXT("InclusiveUnion");
@@ -182,6 +191,55 @@ namespace UE::Learning::Agents::Action::Private
 						*ActionSchemaElementTag.ToString(),
 						SchemaElementSize,
 						ObjectElementIndices[SubElementIdx]);
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Learning::Action::EType::NamedDiscreteExclusive:
+		{
+			const Learning::Action::FSchemaNamedDiscreteExclusiveParameters SchemaParameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
+			const Learning::Action::FObjectNamedDiscreteExclusiveParameters ObjectParameters = Object.GetNamedDiscreteExclusive(ObjectElement);
+			check(SchemaParameters.ElementNames.Num() == SchemaParameters.ElementNames.Num());
+
+			const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementName);
+
+			if (SchemaSubElementIdx == INDEX_NONE)
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' action."),
+					*ActionSchemaElementTag.ToString(),
+					*ObjectParameters.ElementName.ToString());
+				return false;
+			}
+
+			return true;
+		}
+
+		case Learning::Action::EType::NamedDiscreteInclusive:
+		{
+			const Learning::Action::FSchemaNamedDiscreteInclusiveParameters SchemaParameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
+			const Learning::Action::FObjectNamedDiscreteInclusiveParameters ObjectParameters = Object.GetNamedDiscreteInclusive(ObjectElement);
+
+			if (ObjectParameters.ElementNames.Num() > SchemaParameters.ElementNames.Num())
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' too many sub-actions provided. Expected at most '%i', got '%i'."),
+					*ActionSchemaElementTag.ToString(),
+					SchemaParameters.ElementNames.Num(),
+					ObjectParameters.ElementNames.Num());
+				return false;
+			}
+
+			for (int32 ObjectSubElementIdx = 0; ObjectSubElementIdx < ObjectParameters.ElementNames.Num(); ObjectSubElementIdx++)
+			{
+				const int32 SchemaSubElementIdx = SchemaParameters.ElementNames.Find(ObjectParameters.ElementNames[ObjectSubElementIdx]);
+
+				if (SchemaSubElementIdx == INDEX_NONE)
+				{
+					UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' Action."),
+						*ActionSchemaElementTag.ToString(),
+						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
 					return false;
 				}
 			}
@@ -486,6 +544,54 @@ namespace UE::Learning::Agents::Action::Private
 			return true;
 		}
 
+		case Learning::Action::EType::NamedDiscreteExclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames;
+			const TArrayView<const FName> ModifierMaskedNames = Modifier.GetNamedDiscreteExclusive(ModifierElement).MaskedElementNames;
+
+			// For exclusive action we must have one less than the schema size or it means all are masked.
+			if (ModifierMaskedNames.Num() > SchemaNames.Num() - 1)
+			{
+				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many indices provided. Expected at most '%i', got '%i'."),
+					*ActionSchemaElementTag.ToString(),
+					SchemaNames.Num() - 1,
+					ModifierMaskedNames.Num());
+				return false;
+			}
+
+			for (int32 MaskIdx = 0; MaskIdx < ModifierMaskedNames.Num(); MaskIdx++)
+			{
+				if (!SchemaNames.Contains(ModifierMaskedNames[MaskIdx]))
+				{
+					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' name '%s' not found in Schema."),
+						*ActionSchemaElementTag.ToString(),
+						*ModifierMaskedNames[MaskIdx].ToString());
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		case Learning::Action::EType::NamedDiscreteInclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames;
+			const TArrayView<const FName> ModifierMaskedNames = Modifier.GetNamedDiscreteInclusive(ModifierElement).MaskedElementNames;
+
+			for (int32 MaskIdx = 0; MaskIdx < ModifierMaskedNames.Num(); MaskIdx++)
+			{
+				if (!SchemaNames.Contains(ModifierMaskedNames[MaskIdx]))
+				{
+					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' name '%s' not found in Schema."),
+						*ActionSchemaElementTag.ToString(),
+						*ModifierMaskedNames[MaskIdx].ToString());
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		case Learning::Action::EType::And:
 		{
 			const Learning::Action::FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
@@ -737,6 +843,22 @@ namespace UE::Learning::Agents::Action::Private
 			const UE::Learning::Action::FObjectDiscreteInclusiveParameters Parameters = Object.GetDiscreteInclusive(ObjectElement);
 
 			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
+			return;
+		}
+
+		case UE::Learning::Action::EType::NamedDiscreteExclusive:
+		{
+			const UE::Learning::Action::FObjectNamedDiscreteExclusiveParameters Parameters = Object.GetNamedDiscreteExclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *Parameters.ElementName.ToString());
+			return;
+		}
+
+		case UE::Learning::Action::EType::NamedDiscreteInclusive:
+		{
+			const UE::Learning::Action::FObjectNamedDiscreteInclusiveParameters Parameters = Object.GetNamedDiscreteInclusive(ObjectElement);
+
+			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Agents::Action::Private::FormatNames(Parameters.ElementNames));
 			return;
 		}
 
@@ -1043,17 +1165,27 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusive
 
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusiveDiscreteActionFromArrayViews(ULearningAgentsActionSchema* Schema, const TArrayView<const FName> Names, const TArrayView<const float> PriorProbabilities, const FName Tag)
 {
-	const int32 NameNum = Names.Num();
-
-	TArray<FLearningAgentsActionSchemaElement, TInlineAllocator<16>> Elements;
-	Elements.SetNumUninitialized(NameNum);
-
-	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	if (!Schema)
 	{
-		Elements[NameIdx] = SpecifyNullAction(Schema);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Schema is nullptr."));
+		return FLearningAgentsActionSchemaElement();
 	}
 
-	return SpecifyExclusiveUnionActionFromArrayViews(Schema, Names, Elements, PriorProbabilities, Tag);
+	if (Names.Num() == 0)
+	{
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Exclusive Discrete Action."));
+		return FLearningAgentsActionSchemaElement();
+	}
+
+	TArray<float, TInlineAllocator<16>> NormalizedPriorProbabilities;
+	NormalizedPriorProbabilities.Init(1.0f / Names.Num(), Names.Num());
+	for (int32 Idx = 0; Idx < PriorProbabilities.Num(); Idx++)
+	{
+		NormalizedPriorProbabilities[Idx] = PriorProbabilities[Idx];
+	}
+	UE::Learning::Agents::Action::Private::NormalizeProbabilitiesExclusive(NormalizedPriorProbabilities);
+
+	return { Schema->ActionSchema.CreateNamedDiscreteExclusive({ Names, MakeArrayView(NormalizedPriorProbabilities) }, Tag) };
 }
 
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveDiscreteAction(ULearningAgentsActionSchema* Schema, const int32 Size, const TArray<float>& PriorProbabilities, const FName Tag)
@@ -1136,17 +1268,26 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusive
 
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusiveDiscreteActionFromArrayViews(ULearningAgentsActionSchema* Schema, const TArrayView<const FName> Names, const TArrayView<const float> PriorProbabilities, const FName Tag)
 {
-	const int32 NameNum = Names.Num();
-
-	TArray<FLearningAgentsActionSchemaElement, TInlineAllocator<16>> Elements;
-	Elements.SetNumUninitialized(NameNum);
-
-	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	if (!Schema)
 	{
-		Elements[NameIdx] = SpecifyNullAction(Schema);
+		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Schema is nullptr."));
+		return FLearningAgentsActionSchemaElement();
 	}
 
-	return SpecifyInclusiveUnionActionFromArrayViews(Schema, Names, Elements, PriorProbabilities, Tag);
+	if (Names.Num() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Inclusive Discrete Action."));
+	}
+
+	TArray<float, TInlineAllocator<16>> NormalizedPriorProbabilities;
+	NormalizedPriorProbabilities.Init(1.0f / Names.Num(), Names.Num());
+	for (int32 Idx = 0; Idx < PriorProbabilities.Num(); Idx++)
+	{
+		NormalizedPriorProbabilities[Idx] = PriorProbabilities[Idx];
+	}
+	UE::Learning::Agents::Action::Private::NormalizeProbabilitiesInclusive(NormalizedPriorProbabilities);
+
+	return { Schema->ActionSchema.CreateNamedDiscreteInclusive({ Names, MakeArrayView(NormalizedPriorProbabilities) }, Tag) };
 }
 
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStructAction(ULearningAgentsActionSchema* Schema, const TMap<FName, FLearningAgentsActionSchemaElement>& Elements, const FName Tag)
@@ -1738,7 +1879,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeExclusiveDiscrete
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedExclusiveDiscreteAction(ULearningAgentsActionObject* Object, const FName Name, const FName Tag)
 {
-	return MakeExclusiveUnionAction(Object, Name, MakeNullAction(Object), Tag);
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteAction: Object is nullptr."));
+		return FLearningAgentsActionObjectElement();
+	}
+
+	return { Object->ActionObject.CreateNamedDiscreteExclusive({ Name }, Tag) };
 }
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveDiscreteAction(ULearningAgentsActionObject* Object, const TArray<int32>& Indices, const FName Tag)
@@ -1781,17 +1928,19 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedInclusiveDis
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedInclusiveDiscreteActionFromArrayView(ULearningAgentsActionObject* Object, const TArrayView<const FName> Names, const FName Tag)
 {
-	const int32 NameNum = Names.Num();
-
-	TArray<FLearningAgentsActionObjectElement, TInlineAllocator<32>> Elements;
-	Elements.SetNumUninitialized(NameNum);
-
-	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	if (!Object)
 	{
-		Elements[NameIdx] = MakeNullAction(Object);
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionFromArrayView: Object is nullptr."));
+		return FLearningAgentsActionObjectElement();
 	}
 
-	return MakeInclusiveUnionActionFromArrayViews(Object, Names, Elements, Tag);
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionFromArrayView: Names contain duplicates."));
+		return FLearningAgentsActionObjectElement();
+	}
+
+	return { Object->ActionObject.CreateNamedDiscreteInclusive({ Names }, Tag) };
 }
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStructAction(ULearningAgentsActionObject* Object, const TMap<FName, FLearningAgentsActionObjectElement>& Elements, const FName Tag)
@@ -2222,6 +2371,12 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeExclusiveDiscre
 		return FLearningAgentsActionModifierElement();
 	}
 
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedIndices))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates."));
+		return FLearningAgentsActionModifierElement();
+	}	
+
 	return { Modifier->ActionModifier.CreateDiscreteExclusive({ MaskedIndices }, Tag) };
 }
 
@@ -2232,7 +2387,19 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedExclusiveD
 
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedExclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> MaskedNames, const FName Tag)
 {
-	return MakeExclusiveUnionActionModifierFromArrayViews(Modifier, {}, {}, MaskedNames, Tag);
+	if (!Modifier)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		return FLearningAgentsActionModifierElement();
+	}
+
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedNames))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates."));
+		return FLearningAgentsActionModifierElement();
+	}
+
+	return { Modifier->ActionModifier.CreateNamedDiscreteExclusive({ MaskedNames }, Tag) };
 }
 
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<int32>& MaskedIndices, const FName Tag)
@@ -2248,6 +2415,12 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveDiscre
 		return FLearningAgentsActionModifierElement();
 	}
 
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedIndices))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates."));
+		return FLearningAgentsActionModifierElement();
+	}	
+
 	return { Modifier->ActionModifier.CreateDiscreteInclusive({ MaskedIndices }, Tag) };
 }
 
@@ -2258,7 +2431,19 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedInclusiveD
 
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedInclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> MaskedNames, const FName Tag)
 {
-	return MakeInclusiveUnionActionModifierFromArrayViews(Modifier, {}, {}, MaskedNames, Tag);
+	if (!Modifier)
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		return FLearningAgentsActionModifierElement();
+	}
+	
+	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedNames))
+	{
+		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates."));
+		return FLearningAgentsActionModifierElement();
+	}	
+
+	return { Modifier->ActionModifier.CreateNamedDiscreteInclusive({ MaskedNames }, Tag) };
 }
 
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStructActionModifier(ULearningAgentsActionModifier* Modifier, const TMap<FName, FLearningAgentsActionModifierElement>& Elements, const FName Tag)
@@ -2921,11 +3106,36 @@ bool ULearningAgentsActions::GetNamedExclusiveDiscreteAction(
 	const FVector VisualLoggerLocation,
 	const FLinearColor VisualLoggerColor)
 {
-	FLearningAgentsActionObjectElement OutElement;
-	if (!GetExclusiveUnionAction(OutName, OutElement, Object, Element, Tag))
+	if (!Object)
 	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Object is nullptr."));
+		OutName = NAME_None;
 		return false;
 	}
+
+	if (!Object->ActionObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Invalid Action Object."));
+		OutName = NAME_None;
+		return false;
+	}
+
+	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedExclusiveDiscreteAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteExclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteExclusive));
+		OutName = NAME_None;
+		return false;
+	}
+
+	OutName = Object->ActionObject.GetNamedDiscreteExclusive(Element.ObjectElement).ElementName;
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
 	if (bVisualLoggerEnabled && VisualLoggerListener)
@@ -3082,7 +3292,37 @@ bool ULearningAgentsActions::GetInclusiveDiscreteActionToArrayView(
 
 bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionNum(int32& OutNum, const ULearningAgentsActionObject* Object, const FLearningAgentsActionObjectElement Element, const FName Tag)
 {
-	return GetInclusiveUnionActionNum(OutNum, Object, Element, Tag);
+	if (!Object)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Object is nullptr."));
+		OutNum = 0;
+		return false;
+	}
+
+	if (!Object->ActionObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Invalid Action Object."));
+		OutNum = 0;
+		return false;
+	}
+
+	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteInclusive));
+		OutNum = 0;
+		return false;
+	}
+
+	OutNum = Object->ActionObject.GetNamedDiscreteInclusive(Element.ObjectElement).ElementNames.Num();
+	return true;
 }
 
 bool ULearningAgentsActions::GetNamedInclusiveDiscreteAction(
@@ -3114,16 +3354,6 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteAction(
 	return true;
 }
 
-namespace UE::Learning::Array
-{
-	// We declare this here instead of in LearningArray.h because FName is part of the UObject system and right now the 
-	// Learning core module does not have a dependency on the UObject part of UE which is a nice thing to preserve.	
-	static inline FString FormatNames(const TLearningArrayView<1, const FName> Array, const int32 MaxItemNum = 16)
-	{
-		return Format<FName>(Array, [](const FName& Value) { return FString::Printf(TEXT("%s"), *Value.ToString()); }, MaxItemNum);
-	}
-}
-
 bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
 	TArrayView<FName> OutNames,
 	const ULearningAgentsActionObject* Object,
@@ -3135,13 +3365,47 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
 	const FVector VisualLoggerLocation,
 	const FLinearColor VisualLoggerColor)
 {
-	TArray<FLearningAgentsActionObjectElement, TInlineAllocator<16>> OutElements;
-	OutElements.SetNumUninitialized(OutNames.Num());
-
-	if (!GetInclusiveUnionActionToArrayViews(OutNames, OutElements, Object, Element, Tag))
+	if (!Object)
 	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Object is nullptr."));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
 		return false;
 	}
+
+	if (!Object->ActionObject.IsValid(Element.ObjectElement))
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Invalid Action Object."));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+	}
+
+	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteInclusive)
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
+			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteInclusive));
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	const TArrayView<const FName> Names = Object->ActionObject.GetNamedDiscreteInclusive(Element.ObjectElement).ElementNames;
+
+	if (Names.Num() != OutNames.Num())
+	{
+		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
+			Names.Num(), OutNames.Num());
+		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
+		return false;
+	}
+
+	UE::Learning::Array::Copy<1, FName>(OutNames, Names);
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
 	if (bVisualLoggerEnabled && VisualLoggerListener)
@@ -3154,7 +3418,7 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
 			*VisualLoggerListener->GetName(),
 			*Tag.ToString(),
 			VisualLoggerAgentId,
-			*UE::Learning::Array::FormatNames(OutNames, 256));
+			*UE::Learning::Agents::Action::Private::FormatNames(OutNames, 256));
 	}
 #endif
 

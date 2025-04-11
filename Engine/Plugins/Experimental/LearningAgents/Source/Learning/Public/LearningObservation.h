@@ -27,23 +27,35 @@ namespace UE::Learning::Observation
 		// Vector of continuous float observations
 		Continuous	= 1,	
 
+		// Set of exclusive discrete actions
+		DiscreteExclusive = 2,
+
+		// Set of inclusive discrete actions
+		DiscreteInclusive = 3,
+
+		// Set of named exclusive discrete actions
+		NamedDiscreteExclusive = 4,
+
+		// Set of named inclusive discrete actions
+		NamedDiscreteInclusive = 5,
+
 		// Combination of multiple observations
-		And			= 2,
+		And			= 6,
 
 		// Exclusive choice from a set of observations
-		OrExclusive = 3,
+		OrExclusive = 7,
 
 		// Inclusive choice from a set of observations
-		OrInclusive = 4,
+		OrInclusive = 8,
 
 		// Fixed sized array of observations
-		Array		= 5,
+		Array		= 9,
 
 		// Variable sized, unordered set of observations
-		Set			= 6,
+		Set			= 10,
 
 		// Encoding of another observation 
-		Encoding	= 7,
+		Encoding	= 11,
 	};
 
 	/**
@@ -61,6 +73,30 @@ namespace UE::Learning::Observation
 
 		// Scale factor for the continuous observation
 		float Scale = 1.0f;
+	};
+
+	struct FSchemaDiscreteExclusiveParameters
+	{
+		// Number of values in the discrete observation
+		int32 Num = 0;
+	};
+
+	struct FSchemaDiscreteInclusiveParameters
+	{
+		// Number of values in the discrete observation
+		int32 Num = 0;
+	};
+
+	struct FSchemaNamedDiscreteExclusiveParameters
+	{
+		// Names of the discrete observations.
+		TArrayView<const FName> ElementNames;
+	};
+
+	struct FSchemaNamedDiscreteInclusiveParameters
+	{
+		// Names of the discrete observations.
+		TArrayView<const FName> ElementNames;
 	};
 
 	struct FSchemaAndParameters
@@ -164,6 +200,10 @@ namespace UE::Learning::Observation
 	{
 		FSchemaElement CreateNull(const FName Tag = NAME_None);
 		FSchemaElement CreateContinuous(const FSchemaContinuousParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateDiscreteExclusive(const FSchemaDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateDiscreteInclusive(const FSchemaDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateNamedDiscreteExclusive(const FSchemaNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FSchemaElement CreateNamedDiscreteInclusive(const FSchemaNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateAnd(const FSchemaAndParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateOrExclusive(const FSchemaOrExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FSchemaElement CreateOrInclusive(const FSchemaOrInclusiveParameters Parameters, const FName Tag = NAME_None);
@@ -172,6 +212,10 @@ namespace UE::Learning::Observation
 		FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
 
 		FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
+		FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
+		FSchemaDiscreteInclusiveParameters GetDiscreteInclusive(const FSchemaElement Element) const;
+		FSchemaNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FSchemaElement Element) const;
+		FSchemaNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FSchemaElement Element) const;
 		FSchemaAndParameters GetAnd(const FSchemaElement Element) const;
 		FSchemaOrExclusiveParameters GetOrExclusive(const FSchemaElement Element) const;
 		FSchemaOrInclusiveParameters GetOrInclusive(const FSchemaElement Element) const;
@@ -212,6 +256,28 @@ namespace UE::Learning::Observation
 		{
 			int32 Num = INDEX_NONE;
 			float Scale = 0.0f;
+		};
+
+		struct FDiscreteExclusiveData
+		{
+			int32 Num = INDEX_NONE;
+		};
+
+		struct FDiscreteInclusiveData
+		{
+			int32 Num = INDEX_NONE;
+		};
+
+		struct FNamedDiscreteExclusiveData
+		{
+			int32 Num = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
+		};
+
+		struct FNamedDiscreteInclusiveData
+		{
+			int32 Num = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
 		};
 
 		struct FAndData
@@ -270,6 +336,10 @@ namespace UE::Learning::Observation
 		
 		/** These are indexed based on the Type using TypeDataIndices */
 		TArray<FContinuousData> ContinuousData;
+		TArray<FDiscreteExclusiveData> DiscreteExclusiveData;
+		TArray<FDiscreteInclusiveData> DiscreteInclusiveData;
+		TArray<FNamedDiscreteExclusiveData> NamedDiscreteExclusiveData;
+		TArray<FNamedDiscreteInclusiveData> NamedDiscreteInclusiveData;
 		TArray<FAndData> AndData;
 		TArray<FOrExclusiveData> OrExclusiveData;
 		TArray<FOrInclusiveData> OrInclusiveData;
@@ -294,6 +364,30 @@ namespace UE::Learning::Observation
 	{
 		// Continuous observation values
 		TArrayView<const float> Values;
+	};
+
+	struct FObjectDiscreteExclusiveParameters
+	{
+		// Index of the chosen observation.
+		int32 DiscreteIndex;
+	};
+
+	struct FObjectDiscreteInclusiveParameters
+	{
+		// Indices of the chosen observations.
+		TArrayView<const int32> DiscreteIndices;
+	};
+
+	struct FObjectNamedDiscreteExclusiveParameters
+	{
+		// Name of the chosen observation.
+		FName ElementName;
+	};
+
+	struct FObjectNamedDiscreteInclusiveParameters
+	{
+		// Names of the chosen observations.
+		TArrayView<const FName> ElementNames;
 	};
 
 	struct FObjectAndParameters
@@ -352,6 +446,10 @@ namespace UE::Learning::Observation
 	{
 		FObjectElement CreateNull(const FName Tag = NAME_None);
 		FObjectElement CreateContinuous(const FObjectContinuousParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateDiscreteExclusive(const FObjectDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateDiscreteInclusive(const FObjectDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateNamedDiscreteExclusive(const FObjectNamedDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FObjectElement CreateNamedDiscreteInclusive(const FObjectNamedDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateAnd(const FObjectAndParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateOrExclusive(const FObjectOrExclusiveParameters Parameters, const FName Tag = NAME_None);
 		FObjectElement CreateOrInclusive(const FObjectOrInclusiveParameters Parameters, const FName Tag = NAME_None);
@@ -360,6 +458,10 @@ namespace UE::Learning::Observation
 		FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
 
 		FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
+		FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
+		FObjectDiscreteInclusiveParameters GetDiscreteInclusive(const FObjectElement Element) const;
+		FObjectNamedDiscreteExclusiveParameters GetNamedDiscreteExclusive(const FObjectElement Element) const;
+		FObjectNamedDiscreteInclusiveParameters GetNamedDiscreteInclusive(const FObjectElement Element) const;
 		FObjectAndParameters GetAnd(const FObjectElement Element) const;
 		FObjectOrExclusiveParameters GetOrExclusive(const FObjectElement Element) const;
 		FObjectOrInclusiveParameters GetOrInclusive(const FObjectElement Element) const;
@@ -396,10 +498,13 @@ namespace UE::Learning::Observation
 		TArray<FName> Tags;
 		TArray<int32> ContinuousDataOffsets;
 		TArray<int32> ContinuousDataNums;
+		TArray<int32> DiscreteDataOffsets;
+		TArray<int32> DiscreteDataNums;
 		TArray<int32> SubElementDataOffsets;
 		TArray<int32> SubElementDataNums;
 
 		TArray<float> ContinuousValues;
+		TArray<int32> DiscreteValues;
 		TArray<FName> SubElementNames;
 		TArray<FObjectElement> SubElementObjects;
 	};

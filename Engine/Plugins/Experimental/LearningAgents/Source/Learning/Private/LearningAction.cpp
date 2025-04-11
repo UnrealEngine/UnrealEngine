@@ -222,6 +222,58 @@ namespace UE::Learning::Action
 		return { Index, Generation };
 	}
 
+	FSchemaElement FSchema::CreateNamedDiscreteExclusive(const FSchemaNamedDiscreteExclusiveParameters Parameters, const FName Tag)
+	{
+		check(Parameters.PriorProbabilities.Num() == Parameters.ElementNames.Num());
+		check(Private::CheckPriorProbabilitiesExclusive(Parameters.PriorProbabilities));
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+
+		FNamedDiscreteExclusiveData ElementData;
+		ElementData.Num = Parameters.ElementNames.Num();
+		ElementData.PriorProbabilitiesOffset = PriorProbabilities.Num();
+		ElementData.ElementsOffset = SubElementNames.Num();
+
+		PriorProbabilities.Append(Parameters.PriorProbabilities);
+		SubElementNames.Append(Parameters.ElementNames);
+		for (int32 Idx = 0; Idx < ElementData.Num; Idx++) { SubElementObjects.Add(FSchemaElement()); }
+
+		const int32 Index = Types.Add(EType::NamedDiscreteExclusive);
+		Tags.Add(Tag);
+		EncodedVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionDistributionVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionModifierVectorSizes.Add(1 + Parameters.ElementNames.Num());
+		TypeDataIndices.Add(NamedDiscreteExclusiveData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
+	FSchemaElement FSchema::CreateNamedDiscreteInclusive(const FSchemaNamedDiscreteInclusiveParameters Parameters, const FName Tag)
+	{
+		check(Parameters.PriorProbabilities.Num() == Parameters.ElementNames.Num());
+		check(Private::CheckPriorProbabilitiesInclusive(Parameters.PriorProbabilities));
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+
+		FNamedDiscreteInclusiveData ElementData;
+		ElementData.Num = Parameters.ElementNames.Num();
+		ElementData.PriorProbabilitiesOffset = PriorProbabilities.Num();
+		ElementData.ElementsOffset = SubElementNames.Num();
+
+		PriorProbabilities.Append(Parameters.PriorProbabilities);
+		SubElementNames.Append(Parameters.ElementNames);
+		for (int32 Idx = 0; Idx < ElementData.Num; Idx++) { SubElementObjects.Add(FSchemaElement()); }
+
+		const int32 Index = Types.Add(EType::NamedDiscreteInclusive);
+		Tags.Add(Tag);
+		EncodedVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionDistributionVectorSizes.Add(Parameters.ElementNames.Num());
+		ActionModifierVectorSizes.Add(1 + Parameters.ElementNames.Num());
+		TypeDataIndices.Add(NamedDiscreteInclusiveData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
 	FSchemaElement FSchema::CreateAnd(const FSchemaAndParameters Parameters, const FName Tag)
 	{
 		check(Parameters.Elements.Num() == Parameters.ElementNames.Num());
@@ -423,6 +475,28 @@ namespace UE::Learning::Action
 		return Parameters;
 	}
 
+	FSchemaNamedDiscreteExclusiveParameters FSchema::GetNamedDiscreteExclusive(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteExclusive);
+		const FNamedDiscreteExclusiveData& ElementData = NamedDiscreteExclusiveData[TypeDataIndices[Element.Index]];
+
+		FSchemaNamedDiscreteExclusiveParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementData.ElementsOffset, ElementData.Num);
+		Parameters.PriorProbabilities = TArrayView<const float>(PriorProbabilities.GetData() + ElementData.PriorProbabilitiesOffset, ElementData.Num);
+		return Parameters;
+	}
+
+	FSchemaNamedDiscreteInclusiveParameters FSchema::GetNamedDiscreteInclusive(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteInclusive);
+		const FNamedDiscreteInclusiveData& ElementData = NamedDiscreteInclusiveData[TypeDataIndices[Element.Index]];
+
+		FSchemaNamedDiscreteInclusiveParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementData.ElementsOffset, ElementData.Num);
+		Parameters.PriorProbabilities = TArrayView<const float>(PriorProbabilities.GetData() + ElementData.PriorProbabilitiesOffset, ElementData.Num);
+		return Parameters;
+	}
+
 	FSchemaAndParameters FSchema::GetAnd(const FSchemaElement Element) const
 	{
 		check(IsValid(Element) && GetType(Element) == EType::And);
@@ -499,6 +573,8 @@ namespace UE::Learning::Action
 		ContinuousData.Empty();
 		DiscreteExclusiveData.Empty();
 		DiscreteInclusiveData.Empty();
+		NamedDiscreteExclusiveData.Empty();
+		NamedDiscreteInclusiveData.Empty();
 		AndData.Empty();
 		OrExclusiveData.Empty();
 		OrInclusiveData.Empty();
@@ -529,6 +605,8 @@ namespace UE::Learning::Action
 		ContinuousData.Reset();
 		DiscreteExclusiveData.Reset();
 		DiscreteInclusiveData.Reset();
+		NamedDiscreteExclusiveData.Reset();
+		NamedDiscreteInclusiveData.Reset();		
 		AndData.Reset();
 		OrExclusiveData.Reset();
 		OrInclusiveData.Reset();
@@ -612,6 +690,46 @@ namespace UE::Learning::Action
 		ElementDataNums.Add(0);
 
 		DiscreteValues.Append(Parameters.DiscreteIndices);
+
+		return { Index, Generation };
+	}
+
+	FObjectElement FObject::CreateNamedDiscreteExclusive(const FObjectNamedDiscreteExclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::NamedDiscreteExclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementObjects.Num());
+		ElementDataNums.Add(1);
+
+		SubElementObjects.Add(FObjectElement());
+		SubElementNames.Add(Parameters.ElementName);
+
+		return { Index, Generation };
+	}
+
+	FObjectElement FObject::CreateNamedDiscreteInclusive(const FObjectNamedDiscreteInclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::NamedDiscreteInclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementObjects.Num());
+		ElementDataNums.Add(Parameters.ElementNames.Num());
+
+		for (int32 Idx = 0; Idx < Parameters.ElementNames.Num(); Idx++) { SubElementObjects.Add(FObjectElement()); }
+		SubElementNames.Append(Parameters.ElementNames);
 
 		return { Index, Generation };
 	}
@@ -774,6 +892,24 @@ namespace UE::Learning::Action
 
 		FObjectDiscreteInclusiveParameters Parameters;
 		Parameters.DiscreteIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FObjectNamedDiscreteExclusiveParameters FObject::GetNamedDiscreteExclusive(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteExclusive);
+
+		FObjectNamedDiscreteExclusiveParameters Parameters;
+		Parameters.ElementName = SubElementNames[ElementDataOffsets[Element.Index]];
+		return Parameters;
+	}
+
+	FObjectNamedDiscreteInclusiveParameters FObject::GetNamedDiscreteInclusive(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteInclusive);
+
+		FObjectNamedDiscreteInclusiveParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
 		return Parameters;
 	}
 
@@ -957,6 +1093,52 @@ namespace UE::Learning::Action
 		MaskedDataNums.Add(0);
 
 		DiscreteValues.Append(Parameters.MaskedIndices);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateNamedDiscreteExclusive(const FModifierNamedDiscreteExclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::NamedDiscreteExclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.MaskedElementNames.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		SubElementNames.Append(Parameters.MaskedElementNames);
+		for (int32 Idx = 0; Idx < Parameters.MaskedElementNames.Num(); Idx++) { SubElementModifiers.Add(FModifierElement()); }
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateNamedDiscreteInclusive(const FModifierNamedDiscreteInclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::NamedDiscreteInclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.MaskedElementNames.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		SubElementNames.Append(Parameters.MaskedElementNames);
+		for (int32 Idx = 0; Idx < Parameters.MaskedElementNames.Num(); Idx++) { SubElementModifiers.Add(FModifierElement()); }
 
 		return { Index, Generation };
 	}
@@ -1146,6 +1328,24 @@ namespace UE::Learning::Action
 		return Parameters;
 	}
 
+	FModifierNamedDiscreteExclusiveParameters FModifier::GetNamedDiscreteExclusive(const FModifierElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteExclusive);
+
+		FModifierNamedDiscreteExclusiveParameters Parameters;
+		Parameters.MaskedElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierNamedDiscreteInclusiveParameters FModifier::GetNamedDiscreteInclusive(const FModifierElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedDiscreteInclusive);
+
+		FModifierNamedDiscreteInclusiveParameters Parameters;
+		Parameters.MaskedElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		return Parameters;
+	}
+
 	FModifierAndParameters FModifier::GetAnd(const FModifierElement Element) const
 	{
 		check(IsValid(Element) && GetType(Element) == EType::And);
@@ -1289,6 +1489,24 @@ namespace UE::Learning::Action
 		static inline int32 HashElements(
 			const FSchema& Schema,
 			const TArrayView<const FName> SchemaElementNames,
+			const int32 Salt)
+		{
+			// Note: Here we xor all entries together. 
+			// This makes the hash in invariant to the ordering of names which is actually what we want 
+			// since this array is representing a set-like structure and it is fine to pass elements in a different order.
+
+			int32 Hash = 0x9de53147;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaElementNames.Num(); SchemaElementIdx++)
+			{
+				Hash ^= HashFNameStable(SchemaElementNames[SchemaElementIdx]);
+			}
+
+			return Hash;
+		}
+
+		static inline int32 HashElements(
+			const FSchema& Schema,
+			const TArrayView<const FName> SchemaElementNames,
 			const TArrayView<const FSchemaElement> SchemaElements,
 			const int32 Salt)
 		{
@@ -1326,6 +1544,18 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive: return Private::HashCombine({ Hash, Private::HashInt(Schema.GetDiscreteExclusive(SchemaElement).Num) });
 
 		case EType::DiscreteInclusive: return Private::HashCombine({ Hash, Private::HashInt(Schema.GetDiscreteInclusive(SchemaElement).Num) });
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const FSchemaNamedDiscreteExclusiveParameters Parameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
+			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const FSchemaNamedDiscreteInclusiveParameters Parameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
+			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
+		}
 
 		case EType::And:
 		{
@@ -1397,6 +1627,38 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive: return SchemaA.GetDiscreteExclusive(SchemaElementA).Num == SchemaB.GetDiscreteExclusive(SchemaElementB).Num;
 
 		case EType::DiscreteInclusive: return SchemaA.GetDiscreteInclusive(SchemaElementA).Num == SchemaB.GetDiscreteInclusive(SchemaElementB).Num;
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const FSchemaNamedDiscreteExclusiveParameters ParametersA = SchemaA.GetNamedDiscreteExclusive(SchemaElementA);
+			const FSchemaNamedDiscreteExclusiveParameters ParametersB = SchemaB.GetNamedDiscreteExclusive(SchemaElementB);
+
+			if (ParametersA.ElementNames.Num() != ParametersB.ElementNames.Num()) { return false; }
+
+			for (int32 SchemaElementAIdx = 0; SchemaElementAIdx < ParametersA.ElementNames.Num(); SchemaElementAIdx++)
+			{
+				const int32 SchemaElementBIdx = ParametersB.ElementNames.Find(ParametersA.ElementNames[SchemaElementAIdx]);
+				if (SchemaElementBIdx == INDEX_NONE) { return false; }
+			}
+
+			return true;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const FSchemaNamedDiscreteInclusiveParameters ParametersA = SchemaA.GetNamedDiscreteInclusive(SchemaElementA);
+			const FSchemaNamedDiscreteInclusiveParameters ParametersB = SchemaB.GetNamedDiscreteInclusive(SchemaElementB);
+
+			if (ParametersA.ElementNames.Num() != ParametersB.ElementNames.Num()) { return false; }
+
+			for (int32 SchemaElementAIdx = 0; SchemaElementAIdx < ParametersA.ElementNames.Num(); SchemaElementAIdx++)
+			{
+				const int32 SchemaElementBIdx = ParametersB.ElementNames.Find(ParametersA.ElementNames[SchemaElementAIdx]);
+				if (SchemaElementBIdx == INDEX_NONE) { return false; }
+			}
+
+			return true;
+		}
 
 		case EType::And:
 		{
@@ -1517,7 +1779,6 @@ namespace UE::Learning::Action
 				Parameters.Num,
 				Builder.MakeValuesCopy(LogPriorProbabilities),
 				Builder.MakeValuesOne(Parameters.Num));
-
 			break;
 		}
 
@@ -1532,9 +1793,47 @@ namespace UE::Learning::Action
 				LogPriorProbabilities[Idx] = Private::Logit(LogPriorProbabilities[Idx]);
 			}
 
-			OutElement = Builder.MakeDenormalize(Parameters.Num,
+			OutElement = Builder.MakeDenormalize(
+				Parameters.Num,
 				Builder.MakeValuesCopy(LogPriorProbabilities),
 				Builder.MakeValuesOne(Parameters.Num));
+			break;
+		}
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const FSchemaNamedDiscreteExclusiveParameters Parameters = Schema.GetNamedDiscreteExclusive(SchemaElement);
+
+			TArray<float, TInlineAllocator<16>> LogPriorProbabilities;
+			LogPriorProbabilities.Append(Parameters.PriorProbabilities);
+			for (int32 Idx = 0; Idx < Parameters.ElementNames.Num(); Idx++)
+			{
+				// Clamp zero probabilities to the smallest (positive) float. This is approximately equal to a probability of 1:1e38
+				LogPriorProbabilities[Idx] = FMath::Loge(FMath::Max(LogPriorProbabilities[Idx], FLT_MIN));
+			}
+
+			OutElement = Builder.MakeDenormalize(
+				Parameters.ElementNames.Num(),
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(Parameters.ElementNames.Num()));
+			break;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const FSchemaNamedDiscreteInclusiveParameters Parameters = Schema.GetNamedDiscreteInclusive(SchemaElement);
+
+			TArray<float, TInlineAllocator<16>> LogPriorProbabilities;
+			LogPriorProbabilities.Append(Parameters.PriorProbabilities);
+			for (int32 Idx = 0; Idx < Parameters.ElementNames.Num(); Idx++)
+			{
+				LogPriorProbabilities[Idx] = Private::Logit(LogPriorProbabilities[Idx]);
+			}
+
+			OutElement = Builder.MakeDenormalize(
+				Parameters.ElementNames.Num(),
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(Parameters.ElementNames.Num()));
 			break;
 		}
 
@@ -1789,6 +2088,77 @@ namespace UE::Learning::Action
 		case EType::DiscreteInclusive:
 		{
 			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
+			check(ValueNum == OutActionVector.Num());
+			check(ValueNum == ActionDistributionVector.Num());
+			check(1 + ValueNum == ActionModifierVector.Num());
+
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ValueNum });
+				for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+				{
+					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				}
+
+				Random::SampleDistributionBernoulliMasked(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				Random::SampleDistributionBernoulli(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					ActionNoiseScale);
+			}
+
+			break;
+		}
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const int32 ValueNum = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Num();
+			check(ValueNum == OutActionVector.Num());
+			check(ValueNum == ActionDistributionVector.Num());
+			check(1 + ValueNum == ActionModifierVector.Num());
+
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ValueNum });
+				for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+				{
+					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				}
+				check(Private::CheckExclusiveMaskValid(Masked));
+
+				Random::SampleDistributionMultinoulliMasked(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				Random::SampleDistributionMultinoulli(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					ActionNoiseScale);
+			}
+
+			break;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const int32 ValueNum = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Num();
 			check(ValueNum == OutActionVector.Num());
 			check(ValueNum == ActionDistributionVector.Num());
 			check(1 + ValueNum == ActionModifierVector.Num());
@@ -2119,7 +2489,7 @@ namespace UE::Learning::Action
 
 		case EType::DiscreteExclusive:
 		{
-			int32 ActionValue = Object.GetDiscreteExclusive(ObjectElement).DiscreteIndex;
+			const int32 ActionValue = Object.GetDiscreteExclusive(ObjectElement).DiscreteIndex;
 			check(Schema.GetActionVectorSize(SchemaElement) > ActionValue && ActionValue >= 0);
 			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
 
@@ -2131,7 +2501,7 @@ namespace UE::Learning::Action
 
 		case EType::DiscreteInclusive:
 		{
-			TArrayView<const int32> ActionValues = Object.GetDiscreteInclusive(ObjectElement).DiscreteIndices;
+			const TArrayView<const int32> ActionValues = Object.GetDiscreteInclusive(ObjectElement).DiscreteIndices;
 			check(Schema.GetActionVectorSize(SchemaElement) >= ActionValues.Num());
 			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
 
@@ -2143,6 +2513,36 @@ namespace UE::Learning::Action
 				OutActionVector[ActionValues[ActionValueIdx]] = 1.0f;
 			}
 
+			return;
+		}
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames;
+			const FName ActionValue = Object.GetNamedDiscreteExclusive(ObjectElement).ElementName;
+			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
+
+			// Set the single value in the action vector
+			const int32 ActionIndex = SchemaNames.Find(ActionValue);
+			check(ActionIndex != INDEX_NONE);
+			OutActionVector[ActionIndex] = 1.0f;
+			return;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames;
+			const TArrayView<const FName> ActionValues = Object.GetNamedDiscreteInclusive(ObjectElement).ElementNames;
+			check(Schema.GetActionVectorSize(SchemaElement) >= ActionValues.Num());
+			check(Schema.GetActionVectorSize(SchemaElement) == OutActionVector.Num());
+
+			// Set values in the action vector
+			for (int32 ActionValueIdx = 0; ActionValueIdx < ActionValues.Num(); ActionValueIdx++)
+			{
+				const int32 ActionIndex = SchemaNames.Find(ActionValues[ActionValueIdx]);
+				check(ActionIndex != INDEX_NONE);
+				OutActionVector[ActionIndex] = 1.0f;
+			}
 			return;
 		}
 
@@ -2390,6 +2790,49 @@ namespace UE::Learning::Action
 			}
 
 			OutObjectElement = OutObject.CreateDiscreteInclusive({ InclusiveIndices }, SchemaElementTag);
+			return;
+		}
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames;
+			check(ActionVectorSize == Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Num());
+
+			// Find Name
+			FName ExclusiveName = NAME_None;
+			for (int32 Idx = 0; Idx < ActionVectorSize; Idx++)
+			{
+				check(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
+				if (ActionVector[Idx])
+				{
+					ExclusiveName = SchemaNames[Idx];
+					break;
+				}
+			}
+			check(ExclusiveName != NAME_None);
+
+			OutObjectElement = OutObject.CreateNamedDiscreteExclusive({ ExclusiveName }, SchemaElementTag);
+			return;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames;
+			check(ActionVectorSize == Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Num());
+
+			// Find Names
+			TArray<FName, TInlineAllocator<8>> InclusiveNames;
+			InclusiveNames.Reserve(ActionVectorSize);
+			for (int32 Idx = 0; Idx < ActionVectorSize; Idx++)
+			{
+				check(ActionVector[Idx] == 0.0f || ActionVector[Idx] == 1.0f);
+				if (ActionVector[Idx])
+				{
+					InclusiveNames.Add(SchemaNames[Idx]);
+				}
+			}
+
+			OutObjectElement = OutObject.CreateNamedDiscreteInclusive({ InclusiveNames }, SchemaElementTag);
 			return;
 		}
 
@@ -2643,6 +3086,36 @@ namespace UE::Learning::Action
 			return;
 		}
 
+		case EType::NamedDiscreteExclusive:
+		{
+			const TArrayView<const FName> MaskNames = Modifier.GetNamedDiscreteExclusive(ModifierElement).MaskedElementNames;
+			check(Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Num() >= MaskNames.Num());
+
+			for (int32 MaskNameIdx = 0; MaskNameIdx < MaskNames.Num(); MaskNameIdx++)
+			{
+				const int32 MaskIdx = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Find(MaskNames[MaskNameIdx]);
+				check(MaskIdx != INDEX_NONE);
+				OutActionModifierVector[1 + MaskIdx] = 1.0f;
+			}
+
+			return;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const TArrayView<const FName> MaskNames = Modifier.GetNamedDiscreteInclusive(ModifierElement).MaskedElementNames;
+			check(Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Num() >= MaskNames.Num());
+
+			for (int32 MaskNameIdx = 0; MaskNameIdx < MaskNames.Num(); MaskNameIdx++)
+			{
+				const int32 MaskIdx = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Find(MaskNames[MaskNameIdx]);
+				check(MaskIdx != INDEX_NONE);
+				OutActionModifierVector[1 + MaskIdx] = 1.0f;
+			}
+
+			return;
+		}
+
 		case EType::And:
 		{
 			const FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
@@ -2884,7 +3357,6 @@ namespace UE::Learning::Action
 		case EType::DiscreteExclusive:
 		{
 			const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
-
 			check(ActionModifierVectorSize == 1 + ValueNum);
 
 			// Find Indices
@@ -2906,7 +3378,6 @@ namespace UE::Learning::Action
 		case EType::DiscreteInclusive:
 		{
 			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
-
 			check(ActionModifierVectorSize == 1 + ValueNum);
 
 			// Find Indices
@@ -2922,6 +3393,48 @@ namespace UE::Learning::Action
 			}
 
 			OutModifierElement = OutModifier.CreateDiscreteInclusive({ MaskedIndices }, SchemaElementTag);
+			return;
+		}
+
+		case EType::NamedDiscreteExclusive:
+		{
+			const TArrayView<const FName> ElementNames = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames;
+			check(ActionModifierVectorSize == 1 + ElementNames.Num());
+
+			// Find Names
+			TArray<FName, TInlineAllocator<8>> MaskedNames;
+			MaskedNames.Reserve(ElementNames.Num());
+			for (int32 Idx = 0; Idx < ElementNames.Num(); Idx++)
+			{
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedNames.Add(ElementNames[Idx]);
+				}
+			}
+
+			OutModifierElement = OutModifier.CreateNamedDiscreteExclusive({ MaskedNames }, SchemaElementTag);
+			return;
+		}
+
+		case EType::NamedDiscreteInclusive:
+		{
+			const TArrayView<const FName> ElementNames = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames;
+			check(ActionModifierVectorSize == 1 + ElementNames.Num());
+
+			// Find Names
+			TArray<FName, TInlineAllocator<8>> MaskedNames;
+			MaskedNames.Reserve(ElementNames.Num());
+			for (int32 Idx = 0; Idx < ElementNames.Num(); Idx++)
+			{
+				check(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedNames.Add(ElementNames[Idx]);
+				}
+			}
+
+			OutModifierElement = OutModifier.CreateNamedDiscreteInclusive({ MaskedNames }, SchemaElementTag);
 			return;
 		}
 
