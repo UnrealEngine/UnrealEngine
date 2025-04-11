@@ -304,7 +304,7 @@ public:
 
 	FAnsiStringView GetUri() const final { return Uri; }
 	EHttpMethod GetMethod() const final { return Method; }
-	int32 GetStatusCode() const final { return StatusCode; }
+	int32 GetStatusCode() const final;
 	EHttpErrorCode GetErrorCode() const final { return ErrorCode; }
 	FAnsiStringView GetError() const final { return Error; }
 	const FHttpResponseStats& GetStats() const final;
@@ -1239,6 +1239,11 @@ void FCurlHttpResponse::Cancel()
 	{
 		CompleteEvent.Wait();
 	}
+}
+
+int32 FCurlHttpResponse::GetStatusCode() const
+{
+	return ErrorCode == EHttpErrorCode::None ? StatusCode.load(std::memory_order_relaxed) : 0;
 }
 
 const FHttpResponseStats& FCurlHttpResponse::GetStats() const
