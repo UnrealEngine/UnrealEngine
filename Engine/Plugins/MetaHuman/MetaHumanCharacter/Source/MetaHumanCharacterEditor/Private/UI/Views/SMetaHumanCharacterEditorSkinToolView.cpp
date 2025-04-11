@@ -109,6 +109,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 		return SNullWidget::NullWidget;
 	}
 
+	void* FaceEvaluationProperties = IsValid(SkinToolProperties) ? &SkinToolProperties->FaceEvaluationSettings : nullptr;
+	if (!FaceEvaluationProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	FProperty* UProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, U));
 	FProperty* VProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, V));
 	FProperty* ShowTopUnderwearProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, bShowTopUnderwear));
@@ -116,6 +122,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 	FProperty* TextureProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Texture));
 	FProperty* ContrastProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Contrast));
 	FProperty* RoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Roughness));
+	FProperty* HighFrequencyDeltaProperty = FMetaHumanCharacterFaceEvaluationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta));
 
 	const TSharedRef<SWidget> SkinSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -210,6 +217,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			[
 				CreatePropertyCheckBoxWidget(TEXT("Show Top Underwear"), ShowTopUnderwearProperty, SkinProperties)
 			]
+			// Roughness spinbox section
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePropertySpinBoxWidget(TEXT("Geometry HF Delta"), HighFrequencyDeltaProperty, FaceEvaluationProperties)
+			]				
 		];
 
 	return SkinSectionWidget;

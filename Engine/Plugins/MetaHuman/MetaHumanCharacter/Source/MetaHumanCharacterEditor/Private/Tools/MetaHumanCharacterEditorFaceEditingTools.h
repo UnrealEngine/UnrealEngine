@@ -189,6 +189,12 @@ protected:
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
 private:
+	void UpdateFaceBlendToolProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings);
+
+private:
 	/** Holds the face states of the presets. */
 	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> PresetStates;
+
+	/** Keep track of previously set face evaluation settings */
+	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
 };

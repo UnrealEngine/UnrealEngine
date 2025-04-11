@@ -160,8 +160,23 @@ class UMetaHumanCharacterEditorMeshBlendToolProperties : public UInteractiveTool
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = "BlendTool")
-	bool bBlendAllRegions = false;
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
+	/**
+	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
+	* value has finished being updated
+	*/
+	DECLARE_DELEGATE_OneParam(FOnPropertyValueSetDelegate, const FPropertyChangedEvent&);
+	FOnPropertyValueSetDelegate OnPropertyValueSetDelegate;
+
+	void CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
+	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings);
+	
+public:
+	UPROPERTY(EditAnywhere, Category = "BlendTool", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float GlobalDelta = 1.0f;
 };
 
 UCLASS(Abstract)

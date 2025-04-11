@@ -72,6 +72,30 @@ enum class EMetaHumanCharacterTemplateType : uint8
 };
 
 USTRUCT()
+struct FMetaHumanCharacterFaceEvaluationSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float GlobalDelta = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float HighFrequencyDelta = 1.0f;
+
+	bool operator==(const FMetaHumanCharacterFaceEvaluationSettings& InOther) const
+	{
+		return GlobalDelta == InOther.GlobalDelta &&
+			HighFrequencyDelta == InOther.HighFrequencyDelta;
+	}
+
+	bool operator!=(const FMetaHumanCharacterFaceEvaluationSettings& InOther) const
+	{
+		return !(*this == InOther);
+	}
+};
+
+
+USTRUCT()
 struct FMetaHumanCharacterSkinProperties
 {
 	GENERATED_BODY()
@@ -1148,6 +1172,9 @@ public:
 	// The character type used to load the appropriate identity template model
 	UPROPERTY(VisibleAnywhere, Category = "Template")
 	EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
+
+	UPROPERTY(VisibleAnywhere, Category = "Face")
+	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
 	UPROPERTY(VisibleAnywhere, Category = "Head")
 	FMetaHumanCharacterHeadModelSettings HeadModelSettings;

@@ -9,6 +9,7 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "MetaHumanCharacter.h"
@@ -110,9 +111,9 @@ void SMetaHumanCharacterEditorHeadBlendToolView::Construct(const FArguments& InA
 TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolViewBlendPanelSection()
 {
 	UMetaHumanCharacterEditorFaceBlendToolProperties* FaceBlendToolProperties = Cast<UMetaHumanCharacterEditorFaceBlendToolProperties>(GetToolProperties());
-	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshBlendToolProperties, bBlendAllRegions));
 	FProperty* BlendSymmetricallyProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, bBlendSymmetrically));
 	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorFaceBlendToolProperties, BlendOptions));
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorFaceBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshBlendToolProperties, GlobalDelta));
 
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(BlendTool->GetTarget());
@@ -137,15 +138,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
 			]
 
-			// Blend all regions check box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, FaceBlendToolProperties)
-			]
-			
 			// Blend symmetrically check box section
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
@@ -163,6 +155,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadBlendToolView::CreateBlendToolV
 			[
 				CreatePropertyComboBoxWidget<EBlendOptions>(TEXT("Blend Space"), FaceBlendToolProperties->BlendOptions, BlendOptionsProperty, FaceBlendToolProperties)
 			]
+
+			// Global delta
+			+ SVerticalBox::Slot()
+			.MinHeight(24.f)
+			.Padding(2.f, 0.f)
+			.AutoHeight()
+			[
+				CreatePropertySpinBoxWidget(TEXT("Global Delta"), GlobalDeltaProperty, FaceBlendToolProperties)
+			]
 		];
 
 	return BlendToolSectionWidget;
@@ -176,7 +177,6 @@ void SMetaHumanCharacterEditorBodyBlendToolView::Construct(const FArguments& InA
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolViewBlendPanelSection()
 {
 	UMetaHumanCharacterEditorBodyBlendToolProperties* BodyBlendToolProperties = Cast<UMetaHumanCharacterEditorBodyBlendToolProperties>(GetToolProperties());
-	FProperty* BlendAllRegionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, bBlendAllRegions));
 	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyBlendToolProperties, BlendOptions));
 
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
@@ -200,15 +200,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyBlendToolView::CreateBlendToolV
 				.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
 				.OnItemsActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemsActivated)
-			]
-
-			// Blend all regions check box section
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(TEXT("Blend all regions"), BlendAllRegionsProperty, BodyBlendToolProperties)
 			]
 
 			// Blend type

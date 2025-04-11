@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterEditorSkinTool.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
+#include "MetaHumanCharacterEditorToolCommandChange.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
@@ -184,28 +185,7 @@ void UMetaHumanCharacterEditorSkinToolProperties::PostEditChangeProperty(FProper
 	// Override function to process EPropertyChangeType::ValueSet events for the edited properties
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// When the reset to default button is clicked in the details panel ChangeType will have both ValueSet and ResetToDefault bits set
-	if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u)
-	{
-		bool bIsTextureModified = false;
-		// The Skin Texture property is handled differently since we need to update both texture and face state
-		const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Texture))
-		{
-			bIsTextureModified = true;
-		}
-
-		OnSkinPropertyValueSetDelegate.ExecuteIfBound(bIsTextureModified);
-	}
-	else
-	{
-		const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
-		if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, TextureOverrides))
-		{
-			const bool bIsTextureModified = false;
-			OnSkinPropertyValueSetDelegate.ExecuteIfBound(bIsTextureModified);
-		}
-	}
+	OnSkinPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent);
 }
 
 bool UMetaHumanCharacterEditorSkinToolProperties::CanEditChange(const FProperty* InProperty) const
@@ -250,6 +230,16 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanChara
 	TextureOverrides = InSkinSettings.TextureOverrides;
 }
 
+void UMetaHumanCharacterEditorSkinToolProperties::CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings)
+{
+	OutFaceEvaluationSettings = FaceEvaluationSettings;
+}
+
+void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	FaceEvaluationSettings = InFaceEvaluationSettings;
+}
+
 void UMetaHumanCharacterEditorSkinTool::Setup()
 {
 	Super::Setup();
@@ -269,37 +259,88 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	FaceState = Subsystem->CopyFaceState(Character);
 	PreviousSkinSettings = Character->SkinSettings;
 	OriginalSkinSettings = PreviousSkinSettings;
+	PreviousFaceEvaluationSettings = Character->FaceEvaluationSettings;
 
 	SkinToolProperties->CopyFrom(Character->SkinSettings);
+	SkinToolProperties->CopyFrom(Character->FaceEvaluationSettings);
 
 	// Bind to the ValueSet event of the Skin Properties to fill in the undo stack
-	SkinToolProperties->OnSkinPropertyValueSetDelegate.BindWeakLambda(this, [this](bool bInIsTextureModified)
+	SkinToolProperties->OnSkinPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 		{
-			// Add finished changes in Skin Properties to the undo stack
-			FMetaHumanCharacterSkinSettings NewSkinSettings;
-			SkinToolProperties->CopyTo(NewSkinSettings);
+			const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-			// Add the undo command
-			if (bInIsTextureModified)
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta))
 			{
-				TUniquePtr<FMetaHumanCharacterEditorSkinTextureCommandChange> CommandChange =
-					MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, NewSkinSettings, FaceState.ToSharedRef(), GetToolManager());
-				GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinTextureCommandChange", "Edit Skin Texture"));
-				bSkinTextureWasModified = true;
+				// update the face settings only if they differ
+				FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings;
+				SkinToolProperties->CopyTo(NewFaceEvaluationSettings);
+
+				if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)
+				{
+					return;
+				}
+
+				UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+				check(Subsystem);
+
+				if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
+				{
+					Subsystem->CommitFaceEvaluationSettings(Character, NewFaceEvaluationSettings);
+
+					FOnSettingsUpdateDelegate OnSettingsUpdateDelegate;
+					OnSettingsUpdateDelegate.BindWeakLambda(this, [this](TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
+						{
+							UpdateSkinToolProperties(ToolManager, FaceEvaluationSettings);
+						});
+
+					TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
+					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceBlendToolCommandChange", "Face Blend Tool Vertex Delta"));
+					PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
+				}
+				else
+				{
+					Subsystem->ApplyFaceEvaluationSettings(Character, NewFaceEvaluationSettings);
+				}
 			}
 			else
 			{
-				TUniquePtr<FMetaHumanCharacterEditorSkinToolCommandChange> CommandChange =
-					MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, NewSkinSettings, GetToolManager());
-				GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinToolCommandChange", "Edit Skin"));
+				bool bIsTextureModified = false;
+				// When the reset to default button is clicked in the details panel ChangeType will have both ValueSet and ResetToDefault bits set
+				if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u)
+				{
+					// The Skin Texture property is handled differently since we need to update both texture and face state
+					if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Texture))
+					{
+						bIsTextureModified = true;
+					}
+				}
+
+				// Add finished changes in Skin Properties to the undo stack
+				FMetaHumanCharacterSkinSettings NewSkinSettings;
+				SkinToolProperties->CopyTo(NewSkinSettings);
+
+				// Add the undo command
+				if (bIsTextureModified)
+				{
+					TUniquePtr<FMetaHumanCharacterEditorSkinTextureCommandChange> CommandChange =
+						MakeUnique<FMetaHumanCharacterEditorSkinTextureCommandChange>(PreviousSkinSettings, NewSkinSettings, FaceState.ToSharedRef(), GetToolManager());
+					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinTextureCommandChange", "Edit Skin Texture"));
+					bSkinTextureWasModified = true;
+				}
+				else
+				{
+					TUniquePtr<FMetaHumanCharacterEditorSkinToolCommandChange> CommandChange =
+						MakeUnique<FMetaHumanCharacterEditorSkinToolCommandChange>(PreviousSkinSettings, NewSkinSettings, GetToolManager());
+					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("SkinToolCommandChange", "Edit Skin"));
+				}
+
+				PreviousSkinSettings = NewSkinSettings;
+				bActorWasModified = true;
+
+				UpdateSkinState();
 			}
-
-			PreviousSkinSettings = NewSkinSettings;
-			bActorWasModified = true;
-
-			UpdateSkinState();
 		}
 	});
 
@@ -448,6 +489,19 @@ bool UMetaHumanCharacterEditorSkinTool::UpdateSkinSynthesizedTexture()
 	}
 
 	return bCanUpdate;
+}
+
+void UMetaHumanCharacterEditorSkinTool::UpdateSkinToolProperties(TWeakObjectPtr<UInteractiveToolManager> InToolManager, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	if (InToolManager.IsValid())
+	{
+		SkinToolProperties->CopyFrom(InFaceEvaluationSettings);
+		SkinToolProperties->SilentUpdateWatched();
+
+		// Restore the PreviousSkinSettings of the tool to what we are applying so that
+		// new commands are created with the correct previous settings
+		PreviousFaceEvaluationSettings = InFaceEvaluationSettings;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

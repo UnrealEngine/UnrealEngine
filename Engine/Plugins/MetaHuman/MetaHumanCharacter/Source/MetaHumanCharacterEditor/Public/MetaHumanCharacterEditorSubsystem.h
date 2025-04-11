@@ -126,6 +126,9 @@ struct FMetaHumanCharacterEditorData
 	// The latest skin settings to be used for generating textures and setting material parameters
 	TOptional<FMetaHumanCharacterSkinSettings> SkinSettings;
 
+	// The latest face evaluation settings which include vertex delta scale
+	TOptional<FMetaHumanCharacterFaceEvaluationSettings> FaceEvaluationSettings;
+
 	// The latest head model settings which include eyelashes parameters and variants.
 	TOptional<FMetaHumanCharacterHeadModelSettings> HeadModelSettings;
 
@@ -473,6 +476,16 @@ public:
 	 * Get the maximum value for the HF index the model supports
 	 */
 	int32 GetMaxHighFrequencyIndex() const;
+
+	/**
+	 * Updates the face evaluation settings (vertex deltas and vertex geometry delta) of all the actors associated with the given character.
+	 */
+	void ApplyFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings) const;
+
+	/**
+	 * Set all the face evaaluation settings to the character and apply the changes to all the registered actors.
+	 */
+	void CommitFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
 
 	/**
 	 * Updates the Head Model (Eyelashes) of all the actors associated with the given character.

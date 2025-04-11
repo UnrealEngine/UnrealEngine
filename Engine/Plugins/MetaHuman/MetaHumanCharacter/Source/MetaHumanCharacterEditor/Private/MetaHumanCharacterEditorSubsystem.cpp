@@ -468,6 +468,8 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	// Set body delta evaluation to true
 	FMetaHumanCharacterIdentity::FSettings FaceStateSettings = CharacterData->FaceState->GetSettings();
 	FaceStateSettings.SetBodyDeltaInEvaluation(true);
+	FaceStateSettings.SetGlobalVertexDeltaScale(InCharacter->FaceEvaluationSettings.GlobalDelta);
+	FaceStateSettings.SetGlobalHighFrequencyScale(InCharacter->FaceEvaluationSettings.HighFrequencyDelta);
 	CharacterData->FaceState->SetSettings(FaceStateSettings);
 
 	// Initialize the face state
@@ -1976,6 +1978,31 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated
 																Character->SynthesizedFaceTexturesInfo.Num() * InPercentage);
 }
 
+void UMetaHumanCharacterEditorSubsystem::ApplyFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyFaceEvaluationSettings");
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+
+	FMetaHumanCharacterIdentity::FSettings Settings = CharacterData->FaceState->GetSettings();
+	Settings.SetGlobalVertexDeltaScale(InFaceEvaluationSettings.GlobalDelta);
+	Settings.SetGlobalHighFrequencyScale(InFaceEvaluationSettings.HighFrequencyDelta);
+	CharacterData->FaceState->SetSettings(Settings);
+	
+	// Update the actor face skel mesh to apply face settings
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+
+	CharacterData->FaceEvaluationSettings = InFaceEvaluationSettings;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	InMetaHumanCharacter->FaceEvaluationSettings = InFaceEvaluationSettings;
+	InMetaHumanCharacter->MarkPackageDirty();
+
+	ApplyFaceEvaluationSettings(InMetaHumanCharacter, InMetaHumanCharacter->FaceEvaluationSettings);
+}
 
 void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
 {

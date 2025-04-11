@@ -92,17 +92,14 @@ public:
 	/** Set the global per vertex delta used when evaluating */
 	void SetGlobalVertexDeltaScale(float InGlobalVertexDeltaScale);
 
-	/** Return true if applying DMT with symmetry when evaluating */
-	bool DmtWithSymmetry() const;
-
-	/** Set whether or not we are applying DMT with symmetry when evaluating */
-	void SetDmtWithSymmetry(bool bInIsDmtWithSymmetry);
-
 	/** Return true if apply body delta when evaluating */
 	bool UseBodyDeltaInEvaluation() const;
 
 	/** Set whether or not we are applying body delta when evaluating */
 	void SetBodyDeltaInEvaluation(bool bInIsBodyDeltaInEvaluation);
+
+	/** Return the global scale used for applying high frequency variant */
+	float GlobalHighFrequencyScale() const;
 
 	/** Set the global scale used for applying high frequency variant */
 	void SetGlobalHighFrequencyScale(float InGlobalHighFrequencyScale);

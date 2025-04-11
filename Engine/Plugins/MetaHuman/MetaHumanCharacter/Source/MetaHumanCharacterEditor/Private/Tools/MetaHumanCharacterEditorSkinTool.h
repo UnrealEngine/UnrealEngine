@@ -52,7 +52,7 @@ public:
 	* Delegate that executes on EPropertyChangeType::ValueSet property change event, i.e. when a property
 	* value has finished being updated
 	*/
-	DECLARE_DELEGATE_OneParam(FOnSkinPropertyValueSetDelegate, bool);
+	DECLARE_DELEGATE_OneParam(FOnSkinPropertyValueSetDelegate, const FPropertyChangedEvent& PropertyChangedEvent);
 	FOnSkinPropertyValueSetDelegate OnSkinPropertyValueSetDelegate;
 
 	/**
@@ -61,10 +61,19 @@ public:
 	void CopyTo(FMetaHumanCharacterSkinSettings& OutSkinSettings);
 	void CopyFrom(const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
+	/**
+	* Utility functions for copying to & from MetaHuman Character Evaluation Properties
+	*/
+	void CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings);
+	void CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
+
 public:
 
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
+
+	UPROPERTY(EditAnywhere, Category = "FaceEvaluation", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Freckles", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterFrecklesProperties Freckles;
@@ -115,6 +124,8 @@ private:
 	 */
 	bool UpdateSkinSynthesizedTexture();
 
+	void UpdateSkinToolProperties(TWeakObjectPtr<UInteractiveToolManager> InToolManager, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
+
 private:
 
 	friend class FMetaHumanCharacterEditorSkinToolCommandChange;
@@ -126,6 +137,8 @@ private:
 	/** Keep track of previously set skin settings */
 	FMetaHumanCharacterSkinSettings PreviousSkinSettings;
 	FMetaHumanCharacterSkinSettings OriginalSkinSettings;
+
+	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
 
 	/** Keep track of whether the tool applied any changes */
 	bool bActorWasModified = false;

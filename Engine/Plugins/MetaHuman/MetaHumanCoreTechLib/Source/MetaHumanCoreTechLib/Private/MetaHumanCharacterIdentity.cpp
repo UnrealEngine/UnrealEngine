@@ -76,13 +76,13 @@ bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, UDNAAsset* 
 	Impl->MHCAPI = TITAN_API_NAMESPACE::MetaHumanCreatorAPI::CreateMHCApi(BinaryDnaReader, TCHAR_TO_UTF8(*InMHCDataPath), MaxThreads, (CombinedDnaReader != nullptr) ? CombinedDnaReader->Unwrap() : nullptr);
 	if (!Impl->MHCAPI)
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC API "));
+		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC API"));
 		return false;
 	}
 
 	return true;
 #else
-	UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("MHC API only works with EditorOnly Data "));
+	UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("MHC API only works with EditorOnly Data"));
 	return false;
 #endif
 }
@@ -200,25 +200,11 @@ float FMetaHumanCharacterIdentity::FSettings::GlobalVertexDeltaScale() const
 	return Impl->MHCSettings->GlobalVertexDeltaScale();
 }
 
-bool FMetaHumanCharacterIdentity::FSettings::DmtWithSymmetry() const
-{
-	check(Impl->MHCSettings);
-	return Impl->MHCSettings->DmtWithSymmetry();
-}
-
 void FMetaHumanCharacterIdentity::FSettings::SetGlobalVertexDeltaScale(float InGlobalVertexDeltaScale)
 {
 	check(Impl->MHCSettings);
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
 	NewMHCSettings->SetGlobalVertexDeltaScale(InGlobalVertexDeltaScale);
-	Impl->MHCSettings = NewMHCSettings;
-}
-
-void FMetaHumanCharacterIdentity::FSettings::SetDmtWithSymmetry(bool bInIsDmtWithSymmetry)
-{
-	check(Impl->MHCSettings);
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewMHCSettings = Impl->MHCSettings->Clone();
-	NewMHCSettings->SetDmtWithSymmetry(bInIsDmtWithSymmetry);
 	Impl->MHCSettings = NewMHCSettings;
 }
 
@@ -235,6 +221,13 @@ void FMetaHumanCharacterIdentity::FSettings::SetBodyDeltaInEvaluation(bool bInIs
 	NewMHCSettings->SetUseBodyDeltaInEvaluation(bInIsBodyDeltaInEvaluation);
 	Impl->MHCSettings = NewMHCSettings;
 }
+
+float FMetaHumanCharacterIdentity::FSettings::GlobalHighFrequencyScale() const
+{
+	check(Impl->MHCSettings);
+	return Impl->MHCSettings->GlobalHFScale();
+}
+
 
 void FMetaHumanCharacterIdentity::FSettings::SetGlobalHighFrequencyScale(float InGlobalHighFrequencyScale)
 {
@@ -728,6 +721,14 @@ FArchive& operator<<(FArchive& Ar, std::string& InStdString)
 	}
 	else if (Ar.IsLoading())
 	{
+		int64 AvailableLength = Ar.TotalSize() - Ar.Tell();
+		if (Length < 0 || Length > AvailableLength)
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to deserialize string"));
+			Ar.SetError();
+			return Ar;
+		}
+
 		InStdString.resize(Length);
 		Ar.Serialize(InStdString.data(), Length);
 	}

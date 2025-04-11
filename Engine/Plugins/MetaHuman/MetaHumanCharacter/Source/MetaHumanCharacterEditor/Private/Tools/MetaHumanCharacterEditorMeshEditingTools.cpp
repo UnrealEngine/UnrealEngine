@@ -2,6 +2,7 @@
 
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
@@ -359,12 +360,31 @@ void UMetaHumanCharacterEditorMeshEditingTool::WithSceneView(TFunction<void(FSce
 // Mesh blend tool implementation ----------------------
 // -----------------------------------------------------
 
+void UMetaHumanCharacterEditorMeshBlendToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// Override function to process EPropertyChangeType::ValueSet events for the edited properties
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	OnPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent);
+}
+
+void UMetaHumanCharacterEditorMeshBlendToolProperties::CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	GlobalDelta = InFaceEvaluationSettings.GlobalDelta;
+}
+
+void UMetaHumanCharacterEditorMeshBlendToolProperties::CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings)
+{
+	OutFaceEvaluationSettings.GlobalDelta = GlobalDelta;
+}
+
 void UMetaHumanCharacterEditorMeshBlendTool::Setup()
 {
 	Super::Setup();
+
 	USingleClickOrDragInputBehavior* MouseBehavior = NewObject<USingleClickOrDragInputBehavior>();
 	MouseBehavior->Initialize(this, this);
-	AddInputBehavior(MouseBehavior);	
+	AddInputBehavior(MouseBehavior);
 }
 
 void UMetaHumanCharacterEditorMeshBlendTool::OnBeginDrag(const FRay& InRay)
