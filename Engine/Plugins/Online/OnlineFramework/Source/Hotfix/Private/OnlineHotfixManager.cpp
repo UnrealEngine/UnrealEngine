@@ -24,7 +24,7 @@
 #include "Curves/CurveLinearColor.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Serialization/AsyncLoadingFlushContext.h"
 #include "UObject/PropertyAccessUtil.h"
 
