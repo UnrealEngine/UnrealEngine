@@ -18,8 +18,8 @@
 
 // Set to 1 to be more correct and higher quality. we estimate true distribution variance. It would be slower under some conditions
 // Set to 0 to be more efficient. That we use the previous sample count as the mean.
-// By default we set it to 0.
-#define USE_TRUE_DISTRIBUTION_VAR 0
+// By default we set it to 0. Enable it for half resolution.
+#define USE_TRUE_DISTRIBUTION_VAR (SUBSURFACE_HALF_RES)
 
 // Used to avoid low sampling count due to low variance
 #define BETA_LIMIT 8

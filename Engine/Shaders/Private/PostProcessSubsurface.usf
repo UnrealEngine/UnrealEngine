@@ -752,6 +752,26 @@ void AddSubsurfaceComputeGroup(uint GI, uint Type, uint2 GroupXY)
 	}
 }
 
+// Get random index that has Mask[index] = 1 (s.t. Sum(Mask)>=1)
+uint GetRandomIndex(uint2 Pos, uint4 Mask)
+{
+	uint4 PrefixSum = uint4(
+		Mask[0],
+		Mask[0]+Mask[1],
+		Mask[0]+Mask[1]+Mask[2],
+		Mask[0]+Mask[1]+Mask[2]+Mask[3]);
+
+	uint RandomSelectedBit = (Rand3DPCG16(int3(Pos, View.FrameNumber)).x % PrefixSum[3]) + 1u;
+	
+	uint m0 = (RandomSelectedBit == PrefixSum[0]) & Mask[0];
+	uint m1 = (RandomSelectedBit == PrefixSum[1]) & Mask[1];
+	uint m2 = (RandomSelectedBit == PrefixSum[2]) & Mask[2];
+	uint m3 = (RandomSelectedBit == PrefixSum[3]) & Mask[3];
+
+	uint SelectedIndexWithValidMask = firstbitlow((m0 << 0u)|(m1 << 1u)|(m2 << 2u)|(m3 << 3u));
+	return min(SelectedIndexWithValidMask,3u);
+}
+
 RWTexture2D<float4> SetupTexture;
 RWTexture2D<float4> ProfileEdgeMask;
 
@@ -836,39 +856,52 @@ void SetupIndirectCS(
 	uint SelectedProfile = 0;
 	if (bHasSubsurface)
 	{
-#if SUBSURFACE_HALF_RES || SUBSURFACE_FORCE_SEPARABLE
+#if SUBSURFACE_HALF_RES
 
-	#if 0
-		// the code here is designed for half resolution burley.
-		float2 UVA = min(BufferUV + float2(-0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
-		uint PidA = GetSubsurfaceProfileId(UVA);
-		float2 UVB = min(BufferUV + float2(0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
-		uint PidB = GetSubsurfaceProfileId(UVB);
-		float2 UVC = min(BufferUV + float2(0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
-		uint PidC = GetSubsurfaceProfileId(UVC);
-		float2 UVD = min(BufferUV + float2(-0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
-		uint PidD = GetSubsurfaceProfileId(UVD);
+	#if !SUBSURFACE_FORCE_SEPARABLE
 
-		// Gatter available and use the last subsurface type for the current pixel.
-		SelectedProfile = lerp(SelectedProfile, PidA, A.a);
-		SelectedProfile = lerp(SelectedProfile, PidB, B.a);
-		SelectedProfile = lerp(SelectedProfile, PidC, C.a);
-		SelectedProfile = lerp(SelectedProfile, PidD, D.a);
+        #if 1
+		{
+			float2 UVA = min(BufferUV + float2(-0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			float2 UVB = min(BufferUV + float2(0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			float2 UVC = min(BufferUV + float2(0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			float2 UVD = min(BufferUV + float2(-0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
 
-		// record the uv of this pixel
-		BufferUV = lerp(BufferUV, UVA, A.a);
-		BufferUV = lerp(BufferUV, UVB, B.a);
-		BufferUV = lerp(BufferUV, UVC, C.a);
-		BufferUV = lerp(BufferUV, UVD, D.a);
+			BufferUV = lerp(BufferUV, UVA, A.a);
+			BufferUV = lerp(BufferUV, UVB, B.a);
+			BufferUV = lerp(BufferUV, UVC, C.a);
+			BufferUV = lerp(BufferUV, UVD, D.a);
+		}
+		#else
+		{
+			// Gatter available and randomize.
+			float4x2 UVs;
+			UVs[0] = min(BufferUV + float2(-0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			UVs[1] = min(BufferUV + float2(0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			UVs[2] = min(BufferUV + float2(0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+			UVs[3] = min(BufferUV + float2(-0.5, -0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+
+			uint UVIndex = GetRandomIndex(Pos, uint4(A.a, B.a, C.a, D.a));
+			BufferUV = UVs[UVIndex];
+		}
+		#endif
 		
 		SelectedProfile = GetSubsurfaceProfileId(BufferUV);
 		Type = GetSubsurfaceType(SelectedProfile);
+#if ENABLE_PROFILE_ID_CACHE
+		ProfileId = SelectedProfile;
+#endif
 	#else
-		Type = TYPE_SEPARABLE; // use separable for half resolution
+		Type = TYPE_SEPARABLE;
 	#endif
 		
 #else
+#if ENABLE_PROFILE_ID_CACHE
+		SelectedProfile = ProfileId;
+#else
 		SelectedProfile = GetSubsurfaceProfileId(BufferUV);
+#endif
+		
 		Type = GetSubsurfaceType(SelectedProfile);
 #endif
 	}

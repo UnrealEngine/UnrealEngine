@@ -52,6 +52,13 @@ namespace
 		TEXT(" 1: parts of the algorithm runs in half resolution which is lower quality but faster (default, Separable only)"),
 		ECVF_RenderThreadSafe | ECVF_Scalability);
 
+	TAutoConsoleVariable<int32> CVarSSSHalfResForceSeparable(
+		TEXT("r.SSS.HalfRes.ForceSeparable"),
+		1,
+		TEXT(" 0: Use the implementation hint from the subsurface profile.\n")
+		TEXT(" 1: Force to use separable filter in HalfRes mode (default)."),
+		ECVF_RenderThreadSafe | ECVF_Scalability);
+
 	TAutoConsoleVariable<int32> CVarSSSQuality(
 		TEXT("r.SSS.Quality"),
 		0,
@@ -1012,7 +1019,8 @@ void AddSubsurfaceViewPass(
 	const uint32 ScaleFactor = bHalfRes ? 2 : 1;
 	
 	//We run in separable mode under two conditions: 1) Run Burley fallback mode. 2) when the screen is in half resolution.
-	const bool bForceRunningInSeparable = CVarSSSBurleyQuality.GetValueOnRenderThread() == 0 || bHalfRes;
+	const bool bForceRunningInSeparable = CVarSSSBurleyQuality.GetValueOnRenderThread() == 0 || 
+		 (bHalfRes && CVarSSSHalfResForceSeparable.GetValueOnRenderThread() != 0 );
 
 	const bool bUseProfileIdCache = IsProfileIdCacheEnabled();
 
@@ -1074,7 +1082,7 @@ void AddSubsurfaceViewPass(
 	TRefCountPtr<IPooledRenderTarget>* QualityHistoryState = ViewState ? &ViewState->SubsurfaceScatteringQualityHistoryRT : NULL;
 
 	//allocate/reallocate the quality history texture. 
-	FRDGTextureRef QualityHistoryTexture = RegisterExternalRenderTarget(GraphBuilder, QualityHistoryState, SceneColorTextureDescriptor.Extent, TEXT("Subsurface.QualityHistoryTexture"));
+	FRDGTextureRef QualityHistoryTexture = RegisterExternalRenderTarget(GraphBuilder, QualityHistoryState, SubsurfaceTextureDescriptor.Extent, TEXT("Subsurface.QualityHistoryTexture"));
 	FRDGTextureRef NewQualityHistoryTexture = nullptr;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SubsurfaceScattering, "SubsurfaceScattering");
@@ -1219,10 +1227,10 @@ void AddSubsurfaceViewPass(
 					GraphBuilder,
 					SubsurfaceTextureDescriptor,
 					TEXT("Subsurface.SubpassTwoTex"),
-					RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)", TEXT("Subsurface.SubpassTwoTex"), ToString(FSubsurfaceTiles::ETileType::SEPARABLE)),
+					RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)", TEXT("Subsurface.SubpassTwoTex"), ToString(FSubsurfaceTiles::ETileType::All)),
 					SubsurfaceViewport,
 					Tiles.TileTypeCountBuffer,
-					Offset);
+					ToIndex(FSubsurfaceTiles::ETileType::All));
 			}
 			else
 			{

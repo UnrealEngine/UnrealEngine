@@ -9,6 +9,19 @@
 
 #define MAX_SUBSURFACE_PROFILE_COUNT 256
 
+UENUM()
+enum class ESubsurfaceImplementationTechniqueHint : uint8
+{
+	/** 
+	* Best for high quality like skin. Perform direct subsurface scattering with acceleration from adaptive filtered importance sampling (AFIS). It is expensive but more accurate. 
+	* Will fallback to Separable if lower quality (better performance) is preferred (r.SSS.Burley.Quality 0) or force separable in half resolution (r.SSS.HalfRes 1 and r.SSS.HalfRes.ForceSeparable 1) for performance.
+	*/
+	SIH_AFIS UMETA(DisplayName = "Adaptive Filtered Importance Sampling"),
+
+	/** Best for high performance if large ice/snow covering. Perform subsurface scattering with vertial and horizontal separable filters.*/
+	SIH_Separable UMETA(DisplayName = "Separable"),
+};
+
 // struct with all the settings we want in USubsurfaceProfile, separate to make it easer to pass this data around in the engine.
 USTRUCT(BlueprintType)
 struct FSubsurfaceProfileStruct
@@ -82,6 +95,12 @@ struct FSubsurfaceProfileStruct
 	UPROPERTY(Category = "Burley Normalized", EditAnywhere, BlueprintReadOnly, meta = (HideAlphaChannel))
 	FLinearColor BoundaryColorBleed;
 
+	/**
+	* This allows users to use mixed implementations for best quality and performance (e.g., High quality for skin with AFIS, and high performance on ice with Separable in the same scene).
+	*/
+	UPROPERTY(Category = "Burley Normalized", EditAnywhere, BlueprintReadOnly)
+	ESubsurfaceImplementationTechniqueHint Implementation;
+
 	UPROPERTY(Category = "Transmission", EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.01", UIMax = "100.0", ClampMax = "100.0", SliderExponent="24"))
 	float ExtinctionScale;
 	
@@ -132,7 +151,7 @@ struct FSubsurfaceProfileStruct
 		WorldUnitScale = 0.1f;
 		TransmissionTintColor = FLinearColor(1.0f, 1.0f, 1.0f);
 		Tint = FLinearColor(1.0f, 1.0f, 1.0f);
-
+		Implementation = ESubsurfaceImplementationTechniqueHint::SIH_AFIS;
 		bEnableMeanFreePath = false;
 	}
 
