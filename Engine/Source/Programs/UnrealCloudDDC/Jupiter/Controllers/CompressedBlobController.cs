@@ -1,6 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -78,10 +77,11 @@ namespace Jupiter.Controllers
 					return new UnsupportedMediaTypeResult();
 				}
 
-				/*if (contentHash != null)
+				if (contentHash != null && Request.Headers.Range.Count == 0)
 				{
+					// send the hash of the object is we are fetching the full blob
 					Response.Headers[CommonHeaders.HashHeaderName] = contentHash.ToString();
-				}*/
+				}
 
 				if (blobContents.RedirectUri != null)
 				{
