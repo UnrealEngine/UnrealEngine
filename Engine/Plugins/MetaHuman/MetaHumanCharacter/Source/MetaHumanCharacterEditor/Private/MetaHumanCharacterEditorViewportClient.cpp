@@ -43,6 +43,9 @@ FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorViewportClient::SetCameraSpeedScalar(0.7f);
 	FEditorViewportClient::SetCameraSpeedSetting(Settings->CameraSpeed);
 
+	// Allow closeups of the face without clipping
+	OverrideNearClipPlane(1.0f);
+
 	EngineShowFlags.SetDepthOfField(true);
 
 	ChangeRenderQuality(InCharacter.Get()->ViewportSettings.RenderingQuality);
