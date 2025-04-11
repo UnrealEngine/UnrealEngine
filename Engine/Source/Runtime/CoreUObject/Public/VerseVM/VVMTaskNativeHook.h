@@ -6,6 +6,7 @@
 
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
