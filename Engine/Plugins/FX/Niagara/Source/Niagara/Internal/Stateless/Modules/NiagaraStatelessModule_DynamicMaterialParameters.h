@@ -154,9 +154,12 @@ public:
 	int32 GetRendererChannelMask() const
 	{
 		uint32 ChannelMask = 0;
-		for (int32 iParameter = 0; iParameter < NumParameters; ++iParameter)
+		if (IsModuleEnabled())
 		{
-			ChannelMask |= GetParameterChannelMask(iParameter) << (iParameter * NumChannelPerParameter);
+			for (int32 iParameter = 0; iParameter < NumParameters; ++iParameter)
+			{
+				ChannelMask |= GetParameterChannelMask(iParameter) << (iParameter * NumChannelPerParameter);
+			}
 		}
 		return ChannelMask;
 	}
