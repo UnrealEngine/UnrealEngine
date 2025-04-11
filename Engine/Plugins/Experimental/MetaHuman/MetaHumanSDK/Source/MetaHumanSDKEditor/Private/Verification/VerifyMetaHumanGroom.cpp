@@ -4,19 +4,19 @@
 
 #include "MetaHumanAssetReport.h"
 
-#include "GroomAsset.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "GroomAsset.h"
 #include "Misc/RuntimeErrors.h"
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanGroom"
 
-void VerifyGroomingMesh(UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
+void VerifyGroomingMesh(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, FBox& OutMeshBounds)
 {
-	FString Root = FPaths::GetPath(GroomAsset->GetPackage()->GetPathName());
-	FString SourcesFolder = Root / TEXT("SourceMeshes");
+	FString Root = GroomAsset->GetPackage()->GetName();
+	FString SourcesFolder = Root / TEXT("GroomMesh");
 	Args.Add(TEXT("SourceMeshesFolder"), FText::FromString(SourcesFolder));
 
 	TArray<FAssetData> PotentialAssets;
@@ -48,7 +48,8 @@ void VerifyGroomingMesh(UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMe
 	});
 
 	const FBoxSphereBounds& SourceMeshBounds = SourceGroomingMesh->GetBounds();
-	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(GroomAsset->GetHairDescriptionGroups().Bounds);
+	// Temporarily cast away const as GetHairDescriptionGroups is not marked const
+	const FBoxSphereBounds& GroomBounds = FBoxSphereBounds(const_cast<UGroomAsset*>(GroomAsset)->GetHairDescriptionGroups().Bounds);
 
 	if (!FBoxSphereBounds::BoxesIntersect(SourceMeshBounds, GroomBounds))
 	{
@@ -82,7 +83,7 @@ void VerifyGroomingMesh(UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMe
 	OutMeshBounds = SourceMeshBounds.GetBox();
 }
 
-void VerifyGlobalStrandsInfoValid(UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
+void VerifyGlobalStrandsInfoValid(const UGroomAsset* GroomAsset, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	// 3001 groom_width attribute missing from alembic file
 	// TODO - is this the right place to check for it? Do we care *where* it is set? Would it not be better just to check that an effect width is set somewhere?
@@ -104,7 +105,7 @@ void VerifyGlobalStrandsInfoValid(UGroomAsset* GroomAsset, FFormatNamedArguments
 	}
 }
 
-void VerifyGroupsStrandsInfoValid(UGroomAsset* GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, const FBox& GroomMeshBounds)
+void VerifyGroupsStrandsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupInfoWithVisibility& GroupInfo, FFormatNamedArguments Args, UMetaHumanAssetReport* Report, const FBox& GroomMeshBounds)
 {
 	Args.Add(TEXT("GroupIndex"), GroupInfo.GroupIndex);
 
@@ -152,7 +153,7 @@ void VerifyGroupsStrandsInfoValid(UGroomAsset* GroomAsset, const FHairGroupInfoW
 	}
 }
 
-void VerifyCardsInfoValid(UGroomAsset* GroomAsset, const FHairGroupsCardsSourceDescription& CardsDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
+void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsSourceDescription& CardsDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	Args.Add(TEXT("LodIndex"), CardsDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), CardsDescription.GroupIndex);
@@ -231,7 +232,7 @@ void VerifyCardsInfoValid(UGroomAsset* GroomAsset, const FHairGroupsCardsSourceD
 }
 
 
-void VerifyMeshesInfoValid(UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments& Args, UMetaHumanAssetReport* Report)
+void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments& Args, UMetaHumanAssetReport* Report)
 {
 	Args.Add(TEXT("LodIndex"), MeshesDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), MeshesDescription.GroupIndex);
@@ -268,85 +269,87 @@ void VerifyMeshesInfoValid(UGroomAsset* GroomAsset, const FHairGroupsMeshesSourc
 }
 
 
-void UVerifyMetaHumanGroom::Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
-	if (ensureAsRuntimeWarning(ToVerify) && ensureAsRuntimeWarning(Report))
+	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
 	{
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
-		UGroomAsset* GroomAsset = Cast<UGroomAsset>(ToVerify);
-
-		// 3000 groom asset missing
-		if (!GroomAsset)
-		{
-			Report->AddError({
-				FText::Format(LOCTEXT("ObjectNotAGroom", "The UObject {AssetName} is not a Groom"), Args),
-				GroomAsset
-			});
-			return;
-		}
-
-		// Basic validity test
-		if (!GroomAsset->IsValid())
-		{
-			Report->AddError({
-				FText::Format(LOCTEXT("GroomNotValid", "The UGroomAsset {AssetName} is not a valid Groom"), Args),
-				GroomAsset
-			});
-			return;
-		}
-
-		// Verify basic consistency
-		if (!GroomAsset->AreGroupsValid())
-		{
-			Report->AddError({
-				FText::Format(LOCTEXT("GroomGroupsNotValid", "The UGroomAsset {AssetName} does not have valid Groups"), Args),
-				GroomAsset
-			});
-		}
-
-		// Check that Grooming mesh is present and correct
-		FBox GroomMeshBounds;
-		VerifyGroomingMesh(GroomAsset, Args, Report, GroomMeshBounds);
-
-		// Checks for global properties that affect strands
-		VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
-
-		// Check all the parts of the groom for validity against the various rules
-		for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
-		{
-			// Check per-group strands info
-			VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMeshBounds);
-		}
-		for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
-		{
-			// Check per-group cards info
-			VerifyCardsInfoValid(GroomAsset, Cards, Args, Report);
-		}
-		for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
-		{
-			// Check per-group meshes (helmets) info
-			VerifyMeshesInfoValid(GroomAsset, Meshes, Args, Report);
-		}
-
-		const TArray<FHairGroupsMaterial>& Materials = GroomAsset->GetHairGroupsMaterials();
-		for (int MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
-		{
-			if (!Materials[MaterialIndex].Material)
-			{
-				Args.Add(TEXT("MaterialIndex"), MaterialIndex);
-				// 3012 Groom asset missing material
-				Report->AddWarning({
-					FText::Format(LOCTEXT("MissingMaterial", "The Material {MaterialIndex} on UGroomAsset {AssetName} has not got a material set"), Args),
-					GroomAsset
-				});
-			}
-		}
-
-		// TODO - UEFN checks
-		// 3028 Too many guides (UEFN specific)
-		// 3029 LODs incomplete (UEFN specific)
+		return;
 	}
+
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
+	const UGroomAsset* GroomAsset = Cast<UGroomAsset>(ToVerify);
+
+	// 3000 groom asset missing
+	if (!GroomAsset)
+	{
+		Report->AddError({
+			FText::Format(LOCTEXT("ObjectNotAGroom", "The UObject {AssetName} is not a Groom"), Args),
+			GroomAsset
+		});
+		return;
+	}
+
+	// Basic validity test
+	if (!GroomAsset->IsValid())
+	{
+		Report->AddError({
+			FText::Format(LOCTEXT("GroomNotValid", "The UGroomAsset {AssetName} is not a valid Groom"), Args),
+			GroomAsset
+		});
+		return;
+	}
+
+	// Verify basic consistency
+	if (!GroomAsset->AreGroupsValid())
+	{
+		Report->AddError({
+			FText::Format(LOCTEXT("GroomGroupsNotValid", "The UGroomAsset {AssetName} does not have valid Groups"), Args),
+			GroomAsset
+		});
+	}
+
+	// Check that Grooming mesh is present and correct
+	FBox GroomMeshBounds;
+	VerifyGroomingMesh(GroomAsset, Args, Report, GroomMeshBounds);
+
+	// Checks for global properties that affect strands
+	VerifyGlobalStrandsInfoValid(GroomAsset, Args, Report);
+
+	// Check all the parts of the groom for validity against the various rules
+	for (const FHairGroupInfoWithVisibility& GroupInfo : GroomAsset->GetHairGroupsInfo())
+	{
+		// Check per-group strands info
+		VerifyGroupsStrandsInfoValid(GroomAsset, GroupInfo, Args, Report, GroomMeshBounds);
+	}
+	for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
+	{
+		// Check per-group cards info
+		VerifyCardsInfoValid(GroomAsset, Cards, Args, Report);
+	}
+	for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
+	{
+		// Check per-group meshes (helmets) info
+		VerifyMeshesInfoValid(GroomAsset, Meshes, Args, Report);
+	}
+
+	const TArray<FHairGroupsMaterial>& Materials = GroomAsset->GetHairGroupsMaterials();
+	for (int MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+	{
+		if (!Materials[MaterialIndex].Material)
+		{
+			Args.Add(TEXT("MaterialIndex"), MaterialIndex);
+			// 3012 Groom asset missing material
+			Report->AddWarning({
+				FText::Format(LOCTEXT("MissingMaterial", "The Material {MaterialIndex} on UGroomAsset {AssetName} has not got a material set"), Args),
+				GroomAsset
+			});
+		}
+	}
+
+	// TODO - UEFN checks
+	// 3028 Too many guides (UEFN specific)
+	// 3029 LODs incomplete (UEFN specific)
 }
 
 #undef LOCTEXT_NAMESPACE

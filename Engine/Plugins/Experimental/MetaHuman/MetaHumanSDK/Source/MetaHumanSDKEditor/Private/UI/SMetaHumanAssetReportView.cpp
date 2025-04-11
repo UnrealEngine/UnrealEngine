@@ -29,7 +29,7 @@ public:
 	TArray<TSharedPtr<SReportDataItem>> Children;
 	const FSlateBrush* Icon = nullptr;
 	FSlateColor Color = FLinearColor::White;
-	UObject* ItemTarget = nullptr;
+	const UObject* ItemTarget = nullptr;
 
 	static void GetChildren(TSharedPtr<SReportDataItem> Item, TArray<TSharedPtr<SReportDataItem>>& ToPopulate)
 	{
@@ -159,7 +159,8 @@ void SMetaHumanAssetReportView::OnClickItem(TSharedPtr<SReportDataItem> Item) co
 	else if (Item->ItemTarget)
 	{
 		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-		ContentBrowserModule.Get().SyncBrowserToAssets(TArray{Item->ItemTarget});
+		// Temporarily cast away const as SyncBrowserToAssets does not take const UObjects
+		ContentBrowserModule.Get().SyncBrowserToAssets(TArray{const_cast<UObject*>(Item->ItemTarget)});
 	}
 }
 

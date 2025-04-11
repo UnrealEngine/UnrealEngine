@@ -1,23 +1,27 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "MetaHumanManager.h"
 
-#include "DesktopPlatformModule.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanSDKSettings.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/MetaHumanStyleSet.h"
 #include "UI/SAssetGroupItemView.h"
 #include "UI/SAssetGroupNavigation.h"
+#include "Verification/MetaHumanVerificationRuleCollection.h"
+#include "Verification/UVerifyMetaHumanLegacyClothing.h"
+#include "Verification/VerifyMetaHumanCharacter.h"
+#include "Verification/VerifyMetaHumanGroom.h"
+#include "Verification/VerifyMetaHumanPackageSource.h"
+#include "Verification/VerifyObjectValid.h"
 
+#include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Misc/ScopedSlowTask.h"
-#include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenus.h"
-#include "Verification/MetaHumanVerificationRuleCollection.h"
-#include "Verification/VerifyMetaHumanGroom.h"
-#include "Verification/VerifyObjectValid.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanManager"
 
@@ -100,7 +104,16 @@ private:
 		// TODO: populate with full set of verification tests
 		// Common verification tests
 		VerificationCollection->AddVerificationRule(NewObject<UVerifyObjectValid>());
+		VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanPackageSource>());
 		// AssetType-specific verification tests
+		if (SelectedItem->AssetType == EMetaHumanAssetType::MetaHuman)
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanCharacter>());
+		}
+		if (SelectedItem->AssetType == EMetaHumanAssetType::Clothing)
+		{
+			VerificationCollection->AddVerificationRule(NewObject<UUVerifyMetaHumanLegacyClothing>());
+		}
 		if (SelectedItem->AssetType == EMetaHumanAssetType::Groom)
 		{
 			VerificationCollection->AddVerificationRule(NewObject<UVerifyMetaHumanGroom>());

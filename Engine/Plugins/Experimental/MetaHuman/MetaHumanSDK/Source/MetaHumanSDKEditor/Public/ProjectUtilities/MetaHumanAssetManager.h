@@ -1,16 +1,16 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 #include "MetaHumanTypes.h"
+
 #include "AssetRegistry/AssetData.h"
 #include "Async/Future.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "UObject/Object.h"
 
 #include "MetaHumanAssetManager.generated.h"
 
 class UMetaHumanAssetReport;
+class USkeleton;
 class FZipArchiveWriter;
 
 /**
@@ -312,6 +312,11 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
 	static bool IsAssetOfType(const FName& RootPackage, EMetaHumanAssetType AssetType);
+
+
+	static bool IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest);
+
+	static bool IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest);
 
 	/**
 	 * Packages up the described MetaHuman Asset (including dependencies) into a zip file

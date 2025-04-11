@@ -1,0 +1,159 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Verification/VerifyMetaHumanPackageSource.h"
+
+#include "MetaHumanAssetReport.h"
+#include "ProjectUtilities/MetaHumanAssetManager.h"
+
+#include "AssetRegistry/IAssetRegistry.h"
+#include "Containers/Queue.h"
+#include "Misc/Paths.h"
+#include "Misc/RuntimeErrors.h"
+#include "UObject/Package.h"
+
+#define LOCTEXT_NAMESPACE "VerifyMetaHumanPackageSource"
+
+
+bool IsDependencyAllowed(FString Dependency, TArray<FString> ContentPaths)
+{
+	static TArray<FString> AllowedPaths = {
+		// Core Engine Assets
+		"/Engine",
+		"/Script/Engine",
+		"/Script/CoreUObject",
+
+		// Commonly used engine types
+		"/Script/AnimGraph",
+		"/Script/AnimGraphRuntime",
+		"/Script/AnimationCore",
+		"/Script/AnimationData",
+		"/Script/ClothingSystemRuntimeNv",
+		"/Script/IKRig",
+		"/Script/IKRigDeveloper",
+		"/Script/InterchangeEngine",
+		"/Script/LiveLink",
+		"/Script/LiveLinkAnimationCore",
+		"/Script/LiveLinkGraphNode",
+		"/Script/LiveLinkInterface",
+		"/Script/MeshDescription",
+		"/Script/MovieScene",
+		"/Script/NavigationSystem",
+		"/Script/PBIK",
+		"/Script/PhysicsCore",
+		"/Script/RigLogicDeveloper",
+		"/Script/RigLogicModule",
+		"/Script/RigVM",
+		"/Script/RigVMDeveloper",
+		"/Script/UnrealEd",
+
+		// Hair-strands plugin
+		"/HairStrands",
+		"/Script/HairStrands",
+		"/Script/HairStrandsCore",
+
+		// Niagara plugin
+		"/Niagara",
+		"/Script/Niagara",
+		"/Script/NiagaraCore",
+		"/Script/NiagaraEditor",
+		"/Script/NiagaraShader",
+
+		// ControlRig plugin
+		"/ControlRig",
+		"/Script/ControlRig",
+		"/Script/ControlRigDeveloper",
+		"/Script/ControlRigSpline"
+	};
+
+	for (const FString& RootPath : ContentPaths)
+	{
+		if (FPaths::IsUnderDirectory(Dependency, RootPath))
+		{
+			return true;
+		}
+	}
+
+	for (const FString& RootPath : AllowedPaths)
+	{
+		if (FPaths::IsUnderDirectory(Dependency, RootPath))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+{
+	if (!ensureAsRuntimeWarning(ToVerify) || !ensureAsRuntimeWarning(Report))
+	{
+		return;
+	}
+
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("AssetName"), FText::FromString(ToVerify->GetName()));
+
+	const UPackage* RootPackage = ToVerify->GetPackage();
+	FName ThisPackage(RootPackage->GetFName());
+	FString RootPath = FPaths::GetPath(RootPackage->GetName()); // The path containing all assets in the asset group
+	FString AssetGroupName = FPaths::GetBaseFilename(RootPackage->GetName()); // The name of the asset group given the name of the main asset
+	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
+	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
+
+	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::MetaHuman))
+	{
+		// check we have e.g. Characters/Ada/Ada
+		FString NewRootPath = FPaths::GetPath(RootPath);
+		if (FPaths::GetBaseFilename(NewRootPath) != FPaths::GetBaseFilename(RootPath))
+		{
+			Args.Add(TEXT("NewRootPath"), FText::FromString(NewRootPath));
+			Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
+			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetPathIncorrect", "The Asset {AssetName} is in the folder \"{NewRootPath}\\{RootPath}\" when it should either be in \"{RootPath}\\{RootPath}\" or \"{NewRootPath}\\{NewRootPath}\""), Args), ToVerify});
+		}
+		RootPath = FPaths::GetPath(RootPath); // Go up one in the hierarchy for MetaHumans
+		if (!AssetGroupName.StartsWith(TEXT("BP_")))
+		{
+			Report->AddError({FText::Format(LOCTEXT("CharacterMainAssetNameIncorrect", "The Asset {AssetName} should start with \"BP_\""), Args), ToVerify});
+		}
+		AssetGroupName = AssetGroupName.RightChop(3);
+		ExpectedName = ExpectedName / "BP_" + ExpectedName;
+		AllowedDependenciesPaths = {RootPath / AssetGroupName, {RootPath / "Common"}};
+	}
+
+	// Check Basic Structure
+	if (FPaths::GetBaseFilename(RootPath) != AssetGroupName)
+	{
+		Args.Add(TEXT("ExpectedPath"), FText::FromString(FPaths::GetPath(RootPath) / AssetGroupName));
+		Args.Add(TEXT("ExpectedName"), FText::FromString(ExpectedName));
+		Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
+		Report->AddError({FText::Format(LOCTEXT("AssetPathNotCorrect", "The Asset {AssetName} is at the location {RootPath} when it should either be at {ExpectedPath} or called {ExpectedName}"), Args), ToVerify});
+	}
+
+	// Check all dependencies are allowed
+	TQueue<FName> ToProcess;
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TSet<FName> Seen = {ThisPackage};
+	do
+	{
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
+		for (const FName& Dependency : Dependencies)
+		{
+			if (!Seen.Contains(Dependency))
+			{
+				Seen.Add(Dependency);
+				// Check that all referenced packages are included in the allowed folders
+				if (!IsDependencyAllowed(Dependency.ToString(), AllowedDependenciesPaths))
+				{
+					Args.Add(TEXT("DependencyName"), FText::FromName(Dependency));
+					Report->AddError({FText::Format(LOCTEXT("DependencyOutOfTree", "The Asset {AssetName} is attempting to reference {DependencyName} which is not in the correct folder to be included in the package"), Args), ToVerify});
+				}
+				ToProcess.Enqueue(Dependency);
+			}
+		}
+	}
+	while (ToProcess.Dequeue(ThisPackage));
+}
+
+#undef LOCTEXT_NAMESPACE

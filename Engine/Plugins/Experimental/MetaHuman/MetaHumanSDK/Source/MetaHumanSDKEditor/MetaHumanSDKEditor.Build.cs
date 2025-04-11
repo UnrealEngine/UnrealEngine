@@ -39,6 +39,7 @@ public class MetaHumanSDKEditor : ModuleRules
 			{
 				"AssetDefinition",
 				"ApplicationCore",
+				"BlueprintGraph",
 				"ContentBrowser",
 				"ControlRig",
 				"ControlRigDeveloper",

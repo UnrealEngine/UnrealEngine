@@ -26,6 +26,9 @@
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 
+// Skeleton definitions extracted to avoid clutter
+#include "MetaHumanSkeletonDefinitions.inl"
+
 using namespace UE::MetaHuman;
 #define LOCTEXT_NAMESPACE "MetaHumanAssetManager"
 
@@ -223,25 +226,28 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 
 						for (const FHairGroupsCardsSourceDescription& Cards : GroomAsset->GetHairGroupsCards())
 						{
-							Asset.Details.CardMeshCount += 1;
-							for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
+							if (Cards.ImportedMesh)
 							{
-								Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
-							}
-							for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
-							{
-								if (Texture)
+								Asset.Details.CardMeshCount += 1;
+								for (int LodIndex = 0; LodIndex < Cards.ImportedMesh->GetNumLODs(); LodIndex++)
 								{
-									Asset.Details.CardMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.X, Texture->GetSizeX());
-									Asset.Details.CardMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.Y, Texture->GetSizeY());
+									Asset.Details.CardMeshVertices += Cards.ImportedMesh->GetNumVertices(LodIndex);
+								}
+								for (const TObjectPtr<UTexture2D>& Texture : Cards.Textures.Textures)
+								{
+									if (Texture)
+									{
+										Asset.Details.CardMeshTextureResolution.X = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.X, Texture->GetSizeX());
+										Asset.Details.CardMeshTextureResolution.Y = TMathUtil<int32>::Max(Asset.Details.CardMeshTextureResolution.Y, Texture->GetSizeY());
+									}
 								}
 							}
 						}
 						for (const FHairGroupsMeshesSourceDescription& Meshes : GroomAsset->GetHairGroupsMeshes())
 						{
-							Asset.Details.VolumeMeshCount += 1;
 							if (Meshes.ImportedMesh)
 							{
+								Asset.Details.VolumeMeshCount += 1;
 								for (int LodIndex = 0; LodIndex < Meshes.ImportedMesh->GetNumLODs(); LodIndex++)
 								{
 									Asset.Details.VolumeMeshVertices += Meshes.ImportedMesh->GetNumVertices(LodIndex);
@@ -394,7 +400,7 @@ FString GetFolderForAssetType(const EMetaHumanAssetType AssetType)
 	}
 	if (AssetType == EMetaHumanAssetType::Clothing)
 	{
-		return "/Game/Clothing";
+		return "/Game/Clothing/Legacy";
 	}
 	return "/Game/Characters";
 }
@@ -428,7 +434,7 @@ TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackagin
 		IAssetRegistry::GetChecked().GetAssetsByClass(TemplateClass->GetClassPathName(), PotentialAssets);
 		for (const FAssetData& AssetData : PotentialAssets)
 		{
-			if (IsAssetOfType(AssetData.PackageName, AssetType))
+			if (FPaths::GetPath(FPaths::GetPath(AssetData.PackageName.ToString())) == GetFolderForAssetType(AssetType))
 			{
 				FoundAssets.Emplace(AssetData, AssetType);
 			}
@@ -486,6 +492,63 @@ bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanA
 	}
 
 	return false;
+}
+
+static bool IsSkeletonCompatible(const USkeleton* ToTest, const TMap<FName, FName>& TestHierarchy)
+{
+	FReferenceSkeleton ReferenceSkeleton = ToTest->GetReferenceSkeleton();
+	int FoundMHBones = 0;
+	for (int BoneIndex = 1; BoneIndex < ReferenceSkeleton.GetNum(); BoneIndex++)
+	{
+		FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
+		// If the skeleton has a bone from the MH hierarchy, then the nearest ancestor also from the MH hierarchy
+		// must be its direct parent in the MH hierarchy. This allows for bones to be added and the tree to be pruned
+		// but not for the tree to be re-ordered or for bits of the hierarchy to be removed from the middle.
+		if (TestHierarchy.Contains(BoneName))
+		{
+			FoundMHBones += 1;
+			bool FoundParent = false;
+			FName ExpectedParent = TestHierarchy[ReferenceSkeleton.GetBoneName(BoneIndex)];
+			int ParentIndex = BoneIndex;
+			do
+			{
+				if (ParentIndex == 0)
+				{
+					// Got all the way to the top looking for the parent.
+					return false;
+				}
+				ParentIndex = ReferenceSkeleton.GetParentIndex(ParentIndex);
+				FName ParentBone = ReferenceSkeleton.GetBoneName(ParentIndex);
+				if (ExpectedParent == ParentBone)
+				{
+					FoundParent = true;
+				}
+				else if (TestHierarchy.Contains(ParentBone))
+				{
+					// Found another MH bone before we found the parent
+					return false;
+				}
+			}
+			while (!FoundParent);
+		}
+	}
+
+	// This is totally arbitrary - we want it to match more than none, but we don't need it to match the entire skeleton
+	// If we require the new skeleton to be a strict super-set of the MH base skeleton then we can set this to be the
+	// number of bones in TestHierarchy
+	static constexpr int RequiredMHBoneMatches = 4;
+	return FoundMHBones > RequiredMHBoneMatches;
+}
+
+
+bool UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest)
+{
+	return IsSkeletonCompatible(ToTest, MetaHumanBodyHierarchy);
+}
+
+bool UMetaHumanAssetManager::IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest)
+{
+	return IsSkeletonCompatible(ToTest, MetaHumanFacialHierarchy);
 }
 
 TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report)

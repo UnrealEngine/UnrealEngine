@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+
 #include "MetaHumanVerificationRuleCollection.generated.h"
 
 class UMetaHumanAssetReport;
@@ -34,12 +35,13 @@ public:
 	 * Applies the rule to the asset and updates the verification report
 	 *
 	 * @param ToVerify The root UObject of the asset that is being verified
-	 * @param OutReport The report which should be updated with the results of the test
+	 * @param Report The report which should be updated with the results of the test
+	 * @param Options Verification option flags to use when generating the report
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = " MetaHuman SDK | Verification ")
-	void Verify(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options);
+	void Verify(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options);
 
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
+	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const PURE_VIRTUAL(UMetaHumanVerificationRuleBase::Verify_Implementation,);
 };
 
 /**
@@ -64,7 +66,7 @@ public:
 	 * @param Options The options struct which may contain relevant options for the verification rule
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = " MetaHuman SDK | Verification ")
-	UMetaHumanAssetReport* ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
+	UMetaHumanAssetReport* ApplyAllRules(const UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const;
 
 private:
 	UPROPERTY()

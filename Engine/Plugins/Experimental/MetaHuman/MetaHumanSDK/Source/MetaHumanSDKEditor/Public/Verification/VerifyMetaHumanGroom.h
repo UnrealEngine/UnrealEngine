@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MetaHumanVerificationRuleCollection.h"
+
 #include "VerifyMetaHumanGroom.generated.h"
 
 /**
@@ -14,5 +15,5 @@ class METAHUMANSDKEDITOR_API UVerifyMetaHumanGroom : public UMetaHumanVerificati
 
 public:
 	// UMetaHumanVerificationRuleBase overrides
-	virtual void Verify_Implementation(UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
+	virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
 };

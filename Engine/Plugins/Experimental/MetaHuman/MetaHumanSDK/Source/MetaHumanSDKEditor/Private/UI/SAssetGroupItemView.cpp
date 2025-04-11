@@ -3,13 +3,13 @@
 
 #include "MetaHumanAssetReport.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "SMetaHumanAssetReportView.h"
 #include "UI/MetaHumanStyleSet.h"
 
 #include "AssetDefinition.h"
 #include "AssetDefinitionRegistry.h"
 #include "Application/SlateApplicationBase.h"
 #include "AssetThumbnail.h"
-#include "SMetaHumanAssetReportView.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Components/VerticalBox.h"
 #include "HAL/FileManager.h"
@@ -275,6 +275,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
+				.MaxHeight(200.f)
 				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
 				[
 					SAssignNew(ReportView, SMetaHumanAssetReportView)

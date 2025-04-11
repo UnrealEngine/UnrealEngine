@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+
 #include "MetaHumanAssetReport.generated.h"
 
 /** The status of an operation represented by a report */
@@ -25,7 +26,7 @@ struct FMetaHumanAssetReportItem
 
 	/* The relevant object (if any) in the project to which this message relates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Reports ")
-	TObjectPtr<UObject> ProjectItem = nullptr;
+	TObjectPtr<const UObject> ProjectItem = nullptr;
 
 	/* The file path (if any) to which this message relates */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = " MetaHuman SDK | Reports ")

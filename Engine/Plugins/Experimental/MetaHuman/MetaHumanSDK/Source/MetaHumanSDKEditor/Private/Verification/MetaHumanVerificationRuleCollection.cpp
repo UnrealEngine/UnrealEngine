@@ -16,7 +16,7 @@ void UMetaHumanVerificationRuleCollection::AddVerificationRule(UMetaHumanVerific
 	}
 }
 
-UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+UMetaHumanAssetReport* UMetaHumanVerificationRuleCollection::ApplyAllRules(const UObject* Target, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
 {
 	if (ensureAsRuntimeWarning(Target) && ensureAsRuntimeWarning(Report))
 	{
