@@ -164,9 +164,6 @@ void UNavMoverComponent::UpdateNavAgent(const UObject& ObjectToUpdateFrom)
 	{
 		return;
 	}
-
-	// initialize properties from navigation system
-	NavAgentProps.NavWalkingSearchHeightScale = FNavigationSystem::GetDefaultSupportedAgent().NavWalkingSearchHeightScale;
 	
 	if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(&ObjectToUpdateFrom))
 	{
