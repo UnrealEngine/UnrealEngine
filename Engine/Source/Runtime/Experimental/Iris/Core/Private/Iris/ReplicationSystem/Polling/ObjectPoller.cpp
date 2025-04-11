@@ -83,9 +83,6 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex)
 
 	IRIS_PROFILER_PROTOCOL_NAME(ObjectData.Protocol->DebugName->Name);
 
-	UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
-	UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
-
 	// We always poll all states here.
 	ObjectData.bWantsFullPoll = 0U;
 
@@ -93,6 +90,8 @@ void FObjectPoller::ForcePollObject(FInternalNetRefIndex ObjectIndex)
 	if (EnumHasAnyFlags(ObjectData.InstanceProtocol->InstanceTraits, EReplicationInstanceProtocolTraits::NeedsPoll))
 	{
 		IRIS_PROFILER_SCOPE_VERBOSE(PollAndCopy);
+		UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+		UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
 		const bool bIsGCAffectedObject = GarbageCollectionAffectedObjects.GetBit(ObjectIndex);
 		GarbageCollectionAffectedObjects.ClearBit(ObjectIndex);
@@ -134,9 +133,6 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex)
 
 	IRIS_PROFILER_PROTOCOL_NAME(ObjectData.Protocol->DebugName->Name);
 
-	UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
-	UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
-
 	const FReplicationInstanceProtocol* InstanceProtocol = ObjectData.InstanceProtocol;
 
 	const EReplicationInstanceProtocolTraits InstanceTraits = InstanceProtocol->InstanceTraits;
@@ -160,6 +156,8 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex)
 	}
 
 	IRIS_PROFILER_SCOPE_VERBOSE(PollPushBased);
+	UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+	UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
 	// Does the object need to poll all states once.
 	const bool bWantsFullPoll = ObjectData.bWantsFullPoll;
