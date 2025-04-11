@@ -91,6 +91,7 @@ FAnimationBudgetAllocator::~FAnimationBudgetAllocator()
 	if(World)
 	{
 		World->OnWorldBeginPlay.Remove(OnWorldBeginPlayHandle);
+		World = nullptr;
 	}
 
 	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().Remove(GarbageCollectStartedHandle);
