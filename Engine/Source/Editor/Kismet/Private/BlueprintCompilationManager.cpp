@@ -188,7 +188,7 @@ struct FBlueprintCompilationManagerImpl : public FGCObject
 	void SaveConstructionHashes(const TArray<FCompilerData>& CurrentlyCompilingBPs);
 	void EnsureArchetypesArePostLoaded();
 
-	static void GatherArchetypesRequiringPostload(const TArray<FBPCompileRequest>& FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload);
+	static void GatherArchetypesRequiringPostload(TConstArrayView<FBPCompileRequest> FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload);
 	static void ReparentHierarchies(const TMap<UClass*, UClass*>& OldClassToNewClass, EReparentClassOptions Options);
 	static void BuildDSOMap(UObject* OldObject, UObject* NewObject, const TMap<UClass*, UClass*>& InOldToNewClassMap, TMap<UObject*, UObject*>& OutOldToNewDSO);
 	static void ReinstanceBatch(TArray<FReinstancingJob>& Reinstancers, TMap<UClass*, UClass*>& InOutOldToNewClassMap, FUObjectSerializeContext* InLoadContext, TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr);
@@ -647,13 +647,16 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 	FScopeLock ScopeLock(&Lock);
 #endif
 
-	TGuardValue<bool> GuardTemplateNameFlag(GCompilingBlueprint, true);
 	ensure(bGeneratedClassLayoutReady);
 
 	if( QueuedRequests.Num() == 0 )
 	{
 		return;
 	}
+
+	EnsureArchetypesArePostLoaded();
+
+	TGuardValue<bool> GuardTemplateNameFlag(GCompilingBlueprint, true);
 
 	FScopedSlowTask SlowTask(17.f /* Number of steps */, LOCTEXT("FlushCompilationQueue", "Compiling blueprints..."));
 	SlowTask.MakeDialogDelayed(1.0f);
@@ -710,7 +713,6 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 		}
 
 		SlowTask.EnterProgressFrame();
-		EnsureArchetypesArePostLoaded();
 
 		// STAGE II: Filter out data only and interface blueprints:
 		for (int32 I = 0; I < QueuedRequests.Num(); ++I)
@@ -2210,34 +2212,47 @@ void FBlueprintCompilationManagerImpl::EnsureArchetypesArePostLoaded()
 	}
 
 	// run postload on CDOs and archetypes:
-	TArray<UObject*> ArchetypesToPreload;
-	GatherArchetypesRequiringPostload(QueuedRequests, ArchetypesToPreload);
-	if(ArchetypesToPreload.Num() == 0)
+	int32 NumProcessed = 0;
+	TConstArrayView<FBPCompileRequest> QueuedRequestsView = QueuedRequests;
+	while(QueuedRequestsView.Num())
 	{
-		return;
-	}
-	
-	const int32 NumRequests = QueuedRequests.Num();
-	for (UObject* Archetype : ArchetypesToPreload)
-	{
-		if(Archetype->HasAnyFlags(RF_NeedPostLoad))
+		TArray<UObject*> ArchetypesToPreload;
+		GatherArchetypesRequiringPostload(QueuedRequestsView, ArchetypesToPreload);
+		if(ArchetypesToPreload.Num() == 0)
 		{
-			// We can't use ConditionalPostLoad here because that will
-			// invoke UAnimBlueprintGeneratedClass::PostLoadDefaultObject,
-			// which has an implementation which assumes it's running
-			// at a specific point in compile. Doing so will cause problems
-			// with e.g. HuskyHusk_Sheild_AnimBlueprint_Child
-			Archetype->ClearFlags(RF_NeedPostLoad);
-			Archetype->PostLoad();
+			return;
+		}
+	
+		const int32 NumRequests = QueuedRequests.Num();
+		for (UObject* Archetype : ArchetypesToPreload)
+		{
+			if(Archetype->HasAnyFlags(RF_NeedPostLoad))
+			{
+				// We can't use ConditionalPostLoad here because that will
+				// invoke UAnimBlueprintGeneratedClass::PostLoadDefaultObject,
+				// which has an implementation which assumes it's running
+				// at a specific point in compile. Doing so will cause problems
+				// with e.g. HuskyHusk_Sheild_AnimBlueprint_Child
+				Archetype->ClearFlags(RF_NeedPostLoad);
+				Archetype->PostLoad();
+			}
+		}
+		NumProcessed += QueuedRequestsView.Num();
+		const int32 NumNew = QueuedRequests.Num() - NumProcessed;
+		if(NumNew != 0)
+		{
+			QueuedRequestsView = TConstArrayView<FBPCompileRequest>(&QueuedRequests[NumProcessed], NumNew);
+		}
+		else
+		{
+			QueuedRequestsView = TConstArrayView<FBPCompileRequest>();
 		}
 	}
-	ensure(NumRequests == QueuedRequests.Num()); // @todo: do we need to support this? Postload loading more BPs?
 	// @todo: record side effects in user postload, especially when there are other archetypes that are dependent
 	// upon the mutating archetype
-	// @todo: handle load calls from user postload (none exist atm)
 }
 
-void FBlueprintCompilationManagerImpl::GatherArchetypesRequiringPostload(const TArray<FBPCompileRequest>& FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload)
+void FBlueprintCompilationManagerImpl::GatherArchetypesRequiringPostload(TConstArrayView<FBPCompileRequest> FromRequests, TArray<UObject*>& OutArchetypesRequiringPostload)
 {
 	for (const FBPCompileRequest& Request : FromRequests)
 	{
