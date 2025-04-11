@@ -41,11 +41,19 @@ protected:
 	/** Called in the default constructor. Contains the tool view specific implementation. To implement in inherited classes. */
 	virtual void MakeToolView() = 0;
 
+	// TODO: Convert these labels to FText
+
 	/** Creates a numeric entry widget for the given Numeric Property, if valid. */
-	TSharedRef<SWidget> CreatePropertyNumericEntry(const FString Label, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
+	TSharedRef<SWidget> CreatePropertyNumericEntry(FProperty* InProperty, void* PropertyContainerPtr, const FString& InLabelOverride = TEXT(""), const int32 FractionalDigits = 2);
+
+	/** Creates a numeric entry widget for the given Numeric Property that displays the normalized range [InMinValue, InMaxValue] */
+	TSharedRef<SWidget> CreatePropertyNumericEntryNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride = FText::GetEmpty());
 	
 	/** Creates a spin box widget for the given Numeric Property, if valid. */
 	TSharedRef<SWidget> CreatePropertySpinBoxWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits = 2);
+
+	/** Creates a spin box widget for the given Numeric Property showing the normalized value in the UI. When the value changes the value is converted to the range [InMinValue, InMaxValue] for storage */
+	TSharedRef<SWidget> CreatePropertySpinBoxWidgetNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride = FText::GetEmpty());
 
 	/** Creates a check box widget for the given Bool Property, if valid. */
 	TSharedRef<SWidget> CreatePropertyCheckBoxWidget(const FString Label, FProperty* Property, void* PropertyContainerPtr);
@@ -121,6 +129,9 @@ protected:
 	/** Gets the value of the given Numeric Property as a float, if valid. */
 	TOptional<float> GetFloatPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;
 
+	/** Gets the value of the given Numeric Property as a normalized float */
+	TOptional<float> GetFloatPropertyValueNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue) const;
+
 	/** Gets the min value of the given Numeric Property as a float, if valid. */
 	TOptional<float> GetFloatPropertyMinValue(FProperty* Property) const;
 
@@ -148,8 +159,14 @@ protected:
 	/** Called when the value of a Numeric Property is changed, if valid. */
 	void OnFloatPropertyValueChanged(const float Value, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
 
-	/** Called when the value of a Numeric Property is commited, if valid. */
+	/** called when the value of a Normalized Numeric Property is changed */
+	void OnFloatPropertyNormalizedValueChanged(float Value, float InMinValue, float InMaxValue, bool bIsInteractive, FProperty* InProperty, void* InPropertyContainerPtr);
+
+	/** Called when the value of a Numeric Property is committed, if valid. */
 	void OnFloatPropertyValueCommited(const float Value, ETextCommit::Type Type, FProperty* Property, void* PropertyContainerPtr);
+
+	/** Called when the value of a Normalized Numeric Property is committed */
+	void OnFloatPropertyNormalizedValueCommited(float InValue, ETextCommit::Type InType, float InMinValue, float InMaxValue, FProperty* InProperty, void* InPropertyContainerPtr);
 
 	/** Called when the value of a Bool Property is changed, if valid. */
 	void OnBoolPropertyValueChanged(const bool Value, FProperty* Property, void* PropertyContainerPtr);

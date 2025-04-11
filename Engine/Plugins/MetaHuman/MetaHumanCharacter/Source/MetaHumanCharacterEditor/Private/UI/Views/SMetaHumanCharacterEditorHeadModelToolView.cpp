@@ -361,7 +361,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						CreatePropertyNumericEntry(TEXT(""), TeethProperty, TeethProperties)
+						CreatePropertyNumericEntry(TeethProperty, TeethProperties)
 					]
 				]
 			]
@@ -454,7 +454,7 @@ void SMetaHumanCharacterEditorHeadModelToolView::OnTeethEditablePropertyValueCha
 		TeethEditablePropertyBox->AddSlot()
 			.AutoHeight()
 			[
-				CreatePropertyNumericEntry(TEXT(""), TeethProperty, TeethProperties)
+				CreatePropertyNumericEntry(TeethProperty, TeethProperties)
 			];
 	}
 
