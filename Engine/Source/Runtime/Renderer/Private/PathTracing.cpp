@@ -576,6 +576,23 @@ TAutoConsoleVariable<int32> CVarPathTracingDebug(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<bool> CVarPathTracingInvalidateOnMaterialParameterChange(
+	TEXT("r.PathTracing.InvalidateOnMaterialParameterChange"),
+	true,
+	TEXT("Whether to invalidate path tracer output and restart accumulaion when a material parameter changes."),
+	ECVF_RenderThreadSafe
+);
+
+bool PathTracing::IsOutputInvalidateAllowed(EInvalidateReason InvalidateReason)
+{
+	if (InvalidateReason == EInvalidateReason::UpdateMaterialParameter)
+	{
+		return CVarPathTracingInvalidateOnMaterialParameterChange.GetValueOnAnyThread();
+	}
+
+	return true;
+}
+
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(float, BlendFactor)
 	SHADER_PARAMETER(float, BaseExposure)

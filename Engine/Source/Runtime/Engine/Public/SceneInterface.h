@@ -11,6 +11,7 @@
 #include "PrimitiveComponentId.h"
 #include "SceneViewOwner.h"
 #include "ShowFlags.h"
+#include "PathTracingOutputInvalidateReason.h"
 
 class AWorldSettings;
 struct FAnimBankDesc;
@@ -308,7 +309,7 @@ public:
 	virtual void RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureComponent* Component, FBoxSphereBounds const& WorldBounds, int32 Level) {}
 
 	/** Mark scene as needing to restart path tracer accumulation. */
-	virtual void InvalidatePathTracedOutput() {}
+	virtual void InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason = PathTracing::EInvalidateReason::Uncategorized) {}
 
 	/**  Invalidates Lumen surface cache and forces it to be refreshed. Useful to make material updates more responsive. */
 	virtual void InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component) {}

@@ -552,7 +552,7 @@ void GameThread_UpdateMIParameter(const UMaterialInstance* Instance, const Param
 			// check if this material has any relevance to path tracing
 			if (Domain != MD_PostProcess && Domain != MD_UI && !Material->bUsedWithEditorCompositing)
 			{
-				GetRendererModule().InvalidatePathTracedOutput();
+				GetRendererModule().InvalidatePathTracedOutput(PathTracing::EInvalidateReason::UpdateMaterialParameter);
 			}
 		}
 		FMaterialInstanceResource* Resource = Instance->Resource;

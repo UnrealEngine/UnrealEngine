@@ -104,6 +104,7 @@
 #include "Skinning/AnimBankTransformProvider.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "SceneViewStateSystemMemory.h"
+#include "PathTracing.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -4023,10 +4024,13 @@ void FScene::RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureCom
 	}
 }
 
-void FScene::InvalidatePathTracedOutput()
+void FScene::InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason)
 {
-	// NOTE: this is an atomic, so this function is ok to call from any thread
-	++PathTracingInvalidationCounter;
+	if (PathTracing::IsOutputInvalidateAllowed(InvalidateReason))
+	{
+		// NOTE: this is an atomic, so this function is ok to call from any thread
+		++PathTracingInvalidationCounter;
+	}
 }
 
 void FScene::InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component)
@@ -7623,7 +7627,7 @@ TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FScene
 	return MakeUnique<FSceneRenderBuilder>(SceneInterface);
 }
 
-void FRendererModule::InvalidatePathTracedOutput()
+void FRendererModule::InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason)
 {
 	// AllocatedScenes is managed by the game thread
 
@@ -7635,7 +7639,7 @@ void FRendererModule::InvalidatePathTracedOutput()
 	check(IsInGameThread() || IsInParallelGameThread());
 	for (FSceneInterface* Scene : AllocatedScenes)
 	{
-		Scene->InvalidatePathTracedOutput();
+		Scene->InvalidatePathTracedOutput(InvalidateReason);
 	}
 }
 

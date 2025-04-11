@@ -17,6 +17,7 @@
 #include "UniformBuffer.h"
 #include "VirtualTexturing.h"
 #include "RenderGraphDefinitions.h"
+#include "PathTracingOutputInvalidateReason.h"
 
 class FCanvas;
 class FCanvasRenderContext;
@@ -867,7 +868,7 @@ public:
 	virtual IScenePrimitiveRenderingContext* BeginScenePrimitiveRendering(FRDGBuilder& GraphBuilder, FSceneInterface& Scene) = 0;
 
 	/** Mark all the current scenes as needing to restart path tracer accumulation */
-	virtual void InvalidatePathTracedOutput() = 0;
+	virtual void InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason = PathTracing::EInvalidateReason::Uncategorized) = 0;
 
 	/** Experimental:  Render multiple view families in a single scene render call.  All families must reference the same FScene.  Scene Capture not yet supported. */
 	virtual void BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayView<FSceneViewFamily*> ViewFamilies) = 0;

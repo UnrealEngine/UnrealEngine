@@ -4,6 +4,7 @@
 
 #include "PathTracingResources.h"
 #include "ShaderParameterMacros.h"
+#include "PathTracingOutputInvalidateReason.h"
 
 // this struct holds skylight parameters
 BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingSkylight, )
@@ -40,4 +41,5 @@ namespace PathTracing
 	bool UsesReferenceDOF(const FViewInfo& View);
 	bool NeedsAntiAliasing(const FViewInfo& View);
 	bool NeedsTonemapping();
+	bool IsOutputInvalidateAllowed(EInvalidateReason InvalidateReason);
 }
