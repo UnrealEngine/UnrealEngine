@@ -55,9 +55,29 @@ FArchive& FPIEFixupSerializer::operator<<(UObject*& Object)
 		// Skip instanced static mesh component as their impact on serialization is enormous and they don't contain lazy ptrs.
 		if (!Cast<UInstancedStaticMeshComponent>(Object))
 		{
-			Object->Serialize(*this);
+			if (RecursionCount > 0)
+			{
+				DeferredSerialize.Add(Object);
+			}
+			else
+			{
+				RecursionCount++;
+				Object->Serialize(*this);
+				RecursionCount--;
+			}
 		}
 	}
+
+	if (RecursionCount == 0)
+	{
+		RecursionCount++;
+		while (DeferredSerialize.Num())
+		{
+			DeferredSerialize.Pop(EAllowShrinking::No)->Serialize(*this);
+		}
+		RecursionCount--;
+	}
+
 	return *this;
 }
 

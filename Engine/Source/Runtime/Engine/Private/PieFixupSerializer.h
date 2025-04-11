@@ -21,6 +21,8 @@ public:
 private:
 	TFunctionRef<void(int32, FSoftObjectPath&)> SoftObjectPathFixupFunction;
 	TSet<UObject*> VisitedObjects;
+	TArray<UObject*, TInlineAllocator<32>> DeferredSerialize;
+	int32 RecursionCount = 0;
 	UObject* Root;
 	int32 PIEInstanceID;
 };
