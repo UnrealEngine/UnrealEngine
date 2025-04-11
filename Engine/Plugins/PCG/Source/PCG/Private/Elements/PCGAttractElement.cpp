@@ -73,26 +73,23 @@ namespace PCGAttractElement
 						Alpha = (SourceWeight + TargetWeight > UE_SMALL_NUMBER) ? (TargetWeight / (SourceWeight + TargetWeight)) : 0.5;
 					}
 
-					auto Callback = [OutIndex, SourceIndex, TargetIndex, Alpha, &Interpolator, &AttractData](auto Dummy)
+					auto Callback = [OutIndex, SourceIndex, TargetIndex, Alpha, &Interpolator, &AttractData]<typename T>(T)
 					{
-						using OutputType = decltype(Dummy);
-						OutputType SourceValue{}, TargetValue{};
+						T SourceValue{}, TargetValue{};
 						Interpolator.SourceAccessor->Get(SourceValue, SourceIndex, *Interpolator.SourceKeys);
 						Interpolator.TargetAccessor->Get(TargetValue, TargetIndex, *Interpolator.TargetKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 
-						OutputType OutputValue{};
-						if constexpr (PCG::Private::MetadataTraits<OutputType>::CanInterpolate)
+						T OutputValue{};
+						if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 						{
-							if constexpr (std::is_same_v<OutputType, FTransform>)
+							OutputValue = PCG::Private::MetadataTraits<T>::WeightedSum(SourceValue, TargetValue, Alpha);
+
+							if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
 							{
-								// TODO: use BlendWith or PCGMetadataTransfromSettings::LerpTransform (this one has more options)
-								OutputValue = SourceValue;
-								OutputValue.BlendWith(TargetValue, Alpha);
-							}
-							else
-							{
-								// TODO: use PCGMetadataMaths::Lerp or PCG::Private::MetadataTraits<OutputType>::WeightedSum or FMath::Lerp
-								OutputValue = FMath::Lerp(SourceValue, TargetValue, Alpha);
+								static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
+
+								// We need to normalize the resulting value
+								PCG::Private::MetadataTraits<T>::Normalize(OutputValue);
 							}
 						}
 						else // Take value based on maximal weight

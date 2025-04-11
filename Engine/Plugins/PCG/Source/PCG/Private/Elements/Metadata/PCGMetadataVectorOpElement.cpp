@@ -174,25 +174,11 @@ namespace PCGMetadataVectorSettings
 			break;
 		}
 		case EPCGMetadataVectorOperation::Normalize:
-			if constexpr (std::is_same_v<FVector4, InType>)
-			{
-				double Length = Value1.Size();
-				if (Length >= UE_SMALL_NUMBER)
-				{
-					return Value1 / Length;
-				}
-				else
-				{
-					return FVector4::Zero();
-				}
-			}
-			else
-			{
-				InType Res = Value1;
-				Res.Normalize();
-				return Res;
-			}
-			break;
+		{
+			InType Res = Value1;
+			PCG::Private::MetadataTraits<InType>::Normalize(Res);
+			return Res;
+		}
 		case EPCGMetadataVectorOperation::Length:
 			DoubleValue = Value1.Size();
 			break;

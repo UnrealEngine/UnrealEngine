@@ -273,11 +273,14 @@ bool FPCGBlurElement::ExecuteInternal(FPCGContext* InContext) const
 							TypedWriteBuffer[WriteIndex] = PCG::Private::MetadataTraits<AttributeType>::WeightedSum(TypedWriteBuffer[WriteIndex], Value, Weight);
 						}
 
-						// For Quaternions, we need to normalize them
-						if constexpr (std::is_same_v<AttributeType, FQuat>)
+						if constexpr (PCG::Private::MetadataTraits<AttributeType>::InterpolationNeedsNormalization)
 						{
-							TypedWriteBuffer[WriteIndex].Normalize();
+							static_assert(PCG::Private::MetadataTraits<AttributeType>::CanNormalize);
+								
+							// We need to normalize the resulting value
+							PCG::Private::MetadataTraits<AttributeType>::Normalize(TypedWriteBuffer[WriteIndex]);
 						}
+
 						++NumWritten;
 					}
 

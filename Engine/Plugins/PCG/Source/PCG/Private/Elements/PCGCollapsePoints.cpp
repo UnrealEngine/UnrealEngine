@@ -588,27 +588,26 @@ bool FPCGCollapsePointsElement::ExecuteInternal(FPCGContext* InContext) const
 
 					auto Callback = [PartitionIndex, &SecondaryPointIndices, &PartitionWeights, &SourceAccessor, &SourceKeys, &OutputAccessor, &OutputKeys]<typename T>(T)
 					{
-						// If the attribute is a rotator, do the weighted sum in Quat.
-						using OutputType = std::conditional_t<std::is_same_v<T, FRotator>, FQuat, T>;
-
-						if constexpr (PCG::Private::MetadataTraits<OutputType>::CanInterpolate)
+						if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 						{
-							OutputType Value = PCG::Private::MetadataTraits<OutputType>::ZeroValueForWeightedSum();
+							T Value = PCG::Private::MetadataTraits<T>::ZeroValueForWeightedSum();
 
 							for (int Index = 0; Index < SecondaryPointIndices.Num(); ++Index)
 							{
 								int PointIndex = SecondaryPointIndices[Index];
 
-								OutputType SecondaryValue{};
+								T SecondaryValue{};
 								SourceAccessor->Get(SecondaryValue, PointIndex, *SourceKeys);
 
-								Value = PCG::Private::MetadataTraits<OutputType>::WeightedSum(Value, SecondaryValue, PartitionWeights[Index]);
+								Value = PCG::Private::MetadataTraits<T>::WeightedSum(Value, SecondaryValue, PartitionWeights[Index]);
 							}
 
-							if constexpr (std::is_same_v<OutputType, FQuat>)
+							if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
 							{
-								// We need to normalize the resulting quaternion
-								Value.Normalize();
+								static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
+
+								// We need to normalize the resulting value
+								PCG::Private::MetadataTraits<T>::Normalize(Value);
 							}
 							
 							OutputAccessor->Set(Value, PartitionIndex, *OutputKeys);

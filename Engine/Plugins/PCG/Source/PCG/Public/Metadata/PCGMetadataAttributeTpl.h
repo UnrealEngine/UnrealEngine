@@ -1047,11 +1047,20 @@ protected:
 	template<typename IT = T, typename TEnableIf<PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
 	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
 	{
-		SetValue(ItemKey,
-			PCG::Private::MetadataTraits<IT>::WeightedSum(
+		IT Value = PCG::Private::MetadataTraits<IT>::WeightedSum(
 				GetValueFromItemKey(ItemKey),
 				static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(InEntryKey),
-				Weight));
+				Weight);
+
+		if constexpr (PCG::Private::MetadataTraits<IT>::InterpolationNeedsNormalization)
+		{
+			static_assert(PCG::Private::MetadataTraits<IT>::CanNormalize);
+
+			// We need to normalize the resulting value
+			PCG::Private::MetadataTraits<IT>::Normalize(Value);
+		}
+		
+		SetValue(ItemKey, Value);
 	}
 
 	template<typename IT = T, typename TEnableIf<!PCG::Private::MetadataTraits<IT>::CanInterpolate>::Type* = nullptr>
@@ -1070,6 +1079,14 @@ protected:
 				Value,
 				static_cast<const FPCGMetadataAttribute<T>*>(InAttribute)->GetValueFromItemKey(WeightedEntry.Key),
 				WeightedEntry.Value);
+		}
+
+		if constexpr (PCG::Private::MetadataTraits<IT>::InterpolationNeedsNormalization)
+		{
+			static_assert(PCG::Private::MetadataTraits<IT>::CanNormalize);
+								
+			// We need to normalize the resulting value
+			PCG::Private::MetadataTraits<IT>::Normalize(Value);
 		}
 
 		SetValue(ItemKey, Value);

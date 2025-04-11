@@ -19,37 +19,34 @@ namespace PCGAttributeReduceElement
 	template <typename T>
 	bool Average(const IPCGAttributeAccessorKeys& Keys, const IPCGAttributeAccessor& Accessor, T& OutValue)
 	{
-		if constexpr (!PCG::Private::MetadataTraits<T>::CanSubAdd || !PCG::Private::MetadataTraits<T>::CanInterpolate)
+		if constexpr (!PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
 			return false;
 		}
 		else
 		{
-			if constexpr (std::is_same_v<FQuat, T>)
+			const double Weight = 1.0f / Keys.GetNum();
+
+			// If we need normalization or can't sub/add, we need to do the weighted sum sequentially.
+			// Otherwise, we can just add all the values together and multiply the result by the weight.
+			if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization || !PCG::Private::MetadataTraits<T>::CanSubAdd)
 			{
-				// Simple averaging will only work for similar quaternions, but the real answer needs a full solver with eigenvectors.
-				FQuat ZeroQuat{ 0.0, 0.0, 0.0, 0.0 };
-				OutValue = ZeroQuat;
+				OutValue = PCG::Private::MetadataTraits<T>::ZeroValueForWeightedSum();
 
-				FQuat FirstQuat = ZeroQuat;
-				const double Weight = 1.0f / Keys.GetNum();
-
-				bool bSuccess = PCGMetadataElementCommon::ApplyOnAccessor<T>(Keys, Accessor, [&FirstQuat, Weight, &OutValue, &ZeroQuat](const T& InValue, int32 Index)
+				bool bSuccess = PCGMetadataElementCommon::ApplyOnAccessor<T>(Keys, Accessor, [Weight, &OutValue](const T& InValue, int32 Index)
 				{
-					// Since doing a dot product with a quat equals to 0 will give us no info, we'll take the first non null quat.
-					if (FirstQuat.Equals(ZeroQuat))
-					{
-						FirstQuat = InValue;
-					}
-
-					// Because q and -q represent the same quaternion, but the average would not be correct. We need to inverse the quaternion if needed.
-					const double ThisWeight = (InValue | FirstQuat) < 0 ? -Weight : Weight;
-					OutValue += (ThisWeight * InValue);
+					OutValue = PCG::Private::MetadataTraits<T>::WeightedSum(OutValue, InValue, Weight);
 				});
 
 				if (bSuccess)
 				{
-					OutValue.Normalize();
+					if constexpr (PCG::Private::MetadataTraits<T>::InterpolationNeedsNormalization)
+					{
+						static_assert(PCG::Private::MetadataTraits<T>::CanNormalize);
+
+						// We need to normalize the resulting value
+						PCG::Private::MetadataTraits<T>::Normalize(OutValue);
+					}
 				}
 
 				return bSuccess;
@@ -65,7 +62,7 @@ namespace PCGAttributeReduceElement
 
 				if (bSuccess)
 				{
-					OutValue = PCG::Private::MetadataTraits<T>::WeightedSum(PCG::Private::MetadataTraits<T>::ZeroValue(), OutValue, 1.0f / Keys.GetNum());
+					OutValue = PCG::Private::MetadataTraits<T>::WeightedSum(PCG::Private::MetadataTraits<T>::ZeroValue(), OutValue, Weight);
 				}
 
 				return bSuccess;

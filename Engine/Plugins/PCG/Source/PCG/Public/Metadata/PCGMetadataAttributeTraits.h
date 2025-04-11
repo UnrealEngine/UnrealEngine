@@ -471,6 +471,7 @@ namespace PCG
 		struct DefaultWeightedSumTraits
 		{
 			enum { CanInterpolate = true };
+			enum { InterpolationNeedsNormalization = false };
 
 			static T WeightedSum(const T& A, const T& B, float Weight)
 			{
@@ -529,6 +530,7 @@ namespace PCG
 			enum { CompressData = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
+			enum { CanNormalize = false };
 
 			static int32 ParseFromString(const FString& InValue, bool& bOutSuccess)
 			{
@@ -545,6 +547,7 @@ namespace PCG
 			enum { CompressData = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
+			enum { CanNormalize = false };
 
 			static int64 ParseFromString(const FString& InValue, bool& bOutSuccess)
 			{
@@ -561,6 +564,7 @@ namespace PCG
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
 			enum { IsFloatingPoint = true };
+			enum { CanNormalize = false };
 
 			static bool Equal(const float& A, const float& B, const double Tolerance = UE_SMALL_NUMBER)
 			{
@@ -582,6 +586,7 @@ namespace PCG
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
 			enum { IsFloatingPoint = true };
+			enum { CanNormalize = false };
 
 			static bool Equal(const double& A, const double& B, const double Tolerance = UE_DOUBLE_SMALL_NUMBER)
 			{
@@ -604,6 +609,7 @@ namespace PCG
 			enum { CanSubAdd = true };
 			enum { CanMulDiv = false };
 			enum { CanInterpolate = false };
+			enum { CanNormalize = false };
 			enum { CanCompare = true };
 			enum { CanFindNearest = false };
 			enum { CanComputeDistance = false };
@@ -675,6 +681,8 @@ namespace PCG
 			enum { CompressData = false };
 			enum { CanMinMax = true };
 			enum { CanInterpolate = true };
+			enum { InterpolationNeedsNormalization = false };
+			enum { CanNormalize = true };
 			enum { CanCompare = true };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
@@ -756,6 +764,11 @@ namespace PCG
 				bOutSuccess = FDefaultValueHelper::ParseVector2D(InValue, OutValue) || OutValue.InitFromString(InValue);
 				return bOutSuccess ? OutValue : FVector2D::ZeroVector;
 			}
+
+			static void Normalize(FVector2D& InValue, const FVector2D::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue.Normalize(Tolerance);
+			}
 		};
 
 		template<>
@@ -803,8 +816,13 @@ namespace PCG
 				bOutSuccess = FDefaultValueHelper::ParseVector(InValue, OutValue) || OutValue.InitFromString(InValue);
 				return bOutSuccess ? OutValue : FVector::ZeroVector;
 			}
+
+			static void Normalize(FVector& InValue, const FVector::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue.Normalize(Tolerance);
+			}
 		};
-		
+
 		template<>
 		struct MetadataTraits<FVector4> : VectorTraits<FVector4>, DefaultHashTraits<FVector4>
 		{
@@ -850,6 +868,11 @@ namespace PCG
 				bOutSuccess = FDefaultValueHelper::ParseVector4(InValue, OutValue) || OutValue.InitFromString(InValue);
 				return bOutSuccess ? OutValue : FVector4::Zero();
 			}
+
+			static void Normalize(FVector4& InValue, const FVector4::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue = InValue.GetSafeNormal(Tolerance);
+			}
 		};
 
 		// Quaternion
@@ -861,10 +884,12 @@ namespace PCG
 			enum { CanSubAdd = true };
 			enum { CanMulDiv = true };
 			enum { CanInterpolate = true };
+			enum { InterpolationNeedsNormalization = true };
 			enum { CanCompare = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
 			enum { IsFloatingPoint = true };
+			enum { CanNormalize = true };
 
 			using DistanceType = typename FQuat::FReal;
 
@@ -926,6 +951,11 @@ namespace PCG
 				bOutSuccess = FDefaultValueHelper::ParseVector4(InValue, Temp) || Temp.InitFromString(InValue);
 				return bOutSuccess ? FQuat(Temp.X, Temp.Y, Temp.Z, Temp.W) : FQuat::Identity;
 			}
+
+			static void Normalize(FQuat& InValue, const FQuat::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue.Normalize(Tolerance);
+			}
 		};
 
 		// Rotator
@@ -937,6 +967,8 @@ namespace PCG
 			enum { CanSubAdd = true };
 			enum { CanMulDiv = true };
 			enum { CanInterpolate = true };
+			enum { CanNormalize = true };
+			enum { InterpolationNeedsNormalization = true };
 			enum { CanCompare = false };
 			enum { CanSearchString = false };
 			enum { NeedsConstruction = false };
@@ -1002,6 +1034,11 @@ namespace PCG
 			{
 				return GetTypeHash(FVector(A.Pitch, A.Yaw, A.Roll));
 			}
+
+			static void Normalize(FRotator& InValue, const FRotator::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue.Normalize();
+			}
 		};
 
 		// Transform
@@ -1013,6 +1050,8 @@ namespace PCG
 			enum { CanSubAdd = false };
 			enum { CanMulDiv = true };
 			enum { CanInterpolate = true };
+			enum { CanNormalize = true };
+			enum { InterpolationNeedsNormalization = true };
 			enum { CanCompare = false };
 			enum { CanFindNearest = false };
 			enum { CanComputeDistance = false };
@@ -1035,23 +1074,13 @@ namespace PCG
 				return A * B.Inverse();
 			}
 
-			static FQuat WeightedQuatSum(const FQuat& Q, const FQuat& V, float Weight)
-			{
-				FQuat BlendQuat = V * Weight;
-
-				if ((Q | BlendQuat) >= 0.0f)
-					return Q + BlendQuat;
-				else
-					return Q - BlendQuat;
-			}
-
 			static FTransform WeightedSum(const FTransform& A, const FTransform& B, float Weight)
 			{
 				// WARNING: the rotation won't be normalized
 				return FTransform(
-					WeightedQuatSum(A.GetRotation(), B.GetRotation(), Weight),
-					A.GetLocation() + B.GetLocation() * Weight,
-					A.GetScale3D() + B.GetScale3D() * Weight);
+					MetadataTraits<FQuat>::WeightedSum(A.GetRotation(), B.GetRotation(), Weight),
+					MetadataTraits<FVector>::WeightedSum(A.GetLocation(), B.GetLocation(), Weight),
+					MetadataTraits<FVector>::WeightedSum(A.GetScale3D(), B.GetScale3D(), Weight));
 			}
 
 			static FTransform ZeroValue()
@@ -1070,6 +1099,11 @@ namespace PCG
 				bOutSuccess = OutValue.InitFromString(InValue);
 				return bOutSuccess ? OutValue : FTransform::Identity;
 			}
+
+			static void Normalize(FTransform& InValue, const FTransform::FReal Tolerance = UE_DOUBLE_SMALL_NUMBER)
+			{
+				InValue.SetRotation(InValue.GetRotation().GetNormalized(Tolerance));
+			}
 		};
 
 		// Strings
@@ -1081,6 +1115,8 @@ namespace PCG
 			enum { CanSubAdd = false };
 			enum { CanMulDiv = false };
 			enum { CanInterpolate = false };
+			enum { CanNormalize = false };
+			enum { InterpolationNeedsNormalization = false };
 			enum { CanSearchString = true };
 			enum { NeedsConstruction = true };
 
@@ -1118,6 +1154,8 @@ namespace PCG
 			enum { CanSubAdd = false };
 			enum { CanMulDiv = false };
 			enum { CanInterpolate = false };
+			enum { CanNormalize = false };
+			enum { InterpolationNeedsNormalization = false };
 			enum { CanCompare = true };
 			enum { CanSearchString = true };
 			enum { NeedsConstruction = false };
@@ -1171,6 +1209,8 @@ namespace PCG
 			enum { CanSubAdd = false };
 			enum { CanMulDiv = false };
 			enum { CanInterpolate = false };
+			enum { CanNormalize = false };
+			enum { InterpolationNeedsNormalization = false };
 			enum { CanSearchString = true };
 			// Contains FString objects
 			enum { NeedsConstruction = true };
