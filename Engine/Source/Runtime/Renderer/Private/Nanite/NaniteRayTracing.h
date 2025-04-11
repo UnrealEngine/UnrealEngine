@@ -27,6 +27,9 @@ namespace Nanite
 		FRayTracingManager();
 		~FRayTracingManager();
 
+		void Initialize();
+		void Shutdown();
+
 		virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 		virtual void ReleaseRHI() override;
 
@@ -151,6 +154,18 @@ namespace Nanite
 
 		bool bUpdating = false;
 		bool bInitialized = false;
+
+#if !UE_BUILD_SHIPPING
+		FDelegateHandle ScreenMessageDelegate;
+
+		int32 NumVerticesHighWaterMark = 0;
+		int32 NumIndicesHighWaterMark = 0;
+		uint64 StagingBufferSizeHighWaterMark = 0;
+
+		int32 NumVerticesHighWaterMarkPrev = 0;
+		int32 NumIndicesHighWaterMarkPrev = 0;
+		uint64 StagingBufferSizeHighWaterMarkPrev = 0;
+#endif // UE_BUILD_SHIPPING
 	};
 
 	extern TGlobalResource<FRayTracingManager> GRayTracingManager;

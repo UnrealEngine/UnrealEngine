@@ -269,12 +269,12 @@ struct FNaniteFullscreenVSToPS
 	#define ClusterPageData			NaniteShading.ClusterPageData
 	#define VisibleClustersSWHW		NaniteShading.VisibleClustersSWHW
 	#define HierarchyBuffer			NaniteShading.HierarchyBuffer
-#else
+#else // !NANITE_USE_SHADING_UNIFORM_BUFFER
 	ByteAddressBuffer 				ClusterPageData;
 	ByteAddressBuffer				VisibleClustersSWHW;
 	ByteAddressBuffer				HierarchyBuffer;
 	StructuredBuffer<uint>			RayTracingDataBuffer;
-#endif
+#endif // !NANITE_USE_SHADING_UNIFORM_BUFFER
 
 #endif
 

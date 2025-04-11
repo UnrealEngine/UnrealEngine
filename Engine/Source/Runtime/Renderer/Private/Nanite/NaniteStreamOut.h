@@ -29,6 +29,7 @@ namespace Nanite
 		uint32 VertexBufferOffset;
 		uint32 IndexBufferOffset;
 		uint32 NumVertices;
+		uint32 NumIndices;
 	};
 
 	struct FStreamOutMeshDataSegment

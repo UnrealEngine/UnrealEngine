@@ -37,6 +37,7 @@
 #include "PostProcess/TemporalAA.h"
 #include "CanvasRender.h"
 #include "RendererOnScreenNotification.h"
+#include "Nanite/NaniteRayTracing.h"
 #include "Lumen/Lumen.h"
 #include "ScenePrivate.h"
 #include "SceneUniformBuffer.h"
@@ -80,12 +81,14 @@ void FRendererModule::StartupModule()
 
 	GScreenSpaceDenoiser = IScreenSpaceDenoiser::GetDefaultDenoiser();
 
-#if RHI_RAYTRACING
-	GRayTracingGeometryManager = new FRayTracingGeometryManager();
-#endif
-
 	FRendererOnScreenNotification::Get();
 	FVirtualTextureSystem::Initialize();
+
+#if RHI_RAYTRACING
+	GRayTracingGeometryManager = new FRayTracingGeometryManager();
+
+	Nanite::GRayTracingManager.Initialize();
+#endif
 
 	StopRenderingThreadDelegate = RegisterStopRenderingThreadDelegate(FStopRenderingThreadDelegate::CreateLambda([this]
 	{
@@ -120,13 +123,15 @@ void FRendererModule::ShutdownModule()
 {
 	UnregisterStopRenderingThreadDelegate(StopRenderingThreadDelegate);
 
-	FVirtualTextureSystem::Shutdown();
-	FRendererOnScreenNotification::TearDown();
-
 #if RHI_RAYTRACING
+	Nanite::GRayTracingManager.Shutdown();
+
 	delete GRayTracingGeometryManager;
 	GRayTracingGeometryManager = nullptr;
 #endif
+
+	FVirtualTextureSystem::Shutdown();
+	FRendererOnScreenNotification::TearDown();
 
 	// Free up the memory of the default denoiser. Responsibility of the plugin to free up theirs.
 	delete IScreenSpaceDenoiser::GetDefaultDenoiser();

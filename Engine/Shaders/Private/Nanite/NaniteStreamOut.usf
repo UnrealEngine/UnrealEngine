@@ -89,14 +89,19 @@ uint GetMeshVertexCountIndex(uint MeshDataOffset)
 	return MeshDataOffset + 3;
 }
 
+uint GetMeshIndexCountIndex(uint MeshDataOffset)
+{
+	return MeshDataOffset + 4;
+}
+
 uint GetMeshSegmentIndexCountIndex(uint MeshDataOffset, uint SegmentIndex)
 {
-	return MeshDataOffset + 4 + SegmentIndex * 2 + 0;
+	return MeshDataOffset + 5 + SegmentIndex * 2 + 0;
 }
 
 uint GetMeshSegmentIndexBufferOffsetIndex(uint MeshDataOffset, uint SegmentIndex)
 {
-	return MeshDataOffset + 4 + SegmentIndex * 2 + 1;
+	return MeshDataOffset + 5 + SegmentIndex * 2 + 1;
 }
 
 RWStructuredBuffer<uint>	MeshDataBuffer;
@@ -162,18 +167,20 @@ uint4 PackCandidateClusterRT(uint ClusterIdx, FCandidateCluster CandidateCluster
 	WriteBits(RawData, BitPos, CandidateCluster.PageIndex, NANITE_MAX_GPU_PAGES_BITS);
 	WriteBits(RawData, BitPos, CandidateCluster.ClusterIndex, NANITE_MAX_CLUSTERS_PER_PAGE_BITS);
 	WriteBits(RawData, BitPos, CandidateCluster.PrimitiveId, NANITE_MAX_INSTANCES_BITS); // TODO: Should be NANITE_MAX_PRIMITIVE_BITS
-	WriteBits(RawData, BitPos, CandidateCluster.RequestIndex, NANITE_MAX_INSTANCES_BITS);
+	WriteBits(RawData, BitPos, CandidateCluster.RequestIndex, 20); // TODO: Enforce this limit this on CPU
 	return RawData;
 }
 
 FCandidateCluster UnpackCandidateClusterRT(uint4 RawData)
 {
 	uint BitPos = 0;
+
 	FCandidateCluster CandidateCluster;
 	CandidateCluster.PageIndex = ReadBits(RawData, BitPos, NANITE_MAX_GPU_PAGES_BITS);
 	CandidateCluster.ClusterIndex = ReadBits(RawData, BitPos, NANITE_MAX_CLUSTERS_PER_PAGE_BITS);
 	CandidateCluster.PrimitiveId = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
-	CandidateCluster.RequestIndex = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
+	CandidateCluster.RequestIndex = ReadBits(RawData, BitPos, 20); // TODO: Enforce this limit this on CPU
+
 	return CandidateCluster;
 }
 
@@ -187,11 +194,12 @@ struct FCandidateNodeRT
 uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 {
 	// Leave at least one bit unused in each of the fields, so 0xFFFFFFFFu is never a valid value.
-	uint4 RawData;
-	RawData.x = Node.NodeIndex;
-	RawData.y = Node.PrimitiveId;
-	RawData.z = Node.RequestIndex;
-	RawData.w = 0;
+
+	uint4 RawData = 0;
+	uint BitPos = 0;
+	WriteBits(RawData, BitPos, Node.NodeIndex, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
+	WriteBits(RawData, BitPos, Node.PrimitiveId, NANITE_MAX_INSTANCES_BITS); // TODO: Should be NANITE_MAX_PRIMITIVE_BITS
+	WriteBits(RawData, BitPos, Node.RequestIndex, 20); // TODO: Enforce this limit this on CPU
 
 	checkSlow(RawData.x != 0xFFFFFFFFu && RawData.y != 0xFFFFFFFFu && RawData.z != 0xFFFFFFFFu);
 
@@ -200,10 +208,13 @@ uint4 PackCandidateNodeRT(FCandidateNodeRT Node)
 
 FCandidateNodeRT UnpackCandidateNodeRT(uint4 RawData)
 {
+	uint BitPos = 0;
+
 	FCandidateNodeRT Node;
-	Node.NodeIndex = RawData.x;
-	Node.PrimitiveId = RawData.y;
-	Node.RequestIndex = RawData.z;
+	Node.NodeIndex = ReadBits(RawData, BitPos, NANITE_MAX_NODES_PER_PRIMITIVE_BITS);
+	Node.PrimitiveId = ReadBits(RawData, BitPos, NANITE_MAX_INSTANCES_BITS);
+	Node.RequestIndex = ReadBits(RawData, BitPos, 20); // TODO: Enforce this limit this on CPU
+
 	return Node;
 }
 
@@ -383,18 +394,12 @@ struct FCountTrianglesClusterSegmentProcessor
 
 struct FNaniteTraversalStreamOutCallback
 {
-	uint ChildIndex;
-	uint LocalNodeIndex;
-
 	FCandidateNodeRT CandidateNode;
 
 	FPrimitiveSceneData PrimitiveData;
 
 	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
 	{
-		ChildIndex = InChildIndex;
-		LocalNodeIndex = InLocalNodeIndex;
-
 		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);
@@ -560,6 +565,7 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 	const uint MeshVertexBufferOffsetIndex = GetMeshVertexBufferOffsetIndex(MeshDataOffset);
 	const uint MeshIndexBufferOffsetIndex = GetMeshIndexBufferOffsetIndex(MeshDataOffset);
 	const uint MeshVertexCountIndex = GetMeshVertexCountIndex(MeshDataOffset);
+	const uint MeshIndexCountIndex = GetMeshIndexCountIndex(MeshDataOffset);
 
 	uint NumVertices = MeshDataBuffer[MeshVertexCountIndex];
 	uint NumIndices = 0;
@@ -576,7 +582,7 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 		NumIndices += SegmentNumIndices;
 	}
 
-	MeshDataBuffer[MeshVertexCountIndex] = 0; // reset counter back to zero so that each cluster can determine it's offset during stream out pass
+	MeshDataBuffer[MeshIndexCountIndex] = NumIndices;
 
 	uint BaseVertexOffset = 0u;
 	uint BaseIndexOffset = 0u;
@@ -584,6 +590,9 @@ bool AllocateRangesCommon(FNaniteStreamOutRequest RequestData)
 	{
 		MeshDataBuffer[MeshVertexBufferOffsetIndex] = BaseVertexOffset;
 		MeshDataBuffer[MeshIndexBufferOffsetIndex] = BaseIndexOffset;
+
+		MeshDataBuffer[MeshVertexCountIndex] = 0; // reset counter back to zero so that each cluster can determine it's offset during stream out pass
+
 		return true;
 	}
 	else

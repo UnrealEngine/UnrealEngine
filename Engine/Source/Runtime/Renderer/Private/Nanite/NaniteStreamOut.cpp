@@ -76,7 +76,7 @@ namespace Nanite
 
 			SHADER_PARAMETER_STRUCT_INCLUDE(FQueueParameters, QueueParameters)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, AuxiliaryDataBufferRW)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, AuxiliaryDataBufferRW)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, MeshDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, VertexBuffer)
@@ -151,7 +151,7 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 			SHADER_PARAMETER(FIntVector4, PageConstants)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, AuxiliaryDataBufferRW)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, AuxiliaryDataBufferRW)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, MeshDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, VertexBuffer)
@@ -434,7 +434,7 @@ namespace Nanite
 
 		// count pass
 		AddPass_StreamOutTraversal(
-			GraphBuilder, ShaderMap, SceneUniformBuffer, CutError, NumRequests,RequestBuffer, SegmentMappingBuffer,
+			GraphBuilder, ShaderMap, SceneUniformBuffer, CutError, NumRequests, RequestBuffer, SegmentMappingBuffer,
 			MeshDataBuffer, nullptr, nullptr, MaxNumVertices, nullptr, MaxNumIndices, VertexAndIndexAllocatorBuffer, OutputClustersBuffer, OutputClustersStateUAV, QueueParameters, true);
 
 		// write pass
