@@ -174,9 +174,13 @@ export class IPC {
 			return {statusCode: 400, message: 'No CL parameter provided.'}
 		}
 
-		const cl = parseInt(clStr)
-		if (isNaN(cl)) {
-			return {statusCode: 400, message: `Invalid CL parameter: ${cl}`}
+		const trackedCL = {cl: parseInt(clStr), serverId: queryObj.serverId}
+		if (isNaN(trackedCL.cl)) {
+			return {statusCode: 400, message: `Invalid CL parameter: ${clStr}`}
+		}
+
+		if (trackedCL.serverId && !PerforceContext.getServerConfig(trackedCL.serverId)) {
+			return {statusCode: 400, message: `Invalid server parameter: ${trackedCL.serverId}`}
 		}
 
 		if (!this.robo.graph) {
@@ -188,7 +192,7 @@ export class IPC {
 			userTags.add(tag)
 		}
 	
-		const result  = await trackChange(this.robo, this.ipcLogger, {cl}, userTags, queryObj)
+		const result  = await trackChange(this.robo, this.ipcLogger, trackedCL, userTags, queryObj)
 
 		if (result.success) {
 			return {...OPERATION_SUCCESS, data: result.data }

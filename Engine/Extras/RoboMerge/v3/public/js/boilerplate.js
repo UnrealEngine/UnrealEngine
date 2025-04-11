@@ -539,11 +539,17 @@ function generateRobomergeFooter() {
 		})
 		if (data) {
 			// Ensure they entered a CL
-			if (isNaN(parseInt(data.cl))) {
-				displayErrorMessage("Please provide a valid changelist number to track.")
-				return
+			if (!isNaN(parseInt(data.cl))) {
+				window.open(`/trackchange/${data.cl}`, '_blank') 
 			}
-			window.open(`/trackchange/${data.cl}`, '_blank') 
+			else {
+				const splitCL = data.cl.split(" ")
+				if (splitCL.length != 2 || isNaN(splitCL[1])) {
+					displayErrorMessage("Please provide a valid changelist number to track.")
+					return
+				}
+				window.open(`/trackchange/${splitCL[0]}/${splitCL[1]}`)
+			}
 		}
 	})
 	trackChangeButton.text("Track Change")
