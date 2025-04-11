@@ -66,7 +66,7 @@ void FUserInterfaceCommand::Run(  )
 	FModuleManager::Get().LoadModule("ProjectLauncher");
 	FModuleManager::Get().LoadModule("SessionFrontend");
 	FModuleManager::Get().LoadModule("SettingsEditor");
-	FModuleManager::Get().LoadModule("CustomLaunchUI");
+	IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::Default);
 
 	InitializeSlateApplication(UnrealFrontendLayoutIni);
 
