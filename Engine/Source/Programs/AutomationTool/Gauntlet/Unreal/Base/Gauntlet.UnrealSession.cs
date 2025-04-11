@@ -158,6 +158,12 @@ namespace Gauntlet
 		public bool SkipCleanDeviceArtifacts { get; set; }
 
 		/// <summary>
+		/// Whether or not this role will save artifacts when running with -dev. 
+		/// These can be huge, so be cautious with using this.
+		/// </summary>
+		public bool ArchiveDevArtifacts { get; set; }
+
+		/// <summary>
 		/// Is this role Null?
 		/// </summary>
 		public bool IsNullRole() { return RoleModifier == ERoleModifier.Null; }
@@ -1060,14 +1066,11 @@ namespace Gauntlet
 			// Also, don't move artifacts in dev mode, because peoples saved data could be huuuuuuuge!
 			bool IsEditorBuild = InRunningRole.Role.RoleType.UsesEditor();
 			bool IsBuildMachine = CommandUtils.IsBuildMachine;
-			bool SkipArchivingAssets = Globals.IsRunningDev || (IsEditorBuild && (IsBuildMachine == false || InRunningRole.AppInstance.ExitCode == 0));
+			bool SkipArchivingAssets = (Globals.IsRunningDev && !InRunningRole.Role.ArchiveDevArtifacts) || (IsEditorBuild && (IsBuildMachine == false || InRunningRole.AppInstance.ExitCode == 0));
 			bool bRetainArtifacts = InContext.TestParams.ParseParam("RetainDeviceArtifacts");
-			bool bForceArchivingArtifacts = Globals.IsForcingCopyArtifacts;
 
-			bool bShouldArchiving = (bForceArchivingArtifacts || !SkipArchivingAssets);
-			
 			// Check if we should copy artifacts
-			if (bShouldArchiving)
+			if (!SkipArchivingAssets)
 			{
 				if (SourceDirectory.Exists)
 				{

@@ -44,7 +44,6 @@ namespace Gauntlet
 		public static bool CancelSignalled { get; private set; }
 
 		public static bool IsRunningDev => Params.ParseParam("dev");
-		public static bool IsForcingCopyArtifacts => Params.ParseParam("ForceCopyArtifacts");
 
 		/// <summary>
 		/// Returns the device pool id 

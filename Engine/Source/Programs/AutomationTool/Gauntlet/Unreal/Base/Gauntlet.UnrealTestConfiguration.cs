@@ -510,6 +510,12 @@ namespace Gauntlet
 		/// Whether or not this role should skip the cleaning of its device's artifact between each test run
 		/// </summary>
 		public bool SkipCleanDeviceArtifacts { get; set; }
+
+		/// <summary>
+		/// Whether or not this role will save artifacts when running with -dev. 
+		/// These can be huge, so be cautious with using this.
+		/// </summary>
+		public bool ArchiveDevArtifacts { get; set; }
 	}
 
 	/// <summary>
