@@ -127,7 +127,7 @@ void FNamingTokensCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> P
 				.Image(FAppStyle::Get().GetBrush("PListEditor.Button_AddToArray"))
 			]
 			.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-			.ToolTipText(LOCTEXT("AddFunction", "Create and assign a new function graph for evaluating tokens."))
+			.ToolTipText(LOCTEXT("AddFunction", "Create and assign a new function graph for evaluating tokens.\nThis requires a valid Token Key entered."))
 			.OnClicked(this, &FNamingTokensCustomization::OnAddFunctionClicked)
 			.IsEnabled(this, &FNamingTokensCustomization::CanAddFunction)
 		]
