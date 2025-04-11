@@ -114,20 +114,6 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 };
 
 USTRUCT()
-struct FAnimNextHistoryCollectorPreEvaluateTask : public FAnimNextEvaluationTask
-{
-	GENERATED_BODY()
-
-	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorPreEvaluateTask)
-
-	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
-
-	UE::PoseSearch::FPoseHistory* PoseHistory = nullptr;
-	const FAnimNextHistoryCollectorTraitSharedData* SharedData = nullptr;
-	TWeakObjectPtr<const UObject> HostObject;
-};
-
-USTRUCT()
 struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
@@ -177,3 +163,14 @@ namespace UE::AnimNext
 		virtual const UE::PoseSearch::IPoseHistory* GetPoseHistory(FExecutionContext& Context, const TTraitBinding<IPoseHistory>& Binding) const override;
 	};
 }
+
+USTRUCT()
+struct FAnimNextHistoryCollectorPreEvaluateTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorPreEvaluateTask)
+
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+	UE::AnimNext::FHistoryCollectorTrait::FInstanceData* InstanceData = nullptr;
+};

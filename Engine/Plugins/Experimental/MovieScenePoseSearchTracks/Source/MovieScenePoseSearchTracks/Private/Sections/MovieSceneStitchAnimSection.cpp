@@ -64,7 +64,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 	const IPoseHistory* PoseHistory = nullptr;
 	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
 	{
-		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistory;
+		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistoryPtr.Get();
 	}
 
 	// If we haven't yet run a search and found an animation, do that

@@ -11,7 +11,7 @@ namespace UE::PoseSearch
 
 	struct FPoseHistoryEvaluationHelper
 	{
-		FPoseHistory* PoseHistory = nullptr;
+		TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory, ESPMode::ThreadSafe> PoseHistoryPtr = nullptr;
 	};
 }
 

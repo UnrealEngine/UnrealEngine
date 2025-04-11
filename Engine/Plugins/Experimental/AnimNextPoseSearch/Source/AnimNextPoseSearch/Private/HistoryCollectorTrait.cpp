@@ -88,7 +88,7 @@ void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::AnimNext::FEvaluation
 	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
 	{
 		FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
-		PoseHistoryEvalHelper.PoseHistory = PoseHistory;
+		PoseHistoryEvalHelper.PoseHistoryPtr = InstanceData->PoseHistoryPtr;
 		VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
 	}
 }
@@ -218,8 +218,7 @@ namespace UE::AnimNext
 
 		check(InstanceData->PoseHistoryPtr.IsValid());
 		FAnimNextHistoryCollectorPreEvaluateTask Task;
-		Task.PoseHistory = InstanceData->PoseHistoryPtr.Get();
-		Task.HostObject = Context.GetHostObject();
+		Task.InstanceData = InstanceData;
 		Context.AppendTask(Task);
 	}
 
