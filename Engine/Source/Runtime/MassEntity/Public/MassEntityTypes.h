@@ -100,6 +100,9 @@ struct FMassArchetypeCompositionDescriptor
 		ConstSharedFragments.Reset();
 	}
 
+	/**
+	 * Compares contents of two FMassArchetypeCompositionDescriptor instances, ignoring the trailing empty bits in the bitsets
+	 */
 	bool IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherDescriptor) const
 	{
 		return Fragments.IsEquivalent(OtherDescriptor.Fragments)
@@ -107,6 +110,18 @@ struct FMassArchetypeCompositionDescriptor
 			&& ChunkFragments.IsEquivalent(OtherDescriptor.ChunkFragments)
 			&& SharedFragments.IsEquivalent(OtherDescriptor.SharedFragments)
 			&& ConstSharedFragments.IsEquivalent(OtherDescriptor.ConstSharedFragments);
+	}
+
+	/**
+	 * Checks whether contents of two FMassArchetypeCompositionDescriptor instances are identical.
+	 */
+	bool IsIdentical(const FMassArchetypeCompositionDescriptor& OtherDescriptor) const
+	{
+		return Fragments == OtherDescriptor.Fragments
+			&& Tags == OtherDescriptor.Tags
+			&& ChunkFragments == OtherDescriptor.ChunkFragments
+			&& SharedFragments == OtherDescriptor.SharedFragments
+			&& ConstSharedFragments == OtherDescriptor.ConstSharedFragments;
 	}
 
 	bool IsEmpty() const 
