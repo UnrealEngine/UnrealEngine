@@ -215,7 +215,7 @@ uint32 FOnDemandThread::Run()
 
 			OnTickIdleDelegate.Broadcast();
 
-			TickThreadEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : 1000/*MAX_uint32*/);
+			TickThreadEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 		}
 	}
 
