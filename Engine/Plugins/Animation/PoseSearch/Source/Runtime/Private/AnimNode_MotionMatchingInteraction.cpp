@@ -65,7 +65,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	{
 		// @todo: retrieve the playing UMultiAnimAsset from the UAnimAsset blendspace is playing via GetAnimAsset() and blend parameters via GetBlendParameters() and mirror state
 		FPoseSearchContinuingProperties ContinuingProperties;
-		ContinuingProperties.PlayingAsset = CurrentResult.SelectedAnim.Get();
+		ContinuingProperties.PlayingAsset = CurrentResult.SelectedAnim;
 		ContinuingProperties.PlayingAssetAccumulatedTime = GetAccumulatedTime();
 		ContinuingProperties.bIsPlayingAssetMirrored = CurrentResult.bIsMirrored;
 		ContinuingProperties.PlayingAssetBlendParameters = CurrentResult.BlendParameters;
@@ -98,7 +98,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 	const bool bDidBlendToRequestAnInertialBlend = bBlendToExecuted && bUseInertialBlend;
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
 	
-	if (CurrentResult.SelectedAnim.IsValid())
+	if (CurrentResult.SelectedAnim)
 	{
 		UpdatePlayRate(CurrentResult.WantedPlayRate);
 		UpdateBlendspaceParameters(BlendspaceUpdateMode, CurrentResult.BlendParameters);

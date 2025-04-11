@@ -181,7 +181,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		, EventToSearch
 	);
 
-	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim.IsValid() && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
+	const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatchingState.bJumpedToPose = bJumpToPose;

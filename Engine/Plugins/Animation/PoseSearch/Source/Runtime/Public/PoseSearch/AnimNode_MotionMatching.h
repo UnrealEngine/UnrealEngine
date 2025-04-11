@@ -160,6 +160,7 @@ private:
 	FPoseSearchEvent EventToSearch;
 
 	// Encapsulated motion matching algorithm and internal state
+	UPROPERTY(Transient)
 	FMotionMatchingState MotionMatchingState;
 
 	// Update Counter for detecting being relevant

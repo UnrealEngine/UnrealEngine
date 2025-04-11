@@ -185,7 +185,7 @@ namespace UE::AnimNext
 			if (MotionMatchingState.SearchResult.bIsInteraction)
 			{
 				// @todo: retrieve the playing UMultiAnimAsset from the UAnimAsset blendspace is playing via GetAnimAsset() and blend parameters via GetBlendParameters() and mirror state
-				ContinuingProperties.PlayingAsset = MotionMatchingState.SearchResult.SelectedAnim.Get();
+				ContinuingProperties.PlayingAsset = MotionMatchingState.SearchResult.SelectedAnim;
 				ContinuingProperties.PlayingAssetAccumulatedTime = TimelineNormalizedTime;
 				ContinuingProperties.bIsPlayingAssetMirrored = MotionMatchingState.SearchResult.bIsMirrored;
 				ContinuingProperties.PlayingAssetBlendParameters = MotionMatchingState.SearchResult.BlendParameters;
@@ -195,7 +195,7 @@ namespace UE::AnimNext
 			UPoseSearchInteractionLibrary::MotionMatchInteraction(SearchResult, Availabilities, AnimContext, ContinuingProperties, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
 			check(SearchResult.ActorRootTransforms.Num() == SearchResult.ActorRootBoneTransforms.Num());
 
-			if (SearchResult.SelectedAnim.IsValid())
+			if (SearchResult.SelectedAnim)
 			{
 				bIsInteraction = true;
 				MotionMatchingState.SearchResult = SearchResult;
@@ -223,7 +223,7 @@ namespace UE::AnimNext
 				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
 
 				// checking if the kept alive interaction has reached the end of animation 
-				if (MotionMatchingState.SearchResult.SelectedDatabase.IsValid() &&
+				if (MotionMatchingState.SearchResult.SelectedDatabase &&
 					INDEX_NONE == MotionMatchingState.SearchResult.SelectedDatabase->GetPoseIndex(MotionMatchingState.SearchResult.SelectedAnim.Get(), MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bIsMirrored, MotionMatchingState.SearchResult.BlendParameters))
 				{
 					MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
@@ -286,7 +286,7 @@ namespace UE::AnimNext
 		DesiredPlayRate = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled ? DesiredPlayRate : 1.0f;
 #endif // ENABLE_ANIM_DEBUG
 
-		const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim.IsValid() && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
+		const bool bJumpToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
 		if (bJumpToPose)
 		{
 			if (UAnimationAsset* AnimationAsset = MotionMatchingState.SearchResult.GetAnimationAssetForRole())
@@ -523,6 +523,24 @@ namespace UE::AnimNext
 			}
 		}
 	}
+
+	void FMotionMatchingTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
+	{
+		IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		FPoseSearchBlueprintResult& SearchResult = InstanceData->MotionMatchingState.SearchResult;
+
+		Collector.AddReferencedObject(SearchResult.SelectedAnim);
+		Collector.AddReferencedObject(SearchResult.SelectedDatabase);
+		Collector.AddReferencedObject(SearchResult.SelectedDatabase);
+
+		for (TObjectPtr<const UObject>& AnimContexts : SearchResult.AnimContexts)
+		{
+			Collector.AddReferencedObject(AnimContexts);
+		}
+	}
+
 } // UE::AnimNext
 
 void FAnimNextMotionMatchingTask::Execute(UE::AnimNext::FEvaluationVM& VM) const

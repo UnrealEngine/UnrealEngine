@@ -7,7 +7,7 @@
 
 FRigUnit_PoseSearchResultGetSelectedDatabase_Execute()
 {
-	if (PoseSearchResult.SelectedDatabase.IsValid())
+	if (PoseSearchResult.SelectedDatabase)
 	{
 		OutDatabase = const_cast<UPoseSearchDatabase*>(PoseSearchResult.SelectedDatabase.Get());
 	}

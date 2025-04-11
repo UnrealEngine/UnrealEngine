@@ -119,7 +119,6 @@ USTRUCT(BlueprintType, Category="Animation|Pose Search")
 struct POSESEARCH_API FPoseSearchBlueprintResult
 {
 	GENERATED_BODY()
-public:
 
 #if WITH_EDITORONLY_DATA
 	// Deprecated in 5.6. Use "SelectedAnim" property instead
@@ -129,7 +128,7 @@ public:
 
 	// selected animation selected by the motion matching alghoritm that matches the query (trajectory + historical pose) the best
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TWeakObjectPtr<UObject> SelectedAnim = nullptr;
+	TObjectPtr<UObject> SelectedAnim = nullptr;
 	
 	// SelectedAnim associated time (to have the best result out of the motion matchign selection, play the SelectedAnim at the SelectedTime)
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
@@ -157,7 +156,7 @@ public:
 
 	// database containig the SelectedAnim
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
-	TWeakObjectPtr<const UPoseSearchDatabase> SelectedDatabase = nullptr;
+	TObjectPtr<const UPoseSearchDatabase> SelectedDatabase = nullptr;
 
 	// associated motion matching search cost for this result (how bad the SelectedAnim at SelectedTime etc looks in comparison to the query. The bigger the number, the more different the two are)
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
@@ -182,7 +181,8 @@ public:
 	// Experimental, this feature might be removed without warning, not for production use
 	// AnimContexts involved in this interaction for all the roles in SelectedAnim (as UMultiAnimAsset). If the role is missing because optional the AnimContext will be null
 	// BE CAREFUL HOW YOU USE THEM! since accessing data from other actors without proper tick dependencies leads to threading problems!
-	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<const UObject>> AnimContexts;
 
 	// Experimental, this feature might be removed without warning, not for production use
 	bool InitFrom(const UE::PoseSearch::FSearchResult& SearchResult, float InWantedPlayRate);

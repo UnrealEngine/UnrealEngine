@@ -1135,7 +1135,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 						{
 							Result.ActorRootTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootTransforms[*InteractionSearchContextRoleIndex];
 							Result.ActorRootBoneTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootBoneTransforms[*InteractionSearchContextRoleIndex];
-							Result.AnimContexts[MultiAnimAssetRoleIndex] = SearchContext.AnimContexts[*InteractionSearchContextRoleIndex];
+							Result.AnimContexts[MultiAnimAssetRoleIndex] = SearchContext.AnimContexts[*InteractionSearchContextRoleIndex].Get();
 						}
 						else
 						{
@@ -1152,7 +1152,9 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 
 					Result.ActorRootTransforms = SearchResult.ActorRootTransforms;
 					Result.ActorRootBoneTransforms = SearchResult.ActorRootBoneTransforms;
-					Result.AnimContexts = SearchContext.AnimContexts;
+					
+					Result.AnimContexts.SetNum(1);
+					Result.AnimContexts[0] = SearchContext.AnimContexts[0].Get();
 				}
 
 				// we found our AnimContext: we can stop searching

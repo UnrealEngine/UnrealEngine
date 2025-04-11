@@ -44,10 +44,20 @@ enum class EPoseSearchInterruptMode : uint8
 	ForceInterruptAndInvalidateContinuingPose,
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+USTRUCT()
 struct FMotionMatchingState
 {
+	GENERATED_BODY()
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FMotionMatchingState() = default;
+	FMotionMatchingState(const FMotionMatchingState& Other) = default;
+	FMotionMatchingState(FMotionMatchingState&& Other) = default;
+	FMotionMatchingState& operator=(const FMotionMatchingState& Other) = default;
+	FMotionMatchingState& operator=(FMotionMatchingState&& Other) = default;
+	~FMotionMatchingState() = default;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Reset the state to a default state using the current Database
 	UE_DEPRECATED(5.6, "Use other Reset signatures instead")
 	void Reset(const FTransform& ComponentTransform);
@@ -63,10 +73,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FVector GetEstimatedFutureRootMotionVelocity() const;
 
-	//@todo: fix all references to CurrentSearchResult before deprecating it
-	//UE_DEPRECATED(5.6, "Use SearchResult instead")
+	UE_DEPRECATED(5.6, "Use SearchResult instead")
 	UE::PoseSearch::FSearchResult CurrentSearchResult;
 
+	UPROPERTY(Transient)
 	FPoseSearchBlueprintResult SearchResult;
 
 	// Time since the last pose jump

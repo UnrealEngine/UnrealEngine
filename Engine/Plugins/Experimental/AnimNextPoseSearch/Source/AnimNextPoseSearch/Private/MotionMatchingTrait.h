@@ -9,6 +9,7 @@
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitSharedData.h"
 #include "TraitInterfaces/IEvaluate.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 #include "TraitInterfaces/IGroupSynchronization.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "MotionMatchingTrait.generated.h"
@@ -137,7 +138,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::AnimNext
 {
 
-struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
+struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate, IGarbageCollection
 {
 	DECLARE_ANIM_TRAIT(FMotionMatchingTrait, FAdditiveTrait)
 
@@ -158,6 +159,9 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate, IEvaluate
 
 	// IEvaluate impl
 	virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
+
+	// IGarbageCollection impl
+	virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 
 private:
 	void PublishResults(const TTraitBinding<IUpdate>& Binding) const;

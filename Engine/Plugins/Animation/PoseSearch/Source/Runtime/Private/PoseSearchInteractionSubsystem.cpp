@@ -1193,7 +1193,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	{
 		Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
 
-		if (bValidateResultAgainstAvailabilities && Result.SelectedAnim != nullptr)
+		if (bValidateResultAgainstAvailabilities && Result.SelectedAnim)
 		{
 			bool bResultValidated = false;
 

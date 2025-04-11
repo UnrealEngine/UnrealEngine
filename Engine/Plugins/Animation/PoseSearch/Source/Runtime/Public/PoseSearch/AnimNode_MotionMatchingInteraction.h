@@ -64,9 +64,10 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 
 	bool IsInteracting() const { return CurrentResult.bIsInteraction; }
 
-protected:
+private:
 	bool NeedsReset(const FAnimationUpdateContext& Context) const;
 
+	UPROPERTY(Transient)
 	FPoseSearchBlueprintResult CurrentResult;
 	FTransform MeshWithOffset = FTransform::Identity;
 	FTransform MeshWithoutOffset = FTransform::Identity;
