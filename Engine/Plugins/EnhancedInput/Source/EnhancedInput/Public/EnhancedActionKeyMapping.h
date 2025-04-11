@@ -189,8 +189,19 @@ public:
 				// Both are nullptr. Consider that as same type.
 				continue;
 			}
-			if (ObjectA->GetClass() != ObjectB->GetClass())
+			
+			const UClass* ClassA = ObjectA->GetClass();
+			const UClass* ClassB = ObjectB->GetClass();
+			
+			if (ClassA != ClassB)
 			{
+				// If the classes differ then they are not the same
+				return false;
+			}
+			
+			if (ClassA->GetDefaultObject() != ClassB->GetDefaultObject())
+			{
+				// If the default objects of these two objects differ, then they should be treated differently
 				return false;
 			}
 		}
