@@ -267,7 +267,7 @@ public:
 	bool AllowsMultipleData() const;
 	bool IsCompatible(const UPCGPin* OtherPin) const;
 	/** For checking when the new node doesn't exist yet. */
-	bool IsDownstreamCompatible(EPCGDataType UpstreamTypes) const;
+	bool IsDownstreamPinTypeCompatible(EPCGDataType UpstreamTypes) const;
 	bool CanConnect(const UPCGPin* OtherPin) const;
 
 	/** Adds edge to pin if edge does not exist. Optionally returns list of affected nodes (including the pin owner). */

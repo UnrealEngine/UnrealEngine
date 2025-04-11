@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "PropertyBagDragDropHandler.h"
 
 #include "IPropertyBagEditorGraph.h"
@@ -88,7 +86,7 @@ FReply FPropertyBagDetailsDragDropOp::DroppedOnPin(const FVector2f& ScreenPositi
 		const IPropertyBagEdGraphDragAndDrop* PropertyBagGraph = GetPropertyBagEdGraphDragAndDropInterface();
 		if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraphPin(Pin))
 		{
-			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphPin(PropertyDesc, Pin, FDeprecateSlateVector2D(GraphPosition));
+			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphPin(PropertyDesc, Pin, GraphPosition);
 		}
 	}
 
@@ -103,7 +101,7 @@ FReply FPropertyBagDetailsDragDropOp::DroppedOnNode(const FVector2f& ScreenPosit
 		if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraphNode(Node))
 		{
 			// @todo_pcg: remove return type?
-			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphNode(PropertyDesc, Node, FDeprecateSlateVector2D(GraphPosition));
+			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphNode(PropertyDesc, Node, GraphPosition);
 		}
 	}
 
@@ -116,7 +114,7 @@ FReply FPropertyBagDetailsDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& 
 	const IPropertyBagEdGraphDragAndDrop* PropertyBagGraph = GetPropertyBagEdGraphDragAndDropInterface();
 	if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraph(&Graph))
 	{
-		return PropertyBagGraph->OnPropertyBagDetailsDropOnGraph(PropertyDesc, &Graph, FDeprecateSlateVector2D(GraphPosition));
+		return PropertyBagGraph->OnPropertyBagDetailsDropOnGraph(PropertyDesc, &Graph, GraphPosition);
 	}
 
 	return FReply::Handled();

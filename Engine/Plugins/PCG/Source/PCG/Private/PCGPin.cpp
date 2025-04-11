@@ -421,7 +421,7 @@ bool UPCGPin::IsCompatible(const UPCGPin* OtherPin) const
 	return PCGPin::ArePinTypesCompatible(UpstreamTypes, DownstreamTypes);
 }
 
-bool UPCGPin::IsDownstreamCompatible(const EPCGDataType UpstreamTypes) const
+bool UPCGPin::IsDownstreamPinTypeCompatible(const EPCGDataType UpstreamTypes) const
 {
 	const EPCGDataType AllowedTypes = Properties.AllowedTypes;
 	return PCGPin::ArePinTypesCompatible(UpstreamTypes, AllowedTypes);

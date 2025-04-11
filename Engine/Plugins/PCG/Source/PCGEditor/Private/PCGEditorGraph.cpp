@@ -14,7 +14,6 @@
 #include "Nodes/PCGEditorGraphNodeInput.h"
 #include "Nodes/PCGEditorGraphNodeOutput.h"
 #include "Nodes/PCGEditorGraphNodeReroute.h"
-#include "Types/SlateVector2.h"
 
 #include "EdGraph/EdGraphPin.h"
 
@@ -48,7 +47,7 @@ namespace PCGEditorGraphUtils
 	UPCGPin* GetPCGPinFromEdGraphPin(const UEdGraphPin* Pin)
 	{
 		UEdGraphNode* GraphNode = Pin ? Pin->GetOwningNodeUnchecked() : nullptr;
-		UPCGEditorGraphNodeBase* PCGGraphNode = GraphNode ? CastChecked<UPCGEditorGraphNodeBase>(GraphNode) : nullptr;
+		UPCGEditorGraphNodeBase* PCGGraphNode = GraphNode ? CastChecked<UPCGEditorGraphNodeBase>(GraphNode, ECastCheckedType::NullAllowed) : nullptr;
 		UPCGNode* PCGNode = PCGGraphNode ? PCGGraphNode->GetPCGNode() : nullptr;
 		return PCGNode ? (Pin->Direction == EGPD_Input ? PCGNode->GetInputPin(Pin->PinName) : PCGNode->GetOutputPin(Pin->PinName)) : nullptr;
 	}
@@ -380,9 +379,9 @@ bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraphPin(const UEdGraphP
 {
 	const UPCGPin* PCGPin = PCGEditorGraphUtils::GetPCGPinFromEdGraphPin(Pin);
 	return PCGPin
-	&& !PCGPin->IsOutputPin()
-	&& (PCGPin->EdgeCount() < 1 || PCGPin->AllowsMultipleConnections())
-	&& PCGPin->IsDownstreamCompatible(EPCGDataType::Param);
+		&& !PCGPin->IsOutputPin()
+		&& (PCGPin->EdgeCount() == 0 || PCGPin->AllowsMultipleConnections())
+		&& PCGPin->IsDownstreamPinTypeCompatible(EPCGDataType::Param);
 }
 
 bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraphNode(const UEdGraphNode* Node) const
@@ -397,7 +396,7 @@ bool UPCGEditorGraph::CanReceivePropertyBagDetailsDropOnGraph(const UEdGraph* Gr
 	return true;
 }
 
-FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraphPin* Pin, const FVector2D GraphPosition) const
+FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraphPin* Pin, const FVector2f& GraphPosition) const
 {
 	const UEdGraphNode* Node = Pin ? Pin->GetOwningNode() : nullptr;
 	if (Node && Node->GetGraph() && PropertyDesc.ID.IsValid() && PropertyDesc.CachedProperty)
@@ -406,13 +405,13 @@ FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraphPin(const FPropertyBagPro
 		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
 		Action.PropertyGuid = PropertyDesc.ID;
 		Action.PropertyName = PropertyDesc.Name;
-		Action.PerformAction(Node->GetGraph(), Pin, UE::Slate::FDeprecateVector2DParameter(GraphPosition), /*bSelectNewNode=*/true);
+		Action.PerformAction(Node->GetGraph(), Pin, GraphPosition, /*bSelectNewNode=*/true);
 	}
 
 	return FReply::Handled();
 }
 
-FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraph* Graph, const FVector2D GraphPosition) const
+FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagPropertyDesc& PropertyDesc, UEdGraph* Graph, const FVector2f& GraphPosition) const
 {
 	if (Graph && PropertyDesc.ID.IsValid() && PropertyDesc.CachedProperty)
 	{
@@ -420,7 +419,7 @@ FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagProper
 		Action.SettingsClass = UPCGUserParameterGetSettings::StaticClass();
 		Action.PropertyGuid = PropertyDesc.ID;
 		Action.PropertyName = PropertyDesc.Name;
-		Action.PerformAction(Graph, nullptr, UE::Slate::FDeprecateVector2DParameter(GraphPosition), /*bSelectNewNode=*/true);
+		Action.PerformAction(Graph, nullptr, GraphPosition, /*bSelectNewNode=*/true);
 	}
 
 	return FReply::Handled();
