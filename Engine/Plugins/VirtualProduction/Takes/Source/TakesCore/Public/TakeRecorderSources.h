@@ -24,6 +24,7 @@ struct FTakeRecorderSourcesSettings
 	bool bSaveRecordedAssets;
 	bool bAutoLock;
 	bool bRemoveRedundantTracks;
+	FTransform TransformOrigin;
 };
 
 /**

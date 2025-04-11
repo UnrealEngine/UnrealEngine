@@ -153,6 +153,8 @@ public:
 	static void SplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time, bool bDeleteKeys);
 	static bool CanSplitSection(const TSet<UMovieSceneSection*>& Sections, FQualifiedFrameTime Time);
 
+	static FTransform GetTransformOriginForFocusedSequence(TSharedPtr<ISequencer> InSequencer);
+
 	/**
 	 * Parse a shot name into its components.
 	 *

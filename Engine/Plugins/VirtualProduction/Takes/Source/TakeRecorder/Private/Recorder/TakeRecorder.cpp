@@ -53,6 +53,7 @@
 // LevelEditor includes
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
+#include "MovieSceneToolHelpers.h"
 #include "Misc/GuardCVar.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -843,9 +844,14 @@ void UTakeRecorder::PreRecord()
 	TakeRecorderSourcesSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
 	TakeRecorderSourcesSettings.bAutoLock = Parameters.User.bAutoLock;
 
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (Sequencer)
+	{
+		TakeRecorderSourcesSettings.TransformOrigin = MovieSceneToolHelpers::GetTransformOriginForFocusedSequence(Sequencer);
+	}
+
 	Sources->SetSettings(TakeRecorderSourcesSettings);
 
-	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	if (!Parameters.bDisableRecordingAndSave)
 	{
 		UMovieScene* MovieScene = SequenceAsset->GetMovieScene();

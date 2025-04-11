@@ -978,54 +978,7 @@ void F3DTransformTrackEditor::GetTransformKeys( const TOptional<FTransformData>&
 
 FTransform F3DTransformTrackEditor::GetTransformOrigin() const
 {
-	FTransform TransformOrigin;
-
-	const IMovieScenePlaybackClient*  Client       = GetSequencer()->GetPlaybackClient();
-	const UObject*                    InstanceData = Client ? Client->GetInstanceData() : nullptr;
-	const IMovieSceneTransformOrigin* RawInterface = Cast<const IMovieSceneTransformOrigin>(InstanceData);
-
-	const bool bHasInterface = RawInterface || (InstanceData && InstanceData->GetClass()->ImplementsInterface(UMovieSceneTransformOrigin::StaticClass()));
-	if (bHasInterface)
-	{
-		// Retrieve the current origin
-		TransformOrigin = RawInterface ? RawInterface->GetTransformOrigin() : IMovieSceneTransformOrigin::Execute_BP_GetTransformOrigin(InstanceData);
-	}
-	
-	const TArray<FMovieSceneSequenceID>& Hierarchy = GetSequencer()->GetSubSequenceHierarchy();
-
-	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
-	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
-	if(!EntityLinker)
-	{
-		return TransformOrigin;
-	}
-
-	const UMovieSceneTransformOriginSystem* TransformOriginSystem = EntityLinker->FindSystem<UMovieSceneTransformOriginSystem>();
-
-	if(!TransformOriginSystem)
-	{
-		return TransformOrigin;
-	}
-	
-	const TSparseArray<FTransform>& TransformOrigins = TransformOriginSystem->GetTransformOriginsByInstanceID();
-	const TMap<FMovieSceneSequenceID, UE::MovieScene::FInstanceHandle> SequenceIDToInstanceHandle = TransformOriginSystem->GetSequenceIDToInstanceHandle();
-
-	// Transform Origins will be pre-multiplied at this step, so only retrieve the entry for the currently focused sub-sequence.
-	if(Hierarchy.Num())
-	{
-		const FMovieSceneSequenceID CurrentSequence = Hierarchy.Last();
-		if(SequenceIDToInstanceHandle.Contains(CurrentSequence))
-		{
-			const UE::MovieScene::FInstanceHandle CurrentHandle = SequenceIDToInstanceHandle[CurrentSequence];
-			if(TransformOrigins.IsValidIndex(CurrentHandle.InstanceID))
-			{
-				// Override the root origin 
-				TransformOrigin = TransformOrigins[CurrentHandle.InstanceID];
-			}
-		}
-	}
-
-	return TransformOrigin;
+	return MovieSceneToolHelpers::GetTransformOriginForFocusedSequence(GetSequencer());
 }
 
 FTransform F3DTransformTrackEditor::GetRootMotionOffset(UObject* AnimatedObject) const

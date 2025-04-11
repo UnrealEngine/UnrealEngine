@@ -158,6 +158,10 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 				}
 			}
 		}
+		else if (BufferedTransforms.Times.Num() > 0)
+		{
+			BufferedTransforms.PostMultTransform(OwningTakeRecorderSource->GetTrackRecorderSettings().TransformOrigin.Inverse());
+		}
 	}
 
  	// Try to 're-wind' rotations that look like axis flips

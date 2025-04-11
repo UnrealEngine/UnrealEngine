@@ -1712,6 +1712,8 @@ FTrackRecorderSettings UTakeRecorderActorSource::GetTrackRecorderSettings() cons
 	TrackRecorderSettings.IncludeAnimationNames = IncludeAnimationNames;
 	TrackRecorderSettings.ExcludeAnimationNames = ExcludeAnimationNames;
 
+	TrackRecorderSettings.TransformOrigin = Sources->GetSettings().TransformOrigin;
+
 	return TrackRecorderSettings;
 }
 
