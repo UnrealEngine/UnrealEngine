@@ -1133,9 +1133,12 @@ private:
 			Algo::Transform(InResult.AssetPaths, NewSections,
 				[this](const FString& AssetPath)
 				{
+					FDirectoryPath DirPath;
+					DirPath.Path = AssetPath;
+
 					return FMetaHumanCharacterWardrobeAssetsSection
 					{
-						.ContentDirectoryToMonitor = AssetPath,
+						.ContentDirectoryToMonitor = MoveTemp(DirPath),
 						.SlotName = SlotName,
 						.ClassesToFilter = Sections[0].ClassesToFilter, // Use the same filter as the default one
 					};
