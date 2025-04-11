@@ -77,7 +77,7 @@ public:
 	EMovieSceneRootMotionDestination RootDestination;
 
 	FTransform ActorTransform;
-	FTransform ComponentToWorldTransform;
+	FTransform ComponentToActorTransform;
 
 private:
 
