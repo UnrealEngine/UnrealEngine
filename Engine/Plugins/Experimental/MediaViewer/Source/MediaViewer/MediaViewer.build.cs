@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
 using UnrealBuildTool;
 
 public class MediaViewer : ModuleRules
@@ -32,6 +31,7 @@ public class MediaViewer : ModuleRules
 				"Projects",
 				"PropertyEditor",
 				"RenderCore",
+				"RHI",
 				"SlateCore",
 				"Slate",
 				"ToolWidgets",

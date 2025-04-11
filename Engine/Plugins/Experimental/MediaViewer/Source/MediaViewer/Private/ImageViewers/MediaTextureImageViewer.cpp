@@ -169,6 +169,16 @@ FMediaTextureImageViewer::FMediaTextureImageViewer(const FGuid& InId, TNotNull<U
 	})
 {
 	MediaTextureSettings.MediaTexture = InMediaTexture;
+
+	const FIntPoint Size = {
+		FMath::RoundToInt(InMediaTexture->GetSurfaceWidth()),
+		FMath::RoundToInt(InMediaTexture->GetSurfaceHeight())
+	};
+
+	if (Size.X < 2 || Size.Y < 2)
+	{
+		return;
+	}
 	
 	MediaTextureSettings.TextureRenderMaterial = UMaterialInstanceDynamic::Create(
 		FMediaViewerUtils::GetTextureRenderMaterial(),
@@ -263,10 +273,21 @@ void FMediaTextureImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams,
 {
 	if (MediaTextureSettings.bRealTime)
 	{
-		FMediaViewerUtils::RenderMaterial(
-			MediaTextureSettings.TextureRenderMaterial,
-			MediaTextureSettings.RenderTarget
-		);
+		if (UMediaTexture* MediaTexture = MediaTextureSettings.MediaTexture)
+		{
+			const FIntPoint Size = {
+				FMath::RoundToInt(MediaTexture->GetSurfaceWidth()),
+				FMath::RoundToInt(MediaTexture->GetSurfaceHeight())
+			};
+
+			if (Size.X > 1 && Size.Y > 1)
+			{
+				FMediaViewerUtils::RenderMaterial(
+					MediaTextureSettings.TextureRenderMaterial,
+					MediaTextureSettings.RenderTarget
+				);
+			}
+		}
 	}
 
 	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);

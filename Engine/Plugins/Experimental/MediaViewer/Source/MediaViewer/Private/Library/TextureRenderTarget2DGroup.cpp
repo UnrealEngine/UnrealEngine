@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Library/MediaViewerLibraryTextureRenderTarget2DGroup.h"
+#include "Library/TextureRenderTarget2DGroup.h"
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "ImageViewers/TextureRenderTarget2DImageViewer.h"
@@ -8,29 +8,29 @@
 #include "MediaViewerUtils.h"
 #include "UObject/UObjectIterator.h"
 
-#define LOCTEXT_NAMESPACE "MediaViewerLibraryTextureRenderTarget2DGroup"
+#define LOCTEXT_NAMESPACE "TextureRenderTarget2DGroup"
 
 namespace UE::MediaViewer::Private
 {
 
-FMediaViewerLibraryTextureRenderTarget2DGroup::FMediaViewerLibraryTextureRenderTarget2DGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary)
-	: FMediaViewerLibraryTextureRenderTarget2DGroup(InLibrary, FGuid::NewGuid())
+FTextureRenderTarget2DGroup::FTextureRenderTarget2DGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary)
+	: FTextureRenderTarget2DGroup(InLibrary, FGuid::NewGuid())
 {
 }
 
-FMediaViewerLibraryTextureRenderTarget2DGroup::FMediaViewerLibraryTextureRenderTarget2DGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary, 
+FTextureRenderTarget2DGroup::FTextureRenderTarget2DGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary, 
 	const FGuid& InGuid)
 	: FMediaViewerLibraryDynamicGroup(
 		InLibrary,
 		InGuid,
 		LOCTEXT("RenderTargets", "Render Targets"),
 		LOCTEXT("RenderTargetsTooltip", "The available render targets."),
-		FGenerateItems::CreateStatic(&FMediaViewerLibraryTextureRenderTarget2DGroup::GetTextureRenderTarget2DItems)
+		FGenerateItems::CreateStatic(&FTextureRenderTarget2DGroup::GetTextureRenderTarget2DItems)
 	)
 {
 }
 
-TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaViewerLibraryTextureRenderTarget2DGroup::GetTextureRenderTarget2DItems()
+TArray<TSharedRef<FMediaViewerLibraryItem>> FTextureRenderTarget2DGroup::GetTextureRenderTarget2DItems()
 {
 	TArray<TSharedRef<FMediaViewerLibraryItem>> TextureRenderTarget2DItems;
 
@@ -39,6 +39,11 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaViewerLibraryTextureRenderTarg
 	for (UTextureRenderTarget2D* TextureRenderTarget2D : TObjectRange<UTextureRenderTarget2D>())
 	{
 		if (TextureRenderTarget2D->IsTemplate())
+		{
+			continue;
+		}
+
+		if (TextureRenderTarget2D->HasAssetUserDataOfClass(UMediaViewerUserData::StaticClass()))
 		{
 			continue;
 		}

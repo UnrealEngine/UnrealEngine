@@ -3,6 +3,7 @@
 #include "ImageViewer/MediaImageViewer.h"
 
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Math/Vector2D.h"
 #include "Misc/TVariant.h"
 #include "Widgets/SMediaViewer.h"
@@ -27,6 +28,11 @@ FMediaImageViewer::~FMediaImageViewer()
 {
 	static_cast<FStructOnScope&>(PanelSettings.Get()).Destroy();
 	static_cast<FStructOnScope&>(PaintSettings.Get()).Destroy();
+}
+
+void FMediaImageViewer::UpdateId(const FGuid& InId)
+{
+	ImageInfo.Id = InId;
 }
 
 void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
@@ -157,12 +163,24 @@ void FMediaImageViewer::PaintPanel(FMediaImagePaintParams& InPaintParams, const 
 
 void FMediaImageViewer::PaintImage(FMediaImagePaintParams& InPaintParams, const FMediaImagePaintGeometry& InPaintGeometry)
 {
+	if (!Brush.IsValid())
+	{
+		return;
+	}
+
+	ESlateDrawEffect DrawEffects = ESlateDrawEffect::NoPixelSnapping;
+	
+	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Brush->GetResourceObject()))
+	{
+		DrawEffects |= ESlateDrawEffect::PreMultipliedAlpha | ESlateDrawEffect::NoGamma;
+	}
+
 	FSlateDrawElement::MakeBox(
 		InPaintParams.DrawElements,
 		InPaintParams.LayerId,
 		InPaintGeometry.Geometry,
 		Brush.Get(),
-		ESlateDrawEffect::NoPixelSnapping,
+		DrawEffects,
 		GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity)
 	);
 

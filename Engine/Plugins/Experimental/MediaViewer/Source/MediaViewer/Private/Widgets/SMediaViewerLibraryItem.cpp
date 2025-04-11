@@ -73,7 +73,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 	TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
-		.Padding(15.f, 5.f, 0.f, 5.f)
+		.Padding(0.f, 5.f, 0.f, 5.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SImage)
@@ -127,7 +127,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 
 	Box->AddSlot()
 		.AutoWidth()
-		.Padding(3.f, 5.f, 0.f, 5.f)
+		.Padding(3.f, 5.f, 3.f, 5.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SButton)
@@ -147,7 +147,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 		Box->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(3.f, 5.f, 5.f, 5.f)
+			.Padding(0.f, 5.f, 3.f, 5.f)
 			[
 				SNew(SButton)
 				.ContentPadding(FMargin(3.f, 5.f, 3.f, 6.f))
@@ -170,6 +170,7 @@ void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedR
 			.Visibility(this, &SMediaViewerLibraryItem::GetHoverVisibility)
 		]
 		+ SOverlay::Slot()
+		.Padding(0.f, 0.f, 2.f, 0.f)
 		[
 			Box
 		];

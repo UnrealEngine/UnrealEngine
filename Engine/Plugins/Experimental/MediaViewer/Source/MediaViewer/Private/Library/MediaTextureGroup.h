@@ -10,12 +10,12 @@ namespace UE::MediaViewer::Private
 /**
  * A group that generates entries based on available UMediaTextures.
 */
-struct FMediaViewerLibraryMediaTextureGroup : public FMediaViewerLibraryDynamicGroup
+struct FMediaTextureGroup : public FMediaViewerLibraryDynamicGroup
 {
-	FMediaViewerLibraryMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary);
-	FMediaViewerLibraryMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary, const FGuid& InId);
+	FMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary);
+	FMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary, const FGuid& InId);
 
-	virtual ~FMediaViewerLibraryMediaTextureGroup() override = default;
+	virtual ~FMediaTextureGroup() override = default;
 
 protected:
 	static TArray<TSharedRef<FMediaViewerLibraryItem>> GetMediaTextureItems();

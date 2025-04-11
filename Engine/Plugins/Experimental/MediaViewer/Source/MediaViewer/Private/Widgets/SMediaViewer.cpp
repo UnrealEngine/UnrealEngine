@@ -102,7 +102,7 @@ void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& I
 
 	TSharedRef<SSidebar> Sidebar = SNew(SSidebar, SidebarContainer)
 		.TabLocation(ESidebarTabLocation::Left)
-		.InitialDrawerSize(0.5f)
+		.InitialDrawerSize(0.25f)
 		.OnGetContent(FOnGetContent::CreateSPLambda(
 			this,
 			[this]
@@ -112,7 +112,7 @@ void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& I
 		);
 
 	FSidebarState SidebarState;
-	SidebarState.SetDrawerSizes(0.5f, 0.5f);
+	SidebarState.SetDrawerSizes(0.25f, 0.25f);
 
 	SidebarContainer->RebuildSidebar(Sidebar, SidebarState);
 

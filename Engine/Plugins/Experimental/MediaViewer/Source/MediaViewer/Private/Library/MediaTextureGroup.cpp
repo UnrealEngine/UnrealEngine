@@ -1,35 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Library/MediaViewerLibraryMediaTextureGroup.h"
+#include "Library/MediaTextureGroup.h"
 
 #include "ImageViewers/MediaTextureImageViewer.h"
 #include "Library/MediaViewerLibraryItem.h"
 #include "MediaTexture.h"
 #include "UObject/UObjectIterator.h"
 
-#define LOCTEXT_NAMESPACE "MediaViewerLibraryMediaTextureGroup"
+#define LOCTEXT_NAMESPACE "MediaTextureGroup"
 
 namespace UE::MediaViewer::Private
 {
 
-FMediaViewerLibraryMediaTextureGroup::FMediaViewerLibraryMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary)
-	: FMediaViewerLibraryMediaTextureGroup(InLibrary, FGuid::NewGuid())
+FMediaTextureGroup::FMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary)
+	: FMediaTextureGroup(InLibrary, FGuid::NewGuid())
 {
 }
 
-FMediaViewerLibraryMediaTextureGroup::FMediaViewerLibraryMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary,
+FMediaTextureGroup::FMediaTextureGroup(const TSharedRef<IMediaViewerLibrary>& InLibrary,
 	const FGuid& InGuid)
 	: FMediaViewerLibraryDynamicGroup(
 		InLibrary,
 		InGuid,
 		LOCTEXT("MediaTextures", "Media Textures"),
 		LOCTEXT("MediaTexturesTooltip", "The available media textures."),
-		FGenerateItems::CreateStatic(&FMediaViewerLibraryMediaTextureGroup::GetMediaTextureItems)
+		FGenerateItems::CreateStatic(&FMediaTextureGroup::GetMediaTextureItems)
 	)
 {
 }
 
-TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaViewerLibraryMediaTextureGroup::GetMediaTextureItems()
+TArray<TSharedRef<FMediaViewerLibraryItem>> FMediaTextureGroup::GetMediaTextureItems()
 {
 	TArray<TSharedRef<FMediaViewerLibraryItem>> MediaTextureItems;
 

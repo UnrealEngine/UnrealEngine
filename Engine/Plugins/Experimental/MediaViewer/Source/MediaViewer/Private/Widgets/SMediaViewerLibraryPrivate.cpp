@@ -5,12 +5,13 @@
 #include "ImageViewers/ColorImageViewer.h"
 #include "IMediaViewerModule.h"
 #include "LevelEditor.h"
+#include "Library/LevelEditorViewportGroup.h"
+#include "Library/MediaTextureGroup.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryIni.h"
 #include "Library/MediaViewerLibraryItem.h"
-#include "Library/MediaViewerLibraryMediaTextureGroup.h"
-#include "Library/MediaViewerLibraryTextureRenderTarget2DGroup.h"
+#include "Library/TextureRenderTarget2DGroup.h"
 #include "MediaViewer.h"
 #include "Misc/Optional.h"
 #include "Widgets/MediaViewerDelegates.h"
@@ -52,8 +53,9 @@ void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TShar
 
 	TSharedRef<FMediaViewerLibrary> LibraryImpl = GetLibrary();
 
-	LibraryImpl->AddGroup(MakeShared<FMediaViewerLibraryMediaTextureGroup>(LibraryImpl));
-	LibraryImpl->AddGroup(MakeShared<FMediaViewerLibraryTextureRenderTarget2DGroup>(LibraryImpl));
+	LibraryImpl->AddGroup(MakeShared<FMediaTextureGroup>(LibraryImpl));
+	LibraryImpl->AddGroup(MakeShared<FTextureRenderTarget2DGroup>(LibraryImpl));
+	LibraryImpl->AddGroup(MakeShared<FLevelEditorViewportGroup>(LibraryImpl));
 }
 
 TSharedRef<FMediaViewerLibrary> SMediaViewerLibraryPrivate::GetLibrary() const
@@ -83,7 +85,17 @@ void SMediaViewerLibraryPrivate::OnImageViewerOpened(const TSharedRef<FMediaImag
 			return;
 		}
 
-		LibraryImpl->AddItem(Item.ToSharedRef());
+		TSharedPtr<FMediaViewerLibraryItem> ExistingItem = LibraryImpl->FindItemByValue(Item->GetItemType(), Item->GetStringValue());
+
+		if (ExistingItem)
+		{
+			Item = ExistingItem;
+			InImageViewer->UpdateId(ExistingItem->GetId());
+		}
+		else
+		{
+			LibraryImpl->AddItem(Item.ToSharedRef());
+		}
 	}
 
 	HistoryGroup->RemoveItem(Item->GetId());

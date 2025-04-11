@@ -11,6 +11,7 @@
 #include "IStructureDetailsView.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/IntPoint.h"
 #include "Misc/TVariant.h"
 #include "Modules/ModuleManager.h"
 #include "PixelFormat.h"
@@ -153,17 +154,24 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaViewerUtils::GetPixelColor(TArra
 	return ColorVariant;
 }
 
-UTextureRenderTarget2D* FMediaViewerUtils::RenderMaterial(TNotNull<UMaterialInterface*> InMaterial)
+UTextureRenderTarget2D* FMediaViewerUtils::CreateRenderTarget(const FIntPoint& InSize, bool bInTransparent)
 {
 	UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
 	check(RenderTarget);
 	RenderTarget->RenderTargetFormat = RTF_RGBA8;
-	RenderTarget->ClearColor = InMaterial->IsUIMaterial() ? FLinearColor::Transparent : FLinearColor::Black;
-	RenderTarget->bAutoGenerateMips = true;
+	RenderTarget->bAutoGenerateMips = false;
 	RenderTarget->bCanCreateUAV = false;
-	RenderTarget->InitAutoFormat(256, 256);
+	RenderTarget->ClearColor = bInTransparent ? FLinearColor::Transparent : FLinearColor::Black;
+	RenderTarget->InitAutoFormat(InSize.X, InSize.Y);
 	RenderTarget->UpdateResourceImmediate(true);
 	RenderTarget->AddAssetUserData(NewObject<UMediaViewerUserData>(RenderTarget));
+
+	return RenderTarget;
+}
+
+UTextureRenderTarget2D* FMediaViewerUtils::RenderMaterial(TNotNull<UMaterialInterface*> InMaterial)
+{
+	UTextureRenderTarget2D* RenderTarget = CreateRenderTarget(FIntPoint(256, 256), InMaterial->IsUIMaterial());
 
 	RenderMaterial(InMaterial, TNotNull<UTextureRenderTarget2D*>(RenderTarget));
 

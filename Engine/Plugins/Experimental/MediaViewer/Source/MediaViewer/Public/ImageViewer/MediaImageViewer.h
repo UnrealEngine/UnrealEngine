@@ -179,6 +179,13 @@ public:
 	const FMediaImageViewerInfo& GetInfo() const { return ImageInfo; }
 
 	virtual bool IsValid() const { return ImageInfo.Id.IsValid(); }
+	
+	/** 
+	 * Called, for instance, when an image is dropped into the viewer and it creates an image viewer,
+	 * but the image already exists in the library. This image viewer should have its id updated to 
+	 * reflect the id already in the library.
+	 */
+	void UpdateId(const FGuid& InId);
 
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const = 0;
 
