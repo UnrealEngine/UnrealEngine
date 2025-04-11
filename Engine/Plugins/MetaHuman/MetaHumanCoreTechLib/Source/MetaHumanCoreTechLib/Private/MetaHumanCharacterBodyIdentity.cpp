@@ -45,8 +45,7 @@ struct FMetaHumanCharacterBodyIdentity::FState::FImpl
 	
 	FCriticalSection* StateCS;
 
-	EMetaHumanCharacterBodySystem BodyType = EMetaHumanCharacterBodySystem::Blendable;
-	EMetaHumanBodyType LegacyBodyType = EMetaHumanBodyType::f_med_nrw;
+	EMetaHumanBodyType MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
 };
 
 FMetaHumanCharacterBodyIdentity::FMetaHumanCharacterBodyIdentity()
@@ -472,50 +471,30 @@ void FMetaHumanCharacterBodyIdentity::FState::Reset()
 	//Impl->BodyShapeState = NewBodyShapeState;
 }
 
-void FMetaHumanCharacterBodyIdentity::FState::SetBodyType(EMetaHumanCharacterBodySystem InBodyType)
+EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetMetaHumanBodyType() const
 {
-	if (InBodyType != Impl->BodyType)
+	return Impl->MetaHumanBodyType;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType)
+{
+	Impl->MetaHumanBodyType = InMetaHumanBodyType;
+
+	if (InMetaHumanBodyType != EMetaHumanBodyType::BlendableBody)
 	{
-		Impl->BodyType = InBodyType;
-		
-		if (InBodyType == EMetaHumanCharacterBodySystem::Blendable)
+		if (const int32* LegacyBodyTypeIndex = Impl->BodyTypeLegacyIndexMap->Find(InMetaHumanBodyType))
 		{
-			FScopeLock lock(Impl->StateCS);
 			std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
-			Impl->MHCBodyAPI->Evaluate(*NewBodyShapeState);
+			Impl->MHCBodyAPI->SelectLegacyBody(*NewBodyShapeState, static_cast<int>(*LegacyBodyTypeIndex), false);
 			Impl->MHCBodyState = NewBodyShapeState;
 		}
+		else
+		{
+			FString BodyTypeName;
+			UEnum::GetValueAsString(InMetaHumanBodyType).Split("::", nullptr, &BodyTypeName);
+			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to set legacy combined dna body type %s"), *BodyTypeName);
+		}
 	}
-}
-
-EMetaHumanCharacterBodySystem FMetaHumanCharacterBodyIdentity::FState::GetBodyType() const
-{
-	return Impl->BodyType;
-}
-
-void FMetaHumanCharacterBodyIdentity::FState::SetLegacyBodyType(EMetaHumanBodyType InBodyType)
-{
-	Impl->LegacyBodyType = InBodyType;
-
-	if (const int32* LegacyBodyTypeIndex = Impl->BodyTypeLegacyIndexMap->Find(InBodyType))
-	{
-		FScopeLock lock(Impl->StateCS);
-		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
-
-		Impl->MHCBodyAPI->SelectLegacyBody(*NewBodyShapeState, static_cast<int>(*LegacyBodyTypeIndex));
-		Impl->MHCBodyState = NewBodyShapeState;
-	}
-	else
-	{
-		FString BodyTypeName;
-		UEnum::GetValueAsString(InBodyType).Split("::", nullptr, &BodyTypeName);
-		UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to set legacy combined dna body type %s"), *BodyTypeName);
-	}
-}
-
-EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetLegacyBodyType() const
-{
-	return Impl->LegacyBodyType;
 }
 
 bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
@@ -583,8 +562,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Serialize(FSharedBuffer& OutArchiv
 	pma::ScopedPtr<dna::MemoryStream> MemStream = pma::makeScoped<dna::MemoryStream>();
 	Impl->MHCBodyAPI->DumpState(*(Impl->MHCBodyState), MemStream.get());
 	terse::BinaryOutputArchive<trio::BoundedIOStream> archive{MemStream.get()};
-	archive(static_cast<uint8>(Impl->BodyType));
-	archive(static_cast<uint8>(Impl->LegacyBodyType));
+	archive(static_cast<uint8>(Impl->MetaHumanBodyType));
 
 	MemStream->seek(0);
 
@@ -610,18 +588,11 @@ bool FMetaHumanCharacterBodyIdentity::FState::Deserialize(const FSharedBuffer& I
 		{
 			terse::BinaryInputArchive<trio::BoundedIOStream> archive{MemStream.get()};
 			uint8 BodyType = 0;
-			uint8 LegacyBodyType = 0;
 			archive(BodyType);
-			archive(LegacyBodyType);
 
 			Impl->MHCBodyState = NewBodyShapeState;
-			Impl->BodyType = static_cast<EMetaHumanCharacterBodySystem>(BodyType);
-			Impl->LegacyBodyType = static_cast<EMetaHumanBodyType>(LegacyBodyType);
-
-			if (Impl->BodyType == EMetaHumanCharacterBodySystem::Legacy)
-			{
-				SetLegacyBodyType(Impl->LegacyBodyType);
-			}
+			EMetaHumanBodyType MetaHumanBodyType = static_cast<EMetaHumanBodyType>(BodyType);
+			SetMetaHumanBodyType(MetaHumanBodyType);
 
 			return true;
 		}

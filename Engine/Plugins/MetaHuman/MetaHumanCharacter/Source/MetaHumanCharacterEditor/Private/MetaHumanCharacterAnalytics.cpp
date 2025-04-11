@@ -40,21 +40,14 @@ namespace UE::MetaHuman::Analytics
 			if (UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get())
 			{
 				TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterEditorSubsystem->GetBodyState(InMetaHumanCharacter);
-				EMetaHumanCharacterBodySystem BodySystem = BodyState->GetBodyType();
-				switch (BodySystem)
-				{
-				case EMetaHumanCharacterBodySystem::Legacy:
-				{
-					EMetaHumanBodyType BodyType = BodyState->GetLegacyBodyType();
-					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("LegacyBodyType"), static_cast<int32>(BodyType)));
-				}
-				break;
-				case EMetaHumanCharacterBodySystem::Blendable:
+				EMetaHumanBodyType BodyType = BodyState->GetMetaHumanBodyType();
+				if (BodyType == EMetaHumanBodyType::BlendableBody)
 				{
 					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("BlendableBody"), true));
 				}
-				break;
-				default:;
+				else
+				{
+					EventAttributes.Add(FAnalyticsEventAttribute(TEXT("LegacyBodyType"), static_cast<int32>(BodyType)));
 				}
 			}
 		}

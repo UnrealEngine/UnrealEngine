@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Widgets/Input/NumericTypeInterface.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Views/SListView.h"
 #include "Styling/ISlateStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -74,6 +75,7 @@ private:
 	NumericType MaxValue = 100.0;
 
 	TSharedPtr<INumericTypeInterface<NumericType>> InterfaceAttr;
+	TSharedPtr<SSpinBox<float>> SpinBox;
 };
 
 /** Displays a widget for a parametric constraint in body parametric tool */

@@ -400,8 +400,9 @@ void MetaHumanCreatorBodyAPI::SelectLegacyBody(State& State, int LegacyBodyIndex
 {
     if ((LegacyBodyIndex >= 0) && (LegacyBodyIndex < NumLegacyBodies()))
     {
-        State.m->legacyBodyIndex = LegacyBodyIndex;
-        m->ptr.SetCustomGeometryToState(*State.m->ptr, m->legacyBodies[LegacyBodyIndex], Fit);
+        auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+        m->ptr.SetCustomGeometryToState(*newBodyShapeState, m->legacyBodies[LegacyBodyIndex], Fit);
+        State.m->ptr = newBodyShapeState;	
     }
 }
 

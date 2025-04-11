@@ -14,8 +14,7 @@ UENUM()
 enum class EMetaHumanCharacterBodyEditingTool : uint8
 {
 	Model,
-	Blend,
-	Legacy
+	Blend
 };
 
 UCLASS()
@@ -85,15 +84,32 @@ public:
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
 };
 
+UENUM()
+enum class EMetaHumanCharacterFixedBodyToolHeight : uint8
+{
+	Short,
+	Average,
+	Tall
+};
+
 UCLASS()
 class UMetaHumanCharacterFixedCompatibilityBodyProperties : public UMetaHumanCharacterBodyModelSubToolBase
 {
 	GENERATED_BODY()
 
 public:
+	
+	UPROPERTY(EditAnywhere, Category = "Body")
+	EMetaHumanCharacterFixedBodyToolHeight Height = EMetaHumanCharacterFixedBodyToolHeight::Average;
 
-	UPROPERTY(EditAnywhere, Category = "Test")
-	bool bFixedProperty = true;
+	UPROPERTY(EditAnywhere, Category = "Body")
+	EMetaHumanBodyType MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
+
+	int32 GetHeightIndex() const { return static_cast<int32>(Height); }
+	void UpdateHeightFromBodyType();
+
+	void OnBodyStateChanged();
+	void OnMetaHumanBodyTypeChanged();
 };
 
 UCLASS()
@@ -112,89 +128,11 @@ public:
 
 	void SetEnabledSubTool(UMetaHumanCharacterBodyModelSubToolBase* InSubTool, bool bInEnabled);
 
-private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterParametricBodyProperties> ParametricBodyProperties;
 	
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterFixedCompatibilityBodyProperties> FixedCompatibilityBodyProperties;
-};
-
-UENUM()
-enum class EMetaHumanCharacterLegacyBodyToolHeight : uint8
-{
-	Short,
-	Average,
-	Tall
-};
-
-/**
- * Body types per height Gender_BMI
- */
-
-UENUM()
-enum class EMetaHumanCharacterLegacyBodyToolType : uint8
-{
-	F_NRW,
-	F_OVW,
-	F_UNW,
-	M_NRW,
-	M_OVW,
-	M_UNW,
-};
-
-UCLASS()
-class UMetaHumanCharacterEditorLegacyBodyToolProperties : public UInteractiveToolPropertySet
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(EditAnywhere, Category = "Body")
-	EMetaHumanCharacterLegacyBodyToolHeight Height = EMetaHumanCharacterLegacyBodyToolHeight::Average;
-
-	UPROPERTY(EditAnywhere, Category = "Body")
-	EMetaHumanCharacterLegacyBodyToolType BodyType = EMetaHumanCharacterLegacyBodyToolType::F_NRW;
-
-	int32 GetHeightIndex() const { return int32(Height); }
-	
-	static EMetaHumanBodyType GetMetaHumanBodyType(const UMetaHumanCharacterEditorLegacyBodyToolProperties* InLegacyBodyToolProperties);
-	static int32 GetHeightFromMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType);
-	static void SetPropertiesFromMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, UMetaHumanCharacterEditorLegacyBodyToolProperties* OutLegacyBodyToolProperties);
-};
-
-/**]
- * The Legacy Body Tool allows the user to set a legacy body type as the mesh
- */
-UCLASS()
-class UMetaHumanCharacterEditorLegacyBodyTool : public USingleTargetWithSelectionTool
-{
-	GENERATED_BODY()
-
-public:
-
-	//~Begin UInteractiveTool interface
-	virtual void Setup() override;
-	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	
-	virtual bool HasCancel() const override { return true; }
-	virtual bool HasAccept() const override { return true; }
-	virtual bool CanAccept() const override { return true; }
-	//~End UInteractiveTool interface
-
-private:
-	// Properties of the Legacy Body Tool. These are displayed in the details panel when the tool is activated
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorLegacyBodyToolProperties> LegacyBodyProperties;
-
-	// Reference to the MetaHumanCharacterActor being edited
-	UPROPERTY()
-	TObjectPtr<class UMetaHumanCharacter> MetaHumanCharacter;
-
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState;
-
-private:
-	void OnBodyTypeChanged();
 };
 
 

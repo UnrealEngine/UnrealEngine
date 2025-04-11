@@ -9,12 +9,6 @@
 
 struct FMetaHumanRigEvaluatedState;
 
-enum class EMetaHumanCharacterBodySystem : uint8
-{
-	Blendable,
-	Legacy
-};
-
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8
 {
@@ -120,17 +114,11 @@ public:
 	/** Reset the body to the archetype */
 	void Reset();
 
-	/** Set body system type */
-	void SetBodyType(EMetaHumanCharacterBodySystem InBodyType);
+	/** Get MetaHuman body type */
+	EMetaHumanBodyType GetMetaHumanBodyType() const;
 
-	/** Get body system type */
-	EMetaHumanCharacterBodySystem GetBodyType() const;
-	
-	/** Set legacy body type */
-	void SetLegacyBodyType(EMetaHumanBodyType InLegacyBodyType);
-
-	/** Set legacy body type */
-	EMetaHumanBodyType GetLegacyBodyType() const;
+	/** Set MetaHuman body type */
+	void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType);
 
 	/* Fit the Character to the supplied DNA */ 
 	bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);

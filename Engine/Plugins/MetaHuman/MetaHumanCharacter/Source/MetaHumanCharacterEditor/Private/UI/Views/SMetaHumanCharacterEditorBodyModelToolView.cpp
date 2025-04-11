@@ -4,6 +4,7 @@
 
 #include "Tools/MetahumanCharacterEditorBodyEditingTools.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorFixedCompatibilityPanel.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 
@@ -133,7 +134,7 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilitySubToolVi
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					CreateFixedCompatibilitySubToolViewMaterialSection()
+					CreateFixedCompatibilitySubToolViewSection()
 				]
 			];
 	}
@@ -260,9 +261,26 @@ void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(
 	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnConstraintItemsChanged(bInCommit);
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateFixedCompatibilitySubToolViewMaterialSection()
+TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateFixedCompatibilitySubToolViewSection()
 {
-	return SNullWidget::NullWidget;
+	UMetaHumanCharacterFixedCompatibilityBodyProperties* FixedCompatibilityBodyProperties = Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetFixedCompatibilityProperties());
+	FProperty* BodyTypeProperty = UMetaHumanCharacterFixedCompatibilityBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterFixedCompatibilityBodyProperties, MetaHumanBodyType));
+
+	void* FixedProperties = IsValid(FixedCompatibilityBodyProperties) ? FixedCompatibilityBodyProperties : nullptr;
+	if (!FixedProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	return
+		SAssignNew(FixedCompatibilityPanel, SMetaHumanCharacterEditorFixedCompatibilityPanel)
+		.FixedCompatabilityProperties(FixedCompatibilityBodyProperties)
+		.OnSelectionChanged_Lambda([this](uint8 InMetaHumanBodyType)
+		{
+			UMetaHumanCharacterFixedCompatibilityBodyProperties* FixedCompatibilityBodyProperties = Cast<UMetaHumanCharacterFixedCompatibilityBodyProperties>(GetFixedCompatibilityProperties());
+			FixedCompatibilityBodyProperties->MetaHumanBodyType = static_cast<EMetaHumanBodyType>(InMetaHumanBodyType);
+			FixedCompatibilityBodyProperties->OnMetaHumanBodyTypeChanged();
+		});
 }
 
 void SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified()
@@ -284,6 +302,7 @@ void SMetaHumanCharacterEditorBodyModelToolView::OnPropertySetsModified()
 					if (SubTool)
 					{
 						BodyModelTool->SetEnabledSubTool(SubTool, false);
+						FixedCompatibilityPanel->UpdateItemListFromProperties();
 					}
 				}
 			}

@@ -90,7 +90,6 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginLegacyBodyTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/BodyToolsCategory_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/MaterialsToolsCategory", Icon16));

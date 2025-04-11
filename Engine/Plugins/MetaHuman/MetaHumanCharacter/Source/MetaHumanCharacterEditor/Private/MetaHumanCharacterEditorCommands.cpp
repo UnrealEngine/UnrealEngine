@@ -91,7 +91,6 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(BeginBodyModelTool, "Model", "Tool to edit body model", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyModelParametricTool, "Parametric", "Parametric Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyFixedCompatibilityTool, "Fixed (Compatibility)", "Fixed Compatibility Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BeginLegacyBodyTool, "Legacy Body", "Legacy Body Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyBlendTool, "Blend", "Tool for body blending", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
 	UI_COMMAND(LoadHeadTools, "Head", "Head Geometry Editing", EUserInterfaceActionType::RadioButton, FInputChord{});
@@ -131,7 +130,6 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorBodyBlendTool>());
-	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorLegacyBodyTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorConformTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorHeadModelTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorResetTool>());

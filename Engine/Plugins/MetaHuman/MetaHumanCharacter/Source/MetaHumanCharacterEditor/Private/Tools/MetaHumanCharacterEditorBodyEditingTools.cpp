@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
 #include "Async/Async.h"
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
@@ -83,12 +84,6 @@ UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToo
 			BodyModelTool->SetTarget(Target);
 			return BodyModelTool;
 		}
-		case EMetaHumanCharacterBodyEditingTool::Legacy:
-		{
-			UMetaHumanCharacterEditorLegacyBodyTool* LegacyBodyTool = NewObject<UMetaHumanCharacterEditorLegacyBodyTool>(InSceneState.ToolManager);
-			LegacyBodyTool->SetTarget(Target);
-			return LegacyBodyTool;
-		}
 		case EMetaHumanCharacterBodyEditingTool::Blend:
 		{
 			UMetaHumanCharacterEditorBodyBlendTool* BlendTool = NewObject<UMetaHumanCharacterEditorBodyBlendTool>(InSceneState.ToolManager);
@@ -163,12 +158,13 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 
 	TArray<FMetaHumanCharacterBodyConstraint> BodyConstraints = BodyConstraintItemsToConstraints(BodyConstraintItems);
 	MetaHumanCharacterSubsystem->SetBodyConstraints(MetaHumanCharacter, BodyConstraints);
-	
+
 	if (bInCommitChange && PreviousBodyState.IsValid())
 	{
 		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+
 		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-		
+
 		const FText CommandChangeDescription = LOCTEXT("BodyParametricCommandChange", "Adjust Parametric Body");
 	
 		// Creates a command change that allows the user to revert back the stateZ
@@ -253,6 +249,49 @@ void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
 	}
 }
 
+void UMetaHumanCharacterFixedCompatibilityBodyProperties::UpdateHeightFromBodyType()
+{
+	const FString FixedBodyName = StaticEnum<EMetaHumanBodyType>()->GetAuthoredNameStringByValue(static_cast<int32>(MetaHumanBodyType));
+	if (FixedBodyName.Contains(TEXT("srt")))
+	{
+		Height = EMetaHumanCharacterFixedBodyToolHeight::Short;
+	}
+	else if (FixedBodyName.Contains(TEXT("tal")))
+	{
+		Height = EMetaHumanCharacterFixedBodyToolHeight::Tall;
+	}
+	else
+	{
+		Height = EMetaHumanCharacterFixedBodyToolHeight::Average;
+	}
+}
+
+
+void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnBodyStateChanged()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	MetaHumanBodyType = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter)->GetMetaHumanBodyType();
+}
+
+void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnMetaHumanBodyTypeChanged()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorBodyModelTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	MetaHumanCharacterSubsystem->SetMetaHumanBodyType(MetaHumanCharacter, MetaHumanBodyType, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+
+	const FText CommandChangeDescription = LOCTEXT("BodyFixedCompatibilityCommandChange", "Set Fixed Compatibility Body");
+	
+	// Creates a command change that allows the user to revert back the state
+	TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
+	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+}
+
 void UMetaHumanCharacterEditorBodyModelTool::Setup()
 {
 	Super::Setup();
@@ -266,27 +305,39 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
 	ParametricBodyProperties = NewObject<UMetaHumanCharacterParametricBodyProperties>(this);
-	ParametricBodyProperties->RestoreProperties(this);
-
 	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints());
-	ParametricBodyProperties->UpdateMeasurements();
-	
+	ParametricBodyProperties->UpdateMeasurements();	
 	ParametricBodyProperties->PreviousBodyState = BodyState;
 
 	FixedCompatibilityBodyProperties = NewObject<UMetaHumanCharacterFixedCompatibilityBodyProperties>(this);
-	FixedCompatibilityBodyProperties->RestoreProperties(this);
-
+	FixedCompatibilityBodyProperties->MetaHumanBodyType = BodyState->GetMetaHumanBodyType();
+	FixedCompatibilityBodyProperties->UpdateHeightFromBodyType();
+	
 	MetaHumanCharacterSubsystem->OnBodyStateChanged(MetaHumanCharacter).	AddWeakLambda(this, [this]
 	{
 		ParametricBodyProperties->OnBodyStateChanged();
+		FixedCompatibilityBodyProperties->OnBodyStateChanged();
 	});
 
 	const FMetaHumanCharacterEditorToolCommands& Commands = FMetaHumanCharacterEditorToolCommands::Get();
-	SubTools->RegisterSubTools(
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (Settings->bShowCompatibilityModeBodies)
 	{
-		{ Commands.BeginBodyModelParametricTool, ParametricBodyProperties },
-		{ Commands.BeginBodyFixedCompatibilityTool, FixedCompatibilityBodyProperties },
-	});
+		SubTools->RegisterSubTools(
+		{
+			{ Commands.BeginBodyModelParametricTool, ParametricBodyProperties },
+			{ Commands.BeginBodyFixedCompatibilityTool, FixedCompatibilityBodyProperties },
+		});
+	}
+	else
+	{
+		SubTools->RegisterSubTools(
+		{
+			{ Commands.BeginBodyModelParametricTool, ParametricBodyProperties },
+		});
+	}
+
 }
 
 void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdownType)
@@ -295,10 +346,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdo
 	
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	MetaHumanCharacterSubsystem->ApplyBodyState(MetaHumanCharacter, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-
-	ParametricBodyProperties->SaveProperties(this);
-	FixedCompatibilityBodyProperties->SaveProperties(this);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 }
 
 void UMetaHumanCharacterEditorBodyModelTool::Render(IToolsContextRenderAPI* RenderAPI)
@@ -326,102 +374,6 @@ void UMetaHumanCharacterEditorBodyModelTool::SetEnabledSubTool(UMetaHumanCharact
 	}
 }
 
-EMetaHumanBodyType UMetaHumanCharacterEditorLegacyBodyToolProperties::GetMetaHumanBodyType(const UMetaHumanCharacterEditorLegacyBodyToolProperties* InLegacyBodyToolProperties)
-{
-	check(InLegacyBodyToolProperties);
-
-	uint8 HeightIndex = (InLegacyBodyToolProperties->Height == EMetaHumanCharacterLegacyBodyToolHeight::Average) ? 0 : (InLegacyBodyToolProperties->Height == EMetaHumanCharacterLegacyBodyToolHeight::Short) ? 1 : 2;
-	uint8 GenderIndex = uint8(InLegacyBodyToolProperties->BodyType) / 3;
-	uint8 BMIIndex = uint8(InLegacyBodyToolProperties->BodyType) % 3;
-	uint8 BodyTypeIndex = (GenderIndex * 9) + (HeightIndex * 3) + BMIIndex;
-
-	EMetaHumanBodyType BodyType = EMetaHumanBodyType(BodyTypeIndex);
-	return BodyType;
-}
-
-int32 UMetaHumanCharacterEditorLegacyBodyToolProperties::GetHeightFromMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType)
-{
-	int32 EnumHeightIndex = ((uint8(InMetaHumanBodyType) / 3) % 3); // 0 == med, 1 == srt, 2 == tal
-	if (EnumHeightIndex == 2)
-	{
-		return 2; // tall height
-	}
-	else if (EnumHeightIndex == 1)
-	{
-		return 0; // short height
-	}
-	else
-	{
-		return 1; // average height
-	}
-}
-
-void UMetaHumanCharacterEditorLegacyBodyToolProperties::SetPropertiesFromMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, UMetaHumanCharacterEditorLegacyBodyToolProperties* OutLegacyBodyToolProperties)
-{
-	check(OutLegacyBodyToolProperties);
-
-	OutLegacyBodyToolProperties->Height = EMetaHumanCharacterLegacyBodyToolHeight(GetHeightFromMetaHumanBodyType(InMetaHumanBodyType));
-
-	uint8 LegacyBodyTypeIndex = uint8(InMetaHumanBodyType);	
-	uint8 LegacyGenderTypeIndex = LegacyBodyTypeIndex / 9;
-	uint8 LegacyBMITypeIndex = LegacyBodyTypeIndex % 3;
-
-	OutLegacyBodyToolProperties->BodyType = EMetaHumanCharacterLegacyBodyToolType((LegacyGenderTypeIndex * 3) + LegacyBMITypeIndex);
-}
-
-void UMetaHumanCharacterEditorLegacyBodyTool::Setup()
-{
-	Super::Setup();
-
-	SetToolDisplayName(LOCTEXT("LegacyBodyToolName", "Legacy Body"));
-
-	LegacyBodyProperties = NewObject<UMetaHumanCharacterEditorLegacyBodyToolProperties>(this);
-	AddToolPropertySource(LegacyBodyProperties);
-
-	MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(MetaHumanCharacter);
-
-	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-	OriginalState = Subsystem->CopyBodyState(MetaHumanCharacter);
-
-	// Set legacy body type properties based on state
-	EMetaHumanBodyType LegacyType = OriginalState->GetLegacyBodyType();
-	UMetaHumanCharacterEditorLegacyBodyToolProperties::SetPropertiesFromMetaHumanBodyType(LegacyType, LegacyBodyProperties);
-
-	LegacyBodyProperties->WatchProperty(LegacyBodyProperties->Height, [this](EMetaHumanCharacterLegacyBodyToolHeight Height) { OnBodyTypeChanged(); });
-	LegacyBodyProperties->WatchProperty(LegacyBodyProperties->BodyType, [this](EMetaHumanCharacterLegacyBodyToolType BodyType) { OnBodyTypeChanged(); });
-}
-
-void UMetaHumanCharacterEditorLegacyBodyTool::Shutdown(EToolShutdownType InShutdownType)
-{
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
-
-	if (InShutdownType == EToolShutdownType::Accept)
-	{
-		MetaHumanCharacterSubsystem->CommitBodyState(Character, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter));
-
-		// Add command change to undo stack
-		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyStateCopy = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
-		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(OriginalState.ToSharedRef(), BodyStateCopy, GetToolManager());
-		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("BodyLegacyToolCommandChangeUndo", "Body Tool Set Legacy Body Type"));
-	}
-	else if (InShutdownType == EToolShutdownType::Cancel)
-	{
-		// Apply previous state
-		MetaHumanCharacterSubsystem->ApplyBodyState(Character, OriginalState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-	}
-}
-
-void UMetaHumanCharacterEditorLegacyBodyTool::OnBodyTypeChanged()
-{
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	EMetaHumanBodyType LegacyBodyType = UMetaHumanCharacterEditorLegacyBodyToolProperties::GetMetaHumanBodyType(LegacyBodyProperties);
-	MetaHumanCharacterSubsystem->SetLegacyBodyType(MetaHumanCharacter, LegacyBodyType);
-}
 
 // -----------------------------------------------------
 // BodyStateChangeTransactor implementation ------------

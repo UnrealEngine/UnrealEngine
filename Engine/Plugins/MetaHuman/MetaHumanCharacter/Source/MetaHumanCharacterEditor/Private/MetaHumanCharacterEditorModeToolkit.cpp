@@ -443,7 +443,6 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	{
 		Commands.BeginBodyConformTools,
 		Commands.BeginBodyModelTool,
-		Commands.BeginLegacyBodyTool,
 		Commands.BeginBodyBlendTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));

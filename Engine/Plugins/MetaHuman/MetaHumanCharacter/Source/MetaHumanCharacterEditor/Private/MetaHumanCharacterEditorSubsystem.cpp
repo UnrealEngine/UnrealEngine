@@ -2663,6 +2663,10 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	// Todo - make converting from fixed to blendable body an explicit step
+	CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
+
 	CharacterData->BodyState->EvaluateBodyConstraints(InBodyConstraints);
 	
 	// Update mesh
@@ -2671,35 +2675,27 @@ void UMetaHumanCharacterEditorSubsystem::SetBodyConstraints(TNotNull<const UMeta
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ false);
 }
 
-void UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetBlendableBodyType");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType");
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Blendable);
+	CharacterData->BodyState->SetMetaHumanBodyType(InBodyType);
 
 	// Update mesh
 	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
-
-	CharacterData->OnBodyStateChangedDelegate.Broadcast();
-}
-
-void UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SetLegacyBodyType");
-
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	CharacterData->BodyState->SetBodyType(EMetaHumanCharacterBodySystem::Legacy);
-	CharacterData->BodyState->SetLegacyBodyType(InBodyType);
-
-	// Update mesh
-	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All,  /*bInUpdateFromStateDna*/ true);
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+	if (InUpdateMode == EBodyMeshUpdateMode::Minimal)
+	{
+		UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateFromStateDna*/ false);
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateNeutral*/ false);
+	}
+	else
+	{
+		UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All,  /*bInUpdateFromStateDna*/ true);
+		UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+	}
+	
 
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }

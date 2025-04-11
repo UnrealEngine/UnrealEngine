@@ -4,8 +4,10 @@
 
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorParametricView.h"
 
 class UMetaHumanCharacterEditorToolWithSubTools;
+class SMetaHumanCharacterEditorFixedCompatibilityPanel;
 
 /** View for displaying the Body Model Tool in the MetaHumanCharacter editor */
 class SMetaHumanCharacterEditorBodyModelToolView
@@ -58,7 +60,7 @@ private:
 	void OnParametricConstraintsChanged(bool bInCommit);
 
 	/** Creates the section widget for showing the fixed compatibility properties. */
-	TSharedRef<SWidget> CreateFixedCompatibilitySubToolViewMaterialSection();
+	TSharedRef<SWidget> CreateFixedCompatibilitySubToolViewSection();
 
 	/** Gets the visibility for the parametric subtool view. */
 	EVisibility GetParametricSubToolViewVisibility() const;
@@ -71,4 +73,7 @@ private:
 
 	/** Reference to the fixed compatibility subtool view. */
 	TSharedPtr<SVerticalBox> FixedCompatibilitySubToolView;
+
+	/** Reference to the fixed compatibility panel. */
+	TSharedPtr<SMetaHumanCharacterEditorFixedCompatibilityPanel> FixedCompatibilityPanel;
 };

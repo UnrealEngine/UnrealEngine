@@ -256,7 +256,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("SettingBodyType", "Setting Legacy Body Type"));
 
 
-	Subsystem->SetLegacyBodyType(Character, MigrationInfo.Body.Type);
+	Subsystem->SetMetaHumanBodyType(Character, MigrationInfo.Body.Type,UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	Subsystem->CommitBodyState(Character, Subsystem->GetBodyState(Character));
 
 	MigrateTask.EnterProgressFrame(1.0f, LOCTEXT("CommitFaceDNA", "Importing Face DNA"));

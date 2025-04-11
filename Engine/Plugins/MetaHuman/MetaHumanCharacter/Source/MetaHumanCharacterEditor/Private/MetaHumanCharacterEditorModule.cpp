@@ -16,7 +16,6 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorWardrobeToolCustomization.h"
-#include "Tools/Customizations/MetaHumanCharacterEditorLegacyBodyToolCustomizations.h"
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
@@ -105,9 +104,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 {
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorLegacyBodyToolProperties::StaticClass()->GetFName(),
-											 FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorLegacyBodyToolDetailCustomization::MakeInstance));
-
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorWardrobeToolProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorWardrobeToolDetailCustomization::MakeInstance));
 
@@ -143,7 +139,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 	{
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorLegacyBodyToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());

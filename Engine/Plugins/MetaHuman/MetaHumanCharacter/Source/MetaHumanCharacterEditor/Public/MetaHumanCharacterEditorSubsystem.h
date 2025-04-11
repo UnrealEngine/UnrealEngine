@@ -959,14 +959,9 @@ public:
 	void SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
 
 	/**
-	 * Sets the body shape blendable type on the body editing state
+	 * Sets the MetaHuman body on the body editing state
 	 */
-	void SetBlendableBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter);
-
-	/**
-	 * Sets a legacy body type on the body editing state
-	 */
-	void SetLegacyBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType);
+	void SetMetaHumanBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter, EMetaHumanBodyType InBodyType, EBodyMeshUpdateMode InUpdateMode);
 
 	/**
 	 * Returns the list of body region gizmo positions from the character's state

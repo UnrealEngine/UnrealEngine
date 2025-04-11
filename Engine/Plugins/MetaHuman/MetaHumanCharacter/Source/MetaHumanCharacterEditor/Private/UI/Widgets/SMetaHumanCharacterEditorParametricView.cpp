@@ -60,7 +60,7 @@ void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::Construct(const FA
 
 	ChildSlot
 	[
-		SNew(SSpinBox<float>)
+		SAssignNew(SpinBox, SSpinBox<float>)
 		.Style(InArgs._SpinBoxStyle)
 		.Font(InArgs._Font)
 		.Value(this, &SMetaHumanCharacterEditorParametricSpinBox::GetSliderValue)
@@ -86,9 +86,13 @@ float SMetaHumanCharacterEditorParametricSpinBox<NumericType>::GetSliderValue() 
 template<typename NumericType>
 void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::OnSliderValueChanged(float NewValue, bool bCommit) const
 {
-	float Fraction = NewValue / SliderDistance;
-	NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
-	OnValueChanged.ExecuteIfBound(OutValue, bCommit);
+	float PrevValue = SpinBox->GetValue();
+	if (FMath::Abs(NewValue- PrevValue) > UE_KINDA_SMALL_NUMBER)
+	{
+		float Fraction = NewValue / SliderDistance;
+		NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
+		OnValueChanged.ExecuteIfBound(OutValue, bCommit);
+	}	
 }
 
 template<typename NumericType>
@@ -107,10 +111,8 @@ TOptional<FText> SMetaHumanCharacterEditorParametricSpinBox<NumericType>::GetDis
 	{
 		return OnGetDisplayValue.Execute(OutValue);
 	}
-	else
-	{
-		return FText::AsNumber(OutValue);
-	}
+
+	return FText::AsNumber(OutValue);
 }
 
 void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArguments& InArgs)

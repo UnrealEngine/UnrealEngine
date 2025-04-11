@@ -20,7 +20,7 @@ public:
 
 	DECLARE_DELEGATE_RetVal_OneParam(const FSlateBrush*, FOnGetSlateBrush, uint8)
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, uint8)
-	
+
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorTileView<TEnum>) 
 		{}
 
@@ -82,6 +82,33 @@ public:
 			];
 
 		// Set the initial selection based on the current value of the property
+		if (InitialItem.IsValid())
+		{
+			TileView->SetSelection(InitialItem);
+		}
+	}
+
+	// Sets custom item list
+	void SetItemsSource(const TArray<TEnum>& InEnumItems, TEnum SelectedItem)
+	{
+		TSharedPtr<TEnum> InitialItem = nullptr;
+		TileViewItems.Empty();
+
+		for (TEnum Option : InEnumItems)
+		{
+			if (ExcludedItems.Contains(Option))
+			{
+				continue;
+			}
+
+			TSharedPtr<TEnum> Item = TileViewItems.Add_GetRef(MakeShared<TEnum>(Option));
+			if (Option == SelectedItem)
+			{
+				InitialItem = Item;
+			}
+		}
+
+		TileView->RequestListRefresh();
 		if (InitialItem.IsValid())
 		{
 			TileView->SetSelection(InitialItem);

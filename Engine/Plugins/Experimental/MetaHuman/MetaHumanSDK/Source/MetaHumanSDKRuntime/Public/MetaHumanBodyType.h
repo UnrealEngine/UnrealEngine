@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/ObjectMacros.h"
+#include "Misc/EnumRange.h"
 #include "MetaHumanBodyType.generated.h"
 
 UENUM()
@@ -29,7 +30,7 @@ enum class EMetaHumanBodyType : uint8
 	BlendableBody, // This is not required for CharacterBodyIdentity initialization. Keep it as last entry on enum list (before Count)
 	Count UMETA(Hidden)
 };
-
+ENUM_RANGE_BY_COUNT(EMetaHumanBodyType, EMetaHumanBodyType::Count);
 
 UENUM()
 enum class EMetaHumanBodyBodyPartIndex : uint32

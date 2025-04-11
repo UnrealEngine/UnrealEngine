@@ -73,6 +73,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Face Editing|Manipulators")
 	TSoftObjectPtr<class UStaticMesh> MoveManipulatorMesh;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Fixed Body Types")
+	bool bShowCompatibilityModeBodies = false;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
 	TSoftObjectPtr<class UDataTable> TemplateAnimationDataTable;
 

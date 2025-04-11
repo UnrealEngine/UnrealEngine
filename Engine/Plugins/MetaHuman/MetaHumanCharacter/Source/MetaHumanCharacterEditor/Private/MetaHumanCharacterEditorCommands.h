@@ -74,7 +74,6 @@ public:
 	TSharedPtr<FUICommandInfo> BeginBodyModelTool;
 	TSharedPtr<FUICommandInfo> BeginBodyModelParametricTool;
 	TSharedPtr<FUICommandInfo> BeginBodyFixedCompatibilityTool;
-	TSharedPtr<FUICommandInfo> BeginLegacyBodyTool;
 	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
 
 	// Head tools
