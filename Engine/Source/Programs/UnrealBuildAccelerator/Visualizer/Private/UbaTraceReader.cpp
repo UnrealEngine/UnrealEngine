@@ -197,7 +197,7 @@ namespace uba
 					if (process.stop == ~u64(0))
 					{
 						process.stop = GetTime() - out.startTime;
-						process.exitCode = 0; // This is wrong but since we didn't get the final result we can't tell if it was success or not
+						process.exitCode = ProcessCancelExitCode; // This is wrong but since we didn't get the final result we can't tell if it was success or not
 						process.bitmapDirty = true;
 					}
 				}
