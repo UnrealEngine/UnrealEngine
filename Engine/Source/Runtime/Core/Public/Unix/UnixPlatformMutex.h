@@ -13,7 +13,7 @@ namespace UE
 {
 
 /** A system-wide mutex for Unix. Uses exclusive file locking. */
-class FUnixSystemWideMutex
+class FUnixSystemWideMutex final
 {
 public:
 	FUnixSystemWideMutex(const FUnixSystemWideMutex&) = delete;

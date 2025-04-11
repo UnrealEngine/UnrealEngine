@@ -16,7 +16,7 @@ namespace UE
  *
  * Prefer FRecursiveMutex.
  */
-class FWindowsRecursiveMutex
+class FWindowsRecursiveMutex final
 {
 public:
 	FWindowsRecursiveMutex(const FWindowsRecursiveMutex&) = delete;
@@ -61,7 +61,7 @@ private:
  *
  * SRWLOCK: https://learn.microsoft.com/en-us/windows/win32/sync/slim-reader-writer--srw--locks
  */
-class FWindowsSharedMutex
+class FWindowsSharedMutex final
 {
 public:
 	FWindowsSharedMutex(const FWindowsSharedMutex&) = delete;
@@ -122,7 +122,7 @@ private:
 };
 
 /** A system-wide mutex for Windows. Uses a named mutex. */
-class FWindowsSystemWideMutex
+class FWindowsSystemWideMutex final
 {
 public:
 	FWindowsSystemWideMutex(const FWindowsSystemWideMutex&) = delete;

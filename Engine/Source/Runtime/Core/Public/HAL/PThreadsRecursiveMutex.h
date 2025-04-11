@@ -19,7 +19,7 @@ namespace UE
  *
  * Prefer FRecursiveMutex.
  */
-class FPThreadsRecursiveMutex
+class FPThreadsRecursiveMutex final
 {
 public:
 	FPThreadsRecursiveMutex(const FPThreadsRecursiveMutex&) = delete;

@@ -10,40 +10,41 @@ namespace UE
 /**
  * Adapter for FPlatformSharedMutex to the API expected for FRWLock.
  */
-class FPlatformRWLock : private FPlatformSharedMutex
+class FPlatformRWLock final
 {
 public:
-	using FPlatformSharedMutex::FPlatformSharedMutex;
-
 	FORCEINLINE bool TryWriteLock()
 	{
-		return FPlatformSharedMutex::TryLock();
+		return Mutex.TryLock();
 	}
 
 	FORCEINLINE void WriteLock()
 	{
-		FPlatformSharedMutex::Lock();
+		Mutex.Lock();
 	}
 
 	FORCEINLINE void WriteUnlock()
 	{
-		FPlatformSharedMutex::Unlock();
+		Mutex.Unlock();
 	}
 
 	FORCEINLINE bool TryReadLock()
 	{
-		return FPlatformSharedMutex::TryLockShared();
+		return Mutex.TryLockShared();
 	}
 
 	FORCEINLINE void ReadLock()
 	{
-		FPlatformSharedMutex::LockShared();
+		Mutex.LockShared();
 	}
 
 	FORCEINLINE void ReadUnlock()
 	{
-		FPlatformSharedMutex::UnlockShared();
+		Mutex.UnlockShared();
 	}
+
+private:
+	FPlatformSharedMutex Mutex;
 };
 
 } // UE

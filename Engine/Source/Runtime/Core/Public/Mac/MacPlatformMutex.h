@@ -11,7 +11,7 @@ namespace UE
 {
 
 /** A system-wide mutex for Mac. Uses exclusive file locking. */
-class FMacSystemWideMutex
+class FMacSystemWideMutex final
 {
 public:
 	FMacSystemWideMutex(const FMacSystemWideMutex&) = delete;

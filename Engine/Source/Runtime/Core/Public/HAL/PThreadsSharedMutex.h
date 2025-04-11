@@ -20,7 +20,7 @@ namespace UE
  *
  * Prefer FSharedMutex.
  */
-class FPThreadsSharedMutex
+class FPThreadsSharedMutex final
 {
 public:
 	FPThreadsSharedMutex(const FPThreadsSharedMutex&) = delete;
