@@ -1958,7 +1958,7 @@ void FFusionSampler::UpdateVoicesForEnvelopeOrderChange()
 		{
 			TMap<FName, FTypedParameter> Options;
 			Options.Add("EnvelopeOrder", TimeStretchEnvelopeOverride);
-			Shifter->ApplyOptions(Options);
+			Shifter->UpdateOptions(Options);
 		}
 	}
 }

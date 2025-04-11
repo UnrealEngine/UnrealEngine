@@ -44,7 +44,7 @@ public:
 
 	FName GetFactoryName() const { return MyFactoryName; };
 
-	virtual void ApplyOptions(const TMap<FName, FTypedParameter>& Options) {}
+	virtual void UpdateOptions(const TMap<FName, FTypedParameter>& Options) {}
 
 	virtual int32  GetInputFramesNeeded(int32 NumOutFramesNeeded, float PitchShift, float SpeedShift) = 0;
 	virtual bool HandlesSpeedCorrection() const { return false; }
@@ -53,12 +53,12 @@ public:
 	virtual bool HasCurrentSampleFrame() const { return false; }
 	virtual int32  GetCurrentSampleFrame() const { return 0; }
 
-	void SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer) 
+	void SetSampleSourceReset(TSharedPtr<FSoundWaveProxy> InSoundWave, TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> InAudioRenderer, const FTimeStretchConfig* ShifterSettings)
 	{ 
 		MyAudioData = InSoundWave;
 		MyAudioRenderer = InAudioRenderer;
 
-		SetupAndResetImpl(); 
+		SetupAndResetImpl(ShifterSettings);
 	}
 
 	virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, bool ShouldHonorLoopPoints, const FGainMatrix& Gain) = 0;
@@ -77,7 +77,7 @@ protected:
 	TSharedPtr<FSoundWaveProxy> MyAudioData;
 	TSharedPtr<IAudioDataRenderer, ESPMode::ThreadSafe> MyAudioRenderer;
 
-	virtual void SetupAndResetImpl() { }
+	virtual void SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings) { }
 
 private:
 

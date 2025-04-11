@@ -60,7 +60,7 @@ void FStreamingAudioRendererV2::SetAudioData(TSharedRef<FSoundWaveProxy> InSound
 
 	if (Shifter)
 	{
-		Shifter->SetSampleSourceReset(SoundWaveProxy, AsShared());
+		Shifter->SetSampleSourceReset(SoundWaveProxy, AsShared(), InSettings.ShifterSettings);
 	}
 }
 

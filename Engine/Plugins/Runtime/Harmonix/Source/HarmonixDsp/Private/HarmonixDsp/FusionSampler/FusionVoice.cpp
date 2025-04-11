@@ -131,6 +131,7 @@ bool FFusionVoice::AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* 
 
 	IAudioDataRenderer::FSettings Settings;
 	Settings.Shifter = PitchShifter;
+	Settings.ShifterSettings = &InKeyZone->TimeStretchConfig;
 	Settings.TrackChannelInfo = &InKeyZone->TrackMap;
 	Settings.Sampler = MySampler;
 	//TRACE_BOOKMARK(TEXT("Starting Waveform: %s"), *KeyZone->AudioSample->GetName().ToString());

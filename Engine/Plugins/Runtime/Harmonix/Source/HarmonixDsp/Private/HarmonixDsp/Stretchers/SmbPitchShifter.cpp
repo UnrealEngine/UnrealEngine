@@ -187,7 +187,7 @@ void FSmbPitchShifter::SetSampleRateAndReset(float InSampleRate)
 	Reset();
 }
 
-void FSmbPitchShifter::SetupAndResetImpl()
+void FSmbPitchShifter::SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings)
 {
 	check(MyAudioData);
 	SampleRate = MyAudioData->GetSampleRate();

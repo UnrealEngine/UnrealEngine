@@ -122,7 +122,7 @@ public:
 	virtual void Cleanup() override {}
 
 protected:
-	virtual void SetupAndResetImpl() override;
+	virtual void SetupAndResetImpl(const FTimeStretchConfig* ShifterSettings) override;
 
 private:
 	// A bunch of stereo buffers...

@@ -451,7 +451,6 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	{
 		ShifterToUse = PitchShifterFactory->GetFreePitchShifter(InKeyzone->TimeStretchConfig);
 		check(ShifterToUse);
-		ShifterToUse->ApplyOptions(InKeyzone->TimeStretchConfig.PitchShifterOptions);
 	}
 
 	if (BestVoice->AssignIDs(InSampler, InKeyzone, InVoiceID, Handler, ShifterToUse))

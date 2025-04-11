@@ -12,6 +12,7 @@ class TAudioBuffer;
 class FGainMatrix;
 class FFusionSampler;
 class FSoundWaveProxy;
+struct FTimeStretchConfig;
 
 class IAudioDataRenderer : public TSharedFromThis<IAudioDataRenderer>
 {
@@ -21,6 +22,7 @@ public:
 	struct FSettings
 	{
 		TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> Shifter = nullptr;
+		const FTimeStretchConfig* ShifterSettings = nullptr;
 		const TArray<FTrackChannelInfo>* TrackChannelInfo = nullptr;
 		const FFusionSampler* Sampler = nullptr;
 	};
