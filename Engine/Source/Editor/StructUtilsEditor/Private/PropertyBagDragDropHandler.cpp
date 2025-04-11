@@ -81,21 +81,21 @@ EVisibility FPropertyBagDetailsDragDropOp::GetErrorIconVisible() const
 	return EVisibility::Collapsed;
 }
 
-FReply FPropertyBagDetailsDragDropOp::DroppedOnPin(FVector2D ScreenPosition, const FVector2D GraphPosition)
+FReply FPropertyBagDetailsDragDropOp::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	if (UEdGraphPin* Pin = GetHoveredPin())
 	{
 		const IPropertyBagEdGraphDragAndDrop* PropertyBagGraph = GetPropertyBagEdGraphDragAndDropInterface();
 		if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraphPin(Pin))
 		{
-			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphPin(PropertyDesc, Pin, GraphPosition);
+			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphPin(PropertyDesc, Pin, FDeprecateSlateVector2D(GraphPosition));
 		}
 	}
 
 	return FReply::Handled();
 }
 
-FReply FPropertyBagDetailsDragDropOp::DroppedOnNode(FVector2D ScreenPosition, const FVector2D GraphPosition)
+FReply FPropertyBagDetailsDragDropOp::DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
 {
 	if (UEdGraphNode* Node = GetHoveredNode())
 	{
@@ -103,20 +103,20 @@ FReply FPropertyBagDetailsDragDropOp::DroppedOnNode(FVector2D ScreenPosition, co
 		if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraphNode(Node))
 		{
 			// @todo_pcg: remove return type?
-			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphNode(PropertyDesc, Node, GraphPosition);
+			return PropertyBagGraph->OnPropertyBagDetailsDropOnGraphNode(PropertyDesc, Node, FDeprecateSlateVector2D(GraphPosition));
 		}
 	}
 
 	return FReply::Handled();
 }
 
-FReply FPropertyBagDetailsDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2D ScreenPosition, const FVector2D GraphPosition, UEdGraph& Graph)
+FReply FPropertyBagDetailsDragDropOp::DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph)
 {
 	check(&Graph == GetHoveredGraph())
 	const IPropertyBagEdGraphDragAndDrop* PropertyBagGraph = GetPropertyBagEdGraphDragAndDropInterface();
 	if (PropertyBagGraph && PropertyBagGraph->CanReceivePropertyBagDetailsDropOnGraph(&Graph))
 	{
-		return PropertyBagGraph->OnPropertyBagDetailsDropOnGraph(PropertyDesc, &Graph, GraphPosition);
+		return PropertyBagGraph->OnPropertyBagDetailsDropOnGraph(PropertyDesc, &Graph, FDeprecateSlateVector2D(GraphPosition));
 	}
 
 	return FReply::Handled();

@@ -54,7 +54,7 @@ public:
 	 * @param GraphPosition Local 2D graph coordinates.
 	 * @return If the drop operation was handled by the graph.
 	 */
-	virtual FReply DroppedOnPin(FVector2D ScreenPosition, FVector2D GraphPosition) override;
+	virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
 
 	/**
 	 * The drop operation has been executed on an UEdGraphNode in an Editor Graph.
@@ -62,7 +62,7 @@ public:
 	 * @param GraphPosition Local 2D graph coordinates.
 	 * @return If the drop operation was handled by the graph.
 	 */
-	virtual FReply DroppedOnNode(FVector2D ScreenPosition, FVector2D GraphPosition) override;
+	virtual FReply DroppedOnNode(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
 
 	/**
 	 * The drop operation has been executed on an SGraphPanel in an Editor Graph.
@@ -72,7 +72,7 @@ public:
 	 * @param Graph The graph owner of the target panel.
 	 * @return If the drop operation was handled by the graph.
 	 */
-	virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& Panel, FVector2D ScreenPosition, FVector2D GraphPosition, UEdGraph& Graph) override;
+	virtual FReply DroppedOnPanel(const TSharedRef<SWidget>& Panel, const FVector2f& ScreenPosition, const FVector2f& GraphPosition, UEdGraph& Graph) override;
 	// ~End FGraphEditorDragDropAction interface
 
 	/** The property description of the dragged property. */
