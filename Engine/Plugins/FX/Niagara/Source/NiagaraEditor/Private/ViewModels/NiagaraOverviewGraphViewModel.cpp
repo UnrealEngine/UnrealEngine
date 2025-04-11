@@ -571,7 +571,7 @@ void FNiagaraOverviewGraphViewModel::PostUndo(bool bSuccess)
 {
 	// This is neccessary to have the graph editor respond correctly to data changes due to undo.
 	// Validate the OverviewGraph exists before notifying as we may be entering PostUndo from a transaction that predates the OverviewGraph.
-	if (OverviewGraph)
+	if (OverviewGraph.IsValid())
 	{
 		OverviewGraph->NotifyGraphChanged();
 	}

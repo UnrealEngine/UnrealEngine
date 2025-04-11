@@ -83,7 +83,7 @@ private:
 	/** The view model to interface with the system being viewed and edited by this view model. */
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
 
-	UEdGraph* OverviewGraph;
+	TWeakObjectPtr<UEdGraph> OverviewGraph;
 
 	/** The display name for the overview graph. */
 	mutable TOptional<FText> DisplayNameCache;
