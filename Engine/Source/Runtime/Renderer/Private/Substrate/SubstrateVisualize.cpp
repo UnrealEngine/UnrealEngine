@@ -47,6 +47,7 @@ class FMaterialPrintInfoCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, bOverrideCursorPosition)
+		SHADER_PARAMETER(uint32, SubstrateDebugDataSizeInUints)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
@@ -135,6 +136,7 @@ class FSubstrateSystemInfoCS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, SubstrateDebugDataSizeInUints)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ClassificationTileDrawIndirectBuffer)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
@@ -927,13 +929,13 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Copy the debug data on GPU into a readback buffer for debug display when available later.
 	TSharedPtr<FRHIGPUBufferReadback> NewReadBack = MakeShared<FRHIGPUBufferReadback>(TEXT("PixelMaterialDebugDataReadback"));
-	AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), NewSubstratePixelDebugBuffer.PixelMaterialDebugData, SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
+	AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), NewSubstratePixelDebugBuffer.DebugData, SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
 	SubstrateViewDebugData.PixelMaterialDebugDataReadbackQueries.Enqueue(NewReadBack);
 }
 
 static void AddVisualizeMaterialPropertiesPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, EShaderPlatform Platform)
 {
-	if (!FMaterialPrintInfoCS::IsSupported(Platform)) return;
+	if (!FMaterialPrintInfoCS::IsSupported(Platform) || !View.ViewState) return;
 	FSubstrateViewDebugData& SubstrateViewDebugData = View.ViewState->GetSubstrateViewDebugData();
 
 	// Force ShaderPrint on.
@@ -944,14 +946,14 @@ static void AddVisualizeMaterialPropertiesPasses(FRDGBuilder& GraphBuilder, cons
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Get a new pixel material buffer and render debug data into it
 	FSubstrateViewDebugData::FTransientPixelDebugBuffer NewSubstratePixelDebugBuffer = SubstrateViewDebugData.CreateTransientPixelDebugBuffer(GraphBuilder);
-
 	{
 		FMaterialPrintInfoCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialPrintInfoCS::FParameters>();
 		PassParameters->bOverrideCursorPosition = WITH_EDITOR ? 0u : 1u;
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
-		PassParameters->SubstrateDebugDataUAV = NewSubstratePixelDebugBuffer.PixelMaterialDebugDataUAV;
+		PassParameters->SubstrateDebugDataSizeInUints = NewSubstratePixelDebugBuffer.DebugDataSizeInUints;
+		PassParameters->SubstrateDebugDataUAV = NewSubstratePixelDebugBuffer.DebugDataUAV;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
 
 		TShaderMapRef<FMaterialPrintInfoCS> ComputeShader(View.ShaderMap);
@@ -996,7 +998,7 @@ bool Is8bitTileCoordEnabled();
 
 static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, EShaderPlatform Platform)
 {
-	if (!FSubstrateSystemInfoCS::IsSupported(Platform))
+	if (!FSubstrateSystemInfoCS::IsSupported(Platform) || !View.ViewState)
 	{
 		return;
 	}
@@ -1019,7 +1021,8 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	// Get a new pixel material buffer and render debug data into it
 	FSubstrateViewDebugData& SubstrateViewDebugData = View.ViewState->GetSubstrateViewDebugData();
 	FSubstrateViewDebugData::FTransientSystemInfoDebugBuffer NewSubstrateSystemInfoDebugBuffer = SubstrateViewDebugData.CreateTransientSystemInfoDebugBuffer(GraphBuilder);
-	PassParameters->SubstrateDebugDataUAV = NewSubstrateSystemInfoDebugBuffer.SystemInfoDebugDataUAV;
+	PassParameters->SubstrateDebugDataSizeInUints = NewSubstrateSystemInfoDebugBuffer.DebugDataSizeInUints;
+	PassParameters->SubstrateDebugDataUAV = NewSubstrateSystemInfoDebugBuffer.DebugDataUAV;
 
 	TShaderMapRef<FSubstrateSystemInfoCS> ComputeShader(View.ShaderMap);
 	FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Substrate::VisualizeSystemInfo"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
@@ -1305,7 +1308,7 @@ static void AddVisualizeSystemInfoPasses(FRDGBuilder& GraphBuilder, const FViewI
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Copy the debug data on GPU into a readback buffer for debug display when available later.
 	TSharedPtr<FRHIGPUBufferReadback> NewReadBack = MakeShared<FRHIGPUBufferReadback>(TEXT("SystemInfoDebugDataReadback"));
-	AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), NewSubstrateSystemInfoDebugBuffer.SystemInfoDebugData, SubstrateViewDebugData.SystemInfoDebugDataSizeBytes);
+	AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), NewSubstrateSystemInfoDebugBuffer.DebugData, SubstrateViewDebugData.SystemInfoDebugDataSizeBytes);
 	SubstrateViewDebugData.SystemInfoDebugDataReadbackQueries.Enqueue(NewReadBack);
 }
 
@@ -1463,38 +1466,39 @@ FSubstrateViewDebugData::FSubstrateViewDebugData()
 	//
 }
 
-FSubstrateViewDebugData::FTransientPixelDebugBuffer FSubstrateViewDebugData::CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder)
+static FSubstrateViewDebugData::FTransientDebugBuffer InternalCreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder, uint32 DataSizeInBytes, const TCHAR* Name)
 {
-	FSubstrateViewDebugData::FTransientPixelDebugBuffer PixelDebugBuffer;
+	FSubstrateViewDebugData::FTransientDebugBuffer Out;
 
 	const uint32 SizeOfUint = sizeof(uint32);
-	const uint32 NumUints = FMath::DivideAndRoundUp(uint32(sizeof(FSubstratePixelDebugData)), SizeOfUint);
-	PixelMaterialDebugDataSizeBytes = NumUints * SizeOfUint;
+	const uint32 NumUints = FMath::DivideAndRoundUp(DataSizeInBytes, SizeOfUint);
 
 	FRDGBufferDesc RDGBufferDesc = FRDGBufferDesc::CreateStructuredDesc(SizeOfUint, NumUints);
 	RDGBufferDesc.Usage |= BUF_SourceCopy;
-	PixelDebugBuffer.PixelMaterialDebugData = GraphBuilder.CreateBuffer(RDGBufferDesc, TEXT("PixelMaterialDebugData"));
+	Out.DebugDataSizeInUints = NumUints;
+	Out.DebugData = GraphBuilder.CreateBuffer(RDGBufferDesc, Name);
+	Out.DebugDataUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Out.DebugData, PF_R32_UINT));
+	return Out;
+}
 
-	PixelDebugBuffer.PixelMaterialDebugDataUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(PixelDebugBuffer.PixelMaterialDebugData, PF_R32_UINT));
+FSubstrateViewDebugData::FTransientPixelDebugBuffer FSubstrateViewDebugData::CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder)
+{
+	FSubstrateViewDebugData::FTransientDebugBuffer Out = InternalCreateTransientPixelDebugBuffer(GraphBuilder, sizeof(FSubstratePixelDebugData), TEXT("PixelMaterialDebugData"));
+	PixelMaterialDebugDataSizeBytes = Out.DebugDataSizeInUints * sizeof(uint32);
+	return FSubstrateViewDebugData::FTransientPixelDebugBuffer(Out);
+}
 
-	return PixelDebugBuffer;
+FSubstrateViewDebugData::FTransientPixelDebugBuffer FSubstrateViewDebugData::CreateDummyPixelDebugBuffer(FRDGBuilder& GraphBuilder)
+{
+	FSubstrateViewDebugData::FTransientDebugBuffer Out = InternalCreateTransientPixelDebugBuffer(GraphBuilder, sizeof(uint32), TEXT("DummyPixelMaterialDebugData"));
+	return FSubstrateViewDebugData::FTransientPixelDebugBuffer(Out);
 }
 
 FSubstrateViewDebugData::FTransientSystemInfoDebugBuffer FSubstrateViewDebugData::CreateTransientSystemInfoDebugBuffer(FRDGBuilder& GraphBuilder)
 {
-	FSubstrateViewDebugData::FTransientSystemInfoDebugBuffer SystemInfoBuffer;
-
-	const uint32 SizeOfUint = sizeof(uint32);
-	const uint32 NumUints = SUBSTRATE_TILE_TYPE_COUNT;
-	SystemInfoDebugDataSizeBytes = NumUints * SizeOfUint;
-
-	FRDGBufferDesc RDGBufferDesc = FRDGBufferDesc::CreateStructuredDesc(SizeOfUint, NumUints);
-	RDGBufferDesc.Usage |= BUF_SourceCopy;
-	SystemInfoBuffer.SystemInfoDebugData = GraphBuilder.CreateBuffer(RDGBufferDesc, TEXT("SystemInfoDebugData"));
-
-	SystemInfoBuffer.SystemInfoDebugDataUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(SystemInfoBuffer.SystemInfoDebugData, PF_R32_UINT));
-
-	return SystemInfoBuffer;
+	FSubstrateViewDebugData::FTransientDebugBuffer Out = InternalCreateTransientPixelDebugBuffer(GraphBuilder, SUBSTRATE_TILE_TYPE_COUNT * sizeof(uint32), TEXT("SystemInfoDebugData"));
+	SystemInfoDebugDataSizeBytes = Out.DebugDataSizeInUints * sizeof(uint32);
+	return FSubstrateViewDebugData::FTransientSystemInfoDebugBuffer(Out);
 }
 
 void FSubstrateViewDebugData::SafeRelease()

@@ -203,18 +203,18 @@ struct FSubstrateViewDebugData
 
 	FSubstrateViewDebugData();
 
-	struct FTransientPixelDebugBuffer
+	struct FTransientDebugBuffer
 	{
-		FRDGBufferRef PixelMaterialDebugData = nullptr;
-		FRDGBufferUAVRef PixelMaterialDebugDataUAV = nullptr;
+		uint32 DebugDataSizeInUints = 0;
+		FRDGBufferRef DebugData = nullptr;
+		FRDGBufferUAVRef DebugDataUAV = nullptr;
 	};
-	FTransientPixelDebugBuffer CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder);
 
-	struct FTransientSystemInfoDebugBuffer
-	{
-		FRDGBufferRef SystemInfoDebugData = nullptr;
-		FRDGBufferUAVRef SystemInfoDebugDataUAV = nullptr;
-	};
+	struct FTransientPixelDebugBuffer : FTransientDebugBuffer {};
+	FTransientPixelDebugBuffer CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder);
+	static FTransientPixelDebugBuffer CreateDummyPixelDebugBuffer(FRDGBuilder& GraphBuilder);
+
+	struct FTransientSystemInfoDebugBuffer : FTransientDebugBuffer {};
 	FTransientSystemInfoDebugBuffer CreateTransientSystemInfoDebugBuffer(FRDGBuilder& GraphBuilder);
 
 	void SafeRelease();

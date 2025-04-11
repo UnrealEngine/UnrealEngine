@@ -104,6 +104,7 @@ struct FSubstratePixelDebugData
 };
 
 #ifndef __cplusplus
+uint SubstrateDebugDataSizeInUints;
 RWStructuredBuffer<int> SubstrateDebugDataUAV;
 struct FSubstrateDebugDataSerializer
 {
@@ -111,12 +112,18 @@ struct FSubstrateDebugDataSerializer
 
 	void Serialize(int Data)
 	{
-		SubstrateDebugDataUAV[WriteIndex++] = Data;
+		if (WriteIndex < SubstrateDebugDataSizeInUints)
+		{
+			SubstrateDebugDataUAV[WriteIndex++] = Data;
+		}
 	}
 
 	void Serialize(float Data)
 	{
-		SubstrateDebugDataUAV[WriteIndex++] = asuint(Data);
+		if (WriteIndex < SubstrateDebugDataSizeInUints)
+		{
+			SubstrateDebugDataUAV[WriteIndex++] = asuint(Data);
+		}
 	}
 };
 #else
