@@ -82,6 +82,11 @@ UNiagaraStackEntry::EStackRowStyle UNiagaraStackPropertyRow::GetStackRowStyle() 
 
 bool UNiagaraStackPropertyRow::GetShouldShowInStack() const
 {
+	if (DetailTreeNode == nullptr)
+	{
+		return bIsHiddenCategory == false;
+	}
+
 	if(DetailTreeNode->GetNodeType() == EDetailNodeType::Category)
 	{
 		if(bIsHiddenCategory)
