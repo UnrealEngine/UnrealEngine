@@ -137,4 +137,4 @@ class Uat(unrealcmd.MultiPlatformCmd):
         exec_context = self.get_exec_context()
         cmd = self._get_binary_path()
         cmd = exec_context.create_runnable(cmd, *args, *self.args.uatargs)
-        return cmd.run()
+        return cmd.run(stdin=False)

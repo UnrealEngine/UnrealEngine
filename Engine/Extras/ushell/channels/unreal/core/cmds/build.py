@@ -213,6 +213,7 @@ class _BuildCmd(unrealcmd.Cmd):
     noxge     = unrealcmd.Opt(False, "Disables IncrediBuild")
     analyze   = unrealcmd.Opt(("", "visualcpp"), "Run static analysis (add =pvsstudio for PVS)")
     projected = unrealcmd.Opt(False, "Add the -Project= argument when running UnrealBuildTool")
+    noshowcfg = unrealcmd.Opt(False, "Bypass the printing of configuration from XML files")
 
     complete_analyze = ("visualcpp", "pvsstudio")
     #complete_ubtargs = ...see end of file
@@ -321,10 +322,9 @@ class _BuildCmd(unrealcmd.Cmd):
 
         return builder
 
-    def run_build(self, builder):
-        try: exec_context = self._exec_context
-        except AttributeError: self._exec_context = self.get_exec_context()
-        exec_context = self._exec_context
+    def show_build_config(self):
+        if not self.is_interactive() or self.args.noshowcfg:
+            return
 
         # Inform the user of the current build configuration
         self.print_info("Build configuration")
@@ -340,6 +340,13 @@ class _BuildCmd(unrealcmd.Cmd):
                 self.print_warning(f"Failed loading '{config.get_path()}'")
                 self.print_warning(str(e))
                 continue
+
+    def run_build(self, builder):
+        self.show_build_config()
+
+        try: exec_context = self._exec_context
+        except AttributeError: self._exec_context = self.get_exec_context()
+        exec_context = self._exec_context
 
         self.print_info("Running UnrealBuildTool")
         printer = _PrettyPrinter(self)

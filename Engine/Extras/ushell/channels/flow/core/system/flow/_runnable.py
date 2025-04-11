@@ -91,7 +91,7 @@ class Runnable(object):
 
         kwargs = {
             "env" : self._env,
-            "stdin" : stdin,
+            "stdin" : None if stdin is None else sp.DEVNULL,
             "stdout" : sp.PIPE if stdout else None if stdout == None else sp.DEVNULL,
             "stderr" : sp.STDOUT if stdout else None,
             "creationflags" : create_flags,
