@@ -45,7 +45,9 @@ namespace uba
 		using RecvHeaderCallback = bool(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize);
 		using RecvBodyCallback = bool(void* context, bool recvError, u8* headerData, void* bodyContext, u8* bodyData, u32 bodySize);
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint) = 0;
-		virtual void SetRecvTimeout(void* connection, u32 timeoutMs) = 0;
+
+		using RecvTimeoutCallback = bool(void* context);
+		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) = 0;
 
 		// Disconnect callback. This is called as soon as connection is interrupted from send, recv or shutdown.
 		using DisconnectCallback = void(void* context, const Guid& connectionUid, void* connection);

@@ -129,7 +129,7 @@ namespace uba
 		peer.recvHint = recvHint;
 	}
 
-	void NetworkBackendMemory::SetRecvTimeout(void* connection, u32 timeoutMs)
+	void NetworkBackendMemory::SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback)
 	{
 	}
 

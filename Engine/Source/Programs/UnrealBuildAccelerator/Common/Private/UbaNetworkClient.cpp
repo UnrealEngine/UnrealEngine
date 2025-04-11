@@ -87,7 +87,7 @@ namespace uba
 			Atomic<u8> error;
 		};
 
-		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000);
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, [](void*) { return false; });
 
 		RecvContext rc(*this, backend, backendConnection);
 
@@ -226,7 +226,7 @@ namespace uba
 		m_logger.Detail(TC("Connected to server... (0x%p)"), backendConnection);
 		lock.Leave();
 
-		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000);
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, [](void*) { return false; });
 
 		backend.SetDisconnectCallback(backendConnection, connection, DisconnectCallback);
 		backend.SetRecvCallbacks(backendConnection, connection, ReceiveHeaderSize, ReceiveResponseHeader, ReceiveResponseBody, TC("ReceiveMessageResponse"));

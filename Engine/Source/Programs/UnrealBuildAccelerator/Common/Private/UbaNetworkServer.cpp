@@ -121,7 +121,7 @@ namespace uba
 					conn.m_server.m_sendBytes += bytes;
 				});
 
-			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs);
+			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, nullptr, [](void*) { return false; });
 
 			if (requiresCrypto)
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 0, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
