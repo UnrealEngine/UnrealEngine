@@ -472,13 +472,23 @@ EInterchangeTranslatorAssetType UInterchangeGLTFTranslator::GetSupportedAssetTyp
 
 TArray<FString> UInterchangeGLTFTranslator::GetSupportedFormats() const
 {
-	TArray<FString> GltfExtensions;
+	static bool bRequiredPackageLoaded = []() -> bool
+		{
+			if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
+			{
+				UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
+				return false;
+			}
 
-	GltfExtensions.Reserve(2);
-	GltfExtensions.Add(TEXT("gltf;GL Transmission Format"));
-	GltfExtensions.Add(TEXT("glb;GL Transmission Format (Binary)"));
+			return true;
+		}();
 
-	return GltfExtensions;
+	static TArray<FString> GltfExtensions{
+		TEXT("gltf;GL Transmission Format"),
+		TEXT("glb;GL Transmission Format (Binary)")
+	};
+
+	return bRequiredPackageLoaded ? GltfExtensions : TArray<FString>();
 }
 
 bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeContainer ) const
@@ -1606,11 +1616,6 @@ UInterchangeGLTFTranslator::UInterchangeGLTFTranslator()
 	if (!HasAllFlags(RF_ClassDefaultObject))
 	{
 		bRenderSettingsClearCoatEnableSecondNormal = GetDefault<URendererSettings>()->bClearCoatEnableSecondNormal != 0;
-	}
-
-	if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
-	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
 	}
 }
 
