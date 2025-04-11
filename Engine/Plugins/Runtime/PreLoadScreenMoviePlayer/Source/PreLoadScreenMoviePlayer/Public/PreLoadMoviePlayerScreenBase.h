@@ -8,6 +8,8 @@
 #include "Widgets/SWindow.h"
 #include "Widgets/SViewport.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogPreloadMoviePlayer, Log, All);
+
 class SViewport;
 
 class FPreLoadMoviePlayerScreenBase : public FPreLoadScreenBase
