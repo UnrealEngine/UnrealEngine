@@ -321,6 +321,9 @@ int32 FControlRigTrait::FInstanceData::GetExposedControlsData(const UE::AnimNext
 void FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread(URigVMHost*, const FName&)
 {
 	ControlRigHierarchyMappings.ResetRefPoseSetterHash();
+	#if WITH_EDITOR
+		bRegenerateVariableMappings = true;	// required as FRigVMEditorModule::PreChange (UUSerStructs) recreates VM memory and requests a re-init, which recreates controls
+	#endif
 }
 
 void FControlRigTrait::FInstanceData::InitializeCustomProperties(const FTraitBinding& Binding, const FSharedData* SharedData)
