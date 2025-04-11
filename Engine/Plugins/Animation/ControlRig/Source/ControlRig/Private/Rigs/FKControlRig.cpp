@@ -2,7 +2,7 @@
 
 #include "Rigs/FKControlRig.h"
 #include "Animation/SmartName.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM.h"
 #include "Containers/StaticArray.h"
 #include "Engine/SkeletalMesh.h"
 #include "IControlRigObjectBinding.h"
