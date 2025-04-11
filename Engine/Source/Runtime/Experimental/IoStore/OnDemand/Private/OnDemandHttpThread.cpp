@@ -142,12 +142,12 @@ FOnDemandThread& FOnDemandThread::Get()
 	return *SingletonInstance;
 }
 
-FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
+FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
 {
-	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, MoveTemp(CompletionCallback));
+	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, Priority, MoveTemp(CompletionCallback));
 }
 
-FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback)
+FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueRequest);
 
@@ -155,6 +155,7 @@ FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo
 
 	Request->ChunkRange = ReadRange;
 	Request->CompletionCallback = MoveTemp(CompletionCallback);
+	Request->Priority = Priority;
 
 	FOnDemandIoBackendStats::Get()->OnHttpEnqueue();
 
@@ -164,12 +165,12 @@ FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo
 	return Request;
 }
 
-void FOnDemandThread::ReprioritizeRequest(FRequestHandle Request)
+void FOnDemandThread::ReprioritizeRequest(FRequestHandle Request, int32 NewPriority)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::ReprioritizeRequest);
 	if (Request != 0)
 	{
-		HttpRequests.Reprioritize(static_cast<FHttpRequest*>(Request));
+		HttpRequests.Reprioritize(static_cast<FHttpRequest*>(Request), NewPriority);
 	}
 }
 

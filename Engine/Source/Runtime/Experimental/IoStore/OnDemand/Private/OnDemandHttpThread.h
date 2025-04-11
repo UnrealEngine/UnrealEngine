@@ -50,28 +50,30 @@ public:
 	 * 
 	 * @param ChunkInfo		Info about the chunk to be read
 	 * @param ReadRange		The range from within the chunk to read. A default FIoOffsetAndLength will read the entire chunk.
+	 * @param Priority		The priority of the request. Currently maps to EIoDispatcherPriority but may be expanded on in the future.
 	 * @CompletionCallback	A callback that will be invoked when the http request has completed. This will be invoked on the
 	 *						thread that the http requests are being processed on and will block new requests being queued so
 	 *						care should be taken to do as little work in the callback as possible.
 	 * @return				A handle representing the request which can be used to modify it while the request is still in
 	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
 	 */
-	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
+	FRequestHandle IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback);
 	
 	/**
 	 * Issue a http request to read from a chunk.
 	 *
 	 * @param ChunkInfo		Info about the chunk to be read
 	 * @param ReadRange		The range from within the chunk to read. A default FIoOffsetAndLength will read the entire chunk.
+	 * @param Priority		The priority of the request. Currently maps to EIoDispatcherPriority but may be expanded on in the future.
 	 * @CompletionCallback	A callback that will be invoked when the http request has completed. This will be invoked on the
 	 *						thread that the http requests are being processed on and will block new requests being queued so
 	 *						care should be taken to do as little work in the callback as possible.
 	 * @return				A handle representing the request which can be used to modify it while the request is still in
 	 *						flight. The handle will no longer be valid after the CompletionCallback has been invoked.
 	 */
-	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, FCompletionCallback&& CompletionCallback);
+	FRequestHandle IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback);
 
-	void ReprioritizeRequest(FRequestHandle Request);
+	void ReprioritizeRequest(FRequestHandle Request, int32 NewPriority);
 	void CancelRequest(FRequestHandle Request);
 
 	FOnTickIdle& OnTickIdle()

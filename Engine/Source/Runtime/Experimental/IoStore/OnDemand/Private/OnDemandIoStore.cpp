@@ -1683,7 +1683,7 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 				++ConcurrentRequests;
 
 #if UE_ENABLE_IAD_REQUEST_THREAD
-				FOnDemandThread::Get().IssueRequest(FOnDemandChunkInfo(Kv.Key, ChunkEntry), FIoOffsetAndLength(),
+				FOnDemandThread::Get().IssueRequest(FOnDemandChunkInfo(Kv.Key, ChunkEntry), FIoOffsetAndLength(), EIoDispatcherPriority::IoDispatcherPriority_High,
 					[this, &ConcurrentRequests, ChunkEntry, &OutResult, &InstallRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 					{
 						--ConcurrentRequests;

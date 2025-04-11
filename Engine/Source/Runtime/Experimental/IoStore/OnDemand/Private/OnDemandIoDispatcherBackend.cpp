@@ -944,7 +944,7 @@ void FOnDemandIoBackend::ConditionallyStartBackendThread()
 void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 {
 #if UE_ENABLE_IAS_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange,
+	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
 		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
 			ChunkRequest->Chunk = MoveTemp(Data);
@@ -1146,10 +1146,10 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 		if (bUpdatePriority)
 		{
 #if UE_ENABLE_IAS_REQUEST_THREAD
-			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest);
+			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 #else
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
-			HttpRequests.Reprioritize(ChunkRequest);
+			HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
 #endif // UE_ENABLE_IAS_REQUEST_THREAD
 		}
 		// The chunk for the request is already inflight 
@@ -1227,9 +1227,9 @@ void FOnDemandIoBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 	if (FChunkRequest* ChunkRequest = ChunkRequests.TryUpdatePriority(Request))
 	{
 #if UE_ENABLE_IAS_REQUEST_THREAD
-		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest);
+		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 #else
-		HttpRequests.Reprioritize(ChunkRequest);
+		HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
 #endif // UE_ENABLE_IAS_REQUEST_THREAD
 	}
 }

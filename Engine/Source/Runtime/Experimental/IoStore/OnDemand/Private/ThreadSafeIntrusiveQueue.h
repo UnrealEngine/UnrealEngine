@@ -46,10 +46,14 @@ public:
 		return Requests;
 	}
 
-	void Reprioritize(T* Request)
+	void Reprioritize(T* Request, int32 NewPriority)
 	{
+		check(Request != nullptr);
+
 		// Switch to double linked list/array if this gets too expensive
 		FScopeLock _(&CriticalSection);
+		
+		Request->Priority = NewPriority;
 		if (RemoveInternal(Request))
 		{
 			EnqueueByPriorityInternal(Request);
