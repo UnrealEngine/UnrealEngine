@@ -21,8 +21,8 @@ namespace CustomLaunchUI
 		AddTargetProperty(GeneralSettingsHeader);
 		AddConfigurationProperty(GeneralSettingsHeader);
 		AddContentSchemeProperty(GeneralSettingsHeader);
-		AddCommandLineProperty(GeneralSettingsHeader);
 		AddTargetDeviceProperty(GeneralSettingsHeader);
+		AddCommandLineProperty(GeneralSettingsHeader);
 	}
 
 
