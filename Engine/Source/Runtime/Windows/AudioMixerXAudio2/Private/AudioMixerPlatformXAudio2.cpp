@@ -183,7 +183,7 @@ namespace Audio
 			OutputAudioStreamMasteringVoice = nullptr;
 			OutputAudioStreamSourceVoice = nullptr;
 
-			UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
+			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
 
 			return true;
 		}
@@ -198,7 +198,7 @@ namespace Audio
 	
 	void FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap()
 	{
-		UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
+		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 		
 		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
@@ -317,7 +317,7 @@ namespace Audio
 			return {};
 		}
 
-		UE_LOG(LogAudioMixer, Verbose, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
+		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
 
 		// Stop old engine running.
 		if (InDeviceContext->PreviousSystem)
@@ -1103,14 +1103,17 @@ namespace Audio
 			return false;
 		}
 
-		UE_LOG(LogAudioMixer, Log, TEXT("FMixerPlatformXAudio2::StopAudioStream() called. InstanceID=%d"), InstanceID);
-
 		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 
+		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::StopAudioStream() called. InstanceID=%d, StreamState=%d"),
+			InstanceID, static_cast<int32>(AudioStreamInfo.StreamState));
+
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
 		{
-			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::Running)
+			// Shutdown the AudioRenderThread if we're running or mid-device swap
+			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::Running ||
+				AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
 			{
 				StopGeneratingAudio();
 			}
@@ -1119,7 +1122,6 @@ namespace Audio
 			if (OutputAudioStreamSourceVoice)
 			{
 				OutputAudioStreamSourceVoice->Stop(0, 0); // Don't wait for tails, stop as quick as you can.
-
 			}
 
 			check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);

@@ -326,9 +326,14 @@ namespace Audio
 		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 
+		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::StopAudioStream() InstanceID=%d, StreamState=%d"),
+			InstanceID, static_cast<int32>(AudioStreamInfo.StreamState));
+
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
 		{
-			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::Running)
+			// Shutdown the AudioRenderThread if we're running or mid-device swap
+			if (AudioStreamInfo.StreamState == EAudioOutputStreamState::Running ||
+				AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice)
 			{
 				StopGeneratingAudio();
 			}
@@ -516,7 +521,7 @@ namespace Audio
 	void FAudioMixerWasapi::EnqueueAsyncDeviceSwap()
 	{
 		FScopeLock Lock(&DeviceSwapCriticalSection);
-		UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
+		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
 		
 		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
 		{
@@ -564,7 +569,7 @@ namespace Audio
 		// No need to lock critical section here since this call has sole ownership of the context
 		if (InDeviceContext.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
 
 			if (InDeviceContext->OldDeviceManager.IsValid())
 			{
@@ -573,17 +578,17 @@ namespace Audio
 				InDeviceContext->OldDeviceManager->CloseAudioStream();
 				InDeviceContext->OldDeviceManager->TeardownHardware();
 				InDeviceContext->OldDeviceManager.Reset();
-				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully shut down previous device manager"));
+				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully shut down previous device manager"));
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - no device manager running, null renderer must be active"));
+				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - no device manager running, null renderer must be active"));
 			}
 
 			// Don't attempt to create a new setup if there's no devices available.
 			if (!InDeviceContext->NewDevice.IsSet())
 			{
-				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InDeviceContext->bSwitchingToValidDevice: false"));
+				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - InDeviceContext->bSwitchingToValidDevice: false"));
 				return {};
 			}
 
@@ -611,7 +616,7 @@ namespace Audio
 			DeviceSwapResult->SuccessfulDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
 			DeviceSwapResult->DeviceInfo = InDeviceContext->NewDevice.Get(FAudioPlatformDeviceInfo());
 			DeviceSwapResult->SwapReason = InDeviceContext->DeviceSwapReason;
-			UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully completed device swap"));
+			UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PerformDeviceSwap - successfully completed device swap"));
 
 			return DeviceSwapResult;
 		}
@@ -635,7 +640,7 @@ namespace Audio
 				// Finish initializing the device swap context
 				check(!DeviceSwapContext->OldDeviceManager);
 				DeviceSwapContext->OldDeviceManager = MoveTemp(DeviceManager);
-				UE_LOG(LogAudioMixer, Verbose, TEXT("FAudioMixerWasapi::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
+				UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerWasapi::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
 			}
 			else
 			{
