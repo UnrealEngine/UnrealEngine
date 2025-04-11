@@ -71,7 +71,7 @@ public:
 	{
 		check(MaxSize >= Other.Size);
 		Size = Other.Size;
-		FMemory::Memcpy(Data,Other.Data, Size*sizeof(uint32));
+		FMemory::Memcpy(Data,Other.Data, Size*sizeof(FIndexData));
 	}
 
 	FIndexData* GetData() { return Data; }
