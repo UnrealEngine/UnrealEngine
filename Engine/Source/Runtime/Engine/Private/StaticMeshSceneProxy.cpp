@@ -2750,10 +2750,6 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 	WorldPositionOffsetDisableDistance = InComponent->WorldPositionOffsetDisableDistance ;
 	NanitePixelProgrammableDistance = InComponent->NanitePixelProgrammableDistance;
 	bReverseCulling = InComponent->bReverseCulling ;
-#if STATICMESH_ENABLE_DEBUG_RENDERING
-	bDrawMeshCollisionIfComplex = InComponent->bDrawMeshCollisionIfComplex ;
-	bDrawMeshCollisionIfSimple = InComponent->bDrawMeshCollisionIfSimple ;
-#endif
 	bEvaluateWorldPositionOffset = InComponent->bEvaluateWorldPositionOffset ;
 	bOverrideMinLOD = InComponent->bOverrideMinLOD ;
 	bCastDistanceFieldIndirectShadow = InComponent->bCastDistanceFieldIndirectShadow ;
@@ -2784,6 +2780,12 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 
 	NaniteResources = InComponent->GetNaniteResources();
 	BodySetup = const_cast<UStaticMeshComponent*>(InComponent)->GetBodySetup();
+
+#if STATICMESH_ENABLE_DEBUG_RENDERING
+	const bool bHasCollisionState = BodySetup && !BodySetup->bNeverNeedsCookedCollisionData;
+	bDrawMeshCollisionIfComplex = InComponent->bDrawMeshCollisionIfComplex && bHasCollisionState;
+	bDrawMeshCollisionIfSimple = InComponent->bDrawMeshCollisionIfSimple && bHasCollisionState;
+#endif
 
 	LODData = const_cast<UStaticMeshComponent*>(InComponent)->LODData;
 

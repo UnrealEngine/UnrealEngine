@@ -496,8 +496,11 @@ void FStaticMeshEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDraw
 		return;
 	}
 
+	UBodySetup* MeshBodySetup = StaticMesh->GetBodySetup();
+	const bool bHasCookedPhysicsState = MeshBodySetup && !MeshBodySetup->bNeverNeedsCookedCollisionData;
+
 	// Draw simple shapes if we are showing simple, or showing complex but using simple as complex
-	if (StaticMesh->GetBodySetup() && (bShowSimpleCollision || (bShowComplexCollision && StaticMesh->GetBodySetup()->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex)))
+	if (StaticMesh->GetBodySetup() && bHasCookedPhysicsState && (bShowSimpleCollision || (bShowComplexCollision && StaticMesh->GetBodySetup()->CollisionTraceFlag == ECollisionTraceFlag::CTF_UseSimpleAsComplex)))
 	{
 		// Ensure physics mesh is created before we try and draw it
 		StaticMesh->GetBodySetup()->CreatePhysicsMeshes();
@@ -576,7 +579,7 @@ void FStaticMeshEditorViewportClient::Draw(const FSceneView* View,FPrimitiveDraw
 		}
 	}
 
-	if (bShowComplexCollision && StaticMesh->ComplexCollisionMesh && StaticMesh->GetBodySetup()->CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex)
+	if (bShowComplexCollision && bHasCookedPhysicsState && StaticMesh->ComplexCollisionMesh && StaticMesh->GetBodySetup()->CollisionTraceFlag != ECollisionTraceFlag::CTF_UseSimpleAsComplex)
 	{
 		const FColor UnselectedColor(0, 0, 125);
 
@@ -960,7 +963,13 @@ void FStaticMeshEditorViewportClient::DrawCanvas(FViewport& InViewport, FSceneVi
 	// Show the number of collision primitives
 	if (StaticMesh->GetBodySetup())
 	{
-		TextItems.Emplace(FText::Format(NSLOCTEXT("UnrealEd", "NumPrimitives_F", "Num Collision Primitives:  {0}"), FText::AsNumber(StaticMesh->GetBodySetup()->AggGeom.GetElementCount())));
+		UBodySetup* MeshBodySetup = StaticMesh->GetBodySetup();
+		TextItems.Emplace(FText::Format(NSLOCTEXT("UnrealEd", "NumPrimitives_F", "Num Collision Primitives:  {0}"), FText::AsNumber(MeshBodySetup->AggGeom.GetElementCount())));
+
+		if(MeshBodySetup->bNeverNeedsCookedCollisionData)
+		{
+			TextItems.Emplace(NSLOCTEXT("UnrealEd", "NumPrimitivesCookWarning", "\tbNeverNeedsCookedCollisionData Enabled, no collision data will be used."), true);
+		}
 	}
 
 	// Estimated compressed size
