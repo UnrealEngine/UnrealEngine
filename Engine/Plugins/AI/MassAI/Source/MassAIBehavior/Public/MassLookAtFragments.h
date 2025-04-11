@@ -117,6 +117,13 @@ struct MASSAIBEHAVIOR_API FMassLookAtFragment : public FMassFragment
 	UPROPERTY(Transient)
 	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
 
+	/**
+	 * Primary look at custom interpolation speed used when 'InterpolationSpeed = EMassLookAtInterpolationSpeed::Custom'
+	 * (not used by the LookAt processor but can be forwarded to the animation system).
+	 */
+	UPROPERTY(Transient)
+	float CustomInterpolationSpeed = UE::Mass::LookAt::DefaultCustomInterpolationSpeed;
+
 	/** Gaze look at mode. */
 	UPROPERTY(Transient)
 	EMassLookAtGazeMode RandomGazeMode = EMassLookAtGazeMode::None;
@@ -159,10 +166,18 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 	{
 	}
 
-	FMassLookAtRequestFragment(const FMassEntityHandle ViewerEntity, const FMassLookAtPriority Priority, const EMassLookAtMode Mode, const FMassEntityHandle Target)
+	FMassLookAtRequestFragment(
+		const FMassEntityHandle ViewerEntity
+		, const FMassLookAtPriority Priority
+		, const EMassLookAtMode Mode
+		, const FMassEntityHandle Target
+		, const EMassLookAtInterpolationSpeed InterpolationSpeed
+		, const float CustomInterpolationSpeed)
 		: FMassLookAtRequestFragment(ViewerEntity, Priority, Mode)
 	{
 		TargetEntity = Target;
+		this->InterpolationSpeed = InterpolationSpeed;
+		this->CustomInterpolationSpeed = CustomInterpolationSpeed;
 	}
 
 	UPROPERTY(Transient)
@@ -179,6 +194,9 @@ struct MASSAIBEHAVIOR_API FMassLookAtRequestFragment : public FMassFragment
 
 	UPROPERTY(Transient)
 	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
+
+	UPROPERTY(Transient)
+	float CustomInterpolationSpeed = UE::Mass::LookAt::DefaultCustomInterpolationSpeed;
 
 	friend FString LexToString(const FMassLookAtRequestFragment& Fragment)
 	{

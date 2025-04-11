@@ -45,14 +45,22 @@ public:
 	 * Method will log an error if it fails (e.g., no associated mass entity).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
-	FMassLookAtRequestHandle CreateLookAtPositionRequest(AActor* ViewerActor, FMassLookAtPriority Priority, FVector TargetLocation) const;
+	FMassLookAtRequestHandle CreateLookAtPositionRequest(AActor* ViewerActor
+		, FMassLookAtPriority Priority
+		, FVector TargetLocation
+		, EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular
+		, float CustomInterpolationSpeed = 1.5f) const;
 
 	/**
 	 * Creates a new LookAt request using the provided parameters for the mass entity associated to 'ViewerActor', if any.
 	 * Method will log an error if it fails (e.g., no associated mass entity for viewer or target actors).
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "LookAt", meta = (ReturnDisplayName="Request Handle"))
-	FMassLookAtRequestHandle CreateLookAtActorRequest(AActor* ViewerActor, FMassLookAtPriority Priority, AActor* TargetActor) const;
+	FMassLookAtRequestHandle CreateLookAtActorRequest(AActor* ViewerActor
+		, FMassLookAtPriority Priority
+		, AActor* TargetActor
+		, EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular
+		, float CustomInterpolationSpeed = 1.5f) const;
 
 	/**
 	 * Removes given request from the active LookAt requests.

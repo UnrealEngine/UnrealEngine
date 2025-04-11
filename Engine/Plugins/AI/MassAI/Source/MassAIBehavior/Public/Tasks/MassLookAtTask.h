@@ -68,6 +68,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	EMassLookAtInterpolationSpeed InterpolationSpeed = EMassLookAtInterpolationSpeed::Regular;
 
+	/**
+	 * Look at custom interpolation speed used when 'InterpolationSpeed = EMassLookAtInterpolationSpeed::Custom'
+	 * (not used by the LookAt processor but can be forwarded to the animation system).
+	 */
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (EditCondition="InterpolationSpeed == EMassLookAtInterpolationSpeed::Custom", EditConditionHides))
+	float CustomInterpolationSpeed = UE::Mass::LookAt::DefaultCustomInterpolationSpeed;
+
 	/** Random gaze Mode */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	EMassLookAtGazeMode RandomGazeMode = EMassLookAtGazeMode::None;

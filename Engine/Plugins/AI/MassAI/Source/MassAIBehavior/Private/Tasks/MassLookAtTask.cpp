@@ -34,7 +34,12 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 
 	MassStateTreeContext.GetMassEntityExecutionContext().Defer()
 		.PushCommand<FMassDeferredCreateCommand>(
-			[&Context, SelfEntity = MassStateTreeContext.GetEntity(), &InstanceData, Mode = LookAtMode, Priority = Priority, InterpolationSpeed = InterpolationSpeed]
+			[&Context, SelfEntity = MassStateTreeContext.GetEntity()
+			, &InstanceData
+			, Mode = LookAtMode
+			, Priority = Priority
+			, InterpolationSpeed = InterpolationSpeed
+			, CustomInterpolationSpeed = CustomInterpolationSpeed]
 			(FMassEntityManager& InEntityManager)
 			{
 				const FMassArchetypeCompositionDescriptor Composition{FMassFragmentBitSet(*FMassLookAtRequestFragment::StaticStruct())};
@@ -47,8 +52,15 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 				if (Requests.Num() == NumRequestsToCreate)
 				{
 					InstanceData.Request = Requests.Top();
-					FMassLookAtRequestFragment RequestFragment{ SelfEntity, Priority, Mode, InstanceData.TargetEntity };
-					RequestFragment.InterpolationSpeed = InterpolationSpeed;
+					FMassLookAtRequestFragment RequestFragment
+					{
+						SelfEntity
+						, Priority
+						, Mode
+						, InstanceData.TargetEntity
+						, InterpolationSpeed
+						, CustomInterpolationSpeed
+					};
 
 					// When using 'LookAtEntity' we validate the target entity to use it,
 					// or we use the default 'LookForward' as fallback.
@@ -57,7 +69,8 @@ EStateTreeRunStatus FMassLookAtTask::EnterState(FStateTreeExecutionContext& Cont
 						if (!InstanceData.TargetEntity.IsSet())
 						{
 							MASSBEHAVIOR_LOG(Error, TEXT("Failed LookAt: invalid target entity"));
-							RequestFragment = { SelfEntity, Priority, EMassLookAtMode::LookForward };
+							RequestFragment.LookAtMode = EMassLookAtMode::LookForward;
+							RequestFragment.TargetEntity = {};
 						}
 					}
 

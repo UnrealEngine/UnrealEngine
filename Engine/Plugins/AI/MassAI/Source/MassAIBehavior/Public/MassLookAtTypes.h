@@ -9,6 +9,7 @@
 
 namespace UE::Mass::LookAt
 {
+	constexpr float DefaultCustomInterpolationSpeed = 1.5f;
 	constexpr int32 HashGridLevelsOfHierarchy = 2;
 	constexpr int32 HashGridRatioBetweenLevels = 4;
 	constexpr int32 HashGridResultsSoftLimit = 16;
@@ -48,7 +49,8 @@ enum class EMassLookAtInterpolationSpeed : uint8
 	Instant,
 	Fast,
 	Regular,
-	Slow
+	Slow,
+	Custom
 };
 
 /**

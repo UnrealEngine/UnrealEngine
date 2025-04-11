@@ -30,7 +30,9 @@ bool CreateRequests(FMassEntityManager& InEntityManager
 	, const TConstArrayView<FMassEntityHandle> Viewers
 	, const TConstArrayView<FMassEntityHandle> Requests
 	, const FMassEntityHandle TargetEntity
-	, const FMassLookAtPriority Priority)
+	, const FMassLookAtPriority Priority
+	, const EMassLookAtInterpolationSpeed InterpolationSpeed
+	, const float CustomInterpolationSpeed = UE::Mass::LookAt::DefaultCustomInterpolationSpeed)
 {
 	if (Viewers.IsEmpty())
 	{
@@ -43,8 +45,16 @@ bool CreateRequests(FMassEntityManager& InEntityManager
 
 	for (int Index = 0; Index < Requests.Num(); ++Index)
 	{
-		InEntityManager.SetEntityFragmentValues(Requests[Index]
-			, { FInstancedStruct::Make(FMassLookAtRequestFragment{Viewers[Index], Priority, EMassLookAtMode::LookAtEntity, TargetEntity}) });
+		InEntityManager.SetEntityFragmentValues(Requests[Index], { FInstancedStruct::Make(
+			FMassLookAtRequestFragment
+			{
+				Viewers[Index]
+				, Priority
+				, EMassLookAtMode::LookAtEntity
+				, TargetEntity
+				, InterpolationSpeed
+				, CustomInterpolationSpeed
+			})});
 
 		UE_VLOG_UELOG(InEntityManager.GetOwner(), LogMassBehavior, Log, TEXT("Created LookAt Request '%s', Target '%s', Priority=%s")
 			, *LexToString(Requests[Index])
@@ -192,7 +202,8 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 							, Viewers
 							, InEntityManager.BatchReserveEntities(Viewers.Num(), DebugRequests)
 							, PlayerEntity
-							, FMassLookAtPriority{ PriorityLevel });
+							, FMassLookAtPriority{ PriorityLevel }
+							, EMassLookAtInterpolationSpeed::Regular);
 					});
 			}
 			else
@@ -211,7 +222,12 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice CmdSendLookAtPlayerReques
 
 } // UE::Mass::LookAt::Private
 
-FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(AActor* ViewerActor, FMassLookAtPriority Priority, const FVector TargetLocation) const
+FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(
+	AActor* ViewerActor
+	, const FMassLookAtPriority Priority
+	, const FVector TargetLocation
+	, const EMassLookAtInterpolationSpeed InterpolationSpeed
+	, const float CustomInterpolationSpeed) const
 {
 	const UWorld* World = GetWorld();
 
@@ -253,11 +269,22 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(AActo
 			, TargetEntity
 			, TargetTransform
 			, Priority
+			, InterpolationSpeed
+			, CustomInterpolationSpeed
 		]
 		(FMassEntityManager& InEntityManager)
 		{
 			UE::Mass::LookAt::Private::CreateTargets(InEntityManager, TargetArchetype, { TargetEntity }, { TargetTransform }, Priority);
-			UE::Mass::LookAt::Private::CreateRequests(InEntityManager, RequestArchetype, { ViewerEntity }, { RequestEntity }, TargetEntity, Priority);
+
+			UE::Mass::LookAt::Private::CreateRequests(
+				InEntityManager
+				, RequestArchetype
+				, { ViewerEntity }
+				, { RequestEntity }
+				, TargetEntity
+				, Priority
+				, InterpolationSpeed
+				, CustomInterpolationSpeed);
 		});
 
 	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
@@ -265,7 +292,12 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtPositionRequest(AActo
 	return FMassLookAtRequestHandle{RequestEntity, TargetEntity};
 }
 
-FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(AActor* ViewerActor, FMassLookAtPriority Priority, AActor* TargetActor) const
+FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(
+	AActor* ViewerActor
+	, const FMassLookAtPriority Priority
+	, AActor* TargetActor
+	, const EMassLookAtInterpolationSpeed InterpolationSpeed
+	, const float CustomInterpolationSpeed) const
 {
 	const UWorld* World = GetWorld();
 
@@ -305,16 +337,25 @@ FMassLookAtRequestHandle UMassLookAtSubsystem::CreateLookAtActorRequest(AActor* 
 	const TSharedPtr<FMassCommandBuffer> CommandBuffer = MakeShareable(new FMassCommandBuffer());
 	CommandBuffer->PushCommand<FMassDeferredCreateCommand>(
 		[
-			TargetArchetype = TargetArchetype
-			, RequestArchetype = RequestArchetype
+			RequestArchetype = RequestArchetype
 			, RequestEntity
 			, ViewerEntity
 			, TargetEntity
 			, Priority
+			, InterpolationSpeed
+			, CustomInterpolationSpeed
 		]
 		(FMassEntityManager& InEntityManager)
 		{
-			UE::Mass::LookAt::Private::CreateRequests(InEntityManager, RequestArchetype, { ViewerEntity }, { RequestEntity }, TargetEntity, Priority);
+			UE::Mass::LookAt::Private::CreateRequests(
+				InEntityManager
+				, RequestArchetype
+				, { ViewerEntity }
+				, { RequestEntity }
+				, TargetEntity
+				, Priority
+				, InterpolationSpeed
+				, CustomInterpolationSpeed);
 		});
 
 	UE::Mass::LookAt::Private::FlushCommands(EntityManager, CommandBuffer);
@@ -526,6 +567,7 @@ void UMassLookAtSubsystem::UpdateLookAts(const FMassExecutionContext& Context, c
 						// Only update main LookAt information and don't modify gaze related one
 						const FMassLookAtRequestFragment& Request = Pair.Value;
 						LookAtFragment->InterpolationSpeed = Request.InterpolationSpeed;
+						LookAtFragment->CustomInterpolationSpeed = Request.CustomInterpolationSpeed;
 						LookAtFragment->LookAtMode = Request.LookAtMode;
 						LookAtFragment->TrackedEntity = Request.TargetEntity;
 					}
