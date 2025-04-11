@@ -102,7 +102,7 @@ namespace UE::MetaHuman
 		return ResultModelData;
 	}
 
-	static void LoadHFMap(const FString & InModelDataFolderPath,
+	static void LoadModelMap(const FString & InModelDataFolderPath,
 		TITAN_NAMESPACE::ts::TextureType texture_type,
 		TITAN_NAMESPACE::ts::Frequency frequency,
 		int map_id,
@@ -197,19 +197,25 @@ void FMetaHumanTextureSynthesizerModelData::Load(const FString& InModelDataFolde
 	}
 }
 
-void FMetaHumanTextureSynthesizerModelData::LoadMapsFromFolder(const FString& InModelDataFolderPath)
+void FMetaHumanTextureSynthesizerModelData::LoadMapsFromFolder(const FString& InModelDataFolderPath, bool bLoadHFAnimatedMaps)
 {
 	// TODO: more checks
 
-	// Load the maps
-	for (int32 i = 0; i < 4; ++i)
+	const int32 MaxHFMapIndex = bLoadHFAnimatedMaps ? 4 : 1;
+
+	// Load the HF maps
+	for (int32 i = 0; i < MaxHFMapIndex; ++i)
 	{
-		UE::MetaHuman::LoadHFMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::HF, i, AlbedoHFMaps[i]);
-		UE::MetaHuman::LoadHFMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::NORMAL, TITAN_NAMESPACE::ts::Frequency::HF, i, NormalHFMaps[i]);
-		UE::MetaHuman::LoadHFMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::LF, i, AlbedoLFMaps[i]);
+		UE::MetaHuman::LoadModelMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::HF, i, AlbedoHFMaps[i]);
+		UE::MetaHuman::LoadModelMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::NORMAL, TITAN_NAMESPACE::ts::Frequency::HF, i, NormalHFMaps[i]);
 	}
 
-	UE::MetaHuman::LoadHFMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::CAVITY, TITAN_NAMESPACE::ts::Frequency::HF, 0, CavityHFMap);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		UE::MetaHuman::LoadModelMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::ALBEDO, TITAN_NAMESPACE::ts::Frequency::LF, i, AlbedoLFMaps[i]);
+	}
+
+	UE::MetaHuman::LoadModelMap(InModelDataFolderPath, TITAN_NAMESPACE::ts::TextureType::CAVITY, TITAN_NAMESPACE::ts::Frequency::HF, 0, CavityHFMap);
 
 	SynthesisModelData.Reset();
 

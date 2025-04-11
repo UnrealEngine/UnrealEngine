@@ -71,8 +71,10 @@ struct FMetaHumanTextureSynthesizerModelData
 
 	/**
 	 * Load the model data from the loose files in the input folder
+	 * @param InModelDataFolderPath, folder with the npy files storing the model data for the texture synthesis model
+	 * @param bLoadAnimatedMaps, set to false to not load the HF animated map from the data
 	 */
-	void LoadMapsFromFolder(const FString& InModelDataFolderPath);
+	void LoadMapsFromFolder(const FString& InModelDataFolderPath, bool bLoadHFAnimatedMaps = true);
 
 	/**
 	 * Returns true if the loaded model data can be used to do synthesis

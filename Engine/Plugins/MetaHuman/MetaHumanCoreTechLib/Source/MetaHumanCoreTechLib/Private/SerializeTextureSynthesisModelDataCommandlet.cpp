@@ -25,8 +25,14 @@ int32 USerializeTextureSynthesisModelDataCommandlet::Main(const FString& Params)
 		ArchiveFileName = TEXT("compressed.ar");
 	}
 
+	bool bLoadHFAnimatedMaps;
+	if (!FParse::Bool(*Params, TEXT("LoadHFMaps="), bLoadHFAnimatedMaps))
+	{
+		bLoadHFAnimatedMaps = false;
+	}
+
 	FMetaHumanTextureSynthesizerModelData ModelData;
-	ModelData.LoadMapsFromFolder(ModelDataFolderPath);
+	ModelData.LoadMapsFromFolder(ModelDataFolderPath, bLoadHFAnimatedMaps);
 
 	if (!ModelData.IsValidForSynthesis())
 	{
