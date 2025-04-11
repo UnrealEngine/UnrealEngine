@@ -224,15 +224,21 @@ class FMetaHumanManagerImpl
 public:
 	void Initialize()
 	{
-		// Register UI entrypoints
-		InitializeStyle();
-		RegisterMenuItems();
+		if (FSlateApplicationBase::IsInitialized())
+		{
+			// Register UI entrypoints
+			InitializeStyle();
+			RegisterMenuItems();
+		}
 	}
 
 	void Shutdown()
 	{
-		// Clean up UI
-		DestroyStyle();
+		if (FSlateApplicationBase::IsInitialized())
+		{
+			// Clean up UI
+			DestroyStyle();
+		}
 	}
 };
 
