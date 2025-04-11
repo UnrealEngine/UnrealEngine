@@ -29,11 +29,15 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Filters/SFilterSearchBox.h"
+#include "Widgets/Input/SButton.h"
 #include "AssetThumbnail.h"
 #include "Algo/Transform.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
 #include "SWarningOrErrorBox.h"
+#include "DragAndDrop/AssetDragDropOp.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -46,7 +50,6 @@ namespace UE::MetaHuman::Private
 
 	TArray<FMetaHumanCharacterWardrobeAssetsSection> GetObserverSections(const UMetaHumanCharacter* InCharacter, TObjectPtr<const UMetaHumanCharacterPipelineSpecification> InSpec)
 	{
-		// TODO: Sort this by targeted filter, if possible.
 		TArray<FMetaHumanCharacterWardrobeAssetsSection> Sections;
 
 		const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
@@ -113,6 +116,36 @@ namespace UE::MetaHuman::Private
 			return true;
 		});
 	}
+
+	TSet<FTopLevelAssetPath> ClassFilterToTopLevelAssetPath(const TArray<TSubclassOf<UObject>>& InClassesToFilter)
+	{
+		TSet<FTopLevelAssetPath> ClassAssetPathsToFilter;
+		Algo::Transform(InClassesToFilter, ClassAssetPathsToFilter,
+			[](TSubclassOf<UObject> Class)
+			{
+				return FTopLevelAssetPath(Class);
+			});
+
+		return ClassAssetPathsToFilter;
+	}
+
+	bool GetPrincipalAssetFromWardrobeAsset(const FAssetData& InWardrobeAsset, const TSet<FTopLevelAssetPath>& InClassFilter, FAssetData& OutPrincipalAssetData)
+	{
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+		// Here we need to load the asset to access the principal item. Wardrobe item asset is lightweight
+		// as it's only using soft pointers, but we should be careful if this changes.
+		if (const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(InWardrobeAsset.GetAsset()))
+		{
+			if (AssetRegistry.TryGetAssetByObjectPath(WardrobeItem->PrincipalAsset.ToSoftObjectPath(), OutPrincipalAssetData) == UE::AssetRegistry::EExists::Exists
+				&& InClassFilter.Contains(OutPrincipalAssetData.AssetClassPath))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 }
 
 /**
@@ -120,7 +153,11 @@ namespace UE::MetaHuman::Private
  */
 struct FScrollItemTileData
 {
-	FScrollItemTileData(const FAssetData& InWardrobeItemAssetData, const FName& InSlotName, const FMetaHumanPaletteItemKey& InPaletteItemKey, const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
+	FScrollItemTileData(
+		const FAssetData& InWardrobeItemAssetData,
+		const FName& InSlotName,
+		const FMetaHumanPaletteItemKey& InPaletteItemKey,
+		const TSharedPtr<FAssetThumbnailPool>& InAssetThumbnailPool)
 		: WardrobeItemAssetData(InWardrobeItemAssetData)
 		, SlotName(InSlotName)
 		, PaletteItemKey(InPaletteItemKey)
@@ -135,6 +172,11 @@ struct FScrollItemTileData
 		}
 	}
 
+	FString GetAssetName() const
+	{
+		return WardrobeItemAssetData.AssetName.ToString();
+	}
+
 	FAssetData WardrobeItemAssetData;
 	FName SlotName;
 	FMetaHumanPaletteItemKey PaletteItemKey;
@@ -142,125 +184,38 @@ struct FScrollItemTileData
 };
 
 //////////////////////////////////////////////////////////////////////////
-// SMetaHumanCharacterEditorAssetsViewTile
+// SMetaHumanCharacterWardrobeTileViewBase
+
+DECLARE_DELEGATE(FOnMetaHumanOnAssetRemoved);
 
 /**
  * Displays assets in the observed folder as tile view.
  */
-class SMetaHumanCharacterEditorAssetsViewTileView : public SCompoundWidget
+class SMetaHumanCharacterWardrobeTileViewBase : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsViewTileView) {}
-		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
-		SLATE_ARGUMENT(FMetaHumanCharacterWardrobeAssetsSection, Section)
-		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
-	SLATE_END_ARGS()
-
-	SMetaHumanCharacterEditorAssetsViewTileView()
+	SMetaHumanCharacterWardrobeTileViewBase()
 		: ListItems(MakeShared<UE::Slate::Containers::TObservableArray<TSharedPtr<FScrollItemTileData>>>())
 		, AssetThumbnailPool(MakeShared<FAssetThumbnailPool>(UE::MetaHuman::Private::ThumbnailPoolSize))
 	{
 	}
 
-	~SMetaHumanCharacterEditorAssetsViewTileView()
-	{
-		FMetaHumanCharacterAssetObserver::Get().UnsubscribeFromObserver(Section.SlotName, SubscriberHandle);
-	}
-
-	void Construct(const FArguments& InArgs)
+	virtual void BuildTileView()
 	{
 		using namespace UE::MetaHuman::Private;
-
-		Section = InArgs._Section;
-		Collection = InArgs._Collection;
-		Selection = InArgs._Selection;
-
-		FMetaHumanCharacterAssetObserver::Get().StartObserving(FName(Section.ContentDirectoryToMonitor.Path));
-
-		SubscriberHandle = FMetaHumanCharacterAssetObserver::Get().SubscribeToObserver(
-			FName(Section.ContentDirectoryToMonitor.Path),
-			FOnObservedDirectoryChanged::CreateSPLambda(this, [this](const FMetaHumanObserverChanges& InChanges)
-			{
-				PopulateListItems(InChanges);
-			}));
 
 		ChildSlot
 		[
 			SAssignNew(TileView, STileView<TSharedPtr<FScrollItemTileData>>)
-			.ListItemsSource(ListItems)
-			.ItemWidth(TileThumbnailSize)
-			.ItemHeight(TileThumbnailSize + TileTextSize)
-			.OnGenerateTile(this, &SMetaHumanCharacterEditorAssetsViewTileView::OnGenerateTile)
-			.OnMouseButtonDoubleClick(this, &SMetaHumanCharacterEditorAssetsViewTileView::OnTileViewDoubleClick)
-			.OnSelectionChanged(this, &SMetaHumanCharacterEditorAssetsViewTileView::OnSelectionChanged)
+				.ListItemsSource(ListItems)
+				.ItemWidth(TileThumbnailSize)
+				.ItemHeight(TileThumbnailSize + TileTextSize)
+				.OnGenerateTile(this, &SMetaHumanCharacterWardrobeTileViewBase::OnGenerateTile)
+				.OnMouseButtonDoubleClick(this, &SMetaHumanCharacterWardrobeTileViewBase::OnTileViewDoubleClick)
+				.OnSelectionChanged(this, &SMetaHumanCharacterWardrobeTileViewBase::OnSelectionChanged)
 		];
 
-		PopulateListItems({});
-	}
-
-	void PopulateListItems(const FMetaHumanObserverChanges& InChanges)
-	{
-		const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = Collection->GetItems();
-
-		// Remove items from palette that were just deleted
-		if (const TArray<TSoftObjectPtr<UObject>>* DeletedAssets = InChanges.Changes.Find(FMetaHumanObserverChanges::EChangeType::Removed))
-		{
-			for (int32 i = 0; i < DeletedAssets->Num(); i++)
-			{
-				const TSoftObjectPtr<UObject>& Asset = DeletedAssets->operator[](i);
-
-				// Remove all items that reference this principal asset
-				for (int32 ItemIndex = PaletteItems.Num() - 1; ItemIndex >= 0; ItemIndex--)
-				{
-					const FMetaHumanCharacterPaletteItem& Item = PaletteItems[ItemIndex];
-
-					if (Item.SlotName == Section.SlotName
-						&& Item.WardrobeItem
-						&& Item.WardrobeItem->PrincipalAsset == Asset)
-					{
-						ensure(Collection->TryRemoveItem(Item.GetItemKey()));
-					}
-				}
-			}
-		}
-
-		TArray<FAssetData> FoundAssets;
-		FMetaHumanCharacterAssetObserver::Get().GetAssets(
-			FName(Section.ContentDirectoryToMonitor.Path),
-			TSet(Section.ClassesToFilter),
-			FoundAssets);
-
-		// Sort assets by name
-		FoundAssets.Sort([](const FAssetData& AssetA, const FAssetData& AssetB)
-		{
-			return AssetA.AssetName.Compare(AssetB.AssetName) < 0;
-		});
-
-		ListItems->Reset(FoundAssets.Num());
-
-		for (const FAssetData& Asset : FoundAssets)
-		{
-			if (IsAssetFiltered(Asset))
-			{
-				FMetaHumanPaletteItemKey PaletteItemKey;
-
-				const FMetaHumanCharacterPaletteItem* FoundItem = PaletteItems.FindByPredicate(
-					[&Asset, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
-					{
-						return Item.SlotName == SlotName
-							&& Item.WardrobeItem
-							&& Item.WardrobeItem->IsExternal()
-							&& FSoftObjectPath(Item.WardrobeItem) == Asset.ToSoftObjectPath();
-					});
-
-				if (FoundItem)
-				{
-					PaletteItemKey = FoundItem->GetItemKey();
-				}
-
-				ListItems->Add(MakeShared<FScrollItemTileData>(Asset, Section.SlotName, PaletteItemKey, AssetThumbnailPool));
-			}
-		}
+		Populate();
 	}
 
 	void SetFilter(const FText& InNewSearchText)
@@ -274,34 +229,37 @@ public:
 			SearchText = InNewSearchText.ToString();
 		}
 
-		PopulateListItems({});
+		Populate();
 	}
 
+	virtual void Populate() = 0;
+	virtual FName GetSlotName() const = 0;
+
 protected:
-	/** Information about the directory being watched */
-	FMetaHumanCharacterWardrobeAssetsSection Section;
+	/** Editing character reference */
+	TObjectPtr<UMetaHumanCharacter> Character;
 
 	/** Palette used to store selected items for preview */
 	TObjectPtr<UMetaHumanCollection> Collection;
 
-	/** Keeps track of the subscriber handle to the directory observer */
-	FDelegateHandle SubscriberHandle;
+	/** Currently selected items */
+	TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection> Selection;
+
+protected:
+	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FScrollItemTileData>>> ListItems;
+	TSharedRef<FAssetThumbnailPool> AssetThumbnailPool;
+	TSharedPtr<STileView<TSharedPtr<FScrollItemTileData>>> TileView;
+	
+	FOnMetaHumanOnAssetRemoved OnAssetRemovedDelegate;
 
 	/** Tile text filter currently applied */
 	FString SearchText;
 
-	/** Currently selected items */
-	TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection> Selection;
-
-	TSharedRef<UE::Slate::Containers::TObservableArray<TSharedPtr<FScrollItemTileData>>> ListItems;
-	TSharedRef<FAssetThumbnailPool> AssetThumbnailPool;
-	TSharedPtr<STileView<TSharedPtr<FScrollItemTileData>>> TileView;
-
-	bool IsAssetFiltered(const FAssetData& InAssetData) const
+	bool IsSearchFiltered(const FString& InAssetName) const
 	{
 		if (!SearchText.IsEmpty())
 		{
-			return InAssetData.AssetName.ToString().Contains(SearchText);
+			return InAssetName.Contains(SearchText);
 		}
 
 		return true;
@@ -398,16 +356,18 @@ protected:
 				.AutoHeight()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromName(InItem->WardrobeItemAssetData.AssetName))
+					.Text(FText::FromString(InItem->GetAssetName()))
 				]
 			];
 	}
 
 	void PrepareAsset(TSharedRef<FScrollItemTileData> SelectedTile)
 	{
+		const FName SlotName = GetSlotName();
+
 		// First check if the asset is already prepared
 		const FMetaHumanCharacterPaletteItem* FoundItem = Collection->GetItems().FindByPredicate(
-			[&WardrobeItemAssetData = SelectedTile->WardrobeItemAssetData, SlotName = Section.SlotName](const FMetaHumanCharacterPaletteItem& Item)
+			[&WardrobeItemAssetData = SelectedTile->WardrobeItemAssetData, SlotName](const FMetaHumanCharacterPaletteItem& Item)
 			{
 				return Item.SlotName == SlotName
 					&& Item.WardrobeItem
@@ -428,7 +388,7 @@ protected:
 			return;
 		}
 
-		if (!Collection->TryAddItemFromWardrobeItem(Section.SlotName, WardrobeItem, SelectedTile->PaletteItemKey))
+		if (!Collection->TryAddItemFromWardrobeItem(SlotName, WardrobeItem, SelectedTile->PaletteItemKey))
 		{
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to prepare asset {WardrobeItem}", GetFullNameSafe(WardrobeItem));
 		}
@@ -446,7 +406,7 @@ protected:
 
 		Collection->GetMutableDefaultInstance()->TryRemoveSlotSelection(
 			FMetaHumanPipelineSlotSelection(
-				Section.SlotName,
+				GetSlotName(),
 				SelectedTile->PaletteItemKey));
 
 		SelectedTile->PaletteItemKey.Reset();
@@ -459,10 +419,11 @@ protected:
 			return;
 		}
 
-		const FName SlotName = Section.SlotName;
-	
-		// Check if we can use this slot
+		const FName SlotName = GetSlotName();
+
 		const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(SelectedTile->WardrobeItemAssetData.GetAsset());
+
+		// Check if we can use this slot
 		if (!WardrobeItem
 			|| !Collection->GetEditorPipeline()->IsWardrobeItemCompatibleWithSlot(SlotName, WardrobeItem))
 		{
@@ -536,19 +497,162 @@ protected:
 		{
 			TArray<FMetaHumanCharacterEditorAssetsViewSelection::FItem> Items;
 			Algo::Transform(TileView->GetSelectedItems(), Items, [](const TSharedPtr<FScrollItemTileData>& Current)
-			{
-				return FMetaHumanCharacterEditorAssetsViewSelection::FItem(
-					Current->WardrobeItemAssetData,
-					Current->SlotName);
-			});
+				{
+					return FMetaHumanCharacterEditorAssetsViewSelection::FItem(
+						Current->WardrobeItemAssetData,
+						Current->SlotName);
+				});
 
-			PinnedSelection->ItemsPerDir.FindOrAdd(Section.SlotName) = Items;
+			PinnedSelection->ItemsPerDir.FindOrAdd(GetSlotName()) = Items;
 		}
 	}
 };
 
 //////////////////////////////////////////////////////////////////////////
-// SMetaHumanCharacterEditorAssetsViewSection
+// SMetaHumanCharacterWardrobeDirectoryTileView
+
+/**
+ * Displays assets in the observed folder as tile view.
+ */
+class SMetaHumanCharacterWardrobeDirectoryTileView : public SMetaHumanCharacterWardrobeTileViewBase
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterWardrobeDirectoryTileView) {}
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacter>, Character)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
+		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
+		SLATE_ARGUMENT(FMetaHumanCharacterWardrobeAssetsSection, Section)
+	SLATE_END_ARGS()
+
+	using SMetaHumanCharacterWardrobeTileViewBase::SMetaHumanCharacterWardrobeTileViewBase;
+
+	~SMetaHumanCharacterWardrobeDirectoryTileView()
+	{
+		FMetaHumanCharacterAssetObserver::Get().UnsubscribeFromObserver(GetSlotName(), SubscriberHandle);
+	}
+
+	void Construct(const FArguments& InArgs)
+	{
+		// Base
+		Character = InArgs._Character;
+		Collection = InArgs._Collection;
+		Selection = InArgs._Selection;
+
+		// This widget
+		Section = InArgs._Section;
+
+		FMetaHumanCharacterAssetObserver::Get().StartObserving(FName(Section.ContentDirectoryToMonitor.Path));
+
+		SubscriberHandle = FMetaHumanCharacterAssetObserver::Get().SubscribeToObserver(
+			FName(Section.ContentDirectoryToMonitor.Path),
+			FOnObservedDirectoryChanged::CreateSPLambda(this, [this](const FMetaHumanObserverChanges& InChanges)
+			{
+				PopulateListItems(InChanges);
+			}));
+
+		BuildTileView();
+	}
+
+	//~Begin SMetaHumanCharacterWardrobeTileViewBase interface
+	void Populate() override
+	{
+		PopulateListItems({});
+	}
+
+	FName GetSlotName() const override
+	{
+		return Section.SlotName;
+	}
+	//~End SMetaHumanCharacterWardrobeTileViewBase interface
+
+	void PopulateListItems(const FMetaHumanObserverChanges& InChanges)
+	{
+		const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = Collection->GetItems();
+		const FName SlotName = GetSlotName();
+
+		// Remove items from palette that were just deleted
+		if (const TArray<TSoftObjectPtr<UObject>>* DeletedAssets = InChanges.Changes.Find(FMetaHumanObserverChanges::EChangeType::Removed))
+		{
+			for (int32 i = 0; i < DeletedAssets->Num(); i++)
+			{
+				const TSoftObjectPtr<UObject>& Asset = DeletedAssets->operator[](i);
+
+				// Remove all items that reference this principal asset
+				for (int32 ItemIndex = PaletteItems.Num() - 1; ItemIndex >= 0; ItemIndex--)
+				{
+					const FMetaHumanCharacterPaletteItem& Item = PaletteItems[ItemIndex];
+
+					if (Item.SlotName == SlotName
+						&& Item.WardrobeItem
+						&& Item.WardrobeItem->PrincipalAsset == Asset)
+					{
+						ensure(Collection->TryRemoveItem(Item.GetItemKey()));
+					}
+				}
+			}
+		}
+
+		const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
+
+		// Slot not supported
+		if (!Slot)
+		{
+			return;
+		}
+
+		TArray<FAssetData> FoundWardrobeAssets;
+		FMetaHumanCharacterAssetObserver::Get().GetAssets(
+			FName(Section.ContentDirectoryToMonitor.Path),
+			TSet(Section.ClassesToFilter),
+			FoundWardrobeAssets);
+
+		// Sort assets by name
+		FoundWardrobeAssets.Sort([](const FAssetData& AssetA, const FAssetData& AssetB)
+		{
+			return AssetA.AssetName.Compare(AssetB.AssetName) < 0;
+		});
+
+		ListItems->Reset(FoundWardrobeAssets.Num());
+
+		for (const FAssetData& AssetData : FoundWardrobeAssets)
+		{
+			if (!IsSearchFiltered(AssetData.AssetName.ToString()))
+			{
+				continue;
+			}
+
+			FMetaHumanPaletteItemKey PaletteItemKey;
+
+			const FMetaHumanCharacterPaletteItem* FoundItem = PaletteItems.FindByPredicate(
+				[&AssetData, SlotName](const FMetaHumanCharacterPaletteItem& Item)
+				{
+					return Item.SlotName == SlotName
+						&& Item.WardrobeItem
+						&& Item.WardrobeItem->IsExternal()
+						&& FSoftObjectPath(Item.WardrobeItem) == AssetData.ToSoftObjectPath();
+				});
+
+			if (FoundItem)
+			{
+				PaletteItemKey = FoundItem->GetItemKey();
+			}
+
+			ListItems->Add(MakeShared<FScrollItemTileData>(AssetData, SlotName, PaletteItemKey, AssetThumbnailPool));
+		}
+	}
+
+protected:
+	/** Information about the directory being watched */
+	FMetaHumanCharacterWardrobeAssetsSection Section;
+
+	/** Keeps track of the subscriber handle to the directory observer */
+	FDelegateHandle SubscriberHandle;
+};
+
+//////////////////////////////////////////////////////////////////////////
+// SMetaHumanCharacterWardrobeDirectory
+
+DECLARE_DELEGATE(FOnMetaHumanWardrobeDirectoryRemoved);
 
 /**
  * Widget consists of two parts:
@@ -557,13 +661,15 @@ protected:
  * 
  * Doesn't contain any logic, used to separate the UI into smaller chunks.
  */
-class SMetaHumanCharacterEditorAssetsViewSection : public SCompoundWidget
+class SMetaHumanCharacterWardrobeDirectory : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorAssetsViewSection) {}
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterWardrobeDirectory) {}
 		SLATE_ARGUMENT(FMetaHumanCharacterWardrobeAssetsSection, Section)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacter>, Character)
 		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
 		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
+		SLATE_EVENT(FOnMetaHumanWardrobeDirectoryRemoved, OnClickRemoveDirectoryObserver)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
@@ -615,12 +721,34 @@ public:
 						.ColorAndOpacity(FLinearColor::White)
 					]
 				]
+
+				// Remove entry button
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					.Text(FText::FromString(TEXT("X"))) // TODO: Use properly styled button
+					.ButtonStyle(FAppStyle::Get(), "Button")
+					.OnClicked_Lambda([this, Callback = InArgs._OnClickRemoveDirectoryObserver]()
+					{
+						Callback.ExecuteIfBound();
+						return FReply::Handled();
+					})
+					.Visibility_Lambda([this, Callback = InArgs._OnClickRemoveDirectoryObserver]()
+					{
+						return Callback.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				]
 			]
 
 			// Content
 			+ SVerticalBox::Slot()
 			[
-				SAssignNew(TileView, SMetaHumanCharacterEditorAssetsViewTileView)
+				SAssignNew(TileView, SMetaHumanCharacterWardrobeDirectoryTileView)
 				.Collection(InArgs._Collection)
 				.Section(InArgs._Section)
 				.Selection(InArgs._Selection)
@@ -633,8 +761,436 @@ public:
 		TileView->SetFilter(InNewSearchText);
 	}
 
+	void Update()
+	{
+		TileView->Populate();
+	}
+
 private:
-	TSharedPtr<SMetaHumanCharacterEditorAssetsViewTileView> TileView;
+	/** Tile view for this section */
+	TSharedPtr<SMetaHumanCharacterWardrobeDirectoryTileView> TileView;
+};
+
+//////////////////////////////////////////////////////////////////////////
+// SMetaHumanCharacterWardrobeIndividualAssetsTileView
+
+/**
+ * Displays the tiles for the drag and dropped items.
+ */
+class SMetaHumanCharacterWardrobeIndividualAssetsTileView : public SMetaHumanCharacterWardrobeTileViewBase
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterWardrobeIndividualAssetsTileView) {}
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacter>, Character)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
+		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
+		SLATE_ARGUMENT(FName, SlotName)
+		SLATE_ARGUMENT(TArray<TSubclassOf<UObject>>, ClassesToFilter)
+	SLATE_END_ARGS()
+
+	using SMetaHumanCharacterWardrobeTileViewBase::SMetaHumanCharacterWardrobeTileViewBase;
+
+	void Construct(const FArguments& InArgs)
+	{
+		using namespace UE::MetaHuman::Private;
+
+		// Base
+		Character = InArgs._Character;
+		Collection = InArgs._Collection;
+		Selection = InArgs._Selection;
+
+		// This widget
+		SlotName = InArgs._SlotName;
+		ClassesToFilter = InArgs._ClassesToFilter;
+
+		BuildTileView();
+	}
+
+	//~Begin SMetaHumanCharacterWardrobeTileViewBase interface
+	void Populate() override
+	{
+		PopulateListItems();
+	}
+
+	FName GetSlotName() const override
+	{
+		return SlotName;
+	}
+	//~End SMetaHumanCharacterWardrobeTileViewBase interface
+
+	void PopulateListItems()
+	{
+		const FMetaHumanCharacterWardrobeIndividualAssets* FoundItems = Character->WardrobeIndividualAssets.Find(SlotName);
+
+		if (!FoundItems)
+		{
+			return;
+		}
+
+		const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
+
+		// Slot not supported
+		if (!Slot)
+		{
+			return;
+		}
+
+		// Obtain valid wardrobe items
+		TArray<FAssetData> WardrobeAssetsToUse;
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+		Algo::TransformIf(FoundItems->Items, WardrobeAssetsToUse,
+			[&AssetRegistry](const TSoftObjectPtr<UMetaHumanWardrobeItem>& WardrobeItem)
+			{
+				FAssetData AssetData;
+				return AssetRegistry.TryGetAssetByObjectPath(WardrobeItem.ToSoftObjectPath(), AssetData) == UE::AssetRegistry::EExists::Exists;
+			},
+			[&AssetRegistry](const TSoftObjectPtr<UMetaHumanWardrobeItem>& WardrobeItem)
+			{
+				return AssetRegistry.GetAssetByObjectPath(WardrobeItem.ToSoftObjectPath());
+			});
+
+		const TArray<FMetaHumanCharacterPaletteItem>& PaletteItems = Collection->GetItems();
+
+		for (const FAssetData& AssetData : WardrobeAssetsToUse)
+		{
+			if (!IsSearchFiltered(AssetData.AssetName.ToString()))
+			{
+				continue;
+			}
+
+			FMetaHumanPaletteItemKey PaletteItemKey;
+
+			const FMetaHumanCharacterPaletteItem* FoundItem = PaletteItems.FindByPredicate(
+				[this, &AssetData](const FMetaHumanCharacterPaletteItem& Item)
+				{
+					return Item.SlotName == SlotName
+						&& Item.WardrobeItem
+						&& Item.WardrobeItem->PrincipalAsset.ToSoftObjectPath() == AssetData.GetSoftObjectPath();
+				});
+
+			if (FoundItem)
+			{
+				PaletteItemKey = FoundItem->GetItemKey();
+			}
+
+			ListItems->Add(MakeShared<FScrollItemTileData>(AssetData, SlotName, PaletteItemKey, AssetThumbnailPool));
+		}
+	}
+
+protected:
+	/** Slot name of this section */
+	FName SlotName;
+
+	/** Classes accepted by this section */
+	TArray<TSubclassOf<UObject>> ClassesToFilter;
+};
+
+//////////////////////////////////////////////////////////////////////////
+// SMetaHumanCharacterWardrobeIndividualAssets
+
+/**
+ * Section used to represent view of individual assets that were
+ * dragged on dropped onto this section.
+ */
+class SMetaHumanCharacterWardrobeIndividualAssets : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterWardrobeIndividualAssets) {}
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacter>, Character)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
+		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
+		SLATE_ARGUMENT(FName, SlotName)
+		SLATE_ARGUMENT(TArray<TSubclassOf<UObject>>, ClassesToFilter)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+
+			// Caption
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SHorizontalBox)
+
+				// TODO: Use SExpanderArrow arrow, if possible
+				
+				// Label
+				+ SHorizontalBox::Slot()
+				.Padding(FMargin(6.0f, 0.0f, 0.0f, 0.0f))
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("Wardrobe_IndividualAssets", "Individual Assets"))
+				]
+			]
+
+			// Content
+			+ SVerticalBox::Slot()
+			[
+				SAssignNew(TileView, SMetaHumanCharacterWardrobeIndividualAssetsTileView)
+				.Character(InArgs._Character)
+				.Collection(InArgs._Collection)
+				.Selection(InArgs._Selection)
+				.SlotName(InArgs._SlotName)
+				.ClassesToFilter(InArgs._ClassesToFilter)
+			]
+		];
+	}
+
+	void SetFilter(const FText& InNewSearchText)
+	{
+		TileView->SetFilter(InNewSearchText);
+	}
+
+	void Update()
+	{
+		TileView->Populate();
+	}
+
+private:
+	/** Tile view for this section */
+	TSharedPtr<SMetaHumanCharacterWardrobeIndividualAssetsTileView> TileView;
+};
+
+//////////////////////////////////////////////////////////////////////////
+// SMetaHumanCharacterWardrobeSlotHolder
+
+/**
+ * A widget that holds a number of directory sections and one individual assets section.
+ */
+class SMetaHumanCharacterWardrobeSlotHolder : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterWardrobeSlotHolder) {}
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCharacter>, Character)
+		SLATE_ARGUMENT(TObjectPtr<UMetaHumanCollection>, Collection)
+		SLATE_ARGUMENT(TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection>, Selection)
+		SLATE_ARGUMENT(FName, SlotName)
+		SLATE_ARGUMENT(TArray<FMetaHumanCharacterWardrobeAssetsSection>, Sections)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		Character = InArgs._Character;
+		Collection = InArgs._Collection;
+		Selection = InArgs._Selection;
+		SlotName = InArgs._SlotName;
+		Sections = InArgs._Sections;
+
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+
+			// Directories
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.AutoHeight()
+			[
+				SAssignNew(DirSectionsHolder, SVerticalBox)
+			]
+
+			// Individual assets
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.AutoHeight()
+			.Padding(FMargin(0.0f, 6.0f, 0.0f, 0.0f))
+			[
+				SAssignNew(IndividualAssetsSection, SMetaHumanCharacterWardrobeIndividualAssets)
+				.Character(Character)
+				.Collection(Collection)
+				.SlotName(SlotName)
+				.Selection(Selection)
+				.ClassesToFilter(Sections[0].ClassesToFilter) // Pick filter from the default section
+				.Visibility_Lambda([this]()
+				{
+					// Don't filter using the tile view item count as that would collapse this widget
+					if (FMetaHumanCharacterWardrobeIndividualAssets* Files = Character->WardrobeIndividualAssets.Find(SlotName))
+					{
+						if (!Files->Items.IsEmpty())
+						{
+							return EVisibility::Visible;
+						}
+					}
+					return EVisibility::Collapsed;
+				})
+			]
+		];
+
+		BuildDirectorySection();
+	}
+
+	void SetFilter(const FText& InNewSearchText)
+	{
+		for (TSharedPtr<SMetaHumanCharacterWardrobeDirectory> CurrentSection : DirectorySections)
+		{
+			CurrentSection->SetFilter(InNewSearchText);
+		}
+
+		IndividualAssetsSection->SetFilter(InNewSearchText);
+
+		LastSetFilterText = InNewSearchText;
+	}
+
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
+	{
+		FDragDropItems DragDropItems;
+		FilterValidDrops(DragDropEvent, DragDropItems);
+
+		if (!DragDropItems.HasItems())
+		{
+			return FReply::Unhandled();
+		}
+
+		AppendDroppedItems(DragDropItems);
+
+		return FReply::Handled();
+	}
+
+private:
+	TSharedPtr<SVerticalBox> DirSectionsHolder;
+	TArray<TSharedRef<SMetaHumanCharacterWardrobeDirectory>> DirectorySections;
+	TSharedPtr<SMetaHumanCharacterWardrobeIndividualAssets> IndividualAssetsSection;
+	FText LastSetFilterText;
+	
+	TObjectPtr<UMetaHumanCharacter> Character;
+	FName SlotName;
+	TArray<FMetaHumanCharacterWardrobeAssetsSection> Sections;
+	TObjectPtr<UMetaHumanCollection> Collection;
+	TWeakPtr<FMetaHumanCharacterEditorAssetsViewSelection> Selection;
+
+	struct FDragDropItems
+	{
+		TArray<FAssetData> Assets;
+		TArray<FString> AssetPaths;
+
+		bool HasItems() const
+		{
+			return !Assets.IsEmpty() || !AssetPaths.IsEmpty();
+		}
+	};
+
+	void FilterValidDrops(const FDragDropEvent& InDragDropEvent, FDragDropItems& OutResult) const
+	{
+		TSharedPtr<FDragDropOperation> Operation = InDragDropEvent.GetOperation();
+
+		if (!Operation.IsValid())
+		{
+			return;
+		}
+
+		if (Operation->IsOfType<FAssetDragDropOp>())
+		{
+			const TSharedPtr<FAssetDragDropOp> AssetDragDropOp = StaticCastSharedPtr<FAssetDragDropOp>(Operation);
+			
+			OutResult.AssetPaths = AssetDragDropOp->GetAssetPaths();
+
+			const TSet<FTopLevelAssetPath> ClassFilter = UE::MetaHuman::Private::ClassFilterToTopLevelAssetPath(Sections[0].ClassesToFilter);
+
+			// Only handle wardrobe assets with existing principal asset
+			OutResult.Assets = AssetDragDropOp->GetAssets().FilterByPredicate(
+				[ClassFilter](const FAssetData& AssetData)
+				{
+					FAssetData PrincipalAsset;
+					return UE::MetaHuman::Private::GetPrincipalAssetFromWardrobeAsset(AssetData, ClassFilter, PrincipalAsset);
+				});
+		}
+	}
+
+	void AppendDroppedItems(const FDragDropItems& InResult)
+	{
+		// Handle assets
+		if (!InResult.Assets.IsEmpty())
+		{
+			FMetaHumanCharacterWardrobeIndividualAssets& Files = Character->WardrobeIndividualAssets.FindOrAdd(SlotName);
+			const int32 PrevCount = Files.Items.Num();
+
+			for (const FAssetData& Asset : InResult.Assets)
+			{
+				Files.Items.AddUnique(TSoftObjectPtr<UMetaHumanWardrobeItem>(Asset.GetSoftObjectPath()));
+			}
+
+			if (PrevCount != Files.Items.Num())
+			{
+				Character->MarkPackageDirty();
+
+				IndividualAssetsSection->Update();
+			}
+		}
+
+		// Handle folders
+		if (!InResult.AssetPaths.IsEmpty())
+		{
+			TArray<FMetaHumanCharacterWardrobeAssetsSection> NewSections;
+
+			Algo::Transform(InResult.AssetPaths, NewSections,
+				[this](const FString& AssetPath)
+				{
+					return FMetaHumanCharacterWardrobeAssetsSection
+					{
+						.ContentDirectoryToMonitor = AssetPath,
+						.SlotName = SlotName,
+						.ClassesToFilter = Sections[0].ClassesToFilter, // Use the same filter as the default one
+					};
+				});
+
+			if (!NewSections.IsEmpty())
+			{
+				Sections.Append(NewSections);
+
+				Character->WardrobePaths.Append(NewSections);
+				Character->MarkPackageDirty();
+				
+				BuildDirectorySection();
+			}
+		}
+	}
+
+	void BuildDirectorySection()
+	{
+		DirSectionsHolder->ClearChildren();
+		DirectorySections.Empty();
+
+		for (int32 i = 0; i < Sections.Num(); ++i)
+		{
+			TSharedPtr<SMetaHumanCharacterWardrobeDirectory> NewDirectorySectionWidget;
+
+			// TODO: Hacky way of disabling wardrobe settings section from removal (they're always on the index zero)
+			bool bHasRemoveButton = i > 0;
+
+			DirSectionsHolder->AddSlot()
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.AutoHeight()
+			.Padding(FMargin(0.0f, 6.0f, 0.0f, 0.0f))
+			[
+				SAssignNew(NewDirectorySectionWidget, SMetaHumanCharacterWardrobeDirectory)
+				.Character(Character)
+				.Collection(Collection)
+				.Section(Sections[i])
+				.Selection(Selection)
+				.OnClickRemoveDirectoryObserver(bHasRemoveButton
+					? FOnMetaHumanWardrobeDirectoryRemoved::CreateLambda([this, i]()
+					{
+						Character->WardrobePaths.Remove(Sections[i]);
+						Character->MarkPackageDirty();
+						Sections.RemoveAt(i);
+
+						BuildDirectorySection();
+					})
+					: nullptr)
+			];
+			NewDirectorySectionWidget->SetFilter(LastSetFilterText);
+			DirectorySections.Add(NewDirectorySectionWidget.ToSharedRef());
+		}
+	}
 };
 
 TSharedRef<IDetailCustomization> FMetaHumanCharacterEditorWardrobeToolDetailCustomization::MakeInstance()
@@ -671,7 +1227,7 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 			.DelayChangeNotificationsWhileTyping(true)
 			.OnTextChanged_Lambda([this](const FText& NewSearchText)
 			{
-				for (TSharedPtr<SMetaHumanCharacterEditorAssetsViewSection>& AssetViewer : AssetViewers)
+				for (TSharedPtr<SMetaHumanCharacterWardrobeSlotHolder>& AssetViewer : AssetViewers)
 				{
 					AssetViewer->SetFilter(NewSearchText);
 				}
@@ -703,38 +1259,53 @@ void FMetaHumanCharacterEditorWardrobeToolDetailCustomization::CustomizeDetails(
 
 	const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
 
-	// Asset viewer per category (e.g. groom, cloth...)
-	for (const FMetaHumanCharacterWardrobeAssetsSection& Section : UE::MetaHuman::Private::GetObserverSections(
-		PropertiesObject->Character,
-		PropertiesObject->Collection->GetPipeline()->GetSpecification()))
+	const TArray<FMetaHumanCharacterWardrobeAssetsSection> Sections =
+		UE::MetaHuman::Private::GetObserverSections(
+			PropertiesObject->Character,
+			PropertiesObject->Collection->GetPipeline()->GetSpecification());
+
+	// Sorted sections by the slot name
+	TMap<FName, TArray<FMetaHumanCharacterWardrobeAssetsSection>> SectionsMapped;
+
+	for (const FMetaHumanCharacterWardrobeAssetsSection& Section : Sections)
 	{
-		if (Section.SlotName != NAME_None && !SpecificationSlotNames.Contains(Section.SlotName))
+		SectionsMapped.FindOrAdd(Section.SlotName).Add(Section);
+	}
+
+	// Asset viewer per category (e.g. groom, cloth...)
+	for (const TPair<FName, TArray<FMetaHumanCharacterWardrobeAssetsSection>>& SectionIt : SectionsMapped)
+	{
+		if (SectionIt.Key != NAME_None && !SpecificationSlotNames.Contains(SectionIt.Key))
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Slot {SlotName} is not defined in the pipeline specification, directory {DirectoryName} will not be added to the watchlist",
-				Section.SlotName,
-				Section.ContentDirectoryToMonitor.Path);
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Slot {SlotName} is not defined in the pipeline specification, directories will not be added to the watchlist: {DirectoryNames}",
+				SectionIt.Key,
+				FString::JoinBy(SectionIt.Value, TEXT(", "), [](const FMetaHumanCharacterWardrobeAssetsSection& Section)
+					{
+						return Section.ContentDirectoryToMonitor.Path;
+					}));
 			continue;
 		}
 
-		TSharedPtr<SMetaHumanCharacterEditorAssetsViewSection> AssetViewer;
+		TSharedPtr<SMetaHumanCharacterWardrobeSlotHolder> AssetViewer;
 		IDetailCategoryBuilder& CategoryBuilder = InDetailBuilder.EditCategory(
-			Section.SlotName,
-			WardrobeSettings->SlotNameToCategoryName(Section.SlotName));
+			SectionIt.Key,
+			WardrobeSettings->SlotNameToCategoryName(SectionIt.Key));
 		CategoryBuilder.AddCustomRow(FText::GetEmpty())
 		[
 			SNew(SBox)
 			.Padding(FMargin(10.0f, 0.0f, 0.0f, 10.0f))
 			[
-				SAssignNew(AssetViewer, SMetaHumanCharacterEditorAssetsViewSection)
+				SAssignNew(AssetViewer, SMetaHumanCharacterWardrobeSlotHolder)
+				.Character(PropertiesObject->Character)
 				.Collection(PropertiesObject->Collection)
-				.Section(Section)
 				.Selection(PropertiesObject->Selection)
+				.SlotName(SectionIt.Key)
+				.Sections(SectionIt.Value)
 			]
 		];
 
 		AssetViewers.Add(MoveTemp(AssetViewer));
 	}
 }
-
 
 #undef LOCTEXT_NAMESPACE

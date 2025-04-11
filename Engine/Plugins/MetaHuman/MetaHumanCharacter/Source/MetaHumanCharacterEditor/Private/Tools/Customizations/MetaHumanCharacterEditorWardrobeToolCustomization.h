@@ -19,7 +19,7 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 	//~End IDetailCustomization interface
 private:
-	TArray<TSharedPtr<class SMetaHumanCharacterEditorAssetsViewSection>> AssetViewers;
+	TArray<TSharedPtr<class SMetaHumanCharacterWardrobeSlotHolder>> AssetViewers;
 
 	EVisibility GetWardrobeWarningVisibility() const;
 };

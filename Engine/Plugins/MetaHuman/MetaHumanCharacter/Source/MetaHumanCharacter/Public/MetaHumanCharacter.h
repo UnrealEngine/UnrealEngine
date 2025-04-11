@@ -41,6 +41,15 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeAssetsSection
 	}
 };
 
+USTRUCT()
+struct METAHUMANCHARACTER_API FMetaHumanCharacterWardrobeIndividualAssets
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Section")
+	TArray<TSoftObjectPtr<class UMetaHumanWardrobeItem>> Items;
+};
+
 UENUM()
 enum class EMetaHumanCharacterGroomSlotType : uint8
 {
@@ -1212,8 +1221,12 @@ public:
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 
 	/** Character defined wardrobe paths */
-	UPROPERTY(EditAnywhere, Category = "Wardrobe", meta = (LongPackageName))
+	UPROPERTY(EditAnywhere, Category = "Wardrobe")
 	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
+
+	/** Wardrobe individual assets per slot name */
+	UPROPERTY(EditAnywhere, Category = "Wardrobe")
+	TMap<FName, FMetaHumanCharacterWardrobeIndividualAssets> WardrobeIndividualAssets;
 #endif
 
 #if WITH_EDITOR
