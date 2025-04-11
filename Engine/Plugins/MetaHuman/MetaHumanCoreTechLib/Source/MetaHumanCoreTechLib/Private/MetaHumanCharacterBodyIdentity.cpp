@@ -98,7 +98,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	}
 
 	// Add legacy bodies
-	for (uint8 BodyTypeIndex = 0; BodyTypeIndex < uint8(EMetaHumanBodyType::Count); BodyTypeIndex++)
+	for (uint8 BodyTypeIndex = 0; BodyTypeIndex < uint8(EMetaHumanBodyType::BlendableBody); BodyTypeIndex++)
 	{
 		EMetaHumanBodyType BodyType = EMetaHumanBodyType(BodyTypeIndex);
 		FString BodyTypeName;
