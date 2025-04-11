@@ -67,17 +67,17 @@ namespace UE::MetaHuman::Private
 			}
 		);
 
-		for (UMaterialExpression* PathTrackingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
+		for (UMaterialExpression* PathTracingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
 		{
 			// Get the input expression connected to the Normal input
-			TNotNull<FExpressionInput*> NormalExpressionInput = PathTrackingQualitySwitchExpression->GetInput(0);
+			TNotNull<FExpressionInput*> NormalExpressionInput = PathTracingQualitySwitchExpression->GetInput(0);
 
 			// Now find all other expressions that have their input as the quality switch
 			for (UMaterialExpression* CandidateExpression : Expressions)
 			{
 				for (FExpressionInputIterator InputIt{ CandidateExpression }; InputIt; ++InputIt)
 				{
-					if (InputIt->Expression == PathTrackingQualitySwitchExpression)
+					if (InputIt->Expression == PathTracingQualitySwitchExpression)
 					{
 						// Connect the expression that was connected to the normal input of quality switch
 						// to the input of where the output of the quality switch was connected to
