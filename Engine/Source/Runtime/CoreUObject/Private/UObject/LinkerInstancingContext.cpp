@@ -75,6 +75,15 @@ public:
 			Instanced = *InstancedPtr;
 			return true;
 		}
+		if (InstancedPackageMapFunc)
+		{
+			const FName MappedResult = InstancedPackageMapFunc(Original);
+			if (MappedResult != Original)
+			{
+				Instanced = MappedResult;
+				return true;
+			}
+		}
 		return false;
 	}
 
@@ -164,16 +173,14 @@ public:
 		FName RemappedPackageName;
 		{
 			FLinkerInstancingContextReadLock ScopeLock(Lock);
-			RemappedPackageName = InstancedPackageMap.RemapPackage(PackageName);
+			
+			bool bWasFound;
+			RemappedPackageName = InstancedPackageMap.RemapPackage(PackageName, &bWasFound);
 
-			if ((RemappedPackageName == PackageName) && InstancedPackageMapFunc)
+			if (!bWasFound && InstancedPackageMapFunc)
 			{
 				RemappedPackageName = InstancedPackageMapFunc(PackageName);
-
-				if (RemappedPackageName != PackageName)
-				{
-					bAddPackageMapping = true; 
-				}
+				bAddPackageMapping = true; 
 			}
 		}
 
@@ -591,4 +598,3 @@ bool FLinkerInstancingContextTests::RunTest(const FString& Parameters)
 
 	return true;
 }
-

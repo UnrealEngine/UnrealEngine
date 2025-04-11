@@ -36,15 +36,23 @@ public:
 	}
 
 	/** Remap the package name from the import table to its instanced counterpart, otherwise return the name unmodified. */
-	FName RemapPackage(const FName& PackageName) const
+	FName RemapPackage(const FName& PackageName, bool* bWasFoundPtr = nullptr) const
 	{
 		if (const FName* RemappedName = InstancedPackageMapping.Find(PackageName))
 		{
+			if (bWasFoundPtr)
+			{
+				*bWasFoundPtr = true;
+			}
 			return *RemappedName;
+		}
+		if (bWasFoundPtr)
+		{
+			*bWasFoundPtr = false;
 		}
 		return PackageName;
 	}
-
+	
 	/** Add a mapping from a package name to a new package name. There should be no separators (. or :) in these strings. */
 	COREUOBJECT_API void AddPackageMapping(FName Original, FName Instanced);
 
