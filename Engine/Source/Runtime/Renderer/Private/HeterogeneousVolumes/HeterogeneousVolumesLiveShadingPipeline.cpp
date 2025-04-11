@@ -142,8 +142,13 @@ namespace HeterogeneousVolumes
 
 	bool SupportsOverlappingVolumes()
 	{
+#if 1
+		// UE-268733: SupportOverlappingVolumes current causes crash
+		return false;
+#else
 		return ShouldCompositeHeterogeneousVolumesWithTranslucency() &&
 			(CVarHeterogeneousVolumesSupportOverlappingVolumes.GetValueOnRenderThread() != 0);
+#endif
 	}
 
 	bool UseExistenceMask()
