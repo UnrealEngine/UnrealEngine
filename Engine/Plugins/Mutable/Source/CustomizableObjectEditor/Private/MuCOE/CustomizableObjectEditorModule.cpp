@@ -176,13 +176,13 @@ int32 ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel Optimization
 	{
 	case ECustomizableObjectOptimizationLevel::None:
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			case ECustomizableObjectOptimizationLevel::Minimal:
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-						return 0;
+	case ECustomizableObjectOptimizationLevel::Minimal:
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return 0;
 
 	case ECustomizableObjectOptimizationLevel::Maximum:
 		return UE_MUTABLE_MAX_OPTIMIZATION;
-	
+		
 	default:
 		unimplemented();
 		return 0;
@@ -1091,10 +1091,19 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 		CompileRequest->bSkipIfCompiled = Params->bSkipIfCompiled;
 		CompileRequest->bSkipIfOutOfDate = Params->bSkipIfOutOfDate;
 		CompileRequest->Options.TextureCompression = Params->TextureCompression;
-		CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params->OptimizationLevel);
 		CompileRequest->Options.bGatherReferences = Params->bGatherReferneces;
 		CompileRequest->Callback = Params->Callback;
 		CompileRequest->CallbackNative = Params->CallbackNative;
+		
+		// Override the optimization level provided in the request with the one set in the CO
+		if (Params->OptimizationLevel == ECustomizableObjectOptimizationLevel::FromCustomizableObject)
+		{
+			CompileRequest->Options.OptimizationLevel = Object.GetPrivate()->OptimizationLevel;
+		}
+		else
+		{
+			CompileRequest->Options.OptimizationLevel = ConvertOptimizationLevel(Params->OptimizationLevel);
+		}
 
 		if (Params->CompileOnlySelectedInstance)
 		{

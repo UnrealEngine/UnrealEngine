@@ -50,7 +50,8 @@ enum class ECustomizableObjectOptimizationLevel : uint8
 {
 	None = 0, 
 	Minimal UE_DEPRECATED(5.6, "Converted internally to None. Use None instead.") = 1,
-	Maximum = 2
+	Maximum = 2,
+	FromCustomizableObject  = 3					// Grab the optimization settings from the CO
 };
 
 
