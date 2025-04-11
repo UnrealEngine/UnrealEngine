@@ -49,12 +49,11 @@ public:
 						FOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);
 						virtual ~FOnDemandPackageStoreBackend ();
 
-	virtual void		BeginNeedsUpdate() override;
-	virtual void		EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) override;
+	virtual void		NeedsUpdate(EOnDemandPackageStoreUpdateMode Mode) override;
 
 	virtual void		OnMounted(TSharedRef<const FPackageStoreBackendContext> Context) override;
-	virtual void 		BeginRead() override;
-	virtual void 		EndRead() override;
+	virtual void		BeginRead() override;
+	virtual void		EndRead() override;
 
 	virtual bool		GetPackageRedirectInfo(
 							FPackageId PackageId,
@@ -69,8 +68,8 @@ public:
 	virtual TConstArrayView<uint32> GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds) override;
 
 private:
-	void				UpdateLookupTables();
-	void				UpdateReferencedPackages();
+	void				UpdateLookupTables(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices);
+	void				UpdateReferencedPackages(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices);
 
 	TWeakPtr<FOnDemandIoStore>			OnDemandIoStore;
 	TArray<FContainer>					Containers;
@@ -78,7 +77,7 @@ private:
 	FLocalizedMap						LocalizedMap;
 	FRedirectMap						RedirectMap;
 	UE::FMutex							Mutex;
-	EOnDemandPackageStoreUpdateFlags	NeedsUpdateFlags = EOnDemandPackageStoreUpdateFlags::Full;
+	std::atomic<EOnDemandPackageStoreUpdateMode> NeedsUpdateMode{ EOnDemandPackageStoreUpdateMode::Full };
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -91,15 +90,17 @@ FOnDemandPackageStoreBackend::~FOnDemandPackageStoreBackend()
 {
 }
 
-void FOnDemandPackageStoreBackend::BeginNeedsUpdate()
+void FOnDemandPackageStoreBackend::NeedsUpdate(EOnDemandPackageStoreUpdateMode Mode)
 {
-	Mutex.Lock();
-}
-
-void FOnDemandPackageStoreBackend::EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags)
-{
-	NeedsUpdateFlags |= Flags;
-	Mutex.Unlock();
+	if (Mode == EOnDemandPackageStoreUpdateMode::Full)
+	{
+		NeedsUpdateMode.store(EOnDemandPackageStoreUpdateMode::Full);
+	}
+	else if (Mode == EOnDemandPackageStoreUpdateMode::ReferencedPackages)
+	{
+		EOnDemandPackageStoreUpdateMode Expected = EOnDemandPackageStoreUpdateMode::None;
+		NeedsUpdateMode.compare_exchange_strong(Expected, EOnDemandPackageStoreUpdateMode::ReferencedPackages);
+	}
 }
 
 void FOnDemandPackageStoreBackend::OnMounted(TSharedRef<const FPackageStoreBackendContext> Context)
@@ -108,8 +109,33 @@ void FOnDemandPackageStoreBackend::OnMounted(TSharedRef<const FPackageStoreBacke
 
 void FOnDemandPackageStoreBackend::BeginRead()
 {
+	EOnDemandPackageStoreUpdateMode LocalNeedsUpdate = NeedsUpdateMode.exchange(EOnDemandPackageStoreUpdateMode::None);
+
+	if (LocalNeedsUpdate == EOnDemandPackageStoreUpdateMode::None)
+	{
+		Mutex.Lock();
+		return;
+	}
+
+	TArray<FSharedOnDemandContainer> AllContainers;
+	TArray<TBitArray<>> ReferencedChunkEntryIndices;
+
+	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
+	{
+		const bool bPackageStore = true;
+		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bPackageStore);
+	}
+
 	Mutex.Lock();
-	UpdateLookupTables();
+
+	if (LocalNeedsUpdate == EOnDemandPackageStoreUpdateMode::Full)
+	{
+		UpdateLookupTables(AllContainers, ReferencedChunkEntryIndices);
+	}
+	else if (LocalNeedsUpdate == EOnDemandPackageStoreUpdateMode::ReferencedPackages)
+	{
+		UpdateReferencedPackages(AllContainers, ReferencedChunkEntryIndices);
+	}
 }
 
 void FOnDemandPackageStoreBackend::EndRead()
@@ -184,50 +210,18 @@ TConstArrayView<uint32> FOnDemandPackageStoreBackend::GetSoftReferences(FPackage
 	return TConstArrayView<uint32>();
 }
 
-void FOnDemandPackageStoreBackend::UpdateLookupTables()
+void FOnDemandPackageStoreBackend::UpdateLookupTables(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices)
 {
-	// This must be locked before FOnDemandIoStore::ContainerMutex is locked in the call to GetReferencedContent below
-	// We need to maintain this lock order to not deadlock
 	check(Mutex.IsLocked());
 
-	EOnDemandPackageStoreUpdateFlags LocalNeedsUpdate = NeedsUpdateFlags;
-	NeedsUpdateFlags = EOnDemandPackageStoreUpdateFlags::None;
-
-	if (LocalNeedsUpdate == EOnDemandPackageStoreUpdateFlags::None)
+	int32 PackageCount = 0;
+	for (const FSharedOnDemandContainer& C : AllContainers)
 	{
-		return;
+		PackageCount += C->Header->PackageIds.Num();
 	}
-
-	if (!EnumHasAnyFlags(LocalNeedsUpdate, EOnDemandPackageStoreUpdateFlags::Full))
-	{
-		if (EnumHasAnyFlags(LocalNeedsUpdate, EOnDemandPackageStoreUpdateFlags::ReferencedPackages))
-		{
-			UpdateReferencedPackages();
-		}
-
-		return;
-	}
-
-	// Full Update
 
 	LocalizedMap.Empty();
 	RedirectMap.Empty();
-
-	TArray<FSharedOnDemandContainer> AllContainers;
-	TArray<TBitArray<>> ReferencedChunkEntryIndices;
-	int32 PackageCount = 0;
-
-	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
-	{
-		const bool bPackageStore = true;
-		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bPackageStore);
-
-		for (const FSharedOnDemandContainer& C : AllContainers)
-		{
-			PackageCount += C->Header->PackageIds.Num();
-		}
-	}
-
 	Containers.Empty(AllContainers.Num());
 	EntryMap.Empty(PackageCount);
 
@@ -300,53 +294,31 @@ void FOnDemandPackageStoreBackend::UpdateLookupTables()
 	RedirectMap.Shrink();
 }
 
-void FOnDemandPackageStoreBackend::UpdateReferencedPackages()
+void FOnDemandPackageStoreBackend::UpdateReferencedPackages(const TArray<FSharedOnDemandContainer>& AllContainers, const TArray<TBitArray<>>& ReferencedChunkEntryIndices)
 {
-	TArray<FSharedOnDemandContainer> AllContainers;
-	TArray<TBitArray<>> ReferencedChunkEntryIndices;
-
-	if (TSharedPtr<FOnDemandIoStore> PinOnDemandIoStore = OnDemandIoStore.Pin())
-	{
-		const bool bPackageStore = true;
-		PinOnDemandIoStore->GetReferencedContent(AllContainers, ReferencedChunkEntryIndices, bPackageStore);
-	}
+	check(Mutex.IsLocked());
 
 	for (int32 ContainerIdx = 0; const FSharedOnDemandContainer& SharedContainer : AllContainers)
 	{
 		const FIoContainerHeader& Hdr = *SharedContainer->Header;
-		TConstArrayView<FFilePackageStoreEntry> Entries(
-			reinterpret_cast<const FFilePackageStoreEntry*>(Hdr.StoreEntries.GetData()),
-			Hdr.PackageIds.Num());
 
-		for (int32 EntryIdx = 0; const FFilePackageStoreEntry & Entry : Entries)
+		for (const FPackageId PkgId : Hdr.PackageIds)
 		{
-			const FPackageId PkgId = Hdr.PackageIds[EntryIdx];
-			const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
-			const int32 PkgChunkIdx = SharedContainer->FindChunkEntryIndex(PkgChunkId);
-			check(PkgChunkIdx != INDEX_NONE);
-			const bool IsReferenced = ReferencedChunkEntryIndices[ContainerIdx][PkgChunkIdx];
+			// Entry may not be present if this function is racing with a container unmount
+			// It will be removed on the next full update after the unmount completes
+			if (FOnDemandPackageStoreEntry* OnDemandEntry = EntryMap.Find(PkgId))
+			{
+				const FIoChunkId PkgChunkId = CreatePackageDataChunkId(PkgId);
+				const int32 PkgChunkIdx = SharedContainer->FindChunkEntryIndex(PkgChunkId);
+				check(PkgChunkIdx != INDEX_NONE);
+				const bool IsReferenced = ReferencedChunkEntryIndices[ContainerIdx][PkgChunkIdx];
 
-			EntryMap.FindChecked(PkgId).bIsInstalled = IsReferenced;
-			++EntryIdx;
+				OnDemandEntry->bIsInstalled = IsReferenced;
+			}
 		}
 
 		++ContainerIdx;
 	}
-}
-
-///////////////////////////////////////////////////////////////////////////////
-FOnDemandPackageStoreUpdateScope::FOnDemandPackageStoreUpdateScope(
-	IOnDemandPackageStoreBackend& InPackageStore, TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> InGetFlags)
-	: PackageStore(InPackageStore)
-	, GetFlags(MoveTemp(InGetFlags))
-{
-	PackageStore.BeginNeedsUpdate();
-}
-
-FOnDemandPackageStoreUpdateScope::~FOnDemandPackageStoreUpdateScope()
-{
-	EOnDemandPackageStoreUpdateFlags Flags = GetFlags ? GetFlags() : EOnDemandPackageStoreUpdateFlags::Full;
-	PackageStore.EndNeedsUpdate(Flags);
 }
 
 ///////////////////////////////////////////////////////////////////////////////

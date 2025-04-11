@@ -13,13 +13,12 @@ using FSharedContainerHeader = TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
-enum class EOnDemandPackageStoreUpdateFlags : uint8
+enum class EOnDemandPackageStoreUpdateMode : uint8
 {
-	None				= 0,
-	Full				= (1 << 0),
-	ReferencedPackages	= (1 << 1),
+	None,
+	Full,
+	ReferencedPackages,
 };
-ENUM_CLASS_FLAGS(EOnDemandPackageStoreUpdateFlags);
 
 class IOnDemandPackageStoreBackend
 	: public IPackageStoreBackend
@@ -27,22 +26,7 @@ class IOnDemandPackageStoreBackend
 public:
 	virtual ~IOnDemandPackageStoreBackend() = default;
 
-	virtual void BeginNeedsUpdate() = 0;
-
-	virtual void EndNeedsUpdate(EOnDemandPackageStoreUpdateFlags Flags) = 0;
-};
-
-// Update wrapper to help enforce mutex locking order between this and FOnDemandIoStore
-struct FOnDemandPackageStoreUpdateScope
-{
-	FOnDemandPackageStoreUpdateScope(
-		IOnDemandPackageStoreBackend& InPackageStore, 
-		TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> InGetFlags = nullptr);
-	~FOnDemandPackageStoreUpdateScope();
-	
-private:
-	IOnDemandPackageStoreBackend& PackageStore;
-	TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> GetFlags;
+	virtual void NeedsUpdate(EOnDemandPackageStoreUpdateMode Mode = EOnDemandPackageStoreUpdateMode::Full) = 0;
 };
 
 TSharedPtr<IOnDemandPackageStoreBackend> MakeOnDemandPackageStoreBackend(TWeakPtr<FOnDemandIoStore> OnDemandIoStore);

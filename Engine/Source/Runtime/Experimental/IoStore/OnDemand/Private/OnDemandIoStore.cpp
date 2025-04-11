@@ -71,29 +71,6 @@ namespace Private
 {
 
 ///////////////////////////////////////////////////////////////////////////////
-// Enforce lock order
-struct FPackageStoreUpdateScope : public FOnDemandPackageStoreUpdateScope
-{
-	FPackageStoreUpdateScope(
-		UE::FMutex& InMutex,
-		IOnDemandPackageStoreBackend& InPackageStore,
-		TUniqueFunction<EOnDemandPackageStoreUpdateFlags()> InGetFlags = nullptr)
-		: FOnDemandPackageStoreUpdateScope(InPackageStore, MoveTemp(InGetFlags))
-		, Mutex(InMutex)
-	{
-		Mutex.Lock();
-	}
-
-	~FPackageStoreUpdateScope()
-	{
-		Mutex.Unlock();
-	}
-
-private:
-	UE::FMutex& Mutex;
-};
-
-///////////////////////////////////////////////////////////////////////////////
 static FAnsiStringBuilderBase& GetChunkUrl(
 	const FAnsiStringView& Host,
 	const FOnDemandContainer& Container,
@@ -809,14 +786,21 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 	}
 
 	{
-		Private::FPackageStoreUpdateScope(ContainerMutex, *PackageStoreBackend);
+		TUniqueLock Lock(ContainerMutex);
 
-		Containers.SetNum(Algo::RemoveIf(Containers, [this, &MountId](const FSharedOnDemandContainer& Container)
+		bool bRemoved = false;
+		Containers.SetNum(Algo::RemoveIf(Containers, [this, &MountId, &bRemoved](const FSharedOnDemandContainer& Container)
 		{
 			if (Container->MountId == MountId)
 			{
+				ensureMsgf(Container->ChunkEntryReferences.IsEmpty(), 
+					TEXT("Container is still referenced when unmounting, ContainerName='%s', MountId='%s'"), 
+					*Container->Name, *Container->MountId);
+
 				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting container, ContainerName='%s', MountId='%s'"),
-					*WriteToString<128>(Container->Name), *WriteToString<128>(Container->MountId));
+					*Container->Name, *Container->MountId);
+
+				bRemoved = true;
 
 				const FString ContainerName = Container->UniqueName();
 				PendingContainerHeaders.Remove(ContainerName);
@@ -826,6 +810,11 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 
 			return false;
 		}));
+
+		if (bRemoved)
+		{
+			PackageStoreBackend->NeedsUpdate();
+		}
 	}
 
 	return EIoErrorCode::Ok;
@@ -1436,11 +1425,12 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 	}
 
 	{
-		Private::FPackageStoreUpdateScope(ContainerMutex, *PackageStoreBackend);
-
+		UE::TUniqueLock Lock(ContainerMutex);
 		Containers.Append(MoveTemp(RequestedContainers));
 		PendingContainerHeaders.Append(MoveTemp(RequestedContainerHeaders));
 	}
+
+	PackageStoreBackend->NeedsUpdate();
 
 	return bAnyPendingEncryptionKey ? EIoErrorCode::PendingEncryptionKey : EIoErrorCode::Ok;
 }
@@ -1811,30 +1801,26 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 		ContentHandle->IoStore = AsWeak(); 
 	}
 
+	for (const auto& Kv : InstallData)
+	{
+		FOnDemandContainer& Container				= *Kv.Key;
+		const Private::FContainerInstallData& Data	= Kv.Value;
+
+		{
+			UE::TUniqueLock Lock(ContainerMutex);
+			FOnDemandChunkEntryReferences& References = Container.FindOrAddChunkEntryReferences(*ContentHandle);
+			for (const TPair<uint32, Private::EChunkCacheState>& ChunkPair : Data.ResolvedChunks)
+			{
+				const int32 EntryIndex = ChunkPair.Key;
+				References.Indices[EntryIndex] = true;
+			}
+		}
+	}
 
 	if (InstallData.IsEmpty() == false)
 	{
-		Private::FPackageStoreUpdateScope(ContainerMutex, *PackageStoreBackend,
-			[]
-			{
-				// Referencers were added so the package store must be refreshed
-				return EOnDemandPackageStoreUpdateFlags::ReferencedPackages;
-			});
-
-		for (const auto& Kv : InstallData)
-		{
-			FOnDemandContainer& Container = *Kv.Key;
-			const Private::FContainerInstallData& Data = Kv.Value;
-
-			{
-				FOnDemandChunkEntryReferences& References = Container.FindOrAddChunkEntryReferences(*ContentHandle);
-				for (const TPair<uint32, Private::EChunkCacheState>& ChunkPair : Data.ResolvedChunks)
-				{
-					const int32 EntryIndex = ChunkPair.Key;
-					References.Indices[EntryIndex] = true;
-				}
-			}
-		}
+		// Referencers were added so the package store must be refreshed
+		PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
 	}
 
 	double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
@@ -1942,12 +1928,9 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandIoStore::OnEncryptionKeyAdded);
 
+	TUniqueLock Lock(ContainerMutex);
+
 	bool bAddedContainerHeaders = false;
-	Private::FPackageStoreUpdateScope(ContainerMutex, *PackageStoreBackend,
-		[&bAddedContainerHeaders]
-		{
-			return bAddedContainerHeaders ? EOnDemandPackageStoreUpdateFlags::Full : EOnDemandPackageStoreUpdateFlags::None;
-		});
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
@@ -2000,6 +1983,11 @@ void FOnDemandIoStore::OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey
 
 			PendingContainerHeaders.RemoveByHash(ContainerNameHash, ContainerName);
 		}
+	}
+
+	if (bAddedContainerHeaders)
+	{
+		PackageStoreBackend->NeedsUpdate();
 	}
 }
 
@@ -2241,12 +2229,7 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Releasing content handle, %s"), *LexToString(ContentHandle));
 
-	Private::FPackageStoreUpdateScope(ContainerMutex, *PackageStoreBackend, 
-		[]
-		{
-			// Package store needs to be aware of install state
-			return EOnDemandPackageStoreUpdateFlags::ReferencedPackages; 
-		});
+	UE::TUniqueLock Lock(ContainerMutex);
 
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
@@ -2263,6 +2246,9 @@ void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHan
 					return Refs.ContentHandleId == ContentHandleId;
 				}));
 	}
+
+	// Package store needs to be aware of install state
+	PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
 }
 
 void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices, bool bPackageStore)
