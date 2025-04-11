@@ -18,7 +18,13 @@ function setDefault(map, key, def) {
 
 function renderGraph(src) {
     return Viz.instance().then(function (viz) {
-        return viz.renderSVGElement(src);
+        try {
+            return viz.renderSVGElement(src);
+        }
+        catch (err) {
+            console.log(src)
+            throw err
+        }
     })
 }
 

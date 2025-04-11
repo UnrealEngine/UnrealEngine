@@ -6,7 +6,8 @@ function getMergeMethodStyle(mergeMethod) {
 		case "automerge":
 			return {color: "black", style: "solid"}
 		case "initialSubmit":
-			return {color: "", style: ""}
+			console.log("Unexpected mergeMethod of initialSubmit")
+			return {color: "pink", style: "solid"}
 		case "merge_with_conflict":
 			return {color: "red", style: "dashed"}
 		case "manual_merge":
@@ -16,7 +17,8 @@ function getMergeMethodStyle(mergeMethod) {
 		case "transfer":
 			return {color: "orange", style: "solid"}
 	}
-	return "UNKNOWN CASE: " + mergeMethod	
+	console.log("UNKNOWN CASE: " + mergeMethod)
+	return {color: "pink", style: "solid"}
 }
 
 function getStreamGraphName(streamDisplayName) {
