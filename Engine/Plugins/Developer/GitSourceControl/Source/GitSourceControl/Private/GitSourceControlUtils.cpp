@@ -1039,15 +1039,13 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 		while(FPlatformProcess::IsProcRunning(ProcessHandle))
 		{
 			TArray<uint8> BinaryData;
-			FPlatformProcess::ReadPipeToArray(PipeRead, BinaryData);
-			if(BinaryData.Num() > 0)
+			if(FPlatformProcess::ReadPipeToArray(PipeRead, BinaryData))
 			{
 				BinaryFileContent.Append(MoveTemp(BinaryData));
 			}
 		}
 		TArray<uint8> BinaryData;
-		FPlatformProcess::ReadPipeToArray(PipeRead, BinaryData);
-		if(BinaryData.Num() > 0)
+		while(FPlatformProcess::ReadPipeToArray(PipeRead, BinaryData))
 		{
 			BinaryFileContent.Append(MoveTemp(BinaryData));
 		}
