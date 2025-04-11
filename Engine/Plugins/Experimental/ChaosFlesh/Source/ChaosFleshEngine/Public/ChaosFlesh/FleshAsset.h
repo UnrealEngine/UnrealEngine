@@ -207,6 +207,10 @@ public:
 	/** Set all the preview actor exposed properties */
 	virtual void SetActorProperties(TObjectPtr<AActor>& PreviewActor) const override;
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif //if WITH_EDITOR
+
 	UPROPERTY(EditAnywhere, Category = "Preview", Transient, SkipSerialization)
 	FSolverTimingGroup SolverTiming;
 

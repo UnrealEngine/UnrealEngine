@@ -176,7 +176,15 @@ void UDataflowFleshContent::SetActorProperties(TObjectPtr<AActor>& PreviewActor)
 	OverrideStructProperty(PreviewActor, SolverMuscleActivation, TEXT("SolverMuscleActivation"));
 }
 
+#if WITH_EDITOR
 
+void UDataflowFleshContent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	SetSimulationDirty(true);
+}
+
+#endif //if WITH_EDITOR
 
 
 
