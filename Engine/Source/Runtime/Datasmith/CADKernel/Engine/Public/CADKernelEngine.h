@@ -65,6 +65,32 @@ namespace UE::CADKernel
 		static void CADKERNELENGINE_API RegisterAttributes(FMeshDescription& MeshInOut, bool bKeepExistingAttribute = false);
 	};
 
+	enum class ECADFormat
+	{
+		ACIS,
+		AUTOCAD,
+		CATIA,
+		CATIA_CGR,
+		CATIA_3DXML,
+		CATIAV4,
+		CREO,
+		DWG,
+		DGN,
+		TECHSOFT,
+		IFC,
+		IGES,
+		INVENTOR,
+		JT,
+		N_X,  
+		MICROSTATION,
+		PARASOLID,
+		SOLID_EDGE,
+		SOLIDWORKS,
+		STEP,
+		OTHER
+	};
+
+
 	class FTechSoftLibrary
 	{
 	public:
@@ -112,11 +138,28 @@ namespace UE::CADKernel
 
 			int32 ColorUid = 0;
 			int32 StyleIndex = 0;
+
+			enum class EInheritance
+			{
+				Unset,
+				Father,
+				Child
+			};
+
+			EInheritance MaterialInheritance = EInheritance::Unset;
+
 		};
 		static CADKERNELENGINE_API void ExtractGraphicsProperties(const A3DEntity* Entity, FGraphicsProperties& Result);
 
 		static CADKERNELENGINE_API bool ParseRootBaseData(const A3DEntity* Entity, TMap<FString, FString>& MetaData, FString& UniqueID, FString& Label);
 		static CADKERNELENGINE_API void TraverseAttribute(const A3DMiscAttributeData& AttributeData, TMap<FString, FString>& OutMetaData);
+
+
+		static CADKERNELENGINE_API bool IsMaterialTexture(const uint32 MaterialIndex);
+		static CADKERNELENGINE_API bool GetEntityType(A3DRiRepresentationItem* RepresentationItem, A3DEEntityType& Type);
+
+		static CADKERNELENGINE_API bool IsConfigurationSet(ECADFormat Format, const A3DAsmProductOccurrence* Occurrence);
+		static CADKERNELENGINE_API A3DAsmProductOccurrence* FindConfiguration(const A3DAsmProductOccurrence* ConfigurationSetOccurrencePtr, TFunctionRef<bool(A3DAsmProductOccurrenceData& ConfigurationData)> Callback);
 
 #endif
 

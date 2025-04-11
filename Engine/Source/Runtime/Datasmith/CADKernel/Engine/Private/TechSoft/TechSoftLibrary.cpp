@@ -667,11 +667,11 @@ namespace UE::CADKernel
 
 						if (GraphicsData->m_usBehaviour & kA3DGraphicsFatherHeritColor)
 						{
-							// todo:
+							Result.MaterialInheritance = FGraphicsProperties::EInheritance::Father;
 						}
 						else if (GraphicsData->m_usBehaviour & kA3DGraphicsSonHeritColor)
 						{
-							// todo:
+							Result.MaterialInheritance = FGraphicsProperties::EInheritance::Child;
 						}
 
 						// may be A3D_DEFAULT_STYLE_INDEX)
@@ -785,6 +785,64 @@ namespace UE::CADKernel
 		}
 	}
 
+	bool FTechSoftLibrary::IsMaterialTexture(const uint32 MaterialIndex)
+	{
+		A3DBool bIsTexture = false;
+		return A3DGlobalIsMaterialTexture(MaterialIndex, &bIsTexture) == A3DStatus::A3D_SUCCESS ? bool(bIsTexture) : false;
+	}
+
+	bool FTechSoftLibrary::GetEntityType(A3DRiRepresentationItem* RepresentationItem, A3DEEntityType& Type)
+	{
+		return A3DEntityGetType(RepresentationItem, &Type) == A3D_SUCCESS;
+	}
+
+	A3DAsmProductOccurrence* FTechSoftLibrary::FindConfiguration(const A3DAsmProductOccurrence* ConfigurationSetOccurrencePtr, TFunctionRef<bool(A3DAsmProductOccurrenceData& ConfigurationData)> Callback)
+	{
+		TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> ConfigurationSetData(ConfigurationSetOccurrencePtr);
+		if (ConfigurationSetData.IsValid())
+		{
+			for (uint32 Index = 0; Index < ConfigurationSetData->m_uiPOccurrencesSize; ++Index)
+			{
+				A3DAsmProductOccurrence* ConfigurationOccurrence = ConfigurationSetData->m_ppPOccurrences[Index];
+				TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> ConfigurationData(ConfigurationOccurrence);
+				if (!ConfigurationData.IsValid())
+				{
+					continue;
+				}
+
+				if (ConfigurationData->m_uiProductFlags & A3D_PRODUCT_FLAG_CONFIG )
+				{
+					if (Callback(*ConfigurationData))
+					{
+						return ConfigurationOccurrence;
+					}
+				}
+			}
+		}
+		return nullptr;
+	};
+
+	bool FTechSoftLibrary::IsConfigurationSet(UE::CADKernel::ECADFormat Format, const A3DAsmProductOccurrence* Occurrence)
+	{
+		switch (Format)
+		{
+		case ECADFormat::CATIAV4:
+		case ECADFormat::N_X:
+		case ECADFormat::SOLIDWORKS:
+		{
+			TechSoft::TUniqueObject<A3DAsmProductOccurrenceData> OccurrenceData(Occurrence);
+			if (!OccurrenceData.IsValid())
+			{
+				return false;
+			}
+
+			return OccurrenceData->m_uiProductFlags & A3D_PRODUCT_FLAG_CONTAINER;
+		}
+
+		default : 
+			return false;
+		}
+	}
 
 
 #else
