@@ -19,36 +19,43 @@ FRCControllerModel::FRCControllerModel(URCVirtualPropertyBase* InVirtualProperty
 	: FRCLogicModeBase(InRemoteControlPanel)
 	, VirtualPropertyWeakPtr(InVirtualProperty)
 	, DetailTreeNodeWeakPtr(InTreeNode)
+	, CurrentControlValueType(EPropertyBagPropertyType::None)
 {
-	if (ensure(InVirtualProperty))
+	Id = FGuid::NewGuid();
+}
+
+void FRCControllerModel::Initialize()
+{
+	URCVirtualPropertyBase* const VirtualProperty = VirtualPropertyWeakPtr.Get();
+	const TSharedPtr<IDetailTreeNode> TreeNode = DetailTreeNodeWeakPtr.Pin();
+
+	if (ensure(VirtualProperty && TreeNode.IsValid()))
 	{
-		if (InVirtualProperty->DisplayName.IsNone())
+		if (VirtualProperty->DisplayName.IsNone())
 		{
-			InVirtualProperty->DisplayName = InVirtualProperty->PropertyName;
+			VirtualProperty->DisplayName = VirtualProperty->PropertyName;
 		}
 
 		SAssignNew(ControllerNameTextBox, SEditableTextBox)
+			.Text(this, &FRCControllerModel::GetControllerDisplayName)
 			.RevertTextOnEscape(true)
 			.SelectAllTextWhenFocused(true)
-			.Text(FText::FromName(InVirtualProperty->DisplayName))
-			.OnTextCommitted_Raw(this, &FRCControllerModel::OnControllerNameCommitted);
+			.OnTextCommitted(this, &FRCControllerModel::OnControllerNameCommitted);
 
 		SAssignNew(ControllerDescriptionTextBox, SInlineEditableTextBlock)
-			.Text(InVirtualProperty->Description)
+			.Text(this, &FRCControllerModel::GetControllerDescription)
 			.MultiLine(true)
-			.OnTextCommitted_Raw(this, &FRCControllerModel::OnControllerDescriptionCommitted);
+			.OnTextCommitted(this, &FRCControllerModel::OnControllerDescriptionCommitted);
 
 		SAssignNew(ControllerFieldIdTextBox, SInlineEditableTextBlock)
-			.Text(FText::FromName(InVirtualProperty->FieldId))
-			.OnTextCommitted_Raw(this, &FRCControllerModel::OnControllerFieldIdCommitted);
+			.Text(FText::FromName(VirtualProperty->FieldId))
+			.OnTextCommitted(this, &FRCControllerModel::OnControllerFieldIdCommitted);
 
-		if (const TSharedPtr<IPropertyHandle>& PropertyHandle = InTreeNode->CreatePropertyHandle())
+		if (const TSharedPtr<IPropertyHandle>& PropertyHandle = TreeNode->CreatePropertyHandle())
 		{
-			PropertyHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateRaw(this, &FRCControllerModel::OnPropertyValueChanged));
+			PropertyHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FRCControllerModel::OnPropertyValueChanged));
 		}
 	}
-
-	Id = FGuid::NewGuid();
 }
 
 TSharedRef<SWidget> FRCControllerModel::GetWidget() const
@@ -341,23 +348,21 @@ void FRCControllerModel::EnterDescriptionEditingMode()
 	ControllerDescriptionTextBox->EnterEditingMode();
 }
 
-FName FRCControllerModel::GetControllerDisplayName()
+FText FRCControllerModel::GetControllerDisplayName() const
 {
 	if (URCVirtualPropertyBase* Controller = GetVirtualProperty())
 	{
-		return Controller->DisplayName;
+		return FText::FromName(Controller->DisplayName);
 	}
-
-	return NAME_None;
+	return FText::GetEmpty();
 }
 
-FText FRCControllerModel::GetControllerDescription()
+FText FRCControllerModel::GetControllerDescription() const
 {
 	if (URCVirtualPropertyBase* Controller = GetVirtualProperty())
 	{
 		return Controller->Description;
 	}
-
 	return FText::GetEmpty();
 }
 

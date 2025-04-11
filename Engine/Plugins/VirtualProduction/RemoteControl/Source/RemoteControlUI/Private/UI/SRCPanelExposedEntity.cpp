@@ -14,7 +14,9 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "IRemoteControlModule.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
+#include "RCUIHelpers.h"
 #include "RemoteControlBinding.h"
 #include "RemoteControlEntity.h"
 #include "RemoteControlField.h"
@@ -184,25 +186,11 @@ void SRCPanelExposedEntity::Initialize(const FInitParams& InParams)
 
 			FName OwnerFName;
 			// If the binding is valid, display the actor label if possible
-			if (UObject* Object = RCEntity->GetBoundObject())
+			if (UObject* Owner = UE::RCUIHelpers::GetEntityOwner(RCEntity))
 			{
 				bValidBinding = true;
-				
-				if (AActor* OwnerActor = Object->GetTypedOuter<AActor>())
-				{
-					CachedOwnerName = *OwnerActor->GetActorLabel();
-					OwnerFName = OwnerActor->GetFName();
-				}
-				else if (AActor* Actor = Cast<AActor>(Object))
-				{
-					CachedOwnerName = *Actor->GetActorLabel();
-					OwnerFName = Object->GetFName();
-				}
-				else
-				{
-					CachedOwnerName = Object->GetFName();
-					OwnerFName = Object->GetFName();
-				}
+				OwnerFName = Owner->GetFName();
+				CachedOwnerName = *UKismetSystemLibrary::GetDisplayName(Owner);
 			}
 			else
 			{

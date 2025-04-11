@@ -13,6 +13,7 @@
 #include "GraphEditorSettings.h"
 #include "IDetailTreeNode.h"
 #include "IPropertyRowGenerator.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
@@ -219,6 +220,31 @@ TSharedRef<SWidget> UE::RCUIHelpers::GetTypeColorWidget(const FProperty* InPrope
 	return TypeColorWidget;
 }
 
+UObject* UE::RCUIHelpers::GetEntityOwner(const TSharedPtr<const FRemoteControlEntity>& InEntity)
+{
+	if (UObject* BoundObject = InEntity->GetBoundObject())
+	{
+		if (AActor* OwnerActor = BoundObject->GetTypedOuter<AActor>())
+		{
+			return OwnerActor;
+		}
+		return BoundObject;
+	}
+	return nullptr;
+}
+
+FText UE::RCUIHelpers::GenerateControllerDescriptionFromEntity(const TSharedPtr<const FRemoteControlEntity>& InEntity)
+{
+	if (!InEntity.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	return FText::Format(INVTEXT("{0} - {1}")
+		, FText::FromString(UKismetSystemLibrary::GetDisplayName(GetEntityOwner(InEntity)))
+		, FText::FromName(InEntity->GetLabel()));
+}
+
 URCController* UE::RCUIHelpers::CreateControllerFromEntity(URemoteControlPreset* InPreset, const TSharedPtr<const FRemoteControlProperty>& InRemoteControlProperty)
 {
 	if (!InPreset || !InRemoteControlProperty.IsValid())
@@ -250,8 +276,9 @@ URCController* UE::RCUIHelpers::CreateControllerFromEntity(URemoteControlPreset*
 	}
 
 	// Create a Controller of matching type
-	URCController* NewController = CastChecked<URCController>(InPreset->AddController(URCController::StaticClass(), PropertyBagType, StructObject, InRemoteControlProperty->FieldName));
+	URCController* const NewController = CastChecked<URCController>(InPreset->AddController(URCController::StaticClass(), PropertyBagType, StructObject));
 	NewController->DisplayIndex = InPreset->GetNumControllers() - 1;
+	NewController->Description = GenerateControllerDescriptionFromEntity(InRemoteControlProperty);
 
 	// Add metadata to this controller, if this is a custom controller
 	if (!CustomControllerName.IsEmpty())

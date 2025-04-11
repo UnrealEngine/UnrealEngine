@@ -204,18 +204,40 @@ FReply SRCControllerItemRow::OnAcceptDrop(const FDragDropEvent& InDragDropEvent,
 
 void SRCControllerItemRow::CreateBindBehaviorsFromEntities(const FExposedEntityDragDrop& InExposedEntityDragDrop, const FDragDropContext& InContext)
 {
-	FScopedTransaction Transaction(LOCTEXT("CreateBindBehaviors", "Create Bind Behaviors from Drag Drop"));
+	const TArray<FGuid>& DroppedFieldIds = InExposedEntityDragDrop.GetSelectedFieldsId();
+
+	if (!ControllerItem.IsValid() || DroppedFieldIds.IsEmpty())
+	{
+		return;
+	}
+
+	URCController* const Controller = Cast<URCController>(ControllerItem->GetVirtualProperty());
+	if (!Controller)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("BindPropertiesToController", "Bind properties to Controller"));
 
 	bool bModified = false;
-	for (const FGuid& ExposedEntityId : InExposedEntityDragDrop.GetSelectedFieldsId())
+
+	// Update controller description if empty to match the first dragged property
+	if (Controller->Description.IsEmpty())
+	{
+		if (TSharedPtr<const FRemoteControlProperty> RemoteControlProperty = InContext.Preset->GetExposedEntity<FRemoteControlProperty>(DroppedFieldIds[0]).Pin())
+		{
+			Controller->Modify();
+			Controller->Description = UE::RCUIHelpers::GenerateControllerDescriptionFromEntity(RemoteControlProperty);
+			bModified = true;
+		}
+	}
+
+	for (const FGuid& ExposedEntityId : DroppedFieldIds)
 	{
 		if (TSharedPtr<const FRemoteControlProperty> RemoteControlProperty = InContext.Preset->GetExposedEntity<FRemoteControlProperty>(ExposedEntityId).Pin())
 		{
-			if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
-			{
-				InContext.ControllerPanelList->CreateBindBehaviourAndAssignTo(Controller, RemoteControlProperty.ToSharedRef(), true);
-				bModified = true;
-			}
+			InContext.ControllerPanelList->CreateBindBehaviourAndAssignTo(Controller, RemoteControlProperty.ToSharedRef(), true);
+			bModified = true;
 		}
 	}
 

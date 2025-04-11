@@ -893,7 +893,9 @@ URCVirtualPropertyInContainer* URemoteControlPreset::AddController(TSubclassOf<U
 	FName NewPropertyName = InPropertyName;
 	if (NewPropertyName.IsNone())
 	{
-		NewPropertyName = URCVirtualPropertyContainerBase::GenerateUniquePropertyName(TEXT(""), InValueType, InValueTypeObject, ControllerContainer);
+		// Property name must always be set. Fallback to generic numeric naming
+		// Ensuring uniqueness is dealt in URCVirtualPropertyContainerBase::AddProperty
+		NewPropertyName = TEXT("0001");
 	}
 
 #if WITH_EDITOR

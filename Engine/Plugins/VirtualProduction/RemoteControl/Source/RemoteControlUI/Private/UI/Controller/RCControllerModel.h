@@ -34,7 +34,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnValueChanged, TSharedPtr<FRCControllerModel> /* InControllerModel */);
 	
 	FRCControllerModel(URCVirtualPropertyBase* InVirtualProperty, const TSharedRef<IDetailTreeNode>& InTreeNode, const TSharedPtr<SRemoteControlPanel> InRemoteControlPanel);
-	
+
+	/** Called right after object construction to initialize the model (and allow using SharedThis, etc) */
+	void Initialize();
+
 	/**
 	 * The widget to be rendered for this Controller
 	 * Used to represent a single row when added to the Controllers Panel List
@@ -78,10 +81,10 @@ public:
 	void EnterDescriptionEditingMode();
 
 	/** User-friendly Name of the underlying Controller */
-	FName GetControllerDisplayName();
+	FText GetControllerDisplayName() const;
 
 	/** Description of the underlying Controller */
-	FText GetControllerDescription();
+	FText GetControllerDescription() const;
 
 	/**Fetches the unique Id for this UI item */
 	FGuid GetId() const { return Id; }
