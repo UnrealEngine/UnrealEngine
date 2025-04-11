@@ -598,6 +598,7 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		if (EditorContent->IsConstructionDirty())
 		{
 			ConstructionScene->UpdateConstructionScene();
+			RefocusConstructionViewportClient();
 		}
 	}
 

@@ -19,6 +19,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/BillboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GeometryCache.h"
@@ -346,14 +347,32 @@ FBox FDataflowSimulationScene::GetBoundingBox() const
 			{
 				if (const UPrimitiveComponent* const SelectedComponent = Cast<const UPrimitiveComponent>(SelectedObject))
 				{
-					SceneBounds += SelectedComponent->Bounds.GetBox();
+					// Ignore billboard ones as they have a very large bounds (-256, 256)
+					const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(SelectedComponent);
+					if (BillboardComponent == nullptr)
+					{
+						SceneBounds += SelectedComponent->Bounds.GetBox();
+					}
 				}
 			}
 		}
-		else if(PreviewActor)
+
+		// if no selection of results in an invalid box 
+		const bool bInvalidBounds = SceneBounds.GetExtent().IsNearlyZero(UE_SMALL_NUMBER);
+		if (bInvalidBounds && PreviewActor)
 		{
-			constexpr bool bIncludeNonColliding = true;
-			SceneBounds += PreviewActor->GetComponentsBoundingBox(bIncludeNonColliding);
+			if (PreviewActor)
+			{
+				PreviewActor->ForEachComponent<UPrimitiveComponent>(true, [this, &SceneBounds](UPrimitiveComponent* PrimComponent)
+					{
+						// Ignore billboard ones as they have a very large bounds (-256, 256)
+						const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(PrimComponent);
+						if (BillboardComponent == nullptr)
+						{
+							SceneBounds += PrimComponent->Bounds.GetBox();
+						}
+					});
+			}
 		}
 	}
 	return SceneBounds;
