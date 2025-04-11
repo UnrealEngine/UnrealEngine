@@ -92,6 +92,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush LoadingBackgroundBrush;
 
+	UPROPERTY(EditAnywhere, Category = Appearance)
+	FSlateBrush LoadingThrobberBrush;
+
 	/** 
 	 * If this image uses a material that a texture should be applied to, this is the name of the material param to use.
 	 * I.e. if this property is not blank, the resource object of our brush is a material, and we are given a lazy texture, that texture

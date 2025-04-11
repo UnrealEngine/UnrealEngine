@@ -4,6 +4,7 @@
 
 #include "Components/ContentWidget.h"
 #include "Widgets/Accessibility/SlateWidgetAccessibleTypes.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "CommonLoadGuard.generated.h"
@@ -26,12 +27,14 @@ class COMMONUI_API SLoadGuard : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLoadGuard)
 		: _ThrobberHAlign(HAlign_Center)
+		, _Throbber(nullptr)
 		, _GuardTextStyle(nullptr)
 		, _GuardBackgroundBrush(nullptr)
 	{}
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	
 		SLATE_ARGUMENT(EHorizontalAlignment, ThrobberHAlign)
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, Throbber)
 		SLATE_ARGUMENT(FText, GuardText)
 		SLATE_ARGUMENT(TSubclassOf<UCommonTextStyle>, GuardTextStyle)
 		SLATE_ARGUMENT(const FSlateBrush*, GuardBackgroundBrush)
@@ -49,6 +52,7 @@ public:
 	
 	void SetContent(const TSharedRef<SWidget>& InContent);
 	void SetThrobberHAlign(EHorizontalAlignment InHAlign);
+	void SetThrobber(const TSharedPtr<SWidget>& InThrobber);
 	void SetGuardText(const FText& InText);
 	void SetGuardTextStyle(const FTextBlockStyle& InGuardTextStyle);
 	void SetGuardBackgroundBrush(const FSlateBrush* InGuardBackground);
@@ -77,6 +81,7 @@ private:
 	TSharedPtr<SBorder> ContentBorder;
 	TSharedPtr<SBorder> GuardBorder;
 	TSharedPtr<STextBlock> GuardTextBlock;
+	SHorizontalBox::FSlot* ThrobberSlot = nullptr;
 
 	FOnLoadGuardStateChanged OnLoadingStateChanged;
 
@@ -215,11 +220,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = LoadGuardThrobber)
 	FSlateBrush LoadingBackgroundBrush;
 
+	/** The loading throbber brush */
+	UPROPERTY(EditAnywhere, Category = LoadGuardThrobber)
+	FSlateBrush LoadingThrobberBrush;
+
 	/** The horizontal alignment of the loading throbber & message */
 	UPROPERTY(EditAnywhere, Category = LoadGuardThrobber)
 	TEnumAsByte<EHorizontalAlignment> ThrobberAlignment;
 
-	/** The horizontal alignment of the loading throbber & message */
+	/** The padding of the loading throbber & message */
 	UPROPERTY(EditAnywhere, Category = LoadGuardThrobber)
 	FMargin ThrobberPadding;
 

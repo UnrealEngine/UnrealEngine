@@ -57,6 +57,10 @@ private:
 	void RequestAsyncLoad(TSoftClassPtr<UObject> SoftObject, FStreamableDelegate DelegateToCall);
 	void HandleLoadGuardStateChanged(bool bIsLoading);
 
+	/** The loading throbber brush */
+	UPROPERTY(EditAnywhere, Category = Appearance)
+	FSlateBrush LoadingThrobberBrush;
+
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush LoadingBackgroundBrush;
 
