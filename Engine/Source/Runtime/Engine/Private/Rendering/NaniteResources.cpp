@@ -3005,13 +3005,10 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-#if 0 // TODO: Nanite-Skinning
-	SkinnedAsset->GetResourceForRendering()
-
 	{
 		const uint32 FirstLODIndex = 0; // Only data from LOD0 is used.
-		const FStaticMeshLODResources& MeshResources = RenderData->LODResources[FirstLODIndex];
-		const FStaticMeshSectionArray& MeshSections = MeshResources.Sections;
+		const FSkeletalMeshLODRenderData& MeshResources = RenderData->LODRenderData[FirstLODIndex];
+		TConstArrayView<FSkelMeshRenderSection> MeshSections = MeshResources.RenderSections;
 
 		OutInfo.NumSegments = MeshSections.Num();
 
@@ -3019,11 +3016,10 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 		for (int32 SectionIndex = 0; SectionIndex < MeshSections.Num(); ++SectionIndex)
 		{
-			const FStaticMeshSection& MeshSection = MeshSections[SectionIndex];
+			const FSkelMeshRenderSection& MeshSection = MeshSections[SectionIndex];
 			OutInfo.SegmentMapping[MeshSection.MaterialIndex] = SectionIndex;
 		}
 	}
-#endif
 
 	return MoveTemp(OutInfo);
 }
