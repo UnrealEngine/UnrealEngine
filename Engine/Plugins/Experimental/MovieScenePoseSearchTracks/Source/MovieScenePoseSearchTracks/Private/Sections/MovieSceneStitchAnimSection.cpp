@@ -16,7 +16,6 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
 #include "PoseSearch/PoseSearchHistory.h"
-#include "PoseSearch/PoseSearchHistoryAttribute.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "PoseSearchTracksComponentTypes.h"
@@ -24,6 +23,7 @@
 #include "Tracks/MovieSceneStitchAnimTrack.h"
 #include "Variants/MovieSceneTimeWarpVariantPayloads.h"
 #include "VisualLogger/VisualLogger.h"
+#include "PoseHistoryEvaluation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneStitchAnimSection)
 
@@ -62,13 +62,9 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 	// TODO: Find a way to initialize a pose history here for the first time and store it in something the task can access (stitch anim system?)
 	// if not already present.
 	const IPoseHistory* PoseHistory = nullptr;
-	if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
+	if (const TUniquePtr<FPoseHistoryEvaluationHelper>* PoseHistoryEvalHelper = VM.PeekValue<TUniquePtr<FPoseHistoryEvaluationHelper>>(POSEHISTORY_STACK_NAME, 0))
 	{
-		const FPoseHistoryAnimationAttribute* PoseHistoryAttribute = (*Keyframe)->Attributes.Find<FPoseHistoryAnimationAttribute>(PoseHistoryAttributeId);
-		if (PoseHistoryAttribute && PoseHistoryAttribute->ScopeObject.IsValid())
-		{
-			PoseHistory = PoseHistoryAttribute->PoseHistory;
-		}
+		PoseHistory = (*PoseHistoryEvalHelper)->PoseHistory;
 	}
 
 	// If we haven't yet run a search and found an animation, do that
@@ -85,7 +81,7 @@ void FMovieSceneStitchAnimEvaluationTask::Execute(UE::AnimNext::FEvaluationVM& V
 			FOverridePoseHistory OverridePoseHistory;
 			OverridePoseHistory.Init(PoseHistory);
 
-			// computing the overridden trajectory with all the past FTransformTrajectorySample from the PoseHistory we found via FPoseHistoryAnimationAttribute, 
+			// computing the overridden trajectory with all the past FTransformTrajectorySample from the PoseHistory we found via Pose History Stack, 
 			// and one prediction future sample computed from StitchData.TargetTransform and TimeToTarget
 			const TArray<FTransformTrajectorySample>& TrajectorySamples = PoseHistory->GetTrajectory().Samples;
 			OverridePoseHistory.Trajectory.Samples.Reserve(TrajectorySamples.Num()); // over estimating memory requirements to avoid reallocations

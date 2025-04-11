@@ -7,8 +7,8 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "PoseSearch/PoseSearchHistoryAttribute.h"
 #include "TraitCore/NodeInstance.h"
+#include "PoseHistoryEvaluation.h"
 
 namespace UE::AnimNext
 {
@@ -80,6 +80,19 @@ namespace UE::AnimNext
 	};
 }
 
+void FAnimNextHistoryCollectorPreEvaluateTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
+{
+	using namespace UE::AnimNext;
+	using namespace UE::PoseSearch;
+
+	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+	{
+		FPoseHistoryEvaluationHelper PoseHistoryEvalHelper;
+		PoseHistoryEvalHelper.PoseHistory = PoseHistory;
+		VM.PushValue(POSEHISTORY_STACK_NAME, MakeUnique<FPoseHistoryEvaluationHelper>(PoseHistoryEvalHelper));
+	}
+}
+
 void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 {
 	using namespace UE::AnimNext;
@@ -131,13 +144,6 @@ void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) con
 			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
 				SharedData->RootBoneRecoveryTime, SharedData->RootBoneTranslationRecoveryRatio, SharedData->RootBoneRotationRecoveryRatio,
 				bNeedsReset, bCacheBones, BoneIndicesWithParents);
-
-			// Push pose history onto the custom attribute for downstream tasks
-			if (FPoseHistoryAnimationAttribute* PoseHistoryAttribute = (*Keyframe)->Attributes.FindOrAdd<FPoseHistoryAnimationAttribute>(UE::PoseSearch::PoseHistoryAttributeId))
-			{
-				PoseHistoryAttribute->PoseHistory = PoseHistory;
-				PoseHistoryAttribute->ScopeObject = HostObject;
-			}
 		}
 	}
 }
@@ -203,6 +209,18 @@ namespace UE::AnimNext
 	{
 		ensure(Context.PopScopedInterface<IPoseHistory>(Binding));
 		IUpdate::PostUpdate(Context, Binding, TraitState);
+	}
+
+	void FHistoryCollectorTrait::PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
+	{
+		IEvaluate::PreEvaluate(Context, Binding);
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		check(InstanceData->PoseHistoryPtr.IsValid());
+		FAnimNextHistoryCollectorPreEvaluateTask Task;
+		Task.PoseHistory = InstanceData->PoseHistoryPtr.Get();
+		Task.HostObject = Context.GetHostObject();
+		Context.AppendTask(Task);
 	}
 
 	void FHistoryCollectorTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const

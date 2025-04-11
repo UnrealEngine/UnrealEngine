@@ -114,6 +114,20 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 };
 
 USTRUCT()
+struct FAnimNextHistoryCollectorPreEvaluateTask : public FAnimNextEvaluationTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextHistoryCollectorPreEvaluateTask)
+
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+
+	UE::PoseSearch::FPoseHistory* PoseHistory = nullptr;
+	const FAnimNextHistoryCollectorTraitSharedData* SharedData = nullptr;
+	TWeakObjectPtr<const UObject> HostObject;
+};
+
+USTRUCT()
 struct FAnimNextHistoryCollectorTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
@@ -154,6 +168,10 @@ namespace UE::AnimNext
 
 		// IEvaluate impl
 		virtual void PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
+
+		//@TODO: this is a HACK. We're pushing a task with the pose history so that evaluation modifiers can see the pose history.
+		// "Evaluation" modifiers should have an Update callback with Scoped Interface access, just like any other trait.
+		virtual void PreEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const override;
 
 		// IPoseHistory impl
 		virtual const UE::PoseSearch::IPoseHistory* GetPoseHistory(FExecutionContext& Context, const TTraitBinding<IPoseHistory>& Binding) const override;
