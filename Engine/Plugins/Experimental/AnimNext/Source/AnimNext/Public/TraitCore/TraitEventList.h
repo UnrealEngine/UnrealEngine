@@ -39,7 +39,7 @@ namespace UE::AnimNext
 
 	private:
 		// A list of events
-		TArray<FAnimNextTraitEventPtr> Events;
+		TArray<FAnimNextTraitEventPtr, TInlineAllocator<4>> Events;
 	};
 
 	// Decrements and purges expired entries from the specified event list

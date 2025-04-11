@@ -283,6 +283,8 @@ namespace UE::AnimNext
 					CurrentRequestTimeLeft = TimeToEnd;
 				}
 
+				// Only raise a timeline update event if we care about it
+				if (InjectionTracker.Request->GetArgs().bTrackTimelineProgress)
 				{
 					auto TimelineUpdateEvent = MakeTraitEvent<FInjection_TimelineUpdateEvent>();
 					TimelineUpdateEvent->Request = InjectionTracker.Request;

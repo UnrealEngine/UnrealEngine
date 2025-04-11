@@ -139,6 +139,10 @@ private:
 	UPROPERTY()
 	EAnimNextInjectionLifetimeType LifetimeType = EAnimNextInjectionLifetimeType::Auto;
 
+	// Whether or not the request should track the timeline progress
+	UPROPERTY()
+	bool bTrackTimelineProgress = false;
+
 	// Payload that will be applied to the animation graph's variables via its data interfaces.
 	UPROPERTY()
 	FAnimNextDataInterfacePayload Payload;
@@ -195,7 +199,7 @@ namespace UE::AnimNext
 		// Returns the request status
 		ANIMNEXTANIMGRAPH_API EInjectionStatus GetStatus() const;
 
-		// Returns the current timeline state
+		// Returns the current timeline state (make sure to enable FInjectionRequestArgs::bTrackTimelineProgress to use this)
 		ANIMNEXTANIMGRAPH_API const FTimelineState& GetTimelineState() const;
 
 		// Returns whether or not this request has expired

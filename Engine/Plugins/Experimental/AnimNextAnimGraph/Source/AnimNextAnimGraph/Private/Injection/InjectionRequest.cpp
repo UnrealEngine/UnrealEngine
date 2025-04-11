@@ -169,6 +169,7 @@ namespace UE::AnimNext
 	const FTimelineState& FInjectionRequest::GetTimelineState() const
 	{
 		check(IsInGameThread());
+		ensureMsgf(RequestArgs.bTrackTimelineProgress, TEXT("Attempting to query the timeline state of an injection request that isn't tracking the timeline progress"));
 		return TimelineState;
 	}
 
