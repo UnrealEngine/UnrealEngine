@@ -92,7 +92,7 @@ public:
 	bool RemoveFilterBar(const FName InIdentifier);
 
 	bool ShouldAutoExpandNodesOnFilterPass() const;
-	void SetAutoExpandNodesOnFilterPass(const bool bInIncludeParents);
+	void SetAutoExpandNodesOnFilterPass(const bool bInAutoExpand);
 
 	bool ShouldUseFilterSubmenusForCategories() const;
 	void SetUseFilterSubmenusForCategories(const bool bInUseFilterSubmenusForCategories);
@@ -107,7 +107,7 @@ public:
 	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
 
 	bool ShouldSyncSelectionToNavigationTool() const;
-	void SetSyncSelectionToNavigationTool(const bool bInSync);
+	void SetSyncSelectionToNavigationTool(const bool bInSync, const bool bInSaveConfig = true);
 
 	bool ShouldSyncSelectionToSequencer() const;
 	void SetSyncSelectionToSequencer(const bool bInSync, const bool bInSaveConfig = true);
