@@ -190,8 +190,17 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 	PlaybackController->Start();
 
-	GetDefault<ULiveLinkHubTimeAndSyncSettings>()->ApplyTimecodeProvider();
-	GetDefault<ULiveLinkHubTimeAndSyncSettings>()->ApplyCustomTimeStep();
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+
+	if (TimeAndSyncSettings->bUseLiveLinkHubAsTimecodeSource)
+	{
+		TimeAndSyncSettings->ApplyTimecodeProvider();
+	}
+
+	if (TimeAndSyncSettings->bUseLiveLinkHubAsCustomTimeStepSource)
+	{
+		TimeAndSyncSettings->ApplyCustomTimeStep();
+	}
 
 	GIsRunning = true;
 
