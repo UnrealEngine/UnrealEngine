@@ -13,6 +13,7 @@
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM.h"
 #include "Templates/SharedPointer.h"
+#include "ChaosInsights/ChaosInsightsMacros.h"
 
 #ifndef PHYSICS_THREAD_CONTEXT
 	#if (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
@@ -541,6 +542,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void ReadLock()
 		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockReadLock);
 			if(ThreadingPrivate::GetThreadReadDepth(this) == 0)
 			{
 				TMutexScopeLock<MutexType> Guard(Mutex);
@@ -563,10 +565,14 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 #endif
 
 			CHAOS_RECORD_ENTER_READ_LOCK;
+
+			TRACE_CHAOS_ACQUIRE_LOCK();
 		}
 
 		void WriteLock()
 		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockWriteLock);
+
 #if CHAOS_SCENE_LOCK_CHECKS
 			if(ThreadingPrivate::GetThreadReadDepth(this) > 0)
 			{
@@ -605,6 +611,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Write lock means we can access game thread data, so set the right context
 			FPhysicsThreadContext::Get().IncGameThreadContext();
 #endif
+			TRACE_CHAOS_ACQUIRE_LOCK();
 		}
 
 		void ReadUnlock()
@@ -618,6 +625,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Read lock is released, the gamethread context is gone
 			FPhysicsThreadContext::Get().DecGameThreadContext();
 #endif
+		
+			TRACE_CHAOS_END_LOCK();
 		}
 
 		void WriteUnlock()
@@ -629,6 +638,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Write lock is released, the gamethread context is gone
 			FPhysicsThreadContext::Get().DecGameThreadContext();
 #endif
+
+			TRACE_CHAOS_END_LOCK();
 		}
 
 	private:
@@ -745,6 +756,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 
 		void ReadLock()
 		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockReadLock)
+
 			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
 			ThreadInfo.ThreadReadDepth++;
 			FPlatformTLS::SetTlsValue(TlsSlot, ThreadInfo.GetTlsSlotValue());
@@ -758,10 +771,12 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Read lock means we can access game thread data, so set the right context
 			FPhysicsThreadContext::Get().IncGameThreadContext();
 #endif
-
+			TRACE_CHAOS_ACQUIRE_LOCK()
 		}
 		void WriteLock()
 		{
+			TRACE_CHAOS_BEGIN_LOCK(Chaos::Insights::ELockEventType::RWLockWriteLock)
+
 			FRwLockInfo ThreadInfo(FPlatformTLS::GetTlsValue(TlsSlot));
 			ThreadInfo.ThreadWriteDepth++;
 			FPlatformTLS::SetTlsValue(TlsSlot, ThreadInfo.GetTlsSlotValue());
@@ -780,6 +795,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Write lock means we can access game thread data, so set the right context
 			FPhysicsThreadContext::Get().IncGameThreadContext();
 #endif
+			TRACE_CHAOS_ACQUIRE_LOCK()
 		}
 		void ReadUnlock()
 		{
@@ -796,6 +812,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Read lock is released, the gamethread context is gone
 			FPhysicsThreadContext::Get().DecGameThreadContext();
 #endif
+			TRACE_CHAOS_END_LOCK()
 		}
 		void WriteUnlock()
 		{
@@ -811,6 +828,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			// Write lock is released, the gamethread context is gone
 			FPhysicsThreadContext::Get().DecGameThreadContext();
 #endif
+			TRACE_CHAOS_END_LOCK()
 		}
 
 	private:
