@@ -1460,8 +1460,12 @@ namespace UE::LevelSequenceExporterUSD::Private
 				RecursiveSetOver(Child);
 			}
 
-			Prim.ClearTypeName();
-			Prim.SetSpecifier(ESdfSpecifier::Over);
+			// Retain SkelAnimations though: Those are actually authored directly on the LevelSequence layer
+			if (!Prim.IsA("SkelAnimation"))
+			{
+				Prim.ClearTypeName();
+				Prim.SetSpecifier(ESdfSpecifier::Over);
+			}
 		};
 		FUsdPrim Root = UsdStage.GetPseudoRoot();
 		for (FUsdPrim& TopLevelPrim : Root.GetChildren())
