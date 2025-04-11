@@ -7,6 +7,7 @@
 #include "ViewModels/Stack/INiagaraStackItemGroupAddUtilities.h"
 #include "SGraphActionMenu.h"
 #include "SNiagaraGraphActionWidget.h"
+#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SItemSelector.h"
 #include "Widgets/Text/SRichTextBlock.h"
@@ -70,12 +71,16 @@ void SNiagaraStackItemGroupAddMenu::Construct(const FArguments& InArgs, UNiagara
 	                .OnGenerateWidgetForSection(this, &SNiagaraStackItemGroupAddMenu::OnGenerateWidgetForSection)
 	                .OnGenerateWidgetForCategory(this, &SNiagaraStackItemGroupAddMenu::OnGenerateWidgetForCategory)
 	                .OnGenerateWidgetForItem(this, &SNiagaraStackItemGroupAddMenu::OnGenerateWidgetForItem)
-	                .OnGetItemWeight_Static(&FNiagaraEditorUtilities::GetWeightForItem)
+	                .OnGetItemWeight_Lambda([](const TSharedPtr<FNiagaraMenuAction_Generic>& Item, const TArray<FString>& FilterTerms)
+	                {
+	                	return FNiagaraEditorUtilities::GetWeightForItem(Item, INiagaraStackItemGroupAddAction::FavoriteActionsProfile, FilterTerms);
+	                })
 	                .OnItemActivated(this, &SNiagaraStackItemGroupAddMenu::OnItemActivated)
 	                .AllowMultiselect(false)
 	                .OnDoesItemPassCustomFilter(this, &SNiagaraStackItemGroupAddMenu::DoesItemPassCustomFilter)
 	                .ClickActivateMode(EItemSelectorClickActivateMode::SingleClick)
 	                .ExpandInitially(AddUtilities->GetAutoExpandAddActions())
+					.OnItemRowHoverEvent(this, &SNiagaraStackItemGroupAddMenu::OnItemRowHoverEvent)
 	                .OnGetSectionData_Lambda([](const ENiagaraMenuSections& Section)
 	                {
 	                    if(Section == ENiagaraMenuSections::Suggested)
@@ -104,17 +109,21 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackItemGroupAddMenu::Co
 	AddOptions.bIncludeDeprecated = false;
 	AddOptions.bIncludeNonLibrary = true;
 
+	// We translate group add actions into the generic menu actions here
+	
 	TArray<TSharedRef<INiagaraStackItemGroupAddAction>> AddActions;
 	AddUtilities->GenerateAddActions(AddActions, AddOptions);
 
+	// For each group action, we parse its data and match data formats to the generic action
 	for (TSharedRef<INiagaraStackItemGroupAddAction> AddAction : AddActions)
-	{
+	{		
 		TSharedPtr<FNiagaraMenuAction_Generic> NewNodeAction(
             new FNiagaraMenuAction_Generic(
             FNiagaraMenuAction_Generic::FOnExecuteAction::CreateRaw(AddUtilities, &INiagaraStackItemGroupAddUtilities::ExecuteAddAction, AddAction, InsertIndex),
-            AddAction->GetDisplayName(), AddAction->GetSuggested() ? ENiagaraMenuSections::Suggested : ENiagaraMenuSections::General, AddAction->GetCategories(), AddAction->GetDescription(), AddAction->GetKeywords()));
+            AddAction->GetDisplayName(), AddAction->GetCategories(), AddAction->GetFavoritesData(), AddAction->GetDescription(), AddAction->GetKeywords()));
 		NewNodeAction->SourceData = AddAction->GetSourceData();
 		NewNodeAction->bIsInLibrary = AddAction->IsInLibrary();
+		
 		OutActions.Add(NewNodeAction);
 	}
 
@@ -135,6 +144,11 @@ void SNiagaraStackItemGroupAddMenu::OnItemActivated(const TSharedPtr<FNiagaraMen
 			SourceEntry->SetIsExpandedInOverview(true);
 		}
 	}	
+}
+
+void SNiagaraStackItemGroupAddMenu::OnItemRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& Item, bool bHover) const
+{
+	Item->bIsHovered = bHover;
 }
 
 void SNiagaraStackItemGroupAddMenu::TriggerRefresh(const TMap<EScriptSource, bool>& SourceState)
@@ -176,13 +190,18 @@ TArray<FString> SNiagaraStackItemGroupAddMenu::OnGetCategoriesForItem(
 TArray<ENiagaraMenuSections> SNiagaraStackItemGroupAddMenu::OnGetSectionsForItem(
 	const TSharedPtr<FNiagaraMenuAction_Generic>& Item)
 {
+	TArray<ENiagaraMenuSections> Sections{ENiagaraMenuSections::General};
 	
-	if(Item->Section == ENiagaraMenuSections::Suggested)
+	if(Item->FavoritesActionData.IsSet())
 	{
-		return { ENiagaraMenuSections::General, ENiagaraMenuSections::Suggested };
+		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(INiagaraStackItemGroupAddAction::FavoriteActionsProfile);
+		if(ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue()))
+		{
+			Sections.Add(ENiagaraMenuSections::Suggested);
+		}
 	}
 		
-	return {Item->Section};
+	return Sections;
 }
 
 bool SNiagaraStackItemGroupAddMenu::OnCompareSectionsForEquality(const ENiagaraMenuSections& SectionA,
@@ -243,6 +262,7 @@ TSharedRef<SWidget> SNiagaraStackItemGroupAddMenu::OnGenerateWidgetForItem(
 	const TSharedPtr<FNiagaraMenuAction_Generic>& Item)
 {
 	FCreateNiagaraWidgetForActionData ActionData(Item);
+	ActionData.FavoriteActionsProfileName = INiagaraStackItemGroupAddAction::FavoriteActionsProfile;
 	ActionData.HighlightText = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraStackItemGroupAddMenu::GetFilterText));
 	return SNew(SNiagaraActionWidget, ActionData);
 }

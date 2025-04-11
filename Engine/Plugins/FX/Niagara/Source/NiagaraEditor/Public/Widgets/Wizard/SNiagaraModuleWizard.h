@@ -57,6 +57,9 @@ namespace UE::Niagara::Wizard
 		// called after the generated module is added to the stack - returning true will apply the modified clipboard content to the module inputs
 		virtual bool UpdateModuleInputs(UNiagaraClipboardContent* NewModule, const TArray<const UNiagaraNodeFunctionCall*>& PreviouslyCreatedModules);
 
+		// a unique name to identify this wizard with. Used in menus.
+		virtual FName GetIdentifier() const { return "ModuleWizardModel"; }
+		
 		// target usage of the generated module
 		ENiagaraScriptUsage TargetUsage;
 		

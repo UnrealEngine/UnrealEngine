@@ -35,6 +35,10 @@ struct FNiagaraGraphActionMenuFilter
 class SNiagaraGraphActionMenu : public SBorder
 {
 public:
+	/** The name of the profile used to save favorite action data. Used with UNiagaraFavoriteActionsConfig.
+	 * Each action gets an identifier, and the user-authored favorites data is saved per profile. */
+	static const FName FavoriteActionsProfile;
+	
 	SLATE_BEGIN_ARGS( SNiagaraGraphActionMenu )
 		: _GraphObj( static_cast<UEdGraph*>(NULL) )
 		, _NewNodePosition( FVector2D::ZeroVector )

@@ -542,6 +542,11 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateReadNDCModuleWizardModel()
 			Pages.Add(VariablesPage.ToSharedRef());
 		}
 		virtual ~FReadNDCModel() override = default;
+
+		virtual FName GetIdentifier() const override
+		{
+			return "ReadNDCWizardModel";
+		}
 		
 		virtual void GenerateNewModuleContent(TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel, const TArray<const UNiagaraNodeFunctionCall*>& PreviousModules) override
 		{
@@ -701,6 +706,11 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateWriteNDCModuleWizardModel()
 			Pages.Add(VariablesPage.ToSharedRef());
 		}
 		virtual ~FWriteNDCModel() override = default;
+
+		virtual FName GetIdentifier() const override
+		{
+			return "WriteNDCWizardModel";
+		}
 		
 		virtual void GenerateNewModuleContent(TSharedPtr<FNiagaraScratchPadScriptViewModel> ScratchPadScriptViewModel, const TArray<const UNiagaraNodeFunctionCall*>& PreviousModules) override
 		{
@@ -876,6 +886,11 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 		}
 		virtual ~FSpawnNDCModel() override = default;
 
+		virtual FName GetIdentifier() const override
+		{
+			return "SpawnNDCWizardModel";
+		}
+		
 		virtual TArray<FModuleCreationEntry> GetModulesToCreate(UNiagaraNodeOutput* ProvidedOutputNode, int32 ProvidedTargetIndex, TSharedPtr<FNiagaraSystemViewModel> SystemModel, TSharedPtr<FNiagaraEmitterViewModel> EmitterViewModel) override
 		{
 			TArray<FModuleCreationEntry> Result;

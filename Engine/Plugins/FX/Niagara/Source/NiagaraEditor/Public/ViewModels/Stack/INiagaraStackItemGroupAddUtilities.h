@@ -7,6 +7,8 @@
 class INiagaraStackItemGroupAddAction
 {
 public:
+	NIAGARAEDITOR_API static const FName FavoriteActionsProfile;
+	
 	/** Gets the category for this action. */
 	virtual TArray<FString> GetCategories() const = 0;
 
@@ -18,24 +20,15 @@ public:
 
 	/** Gets a space separated string of keywords which expose additional search terms for this action. */
 	virtual FText GetKeywords() const = 0;
-
-	/** Gets a bool that indicates whether this action is suggested or not */
-	virtual bool GetSuggested() const
-	{
-		return false;
-	}
+	
+	/** Required for favorites feature. */
+	virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const = 0;
 
 	/** Indicates if this action represents a library action */
-	virtual bool IsInLibrary() const
-	{
-		return true;
-	}
+	virtual bool IsInLibrary() const = 0;
 
 	/** Gets a source data struct that is useful to display additional information about an action */
-	virtual FNiagaraActionSourceData GetSourceData() const
-	{
-		return FNiagaraActionSourceData();
-	}
+	virtual FNiagaraActionSourceData GetSourceData() const = 0;
 
 	virtual ~INiagaraStackItemGroupAddAction() { }
 };

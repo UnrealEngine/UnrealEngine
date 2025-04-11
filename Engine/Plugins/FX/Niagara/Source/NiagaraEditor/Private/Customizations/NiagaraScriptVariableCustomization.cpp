@@ -114,6 +114,9 @@ void FNiagaraScriptVariableDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 		return;
 	}
 
+	// We hide bSuggested by default unless it is part of the a parameter definition
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UNiagaraScriptVariable, Metadata.bSuggested));
+	
 	const bool bInLibrary = Variable->GetOuter()->IsA<UNiagaraParameterDefinitions>();
 	if (Variable->GetIsStaticSwitch())
 	{
@@ -224,6 +227,7 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsParameterDefinitionsSynchron
 	UObject* VariableOuter = Variable->GetOuter();
 	const bool bInLibraryAsset = VariableOuter->IsA<UNiagaraParameterDefinitions>();
 
+	TSharedPtr<IPropertyHandle> SuggestedPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraScriptVariable, Metadata.bSuggested));
 	/**
 	 *  Default mode is handled as a special case for UNiagaraScriptVariables synchronized with Parameter Libraries. 
 	 * 	Hide the actual default mode and instead edit a library default mode in place which maps to the actual default mode and whether or not to override the library default.
@@ -231,7 +235,9 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsParameterDefinitionsSynchron
 	const TSharedPtr<IPropertyHandle> DefaultModeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraScriptVariable, DefaultMode), UNiagaraScriptVariable::StaticClass());
 	DetailBuilder.HideProperty(DefaultModeHandle);
 	if (bInLibraryAsset)
-	{ 
+	{
+		DetailBuilder.AddPropertyToCategory(SuggestedPropertyHandle);
+		
 		LibraryDefaultModeValue = GetLibrarySourcedDefaultModeInitialValue();
 		FDetailWidgetRow& DefaultModeWidget = CategoryBuilder.AddCustomRow(LOCTEXT("DefaultModeFilterText", "Default Mode"));
 		DefaultModeWidget.NameContent()
