@@ -37,7 +37,7 @@ private:
 // Experimental, this feature might be removed without warning, not for production use
 typedef TArray<FInteractionAvailability> FInteractionAvailabilities;
 // Experimental, this feature might be removed without warning, not for production use
-typedef TMap<TWeakObjectPtr<const UObject>, FInteractionAvailabilities> FAvailabilitiesMap;
+typedef TMap<FObjectKey, FInteractionAvailabilities> FAvailabilitiesMap;
 
 // Experimental, this feature might be removed without warning, not for production use
 typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledCollisions;

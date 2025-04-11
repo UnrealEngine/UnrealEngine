@@ -542,7 +542,7 @@ void UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabases(
 	for (FAvailabilitiesMap::TConstIterator Iter = AvailabilitiesMap.CreateConstIterator(); Iter; ++Iter)
 	{
 		// making sure the weak pointer is still valid
-		const UObject* AnimContext = Iter->Key.Get();
+		const UObject* AnimContext = Iter->Key.ResolveObjectPtr();
 		if (!AnimContext)
 		{
 			UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchInteractionSubsystem::GenerateAnimContextInfosAndTagToDatabaseMap null anim context. The associated character got removed from the world"));
