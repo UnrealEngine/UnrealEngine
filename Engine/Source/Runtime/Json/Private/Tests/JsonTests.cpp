@@ -8,7 +8,9 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Policies/PrettyJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializable.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonSerializerMacros.h"
 #include "Serialization/JsonTypes.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -1464,6 +1466,49 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 			TestEqual(TEXT("TryGetNumber-UInt32 Half rounds to next integer"), IntVal, 1U);
 		}
 	}
+}
+
+TEST_CASE_NAMED(FJsonSerializerMacrosTest, "System::Engine::FileSystem::JSON::MacroToSerializeMembers", "[ApplicationContextMask][SmokeFilter]")
+{
+	struct FJsonStruct : public FJsonSerializable
+	{
+		struct FSubJsonStruct : public FJsonSerializable
+		{
+			int32 SubVarInt;
+			FString SubVarString;
+
+			FSubJsonStruct(int32 InSubVarInt = 0, FStringView InSubVarString = TEXTVIEW(""))
+				: SubVarInt(InSubVarInt)
+				, SubVarString(InSubVarString)
+			{
+			}
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("sub_var_int", SubVarInt);
+				JSON_SERIALIZE("sub_var_string", SubVarString);
+			END_JSON_SERIALIZER
+		};
+
+		int32 VarInt = 0;
+		FSubJsonStruct VarSerializable;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("var_int", VarInt);
+			JSON_SERIALIZE_MEMBERS_OF(VarSerializable);
+		END_JSON_SERIALIZER;
+	};
+
+	const TCHAR* SourceJsonString = TEXT("{\"var_int\":2,\"sub_var_int\":10,\"sub_var_string\":\"abc\"}");
+
+	FJsonStruct JsonStructTarget;
+	JsonStructTarget.FromJson(SourceJsonString);
+
+	CHECK(JsonStructTarget.VarInt == 2);
+	CHECK(JsonStructTarget.VarSerializable.SubVarInt == 10);
+	CHECK(JsonStructTarget.VarSerializable.SubVarString == TEXT("abc"));
+
+	FString ToJsonResult = JsonStructTarget.ToJson(/*bPrettyPrint*/false);
+	CHECK(ToJsonResult == SourceJsonString);
 }
 
 #endif // WITH_TESTS
