@@ -3036,15 +3036,15 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GraphBuilder.FlushSetupQueue();
 
-		if (bShouldRenderVolumetricCloud && IsVolumetricRenderTargetEnabled() && HalfResolutionDepthCheckerboardMinMaxTexture==nullptr && !bHasRayTracedOverlay)
-		{
-			GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, SceneTextures.Depth.Resolve);
-		}
-
 		if (bShouldRenderVolumetricCloud && !bHasRayTracedOverlay)
 		{
 			if (!bAsyncComputeVolumetricCloud)
 			{
+				if(IsVolumetricRenderTargetEnabled())
+				{
+					GenerateQuarterResDepthMinMaxTexture(GraphBuilder, Views, SceneTextures.Depth.Resolve);
+				}
+
 				// Generate the volumetric cloud render target
 				bool bSkipVolumetricRenderTarget = false;
 				bool bSkipPerPixelTracing = true;
