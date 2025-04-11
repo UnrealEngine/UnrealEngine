@@ -328,6 +328,7 @@ export interface ConflictedResolveNFile {
 
 interface ServerConfig {
 	username: string
+	serverID: string
 	serverAddress?: string
 	serverVersion: number
 	multiServerEnvironment: boolean
@@ -541,6 +542,7 @@ export class PerforceContext {
 	
 			let serverConfig: ServerConfig = {
 				username: resp.User,
+				serverID,
 				serverAddress,
 				serverVersion,
 				multiServerEnvironment: serversOutput.length > 1,
@@ -583,6 +585,10 @@ export class PerforceContext {
 		}
 	}
 
+	static sameServerID(aID?: string, bID?: string) {
+		return (aID || 'default') === (bID || 'default')
+	}
+
 	static getServerContext(logger: ContextualLogger, serverID?: string) {
 		serverID = serverID || 'default'
 		const server = this.servers.get(serverID)
@@ -598,6 +604,10 @@ export class PerforceContext {
 
 	get username() {
 		return this._serverConfig.username
+	}
+
+	get serverID() {
+		return this._serverConfig.serverID
 	}
 
 	get serverAddress() {
