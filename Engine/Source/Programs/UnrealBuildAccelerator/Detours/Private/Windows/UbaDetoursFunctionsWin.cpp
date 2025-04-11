@@ -601,7 +601,7 @@ void CloseCaches()
 bool g_exitMessageSent;
 
 void SendExitMessage(DWORD exitCode, u64 startTime);
-void OnModuleLoaded(HMODULE moduleHandle, const wchar_t* name);
+void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
@@ -778,10 +778,10 @@ int DetourAttachFunctions(bool runningRemote)
 	return 0;
 }
 
-void OnModuleLoaded(HMODULE moduleHandle, const wchar_t* name)
+void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 {
 	// SymLoadModuleExW do something bad that cause remote wine to fail everything after this call.. TODO: Revisit
-	if (g_isRunningWine && !True_SymLoadModuleExW && Contains(name, L"dbghelp.dll"))
+	if (g_isRunningWine && !True_SymLoadModuleExW && name.Contains(L"dbghelp.dll"))
 	{
 		True_SymLoadModuleExW = (SymLoadModuleExWFunc*)GetProcAddress(moduleHandle, "SymLoadModuleExW");
 		UBA_ASSERT(True_SymLoadModuleExW);
@@ -791,7 +791,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const wchar_t* name)
 	}
 
 	// ImageGetDigestStream is buggy in wine so we have to detour it for ShaderCompileWorker
-	if (g_isRunningWine && !True_ImageGetDigestStream && Contains(name, L"imagehlp.dll"))
+	if (g_isRunningWine && !True_ImageGetDigestStream && name.Contains(L"imagehlp.dll"))
 	{
 		True_ImageGetDigestStream = (ImageGetDigestStreamFunc*)GetProcAddress(moduleHandle, "ImageGetDigestStream");
 		UBA_ASSERT(True_ImageGetDigestStream);
@@ -801,7 +801,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const wchar_t* name)
 	}
 
 	// SHGetKnownFolderPath is used by Metal.exe and must always execute on host
-	if (!True_SHGetKnownFolderPath && Contains(name, L"shell32.dll"))
+	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
 	{
 		True_SHGetKnownFolderPath = (SHGetKnownFolderPathFunc*)GetProcAddress(moduleHandle, "SHGetKnownFolderPath");
 		UBA_ASSERT(True_SHGetKnownFolderPath);

@@ -19,19 +19,19 @@ namespace uba
 		return false;
 	}
 
-	inline bool FindImports(const tchar* filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
-		int fd = TRUE_WRAPPER(open)(filePath, O_RDONLY);
+		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY);
 		if (fd == -1)
 		{
-			outError.Appendf("Open failed for file %s", filePath);
+			outError.Appendf("Open failed for file %s", filePath.data);
 			return false;
 		}
 		auto closeFileHandle = MakeGuard([&]() { TRUE_WRAPPER(close)(fd); });
 		struct stat sb;
 		if (TRUE_WRAPPER(fstat)(fd, &sb) == -1)
 		{
-			outError.Appendf("Stat failed for file %s", filePath);
+			outError.Appendf("Stat failed for file %s", filePath.data);
 			return false;
 		}
 		u32 fileSize = Min(u32(sb.st_size), 1024u*1024u);
@@ -39,7 +39,7 @@ namespace uba
 		auto mem = (u8*)TRUE_WRAPPER(mmap)(nullptr, fileSize, PROT_READ, MAP_PRIVATE, fd, 0);
 		if (mem == MAP_FAILED)
 		{
-			outError.Appendf("Mmap failed for file %s", filePath);
+			outError.Appendf("Mmap failed for file %s", filePath.data);
 			return false;
 		}
 		auto unmap = MakeGuard([&]() { TRUE_WRAPPER(munmap)(mem, fileSize); });
@@ -80,7 +80,7 @@ namespace uba
 					auto importFile = name.Skip(6);
 					if (!importFile.EndsWith(".dylib"))
 					{
-						outError.Appendf("Found @rpath in binary %s that did not end with .dylib (%s)", filePath, importFile.data);
+						outError.Appendf("Found @rpath in binary %s that did not end with .dylib (%s)", filePath.data, importFile.data);
 						return false;
 					}
 					if (fileName.Equals(importFile))

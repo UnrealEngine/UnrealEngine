@@ -2702,9 +2702,9 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 using AdditionalLoads = Vector<HMODULE, GrowingAllocator<HMODULE>>;
 using VisitedModules = std::unordered_set<StringKey, std::hash<StringKey>, std::equal_to<StringKey>, GrowingAllocator<StringKey>>;
 
-HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DWORD dwFlags, AdditionalLoads& additionalLoads, VisitedModules& visitedModules)
+HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalName, DWORD dwFlags, AdditionalLoads& additionalLoads, VisitedModules& visitedModules)
 {
-	if (!visitedModules.insert(ToStringKeyNoCheck(lpLibFileName, wcslen(lpLibFileName))).second)
+	if (!visitedModules.insert(ToStringKeyNoCheck(filePath.data, filePath.count)).second)
 		return 0;
 
 	// Important that this code is not doing allocations.. it could cause a recursive stack overflow
@@ -2713,13 +2713,13 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 	{
 		SuppressCreateFileDetourScope cfs;
 		StringBuffer<256> error;
-		if (!FindImports(lpLibFileName, {}, [&](const wchar_t* import, bool isKnown, const char* const* importLoaderPaths)
+		if (!FindImports(filePath, {}, [&](const wchar_t* import, bool isKnown, const char* const* importLoaderPaths)
 			{
 				if (!GetModuleHandleW(import))
 					importedModules.emplace_back(import, isKnown);
 			}, error))
 		{
-			UBA_ASSERTF(false, L"Failed to find imports for binary %ls (%ls)", lpLibFileName, originalName);
+			UBA_ASSERTF(false, L"Failed to find imports for binary %ls (%ls)", filePath.data, originalName);
 		}
 	}
 	for (auto& importedModule : importedModules)
@@ -2738,7 +2738,7 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 		{
 			if (HMODULE h = True_LoadLibraryExW(importedModule.name, 0, 0))
 			{
-				OnModuleLoaded(h, importedModule.name);
+				OnModuleLoaded(h, ToView(importedModule.name));
 				additionalLoads.push_back(h);
 			}
 			continue;
@@ -2752,12 +2752,12 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 		StringBuffer<512> tempBuf;
 		Rpc_GetFullFileName(path, pathLen, tempBuf, false);
 
-		if (HMODULE r = Recursive_LoadLibraryExW(path, importedModule.name, dwFlags, additionalLoads, visitedModules))
+		if (HMODULE r = Recursive_LoadLibraryExW(ToView(path), importedModule.name, dwFlags, additionalLoads, visitedModules))
 			additionalLoads.push_back(r);
 	}
 
 	StringBuffer<512> newName;
-	if (originalName[1] != ':' && !Equals(lpLibFileName, originalName))
+	if (originalName[1] != ':' && !filePath.Equals(originalName))
 	{
 		newName.Append(g_virtualApplicationDir).Append(originalName);
 		originalName = newName.data;
@@ -2768,7 +2768,7 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 	DEBUG_LOG_TRUE(L"INTERNAL LoadLibraryExW", L"%ls", originalName);
 
 	SuppressCreateFileDetourScope cfs;
-	auto res = True_LoadLibraryExW(lpLibFileName, 0, 0);
+	auto res = True_LoadLibraryExW(filePath.data, 0, 0);
 	if (res)
 	{
 		if (originalName[1] == ':')
@@ -2777,7 +2777,7 @@ HMODULE Recursive_LoadLibraryExW(LPCWSTR lpLibFileName, LPCWSTR originalName, DW
 			SCOPED_WRITE_LOCK(g_loadedModulesLock, lock);
 			g_loadedModules[res] = originalName;
 		}
-		OnModuleLoaded(res, lpLibFileName);
+		OnModuleLoaded(res, filePath);
 	}
 	return res;
 }
@@ -2846,7 +2846,7 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
 
 	AdditionalLoads additionalLoads(g_memoryBlock); // Don't do allocations
 	VisitedModules visitedModules(g_memoryBlock);
-	HMODULE res = Recursive_LoadLibraryExW(newPath, fileName, dwFlags, additionalLoads, visitedModules);
+	HMODULE res = Recursive_LoadLibraryExW(ToView(newPath), fileName, dwFlags, additionalLoads, visitedModules);
 	for (HMODULE h : additionalLoads)
 		FreeLibrary(h);
 	return res;

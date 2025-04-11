@@ -2227,12 +2227,9 @@ void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, Strin
 {
 	StringBuffer<512> virtualPath;
 	Rpc_GetFullFileName2(path, tempBuf, virtualPath, loaderPaths);
-	path = tempBuf.data;
-
 	StringView originalPath = StringView(virtualPath).GetPath();
-
 	StringBuffer<> error;
-	FindImports(path, originalPath, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+	FindImports(tempBuf, originalPath, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 	{
 		if (!g_handledLibraries.insert(import).second)
 			return;

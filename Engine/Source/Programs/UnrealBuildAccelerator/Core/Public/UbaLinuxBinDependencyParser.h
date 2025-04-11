@@ -47,26 +47,26 @@ namespace uba
 		return false;
 	}
 
-	bool FindImports(const tchar* fileName, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
+	bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
 		#if UBA_FINDIMPORTS_DEBUG
-		printf("FINDIMPORTS: %s\n", fileName);
+		printf("FINDIMPORTS: %s\n", filePath.data);
 		#endif
 
-		int fd = TRUE_WRAPPER(open)(fileName, O_RDONLY);
+		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY);
 		if (fd == -1)
-			return outError.Appendf("Open failed for file %s", fileName).ToFalse();
+			return outError.Appendf("Open failed for file %s", filePath.data).ToFalse();
 
 		auto closeFileHandle = MakeGuard([&]() { TRUE_WRAPPER(close)(fd); });
 		struct stat sb;
 		if (TRUE_WRAPPER(fstat)(fd, &sb) == -1)
-			return outError.Appendf("Stat failed for file %s", fileName).ToFalse();
+			return outError.Appendf("Stat failed for file %s", filePath.data).ToFalse();
 
 		u32 size = sb.st_size;
 
 		auto mem = (u8*)mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
 		if (mem == MAP_FAILED)
-			return outError.Appendf("Mmap failed for file %s", fileName).ToFalse();
+			return outError.Appendf("Mmap failed for file %s", filePath.data).ToFalse();
 		auto unmap = MakeGuard([&]() { munmap(mem, size); });
 
 		auto ehdr = (Elf64_Ehdr*)mem;
@@ -154,7 +154,7 @@ namespace uba
 		List<TString> fixedLoaderPaths;
 
 		#if UBA_FINDIMPORTS_DEBUG
-		printf("ELF: %s\n", fileName);
+		printf("ELF: %s\n", filePath.data);
 		#endif
 
 		#if UBA_FINDIMPORTS_DEBUG

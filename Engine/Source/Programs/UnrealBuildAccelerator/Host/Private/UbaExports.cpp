@@ -903,7 +903,7 @@ extern "C"
 	{
 #if PLATFORM_WINDOWS
 		uba::StringBuffer<> errors;
-		uba::FindImports(binary, {}, [&](const uba::tchar* importName, bool isKnown, const char* const* importLoaderPaths) { func(importName, userData); }, errors);
+		uba::FindImports(uba::ToView(binary), {}, [&](const uba::tchar* importName, bool isKnown, const char* const* importLoaderPaths) { func(importName, userData); }, errors);
 #else
 		UBA_ASSERT(false);
 #endif

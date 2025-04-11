@@ -129,11 +129,11 @@ namespace uba
 		return true;
 	}
 
-	inline bool FindImports(const tchar* fileName, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
+	inline bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
 	{
-		if (ToView(fileName).EndsWith(TCV(".bat")))
+		if (filePath.EndsWith(TCV(".bat")))
 			return true;
-		HANDLE fileHandle = True_CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
+		HANDLE fileHandle = True_CreateFileW(filePath.data, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
 		if (fileHandle == INVALID_HANDLE_VALUE)
 			return true;
 		auto closeFileHandle = MakeGuard([&]() { CloseHandle(fileHandle); });
@@ -146,6 +146,6 @@ namespace uba
 			return false;
 		auto unmap = MakeGuard([&]() { True_UnmapViewOfFile(mem); });
 
-		return FindImportsInMem(fileName, mem, func);
+		return FindImportsInMem(filePath.data, mem, func);
 	}
 }

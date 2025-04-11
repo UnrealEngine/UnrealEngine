@@ -533,7 +533,7 @@ namespace uba
 		path.EnsureEndsWithSlash().Append(TCV("UbaTestApp.exe"));
 		bool importKernel = false;
 		StringBuffer<> error;
-		FindImports(path.data, {}, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+		FindImports(path, {}, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 		{
 			importKernel |= isKnown && Contains(import, TC("KERNEL32.dll"));
 		}, error);

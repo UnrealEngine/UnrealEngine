@@ -32,7 +32,7 @@
 namespace uba
 {
 
-	bool FindImports(const tchar* fileName, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError);
+	bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError);
 
 	const tchar*	Version = GetVersionString();
 	u32				DefaultCapacityGb = 20;
@@ -817,7 +817,7 @@ namespace uba
 			{
 				StringBuffer<> error;
 				bool printImports = true;
-				if (!FindImports(application.c_str(), StringView(application).GetPath(), [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
+				if (!FindImports(application, StringView(application).GetPath(), [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
 				{
 					if (printImports)
 					{
