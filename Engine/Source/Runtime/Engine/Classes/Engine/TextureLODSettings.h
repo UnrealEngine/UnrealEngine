@@ -96,6 +96,7 @@ struct FTextureLODGroup
 	UPROPERTY()
 	uint8 DuplicateNonOptionalMips : 1 = false;
 	
+	/** If true textures with CookPlatformTilingSettings set to TCPTS_FromTextureGroup will not be tiled during cook. They will be tiled when uploaded to the GPU if necessary */
 	UPROPERTY()
 	uint8 CookPlatformTilingDisabled : 1 = false;
 
@@ -113,9 +114,6 @@ struct FTextureLODGroup
 
 	UPROPERTY()
 	int32 VirtualTextureTileSizeBias = 0;
-
-
-	/** If true textures with CookPlatformTilingSettings set to TCPTS_FromTextureGroup will not be tiled during cook. They will be tiled when uploaded to the GPU if necessary */
 
 	/** Allows us to override max anisotropy. If unspecified, uses r.MaxAnisotropy */
 	UPROPERTY()
