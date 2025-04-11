@@ -7264,43 +7264,54 @@ TMap<FName, FString> UCookOnTheFlyServer::CalculateCookSettingStrings() const
 		});
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-	// Calculate the executable hash by combining the module file hash of every loaded module
-	// TODO: Write the module file hash from UnrealBuildTool into the .modules file and read it
-	// here from the .modules file instead of calculating it on every cook.
-	if (bIterativeCalculateExe)
+	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
+	CookSettingStrings.Add(FName(TEXT("CookIncremental")), *LexToString(bHybridIterativeEnabled));
+
+	if (bHybridIterativeEnabled)
 	{
-		FString InvalidModule;
-		bool bValid = true;
-		FXxHash64Builder Hasher;
-		TArray<uint8> Buffer;
-		for (FModuleStatus& ModuleStatus : Modules)
+		// Store the CookIncrementalVersion in the global settings, so that it will cause deletion of all artifacts
+		// when it changes, in addition to invalidating all cooked packages.
+		CookSettingStrings.Add(FName(TEXT("CookIncrementalVersion")), UE::Cook::CookIncrementalVersion.ToString());
+	}
+	else
+	{
+		// Calculate the executable hash by combining the module file hash of every loaded module
+		// TODO: Write the module file hash from UnrealBuildTool into the .modules file and read it
+		// here from the .modules file instead of calculating it on every cook.
+		if (bIterativeCalculateExe)
 		{
-			TUniquePtr<IFileHandle> FileHandle(PlatformFile.OpenRead(*ModuleStatus.FilePath));
-			if (!FileHandle)
+			FString InvalidModule;
+			bool bValid = true;
+			FXxHash64Builder Hasher;
+			TArray<uint8> Buffer;
+			for (FModuleStatus& ModuleStatus : Modules)
 			{
-				InvalidModule = ModuleStatus.FilePath;
-				break;
+				TUniquePtr<IFileHandle> FileHandle(PlatformFile.OpenRead(*ModuleStatus.FilePath));
+				if (!FileHandle)
+				{
+					InvalidModule = ModuleStatus.FilePath;
+					break;
+				}
+				int64 FileSize = FileHandle->Size();
+				Buffer.SetNumUninitialized(FileSize, EAllowShrinking::No);
+				if (!FileHandle->Read(Buffer.GetData(), FileSize))
+				{
+					InvalidModule = ModuleStatus.FilePath;
+					break;
+				}
+				Hasher.Update(Buffer.GetData(), FileSize);
 			}
-			int64 FileSize = FileHandle->Size();
-			Buffer.SetNumUninitialized(FileSize, EAllowShrinking::No);
-			if (!FileHandle->Read(Buffer.GetData(), FileSize))
+			if (InvalidModule.IsEmpty())
 			{
-				InvalidModule = ModuleStatus.FilePath;
-				break;
+				CookSettingStrings.Add(ExecutableHashName, FString(*WriteToString<64>(Hasher.Finalize())));
 			}
-			Hasher.Update(Buffer.GetData(), FileSize);
-		}
-		if (InvalidModule.IsEmpty())
-		{
-			CookSettingStrings.Add(ExecutableHashName, FString(*WriteToString<64>(Hasher.Finalize())));
-		}
-		else
-		{
-			CookSettingStrings.Add(ExecutableHashInvalidModuleName, InvalidModule);
+			else
+			{
+				CookSettingStrings.Add(ExecutableHashInvalidModuleName, InvalidModule);
+			}
 		}
 	}
 
-	CookSettingStrings.Add(FName(TEXT("Version")), TEXT("21F52B9EDD4D456AB1AF381CA172BD28"));
 	if (IsDirectorCookByTheBook())
 	{
 		CookSettingStrings.Add(NAME_CookMode, TEXT("CookByTheBook"));

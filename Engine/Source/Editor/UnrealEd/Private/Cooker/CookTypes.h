@@ -37,6 +37,7 @@ namespace UE::Cook { struct FCookByTheBookOptions; }
 namespace UE::Cook { struct FCookOnTheFlyOptions; }
 namespace UE::Cook { struct FInitializeConfigSettings; }
 namespace UE::Cook { struct FInstigator; }
+struct FGuid;
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBeginCookConfigSettings& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FBeginCookConfigSettings& OutValue);
@@ -516,6 +517,9 @@ namespace UE::Cook
 
 	TConstArrayView<const TCHAR*> GetCommandLineDelimiterStrs();
 	TConstArrayView<TCHAR> GetCommandLineDelimiterChars();
+
+	extern FGuid CookIncrementalVersion;
+
 } // namespace UE::Cook
 
 bool LexTryParseString(FPlatformMemoryStats::EMemoryPressureStatus& OutValue, FStringView Text);

@@ -31,9 +31,6 @@
 namespace UE::Cook
 {
 
-// Change TargetDomainVersion to a new guid when all TargetDomain keys in an incremental cook need to be invalidated
-FGuid TargetDomainVersion(0x80B89F71, 0x7C7243B9, 0x9E089834, 0x14F6BA20);
-
 // Bump PackageArtifactsVersion version when the serialization of PackageArtifacts has changed and we want to add
 // backwards compatibility rather than invalidating everything.
 constexpr uint32 PackageArtifactsVersion = 0x00000004;
@@ -87,7 +84,7 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 		return ECurrentKeyResult::Error;
 	}
 	FBlake3 KeyBuilder;
-	KeyBuilder.Update(&TargetDomainVersion, sizeof(TargetDomainVersion));
+	KeyBuilder.Update(&CookIncrementalVersion, sizeof(CookIncrementalVersion));
 
 	ECurrentKeyResult Result = ECurrentKeyResult::Success;
 	FCookDependencyContext Context(&KeyBuilder,
