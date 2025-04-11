@@ -38,8 +38,12 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "IStructureDetailsView.h"
+#include "PropertyPath.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/SRigVMDetailsInspector.h"
+#include "Overrides/OverrideStatusDetailsObjectFilter.h"
+#include "Overrides/OverrideStatusDetailsWidgetBuilder.h"
+#include "Overrides/OverrideStatusDetailsWidgetBuilder.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -54,6 +58,7 @@ FRigVMEditorBase::FRigVMEditorBase()
 	, HaltedAtNode(nullptr)
 	, LastDebuggedHost()
 	, bSuspendDetailsPanelRefresh(false)
+	, bDetailsPanelRequiresClear(false)
 	, bAllowBulkEdits(false)
 	, bIsSettingObjectBeingDebugged(false)
 	, bRigVMEditorInitialized(false)
@@ -2838,7 +2843,10 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		}
 	}
 
-	ClearDetailObject(bChangeUISelectionState);
+	if(bDetailsPanelRequiresClear)
+	{
+		ClearDetailObject(bChangeUISelectionState);
+	}
 
 	if (InObjects.Num() == 1)
 	{
@@ -2864,7 +2872,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 			ModelNodes.Add(ModelNode);
 		}
 	}
-	
+
 	for(UObject* InObject : InObjects)
 	{
 		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InObject))
@@ -2874,6 +2882,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 				if (UEdGraph* EdGraph = GetRigVMBlueprint()->GetEdGraph(LibraryNode->GetContainedGraph()))
 				{
 					FilteredObjects.AddUnique(EdGraph);
+					ModelNodes.Remove(LibraryNode);
 					continue;
 				}
 			}
@@ -2883,6 +2892,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 			if (UEdGraph* EdGraph = GetRigVMBlueprint()->GetEdGraph(CastChecked<URigVMNode>(InObject)->GetGraph()))
 			{
 				FilteredObjects.AddUnique(EdGraph);
+				ModelNodes.Remove(Cast<URigVMNode>(InObject));
 				continue;
 			}
 		}
@@ -2896,6 +2906,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 					if(UEdGraphNode* EdGraphNode = EdGraph->FindNodeForModelNodeName(CommentNode->GetFName()))
 					{
 						FilteredObjects.AddUnique(EdGraphNode);
+						ModelNodes.Remove(CommentNode);
 						continue;
 					}
 				}
@@ -2903,6 +2914,7 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 			else
 			{
 				FilteredObjects.AddUnique(CommentNode);
+				ModelNodes.Remove(CommentNode);
 				continue;
 			}
 		}
@@ -2939,6 +2951,244 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		}
 	}
 
+	if(!ModelNodes.IsEmpty() && CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+	{
+		TSharedPtr<FOverrideStatusDetailsViewObjectFilter> ObjectFilter = FOverrideStatusDetailsViewObjectFilter::Create();
+
+		ObjectFilter->OnCanCreateWidget().BindLambda([](const FOverrideStatusSubject& InSubject) -> bool
+		{
+			return InSubject.Contains<URigVMDetailsViewWrapperObject>([](const URigVMDetailsViewWrapperObject* InWrapper)
+			{
+				return Cast<URigVMNode>(InWrapper->GetSubject()) != nullptr;
+			});
+		});
+
+		auto PropertyPathToPinPath = [](const FOverrideStatusSubject& InSubject) -> FString
+		{
+			FString PinPath = InSubject.GetPropertyPathString(TEXT("."));
+			PinPath.ReplaceCharInline(TEXT('['), TEXT('.'));
+			PinPath.ReplaceInline(TEXT("]"), TEXT(""));
+			return PinPath;
+		};
+
+		ObjectFilter->OnGetStatus().BindLambda([PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
+		{
+			const FString PinPath = PropertyPathToPinPath(InSubject);
+			return InSubject.GetStatus<URigVMDetailsViewWrapperObject>(
+				[PinPath](const URigVMDetailsViewWrapperObject* InWrapper) -> TOptional<EOverrideWidgetStatus::Type>
+				{
+					if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
+					{
+						if(PinPath.IsEmpty())
+						{
+							if(Node->GetPinDefaultValueOverrideState() != ERigVMNodeDefaultValueOverrideState::None)
+							{
+								return EOverrideWidgetStatus::ChangedInside;
+							}
+						}
+						else
+						{
+							if(const URigVMPin* Pin = Node->FindPin(PinPath))
+							{
+								if(Pin->GetDefaultValueType() == ERigVMPinDefaultValueType::Override)
+								{
+									return EOverrideWidgetStatus::ChangedHere;
+								}
+								if(!Pin->GetSubPins().IsEmpty())
+								{
+									if(Pin->HasDefaultValueOverride())
+									{
+										return EOverrideWidgetStatus::ChangedInside;
+									}
+								}
+
+								// if this is an old asset and the default value type has not yet
+								// been determined - we need to fall back on comparing to the default.
+								if(!Pin->HasOriginalDefaultValue())
+								{
+									return EOverrideWidgetStatus::ChangedHere;
+								}
+							}
+						}
+						return EOverrideWidgetStatus::None;
+					}
+					return {};
+				}
+			).Get(EOverrideWidgetStatus::Mixed);
+		});
+
+		ObjectFilter->OnAddOverride().BindLambda(
+			[this, PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
+			{
+				const FString PinPath = PropertyPathToPinPath(InSubject);
+				TArray<FString> PinPaths;
+				TArray<FName> NodeNames;
+
+				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
+					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					{
+						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
+						{
+							if(PinPath.IsEmpty())
+							{
+								NodeNames.Add(Node->GetFName());
+							}
+							else
+							{
+								if(const URigVMPin* Pin = Node->FindPin(PinPath))
+								{
+									PinPaths.AddUnique(Pin->GetPinPath());
+								}
+							}
+						}
+					}
+				);
+
+				if(!PinPaths.IsEmpty())
+				{
+					if(GetFocusedController()->AddOverrideToPins(PinPaths))
+					{
+						return FReply::Handled();
+					}
+				}
+				else if(!NodeNames.IsEmpty())
+				{
+					if(GetFocusedController()->AddOverrideToAllPinsOnNodes(NodeNames))
+					{
+						return FReply::Handled();
+					}
+				}
+
+				return FReply::Unhandled();;
+			});
+
+		ObjectFilter->OnClearOverride().BindLambda(
+			[this, PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
+			{
+				const FString PinPath = PropertyPathToPinPath(InSubject);
+				TArray<FString> PinPaths;
+				TArray<FName> NodeNames;
+
+				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
+					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					{
+						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
+						{
+							if(PinPath.IsEmpty())
+							{
+								NodeNames.Add(Node->GetFName());
+							}
+							else
+							{
+								if(const URigVMPin* Pin = Node->FindPin(PinPath))
+								{
+									PinPaths.AddUnique(Pin->GetPinPath());
+								}
+							}
+						}
+					}
+				);
+				
+				if(!PinPaths.IsEmpty())
+				{
+					if(GetFocusedController()->ClearOverrideOnPins(PinPaths))
+					{
+						return FReply::Handled();
+					}
+				}
+				else if(!NodeNames.IsEmpty())
+				{
+					if(GetFocusedController()->ClearOverrideOnAllPinsOnNodes(NodeNames))
+					{
+						return FReply::Handled();
+					}
+				}
+
+				return FReply::Unhandled();
+			});
+
+		ObjectFilter->OnResetToDefault().BindLambda(
+			[this, PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
+			{
+				const FString PinPath = PropertyPathToPinPath(InSubject);
+				TArray<FString> PinPaths;
+				TArray<FName> NodeNames;
+
+				InSubject.ForEach<URigVMDetailsViewWrapperObject>(
+					[PinPath, &PinPaths, &NodeNames](const URigVMDetailsViewWrapperObject* InWrapper)
+					{
+						if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
+						{
+							if(PinPath.IsEmpty())
+							{
+								NodeNames.Add(Node->GetFName());
+							}
+							else
+							{
+								if(const URigVMPin* Pin = Node->FindPin(PinPath))
+								{
+									PinPaths.AddUnique(Pin->GetPinPath());
+								}
+							}
+						}
+					}
+				);
+
+				if(!PinPaths.IsEmpty())
+				{					
+					FRigVMDefaultValueTypeGuard _(GetFocusedController(), ERigVMPinDefaultValueType::KeepValueType, true);
+					if(GetFocusedController()->ResetDefaultValueForPins(PinPaths))
+					{
+						return FReply::Handled();
+					}
+				}
+				else if(!NodeNames.IsEmpty())
+				{
+					FRigVMDefaultValueTypeGuard _(GetFocusedController(), ERigVMPinDefaultValueType::KeepValueType, true);
+					if(GetFocusedController()->ResetDefaultValueForAllPinsOnNodes(NodeNames))
+					{
+						return FReply::Handled();
+					}
+				}
+				return FReply::Unhandled();
+			});
+
+		ObjectFilter->OnValueDiffersFromDefault().BindLambda(
+			[this, PropertyPathToPinPath](const FOverrideStatusSubject& InSubject)
+			{
+				const FString PinPath = PropertyPathToPinPath(InSubject);
+				return InSubject.Contains<URigVMDetailsViewWrapperObject>([PinPath](const URigVMDetailsViewWrapperObject* InWrapper)
+				{
+					if(const URigVMNode* Node = Cast<URigVMNode>(InWrapper->GetSubject()))
+					{
+						if(PinPath.IsEmpty())
+						{
+							for(const URigVMPin* Pin : Node->GetPins())
+							{
+								if(Pin->CanProvideDefaultValue())
+								{
+									if(!Pin->HasOriginalDefaultValue())
+									{
+										return true;
+									}
+								}
+							}
+						}
+						else
+						{
+							if(const URigVMPin* Pin = Node->FindPin(PinPath))
+							{
+								return !Pin->HasOriginalDefaultValue();
+							}
+						}
+					}
+					return false;
+				});
+			});
+
+		SetDetailObjectFilter(ObjectFilter);
+	}
+
 	auto Task = [&]<typename T, typename O>(T Inspector, O Options)
 	{
 		Inspector->ShowDetailsForObjects(FilteredObjects, Options);
@@ -2961,6 +3211,26 @@ void FRigVMEditorBase::SetDetailObjects(const TArray<UObject*>& InObjects, bool 
 		SRigVMDetailsInspector::FShowDetailsOptions Options;
 		Options.bForceRefresh = true;
 		Task(Inspector, Options);
+	}
+	
+	bDetailsPanelRequiresClear = true;
+}
+
+void FRigVMEditorBase::SetDetailObjectFilter(TSharedPtr<FDetailsViewObjectFilter> InObjectFilter)
+{
+#if WITH_RIGVMLEGACYEDITOR
+	TSharedRef<FAssetEditorToolkit> SharedApp = GetHostingApp().ToSharedRef();
+	if (SharedApp->IsBlueprintEditor())
+	{
+		if (TSharedPtr<SKismetInspector> Inspector = GetKismetInspector())
+		{
+			Inspector->GetPropertyView()->SetObjectFilter(InObjectFilter);
+		}
+	}
+#endif
+	if (TSharedPtr<SRigVMDetailsInspector> Inspector = GetRigVMInspector())
+	{
+		Inspector->GetPropertyView()->SetObjectFilter(InObjectFilter);
 	}
 }
 
@@ -3024,7 +3294,10 @@ void FRigVMEditorBase::SetDetailViewForGraph(URigVMGraph* InGraph)
 		return;
 	}
 
-	ClearDetailObject();
+	if(bDetailsPanelRequiresClear)
+	{
+		ClearDetailObject();
+	}
 
 	TArray<UObject*> SelectedNodes;
 	TArray<FName> SelectedNodeNames = InGraph->GetSelectNodes();
@@ -3158,6 +3431,7 @@ void FRigVMEditorBase::ClearDetailObject(bool bChangeUISelectionState)
 		return;
 	}
 
+	SetDetailObjectFilter(nullptr);
 	ClearDetailsViewWrapperObjects();
 
 	auto Task = [&]<typename T>(T Inspector)
@@ -3194,6 +3468,8 @@ void FRigVMEditorBase::ClearDetailObject(bool bChangeUISelectionState)
 		SetUISelectionState(FRigVMNewEditor::SelectionState_Graph());
 #endif
 	}
+
+	bDetailsPanelRequiresClear = false;
 }
 
 void FRigVMEditorBase::ClearDetailsViewWrapperObjects()

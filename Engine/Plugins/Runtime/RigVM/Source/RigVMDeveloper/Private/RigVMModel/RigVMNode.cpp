@@ -489,6 +489,35 @@ FString URigVMNode::GetOriginalPinDefaultValue(const URigVMPin* InPin) const
 	return OriginalDefaultValue;
 }
 
+ERigVMNodeDefaultValueOverrideState::Type URigVMNode::GetPinDefaultValueOverrideState() const
+{
+	int32 NumPinsWithDefaultValue = 0;
+	int32 NumPinsWithDefaultValueOverride = 0;
+	if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+	{
+		for(const URigVMPin* Pin : Pins)
+		{
+			if(Pin->CanProvideDefaultValue())
+			{
+				NumPinsWithDefaultValue++;
+				if(Pin->HasDefaultValueOverride())
+				{
+					NumPinsWithDefaultValueOverride++;
+				}
+			}
+		}
+	}
+	if(NumPinsWithDefaultValueOverride == 0)
+	{
+		return ERigVMNodeDefaultValueOverrideState::None;
+	}
+	if(NumPinsWithDefaultValueOverride < NumPinsWithDefaultValue)
+	{
+		return ERigVMNodeDefaultValueOverrideState::SomePins;
+	}
+	return ERigVMNodeDefaultValueOverrideState::AllPins;
+}
+
 URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 {
 	FString Left, Right;

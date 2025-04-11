@@ -666,7 +666,25 @@ protected:
 	// specializations for FRotator and FQuat at the end of this file
 	template<typename RotationType>
 	void ExtendRotationArgs(TSharedRef<class IPropertyHandle> InPropertyHandle, void* ArgumentsPtr) {}
-		
+
+	template<typename TransformType>
+	static FName GetTranslationPropertyName()
+	{
+		return TEXT("Translation");
+	}
+
+	template<typename TransformType>
+	static FName GetRotationPropertyName()
+	{
+		return TEXT("Rotation");
+	}
+
+	template<typename TransformType>
+	static FName GetScalePropertyName()
+	{
+		return TEXT("Scale3D");
+	}
+
 	TWeakObjectPtr<URigVMBlueprint> BlueprintBeingCustomized;
 	TWeakObjectPtr<URigVMGraph> GraphBeingCustomized;
 };
@@ -781,4 +799,16 @@ inline void FRigVMGraphMathTypeDetailCustomization::ExtendRotationArgs<FRotator>
 	{
 		OnRotationChanged<RotationType>(InPropertyHandle, InValue, true, InCommitType);
 	});
+}
+
+template<>
+inline FName FRigVMGraphMathTypeDetailCustomization::GetTranslationPropertyName<FEulerTransform>()
+{
+	return TEXT("Location");
+}
+
+template<>
+inline FName FRigVMGraphMathTypeDetailCustomization::GetScalePropertyName<FEulerTransform>()
+{
+	return TEXT("Scale");
 }

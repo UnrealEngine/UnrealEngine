@@ -13,6 +13,16 @@
 
 class URigVMGraph;
 
+namespace ERigVMNodeDefaultValueOverrideState
+{
+	enum Type : int
+	{
+		None, // No override.
+		SomePins, // Some pins have been overriden
+		AllPins, // All pins contains an override 
+	};
+}
+
 /**
  * The Node represents a single statement within a Graph. 
  * Nodes can represent values such as Variables / Parameters,
@@ -109,6 +119,11 @@ public:
 
 	// Returns the default value for a given pin
 	FString GetOriginalPinDefaultValue(const URigVMPin* InPin) const;
+
+	// Returns 0 if there's no override on this node,
+	// 1 if some pins have an override and
+	// 2 if all pins are overriden
+	ERigVMNodeDefaultValueOverrideState::Type GetPinDefaultValueOverrideState() const;
 
 	// Returns a Pin given it's partial pin path below
 	// this node (for example: "Color.R")

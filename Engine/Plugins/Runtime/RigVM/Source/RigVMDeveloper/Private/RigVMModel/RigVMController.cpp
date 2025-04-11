@@ -10063,6 +10063,551 @@ bool URigVMController::ResetPinDefaultValue(const FString& InPinPath, bool bSetu
 	return bSuccess;
 }
 
+bool URigVMController::ResetDefaultValueForPins(const TArray<FString>& InPinPaths, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph() || InPinPaths.IsEmpty())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	OpenUndoBracket(TEXT("Reset Default Value On Pins"));
+
+	int32 NumPinsAffected = 0;
+	for(const FString& PinPath : InPinPaths)
+	{
+		if(ResetPinDefaultValue(PinPath, bSetupUndo, false))
+		{
+			NumPinsAffected++;
+		}
+	}
+
+	if(NumPinsAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedPinPaths;
+		SanitizedPinPaths.Reserve(InPinPaths.Num());
+		for(const FString& PinPath : InPinPaths)
+		{
+			SanitizedPinPaths.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedPinPath(PinPath)));
+		}
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').reset_default_value_for_pins([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedPinPaths, TEXT(","))));
+	}
+
+	return true;
+}
+
+bool URigVMController::ResetDefaultValueForAllPinsOnNode(const FName& InNodeName, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	if (Node == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find node '%s'."), *InNodeName.ToString());
+		return false;
+	}
+
+	TArray<FString> PinPaths;
+	for(const URigVMPin* Pin : Node->GetPins())
+	{
+		if(Pin->CanProvideDefaultValue() && !Pin->HasOriginalDefaultValue())
+		{
+			PinPaths.Add(Pin->GetPinPath());
+		}
+	}
+
+	if(!ResetDefaultValueForPins(PinPaths, bSetupUndo, false))
+	{
+		return false;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').reset_default_value_for_all_pins_on_node('%s')"),
+			*GraphName,
+			*GetSchema()->GetSanitizedNodeName(InNodeName.ToString())));
+	}
+
+	return true;
+}
+
+bool URigVMController::ResetDefaultValueForAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	OpenUndoBracket(TEXT("Reset Default Value For All Pins on Nodes"));
+
+	int32 NumNodesAffected = 0;
+	for(const FName& NodeName : InNodeNames)
+	{
+		if(ResetDefaultValueForAllPinsOnNode(NodeName, bSetupUndo, false))
+		{
+			NumNodesAffected++;
+		}
+	}
+
+	if(NumNodesAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedNodeNames;
+		SanitizedNodeNames.Reserve(InNodeNames.Num());
+		for(const FName& NodeName : InNodeNames)
+		{
+			SanitizedNodeNames.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedNodeName(NodeName.ToString())));
+		}
+		
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').reset_default_value_for_all_pins_on_nodes([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedNodeNames, TEXT(","))));
+	}
+
+	return true;
+}
+
+bool URigVMController::AddOverrideToPin(const FString& InPinPath, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMPin* Pin = Graph->FindPin(InPinPath);
+	if (Pin == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find pin '%s'."), *InPinPath);
+		return false;
+	}
+
+	FRigVMDefaultValueTypeGuard _(this, ERigVMPinDefaultValueType::Override, true);
+	if(!SetPinDefaultValue(Pin, Pin->GetDefaultValue(), false, bSetupUndo, false, false))
+	{
+		return false;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_override_to_pin('%s')"),
+			*GraphName,
+			*GetSchema()->GetSanitizedPinPath(InPinPath)));
+	}
+
+	return true;
+}
+
+bool URigVMController::AddOverrideToPins(const TArray<FString>& InPinPaths, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph() || InPinPaths.IsEmpty())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	OpenUndoBracket(TEXT("Add Override To Pins"));
+
+	int32 NumPinsAffected = 0;
+	for(const FString& PinPath : InPinPaths)
+	{
+		if(AddOverrideToPin(PinPath, bSetupUndo, false))
+		{
+			NumPinsAffected++;
+		}
+	}
+
+	if(NumPinsAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedPinPaths;
+		SanitizedPinPaths.Reserve(InPinPaths.Num());
+		for(const FString& PinPath : InPinPaths)
+		{
+			SanitizedPinPaths.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedPinPath(PinPath)));
+		}
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_override_to_pins([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedPinPaths, TEXT(","))));
+	}
+
+	return true;
+}
+
+bool URigVMController::AddOverrideToAllPinsOnNode(const FName& InNodeName, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	if (Node == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find node '%s'."), *InNodeName.ToString());
+		return false;
+	}
+
+	TArray<FString> PinPaths;
+	for(const URigVMPin* Pin : Node->GetPins())
+	{
+		if(Pin->CanProvideDefaultValue() && Pin->GetDefaultValueType() != ERigVMPinDefaultValueType::Override)
+		{
+			PinPaths.Add(Pin->GetPinPath());
+		}
+	}
+
+	if(!AddOverrideToPins(PinPaths, bSetupUndo, false))
+	{
+		return false;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_override_to_all_pins_on_node('%s')"),
+			*GraphName,
+			*GetSchema()->GetSanitizedNodeName(InNodeName.ToString())));
+	}
+
+	return true;
+}
+
+bool URigVMController::AddOverrideToAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	OpenUndoBracket(TEXT("Add Override To All Pins On Nodes"));
+
+	int32 NumNodesAffected = 0;
+	for(const FName& NodeName : InNodeNames)
+	{
+		if(AddOverrideToAllPinsOnNode(NodeName, bSetupUndo, false))
+		{
+			NumNodesAffected++;
+		}
+	}
+
+	if(NumNodesAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedNodeNames;
+		SanitizedNodeNames.Reserve(InNodeNames.Num());
+		for(const FName& NodeName : InNodeNames)
+		{
+			SanitizedNodeNames.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedNodeName(NodeName.ToString())));
+		}
+		
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_override_to_all_pins_on_nodes([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedNodeNames, TEXT(","))));
+	}
+
+	return true;
+}
+
+bool URigVMController::ClearOverrideOnPin(const FString& InPinPath, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMPin* Pin = Graph->FindPin(InPinPath);
+	if (Pin == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find pin '%s'."), *InPinPath);
+		return false;
+	}
+
+	FRigVMDefaultValueTypeGuard _(this, ERigVMPinDefaultValueType::Unset, true);
+	if(!ResetPinDefaultValue(Pin->GetPinPath(), bSetupUndo, false))
+	{
+		return false;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').clear_override_on_pin('%s')"),
+			*GraphName,
+			*GetSchema()->GetSanitizedPinPath(InPinPath)));
+	}
+
+	return true;
+}
+
+bool URigVMController::ClearOverrideOnPins(const TArray<FString>& InPinPaths, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph() || InPinPaths.IsEmpty())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	OpenUndoBracket(TEXT("Clear Override On Pins"));
+
+	int32 NumPinsAffected = 0;
+	for(const FString& PinPath : InPinPaths)
+	{
+		if(ClearOverrideOnPin(PinPath, bSetupUndo, false))
+		{
+			NumPinsAffected++;
+		}
+	}
+
+	if(NumPinsAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedPinPaths;
+		SanitizedPinPaths.Reserve(InPinPaths.Num());
+		for(const FString& PinPath : InPinPaths)
+		{
+			SanitizedPinPaths.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedPinPath(PinPath)));
+		}
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').clear_override_on_pins([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedPinPaths, TEXT(","))));
+	}
+
+	return true;
+}
+
+bool URigVMController::ClearOverrideOnAllPinsOnNode(const FName& InNodeName, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	if (Node == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find node '%s'."), *InNodeName.ToString());
+		return false;
+	}
+
+	TArray<FString> PinPaths;
+	TArray<URigVMPin*> Pins = Node->GetAllPinsRecursively();
+	for(const URigVMPin* Pin : Pins)
+	{
+		if(Pin->CanProvideDefaultValue() && Pin->HasDefaultValueOverride())
+		{
+			PinPaths.Add(Pin->GetPinPath());
+		}
+	}
+
+	if(!ClearOverrideOnPins(PinPaths, bSetupUndo, false))
+	{
+		return false;
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').clear_override_on_all_pins_on_node('%s')"),
+			*GraphName,
+			*GetSchema()->GetSanitizedNodeName(InNodeName.ToString())));
+	}
+
+	return true;
+}
+
+bool URigVMController::ClearOverrideOnAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	OpenUndoBracket(TEXT("Add Override To All Pins On Nodes"));
+
+	int32 NumNodesAffected = 0;
+	for(const FName& NodeName : InNodeNames)
+	{
+		if(ClearOverrideOnAllPinsOnNode(NodeName, bSetupUndo, false))
+		{
+			NumNodesAffected++;
+		}
+	}
+
+	if(NumNodesAffected == 0)
+	{
+		CancelUndoBracket();
+		return false;
+	}
+
+	CloseUndoBracket();
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		TArray<FString> SanitizedNodeNames;
+		SanitizedNodeNames.Reserve(InNodeNames.Num());
+		for(const FName& NodeName : InNodeNames)
+		{
+			SanitizedNodeNames.Add(FString::Printf(TEXT("'%s'"), *GetSchema()->GetSanitizedNodeName(NodeName.ToString())));
+		}
+		
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').clear_override_on_all_pins_on_nodes([%s])"),
+			*GraphName,
+			*FString::Join(SanitizedNodeNames, TEXT(","))));
+	}
+
+	return true;
+}
+
 bool URigVMController::ResetPinDefaultValue(URigVMPin* InPin, bool bSetupUndoRedo)
 {
 	if (!bIsTransacting && !IsGraphEditable())
@@ -23120,7 +23665,7 @@ FRigVMClientPatchResult URigVMController::PatchLazyPins()
 FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 {
 	FRigVMClientPatchResult Result;
-	if(!CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+	if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 	{
 		return Result;
 	}
@@ -23149,7 +23694,7 @@ FRigVMClientPatchResult URigVMController::PatchPinDefaultValues()
 							}
 						}
 					}
-					else if(!Pin->GetRootPin()->HasUserProvidedDefaultValue())
+					else if(!Pin->GetRootPin()->HasDefaultValueOverride())
 					{
 						if(Pin->GetDefaultValueType() == ERigVMPinDefaultValueType::Unset)
 						{
@@ -23260,7 +23805,7 @@ FRigVMClientPatchResult URigVMController::PatchLocalVariableTypes()
 
 ERigVMPinDefaultValueType URigVMController::GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const
 {
-	if(!CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+	if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 	{
 		return ERigVMPinDefaultValueType::AutoDetect;
 	}

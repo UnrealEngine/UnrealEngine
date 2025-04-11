@@ -491,6 +491,7 @@ protected:
 	TArray<TWeakObjectPtr<UObject>> GetSelectedObjects() const;
 	virtual void SetDetailObjects(const TArray<UObject*>& InObjects);
 	virtual void SetDetailObjects(const TArray<UObject*>& InObjects, bool bChangeUISelectionState);
+	virtual void SetDetailObjectFilter(TSharedPtr<FDetailsViewObjectFilter> InObjectFilter);
 	void SetMemoryStorageDetails(const TArray<FRigVMMemoryStorageStruct*>& InStructs);
 	void SetDetailViewForGraph(URigVMGraph* InGraph);
 	void SetDetailViewForFocusedGraph();
@@ -594,6 +595,7 @@ protected:
 	FString LastDebuggedHost;
 
 	bool bSuspendDetailsPanelRefresh;
+	bool bDetailsPanelRequiresClear;
 	bool bAllowBulkEdits;
 	bool bIsSettingObjectBeingDebugged;
 

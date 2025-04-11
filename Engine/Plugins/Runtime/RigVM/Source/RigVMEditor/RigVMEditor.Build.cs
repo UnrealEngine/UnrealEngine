@@ -31,11 +31,13 @@ public class RigVMEditor : ModuleRules
                 "PropertyEditor",
                 "ToolMenus",
                 "MessageLog",
-				"StructUtilsEditor",
-				"ContentBrowser",
-				"ContentBrowserData",
-				"EditorFramework"
-			}
+                "StructUtilsEditor",
+                "ContentBrowser",
+                "ContentBrowserData",
+                "EditorFramework",
+                "AnimationEditorWidgets",
+                "WidgetRegistration",
+            }
 		);
         
         bool bAddBlueprintEditorDependency = true;

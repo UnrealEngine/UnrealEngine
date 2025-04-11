@@ -897,6 +897,50 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	bool ResetPinDefaultValue(const FString& InPinPath, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
+	// Resets the default value of a list of pin given the pinpaths.
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ResetDefaultValueForPins(const TArray<FString>& InPinPaths, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Resets the default value of all pins of a given node
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ResetDefaultValueForAllPinsOnNode(const FName& InNodeName, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Resets the default value of all pins of a list of nodes
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ResetDefaultValueForAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Adds an override to the given pin path
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool AddOverrideToPin(const FString& InPinPath, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Adds an override to a given list of pin paths
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool AddOverrideToPins(const TArray<FString>& InPinPaths, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Adds an override to all pins on a node
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool AddOverrideToAllPinsOnNode(const FName& InNodeName, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Adds an override to all pins on a list of nodes
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool AddOverrideToAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Clears an override on a given pin path
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ClearOverrideOnPin(const FString& InPinPath, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Clears the overrides on a given list of pin paths
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ClearOverrideOnPins(const TArray<FString>& InPinPaths, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Clears the overrides for all pins on a node
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ClearOverrideOnAllPinsOnNode(const FName& InNodeName, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
+	// Clears the overrides for all pins of a list of nodes
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	bool ClearOverrideOnAllPinsOnNodes(const TArray<FName>& InNodeNames, bool bSetupUndo = true, bool bPrintPythonCommand = false);
+
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	FString AddAggregatePin(const FString& InNodeName, const FString& InPinName, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 

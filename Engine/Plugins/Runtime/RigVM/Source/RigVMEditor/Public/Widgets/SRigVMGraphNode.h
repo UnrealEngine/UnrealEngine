@@ -9,6 +9,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "RigVMModel/RigVMPin.h"
 #include "RigVMBlueprint.h"
+#include "Overrides/SOverrideStatusWidget.h"
 
 class URigVMEdGraphNode;
 class STableViewBase;
@@ -76,7 +77,6 @@ protected:
 	FText GetPinLabel(TWeakPtr<SGraphPin> GraphPin) const;
 
 	virtual TOptional<FSlateColor> GetHighlightColor(const SGraphPin* InGraphPin) const override;
-	virtual TOptional<const FSlateBrush*> GetPinBorder(const SGraphPin* InGraphPin) const override;
 	FSlateColor GetVariableLabelTextColor(TWeakObjectPtr<URigVMFunctionReferenceNode> FunctionReferenceNode, FName InVariableName) const;
 	FText GetVariableLabelTooltipText(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FName InVariableName) const;
 
@@ -89,6 +89,8 @@ protected:
 	FText GetInstructionCountText() const;
 	FText GetInstructionDurationText() const;
 
+	TSharedRef<SWidget> OnOverrideWidgetMenu() const;
+
 protected:
 
 	int32 GetNodeTopologyVersion() const;
@@ -97,8 +99,9 @@ protected:
 	FReply OnExpanderArrowClicked(int32 InPinInfoIndex);
 	void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 	virtual void UpdatePinTreeView();
-	bool HasUserProvidedValue(const SGraphPin* InGraphPin) const;
+	ERigVMNodeDefaultValueOverrideState::Type GetPinDefaultValueOverrideState() const;
 	bool IsCategoryPin(const SGraphPin* InGraphPin) const;
+	EOverrideWidgetStatus::Type GetOverrideStatus() const;
 
 	/** Cached widget title area */
 	TSharedPtr<SOverlay> TitleAreaWidget;
@@ -108,6 +111,7 @@ protected:
 	TSharedPtr<SImage> VisualDebugIndicatorWidget;
 	TSharedPtr<STextBlock> InstructionCountTextBlockWidget;
 	TSharedPtr<STextBlock> InstructionDurationTextBlockWidget;
+	TSharedPtr<SOverrideStatusWidget> OverrideStatusWidget; 
 
 	static const FSlateBrush* CachedImg_CR_Pin_Connected;
 	static const FSlateBrush* CachedImg_CR_Pin_Disconnected;

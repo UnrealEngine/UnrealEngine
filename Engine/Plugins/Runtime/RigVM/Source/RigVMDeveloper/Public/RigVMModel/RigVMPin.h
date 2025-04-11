@@ -21,7 +21,7 @@ class URigVMPin;
 class URigVMLink;
 class URigVMVariableNode;
 
-extern RIGVMDEVELOPER_API TAutoConsoleVariable<bool> CVarRigVMEnablePinDefaultTypes;
+extern RIGVMDEVELOPER_API TAutoConsoleVariable<bool> CVarRigVMEnablePinOverrides;
 
 /**
  * The Injected Info is used for injecting a node on a pin.
@@ -309,6 +309,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	FString GetOriginalDefaultValue() const;
+
+	UFUNCTION(BlueprintCallable, Category = RigVMPin)
+	bool HasOriginalDefaultValue() const;
 	
 	// Returns the default value of the Pin as a string.
 	// Note that this value is computed based on the Pin's
@@ -329,8 +332,13 @@ public:
 	bool IsValidDefaultValue(const FString& InDefaultValue) const;
 
 	// Returns true if the default value was ever changed by the user
+	UE_DEPRECATED(5.6, "Please use URigVMPin::HasDefaultValueOverride()")
 	UFUNCTION(BlueprintPure, Category = RigVMPin)
 	bool HasUserProvidedDefaultValue() const;
+
+	// Returns true if the default value was ever changed by the user
+    UFUNCTION(BlueprintPure, Category = RigVMPin)
+	bool HasDefaultValueOverride() const;
 
 	// Returns true if the pin can / may provide a default value 
 	UFUNCTION(BlueprintPure, Category = RigVMPin)
@@ -620,6 +628,8 @@ private:
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinPathWithNodePath;
 	mutable TRigVMModelCachedValue<URigVMPin, FString> CachedPinCategory;
 	mutable TRigVMModelCachedValue<URigVMPin, FName> CachedDisplayName;
+	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedDefaultValueOverride;
+	mutable TRigVMModelCachedValue<URigVMPin, bool> CachedHasOriginalDefaultValue;
 
 	static const inline TCHAR* OrphanPinPrefix = TEXT("Orphan::");
 

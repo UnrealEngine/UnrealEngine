@@ -28,7 +28,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMPin)
 
-TAutoConsoleVariable<bool> CVarRigVMEnablePinDefaultTypes(TEXT("RigVM.EnablePinDefaultTypes"), false, TEXT("enables the use of pin default types"));
+TAutoConsoleVariable<bool> CVarRigVMEnablePinOverrides(TEXT("RigVM.EnablePinOverrides"), false, TEXT("enables the use of overrides for pin default values"));
 
 #if WITH_EDITOR
 #include "UObject/CoreRedirects.h"
@@ -129,6 +129,8 @@ URigVMPin::URigVMPin()
 	, CachedPinPathWithNodePath(this)
 	, CachedPinCategory(this)
 	, CachedDisplayName(this)
+	, CachedDefaultValueOverride(this)
+	, CachedHasOriginalDefaultValue(this)
 {
 }
 
@@ -852,6 +854,46 @@ FString URigVMPin::GetOriginalDefaultValue() const
 	return FString();
 }
 
+bool URigVMPin::HasOriginalDefaultValue() const
+{
+	if(CachedHasOriginalDefaultValue.IsValid())
+	{
+		return CachedHasOriginalDefaultValue.GetValue();
+	}
+
+	if(!CanProvideDefaultValue())
+	{
+		CachedHasOriginalDefaultValue = false;
+		return false;
+	}
+
+	CachedHasOriginalDefaultValue = true;
+
+	if(SubPins.IsEmpty())
+	{
+		const FString CurrentDefaultValue = GetDefaultValue();
+		FString OriginalDefaultValue = GetOriginalDefaultValue();
+		URigVMController::PostProcessDefaultValue(this, OriginalDefaultValue);
+		if(CurrentDefaultValue != OriginalDefaultValue)
+		{
+			CachedHasOriginalDefaultValue = false;
+		}
+	}
+	else
+	{
+		for(const URigVMPin* SubPin : SubPins)
+		{
+			if(!SubPin->HasOriginalDefaultValue())
+			{
+				CachedHasOriginalDefaultValue = false;
+				break;
+			}
+		}
+	}
+
+	return CachedHasOriginalDefaultValue.GetValue();
+}
+
 FString URigVMPin::GetDefaultValue() const
 {
 	return GetDefaultValue(EmptyPinOverride, true);
@@ -1191,30 +1233,47 @@ bool URigVMPin::IsValidDefaultValue(const FString& InDefaultValue) const
 
 bool URigVMPin::HasUserProvidedDefaultValue() const
 {
-	if(!CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+	return HasDefaultValueOverride();
+}
+
+bool URigVMPin::HasDefaultValueOverride() const
+{
+	if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 	{
 		return false;
 	}
-	
+
 	if(!CanProvideDefaultValue())
 	{
 		return false;
 	}
-	
+
+	if(CachedDefaultValueOverride.IsValid())
+	{
+		return CachedDefaultValueOverride.GetValue();
+	}
+
 	if(DefaultValueType == ERigVMPinDefaultValueType::Override)
 	{
-		return true;
+		CachedDefaultValueOverride = true;
+		return CachedDefaultValueOverride.GetValue();
 	}
 
 	for(const TObjectPtr<URigVMPin>& SubPin : SubPins)
 	{
-		if(SubPin->HasUserProvidedDefaultValue())
+		if(SubPin->HasDefaultValueOverride())
 		{
-			return true;
+			CachedDefaultValueOverride = true;
+			return CachedDefaultValueOverride.GetValue();
 		}
 	}
 
-	return false;
+	CachedDefaultValueOverride = false;
+	if(!HasOriginalDefaultValue())
+	{
+		CachedDefaultValueOverride = true;
+	}
+	return CachedDefaultValueOverride.GetValue();
 }
 
 bool URigVMPin::CanProvideDefaultValue() const

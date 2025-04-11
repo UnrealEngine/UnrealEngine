@@ -2275,9 +2275,9 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 		PropertiesAddedToLayout.Add(PropertyHandle);
 
-		TAttribute<bool> HasUserProvidedDefaultValue = TAttribute<bool>::CreateLambda([this, PinPath, PropertyHandle]() -> bool
+		TAttribute<bool> HasDefaultValueOverride = TAttribute<bool>::CreateLambda([this, PinPath, PropertyHandle]() -> bool
 		{
-			if(CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+			if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 			{
 				for(const TWeakObjectPtr<URigVMNode>& Node : NodesBeingCustomized)
 				{
@@ -2285,7 +2285,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 					{
 						if(const URigVMPin* Pin = Node->FindPin(PinPath))
 						{
-							if(Pin->HasUserProvidedDefaultValue())
+							if(Pin->HasDefaultValueOverride())
 							{
 								return true;
 							}
@@ -2297,7 +2297,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		});
 
 		FResetToDefaultOverride ResetToDefault = FResetToDefaultOverride::Create(
-			HasUserProvidedDefaultValue,
+			HasDefaultValueOverride,
 			FSimpleDelegate::CreateLambda([this, PropertyHandle, PinPath]()
 			{
 				FScopedTransaction Transaction(LOCTEXT("ResetValueToDefault", "Reset Value To Default"));
@@ -2317,6 +2317,12 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			})
 		);
 
+		// disable the reset to default arrow
+		if(!CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+		{
+			ResetToDefault = FResetToDefaultOverride::Create(true, FSimpleDelegate(), true);
+		}
+
 		static const FSlateFontInfo NameFont = FAppStyle::GetFontStyle( TEXT("PropertyWindow.NormalFont") );
 
 		FText LabelOverride;
@@ -2335,11 +2341,11 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		[
 			SNew(SBorder)
 			.HAlign(HAlign_Left)
-			.BorderImage_Lambda([HasUserProvidedDefaultValue]() -> const FSlateBrush*
+			.BorderImage_Lambda([HasDefaultValueOverride]() -> const FSlateBrush*
 			{
-				if(CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+				if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 				{
-					if(HasUserProvidedDefaultValue.Get())
+					if(HasDefaultValueOverride.Get())
 					{
 						static const FSlateBrush* BorderBrush = FAppStyle::Get().GetBrush("FloatingBorder");
 						return BorderBrush;
@@ -2347,11 +2353,11 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 				}
 				return nullptr;
 			})
-			.BorderBackgroundColor_Lambda([HasUserProvidedDefaultValue]() -> FSlateColor
+			.BorderBackgroundColor_Lambda([HasDefaultValueOverride]() -> FSlateColor
 			{
-				if(CVarRigVMEnablePinDefaultTypes.GetValueOnAnyThread())
+				if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
 				{
-					if(HasUserProvidedDefaultValue.Get())
+					if(HasDefaultValueOverride.Get())
 					{
 						return FSlateColor(FLinearColor::Red);
 					}
@@ -2366,6 +2372,132 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		];
 		*/
 
+		/*
+		auto GetOverrideStatus = [this, PinPath, PropertyHandle]() -> EOverrideWidgetStatus::Type
+		{
+			if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+			{
+				for(const TWeakObjectPtr<URigVMNode>& Node : NodesBeingCustomized)
+				{
+					if(Node.IsValid())
+					{
+						if(const URigVMPin* Pin = Node->FindPin(PinPath))
+						{
+							if(Pin->GetDefaultValueType() == ERigVMPinDefaultValueType::Override)
+							{
+								return PropertyHandle->DiffersFromDefault() ? EOverrideWidgetStatus::ChangedHere : EOverrideWidgetStatus::ChangedToDefault; 
+							}
+							if(Pin->HasDefaultValueOverride())
+							{
+								return EOverrideWidgetStatus::ChangedInside;
+							}
+							if(Pin->GetDefaultValueType() == ERigVMPinDefaultValueType::Unset)
+							{
+								return EOverrideWidgetStatus::None;
+							}
+						}
+					}	
+				}
+			}
+			return PropertyHandle->DiffersFromDefault() ? EOverrideWidgetStatus::ChangedHere : EOverrideWidgetStatus::None;
+		};
+
+		TSharedRef<SWidget> OverrideWidget = SNullWidget::NullWidget;
+		
+		if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+		{
+			OverrideWidget = SNew(SOverrideStatusWidget)
+			.Status_Lambda(GetOverrideStatus)
+			.MenuContent_Lambda([this, PinPath, PropertyHandle, GetOverrideStatus]
+			{
+				FMenuBuilder MenuBuilder(true, nullptr);
+
+				const EOverrideWidgetStatus::Type Status = GetOverrideStatus();
+				switch(Status)
+				{
+					case EOverrideWidgetStatus::None:
+					case EOverrideWidgetStatus::Inherited:
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("OverrideValueWithCurrent", "Set Override"),
+							LOCTEXT("OverrideValueWithCurrentTooltip", "Overrides value while keeping the value (locks the value in place)."),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateLambda([this, PinPath]()
+								{
+									const URigVMGraph* Graph = NodesBeingCustomized[0]->GetGraph();
+									URigVMController* Controller = BlueprintBeingCustomized->GetController(Graph);
+
+									Controller->OpenUndoBracket(TEXT("Set Override"));
+										
+									for(const TWeakObjectPtr<URigVMNode> Node : NodesBeingCustomized)
+									{
+										if(const URigVMPin* Pin = Node->FindPin(PinPath))
+										{
+											FRigVMDefaultValueTypeGuard _(Controller, ERigVMPinDefaultValueType::Override);
+											if(Pin->CanProvideDefaultValue())
+											{
+												FString DefaultValue = Pin->GetDefaultValue();
+												if(DefaultValue.IsEmpty())
+												{
+													DefaultValue = Pin->GetOriginalDefaultValue();
+												}
+												if(!DefaultValue.IsEmpty())
+												{
+													Controller->SetPinDefaultValue(Pin->GetPinPath(), DefaultValue);
+												}
+											}
+										}
+									}
+
+									Controller->CloseUndoBracket();
+								})
+							)
+						);
+						break;
+					}
+					case EOverrideWidgetStatus::ChangedHere:
+					case EOverrideWidgetStatus::ChangedToDefault:
+					case EOverrideWidgetStatus::ChangedInside:
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("RemoveOverride", "Remove Override"),
+							LOCTEXT("RemoveOverrideTooltip", "Removes the override and restores the inherited value."),
+							FSlateIcon(),
+							FUIAction(
+								FExecuteAction::CreateLambda([this, PinPath]()
+								{
+									const URigVMGraph* Graph = NodesBeingCustomized[0]->GetGraph();
+									URigVMController* Controller = BlueprintBeingCustomized->GetController(Graph);
+
+									Controller->OpenUndoBracket(TEXT("Remove Override"));
+										
+									for(const TWeakObjectPtr<URigVMNode> Node : NodesBeingCustomized)
+									{
+										if(const URigVMPin* Pin = Node->FindPin(PinPath))
+										{
+											Controller->ResetPinDefaultValue(Pin->GetPinPath(), true);
+										}
+									}
+
+									Controller->CloseUndoBracket();
+								})
+							)
+						);
+						break;
+					}
+					case EOverrideWidgetStatus::Undetermined:
+					case EOverrideWidgetStatus::Uninitialized:
+					default:
+					{
+						break;
+					}
+				}
+				return MenuBuilder.MakeWidget();
+			});
+		}
+		*/
+		
 		IDetailPropertyRow* Row = nullptr;
 		if(NodeWithCategories)
 		{
@@ -2466,7 +2598,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 						]
 					]
         			.OverrideResetToDefault(ResetToDefault);
-        			
+
         			NameListWidgets.Add(Property->GetFName(), NameListWidget);
        				continue;
         		}
@@ -2477,6 +2609,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 					LabelWidget
 				]
         		.OverrideResetToDefault(ResetToDefault);
+
         		continue;
         	}
         }
@@ -3642,12 +3775,13 @@ void FRigVMGraphMathTypeDetailCustomization::MakeTransformChildren(TSharedRef<cl
 	typename SAdvancedTransformInputBox<TransformType>::FArguments WidgetArgs;
 	ConfigureTransformWidgetArgs<TransformType>(InPropertyHandle, WidgetArgs, ComponentNames);
 
-	const FString StandaloneWidgetMetadata = InPropertyHandle->GetMetaData(TEXT("SStandaloneCustomizedValueWidget"));
-	const bool IsUsingStandaloneWidget = StandaloneWidgetMetadata.Equals(TEXT("True"));
+	const FName TranslationName = GetTranslationPropertyName<TransformType>();
+	const FName RotationName = GetRotationPropertyName<TransformType>();
+	const FName ScaleName = GetScalePropertyName<TransformType>();
 	
-	FDetailWidgetRow* LocationRow = &StructBuilder.AddCustomRow(LOCTEXT("TransformLocation", "Location"));
-	FDetailWidgetRow* RotationRow = &StructBuilder.AddCustomRow(LOCTEXT("TransformRotation", "Rotation"));
-	FDetailWidgetRow* ScaleRow = &StructBuilder.AddCustomRow(LOCTEXT("TransformScale", "Scale"));
+	FDetailWidgetRow* LocationRow = &StructBuilder.AddProperty(InPropertyHandle->GetChildHandle(TranslationName).ToSharedRef()).CustomWidget();
+	FDetailWidgetRow* RotationRow = &StructBuilder.AddProperty(InPropertyHandle->GetChildHandle(RotationName).ToSharedRef()).CustomWidget();
+	FDetailWidgetRow* ScaleRow = &StructBuilder.AddProperty(InPropertyHandle->GetChildHandle(ScaleName).ToSharedRef()).CustomWidget();
 	
 	SAdvancedTransformInputBox<TransformType>::ConfigureComponentWidgetRow(*LocationRow, ESlateTransformComponent::Location, WidgetArgs);
 	SAdvancedTransformInputBox<TransformType>::ConfigureComponentWidgetRow(*RotationRow, ESlateTransformComponent::Rotation, WidgetArgs);
