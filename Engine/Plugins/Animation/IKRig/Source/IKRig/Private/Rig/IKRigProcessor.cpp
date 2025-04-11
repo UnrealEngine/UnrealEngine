@@ -19,7 +19,7 @@ void FIKRigProcessor::Initialize(
 	bInitialized = false;
 	
 	// can't initialize without a rig definition
-	if (!ensure(InRigAsset))
+	if (!InRigAsset)
 	{
 		return;
 	}
