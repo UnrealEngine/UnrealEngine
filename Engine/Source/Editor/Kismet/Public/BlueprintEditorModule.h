@@ -115,7 +115,9 @@ public:
 
 	virtual bool CanPasteNodes() const= 0;
 
-	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2D& Location) = 0;
+	UE_DEPRECATED(5.6, "Slate positions are represented in FVector2f. Please update to use the function acceping FVector2f.")
+	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2D& Location) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION { PasteNodesHere(Graph, UE::Slate::CastToVector2f(Location)); };
+	virtual void PasteNodesHere(class UEdGraph* Graph, const FVector2f& Location) = 0;
 
 	virtual bool GetBoundsForSelectedNodes(class FSlateRect& Rect, float Padding ) = 0;
 

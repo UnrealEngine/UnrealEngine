@@ -141,7 +141,7 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 	});
 	Args.OnGetDocumentState = FOnGetDocumentState::CreateLambda([](const FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget)
 	{
-		FVector2D ViewLocation = FVector2d::ZeroVector;
+		FVector2f ViewLocation = FVector2f::ZeroVector;
 		float ZoomAmount = 0.f;
 		
 		if(const TSharedPtr<SGraphDocument> GraphDocument = StaticCastSharedRef<SGraphDocument>(InWidget))
@@ -149,7 +149,7 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 			GraphDocument->GraphEditor->GetViewLocation(ViewLocation, ZoomAmount);
 		}
 	
-		return TInstancedStruct<FGraphDocumentState>::Make(InContext.Document.Object, InContext.Document.Export, ViewLocation, ZoomAmount);
+		return TInstancedStruct<FGraphDocumentState>::Make(InContext.Document.Object, InContext.Document.Export, FDeprecateSlateVector2D(ViewLocation), ZoomAmount);
 	});
 	Args.OnSetDocumentState = FOnSetDocumentState::CreateLambda([](const FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, const TInstancedStruct<FWorkspaceDocumentState>& InDocumentState)
 	{

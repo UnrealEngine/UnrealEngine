@@ -291,7 +291,7 @@ namespace BlueprintEditorPromotionUtils
 	* @param GraphLocation - The location to place the node
 	* @param ConnectPin - The pin to connect the node to
 	*/
-	static UEdGraphNode* CreateNewGraphNodeFromTemplate(UK2Node* NodeTemplate, UEdGraph* InGraph, const FVector2D& GraphLocation, UEdGraphPin* ConnectPin = NULL)
+	static UEdGraphNode* CreateNewGraphNodeFromTemplate(UK2Node* NodeTemplate, UEdGraph* InGraph, const FVector2f& GraphLocation, UEdGraphPin* ConnectPin = NULL)
 	{
 		TSharedPtr<FEdGraphSchemaAction_K2NewNode> Action = TSharedPtr<FEdGraphSchemaAction_K2NewNode>(new FEdGraphSchemaAction_K2NewNode(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty(), 0));
 		Action->NodeTemplate = NodeTemplate;
@@ -319,7 +319,7 @@ namespace BlueprintEditorPromotionUtils
 		UFunction* AddComponentFn = FindFieldChecked<UFunction>(AActor::StaticClass(), UK2Node_AddComponent::GetAddComponentFunctionName());
 		CallFuncNode->FunctionReference.SetFromField<UFunction>(AddComponentFn, FBlueprintEditorUtils::IsActorBased(InBlueprint));
 
-		UEdGraphNode* NewNode = CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(200, 0));
+		UEdGraphNode* NewNode = CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(200.0f, 0.0f));
 
 		TSubclassOf<UActorComponent> ComponentClass = InAsset ? FComponentAssetBrokerage::GetPrimaryComponentForAsset(InAsset->GetClass()) : NULL;
 		if ((NewNode != NULL) && (InBlueprint != NULL))
@@ -375,7 +375,7 @@ namespace BlueprintEditorPromotionUtils
 		UFunction* DelayFn = FindFieldChecked<UFunction>(UStaticMeshComponent::StaticClass(), PrintStringFunctionName);
 		CallFuncNode->FunctionReference.SetFromField<UFunction>(DelayFn, false);
 
-		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(850, 0));
+		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(850.0f, 0.0f));
 	}
 
 	/**
@@ -417,7 +417,7 @@ namespace BlueprintEditorPromotionUtils
 		FBlueprintEditor* CurrentBlueprintEditor = (FBlueprintEditor*)OpenEditor;
 
 		UEdGraphPin* PinToPromote = Node->FindPin(PinName);
-		CurrentBlueprintEditor->DoPromoteToVariable(InBlueprint, PinToPromote, true);
+		CurrentBlueprintEditor->DoPromoteToVariable2f(InBlueprint, PinToPromote, true);
 	}
 
 	/**
@@ -441,7 +441,7 @@ namespace BlueprintEditorPromotionUtils
 
 		if (!ExistingEvent)
 		{
-			return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2D(200, 0));
+			return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2f(200.0f, 0.0f));
 		}
 		return ExistingEvent;
 	}
@@ -462,7 +462,7 @@ namespace BlueprintEditorPromotionUtils
 		UK2Node_CustomEvent* NewEventNode = NewObject<UK2Node_CustomEvent>(TempOuter);
 		NewEventNode->CustomFunctionName = "EventName";
 
-		return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2D(1200, 0));
+		return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2f(1200.0f, 0.0f));
 	}
 
 	/**
@@ -500,7 +500,7 @@ namespace BlueprintEditorPromotionUtils
 		UK2Node* CallFuncNode = CreateKismetFunctionTemplate(TempOuter, DelayFunctionName);
 
 		//Create the node
-		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(400, 0), ConnectPin);
+		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(400.0f, 0.0f), ConnectPin);
 	}
 
 	/**
@@ -519,7 +519,7 @@ namespace BlueprintEditorPromotionUtils
 		static FName PrintStringFunctionName(TEXT("PrintString"));
 		UK2Node* CallFuncNode = CreateKismetFunctionTemplate(TempOuter, PrintStringFunctionName);
 
-		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(680, 0), ConnectPin);
+		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(680.0f, 0.0f), ConnectPin);
 	}
 
 	/**
@@ -539,7 +539,7 @@ namespace BlueprintEditorPromotionUtils
 		UK2Node_CallFunction* CallFuncNode = NewObject<UK2Node_CallFunction>(TempOuter);
 		CallFuncNode->FunctionReference.SetSelfMember(FunctionName);
 
-		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(1200, 0), ConnectPin);
+		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(1200.0f, 0.0f), ConnectPin);
 	}
 
 	/**
@@ -571,7 +571,7 @@ namespace BlueprintEditorPromotionUtils
 		TemplateNode->VariableReference.SetSelfMember(FName(*VarName));
 		NodeInfo.NodeTemplate = TemplateNode;
 
-		return NodeInfo.PerformAction(InGraph, NULL, FVector2D(XOffset, 130), true);
+		return NodeInfo.PerformAction(InGraph, NULL, FVector2f(XOffset, 130.0f), true);
 	}
 
 	/**

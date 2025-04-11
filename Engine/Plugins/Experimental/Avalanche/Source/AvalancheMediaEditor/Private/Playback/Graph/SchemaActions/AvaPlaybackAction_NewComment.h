@@ -18,9 +18,10 @@ struct FAvaPlaybackAction_NewComment : public FEdGraphSchemaAction
 	}
 
 	//~ Begin FEdGraphSchemaAction Interface
+	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph
 		, UEdGraphPin* FromPin
-		, const FVector2D Location
+		, const FVector2f& Location
 		, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 };

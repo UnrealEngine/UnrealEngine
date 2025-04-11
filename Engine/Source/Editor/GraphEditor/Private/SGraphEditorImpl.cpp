@@ -105,7 +105,7 @@ FAlignmentData FAlignmentHelper::GetAlignmentDataForNode(UEdGraphNode* Node)
 /////////////////////////////////////////////////////
 // SGraphEditorImpl
 
-FVector2D SGraphEditorImpl::GetPasteLocation() const
+UE::Slate::FDeprecateVector2DResult SGraphEditorImpl::GetPasteLocation2f() const
 {
 	return GraphPanel->GetPastePosition();
 }
@@ -1018,7 +1018,7 @@ void SGraphEditorImpl::AddContextMenuCommentSection(UToolMenu* InMenu)
 
 							if (Action.IsValid())
 							{
-								Action->PerformAction(Graph, nullptr, FVector2D());
+								Action->PerformAction(Graph, nullptr, FVector2f());
 							}
 						}
 					}
@@ -1447,7 +1447,7 @@ TSharedPtr<SWidget> SGraphEditorImpl::GetTitleBar() const
 	return TitleBar;
 }
 
-void SGraphEditorImpl::SetViewLocation( const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId ) 
+void SGraphEditorImpl::SetViewLocation( const FVector2f& Location, float ZoomAmount, const FGuid& BookmarkId ) 
 {
 	if( GraphPanel.IsValid() &&  EdGraphObj && (!IsLocked() || !GraphPanel->HasDeferredObjectFocus()))
 	{
@@ -1455,7 +1455,7 @@ void SGraphEditorImpl::SetViewLocation( const FVector2D& Location, float ZoomAmo
 	}
 }
 
-void SGraphEditorImpl::GetViewLocation( FVector2D& Location, float& ZoomAmount ) 
+void SGraphEditorImpl::GetViewLocation( FVector2f& Location, float& ZoomAmount ) 
 {
 	if( GraphPanel.IsValid() &&  EdGraphObj && (!IsLocked() || !GraphPanel->HasDeferredObjectFocus()))
 	{
@@ -1747,7 +1747,7 @@ void DistributeNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 				{
 					FAlignmentData& Entry = InData[Index];
 
-					FVector2D Target2DPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+					FVector2f Target2DPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
  
 					if (bIsHorizontal)
 					{
@@ -1852,20 +1852,20 @@ void StackNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 				{
 					FAlignmentData& Entry = InData[Index];
 
-					FVector2D Target2DPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+					FVector2f AdjustedTargetPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
 
 					if (bIsHorizontal)
 					{
-						Target2DPosition.X = TargetPosition;
-						Target2DPosition.Y = StackAxisPosition;
+						AdjustedTargetPosition.X = TargetPosition;
+						AdjustedTargetPosition.Y = StackAxisPosition;
 					}
 					else
 					{
-						Target2DPosition.X = StackAxisPosition;
-						Target2DPosition.Y = TargetPosition;
+						AdjustedTargetPosition.X = StackAxisPosition;
+						AdjustedTargetPosition.Y = TargetPosition;
 					}
 
-					Schema->SetNodePosition(Entry.Node, Target2DPosition);
+					Schema->SetNodePosition(Entry.Node, AdjustedTargetPosition);
 
 					TargetPosition = Entry.GetTarget() + PaddingAmount;
 				}

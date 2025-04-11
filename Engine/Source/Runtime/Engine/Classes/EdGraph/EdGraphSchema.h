@@ -177,22 +177,39 @@ public:
 	virtual bool IsParentable() const { return false; }
 
 	/** Execute this action, given the graph and schema, and possibly a pin that we were dragged from. Returns a node that was created by this action (if any). */
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) { return nullptr; }
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+	{
+		return nullptr;
+	}
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true)
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return PerformAction(ParentGraph, FromPin, FVector2D(Location), bSelectNewNode);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Execute this action, given the graph and schema, and possibly a pin that we were dragged from. Returns a node that was created by this action (if any). */
-	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true)
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
 	{
 		UEdGraphNode* NewNode = nullptr;
 		if (FromPins.Num() > 0)
 		{
-			NewNode = PerformAction(ParentGraph, FromPins[0], Location, bSelectNewNode);
+			NewNode = PerformAction(ParentGraph, FromPins[0], UE::Slate::CastToVector2f(Location), bSelectNewNode);
 		}
 		else
 		{
-			NewNode = PerformAction(ParentGraph, nullptr, Location, bSelectNewNode);
+			NewNode = PerformAction(ParentGraph, nullptr, UE::Slate::CastToVector2f(Location), bSelectNewNode);
 		}
 
 		return NewNode;
+	}
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true)
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return PerformAction(ParentGraph, FromPins, FVector2D(Location), bSelectNewNode);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** Performs a double click on the action */
@@ -361,13 +378,13 @@ struct FEdGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 	{}
 
 	// FEdGraphSchemaAction interface
-	ENGINE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override;
-	ENGINE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true) override;
+	ENGINE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	ENGINE_API virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	// End of FEdGraphSchemaAction interface
 
 	template <typename NodeType>
-	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const FVector2D Location, bool bSelectNewNode = true)
+	static NodeType* SpawnNodeFromTemplate(class UEdGraph* ParentGraph, NodeType* InTemplateNode, const UE::Slate::FDeprecateVector2DParameter& Location, bool bSelectNewNode = true)
 	{
 		FEdGraphSchemaAction_NewNode Action;
 		Action.NodeTemplate = InTemplateNode;
@@ -375,7 +392,7 @@ struct FEdGraphSchemaAction_NewNode : public FEdGraphSchemaAction
 		return Cast<NodeType>(Action.PerformAction(ParentGraph, nullptr, Location, bSelectNewNode));
 	}
 
-	static ENGINE_API UEdGraphNode* CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, class UEdGraphNode* InNodeTemplate);
+	static ENGINE_API UEdGraphNode* CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& Location, class UEdGraphNode* InNodeTemplate);
 };
 
 /** Dummy action, useful for putting messages in the menu */
@@ -499,7 +516,7 @@ public:
 		 * @param FromPins Optional pins that the action was dragged from.
 		 * @param Location The position on the graph to place new nodes.
 		 */
-		ENGINE_API void PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location );
+		ENGINE_API void PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const UE::Slate::FDeprecateVector2DParameter& Location );
 		
 		/**
 		 * Returns a the string that should be used when searching for matching actions. Looks only at the first action.
@@ -1027,7 +1044,14 @@ class UEdGraphSchema : public UObject
 	virtual void RecombinePin(UEdGraphPin* Pin) const { };
 
 	/** Handles double-clicking on a pin<->pin connection */
-	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2D& GraphPosition) const { }
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2D& GraphPosition) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION { }
+	virtual void OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnPinConnectionDoubleCicked(PinA, PinB, FVector2D(GraphPosition));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Break links on this pin and create links instead on MoveToPin
@@ -1081,7 +1105,9 @@ class UEdGraphSchema : public UObject
 	 * @param	Node			The node to set
 	 * @param	Position		The target position
 	 */
-	ENGINE_API virtual void SetNodePosition(UEdGraphNode* Node, const FVector2D& Position) const;
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	ENGINE_API virtual void SetNodePosition(UEdGraphNode* Node, const FVector2D& Position) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION;
+	ENGINE_API virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const;
 
 	/**
 	 * Returns the currently selected graph node count
@@ -1163,13 +1189,34 @@ class UEdGraphSchema : public UObject
 	virtual FReply TrySetGraphCategory(const UEdGraph* InGraph, const FText& InCategory) const { return FReply::Unhandled(); }
 
 	/** Called when asset(s) are dropped onto a graph background. */
-	virtual void DroppedAssetsOnGraph(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraph* Graph) const {}
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DroppedAssetsOnGraph(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraph* Graph) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION {}
+	virtual void DroppedAssetsOnGraph(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return DroppedAssetsOnGraph(Assets, FVector2D(GraphPosition), Graph);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Called when asset(s) are dropped onto the specified node */
-	virtual void DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphNode* Node) const {}
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphNode* Node) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION {}
+	virtual void DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return DroppedAssetsOnNode(Assets, FVector2D(GraphPosition), Node);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Called when asset(s) are dropped onto the specified pin */
-	virtual void DroppedAssetsOnPin(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphPin* Pin) const {}
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual void DroppedAssetsOnPin(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphPin* Pin) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION {}
+	virtual void DroppedAssetsOnPin(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return DroppedAssetsOnPin(Assets, FVector2D(GraphPosition), Pin);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Allows schema to generate a tooltip (icon & message) when the specified asset(s) are dragged over the specified node */
 	virtual void GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const 
@@ -1286,7 +1333,17 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual bool RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+	{
+		return false;
+	}
+	virtual bool RequestVariableDropOnPanel(UEdGraph* InGraph, FProperty* InVariableToDrop, const FVector2f& InDropPosition, const FVector2f& InScreenPosition) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return RequestVariableDropOnPanel(InGraph, InVariableToDrop, FVector2D(InDropPosition), FVector2D(InScreenPosition));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Request to drop a variable on a node
@@ -1297,7 +1354,17 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnNode(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphNode* InNode, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual bool RequestVariableDropOnNode(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphNode* InNode, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+	{
+		return false;
+	}
+	virtual bool RequestVariableDropOnNode(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphNode* InNode, const FVector2f& InDropPosition, const FVector2f& InScreenPosition) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return RequestVariableDropOnNode(InGraph, InVariableToDrop, InNode, FVector2D(InDropPosition), FVector2D(InScreenPosition));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Request to drop a variable on a pin
@@ -1308,7 +1375,17 @@ class UEdGraphSchema : public UObject
 	 * @param	InScreenPosition The position inside of the screen
 	 * @return the response to rejection or performing the drop
 	 */
-	virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const { return false; }
+	UE_DEPRECATED(5.6, "Use the version of the function accepting FVector2f; this API no longer interfaces directly with double-precision scalars and vectors.")
+	virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
+	{
+		return false;
+	}
+	virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, FProperty* InVariableToDrop, UEdGraphPin* InPin, const FVector2f& InDropPosition, const FVector2f& InScreenPosition) const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return RequestVariableDropOnPin(InGraph, InVariableToDrop, InPin, FVector2D(InDropPosition), FVector2D(InScreenPosition));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * Returns true if the types and directions of two pins are schema compatible. Handles

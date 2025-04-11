@@ -41,7 +41,7 @@ FAnimNextSchemaAction_AddManifestNode::FAnimNextSchemaAction_AddManifestNode(con
 {
 }
 
-UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	IRigVMClientHost* Host = ParentGraph->GetImplementingOuter<IRigVMClientHost>();
 	URigVMEdGraphNode* NewNode = nullptr;
@@ -72,7 +72,7 @@ UEdGraphNode* FAnimNextSchemaAction_AddManifestNode::PerformAction(UEdGraph* Par
 
 			const FString NodeData = MoveTemp(Archive);
 
-			TArray<FName> NodeNamesCreated = UE::RigVM::Editor::Tools::ImportNodesFromText(Location, NodeData, Controller, EdGraph->GetModel(), Host->GetLocalFunctionLibrary(), Host->GetRigVMGraphFunctionHost(), true, true);
+			TArray<FName> NodeNamesCreated = UE::RigVM::Editor::Tools::ImportNodesFromText(FDeprecateSlateVector2D(Location), NodeData, Controller, EdGraph->GetModel(), Host->GetLocalFunctionLibrary(), Host->GetRigVMGraphFunctionHost(), true, true);
 
 			TArray<URigVMNode*> ModelNodes;
 			for (const FName& Name : NodeNamesCreated)
@@ -110,7 +110,7 @@ FAnimNextSchemaAction_NotifyEvent::FAnimNextSchemaAction_NotifyEvent()
 {
 }
 
-UEdGraphNode* FAnimNextSchemaAction_NotifyEvent::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAnimNextSchemaAction_NotifyEvent::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(ParentGraph);
 	URigVMController* Controller = Cast<URigVMController>(EdGraph->GetController());
@@ -127,7 +127,7 @@ UEdGraphNode* FAnimNextSchemaAction_NotifyEvent::PerformAction(UEdGraph* ParentG
 		if(!Controller->GetAllEventNames().Contains(InNotifyEventName))
 		{
 			Controller->OpenUndoBracket(LOCTEXT("AddNotifyEventTransaction", "Add Notify Event").ToString());
-			URigVMUnitNode* CustomEventNode = Controller->AddUnitNode(FRigVMFunction_UserDefinedEvent::StaticStruct(), FRigVMStruct::ExecuteName, Location);
+			URigVMUnitNode* CustomEventNode = Controller->AddUnitNode(FRigVMFunction_UserDefinedEvent::StaticStruct(), FRigVMStruct::ExecuteName, FDeprecateSlateVector2D(Location));
 			Controller->SetPinDefaultValue(CustomEventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName))->GetPinPath(), InNotifyEventName.ToString(), true, true, true, true, true);
 			Controller->CloseUndoBracket();
 		}

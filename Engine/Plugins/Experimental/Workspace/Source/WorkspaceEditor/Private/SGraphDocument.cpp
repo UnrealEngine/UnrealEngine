@@ -156,7 +156,7 @@ void SGraphDocument::PasteNodes()
 	FString TextToImport;
 	FPlatformApplicationMisc::ClipboardPaste(TextToImport);
 
-	OnPasteNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation(), TextToImport);
+	OnPasteNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation2f(), TextToImport);
 }
 
 bool SGraphDocument::CanDuplicateSelectedNodes() const
@@ -170,7 +170,7 @@ bool SGraphDocument::CanDuplicateSelectedNodes() const
 void SGraphDocument::DuplicateSelectedNodes()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
-	OnDuplicateSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation(), SelectedNodes);
+	OnDuplicateSelectedNodes.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation2f(), SelectedNodes);
 }
 
 bool SGraphDocument::CanSelectAllNodes() const

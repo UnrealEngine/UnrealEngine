@@ -26,7 +26,7 @@ namespace DecoratorSchema
 	const int32 NodeDistance = 60;
 }
 
-UEdGraphNode* FDecoratorSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FDecoratorSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UEdGraphNode* ResultNode = NULL;
 
@@ -78,7 +78,7 @@ UEdGraphNode* FDecoratorSchemaAction_NewNode::PerformAction(class UEdGraph* Pare
 	return ResultNode;
 }
 
-UEdGraphNode* FDecoratorSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode) 
+UEdGraphNode* FDecoratorSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode) 
 {
 	UEdGraphNode* ResultNode = NULL;
 	if (FromPins.Num() > 0)

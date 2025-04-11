@@ -38,7 +38,7 @@ void FCustomizableObjectGraphEditorToolkit::PasteNodes()
 		return;
 	}
 
-	PasteNodesHere(GraphEditor->GetPasteLocation());
+	PasteNodesHere(GraphEditor->GetPasteLocation2f());
 }
 
 
@@ -325,7 +325,7 @@ bool FCustomizableObjectGraphEditorToolkit::CanRenameNodes() const
 
 void FCustomizableObjectGraphEditorToolkit::CreateCommentBoxFromKey()
 {
-	CreateCommentBox(GraphEditor->GetPasteLocation());
+	CreateCommentBox(GraphEditor->GetPasteLocation2f());
 }
 
 

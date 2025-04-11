@@ -968,7 +968,7 @@ void FRigVMEditorBase::PasteNodes()
 		TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(ActiveTab->GetContent());
 		if (GraphEditor.IsValid())
 		{
-			PasteLocation = GraphEditor->GetPasteLocation();
+			PasteLocation = GraphEditor->GetPasteLocation2f();
 
 		}
 	}
@@ -2729,7 +2729,7 @@ void FRigVMEditorBase::OnCreateComment()
 					{
 						Controller->OpenUndoBracket(TEXT("Create Comment"));
 						FEdGraphSchemaAction_K2AddComment CommentAction;
-						UEdGraphNode* EdNode = CommentAction.PerformAction(Graph, NULL, GraphEditor->GetPasteLocation());
+						UEdGraphNode* EdNode = CommentAction.PerformAction(Graph, NULL, GraphEditor->GetPasteLocation2f());
 						if (UEdGraphNode_Comment* CommentNode = CastChecked<UEdGraphNode_Comment>(EdNode))
 						{
 							Controller->SetNodeColorByName(CommentNode->GetFName(), CommentNode->CommentColor, false);
@@ -4029,7 +4029,7 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 				if (URigVMBlueprint* TargetRigBlueprint = Cast<URigVMBlueprint>(FBlueprintEditorUtils::FindBlueprintForGraph(InGraph)))
 				{
 					FProperty* Property = TargetRigBlueprint->SkeletonGeneratedClass->FindPropertyByName(*ExplorerOp->GetElement().Name);
-					Schema->RequestVariableDropOnPanel(InGraph, Property, InNodePosition, InScreenPosition);
+					Schema->RequestVariableDropOnPanel(InGraph, Property, UE::Slate::CastToVector2f(InNodePosition), UE::Slate::CastToVector2f(InScreenPosition));
 				}
 			}
 			else if (ExplorerOp->GetElement().Type == ERigVMExplorerElementType::LocalVariable)

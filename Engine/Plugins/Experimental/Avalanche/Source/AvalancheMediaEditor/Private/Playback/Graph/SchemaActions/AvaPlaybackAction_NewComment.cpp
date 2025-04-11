@@ -8,12 +8,12 @@
 #include "Playback/IAvaPlaybackGraphEditor.h"
 
 UEdGraphNode* FAvaPlaybackAction_NewComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin
-	, const FVector2D Location, bool bSelectNewNode)
+	, const FVector2f& Location, bool bSelectNewNode)
 {
 	// Add menu item for creating comment boxes
 	UEdGraphNode_Comment* const CommentTemplate = NewObject<UEdGraphNode_Comment>();
 
-	FVector2D SpawnLocation = Location;
+	FVector2f SpawnLocation = Location;
 	
 	UAvaPlaybackGraph* const Playback = CastChecked<UAvaPlaybackEditorGraph>(ParentGraph)->GetPlaybackGraph();
 	check(Playback);

@@ -276,17 +276,17 @@ void SDataprepGraphEditor::Tick(const FGeometry& AllottedGeometry, const double 
 			}
 		}
 
-		FVector2D Location;
+		FVector2f Location;
 		float ZoomAmount = 1.f;
 		GetViewLocation( Location, ZoomAmount );
 
-		UpdateLayout( AllottedGeometry.GetLocalSize(), Location, ZoomAmount );
+		UpdateLayout( AllottedGeometry.GetLocalSize(), FDeprecateSlateVector2D(Location), ZoomAmount );
 	}
 
 	SGraphEditor::Tick( AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
-void SDataprepGraphEditor::UpdateLayout( const FVector2D& LocalSize, const FVector2D& Location, float ZoomAmount )
+void SDataprepGraphEditor::UpdateLayout( const UE::Slate::FDeprecateVector2DParameter& LocalSize, const UE::Slate::FDeprecateVector2DParameter& Location, float ZoomAmount )
 {
 	if(SDataprepGraphTrackNode* TrackGraphNode = TrackGraphNodePtr.Pin().Get())
 	{
@@ -302,10 +302,10 @@ void SDataprepGraphEditor::UpdateLayout( const FVector2D& LocalSize, const FVect
 
 		if( !Location.Equals(LastLocation) )
 		{
-			FVector2D ComputedLocation(Location);
+			FVector2f ComputedLocation(Location);
 
-			FVector2D PanelSize = LocalSize / ZoomAmount;
-			FVector2D WorkingSize = WorkingArea.GetSize();
+			FVector2f PanelSize = LocalSize / ZoomAmount;
+			FVector2f WorkingSize = WorkingArea.GetSize();
 
 			if(Location.X != LastLocation.X)
 			{
@@ -1290,7 +1290,7 @@ FActionMenuContent SDataprepGraphEditor::OnCreateNodeOrPinMenu(UEdGraph* Current
 	}
 
 	// Create contextual for graph panel when on top of track node too
-	return OnCreateActionMenu(CurrentGraph, GetPasteLocation(), TArray<UEdGraphPin*>(), true, SGraphEditor::FActionMenuClosed());
+	return OnCreateActionMenu(CurrentGraph, GetPasteLocation2f(), TArray<UEdGraphPin*>(), true, SGraphEditor::FActionMenuClosed());
 }
 
 #undef LOCTEXT_NAMESPACE

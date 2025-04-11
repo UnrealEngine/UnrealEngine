@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "NiagaraCommon.h"
+#include "Types/SlateVector2.h"
 
 #include "NiagaraEditorDataBase.generated.h"
 
@@ -16,26 +17,26 @@ struct FNiagaraGraphViewSettings
 	GENERATED_BODY()
 public:
 	FNiagaraGraphViewSettings()
-		: Location(FVector2D::ZeroVector)
+		: Location(FVector2f::ZeroVector)
 		, Zoom(0.0f)
 		, bIsValid(false)
 	{
 	}
 
-	FNiagaraGraphViewSettings(const FVector2D& InLocation, float InZoom)
+	FNiagaraGraphViewSettings(const UE::Slate::FDeprecateVector2DParameter& InLocation, float InZoom)
 		: Location(InLocation)
 		, Zoom(InZoom)
 		, bIsValid(true)
 	{
 	}
 
-	const FVector2D& GetLocation() const { return Location; }
+	const FDeprecateSlateVector2D& GetLocation() const { return Location; }
 	float GetZoom() const { return Zoom; }
 	bool IsValid() const { return bIsValid; }
 
 private:
 	UPROPERTY()
-	FVector2D Location;
+	FDeprecateSlateVector2D Location;
 
 	UPROPERTY()
 	float Zoom;

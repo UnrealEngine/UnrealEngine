@@ -7,14 +7,14 @@
 #include "Playback/IAvaPlaybackGraphEditor.h"
 
 UEdGraphNode* FAvaPlaybackAction_PasteNode::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin
-	, const FVector2D Location, bool bSelectNewNode)
+	, const FVector2f& Location, bool bSelectNewNode)
 {
 	UAvaPlaybackGraph* const Playback = CastChecked<UAvaPlaybackEditorGraph>(ParentGraph)->GetPlaybackGraph();
 	check(Playback);
 	
 	if (TSharedPtr<IAvaPlaybackGraphEditor> GraphEditor = Playback->GetGraphEditor())
 	{
-		GraphEditor->PasteNodesHere(Location);
+		GraphEditor->PasteNodesHere(FDeprecateSlateVector2D(Location));
 	}
 	
 	return nullptr;

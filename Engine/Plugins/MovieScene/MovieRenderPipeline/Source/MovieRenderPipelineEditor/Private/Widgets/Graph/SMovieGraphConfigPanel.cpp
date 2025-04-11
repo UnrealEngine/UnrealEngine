@@ -239,10 +239,10 @@ void SMoviePipelineGraphPanel::OnCreateComment() const
 		FMovieGraphSchemaAction_NewComment CommentAction;
 		
 		const TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(CurrentGraph->PipelineEdGraph);
-		FVector2D Location = FVector2D::ZeroVector;
+		FVector2f Location = FVector2f::ZeroVector;
 		if (GraphEditorPtr)
 		{
-			Location = GraphEditorPtr->GetPasteLocation();
+			Location = GraphEditorPtr->GetPasteLocation2f();
 		}
 		
 		CommentAction.PerformAction(CurrentGraph->PipelineEdGraph, nullptr, Location);
@@ -400,7 +400,7 @@ void SMoviePipelineGraphPanel::PasteNodes()
 {
 	if (GraphEditorWidget.IsValid())
 	{
-		PasteNodesHere(GraphEditorWidget->GetPasteLocation());
+		PasteNodesHere(GraphEditorWidget->GetPasteLocation2f());
 	}
 }
 

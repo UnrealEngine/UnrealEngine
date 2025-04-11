@@ -220,13 +220,13 @@ void UAvaPlaybackEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAss
 	Super::GetAssetsGraphHoverMessage(Assets, HoverGraph, OutTooltipText, OutOkIcon);
 }
 
-void UAvaPlaybackEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2D& GraphPosition
+void UAvaPlaybackEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition
 	, UEdGraph* Graph) const
 {
 	Super::DroppedAssetsOnGraph(Assets, GraphPosition, Graph);
 }
 
-void UAvaPlaybackEditorGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2D& GraphPosition
+void UAvaPlaybackEditorGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition
 	, UEdGraphNode* Node) const
 {
 	Super::DroppedAssetsOnNode(Assets, GraphPosition, Node);

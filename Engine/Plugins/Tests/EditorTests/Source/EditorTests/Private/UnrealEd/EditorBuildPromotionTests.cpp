@@ -250,7 +250,7 @@ namespace EditorBuildPromotionTestUtils
 	* @param GraphLocation - The location to place the node
 	* @param ConnectPin - The pin to connect the node to
 	*/
-	static UEdGraphNode* CreateNewGraphNodeFromTemplate(UK2Node* NodeTemplate, UEdGraph* InGraph, const FVector2D& GraphLocation, UEdGraphPin* ConnectPin = NULL)
+	static UEdGraphNode* CreateNewGraphNodeFromTemplate(UK2Node* NodeTemplate, UEdGraph* InGraph, const FVector2f& GraphLocation, UEdGraphPin* ConnectPin = NULL)
 	{
 		TSharedPtr<FEdGraphSchemaAction_K2NewNode> Action = TSharedPtr<FEdGraphSchemaAction_K2NewNode>(new FEdGraphSchemaAction_K2NewNode(FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty(), 0));
 		Action->NodeTemplate = NodeTemplate;
@@ -279,7 +279,7 @@ namespace EditorBuildPromotionTestUtils
 
 		if (!ExistingEvent)
 		{
-			return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2D(200, 0));
+			return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2f(200.0f, 0.0f));
 		}
 		return ExistingEvent;
 	}
@@ -300,7 +300,7 @@ namespace EditorBuildPromotionTestUtils
 		UK2Node_CustomEvent* NewEventNode = NewObject<UK2Node_CustomEvent>(TempOuter);
 		NewEventNode->CustomFunctionName = "EventName";
 
-		return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2D(1200, 0));
+		return CreateNewGraphNodeFromTemplate(NewEventNode, InGraph, FVector2f(1200.0f, 0.0f));
 	}
 
 	/**
@@ -334,7 +334,7 @@ namespace EditorBuildPromotionTestUtils
 		static FName PrintStringFunctionName(TEXT("PrintString"));
 		UK2Node* CallFuncNode = CreateKismetFunctionTemplate(TempOuter, PrintStringFunctionName);
 
-		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2D(680, 0), ConnectPin);
+		return CreateNewGraphNodeFromTemplate(CallFuncNode, InGraph, FVector2f(680.0f, 0.0f), ConnectPin);
 	}
 
 	/**

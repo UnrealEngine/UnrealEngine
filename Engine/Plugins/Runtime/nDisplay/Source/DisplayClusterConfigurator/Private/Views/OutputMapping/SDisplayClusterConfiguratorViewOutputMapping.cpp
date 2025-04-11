@@ -101,7 +101,7 @@ void SDisplayClusterConfiguratorViewOutputMapping::Construct(const FArguments& I
 		InToolkit);
 
 	// Set initial zoom
-	FVector2D GraphEditorLocation = FVector2D::ZeroVector;
+	FVector2f GraphEditorLocation = FVector2f::ZeroVector;
 	float GraphEditorZoomAmount = 0;
 	InGraphEditor->GetViewLocation(GraphEditorLocation, GraphEditorZoomAmount);
 	InGraphEditor->SetViewLocation(GraphEditorLocation, 0.3f);
@@ -112,7 +112,7 @@ void SDisplayClusterConfiguratorViewOutputMapping::Tick(const FGeometry& Allotte
 	TSharedPtr<SDisplayClusterConfiguratorGraphEditor> GraphEditor = GraphEditorPtr.Pin();
 	check(GraphEditor.IsValid());
 
-	FVector2D GraphEditorLocation = FVector2D::ZeroVector;
+	FVector2f GraphEditorLocation = FVector2f::ZeroVector;
 	float GraphEditorZoomAmount = 0;
 	GraphEditor->GetViewLocation(GraphEditorLocation, GraphEditorZoomAmount);
 
@@ -122,11 +122,11 @@ void SDisplayClusterConfiguratorViewOutputMapping::Tick(const FGeometry& Allotte
 
 	// Compute the origin in absolute space.
 	FGeometry RootGeometry = PreviewSurface->GetCachedGeometry();
-	FVector2D AbsoluteOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2D::ZeroVector);
-	FVector2D AbsoluteOriginWithOffset = AbsoluteOrigin - GraphEditorLocation * GraphEditorZoomAmount * DPIScale;
+	FVector2f AbsoluteOrigin = MakeGeometryWindowLocal(RootGeometry).LocalToAbsolute(FVector2f::ZeroVector);
+	FVector2f AbsoluteOriginWithOffset = AbsoluteOrigin - GraphEditorLocation * GraphEditorZoomAmount * DPIScale;
 
-	TopRuler->SetRuling(AbsoluteOriginWithOffset, 1.f / RulerScale);
-	SideRuler->SetRuling(AbsoluteOriginWithOffset, 1.f / RulerScale);
+	TopRuler->SetRuling(FDeprecateSlateVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
+	SideRuler->SetRuling(FDeprecateSlateVector2D(AbsoluteOriginWithOffset), 1.f / RulerScale);
 
 	if (IsHovered())
 	{
@@ -250,13 +250,13 @@ FText SDisplayClusterConfiguratorViewOutputMapping::GetCursorPositionText() cons
 	const float ViewScale = ViewOutputMapping->GetOutputMappingSettings().ViewScale;
 
 	FGeometry RootGeometry = PreviewSurface->GetCachedGeometry();
-	const FVector2D CursorPos = RootGeometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
+	const FVector2f CursorPos = RootGeometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
 
-	FVector2D GraphEditorLocation = FVector2D::ZeroVector;
+	FVector2f GraphEditorLocation = FVector2f::ZeroVector;
 	float GraphEditorZoomAmount = 0;
 	GraphEditor->GetViewLocation(GraphEditorLocation, GraphEditorZoomAmount);
 
-	FVector2D GraphPosition = ((CursorPos / GraphEditorZoomAmount) + GraphEditorLocation) / ViewScale;
+	FVector2f GraphPosition = ((CursorPos / GraphEditorZoomAmount) + GraphEditorLocation) / ViewScale;
 
 	return FText::Format(LOCTEXT("CursorPositionFormat", "{0} x {1}"), FText::AsNumber(FMath::RoundToInt(GraphPosition.X)), FText::AsNumber(FMath::RoundToInt(GraphPosition.Y)));
 }

@@ -123,7 +123,7 @@ struct FAlignmentHelper
 					for (FAlignmentData& Entry : AlignmentData)
 					{
 						int32 TargetProperty = Target - Entry.TargetOffset; 
-						FVector2D TargetPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+						FVector2f TargetPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
 
 						if (Orientation == EOrientation::Orient_Horizontal)
 						{
@@ -317,7 +317,7 @@ public:
 	virtual void SetNodeSelection(UEdGraphNode* Node, bool bSelect) override;
 	virtual void SelectAllNodes() override;
 
-	virtual FVector2D GetPasteLocation() const override;
+	virtual UE::Slate::FDeprecateVector2DResult GetPasteLocation2f() const override;
 	virtual bool IsNodeTitleVisible( const UEdGraphNode* Node, bool bRequestRename ) override;
 	virtual void JumpToNode( const UEdGraphNode* JumpToMe, bool bRequestRename = false, bool bSelectNode = true ) override;
 	virtual void JumpToPin( const UEdGraphPin* JumpToMe ) override;
@@ -328,8 +328,8 @@ public:
 	virtual bool GetBoundsForNode( const UEdGraphNode* InNode, class FSlateRect& Rect, float Padding) const override;
 	virtual void NotifyGraphChanged() override;
 	virtual TSharedPtr<SWidget> GetTitleBar() const override;
-	virtual void SetViewLocation(const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid()) override;
-	virtual void GetViewLocation(FVector2D& Location, float& ZoomAmount) override;
+	virtual void SetViewLocation(const FVector2f& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid()) override;
+	virtual void GetViewLocation(FVector2f& Location, float& ZoomAmount) override;
 	virtual void GetViewBookmark(FGuid& BookmarkId) override;
 	virtual void LockToGraphEditor(TWeakPtr<SGraphEditor> Other) override;
 	virtual void UnlockFromGraphEditor(TWeakPtr<SGraphEditor> Other) override;

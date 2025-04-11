@@ -391,12 +391,12 @@ void UDataflowSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&Assets
 		}
 	}
 }
-void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&Assets, const FVector2D & GraphPosition, UEdGraph * Graph) const
+void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
 	using FDataflowNodeFactory = UE::Dataflow::FNodeFactory;
 
-	const FVector2D NodeOffset{ 0,100 };
-	FVector2D NodePosition = GraphPosition;
+	const FVector2f NodeOffset{ 0.0f,100.0f };
+	FVector2f NodePosition = GraphPosition;
 
 	for (const FAssetData& AssetData: Assets)
 	{
@@ -405,7 +405,7 @@ void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&Assets, cons
 			const FName GetterNodeType = FDataflowNodeFactory::GetInstance()->GetGetterNodeFromAssetClass(*AssetObject->GetClass());
 			if (!GetterNodeType.IsNone())
 			{
-				if (UDataflowEdNode* DataflowEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Graph, NodePosition, AssetObject->GetFName(), GetterNodeType, nullptr))
+				if (UDataflowEdNode* DataflowEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Graph, FDeprecateSlateVector2D(NodePosition), AssetObject->GetFName(), GetterNodeType, nullptr))
 				{
 					NodePosition += NodeOffset;
 					if (TSharedPtr<FDataflowNode> DataflowNode = DataflowEdNode->GetDataflowNode())
@@ -440,7 +440,7 @@ void UDataflowSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>&
 	}
 }
 
-void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphNode* Node) const
+void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
 {
 	if (TSharedPtr<FDataflowNode> DataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(Node))
 	{
@@ -530,7 +530,7 @@ float UDataflowSchema::GetPinTypeWireThickness(const FName& Type) const
 	return CDefaultWireThickness;
 }
 
-static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* ToPin, const FVector2D& GraphPosition)
+static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* ToPin, const UE::Slate::FDeprecateVector2DParameter& GraphPosition)
 {
 	const UEdGraphNode* FromNode = FromPin->GetOwningNode();
 	UEdGraph* EdGraph = FromNode->GetGraph();
@@ -556,9 +556,9 @@ static void CreateAndConnectNewReRouteNode(UEdGraphPin* FromPin, UEdGraphPin* To
 }
 
 
-void UDataflowSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin * PinB, const FVector2D & GraphPosition) const
+void UDataflowSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const
 {
-	CreateAndConnectNewReRouteNode(PinA, PinB, GraphPosition);
+	CreateAndConnectNewReRouteNode(PinA, PinB, FDeprecateSlateVector2D(GraphPosition));
 }
 
 void UDataflowSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNotifcation) const

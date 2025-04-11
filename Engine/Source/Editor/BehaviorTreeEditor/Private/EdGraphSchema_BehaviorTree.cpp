@@ -49,7 +49,7 @@ int32 UEdGraphSchema_BehaviorTree::CurrentCacheRefreshID = 0;
 //----------------------------------------------------------------------//
 // 
 //----------------------------------------------------------------------//
-UEdGraphNode* FBehaviorTreeSchemaAction_AutoArrange::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FBehaviorTreeSchemaAction_AutoArrange::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UBehaviorTreeGraph* Graph = Cast<UBehaviorTreeGraph>(ParentGraph);
 	if (Graph)

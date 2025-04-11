@@ -38,7 +38,7 @@ void FMaterialGraphEditorSummoner::SaveState(TSharedPtr<SDockTab> Tab, TSharedPt
 {
 	TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
 
-	FVector2D ViewLocation;
+	FVector2f ViewLocation;
 	float ZoomAmount;
 	GraphEditor->GetViewLocation(ViewLocation, ZoomAmount);
 

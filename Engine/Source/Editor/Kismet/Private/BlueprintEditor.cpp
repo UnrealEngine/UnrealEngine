@@ -1752,7 +1752,7 @@ TSharedRef<SGraphEditor> FBlueprintEditor::CreateGraphEditorWidget(TSharedRef<FT
 
 	OnSetPinVisibility.AddSP(&Editor.Get(), &SGraphEditor::SetPinVisibility);
 
-	FVector2D ViewOffset = FVector2D::ZeroVector;
+	FVector2f ViewOffset = FVector2f::ZeroVector;
 	float ZoomAmount = INDEX_NONE;
 
 	TSharedPtr<SDockTab> ActiveTab = DocumentManager->GetActiveTab();
@@ -4708,7 +4708,17 @@ void FBlueprintEditor::DumpMessagesToCompilerLog(const TArray<TSharedRef<FTokeni
 	}
 }
 
-void FBlueprintEditor::DoPromoteToVariable( UBlueprint* InBlueprint, UEdGraphPin* InTargetPin, bool bInToMemberVariable, const FVector2D* InOptionalLocation /* = nullptr */)
+void FBlueprintEditor::DoPromoteToVariable(UBlueprint* InBlueprint, UEdGraphPin* InTargetPin, bool bInToMemberVariable, const FVector2D* InOptionalLocation /* = nullptr */)
+{
+	TOptional<FVector2f> Location;
+	if (InOptionalLocation)
+	{
+		Location = UE::Slate::CastToVector2f(*InOptionalLocation);
+	}
+	DoPromoteToVariable2f(InBlueprint, InTargetPin, bInToMemberVariable, Location);
+}
+
+void FBlueprintEditor::DoPromoteToVariable2f(UBlueprint* InBlueprint, UEdGraphPin* InTargetPin, bool bInToMemberVariable, TOptional<FVector2f> InOptionalLocation)
 {
 	FName PinName = InTargetPin->PinName;
 	UEdGraphNode* PinNode = InTargetPin->GetOwningNode();
@@ -4853,11 +4863,11 @@ void FBlueprintEditor::DoPromoteToVariable( UBlueprint* InBlueprint, UEdGraphPin
 		NodeInfo.NodeTemplate = TemplateNode;
 
 		// Set position of new node to be close to node we clicked on
-		FVector2D NewNodePos;
+		FVector2f NewNodePos;
 
-		if (InOptionalLocation)
+		if (InOptionalLocation.IsSet())
 		{
-			NewNodePos = *InOptionalLocation;
+			NewNodePos = InOptionalLocation.GetValue();
 		}
 		else
 		{
@@ -4882,7 +4892,7 @@ void FBlueprintEditor::OnPromoteToVariable(bool bInToMemberVariable)
 		check(GetBlueprintObj()->SkeletonGeneratedClass);
 		check(TargetPin);
 
-		DoPromoteToVariable( GetBlueprintObj(), TargetPin, bInToMemberVariable );
+		DoPromoteToVariable2f( GetBlueprintObj(), TargetPin, bInToMemberVariable );
 	}
 }
 
@@ -7273,7 +7283,7 @@ void FBlueprintEditor::PasteNodes()
 		return;
 	}
 
-	PasteNodesHere(FocusedGraphEd->GetCurrentGraph(), FocusedGraphEd->GetPasteLocation());
+	PasteNodesHere(FocusedGraphEd->GetCurrentGraph(), FocusedGraphEd->GetPasteLocation2f());
 
 	// Dump any temporary pre-compile warnings to the compiler log.
 	UBlueprint* BlueprintObj = GetBlueprintObj();
@@ -7477,7 +7487,7 @@ private:
 	}
 };
 
-void FBlueprintEditor::PasteNodesHere(class UEdGraph* DestinationGraph, const FVector2D& GraphLocation)
+void FBlueprintEditor::PasteNodesHere(class UEdGraph* DestinationGraph, const FVector2f& GraphLocation)
 {
 	// Find the graph editor with focus
 	TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
@@ -7545,7 +7555,7 @@ void FBlueprintEditor::PasteNodesHere(class UEdGraph* DestinationGraph, const FV
 		}
 
 		//Average position of nodes so we can move them while still maintaining relative distances to each other
-		FVector2D AvgNodePosition(0.0f, 0.0f);
+		FVector2f AvgNodePosition(0.0f, 0.0f);
 
 		for (TSet<UEdGraphNode*>::TIterator It(PastedNodes); It; ++It)
 		{
@@ -9204,7 +9214,9 @@ void FBlueprintEditor::GetViewLocation(FVector2D& Location, float& ZoomAmount)
 
 	if (FocusedGraphEdPtr.IsValid())
 	{
-		FocusedGraphEdPtr.Pin()->GetViewLocation(Location, ZoomAmount);
+		FVector2f TempLocation;
+		FocusedGraphEdPtr.Pin()->GetViewLocation(TempLocation, ZoomAmount);
+		Location = FVector2D(TempLocation);
 	}
 }
 
@@ -9212,7 +9224,7 @@ void FBlueprintEditor::SetViewLocation(const FVector2D& Location, float ZoomAmou
 {
 	if (FocusedGraphEdPtr.IsValid())
 	{
-		FocusedGraphEdPtr.Pin()->SetViewLocation(Location, ZoomAmount, BookmarkId);
+		FocusedGraphEdPtr.Pin()->SetViewLocation(UE::Slate::CastToVector2f(Location), ZoomAmount, BookmarkId);
 	}
 }
 
@@ -10181,7 +10193,7 @@ void FBlueprintEditor::RestoreEditedObjectState()
 				if (TabWithGraph.IsValid())
 				{
 					TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(TabWithGraph->GetContent());
-					GraphEditor->SetViewLocation(Blueprint->LastEditedDocuments[i].SavedViewOffset, Blueprint->LastEditedDocuments[i].SavedZoomAmount);
+					GraphEditor->SetViewLocation(UE::Slate::CastToVector2f(Blueprint->LastEditedDocuments[i].SavedViewOffset), Blueprint->LastEditedDocuments[i].SavedZoomAmount);
 				}
 			}
 			else
@@ -10224,7 +10236,7 @@ void FBlueprintEditor::OnCreateComment()
 				if (Schema->IsA(UEdGraphSchema_K2::StaticClass()))
 				{
 					FEdGraphSchemaAction_K2AddComment CommentAction;
-					CommentAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation());
+					CommentAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation2f());
 				}
 			}
 		}
@@ -10245,7 +10257,7 @@ void FBlueprintEditor::OnCreateCustomEvent()
 					// BlueprintEventNodeSpawner seems better but we'll use FEdGraphSchemaAction_K2AddCustomEvent
 					FEdGraphSchemaAction_K2AddCustomEvent EventAction;
 					EventAction.NodeTemplate = NewObject<UK2Node_CustomEvent>();
-					EventAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation());
+					EventAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation2f());
 				}
 			}
 		}
@@ -10836,7 +10848,9 @@ void FBlueprintEditor::SetGraphEditorQuickJump(int32 QuickJumpIndex)
 			FEditedDocumentInfo& QuickJumpInfo = LocalSettings->GraphEditorQuickJumps.FindOrAdd(QuickJumpIndex);
 
 			QuickJumpInfo.EditedObjectPath = GraphObject;
-			FocusedGraphEd->GetViewLocation(QuickJumpInfo.SavedViewOffset, QuickJumpInfo.SavedZoomAmount);
+			FVector2f TempViewOffset = UE::Slate::CastToVector2f(QuickJumpInfo.SavedViewOffset);
+			FocusedGraphEd->GetViewLocation(TempViewOffset, QuickJumpInfo.SavedZoomAmount);
+			QuickJumpInfo.SavedViewOffset = FDeprecateSlateVector2D(TempViewOffset);
 
 			LocalSettings->SaveConfig();
 		}
@@ -10864,7 +10878,7 @@ void FBlueprintEditor::OnGraphEditorQuickJump(int32 QuickJumpIndex)
 				TSharedPtr<SGraphEditor> GraphEditorPtr = IBlueprintEditorPtr->OpenGraphAndBringToFront(Cast<UEdGraph>(EditedObject));
 				if (GraphEditorPtr.IsValid())
 				{
-					GraphEditorPtr->SetViewLocation(QuickJumpInfo->SavedViewOffset, QuickJumpInfo->SavedZoomAmount);
+					GraphEditorPtr->SetViewLocation(UE::Slate::CastToVector2f(QuickJumpInfo->SavedViewOffset), QuickJumpInfo->SavedZoomAmount);
 				}
 			}
 		}

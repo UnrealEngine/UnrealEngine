@@ -39,7 +39,7 @@ void UEdGraphSchema_NiagaraSystemOverview::ForceVisualizationCacheClear() const
 	CurrentCacheRefreshID++;
 }
 
-void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraph* Graph) const
+void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
 	TArray<UNiagaraEmitter*> Emitters;
 
@@ -61,7 +61,7 @@ void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAs
 		{
 			FScopedTransaction AddEmitterTransaction(LOCTEXT("NiagaraEditorDropEmitter", "Niagara: Drag and Drop Emitter"));
 
-			FVector2D NewNodePosition = GraphPosition;
+			FVector2f NewNodePosition = GraphPosition;
 			for (UNiagaraEmitter* Emitter : Emitters)
 			{
 				FGuid Handle = FNiagaraEditorUtilities::AddEmitterToSystem(*System, *Emitter, Emitter->GetExposedVersion().VersionGuid);

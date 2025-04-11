@@ -293,7 +293,7 @@ bool FOptimusEditor::SetEditGraph(UOptimusNodeGraph* InNodeGraph)
 		float Zoom;
 		if (InNodeGraph->GetViewLocationAndZoom(Location, Zoom))
 		{
-			GraphEditorWidget->SetViewLocation(Location, Zoom);
+			GraphEditorWidget->SetViewLocation(UE::Slate::FDeprecateVector2DParameter(Location), Zoom);
 		}
 		else
 		{
@@ -565,7 +565,7 @@ void FOptimusEditor::PasteNodes() const
 
 	UOptimusNodeGraph* ModelGraph = EditorGraph->GetModelGraph();
 	ModelGraph->DuplicateNodes(
-		TransientGraph->GetAllNodes(), GraphEditorWidget->GetPasteLocation(), TEXT("Paste"));
+		TransientGraph->GetAllNodes(), GraphEditorWidget->GetPasteLocation2f(), TEXT("Paste"));
 }
 
 
@@ -585,7 +585,7 @@ void FOptimusEditor::DuplicateNodes() const
 	UOptimusNodeGraph* ModelGraph = EditorGraph->GetModelGraph();
 	const TArray<UOptimusNode*> ModelNodes = GetSelectedModelNodes();
 
-	ModelGraph->DuplicateNodes(ModelNodes, GraphEditorWidget->GetPasteLocation());
+	ModelGraph->DuplicateNodes(ModelNodes, GraphEditorWidget->GetPasteLocation2f());
 }
 
 
@@ -802,7 +802,7 @@ bool FOptimusEditor::CanConvertToSubGraph() const
 void FOptimusEditor::OnCreateComment()
 {
 	// In case there aren't any nodes selected, create a comment node at current mouse position
-	const FVector2D CurrentMouseGraphPosition = GraphEditorWidget->GetPasteLocation();
+	const FVector2f CurrentMouseGraphPosition = GraphEditorWidget->GetPasteLocation2f();
 	FOptimusGraphSchemaAction_NewCommentNode NewCommentNodeAction;
 	NewCommentNodeAction.PerformAction(EditorGraph, nullptr, CurrentMouseGraphPosition, true);
 }
@@ -1127,7 +1127,7 @@ void FOptimusEditor::CreateWidgets()
 {
 	// -- Graph editor
 	GraphEditorWidget = CreateGraphEditorWidget();
-	GraphEditorWidget->SetViewLocation(FVector2D::ZeroVector, 1);
+	GraphEditorWidget->SetViewLocation(FVector2f::ZeroVector, 1);
 
 	FindResults =
 		SNew(SFindInDeformer, SharedThis(this));
@@ -1339,11 +1339,11 @@ void FOptimusEditor::StoreCurrentViewLocation()
 {
 	if (EditorGraph->NodeGraph)
 	{
-		FVector2D Location;
+		FVector2f Location;
 		float Zoom;
 		
 		GraphEditorWidget->GetViewLocation(Location, Zoom);
-		EditorGraph->NodeGraph->SetViewLocationAndZoom(Location, Zoom);
+		EditorGraph->NodeGraph->SetViewLocationAndZoom(FDeprecateSlateVector2D(Location), Zoom);
 	}
 }
 

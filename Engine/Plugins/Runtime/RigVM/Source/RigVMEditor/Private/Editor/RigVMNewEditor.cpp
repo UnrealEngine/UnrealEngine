@@ -1324,7 +1324,7 @@ TSharedRef<SGraphEditor> FRigVMNewEditor::CreateGraphEditorWidget(TSharedRef<FTa
 		
 	//OnSetPinVisibility.AddSP(&Editor.Get(), &SGraphEditor::SetPinVisibility);
 
-	FVector2D ViewOffset = FVector2D::ZeroVector;
+	FVector2f ViewOffset = FVector2f::ZeroVector;
 	float ZoomAmount = INDEX_NONE;
 
 	TSharedPtr<SDockTab> ActiveTab = DocumentManager->GetActiveTab();

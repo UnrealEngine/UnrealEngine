@@ -165,7 +165,7 @@ SNiagaraScriptGraph::~SNiagaraScriptGraph()
 void SNiagaraScriptGraph::UpdateViewModel(TSharedRef<FNiagaraScriptGraphViewModel> InNewModel)
 {
 	bool bKeepOldGraphView = false;
-	FVector2D Location;
+	FVector2f Location;
 	float ZoomAmount =1.0f;
 	FGuid BookmarkId = FGuid();
 
@@ -599,7 +599,7 @@ void SNiagaraScriptGraph::NodesPasted(const TSet<UEdGraphNode*>& PastedNodes)
 
 void SNiagaraScriptGraph::PositionPastedNodes(const TSet<UEdGraphNode*>& PastedNodes)
 {
-	FVector2D AvgNodePosition(0.0f, 0.0f);
+	FVector2f AvgNodePosition(0.0f, 0.0f);
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
@@ -611,7 +611,7 @@ void SNiagaraScriptGraph::PositionPastedNodes(const TSet<UEdGraphNode*>& PastedN
 	AvgNodePosition.X *= InvNumNodes;
 	AvgNodePosition.Y *= InvNumNodes;
 
-	FVector2D PasteLocation = GraphEditor->GetPasteLocation();
+	FVector2f PasteLocation = GraphEditor->GetPasteLocation2f();
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
 		PastedNode->NodePosX = (PastedNode->NodePosX - AvgNodePosition.X) + PasteLocation.X;
@@ -989,7 +989,7 @@ void SNiagaraScriptGraph::FocusGraphSearchBox()
 void SNiagaraScriptGraph::OnCreateComment()
 {
 	FNiagaraSchemaAction_NewComment CommentAction = FNiagaraSchemaAction_NewComment(GraphEditor);
-	if (CommentAction.PerformAction(ViewModel->GetGraph(), nullptr, GraphEditor->GetPasteLocation(), false))
+	if (CommentAction.PerformAction(ViewModel->GetGraph(), nullptr, GraphEditor->GetPasteLocation2f(), false))
 	{
 		ViewModel->GetGraph()->NotifyGraphNeedsRecompile();
 	}

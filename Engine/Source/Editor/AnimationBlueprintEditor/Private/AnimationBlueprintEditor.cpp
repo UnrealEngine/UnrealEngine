@@ -2010,7 +2010,7 @@ void FAnimationBlueprintEditor::OnCreateComment()
 		if (UEdGraph* Graph = GraphEditor->GetCurrentGraph())
 		{
 			FEdGraphSchemaAction_K2AddComment CommentAction;
-			CommentAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation());
+			CommentAction.PerformAction(Graph, nullptr, GraphEditor->GetPasteLocation2f());
 		}
 	}
 }

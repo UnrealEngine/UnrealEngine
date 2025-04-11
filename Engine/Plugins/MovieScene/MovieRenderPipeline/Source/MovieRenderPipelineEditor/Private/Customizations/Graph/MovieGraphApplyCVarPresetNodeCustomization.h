@@ -50,7 +50,7 @@ protected:
 
 		// Put the new node to the right of this node
 		const TObjectPtr<UEdGraphNode> GraphNode = InPresetNode->GraphNode;
-		const FVector2d NewLocation(GraphNode->NodePosX + 300, GraphNode->NodePosY);
+		const FVector2f NewLocation(GraphNode->NodePosX + 300.0f, GraphNode->NodePosY);
 
 		// Create the new node (providing FromPin will trigger the action to connect the new node and the preset node)
 		UEdGraphPin* FromPin = GraphNode->FindPin(NAME_None, EGPD_Output);

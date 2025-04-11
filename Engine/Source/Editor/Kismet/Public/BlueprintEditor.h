@@ -29,6 +29,7 @@
 #include "Misc/Guid.h"
 #include "Misc/NotifyHook.h"
 #include "Misc/Optional.h"
+#include "Math/Vector2D.h"
 #include "PreviewScene.h"
 #include "SKismetInspector.h"
 #include "SourceControlOperations.h"
@@ -665,7 +666,9 @@ public:
 	 * @param	bInToMemberVariable		TRUE if attempting to create a member variable, FALSE if the variable should be local
 	 * @param   InOptionalLocation		Where the new node should be placed. If null, a fixed offset from the parent node will be used.
 	 */
+	UE_DEPRECATED(5.6, "Use the version of this function accepting a TOptional")
 	void DoPromoteToVariable(UBlueprint* InBlueprint, UEdGraphPin* InTargetPin, bool bInToMemberVariable, const FVector2D* InOptionalLocation = nullptr);
+	void DoPromoteToVariable2f(UBlueprint* InBlueprint, UEdGraphPin* InTargetPin, bool bInToMemberVariable, TOptional<FVector2f> InOptionalLocation = TOptional<FVector2f>());
 
 	/** Called when node is spawned by keymap */
 	void OnNodeSpawnedByKeymap();
@@ -1100,7 +1103,7 @@ protected:
 	virtual bool CanCopyNodes() const;
 
 	/** Paste on graph at specific location */
-	virtual void PasteNodesHere(class UEdGraph* DestinationGraph, const FVector2D& GraphLocation) override;
+	virtual void PasteNodesHere(class UEdGraph* DestinationGraph, const FVector2f& GraphLocation) override;
 
 	/** Paste Variable Definition or Nodes */
 	virtual void PasteGeneric();

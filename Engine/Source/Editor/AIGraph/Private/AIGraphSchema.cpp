@@ -24,11 +24,11 @@ namespace
 
 //////////////////////////////////////////////////////////////////////////
 
-UEdGraphNode* FAISchemaAction_AddComment::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAISchemaAction_AddComment::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UEdGraphNode_Comment* const CommentTemplate = NewObject<UEdGraphNode_Comment>();
 
-	FVector2D SpawnLocation = Location;
+	FVector2f SpawnLocation = Location;
 	FSlateRect Bounds;
 
 	TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(ParentGraph);
@@ -44,7 +44,7 @@ UEdGraphNode* FAISchemaAction_AddComment::PerformAction(class UEdGraph* ParentGr
 		else
 		{
 			// Otherwise initialize a default comment at the user's cursor location.
-			SpawnLocation = GraphEditorPtr->GetPasteLocation();
+			SpawnLocation = GraphEditorPtr->GetPasteLocation2f();
 		}
 	}
 
@@ -55,7 +55,7 @@ UEdGraphNode* FAISchemaAction_AddComment::PerformAction(class UEdGraph* ParentGr
 
 //////////////////////////////////////////////////////////////////////////
 
-UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	UEdGraphNode* ResultNode = NULL;
 
@@ -84,7 +84,7 @@ UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph
 		if (FromPin && FromPin->Direction == EGPD_Input)
 		{
 			UEdGraphNode* PinNode = FromPin->GetOwningNode();
-			const FVector::FReal XDelta = FMath::Abs(PinNode->NodePosX - Location.X);
+			const float XDelta = FMath::Abs(PinNode->NodePosX - Location.X);
 
 			if (XDelta < NodeDistance)
 			{
@@ -108,7 +108,7 @@ UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph
 	return ResultNode;
 }
 
-UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAISchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	UEdGraphNode* ResultNode = NULL;
 	if (FromPins.Num() > 0)
@@ -137,13 +137,13 @@ void FAISchemaAction_NewNode::AddReferencedObjects(FReferenceCollector& Collecto
 	Collector.AddReferencedObject(NodeTemplate);
 }
 
-UEdGraphNode* FAISchemaAction_NewSubNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAISchemaAction_NewSubNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	ParentNode->AddSubNode(NodeTemplate, ParentGraph);
 	return NULL;
 }
 
-UEdGraphNode* FAISchemaAction_NewSubNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAISchemaAction_NewSubNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
 {
 	return PerformAction(ParentGraph, NULL, Location, bSelectNewNode);
 }

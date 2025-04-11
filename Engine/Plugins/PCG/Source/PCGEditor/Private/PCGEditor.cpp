@@ -1583,7 +1583,7 @@ FReply FPCGEditor::OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& I
 	if (Action.IsValid())
 	{
 		TArray<UEdGraphPin*> DummyPins;
-		Action->PerformAction(InGraph, DummyPins, InPosition);
+		Action->PerformAction(InGraph, DummyPins, UE::Slate::FDeprecateVector2DParameter(InPosition));
 		return FReply::Handled();
 	}
 	else
@@ -2473,7 +2473,7 @@ void FPCGEditor::PasteNodes()
 {
 	if (GraphEditorWidget.IsValid())
 	{
-		PasteNodesHere(GraphEditorWidget->GetPasteLocation());
+		PasteNodesHere(GraphEditorWidget->GetPasteLocation2f());
 	}
 }
 
@@ -2667,10 +2667,10 @@ void FPCGEditor::OnCreateComment()
 		FPCGEditorGraphSchemaAction_NewComment CommentAction;
 
 		TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(PCGEditorGraph);
-		FVector2D Location = FVector2D::ZeroVector;
+		FVector2f Location = FVector2f::ZeroVector;
 		if (GraphEditorPtr)
 		{
-			Location = GraphEditorPtr->GetPasteLocation();
+			Location = GraphEditorPtr->GetPasteLocation2f();
 		}
 
 		CommentAction.PerformAction(PCGEditorGraph, nullptr, Location);

@@ -94,7 +94,7 @@ void SGraphEditorActionMenuAI::OnActionSelected( const TArray< TSharedPtr<FEdGra
 
 				if ( CurrentAction.IsValid() )
 				{
-					CurrentAction->PerformAction(GraphObj, DraggedFromPins, NewNodePosition);
+					CurrentAction->PerformAction(GraphObj, DraggedFromPins, UE::Slate::CastToVector2f(NewNodePosition));
 					bDoDismissMenus = true;
 				}
 			}

@@ -378,13 +378,13 @@ void UTG_EdGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* 
 	TextureGraph->RemoveEdge(*SourceTSNode, SourcePin->PinName, *TargetTSNode, TargetPin->PinName);
 }
 
-void UTG_EdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraph* Graph) const
+void UTG_EdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
 	UTG_EdGraph* TG_Graph = CastChecked<UTG_EdGraph>(Graph);
 
 	const int32 LocOffsetBetweenNodes = 32;
 
-	FVector2D ExpressionPosition = GraphPosition;
+	FVector2f ExpressionPosition = GraphPosition;
 
 	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
 	{
@@ -436,7 +436,7 @@ void UTG_EdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, c
 	}
 }
 
-void UTG_EdGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2D& GraphPosition, UEdGraphNode* Node) const
+void UTG_EdGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
 {
 	const UTG_EdGraphNode* EdNode = Cast<UTG_EdGraphNode>(Node);
 

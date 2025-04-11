@@ -249,7 +249,7 @@ const TArray<FString>& FGraphActionListBuilderBase::ActionGroup::GetCategoryChai
 #endif
 }
 
-void FGraphActionListBuilderBase::ActionGroup::PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location )
+void FGraphActionListBuilderBase::ActionGroup::PerformAction( class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const UE::Slate::FDeprecateVector2DParameter& Location )
 {
 	for ( int32 ActionIndex = 0; ActionIndex < Actions.Num(); ActionIndex++ )
 	{
@@ -361,7 +361,7 @@ namespace
 	const int32 NodeDistance = 60;
 }
 
-UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, class UEdGraphNode* InNodeTemplate)
+UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& Location, class UEdGraphNode* InNodeTemplate)
 {
 	// Duplicate template node to create new node
 	UEdGraphNode* ResultNode = nullptr;
@@ -401,7 +401,7 @@ UEdGraphNode* FEdGraphSchemaAction_NewNode::CreateNode(class UEdGraph* ParentGra
 	return ResultNode;
 }
 
-UEdGraphNode* FEdGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode/* = true*/)
+UEdGraphNode* FEdGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
 	UEdGraphNode* ResultNode = nullptr;
 
@@ -423,7 +423,7 @@ UEdGraphNode* FEdGraphSchemaAction_NewNode::PerformAction(class UEdGraph* Parent
 	return ResultNode;
 }
 
-UEdGraphNode* FEdGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode/* = true*/) 
+UEdGraphNode* FEdGraphSchemaAction_NewNode::PerformAction(class UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode/* = true*/) 
 {
 	UEdGraphNode* ResultNode = nullptr;
 
@@ -1162,6 +1162,13 @@ void UEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2D& Positi
 	Node->Modify();
 	Node->NodePosX = Position.X;
 	Node->NodePosY = Position.Y;
+}
+
+void UEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SetNodePosition(Node, FVector2D(Position));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const

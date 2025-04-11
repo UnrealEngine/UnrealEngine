@@ -464,7 +464,7 @@ public:
 	static UNREALED_API bool CanPasteNodes(const class UEdGraph* Graph);
 
 	/** Perform paste on graph, at location */
-	static UNREALED_API void  PasteNodesHere( class UEdGraph* Graph, const FVector2D& Location);
+	static UNREALED_API void  PasteNodesHere( class UEdGraph* Graph, const UE::Slate::FDeprecateVector2DParameter& Location);
 
 	/** Attempt to get the bounds for currently selected nodes
 		@returns false if no nodes are selected */

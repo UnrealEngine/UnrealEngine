@@ -2854,7 +2854,7 @@ namespace Metasound
 				if (Graph && IsGraphEditable())
 				{
 					FMetasoundGraphSchemaAction_NewComment CommentAction;
-					CommentAction.PerformAction(Graph, nullptr, MetasoundGraphEditor->GetPasteLocation());
+					CommentAction.PerformAction(Graph, nullptr, MetasoundGraphEditor->GetPasteLocation2f());
 				}
 			}
 		}
@@ -3408,7 +3408,7 @@ namespace Metasound
 			else
 			{
 				check(MetasoundGraphEditor);
-				Location = MetasoundGraphEditor->GetPasteLocation();
+				Location = MetasoundGraphEditor->GetPasteLocation2f();
 			}
 
 			FDocumentPasteNotifications Notifications;

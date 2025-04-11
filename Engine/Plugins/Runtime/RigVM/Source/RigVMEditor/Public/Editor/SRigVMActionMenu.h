@@ -61,7 +61,7 @@ protected:
 private:
 	TObjectPtr<UEdGraph> GraphObj = nullptr;
 	TArray<UEdGraphPin*> DraggedFromPins;
-	FVector2D NewNodePosition;
+	FDeprecateSlateVector2D NewNodePosition;
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 	TWeakPtr<IRigVMEditor> EditorPtr;

@@ -17,7 +17,7 @@ FAvaPlaybackAction_NewNode::FAvaPlaybackAction_NewNode(FText InNodeCategory, FTe
 
 UEdGraphNode* FAvaPlaybackAction_NewNode::PerformAction(UEdGraph* ParentGraph
 	, UEdGraphPin* FromPin
-	, const FVector2D Location
+	, const FVector2f& Location
 	, bool bSelectNewNode)
 {
 	check(IsValid(PlaybackNodeClass));

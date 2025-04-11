@@ -538,8 +538,8 @@ void FDataflowEditorCommands::DuplicateNodes(UEdGraph* EdGraph, const TSharedPtr
 			}
 		}
 		TArray<UEdGraphNode*> DuplicatedEdNodes;
-		const FVector2D PasteLocation = DataflowGraphEditor->GetPasteLocation();
-		UE::Dataflow::FEditAssetUtils::DuplicateNodes(EdGraph, SelectedEdNodes, PasteLocation, DuplicatedEdNodes);
+		const FVector2f PasteLocation = DataflowGraphEditor->GetPasteLocation2f();
+		UE::Dataflow::FEditAssetUtils::DuplicateNodes(EdGraph, SelectedEdNodes, FDeprecateSlateVector2D(PasteLocation), DuplicatedEdNodes);
 
 		// Update the selection in the Editor
 		if (DuplicatedEdNodes.Num())
@@ -604,8 +604,8 @@ void FDataflowEditorCommands::CopyNodes(UEdGraph* EdGraph, const TSharedPtr<SDat
 void FDataflowEditorCommands::PasteNodes(UEdGraph* EdGraph, const TSharedPtr<SDataflowGraphEditor>& DataflowGraphEditor)
 {
 	TArray<UEdGraphNode*> PastedEdNodes;
-	const FVector2D PasteLocation = DataflowGraphEditor->GetPasteLocation();
-	UE::Dataflow::FEditAssetUtils::PasteNodesFromClipboard(EdGraph, PasteLocation, PastedEdNodes);
+	const FVector2f PasteLocation = DataflowGraphEditor->GetPasteLocation2f();
+	UE::Dataflow::FEditAssetUtils::PasteNodesFromClipboard(EdGraph, FDeprecateSlateVector2D(PasteLocation), PastedEdNodes);
 
 	// select the pasted nodes
 	if (PastedEdNodes.Num())

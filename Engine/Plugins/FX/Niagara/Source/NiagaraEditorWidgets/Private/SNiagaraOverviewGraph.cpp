@@ -210,7 +210,7 @@ void SNiagaraOverviewGraph::PreClose()
 {
 	if (ViewModel.IsValid() && GraphEditor.IsValid())
 	{
-		FVector2D Location;
+		FVector2f Location;
 		float Zoom;
 		GraphEditor->GetViewLocation(Location, Zoom);
 		ViewModel->SetViewSettings(FNiagaraGraphViewSettings(Location, Zoom));
@@ -323,7 +323,7 @@ void SNiagaraOverviewGraph::OnCreateComment()
 	if (ViewModel->GetSystemViewModel()->GetEditMode() != ENiagaraSystemViewModelEditMode::EmitterAsset)
 	{
 		FNiagaraSchemaAction_NewComment CommentAction = FNiagaraSchemaAction_NewComment(GraphEditor);
-		CommentAction.PerformAction(ViewModel->GetGraph(), nullptr, GraphEditor->GetPasteLocation(), false);
+		CommentAction.PerformAction(ViewModel->GetGraph(), nullptr, GraphEditor->GetPasteLocation2f(), false);
 	}
 }
 
@@ -393,7 +393,7 @@ void SNiagaraOverviewGraph::NodesPasted(const TSet<UEdGraphNode*>& PastedNodes)
 
 void SNiagaraOverviewGraph::PositionPastedNodes(const TSet<UEdGraphNode*>& PastedNodes)
 {
-	FVector2D AvgNodePosition(0.0f, 0.0f);
+	FVector2f AvgNodePosition(0.0f, 0.0f);
 
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
@@ -405,7 +405,7 @@ void SNiagaraOverviewGraph::PositionPastedNodes(const TSet<UEdGraphNode*>& Paste
 	AvgNodePosition.X *= InvNumNodes;
 	AvgNodePosition.Y *= InvNumNodes;
 
-	FVector2D PasteLocation = GraphEditor->GetPasteLocation();
+	FVector2f PasteLocation = GraphEditor->GetPasteLocation2f();
 	for (UEdGraphNode* PastedNode : PastedNodes)
 	{
 		
@@ -471,7 +471,7 @@ void SNiagaraOverviewGraph::OnNodesCreated(const FEdGraphEditAction& Action)
 {
 	if((Action.Action & GRAPHACTION_AddNode) != 0)
 	{
-		FVector2D PasteLocation = GraphEditor->GetPasteLocation();
+		FVector2f PasteLocation = GraphEditor->GetPasteLocation2f();
 		int32 NodeCounter = 0;
 
 		for(const UEdGraphNode* NewNode : Action.Nodes)

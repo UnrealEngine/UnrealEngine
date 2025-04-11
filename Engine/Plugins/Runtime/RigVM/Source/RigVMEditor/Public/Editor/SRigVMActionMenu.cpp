@@ -36,7 +36,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 	}
 
 	// FEdGraphSchemaAction interface
-	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override
+	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override
 	{
 		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
 		{
@@ -49,7 +49,7 @@ struct FRigVMAction_PromoteVariable : public FEdGraphSchemaAction
 					{
 						if(const URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(FromPin->GetName()))
 						{
-							Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, Location, true, true);
+							Controller->PromotePinToVariable(ModelPin->GetPinPath(), true, FDeprecateSlateVector2D(Location), true, true);
 						}
 					}
 				}

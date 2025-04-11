@@ -439,7 +439,7 @@ void UMoviePipelineEdGraphNode::PromotePropertyToVariable(const FMovieGraphPrope
 		NewAction->NodeClass = UMovieGraphVariableNode::StaticClass();
 
 		// Put the new node in a roughly ok-ish position relative to this node
-		const FVector2d NewLocation(NodePosX - 200, NodePosY);
+		const FVector2f NewLocation(NodePosX - 200.0f, NodePosY);
 
 		// Note: Providing FromPin will trigger the action to connect the new node and this node
 		UEdGraphPin* FromPin = FindPin(TargetProperty.Name, EGPD_Input);

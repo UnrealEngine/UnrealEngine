@@ -2571,10 +2571,10 @@ void FMaterialEditor::RecenterEditor()
 	else
 	{
 		// Get current view location so that we don't change the zoom amount
-		FVector2D CurrLocation;
+		FVector2f CurrLocation;
 		float CurrZoomLevel;
 		FocusedGraphEd->GetViewLocation(CurrLocation, CurrZoomLevel);
-		FocusedGraphEd->SetViewLocation(FVector2D::ZeroVector, CurrZoomLevel);
+		FocusedGraphEd->SetViewLocation(FVector2f::ZeroVector, CurrZoomLevel);
 	}
 }
 
@@ -5074,7 +5074,7 @@ void FMaterialEditor::OnCreateComment()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		CreateNewMaterialExpressionComment(FocusedGraphEd->GetPasteLocation());
+		CreateNewMaterialExpressionComment(FocusedGraphEd->GetPasteLocation2f());
 	}
 }
 
@@ -5082,7 +5082,7 @@ void FMaterialEditor::OnCreateComponentMaskNode()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		CreateNewMaterialExpression(UMaterialExpressionComponentMask::StaticClass(), FocusedGraphEd->GetPasteLocation(), true, false);
+		CreateNewMaterialExpression(UMaterialExpressionComponentMask::StaticClass(), FocusedGraphEd->GetPasteLocation2f(), true, false);
 	}
 }
 
@@ -5222,8 +5222,8 @@ void FMaterialEditor::OnPromoteToParameter(const FToolMenuContext& InMenuContext
 		GraphObj->Modify();
 
 		// Set position of new node to be close to node we clicked on
-		FVector2D NewNodePos;
-		NewNodePos.X = PinNode->NodePosX - 100;
+		FVector2f NewNodePos;
+		NewNodePos.X = PinNode->NodePosX - 100.0f;
 		NewNodePos.Y = PinNode->NodePosY;
 
 		UMaterialGraphNode* MaterialNode = Cast<UMaterialGraphNode>(Action.PerformAction(GraphObj, const_cast<UEdGraphPin*>(TargetPin), NewNodePos));
@@ -5484,7 +5484,7 @@ void FMaterialEditor::OnCreateSubstrateNodeForPin(const FToolMenuContext& InMenu
 	GraphObj->Modify();
 
 	// Set position of new node to be close to node we clicked on
-	FVector2D NewNodePos;
+	FVector2f NewNodePos;
 	NewNodePos.X = PinNode->NodePosX + (bTargetPinIsInput ? -300 : 300);
 	NewNodePos.Y = PinNode->NodePosY;
 
@@ -6557,7 +6557,7 @@ void FMaterialEditor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{
-		PasteNodesHere(FocusedGraphEd->GetPasteLocation(), FocusedGraphEd->GetCurrentGraph());
+		PasteNodesHere(FocusedGraphEd->GetPasteLocation2f(), FocusedGraphEd->GetCurrentGraph());
 	}
 }
 
@@ -8589,7 +8589,7 @@ FReply FMaterialEditor::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FV
 		if (Action.IsValid())
 		{
 			TArray<UEdGraphPin*> DummyPins;
-			Action->PerformAction(Graph, DummyPins, InPosition);
+			Action->PerformAction(Graph, DummyPins, UE::Slate::FDeprecateVector2DParameter(InPosition));
 			return FReply::Handled();
 		}
 	}

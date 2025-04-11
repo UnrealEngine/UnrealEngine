@@ -213,25 +213,39 @@ public:
 		return EdGraphObj;
 	}
 
-	virtual FVector2D GetPasteLocation() const
+	UE_DEPRECATED(5.6, "Slate positions are represented in floats. Please use the function returning FVector2f.")
+	virtual FVector2D GetPasteLocation() const UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
 	{
 		if (Implementation.IsValid())
 		{
-			return Implementation->GetPasteLocation();
+			return FVector2D(Implementation->GetPasteLocation2f());
 		}
 		else
 		{
 			return FVector2D::ZeroVector;
 		}
 	}
+	virtual UE::Slate::FDeprecateVector2DResult GetPasteLocation2f() const
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return UE::Slate::CastToVector2f(GetPasteLocation());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/* Set new viewer location and optionally set the current bookmark */
-	virtual void SetViewLocation(const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid())
+	UE_DEPRECATED(5.6, "Slate positions are represented in floats. Please use the function returning FVector2f.")
+	virtual void SetViewLocation(const FVector2D& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid()) UE_SLATE_DEPRECATED_VECTOR_VIRTUAL_FUNCTION
 	{
 		if (Implementation.IsValid())
 		{
-			Implementation->SetViewLocation(Location, ZoomAmount, BookmarkId);
+			Implementation->SetViewLocation(UE::Slate::CastToVector2f(Location), ZoomAmount, BookmarkId);
 		}
+	}
+	virtual void SetViewLocation(const FVector2f& Location, float ZoomAmount, const FGuid& BookmarkId = FGuid())
+	{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		SetViewLocation(FVector2D(Location), ZoomAmount, BookmarkId);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -240,12 +254,23 @@ public:
 	 * @param OutLocation		Will have the current view location
 	 * @param OutZoomAmount		Will have the current zoom amount
 	 */
+	UE_DEPRECATED(5.6, "Slate positions are represented in floats. Please use the function returning FVector2f.")
 	virtual void GetViewLocation(FVector2D& OutLocation, float& OutZoomAmount)
 	{
 		if (Implementation.IsValid())
 		{
-			Implementation->GetViewLocation(OutLocation, OutZoomAmount);
+			FVector2f TempLocation;
+			Implementation->GetViewLocation(TempLocation, OutZoomAmount);
+			OutLocation = FVector2D(TempLocation);
 		}
+	}
+	virtual void GetViewLocation(FVector2f& OutLocation, float& OutZoomAmount)
+	{
+		FVector2D TempLocation;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		GetViewLocation(TempLocation, OutZoomAmount);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		OutLocation = UE::Slate::CastToVector2f(TempLocation);
 	}
 
 	/**

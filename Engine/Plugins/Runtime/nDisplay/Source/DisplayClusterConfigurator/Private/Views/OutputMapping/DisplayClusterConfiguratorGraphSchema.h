@@ -25,10 +25,10 @@ struct FDisplayClusterConfiguratorSchemaAction_NewNode : public FEdGraphSchemaAc
 
 public:
 	FDisplayClusterConfiguratorSchemaAction_NewNode();
-	FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, FVector2D InPresetSize, FText InDescription, FText InTooltip);
+	FDisplayClusterConfiguratorSchemaAction_NewNode(EClusterItemType InItemType, const UE::Slate::FDeprecateVector2DParameter& InPresetSize, FText InDescription, FText InTooltip);
 
 	//~ Begin FEdGraphSchemaAction Interface
-	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override;
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
 
 private:
@@ -36,7 +36,7 @@ private:
 	EClusterItemType ItemType;
 
 	UPROPERTY()
-	FVector2D PresetSize;
+	FDeprecateSlateVector2D PresetSize;
 };
 
 UCLASS()

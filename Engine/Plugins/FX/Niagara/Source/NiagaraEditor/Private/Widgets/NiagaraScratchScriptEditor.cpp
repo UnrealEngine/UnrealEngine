@@ -180,7 +180,9 @@ void FNiagaraGraphTabHistory::SaveHistory()
 		TSharedPtr<SNiagaraScratchPadScriptEditor> Editor = GraphEditor.Pin();
 		if (Editor->GetGraphEditor())
 		{
-			Editor->GetGraphEditor()->GetViewLocation(SavedLocation, SavedZoomAmount);
+			FVector2f ViewLocation;
+			Editor->GetGraphEditor()->GetViewLocation(ViewLocation, SavedZoomAmount);
+			SavedLocation = ViewLocation;
 			Editor->GetGraphEditor()->GetViewBookmark(SavedBookmarkId);
 		}
 	}

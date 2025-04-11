@@ -97,7 +97,7 @@ public:
 	 */
 	FMaterialGraphTabHistory(TSharedPtr<FDocumentTabFactory> InFactory, TSharedPtr<FTabPayload> InPayload)
 		: FGenericTabHistory(InFactory, InPayload)
-		, SavedLocation(FVector2D::ZeroVector)
+		, SavedLocation(FVector2f::ZeroVector)
 		, SavedZoomAmount(INDEX_NONE)
 	{
 
@@ -113,7 +113,7 @@ private:
 	/** The graph editor represented by this history node. While this node is inactive, the graph editor is invalid */
 	TWeakPtr< class SGraphEditor > GraphEditor;
 	/** Saved location the graph editor was at when this history node was last visited */
-	FVector2D SavedLocation;
+	FDeprecateSlateVector2D SavedLocation;
 	/** Saved zoom the graph editor was at when this history node was last visited */
 	float SavedZoomAmount;
 	/** Saved bookmark ID the graph editor was at when this history node was last visited */

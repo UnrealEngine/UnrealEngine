@@ -83,7 +83,7 @@ private:
 			Editor.Pin()->SetCurrentMode(FWidgetBlueprintApplicationModes::GraphMode);
 
 			// Figure out a decent place to stick the node
-			const FVector2D NewNodePos = TargetGraph->GetGoodPlaceForNewNode();
+			const FVector2f NewNodePos = TargetGraph->GetGoodPlaceForNewNode();
 
 			Action->PerformAction(TargetGraph, nullptr, NewNodePos);
 		}

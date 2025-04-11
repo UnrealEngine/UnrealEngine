@@ -514,7 +514,7 @@ void FAvaPlaybackGraphEditor::CreateComment()
 	if (GraphEditor.IsValid())
 	{
 		FAvaPlaybackAction_NewComment CommentAction;
-		CommentAction.PerformAction(GraphEditor->GetCurrentGraph(), nullptr, GraphEditor->GetPasteLocation());
+		CommentAction.PerformAction(GraphEditor->GetCurrentGraph(), nullptr, GraphEditor->GetPasteLocation2f());
 	}
 }
 
@@ -695,7 +695,7 @@ void FAvaPlaybackGraphEditor::PasteNodes()
 {
 	if (GraphEditor.IsValid())
 	{
-		PasteNodesHere(GraphEditor->GetPasteLocation());
+		PasteNodesHere(GraphEditor->GetPasteLocation2f());
 	}
 }
 

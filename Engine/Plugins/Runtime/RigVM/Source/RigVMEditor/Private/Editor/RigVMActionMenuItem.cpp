@@ -225,12 +225,12 @@ FRigVMActionMenuItem::FRigVMActionMenuItem(UBlueprintNodeSpawner const* NodeSpaw
 }
 
 //------------------------------------------------------------------------------
-UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, FVector2D const Location, bool bSelectNewNode/* = true*/)
+UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
 	using namespace FBlueprintMenuActionItemImpl;
 	FScopedTransaction Transaction(LOCTEXT("AddNodeTransaction", "Add Node"));
 	
-	FVector2D ModifiedLocation = Location;
+	FVector2f ModifiedLocation = Location;
 	if (FromPin != nullptr)
 	{
 		// for input pins, a new node will generally overlap the node being
@@ -271,7 +271,7 @@ UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGrap
 		const TSet<UEdGraphNode*> OldNodes(ParentGraph->Nodes);
 
 		bool bNewNode = false;
-		LastSpawnedNode = InvokeAction(Action, ParentGraph, ModifiedLocation, BindingsSubset, /*out*/ bNewNode);
+		LastSpawnedNode = InvokeAction(Action, ParentGraph, FDeprecateSlateVector2D(ModifiedLocation), BindingsSubset, /*out*/ bNewNode);
 
 		TArray<UEdGraphNode*> NewNodes = TSet<UEdGraphNode*>(ParentGraph->Nodes).Difference(OldNodes).Array();
 		// could already be an existent node, so we have to add here (can't 
@@ -312,7 +312,7 @@ UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGrap
 }
 
 //------------------------------------------------------------------------------
-UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, FVector2D const Location, bool bSelectNewNode/* = true*/)
+UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode/* = true*/)
 {
 	UEdGraphPin* FromPin = nullptr;
 	if (FromPins.Num() > 0)

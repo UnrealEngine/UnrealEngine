@@ -308,7 +308,7 @@ void FAIGraphEditor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> CurrentGraphEditor = UpdateGraphEdPtr.Pin())
 	{
-		PasteNodesHere(CurrentGraphEditor->GetPasteLocation());
+		PasteNodesHere(CurrentGraphEditor->GetPasteLocation2f());
 	}
 }
 
@@ -523,7 +523,7 @@ void FAIGraphEditor::OnCreateComment()
 		TSharedPtr<FEdGraphSchemaAction> Action = EdGraph->GetSchema()->GetCreateCommentAction();
 		if (Action.IsValid())
 		{
-			Action->PerformAction(EdGraph, nullptr, FVector2D());
+			Action->PerformAction(EdGraph, nullptr, FVector2f());
 		}
 	}
 }

@@ -762,10 +762,10 @@ void FTG_Editor::OnCreateComment()
 		FTG_EdGraphSchemaAction_NewComment CommentAction;
 
 		TSharedPtr<SGraphEditor> GraphEditorPtr = SGraphEditor::FindGraphEditorForGraph(TG_EdGraph);
-		FVector2D Location = FVector2D::ZeroVector;
+		FVector2f Location = FVector2f::ZeroVector;
 		if (GraphEditorPtr)
 		{
-			Location = GraphEditorPtr->GetPasteLocation();
+			Location = GraphEditorPtr->GetPasteLocation2f();
 		}
 
 		CommentAction.PerformAction(TG_EdGraph, nullptr, Location);
@@ -1370,7 +1370,7 @@ void FTG_Editor::PasteNodes()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = GraphEditorWidget)
 	{
-		PasteNodesHere(FocusedGraphEd->GetPasteLocation(), FocusedGraphEd->GetCurrentGraph());
+		PasteNodesHere(FocusedGraphEd->GetPasteLocation2f(), FocusedGraphEd->GetCurrentGraph());
 	}
 }
 

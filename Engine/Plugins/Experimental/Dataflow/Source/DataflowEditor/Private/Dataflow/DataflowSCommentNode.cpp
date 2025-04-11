@@ -26,7 +26,7 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode> FAssetS
 //
 //  Created comment node
 //
-UEdGraphNode* FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode)
+UEdGraphNode* FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
 {
 	constexpr float MinSizeX = 500.f;
 	constexpr float MinSizeY = 250.f;
@@ -34,10 +34,10 @@ UEdGraphNode* FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode::Perf
 	// set default bounds 
 	FSlateRect Bounds
 	{
-		(float)Location.X,
-		(float)Location.Y,
-		(float)Location.X + MinSizeX,
-		(float)Location.Y + MinSizeY
+		Location.X,
+		Location.Y,
+		Location.X + MinSizeX,
+		Location.Y + MinSizeY
 	};
 	GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.0f);
 

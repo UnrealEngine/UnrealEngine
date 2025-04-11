@@ -23,6 +23,7 @@
 #include "GraphEditorActions.h"
 #include "SGraphPanel.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "IDocumentation.h"
 
 #include "Views/OutputMapping/IDisplayClusterConfiguratorViewOutputMapping.h"
@@ -620,7 +621,8 @@ void SDisplayClusterConfiguratorGraphEditor::PasteNodes()
 	{
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteClusterItems", "Paste Cluster {0}|plural(one=Item, other=Items)"), NumClusterItems));
 
-		TArray<UObject*> PastedObjects = UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterItemsFromClipboard(TargetObjects, GetPasteLocation() / ViewScale);
+		FVector2D PasteLocation = GetPasteLocation2f() / ViewScale;
+		TArray<UObject*> PastedObjects = UE::DisplayClusterConfiguratorClusterEditorUtils::PasteClusterItemsFromClipboard(TargetObjects, PasteLocation);
 		if (PastedObjects.Num() > 0)
 		{
 			Toolkit->GetEditorData()->MarkPackageDirty();

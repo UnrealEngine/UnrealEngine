@@ -292,7 +292,9 @@ FReply SGraphTitleBarAddNewBookmark::OnAddButtonClicked()
 		{
 			FEditedDocumentInfo NewBookmarkInfo;
 			NewBookmarkInfo.EditedObjectPath = FocusedGraph;
-			EditorContext->GetViewLocation(NewBookmarkInfo.SavedViewOffset, NewBookmarkInfo.SavedZoomAmount);
+			FVector2D Location;
+			EditorContext->GetViewLocation(Location, NewBookmarkInfo.SavedZoomAmount);
+			NewBookmarkInfo.SavedViewOffset = Location;
 			if (FBPEditorBookmarkNode* NewNode = EditorContext->AddBookmark(CurrentNameText, NewBookmarkInfo))
 			{
 				EditorContext->SetViewLocation(NewBookmarkInfo.SavedViewOffset, NewBookmarkInfo.SavedZoomAmount, NewNode->NodeGuid);

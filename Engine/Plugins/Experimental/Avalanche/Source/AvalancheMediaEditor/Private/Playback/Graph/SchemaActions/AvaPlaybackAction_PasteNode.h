@@ -20,7 +20,7 @@ struct FAvaPlaybackAction_PasteNode : public FEdGraphSchemaAction
 	//FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph
 		, UEdGraphPin* FromPin
-		, const FVector2D Location
+		, const FVector2f& Location
 		, bool bSelectNewNode = true) override;
 	//~FEdGraphSchemaAction Interface
 };

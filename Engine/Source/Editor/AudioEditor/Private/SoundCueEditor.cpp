@@ -609,7 +609,7 @@ bool FSoundCueEditor::CanDeleteInput() const
 void FSoundCueEditor::OnCreateComment()
 {
 	FSoundCueGraphSchemaAction_NewComment CommentAction;
-	CommentAction.PerformAction(SoundCue->SoundCueGraph, NULL, SoundCueGraphEditor->GetPasteLocation());
+	CommentAction.PerformAction(SoundCue->SoundCueGraph, NULL, SoundCueGraphEditor->GetPasteLocation2f());
 }
 
 TSharedRef<SGraphEditor> FSoundCueEditor::CreateGraphEditorWidget()
@@ -938,7 +938,7 @@ bool FSoundCueEditor::CanCopyNodes() const
 
 void FSoundCueEditor::PasteNodes()
 {
-	PasteNodesHere(SoundCueGraphEditor->GetPasteLocation());
+	PasteNodesHere(SoundCueGraphEditor->GetPasteLocation2f());
 }
 
 void FSoundCueEditor::PasteNodesHere(const FVector2D& Location)

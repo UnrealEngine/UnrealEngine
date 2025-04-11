@@ -1070,7 +1070,7 @@ FReply SGraphPanel::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const 
 		const FVector2f DoubleClickPositionInGraphSpace = PanelCoordToGraphCoord(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
 
 		const UEdGraphSchema* Schema = GraphObj->GetSchema();
-		Schema->OnPinConnectionDoubleCicked(Pin1, Pin2, FVector2D(DoubleClickPositionInGraphSpace));
+		Schema->OnPinConnectionDoubleCicked(Pin1, Pin2, DoubleClickPositionInGraphSpace);
 	}
 	else if (!PreviousFrameSplineOverlap.GetCloseToSpline())
 	{
@@ -1382,7 +1382,7 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 			{
 				if (PassesAssetReferenceFilter(DroppedAssetData))
 				{
-					GraphObj->GetSchema()->DroppedAssetsOnGraph( DroppedAssetData, FVector2D(NodeAddPosition), GraphObj );
+					GraphObj->GetSchema()->DroppedAssetsOnGraph( DroppedAssetData, NodeAddPosition, GraphObj );
 				}
 				return FReply::Handled();
 			}
@@ -1910,7 +1910,7 @@ private:
 			const UEdGraphSchema* Schema = GraphObj->GetSchema();
 
 			float NewNodePosY = NodeToPins.Key->NodePosY + (AlignmentDelta / NodeToPins.Value.Num());
-			Schema->SetNodePosition(NodeToPins.Key, FVector2D(NodeToPins.Key->NodePosX, NewNodePosY));
+			Schema->SetNodePosition(NodeToPins.Key, FVector2f(NodeToPins.Key->NodePosX, NewNodePosY));
 	
 			VisitedNodes.Add(Node);
 			VisitedNodes.Add(NodeToPins.Key);

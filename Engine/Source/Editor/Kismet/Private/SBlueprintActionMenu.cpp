@@ -30,6 +30,7 @@
 #include "Layout/Children.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "SBlueprintContextTargetMenu.h"
 #include "SBlueprintNamespaceEntry.h"
 #include "SBlueprintPalette.h"
@@ -83,14 +84,14 @@ struct FBlueprintAction_PromoteVariable : public FEdGraphSchemaAction
 	}
 
 	// FEdGraphSchemaAction interface
-	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override
+	virtual UEdGraphNode* PerformAction( class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override
 	{
 		if( ( ParentGraph != NULL ) && ( FromPin != NULL ) )
 		{
 			UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(ParentGraph);
 			if( ( MyBlueprintEditor.IsValid() == true ) && ( Blueprint != NULL ) )
 			{
-				MyBlueprintEditor.Pin()->DoPromoteToVariable( Blueprint, FromPin, bToMemberVariable, &Location );
+				MyBlueprintEditor.Pin()->DoPromoteToVariable2f( Blueprint, FromPin, bToMemberVariable, Location);
 			}
 		}
 		return NULL;		

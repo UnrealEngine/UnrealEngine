@@ -637,7 +637,7 @@ void SDataflowGraphEditor::CreateComment()
 		const TSharedPtr<SGraphEditor>& InGraphEditor = SharedThis(GetGraphEditor());
 
 		TSharedPtr<FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode> CommentAction = FAssetSchemaAction_Dataflow_CreateCommentNode_DataflowEdNode::CreateAction(EdGraph.Get(), InGraphEditor);
-		CommentAction->PerformAction(EdGraph.Get(), nullptr, GetGraphEditor()->GetPasteLocation(), false);
+		CommentAction->PerformAction(EdGraph.Get(), nullptr, GetGraphEditor()->GetPasteLocation2f(), false);
 	}
 }
 

@@ -50,7 +50,7 @@ public:
 protected:
 	UEdGraph* GraphObj;
 	TArray<UEdGraphPin*> DraggedFromPins;
-	FVector2D NewNodePosition;
+	FDeprecateSlateVector2D NewNodePosition;
 	bool AutoExpandActionMenu;
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;

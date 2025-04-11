@@ -83,7 +83,7 @@ private:
 	bool bActionExecuted = false;
 
 	TArray<UEdGraphPin*> DraggedFromPins;
-	FVector2D NewNodePosition = FVector2D::ZeroVector;
+	FDeprecateSlateVector2D NewNodePosition = FVector2f::ZeroVector;
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;
 	FClosedReason OnCloseReasonCallback;

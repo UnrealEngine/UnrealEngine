@@ -26,7 +26,7 @@ public:
 	//~ Begin FEdGraphSchemaAction
 	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph
 		, UEdGraphPin* FromPin
-		, const FVector2D Location
+		, const FVector2f& Location
 		, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction
 
