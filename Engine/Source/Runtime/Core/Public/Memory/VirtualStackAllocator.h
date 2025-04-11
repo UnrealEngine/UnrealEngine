@@ -6,6 +6,7 @@
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMemory.h"
 #include "Misc/AssertionMacros.h"
+#include "AutoRTFM.h"
 
 #if PLATFORM_HAS_ASAN_INCLUDE
 #include <sanitizer/asan_interface.h>
@@ -110,7 +111,10 @@ private:
 		check(RestorePointer <= NextAllocationStart);
 
 #if PLATFORM_HAS_ASAN_INCLUDE
-		ASAN_POISON_MEMORY_REGION(RestorePointer, static_cast<uint8*>(NextAllocationStart) - static_cast<uint8*>(RestorePointer));
+		UE_AUTORTFM_OPEN
+		{
+			ASAN_POISON_MEMORY_REGION(RestorePointer, static_cast<uint8*>(NextAllocationStart) - static_cast<uint8*>(RestorePointer));
+		};
 #endif
 
 		NextAllocationStart = RestorePointer;
@@ -123,14 +127,15 @@ private:
 	// Frees unused pages according to the current decommit mode
 	void DecommitUnusedPages();
 
+	// VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
     FPlatformMemory::FPlatformVirtualMemoryBlock VirtualMemory;
-
     void* NextUncommittedPage = nullptr;
-    void* NextAllocationStart = nullptr;
+	void* RecentHighWaterMark = nullptr;
+
+	void* NextAllocationStart = nullptr;
 
     size_t TotalReservationSize;
     const size_t PageSize;
 
 	EVirtualStackAllocatorDecommitMode DecommitMode = EVirtualStackAllocatorDecommitMode::AllOnDestruction;
-	void* RecentHighWaterMark = nullptr;
 };

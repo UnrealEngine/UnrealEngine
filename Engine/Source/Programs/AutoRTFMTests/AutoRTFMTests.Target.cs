@@ -12,6 +12,9 @@ public class AutoRTFMTestsTarget : TargetRules
 	[CommandLine("-AllowLogFile")]
 	public bool bAllowLogFile = false;
 
+	[CommandLine("-NoVirtualStackAllocator")]
+	public bool bForceNoVirtualStackAllocator = false;
+
 	public AutoRTFMTestsTarget(TargetInfo Target) : base(Target)
 	{
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
@@ -42,7 +45,14 @@ public class AutoRTFMTestsTarget : TargetRules
 			 bUseAutoRTFMCompiler = true;
 		}
 
+		// Match FortniteServer FName settings.
 		bFNameOutlineNumber = true;
+
+		// Match FortniteServer VirtualStackAllocator settings.
+		if (!bForceNoVirtualStackAllocator) 
+		{
+			GlobalDefinitions.Add("UE_USE_VIRTUAL_STACK_ALLOCATOR_FOR_SCRIPT_VM=1");
+		}
 
 		MinCpuArchX64 = MinimumCpuArchitectureX64.AVX;
 

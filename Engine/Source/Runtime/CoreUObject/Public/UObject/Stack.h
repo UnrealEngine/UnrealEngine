@@ -23,40 +23,17 @@ DECLARE_LOG_CATEGORY_EXTERN(LogScriptFrame, Warning, All);
 FORCEINLINE void* UeVstackAllocHelper(FVirtualStackAllocator* Allocator, size_t Size, size_t Align)
 {
 	if (Size == 0)
-		return nullptr;
-
-	void* Result;
-
-	if (!AutoRTFM::IsClosed())
 	{
-		Result = Allocator->Allocate(Size, (Align < 16) ? 16 : Align);
+		return nullptr;	
 	}
-	else
+	if (Align < 16)
 	{
-		// in transactional code we redirect the virtual stack allocator to FMemory::Malloc
-		// until we properly implement a transaction-friendly stack allocator
-		Result = AutoRTFM::Open([Size, Align]
-		{
-			return FMemory::Malloc(Size, Align);
-		});
-
-		// for these 'stack' allocations we call Free on both commit and abort, since
-		// the call frame that these would have otherwise existed in will always be
-		// returned from by the time we commit or abort
-		AutoRTFM::OnCommit([Result]
-		{
-			FMemory::Free(Result);
-		});
-
-		AutoRTFM::OnAbort([Result]
-		{
-			FMemory::Free(Result);
-		});
+		Align = 16;
 	}
-
-	return Result;
+	return Allocator->Allocate(Size, Align);
 }
-#define UE_VSTACK_MAKE_FRAME(Name, VirtualStackAllocatorPtr) FScopedStackAllocatorBookmark Name = VirtualStackAllocatorPtr->CreateScopedBookmark()
+
+#define UE_VSTACK_MAKE_FRAME(Name, VirtualStackAllocatorPtr) FScopedStackAllocatorBookmark Name = (VirtualStackAllocatorPtr)->CreateScopedBookmark()
 #define UE_VSTACK_ALLOC(VirtualStackAllocatorPtr, Size) UeVstackAllocHelper((VirtualStackAllocatorPtr), (Size), 0) 
 #define UE_VSTACK_ALLOC_ALIGNED(VirtualStackAllocatorPtr, Size, Align) UeVstackAllocHelper((VirtualStackAllocatorPtr), (Size), (Align))
 #else

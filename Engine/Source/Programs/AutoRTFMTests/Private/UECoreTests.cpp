@@ -18,11 +18,13 @@
 #include "Internationalization/TextHistory.h"
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
+#include "Memory/VirtualStackAllocator.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/NameTypes.h"
+#include "UObject/Stack.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 #include "MyAutoRTFMTestObject.h"
@@ -3048,4 +3050,104 @@ TEST_CASE("BlueprintExceptionInfo.Tracepoint")
 			check(TracepointExceptionInfo.GetType() == EBlueprintExceptionType::Tracepoint);
 		}
 	});
+}
+
+TEST_CASE("FVirtualStackAllocator.NestedFrames")
+{
+	// This test case is loosely adapted from "Testing FVirtualStackAllocator ThreadSingleton and Macros" 
+	// in VirtualStackAllocatorTests.cpp.
+	FVirtualStackAllocator Allocator(32768, EVirtualStackAllocatorDecommitMode::ExcessOnStackEmpty);
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		UE_VSTACK_MAKE_FRAME(Bookmark, &Allocator);
+		const size_t InitialBytes = Allocator.GetAllocatedBytes();
+
+		REQUIRE(InitialBytes == 0);
+
+		void* Alloc1 = UE_VSTACK_ALLOC(&Allocator, 64);
+
+		const size_t BytesAfterAlloc1 = Allocator.GetAllocatedBytes();
+		REQUIRE(BytesAfterAlloc1 == 64);
+
+		{
+			UE_VSTACK_MAKE_FRAME(NestedBookmark, &Allocator);
+
+			void* Alloc2 = UE_VSTACK_ALLOC_ALIGNED(&Allocator, 128, 128);
+			const size_t BytesAfterAlloc2 = Allocator.GetAllocatedBytes();
+			// 64 byte initial alloc, 64 bytes padding, 128 byte allocation --> 256 bytes
+			REQUIRE(BytesAfterAlloc2 == 256);
+		}
+
+		const size_t BytesBeforeCommit = Allocator.GetAllocatedBytes();
+		REQUIRE(BytesBeforeCommit == BytesAfterAlloc1);
+	});
+
+	// All the stack allocations should automatically disappear at the end of their scope.
+	size_t BytesAfterScopeEnds = Allocator.GetAllocatedBytes();
+	REQUIRE(BytesAfterScopeEnds == 0);
+
+	{
+		UE_VSTACK_MAKE_FRAME(Bookmark, &Allocator);
+		UE_VSTACK_ALLOC(&Allocator, 64);
+
+		const size_t BytesAfterAlloc1 = Allocator.GetAllocatedBytes();
+		REQUIRE(BytesAfterAlloc1 == 64);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			UE_VSTACK_MAKE_FRAME(NestedBookmark, &Allocator);
+			UE_VSTACK_ALLOC(&Allocator, 256);
+	
+			AutoRTFM::AbortTransaction();
+		});
+
+		// All of the work in the aborted block should have been undone.
+		const size_t BytesAfterAbort = Allocator.GetAllocatedBytes();
+		REQUIRE(BytesAfterAbort == BytesAfterAlloc1);
+	}
+
+	// All the stack allocations should automatically disappear at the end of their scope.
+	BytesAfterScopeEnds = Allocator.GetAllocatedBytes();
+	REQUIRE(BytesAfterScopeEnds == 0);
+}
+
+static void RunVStackAllocTest(FVirtualStackAllocator* Allocator, int Iterations)
+{
+	AutoRTFM::Testing::Commit([&]
+	{
+		// We should be able to VALLOC safely in a tight loop and never exhaust memory.
+		for (int Count = 0; Count < Iterations; ++Count)
+		{
+			UE_VSTACK_MAKE_FRAME(Bookmark, Allocator);
+			UE_VSTACK_ALLOC(Allocator, 1234);
+			UE_VSTACK_ALLOC_ALIGNED(Allocator, 5678, 64);
+			UE_VSTACK_ALLOC(Allocator, 23456);
+			UE_VSTACK_ALLOC_ALIGNED(Allocator, 345678, 128);
+		}
+	});
+}
+
+TEST_CASE("FVirtualStackAllocator.PreventsOOM")
+{
+	// `AllOnDestruction` is the decommit mode used by FBlueprintContext.
+	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
+
+	// This test case takes a while with the memory validator on, because it wants to do a validation 
+	// check on every iteration through the loop. So we temporarily disable validation for efficiency.
+	AutoRTFM::EMemoryValidationLevel OriginalLevel = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
+	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Disabled);
+
+	RunVStackAllocTest(&Allocator, 1'000'000);
+
+	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(OriginalLevel);
+}
+
+TEST_CASE("FVirtualStackAllocator.PreventsOOMIsValidationSafe")
+{
+	// The PreventsOOM test case (immediately above) disables the memory validator in order to run quickly.
+	// This test case replicates the above test with the validator on, and runs for fewer iterations, to
+	// prove that it's safe.
+	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
+	RunVStackAllocTest(&Allocator, 100);
 }

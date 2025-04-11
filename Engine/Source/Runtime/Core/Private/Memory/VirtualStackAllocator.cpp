@@ -6,6 +6,7 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformProcess.h"
 #include "Templates/AlignmentTemplates.h"
+#include "AutoRTFM.h"
 
 LLM_DEFINE_TAG(VirtualStackAllocator);
 
@@ -28,6 +29,7 @@ FScopedStackAllocatorBookmark::~FScopedStackAllocatorBookmark()
     }
 }
 
+UE_AUTORTFM_NOAUTORTFM // Virtual stacks should be created outside of the AutoRTFM transaction.
 FVirtualStackAllocator::FVirtualStackAllocator(size_t RequestedStackSize, EVirtualStackAllocatorDecommitMode Mode)
     : PageSize(FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()),
 	DecommitMode(Mode)
@@ -47,9 +49,10 @@ FVirtualStackAllocator::FVirtualStackAllocator(size_t RequestedStackSize, EVirtu
 	}
 }
 
+UE_AUTORTFM_NOAUTORTFM // Virtual stacks should be destroyed outside of the AutoRTFM transaction.
 FVirtualStackAllocator::~FVirtualStackAllocator()
 {
-    check(GetAllocatedBytes() == 0);
+	check(GetAllocatedBytes() == 0);
 	if (NextUncommittedPage != nullptr)
 	{
 		VirtualMemory.FreeVirtual();
@@ -69,38 +72,47 @@ void* FVirtualStackAllocator::Allocate(size_t Size, size_t Alignment)
 			FPlatformMemory::OnOutOfMemory(Size, Alignment);
 		}
 
-		// After the high water mark is established, needing to commit pages should be rare
-		if (UNLIKELY(AllocationEnd > NextUncommittedPage))
+		// VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
+ 		UE_AUTORTFM_OPEN
 		{
-			// We need to commit some more pages. Let's see how many
-			uintptr_t RequiredAdditionalCommit = PointerDifference(AllocationEnd, NextUncommittedPage);
-			// CommitByPtr doesn't round up the size for you
-			size_t SizeToCommit = Align(RequiredAdditionalCommit, PageSize);
-			VirtualMemory.CommitByPtr(NextUncommittedPage, SizeToCommit);
+			// After the high water mark is established, needing to commit pages should be rare.
+			if (UNLIKELY(AllocationEnd > NextUncommittedPage))
+			{
+				// We need to commit some more pages. Let's see how many
+				uintptr_t RequiredAdditionalCommit = PointerDifference(AllocationEnd, NextUncommittedPage);
+				// CommitByPtr doesn't round up the size for you
+				size_t SizeToCommit = Align(RequiredAdditionalCommit, PageSize);
+				// We must commit new pages in the open, and pages will (harmlessly) remain committed even if the AutoRTFM transaction is aborted.
+				VirtualMemory.CommitByPtr(NextUncommittedPage, SizeToCommit);
+ 
+				LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, NextUncommittedPage, SizeToCommit, LLM_TAG_NAME(VirtualStackAllocator)));
+ 
+				NextUncommittedPage = Align(AllocationEnd, PageSize);
+			};
 
-			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Default, NextUncommittedPage, SizeToCommit, LLM_TAG_NAME(VirtualStackAllocator)));
-
-			NextUncommittedPage = Align(AllocationEnd, PageSize);
-		}
-
-		if ((char*)AllocationEnd > (char*)RecentHighWaterMark)
-		{
-			RecentHighWaterMark = Align(AllocationEnd, PageSize);
-		}
+			if ((char*)AllocationEnd > (char*)RecentHighWaterMark)
+			{
+				RecentHighWaterMark = Align(AllocationEnd, PageSize);
+			}
+		};
 
 		NextAllocationStart = AllocationEnd;
 
 #if PLATFORM_HAS_ASAN_INCLUDE
-		ASAN_UNPOISON_MEMORY_REGION(AllocationStart, Size);
+		UE_AUTORTFM_OPEN
+		{
+			ASAN_UNPOISON_MEMORY_REGION(AllocationStart, Size);
+		};
 #endif
 	}
  
     return AllocationStart;
 }
 
+UE_AUTORTFM_ALWAYS_OPEN // VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
 void FVirtualStackAllocator::DecommitUnusedPages()
 {
-	// This should only be called when the allocator is empty
+	// We can only decommit unused pages when the allocator is empty.
 	check(NextAllocationStart == VirtualMemory.GetVirtualPointer());
 
 	if (DecommitMode == EVirtualStackAllocatorDecommitMode::AllOnStackEmpty)
