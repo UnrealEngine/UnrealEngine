@@ -1080,7 +1080,7 @@ bool FPropertyBindingBindingCollection::CopyProperty(const FPropertyBindingCopyI
 	
 	if (SourceStructView.IsValid() && TargetStructView.IsValid())
 	{
-		check(FStructUtils::TheSameLayout(SourceStructView.GetStruct(), Copy.SourceStructType) 
+		check(SourceStructView.GetStruct() == Copy.SourceStructType
 			|| (SourceStructView.GetStruct() && SourceStructView.GetStruct()->IsChildOf(Copy.SourceStructType)));
 			
 		uint8* SourceAddress = GetAddress(SourceStructView, Copy.SourceIndirection, Copy.SourceLeafProperty);

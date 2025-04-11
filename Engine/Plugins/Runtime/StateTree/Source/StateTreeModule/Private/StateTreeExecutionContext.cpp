@@ -2600,7 +2600,7 @@ FStateTreeIndex16 FStateTreeExecutionContext::CollectExternalData(const UStateTr
 
 bool FStateTreeExecutionContext::SetGlobalParameters(const FInstancedPropertyBag& Parameters)
 {
-	if (ensureMsgf(RootStateTree.GetDefaultParameters().HasSameLayout(Parameters),
+	if (ensureMsgf(RootStateTree.GetDefaultParameters().GetPropertyBagStruct() == Parameters.GetPropertyBagStruct(),
 		TEXT("Parameters must be of the same struct type. Make sure to migrate the provided parameters to the same type as the StateTree default parameters.")))
 	{
 		Storage.SetGlobalParameters(Parameters);
