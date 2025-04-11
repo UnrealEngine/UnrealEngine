@@ -187,7 +187,7 @@ public:
 	}
 	void RecenterRootTransform()
 	{
-		FScopedTransaction Transaction(LOCTEXT("RecenterRootTransform", "Recenter Root Transform"));
+		FScopedTransaction Transaction(LOCTEXT("RecenterRootTransform", "Re-center Root Transform"));
 
 		TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 
