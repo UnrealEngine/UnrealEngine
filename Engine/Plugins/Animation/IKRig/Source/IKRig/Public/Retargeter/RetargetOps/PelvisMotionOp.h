@@ -154,6 +154,9 @@ struct IKRIG_API FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 
 	FVector GetPelvisTranslationOffset() const;
 
+	UPROPERTY()
+	FIKRetargetPelvisMotionOpSettings Settings;
+
 private:
 
 	void Reset();
@@ -171,9 +174,6 @@ private:
 	void EncodePose(const TArray<FTransform> &SourceGlobalPose);
 	
 	void DecodePose(TArray<FTransform> &OutTargetGlobalPose);
-
-	UPROPERTY()
-	FIKRetargetPelvisMotionOpSettings Settings;
 
 	// transient work data
 	FPelvisSource Source;
@@ -210,6 +210,26 @@ public:
 	 * @param InSettings a FIKRetargetPelvisMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	void SetSettings(FIKRetargetPelvisMotionOpSettings InSettings);
+
+	/* Set the pelvis bone for the source.
+	 * @param InSourcePelvisBone the name of the pelvis bone on the source skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSourcePelvisBone(const FName InSourcePelvisBone);
+
+	/* Get the pelvis bone for the source.
+	 * @return the name of the pelvis bone on the source skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FName GetSourcePelvisBone();
+
+	/* Set the pelvis bone for the target.
+	 * @param InTargetPelvisBone the name of the pelvis bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetTargetPelvisBone(const FName InTargetPelvisBone);
+
+	/* Get the pelvis bone for the target.
+	 * @return the name of the pelvis bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FName GetTargetPelvisBone();
 };
 
 #if WITH_EDITOR

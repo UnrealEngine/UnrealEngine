@@ -185,6 +185,26 @@ public:
 	 * @param InSettings a FIKRetargetRootMotionOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	void SetSettings(FIKRetargetRootMotionOpSettings InSettings);
+
+	/* Set the root bone for the source.
+	 * @param InSourceRootBone the name of the root bone on the source skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetSourceRootBone(const FName InSourceRootBone);
+
+	/* Get the root bone for the source.
+	 * @return the name of the root bone on the source skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FName GetSourceRootBone();
+
+	/* Set the root bone for the target.
+	 * @param InTargetRootBone the name of the root bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	void SetTargetRootBone(const FName InTargetRootBone);
+
+	/* Get the root bone for the target.
+	 * @return the name of the root bone on the target skeleton. */
+	UFUNCTION(BlueprintCallable, Category = Settings)
+	FName GetTargetRootBone();
 };
 
 //

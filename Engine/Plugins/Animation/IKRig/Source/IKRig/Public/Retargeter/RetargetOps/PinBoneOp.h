@@ -196,6 +196,22 @@ public:
 	 * @param InSettings a FIKRetargetPinBoneOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	void SetSettings(FIKRetargetPinBoneOpSettings InSettings);
+
+	/* Clear all the bone pairs */
+	UFUNCTION(BlueprintCallable, Category = BonePairs)
+	void ClearAllBonePairs();
+
+	/* Clear all the bone pairs
+	 * @param InBoneToCopyFrom the name of the bone to copy animation from
+	 * @param InBoneToCopyTo the name of the bone to apply animation to
+	 * NOTE: if the bone to copy to is already present in the op, it will be updated with the new bone to copy from. */
+	UFUNCTION(BlueprintCallable, Category = BonePairs)
+	void SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo);
+
+	/* Get all the bone pairs currently stored in the op.
+	 * @return a map with target bones as keys and source bones as values. */
+	UFUNCTION(BlueprintCallable, Category = BonePairs)
+	TMap<FName,FName> GetAllBonePairs();
 };
 
 //

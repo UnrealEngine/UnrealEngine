@@ -352,4 +352,28 @@ void UIKRetargetPelvisMotionController::SetSettings(FIKRetargetPelvisMotionOpSet
 	OpToControl->SetSettings(&InSettings);
 }
 
+void UIKRetargetPelvisMotionController::SetSourcePelvisBone(const FName InSourcePelvisBone)
+{
+	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
+	Op->Settings.SourcePelvisBone.BoneName = InSourcePelvisBone;
+}
+
+FName UIKRetargetPelvisMotionController::GetSourcePelvisBone()
+{
+	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
+	return Op->Settings.SourcePelvisBone.BoneName;
+}
+
+void UIKRetargetPelvisMotionController::SetTargetPelvisBone(const FName InTargetPelvisBone)
+{
+	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
+	Op->Settings.TargetPelvisBone.BoneName = InTargetPelvisBone;
+}
+
+FName UIKRetargetPelvisMotionController::GetTargetPelvisBone()
+{
+	FIKRetargetPelvisMotionOp* Op = reinterpret_cast<FIKRetargetPelvisMotionOp*>(OpToControl);
+	return Op->Settings.TargetPelvisBone.BoneName;
+}
+
 #undef LOCTEXT_NAMESPACE

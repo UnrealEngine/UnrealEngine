@@ -420,4 +420,44 @@ void UIKRetargetPinBoneController::SetSettings(FIKRetargetPinBoneOpSettings InSe
 	OpToControl->SetSettings(&InSettings);
 }
 
+void UIKRetargetPinBoneController::ClearAllBonePairs()
+{
+	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
+	Op->Settings.BonesToPin.Reset();
+}
+
+void UIKRetargetPinBoneController::SetBonePair(const FName InBoneToCopyFrom, const FName InBoneToCopyTo)
+{
+	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
+
+	// update existing pair with new bone to copy from (if there is one)
+	for (FPinBoneData& BonePair : Op->Settings.BonesToPin)
+	{
+		if (BonePair.BoneToCopyTo == InBoneToCopyTo)
+		{
+			BonePair.BoneToCopyFrom = InBoneToCopyFrom;
+			return;
+		}
+	}
+
+	// needs new bone pair
+	FPinBoneData NewBonePair;
+	NewBonePair.BoneToCopyFrom.BoneName = InBoneToCopyFrom;
+	NewBonePair.BoneToCopyTo.BoneName = InBoneToCopyTo;
+	Op->Settings.BonesToPin.Add(NewBonePair);
+}
+
+TMap<FName, FName> UIKRetargetPinBoneController::GetAllBonePairs()
+{
+	TMap<FName, FName> AllBonePairs;
+	
+	FIKRetargetPinBoneOp* Op = reinterpret_cast<FIKRetargetPinBoneOp*>(OpToControl);
+	for (FPinBoneData& BonePair : Op->Settings.BonesToPin)
+	{
+		AllBonePairs.Add(BonePair.BoneToCopyTo.BoneName, BonePair.BoneToCopyFrom.BoneName);
+	}
+	
+	return MoveTemp(AllBonePairs);
+}
+
 #undef LOCTEXT_NAMESPACE

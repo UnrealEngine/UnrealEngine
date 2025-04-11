@@ -342,4 +342,28 @@ void UIKRetargetRootMotionController::SetSettings(FIKRetargetRootMotionOpSetting
 	OpToControl->SetSettings(&InSettings);
 }
 
+void UIKRetargetRootMotionController::SetSourceRootBone(const FName InSourceRootBone)
+{
+	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
+	Op->Settings.SourceRoot.BoneName = InSourceRootBone;
+}
+
+FName UIKRetargetRootMotionController::GetSourceRootBone()
+{
+	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
+	return Op->Settings.SourceRoot.BoneName;
+}
+
+void UIKRetargetRootMotionController::SetTargetRootBone(const FName InTargetRootBone)
+{
+	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
+	Op->Settings.TargetRoot.BoneName = InTargetRootBone;
+}
+
+FName UIKRetargetRootMotionController::GetTargetRootBone()
+{
+	FIKRetargetRootMotionOp* Op = reinterpret_cast<FIKRetargetRootMotionOp*>(OpToControl);
+	return Op->Settings.TargetRoot.BoneName;
+}
+
 #undef LOCTEXT_NAMESPACE
