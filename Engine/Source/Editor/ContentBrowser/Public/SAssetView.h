@@ -298,6 +298,9 @@ public:
 		/** Allow the asset view to display a custom view registered with the Content Browser module */
 		SLATE_ARGUMENT(bool, AllowCustomView)
 
+		/** If true avoid the creation of all the Major Asset columns */
+		SLATE_ARGUMENT(bool, AvoidMajorAssetColumnsCreation)
+
 		/** Called to check if an asset tag should be display in details view. */
 		SLATE_EVENT( FOnShouldDisplayAssetTag, OnAssetTagWantsToBeDisplayed )
 
@@ -1240,6 +1243,9 @@ private:
 	
 	/** Whether or not to notify about newly selected items on on the next asset sync */
 	bool bShouldNotifyNextAssetSync : 1;
+
+	/** Whether or not the major asset columns should be skipped in the ListView */
+	bool bAvoidMajorAssetColumnsCreation : 1;
 
 	/** The current selection mode used by the asset view */
 	ESelectionMode::Type SelectionMode;

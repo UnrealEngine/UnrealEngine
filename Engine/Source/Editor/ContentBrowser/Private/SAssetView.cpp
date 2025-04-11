@@ -1186,6 +1186,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	bForceShowPluginContent = InArgs._ForceShowPluginContent;
 	bForceHideScrollbar = InArgs._ForceHideScrollbar;
 	bShowDisallowedAssetClassAsUnsupportedItems = InArgs._ShowDisallowedAssetClassAsUnsupportedItems;
+	bAvoidMajorAssetColumnsCreation = InArgs._AvoidMajorAssetColumnsCreation;
 
 	bPendingUpdateThumbnails = false;
 	bShouldNotifyNextAssetSync = true;
@@ -3708,8 +3709,9 @@ bool SAssetView::IsOrganizingFolders() const
 
 void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 {
-	if (CurrentViewType != EAssetViewType::Column &&
-		!(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List))
+	if ((CurrentViewType != EAssetViewType::Column &&
+		!(UE::Editor::ContentBrowser::IsNewStyleEnabled() && CurrentViewType == EAssetViewType::List)) ||
+		(UE::Editor::ContentBrowser::IsNewStyleEnabled() && bAvoidMajorAssetColumnsCreation))
 	{
 		return;
 	}

@@ -2126,6 +2126,7 @@ int32 SAssetListItem::GetGenericThumbnailSize() const
 TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName& ColumnName, FIsSelected InIsSelected)
 {
 	TSharedPtr<SWidget> Content;
+	const FMargin DefaultColumnPadding = FMargin(8.f, 0.f, 0.f, 0.f);
 
 	if (ColumnName == "Name")
 	{
@@ -2158,7 +2159,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 
 		Content = SNew(SBorder)
 		.BorderImage(this, &SAssetViewItem::GetBorderImage)
-		.Padding(0.f)
+		.Padding(DefaultColumnPadding)
 		.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
 		[
 			SNew(SHorizontalBox)
@@ -2168,7 +2169,7 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew( SBox )
+				SNew(SBox)
 				.WidthOverride( this, &SAssetListItem::GetThumbnailBoxSize )
 				.HeightOverride( this, &SAssetListItem::GetThumbnailBoxSize )
 				[
@@ -2194,19 +2195,19 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 			]
 
 			+SHorizontalBox::Slot()
-			.AutoWidth()
 			.Padding(6, 0, 0, 0)
 			.VAlign(VAlign_Center)
 			[
 				SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
 				.Font(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.AssetTileViewNameFont"))
-				.Text( GetNameText() )
+				.Text(GetNameText())
 				.OnBeginTextEdit(this, &SAssetListItem::HandleBeginNameChange)
 				.OnTextCommitted(this, &SAssetListItem::HandleNameCommitted)
 				.OnVerifyTextChanged(this, &SAssetListItem::HandleVerifyNameChanged)
 				.HighlightText(HighlightText)
 				.IsSelected(IsSelectedExclusively)
 				.IsReadOnly(this, &SAssetListItem::IsNameReadOnly)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 				.ColorAndOpacity(this, &SAssetListItem::GetColumnTextColor, InIsSelected)
 			]
 		];
@@ -2232,29 +2233,35 @@ TSharedRef<SWidget> SAssetListItem::GenerateWidgetForColumnNewStyle(const FName&
 	else if (ColumnName == "Class")
 	{
 		Content = SNew(SBox)
+			.Padding(DefaultColumnPadding)
 			.VAlign(VAlign_Center)
 			[
 				SAssignNew(ClassTextWidget, STextBlock)
 				.Text(GetAssetClassText())
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 				.HighlightText(HighlightText)
 			];
 	}
 	else if (ColumnName == "Path")
 	{
-		Content =  SNew(SBox)
+		Content = SNew(SBox)
+			.Padding(DefaultColumnPadding)
 			.VAlign(VAlign_Center)
 			[
 				SAssignNew(PathTextWidget, STextBlock)
 				.Text(GetAssetPathText())
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 				.HighlightText(HighlightText)
 			];
 	}
 	else
 	{
-		Content =  SNew(SBox)
+		Content = SNew(SBox)
+			.Padding(DefaultColumnPadding)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
 				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SAssetListItem::GetAssetTagText, ColumnName)))
 			];
 	}

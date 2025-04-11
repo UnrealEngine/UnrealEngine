@@ -16,6 +16,24 @@ class FNotifyHook;
 class FObjectPropertyNode;
 class FDetailWidgetRow;
 
+namespace UE::Editor::ContentBrowser
+{
+	static bool IsNewStyleEnabled()
+	{
+		static bool bIsNewStyleEnabled = [&]()
+		{
+			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("ContentBrowser.EnableNewStyle")))
+			{
+				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline, @see: UnrealEdGlobals.cpp, UE::Editor::ContentBrowser::EnableContentBrowserNewStyleCVarRegistration."));
+				return CVar->GetBool();
+			}
+			return false;
+		}();
+
+		return bIsNewStyleEnabled;
+	}
+}
+
 /** Property button enums. */
 namespace EPropertyButton
 {

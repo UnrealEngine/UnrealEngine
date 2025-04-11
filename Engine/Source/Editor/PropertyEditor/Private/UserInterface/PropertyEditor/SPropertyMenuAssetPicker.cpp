@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorClipboard.h"
 #include "PropertyEditorCopyPastePrivate.h"
+#include "PropertyEditorHelpers.h"
 #include "Styling/SlateIconFinder.h"
 #include "UserInterface/PropertyEditor/SPropertyEditorAsset.h"
 #include "UserInterface/PropertyEditor/PropertyEditorAssetConstants.h"
@@ -139,6 +140,14 @@ void SPropertyMenuAssetPicker::Construct( const FArguments& InArgs )
 		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateSP(this, &SPropertyMenuAssetPicker::OnAssetEnterPressed);
 		// Use the list view by default
 		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+		// TODO: Remove "PropertyEditorHelpers.h" include when IsNewStyleEnabled will be removed
+		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+		{
+			// Use the large size by default if the new style is enabled
+			AssetPickerConfig.InitialThumbnailSize = EThumbnailSize::Large;
+			// Avoid creating the MajorAsset specific columns
+			AssetPickerConfig.AvoidMajorAssetColumnsCreation = true;
+		}
 		// The initial selection should be the current value
 		AssetPickerConfig.InitialAssetSelection = CurrentObject;
 		// We'll do clearing ourselves
