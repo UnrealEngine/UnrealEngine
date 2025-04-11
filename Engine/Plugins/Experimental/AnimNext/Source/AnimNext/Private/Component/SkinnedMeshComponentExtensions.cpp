@@ -38,6 +38,7 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 		{
 			FAnimNextModuleInstance::RunTaskOnGameThread([WeakComponent = TWeakObjectPtr<USkinnedMeshComponent>(InComponent)]()
 			{
+				SCOPED_NAMED_EVENT(AnimNext_SkinnedMesh_CompleteAndDispatch_GameThread, FColor::Orange);
 				USkinnedMeshComponent* Component = WeakComponent.Get();
 				if (Component == nullptr)
 				{
