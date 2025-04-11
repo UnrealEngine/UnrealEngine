@@ -376,6 +376,8 @@ extern CORE_API void (*GPrintScriptCallStackFn)();
 FEditorScriptExecutionGuard::FEditorScriptExecutionGuard()
 	: bOldGAllowScriptExecutionInEditor(GAllowActorScriptExecutionInEditor)
 {
+	check(IsInGameThread());
+
 	GAllowActorScriptExecutionInEditor = true;
 
 	if( GIsEditor && !FApp::IsGame() )
