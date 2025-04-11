@@ -94,7 +94,7 @@ FPCGMetadataDomainID UPCGData::GetMetadataDomainIDFromSelector(const FPCGAttribu
 	{
 		return PCGMetadataDomainID::Default;
 	}
-	else if (DomainName == PCGDataConstants::GlobalDomainName)
+	else if (DomainName == PCGDataConstants::DataDomainName)
 	{
 		return PCGMetadataDomainID::Data;
 	}
@@ -108,7 +108,7 @@ bool UPCGData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPC
 {
 	if (InDomainID == PCGMetadataDomainID::Data)
 	{
-		InOutSelector.SetDomainName(PCGDataConstants::GlobalDomainName, /*bResetExtraNames=*/false);
+		InOutSelector.SetDomainName(PCGDataConstants::DataDomainName, /*bResetExtraNames=*/false);
 		return true;
 	}
 	else if (InDomainID == PCGMetadataDomainID::Default)
@@ -124,7 +124,7 @@ bool UPCGData::SetDomainFromDomainID(const FPCGMetadataDomainID& InDomainID, FPC
 
 bool UPCGData::MetadataDomainSupportsMultiEntries(const FPCGMetadataDomainID& InDomainID) const
 {
-	// By default, global does not support multi entries
+	// By default, data domain does not support multi entries
 	return InDomainID.IsValid() && InDomainID != PCGMetadataDomainID::Data;
 }
 

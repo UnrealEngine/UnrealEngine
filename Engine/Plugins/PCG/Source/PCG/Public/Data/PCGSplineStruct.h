@@ -23,8 +23,8 @@ enum class EPCGSplineStructProperties : uint8
 	LocalRotation    UMETA(Tooltip = "Rotation component of the control point's transform."),
 	LocalScale       UMETA(Tooltip = "Scale component of the control point's transform."),
 	LocalTransform   UMETA(Tooltip = "Control point's transform."),
-	SplineTransform	 UMETA(Tooltip = "Transform of the spline. Global parameter", PCG_MetadataDomain="Global"),
-	IsClosed		 UMETA(Tooltip = "If the spline is closed. Global parameter", PCG_MetadataDomain="Global"),
+	SplineTransform	 UMETA(Tooltip = "Transform of the spline. Global parameter", PCG_MetadataDomain="Data"),
+	IsClosed		 UMETA(Tooltip = "If the spline is closed. Global parameter", PCG_MetadataDomain="Data"),
 };
 
 enum class EPCGControlPointsAccessorTarget

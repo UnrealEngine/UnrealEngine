@@ -28,7 +28,7 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithD
 	{
 		// Column Sorting
 		FPCGAttributePropertySelector IndexSelector = FPCGAttributePropertySelector::CreateExtraPropertySelector(EPCGExtraProperties::Index);
-		IndexSelector.SetDomainName(PCGDataConstants::GlobalDomainName);
+		IndexSelector.SetDomainName(PCGDataConstants::DataDomainName);
 		
 		AddColumnInfo(Info, SplineData, IndexSelector);
 		Info.SortingColumn = Info.ColumnInfos.Last().Id;

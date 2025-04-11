@@ -34,7 +34,7 @@ ENUM_CLASS_FLAGS(EPCGDataUsage);
 
 namespace PCGDataConstants
 {
-	const FName GlobalDomainName = "Global";
+	const FName DataDomainName = "Data";
 	const FName DefaultDomainName = "Default";
 }
 

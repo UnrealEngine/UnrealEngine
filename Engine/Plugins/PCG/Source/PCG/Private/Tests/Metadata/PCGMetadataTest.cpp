@@ -14,10 +14,10 @@
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_Inherit, FPCGTestBaseClass, "Plugins.PCG.Metadata.Inherit", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_InheritCopy, FPCGTestBaseClass, "Plugins.PCG.Metadata.InheritCopy", PCGTestsCommon::TestFlags)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_InheritWithNoParenting, FPCGTestBaseClass, "Plugins.PCG.Metadata.InheritWithNoParenting", PCGTestsCommon::TestFlags)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_TwoAddEntryToGlobal, FPCGTestBaseClass, "Plugins.PCG.Metadata.TwoAddEntryToGlobal", PCGTestsCommon::TestFlags)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_AddEntriesToGlobal, FPCGTestBaseClass, "Plugins.PCG.Metadata.AddEntriesToGlobal", PCGTestsCommon::TestFlags)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_AddEntriesInPlaceToGlobal, FPCGTestBaseClass, "Plugins.PCG.Metadata.AddEntriesToGlobal", PCGTestsCommon::TestFlags)
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_DelayedAddEntriesToGlobal, FPCGTestBaseClass, "Plugins.PCG.Metadata.DelayedAddEntriesToGlobal", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_TwoAddEntryToData, FPCGTestBaseClass, "Plugins.PCG.Metadata.TwoAddEntryToData", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_AddEntriesToData, FPCGTestBaseClass, "Plugins.PCG.Metadata.AddEntriesToData", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_AddEntriesInPlaceToData, FPCGTestBaseClass, "Plugins.PCG.Metadata.AddEntriesToData", PCGTestsCommon::TestFlags)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPCGMetadataTest_DelayedAddEntriesToData, FPCGTestBaseClass, "Plugins.PCG.Metadata.DelayedAddEntriesToData", PCGTestsCommon::TestFlags)
 
 bool FPCGMetadataTest_Inherit::RunTest(const FString& Parameters)
 {
@@ -223,7 +223,7 @@ bool FPCGMetadataTest_InheritWithNoParenting::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FPCGMetadataTest_TwoAddEntryToGlobal::RunTest(const FString& Parameters)
+bool FPCGMetadataTest_TwoAddEntryToData::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
@@ -247,7 +247,7 @@ bool FPCGMetadataTest_TwoAddEntryToGlobal::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FPCGMetadataTest_AddEntriesToGlobal::RunTest(const FString& Parameters)
+bool FPCGMetadataTest_AddEntriesToData::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
@@ -269,7 +269,7 @@ bool FPCGMetadataTest_AddEntriesToGlobal::RunTest(const FString& Parameters)
 	return true;
 }
 
-bool FPCGMetadataTest_AddEntriesInPlaceToGlobal::RunTest(const FString& Parameters)
+bool FPCGMetadataTest_AddEntriesInPlaceToData::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
@@ -293,7 +293,7 @@ bool FPCGMetadataTest_AddEntriesInPlaceToGlobal::RunTest(const FString& Paramete
 	return true;
 }
 
-bool FPCGMetadataTest_DelayedAddEntriesToGlobal::RunTest(const FString& Parameters)
+bool FPCGMetadataTest_DelayedAddEntriesToData::RunTest(const FString& Parameters)
 {
 	const FName AttributeName = TEXT("MyAttr");
 	
