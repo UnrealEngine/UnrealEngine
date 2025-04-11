@@ -1780,13 +1780,6 @@ void FLevelEditorToolBar::RegisterQuickSettingsMenu()
 	}
 
 	{
-		FToolMenuSection& Section = Menu->AddSection("LevelEditorAudio", LOCTEXT("AudioHeading", "Real Time Audio") );
-
-		Section.AddEntry(FToolMenuEntry::InitWidget(
-			"Volume", UE::LevelEditor::BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")));
-	}
-
-	{
 		FToolMenuSection& Section = Menu->AddSection( "Snapping", LOCTEXT("SnappingHeading","Snapping") );
 		Section.AddMenuEntry( FLevelEditorCommands::Get().EnableActorSnap );
 		TSharedRef<SWidget> SnapItem = 

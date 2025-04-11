@@ -2447,9 +2447,11 @@ FToolMenuEntry CreateSettingsSubmenu()
 					{
 						FToolMenuSection& SettingsSection = Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
 						SettingsSection.AddEntry(FToolMenuEntry::InitWidget(
-							"Volume",
+							"Level Editor Volume (dB)",
 							BuildVolumeControlCustomWidget(),
-							LOCTEXT("VolumeControlLabel", "Volume")
+							LOCTEXT("VolumeControlLabel", "Level Editor Volume (dB)"), 
+							false, true, false,
+							LOCTEXT("VolumeControlToolTip", "Sets the level editor's preview volume of audio placed on actors in the level editor (e.g. Ambient Actors).")
 						));
 					}
 					// Mouse Control

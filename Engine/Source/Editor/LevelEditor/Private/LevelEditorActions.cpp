@@ -3026,12 +3026,14 @@ bool FLevelEditorActionCallbacks::OnIsLevelStreamingVolumePrevisEnabled()
 
 FText FLevelEditorActionCallbacks::GetAudioVolumeToolTip()
 {
-	if ( !GEditor->IsRealTimeAudioMuted() )
+	float VolumeDecibels = -60.0f;
+	if (!GEditor->IsRealTimeAudioMuted())
 	{
-		const float Volume = GEditor->GetRealTimeAudioVolume() * 100.0f;
-		return FText::AsNumber( FMath::RoundToInt(Volume) );
+		const float Volume = GEditor->GetRealTimeAudioVolume();
+		VolumeDecibels = 20.0f * FMath::LogX(10.0f, FMath::Max(Volume, UE_SMALL_NUMBER));
+		VolumeDecibels = FMath::Max(VolumeDecibels, -60.0f);
 	}
-	return NSLOCTEXT("UnrealEd", "Muted", "Muted" );
+	return FText::Format(NSLOCTEXT("LevelEditorCommands", "LevelEditorVolumeToolTip", "Level Editor Volume is {0} dB."), FText::AsNumber(VolumeDecibels));
 }
 
 float FLevelEditorActionCallbacks::GetAudioVolume()
