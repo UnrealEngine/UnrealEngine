@@ -138,7 +138,13 @@ FName UCustomizableObjectInstanceUsage::GetComponentName() const
 
 UCustomizableSkeletalComponent* UCustomizableObjectInstanceUsagePrivate::GetCustomizableSkeletalComponent() const
 {
-	return Cast<UCustomizableSkeletalComponent>(GetPublic()->GetOuter()->GetOuter());
+	UObject* Outer = GetPublic()->GetOuter(); // UCustomizableSkeletalComponentPrivate
+	if (!Outer)
+	{
+		return nullptr;
+	}
+
+	return Cast<UCustomizableSkeletalComponent>(Outer->GetOuter());
 }
 
 UCustomizableObjectInstanceUsage* UCustomizableObjectInstanceUsagePrivate::GetPublic()
