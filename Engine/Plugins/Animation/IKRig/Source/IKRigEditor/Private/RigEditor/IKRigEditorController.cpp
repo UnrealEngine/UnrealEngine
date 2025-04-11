@@ -22,6 +22,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "RigEditor/IKRigAutoFBIK.h"
 #include "RigEditor/IKRigDetailCustomizations.h"
+#include "RigEditor/IKRigStructViewer.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigEditorController)
@@ -971,10 +972,16 @@ void FIKRigEditorController::ShowDetailsForBoneSettings(const FName& BoneName, i
 	};
 
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetBoneSettingsType();
+	const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+
+	FIKRigStructToView StructToView;
+	StructToView.Type = Solver->GetBoneSettingsType();
+	StructToView.MemoryProvider = MemoryProvider;
+	StructToView.Owner = AssetController->GetAsset();
+	StructToView.UniqueName = BoneName;
 	
 	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(StructToView);
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }
@@ -1000,10 +1007,15 @@ void FIKRigEditorController::ShowDetailsForGoalSettings(const FName GoalName, co
 	};
 	
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
+
+	FIKRigStructToView StructToView;
+	StructToView.Type = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
+	StructToView.MemoryProvider = MemoryProvider;
+	StructToView.Owner = AssetController->GetAsset();
+	StructToView.UniqueName = GoalName;
 	
 	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(StructToView);
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }
@@ -1024,10 +1036,16 @@ void FIKRigEditorController::ShowDetailsForSolver(const int32 SolverIndex) const
 	};
 	
 	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const UScriptStruct* TypeToEdit = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetSolverSettingsType();
+	const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+	
+	FIKRigStructToView StructToView;
+	StructToView.Type = Solver->GetSolverSettingsType();
+	StructToView.MemoryProvider = MemoryProvider;
+	StructToView.Owner = AssetController->GetAsset();
+	StructToView.UniqueName = FName(Solver->GetNiceName().ToString());
 	
 	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(StructToView);
 	
 	ShowStructViewerInDetailsView(StructViewer);
 }

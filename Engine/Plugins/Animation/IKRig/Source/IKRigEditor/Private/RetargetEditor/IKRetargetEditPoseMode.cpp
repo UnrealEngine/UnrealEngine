@@ -475,7 +475,7 @@ bool FIKRetargetEditPoseMode::IsRootSelected() const
 	}
 	
 	const TArray<FName>& SelectedBones = Controller->GetSelectedBones();
-	const FName& RootName = Controller->AssetController->GetRetargetRootBone(SourceOrTarget);
+	const FName& RootName = Controller->AssetController->GetPelvisBone(SourceOrTarget);
 	return SelectedBones.Contains(RootName);
 }
 
@@ -493,7 +493,7 @@ bool FIKRetargetEditPoseMode::IsOnlyRootSelected() const
 		return false;
 	}
 
-	return Controller->AssetController->GetRetargetRootBone(SourceOrTarget) == SelectedBones[0];
+	return Controller->AssetController->GetPelvisBone(SourceOrTarget) == SelectedBones[0];
 }
 
 void FIKRetargetEditPoseMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)

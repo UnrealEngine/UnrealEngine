@@ -112,7 +112,7 @@ void FRetargetAutoPoseGenerator::AlignBone(
 	
 	// find chains on both sides
 	const FName ChainToAlign = Processor->GetChainNameForBone(BoneToAlign, SideToAlign);
-	const FName ChainToMatch = Processor->GetChainMappedToChain(ChainToAlign, SideToAlign);
+	const FName ChainToMatch = Processor->GetFirstChainMappedToChain(ChainToAlign, SideToAlign);
 	checkf(ChainToMatch != NAME_None != 0, TEXT("Bone should never be retargeted and not in a mapped chain."));
 	
 	// get the normalized chain parameter to match
@@ -225,6 +225,14 @@ void FRetargetAutoPoseGenerator::AlignBone(
 			FText::Format(LOCTEXT("AutoAlignMeshNoSource", "Could not determine the direction of bone to match from it's mesh for {0}. Likely because no vertices are skinned to the source bone."),
 				FText::FromName(BoneToAlign)));
 		}
+
+		// user asked to align the mesh, but direction vectors for the target could not be generated
+		if (!bFoundAlignVector || !bFoundMatchVector)
+		{
+			Processor->Log.LogWarning(
+			FText::Format(LOCTEXT("AutoAlignFailed", "Could not determine the direction align the bone: "),
+				FText::FromName(BoneToAlign)));
+		}
 		
 		return;
 	}
@@ -249,7 +257,7 @@ void FRetargetAutoPoseGenerator::AlignRetargetRootBone(const ERetargetSourceOrTa
 	if (!(bFoundSourceSpine && bFoundTargetSpine))
 	{
 		Processor->Log.LogWarning(
-		LOCTEXT("MissingSpine", "Could not auto align the retarget root because a Spine chain was not found. Expects a retarget chain named 'Spine' or similar."));
+		LOCTEXT("MissingSpine", "Could not auto align the pelvis because a Spine chain was not found. Expects a retarget chain named 'Spine' or similar."));
 		return;
 	}
 
@@ -333,8 +341,14 @@ bool FRetargetAutoPoseGenerator::GetSpineChain(const ERetargetSourceOrTarget Sou
 	OutChainName = NAME_None;
 	const FString ChainNameToFind = "spine";
 	float HighestScore = -1.f;
-	const TArray<FResolvedBoneChain>& BoneChains = Processor->GetBoneChains().GetResolvedBoneChains(SourceOrTarget);
-	for (const FResolvedBoneChain& BoneChain : BoneChains)
+	const UIKRigDefinition* IKRig = Processor->GetRetargetAsset()->GetIKRig(SourceOrTarget);
+	const TArray<FResolvedBoneChain>* BoneChains = Processor->GetBoneChains().GetResolvedBoneChains(SourceOrTarget, IKRig);
+	if (!BoneChains)
+	{
+		return false;
+	}
+	
+	for (const FResolvedBoneChain& BoneChain : *BoneChains)
 	{
 		FName ChainNameToTest = BoneChain.ChainName;
 		FString ChainNameStr = ChainNameToTest.ToString().ToLower();

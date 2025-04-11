@@ -691,8 +691,7 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	RetargetController->RemoveAllOps();
 
 	// add all the default ops for retargeting
-	constexpr bool bRunInitialSetup = true;
-	RetargetController->AddDefaultOps(bRunInitialSetup);
+	RetargetController->AddDefaultOps();
 
 	// disable IK pass because auto-IK is not yet robust enough, still useful for manual editing though
 	FIKRetargetRunIKRigOp* RunIKOp = RetargetController->GetFirstRetargetOpOfType<FIKRetargetRunIKRigOp>();

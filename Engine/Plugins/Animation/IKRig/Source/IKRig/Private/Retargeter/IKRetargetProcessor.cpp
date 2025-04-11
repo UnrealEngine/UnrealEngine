@@ -23,7 +23,6 @@
 
 void FRetargetSkeleton::Initialize(
 	const USkeletalMesh* InSkeletalMesh,
-	const TArray<FBoneChain>& BoneChains,
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* RetargetPose,
 	const FName RetargetRootBone,
@@ -51,23 +50,6 @@ void FRetargetSkeleton::Initialize(
 	GenerateRetargetPose(InRetargetPoseName, RetargetPose, RetargetRootBone, ScaleFactor);
 }
 
-void FRetargetSkeleton::FillPerBoneChainNames(const TArray<FResolvedBoneChain>& InBoneChains)
-{
-	// record array of FName per-bone specifying which chain each bone belongs to
-
-	// set all to NAME_None by default
-	ChainThatContainsBone.Init(NAME_None, BoneNames.Num());
-
-	// spin through all bones on all the resolved chains on this skeleton
-	for (const FResolvedBoneChain& BoneChain : InBoneChains)
-	{
-		for (const int32 BoneIndex : BoneChain.BoneIndices)
-		{
-			ChainThatContainsBone[BoneIndex] = BoneChain.ChainName;
-		}
-	}
-}
-
 void FRetargetSkeleton::Reset()
 {
 	BoneNames.Reset();
@@ -80,7 +62,7 @@ void FRetargetSkeleton::Reset()
 void FRetargetSkeleton::GenerateRetargetPose(
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* InRetargetPose,
-	const FName RetargetRootBone,
+	const FName PelvisBoneName,
 	const double ScaleFactor)
 {
 	// record the name of the retarget pose (prevents re-initialization if profile swaps it)
@@ -102,19 +84,13 @@ void FRetargetSkeleton::GenerateRetargetPose(
 		RetargetGlobalPose[BoneIndex].SetScale3D(FVector::OneVector);
 	}
 
-	// no retarget pose specified (will use default pose from skeletal mesh with no offsets)
-	if (RetargetRootBone == NAME_None)
+	// apply pelvis translation offset
+	const int32 PelvisBoneIndex = FindBoneIndexByName(PelvisBoneName);
+	if (PelvisBoneIndex != INDEX_NONE)
 	{
-		return;
-	}
-	
-	// apply root translation offset
-	const int32 RootBoneIndex = FindBoneIndexByName(RetargetRootBone);
-	if (RootBoneIndex != INDEX_NONE)
-	{
-		FTransform& RootTransform = RetargetGlobalPose[RootBoneIndex];
-		RootTransform.AddToTranslation(InRetargetPose->GetRootTranslationDelta());
-		UpdateLocalTransformOfSingleBone(RootBoneIndex, RetargetLocalPose, RetargetGlobalPose);
+		FTransform& PelvisTransform = RetargetGlobalPose[PelvisBoneIndex];
+		PelvisTransform.AddToTranslation(InRetargetPose->GetRootTranslationDelta());
+		UpdateLocalTransformOfSingleBone(PelvisBoneIndex, RetargetLocalPose, RetargetGlobalPose);
 	}
 
 	// apply retarget pose offsets (retarget pose is stored as offset relative to reference pose)
@@ -361,7 +337,6 @@ int32 FRetargetSkeleton::GetParentIndex(const int32 BoneIndex) const
 
 void FTargetSkeleton::Initialize(
 	const USkeletalMesh* InSkeletalMesh,
-	const TArray<FBoneChain>& BoneChains,
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* RetargetPose,
 	const FName RetargetRootBone)
@@ -369,7 +344,7 @@ void FTargetSkeleton::Initialize(
 	Reset();
 
 	constexpr double TargetSkeletonScaleFactor = 1.0;
-	FRetargetSkeleton::Initialize(InSkeletalMesh, BoneChains, InRetargetPoseName, RetargetPose, RetargetRootBone, TargetSkeletonScaleFactor);
+	FRetargetSkeleton::Initialize(InSkeletalMesh, InRetargetPoseName, RetargetPose, RetargetRootBone, TargetSkeletonScaleFactor);
 
 	// make storage for per-bone "Is Retargeted" flag (used for hierarchy updates)
 	// these are bones that are in a target chain that is mapped to a source chain (ie, will actually be retargeted)
@@ -764,6 +739,7 @@ void FResolvedBoneChain::CalculateBoneParameters(FIKRigLogger& Log)
 
 bool FRetargeterBoneChains::Initialize(
 	const UIKRetargeter* InRetargetAsset,
+	const TArray<const UIKRigDefinition*>& InTargetIKRigs,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FRetargetSkeleton& InTargetSkeleton,
 	FIKRigLogger& InLog)
@@ -772,12 +748,14 @@ bool FRetargeterBoneChains::Initialize(
 
 	// get source and target IK Rig assets
 	const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
-	const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-	if (!ensure(SourceIKRig && TargetIKRig))
+	if (!ensure(SourceIKRig && !InTargetIKRigs.IsEmpty()))
 	{
 		InLog.LogError(LOCTEXT("MissingIKRig", "IK Retargeter either a source or target IK Rig asset."));
 		return false;
 	}
+
+	// first element is always the default
+	DefaultTargetIKRig = InTargetIKRigs[0];
 	
 	// load ALL bone chains on source and target (ops may use them even if they aren't mapped)
 	auto LoadChains = [](
@@ -796,8 +774,16 @@ bool FRetargeterBoneChains::Initialize(
 			}
 		}
 	};
+
+	// load chains for source
 	LoadChains(InSourceSkeleton, SourceIKRig->GetRetargetChains(), InLog, SourceBoneChains);
-	LoadChains(InTargetSkeleton, TargetIKRig->GetRetargetChains(), InLog, TargetBoneChains);
+
+	// load chains for all target IK rigs
+	for (const UIKRigDefinition* TargetIKRig : InTargetIKRigs)
+	{
+		TArray<FResolvedBoneChain>& BoneChains = TargetBoneChains.Add(TargetIKRig);
+		LoadChains(InTargetSkeleton, TargetIKRig->GetRetargetChains(), InLog, BoneChains);
+	}
 
 	// sort the chains based on their StartBone's index
 	auto ChainsSorter = [this](const FResolvedBoneChain& A, const FResolvedBoneChain& B)
@@ -812,107 +798,107 @@ bool FRetargeterBoneChains::Initialize(
 		return IndexA < IndexB;
 	};
 	SourceBoneChains.Sort(ChainsSorter);
-	TargetBoneChains.Sort(ChainsSorter);
-
-	// load the chain mapping for each target chain (loads INDEX_NONE for any unmapped chains)
-	bool bFoundAtLeastOneMappedChain = true;
-	const FRetargetChainMapping& ChainNameMappings = InRetargetAsset->GetChainMapping();
-	for (int32 TargetBoneChainIndex = 0; TargetBoneChainIndex<TargetBoneChains.Num(); TargetBoneChainIndex++)
+	for (TTuple<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& TargetChains : TargetBoneChains)
 	{
-		const FResolvedBoneChain& ResolvedTargetChain = TargetBoneChains[TargetBoneChainIndex];
-		FName SourceChainName = ChainNameMappings.GetChainMappedTo(ResolvedTargetChain.ChainName, ERetargetSourceOrTarget::Target);
-		if (SourceChainName == NAME_None)
-		{
-			ChainMapping.Add(INDEX_NONE);
-			continue;
-		}
-
-		// find the index of the source chain to map to
-		int32 SourceChainIndex = SourceBoneChains.IndexOfByPredicate([&SourceChainName](const FResolvedBoneChain& Value)
-		{
-			return Value.ChainName == SourceChainName;
-		});
-
-		// log a warning if the user has mapped a target chain to a source chain that doesn't exist (ill formed data)
-		if (SourceChainName!=NAME_None && SourceChainIndex==INDEX_NONE)
-		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("MissingTargetChain", "IK Retargeter has a target bone chain: {0} that is mapped to a non-existant source chain."),
-			FText::FromString(ResolvedTargetChain.ChainName.ToString())));
-		}
-
-		bFoundAtLeastOneMappedChain &= SourceChainIndex != INDEX_NONE;
-		ChainMapping.Add(SourceChainIndex);
+		TargetChains.Value.Sort(ChainsSorter);
 	}
 
-	bIsInitialized = bFoundAtLeastOneMappedChain;
-	return bIsInitialized;
+	return true;
 }
 
-const TArray<FResolvedBoneChain>& FRetargeterBoneChains::GetResolvedBoneChains(ERetargetSourceOrTarget SourceOrTarget) const
+const TArray<FResolvedBoneChain>* FRetargeterBoneChains::GetResolvedBoneChains(
+	ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* InTargetIKRig) const
 {
-	return SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceBoneChains : TargetBoneChains;
-}
-
-int32 FRetargeterBoneChains::GetIndexOfBoneChainByName(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const
-{
-	const TArray<FResolvedBoneChain>& ResolvedBoneChains = GetResolvedBoneChains(SourceOrTarget);
-	return ResolvedBoneChains.IndexOfByPredicate([InChainName](const FResolvedBoneChain& Value)
+	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
-		return Value.ChainName == InChainName;
-	});
-}
-
-const FResolvedBoneChain* FRetargeterBoneChains::GetSourceChainMappedToTargetChain(const FName InTargetChainName) const
-{
-	const int32 TargetChainIndex = GetIndexOfBoneChainByName(InTargetChainName, ERetargetSourceOrTarget::Target);
-	if (ChainMapping.IsValidIndex(TargetChainIndex))
-	{
-		const int32 SourceChainIndex = ChainMapping[TargetChainIndex];
-		if (SourceBoneChains.IsValidIndex(SourceChainIndex))
-		{
-			return &SourceBoneChains[SourceChainIndex];
-		}
+		return &SourceBoneChains;
 	}
-	return nullptr;
+
+	if (InTargetIKRig)
+	{
+		return TargetBoneChains.Find(InTargetIKRig);
+	}
+
+	return TargetBoneChains.Find(DefaultTargetIKRig);
+}
+
+const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& FRetargeterBoneChains::GetAllResolvedTargetBoneChains() const
+{
+	return TargetBoneChains;
 }
 
 const FResolvedBoneChain* FRetargeterBoneChains::GetResolvedBoneChainByName(
 	const FName InChainName,
-	const ERetargetSourceOrTarget SourceOrTarget) const
+	const ERetargetSourceOrTarget SourceOrTarget,
+	const UIKRigDefinition* TargetIKRig) const
 {
-	const TArray<FResolvedBoneChain>& ResolvedBoneChains = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceBoneChains : TargetBoneChains;
-	const FResolvedBoneChain* FoundChain = ResolvedBoneChains.FindByPredicate([InChainName](const FResolvedBoneChain& Value)
+	const TArray<FResolvedBoneChain>* ResolvedBoneChains = GetResolvedBoneChains(SourceOrTarget, TargetIKRig);
+	if (!ResolvedBoneChains)
+	{
+		return nullptr;
+	}
+	
+	return ResolvedBoneChains->FindByPredicate([InChainName](const FResolvedBoneChain& Value)
 	{
 		return Value.ChainName == InChainName;
 	});
-	return FoundChain;
 }
 
-const FResolvedBoneChain* FRetargeterBoneChains::GetResolvedBoneChainByIndex(
-	const int32 InChainIndex,
-	const ERetargetSourceOrTarget SourceOrTarget) const
+void FRetargeterBoneChains::UpdatePoseFromSkeleton(
+	const FRetargetSkeleton& InSkeleton,
+	const ERetargetSourceOrTarget SourceOrTarget)
 {
-	const TArray<FResolvedBoneChain>& ResolvedBoneChains = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceBoneChains : TargetBoneChains;
-	if (ResolvedBoneChains.IsValidIndex(InChainIndex))
+	// update source poses
+	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
 	{
-		return &ResolvedBoneChains[InChainIndex];
+		for (FResolvedBoneChain& BoneChain : SourceBoneChains)
+		{
+			BoneChain.UpdatePoseFromSkeleton(InSkeleton);
+		}
+		return;
 	}
 
-	return nullptr;
-}
-
-const TArray<int32>& FRetargeterBoneChains::GetChainMappings() const
-{
-	return ChainMapping;
-}
-
-void FRetargeterBoneChains::UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton, const ERetargetSourceOrTarget SourceOrTarget)
-{
-	TArray<FResolvedBoneChain>& BoneChainsToUpdate = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceBoneChains : TargetBoneChains;
-	for (FResolvedBoneChain& BoneChain : BoneChainsToUpdate)
+	// update target poses
+	for (TTuple<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& Pair : TargetBoneChains)
 	{
-		BoneChain.UpdatePoseFromSkeleton(InSkeleton);
+		for (FResolvedBoneChain& BoneChain : Pair.Value)
+		{
+			BoneChain.UpdatePoseFromSkeleton(InSkeleton);
+		}
+	}
+}
+
+TSet<FName> FRetargeterBoneChains::GetChainsThatContainBone(int32 InBoneIndex, ERetargetSourceOrTarget SourceOrTarget) const
+{
+	TSet<FName> ChainsThatContainBone;
+	
+	if (SourceOrTarget == ERetargetSourceOrTarget::Source)
+	{
+		// source
+		for (const FResolvedBoneChain& SourceChain : SourceBoneChains)
+		{
+			if (SourceChain.BoneIndices.Contains(InBoneIndex))
+			{
+				ChainsThatContainBone.Add(SourceChain.ChainName);
+			}
+		}
+		return MoveTemp(ChainsThatContainBone);
+	}
+	else
+	{
+		// target
+		for (const TTuple<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& TargetPair : TargetBoneChains)
+		{
+			for (const FResolvedBoneChain& TargetChain : TargetPair.Value)
+			{
+				if (TargetChain.BoneIndices.Contains(InBoneIndex))
+				{
+					ChainsThatContainBone.Add(TargetChain.ChainName);
+				}
+			}
+		}
+		return MoveTemp(ChainsThatContainBone);
 	}
 }
 
@@ -920,8 +906,6 @@ void FRetargeterBoneChains::Reset()
 {
 	SourceBoneChains.Reset();
 	TargetBoneChains.Reset();
-	ChainMapping.Reset();
-	bIsInitialized = false;
 }
 
 void FBasePoseCopier::CopyPoseFromSource(
@@ -1103,7 +1087,6 @@ void FIKRetargetProcessor::Initialize(
 	// initialize source skeleton
 	SourceSkeleton.Initialize(
 		SourceSkeletalMesh,
-		SourceIKRig->GetRetargetChains(),
 		RetargeterAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Source),
 		RetargeterAsset->GetCurrentRetargetPose(ERetargetSourceOrTarget::Source),
 		SourceIKRig->GetRetargetRoot(),
@@ -1112,17 +1095,9 @@ void FIKRetargetProcessor::Initialize(
 	// initialize target skeleton
 	TargetSkeleton.Initialize(
 		TargetSkeletalMesh,
-		TargetIKRig->GetRetargetChains(),
 		RetargeterAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target),
 		RetargeterAsset->GetCurrentRetargetPose(ERetargetSourceOrTarget::Target),
 		TargetIKRig->GetRetargetRoot());
-
-	// resolve all bone chains onto the skeletons
-	AllBoneChains.Initialize(RetargeterAsset, SourceSkeleton, TargetSkeleton, Log);
-
-	// record which chain each bone belongs to (must be done AFTER BoneChains.Initialize())
-	SourceSkeleton.FillPerBoneChainNames(AllBoneChains.GetResolvedBoneChains(ERetargetSourceOrTarget::Source));
-	TargetSkeleton.FillPerBoneChainNames(AllBoneChains.GetResolvedBoneChains(ERetargetSourceOrTarget::Target));
 
 	// setup the goal container
 	ResetIKRigGoalContainer();
@@ -1183,12 +1158,8 @@ bool FIKRetargetProcessor::InitializeOpStack(
 		// apply the profile settings to the op (may be different than what was loaded from the asset)
 		InRetargetProfile.ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
 		
-		// initialize it
-		FIKRetargetOpBase& NewOp = OpStack[NewOpIndex].GetMutable<FIKRetargetOpBase>();
-		NewOp.Initialize(*this, SourceSkeleton, TargetSkeleton, Log);
-		
-		
 #if WITH_EDITOR
+		FIKRetargetOpBase& NewOp = OpStack[NewOpIndex].GetMutable<FIKRetargetOpBase>();
 		FIKRetargetOpBase* AssetOp = const_cast<FIKRetargetOpBase*>(AssetOpStruct.GetPtr<FIKRetargetOpBase>());
 		FIKRetargetOpSettingsBase* AssetOpSettings = AssetOp->GetSettings();
 		// asset instance gets reference to running editor instance
@@ -1197,6 +1168,30 @@ bool FIKRetargetProcessor::InitializeOpStack(
 		AssetOpSettings->SourceSkeletonAsset = SourceSkeleton.SkeletalMesh->GetSkeleton();
 		AssetOpSettings->TargetSkeletonAsset = TargetSkeleton.SkeletalMesh->GetSkeleton();
 #endif
+
+	}
+
+	// collect all the IK Rigs referenced by the ops
+	TArray<const UIKRigDefinition*> AllIKRigs;
+	AllIKRigs.Add(RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Target));
+	for (FInstancedStruct& OpStruct : OpStack)
+	{
+		FIKRetargetOpBase& NewOp = OpStruct.GetMutable<FIKRetargetOpBase>();
+		if (const UIKRigDefinition* TargetIKRigFromOp = NewOp.GetCustomTargetIKRig())
+		{
+			AllIKRigs.AddUnique(TargetIKRigFromOp);
+		}
+	}
+	
+	// resolve all bone chains onto the skeletons
+	AllBoneChains.Initialize(RetargeterAsset, AllIKRigs, SourceSkeleton, TargetSkeleton, Log);
+
+	// initialize the ops
+	for (FInstancedStruct& OpStruct : OpStack)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
+		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
 	}
 
 	if (!bAllOpsInitialized)
@@ -1352,6 +1347,19 @@ TArray<const FIKRetargetOpBase*> FIKRetargetProcessor::GetRetargetOpsByType(cons
 	return MoveTemp(Ops);
 }
 
+const FIKRetargetOpBase* FIKRetargetProcessor::GetRetargetOpByName(const FName InOpName) const
+{
+	for (const FInstancedStruct& OpStruct : OpStack)
+	{
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (Op->GetName() == InOpName)
+		{
+			return Op;
+		}
+	}
+	return nullptr;
+}
+
 void FIKRetargetProcessor::OnPlaybackReset()
 {
 	for (FInstancedStruct& OpStruct : OpStack)
@@ -1450,29 +1458,24 @@ bool FIKRetargetProcessor::IsBoneInAMappedChain(
 		return true;
 	}
 	
-	// bones must be in a chain
-	const FName ChainThatContainsBone = Skeleton.ChainThatContainsBone[BoneIndex];
-	if (ChainThatContainsBone == NAME_None)
-	{
-		
-		return false;
-	}
-	
-	// bone must be in a successfully resolved chain
-	const FResolvedBoneChain* Chain = AllBoneChains.GetResolvedBoneChainByName(ChainThatContainsBone, SourceOrTarget);
-	if (!Chain)
+	// bones must be in at least one resolved chain
+	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+	if (ChainsThatContainBone.IsEmpty())
 	{
 		return false;
 	}
 
 	// bone's chain must be mapped to alternate chain (source-to-target or vice versa)
-	const FName MappedChain = GetChainMappedToChain(Chain->ChainName, SourceOrTarget);
-	if (MappedChain == NAME_None)
+	for (const FName ChainContainingBone : ChainsThatContainBone)
 	{
-		return false;
+		const FName MappedChain = GetFirstChainMappedToChain(ChainContainingBone, SourceOrTarget);
+		if (MappedChain != NAME_None)
+		{
+			return true;
+		}
 	}
 	
-	return true;
+	return false;
 }
 
 int32 FIKRetargetProcessor::GetBoneIndexFromName(
@@ -1496,10 +1499,39 @@ FName FIKRetargetProcessor::GetChainNameForBone(const FName BoneName, const ERet
 	const FName RootBoneName = GetPelvisBone(SourceOrTarget);
 	if (BoneName == RootBoneName)
 	{
-		return FName("Retarget Root");
+		return FName("Retarget Pelvis");
 	}
 
-	return Skeleton.ChainThatContainsBone[BoneIndex];
+	auto GetCombinedName = [](const TSet<FName>& NameSet) -> FName
+	{
+		if (NameSet.Num() == 0)
+		{
+			return NAME_None;
+		}
+    
+		if (NameSet.Num() == 1)
+		{
+			return NameSet.Array()[0];
+		}
+    
+		FString Result;
+		bool bFirst = true;
+    
+		for (const FName& Name : NameSet)
+		{
+			if (!bFirst)
+			{
+				Result += TEXT(", ");
+			}
+			Result += Name.ToString();
+			bFirst = false;
+		}
+    
+		return FName(Result);
+	};
+	
+	const TSet<FName> ChainsThatContainBone = AllBoneChains.GetChainsThatContainBone(BoneIndex, SourceOrTarget);
+	return GetCombinedName(ChainsThatContainBone);
 }
 
 FTransform FIKRetargetProcessor::GetGlobalRetargetPoseAtParam(
@@ -1579,30 +1611,27 @@ FName FIKRetargetProcessor::GetClosestBoneToParam(
 	return Skeleton.BoneNames[Chain->BoneIndices[ChainIndexOfClosestBone]];
 }
 
-FName FIKRetargetProcessor::GetChainMappedToChain(
+FName FIKRetargetProcessor::GetFirstChainMappedToChain(
 	const FName InChainName,
 	const ERetargetSourceOrTarget InSourceOrTarget) const
 {
-	int32 IndexOfChain = GetBoneChains().GetIndexOfBoneChainByName(InChainName, InSourceOrTarget);
-	const TArray<int32>& ChainMappings = GetBoneChains().GetChainMappings();
-	
-	if (InSourceOrTarget == ERetargetSourceOrTarget::Target)
+	if (!ensure(bIsInitialized))
 	{
-		// find the mapped source chain
-		const TArray<FResolvedBoneChain>& SourceChains = GetBoneChains().GetResolvedBoneChains(ERetargetSourceOrTarget::Source);
-		int32 IndexOfMappedSourceChain = ChainMappings[IndexOfChain];
-		return SourceChains.IsValidIndex(IndexOfMappedSourceChain) ? SourceChains[IndexOfMappedSourceChain].ChainName : NAME_None;
+		return NAME_None;
 	}
-	else
+
+	for (const FInstancedStruct& OpStruct : OpStack)
 	{
-		// find the mapped target chain
-		const TArray<FResolvedBoneChain>& TargetChains = GetBoneChains().GetResolvedBoneChains(ERetargetSourceOrTarget::Target);
-		for (int32 TargetChainIndex = 0; TargetChainIndex < ChainMappings.Num(); ++TargetChainIndex)
+		FIKRetargetOpBase* Op = const_cast<FIKRetargetOpBase*>(OpStruct.GetPtr<FIKRetargetOpBase>());
+		const FRetargetChainMapping* ChainMapping = Op->GetChainMapping();
+		if (!ChainMapping)
 		{
-			if (ChainMappings[TargetChainIndex] == IndexOfChain)
-			{
-				return TargetChains.IsValidIndex(TargetChainIndex) ? TargetChains[TargetChainIndex].ChainName : NAME_None;
-			}
+			continue;
+		}
+		const FName MappedChain = ChainMapping->GetChainMappedTo(InChainName, InSourceOrTarget);
+		if (MappedChain != NAME_None)
+		{
+			return MappedChain;
 		}
 	}
 
@@ -1715,14 +1744,9 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 		return; // retarget pose has not changed since it was initialized
 	}
 	
-	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
-	if (PelvisBoneName == NAME_None)
-	{
-		return; // cannot regenerate pose without a pelvis bone
-	}
-
 	// re-generate the retarget pose
 	const double ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceScaleFactor : 1.0;
+	const FName PelvisBoneName = GetPelvisBone(SourceOrTarget);
 	RetargetSkeleton.GenerateRetargetPose(NewRetargetPoseName, NewRetargetPose, PelvisBoneName, ScaleFactor);
 
 	// re-load the updated pose into the bone chains
@@ -1731,8 +1755,9 @@ void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	// re-initialize the op stack (ops sometimes cache retarget poses
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
-		FIKRetargetOpBase* Op = OpStruct.GetMutablePtr<FIKRetargetOpBase>();
-		Op->Initialize(*this, SourceSkeleton, TargetSkeleton, Log);
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
+		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
 	}
 }
 

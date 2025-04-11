@@ -90,6 +90,7 @@ bool FIKRetargetPinBoneOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& Log)
 {
 	bFoundAllBonesToPin = true;

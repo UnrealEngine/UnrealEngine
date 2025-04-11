@@ -230,7 +230,7 @@ FIKRetargetOpBase* SRetargetOpItem::GetRetargetOp() const
 		return nullptr;
 	}
 	const int32 OpIndex = Element.Pin()->GetIndexInStack();
-	return EditorController->AssetController->GetOpAtIndex(OpIndex);
+	return EditorController->AssetController->GetRetargetOpByIndex(OpIndex);
 }
 
 void SRetargetOpList::Construct(const FArguments& InArgs)
@@ -435,18 +435,21 @@ FReply SRetargetOpList::OnFocusReceived(const FGeometry& MyGeometry, const FFocu
 
 void SRetargetOpList::OnSelectionChanged(TSharedPtr<FRetargetOpStackElement> InItem, ESelectInfo::Type SelectInfo) const
 {
-	if (!EditorController.IsValid())
+	// adds support for keyboard navigation of op stack
+	if (SelectInfo == ESelectInfo::OnNavigation || SelectInfo == ESelectInfo::Direct)
 	{
-		return;
-	}
-	
-	if (SelectInfo != ESelectInfo::Direct && InItem.IsValid())
-	{
-		EditorController.Pin()->SetOpSelected(InItem->GetIndexInStack());
+		if (EditorController.IsValid() && InItem.IsValid())
+		{
+			EditorController.Pin()->SetOpSelected(InItem->GetIndexInStack());
+		}
+		
 		return;
 	}
 
-	EditorController.Pin()->SetDetailsObject(EditorController.Pin()->AssetController->GetAsset());
+	if (!InItem.IsValid())
+	{
+		EditorController.Pin()->ClearSelection();
+	}
 }
 
 void SRetargetOpList::OnItemClicked(TSharedPtr<FRetargetOpStackElement> InItem)
@@ -467,6 +470,15 @@ void SRetargetOpList::OnItemClicked(TSharedPtr<FRetargetOpStackElement> InItem)
 
 	LastClickCycles = CurrentCycles;
 	LastSelectedElement = InItem;
+
+	if (EditorController.IsValid() && InItem.IsValid())
+	{
+		EditorController.Pin()->SetOpSelected(InItem->GetIndexInStack());
+	}
+	else
+	{
+		EditorController.Pin()->ClearSelection();
+	}
 }
 
 bool SRetargetOpList::IsEnabled() const
@@ -495,7 +507,7 @@ void SRetargetOpList::RestoreSelectionAndRefreshList()
 			return TSharedPtr<FRetargetOpStackElement>();
 		}
 		
-		const FName LastSelectedOpName = EditorController.Pin()->GetLastSelectedOpName();
+		const FName LastSelectedOpName = EditorController.Pin()->GetSelectedOpName();
 		if (LastSelectedOpName == NAME_None)
 		{
 			return TSharedPtr<FRetargetOpStackElement>();
@@ -574,10 +586,8 @@ void SRetargetOpList::AddNewRetargetOp(const UScriptStruct* ScriptStruct)
 	}
 
 	// add a new op to the stack
-	constexpr bool bAllowDuplicates = true;
-	constexpr bool bRunInitialSetup = true;
 	const FName ParentOpName = ParentElement.IsValid() ? ParentElement.Pin()->GetName() : NAME_None;
-	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct, ParentOpName, bAllowDuplicates, bRunInitialSetup);
+	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct, ParentOpName);
 
 	RestoreSelectionAndRefreshList();
 }
@@ -611,11 +621,20 @@ void SParentRetargetOpItem::Construct(const FArguments& InArgs, const TSharedRef
 		.OnDragDetected(OpListWidget.Pin().Get(), &SRetargetOpList::OnDragDetected)
 		.OnCanAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnCanAcceptDrop)
 		.OnAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnAcceptDrop)
+		.ShowSelection(false)
 		.Padding(FMargin(6.f, 3.f))
 		.Content()
 		[
 			SNew(SBorder)
-			.BorderImage(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder"))
+			.BorderImage_Lambda([this]()
+			{
+				const FName SelectedOpName = OpListWidget.Pin()->EditorController.Pin()->GetSelectedOpName();
+				if (ParentStackElement.Pin()->GetName() == SelectedOpName)
+				{
+					return FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorderSelected");
+				}
+				return FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder");
+			})
 			.Padding(FMargin(SRetargetOpItem::OpHorizontalPadding, SRetargetOpItem::OpVerticalPadding))
 			[
 				SNew(SVerticalBox)
@@ -689,11 +708,20 @@ void SRetargetOpSingleItem::Construct(const FArguments& InArgs, const TSharedRef
         .OnDragDetected(OpListWidget.Pin().Get(), &SRetargetOpList::OnDragDetected)
         .OnCanAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnCanAcceptDrop)
         .OnAcceptDrop(OpListWidget.Pin().Get(), &SRetargetOpList::OnAcceptDrop)
+        .ShowSelection(false)
         .Padding(FMargin(6.f, 3.f))
         .Content()
         [
         	SNew(SBorder)
-			.BorderImage(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder"))
+        	.BorderImage_Lambda([this]()
+			{
+				const FName SelectedOpName = OpListWidget.Pin()->EditorController.Pin()->GetSelectedOpName();
+				if (StackElement.Pin()->GetName() == SelectedOpName)
+				{
+					return FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorderSelected");
+				}
+				return FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.OpBorder");
+			})
 			.Padding(FMargin(SRetargetOpItem::OpHorizontalPadding, SRetargetOpItem::OpVerticalPadding))
 			[
 				SNew(SRetargetOpItem)
@@ -745,7 +773,7 @@ FIKRetargetOpBase* SRetargetOpSingleItem::GetRetargetOp() const
 		return nullptr;
 	}
 	const int32 OpIndex = StackElement.Pin()->GetIndexInStack();
-	return EditorController->AssetController->GetOpAtIndex(OpIndex);
+	return EditorController->AssetController->GetRetargetOpByIndex(OpIndex);
 }
 
 void SRetargetOpStack::Construct(

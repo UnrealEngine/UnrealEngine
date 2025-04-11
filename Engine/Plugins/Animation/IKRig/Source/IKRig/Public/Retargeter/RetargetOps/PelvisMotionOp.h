@@ -126,6 +126,7 @@ struct IKRIG_API FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -133,6 +134,8 @@ struct IKRIG_API FIKRetargetPelvisMotionOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -182,7 +185,6 @@ private:
 	
 #if WITH_EDITOR
 public:
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	virtual FText GetWarningMessage() const override;
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,

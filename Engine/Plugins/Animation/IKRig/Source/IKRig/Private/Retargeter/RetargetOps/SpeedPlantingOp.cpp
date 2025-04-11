@@ -14,9 +14,25 @@ bool FIKRetargetSpeedPlantingOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
+	
+	// this op requires a parent to supply an IK Rig
+	if (!ensure(InParentOp))
+	{
+		return false;
+	}
+
+	// validate that an IK rig has been assigned
+	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
+	if (ParentOp->Settings.IKRigAsset == nullptr)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No chains can be retargeted. "), FText::FromName(GetName())));
+		return false;
+	}
 
 	GoalsToPlant.Reset();
 
@@ -25,7 +41,10 @@ bool FIKRetargetSpeedPlantingOp::Initialize(
 	for (const FRetargetSpeedPlantingSettings& SettingsForChain : Settings.ChainsToSpeedPlant)
 	{
 		const FName TargetChainName = SettingsForChain.TargetChainName;
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(TargetChainName, ERetargetSourceOrTarget::Target);
+		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+			TargetChainName,
+			ERetargetSourceOrTarget::Target,
+			ParentOp->Settings.IKRigAsset);
 		if (TargetBoneChain == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
@@ -99,6 +118,11 @@ void FIKRetargetSpeedPlantingOp::Run(
 	}
 }
 
+void FIKRetargetSpeedPlantingOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	RegenerateChainSettings(InParentOp);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetSpeedPlantingOp::GetSettings()
 {
 	return &Settings;
@@ -143,6 +167,24 @@ const UClass* FIKRetargetSpeedPlantingOp::GetControllerType() const
 const UScriptStruct* FIKRetargetSpeedPlantingOp::GetParentOpType() const
 {
 	return FIKRetargetRunIKRigOp::StaticStruct();
+}
+
+void FIKRetargetSpeedPlantingOp::OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName)
+{
+	for (FRetargetSpeedPlantingSettings& ChainSettings : Settings.ChainsToSpeedPlant)
+	{
+		if (ChainSettings.TargetChainName == InOldChainName)
+		{
+			ChainSettings.TargetChainName = InNewChainName;
+		}
+	}
+}
+
+void FIKRetargetSpeedPlantingOp::OnParentReinitPropertyEdited(
+	const FIKRetargetOpBase& InParentOp,
+	const FPropertyChangedEvent* InPropertyChangedEvent)
+{
+	RegenerateChainSettings(&InParentOp);
 }
 
 void FIKRetargetSpeedPlantingOp::OnPlaybackReset()
@@ -236,6 +278,48 @@ FText FIKRetargetSpeedPlantingOp::GetWarningMessage() const
 	return FIKRetargetOpBase::GetWarningMessage();
 }
 #endif
+
+void FIKRetargetSpeedPlantingOp::RegenerateChainSettings(const FIKRetargetOpBase* InParentOp)
+{
+	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
+	if (!ensure(ParentOp))
+	{
+		return;
+	}
+	
+	// find the target chains that require goal retargeting
+	const TArray<FName> RequiredTargetChains = ParentOp->GetRequiredTargetChains();
+	if (RequiredTargetChains.IsEmpty())
+	{
+		// NOTE: if there's no chains, we don't clear the settings
+		// this allows users to clear and reassign a different rig and potentially retain/restore compatible settings
+		return;
+	}
+
+	// remove chains that are not required
+	Settings.ChainsToSpeedPlant.RemoveAll([&RequiredTargetChains](const FRetargetSpeedPlantingSettings& InChainSettings)
+	{
+		return !RequiredTargetChains.Contains(InChainSettings.TargetChainName);
+	});
+	
+	// add any required chains not already present
+	for (FName RequiredTargetChain : RequiredTargetChains)
+	{
+		bool bFound = false;
+		for (const FRetargetSpeedPlantingSettings& ChainToSpeedPlant : Settings.ChainsToSpeedPlant)
+		{
+			if (ChainToSpeedPlant.TargetChainName == RequiredTargetChain)
+			{
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			Settings.ChainsToSpeedPlant.Emplace(RequiredTargetChain);
+		}
+	}
+}
 
 FIKRetargetSpeedPlantingOpSettings UIKRetargetSpeedPlantingController::GetSettings()
 {

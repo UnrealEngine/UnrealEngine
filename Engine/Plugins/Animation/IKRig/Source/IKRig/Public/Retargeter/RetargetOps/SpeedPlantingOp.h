@@ -12,6 +12,9 @@ USTRUCT(BlueprintType)
 struct IKRIG_API FRetargetSpeedPlantingSettings
 {
 	GENERATED_BODY()
+	
+	FRetargetSpeedPlantingSettings() = default;
+	FRetargetSpeedPlantingSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 
 	/** The name of the target chain to plant the IK on.
 	 * NOTE: this chain must have an IK Goal assigned to it! */
@@ -28,7 +31,7 @@ struct IKRIG_API FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettin
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
 	TArray<FRetargetSpeedPlantingSettings> ChainsToSpeedPlant;
 
 	/** Range 0 to 100. Default 15. The maximum speed a source bone can be moving while being considered 'planted'.
@@ -76,6 +79,7 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -83,6 +87,8 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -102,6 +108,10 @@ struct IKRIG_API FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 
 	virtual const UScriptStruct* GetParentOpType() const override;
 
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+
+	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
+
 	/** return array of names of all the speed curves referenced by this op. */
 	TArray<FName> GetRequiredSpeedCurves() const;
 
@@ -114,6 +124,10 @@ public:
 #endif
 
 	bool ResetThisTick;
+
+private:
+	
+	void RegenerateChainSettings(const FIKRetargetOpBase* InParentOp);
 	
 	TArray<FSpeedPlantingGoalState> GoalsToPlant;
 };

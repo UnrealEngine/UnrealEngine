@@ -48,24 +48,20 @@ struct IKRIG_API FRetargetSkeleton
 	double RetargetPoseScale;				// the scale of the retarget pose this was initialized with (transient)
 	
 	const USkeletalMesh* SkeletalMesh;		// the skeletal mesh this was initialized with
-	TArray<FName> ChainThatContainsBone;	// record which chain is actually controlling each bone
 
 	void Initialize(
 		const USkeletalMesh* InSkeletalMesh,
-		const TArray<FBoneChain>& BoneChains,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
 		const FName RetargetRootBone,
 		const double ScaleFactor);
-
-	void FillPerBoneChainNames(const TArray<FResolvedBoneChain>& InBoneChains);
-
+	
 	void Reset();
 
 	void GenerateRetargetPose(
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* InRetargetPose,
-		const FName RetargetRootBone,
+		const FName PelvisBoneName,
 		const double ScaleFactor);
 
 	int32 FindBoneIndexByName(const FName InName) const;
@@ -127,7 +123,6 @@ struct FTargetSkeleton : public FRetargetSkeleton
 
 	void Initialize(
 		const USkeletalMesh* InSkeletalMesh,
-		const TArray<FBoneChain>& BoneChains,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
 		const FName RetargetRootBone);
@@ -232,30 +227,34 @@ struct IKRIG_API FRetargeterBoneChains
 	/** Load all chains from the IK Rigs and resolved them on the current skeletal meshes*/
 	bool Initialize(
 		const UIKRetargeter* InRetargetAsset,
+		const TArray<const UIKRigDefinition*>& InTargetIKRigs,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FRetargetSkeleton& InTargetSkeleton,
 		FIKRigLogger& InLog);
 	
-	/** Get read only access to the resolved bone chains on either the source or the target */
-	const TArray<FResolvedBoneChain>& GetResolvedBoneChains(ERetargetSourceOrTarget SourceOrTarget) const;
+	/** Get read only access to the resolved bone chains on either the source or the target
+	 * If asking for a target chain, must supply the IK Rig it belongs to */
+	const TArray<FResolvedBoneChain>* GetResolvedBoneChains(
+		ERetargetSourceOrTarget SourceOrTarget,
+		const UIKRigDefinition* TargetIKRig = nullptr) const;
 
-	/** Get the index of a bone chain by a given name. Returns INDEX_None if not found. */
-	int32 GetIndexOfBoneChainByName(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const;
+	/** Get read only access to all resolved bone chains, for all IK Rigs used on the target */
+	const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& GetAllResolvedTargetBoneChains() const;
 
-	/** Given the name of a target chain, returns the source chain that it's mapped to. Returns nullptr if no mapping exists */
-	const FResolvedBoneChain* GetSourceChainMappedToTargetChain(const FName InTargetChainName) const;
-
-	/** Get a fully resolved bone chain by name */
-	const FResolvedBoneChain* GetResolvedBoneChainByName(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget) const;
-
-	/** Get a fully resolved bone chain by inddex */
-	const FResolvedBoneChain* GetResolvedBoneChainByIndex(const int32 InChainIndex, const ERetargetSourceOrTarget SourceOrTarget) const;
-
-	/** Get read only access to the mapping from each target bone chain to a source chain (or potentially None) */
-	const TArray<int32>& GetChainMappings() const;
+	/** Get a fully resolved bone chain by name
+	 * If asking for a target chain, must supply the IK Rig it belongs to. */
+	const FResolvedBoneChain* GetResolvedBoneChainByName(
+		const FName InChainName,
+		const ERetargetSourceOrTarget SourceOrTarget,
+		const UIKRigDefinition* TargetIKRig = nullptr) const;
 
 	/** Update all transforms stored in the chains. This is needed whenever the retarget pose is modified */
-	void UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton, const ERetargetSourceOrTarget SourceOrTarget);
+	void UpdatePoseFromSkeleton(
+		const FRetargetSkeleton& InSkeleton,
+		const ERetargetSourceOrTarget SourceOrTarget);
+
+	/** Get a list of all chains that contain the bone with the given index */
+	TSet<FName> GetChainsThatContainBone(int32 InBoneIndex, ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Reset everything (between initializations) */
 	void Reset();
@@ -265,11 +264,11 @@ private:
 	/** All resolved chains on the source mesh */
 	TArray<FResolvedBoneChain> SourceBoneChains;
 
-	/** All resolved chains on the target mesh */
-	TArray<FResolvedBoneChain> TargetBoneChains;
+	/** All resolved chains on the target mesh for each IK Rig used by the ops */
+	TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>> TargetBoneChains;
 
-	/** This array is same length as TargetBoneChains and stores index into the mapped source chain for each target chain */
-	TArray<int32> ChainMapping;
+	/** the default IK Rig */
+	const UIKRigDefinition* DefaultTargetIKRig;
 
 	bool bIsInitialized = false;
 };
@@ -404,6 +403,9 @@ public:
 	/** Get list of ops of a given type */
 	TArray<const FIKRetargetOpBase*> GetRetargetOpsByType(const UScriptStruct* OpType) const;
 
+	/** Get an op with the given name */
+	const FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName) const;
+
 	/** Get the first op in the stack of the given type */
 	template <typename T>
 	const T* GetFirstRetargetOpOfType(ERetargetOpsToSearch SourceOfOps = ERetargetOpsToSearch::ProcessorOps) const
@@ -488,7 +490,7 @@ public:
 	/** Get the bone in the chain at the given param. */
 	FName GetClosestBoneToParam(const FName InChainName, const float InParam, const ERetargetSourceOrTarget SourceOrTarget) const;
 	/** Get the chain mapped to this one. */
-	FName GetChainMappedToChain(const FName InChainName, const ERetargetSourceOrTarget InSourceOrTarget) const;
+	FName GetFirstChainMappedToChain(const FName InChainName, const ERetargetSourceOrTarget InSourceOrTarget) const;
 	/** Attach a delegate to be notified whenever this processor is initialized. */
 	FOnRetargeterInitialized& OnRetargeterInitialized(){ return RetargeterInitialized; };
 	/** Run all debug drawing on all ops in the stack */
@@ -669,7 +671,7 @@ public:
 	}
 	FName GetMappedChainName(const FName InChainName, const ERetargetSourceOrTarget SourceOrTarget)
 	{
-		return Processor.GetChainMappedToChain(InChainName, SourceOrTarget);
+		return Processor.GetFirstChainMappedToChain(InChainName, SourceOrTarget);
 	}
 #endif
 

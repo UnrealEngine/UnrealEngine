@@ -56,6 +56,7 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override
 	{
 		bIsInitialized = true;
@@ -87,6 +88,8 @@ struct IKRIG_API FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 	{
 		return FIKRetargetCurveRemapOp::StaticStruct();
 	}
+
+	virtual bool IsSingleton() const override { return true; };
 
 	virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 

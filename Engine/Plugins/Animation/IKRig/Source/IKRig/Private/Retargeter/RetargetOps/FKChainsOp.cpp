@@ -549,6 +549,7 @@ bool FIKRetargetFKChainsOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
@@ -560,7 +561,10 @@ bool FIKRetargetFKChainsOp::Initialize(
 	for (const FRetargetFKChainSettings& ChainSettings : Settings.ChainsToRetarget)
 	{
 		FName TargetChainName = ChainSettings.TargetChainName;
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(TargetChainName, ERetargetSourceOrTarget::Target);
+		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+			TargetChainName,
+			ERetargetSourceOrTarget::Target,
+			Settings.IKRigAsset);
 		if (TargetBoneChain == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
@@ -570,7 +574,8 @@ bool FIKRetargetFKChainsOp::Initialize(
 		}
 
 		// which source chain was this target chain mapped to?
-		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetSourceChainMappedToTargetChain(TargetChainName);
+		const FName SourceChainName = ChainMapping.GetChainMappedTo(ChainSettings.TargetChainName, ERetargetSourceOrTarget::Target);
+		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetResolvedBoneChainByName(SourceChainName, ERetargetSourceOrTarget::Source);
 		if (SourceBoneChain == nullptr)
 		{
 			// this target chain is not mapped to anything (don't spam user about it)
@@ -670,6 +675,18 @@ void FIKRetargetFKChainsOp::PostInitialize(
 	}
 }
 
+void FIKRetargetFKChainsOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	// on initial setup, use the default source/target IK rigs
+	const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
+	ApplyIKRigs(SourceIKRig, TargetIKRig);
+
+	// auto map
+	static bool bForceRemap = true;
+	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+}
+
 void FIKRetargetFKChainsOp::CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const
 {
 	// all bones in an FK chain are retargeted
@@ -677,6 +694,34 @@ void FIKRetargetFKChainsOp::CollectRetargetedBones(TSet<int32>& OutRetargetedBon
 	{
 		OutRetargetedBones.Append(FKChainPair.TargetBoneChain->BoneIndices);
 	}
+}
+
+const UIKRigDefinition* FIKRetargetFKChainsOp::GetCustomTargetIKRig() const
+{
+	return Settings.IKRigAsset;
+}
+
+FRetargetChainMapping* FIKRetargetFKChainsOp::GetChainMapping()
+{
+	return &ChainMapping;
+}
+
+void FIKRetargetFKChainsOp::OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName)
+{
+	for (FRetargetFKChainSettings& ChainSettings : Settings.ChainsToRetarget)
+	{
+		if (ChainSettings.TargetChainName == InOldChainName)
+		{
+			ChainSettings.TargetChainName = InNewChainName;
+		}
+	}
+}
+
+void FIKRetargetFKChainsOp::OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent)
+{
+	const UIKRigDefinition* SourceIKRig = ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = Settings.IKRigAsset;
+	ApplyIKRigs(SourceIKRig, TargetIKRig);
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetFKChainsOp::GetSettings()
@@ -721,18 +766,6 @@ const UClass* FIKRetargetFKChainsOp::GetControllerType() const
 }
 
 #if WITH_EDITOR
-void FIKRetargetFKChainsOp::RunInitialSetup(const UIKRetargeter* InRetargetAsset)
-{
-	// copy the target chains
-	if (const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
-	{
-		const TArray<FBoneChain>& TargetChains = TargetIKRig->GetRetargetChains();
-		for (const FBoneChain& Chain : TargetChains)
-		{
-			Settings.ChainsToRetarget.Emplace(Chain.ChainName);
-		}
-	}
-}
 
 FCriticalSection FIKRetargetFKChainsOp::DebugDataMutex;
 
@@ -804,7 +837,7 @@ void FIKRetargetFKChainsOp::SaveDebugData(const TArray<FTransform>& OutTargetGlo
 	}
 }
 
-void FIKRetargetFKChainsOp::SetChainSettingsToDefault(const FName& InChainName)
+void FIKRetargetFKChainsOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
 	for (FRetargetFKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
 	{
@@ -831,6 +864,54 @@ bool FIKRetargetFKChainsOp::AreChainSettingsAtDefault(const FName& InChainName)
 }
 
 #endif
+
+void FIKRetargetFKChainsOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig)
+{
+	// store IK Rig
+	Settings.IKRigAsset = InTargetIKRig;
+	
+	// update chain mapping
+	ChainMapping.ReinitializeWithIKRigs(InSourceIKRig, InTargetIKRig);
+
+	// update settings only if we have a valid mapping
+	if (!ChainMapping.IsReady())
+	{
+		// don't remove settings, instead we want to preserve existing settings at least until the next valid rig is loaded
+		return;
+	}
+	
+	// get the required target chains
+	const TArray<FBoneChain>& AllTargetChains = Settings.IKRigAsset->GetRetargetChains();
+	TArray<FName> RequiredTargetChains;
+	for (const FBoneChain& ChainToRetarget : AllTargetChains)
+	{
+		RequiredTargetChains.Add(ChainToRetarget.ChainName);
+	}
+	
+	// remove chains that are not required
+	Settings.ChainsToRetarget.RemoveAll([&RequiredTargetChains](const FRetargetFKChainSettings& InChainSettings)
+	{
+		return !RequiredTargetChains.Contains(InChainSettings.TargetChainName);
+	});
+
+	// add any required chains not already present
+	for (const FName RequiredTargetChain : RequiredTargetChains)
+	{
+		bool bFound = false;
+		for (const FRetargetFKChainSettings& ChainToRetarget : Settings.ChainsToRetarget)
+		{
+			if (ChainToRetarget.TargetChainName == RequiredTargetChain)
+			{
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			Settings.ChainsToRetarget.Emplace(RequiredTargetChain);
+		}
+	}
+}
 
 FIKRetargetFKChainsOpSettings UIKRetargetFKChainsController::GetSettings()
 {

@@ -4,6 +4,7 @@
 
 #include "IKRetargetOps.generated.h"
 
+class UIKRigDefinition;
 struct FIKRetargetProcessor;
 struct FRetargetSkeleton;
 struct FTargetSkeleton;
@@ -12,6 +13,7 @@ class UIKRetargeter;
 struct FInstancedStruct;
 class USkeleton;
 struct FPoseContext;
+struct FRetargetChainMapping;
 
 #if WITH_EDITOR
 class FPrimitiveDrawInterface;
@@ -39,7 +41,10 @@ struct IKRIG_API FIKRetargetOpSettingsBase
 	
 	virtual ~FIKRetargetOpSettingsBase() {};
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+	/** the op these settings belong to */
+	UPROPERTY(transient)
+	FName OwningOpName;
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpSettingsBase* EditorInstance;
 	/** a reference to the skeletons for bone selector widgets (can return these from GetSkeleton) */
@@ -72,6 +77,7 @@ public:
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) { bIsInitialized = true; return true; };
 
 	/** (optional) override to evaluate this operation and modify the output pose */
@@ -87,6 +93,9 @@ public:
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
 		FIKRigLogger& InLog) {};
+	
+	/** (optional) override to automate initial setup after being added to the stack */
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) {};
 	
 	/** get if this op is enabled */
 	bool IsEnabled() const { return bIsEnabled; };
@@ -143,13 +152,35 @@ public:
 	/** (optional) ops can optionally behave as a 'child' where they can be parented to ops of the type returned by this function. */
 	virtual const UScriptStruct* GetParentOpType() const { return nullptr; };
 
+	/** (optional) return true to disallow multiple copies of this op in the stack */
+	virtual bool IsSingleton() const { return false; };
+
+	/** (optional) override and supply the target IK Rig this op references
+	 * NOTE: The retarget processor will resolve the bone chains in the rig so that they can be queried by the op. */
+	virtual const UIKRigDefinition* GetCustomTargetIKRig() const { return nullptr; };
+	
+	/** (optional) ops can optionally store their own chain mapping, this allows outside systems to query/edit it. */
+	virtual FRetargetChainMapping* GetChainMapping() { return nullptr; };
+
+	/** (optional) implement this if the op stores chain settings by name to allow the settings to be maintained after a chain is renamed
+	 * NOTE: this is only called when the target IK Rig this op references has a chain that is renamed.
+	 * NOTE: ops do not have to update chain mappings in this function, that is managed for them if GetChainMapping() is implemented */
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) {};
+
+	/** (optional) override to allow ops to react when a property marked "ReinitializeOnEdit" is modified
+	 * NOTE: this is called before Initialize() is called again to give op a chance to auto-configure itself based on its new state
+	 * NOTE: this is called in several places where InPropertyChangedEvent may be null */
+	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) {};
+
+	/** (optional) override to allow ops to react when a property marked "ReinitializeOnEdit" on the parent op is modified
+	 * NOTE: InPropertyChangedEvent will be null at load time giving op a chance to clean based on parent state.
+	 * NOTE: this is called in several places where InPropertyChangedEvent may be null */
+	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) {};
+
 #if WITH_EDITOR
 	
 	/** get the nice name to display in the viewport (defaults to "DisplayName" UStruct metadata) */
 	FName GetDefaultName() const;
-	
-	/** (optional) override to automate initial setup after being added to the stack */
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) {};
 
 	/** (optional) override to display a warning message in the op stack */
 	virtual FText GetWarningMessage() const;
@@ -162,7 +193,7 @@ public:
 		const FIKRetargetDebugDrawState& InEditorState) const {};
 
 	/** (optional) override to support resetting all settings for a given chain */
-	virtual void SetChainSettingsToDefault(const FName& InChainName) {};
+	virtual void ResetChainSettingsToDefault(const FName& InChainName) {};
 
 	/** (optional) override to support "Reset to Default" UI for chains */
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };

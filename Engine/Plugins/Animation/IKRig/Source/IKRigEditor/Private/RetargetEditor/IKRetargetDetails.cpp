@@ -704,7 +704,7 @@ bool UIKRetargetBoneDetails::IsRootBone() const
 		return false;
 	}
 
-	const FName RootBone = Controller->AssetController->GetRetargetRootBone(Controller->GetSourceOrTarget());
+	const FName RootBone = Controller->AssetController->GetPelvisBone(Controller->GetSourceOrTarget());
 	return SelectedBone == RootBone;
 }
 
@@ -770,7 +770,7 @@ void FIKRetargetBoneDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	
 	const bool bIsEditingPose = Controller.IsEditingPose();
 
-	const FName CurrentRootName = AssetController->GetRetargetRootBone(Controller.GetSourceOrTarget());
+	const FName CurrentRootName = AssetController->GetPelvisBone(Controller.GetSourceOrTarget());
 	const bool bIsRootSelected =  Bones[0]->SelectedBone == CurrentRootName;
 
 	FIKRetargetTransformUIData UIData;

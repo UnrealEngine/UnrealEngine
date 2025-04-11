@@ -17,14 +17,33 @@ enum class EWarpingDirectionSource
 	RootBone
 };
 
+USTRUCT(BlueprintType)
+struct IKRIG_API FRetargetStrideWarpChainSettings
+{
+	GENERATED_BODY()
+
+	FRetargetStrideWarpChainSettings() = default;
+	FRetargetStrideWarpChainSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {}
+
+	/** The name of the TARGET chain with an IK goal to warp. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	FName TargetChainName;
+	
+	/** Whether to warp the location of the IK goal on this chain. Default is true. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	bool EnableStrideWarping = true;
+
+	bool operator==(const FRetargetStrideWarpChainSettings& Other) const;
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp Settings"))
 struct IKRIG_API FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
-	
+
 	/** The chains to apply stride warping to */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Setup, meta=(ReinitializeOnEdit))
-	TArray<FName> ChainsToStrideWarp;
+	TArray<FRetargetStrideWarpChainSettings> ChainSettings;
 
 	/** Defines the source used to determine the forward direction as the character animates in world space. Default is "Goals".
 	 * This method uses various positions on the character to create a "best fit" global rotation that approximates the facing direction of the character over time.
@@ -98,6 +117,7 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -105,6 +125,8 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -117,6 +139,10 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 	virtual const UClass* GetControllerType() const override;
 	
 	virtual const UScriptStruct* GetParentOpType() const override;
+	
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+
+	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 	UPROPERTY()
 	FIKRetargetStrideWarpingOpSettings Settings;
@@ -130,11 +156,14 @@ struct IKRIG_API FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 	FTransform DebugStrideWarpingFrame;
 	static FCriticalSection DebugDataMutex;
 
-	virtual void SetChainSettingsToDefault(const FName& InChainName) override;
+	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
+	void RegenerateChainSettings(const FIKRetargetOpBase* InParentOp);
+	
 	TArray<FStrideWarpGoalData> GoalsToWarp;
+	TObjectPtr<const UIKRigDefinition> TargetIKRig;
 };
 
 /* The blueprint/python API for editing a Stride Warping Op */

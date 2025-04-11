@@ -7,6 +7,7 @@
 
 #define LOCTEXT_NAMESPACE "IKChainOp"
 
+struct FIKRetargetRunIKRigOp;
 struct FResolvedBoneChain;
 struct FIKRetargetPelvisMotionOp;
 
@@ -160,19 +161,19 @@ struct IKRIG_API FIKRetargetIKChainsOpSettings : public FIKRetargetOpSettingsBas
 	TArray<FRetargetIKChainSettings> ChainsToRetarget;
 	
 	// Draw final IK goal locations. 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawFinalGoals = true;
 
 	// Draw goal locations from source skeleton. 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawSourceLocations = true;
 
 	// Adjust size of goal debug drawing in viewport
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawSize = 5.0;
 	
 	// Adjust thickness of goal debug drawing in viewport
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawThickness = 1.0;
 };
 
@@ -196,6 +197,7 @@ struct IKRIG_API FIKRetargetIKChainsOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -203,6 +205,8 @@ struct IKRIG_API FIKRetargetIKChainsOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
@@ -216,12 +220,15 @@ struct IKRIG_API FIKRetargetIKChainsOp : public FIKRetargetOpBase
 
 	virtual const UScriptStruct* GetParentOpType() const override;
 
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+
+	virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
+
 	UPROPERTY()
 	FIKRetargetIKChainsOpSettings Settings;
 
 #if WITH_EDITOR
 public:
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
@@ -235,11 +242,13 @@ public:
 	FVector DebugRootModification;
 	static FCriticalSection DebugDataMutex;
 
-	virtual void SetChainSettingsToDefault(const FName& InChainName) override;
+	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 private:
+
+	void RegenerateChainSettings(const FIKRetargetOpBase* InParentOp);
 	
 	TArray<FIKChainRetargeter> IKChainRetargeters;
 };

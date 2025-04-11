@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetProcessor.h"
 
@@ -165,20 +166,29 @@ USTRUCT(BlueprintType, meta = (DisplayName = "Retarget Chains Settings"))
 struct IKRIG_API FIKRetargetFKChainsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
-	
+
+	/** The target IK Rig asset that contains the bones chains to retarget in this op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
+	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
+
+	/** The setting for each chain to retarget */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FK Chain Retargeting", meta=(ReinitializeOnEdit))
 	TArray<FRetargetFKChainSettings> ChainsToRetarget;
 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	/** Debug draw lines on each chain in the viewport */
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawChainLines = true;
-	
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+
+	/** Debug draw spheres on single-bone chains in the viewport */
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawSingleBoneChains = true;
 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	/** Debug draw chain line thickness. */
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double ChainDrawThickness = 5.0f;
 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	/** Debug draw size used for single-bone chains. */
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double ChainDrawSize = 1.0f;
 };
 
@@ -201,6 +211,7 @@ struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -213,6 +224,8 @@ struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 	
 	virtual void CollectRetargetedBones(TSet<int32>& OutRetargetedBones) const override;
 
@@ -226,13 +239,23 @@ struct IKRIG_API FIKRetargetFKChainsOp : public FIKRetargetOpBase
 
 	virtual const UClass* GetControllerType() const override;
 
+	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+
+	virtual FRetargetChainMapping* GetChainMapping() override;
+
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+
+	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
+
 	UPROPERTY()
 	FIKRetargetFKChainsOpSettings Settings;
 
+	/* This op maintains its own chain mapping table to allow per-op mapping */
+	UPROPERTY()
+	FRetargetChainMapping ChainMapping;
+
 #if WITH_EDITOR
 public:
-
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
@@ -244,11 +267,13 @@ public:
 	TArray<FFKChainDebugData> AllChainsDebugData;
 	static FCriticalSection DebugDataMutex;
 
-	virtual void SetChainSettingsToDefault(const FName& InChainName) override;
+	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 private:
+
+	void ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig);
 	
 	/** The Source/Target pairs of Bone Chains retargeted using the FK algorithm */
 	TArray<FChainPairFK> ChainPairsFK;

@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 
 #include "AlignPoleVectorOp.generated.h"
@@ -65,18 +66,22 @@ struct IKRIG_API FRetargetPoleVectorSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
 	FName TargetChainName;
 
+	/** Enable pole vector alignment on this chain. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta=(ReinitializeOnEdit))
+	bool bEnabled = false;
+
 	/** Range 0 to 1. Default 1. Matches the twist angle of this chain (along the Pole direction) to the source chain.
 	*  At 0, the chain's pole vector direction will be left alone
 	*  At 1, the root bone of the chain will be twist-rotated in the pole direction to match the orientation of the source chain.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (EditCondition = "bEnabled", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	double AlignAlpha = 1.0f;
 
 	/** Range +/- 180. Default 0. An angular offset, in degrees, for the pole direction of the chain. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (UIMin = "-180.0", UIMax = "180.0", ClampMin = "-180.0", ClampMax = "180.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (EditCondition = "bEnabled", UIMin = "-180.0", UIMax = "180.0", ClampMin = "-180.0", ClampMax = "180.0"))
 	double StaticAngularOffset = 0.0f;
 
 	/** Default is False. When true, the original angular offset between the source/target pole vectors will be maintained when aligning pole vectors. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Align Pole Vector", meta = (EditCondition = "bEnabled"))
 	bool MaintainOffset = false;
 	
 	bool operator==(const FRetargetPoleVectorSettings& Other) const;
@@ -86,6 +91,10 @@ USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment Settings"))
 struct IKRIG_API FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
+
+	/** The target IK Rig asset that contains the bones chains to retarget in this op. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
+	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Op Settings")
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
@@ -102,6 +111,7 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -109,6 +119,8 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -119,18 +131,33 @@ struct IKRIG_API FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 	virtual const UScriptStruct* GetType() const override;
 
 	virtual const UClass* GetControllerType() const override;
+	
+	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+
+	virtual FRetargetChainMapping* GetChainMapping() override;
+
+	virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
+	
+	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
 
 #if WITH_EDITOR
 	virtual FText GetWarningMessage() const override;
 
-	virtual void SetChainSettingsToDefault(const FName& InChainName) override;
+	virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 #endif
 
 	UPROPERTY()
 	FIKRetargetAlignPoleVectorOpSettings Settings;
 
+	/* This op maintains its own chain mapping table to allow per-op mapping */
+	UPROPERTY()
+	FRetargetChainMapping ChainMapping;
+
 private:
+	
+	void ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig);
+	
 	TArray<FPoleVectorMatcher> PoleVectorMatchers;
 };
 

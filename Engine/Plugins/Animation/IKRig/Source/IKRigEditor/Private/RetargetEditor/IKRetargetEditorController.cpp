@@ -32,6 +32,7 @@
 #include "RigEditor/IKRigController.h"
 #include "ScopedTransaction.h"
 #include "RigEditor/IKRigDetailCustomizations.h"
+#include "RigEditor/IKRigStructViewer.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
@@ -660,7 +661,6 @@ void FIKRetargetEditorController::RefreshAllViews() const
 {
 	Editor.Pin()->RegenerateMenusAndToolbars();
 	RefreshDetailsView();
-	RefreshChainsView();
 	RefreshAssetBrowserView();
 	RefreshHierarchyView();
 	RefreshOpStackView();
@@ -671,17 +671,7 @@ void FIKRetargetEditorController::RefreshDetailsView() const
 	// refresh the details panel, cannot assume tab is not closed
 	if (DetailsView.IsValid())
 	{
-		const int32 LastSelectedOpIndex = AssetController->GetIndexOfOpByName(Selection.LastSelectedOpName);
-		ShowDetailsForOp(LastSelectedOpIndex);
-	}
-}
-
-void FIKRetargetEditorController::RefreshChainsView() const
-{
-	// refesh chains view, cannot assume tab is not closed
-	if (ChainsView.IsValid())
-	{
-		ChainsView.Get()->RefreshView();
+		DetailsView->ForceRefresh();
 	}
 }
 
@@ -736,7 +726,7 @@ void FIKRetargetEditorController::SetDetailsObjects(const TArray<UObject*>& Deta
 
 void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 {
-	if (AssetController->GetOpAtIndex(OpIndex) == nullptr)
+	if (AssetController->GetRetargetOpByIndex(OpIndex) == nullptr)
 	{
 		DetailsView->SetObject(AssetController->GetAsset());
 		return;
@@ -746,20 +736,24 @@ void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 	auto MemoryProvider = [Asset, OpIndex]() -> uint8*
 	{
 		UIKRetargeterController* Controller = UIKRetargeterController::GetController(Asset);
-		if (FIKRetargetOpBase* OpToEdit = Controller->GetOpAtIndex(OpIndex))
+		if (FIKRetargetOpBase* OpToEdit = Controller->GetRetargetOpByIndex(OpIndex))
 		{
 			return reinterpret_cast<uint8*>(OpToEdit->GetSettings());
 		}
 		
 		return nullptr;
 	};
-	
-	FInstancedStruct* InstancedStruct = AssetController->GetRetargetOpStructAtIndex(OpIndex);
-	const FIKRetargetOpBase* OpToEdit = InstancedStruct->GetPtr<FIKRetargetOpBase>();
-	const UScriptStruct* TypeToEdit = OpToEdit->GetSettingsType();
 
+	FIKRetargetOpBase* Op = AssetController->GetRetargetOpByIndex(OpIndex);
+
+	FIKRigStructToView StructToView;
+	StructToView.Type = Op->GetSettingsType();
+	StructToView.MemoryProvider = MemoryProvider;
+	StructToView.Owner = AssetController->GetAsset();
+	StructToView.UniqueName = Op->GetName();
+	
 	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(TypeToEdit, MemoryProvider, AssetController->GetAsset());
+	StructViewer->SetStructToView(StructToView);
 	
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
 	DetailsView->SetObject(StructViewer, bForceRefresh);
@@ -928,22 +922,6 @@ void FIKRetargetEditorController::EditChainSelection(
 	default:
 		checkNoEntry();
 	}
-
-	// update chains view with selected chains
-	if (ChainsView)
-	{
-		if (!bFromChainsView)
-		{
-			ChainsView->RefreshView();
-		}
-	}
-
-	// TODO
-	// We could get the chain settings struct from the currently selected op + chain map and display that
-	// but this needs more discussion with UX team on how we want to proceed.
-
-	// no chains selected, then show asset settings in the details view
-	SetDetailsObject(AssetController->GetAsset());
 }
 
 void FIKRetargetEditorController::SetRootSelected(const bool bIsSelected)
@@ -985,11 +963,7 @@ void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
 	SetRootSelected(false);
 	
 	// deselect all chains
-	if (ChainsView.IsValid())
-	{
-		ChainsView->ClearSelection();
-		Selection.SelectedChains.Empty();
-	}
+	Selection.SelectedChains.Empty();
 
 	// clear bone selection
 	if (!bKeepBoneSelection)
@@ -1001,7 +975,7 @@ void FIKRetargetEditorController::ClearSelection(const bool bKeepBoneSelection)
 
 	Selection.LastSelectedType = ERetargetSelectionType::NONE;
 
-	RefreshDetailsView();
+	SetDetailsObject(AssetController->GetAsset());
 }
 
 void FIKRetargetEditorController::SetOpSelected(const int32 InOpIndex)
@@ -1016,9 +990,13 @@ void FIKRetargetEditorController::SetOpSelected(const int32 InOpIndex)
 	ShowDetailsForOp(InOpIndex);
 }
 
-FName FIKRetargetEditorController::GetLastSelectedOpName() const
+FName FIKRetargetEditorController::GetSelectedOpName() const
 {
-	return Selection.LastSelectedOpName;
+	if (Selection.LastSelectedType == ERetargetSelectionType::OP)
+	{
+		return Selection.LastSelectedOpName;	
+	}
+	return NAME_None;
 }
 
 FIKRetargetOpBase* FIKRetargetEditorController::GetSelectedOp() const
@@ -1522,22 +1500,43 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 			BoneColors.Init(DefaultColor, RefSkeleton.GetNum());
 		}
 
+		auto AddBoneColorsForBonesInChain = [&BoneColors](
+			const TArray<FName>& InChainsToFind,
+			const TArray<FResolvedBoneChain>& InBoneChains,
+			const FLinearColor& InHighlightedColor)
+		{
+			for (const FResolvedBoneChain& BoneChain : InBoneChains)
+			{
+				if (!InChainsToFind.Contains(BoneChain.ChainName))
+				{
+					continue;
+				}
+				
+				for (const int32& BoneIndex : BoneChain.BoneIndices)
+				{
+					BoneColors[BoneIndex] = InHighlightedColor;
+				}
+			}
+		};
+
 		// highlight selected chains in blue
 		const TArray<FName>& SelectedChainNames = GetSelectedChains();
 		const FLinearColor HighlightedColor = FLinearColor::Blue;
-		const bool bIsSource = InSourceOrTarget == ERetargetSourceOrTarget::Source;
 		if (const FIKRetargetProcessor* Processor = GetRetargetProcessor())
 		{
 			const FRetargeterBoneChains& AllBoneChains = Processor->GetBoneChains();
-			const TArray<FResolvedBoneChain>& BoneChains = AllBoneChains.GetResolvedBoneChains(InSourceOrTarget);
-			for (const FResolvedBoneChain& BoneChain : BoneChains)
+
+			if (InSourceOrTarget == ERetargetSourceOrTarget::Source)
 			{
-				if (SelectedChainNames.Contains(BoneChain.ChainName))
+				const TArray<FResolvedBoneChain>* BoneChains = AllBoneChains.GetResolvedBoneChains(ERetargetSourceOrTarget::Source);
+				AddBoneColorsForBonesInChain(SelectedChainNames, *BoneChains, HighlightedColor);
+			}
+			else
+			{
+				const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& TargetBoneChainMap = AllBoneChains.GetAllResolvedTargetBoneChains();
+				for (const TPair<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& TargetBoneChainPair : TargetBoneChainMap)
 				{
-					for (const int32& BoneIndex : BoneChain.BoneIndices)
-					{
-						BoneColors[BoneIndex] = HighlightedColor;
-					}	
+					AddBoneColorsForBonesInChain(SelectedChainNames, TargetBoneChainPair.Value, HighlightedColor);
 				}
 			}
 		}
@@ -1610,7 +1609,7 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 
 	const FName CurrentRetargetPoseName = AssetController->GetCurrentRetargetPoseName(SourceOrTarget);
 	FIKRetargetPose& CurrentRetargetPose = AssetController->GetCurrentRetargetPose(SourceOrTarget);
-	const FName RetargetRootBoneName = AssetController->GetRetargetRootBone(SourceOrTarget);
+	const FName RetargetRootBoneName = AssetController->GetPelvisBone(SourceOrTarget);
 	if (RetargetRootBoneName == NAME_None)
 	{
 		return;
@@ -1621,7 +1620,6 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 	FRetargetSkeleton DummySkeleton;
 	DummySkeleton.Initialize(
 		SkeletalMesh,
-		TArray<FBoneChain>(),
 		CurrentRetargetPoseName,
 		&CurrentRetargetPose,
 		RetargetRootBoneName,

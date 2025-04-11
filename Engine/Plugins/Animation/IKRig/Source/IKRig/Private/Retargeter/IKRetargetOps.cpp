@@ -9,6 +9,10 @@ void FIKRetargetOpBase::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
 	// copy everything by default
 	static TArray<FName> PropertiesToIgnore;
 	CopySettingsRaw(InSettings, PropertiesToIgnore);
+
+#if WITH_EDITOR
+	GetSettings()->OwningOpName = GetName();
+#endif
 }
 
 #if WITH_EDITOR
@@ -63,6 +67,9 @@ void FIKRetargetOpBase::SetName(const FName InName)
 {
 	ensure(InName != NAME_None);
 	Name = InName;
+#if WITH_EDITOR
+	GetSettings()->OwningOpName = GetName();
+#endif
 }
 
 void FIKRetargetOpBase::SetParentOpName(const FName InName)

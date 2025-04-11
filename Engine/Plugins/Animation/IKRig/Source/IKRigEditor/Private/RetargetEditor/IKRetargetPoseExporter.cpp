@@ -571,7 +571,7 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
 	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
 	int32 NumBones = RefSkeleton.GetNum();
-	const FName RootBoneName = ControllerPtr->AssetController->GetRetargetRootBone(ControllerPtr->GetSourceOrTarget());
+	const FName RootBoneName = ControllerPtr->AssetController->GetPelvisBone(ControllerPtr->GetSourceOrTarget());
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
 	{
 		const FName& BoneName = RefSkeleton.GetBoneName(BoneIndex);

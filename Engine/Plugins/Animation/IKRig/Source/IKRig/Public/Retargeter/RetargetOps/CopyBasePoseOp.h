@@ -35,6 +35,7 @@ struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(
@@ -50,6 +51,8 @@ struct IKRIG_API FIKRetargetCopyBasePoseOp : public FIKRetargetOpBase
 	virtual const UScriptStruct* GetSettingsType() const override;
 	
 	virtual const UScriptStruct* GetType() const override;
+
+	virtual bool IsSingleton() const override { return true; };
 	
 	virtual const UClass* GetControllerType() const override;
 

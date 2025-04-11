@@ -144,6 +144,7 @@ struct IKRIG_API FIKRetargetPinBoneOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(

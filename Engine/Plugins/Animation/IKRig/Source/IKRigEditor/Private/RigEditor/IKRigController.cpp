@@ -11,7 +11,7 @@
 #include "ScopedTransaction.h"
 #include "RigEditor/IKRigAutoCharacterizer.h"
 #include "RigEditor/IKRigAutoFBIK.h"
-#include "RigEditor/IKRigDetailCustomizations.h"
+#include "RigEditor/IKRigStructViewer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRigController)
 

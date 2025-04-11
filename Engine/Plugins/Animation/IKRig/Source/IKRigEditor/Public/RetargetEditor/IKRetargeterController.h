@@ -23,14 +23,6 @@ class UIKRetargeter;
 class USkeletalMesh;
 class UIKRigStructViewer;
 
-UENUM()
-enum class EAutoMapChainType : uint8
-{
-	Exact, // map chains that have exactly the same name (case insensitive)
-	Fuzzy, // map chains to the chain with the closest name (levenshtein distance)
-	Clear, // clear all mappings, set them to None
-};
-
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
 // Use UIKRetargeter.GetController() to get the controller for the asset you want to modify.  
 UCLASS(BlueprintType, hidecategories = UObject)
@@ -77,6 +69,11 @@ public:
 	 * @return the IK Rig asset associated with either the Source or Target of the IK Retargeter */ 
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Get IK Rig"))
 	const UIKRigDefinition* GetIKRig(const ERetargetSourceOrTarget SourceOrTarget) const;
+	
+	/** Get all target IK Rigs referenced by all ops
+	 * @return an array of all target IK Rig assets associated with all the ops in the stack */ 
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	TArray<UIKRigDefinition*> GetAllTargetIKRigs() const;
 
 	/** Set the preview skeletal mesh for either source or target
 	* @param SourceOrTarget an enum specifying either "Source" or "Target"
@@ -95,14 +92,9 @@ public:
 	//
 
 	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index.
-	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp
-	 * @param bAllowDuplicates: if false, will not add a new op if one of that type already exists (returns index of existing op instead)
-	 * @param bRunInitialSetup: if true, will run the Op's setup routine after adding it to the stack */
+	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
-	int32 AddRetargetOp(
-		const FString InIKRetargetOpType, 
-		const bool bAllowDuplicates = true,
-		const bool bRunInitialSetup = true) const;
+	int32 AddRetargetOp(const FString InIKRetargetOpType) const;
 
 	/** Remove the retarget op at the given stack index
 	 * NOTE: if this op is a parent, all it's children will be removed as well
@@ -154,7 +146,7 @@ public:
 	 * If any of these ops are already present, they will not be re-added.
 	 * @param bRunInitialSetup: if true, will run the initial setup routine on each op after they are all added to the stack. */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
-	void AddDefaultOps(const bool bRunInitialSetup=true) const;
+	void AddDefaultOps() const;
 
 	/** Force the op to run the initial setup. This is normally run when an Op is added through the editor UI.
 	 * NOTE: ops may not have custom initial setup routines; the exact behavior is op-dependent
@@ -203,11 +195,7 @@ public:
 	//
 	
 	// add a new retarget op to the stack
-	int32 AddRetargetOp(
-		const UScriptStruct* InRetargetOpType,
-		const FName InParentOpName = NAME_None,
-		const bool bAllowDuplicates = true,
-		const bool bRunInitialSetup = true) const;
+	int32 AddRetargetOp(const UScriptStruct* InRetargetOpType, const FName InParentOpName = NAME_None) const;
 
 	// Gather up all the ops that are children of this op
 	TArray<int32> GetChildOpIndices(const int32 InOpIndex) const;
@@ -229,7 +217,7 @@ public:
 	}
 
 	// Get access to the given retarget operation by index.
-	FIKRetargetOpBase* GetOpAtIndex(const int32 InOpIndex) const;
+	FIKRetargetOpBase* GetRetargetOpByIndex(const int32 InOpIndex) const;
 
 	// Get access to the given retarget operation by name.
 	FIKRetargetOpBase* GetRetargetOpByName(const FName InOpName) const;
@@ -239,6 +227,9 @@ public:
 
 	// Get the index of a given retarget operation. 
 	int32 GetIndexOfRetargetOp(FIKRetargetOpBase* RetargetOp) const;
+
+	// A callback whenever the property of an op is modified
+	void OnOpPropertyChanged(const FName& InOpName, const FPropertyChangedEvent& InPropertyChangedEvent) const;
 
 	//
 	// GENERAL C++ ONLY API
@@ -259,7 +250,7 @@ public:
 	void SetAskedToFixRootHeightForMesh(USkeletalMesh* Mesh, bool InAsked) const;
 	
 	// Get name of the Root bone used for retargeting. 
-	FName GetRetargetRootBone(const ERetargetSourceOrTarget SourceOrTarget) const;
+	FName GetPelvisBone(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	//
 	// RETARGET CHAIN MAPPING PUBLIC/SCRIPTING API
@@ -267,31 +258,53 @@ public:
 	
 	/** Use string comparision to find "best" Source chain to map to each Target chain or clear the mappings
 	 * @param AutoMapType an enum specifying the type of mapping to perform (ie, Exact, Fuzzy or Clear)
-	 * @param bForceRemap if false, will only remap those mappings that unset/None */
+	 * @param bForceRemap if false, will only remap those mappings that unset/None
+	 * @param InOpName if specified, will auto-map only the chain mapping in the specified op, otherwise applies to all ops*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
-	void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap) const;
+	void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bForceRemap, const FName InOpName=NAME_None) const;
 
 	/** Assign a source chain to the given target chain. Animation will be copied from the source to the target.
 	 * @param InSourceChainName the name of the source retarget chain to assign
-	 * @param InTargetChainName the name of the target chain to map */
+	 * @param InTargetChainName the name of the target chain to map
+	 * @param InOpName if specified, will set the source chain only for that op (otherwise applies to all ops with a chain mapping)*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
-	bool SetSourceChain(FName InSourceChainName, FName InTargetChainName) const;
+	bool SetSourceChain(FName InSourceChainName, FName InTargetChainName, const FName InOpName=NAME_None) const;
 
 	/** Get the name of the source chain mapped to a given target chain (the chain animation is copied FROM).
 	 * @param InTargetChainName the name of the target retarget chain to get a mapping for
+	 * @param InOpName if specified, will get the source chain for that op (otherwise gets the first chain mapping in the op stack)
 	 * @return the name of the source chain mapped to the given target chain (or None if not mapped) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
-	FName GetSourceChain(const FName& InTargetChainName) const;
+	FName GetSourceChain(const FName& InTargetChainName, const FName InOpName=NAME_None) const;
+
+	/** Reset the settings for the given chain in the given op back to the defaults.
+	 * @param InTargetChainName the name of the chain
+	 * @param InOpName the name of the op containing the chain settings */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	void ResetChainSettingsToDefault(const FName InTargetChainName, const FName InOpName) const;
+
+	/** Get the target IK Rig associated with the given Op. May be different than the default IK Rig.
+	 * NOTE: all ops use the global SOURCE IK rig, but each op may use its own custom TARGET IK Rig.
+	 * NOTE: not all ops maintain their own target IK Rig in which case this function returns nullptr
+	 * NOTE: some ops may refer to the target IK Rig used by their parent op. In that case, this function returns the parent Op's IK Rig.
+	 * @param InOpName the name of the retarget op
+	 * @return the IK Rig assset associated with this op */
+	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
+	const UIKRigDefinition* GetTargetIKRigForOp(const FName InOpName) const;
 
 	//
 	// RETARGET CHAIN MAPPING C++ ONLY API
 	//
 
-	// get access to the mapping between source/target chains
-	const FRetargetChainMapping& GetChainMapping() const;
+	/** Get access to the mapping between source/target chains for the particular op (may be null)
+	 * If no op name is specified, it returns the first chain mapping it finds*/
+	const FRetargetChainMapping* GetChainMapping(const FName InOpName = NAME_None) const;
+
+	// Clean all chain mappings in all ops, or if InOpName is specified, just that op
+	void CleanChainMaps(const FName InOpName=NAME_None) const;
 	
-	// Ask if any op has settings for the given chain that are not at the default
-	bool ChainHasNonDefaultSettings(const FName InTargetChainName) const;
+	// Ask if the given op has settings for the given chain that are not at the default
+	bool AreChainSettingsAtDefault(const FName InTargetChainName, const FName InOpName) const;
 	
 	// Get whether the given chain's IK goal is connected to a solver 
 	bool IsChainGoalConnectedToASolver(const FName& GoalName) const;
@@ -300,7 +313,7 @@ public:
 	void HandleRetargetChainAdded(UIKRigDefinition* IKRig) const;
 	
 	// Call this when IK Rig chain is renamed. Retains existing mappings using the new name 
-	void HandleRetargetChainRenamed(UIKRigDefinition* IKRig, FName OldChainName, FName NewChainName) const;
+	void HandleRetargetChainRenamed(UIKRigDefinition* InIKRig, FName OldChainName, FName NewChainName) const;
 	
 	// Call this when IK Rig chain is removed. 
 	void HandleRetargetChainRemoved(UIKRigDefinition* IKRig, const FName& InChainRemoved) const;
@@ -436,6 +449,10 @@ private:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 public:
 
+	// get access to the mapping between source/target chains
+	UE_DEPRECATED(5.6, "Chain mappings are stored on individual ops. Use the version that takes an op name. ")
+	const FRetargetChainMapping& GetChainMapping() const;
+	
 	// Get a copy of the retarget root settings for this asset.
 	UE_DEPRECATED(5.6, "Root settings are now accessed through the Pelvis Motion Op controller.")
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))

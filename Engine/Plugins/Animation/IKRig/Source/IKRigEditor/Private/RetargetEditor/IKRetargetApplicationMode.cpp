@@ -8,7 +8,6 @@
 #include "PersonaTabs.h"
 #include "RetargetEditor/IKRetargetAssetBrowserTabSummoner.h"
 
-#include "RetargetEditor/IKRetargetChainTabSummoner.h"
 #include "RetargetEditor/IKRetargetEditor.h"
 #include "RetargetEditor/IKRetargetHierarchyTabSummoner.h"
 #include "RetargetEditor/IKRetargetOpStackTabSummoner.h"
@@ -39,7 +38,6 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 	TabFactories.RegisterFactory(PersonaModule.CreateAdvancedPreviewSceneTabFactory(InHostingApp, IKRetargetEditor->GetPersonaToolkit()->GetPreviewScene()));
 
 	// register custom tabs
-	TabFactories.RegisterFactory(MakeShared<FIKRetargetChainTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetAssetBrowserTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetOutputLogTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetHierarchyTabSummoner>(IKRetargetEditor));
@@ -102,24 +100,11 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 				)
 				->Split
 				(
-					FTabManager::NewSplitter()
+				FTabManager::NewStack()
 					->SetSizeCoefficient(0.2f)
-					->SetOrientation(Orient_Vertical)
-					->Split
-					(
-					FTabManager::NewStack()
-						->SetSizeCoefficient(0.7f)
-						->AddTab(FPersonaTabs::DetailsID, ETabState::OpenedTab)
-						->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
-						->SetForegroundTab(FPersonaTabs::DetailsID)
-					)
-					->Split
-					(
-					FTabManager::NewStack()
-						->SetSizeCoefficient(0.3f)
-						->AddTab(FIKRetargetChainTabSummoner::TabID, ETabState::OpenedTab)
-						->SetForegroundTab(FIKRetargetChainTabSummoner::TabID)
-					)
+					->AddTab(FPersonaTabs::DetailsID, ETabState::OpenedTab)
+					->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
+					->SetForegroundTab(FPersonaTabs::DetailsID)
 					
 				)
 			)

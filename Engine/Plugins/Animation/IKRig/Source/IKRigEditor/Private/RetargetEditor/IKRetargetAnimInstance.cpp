@@ -88,7 +88,7 @@ void FAnimNode_PreviewRetargetPose::Evaluate_AnyThread(FPoseContext& Output)
 
 	// apply root translation offset from the retarget pose (done in global space)
 	const UIKRetargeterController* Controller = UIKRetargeterController::GetController(IKRetargeterAsset);
-	const FName RetargetRootBoneName = Controller->GetRetargetRootBone(SourceOrTarget);
+	const FName RetargetRootBoneName = Controller->GetPelvisBone(SourceOrTarget);
 	const int32 RootBoneIndex = RefSkeleton.FindBoneIndex(RetargetRootBoneName);
 	if (RootBoneIndex != INDEX_NONE)
 	{

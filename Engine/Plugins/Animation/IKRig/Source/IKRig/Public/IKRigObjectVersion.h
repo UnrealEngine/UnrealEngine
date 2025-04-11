@@ -30,6 +30,9 @@ struct IKRIG_API FIKRigObjectVersion
 		// modularized retargeting internals (converted phases to ops)
 		ModularRetargeterOps,
 
+		// ops control their own chain mapping (no more global chain map on retarget asset)
+		OpsOwnChainMapping,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

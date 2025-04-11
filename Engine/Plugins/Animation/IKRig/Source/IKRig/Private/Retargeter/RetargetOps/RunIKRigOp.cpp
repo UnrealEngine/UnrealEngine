@@ -12,6 +12,7 @@ bool FIKRetargetRunIKRigOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
@@ -87,6 +88,17 @@ void FIKRetargetRunIKRigOp::Run(
 #endif
 }
 
+void FIKRetargetRunIKRigOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	// load the target IK Rig asset to execute
+	Settings.IKRigAsset = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
+
+	// initialize the chain mapping
+	ChainMapping.ReinitializeWithIKRigs(InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
+	static bool bForceRemap = true;
+	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetRunIKRigOp::GetSettings()
 {
 	return &Settings;
@@ -114,13 +126,22 @@ const UClass* FIKRetargetRunIKRigOp::GetControllerType() const
 	return UIKRetargetRunIKRigController::StaticClass();
 }
 
+const UIKRigDefinition* FIKRetargetRunIKRigOp::GetCustomTargetIKRig() const
+{
+	return Settings.IKRigAsset;
+}
+
+FRetargetChainMapping* FIKRetargetRunIKRigOp::GetChainMapping()
+{
+	return &ChainMapping;
+}
+
+void FIKRetargetRunIKRigOp::OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent)
+{
+	ChainMapping.ReinitializeWithIKRigs(ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
+}
 
 #if WITH_EDITOR
-void FIKRetargetRunIKRigOp::RunInitialSetup(const UIKRetargeter* InRetargetAsset)
-{
-	// load the target IK Rig asset to execute
-	Settings.IKRigAsset = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
-}
 
 FCriticalSection FIKRetargetRunIKRigOp::DebugDataMutex;
 
@@ -226,6 +247,35 @@ void FIKRetargetRunIKRigOp::SaveCurrentGoalTransformsIntoDebugData()
 	}
 }
 #endif
+
+TArray<FName> FIKRetargetRunIKRigOp::GetRequiredTargetChains() const
+{
+	if (!Settings.IKRigAsset)
+	{
+		return TArray<FName>{};
+	}
+	
+	// find the target chains that children ops should deal with
+	TArray<FName> RequiredTargetChains;
+	const TArray<FBoneChain>& TargetChains = Settings.IKRigAsset->GetRetargetChains();
+	for (const FBoneChain& TargetChain : TargetChains)
+	{
+		if (TargetChain.IKGoalName == NAME_None)
+		{
+			continue; // skip non-IK chains
+		}
+
+		const FName SourceChain = ChainMapping.GetChainMappedTo(TargetChain.ChainName, ERetargetSourceOrTarget::Target);
+		if (SourceChain == NAME_None)
+		{
+			continue; // skip unmapped chains
+		}
+		
+		RequiredTargetChains.Add(TargetChain.ChainName);
+	}
+	
+	return MoveTemp(RequiredTargetChains);
+}
 
 FIKRetargetRunIKRigOpSettings UIKRetargetRunIKRigController::GetSettings()
 {

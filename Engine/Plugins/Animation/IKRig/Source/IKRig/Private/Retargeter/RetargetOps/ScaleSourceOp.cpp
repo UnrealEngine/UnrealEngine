@@ -6,6 +6,7 @@ bool FIKRetargetScaleSourceOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& Log)
 {
 	bIsInitialized = true;

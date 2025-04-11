@@ -15,6 +15,7 @@
 #include "RetargetEditor/IKRetargetDetails.h"
 #include "RetargetEditor/IKRetargetEditPoseMode.h"
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
+#include "RetargetEditor/IKRetargetOpDetails.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigCommands.h"
 #include "RigEditor/IKRigEditMode.h"
@@ -58,17 +59,48 @@ void FIKRigEditor::StartupModule()
 	// register detail customizations
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	// custom instanced struct details
-	PropertyEditorModule.RegisterCustomClassLayout(UIKRigStructViewer::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FStructViewerCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UIKRigStructViewer::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigStructViewerCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UIKRigStructViewer::StaticClass()->GetFName());
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UIKRigStructWrapperBase::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigStructWrapperCustomization::MakeInstance));
+	ClassesToUnregisterOnShutdown.Add(UIKRigStructWrapperBase::StaticClass()->GetFName());
 	// custom IK rig bone details
-	PropertyEditorModule.RegisterCustomClassLayout(UIKRigBoneDetails::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigGenericDetailCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UIKRigBoneDetails::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigGenericDetailCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UIKRigBoneDetails::StaticClass()->GetFName());
 	// custom IK rig goal details
-	PropertyEditorModule.RegisterCustomClassLayout(UIKRigEffectorGoal::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigGenericDetailCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UIKRigEffectorGoal::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FIKRigGenericDetailCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UIKRigEffectorGoal::StaticClass()->GetFName());
 	// custom retargeter bone details
-	PropertyEditorModule.RegisterCustomClassLayout(UIKRetargetBoneDetails::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FIKRetargetBoneDetailCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UIKRetargetBoneDetails::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FIKRetargetBoneDetailCustomization::MakeInstance));
 	ClassesToUnregisterOnShutdown.Add(UIKRetargetBoneDetails::StaticClass()->GetFName());
+	// retarget op details
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetFKChainsOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FChainsFKOpCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetRunIKRigOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRunIKRigOpCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetIKChainsOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FIKChainOpCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetStrideWarpingOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FStrideWarpOpCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetSpeedPlantingOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSpeedPlantOpCustomization::MakeInstance));
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		"IKRetargetAlignPoleVectorOpSettings",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPoleVectorOpCustomization::MakeInstance));
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());

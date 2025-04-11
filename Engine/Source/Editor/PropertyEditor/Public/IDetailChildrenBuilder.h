@@ -36,9 +36,10 @@ public:
 	 *
 	 * @param GroupName	The name of the group
 	 * @param LocalizedDisplayName	The display name of the group
+	 * @param bStartExpanded Set to true to force the category to expand by default
 	 * @param true if the group should appear in the advanced section of the category
 	 */
-	virtual IDetailGroup& AddGroup(FName GroupName, const FText& LocalizedDisplayName) = 0;
+	virtual IDetailGroup& AddGroup(FName GroupName, const FText& LocalizedDisplayName, const bool bStartExpanded=false) = 0;
 
 	/**
 	 * Adds new custom content as a child to the struct

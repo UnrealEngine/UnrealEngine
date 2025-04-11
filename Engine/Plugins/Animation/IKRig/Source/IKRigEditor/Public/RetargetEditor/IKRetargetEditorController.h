@@ -135,7 +135,6 @@ public:
 	// store pointers to various tabs of UI,
 	// have to manage access to these because they can be null if the tabs are closed
 	void SetDetailsView(const TSharedPtr<IDetailsView>& InDetailsView) { DetailsView = InDetailsView; };
-	void SetChainsView(const TSharedPtr<SIKRetargetChainMapList>& InChainsView) { ChainsView = InChainsView; };
 	void SetAssetBrowserView(const TSharedPtr<SIKRetargetAssetBrowser>& InAssetBrowserView) { AssetBrowserView = InAssetBrowserView; };
 	void SetOutputLogView(const TSharedPtr<SIKRigOutputLog>& InOutputLogView) { OutputLogView = InOutputLogView; };
 	void SetHierarchyView(const TSharedPtr<SIKRetargetHierarchy>& InHierarchyView) { HierarchyView = InHierarchyView; };
@@ -145,7 +144,6 @@ public:
 	// force refresh all views in the editor
 	void RefreshAllViews() const;
 	void RefreshDetailsView() const;
-	void RefreshChainsView() const;
 	void RefreshAssetBrowserView() const;
 	void RefreshHierarchyView() const;
 	void RefreshOpStackView() const;
@@ -234,7 +232,7 @@ public:
 
 	// SELECTION - OP STACK
 	void SetOpSelected(const int32 InOpIndex);
-	FName GetLastSelectedOpName() const;
+	FName GetSelectedOpName() const;
 	FIKRetargetOpBase* GetSelectedOp() const;
 	int32 GetSelectedOpIndex() const;
 	// END op selection
@@ -317,8 +315,6 @@ private:
 
 	// asset properties tab
 	TSharedPtr<IDetailsView> DetailsView;
-	// chain list view
-	TSharedPtr<SIKRetargetChainMapList> ChainsView;
 	// asset browser view
 	TSharedPtr<SIKRetargetAssetBrowser> AssetBrowserView;
 	// output log view

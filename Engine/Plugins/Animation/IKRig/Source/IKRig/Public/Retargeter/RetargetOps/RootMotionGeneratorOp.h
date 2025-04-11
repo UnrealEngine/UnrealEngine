@@ -30,49 +30,49 @@ struct IKRIG_API FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsB
 	GENERATED_BODY()
 
 	// The root of the source skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit))
 	FBoneReference SourceRoot;
 
 	// The root of the target skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit))
 	FBoneReference TargetRoot;
-
-	// The pelvis of the target skeleton.
-	UPROPERTY(EditAnywhere, Category="OpSettings", meta=(ReinitializeOnEdit))
-	FBoneReference TargetPelvis;
-
+	
 	// Where to copy the root motion from.
 	// Copy From Source Root: copies the motion from the source root bone, but scales it according to relative height difference.
 	// Generate From Target Pelvis: uses the retargeted Pelvis motion to generate root motion.
 	// NOTE: Generating root motion from the Pelvis 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Motion Source")
 	ERootMotionSource RootMotionSource = ERootMotionSource::CopyFromSourceRoot;
-	
-	// How to set the height of the root bone.
-	// Copy Height From Source: copies the height of the root bone on the source skeleton's root bone.
-	// Snap To Ground: sets the root bone height to the ground plane (Z=0).
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
-	ERootMotionHeightSource RootHeightSource = ERootMotionHeightSource::CopyHeightFromSource;
 
-	// Will transform all children of the target root that are not themselves part of a retarget chain.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
-	bool bPropagateToNonRetargetedChildren = true;
-
-	// Applies only when generating root motion from the Pelvis.
-	// Maintains the offset between the root and pelvis as recorded in the target retarget pose.
-	// If false, the root bone is placed directly under the Pelvis bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
-	bool bMaintainOffsetFromPelvis = true;
+	// The pelvis of the target skeleton. Only used when "Root Motion Source" is set to target pelvis.
+	UPROPERTY(EditAnywhere, Category="Motion Source", meta=(ReinitializeOnEdit))
+	FBoneReference TargetPelvis;
 
 	// Applies only when generating root motion from the Pelvis.
 	// When true, the applied offset will be rotated by the Pelvis.
 	// (NOTE: This may cause unwanted rotations, for example if Pelvis Yaw is animated.)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Motion Source")
 	bool bRotateWithPelvis = false;
-
+	
+	// How to set the height of the root bone.
+	// Copy Height From Source: copies the height of the root bone on the source skeleton's root bone.
+	// Snap To Ground: sets the root bone height to the ground plane (Z=0).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Height Source")
+	ERootMotionHeightSource RootHeightSource = ERootMotionHeightSource::CopyHeightFromSource;
+	
 	// A manual offset to apply in global space to the root bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset")
 	FTransform GlobalOffset;
+
+	// Applies only when generating root motion from the Pelvis.
+	// Maintains the offset between the root and pelvis as recorded in the target retarget pose.
+	// If false, the root bone is placed directly under the Pelvis bone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Offset")
+	bool bMaintainOffsetFromPelvis = true;
+
+	// Will transform all children of the target root that are not themselves part of a retarget chain.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Update Children")
+	bool bPropagateToNonRetargetedChildren = true;
 
 	/** FBoneReference needs a skeleton for the UI widget. */
 #if WITH_EDITOR
@@ -111,6 +111,7 @@ struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& Processor,
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(
@@ -124,6 +125,8 @@ struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 		const FRetargetSkeleton& SourceSkeleton,
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log) override;
+	
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 	
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 
@@ -139,7 +142,6 @@ struct IKRIG_API FIKRetargetRootMotionOp : public FIKRetargetOpBase
 	FIKRetargetRootMotionOpSettings Settings;
 
 #if WITH_EDITOR
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	virtual FText GetWarningMessage() const override;
 #endif
 

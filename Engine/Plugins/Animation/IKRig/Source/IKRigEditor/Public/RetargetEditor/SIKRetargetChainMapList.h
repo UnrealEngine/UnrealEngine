@@ -11,6 +11,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 #include "Framework/Commands/UICommandList.h"
+#include "RigEditor/IKRigDetailCustomizations.h"
 
 class FTextFilterExpressionEvaluator;
 class FIKRigEditorController;
@@ -83,49 +84,88 @@ struct FChainMapFilterOptions
 	bool bHideUnmappedChains = false;
 	bool bHideMappedChains = false;
 	bool bHideChainsWithoutIK = false;
+	
+	bool bNeverShowChainsWithoutIK = false;
+
+	void Reset()
+	{
+		bool bNeverShowNonIK = bNeverShowChainsWithoutIK;
+		*this = FChainMapFilterOptions();
+		bNeverShowChainsWithoutIK = bNeverShowNonIK;
+	}
+};
+
+struct FChainMapListConfig
+{
+	// the name of the op that owns the chain settings
+	FName OpWithChainSettings = NAME_None;
+	// the name of the op that owns the chain mapping
+	FName OpWithChainMapping = NAME_None;
+	// the asset controller that owns the op
+	TWeakObjectPtr<UIKRetargeterController> Controller;
+	// the default filter options for the list
+	FChainMapFilterOptions Filter;
+	// whether to show the column for IK goals or not
+	bool bEnableGoalColumn = true;
+	// whether to allow remapping target chains to source chains
+	bool bEnableChainMapping = true;
+	// a callback to get the chain settings for a given chain
+	TFunction<UObject*(FName)> ChainSettingsGetterFunc;
+
+	bool IsValid() const
+	{
+		// chain mapping is essential, but chain settings are optional
+		return OpWithChainMapping != NAME_None && Controller != nullptr;
+	}
 };
 
 typedef SListView< TSharedPtr<FRetargetChainMapElement> > SRetargetChainMapListViewType;
 
-class SIKRetargetChainMapList : public SCompoundWidget, public FEditorUndoClient
+class SIKRetargetChainMapList : public SCompoundWidget, FEditorUndoClient, FGCObject
 {
 	
 public:
 	
 	SLATE_BEGIN_ARGS(SIKRetargetChainMapList) {}
+		SLATE_ARGUMENT(FChainMapListConfig, InChainMapListConfig)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedRef<FIKRetargetEditorController> InEditorController);
+	void Construct(const FArguments& InArgs);
 
 	void ClearSelection() const;
 
 	void ResetChainSettings(const FName InTargetChainName) const;
+
+	// FGCObject interface
+	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("SIKRetargetChainMapList");
+	}
+	// End of FGCObject interface
 	
 private:
-	
-	/** menu for adding new solver commands */
-	TSharedPtr<FUICommandList> CommandList;
-	
-	/** editor controller */
-	TWeakPtr<FIKRetargetEditorController> EditorController;
+
+	/** the options for this chain map list */
+	FChainMapListConfig Config;
 
 	/** list view */
 	TSharedPtr<SRetargetChainMapListViewType> ListView;
 	TArray< TSharedPtr<FRetargetChainMapElement> > ListViewItems;
 	/** END list view */
 
-	UIKRetargeterController* GetRetargetController() const;
-
+	/** the details view for editing selected chain properties */
+	TSharedPtr<IDetailsView> DetailsView;
+	
 	/** callbacks */
-	FText GetSourceRootBone() const;
-	FText GetTargetRootBone() const;
-	bool IsChainMapEnabled() const;
+	bool IsListEnabled() const;
+	bool IsChainMappingEnabled() const;
 	/** when a chain is clicked on in the table view */
-	void OnItemClicked(TSharedPtr<FRetargetChainMapElement> InItem) const;
+	void OnItemClicked(TSharedPtr<FRetargetChainMapElement> InItem);
+	TArray<TObjectPtr<UObject>> AllStructWrappers;
 
 	/** auto-map chain button*/
 	TSharedRef<SWidget> CreateChainMapMenuWidget();
-	EVisibility IsAutoMapButtonVisible() const;
 	void AutoMapChains(const EAutoMapChainType AutoMapType, const bool bSetUnmatchedToNone);
 	/** END auto-map chain button*/
 
@@ -133,7 +173,8 @@ private:
 	TSharedRef<SWidget> CreateFilterMenuWidget();
 	void OnFilterTextChanged(const FText& SearchText);
 	TSharedPtr<FTextFilterExpressionEvaluator> TextFilter;
-	FChainMapFilterOptions ChainFilterOptions;
+	/** menu for adding new solver commands */
+	TSharedPtr<FUICommandList> MenuCommandList;
 
 	/** list view generate row callback */
 	TSharedRef<ITableRow> MakeListRowWidget(TSharedPtr<FRetargetChainMapElement> InElement, const TSharedRef<STableViewBase>& OwnerTable);

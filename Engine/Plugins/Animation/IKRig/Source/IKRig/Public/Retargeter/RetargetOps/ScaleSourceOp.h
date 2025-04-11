@@ -29,6 +29,7 @@ struct IKRIG_API FIKRetargetScaleSourceOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& Log) override;
 	
 	virtual void Run(

@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Rig/IKRigProcessor.h"
 
@@ -22,19 +23,19 @@ struct IKRIG_API FIKRetargetRunIKRigOpSettings : public FIKRetargetOpSettingsBas
 	TArray<FName> ExcludedGoals;
 	
 	// Draw IK goal locations. 
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawGoals = true;
 
 	// Draw locations of the source bone (pre-solve)
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	bool bDrawGoalBoneLocations = true;
 
 	// Adjust size of goal debug drawing in viewport
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawSize = 5.0;
 	
 	// Adjust thickness of goal debug drawing in viewport
-	UPROPERTY(EditAnywhere, Category = DebugDraw)
+	UPROPERTY(EditAnywhere, Category = Debug)
 	double GoalDrawThickness = 1.0;
 };
 
@@ -56,6 +57,7 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 		const FIKRetargetProcessor& InProcessor,
 		const FRetargetSkeleton& InSourceSkeleton,
 		const FTargetSkeleton& InTargetSkeleton,
+		const FIKRetargetOpBase* InParentOp,
 		FIKRigLogger& InLog) override;
 	
 	virtual void Run(
@@ -63,6 +65,8 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+
+	virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
 	virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
@@ -76,11 +80,20 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	
 	virtual bool CanHaveChildOps() const override { return true; };
 
+	virtual const UIKRigDefinition* GetCustomTargetIKRig() const override;
+
+	virtual FRetargetChainMapping* GetChainMapping() override;
+	
+	virtual void OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent) override;
+
 	UPROPERTY()
 	FIKRetargetRunIKRigOpSettings Settings;
+	
+	/* This op maintains its own chain mapping table to allow per-op mapping */
+	UPROPERTY()
+	FRetargetChainMapping ChainMapping;
 
 #if WITH_EDITOR
-	virtual void RunInitialSetup(const UIKRetargeter* InRetargetAsset) override;
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,
 		const FTransform& InComponentTransform,
@@ -92,6 +105,8 @@ struct IKRIG_API FIKRetargetRunIKRigOp : public FIKRetargetOpBase
 	static FCriticalSection DebugDataMutex;
 #endif
 
+	TArray<FName> GetRequiredTargetChains() const;
+	
 private:
 
 	/** The IK Rig processor for running IK on the target */

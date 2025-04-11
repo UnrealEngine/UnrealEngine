@@ -2,6 +2,7 @@
 
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
 
+#include "IKRigObjectVersion.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 #include "Rig/Solvers/PointsToRotation.h"
@@ -13,6 +14,11 @@
 
 #define LOCTEXT_NAMESPACE "StrideWarpingOp"
 
+
+bool FRetargetStrideWarpChainSettings::operator==(const FRetargetStrideWarpChainSettings& Other) const
+{
+	return EnableStrideWarping == Other.EnableStrideWarping;
+}
 
 FVector FIKRetargetStrideWarpingOpSettings::GetAxisVector(const EBasicAxis& Axis)
 {
@@ -50,20 +56,48 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
+	GoalsToWarp.Reset();
+
+	// this op requires a parent to supply an IK Rig
+	if (!ensure(InParentOp))
+	{
+		return false;
+	}
+
+	// validate that an IK rig has been assigned
+	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
+	if (ParentOp->Settings.IKRigAsset == nullptr)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No chains can be retargeted. "), FText::FromName(GetName())));
+		return false;
+	}
+
+	// store the target IK rig for querying bone chains
+	TargetIKRig = ParentOp->Settings.IKRigAsset;
 	
 	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
 	const FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
-	for (const FName TargetChainName : Settings.ChainsToStrideWarp)
+	for (const FRetargetStrideWarpChainSettings& ChainSettings : Settings.ChainSettings)
 	{
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(TargetChainName, ERetargetSourceOrTarget::Target);
+		if (!ChainSettings.EnableStrideWarping)
+		{
+			continue;
+		}
+		
+		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+			ChainSettings.TargetChainName,
+			ERetargetSourceOrTarget::Target,
+			TargetIKRig);
 		if (TargetBoneChain == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
 			LOCTEXT("StrideWarpingMissingChain", "Stride Warping Op: chain data is out of sync with IK Rig. Missing target chain, '{0}."),
-			FText::FromName(TargetChainName)));
+			FText::FromName(ChainSettings.TargetChainName)));
 			continue;
 		}
 
@@ -71,7 +105,7 @@ bool FIKRetargetStrideWarpingOp::Initialize(
 		{
 			InLog.LogWarning( FText::Format(
 			LOCTEXT("StrideWarpingChainWithNoGoal", "Stride Warping Op: specified chain does not have an IK goal. Cannot stride warp, '{0}."),
-			FText::FromName(TargetChainName)));
+			FText::FromName(ChainSettings.TargetChainName)));
 			continue;
 		}
 
@@ -169,7 +203,7 @@ void FIKRetargetStrideWarpingOp::Run(
 		{
 			// use chain to determine the body's rotation
 			const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
-			const FResolvedBoneChain* Chain = BoneChains.GetResolvedBoneChainByName(Settings.DirectionChain, ERetargetSourceOrTarget::Target);
+			const FResolvedBoneChain* Chain = BoneChains.GetResolvedBoneChainByName(Settings.DirectionChain, ERetargetSourceOrTarget::Target, TargetIKRig);
 			if (!Chain)
 			{
 				return;
@@ -288,6 +322,11 @@ void FIKRetargetStrideWarpingOp::Run(
 #endif
 }
 
+void FIKRetargetStrideWarpingOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	RegenerateChainSettings(InParentOp);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetStrideWarpingOp::GetSettings()
 {
 	return &Settings;
@@ -320,6 +359,24 @@ const UScriptStruct* FIKRetargetStrideWarpingOp::GetParentOpType() const
 	return FIKRetargetRunIKRigOp::StaticStruct();
 }
 
+void FIKRetargetStrideWarpingOp::OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName)
+{
+	for (FRetargetStrideWarpChainSettings& ChainSettings : Settings.ChainSettings)
+	{
+		if (ChainSettings.TargetChainName == InOldChainName)
+		{
+			ChainSettings.TargetChainName = InNewChainName;
+		}
+	}
+}
+
+void FIKRetargetStrideWarpingOp::OnParentReinitPropertyEdited(
+	const FIKRetargetOpBase& InParentOp,
+	const FPropertyChangedEvent* InPropertyChangedEvent)
+{
+	RegenerateChainSettings(&InParentOp);
+}
+
 #if WITH_EDITOR
 
 FCriticalSection FIKRetargetStrideWarpingOp::DebugDataMutex;
@@ -347,26 +404,80 @@ void FIKRetargetStrideWarpingOp::DebugDraw(
 		static_cast<float>(Settings.DebugDrawThickness * InComponentScale));
 }
 
-void FIKRetargetStrideWarpingOp::SetChainSettingsToDefault(const FName& InChainName)
+void FIKRetargetStrideWarpingOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	if (Settings.ChainsToStrideWarp.Contains(InChainName))
+	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
 	{
-		FIKRetargetStrideWarpingOpSettings ResetSettings = FIKRetargetStrideWarpingOpSettings();
-		SetSettings(&ResetSettings);
+		if (ChainToStrideWarp.TargetChainName != InChainName)
+		{
+			continue;
+		}
+
+		// reset
+		const FName ChainName = ChainToStrideWarp.TargetChainName;
+		ChainToStrideWarp = FRetargetStrideWarpChainSettings(ChainName);
+		return;
 	}
 }
 
 bool FIKRetargetStrideWarpingOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	if (Settings.ChainsToStrideWarp.Contains(InChainName))
+	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
 	{
-		FIKRetargetStrideWarpingOpSettings DefaultSettings = FIKRetargetStrideWarpingOpSettings();
-		return Settings == DefaultSettings;
+		if (ChainToStrideWarp.TargetChainName != InChainName)
+		{
+			continue;
+		}
+		
+		FRetargetStrideWarpChainSettings DefaultSettings = FRetargetStrideWarpChainSettings(ChainToStrideWarp.TargetChainName);
+		return ChainToStrideWarp == DefaultSettings;
 	}
 
 	return true;
 }
 #endif
+
+void FIKRetargetStrideWarpingOp::RegenerateChainSettings(const FIKRetargetOpBase* InParentOp)
+{
+	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
+	if (!ensure(ParentOp))
+	{
+		return;
+	}
+	
+	// find the target chains that require goal retargeting
+	const TArray<FName> RequiredTargetChains = ParentOp->GetRequiredTargetChains();
+	if (RequiredTargetChains.IsEmpty())
+	{
+		// NOTE: if there's no chains, we don't clear the settings
+		// this allows users to clear and reassign a different rig and potentially retain/restore compatible settings
+		return;
+	}
+
+	// remove chains that are not required
+	Settings.ChainSettings.RemoveAll([&RequiredTargetChains](const FRetargetStrideWarpChainSettings& InChainSettings)
+	{
+		return !RequiredTargetChains.Contains(InChainSettings.TargetChainName);
+	});
+	
+	// add any required chains not already present
+	for (FName RequiredTargetChain : RequiredTargetChains)
+	{
+		bool bFound = false;
+		for (const FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
+		{
+			if (ChainToStrideWarp.TargetChainName == RequiredTargetChain)
+			{
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			Settings.ChainSettings.Emplace(RequiredTargetChain);
+		}
+	}
+}
 
 FIKRetargetStrideWarpingOpSettings UIKRetargetStrideWarpingController::GetSettings()
 {

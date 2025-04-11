@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IKRetargetChainMapping.h"
 #include "IKRetargetProfile.h"
 #include "Rig/IKRigDefinition.h"
 #include "IKRetargetSettings.h"
@@ -52,72 +53,6 @@ private:
 	friend class UIKRetargeterController;
 };
 
-USTRUCT()
-struct IKRIG_API FRetargetChainPair
-{
-	GENERATED_BODY()
-
-	FRetargetChainPair() = default;
-	FRetargetChainPair(const FName InTargetChainName, const FName InSourceChainName) :
-		TargetChainName(InTargetChainName), SourceChainName(InSourceChainName) {}
-
-	UPROPERTY()
-	FName TargetChainName = NAME_None;
-	
-	UPROPERTY()
-	FName SourceChainName = NAME_None;
-};
-
-USTRUCT()
-struct IKRIG_API FRetargetChainMapping
-{
-	GENERATED_BODY()
-
-	/** Get the name of the bone chain mapped to this chain.
-	 * @param InChainName the name of either a source or target chain
-	 * @param InSourceOrTarget the side that InChainName belongs to (either source or target)
-	 * @return true if the chain is present in the mapping */
-	bool HasChain(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
-
-	/** Get the name of the bone chain mapped to this chain.
-	 * @param InChainName the name of either a source or target chain
-	 * @param InSourceOrTarget the side that InChainName belongs to (either source or target)
-	 * @return the name of the chain that InChainName is mapped to (possibly NAME_None) */
-	FName GetChainMappedTo(const FName InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
-
-	/** returns the chain pair belonging to the supplied chain or nullptr if not found
-	* @param InChainName the name of either a source or target chain
-	* @param InSourceOrTarget the side that InChainName belongs to (either source or target)*/
-	FRetargetChainPair* FindChainPair(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
-	const FRetargetChainPair* FindChainPairConst(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const;
-
-	/** Get read-write access to the mapping from target to source chains (by name) */
-	TArray<FRetargetChainPair>& GetChainPairs();
-	const TArray<FRetargetChainPair>& GetChainPairs() const;
-
-	/** Map target chain to a source chain.
-	 * @param InTargetChainName the name of a target chain
-	 * @param InSourceChainName the name of a source chain*/
-	void SetChainMapping(const FName InTargetChainName, const FName InSourceChainName);
-
-	/* synchronizes chain names with given source/target IK Rigs */
-	void CleanMapping(const UIKRigDefinition* SourceIKRig, const UIKRigDefinition* TargetIKRig);
-
-	/* sort mapping hierarchically (root to leaf based on Target IK Rig hierarchy) */
-	void SortMapping(const UIKRigDefinition* TargetIKRig);
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	void LoadFromDeprecatedChainSettings(const TArray<URetargetChainSettings*>& InChainSettings);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-private:
-	
-	/** mapping of target to source bone chains by name
-	 * NOTE: this is an array instead of a TMap because it needs to be sorted by hierarchy*/
-	UPROPERTY()
-	TArray<FRetargetChainPair> ChainMap;
-};
-
 UCLASS(BlueprintType)
 class IKRIG_API UIKRetargeter : public UObject
 {
@@ -136,11 +71,7 @@ public:
 	// Get read-only access to preview meshes
 	USkeletalMesh* GetPreviewMesh(ERetargetSourceOrTarget SourceOrTarget) const;
 	#endif
-
-	// Get read/write access to the chain mapping
-	FRetargetChainMapping& GetChainMapping() { return ChainMap; };
-	// Get read-only access to the chain mapping
-	const FRetargetChainMapping& GetChainMapping() const { return ChainMap; };
+	
 	// Get access to the stack of retargeting operations
 	const TArray<FInstancedStruct>& GetRetargetOps() const { return RetargetOps; };
 	/** Get the first op in the stack of the given type */
@@ -176,6 +107,8 @@ public:
     
 		return Results;
 	}
+	// Get a retarget op by name
+	const FIKRetargetOpBase* GetRetargetOpByName(const FName& InOpName) const;
 	// Get read-only access to a retarget pose 
 	const FIKRetargetPose* GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const;
 	// Get name of the current retarget pose 
@@ -233,7 +166,16 @@ public:
 	// we cannot provide backwards compatibility.
 	// Instead you can use the new op controller API to get a controller for any retarget op and get/set it's settings.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	// Get read/write access to the chain mapping
+	UE_DEPRECATED(5.6, "Chain mappings are managed by individual ops now. Use the asset or op controllers to edit them.")
+	FRetargetChainMapping& GetChainMapping() { return ChainMap_DEPRECATED; };
+
 	// Get read-only access to the chain mapping
+	UE_DEPRECATED(5.6, "Chain mappings are managed by individual ops now. Use Op controllers to edit them.")
+	const FRetargetChainMapping& GetChainMapping() const { return ChainMap_DEPRECATED; };
+	
+	// Get read-only access to the per-chain settings
 	UE_DEPRECATED(5.6, "Chain settings are now accessed through an Op controller.")
 	const TArray<TObjectPtr<URetargetChainSettings>>& GetAllChainSettings() const { return ChainSettings_DEPRECATED; };
 	
@@ -362,6 +304,7 @@ private:
 	void PostLoadOldSettingsToNew();
 	void PostLoadOldOpsToNewStructOps();
 	void PostLoadConvertEverythingToOps();
+	void PostLoadPutChainMappingInOps();
 #endif
 	void CleanRetargetPoses();
 	void CleanOpStack();
@@ -440,11 +383,7 @@ private:
 	 * executed in serial fashion where output of prior operation is input to the next */
 	UPROPERTY(meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.RetargetOpBase"))
 	TArray<FInstancedStruct> RetargetOps;
-
-	/** mapping of target to source bone chains by name */
-	UPROPERTY()
-	FRetargetChainMapping ChainMap;
-
+	
 	// settings profiles stored in this asset 
 	UPROPERTY()
 	TMap<FName, FRetargetProfile> Profiles;
@@ -487,6 +426,8 @@ private:
 	//
 	// BEGIN deprecated data from 5.6 refactor
 	//
+	UPROPERTY(meta = (DeprecatedProperty))
+	FRetargetChainMapping ChainMap_DEPRECATED;
 	// Settings for how to map source chains to target chains.
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use FK Chain and IK Chain Op settings instead to affect chain settings."))
 	TArray<TObjectPtr<URetargetChainSettings>> ChainSettings_DEPRECATED;

@@ -223,6 +223,7 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 				const FTargetChainSettings& OtherChainSettings = Pair.Value;
 
 				FRetargetPoleVectorSettings SettingsToMerge;
+				SettingsToMerge.bEnabled = true;
 				SettingsToMerge.TargetChainName = TargetChainName;
 				SettingsToMerge.AlignAlpha = OtherChainSettings.FK.PoleVectorMatching;
 				SettingsToMerge.MaintainOffset = OtherChainSettings.FK.PoleVectorMaintainOffset;

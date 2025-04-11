@@ -35,6 +35,7 @@ bool FIKRetargetPelvisMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& Log)
 {
 	bIsInitialized = false;
@@ -89,6 +90,20 @@ void FIKRetargetPelvisMotionOp::Run(
 	FScopeLock ScopeLock(&DebugDataMutex);
 	DebugPelvisTransform = OutTargetGlobalPose[Target.BoneIndex];
 #endif
+}
+
+void FIKRetargetPelvisMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	// copy the source/target pelvis from the default IK Rig
+	if (const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source))
+	{
+		Settings.SourcePelvisBone.BoneName = SourceIKRig->GetRetargetRoot();
+	}
+	
+	if (const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
+	{
+		Settings.TargetPelvisBone.BoneName = TargetIKRig->GetRetargetRoot();
+	}
 }
 
 bool FIKRetargetPelvisMotionOp::InitializeSource(
@@ -283,20 +298,6 @@ void FIKRetargetPelvisMotionOp::DecodePose(TArray<FTransform>& OutTargetGlobalPo
 }
 
 #if WITH_EDITOR
-
-void FIKRetargetPelvisMotionOp::RunInitialSetup(const UIKRetargeter* InRetargetAsset)
-{
-	// copy the source/target pelvis from the default IK Rig
-	if (const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source))
-	{
-		Settings.SourcePelvisBone.BoneName = SourceIKRig->GetRetargetRoot();
-	}
-	
-	if (const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
-	{
-		Settings.TargetPelvisBone.BoneName = TargetIKRig->GetRetargetRoot();
-	}
-}
 
 FText FIKRetargetPelvisMotionOp::GetWarningMessage() const
 {

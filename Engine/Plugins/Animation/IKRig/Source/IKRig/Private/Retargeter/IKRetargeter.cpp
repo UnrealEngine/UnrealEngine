@@ -24,174 +24,6 @@ const FName UIKRetargeter::GetSourcePreviewMeshPropertyName() { return GET_MEMBE
 const FName UIKRetargeter::GetTargetPreviewMeshPropertyName() { return GET_MEMBER_NAME_STRING_CHECKED(UIKRetargeter, TargetPreviewMesh); }
 #endif
 
-bool FRetargetChainMapping::HasChain(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const
-{
-	if (InSourceOrTarget == ERetargetSourceOrTarget::Target)
-	{
-		return ChainMap.ContainsByPredicate([InChainName](const FRetargetChainPair& InChainPair)
-		{
-			return InChainPair.TargetChainName == InChainName;
-		});
-	}
-	else
-	{
-		return ChainMap.ContainsByPredicate([InChainName](const FRetargetChainPair& InChainPair)
-		{
-			return InChainPair.SourceChainName == InChainName;
-		});
-	}
-}
-
-FName FRetargetChainMapping::GetChainMappedTo(const FName InChainName, ERetargetSourceOrTarget InSourceOrTarget) const
-{
-	if (const FRetargetChainPair* FoundChainPair = FindChainPair(InChainName, InSourceOrTarget))
-	{
-		return InSourceOrTarget == ERetargetSourceOrTarget::Source ? FoundChainPair->TargetChainName : FoundChainPair->SourceChainName;
-	}
-	
-	return NAME_None;
-}
-
-FRetargetChainPair* FRetargetChainMapping::FindChainPair(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const
-{
-	return const_cast<FRetargetChainPair*>(FindChainPairConst(InChainName, InSourceOrTarget));
-}
-
-const FRetargetChainPair* FRetargetChainMapping::FindChainPairConst(const FName& InChainName, ERetargetSourceOrTarget InSourceOrTarget) const
-{
-	for (const FRetargetChainPair& ChainPair : ChainMap)
-	{
-		const FName& NameToCompare = InSourceOrTarget == ERetargetSourceOrTarget::Source ? ChainPair.SourceChainName : ChainPair.TargetChainName;
-		if (NameToCompare == InChainName)
-		{
-			return &ChainPair;
-		}
-	}
-	return nullptr;
-}
-
-TArray<FRetargetChainPair>& FRetargetChainMapping::GetChainPairs()
-{
-	return ChainMap;
-}
-
-const TArray<FRetargetChainPair>& FRetargetChainMapping::GetChainPairs() const
-{
-	return ChainMap;
-}
-
-void FRetargetChainMapping::SetChainMapping(const FName InTargetChainName, const FName InSourceChainName)
-{
-	if (FRetargetChainPair* FoundChainPair = FindChainPair(InTargetChainName, ERetargetSourceOrTarget::Target))
-	{
-		FoundChainPair->SourceChainName = InSourceChainName;
-		return;
-	}
-
-	ChainMap.Add(FRetargetChainPair(InTargetChainName, InSourceChainName));
-}
-
-void FRetargetChainMapping::CleanMapping(const UIKRigDefinition* SourceIKRig, const UIKRigDefinition* TargetIKRig)
-{
-	// remove null target chains
-	ChainMap.RemoveAll([](const FRetargetChainPair& ChainPair)
-	{
-		return ChainPair.TargetChainName == NAME_None;
-	});
-	
-	if (IsValid(TargetIKRig))
-	{
-		TArray<FName> TargetChainNames = TargetIKRig->GetRetargetChainNames();
-
-		// remove chains in the map that are not in the IK Rig
-		ChainMap.RemoveAll([&TargetChainNames](const FRetargetChainPair& ChainPair)
-		{
-			return !TargetChainNames.Contains(ChainPair.TargetChainName);
-		});
-
-		// add any chains in the rig that are not in the mapping
-		for (const FName& RequiredChain : TargetChainNames)
-		{
-			if (!HasChain(RequiredChain, ERetargetSourceOrTarget::Target))
-			{
-				SetChainMapping(RequiredChain, NAME_None);
-			}
-		}
-	}
-
-	if (IsValid(SourceIKRig))
-	{
-		TArray<FName> SourceChainNames = SourceIKRig->GetRetargetChainNames();
-	
-		// reset any sources that are no longer present to "None"
-		for (FRetargetChainPair& Pair : ChainMap)
-		{
-			if (!SourceChainNames.Contains(Pair.SourceChainName))
-			{
-				Pair.SourceChainName = NAME_None;
-			}
-		}
-	}
-
-	// enforce the chain order based on the StartBone index
-	SortMapping(TargetIKRig);
-}
-
-void FRetargetChainMapping::SortMapping(const UIKRigDefinition* TargetIKRig)
-{
-	if (!IsValid(TargetIKRig))
-	{
-		return;
-	}
-	
-	ChainMap.Sort([TargetIKRig](const FRetargetChainPair& A, const FRetargetChainPair& B)
-	{
-		const TArray<FBoneChain>& BoneChains = TargetIKRig->GetRetargetChains();
-		const FIKRigSkeleton& TargetSkeleton = TargetIKRig->GetSkeleton();
-
-		// look for chains
-		const int32 IndexA = BoneChains.IndexOfByPredicate([&A](const FBoneChain& Chain)
-		{
-			return A.TargetChainName == Chain.ChainName;
-		});
-
-		const int32 IndexB = BoneChains.IndexOfByPredicate([&B](const FBoneChain& Chain)
-		{
-			return B.TargetChainName == Chain.ChainName;
-		});
-
-		// compare their StartBone Index 
-		if (IndexA > INDEX_NONE && IndexB > INDEX_NONE)
-		{
-			const int32 StartBoneIndexA = TargetSkeleton.GetBoneIndexFromName(BoneChains[IndexA].StartBone.BoneName);
-			const int32 StartBoneIndexB = TargetSkeleton.GetBoneIndexFromName(BoneChains[IndexB].StartBone.BoneName);
-
-			if (StartBoneIndexA == StartBoneIndexB)
-			{
-				// fallback to sorting alphabetically
-				return BoneChains[IndexA].ChainName.LexicalLess(BoneChains[IndexB].ChainName);
-			}
-				
-			return StartBoneIndexA < StartBoneIndexB;	
-		}
-
-		// sort them according to the target ik rig if previously failed 
-		return IndexA < IndexB;
-	});
-}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FRetargetChainMapping::LoadFromDeprecatedChainSettings(const TArray<URetargetChainSettings*>& InChainSettings)
-{
-	ChainMap.Empty();
-	
-	for (const URetargetChainSettings* ChainSetting : InChainSettings)
-	{
-		ChainMap.Add(FRetargetChainPair(ChainSetting->TargetChain, ChainSetting->SourceChain));
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 UIKRetargeter::UIKRetargeter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -293,6 +125,8 @@ void UIKRetargeter::PostLoad()
 	PostLoadOldOpsToNewStructOps();
 
 	PostLoadConvertEverythingToOps();
+
+	PostLoadPutChainMappingInOps();
 #endif
 
 	CleanRetargetPoses();
@@ -409,7 +243,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	// load old chain settings into new chain map
-	ChainMap.LoadFromDeprecatedChainSettings(ChainSettings_DEPRECATED);
+	ChainMap_DEPRECATED.LoadFromDeprecatedChainSettings(ChainSettings_DEPRECATED);
 	
 	// copy old post-ops to add to the end of the stack
 	TArray<FInstancedStruct> OldPostOps = RetargetOps;
@@ -540,7 +374,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 			
 			if (Chain->Settings.IK.bAffectedByIKWarping)
 			{
-				Settings->ChainsToStrideWarp.Add(Chain->TargetChain);
+				Settings->ChainSettings.Add(Chain->TargetChain);
 			}
 		}
 	}
@@ -577,7 +411,8 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 	{
 		++OpIndex;
 		RetargetOps.EmplaceAt(OpIndex,FIKRetargetRunIKRigOp::StaticStruct());
-		FIKRetargetOpBase* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetOpBase>();
+		FIKRetargetRunIKRigOp* Op = RetargetOps[OpIndex].GetMutablePtr<FIKRetargetRunIKRigOp>();
+		Op->SetName(RunIKOpName);
 		FIKRetargetRunIKRigOpSettings* Settings = reinterpret_cast<FIKRetargetRunIKRigOpSettings*>(Op->GetSettings());
 		Settings->IKRigAsset = TargetIKRigAsset;
 	}
@@ -593,6 +428,7 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 			if (Chain->Settings.FK.PoleVectorMatching > 0.0f)
 			{
 				FRetargetPoleVectorSettings ChainToAlign;
+				ChainToAlign.bEnabled = true;
 				ChainToAlign.TargetChainName = Chain->TargetChain;
 				ChainToAlign.AlignAlpha = Chain->Settings.FK.PoleVectorMatching;
 				ChainToAlign.MaintainOffset = Chain->Settings.FK.PoleVectorMaintainOffset;
@@ -605,6 +441,66 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 	// append old post-ops to the end of the stack
 	RetargetOps.Append(OldPostOps);
 	
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UIKRetargeter::PostLoadPutChainMappingInOps()
+{
+	// only perform this if loading older package version
+	if (GetLinkerCustomVersion(FIKRigObjectVersion::GUID) >= FIKRigObjectVersion::OpsOwnChainMapping)
+	{
+		return;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	// NOTE: we go through all op types that have been upgraded to support a custom IK Rig asset in order to:
+	// 1. copy the global chain mapping into the op's local chain mapping
+	// 2. call the "OnAddedToStack" virtual to regenerate internal settings structs
+	
+	TArray<FIKRetargetRunIKRigOp*> RunIKOps = GetAllRetargetOpsOfType<FIKRetargetRunIKRigOp>();
+	for (FIKRetargetRunIKRigOp* Op : RunIKOps)
+	{
+		Op->ChainMapping = ChainMap_DEPRECATED;
+		Op->OnAddedToStack(this, nullptr);
+	}
+
+	TArray<FIKRetargetIKChainsOp*> IKChainsOp = GetAllRetargetOpsOfType<FIKRetargetIKChainsOp>();
+	for (FIKRetargetIKChainsOp* Op : IKChainsOp)
+	{
+		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op->GetParentOpName());
+		Op->OnAddedToStack(this, ParentOp);
+	}
+
+	TArray<FIKRetargetStrideWarpingOp*> WarpOp = GetAllRetargetOpsOfType<FIKRetargetStrideWarpingOp>();
+	for (FIKRetargetStrideWarpingOp* Op : WarpOp)
+	{
+		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op->GetParentOpName());
+		Op->OnAddedToStack(this, ParentOp);
+	}
+
+	TArray<FIKRetargetSpeedPlantingOp*> PlantingOp = GetAllRetargetOpsOfType<FIKRetargetSpeedPlantingOp>();
+	for (FIKRetargetSpeedPlantingOp* Op : PlantingOp)
+	{
+		const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op->GetParentOpName());
+		Op->OnAddedToStack(this, ParentOp);
+	}
+	
+	TArray<FIKRetargetFKChainsOp*> FKChainOps = GetAllRetargetOpsOfType<FIKRetargetFKChainsOp>();
+	for (FIKRetargetFKChainsOp* Op : FKChainOps)
+	{
+		Op->Settings.IKRigAsset = TargetIKRigAsset;
+		Op->ChainMapping = ChainMap_DEPRECATED;
+		Op->OnAddedToStack(this, nullptr);
+	}
+
+	TArray<FIKRetargetAlignPoleVectorOp*> PoleVectorOps = GetAllRetargetOpsOfType<FIKRetargetAlignPoleVectorOp>();
+	for (FIKRetargetAlignPoleVectorOp* Op : PoleVectorOps)
+	{
+		Op->Settings.IKRigAsset = TargetIKRigAsset;
+		Op->ChainMapping = ChainMap_DEPRECATED;
+		Op->OnAddedToStack(this, nullptr);
+	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
@@ -653,7 +549,7 @@ FName UIKRetargeter::GetCleanAndUniqueOpName(const FName& InOpName, const int32 
 		Number++;
 	}
 
-	return OutCleanedName;
+	return FName(OutCleanedName, Number);
 }
 
 void UIKRetargeter::CleanRetargetPoses()
@@ -819,6 +715,40 @@ void UIKRetargeter::CleanOpStack()
 			}
 		}
 	}
+
+	// clean chain mappings inside ops
+	// NOTE: this updates the IK Rig references in the chain mappings and refreshes the list of source/target chains
+	for (FInstancedStruct& OpStruct : RetargetOps)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		FRetargetChainMapping* ChainMapping = Op.GetChainMapping();
+		if (ChainMapping == nullptr)
+		{
+			continue;
+		}
+		const UIKRigDefinition* SourceIKRig = GetIKRig(ERetargetSourceOrTarget::Source);
+		const UIKRigDefinition* TargetIKRig = Op.GetCustomTargetIKRig();
+		if (TargetIKRig == nullptr)
+		{
+			if (const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName()))
+			{
+				TargetIKRig = ParentOp->GetCustomTargetIKRig();	
+			}
+		}
+		ChainMapping->ReinitializeWithIKRigs(SourceIKRig, TargetIKRig);
+	}
+
+	// give each op a chance to clean its own data based on its parents state
+	for (FInstancedStruct& OpStruct : RetargetOps)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.OnReinitPropertyEdited(nullptr);
+		
+		if (const FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName()))
+		{
+			Op.OnParentReinitPropertyEdited(*ParentOp,nullptr);
+		}
+	}
 	
 	ensureAlwaysMsgf(RetargetOps.Num() == TempOps.Num(), TEXT("Retarget ops were lost during cleaning."));
 };
@@ -887,6 +817,20 @@ void FIKRetargetPose::SortHierarchically(const FIKRigSkeleton& Skeleton)
 	{
 		return Skeleton.GetBoneIndexFromName(A) > Skeleton.GetBoneIndexFromName(B);
 	});
+}
+
+const FIKRetargetOpBase* UIKRetargeter::GetRetargetOpByName(const FName& InOpName) const
+{
+	for (const FInstancedStruct& OpStruct : RetargetOps)
+	{
+		const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+		if (Op.GetName() == InOpName)
+		{
+			return &Op;
+		}
+	}
+	
+	return nullptr;
 }
 
 const FIKRetargetPose* UIKRetargeter::GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const

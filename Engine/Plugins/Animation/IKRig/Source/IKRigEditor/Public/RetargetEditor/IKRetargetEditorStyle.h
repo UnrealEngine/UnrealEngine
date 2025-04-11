@@ -34,9 +34,13 @@ public:
 		Set("IKRetarget.AutoAlign", new IMAGE_BRUSH_SVG("Slate/AutoRetargetPose", Icon16x16));
 
 		FSlateColor OpOutlineColor = FSlateColor(FLinearColor(0.1843f, 0.1843f, 0.1843f, 0.5f));
+		FSlateColor OpOutlineColorSelected = FSlateColor(FLinearColor(0.1843f, 0.1843f, 0.1843f, 1.0f));
 		Set("IKRetarget.OpBorder", new FSlateRoundedBoxBrush(
 			FStyleColors::Header, CoreStyleConstants::InputFocusRadius,
 			OpOutlineColor, CoreStyleConstants::InputFocusThickness));
+		Set("IKRetarget.OpBorderSelected", new FSlateRoundedBoxBrush(
+			FStyleColors::Select, CoreStyleConstants::InputFocusRadius,
+			OpOutlineColorSelected, CoreStyleConstants::InputFocusThickness));
 
 		Set("IKRetarget.OpGroupBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, CoreStyleConstants::InputFocusRadius));
 

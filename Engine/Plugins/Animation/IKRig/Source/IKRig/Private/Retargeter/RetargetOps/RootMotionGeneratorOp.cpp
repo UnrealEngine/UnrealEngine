@@ -61,6 +61,7 @@ bool FIKRetargetRootMotionOp::Initialize(
 	const FIKRetargetProcessor& Processor,
 	const FRetargetSkeleton& SourceSkeleton,
 	const FTargetSkeleton& TargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& Log)
 {
 	bIsInitialized = false;
@@ -168,6 +169,29 @@ void FIKRetargetRootMotionOp::PostInitialize(
 			NonRetargetedChildrenOfRoot.Add(BoneIndex);
 		}
 	}
+}
+
+void FIKRetargetRootMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+#if WITH_EDITOR
+	// get the root of the SOURCE skeleton
+	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
+	{
+		Settings.SourceRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+	}
+	
+	// get the root of the TARGET skeleton
+	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
+	{
+		Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+	}
+
+	// get the retarget root bone
+	if (const UIKRigDefinition* IKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
+	{
+		Settings.TargetPelvis = IKRig->GetRetargetRoot();
+	}
+#endif
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetRootMotionOp::GetSettings()
@@ -280,26 +304,6 @@ void FIKRetargetRootMotionOp::CopyRootMotionFromSourceRoot(
 }
 
 #if WITH_EDITOR
-void FIKRetargetRootMotionOp::RunInitialSetup(const UIKRetargeter* InRetargetAsset)
-{
-	// get the root of the SOURCE skeleton
-	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
-	{
-		Settings.SourceRoot = Mesh->GetRefSkeleton().GetBoneName(0);
-	}
-	
-	// get the root of the TARGET skeleton
-	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
-	{
-		Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
-	}
-
-	// get the retarget root bone
-	if (const UIKRigDefinition* IKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
-	{
-		Settings.TargetPelvis = IKRig->GetRetargetRoot();
-	}
-}
 
 FText FIKRetargetRootMotionOp::GetWarningMessage() const
 {

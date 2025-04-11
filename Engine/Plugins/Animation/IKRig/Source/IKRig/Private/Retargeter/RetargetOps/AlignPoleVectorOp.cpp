@@ -205,6 +205,7 @@ bool FIKRetargetAlignPoleVectorOp::Initialize(
 	const FIKRetargetProcessor& InProcessor,
 	const FRetargetSkeleton& InSourceSkeleton,
 	const FTargetSkeleton& InTargetSkeleton,
+	const FIKRetargetOpBase* InParentOp,
 	FIKRigLogger& InLog)
 {
 	bIsInitialized = false;
@@ -215,7 +216,15 @@ bool FIKRetargetAlignPoleVectorOp::Initialize(
 	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
 	for (const FRetargetPoleVectorSettings& ChainSettings : Settings.ChainsToAlign)
 	{
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(ChainSettings.TargetChainName, ERetargetSourceOrTarget::Target);
+		if (!ChainSettings.bEnabled)
+		{
+			continue; // if the enabled flag is toggled it will trigger reinit to make a PoleVectorMatcher
+		}
+		
+		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+			ChainSettings.TargetChainName,
+			ERetargetSourceOrTarget::Target,
+			Settings.IKRigAsset);
 		if (TargetBoneChain == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
@@ -225,7 +234,8 @@ bool FIKRetargetAlignPoleVectorOp::Initialize(
 		}
 
 		// which source chain was this target chain mapped to?
-		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetSourceChainMappedToTargetChain(ChainSettings.TargetChainName);
+		const FName SourceChainName = ChainMapping.GetChainMappedTo(ChainSettings.TargetChainName, ERetargetSourceOrTarget::Target);
+		const FResolvedBoneChain* SourceBoneChain = BoneChains.GetResolvedBoneChainByName(SourceChainName, ERetargetSourceOrTarget::Source);
 		if (SourceBoneChain == nullptr)
 		{
 			InLog.LogWarning( FText::Format(
@@ -271,6 +281,18 @@ void FIKRetargetAlignPoleVectorOp::Run(
 	}
 }
 
+void FIKRetargetAlignPoleVectorOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
+{
+	// on initial setup, use the default source/target IK rigs
+	const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target);
+	ApplyIKRigs(SourceIKRig, TargetIKRig);
+
+	// auto map
+	static bool bForceRemap = true;
+	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+}
+
 FIKRetargetOpSettingsBase* FIKRetargetAlignPoleVectorOp::GetSettings()
 {
 	return &Settings;
@@ -308,6 +330,34 @@ const UClass* FIKRetargetAlignPoleVectorOp::GetControllerType() const
 	return UIKRetargetAlignPoleVectorController::StaticClass();
 }
 
+const UIKRigDefinition* FIKRetargetAlignPoleVectorOp::GetCustomTargetIKRig() const
+{
+	return Settings.IKRigAsset;
+}
+
+FRetargetChainMapping* FIKRetargetAlignPoleVectorOp::GetChainMapping()
+{
+	return &ChainMapping;
+}
+
+void FIKRetargetAlignPoleVectorOp::OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName)
+{
+	for (FRetargetPoleVectorSettings& ChainSettings : Settings.ChainsToAlign)
+	{
+		if (ChainSettings.TargetChainName == InOldChainName)
+		{
+			ChainSettings.TargetChainName = InNewChainName;
+		}
+	}
+}
+
+void FIKRetargetAlignPoleVectorOp::OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent)
+{
+	const UIKRigDefinition* SourceIKRig = ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source);
+	const UIKRigDefinition* TargetIKRig = Settings.IKRigAsset;
+	ApplyIKRigs(SourceIKRig, TargetIKRig);
+}
+
 #if WITH_EDITOR
 FText FIKRetargetAlignPoleVectorOp::GetWarningMessage() const
 {
@@ -319,7 +369,7 @@ FText FIKRetargetAlignPoleVectorOp::GetWarningMessage() const
 	return FIKRetargetOpBase::GetWarningMessage();
 }
 
-void FIKRetargetAlignPoleVectorOp::SetChainSettingsToDefault(const FName& InChainName)
+void FIKRetargetAlignPoleVectorOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
 	for (FRetargetPoleVectorSettings& ChainToAlign : Settings.ChainsToAlign)
 	{
@@ -344,6 +394,54 @@ bool FIKRetargetAlignPoleVectorOp::AreChainSettingsAtDefault(const FName& InChai
 	return true;
 }
 #endif
+
+void FIKRetargetAlignPoleVectorOp::ApplyIKRigs(const UIKRigDefinition* InSourceIKRig, const UIKRigDefinition* InTargetIKRig)
+{
+	// store IK Rig
+	Settings.IKRigAsset = InTargetIKRig;
+	
+	// update chain mapping
+	ChainMapping.ReinitializeWithIKRigs(InSourceIKRig, InTargetIKRig);
+
+	// update settings only if we have a valid mapping
+	if (!ChainMapping.IsReady())
+	{
+		// don't remove settings, instead we want to preserve existing settings at least until the next valid rig is loaded
+		return;
+	}
+	
+	// get the required target chains
+	const TArray<FBoneChain>& AllTargetChains = Settings.IKRigAsset->GetRetargetChains();
+	TArray<FName> RequiredTargetChains;
+	for (const FBoneChain& ChainToRetarget : AllTargetChains)
+	{
+		RequiredTargetChains.Add(ChainToRetarget.ChainName);
+	}
+	
+	// remove chains that are not required
+	Settings.ChainsToAlign.RemoveAll([&RequiredTargetChains](const FRetargetPoleVectorSettings& InChainSettings)
+	{
+		return !RequiredTargetChains.Contains(InChainSettings.TargetChainName);
+	});
+
+	// add any required chains not already present
+	for (const FName RequiredTargetChain : RequiredTargetChains)
+	{
+		bool bFound = false;
+		for (const FRetargetPoleVectorSettings& ChainToAlign : Settings.ChainsToAlign)
+		{
+			if (ChainToAlign.TargetChainName == RequiredTargetChain)
+			{
+				bFound = true;
+				break;
+			}
+		}
+		if (!bFound)
+		{
+			Settings.ChainsToAlign.Emplace(RequiredTargetChain);
+		}
+	}
+}
 
 FIKRetargetAlignPoleVectorOpSettings UIKRetargetAlignPoleVectorController::GetSettings()
 {
