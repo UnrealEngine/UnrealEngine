@@ -37,6 +37,7 @@ protected:
 		TArray<FString> ModeMap;
 		TArray<FString> ActiveTransitions;
 		TArray<FString> ActiveModifiers;
+		TArray<FString> SyncStateDataTypes;
 
 		// Last input
 		int8 MoveInputType;
