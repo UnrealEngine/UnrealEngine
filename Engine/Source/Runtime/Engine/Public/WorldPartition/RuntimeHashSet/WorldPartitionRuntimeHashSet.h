@@ -69,7 +69,7 @@ struct FRuntimePartitionDesc
 	TArray<FRuntimePartitionHLODSetup> HLODSetups;
 
 #if WITH_EDITOR
-	void UpdateHLODPartitionLayers();
+	TObjectPtr<URuntimePartition> GetFirstSpatiallyLoadedHLODPartitionAncestor(int32 HLODSetupsIndex);
 #endif
 };
 
