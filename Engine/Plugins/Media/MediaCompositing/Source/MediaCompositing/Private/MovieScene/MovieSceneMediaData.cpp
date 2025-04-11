@@ -170,27 +170,54 @@ void FMovieSceneMediaData::HandleMediaPlayerEvent(EMediaEvent Event)
 	}
 
 	const FTimespan Duration = MediaPlayer->GetDuration();
-    if (Duration == FTimespan::Zero())
-    {
-	    return;
-    }
+	if (Duration == FTimespan::Zero())
+	{
+		return;
+	}
 
-	// Update looping here, as if there is no IMediaPlayer (which is different to MediaPlayer)
-	// when we last called SetLooping then looping might not be set correctly.
-	MediaPlayer->SetLooping(MediaPlayer->IsLooping());
+	// Set looping from the media section parameter.
+	// Remark: this must be set to the value it is going to be in the media section, switching it will cause a seek/flush on Electra.
+	MediaPlayer->SetLooping(bIsLooping);
 
 	FTimespan MediaTime;
-	if (!MediaPlayer->IsLooping())
+	
+	if (!PlaybackRange.IsEmpty() && MediaPlayer->SupportsPlaybackTimeRange())
 	{
-		MediaTime = FMath::Clamp(SeekOnOpenTime, FTimespan::Zero(), Duration - FTimespan::FromSeconds(0.001));
+		const TRange<FTimespan> CurrentPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Current);
+		const TRange<FTimespan> FullPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Absolute);
+		// Make sure the playback range from movie scene is valid.
+		const TRange<FTimespan> ClampedRange = TRange<FTimespan>::Intersection(PlaybackRange, FullPlaybackRange);
+		if (CurrentPlaybackRange != ClampedRange)
+		{
+			MediaPlayer->SetPlaybackTimeRange(ClampedRange);
+		}
+
+		// Ensure we are seeking within the specified playback range (very precisely).
+		if (!bIsLooping)
+		{
+			MediaTime = FMath::Clamp(SeekOnOpenTime, ClampedRange.GetLowerBoundValue(), ClampedRange.GetUpperBoundValue());
+		}
+		else
+		{
+			// Loop is defined within the playback range.
+			const FTimespan OffsetTime = FMath::Max(SeekOnOpenTime - ClampedRange.GetLowerBoundValue(), FTimespan::Zero()); 
+			MediaTime = (OffsetTime % ClampedRange.Size<FTimespan>()) + ClampedRange.GetLowerBoundValue();
+		}
 	}
 	else
 	{
-		MediaTime = SeekOnOpenTime % Duration;
+		if (!bIsLooping)
+		{
+			MediaTime = FMath::Clamp(SeekOnOpenTime, FTimespan::Zero(), Duration - FTimespan::FromSeconds(0.001));
+		}
+		else
+		{
+			MediaTime = SeekOnOpenTime % Duration;
+		}
 	}
 
 	MediaPlayer->SetRate(0.0f);
 	MediaPlayer->Seek(MediaTime);
-
+	
 	SeekOnOpenTime = FTimespan::MinValue();
 }

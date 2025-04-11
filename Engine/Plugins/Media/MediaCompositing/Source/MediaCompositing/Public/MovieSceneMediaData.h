@@ -74,6 +74,18 @@ public:
 	 */
 	bool bIsAspectRatioSet;
 
+	/**
+	 * Indicate if player is looping from the corresponding media section parameter.
+	 * We need to store this here to have it in HandleMediaPlayerEvent.
+	 */
+	bool bIsLooping = false;
+
+	/**
+	 * If specified, this is the playback range calculated from the section and sequencer.
+	 * We need to store this here to have it in HandleMediaPlayerEvent.
+	 */
+	TRange<FTimespan> PlaybackRange;
+
 private:
 	/**
 	 * Does the work needed so we can use our proxy media texture.
