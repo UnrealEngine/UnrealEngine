@@ -7,7 +7,6 @@
 
 #include "CallNestInlines.h"
 #include "ContextStatus.h"
-#include "GlobalData.h"
 #include "HitSet.h"
 #include "Utils.h"
 

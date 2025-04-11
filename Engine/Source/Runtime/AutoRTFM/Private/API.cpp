@@ -673,16 +673,8 @@ AUTORTFM_CORE_API bool IsAutoRTFMInitialized()
 AUTORTFM_CORE_API void ProcessAllPendingOpenToClosedRegistrations()
 {
 	AUTORTFM_ASSERT(IsAutoRTFMInitialized());
-
-	while (autortfm_open_to_closed_table* Table = GPendingOpenToClosedRegistrations)
-	{
-		for (const autortfm_open_to_closed_mapping* Mapping = Table->Mappings; Mapping->Open; Mapping++)
-		{
-			AUTORTFM_VERBOSE("Registering open %p -> %p", Mapping->Open, Mapping->Closed);
-			FunctionMapAdd(Mapping->Open, Mapping->Closed);
-		}
-		GPendingOpenToClosedRegistrations = Table->Next;
-	}
+	FunctionMapAdd(GPendingOpenToClosedRegistrations);
+	GPendingOpenToClosedRegistrations = nullptr;
 }
 
 }  // anonymous namespace
