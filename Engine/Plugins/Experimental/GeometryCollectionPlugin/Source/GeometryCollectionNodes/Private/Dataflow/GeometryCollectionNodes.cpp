@@ -529,14 +529,23 @@ void FTransformMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 			TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
 			NewMesh->SetMesh(InMesh->GetMeshRef());
 
-			FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(Translate,
+			const FVector& InTranslate = GetValue(Context, &Translate);
+			const FVector& InRotate = GetValue(Context, &Rotate);
+			const FVector& InScale = GetValue(Context, &Scale);
+			const float InUniformScale = GetValue(Context, &UniformScale);
+			const FVector& InRotatePivot = GetValue(Context, &RotatePivot);
+			const FVector& InScalePivot = GetValue(Context, &ScalePivot);
+			const bool InbInvertTransformation = GetValue(Context, &bInvertTransformation);
+			
+			FTransform NewTransform = GeometryCollection::Facades::FCollectionTransformFacade::BuildTransform(
+				InTranslate,
 				(uint8)RotationOrder,
-				Rotate,
-				Scale,
-				UniformScale,
-				RotatePivot,
-				ScalePivot,
-				bInvertTransformation);
+				InRotate,
+				InScale,
+				InUniformScale,
+				InRotatePivot,
+				InScalePivot,
+				InbInvertTransformation);
 
 			UE::Geometry::FDynamicMesh3& DynamicMesh = NewMesh->GetMeshRef();
 
