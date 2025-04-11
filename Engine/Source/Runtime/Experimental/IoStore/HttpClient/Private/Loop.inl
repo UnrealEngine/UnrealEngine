@@ -10,7 +10,6 @@ namespace UE::IoStore::HTTP
 ////////////////////////////////////////////////////////////////////////////////
 static FOutcome DoSend(FActivity* Activity, FHttpPeer& Peer)
 {
-	Trace(Activity, ETrace::StateChange, Activity->State);
 
 #if IAS_HTTP_WITH_PERF
 	Activity->Stopwatch.SendStart();
@@ -67,7 +66,6 @@ static FOutcome DoRecvPeer(FActivity* Activity, FHttpPeer& Peer, int32& MaxRecvS
 		return FOutcome::Waiting();
 	}
 
-	Trace(Activity, ETrace::StateChange, Activity->State);
 
 	FMutableMemoryView DestView = Activity->Dest->GetMutableView();
 	char* Cursor = (char*)(DestView.GetData()) + Activity->StateParam;
@@ -107,7 +105,7 @@ static FOutcome DoRecvMessage(FActivity* Activity, FHttpPeer& Peer)
 	const char* MessageRight;
 	while (true)
 	{
-		Trace(Activity, ETrace::StateChange, Activity->State);
+		Trace(Activity, ETrace::StateChange, uint32(Activity->State));
 
 #if IAS_HTTP_WITH_PERF
 		Activity->Stopwatch.RecvStart();
@@ -1098,8 +1096,8 @@ int32 FHostGroup::Wait(const FTickState& State)
 		return 0;
 	}
 
-	Trace(0, ETrace::Wait);
-	ON_SCOPE_EXIT { Trace(0, ETrace::Unwait); };
+	Trace(ETrace::Wait);
+	ON_SCOPE_EXIT { Trace(ETrace::Unwait); };
 
 	// If the poll timeout is negative then treat that as a fatal timeout
 	check(State.FailTimeoutMs);
@@ -1242,7 +1240,8 @@ FRequest FEventLoop::FImpl::Request(
 	FAnsiStringView Path,
 	FActivity* Activity)
 {
-	Trace(Activity, ETrace::ActivityCreate, this);
+	Trace(Activity, ETrace::ActivityCreate, 0);
+	Activity_ChangeState(Activity, FActivity::EState::Build);
 
 	if (Path.Len() == 0)
 	{

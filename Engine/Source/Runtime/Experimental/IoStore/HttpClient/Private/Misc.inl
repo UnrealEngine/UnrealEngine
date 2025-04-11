@@ -8,92 +8,47 @@ namespace UE::IoStore::HTTP
 // {{{1 trace ..................................................................
 
 ////////////////////////////////////////////////////////////////////////////////
-#define MAKE_TRACE_ENUM(x) \
-	x(LoopCreate) \
-	x(LoopTick) \
-	x(LoopDestroy) \
-	x(ActivityCreate) \
-	x(ActivityDestroy) \
-	x(SocketCreate) \
-	x(SocketDestroy) \
-	x(RequestBegin) \
-	x(StateChange) \
-	x(Wait) \
-	x(Unwait) \
-	x(Connect) \
-	x(Send) \
-	x(Recv) \
-	x(StartWork) \
-	x($)
-
 enum class ETrace
 {
-#define TRACE_ENUM_VALUES(x) x,
-	MAKE_TRACE_ENUM(TRACE_ENUM_VALUES)
-#undef TRACE_ENUM_VALUES
+	LoopCreate,
+	LoopTick,
+	LoopDestroy,
+	ActivityCreate,
+	ActivityDestroy,
+	SocketCreate,
+	SocketDestroy,
+	RequestBegin,
+	StateChange,
+	Wait,
+	Unwait,
+	Connect,
+	Send,
+	Recv,
+	StartWork,
 };
 
-static const FAnsiStringView TraceEnumNames[] = {
-#define TRACE_ENUM_VALUES(x) #x ,
-	MAKE_TRACE_ENUM(TRACE_ENUM_VALUES)
-#undef TRACE_ENUM_VALUES
-};
-
-#undef MAKE_TRACE_ENUM
-
-UE_TRACE_CHANNEL(IasHttpChannel);
-
-UE_TRACE_EVENT_BEGIN(IasHttp, Enum, NoSync)
-	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(IasHttp, Event, NoSync)
-	UE_TRACE_EVENT_FIELD(uint64, Cycle)
-	UE_TRACE_EVENT_FIELD(uint32, Id)
-	UE_TRACE_EVENT_FIELD(uint32, Param)
-	UE_TRACE_EVENT_FIELD(uint8, Action)
-UE_TRACE_EVENT_END()
-
-static void Activity_TraceStateNames();
-
 ////////////////////////////////////////////////////////////////////////////////
-static void TraceEnum(const FAnsiStringView* Names)
-{
-	for (;; ++Names)
-	{
-		UE_TRACE_LOG(IasHttp, Enum, IasHttpChannel)
-			<< Enum.Name(Names[0].GetData(), Names[0].Len());
-
-		if (*Names == "$")
-		{
-			break;
-		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////
-static void TraceInner(const UPTRINT Id, ETrace Action, UPTRINT Param)
-{
 #if UE_TRACE_ENABLED
-	static bool Once = [] {
-		TraceEnum(TraceEnumNames);
-		Activity_TraceStateNames();
-		return true;
-	}();
 
-	UE_TRACE_LOG(IasHttp, Event, IasHttpChannel)
-		<< Event.Cycle(FPlatformTime::Cycles64())
-		<< Event.Id(uint32(Id))
-		<< Event.Param(uint32(Param))
-		<< Event.Action(uint8(Action));
-#endif // UE_TRACE_ENABLED
-}
+static void Trace(const struct FActivity*, ETrace, uint32);
+static void Trace(UPTRINT, ETrace Action, const class FOutcome* =nullptr);
 
-template <typename T, typename U=UPTRINT>
-static void Trace(T Id, ETrace Action, U Param=0)
+static void Trace(ETrace Action)					{}
+static void Trace(const void*, ETrace Action, ...)	{}
+
+////////////////////////////////////////////////////////////////////////////////
+IOSTOREHTTPCLIENT_API const void* GetIaxTraceChannel()
 {
-	TraceInner(UPTRINT(Id), Action, UPTRINT(Param));
+	UE_TRACE_CHANNEL(Iax);
+	return &Iax;
 }
+
+#else
+
+static void							Trace(...)				{}
+IOSTOREHTTPCLIENT_API const void*	GetIaxTraceChannel()	{ return nullptr; }
+
+#endif // UE_TRACE_ENABLED
 
 
 

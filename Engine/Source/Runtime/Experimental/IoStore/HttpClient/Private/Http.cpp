@@ -7,6 +7,7 @@
 #include <HAL/CriticalSection.h>
 #include <HAL/IConsoleManager.h>
 #include <IO/IoBuffer.h>
+#include <IO/Http/LaneTrace.h>
 #include <Math/UnrealMathUtility.h>
 #include <Memory/MemoryView.h>
 #include <Misc/ByteSwap.h>

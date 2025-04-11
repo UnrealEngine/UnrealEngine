@@ -434,7 +434,11 @@ FOutcome FSocket::Connect(uint32 IpAddress, uint32 Port)
 {
 	check(IsValid());
 
-	Trace(Socket, ETrace::Connect, IpAddress);
+	Trace(Socket, ETrace::Connect);
+	auto Return = [this] (FOutcome Outcome) {
+		Trace(Socket, ETrace::Connect, &Outcome);
+		return Outcome;
+	};
 
 	IpAddress = Socket_HtoNl(IpAddress);
 
@@ -447,15 +451,15 @@ FOutcome FSocket::Connect(uint32 IpAddress, uint32 Port)
 
 	if (IsSocketResult(EWOULDBLOCK) | IsSocketResult(EINPROGRESS))
 	{
-		return FOutcome::Waiting();
+		return Return(FOutcome::Waiting());
 	}
 
 	if (Result < 0)
 	{
-		return FOutcome::Error("Socket connect failed", Result);
+		return Return(FOutcome::Error("Socket connect failed", Result));
 	}
 
-	return FOutcome::Ok();
+	return Return(FOutcome::Ok());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -468,13 +472,17 @@ void FSocket::Disconnect()
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FSocket::Send(const char* Data, uint32 Size)
 {
-	Trace(Socket, ETrace::Send, -1);
+	Trace(Socket, ETrace::Send);
 	int32 Result = Socket_Send(Socket, Data, Size, MsgFlagType(MSG_NOSIGNAL));
-	Trace(Socket, ETrace::Send, FMath::Max(Result, 0));
 
-	if (Result > 0)						return FOutcome::Ok(Result);
-	if (Result == 0)					return FOutcome::Error("Send ATH0");
-	if (IsSocketResult(EWOULDBLOCK))	return FOutcome::Waiting();
+	auto Return = [this] (FOutcome Outcome) {
+		Trace(Socket, ETrace::Send, &Outcome);
+		return Outcome;
+	};
+
+	if (Result > 0)						return Return(FOutcome::Ok(Result));
+	if (Result == 0)					return Return(FOutcome::Error("Send ATH0"));
+	if (IsSocketResult(EWOULDBLOCK))	return Return(FOutcome::Waiting());
 
 	if (IsSocketResult(ENOTCONN))
 	{
@@ -484,29 +492,33 @@ FOutcome FSocket::Send(const char* Data, uint32 Size)
 		if (Result < 0 || Error != 0)
 		{
 			Result = (Result < 0) ? LastSocketResult() : Error;
-			return FOutcome::Error("Error while connecting", Result);
+			return Return(FOutcome::Error("Error while connecting", Result));
 		}
 
-		return FOutcome::Waiting();
+		return Return(FOutcome::Waiting());
 	}
 
 	Result = LastSocketResult();
-	return FOutcome::Error("Send", Result);
+	return Return(FOutcome::Error("Send", Result));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 FOutcome FSocket::Recv(char* Dest, uint32 Size)
 {
-	Trace(Socket, ETrace::Recv, -1);
+	Trace(Socket, ETrace::Recv);
 	int32 Result = Socket_Recv(Socket, Dest, Size, MsgFlagType(0));
-	Trace(Socket, ETrace::Recv, FMath::Max(0, Result));
 
-	if (Result > 0)						return FOutcome::Ok(Result);
-	if (Result == 0)					return FOutcome::Error("Recv ATH0");
-	if (IsSocketResult(EWOULDBLOCK))	return FOutcome::Waiting();
+	auto Return = [this] (FOutcome Outcome) {
+		Trace(Socket, ETrace::Recv, &Outcome);
+		return Outcome;
+	};
+
+	if (Result > 0)						return Return(FOutcome::Ok(Result));
+	if (Result == 0)					return Return(FOutcome::Error("Recv ATH0"));
+	if (IsSocketResult(EWOULDBLOCK))	return Return(FOutcome::Waiting());
 
 	Result = LastSocketResult();
-	return FOutcome::Error("Recv", Result);
+	return Return(FOutcome::Error("Recv", Result));
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -541,6 +553,79 @@ bool FSocket::SetSendBufSize(int32 Size)
 bool FSocket::SetRecvBufSize(int32 Size)
 {
 	return 0 == Socket_SetSockOpt(Socket, SOL_SOCKET, SO_RCVBUF, &(char&)Size, int32(sizeof(Size)));
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+static FLaneEstate* GSocketLaneEstate = LaneEstate_New({
+	.Name = "Iax/Socket",
+	.Group = "Iax",
+	.Channel = GetIaxTraceChannel(),
+	.Weight = 12,
+});
+
+////////////////////////////////////////////////////////////////////////////////
+static void Trace(UPTRINT Socket, ETrace Action, const FOutcome* Outcome)
+{
+	static uint32 SockScopeId = LaneTrace_NewScope("Iax/Socket");
+	static uint32 ConnScopeId = LaneTrace_NewScope("Iax/Connect");
+	static uint32 SendScopeId = LaneTrace_NewScope("Iax/Send");
+	static uint32 RecvScopeId = LaneTrace_NewScope("Iax/Recv");
+	static uint32 WaitScopeId = LaneTrace_NewScope("Iax/Wait");
+	static uint32 IdleScopeId = LaneTrace_NewScope("Iax/Idle");
+
+	if (Action == ETrace::SocketCreate)
+	{
+		FLaneTrace* Lane = LaneEstate_Build(GSocketLaneEstate, Socket);
+		LaneTrace_Enter(Lane, SockScopeId);
+		LaneTrace_Enter(Lane, IdleScopeId);
+		return;
+	}
+
+	if (Action == ETrace::SocketDestroy)
+	{
+		LaneEstate_Demolish(GSocketLaneEstate, Socket);
+		return;
+	}
+
+	FLaneTrace* Lane = LaneEstate_Lookup(GSocketLaneEstate, Socket);
+
+	if (Action == ETrace::Send)
+	{
+		(Outcome == nullptr)
+			? LaneTrace_Enter(Lane, SendScopeId)
+			: LaneTrace_Leave(Lane);
+		return;
+	}
+
+	if (Action == ETrace::Connect)
+	{
+		if (Outcome == nullptr)
+		{
+			LaneTrace_Change(Lane, ConnScopeId);
+		}
+		else if (!Outcome->IsWaiting())
+		{
+			LaneTrace_Change(Lane, IdleScopeId);
+		}
+		return;
+	}
+
+	if (Outcome == nullptr)
+	{
+		uint32 ScopeId = (Action == ETrace::Send) ? SendScopeId : RecvScopeId;
+		LaneTrace_Change(Lane, RecvScopeId);
+		return;
+	}
+
+	if (Outcome->IsWaiting())
+	{
+		LaneTrace_Change(Lane, WaitScopeId);
+		return;
+	}
+
+	LaneTrace_Change(Lane, IdleScopeId);
 }
 
 // }}}

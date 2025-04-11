@@ -12,6 +12,8 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "IO/Http/LaneTrace.h"
+#include "IO/IoAllocators.h"
 #include "IO/IoAllocators.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoDispatcher.h"
@@ -59,6 +61,33 @@
 
 namespace UE::IoStore
 {
+
+////////////////////////////////////////////////////////////////////////////////
+namespace HTTP {
+
+IOSTOREHTTPCLIENT_API const void* GetIaxTraceChannel();
+
+}
+
+FLaneEstate* GRequestLaneEstate = LaneEstate_New({
+	.Name = "Iax/Backend",
+	.Group = "Iax",
+	.Channel = HTTP::GetIaxTraceChannel(),
+	.Weight = 10,
+});
+
+#if UE_TRACE_ENABLED
+
+static void Trace(
+	bool bIsPiggyback,
+	const FIoChunkId& ChunkId,
+	const struct FChunkRequestParams* Params);
+
+#else
+
+static void Trace(...) {}
+
+#endif // UE_TRACE_ENABLED
 
 ///////////////////////////////////////////////////////////////////////////////
 
@@ -348,10 +377,26 @@ struct FChunkRequest
 		, bCached(false)
 	{
 		check(Request && NextRequest == nullptr);
+
+		FLaneTrace* Lane = LaneEstate_Build(GRequestLaneEstate, this);
+		static uint32 LaneScopeId = LaneTrace_NewScope("Iax/Request");
+		LaneTrace_Enter(Lane, LaneScopeId);
+	}
+
+	~FChunkRequest()
+	{
+		LaneScope = FLaneTraceScope();
+		LaneEstate_Demolish(GRequestLaneEstate, this);
 	}
 
 	bool AddDispatcherRequest(FIoRequestImpl* Request)
 	{
+		/* disabled for the moment as closing of these scopes is little off
+		FLaneTrace* Lane = LaneEstate_Lookup(GRequestLaneEstate, this);
+		static uint32 LaneScopeId = LaneTrace_NewScope("Iax/Piggyback");
+		LaneTrace_Enter(Lane, LaneScopeId);
+		*/
+
 		check(RequestHead && RequestTail);
 		check(Request && !Request->NextRequest);
 
@@ -449,6 +494,7 @@ struct FChunkRequest
 	bool bCached;
 	bool bCancelled = false;
 	EIoErrorCode CacheGetStatus;
+	FLaneTraceScope LaneScope;
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -577,6 +623,8 @@ class FOnDemandIoBackend final
 				bOutPending = true;
 				bOutUpdatePriority = ChunkRequest->AddDispatcherRequest(Request);
 
+				Trace(true, Request->ChunkId, &Params);
+
 				return ChunkRequest;
 			}
 
@@ -584,6 +632,8 @@ class FOnDemandIoBackend final
 			FChunkRequest* ChunkRequest = Allocator.Construct(Request, Params);
 			ChunkRequestCount++;
 			Inflight.Add(Params.ChunkKey, ChunkRequest);
+
+			Trace(false, Request->ChunkId, &Params);
 
 			// Paranoid check to make sure that no host group has currently been assigned
 			check(ChunkRequest->HostGroup.GetHostUrls().IsEmpty());
@@ -972,6 +1022,8 @@ void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 
 void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 {
+	ChunkRequest->LaneScope = FLaneTraceScope();
+
 	LLM_SCOPE_BYTAG(Ias);
 	TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::CompleteRequest);
 	check(ChunkRequest != nullptr);
@@ -1110,6 +1162,9 @@ void FOnDemandIoBackend::CompleteCacheRead(FChunkRequest* ChunkRequest)
 		return;
 	}
 
+	static uint32 ScopeId = LaneTrace_NewScope("Iax/HttpGetAgain");
+	ChunkRequest->LaneScope.Change(ScopeId);
+
 	IssueHttpRequest(ChunkRequest);
 }
 
@@ -1177,6 +1232,10 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 
 		if (GetStatus == EIoErrorCode::FileNotOpen)
 		{
+			static uint32 ScopeId = LaneTrace_NewScope("Iax/CacheRead");
+			FLaneTrace* Lane = LaneEstate_Lookup(GRequestLaneEstate, ChunkRequest);
+			ChunkRequest->LaneScope = FLaneTraceScope(Lane, ScopeId);
+
 			InflightCacheRequestCount.fetch_add(1, std::memory_order_relaxed);
 
 			FTaskEvent OnReadyEvent(TEXT("IasCacheMaterializeDone"));
@@ -1195,6 +1254,10 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 	}
 
 	ChunkRequest->HostGroup = ChunkInfo.HostGroup();
+
+	FLaneTrace* Lane = LaneEstate_Lookup(GRequestLaneEstate, ChunkRequest);
+	static uint32 ScopeId = LaneTrace_NewScope("Iax/HttpGet");
+	ChunkRequest->LaneScope = FLaneTraceScope(Lane, ScopeId);
 
 	IssueHttpRequest(ChunkRequest);
 
@@ -1939,6 +2002,62 @@ TEST_CASE("IoStore::OnDemand::Ias::PriorityQueue", "[IoStoreOnDemand][Ias]")
 }
 
 #endif // WITH_IOSTORE_ONDEMAND_TESTS
+
+
+
+#if UE_TRACE_ENABLED
+
+////////////////////////////////////////////////////////////////////////////////
+UE_TRACE_EVENT_BEGIN(Ias, ChunkRequest, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, Offset)
+	UE_TRACE_EVENT_FIELD(uint32, Length)
+	UE_TRACE_EVENT_FIELD(uint64, Hash_A)
+	UE_TRACE_EVENT_FIELD(uint64, Hash_B)
+	UE_TRACE_EVENT_FIELD(uint32, Hash_C)
+	UE_TRACE_EVENT_FIELD(uint64, Id_A)
+	UE_TRACE_EVENT_FIELD(uint32, Id_B)
+	UE_TRACE_EVENT_FIELD(bool, IsPiggyback)
+UE_TRACE_EVENT_END()
+
+////////////////////////////////////////////////////////////////////////////////
+static void Trace(
+	bool bIsPiggyback,
+	const FIoChunkId& ChunkId,
+	const FChunkRequestParams* Params)
+{
+	struct FChunkIdDecomp
+	{
+		uint64 A;
+		uint32 B;
+		uint32 Pad;
+	};
+	static_assert(sizeof(FChunkIdDecomp) - sizeof(FChunkIdDecomp::Pad) == sizeof(FIoChunkId));
+	const auto& IdDecomp = *(FChunkIdDecomp*)(ChunkId.GetData());
+
+	struct FIoHashDecomp
+	{
+		uint64 A;
+		uint64 B;
+		uint32 C;
+		uint32 Pad;
+	};
+	static_assert(sizeof(FIoHashDecomp) - sizeof(FIoHashDecomp::Pad) == sizeof(FIoHash::ByteArray));
+	const auto& HashDecomp = *(FIoHashDecomp*)(Params->ChunkInfo.Hash().GetBytes());
+
+	UE_TRACE_LOG(Ias, ChunkRequest, HTTP::GetIaxTraceChannel())
+		<< ChunkRequest.Timestamp(FPlatformTime::Cycles64())
+		<< ChunkRequest.Offset(uint32(Params->ChunkRange.GetOffset()))
+		<< ChunkRequest.Length(uint32(Params->ChunkRange.GetLength()))
+		<< ChunkRequest.Hash_A(HashDecomp.A)
+		<< ChunkRequest.Hash_B(HashDecomp.B)
+		<< ChunkRequest.Hash_C(HashDecomp.C)
+		<< ChunkRequest.Id_A(IdDecomp.A)
+		<< ChunkRequest.Id_B(IdDecomp.B)
+		<< ChunkRequest.IsPiggyback(bIsPiggyback);
+}
+
+#endif // UE_TRACE_ENABLED
 
 } // namespace UE::IoStore
 
