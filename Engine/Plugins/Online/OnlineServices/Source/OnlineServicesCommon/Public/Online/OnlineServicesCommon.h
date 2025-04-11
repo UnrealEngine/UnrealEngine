@@ -245,13 +245,25 @@ public:
 	 */
 	TArray<FString> GetConfigSectionHeirachWithOverrides(const TArray<FString>& SectionHeiarchy) const
 	{
+		TArray<FString> AllConfigSectionOverrides = ConfigSectionOverrides;
+
+		if (GIsEditor)
+		{
+			AllConfigSectionOverrides.Add("Editor");
+		}
+
 		TArray<FString> SectionHeiarchyWithOverrides;
 		for (const FString& Section : SectionHeiarchy)
 		{
 			SectionHeiarchyWithOverrides.Add(Section);
-			for (const FString& Override : ConfigSectionOverrides)
+
+			for (const FString& Override : AllConfigSectionOverrides)
 			{
+				// Using of space in online config section is deprecated
 				FString OverrideSection = Section + TEXT(" ") + Override;
+				SectionHeiarchyWithOverrides.Add(OverrideSection);
+
+				OverrideSection = Section + TEXT(":") + Override;
 				SectionHeiarchyWithOverrides.Add(OverrideSection);
 			}
 		}

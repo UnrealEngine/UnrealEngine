@@ -4,6 +4,7 @@
 
 #include "Internationalization/Text.h"
 #include "Online/OnlineMeta.h"
+#include "Online/OnlineServicesLog.h"
 
 namespace UE::Online { class FSchemaVariant; }
 
@@ -393,7 +394,12 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionH
 	bool bLoadedValue = false;
 	for (const FString& Section : SectionHeirarchy)
 	{
-		bLoadedValue |= LoadConfig(Provider, Section, Value);
+		bool bLoadedInCurrentSection = LoadConfig(Provider, Section, Value);
+		if (bLoadedInCurrentSection && Section.Contains(" "))
+		{
+			UE_LOG(LogOnlineServices, Warning, TEXT("Space in online config section has been deprecated, use : instead in [%s]"), *Section);
+		}
+		bLoadedValue |= bLoadedInCurrentSection;
 	}
 	return bLoadedValue;
 }
