@@ -111,6 +111,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 
 	FProperty* UProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, U));
 	FProperty* VProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, V));
+	FProperty* ShowTopUnderwearProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, bShowTopUnderwear));
 	FProperty* BodyTextureIndexProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, TextureIndex));
 	FProperty* TextureProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Texture));
 	FProperty* ContrastProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Contrast));
@@ -199,6 +200,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewSki
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(TEXT("Roughness"), RoughnessProperty, SkinProperties)
+			]
+
+			// Show underwear
+			+ SVerticalBox::Slot()
+			.Padding(2.f, 0.f)
+			.MinHeight(24.f)
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(TEXT("Show Top Underwear"), ShowTopUnderwearProperty, SkinProperties)
 			]
 		];
 

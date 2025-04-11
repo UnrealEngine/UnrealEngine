@@ -82,6 +82,9 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float V = 0.5f;
 
+	UPROPERTY(EditAnywhere, Category = "Skin")
+	bool bShowTopUnderwear = true;
+
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "7", ClampMin = "0", ClampMax = "7"))
 	int32 TextureIndex = 0;
 
