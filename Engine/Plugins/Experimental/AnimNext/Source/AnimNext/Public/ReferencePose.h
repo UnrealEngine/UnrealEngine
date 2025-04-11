@@ -11,6 +11,7 @@
 #include "ReferenceSkeleton.h"
 #include "BoneIndices.h"
 #include "TransformArray.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ReferencePose.generated.h"
 
 class USkeletalMesh;
