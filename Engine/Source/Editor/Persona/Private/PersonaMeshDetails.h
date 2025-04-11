@@ -491,12 +491,8 @@ private:
 
 	void OnDeleteMaterialSlot(int32 MaterialIndex);
 
-	TSharedRef<SWidget> OnGetMaterialSlotUsedByMenuContent(int32 MaterialIndex);
-
 	/* Call when user change the material slot overlay material. */
 	void OnMaterialSlotOverlayMaterialChanged(UMaterialInterface* NewOverlayMaterial, int32 MaterialIndex);
-
-	FText GetFirstMaterialSlotUsedBySection(int32 MaterialIndex) const;
 
 	/**
 	* Handler for check box display based on whether the material is highlighted
