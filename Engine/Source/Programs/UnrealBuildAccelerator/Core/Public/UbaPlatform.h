@@ -98,6 +98,7 @@ namespace uba
 	u32 GetLastError();
 	void SetLastError(u32 error);
 	bool GetComputerNameW(StringBufferBase& out);
+	bool GetOsVersion(StringBufferBase& outPretty, u32& outValue);
 	u32 GetCurrentProcessId();
 
 	enum FileHandle : u64 {};

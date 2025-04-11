@@ -165,6 +165,65 @@ namespace uba
 		return true;
 	}
 
+	bool GetOsVersion(StringBufferBase& outPretty, u32& outValue)
+	{
+		outValue = 0;
+
+#if PLATFORM_WINDOWS
+		if (IsRunningWine())
+			outPretty.Append(TC("Linux/Wine-")).Append(GetWineVersion());
+		else
+			outPretty.Append(TC("Windows"));
+#elif PLATFORM_MACOS
+		FILE* osRelease = popen("sw_vers -productVersion", "r");
+		if (!osRelease)
+			return false;
+		char buffer[256];
+		bool success = fgets(buffer, sizeof_array(buffer), osRelease);
+		pclose(osRelease);
+		if (!success)
+			return false;
+		u32 bufferLen = TStrlen(buffer) - 1;
+		buffer[bufferLen] = 0;
+		outPretty.Append(TCV("MacOS-")).Append(buffer, bufferLen);
+
+		u32 majorVersion = 0;
+		u32 minorVersion = 0;
+		u32 patchVersion = 0;
+
+		if (char* endOfMajor = TStrchr(buffer, '.'))
+		{
+			*endOfMajor = 0;
+			char* minor = endOfMajor + 1;
+			if (char* endOfMinor = TStrchr(minor, '.'))
+			{
+				*endOfMinor = 0;
+				char* patch = endOfMinor + 1;
+				if (*patch)
+					patchVersion = strtoul(patch, nullptr, 10);
+			}
+			if (*minor)
+				minorVersion = strtoul(minor, nullptr, 10);
+		}
+		majorVersion = strtoul(buffer, nullptr, 10);
+
+		outValue = (majorVersion << 16) + (minorVersion << 8) + patchVersion;
+#elif PLATFORM_LINUX
+		FILE* osRelease = fopen("/etc/os-release", "r");
+		if (!osRelease)
+			return false;
+		char buffer[256];
+		bool success = fgets(buffer, sizeof_array(buffer), osRelease);
+		fclose(osRelease);
+		if (!success)
+			return false;
+		if (!StartsWith(buffer, "PRETTY_NAME=\""))
+			return false;
+		outPretty.Append(buffer + 13, TStrlen(buffer) - 14);
+#endif
+		return true;
+	}
+
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context)
 	{
 		int signal = 0;

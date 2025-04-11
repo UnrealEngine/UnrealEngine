@@ -777,28 +777,10 @@ namespace uba
 		if (!zone.count)
 			GetZone(zone);
 
-		#if PLATFORM_WINDOWS
-		if (IsRunningWine())
-			extraInfo.Append(TCV(", Linux/Wine-")).Append(GetWineVersion());
-		#elif PLATFORM_LINUX
-		if (FILE* osRelease = fopen("/etc/os-release", "r"))
-		{
-			char buffer[256];
-			if (fgets(buffer, sizeof_array(buffer), osRelease))
-				if (StartsWith(buffer, "PRETTY_NAME=\""))
-					extraInfo.Append(TCV(", ")).Append(buffer + 13, TStrlen(buffer) - 14);
-			fclose(osRelease);
-		}
-		#elif PLATFORM_MAC
-		if (FILE* osRelease = popen("sw_vers -productVersion", "r"))
-		{
-			char buffer[256];
-			if (fgets(buffer, sizeof_array(buffer), osRelease))
-				extraInfo.Append(TCV(", MacOS-")).Append(buffer, TStrlen(buffer) - 1);
-			pclose(osRelease);
-		}
-		#endif
-
+		u32 osVersion;
+		StringBuffer<32> osVersionStr;
+		if (GetOsVersion(osVersionStr, osVersion))
+			extraInfo.Append(TCV(", ")).Append(osVersionStr);
 		if (useQuic)
 			extraInfo.Append(TCV(", MsQuic"));
 		if (hasCrypto)
@@ -1232,6 +1214,7 @@ namespace uba
 			info.memWaitLoadPercent = u8(memWaitLoadPercent);
 			info.memKillLoadPercent = u8(memKillLoadPercent);
 			info.useDependencyCrawler = useCrawler;
+			info.osVersion = osVersion;
 
 			if (!quiet)
 				info.processFinished = processFinished;
@@ -1335,7 +1318,7 @@ namespace uba
 				u32 sessionWaitTimeout = 5*1000;
 				if (useListen)
 				{
-					if (connectionCount != targetConnectionCount)
+					if (connectionCount < targetConnectionCount)
 					{
 						u32 newConnectionCount = targetConnectionCount;
 						logger.Info(TC("Updating desired connection count from %u to %u"), connectionCount, newConnectionCount);

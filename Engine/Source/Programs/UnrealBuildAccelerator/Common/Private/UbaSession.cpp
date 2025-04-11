@@ -1419,7 +1419,7 @@ namespace uba
 		if (isSystem && IsKnownSystemFile(applicationName))
 			return true;
 
-		out.push_back({ library, temp3.ToString(), attr, isSystem });
+		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isSystem);(void)binaryModule;
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
@@ -1430,6 +1430,10 @@ namespace uba
 			}, errorStr);
 		if (errorStr.count)
 			return m_logger.Error(errorStr.data);
+
+		#if PLATFORM_MAC
+		binaryModule.minOsVersion = info.minVersion;
+		#endif
 
 		// This code is needed if application is compiled with tsan
 		//strcpy(applicationDirEnd, "libclang_rt.tsan.so");

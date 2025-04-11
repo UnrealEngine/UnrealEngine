@@ -53,6 +53,7 @@ namespace uba
 		m_downloadDetoursLib = info.downloadDetoursLib;
 		m_defaultPriorityClass = info.defaultPriorityClass;
 		m_maxIdleSeconds = info.maxIdleSeconds;
+		m_osVersion = info.osVersion;
 		m_disableCustomAllocator = info.disableCustomAllocator;
 		m_useBinariesAsVersion = info.useBinariesAsVersion;
 		m_memWaitLoadPercent = info.memWaitLoadPercent;
@@ -433,6 +434,12 @@ namespace uba
 			CasKey casKey = reader.ReadCasKey();
 			if (casKey == CasKeyZero)
 				return m_logger.Error(TC("Bad CasKey for %s (%s)"), moduleFile.data, CasKeyString(casKey).str);
+
+			#if PLATFORM_MAC
+			u32 minOsVersion = reader.ReadU32();
+			if (m_osVersion < minOsVersion)
+				return m_logger.Error(TC("%s has min os version %u but current os is %u"), moduleFile.data, minOsVersion, m_osVersion);
+			#endif
 
 			if (isSystem)
 			{

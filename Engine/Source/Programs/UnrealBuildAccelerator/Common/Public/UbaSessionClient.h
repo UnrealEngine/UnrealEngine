@@ -21,6 +21,7 @@ namespace uba
 		u32 defaultPriorityClass = 0x00004000; // BELOW_NORMAL_PRIORITY_CLASS;
 		u32 maxIdleSeconds = ~0u;
 		u32 pingTimeoutSecondsPrintCallstacks = 0;
+		u32 osVersion = 0;
 		u8 memWaitLoadPercent = 80; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memKillLoadPercent = 90; // When memory usage goes above this percent, newest processes will be killed to bring it back below
 		bool dedicated = false;  // If true, server will not disconnect client when starting to run out of work.
@@ -119,6 +120,7 @@ namespace uba
 		u32 m_uiLanguage = 0;
 		u32 m_defaultPriorityClass;
 		u32 m_maxIdleSeconds = ~0u;
+		u32 m_osVersion = 0;
 		u32 m_killRandomIndex = ~0u;
 		u32 m_killRandomCounter = 0;
 		u8 m_memWaitLoadPercent;

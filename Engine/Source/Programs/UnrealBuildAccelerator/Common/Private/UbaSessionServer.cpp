@@ -968,6 +968,9 @@ namespace uba
 			writer.WriteU32(m.fileAttributes);
 			writer.WriteBool(m.isSystem);
 			writer.WriteCasKey(casKey);
+			#if PLATFORM_MAC
+			writer.WriteU32(m.minOsVersion);
+			#endif
 		}
 
 		u64 bytesSize = writer.GetPosition() - startPos;

@@ -123,7 +123,7 @@ namespace uba
 
 		SessionStats& Stats();
 
-		struct BinaryModule { TString name; TString path; u32 fileAttributes = 0; bool isSystem = false; };
+		struct BinaryModule { TString name; TString path; u32 fileAttributes = 0; bool isSystem = false; u32 minOsVersion = 0; };
 		bool GetBinaryModules(Vector<BinaryModule>& out, const tchar* application);
 		void Free(Vector<BinaryModule>& v);
 		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
