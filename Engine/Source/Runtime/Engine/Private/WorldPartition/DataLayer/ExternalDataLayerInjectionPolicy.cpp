@@ -9,7 +9,11 @@
 #if WITH_EDITOR
 bool UExternalDataLayerInjectionPolicy::CanInject(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, const UObject* InClient, FText* OutFailureReason) const
 {
-	if (IsRunningCookCommandlet())
+	bool bOverrideCanInject = false;
+	const bool bOverrideInjectionPolicy = UExternalDataLayerEngineSubsystem::Get().CanInjectOverride(InWorld, InExternalDataLayerAsset, bOverrideCanInject);
+	
+	// If running cook commandlet or forced by custom injection logic
+	if (IsRunningCookCommandlet() || (bOverrideInjectionPolicy && bOverrideCanInject))
 	{
 		if (!UExternalDataLayerEngineSubsystem::Get().IsExternalDataLayerAssetRegistered(InExternalDataLayerAsset, InClient))
 		{
@@ -20,6 +24,15 @@ bool UExternalDataLayerInjectionPolicy::CanInject(const UWorld* InWorld, const U
 			return false;
 		}
 	}
+	// If rejected by override
+	else if ((bOverrideInjectionPolicy && !bOverrideCanInject))
+	{
+		if (OutFailureReason)
+		{
+			*OutFailureReason = FText::Format(LOCTEXT("CantInjectOverride", "External Data Layer Asset {0} rejected by custom injection logic"), FText::FromString(InExternalDataLayerAsset->GetName()));
+		}
+		return false;
+	}
 	// Only allow injection if active
 	else if (!UExternalDataLayerEngineSubsystem::Get().IsExternalDataLayerAssetActive(InExternalDataLayerAsset, InClient))
 	{
@@ -29,6 +42,7 @@ bool UExternalDataLayerInjectionPolicy::CanInject(const UWorld* InWorld, const U
 		}
 		return false;
 	}
+
 	return true;
 }
 #endif

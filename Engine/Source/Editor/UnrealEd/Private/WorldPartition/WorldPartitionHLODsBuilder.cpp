@@ -23,6 +23,7 @@
 #include "DerivedDataCacheInterface.h"
 
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerEngineSubsystem.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/WorldPartition.h"
@@ -49,36 +50,47 @@ UWorldPartitionHLODsBuilder::UWorldPartitionHLODsBuilder(const FObjectInitialize
 	, BuilderIdx(INDEX_NONE)
 	, BuilderCount(INDEX_NONE)
 {
-	BuildOptions  = HasParam("SetupHLODs") ? EHLODBuildStep::HLOD_Setup : EHLODBuildStep::None;
-	BuildOptions |= HasParam("BuildHLODs") ? EHLODBuildStep::HLOD_Build : EHLODBuildStep::None;
-	BuildOptions |= HasParam("RebuildHLODs") ? EHLODBuildStep::HLOD_Build : EHLODBuildStep::None;
-	BuildOptions |= HasParam("DeleteHLODs") ? EHLODBuildStep::HLOD_Delete : EHLODBuildStep::None;
-	BuildOptions |= HasParam("FinalizeHLODs") ? EHLODBuildStep::HLOD_Finalize : EHLODBuildStep::None;
-	BuildOptions |= HasParam("DumpStats") ? EHLODBuildStep::HLOD_Stats : EHLODBuildStep::None;
-
-	bResumeBuild = GetParamValue("ResumeBuild=", ResumeBuildIndex);
-
-	bDistributedBuild = HasParam("DistributedBuild");
-	bForceBuild = HasParam("RebuildHLODs");
-	bReportOnly = HasParam("ReportOnly");
-
-	GetParamValue("BuildManifest=", BuildManifest);
-	GetParamValue("BuilderIdx=", BuilderIdx);
-	GetParamValue("BuilderCount=", BuilderCount);
-	GetParamValue("BuildHLODLayer=", HLODLayerToBuild);
-	GetParamValue("BuildSingleHLOD=", HLODActorToBuild);
-
-	if (!HLODActorToBuild.IsNone() || !HLODLayerToBuild.IsNone())
+	if (!IsTemplate())
 	{
-		BuildOptions |= EHLODBuildStep::HLOD_Build;
-		bForceBuild = bForceBuild || !HLODActorToBuild.IsNone();
+		BuildOptions = HasParam("SetupHLODs") ? EHLODBuildStep::HLOD_Setup : EHLODBuildStep::None;
+		BuildOptions |= HasParam("BuildHLODs") ? EHLODBuildStep::HLOD_Build : EHLODBuildStep::None;
+		BuildOptions |= HasParam("RebuildHLODs") ? EHLODBuildStep::HLOD_Build : EHLODBuildStep::None;
+		BuildOptions |= HasParam("DeleteHLODs") ? EHLODBuildStep::HLOD_Delete : EHLODBuildStep::None;
+		BuildOptions |= HasParam("FinalizeHLODs") ? EHLODBuildStep::HLOD_Finalize : EHLODBuildStep::None;
+		BuildOptions |= HasParam("DumpStats") ? EHLODBuildStep::HLOD_Stats : EHLODBuildStep::None;
+
+		bResumeBuild = GetParamValue("ResumeBuild=", ResumeBuildIndex);
+
+		bDistributedBuild = HasParam("DistributedBuild");
+		bForceBuild = HasParam("RebuildHLODs");
+		bReportOnly = HasParam("ReportOnly");
+
+		GetParamValue("BuildManifest=", BuildManifest);
+		GetParamValue("BuilderIdx=", BuilderIdx);
+		GetParamValue("BuilderCount=", BuilderCount);
+		GetParamValue("BuildHLODLayer=", HLODLayerToBuild);
+		GetParamValue("BuildSingleHLOD=", HLODActorToBuild);
+
+		if (!HLODActorToBuild.IsNone() || !HLODLayerToBuild.IsNone())
+		{
+			BuildOptions |= EHLODBuildStep::HLOD_Build;
+			bForceBuild = bForceBuild || !HLODActorToBuild.IsNone();
+		}
+
+		// Default behavior without any option is to setup + build
+		if (BuildOptions == EHLODBuildStep::None)
+		{
+			BuildOptions = EHLODBuildStep::HLOD_Setup | EHLODBuildStep::HLOD_Build;
+		}
+
+		UExternalDataLayerEngineSubsystem::Get().OnExternalDataLayerOverrideInjection.AddUObject(this, &UWorldPartitionHLODsBuilder::AllowExternalDataLayerInjection);
 	}
-	
-	// Default behavior without any option is to setup + build
-	if (BuildOptions == EHLODBuildStep::None)
-	{
-		BuildOptions = EHLODBuildStep::HLOD_Setup | EHLODBuildStep::HLOD_Build;
-	}
+}
+
+void UWorldPartitionHLODsBuilder::AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection)
+{
+	// Always allow EDL injections during HLOD builds
+	bOutAllowInjection = true;
 }
 
 bool UWorldPartitionHLODsBuilder::RequiresCommandletRendering() const

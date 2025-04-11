@@ -165,6 +165,17 @@ bool UExternalDataLayerEngineSubsystem::CanWorldInjectExternalDataLayerAsset(con
 #endif
 }
 
+bool UExternalDataLayerEngineSubsystem::CanInjectOverride(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutOverrideValue) const
+{
+	if (OnExternalDataLayerOverrideInjection.IsBound())
+	{
+		OnExternalDataLayerOverrideInjection.Broadcast(InWorld, InExternalDataLayerAsset, bOutOverrideValue);
+		return true;
+	}
+
+	return false;
+}
+
 void UExternalDataLayerEngineSubsystem::RegisterExternalDataLayerAsset(const UExternalDataLayerAsset* InExternalDataLayerAsset, const UObject* InClient)
 {
 	check(IsValid(InExternalDataLayerAsset));

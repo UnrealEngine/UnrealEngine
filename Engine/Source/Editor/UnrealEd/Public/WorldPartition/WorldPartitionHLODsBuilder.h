@@ -7,6 +7,8 @@
 #include "WorldPartition/WorldPartitionBuilderHelpers.h"
 #include "WorldPartitionHLODsBuilder.generated.h"
 
+class UExternalDataLayerAsset;
+
 enum class EHLODBuildStep : uint8
 {
 	None		= 0,
@@ -56,6 +58,8 @@ protected:
 	UNREALED_API bool ShouldRunStep(const EHLODBuildStep BuildStep) const;
 
 	UNREALED_API bool AddBuildProducts(const TArray<FString>& BuildProducts) const;
+
+	void AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection);
 
 private:
 	UWorld* World;
