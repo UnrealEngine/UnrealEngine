@@ -144,8 +144,13 @@ namespace UE::AnimNext
 				{
 					if (TableEntry.GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
 					{
+						const FHierarchyTableEntryData* ParentEntry = HierarchyTable->GetTableEntry(TableEntry.Parent);
+						check(ParentEntry && ParentEntry->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Bone);
+
+						UE::Anim::FAttributeId Attribute(TableEntry.Identifier, TableEntry.Parent, TEXT("bone"));
+
 						const float EntryWeight = TableEntry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-						InstanceData->AttributeMaskWeights.Add(FAnimNextBlendKeyframePerBoneWithScaleTask::FNamedFloat(TableEntry.Identifier, EntryWeight));
+						InstanceData->AttributeMaskWeights.Add(FAnimNextBlendKeyframePerBoneWithScaleTask::FMaskedAttributeWeight(Attribute, EntryWeight));
 					}
 				}
 			}

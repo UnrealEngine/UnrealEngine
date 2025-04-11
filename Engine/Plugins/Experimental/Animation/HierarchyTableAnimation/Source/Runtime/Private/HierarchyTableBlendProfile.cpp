@@ -60,8 +60,13 @@ FHierarchyTableBlendProfile::FHierarchyTableBlendProfile(TObjectPtr<UHierarchyTa
 				}
 				else if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
 				{
+					const FHierarchyTableEntryData* ParentEntry = InHierarchyTable->GetTableEntry(Entry.Parent);
+					check(ParentEntry && ParentEntry->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Bone);
+
+					UE::Anim::FAttributeId Attribute(Entry.Identifier, Entry.Parent, TEXT("bone"));
+
 					const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
-					AttributeBlendWeights.Add(FNamedFloat(Entry.Identifier, EntryWeight));
+					AttributeBlendWeights.Add(FMaskedAttributeWeight(Attribute, EntryWeight));
 				}
 			}
 		}
@@ -122,7 +127,7 @@ const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& FH
 	return CurveBlendWeights;
 }
 
-const TArray<FHierarchyTableBlendProfile::FNamedFloat>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
+const TArray<FHierarchyTableBlendProfile::FMaskedAttributeWeight>& FHierarchyTableBlendProfile::GetAttributeBlendWeights() const
 {
 	return AttributeBlendWeights;
 }

@@ -70,7 +70,7 @@ namespace UE::AnimNext
 
 			UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveMaskWeights;
 
-			TArray<FAnimNextBlendKeyframePerBoneWithScaleTask::FNamedFloat> AttributeMaskWeights;
+			TArray<FAnimNextBlendKeyframePerBoneWithScaleTask::FMaskedAttributeWeight> AttributeMaskWeights;
 		};
 
 

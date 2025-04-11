@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/AttributesContainer.h"
 #include "Animation/BlendProfile.h"
 #include "HierarchyTable.h"
 
@@ -23,20 +24,20 @@ public:
 	virtual EBlendProfileMode GetMode() const override;
 	virtual TObjectPtr<USkeleton> GetSkeleton() const override;
 
-	struct FNamedFloat
+	struct FMaskedAttributeWeight
 	{
-		FName Name;
-		float Value;
+		UE::Anim::FAttributeId Attribute;
+		float Weight;
 
-		FNamedFloat(const FName InName, const float InValue)
-			: Name(InName)
-			, Value(InValue)
+		FMaskedAttributeWeight(const UE::Anim::FAttributeId InAttribute, const float InWeight)
+			: Attribute(InAttribute)
+			, Weight(InWeight)
 		{
 		}
 	};
 
 	const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& GetCurveBlendWeights() const;
-	const TArray<FNamedFloat>& GetAttributeBlendWeights() const;
+	const TArray<FMaskedAttributeWeight>& GetAttributeBlendWeights() const;
 
 	void ConstructBlendProfile(const TObjectPtr<UBlendProfile> OutBlendProfile) const;
 
@@ -49,7 +50,7 @@ private:
 
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveBlendWeights;
 
-	TArray<FNamedFloat> AttributeBlendWeights;
+	TArray<FMaskedAttributeWeight> AttributeBlendWeights;
 
 	EBlendProfileMode Mode = EBlendProfileMode::WeightFactor;
 };

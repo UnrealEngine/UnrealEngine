@@ -143,44 +143,34 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread)
 	ANIM_MT_SCOPE_CYCLE_COUNTER(BlendPosesInGraph, !IsInGameThread());
 
+	if (!FAnimWeight::IsRelevant(BlendWeight))
+	{
+		BasePose.Evaluate(Output);
+		return;
+	}
+
 	FPoseContext BasePoseContext(Output);
+	FPoseContext BlendPoseContext(Output);
+
 	BasePose.Evaluate(BasePoseContext);
+	BlendPose.Evaluate(BlendPoseContext);
 
-	FCompactPose TargetPose;
-	FBlendedCurve TargetCurve;
-	UE::Anim::FStackAttributeContainer TargetAttributes;
+	FAnimationPoseData BasePoseData(BasePoseContext);
+	FAnimationPoseData BlendPoseData(BlendPoseContext);
 
-	if (FAnimWeight::IsRelevant(BlendWeight))
-	{
-		FPoseContext CurrentPoseContext(Output);
-		BlendPose.Evaluate(CurrentPoseContext);
-
-		TargetPose.MoveBonesFrom(CurrentPoseContext.Pose);
-		TargetCurve.MoveFrom(CurrentPoseContext.Curve);
-		TargetAttributes.MoveFrom(CurrentPoseContext.CustomAttributes);
-	}
-	else
-	{
-		TargetPose.ResetToRefPose(BasePoseContext.Pose.GetBoneContainer());
-		TargetCurve.InitFrom(Output.Curve);
-		TargetAttributes.CopyFrom(Output.CustomAttributes);
-	}
-
-	FAnimationPoseData OutputPoseData(Output);
-	
 	// Blend poses
 	{
 		if (bMeshSpaceRotationBlend)
 		{
-			FAnimationRuntime::ConvertPoseToMeshRotation(BasePoseContext.Pose);
-			FAnimationRuntime::ConvertPoseToMeshRotation(TargetPose);
+			FAnimationRuntime::ConvertPoseToMeshRotation(BasePoseData.GetPose());
+			FAnimationRuntime::ConvertPoseToMeshRotation(BlendPoseData.GetPose());
 		}
 
-		FAnimationRuntime::BlendTwoPosesTogetherPerBone(BasePoseContext.Pose, TargetPose, CurrentBoneBlendWeights, OutputPoseData.GetPose());
+		FAnimationRuntime::BlendTwoPosesTogetherPerBone(BasePoseData.GetPose(), BlendPoseData.GetPose(), CurrentBoneBlendWeights, Output.Pose);
 
 		if (bMeshSpaceRotationBlend)
 		{
-			FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(OutputPoseData.GetPose());
+			FAnimationRuntime::ConvertMeshRotationPoseToLocalSpace(Output.Pose);
 		}
 	}
 
@@ -189,8 +179,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 	{
 		const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CachedCurveMaskWeights = HierarchyTableBlendProfile.GetCurveBlendWeights();
 
-		FBlendedCurve& OutCurve = OutputPoseData.GetCurve();
-		OutCurve.CopyFrom(BasePoseContext.Curve);
+		Output.Curve.CopyFrom(BasePoseData.GetCurve());
 
 		if (FAnimWeight::IsRelevant(BlendWeight))
 		{
@@ -198,7 +187,7 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 
 			// Multiply per-curve blend weights by matching blend pose curves
 			UE::Anim::FNamedValueArrayUtils::Intersection(
-				TargetCurve,
+				BlendPoseData.GetCurve(),
 				CachedCurveMaskWeights,
 				[this, &FilteredCurves](const UE::Anim::FCurveElement& InBlendElement, const UE::Anim::FCurveElement& InMaskElement) mutable
 					{
@@ -206,11 +195,11 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 					});
 
 			// Override blend curve values with premultipled curves
-			TargetCurve.Combine(FilteredCurves);
+			BlendPoseData.GetCurve().Combine(FilteredCurves);
 
 			// Remove curves that have been filtered by the mask, curves with no mask value defined remain, even with 0.0 value
 			UE::Anim::FNamedValueArrayUtils::RemoveByPredicate(
-				TargetCurve,
+				BlendPoseData.GetCurve(),
 				CachedCurveMaskWeights,
 				[](const UE::Anim::FCurveElement& InBaseElement, const UE::Anim::FCurveElement& InMaskElement)
 				{	
@@ -221,8 +210,8 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 
 			// Combine base and filtered pre-multiplied blend curves
 			UE::Anim::FNamedValueArrayUtils::Union(
-				OutCurve,
-				TargetCurve,
+				Output.Curve,
+				BlendPoseData.GetCurve(),
 				[this](UE::Anim::FCurveElement& InOutBaseElement, const UE::Anim::FCurveElement& InBlendElement, UE::Anim::ENamedValueUnionFlags InFlags)
 					{
 						if (InFlags == UE::Anim::ENamedValueUnionFlags::BothArgsValid || InFlags == UE::Anim::ENamedValueUnionFlags::ValidArg1)
@@ -237,77 +226,124 @@ void FAnimNode_BlendProfileLayeredBlend::Evaluate_AnyThread(FPoseContext& Output
 	{
 		float TargetPoseMaxWeight = 0.0f;
 
-		for (const FCompactPoseBoneIndex BoneIndex : TargetPose.ForEachBoneIndex())
+		for (const FCompactPoseBoneIndex BoneIndex : BlendPoseData.GetPose().ForEachBoneIndex())
 		{
 			const float BoneBlendWeight = FMath::Clamp(CurrentBoneBlendWeights[BoneIndex.GetInt()], 0.f, 1.f);
 			TargetPoseMaxWeight = FMath::Max(TargetPoseMaxWeight, BoneBlendWeight);
 		}
 
-		const TArray<const FBlendedCurve*> SourceCurves = { &BasePoseContext.Curve, &TargetCurve };
+		const TArray<const FBlendedCurve*> SourceCurves = { &BasePoseData.GetCurve(), &BlendPoseData.GetCurve() };
 		const TArray<float> SourceWeights = { BlendWeight, TargetPoseMaxWeight };
 
-		FBlendedCurve& OutCurve = OutputPoseData.GetCurve();
-		BlendCurves(SourceCurves, SourceWeights, OutCurve, CurveBlendingOption);
+		BlendCurves(SourceCurves, SourceWeights, Output.Curve, CurveBlendingOption);
 	}
 
 	// Blend attributes
 	{
-		const TArray<FHierarchyTableBlendProfile::FNamedFloat>& CachedAttributeMaskWeights = HierarchyTableBlendProfile.GetAttributeBlendWeights();
-
 		using namespace UE::Anim;
 
-		FStackAttributeContainer& BaseAttributes = BasePoseContext.CustomAttributes;
-		FStackAttributeContainer& BlendAttributes = TargetAttributes;
-		FStackAttributeContainer& OutAttributes = OutputPoseData.GetAttributes();
-		OutAttributes.CopyFrom(BaseAttributes);
+		FStackAttributeContainer OutputAttributes;
 
-		// Premultiply masked blend attributes
-		const TArray<TWeakObjectPtr<UScriptStruct>>& BlendUniqueTypes = BlendAttributes.GetUniqueTypes();
+		// Attributes are to be masked out according to the mask weights in AttributeMaskWeights, if an attribute has no mask weight set then it
+		// inherits the weight of whatever bone it is attached to. Below are possible configurations that we need to account for:
 
-		for (const FHierarchyTableBlendProfile::FNamedFloat& AttributeMask : CachedAttributeMaskWeights)
+		// Root 0.0						Root set to 0.0 therefore a RootMotionDelta attribute will also be masked out without having to set an explicit entry in AttributeMaskWeights
+
+		// Root 0.0						RootMotionDelta is set to 1.0 in AttributeMaskWeights despite the parent bone being masked out.
+		//  \ RootMotionDelta 1.0
+
+		// Root 1.0						RootMotionDelta is being masked out in AttributeMaskWeights despite the parent bone being kept.
+		//  \ RootMotionDelta 0.0
+
+
+		// Below is a table of the possible permutations of base/blend attributes being present/absent along with the possible mask values
+		// k denotes some value in the range (0, 1) exclusive.
+		// - denotes an absent attribute
+
+		// Base | Blend | Weight | Output
+		// ------------------------------
+		// a    | b     | 1.0    | b
+		// a    | b     | k      | lerp(a, b, k)
+		// a    | b     | 0.0    | a
+		// - - - - - - - - - - - - - - -
+		// a    | -     | 1.0    | a
+		// a    | -     | k      | a
+		// a    | -     | 0.0    | a
+		// - - - - - - - - - - - - - - -
+		// -    | b     | 1.0    | b
+		// -    | b     | k      | lerp(default, b, k)
+		// -    | b     | 0.0    | -
+
+		// 1. Blend attributes according to the bone blend weights,
+		// i.e. an attribute's weight is determined by the weight of its attached bone.
+		UE::Anim::Attributes::BlendAttributesPerBone(BasePoseData.GetAttributes(), BlendPoseData.GetAttributes(), CurrentBoneBlendWeights, OutputAttributes);
+
+		// 2. For each attribute that has a custom weight, i.e. one's that shouldn't be weighted by its attached bone, go and correct the blended value.
+		const TArray<FHierarchyTableBlendProfile::FMaskedAttributeWeight>& CachedAttributeMaskWeights = HierarchyTableBlendProfile.GetAttributeBlendWeights();
+		for (const FHierarchyTableBlendProfile::FMaskedAttributeWeight& MaskedAttribute : CachedAttributeMaskWeights)
 		{
-			for (int32 BlendUniqueTypeIndex = 0; BlendUniqueTypeIndex < BlendUniqueTypes.Num(); ++BlendUniqueTypeIndex)
-			{
-				const TArray<FAttributeId>& TypedAttributeIdentifiers = BlendAttributes.GetKeys(BlendUniqueTypeIndex);
-				const TArray<UE::Anim::TWrappedAttribute<FAnimStackAllocator>>& TypedAttributeValues = BlendAttributes.GetValues(BlendUniqueTypeIndex);
+			const TArray<TWeakObjectPtr<UScriptStruct>>& UniqueTypes = OutputAttributes.GetUniqueTypes();
 
-				const TWeakObjectPtr<UScriptStruct> AttributeType = BlendUniqueTypes[BlendUniqueTypeIndex];
+			for (int32 UniqueTypeIndex = 0; UniqueTypeIndex < UniqueTypes.Num(); ++UniqueTypeIndex)
+			{
+				const TArray<FAttributeId>& AttributeKeys = OutputAttributes.GetKeys(UniqueTypeIndex);
+				const TArray<TWrappedAttribute<FAnimStackAllocator>>& AttributeValues = OutputAttributes.GetValues(UniqueTypeIndex);
+				
+				const TWeakObjectPtr<UScriptStruct> AttributeType = UniqueTypes[UniqueTypeIndex];
 				const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
-				FWrappedAttribute DefaultValue(AttributeType.Get());
+				TWrappedAttribute<FAnimStackAllocator> DefaultData(AttributeType.Get());
+				AttributeType->InitializeStruct(DefaultData.GetPtr<void>());
 
-				const int32 AttributeIndex = TypedAttributeIdentifiers.IndexOfByPredicate([&AttributeMask](const FAttributeId& InAttribute)
-					{
-						return InAttribute.GetName() == AttributeMask.Name;
-					});
-
-				if (AttributeIndex != INDEX_NONE)
+				uint8* OutputData = OutputAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
+				if (OutputData)
 				{
-					const FAttributeId& AttributeId = TypedAttributeIdentifiers[AttributeIndex];
+					uint8* BaseData = BasePoseData.GetAttributes().Find(AttributeType.Get(), MaskedAttribute.Attribute);
+					uint8* BlendData = BlendPoseData.GetAttributes().Find(AttributeType.Get(), MaskedAttribute.Attribute);
 
-					if (AttributeMask.Value == 0.0f)
+					if (BaseData && BlendData)
 					{
-						BlendAttributes.Remove(AttributeType.Get(), AttributeId);
-					}
-					else
-					{
-						uint8* Value = BlendAttributes.Find(AttributeType.Get(), AttributeId);
-						check(Value != nullptr);
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// a    | b     | 1.0    | b
+						// a    | b     | k      | lerp(a, b, k)
+						// a    | b     | 0.0    | a
 
-						Operator->Interpolate(DefaultValue.GetPtr<void>(), Value, AttributeMask.Value, Value);
+						Operator->Interpolate(BaseData, BlendData, MaskedAttribute.Weight, OutputData);
 					}
-					break;
-				}
+					else if (BaseData && !BlendData)
+					{
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// a    | -     | 1.0    | a
+						// a    | -     | k      | a
+						// a    | -     | 0.0    | a
+
+						*OutputData = *BaseData;
+					}
+					else if (!BaseData && BlendData)
+					{
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// -    | b     | 1.0    | b
+						// -    | b     | k      | lerp(default, b, k)
+						// -    | b     | 0.0    | -
+
+						if (MaskedAttribute.Weight != 0.0f)
+						{
+							Operator->Interpolate(DefaultData.GetPtr<void>(), BlendData, MaskedAttribute.Weight, OutputData);
+							
+						}
+						else
+						{
+							OutputAttributes.Remove(AttributeType.Get(), MaskedAttribute.Attribute);
+						}
+					}
+				}				
 			}
 		}
 
-		const TArray<const UE::Anim::FStackAttributeContainer> SourceAttributes { BaseAttributes, BlendAttributes };
-		const TArray<const float> SourceWeights { 1.0f - BlendWeight, BlendWeight };
-		static const TArray<const int32> WeightView { 0, 1 };
-
-		FStackAttributeContainer BlendedAttributes;
-		UE::Anim::Attributes::BlendAttributes(SourceAttributes, SourceWeights, WeightView, BlendedAttributes);
-		OutAttributes.MoveFrom(BlendedAttributes);
+		Output.CustomAttributes.MoveFrom(OutputAttributes);
 	}
 }
 

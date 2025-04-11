@@ -199,7 +199,7 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::AnimNext::FEvalu
 	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(KeyframeB));
 }
 
-FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScaleTask::Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FNamedFloat>& AttributeMaskWeights, float ScaleFactor)
+FAnimNextBlendKeyframePerBoneWithScaleTask FAnimNextBlendKeyframePerBoneWithScaleTask::Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FMaskedAttributeWeight>& AttributeMaskWeights, float ScaleFactor)
 {
 	FAnimNextBlendKeyframePerBoneWithScaleTask Task;
 	Task.BlendProfile = BlendProfile;
@@ -336,54 +336,107 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::AnimNext::FEvaluati
 		FStackAttributeContainer& BaseAttributes = KeyframeA->Attributes;
 		FStackAttributeContainer& BlendAttributes = KeyframeB->Attributes;
 
-		// Premultiply masked blend attributes
-		const TArray<TWeakObjectPtr<UScriptStruct>>& BlendUniqueTypes = BlendAttributes.GetUniqueTypes();
+		FStackAttributeContainer OutputAttributes;
 
-		//CachedAttributeMaskWeights.ForEachElement([&BlendUniqueTypes, &BlendAttributes](const FNamedFloat& AttributeMask)
-		for (const FNamedFloat& AttributeMask : AttributeMaskWeights)
+		// Attributes are to be masked out according to the mask weights in AttributeMaskWeights, if an attribute has no mask weight set then it
+		// inherits the weight of whatever bone it is attached to. Below are possible configurations that we need to account for:
+
+		// Root 0.0						Root set to 0.0 therefore a RootMotionDelta attribute will also be masked out without having to set an explicit entry in AttributeMaskWeights
+
+		// Root 0.0						RootMotionDelta is set to 1.0 in AttributeMaskWeights despite the parent bone being masked out.
+		//  \ RootMotionDelta 1.0
+
+		// Root 1.0						RootMotionDelta is being masked out in AttributeMaskWeights despite the parent bone being kept.
+		//  \ RootMotionDelta 0.0
+
+
+		// Below is a table of the possible permutations of base/blend attributes being present/absent along with the possible mask values
+		// k denotes some value in the range (0, 1) exclusive.
+		// - denotes an absent attribute
+
+		// Base | Blend | Weight | Output
+		// ------------------------------
+		// a    | b     | 1.0    | b
+		// a    | b     | k      | lerp(a, b, k)
+		// a    | b     | 0.0    | a
+		// - - - - - - - - - - - - - - -
+		// a    | -     | 1.0    | a
+		// a    | -     | k      | a
+		// a    | -     | 0.0    | a
+		// - - - - - - - - - - - - - - -
+		// -    | b     | 1.0    | b
+		// -    | b     | k      | lerp(default, b, k)
+		// -    | b     | 0.0    | -
+
+
+		// 1. Blend attributes according to the bone blend weights,
+		// i.e. an attribute's weight is determined by the weight of its attached bone.
+		UE::Anim::Attributes::BlendAttributesPerBone(BaseAttributes, BlendAttributes, BoneMaskWeights, OutputAttributes);
+
+
+		// 2. For each attribute that has a custom weight, i.e. one's that shouldn't be weighted by its attached bone, go and correct the blended value.
+		for (const FMaskedAttributeWeight& MaskedAttribute : AttributeMaskWeights)
 		{
-			for (int32 BlendUniqueTypeIndex = 0; BlendUniqueTypeIndex < BlendUniqueTypes.Num(); ++BlendUniqueTypeIndex)
-			{
-				const TArray<FAttributeId>& TypedAttributeIdentifiers = BlendAttributes.GetKeys(BlendUniqueTypeIndex);
-				const TArray<UE::Anim::TWrappedAttribute<FAnimStackAllocator>>& TypedAttributeValues = BlendAttributes.GetValues(BlendUniqueTypeIndex);
+			const TArray<TWeakObjectPtr<UScriptStruct>>& UniqueTypes = OutputAttributes.GetUniqueTypes();
 
-				const TWeakObjectPtr<UScriptStruct> AttributeType = BlendUniqueTypes[BlendUniqueTypeIndex];
+			for (int32 UniqueTypeIndex = 0; UniqueTypeIndex < UniqueTypes.Num(); ++UniqueTypeIndex)
+			{
+				const TArray<FAttributeId>& AttributeKeys = OutputAttributes.GetKeys(UniqueTypeIndex);
+				const TArray<TWrappedAttribute<FAnimStackAllocator>>& AttributeValues = OutputAttributes.GetValues(UniqueTypeIndex);
+				
+				const TWeakObjectPtr<UScriptStruct> AttributeType = UniqueTypes[UniqueTypeIndex];
 				const IAttributeBlendOperator* Operator = UE::Anim::AttributeTypes::GetTypeOperator(AttributeType);
 
-				TWrappedAttribute<FAnimStackAllocator> DefaultData;
+				TWrappedAttribute<FAnimStackAllocator> DefaultData(AttributeType.Get());
 				AttributeType->InitializeStruct(DefaultData.GetPtr<void>());
 
-				const int32 AttributeIndex = TypedAttributeIdentifiers.IndexOfByPredicate([&AttributeMask](const FAttributeId& InAttribute)
-					{
-						return InAttribute.GetName() == AttributeMask.Name;
-					});
-
-				if (AttributeIndex != INDEX_NONE)
+				uint8* OutputData = OutputAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
+				if (OutputData)
 				{
-					const FAttributeId& AttributeId = TypedAttributeIdentifiers[AttributeIndex];
+					uint8* BaseData = BaseAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
+					uint8* BlendData = BlendAttributes.Find(AttributeType.Get(), MaskedAttribute.Attribute);
 
-					if (AttributeMask.Value == 0.0f)
+					if (BaseData && BlendData)
 					{
-						BlendAttributes.Remove(AttributeType.Get(), AttributeId);
-					}
-					else
-					{
-						uint8* Value = BlendAttributes.Find(AttributeType.Get(), AttributeId);
-						check(Value != nullptr);
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// a    | b     | 1.0    | b
+						// a    | b     | k      | lerp(a, b, k)
+						// a    | b     | 0.0    | a
 
-						Operator->Interpolate(DefaultData.GetPtr<void>(), Value, AttributeMask.Value, Value);
+						Operator->Interpolate(BaseData, BlendData, MaskedAttribute.Weight, OutputData);
 					}
-					break;
-				}
+					else if (BaseData && !BlendData)
+					{
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// a    | -     | 1.0    | a
+						// a    | -     | k      | a
+						// a    | -     | 0.0    | a
+
+						*OutputData = *BaseData;
+					}
+					else if (!BaseData && BlendData)
+					{
+						// Base | Blend | Weight | Output
+						// ------------------------------
+						// -    | b     | 1.0    | b
+						// -    | b     | k      | lerp(default, b, k)
+						// -    | b     | 0.0    | -
+
+						if (MaskedAttribute.Weight != 0.0f)
+						{
+							Operator->Interpolate(DefaultData.GetPtr<void>(), BlendData, MaskedAttribute.Weight, OutputData);
+						}
+						else
+						{
+							OutputAttributes.Remove(AttributeType.Get(), MaskedAttribute.Attribute);
+						}
+					}
+				}				
 			}
 		}
 
-		const TArray<const UE::Anim::FStackAttributeContainer> SourceAttributes{ BaseAttributes, BlendAttributes };
-		const TArray<const float> SourceWeights{ 1.0f - ScaleFactor, ScaleFactor };
-		static const TArray<const int32> WeightView{ 0, 1 };
-
-		FStackAttributeContainer OutputAttributes;
-		UE::Anim::Attributes::BlendAttributes(SourceAttributes, SourceWeights, WeightView, OutputAttributes);
 		BaseAttributes.MoveFrom(OutputAttributes);
 	}
 

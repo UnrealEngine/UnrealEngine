@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
+#include "Animation/AttributesContainer.h"
 
 #include "BlendKeyframesPerBone.generated.h"
 
@@ -95,19 +96,19 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendKeyframePerBoneWithScaleTask : public
 
 	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendKeyframePerBoneWithScaleTask)
 
-	struct FNamedFloat
+	struct FMaskedAttributeWeight
 	{
-		FName Name;
-		float Value;
+		UE::Anim::FAttributeId Attribute;
+		float Weight;
 
-		FNamedFloat(const FName InName, const float InValue)
-			: Name(InName)
-			, Value(InValue)
+		FMaskedAttributeWeight(const UE::Anim::FAttributeId InAttribute, const float InWeight)
+			: Attribute(InAttribute)
+			, Weight(InWeight)
 		{
 		}
 	};
 
-	static FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FNamedFloat>& AttributeMaskWeights, float ScaleFactor);
+	static FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FMaskedAttributeWeight>& AttributeMaskWeights, float ScaleFactor);
 
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
@@ -117,7 +118,7 @@ private:
 
 	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveMaskWeights;
 
-	TArray<FNamedFloat> AttributeMaskWeights;
+	TArray<FMaskedAttributeWeight> AttributeMaskWeights;
 
 	TSharedPtr<IInterpolationIndexProvider> BlendProfile = nullptr;
 
