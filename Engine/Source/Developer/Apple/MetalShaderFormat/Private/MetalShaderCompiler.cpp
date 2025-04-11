@@ -800,6 +800,8 @@ void BuildMetalShaderOutput(
 				Error->ErrorLineString = TEXT("0");
 				Error->StrippedErrorMessage = Job.Message;
 			}
+			// Clean up the .metal file after building it
+			IFileManager::Get().Delete(*MetalFileName);
 		}
 		
 		if (bSucceeded)

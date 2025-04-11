@@ -1173,11 +1173,20 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 	{
 		// Retain the .air. This usually means we are using shared native libraries.
 		bool bSuccess = FFileHelper::LoadFileToArray(Output.ObjectFile, *LocalOutputMetalAIRFilePath);
+		
+		// Clean up the .air file
+		IFileManager::Get().Delete(*LocalOutputMetalAIRFilePath);
+		
 		if (!bSuccess)
 		{
 			Job.Message = FString::Printf(TEXT("Failed to store AIR %s"), *LocalOutputMetalAIRFilePath);
 			return false;
 		}
+	}
+	else
+	{
+		// Clean up the .air file
+		IFileManager::Get().Delete(*LocalOutputMetalAIRFilePath);
 	}
 
 	{
@@ -1185,9 +1194,12 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 		Output.NativePath = LocalInputMetalFilePath;
 		bool bSuccess = FFileHelper::LoadFileToArray(Output.OutputFile, *LocalOutputMetalLibFilePath);
 
+		// Clean up the .metallib file
+		IFileManager::Get().Delete(*LocalOutputMetalLibFilePath);
+		
 		if (!bSuccess)
 		{
-			Job.Message = FString::Printf(TEXT("Failed to store metallib %s"), *LocalOutputMetalAIRFilePath);
+			Job.Message = FString::Printf(TEXT("Failed to store metallib %s"), *LocalOutputMetalLibFilePath);
 			return false;
 		}
 	}
