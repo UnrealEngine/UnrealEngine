@@ -144,7 +144,9 @@ public:
 	float BoundMultiplier = 0.01f;
 
 	/* Suffix of transform names added to the source geometry's BoneName for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
-	UPROPERTY(EditAnywhere, Category = "Transform Name")
+	UPROPERTY(EditAnywhere, Category = "Paired Geometry Transfer", meta = (
+		EditCondition = "TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Component",
+		EditConditionHides))
 	FString TransformNameSuffix = "_Tet";
 
 	FGeometryCollectionTransferVertexAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
@@ -220,7 +222,9 @@ public:
 	float BoundMultiplier = 0.01f;
 
 	/* Suffix of transform names for geometry matching during transfer[default: _Tet]. In CreateTetrahedron node we add _Tet to tetrahedral geometries.*/
-	UPROPERTY(EditAnywhere, Category = "Transform Name")
+	UPROPERTY(EditAnywhere, Category = "Paired Geometry Transfer", meta = (
+		EditCondition = "TransferMethod == EDataflowTransferVertexAttributeNodeTransferMethod::Component",
+		EditConditionHides))
 	FString TransformNameSuffix = "_Tet";
 
 	FGeometryCollectionTransferVertexSkinWeightsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())

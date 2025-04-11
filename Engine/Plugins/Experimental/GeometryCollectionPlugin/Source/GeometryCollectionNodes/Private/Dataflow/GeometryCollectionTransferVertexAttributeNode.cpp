@@ -672,6 +672,7 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 				// Compute the bone index mappings. This allows the transfer operator to retarget weights to the correct skeleton.
 				//
 				const TMap<int32, int32> SourceBoneToTargetBone = FindSourceToTargetTransformMap(SourceCollection, TargetCollection);
+				TSet<int32> MissingSourceBones;
 				for (int32 VertexIndex = 0; VertexIndex < Target.Vertex.Num(); VertexIndex++)
 				{
 					const FTransferData& TransferData = TransferDataArray[VertexIndex];
@@ -695,6 +696,11 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 									{
 										BoneWeightBucket.Add(TargetBoneIndex, TransferData.SourceWeights[SourceLocalIdx] * BoneWeight);
 									}
+								}
+								else if (!MissingSourceBones.Contains(SourceBoneIndex))
+								{
+									MissingSourceBones.Add(SourceBoneIndex);
+									UE_LOG(LogChaosDataflow, Warning, TEXT("Target geometry does not contain Source Transform indexed [%d]."), SourceBoneIndex);
 								}
 							}
 						}
