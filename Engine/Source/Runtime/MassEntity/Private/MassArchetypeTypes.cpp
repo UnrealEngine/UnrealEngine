@@ -152,6 +152,12 @@ FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(const FMassArchet
 {	
 }
 
+FMassArchetypeEntityCollection::FMassArchetypeEntityCollection(FMassArchetypeHandle&& InArchetype, const FMassEntityHandle EntityHandle)
+	: Ranges({CreateRangeForEntity(InArchetype, EntityHandle)})
+	, Archetype(MoveTemp(InArchetype))
+{	
+}
+
 void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32> TrueIndices)
 {
 	checkf(Ranges.Num() == 0, TEXT("Calling %s is valid only for initial configuration"), ANSI_TO_TCHAR(__FUNCTION__));
