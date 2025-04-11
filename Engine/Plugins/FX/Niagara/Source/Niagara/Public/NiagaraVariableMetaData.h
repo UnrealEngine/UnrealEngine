@@ -274,10 +274,6 @@ struct FNiagaraVariableMetaData
 	UPROPERTY(EditAnywhere, Category = "Variable", meta = (SkipForCompileHash = "true"))
 	FNiagaraInputConditionMetadata VisibleCondition;
 
-	/** If this variable is suggested by default, it will get prioritized in menus. */
-	UPROPERTY(EditAnywhere, Category = "Variable", meta = (SkipForCompileHash = "true"))
-	bool bSuggested = false;
-	
 	UPROPERTY(EditAnywhere, Category = "Variable", DisplayName = "Property Metadata", meta = (ToolTip = "Property Metadata", SkipForCompileHash = "true"))
 	TMap<FName, FString> PropertyMetaData;
 

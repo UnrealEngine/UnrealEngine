@@ -73,7 +73,7 @@ public:
 	/** Getters for script variables. 
 	 *  NOTE: These public getters are implemented to support details views. Editing UNiagaraScriptVariable definitions publicly should be done via the add/remove/rename interface otherwise.
 	 */
-	NIAGARAEDITOR_API UNiagaraScriptVariable* GetScriptVariable(const FNiagaraVariable& Var);
+	UNiagaraScriptVariable* GetScriptVariable(const FNiagaraVariable& Var);
 	UNiagaraScriptVariable* GetScriptVariable(const FGuid& ScriptVarId);
 
 	//~ Begin Subscribed ParameterDefinitions methods

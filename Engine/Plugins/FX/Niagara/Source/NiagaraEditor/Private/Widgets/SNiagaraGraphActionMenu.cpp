@@ -11,7 +11,6 @@
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
 #include "SNiagaraGraphActionWidget.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SItemSelector.h"
@@ -19,7 +18,6 @@
 #define LOCTEXT_NAMESPACE "NiagaraGraphActionMenu"
 
 bool SNiagaraGraphActionMenu::bLibraryOnly = true;
-const FName SNiagaraGraphActionMenu::FavoriteActionsProfile = FName("NiagaraGraphActions");
 
 SNiagaraGraphActionMenu::~SNiagaraGraphActionMenu()
 {
@@ -76,7 +74,7 @@ void SNiagaraGraphActionMenu::Construct( const FArguments& InArgs )
 					.OnGenerateWidgetForItem(this, &SNiagaraGraphActionMenu::OnGenerateWidgetForItem)
 					.OnGetItemWeight_Lambda([](const TSharedPtr<FNiagaraAction_NewNode>& InCurrentAction, const TArray<FString>& InFilterTerms)
 					{
-						return FNiagaraEditorUtilities::GetWeightForItem(InCurrentAction, SNiagaraGraphActionMenu::FavoriteActionsProfile, InFilterTerms);
+						return FNiagaraEditorUtilities::GetWeightForItem(InCurrentAction, InFilterTerms);
 					})
 					.OnItemActivated(this, &SNiagaraGraphActionMenu::OnItemActivated)
 					.AllowMultiselect(false)
@@ -84,10 +82,6 @@ void SNiagaraGraphActionMenu::Construct( const FArguments& InArgs )
 					.OnDoesSectionPassCustomFilter(this, &SNiagaraGraphActionMenu::DoesSectionPassCustomFilter)
 					.ClickActivateMode(EItemSelectorClickActivateMode::SingleClick)
 					.ExpandInitially(false)
-					.OnItemRowHoverEvent_Lambda([](const TSharedPtr<FNiagaraAction_NewNode>& Item, bool bHover)
-					{
-						Item->bIsHovered = bHover;
-					})
 					.OnGetSectionData_Lambda([](const ENiagaraMenuSections& Section)
 					{
 						if(Section == ENiagaraMenuSections::Suggested)
@@ -126,19 +120,12 @@ TArray<FString> SNiagaraGraphActionMenu::OnGetCategoriesForItem(const TSharedPtr
 
 TArray<ENiagaraMenuSections> SNiagaraGraphActionMenu::OnGetSectionsForItem(const TSharedPtr<FNiagaraAction_NewNode>& Item)
 {	
-	TArray<ENiagaraMenuSections> Sections{ENiagaraMenuSections::General};
-
-	if(Item->FavoritesActionData.IsSet())
+	if(Item->Section == ENiagaraMenuSections::Suggested)
 	{
-		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(SNiagaraGraphActionMenu::FavoriteActionsProfile);
-		TOptional<bool> bIsFavorite = ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue());
-		if(bIsFavorite.IsSet() && bIsFavorite.GetValue())
-		{
-			Sections.Add(ENiagaraMenuSections::Suggested);
-		}
+		return { ENiagaraMenuSections::General, ENiagaraMenuSections::Suggested };
 	}
 		
-	return Sections;
+	return {Item->Section};
 }
 
 bool SNiagaraGraphActionMenu::OnCompareSectionsForEquality(const ENiagaraMenuSections& SectionA, const ENiagaraMenuSections& SectionB)
@@ -196,7 +183,6 @@ TSharedRef<SWidget> SNiagaraGraphActionMenu::OnGenerateWidgetForItem(const TShar
 {
 	FCreateNiagaraWidgetForActionData ActionData(Item);
 	ActionData.HighlightText = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraGraphActionMenu::GetFilterText));
-	ActionData.FavoriteActionsProfileName = SNiagaraGraphActionMenu::FavoriteActionsProfile;
 	return SNew(SNiagaraActionWidget, ActionData);
 }
 

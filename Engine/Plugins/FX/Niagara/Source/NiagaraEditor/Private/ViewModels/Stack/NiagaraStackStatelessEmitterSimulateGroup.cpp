@@ -95,9 +95,6 @@ public:
 	virtual FText GetDisplayName() const override { return DisplayName; }
 	virtual FText GetDescription() const override { return FText(); }
 	virtual FText GetKeywords() const override { return FText(); }
-	virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const override { return TOptional<FNiagaraFavoritesActionData>(); }
-	virtual bool IsInLibrary() const override { return true; }
-	virtual FNiagaraActionSourceData GetSourceData() const override { return FNiagaraActionSourceData(); }
 
 private:
 	TWeakObjectPtr<UNiagaraStatelessModule> StatelessModuleWeak;

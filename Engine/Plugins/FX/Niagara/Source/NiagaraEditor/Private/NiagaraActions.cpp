@@ -24,7 +24,6 @@
 #include "Widgets/SToolTip.h"
 
 #include "NiagaraDataChannel.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraActions)
 
@@ -103,23 +102,16 @@ void FNiagaraMenuActionCollector::AddAllActionsTo(FGraphActionListBuilderBase& A
 	}
 }
 
-FNiagaraMenuAction_Base::FNiagaraMenuAction_Base(FText InDisplayName, TArray<FString> InNodeCategories, TOptional<FNiagaraFavoritesActionData> InFavoritesActionData, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier)
+FNiagaraMenuAction_Base::FNiagaraMenuAction_Base(FText InDisplayName, ENiagaraMenuSections InSection,
+                                                 TArray<FString> InNodeCategories, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier)
 {
 	DisplayName = InDisplayName;
+	Section = InSection;
 	Categories = InNodeCategories;
-	FavoritesActionData = InFavoritesActionData;
 	ToolTip = InToolTip;
 	Keywords = InKeywords;
 	SearchWeightMultiplier = InIntrinsicWeightMultiplier;
 
-	if(FavoritesActionData.IsSet() == false)
-	{
-		FNiagaraFavoritesActionData DefaultFavoritesActionData;
-		DefaultFavoritesActionData.ActionIdentifier.Names.Add(FName(DisplayName.ToString()));
-		DefaultFavoritesActionData.bFavoriteByDefault = false;
-		FavoritesActionData = DefaultFavoritesActionData;
-	}
-	
 	UpdateFullSearchText();
 }
 

@@ -29,8 +29,6 @@ struct FCreateNiagaraWidgetForActionData
 	TAttribute<FText> HighlightText;
 	/** True if the widget should be read only - no renaming allowed */
 	bool bIsReadOnly = true;
-	/** If specified, adds a 'favorite' toggle to the widget */
-	TOptional<FName> FavoriteActionsProfileName;
 };
 
 /** Custom widget for GraphActionMenu */
@@ -39,7 +37,7 @@ class SNiagaraGraphActionWidget : public SCompoundWidget
 	public:
 
 	SLATE_BEGIN_ARGS( SNiagaraGraphActionWidget ) {}
-		SLATE_ATTRIBUTE(FText, HighlightText)
+	SLATE_ATTRIBUTE(FText, HighlightText)
 SLATE_END_ARGS()
 
 NIAGARAEDITOR_API void Construct(const FArguments& InArgs, const FCreateWidgetForActionData* InCreateData);
@@ -59,7 +57,7 @@ public:
 
 	SLATE_BEGIN_ARGS( SNiagaraActionWidget )
 		: _bShowTypeIfParameter(true)
-		{} 
+	{} 
 		SLATE_ARGUMENT(bool, bShowTypeIfParameter)
 	SLATE_END_ARGS()
 
@@ -67,17 +65,9 @@ public:
 	//virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 
 private:
-	TSharedRef<SWidget> CreateFavoriteActionWidget();
-	FReply OnFavoriteStateChanged();
-	ECheckBoxState OnGetIsFavorite() const;
-	EVisibility OnShouldShowFavoriteButton() const;
-	const FSlateBrush* GetFavoriteBrush() const;
-	FText GetFavoriteButtonTooltipText() const;
-private:
 	/** The item that we want to display with this widget */
 	TSharedPtr<struct FNiagaraMenuAction_Generic> ActionPtr;
 	/** Delegate executed when mouse button goes down */
 	FOnActionClicked MouseButtonDownDelegate;
 	FNiagaraActionSourceData SourceData;
-	TOptional<FName> FavoriteProfileName;
 };

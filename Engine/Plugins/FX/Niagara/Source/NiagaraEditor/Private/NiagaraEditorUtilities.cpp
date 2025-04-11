@@ -1655,7 +1655,7 @@ bool FNiagaraEditorUtilities::IsEnginePluginAsset(const FTopLevelAssetPath& InTo
 		FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir() + "FX/Niagara");
 }
 
-int32 FNiagaraEditorUtilities::GetWeightForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& InCurrentAction, FName FavoriteActionsProfile, const TArray<FString>& InFilterTerms)
+int32 FNiagaraEditorUtilities::GetWeightForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& InCurrentAction, const TArray<FString>& InFilterTerms)
 {
 	// The overall 'weight'
 	int32 TotalWeight = 0;
@@ -1881,14 +1881,11 @@ int32 FNiagaraEditorUtilities::GetWeightForItem(const TSharedPtr<FNiagaraMenuAct
 		}
 	}
 
-	// favorite actions get favored massively
-	if(InCurrentAction->FavoritesActionData.IsSet())
+	// suggested actions get favored massively
+	if(InCurrentAction->Section == ENiagaraMenuSections::Suggested)
 	{
-		FNiagaraFavoritesActionData ActionData = InCurrentAction->FavoritesActionData.GetValue();
-		if(UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteActionsProfile).IsFavorite(ActionData))
-		{
-			TotalWeight += (int32)FMath::Pow(10.0f, 4.0f);
-		}
+		//TotalWeight *= TotalWeight;
+		TotalWeight += (int32)FMath::Pow(10.0f, 4.0f);
 	}
 	
 	return TotalWeight > 0.f ? TotalWeight : INDEX_NONE;
@@ -3127,19 +3124,6 @@ void FNiagaraEditorUtilities::GetAvailableParameterCollections(TArray<UNiagaraPa
 		if (UNiagaraParameterCollection* ParameterCollection = CachedParameterCollectionAsset.Get())
 		{
 			OutParameterCollections.Add(ParameterCollection);
-		}
-	}
-}
-
-void FNiagaraEditorUtilities::GetAvailableParameterDefinitions(TArray<UNiagaraParameterDefinitions*>& OutParameterDefinitions)
-{
-	const TArray<TWeakObjectPtr<UNiagaraParameterDefinitions>>& CachedParameterDefinitionAssets = FNiagaraEditorModule::Get().GetCachedParameterDefinitionsAssets();
-
-	for (const TWeakObjectPtr<UNiagaraParameterDefinitions>& CachedParameterDefinitionAsset : CachedParameterDefinitionAssets)
-	{
-		if (UNiagaraParameterDefinitions* ParameterDefinition = CachedParameterDefinitionAsset.Get())
-		{
-			OutParameterDefinitions.Add(ParameterDefinition);
 		}
 	}
 }

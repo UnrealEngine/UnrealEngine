@@ -9,8 +9,8 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "NiagaraEditorCommon.h"
 #include "ViewModels/Stack/NiagaraParameterHandle.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "NiagaraActions.generated.h"
+
 
 class UToolMenu;
 class UGraphNodeContextMenuContext;
@@ -112,18 +112,21 @@ USTRUCT()
 struct FNiagaraMenuAction_Base
 {
 	GENERATED_USTRUCT_BODY();
-	
+
 	DECLARE_DELEGATE(FOnExecuteAction);
 	DECLARE_DELEGATE_RetVal(bool, FCanExecuteAction);
 
 	FNiagaraMenuAction_Base() {}
-	NIAGARAEDITOR_API FNiagaraMenuAction_Base(FText DisplayName, TArray<FString> InNodeCategories, TOptional<FNiagaraFavoritesActionData> FavoritesActionData, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f);
+	NIAGARAEDITOR_API FNiagaraMenuAction_Base(FText DisplayName, ENiagaraMenuSections Section, TArray<FString> InNodeCategories, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f);
 
 	NIAGARAEDITOR_API void UpdateFullSearchText();
 
 	bool bIsExperimental = false;
 
 	bool bIsInLibrary = true;
+
+	/** Top level section this action belongs to. */
+	ENiagaraMenuSections Section;
 	
 	/** Nested categories below a top level section. Can be empty */
 	TArray<FString> Categories;
@@ -148,10 +151,6 @@ struct FNiagaraMenuAction_Base
 
 	/** A multiplier intrinsic to the action. Can be used to tweak search relevance depending on context (like module actions in a module script) */
 	float SearchWeightMultiplier = 1.f;
-	
-	TOptional<FNiagaraFavoritesActionData> FavoritesActionData;
-	
-	mutable bool bIsHovered = false;
 };
 
 USTRUCT()
@@ -162,16 +161,16 @@ struct FNiagaraMenuAction_Generic : public FNiagaraMenuAction_Base
 	FNiagaraMenuAction_Generic() {}
 
 	FNiagaraMenuAction_Generic(FOnExecuteAction ExecuteAction, FCanExecuteAction InCanExecuteAction,
-		FText InDisplayName, TArray<FString> InNodeCategories, TOptional<FNiagaraFavoritesActionData> FavoritesActionData,  FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
-    : FNiagaraMenuAction_Base(InDisplayName, InNodeCategories, FavoritesActionData, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
+		FText InDisplayName, ENiagaraMenuSections Section, TArray<FString> InNodeCategories, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
+    : FNiagaraMenuAction_Base(InDisplayName, Section, InNodeCategories, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
 	{
 		Action = ExecuteAction;
 		CanExecuteAction = InCanExecuteAction;
 	}
 
 	FNiagaraMenuAction_Generic(FOnExecuteAction ExecuteAction,
-        FText InDisplayName, TArray<FString> InNodeCategories, TOptional<FNiagaraFavoritesActionData> FavoritesActionData, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
-    : FNiagaraMenuAction_Base(InDisplayName, InNodeCategories, FavoritesActionData, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
+        FText InDisplayName, ENiagaraMenuSections Section, TArray<FString> InNodeCategories, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
+    : FNiagaraMenuAction_Base(InDisplayName, Section, InNodeCategories, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
 	{
 		Action = ExecuteAction;
 	}
@@ -207,8 +206,8 @@ struct FNiagaraAction_NewNode : public FNiagaraMenuAction_Generic
 
 	FNiagaraAction_NewNode() {}
 	FNiagaraAction_NewNode(
-		FText InDisplayName, TArray<FString> InNodeCategories, TOptional<FNiagaraFavoritesActionData> FavoritesActionData, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
-		: FNiagaraMenuAction_Generic(FOnExecuteAction(), InDisplayName, InNodeCategories, FavoritesActionData, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
+		FText InDisplayName, ENiagaraMenuSections Section, TArray<FString> InNodeCategories, FText InToolTip, FText InKeywords, float InIntrinsicWeightMultiplier = 1.f)
+		: FNiagaraMenuAction_Generic(FOnExecuteAction(), InDisplayName, Section, InNodeCategories, InToolTip, InKeywords, InIntrinsicWeightMultiplier)
 	{		
 	}
 

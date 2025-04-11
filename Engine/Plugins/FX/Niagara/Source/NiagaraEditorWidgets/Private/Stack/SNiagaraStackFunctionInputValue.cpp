@@ -20,12 +20,10 @@
 #include "NiagaraNodeAssignment.h"
 #include "NiagaraNodeFunctionCall.h"
 #include "NiagaraParameterCollection.h"
-#include "NiagaraParameterDefinitions.h"
 #include "NiagaraStackCommandContext.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSettings.h"
 #include "NiagaraSystem.h"
-#include "NiagaraTrace.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "SDropTarget.h"
@@ -33,7 +31,6 @@
 #include "SNiagaraParameterDropTarget.h"
 #include "SNiagaraParameterEditor.h"
 #include "ScopedTransaction.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Stack/SNiagaraStackIndent.h"
 #include "Styling/AppStyle.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -65,7 +62,6 @@
 const float TextIconSize = 16;
 
 bool SNiagaraStackFunctionInputValue::bLibraryOnly = true;
-FName SNiagaraStackFunctionInputValue::FavoriteActionsProfile = TEXT("StackFunctionInputActionsProfile");
 
 void SNiagaraStackFunctionInputValue::Construct(const FArguments& InArgs, UNiagaraStackFunctionInput* InFunctionInput)
 {
@@ -853,16 +849,12 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGetAvailableHandleMenu()
                 .OnGenerateWidgetForSection(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForSection)
                 .OnGenerateWidgetForCategory(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForCategory)
                 .OnGenerateWidgetForItem(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForItem)
-				.OnGetItemWeight_Lambda([](const TSharedPtr<FNiagaraMenuAction_Generic>& Item, const TArray<FString>& FilterTerms)
-				{
-					return FNiagaraEditorUtilities::GetWeightForItem(Item, SNiagaraStackFunctionInputValue::FavoriteActionsProfile, FilterTerms);
-				})
+                .OnGetItemWeight_Static(&FNiagaraEditorUtilities::GetWeightForItem)
                 .OnItemActivated(this, &SNiagaraStackFunctionInputValue::OnItemActivated)
                 .AllowMultiselect(false)
                 .OnDoesItemPassCustomFilter(this, &SNiagaraStackFunctionInputValue::DoesItemPassCustomFilter)
                 .ClickActivateMode(EItemSelectorClickActivateMode::SingleClick)
                 .ExpandInitially(false)
-				.OnItemRowHoverEvent(this, &SNiagaraStackFunctionInputValue::OnActionRowHoverEvent)
                 .OnGetSectionData_Lambda([](const ENiagaraMenuSections& Section)
                 {
                     if(Section == ENiagaraMenuSections::Suggested)
@@ -1127,14 +1119,10 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			Source = TTuple<EScriptSource, FText>(EScriptSource::Niagara, FText::FromString("Scratch Pad"));
 			bIsInLibrary = true;
 		}
-
-		FNiagaraFavoritesActionData FavoritesActionData;
-		FavoritesActionData.ActionIdentifier.Names.Add(FName(GetPathNameSafe(DynamicInputScript)));
-		FavoritesActionData.bFavoriteByDefault = ScriptData->bSuggested;
-			
+		
 		TSharedPtr<FNiagaraMenuAction_Generic> DynamicInputAction(new FNiagaraMenuAction_Generic(
 			FNiagaraMenuAction_Generic::FOnExecuteAction::CreateStatic(&ReassignDynamicInputScript, FunctionInput, DynamicInputScript),
-			DisplayName, {CategoryName.ToString()}, FavoritesActionData, Tooltip, ScriptData->Keywords
+			DisplayName, ScriptData->bSuggested ? ENiagaraMenuSections::Suggested : ENiagaraMenuSections::General, {CategoryName.ToString()}, Tooltip, ScriptData->Keywords
             ));
 		DynamicInputAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);
 		DynamicInputAction->bIsInLibrary = bIsInLibrary;
@@ -1185,16 +1173,12 @@ void SNiagaraStackFunctionInputValue::ShowReassignDynamicInputScriptMenu()
                 .OnGenerateWidgetForSection(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForSection)
                 .OnGenerateWidgetForCategory(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForCategory)
                 .OnGenerateWidgetForItem(this, &SNiagaraStackFunctionInputValue::OnGenerateWidgetForItem)
-				.OnGetItemWeight_Lambda([](const TSharedPtr<FNiagaraMenuAction_Generic>& Item, const TArray<FString>& FilterTerms)
-				 {
-					 return FNiagaraEditorUtilities::GetWeightForItem(Item, SNiagaraStackFunctionInputValue::FavoriteActionsProfile, FilterTerms);
-				 })
+                .OnGetItemWeight_Static(&FNiagaraEditorUtilities::GetWeightForItem)
                 .OnItemActivated(this, &SNiagaraStackFunctionInputValue::OnItemActivated)
                 .AllowMultiselect(false)
                 .OnDoesItemPassCustomFilter(this, &SNiagaraStackFunctionInputValue::DoesItemPassCustomFilter)
                 .ClickActivateMode(EItemSelectorClickActivateMode::SingleClick)
                 .ExpandInitially(false)
-				.OnItemRowHoverEvent(this, &SNiagaraStackFunctionInputValue::OnActionRowHoverEvent)
                 .OnGetSectionData_Lambda([](const ENiagaraMenuSections& Section)
                 {
                     if(Section == ENiagaraMenuSections::Suggested)
@@ -1237,20 +1221,12 @@ FReply SNiagaraStackFunctionInputValue::ScratchButtonPressed() const
 	return FReply::Unhandled();
 }
 
-void SNiagaraStackFunctionInputValue::OnActionRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& ActionNode, bool bIsHovered)
-{
-	ActionNode->bIsHovered = bIsHovered;
-}
-
 TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::CollectActions()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(SNiagaraStackFunctionInputValue::CollectActions, NiagaraChannel);
-	
 	TArray<TSharedPtr<FNiagaraMenuAction_Generic>> OutAllActions;
 	bool bIsDataInterfaceOrObject = FunctionInput->GetInputType().IsDataInterface() || FunctionInput->GetInputType().IsUObject();
 
 	FNiagaraActionSourceData NiagaraSourceData(EScriptSource::Niagara, FText::FromString(TEXT("Niagara")), true);
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteActionsProfile);
 	
 	// Set a local value
 	{
@@ -1263,7 +1239,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		TSharedPtr<FNiagaraMenuAction_Generic> SetLocalValueAction(new FNiagaraMenuAction_Generic(
 			FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::SetToLocalValue),
 			FNiagaraMenuAction_Generic::FCanExecuteAction::CreateLambda([=]() { return bCanSetLocalValue; }),
-            DisplayName, {}, {}, Tooltip, FText()));
+            DisplayName, ENiagaraMenuSections::General, {}, Tooltip, FText()));
 		SetLocalValueAction->SourceData = NiagaraSourceData;
 		OutAllActions.Add(SetLocalValueAction);
 	}
@@ -1297,16 +1273,13 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 				bIsInLibrary = true;
 			}
 			
-			// We construct an ActionIdentifier to check for it in the favorites list
-			FNiagaraFavoritesActionData FavoritesActionData;
-			FavoritesActionData.ActionIdentifier = FNiagaraActionIdentifier({FName(GetPathNameSafe(DynamicInputScript))}, {}); 
-			FavoritesActionData.bFavoriteByDefault = ScriptData->bSuggested;
-			
 			TSharedPtr<FNiagaraMenuAction_Generic> DynamicInputAction(new FNiagaraMenuAction_Generic(
                 FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::DynamicInputScriptSelected, DynamicInputScript),
-                DisplayName, {CategoryName.ToString()}, FavoritesActionData, Tooltip, ScriptData->Keywords));
-			DynamicInputAction->FavoritesActionData = FavoritesActionData;
-			DynamicInputAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);			
+                DisplayName, ScriptData->bSuggested ? ENiagaraMenuSections::Suggested : ENiagaraMenuSections::General, {CategoryName.ToString()}, Tooltip, ScriptData->Keywords));
+			
+			DynamicInputAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);
+
+			
 			
 			DynamicInputAction->bIsExperimental = ScriptData->bExperimental;
 			DynamicInputAction->bIsInLibrary = bIsInLibrary;
@@ -1318,25 +1291,15 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 	const UNiagaraSettings* Settings = GetDefault<UNiagaraSettings>();
 	bool bAllowConversions = ensure(Settings != nullptr) && Settings->bShowConvertibleInputsInStack;
 
-	TSet<UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo> AvailableParameterInfos;
+	TArray<FNiagaraVariableBase> AvailableParameters;
+	TMap<FNiagaraVariableBase, UNiagaraScript*> AvailableParametersWithConversion;
+	FunctionInput->GetAvailableParameters(AvailableParameters, AvailableParametersWithConversion, bAllowConversions);
 
-	UNiagaraStackFunctionInput::FGetAvailableParameterArgs GetAvailableParameterArgs;
-	GetAvailableParameterArgs.bIncludeConversionScripts = bAllowConversions;
-	GetAvailableParameterArgs.bIncludeParameterDefinitions = true;
-	FunctionInput->GetAvailableParameters(AvailableParameterInfos, GetAvailableParameterArgs);
-
-	// First, we add the inputs that can be directly linked (without a conversion script)
 	const FString RootCategoryName = FString("Link Inputs");
 	const FText MapInputFormat = LOCTEXT("LinkInputFormat", "Link this input to {0}");
-	for (const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& AvailableParameterInfo : AvailableParameterInfos)
+	for (const FNiagaraVariableBase& AvailableParameter : AvailableParameters)
 	{
-		if(AvailableParameterInfo.ConversionScript != nullptr)
-		{
-			continue;
-		}
-		
-		FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameterInfo.Variable.GetName());
-		
+		FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameter.GetName());
 		TArray<FName> HandleParts = AvailableHandle.GetHandleParts();
 		FNiagaraNamespaceMetadata NamespaceMetadata = GetDefault<UNiagaraEditorSettings>()->GetMetaDataForNamespaces(HandleParts);
 		if (NamespaceMetadata.IsValid())
@@ -1346,14 +1309,10 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			const FText Category = NamespaceMetadata.DisplayName;
 			const FText DisplayName = FText::FromName(AvailableHandle.GetParameterHandleString());
 			const FText Tooltip = FText::Format(MapInputFormat, FText::FromName(AvailableHandle.GetParameterHandleString()));
-
-			FNiagaraFavoritesActionData FavoritesActionData;
-			FavoritesActionData.ActionIdentifier.Names.Add(FName(DisplayName.ToString()));
-			FavoritesActionData.bFavoriteByDefault = AvailableParameterInfo.MatchingParameterDefinition ? AvailableParameterInfo.MatchingParameterDefinition->Metadata.bSuggested : false;
 			
 			TSharedPtr<FNiagaraMenuAction_Generic> LinkAction(new FNiagaraMenuAction_Generic(
-				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterSelected, AvailableParameterInfo.Variable),
-				DisplayName, {RootCategoryName, Category.ToString()}, FavoritesActionData,  Tooltip, FText()));
+				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterSelected, AvailableParameter),
+				DisplayName, ENiagaraMenuSections::General, {RootCategoryName, Category.ToString()}, Tooltip, FText()));
 			
 			LinkAction->SetParameterVariable(FNiagaraVariable(FunctionInput->GetInputType(), AvailableHandle.GetParameterHandleString()));
 			LinkAction->SourceData = NiagaraSourceData;
@@ -1362,17 +1321,11 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		}
 	}
 
-	// Then we add those that can only get added via conversion script. This will only be valid if the plugin setting allows it to
 	const FText ConvertInputFormat = LOCTEXT("ConvertInputFormat", "Link this input to {0} via a conversion script");
-	for (const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& AvailableParameterInfo : AvailableParameterInfos)
+	for (const auto& Entry : AvailableParametersWithConversion)
 	{
-		if(AvailableParameterInfo.ConversionScript == nullptr)
-		{
-			continue;
-		}
-		
-		FNiagaraVariableBase ParameterVariable = AvailableParameterInfo.Variable;
-		UNiagaraScript* ConversionScript = AvailableParameterInfo.ConversionScript;
+		FNiagaraVariableBase ParameterVariable = Entry.Key;
+		UNiagaraScript* ConversionScript = Entry.Value;
 		const FNiagaraParameterHandle& AvailableHandle(ParameterVariable.GetName());
 		TArray<FName> HandleParts = AvailableHandle.GetHandleParts();
 		FNiagaraNamespaceMetadata NamespaceMetadata = GetDefault<UNiagaraEditorSettings>()->GetMetaDataForNamespaces(HandleParts);
@@ -1386,7 +1339,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 
 			TSharedPtr<FNiagaraMenuAction_Generic> LinkAction(new FNiagaraMenuAction_Generic(
 				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterWithConversionSelected, ParameterVariable, ConversionScript),
-				DisplayName, {RootCategoryName, Category.ToString()}, {}, Tooltip, FText()));
+				DisplayName, ENiagaraMenuSections::General, {RootCategoryName, Category.ToString()}, Tooltip, FText()));
 
 			LinkAction->SetParameterVariable(ParameterVariable);
 
@@ -1416,14 +1369,14 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		{
 			FNiagaraParameterHandle HandleToRead(AvailableNamespace, InputName);
 			FNiagaraVariableBase ParameterToRead = FNiagaraVariableBase(FunctionInput->GetInputType(), HandleToRead.GetParameterHandleString());
-			bool bIsContained = AvailableParameterInfos.Contains(ParameterToRead);
+			bool bIsContained = AvailableParameters.Contains(ParameterToRead);
 
 			if(bIsContained)
 			{
 				TSet<FName> ExistingNames;
-				for(const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& AvailableParameter : AvailableParameterInfos)
+				for(const FNiagaraVariableBase& AvailableParameter : AvailableParameters)
 				{
-					FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameter.Variable.GetName());
+					FNiagaraParameterHandle AvailableHandle = FNiagaraParameterHandle(AvailableParameter.GetName());
 					ExistingNames.Add(AvailableHandle.GetName());
 				}
 
@@ -1440,7 +1393,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 
 			TSharedPtr<FNiagaraMenuAction_Generic> MakeAction(new FNiagaraMenuAction_Generic(
 				FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::ParameterSelected, ParameterToRead),         
-		        DisplayName, {CategoryName.ToString()}, {}, Tooltip, FText()));
+		        DisplayName, ENiagaraMenuSections::General, {CategoryName.ToString()}, Tooltip, FText()));
 
 			MakeAction->SourceData = NiagaraSourceData;
 
@@ -1458,7 +1411,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 
 		TSharedPtr<FNiagaraMenuAction_Generic> ExpressionAction(new FNiagaraMenuAction_Generic(
                 FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::CustomExpressionSelected),
-                DisplayName, {}, {}, Tooltip, FText()));
+                DisplayName, ENiagaraMenuSections::General, {}, Tooltip, FText()));
 
 		ExpressionAction->SourceData = NiagaraSourceData;
 
@@ -1475,7 +1428,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 
 		TSharedPtr<FNiagaraMenuAction_Generic> CreateScratchAction(new FNiagaraMenuAction_Generic(
            FNiagaraMenuAction_Generic::FOnExecuteAction::CreateSP(this, &SNiagaraStackFunctionInputValue::CreateScratchSelected),
-           DisplayName, {}, {}, Tooltip, FText()));
+           DisplayName, ENiagaraMenuSections::General, {}, Tooltip, FText()));
 
 		CreateScratchAction->SourceData = NiagaraSourceData;
 
@@ -1490,7 +1443,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 		TSharedPtr<FNiagaraMenuAction_Generic> DeleteInputAction(new FNiagaraMenuAction_Generic(
                 FNiagaraMenuAction_Generic::FOnExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::DeleteInput),
                 FNiagaraMenuAction_Generic::FCanExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::CanDeleteInput),
-                DisplayName, {}, {}, Tooltip, FText()));
+                DisplayName, ENiagaraMenuSections::General, {}, Tooltip, FText()));
 
 		DeleteInputAction->SourceData = NiagaraSourceData;
 		OutAllActions.Add(DeleteInputAction);
@@ -1508,17 +1461,12 @@ TArray<FString> SNiagaraStackFunctionInputValue::OnGetCategoriesForItem(
 TArray<ENiagaraMenuSections> SNiagaraStackFunctionInputValue::OnGetSectionsForItem(
 	const TSharedPtr<FNiagaraMenuAction_Generic>& Item)
 {
-	TArray<ENiagaraMenuSections> Sections{ENiagaraMenuSections::General};
-	
-	if(Item->FavoritesActionData.IsSet())
+	if(Item->Section == ENiagaraMenuSections::Suggested)
 	{
-		FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(SNiagaraStackFunctionInputValue::FavoriteActionsProfile);
-		if(ActionsProfile.IsFavorite(Item->FavoritesActionData.GetValue()))
-		{
-			Sections.Add(ENiagaraMenuSections::Suggested);
-		}
+		return { ENiagaraMenuSections::General, ENiagaraMenuSections::Suggested };
 	}
-	return Sections;
+		
+	return {Item->Section};
 }
 
 bool SNiagaraStackFunctionInputValue::OnCompareSectionsForEquality(const ENiagaraMenuSections& SectionA,
@@ -1580,9 +1528,7 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGenerateWidgetForItem(
 {
 	FCreateNiagaraWidgetForActionData ActionData(Item);
 	ActionData.HighlightText = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &SNiagaraStackFunctionInputValue::GetFilterText));
-	ActionData.FavoriteActionsProfileName = FavoriteActionsProfile;
-	return SNew(SNiagaraActionWidget, ActionData)
-		.bShowTypeIfParameter(false);
+	return SNew(SNiagaraActionWidget, ActionData).bShowTypeIfParameter(false);
 }
 
 bool SNiagaraStackFunctionInputValue::DoesItemPassCustomFilter(const TSharedPtr<FNiagaraMenuAction_Generic>& Item)

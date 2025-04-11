@@ -31,7 +31,6 @@
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSettings.h"
-#include "NiagaraTrace.h"
 #include "ViewModels/NiagaraSystemScriptViewModel.h"
 #include "ScopedTransaction.h"
 #include "Algo/RemoveIf.h"
@@ -60,17 +59,6 @@
 #define LOCTEXT_NAMESPACE "NiagaraStackViewModel"
 
 static FText TooManyConversionScripts = LOCTEXT("TooManyConversionScripts", "There is more than one dynamic input script available auto-convert the dragged parameter. Please fix this by disabling conversion for all but one of them:\n{0}");
-
-UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo::FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase)
-{
-	Variable = InVariableBase;
-}
-
-UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo::FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase,	UNiagaraScript* InConversionScript)
-{
-	Variable = InVariableBase;
-	ConversionScript = InConversionScript;
-}
 
 UNiagaraStackFunctionInput::UNiagaraStackFunctionInput()
 	: OwningModuleNode(nullptr)
@@ -1820,10 +1808,8 @@ UNiagaraScript* UNiagaraStackFunctionInput::FindConversionScript(const FNiagaraT
 	return ConversionScriptCache[FromType];
 }
 
-void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailableParameterInfo>& OutAvailableParameters, FGetAvailableParameterArgs Arguments) const
+void UNiagaraStackFunctionInput::GetAvailableParameters(TArray<FNiagaraVariableBase>& OutAvailableParameters, TMap<FNiagaraVariableBase, UNiagaraScript*>& OutAvailableParametersWithConversions, bool bIncludeConversionScripts) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::GetAvailableParameters, NiagaraChannel);
-	
 	TMap<FNiagaraTypeDefinition, UNiagaraScript*> ConversionScriptCache;
 	
 	// Engine Handles.
@@ -1833,9 +1819,9 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 		{
 			OutAvailableParameters.Add(SystemVariable);
 		}
-		else if (UNiagaraScript* ConversionScript = FindConversionScript(SystemVariable.GetType(), ConversionScriptCache, Arguments.bIncludeConversionScripts))
+		else if (UNiagaraScript* ConversionScript = FindConversionScript(SystemVariable.GetType(), ConversionScriptCache, bIncludeConversionScripts))
 		{
-			OutAvailableParameters.Add({SystemVariable, ConversionScript});
+			OutAvailableParametersWithConversions.Add(SystemVariable, ConversionScript);
 		}
 	}
 
@@ -1848,9 +1834,9 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 		{
 			OutAvailableParameters.Add(ExposedVar);
 		}
-		else if (UNiagaraScript* ConversionScript = FindConversionScript(ExposedVar.GetType(), ConversionScriptCache, Arguments.bIncludeConversionScripts))
+		else if (UNiagaraScript* ConversionScript = FindConversionScript(ExposedVar.GetType(), ConversionScriptCache, bIncludeConversionScripts))
 		{
-			OutAvailableParameters.Add({ExposedVar, ConversionScript});
+			OutAvailableParametersWithConversions.Add(ExposedVar, ConversionScript);
 		}
 	}
 
@@ -1948,7 +1934,7 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 
 						if (FNiagaraEditorUtilities::AreTypesAssignable(HistoryVariable.GetType(), InputType))
 						{
-							OutAvailableParameters.Add(HistoryVariable);
+							OutAvailableParameters.AddUnique(HistoryVariable);
 							if (AvailableHandle.GetNamespace() == OutputNamespace)
 							{
 								AvailableParametersForThisOutput.Add(TPair<FNiagaraVariableBase, FNiagaraParameterHandle>(HistoryVariable, AvailableHandle));
@@ -1963,13 +1949,13 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 									FString NewName = HistoryVariable.GetName().ToString().Replace(*StackContextRoots[StackRootIdx].ToString(), *FNiagaraConstants::StackContextNamespace.ToString());
 
 									FNiagaraVariableBase AvailableAliasedParameter = FNiagaraVariableBase(HistoryVariable.GetType(), *NewName);
-									OutAvailableParameters.Add(AvailableAliasedParameter);
+									OutAvailableParameters.AddUnique(AvailableAliasedParameter);
 								}
 							}
 						}
-						else if (UNiagaraScript* ConversionScript = FindConversionScript(HistoryVariable.GetType(), ConversionScriptCache, Arguments.bIncludeConversionScripts))
+						else if (UNiagaraScript* ConversionScript = FindConversionScript(HistoryVariable.GetType(), ConversionScriptCache, bIncludeConversionScripts))
 						{
-							OutAvailableParameters.Add({HistoryVariable, ConversionScript});
+							OutAvailableParametersWithConversions.Add(HistoryVariable, ConversionScript);
 						}
 					}
 				}
@@ -1984,7 +1970,7 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 					if (AvailableParameter.GetType().IsStatic() == false)
 					{
 						FNiagaraParameterHandle InitialParameterHandle = FNiagaraParameterHandle::CreateInitialParameterHandle(AvailableHandle);
-						OutAvailableParameters.Add(FNiagaraVariableBase(AvailableParameter.GetType(), InitialParameterHandle.GetParameterHandleString()));
+						OutAvailableParameters.AddUnique(FNiagaraVariableBase(AvailableParameter.GetType(), InitialParameterHandle.GetParameterHandleString()));
 					}
 				}
 			}
@@ -2000,37 +1986,12 @@ void UNiagaraStackFunctionInput::GetAvailableParameters(TSet<FNiagaraAvailablePa
 		{
 			if (FNiagaraEditorUtilities::AreTypesAssignable(CollectionParam.GetType(), InputType))
 			{
-				OutAvailableParameters.Add(CollectionParam);
+				OutAvailableParameters.AddUnique(CollectionParam);
 			}
-			else if (UNiagaraScript* ConversionScript = FindConversionScript(CollectionParam.GetType(), ConversionScriptCache, Arguments.bIncludeConversionScripts))
+			else if (UNiagaraScript* ConversionScript = FindConversionScript(CollectionParam.GetType(), ConversionScriptCache, bIncludeConversionScripts))
 			{
-				OutAvailableParameters.Add({CollectionParam, ConversionScript});
+				OutAvailableParametersWithConversions.Add(CollectionParam, ConversionScript);
 			}
-		}
-	}
-
-	if(Arguments.bIncludeParameterDefinitions)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::GetAvailableParameters::IncludeParameterDefinitions, NiagaraChannel);
-		// At last, we patch up all the found parameters with available parameter definitions
-		TArray<UNiagaraParameterDefinitions*> AvailableParameterDefinitions;
-		FNiagaraEditorUtilities::GetAvailableParameterDefinitions(AvailableParameterDefinitions);
-		TMap<FNiagaraVariableBase, UNiagaraScriptVariable*> ParameterDefinitionsCache;
-
-		for(UNiagaraParameterDefinitions* DefinitionsAsset : AvailableParameterDefinitions)
-		{
-			for(UNiagaraScriptVariable* ScriptVariable : DefinitionsAsset->GetParametersConst())
-			{
-				ParameterDefinitionsCache.Add(ScriptVariable->Variable, ScriptVariable);
-			}
-		}
-		
-		for(FNiagaraAvailableParameterInfo& ParameterInfo : OutAvailableParameters)
-		{
-			if(ParameterDefinitionsCache.Contains(ParameterInfo.Variable))
-			{
-				ParameterInfo.MatchingParameterDefinition = ParameterDefinitionsCache[ParameterInfo.Variable];
-			}		
 		}
 	}
 }
@@ -3587,14 +3548,13 @@ void UNiagaraStackFunctionInput::GetDefaultLinkedParameterOrLinkedFunctionFromDe
 	else if(LinkedValues.Num() > 1)
 	{
 		// If there are a chain of linked values use the first one that's available, otherwise just use the last one.
-		TSet<FNiagaraAvailableParameterInfo> AvailableParameterInfos;
-		FGetAvailableParameterArgs Args;
-		Args.bIncludeConversionScripts = false;
-		GetAvailableParameters(AvailableParameterInfos, Args);
+		TArray<FNiagaraVariableBase> AvailableParameters;
+		TMap<FNiagaraVariableBase, UNiagaraScript*> ConversionHandles;
+		GetAvailableParameters(AvailableParameters, ConversionHandles, false);
 		for (FLinkedParameterOrFunctionNode& LinkedValue : LinkedValues)
 		{
 			if (LinkedValue.LinkedFunctionCallNode.IsValid() ||
-				AvailableParameterInfos.Contains(LinkedValue.LinkedParameter.GetValue()))
+				AvailableParameters.Contains(LinkedValue.LinkedParameter.GetValue()))
 			{
 				ValueToUse = &LinkedValue;
 				break;

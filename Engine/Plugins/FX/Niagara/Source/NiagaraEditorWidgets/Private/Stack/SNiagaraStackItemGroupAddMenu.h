@@ -57,7 +57,6 @@ private:
 	TSharedRef<SWidget> OnGenerateWidgetForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
 	bool DoesItemPassCustomFilter(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
 	void OnItemActivated(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
-	void OnItemRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& Item, bool bHover) const;
 
 	void TriggerRefresh(const TMap<EScriptSource, bool>& SourceState);
 

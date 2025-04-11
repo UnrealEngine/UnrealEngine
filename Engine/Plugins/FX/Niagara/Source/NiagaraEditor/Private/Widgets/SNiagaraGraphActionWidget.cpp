@@ -10,7 +10,6 @@
 #include "Widgets/SNiagaraParameterName.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraEditorUtilities.h"
-#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSeparator.h"
 
@@ -83,7 +82,6 @@ FReply SNiagaraGraphActionWidget::OnMouseButtonDown(const FGeometry& MyGeometry,
 void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiagaraWidgetForActionData& InCreateData)
 {
 	ActionPtr = InCreateData.Action;
-	FavoriteProfileName = InCreateData.FavoriteActionsProfileName;
 
 	TSharedPtr<SWidget> NameWidget;
 	if (ActionPtr->GetParameterVariable().IsSet())
@@ -125,11 +123,11 @@ void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiag
 			NameWidget.ToSharedRef()
 		]
 		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
-		[
+       .FillWidth(1.f)
+       [
            SNew(SSpacer)
-		]
-		+ SHorizontalBox::Slot()
+       ]
+       + SHorizontalBox::Slot()
         .AutoWidth()
         .VAlign(VAlign_Center)
         .HAlign(HAlign_Right)
@@ -139,23 +137,15 @@ void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiag
             .Visibility(ActionPtr->bIsExperimental ? EVisibility::Visible : EVisibility::Collapsed)
             .ToolTipText(ActionPtr->bIsExperimental ? LOCTEXT("ScriptExperimentalToolTip", "This script is experimental, use with care!") : FText::GetEmpty())
         ]
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.AutoWidth()
-		[
-			CreateFavoriteActionWidget()
-		]
-		+ SHorizontalBox::Slot()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Fill)
-		.AutoWidth()
-		[
+       + SHorizontalBox::Slot()
+       .HAlign(HAlign_Right)
+       .VAlign(VAlign_Fill)
+       [
            SNew(SSeparator)
            .SeparatorImage(FAppStyle::Get().GetBrush("Separator"))
            .Orientation(EOrientation::Orient_Vertical)
-			.Visibility(ActionPtr->SourceData.bDisplaySource ? EVisibility::Visible : EVisibility::Collapsed)
-		]
+           .Visibility(ActionPtr->SourceData.bDisplaySource ? EVisibility::Visible : EVisibility::Collapsed)
+       ]
        + SHorizontalBox::Slot()
        .HAlign(HAlign_Fill)
        .VAlign(VAlign_Center)
@@ -173,93 +163,6 @@ void SNiagaraActionWidget::Construct(const FArguments& InArgs, const FCreateNiag
            ]
        ]
     ];
-}
-
-TSharedRef<SWidget> SNiagaraActionWidget::CreateFavoriteActionWidget()
-{	
-	return
-		SNew(SBox)
-		.WidthOverride(16.f)
-		.HeightOverride(16.f)
-		[
-			SNew(SButton)
-			.ContentPadding(FMargin(0.f))
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly"))
-			.OnClicked(this, &SNiagaraActionWidget::OnFavoriteStateChanged)
-			.Visibility(this, &SNiagaraActionWidget::OnShouldShowFavoriteButton)
-			.ToolTipText(this, &SNiagaraActionWidget::GetFavoriteButtonTooltipText)
-			[
-				SNew(SImage)
-				.Image(this, &SNiagaraActionWidget::GetFavoriteBrush)
-			]
-		];
-}
-
-FReply SNiagaraActionWidget::OnFavoriteStateChanged()
-{
-	// We still want the button to consume the input, but generally this will never happen as the button isn't displayed
-	if(FavoriteProfileName.IsSet() == false || ActionPtr->FavoritesActionData.IsSet() == false)
-	{
-		return FReply::Handled();
-	}
-	
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
-	ActionsProfile.ToggleFavoriteAction(ActionPtr->FavoritesActionData.GetValue());
-
-	return FReply::Handled();
-}
-
-ECheckBoxState SNiagaraActionWidget::OnGetIsFavorite() const
-{
-	if(FavoriteProfileName.IsSet() == false || ActionPtr->FavoritesActionData.IsSet() == false)
-	{
-		return ECheckBoxState::Undetermined;
-	}
-		
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
-	return ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-EVisibility SNiagaraActionWidget::OnShouldShowFavoriteButton() const
-{
-	if(FavoriteProfileName.IsSet() == false || ActionPtr->FavoritesActionData.IsSet() == false)
-	{
-		return EVisibility::Collapsed;
-	}
-
-	return ActionPtr->bIsHovered ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-const FSlateBrush* SNiagaraActionWidget::GetFavoriteBrush() const
-{
-	if(FavoriteProfileName.IsSet() == false || ActionPtr->FavoritesActionData.IsSet() == false)
-	{
-		return FAppStyle::GetNoBrush();
-	}
-	
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());	
-	if(ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()))
-	{
-		return FAppStyle::GetBrush("Icons.Star");
-	}
-	
-	return FAppStyle::GetBrush("Icons.Star.Outline");
-}
-
-FText SNiagaraActionWidget::GetFavoriteButtonTooltipText() const
-{
-	if(FavoriteProfileName.IsSet() == false || ActionPtr->FavoritesActionData.IsSet() == false)
-	{
-		return FText::GetEmpty();
-	}
-
-	FNiagaraFavoriteActionsProfile& ActionsProfile = UNiagaraFavoriteActionsConfig::Get()->GetActionsProfile(FavoriteProfileName.GetValue());
-	if(ActionsProfile.IsFavorite(ActionPtr->FavoritesActionData.GetValue()))
-	{
-		return LOCTEXT("UnfavoriteButtonTooltip", "Remove this action from favorites");
-	}
-
-	return LOCTEXT("FavoriteButtonTooltip", "Add this action to favorites");
 }
 
 #undef LOCTEXT_NAMESPACE

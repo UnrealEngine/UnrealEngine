@@ -59,25 +59,6 @@ public:
 		None
 	};
 
-	struct NIAGARAEDITOR_API FNiagaraAvailableParameterInfo
-	{
-		FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase);
-		FNiagaraAvailableParameterInfo(FNiagaraVariableBase InVariableBase, UNiagaraScript* InConversionScript);
-
-		/** The variable this info struct is about. */
-		FNiagaraVariableBase Variable;
-		/** If this is set, the implication is that the variable can only be applied to this stack function input through conversion. */
-		UNiagaraScript* ConversionScript = nullptr;
-		/** If this variable is defined in a parameter definition asset, the data is included here for further processing. */
-		UNiagaraScriptVariable* MatchingParameterDefinition = nullptr;
-
-		/** We use the variable as identifier so we can use array operations such as Contains or Find based on just the variable. */
-		bool operator==(const FNiagaraAvailableParameterInfo& Other) const
-		{
-			return Variable == Other.Variable;
-		}
-	};
-	
 	DECLARE_MULTICAST_DELEGATE(FOnValueChanged);
 
 public:
@@ -173,13 +154,7 @@ public:
 	NIAGARAEDITOR_API void SetLinkedParameterValueViaConversionScript(const FNiagaraVariableBase& InParameter, UNiagaraScript& ConversionScript);
 
 	/** Gets the current set of available parameter handles which can be assigned to this input. Optionally returns possible conversion scripts. */
-	struct NIAGARAEDITOR_API FGetAvailableParameterArgs
-	{
-		bool bIncludeConversionScripts = true;
-		bool bIncludeParameterDefinitions = false;
-	};
-	
-	NIAGARAEDITOR_API void GetAvailableParameters(TSet<FNiagaraAvailableParameterInfo>& OutAvailableParameters, FGetAvailableParameterArgs Arguments) const;
+	NIAGARAEDITOR_API void GetAvailableParameters(TArray<FNiagaraVariableBase>& OutAvailableParameters, TMap<FNiagaraVariableBase, UNiagaraScript*>& OutAvailableParametersWithConversions, bool bIncludeConversionScripts = true) const;
 
 	/** Gets the function node form the script graph if the current value mode is DefaultFunction. */
 	NIAGARAEDITOR_API UNiagaraNodeFunctionCall* GetDefaultFunctionNode() const;
@@ -589,8 +564,3 @@ private:
 	// The value of the change id for the called graph of the function call which owns this input as of the last refresh.
 	TOptional<FGuid> LastFunctionGraphChangeId;
 };
-
-FORCEINLINE uint32 GetTypeHash(const UNiagaraStackFunctionInput::FNiagaraAvailableParameterInfo& ParameterInfo)
-{
-	return GetTypeHash(ParameterInfo.Variable);
-}
