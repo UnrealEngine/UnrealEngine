@@ -52,7 +52,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(ensureMsgf(CVar, TEXT("Failed to find CVar " #CVarName " to override."))) \
 	{ \
 		if(bUseOverride) \
@@ -69,7 +70,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(ensureMsgf(CVar, TEXT("Failed to find CVar " #CVarName " to override."))) \
 	{ \
 		if(bUseOverride) \
@@ -86,7 +88,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(ensureMsgf(CVar, TEXT("Failed to find CVar " #CVarName " to override."))) \
 	{ \
 		if(bUseOverride) \
@@ -103,7 +106,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_BOOL_IF_EXIST(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(CVar) \
 	{ \
 		if(bUseOverride) \
@@ -120,7 +124,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT_IF_EXIST(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(CVar) \
 	{ \
 		if(bUseOverride) \
@@ -137,7 +142,8 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 
 #define MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_FLOAT_IF_EXIST(InOutVariable, CVarName, OverrideValue, bUseOverride) \
 { \
-	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName); \
+	const bool bTrackFrequentCalls = false; \
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(CVarName, bTrackFrequentCalls); \
 	if(CVar) \
 	{ \
 		if(bUseOverride) \

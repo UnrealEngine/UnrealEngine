@@ -64,6 +64,9 @@ void AMoviePipelineFunctionalTestBase::StartTest()
 	ActiveQueue = NewObject<UMoviePipelineQueue>(GetWorld());
 	ActiveQueue->CopyFrom(QueuePreset);
 
+	// Ensure we've initialized any transient settings (ie: the game overrides setting that is automatically added),
+	// otherwise it won't get called.
+	ActiveQueue->GetJobs()[0]->GetConfiguration()->InitializeTransientSettings();
 	ActiveMoviePipeline->Initialize(ActiveQueue->GetJobs()[0]); // Prepare Test will ensure we have one job
 }
 
