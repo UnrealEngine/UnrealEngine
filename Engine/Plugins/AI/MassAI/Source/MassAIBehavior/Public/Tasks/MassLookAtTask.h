@@ -54,7 +54,7 @@ protected:
 	virtual void GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder& Builder) const override;
 
 	TStateTreeExternalDataHandle<UMassSignalSubsystem> MassSignalSubsystemHandle;
-	TStateTreeExternalDataHandle<FMassLookAtFragment> LookAtHandle;
+	TStateTreeExternalDataHandle<FMassLookAtFragment, EStateTreeExternalDataRequirement::Optional> LookAtHandle;
 
 	/** Look At Priority */
 	UPROPERTY(EditAnywhere, Category = Parameter)
