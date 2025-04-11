@@ -58,6 +58,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_REMOVEDRETAINSTAGEDDIRECTORY = 36,
 	LAUNCHERSERVICES_ADDZENOPTIONS = 37,
 	LAUNCHERSERVICES_ADDBUILDARCHITECTURE = 38,
+	LAUNCHERSERVICES_ADDCUSTOMPROPERTIES = 39,
 	//ADD NEW STUFF HERE
 
 
@@ -1131,6 +1132,12 @@ public:
 			Archive << EditorArchitectures;
 		}
 
+		if (Version >= LAUNCHERSERVICES_ADDCUSTOMPROPERTIES)
+		{
+			Archive << CustomStringProperties;
+			Archive << CustomBoolProperties;
+		}
+
 		DefaultLaunchRole->Serialize(Archive);
 
 		// serialize launch roles
@@ -1283,6 +1290,8 @@ public:
 		Writer.WriteValue("ClientArchitectures", ClientArchitectures);
 		Writer.WriteValue("ServerArchitectures", ServerArchitectures);
 		Writer.WriteValue("EditorArchitectures", EditorArchitectures);
+		Writer.WriteValue("CustomStringProperties", CustomStringProperties);
+		Writer.WriteValue("CustomBoolProperties", CustomBoolProperties);
 
 
 		// serialize the default launch role
@@ -2017,6 +2026,30 @@ public:
 			Object.TryGetStringArrayField(TEXT("ServerArchitectures"), ServerArchitectures);
 			Object.TryGetStringArrayField(TEXT("EditorArchitectures"), EditorArchitectures);
 		}
+
+		if (Version >= LAUNCHERSERVICES_ADDCUSTOMPROPERTIES)
+		{
+			const TSharedPtr<FJsonObject>* CustomPropertiesObject;
+
+			CustomStringProperties.Reset();
+			if (Object.TryGetObjectField(TEXT("CustomStringProperties"), CustomPropertiesObject))
+			{
+				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
+				{
+					CustomStringProperties.Add(KeyPairs.Key, KeyPairs.Value->AsString());
+				}
+			}
+
+			CustomBoolProperties.Reset();
+			if (Object.TryGetObjectField(TEXT("CustomBoolProperties"), CustomPropertiesObject))
+			{
+				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
+				{
+					CustomBoolProperties.Add(KeyPairs.Key, KeyPairs.Value->AsBool());
+				}
+			}
+		}
+
 
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
@@ -2816,6 +2849,16 @@ public:
 		return EditorArchitectures;
 	}
 
+	virtual TMap<FString,FString>& GetCustomStringProperties() override
+	{
+		return CustomStringProperties;
+	}
+
+	virtual TMap<FString, bool>& GetCustomBoolProperties() override
+	{
+		return CustomBoolProperties;
+	}
+
 
 	//~ End ILauncherProfile Interface
 
@@ -3439,6 +3482,10 @@ private:
 	TArray<FString> ClientArchitectures;
 	TArray<FString> ServerArchitectures;
 	TArray<FString> EditorArchitectures;
+
+	// Key-Value pairs for extsibility. Not user-facing.
+	TMap<FString,FString> CustomStringProperties;
+	TMap<FString, bool>   CustomBoolProperties;
 
 private:
 

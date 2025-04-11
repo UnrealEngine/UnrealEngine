@@ -85,6 +85,11 @@ public:
 		return ProjectChangedDelegate;
 	}
 
+	virtual FOnLauncherProfilePostProcessCommandLine& OnPostProcessLaunchCommandLine( ) override
+	{
+		return ProcessProcessLaunchCommandLine;
+	}
+
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) override;
 
 	virtual void SaveDeviceGroups() override;
@@ -210,5 +215,9 @@ private:
 	
 	// Holds a delegate to be invoked when the project changes.
 	FOnLauncherProfileManagerProjectChanged ProjectChangedDelegate;	
+
+	// Holds a delegate to be invoked to modify the command line before launching
+	FOnLauncherProfilePostProcessCommandLine ProcessProcessLaunchCommandLine;
+
 
 };

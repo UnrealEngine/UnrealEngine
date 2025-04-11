@@ -3,6 +3,7 @@
 #include "Launcher/LauncherWorker.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/FileManager.h"
+#include "ILauncherServicesModule.h"
 #include "ISourceCodeAccessor.h"
 #include "ISourceCodeAccessModule.h"
 #include "ITargetDeviceProxy.h"
@@ -389,6 +390,8 @@ static FString Join(const TSet<FString>& Tokens, const FString& Delimeter)
 
 FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild )
 {
+	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+
 	CommandStart = TEXT("");
 	FString UATCommand = bForTurnkeyCustomBuild ? TEXT("") : TEXT(" -utf8output");
 	FGuid SessionId(FGuid::NewGuid());
@@ -608,6 +611,10 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		*SessionName);
 	}
 
+	// allow external items to adjust the command line
+	FString ProfileAdditionalCommandLineParameters = InProfile->GetAdditionalCommandLineParameters();
+	LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, ProfileAdditionalCommandLineParameters);
+
 	FString AdditionalCommandLine;
 	TStringBuilder<64> InheritableGameOptions;
 	ECommandLineArgumentFlags CommandLineContextFlags = ECommandLineArgumentFlags::ClientContext | ECommandLineArgumentFlags::ServerContext;
@@ -618,7 +625,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		*SessionCommands,
 		*RoleCommands,
 		*LocalizationCommands,
-		*InProfile->GetAdditionalCommandLineParameters(),
+		*ProfileAdditionalCommandLineParameters,
 		*EscapedInheritableGameOptions);
 	if (!AddCmdLine.TrimStartAndEnd().IsEmpty()) // don't bother with -addcmdline if it's empty
 	{

@@ -50,6 +50,14 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnLauncherProfileManagerProfileRemoved, con
  */
 DECLARE_MULTICAST_DELEGATE(FOnLauncherProfileManagerProjectChanged);
 
+/**
+ * Declares a delegate to be invoked to post-process a command line before launching
+ *
+ * The first parameter is the profile that is being launched, the second parameter is the command line to modify.
+ */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, FString& );
+
+
 /** Type definition for shared references to instances of ILauncherProfile. */
 typedef TSharedPtr<class ILauncherProfileWizard> ILauncherProfileWizardPtr;
 
@@ -399,6 +407,14 @@ public:
 	 */
 	virtual FOnLauncherProfileManagerProjectChanged& OnProjectChanged( ) = 0;
 	
+
+	/**
+	 * Returns a delegate that is invoked to post-process the command line before a profile launched
+	 * 
+	 * @return The delegate.
+	 */
+	virtual FOnLauncherProfilePostProcessCommandLine& OnPostProcessLaunchCommandLine( ) = 0;
+
 
 public:
 

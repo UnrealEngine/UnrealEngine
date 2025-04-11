@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Guid.h"
+#include "Containers/Map.h"
 #include "ILauncherDeviceGroup.h"
 #include "ILauncherProfileLaunchRole.h"
 
@@ -1496,6 +1497,16 @@ public:
 	 * Whether the profile will require an explicit -target=XXX parameter
 	 */
 	virtual bool RequiresExplicitBuildTargetName() const = 0;
+
+	/**
+	 * Key-Value pairs for extsibility. Not user-facing.
+	 */
+	virtual TMap<FString,FString>& GetCustomStringProperties() = 0;
+
+	/**
+	 * Key-Value pairs for extsibility. Not user-facing.
+	 */
+	virtual TMap<FString, bool>& GetCustomBoolProperties() = 0;
 
 public:
 
