@@ -28,24 +28,10 @@ URCVirtualPropertyInContainer* URCControllerContainer::AddProperty(const FName& 
 {
 	if (InValueType == EPropertyBagPropertyType::Struct)
 	{
-		// Vector Controllers
-		if (InValueTypeObject == TBaseStructure<FVector>::Get() || InValueTypeObject == TBaseStructure<FVector2D>::Get())
-		{
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("Delta"), FString::Printf(TEXT("%f"), VectorSliderDelta)));
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("LinearDeltaSensitivity"), FString::Printf(TEXT("%f"), VectorLinearDeltaSensitivity)));
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("AllowPreserveRatio"), TEXT("")));
-		}
 		// Color Controllers
-		else if (InValueTypeObject == TBaseStructure<FColor>::Get())
+		if (InValueTypeObject == TBaseStructure<FColor>::Get())
 		{
 			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("OnlyUpdateOnInteractionEnd"), TEXT("true")));
-		}
-		// Rotator Controllers
-		else if (InValueTypeObject == TBaseStructure<FRotator>::Get())
-		{
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("Delta"), FString::Printf(TEXT("%f"), RotatorSliderDelta)));
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("LinearDeltaSensitivity"), FString::Printf(TEXT("%f"), RotatorLinearDeltaSensitivity)));
-			MetaData.Add(FPropertyBagPropertyDescMetaData(FName("AllowPreserveRatio"), TEXT("")));
 		}
 	}
 
