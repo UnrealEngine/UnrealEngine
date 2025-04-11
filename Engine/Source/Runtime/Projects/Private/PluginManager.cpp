@@ -1837,6 +1837,8 @@ bool FPluginManager::ConfigureEnabledPlugins()
 				PluginsEnabledForTarget.Add(Pair.Key);
 			}
 		}
+		// Initially this will be correct. PluginsEnabledForTarget will be updated with new mounts and this will stop including compiled plugins.
+		PluginsEnabledAtStartup.Append(PluginsEnabledForTarget);
 
 		// If we made it here, we have all the required plugins
 		bHaveAllRequiredPlugins = true;
@@ -3115,6 +3117,12 @@ TArray<TSharedRef<IPlugin>> FPluginManager::GetDiscoveredPlugins()
 	}
 
 	return Plugins;
+}
+
+const TSet<FString>& FPluginManager::GetPluginsEnabledAtStartup() const
+{
+	ensureMsgf(!PluginsEnabledAtStartup.IsEmpty(), TEXT("ConfigureEnabledPlugins hasn't been called yet."));
+	return PluginsEnabledAtStartup;
 }
 
 #if WITH_EDITOR

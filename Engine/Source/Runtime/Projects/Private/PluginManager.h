@@ -200,6 +200,7 @@ public:
 	virtual TArray<TSharedRef<IPlugin>> GetEnabledPluginsWithContentOrVerse() const override;
 	virtual TArray<TSharedRef<IPlugin>> GetDiscoveredPlugins() override;
 
+	virtual const TSet<FString>& GetPluginsEnabledAtStartup() const override;
 #if WITH_EDITOR
 	virtual const TSet<FString>& GetBuiltInPluginNames() const override;
 	virtual TSharedPtr<IPlugin> GetModuleOwnerPlugin(FName ModuleName) const override;
@@ -333,6 +334,9 @@ private:
 
 	/** Set of plugins enabled for the current target. Plugins in list might not be currently enabled. */
 	TSet<FString> PluginsEnabledForTarget;
+
+	/** Set of plugins which were compiled for the target and enabled at startup. */
+	TSet<FString> PluginsEnabledAtStartup;
 
 #if WITH_EDITOR
 	/** Names of built-in plugins */

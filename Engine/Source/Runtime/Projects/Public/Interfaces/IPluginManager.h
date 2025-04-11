@@ -434,6 +434,15 @@ public:
 	 */
 	virtual TArray<TSharedRef<IPlugin>> GetDiscoveredPlugins() = 0;
 
+	/**
+	 * Returns the set of plugins compiled into the current application and enabled at startup.
+	 * For internal use only.
+	 * TODO: Needs improved for the GameFeaturePlugin system to one day remove the concept of LoadedAsBuiltIn
+	 * 
+	 * @return set of plugin names.
+	 */
+	UE_INTERNAL virtual const TSet<FString>& GetPluginsEnabledAtStartup() const = 0;
+
 #if WITH_EDITOR
 	/**
 	 * Returns the set of built-in plugin names

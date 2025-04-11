@@ -102,6 +102,13 @@ namespace UE::GameFeatures
 		ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
+	static bool bTrimNonStartupEnabledPlugins = true;
+	static FAutoConsoleVariableRef CVarTrimNonBuiltInPlugins(
+		TEXT("GameFeaturePlugin.TrimNonStartupEnabledPlugins"),
+		bTrimNonStartupEnabledPlugins,
+		TEXT("When call LoadBuiltInGameFeaturePlugins should only the plugins that were built by this target exe be considered built in."),
+		ECVF_Default);
+
 	TOptional<FString> GetPluginUrlForConsoleCommand(const TArray<FString>& Args, FOutputDevice& Ar)
 	{
 		TOptional<FString> PluginURL;
@@ -2253,6 +2260,16 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 		LoadContext->Results.Add(Plugin->GetName(), MakeError("Pending"));
 	}
 
+	if (UE::GameFeatures::bTrimNonStartupEnabledPlugins)
+	{
+		const TSet<FString>& CompiledInPlugins = IPluginManager::Get().GetPluginsEnabledAtStartup();
+		EnabledPlugins.RemoveAllSwap([&CompiledInPlugins](const TSharedRef<IPlugin>& Plugin)
+			{
+				const bool bRemove = !CompiledInPlugins.Contains(Plugin->GetName());
+				return bRemove;
+			});
+	}
+
 	const int32 NumPluginsToLoad = EnabledPlugins.Num();
 	UE_LOG(LogGameFeatures, Log, TEXT("Loading %i builtins"), NumPluginsToLoad);
 
@@ -2277,6 +2294,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins(FBuiltInPluginAdditio
 		}
 		return Dependencies;
 	};
+
 	Algo::TopologicalSort(EnabledPlugins, GetPluginDependencies);
 
 	for (const TSharedRef<IPlugin>& Plugin : EnabledPlugins)
