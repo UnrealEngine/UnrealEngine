@@ -43,6 +43,7 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"RenderCore",
 			"ControlRigDeveloper",
 			"AssetTools",
+			"MaterialEditor",
 		});
 	}
 }

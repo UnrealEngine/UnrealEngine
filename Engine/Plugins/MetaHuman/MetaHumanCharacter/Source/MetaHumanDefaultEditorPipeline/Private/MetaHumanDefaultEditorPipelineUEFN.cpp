@@ -2,6 +2,7 @@
 
 #include "MetaHumanDefaultEditorPipelineUEFN.h"
 #include "MetaHumanDefaultPipelineBase.h"
+#include "MetaHumanDefaultEditorPipelineLog.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanCollection.h"
 #include "SubobjectDataSubsystem.h"
@@ -23,6 +24,9 @@
 #include "Animation/AnimBlueprint.h"
 #include "Animation/Skeleton.h"
 #include "Engine/Texture2D.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialFunction.h"
+#include "MaterialEditingLibrary.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -48,6 +52,76 @@ namespace UE::MetaHuman::Private
 		// Maximum resolution for textures in UEFN is 2048 so make sure all textures are resized before saving
 		ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 		FMetaHumanCharacterEditorBuild::DownsizeTexture(InTexture, static_cast<int32>(EMetaHumanBuildTextureResolution::Res2048), RunningPlatform);
+	}
+
+	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TConstArrayView<UMaterialExpression*> Expressions)
+	{
+		TArray<UMaterialExpression*> PathTracingQualitySwitchExpressions = Expressions.FilterByPredicate(
+			[](const UMaterialExpression* Expression)
+			{
+				TArray<FString> Captions;
+				Expression->GetCaption(Captions);
+
+				// Expression is a UMaterialExpressionPathTracingQualitySwitch
+				return !Captions.IsEmpty() && Captions[0] == TEXT("PathTracingQualitySwitchReplace");
+			}
+		);
+
+		for (UMaterialExpression* PathTrackingQualitySwitchExpression : PathTracingQualitySwitchExpressions)
+		{
+			// Get the input expression connected to the Normal input
+			TNotNull<FExpressionInput*> NormalExpressionInput = PathTrackingQualitySwitchExpression->GetInput(0);
+
+			// Now find all other expressions that have their input as the quality switch
+			for (UMaterialExpression* CandidateExpression : Expressions)
+			{
+				for (FExpressionInputIterator InputIt{ CandidateExpression }; InputIt; ++InputIt)
+				{
+					if (InputIt->Expression == PathTrackingQualitySwitchExpression)
+					{
+						// Connect the expression that was connected to the normal input of quality switch
+						// to the input of where the output of the quality switch was connected to
+						InputIt->Connect(NormalExpressionInput->OutputIndex, NormalExpressionInput->Expression);
+					}
+				}
+			}
+		}
+
+		return PathTracingQualitySwitchExpressions;
+	}
+
+	static void RemovePathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction)
+	{
+		TArray<UMaterialExpression*> ToDelete;
+
+		if (UMaterial* Material = Cast<UMaterial>(InMaterialOrMaterialFunction))
+		{
+			ToDelete = ReconnectPathTracingQualitySwitches(Material->GetExpressions());
+
+			for (UMaterialExpression* Expression : ToDelete)
+			{
+				UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
+			}
+
+			if (!ToDelete.IsEmpty())
+			{
+				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material {Material}", ToDelete.Num(), Material->GetName());
+			}
+		}
+		else if (UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(InMaterialOrMaterialFunction))
+		{
+			ToDelete = ReconnectPathTracingQualitySwitches(MaterialFunction->GetExpressions());
+
+			for (UMaterialExpression* Expression : ToDelete)
+			{
+				UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(MaterialFunction, Expression);
+			}
+
+			if (!ToDelete.IsEmpty())
+			{
+				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Display, "{NumSwitches} PathTracingQualitySwithces removed from Material Function {MaterialFunction}", ToDelete.Num(), MaterialFunction->GetName());
+			}
+		}
 	}
 }
 
@@ -104,6 +178,8 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 					for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
 					{
 						UObject* Object = Metadata.Object;
+
+						UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
 
 						if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 						{
@@ -323,6 +399,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::OnCommonDependenciesUnpacked(const TMa
 				UE::MetaHuman::Private::ResizeTexture(Texture);
 			}
 
+			UE::MetaHuman::Private::RemovePathTracingQualitySwitches(TargetObject);
 			UE::MetaHuman::Private::SavePackageDirect(TargetObject);
 		}
 	}
