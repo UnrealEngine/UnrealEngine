@@ -162,6 +162,7 @@ void FLevelSequenceNavigationToolProvider::OnExtendBuiltInFilters(TArray<FNaviga
 	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateSequenceFilter());
 	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateTrackFilter());
 	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateBindingFilter());
+	OutFilterParams.Add(FNavigationToolBuiltInFilterParams::CreateMarkerFilter());
 
 	FNavigationToolProvider::OnExtendBuiltInFilters(OutFilterParams);
 }

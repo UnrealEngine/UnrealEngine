@@ -56,6 +56,7 @@ public:
 	virtual ENavigationToolItemViewMode GetSupportedViewModes(const INavigationToolView& InToolView) const override;
 	virtual FNavigationToolItemId GetItemId() const override final;
 	virtual const FSlateBrush* GetIconBrush() const override;
+	virtual FSlateColor GetIconColor() const override;
 	virtual TSharedRef<SWidget> GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow) override;
 	virtual bool ShowVisibility() const override { return false; }
 	virtual bool CanReceiveParentVisibilityPropagation() const override { return false; }

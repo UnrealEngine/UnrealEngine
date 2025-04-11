@@ -9,6 +9,7 @@
 #include "Tools/NavigationTool/Items/NavigationToolActor.h"
 #include "Tools/NavigationTool/Items/NavigationToolBinding.h"
 #include "Tools/NavigationTool/Items/NavigationToolComponent.h"
+#include "Tools/NavigationTool/Items/NavigationToolMarker.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolBuiltInFilterParams"
@@ -209,6 +210,18 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBin
 		, LOCTEXT("BindingFilterDisplayName", "Binding")
 		, LOCTEXT("BindingFilterTooltip", "Binding")
 		, FNavigationToolFilterCommands::Get().ToggleFilter_Binding);
+}
+
+FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateMarkerFilter()
+{
+	return FNavigationToolBuiltInFilterParams(TEXT("Marker")
+		, { UE::Sequencer::NavigationTool::FNavigationToolMarker::GetStaticTypeId() }
+		, { }
+		, ENavigationToolFilterMode::MatchesType
+		, nullptr
+		, LOCTEXT("MarkerFilterDisplayName", "Marker")
+		, LOCTEXT("MarkerFilterTooltip", "Marker")
+		, FNavigationToolFilterCommands::Get().ToggleFilter_Marker);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,13 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tools/NavigationTool/NavigationToolScopedSelection.h"
-#include "Components/ActorComponent.h"
-#include "GameFramework/Actor.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/TrackModelStorageExtension.h"
-#include "MVVM/TrackRowModelStorageExtension.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
 #include "Utils/NavigationToolMiscUtils.h"
@@ -102,6 +99,23 @@ void FNavigationToolScopedSelection::Select(UMovieSceneTrack* const InTrack)
 	SelectedTracks.Add(InTrack);
 }
 
+void FNavigationToolScopedSelection::Select(UMovieSceneSequence* const InSequence
+	, const int32 InMarkedFrameIndex)
+{
+	if (!ensureMsgf(Purpose == ENavigationToolScopedSelectionPurpose::Sync
+		, TEXT("Scope is trying to Select, but it's not a Sync Scope.")))
+	{
+		return;
+	}
+
+	if (!IsValid(InSequence) || InMarkedFrameIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	SelectedMarkedFrames.FindOrAdd(InSequence).Add(InMarkedFrameIndex);
+}
+
 bool FNavigationToolScopedSelection::IsSelected(const UObject* const InObject) const
 {
 	return ObjectsSet.Contains(InObject);
@@ -120,6 +134,16 @@ bool FNavigationToolScopedSelection::IsSelected(UMovieSceneSection* const InSect
 bool FNavigationToolScopedSelection::IsSelected(UMovieSceneTrack* const InTrack) const
 {
 	return SelectedTracks.Contains(InTrack);
+}
+
+bool FNavigationToolScopedSelection::IsSelected(UMovieSceneSequence* const InSequence
+	, const int32 InMarkedFrameIndex) const
+{
+	if (IsValid(InSequence) && SelectedMarkedFrames.Contains(InSequence))
+	{
+		return SelectedMarkedFrames[InSequence].Contains(InMarkedFrameIndex);
+	}
+	return false;
 }
 
 void FNavigationToolScopedSelection::SyncSelections()
@@ -144,11 +168,11 @@ void FNavigationToolScopedSelection::SyncSelections()
 
 	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>();
-	const bool bPreviouslySyncingSelectionToNavigationTool = ToolSettings->ShouldSyncSelectionToNavigationTool();
+	const bool bPreviouslySyncingSelection = ToolSettings->ShouldSyncSelectionToNavigationTool();
 
 	if (!ModifierKeys.IsAltDown())
 	{
-		ToolSettings->SetSyncSelectionToNavigationTool(false);
+		ToolSettings->SetSyncSelectionToNavigationTool(/*bInSync=*/false, /*bInSaveConfig=*/false);
 	}
 
 	const TSharedPtr<SOutlinerView> OutlinerView = GetOutlinerViewWidget(Sequencer);
@@ -208,7 +232,7 @@ void FNavigationToolScopedSelection::SyncSelections()
 
 	if (!ModifierKeys.IsAltDown())
 	{
-		ToolSettings->SetSyncSelectionToNavigationTool(bPreviouslySyncingSelectionToNavigationTool);
+		ToolSettings->SetSyncSelectionToNavigationTool(bPreviouslySyncingSelection, /*bInSaveConfig=*/false);
 	}
 }
 

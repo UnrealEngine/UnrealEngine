@@ -3,6 +3,7 @@
 #include "NavigationToolMiscUtils.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
+#include "MovieScene.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
@@ -201,6 +202,18 @@ void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InO
 
 	Selection->Empty();
 	Selection->Outliner.Select(ObjectBindingModel);
+}
+
+void FocusSequence(const INavigationTool& InTool
+	, UMovieSceneSequence& InSequence
+	, const FMovieSceneMarkedFrame& InMarkedFrame)
+{
+	FocusSequence(InTool, InSequence);
+
+	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
+	{
+		Sequencer->SetGlobalTime(InMarkedFrame.FrameNumber);
+	}
 }
 
 void FocusItemInSequencer(const INavigationTool& InTool, const FNavigationToolItemPtr& InItem)

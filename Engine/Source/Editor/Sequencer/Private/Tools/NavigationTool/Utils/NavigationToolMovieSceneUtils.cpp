@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolMovieSceneUtils.h"
+#include "Misc/FrameTime.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "Sequencer.h"
@@ -8,6 +9,30 @@
 
 namespace UE::Sequencer::NavigationTool
 {
+
+FFrameTime ConvertToDisplayRateTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime)
+{
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	if (IsValid(MovieScene))
+	{
+		return ConvertFrameTime(InTime
+			, MovieScene->GetTickResolution()
+			, MovieScene->GetDisplayRate());
+	}
+	return 0;
+}
+
+FFrameTime ConvertToTickResolutionTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime)
+{
+	UMovieScene* const MovieScene = InSequence.GetMovieScene();
+	if (IsValid(MovieScene))
+	{
+		return ConvertFrameTime(InTime
+			, MovieScene->GetDisplayRate()
+			, MovieScene->GetTickResolution());
+	}
+	return 0;
+}
 
 UMovieSceneSubSection* FindSequenceSubSection(ISequencer& InSequencer, UMovieSceneSequence* const InSequence)
 {

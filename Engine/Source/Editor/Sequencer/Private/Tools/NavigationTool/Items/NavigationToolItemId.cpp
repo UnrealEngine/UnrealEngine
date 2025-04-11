@@ -92,6 +92,7 @@ FNavigationToolItemId::FNavigationToolItemId(const FViewModelPtr& InViewModel)
 	}
 
 	ConstructId(nullptr, Sequence, Section, SectionIndex, ReferenceId);
+
 	CalculateTypeHash();
 }
 

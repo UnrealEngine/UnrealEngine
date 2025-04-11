@@ -16,6 +16,7 @@ struct FNavigationToolBuiltInFilterParams
 	SEQUENCER_API static FNavigationToolBuiltInFilterParams CreateSequenceFilter();
 	SEQUENCER_API static FNavigationToolBuiltInFilterParams CreateTrackFilter();
 	SEQUENCER_API static FNavigationToolBuiltInFilterParams CreateBindingFilter();
+	SEQUENCER_API static FNavigationToolBuiltInFilterParams CreateMarkerFilter();
 
 	FNavigationToolBuiltInFilterParams() = default;
 

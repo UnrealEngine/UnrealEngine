@@ -90,6 +90,16 @@ void FocusSequence(const INavigationTool& InTool
 /** Selects an object binding track in a sequencer. */
 void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InObjectId);
 
+/**
+ * Focuses a sub-movie scene (MovieScene within a MovieScene) in the sequencer.
+ * @param InTool The Navigation Tool that manages scene sequences.
+ * @param InSequence The movie scene sequence to focus on.
+ * @param InMarkedFrame Optional marked frame to select in the sequence.
+ */
+void FocusSequence(const INavigationTool& InTool
+	, UMovieSceneSequence& InSequence
+	, const FMovieSceneMarkedFrame& InMarkedFrame);
+
 void FocusItemInSequencer(const INavigationTool& InTool
 	, const FNavigationToolItemPtr& InItem);
 

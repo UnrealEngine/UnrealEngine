@@ -8,9 +8,13 @@ class ISequencer;
 class UMovieScene;
 class UMovieSceneSequence;
 class UMovieSceneSubSection;
+struct FFrameTime;
 
 namespace UE::Sequencer::NavigationTool
 {
+
+FFrameTime ConvertToDisplayRateTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime);
+FFrameTime ConvertToTickResolutionTime(const UMovieSceneSequence& InSequence, const FFrameTime& InTime);
 
 /**
  * Finds the subsection corresponding to a given sequence within the specified sequencer.

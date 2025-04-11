@@ -16,6 +16,7 @@ enum class EItemDropZone;
 enum class ENavigationToolItemViewMode : uint8;
 struct FLinearColor;
 struct FSlateBrush;
+struct FSlateColor;
 struct FSlateIcon;
 
 namespace UE::Sequencer::NavigationTool
@@ -373,22 +374,6 @@ public:
 		return OutChildren;
 	};
 
-	/*template<typename InItemType>
-	TArray<InItemType*> GetDescendantsOfType(const bool bInIncludeThis = false) const
-	{
-		TArray<InItemType*> OutDescendants;
-
-		for (InItemType* const Child : GetChildrenOfType<InItemType>(bInIncludeThis))
-		{
-			OutDescendants.Add(Child);
-
-			const TArray<InItemType*> ThisChildDescendants = Child->GetDescendantsOfType<InItemType>();
-			OutDescendants.Append(ThisChildDescendants);
-		}
-
-		return OutDescendants;
-	}*/
-	
 	/**
 	 * Finds the first ancestor view model that implements the given type
 	 */
@@ -432,12 +417,17 @@ public:
 	/** Gets the Class/Type of this Item (e.g. for Items that represent UObjects, it will be the UObject class) */
 	virtual FText GetClassName() const = 0;
 
+	/** Gets the slate icon for the item */
 	virtual FSlateIcon GetIcon() const = 0;
 
 	virtual const FSlateBrush* GetDefaultIconBrush() const { return nullptr; }
 
 	virtual const FSlateBrush* GetIconBrush() const = 0;
 
+	/** Gets the color for the item icon */
+	virtual FSlateColor GetIconColor() const = 0;
+
+	/** Gets the tooltip text for the item icon */
 	virtual FText GetIconTooltipText() const = 0;
 
 	/** Gets the View Modes that this Item Supports */

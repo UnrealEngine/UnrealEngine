@@ -20,6 +20,8 @@ struct SEQUENCER_API FNavigationToolItemId
 {
 	static FString GetObjectPath(const UObject* const InObject);
 
+	static void AddSeparatedSegment(FString& OutString, const FString& InSegment);
+
 	static FNavigationToolItemId RootId;
 
 	static constexpr const TCHAR* Separator = TEXT(",");
@@ -105,8 +107,6 @@ struct SEQUENCER_API FNavigationToolItemId
 	FString GetStringId() const;
 
 private:
-	static void AddSeparatedSegment(FString& OutString, const FString& InSegment);
-
 	/**
 	 * Constructs an Item Id for most sequence items
 	 * @param InParentItem The parent item holding the item proxy

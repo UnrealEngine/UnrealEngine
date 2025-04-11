@@ -93,6 +93,12 @@ void FNavigationToolFilterCommands::RegisterCommands()
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
+	UI_COMMAND(ToggleFilter_Marker
+		, "Toggle Marker Filter"
+		, "Toggle the filter for Marker items"
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
 	UI_COMMAND(ToggleFilter_Unbound
 		, "Toggle Unbound Filter"
 		, "Toggle the filter for displaying items that contain unbound tracks"

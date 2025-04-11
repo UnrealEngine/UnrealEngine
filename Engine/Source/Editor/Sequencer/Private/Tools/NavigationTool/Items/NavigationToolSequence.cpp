@@ -16,11 +16,12 @@
 #include "Tools/NavigationTool/INavigationTool.h"
 #include "Tools/NavigationTool/Items/NavigationToolActor.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
-#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
+#include "Tools/NavigationTool/Items/NavigationToolMarker.h"
 #include "Tools/NavigationTool/Items/NavigationToolSubTrack.h"
 #include "Tools/NavigationTool/Items/NavigationToolTrack.h"
 #include "Tools/NavigationTool/NavigationToolScopedSelection.h"
 #include "Tools/NavigationTool/Utils/NavigationToolMiscUtils.h"
+#include "Tools/NavigationTool/Utils/NavigationToolMovieSceneUtils.h"
 #include "Tracks/MovieSceneCinematicShotTrack.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolSequence"
@@ -116,6 +117,19 @@ void FNavigationToolSequence::FindChildren(TArray<FNavigationToolItemPtr>& OutCh
 			{
 				NewItem->FindChildren(OutChildren, bInRecursive);
 			}
+		}
+	}
+
+	// Add sequence marker items
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+	for (int32 Index = 0; Index < MarkedFrames.Num(); ++Index)
+	{
+		const FNavigationToolItemPtr NewItem = Tool.FindOrAdd<FNavigationToolMarker>(GetProvider()
+			, SharedThisRef, SharedThisRef, Index);
+		OutChildren.Add(NewItem);
+		if (bInRecursive)
+		{
+			NewItem->FindChildren(OutChildren, bInRecursive);
 		}
 	}
 }
@@ -537,6 +551,94 @@ EItemContainsPlayhead FNavigationToolSequence::ContainsPlayhead() const
 	}
 
 	return EItemContainsPlayhead::None;
+}
+
+FFrameNumber FNavigationToolSequence::GetInTime() const
+{
+	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
+	if (!IsValid(Sequence))
+	{
+		return 0;
+	}
+
+	const UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
+	if (!IsValid(SubSection))
+	{
+		return 0;
+	}
+
+	const FFrameTime LowerBoundValue = SubSection->SectionRange.Value.GetLowerBoundValue();
+
+	return ConvertToDisplayRateTime(*Sequence, LowerBoundValue).FrameNumber;
+}
+
+void FNavigationToolSequence::SetInTime(const FFrameNumber& InTime)
+{
+	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
+	if (!IsValid(Sequence))
+	{
+		return;
+	}
+
+	UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
+	if (!IsValid(SubSection))
+	{
+		return;
+	}
+
+	const FFrameNumber NewFrameTime = ConvertToTickResolutionTime(*Sequence, InTime).FrameNumber;
+
+	if (SubSection->SectionRange.Value.GetLowerBoundValue() == NewFrameTime)
+	{
+		return;
+	}
+
+	SubSection->Modify();
+	SubSection->SectionRange.Value.SetLowerBoundValue(NewFrameTime);
+}
+
+FFrameNumber FNavigationToolSequence::GetOutTime() const
+{
+	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
+	if (!IsValid(Sequence))
+	{
+		return 0;
+	}
+
+	const UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
+	if (!IsValid(SubSection))
+	{
+		return 0;
+	}
+
+	const FFrameTime UpperBoundValue = SubSection->SectionRange.Value.GetUpperBoundValue();
+
+	return ConvertToDisplayRateTime(*Sequence, UpperBoundValue).FrameNumber;
+}
+
+void FNavigationToolSequence::SetOutTime(const FFrameNumber& InTime)
+{
+	const UMovieSceneSequence* const Sequence = WeakSequence.Get();
+	if (!IsValid(Sequence))
+	{
+		return;
+	}
+
+	UMovieSceneSubSection* const SubSection = WeakSubSection.Get();
+	if (!IsValid(SubSection))
+	{
+		return;
+	}
+
+	const FFrameNumber NewFrameTime = ConvertToTickResolutionTime(*Sequence, InTime).FrameNumber;
+
+	if (SubSection->SectionRange.Value.GetUpperBoundValue() == NewFrameTime)
+	{
+		return;
+	}
+
+	SubSection->Modify();
+	SubSection->SectionRange.Value.SetUpperBoundValue(NewFrameTime);
 }
 
 UMovieSceneSequence* FNavigationToolSequence::GetSequence() const

@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "MovieSceneSequence.h"
 
 class ISequencer;
 class UMovieSceneSection;
@@ -33,11 +34,15 @@ public:
 	SEQUENCER_API void Select(const FGuid& InObjectGuid);
 	SEQUENCER_API void Select(UMovieSceneSection* const InSection);
 	SEQUENCER_API void Select(UMovieSceneTrack* const InTrack);
+	SEQUENCER_API void Select(UMovieSceneSequence* const InSequence
+		, const int32 InMarkedFrameIndex);
 
 	SEQUENCER_API bool IsSelected(const UObject* const InObject) const;
 	SEQUENCER_API bool IsSelected(const FGuid& InObjectGuid) const;
 	SEQUENCER_API bool IsSelected(UMovieSceneSection* const InSection) const;
 	SEQUENCER_API bool IsSelected(UMovieSceneTrack* const InTrack) const;
+	SEQUENCER_API bool IsSelected(UMovieSceneSequence* const InSequence
+		, const int32 InMarkedFrameIndex) const;
 
 	SEQUENCER_API ISequencer& GetSequencer() const;
 
@@ -52,6 +57,7 @@ private:
 	TArray<FGuid> SelectedObjectGuids;
 	TArray<UMovieSceneSection*> SelectedSections;
 	TArray<UMovieSceneTrack*> SelectedTracks;
+	TMap<UMovieSceneSequence*, TSet<int32>> SelectedMarkedFrames;
 
 	ENavigationToolScopedSelectionPurpose Purpose;
 };

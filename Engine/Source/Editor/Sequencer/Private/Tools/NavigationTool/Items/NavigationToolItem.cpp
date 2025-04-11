@@ -240,6 +240,11 @@ const FSlateBrush* FNavigationToolItem::GetIconBrush() const
 	return GetIcon().GetIcon();
 }
 
+FSlateColor FNavigationToolItem::GetIconColor() const
+{
+	return FStyleColors::Foreground;
+}
+
 TSharedRef<SWidget> FNavigationToolItem::GenerateLabelWidget(const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
 	return SNew(SNavigationToolLabelItem, SharedThis(this), InRow);

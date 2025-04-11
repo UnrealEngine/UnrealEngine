@@ -2,14 +2,10 @@
 
 #include "SNavigationToolOutTime.h"
 #include "ScopedTransaction.h"
-#include "Sequencer.h"
 #include "Tools/NavigationTool/Items/NavigationToolItemUtils.h"
-#include "Tools/NavigationTool/NavigationTool.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
-#include "TrackEditors/SubTrackEditorBase.h"
-#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "SNavigationToolOutTime"
 
@@ -25,97 +21,39 @@ void SNavigationToolOutTime::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	auto EmptyContent = [this]()
+	if (!WeakItem.IsValid()
+		|| !WeakView.IsValid()
+		|| !WeakItem.Pin()->IsA<IOutTimeExtension>())
 	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-	};
-
-	if (!WeakItem.IsValid() || !WeakView.IsValid())
-	{
-		EmptyContent();
 		return;
 	}
 
-	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
-	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
-	{
-		EmptyContent();
-		return;
-	}
+	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
+}
 
-	ChildSlot
-		[
-			SNew(SSpinBox<int32>)
-			.Justification(ETextJustify::Center)
-			.Style(&FAppStyle::GetWidgetStyle<FSpinBoxStyle>(TEXT("Sequencer.NavigationTool.OutTime.SpinBox")))
-			.Value(this, &SNavigationToolOutTime::GetFrameTimeValue)
-			.OnValueChanged(this, &SNavigationToolOutTime::OnFrameTimeValueChanged)
-			.OnValueCommitted(this, &SNavigationToolOutTime::OnFrameTimeValueCommitted)
-			.OnBeginSliderMovement(this, &SNavigationToolOutTime::OnBeginSliderMovement)
-			.OnEndSliderMovement(this, &SNavigationToolOutTime::OnEndSliderMovement)
-		];
+IOutTimeExtension* SNavigationToolOutTime::GetOutTimeExtension() const
+{
+	return WeakItem.IsValid() ? WeakItem.Pin()->CastTo<IOutTimeExtension>() : nullptr;
+}
+
+FName SNavigationToolOutTime::GetStyleName() const
+{
+	return TEXT("Sequencer.NavigationTool.OutTime.SpinBox");
 }
 
 int32 SNavigationToolOutTime::GetFrameTimeValue() const
 {
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
+	if (const IOutTimeExtension* const OutTimeExtension = GetOutTimeExtension())
 	{
-		return 0;
+		return OutTimeExtension->GetOutTime().Value;
 	}
-
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return 0;
-	}
-
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
-	{
-		return 0;
-	}
-
-	const FFrameNumber FrameTime = ConvertFrameTime(SubSection->SectionRange.Value.GetUpperBoundValue()
-		, Sequencer->GetFocusedTickResolution()
-		, Sequencer->GetFocusedDisplayRate()).FrameNumber;
-
-	return FrameTime.Value;
-}
-
-void SNavigationToolOutTime::OnFrameTimeValueChanged(const int32 InNewValue)
-{
-	OnFrameTimeValueCommitted(InNewValue, ETextCommit::Default);
+	return 0;
 }
 
 void SNavigationToolOutTime::OnFrameTimeValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
 {
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
-	{
-		return;
-	}
-
-	const FFrameNumber NewFrameTime = ConvertFrameTime(InNewValue
-		, Sequencer->GetFocusedDisplayRate()
-		, Sequencer->GetFocusedTickResolution()).FrameNumber;
-
-	if (SubSection->SectionRange.Value.GetUpperBoundValue() == NewFrameTime)
+	IOutTimeExtension* const OutTimeExtension = GetOutTimeExtension();
+	if (!OutTimeExtension)
 	{
 		return;
 	}
@@ -123,26 +61,12 @@ void SNavigationToolOutTime::OnFrameTimeValueCommitted(const int32 InNewValue, c
 	const bool bShouldTransact = !UndoTransaction.IsValid() && (InCommitType == ETextCommit::OnEnter);
 	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
-	SubSection->Modify();
-	SubSection->SectionRange.Value.SetUpperBoundValue(NewFrameTime);
-}
-
-void SNavigationToolOutTime::OnBeginSliderMovement()
-{
-	if (!UndoTransaction.IsValid())
-	{
-		UndoTransaction = MakeUnique<FScopedTransaction>(GetTransactionText());
-	}
-}
-
-void SNavigationToolOutTime::OnEndSliderMovement(const int32 InNewValue)
-{
-	UndoTransaction.Reset();
+	return OutTimeExtension->SetOutTime(InNewValue);
 }
 
 FText SNavigationToolOutTime::GetTransactionText() const
 {
-	return LOCTEXT("SetSequenceOutTimeTransaction", "Set Sequence Out Time");
+	return LOCTEXT("SetOutTimeTransaction", "Set Out Time");
 }
 
 }

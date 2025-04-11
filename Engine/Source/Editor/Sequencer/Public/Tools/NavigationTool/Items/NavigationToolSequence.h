@@ -3,7 +3,9 @@
 #pragma once
 
 #include "NavigationToolItem.h"
+#include "Tools/NavigationTool/Extensions/IInTimeExtension.h"
 #include "Tools/NavigationTool/Extensions/IMarkerVisibilityExtension.h"
+#include "Tools/NavigationTool/Extensions/IOutTimeExtension.h"
 #include "Tools/NavigationTool/Extensions/IPlayheadExtension.h"
 #include "Tools/NavigationTool/Extensions/IRenameableExtension.h"
 #include "Tools/NavigationTool/Extensions/IRevisionControlExtension.h"
@@ -34,6 +36,8 @@ class FNavigationToolSequence
 	, public IMarkerVisibilityExtension
 	, public IRevisionControlExtension
 	, public IPlayheadExtension
+	, public IInTimeExtension
+	, public IOutTimeExtension
 {
 public:
 	UE_NAVIGATIONTOOL_INHERITS_WITH_SUPER(FNavigationToolSequence
@@ -43,7 +47,9 @@ public:
 		, ISequenceLockableExtension
 		, IMarkerVisibilityExtension
 		, IRevisionControlExtension
-		, IPlayheadExtension);
+		, IPlayheadExtension
+		, IInTimeExtension
+		, IOutTimeExtension);
 
 	SEQUENCER_API FNavigationToolSequence(INavigationTool& InTool
 		, const FNavigationToolItemPtr& InParentItem
@@ -115,6 +121,16 @@ public:
 	//~ Begin IPlayheadExtension
 	SEQUENCER_API virtual EItemContainsPlayhead ContainsPlayhead() const override;
 	//~ End IPlayheadExtension
+
+	//~ Begin IInTimeExtension
+	SEQUENCER_API virtual FFrameNumber GetInTime() const override;
+	SEQUENCER_API virtual void SetInTime(const FFrameNumber& InTime) override;
+	//~ End IInTimeExtension
+
+	//~ Begin IOutTimeExtension
+	SEQUENCER_API virtual FFrameNumber GetOutTime() const override;
+	SEQUENCER_API virtual void SetOutTime(const FFrameNumber& InTime) override;
+	//~ End IOutTimeExtension
 
 	SEQUENCER_API UMovieSceneSequence* GetSequence() const;
 

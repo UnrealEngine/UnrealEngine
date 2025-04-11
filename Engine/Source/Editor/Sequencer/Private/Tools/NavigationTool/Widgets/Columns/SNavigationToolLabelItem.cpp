@@ -60,6 +60,7 @@ void SNavigationToolLabelItem::Construct(const FArguments& InArgs
 					[
 						SNew(SImage)
 						.IsEnabled(this, &SNavigationToolLabelItem::IsItemEnabled)
+						.ColorAndOpacity(ItemRef, &INavigationToolItem::GetIconColor)
 						.Image(ItemRef, &INavigationToolItem::GetIconBrush)
 						.ToolTipText(ItemRef, &INavigationToolItem::GetIconTooltipText)
 					]

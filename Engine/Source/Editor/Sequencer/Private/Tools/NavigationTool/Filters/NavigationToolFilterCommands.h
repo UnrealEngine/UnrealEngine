@@ -36,10 +36,13 @@ public:
 	TSharedPtr<FUICommandInfo> ActivateAllFilters;
 	TSharedPtr<FUICommandInfo> DeactivateAllFilters;
 
+	// Global Filters
 	TSharedPtr<FUICommandInfo> ToggleFilter_Sequence;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Track;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Binding;
+	TSharedPtr<FUICommandInfo> ToggleFilter_Marker;
 
+	// Normal Filters
 	TSharedPtr<FUICommandInfo> ToggleFilter_Unbound;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Marks;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Playhead;

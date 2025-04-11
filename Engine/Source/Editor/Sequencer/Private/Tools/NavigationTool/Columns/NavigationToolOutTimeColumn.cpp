@@ -41,11 +41,6 @@ TSharedRef<SWidget> FNavigationToolOutTimeColumn::ConstructRowWidget(const FNavi
 	, const TSharedRef<INavigationToolView>& InToolView
 	, const TSharedRef<SNavigationToolTreeRow>& InRow)
 {
-	if (!InItem->IsA<FNavigationToolSequence>())
-	{
-		return SNullWidget::NullWidget;
-	}
-
 	return SNew(SNavigationToolOutTime, InItem, InToolView, InRow);
 }
 
