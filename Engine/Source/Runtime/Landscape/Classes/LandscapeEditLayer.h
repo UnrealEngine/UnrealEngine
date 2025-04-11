@@ -206,6 +206,15 @@ public:
 	 * @param bInModify : true when Modify() needs to be called
 	 */
 	LANDSCAPE_API virtual void SetVisible(bool bInVisible, bool bInModify);
+	
+	/**
+	 * Sets the layer's visibility value : reserved for internal use : we only need this version for intermediate renders, which 
+	 * should disappear in a later version
+	 * @param bInVisible : true to set visible, false to set invisible
+	 * @param bInModify : true when Modify() needs to be called
+	 * @param bInBroadcastDataChange : true when BroadcastOnLayerDataChanged() needs to be called
+	 */
+	UE_INTERNAL LANDSCAPE_API virtual void SetVisible(bool bInVisible, bool bInModify, bool bInBroadcastDataChange);
 
 	LANDSCAPE_API virtual bool IsVisible() const;
 

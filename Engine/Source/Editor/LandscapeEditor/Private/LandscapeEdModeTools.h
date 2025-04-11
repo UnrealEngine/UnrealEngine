@@ -1045,9 +1045,9 @@ private:
 			{
 				if (Layer->EditLayer->IsVisible() != InLayerVisibility[i])
 				{
-					// Pass bInModify = false here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
+					// Pass bInModify and bInBroadcastDataChange = false here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
 					//  the layer visibility, only temporarily for the purpose of the intermediate render : 
-					Layer->EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false);
+					Layer->EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false, /*bInBroadcastDataChange = */false);
 					bVisibilityChanged = true;
 				}
 			}
