@@ -567,6 +567,7 @@ namespace AutomationTool
 			bool? ZenStore = null,
 			string NoZenAutoLaunch = null,
 			string ZenWorkspaceSharePath = null,
+			bool? ZenOmitPakFiles = null,
 			bool? SkipIoStore = null,
 			bool? GenerateOptimizationData = null,
 			bool? Prereqs = null,
@@ -802,6 +803,7 @@ namespace AutomationTool
 				this.AdditionalCookerOptions += string.Format(" -NoZenAutoLaunch={0}", this.NoZenAutoLaunch);
 			}
 			this.ZenWorkspaceSharePath = ParseParamValueIfNotSpecified(Command, ZenWorkspaceSharePath, "ZenWorkspaceSharePath", String.Empty);
+			this.ZenOmitPakFiles = GetParamValueIfNotSpecified(Command, ZenOmitPakFiles, false, "ZenOmitPakFiles");
 			this.GenerateOptimizationData = GetParamValueIfNotSpecified(Command, GenerateOptimizationData, this.GenerateOptimizationData, "makebinaryconfig");
 			
 			this.SkipPak = GetParamValueIfNotSpecified(Command, SkipPak, this.SkipPak, "skippak");
@@ -1488,6 +1490,11 @@ namespace AutomationTool
 		/// Shared: Global path to a Zen workspace share to be passed to the client. Used for Zen pak streaming
 		/// </summary>
 		public string ZenWorkspaceSharePath { private set; get; }
+
+		/// <summary>
+		/// Should omit pak files when deploying build to target for Zen pak streaming
+		/// </summary>
+		public bool ZenOmitPakFiles { private set; get; }
 
 		/// <summary>
 		/// Shared: True if optimization data is generated during staging that can improve loadtimes
