@@ -22,9 +22,9 @@
 			"Name" : "UbaController",
 			"Type" : "Editor",
 			"LoadingPhase" : "EarliestPossible",
-			"PlatformAllowList": ["Win64", "Mac", "Linux"]
+			"PlatformAllowList": ["Win64", "Linux"]
 		}
 	],
 
-	"SupportedTargetPlatforms": ["Win64", "Mac", "Linux"]
+	"SupportedTargetPlatforms": ["Win64", "Linux"]
 }
