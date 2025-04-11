@@ -2713,7 +2713,8 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 	{
 		SuppressCreateFileDetourScope cfs;
 		StringBuffer<256> error;
-		if (!FindImports(filePath, {}, [&](const wchar_t* import, bool isKnown, const char* const* importLoaderPaths)
+		BinaryInfo info;
+		if (!ParseBinary(filePath, {}, info, [&](const wchar_t* import, bool isKnown, const char* const* importLoaderPaths)
 			{
 				if (!GetModuleHandleW(import))
 					importedModules.emplace_back(import, isKnown);

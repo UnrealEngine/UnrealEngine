@@ -15,6 +15,10 @@
 
 namespace uba
 {
+	struct BinaryInfo
+	{
+	};
+
 	// These dlls should _always_ exist on all machines so we can filter them out from the list of imports to copy
 	static const wchar_t* g_knownSystemFiles[] = // Sorted lowercase
 	{
@@ -129,7 +133,7 @@ namespace uba
 		return true;
 	}
 
-	inline bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const char* const* importLoaderPaths)>& func, StringBufferBase& outError)
 	{
 		if (filePath.EndsWith(TCV(".bat")))
 			return true;

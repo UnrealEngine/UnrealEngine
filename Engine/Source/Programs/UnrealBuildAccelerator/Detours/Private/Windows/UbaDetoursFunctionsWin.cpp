@@ -38,10 +38,10 @@ DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
+#include "UbaBinaryParser.h"
 #include "UbaDirectoryTable.h"
 #include "UbaProcessStats.h"
 #include "UbaProtocol.h"
-#include "UbaWinBinDependencyParser.h"
 #include "UbaDetoursPayload.h"
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaSession.h"
+#include "UbaBinaryParser.h"
 #include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
@@ -16,11 +17,9 @@
 #include <span>
 
 #if PLATFORM_WINDOWS
-#include "UbaWinBinDependencyParser.h"
 #include <powerbase.h>
 #pragma comment(lib, "Powrprof.lib")
 #elif PLATFORM_MAC
-#include "UbaMacBinDependencyParser.h"
 #include <mach/vm_statistics.h>
 #include <mach/mach_types.h>
 #include <mach/mach_init.h>
@@ -28,8 +27,6 @@
 #include <mach/mach.h>
 #include <sys/sysctl.h>
 extern char **environ;
-#else // PLATFORM_LINUX
-#include "UbaLinuxBinDependencyParser.h"
 #endif
 
 #define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
@@ -1425,7 +1422,8 @@ namespace uba
 		out.push_back({ library, temp3.ToString(), attr, isSystem });
 
 		StringBuffer<> errorStr;
-		FindImports(temp3, ToView(applicationDir), [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
+		BinaryInfo info;
+		ParseBinary(temp3, ToView(applicationDir), info, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
 					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths);

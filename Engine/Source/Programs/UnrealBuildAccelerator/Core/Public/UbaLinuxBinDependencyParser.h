@@ -15,6 +15,10 @@
 
 namespace uba
 {
+	struct BinaryInfo
+	{
+	};
+
 	constexpr StringView g_systemFiles[] =
 	{
 		TCV("libstdc++.so"),
@@ -47,7 +51,7 @@ namespace uba
 		return false;
 	}
 
-	bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
 		#if UBA_FINDIMPORTS_DEBUG
 		printf("FINDIMPORTS: %s\n", filePath.data);

@@ -14,12 +14,16 @@
 
 namespace uba
 {
+	struct BinaryInfo
+	{
+	};
+
 	inline bool IsKnownSystemFile(const tchar* fileName)
 	{
 		return false;
 	}
 
-	inline bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
+	inline bool ParseBinary(const StringView& filePath, const StringView& originalPath, BinaryInfo& outInfo, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError)
 	{
 		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY);
 		if (fd == -1)

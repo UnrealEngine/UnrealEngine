@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaBinaryParser.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFileAccessor.h"
 #include "UbaPathUtils.h"
@@ -13,12 +14,6 @@
 #include "UbaThread.h"
 #include "UbaTimer.h"
 #include "UbaDirectoryIterator.h"
-
-#if PLATFORM_WINDOWS
-#include "UbaWinBinDependencyParser.h"
-#elif PLATFORM_MAC
-#include "UbaMacBinDependencyParser.h"
-#endif
 
 #define VA_ARGS(...) , ##__VA_ARGS__
 #define UBA_TEST_CHECK(expr, fmt, ...) if (!(expr)) return logger.Error(TC(fmt) VA_ARGS(__VA_ARGS__));
@@ -533,7 +528,8 @@ namespace uba
 		path.EnsureEndsWithSlash().Append(TCV("UbaTestApp.exe"));
 		bool importKernel = false;
 		StringBuffer<> error;
-		FindImports(path, {}, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+		BinaryInfo info;
+		ParseBinary(path, {}, info, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 		{
 			importKernel |= isKnown && Contains(import, TC("KERNEL32.dll"));
 		}, error);

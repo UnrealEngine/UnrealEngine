@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaApplication.h"
+#include "UbaBinaryParser.h"
 #include "UbaCacheClient.h"
 #include "UbaCacheServer.h"
 #include "UbaClient.h"
@@ -31,9 +32,6 @@
 
 namespace uba
 {
-
-	bool FindImports(const StringView& filePath, const StringView& originalPath, const Function<void(const tchar* import, bool isKnown, const char* const* loaderPaths)>& func, StringBufferBase& outError);
-
 	const tchar*	Version = GetVersionString();
 	u32				DefaultCapacityGb = 20;
 	const tchar*	DefaultRootDir = []() {
@@ -817,7 +815,8 @@ namespace uba
 			{
 				StringBuffer<> error;
 				bool printImports = true;
-				if (!FindImports(application, StringView(application).GetPath(), [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
+				BinaryInfo info;
+				if (!ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
 				{
 					if (printImports)
 					{

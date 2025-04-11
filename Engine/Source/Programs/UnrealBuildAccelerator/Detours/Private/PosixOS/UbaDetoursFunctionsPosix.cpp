@@ -167,9 +167,6 @@ using namespace uba;
 		__attribute__((used)) static struct{ const void* replacement; const void* replacee; } _interpose_##_replacee \
 			__attribute__ ((section ("__DATA,__interpose"))) = { (const void*)(unsigned long)&_replacement, (const void*)(unsigned long)&_replacee };
 	#endif // DYLD_INTERPOSE
-
-	#include "UbaMacBinDependencyParser.h"
-
 #else
 	#define UBA_WRAPPER(func) func
 	#define TRUE_WRAPPER(func) True_##func
@@ -179,10 +176,9 @@ using namespace uba;
 		Symbol_##func* True_##func; 
 	DETOURED_FUNCTIONS
 	#undef DETOURED_FUNCTION
-
-	#include "UbaLinuxBinDependencyParser.h"
-
 #endif
+
+#include "UbaBinaryParser.h"
 
 #if 0
 #define	EPERM		 1	/* Operation not permitted */
@@ -2229,7 +2225,8 @@ void Shared_LoadLibrary(const char*& path, const char* const* loaderPaths, Strin
 	Rpc_GetFullFileName2(path, tempBuf, virtualPath, loaderPaths);
 	StringView originalPath = StringView(virtualPath).GetPath();
 	StringBuffer<> error;
-	FindImports(tempBuf, originalPath, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+	BinaryInfo info;
+	ParseBinary(tempBuf, originalPath, info, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
 	{
 		if (!g_handledLibraries.insert(import).second)
 			return;
