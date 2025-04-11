@@ -479,7 +479,11 @@ bool SRCControllerPanelList::IsListFocused() const
 
 void SRCControllerPanelList::DeleteSelectedPanelItems()
 {
-	DeleteItemsFromLogicPanel<FRCControllerModel>(ControllerItems, ListView->GetSelectedItems());
+	FScopedTransaction Transaction(LOCTEXT("DeleteSelectedItems", "Delete Selected Items"));
+	if (!DeleteItemsFromLogicPanel<FRCControllerModel>(ControllerItems, ListView->GetSelectedItems()))
+	{
+		Transaction.Cancel();
+	}
 }
 
 TArray<TSharedPtr<FRCControllerModel>> SRCControllerPanelList::GetSelectedControllers() const

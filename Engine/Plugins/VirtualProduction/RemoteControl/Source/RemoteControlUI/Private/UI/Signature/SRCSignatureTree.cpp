@@ -206,7 +206,10 @@ void SRCSignatureTree::DeleteSelectedPanelItems()
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("RemoveSelectedItems", "Remove Selected Items"));
-	DeleteItemsFromLogicPanel<FRCSignatureTreeItemBase>(RootItem->GetChildrenMutable(), SelectedItems);
+	if (!DeleteItemsFromLogicPanel<FRCSignatureTreeItemBase>(RootItem->GetChildrenMutable(), SelectedItems))
+	{
+		Transaction.Cancel();
+	}
 
 	RootItem->GetSelection()->ClearSelection();
 }

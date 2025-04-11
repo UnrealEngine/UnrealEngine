@@ -148,7 +148,11 @@ public:
 	/** Deletes currently selected items from the list view */
 	virtual void DeleteSelectedPanelItems() override
 	{
-		DeleteItemsFromLogicPanel<ActionType>(ActionItems, ListView->GetSelectedItems());
+		FScopedTransaction Transaction(LOCTEXT("DeleteSelectedItems", "Delete Selected Items"));
+		if (!DeleteItemsFromLogicPanel<ActionType>(ActionItems, ListView->GetSelectedItems()))
+		{
+			Transaction.Cancel();
+		}
 	}
 
 	/** Returns the UI items currently selected by the user (if any). */

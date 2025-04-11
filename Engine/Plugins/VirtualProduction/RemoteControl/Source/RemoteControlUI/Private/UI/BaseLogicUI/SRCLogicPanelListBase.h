@@ -90,10 +90,13 @@ private:
 protected:
 	TWeakPtr<SWidget> ContextMenuWidgetCached;
 
-	/** Helper function for handling common Delete Item functionality across all child panels (Actions/Behaviours/Controllers)
-	* Currently invoked from each Panel List child class with appropriate template class*/
+	/**
+	 * Helper function for handling common Delete Item functionality across all child panels (Actions/Behaviours/Controllers)
+	 * Currently invoked from each Panel List child class with appropriate template class
+	 * @return true if any items were deleted
+	 */
 	template<class T>
-	void DeleteItemsFromLogicPanel(TArray<TSharedPtr<T>>& ItemsSource, const TArray<TSharedPtr<T>>& SelectedItems)
+	bool DeleteItemsFromLogicPanel(TArray<TSharedPtr<T>>& ItemsSource, const TArray<TSharedPtr<T>>& SelectedItems)
 	{
 		bool bIsDeleted = false;
 		for (const TSharedPtr<T> SelectedItem : SelectedItems)
@@ -125,6 +128,7 @@ protected:
 			BroadcastOnItemRemoved();
 			Reset();
 		}
+		return bIsDeleted;
 	}
 
 	/** Command list to build context menus for */
