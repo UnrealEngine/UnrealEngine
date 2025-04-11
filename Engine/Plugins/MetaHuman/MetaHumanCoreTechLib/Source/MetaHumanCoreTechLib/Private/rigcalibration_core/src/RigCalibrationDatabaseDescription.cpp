@@ -62,15 +62,12 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
     else
     {
         LOG_ERROR("Pca model database description does not contain version_identifier. Please switch to the newer database.");
+        return false;
     }
 
     if (json.Contains("blendshape_model_suffix"))
     {
         m_blendshapeModelSuffix = json["blendshape_model_suffix"].String();
-    }
-    else
-    {
-        LOG_VERBOSE("Pca model database description does not contain blendshape_model_suffix - using default.");
     }
 
     if (json.Contains("skinning_model_name"))
@@ -82,12 +79,12 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
         }
         else
         {
-            LOG_VERBOSE("Pca model database description does not contain skinning_model_name.");
+            LOG_INFO("Pca model database description does not contain skinning_model_name.");
         }
     }
     else
     {
-        LOG_VERBOSE("Pca model database description does not contain skinning_model_name.");
+        LOG_INFO("Pca model database description does not contain skinning_model_name.");
     }
 
     if (json.Contains("expression_models"))
@@ -256,7 +253,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
     }
     else
     {
-        LOG_VERBOSE("Pca model database description does not contain calibration_configuration.");
+        LOG_INFO("Pca model database description does not contain calibration_configuration.");
     }
 
     if (json.Contains("neutral_fitting_configuration"))
@@ -265,7 +262,7 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
     }
     else
     {
-        LOG_VERBOSE("Pca model database description does not contain neutral_fitting_configuration.");
+        LOG_INFO("Pca model database description does not contain neutral_fitting_configuration.");
     }
 
     if (json.Contains("neck_deformations"))
@@ -297,12 +294,8 @@ bool RigCalibrationDatabaseDescription::Load(const std::string& inputFile, bool 
             }
         }
         else {
-            LOG_INFO("No joint names found, using default neck_01, neck_02, head{}");
+            LOG_INFO("No joint names found, using default neck_01, neck_02, head");
         }
-    }
-    else
-    {
-        LOG_INFO("Neck deformation configuration not found inside of the database description: {}", inputFile);
     }
 
     return true;

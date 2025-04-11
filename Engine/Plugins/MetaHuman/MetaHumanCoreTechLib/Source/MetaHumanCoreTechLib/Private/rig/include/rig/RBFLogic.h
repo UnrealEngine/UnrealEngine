@@ -8,6 +8,7 @@
 #include <rig/rbfs/RBFSolver.h>
 
 #include <set>
+#include <vector>
 
 namespace dna
 {
@@ -47,8 +48,8 @@ public:
     RBFLogic();
     ~RBFLogic();
 
-    RBFLogic(RBFLogic&&) = default;
-    RBFLogic& operator=(RBFLogic&&) = default;
+    RBFLogic(RBFLogic&&);
+    RBFLogic& operator=(RBFLogic&&);
 
     RBFLogic(const RBFLogic&);
     RBFLogic& operator=(const RBFLogic&);
@@ -80,6 +81,8 @@ public:
     bool SolverAutomaticRadius(int solverIndex) const;
 
     void SetSolver(int solverIndex, const std::string& solverName, const std::vector<std::uint16_t>& poseIndices, rbfs::RBFSolverRecipe recipe);
+
+    void RemoveJoints(const std::vector<int>& newToOldJointMapping);
 
     private:
         struct Private;

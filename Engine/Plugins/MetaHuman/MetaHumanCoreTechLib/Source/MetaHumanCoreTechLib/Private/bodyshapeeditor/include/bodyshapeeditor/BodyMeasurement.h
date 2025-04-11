@@ -40,7 +40,9 @@ public:
 
     static BodyMeasurement CreateSemanticMeasurement(const std::string& name, const Eigen::VectorXf& weights);
 
-    Eigen::Matrix3Xf GetMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling) const;
+    void UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling, const HalfEdgeMesh<float>& heTopology);
+
+    Eigen::Matrix3Xf GetMeasurementPoints() const;
     Eigen::Matrix3Xf GetMeasurementDebugPoints(const Eigen::Matrix3Xf& vertices) const;
 
     type_t GetType() const { return m_type; }
@@ -63,7 +65,7 @@ private:
     std::vector<Eigen::Vector3f> m_debugPoints;
     float minInputValue = 0.0f;
     float maxInputValue = 0.0f;
-
+    Eigen::Matrix<float, 3, -1> m_points;
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

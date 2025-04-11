@@ -5,6 +5,7 @@
 #include <carbon/utils/Timer.h>
 #include <nls/geometry/BarycentricCoordinates.h>
 #include <nls/geometry/CatmullRom.h>
+#include <nls/geometry/MeshTools.h>
 #include <nls/geometry/Mesh.h>
 #include <nls/math/Math.h>
 
@@ -287,13 +288,15 @@ void BodyMeasurement::UpdateBodyMeasurementPoints(std::vector<BodyMeasurement>& 
                     }
                 }
             }
+            measurement.UpdateVisualizationMeasurementPoints(vertices, 5, heTopology);
         }
     };
     if (threadPool) threadPool->AddTaskRangeAndWait((int)measurements.size(), updateMeasurements);
     else updateMeasurements(0, (int)measurements.size());
+
 }
 
-Eigen::Matrix3Xf BodyMeasurement::GetMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling) const
+void BodyMeasurement::UpdateVisualizationMeasurementPoints(const Eigen::Matrix3Xf& vertices, int resampling, const HalfEdgeMesh<float>& heTopology)
 {
     Eigen::Matrix3Xf measurementPoints;
 
@@ -313,12 +316,49 @@ Eigen::Matrix3Xf BodyMeasurement::GetMeasurementPoints(const Eigen::Matrix3Xf& v
 
         if (GetType() == BodyMeasurement::Circumference && resampling > 0)
         {
-            CatmullRom<float, 3> catmullRom;
-            catmullRom.Set(measurementPoints.leftCols(measurementPoints.cols() - 1), resampling, true);
-            measurementPoints = catmullRom.SampledPoints().ControlPoints();
+            Eigen::Matrix3Xf resampledPoints = Eigen::Matrix3Xf::Zero(3, resampling * m_vertexIDs.size() + 1);
+            const Eigen::Vector3f& pointOnPlane = vertices.col(m_vertexIDs[0]);
+
+            auto projectToPlane = [&](const Eigen::Vector3f& point) {
+                Eigen::Vector3f n = m_normal;
+                float d = (point - pointOnPlane).dot(n);
+                return point - d * n;
+            };
+
+            Eigen::Vector3f centerPoint = projectToPlane(measurementPoints.rowwise().mean());
+
+            for (int i = 0; i < (int)m_vertexIDs.size(); ++i)
+            {
+                int previous = i - 1;
+                int current = i;
+
+                if (i == 0)
+                {
+                    current = 0;
+                    previous = (int)m_vertexIDs.size() - 1;
+                }
+
+                Eigen::Vector3f c = measurementPoints.col(current) - measurementPoints.col(previous);
+                resampledPoints.col(resampling * previous) = projectToPlane(measurementPoints.col(previous));
+                for (int j = 1; j < resampling; ++j)
+                {
+                    Eigen::Vector3f p = measurementPoints.col(previous) + (float)((float)j / (float)resampling) * c;
+                    Eigen::Vector3f d = (p - centerPoint).normalized();
+                    const auto& closestFaceCoord = ClosestMeshCoordToLine(heTopology, vertices, m_vertexIDs[current], p, d);
+                    resampledPoints.col(resampling * previous + j) = projectToPlane(closestFaceCoord.bc.Evaluate<3>(vertices));
+                }
+            }
+            resampledPoints.rightCols(1) = vertices.col(m_vertexIDs[0]);
+            measurementPoints = resampledPoints;
         }
     }
-    return measurementPoints;
+
+    m_points = measurementPoints;
+}
+
+Eigen::Matrix3Xf BodyMeasurement::GetMeasurementPoints() const
+{
+    return m_points;
 }
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -711,7 +711,18 @@ DiffData<T> RigLogic<T>::EvaluatePSD(const DiffData<T>& rawControls, const Eigen
 
     // evaluate rbf pose controls
     const auto rbfPoseControls = m->rbfLogic.EvaluatePoseControlsFromRawControls(rawControls);
-    output.segment(m->totalControlCount - m->rbfPoseControlCount, m->rbfPoseControlCount) = rbfPoseControls.Value();
+    if (rbfPoseControls.Size() == m->rbfPoseControlCount)
+    {
+        output.segment(m->totalControlCount - m->rbfPoseControlCount, m->rbfPoseControlCount) = rbfPoseControls.Value();
+    }
+    else
+    {
+        if (rbfPoseControls.Size() != 0)
+        {
+            LOG_ERROR("invalid rbf pose controls size: {}, expected {}", rbfPoseControls.Size(), m->rbfPoseControlCount);
+        }
+        output.segment(m->totalControlCount - m->rbfPoseControlCount, m->rbfPoseControlCount).setZero();
+    }
 
     // evaluate ml
     std::vector<Eigen::Matrix<T, -1, -1>> neuralNetJacobians(m->neuralNets.size());
@@ -1115,6 +1126,7 @@ void RigLogic<T>::RemoveJoints(const std::vector<int>& newToOldJointMapping)
         smat.resize(m->numJoints * dofPerJoint, smat.cols());
         smat.setFromTriplets(triplets.begin(), triplets.end());
     }
+    m->rbfLogic.RemoveJoints(newToOldJointMapping);
 }
 
 template <class T>
@@ -1355,7 +1367,8 @@ void RigLogic<T>::ReduceToGuiControls(const std::vector<int>& guiControls)
             bool psdUsed = true;
             for (typename SparseMatrix<T>::InnerIterator it(m->psdToRawMap, k); it; ++it)
             {
-                if (!rawControlUseCount[it.col()]) { psdUsed = false; }
+                // remove unused raw controls, and controls that are part of ml or rbf
+                if (it.col() >= (int)rawControlUseCount.size() || !rawControlUseCount[it.col()]) { psdUsed = false; }
             }
             if (psdUsed)
             {
@@ -1403,6 +1416,9 @@ void RigLogic<T>::ReduceToGuiControls(const std::vector<int>& guiControls)
             }
         }
     }
+
+    // remove rbf logic
+    m->rbfLogic = RBFLogic<T>();
 }
 
 template <class T>

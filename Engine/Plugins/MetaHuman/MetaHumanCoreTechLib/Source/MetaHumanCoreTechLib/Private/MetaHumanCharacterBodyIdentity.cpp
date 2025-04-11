@@ -63,7 +63,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromFile(CombinedBodyArchetypeFilename);
 
 	FString PhysicsBodiesConfigPath = InModelPath + TEXT("/physics_bodies.json");
-	FString PhysicsBodiesMaskPath = InModelPath + TEXT("/physics_bodies_mask.json");
+	FString PhysicsBodiesMaskPath = InModelPath + TEXT("/bodies_mask.json");
 	FString SkinningWeightGenerationConfigPath = InModelPath + TEXT("/body_joint_mapping.json");
 	FString LodGenerationDataPath = InModelPath + TEXT("/combined_lod_generation.binary");
 	FString RegionsLandmarksPath = InModelPath + TEXT("/region_landmarks.json");

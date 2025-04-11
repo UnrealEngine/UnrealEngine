@@ -103,6 +103,18 @@ static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmar
     return vertexIndices;
 }
 
+bool LoadJsonMask(VertexWeights<float>& output, const std::string& filepath, const std::string& maskName, int numVertices)
+{
+    const JsonElement masksJson = ReadJson(ReadFile(filepath));
+    if (masksJson.Contains(maskName))
+    {
+        output.Load(masksJson, maskName, numVertices);
+        return true;
+    }
+
+    return false;
+}
+
 MetaHumanCreatorBodyAPI::MetaHumanCreatorBodyAPI()
     : m(new Private())
 {}
@@ -136,7 +148,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
                                                                                    const std::string& CombinedSkinningWeightGenerationConfigPath,
                                                                                    const std::string& CombinedLodGenerationConfigPath,
                                                                                    const std::string& PhysicsBodiesConfigPath,
-                                                                                   const std::string& PhysicsBodiesMaskPath,
+                                                                                   const std::string& BodyMasksPath,
                                                                                    const std::string& RegionLandmarksPath,
                                                                                    int numThreads)
 {
@@ -180,8 +192,26 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         const std::vector<int> MaxSkinWeightsPerLod = { 12, 8, 4, 4 };
         APIInstance->m->ptr.Init(PCABodyModel, InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
 
-        APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, PhysicsBodiesMaskPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
+        APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, BodyMasksPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
         APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
+
+        VertexWeights<float> weights;
+        if(!LoadJsonMask(weights, BodyMasksPath, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+        {
+            weights = VertexWeights<float>(Eigen::VectorXf::Ones(InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)));
+        }
+        APIInstance->m->ptr.SetFittingVertexIDs(weights.NonzeroVertices());
+
+        const int neckSeamLoopsCount = 3;
+        std::vector<std::vector<int>> neckSeamLoops;
+        for (int i = 0; i < neckSeamLoopsCount; ++i)
+        {
+            if(LoadJsonMask(weights, BodyMasksPath, "neck_seam_" + std::to_string(i), InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+            {
+                neckSeamLoops.push_back(weights.NonzeroVertices());
+            }
+        }
+        APIInstance->m->ptr.SetNeckSeamVertexIDs(neckSeamLoops);
 
         APIInstance->m->presetNames.clear();
         APIInstance->m->presetStates.clear();
@@ -549,7 +579,6 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         bseOptions.fitSkeleton = options.fitSkeleton;
         bseOptions.fitRigidAndScale = options.fitRigidAndScale;
         bseOptions.optimizeEdges = false;
-        bseOptions.regularization = 0.1f;
 
         m->ptr.FitToTarget(*newState, bseOptions, InVertices, InJoints);
 

@@ -52,7 +52,7 @@ void VertexWeights<T>::Load(const JsonElement& json, const std::string& weightsN
     {
         if (!json[weightsName].IsArray())
         {
-            CARBON_CRITICAL("vertex mask \"{}\" is not an arrya", weightsName);
+            CARBON_CRITICAL("vertex mask \"{}\" is not an array", weightsName);
         }
         if ((json[weightsName].Size() > 0) && json[weightsName][0].IsArray())
         {

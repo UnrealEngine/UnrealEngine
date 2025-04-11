@@ -54,7 +54,7 @@ public:
                                                                                const std::string& CombinedSkinningWeightGenerationConfigPath,
                                                                                const std::string& CombinedLodGenerationConfigPath = {},
                                                                                const std::string& PhysicsBodiesConfigPath = {},
-                                                                               const std::string& PhysicsBodiesMaskPath = {},
+                                                                               const std::string& BodyMasksPath = {},
                                                                                const std::string& RegionLandmarksPath = {},
                                                                                int numThreads = -1);
 
@@ -182,7 +182,6 @@ public:
 
     int GetConstraintNum() const;
     const std::string& GetConstraintName(int ConstraintIndex) const;
-
     bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
     bool SetConstraintTarget(int ConstraintIndex, float Target);
     bool RemoveConstraintTarget(int ConstraintIndex);
@@ -191,6 +190,7 @@ public:
 
     bool ShowLegacy() const;
     void SetShowLegacy(bool bInShowLegacy);
+
 
 private:
     State();

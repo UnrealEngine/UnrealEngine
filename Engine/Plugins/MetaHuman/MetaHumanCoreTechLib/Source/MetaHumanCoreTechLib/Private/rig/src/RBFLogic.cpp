@@ -112,6 +112,8 @@ template<typename T> RBFLogic<T>& RBFLogic<T>::operator=(const RBFLogic<T>& othe
     std::swap(*this, temp);
     return *this;
 }
+template<typename T> RBFLogic<T>::RBFLogic(RBFLogic&&) = default;
+template<typename T> RBFLogic<T>& RBFLogic<T>::operator=(RBFLogic&&) = default;
 
 template<typename T>
 bool RBFLogic<T>::Init(const dna::Reader* reader) {
@@ -339,11 +341,11 @@ DiffData<T> RBFLogic<T>::EvaluateRawControlsFromEuler(const DiffData<T>& eulerCo
 template <class T>
 DiffData<T> RBFLogic<T>::EvaluatePoseControlsFromRawControls(const DiffData<T>& rawControls) const {
     std::vector<float> rbfInput(m->maxDrivingJointsCount * 4u);
-    const auto rbfPoseControlCount = m->poseNames.size();
-    std::vector<float> solverIntermediateBuffer(rbfPoseControlCount);
-    std::vector<float> solverOutputBuffer(rbfPoseControlCount);
+    const auto rbfSolverCount = m->poseNames.size();
+    std::vector<float> solverIntermediateBuffer(rbfSolverCount);
+    std::vector<float> solverOutputBuffer(rbfSolverCount);
 
-    Vector<T> poseControls = Vector<T>::Zero(rbfPoseControlCount);
+    Vector<T> poseControls = Vector<T>::Zero(PoseControlCount());
     for (std::uint16_t si = 0u; si < m->solvers.size(); ++si) {
         const auto& solver = m->solvers[si];
         const auto solverPoseCount = solver->getTargetCount();
@@ -492,6 +494,44 @@ void RBFLogic<T>::SetSolver(int solverIndex, const std::string& solverName, cons
 template <class T>
 std::uint16_t RBFLogic<T>::PoseControlCount() const {
     return m->poseControlCount;
+}
+
+template <class T>
+void RBFLogic<T>::RemoveJoints(const std::vector<int>& newToOldJointMapping)
+{
+    std::vector<EulerToRawMapping> controlMappings;
+    std::vector<JointRepresentation> jointRepresentations;
+    
+    for (int newIdx = 0; newIdx < int(newToOldJointMapping.size()); ++newIdx)
+    {
+        const int oldIdx = newToOldJointMapping[newIdx];
+        if (oldIdx < (int)m->jointRepresentations.size())
+        {
+            jointRepresentations.push_back(m->jointRepresentations[oldIdx]);
+        }
+    }
+
+    for (int k = 0; k < (int)m->controlMappings.size(); ++k)
+    {
+        const int jointIndex = m->controlMappings[k].jointIndex;
+        int newJointIndex = -1;
+        for (int newIdx = 0; newIdx < int(newToOldJointMapping.size()); ++newIdx)
+        {
+            if (newToOldJointMapping[newIdx] == jointIndex)
+            {
+                newJointIndex = newIdx;
+            }
+        }
+        if (newJointIndex >= 0)
+        {
+            controlMappings.push_back(m->controlMappings[k]);
+            controlMappings.back().jointIndex = (std::uint16_t)newJointIndex;
+        }
+    }
+
+    LOG_VERBOSE("remove {} out of {} mappings", m->controlMappings.size() - controlMappings.size(), m->controlMappings.size());
+    m->jointRepresentations = jointRepresentations;
+    m->controlMappings = controlMappings;
 }
 
 template class RBFLogic<float>;

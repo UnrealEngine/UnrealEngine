@@ -981,7 +981,7 @@ bool RigGeometry<T>::Init(const dna::Reader* reader, bool withJointScaling, std:
                 meshData.blendshapeMatrixDense(3 * vertexIndices[deltaIndex] + 1, blendShapeTargetIndex) += delta.y;
                 meshData.blendshapeMatrixDense(3 * vertexIndices[deltaIndex] + 2, blendShapeTargetIndex) += delta.z;
             }
-            if (meshData.blendshapeMatrixDense.col(blendShapeTargetIndex).norm() == T(0))
+            if (meshData.blendshapeMatrixDense.col(blendShapeTargetIndex).norm() == T(0) && numDeltas > 0)
             {
                 LOG_WARNING("blendshape {} ({}, psd {}) does not have any data, but {} deltas",
                             blendshapeName,

@@ -56,6 +56,10 @@ public:
               const std::map<std::string, std::pair<int, int>>& helperJointMap = {},
               const std::map<std::string, VertexWeights<float>>& partWeights = {});
 
+    void SetFittingVertexIDs(const std::vector<int>& vertexIds);
+
+    void SetNeckSeamVertexIDs(const std::vector<std::vector<int>>& vertexIds);
+
     void SetBodyToCombinedMapping(int lod, const std::vector<int>& bodyToCombinedMapping);
 
     const std::vector<int>& GetBodyToCombinedMapping(int lod = 0) const;
@@ -83,8 +87,9 @@ public:
     struct FitToTargetOptions {
         float regularization{0};
         bool optimizeEdges{false};
-        bool fitSkeleton{true};
         bool fitRigidAndScale{false};
+        bool fitSkeleton{true};
+        bool fitShape{true};
     };
 
     //! Template2MH - @returns raw controls
@@ -139,6 +144,7 @@ private:
     Private* m;
 };
 
+
 class BodyShapeEditor::State
 {
 private:
@@ -153,7 +159,7 @@ public:
     const Eigen::VectorX<float>& GetNamedConstraintMeasurements() const;
     const Eigen::VectorX<float>& GetPose() const;
 
-    Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex, int Resampling = 0) const;
+    Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
     Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
 
     void Reset();
