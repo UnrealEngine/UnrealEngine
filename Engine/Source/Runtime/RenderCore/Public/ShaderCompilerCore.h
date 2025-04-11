@@ -84,9 +84,10 @@ extern RENDERCORE_API bool AllowGlobalShaderLoad();
 
 enum ECompilerFlags
 {
-	#define SHADER_COMPILER_FLAGS_ENTRY(NAME) NAME,
+	#define SHADER_COMPILER_FLAGS_ENTRY(Name) CFLAG_##Name,
+	#define SHADER_COMPILER_FLAGS_ENTRY_DEPRECATED(Name, Version, Message) CFLAG_##Name UE_DEPRECATED(Version, Message),
 	#include "ShaderCompilerFlags.inl"
-	#undef SHADER_COMPILER_FLAGS_ENTRY
+	CFLAG_Max
 };
 static_assert(CFLAG_PreferFlowControl == 0, "First entry in ECompilerFlags must be 'CFLAG_PreferFlowControl' and assigned to 0");
 static_assert(CFLAG_Max < 64, "Out of bitfield space! Modify FShaderCompilerFlags");

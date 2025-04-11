@@ -4524,9 +4524,8 @@ static const TMap<FString, ECompilerFlags>& GetCompilerFlagsDictionary()
 {
 	static const TMap<FString, ECompilerFlags> CompilerFlagsDictionary =
 	{
-		#define SHADER_COMPILER_FLAGS_ENTRY(NAME) { TEXT(#NAME), NAME },
+		#define SHADER_COMPILER_FLAGS_ENTRY(Name) { TEXT(#Name), CFLAG_##Name },
 		#include "ShaderCompilerFlags.inl"
-		#undef SHADER_COMPILER_FLAGS_ENTRY
 	};
 	return CompilerFlagsDictionary;
 }
