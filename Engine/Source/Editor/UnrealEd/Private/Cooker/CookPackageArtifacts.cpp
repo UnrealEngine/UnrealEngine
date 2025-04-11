@@ -32,7 +32,7 @@ namespace UE::Cook
 {
 
 // Change TargetDomainVersion to a new guid when all TargetDomain keys in an incremental cook need to be invalidated
-FGuid TargetDomainVersion(0xE0DBB4ED, 0x5C8A4914, 0xB83C77D0, 0x4152131F);
+FGuid TargetDomainVersion(0x80B89F71, 0x7C7243B9, 0x9E089834, 0x14F6BA20);
 
 // Bump PackageArtifactsVersion version when the serialization of PackageArtifacts has changed and we want to add
 // backwards compatibility rather than invalidating everything.
@@ -40,6 +40,7 @@ constexpr uint32 PackageArtifactsVersion = 0x00000004;
 
 static const FUtf8StringView PackageArtifactsAttachmentKey = UTF8TEXTVIEW("CookPackageArtifacts");
 static const FUtf8StringView BuildDefinitionsAttachmentKey = UTF8TEXTVIEW("BuildDefinitionsAttachmentKey");
+static const FUtf8StringView ImportsCheckerAttachmentKey = UTF8TEXTVIEW("ImportsCheckerAttachmentKey");
 
 bool FBuildDependencySet::HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform,
 	FGenerationHelper* GenerationHelper)
@@ -996,12 +997,23 @@ void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter:
 		Attachment.Key = BuildDefinitionsAttachmentKey;
 		Attachment.Value = Writer.Save().AsObject();
 	}
+
+	if (!ImportsCheckerData.IsEmpty())
+	{
+		FCbWriter Writer;
+		Writer << ImportsCheckerData;
+		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
+		Attachment.Key = ImportsCheckerAttachmentKey;
+		Attachment.Value = Writer.Save().AsObject();
+	}
 }
 
 FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage* Package,
 	const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-	bool bGenerated, TArray<FName>&& RuntimeDependencies)
+	bool bGenerated, TArray<FName>&& RuntimeDependencies,
+	TConstArrayView<UObject*> Imports, TConstArrayView<UObject*> Exports,
+	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies)
 {
 	FIncrementalCookAttachments Result;
 
@@ -1023,6 +1035,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	}
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
+	Result.ImportsCheckerData = UE::Cook::FImportsCheckerData::FromObjectLists(Imports, Exports);
 
 	return Result;
 }
@@ -1039,7 +1052,8 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 		int ReceivedAttachmentCount = 0;
 	};
 	TMap<FName, FInProgressResult> InProgressResults;
-	TArray<FUtf8StringView> RequestedAttachments = { PackageArtifactsAttachmentKey, BuildDefinitionsAttachmentKey };
+	TArray<FUtf8StringView> RequestedAttachments = { PackageArtifactsAttachmentKey, BuildDefinitionsAttachmentKey,
+		ImportsCheckerAttachmentKey };
 
 	if (TargetPlatform || GEditorDomainOplog)
 	{
@@ -1069,6 +1083,10 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 				else if (AttachmentKey == BuildDefinitionsAttachmentKey)
 				{
 					LoadFromCompactBinary(MoveTemp(Attachment), InProgressResult.Result.BuildDefinitions);
+				}
+				else if (AttachmentKey == ImportsCheckerAttachmentKey)
+				{
+					LoadFromCompactBinary(Attachment.AsFieldView(), InProgressResult.Result.ImportsCheckerData);
 				}
 
 				if (InProgressResult.ReceivedAttachmentCount == RequestedAttachmentNum)

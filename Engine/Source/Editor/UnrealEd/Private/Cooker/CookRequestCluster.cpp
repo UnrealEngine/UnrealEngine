@@ -2235,8 +2235,10 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 						*WriteToString<256>(PackageData->GetPackageName()),
 						*PackageData->GetInstigator(EReachability::Runtime).ToString());
 				}
-				// Declare the package to the EDLCookInfo verification so we don't warn about missing exports from it
-				FEDLCookCheckerThreadState::Get().AddPackageWithUnknownExports(PackageName);
+
+				// Replay the package's saved data into our collectors of packagedata
+				FEDLCookCheckerThreadState::Get().Add(QueryPlatformData.CookAttachments.ImportsCheckerData,
+					PackageData->GetPackageName());
 			}
 			else
 			{

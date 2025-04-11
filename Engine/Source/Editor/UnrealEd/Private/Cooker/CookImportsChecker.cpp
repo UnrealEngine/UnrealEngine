@@ -23,35 +23,39 @@
 LLM_DEFINE_TAG(EDLCookChecker);
 
 FEDLCookChecker::FEDLNodeHash::FEDLNodeHash()
+	: ObjectTypeData { nullptr }
+	, NodeHashType(ENodeHashType::Object)
+	, ObjectEvent(EObjectEvent::Create)
 {
 }
 
 FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const FEDLNodeHash& Other)
+	: ObjectTypeData{ nullptr }
+	, NodeHashType(ENodeHashType::Object)
+	, ObjectEvent(EObjectEvent::Create)
 {
-	bIsNode = Other.bIsNode;
-	if (bIsNode)
-	{
-		Nodes = Other.Nodes;
-	}
-	else
-	{
-		Object = Other.Object;
-	}
-	NodeID = Other.NodeID;
-	ObjectEvent = Other.ObjectEvent;
+	*this = Other;
 }
 
-FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InNodeID, EObjectEvent InObjectEvent)
-	: Nodes(InNodes)
-	, NodeID(InNodeID)
-	, bIsNode(true)
+FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InNodeID,
+	EObjectEvent InObjectEvent)
+	: NodeTypeData { InNodes, InNodeID }
+	, NodeHashType(ENodeHashType::Node)
+	, ObjectEvent(InObjectEvent)
+{
+}
+
+FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InParentNodeID,
+	FName InObjectName, EObjectEvent InObjectEvent)
+	: NameTypeData{ InObjectName, InNodes, InParentNodeID }
+	, NodeHashType(ENodeHashType::NameAndParentNode)
 	, ObjectEvent(InObjectEvent)
 {
 }
 
 FEDLCookChecker::FEDLNodeHash::FEDLNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent)
-	: Object(InObject)
-	, bIsNode(false)
+	: ObjectTypeData{ InObject }
+	, NodeHashType(ENodeHashType::Object)
 	, ObjectEvent(InObjectEvent)
 {
 }
@@ -63,37 +67,48 @@ bool FEDLCookChecker::FEDLNodeHash::operator==(const FEDLNodeHash& Other) const
 		return false;
 	}
 
-	uint32 LocalNodeID;
-	uint32 OtherNodeID;
-	TObjectPtr<const UObject> LocalObject;
-	TObjectPtr<const UObject> OtherObject;
-	FName LocalName = ObjectNameFirst(*this, LocalNodeID, LocalObject);
-	FName OtherName = ObjectNameFirst(Other, OtherNodeID, OtherObject);
-
-	do
+	if (GetName() != Other.GetName())
 	{
-		if (LocalName != OtherName)
+		return false;
+	}
+	FEDLCookChecker::FEDLNodeHash CurrentThis;
+	FEDLCookChecker::FEDLNodeHash CurrentOther;
+	bool bCurrentThisValid = TryGetParent(CurrentThis);
+	bool bOtherThisValid = Other.TryGetParent(CurrentOther);
+
+	while (bCurrentThisValid && bOtherThisValid)
+	{
+		if (CurrentThis.GetName() != CurrentOther.GetName())
 		{
 			return false;
 		}
-		LocalName = ObjectNameNext(*this, LocalNodeID, LocalObject);
-		OtherName = ObjectNameNext(Other, OtherNodeID, OtherObject);
-	} while (!LocalName.IsNone() && !OtherName.IsNone());
-	return LocalName.IsNone() == OtherName.IsNone();
+		bCurrentThisValid = CurrentThis.TryGetParent(CurrentThis);
+		bOtherThisValid = CurrentOther.TryGetParent(CurrentOther);
+	}
+	return bCurrentThisValid == bOtherThisValid;
 }
 
 FEDLCookChecker::FEDLNodeHash& FEDLCookChecker::FEDLNodeHash::operator=(const FEDLNodeHash& Other)
 {
-	bIsNode = Other.bIsNode;
-	if (bIsNode)
+	NodeHashType = Other.NodeHashType;
+	switch (NodeHashType)
 	{
-		Nodes = Other.Nodes;
+	case ENodeHashType::Node:
+		NodeTypeData.Nodes = Other.NodeTypeData.Nodes;
+		NodeTypeData.NodeID = Other.NodeTypeData.NodeID;
+		break;
+	case ENodeHashType::Object:
+		ObjectTypeData.Object = Other.ObjectTypeData.Object;
+		break;
+	case ENodeHashType::NameAndParentNode:
+		NameTypeData.ObjectName = Other.NameTypeData.ObjectName;
+		NameTypeData.Nodes = Other.NameTypeData.Nodes;
+		NameTypeData.ParentID = Other.NameTypeData.ParentID;
+		break;
+	default:
+		checkNoEntry();
+		break;
 	}
-	else
-	{
-		Object = Other.Object;
-	}
-	NodeID = Other.NodeID;
 	ObjectEvent = Other.ObjectEvent;
 
 	return *this;
@@ -101,54 +116,111 @@ FEDLCookChecker::FEDLNodeHash& FEDLCookChecker::FEDLNodeHash::operator=(const FE
 
 uint32 GetTypeHash(const FEDLCookChecker::FEDLNodeHash& A)
 {
-	uint32 Hash = 0;
+	return FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(A);
+}
 
-	uint32 LocalNodeID;
-	TObjectPtr<const UObject> LocalObject;
-	FName LocalName = FEDLCookChecker::FEDLNodeHash::ObjectNameFirst(A, LocalNodeID, LocalObject);
-	do
+uint32 FEDLCookChecker::FEDLNodeHash::GetTypeHashInternal(const FEDLCookChecker::FEDLNodeHash& A)
+{
+	auto GetTypeHashFromNodeOuterChain =
+		[](uint32 Hash, const TArray<FEDLCookChecker::FEDLNodeData>& Nodes, FEDLCookChecker::FEDLNodeID ParentNodeID,
+			FName ObjectName)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(ObjectName));
+			while (ParentNodeID != NodeIDInvalid)
+			{
+				const FEDLCookChecker::FEDLNodeData& ParentNode = Nodes[ParentNodeID];
+				Hash = HashCombine(Hash, GetTypeHash(ParentNode.Name));
+				ParentNodeID = ParentNode.ParentID;
+			}
+			return Hash;
+		};
+
+	uint32 Hash = 0;
+	switch (A.NodeHashType)
 	{
-		Hash = HashCombine(Hash, GetTypeHash(LocalName));
-		LocalName = FEDLCookChecker::FEDLNodeHash::ObjectNameNext(A, LocalNodeID, LocalObject);
-	} while (!LocalName.IsNone());
+	case ENodeHashType::Node:
+	{
+		const TArray<FEDLCookChecker::FEDLNodeData>& Nodes = *A.NodeTypeData.Nodes;
+		const FEDLCookChecker::FEDLNodeData& Node = Nodes[A.NodeTypeData.NodeID];
+		Hash = GetTypeHashFromNodeOuterChain(Hash, Nodes, Node.ParentID, Node.Name);
+		break;
+	}
+	case ENodeHashType::Object:
+	{
+		TObjectPtr<const UObject> Object = A.ObjectTypeData.Object;
+		while (Object)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Object.GetFName()));
+			Object = Object.GetOuter();
+		}
+		break;
+	}
+	case ENodeHashType::NameAndParentNode:
+	{
+		const TArray<FEDLCookChecker::FEDLNodeData>& Nodes = *A.NameTypeData.Nodes;
+		Hash = GetTypeHashFromNodeOuterChain(Hash, Nodes, A.NameTypeData.ParentID, A.NameTypeData.ObjectName);
+		break;
+	}
+	default:
+		checkNoEntry();
+		break;
+	}
 
 	return (Hash << 1) | (uint32)A.ObjectEvent;
 }
 
 FName FEDLCookChecker::FEDLNodeHash::GetName() const
 {
-	if (bIsNode)
+	switch (NodeHashType)
 	{
-		return (*Nodes)[NodeID].Name;
-	}
-	else
-	{
-		return Object.GetFName();
+	case ENodeHashType::Node:
+		return (*NodeTypeData.Nodes)[NodeTypeData.NodeID].Name;
+	case ENodeHashType::Object:
+		return ObjectTypeData.Object.GetFName();
+	case ENodeHashType::NameAndParentNode:
+		return NameTypeData.ObjectName;
+	default:
+		checkNoEntry();
+		return NAME_None;
 	}
 }
 
 bool FEDLCookChecker::FEDLNodeHash::TryGetParent(FEDLCookChecker::FEDLNodeHash& Parent) const
 {
 	EObjectEvent ParentObjectEvent = EObjectEvent::Create; // For purposes of parents, which is used only to get the ObjectPath, we always use the Create version of the node as the parent
-	if (bIsNode)
+	switch (NodeHashType)
 	{
-		FEDLNodeID ParentID = (*Nodes)[NodeID].ParentID;
+	case ENodeHashType::Node:
+	{
+		FEDLNodeID ParentID = (*NodeTypeData.Nodes)[NodeTypeData.NodeID].ParentID;
 		if (ParentID != NodeIDInvalid)
 		{
-			Parent = FEDLNodeHash(Nodes, ParentID, ParentObjectEvent);
+			Parent = FEDLNodeHash(NodeTypeData.Nodes, ParentID, ParentObjectEvent);
 			return true;
 		}
+		return false;
 	}
-	else
+	case ENodeHashType::Object:
 	{
-		TObjectPtr<UObject> ParentObject = Object.GetOuter();
+		TObjectPtr<UObject> ParentObject = ObjectTypeData.Object.GetOuter();
 		if (ParentObject)
 		{
 			Parent = FEDLNodeHash(ParentObject, ParentObjectEvent);
 			return true;
 		}
+		return false;
 	}
-	return false;
+	case ENodeHashType::NameAndParentNode:
+		if (NameTypeData.ParentID != NodeIDInvalid)
+		{
+			Parent = FEDLNodeHash(NameTypeData.Nodes, NameTypeData.ParentID, ParentObjectEvent);
+			return true;
+		}
+		return false;
+	default:
+		checkNoEntry();
+		return false;
+	}
 }
 
 FEDLCookChecker::EObjectEvent FEDLCookChecker::FEDLNodeHash::GetObjectEvent() const
@@ -158,37 +230,19 @@ FEDLCookChecker::EObjectEvent FEDLCookChecker::FEDLNodeHash::GetObjectEvent() co
 
 void FEDLCookChecker::FEDLNodeHash::SetNodes(const TArray<FEDLNodeData>* InNodes)
 {
-	if (bIsNode)
+	switch (NodeHashType)
 	{
-		Nodes = InNodes;
-	}
-}
-
-FName FEDLCookChecker::FEDLNodeHash::ObjectNameFirst(const FEDLNodeHash& InNode, uint32& OutNodeID, TObjectPtr<const UObject>& OutObject)
-{
-	if (InNode.bIsNode)
-	{
-		OutNodeID = InNode.NodeID;
-		return (*InNode.Nodes)[OutNodeID].Name;
-	}
-	else
-	{
-		OutObject = InNode.Object;
-		return OutObject.GetFName();
-	}
-}
-
-FName FEDLCookChecker::FEDLNodeHash::ObjectNameNext(const FEDLNodeHash& InNode, uint32& OutNodeID, TObjectPtr<const UObject>& OutObject)
-{
-	if (InNode.bIsNode)
-	{
-		OutNodeID = (*InNode.Nodes)[OutNodeID].ParentID;
-		return OutNodeID != NodeIDInvalid ? (*InNode.Nodes)[OutNodeID].Name : NAME_None;
-	}
-	else
-	{
-		OutObject = OutObject.GetOuter();
-		return OutObject ? OutObject.GetFName() : NAME_None;
+	case ENodeHashType::Node:
+		NodeTypeData.Nodes = InNodes;
+		break;
+	case ENodeHashType::Object:
+		break;
+	case ENodeHashType::NameAndParentNode:
+		NameTypeData.Nodes = InNodes;
+		break;
+	default:
+		checkNoEntry();
+		break;
 	}
 }
 
@@ -300,16 +354,78 @@ void FEDLCookChecker::AddImport(TObjectPtr<UObject> Import, UPackage* ImportingP
 		{
 			LLM_SCOPE_BYTAG(EDLCookChecker);
 			FEDLNodeID NodeId = FindOrAddNode(FEDLNodeHash(Import, EObjectEvent::Serialize));
-			FEDLNodeData& NodeData = Nodes[NodeId];
-			FName ImportingPackageName = ImportingPackage->GetFName();
-			TArray<FName>& Sorted = NodeData.ImportingPackagesSorted;
-			int32 InsertionIndex = Algo::LowerBound(Sorted, ImportingPackageName, FNameFastLess());
-			if (InsertionIndex == Sorted.Num() || Sorted[InsertionIndex] != ImportingPackageName)
-			{
-				Sorted.Insert(ImportingPackageName, InsertionIndex);
-			}
+			RecordImportFromPackage(NodeId, ImportingPackage->GetFName());
 		}
 	}
+}
+
+void FEDLCookChecker::RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName)
+{
+	FEDLNodeData& NodeData = Nodes[NodeId];
+	TArray<FName>& Sorted = NodeData.ImportingPackagesSorted;
+	int32 InsertionIndex = Algo::LowerBound(Sorted, ImportingPackageName, FNameFastLess());
+	if (InsertionIndex == Sorted.Num() || Sorted[InsertionIndex] != ImportingPackageName)
+	{
+		Sorted.Insert(ImportingPackageName, InsertionIndex);
+	}
+}
+
+template <typename AddNodeType>
+void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode)
+{
+	// See the comment in FImportsCheckerData::ObjectListToNodeList, this is the same algorithm. Recursively
+	// calculate and cache EDLNodes for parent nodes.
+	TArray<int32, TInlineAllocator<10>> Stack;
+	TArray<FEDLNodeID> NodeIDForExternalIndex;
+	NodeIDForExternalIndex.SetNumUninitialized(NodeList.Num());
+	for (FEDLNodeID& NodeID : NodeIDForExternalIndex)
+	{
+		NodeID = NodeIDInvalid;
+	}
+	for (int32 ExternalIndex = 0; ExternalIndex < NodeList.Num(); ++ExternalIndex)
+	{
+		check(Stack.IsEmpty());
+		FEDLNodeID ParentNodeID = NodeIDInvalid;
+		int32 CurrentExternalIndex = ExternalIndex;
+		while (CurrentExternalIndex != -1)
+		{
+			FEDLNodeID& CurrentNodeID = NodeIDForExternalIndex[CurrentExternalIndex];
+			if (CurrentNodeID == NodeIDInvalid)
+			{
+				const UE::Cook::FImportExportNode& Node = NodeList[CurrentExternalIndex];
+				if (Node.ParentId != -1 && ParentNodeID == NodeIDInvalid)
+				{
+					Stack.Push(CurrentExternalIndex);
+					CurrentExternalIndex = Node.ParentId;
+					continue;
+				}
+
+				CurrentNodeID = FindOrAddNode(FEDLNodeHash(&Nodes, ParentNodeID,
+					Node.ObjectName, EObjectEvent::Serialize));
+				AddNode(Node, CurrentNodeID, ParentNodeID);
+			}
+
+			check(CurrentNodeID != NodeIDInvalid);
+			ParentNodeID = CurrentNodeID;
+			CurrentExternalIndex = !Stack.IsEmpty() ? Stack.Pop(EAllowShrinking::No) : -1;
+		}
+	}
+}
+
+void FEDLCookChecker::AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName)
+{
+	if (!bIsActive)
+	{
+		return;
+	}
+	LLM_SCOPE_BYTAG(EDLCookChecker);
+
+	AddImportExportNodeList(Imports,
+		[ImportingPackageName, this]
+		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
+		{
+			RecordImportFromPackage(NodeID, ImportingPackageName);
+		});
 }
 
 void FEDLCookChecker::AddExport(UObject* Export)
@@ -321,8 +437,41 @@ void FEDLCookChecker::AddExport(UObject* Export)
 		Nodes[SerializeID].bIsExport = true;
 		FEDLNodeID CreateID = FindOrAddNode(FEDLNodeHash(Export, EObjectEvent::Create));
 		Nodes[CreateID].bIsExport = true;
-		AddDependency(SerializeID, CreateID); // every export must be created before it can be serialized...these arcs are implicit and not listed in any table.
+
+		// every export must be created before it can be serialized...
+		// these arcs are implicit and not listed in any table.
+		AddDependency(SerializeID, CreateID); 
 	}
+}
+
+void FEDLCookChecker::AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports)
+{
+	if (!bIsActive)
+	{
+		return;
+	}
+	LLM_SCOPE_BYTAG(EDLCookChecker);
+
+	AddImportExportNodeList(Exports,
+		[this](const UE::Cook::FImportExportNode& ExportNode, FEDLNodeID SerializeID, FEDLNodeID ParentNodeID)
+		{
+			// AddImportExportNodeList added the Serialize node for us, we also need to add the Create node
+			FEDLNodeID CreateID = FindOrAddNode(FEDLNodeHash(&Nodes, ParentNodeID,
+				ExportNode.ObjectName, EObjectEvent::Create));
+
+			Nodes[SerializeID].bIsExport = true;
+			Nodes[CreateID].bIsExport = true;
+
+			// every export must be created before it can be serialized...
+			// these arcs are implicit and not listed in any table.
+			AddDependency(SerializeID, CreateID);
+		});
+}
+
+void FEDLCookChecker::Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+{
+	AddImports(ImportsCheckerData.Imports, PackageName);
+	AddExports(ImportsCheckerData.Exports);
 }
 
 void FEDLCookChecker::AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
@@ -802,3 +951,141 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 
 FCriticalSection FEDLCookChecker::CookCheckerInstanceCritical;
 TArray<FEDLCookChecker*> FEDLCookChecker::CookCheckerInstances;
+
+namespace UE::Cook
+{
+
+void FImportExportNode::Save(FCbWriter& Writer) const
+{
+	Writer.BeginArray();
+	Writer << ObjectName;
+	Writer << ParentId;
+	Writer.EndArray();
+}
+
+bool FImportExportNode::TryLoad(const FCbFieldView& Field)
+{
+	FCbFieldViewIterator ElementView(Field.CreateViewIterator());
+	if (!LoadFromCompactBinary(ElementView++, ObjectName))
+	{
+		return false;
+	}
+	if (!LoadFromCompactBinary(ElementView++, ParentId))
+	{
+		return false;
+	}
+	return true;
+}
+
+void FImportsCheckerData::Save(FCbWriter& Writer) const
+{
+	Writer.BeginObject();
+	Writer << "Imports" << Imports;
+	Writer << "Exports" << Exports;
+	Writer.EndObject();
+}
+
+bool FImportsCheckerData::TryLoad(const FCbFieldView& Field)
+{
+	bool bImports = false;
+	bool bExports = false;
+	for (FCbFieldViewIterator ElementView(Field.CreateViewIterator()); ElementView; )
+	{
+		const FCbFieldViewIterator Last = ElementView;
+		if (ElementView.GetName().Equals(UTF8TEXTVIEW("Imports")))
+		{
+			bImports = true;
+			if (!LoadFromCompactBinary(ElementView++, Imports))
+			{
+				return false;
+			}
+		}
+		if (ElementView.GetName().Equals(UTF8TEXTVIEW("Exports")))
+		{
+			bExports = true;
+			if (!LoadFromCompactBinary(ElementView++, Exports))
+			{
+				return false;
+			}
+		}
+		if (ElementView == Last)
+		{
+			++ElementView;
+		}
+	}
+	return bImports && bExports;
+}
+
+FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject*> Imports,
+	TConstArrayView<UObject*> Exports)
+{
+	FImportsCheckerData Result;
+	TArray<UObject*> FilteredImports;
+	FilteredImports.Reserve(Imports.Num());
+	for (UObject* Import : Imports)
+	{
+		if (!Import->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			FilteredImports.Add(Import);
+		}
+	}
+	Result.Imports = ObjectListToNodeList(FilteredImports);
+	Result.Exports = ObjectListToNodeList(Exports);
+	return Result;
+}
+
+TArray<FImportExportNode> FImportsCheckerData::ObjectListToNodeList(TConstArrayView<UObject*> Objects)
+{
+	TArray<FImportExportNode> Result;
+
+	// Iterate each LeafObject in the array of Objects, and walk up the outer chain of each Object recursively adding
+	// a node for each outer in the outer chain, and then add a node for the object as a child of the outer's node. If
+	// any Outer (or even the LeafObject itself) has already been given a node, use the index of that node from the map
+	// and stop walking up the stack. When walking up the outer chain we keep a stack of objects we are working on
+	// beneath the current object in the outer chain, and when we reach the outermost or an already handled node, we
+	// keep a parentindex variable which we set in previous loop iteration on the outer and use that as the recursive
+	// result for the outer.
+	TArray<UObject*, TInlineAllocator<10>> Stack;
+	TMap<UObject*, int32> Map;
+	Map.Reserve(Objects.Num());
+	for (UObject* LeafObject : Objects)
+	{
+		check(Stack.IsEmpty());
+		int32 ParentIndex = -1;
+		UObject* Current = LeafObject;
+		while (Current)
+		{
+			int32 CurrentIndex = -1;
+			int32* CurrentIndexPtr = Map.Find(Current);
+			if (CurrentIndexPtr)
+			{
+				CurrentIndex = *CurrentIndexPtr;
+			}
+			else
+			{
+				UObject* Outer = Current->GetOuter();
+				if (Outer && ParentIndex == -1)
+				{
+					Stack.Push(Current);
+					Current = Outer;
+					continue;
+				}
+
+				CurrentIndex = Result.Num();
+				FImportExportNode& CurrentNode = Result.Emplace_GetRef();
+				check(Current); // Workaround StaticAnalyzer bug: spurious warning C28182: Dereferencing NULL pointer
+				CurrentNode.ObjectName = Current->GetFName();
+				CurrentNode.ParentId = ParentIndex;
+				Map.Add(Current, CurrentIndex);
+			}
+
+			check(0 <= CurrentIndex && CurrentIndex < Result.Num());
+			ParentIndex = CurrentIndex;
+			Current = !Stack.IsEmpty() ? Stack.Pop(EAllowShrinking::No) : nullptr;
+		}
+	}
+
+	return Result;
+}
+
+}

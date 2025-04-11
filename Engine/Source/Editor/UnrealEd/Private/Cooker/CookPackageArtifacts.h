@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookDependency.h"
+#include "Cooker/CookImportsChecker.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
@@ -315,6 +316,7 @@ struct FIncrementalCookAttachments
 {
 	FPackageArtifacts Artifacts;
 	FBuildDefinitionList BuildDefinitions;
+	FImportsCheckerData ImportsCheckerData;
 	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
 	void Empty();
@@ -326,7 +328,9 @@ struct FIncrementalCookAttachments
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-		bool bGenerated, TArray<FName>&& RuntimeDependencies);
+		bool bGenerated, TArray<FName>&& RuntimeDependencies,
+		TConstArrayView<UObject*> Imports, TConstArrayView<UObject*> Exports,
+		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies);
 };
 
 } // namespace UE::Cook

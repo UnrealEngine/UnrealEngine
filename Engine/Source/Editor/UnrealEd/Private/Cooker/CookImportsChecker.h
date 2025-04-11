@@ -18,6 +18,66 @@ namespace UE { class FLogRecord; }
 
 struct FEDLCookCheckerThreadState;
 
+namespace UE::Cook
+{
+
+/**
+ * Data describing an object's name in its outer hierarchy. Used so that we can persistently represent all the names in
+ * a tree of object outers in a list that does not duplicate the string data between an object and
+ * its outer.
+ */
+struct FImportExportNode
+{
+public:
+	FName ObjectName;
+	int32 ParentId = -1;
+
+	void Save(FCbWriter& Writer) const;
+	bool TryLoad(const FCbFieldView& Field);
+private:
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FImportExportNode& Node)
+	{
+		Node.Save(Writer);
+		return Writer;
+	}
+	friend bool LoadFromCompactBinary(const FCbFieldView& Field, FImportExportNode& Node)
+	{
+		return Node.TryLoad(Field);
+	}
+};
+
+/**
+ * Data about imports and exports from a package that can be stored in the oplog for incremental cooks for replay into
+ * the CookImportsChecker when a package is skipped.
+ */
+struct FImportsCheckerData
+{
+public:
+	TArray<FImportExportNode> Imports;
+	TArray<FImportExportNode> Exports;
+
+	bool IsEmpty() const;
+	void Save(FCbWriter& Writer) const;
+	bool TryLoad(const FCbFieldView& Field);
+
+	static FImportsCheckerData FromObjectLists(TConstArrayView<UObject*> Imports,
+		TConstArrayView<UObject*> Exports);
+	static TArray<FImportExportNode> ObjectListToNodeList(TConstArrayView<UObject*> Objects);
+
+private:
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FImportsCheckerData& Data)
+	{
+		Data.Save(Writer);
+		return Writer;
+	}
+	friend bool LoadFromCompactBinary(const FCbFieldView& Field, FImportsCheckerData& Data)
+	{
+		return Data.TryLoad(Field);
+	}
+};
+
+} // namespace UE::Cook
+
 /**
  * Helper struct used during cooking to validate EDL dependencies
  */
@@ -28,7 +88,10 @@ struct FEDLCookChecker
 	void Reset();
 
 	void AddImport(TObjectPtr<UObject> Import, UPackage* ImportingPackage);
+	void AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName);
 	void AddExport(UObject* Export);
+	void AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports);
+	void Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName);
 	void AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize);
 	void AddPackageWithUnknownExports(FName LongPackageName);
 
@@ -63,6 +126,7 @@ public: // FEDLNodeHash is public only so that GetTypeHash can be defined
 	{
 		FEDLNodeHash(); // creates an uninitialized node; only use this to provide as an out parameter
 		FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InNodeID, EObjectEvent InObjectEvent);
+		FEDLNodeHash(const TArray<FEDLNodeData>* InNodes, FEDLNodeID InParentNodeID, FName InObjectName, EObjectEvent InObjectEvent);
 		FEDLNodeHash(TObjectPtr<UObject> InObject, EObjectEvent InObjectEvent);
 		FEDLNodeHash(const FEDLNodeHash& Other);
 		bool operator==(const FEDLNodeHash& Other) const;
@@ -75,24 +139,42 @@ public: // FEDLNodeHash is public only so that GetTypeHash can be defined
 		void SetNodes(const TArray<FEDLNodeData>* InNodes);
 
 	private:
-		static FName ObjectNameFirst(const FEDLNodeHash& InNode, uint32& OutNodeID, TObjectPtr<const UObject>& OutObject);
-		static FName ObjectNameNext(const FEDLNodeHash& InNode, uint32& OutNodeID, TObjectPtr<const UObject>& OutObject);
+		static uint32 GetTypeHashInternal(const FEDLNodeHash& A);
 
-		union
+		struct FNodeTypeData
 		{
 			/**
-			 * The array of nodes from the FEDLCookChecker; this is how we lookup the node for the FEDLNodeData.
+			 * The array of nodes from the FEDLCookChecker; this is how we lookup the node for the NodeID.
 			 * Because the FEDLNodeData are elements in an array which can resize and therefore reallocate the nodes, we cannot store the pointer to the node.
-			 * Only used if bIsNode is true.
 			 */
 			const TArray<FEDLNodeData>* Nodes;
-			/** Pointer to the Object we are looking up, if this hash was created during lookup-by-objectpath for an object */
+			/** The identifier for the FEDLNodeData this hash is wrapping. */
+			FEDLNodeID NodeID;
+		};
+		struct FNameTypeData
+		{
+			FName ObjectName;
+			/** The array of nodes from the FEDLCookChecker, the same as used in FNodeTypeData. */
+			const TArray<FEDLNodeData>* Nodes;
+			FEDLNodeID ParentID;
+		};
+		struct FObjectTypeData
+		{
 			TObjectPtr<const UObject> Object;
 		};
-		/** The identifier for the FEDLNodeData this hash is wrapping. Only used if bIsNode is true. */
-		FEDLNodeID NodeID;
-		/** True if this hash is wrapping an FEDLNodeData, false if it is wrapping a UObject. */
-		bool bIsNode;
+		enum class ENodeHashType : uint8
+		{
+			Node,
+			Object,
+			NameAndParentNode,
+		};
+		union
+		{
+			FNodeTypeData NodeTypeData;
+			FObjectTypeData ObjectTypeData;
+			FNameTypeData NameTypeData;
+		};
+		ENodeHashType NodeHashType;
 		EObjectEvent ObjectEvent;
 	};
 
@@ -144,6 +226,9 @@ private:
 	FEDLNodeID FindOrAddNode(const FEDLNodeHash& NodeLookup);
 	FEDLNodeID FindOrAddNode(FEDLNodeData&& NodeData, const FEDLCookChecker& OldOwnerOfNode, FEDLNodeID ParentIDInThis, bool& bNew);
 	FEDLNodeID FindNode(const FEDLNodeHash& NodeHash);
+	template <typename AddNodeType>
+	void AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode);
+	void RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName);
 	void Merge(FEDLCookChecker&& Other);
 	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
@@ -181,9 +266,21 @@ struct FEDLCookCheckerThreadState : public TThreadSingleton<FEDLCookCheckerThrea
 	{
 		Checker.AddImport(Import, ImportingPackage);
 	}
+	void AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName)
+	{
+		Checker.AddImports(Imports, ImportingPackageName);
+	}
 	void AddExport(UObject* Export)
 	{
 		Checker.AddExport(Export);
+	}
+	void AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports)
+	{
+		Checker.AddExports(Exports);
+	}
+	void Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+	{
+		Checker.Add(ImportsCheckerData, PackageName);
 	}
 	void AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
 	{
@@ -199,3 +296,19 @@ private:
 	friend TThreadSingleton<FEDLCookCheckerThreadState>;
 	friend FEDLCookChecker;
 };
+
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+
+namespace UE::Cook
+{
+
+inline bool FImportsCheckerData::IsEmpty() const
+{
+	return Imports.IsEmpty() && Exports.IsEmpty();
+}
+
+} // namespace UE::Cook

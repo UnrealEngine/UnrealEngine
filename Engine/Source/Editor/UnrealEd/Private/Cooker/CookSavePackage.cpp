@@ -809,7 +809,10 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		FBuildResultDependenciesMap BuildResultDependencies;
 		TArray<FName> PlatformRuntimeDependencies;
 		TConstArrayView<FName> UntrackedSoftPackageReferences;
-		
+		TConstArrayView<UObject*> Imports;
+		TConstArrayView<UObject*> Exports;
+		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
+
 		PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
 		if (ExtraArDependencies)
 		{
@@ -872,6 +875,9 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 			BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
 			PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
 			UntrackedSoftPackageReferences = LocalSavePackageResult->UntrackedSoftPackageReferences;
+			Imports = LocalSavePackageResult->Imports;
+			Exports = LocalSavePackageResult->Exports;
+			PreloadDependencies = LocalSavePackageResult->PreloadDependencies;
 		}
 		const FBuildResultDependenciesMap* LoadDependencies = PackageData.GetLoadDependencies();
 		checkf(LoadDependencies,
@@ -881,7 +887,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 			MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
-			bGenerated, MoveTemp(PlatformRuntimeDependencies));
+			bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies);
 	}
 }
 
