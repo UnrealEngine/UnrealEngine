@@ -3,7 +3,6 @@
 #include "MetaHumanManager.h"
 
 #include "MetaHumanAssetReport.h"
-#include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/MetaHumanStyleSet.h"
 #include "UI/SAssetGroupItemView.h"
@@ -225,13 +224,9 @@ class FMetaHumanManagerImpl
 public:
 	void Initialize()
 	{
-		const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();
-		if (Settings->bShowMetaHumanManager)
-		{
-			// Register UI entrypoints
-			InitializeStyle();
-			RegisterMenuItems();
-		}
+		// Register UI entrypoints
+		InitializeStyle();
+		RegisterMenuItems();
 	}
 
 	void Shutdown()

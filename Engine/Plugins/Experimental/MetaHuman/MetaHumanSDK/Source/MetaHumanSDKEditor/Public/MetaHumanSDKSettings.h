@@ -13,10 +13,6 @@ class METAHUMANSDKEDITOR_API UMetaHumanSDKSettings : public UObject
 	GENERATED_BODY()
 
 public:
-	// Whether to display the MetaHuman Manager
-	UPROPERTY(Config)
-	bool bShowMetaHumanManager = false;
-
 	// The URL for fetching version information and release notes
 	UPROPERTY(Config)
 	FString VersionServiceBaseUrl;

@@ -4,7 +4,6 @@
 
 #include "Import/MetaHumanImport.h"
 #include "MetaHumanAssetReport.h"
-#include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
 #include "UI/SImportSummary.h"
 
@@ -22,16 +21,12 @@
 UMetaHumanPackageFactory::UMetaHumanPackageFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();
-	if (Settings->bShowMetaHumanManager)
-	{
-		bCreateNew = false;
-		bEditorImport = true;
-		bEditAfterNew = false;
-		bText = false;
-		SupportedClass = UObject::StaticClass();
-		Formats.Add(TEXT("mhpkg;MetaHuman Package file"));
-	}
+	bCreateNew = false;
+	bEditorImport = true;
+	bEditAfterNew = false;
+	bText = false;
+	SupportedClass = UObject::StaticClass();
+	Formats.Add(TEXT("mhpkg;MetaHuman Package file"));
 }
 
 FText UMetaHumanPackageFactory::GetToolTip() const
