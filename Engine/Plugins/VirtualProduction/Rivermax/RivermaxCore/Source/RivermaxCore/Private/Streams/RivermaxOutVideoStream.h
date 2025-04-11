@@ -44,7 +44,6 @@ namespace UE::RivermaxCore::Private
 		virtual bool SetupFrameManagement();
 		virtual void SetupRTPHeaders() override;
 		virtual void CleanupFrameManagement();
-		virtual void InitializeStreamTimingSettings() override;
 		virtual void CompleteCurrentFrame(bool bReleaseFrame) override;
 		virtual void LogStreamDescriptionOnCreation() const override;
 		virtual TSharedPtr<FRivermaxOutputFrame> GetNextFrameToSend(bool bWait = false);

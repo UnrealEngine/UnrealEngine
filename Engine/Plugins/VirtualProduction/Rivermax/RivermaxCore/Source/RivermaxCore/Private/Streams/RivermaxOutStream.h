@@ -108,6 +108,82 @@ namespace UE::RivermaxCore::Private
 		TArray<void*> BufferAddresses;
 	};
 
+	/** 
+	* A helper class keeping track of chunks marked for completion tracking. 
+	*/
+	class FRivermaxChunkCompletionTracker
+	{
+	public:
+		FRivermaxChunkCompletionTracker(const RIVERMAX_API_FUNCTION_LIST* InCachedAPI, bool bInIsActive)
+			: bIsActive(bInIsActive)
+			, CachedAPI(InCachedAPI)
+		{
+		}
+
+		/**
+		* Adds a chunk to the list of tracked chunks. 
+		* ChunkId is a string used for human identification.
+		* ChunkMarkedForCompletion is Rivermax internal handle.
+		* NextScheduleTimeNanosec is the time when the first packet of the frame is supposed to be on the wire.
+		* DeltaTimePerChunk is predicted inter-chunk completion time based on frame rate and number of chunks (FrameRate/NumberOfChunks). In Nanosecs
+		* ChunkNumber is the sequential number of the chunk in the frame.
+		*/
+		void MarkChunkForTracking(const FString& ChunkId, const rmx_output_media_chunk_handle& ChunkMarkedForCompletion, uint64 NextScheduleTimeNanosec, uint64 DeltaTimePerChunkNs, uint32 ChunkNumber);
+		
+		/** 
+		* Processes all chunks that are marked for completion and outputs.
+		* Should be called at the end of the frame.
+		* Logs the time when chunks were completed (put on the wire) and delta between when the 
+		* first packet is supposed to be on the wire and all packets in the first chunk were actually on the wire.
+		*/
+		void PollAndReportCompletionOfTrackedChunks();
+
+	private:
+
+		/** Struct containing all the required information to track the chunk and make sure it is completed on time. */
+		struct FTrackedChunkInfo
+		{
+			/** String that is used to create a unique token for tracking in rivermax API. Also used for logging. Must be unique. */
+			FString HumanReadableString;
+
+			/** Token used for tracking the chunk. Generated from the provided string. */
+			uint64 GeneratedToken;
+
+			/** Chunk handle to keep track of. */
+			rmx_output_media_chunk_handle ChunkHandle;
+
+			/**
+			* The scheduled time for the first packet of the frame (Alignment point + TRoffset + user specified offset if set).
+			* In Nanoseconds.
+			*/
+			uint64 FrameScheduledTimeNs;
+
+			/**
+			* Time in nanoseconds when this chunk is expected to be completed. This measurement based on calculated interchunk timing 
+			* and isn't precise, therefore has a small margin added to it.
+			*/
+			uint64 ExpectedCompletionTime;
+		};
+
+		/** Timestamp of the last polled chunk. Used for making sure that chunks are completed in order. */
+		uint64 LastTimeStamp = 0;
+
+		/** Is chunk tracking active. */
+		bool bIsActive = false;
+
+		/**
+		* Chunk handle information to keep track of.
+		*/ 
+		TArray<FTrackedChunkInfo> TrackedChunks;
+
+		/**
+		* This set is for fast look up if the chunk is already in the list based on the string ID provided when chunk is added for tracking.
+		*/
+		TSet<FString> TrackedChunksIds;
+
+		const RIVERMAX_API_FUNCTION_LIST* CachedAPI;
+	};
+
 	struct FRivermaxOutputStreamStats
 	{
 		/** Chunk retries that were required since stream was started */
@@ -133,8 +209,11 @@ namespace UE::RivermaxCore::Private
 
 		/** Frames that had timing issues since stream was started */
 		uint64 TimingIssueCount = 0;
-	};
 
+		/** A helper that manages completion tracking of Rivermax chunks. Enabled with a CVarRivermaxOutputTrackChunkCompletion. */
+		TSharedPtr<FRivermaxChunkCompletionTracker> ChunkCompletionTracker = nullptr;
+	};
+	
 	struct FRivermaxOutputStreamData
 	{
 		// Handle used to retrieve chunks associated with output stream
@@ -170,6 +249,8 @@ namespace UE::RivermaxCore::Private
 		/** Keeping track of how much time was slept last round. */
 		uint64 LastSleepTimeNanoSec = 0;
 
+		/** How long is it expected to transmit all packets in the chunk. */
+		uint64 DeltaTimePerChunkNs = 0;
 	};
 
 	/** Struct holding various cached cvar values that can't be changed once stream has been created and to avoid calling anythread getters continuously */
@@ -202,8 +283,12 @@ namespace UE::RivermaxCore::Private
 
 		/** Whether to prefill RTP header memory with known data at initialization time instead of during sending */
 		bool bPrefillRTPHeaders = true;
+
+		/** Whether the stream should track and report when certain chunks (such as first chunk) were put on the wire. */
+		bool bTrackChunkCompletion = false;
 	};
 
+	/** The base class for all Rivermax stream types. */
 	class FRivermaxOutStream : public UE::RivermaxCore::IRivermaxOutputStream, public FRunnable
 	{
 	public:

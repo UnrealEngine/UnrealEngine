@@ -722,67 +722,6 @@ namespace UE::RivermaxCore::Private
 		return false;
 	}
 
-	void FRivermaxOutVideoStream::InitializeStreamTimingSettings()
-	{
-		FRivermaxOutStream::InitializeStreamTimingSettings();
-		using namespace UE::RivermaxCore::Private::Utils;
-
-		double FrameIntervalNs = StreamData.FrameFieldTimeIntervalNs;
-		const bool bIsProgressive = true;//todo MediaConfiguration.IsProgressive() 
-		uint32 PacketsInFrameField = StreamMemory.PacketsPerFrame;
-		if (bIsProgressive == false)
-		{
-			FrameIntervalNs *= 2;
-			PacketsInFrameField *= 2;
-		}
-
-		if (StreamType == ERivermaxStreamType::VIDEO_2110_20_STREAM)
-		{
-			double RActive;
-			double TRODefaultMultiplier;
-			TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
-
-			// See https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=8165971 for reference
-			// Gapped PRS doesn't support non standard resolution. Linear PRS would but Rivermax doesn't support it.
-			if (bIsProgressive)
-			{
-				RActive = (1080.0 / 1125.0);
-				if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-				{
-					// As defined by SMPTE 2110-21 6.3.2
-					TRODefaultMultiplier = (43.0 / 1125.0);
-				}
-				else
-				{
-					TRODefaultMultiplier = (28.0 / 750.0);
-				}
-			}
-			else
-			{
-				if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
-				{
-					// As defined by SMPTE 2110-21 6.3.3
-					RActive = (1080.0 / 1125.0);
-					TRODefaultMultiplier = (22.0 / 1125.0);
-				}
-				else if (VideoOptions->AlignedResolution.Y >= 576)
-				{
-					RActive = (576.0 / 625.0);
-					TRODefaultMultiplier = (26.0 / 625.0);
-				}
-				else
-				{
-					RActive = (487.0 / 525.0);
-					TRODefaultMultiplier = (20.0 / 525.0);
-				}
-			}
-
-			// Need to reinvestigate the implication of this and possibly add cvar to control it runtime
-			const double TRSNano = (FrameIntervalNs * RActive) / PacketsInFrameField;
-			TransmitOffsetNanosec = (uint64)((TRODefaultMultiplier * FrameIntervalNs));
-		}
-	}
-
 	bool FRivermaxOutVideoStream::SetupFrameManagement()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxOutVideoStream::SetupFrameManagement);

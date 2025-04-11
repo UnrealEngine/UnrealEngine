@@ -79,6 +79,11 @@ namespace UE::RivermaxCore::Private
 		TEXT("Optimization used to prefill every RTP headers with known data."),
 		ECVF_Default);
 
+	static TAutoConsoleVariable<bool> CVarRivermaxOutputTrackChunkCompletion(
+		TEXT("Rivermax.Output.TrackChunkCompletion"), false,
+		TEXT("If true Rivermax Plugin will track when certain chunks (such as first chunk in the frame) were committed to the wire."),
+		ECVF_Default);
+
 	static TAutoConsoleVariable<float> CVarRivermaxOutputCommitChunksOffsetPercent(
 		TEXT("Rivermax.Output.CommitChunksOffsetPercent"), 0.3,
 		TEXT("This CVar will allow for chunks to be committed before the next alignment point if it is at all possible.\n\
@@ -126,6 +131,8 @@ namespace UE::RivermaxCore::Private
 		
 		// Cache API entry point
 		CachedAPI = RivermaxModule->GetRivermaxManager()->GetApi();
+
+		Stats.ChunkCompletionTracker = MakeShared<FRivermaxChunkCompletionTracker>(CachedAPI, CachedCVars.bTrackChunkCompletion);
 		checkSlow(CachedAPI);
 
 		// Enable frame boundary monitoring
@@ -415,6 +422,7 @@ namespace UE::RivermaxCore::Private
 
 		bool bHasAddedTrace = false;
 		rmx_status Status;
+
 		do
 		{
 			Status = CachedAPI->rmx_output_media_get_next_chunk(&StreamData.ChunkHandle);
@@ -463,10 +471,17 @@ namespace UE::RivermaxCore::Private
 		int32 ErrorCount = 0;
 		const uint64 CurrentTimeNanosec = RivermaxModule->GetRivermaxManager()->GetTime();
 		uint64 ScheduleTime = CurrentFrame->ChunkNumber == 0 ? StreamData.NextScheduleTimeNanosec : 0;
+		
 		if (CurrentFrame->ChunkNumber == 0)
 		{
-			check(true);
+			Stats.ChunkCompletionTracker->MarkChunkForTracking("First Chunk", StreamData.ChunkHandle, StreamData.NextScheduleTimeNanosec, StreamData.DeltaTimePerChunkNs, CurrentFrame->ChunkNumber);
 		}
+
+		if (CurrentFrame->ChunkNumber == StreamMemory.ChunksPerFrameField - 1)
+		{
+			Stats.ChunkCompletionTracker->MarkChunkForTracking("Last Chunk", StreamData.ChunkHandle, StreamData.NextScheduleTimeNanosec, StreamData.DeltaTimePerChunkNs, CurrentFrame->ChunkNumber);
+		}
+
 		do
 		{
 			//Only first chunk gets scheduled with a timestamp. Following chunks are queued after it using 0
@@ -810,8 +825,67 @@ namespace UE::RivermaxCore::Private
 		if (TROOverride != 0)
 		{
 			TransmitOffsetNanosec = TROOverride * 1E9;
-			return;
 		}
+		else
+		{
+			double FrameIntervalNs = StreamData.FrameFieldTimeIntervalNs;
+			const bool bIsProgressive = true;//todo MediaConfiguration.IsProgressive() 
+			uint32 PacketsInFrameField = StreamMemory.PacketsPerFrame;
+			if (bIsProgressive == false)
+			{
+				FrameIntervalNs *= 2;
+				PacketsInFrameField *= 2;
+			}
+
+			// TODO: Need to add proper TRoffset calculation for other stream types.
+			if (StreamType == ERivermaxStreamType::VIDEO_2110_20_STREAM)
+			{
+				double RActive;
+				double TRODefaultMultiplier;
+				TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions = Options.GetStreamOptions<FRivermaxVideoOutputOptions>(StreamType);
+
+				// See https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=8165971 for reference
+				// Gapped PRS doesn't support non standard resolution. Linear PRS would but Rivermax doesn't support it.
+				if (bIsProgressive)
+				{
+					RActive = (1080.0 / 1125.0);
+					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
+					{
+						// As defined by SMPTE 2110-21 6.3.2
+						TRODefaultMultiplier = (43.0 / 1125.0);
+					}
+					else
+					{
+						TRODefaultMultiplier = (28.0 / 750.0);
+					}
+				}
+				else
+				{
+					if (VideoOptions->AlignedResolution.Y >= FullHDHeight)
+					{
+						// As defined by SMPTE 2110-21 6.3.3
+						RActive = (1080.0 / 1125.0);
+						TRODefaultMultiplier = (22.0 / 1125.0);
+					}
+					else if (VideoOptions->AlignedResolution.Y >= 576)
+					{
+						RActive = (576.0 / 625.0);
+						TRODefaultMultiplier = (26.0 / 625.0);
+					}
+					else
+					{
+						RActive = (487.0 / 525.0);
+						TRODefaultMultiplier = (20.0 / 525.0);
+					}
+				}
+
+				// Need to reinvestigate the implication of this and possibly add cvar to control it runtime
+				const double TRSNano = (FrameIntervalNs * RActive) / PacketsInFrameField;
+				TransmitOffsetNanosec = (uint64)((TRODefaultMultiplier * FrameIntervalNs));
+			}
+		}
+
+		StreamData.DeltaTimePerChunkNs = (static_cast<uint64>(StreamData.FrameFieldTimeIntervalNs) - TransmitOffsetNanosec) / StreamMemory.ChunksPerFrameField;
 	}
 
 	const FFrameRate& FRivermaxOutStream::GetFrameRate() const
@@ -1009,6 +1083,7 @@ namespace UE::RivermaxCore::Private
 		CachedCVars.bShowOutputStats = CVarRivermaxOutputShowStats.GetValueOnAnyThread() != 0;
 		CachedCVars.ShowOutputStatsIntervalSeconds = CVarRivermaxOutputShowStatsInterval.GetValueOnAnyThread();
 		CachedCVars.bPrefillRTPHeaders = CVarRivermaxOutputPrefillRTPHeaders.GetValueOnAnyThread();
+		CachedCVars.bTrackChunkCompletion = CVarRivermaxOutputTrackChunkCompletion.GetValueOnAnyThread();
 	}
 
 	bool FRivermaxOutStream::IsChunkOnTime() const
@@ -1041,8 +1116,7 @@ namespace UE::RivermaxCore::Private
 		if (CachedCVars.bEnableCommitTimeProtection)
 		{
 			// Calculate at what time this chunk is supposed to be sent
-			const uint64 DeltaTimePerChunk = (StreamData.FrameFieldTimeIntervalNs - TransmitOffsetNanosec) / StreamMemory.ChunksPerFrameField;
-			const uint64 NextChunkCommitTime = StreamData.NextScheduleTimeNanosec + (CurrentFrame->ChunkNumber * DeltaTimePerChunk);
+			const uint64 NextChunkCommitTime = StreamData.NextScheduleTimeNanosec + (CurrentFrame->ChunkNumber * StreamData.DeltaTimePerChunkNs);
 
 			// Verify if we are on time to send it. Use CVar to tighten / extend needed window. 
 			// This is to avoid messing up timing
@@ -1139,6 +1213,9 @@ namespace UE::RivermaxCore::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxOutMediaCapturePipeTraceEvents[CurrentFrame->GetFrameCounter() % 10]);
 		UE_LOG(LogRivermax, VeryVerbose, TEXT("RmaxRX Sending frame number %u with timestamp %u."), MediaFrameNumber, CurrentFrame->MediaTimestamp);
 
+		// Process completions of the previous frame's chunks.
+		Stats.ChunkCompletionTracker->PollAndReportCompletionOfTrackedChunks();
+
 		do
 		{
 			if (bIsActive)
@@ -1217,6 +1294,103 @@ namespace UE::RivermaxCore::Private
 				CurrentFrame.Reset();
 			}
 		}
+	}
+
+	void FRivermaxChunkCompletionTracker::MarkChunkForTracking(const FString& ChunkId, const rmx_output_media_chunk_handle& ChunkMarkedForCompletion, uint64 FrameScheduledTimeNanosec, uint64 DeltaTimePerChunkNs, uint32 ChunkNumber)
+	{
+		if (!bIsActive)
+		{
+			return;
+		}
+
+		// ExpectedChunkCompletionTime is more of a prediction and isn't precise. For that reason adding a margin.
+		constexpr double ChunkCompletionMargin = 1.1; // 10% Margin;
+		const uint64 ExpectedChunkCompletionTime = FrameScheduledTimeNanosec + ((ChunkNumber + 1) * DeltaTimePerChunkNs) + static_cast<uint64>(static_cast<double>(DeltaTimePerChunkNs) * ChunkCompletionMargin);
+
+		FTrackedChunkInfo TrackedChunk;
+		TrackedChunk.GeneratedToken = GetTypeHash(ChunkId);
+		TrackedChunk.HumanReadableString = ChunkId;
+		TrackedChunk.ChunkHandle = ChunkMarkedForCompletion;
+		TrackedChunk.FrameScheduledTimeNs = FrameScheduledTimeNanosec;
+		TrackedChunk.ExpectedCompletionTime = ExpectedChunkCompletionTime;
+
+		rmx_status Status = CachedAPI->rmx_output_media_mark_chunk_for_tracking(&TrackedChunk.ChunkHandle, TrackedChunk.GeneratedToken);
+
+		check(Status == RMX_OK);
+
+		// Chunks are marked for tracking at the end of the frame. At the beginning frame all chunks should be polled and cleared.
+		check(!TrackedChunksIds.Contains(ChunkId));
+		TrackedChunksIds.Add(ChunkId);
+		TrackedChunks.Add(MoveTemp(TrackedChunk));
+	}
+
+	void FRivermaxChunkCompletionTracker::PollAndReportCompletionOfTrackedChunks()
+	{
+		if (!bIsActive || TrackedChunks.Num() == 0)
+		{
+			return;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxChunkCompletionTracker::PollAndReportCompletionOfTrackedChunks);
+
+		rmx_status Status = RMX_OK;
+
+		for (const FTrackedChunkInfo& TrackedChunk : TrackedChunks)
+		{
+			const FString& HumanReadableString = TrackedChunk.HumanReadableString;
+			const uint64& Token = TrackedChunk.GeneratedToken;
+			const rmx_output_media_chunk_handle& ChunkHandle = TrackedChunk.ChunkHandle;
+			const uint64& FrameScheduledTimeNs = TrackedChunk.FrameScheduledTimeNs;
+
+			uint64 TimeStamp = 0, RecordedToken = 0;
+
+			do
+			{
+				Status = CachedAPI->rmx_output_media_poll_for_completion(&ChunkHandle);
+			} while (Status != RMX_OK);
+
+			const rmx_output_chunk_completion* ChunkCompletion = CachedAPI->rmx_output_media_get_last_completion(&ChunkHandle);
+			if (!ChunkCompletion)
+			{
+				UE_LOG(LogRivermax, Error, TEXT("ChunkCompletion is invalid. Rivermax stream is either shut down or chunk handle is invalid."));
+				continue;
+			}
+			RecordedToken = ((const rmx_output_chunk_completion_metadata*)(const void*)ChunkCompletion)->user_token;
+			TimeStamp = ((const rmx_output_chunk_completion_metadata*)(const void*)ChunkCompletion)->timestamp;
+
+			{
+				// If the token of the last completed chunk isn't the same as the one expected by the iterator, it means that the last 
+				// transferred chunk was out of order.
+				checkf(Token == RecordedToken, TEXT("Chunk was transferred out of order."));
+
+				// Similar to the above if the completed chunk's timestamp is behind the previous chunk's timestamp
+				checkf(LastTimeStamp < TimeStamp, TEXT("Chunk was transferred out of order."));
+			}
+
+			// Signed int since we get into situation where chunks are completed before frame scheduled time. In Microseconds.
+			int64 TimeDeltaAlignmentPoint = (static_cast<int64>(TimeStamp) - static_cast<int64>(FrameScheduledTimeNs))/1000;
+			int64 TimeDeltaExpectedChunkCompletionTime = (static_cast<int64>(TimeStamp) - static_cast<int64>(TrackedChunk.ExpectedCompletionTime)) / 1000;
+
+			UE_LOG(LogRivermax, VeryVerbose, TEXT("Chunk \"%s\" was completed with timestamp: %u nanoseconds, which is %d microseconds away from the expected alignment point.\n")
+											TEXT("The chunk is %d microseconds away from the predicted chunk completion time.")
+											, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
+
+			if (TimeDeltaAlignmentPoint < 0)
+			{
+				UE_LOG(LogRivermax, Error, TEXT("Chunk \"%s\" was completed %d microseconds before the first packet was expected to be on the wire. "), *HumanReadableString, FMath::Abs(TimeDeltaAlignmentPoint));
+			}
+
+			// ExpectedCompletionTime is more of a prediction and isn't precise. It also depends on Rivermax internal workings. Therefore not being on time in this case is not an error.
+			if (TimeStamp > TrackedChunk.ExpectedCompletionTime)
+			{
+				UE_LOG(LogRivermax, Verbose, TEXT("Chunk \"%s\" was completed %d microseconds after it was expected to be completed. "), *HumanReadableString, FMath::Abs(TimeDeltaExpectedChunkCompletionTime));
+			}
+
+			LastTimeStamp = TimeStamp;
+		}
+
+		TrackedChunks.Empty();
+		TrackedChunksIds.Empty();
 	}
 }
 
