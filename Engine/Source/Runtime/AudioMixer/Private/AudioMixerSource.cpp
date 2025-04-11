@@ -1942,7 +1942,8 @@ namespace Audio
 				else
 				{
 					// If we are in 5.1, we need to use the side-channel speakers
-					if (NumOutputChannels == 6)
+					// If we are outputting stereo, omni-blend to a 5.1 output. This will get downmixed to stereo as a fallback.
+					if (NumOutputChannels == 2 || NumOutputChannels == 6)
 					{
 						// Create some omni maps for left and right channels
 						auto CreateLeftOmniMap = []() -> TMap<EAudioMixerChannel::Type, float>
