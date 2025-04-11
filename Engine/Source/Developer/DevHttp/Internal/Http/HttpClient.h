@@ -363,6 +363,9 @@ public:
 	/** Returns the content type of the response, or Any if there was no matching header. */
 	[[nodiscard]] DEVHTTP_API EHttpMediaType GetContentType() const;
 
+	/** Returns the content length of the response, or MAX_uint64 if there was no matching header. */
+	[[nodiscard]] virtual uint64 GetContentLength() const = 0;
+
 protected:
 	friend Http::Private::THttpDestroyer<IHttpResponse>;
 	virtual ~IHttpResponse() = default;
