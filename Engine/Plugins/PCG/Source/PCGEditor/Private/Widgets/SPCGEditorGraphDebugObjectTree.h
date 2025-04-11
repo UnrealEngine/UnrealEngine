@@ -314,6 +314,9 @@ private:
 	/** Expand the given row and select the next occurrence of the current graph. */
 	void ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
+	TSharedRef<SWidget> OpenFilterMenu();
+	const FSlateBrush* GetFilterBadgeIcon() const;
+
 	TSharedPtr<SWidget> OpenContextMenu();
 
 	/** Jump-to context menu command. */
@@ -324,6 +327,11 @@ private:
 	bool CanJumpToGraphInTree(const FPCGEditorGraphDebugObjectItemPtr& Item) const;
 	void FocusOnItem(const FPCGEditorGraphDebugObjectItemPtr& Item);
 	bool CanFocusOnItem(const FPCGEditorGraphDebugObjectItemPtr& Item) const;
+
+	void ToggleShowOnlyErrorsAndWarnings();
+	ECheckBoxState IsShowingOnlyErrorsAndWarnings() const;
+	void ToggleShowDownstream();
+	ECheckBoxState IsShowingDownstream() const;
 
 	TWeakPtr<FPCGEditor> PCGEditor;
 
@@ -352,4 +360,10 @@ private:
 	FIntVector SelectedGridCoord = FIntVector::ZeroValue;
 	TSoftObjectPtr<UPCGComponent> SelectedOriginalComponent = nullptr;
 	TSoftObjectPtr<const UPCGNode> PCGNodeBeingInspected = nullptr;
+
+	/** Controls whether only stacks containing errors/warnings should be shown. */
+	bool bShowOnlyErrorsAndWarnings = false;
+
+	/** Controls whether downstream graphs are going to be shown. */
+	bool bShowDownstream = true;
 };
