@@ -3,6 +3,7 @@
 
 #include "DefaultMovementSet/Modes/NavWalkingMode.h"
 #include "MoverComponent.h"
+#include "NavigationSystem.h"
 #include "AI/NavigationSystemBase.h"
 #include "AI/Navigation/NavigationDataInterface.h"
 #include "Components/ShapeComponent.h"
@@ -228,18 +229,21 @@ void UNavWalkingMode::SimulationTick_Implementation(const FSimulationTickParams&
 		// Find the point on the NavMesh
 		bool bHasNavigationData = false;
 
-		if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
+		if (NavDataInterface.IsValid())
 		{
-			bHasNavigationData = NavDataInterface.Get()->FindMoveAlongSurface(CachedNavLocation, AdjustedDest, OUT DestNavLocation);
-
-			if (bHasNavigationData)
+			if (bSlideAlongNavMeshEdge && CachedNavLocation.HasNodeRef())
 			{
-				AdjustedDest = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(AdjustedDest, UpDirection);
+				bHasNavigationData = NavDataInterface->FindMoveAlongSurface(CachedNavLocation, AdjustedDest, OUT DestNavLocation);
+
+				if (bHasNavigationData)
+				{
+					AdjustedDest = UMovementUtils::ProjectToGravityFloor(DestNavLocation.Location, UpDirection) + UMovementUtils::GetGravityVerticalComponent(AdjustedDest, UpDirection);
+				}
 			}
-		}
-		else
-		{
-			bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavDataInterface.Get());
+			else
+			{
+				bHasNavigationData = FindNavFloor(AdjustedDest, DestNavLocation, NavDataInterface.Get());
+			}
 		}
 
 
@@ -400,25 +404,18 @@ void UNavWalkingMode::Deactivate()
 
 const INavigationDataInterface* UNavWalkingMode::GetNavData() const
 {
-	const UWorld* World = GetWorld();
+	ANavigationData* NavData = nullptr;
 	
-	const AActor* MoverComponentOwner;
-	if (const UMoverComponent* MoverComponent = GetMoverComponent())
+	if (const UWorld* World = GetWorld())
 	{
-		MoverComponentOwner = MoverComponent->GetOwner();
-		if (World == nullptr || World->GetNavigationSystem() == nullptr || MoverComponentOwner == nullptr)
+		const UNavigationSystemV1* NavSys = Cast<UNavigationSystemV1>(World->GetNavigationSystem());
+		if (NavSys && NavMoverComponent)
 		{
-			return nullptr;
+			const FNavAgentProperties& AgentProps = NavMoverComponent->GetNavAgentPropertiesRef();
+			NavData = NavSys->GetNavDataForProps(AgentProps, NavMoverComponent->GetNavLocation());
 		}
 	}
-	else
-	{
-		return nullptr;
-	}
 	
-
-	const INavigationDataInterface* NavData = FNavigationSystem::GetNavDataForActor(*MoverComponentOwner);
-
 	return NavData;
 }
 
