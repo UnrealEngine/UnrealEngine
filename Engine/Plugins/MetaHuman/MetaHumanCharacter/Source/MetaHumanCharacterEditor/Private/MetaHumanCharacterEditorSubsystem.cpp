@@ -609,8 +609,9 @@ void UMetaHumanCharacterEditorSubsystem::CreateMeshFromDNA(TNotNull<const UMetaH
 	const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Face");
 	const FString AssetName = FString::Format(TEXT("{0}_FaceMesh"), { InCharacter->GetName() });
 	const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
-	
-	USkeletalMesh* FaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, PackagePath, AssetName, EMetaHumanImportDNAType::Face);
+
+	const FString UniqueAssetName = MakeUniqueObjectName(InCharacter->GetPackage(), USkeletalMesh::StaticClass(), FName{ AssetName }, EUniqueObjectNameOptions::GloballyUnique).ToString();
+	USkeletalMesh* FaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, PackagePath, UniqueAssetName, EMetaHumanImportDNAType::Face);
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceMesh, InDNAReader, true /*bIsFace*/);
 
 	OutCharacterData->FaceMesh = FaceMesh;
