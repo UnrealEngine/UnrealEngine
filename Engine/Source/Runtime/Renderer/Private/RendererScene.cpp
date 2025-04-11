@@ -4026,11 +4026,13 @@ void FScene::RequestPreloadRuntimeVirtualTexture(class URuntimeVirtualTextureCom
 
 void FScene::InvalidatePathTracedOutput(PathTracing::EInvalidateReason InvalidateReason)
 {
+#if RHI_RAYTRACING
 	if (PathTracing::IsOutputInvalidateAllowed(InvalidateReason))
 	{
 		// NOTE: this is an atomic, so this function is ok to call from any thread
 		++PathTracingInvalidationCounter;
 	}
+#endif
 }
 
 void FScene::InvalidateLumenSurfaceCache_GameThread(UPrimitiveComponent* Component)
