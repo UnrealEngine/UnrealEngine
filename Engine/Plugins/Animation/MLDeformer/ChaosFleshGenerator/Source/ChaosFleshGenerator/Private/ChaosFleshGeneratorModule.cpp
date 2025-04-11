@@ -3,6 +3,7 @@
 #include "MLDeformerEditorToolkit.h"
 #include "PropertyEditorModule.h"
 #include "SFleshGeneratorWidget.h"
+#include "Modules/ModuleManager.h"
 
 namespace UE::Chaos::FleshGenerator
 {
