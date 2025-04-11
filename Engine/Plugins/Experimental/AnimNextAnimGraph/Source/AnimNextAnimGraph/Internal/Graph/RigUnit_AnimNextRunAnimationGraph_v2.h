@@ -37,9 +37,9 @@ struct ANIMNEXTANIMGRAPH_API FRigUnit_AnimNextRunAnimationGraph_v2 : public FRig
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ShowOnlyInnerProperties, ExportAsReference="true"))
 	FAnimNextAnimGraph Graph;
 
-	// LOD to run the graph at
+	// LOD to run the graph at. If this is -1 then the reference pose's source LOD will be used
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
-	int32 LOD = 0;
+	int32 LOD = -1;
 
 	// Reference pose for the graph
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))

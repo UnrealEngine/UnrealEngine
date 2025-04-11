@@ -43,6 +43,8 @@ namespace UE::AnimNext
 		TArray<TArray<FPoseBoneControlAttributeMapping>> SparseDriverJointsToControlAttributesMapPerLOD;
 		TArray<TArray<FPoseBoneControlAttributeMapping>> DenseDriverJointsToControlAttributesMapPerLOD;
 
+		uint32 NumLODs = 0;
+
 		void Init(const UE::AnimNext::FReferencePose* ReferencePose);
 
 	private:

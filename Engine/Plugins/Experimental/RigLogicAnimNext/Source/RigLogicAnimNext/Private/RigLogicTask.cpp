@@ -54,7 +54,7 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 		{
 			if (const FRigLogic* RigLogic = RigRuntimeContext->RigLogic.Get())
 			{
-				const int32 LODLevel = Keyframe->Pose.LODLevel;
+				const int32 LODLevel = FMath::Clamp(Keyframe->Pose.LODLevel, 0, (int32)PoolInstanceData->NumLODs - 1);
 
 				// 1. Feed input curves to RigLogic.
 				FBlendedCurve& Curves = Keyframe->Curves;

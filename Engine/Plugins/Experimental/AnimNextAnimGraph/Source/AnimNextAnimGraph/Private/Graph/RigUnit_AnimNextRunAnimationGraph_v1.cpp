@@ -85,13 +85,19 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	const UE::AnimNext::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
 
-	// TODO: Currently forcing additive flag to false here
-	if (Result.LODPose.ShouldPrepareForLOD(RefPose, LOD, false))
+	int32 DesiredLOD = LOD;
+	if (DesiredLOD == -1)
 	{
-		Result.LODPose.PrepareForLOD(RefPose, LOD, true, false);
+		DesiredLOD = RefPose.GetSourceLODLevel();
 	}
 
-	ensure(Result.LODPose.LODLevel == LOD);
+	// TODO: Currently forcing additive flag to false here
+	if (Result.LODPose.ShouldPrepareForLOD(RefPose, DesiredLOD, false))
+	{
+		Result.LODPose.PrepareForLOD(RefPose, DesiredLOD, true, false);
+	}
+
+	ensure(Result.LODPose.LODLevel == DesiredLOD);
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)
 	FUpdateGraphContext UpdateGraphContext(InstanceRef.Get(), ExecuteContext.GetDeltaTime());
@@ -117,7 +123,7 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	UpdateGraph(UpdateGraphContext);
 	
-	FEvaluateGraphContext EvaluateGraphContext(InstanceRef.Get(), RefPose, LOD);
+	FEvaluateGraphContext EvaluateGraphContext(InstanceRef.Get(), RefPose, DesiredLOD);
 	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 	EvaluateGraph(EvaluateGraphContext, Result);
 

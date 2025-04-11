@@ -35,13 +35,19 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	const UE::AnimNext::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
 
-	// TODO: Currently forcing additive flag to false here
-	if (Result.LODPose.ShouldPrepareForLOD(RefPose, LOD, false))
+	int32 DesiredLOD = LOD;
+	if (DesiredLOD == -1)
 	{
-		Result.LODPose.PrepareForLOD(RefPose, LOD, true, false);
+		DesiredLOD = RefPose.GetSourceLODLevel();
 	}
 
-	ensure(Result.LODPose.LODLevel == LOD);
+	// TODO: Currently forcing additive flag to false here
+	if (Result.LODPose.ShouldPrepareForLOD(RefPose, DesiredLOD, false))
+	{
+		Result.LODPose.PrepareForLOD(RefPose, DesiredLOD, true, false);
+	}
+
+	ensure(Result.LODPose.LODLevel == DesiredLOD);
 
 	// Get a host to run this graph
 	const UAnimNextAnimationGraph* HostGraph = Graph.HostGraph ? Graph.HostGraph.Get() : GetDefault<UAnimNextAnimGraphSettings>()->GetDefaultRunGraphHost();// GetHostGraphToRun(ExecuteContext);
@@ -145,7 +151,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	UpdateGraph(UpdateGraphContext);
 
-	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, LOD);
+	FEvaluateGraphContext EvaluateGraphContext(HostInstance, RefPose, DesiredLOD);
 	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 	EvaluateGraph(EvaluateGraphContext, Result);
 

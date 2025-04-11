@@ -55,13 +55,14 @@ namespace UE::AnimNext
 		CachedDNAIndexMapping = MakeShared<FDNAIndexMapping>();
 		CachedDNAIndexMapping->Init(DNAAsset->GetBehaviorReader().Get(), Skeleton, SkeletalMesh);
 
+		NumLODs = CachedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
+
 		InitBoneIndexMapping(ReferencePose);
 		InitSparseAndDenseDriverJointMapping(ReferencePose);
 	}
 
 	void FRigLogicAnimNextInstanceData::InitBoneIndexMapping(const UE::AnimNext::FReferencePose* ReferencePose)
 	{
-		const uint32 NumLODs = CachedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
 		RigLogicToSkeletonBoneIndexMappingPerLOD.Empty();
 		RigLogicToSkeletonBoneIndexMappingPerLOD.SetNum(NumLODs);
 
@@ -95,8 +96,6 @@ namespace UE::AnimNext
 
 	void FRigLogicAnimNextInstanceData::InitSparseAndDenseDriverJointMapping(const UE::AnimNext::FReferencePose* ReferencePose)
 	{
-		const uint32 NumLODs = CachedRigRuntimeContext->VariableJointIndicesPerLOD.Num();
-
 		// Populate driver joint to raw control attribute mapping (used to feed RigLogic with inputs from the joint hierarchy)
 		SparseDriverJointsToControlAttributesMapPerLOD.Empty();
 		DenseDriverJointsToControlAttributesMapPerLOD.Empty();
