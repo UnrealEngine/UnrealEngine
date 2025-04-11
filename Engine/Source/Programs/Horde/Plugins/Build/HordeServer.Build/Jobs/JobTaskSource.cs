@@ -714,6 +714,11 @@ namespace HordeServer.Jobs
 		/// <inheritdoc/>
 		public override Task<Task<CreateLeaseOptions?>> AssignLeaseAsync(IAgent agent, CancellationToken cancellationToken)
 		{
+			if (agent.Mode == AgentMode.Workstation)
+			{
+				return Task.FromResult(SkipAsync(cancellationToken));
+			}
+			
 			QueueWaiter waiter = new QueueWaiter(agent);
 			lock (_lockObject)
 			{

@@ -150,7 +150,7 @@ namespace HordeServer.Tasks
 		/// <inheritdoc/>
 		public override async Task<Task<CreateLeaseOptions?>> AssignLeaseAsync(IAgent agent, CancellationToken cancellationToken)
 		{
-			if (!_settings.CurrentValue.EnableConformTasks || !_buildConfig.CurrentValue.EnableConformTasks)
+			if (!_settings.CurrentValue.EnableConformTasks || !_buildConfig.CurrentValue.EnableConformTasks || agent.Mode == AgentMode.Workstation)
 			{
 				return SkipAsync(cancellationToken);
 			}
