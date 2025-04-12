@@ -15,6 +15,7 @@
 
 #include "MetaHumanNetworkLiveLinkSourcePacket.h"
 #include "MetaHumanNetworkLiveLinkSubjectSettings.h"
+#include "MetaHumanNetworkLiveLinkSettings.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanNetworkLiveLinkSource);
 
@@ -235,6 +236,11 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
 				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
 				SubjectSettings->Role = Role;
+
+				const UMetaHumanNetworkLiveLinkSettings* DefaultSettings = GetDefault<UMetaHumanNetworkLiveLinkSettings>();
+
+				SubjectSettings->bHeadOrientation = DefaultSettings->bHeadOrientation;
+				SubjectSettings->bHeadTranslation = DefaultSettings->bHeadTranslation;
 		
 				FLiveLinkSubjectPreset Preset;
 				Preset.Key = LiveLinkSubjectKey;

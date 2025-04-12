@@ -47,5 +47,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Controls", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	double FocalLength = -1;
 
+	virtual void SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject) override;
+
 	virtual void CaptureNeutralHeadTranslation() override;
 };

@@ -3,6 +3,7 @@
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
 
 #include "MetaHumanVideoBaseLiveLinkSubject.h"
+#include "MetaHumanVideoLiveLinkSettings.h"
 
 #if WITH_EDITOR
 void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -46,4 +47,15 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::CaptureNeutralHeadTranslation()
 	VideoSubject->MarkNeutralFrame();
 
 	Super::CaptureNeutralHeadTranslation();
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject)
+{
+	Super::SetSubject(InSubject);
+
+	const UMetaHumanVideoLiveLinkSettings* DefaultSettings = GetDefault<UMetaHumanVideoLiveLinkSettings>();
+
+	bHeadOrientation = DefaultSettings->bHeadOrientation;
+	bHeadTranslation = DefaultSettings->bHeadTranslation;
+	MonitorImage = DefaultSettings->MonitorImage;
 }

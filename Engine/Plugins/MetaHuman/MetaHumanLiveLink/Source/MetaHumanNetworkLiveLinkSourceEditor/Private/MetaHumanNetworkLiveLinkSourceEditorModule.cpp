@@ -4,14 +4,21 @@
 
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "ISettingsModule.h"
 
 #include "MetaHumanNetworkLiveLinkSourceCustomization.h"
 
 #include "MetaHumanNetworkDiscovery.h"
 #include "MetaHumanNetworkLiveLinkSourceSettings.h"
+#include "MetaHumanNetworkLiveLinkSettings.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanNetworkLiveLinkSourceEditor"
 
 void FMetaHumanNetworkLiveLinkSourceEditorModule::StartupModule()
 {
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMetaHumanNetworkLiveLinkSourceEditorModule::PostEngineInit);
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FMetaHumanNetworkLiveLinkSourceEditorModule::EnginePreExit);
+
 	const FName& SettingsName = UMetaHumanNetworkLiveLinkSourceSettings::StaticClass()->GetFName();
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditorModule.RegisterCustomClassLayout(SettingsName, FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanNetworkLiveLinkSourceCustomization::MakeInstance));
@@ -43,4 +50,29 @@ TSharedRef<FMetaHumanNetworkDiscovery> FMetaHumanNetworkLiveLinkSourceEditorModu
 	return Discovery.ToSharedRef();
 }
 
+void FMetaHumanNetworkLiveLinkSourceEditorModule::PostEngineInit()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		UMetaHumanNetworkLiveLinkSettings* Settings = GetMutableDefault<UMetaHumanNetworkLiveLinkSettings>();
+		check(Settings);
+
+		SettingsModule->RegisterSettings("Project", "Plugins", "MetaHuman LiveLink Network",
+			LOCTEXT("MetaHumanSettingsName", "MetaHuman LiveLink (Network)"),
+			LOCTEXT("MetaHumanDescription", "Configure MetaHuman Network LiveLink."),
+			Settings
+		);
+	}
+}
+
+void FMetaHumanNetworkLiveLinkSourceEditorModule::EnginePreExit()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHuman LiveLink Network");
+	}
+}
+
 IMPLEMENT_MODULE(FMetaHumanNetworkLiveLinkSourceEditorModule, MetaHumanNetworkLiveLinkSourceEditor)
+
+#undef LOCTEXT_NAMESPACE

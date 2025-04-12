@@ -8,9 +8,13 @@
 #include "MetaHumanAudioLiveLinkSourceCustomization.h"
 #include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
 #include "MetaHumanAudioBaseLiveLinkSubjectCustomization.h"
+#include "MetaHumanVideoLiveLinkSettings.h"
 
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "ISettingsModule.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanLocalLiveLinkSourceEditor"
 
 
 
@@ -24,10 +28,16 @@ public:
 
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> ClassesToUnregisterOnShutdown;
+
+	void PostEngineInit();
+	void EnginePreExit();
 };
 
 void FMetaHumanLocalLiveLinkSourceEditorModule::StartupModule()
 {
+	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMetaHumanLocalLiveLinkSourceEditorModule::PostEngineInit);
+	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FMetaHumanLocalLiveLinkSourceEditorModule::EnginePreExit);
+
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	// RegisterCustomClassLayout of base class last in order to ensure derived classes are applied first
@@ -58,4 +68,29 @@ void FMetaHumanLocalLiveLinkSourceEditorModule::ShutdownModule()
 	}
 }
 
+void FMetaHumanLocalLiveLinkSourceEditorModule::PostEngineInit()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		UMetaHumanVideoLiveLinkSettings* Settings = GetMutableDefault<UMetaHumanVideoLiveLinkSettings>();
+		check(Settings);
+
+		SettingsModule->RegisterSettings("Project", "Plugins", "MetaHuman LiveLink Video",
+			LOCTEXT("MetaHumanSettingsName", "MetaHuman LiveLink (Video)"),
+			LOCTEXT("MetaHumanDescription", "Configure MetaHuman Video LiveLink."),
+			Settings
+		);
+	}
+}
+
+void FMetaHumanLocalLiveLinkSourceEditorModule::EnginePreExit()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->UnregisterSettings("Project", "Plugins", "MetaHuman LiveLink Video");
+	}
+}
+
 IMPLEMENT_MODULE(FMetaHumanLocalLiveLinkSourceEditorModule, MetaHumanLocalLiveLinkSourceEditor)
+
+#undef LOCTEXT_NAMESPACE

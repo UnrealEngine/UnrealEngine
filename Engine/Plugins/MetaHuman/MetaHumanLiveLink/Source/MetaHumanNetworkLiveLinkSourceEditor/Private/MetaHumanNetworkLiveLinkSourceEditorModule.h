@@ -21,4 +21,7 @@ public:
 private:
 	
 	TSharedPtr<FMetaHumanNetworkDiscovery> Discovery;
+
+	void PostEngineInit();
+	void EnginePreExit();
 };
