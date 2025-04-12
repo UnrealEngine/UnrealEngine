@@ -13,6 +13,8 @@
 #include "Engine/Blueprint.h"
 #include "Engine/SkeletalMesh.h"
 #include "K2Node_CallFunction.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Misc/RuntimeErrors.h"
 
 #define LOCTEXT_NAMESPACE "VerifyMetaHumanCharacter"
@@ -38,7 +40,12 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 
 	// 1002	MH Actor Blueprint	Skeletal Components	No skeletal mesh components detected, you need at least a Body and Face component - redundant
 
-	if (USkeletalMeshComponent* BodyComponent = Cast<USkeletalMeshComponent>(MainBP->FindTemplateByName(TEXT("Body"))))
+	USkeletalMeshComponent* BodyComponent = Cast<USkeletalMeshComponent>(MainBP->FindTemplateByName(TEXT("Body")));
+	if (USCS_Node* Node = MainBP->SimpleConstructionScript->FindSCSNode("Body"))
+	{
+		BodyComponent = Cast<USkeletalMeshComponent>(Node->GetActualComponentTemplate(Cast<UBlueprintGeneratedClass>(MainBP->GeneratedClass)));
+	}
+	if (BodyComponent != nullptr)
 	{
 		if (BodyComponent->GetPhysicsAsset() == nullptr)
 		{
@@ -88,7 +95,12 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 		Report->AddError({FText::Format(LOCTEXT("MissingBodyComponent", "The Asset {AssetName} has no skeletal mesh component named \"Body\""), Args), ToVerify});
 	}
 
-	if (USkeletalMeshComponent* FaceComponent = Cast<USkeletalMeshComponent>(MainBP->FindTemplateByName(TEXT("Face"))))
+	USkeletalMeshComponent* FaceComponent = Cast<USkeletalMeshComponent>(MainBP->FindTemplateByName(TEXT("Face")));
+	if (USCS_Node* Node = MainBP->SimpleConstructionScript->FindSCSNode("Face"))
+	{
+		FaceComponent = Cast<USkeletalMeshComponent>(Node->GetActualComponentTemplate(Cast<UBlueprintGeneratedClass>(MainBP->GeneratedClass)));
+	}
+	if (FaceComponent != nullptr)
 	{
 		if (FaceComponent->GetPhysicsAsset() == nullptr)
 		{
@@ -140,20 +152,16 @@ void UVerifyMetaHumanCharacter::Verify_Implementation(const UObject* ToVerify, U
 	// 1005	MH Actor Blueprint	Construction Script	No leader pose construction script detected, body and head might not be bound together during animation
 	bool bCallsSetLeaderPose = false;
 	const FName LeaderPoseFunctionName = GET_FUNCTION_NAME_CHECKED(USkeletalMeshComponent, SetLeaderPoseComponent);
-	for (const TObjectPtr<UEdGraph>& Page : MainBP->UbergraphPages)
+	for (const TObjectPtr<UEdGraph>& Graph : MainBP->FunctionGraphs)
 	{
-		check(Page);
-		if (Page->GetName() == TEXT("ConstructionScript"))
+		for (const TObjectPtr<UEdGraphNode>& Node : Graph->Nodes)
 		{
-			for (const TObjectPtr<UEdGraphNode>& Node : Page->Nodes)
+			if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
 			{
-				if (UK2Node_CallFunction* CallNode = Cast<UK2Node_CallFunction>(Node))
+				if (CallNode->GetFunctionName() == LeaderPoseFunctionName)
 				{
-					if (CallNode->GetFunctionName() == LeaderPoseFunctionName)
-					{
-						bCallsSetLeaderPose = true;
-						break;
-					}
+					bCallsSetLeaderPose = true;
+					break;
 				}
 			}
 		}
