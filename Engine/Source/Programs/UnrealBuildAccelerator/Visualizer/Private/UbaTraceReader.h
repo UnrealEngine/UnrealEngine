@@ -109,6 +109,7 @@ namespace uba
 			Vector<u64> memAvail;
 			Vector<float> cpuLoad;
 			Vector<u16> connectionCount;
+			Vector<u32> reconnectIndices;
 
 			Vector<TString> summary;
 			UnorderedMap<CasKey, u32> fetchedFilesActive;

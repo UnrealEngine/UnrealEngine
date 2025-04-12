@@ -436,6 +436,15 @@ namespace uba
 					continue;
 				if (oldSession.disconnectTime == ~u64(0))
 					break;
+				u32 updateCount = u32(oldSession.updates.size());
+				oldSession.networkSend.resize(updateCount);
+				oldSession.networkRecv.resize(updateCount);
+				oldSession.ping.resize(updateCount);
+				oldSession.memAvail.resize(updateCount);
+				oldSession.cpuLoad.resize(updateCount);
+				oldSession.connectionCount.resize(updateCount);
+
+				oldSession.reconnectIndices.push_back(updateCount);
 				oldSession.isReset = true;
 				oldSession.disconnectTime = ~u64(0);
 				oldSession.proxyName.clear();
