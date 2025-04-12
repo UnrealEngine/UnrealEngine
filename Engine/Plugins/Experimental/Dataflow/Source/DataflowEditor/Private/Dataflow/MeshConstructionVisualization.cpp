@@ -408,6 +408,9 @@ namespace UE::Dataflow
 				CreateColorEntryWidget(FaceNormalColorEntryWidget, LOCTEXT("MeshVisualization_FaceNormalColor", "Color")),
 				FText::GetEmpty(), true);
 
+			// Disabled for now
+			// TODO: Optimize this functionality
+#if 0
 			MenuBuilder.AddWidget(SNew(SSpacer).Size(SpacerSize), FText::GetEmpty(), false, false);
 			MenuBuilder.AddWidget(SNew(SSpacer).Size(SpacerSize), FText::GetEmpty(), false, false);
 
@@ -421,6 +424,7 @@ namespace UE::Dataflow
 				IgnoreOccludedTrianglesToggleAction,
 				NAME_None,
 				EUserInterfaceActionType::ToggleButton);
+#endif
 		}
 		MenuBuilder.EndSection();
 	}

@@ -149,7 +149,11 @@ void FDataflowConstructionScene::FDebugMesh::Build(const TArray<TObjectPtr<UDyna
 		}
 	}
 
+	// Disable it for now
+	// TODO: Optimize this
+#if 0
 	Spatial = UE::Geometry::FDynamicMeshAABBTree3(&ResultMesh, true);
+#endif
 }
 
 void FDataflowConstructionScene::UpdateDynamicMeshComponents()

@@ -63,7 +63,7 @@ namespace UE::Dataflow
 
 		float DistanceCutoff = 500.f;
 
-		bool bIgnoreOccludedTriangles = true;
+		bool bIgnoreOccludedTriangles = false;
 	};
 }
 
