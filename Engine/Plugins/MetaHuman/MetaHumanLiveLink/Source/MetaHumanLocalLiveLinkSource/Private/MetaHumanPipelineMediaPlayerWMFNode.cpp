@@ -23,7 +23,15 @@ THIRD_PARTY_INCLUDES_END
 
 namespace UE::MetaHuman::Pipeline
 {
-	
+
+TAutoConsoleVariable<float> CVarFixedWebcamRate
+{
+	TEXT("mh.LiveLink.FixedWebcamRate"),
+	0,
+	TEXT("Run the webcam used in LiveLink realtime animation processing at a fixed frame rate."),
+	ECVF_Default
+};
+
 class SampleGrabberCallback : public IMFSampleGrabberSinkCallback
 {
 public:
@@ -47,15 +55,8 @@ public:
 	HRESULT OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleBuffer, DWORD InSampleSize);
 	HRESULT OnShutdown() { return S_OK; }
 
-	class VideoSample
-	{
-	public:
-		TArray<uint8> Data;
-		double SampleTime = 0;
-	};
-
 	FCriticalSection VideoSampleMutex;
-	TArray<VideoSample> VideoSamples;
+	TArray<FVideoSample> VideoSamples;
 
 private:
 
@@ -102,7 +103,7 @@ HRESULT SampleGrabberCallback::OnProcessSample(REFGUID, DWORD, LONGLONG InSample
 
 		if (SUCCEEDED(Result))
 		{
-			VideoSample VideoSample;
+			FVideoSample VideoSample;
 			VideoSample.Data.SetNumUninitialized(InSampleSize);
 			FMemory::Memcpy(VideoSample.Data.GetData(), InSampleData, InSampleSize);
 
@@ -132,29 +133,23 @@ bool FMediaPlayerWMFNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 		return false;
 	}
 
-	return true;
-}
+	NodeStart = FPlatformTime::Seconds();
+	FixedFPS = CVarFixedWebcamRate.GetValueOnAnyThread();
 
-template <class T> void SafeRelease(T** InPointer)
-{
-	if (*InPointer)
-	{
-		(*InPointer)->Release();
-		*InPointer = nullptr;
-	}
+	return true;
 }
 
 bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	double Start = FPlatformTime::Seconds();
 
-	SampleGrabberCallback::VideoSample VideoSample;
-
 	FUEImageDataType Image;
 	FAudioDataType Audio;
 	double ImageSampleTime = 0;
 	double AudioSampleTime = 0;
 	bool bDroppedFrame = false;
+
+	int32 Frame = InPipelineData->GetFrameNumber();
 
 	while (true)
 	{
@@ -183,8 +178,16 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 
 				bDroppedFrame = NumVideoSamples > 1;
 
-				break;
+				if (FixedFPS == 0)
+				{
+					break;
+				}
 			}
+		}
+
+		if (FixedFPS > 0 && FPlatformTime::Seconds() > NodeStart + Frame / FixedFPS && !VideoSample.Data.IsEmpty())
+		{
+			break;
 		}
 
 		FPlatformProcess::Sleep(SampleWaitTime);
@@ -193,6 +196,15 @@ bool FMediaPlayerWMFNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 	bIsFirstFrame = false;
 
 	ConvertSample(FIntPoint(Width, Height), Stride, Format, VideoSample.Data.GetData(), Image);
+
+	if (FixedFPS > 0 && Width > 50 && Height > 50) // Some indication that its a duplicated frame
+	{
+		uint8* SampleData = VideoSample.Data.GetData();
+		for (int32 Y = 0; Y < 50; ++Y, SampleData += Stride)
+		{
+			FMemory::Memset(SampleData, 0, 50);
+		}
+	}
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
 	InPipelineData->SetData<FAudioDataType>(Pins[1], MoveTemp(Audio));

@@ -10,6 +10,13 @@
 namespace UE::MetaHuman::Pipeline
 {
 
+class FVideoSample
+{
+public:
+	TArray<uint8> Data;
+	double SampleTime = 0;
+};
+
 class FMediaPlayerNode : public FNode
 {
 public:
@@ -35,6 +42,15 @@ protected:
 
 	const double StartWaitTime = 0.1;
 	const double SampleWaitTime = 0.001;
+
+	template <class T> void SafeRelease(T** InPointer)
+	{
+		if (*InPointer)
+		{
+			(*InPointer)->Release();
+			*InPointer = nullptr;
+		}
+	}
 };
 
 }

@@ -4,21 +4,51 @@
 
 #include "MetaHumanPipelineMediaPlayerUENode.h"
 #include "MetaHumanPipelineMediaPlayerWMFNode.h"
+#include "MetaHumanPipelineMediaPlayerWMFReaderNode.h"
 
 #include "Async/Async.h"
 
 
 
+TAutoConsoleVariable<FString> CVarMetaHumanLiveLinkMediaPlayer
+{
+	TEXT("mh.LiveLink.MediaPlayer"),
+	"WMF",
+	TEXT("Controls which media player is used. Options are \"WMF\", \"WMFReader\" or \"UE\""),
+	ECVF_Default
+};
+
 FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanVideoLiveLinkSubjectSettings* InSettings) : FMetaHumanVideoBaseLiveLinkSubject(InLiveLinkClient, InSourceGuid, InSubjectName, InSettings)
 {
 	if (InSettings->MediaSourceCreateParams.VideoURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL))
 	{
-		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayer");
+		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
 	}
 	else
 	{
-		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayer");
+		const FString MediaPlayerType = CVarMetaHumanLiveLinkMediaPlayer.GetValueOnAnyThread();
+
+		if (MediaPlayerType == "WMF")
+		{
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
+		}
+		else if (MediaPlayerType == "WMFReader")
+		{
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFReaderNode>("MediaPlayerWMFReader");
+		}
+		else if (MediaPlayerType == "UE")
+		{ 
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Unknown media player option: %s"), *MediaPlayerType);
+
+			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
+		}
 	}
+
+	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Using media player: %s"), *MediaPlayer->Name);
 
 	MediaPlayer->StartTimeout = InSettings->MediaSourceCreateParams.StartTimeout;
 	MediaPlayer->FormatWaitTime = InSettings->MediaSourceCreateParams.FormatWaitTime;
@@ -57,9 +87,12 @@ void FMetaHumanVideoLiveLinkSubject::MediaSamplerMain()
 		return;
 	}
 
+	int32 Frame = 0;
+
 	while (IsRunning())
 	{
 		PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+		PipelineData->SetFrameNumber(Frame++);
 		if (!MediaPlayer->Process(PipelineData))
 		{
 			SetError(PipelineData->GetErrorNodeMessage());

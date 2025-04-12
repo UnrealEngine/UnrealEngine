@@ -37,11 +37,15 @@ private:
 
 	IMFMediaSession* Session = nullptr;
 	class SampleGrabberCallback *SampleGrabber = nullptr;
+	FVideoSample VideoSample;
 
 	uint32 Width = 0;
 	uint32 Height = 0;
 	int32 Stride = 0;
 	EMediaTextureSampleFormat Format = EMediaTextureSampleFormat::Undefined;
+
+	float FixedFPS = 0;
+	double NodeStart = 0;
 };
 
 }

@@ -48,9 +48,12 @@ void FMetaHumanAudioLiveLinkSubject::MediaSamplerMain()
 		return;
 	}
 
+	int32 Frame = 0;
+
 	while (IsRunning())
 	{
 		PipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+		PipelineData->SetFrameNumber(Frame++);
 		if (!MediaPlayer->Process(PipelineData))
 		{
 			SetError(PipelineData->GetErrorNodeMessage());
