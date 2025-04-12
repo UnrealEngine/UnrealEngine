@@ -25,8 +25,10 @@ void SMediaViewerLibrary::PrivateRegisterAttributes(FSlateAttributeDescriptor::F
 {
 }
 
-void SMediaViewerLibrary::Construct(const FArguments& InArgs, const IMediaViewerLibraryWidget::FArgs& InMediaViewerLibraryArgs)
+void SMediaViewerLibrary::Construct(const FArguments& InArgs, const IMediaViewerLibraryWidget::FArgs& InMediaViewerLibraryArgs,
+	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
+	Delegates = InDelegates;
 	Library = MakeShared<FMediaViewerLibrary>(InMediaViewerLibraryArgs.LibraryArgs);
 	Library->GetOnChanged().BindSP(this, &SMediaViewerLibrary::OnLibraryChanged);
 
@@ -102,7 +104,7 @@ TSharedRef<class ITableRow> SMediaViewerLibrary::OnGenerateItemRow(IMediaViewerL
 {
 	if (InEntry.ItemId.IsValid())
 	{
-		return SNew(SMediaViewerLibraryItem, InOwningTable, Library.ToSharedRef(), InEntry);
+		return SNew(SMediaViewerLibraryItem, InOwningTable, Library.ToSharedRef(), InEntry, Delegates.ToSharedRef());
 	}
 
 	return SNew(SMediaViewerLibraryGroup, InOwningTable, Library.ToSharedRef(), InEntry.GroupId);

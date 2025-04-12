@@ -3,7 +3,6 @@
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 
 #include "DetailLayoutBuilder.h"
-#include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryGroup.h"
 #include "Library/MediaViewerLibraryItem.h"

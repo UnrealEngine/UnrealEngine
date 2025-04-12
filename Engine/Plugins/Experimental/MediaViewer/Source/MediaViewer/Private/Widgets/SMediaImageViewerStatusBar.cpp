@@ -28,12 +28,11 @@ void SMediaImageViewerStatusBar::PrivateRegisterAttributes(FSlateAttributeDescri
 }
 
 void SMediaImageViewerStatusBar::Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, 
-	const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	Position = InPosition;
-	GetImageViewerDelegate = InDelegates->GetImageViewer;
-	PixelLocationDelegate = InDelegates->GetPixelCoordinates;
-	check(PixelLocationDelegate.IsBound());
+	Delegates = InDelegates;
+	check(Delegates->GetPixelCoordinates.IsBound());
 
 	ChildSlot
 	[
@@ -43,7 +42,7 @@ void SMediaImageViewerStatusBar::Construct(const FArguments& InArgs, EMediaImage
 
 TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -111,7 +110,7 @@ TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 
 FText SMediaImageViewerStatusBar::GetResolutionLabel() const
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		return FText::Format(
 			LOCTEXT("Size", "{0} x {1}"),
@@ -125,14 +124,14 @@ FText SMediaImageViewerStatusBar::GetResolutionLabel() const
 
 FText SMediaImageViewerStatusBar::GetColorPickerLabel() const
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid() || !ImageViewer->IsValid())
 	{
 		return INVTEXT("-");
 	}
 
-	const FIntPoint PixelCoordinates = PixelLocationDelegate.Execute(Position);
+	const FIntPoint PixelCoordinates = Delegates->GetPixelCoordinates.Execute(Position);
 
 	if (PixelCoordinates.X < 0 || PixelCoordinates.Y < 0)
 	{

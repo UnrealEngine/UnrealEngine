@@ -160,7 +160,9 @@ TSharedPtr<FSlateBrush> FMaterialInterfaceImageViewer::FItem::CreateThumbnail()
 		CreateRenderTargetThumbnail();
 	}
 
-	return MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(RenderTarget, FVector2D(RenderTarget->GetSurfaceWidth(), RenderTarget->GetSurfaceDepth()));
+
+	return ThumbnailBrush;
 }
 
 TSharedPtr<FMediaImageViewer> FMaterialInterfaceImageViewer::FItem::CreateImageViewer() const

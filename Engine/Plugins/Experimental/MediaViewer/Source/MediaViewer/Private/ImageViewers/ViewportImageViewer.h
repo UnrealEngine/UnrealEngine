@@ -7,7 +7,6 @@
 #include "UObject/GCObject.h"
 
 #include "ImageViewers/TextureMipCache.h"
-#include "IMediaViewerModule.h"
 #include "Templates/SharedPointer.h"
 
 #include "ViewportImageViewer.generated.h"

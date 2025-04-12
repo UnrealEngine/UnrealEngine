@@ -42,6 +42,7 @@ struct FMediaViewerDelegates
 	DECLARE_DELEGATE_RetVal(TSharedPtr<FUICommandList>, FGetCommandList)
 
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<FMediaImageViewer>, FGetImageViewer, EMediaImageViewerPosition)
+	DECLARE_DELEGATE_TwoParams(FSetImageViewer, EMediaImageViewerPosition, const TSharedRef<FMediaImageViewer>&)
 	DECLARE_DELEGATE_OneParam(FSimpleForPosition, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_RetVal_OneParam(FIntPoint, FGetLocationForPosition, EMediaImageViewerPosition)
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FGetBoolForPosition, EMediaImageViewerPosition)
@@ -129,6 +130,9 @@ struct FMediaViewerDelegates
 
 	/** Gets the image viewer in the given position. */
 	FGetImageViewer GetImageViewer;
+
+	/** Sets the image viewer in the given position. */
+	FSetImageViewer SetImageViewer;
 
 	/** Gets the pixel coordinates hovered by the mouse for the image viewer in the given position. */
 	FGetLocationForPosition GetPixelCoordinates;

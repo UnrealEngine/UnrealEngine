@@ -82,7 +82,9 @@ TSharedPtr<FSlateBrush> FColorImageViewer::FItem::CreateThumbnail()
 		return nullptr;
 	}
 
-	return MakeShared<FSlateColorBrush>(LoadFromString(StringValue));
+	TSharedRef<FSlateColorBrush> ThumbnailBrush = MakeShared<FSlateColorBrush>(LoadFromString(StringValue));
+
+	return ThumbnailBrush;
 }
 
 TSharedPtr<FMediaImageViewer> FColorImageViewer::FItem::CreateImageViewer() const

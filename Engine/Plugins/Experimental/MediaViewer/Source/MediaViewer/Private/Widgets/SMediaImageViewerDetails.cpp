@@ -23,12 +23,12 @@ void SMediaImageViewerDetails::PrivateRegisterAttributes(FSlateAttributeDescript
 }
 
 void SMediaImageViewerDetails::Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, 
-	const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	Position = InPosition;
-	GetImageViewerDelegate = InDelegates->GetImageViewer;
+	Delegates = InDelegates;
 
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -73,7 +73,7 @@ void SMediaImageViewerDetails::Construct(const FArguments& InArgs, EMediaImageVi
 
 TSharedRef<SWidget> SMediaImageViewerDetails::CreatePanelSettings()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -81,7 +81,7 @@ TSharedRef<SWidget> SMediaImageViewerDetails::CreatePanelSettings()
 	}
 
 	PanelDetailsView = FMediaViewerUtils::CreateStructDetailsView(
-		ImageViewer->GetPanelSettingsOnScope(),
+		MakeShared<FStructOnScope>(FMediaImageViewerPanelSettings::StaticStruct(), reinterpret_cast<uint8*>(&ImageViewer->GetPanelSettings())),
 		LOCTEXT("PanelSettings", "Panel"),
 		ImageViewer.Get()
 	);
@@ -91,7 +91,7 @@ TSharedRef<SWidget> SMediaImageViewerDetails::CreatePanelSettings()
 
 TSharedRef<SWidget> SMediaImageViewerDetails::CreatePaintSettings()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -99,7 +99,7 @@ TSharedRef<SWidget> SMediaImageViewerDetails::CreatePaintSettings()
 	}
 
 	PaintDetailsView = FMediaViewerUtils::CreateStructDetailsView(
-		ImageViewer->GetPaintSettingsOnScope(),
+		MakeShared<FStructOnScope>(FMediaImagePaintSettings::StaticStruct(), reinterpret_cast<uint8*>(&ImageViewer->GetPaintSettings())),
 		LOCTEXT("PaintSettings", "Media (Base)"),
 		ImageViewer.Get()
 	);
@@ -109,7 +109,7 @@ TSharedRef<SWidget> SMediaImageViewerDetails::CreatePaintSettings()
 
 TSharedPtr<SWidget> SMediaImageViewerDetails::CreateCustomSettings()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{

@@ -125,7 +125,9 @@ TSharedPtr<FSlateBrush> FMediaTextureImageViewer::FItem::CreateThumbnail()
 		return nullptr;
 	}
 
-	return MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(MediaTexture->GetSurfaceWidth(), MediaTexture->GetSurfaceDepth()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(MediaTexture, FVector2D(MediaTexture->GetSurfaceWidth(), MediaTexture->GetSurfaceDepth()));
+
+	return ThumbnailBrush;
 }
 
 TSharedPtr<FMediaImageViewer> FMediaTextureImageViewer::FItem::CreateImageViewer() const

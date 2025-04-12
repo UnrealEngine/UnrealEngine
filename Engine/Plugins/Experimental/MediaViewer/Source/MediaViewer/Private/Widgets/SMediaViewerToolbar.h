@@ -35,7 +35,7 @@ public:
 
 	virtual ~SMediaViewerToolbar() override = default;
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaViewerDelegates>& InDelegates);
+	void Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 	//~ Begin FNotifyHook
 	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
@@ -54,9 +54,6 @@ protected:
 	TSharedRef<SWidget> GetBackgroundTextureSettingsWidget() const;
 
 	TSharedRef<SWidget> MakeViewMenu();
-
-	bool OnAssetDraggedOver(TArrayView<FAssetData> InAssetData) const;
-	void OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssetData);
 
 	FText GetScaleMenuLabel(EMediaImageViewerPosition InPosition) const;
 	TSharedRef<SWidget> MakeScaleMenu(EMediaImageViewerPosition InPosition) const;

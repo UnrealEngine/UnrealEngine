@@ -16,6 +16,7 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/MediaViewerLibraryItemDragDropOperation.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -34,13 +35,21 @@ void SMediaViewerLibraryItem::PrivateRegisterAttributes(FSlateAttributeDescripto
 }
 
 void SMediaViewerLibraryItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwningTable, 
-	const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem)
+	const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem,
+	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	LibraryWeak = InLibrary;
 	GroupItem = InGroupItem;
+	Delegates = InDelegates;
+
+	Item = InLibrary->GetItem(InGroupItem.ItemId);
+
+	if (!Item.IsValid())
+	{
+		return;
+	}
 
 	TSharedPtr<FMediaViewerLibraryGroup> Group = InLibrary->GetGroup(GroupItem.GroupId);
-	TSharedPtr<FMediaViewerLibraryItem> Item = InLibrary->GetItem(InGroupItem.ItemId);
 
 	SetCursor(EMouseCursor::Hand);
 
@@ -194,8 +203,6 @@ FReply SMediaViewerLibraryItem::OnUseButtonClicked(EMediaImageViewerPosition InP
 		return FReply::Handled();
 	}
 
-	TSharedPtr<FMediaViewerLibraryItem> Item = Library->GetItem(GroupItem.ItemId);
-
 	if (!Item.IsValid())
 	{
 		return FReply::Handled();
@@ -208,8 +215,7 @@ FReply SMediaViewerLibraryItem::OnUseButtonClicked(EMediaImageViewerPosition InP
 		return FReply::Handled();
 	}
 
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-	Module.SetImage(InPosition, ImageViewer.ToSharedRef());
+	Delegates->SetImageViewer.Execute(InPosition, ImageViewer.ToSharedRef());
 
 	return FReply::Handled();
 }
@@ -229,13 +235,6 @@ FReply SMediaViewerLibraryItem::OnRemoveButtonClicked()
 	TSharedPtr<FMediaViewerLibrary> Library = LibraryWeak.Pin();
 
 	if (!Library.IsValid())
-	{
-		return FReply::Handled();
-	}
-
-	TSharedPtr<FMediaViewerLibraryItem> Item = Library->GetItem(GroupItem.ItemId);
-
-	if (!Item.IsValid())
 	{
 		return FReply::Handled();
 	}

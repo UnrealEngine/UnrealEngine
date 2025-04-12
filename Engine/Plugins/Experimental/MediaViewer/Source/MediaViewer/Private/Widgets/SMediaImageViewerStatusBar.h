@@ -30,12 +30,11 @@ public:
 
 	virtual ~SMediaImageViewerStatusBar() override = default;
 
-	void Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates);
+	void Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 protected:
 	EMediaImageViewerPosition Position;
-	FMediaViewerDelegates::FGetImageViewer GetImageViewerDelegate;
-	FMediaViewerDelegates::FGetLocationForPosition PixelLocationDelegate;
+	TSharedPtr<FMediaViewerDelegates> Delegates;
 
 	TSharedRef<SWidget> BuildStatusBar();
 

@@ -15,11 +15,11 @@
 #include "Math/Vector2D.h"
 #include "MediaViewer.h"
 #include "MediaViewerCommands.h"
-#include "SAssetDropTarget.h"
 #include "Widgets/Layout/SScissorRectBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SMediaImageViewerStatusBar.h"
 #include "Widgets/SMediaViewer.h"
+#include "Widgets/SMediaViewerDropTarget.h"
 
 #define LOCTEXT_NAMESPACE "SMediaImageViewerOverlay"
 
@@ -40,12 +40,12 @@ void SMediaImageViewerOverlay::PrivateRegisterAttributes(FSlateAttributeDescript
 }
 
 void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageViewerPosition InPosition, 
-	const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+	const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	Position = InPosition;
-	GetImageViewerDelegate = InDelegates->GetImageViewer;
+	Delegates = InDelegates;
 
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -93,7 +93,7 @@ void SMediaImageViewerOverlay::Construct(const FArguments& InArgs, EMediaImageVi
 
 TSharedPtr<FMediaImageViewer> SMediaImageViewerOverlay::GetImageViewer() const
 {
-	return GetImageViewerDelegate.Execute(Position);
+	return Delegates->GetImageViewer.Execute(Position);
 }
 
 const TSharedRef<FUICommandList>& SMediaImageViewerOverlay::GetCommandList() const
@@ -113,7 +113,7 @@ FIntPoint SMediaImageViewerOverlay::GetImageViewerPixelCoordinates() const
 
 FVector2f SMediaImageViewerOverlay::GetImageViewerPixelCoordinates_Exact() const
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -137,7 +137,7 @@ FVector2f SMediaImageViewerOverlay::GetImageViewerPixelCoordinates_Exact() const
 
 bool SMediaImageViewerOverlay::IsCursorOverImageViewer() const
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -201,7 +201,7 @@ FReply SMediaImageViewerOverlay::OnMouseButtonDown(const FGeometry& InMyGeometry
 			return FReply::Handled();
 		}
 
-		if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+		if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 		{
 			const FInputEventState EventState(nullptr, InMouseEvent.GetEffectingButton(), IE_Pressed);
 
@@ -295,7 +295,7 @@ void SMediaImageViewerOverlay::UpdateMouse(const TOptional<FIntPoint>& InMousePo
 
 	if (InMousePosition.IsSet())
 	{
-		if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+		if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 		{
 			ImageViewer->OnMouseMove(InMousePosition.GetValue());
 		}
@@ -317,7 +317,7 @@ void SMediaImageViewerOverlay::OnDragButtonUp(FName InKeyName)
 	}
 	else if (bExternalDragging)
 	{
-		if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+		if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 		{
 			ImageViewer->OnTrackingStopped(Delegates->GetCursorLocation.Execute());
 		}
@@ -336,70 +336,6 @@ void SMediaImageViewerOverlay::UpdateDragPosition()
 	NewOffset.Y += (CursorLocation.Y - DragStartCursor.Y) /*/ ImageViewer->GetPaintSettings().Scale*/;
 
 	Try_AddOffset(NewOffset - GetOffset());
-}
-
-bool SMediaImageViewerOverlay::OnAssetDraggedOver(TArrayView<FAssetData> InAssetData, FText& OutError) const
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	for (const FAssetData& AssetData : InAssetData)
-	{
-		if (Module.HasFactoryFor(AssetData))
-		{
-			return true;
-		}
-	}
-
-	OutError = LOCTEXT("NotSupported", "Asset is not supported.");
-
-	return false;
-}
-
-void SMediaImageViewerOverlay::OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssetData, 
-	EMediaImageViewerPosition InPosition)
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	TArray<int32> Indices;
-	Indices.Reserve(static_cast<int32>(EMediaImageViewerPosition::COUNT));
-
-	for (int32 Index = 0; Index < InAssetData.Num(); ++Index)
-	{
-		if (Module.HasFactoryFor(InAssetData[Index]))
-		{
-			Indices.Add(Index);
-
-			if (Indices.Num() == static_cast<int32>(EMediaImageViewerPosition::COUNT))
-			{
-				break;
-			}
-		}
-	}
-
-	if (Indices.IsEmpty())
-	{
-		return;
-	}
-
-	if (Indices.Num() == 1)
-	{
-		Module.SetImage(InPosition, InAssetData[Indices[0]]);
-	}
-	else
-	{
-		Module.SetImage(EMediaImageViewerPosition::First, InAssetData[Indices[0]]);
-		Module.SetImage(EMediaImageViewerPosition::Second, InAssetData[Indices[1]]);
-	}
-}
-
-bool SMediaImageViewerOverlay::OnVerifyDrag(TSharedPtr<FDragDropOperation> InDragDropOp)
-{
-	return true;
-}
-
-FReply SMediaImageViewerOverlay::OnDrop(const FGeometry& InMyGeometry, const FDragDropEvent& InDragDropEvent)
-{
-	return SCompoundWidget::OnDrop(InMyGeometry, InDragDropEvent);
 }
 
 EVisibility SMediaImageViewerOverlay::GetDragDescriptionVisibility() const
@@ -467,7 +403,7 @@ void SMediaImageViewerOverlay::BindCommands()
 
 TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitDropTarget)
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -478,85 +414,12 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 
 	if (!bInCreateSplitDropTarget)
 	{
-		return SNew(SAssetDropTarget)
-			.OnAreAssetsAcceptableForDropWithReason(this, &SMediaImageViewerOverlay::OnAssetDraggedOver)
-			.OnAssetsDropped(this, &SMediaImageViewerOverlay::OnAssetsDropped, Position)
-			.bSupportsMultiDrop(true)
+		return SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+			.Position(Position)
 			[
-				SNew(SOverlay)
-				+ SOverlay::Slot()
-				[
-					ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
-				]
-				+ SOverlay::Slot()
-				[
-					SNew(SBox)
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Visibility(this, &SMediaImageViewerOverlay::GetDragDescriptionVisibility)
-						.Text(LOCTEXT("DropAsset", "Drop supported asset or library item here."))
-					]
-				]
+				ImageViewerOverlay.IsValid() ? ImageViewerOverlay.ToSharedRef() : SNullWidget::NullWidget
 			];
 	}
-
-	TSharedRef<SWidget> FirstDropTarget = SNew(SAssetDropTarget)
-		.OnAreAssetsAcceptableForDropWithReason(this, &SMediaImageViewerOverlay::OnAssetDraggedOver)
-		.OnAssetsDropped(this, &SMediaImageViewerOverlay::OnAssetsDropped, EMediaImageViewerPosition::First)
-		.bSupportsMultiDrop(true)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.FillHeight(1.f)
-			.Padding(0.f, 0.f, 0.f, 5.f)
-			[
-				SNew(STextBlock)
-				.Visibility(this, &SMediaImageViewerOverlay::GetDragDescriptionVisibility)
-				.Text(LOCTEXT("ImageA", "Replace Image"))
-			]
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Top)
-			.FillHeight(1.f)
-			.Padding(0.f, 5.f, 0.f, 0.f)
-			[
-				SNew(STextBlock)
-				.Visibility(this, &SMediaImageViewerOverlay::GetDragDescriptionVisibility)
-				.Text(LOCTEXT("DropAsset", "Drop supported asset or library item here."))
-			]
-		];
-
-	TSharedRef<SWidget> SecondDropTarget = SNew(SAssetDropTarget)
-		.OnAreAssetsAcceptableForDropWithReason(this, &SMediaImageViewerOverlay::OnAssetDraggedOver)
-		.OnAssetsDropped(this, &SMediaImageViewerOverlay::OnAssetsDropped, EMediaImageViewerPosition::Second)
-		.bSupportsMultiDrop(true)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Bottom)
-			.FillHeight(1.f)
-			.Padding(0.f, 0.f, 0.f, 5.f)
-			[
-				SNew(STextBlock)
-				.Visibility(this, &SMediaImageViewerOverlay::GetDragDescriptionVisibility)
-				.Text(LOCTEXT("ImageB", "Add Image"))
-			]
-			+ SVerticalBox::Slot()
-			.HAlign(HAlign_Center)
-			.VAlign(VAlign_Top)
-			.FillHeight(1.f)
-			.Padding(0.f, 5.f, 0.f, 0.f)
-			[
-				SNew(STextBlock)
-				.Visibility(this, &SMediaImageViewerOverlay::GetDragDescriptionVisibility)
-				.Text(LOCTEXT("DropAsset", "Drop supported asset or library item here."))
-			]
-		];
 
 	TSharedPtr<SWidget> SplitDropTarget;
 
@@ -567,14 +430,16 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 			.FillWidth(1.f)
 			.Padding(0.f, 0.f, 2.f, 0.f)
 			[
-				FirstDropTarget
+				SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+				.Position(EMediaImageViewerPosition::First)
 			]
 
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			.Padding(2.f, 0.f, 0.f, 0.f)
 			[
-				SecondDropTarget
+				SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+				.Position(EMediaImageViewerPosition::Second)
 			];
 	}
 	else
@@ -584,14 +449,16 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 			.FillHeight(1.f)
 			.Padding(0.f, 0.f, 0.f, 2.f)
 			[
-				FirstDropTarget
+				SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+				.Position(EMediaImageViewerPosition::First)
 			]
 
 			+ SVerticalBox::Slot()
 			.FillHeight(1.f)
 			.Padding(0.f, 2.f, 0.f, 0.f)
 			[
-				SecondDropTarget
+				SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
+				.Position(EMediaImageViewerPosition::Second)
 			];
 	}
 
@@ -606,7 +473,7 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInCreateSplitD
 		];		
 }
 
-TSharedRef<SWidget> SMediaImageViewerOverlay::CreateStatusBar(const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+TSharedRef<SWidget> SMediaImageViewerOverlay::CreateStatusBar(const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	return SNew(SMediaImageViewerStatusBar, Position, InDelegates);
 }
@@ -665,7 +532,7 @@ void SMediaImageViewerOverlay::ResetTransform()
 
 FVector SMediaImageViewerOverlay::GetOffset() const
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		return ImageViewer->GetPaintSettings().Offset;
 	}
@@ -692,7 +559,7 @@ void SMediaImageViewerOverlay::AddOffset(const FVector& InOffset)
 
 void SMediaImageViewerOverlay::SetOffset(const FVector& InOffset)
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		ImageViewer->GetPaintSettings().Offset = InOffset;
 	}
@@ -700,7 +567,7 @@ void SMediaImageViewerOverlay::SetOffset(const FVector& InOffset)
 
 FRotator SMediaImageViewerOverlay::GetRotation() const
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		return ImageViewer->GetPaintSettings().Rotation;
 	}
@@ -727,7 +594,7 @@ void SMediaImageViewerOverlay::AddRotation(const FRotator& InRotation)
 
 void SMediaImageViewerOverlay::SetRotation(const FRotator& InRotation)
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		ImageViewer->GetPaintSettings().Rotation = InRotation;
 	}
@@ -735,7 +602,7 @@ void SMediaImageViewerOverlay::SetRotation(const FRotator& InRotation)
 
 float SMediaImageViewerOverlay::GetScale() const
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		return ImageViewer->GetPaintSettings().Scale;
 	}
@@ -757,7 +624,7 @@ void SMediaImageViewerOverlay::Try_SetScale(float InScale)
 
 void SMediaImageViewerOverlay::SetScale(float InScale)
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		ImageViewer->GetPaintSettings().Scale = InScale;
 	}
@@ -770,7 +637,7 @@ void SMediaImageViewerOverlay::MultiplyScale(float InMultiple)
 
 void SMediaImageViewerOverlay::ScaleToFit()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
@@ -836,7 +703,7 @@ void SMediaImageViewerOverlay::CopyTransform()
 
 uint8 SMediaImageViewerOverlay::GetMipLevel() const
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		return ImageViewer->GetPaintSettings().MipLevel;
 	}
@@ -860,7 +727,7 @@ void SMediaImageViewerOverlay::AdjustMipLevel(int8 InAdjustment)
 
 void SMediaImageViewerOverlay::SetMipLevel(uint8 InMipLevel)
 {
-	if (TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position))
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
 		if (InMipLevel < ImageViewer->GetInfo().MipCount)
 		{
@@ -871,7 +738,7 @@ void SMediaImageViewerOverlay::SetMipLevel(uint8 InMipLevel)
 
 void SMediaImageViewerOverlay::CopyColor()
 {
-	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
 
 	if (!ImageViewer.IsValid() || !ImageViewer->IsValid())
 	{

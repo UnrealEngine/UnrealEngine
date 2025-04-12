@@ -8,7 +8,6 @@
 #include "UObject/GCObject.h"
 
 #include "ImageViewers/TextureMipCache.h"
-#include "IMediaViewerModule.h"
 #include "Templates/SharedPointer.h"
 
 #include "Texture2DImageViewer.generated.h"
@@ -49,8 +48,10 @@ public:
 		virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem(const FMediaViewerLibraryItem& InSavedItem) const override;
 	};
 
-	struct FItem : public FMediaViewerLibraryItem
+	struct FItem : public FMediaViewerLibraryItem, public FGCObject
 	{
+		mutable TObjectPtr<UTexture2D> Texture;
+
 		FItem(const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UTexture2D*> InTexture);
 
 		FItem(const FGuid& InId, const FText& InName, const FText& InToolTip, bool bInTransient, TNotNull<UTexture2D*> InTexture);
@@ -66,6 +67,11 @@ public:
 		virtual TSharedPtr<FMediaImageViewer> CreateImageViewer() const override;
 		virtual TSharedPtr<FMediaViewerLibraryItem> Clone() const override;
 		//~ End FMediaViewerLibraryItem
+
+		//~ Begin FGCObject
+		virtual FString GetReferencerName() const override;
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		//~ End FGCObject
 	};
 
 	static const FLazyName ItemTypeName;

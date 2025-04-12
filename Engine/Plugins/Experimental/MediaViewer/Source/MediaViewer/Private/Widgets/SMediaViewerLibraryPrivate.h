@@ -31,7 +31,7 @@ public:
 	SMediaViewerLibraryPrivate();
 	virtual ~SMediaViewerLibraryPrivate() = default;
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaViewerDelegates>& InDelegates);
+	void Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 	TSharedRef<FMediaViewerLibrary> GetLibrary() const;
 

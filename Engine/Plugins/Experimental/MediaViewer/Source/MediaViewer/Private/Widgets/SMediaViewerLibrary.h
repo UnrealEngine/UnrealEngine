@@ -21,6 +21,7 @@ namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibrary;
+struct FMediaViewerDelegates;
 
 /**
  * Implementation of @see IMediaViewerLibraryWidget.
@@ -38,7 +39,7 @@ public:
 
 	virtual ~SMediaViewerLibrary() override = default;
 
-	void Construct(const FArguments& InArgs, const FArgs& InMediaViewerLibraryArgs);
+	void Construct(const FArguments& InArgs, const FArgs& InMediaViewerLibraryArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 	virtual TSharedRef<FMediaViewerLibrary> GetLibraryImpl() const;
 
@@ -54,6 +55,7 @@ public:
 	//~ End SWidget
 
 protected:
+	TSharedPtr<FMediaViewerDelegates> Delegates;
 	TSharedPtr<FMediaViewerLibrary> Library;
 	TArray<IMediaViewerLibrary::FGroupItem> Groups;
 	TSharedPtr<STreeView<IMediaViewerLibrary::FGroupItem>> TreeView;

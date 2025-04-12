@@ -121,14 +121,19 @@ TSharedPtr<FSlateBrush> FTexture2DImageViewer::FItem::CreateThumbnail()
 		return nullptr;
 	}
 
-	UTexture2D* Texture = LoadObject<UTexture2D>(GetTransientPackage(), *StringValue);
-
 	if (!Texture)
 	{
-		return nullptr;
+		Texture = LoadObject<UTexture2D>(GetTransientPackage(), *StringValue);
+
+		if (!Texture)
+		{
+			return nullptr;
+		}
 	}
 
-	return MakeShared<FSlateImageBrush>(Texture, FVector2D(Texture->GetSurfaceWidth(), Texture->GetSurfaceDepth()));
+	TSharedRef<FSlateImageBrush> ThumbnailBrush = MakeShared<FSlateImageBrush>(Texture, FVector2D(Texture->GetSurfaceWidth(), Texture->GetSurfaceDepth()));
+
+	return ThumbnailBrush;
 }
 
 TSharedPtr<FMediaImageViewer> FTexture2DImageViewer::FItem::CreateImageViewer() const
@@ -138,11 +143,14 @@ TSharedPtr<FMediaImageViewer> FTexture2DImageViewer::FItem::CreateImageViewer() 
 		return nullptr;
 	}
 
-	UTexture2D* Texture = LoadAssetFromString<UTexture2D>(StringValue);
-
 	if (!Texture)
 	{
-		return nullptr;
+		Texture = LoadAssetFromString<UTexture2D>(StringValue);
+
+		if (!Texture)
+		{
+			return nullptr;
+		}
 	}
 
 	if (Id.IsValid())
@@ -161,6 +169,20 @@ TSharedPtr<FMediaViewerLibraryItem> FTexture2DImageViewer::FItem::Clone() const
 	}
 
 	return MakeShared<FTexture2DImageViewer::FItem>(FPrivateToken(), *this);
+}
+
+FString FTexture2DImageViewer::FItem::GetReferencerName() const
+{
+	static const FString ReferencerName = TEXT("FTexture2DImageViewer");
+	return ReferencerName;
+}
+
+void FTexture2DImageViewer::FItem::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (Texture)
+	{
+		Collector.AddReferencedObject(Texture);
+	}
 }
 
 FTexture2DImageViewer::FTexture2DImageViewer(TNotNull<UTexture2D*> InTexture)

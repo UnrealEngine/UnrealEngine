@@ -13,7 +13,6 @@
 #include "MediaViewerCommands.h"
 #include "MediaViewerStyle.h"
 #include "MediaViewerUtils.h"
-#include "SAssetDropTarget.h"
 #include "SEditorViewportToolBarMenu.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/ToolBarStyle.h"
@@ -36,7 +35,7 @@ void SMediaViewerToolbar::PrivateRegisterAttributes(FSlateAttributeDescriptor::F
 {
 }
 
-void SMediaViewerToolbar::Construct(const FArguments& InArgs, const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+void SMediaViewerToolbar::Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	using namespace UE::MediaViewer;
 
@@ -220,7 +219,7 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeSideToolbar(EMediaImageViewerPositi
 		ImageDetails[static_cast<int32>(InPosition)] = SNew(SBox)
 			.Padding(3.f)
 			[
-				SNew(SMediaImageViewerDetails, InPosition, Delegates)
+				SNew(SMediaImageViewerDetails, InPosition, Delegates.ToSharedRef())
 			];
 	}
 
@@ -263,51 +262,6 @@ TSharedRef<SWidget> SMediaViewerToolbar::MakeSideToolbar(EMediaImageViewerPositi
 	ToolbarBuilder.EndSection();
 
 	return ToolbarBuilder.MakeWidget();
-}
-
-bool SMediaViewerToolbar::OnAssetDraggedOver(TArrayView<FAssetData> InAssetData) const
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	for (const FAssetData& AssetData : InAssetData)
-	{
-		if (Module.HasFactoryFor(AssetData))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void SMediaViewerToolbar::OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssetData)
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	int32 AssetIndex = INDEX_NONE;
-
-	for (int32 Index = 0; Index < InAssetData.Num(); ++Index)
-	{
-		if (Module.HasFactoryFor(InAssetData[Index]))
-		{
-			AssetIndex = Index;
-			break;
-		}
-	}
-
-	if (AssetIndex == INDEX_NONE)
-	{
-		return;
-	}
-
-	if (!Module.HasImage(EMediaImageViewerPosition::First))
-	{
-		Module.SetImage(EMediaImageViewerPosition::First, InAssetData[AssetIndex]);
-	}
-	else if (!Module.HasImage(EMediaImageViewerPosition::Second))
-	{
-		Module.SetImage(EMediaImageViewerPosition::Second, InAssetData[AssetIndex]);
-	}
 }
 
 FText SMediaViewerToolbar::GetScaleMenuLabel(EMediaImageViewerPosition InPosition) const

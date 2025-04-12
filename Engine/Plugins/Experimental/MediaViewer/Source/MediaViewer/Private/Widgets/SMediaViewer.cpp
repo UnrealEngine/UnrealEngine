@@ -4,7 +4,6 @@
 
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
-#include "Editor/EditorWidgets/Public/SAssetDropTarget.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ImageViewer/MediaImageViewer.h"
@@ -17,6 +16,7 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SMediaImageViewerOverlay.h"
+#include "Widgets/SMediaViewerDropTarget.h"
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 #include "Widgets/SMediaViewerToolbar.h"
@@ -58,7 +58,7 @@ void SMediaViewer::Construct(const FArguments& InArgs, const FMediaViewerArgs& I
 	BindCommands();
 	CreateDelegates();
 
-	Library = SNew(SMediaViewerLibraryPrivate, Delegates);
+	Library = SNew(SMediaViewerLibraryPrivate, Delegates.ToSharedRef());
 
 	Layout = SNew(SVerticalBox);
 
@@ -151,7 +151,7 @@ void SMediaViewer::SetImageViewer(EMediaImageViewerPosition InPosition, const TS
 		Library->OnImageViewerOpened(InImageViewer);
 	}
 
-	CreateView();
+	InvalidateView();
 }
 
 void SMediaViewer::BindCommands()
@@ -494,6 +494,7 @@ void SMediaViewer::CreateDelegates()
 
 	// Per panel delegates
 	Delegates->GetImageViewer.BindSP(this, &SMediaViewer::GetImageViewer);
+	Delegates->SetImageViewer.BindSP(this, &SMediaViewer::SetImageViewer);
 	Delegates->GetPixelCoordinates.BindSP(this, &SMediaViewer::GetPixelCoordinates);
 	Delegates->IsOverImage.BindSP(this, &SMediaViewer::IsOverImage);
 	Delegates->CopyTransformToAll.BindSP(this, &SMediaViewer::CopyTransformToAll);
@@ -502,13 +503,13 @@ void SMediaViewer::CreateDelegates()
 
 TSharedRef<SMediaImageViewerOverlay> SMediaViewer::CreateOverlay(EMediaImageViewerPosition InPosition, bool bInCreateSplitDropTarget)
 {
-	return  SNew(SMediaImageViewerOverlay, InPosition, Delegates)
+	return  SNew(SMediaImageViewerOverlay, InPosition, Delegates.ToSharedRef())
 		.bCreateSplitDropTarget(bInCreateSplitDropTarget);
 }
 
 TSharedRef<SWidget> SMediaViewer::CreateToolbar()
 {
-	return SNew(SMediaViewerToolbar, Delegates);
+	return SNew(SMediaViewerToolbar, Delegates.ToSharedRef());
 }
 
 void SMediaViewer::CreateView()
@@ -556,10 +557,7 @@ void SMediaViewer::CreateEmptyView()
 {
 	// Attach a null widget
 	ContentSlot->AttachWidget(
-		SNew(SAssetDropTarget)
-		.OnAreAssetsAcceptableForDrop(this, &SMediaViewer::OnAssetDraggedOver)
-		.OnAssetsDropped(this, &SMediaViewer::OnAssetsDropped)
-		.bSupportsMultiDrop(true)
+		SNew(SMediaViewerDropTarget, Delegates.ToSharedRef())
 	);
 }
 
@@ -679,57 +677,6 @@ void SMediaViewer::InvalidateView()
 bool SMediaViewer::IsImageViewerNull(EMediaImageViewerPosition InPosition) const
 {
 	return ImageViewers[static_cast<int32>(InPosition)] == FNullImageViewer::GetNullImageViewer();
-}
-
-bool SMediaViewer::OnAssetDraggedOver(TArrayView<FAssetData> InAssetData) const
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	for (const FAssetData& AssetData : InAssetData)
-	{
-		if (Module.HasFactoryFor(AssetData))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void SMediaViewer::OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssetData)
-{
-	IMediaViewerModule& Module = IMediaViewerModule::Get();
-
-	TArray<int32> Indices;
-	Indices.Reserve(static_cast<int32>(EMediaImageViewerPosition::COUNT));
-
-	for (int32 Index = 0; Index < InAssetData.Num(); ++Index)
-	{
-		if (Module.HasFactoryFor(InAssetData[Index]))
-		{
-			Indices.Add(Index);
-
-			if (Indices.Num() == static_cast<int32>(EMediaImageViewerPosition::COUNT))
-			{
-				break;
-			}
-		}
-	}
-
-	if (Indices.IsEmpty())
-	{
-		return;
-	}
-
-	if (Indices.Num() == 1)
-	{
-		Module.SetImage(EMediaImageViewerPosition::First, InAssetData[Indices[0]]);
-	}
-	else
-	{
-		Module.SetImage(EMediaImageViewerPosition::First, InAssetData[Indices[0]]);
-		Module.SetImage(EMediaImageViewerPosition::Second, InAssetData[Indices[1]]);
-	}
 }
 
 void SMediaViewer::AddOffsetToAll(const FVector& InOffset)

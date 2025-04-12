@@ -3,7 +3,6 @@
 #include "Widgets/SMediaViewerLibraryPrivate.h"
 
 #include "ImageViewers/ColorImageViewer.h"
-#include "IMediaViewerModule.h"
 #include "LevelEditor.h"
 #include "Library/LevelEditorViewportGroup.h"
 #include "Library/MediaTextureGroup.h"
@@ -37,13 +36,13 @@ void SMediaViewerLibraryPrivate::PrivateRegisterAttributes(FSlateAttributeDescri
 {
 }
 
-void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TSharedPtr<FMediaViewerDelegates>& InDelegates)
+void SMediaViewerLibraryPrivate::Construct(const FArguments& InArgs, const TSharedRef<FMediaViewerDelegates>& InDelegates)
 {
 	IMediaViewerLibraryWidget::FArgs Args;
 
 	ChildSlot
 	[
-		SAssignNew(Library, SMediaViewerLibrary, Args)
+		SAssignNew(Library, SMediaViewerLibrary, Args, InDelegates)
 	];
 
 	if (!::UMediaViewerLibraryIni::Get().HasGroup(UE::MediaViewer::Private::ColorGroupId))

@@ -24,6 +24,7 @@ namespace UE::MediaViewer::Private
 {
 
 class FMediaViewerLibrary;
+struct FMediaViewerDelegates;
 	
 class SMediaViewerLibraryItem : public STableRow<IMediaViewerLibrary::FGroupItem>
 {
@@ -41,7 +42,8 @@ public:
 	virtual ~SMediaViewerLibraryItem() override = default;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwningTable,
-		const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem);
+		const TSharedRef<FMediaViewerLibrary>& InLibrary, const IMediaViewerLibrary::FGroupItem& InGroupItem, 
+		const TSharedRef<FMediaViewerDelegates>& InDelegates);
 
 	//~ Begin STableRow
 	virtual void OnDragEnter(const FGeometry& InMyGeometry, const FDragDropEvent& InEvent) override;
@@ -51,6 +53,8 @@ public:
 protected:
 	TWeakPtr<FMediaViewerLibrary> LibraryWeak;
 	IMediaViewerLibrary::FGroupItem GroupItem;
+	TSharedPtr<FMediaViewerDelegates> Delegates;
+	TSharedPtr<FMediaViewerLibraryItem> Item;
 	TSharedPtr<FSlateBrush> ThumbnailBrush;
 
 	FReply OnUseButtonClicked(EMediaImageViewerPosition InPosition);

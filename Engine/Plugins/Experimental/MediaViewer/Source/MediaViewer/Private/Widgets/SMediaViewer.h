@@ -171,12 +171,6 @@ protected:
 	/** Returns trus if the image viewer is null or an FNullImageViewer. */
 	bool IsImageViewerNull(EMediaImageViewerPosition InPosition) const;
 
-	/** Activated only in "empty" view to easily add new assets when no overlays are present. */
-	bool OnAssetDraggedOver(TArrayView<FAssetData> InAssetData) const;
-
-	/** Activated only in "empty" view to easily add new assets when no overlays are present. */
-	void OnAssetsDropped(const FDragDropEvent& InDragDropEvent, TArrayView<FAssetData> InAssetData);
-
 	/** Adds an offset to all image viewers. */
 	void AddOffsetToAll(const FVector& InOffset);
 

@@ -19,6 +19,7 @@
 #include "Misc/NotNull.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/MediaViewerDelegates.h"
 #include "Widgets/SMediaViewerLibrary.h"
 #include "Widgets/SMediaViewerTab.h"
 #include "WorkspaceMenuStructure.h"
@@ -203,7 +204,7 @@ TSharedRef<SMediaViewerTab> FMediaViewerModule::CreateMediaViewer(const FMediaVi
 
 TSharedRef<IMediaViewerLibraryWidget> FMediaViewerModule::CreateLibrary(const IMediaViewerLibraryWidget::FArgs& InArgs)
 {
-	return SNew(SMediaViewerLibrary, InArgs);
+	return SNew(SMediaViewerLibrary, InArgs, MakeShared<FMediaViewerDelegates>());
 }
 
 bool FMediaViewerModule::HasImage(EMediaImageViewerPosition InPosition) const

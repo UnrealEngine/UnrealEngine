@@ -15,19 +15,9 @@ const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::Whi
 
 FMediaImageViewer::FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo)
 	: ImageInfo(InImageInfo)
-	, PanelSettings(MakeShared<TStructOnScope<FMediaImageViewerPanelSettings>>())
-	, PaintSettings(MakeShared<TStructOnScope<FMediaImagePaintSettings>>())
 	, BackgroundImageBrush(static_cast<UObject*>(nullptr), FVector2D(1))
 	, Brush(nullptr)
 {
-	PanelSettings->InitializeAs<FMediaImageViewerPanelSettings>();
-	PaintSettings->InitializeAs<FMediaImagePaintSettings>();
-}
-
-FMediaImageViewer::~FMediaImageViewer()
-{
-	static_cast<FStructOnScope&>(PanelSettings.Get()).Destroy();
-	static_cast<FStructOnScope&>(PaintSettings.Get()).Destroy();
 }
 
 void FMediaImageViewer::UpdateId(const FGuid& InId)
@@ -37,7 +27,7 @@ void FMediaImageViewer::UpdateId(const FGuid& InId)
 
 void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
 {
-	if (UTexture* Texture = GetPanelSettings().BackgroundTexture.LoadSynchronous())
+	if (UTexture* Texture = PanelSettings.BackgroundTexture.LoadSynchronous())
 	{
 		BackgroundImageBrush.SetResourceObject(Texture);
 		BackgroundImageBrush.ImageSize.X = Texture->GetSurfaceWidth();
@@ -137,7 +127,7 @@ void FMediaImageViewer::PaintPanel(FMediaImagePaintParams& InPaintParams, const 
 {
 	const FLinearColor AlphaTint = FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity);
 
-	if (GetPanelSettings().BackgroundColor.IsSet())
+	if (PanelSettings.BackgroundColor.IsSet())
 	{
 		FSlateDrawElement::MakeBox(
 			InPaintParams.DrawElements,
@@ -145,7 +135,7 @@ void FMediaImageViewer::PaintPanel(FMediaImagePaintParams& InPaintParams, const 
 			InPaintGeometry.Geometry,
 			&BackgroundColorBrush,
 			ESlateDrawEffect::NoPixelSnapping,
-			GetPanelSettings().BackgroundColor.GetValue() * AlphaTint
+			PanelSettings.BackgroundColor.GetValue() * AlphaTint
 		);
 
 		++InPaintParams.LayerId;

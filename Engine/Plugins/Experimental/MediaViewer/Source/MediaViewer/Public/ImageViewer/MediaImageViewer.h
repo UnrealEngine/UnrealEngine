@@ -174,7 +174,7 @@ protected:
 public:
 	MEDIAVIEWER_API FMediaImageViewer(const FMediaImageViewerInfo& InImageInfo);
 
-	MEDIAVIEWER_API virtual ~FMediaImageViewer();
+	virtual ~FMediaImageViewer() = default;
 
 	const FMediaImageViewerInfo& GetInfo() const { return ImageInfo; }
 
@@ -189,13 +189,11 @@ public:
 
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const = 0;
 
-	const FMediaImageViewerPanelSettings& GetPanelSettings() const { return *PanelSettings->Get(); }
-	FMediaImageViewerPanelSettings& GetPanelSettings() { return *PanelSettings->Get(); }
-	TSharedRef<TStructOnScope<FMediaImageViewerPanelSettings>> GetPanelSettingsOnScope() const { return PanelSettings; }
+	const FMediaImageViewerPanelSettings& GetPanelSettings() const { return PanelSettings; }
+	FMediaImageViewerPanelSettings& GetPanelSettings() { return PanelSettings; }
 
-	const FMediaImagePaintSettings& GetPaintSettings() const { return *PaintSettings->Get(); }
-	FMediaImagePaintSettings& GetPaintSettings() { return *PaintSettings->Get(); }
-	TSharedRef<TStructOnScope<FMediaImagePaintSettings>> GetPaintSettingsOnScope() const { return PaintSettings; }
+	const FMediaImagePaintSettings& GetPaintSettings() const { return PaintSettings; }
+	FMediaImagePaintSettings& GetPaintSettings() { return PaintSettings; }
 
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const = 0;
 
@@ -281,8 +279,8 @@ protected:
 	static const FSlateColorBrush BackgroundColorBrush;
 
 	FMediaImageViewerInfo ImageInfo;
-	TSharedRef<TStructOnScope<FMediaImageViewerPanelSettings>> PanelSettings;
-	TSharedRef<TStructOnScope<FMediaImagePaintSettings>> PaintSettings;
+	FMediaImageViewerPanelSettings PanelSettings;
+	FMediaImagePaintSettings PaintSettings;
 	FSlateImageBrush BackgroundImageBrush;
 	TSharedPtr<FSlateBrush> Brush;
 
