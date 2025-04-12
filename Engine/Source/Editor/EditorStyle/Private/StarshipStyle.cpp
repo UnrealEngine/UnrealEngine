@@ -2519,7 +2519,8 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		const FTableRowStyle& AlternatingTableRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>(TEXT("TableView.AlternatingRow"));
 		Set("Sequencer.NavigationTool.TableViewRow", FTableRowStyle(AlternatingTableRowStyle));
 
-		const FSpinBoxStyle FrameTimeSpinStyle = GetWidgetStyle<FSpinBoxStyle>(TEXT("SpinBox"));
+		FSpinBoxStyle FrameTimeSpinStyle = GetWidgetStyle<FSpinBoxStyle>(TEXT("SpinBox"));
+		FrameTimeSpinStyle.ForegroundColor = FStyleColors::Foreground;
 		Set("Sequencer.NavigationTool.SpinBox", FrameTimeSpinStyle);
 
 		FSpinBoxStyle StartTimeSpinStyle = FrameTimeSpinStyle;

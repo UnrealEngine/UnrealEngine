@@ -38,6 +38,7 @@ void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
 		[
 			SNew(SSpinBox<int32>)
 			.Justification(ETextJustify::Center)
+			.Style(&FAppStyle::Get(), TEXT("Sequencer.NavigationTool.SpinBox"))
 			.Value(this, &SNavigationToolStartFrameOffset::GetValue)
 			.OnValueChanged(this, &SNavigationToolStartFrameOffset::OnValueChanged)
 			.OnValueCommitted(this, &SNavigationToolStartFrameOffset::OnValueCommitted)
