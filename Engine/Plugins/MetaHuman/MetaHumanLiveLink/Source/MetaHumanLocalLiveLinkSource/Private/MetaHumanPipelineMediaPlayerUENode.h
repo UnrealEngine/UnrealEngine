@@ -72,7 +72,6 @@ private:
 	int32 AudioBufferSampleRate = -1;
 	int32 AudioBufferNumChannels = -1;
 	int32 AudioBufferDataSizePerFrame = -1;
-	double AudioBufferSampleTime = -1;
 };
 
 }

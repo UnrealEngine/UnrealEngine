@@ -52,6 +52,12 @@ void FMetaHumanAudioBaseLiveLinkSubject::ExtractPipelineData(TSharedPtr<UE::Meta
 	FFrameRate FrameRate(1, 1);
 
 	SceneTime = FQualifiedFrameTime(FrameRate.AsFrameTime(StartSceneTime + (CurrentSampleTime - StartSampleTime)), FrameRate);
+
+	// Latency timestamps
+	Timestamps.Reset();
+	Timestamps.Add(TEXT("Sample Timestamp"), CurrentSampleTime);
+	Timestamps.Add(TEXT("Processing Start"), InPipelineData->GetMarkerEndTime(AudioSource->Name));
+	Timestamps.Add(TEXT("Processing End"), FPlatformTime::Seconds());
 }
 
 void FMetaHumanAudioBaseLiveLinkSubject::AddAudioSample(FAudioSample&& InAudioSample)

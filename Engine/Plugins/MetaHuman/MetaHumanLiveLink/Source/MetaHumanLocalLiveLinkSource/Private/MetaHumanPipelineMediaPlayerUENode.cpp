@@ -212,7 +212,6 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					AudioBufferSampleRate = AudioSample->GetSampleRate();
 					AudioBufferNumChannels = AudioSample->GetChannels();
 					AudioBufferDataSizePerFrame = AudioBufferSampleRate / 50.0 * AudioBufferNumChannels;
-					AudioBufferSampleTime = AudioSample->GetTime().Time.GetTotalSeconds();
 				}
 
 				const int16* Data = (const int16*)AudioSample->GetBuffer();
@@ -242,7 +241,9 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 	if (VideoSample)
 	{ 
-		ImageSampleTime = VideoSample->GetTime().Time.GetTotalSeconds();
+		// VideoSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
+		// Maybe it is though for timecode locked sources. Needs testing.
+		ImageSampleTime = FPlatformTime::Seconds();
 
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Video Conversion");
 
@@ -263,6 +264,10 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 
 	if (AudioBufferDataSizePerFrame > 0 && AudioBuffer.Num() >= AudioBufferDataSizePerFrame)
 	{
+		// AudioSample->GetTime().Time.GetTotalSeconds() is not in a common clock with UE, so just use current time.
+		// Maybe it is though for timecode locked sources. Needs testing.
+		AudioSampleTime = FPlatformTime::Seconds();
+
 		Audio.NumChannels = AudioBufferNumChannels;
 		Audio.SampleRate = AudioBufferSampleRate;
 
@@ -270,9 +275,6 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		AudioBuffer = TArray<float>(AudioBuffer.GetData() + AudioBufferDataSizePerFrame, AudioBuffer.Num() - AudioBufferDataSizePerFrame);
 
 		Audio.NumSamples = Audio.Data.Num() / Audio.NumChannels;
-
-		AudioSampleTime = AudioBufferSampleTime;
-		AudioBufferSampleTime += 1.0 / 50.0; // Will not be truely sync'd
 	}
 
 	InPipelineData->SetData<FUEImageDataType>(Pins[0], MoveTemp(Image));
