@@ -826,8 +826,8 @@ namespace uba
 	bool SetKeepAlive(Logger& logger, SOCKET socket) // This will make sure that WSAPoll exits when the network cable is pulled
 	{
 		
-		int keepAliveTime = 60; // 1 minute of idle before it starts sending keep alive
-		int keepAliveTimeInterval = 1; // 1 second between each check (10 failures mean disconnect)
+		int keepAliveTime = KeepAliveIdleSeconds; // Time of idle before it starts sending keep alive
+		int keepAliveTimeInterval = KeepAliveIntervalSeconds; // Time between each check (10 failures mean disconnect)
 
 
 		u32 value = 1;
@@ -847,7 +847,7 @@ namespace uba
 			return logger.Error(TC("setsockopt TCP_KEEPIDLE (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 		if (setsockopt(socket, IPPROTO_TCP, TCP_KEEPINTVL, &keepAliveTimeInterval, sizeof(int)) < 0)
 			return logger.Error(TC("setsockopt TCP_KEEPINTVL (error: %s)"), LastErrorToText(WSAGetLastError()).data);
-		int keepAliveProbes = 10;
+		int keepAliveProbes = KeepAliveProbeCount; // Number of tests before timing out
 		if (setsockopt(socket, IPPROTO_TCP, TCP_KEEPCNT, &keepAliveProbes, sizeof(int)) < 0)
 			return logger.Error(TC("setsockopt TCP_KEEPCNT (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 #else // PLATFORM_MAC
@@ -1004,9 +1004,12 @@ namespace uba
 				int res = WSAPoll(&p, 1, int(timeoutMs));
 				if (!res)
 				{
-					if (connection.recvTimeoutCallback && connection.recvTimeoutCallback(connection.recvTimeoutContext))
-						continue;
-
+					if (connection.recvTimeoutCallback)
+					{
+						if (connection.recvTimeoutCallback(connection.recvTimeoutContext, timeoutMs, connection.recvHint, hint))
+							continue;
+						return false;
+					}
 					connection.logger.Info(TC("RecvSocket - WSAPoll returned timeout for socket %i and connection %s after %s (%s%s)"), socket, GuidToString(connection.uid).str, TimeToText(MsToTime(timeoutMs)).str, connection.recvHint, hint);
 					return false;
 				}

@@ -87,7 +87,7 @@ namespace uba
 			Atomic<u8> error;
 		};
 
-		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, [](void*) { return false; });
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, nullptr);
 
 		RecvContext rc(*this, backend, backendConnection);
 
@@ -226,7 +226,7 @@ namespace uba
 		m_logger.Detail(TC("Connected to server... (0x%p)"), backendConnection);
 		lock.Leave();
 
-		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, [](void*) { return false; });
+		backend.SetRecvTimeout(backendConnection, m_receiveTimeoutSeconds*1000, nullptr, nullptr);
 
 		backend.SetDisconnectCallback(backendConnection, connection, DisconnectCallback);
 		backend.SetRecvCallbacks(backendConnection, connection, ReceiveHeaderSize, ReceiveResponseHeader, ReceiveResponseBody, TC("ReceiveMessageResponse"));
@@ -241,6 +241,13 @@ namespace uba
 		u16 messageId = u16(headerData[0] << 8) | u16((*(u32*)(headerData + 1) & 0xff000000) >> 24);
 		u32 messageSize = *(u32*)(headerData + 1) & 0x00FFFFFF;
 
+		if (messageSize == MessageKeepAliveSize) // Keep alive message
+		{
+			u8 data[6] = { SystemMessageType_KeepAlive, 0, 1, 0, 0, 0 };
+			NetworkBackend::SendContext sendContext;
+			return connection.backend->Send(client.m_logger, connection.backendConnection, data, sizeof(data), sendContext, TC("KeepAliveNoResponse"));
+		}
+
 		SCOPED_READ_LOCK(client.m_activeMessagesLock, lock);
 		if (!connection.connected)
 			return false;
@@ -252,9 +259,7 @@ namespace uba
 		if (!msg)
 			return false;
 
-		constexpr u32 ErrorSize = 0xffffff - ReceiveHeaderSize; // ReceiveHeaderSize is removed from size in server send
-
-		if (messageSize == ErrorSize || messageSize == 0xffffff)
+		if (messageSize == MessageErrorSize || messageSize == MessageErrorSize - ReceiveHeaderSize)  // ReceiveHeaderSize is removed from size in server send
 		{
 			msg->m_error = 1;
 			msg->Done();
@@ -354,7 +359,6 @@ namespace uba
 	{
 		StackBinaryWriter<64> writer;
 		NetworkMessage msg(*this, SystemServiceId, SystemMessageType_KeepAlive, writer);
-		writer.WriteByte(0); // Need to have a body
 		return msg.Send();
 	}
 

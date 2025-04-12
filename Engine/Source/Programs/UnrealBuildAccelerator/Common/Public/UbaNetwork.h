@@ -127,10 +127,17 @@ namespace uba
 		}
 	}
 
+	constexpr u32 MessageErrorSize = 0xffffff;
+	constexpr u32 MessageKeepAliveSize = 0xffffff - 1;
+
 	constexpr u16 FetchCasIdDone = u16(~0);
 	constexpr u16 FetchCasIdDisallowed = u16(~0) - 1;
 
 	constexpr bool DownloadDebugSymbols = false;
+
+	static constexpr u32 KeepAliveIdleSeconds = 60;
+	static constexpr u32 KeepAliveIntervalSeconds = 1;
+	static constexpr u32 KeepAliveProbeCount = 10;
 
 	// Response types for SessionMessageType_ProcessAvailable
 	enum SessionProcessAvailableResponse : u32

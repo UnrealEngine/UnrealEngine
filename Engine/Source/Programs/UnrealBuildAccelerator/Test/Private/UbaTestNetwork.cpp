@@ -91,6 +91,10 @@ namespace uba
 
 		u8 value = reader.ReadByte();
 		logger.Info(TC("Got value %u"), value);
+
+		if (!server.SendKeepAlive())
+			return logger.Error(TC("Failed to send keep alive"));
+		Sleep(100);
 		return true;
 	}
 

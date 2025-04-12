@@ -121,7 +121,12 @@ namespace uba
 					conn.m_server.m_sendBytes += bytes;
 				});
 
-			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, nullptr, [](void*) { return false; });
+			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, this, [](void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
+				{
+					auto& conn = *(Connection*)context;
+					conn.m_server.m_logger.Error(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, timeoutMs/1000, recvHint, hint);
+					return false;
+				});
 
 			if (requiresCrypto)
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 0, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
@@ -258,6 +263,19 @@ namespace uba
 			return true;
 		}
 
+		static bool RecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
+		{
+			auto& conn = *(Connection*)context;
+			++conn.m_recvTimeoutCount;
+			conn.SendKeepAlive();
+			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIntervalSeconds*1000, context, RecvTimeout);
+			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
+				return true;
+			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
+			conn.m_server.m_logger.Error(TC("Connection %u timed out after %u seconds (%s%s)"), conn.m_id, totalTimeoutSeconds, recvHint, hint);
+			return false;
+		}
+
 		static bool ReceiveClientUid(void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize)
 		{
 			auto& conn = *(Connection*)context;
@@ -280,6 +298,10 @@ namespace uba
 
 			constexpr u32 HeaderSize = 6;
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, HeaderSize, ReceiveMessageHeader, ReceiveMessageBody, TC("ReceiveMessage"));
+
+			// If keep alive we change timeout to 60 seconds
+			if (server.m_useKeepAlive)
+				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, RecvTimeout);
 
 			if (!conn.SendInitialResponse(0))
 				return false;
@@ -324,10 +346,20 @@ namespace uba
 			u8 messageType = serviceIdAndMessageType & 0b111111;
 			u16 messageId = u16(headerData[1] << 8) | u16((*(u32*)(headerData + 2) & 0xff000000) >> 24);
 			u32 messageSize = *(u32*)(headerData + 2) & 0x00ffffff;
+
 			if (messageSize > SendMaxSize)
 				return conn.m_server.m_logger.Error(TC("Client %u Got message size %u which is larger than max %u. Protocol error? (serviceId %u, messageType %u, messageId %u)"), conn.m_client->id, messageSize, SendMaxSize, u32(serviceId), u32(messageType), u32(messageId));
 			if (serviceId >= sizeof(NetworkServer::m_workerFunctions))
 				return conn.m_server.m_logger.Error(TC("Client %u Got message with service id %u which is out of range. Protocol error?"), conn.m_client->id, serviceId);
+
+			if (conn.m_recvTimeoutCount)
+			{
+				conn.m_recvTimeoutCount = 0;
+				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, RecvTimeout);
+			}
+
+			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive
+				return true;
 
 			//m_logger.Debug(TC("Recv: %u, %u, %u, %u"), serviceId, messageType, id, size);
 			Worker* worker = conn.m_server.PopWorker();
@@ -340,7 +372,7 @@ namespace uba
 			wc.serviceId = serviceId;
 			wc.messageType = messageType;
 			wc.dataSize = messageSize;
-			wc.connection = &conn;// this;
+			wc.connection = &conn;
 			if (wc.buffer.size() < messageSize)
 				wc.buffer.resize(size_t(Min(messageSize + 1024u, SendMaxSize)));
 			outBodyContext = worker;
@@ -412,6 +444,19 @@ namespace uba
 			m_disconnected = true;
 		}
 
+		bool SendKeepAlive()
+		{
+			NetworkBackend::SendContext sendContext;
+			constexpr u32 HeaderSize = 5;
+			u16 messageId = 0;
+			u32 bodySize = MessageKeepAliveSize;
+			u8 data[5];
+			data[0] = messageId >> 8;
+			*(u32*)(data + 1) = bodySize | u32(messageId << 24);
+			return m_backend.Send(m_server.m_logger, m_backendConnection, data, HeaderSize, sendContext, TC("KeepAlive"));
+		}
+
+
 		NetworkServer& m_server;
 		NetworkBackend& m_backend;
 		Futex m_shutdownLock;
@@ -423,6 +468,7 @@ namespace uba
 		Atomic<int> m_disconnectCalled;
 		Atomic<bool> m_disconnected;
 		u32 m_id = 0;
+		u32 m_recvTimeoutCount = 0;
 		bool m_shouldDisconnect = false;
 		void* m_backendConnection = nullptr;
 
@@ -494,7 +540,6 @@ namespace uba
 		BinaryReader reader(context.buffer.data(), 0, context.dataSize);
 
 		constexpr u32 HeaderSize = 5; // 2 byte id, 3 bytes size
-		constexpr u32 ErrorSize = 0xffffff;
 
 		BinaryWriter writer(context.writeMem, 0, context.writeMemSize);
 		u8* idAndSizePtr = writer.AllocWrite(HeaderSize);
@@ -510,7 +555,7 @@ namespace uba
 		{
 			server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 			connection.SetShouldDisconnect();
-			size = ErrorSize;
+			size = MessageErrorSize;
 		}
 		else if (!rec.func({&connection}, {tws}, mi, reader, writer))
 		{
@@ -520,7 +565,7 @@ namespace uba
 				server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
 				#endif
 			}
-			size = ErrorSize;
+			size = MessageErrorSize;
 		}
 		else
 		{
@@ -532,14 +577,14 @@ namespace uba
 			UBA_ASSERT(size < (1 << 24));
 				
 			u32 bodySize = u32(size - HeaderSize);
-			if (cryptoKey && size != ErrorSize && bodySize)
+			if (cryptoKey && size != MessageErrorSize && bodySize)
 			{
 				TimerScope ts(connection.m_encryptTimer);
 				u8* bodyData = writer.GetData() + HeaderSize;
 				if (!Crypto::Encrypt(server.m_logger, cryptoKey, bodyData, bodySize))
 				{
 					connection.SetShouldDisconnect();
-					size = ErrorSize;
+					size = MessageErrorSize;
 					bodySize = u32(size - HeaderSize);
 				}
 			}
@@ -548,10 +593,10 @@ namespace uba
 			*(u32*)(idAndSizePtr + 1) = bodySize | u32(context.id << 24);
 
 			// This can happen for proxy servers in a valid situation
-			//if (size == ErrorSize)
+			//if (size == MessageErrorSize)
 			//	UBA_ASSERT(false);
 
-			connection.Send(writer.GetData(), size == ErrorSize ? HeaderSize : size, TC("MessageResponse"));
+			connection.Send(writer.GetData(), size == MessageErrorSize ? HeaderSize : size, TC("MessageResponse"));
 		}
 			
 		connection.Release();
@@ -644,6 +689,12 @@ namespace uba
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutMs = info.receiveTimeoutSeconds * 1000;
 		m_logConnections = info.logConnections;
+		m_useKeepAlive = info.useKeepAlive;
+
+		#if PLATFORM_MAC
+		m_useKeepAlive = true; // Always run keep alive on mac since the built-in one has a probe interval of 1 minute or something like that... so timeout is always 10 minutes
+		#endif
+
 
 		m_workerFunctions[SystemServiceId].toString = GetMessageTypeToName;
 		m_workerFunctions[SystemServiceId].func = [this](const ConnectionInfo& connectionInfo, const WorkContext& workContext, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)
@@ -1072,8 +1123,7 @@ namespace uba
 		}
 		else
 		{
-			constexpr u32 ErrorSize = 0xffffff;
-			bodySize = ErrorSize;
+			bodySize = MessageErrorSize;
 			connection.SetShouldDisconnect();
 		}
 
@@ -1084,6 +1134,14 @@ namespace uba
 		return true;
 	}
 
+	bool NetworkServer::SendKeepAlive()
+	{
+		SCOPED_READ_LOCK(m_connectionsLock, lock);
+		for (auto& it : m_connections)
+			if (!it.SendKeepAlive())
+				return false;
+		return true;
+	}
 
 	NetworkServer::Worker* NetworkServer::PopWorker()
 	{
@@ -1282,11 +1340,6 @@ namespace uba
 							return 0;
 						});
 				}
-				return true;
-			}
-			case SystemMessageType_KeepAlive:
-			{
-				// No-op
 				return true;
 			}
 			case SystemMessageType_FetchConfig:

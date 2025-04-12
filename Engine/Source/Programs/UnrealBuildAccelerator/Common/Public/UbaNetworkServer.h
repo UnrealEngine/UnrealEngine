@@ -37,6 +37,7 @@ namespace uba
 		u32 sendSize = SendDefaultSize;
 		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		bool logConnections = true;
+		bool useKeepAlive = false;
 	};
 
 	struct MessageInfo
@@ -104,6 +105,7 @@ namespace uba
 		bool DoAdditionalWork();
 
 		bool SendResponse(const MessageInfo& info, const u8* body, u32 bodySize);
+		bool SendKeepAlive();
 
 		class Worker;
 	private:
@@ -159,6 +161,7 @@ namespace uba
 		u32 m_maxCreatedWorkerCount = 0;
 		bool m_workersEnabled = true;
 		bool m_logConnections = true;
+		bool m_useKeepAlive = false;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;
