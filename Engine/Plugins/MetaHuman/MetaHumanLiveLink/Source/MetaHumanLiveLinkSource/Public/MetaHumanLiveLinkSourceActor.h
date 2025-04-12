@@ -47,4 +47,5 @@ private:
 
 	double TimestampsPrintTime = 0;
 	TMap<FName, TArray<double>> TimestampValues;
+	FCriticalSection TimestampValuesMutex;
 };

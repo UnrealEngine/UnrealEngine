@@ -111,6 +111,9 @@ void AMetaHumanLiveLinkSourceActor::HandleSubjectsChanged(FLiveLinkSubjectKey, E
 void AMetaHumanLiveLinkSourceActor::HandleStaticDataAdded(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkStaticDataStruct& InStaticData)
 {
 	TimestampsPrintTime = FPlatformTime::Seconds();
+
+	FScopeLock Lock(&TimestampValuesMutex);
+	TimestampValues.Reset();
 }
 
 void AMetaHumanLiveLinkSourceActor::HandleFrameDataAdded(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkFrameDataStruct& InFrameData)
@@ -131,8 +134,10 @@ void AMetaHumanLiveLinkSourceActor::HandleFrameDataAdded(FLiveLinkSubjectKey InS
 				TimestampsPrintTime = Now;
 			}
 
-			ENQUEUE_RENDER_COMMAND(MetaHumanLiveLinkSourceActorTimestamps)([Timestamps, bPrintTimestamps, &TimestampValues = this->TimestampValues](FRHICommandListImmediate& RHICmdList) mutable
+			ENQUEUE_RENDER_COMMAND(MetaHumanLiveLinkSourceActorTimestamps)([Timestamps, bPrintTimestamps, &TimestampValues = this->TimestampValues, &TimestampValuesMutex = this->TimestampValuesMutex](FRHICommandListImmediate& RHICmdList) mutable
 			{
+				FScopeLock Lock(&TimestampValuesMutex);
+
 				Timestamps.Add(TEXT("In Render Thread"), FPlatformTime::Seconds());
 				
 				for (const TPair<FName, double>& TimestampElem : Timestamps)
