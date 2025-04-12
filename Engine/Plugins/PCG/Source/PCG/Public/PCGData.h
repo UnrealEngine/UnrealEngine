@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGCrc.h"
+#include "Data/PCGDataPtrWrapper.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/PCGMetadataCommon.h"
 
@@ -137,6 +138,10 @@ public:
 
 	void MarkUsage(EPCGDataUsage InUsage) const;
 	void ClearUsage(EPCGDataUsage InUsage) const;
+	bool HasUsage(EPCGDataUsage InUsage) const;
+	void IncCollectionRefCount() const;
+	void DecCollectionRefCount() const;
+	int32 GetCollectionRefCount() const { return CollectionRefCount; }
 
 protected:
 	/** Computes Crc for this and any connected data. */
@@ -161,15 +166,17 @@ private:
 
 	/** Usage flags to record any current usages of this data. Used to help manage lifetimes of any internal transient resources. */
 	mutable std::atomic<__underlying_type(EPCGDataUsage)> Usage{ 0 };
+	mutable std::atomic<int32> CollectionRefCount{ 0 };
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta = (HasNativeBreak = "/Script/PCG.PCGDataFunctionLibrary.BreakTaggedData", HasNativeMake = "/Script/PCG.PCGDataFunctionLibrary.MakeTaggedData"))
 struct PCG_API FPCGTaggedData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
-	TObjectPtr<const UPCGData> Data = nullptr;
+	/** Wraps a TObjectPtr<const UPCGData> so we can track ref counting easier. */
+	UPROPERTY(VisibleAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
+	FPCGDataPtrWrapper Data;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	TSet<FString> Tags;
@@ -330,6 +337,19 @@ struct PCG_API FPCGDataCollection
 		}
 	}
 
+	bool HasUsage(EPCGDataUsage InUsage) const
+	{
+		for (const FPCGTaggedData& Data : TaggedData)
+		{
+			if (Data.Data && Data.Data->HasUsage(InUsage))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
 	TArray<FPCGTaggedData> TaggedData;
 
@@ -412,6 +432,26 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Data)
 	static TArray<FPCGTaggedData> GetAllSettings(const FPCGDataCollection& InCollection);
+
+	UFUNCTION(BlueprintPure, Category = "PCG|TaggedData", meta = (NativeBreakFunc))
+	static void BreakTaggedData(const FPCGTaggedData& TaggedData, UPCGData*& Data, TSet<FString>& Tags, FName& Pin, bool& bIsUsedMultipleTimes)
+	{
+		Data = const_cast<UPCGData*>(TaggedData.Data.Get());
+		Tags = TaggedData.Tags;
+		Pin = TaggedData.Pin;
+		bIsUsedMultipleTimes = TaggedData.bIsUsedMultipleTimes;
+	}
+
+	UFUNCTION(BlueprintPure, Category = "PCG|TaggedData", meta = (NativeMakeFunc, AutoCreateRefTerm = "Tags"))
+	static FPCGTaggedData MakeTaggedData(UPCGData* Data, const TSet<FString>& Tags, FName Pin)
+	{
+		FPCGTaggedData TaggedData;
+		TaggedData.Data = Data;
+		TaggedData.Tags = Tags;
+		TaggedData.Pin = Pin;
+
+		return TaggedData;
+	}
 
 protected:
 	static TArray<UPCGData*> GetInputsByPredicate(const FPCGDataCollection& InCollection, TArray<FPCGTaggedData>& OutTaggedData, TFunctionRef<bool(const FPCGTaggedData&)> InPredicate);

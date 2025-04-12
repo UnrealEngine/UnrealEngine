@@ -42,7 +42,7 @@ namespace PCGGraphExecutor
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects);
 }
 
-class FPCGGraphExecutor : public FGCObject
+class FPCGGraphExecutor : public FGCObject, public TSharedFromThis<FPCGGraphExecutor>
 {
 public:
 	// Default constructor used by unittests
@@ -145,6 +145,9 @@ public:
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FPCGGraphExecutor"); }
 	//~End FGCObject interface
+
+	void AddReleasedContextForGC(FPCGContext* InContext);
+	void RemoveReleasedContextForGC(FPCGContext* InContext);
 
 private:
 	friend UPCGSubsystem;
@@ -329,7 +332,11 @@ private:
 	/** Lock level leaf */
 	FPCGLock CachingResultsLock;
 	// Used to keep GC references to in flight caching results (not yet stored to output and might not be in cache anymore)
-	TMap<FPCGTaskId, TUniquePtr<FCachedResult>> CollectGCCachingResults;
+	TMap<FPCGTaskId, TUniquePtr<FCachedResult>> CachingResultsForGC;
+
+	/** Lock level leaf */
+	FPCGLock ReleasedContextLock;
+	TSet<FPCGContext*> ReleasedContextsForGC;
 
 	/** Lock level leaf */
 	FPCGLock TaskOutputsLock;

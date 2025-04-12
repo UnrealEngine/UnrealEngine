@@ -197,7 +197,6 @@ void UPCGSubsystem::Deinitialize()
 {
 	// Cancel all tasks
 	// TODO
-	delete GraphExecutor;
 	GraphExecutor = nullptr;
 
 	delete RuntimeGenScheduler;
@@ -232,7 +231,7 @@ void UPCGSubsystem::PostInitialize()
 
 	// Initialize graph executor
 	check(!GraphExecutor);
-	GraphExecutor = new FPCGGraphExecutor(GetWorld());
+	GraphExecutor = MakeShared<FPCGGraphExecutor>(GetWorld());
 
 	// Initialize runtime generation scheduler
 	check(!RuntimeGenScheduler);

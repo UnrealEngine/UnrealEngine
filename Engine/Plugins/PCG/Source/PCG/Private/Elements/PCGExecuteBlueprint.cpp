@@ -812,6 +812,10 @@ bool FPCGExecuteBlueprintElement::ExecuteInternal(FPCGContext* InContext) const
 		TSharedPtr<FPCGContextHandle> Handle = Context->Handle;
 		Context->Handle = nullptr;
 
+		// Similarly we don't want to register to GC-protection on release.
+		TWeakPtr<FPCGGraphExecutor> Executor = Context->GraphExecutor;
+		Context->GraphExecutor = nullptr;
+
 		// When running outside of main thread make sure GC can't run (BP Nodes might create objects which can't happen while GC runs)
 		if(!IsInGameThread())
 		{
@@ -824,7 +828,8 @@ bool FPCGExecuteBlueprintElement::ExecuteInternal(FPCGContext* InContext) const
 			Context->BlueprintElementInstance->ExecuteWithContext(*Context, Context->InputData, Context->OutputData);
 		}
 
-		// Restore handle
+		// Restore handle & executor
+		Context->GraphExecutor = Executor;
 		Context->Handle = Handle;
 		Context->BlueprintElementInstance->SetCurrentContext(nullptr);
 	}

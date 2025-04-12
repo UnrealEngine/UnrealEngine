@@ -102,6 +102,11 @@ namespace PCGSystemSwitches
 		false,
 		TEXT("Forces all subgraph executions to be dynamic. Performance warning, also requires to flush all compiled graphs."));
 #endif
+
+	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
+		TEXT("pcg.Experimental.ReleaseTransientResourcesEarly"),
+		false,
+		TEXT("Aggressively release transient (esp. GPU) data when possible."));
 }
 
 namespace PCGHiGenGrid
