@@ -481,6 +481,7 @@ void SMediaViewer::CreateDelegates()
 	Delegates->AddOffsetToAll.BindSP(this, &SMediaViewer::AddOffsetToAll);
 	Delegates->AddRotationToAll.BindSP(this, &SMediaViewer::AddRotationToAll);
 	Delegates->MultiplyScaleToAll.BindSP(this, &SMediaViewer::MultiplyScaleToAll);
+	Delegates->MultiplyScaleAroundCursorToAll.BindSP(this, &SMediaViewer::MultiplyScaleAroundCursorToAll);
 	Delegates->SetTransformToAll.BindSP(this, &SMediaViewer::SetTransformToAll);
 	Delegates->ResetTransformToAll.BindSP(this, &SMediaViewer::ResetTransformToAll);
 	Delegates->GetSecondImageViewerOpacity.BindSPLambda(this, [this] { return MediaViewerSettings.SecondImageOpacity; });
@@ -760,6 +761,17 @@ void SMediaViewer::MultiplyScaleToAll(float InMultiple)
 		if (ImageViewer.IsValid())
 		{
 			ImageViewer->GetPaintSettings().Scale *= InMultiple;
+		}
+	}
+}
+
+void SMediaViewer::MultiplyScaleAroundCursorToAll(float InMultiple)
+{
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		if (TSharedPtr<SMediaImageViewerOverlay> Overlay = GetOverlay(static_cast<EMediaImageViewerPosition>(Index)))
+		{
+			Overlay->MultiplyScaleAroundCursor(InMultiple);
 		}
 	}
 }

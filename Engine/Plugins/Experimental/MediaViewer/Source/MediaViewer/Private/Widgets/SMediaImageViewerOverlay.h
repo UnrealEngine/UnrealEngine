@@ -45,12 +45,16 @@ public:
 
 	FIntPoint GetImageViewerPixelCoordinates() const;
 
+	FVector2f GetImageViewerPixelCoordinates_Exact() const;
+
 	bool IsCursorOverImageViewer() const;
 
 	void UpdateMouse(const TOptional<FIntPoint>& InMousePosition);
 
 	bool IsOverlayEnabled() const;
 	void ToggleOverlay();
+
+	void MultiplyScaleAroundCursor(float InMultipler);
 
 	//~ Begin SWidget
 	virtual FCursorReply OnCursorQuery(const FGeometry& InMyGeometry, const FPointerEvent& InCursorEvent) const override;

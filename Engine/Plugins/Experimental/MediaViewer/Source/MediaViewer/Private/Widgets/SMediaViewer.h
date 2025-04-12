@@ -186,6 +186,9 @@ protected:
 	/** Multiplays the scale of all image viewers by a value. */
 	void MultiplyScaleToAll(float InMultiple);
 
+	/** Multiplays the scale of all image viewers by a value keeping the cursor in the same relative position for each image. */
+	void MultiplyScaleAroundCursorToAll(float InMultiple);
+
 	/** Sets the transform of all image viewers to the given values. */
 	void SetTransformToAll(const FVector& InOffset, const FRotator& InRotation, float InScale);
 

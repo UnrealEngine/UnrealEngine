@@ -93,6 +93,9 @@ struct FMediaViewerDelegates
 	/** Multiplies the scale of all image viewers. */
 	FMultiplyScale MultiplyScaleToAll;
 
+	/** Multiplies the scale of all image viewers. */
+	FMultiplyScale MultiplyScaleAroundCursorToAll;
+
 	/** Sets the transform of all image viewers. */
 	FSetTransform SetTransformToAll;
 

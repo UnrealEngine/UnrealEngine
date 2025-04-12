@@ -11,6 +11,8 @@
 #include "IMediaViewerModule.h"
 #include "Library/MediaViewerLibrary.h"
 #include "Library/MediaViewerLibraryItem.h"
+#include "Math/Vector.h"
+#include "Math/Vector2D.h"
 #include "MediaViewer.h"
 #include "MediaViewerCommands.h"
 #include "SAssetDropTarget.h"
@@ -101,24 +103,36 @@ const TSharedRef<FUICommandList>& SMediaImageViewerOverlay::GetCommandList() con
 
 FIntPoint SMediaImageViewerOverlay::GetImageViewerPixelCoordinates() const
 {
+	const FVector2f CursorLocation = GetImageViewerPixelCoordinates_Exact();
+
+	return FIntPoint(
+		FMath::RoundToInt(CursorLocation.X),
+		FMath::RoundToInt(CursorLocation.Y)
+	);
+}
+
+FVector2f SMediaImageViewerOverlay::GetImageViewerPixelCoordinates_Exact() const
+{
 	TSharedPtr<FMediaImageViewer> ImageViewer = GetImageViewerDelegate.Execute(Position);
 
 	if (!ImageViewer.IsValid())
 	{
-		return FIntPoint(-1, -1);
+		return FVector2f(-1, -1);
 	}
 
+	const FIntPoint ViewerPosition = Delegates->GetViewerPosition.Execute();
 	const FIntPoint ViewerSize = Delegates->GetViewerSize.Execute();
-	const FIntPoint CursorLocation = Delegates->GetCursorLocation.Execute() - Delegates->GetViewerPosition.Execute();
+	const FIntPoint CursorLocation = Delegates->GetCursorLocation.Execute() - ViewerPosition;
 	const FVector2D TopLeft = ImageViewer->GetPaintOffset(ViewerSize, Delegates->GetViewerPosition.Execute());
 
-	FVector2D CursorLocationD = FVector2D(CursorLocation.X, CursorLocation.Y) - TopLeft + Delegates->GetViewerPosition.Execute();
-	CursorLocationD /= ImageViewer->GetPaintSettings().Scale;
+	FVector2f CursorLocationF = FVector2f(CursorLocation.X, CursorLocation.Y);
+	CursorLocationF.X -= TopLeft.X;
+	CursorLocationF.Y -= TopLeft.Y;
+	CursorLocationF.X += ViewerPosition.X;
+	CursorLocationF.Y += ViewerPosition.Y;
+	CursorLocationF /= ImageViewer->GetPaintSettings().Scale;
 
-	return FIntPoint(
-		FMath::RoundToInt(CursorLocationD.X),
-		FMath::RoundToInt(CursorLocationD.Y)
-	);
+	return CursorLocationF;
 }
 
 bool SMediaImageViewerOverlay::IsCursorOverImageViewer() const
@@ -243,15 +257,17 @@ FReply SMediaImageViewerOverlay::OnMouseWheel(const FGeometry& InMyGeometry, con
 			? SlowMultiplier
 			: NormalMultiplier);
 	
-	const float WheelDelta = InMouseEvent.GetWheelDelta();
+	const float ScaleMultiplier = InMouseEvent.GetWheelDelta() > 0
+		? ModifierMultiplier
+		: (1.f / ModifierMultiplier);
 
-	if (WheelDelta > 0)
+	if (Delegates->AreTransformsLocked.Execute())
 	{
-		Try_SetScale(GetScale() * ModifierMultiplier);
+		Delegates->MultiplyScaleAroundCursorToAll.Execute(ScaleMultiplier);
 	}
-	else if (WheelDelta < 0)
+	else
 	{
-		Try_SetScale(GetScale() / ModifierMultiplier);
+		MultiplyScaleAroundCursor(ScaleMultiplier);
 	}
 
 	return SCompoundWidget::OnMouseWheel(InMyGeometry, InMouseEvent);
@@ -616,6 +632,27 @@ void SMediaImageViewerOverlay::ToggleOverlay()
 		{
 			Children->GetChildAt(Index)->SetVisibility(EVisibility::Collapsed);
 		}
+	}
+}
+
+void SMediaImageViewerOverlay::MultiplyScaleAroundCursor(float InMultipler)
+{
+	const FVector2f CursorLocationBefore = GetImageViewerPixelCoordinates_Exact();
+
+	SetScale(GetScale() * InMultipler);
+
+	const FVector2f CursorLocationAfter = GetImageViewerPixelCoordinates_Exact();
+
+	if (!(CursorLocationBefore - CursorLocationAfter).IsNearlyZero())
+	{
+		FVector Offset;
+		Offset.X = CursorLocationAfter.X - CursorLocationBefore.X;
+		Offset.Y = CursorLocationAfter.Y - CursorLocationBefore.Y;
+		Offset.Z = 0;
+
+		Offset *= GetScale();
+
+		AddOffset(Offset);
 	}
 }
 
