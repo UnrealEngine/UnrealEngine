@@ -182,5 +182,3 @@ void FViewportImageViewer::RenderViewport()
 }
 
 } // UE::MediaViewer::Private
-
-#undef LOCTEXT_NAMESPACE
