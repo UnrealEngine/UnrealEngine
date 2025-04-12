@@ -30,6 +30,7 @@ namespace UE::MediaViewer
 		struct FMediaViewerDelegates;
 	}
 }
+
 namespace UE::MediaViewer::Private
 {
 
@@ -129,7 +130,7 @@ protected:
 	FIntPoint CursorLocalPosition;
 
 	mutable FVector2D ViewerSize;
-	FVector2D ViewerPosition;
+	mutable FVector2D ViewerPosition;
 
 	/** Do we need to be recreated next tick? */
 	bool bInvalidated;
