@@ -2,10 +2,7 @@
 
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
 
-#include "MetaHumanCalibrationPreProcessor.h"
 #include "MetaHumanVideoBaseLiveLinkSubject.h"
-#include "MetaHumanSmoothingPreProcessor.h"
-#include "MetaHumanHeadTranslationPreProcessor.h"
 
 #if WITH_EDITOR
 void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
@@ -43,31 +40,10 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct F
 }
 #endif
 
-void UMetaHumanVideoBaseLiveLinkSubjectSettings::Setup()
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::CaptureNeutralHeadTranslation()
 {
-	Super::Setup();
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->MarkNeutralFrame();
 
-	PreProcessors.Add(NewObject<UMetaHumanCalibrationPreProcessor>(this));
-	PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(this));
-	PreProcessors.Add(NewObject<UMetaHumanHeadTranslationPreProcessor>(this));
-}
-
-void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject)
-{
-	Super::SetSubject(InSubject);
-
-	for (TObjectPtr<ULiveLinkFramePreProcessor> PreProcessor : PreProcessors)
-	{
-		if (PreProcessor && PreProcessor->IsA<UMetaHumanHeadTranslationPreProcessor>())
-		{
-			UMetaHumanHeadTranslationPreProcessor* HeadTranslationPreProcessor = Cast<UMetaHumanHeadTranslationPreProcessor>(PreProcessor);
-
-			HeadTranslationPreProcessor->OnCaptureNeutralHeadTranslation.BindLambda([this]()
-			{
-				FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
-
-				VideoSubject->MarkNeutralFrame();
-			});
-		}
-	}
+	Super::CaptureNeutralHeadTranslation();
 }

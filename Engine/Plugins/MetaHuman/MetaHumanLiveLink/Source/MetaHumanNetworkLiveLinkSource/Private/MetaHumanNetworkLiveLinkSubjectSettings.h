@@ -2,21 +2,21 @@
 
 #pragma once
 
-#include "LiveLinkSubjectSettings.h"
+#include "MetaHumanLiveLinkSubjectSettings.h"
 
 #include "MetaHumanNetworkLiveLinkSubjectSettings.generated.h"
 
 UCLASS()
-class UMetaHumanNetworkLiveLinkSubjectSettings : public ULiveLinkSubjectSettings
+class UMetaHumanNetworkLiveLinkSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
 public:
 
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Control")
+	UPROPERTY(EditAnywhere, Category = "Controls")
 	bool bHeadOrientation = true;
 
-	UPROPERTY(EditAnywhere, Category = "Control")
+	UPROPERTY(EditAnywhere, Category = "Controls")
 	bool bHeadTranslation = true;
 	
 };

@@ -14,4 +14,6 @@ class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanAudioBaseLiveLinkSubjectSetting
 public:
 
 	GENERATED_BODY()
+
+	virtual void Setup() override;
 };

@@ -2,8 +2,6 @@
 
 #include "MetaHumanNetworkLiveLinkSource.h"
 
-#include "MetaHumanCalibrationPreProcessor.h"
-#include "MetaHumanHeadTranslationPreProcessor.h"
 #include "Async/Async.h"
 #include "Common/UdpSocketBuilder.h"
 #include "Common/UdpSocketReceiver.h"
@@ -12,7 +10,6 @@
 #include "UObject/Package.h"
 
 #include "MetaHumanLiveLinkSourceTypes.h"
-#include "MetaHumanSmoothingPreProcessor.h"
 
 #include "MetaHumanNetworkLiveLinkSourceSettings.h"
 
@@ -236,9 +233,6 @@ void FMetaHumanNetworkLiveLinkSource::OnRemoteSubjectsReceived(const FMetaHumanN
 				const TSubclassOf<ULiveLinkRole> Role = UMetaHumanLiveLinkSourceRole::StaticClass();
 
 				UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = NewObject<UMetaHumanNetworkLiveLinkSubjectSettings>(GetTransientPackage(), UMetaHumanNetworkLiveLinkSubjectSettings::StaticClass());
-				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanCalibrationPreProcessor>(SubjectSettings));
-				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanSmoothingPreProcessor>(SubjectSettings));
-				SubjectSettings->PreProcessors.Add(NewObject<UMetaHumanHeadTranslationPreProcessor>(SubjectSettings));
 				SubjectSettings->InterpolationProcessor = NewObject<ULiveLinkBasicFrameInterpolationProcessor>(SubjectSettings);
 				SubjectSettings->Role = Role;
 		
@@ -304,7 +298,7 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 	PopulatePropertyValues(InPacket.GetControlValues(), FrameData.PropertyValues);
 
 	// Pass on the provided head pose property values if enabled
-	const UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
+	UMetaHumanNetworkLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanNetworkLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
 	TArray<float> HeadPose = InPacket.GetHeadPose();
 	constexpr int32 HeadPoseValueCount = FMetaHumanNetworkLiveLinkSourcePacket::HeadPoseValueCount;
 	if (HeadPose.Num() != HeadPoseValueCount)
@@ -360,7 +354,9 @@ void FMetaHumanNetworkLiveLinkSource::ProcessPacket(const FMetaHumanNetworkLiveL
 
 	// Provide the head pose mode value as expected by the head translation preprocessor.
 	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
-	
+
+	SubjectSettings->PreProcess(*(*SubjectStaticData).Cast<FMetaHumanLiveLinkSourceStaticData>(), FrameData);
+
 	LiveLinkClient->PushSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameDataStruct));
 }
 

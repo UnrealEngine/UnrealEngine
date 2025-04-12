@@ -27,6 +27,7 @@ public class MetaHumanLiveLinkAPIExamples : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanCaptureData",
 			"MetaHumanLocalLiveLinkSource",
+			"MetaHumanLiveLinkSource",
 		});
 	}
 }

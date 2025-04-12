@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanLocalLiveLinkSubject.h"
-#include "MetaHumanLiveLinkSourceTypes.h"
 #include "MetaHumanHeadTransform.h"
 
 #include "GuiToRawControlsUtils.h"
@@ -136,8 +135,7 @@ void FMetaHumanLocalLiveLinkSubject::ProcessComplete(TSharedPtr<UE::MetaHuman::P
 
 bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 {
-	FLiveLinkStaticDataStruct StaticDataStruct = FLiveLinkStaticDataStruct(FMetaHumanLiveLinkSourceStaticData::StaticStruct());
-	FMetaHumanLiveLinkSourceStaticData& StaticData = *StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>();
+	StaticData = FMetaHumanLiveLinkSourceStaticData();
 
 	const TMap<FString, float> RawControls = GuiToRawControlsUtils::ConvertGuiToRawControls(TMap<FString, float> {});
 	for (const TPair<FString, float>& RawControl : RawControls)
@@ -155,6 +153,9 @@ bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 
 	StaticData.PropertyNames.Add("MHFDSVersion");
 	StaticData.PropertyNames.Add("DisableFaceOverride");
+
+	FLiveLinkStaticDataStruct StaticDataStruct = FLiveLinkStaticDataStruct(FMetaHumanLiveLinkSourceStaticData::StaticStruct());
+	*StaticDataStruct.Cast<FMetaHumanLiveLinkSourceStaticData>() = StaticData;
 
 	if (!bStopTask)
 	{
@@ -201,6 +202,8 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 
 	FrameData.MetaData.StringMetaData.Add("IsNeutralFrame", bIsNeutralFrame ? "true" : "false");
 	FrameData.MetaData.StringMetaData.Add("HeadPoseMode", FString::Printf(TEXT("%i"), HeadPoseMode));
+
+	Settings->PreProcess(StaticData, FrameData);
 
 	if (!bStopTask)
 	{

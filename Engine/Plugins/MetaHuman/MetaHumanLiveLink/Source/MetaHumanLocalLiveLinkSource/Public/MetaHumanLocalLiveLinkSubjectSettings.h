@@ -2,18 +2,17 @@
 
 #pragma once
 
+#include "MetaHumanLiveLinkSubjectSettings.h"
 #include "MetaHumanMediaSourceCreateParams.h"
 
 #include "Pipeline/PipelineData.h"
-
-#include "LiveLinkSubjectSettings.h"
 
 #include "MetaHumanLocalLiveLinkSubjectSettings.generated.h"
 
 
 
 UCLASS()
-class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSubjectSettings : public ULiveLinkSubjectSettings
+class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
 public:
 

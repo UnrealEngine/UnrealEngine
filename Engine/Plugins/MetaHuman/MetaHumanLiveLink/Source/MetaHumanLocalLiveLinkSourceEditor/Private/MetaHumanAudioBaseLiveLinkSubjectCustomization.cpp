@@ -50,6 +50,10 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 				LocalLiveLinkSubjectMonitorWidget.ToSharedRef()
 			]
 		];
+
+	// Hide the unused calibration, smoothing and head translation
+	IDetailCategoryBuilder& ControlsCategory = InDetailBuilder.EditCategory("Controls", LOCTEXT("Controls", "Controls"));
+	ControlsCategory.SetCategoryVisibility(false);
 }
 
 #undef LOCTEXT_NAMESPACE

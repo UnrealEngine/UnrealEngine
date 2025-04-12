@@ -14,5 +14,6 @@ public:
 
 private:
 
+	TArray<FName> PropertiesToUnregisterOnShutdown;
 	TArray<FName> ClassesToUnregisterOnShutdown;
 };

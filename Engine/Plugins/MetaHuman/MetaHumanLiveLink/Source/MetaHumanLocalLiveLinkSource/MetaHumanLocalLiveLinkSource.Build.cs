@@ -10,6 +10,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 	
 		PublicDependencyModuleNames.AddRange(new string[] {
+			"MetaHumanLiveLinkSource",
 		});
 			
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -25,7 +26,6 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"InputCore",
 			"Engine",
 			"AudioPlatformConfiguration",
-			"MetaHumanLiveLinkSource",
 			"MetaHumanPipelineCore",
 			"MetaHumanImageViewer",
 			"MetaHumanCoreTech"
