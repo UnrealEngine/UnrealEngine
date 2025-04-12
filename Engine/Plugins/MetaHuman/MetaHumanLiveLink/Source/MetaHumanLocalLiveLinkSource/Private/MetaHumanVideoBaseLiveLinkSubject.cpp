@@ -42,6 +42,7 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 
 	SetHeadOrientation(InSettings->bHeadOrientation);
 	SetHeadTranslation(InSettings->bHeadTranslation);
+	SetHeadStabilization(InSettings->bHeadStabilization);
 	SetMonitorImage(InSettings->MonitorImage);
 	SetRotation(InSettings->Rotation);
 	SetFocalLength(InSettings->FocalLength);
@@ -55,6 +56,11 @@ void FMetaHumanVideoBaseLiveLinkSubject::SetHeadOrientation(bool bInHeadPose)
 void FMetaHumanVideoBaseLiveLinkSubject::SetHeadTranslation(bool bInHeadTranslation)
 {
 	bHeadTranslation = bInHeadTranslation;
+}
+
+void FMetaHumanVideoBaseLiveLinkSubject::SetHeadStabilization(bool bInHeadStabilization)
+{
+	RealtimeMonoSolver->SetHeadStabilization(bInHeadStabilization);
 }
 
 void FMetaHumanVideoBaseLiveLinkSubject::SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage)

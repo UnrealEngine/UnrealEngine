@@ -673,6 +673,16 @@ float FHyprsenseRealtimeNode::GetFocalLength()
 	return FocalLength;
 }
 
+void FHyprsenseRealtimeNode::SetHeadStabilization(bool bInHeadStabilization)
+{
+	bHeadStabilization = bInHeadStabilization;
+}
+
+bool FHyprsenseRealtimeNode::GetHeadStabilization() const
+{
+	return bHeadStabilization;
+}
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
@@ -1120,15 +1130,22 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			RotatorUETransform *= RotMat;
 			RotatorUE = RotatorUETransform.Rotator();
 
+			//	Apply the landmark aware smoothing here.
+			FTransform Transform = FTransform(RotatorUE, FVector(HeadTranslation.Y, HeadTranslation.Z, -HeadTranslation.X));
+			if (bHeadStabilization && FocalLengthCopy > 0)
+			{
+				Transform = LandmarkAwareSmooth(TrackingPoints, Transform, FocalLengthCopy);
+			}
+
 			// apply the offset transform then the transform from the solver
-			AnimOut.Pose = Offset * FTransform(RotatorUE, TranslationUE);
+			AnimOut.Pose = Offset * FTransform(Transform.Rotator(), TranslationUE);
 
 			// Apply translation. The axis swapping here covers a multitude of transformations
 			// such as OpenCV conversion, Maya offset, and maybe others!.
 			// Taking the short cut of accumulating these here for speed ahead of playtesting.
 			// This will need to be changed soon anyway to support offline processing where translation
 			// need to be root bone relative not head bone relative as it is here.
-			AnimOut.Pose.SetTranslation(FVector(HeadTranslation.Y, HeadTranslation.Z, -HeadTranslation.X));
+			AnimOut.Pose.SetTranslation(Transform.GetTranslation());
 
 			// End of code above copied from FMetaHumanFaceTracker::GetTrackingState
 
@@ -1141,6 +1158,11 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			State = AnchorDist / Input.Width > 0.1 ? EHyprsenseRealtimeNodeState::OK : EHyprsenseRealtimeNodeState::SubjectTooFar;
 		}
 	}
+	
+	if (State == EHyprsenseRealtimeNodeState::NoFace)
+	{
+		PreviousTrackingPoints.Empty();
+	}
 
 	InPipelineData->SetData<FFrameAnimationData>(Pins[2], MoveTemp(AnimOut));
 	InPipelineData->SetData<float>(Pins[3], FaceScore);
@@ -1149,6 +1171,62 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	InPipelineData->SetData<float>(Pins[6], FocalLengthCopy);
 
 	return true;
+}
+
+FTransform FHyprsenseRealtimeNode::LandmarkAwareSmooth(const TArray<FVector2D>& InTrackingPoints, const FTransform& InTransform,
+                                                       const float InFocalLength)
+{
+	if (PreviousTrackingPoints.Num() == 0)
+	{
+		PreviousTrackingPoints = InTrackingPoints;
+		PreviousTransform = InTransform;
+		return InTransform;
+	}
+    constexpr int32 NumGroups = 3;
+	constexpr int32 LandmarkGroups[NumGroups][2] = { 
+		{838, 894}, // Outer lip
+		{894, 924},	// Left eye
+		{924, 954}};  // Right eye
+
+    //	Iterate over groups
+	double MinGroupDistance = INFINITY;
+	for (int32 GroupId = 0; GroupId < NumGroups; ++GroupId)
+	{
+		double SumDistance = 0.0f;
+		const int32 RangeStart = LandmarkGroups[GroupId][0];
+		const int32 RangeEnd = LandmarkGroups[GroupId][1];
+		for (int32 Index = RangeStart; Index < RangeEnd; ++Index)
+		{
+			SumDistance += FVector2D::Distance(PreviousTrackingPoints[Index], InTrackingPoints[Index]);
+		}
+		const double AvgDistance = SumDistance / (RangeEnd - RangeStart);
+		MinGroupDistance = FMath::Min(MinGroupDistance, AvgDistance);
+	}
+	
+	const double MinGroupDistanceInCm = FMath::Abs(InTransform.GetTranslation().Y * MinGroupDistance / InFocalLength);
+	const double SmoothFactor = MinGroupDistanceInCm / LandmarkAwareSmoothingThresholdInCm;
+	
+	//	TODO: this SmoothFactor could be stored somewhere to be used in the post-processing filters.
+	if (SmoothFactor >= 1.0)
+	{
+		PreviousTrackingPoints = InTrackingPoints;
+		PreviousTransform = InTransform;
+		return PreviousTransform;
+	}
+
+	check(PreviousTrackingPoints.Num() == InTrackingPoints.Num());
+	
+    for (int32 Index = 0; Index < InTrackingPoints.Num(); ++Index)
+	{
+    	PreviousTrackingPoints[Index] = FMath::Lerp(PreviousTrackingPoints[Index], InTrackingPoints[Index], SmoothFactor);
+	}
+
+	const FVector Translation = FMath::Lerp(PreviousTransform.GetTranslation(), InTransform.GetTranslation(), SmoothFactor);
+	const FQuat Rotation = FQuat::Slerp(PreviousTransform.GetRotation(), InTransform.GetRotation(), SmoothFactor);
+	const FVector Scale = FMath::Lerp(PreviousTransform.GetScale3D(), InTransform.GetScale3D(), SmoothFactor);
+
+	PreviousTransform = FTransform(Rotation, Translation, Scale);
+	return PreviousTransform;
 }
 
 FHyprsenseRealtimeNode::Matrix23f FHyprsenseRealtimeNode::GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const

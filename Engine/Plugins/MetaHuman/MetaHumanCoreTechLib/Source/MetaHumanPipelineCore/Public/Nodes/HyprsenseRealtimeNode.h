@@ -6,6 +6,7 @@
 
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
+#include "HAL/ThreadSafeBool.h"
 #include "HyprsenseRealtimeNode.generated.h"
 
 namespace UE::NNE
@@ -61,13 +62,18 @@ public:
 	void SetFocalLength(float InFocalLength);
 	float GetFocalLength();
 
+	void SetHeadStabilization(bool bInHeadStabilization);
+	bool GetHeadStabilization() const;
+
 private:
 
 	EHyprsenseRealtimeNodeDebugImage DebugImage = EHyprsenseRealtimeNodeDebugImage::None;
 	FCriticalSection DebugImageMutex;
 
 	float FocalLength = -1;
-	FCriticalSection  FocalLengthMutex;
+	FCriticalSection FocalLengthMutex;
+
+	FThreadSafeBool bHeadStabilization = true;
 
 	TSharedPtr<UE::NNE::IModelInstanceGPU> FaceDetector = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceGPU> Headpose = nullptr;
@@ -84,6 +90,11 @@ private:
 	FVector HeadTranslation = FVector::ZeroVector;
 
 	const float FaceScoreThreshold = 0.5;
+
+	const float LandmarkAwareSmoothingThresholdInCm = 1.5f;
+	TArray<FVector2D> PreviousTrackingPoints;
+	FTransform PreviousTransform;
+	FTransform LandmarkAwareSmooth(const TArray<FVector2D>& InTrackingPoints, const FTransform& InTransform, const float InFocalLength);
 
 	Matrix23f GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const;
 };

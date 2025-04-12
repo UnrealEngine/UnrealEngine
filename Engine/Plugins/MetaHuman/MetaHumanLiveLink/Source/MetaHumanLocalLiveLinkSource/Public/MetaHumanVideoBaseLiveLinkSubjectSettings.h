@@ -38,6 +38,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	bool bHeadTranslation = true;
 
+	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	bool bHeadStabilization = true;
+
 	UPROPERTY(EditAnywhere, Category = "Monitor", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 

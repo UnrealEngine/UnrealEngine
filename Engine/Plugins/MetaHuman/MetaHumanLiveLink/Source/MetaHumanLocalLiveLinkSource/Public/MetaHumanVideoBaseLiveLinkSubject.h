@@ -23,6 +23,7 @@ public:
 
 	void SetHeadOrientation(bool bInHeadOrientation);
 	void SetHeadTranslation(bool bInHeadTranslation);
+	void SetHeadStabilization(bool bInHeadStabilization);
 	void SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage);
 	void SetRotation(EMetaHumanVideoRotation InRotation);
 	void SetFocalLength(float bInFocalLength);

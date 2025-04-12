@@ -16,6 +16,7 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct F
 
 		const bool bHeadOrientationChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bHeadOrientation);
 		const bool bHeadTranslationChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bHeadTranslation);
+		const bool bHeadStabilizationChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bHeadStabilization);
 		const bool bMonitorImageChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, MonitorImage);
 		const bool bRotationChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Rotation);
 
@@ -28,6 +29,10 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct F
 		else if (bHeadTranslationChanged)
 		{
 			VideoSubject->SetHeadTranslation(bHeadTranslation);
+		}
+		else if (bHeadStabilizationChanged)
+		{
+			VideoSubject->SetHeadStabilization(bHeadStabilization);
 		}
 		else if (bMonitorImageChanged)
 		{
