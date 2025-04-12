@@ -685,7 +685,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 	
-	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_5.landmark_tracker_v0_5"));
+	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6"));
 	if (!HeadposeModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
