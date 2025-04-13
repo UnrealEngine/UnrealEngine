@@ -69,6 +69,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionSetOperationDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionByAttrDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometrySelectionToVertexSelectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectInternalFacesDataflowNode);
 
 		// generic input nodes
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionSelectionSetOperationDataflowNode);
@@ -1691,3 +1692,84 @@ void FCollectionSelectionInvertDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCollectionSelectInternalFacesDataflowNode::FCollectionSelectInternalFacesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&FaceSelection);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FCollectionSelectInternalFacesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	static const FName InternalAttributeName(TEXT("Internal"));
+
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&FaceSelection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FDataflowTransformSelection& InTransformSelection = GetValue(Context, &TransformSelection);
+
+		struct FFaceRange
+		{
+			int32 Start;
+			int32 Count;
+		};
+
+		const TManagedArray<int32>* TransformIndexFromGeometry = InCollection.FindAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
+		const TManagedArray<int32>* FaceStart = InCollection.FindAttribute<int32>("FaceStart", FGeometryCollection::GeometryGroup);
+		const TManagedArray<int32>* FaceCount = InCollection.FindAttribute<int32>("FaceCount", FGeometryCollection::GeometryGroup);
+		const TManagedArray<bool>* InternalFaces = InCollection.FindAttribute<bool>(InternalAttributeName, FGeometryCollection::FacesGroup);
+
+		const int32 TotalNumFaces = InCollection.NumElements(FGeometryCollection::FacesGroup);
+
+		FDataflowFaceSelection OutFaceSelection;
+		OutFaceSelection.Initialize(TotalNumFaces, false);
+
+		if (TransformIndexFromGeometry && FaceStart && FaceCount && InternalFaces)
+		{
+			TArray<FFaceRange> FaceRanges;
+			if (IsConnected(&TransformSelection))
+			{
+				for (int32 GeoIdx = 0; GeoIdx < TransformIndexFromGeometry->Num(); ++GeoIdx)
+				{
+					const int32 TransformIndex = (*TransformIndexFromGeometry)[GeoIdx];
+					if (InTransformSelection.IsSelected(TransformIndex))
+					{
+						FaceRanges.Emplace( 
+							FFaceRange { 
+								.Start=(*FaceStart)[GeoIdx],
+								.Count=(*FaceCount)[GeoIdx] 
+							});
+					}
+				}
+			}
+			else
+			{
+				FaceRanges.Emplace(
+					FFaceRange{ 
+						.Start = 0,
+						.Count = TotalNumFaces
+					});
+			}
+
+			for (const FFaceRange& FaceRange : FaceRanges)
+			{
+				for (int32 Idx = 0; Idx < FaceRange.Count; ++Idx)
+				{
+					const int32 FaceIndex = (FaceRange.Start + Idx);
+					if ((*InternalFaces)[FaceIndex])
+					{
+						OutFaceSelection.SetSelected(FaceRange.Start + Idx);
+					}
+				}
+			}
+		}
+		SetValue(Context, OutFaceSelection, &FaceSelection);
+	}
+}
