@@ -5,8 +5,7 @@
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Interface.h"
-#include "UObject/WeakObjectPtr.h"
-#include "UObject/WeakObjectPtrTemplates.h"
+#include "UObject/WeakInterfacePtr.h"
 
 #include <type_traits>
 
@@ -18,7 +17,7 @@ namespace UE::PixelStreaming2
 	public:
 		TObserverVariant() = default;
 
-		TObserverVariant(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>> ObserverVariant)
+		TObserverVariant(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>> ObserverVariant)
 			: ObserverVariant(ObserverVariant)
 		{
 		}
@@ -27,7 +26,7 @@ namespace UE::PixelStreaming2
 		{
 			switch (ObserverVariant.GetIndex())
 			{
-				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>::template IndexOfType<TWeakPtr<T>>():
+				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>::template IndexOfType<TWeakPtr<T>>():
 				{
 					if (TSharedPtr<T> PinnedUserObserver = ObserverVariant.template Get<TWeakPtr<T>>().Pin())
 					{
@@ -35,12 +34,12 @@ namespace UE::PixelStreaming2
 					}
 					break;
 				}
-				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>::template IndexOfType<TWeakObjectPtr<T>>():
+				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>::template IndexOfType<TWeakInterfacePtr<T>>():
 				{
-					TWeakObjectPtr<T> WeakObserver = ObserverVariant.template Get<TWeakObjectPtr<T>>();
+					TWeakInterfacePtr<T> WeakObserver = ObserverVariant.template Get<TWeakInterfacePtr<T>>();
 					if (WeakObserver.IsValid())
 					{
-						return Cast<T>(WeakObserver.Get());
+						return WeakObserver.Get();
 					}
 					break;
 				}
@@ -55,13 +54,13 @@ namespace UE::PixelStreaming2
 		{
 			switch (ObserverVariant.GetIndex())
 			{
-				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>::template IndexOfType<TWeakPtr<T>>():
+				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>::template IndexOfType<TWeakPtr<T>>():
 				{
 					return ObserverVariant.template Get<TWeakPtr<T>>().IsValid();
 				}
-				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>::template IndexOfType<TWeakObjectPtr<T>>():
+				case TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>::template IndexOfType<TWeakInterfacePtr<T>>():
 				{
-					return ObserverVariant.template Get<TWeakObjectPtr<T>>().IsValid();
+					return ObserverVariant.template Get<TWeakInterfacePtr<T>>().IsValid();
 				}
 				default:
 					checkNoEntry();
@@ -70,18 +69,18 @@ namespace UE::PixelStreaming2
 		}
 
 	private:
-		TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>> ObserverVariant;
+		TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>> ObserverVariant;
 	};
 
 	template <typename T>
 	inline TObserverVariant<T> TObserver(TWeakPtr<T> WeakObserver)
 	{
-		return TObserverVariant<T>(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>(TInPlaceType<TWeakPtr<T>>(), WeakObserver));
+		return TObserverVariant<T>(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>(TInPlaceType<TWeakPtr<T>>(), WeakObserver));
 	}
 
 	template <typename T>
-	inline TObserverVariant<T> TObserver(TWeakObjectPtr<T> WeakObserver)
+	inline TObserverVariant<T> TObserver(TWeakInterfacePtr<T> WeakObserver)
 	{
-		return TObserverVariant<T>(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakObjectPtr<T>>(TInPlaceType<TWeakObjectPtr<T>>(), WeakObserver));
+		return TObserverVariant<T>(TVariant<TYPE_OF_NULLPTR, TWeakPtr<T>, TWeakInterfacePtr<T>>(TInPlaceType<TWeakInterfacePtr<T>>(), WeakObserver));
 	}
 } // namespace UE::PixelStreaming2
