@@ -3394,6 +3394,12 @@ struct FTemplateString
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Template)
 	FString Template;
+	
+	/**
+	* The resolved (localizable) string.
+	*/
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = Template)
+	FText Resolved;
 };
 
 USTRUCT(noexport, BlueprintType)
