@@ -830,7 +830,7 @@ namespace Chaos
 		return Serializer;
 	}
 
-	bool bResimDelayDestroyObject = false;
+	bool bResimDelayDestroyObject = true;
 	FAutoConsoleVariableRef CVarResimDelayDestroyObject(TEXT("p.Resim.DelayDestroyObject"), bResimDelayDestroyObject, TEXT("Keep physics objects and physics proxy available until after they go out of rewind history. Disabled by default due to not fully implemented."));
 
 	void FPBDRigidsSolver::UnregisterObject(FSingleParticlePhysicsProxy* Proxy)
@@ -1271,7 +1271,7 @@ namespace Chaos
 		for(int32 Idx = PendingDestroyPhysicsProxy.Num() - 1; Idx >= 0; --Idx)
 		{
 			FPendingDestroyInfo& Info = PendingDestroyPhysicsProxy[Idx];
-			if(Info.DestroyOnStep <= GetCurrentFrame() || IsShuttingDown())
+			if(Info.DestroyOnStep <= (GetCurrentFrame() - 1) || IsShuttingDown()) // Note: GetCurrentFrame() - 1 because this happens at the end of the physics frame after frame number has been incremented already
 			{
 				// Callback for Unregister PhysicsObject
 				if (PhysicsObjectUnregistrationWatchers.Num() > 0)

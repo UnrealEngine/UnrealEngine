@@ -794,16 +794,18 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 
 	MoverComp.GetSimBlackboard()->TryGet(CommonBlackboard::LastFloorResult, Output.FloorResult);
 
-	Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal();
-	FVector TargetDeltaPos = OutputSyncState.GetLocation_WorldSpace() - ParticleHandle->GetX();
-	if (TargetDeltaPos.SizeSquared2D() > GPhysicsDrivenMotionDebugParams.TeleportThreshold * GPhysicsDrivenMotionDebugParams.TeleportThreshold)
+	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle_Internal())
 	{
-		GetPhysicsSolver()->GetEvolution()->SetParticleTransform(ParticleHandle, OutputSyncState.GetLocation_WorldSpace(), OutputSyncState.GetOrientation_WorldSpace().Quaternion(), true);
+		FVector TargetDeltaPos = OutputSyncState.GetLocation_WorldSpace() - ParticleHandle->GetX();
+		if (TargetDeltaPos.SizeSquared2D() > GPhysicsDrivenMotionDebugParams.TeleportThreshold * GPhysicsDrivenMotionDebugParams.TeleportThreshold)
+		{
+			GetPhysicsSolver()->GetEvolution()->SetParticleTransform(ParticleHandle, OutputSyncState.GetLocation_WorldSpace(), OutputSyncState.GetOrientation_WorldSpace().Quaternion(), true);
+		}
+
+		ParticleHandle->SetV(OutputSyncState.GetVelocity_WorldSpace());
+
+		//@todo DanH: Does the base need to concern itself with setting W on the particle?
 	}
-
-	ParticleHandle->SetV(OutputSyncState.GetVelocity_WorldSpace());
-
-	//@todo DanH: Does the base need to concern itself with setting W on the particle?
 }
 
 Chaos::FPhysicsObject* UMoverNetworkPhysicsLiaisonComponentBase::GetControlledPhysicsObject() const
