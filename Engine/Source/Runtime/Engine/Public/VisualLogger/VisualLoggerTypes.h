@@ -18,7 +18,7 @@ struct FLogEntryItem;
 
 namespace UE::VisualLogger
 {
-	const FName NAME_UnnamedCategory = TEXT("UnnamedCategory");
+	ENGINE_API extern const FName NAME_UnnamedCategory;
 }
 
 enum class ECreateIfNeeded : int8
