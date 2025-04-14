@@ -106,6 +106,8 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static void SetPostProcessAnimBP(TNotNull<USkeletalMesh*> InSkelMesh, FName PackageName);
 
+	static void EnableRecomputeTangents(TNotNull<USkeletalMesh*> InSkelMesh);
+
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
 
 	/**

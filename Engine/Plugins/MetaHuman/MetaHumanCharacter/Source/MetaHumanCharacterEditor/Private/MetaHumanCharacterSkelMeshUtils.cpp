@@ -17,10 +17,12 @@
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
+#include "Logging/StructuredLog.h"
 
 #include "MetaHumanCharacterEditorLog.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Interfaces/IPluginManager.h"
+#include "Rendering/SkeletalMeshLODModel.h"
 
 namespace UE::MetaHuman
 {
@@ -579,6 +581,48 @@ void FMetaHumanCharacterSkelMeshUtils::SetPostProcessAnimBP(TNotNull<USkeletalMe
 	}
 }
 
+void FMetaHumanCharacterSkelMeshUtils::EnableRecomputeTangents(TNotNull<USkeletalMesh*> InSkelMesh)
+{
+	// Code extracted from PersonaMeshDetails for Recompute Tangents update
+	auto SetSkelMeshSourceSectionUserData = [](FSkeletalMeshLODModel& LODModel, const int32 SectionIndex, const int32 OriginalSectionIndex)
+	{
+		FSkelMeshSourceSectionUserData& SourceSectionUserData = LODModel.UserSectionsData.FindOrAdd(OriginalSectionIndex);
+		SourceSectionUserData.bDisabled = LODModel.Sections[SectionIndex].bDisabled;
+		SourceSectionUserData.bCastShadow = LODModel.Sections[SectionIndex].bCastShadow;
+		SourceSectionUserData.bVisibleInRayTracing = LODModel.Sections[SectionIndex].bVisibleInRayTracing;
+		SourceSectionUserData.bRecomputeTangent = LODModel.Sections[SectionIndex].bRecomputeTangent;
+		SourceSectionUserData.RecomputeTangentsVertexMaskChannel = LODModel.Sections[SectionIndex].RecomputeTangentsVertexMaskChannel;
+		SourceSectionUserData.GenerateUpToLodIndex = LODModel.Sections[SectionIndex].GenerateUpToLodIndex;
+		SourceSectionUserData.CorrespondClothAssetIndex = LODModel.Sections[SectionIndex].CorrespondClothAssetIndex;
+		SourceSectionUserData.ClothingData = LODModel.Sections[SectionIndex].ClothingData;
+	};
+
+	// Iterate through all LODs
+	for (int32 LODIndex = 0; LODIndex < InSkelMesh->GetImportedModel()->LODModels.Num(); ++LODIndex)
+	{
+		FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
+		if (!ImportedModel || LODIndex >= ImportedModel->LODModels.Num())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "No imported model data for LOD {LODIndex}", LODIndex);
+			continue;
+		}
+
+		FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[LODIndex];
+		
+		for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+		{
+			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
+			
+			Section.bRecomputeTangent = true;
+			Section.RecomputeTangentsVertexMaskChannel = ESkinVertexColorChannel::Green;
+			SetSkelMeshSourceSectionUserData(LODModel, SectionIndex, Section.OriginalDataSectionIndex);
+		}
+	}
+
+	InSkelMesh->Build();
+	InSkelMesh->PostEditChange();
+}
+
 void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh)
 {
 	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
@@ -614,6 +658,8 @@ void FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(TNotNull<USkeletalMe
 				Material.MaterialInterface = EmptyMaterial;
 			}
 		}
+
+		EnableRecomputeTangents(InSkelMesh);
 	}
 	else
 	{
