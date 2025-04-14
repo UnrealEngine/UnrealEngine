@@ -771,7 +771,7 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 
 					if (GShaderCompilerDumpWorkerDiagnostics)
 					{
-						FString BatchLabel = FString::Printf(TEXT("Local-%d"), CurrentWorkerInfo.QueuedBatchId);
+						FString BatchLabel = FString::Printf(TEXT("Local-%" UINT64_FMT), CurrentWorkerInfo.QueuedBatchId);
 						GShaderCompilerStats->RegisterWorkerDiagnostics(WorkerDiagnostics, MoveTemp(BatchLabel), CurrentWorkerInfo.QueuedJobs.Num(), CurrentWorkerInfo.WorkerProcessId);
 					}
 

@@ -4055,7 +4055,7 @@ private:
 			if (AllocatedTiles.Num())
 			{
 				UE_LOG(LogParticles, Warning,
-					TEXT("%s|%s|0x%016p [ReleaseSimulationResources] LEAKING %d tiles FXSystem=0x%016x"),
+					TEXT("%s|%s|0x%016p [ReleaseSimulationResources] LEAKING %d tiles FXSystem=0x%016" PTRINT_x_FMT),
 					*Component.GetName(), *Component.GetTemplate()->GetName(), this, AllocatedTiles.Num(), (PTRINT)FXSystem);
 			}
 		}

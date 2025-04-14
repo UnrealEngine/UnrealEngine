@@ -741,7 +741,7 @@ void UTexture::ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials
 			{
 				if ( bLargeTextureMustBeVT || Source.GetNumBlocks() > 1 )
 				{
-					UE_LOG(LogTexture, Warning, TEXT("Large VT \"%s\", must be padded to power-of-2 for VT support (%dx%d)"), *GetName(), Source.GetSizeX(),Source.GetSizeY());
+					UE_LOG(LogTexture, Warning, TEXT("Large VT \"%s\", must be padded to power-of-2 for VT support (%" INT64_FMT "x%" INT64_FMT ")"), *GetName(), Source.GetSizeX(),Source.GetSizeY());
 					// VT nonpow2 will fail to build
 					// force it into a state that will succeed? or just let it fail?
 					// you can either pad to pow2 or set MaxTextureSize and turn off VT

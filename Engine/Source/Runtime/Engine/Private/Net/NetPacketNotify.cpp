@@ -228,7 +228,7 @@ bool FNetPacketNotify::WriteHeader(FBitWriter& Writer, bool bRefresh)
 	// Write ack history
 	InSeqHistory.Write(Writer, WrittenHistoryWordCount);
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u HistorySizeInWords %u"), Seq, AckedSeq, bRefresh ? 1u : 0u, WrittenHistoryWordCount);
+	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::WriteHeader - Seq %u, AckedSeq %u bReFresh %u HistorySizeInWords %" SIZE_T_FMT), Seq, AckedSeq, bRefresh ? 1u : 0u, WrittenHistoryWordCount);
 
 	return true;
 }
@@ -247,7 +247,7 @@ bool FNetPacketNotify::ReadHeader(FNotificationHeader& Data, FBitReader& Reader)
 	// Read ack history
 	Data.History.Read(Reader, Data.HistoryWordCount);
 
-	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u HistorySizeInWords %u"), Data.Seq.Get(), Data.AckedSeq.Get(), Data.HistoryWordCount);
+	UE_LOG_PACKET_NOTIFY(TEXT("FNetPacketNotify::ReadHeader - Seq %u, AckedSeq %u HistorySizeInWords %" SIZE_T_FMT), Data.Seq.Get(), Data.AckedSeq.Get(), Data.HistoryWordCount);
 
 	return Reader.IsError() == false;
 }

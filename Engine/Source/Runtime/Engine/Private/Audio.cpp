@@ -1861,7 +1861,7 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 	{
 		if ((uint8*)SampleDataEnd > (uint8*)WaveDataEnd)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Wave data chunk exceeds end of wave file by %d bytes, truncating"), (SampleDataEnd - WaveDataEnd));
+			UE_LOG(LogAudio, Warning, TEXT("Wave data chunk exceeds end of wave file by %" SIZE_T_FMT " bytes, truncating"), (SampleDataEnd - WaveDataEnd));
 
 			// Fix it up by clamping data chunk.
 			SampleDataEnd = (uint8*)WaveDataEnd;

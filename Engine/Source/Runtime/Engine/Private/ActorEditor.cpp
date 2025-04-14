@@ -340,7 +340,7 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 		UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
 	}
 	UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
-	UE_LOG( LogActor, Warning, TEXT("Actor [%x] (%s)"), this, *GetFName().ToString() );
+	UE_LOG( LogActor, Warning, TEXT("Actor [%p] (%s)"), this, *GetFName().ToString() );
 	USceneComponent* SceneComp = GetRootComponent();
 	if( SceneComp )
 	{
@@ -376,11 +376,11 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 	AActor* OwnerActor = SceneComp->GetOwner();
 	if( OwnerActor )
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%x] (%s) Owned by %s %s"), *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
+		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) Owned by %s %s"), *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%x] (%s) No Owner"), *Nest, SceneComp, *SceneComp->GetFName().ToString() );
+		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) No Owner"), *Nest, SceneComp, *SceneComp->GetFName().ToString() );
 	}
 	if( SceneComp->GetAttachParent())
 	{
@@ -394,7 +394,7 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 		{
 			PosString = "";
 		}
-		UE_LOG(LogActor, Warning, TEXT("%sAttachParent [%x] (%s) %s"), *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
+		UE_LOG(LogActor, Warning, TEXT("%sAttachParent [%p] (%s) %s"), *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
 	}
 	else
 	{

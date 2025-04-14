@@ -135,7 +135,7 @@ bool FTexture2DMipDataProvider_DDC::SerializeMipInfo(const FTextureUpdateContext
 	// like it should just be a 0 check to prevent divide by zero with erroneous data. (test case was 2048x2048x8 DXT1 on dx12)
 	else if (uint64(MipSize) < OutMipInfo.DataSize && DepthOrArraySize > 0 && OutMipInfo.DataSize % DepthOrArraySize == 0 && MipSize % DepthOrArraySize == 0)
 	{
-		UE_LOG(LogTexture, Verbose, TEXT("Cached mip size is smaller than streaming buffer size for mip %d of %s: %d KiB / %d KiB."),
+		UE_LOG(LogTexture, Verbose, TEXT("Cached mip size is smaller than streaming buffer size for mip %d of %s: %" UINT64_FMT " KiB / %" INT64_FMT " KiB."),
 			ResourceState.MaxNumLODs - MipIndex, *Context.Resource->GetTextureName().ToString(), OutMipInfo.DataSize / 1024, MipSize / 1024);
 
 		const uint64 SourceSubSize = MipSize / DepthOrArraySize;
@@ -153,7 +153,7 @@ bool FTexture2DMipDataProvider_DDC::SerializeMipInfo(const FTextureUpdateContext
 		return true;
 	}
 
-	UE_LOG(LogTexture, Warning, TEXT("Mismatch between cached mip size and streaming buffer size for mip %d of %s: %d KB / %d KB."),
+	UE_LOG(LogTexture, Warning, TEXT("Mismatch between cached mip size and streaming buffer size for mip %d of %s: %" UINT64_FMT " KB / %" INT64_FMT " KB."),
 		ResourceState.MaxNumLODs - MipIndex, *Context.Resource->GetTextureName().ToString(), OutMipInfo.DataSize / 1024, MipSize / 1024);
 	FMemory::Memzero(OutMipInfo.DestData, OutMipInfo.DataSize);
 	return false;

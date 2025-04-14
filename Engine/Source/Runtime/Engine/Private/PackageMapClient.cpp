@@ -499,7 +499,7 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 	{
 		FInBunch* InBunch = (FInBunch*)&Ar;
 		bIsClosingChannel = InBunch->bClose;		// This is so we can determine that this channel was opened/closed for destruction
-		UE_LOG(LogNetPackageMap, Log, TEXT("UPackageMapClient::SerializeNewActor BitPos: %d"), InBunch->GetPosBits() );
+		UE_LOG(LogNetPackageMap, Log, TEXT("UPackageMapClient::SerializeNewActor BitPos: %" INT64_FMT), InBunch->GetPosBits() );
 
 		ResetTrackedSyncLoadedGuids();
 	}
@@ -1475,7 +1475,7 @@ void UPackageMapClient::ExportNetGUIDHeader()
 {
 	check(CurrentExportBunch);
 
-	UE_LOG(LogNetPackageMap, Log, TEXT("	UPackageMapClient::ExportNetGUID. Bytes: %d Bits: %d ExportNetGUIDCount: %d"), CurrentExportBunch->GetNumBytes(), CurrentExportBunch->GetNumBits(), ExportNetGUIDCount);
+	UE_LOG(LogNetPackageMap, Log, TEXT("	UPackageMapClient::ExportNetGUID. Bytes: %" INT64_FMT " Bits: %" INT64_FMT " ExportNetGUIDCount: %d"), CurrentExportBunch->GetNumBytes(), CurrentExportBunch->GetNumBits(), ExportNetGUIDCount);
 
 	// Rewrite how many NetGUIDs were exported.
 	PatchHeaderCount( *CurrentExportBunch, false, ExportNetGUIDCount );
@@ -1556,7 +1556,7 @@ void UPackageMapClient::ReceiveNetGUIDBunch( FInBunch &InBunch )
 		NumGUIDsRead++;
 	}
 
-	UE_LOG(LogNetPackageMap, Log, TEXT("UPackageMapClient::ReceiveNetGUIDBunch end. BitPos: %d"), InBunch.GetPosBits());
+	UE_LOG(LogNetPackageMap, Log, TEXT("UPackageMapClient::ReceiveNetGUIDBunch end. BitPos: %" INT64_FMT), InBunch.GetPosBits());
 }
 
 TSharedPtr<FNetFieldExportGroup> UPackageMapClient::GetNetFieldExportGroup(const FString& PathName)
@@ -2097,7 +2097,7 @@ void UPackageMapClient::AppendExportBunches(TArray<FOutBunch *>& OutgoingBunches
 			UE_LOG(LogNetPackageMap, Verbose, TEXT("AppendExportBunches. ExportBunches: %d, ExportNetGUIDCount: %d"), ExportBunches.Num(), ExportNetGUIDCount);
 			for (auto It=ExportBunches.CreateIterator(); It; ++It)
 			{
-				UE_LOG(LogNetPackageMap, Verbose, TEXT("   BunchIndex: %d, ExportNetGUIDs: %d, NumBytes: %d, NumBits: %d"), It.GetIndex(), (*It)->ExportNetGUIDs.Num(), (*It)->GetNumBytes(), (*It)->GetNumBits() );
+				UE_LOG(LogNetPackageMap, Verbose, TEXT("   BunchIndex: %d, ExportNetGUIDs: %d, NumBytes: %" INT64_FMT ", NumBits: %" INT64_FMT), It.GetIndex(), (*It)->ExportNetGUIDs.Num(), (*It)->GetNumBytes(), (*It)->GetNumBits() );
 			}
 		}
 
@@ -2151,7 +2151,7 @@ bool SplitAndAppendCustomExportsBunch(TArray<FOutBunch*>& AdditionalRequiredBunc
 			BitsLeft -= BitsThisBunch;
 			Data += (BitsThisBunch >> 3);
 
-			UE_LOG(LogNetPackageMap, Verbose, TEXT("	Creating partial bunch %s. bitsThisBunch: %d bitsLeft: %d"), *OriginalBunch->GetDebugString(), BitsThisBunch, BitsLeft);
+			UE_LOG(LogNetPackageMap, Verbose, TEXT("	Creating partial bunch %s. bitsThisBunch: %" INT64_FMT " bitsLeft: %" INT64_FMT), *OriginalBunch->GetDebugString(), BitsThisBunch, BitsLeft);
 			
 			ensure(BitsLeft == 0 || BitsThisBunch % 8 == 0); // Byte aligned or it was the last bunch
 		}
@@ -3075,7 +3075,7 @@ void FNetGUIDCache::CleanReferences()
 	ObjectLookup.CountBytes( CountBytesAr );
 	NetGUIDLookup.CountBytes( CountBytesAr );
 
-	UE_LOG(LogNetPackageMap, Log, TEXT("FNetGUIDCache::CleanReferences: ObjectLookup: %i, NetGUIDLookup: %i, Mem: %i kB"), ObjectLookup.Num(), NetGUIDLookup.Num(), (CountBytesAr.Mem / 1024));
+	UE_LOG(LogNetPackageMap, Log, TEXT("FNetGUIDCache::CleanReferences: ObjectLookup: %i, NetGUIDLookup: %i, Mem: %" SIZE_T_FMT " kB"), ObjectLookup.Num(), NetGUIDLookup.Num(), (CountBytesAr.Mem / 1024));
 }
 
 bool FNetGUIDCache::SupportsObject( const UObject* Object, const TWeakObjectPtr<UObject>* WeakObjectPtr ) const

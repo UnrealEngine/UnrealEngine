@@ -2681,7 +2681,7 @@ void FPhysScene_Chaos::RegisterAsyncPhysicsTickActor(AActor* Actor)
 
 	if (!bAlreadyRegistered)
 	{ 
-		UE_LOG(LogChaos, Log, TEXT("RegisterAsyncPhysicsTickActor %s @ 0x%x"), *AActor::GetDebugName(Actor), (SIZE_T)Actor);
+		UE_LOG(LogChaos, Log, TEXT("RegisterAsyncPhysicsTickActor %s @ 0x%" SIZE_T_x_FMT), *AActor::GetDebugName(Actor), (SIZE_T)Actor);
 	}
 }
 
@@ -2691,7 +2691,7 @@ void FPhysScene_Chaos::UnregisterAsyncPhysicsTickActor(AActor* Actor)
 	{
 		if (AsyncPhysicsTickCallback->AsyncPhysicsTickActors.Contains(Actor))
 		{
-			UE_LOG(LogChaos, Log, TEXT("UnregisterAsyncPhysicsTickActor %s @ 0x%x"), *AActor::GetDebugName(Actor), (SIZE_T)Actor);
+			UE_LOG(LogChaos, Log, TEXT("UnregisterAsyncPhysicsTickActor %s @ 0x%" SIZE_T_x_FMT), *AActor::GetDebugName(Actor), (SIZE_T)Actor);
 		}
 
 		AsyncPhysicsTickCallback->AsyncPhysicsTickActors.Remove(Actor);

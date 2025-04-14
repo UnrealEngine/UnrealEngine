@@ -4560,7 +4560,7 @@ bool FHLSLMaterialTranslator::GetTextureForExpression(int32 Index, int32& OutTex
 	// If 'InputExpression' is connected, we use need to find the texture object that was passed in
 	// In this case, the texture/sampler assigned on this expression node are not used
 	FMaterialUniformExpression* TextureUniformBase = Chunk.UniformExpression;
-	checkf(TextureUniformBase, TEXT("TexInputType is %d, but missing FMaterialUniformExpression"), TexInputType);
+	checkf(TextureUniformBase, TEXT("TexInputType is %" UINT64_FMT ", but missing FMaterialUniformExpression"), TexInputType);
 
 	if (FMaterialUniformExpressionTexture* TextureUniform = TextureUniformBase->GetTextureUniformExpression())
 	{
@@ -4597,7 +4597,7 @@ bool FHLSLMaterialTranslator::GetTextureCollectionForExpression(int32 Index, int
 	// If 'InputExpression' is connected, we use need to find the texture collection object that was passed in
 	// In this case, the texture collection assigned on this expression node is not used
 	FMaterialUniformExpression* UniformExpression = Chunk.UniformExpression;
-	checkf(UniformExpression, TEXT("TexInputType is %d, but missing FMaterialUniformExpression"), TexInputType);
+	checkf(UniformExpression, TEXT("TexInputType is %" UINT64_FMT ", but missing FMaterialUniformExpression"), TexInputType);
 
 	if (FMaterialUniformExpressionTextureCollection* TextureCollectionUniform = UniformExpression->GetTextureCollectionUniformExpression())
 	{

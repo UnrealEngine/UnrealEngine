@@ -365,7 +365,7 @@ void UVectorFieldStatic::UpdateCPUData(bool bDiscardData)
 		// Make sure the size actually match what we expect
 		if (!ensure(SourceData.GetBulkDataSize() == (SizeX*SizeY*SizeZ) * sizeof(FFloat16Color)))
 		{
-			UE_LOG(LogVectorField, Error, TEXT("Vector field bulk data size is different than expected. Expected %d bytes, got %d."), SizeX*SizeY*SizeZ, SourceData.GetBulkDataSize());
+			UE_LOG(LogVectorField, Error, TEXT("Vector field bulk data size is different than expected. Expected %d bytes, got %" INT64_FMT "."), SizeX*SizeY*SizeZ, SourceData.GetBulkDataSize());
 			FMemory::Free(Ptr);
 			return;
 		}
@@ -1027,7 +1027,7 @@ public:
 			check(SizeX > 0);
 			check(SizeY > 0);
 			check(SizeZ > 0);
-			UE_LOG(LogVectorField,Verbose,TEXT("InitRHI for 0x%016x %dx%dx%d"),(PTRINT)this,SizeX,SizeY,SizeZ);
+			UE_LOG(LogVectorField,Verbose,TEXT("InitRHI for 0x%016" PTRINT_x_FMT " %dx%dx%d"),(PTRINT)this,SizeX,SizeY,SizeZ);
 
 			ETextureCreateFlags TexCreateFlags = TexCreate_None;
 			if (GetFeatureLevel() >= ERHIFeatureLevel::SM5)
