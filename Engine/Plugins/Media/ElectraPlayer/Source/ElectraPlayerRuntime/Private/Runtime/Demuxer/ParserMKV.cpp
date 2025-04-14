@@ -2780,7 +2780,7 @@ namespace Electra
 					clli.max_pic_average_light_level = InColours->GetMaxFALL();
 					InOutCodecInformation.GetExtras().Set(TEXT("clli_box"), FVariantValue(ElectraDecodersUtil::MPEG::BuildCLLIBox(clli)));
 				}
-				
+
 				// Mastering display color volume present?
 				TMKVElementPtr<FMKVMasteringMetadata> MasteringMetadata = InColours->GetMasteringMetadata();
 				if (MasteringMetadata.IsValid())
@@ -2841,25 +2841,27 @@ namespace Electra
 				FStreamCodecInformation::FAspectRatio ar;
 				sps.GetAspect(ar.Width, ar.Height);
 				OutCodecInformation.SetAspectRatio(ar);
-				OutCodecInformation.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
+				if (sps.GetTiming().Denom)
+				{
+					OutCodecInformation.SetFrameRate(FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom));
+				}
+				else if (InFromTrack->GetDefaultDurationNanos())
+				{
+					OutCodecInformation.SetFrameRate(FTimeFraction(1000000000, InFromTrack->GetDefaultDurationNanos()));
+				}
 				OutCodecInformation.SetProfile(sps.profile_idc);
 				OutCodecInformation.SetProfileLevel(sps.level_idc);
 				uint8 Constraints = (sps.constraint_set0_flag << 7) | (sps.constraint_set1_flag << 6) | (sps.constraint_set2_flag << 5) | (sps.constraint_set3_flag << 4) | (sps.constraint_set4_flag << 3) | (sps.constraint_set5_flag << 2);
 				OutCodecInformation.SetProfileConstraints(Constraints);
 				OutCodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("avc1.%02x%02x%02x"), sps.profile_idc, Constraints, sps.level_idc));
-				// If there is no default duration set we try to calculate it from the VUI timing of the SPS if present.
-				if (InFromTrack->GetDefaultDurationNanos() == 0)
+				// If there is no default duration set we try to calculate it from the frame rate
+				if (InFromTrack->GetDefaultDurationNanos() == 0 && OutCodecInformation.GetFrameRate().IsValid())
 				{
-					ElectraDecodersUtil::FFractionalValue fv = sps.GetTiming();
-					FTimeFraction fr(fv.Denom, fv.Num);
-					if (fr.IsValid())
+					FTimeFraction ooFPS(OutCodecInformation.GetFrameRate().GetDenominator(), OutCodecInformation.GetFrameRate().GetNumerator());
+					int64 nanos = ooFPS.GetAsTimebase(1000000000);
+					if (nanos >= 0)
 					{
-						int64 nanos = fr.GetAsTimebase(1000000000);
-						check(nanos >= 0);
-						if (nanos >= 0)
-						{
-							InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-						}
+						InFromTrack->SetDefaultDurationNanos((uint64)nanos);
 					}
 				}
 			}

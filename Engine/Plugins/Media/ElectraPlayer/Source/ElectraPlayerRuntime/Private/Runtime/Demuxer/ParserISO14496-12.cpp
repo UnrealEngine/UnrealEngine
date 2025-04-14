@@ -6,6 +6,7 @@
 #include "Misc/Optional.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Timecode.h"
+#include "Math/BigInt.h"
 
 #include "Demuxer/ParserISO14496-12.h"
 
@@ -7442,7 +7443,25 @@ namespace Electra
 									FStreamCodecInformation::FAspectRatio ar;
 									sps.GetAspect(ar.Width, ar.Height);
 									Track->CodecInformation.SetAspectRatio(ar);
-									Track->CodecInformation.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
+									// Have a valid fixed framerate?
+									if (sps.GetTiming().Denom)
+									{
+										Track->CodecInformation.SetFrameRate(FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom));
+									}
+									else if (Track->MDHDBox && Track->STTSBox && Track->MDHDBox->GetTimescale() && Track->STTSBox->GetNumberOfEntries())
+									{
+										// We assume the frame rate to be constant.
+										Track->CodecInformation.SetFrameRate(FTimeFraction(Track->MDHDBox->GetTimescale(), Track->STTSBox->GetEntry(0).SampleDelta));
+									}
+									else if (Track->MDHDBox && Track->STSZBox && Track->STSZBox->GetNumTotalSamples() && Track->MDHDBox->GetDuration() && Track->MDHDBox->GetTimescale())
+									{
+										// We assume the frame rate to be constant. Or at least the average to be close to what
+										// a common constant framerate would be.
+										TBigInt<128> n((int64)Track->STSZBox->GetNumTotalSamples() * (int32)Track->MDHDBox->GetTimescale() * 1000);
+										TBigInt<128> d((int64)Track->MDHDBox->GetDuration());
+										n /= d;
+										Track->CodecInformation.SetFrameRate(FTimeFraction(n.ToInt(), 1000));
+									}
 									Track->CodecInformation.SetProfile(sps.profile_idc);
 									Track->CodecInformation.SetProfileLevel(sps.level_idc);
 									uint8 Constraints = (sps.constraint_set0_flag << 7) | (sps.constraint_set1_flag << 6) | (sps.constraint_set2_flag << 5) | (sps.constraint_set3_flag << 4) | (sps.constraint_set4_flag << 3) | (sps.constraint_set5_flag << 2);

@@ -379,9 +379,9 @@ namespace ElectraDecodersUtil
 			}
 			FFractionalValue FSequenceParameterSet::GetTiming() const
 			{
-				if (vui_parameters_present_flag && timing_info_present_flag)
+				if (vui_parameters_present_flag && timing_info_present_flag && fixed_frame_rate_flag)
 				{
-					return FFractionalValue(time_scale, num_units_in_tick * 2);
+					return FFractionalValue(time_scale, num_units_in_tick * 2 /* rate per field, we assume progressive frames, so 2 fields */);
 				}
 				return FFractionalValue();
 			}
@@ -2233,6 +2233,38 @@ namespace ElectraDecodersUtil
 
 
 
+			int32 ELECTRADECODERS_API CalcNumBytesInNAL(int32 InProfileLevel, int32 InFrameWidth, int32 InFrameHeight, double InFrameRate)
+			{
+				int32 MaxMBPS = 0;
+				int32 MinCR = InProfileLevel == 31 || InProfileLevel == 32 || InProfileLevel == 40 ? 4 : 2;
+				double fR = InProfileLevel >= 60 ? 1/300.0 : 1/172.0;
+				if (InProfileLevel <= 10) MaxMBPS = 1485;
+				else if (InProfileLevel == 11) MaxMBPS = 3000;
+				else if (InProfileLevel == 12) MaxMBPS = 6000;
+				else if (InProfileLevel == 13) MaxMBPS = 11880;
+				else if (InProfileLevel == 20) MaxMBPS = 11880;
+				else if (InProfileLevel == 21) MaxMBPS = 19800;
+				else if (InProfileLevel == 22) MaxMBPS = 20250;
+				else if (InProfileLevel == 30) MaxMBPS = 40500;
+				else if (InProfileLevel == 31) MaxMBPS = 108000;
+				else if (InProfileLevel == 32) MaxMBPS = 216000;
+				else if (InProfileLevel == 40) MaxMBPS = 245760;
+				else if (InProfileLevel == 41) MaxMBPS = 245760;
+				else if (InProfileLevel == 42) MaxMBPS = 522240;
+				else if (InProfileLevel == 50) MaxMBPS = 589824;
+				else if (InProfileLevel == 51) MaxMBPS = 983040;
+				else if (InProfileLevel == 52) MaxMBPS = 2073600;
+				else if (InProfileLevel == 60) MaxMBPS = 4177920;
+				else if (InProfileLevel == 61) MaxMBPS = 8355840;
+				else if (InProfileLevel == 62) MaxMBPS = 16711680;
+				if (MaxMBPS == 0 || InFrameWidth <= 0 || InFrameHeight <= 0 || InFrameRate <= 1.0)
+				{
+					return 1536 << 10;
+				}
+				int32 PicSizeInMbs = Align(InFrameWidth, 16) * Align(InFrameHeight, 16) / 256;
+				int32 NumBytesInNAL = (int32)(384.0 * (FMath::Max((double)PicSizeInMbs, fR * (double)MaxMBPS) + ((double)MaxMBPS * 1.0 / InFrameRate)) / (double)MinCR);
+				return NumBytesInNAL;
+			}
 
 
 			bool FAVCDecoderConfigurationRecord::Parse(const TConstArrayView<uint8>& InDCR)

@@ -734,7 +734,14 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 							{
 								ElectraDecodersUtil::FFractionalValue fr = sps.GetTiming();
 								sps.GetDisplaySize(Video.Width, Video.Height);
-								Video.FrameRate.SetFromND(fr.Num, fr.Denom);
+								if (fr.Num && fr.Denom)
+								{
+									Video.FrameRate.SetFromND(fr.Num, fr.Denom);
+								}
+								else
+								{
+									SetResoAndFPSFromBox(Video, Visuals[0]);
+								}
 								Prefix = TEXT("avc1");
 							}
 							else
