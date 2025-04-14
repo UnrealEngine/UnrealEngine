@@ -3434,7 +3434,7 @@ void AUsdStageActor::UnloadUsdStage()
 			// That could lead to a crash, as the LevelSequence would have been closed/destroyed at that point
 			TWeakObjectPtr<ULevelSequence> LevelSequencePtr = LevelSequence;
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-				[LevelSequencePtr](float Time)
+				[LevelSequencePtr](float DelayTime)
 				{
 					if (ULevelSequence* ValidSequence = LevelSequencePtr.Get())
 					{
