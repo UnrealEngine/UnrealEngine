@@ -1072,6 +1072,7 @@ public:
 	 *		EndPlay()
 	 *		BeginComponentOverlap()
 	 *		EndComponentOverlap()
+	 * 		Actor::Destroyed() and related ones found in the flow of UWorld::DestroyActor().
 	 */
 	void EnableActorTickAndUserCallbacks(bool bEnable);
 	bool IsActorTickAndUserCallbacksEnabled() const { return bEnableActorTickAndUserCallbacks; };

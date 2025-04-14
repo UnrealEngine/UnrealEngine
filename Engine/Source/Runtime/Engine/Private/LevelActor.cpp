@@ -910,6 +910,12 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 	// Prevent recursion
 	FMarkActorIsBeingDestroyed MarkActorIsBeingDestroyed(ThisActor);
 
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	// Skip over all of the logic below (this won't cause an indent, so look for the ifdef)
+	if (IsActorTickAndUserCallbacksEnabled())
+	{
+#endif
+
 	// Notify the texture streaming manager about the destruction of this actor.
 	IStreamingManager::Get().NotifyActorDestroyed( ThisActor );
 
@@ -966,6 +972,10 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 		}
 #endif
 	}
+
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+	} // if (bEnableActorTickAndUserCallbacks)
+#endif
 
 	ThisActor->ClearComponentOverlaps();
 
