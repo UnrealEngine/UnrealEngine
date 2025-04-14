@@ -591,6 +591,11 @@ namespace NiagaraDataSetPrivate
 	{
 		return DataBuffer->GetNumInstances();
 	}
+
+	inline uint32 GetComponentStride(const FNiagaraDataBuffer* DataBuffer)
+	{
+		return DataBuffer->GetFloatStride() / sizeof(float);
+	}
 }
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
