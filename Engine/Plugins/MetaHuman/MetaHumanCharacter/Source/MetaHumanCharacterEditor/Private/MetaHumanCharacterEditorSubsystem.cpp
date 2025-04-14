@@ -438,7 +438,9 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 		USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
 		BodyMesh = DuplicateObject(BodyArchetypeMesh, InOuterForGeneratedAssets, BodyMeshName);
-	}	
+	}
+	
+	check(FaceMesh && BodyMesh);
 
 	const TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
 	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
@@ -663,6 +665,10 @@ void UMetaHumanCharacterEditorSubsystem::InitializeMetaHumanCharacter(TNotNull<U
 	// Set the Character's internal collection to use the default Pipeline, so that the Character can 
 	// be built without the user having to manually assign a pipeline.
 	InMetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
+
+	// Initialize the default eye parameters
+	FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(InMetaHumanCharacter->EyesSettings);
+
 }
 
 TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEditorSubsystem::CreateMetaHumanCharacterEditorActor(TNotNull<UMetaHumanCharacter*> InCharacter, TNotNull<UWorld*> InWorld)
@@ -1806,6 +1812,11 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 				});
 
 		UpdateSkinTextures(CharacterData, InCharacter->SkinSettings.Skin, FinalSkinTextureSet);
+
+		ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings);
+		ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
+		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
 }
 

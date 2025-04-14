@@ -148,22 +148,27 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	 * Apply the iris mask in the given face material set
 	 */
-	static void ApplyEyeIrisMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterEyesIrisType InIrisType);
+	static void ApplyEyeIrisMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterEyesIrisPattern InIrisType);
 
 	/**
 	 * Apply all the iris properties to the given face material set
 	 */
-	static void ApplyEyeIrisPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterIrisEyesProperties& InIrisProperties);
+	static void ApplyEyeIrisPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeIrisProperties& InIrisProperties);
+	static void ApplyEyePupilPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyePupilProperties& InPupilProperties);
+	static void ApplyEyeCorneaPropertiesToMateria(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeCorneaProperties& InCorneaProperties);
 
 	/**
 	 * Apply all the sclera properties to the given material set
 	 */
-	static void ApplyEyeScleraPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterScleraEyesProperties& InScleraProperties);
+	static void ApplyEyeScleraPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeScleraProperties& InScleraProperties);
 
 	/**
 	 * Helper to apply all eye material settings to the given face material set
 	 */
 	static void ApplyEyeSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyesSettings& InEyeSettings);
+
+	/** Read the eye settings from the default eye material */
+	static void GetDefaultEyeSettings(FMetaHumanCharacterEyesSettings& OutEyeSettings);
 
 	/**
 	* Applies eyelashes material properties to given face material set

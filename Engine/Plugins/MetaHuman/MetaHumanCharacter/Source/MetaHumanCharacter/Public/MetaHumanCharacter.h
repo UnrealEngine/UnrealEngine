@@ -608,22 +608,14 @@ struct FMetaHumanCharacterPresetsEyesProperties
 };
 
 UENUM()
-enum class EMetaHumanCharacterEyesSelectionType : uint8
-{
-	Both,
-	Left,
-	Right
-};
-
-UENUM()
 enum class EMetaHumanCharacterEyesBlendMethod : uint8
 {
-	Radial,
-	Structural
+	Radial = 0,
+	Structural = 1
 };
 
 UENUM()
-enum class EMetaHumanCharacterEyesIrisType : uint8
+enum class EMetaHumanCharacterEyesIrisPattern : uint8
 {
 	Iris001 = 0,
 	Iris002,
@@ -637,72 +629,108 @@ enum class EMetaHumanCharacterEyesIrisType : uint8
 
 	Count UMETA(Hidden)
 };
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesIrisType, EMetaHumanCharacterEyesIrisType::Count);
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyesIrisPattern, EMetaHumanCharacterEyesIrisPattern::Count);
 
 USTRUCT()
-struct FMetaHumanCharacterIrisEyesProperties
+struct FMetaHumanCharacterEyeIrisProperties
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Iris")
-	EMetaHumanCharacterEyesSelectionType Eye = EMetaHumanCharacterEyesSelectionType::Both;
+	EMetaHumanCharacterEyesIrisPattern IrisPattern = EMetaHumanCharacterEyesIrisPattern::Iris001;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float IrisRotation = 0.0f;	
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float PrimaryColorU = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float PrimaryColorV = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float SecondaryColorU = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float SecondaryColorV = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float ColorBlend = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Iris")
-	EMetaHumanCharacterEyesIrisType IrisType = EMetaHumanCharacterEyesIrisType::Iris001;
+	float ColorBlendSoftness = 0.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Iris")
 	EMetaHumanCharacterEyesBlendMethod BlendMethod = EMetaHumanCharacterEyesBlendMethod::Structural;
 
 	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float BaseColorU = 0.5f;
+	float ShadowDetails = 0.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float BaseColorV = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	float LimbalRingSize = 0.725f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float DetailColorU = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	float LimbalRingSoftness = 0.085f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float DetailColorV = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (HideAlphaChannel))
+	FLinearColor LimbalRingColor = FLinearColor::Black;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ColorBalance = 0.45f;
+	UPROPERTY(EditAnywhere, Category = "Iris")
+	float GlobalSaturation = 2.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ColorBalanceSmoothness = 0.45f;
-
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float IrisSize = 0.50f;
-
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float IrisSaturation = 0.28f;
-
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float LimbusDarkness = 0.27f;
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (HideAlphaChannel))
+	FLinearColor GlobalTint = FLinearColor::White;
 };
 
 USTRUCT()
-struct FMetaHumanCharacterScleraEyesProperties
+struct FMetaHumanCharacterEyePupilProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Sclera")
-	EMetaHumanCharacterEyesSelectionType Eye = EMetaHumanCharacterEyesSelectionType::Both;
+	UPROPERTY(EditAnywhere, Category = "Pupil")
+	float Dilation = 1.025f;
+
+	UPROPERTY(EditAnywhere, Category = "Pupil")
+	float Feather = 0.8f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterEyeScleraProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	float Rotation = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Brightness = 0.70f;
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	float TransmissionSpread = 0.115f;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float ScleraRotation = 0.00f;
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	FLinearColor TransmissionColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Vascularity = 0.60f;
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	float VascularityIntensity = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float VeinsRotation = 0.00f;
+	UPROPERTY(EditAnywhere, Category = "Sclera")
+	float VascularityCoverage = 0.2f;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterEyeCorneaProperties
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Cornea")
+	float Size = 0.165f;
+
+	UPROPERTY(EditAnywhere, Category = "Cornea")
+	float LimbusSoftness = 0.09f;
+
+	UPROPERTY(EditAnywhere, Category = "Cornea", meta = (HideAlphaChannel))
+	FLinearColor LimbusColor = FLinearColor::White;
 };
 
 USTRUCT()
@@ -710,15 +738,17 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterEyesSettings
 {
 	GENERATED_BODY()
 
-public:
-	UPROPERTY(EditAnywhere, Category = "Presets", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterPresetsEyesProperties Presets;
-
 	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterIrisEyesProperties Iris;
+	FMetaHumanCharacterEyeIrisProperties Iris;
+
+	UPROPERTY(EditAnywhere, Category = "Pupil", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyePupilProperties Pupil;
+
+	UPROPERTY(EditAnywhere, Category = "Cornea", meta = (ShowOnlyInnerProperties))
+	FMetaHumanCharacterEyeCorneaProperties Cornea;
 
 	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterScleraEyesProperties Sclera;
+	FMetaHumanCharacterEyeScleraProperties Sclera;
 };
 
 

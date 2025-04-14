@@ -118,15 +118,17 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorEyesToolBuilder::Get
 
 void UMetaHumanCharacterEditorEyesToolProperties::CopyFrom(const FMetaHumanCharacterEyesSettings& InEyesSettings)
 {
-	Presets = InEyesSettings.Presets;
 	Iris = InEyesSettings.Iris;
+	Pupil = InEyesSettings.Pupil;
+	Cornea = InEyesSettings.Cornea;
 	Sclera = InEyesSettings.Sclera;
 }
 
-void UMetaHumanCharacterEditorEyesToolProperties::CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings)
+void UMetaHumanCharacterEditorEyesToolProperties::CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings) const
 {
-	OutEyesSettings.Presets = Presets;
 	OutEyesSettings.Iris = Iris;
+	OutEyesSettings.Pupil = Pupil;
+	OutEyesSettings.Cornea = Cornea;
 	OutEyesSettings.Sclera = Sclera;
 }
 
@@ -141,6 +143,8 @@ void UMetaHumanCharacterEditorEyesTool::Setup()
 
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
+
+	EyesProperties->RestoreProperties(this);
 
 	PreviousEyesSettings = Character->EyesSettings;
 	OriginalEyesSettings = PreviousEyesSettings;
@@ -163,6 +167,8 @@ void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownTyp
 	{
 		Subsystem->CommitEyesSettings(Character, OriginalEyesSettings);
 	}
+
+	EyesProperties->SaveProperties(this);
 
 	// Add the undo command
 	const FText CommandChangeDescription = FText::Format(LOCTEXT("EyesToolCommandChangeTransaction", "{0} Eyes Eyes Tool"), UEnum::GetDisplayValueAsText(InShutdownType));

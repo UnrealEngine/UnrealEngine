@@ -30,8 +30,17 @@ private:
 	/** Creates the section widget for showing the Presets properties. */
 	TSharedRef<SWidget> CreateEyesToolViewPresetsSection();
 
+	/** Creates the section widget for showing the eye selction */
+	TSharedRef<SWidget> CreateEyeSelectionSection();
+
 	/** Creates the section widget for showing the Iris properties. */
 	TSharedRef<SWidget> CreateEyesToolViewIrisSection();
+
+	/** Creates the section widget for showing the Pupil properties */
+	TSharedRef<SWidget> CreateEyeToolViewPupilSection();
+
+	/** Creates the section widget for showing the Cornea properties */
+	TSharedRef<SWidget> CreateEyeCorneaViewSection();
 
 	/** Creates the section widget for showing the Sclera properties. */
 	TSharedRef<SWidget> CreateEyesToolViewScleraSection();

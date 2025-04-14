@@ -425,7 +425,7 @@ void FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(co
 	}
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyeIrisMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterEyesIrisType InIrisType)
+void FMetaHumanCharacterSkinMaterials::ApplyEyeIrisMaskToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, EMetaHumanCharacterEyesIrisPattern InIrisType)
 {
 	const TCHAR IrisType = TEXT('A') + static_cast<uint8>(InIrisType);
 
@@ -447,37 +447,66 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeIrisMaskToMaterial(const FMetaHum
 	);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyeIrisPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterIrisEyesProperties& InIrisProperties)
+void FMetaHumanCharacterSkinMaterials::ApplyEyeIrisPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeIrisProperties& InIrisProperties)
 {
 	// TODO: Support editing eye left and right
-	ApplyEyeIrisMaskToMaterial(InFaceMaterialSet, InIrisProperties.IrisType);
+	ApplyEyeIrisMaskToMaterial(InFaceMaterialSet, InIrisProperties.IrisPattern);
 
 	InFaceMaterialSet.ForEachEyeMaterial<UMaterialInstanceDynamic>(
 		[&InIrisProperties](UMaterialInstanceDynamic* InMaterial)
 		{
-			InMaterial->SetScalarParameterValue(TEXT("Iris Primary Color Hue"), InIrisProperties.BaseColorU);
-			InMaterial->SetScalarParameterValue(TEXT("Iris Primary Color Value"), InIrisProperties.BaseColorV);
-
-			InMaterial->SetScalarParameterValue(TEXT("Iris Secondary Color Hue"), InIrisProperties.DetailColorU);
-			InMaterial->SetScalarParameterValue(TEXT("Iris Secondary Color Value"), InIrisProperties.DetailColorV);
-
-			InMaterial->SetScalarParameterValue(TEXT("Iris Scale"), FMath::Lerp(0.8f, 1.3f, InIrisProperties.IrisSize));
-			InMaterial->SetScalarParameterValue(TEXT("Iris Global Saturation"), FMath::Lerp(1.0f, 2.0f, InIrisProperties.IrisSaturation));
-
-			// TODO: Figure out how to map LimbusDarkness
+			InMaterial->SetScalarParameterValue(TEXT("Iris Rotation"), InIrisProperties.IrisRotation);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Primary Color Hue"), InIrisProperties.PrimaryColorU);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Primary Color Value"), InIrisProperties.PrimaryColorV);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Secondary Color Hue"), InIrisProperties.SecondaryColorU);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Secondary Color Value"), InIrisProperties.SecondaryColorV);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Color Blend Coverage"), InIrisProperties.ColorBlend);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Color Blend Coverage Softness"), InIrisProperties.ColorBlendSoftness);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Color Blend Switch"), static_cast<float>(InIrisProperties.BlendMethod));
+			InMaterial->SetScalarParameterValue(TEXT("Iris Shadow Details Amount"), InIrisProperties.ShadowDetails);
+			InMaterial->SetScalarParameterValue(TEXT("Limbal Ring Size"), InIrisProperties.LimbalRingSize);
+			InMaterial->SetScalarParameterValue(TEXT("Limbal Ring Softness"), InIrisProperties.LimbalRingSoftness);
+			InMaterial->SetVectorParameterValue(TEXT("Limbal Ring Color (Mult)"), InIrisProperties.LimbalRingColor);
+			InMaterial->SetScalarParameterValue(TEXT("Iris Global Saturation"), InIrisProperties.GlobalSaturation);
+			InMaterial->SetVectorParameterValue(TEXT("Iris Color Multiply"), InIrisProperties.GlobalTint);
 		}
 	);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyeScleraPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterScleraEyesProperties& InScleraProperties)
+void FMetaHumanCharacterSkinMaterials::ApplyEyePupilPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyePupilProperties& InPupilProperties)
 {
 	InFaceMaterialSet.ForEachEyeMaterial<UMaterialInstanceDynamic>(
-		[&InScleraProperties](UMaterialInstanceDynamic* Material)
+		[&InPupilProperties](UMaterialInstanceDynamic* InMaterial)
 		{
-			Material->SetVectorParameterValue(TEXT("Sclera Color Multiply"), InScleraProperties.Tint);
-			Material->SetScalarParameterValue(TEXT("Sclera Rotation"), InScleraProperties.VeinsRotation);
+			InMaterial->SetScalarParameterValue(TEXT("Pupil Dilation"), InPupilProperties.Dilation);
+			InMaterial->SetScalarParameterValue(TEXT("Pupil Feather Strength"), InPupilProperties.Feather);
+		}
+	);
+}
 
-			// TODO: Figure out how to map the other parameters
+void FMetaHumanCharacterSkinMaterials::ApplyEyeCorneaPropertiesToMateria(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeCorneaProperties& InCorneaProperties)
+{
+	InFaceMaterialSet.ForEachEyeMaterial<UMaterialInstanceDynamic>(
+		[&InCorneaProperties](UMaterialInstanceDynamic* InMaterial)
+		{
+			InMaterial->SetScalarParameterValue(TEXT("Cornea Size"), InCorneaProperties.Size);
+			InMaterial->SetScalarParameterValue(TEXT("Corneal Limbus Softness"), InCorneaProperties.LimbusSoftness);
+			InMaterial->SetVectorParameterValue(TEXT("Corneal Limbus Color (Mult)"), InCorneaProperties.LimbusColor);
+		}
+	);
+}
+
+void FMetaHumanCharacterSkinMaterials::ApplyEyeScleraPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyeScleraProperties& InScleraProperties)
+{
+	InFaceMaterialSet.ForEachEyeMaterial<UMaterialInstanceDynamic>(
+		[&InScleraProperties](UMaterialInstanceDynamic* InMaterial)
+		{
+			InMaterial->SetScalarParameterValue(TEXT("Sclera Rotation"), InScleraProperties.Rotation);
+			InMaterial->SetVectorParameterValue(TEXT("Sclera Color Multiply"), InScleraProperties.Tint);
+			InMaterial->SetScalarParameterValue(TEXT("Sclera Transmission Spread"), InScleraProperties.TransmissionSpread);
+			InMaterial->SetVectorParameterValue(TEXT("Sclera Transmission Color (Mult)"), InScleraProperties.TransmissionColor);
+			InMaterial->SetScalarParameterValue(TEXT("Sclera Irritation Veins Opacity"), InScleraProperties.VascularityIntensity);
+			InMaterial->SetScalarParameterValue(TEXT("Sclera Irritation Area Size"), InScleraProperties.VascularityCoverage);
 		}
 	);
 }
@@ -485,6 +514,52 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeScleraPropertiesToMaterial(const 
 void FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyesSettings& InEyeSettings)
 {
 	ApplyEyeIrisPropertiesToMaterial(InFaceMaterialSet, InEyeSettings.Iris);
+	ApplyEyePupilPropertiesToMaterial(InFaceMaterialSet, InEyeSettings.Pupil);
+	ApplyEyeCorneaPropertiesToMateria(InFaceMaterialSet, InEyeSettings.Cornea);
+	ApplyEyeScleraPropertiesToMaterial(InFaceMaterialSet, InEyeSettings.Sclera);
+}
+
+void FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(FMetaHumanCharacterEyesSettings& OutEyeSettings)
+{
+	// TODO: find a way to not have this hard coded values
+
+	UMaterialInterface* EyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_Eye_MHC.MI_Eye_MHC'"));
+	check(EyeMaterial);
+
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Rotation"), OutEyeSettings.Iris.IrisRotation));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Primary Color Hue"), OutEyeSettings.Iris.PrimaryColorU));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Primary Color Value"), OutEyeSettings.Iris.PrimaryColorV));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Secondary Color Hue"), OutEyeSettings.Iris.SecondaryColorU));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Secondary Color Value"), OutEyeSettings.Iris.SecondaryColorV));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Color Blend Coverage"), OutEyeSettings.Iris.ColorBlend));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Color Blend Coverage Softness"), OutEyeSettings.Iris.ColorBlendSoftness));
+
+	float BlendMethod = 0.0f;
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Color Blend Switch"), BlendMethod));
+	OutEyeSettings.Iris.BlendMethod = (BlendMethod < 0.5f) ? EMetaHumanCharacterEyesBlendMethod::Radial : EMetaHumanCharacterEyesBlendMethod::Structural;
+
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Shadow Details Amount"), OutEyeSettings.Iris.ShadowDetails));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Limbal Ring Size"), OutEyeSettings.Iris.LimbalRingSize));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Limbal Ring Softness"), OutEyeSettings.Iris.LimbalRingSoftness));
+	verify(EyeMaterial->GetVectorParameterValue(TEXT("Limbal Ring Color (Mult)"), OutEyeSettings.Iris.LimbalRingColor));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Limbal Ring Softness"), OutEyeSettings.Iris.LimbalRingSoftness));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Iris Global Saturation"), OutEyeSettings.Iris.GlobalSaturation));
+	verify(EyeMaterial->GetVectorParameterValue(TEXT("Iris Color Multiply"), OutEyeSettings.Iris.GlobalTint));
+
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Pupil Dilation"), OutEyeSettings.Pupil.Dilation));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Pupil Feather Strength"), OutEyeSettings.Pupil.Feather));
+
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Cornea Size"), OutEyeSettings.Cornea.Size));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Corneal Limbus Softness"), OutEyeSettings.Cornea.LimbusSoftness));
+	verify(EyeMaterial->GetVectorParameterValue(TEXT("Corneal Limbus Color (Mult)"), OutEyeSettings.Cornea.LimbusColor));
+
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Sclera Rotation"), OutEyeSettings.Sclera.Rotation));
+	verify(EyeMaterial->GetVectorParameterValue(TEXT("Sclera Color Multiply"), OutEyeSettings.Sclera.Tint));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Sclera Transmission Spread"), OutEyeSettings.Sclera.TransmissionSpread));
+	verify(EyeMaterial->GetVectorParameterValue(TEXT("Sclera Transmission Color (Mult)"), OutEyeSettings.Sclera.TransmissionColor));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Sclera Irritation Veins Opacity"), OutEyeSettings.Sclera.VascularityIntensity));
+	verify(EyeMaterial->GetScalarParameterValue(TEXT("Sclera Irritation Area Size"), OutEyeSettings.Sclera.VascularityCoverage));
+
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)

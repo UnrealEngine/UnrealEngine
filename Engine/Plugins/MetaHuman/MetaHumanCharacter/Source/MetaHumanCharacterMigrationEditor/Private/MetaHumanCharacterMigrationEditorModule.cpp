@@ -521,30 +521,35 @@ void FMetaHumanCharacterMigrationEditorModule::SetEyes(TNotNull<class UMetaHuman
 	const FMetaHumanScleraMigrationInfo& Sclera = InMigrationInfo.Face.LeftEye.Sclera;
 
 	const FString IrisTypeName = FString::Format(TEXT("Iris{0}"), { Iris.Option.ToString() });
-	const int64 IrisType = StaticEnum<EMetaHumanCharacterEyesIrisType>()->GetValueByNameString(IrisTypeName);
+	const int64 IrisType = StaticEnum<EMetaHumanCharacterEyesIrisPattern>()->GetValueByNameString(IrisTypeName);
 
+	// Mapping Cloud MetaHuman material properties to new VFI material parameters
 	const FMetaHumanCharacterEyesSettings EyeSettings =
 	{
 		.Iris =
 		{
-			.IrisType = static_cast<EMetaHumanCharacterEyesIrisType>(IrisType),
-			.BaseColorU = static_cast<float>(Iris.Color1UI.X),
-			.BaseColorV = static_cast<float>(Iris.Color1UI.Y),
-			.DetailColorU = static_cast<float>(Iris.Color2UI.X),
-			.DetailColorV = static_cast<float>(Iris.Color2UI.Y),
-			.ColorBalance = Iris.ColorBalance,
-			.ColorBalanceSmoothness = Iris.ColorBalanceSmoothness,
-			.IrisSize = Iris.Size,
-			.IrisSaturation = Iris.Saturation,
-			.LimbusDarkness = Iris.LimbusDarkAmount,
+			.IrisPattern = static_cast<EMetaHumanCharacterEyesIrisPattern>(IrisType),
+			.PrimaryColorU = static_cast<float>(Iris.Color1UI.X),
+			.PrimaryColorV = static_cast<float>(Iris.Color1UI.Y),
+			.SecondaryColorU = static_cast<float>(Iris.Color2UI.X),
+			.SecondaryColorV = static_cast<float>(Iris.Color2UI.Y),
+			.ColorBlend = Iris.ColorBalance,
+			.ColorBlendSoftness = Iris.ColorBalanceSmoothness,
+			.BlendMethod = Iris.bUseRadialBlend ? EMetaHumanCharacterEyesBlendMethod::Radial : EMetaHumanCharacterEyesBlendMethod::Structural,
+			.GlobalSaturation = Iris.Saturation,
 		},
+
+		.Cornea = 
+		{
+			.Size = Iris.Size,
+			.LimbusColor = FLinearColor{ Iris.LimbusDarkAmount, Iris.LimbusDarkAmount, Iris.LimbusDarkAmount },
+		},
+
 		.Sclera =
 		{
+			.Rotation = Sclera.Rotation,
 			.Tint = Sclera.Tint,
-			.Brightness = Sclera.Brightness,
-			.ScleraRotation = Sclera.Rotation,
-			.Vascularity = Sclera.Vascularity,
-			.VeinsRotation = Sclera.VeinsRotation,
+			.VascularityIntensity = Sclera.Vascularity,
 		}
 	};
 

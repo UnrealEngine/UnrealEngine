@@ -8,6 +8,17 @@
 
 #include "MetaHumanCharacterEditorEyesTool.generated.h"
 
+UENUM()
+enum class EMetaHumanCharacterEyeEditSelection : uint8
+{
+	Both,
+	Left,
+	Right,
+
+	Count UMETA(Hidden)
+};
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterEyeEditSelection, EMetaHumanCharacterEyeEditSelection::Count);
+
 UCLASS()
 class UMetaHumanCharacterEditorEyesToolBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
@@ -35,17 +46,27 @@ class UMetaHumanCharacterEditorEyesToolProperties : public UInteractiveToolPrope
 public:
 
 	void CopyFrom(const FMetaHumanCharacterEyesSettings& InEyesSettings);
-	void CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings);
+	void CopyTo(FMetaHumanCharacterEyesSettings& OutEyesSettings) const;
 
 public:
+
+	UPROPERTY(EditAnywhere, Category = "Selection")
+	EMetaHumanCharacterEyeEditSelection EyeSelection = EMetaHumanCharacterEyeEditSelection::Both;
+
 	UPROPERTY(EditAnywhere, Category = "Presets", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterPresetsEyesProperties Presets;
 
-	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterIrisEyesProperties Iris;
+	UPROPERTY(EditAnywhere, Category = "Iris", meta = (ShowOnlyInnerProperties), Transient)
+	FMetaHumanCharacterEyeIrisProperties Iris;
 
-	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties))
-	FMetaHumanCharacterScleraEyesProperties Sclera;
+	UPROPERTY(EditAnywhere, Category = "Pupil", meta = (ShowOnlyInnerProperties), Transient)
+	FMetaHumanCharacterEyePupilProperties Pupil;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties), Transient)
+	FMetaHumanCharacterEyeScleraProperties Sclera;
+
+	UPROPERTY(EditAnywhere, Category = "Sclera", meta = (ShowOnlyInnerProperties), Transient)
+	FMetaHumanCharacterEyeCorneaProperties Cornea;
 };
 
 UCLASS()
