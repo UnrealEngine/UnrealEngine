@@ -9,36 +9,16 @@
 
 #include "NiagaraStatelessModule_CurlNoiseForce.generated.h"
 
-class UVectorField;
-
-UENUM()
-enum class ENSM_NoiseMode
-{
-	//VectorField,
-	JacobNoise,
-	LUTJacob,
-	LUTJacobBicubic,
-};
-
-UCLASS(MinimalAPI, EditInlineNew, Experimental, meta = (DisplayName = "Curl Noise Force"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Curl Noise Force"))
 class UNiagaraStatelessModule_CurlNoiseForce : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()
 
 public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
-	float NoiseAmplitude = 200.0f;
+	float NoiseStrength = 10.0f;
 	UPROPERTY(EditAnywhere, Category = "Parameters")
-	float NoiseFrequency = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	ENSM_NoiseMode NoiseMode = ENSM_NoiseMode::JacobNoise;
-
-	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (AllowedClasses = "/Script/Engine.VectorField,/Script/Engine.VolumeTexture,/Script/Engine.TextureRenderTargetVolume"))
-	//TObjectPtr<UObject> NoiseTexture;
-
-	//-TODO: Add support for GPU once we settle on a feature set for this module
-	virtual ENiagaraStatelessFeatureMask GetFeatureMask() const { return ENiagaraStatelessFeatureMask::ExecuteGPU; }
+	float NoiseFrequency = 50.0f;
 
 	virtual void BuildEmitterData(const FNiagaraStatelessEmitterDataBuildContext& BuildContext) const override;
 

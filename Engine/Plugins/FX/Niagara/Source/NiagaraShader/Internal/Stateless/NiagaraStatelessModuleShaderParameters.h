@@ -172,16 +172,12 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_PointVelocityBias)
 		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_PointOrigin)
 
-		SHADER_PARAMETER(uint32,		SolveVelocitiesAndForces_NoiseEnabled)
-		SHADER_PARAMETER(float,			SolveVelocitiesAndForces_NoiseAmplitude)
-		SHADER_PARAMETER(FVector3f,		SolveVelocitiesAndForces_NoiseFrequency)
-		//SHADER_PARAMETER_TEXTURE(Texture3D,		SolveVelocitiesAndForces_NoiseTexture)
-		//SHADER_PARAMETER_SAMPLER(SamplerState,	SolveVelocitiesAndForces_NoiseSampler)
-
-		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseMode)
-		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseLUTOffset)
-		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseLUTNumChannel)
-		SHADER_PARAMETER(uint32, SolveVelocitiesAndForces_NoiseLUTChannelWidth)
-
+		SHADER_PARAMETER(uint32,				SolveVelocitiesAndForces_NoiseEnabled)
+		SHADER_PARAMETER(float,					SolveVelocitiesAndForces_NoiseStrength)
+		SHADER_PARAMETER(float,					SolveVelocitiesAndForces_NoiseFrequency)
+		SHADER_PARAMETER(float,					SolveVelocitiesAndForces_NoiseLUTNormalize)
+		SHADER_PARAMETER(uint32,				SolveVelocitiesAndForces_NoiseLUTRowMask)
+		SHADER_PARAMETER(uint32,				SolveVelocitiesAndForces_NoiseLUTRowWidth)
+		SHADER_PARAMETER_SRV(ByteAddressBuffer,	SolveVelocitiesAndForces_NoiseLUT)
 	END_SHADER_PARAMETER_STRUCT()
 }

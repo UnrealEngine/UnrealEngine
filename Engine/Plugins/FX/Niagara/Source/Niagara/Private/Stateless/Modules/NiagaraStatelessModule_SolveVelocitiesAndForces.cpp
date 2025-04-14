@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Stateless/Modules/NiagaraStatelessModule_SolveVelocitiesAndForces.h"
+#include "Stateless/NiagaraStatelessNoiseLUT.h"
 
 #include "VectorField/VectorField.h"
 #include "VectorField/VectorFieldStatic.h"
@@ -31,14 +32,38 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		return Age * (Velocity + Wind) + 0.5f * Acceleration * Age * Age;
 	}
 
+	static void EvaluateNoise(TConstArrayView<FVector3f> NoiseLUT, const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters, float NormalizedAge, float Age, FVector3f& Position)
+	{
+		const float fRow = (Position * 0.01f).SquaredLength();
+		const uint32 RowA = uint32(FMath::FloorToInt(FMath::Abs(fRow))) & Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask;
+		const uint32 RowB = (RowA + 1) & Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask;
+
+		const float fColumn = FMath::Abs(Parameters->SolveVelocitiesAndForces_NoiseFrequency) * NormalizedAge;
+		const uint32 iColumnA = FMath::Min(uint32(FMath::FloorToInt(fColumn)), Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
+		const uint32 iColumnB = FMath::Min(iColumnA + 1, Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
+
+		const FVector3f ValueA0 = NoiseLUT[(Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth * RowA) + iColumnA];
+		const FVector3f ValueA1 = NoiseLUT[(Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth * RowB) + iColumnA];
+		const FVector3f ValueB0 = NoiseLUT[(Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth * RowA) + iColumnB];
+		const FVector3f ValueB1 = NoiseLUT[(Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth * RowB) + iColumnB];
+		const FVector3f ValueA = FMath::Lerp(ValueA0, ValueA1, FMath::Fractional(fRow));
+		const FVector3f ValueB = FMath::Lerp(ValueB0, ValueB1, FMath::Fractional(fRow));
+
+		Position += FMath::Lerp(ValueA, ValueB, FMath::Fractional(fColumn)) * Parameters->SolveVelocitiesAndForces_NoiseStrength * Age * Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize;
+	}
+
 	static void ParticleSimulate(const NiagaraStateless::FParticleSimulationContext& ParticleSimulationContext)
 	{
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
 		const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters = ParticleSimulationContext.ReadParameterNestedStruct<UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters>();
 
-		const float* AgeData			= ParticleSimulationContext.GetParticleAge();
-		const float* PreviousAgeData	= ParticleSimulationContext.GetParticlePreviousAge();
-		const float InvDeltaTime		= ParticleSimulationContext.GetInvDeltaTime();
+		const float* AgeData					= ParticleSimulationContext.GetParticleAge();
+		const float* PreviousAgeData			= ParticleSimulationContext.GetParticlePreviousAge();
+		const float* NormalizedAgeData			= ParticleSimulationContext.GetParticleNormalizedAge();
+		const float* PreviousNormalizedAgeData	= ParticleSimulationContext.GetParticlePreviousNormalizedAge();
+		const float InvDeltaTime				= ParticleSimulationContext.GetInvDeltaTime();
+
+		TConstArrayView<FVector3f> NoiseLUT = NiagaraStateless::FNoiseLUT::GetGlobalLUT().GetCpuData();
 
 		for (uint32 i = 0; i < ParticleSimulationContext.GetNumInstances(); ++i)
 		{
@@ -54,7 +79,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 			FVector3f Position			= ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PositionVariableOffset, i, FVector3f::ZeroVector);
 			FVector3f PreviousPosition	= ParticleSimulationContext.ReadParticleVariable(ModuleBuiltData->PreviousPositionVariableOffset, i, FVector3f::ZeroVector);
 
-			if (ModuleBuiltData->PhysicsData.bConeVelocity)
+			if (Parameters->SolveVelocitiesAndForces_ConeVelocityEnabled != 0)
 			{
 				const float ConeAngle = ParticleSimulationContext.RandomScaleBiasFloat(i, 5, Parameters->SolveVelocitiesAndForces_ConeAngleScale, Parameters->SolveVelocitiesAndForces_ConeAngleBias);
 				const float ConeRotation = ParticleSimulationContext.RandomFloat(i, 6) * UE_TWO_PI;
@@ -63,7 +88,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				const FVector3f Direction = FVector3f(scRot.X * scAng.X, scRot.Y * scAng.X, scAng.Y);
 
 				float VelocityScale = ParticleSimulationContext.RandomScaleBiasFloat(i, 7, Parameters->SolveVelocitiesAndForces_ConeVelocityScale, Parameters->SolveVelocitiesAndForces_ConeVelocityBias);
-				if (ModuleBuiltData->PhysicsData.bConeVelocity)
+				if (Parameters->SolveVelocitiesAndForces_ConeVelocityFalloff > 0.0f)
 				{
 					const float pf = FMath::Pow(FMath::Clamp(scAng.Y, 0.0f, 1.0f), Parameters->SolveVelocitiesAndForces_ConeVelocityFalloff * 10.0f);
 					VelocityScale *= FMath::Lerp(1.0f, pf, Parameters->SolveVelocitiesAndForces_ConeVelocityFalloff);
@@ -72,7 +97,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				InitialVelocity += ModuleBuiltData->PhysicsData.ConeQuat.RotateVector(Direction) * VelocityScale;
 			}
 
-			if (ModuleBuiltData->PhysicsData.bPointVelocity)
+			if (Parameters->SolveVelocitiesAndForces_PointVelocityEnabled != 0)
 			{
 				const FVector3f FallbackDir	= ParticleSimulationContext.RandomUnitFloat3(i, 8);
 				const FVector3f Delta		= Position - Parameters->SolveVelocitiesAndForces_PointOrigin;
@@ -82,9 +107,10 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 				InitialVelocity += Direction * VelocityScale;
 			}
 
-			if (ModuleBuiltData->PhysicsData.bNoiseEnabled)
+			if (Parameters->SolveVelocitiesAndForces_NoiseEnabled != 0)
 			{
-				//-TODO:
+				EvaluateNoise(NoiseLUT, Parameters, NormalizedAgeData[i], AgeData[i], Position);
+				EvaluateNoise(NoiseLUT, Parameters, PreviousNormalizedAgeData[i], PreviousAgeData[i], PreviousPosition);
 			}
 
 			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Drag, InitialVelocity, Wind, Acceleration);
@@ -177,36 +203,22 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 		Parameters->SolveVelocitiesAndForces_PointOrigin = SpaceTransforms.TransformPosition(PhysicsData.PointCoordinateSpace, PhysicsData.PointOrigin);
 	}
 
-	Parameters->SolveVelocitiesAndForces_NoiseEnabled = PhysicsData.bNoiseEnabled ? 1 : 0;
-	if (PhysicsData.bNoiseEnabled)
 	{
-		Parameters->SolveVelocitiesAndForces_NoiseAmplitude			= PhysicsData.NoiseAmplitude;
-		Parameters->SolveVelocitiesAndForces_NoiseFrequency			= FVector3f(PhysicsData.NoiseFrequency, PhysicsData.NoiseFrequency, PhysicsData.NoiseFrequency);
-		//SetShaderParameterContext.SetTextureResource(&Parameters->SolveVelocitiesAndForces_NoiseTexture, ModuleBuildData->NoiseTexture);
-		Parameters->SolveVelocitiesAndForces_NoiseMode				= PhysicsData.NoiseMode;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTOffset			= PhysicsData.NoiseLUTOffset;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTNumChannel		= PhysicsData.NoiseLUTNumChannel;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTChannelWidth	= PhysicsData.NoiseLUTChannelWidth;
+		const NiagaraStateless::FNoiseLUT& NoiseLUT = NiagaraStateless::FNoiseLUT::GetGlobalLUT();
+		checkf(FMath::IsPowerOfTwo(NoiseLUT.GetNumRows()), TEXT("Noise LUT must be PoT"));
+
+		const float fLUTSizeMinusOne = float(NoiseLUT.GetRowWidth() - 1);
+		const float ClampedFrequency = FMath::Min(FMath::Abs(PhysicsData.NoiseFrequency / 2.0f) + 1.0f, fLUTSizeMinusOne);
+		const float Frequency = PhysicsData.NoiseFrequency >= 0.0f ? ClampedFrequency : -ClampedFrequency;
+
+		Parameters->SolveVelocitiesAndForces_NoiseEnabled		= PhysicsData.bNoiseEnabled ? 1 : 0;
+		Parameters->SolveVelocitiesAndForces_NoiseStrength		= PhysicsData.NoiseStrength;
+		Parameters->SolveVelocitiesAndForces_NoiseFrequency		= Frequency;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize	= float(NoiseLUT.GetRowWidth()) / Frequency;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask	= NoiseLUT.GetNumRows() - 1;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth	= NoiseLUT.GetRowWidth();
+		Parameters->SolveVelocitiesAndForces_NoiseLUT			= NoiseLUT.GetGpuData();
 	}
-
-	//FVectorFieldTextureAccessor TextureAccessor(Cast<UVectorField>(PhysicsData.NoiseTexture));
-
-	//ENQUEUE_RENDER_COMMAND(FUpdateNoiseTexture)(
-	//	[Parameters, TextureAccessor](FRHICommandListImmediate& RHICmdList)
-	//	{
-	//		FRHITexture* NoiseTextureRHI = TextureAccessor.GetTexture();
-	//		Parameters->SolveVelocitiesAndForces_NoiseTexture = NoiseTextureRHI;
-	//		Parameters->SolveVelocitiesAndForces_NoiseSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
-
-	//		if (Parameters->SolveVelocitiesAndForces_NoiseMode < 2)
-	//		{
-	//			const FIntVector TextureSize = NoiseTextureRHI ? NoiseTextureRHI->GetSizeXYZ() : FIntVector(1, 1, 1);
-	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.X *= 1.0f / float(TextureSize.X);
-	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.Y *= 1.0f / float(TextureSize.Y);
-	//			Parameters->SolveVelocitiesAndForces_NoiseFrequency.Z *= 1.0f / float(TextureSize.Z);
-	//		}
-	//	}
-	//);
 }
 
 #if WITH_EDITORONLY_DATA
