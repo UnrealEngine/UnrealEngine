@@ -927,50 +927,6 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
         ));
 	}
 	
-	if(HierarchyScriptParameter.IsValid())
-	{
-		TArray<UNiagaraHierarchyScriptParameter*> ChildScriptParameters;
-		HierarchyScriptParameter->GetChildrenOfType(ChildScriptParameters);
-		
-		for(UNiagaraHierarchyScriptParameter* ChildScriptParameter : ChildScriptParameters)
-		{
-			TOptional<FNiagaraVariable> InputVariableCandidate = ChildScriptParameter->GetVariable();
-
-			if(InputVariableCandidate.IsSet() == false)
-			{
-				continue;
-			}
-
-			FNiagaraVariable InputVariable = InputVariableCandidate.GetValue();
-			
-			if(ScriptInstanceData.UsedInputs.Contains(InputVariable) == false)
-			{
-				continue;
-			}
-			
-			UNiagaraStackFunctionInput* InputChild = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput) 
-			{ 
-				return CurrentInput->GetInputParameterHandle() == FNiagaraParameterHandle(InputVariable.GetName()) && CurrentInput->GetInputType() == InputVariable.GetType() && &CurrentInput->GetInputFunctionCallNode() == OwningFunctionCallNode;
-			});
-
-			if (InputChild == nullptr)
-			{
-				EStackParameterBehavior Behavior = ChildScriptParameter->GetScriptVariable()->GetIsStaticSwitch() ? EStackParameterBehavior::Static : EStackParameterBehavior::Dynamic;
-				InputChild = NewObject<UNiagaraStackFunctionInput>(this);
-				InputChild->Initialize(CreateDefaultChildRequiredData(), *OwningModuleNode, *OwningFunctionCallNode,
-					InputVariable.GetName(), InputVariable.GetType(), Behavior, GetOwnerStackItemEditorDataKey());
-			}
-			
-			InputChild->SetScriptInstanceData(ScriptInstanceData);
-			FGuid VariableGuid = ChildScriptParameter->GetScriptVariable()->Metadata.GetVariableGuid();
-			// Would be nice if eventually inputs could easily access the cache so that they don't rely on the parent pushing data in to determine visibility
-			// If we let inputs use GetStackFunctionInputs & GetStackFunctionStaticSwitchPins there is a noticeable perf decrease, due to the static switch as they are less cached
-			InputChild->SetIsHidden(ScriptInstanceData.PerInputInstanceData[VariableGuid].bIsHidden);
-				
-			NewChildren.Add(InputChild);	
-		}
-	}
-	
 	if (InputValues.Mode == EValueMode::Expression && SupportsCustomExpressions() == false)
 	{
 		NewIssues.Add(FStackIssue(
@@ -1169,6 +1125,50 @@ void UNiagaraStackFunctionInput::RefreshChildrenInternal(const TArray<UNiagaraSt
 		}	
 	}
 
+	if(HierarchyScriptParameter.IsValid())
+	{
+		TArray<UNiagaraHierarchyScriptParameter*> ChildScriptParameters;
+		HierarchyScriptParameter->GetChildrenOfType(ChildScriptParameters);
+		
+		for(UNiagaraHierarchyScriptParameter* ChildScriptParameter : ChildScriptParameters)
+		{
+			TOptional<FNiagaraVariable> InputVariableCandidate = ChildScriptParameter->GetVariable();
+
+			if(InputVariableCandidate.IsSet() == false)
+			{
+				continue;
+			}
+
+			FNiagaraVariable InputVariable = InputVariableCandidate.GetValue();
+			
+			if(ScriptInstanceData.UsedInputs.Contains(InputVariable) == false)
+			{
+				continue;
+			}
+			
+			UNiagaraStackFunctionInput* InputChild = FindCurrentChildOfTypeByPredicate<UNiagaraStackFunctionInput>(CurrentChildren, [&](UNiagaraStackFunctionInput* CurrentInput) 
+			{ 
+				return CurrentInput->GetInputParameterHandle() == FNiagaraParameterHandle(InputVariable.GetName()) && CurrentInput->GetInputType() == InputVariable.GetType() && &CurrentInput->GetInputFunctionCallNode() == OwningFunctionCallNode;
+			});
+
+			if (InputChild == nullptr)
+			{
+				EStackParameterBehavior Behavior = ChildScriptParameter->GetScriptVariable()->GetIsStaticSwitch() ? EStackParameterBehavior::Static : EStackParameterBehavior::Dynamic;
+				InputChild = NewObject<UNiagaraStackFunctionInput>(this);
+				InputChild->Initialize(CreateDefaultChildRequiredData(), *OwningModuleNode, *OwningFunctionCallNode,
+					InputVariable.GetName(), InputVariable.GetType(), Behavior, GetOwnerStackItemEditorDataKey());
+			}
+			
+			InputChild->SetScriptInstanceData(ScriptInstanceData);
+			FGuid VariableGuid = ChildScriptParameter->GetScriptVariable()->Metadata.GetVariableGuid();
+			// Would be nice if eventually inputs could easily access the cache so that they don't rely on the parent pushing data in to determine visibility
+			// If we let inputs use GetStackFunctionInputs & GetStackFunctionStaticSwitchPins there is a noticeable perf decrease, due to the static switch as they are less cached
+			InputChild->SetIsHidden(ScriptInstanceData.PerInputInstanceData[VariableGuid].bIsHidden);
+				
+			NewChildren.Add(InputChild);	
+		}
+	}
+	
 	if (GetIsHidden())
 	{
 		// Hidden inputs should not generate issues because they are impossible for the user to see.

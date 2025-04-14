@@ -90,6 +90,17 @@ public:
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
 
+struct FNiagaraHierarchyScriptCategoryViewModel : public FHierarchyCategoryViewModel
+{
+	FNiagaraHierarchyScriptCategoryViewModel(UHierarchyCategory* Category, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ViewModel)
+		: FHierarchyCategoryViewModel(Category, InParent, ViewModel) {}
+
+protected:
+	// We don't sort anything to allow free authoring of UI
+	virtual void SortChildrenData() const override {}
+	virtual FCanPerformActionResults CanDropOnInternal(TSharedPtr<FHierarchyElementViewModel> DraggedElement, EItemDropZone ItemDropZone) override;
+};
+
 struct FNiagaraHierarchyScriptParameterViewModel : public FHierarchyItemViewModel
 {
 	FNiagaraHierarchyScriptParameterViewModel(UNiagaraHierarchyScriptParameter* ScriptParameter, TSharedRef<FHierarchyElementViewModel> InParent, TWeakObjectPtr<UNiagaraScriptParametersHierarchyViewModel> ViewModel)
@@ -115,6 +126,6 @@ struct FNiagaraHierarchyScriptRootViewModel : public FHierarchyRootViewModel
 		: FHierarchyRootViewModel(Root, ViewModel, bInIsForHierarchy)	{}
 
 protected:
-	// In the script, loose parameters are always added before categories (reverse of the default implementation)
-	virtual void SortChildrenData() const override;
+	// We don't sort anything to allow free authoring of UI
+	virtual void SortChildrenData() const override { }
 };
