@@ -324,6 +324,13 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 						{
 							bIsSkinModified = true;
 						}
+
+						// Mark the skin as modified if accent regions or freckles have changed
+						if (PropertyChangedEvent.Property->GetOwnerStruct() == FMetaHumanCharacterAccentRegionProperties::StaticStruct() ||
+							PropertyChangedEvent.Property->GetOwnerStruct() == FMetaHumanCharacterFrecklesProperties::StaticStruct())
+						{
+							bIsSkinModified = true;
+						}
 					}
 
 					if (bIsSkinModified)
