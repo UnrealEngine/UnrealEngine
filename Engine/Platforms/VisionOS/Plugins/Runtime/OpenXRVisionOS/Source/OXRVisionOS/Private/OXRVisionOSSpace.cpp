@@ -258,6 +258,19 @@ void FOXRVisionOSSpace::GetTransform(XrTime DisplayTime, FTransform& OutTransfor
 			OutAngularVelocity = FVector::ZeroVector;
 			return;
 		}
+		case XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR:
+		{
+			// Local floor space is tracking space, so it is always at the origin + any pose it was given and velocity zero.
+			OutLocationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT
+				| XR_SPACE_LOCATION_POSITION_VALID_BIT
+				| XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT
+				| XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+			OutTransform = UEPose;
+			OutVelocityFlags = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
+			OutLinearVelocity = FVector::ZeroVector;
+			OutAngularVelocity = FVector::ZeroVector;
+			return;
+		}
 //		case XR_REFERENCE_SPACE_TYPE_STAGE:
 //		{
 //			// The stage is the space of the reference space, aka the playable area.  See also XrGetReferenceSpaceBoundsRect.

@@ -227,7 +227,7 @@ XrResult FOXRVisionOSSession::XrEnumerateReferenceSpaces(
 		return XrResult::XR_ERROR_VALIDATION_FAILURE;
 	}
 
-	const int NumSupportedSpaceTypes = 2;//3;
+	const int NumSupportedSpaceTypes = 3;//4;
 
 	*SpaceCountOutput = NumSupportedSpaceTypes;
 	if (SpaceCapacityInput != 0)
@@ -239,7 +239,8 @@ XrResult FOXRVisionOSSession::XrEnumerateReferenceSpaces(
 
 		OutSpaces[0] = XR_REFERENCE_SPACE_TYPE_VIEW;
 		OutSpaces[1] = XR_REFERENCE_SPACE_TYPE_LOCAL;
-		//OutSpaces[2] = XR_REFERENCE_SPACE_TYPE_STAGE;
+		OutSpaces[2] = XR_REFERENCE_SPACE_TYPE_LOCAL_FLOOR;
+		//OutSpaces[3] = XR_REFERENCE_SPACE_TYPE_STAGE;
 	}
 	return XrResult::XR_SUCCESS;
 }

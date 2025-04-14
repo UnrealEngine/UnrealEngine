@@ -853,6 +853,10 @@ void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,bo
                 SetCustomPresentViewport(nullptr);
 			}
 			
+			if (!CurrentEncoder.GetCommandBuffer())
+			{
+				StartCommandBuffer();
+			}
 			FMetalCommandBuffer* CurrentCommandBuffer = CurrentEncoder.GetCommandBuffer();
 			check(CurrentCommandBuffer && CurrentCommandBuffer->GetMTLCmdBuffer());
 			
