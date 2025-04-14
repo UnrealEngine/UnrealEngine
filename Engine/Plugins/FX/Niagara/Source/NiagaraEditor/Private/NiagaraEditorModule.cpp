@@ -1100,6 +1100,12 @@ void FNiagaraEditorModule::StartupModule()
 
 	UNiagaraAssetBrowserConfig::Initialize();
 
+	// We have to call shutdown before the exit actually happens to be able to save to disk
+	FEditorDelegates::OnEditorPreExit.AddLambda([]()
+	{
+		UNiagaraFavoriteActionsConfig::Shutdown();
+	});
+	
 	FNiagaraAssetDetailDatabase::Init();
 
 	TempPackage = NewObject<UPackage>(nullptr, TEXT("/Temp/NiagaraEditor"), RF_Transient);

@@ -75,6 +75,7 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(const CategoryKeyType&, FOnGetKeyForCategory, const CategoryType& /* Category */);
 	DECLARE_DELEGATE_RetVal_OneParam(const SectionKeyType&, FOnGetKeyForSection, const SectionType& /* Section */);
 	DECLARE_DELEGATE_OneParam(FOnSuggestionUpdated, int32 /* Suggestion Index*/)
+	DECLARE_DELEGATE_TwoParams(FOnItemRowHoverEvent, const ItemType&, bool /* bHover */)
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnCategoryPassesFilter, const CategoryType& /* CategoryA */);
 
@@ -224,6 +225,8 @@ public:
 		/** Whether we want to expand the tree initially or not. */
 		SLATE_ARGUMENT(bool, ExpandInitially)
 
+		SLATE_EVENT(FOnItemRowHoverEvent, OnItemRowHoverEvent)
+		
 		/** An optional delegate called when initially creating this and ExpandInitially is false. */
 
 		/** Slot for additional widget content to go adjacent to right of the search box. */
@@ -1359,21 +1362,44 @@ private:
 			SLATE_ARGUMENT(bool, ShowSelection)
 			SLATE_ARGUMENT(FMargin, Padding)
 			SLATE_EVENT(FOnDragDetected, OnDragDetected)
+			SLATE_EVENT(FOnItemRowHoverEvent, OnItemRowHoverEventDelegate)
+			SLATE_ARGUMENT(TSharedPtr<FItemSelectorItemContainerViewModel>, ItemViewModel)
 		SLATE_END_ARGS();
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTree)
 		{
+			ItemViewModelWeak = InArgs._ItemViewModel;
+			
 			typename SItemSelectorTableRow::FArguments Arguments;
 			Arguments = Arguments[InArgs._Content.Widget];
 			Arguments._Style = InArgs._Style;
 			Arguments._ShowSelection = InArgs._ShowSelection;
 			Arguments._Padding = InArgs._Padding;
 			Arguments._OnDragDetected = InArgs._OnDragDetected;
+
+			OnItemRowHoverEventDelegate = InArgs._OnItemRowHoverEventDelegate;
 			SItemSelectorTableRow::Construct(Arguments, OwnerTree);
 		}
+
+		virtual void OnMouseEnter(const FGeometry& InGeometry, const FPointerEvent& PointerEvent) override
+		{
+			SItemSelectorTableRow::OnMouseEnter(InGeometry, PointerEvent);
+
+			OnItemRowHoverEventDelegate.ExecuteIfBound(ItemViewModelWeak.Pin()->GetItem(), true);
+		}
+
+		virtual void OnMouseLeave(const FPointerEvent& PointerEvent) override
+		{
+			SItemSelectorTableRow::OnMouseLeave(PointerEvent);
+
+			OnItemRowHoverEventDelegate.ExecuteIfBound(ItemViewModelWeak.Pin()->GetItem(), false);
+		}
+
+		TWeakPtr<FItemSelectorItemContainerViewModel> ItemViewModelWeak;
+		FOnItemRowHoverEvent OnItemRowHoverEventDelegate;
 	};
 
-	class SItemSelectorItemCategoryTableRow : public SItemSelectorItemTableRow
+	class SItemSelectorItemCategoryTableRow : public SItemSelectorTableRow
 	{
 	public:
 		SLATE_BEGIN_ARGS(SItemSelectorItemCategoryTableRow)
@@ -1388,24 +1414,26 @@ private:
 			SLATE_ARGUMENT(FLinearColor, BorderBackgroundColor)
 			SLATE_ARGUMENT(FMargin, ChildSlotPadding)
 			SLATE_ARGUMENT(FMargin, BorderBackgroundPadding)
+			SLATE_ARGUMENT(TSharedPtr<FItemSelectorItemCategoryViewModel>, CategoryViewModel)
 			SLATE_EVENT(FOnGetCategoryBackgroundImage, OnGetCategoryBackgroundImage)
 		SLATE_END_ARGS();
 
 		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTree)
 		{
+			CategoryViewModel = InArgs._CategoryViewModel;
 			OnGetCategoryBackgroundImage = InArgs._OnGetCategoryBackgroundImage;
 
-			typename SItemSelectorItemTableRow::FArguments Arguments;
+			typename SItemSelectorTableRow::FArguments Arguments;
 			Arguments = Arguments[InArgs._Content.Widget];
 			Arguments._Style = InArgs._Style;
 			Arguments._ShowSelection = InArgs._ShowSelection;
 			Arguments._Padding = InArgs._Padding;
-			SItemSelectorItemTableRow::Construct(Arguments, OwnerTree);
+			SItemSelectorTableRow::Construct(Arguments, OwnerTree);
 
 			// If category background images are used, construct a border to display them.
 			if (OnGetCategoryBackgroundImage.IsBound())
 			{
-				SItemSelectorItemTableRow::ChildSlot
+				SItemSelectorTableRow::ChildSlot
 				.Padding(InArgs._ChildSlotPadding)
 				[
 					SAssignNew(ContentBorder, SBorder)
@@ -1444,8 +1472,40 @@ private:
 	private:
 		FOnGetCategoryBackgroundImage OnGetCategoryBackgroundImage;
 		TSharedPtr<SBorder> ContentBorder;
+		TWeakPtr<FItemSelectorItemCategoryViewModel> CategoryViewModel;
 	};
 
+	class SItemSelectorItemSectionTableRow : public SItemSelectorTableRow
+	{
+		SLATE_BEGIN_ARGS(SItemSelectorItemSectionTableRow)
+			: _Style(&FCoreStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row"))
+			, _ShowSelection(false)
+			{}
+			SLATE_DEFAULT_SLOT(typename SItemSelectorItemSectionTableRow::FArguments, Content)
+			SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
+			SLATE_ARGUMENT(bool, ShowSelection)
+			SLATE_ARGUMENT(FMargin, Padding)
+			SLATE_EVENT(FOnDragDetected, OnDragDetected)
+			SLATE_EVENT(FOnItemRowHoverEvent, OnItemRowHoverEventDelegate)
+			SLATE_ARGUMENT(TSharedPtr<FSectionViewModel>, SectionViewModel)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTree)
+		{
+			SectionViewModelWeak = InArgs._SectionViewModel;
+			
+			typename SItemSelectorTableRow::FArguments Arguments;
+			Arguments = Arguments[InArgs._Content.Widget];
+			Arguments._Style = InArgs._Style;
+			Arguments._ShowSelection = InArgs._ShowSelection;
+			Arguments._Padding = InArgs._Padding;
+			Arguments._OnDragDetected = InArgs._OnDragDetected;
+			
+			SItemSelectorTableRow::Construct(Arguments, OwnerTree);
+		}
+
+		TWeakPtr<FSectionViewModel> SectionViewModelWeak;
+	};
 public:
 	void Construct(const FArguments& InArgs)
 	{
@@ -1494,6 +1554,7 @@ public:
 		OnGetKeyForCategory = InArgs._OnGetKeyForCategory;
 		OnGetKeyForSection = InArgs._OnGetKeyForSection;
 		SearchBoxAdjacentContentWidget = InArgs._SearchBoxAdjacentContent.Widget;
+		OnItemRowHoverEventDelegate = InArgs._OnItemRowHoverEvent;
 
 		OnSuggestionUpdated = FOnSuggestionUpdated::CreateSP(this, &SItemSelector::OnSuggestionChanged);
 
@@ -1996,6 +2057,7 @@ private:
 				.ChildSlotPadding(CategoryChildSlotPadding)
 				.BorderBackgroundPadding(CategoryBorderBackgroundPadding)
 				.OnGetCategoryBackgroundImage(OnGetCategoryBackgroundImage)
+				.CategoryViewModel(ItemCategoryViewModel)
 				[
 					OnGenerateWidgetForCategory.Execute(ItemCategoryViewModel->GetCategory())
 				];
@@ -2008,6 +2070,8 @@ private:
 				.ShowSelection(true)
 				.Padding(Margin)
 				.OnDragDetected(this, &SItemSelector::OnItemDragDetected)
+				.OnItemRowHoverEventDelegate(OnItemRowHoverEventDelegate)
+				.ItemViewModel(ItemViewModel)
 				[
 					OnGenerateWidgetForItem.Execute(ItemViewModel->GetItem())
 				];
@@ -2015,10 +2079,11 @@ private:
 		case EItemSelectorItemViewModelType::Section:
 		{
 			TSharedRef<FSectionViewModel> SectionViewModel = StaticCastSharedRef<FSectionViewModel>(Item);
-			return SNew(SItemSelectorItemTableRow, OwnerTable)
+			return SNew(SItemSelectorItemSectionTableRow, OwnerTable)
 				.Style(SectionRowStyle)
 				.ShowSelection(false)
 				.Padding(Margin)
+				.SectionViewModel(SectionViewModel)
 				[
 					OnGenerateWidgetForSection.Execute(SectionViewModel->GetSection())
 				];
@@ -2270,7 +2335,8 @@ private:
 	FOnGetKeyForItem OnGetKeyForItem;
 	FOnGetKeyForCategory OnGetKeyForCategory;
 	FOnGetKeyForSection OnGetKeyForSection;
-
+	FOnItemRowHoverEvent OnItemRowHoverEventDelegate;
+	
 	TSharedPtr<FItemSelectorViewModel> ViewModelUtilities;
 	TSharedPtr<STreeView<TSharedRef<FItemSelectorItemViewModel>>> ItemTree;
 	FOnSuggestionUpdated OnSuggestionUpdated;

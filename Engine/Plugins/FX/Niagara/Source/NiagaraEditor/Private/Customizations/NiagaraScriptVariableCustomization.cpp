@@ -113,7 +113,7 @@ void FNiagaraScriptVariableDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 	{
 		return;
 	}
-
+	
 	const bool bInLibrary = Variable->GetOuter()->IsA<UNiagaraParameterDefinitions>();
 	if (Variable->GetIsStaticSwitch())
 	{
@@ -223,7 +223,6 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsParameterDefinitionsSynchron
 	FNiagaraEditorModule& EditorModule = FNiagaraEditorModule::Get();
 	UObject* VariableOuter = Variable->GetOuter();
 	const bool bInLibraryAsset = VariableOuter->IsA<UNiagaraParameterDefinitions>();
-
 	/**
 	 *  Default mode is handled as a special case for UNiagaraScriptVariables synchronized with Parameter Libraries. 
 	 * 	Hide the actual default mode and instead edit a library default mode in place which maps to the actual default mode and whether or not to override the library default.
@@ -231,7 +230,7 @@ void FNiagaraScriptVariableDetails::CustomizeDetailsParameterDefinitionsSynchron
 	const TSharedPtr<IPropertyHandle> DefaultModeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UNiagaraScriptVariable, DefaultMode), UNiagaraScriptVariable::StaticClass());
 	DetailBuilder.HideProperty(DefaultModeHandle);
 	if (bInLibraryAsset)
-	{ 
+	{		
 		LibraryDefaultModeValue = GetLibrarySourcedDefaultModeInitialValue();
 		FDetailWidgetRow& DefaultModeWidget = CategoryBuilder.AddCustomRow(LOCTEXT("DefaultModeFilterText", "Default Mode"));
 		DefaultModeWidget.NameContent()

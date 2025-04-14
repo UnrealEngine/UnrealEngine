@@ -15,6 +15,7 @@
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "NiagaraStackEditorData.h"
 #include "ScopedTransaction.h"
+#include "Config/NiagaraFavoriteActionsConfig.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -42,6 +43,8 @@
 
 using namespace UE::Niagara::Wizard;
 
+const FName INiagaraStackItemGroupAddAction::FavoriteActionsProfile = FName("StackGroupAdd");
+
 class FScriptGroupAddAction : public INiagaraStackItemGroupAddAction
 {
 public:
@@ -66,9 +69,14 @@ public:
 		AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, Keywords), Keywords);
 
 		bool bSuggested = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bSuggested));
+
+		FNiagaraFavoritesActionData FavoritesActionData;
+		FavoritesActionData.ActionIdentifier.Names.Add(FName(AssetData.GetObjectPathString()));
+		FavoritesActionData.bFavoriteByDefault = bSuggested;
+		
 		TTuple<EScriptSource, FText> Source = FNiagaraEditorUtilities::GetScriptSource(AssetData);
 		FNiagaraActionSourceData SourceData(Source.Key, Source.Value, true);
-		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, Keywords, bSuggested, bIsInLibrary, FNiagaraVariable(), false, AssetData, nullptr, false, false, SourceData));
+		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, Keywords, FavoritesActionData, bIsInLibrary, FNiagaraVariable(), false, AssetData, nullptr, false, false, SourceData));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateModuleActionFromScratchPadScript(UNiagaraScript* ModuleScript)
@@ -85,11 +93,14 @@ public:
 		FText DisplayName = FNiagaraEditorUtilities::FormatScriptName(ModuleScript->GetFName(), bIsInLibrary);
 		FText Description = FNiagaraEditorUtilities::FormatScriptDescription(ScriptData->Description, FSoftObjectPath(ModuleScript), bIsInLibrary);
 		FText Keywords = ScriptData->Keywords;
-		bool bSuggested = ScriptData->bSuggested;
 
+		FNiagaraFavoritesActionData FavoritesActionData;
+		FavoritesActionData.ActionIdentifier.Names.Add(FName(GetPathNameSafe(ModuleScript)));
+		FavoritesActionData.bFavoriteByDefault = ScriptData->bSuggested;
+		
 		FAssetData Data = FAssetData(ModuleScript);
 		FNiagaraActionSourceData SourceData(EScriptSource::Niagara, FText::FromString("Scratch Pad"), true);
-		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, Keywords, bSuggested, bIsInLibrary, FNiagaraVariable(), false, FAssetData(), ModuleScript, false, false, SourceData));
+		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, Keywords, FavoritesActionData, bIsInLibrary, FNiagaraVariable(), false, FAssetData(), ModuleScript, false, false, SourceData));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateExistingParameterModuleAction(FNiagaraVariable ParameterVariable)
@@ -100,7 +111,7 @@ public:
 		FText AttributeDescription = FNiagaraConstants::GetAttributeDescription(ParameterVariable);
 		FText Description = FText::Format(LOCTEXT("ExistingParameterModuleDescriptoinFormat", "Description: Set the parameter {0}. {1}"), FText::FromName(ParameterVariable.GetName()), AttributeDescription);
 
-		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, FText(), false, true, ParameterVariable, false, FAssetData(), nullptr, false, false));
+		return MakeShareable(new FScriptGroupAddAction(DisplayName, {Category.ToString()}, Description, FText(), {}, true, ParameterVariable, false, FAssetData(), nullptr, false, false));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateNewParameterModuleAction(FName NewParameterNamespace, FNiagaraTypeDefinition NewParameterType)
@@ -112,26 +123,40 @@ public:
 		FNiagaraParameterHandle NewParameterHandle(NewParameterNamespace, *(TEXT("New") + NewParameterType.GetName()));
 		FNiagaraVariable NewParameter(NewParameterType, NewParameterHandle.GetParameterHandleString());
 
-		return MakeShareable(new FScriptGroupAddAction( DisplayName, {Category.ToString()}, Description, FText(), false, true, NewParameter, true, FAssetData(), nullptr, false, false));
+		return MakeShareable(new FScriptGroupAddAction( DisplayName, {Category.ToString()}, Description, FText(), {}, true, NewParameter, true, FAssetData(), nullptr, false, false));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateNewScratchModuleAction()
 	{
 		FText DisplayName = LOCTEXT("NewScratchModuleName", "New Scratch Pad Module");
 		FText Description = LOCTEXT("NewScratchModuleDescription", "Description: Create a new scratch pad module.");
-		return MakeShareable(new FScriptGroupAddAction( DisplayName, {}, Description, FText(), true, true, FNiagaraVariable(), false, FAssetData(), nullptr, true, false));
+		
+		FNiagaraFavoritesActionData FavoritesActionData;
+		FavoritesActionData.ActionIdentifier.Names.Add(FName(DisplayName.ToString()));
+		FavoritesActionData.bFavoriteByDefault = true;
+		
+		return MakeShareable(new FScriptGroupAddAction( DisplayName, {}, Description, FText(), FavoritesActionData, true, FNiagaraVariable(), false, FAssetData(), nullptr, true, false));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateNewSetSpecificModuleAction()
 	{
 		FText DisplayName = LOCTEXT("NewSetSpecificModuleName", "Set new or existing parameter directly");
 		FText Description = LOCTEXT("NewSetSpecificModuleDescription", "Description: Create a new module that can set new or existing parameters directly.");
-		return MakeShareable(new FScriptGroupAddAction( DisplayName, {}, Description, FText(), true, true, FNiagaraVariable(), false, FAssetData(), nullptr, false, true));
+		
+		FNiagaraFavoritesActionData FavoritesActionData;
+		FavoritesActionData.ActionIdentifier.Names.Add(FName(DisplayName.ToString()));
+		FavoritesActionData.bFavoriteByDefault = true;
+		
+		return MakeShareable(new FScriptGroupAddAction( DisplayName, {}, Description, FText(), FavoritesActionData, true, FNiagaraVariable(), false, FAssetData(), nullptr, false, true));
 	}
 
 	static TSharedRef<FScriptGroupAddAction> CreateWizardAction(const FModuleWizardGenerator::FAction& Action)
 	{
-		TSharedRef<FScriptGroupAddAction> AddAction = MakeShareable(new FScriptGroupAddAction( Action.DisplayName, {}, Action.Description, Action.Keywords, Action.bSuggestedAction, true, FNiagaraVariable(), false, FAssetData(), nullptr, false, true));
+		FNiagaraFavoritesActionData FavoritesActionData;
+		FavoritesActionData.ActionIdentifier.Names.Add(Action.WizardModel->GetIdentifier());
+		FavoritesActionData.bFavoriteByDefault = Action.bSuggestedAction;
+		
+		TSharedRef<FScriptGroupAddAction> AddAction = MakeShareable(new FScriptGroupAddAction( Action.DisplayName, {}, Action.Description, Action.Keywords, FavoritesActionData, true, FNiagaraVariable(), false, FAssetData(), nullptr, false, true));
 		AddAction->ModuleWizardModel = Action.WizardModel;
 		return AddAction;
 	}
@@ -156,9 +181,9 @@ public:
 		return Keywords;
 	}
 
-	virtual bool GetSuggested() const override
+	virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const override
 	{
-		return bSuggested;
+		return FavoritesData;
 	}
 
 	virtual bool IsInLibrary() const override
@@ -213,7 +238,7 @@ public:
 	}
 
 private:
-	FScriptGroupAddAction(FText InDisplayName, TArray<FString> InCategories, FText InDescription, FText InKeywords, bool bInSuggested, bool bInIsInLibrary,
+	FScriptGroupAddAction(FText InDisplayName, TArray<FString> InCategories, FText InDescription, FText InKeywords, TOptional<FNiagaraFavoritesActionData> InFavoritesData, bool bInIsInLibrary,
 		FNiagaraVariable InModuleParameterVariable, bool bInRenameParameterOnAdd,
 		FAssetData InModuleAssetData, UNiagaraScript* InModuleScript,
 		bool bInIsNewScratchModuleAction, bool bInIsNewSetSpecificModuleAction, FNiagaraActionSourceData InSourceData = FNiagaraActionSourceData(EScriptSource::Niagara, FText::FromString(TEXT("Niagara")), true))
@@ -222,7 +247,7 @@ private:
 		, Categories(InCategories)
 		, Description(InDescription)
 		, Keywords(InKeywords)
-		, bSuggested(bInSuggested)
+		, FavoritesData(InFavoritesData)
 		, bIsInLibrary(bInIsInLibrary)
 		, ModuleParameterVariable(InModuleParameterVariable)
 		, bRenameParameterOnAdd(bInRenameParameterOnAdd)
@@ -238,7 +263,7 @@ private:
 	TArray<FString> Categories;
 	FText Description;
 	FText Keywords;
-	bool bSuggested;
+	TOptional<FNiagaraFavoritesActionData> FavoritesData;
 	bool bIsInLibrary;
 	FNiagaraVariable ModuleParameterVariable;
 	bool bRenameParameterOnAdd;

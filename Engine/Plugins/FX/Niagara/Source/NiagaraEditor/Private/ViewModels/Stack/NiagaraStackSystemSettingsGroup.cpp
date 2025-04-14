@@ -51,6 +51,21 @@ public:
 		return FText();
 	}
 
+	virtual TOptional<FNiagaraFavoritesActionData> GetFavoritesData() const override
+	{
+		return TOptional<FNiagaraFavoritesActionData>();
+	}
+	
+	virtual bool IsInLibrary() const override
+	{
+		return true;
+	}
+	
+	virtual FNiagaraActionSourceData GetSourceData() const override
+	{
+		return FNiagaraActionSourceData();
+	}
+
 private:
 	FNiagaraVariable NewParameterVariable;
 };

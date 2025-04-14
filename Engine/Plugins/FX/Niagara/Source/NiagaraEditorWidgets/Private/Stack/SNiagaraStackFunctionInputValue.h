@@ -199,8 +199,10 @@ private:
 
 	TAttribute<EVisibility> CompactActionMenuButtonVisibilityAttribute;
 	TSharedPtr<FNiagaraStackCommandContext> StackCommandContext;
-
+	
 	static bool bLibraryOnly;
+
+	static FName FavoriteActionsProfile;
 
 private:
 	TArray<TSharedPtr<FNiagaraMenuAction_Generic>> CollectActions();
@@ -217,6 +219,7 @@ private:
 	TSharedRef<SWidget> OnGenerateWidgetForItem(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
 	bool DoesItemPassCustomFilter(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
 	void OnItemActivated(const TSharedPtr<FNiagaraMenuAction_Generic>& Item);
+	void OnActionRowHoverEvent(const TSharedPtr<FNiagaraMenuAction_Generic>& ActionNode, bool bIsHovered);
 
 	void TriggerRefresh(const TMap<EScriptSource, bool>& SourceState);
 
