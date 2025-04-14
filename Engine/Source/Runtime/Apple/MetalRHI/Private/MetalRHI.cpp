@@ -478,19 +478,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 
     GRHIBindlessSupport = RHIGetBindlessSupport(GMaxRHIShaderPlatform);
 	
-	if(GRHIAdapterName.Contains("Apple"))
-	{
-		if(GRHIBindlessSupport == ERHIBindlessSupport::Unsupported)
-		{
-			// Switch back to single page allocation for VSM (Metal does not support atomic operations on Texture2DArrays...).
-			IConsoleVariable* VSMCacheStaticSeparateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shadow.Virtual.Cache.StaticSeparate"));
-			if (VSMCacheStaticSeparateCVar != nullptr)
-			{
-				VSMCacheStaticSeparateCVar->Set(0);
-			}
-		}
-	}
-
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     GRHISupportsMeshShadersTier0 = RHISupportsMeshShadersTier0(GMaxRHIShaderPlatform);
     GRHISupportsMeshShadersTier1 = RHISupportsMeshShadersTier1(GMaxRHIShaderPlatform);

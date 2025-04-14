@@ -424,7 +424,6 @@ public:
 
 	//
 	bool UseHzbOcclusion() const { return bUseHzbOcclusion; }
-	bool UseTwoPassHzbOcclusion() const { return bUseTwoPassHzbOcclusion; }
 
 	/**
 	 * Helper function to add clamping when interpolating the LOD resolution biases to ensure the bias for moving lights can never be lower than the one for not.
@@ -526,7 +525,6 @@ private:
 	FScene &Scene;
 	//
 	bool bUseHzbOcclusion = true;
-	bool bUseTwoPassHzbOcclusion = true;
 
 	bool bInitialized = false;
 

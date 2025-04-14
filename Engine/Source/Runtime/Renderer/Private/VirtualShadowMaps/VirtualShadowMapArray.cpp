@@ -27,8 +27,6 @@
 #include "Froxel/Froxel.h"
 #include "PostProcess/DiaphragmDOF.h"
 
-#define DEBUG_ALLOW_STATIC_SEPARATE_WITHOUT_CACHING 0
-
 IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(VirtualShadowMapUbSlot);
 
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FVirtualShadowMapUniformParameters, "VirtualShadowMap", VirtualShadowMapUbSlot);
@@ -95,16 +93,8 @@ TAutoConsoleVariable<int32> CVarMaxPhysicalPages(
 	TEXT("More space for pages means more memory usage, but allows for higher resolution shadows.\n")
 	TEXT("Ideally this value is large enough to fit enough pages for all the lights in the scene, but not too large to waste memory.\n")
 	TEXT("Enable 'ShowStats' to see how many pages are allocated in the pool right now.\n")
-	TEXT("For more page pool control, see the 'ResolutionLodBias*', 'DynamicRes.*' and 'Cache.StaticSeparate' cvars."),
+	TEXT("For more page pool control, see the 'ResolutionLodBias*' cvars."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<int32> CVarCacheStaticSeparate(
-	TEXT("r.Shadow.Virtual.Cache.StaticSeparate"),
-	1,
-	TEXT("When enabled, caches static objects in separate pages from dynamic objects.\n")
-	TEXT("This can improve performance in largely static scenes, but doubles the memory cost of the physical page pool."),
-	ECVF_RenderThreadSafe
 );
 
 TAutoConsoleVariable<int32> CVarBuildDynamicHZB(
@@ -239,11 +229,8 @@ FAutoConsoleVariableRef CVarEnableNonNaniteVSM(
 
 static TAutoConsoleVariable<int32> CVarNonNaniteVsmUseHzb(
 	TEXT("r.Shadow.Virtual.NonNanite.UseHZB"),
-	2,
-	TEXT("Cull Non-Nanite instances using HZB.\n")
-	TEXT("  Set to 0 to disable.\n")
-	TEXT("  Set to 1 to use HZB from previous frame. Can incorrectly cull in some cases due to outdated data.\n")
-	TEXT("  Set to 2 to use two-pass Nanite culling with HZB from the current frame."),
+	1,
+	TEXT("Enable two-pass Nanite culling with HZB from the current frame."),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarVirtualShadowOnePassProjectionMaxLights(
@@ -381,11 +368,9 @@ TAutoConsoleVariable<int32> CVarLargeInstancePageAreaThreshold(
 
 static TAutoConsoleVariable<int32> CVarShadowsVirtualUseHZB(
 	TEXT("r.Shadow.Virtual.UseHZB"),
-	2,
-	TEXT("Enables HZB for (Nanite) Virtual Shadow Maps - Non-Nanite unfortunately has a separate flag with different semantics: r.Shadow.Virtual.NonNanite.UseHZB.\n")
-	TEXT(" 0 - No HZB occlusion culling\n")
-	TEXT(" 1 - Approximate Single-pass HZB occlusion culling (using previous frame HZB)\n")
-	TEXT(" 2 - Two-pass occlusion culling (default)."),
+	1,
+	TEXT("Enables two pass occlusion culling for (Nanite) Virtual Shadow Maps\n")
+	TEXT("Non-Nanite has a separate flag: r.Shadow.Virtual.NonNanite.UseHZB."),
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarShadowsVirtualForceFullHZBUpdate(
@@ -627,7 +612,6 @@ void FVirtualShadowMapArray::Initialize(
 
 	bCullBackfacingPixels = CVarCullBackfacingPixels.GetValueOnRenderThread() != 0;
 	bUseHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() != 0;
-	bUseTwoPassHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() == 2;
 	UniformParameters.NumFullShadowMaps = 0;
 	UniformParameters.NumSinglePageShadowMaps = 0;
 	UniformParameters.NumShadowMapSlots = 0;
@@ -693,24 +677,19 @@ void FVirtualShadowMapArray::Initialize(
 		uint32 PhysicalPagesY = FMath::DivideAndRoundUp((uint32)FMath::Max(1, MaxPhysicalPages), PhysicalPagesX);	
 
 		UniformParameters.MaxPhysicalPages = PhysicalPagesX * PhysicalPagesY;
-				
-		if (CVarCacheStaticSeparate.GetValueOnRenderThread() != 0)
+		
+		if (CacheManager->IsCacheEnabled())
 		{
-			#if !DEBUG_ALLOW_STATIC_SEPARATE_WITHOUT_CACHING
-			if (CacheManager->IsCacheEnabled())
-			#endif
+			// Only set up the dynamic separate HZB build allocation if 
+			// 1. caching is enabled & we cache static separate (otherwise they are combined anyway)
+			// 2. the cvar is enabled
+			if (CVarBuildDynamicHZB.GetValueOnRenderThread() != 0)
 			{
-				// Only set up the dynamic separate HZB build allocation if 
-				// 1. caching is enabled & we cache static separate (otherwise they are combined anyway)
-				// 2. the cvar is enabled
-				if (CVarBuildDynamicHZB.GetValueOnRenderThread() != 0)
-				{
-					UniformParameters.StaticHZBArrayIndex = 1;
-				}
-
-				// Enable separate static caching in the second texture array element
-				UniformParameters.StaticCachedArrayIndex = 1;
+				UniformParameters.StaticHZBArrayIndex = 1;
 			}
+
+			// Enable separate static caching in the second texture array element
+			UniformParameters.StaticCachedArrayIndex = 1;
 		}
 
 		uint32 PhysicalX = PhysicalPagesX * FVirtualShadowMap::PageSize;
@@ -2833,7 +2812,6 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HZBTextureArray)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HZBSampler)
 		SHADER_PARAMETER(FVector2f, HZBSize)
-		SHADER_PARAMETER(uint32, HZBMode)
 	END_SHADER_PARAMETER_STRUCT()
 
 
@@ -3325,7 +3303,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 		Nanite::FConfiguration CullingConfig = { 0 };
 		CullingConfig.bIsShadowPass = true;
 		CullingConfig.bUpdateStreaming = bUpdateNaniteStreaming;
-		CullingConfig.bTwoPassOcclusion = UseTwoPassHzbOcclusion();
+		CullingConfig.bTwoPassOcclusion = UseHzbOcclusion();
 		CullingConfig.bExtractStats = Nanite::IsStatFilterActive(VirtualFilterName);
 		CullingConfig.SetViewFlags(SceneView);
 
@@ -3380,14 +3358,13 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderVirtualShadowMaps(Non-Nanite)");
 
 	FGPUScene& GPUScene = Scene.GPUScene;
-		
-	int32 HZBMode = CVarNonNaniteVsmUseHzb.GetValueOnRenderThread();
-	// When disabling Nanite, there may be stale data in the Nanite-HZB causing incorrect culling.
-	if (!bHZBBuiltThisFrame)
+	
+	FRDGTextureRef HZBTextureArray = nullptr;
+	// When disabling Nanite, there may be stale data in the Nanite-HZB causing incorrect culling.	
+	if (bHZBBuiltThisFrame && HZBPhysicalArrayRDG && CVarNonNaniteVsmUseHzb.GetValueOnRenderThread() != 0)
 	{
-		HZBMode = 0; /* Disable HZB culling */
+		HZBTextureArray = HZBPhysicalArrayRDG;
 	}
-	FRDGTextureRef HZBTextureArray = (HZBMode > 0 && CacheManager->IsHZBDataAvailable()) ? HZBPhysicalArrayRDG : nullptr;
 
 	TArray<FVSMCullingBatchInfo, SceneRenderingAllocator> UnBatchedVSMCullingBatchInfo;
 	TArray<FProjectedShadowInfo*, SceneRenderingAllocator> BatchedVirtualSmMeshCommandPasses;
@@ -3519,20 +3496,9 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 	FCullPerPageDrawCommandsCs::FHZBShaderParameters HZBShaderParameters;
 	if (HZBTextureArray)
 	{
-		if (HZBMode == 2)
-		{
-			// Mode 2 uses the current frame HZB & page table.
-			HZBShaderParameters.HZBPageTable = PageTableRDG;
-			HZBShaderParameters.HZBPageFlags = PageFlagsRDG;
-			HZBShaderParameters.HZBPageRectBounds = GraphBuilder.CreateSRV(AllocatedPageRectBoundsRDG);	// TODO: Uncached?
-		}
-		else
-		{
-			const FVirtualShadowMapArrayFrameData& PrevBuffers = CacheManager->GetPrevBuffers();
-			HZBShaderParameters.HZBPageTable = GraphBuilder.RegisterExternalTexture(PrevBuffers.PageTable, TEXT("Shadow.Virtual.PrevPageTable"));
-			HZBShaderParameters.HZBPageFlags = GraphBuilder.RegisterExternalTexture(PrevBuffers.PageFlags, TEXT("Shadow.Virtual.PrevPageFlags"));
-			HZBShaderParameters.HZBPageRectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(PrevBuffers.AllocatedPageRectBounds, TEXT("Shadow.Virtual.PrevAllocatedPageRectBounds")));	// TODO: Uncached?
-		}
+		HZBShaderParameters.HZBPageTable = PageTableRDG;
+		HZBShaderParameters.HZBPageFlags = PageFlagsRDG;
+		HZBShaderParameters.HZBPageRectBounds = GraphBuilder.CreateSRV(AllocatedPageRectBoundsRDG);	// TODO: Uncached?
 		check(HZBShaderParameters.HZBPageTable);
 		check(HZBShaderParameters.HZBPageFlags);
 		check(HZBShaderParameters.HZBPageRectBounds);
@@ -3540,7 +3506,6 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 		HZBShaderParameters.HZBTextureArray = HZBTextureArray;
 		HZBShaderParameters.HZBSize = HZBTextureArray->Desc.Extent;
 		HZBShaderParameters.HZBSampler = TStaticSamplerState< SF_Point, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
-		HZBShaderParameters.HZBMode = HZBMode;
 	}
 	else
 	{

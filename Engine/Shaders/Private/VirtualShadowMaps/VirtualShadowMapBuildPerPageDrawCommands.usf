@@ -45,12 +45,6 @@ StructuredBuffer<uint> DrawCommandDescs;
 
 RWBuffer<uint> DrawIndirectArgsBufferOut;
 
-#if USE_HZB_OCCLUSION
-// Mode 1 == previous frame HZB, 
-// Mode 2 == this frame HZB (Nanite only).
-uint HZBMode;
-#endif
-
 // TODO: Move to common header
 // Get the area of an "inclusive" rect (which means that the max is inside the rect), also guards against negative area (where min > max)
 uint GetInclusiveRectArea(uint4 Rect)
@@ -247,9 +241,8 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 
 			// TODO: Set Cull.bIsStaticGeometry and dynamic depth range culling?
 
-			// Not safe to use the dynamic occlusion for modes other than 2 (because that is approximate occlusion only due to lack of two-pass rendering).
 #if USE_HZB_OCCLUSION
-			bool bUseStaticOcclusion = bCacheAsStatic || HZBMode != 2;
+			bool bUseStaticOcclusion = bCacheAsStatic;
 #endif
 
 			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
@@ -312,20 +305,9 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 #if USE_HZB_OCCLUSION
 						if (Cull.bViewHZB)
 						{
-							// Assume:
-							//  1. Virtual address space has not changed (if so it'd have been invalidated)
-							//  2. Physical pages that are chached have not changed (guaranteed by persistent caching)
-							//  OR (mode 2): Using this frame's HZB from Nanite shadow passes.
-							// Then we can:
-							//  1. Iterate the clipped page rect
-							//  2. Test against only valid pages which enables
-							//  3. rejecting any that don't pass HZB at least once (or touches an uncached page)
-
-							// In Mode 2 we are using the current-frame HZB and can use any page whether it is cached or not.
+							// We are using the current-frame HZB and can use any page whether it is cached or not
 							// TODO: Figure out which flag(s) we actually want here. Also need to check the non-nanite one?
-							// TODO: for mode 1, we need to use the previous view transform and rect.
-							uint VisiblePageMask = HZBMode == 1 ? VSM_FLAG_ANY_UNCACHED : 0U;
-							if (!IsVisibleMaskedHZB(HZBMode == 1 ? MipView.TargetPrevLayerIndex : VirtualShadowMapId, MipLevel, Rect, true, HZBMode == 2, VisiblePageMask, 0xFFFFFFFF, bUseStaticOcclusion))
+							if (!IsVisibleMaskedHZB(VirtualShadowMapId, MipLevel, Rect, true, true, 0U, 0xFFFFFFFF, bUseStaticOcclusion))
 							{
 								StatsBufferInterlockedInc(VSM_STAT_NON_NANITE_INSTANCES_HZB_CULLED);
 								continue;
