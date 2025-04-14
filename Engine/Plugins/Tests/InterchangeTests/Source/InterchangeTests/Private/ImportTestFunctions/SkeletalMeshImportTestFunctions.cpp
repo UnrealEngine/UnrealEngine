@@ -383,6 +383,43 @@ FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexInde
 	return Result;
 }
 
+FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckVertexIndexColor(USkeletalMesh* Mesh, int32 LodIndex, int32 VertexIndex, const FColor& ExpectedVertexColor)
+{
+	FInterchangeTestFunctionResult Result;
+
+	if (Mesh->GetResourceForRendering())
+	{
+		int32 ImportedLods = Mesh->GetResourceForRendering()->LODRenderData.Num();
+		if (LodIndex < 0 || LodIndex >= ImportedLods)
+		{
+			Result.AddError(FString::Printf(TEXT("The imported mesh doesn't contain LOD index %d (imported %d)."), LodIndex, ImportedLods));
+		}
+		else
+		{
+			const int32 VertexCount = Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.ColorVertexBuffer.GetNumVertices();
+			if (VertexIndex >= VertexCount)
+			{
+				Result.AddError(FString::Printf(TEXT("The imported mesh doesn't contain vertex index %d (imported %d)."), VertexIndex, VertexCount));
+			}
+			else
+			{
+				const FColor& ImportedVertexColor = Mesh->GetResourceForRendering()->LODRenderData[LodIndex].StaticVertexBuffers.ColorVertexBuffer.VertexColor(VertexIndex);
+				if (ImportedVertexColor != ExpectedVertexColor)
+				{
+					Result.AddError(FString::Printf(TEXT("For LOD %d, vertex index %d, expected vertex color %s, imported %s."), LodIndex, VertexIndex, *ExpectedVertexColor.ToString(), *ImportedVertexColor.ToString()));
+				}
+			}
+		}
+	}
+	else
+	{
+		Result.AddError(FString::Printf(TEXT("No valid render data for this skeletalmesh %s."), *Mesh->GetName()));
+	}
+
+	return Result;
+}
+
+
 FInterchangeTestFunctionResult USkeletalMeshImportTestFunctions::CheckMorphTargetCount(USkeletalMesh* Mesh, int32 ExpectedNumberOfMorphTargets)
 {
 	FInterchangeTestFunctionResult Result;

@@ -67,6 +67,10 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckVertexIndexNormal(USkeletalMesh* Mesh, int32 LodIndex, int32 VertexIndex, const FVector& ExpectedVertexNormal);
 
+	/** Check whether the vertex of the given index is at the expected normal */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckVertexIndexColor(USkeletalMesh* Mesh, int32 LodIndex, int32 VertexIndex, const FColor& ExpectedVertexColor);
+
 	/** Check whether the mesh has the expected number of morph targets */
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckMorphTargetCount(USkeletalMesh* Mesh, int32 ExpectedNumberOfMorphTargets);
