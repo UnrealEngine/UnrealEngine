@@ -498,7 +498,7 @@ void FPreloadableArchive::SerializeInternal(void* V, int64 Length)
 	if (Pos + Length > Size)
 	{
 		SetError();
-		UE_LOG(LogCore, Error, TEXT("Requested read of %d bytes when %d bytes remain (file=%s, size=%d)"), Length, Size - Pos, *GetArchiveName(), Size);
+		UE_LOG(LogCore, Error, TEXT("Requested read of %" INT64_FMT " bytes when %" INT64_FMT " bytes remain (file=%s, size=%" INT64_FMT ")"), Length, Size - Pos, *GetArchiveName(), Size);
 		return;
 	}
 

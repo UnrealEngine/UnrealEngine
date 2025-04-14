@@ -80,7 +80,7 @@ namespace LowLevelTasks
 				}
 #if DO_CHECK
 				const int64 NewRevision = int64(LocalTop.Revision) < LastRevision ? (int64(UINT32_MAX) + int64(LocalTop.Revision)) : int64(LocalTop.Revision);
-				ensureMsgf((NewRevision - LastRevision) < (1ll << 31), TEXT("Dangerously close to the wraparound: %d, %d"), LastRevision, NewRevision);
+				ensureMsgf((NewRevision - LastRevision) < (1ll << 31), TEXT("Dangerously close to the wraparound: %" INT64_FMT ", %" INT64_FMT), LastRevision, NewRevision);
 #endif
 			}
 		}
@@ -104,7 +104,7 @@ namespace LowLevelTasks
 				}
 #if DO_CHECK
 				const int64 NewRevision = int64(LocalTop.Revision) < LastRevision ? (int64(UINT32_MAX) + int64(LocalTop.Revision)) : int64(LocalTop.Revision);
-				ensureMsgf((NewRevision - LastRevision) < (1ll << 31), TEXT("Dangerously close to the wraparound: %d, %d"), LastRevision, NewRevision);
+				ensureMsgf((NewRevision - LastRevision) < (1ll << 31), TEXT("Dangerously close to the wraparound: %" INT64_FMT ", %" INT64_FMT), LastRevision, NewRevision);
 #endif
 			}
 		}

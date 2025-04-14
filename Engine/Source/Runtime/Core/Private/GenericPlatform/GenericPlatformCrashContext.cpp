@@ -370,7 +370,7 @@ void FGenericCrashContext::Initialize()
 	NCached::Set(NCached::Session.SymbolsLabel, *Symbols);
 	if (Symbols.Len() >= UE_ARRAY_COUNT(NCached::Session.SymbolsLabel))
 	{
-		UE_LOG(LogInit, Error, TEXT("Symbols label too long (%d) for field size(%d), truncated. This may cause problems with crash report symbolication."),
+		UE_LOG(LogInit, Error, TEXT("Symbols label too long (%d) for field size(%" SIZE_T_FMT "), truncated. This may cause problems with crash report symbolication."),
 			Symbols.Len(), UE_ARRAY_COUNT(NCached::Session.SymbolsLabel));
 	}
 

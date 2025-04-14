@@ -32,7 +32,7 @@ FLinearAllocator::FLinearAllocator(SIZE_T ReserveMemorySize)
 		VirtualMemory = VirtualMemory.AllocateVirtual(ReserveMemorySize);
 		if (!VirtualMemory.GetVirtualPointer())
 		{
-			UE_LOG(LogMemory, Warning, TEXT("LinearAllocator failed to reserve %u MB and will default to FMemory::Malloc instead"), ReserveMemorySize / 1024 / 1024);
+			UE_LOG(LogMemory, Warning, TEXT("LinearAllocator failed to reserve %" SIZE_T_FMT " MB and will default to FMemory::Malloc instead"), ReserveMemorySize / 1024 / 1024);
 			Reserved = 0;
 		}
 	}
@@ -80,7 +80,7 @@ void* FLinearAllocator::Allocate(SIZE_T Size, uint32 Alignment)
 	static bool bOnce = false;
 	if (!bOnce)
 	{
-		UE_LOG(LogMemory, Warning, TEXT("LinearAllocator exceeded %u MB it reserved. Please tune PersistentAllocatorReserveSizeMB setting in [MemoryPools] ini group. Falling back to FMemory::Malloc"), Reserved / 1024 / 1024);
+		UE_LOG(LogMemory, Warning, TEXT("LinearAllocator exceeded %" SIZE_T_FMT " MB it reserved. Please tune PersistentAllocatorReserveSizeMB setting in [MemoryPools] ini group. Falling back to FMemory::Malloc"), Reserved / 1024 / 1024);
 		bOnce = true;
 	}
 	return FMemory::Malloc(Size, Alignment);

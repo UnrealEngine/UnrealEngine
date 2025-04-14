@@ -369,7 +369,7 @@ struct OodleScratchBuffers
 					OodleScratches[i].OodleScratchMemory = FMemory::Malloc(OodleScratchMemorySize);
 					if (OodleScratches[i].OodleScratchMemory == nullptr)
 					{
-						UE_LOG(OodleDataCompression, Error, TEXT("OodleDecode: Failed to allocate scratch buffer %d bytes!"), OodleScratchMemorySize);
+						UE_LOG(OodleDataCompression, Error, TEXT("OodleDecode: Failed to allocate scratch buffer %" PTRINT_FMT " bytes!"), OodleScratchMemorySize);
 						return OODLELZ_FAILED;
 					}
 				}
@@ -472,7 +472,7 @@ struct OodleScratchBuffers
 					OodleScratches[i].OodleScratchMemory = FMemory::Malloc(OodleScratchMemorySize);
 					if (OodleScratches[i].OodleScratchMemory == nullptr)
 					{
-						UE_LOG(OodleDataCompression, Error, TEXT("OodleEncode: Failed to allocate scratch buffer %d bytes!"), OodleScratchMemorySize);
+						UE_LOG(OodleDataCompression, Error, TEXT("OodleEncode: Failed to allocate scratch buffer %" PTRINT_FMT " bytes!"), OodleScratchMemorySize);
 						return OODLELZ_FAILED;
 					}
 				}

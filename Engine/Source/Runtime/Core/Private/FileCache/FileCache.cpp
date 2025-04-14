@@ -315,7 +315,7 @@ void FileCache_PostIoStoreCompressionBlockSize(uint32 InCompressionBlockSize, FS
 		// We can direct check since CacheSlotID is correct (cvars resolved).
 		if (InCompressionBlockSize != CacheSlotID::GetSize())
 		{
-			UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore container %s has a different block sizes than FileCache (%d vs %d)!"), *InContainerFilePath, InCompressionBlockSize, CacheSlotID::GetSize());
+			UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore container %s has a different block sizes than FileCache (%d vs %" INT64_FMT ")!"), *InContainerFilePath, InCompressionBlockSize, CacheSlotID::GetSize());
 			UE_LOG(LogStreamingFileCache, Warning, TEXT("	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'"));
 			UE_LOG(LogStreamingFileCache, Warning, TEXT("	and your File Cache block size (fc.BlockSize cvar). They should match!"));
 		}
@@ -358,7 +358,7 @@ FFileCache::FFileCache(int32 NumSlots)
 	else if (IoStoreCompressionBlockSize && // If we load without any iostore containers (i.e. editor) we don't need to warn.
 		IoStoreCompressionBlockSize != CacheSlotID::GetSize())
 	{
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore containers have a different block sizes than FileCache (%d vs %d)!"), IoStoreCompressionBlockSize, CacheSlotID::GetSize());
+		UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore containers have a different block sizes than FileCache (%d vs %" INT64_FMT ")!"), IoStoreCompressionBlockSize, CacheSlotID::GetSize());
 		UE_LOG(LogStreamingFileCache, Warning, TEXT("	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'"));
 		UE_LOG(LogStreamingFileCache, Warning, TEXT("	and your File Cache block size (fc.BlockSize cvar). They should match!"));
 	}
@@ -744,7 +744,7 @@ IMemoryReadStreamRef FFileCacheHandle::ReadData(FGraphEventArray& OutCompletionE
 		// not enough free slots in the cache to service this request
 		CacheLock.Unlock();
 
-		UE_LOG(LogStreamingFileCache, Verbose, TEXT("ReadData(%d, %d) is skipping cache, cache is full"), Offset, BytesToRead);
+		UE_LOG(LogStreamingFileCache, Verbose, TEXT("ReadData(%" INT64_FMT ", %" INT64_FMT ") is skipping cache, cache is full"), Offset, BytesToRead);
 		return ReadDataUncached(OutCompletionEvents, Offset, BytesToRead, Priority);
 	}
 

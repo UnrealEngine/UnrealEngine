@@ -70,7 +70,7 @@ void FTSTicker::Tick(float DeltaTime)
 		while (TOptional<FElementPtr> AddedElement = AddedElements.Dequeue())
 		{
 			uint64 State = AddedElement.GetValue()->State.load(std::memory_order_relaxed);
-			checkf(GetThreadId(State) == 0, TEXT("Invalid state %u"), State);
+			checkf(GetThreadId(State) == 0, TEXT("Invalid state %" UINT64_FMT), State);
 			if (State == FElement::DefaultState)
 			{
 				Elements.Add(MoveTemp(AddedElement.GetValue()));
@@ -99,7 +99,7 @@ void FTSTicker::Tick(float DeltaTime)
 			FElementPtr& Element = Elements[ElementIdx];
 			// set the execution state
 			uint64 PrevState = Element->State.fetch_add(CurrentThreadId, std::memory_order_acquire); // "acquire" to prevent anything between this and `ClearExecutionFlag()` to be reordered outside of this scope, is coupled with "release" in `ClearExecutionFlag`
-			checkf(GetThreadId(PrevState) == 0, TEXT("Invalid state %u"), PrevState);
+			checkf(GetThreadId(PrevState) == 0, TEXT("Invalid state %" UINT64_FMT), PrevState);
 			auto ClearExecutionFlag = [CurrentThreadId](FElementPtr& Element)
 			{
 				return (uint8)(Element->State.fetch_sub(CurrentThreadId, std::memory_order_release) - CurrentThreadId);
@@ -123,7 +123,7 @@ void FTSTicker::Tick(float DeltaTime)
 				PrevState = ClearExecutionFlag(Element); // it can be removed during execution
 				if (PrevState != FElement::RemovedState)
 				{
-					checkf(PrevState == FElement::DefaultState, TEXT("Invalid state %u"), PrevState);
+					checkf(PrevState == FElement::DefaultState, TEXT("Invalid state %" UINT64_FMT), PrevState);
 					Element->FireTime = CurrentTime.load(std::memory_order_relaxed) + Element->DelayTime;
 					TickedElements.Add(MoveTemp(Element));
 				}
@@ -131,7 +131,7 @@ void FTSTicker::Tick(float DeltaTime)
 			else
 			{
 				PrevState = ClearExecutionFlag(Element);
-				checkf(PrevState == FElement::DefaultState || PrevState == FElement::RemovedState, TEXT("Invalid state %u"), PrevState);
+				checkf(PrevState == FElement::DefaultState || PrevState == FElement::RemovedState, TEXT("Invalid state %" UINT64_FMT), PrevState);
 			}
 		}
 

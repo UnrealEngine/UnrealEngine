@@ -276,7 +276,7 @@ static bool appUncompressMemoryGZIP(void* UncompressedBuffer, int64 Uncompressed
 	// Sanity check to make sure we uncompressed as much data as we expected to.
 	if (UncompressedSize != ZUncompressedSize)
 	{
-		UE_LOG(LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Mismatched uncompressed size. Expected: %d, Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result);
+		UE_LOG(LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result);
 		bOperationSucceeded = false;
 	}
 	return bOperationSucceeded;
@@ -350,7 +350,7 @@ static bool appUncompressMemoryZLIB( void* UncompressedBuffer, int64 Uncompresse
 	// Sanity check to make sure we uncompressed as much data as we expected to.
 	if( UncompressedSize != ZUncompressedSize )
 	{
-		UE_LOG( LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Mismatched uncompressed size. Expected: %d, Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result );
+		UE_LOG( LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Mismatched uncompressed size. Expected: %" INT64_FMT ", Got:%d. Result: %d"), UncompressedSize, ZUncompressedSize, Result );
 		bOperationSucceeded = false;
 	}
 	return bOperationSucceeded;
@@ -952,7 +952,7 @@ bool FCompression::UncompressMemory(FName FormatName, void* UncompressedBuffer, 
 			bUncompressSucceeded = true;
 		}
 		// Always log an error
-		UE_LOG(LogCompression, Error, TEXT("FCompression::UncompressMemory - Failed to uncompress memory (%d/%d) from address %p using format %s, this may indicate the asset is corrupt!"), CompressedSize, UncompressedSize, CompressedBuffer, *FormatName.ToString());
+		UE_LOG(LogCompression, Error, TEXT("FCompression::UncompressMemory - Failed to uncompress memory (%" INT64_FMT "/%" INT64_FMT ") from address %p using format %s, this may indicate the asset is corrupt!"), CompressedSize, UncompressedSize, CompressedBuffer, *FormatName.ToString());
 		// this extra logging is added to understand shader decompression errors, see UE-159777. However in unrelated
 		// corruption issues this gets hit a lot causing massive log sizes. Since for UE-159777 we crash afterwards, we
 		// can safely limit to one instance for the purpose of diagnosing this.
@@ -961,7 +961,7 @@ bool FCompression::UncompressMemory(FName FormatName, void* UncompressedBuffer, 
 		const int32 MaxSizeToLogOut = 16384;
 		if (bAllowLog && FormatName == NAME_Oodle && CompressedSize <= MaxSizeToLogOut)
 		{
-			UE_LOG(LogCompression, Error, TEXT("FCompression::UncompressMemory - Logging compressed data (%d bytes) as a hex dump for investigation"), CompressedSize);
+			UE_LOG(LogCompression, Error, TEXT("FCompression::UncompressMemory - Logging compressed data (%" INT64_FMT " bytes) as a hex dump for investigation"), CompressedSize);
 			FCompressionUtil::LogHexDump(reinterpret_cast<const uint8*>(CompressedBuffer), CompressedSize, 0, CompressedSize);
 		}
 	}
