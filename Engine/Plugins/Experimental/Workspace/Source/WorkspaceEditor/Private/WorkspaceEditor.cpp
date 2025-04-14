@@ -284,7 +284,7 @@ void FWorkspaceEditor::SaveEditedObjectState() const
 
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause)
 {
-	FWorkspaceOutlinerItemExport Export(InForObject->GetFName(), InForObject->GetPackage());
+	FWorkspaceOutlinerItemExport Export(InForObject->GetFName(), InForObject);
 	return OpenDocument(InForObject, Export, InCause);
 }
 
