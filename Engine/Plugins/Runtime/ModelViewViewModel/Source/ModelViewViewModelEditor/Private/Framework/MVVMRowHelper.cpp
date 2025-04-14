@@ -1039,7 +1039,11 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 			MenuBuilder.AddMenuEntry(LOCTEXT("DuplicateBinding", "Duplicate"),
 				LOCTEXT("DuplicateBindingTooltip", "Duplicate bindings or events."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
-				DuplicateAction);
+				DuplicateAction,
+				NAME_None,
+				EUserInterfaceActionType::Button,
+				NAME_None,
+				LOCTEXT("CRTL-D", "CRTL-D"));
 
 			FUIAction CopyAction;
 			CopyAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandleCopyEntries, WidgetBlueprint, View, CopiedEntries);
@@ -1047,15 +1051,25 @@ FMenuBuilder FRowHelper::CreateContextMenu(UWidgetBlueprint* WidgetBlueprint, UM
 			MenuBuilder.AddMenuEntry(LOCTEXT("CopyBinding", "Copy"),
 				LOCTEXT("CopyBindingTooltip", "Copy bindings or events."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Copy"),
-				CopyAction);
+				CopyAction,
+				NAME_None,
+				EUserInterfaceActionType::Button,
+				NAME_None,
+				LOCTEXT("CRTL-C", "CRTL-C"));
 
 			FUIAction PasteAction;
 			PasteAction.ExecuteAction = FExecuteAction::CreateStatic(&Private::HandlePasteEntries, WidgetBlueprint, View, CopiedEntries);
 			PasteAction.CanExecuteAction = FCanExecuteAction::CreateLambda([bCanPasteEntry]() { return bCanPasteEntry; });
-			MenuBuilder.AddMenuEntry(LOCTEXT("PasteBinding", "Paste"),
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("PasteBinding", "Paste"),
 				LOCTEXT("PasteBindingTooltip", "Paste bindings or events."),
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Paste"),
-				PasteAction);
+				PasteAction,
+				NAME_None,
+				EUserInterfaceActionType::Button,
+				NAME_None,
+				LOCTEXT("CRTL-V", "CRTL-V"));
+
 		}
 
 		{
