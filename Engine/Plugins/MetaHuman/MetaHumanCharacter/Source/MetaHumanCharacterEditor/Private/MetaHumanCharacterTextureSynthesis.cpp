@@ -70,15 +70,15 @@ namespace UE::MetaHuman
 		// Order should match the one in EFaceTextureType
 		static constexpr TextureCompressionSettings TextureTypeToCompressionSettings[] =
 		{
-			TC_Default,		// Basecolor
-			TC_Default,
-			TC_Default,
-			TC_Default,
+			TC_Default,			// Basecolor
+			TC_HDR_Compressed,	// Animated delta color
+			TC_HDR_Compressed,
+			TC_HDR_Compressed,
 
 			TC_Normalmap,	// Normal
-			TC_Normalmap,
-			TC_Normalmap,
-			TC_Normalmap,
+			TC_Default,		// Animated delta normal
+			TC_Default,
+			TC_Default,
 
 			TC_Masks		// Cavity
 		};
@@ -101,7 +101,7 @@ namespace UE::MetaHuman
 		static_assert(UE_ARRAY_COUNT(TextureTypeToCompressionSettings) == static_cast<int32>(EFaceTextureType::Count));
 		static_assert(UE_ARRAY_COUNT(TextureTypeToTextureGroup) == static_cast<int32>(EFaceTextureType::Count));
 
-		const bool bIsAlbedoTexture = InType < EFaceTextureType::Normal;
+		const bool bIsAlbedoTexture = InType == EFaceTextureType::Basecolor;
 
 		// Create a sensible unique name for the texture to allow easy identification when debugging
 		const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64) InType);

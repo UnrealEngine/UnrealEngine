@@ -388,12 +388,13 @@ bool FMetaHumanFaceTextureSynthesizer::SynthesizeAlbedoWithHF(const FTextureSynt
 		.v_ui = vui,
 		.HF_index = HF_chr_index,
 		.map_id = map_id,
+		.animated_delta = map_id > 0,	// Treat animated maps as delta, TODO: make this a setting in the MetaHumanFaceTextureSynthesizer
 		.resolution = OverrideModelData.HFResolution
 	};
 
 	check(OutAlbedoImage.GetImageSizeBytes() == 4 * SynthesizeParams.resolution * SynthesizeParams.resolution);
 	Eigen::Vector4<uint8_t>* ImageRawData = reinterpret_cast<Eigen::Vector4<uint8_t>*>(OutAlbedoImage.RawData);
-	if (!Impl->TextureModel->SynthesizeAlbedo(ImageRawData, SynthesizeParams, OverrideModelData, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
+	if (!Impl->TextureModel->GetTexture(ImageRawData, SynthesizeParams, OverrideModelData, Impl->TextureSynthesisThreadPool.IsValid() ? Impl->TextureSynthesisThreadPool.Get() : nullptr))
 	{
 		return false;
 	}
