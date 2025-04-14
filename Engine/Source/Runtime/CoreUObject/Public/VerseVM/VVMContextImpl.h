@@ -99,6 +99,14 @@ struct FNativeFrame
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
+	template <typename FrameCallback>
+	COREUOBJECT_API void WalkTaskFrames(VTask* InTask, FrameCallback Callback) const
+	{
+		for (const FNativeFrame* I = this; I && I->Task == InTask; I = I->PreviousNativeFrame)
+		{
+			Callback(*I);
+		};
+	}
 };
 
 // One must have a FContext to talk to Verse VM objects on some thread. Each thread should only have one
@@ -161,15 +169,8 @@ struct FContextImpl
 		uint8 CurrentState = State.load(std::memory_order_relaxed);
 		if (CurrentState != HasAccessBit)
 		{
-			static constexpr TState Bits = RuntimeErrorRequestedBit | HasDebuggerBit | HasSamplingProfilerBit;
-			if ((CurrentState & ~Bits) != HasAccessBit)
-			{
-				CheckForHandshakeSlow();
-			}
-			if (!!(CurrentState & Bits))
-			{
-				Callback();
-			}
+			CheckForHandshakeSlow();
+			Callback();
 		}
 	}
 
@@ -440,7 +441,6 @@ struct FContextImpl
 	void StopComputationWatchdog();
 	static void AttachedDebugger();
 	static void DetachedDebugger();
-	static void AttachedSamplingProfiler();
 
 	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
@@ -545,8 +545,7 @@ private:
 	static constexpr TState HandshakeRequestedBit = 2;
 	static constexpr TState StopRequestedBit = 4;
 	static constexpr TState HasDebuggerBit = 8;
-	static constexpr TState HasSamplingProfilerBit = 16;
-	static constexpr TState RuntimeErrorRequestedBit = 32;
+	static constexpr TState RuntimeErrorRequestedBit = 16;
 
 	// This variable has a very particular synchronization story:
 	// - The thread that this context belongs to may CAS this without holding the StateMutex.

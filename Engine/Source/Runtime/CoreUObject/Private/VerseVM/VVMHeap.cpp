@@ -302,6 +302,15 @@ void FHeap::RunPreMarking(FIOContext Context)
 	TimeOfPreMarking = FPlatformTime::Seconds();
 	BeginCollection(Context);
 	MarkRoots(Context);
+	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+	{
+		if (SamplingProfiler->ProcessingMutex.TryLock())
+		{
+			TArray<FSampledFrame> Samples = MoveTemp(SamplingProfiler->Samples);
+			SamplingProfiler->ProcessSamples(Samples);
+			SamplingProfiler->ProcessingMutex.Unlock();
+		}
+	}
 }
 
 void FHeap::RunPostMarking(FIOContext Context)
@@ -529,8 +538,10 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 	{
 		FMarkStack TempMarkStack;
 		SamplingProfiler->MarkReferencedCells(TempMarkStack);
-		TUniqueLock Lock(Mutex);
-		MarkStack->Append(MoveTemp(TempMarkStack));
+		{
+			TUniqueLock Lock(Mutex);
+			MarkStack->Append(MoveTemp(TempMarkStack));
+		}
 	}
 
 	TUniqueLock Lock(Mutex);

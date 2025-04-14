@@ -8,6 +8,7 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
+#include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMTask.h"
 
 namespace Verse
@@ -27,6 +28,11 @@ bool FRunningContext::EnterVM_Internal(TFunctor F, EEnterVMMode Mode)
 	if (bTopLevel)
 	{
 		Impl->StartComputationWatchdog();
+		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+		{
+			Sampler->SetMutatorContext(this);
+			Sampler->Start();
+		}
 	}
 
 	auto SetupAndRun = [&]() {
@@ -75,6 +81,10 @@ bool FRunningContext::EnterVM_Internal(TFunctor F, EEnterVMMode Mode)
 	if (bTopLevel)
 	{
 		Impl->PauseComputationWatchdog();
+		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+		{
+			Sampler->Pause();
+		}
 	}
 
 	return AutoRTFM::ForTheRuntime::GetContextStatus() != AutoRTFM::EContextStatus::AbortedByCascadingAbort;

@@ -129,10 +129,6 @@ struct FContext
 	{
 		FContextImpl::DetachedDebugger();
 	}
-	static void AttachedSamplingProfiler()
-	{
-		FContextImpl::AttachedSamplingProfiler();
-	}
 
 	COREUOBJECT_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg);
 

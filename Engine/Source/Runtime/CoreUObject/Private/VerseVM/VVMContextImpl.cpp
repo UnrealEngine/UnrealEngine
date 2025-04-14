@@ -168,10 +168,6 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 		{
 			Context->State |= HasDebuggerBit;
 		}
-		if (GetSamplingProfiler())
-		{
-			Context->State |= HasSamplingProfilerBit;
-		}
 	};
 
 	if (Result)
@@ -807,12 +803,6 @@ void FContextImpl::DetachedDebugger()
 		Context->State &= ~HasDebuggerBit;
 	});
 }
-void FContextImpl::AttachedSamplingProfiler()
-{
-	AttachedOrDetachedDebuggerOrProfilerImpl([](FContextImpl* Context) {
-		Context->State |= HasSamplingProfilerBit;
-	});
-}
 
 void FNativeFrame::Start(FRunningContext Context) const
 {
@@ -889,13 +879,9 @@ void FContextImpl::StopComputationWatchdog()
 
 FNativeFrame::~FNativeFrame()
 {
-	if (!PreviousNativeFrame)
+	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
 	{
-		if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
-		{
-			SamplingProfiler->ProcedureToSample = nullptr;
-			SamplingProfiler->PCToSample = nullptr;
-		}
+		SamplingProfiler->CachedNativeFrameCallstacks.Remove(this);
 	}
 }
 

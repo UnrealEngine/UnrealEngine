@@ -94,15 +94,14 @@ void Debugger::ForEachStackFrame(
 		}
 	};
 	Loop(PC, Frame);
-	for (const FNativeFrame* I = NativeFrame; I && I->Task == &Task; I = I->PreviousNativeFrame)
-	{
-		if (const VNativeFunction* Callee = I->Callee)
+	NativeFrame->WalkTaskFrames(&Task, [&Context, &Loop, &F](const FNativeFrame& Frame) {
+		if (const VNativeFunction* Callee = Frame.Callee)
 		{
 			FFrame DebuggerFrame{Context, *Callee->Name};
 			F(nullptr, ::MoveTemp(DebuggerFrame));
 		}
-		Loop(*I->CallerPC, *I->CallerFrame);
-	}
+		Loop(*Frame.CallerPC, *Frame.CallerFrame);
+	});
 }
 } // namespace Verse
 

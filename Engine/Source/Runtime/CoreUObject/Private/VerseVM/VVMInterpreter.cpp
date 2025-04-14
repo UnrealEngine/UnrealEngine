@@ -1689,6 +1689,13 @@ class FInterpreter
 
 			FNativeCallResult Result{FNativeCallResult::Error};
 			Context.PushNativeFrame(FailureContext(), NativeFunction, State.PC, State.Frame, TaskContext, [&] {
+				Context.CheckForHandshake([&] {
+					if (FSamplingProfiler* Sampler = GetSamplingProfiler())
+					{
+						// We have sample here to know when we are in a native func
+						Sampler->Sample(Context, State.PC, State.Frame, Task);
+					}
+				});
 				Result = (*NativeFunction->Thunk)(Context, Self, Args);
 			});
 			OP_RESULT_HELPER(Result);
@@ -2695,10 +2702,9 @@ class FInterpreter
 			Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
 		}
 
-		if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+		if (FSamplingProfiler* Sampler = GetSamplingProfiler())
 		{
-			SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
-			SamplingProfiler->PCToSample = State.PC;
+			Sampler->Sample(Context, State.PC, State.Frame, Task);
 		}
 	}
 
