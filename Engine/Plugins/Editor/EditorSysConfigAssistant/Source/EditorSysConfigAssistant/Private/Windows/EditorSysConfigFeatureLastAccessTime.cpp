@@ -55,7 +55,7 @@ void FEditorSysConfigFeatureLastAccessTime::StartSystemCheck()
 			FString LastAccessUpdateValueString;
 			if (FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("SYSTEM\\CurrentControlSet\\Control\\FileSystem"), TEXT("NtfsDisableLastAccessUpdate"), LastAccessUpdateValueString))
 			{
-				int32 KeyValue = 0;
+				uint32 KeyValue = 0;
 				LexFromString(KeyValue, *LastAccessUpdateValueString);
 				if (KeyValue & 1)
 				{
