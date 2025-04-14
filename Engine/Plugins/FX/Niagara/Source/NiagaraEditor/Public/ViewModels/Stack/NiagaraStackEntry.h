@@ -378,10 +378,10 @@ public:
 		GetFilteredChildren(OutFilteredChildren);
 		for (UNiagaraStackEntry* FilteredChild : OutFilteredChildren)
 		{
-			T* UnfilteredChildOfType = Cast<T>(FilteredChild);
-			if (UnfilteredChildOfType != nullptr)
+			T* FilteredChildOfType = Cast<T>(FilteredChild);
+			if (FilteredChildOfType != nullptr)
 			{
-				OutFilteredChildrenOfType.Add(UnfilteredChildOfType);
+				OutFilteredChildrenOfType.Add(FilteredChildOfType);
 			}
 		}
 

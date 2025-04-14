@@ -1357,6 +1357,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			
 			LinkAction->SetParameterVariable(FNiagaraVariable(FunctionInput->GetInputType(), AvailableHandle.GetParameterHandleString()));
 			LinkAction->SourceData = NiagaraSourceData;
+			LinkAction->AlternateSearchName = FText::FromName(HandleParts.Last());
 
 			OutAllActions.Add(LinkAction);
 		}
@@ -1393,6 +1394,7 @@ TArray<TSharedPtr<FNiagaraMenuAction_Generic>> SNiagaraStackFunctionInputValue::
 			// set the source data from the script
 			TTuple<EScriptSource, FText> Source = FNiagaraEditorUtilities::GetScriptSource(ConversionScript);
 			LinkAction->SourceData = FNiagaraActionSourceData(Source.Key, Source.Value, true);;
+			LinkAction->AlternateSearchName = FText::FromName(HandleParts.Last());
 
 			OutAllActions.Add(LinkAction);
 		}
