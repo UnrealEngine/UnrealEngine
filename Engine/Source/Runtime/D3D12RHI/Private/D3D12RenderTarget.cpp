@@ -482,6 +482,7 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 			Context.CopyTextureRegionChecked(
 				&DestCopyLocation,
 				0, 0, 0,
+				Texture->GetFormat(),
 				&SourceCopyLocation,
 				RectPtr,
 				Texture->GetFormat(),
@@ -801,6 +802,7 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 			Context.CopyTextureRegionChecked(
 				&DestCopyLocation,
 				0, 0, 0,
+				Texture->GetFormat(),
 				&SourceCopyLocation,
 				&Rect,
 				Texture->GetFormat(),
@@ -979,6 +981,7 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 		Context.CopyTextureRegionChecked(
 			&DestCopyLocation,
 			0, 0, 0,
+			Texture->GetFormat(),
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
@@ -1093,6 +1096,7 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 		Context.CopyTextureRegionChecked(
 			&DestCopyLocation,
 			0, 0, 0,
+			Texture->GetFormat(),
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
