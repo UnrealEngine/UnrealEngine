@@ -26,7 +26,7 @@ public:
 	LIVELINKINTERFACE_API virtual void RemapFrameData(const FLiveLinkStaticDataStruct& InStaticData, FLiveLinkFrameDataStruct& InOutFrameData) { }
 
 	/** Returns if the remapper is compatible with the static data. */
-	LIVELINKINTERFACE_API virtual bool IsRemapperCompatible(const FLiveLinkStaticDataStruct& InStaticData) { return false;  }
+	LIVELINKINTERFACE_API virtual bool IsRemapperCompatible(const FLiveLinkStaticDataStruct& InStaticData) { return true; }
 };
 
 /** Class used to remap livelink subjects without having to rely on animation blueprints. */
