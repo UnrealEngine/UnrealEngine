@@ -15,6 +15,8 @@
 
 namespace UE::TweeningUtilsEditor
 {
+static const FName BaseOvershootBrushName(TEXT("OvershootMode"));
+	
 class FOvershootButtonStyleHack : public FSlateStyleSet
 {
 public:
@@ -28,8 +30,8 @@ public:
 		FSlateStyleSet::SetCoreContentRoot(EngineEditorSlateDir);
 		
 		const FVector2D Icon20x20(20.0f, 20.0f);
-		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/OvershootMode", Icon20x20);
-		Set(TEXT("OvershootMode"), BaseBrush);
+		FSlateBrush* BaseBrush = new IMAGE_BRUSH_SVG("Icons/SliderOvershoot_20", Icon20x20);
+		Set(BaseOvershootBrushName, BaseBrush);
 		InTweenFunctions.ForEachModel([this, &InTweenFunctions, &BaseBrush](const FTweenModel& Function) 
 		{
 			FSlateBrush* Brush = new FSlateBrush(*BaseBrush);
@@ -186,7 +188,7 @@ FSlateIcon FTweenToolbarController::GetOvershootModeIcon() const
 {
 	return FSlateIcon(
 		OverrideStyle->GetStyleSetName(),
-		IsOvershootModeEnabled() ? TEXT("OvershootMode") : *OverrideStyle->GetOvershootButtonStyleName(*TweenModels, *SelectedTweenModel)
+		IsOvershootModeEnabled() ? BaseOvershootBrushName : FName(*OverrideStyle->GetOvershootButtonStyleName(*TweenModels, *SelectedTweenModel))
 		);
 }
 

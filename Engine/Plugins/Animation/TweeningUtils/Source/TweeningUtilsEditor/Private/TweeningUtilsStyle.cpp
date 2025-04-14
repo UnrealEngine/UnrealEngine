@@ -45,24 +45,24 @@ FTweeningUtilsStyle::FTweeningUtilsStyle()
 	
 	// Tween - Commands
 	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Add command style");
-	Set("TweeningUtils.SetControlsToTween", new IMAGE_BRUSH_SVG("Icons/ControlsToTween", Icon20x20, ControlsToTweenTint));
-	Set("TweeningUtils.SetTweenPushPull", new IMAGE_BRUSH_SVG("Icons/PushPull", Icon20x20, PushPullTint));
-	Set("TweeningUtils.SetTweenBlendNeighbor", new IMAGE_BRUSH_SVG("Icons/BlendNeighbor", Icon20x20, BlendNeighborTint));
-	Set("TweeningUtils.SetTweenBlendRelative", new IMAGE_BRUSH_SVG("Icons/BlendRelative", Icon20x20, BlendRelativeTint));
-	Set("TweeningUtils.SetTweenBlendEase", new IMAGE_BRUSH_SVG("Icons/BlendEase", Icon20x20, BlendEaseTint));
-	Set("TweeningUtils.SetTweenSmoothRough", new IMAGE_BRUSH_SVG("Icons/SmoothRough", Icon20x20, SmoothRoughTint));
-	Set("TweeningUtils.SetTweenTimeOffset", new IMAGE_BRUSH_SVG("Icons/TimeOffset", Icon20x20, TimeOffsetTint));
-	Set("TweeningUtils.ToggleOvershootMode", new IMAGE_BRUSH_SVG("Icons/OvershootMode", Icon20x20));
+	Set("TweeningUtils.SetControlsToTween", new IMAGE_BRUSH_SVG("Icons/CurveTween_16", Icon20x20, ControlsToTweenTint));
+	Set("TweeningUtils.SetTweenPushPull", new IMAGE_BRUSH_SVG("Icons/CurvePushPull_16", Icon20x20, PushPullTint));
+	Set("TweeningUtils.SetTweenBlendNeighbor", new IMAGE_BRUSH_SVG("Icons/CurveBlendNeighbor_16", Icon20x20, BlendNeighborTint));
+	Set("TweeningUtils.SetTweenBlendRelative", new IMAGE_BRUSH_SVG("Icons/CurveMoveRelative_16", Icon20x20, BlendRelativeTint));
+	Set("TweeningUtils.SetTweenBlendEase", new IMAGE_BRUSH_SVG("Icons/CurveBlendEase_16", Icon20x20, BlendEaseTint));
+	Set("TweeningUtils.SetTweenSmoothRough", new IMAGE_BRUSH_SVG("Icons/CurveSmoothRough_16", Icon20x20, SmoothRoughTint));
+	Set("TweeningUtils.SetTweenTimeOffset", new IMAGE_BRUSH_SVG("Icons/CurveTimeOffset_16", Icon20x20, TimeOffsetTint));
+	Set("TweeningUtils.ToggleOvershootMode", new IMAGE_BRUSH_SVG("Icons/SliderOvershoot_20", Icon20x20));
 	
 	// Tween - Icons (no tint)
 	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Add untinted icon here");
-	Set("TweeningUtils.SetControlsToTween.Icon", new IMAGE_BRUSH_SVG("Icons/ControlsToTween", Icon20x20));
-	Set("TweeningUtils.SetTweenPushPull.Icon", new IMAGE_BRUSH_SVG("Icons/PushPull", Icon20x20));
-	Set("TweeningUtils.SetTweenBlendNeighbor.Icon", new IMAGE_BRUSH_SVG("Icons/BlendNeighbor", Icon20x20));
-	Set("TweeningUtils.SetTweenBlendRelative.Icon", new IMAGE_BRUSH_SVG("Icons/BlendRelative", Icon20x20));
-	Set("TweeningUtils.SetTweenBlendEase.Icon", new IMAGE_BRUSH_SVG("Icons/BlendEase", Icon20x20));
-	Set("TweeningUtils.SetTweenSmoothRough.Icon", new IMAGE_BRUSH_SVG("Icons/SmoothRough", Icon20x20));
-	Set("TweeningUtils.SetTweenTimeOffset.Icon", new IMAGE_BRUSH_SVG("Icons/TimeOffset", Icon20x20));
+	Set("TweeningUtils.SetControlsToTween.Icon", new IMAGE_BRUSH_SVG("Icons/CurveTween_16", Icon20x20));
+	Set("TweeningUtils.SetTweenPushPull.Icon", new IMAGE_BRUSH_SVG("Icons/CurvePushPull_16", Icon20x20));
+	Set("TweeningUtils.SetTweenBlendNeighbor.Icon", new IMAGE_BRUSH_SVG("Icons/CurveBlendNeighbor_16", Icon20x20));
+	Set("TweeningUtils.SetTweenBlendRelative.Icon", new IMAGE_BRUSH_SVG("Icons/CurveMoveRelative_16", Icon20x20));
+	Set("TweeningUtils.SetTweenBlendEase.Icon", new IMAGE_BRUSH_SVG("Icons/CurveBlendEase_16", Icon20x20));
+	Set("TweeningUtils.SetTweenSmoothRough.Icon", new IMAGE_BRUSH_SVG("Icons/CurveSmoothRough_16", Icon20x20));
+	Set("TweeningUtils.SetTweenTimeOffset.Icon", new IMAGE_BRUSH_SVG("Icons/CurveTimeOffset_16", Icon20x20));
 	
 	// Tween - Slider visuals
 	Set("TweenSlider", FTweenSliderStyle());
