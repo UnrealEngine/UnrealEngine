@@ -2320,7 +2320,7 @@ void FAllocationsProvider::EditUnmarkAllocationAsHeap(uint32 ThreadId, double Ti
 						int NumAllocsInTop = 10; // only show first 10 allocs
 						for (const FAllocInHeap& AllocInHeap : AllocsInHeap)
 						{
-							UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc]     alloc 0x%llX (%u bytes)"), AllocInHeap.Address, AllocInHeap.Size);
+							UE_LOG(LogTraceServices, Warning, TEXT("[MemAlloc]     alloc 0x%" UINT64_X_FMT " (%" UINT64_FMT " bytes)"), AllocInHeap.Address, AllocInHeap.Size);
 							if (--NumAllocsInTop <= 0)
 							{
 								break;

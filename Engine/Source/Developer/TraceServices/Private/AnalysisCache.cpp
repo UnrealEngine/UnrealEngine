@@ -66,7 +66,7 @@ FAnalysisCache::FFileContents::FFileContents(const TCHAR* FilePath)
 
 			for (const FFileContents::FBlockEntry& Block : Blocks)
 			{
-				UE_LOG(LogAnalysisCache, VeryVerbose, TEXT("   %10d   %10d   %10d kb   %10d kb   %10d kb"), GetCacheId(Block.BlockKey), GetBlockIndex(Block.BlockKey), Block.Offset / 1024, Block.UncompressedSize / 1024, Block.CompressedSize / 1024);
+				UE_LOG(LogAnalysisCache, VeryVerbose, TEXT("   %10d   %10d   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb   %10" UINT64_FMT " kb"), GetCacheId(Block.BlockKey), GetBlockIndex(Block.BlockKey), Block.Offset / 1024, Block.UncompressedSize / 1024, Block.CompressedSize / 1024);
 			}
 
 			//todo: At this point we can check the file size and if it doesn't match we can trim unknown segments.
@@ -390,7 +390,7 @@ uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyTyp
 			File->Seek(Entry.Offset);
 			if(!File->Write((const uint8*)Block.GetData(), Block.GetSize()))
 			{
-				UE_LOG(LogAnalysisCache, Error, TEXT("Failed to update block 0x%x at offset %d kb"), BlockKey, Entry.Offset / 1024);
+				UE_LOG(LogAnalysisCache, Error, TEXT("Failed to update block 0x%x at offset %" UINT64_FMT " kb"), BlockKey, Entry.Offset / 1024);
 				return 0;
 			}
 
@@ -404,10 +404,10 @@ uint64 FAnalysisCache::FFileContents::UpdateBlock(FMemoryView Block, BlockKeyTyp
 		const bool bSeekResult = File->SeekFromEnd(0);
 		check(bSeekResult);
 		const uint64 Offset = File->Tell();
-		checkf(Offset >= ReservedSizeV2, TEXT("Offset (%ull) is larger than reserved size (%u)"), Offset, ReservedSizeV2);
+		checkf(Offset >= ReservedSizeV2, TEXT("Offset (%" UINT64_FMT ") is larger than reserved size (%u)"), Offset, ReservedSizeV2);
 		if(!File->Write((const uint8*) Block.GetData(), Block.GetSize()))
 		{
-			UE_LOG(LogAnalysisCache, Error, TEXT("Failed to update block 0x%x at offset %u kb"), BlockKey, Offset / 1024);
+			UE_LOG(LogAnalysisCache, Error, TEXT("Failed to update block 0x%x at offset %" UINT64_FMT " kb"), BlockKey, Offset / 1024);
 			return 0;
 		}
 
@@ -442,14 +442,14 @@ uint64 FAnalysisCache::FFileContents::LoadBlock(FMutableMemoryView Block, BlockK
 	
 	if (!File->Seek(Entry.Offset))
 	{
-		UE_LOG(LogAnalysisCache, Error, TEXT("Block 0x%x was located on an invalid offset %u kb."), BlockKey, Entry.Offset / 1024);
+		UE_LOG(LogAnalysisCache, Error, TEXT("Block 0x%x was located on an invalid offset %" UINT64_FMT " kb."), BlockKey, Entry.Offset / 1024);
 		return 0;
 	}
 
 	//todo: Add compression
 	if (!File->Read((uint8*)Block.GetData(), Entry.UncompressedSize))
 	{
-		UE_LOG(LogAnalysisCache, Error, TEXT("Unable to read block 0x%x on offset %u kb with size %u kb."), BlockKey, Entry.Offset / 1024, Entry.UncompressedSize / 1024);
+		UE_LOG(LogAnalysisCache, Error, TEXT("Unable to read block 0x%x on offset %" UINT64_FMT " kb with size %" UINT64_FMT " kb."), BlockKey, Entry.Offset / 1024, Entry.UncompressedSize / 1024);
 		return 0;
 	}
 

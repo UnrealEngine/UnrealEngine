@@ -2183,7 +2183,7 @@ void FHttpCacheStore::FExistsBatchOp::EndExists(FHttpOperation& Operation)
 	if (Results.Num() != Requests.Num())
 	{
 		UE_LOG(LogDerivedDataCache, Log,
-			TEXT("%s: Cache exists returned unexpected quantity of results (expected %d, got %d)."),
+			TEXT("%s: Cache exists returned unexpected quantity of results (expected %d, got %" UINT64_FMT ")."),
 			*CacheStore.NodeName, Requests.Num(), Results.Num());
 		for (const FCacheGetValueRequest& Request : Requests)
 		{
