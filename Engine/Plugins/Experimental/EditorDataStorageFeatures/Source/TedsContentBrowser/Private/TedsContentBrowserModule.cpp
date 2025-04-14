@@ -463,23 +463,6 @@ namespace UE::Editor::ContentBrowser
 		RefreshRows(InItemsSource);
 	}
 
-	bool FTedsContentBrowserViewExtender::SupportScaling() const
-	{
-		return true;
-	}
-
-	bool FTedsContentBrowserViewExtender::SupportZooming() const
-	{
-		// Zooming is for now supported only in the custom TileView
-		return CustomViewType == ETableViewMode::Tile;
-	}
-
-	bool FTedsContentBrowserViewExtender::SupportThumbnailEditMode() const
-	{
-		// Thumbnail edit mode is for now supported only in the custom TileView
-		return CustomViewType == ETableViewMode::Tile;
-	}
-
 	TArray<TSharedPtr<FAssetViewItem>> FTedsContentBrowserViewExtender::GetSelectedItems()
 	{
 		// CB 2.0 TODO: Figure out selection

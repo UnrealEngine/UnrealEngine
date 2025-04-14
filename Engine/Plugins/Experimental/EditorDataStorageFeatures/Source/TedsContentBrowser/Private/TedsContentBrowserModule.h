@@ -59,9 +59,6 @@ namespace UE::Editor::ContentBrowser
 		virtual void ClearSelection() override;
 		virtual bool IsRightClickScrolling() override;
 		virtual void OnItemListChanged(TArray<TSharedPtr<FAssetViewItem>>* InItemsSource) override;
-		virtual bool SupportScaling() const override;
-		virtual bool SupportZooming() const override;
-		virtual bool SupportThumbnailEditMode() const override;
 		// ~IContentBrowserViewExtender interface
 
 		// Refresh the rows in the current view by syncing the the items source
