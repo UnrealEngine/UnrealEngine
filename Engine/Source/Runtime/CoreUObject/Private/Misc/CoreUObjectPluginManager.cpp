@@ -233,24 +233,24 @@ namespace UE::CoreUObject::Private
 			int32 i = 0;
 			for (UPackage* Package : LeakedPackages)
 			{
+				ObjectsInPackage.Reset();
+
+				// To improve the reporting for stale references we clear out the RF_Standalone flag on
+				// every object in the packages we will check. The flags will be restored after the Find.
+				GetObjectsWithPackage(Package, ObjectsInPackage, false);
+
+				for (UObject* Object : ObjectsInPackage)
+				{
+					if (Object->HasAnyFlags(RF_Standalone))
+					{
+						Object->ClearFlags(RF_Standalone);
+						ObjectsThatHadStandaloneCleared.Add(Object);
+					}
+				}
+
 				if (i++ < GLeakedAssetTrace_MaxReportCount)
 				{
 					PackagesToSearchFor.Add(Package);
-
-					ObjectsInPackage.Reset();
-
-					// To improve the reporting for stale references we clear out the RF_Standalone flag on
-					// every object in the packages we will check. The flags will be restored after the Find.
-					GetObjectsWithPackage(Package, ObjectsInPackage, false);
-
-					for (UObject* Object : ObjectsInPackage)
-					{
-						if (Object->HasAnyFlags(RF_Standalone))
-						{
-							Object->ClearFlags(RF_Standalone);
-							ObjectsThatHadStandaloneCleared.Add(Object);
-						}
-					}
 				}
 			}
 
