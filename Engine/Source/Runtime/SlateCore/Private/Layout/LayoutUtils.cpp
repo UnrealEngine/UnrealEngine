@@ -2,6 +2,62 @@
 
 #include "Layout/LayoutUtils.h"
 
+FSlotProxy::FSlotProxy(const TSharedRef<SWidget>& InWidget)
+{
+	DesiredSize = InWidget->GetDesiredSize();
+	Visibility = InWidget->GetVisibility();
+	Widget = InWidget;
+
+	// Much of the calculations are below are from FGeometry::MakeChild, skipping the need for a widget reference later
+	RenderTransform = InWidget->GetRenderTransformWithRespectToFlowDirection();
+	if (RenderTransform.IsSet())
+	{
+		RenderTransformPivot = UE::Slate::CastToVector2f(InWidget->GetRenderTransformPivotWithRespectToFlowDirection());
+	}
+}
+
+bool FSlotProxy::UpdateFromSlot(const TSharedRef<SWidget>& InWidget)
+{
+	bool bAnyValueChanged = false;
+
+	bAnyValueChanged = bAnyValueChanged || (Visibility != InWidget->GetVisibility());
+	Visibility = InWidget->GetVisibility();
+
+	bAnyValueChanged = bAnyValueChanged || (Widget != InWidget);
+	Widget = InWidget;
+
+	const TOptional<FSlateRenderTransform> WidgetRenderTransform = InWidget->GetRenderTransformWithRespectToFlowDirection();
+
+	// Much of the calculations are below are from FGeometry::MakeChild, skipping the need for a widget reference later
+	bAnyValueChanged = bAnyValueChanged || (RenderTransform != WidgetRenderTransform);
+	RenderTransform = WidgetRenderTransform;
+
+	if (RenderTransform.IsSet())
+	{
+		const FVector2f RenderTransformPivot2f = UE::Slate::CastToVector2f(InWidget->GetRenderTransformPivotWithRespectToFlowDirection());
+		bAnyValueChanged = bAnyValueChanged || (!RenderTransformPivot.Equals(RenderTransformPivot2f));
+		RenderTransformPivot = RenderTransformPivot2f;
+	}
+
+	return bAnyValueChanged;
+}
+
+FGeometry FSlotProxy::MakeGeometry(const FGeometry& InParentGeometry, const FVector2f& InChildOffset, const FVector2f& InLocalSize) const
+{
+	constexpr float ChildScale =  1.0f;
+
+	FSlateLayoutTransform LayoutTransform = FSlateLayoutTransform(ChildScale, TransformPoint(ChildScale, UE::Slate::CastToVector2f(InChildOffset)));
+
+	if (RenderTransform.IsSet())
+	{
+		return InParentGeometry.MakeChild(InLocalSize, LayoutTransform, RenderTransform.GetValue(), RenderTransformPivot);
+	}
+	else
+	{
+		return InParentGeometry.MakeChild(InLocalSize, LayoutTransform);
+	}
+}
+
 UE::Slate::FDeprecateVector2DResult ComputePopupFitInRect(const FSlateRect& InAnchor, const FSlateRect& PopupRect, const EOrientation& Orientation, const FSlateRect& RectToFit, bool bAllowFlip)
 {
 	const bool bAdjustmentNeeded = PopupRect.IntersectionWith(RectToFit) != PopupRect;
