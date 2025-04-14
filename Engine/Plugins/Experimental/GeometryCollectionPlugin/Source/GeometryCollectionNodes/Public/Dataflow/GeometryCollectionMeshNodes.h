@@ -639,7 +639,7 @@ USTRUCT(meta = (DataflowGeometryCollection))
 struct FMeshCopyToPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshCopyToPointsDataflowNode, "MeshCopyToPoints", "Mesh|Utilities", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshCopyToPointsDataflowNode, "ScatterMeshes", "Mesh|Utilities", "")
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FName("FDynamicMesh3"), "Mesh")
 
 public:
@@ -648,16 +648,20 @@ public:
 	TArray<FVector> Points;
 
 	/** Mesh to copy onto points */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic, DisplayName = "MeshToScatter"))
 	TObjectPtr<UDynamicMesh> MeshToCopy;
 
-	/** Scale appied to the mesh */
+	/** Scale applied to the mesh */
 	UPROPERTY(EditAnywhere, Category = "Copy");
 	float Scale = 1.f;
 
-	/** Copied meshes */
+	/** merged result mesh */
 	UPROPERTY(meta = (DataflowOutput))
 	TObjectPtr<UDynamicMesh> Mesh;
+
+	/** Result meshes as individual ones */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UDynamicMesh>> Meshes;
 
 	FMeshCopyToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
@@ -665,6 +669,7 @@ public:
 		RegisterInputConnection(&Points);
 		RegisterInputConnection(&MeshToCopy);
 		RegisterOutputConnection(&Mesh);
+		RegisterOutputConnection(&Meshes);
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
