@@ -56,9 +56,9 @@ struct FPCGAttributeAccessorMethods
 
 #if WITH_EDITOR
 	template <typename EnumType>
-	void FillSelectorMenuEntryFromEnum(const TArray<FText>& InMenuHierarchy = {}) { FillSelectorMenuEntryFromEnum(StaticEnum<EnumType>(), InMenuHierarchy); }
+	void FillSelectorMenuEntryFromEnum(const TArrayView<const FText> InMenuHierarchy = {}) { FillSelectorMenuEntryFromEnum(StaticEnum<EnumType>(), InMenuHierarchy); }
 
-	PCG_API void FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArray<FText>& InMenuHierarchy = {});
+	PCG_API void FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArrayView<const FText> InMenuHierarchy = {});
 	
 	// Special option to gather all the possible options for a given data type in the Selector context menu.
 	FPCGAttributeSelectorMenu AttributeSelectorMenu;

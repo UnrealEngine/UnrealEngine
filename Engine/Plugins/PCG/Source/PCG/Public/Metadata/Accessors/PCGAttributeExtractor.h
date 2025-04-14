@@ -58,6 +58,7 @@ namespace PCGAttributeExtractorConstants
 	const FName RotatorForward = TEXT("Forward");
 	const FName RotatorRight = TEXT("Right");
 	const FName RotatorUp = TEXT("Up");
+	const FName RotatorEulerAngles = TEXT("EulerAngles");
 
 	const FName RotatorExtractorNames[] =
 	{
@@ -66,7 +67,8 @@ namespace PCGAttributeExtractorConstants
 		RotatorRoll,
 		RotatorForward,
 		RotatorRight,
-		RotatorUp
+		RotatorUp,
+		RotatorEulerAngles
 	};
 }
 

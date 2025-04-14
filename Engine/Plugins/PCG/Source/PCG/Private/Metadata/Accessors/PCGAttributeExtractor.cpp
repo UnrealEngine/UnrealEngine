@@ -219,6 +219,13 @@ namespace PCGAttributeExtractor
 				[](FRotator& Value, const double& In) -> void { Value.Yaw = In; });
 		}
 
+		if (Name == PCGAttributeExtractorConstants::RotatorEulerAngles)
+		{
+			return MakeUnique<FPCGChainAccessor<FVector, FRotator>>(std::move(InAccessor),
+				[](const FRotator& Value) -> FVector { return Value.Euler(); },
+				[](FRotator& Value, const FVector& In) -> void { Value = FRotator::MakeFromEuler(In); });
+		}
+
 		// Read-only
 		if (Name == PCGAttributeExtractorConstants::RotatorForward)
 		{
@@ -265,6 +272,13 @@ namespace PCGAttributeExtractor
 			return MakeUnique<FPCGChainAccessor<double, FQuat>>(std::move(InAccessor),
 				[](const FQuat& Value) -> double { return Value.Rotator().Yaw; },
 				[](FQuat& Value, const double& In) -> void { FRotator Temp = Value.Rotator(); Temp.Yaw = In; Value = Temp.Quaternion(); });
+		}
+
+		if (Name == PCGAttributeExtractorConstants::RotatorEulerAngles)
+		{
+			return MakeUnique<FPCGChainAccessor<FVector, FQuat>>(std::move(InAccessor),
+				[](const FQuat& Value) -> FVector { return Value.Euler(); },
+				[](FQuat& Value, const FVector& In) -> void { Value = FQuat::MakeFromEuler(In); });
 		}
 
 		// Read-only

@@ -34,8 +34,8 @@ FPCGTableVisualizerInfo IPCGSplineDataVisualization::GetTableVisualizerInfoWithD
 		Info.SortingColumn = Info.ColumnInfos.Last().Id;
 
 		// Columns
-		AddPropertyEnumColumnInfo<FTransform>(Info, SplineData, EPCGSplineStructProperties::SplineTransform);
-		AddPropertyEnumColumnInfo<bool>(Info, SplineData, EPCGSplineStructProperties::IsClosed);
+		AddPropertyEnumColumnInfo<FTransform>(Info, SplineData, EPCGSplineDataProperties::SplineTransform);
+		AddPropertyEnumColumnInfo<bool>(Info, SplineData, EPCGSplineDataProperties::IsClosed);
 		
 		// Add Metadata Columns
 		CreateMetadataColumnInfos(SplineData, Info, PCGMetadataDomainID::Data);

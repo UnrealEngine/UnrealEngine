@@ -430,7 +430,14 @@ FPCGAttributeAccessorMethods UPCGSplineData::GetSplineAccessorMethods()
 	};
 
 #if WITH_EDITOR
-	Methods.FillSelectorMenuEntryFromEnum<EPCGSplineStructProperties>({LOCTEXT("ControlPointSelectorMenuEntry", "Spline Control Point")});
+	TArray<FText, TInlineAllocator<2>> Menus = {LOCTEXT("ControlPointSelectorMenuEntry", "Spline")};
+	FText& SubMenu = Menus.Emplace_GetRef();
+	
+	SubMenu = LOCTEXT("ControlPointSelectorMenuEntryPoints", "Control Points");
+	Methods.FillSelectorMenuEntryFromEnum<EPCGSplineStructProperties>(Menus);
+	
+	SubMenu = LOCTEXT("ControlPointSelectorMenuEntryGlobal", "Global");
+	Methods.FillSelectorMenuEntryFromEnum<EPCGSplineDataProperties>(Menus);
 #endif // WITH_EDITOR
 
 	return Methods;

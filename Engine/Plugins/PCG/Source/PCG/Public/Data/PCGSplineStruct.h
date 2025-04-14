@@ -9,7 +9,7 @@
 
 #include "PCGSplineStruct.generated.h"
 
-UENUM(Blueprintable)
+UENUM()
 enum class EPCGSplineStructProperties : uint8
 {
 	Position         UMETA(Tooltip = "Location component of the control point's transform in world coordinates."),
@@ -23,8 +23,13 @@ enum class EPCGSplineStructProperties : uint8
 	LocalRotation    UMETA(Tooltip = "Rotation component of the control point's transform."),
 	LocalScale       UMETA(Tooltip = "Scale component of the control point's transform."),
 	LocalTransform   UMETA(Tooltip = "Control point's transform."),
-	SplineTransform	 UMETA(Tooltip = "Transform of the spline. Global parameter", PCG_MetadataDomain="Data"),
-	IsClosed		 UMETA(Tooltip = "If the spline is closed. Global parameter", PCG_MetadataDomain="Data"),
+};
+
+UENUM()
+enum class EPCGSplineDataProperties : uint8
+{
+	SplineTransform	 UMETA(Tooltip = "Transform of the spline.", PCG_MetadataDomain="Data"),
+	IsClosed		 UMETA(Tooltip = "If the spline is closed.", PCG_MetadataDomain="Data")
 };
 
 enum class EPCGControlPointsAccessorTarget

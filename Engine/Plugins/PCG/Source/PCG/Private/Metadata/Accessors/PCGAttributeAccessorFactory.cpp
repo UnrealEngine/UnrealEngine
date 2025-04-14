@@ -173,7 +173,7 @@ decltype(auto) FPCGAttributeAccessorFactory::CallOnMethod(PCGData* InData, Func 
 }
 
 #if WITH_EDITOR
-void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArray<FText>& InMenuHierarchy)
+void FPCGAttributeAccessorMethods::FillSelectorMenuEntryFromEnum(const UEnum* EnumType, const TArrayView<const FText> InMenuHierarchy)
 {
 	if (!EnumType)
 	{

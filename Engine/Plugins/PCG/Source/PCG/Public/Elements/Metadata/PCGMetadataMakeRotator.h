@@ -32,7 +32,7 @@ enum class EPCGMetadataMakeRotatorOp : uint8
 	MakeRotFromYZ,
 	MakeRotFromZY,
 	MakeRotFromAxes,
-	MakeRotFromAngles
+	MakeRotFromAngles UMETA(DisplayName = "Make Rot From Euler Angles")
 };
 
 /* Create a Rotator from 1, 2 or 3 axis. */
