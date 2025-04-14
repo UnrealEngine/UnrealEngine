@@ -413,10 +413,9 @@ protected:
 	// All allowed structs
 	TSet<TObjectPtr<const UScriptStruct>> AllowedStructs;
 	
-
-
 	// If this is true the registry is currently refreshing all types
-	bool bIsRefreshingEngineTypes;
+	// and we want to avoid propagating types to the templates
+	bool bAvoidTypePropagation;
 
 	// This is true if the engine has ever refreshed the engine types
 	bool bEverRefreshedEngineTypes;

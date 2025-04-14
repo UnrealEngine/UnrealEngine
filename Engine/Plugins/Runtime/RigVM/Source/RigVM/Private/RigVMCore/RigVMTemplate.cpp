@@ -90,7 +90,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegi
 	TypeIndices.Add(TypeIndex);
 	EnsureValidExecuteType_NoLock(InRegistry);
 #if WITH_EDITOR
-	UpdateTypeToPermutations();
+	UpdateTypeToPermutationsSlow();
 #endif
 }
 
@@ -117,7 +117,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 {
 	EnsureValidExecuteType_NoLock(FRigVMRegistry_RWLock::Get());
 #if WITH_EDITOR
-	UpdateTypeToPermutations();
+	UpdateTypeToPermutationsSlow();
 #endif
 }
 
@@ -129,7 +129,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 	check(TypeIndices.Num() > 0);
 	EnsureValidExecuteType_NoLock(FRigVMRegistry_RWLock::Get());
 #if WITH_EDITOR
-	UpdateTypeToPermutations();
+	UpdateTypeToPermutationsSlow();
 #endif
 }
 
@@ -194,7 +194,7 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(const FName& InName, ERigVMPinDir
 		}
 
 #if WITH_EDITOR
-		UpdateTypeToPermutations();
+		UpdateTypeToPermutationsSlow();
 #endif
 	}
 }
@@ -209,7 +209,7 @@ void FRigVMTemplateArgument::EnsureValidExecuteType_NoLock(FRigVMRegistry_NoLock
 
 #if WITH_EDITOR
 
-void FRigVMTemplateArgument::UpdateTypeToPermutations()
+void FRigVMTemplateArgument::UpdateTypeToPermutationsSlow()
 {
 	TypeToPermutations.Reset();
 	TypeToPermutations.Reserve(GetNumTypes_NoLock());
@@ -2189,7 +2189,7 @@ FString FRigVMTemplate::GetKeywords() const
 
 #endif
 
-bool FRigVMTemplate::UpdateArgumentTypes()
+bool FRigVMTemplate::UpdateAllArgumentTypesSlow()
 {
 	const int32 PrimaryArgumentIndex = Arguments.IndexOfByPredicate([](const FRigVMTemplateArgument& Argument)
 	{
@@ -2232,76 +2232,7 @@ bool FRigVMTemplate::UpdateArgumentTypes()
 
 	PrimaryArgument.ForEachType([&](const TRigVMTypeIndex PrimaryTypeIndex)
 	{
-		TypesArray.Reset();
-		if(Factory)
-		{
-			Factory->GetPermutationsFromArgumentType(PrimaryArgument.Name, PrimaryTypeIndex, TypesArray);
-		}
-		else if(OnNewArgumentType().IsBound())
-		{
-			FRigVMTemplateTypeMap Types = OnNewArgumentType().Execute(PrimaryArgument.Name, PrimaryTypeIndex);
-			TypesArray.Add(Types);
-		}
-
-		if (!TypesArray.IsEmpty())
-		{
-			for (FRigVMTemplateTypeMap& Types : TypesArray)
-			{
-				if(Types.Num() == Arguments.Num())
-				{
-					for (TPair<FName, TRigVMTypeIndex>& ArgumentAndType : Types)
-					{
-						// similar to FRigVMTemplateArgument::EnsureValidExecuteType
-						Registry.ConvertExecuteContextToBaseType_NoLock(ArgumentAndType.Value);
-					}
-
-					// Find if these types were already registered
-					if (ContainsPermutation_NoLock(Types))
-					{
-						return true;
-					}
-
-					uint32 TypeHash=0;
-					for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
-					{
-						FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
-
-						const TRigVMTypeIndex* TypeIndexPtr = Types.Find(Argument.Name);
-						if(TypeIndexPtr == nullptr)
-						{
-							bResult = false;
-							return true;
-						}
-						if(*TypeIndexPtr == INDEX_NONE)
-						{
-							bResult = false;
-							return true;
-						}
-
-						const TRigVMTypeIndex& TypeIndex = *TypeIndexPtr;
-						TypeHash = HashCombine(TypeHash, GetTypeHash(TypeIndex));
-
-						if(Argument.bUseCategories || Argument.IsSingleton_NoLock())
-						{
-							continue;
-						}
-					
-						Argument.TypeIndices.Add(TypeIndex);
-#if WITH_EDITOR
-						Argument.TypeToPermutations.FindOrAdd(TypeIndex).Add(Permutations.Num());
-#endif
-					}
-
-					Permutations.Add(INDEX_NONE);
-					TypesHashToPermutation.Add(TypeHash, Permutations.Num()-1);
-				}
-				else
-				{
-					bResult = false;
-				}
-			}
-		}
-		else
+		if(!UpdateArgumentTypes_Impl(PrimaryArgument, PrimaryTypeIndex, Registry, Factory, TypesArray))
 		{
 			bResult = false;
 		}
@@ -2312,10 +2243,136 @@ bool FRigVMTemplate::UpdateArgumentTypes()
 	for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
 	{
 		FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
-		Argument.UpdateTypeToPermutations();
+		if(Argument.bUseCategories)
+		{
+			Argument.UpdateTypeToPermutationsSlow();
+		}
 	}
 #endif
 
+	return bResult;
+}
+
+bool FRigVMTemplate::UpdateArgumentTypes_Impl(
+	const FRigVMTemplateArgument& InPrimaryArgument,
+	const TRigVMTypeIndex InPrimaryTypeIndex,
+	const FRigVMRegistry_NoLock& InRegistry, 
+	const FRigVMDispatchFactory* InFactory,
+	TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& InOutTypesArray)
+{
+	InOutTypesArray.Reset();
+	if(InFactory)
+	{
+		InFactory->GetPermutationsFromArgumentType(InPrimaryArgument.Name, InPrimaryTypeIndex, InOutTypesArray);
+	}
+	else if(OnNewArgumentType().IsBound())
+	{
+		FRigVMTemplateTypeMap Types = OnNewArgumentType().Execute(InPrimaryArgument.Name, InPrimaryTypeIndex);
+		InOutTypesArray.Add(Types);
+	}
+
+	if (!InOutTypesArray.IsEmpty())
+	{
+		for (FRigVMTemplateTypeMap& Types : InOutTypesArray)
+		{
+			if(Types.Num() == Arguments.Num())
+			{
+				for (TPair<FName, TRigVMTypeIndex>& ArgumentAndType : Types)
+				{
+					// similar to FRigVMTemplateArgument::EnsureValidExecuteType
+					InRegistry.ConvertExecuteContextToBaseType_NoLock(ArgumentAndType.Value);
+				}
+
+				// Find if these types were already registered
+				if (ContainsPermutation_NoLock(Types))
+				{
+					return true;
+				}
+
+				uint32 TypeHash=0;
+				for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+				{
+					FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
+
+					const TRigVMTypeIndex* TypeIndexPtr = Types.Find(Argument.Name);
+					if(TypeIndexPtr == nullptr)
+					{
+						return false;
+					}
+					if(*TypeIndexPtr == INDEX_NONE)
+					{
+						return false;
+					}
+
+					const TRigVMTypeIndex& TypeIndex = *TypeIndexPtr;
+					TypeHash = HashCombine(TypeHash, GetTypeHash(TypeIndex));
+
+#if WITH_EDITOR
+					Argument.TypeToPermutations.FindOrAdd(TypeIndex).Add(Permutations.Num());
+#endif
+					if(Argument.bUseCategories || Argument.IsSingleton_NoLock())
+					{
+						continue;
+					}
+					Argument.TypeIndices.Add(TypeIndex);
+				}
+
+				Permutations.Add(INDEX_NONE);
+				TypesHashToPermutation.Add(TypeHash, Permutations.Num()-1);
+			}
+			else
+			{
+				return false;
+			}
+		}
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+bool FRigVMTemplate::HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex)
+{
+	const int32 PrimaryArgumentIndex = Arguments.IndexOfByPredicate([](const FRigVMTemplateArgument& Argument)
+	{
+		return Argument.bUseCategories;
+	});
+
+	// this template may not be affected at all by this
+	if(PrimaryArgumentIndex == INDEX_NONE)
+	{
+		return true;
+	}
+
+	InvalidateHash();
+
+	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
+	const FRigVMTemplateArgument& PrimaryArgument = Arguments[PrimaryArgumentIndex];
+	TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>> TypesArray;
+
+	const FRigVMDispatchFactory* Factory = nullptr;
+	if(Delegates.GetDispatchFactoryDelegate.IsBound())
+	{
+		Factory = Delegates.GetDispatchFactoryDelegate.Execute();
+		ensure(Factory);
+	}
+
+	const bool bResult = UpdateArgumentTypes_Impl(PrimaryArgument, InTypeIndex, Registry, Factory, TypesArray);
+#if WITH_EDITOR
+	if(bResult)
+	{
+		for(int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+		{
+			FRigVMTemplateArgument& Argument = Arguments[ArgumentIndex];
+			if(Argument.bUseCategories)
+			{
+				Argument.UpdateTypeToPermutationsSlow();
+			}
+		}
+	}
+#endif
 	return bResult;
 }
 

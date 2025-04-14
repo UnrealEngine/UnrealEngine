@@ -315,7 +315,7 @@ protected:
 	void EnsureValidExecuteType_NoLock(FRigVMRegistry_NoLock& InRegistry);
 
 #if WITH_EDITOR
-	void UpdateTypeToPermutations();
+	void UpdateTypeToPermutationsSlow();
 #endif
 
 	friend struct FRigVMTemplate;
@@ -534,7 +534,10 @@ public:
 
 	// Updates the template's argument types. This only affects templates which have category based
 	// arguments and will resolve the other arguments to the expected types.
-	bool UpdateArgumentTypes();
+	bool UpdateAllArgumentTypesSlow();
+
+	// Updates the template's argument types by adding a single new type
+	bool HandlePropagatedArgumentType(const TRigVMTypeIndex InTypeIndex);
 
 	// Invalidates template permutations whenever a type such as a user defined struct is removed
 	void HandleTypeRemoval(TRigVMTypeIndex InTypeIndex);
@@ -585,6 +588,13 @@ private:
 	FTypeMap GetArgumentTypesFromString_Impl(const FString& InTypeString, const FRigVMUserDefinedTypeResolver* InTypeResolver, bool bLockRegistry) const;
 
 	uint32 ComputeTypeHash() const;
+
+	bool UpdateArgumentTypes_Impl(
+		const FRigVMTemplateArgument& InPrimaryArgument,
+		const TRigVMTypeIndex InPrimaryTypeIndex,
+		const FRigVMRegistry_NoLock& InRegistry, 
+		const FRigVMDispatchFactory* InFactory,
+		TArray<FRigVMTemplateTypeMap, TInlineAllocator<1>>& InOutTypesArray);
 
 	int32 Index;
 	FName Notation;

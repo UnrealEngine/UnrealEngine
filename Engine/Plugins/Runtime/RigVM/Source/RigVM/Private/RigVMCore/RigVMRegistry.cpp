@@ -23,7 +23,7 @@ static FDelayedAutoRegisterHelper GRigVMRegistrySingletonHelper(EDelayedRegister
 static TAutoConsoleVariable<bool> CVarRigVMUpdateDispatchFactoriesGreedily(TEXT("RigVM.UpdateDispatchFactoriesGreedily"), true, TEXT("Set this to false to avoid loading dispatch factories during engine init / plugin mount."));
 
 FRigVMRegistry_NoLock::FRigVMRegistry_NoLock() :
-	bIsRefreshingEngineTypes(false),
+	bAvoidTypePropagation(false),
 	bEverRefreshedEngineTypes(false),
 	bEverRefreshedDispatchFactoriesAfterEngineInit(false)
 {
@@ -373,7 +373,7 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRigVMRegistry::RefreshEngineTypes);
 
-	TGuardValue<bool> EnableGuardRefresh(bIsRefreshingEngineTypes, true);
+	TGuardValue<bool> AvoidTypePropagationGuard(bAvoidTypePropagation, true);
 
 	const int32 NumTypesBefore = Types.Num(); 
 	
@@ -446,7 +446,7 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 				if(!TemplateProcessed[TemplateIndex])
 				{
 					FRigVMTemplate& Template = Templates[TemplateIndex];
-					(void)Template.UpdateArgumentTypes();
+					(void)Template.UpdateAllArgumentTypesSlow();
 					TemplateProcessed[TemplateIndex] = true;
 				}
 			}
@@ -867,7 +867,7 @@ void FRigVMRegistry_NoLock::RegisterTypeInCategory_NoLock(FRigVMTemplateArgument
 
 void FRigVMRegistry_NoLock::PropagateTypeAddedToCategory_NoLock(const FRigVMTemplateArgument::ETypeCategory InCategory, const TRigVMTypeIndex InTypeIndex)
 {
-	if(bIsRefreshingEngineTypes)
+	if(bAvoidTypePropagation)
 	{
 		return;
 	}
@@ -880,7 +880,7 @@ void FRigVMRegistry_NoLock::PropagateTypeAddedToCategory_NoLock(const FRigVMTemp
 		for(const int32 TemplateIndex : TemplatesToUseType)
 		{
 			FRigVMTemplate& Template = Templates[TemplateIndex];
-			(void)Template.UpdateArgumentTypes();
+			(void)Template.HandlePropagatedArgumentType(InTypeIndex);
 		}
 	}
 }
@@ -2037,7 +2037,7 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 #if WITH_EDITOR
 	for(FRigVMTemplateArgument& Argument : Template.Arguments)
 	{
-		Argument.UpdateTypeToPermutations();
+		Argument.UpdateTypeToPermutationsSlow();
 	}
 #endif
 
