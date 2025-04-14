@@ -167,6 +167,12 @@ namespace UnrealBuildBase
 		private static readonly Lazy<DirectoryReference> _EngineSourceDirectory = new(() => DirectoryReference.Combine(EngineDirectory, "Source"));
 
 		/// <summary>
+		/// Returns the Application Settings Directory path. This matches FPlatformProcess::ApplicationSettingsDir().
+		/// </summary>
+		public static DirectoryReference ApplicationSettingDirectory => _ApplicationSettingDirectory.Value;
+		private static readonly Lazy<DirectoryReference> _ApplicationSettingDirectory = new(GetApplicationSettingDirectory);
+
+		/// <summary>
 		/// Returns the User Settings Directory path. This matches FPlatformProcess::UserSettingsDir().
 		/// </summary>
 		public static DirectoryReference UserSettingDirectory => _UserSettingDirectory.Value;
@@ -444,9 +450,9 @@ namespace UnrealBuildBase
 		}
 
 		/// <summary>
-		/// Returns the User Settings Directory path. This matches FPlatformProcess::UserSettingsDir().
+		/// Returns the Application Settings Directory path. This matches FPlatformProcess::ApplicationSettingsDir().
 		/// </summary>
-		private static DirectoryReference GetUserSettingDirectory()
+		private static DirectoryReference GetApplicationSettingDirectory()
 		{
 			if (OperatingSystem.IsMacOS())
 			{
@@ -455,6 +461,20 @@ namespace UnrealBuildBase
 			else if (OperatingSystem.IsLinux())
 			{
 				return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic"));
+			}
+
+			return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic"));
+		}
+
+		/// <summary>
+		/// Returns the User Settings Directory path. This matches FPlatformProcess::UserSettingsDir().
+		/// </summary>
+		private static DirectoryReference GetUserSettingDirectory()
+		{
+			if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
+			{
+				// Mac and Linux use the same folder for UserSettingsDir and ApplicationSettingsDir
+				return GetApplicationSettingDirectory();
 			}
 			else
 			{

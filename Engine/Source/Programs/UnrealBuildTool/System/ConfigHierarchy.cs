@@ -1013,6 +1013,8 @@ namespace UnrealBuildTool
 			"{PROJECT}/Config/{PLATFORM}/Generated{PLATFORM}{TYPE}.ini",
 			// Project/Platform/Custom/CustomConfig/Platform*.ini only if CustomConfig is defined
 			"{PROJECT}/Config/{PLATFORM}/Custom/{CUSTOMCONFIG}/{PLATFORM}{TYPE}.ini",
+			// AppSettings/.../System*.ini
+			"{APPSETTINGS}/Unreal Engine/Engine/Config/System{TYPE}.ini",
 			// UserSettings/.../User*.ini
 			"{USERSETTINGS}/Unreal Engine/Engine/Config/User{TYPE}.ini",
 			// UserDir/.../User*.ini
@@ -1041,11 +1043,8 @@ namespace UnrealBuildTool
 		{
 			string OutString = InString.Replace("{TYPE}", BaseIniName);
 
-			DirectoryReference? UserSettingsDir = Unreal.UserSettingDirectory;
-			if (UserSettingsDir != null)
-			{
-				OutString = OutString.Replace("{USERSETTINGS}", UserSettingsDir.FullName);
-			}
+			OutString = OutString.Replace("{APPSETTINGS}", Unreal.ApplicationSettingDirectory.FullName);
+			OutString = OutString.Replace("{USERSETTINGS}", Unreal.UserSettingDirectory.FullName);
 
 			DirectoryReference? UserDir = Unreal.UserDirectory;
 			if (UserDir != null)
