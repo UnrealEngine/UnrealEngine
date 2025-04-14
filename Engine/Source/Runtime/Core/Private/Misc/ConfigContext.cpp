@@ -332,23 +332,6 @@ static bool LoadAnIniFile(const FString& FilenameToLoad, FConfigFile& ConfigFile
 
 bool FConfigContext::PerformSingleFileLoad()
 {
-#if UE_WITH_CONFIG_TRACKING
-	FConfigFile& File = ActiveFile(this);
-	if (File.LoadType == UE::ConfigAccessTracking::ELoadType::Uninitialized)
-	{
-		File.LoadType = UE::ConfigAccessTracking::ELoadType::LocalSingleIniFile;
-	}
-	if (File.LoadType == UE::ConfigAccessTracking::ELoadType::LocalSingleIniFile ||
-		File.LoadType == UE::ConfigAccessTracking::ELoadType::ExternalSingleIniFile)
-	{
-		UE::ConfigAccessTracking::FFile* FileAccess = File.GetFileAccess();
-		if (FileAccess)
-		{
-			FileAccess->OverrideFilenameToLoad = FName(FStringView(DestIniFilename));
-		}
-	}
-#endif
-
 	// if the ini name passed in already is a full path, just use it
 	if (BaseIniName.EndsWith(TEXT(".ini")))
 	{
@@ -393,6 +376,23 @@ bool FConfigContext::PerformSingleFileLoad()
 	DestFile->Name = FName(*BaseIniName);
 	DestFile->PlatformName.Reset();
 	DestFile->bHasPlatformName = false;
+
+#if UE_WITH_CONFIG_TRACKING
+	FConfigFile& File = ActiveFile(this);
+	if (File.LoadType == UE::ConfigAccessTracking::ELoadType::Uninitialized)
+	{
+		File.LoadType = UE::ConfigAccessTracking::ELoadType::LocalSingleIniFile;
+	}
+	if (File.LoadType == UE::ConfigAccessTracking::ELoadType::LocalSingleIniFile ||
+		File.LoadType == UE::ConfigAccessTracking::ELoadType::ExternalSingleIniFile)
+	{
+		UE::ConfigAccessTracking::FFile* FileAccess = File.GetFileAccess();
+		if (FileAccess)
+		{
+			FileAccess->OverrideFilenameToLoad = FName(FStringView(DestIniFilename));
+		}
+	}
+#endif
 
 	// load the .ini file straight up
 	LoadAnIniFile(*DestIniFilename, *DestFile);
