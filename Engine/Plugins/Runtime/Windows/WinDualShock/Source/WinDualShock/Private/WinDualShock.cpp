@@ -115,7 +115,7 @@ public:
 		}
 	}
 
-	virtual ~FWinDualShock()
+	virtual ~FWinDualShock() override
 	{
 	}
 
