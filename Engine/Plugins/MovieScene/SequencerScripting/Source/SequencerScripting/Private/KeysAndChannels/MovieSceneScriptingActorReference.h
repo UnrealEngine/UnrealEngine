@@ -185,6 +185,22 @@ public:
 	{
 		return GetDefault() == FMovieSceneObjectBindingID();
 	}
+
+	/**
+	 * Transform the keys in time in the channel by an offset, scale and pivot
+	 * @param	OffsetFrame	    The amount to offset the keys by
+	 * @param	Scale	        The amount to scale the keys by
+	 * @param	PivotFrame	    The frame to pivot around when scaling the keys
+	 * @param   ScriptingRange  The time range of the keys to transform
+	 * @param	TimeUnit 		Is the specified OffsetFrame, PivotFrame, and ScriptingRange in Display Rate frames or Tick Resolution.
+	 *
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Transform (Actor Reference)"))
+	void Transform(FFrameNumber OffsetFrame, double Scale, FFrameNumber PivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate)
+	{
+		Impl::TransformKeysInChannel(ChannelHandle, OwningSequence, OwningSection, OffsetFrame, Scale, PivotFrame, ScriptingRange, TimeUnit);
+	}
+
 public:
 	TWeakObjectPtr<UMovieSceneSequence> OwningSequence;
 	TWeakObjectPtr<UMovieSceneSection> OwningSection;

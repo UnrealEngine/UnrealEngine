@@ -7,6 +7,7 @@
 #include "SequencerScriptingRange.h"
 #include "MovieSceneTimeUnit.h"
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
+#include "IMovieSceneRetimingInterface.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieScene.h"
@@ -312,6 +313,83 @@ struct TMovieSceneScriptingChannel
 
 		FFrame::KismetExecutionMessage(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to get default value."), ELogVerbosity::Error);
 		return TOptional<ScriptingKeyValueType>();
+	}
+
+	struct FTransformRetiming : UE::MovieScene::IRetimingInterface
+	{
+		FTransformRetiming(FFrameNumber InOffsetFrame, double InScale, FFrameNumber InPivotFrame, const TRange<FFrameNumber>& InRange)
+			: OffsetFrame(InOffsetFrame)
+			, Scale(InScale)
+			, PivotFrame(InPivotFrame)
+			, Range(InRange) {}
+
+		virtual FFrameTime RemapTime(FFrameTime InTime) const override
+		{
+			FFrameNumber FrameNumber = InTime.RoundToFrame();
+
+			if (Range.Contains(FrameNumber))
+			{
+				if (Scale != 0.0)
+				{
+					FrameNumber = (FrameNumber - PivotFrame) * Scale + PivotFrame;
+				}
+				return FrameNumber + OffsetFrame;
+			}
+			return InTime;
+		}
+		
+		double GetScale() const override { return 1.0; }
+		TUniquePtr<IRetimingInterface> RecurseInto(UMovieScene* InMovieScene) const override { return nullptr; }
+		void Begin(UMovieScene* InMovieScene) const override {}
+		void End(UMovieScene* InMovieScene) const override {}
+
+		FFrameNumber OffsetFrame;
+		double Scale = 0.0;
+		FFrameNumber PivotFrame;
+		TRange<FFrameNumber> Range;
+	};
+
+	static void TransformKeysInChannel(TMovieSceneChannelHandle<ChannelType> ChannelHandle, TWeakObjectPtr<UMovieSceneSequence> Sequence, TWeakObjectPtr<UMovieSceneSection> Section, FFrameNumber InOffsetFrame, double InScale, FFrameNumber InPivotFrame, FSequencerScriptingRange ScriptingRange, EMovieSceneTimeUnit TimeUnit)
+	{
+		// The Key's time is always going to be in Tick Resolution space, but the user may want to set it via Display Rate, so we convert.
+		FFrameNumber OffsetFrame = InOffsetFrame;
+		FFrameNumber PivotFrame = InPivotFrame;
+
+		UMovieSceneSequence* MovieSceneSequence = Sequence.Get();
+		FFrameRate Resolution = UMovieSceneSequenceExtensions::GetTickResolution(MovieSceneSequence);
+		TRange<FFrameNumber> Range = ScriptingRange.ToNative(Resolution);
+
+		if (Range.IsEmpty())
+		{
+			Range = TRange<FFrameNumber>::All();
+		}
+
+		if (TimeUnit == EMovieSceneTimeUnit::DisplayRate)
+		{
+			FFrameRate DisplayRate = UMovieSceneSequenceExtensions::GetDisplayRate(Sequence.Get());
+			FFrameRate TickResolution = UMovieSceneSequenceExtensions::GetTickResolution(Sequence.Get());
+
+			OffsetFrame = FFrameRate::TransformTime(OffsetFrame, DisplayRate, TickResolution).RoundToFrame();
+			PivotFrame = FFrameRate::TransformTime(PivotFrame, DisplayRate, TickResolution).RoundToFrame();
+
+			ScriptingRange.InternalRate = DisplayRate;
+			Range = ScriptingRange.ToNative(Resolution);
+		}
+
+		if (Section.IsValid())
+		{
+			Section->Modify();
+		}
+
+		ChannelType* Channel = ChannelHandle.Get();
+		if (Channel)
+		{
+			FTransformRetiming Retimer(OffsetFrame, InScale, PivotFrame, Range);
+			Channel->RemapTimes(Retimer);
+			return;
+		}
+
+		FFrame::KismetExecutionMessage(TEXT("Invalid ChannelHandle for MovieSceneScriptingChannel, failed to transform keys in channel."), ELogVerbosity::Error);
 	}
 };
 
