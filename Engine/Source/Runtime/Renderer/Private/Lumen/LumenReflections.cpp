@@ -220,19 +220,13 @@ FAutoConsoleVariableRef CVarLumenReflectionScreenSpaceReconstructionRoughnessSca
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-static TAutoConsoleVariable<float> CVarLumenReflectionScreenSpaceReconstructionTonemapMode(
-	TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.TonemapMode"),
-	1,
-	TEXT("Whether to tonemap reflection radiance values when they are averaged together during the spatial resolve. This reduces noise but also removes bright interesting features in reflections.\n")
-	TEXT("0 - disabled. No bias, but also no noise reduction.\n")
-	TEXT("1 - x^2. Good balance between bias and noise reduction. Recommended for full resolution reflections\n")
-	TEXT("2 - 1/(1 + s*x). Heavy bias, but also removes a lot of noise. Recommended for downsampled reflections"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<float> CVarLumenReflectionScreenSpaceReconstructionTonemapStrength(
-	TEXT("r.Lumen.Reflections.ScreenSpaceReconstruction.TonemapStrength"),
-	1.0f,
-	TEXT("Selected r.Lumen.Reflections.ScreenSpaceReconstruction.TonemapMode strength."),
+static TAutoConsoleVariable<float> CVarLumenReflectionsDenoiserTonemapRange(
+	TEXT("r.Lumen.Reflections.DenoiserTonemapRange"),
+	10.0f,
+	TEXT("Max lighting intensity (with PreExposure) for tonemapping during denoising.\n")
+	TEXT("Lower values supress more fireflies and noise, but also remove more bright interesting features in reflections.\n")
+	TEXT("Compared to r.Lumen.Reflections.MaxRayIntensity it preserves energy in areas without noise.\n")
+	TEXT("0 will disable any tonemapping."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarLumenReflectionScreenSpaceReconstructionMinWeight(
@@ -360,6 +354,16 @@ namespace LumenReflections
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED"), Substrate::IsStochasticLightingEnabled(Parameters.Platform) ? 1 : 0);
+	}
+
+	float GetDenoiserOneOverTonemapRange()
+	{
+		if (CVarLumenReflectionsDenoiserTonemapRange.GetValueOnRenderThread() > 0.0f)
+		{
+			return 1.0f / CVarLumenReflectionsDenoiserTonemapRange.GetValueOnRenderThread();
+		}
+
+		return 0.0f;
 	}
 };
 
@@ -645,8 +649,7 @@ class FLumenReflectionResolveCS : public FGlobalShader
 		SHADER_PARAMETER(float, SpatialReconstructionKernelRadius)
 		SHADER_PARAMETER(float, SpatialReconstructionRoughnessScale)
 		SHADER_PARAMETER(float, SpatialReconstructionMinWeight)
-		SHADER_PARAMETER(float, SpatialReconstructionTonemapMode)
-		SHADER_PARAMETER(float, SpatialReconstructionTonemapStrength)
+		SHADER_PARAMETER(float, ReflectionsDenoiserOneOverTonemapRange)
 		SHADER_PARAMETER(float, InvSubstrateMaxClosureCount)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTracingParameters, ReflectionTracingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenReflectionTileParameters, ReflectionTileParameters)
@@ -939,6 +942,7 @@ class FLumenReflectionDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 		SHADER_PARAMETER(float, TemporalNeighborhoodClampScale)
 		SHADER_PARAMETER(float, HistoryDistanceThreshold)
+		SHADER_PARAMETER(float, ReflectionsDenoiserOneOverTonemapRange)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FValidHistory : SHADER_PERMUTATION_BOOL("PERMUTATION_VALID_HISTORY");
@@ -1027,6 +1031,7 @@ class FLumenReflectionDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 		SHADER_PARAMETER(uint32, bCompositeSceneColor)
 		SHADER_PARAMETER(uint32, ClosureIndex)
+		SHADER_PARAMETER(float, ReflectionsDenoiserOneOverTonemapRange)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FFrontLayerTranslucency : SHADER_PERMUTATION_BOOL("FRONT_LAYER_TRANSLUCENCY");
@@ -1425,8 +1430,6 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->SpatialReconstructionKernelRadius = SpatialReconstructionKernelRadius;
 		PassParameters->SpatialReconstructionRoughnessScale = GLumenReflectionScreenSpaceReconstructionRoughnessScale;
 		PassParameters->SpatialReconstructionMinWeight = FMath::Max(CVarLumenReflectionScreenSpaceReconstructionMinWeight.GetValueOnRenderThread(), 0.0f);
-		PassParameters->SpatialReconstructionTonemapMode = FMath::Clamp(CVarLumenReflectionScreenSpaceReconstructionTonemapMode.GetValueOnRenderThread(), 0, 2);
-		PassParameters->SpatialReconstructionTonemapStrength = FMath::Clamp(CVarLumenReflectionScreenSpaceReconstructionTonemapStrength.GetValueOnRenderThread(), 0.0f, 1.0f);
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
@@ -1435,6 +1438,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->InvSubstrateMaxClosureCount = 1.0f / ResolvedClosureCount;
 		PassParameters->ClosureIndex = ClosureIndex;
+		PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 
 		const bool bDebug = GVarLumenReflectionsDebug.GetValueOnRenderThread() != 0;
 		if (bDebug)
@@ -1570,6 +1574,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->TemporalNeighborhoodClampScale = CVarLumenReflectionsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->HistoryDistanceThreshold = GLumenReflectionHistoryDistanceThreshold;
 			PassParameters->ClosureIndex = ClosureIndex;
+			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
@@ -1616,6 +1621,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->bCompositeSceneColor = 0;
 			PassParameters->ClosureIndex = ClosureIndex;
+			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 
 			FLumenReflectionDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FFrontLayerTranslucency>(bFrontLayer);
@@ -1915,8 +1921,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 		PassParameters->SpatialReconstructionKernelRadius = CVarLumenReflectionScreenSpaceReconstructionKernelRadius.GetValueOnRenderThread();
 		PassParameters->SpatialReconstructionRoughnessScale = GLumenReflectionScreenSpaceReconstructionRoughnessScale;
 		PassParameters->SpatialReconstructionMinWeight = FMath::Max(CVarLumenReflectionScreenSpaceReconstructionMinWeight.GetValueOnRenderThread(), 0.0f);
-		PassParameters->SpatialReconstructionTonemapMode = FMath::Clamp(CVarLumenReflectionScreenSpaceReconstructionTonemapMode.GetValueOnRenderThread(), 0, 2);
-		PassParameters->SpatialReconstructionTonemapStrength = FMath::Clamp(CVarLumenReflectionScreenSpaceReconstructionTonemapStrength.GetValueOnRenderThread(), 0.0f, 1.0f);
+		PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 		PassParameters->ReflectionTracingParameters = ReflectionTracingParameters;
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
@@ -2039,6 +2044,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->TemporalNeighborhoodClampScale = CVarLumenReflectionsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->HistoryDistanceThreshold = GLumenReflectionHistoryDistanceThreshold;
 			PassParameters->ClosureIndex = 0;
+			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 
 			FLumenReflectionDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserTemporalCS::FValidHistory>(SceneDepthHistory != nullptr && SpecularAndSecondMomentHistory != nullptr && bTemporal);
@@ -2071,6 +2077,7 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 			PassParameters->TemporalMaxFramesAccumulated = LumenReflections::GetMaxFramesAccumulated();
 			PassParameters->bCompositeSceneColor = bCompositeBackToSceneColor ? 1 : 0;
 			PassParameters->ClosureIndex = 0;
+			PassParameters->ReflectionsDenoiserOneOverTonemapRange = LumenReflections::GetDenoiserOneOverTonemapRange();
 
 			FLumenReflectionDenoiserSpatialCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FLumenReflectionDenoiserSpatialCS::FFrontLayerTranslucency>(true);

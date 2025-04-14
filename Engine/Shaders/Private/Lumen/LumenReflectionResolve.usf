@@ -25,39 +25,7 @@ uint NumSpatialReconstructionSamples;
 float SpatialReconstructionKernelRadius;
 float SpatialReconstructionRoughnessScale;
 float SpatialReconstructionMinWeight;
-float SpatialReconstructionTonemapMode;
-float SpatialReconstructionTonemapStrength;
 float InvSubstrateMaxClosureCount;
-
-float3 TonemapLighting(float3 V)
-{
-	if (SpatialReconstructionTonemapMode == 2)
-	{
-		float Weight = 1.0f / (1.0f + SpatialReconstructionTonemapStrength * Luminance(V));
-		V = V * Weight;
-	}
-	else if (SpatialReconstructionTonemapMode == 1)
-	{
-		V = select(V <= 1.0f, V, sqrt(V));
-	}
-
-	return V;
-}
-
-float3 InverseTonemapLighting(float3 V)
-{
-	if (SpatialReconstructionTonemapMode == 2)
-	{
-		float InvWeight = 1.0f / (1.0f - SpatialReconstructionTonemapStrength * Luminance(V));
-		V = V * InvWeight;
-	}
-	else if (SpatialReconstructionTonemapMode == 1)
-	{
-		V = select(V <= 1.0f, V, Pow2(V));
-	}
-
-	return V;
-}
 
 bool IsValidDownsampledCoord(uint2 DownsampledScreenCoord)
 {
@@ -154,7 +122,7 @@ void LumenReflectionResolveCS(
 		// Center sample
 		#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		{
-			Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
+			Center.Lighting = RGBToDenoiserSpace(TraceRadiance[ReflectionScreenCoord_Flatten]);
 			Center.WeightSum = 1.0f;
 
 			bool bHit;
@@ -286,7 +254,7 @@ void LumenReflectionResolveCS(
 
 				ReflectionScreenCoord_Flatten.xy = DownsampledScreenCoord00 + StochasticBilinearOffset;
 				
-				Center.Lighting = TonemapLighting(TraceRadiance[ReflectionScreenCoord_Flatten]);
+				Center.Lighting = RGBToDenoiserSpace(TraceRadiance[ReflectionScreenCoord_Flatten]);
 				Center.WeightSum = 1.0f;
 
 				bool bHit;
@@ -318,20 +286,20 @@ void LumenReflectionResolveCS(
 					}
 				}
 
-				float3 TraceRadiance0 = TonemapLighting(SampleRadiance[0]);
-				float3 TraceRadiance1 = TonemapLighting(SampleRadiance[1]);
-				float3 TraceRadiance2 = TonemapLighting(SampleRadiance[2]);
-				float3 TraceRadiance3 = TonemapLighting(SampleRadiance[3]);
+				float3 TraceRadiance0 = RGBToDenoiserSpace(SampleRadiance[0]);
+				float3 TraceRadiance1 = RGBToDenoiserSpace(SampleRadiance[1]);
+				float3 TraceRadiance2 = RGBToDenoiserSpace(SampleRadiance[2]);
+				float3 TraceRadiance3 = RGBToDenoiserSpace(SampleRadiance[3]);
 			#else
 				// Multiplying zero weight is not enough as radiance outside view rect can be NaN
 				float4 TraceRadiance4R = select(UpsampleWeights > 0.0f, TraceRadiance.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy, 0.0f);
 				float4 TraceRadiance4G = select(UpsampleWeights > 0.0f, TraceRadiance.GatherGreen(GlobalPointClampedSampler, DownsampledGatherUV).wzxy, 0.0f);
 				float4 TraceRadiance4B = select(UpsampleWeights > 0.0f, TraceRadiance.GatherBlue(GlobalPointClampedSampler, DownsampledGatherUV).wzxy, 0.0f);
 
-				float3 TraceRadiance0 = TonemapLighting(float3(TraceRadiance4R.x, TraceRadiance4G.x, TraceRadiance4B.x));
-				float3 TraceRadiance1 = TonemapLighting(float3(TraceRadiance4R.y, TraceRadiance4G.y, TraceRadiance4B.y));
-				float3 TraceRadiance2 = TonemapLighting(float3(TraceRadiance4R.z, TraceRadiance4G.z, TraceRadiance4B.z));
-				float3 TraceRadiance3 = TonemapLighting(float3(TraceRadiance4R.w, TraceRadiance4G.w, TraceRadiance4B.w));
+				float3 TraceRadiance0 = RGBToDenoiserSpace(float3(TraceRadiance4R.x, TraceRadiance4G.x, TraceRadiance4B.x));
+				float3 TraceRadiance1 = RGBToDenoiserSpace(float3(TraceRadiance4R.y, TraceRadiance4G.y, TraceRadiance4B.y));
+				float3 TraceRadiance2 = RGBToDenoiserSpace(float3(TraceRadiance4R.z, TraceRadiance4G.z, TraceRadiance4B.z));
+				float3 TraceRadiance3 = RGBToDenoiserSpace(float3(TraceRadiance4R.w, TraceRadiance4G.w, TraceRadiance4B.w));
 			#endif
 
 				#if DEBUG_MODE
@@ -562,7 +530,7 @@ void LumenReflectionResolveCS(
 
 							if (SampleWeight > 1e-6)
 							{
-								float3 SampleRadiance = TonemapLighting(TraceRadiance[NeighborTracingCoord_Flatten]);
+								float3 SampleRadiance = RGBToDenoiserSpace(TraceRadiance[NeighborTracingCoord_Flatten]);
 
 								bool bIsNeighborSampleValid = true;
 								#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
@@ -639,7 +607,7 @@ void LumenReflectionResolveCS(
 		{
 			Center.Lighting = Center.Lighting / Center.WeightSum;
 		}
-		Center.Lighting = InverseTonemapLighting(Center.Lighting);
+		Center.Lighting = DenoiserSpaceToRGB(Center.Lighting);
 
 		#if DEBUG_MODE
 		if (bDebug)

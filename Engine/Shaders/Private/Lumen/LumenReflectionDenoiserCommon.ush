@@ -48,13 +48,14 @@ float GetSpecularLobeHalfAngle(float Roughness)
 	return LobeHalfAngle;
 }
 
+float ReflectionsDenoiserOneOverTonemapRange;
+
 float3 RGBToDenoiserSpace(float3 V)
 {
 	if (IsLightingValid(V))
 	{
-		// Compress range in order to suppress fireflies and reduce noise
-		// Adds a bit of bias to temporal and spatial filtering, but mostly in spots which can't be resolved anyway
-		V = sqrt(V);
+		float Weight = 1.0f / (1.0f + Luminance(V) * ReflectionsDenoiserOneOverTonemapRange);
+		V = V * Weight;
 	}
 
 	return V;
@@ -70,7 +71,8 @@ float3 DenoiserSpaceToRGB(float3 V)
 {
 	if (IsLightingValid(V))
 	{
-		V = Pow2(V);
+		float InvWeight = 1.0f / (1.0f - Luminance(V) * ReflectionsDenoiserOneOverTonemapRange);
+		V = V * InvWeight;
 	}
 
 	return V;
