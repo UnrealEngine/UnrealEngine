@@ -951,7 +951,8 @@ void UAudioComponent::AdjustVolumeInternal(float AdjustVolumeDuration, float Adj
 
 	AdjustVolumeDuration = FMath::Max(0.0f, AdjustVolumeDuration);
 	AdjustVolumeLevel = FMath::Max(0.0f, AdjustVolumeLevel);
-	if (FMath::IsNearlyZero(AdjustVolumeDuration) && FMath::IsNearlyZero(AdjustVolumeLevel))
+
+	if (Sound && Sound->VirtualizationMode == EVirtualizationMode::Disabled && FMath::IsNearlyZero(AdjustVolumeDuration) && FMath::IsNearlyZero(AdjustVolumeLevel))
 	{
 		Stop();
 		return;
