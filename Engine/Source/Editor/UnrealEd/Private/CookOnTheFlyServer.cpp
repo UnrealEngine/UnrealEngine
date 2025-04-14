@@ -321,8 +321,6 @@ void LogCookerMessage( const FString& MessageText, EMessageSeverity::Type Severi
 	TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(Severity);
 
 	Message->AddToken( FTextToken::Create( FText::FromString(MessageText) ) );
-	// Message->AddToken(FTextToken::Create(MessageLogTextDetail)); 
-	// Message->AddToken(FDocumentationToken::Create(TEXT("https://docs.unrealengine.com/latest/INT/Platforms/iOS/QuickStart/6/index.html"))); 
 	MessageLog.AddMessage(Message);
 
 	MessageLog.Notify(FText(), EMessageSeverity::Warning, false);
