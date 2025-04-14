@@ -467,6 +467,7 @@ void FComponentDefinition::Parse(FExportContext& Context)
 
 	// Get whether or not the source SketchUp component behaves like a billboard.
 	bSketchupSourceFaceCamera = SComponentBehavior.component_always_face_camera;
+	bIsCutOpening = SComponentBehavior.component_cuts_opening;
 }
 
 void FComponentInstance::SetupActor(FExportContext& Context, FNodeOccurence& Node)
@@ -840,9 +841,19 @@ void FComponentInstance::UpdateOccurrenceTransformation(FExportContext& Context,
 
 	bool bTransformChanged = !DatasmithSketchUpUtils::CompareSUTransformations(WorldTransform, Node.WorldTransformSource);
 
+	// if the component's transform has changed, in some situations
+	// we might need to invalidate the parent component geometry as well
+	if(bTransformChanged)
+	{
+		FComponentDefinition* CompDef = static_cast<FComponentDefinition*>(GetDefinition());
+		if(CompDef && CompDef->bIsCutOpening)
+		{
+			Parent->InvalidateDefinitionGeometry();
+		}
+	}
+
 	Node.WorldTransformSource = WorldTransform;
 	Node.WorldTransform = WorldTransform;
-
 
 	auto GetNodePath = [&Node]()
 	{

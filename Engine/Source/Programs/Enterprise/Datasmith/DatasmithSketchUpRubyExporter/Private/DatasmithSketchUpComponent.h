@@ -215,6 +215,9 @@ namespace DatasmithSketchUp
 		// Whether or not the source SketchUp component behaves like a billboard, always presenting a 2D surface perpendicular to the direction of camera.
 		bool bSketchupSourceFaceCamera = false;
 
+		// cut opening is used to create non destructive boolean. 
+		bool bIsCutOpening = false;
+
 	private:
 		SUComponentDefinitionRef ComponentDefinitionRef;
 
