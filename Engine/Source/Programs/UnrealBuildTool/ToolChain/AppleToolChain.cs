@@ -841,7 +841,7 @@ namespace UnrealBuildTool
 			}
 
 			DirectoryReference dir = DirectoryReference.Combine(ApplePlatformSDK.GetToolchainDirectory(), "../lib/swift", Settings.PlatformDirName);
-			Arguments.Add($"-L{dir}");
+			Arguments.Add($"-L{NormalizeCommandLinePath(dir, LinkEnvironment.RootPaths)}");
 			Arguments.Add("-L/usr/lib/swift");
 		}
 
