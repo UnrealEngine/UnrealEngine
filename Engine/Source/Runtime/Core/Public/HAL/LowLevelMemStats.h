@@ -67,7 +67,7 @@
 #define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object, Set) LLM_SCOPE_DYNAMIC(FName(*Object->GetPathName()), \
 					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString(Object->GetPathName()))
 #define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ObjectPath, Set) LLM_SCOPE_DYNAMIC(ObjectPath, \
-					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString(ObjectPath.ToString()))
+					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString((ObjectPath).ToString()))
 
 // special stat pushing to update threads after each asset when tracking assets
 // Currently this is unused, but we may use it for optimizations later
