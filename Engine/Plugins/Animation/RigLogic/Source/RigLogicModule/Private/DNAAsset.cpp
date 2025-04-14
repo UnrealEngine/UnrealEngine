@@ -232,9 +232,9 @@ TSharedPtr<FDNAIndexMapping> UDNAAsset::GetDNAIndexMapping(const USkeleton* Skel
 	TSharedPtr<FDNAIndexMapping> DNAIndexMapping;
 	for (auto Iterator = DNAIndexMappingContainer.CreateIterator(); Iterator; ++Iterator)
 	{
-		if (Iterator->Key.IsValid())
+		if ((Iterator->Key.SkeletalMesh.IsValid()) && (Iterator->Key.Skeleton.IsValid()))
 		{
-			if (Iterator->Key == SkeletalMesh)
+			if ((Iterator->Key.SkeletalMesh == SkeletalMesh) && (Iterator->Key.Skeleton == Skeleton))
 			{
 				DNAIndexMapping = Iterator->Value;
 			}
@@ -251,7 +251,7 @@ TSharedPtr<FDNAIndexMapping> UDNAAsset::GetDNAIndexMapping(const USkeleton* Skel
 	{
 		DNAIndexMapping = MakeShared<FDNAIndexMapping>();
 		DNAIndexMapping->Init(BehaviorReader.Get(), Skeleton, SkeletalMesh);
-		DNAIndexMappingContainer.Add(SkeletalMesh, DNAIndexMapping);
+		DNAIndexMappingContainer.Add({SkeletalMesh, Skeleton}, DNAIndexMapping);
 	}
 
 	return DNAIndexMapping;
@@ -392,6 +392,7 @@ void UDNAAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 	const FName& MemberPropertyName = PropertyChangedEvent.MemberProperty->GetFName();
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UDNAAsset, RigLogicConfiguration))
 	{
+		FWriteScopeLock DNAScopeLock{DNAUpdateLock};
 		InvalidateRigRuntimeContext();
 		InitializeRigRuntimeContext();
 	}

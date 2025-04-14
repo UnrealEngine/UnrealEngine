@@ -109,6 +109,26 @@ private:
 	void InitializeRigRuntimeContext();
 
 private:
+	struct FSkeletalMeshSkeletonToDNAIndexMappingKey
+	{
+		TWeakObjectPtr<const USkeletalMesh> SkeletalMesh;
+		TWeakObjectPtr<const USkeleton> Skeleton;
+
+		bool operator==(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Other) const
+		{
+			return (SkeletalMesh == Other.SkeletalMesh) && (Skeleton == Other.Skeleton);
+		}
+		bool operator!=(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Other) const
+		{
+			return !(*this == Other);
+		}
+		friend uint32 GetTypeHash(const FSkeletalMeshSkeletonToDNAIndexMappingKey& Instance)
+		{
+			return HashCombine(GetTypeHash(Instance.SkeletalMesh), GetTypeHash(Instance.Skeleton));
+		}
+	};
+
+private:
 	// Synchronize DNA updates
 	FRWLock DNAUpdateLock;
 
@@ -135,5 +155,6 @@ private:
 	  * The mapping object owners will be the SkeletalMeshes, and periodic cleanups will
 	  * ensure that dead objects are deleted from the map.
 	 **/
-	TMap<TWeakObjectPtr<const USkeletalMesh>, TSharedPtr<FDNAIndexMapping>> DNAIndexMappingContainer;
+	TMap<FSkeletalMeshSkeletonToDNAIndexMappingKey, TSharedPtr<FDNAIndexMapping>> DNAIndexMappingContainer;
+
 };
