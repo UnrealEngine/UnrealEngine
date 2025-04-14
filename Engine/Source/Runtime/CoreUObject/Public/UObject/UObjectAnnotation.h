@@ -334,6 +334,7 @@ private:
 #endif
 	}
 
+protected:
 	/**
 	 * Guards the annotation map, cache key and cache value.
 	 */

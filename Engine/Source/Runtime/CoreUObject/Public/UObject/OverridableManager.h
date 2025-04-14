@@ -32,43 +32,6 @@ struct FOverriddenPropertyAnnotation
 	TSharedPtr<FOverriddenPropertySet> OverriddenProperties;
 };
 
-/**
- * Global container of overridden object annotations
- */
-class FOverriddenPropertyAnnotations : public FUObjectAnnotationSparse<FOverriddenPropertyAnnotation, true/*bAutoRemove*/>
-{
-public:
-	bool IsEnabled(TNotNull<const UObject*> Object)
-	{
-		return !GetAnnotation(Object).IsDefault();
-	}
-
-	FOverriddenPropertySet* Find(TNotNull<const UObject*> Object)
-	{
-		FOverriddenPropertyAnnotation Annotation = GetAnnotation(Object);
-		return Annotation.OverriddenProperties.Get();
-	}
-
-	FOverriddenPropertySet& FindChecked(TNotNull<const UObject*> Object)
-	{
-		FOverriddenPropertyAnnotation Annotation = GetAnnotation(Object);
-		checkf(!Annotation.IsDefault(), TEXT("Caller is expecting the object to have overridable serialization enabled"));
-		return *Annotation.OverriddenProperties.Get();
-	}
-
-	FOverriddenPropertySet& FindOrAdd(TNotNull<UObject*> Object)
-	{
-		FOverriddenPropertyAnnotation Annotation = GetAnnotation(Object);
-		if (Annotation.IsDefault())
-		{
-			Annotation.OverriddenProperties = MakeShared<FOverriddenPropertySet>(Object);
-			AddAnnotation(Object, Annotation);
-		}
-
-		return *Annotation.OverriddenProperties;
-	}
-};
-
 #endif // WITH_EDITORONLY_DATA
 
 UENUM()
@@ -89,6 +52,9 @@ struct FOverrideManagerCapabilityInterface;
  *************************************************************************************
  */
 class FOverridableManager : public FGCObject
+#if WITH_EDITORONLY_DATA
+	, protected FUObjectAnnotationSparse<FOverriddenPropertyAnnotation, true/*bAutoRemove*/>
+#endif // WITH_EDITORONLY_DATA
 {
 public:
 	/**
@@ -344,7 +310,9 @@ protected:
 	COREUOBJECT_API static FOverridableManager* OverridableManager;
 
 #if WITH_EDITORONLY_DATA
-	FOverriddenPropertyAnnotations OverriddenObjectAnnotations;
+	FOverriddenPropertySet* Find(TNotNull<const UObject*> Object);
+	FOverriddenPropertySet& FindChecked(TNotNull<const UObject*> Object);
+	FOverriddenPropertySet& FindOrAdd(TNotNull<UObject*> Object);
 #else
 	FUObjectAnnotationSparseBool NeedsSubobjectTemplateInstantiation;
 #endif // WITH_EDITORONLY_DATA
