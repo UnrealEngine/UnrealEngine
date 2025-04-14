@@ -29,6 +29,11 @@ namespace ElectraDecodersUtil
 			uint8 subsampling_x = 0;
 			uint8 subsampling_y = 0;
 
+			uint32 frame_width = 0;
+			uint32 frame_height = 0;
+
+			uint32 render_width = 0;
+			uint32 render_height = 0;
 
 			enum EColorSpace
 			{

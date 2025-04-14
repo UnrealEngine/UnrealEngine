@@ -90,6 +90,28 @@ namespace ElectraDecodersUtil
 				return true;
 			};
 
+			auto ReadFrameSize = [](FVP9UncompressedHeader& OutHeader, FElectraBitstreamReader& BitReader) -> bool
+			{
+				OutHeader.frame_width = BitReader.GetBits(16) + 1;
+				OutHeader.frame_height = BitReader.GetBits(16) + 1;
+				return true;
+			};
+
+			auto ReadRenderSize = [](FVP9UncompressedHeader& OutHeader, FElectraBitstreamReader& BitReader) -> bool
+			{
+				if (BitReader.GetBits(1) /*render_and_frame_size_different*/)
+				{
+					OutHeader.render_width = BitReader.GetBits(16) + 1;
+					OutHeader.render_height = BitReader.GetBits(16) + 1;
+				}
+				else
+				{
+					OutHeader.render_width = OutHeader.frame_width;
+					OutHeader.render_height = OutHeader.frame_height;
+				}
+				return true;
+			};
+
 			if (!Data || !Size)
 			{
 				return false;
@@ -130,6 +152,16 @@ namespace ElectraDecodersUtil
 				{
 					return false;
 				}
+				// Frame size
+				if (!ReadFrameSize(OutHeader, BitReader))
+				{
+					return false;
+				}
+				// Render size
+				if (!ReadRenderSize(OutHeader, BitReader))
+				{
+					return false;
+				}
 			}
 			else
 			{
@@ -155,9 +187,19 @@ namespace ElectraDecodersUtil
 						OutHeader.color_space = 1;
 						OutHeader.subsampling_x = OutHeader.subsampling_y = 1;
 					}
+					uint8 refresh_frame_flags = BitReader.GetBits(8);
+					// Frame size
+					if (!ReadFrameSize(OutHeader, BitReader))
+					{
+						return false;
+					}
+					// Render size
+					if (!ReadRenderSize(OutHeader, BitReader))
+					{
+						return false;
+					}
 				}
 			}
-
 			return true;
 		}
 
