@@ -231,8 +231,13 @@
 #ifndef UE_VALIDATE_FORMAT_STRINGS
 	#define UE_VALIDATE_FORMAT_STRINGS 0
 #endif
+// Does vswprintf want %ls instead of %s when displaying wide strings?
 #ifndef PLATFORM_USE_LS_SPEC_FOR_WIDECHAR
 	#define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR	1
+#endif
+// Does vsprintf want %s instead of %hs when displaying narrow strings?
+#ifndef PLATFORM_USE_S_SPEC_FOR_NARROWCHAR_IN_VSPRINTF
+	#define PLATFORM_USE_S_SPEC_FOR_NARROWCHAR_IN_VSPRINTF	0
 #endif
 #ifndef PLATFORM_USE_SYSTEM_VSWPRINTF
 	#define PLATFORM_USE_SYSTEM_VSWPRINTF		1

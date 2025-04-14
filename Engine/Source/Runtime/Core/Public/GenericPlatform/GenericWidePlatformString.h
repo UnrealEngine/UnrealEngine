@@ -346,7 +346,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static int32 GetVarArgs( ANSICHAR* Dest, SIZE_T DestSize, const ANSICHAR*& Fmt, va_list ArgPtr )
 	{
+#if PLATFORM_USE_S_SPEC_FOR_NARROWCHAR_IN_VSPRINTF
+		// fix up the Fmt string, as fast as possible, without using an FAnsiString
+		ANSICHAR* NewFormat = (ANSICHAR*)alloca(Strlen(Fmt) + 1);
+
+		const ANSICHAR* From = Fmt;
+		ANSICHAR* To = NewFormat;
+		for (;;)
+		{
+			ANSICHAR FromCh = *From++;
+			*To++ = FromCh;
+			if (FromCh != '%')
+			{
+				if (!FromCh)
+				{
+					break;
+				}
+
+				continue;
+			}
+
+			if (From[0] == 'h' && From[1] == 's')
+			{
+				// Skip the h and copy the s next time to give %s
+				++From;
+			}
+		}
+		int32 Result = vsnprintf(Dest, DestSize, NewFormat, ArgPtr);
+#else
 		int32 Result = vsnprintf(Dest, DestSize, Fmt, ArgPtr);
+#endif
 		return (Result != -1 && Result < (int32)DestSize) ? Result : -1;
 	}
 
