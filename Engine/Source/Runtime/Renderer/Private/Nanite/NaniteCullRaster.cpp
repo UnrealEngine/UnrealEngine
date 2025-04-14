@@ -2282,30 +2282,42 @@ struct FRasterizerPass
 
 	inline uint32 CalcSortKey() const
 	{
-		uint32 Hash = PointerHash(RasterPixelShader.GetPixelShader());
-		Hash = PointerHash(RasterVertexShader.GetVertexShader(), Hash);
-		Hash = PointerHash(GetRasterMeshShaderRHI(), Hash);
-		Hash = PointerHash(GetRasterWorkGraphShaderRHI(), Hash);
-		Hash = PointerHash(GetClusterComputeShaderRHI(), Hash);
-		Hash = PointerHash(GetClusterWorkGraphShaderRHI(), Hash);
-		Hash = PointerHash(PatchComputeShader.GetComputeShader(), Hash);
+		uint32 SortKey = 0u;
 
-		// 0bABCD_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx_xxxx
-		// A: Pixel Programmable
-		// B: Voxel
-		// C: Vertex Programmable
-		// D: Programmable Bit
-		uint32 SortKey = (Hash >> 4);
+		if (IsFixedFunction())
+		{
+			// Keep fixed function bins in definition order for stability
+			SortKey = RasterBin;
+		}
+		else
+		{
+			// Sort programmable rasterizers based on shader to minimize state changes
+			uint32 Hash = 0u;
+			Hash = RasterPixelShader.GetPixelShader()		? GetTypeHash(RasterPixelShader.GetPixelShader()->GetHash()) : Hash;
+			Hash = RasterVertexShader.GetVertexShader()		? HashCombineFast(Hash, GetTypeHash(RasterVertexShader.GetVertexShader()->GetHash())) : Hash;
+			Hash = GetRasterMeshShaderRHI()					? HashCombineFast(Hash, GetTypeHash(GetRasterMeshShaderRHI()->GetHash())) : Hash;
+			Hash = GetRasterWorkGraphShaderRHI()			? HashCombineFast(Hash, GetTypeHash(GetRasterWorkGraphShaderRHI()->GetHash())) : Hash;
+			Hash = GetClusterComputeShaderRHI()				? HashCombineFast(Hash, GetTypeHash(GetClusterComputeShaderRHI()->GetHash())) : Hash;
+			Hash = GetClusterWorkGraphShaderRHI()			? HashCombineFast(Hash, GetTypeHash(GetClusterWorkGraphShaderRHI()->GetHash())) : Hash;
+			Hash = PatchComputeShader.GetComputeShader()	? HashCombineFast(Hash, GetTypeHash(PatchComputeShader.GetComputeShader()->GetHash())) : Hash;
 
-		// Any bins within the fixed function bin mask are special cased
-		// We want to make sure all fixed function bins are dispatched before any others
-		SortKey |= !IsFixedFunction() ? (1u << 28) : 0;
+			SortKey |= (1u << 27) | (Hash >> 5);
+		}
 
-		SortKey |= bVertexProgrammable ? (1u << 29) : 0;
+		const bool bDepthTest = bPixelProgrammable || RasterPipeline.bVoxel;
+		if (bDepthTest)
+		{
+			// Place voxel and pixel programmable rasterizers last as they do depth rejection.
+			// Assume pixel programmable shaders are likely closer than voxels, so draw them first.
+			SortKey |= RasterPipeline.bVoxel ? (1u << 31) : 0u;
+			SortKey |= bPixelProgrammable ? (1u << 30) : 0u;
+			
 
-		// Make sure z-testing shaders are last
-		SortKey |= RasterPipeline.bVoxel ? (1u << 30) : 0;
-		SortKey |= bPixelProgrammable ? (1u << 31) : 0;
+			// Draw depth-testing vertex programmable and skinning permutations earlier as they are likely disabled in the distance.
+			SortKey |= !RasterPipeline.bSkinnedMesh ? (1u << 29) : 0u;
+			SortKey |= !bVertexProgrammable ? (1u << 28) : 0u;
+		}
+
 		return SortKey;
 	}
 
