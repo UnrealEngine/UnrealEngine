@@ -311,7 +311,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreviewActor()
 	Instance->Assemble(FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
 }
 
-void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status, TArray<FMetaHumanGeneratedAssetMetadata>&& Metadata)
+void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status)
 {
 	if (PreviewActor.IsValid())
 	{

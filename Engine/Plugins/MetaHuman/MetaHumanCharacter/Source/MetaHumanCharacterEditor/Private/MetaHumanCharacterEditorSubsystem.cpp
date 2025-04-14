@@ -16,6 +16,7 @@
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnimInstance.h"
+#include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
@@ -897,18 +898,18 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		// Create a new face material set to be applied in the face mesh being built
 		FMetaHumanCharacterFaceMaterialSet FaceMaterialSet =
 		{
-			.Eyes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes, InOuterForGeneratedAssets),
-			.EyeShell = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeShell, InOuterForGeneratedAssets),
-			.LacrimalFluid = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.LacrimalFluid, InOuterForGeneratedAssets),
-			.Teeth = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth, InOuterForGeneratedAssets),
-			.Eyelashes = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyelashes, InOuterForGeneratedAssets),
-			.EyelashesHiLods = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyelashesHiLods, InOuterForGeneratedAssets)
+			.Eyes = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyes, InOuterForGeneratedAssets),
+			.EyeShell = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyeShell, InOuterForGeneratedAssets),
+			.LacrimalFluid = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.LacrimalFluid, InOuterForGeneratedAssets),
+			.Teeth = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Teeth, InOuterForGeneratedAssets),
+			.Eyelashes = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.Eyelashes, InOuterForGeneratedAssets),
+			.EyelashesHiLods = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(HeadMaterialSetDynamic.EyelashesHiLods, InOuterForGeneratedAssets)
 		};
 
 		HeadMaterialSetDynamic.ForEachSkinMaterial<UMaterialInstance>(
 			[&FaceMaterialSet, InOuterForGeneratedAssets](EMetaHumanCharacterSkinMaterialSlot Slot, UMaterialInstance* Material)
 			{
-				FaceMaterialSet.Skin.FindOrAdd(Slot) = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(Material, InOuterForGeneratedAssets);
+				FaceMaterialSet.Skin.FindOrAdd(Slot) = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(Material, InOuterForGeneratedAssets);
 			}
 		);
 
@@ -936,7 +937,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
 		check(BodyPreviewMaterialInstance);
 
-		UMaterialInstance* BodySkinMaterial = FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
+		UMaterialInstance* BodySkinMaterial = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
 		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
 
 		// Assign the body material
@@ -1075,7 +1076,7 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 		FaceMaterialSet,
 		BodyPreviewMaterialInstance);
 
-	return FMetaHumanCharacterSkinMaterials::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, GetTransientPackage());
+	return UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, GetTransientPackage());
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)

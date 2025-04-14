@@ -191,12 +191,6 @@ struct FMetaHumanCharacterSkinMaterials
 	static class UMaterialInstanceDynamic* GetBodyPreviewMaterialInstance(EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
 
 	/**
-	 * Creates a material instance constant from the given material instance. Parameters are only copied if they differ from the base material.
-	 * This prevents the new material from having all of its parameters overridden
-	 */
-	static class UMaterialInstanceConstant* CreateMaterialInstanceCopy(TNotNull<class UMaterialInstance*> InMaterialInstance, TNotNull<UObject*> InOuter);
-
-	/**
 	 * Set the parent of InMaterial to InNewParent preserving overrides and static switches
 	 */
 	METAHUMANCHARACTEREDITOR_API static void SetMaterialInstanceParent(TNotNull<class UMaterialInstanceConstant*> InMaterial, TNotNull<class UMaterialInterface*> InNewParent);

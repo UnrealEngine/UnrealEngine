@@ -6,6 +6,7 @@
 #include "Item/MetaHumanGroomPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
@@ -26,6 +27,7 @@
 #include "Editor/EditorEngine.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "Misc/ScopedSlowTask.h"
@@ -836,6 +838,97 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	}
 
 	return true;
+}
+
+bool UMetaHumanDefaultEditorPipelineBase::TryUnpackInstanceAssets(
+	TNotNull<UMetaHumanCharacterInstance*> Instance,
+	FInstancedStruct& AssemblyOutput,
+	TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
+	const FString& TargetFolder) const
+{
+	// Since this is not shared with the build unpack, technically the assets could clash.
+	//
+	// The process of unpacking an instance will be reworked in future to deal with this properly.
+	TSet<FString> UnpackedAssetPaths;
+
+	for (FMetaHumanGeneratedAssetMetadata& AssetMetadata : AssemblyAssetMetadata)
+	{
+		if (!AssetMetadata.Object)
+		{
+			continue;
+		}
+
+		FString AssetPackagePath = TargetFolder;
+
+		if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
+		{
+			if (AssetMetadata.bSubfolderIsAbsolute)
+			{
+				AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
+			}
+			else
+			{
+				AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
+			}
+		}
+
+		if (!AssetMetadata.PreferredName.IsEmpty())
+		{
+			AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+		}
+		else
+		{
+			AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+		}
+
+		if (const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(AssetMetadata.Object))
+		{
+			AssetMetadata.Object = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(MID, MID->GetOuter());
+
+			ReplaceReferencesInAssemblyOutput(AssemblyOutput, MID, AssetMetadata.Object);
+		}
+
+		if (!TryUnpackObject(AssetMetadata.Object, Instance, AssetPackagePath, UnpackedAssetPaths))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UMetaHumanDefaultEditorPipelineBase::ReplaceReferencesInAssemblyOutput(
+	FInstancedStruct& AssemblyOutput, 
+	TNotNull<const UObject*> OriginalObject, 
+	TNotNull<UObject*> ReplacementObject)
+{
+	FMetaHumanDefaultAssemblyOutput* DefaultOutput = AssemblyOutput.GetMutablePtr<FMetaHumanDefaultAssemblyOutput>();
+	if (!ensure(DefaultOutput))
+	{
+		return;
+	}
+
+	// For now this is hardcoded to search properties that are known to need replacing.
+	//
+	// In future, it will do a generic search over all object properties in the AssemblyOutput.
+	auto FindReplaceOverrideMaterials = 
+		[OriginalObject, ReplacementObject](FMetaHumanGroomPipelineAssemblyOutput& GroomOutput)
+		{
+			for (TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : GroomOutput.OverrideMaterials)
+			{
+				if (Pair.Value == OriginalObject)
+				{
+					Pair.Value = CastChecked<UMaterialInterface>(ReplacementObject);
+				}
+			}
+		};
+
+	FindReplaceOverrideMaterials(DefaultOutput->Hair);
+	FindReplaceOverrideMaterials(DefaultOutput->Eyebrows);
+	FindReplaceOverrideMaterials(DefaultOutput->Beard);
+	FindReplaceOverrideMaterials(DefaultOutput->Mustache);
+	FindReplaceOverrideMaterials(DefaultOutput->Eyelashes);
+	FindReplaceOverrideMaterials(DefaultOutput->Peachfuzz);
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineBase::GetSpecification() const

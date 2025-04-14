@@ -27,7 +27,7 @@ enum class EMetaHumanCharacterAssemblyResult : uint8
 };
 
 DECLARE_DYNAMIC_DELEGATE_OneParam(FMetaHumanCharacterAssembled, EMetaHumanCharacterAssemblyResult, Result);
-DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterAssembledNative, EMetaHumanCharacterAssemblyResult /* Result */, TArray<struct FMetaHumanGeneratedAssetMetadata>&& /* Metadata */);
+DECLARE_DELEGATE_OneParam(FMetaHumanCharacterAssembledNative, EMetaHumanCharacterAssemblyResult /* Result */);
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMetaHumanCharacterInstanceUpdated);
 DECLARE_DYNAMIC_DELEGATE(FMetaHumanCharacterInstanceUpdated_Unicast);
@@ -170,6 +170,17 @@ public:
 	void ClearAllOverriddenInstanceParameters();
 	void ClearOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath);
 
+#if WITH_EDITOR
+	/** 
+	 * Unpacks only the assets contained in this Instance.
+	 * 
+	 * Does not unpack assets from the Collection that this Instance depends on.
+	 * 
+	 * This function is intended for internal use and may change or be removed in future.
+	 */
+	bool TryUnpack(const FString& TargetFolder);
+#endif // WITH_EDITOR
+
 	// Begin UObject interface
 	virtual void BeginDestroy() override;
 	// End UObject interface
@@ -216,6 +227,11 @@ private:
 		
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> OverriddenInstanceParameters;
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TArray<FMetaHumanGeneratedAssetMetadata> AssemblyAssetMetadata;
+#endif
 
 	/** 
 	 * The selected items for slots on the Pipeline.

@@ -28,7 +28,7 @@ void UMetaHumanCharacterInstance::Assemble(
 		|| !Collection->GetPipeline())
 	{
 		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
-		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed, TArray<FMetaHumanGeneratedAssetMetadata>());
+		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
 		return;
 	}
 
@@ -48,7 +48,10 @@ void UMetaHumanCharacterInstance::Assemble(
 			this,
 			[this, OnAssembled, OnAssembledNative](FMetaHumanAssemblyOutput&& NewAssemblyOutput)
 			{
-				AssemblyOutput = NewAssemblyOutput.PipelineAssemblyOutput;
+				AssemblyOutput = MoveTemp(NewAssemblyOutput.PipelineAssemblyOutput);
+#if WITH_EDITORONLY_DATA
+				AssemblyAssetMetadata = MoveTemp(NewAssemblyOutput.Metadata);
+#endif
 
 				// In order to keep the parameter context encapsulated, we have to split the map.
 				//
@@ -56,13 +59,13 @@ void UMetaHumanCharacterInstance::Assemble(
 				// unwanted side channel that will reduce the flexibility we have in future.
 				AssemblyInstanceParameters.Empty(NewAssemblyOutput.InstanceParameters.Num());
 				AssemblyInstanceParameterContext.Empty(NewAssemblyOutput.InstanceParameters.Num());
-				for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanInstanceParameterOutput>& Pair : NewAssemblyOutput.InstanceParameters)
+				for (TPair<FMetaHumanPaletteItemPath, FMetaHumanInstanceParameterOutput>& Pair : NewAssemblyOutput.InstanceParameters)
 				{
-					AssemblyInstanceParameters.Add(Pair.Key, Pair.Value.Parameters);
+					AssemblyInstanceParameters.Add(Pair.Key, MoveTemp(Pair.Value.Parameters));
 
 					if (Pair.Value.ParameterContext.IsValid())
 					{
-						AssemblyInstanceParameterContext.Add(Pair.Key, Pair.Value.ParameterContext);
+						AssemblyInstanceParameterContext.Add(Pair.Key, MoveTemp(Pair.Value.ParameterContext));
 					}
 				}
 
@@ -80,7 +83,7 @@ void UMetaHumanCharacterInstance::Assemble(
 				}
 
 				OnAssembled.ExecuteIfBound(Status);
-				OnAssembledNative.ExecuteIfBound(Status, MoveTemp(NewAssemblyOutput.Metadata));
+				OnAssembledNative.ExecuteIfBound(Status);
 
 				if (Status == EMetaHumanCharacterAssemblyResult::Succeeded)
 				{
@@ -407,6 +410,24 @@ void UMetaHumanCharacterInstance::ClearOverriddenInstanceParameters(const FMetaH
 {
 	OverriddenInstanceParameters.Remove(ItemPath);
 }
+
+#if WITH_EDITOR
+bool UMetaHumanCharacterInstance::TryUnpack(const FString& TargetFolder)
+{
+	if (!Collection)
+	{
+		return false;
+	}
+
+	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
+	if (!Pipeline)
+	{
+		return false;
+	}
+
+	return Pipeline->TryUnpackInstanceAssets(this, AssemblyOutput, AssemblyAssetMetadata, TargetFolder);
+}
+#endif // WITH_EDITOR
 
 void UMetaHumanCharacterInstance::ApplyOverriddenInstanceParameters(const FMetaHumanPaletteItemPath& ItemPath) const
 {

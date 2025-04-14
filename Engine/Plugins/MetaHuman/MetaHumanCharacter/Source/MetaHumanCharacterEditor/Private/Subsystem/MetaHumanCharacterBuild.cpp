@@ -484,6 +484,8 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
 					{
+						Instance->TryUnpack(Collection->GetUnpackFolder());
+
 						Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
 					});
 			}));

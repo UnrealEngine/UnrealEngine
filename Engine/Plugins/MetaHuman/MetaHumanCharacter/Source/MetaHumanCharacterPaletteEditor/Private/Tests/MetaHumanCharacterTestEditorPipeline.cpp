@@ -29,6 +29,16 @@ void UMetaHumanCharacterTestEditorPipeline::UnpackCollectionAssets(
 	unimplemented();
 }
 
+bool UMetaHumanCharacterTestEditorPipeline::TryUnpackInstanceAssets(
+	TNotNull<UMetaHumanCharacterInstance*> Instance,
+	FInstancedStruct& AssemblyOutput,
+	TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
+	const FString& TargetFolder) const
+{
+	unimplemented();
+	return false;
+}
+
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCharacterTestEditorPipeline::GetSpecification() const
 {
 	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();

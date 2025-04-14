@@ -212,6 +212,7 @@ void UMetaHumanGroomPipeline::AssembleItem(
 					if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
 					{
 						AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, OuterForGeneratedObjects);
+						AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), AssemblyMaterial->GetName());
 					}
 
 					InstanceParameterOutput.Parameters.AddProperties(ParameterProperties);

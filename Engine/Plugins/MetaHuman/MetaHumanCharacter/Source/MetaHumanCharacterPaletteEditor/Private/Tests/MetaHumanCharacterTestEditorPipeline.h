@@ -32,6 +32,12 @@ public:
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
+	virtual bool TryUnpackInstanceAssets(
+		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		FInstancedStruct& AssemblyOutput,
+		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
+		const FString& TargetFolder) const override;
+
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
 	virtual TSubclassOf<AActor> GetEditorActorClass() const override;

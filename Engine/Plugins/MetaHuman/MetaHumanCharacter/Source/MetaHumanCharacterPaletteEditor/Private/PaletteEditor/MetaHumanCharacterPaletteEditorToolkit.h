@@ -45,7 +45,7 @@ private:
 	
 	void Build();
 	void UpdatePreviewActor();
-	void OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status, TArray<struct FMetaHumanGeneratedAssetMetadata>&& Metadata);
+	void OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status);
 
 	// The preview scene displayed in the viewport of the asset editor.
 	TUniquePtr<FPreviewScene> PreviewScene;

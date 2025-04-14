@@ -65,6 +65,18 @@ public:
 		const FOnUnpackComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets,);
 
+	/**
+	 * IMPORTANT: Don't call this directly. Call TryUnpack on the Instance.
+	 * 
+	 * Unpacks any assets generated during Assembly and contained in the Instance itself.
+	 */
+	virtual bool TryUnpackInstanceAssets(
+		TNotNull<UMetaHumanCharacterInstance*> Instance,
+		FInstancedStruct& AssemblyOutput,
+		TArray<FMetaHumanGeneratedAssetMetadata>& AssemblyAssetMetadata,
+		const FString& TargetFolder) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::TryUnpackInstanceAssets,return false;);
+
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
 	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCollectionPipeline*> GetRuntimePipeline() const;
 
