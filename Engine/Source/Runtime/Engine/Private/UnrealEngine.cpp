@@ -13716,7 +13716,7 @@ void UEngine::GetDynamicResolutionCurrentStateInfos(FDynamicResolutionStateInfos
 			ForceResolutionFraction = CVarForceDynamicResScreenPercentage.GetValueOnGameThread() / 100.0f;
 		#endif
 
-		if (!DynamicResolutionState.IsValid() || !DynamicResolutionState->IsSupported())
+		if (!DynamicResolutionState.IsValid())
 		{
 			return;
 		}
@@ -13729,6 +13729,10 @@ void UEngine::GetDynamicResolutionCurrentStateInfos(FDynamicResolutionStateInfos
 			OutInfos.ResolutionFractionUpperBounds = DynamicResolutionState->GetResolutionFractionsUpperBoundBudgetValue();
 		}
 		#endif
+		else if (!DynamicResolutionState->IsSupported())
+		{
+			return;
+		}
 		else if (DynamicResolutionState->IsEnabled())
 		{
 			OutInfos.Status = EDynamicResolutionStatus::Enabled;
