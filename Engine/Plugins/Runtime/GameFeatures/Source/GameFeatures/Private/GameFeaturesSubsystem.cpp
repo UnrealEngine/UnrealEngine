@@ -1937,6 +1937,66 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(const FString& PluginURL
 	}
 }
 
+void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsTerminated& CompleteDelegate)
+{
+	struct FContext
+	{
+		TMap<FString, UE::GameFeatures::FResult> Results;
+		FMultipleGameFeaturePluginsTerminated CompleteDelegate;
+
+		int32 NumPluginsTerminated = 0;
+		bool bPushedTagsBroadcast = false;
+
+		FContext()
+		{
+			if (!IsEngineExitRequested())
+			{
+				UGameplayTagsManager::Get().PushDeferOnGameplayTagTreeChangedBroadcast();
+				bPushedTagsBroadcast = true;
+			}
+			else if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
+			{
+				TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
+				bPushedTagsBroadcast = true;
+			}
+		}
+
+		~FContext()
+		{
+			if (bPushedTagsBroadcast)
+			{
+				if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
+				{
+					TagsManager->PopDeferOnGameplayTagTreeChangedBroadcast();
+				}
+			}
+
+			CompleteDelegate.ExecuteIfBound(Results);
+		}
+	};
+	TSharedRef<FContext> Context = MakeShared<FContext>();
+	Context->CompleteDelegate = CompleteDelegate;
+
+	Context->Results.Reserve(PluginURLs.Num());
+	for (const FString& PluginURL : PluginURLs)
+	{
+		Context->Results.Add(PluginURL, MakeError("Pending"));
+	}
+
+	const int32 NumPlugins = PluginURLs.Num();
+	UE_LOG(LogGameFeatures, Log, TEXT("Terminating %i GFPs"), NumPlugins);
+
+	for (const FString& PluginURL : PluginURLs)
+	{
+		TerminateGameFeaturePlugin(PluginURL, FGameFeaturePluginTerminateComplete::CreateLambda([Context, PluginURL](const UE::GameFeatures::FResult& Result)
+		{
+			Context->Results.Add(PluginURL, Result);
+			++Context->NumPluginsTerminated;
+			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Finished Terminating %i GFPs"), Context->NumPluginsTerminated);
+		}));
+	}
+}
+
 void UGameFeaturesSubsystem::CancelGameFeatureStateChange(const FString& PluginURL)
 {
 	CancelGameFeatureStateChange(PluginURL, FGameFeaturePluginChangeStateComplete());
