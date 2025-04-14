@@ -5,7 +5,7 @@ using System.IO;
 
 public class nghttp2 : ModuleRules
 {
-	protected readonly string Version = "1.47.0";
+	protected readonly string Version = "1.64.0";
 
 	public nghttp2(ReadOnlyTargetRules Target) : base(Target)
 	{
