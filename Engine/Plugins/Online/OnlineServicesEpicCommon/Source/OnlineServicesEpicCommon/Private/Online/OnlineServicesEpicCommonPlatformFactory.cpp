@@ -6,6 +6,7 @@
 #include "Online/OnlineExecHandler.h"
 #include "Online/OnlineServicesEpicCommon.h"
 
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Fork.h"
 #include "Misc/LazySingleton.h"
@@ -134,6 +135,30 @@ FString FOnlineServicesEpicCommonPlatformFactory::LoadEOSPlatformConfig(IEOSSDKM
 		PlatformConfig.bWindowsEnableOverlayD3D9 = true;
 		PlatformConfig.bWindowsEnableOverlayD3D10 = true;
 		PlatformConfig.bWindowsEnableOverlayOpenGL = true;
+	}
+
+	// After we have loaded the platform config, we'll check to see if there is any command-line overrides present
+
+	FString SandboxIdOverride;
+	// Get the -epicsandboxid argument. This generally comes from EGS.
+	bool bHasSandboxIdOverride = FParse::Value(FCommandLine::Get(), TEXT("EpicSandboxId="), SandboxIdOverride);
+	// Prefer -EpicSandboxIdOverride over previous.
+	bHasSandboxIdOverride |= FParse::Value(FCommandLine::Get(), TEXT("EpicSandboxIdOverride="), SandboxIdOverride);
+
+	if (bHasSandboxIdOverride)
+	{
+		PlatformConfig.SandboxId = SandboxIdOverride;
+	}
+
+	FString DeploymentIdOverride;
+	// Get the -epicdeploymentid argument. This generally comes from EGS.
+	bool bHasDeploymentIdOverride = FParse::Value(FCommandLine::Get(), TEXT("EpicDeploymentId="), DeploymentIdOverride);
+	// Prefer -EpicDeploymentIdOverride over previous.
+	bHasDeploymentIdOverride |= FParse::Value(FCommandLine::Get(), TEXT("EpicDeploymentIdOverride="), DeploymentIdOverride);
+
+	if (bHasDeploymentIdOverride)
+	{
+		PlatformConfig.DeploymentId = DeploymentIdOverride;
 	}
 
 	if (!SDKManager->AddPlatformConfig(PlatformConfig))
