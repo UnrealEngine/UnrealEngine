@@ -18,6 +18,13 @@ const FIoStatus FIoStatus::Ok		{ EIoErrorCode::Ok,				TEXT("OK")				};
 const FIoStatus FIoStatus::Unknown	{ EIoErrorCode::Unknown,		TEXT("Unknown Status")	};
 const FIoStatus FIoStatus::Invalid	{ EIoErrorCode::InvalidCode,	TEXT("Invalid Code")	};
 
+extern const TCHAR* const* GetIoErrorText_ErrorCodeText;
+
+const TCHAR* GetIoErrorText(EIoErrorCode ErrorCode)
+{
+	return GetIoErrorText_ErrorCodeText[static_cast<uint32>(ErrorCode)];
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 FIoStatus::FIoStatus()

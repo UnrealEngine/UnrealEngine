@@ -37,12 +37,7 @@ enum class EIoErrorCode
 };
 
 /** Get I/O error code description. */
-inline const TCHAR* GetIoErrorText(EIoErrorCode ErrorCode)
-{
-	extern CORE_API const TCHAR* const* GetIoErrorText_ErrorCodeText;
-
-	return GetIoErrorText_ErrorCodeText[static_cast<uint32>(ErrorCode)];
-}
+CORE_API const TCHAR* GetIoErrorText(EIoErrorCode ErrorCode);
 
 ///////////////////////////////////////////////////////////////////////////////
 
