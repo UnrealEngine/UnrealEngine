@@ -6,9 +6,10 @@
 #include "AutomationScreenshotOptions.h"
 #include "Containers/EnumAsByte.h"
 #include "Engine/EngineBaseTypes.h"
+#include "UObject/ObjectPtr.h"
 #include "InterchangeImportTestStepBase.generated.h"
 
-class ACameraActor;
+class UInterchangeImportTestPlan;
 class FAutomationTestExecutionInfo;
 struct FInterchangeImportTestData;
 struct FInterchangeTestFunction;
@@ -61,7 +62,8 @@ public:
 	/** An array of results to check against */
 	UPROPERTY(EditAnywhere, Category = General)
 	TArray<FInterchangeTestFunction> Tests;
-
+	
+	TObjectPtr<UInterchangeImportTestPlan> ParentTestPlan = nullptr;
 public:
 	virtual TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr>
 		StartStep(FInterchangeImportTestData& Data) PURE_VIRTUAL(UInterchangeImportTestStepBase::StartStep, return {}; );
@@ -73,6 +75,7 @@ public:
 	virtual bool CanEditPipelineSettings() const PURE_VIRTUAL(UInterchangeImportTestStepBase::CanEditPipelineSettings, return false; );
 	virtual void EditPipelineSettings() PURE_VIRTUAL(UInterchangeImportTestStepBase::EditPipelineSettings);
 	virtual void ClearPipelineSettings() PURE_VIRTUAL(UInterchangeImportTestStepBase::ClearPipelineSettings);
+	virtual bool IsUsingOverridePipelines(bool bCheckForValidPipelines) const PURE_VIRTUAL(UInterchangeImportTestStepBase::IsUsingOverridePipelines, return false; );
 
 	bool PerformTests(FInterchangeImportTestData& Data, FAutomationTestBase* CurrentTest);
 protected:

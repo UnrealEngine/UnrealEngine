@@ -4,7 +4,7 @@
 #include "InterchangePipelineBase.h"
 #include "ScopedTransaction.h"
 
-void FInterchangeTestPlanPipelineSettings::UpdatePipelines(const TArray<UInterchangePipelineBase*>& InPipelines)
+void FInterchangeTestPlanPipelineSettings::UpdatePipelines(const TArray<UInterchangePipelineBase*>& InPipelines, bool bTransactional /*= true*/)
 {
 	if (ensure(ParentTestStep))
 	{
@@ -13,18 +13,45 @@ void FInterchangeTestPlanPipelineSettings::UpdatePipelines(const TArray<UInterch
 		CustomPipelines.Empty(InPipelines.Num());
 		for (const UInterchangePipelineBase* Pipeline : InPipelines)
 		{
-			CustomPipelines.Emplace(DuplicateObject<UInterchangePipelineBase>(Pipeline, ParentTestStep->GetOuter()));
+			CustomPipelines.Emplace(DuplicateObject<UInterchangePipelineBase>(Pipeline, ParentTestStep));
+		}
+		if (!bTransactional)
+		{
+			ScopedTransaction.Cancel();
 		}
 	}
 }
 
-void FInterchangeTestPlanPipelineSettings::ClearPipelines()
+void FInterchangeTestPlanPipelineSettings::UpdatePipelines(const TArray<TObjectPtr<UInterchangePipelineBase>>& InPipelines, bool bTransactional /*= true*/)
 {
 	if (ensure(ParentTestStep))
+	{
+		FScopedTransaction ScopedTransaction(NSLOCTEXT("InterchangeTestPlanPipelineSettings", "UpdatePipelineSettings", "Update Pipeline Settings"));
+		ParentTestStep->Modify();
+
+		CustomPipelines.Empty(InPipelines.Num());
+		for (const TObjectPtr<UInterchangePipelineBase>& Pipeline : InPipelines)
+		{
+			CustomPipelines.Emplace(DuplicateObject<UInterchangePipelineBase>(Pipeline, ParentTestStep));
+		}
+		if (!bTransactional)
+		{
+			ScopedTransaction.Cancel();
+		}
+	}
+}
+
+void FInterchangeTestPlanPipelineSettings::ClearPipelines(bool bTransactional /*= true*/)
+{
+	if (ensure(ParentTestStep) && !CustomPipelines.IsEmpty())
 	{
 		FScopedTransaction ScopedTransaction(NSLOCTEXT("InterchangeTestPlanPipelineSettings", "ClearPipelineSettings", "Clear Pipeline Settings"));
 		ParentTestStep->Modify();
 		CustomPipelines.Empty();
+		if (!bTransactional)
+		{
+			ScopedTransaction.Cancel();
+		}
 	}
 }
 

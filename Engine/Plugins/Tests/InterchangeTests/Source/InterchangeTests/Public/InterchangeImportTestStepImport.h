@@ -2,22 +2,47 @@
 
 #pragma once
 
+#include "Delegates/DelegateCombinations.h"
+#include "InterchangeImportTestPlan.h"
 #include "InterchangeImportTestStepBase.h"
-#include "UObject/StrongObjectPtr.h"
 #include "InterchangeTestPlanPipelineSettings.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include "InterchangeImportTestStepImport.generated.h"
 
+class UInterchangeTranslatorBase;
 class UInterchangePipelineBase;
+class UInterchangeBaseNodeContainer;
 class UWorld;
 
-UCLASS(BlueprintType, AutoExpandCategories = ("General", "Screenshot Comparison"), Meta = (DisplayName = "Import a file"))
+class UInterchangeImportTestStepImport;
+
+enum class EImportStepDataChangeType : uint8
+{
+	Unknown,
+	SourceFile,
+	PipelineSettings,
+	ImportIntoLevel,
+};
+
+struct FImportStepChangedData
+{
+public:
+	EImportStepDataChangeType ChangeType;
+
+	UInterchangeImportTestStepImport* ImportStep = nullptr;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnImportTestStepDataChanged, FImportStepChangedData)
+
+
+UCLASS(BlueprintType, Meta = (DisplayName = "Import a file"))
 class INTERCHANGETESTS_API UInterchangeImportTestStepImport : public UInterchangeImportTestStepBase
 {
 	GENERATED_BODY()
 
 public:
-	UInterchangeImportTestStepImport(const FObjectInitializer& InObjectInitializer);
+	UInterchangeImportTestStepImport();
 
 	/** The source file to import (path relative to the json script) */
 	UPROPERTY(EditAnywhere, Category = General)
@@ -38,21 +63,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = General)
 	bool bEmptyDestinationFolderPriorToImport = true;
 
-	/** Whether imported assets should be saved and freshly reloaded after import */
-	UPROPERTY(EditAnywhere, Category = General, meta=(EditCondition="!bImportIntoLevel"))
-	bool bSaveThenReloadImportedAssets = true;
-
 	/**  Whether we should use the import into level workflow */
 	UPROPERTY(EditAnywhere, Category = General)
 	bool bImportIntoLevel = false;
 
-	/**  Screen Shot Comparison when Importing in Level */
-	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (AllowedClasses = "/Script/Engine.World", EditCondition = "bImportIntoLevel"))
-	FSoftObjectPath WorldPath;
+	/**  Whether screenshot would be taken at this stage. */
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison")
+	bool bTakeScreenshot = false;
 
-	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bImportIntoLevel"))
+	/**  Screen Shot Settings */
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bTakeScreenshot"))
 	FInterchangeTestScreenshotParameters ScreenshotParameters;
 
+	FOnImportTestStepDataChanged OnImportTestStepDataChanged;
 public:
 	// UInterchangeImportTestStepBase interface
 	virtual TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr>
@@ -65,13 +88,23 @@ public:
 	virtual bool CanEditPipelineSettings() const override;
 	virtual void EditPipelineSettings() override;
 	virtual void ClearPipelineSettings() override;
+	virtual bool IsUsingOverridePipelines(bool bCheckForValidPipelines) const override;
 
 	bool ShouldImportIntoLevelChangeRequireMessageBox() const;
 
+	virtual void PostLoad() override;
+
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
+	
+	TArray<TObjectPtr<UInterchangePipelineBase>> GetCurrentPipelinesOrDefault() const;
+private:
+	void BroadcastImportStepChangedEvent(EImportStepDataChangeType ChangeType);
 
 private:
-	TStrongObjectPtr<UWorld> TransientWorld;
+	UPROPERTY()
+	FString LastSourceFileExtension;
+
 };

@@ -3,6 +3,7 @@
 #include "InterchangeTestPlanPipelineSettings.h"
 #include "InterchangeImportTestStepBase.h"
 #include "InterchangeImportTestStepImport.h"
+#include "InterchangeImportTestStepReimport.h"
 #include "InterchangePipelineBase.h"
 
 #include "DetailWidgetRow.h"
@@ -12,8 +13,11 @@
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeTestPipelineSettings"
 
@@ -84,6 +88,44 @@ void FInterchangeTestPlanPipelineSettingsLayout::CustomizeHeader(TSharedRef<IPro
 							return LOCTEXT("PipelineSettingsLayout_Clear", "Clear");
 						})
 					.OnClicked(this, &FInterchangeTestPlanPipelineSettingsLayout::ClearModifiedPipelineSettings)
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(4.0, 2.0)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+					.Visibility_Lambda([this]() 
+					{
+						if (FInterchangeTestPlanPipelineSettings* PipelineSettings = GetStruct())
+						{
+							if (UInterchangeImportTestStepBase* TestStep = PipelineSettings->ParentTestStep.Get())
+							{
+								constexpr bool bCheckForValidPipelines = false;
+								if (!TestStep->IsUsingOverridePipelines(bCheckForValidPipelines))
+								{
+									return EVisibility::Visible;
+								}
+							}
+						}
+						return EVisibility::Collapsed;
+					})
+					.Text_Lambda([this]()
+					{
+						if (FInterchangeTestPlanPipelineSettings* PipelineSettings = GetStruct())
+						{
+							if (PipelineSettings->CustomPipelines.IsEmpty())
+							{
+								return LOCTEXT("PipelineSettingsCountEmptyText", "Pipeline Count : Empty");
+							}
+
+							return FText::Format(LOCTEXT("PipelineSettingsCountText", "Pipeline Count : {0}"), PipelineSettings->CustomPipelines.Num());
+						}
+
+						return FText::GetEmpty();
+					})
+					.Font(IDetailLayoutBuilder::GetDetailFont())
 			]
 	];
 }

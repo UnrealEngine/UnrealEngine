@@ -14,16 +14,80 @@
 #include "InterchangeImportTestData.h"
 #include "InterchangeImportTestPlan.h"
 #include "InterchangeImportTestStepBase.h"
+#include "InterchangeImportTestStepImport.h"
+#include "InterchangeImportTestStepReimport.h"
 #include "Misc/AutomationTest.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
 
+namespace InterchangeAutomationTestUtils::Private
+{
+	TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResultPtr> StartCurrentStep(FInterchangeAutomationTestStepData& TestStepData)
+	{
+		if (TestStepData.bIsReimportStep)
+		{
+			if (ensure(TestStepData.TestPlanData.TestPlan->ReimportStack.IsValidIndex(TestStepData.StepIndex)))
+			{
+				return TestStepData.TestPlanData.TestPlan->ReimportStack[TestStepData.StepIndex]->StartStep(TestStepData.TestPlanData);
+			}
+			
+			return { nullptr, nullptr };
+		}
+		else
+		{
+			return TestStepData.TestPlanData.TestPlan->ImportStep->StartStep(TestStepData.TestPlanData);
+		}
+	}
+
+	void FinishCurrentStep(FInterchangeAutomationTestStepData& TestStepData, FAutomationTestBase* CurrentTest)
+	{
+		if (TestStepData.bIsReimportStep)
+		{
+			TestStepData.TestPlanData.TestPlan->ReimportStack[TestStepData.StepIndex]->FinishStep(TestStepData.TestPlanData, CurrentTest);
+		}
+		else
+		{
+			TestStepData.TestPlanData.TestPlan->ImportStep->FinishStep(TestStepData.TestPlanData, CurrentTest);
+		}
+	}
+
+	FString GetContextString(const FInterchangeAutomationTestStepData& TestStepData)
+	{
+		if (TestStepData.bIsReimportStep)
+		{
+			return TestStepData.TestPlanData.AssetName.ToString() + TEXT(": ") + TestStepData.TestPlanData.TestPlan->ReimportStack[TestStepData.StepIndex]->GetContextString();
+		}
+		else
+		{
+			return TestStepData.TestPlanData.AssetName.ToString() + TEXT(": ") + TestStepData.TestPlanData.TestPlan->ImportStep->GetContextString();
+		}
+	}
+
+	FString GetScreenshotNameString(const FInterchangeAutomationTestStepData& TestStepData)
+	{
+		if (TestStepData.bIsReimportStep)
+		{
+			return FString::Printf(TEXT("%s_ReimportStep_%d"), *TestStepData.TestPlanData.AssetName.ToString(), TestStepData.StepIndex);
+		}
+		else
+		{
+			return FString::Printf(TEXT("%s_ImportStep"), *TestStepData.TestPlanData.AssetName.ToString());
+		}
+	}
+}
+
+
 bool FInterchangeIntializeStepCommand::Update()
 {
+	using namespace InterchangeAutomationTestUtils::Private;
+
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	TestStepData->bIsReimportStep = bIsReimport;
 	TestStepData->StepIndex = StepIndex;
 	TestStepData->TestPlanData.ImportedAssets.Empty();
-	TestStepData->Results = TestStepData->TestPlanData.TestPlan->Steps[TestStepData->StepIndex]->StartStep(TestStepData->TestPlanData);
+	TestStepData->Results = StartCurrentStep(*TestStepData);
+
 	if (UE::Interchange::FAssetImportResultPtr AssetImportResults = TestStepData->Results.Get<0>())
 	{
 		AssetImportResults->WaitUntilDone();
@@ -39,10 +103,12 @@ bool FInterchangeIntializeStepCommand::Update()
 
 bool FInterchangeInterStepCollectResultCommand::Update()
 {
+	using namespace InterchangeAutomationTestUtils::Private;
 	if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
 	{
-		FString Context = TestStepData->TestPlanData.AssetData.AssetName.ToString() + TEXT(": ") + TestStepData->TestPlanData.TestPlan->Steps[TestStepData->StepIndex]->GetContextString();
-		CurrentTest->PushContext(Context);
+		const FString ContextString = GetContextString(*TestStepData);
+
+		CurrentTest->PushContext(ContextString);
 
 		// Fill out list of result objects in the data object.
 		// These are the UObject* results corresponding to imported assets.
@@ -89,6 +155,24 @@ bool FInterchangeInterStepCollectResultCommand::Update()
 		{
 			TestStepData->TestPlanData.InterchangeResults->SetFlags(RF_Standalone);
 		}
+
+		{
+			for (int32 ResultObjectIndex = 0; ResultObjectIndex < TestStepData->TestPlanData.ResultObjects.Num(); ++ResultObjectIndex)
+			{
+				UObject* ResultObject = TestStepData->TestPlanData.ResultObjects[ResultObjectIndex];
+				if (UWorld* World = Cast<UWorld>(ResultObject))
+				{
+					if (TestStepData->TestPlanData.TestPlan->GetCurrentWorld() == World)
+					{
+						continue;
+					}
+					else
+					{
+						ResultObject->SetFlags(RF_Standalone);
+					}
+				}
+			}
+		}
 	}
 	return true;
 }
@@ -99,7 +183,7 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 	{
 		TestStepData->RequiredScreenshotCount++;
 		TArray<AActor*> ActorsInLevel;
-		
+
 		if (ScreenshotParameters.bAutoFocus)
 		{
 			for (UObject* Object : TestStepData->TestPlanData.ResultObjects)
@@ -173,7 +257,7 @@ bool FInterchangeSetupScreenshotViewportCommand::Update()
 				GEditor->MoveViewportCamerasToActor(ActorsInLevel, bActiveViewportOnly);
 			}
 		}
-		else 
+		else
 		{
 			TestStepData->bCanTakeScreenshot = false;
 			CurrentTest->AddError(TEXT("Current Scene could not focus on required actors. Screenshot will not be captured."));
@@ -191,10 +275,11 @@ bool FInterchangeCaptureScreenshotCommand::Update()
 
 	if (TestStepData->ScreenshotTask == nullptr)
 	{
-		const FString ScreenshotNameString = FString::Printf(TEXT("%s_%d"), *TestStepData->TestPlanData.AssetData.AssetName.ToString(), TestStepData->StepIndex);
-		TestStepData->ScreenshotTask = UAutomationBlueprintFunctionLibrary::TakeHighResScreenshot(1280, 720, ScreenshotNameString, nullptr, false, false, ScreenshotParameters.ComparisonTolerance);
+		using namespace InterchangeAutomationTestUtils::Private;
+
+		TestStepData->ScreenshotTask = UAutomationBlueprintFunctionLibrary::TakeHighResScreenshot(1280, 720, GetScreenshotNameString(*TestStepData), nullptr, false, false, ScreenshotParameters.ComparisonTolerance);
 	}
-	
+
 	if (TestStepData->ScreenshotTask && !TestStepData->ScreenshotTask->IsValidTask())
 	{
 		if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
@@ -216,6 +301,8 @@ bool FInterchangeCaptureScreenshotCommand::Update()
 
 bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
 {
+	using namespace InterchangeAutomationTestUtils::Private;
+
 	FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest();
 
 	// Restore Viewport Parameters
@@ -226,7 +313,8 @@ bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
 	TestStepData->ScreenshotTask = nullptr;
 	TestStepData->bCanTakeScreenshot = false;
 
-	TestStepData->TestPlanData.TestPlan->Steps[TestStepData->StepIndex]->FinishStep(TestStepData->TestPlanData, CurrentTest);
+	FinishCurrentStep(*TestStepData, CurrentTest);
+
 	if (TestStepData->TestPlanData.InterchangeResults)
 	{
 		// Populate the automation test execution info with the interchange import results
@@ -271,7 +359,51 @@ bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
 	{
 		GEditor->Trans->Reset(FText::FromString("Discard undo history during Automation testing."));
 	}
+
+	{
+		TArray<int32> RemoveObjectIndices;
+		for (int32 ResultObjectIndex = 0; ResultObjectIndex < TestStepData->TestPlanData.ResultObjects.Num(); ++ResultObjectIndex)
+		{
+			UObject* ResultObject = TestStepData->TestPlanData.ResultObjects[ResultObjectIndex];
+
+			if (UWorld* World = Cast<UWorld>(ResultObject))
+			{
+				if (TestStepData->TestPlanData.TestPlan->GetCurrentWorld() == World)
+				{
+					continue;
+				}
+				else
+				{
+					ResultObject->ClearFlags(RF_Standalone);
+					RemoveObjectIndices.Add(ResultObjectIndex);
+				}
+			}
+		}
+
+		for (int32 RemoveIndex = RemoveObjectIndices.Num() - 1; RemoveIndex >= 0; --RemoveIndex)
+		{
+			TestStepData->TestPlanData.ResultObjects.RemoveAt(RemoveObjectIndices[RemoveIndex]);
+		}
+	}
+
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+	{
+		TArray<int32> RemoveObjectIndices;
+		for (int32 ResultObjectIndex = 0; ResultObjectIndex < TestStepData->TestPlanData.ResultObjects.Num(); ++ResultObjectIndex)
+		{
+			UObject* ResultObject = TestStepData->TestPlanData.ResultObjects[ResultObjectIndex];
+			if (ResultObject && ResultObject->HasAllFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			{
+				RemoveObjectIndices.Add(ResultObjectIndex);
+			}
+		}
+
+		for (int32 RemoveIndex = RemoveObjectIndices.Num() - 1; RemoveIndex >= 0; --RemoveIndex)
+		{
+			TestStepData->TestPlanData.ResultObjects.RemoveAt(RemoveObjectIndices[RemoveIndex]);
+		}
+	}
 
 	return true;
 }
@@ -280,10 +412,32 @@ bool FInterchangeInterStepPerformTestsAndCollectGarbageCommand::Update()
 bool FInterchangeTestCleanUpCommand::Update()
 {
 	TArray<UObject*> ObjectsToDelete;
+	TArray<UWorld*> WorldsToDelete;
 	ObjectsToDelete.Reserve(ObjectsToDelete.Max() + TestStepData->TestPlanData.ResultObjects.Num());
 	for (UObject* ResultObject : TestStepData->TestPlanData.ResultObjects)
 	{
-		if (AActor* Actor = Cast<AActor>(ResultObject))
+		if (!ResultObject)
+		{
+			continue;
+		}
+
+		if (ResultObject->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		{
+			continue;
+		}
+
+		if (UWorld* World = Cast<UWorld>(ResultObject))
+		{
+			if (TestStepData->TestPlanData.TestPlan->GetCurrentWorld() == World)
+			{
+				continue;
+			}
+			else
+			{
+				WorldsToDelete.Add(World);
+			}
+		}
+		else if (AActor* Actor = Cast<AActor>(ResultObject))
 		{
 			constexpr bool bShouldModifyLevel = true;
 			Actor->GetWorld()->EditorDestroyActor(Actor, bShouldModifyLevel);
@@ -292,21 +446,38 @@ bool FInterchangeTestCleanUpCommand::Update()
 		}
 		else
 		{
-			if (ResultObject && !ResultObject->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
-			{
-				ObjectsToDelete.Add(ResultObject);
-			}
+			ObjectsToDelete.Add(ResultObject);
 		}
 	}
+
 	//Make sure all compilation is done before deleting some objects
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
+	for (UWorld* WorldToDelete : WorldsToDelete)
+	{
+		if (!WorldToDelete->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		{
+			GEngine->DestroyWorldContext(WorldToDelete);
+			WorldToDelete->DestroyWorld(true);
+		}
+	}
+
 	constexpr bool bShowConfirmation = false;
 	ObjectTools::ForceDeleteObjects(ObjectsToDelete, bShowConfirmation);
+
+	// Destroy Transient World or reload the custom level
+	TestStepData->TestPlanData.TestPlan->CleanupLevel();
+
+	if (!TestStepData->PendingDeleteDirectoryPath.IsEmpty())
+	{
+		constexpr bool bRequireExists = false;
+		constexpr bool bDeleteRecursively = true;
+		IFileManager::Get().DeleteDirectory(*TestStepData->PendingDeleteDirectoryPath, bRequireExists, bDeleteRecursively);
+	}
+
 	return true;
 
 }
-
 
 bool FInterchangeTestAutomationTestSuccessCommand::Update()
 {

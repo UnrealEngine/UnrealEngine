@@ -11,10 +11,12 @@
 #include "InterchangeImportTestData.h"
 #include "InterchangeImportTestPlan.h"
 #include "InterchangeImportTestStepBase.h"
+#include "InterchangeImportTestStepImport.h"
+#include "InterchangeImportTestStepReimport.h"
 #include "Misc/AutomationTest.h"
-#include "Tests/AutomationCommon.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "Tests/AutomationCommon.h"
 
 IMPLEMENT_CUSTOM_COMPLEX_AUTOMATION_TEST(FInterchangeImportTest, FAutomationTestBase, UE::Interchange::FInterchangeImportTestPlanStaticHelpers::GetBeautifiedTestName(), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -76,12 +78,12 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 
 	TSharedPtr<FInterchangeAutomationTestStepData, ESPMode::ThreadSafe> AutomationTestStepData = MakeShared<FInterchangeAutomationTestStepData, ESPMode::ThreadSafe>();
 	
-	FName PackageName = FName(FPaths::GetBaseFilename(Path, false));
-	FName PackagePath = FName(FPaths::GetPath(Path));
-	FName AssetName = FName(FPaths::GetBaseFilename(Path, true));
-	FTopLevelAssetPath ClassName = UInterchangeImportTestPlan::StaticClass()->GetClassPathName();
-	AutomationTestStepData->TestPlanData.AssetData = FAssetData(PackageName, PackagePath, AssetName, ClassName);
-	AutomationTestStepData->TestPlanData.TestPlan = CastChecked<UInterchangeImportTestPlan>(AutomationTestStepData->TestPlanData.AssetData.GetAsset());
+	const FName PackageName = FName(FPaths::GetBaseFilename(Path, false));
+	const FName PackagePath = FName(FPaths::GetPath(Path));
+	const FName AssetName = FName(FPaths::GetBaseFilename(Path, true));
+	const FTopLevelAssetPath ClassName = UInterchangeImportTestPlan::StaticClass()->GetClassPathName();
+	AutomationTestStepData->TestPlanData = FInterchangeImportTestData(PackageName, PackagePath, AssetName, ClassName);
+	AutomationTestStepData->TestPlanData.TestPlan = CastChecked<UInterchangeImportTestPlan>(AutomationTestStepData->TestPlanData.GetAsset());
 	
 	if (!ensure(AutomationTestStepData->TestPlanData.TestPlan))
 	{
@@ -91,9 +93,11 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 
 	// Base path to import assets to
 
-	FString SubDirToUse = TEXT("Interchange/ImportTest/");
-	FString BasePackagePath = FString(TEXT("/Temp/")) / SubDirToUse;
-	FString BaseFilePath = FPaths::ProjectSavedDir() / SubDirToUse;
+	const FString SubDirToUse = TEXT("Interchange/Temp/ImportTest/");
+	const FString BasePackagePath = FPaths::Combine(TEXT("/Game/Tests"), SubDirToUse);
+	const FString BaseFilePath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Tests"), SubDirToUse);
+
+	AutomationTestStepData->PendingDeleteDirectoryPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Tests/Interchange/Temp/"));
 
 	// Clear out the folder contents before we do anything else
 
@@ -101,7 +105,7 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 	constexpr bool bDeleteRecursively = true;
 	IFileManager::Get().DeleteDirectory(*BaseFilePath, bRequireExists, bDeleteRecursively);
 
-	FString TestPlanAssetName = AutomationTestStepData->TestPlanData.AssetData.AssetName.ToString().Replace(TEXT("/"), TEXT("_"));
+	FString TestPlanAssetName = AutomationTestStepData->TestPlanData.AssetName.ToString().Replace(TEXT("/"), TEXT("_"));
 	AutomationTestStepData->TestPlanData.DestAssetPackagePath = BasePackagePath / TestPlanAssetName;
 	AutomationTestStepData->TestPlanData.DestAssetFilePath = BaseFilePath / TestPlanAssetName;
 	const bool bAddRecursively = true;
@@ -111,37 +115,73 @@ bool FInterchangeImportTest::RunTest(const FString& Path)
 	AutomationTestStepData->bSuccess = true;
 
 	const bool bRunSynchornously = AutomationTestStepData->TestPlanData.TestPlan->IsRunningSynchornously();
-	for (int32 TestStepIndex = 0; TestStepIndex < AutomationTestStepData->TestPlanData.TestPlan->Steps.Num(); ++TestStepIndex)
+
+	// If it is a level import, custom level or transient world is made available for the import.
+	AutomationTestStepData->TestPlanData.TestPlan->SetupLevelForImport();
+	
+	// Import
+	if (UInterchangeImportTestStepImport* TestStepImport = AutomationTestStepData->TestPlanData.TestPlan->ImportStep)
 	{
-		if (UInterchangeImportTestStepBase* TestStepBase = AutomationTestStepData->TestPlanData.TestPlan->Steps[TestStepIndex])
+		constexpr bool bIsReimportStep = false;
+		ADD_COMMAND(FInterchangeIntializeStepCommand(AutomationTestStepData.ToSharedRef(), bIsReimportStep, -1));
+		ADD_COMMAND(FInterchangeInterStepCollectResultCommand(AutomationTestStepData.ToSharedRef()));
+
+		// Screenshot Tests should only be performed via Test Automation Window
+		if (!bRunSynchornously && TestStepImport->HasScreenshotTest())
 		{
-			ADD_COMMAND(FInterchangeIntializeStepCommand(AutomationTestStepData.ToSharedRef(), TestStepIndex));
-			ADD_COMMAND(FInterchangeInterStepCollectResultCommand(AutomationTestStepData.ToSharedRef()));
+			// Wait so that all the materials applied to actors would be visible in the screenshot.
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 
-			// Screenshot Tests should only be performed via Test Automation Window
-			if (!bRunSynchornously && TestStepBase->HasScreenshotTest())
+			const FInterchangeTestScreenshotParameters ScreenshotParameters = TestStepImport->GetScreenshotParameters();
+
+			// Focuses camera on relevant actors in the scene.
+			ADD_LATENT_AUTOMATION_COMMAND(FInterchangeSetupScreenshotViewportCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
+
+			// Camera Viewport Transition Time.
+			ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+
+			// Send a request for screenshot and wait until comparison is finished.
+			ADD_LATENT_AUTOMATION_COMMAND(FInterchangeCaptureScreenshotCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
+		}
+
+		ADD_COMMAND(FInterchangeInterStepPerformTestsAndCollectGarbageCommand(AutomationTestStepData.ToSharedRef()));
+	}
+
+	// Reimport 
+	{
+		constexpr bool bIsReimportStep = true;
+		for (int32 TestStepIndex = 0; TestStepIndex < AutomationTestStepData->TestPlanData.TestPlan->ReimportStack.Num(); ++TestStepIndex)
+		{
+			if (UInterchangeImportTestStepReimport* ReimportTestStep = AutomationTestStepData->TestPlanData.TestPlan->ReimportStack[TestStepIndex])
 			{
-				// Wait so that all the materials applied to actors would be visible in the screenshot.
-				ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
-				
-				const FInterchangeTestScreenshotParameters ScreenshotParameters = TestStepBase->GetScreenshotParameters();
+				ADD_COMMAND(FInterchangeIntializeStepCommand(AutomationTestStepData.ToSharedRef(), bIsReimportStep, TestStepIndex));
+				ADD_COMMAND(FInterchangeInterStepCollectResultCommand(AutomationTestStepData.ToSharedRef()));
 
-				// Focuses camera on relevant actors in the scene.
-				ADD_LATENT_AUTOMATION_COMMAND(FInterchangeSetupScreenshotViewportCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
-				
-				// Camera Viewport Transition Time.
-				ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+				// Screenshot Tests should only be performed via Test Automation Window
+				if (!bRunSynchornously && ReimportTestStep->HasScreenshotTest())
+				{
+					// Wait so that all the materials applied to actors would be visible in the screenshot.
+					ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 
-				// Send a request for screenshot and wait until comparison is finished.
-				ADD_LATENT_AUTOMATION_COMMAND(FInterchangeCaptureScreenshotCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
+					const FInterchangeTestScreenshotParameters ScreenshotParameters = ReimportTestStep->GetScreenshotParameters();
+
+					// Focuses camera on relevant actors in the scene.
+					ADD_LATENT_AUTOMATION_COMMAND(FInterchangeSetupScreenshotViewportCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
+
+					// Camera Viewport Transition Time.
+					ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+
+					// Send a request for screenshot and wait until comparison is finished.
+					ADD_LATENT_AUTOMATION_COMMAND(FInterchangeCaptureScreenshotCommand(AutomationTestStepData.ToSharedRef(), ScreenshotParameters));
+				}
+
+				ADD_COMMAND(FInterchangeInterStepPerformTestsAndCollectGarbageCommand(AutomationTestStepData.ToSharedRef()));
 			}
-			
-			ADD_COMMAND(FInterchangeInterStepPerformTestsAndCollectGarbageCommand(AutomationTestStepData.ToSharedRef()));
 		}
 	}
 	ADD_COMMAND(FInterchangeTestCleanUpCommand(AutomationTestStepData.ToSharedRef()));
 	ADD_COMMAND(FInterchangeTestAutomationTestSuccessCommand(AutomationTestStepData.ToSharedRef()));
-	
+
 	return true;
 
 #endif

@@ -21,6 +21,7 @@ public:
 private:
 	FInterchangeImportTestPlanAssetDetailsCustomization();
 
+	void CustomizeAutomationCategory();
 private:
 	TWeakObjectPtr<UInterchangeImportTestPlan> InterchangeImportTestPlan;
 

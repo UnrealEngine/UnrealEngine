@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+
 #include "Delegates/DelegateCombinations.h"
+#include "UObject/ObjectPtr.h"
 #include "InterchangeTestPlanPipelineSettings.generated.h"
 
 class UInterchangeImportTestStepBase;
@@ -11,9 +13,10 @@ struct FInterchangeTestPlanPipelineSettings
 {
 	GENERATED_BODY()
 public:
-	void UpdatePipelines(const TArray<UInterchangePipelineBase*>& InPipelines);
+	void UpdatePipelines(const TArray<UInterchangePipelineBase*>& InPipelines, bool bTransactional = true);
+	void UpdatePipelines(const TArray<TObjectPtr<UInterchangePipelineBase>>& InPipelines, bool bTransactional = true);
 	
-	void ClearPipelines();
+	void ClearPipelines(bool bTransactional = true);
 
 	INTERCHANGETESTS_API bool IsUsingOverridePipelineStack() const;
 

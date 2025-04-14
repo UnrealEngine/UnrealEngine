@@ -19,12 +19,10 @@ FInterchangeImportTestPlanAssetDetailsCustomization::FInterchangeImportTestPlanA
 {
 }
 
-
 TSharedRef<IDetailCustomization> FInterchangeImportTestPlanAssetDetailsCustomization::MakeInstance()
 {
 	return MakeShareable(new FInterchangeImportTestPlanAssetDetailsCustomization);
 }
-
 
 void FInterchangeImportTestPlanAssetDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
@@ -44,28 +42,32 @@ void FInterchangeImportTestPlanAssetDetailsCustomization::CustomizeDetails(IDeta
 		return;
 	}
 
+	CustomizeAutomationCategory();
+}
 
-	TFunction<bool(const UInterchangeImportTestPlan* InTestPlanAsset, FString& OutReason)> IsTestPlanAssetSkipped = [](const UInterchangeImportTestPlan * InTestPlanAsset, FString & OutReason)
-	{
-		if (!InTestPlanAsset)
+void FInterchangeImportTestPlanAssetDetailsCustomization::CustomizeAutomationCategory()
+{
+	TFunction<bool(const UInterchangeImportTestPlan* InTestPlanAsset, FString& OutReason)> IsTestPlanAssetSkipped = [](const UInterchangeImportTestPlan* InTestPlanAsset, FString& OutReason)
 		{
-			return false;
-		}
-
-		if (UAutomationTestExcludelist* AutomationTestExcludeList = UAutomationTestExcludelist::Get())
-		{
-			FAssetData TestPlanAssetData(InTestPlanAsset);
-			constexpr bool bAddBeautifiedTestNamePrefix = true;
-			const FString TestName = UE::Interchange::FInterchangeImportTestPlanStaticHelpers::GetTestNameFromObjectPathString(TestPlanAssetData.GetObjectPathString(), bAddBeautifiedTestNamePrefix);
-			if (const FAutomationTestExcludelistEntry* TestEntry = AutomationTestExcludeList->GetExcludeTestEntry(TestName))
+			if (!InTestPlanAsset)
 			{
-				OutReason = TestEntry->Reason.ToString();
-				return true;
+				return false;
 			}
-		}
 
-		return false;
-	};
+			if (UAutomationTestExcludelist* AutomationTestExcludeList = UAutomationTestExcludelist::Get())
+			{
+				FAssetData TestPlanAssetData(InTestPlanAsset);
+				constexpr bool bAddBeautifiedTestNamePrefix = true;
+				const FString TestName = UE::Interchange::FInterchangeImportTestPlanStaticHelpers::GetTestNameFromObjectPathString(TestPlanAssetData.GetObjectPathString(), bAddBeautifiedTestNamePrefix);
+				if (const FAutomationTestExcludelistEntry* TestEntry = AutomationTestExcludeList->GetExcludeTestEntry(TestName))
+				{
+					OutReason = TestEntry->Reason.ToString();
+					return true;
+				}
+			}
+
+			return false;
+		};
 
 
 	IDetailCategoryBuilder& AutomationCategory = CachedDetailBuilder->EditCategory(FName("Automation"), FText::GetEmpty(), ECategoryPriority::Uncommon);
@@ -80,12 +82,12 @@ void FInterchangeImportTestPlanAssetDetailsCustomization::CustomizeDetails(IDeta
 		.ValueContent()
 		[
 			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SCheckBox)
-					.IsEnabled(false)
-					.IsChecked_Lambda([this, IsTestPlanAssetSkipped]() {
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SCheckBox)
+						.IsEnabled(false)
+						.IsChecked_Lambda([this, IsTestPlanAssetSkipped]() {
 						if (InterchangeImportTestPlan.IsValid())
 						{
 							FString OutReason;
@@ -96,42 +98,41 @@ void FInterchangeImportTestPlanAssetDetailsCustomization::CustomizeDetails(IDeta
 						}
 
 						return ECheckBoxState::Unchecked;
-					})
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(2.0, 4.0)
-			[
-				SNew(STextBlock)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.Visibility_Lambda([this, IsTestPlanAssetSkipped]()
-					{
-						if (InterchangeImportTestPlan.IsValid())
-						{
-							FString OutReason;
-							if (IsTestPlanAssetSkipped(InterchangeImportTestPlan.Get(), OutReason))
+							})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0, 4.0)
+				[
+					SNew(STextBlock)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						.Visibility_Lambda([this, IsTestPlanAssetSkipped]()
 							{
-								return EVisibility::Visible;
-							}
-						}
+								if (InterchangeImportTestPlan.IsValid())
+								{
+									FString OutReason;
+									if (IsTestPlanAssetSkipped(InterchangeImportTestPlan.Get(), OutReason))
+									{
+										return EVisibility::Visible;
+									}
+								}
 
-						return EVisibility::Collapsed;
-					})
-				.Text_Lambda([this, IsTestPlanAssetSkipped]()
-					{
-						if (InterchangeImportTestPlan.IsValid())
-						{
-							FString OutReason;
-							if (IsTestPlanAssetSkipped(InterchangeImportTestPlan.Get(), OutReason))
+								return EVisibility::Collapsed;
+							})
+						.Text_Lambda([this, IsTestPlanAssetSkipped]()
 							{
-								return FText::FromString(FString::Printf(TEXT("Reason Skipped: %s"), *OutReason));
-							}
-						}
-						return FText::GetEmpty();
-					})
-			]
+								if (InterchangeImportTestPlan.IsValid())
+								{
+									FString OutReason;
+									if (IsTestPlanAssetSkipped(InterchangeImportTestPlan.Get(), OutReason))
+									{
+										return FText::FromString(FString::Printf(TEXT("Reason Skipped: %s"), *OutReason));
+									}
+								}
+								return FText::GetEmpty();
+							})
+				]
 		];
 }
-
 
 #undef LOCTEXT_NAMESPACE
