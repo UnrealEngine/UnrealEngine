@@ -83,28 +83,6 @@ void USourceEffectBitCrusherPreset::OnInit()
 	SetSampleRateModulators(TransformObjectPtrSet(Settings.SampleRateModulation.Modulators));
 }
 
-void USourceEffectBitCrusherPreset::Serialize(FArchive& Ar)
-{
-	Super::Serialize(Ar);
-
-#if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() || Ar.IsSaving())
-	{
-		if (Settings.CrushedBits >= 0.0f)
-		{
-			Settings.BitModulation.Value = Settings.CrushedBits;
-			Settings.CrushedBits = -1.0f;
-		}
-
-		if (Settings.CrushedSampleRate >= 0.0f)
-		{
-			Settings.SampleRateModulation.Value = Settings.CrushedSampleRate;
-			Settings.CrushedSampleRate = -1.0f;
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-}
-
 void USourceEffectBitCrusherPreset::SetBits(float InBits)
 {
 	UpdateSettings([NewBits = InBits](FSourceEffectBitCrusherSettings& OutSettings)
