@@ -517,6 +517,12 @@ namespace P4VUtils
 			if (DirectoryReference.Exists(TargetDir))
 			{
 				Directory.Move(TargetDir.FullName, TempDir.FullName);
+
+				foreach (FileReference file in DirectoryReference.EnumerateFiles(TempDir, "*", SearchOption.AllDirectories))
+				{
+					file.ToFileInfo().Attributes = FileAttributes.Normal;
+				}
+
 				DirectoryReference.Delete(TempDir, true);
 			}
 
