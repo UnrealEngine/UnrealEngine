@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 
@@ -35,11 +36,6 @@
 #include "LODUtilities.h"
 #include "Algo/Transform.h"
 #include "Algo/AnyOf.h"
-#include "PluginDescriptor.h"
-#include "Interfaces/IPluginManager.h"
-#include "PluginUtils.h"
-#include "Misc/FileHelper.h"
-#include "JsonObjectConverter.h"
 #include "UDynamicMesh.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
@@ -157,130 +153,36 @@ namespace UE::MetaHuman::Build
 		return NewAsset;
 	}
 
-	static void ReportErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
+}
+
+void FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
+{
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	TSharedRef<IMessageLogListing> MetaHumanMessageLog = MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName);
+
+	// If any errors were logged to the Message Log, consider the build a failure and pop 
+	// up a notification with a button to show the Message Log.
+	if (MetaHumanMessageLog->NumMessages(EMessageSeverity::Error) > 0)
 	{
-		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-		TSharedRef<IMessageLogListing> MetaHumanMessageLog = MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName);
-
-		// If any errors were logged to the Message Log, consider the build a failure and pop 
-		// up a notification with a button to show the Message Log.
-		if (MetaHumanMessageLog->NumMessages(EMessageSeverity::Error) > 0)
-		{
-			MetaHumanMessageLog->NotifyIfAnyMessages(FailureMessageText, EMessageSeverity::Error, true);
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
-		}
-		else if (!bWasSuccessful)
-		{
-			// The build failed but no errors were logged, so don't prompt the user to view
-			// the Message Log.
-			ShowNotification(FailureMessageText, SNotificationItem::ECompletionState::CS_Fail);
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
-		}
-		else if (!InSuccessMessageText.IsEmpty())
-		{
-			ShowNotification(InSuccessMessageText, SNotificationItem::ECompletionState::CS_Success);
-			FMessageLog(UE::MetaHuman::MessageLogName).Info(InSuccessMessageText);
-		}
-
-		if (!bWasSuccessful)
-		{
-			MetaHumanMessageLog->Open();
-		}
+		MetaHumanMessageLog->NotifyIfAnyMessages(FailureMessageText, EMessageSeverity::Error, true);
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
+	}
+	else if (!bWasSuccessful)
+	{
+		// The build failed but no errors were logged, so don't prompt the user to view
+		// the Message Log.
+		UE::MetaHuman::Build::ShowNotification(FailureMessageText, SNotificationItem::ECompletionState::CS_Fail);
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(FailureMessageText);
+	}
+	else if (!InSuccessMessageText.IsEmpty())
+	{
+		UE::MetaHuman::Build::ShowNotification(InSuccessMessageText, SNotificationItem::ECompletionState::CS_Success);
+		FMessageLog(UE::MetaHuman::MessageLogName).Info(InSuccessMessageText);
 	}
 
-	/**
-	 * Return the path to the root UEFN plugin for a given UEFN project file
-	 *
-	 * @param InUEFNProjectFile The .uefnproject file to parse
-	 * @param OutUEFNPluginFileName The path to root UEFN plugin found in the project file
-	 * @param OutFailReason Error message describing what happens in case of failure
-	 * @return true if the root plugin file was found false otherwise
-	 */
-	static bool GetTargetUEFNRootPluginForProject(const FString& InUEFNProjectFile, FString& OutUEFNPluginFilename, FText& OutFailReason)
+	if (!bWasSuccessful)
 	{
-		if (!FPaths::FileExists(InUEFNProjectFile))
-		{
-			OutFailReason = FText::Format(LOCTEXT("UEFNProjectFileDoesntExist", "Can't find UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
-			return false;
-		}
-
-		FString Contents;
-		if (!FFileHelper::LoadFileToString(Contents, *InUEFNProjectFile))
-		{
-			OutFailReason = FText::Format(LOCTEXT("FailedToReadUEFNProjectFile", "Failed to read UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
-			return false;
-		}
-
-		using FJsonReader = TJsonReader<TCHAR>;
-		using FJsonReaderFactory = TJsonReaderFactory<TCHAR>;
-
-		TSharedPtr<FJsonObject> JsonObject;
-
-		TSharedRef<FJsonReader> Reader = FJsonReaderFactory::Create(Contents);
-		if (!FJsonSerializer::Deserialize(Reader, JsonObject))
-		{
-			OutFailReason = FText::Format(LOCTEXT("FailedToParseUEFNProjectFile", "Failed to parse UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
-			return false;
-		}
-
-		const TArray<TSharedPtr<FJsonValue>>* Plugins;
-		if (!JsonObject->TryGetArrayField(TEXT("plugins"), Plugins))
-		{
-			OutFailReason = FText::Format(LOCTEXT("FailedToFindPlugins", "Failed to find 'plugins' list in UEFN profile file '{0}'"), FText::FromString(InUEFNProjectFile));
-			return false;
-		}
-
-		FString FoundPluginName;
-
-		for (const TSharedPtr<FJsonValue>& PluginValue : *Plugins)
-		{
-			const TSharedPtr<FJsonObject>* PluginObject;
-			if (PluginValue->TryGetObject(PluginObject))
-			{
-				bool bIsRoot = false;
-				if ((*PluginObject)->TryGetBoolField(TEXT("bIsRoot"), bIsRoot))
-				{
-					if (bIsRoot)
-					{
-						if ((*PluginObject)->TryGetStringField(TEXT("name"), FoundPluginName))
-						{
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		if (FoundPluginName.IsEmpty())
-		{
-			OutFailReason = FText::Format(LOCTEXT("FailedToFindRootPlugin", "Failed to find root plugin for UEFN project '{0}'"), FText::FromString(InUEFNProjectFile));
-			return false;
-		}
-
-		TArray<FString> PluginFilePaths;
-		IPluginManager::Get().FindPluginsUnderDirectory(FPaths::GetPath(InUEFNProjectFile), PluginFilePaths);
-
-		for (const FString& PluginFilePath : PluginFilePaths)
-		{
-			const FString PluginName = FPluginUtils::GetPluginName(PluginFilePath);
-			if (FoundPluginName == PluginName)
-			{
-				// Make sure the file exists
-				if (FPaths::FileExists(PluginFilePath))
-				{
-					OutUEFNPluginFilename = PluginFilePath;
-					return true;
-				}
-				else
-				{
-					OutFailReason = FText::Format(LOCTEXT("PluginFileDoesntExist", "Can't find plugin file '{0}'"), FText::FromString(FPaths::ConvertRelativePathToFull(PluginFilePath)));
-					return false;
-				}
-			}
-		}
-
-		OutFailReason = FText::Format(LOCTEXT("PluginFileNotFound", "Can't find plugin file for plugin '{0}'"), FText::FromString(FoundPluginName));
-		return false;
+		MetaHumanMessageLog->Open();
 	}
 }
 
@@ -296,81 +198,20 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	const FString CharacterName = InMetaHumanCharacter->GetName();
 	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
 
-	// If this is a UEFN export, load the UEFN plugin so we can export the assets
-	TSharedPtr<IPlugin> UEFNPlugin = nullptr;
-
-	ON_SCOPE_EXIT
-	{
-		if (UEFNPlugin.IsValid())
-		{
-			// TODO: Disables the verification for assets that are still in memory when unloading a plugin
-			// This is a hack to prevent an engine crash until this issue is resolved. 
-			// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
-			IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
-			check(CVarVerifyUnload);
-
-			const bool bPreviousValue = CVarVerifyUnload->GetBool();
-
-			CVarVerifyUnload->Set(false);
-
-			FText UnloadFailReason;
-			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
-			{
-				const FText SourceMessageText = FText::GetEmpty();
-				ReportErrors(false, SourceMessageText, UnloadFailReason);
-			}
-
-			CVarVerifyUnload->Set(bPreviousValue);
-		}
-	};
-
 	FString TargetBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
 		? InMetaHumanCharacter->GetInternalCollection()->GetUnpackFolder()
 		: InParams.AbsoluteBuildPath;
 
-	if (!InParams.UefnProjectFilePath.IsEmpty())
-	{
-		bool bWasLoaded = false;
-
-		FString TargetUEFNPluginFilename;
-		FText LoadFailReason;
-		if (UE::MetaHuman::Build::GetTargetUEFNRootPluginForProject(InParams.UefnProjectFilePath, TargetUEFNPluginFilename, LoadFailReason))
-		{
-			FPluginUtils::FLoadPluginParams LoadParams =
-			{
-				.bSynchronousAssetsScan = true,
-				.OutFailReason = &LoadFailReason
-			};
-
-			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
-
-			bWasLoaded = UEFNPlugin.IsValid();
-		}
-
-		if (!bWasLoaded)
-		{
-			ShowNotification(LOCTEXT("ErrorLoadingPlugin", "Failed to load UEFN plugin"), SNotificationItem::ECompletionState::CS_Fail);
-
-			const FText SourceMessageText = FText::GetEmpty();
-			ReportErrors(false, SourceMessageText, LoadFailReason);
-
-			return;
-		}
-
-		TargetBuildPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans");
-	}
-
 	// Path to location the MetaHuman assets will be stored
-	const FString AbsBuildPath = TargetBuildPath / CharacterName;
-
-	TSubclassOf<UMetaHumanCollectionPipeline> OverridePipelineClass = InParams.PipelineOverride.LoadSynchronous();
+	const FString AbsBuildPath = InParams.NameOverride.IsEmpty() ? 
+		TargetBuildPath / CharacterName : 
+		TargetBuildPath / InParams.NameOverride;
 
 	bool bGenerateCollectionAndInstanceAssets = true;
 
-	if (OverridePipelineClass
-		&& OverridePipelineClass.GetDefaultObject()->GetEditorPipeline())
+	if (InParams.PipelineOverride)
 	{
-		bGenerateCollectionAndInstanceAssets = OverridePipelineClass.GetDefaultObject()->GetEditorPipeline()->ShouldGenerateCollectionAndInstanceAssets();
+		bGenerateCollectionAndInstanceAssets = InParams.PipelineOverride->GetEditorPipeline()->ShouldGenerateCollectionAndInstanceAssets();
 	}
 	else if (const UMetaHumanCollectionEditorPipeline* InternalPipeline = InMetaHumanCharacter->GetInternalCollection()->GetEditorPipeline())
 	{
@@ -394,9 +235,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		return;
 	}
 
-	if (OverridePipelineClass)
+	if (InParams.PipelineOverride)
 	{
-		Collection->SetPipeline(NewObject<UMetaHumanCollectionPipeline>(Collection, OverridePipelineClass));
+		Collection->SetPipeline(InParams.PipelineOverride);
 	}
 
 	if (!Collection->GetPipeline())
@@ -417,10 +258,11 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		return;
 	}
 
-	if (!InParams.AbsoluteBuildPath.IsEmpty() || !bGenerateCollectionAndInstanceAssets)
+	// Use absolute path for every pipeline other than the default
+	if (!bGenerateCollectionAndInstanceAssets)
 	{
 		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		Collection->UnpackFolderPath = TargetBuildPath / CharacterName;
+		Collection->UnpackFolderPath = AbsBuildPath;
 	}
 
 	if (Collection->GetEditorPipeline()->GetEditorActorClass())
@@ -460,7 +302,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		{
 			const FText SuccessMessageText = FText::GetEmpty();
 			const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "MetaHuman Blueprint generation failed");
-			ReportErrors(false, SuccessMessageText, FailureMessageText);
+			ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
 
 			return;
 		}
@@ -469,17 +311,17 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
 
 		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-			[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, OverridePipelineClass](EMetaHumanCharacterAssetsUnpackResult Result)
+			[Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
 			{
 				const bool bWasSuccessful = Result != EMetaHumanCharacterAssetsUnpackResult::Failed;
-				const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
-				const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
+				const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
+				const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
 
-				ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+				ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
 
 				if (bWasSuccessful)
 				{
-					UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
+					UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
 				}
 
 				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, GeneratedBlueprint]()
@@ -492,29 +334,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	}
 	else
 	{
-		// No Actor class supported by the pipeline, simply run a build of the data (typically the DCC pipeline)
-		TGCObjectsScopeGuard<UObject> GCGuard_InstanceAndPallete({ Collection });
-		
-		Collection->Build(
-			TArray<FMetaHumanPaletteItemPath>(),
-			FInstancedStruct(),
-			EMetaHumanCharacterPaletteBuildQuality::Production,
-			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-			UMetaHumanCollection::FOnBuildComplete::CreateLambda(
-				[InMetaHumanCharacter, OverridePipelineClass](EMetaHumanBuildStatus Result)
-				{
-					const bool bWasSuccessful = Result != EMetaHumanBuildStatus::Failed;
-					const FText SuccessMessageText = LOCTEXT("CharacterBuildSucceeded", "MetaHuman Character build succeeded");
-					const FText FailureMessageText = LOCTEXT("CharacterBuildFailed", "MetaHuman Character build failed");
-
-					ReportErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
-
-					if (bWasSuccessful)
-					{
-						UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, OverridePipelineClass);
-					}
-				}
-			));
+		const FText SuccessMessageText = FText::GetEmpty();
+		const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "No Actor class supported by the MetaHuman pipeline");
+		ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
 	}
 }
 

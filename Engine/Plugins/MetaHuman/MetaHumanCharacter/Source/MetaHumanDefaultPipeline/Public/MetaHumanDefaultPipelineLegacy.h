@@ -25,6 +25,7 @@ public:
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;
 	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const override;
+	virtual UMetaHumanCollectionEditorPipeline* GetMutableEditorPipeline() override;
 #endif
 
 	virtual TSubclassOf<AActor> GetActorClass() const override;

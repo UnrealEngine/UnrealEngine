@@ -37,13 +37,14 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"PerformanceCaptureCore",
 			"IKRig",
 			"FileUtilities",
-			"JsonUtilities",
 			"RigLogicModule",
 			"Projects",
 			"RenderCore",
 			"ControlRigDeveloper",
 			"AssetTools",
 			"MaterialEditor",
+			"Json",
+			"PluginUtils",
 		});
 	}
 }

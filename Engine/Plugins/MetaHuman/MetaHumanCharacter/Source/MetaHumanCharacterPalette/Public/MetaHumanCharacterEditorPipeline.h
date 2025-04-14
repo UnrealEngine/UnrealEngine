@@ -28,6 +28,13 @@ enum class EMetaHumanBuildStatus : uint8
 	Failed
 };
 
+UENUM()
+enum class EMetaHumanPipelineDisplayCategory : uint8
+{
+	Advanced,
+	Targets,
+};
+
 /**
  * The editor-only component of a UMetaHumanCharacterPipeline.
  */
@@ -37,6 +44,10 @@ class UMetaHumanCharacterEditorPipeline : public UObject
 	GENERATED_BODY()
 
 public:
+
+	// Metadata tag for properties that should be displayed in the pipeline tool
+	inline static const FName PipelineDisplay = TEXT("PipelineDisplay");
+
 #if WITH_EDITOR
 	DECLARE_DELEGATE_OneParam(FOnUnpackComplete, EMetaHumanBuildStatus /* Status */);
 

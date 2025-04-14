@@ -64,8 +64,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MessageLog",
 			"DerivedDataCache",
 			"Json",
-			"PluginUtils",
-
 			"TextureUtilitiesCommon",
 
 			"StaticMeshDescription",
@@ -87,6 +85,9 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"RenderCore",
 			"ControlRigDeveloper",
 			"LauncherPlatform",
+			"TextureGraph",
+			"FileUtilities",
+			"JsonUtilities",
 		});
 	}
 }

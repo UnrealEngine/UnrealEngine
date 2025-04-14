@@ -279,19 +279,19 @@ public:
 	TSubclassOf<AActor> EditorActorClass;
 
 	/** Whether or not to copy the common dependencies to CommonAssetsFolder */
-	UPROPERTY(EditAnywhere, Category = "Dependencies")
-	bool bCopyCommonAssets = false;
+	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (PipelineDisplay = "Advanced"))
+	bool bCopyCommonAssets = true;
 
 	/** Base folder for asset dependencies */
-	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (ContentDir))
+	UPROPERTY(EditAnywhere, Category = "Dependencies", meta = (ContentDir, PipelineDisplay = "Advanced", EditCondition = "(bCopyCommonAssets == true)"))
 	FDirectoryPath CommonAssetsPath{ TEXT("/Game/MetaHumans/Common") };
 
 	/** Which Face Skeleton to use. If this is the default Face Skeleton, place a copy on Common Assets Path */
-	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons")
+	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> FaceSkeleton;
 
 	/** Which Body Skeleton to use. If this is the default Body Skeleton, place a copy on Common Assets Path */
-	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons")
+	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> BodySkeleton;
 
 	/**

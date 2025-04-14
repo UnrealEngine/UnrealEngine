@@ -30,6 +30,7 @@ public:
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;
 	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const override;
+	virtual UMetaHumanCollectionEditorPipeline* GetMutableEditorPipeline() override;
 #endif
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;

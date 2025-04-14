@@ -20,6 +20,10 @@ public:
 	/** Returns the editor-only component of this pipeline */
 	virtual const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const
 		PURE_VIRTUAL(UMetaHumanCollectionPipeline::GetEditorPipeline,return nullptr;);
+
+	/** Override to narrow down the return type for collection pipelines */
+	virtual UMetaHumanCollectionEditorPipeline* GetMutableEditorPipeline()
+		PURE_VIRTUAL(UMetaHumanCollectionPipeline::GetMutableEditorPipeline, return nullptr;);
 #endif
 
 	/**

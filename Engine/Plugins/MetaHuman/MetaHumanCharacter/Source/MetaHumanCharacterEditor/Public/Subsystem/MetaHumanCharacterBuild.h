@@ -23,9 +23,9 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	FString AbsoluteBuildPath;
 
 	/**
-	 * A path to a .uefnproject file. Works only for UEFN pipelines.
+	 * Optional string to be used instead of the character name for the final unpacking folder.
 	 */
-	FString UefnProjectFilePath;
+	FString NameOverride;
 
 	/**
 	 * Specifies the pipeline override to use to build the character.
@@ -33,12 +33,12 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	 * If none, build will fallback on using the pipeline defined on the MetaHumanCharacter,
 	 * otherwise it will try to use the given pipeline class.
 	 */
-	TSoftClassPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
+	UPROPERTY()
+	TObjectPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
 };
 
 struct FMetaHumanCharacterEditorBuild
 {
-
 	/**
 	 * For a given MetaHumanCharacter assembles the MetaHuman Blueprint along with other
 	 * MetaHuman assets (palette and instance).
@@ -47,7 +47,7 @@ struct FMetaHumanCharacterEditorBuild
 	 */
 	METAHUMANCHARACTEREDITOR_API static void BuildMetaHumanCharacter(
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter,
-		const FMetaHumanCharacterEditorBuildParameters& InParams = {});
+		const FMetaHumanCharacterEditorBuildParameters& InParams);
 
 	/**
 	 * Remove LODs from a Skeletal Mesh and DNA if one is attached
@@ -70,4 +70,13 @@ struct FMetaHumanCharacterEditorBuild
 		TNotNull<class USkeletalMesh*> InFaceMesh,
 		TNotNull<class USkeletalMesh*> InBodyMesh,
 		UObject* InOuter);
+
+	/**
+	 * Helper to report errors to the message log of the MetaHuman editor module.
+	 */
+	static void ReportMessageLogErrors(
+		bool bWasSuccessful,
+		const FText& InSuccessMessageText,
+		const FText& FailureMessageText);
+
 };

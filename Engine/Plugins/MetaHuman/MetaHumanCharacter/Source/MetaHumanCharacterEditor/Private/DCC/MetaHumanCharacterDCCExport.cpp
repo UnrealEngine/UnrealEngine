@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanDefaultEditorPipelineDCC.h"
+#include "MetaHumanCharacterDCCExport.h"
 
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
-#include "MetaHumanDefaultEditorPipelineLog.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
@@ -41,10 +41,12 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/AssertionMacros.h"
+#include "IMessageLogListing.h"
+#include "MessageLogModule.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
-#define LOCTEXT_NAMESPACE "MetaHumanDefaultEditorPipeline"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 
 namespace UE::MetaHuman
@@ -355,168 +357,125 @@ namespace UE::MetaHuman
 		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_GenerateThumbnail", "Failed to generate thumbnail"));
 		return false;
 	}
+
+	static bool ExportChracterForDCC(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
+	{
+		const FString AbsPluginContentDir = FPaths::ConvertRelativePathToFull(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir());
+		const FString DCCRootPath = AbsPluginContentDir / TEXT("Optional/DCC");
+		const FString MapsFolder = TEXT("Maps");
+		const FString CharacterName = InMetaHumanCharacter->GetName();
+		const FString CharacterPath = InMetaHumanCharacter->GetPathName();
+
+		// Project path for temporary assets used during he DCC export
+		const FString TempAssetFolderPath = FPackageName::GetLongPackagePath(CharacterPath) / CharacterName / TEXT("DCCExportAssets");
+
+		// Check if the archive file path is set and valid
+		const FString ArchivePath = InExportParams.OutputFilePath;
+		if (FPaths::FileExists(ArchivePath))
+		{
+			const FText Message = FText::Format(LOCTEXT("DCCExportFailure_ArchiveFileExists", "File {0} exists."), FText::FromString(ArchivePath));
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+			return false;
+		}
+
+		IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
+		if (!ArchiveFile)
+		{
+			const FText Message = FText::Format(LOCTEXT("DCCExportFailure_CannotOpenArchive", "Failed creating archive {0}."), FText::FromString(ArchivePath));
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
+			return false;
+		}
+
+		// The zip writer closes the file handle
+		FZipArchiveWriter ArchiveWriter(ArchiveFile);
+
+		FScopedSlowTask ExportDCCTask(6, LOCTEXT("DCCExport_ExportCharacterTaskMessage", "Exporting MetaHuman Character asset for DCC"));
+		ExportDCCTask.MakeDialog();
+
+		// Face and body DNA
+		if (!UE::MetaHuman::ExportDNAFiles(InMetaHumanCharacter, ArchiveWriter))
+		{
+			return false;
+		}
+		ExportDCCTask.EnterProgressFrame();
+
+		// Face and body textures
+		if (!UE::MetaHuman::ExportSourceTextures(InMetaHumanCharacter, MapsFolder, ArchiveWriter))
+		{
+			return false;
+		}
+		ExportDCCTask.EnterProgressFrame();
+
+		// Body color texture needs to be baked
+		{
+			FImage BodyColorImage;
+			if (!FMetaHumanCharacterEditorDCCExport::BakeBodyColorToImage(InMetaHumanCharacter, TempAssetFolderPath, CharacterName, BodyColorImage))
+			{
+				return false;
+			}
+
+			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Basecolor));
+			const FString OutFileName = MapsFolder / TEXT("body_") + TextureTypeName;
+			if (!UE::MetaHuman::WriteImageToArchiveAsPng(BodyColorImage, OutFileName, ArchiveWriter))
+			{
+				return false;
+			}
+		}
+		ExportDCCTask.EnterProgressFrame();
+
+		if (!UE::MetaHuman::ExportUnmodifiedTextures(ArchiveWriter, MapsFolder, DCCRootPath))
+		{
+			return false;
+		}
+		ExportDCCTask.EnterProgressFrame();
+
+		// Copy comon assets for all DCC exports
+		if (!UE::MetaHuman::ExportCommonSourceAssets(DCCRootPath / TEXT("SourceAssets"), ArchiveWriter))
+		{
+			return false;
+		}
+		ExportDCCTask.EnterProgressFrame();
+
+		// Add character info
+		if (!UE::MetaHuman::AddManifestToArchive(InMetaHumanCharacter, ArchiveWriter))
+		{
+			return false;
+		}
+
+		// Add thumbnail
+		if (!UE::MetaHuman::AddThumbnailToArchive(InMetaHumanCharacter, ArchiveWriter))
+		{
+			return false;
+		}
+
+		return true;
+	}
 } // namespace UE::MetaHuman
 
 
-void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
-	TNotNull<const UMetaHumanCollection*> Collection, 
-	TNotNull<UObject*> OuterForGeneratedAssets,
-	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude, 
-	const FInstancedStruct& BuildInput, 
-	EMetaHumanCharacterPaletteBuildQuality Quality, 
-	ITargetPlatform* TargetPlatform, 
-	const FOnBuildComplete& OnComplete) const
+void FMetaHumanCharacterEditorDCCExport::ExportChracterForDCC(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
 {
-	// Find the character asset
-	UMetaHumanCharacter* Character = nullptr;
-	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
-	{
-		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
-		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
-		{
-			Character = CastChecked<UMetaHumanCharacter>(PrincipalAsset);
-		}
-	}
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName)->ClearMessages();
 
-	if (!Character)
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoCharacterSlot", "No character slot for the DCC pipeline."));
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
+	const bool bWasSuccessful = UE::MetaHuman::ExportChracterForDCC(InMetaHumanCharacter, InExportParams);
+	const FText SuccessMessageText = LOCTEXT("CharacterDCCExportSucceeded", "MetaHuman Character DCC export succeeded");
+	const FText FailureMessageText = LOCTEXT("CharacterDCCExportFailed", "MetaHuman Character DCC export failed");
 
-	const FString AbsPluginContentDir = FPaths::ConvertRelativePathToFull(IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetContentDir());
-	const FString DCCRootPath = AbsPluginContentDir / TEXT("Optional/DCC");
-	const FString MapsFolder = TEXT("Maps");
-	const FString CharacterName = Character->GetName();
-	const FString CharacterPath = Character->GetPathName();
-
-	// Project path for temporary assets used during he DCC export
-	const FString TempAssetFolderPath = FPackageName::GetLongPackagePath(CharacterPath) / CharacterName / TEXT("DCCExportAssets");
-
-	if (Collection->UnpackPathMode != EMetaHumanCharacterUnpackPathMode::Absolute)
-	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_InvalidPathMode", "DCC export only supports absolute paths."));
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-
-	// Treat the UnpackFolderPath property as a full path to the output archive without the extension
-	// TODO: this should be better handled by pipeline specific properties
-	const FString ArchivePath = Collection->UnpackFolderPath + TEXT(".zip");
-	if (FPaths::FileExists(ArchivePath))
-	{
-		const FText Message = FText::Format(LOCTEXT("DCCExportFailure_ArchiveFileExists", "File {0} exists."), FText::FromString(ArchivePath));
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-
-	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
-	if (!ArchiveFile)
-	{
-		const FText Message = FText::Format(LOCTEXT("DCCExportFailure_CannotOpenArchive", "Failed creating archive {0}."), FText::FromString(ArchivePath));
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-		return;
-	}
-
-	// The zip writer closes the file handle
-	FZipArchiveWriter ArchiveWriter(ArchiveFile);
-
-	FScopedSlowTask ExportDCCTask(6, LOCTEXT("DCCExport_ExportCharacterTaskMessage", "Exporting MetaHuman Character asset for DCC"));
-	ExportDCCTask.MakeDialog();
-
-	// Face and body DNA
-	if (!UE::MetaHuman::ExportDNAFiles(Character, ArchiveWriter))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-	ExportDCCTask.EnterProgressFrame();
-
-	// Face and body textures
-	if (!UE::MetaHuman::ExportSourceTextures(Character, MapsFolder, ArchiveWriter))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-	ExportDCCTask.EnterProgressFrame();
-
-	// Body color texture needs to be baked
-	{
-		FImage BodyColorImage;
-		if (!BakeBodyColorToImage(Character, TempAssetFolderPath, CharacterName, BodyColorImage))
-		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-			return;
-		}
-
-		const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Basecolor));
-		const FString OutFileName = MapsFolder / TEXT("body_") + TextureTypeName;
-		if (!UE::MetaHuman::WriteImageToArchiveAsPng(BodyColorImage, OutFileName, ArchiveWriter))
-		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-			return;
-		}
-	}
-	ExportDCCTask.EnterProgressFrame();
-
-	if (!UE::MetaHuman::ExportUnmodifiedTextures(ArchiveWriter, MapsFolder, DCCRootPath))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-	ExportDCCTask.EnterProgressFrame();
-
-	// Copy comon assets for all DCC exports
-	if (!UE::MetaHuman::ExportCommonSourceAssets(DCCRootPath / TEXT("SourceAssets"), ArchiveWriter))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-	ExportDCCTask.EnterProgressFrame();
-
-	// Add character info
-	if (!UE::MetaHuman::AddManifestToArchive(Character, ArchiveWriter))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-
-	// Add thumbnail
-	if (!UE::MetaHuman::AddThumbnailToArchive(Character, ArchiveWriter))
-	{
-		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-		return;
-	}
-
-	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, nullptr);
+	FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
 }
 
-void UMetaHumanDefaultEditorPipelineDCC::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> Collection, 
-	FMetaHumanCollectionBuiltData& CollectionBuiltData,
-	const FOnUnpackComplete& OnComplete) const
-{
-	unimplemented();
-}
-
-TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanDefaultEditorPipelineDCC::GetSpecification() const
-{
-	return GetDefault<UMetaHumanCharacterEditorPipelineSpecification>();
-}
-
-bool UMetaHumanDefaultEditorPipelineDCC::BakeBodyColorToImage(
+bool FMetaHumanCharacterEditorDCCExport::BakeBodyColorToImage(
 	TNotNull<const UMetaHumanCharacter*> Character,
 	const FString& TempAssetFolderPath,
 	const FString& CharacterName,
-	FImage& BodyColorImage) const
+	FImage& BodyColorImage)
 {
 	// Load TG instance from TG_DCC
+	UTextureGraphInstance* BodyTextureGraph = LoadObject<UTextureGraphInstance>(nullptr, TEXT("/Script/Engine.TextureGraphInstance'/" UE_PLUGIN_NAME "/TextureGraphs/TGI_Body.TGI_Body'"));
 	if (!BodyTextureGraph)
 	{
-		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyTextureGraph", "No Texture Graph for baking the body is assigned to the pipeline"))
-			->AddToken(FUObjectToken::Create(this));
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DCCExportFailure_NoBodyTextureGraph", "No Texture Graph for baking the body is assigned to the pipeline"));
 		return false;
 	}
 	UTextureGraphInstance* TextureGraphInstance = DuplicateObject<UTextureGraphInstance>(BodyTextureGraph, nullptr);

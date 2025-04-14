@@ -1,17 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorPipelineTools.h"
+
+#include "InteractiveToolManager.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionPipeline.h"
-#include "InteractiveToolManager.h"
+#include "MetaHumanCollectionEditorPipeline.h"
+#include "MetaHumanCharacterPaletteProjectSettings.h"
+#include "MetaHumanSDKSettings.h"
+
+#include "Misc/PackageName.h"
+#include "ObjectTools.h"
 #include "SceneManagement.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
-#include "Misc/PackageName.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/SoftObjectPtr.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -60,37 +68,175 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorPipelineToolBuilder:
 	return TypeRequirements;
 }
 
+void UMetaHumanCharacterEditorPipelineToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	//const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPipelineToolProperties, PipelineType)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorPipelineToolProperties, PipelineQuality))
+	{
+		if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet)
+		{
+			UpdateSelectedPipeline();
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorPipelineToolProperties::UpdateSelectedPipeline()
+{
+	TSoftClassPtr<UMetaHumanCharacterPipeline> PipelineClassPtr = GetSelectedPipelineClass();
+	if (PipelineClassPtr != nullptr)
+	{
+		TNotNull<UMetaHumanCharacterEditorPipelineTool*> SkinTool = GetTypedOuter<UMetaHumanCharacterEditorPipelineTool>();
+		TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(SkinTool->GetTarget());
+
+		TObjectPtr<UMetaHumanCollectionPipeline>& CollectionPipeline = Character->PipelinesPerClass.FindOrAdd(GetSelectedPipelineClass().LoadSynchronous());
+		if (CollectionPipeline == nullptr)
+		{
+			CollectionPipeline = NewObject<UMetaHumanCollectionPipeline>(Character, GetSelectedPipelineClass().LoadSynchronous());
+		}
+	}
+
+	OnPipelineSelectionChanged.ExecuteIfBound();
+}
+
+TObjectPtr<UMetaHumanCollectionPipeline> UMetaHumanCharacterEditorPipelineToolProperties::GetSelectedPipeline() const
+{
+	TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClassPtr = GetSelectedPipelineClass();
+	if (PipelineClassPtr != nullptr)
+	{
+		TNotNull<UMetaHumanCharacterEditorPipelineTool*> SkinTool = GetTypedOuter<UMetaHumanCharacterEditorPipelineTool>();
+		TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(SkinTool->GetTarget());
+
+		return Character->PipelinesPerClass.FindOrAdd(GetSelectedPipelineClass().LoadSynchronous());
+	}
+
+	return nullptr;
+}
+
+TObjectPtr<UMetaHumanCharacterEditorPipeline> UMetaHumanCharacterEditorPipelineToolProperties::GetSelectedEditorPipeline() const
+{
+	if (TObjectPtr<UMetaHumanCollectionPipeline> ActivePipeline = GetSelectedPipeline())
+	{
+		return ActivePipeline->GetMutableEditorPipeline();
+	}
+
+	return nullptr;
+}
+
+FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolProperties::InitParametersForCollectionPipeline() const
+{
+	FMetaHumanCharacterEditorBuildParameters BuildParams;
+
+	BuildParams.NameOverride = NameOverride;
+
+	// Make the full output path to be used based on the MH SDK settings
+	if (const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>())
+	{
+		if (PipelineQuality == EMetaHumanQualityLevel::Cinematic)
+		{
+			BuildParams.AbsoluteBuildPath = Settings->CinematicImportPath.Path;
+		}
+		else
+		{
+			BuildParams.AbsoluteBuildPath = Settings->OptimizedImportPath.Path;
+		}
+	}
+
+	return BuildParams;
+}
+
+FMetaHumanCharacterEditorDCCExportParameters UMetaHumanCharacterEditorPipelineToolProperties::InitParametersForDCCPipeline() const
+{
+	FMetaHumanCharacterEditorDCCExportParameters ExportParams;
+	ExportParams.OutputFilePath = OutputFolder.Path / ArchiveName;
+
+	return ExportParams;
+}
+
+TSoftClassPtr<UMetaHumanCollectionPipeline> UMetaHumanCharacterEditorPipelineToolProperties::GetSelectedPipelineClass() const
+{
+	TSoftClassPtr<UMetaHumanCollectionPipeline> OutPipelineClass;
+	
+	if (const UMetaHumanCharacterPaletteProjectSettings* Settings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>())
+	{
+		switch (PipelineType)
+		{
+		case EMetaHumanDefaultPipelineType::Cinematic:
+		case EMetaHumanDefaultPipelineType::Optimized:
+			OutPipelineClass = Settings->DefaultCharacterLegacyPipelines[PipelineQuality];
+			break;
+		case EMetaHumanDefaultPipelineType::UEFN:
+		{
+			const EMetaHumanQualityLevel ValidQuality = PipelineQuality != EMetaHumanQualityLevel::Cinematic ? PipelineQuality : EMetaHumanQualityLevel::High;
+			OutPipelineClass = Settings->DefaultCharacterUEFNPipelines[ValidQuality];
+		}
+			break;
+		case EMetaHumanDefaultPipelineType::DCC:
+			break;
+
+		default:
+			checkNoEntry()
+		}
+	}
+
+	return OutPipelineClass;
+}
+
 void UMetaHumanCharacterEditorPipelineTool::Setup()
 {
 	Super::Setup();
 
 	SetToolDisplayName(LOCTEXT("PipelineToolName", "Pipeline"));
 
-	Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	check(Character);
+	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 
 	PropertyObject = NewObject<UMetaHumanCharacterEditorPipelineToolProperties>(this);
-	PropertyObject->Character = Character;
-	PropertyObject->Collection = Character->GetMutableInternalCollection();
+	
+	// We are not storing the previous selection, so start for the first
+	PropertyObject->PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
+	PropertyObject->UpdateSelectedPipeline();
 
 	AddToolPropertySource(PropertyObject);
 }
 
+void UMetaHumanCharacterEditorPipelineTool::Shutdown(EToolShutdownType ShutdownType)
+{
+	PropertyObject->OnPipelineSelectionChanged.Unbind();
+}
+
 bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const
 {
-	if (!PropertyObject->Character)
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	if (!Character)
 	{
 		return false;
 	}
 
-	return UMetaHumanCharacterEditorSubsystem::Get()->CanBuildMetaHuman(PropertyObject->Character, OutErrorMsg);
+	return UMetaHumanCharacterEditorSubsystem::Get()->CanBuildMetaHuman(Character, OutErrorMsg);
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Build() const
 {
-	FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(
-		PropertyObject->Character,
-		PropertyObject->OverrideParams);
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	if (Character)
+	{
+		if (PropertyObject->PipelineType == EMetaHumanDefaultPipelineType::DCC)
+		{
+			FMetaHumanCharacterEditorDCCExportParameters ExportParams = PropertyObject->InitParametersForDCCPipeline();
+
+			FMetaHumanCharacterEditorDCCExport::ExportChracterForDCC(Character, ExportParams);
+		}
+		else if (TObjectPtr<UMetaHumanCollectionPipeline> SelectedPipeline = PropertyObject->GetSelectedPipeline())
+		{
+			FMetaHumanCharacterEditorBuildParameters BuildParams = PropertyObject->InitParametersForCollectionPipeline();
+			BuildParams.PipelineOverride = SelectedPipeline;
+
+			FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(Character, BuildParams);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 

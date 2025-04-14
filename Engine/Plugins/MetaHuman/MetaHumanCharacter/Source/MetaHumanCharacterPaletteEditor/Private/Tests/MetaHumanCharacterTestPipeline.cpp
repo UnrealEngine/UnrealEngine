@@ -26,6 +26,12 @@ const UMetaHumanCollectionEditorPipeline* UMetaHumanCharacterTestPipeline::GetEd
 {
 	return EditorPipeline;
 }
+
+UMetaHumanCollectionEditorPipeline* UMetaHumanCharacterTestPipeline::GetMutableEditorPipeline()
+{
+	return EditorPipeline;
+}
+
 #endif // WITH_EDITOR
 
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanCharacterTestPipeline::GetSpecification() const

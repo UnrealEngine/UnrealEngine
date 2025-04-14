@@ -1049,7 +1049,15 @@ bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaH
 
 	if (!InCharacter->HasFaceDNA())
 	{
-		OutErrorMessage = LOCTEXT("BuildDisabled_NoFaceDNA", "Character is not auto-rigged.");
+		OutErrorMessage = LOCTEXT("BuildDisabled_NoFaceDNA", "Character is not rigged.");
+		return false;
+	}
+
+	// TODO: ensure override textures set this property
+	// This is a restriction at the moment since the assembly expects the animated maps which become available once high rez textures are downloaded
+	if (!InCharacter->HasHighResolutionTextures())
+	{
+		OutErrorMessage = LOCTEXT("BuildDisabled_NoHighResolutionTextures", "Character has not valid textures for assembly.");
 		return false;
 	}
 

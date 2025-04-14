@@ -12,6 +12,7 @@
 #include "MetaHumanCharacter.generated.h"
 
 class UMetaHumanCollection;
+class UMetaHumanCollectionPipeline;
 
 /**
 * The rigging state of the Character
@@ -1205,9 +1206,9 @@ public:
 	[[nodiscard]] TFuture<FSharedBuffer> GetSynthesizedFaceTextureDataAsync(EFaceTextureType InTextureType) const;
 
 	/** Gets the Character's internal Collection */
-	TObjectPtr<UMetaHumanCollection> GetMutableInternalCollection();
-	const TObjectPtr<UMetaHumanCollection> GetInternalCollection() const;
-	FMetaHumanPaletteItemKey GetInternalCollectionKey() const;
+	[[nodiscard]] TObjectPtr<UMetaHumanCollection> GetMutableInternalCollection();
+	[[nodiscard]] const TObjectPtr<UMetaHumanCollection> GetInternalCollection() const;
+	[[nodiscard]] FMetaHumanPaletteItemKey GetInternalCollectionKey() const;
 
 public:
 
@@ -1256,12 +1257,19 @@ public:
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 
 	/** Character defined wardrobe paths */
-	UPROPERTY(EditAnywhere, Category = "Wardrobe")
+	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
 	TArray<FMetaHumanCharacterWardrobeAssetsSection> WardrobePaths;
 
 	/** Wardrobe individual assets per slot name */
-	UPROPERTY(EditAnywhere, Category = "Wardrobe")
+	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
 	TMap<FName, FMetaHumanCharacterWardrobeIndividualAssets> WardrobeIndividualAssets;
+
+	/** 
+	 * A list of Collection pipelines that have been instanced for this character, used to track pipeline properties.
+	 * There should be only a single instance of a pipeline class. Stored in a map for convenience.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
+	TMap<TSubclassOf<UMetaHumanCollectionPipeline>, TObjectPtr<UMetaHumanCollectionPipeline>> PipelinesPerClass;
 #endif
 
 #if WITH_EDITOR

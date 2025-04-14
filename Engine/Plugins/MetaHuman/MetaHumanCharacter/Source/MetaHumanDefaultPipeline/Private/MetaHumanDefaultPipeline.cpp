@@ -21,6 +21,12 @@ const UMetaHumanCollectionEditorPipeline* UMetaHumanDefaultPipeline::GetEditorPi
 {
 	return EditorPipeline;
 }
+
+UMetaHumanCollectionEditorPipeline* UMetaHumanDefaultPipeline::GetMutableEditorPipeline()
+{
+	return EditorPipeline;
+}
+
 #endif // WITH_EDITOR
 
 TSubclassOf<AActor> UMetaHumanDefaultPipeline::GetActorClass() const

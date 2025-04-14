@@ -2,8 +2,6 @@
 
 #include "SMetaHumanCharacterEditorPipelineToolView.h"
 
-#include "MetaHumanCharacterPalette.h"
-#include "Algo/Find.h"
 #include "IDetailsView.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Modules/ModuleManager.h"
@@ -32,15 +30,14 @@ void SMetaHumanCharacterEditorPipelineToolView::MakeToolView()
 	if (ToolViewScrollBox.IsValid())
 	{
 		ToolViewScrollBox->AddSlot()
-			.VAlign(VAlign_Top)
 			[
 				SNew(SVerticalBox)
 
 				+ SVerticalBox::Slot()
-				.Padding(4.f)
+				.Padding(4.f, 10.f)
 				.AutoHeight()
 				[
-					CreatePipelineToolViewMainSection()
+					CreatePipelineToolViewDetailsViewSection()
 				]
 			];
 	}
@@ -51,7 +48,7 @@ void SMetaHumanCharacterEditorPipelineToolView::MakeToolView()
 			.Padding(0.f, 4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePipelineToolViewExportSection()
+				CreatePipelineToolViewAssembleSection()
 			];
 	}
 }
@@ -67,10 +64,10 @@ void SMetaHumanCharacterEditorPipelineToolView::NotifyPostChange(const FProperty
 	OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToolViewMainSection()
+TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToolViewDetailsViewSection()
 {
 	UMetaHumanCharacterEditorPipelineToolProperties* Properties = Cast<UMetaHumanCharacterEditorPipelineToolProperties>(GetToolProperties());
-	if (!Tool.IsValid() || !Properties)
+	if (!Properties)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -86,27 +83,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToo
 
 	DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailsView->SetObject(Properties);
-
-	Tool.Pin()->OnPropertySetsModified.AddSP(this, &SMetaHumanCharacterEditorPipelineToolView::OnPropertySetsModified);
-
-	return SNew(SBorder)
-		.Padding(-4.f)
-		.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
-		[
-			SNew(SVerticalBox)
-
-			// SubTool properties details view section
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				DetailsView.ToSharedRef()
-			]
-		];
+	return DetailsView.ToSharedRef();
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToolViewExportSection()
+TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToolViewAssembleSection()
 {
-	return SNew(SBorder)
+	return 
+		SNew(SBorder)
 		.Padding(-4.f)
 		.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
 		[
@@ -120,10 +103,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToo
 				.Padding(4.f)
 				[
 					SNew(SWarningOrErrorBox)
-						.AutoWrapText(false)
-						.MessageStyle(EMessageStyle::Warning)
-						.Visibility(this, &SMetaHumanCharacterEditorPipelineToolView::GetWarningVisibility)
-						.Message_Lambda([this](){ return BuildErrorMsg; })
+					.AutoWrapText(false)
+					.MessageStyle(EMessageStyle::Warning)
+					.Visibility(this, &SMetaHumanCharacterEditorPipelineToolView::GetWarningVisibility)
+					.Message_Lambda([this](){ return BuildErrorMsg; })
 				]
 			]
 
@@ -145,28 +128,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPipelineToolView::CreatePipelineToo
 					.VAlign(VAlign_Center)
 					[
 						SNew(STextBlock)
-						.Text(this, &SMetaHumanCharacterEditorPipelineToolView::GetImportButtonText)
+						.Text(this, &SMetaHumanCharacterEditorPipelineToolView::GetAssembleButtonText)
 						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					]
 				]
 			]
 		];
-}
-
-void SMetaHumanCharacterEditorPipelineToolView::OnPropertySetsModified()
-{
-	UMetaHumanCharacterEditorPipelineToolProperties* Properties = Cast<UMetaHumanCharacterEditorPipelineToolProperties>(GetToolProperties());
-	if (DetailsView.IsValid() && IsValid(Properties))
-	{
-		constexpr bool bForceRefresh = true;
-		DetailsView->SetObject(Properties, bForceRefresh);
-	}
-}
-
-FText SMetaHumanCharacterEditorPipelineToolView::GetImportButtonText() const
-{
-	// Different pipelines might want to use different texts
-	return LOCTEXT("AssembleButtonText", "Assemble");
 }
 
 bool SMetaHumanCharacterEditorPipelineToolView::IsAssembleButtonEnabled() const
@@ -178,6 +145,22 @@ bool SMetaHumanCharacterEditorPipelineToolView::IsAssembleButtonEnabled() const
 	}
 
 	return false;
+}
+
+FReply SMetaHumanCharacterEditorPipelineToolView::OnAssembleButtonClicked()
+{
+	if (const UMetaHumanCharacterEditorPipelineTool* PipelineTool = Cast<UMetaHumanCharacterEditorPipelineTool>(Tool))
+	{
+		PipelineTool->Build();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorPipelineToolView::GetAssembleButtonText() const
+{
+	// Different pipelines might want to use different texts
+	return LOCTEXT("AssembleButtonText", "Assemble");
 }
 
 EVisibility SMetaHumanCharacterEditorPipelineToolView::GetWarningVisibility() const
@@ -193,16 +176,6 @@ EVisibility SMetaHumanCharacterEditorPipelineToolView::GetWarningVisibility() co
 	}
 
 	return EVisibility::HitTestInvisible;
-}
-
-FReply SMetaHumanCharacterEditorPipelineToolView::OnAssembleButtonClicked()
-{
-	if (const UMetaHumanCharacterEditorPipelineTool* PipelineTool = Cast<UMetaHumanCharacterEditorPipelineTool>(Tool))
-	{
-		PipelineTool->Build();
-	}
-
-	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

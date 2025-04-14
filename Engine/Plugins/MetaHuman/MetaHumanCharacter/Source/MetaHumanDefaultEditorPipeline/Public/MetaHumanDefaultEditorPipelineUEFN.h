@@ -25,6 +25,10 @@ public:
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	//~End UMetaHumanDefaultPipelineLegacy interface
 
+	/** File path to the UEFN project where the assembled MetaHuman assets will be exported */
+	UPROPERTY(EditAnywhere, DisplayName = "UEFN Project", Category = "Targets", meta = (PipelineDisplay = "Targets"))
+	FFilePath UefnProjectFilePath;
+
 protected:
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface

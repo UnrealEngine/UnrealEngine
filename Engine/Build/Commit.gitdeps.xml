@@ -78834,7 +78834,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/LegacyBodies/m_tal_unw.dna" Hash="9a2dd3db16d4ba50832ec0d8845c2fd7ffbc204e" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/MetaHuman_ControlRig.uasset" Hash="d7147580bf2098f12151f0b567f0ef8728b4b48b" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/Body/SKEL_MetaHuman_Base.uasset" Hash="18962053740448fbab122c7057e7bf3d5dc9f203" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/BuildPipeline/BP_DefaultDCCPipeline.uasset" Hash="7a3abb45afbd18fc0bc31a6b30172ee3ba807d93" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/BuildPipeline/BP_DefaultLegacyPipeline.uasset" Hash="6d374772eaea532ff22c37a608b850c748bd9869" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/BuildPipeline/BP_DefaultLegacyPipeline_High.uasset" Hash="9a47b169d37b1291657a352ef02242fb7a241f3a" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCharacter/Content/BuildPipeline/BP_DefaultLegacyPipeline_Low.uasset" Hash="84c1621b6999cbcb3895a584d59eef1327865f26" />
@@ -141512,7 +141511,6 @@
     <Blob Hash="7a37dc4d5bf018456aea291cee06daf004c0221c" Size="1080" PackHash="aba827fc1a4be8cd6f941df583e63e1d472f87f5" PackOffset="1655775" />
     <Blob Hash="7a38fe1fbcbe20c759d37e9692b6c20730c64401" Size="84393" PackHash="561fae7898193459e7bda42b85ad4021321f57a5" PackOffset="8" />
     <Blob Hash="7a3a3da320830c3abeea8b46d2e52f6e394df15d" Size="89248" PackHash="0ceddb4caa20f3562a76a7cd2737c83e53b202e5" PackOffset="1251632" />
-    <Blob Hash="7a3abb45afbd18fc0bc31a6b30172ee3ba807d93" Size="6741" PackHash="392a6e9ee2d38b58f5d87561915bdfb7886ebaf3" PackOffset="8" />
     <Blob Hash="7a3b768c7028d65c1fb8291482b51d235aca0861" Size="356" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="233012" />
     <Blob Hash="7a3cbd970c6e8d3e5d0df333eaf78bb820afccbb" Size="4164736" PackHash="d1b3c67cb187c873b689dd6b38a75783f228c0d1" PackOffset="8" />
     <Blob Hash="7a3dab06bd8dbcbf581939ad4ed270245d316f50" Size="549" PackHash="75c14183306f5ad7d715d58251a725f3663f4776" PackOffset="1335" />

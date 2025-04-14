@@ -27,6 +27,11 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialFunction.h"
 #include "MaterialEditingLibrary.h"
+#include "PluginDescriptor.h"
+#include "Interfaces/IPluginManager.h"
+#include "PluginUtils.h"
+#include "Misc/FileHelper.h"
+#include "JsonObjectConverter.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanDefaultPipelineUEFN"
 
@@ -123,6 +128,101 @@ namespace UE::MetaHuman::Private
 			}
 		}
 	}
+
+	/**
+	 * Return the path to the root UEFN plugin for a given UEFN project file
+	 *
+	 * @param InUEFNProjectFile The .uefnproject file to parse
+	 * @param OutUEFNPluginFileName The path to root UEFN plugin found in the project file
+	 * @param OutFailReason Error message describing what happens in case of failure
+	 * @return true if the root plugin file was found false otherwise
+	 */
+	static bool GetTargetUEFNRootPluginForProject(const FString& InUEFNProjectFile, FString& OutUEFNPluginFilename, FText& OutFailReason)
+	{
+		if (!FPaths::FileExists(InUEFNProjectFile))
+		{
+			OutFailReason = FText::Format(LOCTEXT("UEFNProjectFileDoesntExist", "Can't find UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		FString Contents;
+		if (!FFileHelper::LoadFileToString(Contents, *InUEFNProjectFile))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToReadUEFNProjectFile", "Failed to read UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		using FJsonReader = TJsonReader<TCHAR>;
+		using FJsonReaderFactory = TJsonReaderFactory<TCHAR>;
+
+		TSharedPtr<FJsonObject> JsonObject;
+
+		TSharedRef<FJsonReader> Reader = FJsonReaderFactory::Create(Contents);
+		if (!FJsonSerializer::Deserialize(Reader, JsonObject))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToParseUEFNProjectFile", "Failed to parse UEFN project file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		const TArray<TSharedPtr<FJsonValue>>* Plugins;
+		if (!JsonObject->TryGetArrayField(TEXT("plugins"), Plugins))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToFindPlugins", "Failed to find 'plugins' list in UEFN profile file '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		FString FoundPluginName;
+
+		for (const TSharedPtr<FJsonValue>& PluginValue : *Plugins)
+		{
+			const TSharedPtr<FJsonObject>* PluginObject;
+			if (PluginValue->TryGetObject(PluginObject))
+			{
+				bool bIsRoot = false;
+				if ((*PluginObject)->TryGetBoolField(TEXT("bIsRoot"), bIsRoot))
+				{
+					if (bIsRoot)
+					{
+						if ((*PluginObject)->TryGetStringField(TEXT("name"), FoundPluginName))
+						{
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (FoundPluginName.IsEmpty())
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToFindRootPlugin", "Failed to find root plugin for UEFN project '{0}'"), FText::FromString(InUEFNProjectFile));
+			return false;
+		}
+
+		TArray<FString> PluginFilePaths;
+		IPluginManager::Get().FindPluginsUnderDirectory(FPaths::GetPath(InUEFNProjectFile), PluginFilePaths);
+
+		for (const FString& PluginFilePath : PluginFilePaths)
+		{
+			const FString PluginName = FPluginUtils::GetPluginName(PluginFilePath);
+			if (FoundPluginName == PluginName)
+			{
+				// Make sure the file exists
+				if (FPaths::FileExists(PluginFilePath))
+				{
+					OutUEFNPluginFilename = PluginFilePath;
+					return true;
+				}
+				else
+				{
+					OutFailReason = FText::Format(LOCTEXT("PluginFileDoesntExist", "Can't find plugin file '{0}'"), FText::FromString(FPaths::ConvertRelativePathToFull(PluginFilePath)));
+					return false;
+				}
+			}
+		}
+
+		OutFailReason = FText::Format(LOCTEXT("PluginFileNotFound", "Can't find plugin file for plugin '{0}'"), FText::FromString(FoundPluginName));
+		return false;
+	}
 }
 
 UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
@@ -136,11 +236,75 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
 	FMetaHumanCollectionBuiltData& InCollectionBuiltData,
 	const FOnUnpackComplete& InOnComplete) const
 {
+	if (UefnProjectFilePath.FilePath.IsEmpty())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
+		InOnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+		return;
+	}
+
+	// Load the UEFN plugin so we can export the assets
+	TSharedPtr<IPlugin> UEFNPlugin = nullptr;
+
+	ON_SCOPE_EXIT
+	{
+		if (UEFNPlugin.IsValid())
+		{
+			// TODO: Disables the verification for assets that are still in memory when unloading a plugin
+			// This is a hack to prevent an engine crash until this issue is resolved. 
+			// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
+			IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
+			check(CVarVerifyUnload);
+
+			const bool bPreviousValue = CVarVerifyUnload->GetBool();
+
+			CVarVerifyUnload->Set(false);
+
+			FText UnloadFailReason;
+			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
+			{
+				// TODO: add error to message log
+// 				const FText SourceMessageText = FText::GetEmpty();
+// 				ReportErrors(false, SourceMessageText, UnloadFailReason);
+			}
+
+			CVarVerifyUnload->Set(bPreviousValue);
+		}
+	};
+
+	//if (!UefnProjectFilePath.IsEmpty())
+	FString TargetBuildPath;
+	{
+		bool bWasLoaded = false;
+
+		FString TargetUEFNPluginFilename;
+		FText LoadFailReason;
+		if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
+		{
+			FPluginUtils::FLoadPluginParams LoadParams =
+			{
+				.bSynchronousAssetsScan = true,
+				.OutFailReason = &LoadFailReason
+			};
+
+			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
+
+			bWasLoaded = UEFNPlugin.IsValid();
+		}
+
+		if (!bWasLoaded)
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."));
+			InOnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+			return;
+		}
+
+		TargetBuildPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans");
+	}
+
 	// Override the common dependencies path for UEFN export
-	// TODO: Read this from the MetaHumanSDK?
-	// TODO: This should be set before running the pipeline but need to extract the Build functionality into a submodule to be able to do this
 	const bool bWithoutSlashes = false;
-	MountingPoint = FPackageName::GetPackageMountPoint(InCharacterPalette->GetUnpackFolder(), bWithoutSlashes).ToString();
+	MountingPoint = FPackageName::GetPackageMountPoint(TargetBuildPath, bWithoutSlashes).ToString();
 	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonAssetsPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
 
 	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);

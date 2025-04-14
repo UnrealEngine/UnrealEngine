@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
 #include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanTypes.h"
 #include "Misc/Optional.h"
-#include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "DCC/MetaHumanCharacterDCCExport.h"
 
 #include "MetaHumanCharacterEditorPipelineTools.generated.h"
 
@@ -41,6 +43,16 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
+// Default pipelines for selection in the tool, should be in sync with the pipelines in UMetaHumanCharacterPaletteProjectSettings
+UENUM()
+enum class EMetaHumanDefaultPipelineType : uint8
+{
+	Cinematic UMETA(DisplayName = "UE Cine"),
+	Optimized UMETA(DisplayName = "UE Optimized"),
+	UEFN UMETA(DisplayName = "UEFN Export"),
+	DCC UMETA(DisplayName = "DCC Export")
+};
+
 /**
  * Properties used to customize the pipeline UI and generate the parameters for a pipeline assembly
  * NOTE: this is transient and will reset when the tool closes, it is a temporary solution until we find a better solution
@@ -51,14 +63,50 @@ class UMetaHumanCharacterEditorPipelineToolProperties : public UInteractiveToolP
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category = NoCategory)
-	TObjectPtr<UMetaHumanCollection> Collection;
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
 
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacter> Character;
+public:
 
-	// Build params to set in the tool to pass to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
-	FMetaHumanCharacterEditorBuildParameters OverrideParams;
+	/** Selected type of pipeline to run the assembly */
+	UPROPERTY(EditAnywhere, Category = "Pipeline Selection", meta = (DisplayName = "Pipeline"))
+	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
+
+	/** Quality setting for the pipeline */
+	UPROPERTY(EditAnywhere, Category = "Pipeline Selection", meta = (DisplayName = "Quality", InvalidEnumValues = "Cinematic", EditConditionHides,
+		EditCondition = "PipelineType == EMetaHumanDefaultPipelineType::Optimized || PipelineType == EMetaHumanDefaultPipelineType::UEFN"))
+	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
+
+	/** Optional name to use instead of the Character Asset name */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides,
+		EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
+	FString NameOverride;
+
+	/** Folder path for the generated zip archive with the assets packaged for DCC tools */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
+	FDirectoryPath OutputFolder;
+
+	/** Optional name for the output archive, if empty the character asset name will be used */
+	UPROPERTY(EditAnywhere, Category = "Targets", meta = (PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::DCC)"))
+	FString ArchiveName;
+
+	// Trigger when either PipelineType or Quality are modified
+	FSimpleDelegate OnPipelineSelectionChanged;
+
+	// Returns the class of the currently selected pipeline
+	[[nodiscard]] TSoftClassPtr<class UMetaHumanCollectionPipeline> GetSelectedPipelineClass() const;
+
+	// Helpers to get an UObject pointer to the instance of the currently selected pipeline from the character data
+	[[nodiscard]] TObjectPtr<class UMetaHumanCollectionPipeline> GetSelectedPipeline() const;
+	[[nodiscard]] TObjectPtr<class UMetaHumanCharacterEditorPipeline> GetSelectedEditorPipeline() const;
+	
+	// Updates the character data with the selected pipeline
+	void UpdateSelectedPipeline();
+
+	// Generates the Build params to set in the tool for passing to FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
+	[[nodiscard]] FMetaHumanCharacterEditorBuildParameters InitParametersForCollectionPipeline() const;
+	[[nodiscard]] FMetaHumanCharacterEditorDCCExportParameters InitParametersForDCCPipeline() const;
 };
 
 /**
@@ -72,6 +120,7 @@ class UMetaHumanCharacterEditorPipelineTool : public USingleTargetWithSelectionT
 public:
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
@@ -84,8 +133,6 @@ public:
 	void Build() const;
 
 protected:
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacter> Character;
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineToolProperties> PropertyObject;

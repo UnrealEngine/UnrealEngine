@@ -36,7 +36,4 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Build", EditFixedSize, NoClear)
 	TMap<EMetaHumanQualityLevel, TSoftClassPtr<class UMetaHumanCollectionPipeline>> DefaultCharacterUEFNPipelines;
-
-	UPROPERTY(Config, EditAnywhere, Category = "Build")
-	TSoftClassPtr<class UMetaHumanCollectionPipeline> DefaultCharacterDCCPipeline;
 };

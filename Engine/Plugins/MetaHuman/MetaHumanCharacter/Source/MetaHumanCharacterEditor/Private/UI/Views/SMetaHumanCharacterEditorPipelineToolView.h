@@ -32,17 +32,27 @@ protected:
 	//~ End of FNotifyHook interface
 
 private:
-	TSharedRef<SWidget> CreatePipelineToolViewMainSection();
-	TSharedRef<SWidget> CreatePipelineToolViewExportSection();
+	/** Creates the section widget for showing the main Details View. */
+	TSharedRef<SWidget> CreatePipelineToolViewDetailsViewSection();
 
-	void OnPropertySetsModified();
+	/** Creates the section widget for showing the Assemble button. */
+	TSharedRef<SWidget> CreatePipelineToolViewAssembleSection();
+
+	/** True if the Assemble button is enabled. */
 	bool IsAssembleButtonEnabled() const;
+
+	/** Called when the Assemble button is clicked. */
 	FReply OnAssembleButtonClicked();
 
+	/** Gets the Assemble button label text. */
+	FText GetAssembleButtonText() const;
+
+	/** Gets the warning message visibility. */
 	EVisibility GetWarningVisibility() const;
 
-	FText GetImportButtonText() const;
-
-	TSharedPtr<IDetailsView> DetailsView;
+	/** The optional error message displayed when building the pipeline. */
 	FText BuildErrorMsg;
+
+	/** Reference to the Details View that displays pipeline properties. */
+	TSharedPtr<IDetailsView> DetailsView;
 };

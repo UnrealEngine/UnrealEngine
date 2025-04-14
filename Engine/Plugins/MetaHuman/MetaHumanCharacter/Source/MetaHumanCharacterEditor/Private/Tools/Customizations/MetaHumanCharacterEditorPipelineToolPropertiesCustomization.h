@@ -28,23 +28,14 @@ public:
 		return MakeShareable(new FMetaHumanCharacterEditorPipelineToolPropertiesCustomization);
 	}
 
-	FMetaHumanCharacterEditorPipelineToolPropertiesCustomization();
-
+	// IDetailCustomization interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
+	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
+	// End of IDetailCustomization interface
 
 private:
-	TSoftClassPtr<UMetaHumanCollectionPipeline> GetSelectedPipeline() const;
-	void UpdateSelectionFromCollection(UMetaHumanCollection* InCollection);
-	bool ShouldShowUEFNProjectPath() const;
-	bool ShouldShowDCCArchivePath() const;
-	void UpdateBuildParamsFromSelectedPipeline(struct FMetaHumanCharacterEditorBuildParameters& InBuildParams);
 
-	TArray<TSharedPtr<UE::MetaHuman::Private::FPipelineOption>> PipelineOptions;
-	TArray<TSharedPtr<EMetaHumanQualityLevel>> PipelineQualities;
-	TSharedPtr<UE::MetaHuman::Private::FPipelineSelection> PipelineSelection;
+	void RebuildDetailsView();
 
-	TSharedPtr<class SComboButton> CustomPipelinePicker;
-	FText GetCustomPipelineText() const;
-	TSharedRef<class SWidget> GenerateCustomPipelineClassPicker();
-	void OnCustomPipelineClassPicked(UClass* InPipelineClass);
+	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
 };
