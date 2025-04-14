@@ -358,7 +358,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 		23, 25, 11, 21, 5, 20, 22, 55, 54, 48, 52, 12, 51, 15, 49, 43, 53
 	};
 
-	float MappedSkinTextureValue = 0.5f;
+	int32 MappedSkinTextureValue = Subsystem->GetMaxHighFrequencyIndex() / 2;
 
 	if (Subsystem->GetMaxHighFrequencyIndex() > HighFrequencyTextureMapping.Num())
 	{
@@ -368,8 +368,8 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 		// This will be the corresponding high frequency index in the loaded texture synthesis model
 		const int32 MappedHighFrequencyIndex = HighFrequencyTextureMapping[HighFrequencyTextureMapIndex] - 1;
 
-		// Normalize the mapped index to store it in the character
-		MappedSkinTextureValue = static_cast<float>(MappedHighFrequencyIndex) / (Subsystem->GetMaxHighFrequencyIndex() - 1);
+		// store the index in the character
+		MappedSkinTextureValue = MappedHighFrequencyIndex;
 	}
 
 	// Estimate the skin tone UI values from the skin tone of the incoming MetaHuman
@@ -381,7 +381,7 @@ void FMetaHumanCharacterMigrationEditorModule::SetSkin(TNotNull<UMetaHumanCharac
 		{
 			.U = EstimatedSkinToneUI.X,
 			.V = EstimatedSkinToneUI.Y,
-			.Texture = MappedSkinTextureValue,
+			.FaceTextureIndex = MappedSkinTextureValue,
 			.Contrast = InMigrationInfo.TextureSynthesis.Contrast,
 		},
 		.Freckles =

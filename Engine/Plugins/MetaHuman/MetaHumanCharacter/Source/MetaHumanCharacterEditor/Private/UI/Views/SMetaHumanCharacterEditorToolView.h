@@ -177,6 +177,12 @@ protected:
 	/** Called when the value of a Color Property is changed, if valid. */
 	void OnColorPropertyValueChanged(FLinearColor Color, bool bIsInteractive, FProperty* Property, void* PropertyContainerPtr);
 
+	/** Returns the visibility of a property. */
+	virtual EVisibility GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const;
+	
+	/** Returns whether the property is enabled */
+	virtual bool IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const;
+
 	/** Unique pointer to the property change transaction. */
 	TUniquePtr<FScopedTransaction> PropertyChangeTransaction;
 

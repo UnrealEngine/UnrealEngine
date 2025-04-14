@@ -487,7 +487,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	}
 
 	// Set the texture index for the face state
-	CharacterData->FaceState->SetHighFrequenctVariant(InCharacter->SkinSettings.Skin.TextureIndex);
+	CharacterData->FaceState->SetHighFrequenctVariant(InCharacter->SkinSettings.Skin.FaceTextureIndex);
 
 	// If there is a face DNA available, then apply to actor
 	if (InCharacter->HasFaceDNA())
@@ -1770,7 +1770,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateHFVariantFromSkinProperties(TShar
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::UpdateHFVariantFromSkinProperties");
 
-	const int32 HighFrequencyIndex = static_cast<int32>(InSkinProperties.Texture * (FaceTextureSynthesizer.GetMaxHighFrequencyIndex() - 1));
+	const int32 HighFrequencyIndex = FMath::Clamp(InSkinProperties.FaceTextureIndex, 0, FaceTextureSynthesizer.GetMaxHighFrequencyIndex() - 1);
 
 	// Set the HF variant to the actor face state
 	InOutFaceState->SetHighFrequenctVariant(UE::MetaHuman::MapTextureHFToStateHFIndex(*InOutFaceState, HighFrequencyIndex));
@@ -2080,6 +2080,11 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceEvaluationSettings(TNotNull<U
 	ApplyFaceEvaluationSettings(InMetaHumanCharacter, InMetaHumanCharacter->FaceEvaluationSettings);
 }
 
+const FMetaHumanFaceTextureAttributeMap& UMetaHumanCharacterEditorSubsystem::GetFaceTextureAttributeMap() const
+{
+	return FaceTextureSynthesizer.GetFaceTextureAttributeMap();
+}
+
 void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings");
@@ -2277,7 +2282,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 	}
 
 	if (!InCharacterData->SkinSettings.IsSet() || bNeedToRecreateTextures 
-		|| InCharacterData->SkinSettings.GetValue().Skin.Texture != InSkinProperties.Texture)
+		|| InCharacterData->SkinSettings.GetValue().Skin.FaceTextureIndex != InSkinProperties.FaceTextureIndex)
 	{
 		// Only need to update face state if texture has changed
 		if (!FMetaHumanCharacterTextureSynthesis::SelectFaceTextures(

@@ -12,6 +12,8 @@
 enum class EMetaHumanCharacterAccentRegion : uint8;
 enum class EMetaHumanCharacterAccentRegionParameter : uint8;
 enum class EMetaHumanCharacterFrecklesParameter : uint8;
+class FMetaHumanFaceTextureAttributeMap;
+class FMetaHumanFilteredFaceTextureIndices;
 
 UCLASS()
 class UMetaHumanCharacterEditorSkinToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
@@ -71,6 +73,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
 
+	UPROPERTY(EditAnywhere, Category = "Skin");
+	bool bIsSkinFilterEnabled;
+
+	UPROPERTY(EditAnywhere, Category = "Skin");
+	TArray<int32> SkinFilterValues;
+
+	UPROPERTY(EditAnywhere, Category = "Skin");
+	int32 SkinFilterIndex;
+
 	UPROPERTY(EditAnywhere, Category = "FaceEvaluation", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
@@ -108,6 +119,9 @@ public:
 	virtual bool CanAccept() const { return true; }
 	//~End USingleTargetWithSelectionTool interface
 
+	/** Returns true if the filter indices are valid. */
+	bool IsFilteredFaceTextureIndicesValid() const;
+
 protected:
 
 	void UpdateSkinState() const;
@@ -125,6 +139,11 @@ private:
 
 	void UpdateSkinToolProperties(TWeakObjectPtr<UInteractiveToolManager> InToolManager, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
 
+	void UpdateFaceTextureFromFilterIndex();
+
+	void SetEnableSkinFilter(bool bInEnableSkinFilter);
+
+
 private:
 
 	friend class FMetaHumanCharacterEditorSkinToolCommandChange;
@@ -136,8 +155,9 @@ private:
 	/** Keep track of previously set skin settings */
 	FMetaHumanCharacterSkinSettings PreviousSkinSettings;
 	FMetaHumanCharacterSkinSettings OriginalSkinSettings;
-
 	FMetaHumanCharacterFaceEvaluationSettings PreviousFaceEvaluationSettings;
+
+	TSharedPtr<FMetaHumanFilteredFaceTextureIndices> FilteredFaceTextureIndices;
 
 	/** Keep track of whether the tool applied any changes */
 	bool bActorWasModified = false;

@@ -79,14 +79,14 @@ TMap<EChestTextureType, TObjectPtr<UTexture2D>> FMetaHumanCharacterBodyTextureUt
 {
 	const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
 
-	return UE::MetaHuman::GetChestTextures(SkinUVFromUI, InSkinProperties.TextureIndex);
+	return UE::MetaHuman::GetChestTextures(SkinUVFromUI, InSkinProperties.BodyTextureIndex);
 }
 
 TMap<EBodyTextureType, TObjectPtr<UTexture2D>> FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties)
 {
 	const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
 
-	return UE::MetaHuman::GetBodyTextures(SkinUVFromUI, InSkinProperties.TextureIndex);
+	return UE::MetaHuman::GetBodyTextures(SkinUVFromUI, InSkinProperties.BodyTextureIndex);
 }
 
 void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FMetaHumanCharacterSkinProperties& InSkinProperties,

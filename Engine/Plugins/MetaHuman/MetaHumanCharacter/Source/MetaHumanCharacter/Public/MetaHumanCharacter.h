@@ -130,10 +130,10 @@ struct FMetaHumanCharacterSkinProperties
 	bool bShowTopUnderwear = true;
 
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "7", ClampMin = "0", ClampMax = "7"))
-	int32 TextureIndex = 0;
+	int32 BodyTextureIndex = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
-	float Texture = 0.5f;
+	int32 FaceTextureIndex = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Contrast = 0.5f;
@@ -145,8 +145,8 @@ struct FMetaHumanCharacterSkinProperties
 	{
 		return U == InOther.U &&
 			V == InOther.V &&
-			TextureIndex == InOther.TextureIndex &&
-			Texture == InOther.Texture &&
+			BodyTextureIndex == InOther.BodyTextureIndex &&
+			FaceTextureIndex == InOther.FaceTextureIndex &&
 			Contrast == InOther.Contrast &&
 			Roughness == InOther.Roughness;
 	}

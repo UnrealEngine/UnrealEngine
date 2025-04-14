@@ -94,6 +94,7 @@ struct FMetaHumanFaceTextureSynthesizer::FImpl
 	TSharedPtr<TITAN_NAMESPACE::ts::TextureModel> TextureModel;
 	TSharedPtr<TITAN_NAMESPACE::TaskThreadPool> TextureSynthesisThreadPool;
 	int32 MaxHighFrequencyIndex;
+	FMetaHumanFaceTextureAttributeMap FaceTextureAttributeMap;
 };
 
 
@@ -138,6 +139,8 @@ bool FMetaHumanFaceTextureSynthesizer::Init(const FString& InTextureSynthesisFol
 	{
 		Impl->TextureSynthesisThreadPool = MakeShared<TITAN_NAMESPACE::TaskThreadPool>(InNumThreads);
 	}
+
+	Impl->FaceTextureAttributeMap.Init(InTextureSynthesisFolderPath, Impl->MaxHighFrequencyIndex);
 
 	return true;
 }
@@ -458,4 +461,180 @@ bool FMetaHumanFaceTextureSynthesizer::SelectCavity(int32 HighFrequencyIndex, FI
 	}
 
 	return true;
+}
+
+bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFolderPath, int32 NumTextures)
+{
+	AttributeNames.Reset();
+	AttributeValueNames.Reset();
+	AttributeValues.Reset();
+	AllIndices.Reset();
+	for (int32 Idx = 0; Idx < NumTextures; ++Idx)
+	{
+		AllIndices.Push(Idx);
+	}
+	// Load the texture indices per roughness
+	FString JsonString;
+	FString JsonFilePath = InTextureSynthesisFolderPath / FString("texture_attributes.json");
+	if (FFileHelper::LoadFileToString(JsonString, *JsonFilePath))
+	{
+		TSharedPtr<FJsonObject> JsonObject;
+		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(JsonString);
+		if (FJsonSerializer::Deserialize(JsonReader, JsonObject))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* AttributeOrderJsonArray;
+			if (!JsonObject->TryGetArrayField(TEXT("order"), AttributeOrderJsonArray))
+			{
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attribute order is missing."));
+				return false;
+			}
+			const TSharedPtr<FJsonObject>* AttributesJson;
+			if (!JsonObject->TryGetObjectField(TEXT("attributes"), AttributesJson))
+			{
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attributes are missing from json file."));
+				return false;
+			}
+			for (int32 Idx = 0; Idx < AttributeOrderJsonArray->Num(); ++Idx)
+			{
+				FString AttributeName;
+				if (!(*AttributeOrderJsonArray)[Idx]->TryGetString(AttributeName))
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute names."));
+					return false;
+				}
+				AttributeNames.Push(AttributeName);
+				AttributeValueNames.Push(TArray<FString>());
+				AttributeValues.Push(TArray<int32>());
+
+				const TSharedPtr<FJsonObject>* AttributeJson;
+				if (!(*AttributesJson)->TryGetObjectField(AttributeName, AttributeJson))
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attribute order is missing."));
+					return false;
+				}
+				const TArray<TSharedPtr<FJsonValue>>* AttributeValueNamesJsonArray;
+				if (!(*AttributeJson)->TryGetArrayField(TEXT("names"), AttributeValueNamesJsonArray))
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value names."));
+					return false;
+				}
+				for (int32 NameIdx = 0; NameIdx < AttributeValueNamesJsonArray->Num(); ++NameIdx)
+				{
+					FString AttributeValueName;
+					if (!(*AttributeValueNamesJsonArray)[NameIdx]->TryGetString(AttributeValueName))
+					{
+						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value name."));
+						return false;
+					}
+					AttributeValueNames.Last().Push(AttributeValueName);
+				}
+				const TArray<TSharedPtr<FJsonValue>>* AttributeValuesJsonArray;
+				if (!(*AttributeJson)->TryGetArrayField(TEXT("values"), AttributeValuesJsonArray))
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute values."));
+					return false;
+				}
+				if (AttributeValuesJsonArray->Num() != NumTextures)
+				{
+					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Invalid number of attribute values: %d, expected %d."), AttributeValuesJsonArray->Num(), NumTextures);
+					return false;
+				}
+				for (int32 ValueIdx = 0; ValueIdx < AttributeValuesJsonArray->Num(); ++ValueIdx)
+				{
+					int32 Value;
+					if (!(*AttributeValuesJsonArray)[ValueIdx]->TryGetNumber(Value))
+					{
+						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value."));
+						return false;
+					}
+					if (Value < 0 || Value >= AttributeValueNames.Last().Num())
+					{
+						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Invalid attribute value: %d not in range [0, %d) for %s"), Value, AttributeValueNames.Last().Num(), *AttributeNames.Last());
+						return false;
+					}
+					AttributeValues.Last().Push(Value);
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Cannot parse json file %s"), *JsonFilePath);
+			return false;
+		}
+	}
+	return true;
+}
+
+const FString& FMetaHumanFaceTextureAttributeMap::GetAttributeName(int32 Idx) const
+{
+	check(Idx >= 0 && Idx < AttributeValues.Num());
+	return AttributeNames[Idx];
+}
+
+const TArray<FString>& FMetaHumanFaceTextureAttributeMap::GetAttributeValueNames(int32 Idx) const
+{
+	check(Idx >= 0 && Idx < AttributeValues.Num());
+	return AttributeValueNames[Idx];
+}
+
+const TArray<int32>& FMetaHumanFaceTextureAttributeMap::GetAttributeValues(int32 Idx) const
+{
+	check(Idx >= 0 && Idx < AttributeValues.Num());
+	return AttributeValues[Idx];
+}
+
+TArray<int32> FMetaHumanFaceTextureAttributeMap::Filter(int32 AttributeIndex, int32 AttributeValue, const TArray<int32>& InIndices) const
+{
+	check(AttributeIndex >= 0 && AttributeIndex < AttributeNames.Num());
+	check(AttributeValue >= 0 && AttributeValue < AttributeValueNames[AttributeIndex].Num());
+	TArray<int32> Indices;
+	for (int32 Idx = 0; Idx < InIndices.Num(); ++Idx)
+	{
+		if (AttributeValues[AttributeIndex][InIndices[Idx]] == AttributeValue)
+		{
+			Indices.Push(InIndices[Idx]);
+		}
+	}
+	return Indices;
+}
+
+const FMetaHumanFaceTextureAttributeMap& FMetaHumanFaceTextureSynthesizer::GetFaceTextureAttributeMap() const
+{
+	return Impl->FaceTextureAttributeMap;
+}
+
+FMetaHumanFilteredFaceTextureIndices::FMetaHumanFilteredFaceTextureIndices(const FMetaHumanFaceTextureAttributeMap& FaceTextureAttributeMap, const TArray<int32>& AttributeValues)
+{
+	check(AttributeValues.Num() == FaceTextureAttributeMap.NumAttributes());
+
+	Indices = FaceTextureAttributeMap.GetAllIndices();
+	for (int32 AttributeIdx = 0; AttributeIdx < AttributeValues.Num(); ++AttributeIdx)
+	{
+		int32 AttributeValue = AttributeValues[AttributeIdx];
+		if (AttributeValue >= 0)
+		{
+			Indices = FaceTextureAttributeMap.Filter(AttributeIdx, AttributeValue, Indices);
+		}
+	}
+}
+
+int32 FMetaHumanFilteredFaceTextureIndices::ConvertTextureIndexToFilterIndex(int32 TextureIndex) const
+{
+	for (int32 FilterIndex = 0; FilterIndex < Num(); ++FilterIndex)
+	{
+		if (Indices[FilterIndex] == TextureIndex)
+		{
+			return FilterIndex;
+		}
+	}
+	return -1;
+}
+
+int32 FMetaHumanFilteredFaceTextureIndices::ConvertFilterIndexToTextureIndex(int32 FilterIndex) const
+{
+	if (FilterIndex >= 0 && FilterIndex < Num())
+	{
+		return Indices[FilterIndex];
+	}
+	return -1;
 }

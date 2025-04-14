@@ -4,6 +4,7 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorToolCommandChange.h"
+#include "MetaHumanFaceTextureSynthesizer.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
@@ -233,7 +234,7 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanChara
 void UMetaHumanCharacterEditorSkinTool::Setup()
 {
 	Super::Setup();
-
+	
 	SetToolDisplayName(LOCTEXT("SkinToolName", "Skin"));
 
 	SkinToolProperties = NewObject<UMetaHumanCharacterEditorSkinToolProperties>(this);
@@ -253,6 +254,14 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 
 	SkinToolProperties->CopyFrom(Character->SkinSettings);
 	SkinToolProperties->CopyFrom(Character->FaceEvaluationSettings);
+	FilteredFaceTextureIndices.Reset();
+
+	SkinToolProperties->SkinFilterValues.Reset();
+	int32 NumTextureAttributes = Subsystem->GetFaceTextureAttributeMap().NumAttributes();
+	for (int32 Idx = 0; Idx < NumTextureAttributes; ++Idx)
+	{
+		SkinToolProperties->SkinFilterValues.Push(int32(-1));
+	}
 
 	// Bind to the ValueSet event of the Skin Properties to fill in the undo stack
 	SkinToolProperties->OnSkinPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
@@ -261,20 +270,20 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 			{
 				const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
+				UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+				check(Subsystem);
+
 				if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterFaceEvaluationSettings, HighFrequencyDelta))
 				{
 					// update the face settings only if they differ
 					FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings;
 					SkinToolProperties->CopyTo(NewFaceEvaluationSettings);
 
+
 					if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)
 					{
 						return;
 					}
-
-					UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-					check(Subsystem);
-
 					if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
 					{
 						Subsystem->CommitFaceEvaluationSettings(Character, NewFaceEvaluationSettings);
@@ -303,7 +312,7 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 					{
 						bIsSkinModified = true;
 						// The Skin Texture property is handled differently since we need to update both texture and face state
-						if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, Texture))
+						if (PropertyName == GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex))
 						{
 							bIsTextureModified = true;
 						}
@@ -359,17 +368,40 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 			UpdateSkinSynthesizedTexture();
 		});
 
-	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.Texture,
-		[this](float)
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.FaceTextureIndex,
+		[this](int32)
 		{
 			UpdateSkinSynthesizedTexture();
 		});
 
-	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.TextureIndex,
+	SkinToolProperties->WatchProperty(SkinToolProperties->SkinFilterIndex,
+		[this](int32)
+		{
+			UpdateFaceTextureFromFilterIndex();
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->bIsSkinFilterEnabled,
+		[this](bool bInIsSkinFilterEnabled)
+		{
+			SetEnableSkinFilter(bInIsSkinFilterEnabled);
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->SkinFilterValues,
+		[this](const TArray<int32>& Values)
+		{
+			SetEnableSkinFilter(SkinToolProperties->bIsSkinFilterEnabled);
+		});
+
+	SkinToolProperties->WatchProperty(SkinToolProperties->Skin.BodyTextureIndex,
 		[this](int32)
 		{
 			UpdateSkinState();
 		});
+
+	// Update the max values of the face texture slider based on the texture model
+	FProperty* FaceTextureIndexProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, FaceTextureIndex));
+	FaceTextureIndexProperty->SetMetaData("UIMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));
+	FaceTextureIndexProperty->SetMetaData("ClampMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));
 
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	SkinToolProperties->SilentUpdateWatched();
@@ -491,6 +523,7 @@ bool UMetaHumanCharacterEditorSkinTool::UpdateSkinSynthesizedTexture()
 		SkinToolProperties->SilentUpdateWatched();
 	}
 
+
 	return bCanUpdate;
 }
 
@@ -505,6 +538,46 @@ void UMetaHumanCharacterEditorSkinTool::UpdateSkinToolProperties(TWeakObjectPtr<
 		// new commands are created with the correct previous settings
 		PreviousFaceEvaluationSettings = InFaceEvaluationSettings;
 	}
+}
+
+void UMetaHumanCharacterEditorSkinTool::UpdateFaceTextureFromFilterIndex()
+{
+	if (FilteredFaceTextureIndices.IsValid())
+	{
+		int32 FaceTextureIndex = FilteredFaceTextureIndices->ConvertFilterIndexToTextureIndex(SkinToolProperties->SkinFilterIndex);
+		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		check(Subsystem);
+
+		if (FaceTextureIndex >= 0 && FaceTextureIndex < Subsystem->GetMaxHighFrequencyIndex())
+		{
+			SkinToolProperties->Skin.FaceTextureIndex = FaceTextureIndex;
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorSkinTool::SetEnableSkinFilter(bool bInEnableSkinFilter)
+{
+	if (bInEnableSkinFilter)
+	{
+		UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		
+		FilteredFaceTextureIndices = MakeShared<FMetaHumanFilteredFaceTextureIndices>(Subsystem->GetFaceTextureAttributeMap(), SkinToolProperties->SkinFilterValues);
+		SkinToolProperties->SkinFilterIndex = FilteredFaceTextureIndices->ConvertTextureIndexToFilterIndex(SkinToolProperties->Skin.FaceTextureIndex);
+
+		// Update the max values of the skin filter slider
+		FProperty* SkinFilterIndexProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, SkinFilterIndex));
+		SkinFilterIndexProperty->SetMetaData("UIMax", FString::FromInt(FilteredFaceTextureIndices->Num() - 1));
+		SkinFilterIndexProperty->SetMetaData("ClampMax", FString::FromInt(FilteredFaceTextureIndices->Num() - 1));
+	}
+	else
+	{
+		FilteredFaceTextureIndices.Reset();
+	}
+}
+
+bool UMetaHumanCharacterEditorSkinTool::IsFilteredFaceTextureIndicesValid() const
+{
+	return (FilteredFaceTextureIndices.IsValid() && FilteredFaceTextureIndices->Num() > 0);
 }
 
 #undef LOCTEXT_NAMESPACE

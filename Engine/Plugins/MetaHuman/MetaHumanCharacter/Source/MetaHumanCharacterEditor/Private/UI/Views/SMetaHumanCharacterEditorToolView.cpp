@@ -66,6 +66,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnPreEditChangeProperty, InProperty, InLabelOverride)
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged, /* bIsInteractive */ false, InProperty, PropertyContainerPtr)
 					.OnValueChanged(this, &SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged, /* bIsDragging */ true, InProperty, PropertyContainerPtr)
+					.Visibility(this, &SMetaHumanCharacterEditorToolView::GetPropertyVisibility, InProperty, PropertyContainerPtr)
+					.IsEnabled(this, &SMetaHumanCharacterEditorToolView::IsPropertyEnabled, InProperty, PropertyContainerPtr)
 					.PreventThrottling(true)
 					.LabelPadding(FMargin(3))
 					.LabelLocation(SNumericEntryBox<int32>::ELabelLocation::Inside)
@@ -91,6 +93,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged, /* bIsInteractive */ false, InProperty, PropertyContainerPtr)
 					.OnValueChanged(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged, /* bIsDragging */ true, InProperty, PropertyContainerPtr)
 					.OnValueCommitted(this, &SMetaHumanCharacterEditorToolView::OnFloatPropertyValueCommited, InProperty, PropertyContainerPtr)
+					.Visibility(this, &SMetaHumanCharacterEditorToolView::GetPropertyVisibility, InProperty, PropertyContainerPtr)
+					.IsEnabled(this, &SMetaHumanCharacterEditorToolView::IsPropertyEnabled, InProperty, PropertyContainerPtr)
 					.PreventThrottling(true)
 					.MaxFractionalDigits(InFractionalDigits)
 					.LinearDeltaSensitivity(1.0)
@@ -670,6 +674,16 @@ void SMetaHumanCharacterEditorToolView::OnColorPropertyValueChanged(FLinearColor
 
 		OnPostEditChangeProperty(Property, bIsInteractive);
 	}
+}
+
+EVisibility SMetaHumanCharacterEditorToolView::GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const
+{
+	return EVisibility::Visible;
+}
+
+bool SMetaHumanCharacterEditorToolView::IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const
+{
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

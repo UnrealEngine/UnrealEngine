@@ -6,6 +6,8 @@
 #include "ImageCore.h"
 #include "Templates/PimplPtr.h"
 
+class FMetaHumanFaceTextureAttributeMap;
+
 /**
 * UE API for creating MH Face textures based on the Texture Synthesis module feature set developed in titan 
 */
@@ -139,7 +141,54 @@ public:
 	bool SelectCavity(int32 HighFrequencyIndex, FImageView OutCavityImage) const;
 
 
+	/**
+	 * Gets the texture attribute map associated with the face texture synthesizer.
+	 */
+	const FMetaHumanFaceTextureAttributeMap& GetFaceTextureAttributeMap() const;
+
 private:
 	struct FImpl;
 	TPimplPtr<FImpl> Impl;
 };
+
+
+class METAHUMANCORETECHLIB_API FMetaHumanFaceTextureAttributeMap
+{
+public:
+	bool Init(const FString& InTextureSynthesisFolderPath, int32 NumTextures);
+
+	int32 NumAttributes() const { return AttributeNames.Num(); }
+
+	const FString& GetAttributeName(int32 Idx) const;
+
+	const TArray<FString>& GetAttributeValueNames(int32 Idx) const;
+
+	const TArray<int32>& GetAttributeValues(int32 Idx) const;
+
+	const TArray<int32>& GetAllIndices() const { return AllIndices; }
+
+	TArray<int32> Filter(int32 AttributeIndex, int32 AttributeValue, const TArray<int32>& InIndices) const;
+
+private:
+	TArray<FString> AttributeNames;
+	TArray<TArray<FString>> AttributeValueNames;
+	TArray<TArray<int32>> AttributeValues;
+	TArray<int32> AllIndices;
+};
+
+
+class METAHUMANCORETECHLIB_API FMetaHumanFilteredFaceTextureIndices
+{
+public:
+	FMetaHumanFilteredFaceTextureIndices(const FMetaHumanFaceTextureAttributeMap& FaceTextureAttributeMap, const TArray<int32>& AttributeValues);
+
+	int32 Num() const { return Indices.Num();  }
+
+	int32 ConvertTextureIndexToFilterIndex(int32 TextureIndex) const;
+
+	int32 ConvertFilterIndexToTextureIndex(int32 FilterIndex) const;
+
+private:
+	TArray<int32> Indices;
+};
+

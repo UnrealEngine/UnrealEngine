@@ -177,7 +177,7 @@ namespace UE::MetaHuman
 	{
 		return FMetaHumanFaceTextureSynthesizer::FTextureSynthesisParams{
 			.SkinUVFromUI = FVector2f{ SkinProperties.U, SkinProperties.V },
-			.HighFrequencyIndex = static_cast<int32>(SkinProperties.Texture * (MaxHFIndex - 1)),
+			.HighFrequencyIndex = FMath::Clamp(SkinProperties.FaceTextureIndex, 0, MaxHFIndex - 1),
 			.MapType = FMetaHumanFaceTextureSynthesizer::EMapType::Base
 		};
 	}

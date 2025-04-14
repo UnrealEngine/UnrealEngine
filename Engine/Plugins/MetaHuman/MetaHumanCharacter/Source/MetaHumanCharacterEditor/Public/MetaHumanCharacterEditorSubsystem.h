@@ -25,6 +25,7 @@
 
 struct FMetaHumanRigEvaluatedState;
 enum class EMetaHumanServiceRequestResult;
+class FMetaHumanFaceTextureAttributeMap;
 
 enum class EHeadFitToTargetMeshes : uint8
 {
@@ -488,6 +489,11 @@ public:
 	 */
 	void CommitFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings);
 
+	/**
+	 * Gets the texture attribute map associated with the face texture synthesizer.
+	 */
+	const FMetaHumanFaceTextureAttributeMap& GetFaceTextureAttributeMap() const;
+	
 	/**
 	 * Updates the Head Model (Eyelashes) of all the actors associated with the given character.
 	 */

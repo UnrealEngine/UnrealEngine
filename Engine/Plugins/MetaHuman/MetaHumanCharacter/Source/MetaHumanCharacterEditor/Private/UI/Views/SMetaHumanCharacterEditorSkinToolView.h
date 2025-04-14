@@ -71,9 +71,18 @@ private:
 	/** True if skin editing is enabled in this tool view. */
 	bool IsSkinEditEnabled() const;
 
-	/** Returns whether the warning for ski editing should be visible. */
+	/** Returns whether the warning for skin editing should be visible. */
 	EVisibility GetSkinEditWarningVisibility() const;
+
+	/** Returns the visibility of a property. */
+	virtual EVisibility GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const override;
+
+	/** Returns whether the property is enabled */
+	virtual bool IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const override;
 
 	/** Reference to the Accent Regions panel. */
 	TSharedPtr<SMetaHumanCharacterEditorAccentRegionsPanel> AccentRegionsPanel;
+
+	/** Attribute names. */
+	TArray<TArray<TSharedPtr<FString>>> AttributeValueNames;
 };
