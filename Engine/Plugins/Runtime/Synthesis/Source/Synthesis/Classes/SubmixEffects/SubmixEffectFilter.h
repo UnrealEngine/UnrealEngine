@@ -36,28 +36,20 @@ struct SYNTHESIS_API FSubmixEffectFilterSettings
 	GENERATED_USTRUCT_BODY()
 
 	// What type of filter to use for the submix filter effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter)
-	ESubmixFilterType FilterType;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Type"))
+	ESubmixFilterType FilterType = ESubmixFilterType::LowPass;
 
 	// What type of filter algorithm to use for the submix filter effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter)
-	ESubmixFilterAlgorithm FilterAlgorithm;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Circuit"))
+	ESubmixFilterAlgorithm FilterAlgorithm = ESubmixFilterAlgorithm::OnePole;
 
 	// The output filter cutoff frequency (hz) [0.0, 20000.0]
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (ClampMin = "0.0", ClampMax = "20000.0", UIMin = "0.0", UIMax = "20000.0"))
-	float FilterFrequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency (hz)", ClampMin = "0.0", ClampMax = "20000.0", UIMin = "0.0", UIMax = "20000.0"))
+	float FilterFrequency = 20000.0f;
 
 	// The output filter resonance (Q) [0.5, 10]
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0"))
-	float FilterQ;
-
-	FSubmixEffectFilterSettings()
-		: FilterType(ESubmixFilterType::LowPass)
-		, FilterAlgorithm(ESubmixFilterAlgorithm::OnePole)
-		, FilterFrequency(20000.0f)
-		, FilterQ(2.0f)
-	{
-	}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Resonance (Q)", ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0"))
+	float FilterQ = 2.0f;
 };
 
 class SYNTHESIS_API FSubmixEffectFilter : public FSoundEffectSubmix
@@ -164,6 +156,6 @@ public:
 
 public:
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, Meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSubmixEffectFilterSettings Settings;
 };

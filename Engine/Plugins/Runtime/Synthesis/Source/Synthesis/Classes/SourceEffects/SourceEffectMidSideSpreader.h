@@ -25,27 +25,20 @@ struct SYNTHESIS_API FSourceEffectMidSideSpreaderSettings
 	GENERATED_USTRUCT_BODY()
 
 	// Amount of Mid/Side Spread. 0.0 is no spread, 1.0 is full wide. 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float SpreadAmount;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MidSideSpreader, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float SpreadAmount = 0.5f;
 
 	// Indicate the channel mode of the input signal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	EStereoChannelMode InputMode;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MidSideSpreader)
+	EStereoChannelMode InputMode = EStereoChannelMode::LeftRight;
 
 	// Indicate the channel mode of the output signal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	EStereoChannelMode OutputMode;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MidSideSpreader)
+	EStereoChannelMode OutputMode = EStereoChannelMode::LeftRight;
 
 	// Indicate whether an equal power relationship between the mid and side channels should be maintained
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	bool bEqualPower;
-
-	FSourceEffectMidSideSpreaderSettings()
-		: SpreadAmount(0.5f)
-		, InputMode(EStereoChannelMode::LeftRight)
-		, OutputMode(EStereoChannelMode::LeftRight)
-		, bEqualPower(false)
-	{}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MidSideSpreader)
+	bool bEqualPower = false;
 };
 
 // ========================================================================
@@ -102,6 +95,6 @@ public:
 	
 	// The copy of the settings struct. Can't be written to in BP, but can be read.
 	// Note that the value read in BP is the serialized settings, will not reflect dynamic changes made in BP.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectMidSideSpreaderSettings Settings;
 };

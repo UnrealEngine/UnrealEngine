@@ -24,11 +24,11 @@ struct SYNTHESIS_API FSubmixEffectConvolutionReverbSettings
 	float NormalizationVolumeDb;
 
 	// Controls how much of the wet signal is mixed into the output, in Decibels
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ClampMin = "-96.0", ClampMax = "0.0"));
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Wet Volume (dB)", ClampMin = "-96.0", ClampMax = "0.0"));
 	float WetVolumeDb;
 
 	// Controls how much of the dry signal is mixed into the output, in Decibels
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ClampMin = "-96.0", ClampMax = "0.0"));
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Dry Volume (dB)", ClampMin = "-96.0", ClampMax = "0.0"));
 	float DryVolumeDb;
 
 	/* If true, input audio is directly routed to output audio with applying any effect. */
@@ -155,7 +155,7 @@ public:
 	TObjectPtr<UAudioImpulseResponse> ImpulseResponse;
 
 	/** ConvolutionReverbPreset Preset Settings. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetSettings, Category = SubmixEffectPreset)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintSetter = SetSettings, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSubmixEffectConvolutionReverbSettings Settings;
 
 

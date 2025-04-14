@@ -50,7 +50,7 @@ struct SYNTHESIS_API FTapDelayInfo
 	ETapLineMode TapLineMode;
 
 	// Amount of time before this echo is heard in milliseconds.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (ClampMin = "0.0", ClampMax = "10000"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Delay Length (ms)", ClampMin = "0.0", ClampMax = "10000"))
 	float DelayLength;
 
 	// How loud this echo should be, in decibels.
@@ -58,7 +58,7 @@ struct SYNTHESIS_API FTapDelayInfo
 	float Gain;
 
 	// When the Tap Line Mode is set to Send To Channel, designates index of channel from which the echo should play.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (EditCondition="TapLineMode == ETapLineMode::SendToChannel", ClampMin = "0", ClampMax = "8"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (EditCondition = "TapLineMode == ETapLineMode::SendToChannel", ClampMin = "0", ClampMax = "8"))
 	int32 OutputChannel;
 
 	// When the Tap Line Mode is set to Panning, designates the angle at which the echo should be panned.
@@ -86,22 +86,16 @@ struct SYNTHESIS_API FSubmixEffectTapDelaySettings
 	GENERATED_USTRUCT_BODY()
 
 	// Maximum possible length for a delay, in milliseconds. Changing this at runtime will reset the effect.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0"))
-	float MaximumDelayLength;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (DisplayName = "Maximum Delay Length (ms)", ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0"))
+	float MaximumDelayLength = 10000.0f;
 
 	// Number of milliseconds over which a tap will reach it's set length and gain. Smaller values are more responsive, while larger values will make pitching less dramatic.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0"))
-	float InterpolationTime;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Interpolation Time (ms)", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0"))
+	float InterpolationTime = 400.0f;
 
 	// Each tap's metadata
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime)
 	TArray<FTapDelayInfo> Taps;
-
-	FSubmixEffectTapDelaySettings()
-		: MaximumDelayLength(10000.0f)
-		, InterpolationTime(400.0f)
-	{
-	}
 };
 
 class SYNTHESIS_API FSubmixEffectTapDelay : public FSoundEffectSubmix

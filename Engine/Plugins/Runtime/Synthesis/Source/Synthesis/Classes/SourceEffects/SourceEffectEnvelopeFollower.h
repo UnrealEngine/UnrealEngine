@@ -24,19 +24,19 @@ struct SYNTHESIS_API FSourceEffectEnvelopeFollowerSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The attack time of the envelope follower in milliseconds
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower, meta = (DisplayName = "Attack Time (ms)", ClampMin = "0.0", UIMin = "0.0"))
 	float AttackTime;
 
 	// The release time of the envelope follower in milliseconds
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", UIMin = "0.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower, meta = (DisplayName = "Release Time (ms)", ClampMin = "0.0", UIMin = "0.0"))
 	float ReleaseTime;
 
 	// The peak mode of the envelope follower
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower)
 	EEnvelopeFollowerPeakMode PeakMode;
 
 	// Whether or not the envelope follower is in analog mode
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EnvelopeFollower)
 	bool bIsAnalogMode;
 
 	FSourceEffectEnvelopeFollowerSettings()
@@ -144,6 +144,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects", meta = (WorldContext = "WorldContextObject"))
 	void UnregisterEnvelopeFollowerListener(UEnvelopeFollowerListener* EnvelopeFollowerListener);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectEnvelopeFollowerSettings Settings;
 };

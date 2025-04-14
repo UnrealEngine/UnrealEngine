@@ -42,43 +42,43 @@ struct SYNTHESIS_API FSourceEffectStereoDelaySettings
 	GENERATED_USTRUCT_BODY()
 
 	// What mode to set the stereo delay effect.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (DisplayName = "Mode"))
 	EStereoDelaySourceEffect DelayMode = EStereoDelaySourceEffect::PingPong;
 
 	// The base amount of delay in the left and right channels of the delay line.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "2000.0", UIMin = "0.0", UIMax = "2000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (DisplayName = "Delay Time (ms)", ClampMin = "0.0", ClampMax = "2000.0", UIMin = "0.0", UIMax = "2000.0"))
 	float DelayTimeMsec = 500.0f;
 
 	// The amount of audio to feedback into the delay line once the delay has been tapped.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float Feedback = 0.1f;
 
 	// Delay spread for left and right channels. Allows left and right channels to have differential delay amounts. Useful for stereo channel decorrelation.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
 	float DelayRatio = 0.2f;
 
 	// The amount of delay effect to mix with the dry input signal into the effect.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float WetLevel = 0.4f;
 
 	// The dry level of the effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = StereoDelay, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float DryLevel = 1.0f;
 
 	// Whether or not to enable filtering
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Enabled"))
 	bool bFilterEnabled = false;
 
 	// Filter type to feed feedback audio to
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (EditCondition = "bFilterEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Type", EditCondition = "bFilterEnabled"))
 	EStereoDelayFiltertype FilterType = EStereoDelayFiltertype::Lowpass;
 
 	// Cutoff frequency of the filter
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "20.0", ClampMax = "20000", UIMin = "20.0", UIMax = "20000", EditCondition = "bFilterEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency (hz)", ClampMin = "20.0", ClampMax = "20000", UIMin = "20.0", UIMax = "20000", EditCondition = "bFilterEnabled"))
 	float FilterFrequency = 20000.0f;
 
 	// Q of the filter
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0", EditCondition = "bFilterEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Resonance (Q)", ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0", EditCondition = "bFilterEnabled"))
 	float FilterQ = 2.0f;
 };
 
@@ -98,8 +98,6 @@ protected:
 	Audio::FDelayStereo DelayStereo;
 };
 
-
-
 UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
 class SYNTHESIS_API USourceEffectStereoDelayPreset : public USoundEffectSourcePreset
 {
@@ -114,6 +112,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	void SetSettings(const FSourceEffectStereoDelaySettings& InSettings);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectStereoDelaySettings Settings;
 };

@@ -25,32 +25,24 @@ struct SYNTHESIS_API FSourceEffectPhaserSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The wet level of the phaser effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float WetLevel;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Phaser, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float WetLevel = 0.2f;
 
 	// The LFO frequency of the phaser effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
-	float Frequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Phaser, meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
+	float Frequency = 2.0f;
 
 	// The feedback of the phaser effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float Feedback;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Phaser, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float Feedback = 0.3f;
 
 	// The phaser LFO type
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	EPhaserLFOType LFOType;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Phaser, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	EPhaserLFOType LFOType = EPhaserLFOType::Sine;
 
 	// Whether or not to use quadtrature phase for the LFO modulation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	bool UseQuadraturePhase;
-
-	FSourceEffectPhaserSettings()
-		: WetLevel(0.2f)
-		, Frequency(2.0f)
-		, Feedback(0.3f)
-		, LFOType(EPhaserLFOType::Sine)
-		, UseQuadraturePhase(false)
-	{}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Phaser, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	bool UseQuadraturePhase = false;
 };
 
 class SYNTHESIS_API FSourceEffectPhaser : public FSoundEffectSource
@@ -83,6 +75,6 @@ public:
 	void SetSettings(const FSourceEffectPhaserSettings& InSettings);
 
 	// The depth of the chorus effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectPhaserSettings Settings;
 };

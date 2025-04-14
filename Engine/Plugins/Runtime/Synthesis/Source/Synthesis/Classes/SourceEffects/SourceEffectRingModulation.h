@@ -24,37 +24,28 @@ struct SYNTHESIS_API FSourceEffectRingModulationSettings
 	GENERATED_USTRUCT_BODY()
 
 	// Ring modulation modulator oscillator type
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "5.0", UIMin = "10.0", UIMax = "5000.0"))
-	ERingModulatorTypeSourceEffect ModulatorType;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation, meta = (ClampMin = "5.0", UIMin = "10.0", UIMax = "5000.0"))
+	ERingModulatorTypeSourceEffect ModulatorType = ERingModulatorTypeSourceEffect::Sine;
 
 	// Ring modulation frequency
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "5.0", UIMin = "10.0", UIMax = "5000.0"))
-	float Frequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation, meta = (DisplayName = "Frequency (hz)", ClampMin = "5.0", UIMin = "10.0", UIMax = "5000.0"))
+	float Frequency = 100.0f;
 
 	// Ring modulation depth
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float Depth;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float Depth = 0.5f;
 
 	// Gain for the dry signal (no ring mod)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float DryLevel;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float DryLevel = 0.0f;
 
 	// Gain for the wet signal (with ring mod)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float WetLevel;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float WetLevel = 1.0f;
 
 	// Audio bus to use to modulate the effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RingModulation)
 	TObjectPtr<UAudioBus> AudioBusModulator;
-
-	FSourceEffectRingModulationSettings()
-		: ModulatorType(ERingModulatorTypeSourceEffect::Sine)
-		, Frequency(100.0f)
-		, Depth(0.5f)
-		, DryLevel(0.0f)
-		, WetLevel(1.0f)
-		, AudioBusModulator(nullptr)
-	{}
 };
 
 class SYNTHESIS_API FSourceEffectRingModulation : public FSoundEffectSource
@@ -88,6 +79,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	void SetSettings(const FSourceEffectRingModulationSettings& InSettings);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectRingModulationSettings Settings;
 };

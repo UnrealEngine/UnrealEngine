@@ -12,11 +12,11 @@ struct SYNTHESIS_API FSubmixEffectFlexiverbSettings
 	GENERATED_USTRUCT_BODY()
 	
 	/** PreDelay - 0.01 < 10.0 < 40.0 - Amount of delay to the first echo in milliseconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (ClampMin = "0.01", ClampMax = "30"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Pre Delay (ms)", ClampMin = "0.01", ClampMax = "30"))
 	float PreDelay;
 
 	/** Time in seconds it will take for the impulse response to decay to -60 dB. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (ClampMin = "0.4", ClampMax = "5.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Decay Time (seconds)", ClampMin = "0.4", ClampMax = "5.0"))
 	float DecayTime;
 
 	/** Room Dampening - 0.0 < 0.85 < 1.0 - Frequency at which the room dampens.*/
@@ -78,6 +78,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	void SetSettings(const FSubmixEffectFlexiverbSettings& InSettings);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta =(ShowOnlyInnerProperties))
 	FSubmixEffectFlexiverbSettings Settings;
 };

@@ -32,19 +32,19 @@ UENUM(BlueprintType)
 enum class ESourceEffectMotionFilterModDestination : uint8
 {
 	// Filter input frequencies range between 20.0f and 15000.0f.
-	FilterACutoffFrequency = 0,
+	FilterACutoffFrequency = 0 UMETA(DisplayName = "Filter A Cutoff Frequency (hz)"),
 
 	// Filter input resonances range between 0.5f and 10.0f.
-	FilterAResonance,
+	FilterAResonance UMETA(DisplayName = "Filter A Resonance (Q)"),
 
 	// Filter output dB range between 10.0f and -96.0f. Final Filter output is clamped to +6 dB, use positive values with caution.
 	FilterAOutputVolumeDB UMETA(DisplayName = "Filter A Output Volume (dB)"),
 
 	// Filter input frequencies range between 20.0f and 15000.0f.
-	FilterBCutoffFrequency,
+	FilterBCutoffFrequency UMETA(DisplayName = "Filter B Cutoff Frequency (hz)"),
 
 	// Filter input resonances range between 0.5f and 10.0f.
-	FilterBResonance,
+	FilterBResonance UMETA(DisplayName = "Filter B Resonance (Q)"),
 
 	// Filter output dB range between 10.0f and -96.0f. Final Filter output is clamped to +6 dB, use positive values with caution.
 	FilterBOutputVolumeDB UMETA(DisplayName = "Filter B Output Volume (dB)"),
@@ -87,28 +87,20 @@ struct SYNTHESIS_API FSourceEffectIndividualFilterSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The type of filter circuit to use.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	ESourceEffectMotionFilterCircuit FilterCircuit;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Circuit"))
+	ESourceEffectMotionFilterCircuit FilterCircuit = ESourceEffectMotionFilterCircuit::Ladder;
 
 	// The type of filter to use.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	ESourceEffectMotionFilterType FilterType;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Type"))
+	ESourceEffectMotionFilterType FilterType = ESourceEffectMotionFilterType::LowPass;
 
 	// The filter cutoff frequency
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "20.0", UIMin = "20.0", UIMax = "12000.0"))
-	float CutoffFrequency;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency (hz)", ClampMin = "20.0", UIMin = "20.0", UIMax = "12000.0"))
+	float CutoffFrequency = 800.0f;
 
 	// The filter resonance.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0"))
-	float FilterQ;
-
-	FSourceEffectIndividualFilterSettings()
-		: FilterCircuit(ESourceEffectMotionFilterCircuit::Ladder)
-		, FilterType(ESourceEffectMotionFilterType::LowPass)
-		, CutoffFrequency(800.0f)
-		, FilterQ(2.0f)
-	{
-	}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Resonance (Q)", ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0"))
+	float FilterQ = 2.0f;
 };
 
 
@@ -118,33 +110,24 @@ struct SYNTHESIS_API FSourceEffectMotionFilterModulationSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The Modulation Source
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	ESourceEffectMotionFilterModSource ModulationSource;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilterModulation)
+	ESourceEffectMotionFilterModSource ModulationSource = ESourceEffectMotionFilterModSource::DistanceFromListener;
 
 	// The Modulation Clamped Input Range
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	FVector2D ModulationInputRange;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilterModulation)
+	FVector2D ModulationInputRange = { 0.0f, 1.0f };
 
 	// The Modulation Random Minimum Output Range
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	FVector2D ModulationOutputMinimumRange;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilterModulation)
+	FVector2D ModulationOutputMinimumRange = { 0.0f, 0.0f };
 
 	// The Modulation Random Maximum Output Range
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	FVector2D ModulationOutputMaximumRange;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilterModulation)
+	FVector2D ModulationOutputMaximumRange  = { 1.0f, 1.0f };
 
 	// Update Ease Speed in milliseconds
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float UpdateEaseMS;
-
-	FSourceEffectMotionFilterModulationSettings()
-		: ModulationSource(ESourceEffectMotionFilterModSource::DistanceFromListener)
-		, ModulationInputRange(0.0f, 1.0f)
-		, ModulationOutputMinimumRange(0.0f, 0.0f)
-		, ModulationOutputMaximumRange(1.0f, 1.0f)
-		, UpdateEaseMS(50.0f)
-	{
-	}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilterModulation, meta = (DisplayName = "Update Ease (ms)", ClampMin = "0.0", UIMin = "0.0"))
+	float UpdateEaseMS = 50.0f;
 };
 
 // ========================================================================
@@ -158,33 +141,30 @@ struct SYNTHESIS_API FSourceEffectMotionFilterSettings
 	GENERATED_USTRUCT_BODY()
 
 	// In Serial Mode, Filter A will process then Filter B will process; in Parallel mode, Filter A and Filter B will process the dry input seprately, then be mixed together afterward.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
-	ESourceEffectMotionFilterTopology MotionFilterTopology;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter)
+	ESourceEffectMotionFilterTopology MotionFilterTopology = ESourceEffectMotionFilterTopology::ParallelMode;
 
 	// Filter Mix controls the amount of each filter in the signal where -1.0f outputs Only Filter A, 0.0f is an equal balance between Filter A and B, and 1.0f outputs only Filter B. How this blend works depends on the Topology.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
-	float MotionFilterMix;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter, meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
+	float MotionFilterMix = 0.0f;
 
 	// Initial settings for Filter A
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter, meta = (DisplayName = "Filter A"))
 	FSourceEffectIndividualFilterSettings FilterASettings;
 
 	// Initial settings for Filter B
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter, meta = (DisplayName = "Filter B"))
 	FSourceEffectIndividualFilterSettings FilterBSettings;
 
 	// Modulation Mappings
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter)
 	TMap<ESourceEffectMotionFilterModDestination,FSourceEffectMotionFilterModulationSettings> ModulationMappings;
 
 	// Dry volume pass-through in dB. 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-96.0", UIMin = "-96.0", UIMax = "10.0"))
-	float DryVolumeDb;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MotionFilter, meta = (DisplayName = "Dry Volume (dB)", ClampMin = "-96.0", UIMin = "-96.0", UIMax = "10.0"))
+	float DryVolumeDb = -96.0f;
 
 	FSourceEffectMotionFilterSettings()
-		: MotionFilterTopology(ESourceEffectMotionFilterTopology::ParallelMode)
-		, MotionFilterMix(0.0f)
-		, DryVolumeDb(-96.0f)
 	{
 		ModulationMappings.Empty((uint8)ESourceEffectMotionFilterModDestination::Count);
 	}
@@ -357,6 +337,6 @@ public:
 	
 	// The copy of the settings struct. Can't be written to in BP, but can be read.
 	// Note that the value read in BP is the serialized settings, will not reflect dynamic changes made in BP.
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectMotionFilterSettings Settings;
 };

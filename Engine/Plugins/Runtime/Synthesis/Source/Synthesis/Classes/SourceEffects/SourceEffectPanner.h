@@ -11,17 +11,12 @@ struct SYNTHESIS_API FSourceEffectPannerSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The spread of the source. 1.0 means left only in left channel, right only in right; 0.0 means both mixed, -1.0 means right and left channels are inverted.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
-	float Spread;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Panner, meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
+	float Spread = 1.0f;
 
 	// The pan of the source. -1.0 means left, 0.0 means center, 1.0 means right.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
-	float Pan;
-
-	FSourceEffectPannerSettings()
-		: Spread(1.0f)
-		, Pan(0.0f)
-	{}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Panner, meta = (ClampMin = "-1.0", ClampMax = "1.0", UIMin = "-1.0", UIMax = "1.0"))
+	float Pan = 0.0f;
 };
 
 class SYNTHESIS_API FSourceEffectPanner : public FSoundEffectSource
@@ -67,6 +62,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	void SetSettings(const FSourceEffectPannerSettings& InSettings);
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectPannerSettings Settings;
 };

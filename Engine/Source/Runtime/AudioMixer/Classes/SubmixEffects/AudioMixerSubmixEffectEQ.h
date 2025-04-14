@@ -18,23 +18,24 @@ struct FSubmixEffectEQBand
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "15000.0"))
-	float Frequency;
+	// Cutoff frequency (in hz) of the EQ band
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Cutoff Frequency (hz)", ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "15000.0"))
+	float Frequency = 500.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (ClampMin = "0.1", ClampMax = "2.0", UIMin = "0.1", UIMax = "2.0"))
-	float Bandwidth;
+	// The bandwidth, in octaves, of the EQ band
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Bandwidth (octaves)", ClampMin = "0.1", ClampMax = "2.0", UIMin = "0.1", UIMax = "2.0"))
+	float Bandwidth = 2.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset", meta = (DisplayName = "Gain (dB)", ClampMin = "-90.0", ClampMax = "20.0", UIMin = "-90.0", UIMax = "20.0"))
-	float GainDb;
+	// The gain in decibels of the EQ band
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Gain (dB)", ClampMin = "-90.0", ClampMax = "20.0", UIMin = "-90.0", UIMax = "20.0"))
+	float GainDb = 0.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffect|Preset")
+	// Whether or not the EQ band is enabled
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer)
 	uint32 bEnabled : 1;
 
 	FSubmixEffectEQBand()
-		: Frequency(500.0f)
-		, Bandwidth(2.0f)
-		, GainDb(0.0f)
-		, bEnabled(false)
+		: bEnabled(false)
 	{
 	}
 };
@@ -117,6 +118,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	AUDIOMIXER_API void SetSettings(const FSubmixEffectSubmixEQSettings& InSettings);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSubmixEffectSubmixEQSettings Settings;
 };

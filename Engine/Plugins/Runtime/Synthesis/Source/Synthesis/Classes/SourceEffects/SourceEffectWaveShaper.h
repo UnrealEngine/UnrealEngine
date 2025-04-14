@@ -12,17 +12,12 @@ struct SYNTHESIS_API FSourceEffectWaveShaperSettings
 	GENERATED_USTRUCT_BODY()
 
 	// The amount of wave shaping. 0.0 = no wave shaping.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "500.0"))
-	float Amount;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WaveShaper, meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "500.0"))
+	float Amount = 1.0f;
 
 	// The amount of wave shaping. 0.0 = no wave shaping.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SourceEffect|Preset", meta = (ClampMin = "-60.0", ClampMax = "20.0", UIMin = "-60.0", UIMax = "20.0"))
-	float OutputGainDb;
-
-	FSourceEffectWaveShaperSettings()
-		: Amount(1.0f)
-		, OutputGainDb(0.0f)
-	{}
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WaveShaper, meta = (DisplayName = "Output Gain (dB)", ClampMin = "-60.0", ClampMax = "20.0", UIMin = "-60.0", UIMax = "20.0"))
+	float OutputGainDb = 0.0f;
 };
 
 class SYNTHESIS_API FSourceEffectWaveShaper : public FSoundEffectSource
@@ -42,8 +37,6 @@ protected:
 	int32 NumChannels;
 };
 
-
-
 UCLASS(ClassGroup = AudioSourceEffect, meta = (BlueprintSpawnableComponent))
 class SYNTHESIS_API USourceEffectWaveShaperPreset : public USoundEffectSourcePreset
 {
@@ -57,6 +50,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Effects")
 	void SetSettings(const FSourceEffectWaveShaperSettings& InSettings);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Audio|Effects")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = SourceEffectPreset, meta = (ShowOnlyInnerProperties))
 	FSourceEffectWaveShaperSettings Settings;
 };
