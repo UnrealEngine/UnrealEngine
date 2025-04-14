@@ -102,7 +102,7 @@ public:
 	bool bMaintainLastInputOrientation = false;
 
 protected:
-	UPROPERTY(Category = Movement, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(Category = Movement, VisibleAnywhere, BlueprintReadOnly, Transient, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCharacterMoverComponent> CharacterMotionComponent;
 
 	/** Holds functionality for nav movement data and functions */
