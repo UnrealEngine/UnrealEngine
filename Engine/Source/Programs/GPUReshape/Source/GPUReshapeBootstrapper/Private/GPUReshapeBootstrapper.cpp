@@ -81,7 +81,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	
 	// Start in headless mode
 	FStringBuilderBase GRSCommandLine;
-	GRSCommandLine << "headless ";
+	GRSCommandLine << "launch ";
 	GRSCommandLine << "-report " << "\"" << ReportPath << "\" ";
 	GRSCommandLine << "-workspace \"" << WorkspacePath << "\" ";
 	GRSCommandLine << "-timeout " << Timeout << " ";
