@@ -64,18 +64,18 @@ namespace UE::MetaHuman
 			InternalNonProdData = NonProdData;
 		}
 
-		void LogoutFromAuthEnvironment()
+		void LogoutFromAuthEnvironment(FOnLogoutCompleteDelegate&& OnLogoutCompleteDelegate)
 		{
 			if (AuthClient.IsValid())
 			{				
-				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient>)
+				AuthClient->LogoutAsync(Authentication::FOnLogoutCompleteDelegate::CreateLambda([LogoutCompleteDelegate = MoveTemp(OnLogoutCompleteDelegate)](TSharedRef<Authentication::FClient>)
 					{
-						UE_LOGFMT(LogMetaHumanServiceClient, Display, "Logged out user from MetaHuman services");
+						LogoutCompleteDelegate.ExecuteIfBound();
 					}));
 			}
 		}
 
-		void LoginToAuthEnvironment()
+		void LoginToAuthEnvironment(FOnLoginCompleteDelegate&& OnLoginCompleteDelegate, FOnLoginFailedDelegate&& OnLoginFailedDelegate)
 		{
 			bool bNotAuthenticating = false;
 			if (bAuthenticationInProgress.CompareExchange(bNotAuthenticating, true))
@@ -87,11 +87,16 @@ namespace UE::MetaHuman
 					const Authentication::EEosEnvironmentType EosEnvironmentType = (Settings->ServiceEnvironment == EMetaHumanCloudServiceEnvironment::GameDev ? Authentication::EEosEnvironmentType::GameDev : Authentication::EEosEnvironmentType::Prod);
 					AuthClient = Authentication::FClient::CreateClient(EosEnvironmentType, InternalNonProdData ? InternalNonProdData->GetData() : nullptr);
 				}
-				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([](TSharedRef<Authentication::FClient> EosAuthClient)
+				AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([LoginCompleteDelegate = MoveTemp(OnLoginCompleteDelegate)](TSharedRef<Authentication::FClient> EosAuthClient)
 					{
 						bAuthenticationInProgress.Store(false);
+						LoginCompleteDelegate.ExecuteIfBound();
 					}),
-					Authentication::FOnLoginFailedDelegate::CreateLambda([]() {}));
+				Authentication::FOnLoginFailedDelegate::CreateLambda([LoginFailedDelegate = MoveTemp(OnLoginFailedDelegate)]()
+					{
+						bAuthenticationInProgress.Store(false);
+						LoginFailedDelegate.ExecuteIfBound();
+					}));
 			}
 		}
 

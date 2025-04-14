@@ -58,8 +58,6 @@ public:
 	UPROPERTY(Config)
 	FString AutorigServiceUrl;
 	UPROPERTY(Config)
-	FString AuthenticationUrl;
-	UPROPERTY(Config)
 	float Timeout;
 	UPROPERTY(Config)
 	float LongPollTimeout;	
