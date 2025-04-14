@@ -326,6 +326,12 @@ namespace ERecastNamedFilter
 
 struct FNavigationWallEdge
 {
+	FNavigationWallEdge() = default;
+	FNavigationWallEdge(const FVector& InStart, const FVector& InEnd)
+		: Start(InStart)
+		, End(InEnd)
+	{
+	}
 	FVector Start = FVector::ZeroVector;
 	FVector End = FVector::ZeroVector;
 };
