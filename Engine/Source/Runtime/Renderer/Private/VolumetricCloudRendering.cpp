@@ -2330,14 +2330,21 @@ static void GetOutputTexturesWithFallback(
 		}
 	}
 
-	FRDGTextureRef CloudColor0Texture = CloudRC.RenderTargets[0].GetTexture();
-	if (!CloudColor0Texture || CloudColor0Texture->Desc.IsTextureCube())
+	if (CloudRC.ComputeOverlapCloudColorTexture2DUAVWithoutBarrier)
 	{
-		CloudColor0TextureUAV = CloudRC.DefaultCloudColor02DTextureUAV;
+		CloudColor0TextureUAV = CloudRC.ComputeOverlapCloudColorTexture2DUAVWithoutBarrier;
 	}
 	else
 	{
-		CloudColor0TextureUAV = GraphBuilder.CreateUAV(CloudColor0Texture, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGTextureRef CloudColor0Texture = CloudRC.RenderTargets[0].GetTexture();
+		if (!CloudColor0Texture || CloudColor0Texture->Desc.IsTextureCube())
+		{
+			CloudColor0TextureUAV = CloudRC.DefaultCloudColor02DTextureUAV;
+		}
+		else
+		{
+			CloudColor0TextureUAV = GraphBuilder.CreateUAV(CloudColor0Texture, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		}
 	}
 
 	FRDGTextureRef CloudColor1Texture = CloudRC.SecondaryCloudTracingDataTexture;
