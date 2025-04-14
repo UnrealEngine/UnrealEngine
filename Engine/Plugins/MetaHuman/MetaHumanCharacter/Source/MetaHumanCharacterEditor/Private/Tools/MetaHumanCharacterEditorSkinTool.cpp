@@ -12,6 +12,7 @@
 #include "Editor/EditorEngine.h"
 #include "Misc/MessageDialog.h"
 
+
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -145,17 +146,6 @@ private:
 		UpdateSkinToolProperties(InSkinSettings);
 	}
 };
-
-bool UMetaHumanCharacterEditorSkinToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
 
 UInteractiveTool* UMetaHumanCharacterEditorSkinToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {

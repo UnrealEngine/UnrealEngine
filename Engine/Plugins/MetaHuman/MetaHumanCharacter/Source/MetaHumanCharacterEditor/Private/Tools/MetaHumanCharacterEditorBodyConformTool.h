@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "InteractiveToolBuilder.h"
 #include "MetaHumanCharacterEditorConformTool.h"
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
@@ -10,14 +9,13 @@
 #include "MetaHumanCharacterEditorBodyConformTool.generated.h"
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyConformToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorBodyConformToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 

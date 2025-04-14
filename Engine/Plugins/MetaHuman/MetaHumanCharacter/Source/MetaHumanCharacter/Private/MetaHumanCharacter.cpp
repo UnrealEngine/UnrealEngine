@@ -212,17 +212,13 @@ FSharedBuffer UMetaHumanCharacter::GetFaceStateData() const
 	return UE::MetaHuman::GetBufferBulkData(FaceStateBulkData);
 }
 
-void UMetaHumanCharacter::SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer, bool bInSetCharacterEditable)
+void UMetaHumanCharacter::SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer)
 {
 	FaceDNABulkData.UpdatePayload(FSharedBuffer::MakeView(InFaceDNABuffer.GetData(), InFaceDNABuffer.Num()));
-	bIsEditable = bInSetCharacterEditable;
+#if WITH_EDITOR
+	OnRiggingStateChanged.Broadcast();
+#endif
 }
-
-bool UMetaHumanCharacter::IsCharacterEditable() const
-{
-	return bIsEditable;
-}
-
 
 bool UMetaHumanCharacter::HasFaceDNA() const
 {

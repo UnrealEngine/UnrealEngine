@@ -10,6 +10,8 @@
 #include "ToolTargetManager.h"
 #include "InteractiveToolManager.h"
 #include "Editor/EditorEngine.h"
+#include "ToolBuilderUtil.h"
+
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -50,17 +52,6 @@ protected:
 
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
-
-bool UMetaHumanCharacterEditorPresetsToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
 
 UInteractiveTool* UMetaHumanCharacterEditorPresetsToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {

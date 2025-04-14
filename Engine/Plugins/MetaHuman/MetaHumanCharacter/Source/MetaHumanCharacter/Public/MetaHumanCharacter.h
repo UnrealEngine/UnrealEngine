@@ -14,6 +14,16 @@
 class UMetaHumanCollection;
 
 /**
+* The rigging state of the Character
+*/
+enum class EMetaHumanCharacterRigState : uint8
+{
+	Unrigged = 0,
+	RigPending,
+	Rigged
+};
+
+/**
  * Configures single section of the wardrobe asset view.
  */
 USTRUCT()
@@ -73,6 +83,7 @@ enum class EMetaHumanCharacterOutfitClothingSlotType : uint8
 	Count UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterOutfitClothingSlotType, EMetaHumanCharacterOutfitClothingSlotType::Count);
+
 
 UENUM()
 enum class EMetaHumanCharacterTemplateType : uint8
@@ -925,7 +936,7 @@ public:
 	bool bTonemapperEnabled = true;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
-	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::Auto;
+	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::LOD0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Auto;
@@ -1098,15 +1109,9 @@ public:
 	[[nodiscard]] FSharedBuffer GetFaceStateData() const;
 
 	/**
-	 * Stores Face DNA in a compressed buffer. Also optionally sets a flag to indicate that the DNA overrides the face state ie there is no valid face state
-	 * and the Character cannot therefore be edited. By default the character is editable.
+	 * Stores Face DNA in a compressed buffer. 
 	 */
-	void SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer, bool bInSetCharacterToEditable = true);
-
-	/**
-	 * Returns true if the Character can be edited ie it has a valid face state, false otherwise
-	 */
-	bool IsCharacterEditable() const;
+	void SetFaceDNABuffer(TConstArrayView<uint8> InFaceDNABuffer);
 
 	/**
 	 * Returns true if the character has a face DNA stored in it
@@ -1234,6 +1239,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnWardrobePathsChanged);
 	FOnWardrobePathsChanged OnWardrobePathsChanged;
 
+	/** Callback when rigging state changes in editor */
+	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
+	FOnRiggingStateChanged OnRiggingStateChanged;
+
+
 	/** Obtains a pointer to the face thumbnail asset for modification */
 	FObjectThumbnail* GetFaceThumbnail();
 
@@ -1281,6 +1291,4 @@ private:
 	// Stores the Synthesized Face Textures data
 	TSortedMap<EFaceTextureType, UE::Serialization::FEditorBulkData> SynthesizedFaceTexturesData;
 
-	// Is the character editable TODO this is a placeholder for now
-	bool bIsEditable = true;
 };

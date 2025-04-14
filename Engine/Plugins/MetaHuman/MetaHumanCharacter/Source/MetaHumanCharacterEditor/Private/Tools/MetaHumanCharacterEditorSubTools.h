@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SingleSelectionTool.h"
+#include "InteractiveToolBuilder.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
 
@@ -83,6 +84,7 @@ public:
 	}
 	//~End USingleSelectionTool
 
+
 protected:
 
 	UPROPERTY()
@@ -91,5 +93,21 @@ protected:
 private:
 
 	friend class UMetaHumanCharacterEditorSubToolsProperties;
+
+};
+
+/**
+ * Subclass which simply implements the CanBuildTool function which is common to all subclasses
+ */
+UCLASS()
+class UMetaHumanCharacterEditorToolWithToolTargetsBuilder : public UInteractiveToolWithToolTargetsBuilder
+{
+	GENERATED_BODY()
+
+public:
+
+	//~Begin UInteractiveToolWithToolTargetsBuilder interface
+	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
+	//~End UInteractiveToolWithToolTargetsBuilder interface
 
 };

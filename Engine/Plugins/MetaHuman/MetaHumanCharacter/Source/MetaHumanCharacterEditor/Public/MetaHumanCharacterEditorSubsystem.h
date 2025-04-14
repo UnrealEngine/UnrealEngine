@@ -22,6 +22,7 @@
 
 #include "MetaHumanCharacterEditorSubsystem.generated.h"
 
+
 struct FMetaHumanRigEvaluatedState;
 enum class EMetaHumanServiceRequestResult;
 
@@ -779,6 +780,11 @@ public:
 	void AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType);
 
 	/**
+	 * Remove the rig UDNAAsset from InCharacter
+	 */
+	void RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	/**
 	 * Utility function that sets the eyelashes variant to the input state based on the eyelashes type property
 	 */
 	void UpdateEyelashesVariantFromProperties(TSharedRef<FMetaHumanCharacterIdentity::FState> InOutFaceState, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
@@ -798,6 +804,11 @@ public:
 	 * Returns true if there is an active request to auto rig the face of the given character
 	 */
 	bool IsAutoRiggingFace(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
+	/**
+	 * Get the rigging state for the supplied character
+	 */
+	EMetaHumanCharacterRigState GetRiggingState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
 	 * Fit the state to the supplied target vertices, which will use whatever part(s) the user has supplied to fit the model
@@ -957,6 +968,7 @@ public:
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
 	void SetBodyConstraints(TNotNull<const UMetaHumanCharacter*> InCharacter, const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints);
+
 
 	/**
 	 * Sets the MetaHuman body on the body editing state

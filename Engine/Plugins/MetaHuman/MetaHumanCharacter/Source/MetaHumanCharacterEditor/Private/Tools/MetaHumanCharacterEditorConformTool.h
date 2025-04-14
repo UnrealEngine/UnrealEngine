@@ -9,14 +9,13 @@
 #include "MetaHumanCharacterEditorConformTool.generated.h"
 
 UCLASS()
-class UMetaHumanCharacterEditorConformToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorConformToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 

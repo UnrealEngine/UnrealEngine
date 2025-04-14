@@ -48,6 +48,11 @@ AMetaHumanInvisibleDrivingActor* SMetaHumanCharacterEditorViewportAnimationBar::
 	{
 		if (UMetaHumanCharacter* Character = ViewportClient->WeakCharacter.Get())
 		{
+			EMetaHumanCharacterRigState State = EditorSubsystem->GetRiggingState(Character);
+			if (State != EMetaHumanCharacterRigState::Rigged)
+			{
+				return nullptr;
+			}
 			return EditorSubsystem->GetInvisibleDrivingActor(Character);
 		}
 	}
@@ -69,36 +74,55 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportAnimationBar::MakeAnimation
 	const FTransportControlWidget NewWidget(FOnMakeTransportWidget::CreateSP(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnCreateStopButtonWidget));
 	TransportControlWidgets.Add(NewWidget);
 
-	return SNew(SScrubControlPanel)
-		.IsEnabled(this, &SMetaHumanCharacterEditorViewportAnimationBar::IsScrubWidgetEnabled)
-		.bDisplayAnimScrubBarEditing(true)
-		.Clipping(EWidgetClipping::ClipToBounds)
-		.Value(this, &SMetaHumanCharacterEditorViewportAnimationBar::GetScrubValue)
-		.NumOfKeys_Lambda([this]() {return this->GetNumberOfKeys();})
-		.SequenceLength_Lambda([this]() {return this->GetSequenceLength();})
-		.DisplayDrag(true)
-		.OnValueChanged(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnValueChanged)
-		.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnBeginSliderMovement)
-		.OnEndSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnEndSliderMovement)
-		.OnClickedForwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward)
-		.OnClickedForwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_Step)
-		.OnClickedForwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_End)
-		.OnClickedBackwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward)
-		.OnClickedBackwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_Step)
-		.OnClickedBackwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_End)
-		.OnGetPlaybackMode(this, &SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMode)
-		.ViewInputMin(0)
-		.ViewInputMax_Lambda([this]() -> float
-		{
-				if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
-				{
-					return InvisibleDrivingActor->GetAnimationLength();
-				}
-				return 0.f;
-		})
-		.bAllowZoom(false)
-		.IsRealtimeStreamingMode(false)
-		.TransportControlWidgetsToCreate(TransportControlWidgets);
+	return SNew(SOverlay)
+
+		+ SOverlay::Slot()
+		[
+			SNew(SScrubControlPanel)
+				.IsEnabled(this, &SMetaHumanCharacterEditorViewportAnimationBar::IsScrubWidgetEnabled)
+				.bDisplayAnimScrubBarEditing(true)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				.Value(this, &SMetaHumanCharacterEditorViewportAnimationBar::GetScrubValue)
+				.NumOfKeys_Lambda([this]() {return this->GetNumberOfKeys(); })
+				.SequenceLength_Lambda([this]() {return this->GetSequenceLength(); })
+				.DisplayDrag(true)
+				.OnValueChanged(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnValueChanged)
+				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnBeginSliderMovement)
+				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnEndSliderMovement)
+				.OnClickedForwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward)
+				.OnClickedForwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_Step)
+				.OnClickedForwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Forward_End)
+				.OnClickedBackwardPlay(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward)
+				.OnClickedBackwardStep(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_Step)
+				.OnClickedBackwardEnd(this, &SMetaHumanCharacterEditorViewportAnimationBar::OnClick_Backward_End)
+				.OnGetPlaybackMode(this, &SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMode)
+				.ViewInputMin(0)
+				.ViewInputMax_Lambda([this]() -> float
+					{
+						if (AMetaHumanInvisibleDrivingActor* InvisibleDrivingActor = GetInvisibleDrivingActor())
+						{
+							return InvisibleDrivingActor->GetAnimationLength();
+						}
+						return 0.f;
+					})
+				.bAllowZoom(false)
+				.IsRealtimeStreamingMode(false)
+				.TransportControlWidgetsToCreate(TransportControlWidgets)
+		]
+
+		+ SOverlay::Slot()
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		[
+			// warning
+			SNew(STextBlock)
+				.Text(LOCTEXT("AnimationDisableWhenUnrigged", "Preview Animation is disabled for unrigged Character"))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)))
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+				.Visibility(this, &SMetaHumanCharacterEditorViewportAnimationBar::WarningVisibility)
+		];
+
+
 }
 
 EPlaybackMode::Type SMetaHumanCharacterEditorViewportAnimationBar::GetPlaybackMode() const
@@ -136,6 +160,12 @@ bool SMetaHumanCharacterEditorViewportAnimationBar::IsScrubWidgetEnabled() const
 	}
 	return false;
 }
+
+EVisibility SMetaHumanCharacterEditorViewportAnimationBar::WarningVisibility() const
+{
+	return !IsScrubWidgetEnabled() ? EVisibility::Visible : EVisibility::Collapsed;;
+}
+
 
 uint32 SMetaHumanCharacterEditorViewportAnimationBar::GetNumberOfKeys() const
 {

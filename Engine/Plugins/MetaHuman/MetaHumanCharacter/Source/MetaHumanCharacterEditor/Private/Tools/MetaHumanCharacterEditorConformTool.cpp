@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorConformTool.h"
-#include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanIdentity.h"
@@ -64,18 +63,6 @@ protected:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 
 };
-
-
-bool UMetaHumanCharacterEditorConformToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
 
 UInteractiveTool* UMetaHumanCharacterEditorConformToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
@@ -145,6 +132,12 @@ void UMetaHumanCharacterImportDNAProperties::Import()
 			
 			// make sure we clear any errors
 			OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError); 
+
+			// broadcast that the rigging state has changed
+			if (ImportOptions.bImportWholeRig)
+			{
+				Character->OnRiggingStateChanged.Broadcast();
+			}
 		}
 		else
 		{

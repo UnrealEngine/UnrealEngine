@@ -62,6 +62,7 @@ FMetaHumanCharacterEditorModeToolkit::FMetaHumanCharacterEditorModeToolkit()
 		.ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f)))
 		.Text(FText::GetEmpty())
 		.Visibility(EVisibility::Collapsed);
+
 }
 
 void FMetaHumanCharacterEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode)
@@ -141,6 +142,10 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolStarted(UInteractiveToolManager
 	ActiveToolIdentifier.InsertAt(0, ".");
 	FName ActiveToolIconName = ISlateStyle::Join(FMetaHumanCharacterEditorToolCommands::Get().GetContextName(), TCHAR_TO_ANSI(*ActiveToolIdentifier));
 	ActiveToolIcon = FMetaHumanCharacterEditorStyle::Get().GetOptionalBrush(ActiveToolIconName);
+
+	// make the tool warning area visible only when not in any tool (as we are displaying our own warnings in the tools)
+	ToolWarningArea->SetVisibility(EVisibility::Collapsed);
+
 	
 	// Sorting order matters. First we need to activate optional subtools, then to create the tool widget.
 	UpdateSubToolsToolbar();
@@ -161,8 +166,9 @@ void FMetaHumanCharacterEditorModeToolkit::OnToolEnded(UInteractiveToolManager* 
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
 
-	ClearNotification();
-	ClearWarning();
+	// make the tool warning area visible only when not in any tool (as we are displaying our own warnings in the tools)
+	ToolWarningArea->SetVisibility(EVisibility::Visible);
+
 
 	if (AcceptOrCancelOverlayWidget.IsValid() && IsHosted())
 	{

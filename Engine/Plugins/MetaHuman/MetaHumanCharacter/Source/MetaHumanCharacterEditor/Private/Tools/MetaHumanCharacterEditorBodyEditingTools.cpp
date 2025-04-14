@@ -59,18 +59,6 @@ private:
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
-
-bool UMetaHumanCharacterEditorBodyToolBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
-{
-	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
-	{
-		return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
-	});
-
-	// Restrict the tool to a single target
-	return NumTargets == 1;
-}
-
 UInteractiveTool* UMetaHumanCharacterEditorBodyToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
 	UToolTarget* Target = InSceneState.TargetManager->BuildFirstSelectedTargetable(InSceneState, GetTargetRequirements());

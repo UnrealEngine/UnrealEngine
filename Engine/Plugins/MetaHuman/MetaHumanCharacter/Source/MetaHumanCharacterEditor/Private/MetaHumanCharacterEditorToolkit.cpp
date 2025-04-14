@@ -61,11 +61,14 @@
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
 #include "SMetaHumanCharacterEditorPreviewSettingsView.h"
 #include "MetaHumanCharacterAnimInstance.h"
-
+#include "ScopedTransaction.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
+static const TCHAR* MetaHumanCharacterEditorToolkitTransactionContext = TEXT("MetaHumanCharacterEditorToolkitTransaction");
+
 
 namespace UE::MetaHuman
 {
@@ -335,6 +338,9 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	check(EditorModeManager.IsValid());
 	EditorModeManager->ActivateMode(UMetaHumanCharacterEditorMode::EM_MetaHumanCharacterEditorModeId);
 
+	TNotNull<UMetaHumanCharacter*> Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	GetMetaHumanCharacterEditorMode()->SetCharacter(Character);
+
 	ExtendToolbar();
 	ExtendMenu();
 
@@ -423,6 +429,9 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceBlendShapes,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::AutoRigFace, UE::MetaHuman::ERigType::JointsAndBlendshapes),
 		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanAutoRigFace));
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig,
+		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RemoveFaceRig),
+		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig));
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
 		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
@@ -468,6 +477,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 			}),
 		LOCTEXT("AutoRigButtonLabel", "Auto-Rig Face")));
 
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RemoveFaceRig));
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().RefreshPreview));
 
 	Section.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
@@ -672,6 +682,43 @@ bool FMetaHumanCharacterEditorToolkit::HasActiveTool() const
 	return GetMetaHumanCharacterEditorMode()->GetInteractiveToolsContext()->HasActiveTool();
 }
 
+bool FMetaHumanCharacterEditorToolkit::CanRemoveFaceRig() const
+{
+	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	check(MetaHumanCharacter);
+
+	return MetaHumanCharacter->HasFaceDNA();
+}
+
+void FMetaHumanCharacterEditorToolkit::RemoveFaceRig()
+{
+	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	if (MetaHumanCharacter && MetaHumanCharacter->HasFaceDNA())
+	{
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+		check(MetaHumanCharacterSubsystem);
+
+		// stop any animation TODO this is not right and needs to be done using a delegate
+		AMetaHumanInvisibleDrivingActor* DrivingActor = MetaHumanCharacterSubsystem->GetInvisibleDrivingActor(MetaHumanCharacter);
+		if (DrivingActor)
+		{
+			DrivingActor->StopAnimation();
+		}
+
+		// TODO revisit undo for DNA as this won't work
+		//const FScopedTransaction Transaction(MetaHumanCharacterEditorToolkitTransactionContext, LOCTEXT("CharacterRemoveRigTransation", "Remove Face Rig"), MetaHumanCharacter);
+		//MetaHumanCharacter->Modify();
+
+		// remove the rig
+		MetaHumanCharacterSubsystem->RemoveFaceRig(MetaHumanCharacter);
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Expected Character to have a Face DNA present");
+	}
+}
+
+
 bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 {
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
@@ -680,16 +727,15 @@ bool FMetaHumanCharacterEditorToolkit::CanAutoRigFace() const
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	check(MetaHumanCharacterSubsystem);
 
-	return !HasActiveTool() &&
-		!MetaHumanCharacterSubsystem->IsAutoRiggingFace(MetaHumanCharacter);
+	return MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::Unrigged;
 }
+
 
 void FMetaHumanCharacterEditorToolkit::AutoRigFace(const UE::MetaHuman::ERigType InRigType)
 {
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter);
 	check(MetaHumanCharacter->IsCharacterValid());
-
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	check(MetaHumanCharacterSubsystem);
 

@@ -332,15 +332,27 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorViewportToolBar::GenerateLODMenuCon
 			CharacterLODEnum->GetDisplayNameTextByValue((uint8)LODOption),
 			CharacterLODEnum->GetDisplayNameTextByValue((uint8)LODOption),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([this, LODOption ]() {
-				UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-				check(MetaHumanCharacterSubsystem);
+			FUIAction(
+				FExecuteAction::CreateLambda([this, LODOption ]() {
+					UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+					check(MetaHumanCharacterSubsystem);
 
-				UMetaHumanCharacter* MetaHumanCharacter = GetMetaHumanCharacterViewportClient()->WeakCharacter.Get();
-				check(MetaHumanCharacter);
+					UMetaHumanCharacter* MetaHumanCharacter = GetMetaHumanCharacterViewportClient()->WeakCharacter.Get();
+					check(MetaHumanCharacter);
 
-				MetaHumanCharacterSubsystem->UpdateCharacterLOD(MetaHumanCharacter, LODOption);
-			}))
+					MetaHumanCharacterSubsystem->UpdateCharacterLOD(MetaHumanCharacter, LODOption);
+				}),
+			FCanExecuteAction::CreateLambda([this, LODOption]() -> bool
+				{
+					UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+					check(MetaHumanCharacterSubsystem);
+
+					UMetaHumanCharacter* MetaHumanCharacter = GetMetaHumanCharacterViewportClient()->WeakCharacter.Get();
+					check(MetaHumanCharacter);
+
+					return LODOption == EMetaHumanCharacterLOD::LOD0 || MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) != EMetaHumanCharacterRigState::Unrigged;
+				})
+			)
 		);
 	}
 

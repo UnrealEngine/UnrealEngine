@@ -18,14 +18,13 @@ enum class EMetaHumanCharacterBodyEditingTool : uint8
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorBodyToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 

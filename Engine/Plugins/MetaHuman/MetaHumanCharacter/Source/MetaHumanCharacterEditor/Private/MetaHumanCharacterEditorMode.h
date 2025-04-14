@@ -4,7 +4,11 @@
 
 #include "Tools/UEdMode.h"
 
+
 #include "MetaHumanCharacterEditorMode.generated.h"
+
+class UMetaHumanCharacter;
+enum class EMetaHumanCharacterRigState : uint8;
 
 UCLASS(Transient)
 class UMetaHumanCharacterEditorMode : public UEdMode
@@ -23,6 +27,9 @@ public:
 	virtual void RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope = EToolsContextScope::Default) override;
 	//~End UEdMode Interface
 
+	/** Set the Character which we are editing */
+	void SetCharacter(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 protected:
 
 	//~Begin UEdMode Interface
@@ -38,4 +45,12 @@ private:
 
 	/** Register the tool target factories (see ToolTarget.h for more info tool targets) */
 	void RegisterModeToolTargetFactories();
+
+	/** the character being edited */
+	TObjectPtr<UMetaHumanCharacter> Character;
+
+	/** a delegate handle for a delegate called when the character rigging state changes */
+	FDelegateHandle CharacterRiggingStateChanged;
+	/** the function which gets called */
+	void OnRiggingStateChanged();
 };

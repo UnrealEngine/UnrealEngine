@@ -20,6 +20,8 @@
 #include "ToolTargetManager.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
+#include "MetaHumanCharacter.h"
+
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -39,6 +41,7 @@ void UMetaHumanCharacterEditorMode::Enter()
 
 	RegisterModeTools();
 	RegisterModeToolTargetFactories();
+
 }
 
 void UMetaHumanCharacterEditorMode::Exit()
@@ -47,6 +50,9 @@ void UMetaHumanCharacterEditorMode::Exit()
 	// inaccessible, so we end up having to do this to force the shutdown right now.
 	GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Cancel);
 
+	Character->OnRiggingStateChanged.Remove(CharacterRiggingStateChanged);
+	CharacterRiggingStateChanged.Reset();
+
 	Super::Exit();
 }
 
@@ -54,6 +60,58 @@ void UMetaHumanCharacterEditorMode::ModeTick(float DeltaTime)
 {
 	Super::ModeTick(DeltaTime);
 }
+
+void UMetaHumanCharacterEditorMode::SetCharacter(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	Character = InCharacter;
+
+	// add a delegate handle
+	CharacterRiggingStateChanged = Character->OnRiggingStateChanged.AddUObject(
+		this,
+		&UMetaHumanCharacterEditorMode::OnRiggingStateChanged);
+
+	// call the function to set an initial warning message
+	OnRiggingStateChanged();
+
+}
+
+void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (MetaHumanCharacterSubsystem)
+	{
+		TSharedPtr<FMetaHumanCharacterEditorModeToolkit> MetaHumanCharacterEditorModeToolkit = StaticCastSharedPtr<FMetaHumanCharacterEditorModeToolkit>(Toolkit);
+		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);
+		if (State == EMetaHumanCharacterRigState::Rigged)
+		{
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "You cannot edit Head or Body geometry, Skin properties or select Presets when the Character is in rigged state"));
+		}
+		else if (State == EMetaHumanCharacterRigState::RigPending)
+		{
+			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "You cannot edit Head or Body geometry, Skin properties or select Presets when the Character is in pending rigged state"));	
+		}
+		else
+		{			
+			MetaHumanCharacterEditorModeToolkit->ClearWarning();
+		}
+
+		if (State != EMetaHumanCharacterRigState::Unrigged)
+		{
+			// deactivate any tools which allow editting of the mesh in rigged state
+			if (GetInteractiveToolsContext()->HasActiveTool())
+			{
+				const TArray<FString> ToolsToDeactivate = { "BeginConformTools", "BeginConformImportDNATool", "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyFitTool", "BeginBodyBlendTool", "BeginLegacyBodyTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginSkinTool" };
+				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
+				{
+					GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
+				}
+			}
+		}
+	}
+
+}
+
+
 
 void UMetaHumanCharacterEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICommand, FString ToolIdentifier, UInteractiveToolBuilder* Builder, EToolsContextScope ToolScope /*= EToolsContextScope::Default*/)
 {
@@ -84,16 +142,16 @@ void UMetaHumanCharacterEditorMode::RegisterTool(TSharedPtr<FUICommandInfo> UICo
 
 		CommandList->MapAction(UICommand,
 			FExecuteAction::CreateLambda([UseToolsContext, ToolIdentifier]()
-			{
-				if(UseToolsContext->GetActiveToolName() == ToolIdentifier )
 				{
-					UseToolsContext->EndTool(EToolShutdownType::Accept);
-				}
-				else
-				{
-					UseToolsContext->StartTool(ToolIdentifier);
-				}
-			}),
+					if (UseToolsContext->GetActiveToolName() == ToolIdentifier)
+					{
+						UseToolsContext->EndTool(EToolShutdownType::Accept);
+					}
+					else
+					{
+						UseToolsContext->StartTool(ToolIdentifier);
+					}
+				}),
 			FCanExecuteAction::CreateWeakLambda(UseToolsContext, [this, ToolIdentifier, UseToolsContext]() {
 				return ShouldToolStartBeAllowed(ToolIdentifier) &&
 					UseToolsContext->ToolManager->CanActivateTool(EToolSide::Mouse, ToolIdentifier);

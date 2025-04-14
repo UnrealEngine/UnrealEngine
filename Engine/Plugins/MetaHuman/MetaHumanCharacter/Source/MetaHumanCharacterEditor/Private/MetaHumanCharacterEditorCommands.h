@@ -20,6 +20,7 @@ public:
 	TSharedPtr<FUICommandInfo> DownloadHighResTextures8k;
 	TSharedPtr<FUICommandInfo> AutoRigFaceJointsOnly;
 	TSharedPtr<FUICommandInfo> AutoRigFaceBlendShapes;
+	TSharedPtr<FUICommandInfo> RemoveFaceRig;
 	TSharedPtr<FUICommandInfo> CreateMeshFromDNA;
 	TSharedPtr<FUICommandInfo> RefreshPreview;
 };

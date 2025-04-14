@@ -26,6 +26,7 @@ public:
 	virtual void SetupViewForRendering(FSceneViewFamily& InViewFamily, FSceneView& InOutView) override;
 	virtual bool InputKey(const FInputKeyEventArgs& InEventArgs) override;
 	virtual bool ShouldOrbitCamera() const override;
+	virtual void Draw(FViewport* InViewport, FCanvas* InCanvas) override;
 	//~End FEditorViewportClientInterface
 
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> WeakCharacterActor;

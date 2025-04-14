@@ -1,6 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorSubTools.h"
+#include "ToolBuilderUtil.h"
+#include "MetaHumanCharacterEditorActor.h"
+#include "ToolTargetManager.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "Editor.h"
+
 
 void UMetaHumanCharacterEditorSubToolsProperties::RegisterSubTools(const TMap<TSharedPtr<FUICommandInfo>, TObjectPtr<UInteractiveToolPropertySet>>& InSubTools
 	, const TSharedPtr<FUICommandInfo> InDefaultCommand /* = nullptr */)
@@ -82,4 +88,36 @@ void UMetaHumanCharacterEditorToolWithSubTools::Shutdown(EToolShutdownType InShu
 	Super::Shutdown(InShutdownType);
 
 	SubTools->SaveProperties(this);
+}
+
+
+bool UMetaHumanCharacterEditorToolWithToolTargetsBuilder::CanBuildTool(const FToolBuilderState& InSceneState) const
+{
+	const int32 NumTargets = InSceneState.TargetManager->CountSelectedAndTargetableWithPredicate(InSceneState, GetTargetRequirements(), [](UActorComponent& Component)
+		{
+			return Component.GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();
+		});
+
+
+	bool bIsRiggedOrPending = false;
+
+	UActorComponent* Component = ToolBuilderUtil::FindFirstComponent(InSceneState, [&](UActorComponent* Component)
+		{
+			return IsValid(Component) && Component->GetOwner()->Implements<UMetaHumanCharacterEditorActorInterface>();;
+		});
+
+
+	if (Component)
+	{
+		IMetaHumanCharacterEditorActorInterface* CharacterActorInterface = Cast<IMetaHumanCharacterEditorActorInterface>(Component->GetOwner());
+		if (GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>()->GetRiggingState(CharacterActorInterface->GetCharacter()) !=
+			EMetaHumanCharacterRigState::Unrigged)
+		{
+			bIsRiggedOrPending = true;
+		}
+	}
+
+
+	// Restrict the tool to a single target which is being edited
+	return NumTargets == 1 && !bIsRiggedOrPending;
 }

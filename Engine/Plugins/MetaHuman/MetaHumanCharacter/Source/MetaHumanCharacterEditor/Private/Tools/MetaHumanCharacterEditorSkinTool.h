@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "InteractiveToolBuilder.h"
+#include "MetaHumanCharacterEditorSubTools.h"
 #include "SingleSelectionTool.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterIdentity.h"
@@ -14,14 +14,13 @@ enum class EMetaHumanCharacterAccentRegionParameter : uint8;
 enum class EMetaHumanCharacterFrecklesParameter : uint8;
 
 UCLASS()
-class UMetaHumanCharacterEditorSkinToolBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UMetaHumanCharacterEditorSkinToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 
 	//~Begin UInteractiveToolWithToolTargetsBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& InSceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& InSceneState) const override;
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 

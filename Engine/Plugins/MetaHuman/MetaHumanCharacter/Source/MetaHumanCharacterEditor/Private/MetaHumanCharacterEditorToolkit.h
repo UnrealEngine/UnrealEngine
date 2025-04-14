@@ -83,6 +83,12 @@ private:
 	/** Function which triggers the call to AutoRigService */
 	void AutoRigFace(const UE::MetaHuman::ERigType InRigType);
 
+	/** Returns true if the is a rig to remove */
+	bool CanRemoveFaceRig() const;
+
+	/** Function which triggers removal of the face rig */
+	void RemoveFaceRig();
+
 	bool CanCreateMeshFromDNA() const;
 
 	/** Function that handle creation of skeletal mesh from DNA */

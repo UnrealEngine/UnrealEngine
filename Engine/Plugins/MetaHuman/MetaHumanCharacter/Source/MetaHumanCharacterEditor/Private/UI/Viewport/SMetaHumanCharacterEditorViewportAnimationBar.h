@@ -27,6 +27,7 @@ private:
 	uint32 GetNumberOfKeys() const;
 	float GetSequenceLength() const;
 	bool IsScrubWidgetEnabled() const;
+	EVisibility WarningVisibility() const;
 
 	void OnValueChanged(float NewValue);
 	void OnBeginSliderMovement();

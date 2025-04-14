@@ -69,10 +69,14 @@
 #include "DNAUtilities.h"
 #include "Tasks/Task.h"
 #include "ChaosOutfitAsset/BodyUserData.h"
+#include "ScopedTransaction.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
+static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction");
+
 
 namespace UE::MetaHuman
 {
@@ -753,6 +757,7 @@ void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TN
 TObjectPtr<AMetaHumanInvisibleDrivingActor> UMetaHumanCharacterEditorSubsystem::GetInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	const TSharedRef<FMetaHumanCharacterEditorData>* FoundCharacterData = CharacterDataMap.Find(InCharacter);
+	EMetaHumanCharacterRigState RiggingState = GetRiggingState(InCharacter);
 	if (FoundCharacterData)
 	{
 		return FoundCharacterData->Get().InvisibleDrivingActor;
@@ -993,6 +998,22 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 
 	return true;
 }
+
+EMetaHumanCharacterRigState UMetaHumanCharacterEditorSubsystem::GetRiggingState(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	if (InCharacter->HasFaceDNA())
+	{
+		return EMetaHumanCharacterRigState::Rigged;
+	}
+	
+	if (IsAutoRiggingFace(InCharacter))
+	{
+		return EMetaHumanCharacterRigState::RigPending;
+	}
+
+	return EMetaHumanCharacterRigState::Unrigged;
+}
+
 
 bool UMetaHumanCharacterEditorSubsystem::CanBuildMetaHuman(TNotNull<const UMetaHumanCharacter*> InCharacter, FText& OutErrorMessage)
 {
@@ -1254,7 +1275,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 
 	if (OutDna.IsValid())
 	{
-		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/false);
+		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
 		InCharacter->MarkPackageDirty();
 	}
 
@@ -1386,6 +1407,20 @@ TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::BlendFaceRegion(TNotNull<c
 	return CharacterData->FaceState->EvaluateGizmos(CharacterData->FaceState->Evaluate().Vertices);
 }
 
+void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	// reset the bulk data
+	InCharacter->SetFaceDNABuffer({});
+	InCharacter->MarkPackageDirty();
+
+	// note that we do NOT remove the DNA user data from the SkelMesh as this is always present, but only used during animation; we just disable animation
+
+	// set LOD to LOD0
+	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
+}
+
 void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType)
 {
 	check(IsInGameThread());
@@ -1413,10 +1448,12 @@ void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacte
 
 	CloudRequests.AutoRiggingProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("AutoRiggingProgress", "Auto-Rigging"), 100);
 	CloudRequests.AutoRiggingNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAutoRiggingMessage", "Auto-Rigging Face Mesh"), SNotificationItem::ECompletionState::CS_Pending);
-
+	
 	// Fire the request.
 	CloudRequests.AutoRig->RequestSolveAsync();
 	CloudRequests.AutoRiggingStartTime = FPlatformTime::Seconds();
+
+	InCharacter->OnRiggingStateChanged.Broadcast();
 
 	UE::MetaHuman::Analytics::RecordRequestAutorigEvent(InCharacter, InRigType);
 }
@@ -1476,8 +1513,13 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 		if (OutDna.IsValid())
 		{
+			// undo - only implemented on Success
+			// TODO revisit undo for DNA as this won't work
+			//const FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransation", "Apply Auto-rig"), Character);
+			//Character->Modify();
+
 			// Store the DNA into the character asset
-			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), /*bInCharacterIsEditable*/ true);
+			Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
 			Character->MarkPackageDirty();
 		}
 		else
@@ -1514,6 +1556,8 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 		AutoRiggingNotificationItem->SetCompletionState(bDnaApplied ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
 		AutoRiggingNotificationItem->ExpireAndFadeout();
 	}
+
+	Character->OnRiggingStateChanged.Broadcast();
 }
 
 void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey)
@@ -1552,6 +1596,15 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestFailed(EMetaHumanSe
 	{
 		CharacterCloudRequests.Remove(InCharacterKey);
 	}
+
+	UMetaHumanCharacter* Character = InCharacterKey.ResolveObjectPtr();
+	if (!Character || !IsObjectAddedForEditing(Character))
+	{
+		// Character has been forcibly deleted or the asset editor was closed
+		return;
+	}
+
+	Character->OnRiggingStateChanged.Broadcast();
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyEyelashesAndTeethPropertiesToFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const FMetaHumanCharacterTeethProperties& InTeethProperties, bool bInUpdateEyelashes, bool bInUpdateTeeth) const

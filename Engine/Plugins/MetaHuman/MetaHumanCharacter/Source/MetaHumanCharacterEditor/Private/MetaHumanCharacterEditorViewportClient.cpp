@@ -12,7 +12,8 @@
 #include "EngineUtils.h"
 #include "Engine/Light.h"
 #include "Components/LightComponent.h"
-
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
 FMetaHumanCharacterViewportClient::FMetaHumanCharacterViewportClient(
 	FEditorModeTools* InModeTools, 
 	FPreviewScene* InPreviewScene,
@@ -313,4 +314,28 @@ void FMetaHumanCharacterViewportClient::FocusOnBody(float InDistanceScale, const
 void FMetaHumanCharacterViewportClient::SetViewportWidget(const TWeakPtr<SEditorViewport>& InEditorViewportWidget)
 {
 	EditorViewportWidget = InEditorViewportWidget;
+}
+
+void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+{
+	FEditorViewportClient::Draw(InViewport, InCanvas);
+
+	if (InCanvas)
+	{
+		if (WeakCharacter.Get())
+		{
+			FString Text = TEXT("RigState: Unavailable");
+			FLinearColor Color = FLinearColor::White;
+			if (WeakCharacter.Get()->HasFaceDNA())
+			{
+				Text = TEXT("RigState: Preview");
+			}
+			const int32 X = InViewport->GetSizeXY().X - 200;
+			const int32 Y = 20;
+
+			FCanvasTextItem TextItem(FVector2D(X, Y), FText::FromString(Text), GEngine->GetLargeFont(), Color);
+			TextItem.Scale = FVector2D(1.5f, 1.5f); 
+			InCanvas->DrawItem(TextItem);
+		}
+	}
 }
