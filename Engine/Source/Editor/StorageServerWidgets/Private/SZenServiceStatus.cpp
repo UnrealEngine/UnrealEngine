@@ -202,28 +202,65 @@ TSharedRef<SWidget> SZenServiceStatus::GetGridPanel()
 
 	Panel->AddSlot(1, Row)
 	[
-		SNew(SHyperlink)
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.MaxWidth(350)
 		.Padding(FMargin(ColumnMargin, RowMargin))
-		.UnderlineStyle(FAppStyle::Get(), "NoBorder")
-		.Text_Lambda([this]
-		{
-			const FState& CurrentState = GetCurrentState();
-			FText BrowseText = LOCTEXT("ServiceStatus_NoBrowseValue", "-");
-			if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+		.VAlign(VAlign_Bottom)
+		[
+			SNew(SHyperlink)
+			.Style(FAppStyle::Get(), TEXT("NavigationHyperlink"))
+			.Text_Lambda([this]
 			{
-				BrowseText = FText::Format(LOCTEXT("ServiceStatus_BrowseLink", "http://localhost:{0}/dashboard/"),
-					FText::AsNumber(CurrentState.LocalPort, &FNumberFormattingOptions::DefaultNoGrouping()));
-			}
-			return BrowseText;
-		})
-		.OnNavigate_Lambda([this]
-		{
-			const FState& CurrentState = GetCurrentState();
-			if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				const FState& CurrentState = GetCurrentState();
+				FText BrowseText = LOCTEXT("ServiceStatus_NoBrowseValue", "-");
+				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				{
+					BrowseText = FText::Format(LOCTEXT("ServiceStatus_BrowseLink", "http://localhost:{0}/dashboard/"),
+						FText::AsNumber(CurrentState.LocalPort, &FNumberFormattingOptions::DefaultNoGrouping()));
+				}
+				return BrowseText;
+			})
+			.OnNavigate_Lambda([this]
 			{
-				FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/"), CurrentState.LocalPort), nullptr, nullptr);
-			}
-		})
+				const FState& CurrentState = GetCurrentState();
+				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				{
+					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/"), CurrentState.LocalPort), nullptr, nullptr);
+				}
+			})
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Bottom)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(LOCTEXT("ServiceStatus_BrowseToolTip", "Browse the contents of zenserver in your web browser"))
+			.IsEnabled_Lambda([this]
+			{
+				const FState& CurrentState = GetCurrentState();
+				return CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0);
+			})
+			.OnClicked_Lambda([this]
+			{
+				const FState& CurrentState = GetCurrentState();
+				if (CurrentState.bGotRunContext && CurrentState.bIsRunning && (CurrentState.LocalPort != 0))
+				{
+					FPlatformProcess::LaunchURL(*FString::Printf(TEXT("http://localhost:%d/dashboard/"), CurrentState.LocalPort), nullptr, nullptr);
+					return FReply::Handled();
+				}
+				return FReply::Unhandled();
+			})
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Zen.Icons.WebBrowser"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
 	];
 
 	++Row;
