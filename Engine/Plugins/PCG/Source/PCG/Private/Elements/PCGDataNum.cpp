@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
+#include "Compute/BuiltInKernels/PCGDataNumKernel.h"
+#include "Graph/PCGGPUGraphCompilationContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataNum)
 
@@ -24,6 +26,17 @@ FText UPCGDataNumSettings::GetDefaultNodeTitle() const
 FText UPCGDataNumSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip", "Returns the count of data in the input data collection.");
+}
+
+void UPCGDataNumSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	UPCGDataNumKernel* Kernel = InOutContext.NewObject_AnyThread<UPCGDataNumKernel>(InObjectOuter);
+	Kernel->SetOutputAttribute(OutputAttributeName);
+	Kernel->Initialize(this, bDumpDataDescriptions);
+	OutKernels.Add(Kernel);
+
+	OutEdges.Emplace(FPCGPinReference(PCGPinConstants::DefaultInputLabel), FPCGPinReference(Kernel, PCGPinConstants::DefaultInputLabel));
+	OutEdges.Emplace(FPCGPinReference(Kernel, PCGPinConstants::DefaultOutputLabel), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
 }
 #endif // WITH_EDITOR
 
