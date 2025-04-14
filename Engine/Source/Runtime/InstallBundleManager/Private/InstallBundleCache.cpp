@@ -392,13 +392,14 @@ void FInstallBundleCache::CheckInvariants() const
 #endif // INSTALLBUNDLE_CACHE_CHECK_INVARIANTS
 }
 
-FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheDumpToLog DumpToLog /*= EInstallBundleCacheDumpToLog::None*/, bool bVerbose /*= false*/) const
+FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheStatsFlags Flags /*= EInstallBundleCacheStatsFlags::None*/, bool bVerbose /*= false*/) const
 {
 	FInstallBundleCacheStats Stats;
 	Stats.CacheName = CacheName;
 	Stats.MaxSize = TotalSize;
 
-	bool bDumpToLog = DumpToLog != EInstallBundleCacheDumpToLog::None;
+	const bool bDumpToLog = EnumHasAnyFlags(Flags, EInstallBundleCacheStatsFlags::DumpToLog);
+	const bool bDumpToResults = EnumHasAnyFlags(Flags, EInstallBundleCacheStatsFlags::DumpToResults);
 
 	if (bDumpToLog)
 	{
@@ -409,13 +410,27 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheDumpTo
 		CacheInfo.ValueSort(FCacheSortPredicate());
 	}
 
-	auto AddStats = [&Stats](const FBundleCacheInfo& Info)
+	auto AddStats = [&Stats, bDumpToResults](FName BundleName, const FBundleCacheInfo& Info)
 	{
 		Stats.UsedSize += Info.GetSize();
 
 		if (Info.State == ECacheState::Reserved)
 		{
 			Stats.ReservedSize += Info.CurrentInstallSize;
+		}
+
+		if (bDumpToResults)
+		{
+			Stats.BundleStats.Emplace(FInstallBundleCacheBundleStats
+			{
+				.BundleName = BundleName,
+				.FullInstallSize = Info.FullInstallSize,
+				.InstallOverheadSize = Info.InstallOverheadSize,
+				.CurrentInstallSize = Info.CurrentInstallSize,
+				.TimeStamp = Info.TimeStamp,
+				.AgeScalar = Info.AgeScalar,
+				.bReserved = Info.State == ECacheState::Reserved,
+			});
 		}
 	};
 
@@ -465,39 +480,16 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheDumpTo
 		INSTALLBUNDLECACHE_CSV_LOG(Display);
 	};
 
-	switch(DumpToLog)
+	if (!bDumpToLog)
 	{
-	default:
-	case EInstallBundleCacheDumpToLog::None:
 		for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
 		{
 			const FBundleCacheInfo& Info = CachePair.Value;
-			AddStats(Info);
+			AddStats(CachePair.Key, Info);
 		}
-		break;
-		
-	case EInstallBundleCacheDumpToLog::Default:
-		if (bVerbose)
-		{
-			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
-			{
-				const FBundleCacheInfo& Info = CachePair.Value;
-				AddStats(Info);
-				DumpToLog_DefaultVerbose(CachePair.Key, Info);
-			}
-		}
-		else
-		{
-			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
-			{
-				const FBundleCacheInfo& Info = CachePair.Value;
-				AddStats(Info);
-				DumpToLog_Default(CachePair.Key, Info);
-			}
-		}
-		break;
-
-	case EInstallBundleCacheDumpToLog::CSV:
+	}
+	else if (EnumHasAnyFlags(Flags, EInstallBundleCacheStatsFlags::CSVFormat))
+	{
 		if (bVerbose)
 		{
 			INSTALLBUNDLECACHE_CSV_HEADER_LOG(Display);
@@ -505,7 +497,7 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheDumpTo
 			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
 			{
 				const FBundleCacheInfo& Info = CachePair.Value;
-				AddStats(Info);
+				AddStats(CachePair.Key, Info);
 				DumpToLog_CSVVerbose(CachePair.Key, Info);
 			}
 		}
@@ -516,11 +508,31 @@ FInstallBundleCacheStats FInstallBundleCache::GetStats(EInstallBundleCacheDumpTo
 			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
 			{
 				const FBundleCacheInfo& Info = CachePair.Value;
-				AddStats(Info);
+				AddStats(CachePair.Key, Info);
 				DumpToLog_CSV(CachePair.Key, Info);
 			}
 		}
-		break;
+	}
+	else
+	{
+		if (bVerbose)
+		{
+			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
+			{
+				const FBundleCacheInfo& Info = CachePair.Value;
+				AddStats(CachePair.Key, Info);
+				DumpToLog_DefaultVerbose(CachePair.Key, Info);
+			}
+		}
+		else
+		{
+			for (const TPair<FName, FBundleCacheInfo>& CachePair : CacheInfo)
+			{
+				const FBundleCacheInfo& Info = CachePair.Value;
+				AddStats(CachePair.Key, Info);
+				DumpToLog_Default(CachePair.Key, Info);
+			}
+		}
 	}
 
 #undef INSTALLBUNDLECACHE_CSV_LOG

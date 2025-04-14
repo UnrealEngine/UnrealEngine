@@ -451,6 +451,17 @@ enum class EInstallBundleSourceBundleSkipReason : uint32
 };
 ENUM_CLASS_FLAGS(EInstallBundleSourceBundleSkipReason);
 
+struct FInstallBundleCacheBundleStats
+{
+	FName BundleName;
+	uint64 FullInstallSize = 0;
+	uint64 InstallOverheadSize = 0;
+	uint64 CurrentInstallSize = 0;
+	FDateTime TimeStamp = FDateTime::MinValue();
+	double AgeScalar = 1.0;
+	bool bReserved = false;
+};
+
 struct FInstallBundleCacheStats
 {
 	FName CacheName;
@@ -458,9 +469,20 @@ struct FInstallBundleCacheStats
 	uint64 UsedSize = 0;
 	uint64 ReservedSize = 0;
 	uint64 FreeSize = 0;
+	// EInstallBundleCacheStatsFlags::DumpToResults must be used to populate BundleStats
+	TArray<FInstallBundleCacheBundleStats> BundleStats;
 };
 
-enum class EInstallBundleCacheDumpToLog : int8
+enum class EInstallBundleCacheStatsFlags : uint8
+{
+	None = 0,
+	DumpToLog = (1 << 0),
+	CSVFormat = (1 << 1),
+	DumpToResults = (1 << 2)
+};
+ENUM_CLASS_FLAGS(EInstallBundleCacheStatsFlags);
+
+enum class UE_DEPRECATED(5.7, "Use EInstallBundleCacheStatsFlags") EInstallBundleCacheDumpToLog : int8
 {
 	None = 0,
 	Default,

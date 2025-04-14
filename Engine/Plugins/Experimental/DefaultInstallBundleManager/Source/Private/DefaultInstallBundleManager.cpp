@@ -115,11 +115,12 @@ static FAutoConsoleCommand InstallBundleCacheStatsCommand(
 		}
 		else if(Args.Num() > 0 && Args[0] == TEXT("CSV"))
 		{
-			InstallBundleManager->GetCacheStats(EInstallBundleCacheDumpToLog::CSV);
+			InstallBundleManager->GetCacheStats(
+				EInstallBundleCacheStatsFlags::DumpToLog | EInstallBundleCacheStatsFlags::CSVFormat);
 		}
 		else
 		{
-			InstallBundleManager->GetCacheStats(EInstallBundleCacheDumpToLog::Default);
+			InstallBundleManager->GetCacheStats(EInstallBundleCacheStatsFlags::DumpToLog);
 		}
 	}),
 	ECVF_Cheat);
@@ -986,7 +987,7 @@ void FDefaultInstallBundleManager::TryReserveCache(FContentRequestRef Request)
 			else if (Pair.Value == EInstallBundleCacheReserveResult::Fail_CacheFull)
 			{
 				// Dump useful info
-				GetCacheStats(FInstallBundleSourceOrCache(Pair.Key), EInstallBundleCacheDumpToLog::Default, Request->GetLogVerbosityOverride());
+				GetCacheStats(FInstallBundleSourceOrCache(Pair.Key), EInstallBundleCacheStatsFlags::DumpToLog, Request->GetLogVerbosityOverride());
 
 				TSharedRef<FInstallBundleCache> Cache = BundleCaches.FindChecked(Pair.Key);
 				if (TOptional<FInstallBundleCacheBundleInfo> CacheBundleInfo = Cache->GetBundleInfo(Request->BundleName))
@@ -3869,7 +3870,7 @@ EInstallBundleResult FDefaultInstallBundleManager::FlushCache(FInstallBundleSour
 	return EInstallBundleResult::OK;
 }
 
-TArray<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(EInstallBundleCacheDumpToLog DumpToLog /*= EInstallBundleCacheDumpToLog::None*/, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
+TArray<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(EInstallBundleCacheStatsFlags Flags /*= EInstallBundleCacheStatsFlags::None*/, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
 {
 	TArray<FInstallBundleCacheStats> Stats;
 
@@ -3877,14 +3878,14 @@ TArray<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(EIn
 	{
 		for (const TPair<FName, TSharedRef<FInstallBundleCache>>& Pair : BundleCaches)
 		{
-			Stats.Add(Pair.Value->GetStats(DumpToLog, LogVerbosityOverride < ELogVerbosity::Verbose));
+			Stats.Add(Pair.Value->GetStats(Flags, LogVerbosityOverride < ELogVerbosity::Verbose));
 		}
 	}
 
 	return Stats;
 }
 
-TOptional<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(FInstallBundleSourceOrCache SourceOrCache, EInstallBundleCacheDumpToLog DumpToLog /*= EInstallBundleCacheDumpToLog::None*/, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
+TOptional<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(FInstallBundleSourceOrCache SourceOrCache, EInstallBundleCacheStatsFlags Flags /*= EInstallBundleCacheStatsFlags::None*/, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
 {
 	TOptional<FInstallBundleCacheStats> Stats;
 
@@ -3906,7 +3907,7 @@ TOptional<FInstallBundleCacheStats> FDefaultInstallBundleManager::GetCacheStats(
 		if (pBundleCache)
 		{
 			const TSharedRef<FInstallBundleCache>& BundleCache = *pBundleCache;
-			Stats.Emplace(BundleCache->GetStats(DumpToLog, LogVerbosityOverride < ELogVerbosity::Verbose));
+			Stats.Emplace(BundleCache->GetStats(Flags, LogVerbosityOverride < ELogVerbosity::Verbose));
 		}
 	}
 
@@ -5083,7 +5084,7 @@ void FDefaultInstallBundleManager::AsyncInit_FireInitAnlaytic(bool bCanRetry)
 		{
 			InstallBundleManagerAnalytics::FireEvent_BundleManagerCacheStats(
 				AnalyticsProvider.Get(),
-				Pair.Value->GetStats(EInstallBundleCacheDumpToLog::Default));
+				Pair.Value->GetStats(EInstallBundleCacheStatsFlags::DumpToLog));
 		}
 	}
 

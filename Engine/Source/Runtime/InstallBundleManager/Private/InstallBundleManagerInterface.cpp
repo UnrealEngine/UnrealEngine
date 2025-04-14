@@ -81,6 +81,38 @@ TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> IInstallBu
 	return RequestReleaseContent(MakeArrayView(&ReleaseName, 1), Flags, KeepNames, LogVerbosityOverride);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+TArray<FInstallBundleCacheStats> IInstallBundleManager::GetCacheStats(EInstallBundleCacheDumpToLog DumpToLog, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
+{
+	EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None;
+	switch (DumpToLog)
+	{	
+	case EInstallBundleCacheDumpToLog::CSV:
+		Flags |= EInstallBundleCacheStatsFlags::CSVFormat;
+		// Fallthrough
+	case EInstallBundleCacheDumpToLog::Default:
+		Flags |= EInstallBundleCacheStatsFlags::DumpToLog;
+	}
+
+	return GetCacheStats(Flags, LogVerbosityOverride);
+}
+
+TOptional<FInstallBundleCacheStats> IInstallBundleManager::GetCacheStats(FInstallBundleSourceOrCache SourceOrCache, EInstallBundleCacheDumpToLog DumpToLog, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
+{
+	EInstallBundleCacheStatsFlags Flags = EInstallBundleCacheStatsFlags::None;
+	switch (DumpToLog)
+	{
+	case EInstallBundleCacheDumpToLog::CSV:
+		Flags |= EInstallBundleCacheStatsFlags::CSVFormat;
+		// Fallthrough
+	case EInstallBundleCacheDumpToLog::Default:
+		Flags |= EInstallBundleCacheStatsFlags::DumpToLog;
+	}
+
+	return GetCacheStats(SourceOrCache, Flags, LogVerbosityOverride);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 EInstallBundleResult IInstallBundleManager::FlushCache(FInstallBundleManagerFlushCacheCompleteDelegate Callback, ELogVerbosity::Type LogVerbosityOverride /*= ELogVerbosity::NoLogging*/)
 {
 	return FlushCache({}, MoveTemp(Callback), LogVerbosityOverride);
