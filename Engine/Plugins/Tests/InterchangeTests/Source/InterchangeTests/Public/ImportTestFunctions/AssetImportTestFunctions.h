@@ -39,4 +39,11 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckMetadataValue(const UObject* Object, const FString& ExpectedMetadataKey, const FString& ExpectedMetadataValue);
 
+	/**
+	 * Check whether the object's path has the given string as substring.
+	 * @Param ExpectedPathString - The string to look for in the object path.
+	 */
+	UFUNCTION(Exec)
+	static FInterchangeTestFunctionResult CheckObjectPathHasSubstring(const UObject* Object, const FString& ExpectedPathString);
+
 };
