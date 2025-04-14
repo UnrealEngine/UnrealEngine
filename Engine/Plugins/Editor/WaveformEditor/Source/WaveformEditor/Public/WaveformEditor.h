@@ -176,5 +176,7 @@ private:
 
 	FText GetReimportButtonToolTip() const;
 	FText GetExportButtonToolTip() const;
+
+	FDelegateHandle OnMapOpenedHandle;
 };
 
