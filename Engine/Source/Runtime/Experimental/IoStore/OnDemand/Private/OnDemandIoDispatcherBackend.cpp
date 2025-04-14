@@ -1838,24 +1838,199 @@ TEST_CASE("IoStore::OnDemand::Ias::Misc", "[IoStoreOnDemand][Ias]")
 	}
 }
 
+struct FTestRequest
+{
+	FTestRequest() = default;
+	explicit FTestRequest(int32 InValue)
+		: Value(InValue)
+	{ }
+	explicit FTestRequest(int32 InValue, int32 InPriority)
+		: Value(InValue)
+		, Priority(InPriority)
+	{ }
+
+	int32			Value = 0;
+	int32			Priority = 0;
+	FTestRequest*	NextRequest = nullptr;
+};
+
+TEST_CASE("IoStore::OnDemand::Ias::BasicQueue", "[IoStoreOnDemand][Ias]")
+{
+	const int32 NumRequests = 10;
+	FTestRequest Requests[NumRequests];
+
+	for (int32 Index = 0; Index < NumRequests; ++Index)
+	{
+		Requests[Index].Value = Index;
+	}
+
+	SECTION("Basic")
+	{
+		TThreadSafeIntrusiveQueue<FTestRequest> Queue;
+
+		for (int32 Index = 0; Index < NumRequests; ++Index)
+		{
+			Queue.Enqueue(&Requests[Index]);
+		}
+
+		REQUIRE(Queue.Num() == NumRequests);
+
+		FTestRequest* ReturnedRequests = Queue.Dequeue();
+
+		REQUIRE(ReturnedRequests != nullptr);
+		REQUIRE(Queue.Num() == 0);
+
+		for (int32 Index = 0; Index < NumRequests; ++Index)
+		{
+			REQUIRE(ReturnedRequests->Value == Index);
+			ReturnedRequests = ReturnedRequests->NextRequest;
+		}
+
+		REQUIRE(ReturnedRequests == nullptr);
+
+		// Try removing from the empty list
+		FTestRequest* EmptyRequests = Queue.Dequeue();
+		REQUIRE(EmptyRequests == nullptr);
+		REQUIRE(Queue.Num() == 0);
+	}
+
+	SECTION("Advanced Dequeue")
+	{
+		TThreadSafeIntrusiveQueue<FTestRequest> Queue;
+
+		for (int32 Index = 0; Index < NumRequests; ++Index)
+		{
+			Queue.Enqueue(&Requests[Index]);
+		}
+
+		int32 NumRemaining = NumRequests;
+
+		// Remove a number of items from the list
+		{
+			const int32 NumToRemove = 3;
+			const int32 ValueOffset = NumRequests - NumRemaining;
+
+			FTestRequest* ReturnedRequests = Queue.Dequeue(NumToRemove);
+			NumRemaining -= NumToRemove;
+
+			REQUIRE(ReturnedRequests != nullptr);
+			REQUIRE(Queue.Num() == NumRemaining);
+
+			for (int32 Index = 0; Index < NumToRemove; ++Index)
+			{
+				REQUIRE(ReturnedRequests->Value == ValueOffset + Index);
+				ReturnedRequests = ReturnedRequests->NextRequest;
+			}
+
+			REQUIRE(ReturnedRequests == nullptr);
+		}
+
+		// Remove one more item from the list
+		{
+			const int32 NumToRemove = 1;
+			const int32 ValueOffset = NumRequests - NumRemaining;
+
+			FTestRequest* ReturnedRequests = Queue.Dequeue(NumToRemove);
+			NumRemaining -= NumToRemove;
+
+			REQUIRE(ReturnedRequests != nullptr);
+			REQUIRE(Queue.Num() == NumRemaining);
+
+			for (int32 Index = 0; Index < NumToRemove; ++Index)
+			{
+				REQUIRE(ReturnedRequests->Value == ValueOffset + Index);
+				ReturnedRequests = ReturnedRequests->NextRequest;
+			}
+
+			REQUIRE(ReturnedRequests == nullptr);
+		}
+
+		// Remove nothing from the list
+		{
+			const int32 OriginalSize = Queue.Num();
+			FTestRequest* ReturnedRequests = Queue.Dequeue(0);
+			REQUIRE(ReturnedRequests == nullptr);
+			REQUIRE(Queue.Num() == OriginalSize);
+		}
+
+		// Remove invalid value from the list (should do nothing)
+		{
+			const int32 OriginalSize = Queue.Num();
+			FTestRequest * ReturnedRequests = Queue.Dequeue(MIN_int32);
+			REQUIRE(ReturnedRequests == nullptr);
+			REQUIRE(Queue.Num() == OriginalSize);
+		}
+
+		// Now remove the remaining items in the list
+		{
+			const int32 ValueOffset = NumRequests - NumRemaining;
+
+			FTestRequest* ReturnedRequests = Queue.Dequeue();
+			REQUIRE(ReturnedRequests != nullptr);
+			REQUIRE(Queue.Num() == 0);
+
+			for (int32 Index = 0; Index < NumRemaining; ++Index)
+			{
+				REQUIRE(ReturnedRequests->Value == ValueOffset + Index);
+				ReturnedRequests = ReturnedRequests->NextRequest;
+			}
+
+			REQUIRE(ReturnedRequests == nullptr);
+		}
+
+		// Try removing from the empty list
+		FTestRequest* EmptyRequests = Queue.Dequeue();
+		REQUIRE(EmptyRequests == nullptr);
+		REQUIRE(Queue.Num() == 0);
+	}
+
+	SECTION("Precise Dequeue")
+	{
+		TThreadSafeIntrusiveQueue<FTestRequest> Queue;
+
+		Queue.Enqueue(&Requests[0]);
+		Queue.Enqueue(&Requests[1]);
+
+		// Dequeue the exact number of items that we have in the list
+		FTestRequest* ReturnedRequests = Queue.Dequeue(5);
+		REQUIRE(ReturnedRequests != nullptr);
+		REQUIRE(Queue.Num() == 0);
+
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			REQUIRE(ReturnedRequests->Value == Index);
+			ReturnedRequests = ReturnedRequests->NextRequest;
+		}
+
+		REQUIRE(ReturnedRequests == nullptr);
+	}
+
+	SECTION("Greedy Dequeue")
+	{
+		TThreadSafeIntrusiveQueue<FTestRequest> Queue;
+
+		Queue.Enqueue(&Requests[0]);
+		Queue.Enqueue(&Requests[1]);
+
+		// Attempt to dequeue more items than we have in the list
+		FTestRequest* ReturnedRequests = Queue.Dequeue(5);
+		REQUIRE(ReturnedRequests != nullptr);
+		REQUIRE(Queue.Num() == 0);
+
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			REQUIRE(ReturnedRequests->Value == Index);
+			ReturnedRequests = ReturnedRequests->NextRequest;
+		}
+
+		REQUIRE(ReturnedRequests == nullptr);
+	}
+}
+
 TEST_CASE("IoStore::OnDemand::Ias::PriorityQueue", "[IoStoreOnDemand][Ias]")
 {
-	struct FTestRequest
-	{
-		explicit FTestRequest(int32 InValue)
-			: Value(InValue)
-		{ }
-		explicit FTestRequest(int32 InValue, int32 InPriority)
-			: Value(InValue)
-			, Priority(InPriority)
-		{ }
-		int32			Value;
-		int32			Priority	= 0;
-		FTestRequest*	NextRequest	= nullptr;
-	};
-
-	using FTestRequestAlloc	= TSingleThreadedSlabAllocator<FTestRequest>;
-	using FTestRequestQueue	= TThreadSafeIntrusiveQueue<FTestRequest>;
+	using FTestRequestAlloc = TSingleThreadedSlabAllocator<FTestRequest>;
+	using FTestRequestQueue = TThreadSafeIntrusiveQueue<FTestRequest>;
 
 	auto Dequeue = [](FTestRequestQueue& Queue) -> TArray<FTestRequest*>
 	{

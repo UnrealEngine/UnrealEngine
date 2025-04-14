@@ -4,10 +4,16 @@
 
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace UE::IoStore
 {
 
+/**
+ * Note that the type used requires the following members:
+ *     NextRequest: A pointer to the same type, this is used to maintain the list.
+ *     Priority: An int32 value used to store the priority of the value
+ */
 template<typename T>
 class TThreadSafeIntrusiveQueue
 {
@@ -28,22 +34,64 @@ public:
 		}
 
 		Tail = Request;
+
+		++ListNum;
 	}
 
 	void EnqueueByPriority(T* Request)
 	{
 		FScopeLock _(&CriticalSection);
 		EnqueueByPriorityInternal(Request);
+
+		++ListNum;
 	}
 
-	T* Dequeue()
+	T* Dequeue(int32 NumToRemove = MAX_int32)
 	{
 		FScopeLock _(&CriticalSection);
 
-		T* Requests = Head;
-		Head = Tail = nullptr;
+		if (NumToRemove <= 0 || ListNum == 0)
+		{
+			return nullptr;
+		}
+		else if (NumToRemove == MAX_int32)
+		{
+			T* Requests = Head;
+			Head = Tail = nullptr;
 
-		return Requests;
+			ListNum = 0;
+
+			return Requests;
+		}
+		else
+		{
+			int32 NumRemoved = 1;
+			T* Requests = Head;
+			while(NumRemoved < NumToRemove && Requests->NextRequest != nullptr)
+			{
+				Requests = Requests->NextRequest;
+				NumRemoved++;
+			}
+
+			// Store the new head of the list for later
+			T* NewHead = Requests->NextRequest;
+
+			// Break off the subsection we are returning
+			Requests->NextRequest = nullptr;
+
+			// Clear the tail if the entire list was dequeued
+			if (Tail == Requests)
+			{
+				Tail = nullptr;
+			}
+
+			Swap(Head, NewHead);
+			ListNum -= NumRemoved;
+
+			return NewHead;
+		}
+
+		
 	}
 
 	void Reprioritize(T* Request, int32 NewPriority)
@@ -58,6 +106,12 @@ public:
 		{
 			EnqueueByPriorityInternal(Request);
 		}
+	}
+
+	int32 Num() const
+	{
+		FScopeLock _(&CriticalSection);
+		return ListNum;
 	}
 
 private:
@@ -141,9 +195,12 @@ private:
 		return false;
 	}
 
-	FCriticalSection CriticalSection;
+	mutable FCriticalSection CriticalSection;
+	
 	T* Head = nullptr;
 	T* Tail = nullptr;
+
+	int32 ListNum = 0;
 };
 
 } //namespace UE::IoStore
