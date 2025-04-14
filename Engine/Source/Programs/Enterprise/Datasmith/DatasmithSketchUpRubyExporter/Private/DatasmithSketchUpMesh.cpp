@@ -31,10 +31,13 @@
 
 // Datasmith SDK.
 
+#include <SketchUpAPI/model/texture.h>
+
 #include "DatasmithMesh.h"
 #include "DatasmithMeshExporter.h"
 #include "DatasmithSceneExporter.h"
 #include "DatasmithSceneFactory.h"
+#include "DatasmithSketchUpTexture.h"
 #include "DatasmithUtils.h"
 #include "Misc/SecureHash.h"
 
@@ -212,6 +215,28 @@ namespace DatasmithSketchUp
 		MeshVertexUVQs.Reserve(MeshVertexUVQs.Num() + VertexPointCount);
 		MeshTriangleIndices.Reserve(MeshTriangleIndices.Num() + TriangleVertexIndexCount);
 
+
+		// we use TextureScale to modify the scale of the mesh UV
+		// while we also modify texture tiling in the material, this is required
+		// to have consistent of materials across "node inherited" and "face applied materials"
+		// for node materials, tiling and uv scale is 1, so no changes
+		// for face applied materials, the tiling "cancels" between uv material tiling/scaling , so there is no
+		// visual change, but this allows to have a material in Datasmith with tiling that if we apply to other surfaces
+		// will keep a consistent visual
+		FVector2D TextureScale = FVector2D::One();
+		SUTextureRef TextureRef = SU_INVALID;
+		SUMaterialGetTexture(bUseFrontMaterial ? FrontMaterialRef : BackMaterialRef, &TextureRef);
+
+		if(SUIsValid(TextureRef))
+		{
+			size_t TextureWidth = 0;
+			size_t TextureHeight = 0;
+			double TextureSScale = 1.0;
+			double TextureTScale = 1.0;
+			SUTextureGetDimensions(TextureRef, &TextureWidth, &TextureHeight, &TextureSScale, &TextureTScale); // we can ignore the returned SU_RESULT
+			TextureScale = FVector2D(TextureSScale, TextureTScale);
+		}
+
 		if (bUseFrontMaterial)
 		{
 			// Combine the mesh vertex normals.
@@ -223,6 +248,8 @@ namespace DatasmithSketchUp
 				// Retrieve the front UVQ texture coordinate of the mesh vertex.
 				SUUVQ SUVQ;
 				SUUVHelperGetFrontUVQ(UVHelperRef, &VertexPoints[VertexPointIndex], &SUVQ); // we can ignore the returned SU_RESULT
+				SUVQ.u /= TextureScale.X;
+				SUVQ.v /= TextureScale.Y;
 
 				MeshVertexUVQs.Add(SUVQ);
 			}
@@ -259,7 +286,9 @@ namespace DatasmithSketchUp
 				// Retrieve the back UVQ texture coordinate of the mesh vertex.
 				SUUVQ UVQ;
 				SUUVHelperGetBackUVQ(UVHelperRef, &VertexPoints[VertexPointIndex], &UVQ); // we can ignore the returned SU_RESULT
-
+				UVQ.u /= TextureScale.X;
+				UVQ.v /= TextureScale.Y;
+				
 				MeshVertexUVQs.Add(UVQ);
 			}
 

@@ -835,6 +835,17 @@ TSharedPtr<FMaterial> FMaterialCollection::CreateMaterial(SUMaterialRef Material
 	return Material;
 }
 
+TSharedPtr<FMaterial> FMaterialCollection::FindMaterialWithId(FEntityIDType MaterialId)
+{
+	for (DatasmithSketchUp::FMaterial* Material : Materials)
+	{
+		if(Material->GetMaterialID().EntityID == MaterialId.EntityID)
+			return MakeShareable(Material);
+	}
+
+	return nullptr;
+}
+
 void FMaterialCollection::SetMeshActorOverrideMaterial(FNodeOccurence& Node, DatasmithSketchUp::FEntitiesGeometry& EntitiesGeometry, const TSharedPtr<IDatasmithMeshActorElement>& MeshActor)
 {
 	// SketchUp has 'material override' only for single material - 'Default' material or material from default('Layer0') layer in ColorByTag mode. 
@@ -948,7 +959,6 @@ TSharedPtr<FMaterial> FLayerMaterials::FindOrCreateMaterialForLayer(FLayerIDType
 		if (SULayerGetMaterial(LayerRef, &MaterialRef) == SU_ERROR_NONE)
 		{
 			TSharedPtr<FMaterial> Material = Context.Materials.CreateMaterial(MaterialRef);
-			Material->bGeometryHasScalingBakedIntoUvs = false;
 			MaterialForLayerId.Add(LayerID, Material);
 			LayerIdForMaterial.Add(Material.Get(), LayerID);
 			return Material;

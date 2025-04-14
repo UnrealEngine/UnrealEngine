@@ -287,6 +287,7 @@ namespace DatasmithSketchUp
 		void Update();
 
 		TSharedPtr<FMaterial> CreateMaterial(SUMaterialRef SMaterialDefinitionRef);
+		TSharedPtr<FMaterial> FindMaterialWithId(FEntityIDType MaterialId);
 		void InvalidateMaterial(SUMaterialRef SMaterialDefinitionRef);
 		bool RemoveMaterial(FMaterial* Material);
 

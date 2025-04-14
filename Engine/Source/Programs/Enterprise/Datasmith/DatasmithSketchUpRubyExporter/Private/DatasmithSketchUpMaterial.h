@@ -9,6 +9,7 @@
 #include "DatasmithSketchUpSDKCeases.h"
 
 // Datasmith SDK.
+#include "DatasmithSketchUpUtils.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/SecureHash.h"
@@ -126,18 +127,18 @@ namespace DatasmithSketchUp
 
 		FMD5Hash ComputeHash(FExportContext& Context);
 
+		FMaterialIDType GetMaterialID() const
+		{
+			return DatasmithSketchUpUtils::GetMaterialID(MaterialRef);
+		}
+		
 		// Material can be directly applied to a face in SketchUp
 		FMaterialOccurrence MaterialDirectlyAppliedToMeshes;
 		// In case face has Default material assigned it inherits material set to it's parent(in general - first non-Default material in ancestors chain)
 		FMaterialOccurrence MaterialInheritedByNodes;
-
-		// Whether UVs of geometry have texture scaling baked, when applying this material
-		// Scaling is baked for regular materials, applied directly to faces so regular materials assigned to static meshes need to take this into account.
-		bool bGeometryHasScalingBakedIntoUvs = true;
 	private:
 
 		SUMaterialRef MaterialRef;
-
 		int32 EntityId;
 
 		FTexture* Texture = nullptr;

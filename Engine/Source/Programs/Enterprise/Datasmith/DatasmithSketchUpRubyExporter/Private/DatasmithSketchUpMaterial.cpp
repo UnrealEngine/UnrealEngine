@@ -8,7 +8,6 @@
 #include "DatasmithSketchUpMetadata.h"
 #include "DatasmithSketchUpMesh.h"
 #include "DatasmithSketchUpString.h"
-#include "DatasmithSketchUpSummary.h"
 #include "DatasmithSketchUpTexture.h"
 #include "DatasmithSketchUpUtils.h"
 
@@ -22,7 +21,6 @@
 #include "SketchUpAPI/model/texture.h"
 #include "SketchUpAPI/model/typed_value.h"
 #include "SketchUpAPI/model/rendering_options.h"
-#include "DatasmithSketchUpSDKCeases.h"
 
 // Datasmith SDK.
 
@@ -137,8 +135,7 @@ namespace DatasmithSketchUp
 		FExportContext& Context,
 		FExtractedMaterial& InMaterial,
 		TCHAR const* InMaterialName,
-		FTexture* Texture,
-		bool bInScaleTexture
+		FTexture* Texture
 	)
 	{
 		// Create a Datasmith material element for the material definition.
@@ -163,29 +160,20 @@ namespace DatasmithSketchUp
 			ExpressionTexture->SetTexturePathName(Texture->GetDatasmithElementName());
 
 			// Apply texture scaling
-			if (bInScaleTexture && !Texture->TextureScale.Equals(FVector2D::UnitVector))
-			{
-				IDatasmithMaterialExpressionFunctionCall* UVEditExpression = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionFunctionCall >();
-				UVEditExpression->SetFunctionPathName(TEXT("/DatasmithContent/Materials/UVEdit.UVEdit"));
+			IDatasmithMaterialExpressionFunctionCall* UVEditExpression = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionFunctionCall >();
+			UVEditExpression->SetFunctionPathName(TEXT("/DatasmithContent/Materials/UVEdit.UVEdit"));
 
-				UVEditExpression->ConnectExpression(ExpressionTexture->GetInputCoordinate());
+			UVEditExpression->ConnectExpression(ExpressionTexture->GetInputCoordinate());
 
-				// Tiling
-				IDatasmithMaterialExpressionColor* TilingValue = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionColor >();
-				TilingValue->SetName(TEXT("UV Tiling"));
-				TilingValue->GetColor() = FLinearColor(Texture->TextureScale.X, Texture->TextureScale.Y, 0.f);
+			// Tiling
+			IDatasmithMaterialExpressionColor* TilingValue = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionColor >();
+			TilingValue->SetName(TEXT("UV Tiling"));
+			TilingValue->GetColor() = FLinearColor(Texture->TextureScale.X, Texture->TextureScale.Y, 0.f);
+			TilingValue->ConnectExpression(*UVEditExpression->GetInput(2));
 
-				TilingValue->ConnectExpression(*UVEditExpression->GetInput(2));
-
-				//IDatasmithMaterialExpressionColor* OffsetValue = MaterialElement->AddMaterialExpression< IDatasmithMaterialExpressionColor >();
-				//OffsetValue->SetName(TEXT("UV Offset"));
-				//OffsetValue->GetColor() = FLinearColor(0.f, 0.f, 0.f);
-				//OffsetValue->ConnectExpression(*UVEditExpression->GetInput(7));
-
-				IDatasmithMaterialExpressionTextureCoordinate* TextureCoordinateExpression = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionTextureCoordinate >();
-				TextureCoordinateExpression->SetCoordinateIndex(0);
-				TextureCoordinateExpression->ConnectExpression(*UVEditExpression->GetInput(0));
-			}
+			IDatasmithMaterialExpressionTextureCoordinate* TextureCoordinateExpression = DatasmithMaterialElementPtr->AddMaterialExpression< IDatasmithMaterialExpressionTextureCoordinate >();
+			TextureCoordinateExpression->SetCoordinateIndex(0);
+			TextureCoordinateExpression->ConnectExpression(*UVEditExpression->GetInput(0));
 
 			ExpressionTexture->ConnectExpression(DatasmithMaterialElementPtr->GetBaseColor());
 
@@ -418,13 +406,13 @@ void FMaterial::Update(FExportContext& Context)
 	MaterialDirectlyAppliedToMeshes.RemoveDatasmithElement(Context);
 	if (MaterialDirectlyAppliedToMeshes.HasUsers())
 	{
-		MaterialDirectlyAppliedToMeshes.DatasmithElement = CreateMaterialElement(Context, ExtractedMaterial, *ExtractedMaterial.LocalizedMaterialName, Texture, !bGeometryHasScalingBakedIntoUvs);
+		MaterialDirectlyAppliedToMeshes.DatasmithElement = CreateMaterialElement(Context, ExtractedMaterial, *ExtractedMaterial.LocalizedMaterialName, Texture);
 	}
 
 	MaterialInheritedByNodes.RemoveDatasmithElement(Context);
 	if (MaterialInheritedByNodes.HasUsers())
 	{
-		MaterialInheritedByNodes.DatasmithElement = CreateMaterialElement(Context, ExtractedMaterial, *ExtractedMaterial.InheritedMaterialName, Texture, true);
+		MaterialInheritedByNodes.DatasmithElement = CreateMaterialElement(Context, ExtractedMaterial, *ExtractedMaterial.InheritedMaterialName, Texture);
 	}
 
 	bInvalidated = false;
