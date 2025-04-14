@@ -332,6 +332,14 @@ public:
 	/** workhorse function finding portal edges between corridor polys */
 	NAVIGATIONSYSTEM_API void GetEdgesForPathCorridorImpl(const TArray<NavNodeRef>* PathCorridor, TArray<FNavigationPortalEdge>* PathCorridorEdges, const dtNavMeshQuery& NavQuery) const;
 
+	/** 
+	 * Traverse a tile and returns a list of all the edges around the passed in filter.
+	 * @param Tile The tile whose edges to traverse.
+	 * @param InQueryFilter the filter used to determine if an edge should be considered a border
+	 * @param OutEdges Output edges array
+	*/
+	NAVIGATIONSYSTEM_API void GetTilePolyEdgesForFilter(const dtMeshTile& Tile, const FNavigationQueryFilter& InQueryFilter, TArray<FNavigationWallEdge>& OutEdges) const;
+
 protected:
 	/** 
 	 *	@param ForbiddenFlags polys with flags matching the filter will get added to 

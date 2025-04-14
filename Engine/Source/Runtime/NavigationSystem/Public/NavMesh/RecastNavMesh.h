@@ -1383,6 +1383,9 @@ public:
 	/** Find up to 64 navmesh eges in up to 64 polys around the center */
 	NAVIGATIONSYSTEM_API bool FindEdges(const NavNodeRef CenterNodeRef, const FVector Center, const FVector::FReal Radius, const FSharedConstNavQueryFilter Filter, TArray<FNavigationWallEdge>& OutEdges) const;
 
+	/** Get all  navmesh edges from tile that form the border of the passed in Filter */
+	NAVIGATIONSYSTEM_API void GetTilePolyEdgesForFilter(FNavTileRef TileRef, FSharedConstNavQueryFilter Filter, TArray<FNavigationWallEdge>& OutEdges) const;
+
 	/** Get all exterior nav mesh edges from tile */
 	NAVIGATIONSYSTEM_API bool GetEdgesInTile(FNavTileRef TileRef, TArray<FNavigationWallEdge>& OutEdges) const;
 

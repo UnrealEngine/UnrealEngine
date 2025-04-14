@@ -2691,6 +2691,101 @@ void FPImplRecastNavMesh::GetDebugPolyEdges(const dtMeshTile& Tile, bool bIntern
 	GetTilePolyEdges(Tile, bInternalEdges, bNavMeshEdges, InternalEdgeVerts, NavMeshEdgeVerts);
 }
 
+void FPImplRecastNavMesh::GetTilePolyEdgesForFilter(const dtMeshTile& Tile, const FNavigationQueryFilter& InQueryFilter, TArray<FNavigationWallEdge>& OutEdges) const
+{
+	const FRecastQueryFilter* FilterImplementation = (const FRecastQueryFilter*)(InQueryFilter.GetImplementation());
+	if (!FilterImplementation)
+	{
+		return;
+	}
+
+	const dtQueryFilter* QueryFilter = FilterImplementation->GetAsDetourQueryFilter();
+	for (int i = 0; i < Tile.header->polyCount; ++i)
+	{
+		const dtPoly* Poly = &Tile.polys[i];
+
+		if (Poly->getType() != DT_POLYTYPE_GROUND)
+		{
+			continue;
+		}
+
+		const dtPolyRef Base = DetourNavMesh->getPolyRefBase(&Tile);
+		auto IsPolyExterior = [QueryFilter](const dtPoly& Poly, const dtMeshTile& Tile, const dtPolyRef PolyIndex, const dtPolyRef Base) -> bool
+			{
+				if (!QueryFilter)
+				{
+					return Poly.getArea() == RECAST_NULL_AREA;
+				}
+
+				return !QueryFilter->passFilter(Base | (dtPolyRef)PolyIndex, &Tile, &Poly);
+			};
+
+		const bool bIsPolyiExterior = IsPolyExterior(*Poly, Tile, (dtPolyRef)i, Base);
+		for (int j = 0, nj = (int)Poly->vertCount; j < nj; ++j)
+		{
+			if (bIsPolyiExterior)
+			{
+				const bool bIsPolyjLink = (Poly->neis[j] & DT_EXT_LINK) != 0;
+				if (bIsPolyjLink)
+				{
+					// Recover poly j from the neighbor tile and test the filter
+					unsigned int k = Poly->firstLink;
+					while (k != DT_NULL_LINK)
+					{
+						const dtLink& Link = DetourNavMesh->getLink(&Tile, k);
+						if (Link.edge == j)
+						{
+							const dtMeshTile* PolyjTile;
+							const dtPoly* Polyj;
+							const dtStatus Status = DetourNavMesh->getTileAndPolyByRef(Link.ref, &PolyjTile, &Polyj);
+							if (dtStatusSucceed(Status) && Polyj && PolyjTile)
+							{
+								if (!IsPolyExterior(*Polyj, *PolyjTile, Link.ref, DetourNavMesh->getPolyRefBase(PolyjTile)))
+								{
+									// Poly i is interior and neighbor j is exterior
+									const FVector::FReal* V0 = &Tile.verts[Poly->verts[Link.edge] * 3];
+									const FVector::FReal* V1 = &Tile.verts[Poly->verts[(Link.edge + 1) % nj] * 3];
+									OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
+								}
+							}
+
+							break;
+						}
+						k = Link.next;
+					}
+				}
+				else
+				{
+					// Check if j is interior to mark that edge
+					const bool bIsPolyjExterior = Poly->neis[j] == 0 || IsPolyExterior(Tile.polys[Poly->neis[j] - 1], Tile, Poly->neis[j] - 1, Base);
+					if (!bIsPolyjExterior)
+					{
+						// Poly i is interior and neighbor j is exterior
+						const FVector::FReal* V0 = &Tile.verts[Poly->verts[j] * 3];
+						const FVector::FReal* V1 = &Tile.verts[Poly->verts[(j + 1) % nj] * 3];
+						OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
+					}
+				}
+			}
+			else
+			{
+				// Here we only need to check for no poly since the case where i is Interior and j is Exterior through filter is handled above
+				// with the polygons interchanged and we don't want to duplicate the edges. The inverted case doesn't happen if j is not a poly since 
+				// the for loop won't iterate on it
+				const bool bIsPolyjOutsideNavmesh = Poly->neis[j] == 0;
+				if (bIsPolyjOutsideNavmesh)
+				{
+					// Poly i is interior and neighbor j is exterior
+					// Swap the vertices to keep the same edges orientations
+					const FVector::FReal* V0 = &Tile.verts[Poly->verts[(j + 1) % nj] * 3];
+					const FVector::FReal* V1 = &Tile.verts[Poly->verts[j] * 3];
+					OutEdges.Emplace(Recast2UnrVector(V0), Recast2UnrVector(V1));
+				}
+			}
+		}
+	}
+}
+
 void FPImplRecastNavMesh::GetTilePolyEdges(const dtMeshTile& Tile, bool bGatherInteriorPolyEdges, bool bGatherExteriorNavMeshEdges, TArray<FVector>& OutInteriorPolyEdgeVerts, TArray<FVector>& OutExteriorNavMeshEdgeVerts) const
 {
 	static const FVector::FReal thr = FMath::Square(0.01f);
