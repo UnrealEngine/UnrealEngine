@@ -472,7 +472,10 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 	// in init those are loaded earlier, after that we apply consolevariables.ini
 	if (GEngine->IsInitialized())
 	{
-		Scalability::SetQualityLevels(ScalabilityQuality);
+		if (bEnableScalabilitySettings)
+		{
+			Scalability::SetQualityLevels(ScalabilityQuality);
+		}
 	}
 
 	FAudioDeviceHandle AudioDevice = GEngine->GetMainAudioDevice();
@@ -602,7 +605,10 @@ void UGameUserSettings::SaveSettings()
 	QUICK_SCOPE_CYCLE_COUNTER(GameUserSettings_SaveSettings);
 
 	// Save the Scalability state to the same ini file as it was loaded from in FEngineLoop::Preinit
-	Scalability::SaveState(GIsEditor ? GEditorSettingsIni : GGameUserSettingsIni);
+	if (bEnableScalabilitySettings)
+	{
+		Scalability::SaveState(GIsEditor ? GEditorSettingsIni : GGameUserSettingsIni);
+	}
 
 	ReloadWindowPositions();
 	SaveConfig(CPF_Config, *GGameUserSettingsIni);
@@ -1034,7 +1040,11 @@ void UGameUserSettings::ApplyHardwareBenchmarkResults()
 {
 	// Apply the new settings and save them
 	Scalability::SetQualityLevels(ScalabilityQuality);
-	Scalability::SaveState(GGameUserSettingsIni);
+
+	if (bEnableScalabilitySettings)
+	{
+		Scalability::SaveState(GGameUserSettingsIni);
+	}
 
 	SaveSettings();
 }

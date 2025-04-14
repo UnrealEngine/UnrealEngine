@@ -345,6 +345,8 @@ ULyraSettingsLocal::ULyraSettingsLocal()
 		OnApplicationActivationStateChangedHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ThisClass::OnAppActivationStateChanged);
 	}
 
+	bEnableScalabilitySettings = ULyraPlatformSpecificRenderingSettings::Get()->bSupportsGranularVideoQualitySettings;
+
 	SetToDefaults();
 }
 
@@ -1587,6 +1589,13 @@ void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 					{
 						UE_LOG(LogConsoleResponse, Log, TEXT("Overriding device profile to %s"), *ActualProfileToApply);
 						Manager.SetOverrideDeviceProfile(NewDeviceProfile);
+
+						if (!bEnableScalabilitySettings)
+						{
+							// We don't support persistence of the scalability settings but at least we may
+							// provide up to date values if anybody queries them using the settings API.
+							ScalabilityQuality = Scalability::GetQualityLevels();
+						}
 					}
 				}
 			}

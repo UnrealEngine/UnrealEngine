@@ -499,6 +499,11 @@ protected:
 	UPROPERTY(config)
 	int32 HDRDisplayOutputNits;
 
+	/** When set to false, scalability settings (ScalabilityQuality) are not considered user settings
+	  * i.e. they are not saved and applied.
+	  */
+	bool bEnableScalabilitySettings = true;
+
 public:
 	/** Returns the last CPU benchmark result (set by RunHardwareBenchmark) */
 	float GetLastCPUBenchmarkResult() const
