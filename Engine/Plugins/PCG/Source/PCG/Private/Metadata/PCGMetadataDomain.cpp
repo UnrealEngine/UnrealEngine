@@ -326,6 +326,12 @@ void FPCGMetadataDomain::Initialize(const FPCGMetadataDomainInitializeParams& In
 		return;
 	}
 
+	// Make sure that the parent of the top metadata is also set correctly
+	if (TopMetadata->Parent == nullptr && InParams.Parent)
+	{
+		TopMetadata->Parent = InParams.Parent->TopMetadata;
+	}
+
 	Parent = ((InParams.Parent != this) ? InParams.Parent : nullptr);
 	ItemKeyOffset = Parent ? Parent->GetItemCountForChild() : 0;
 

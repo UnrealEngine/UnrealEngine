@@ -69,6 +69,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditCondition = "bTokenizeOnWhiteSpace", EditConditionHides, DeprecationMessage = "bTokenizeOnWhiteSpace has been deprecated."))
 	bool bTokenizeOnWhiteSpace = false;
 
+	/** When deleting attributes, it only target a single domain that can be specified here. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	FName MetadataDomain = PCGDataConstants::DefaultDomainName;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FName> AttributesToKeep_DEPRECATED;

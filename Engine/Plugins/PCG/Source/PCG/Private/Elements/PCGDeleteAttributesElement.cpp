@@ -159,38 +159,57 @@ bool FPCGDeleteAttributesElement::ExecuteInternal(FPCGContext* Context) const
 	for (const FPCGTaggedData& InputTaggedData : Inputs)
 	{
 		const UPCGData* InputData = InputTaggedData.Data;
-		UPCGData* OutputData = nullptr;
 
-		const UPCGMetadata* ParentMetadata = nullptr;
-		UPCGMetadata* Metadata = nullptr;
-
-		if (const UPCGSpatialData* InputSpatialData = Cast<UPCGSpatialData>(InputData))
+		const UPCGMetadata* InputMetadata = InputData->ConstMetadata();
+		if (!InputMetadata)
 		{
-			ParentMetadata = InputSpatialData->Metadata;
-
-			UPCGSpatialData* NewSpatialData = InputSpatialData->DuplicateData(Context, /*bInitializeFromThisData=*/false);
-			Metadata = NewSpatialData->Metadata;
-			NewSpatialData->Metadata->InitializeWithAttributeFilter(ParentMetadata, AttributesToFilter, FilterMode, Settings->Operator);
-
-			// No need to inherit metadata since we already initialized it.
-			NewSpatialData->InitializeFromData(InputSpatialData, /*InMetadataParentOverride=*/ nullptr, /*bInheritMetadata=*/ false);
-
-			OutputData = NewSpatialData;
-		}
-		else if (const UPCGParamData* InputParamData = Cast<UPCGParamData>(InputData))
-		{
-			ParentMetadata = InputParamData->Metadata;
-
-			UPCGParamData* NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-			Metadata = NewParamData->Metadata;
-			Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(ParentMetadata, AttributesToFilter, FilterMode));
-
-			OutputData = NewParamData;
-		}
-		else
-		{
-			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidInputData", "Invalid data as input. Only Spatial and Attribute Set data are supported."));
+			PCGLog::Metadata::LogInvalidMetadata(Context);
 			continue;
+		}
+
+		const FPCGAttributePropertySelector DomainSelector = FPCGAttributePropertySelector::CreateAttributeSelector(NAME_None, Settings->MetadataDomain);
+		const FPCGMetadataDomainID SelectedDomainID = InputData->GetMetadataDomainIDFromSelector(DomainSelector);
+		const FPCGMetadataDomain* InputMetadataDomain = InputMetadata->GetConstMetadataDomain(SelectedDomainID);
+
+		if (!InputMetadataDomain)
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(DomainSelector, Context);
+			continue;
+		}
+
+		UPCGData* OutputData = InputData->DuplicateData(Context, /*bInitializeMetadata=*/ false);
+		if (!ensure(OutputData))
+		{
+			continue;
+		}
+
+		UPCGMetadata* OutputMetadata = OutputData->MutableMetadata();
+
+		for (const FPCGMetadataDomainID DomainID : InputData->GetAllSupportedMetadataDomainIDs())
+		{
+			const FPCGMetadataDomain* InDomain = InputMetadata->GetConstMetadataDomain(DomainID);
+			if (!InDomain)
+			{
+				// Not having an input domain is fine, it just means you don't have anything there.
+				continue;
+			}
+			
+			FPCGMetadataDomain* OutDomain = OutputMetadata->GetMetadataDomain(DomainID);
+			check(OutDomain);
+			
+			if (InputMetadataDomain != InDomain)
+			{
+				OutDomain->Initialize(InDomain);
+			}
+			else
+			{
+				FPCGMetadataDomainInitializeParams Params(InputMetadataDomain);
+				Params.FilterMode = FilterMode;
+				Params.MatchOperator = Settings->Operator;
+				Params.FilteredAttributes = AttributesToFilter;
+
+				OutDomain->Initialize(Params);
+			}
 		}
 
 		TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
