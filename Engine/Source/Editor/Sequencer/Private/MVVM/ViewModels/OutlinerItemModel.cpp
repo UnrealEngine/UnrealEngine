@@ -1278,6 +1278,8 @@ bool FEvaluableOutlinerItemModel::IsDeactivated() const
 		return false;
 	}
 
+	bool bNoTrackAreaModels = true;
+
 	for (const TViewModelPtr<ITrackExtension>& TrackNode : Descendants)
 	{
 		const UMovieSceneTrack* const Track = TrackNode->GetTrack();
@@ -1285,6 +1287,14 @@ bool FEvaluableOutlinerItemModel::IsDeactivated() const
 		{
 			continue;
 		}
+
+		const TViewModelPtr<ITrackAreaExtension> TrackAreaModel = TrackNode.ImplicitCast();
+		if (!TrackAreaModel->GetTrackAreaModelList())
+		{
+			continue;
+		}
+
+		bNoTrackAreaModels = false;
 
 		if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
 		{
@@ -1302,7 +1312,7 @@ bool FEvaluableOutlinerItemModel::IsDeactivated() const
 		}
 	}
 
-	return true;
+	return !bNoTrackAreaModels;
 }
 
 void FEvaluableOutlinerItemModel::SetIsDeactivated(const bool bInIsDeactivated)

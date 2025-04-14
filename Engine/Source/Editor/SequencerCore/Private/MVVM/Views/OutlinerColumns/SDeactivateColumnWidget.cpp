@@ -5,6 +5,7 @@
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/Extensions/IDeactivatableExtension.h"
+#include "MVVM/Extensions/ITrackAreaExtension.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
 #include "MVVM/ViewModels/OutlinerColumns/IOutlinerColumn.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
@@ -108,6 +109,33 @@ bool SDeactivateColumnWidget::IsImplicitlyActive() const
 
 const FSlateBrush* SDeactivateColumnWidget::GetActiveBrush() const
 {
+	if (const TViewModelPtr<IOutlinerExtension> OutlinerItem = WeakOutlinerExtension.Pin())
+	{
+		bool bHasTrackAreaModels = false;
+
+		if (const TViewModelPtr<ITrackAreaExtension> TrackArea = OutlinerItem.ImplicitCast())
+		{
+			if (const auto DeactivatableTrackArea = TrackArea->GetTrackAreaModelList())
+			{
+				bHasTrackAreaModels = true;
+			}
+		}
+
+		if (!bHasTrackAreaModels)
+		{
+			if (const TViewModelPtr<IDeactivatableExtension> Deactivatable = OutlinerItem.ImplicitCast())
+			{
+				const TParentFirstChildIterator<IDeactivatableExtension> DeactivatableDescendants
+					= OutlinerItem.AsModel()->GetDescendantsOfType<IDeactivatableExtension>();
+				if (!DeactivatableDescendants)
+				{
+					static const FName PartialBrushName = TEXT("Sequencer.Column.CheckBoxIndeterminate");
+					return FAppStyle::Get().GetBrush(PartialBrushName);
+				}
+			}
+		}
+	}
+
 	static const FName BrushName = TEXT("Sequencer.Column.Mute");
 	return FAppStyle::Get().GetBrush(BrushName);
 }
