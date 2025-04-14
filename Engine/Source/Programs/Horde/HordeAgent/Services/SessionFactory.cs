@@ -111,7 +111,7 @@ namespace HordeAgent.Services
 
 			// Print the server info
 			ServerProfile serverProfile = currentSettings.GetCurrentServerProfile();
-			logger.LogInformation("Server: {Server}", serverProfile.Url);
+			logger.LogInformation("Server URL: {Server} Profile: {ProfileName}", serverProfile.Url, serverProfile.Name);
 
 			// Show the worker capabilities
 			RpcAgentCapabilities capabilities = await capabilitiesService.GetCapabilitiesAsync(workingDir);
