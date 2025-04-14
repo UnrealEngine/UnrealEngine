@@ -1199,7 +1199,7 @@ void FMemStackPoseHistory::AddFuturePose(float Time, IComponentSpacePoseProvider
 	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePoseProvider, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves()));
 }
 
-void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParame1ters, float IntervalTime, const USkeleton* OverrideSkeleton)
+void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParame1ters, float IntervalTime, const USkeleton* OverrideSkeleton, bool bUseRefPoseRootBone)
 {
 	FMemMark Mark(FMemStack::Get());
 
@@ -1258,6 +1258,12 @@ void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* Anima
 		const float FuturePoseAnimationTime = IntervalTime + (i - 1) * FiniteDeltaTime;
 
 		Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
+
+		if (bUseRefPoseRootBone)
+		{
+			Pose[FCompactPoseBoneIndex(RootBoneIndexType)] = Skeleton->GetReferenceSkeleton().GetRefBonePose()[RootBoneIndexType];
+		}
+
 		ComponentSpacePose.InitPose(Pose);
 		FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
 		AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
