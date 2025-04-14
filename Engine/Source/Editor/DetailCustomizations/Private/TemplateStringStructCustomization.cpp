@@ -23,6 +23,11 @@ void FTemplateStringStructCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	TemplateStringProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTemplateString, Template));
 	check(TemplateStringProperty);
 
+	ResolvedStringProperty = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTemplateString, Resolved));
+	check(ResolvedStringProperty);
+
+	StructPropertyHandle->SetOnPropertyResetToDefault(FSimpleDelegate::CreateSP(this, &FTemplateStringStructCustomization::OnResetToDefault));
+
 	HeaderRow
 	.NameContent()
 	[
@@ -33,11 +38,9 @@ void FTemplateStringStructCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	.MinDesiredWidth(125.0f)
 	[
 		SNew(STemplateStringEditableTextBox)
-		.ToolTipText_Lambda([ToolTipText = GetToolTip()]()
-		{
-			return ToolTipText;
-		})
+		.ToolTipText_Raw(this, &FTemplateStringStructCustomization::GetToolTip)
 		.Text_Raw(this, &FTemplateStringStructCustomization::GetText)
+		.ResolvedText_Raw(this, &FTemplateStringStructCustomization::GetResolvedText)
 		.OnTextChanged(this, &FTemplateStringStructCustomization::SetText)
 	];
 }
@@ -53,6 +56,23 @@ FText FTemplateStringStructCustomization::GetText() const
 	}
 
 	return FText::GetEmpty();
+}
+
+FText FTemplateStringStructCustomization::GetResolvedText() const
+{
+	if(ResolvedStringProperty.IsValid())
+	{
+		FText ResolvedString;
+		ResolvedStringProperty->GetValue(ResolvedString);
+
+		if(!ResolvedString.IsEmpty())
+		{
+			return ResolvedString;
+		}
+	}
+
+	// If the ResolvedText isn't available, or is empty, we fallback to the original template/tokenized string
+	return GetText();
 }
 
 void FTemplateStringStructCustomization::SetText(const FText& InNewText) const
@@ -117,6 +137,19 @@ const TArray<FString>& FTemplateStringStructCustomization::GetValidArguments() c
 	}
 
 	return EmptyArray;
+}
+
+void FTemplateStringStructCustomization::OnResetToDefault()
+{
+	if (TemplateStringProperty.IsValid())
+	{
+		TemplateStringProperty->ResetToDefault();
+	}
+
+	if (ResolvedStringProperty.IsValid())
+	{
+		ResolvedStringProperty->ResetToDefault();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
