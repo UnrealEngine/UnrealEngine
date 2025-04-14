@@ -7,7 +7,8 @@
 #include "DNACommon.h"
 #include "DNAReader.h"
 
-#define DEBUG_SAVE_PROTOBUF_PAYLOAD 1
+// enable this in order to save out a copy of the protobuf payload for requests
+#define DEBUG_SAVE_PROTOBUF_PAYLOAD 0
 #if DEBUG_SAVE_PROTOBUF_PAYLOAD
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
