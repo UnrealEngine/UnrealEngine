@@ -236,6 +236,7 @@ void FSparseMeshDistanceFieldAsyncTask::DoWork()
 							EmbreeRay.ray.dir_z = RayDirection.Z;
 							EmbreeRay.ray.tnear = 0;
 							EmbreeRay.ray.tfar = 1.0f;
+							EmbreeRay.ray.mask = 0xFFFFFFFF;
 
 #if USE_EMBREE_MAJOR_VERSION >= 4
 							FEmbreeRayQueryContext EmbreeContext;

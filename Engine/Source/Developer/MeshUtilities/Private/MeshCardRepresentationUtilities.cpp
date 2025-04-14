@@ -286,6 +286,7 @@ FSurfelVisibility ComputeSurfelVisibility(
 		EmbreeRay.ray.dir_z = RayDirection.Z;
 		EmbreeRay.ray.tnear = SurfaceRayBias;
 		EmbreeRay.ray.tfar = FLT_MAX;
+		EmbreeRay.ray.mask = 0xFFFFFFFF;
 
 #if USE_EMBREE_MAJOR_VERSION >= 4
 		FEmbreeRayQueryContext EmbreeContext;
@@ -400,6 +401,7 @@ void GenerateSurfelsForDirection(
 					EmbreeRay.ray.dir_z = RayDirection.Z;
 					EmbreeRay.ray.tnear = RayTNear;
 					EmbreeRay.ray.tfar = FLT_MAX;
+					EmbreeRay.ray.mask = 0xFFFFFFFF;
 
 #if USE_EMBREE_MAJOR_VERSION >= 4
 					FEmbreeRayQueryContext EmbreeContext;

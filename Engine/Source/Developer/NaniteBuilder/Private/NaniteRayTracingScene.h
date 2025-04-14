@@ -25,6 +25,7 @@ struct FRay1 : public RTCRayHit
 		ray.dir_z	= Direction.Z;
 		ray.tnear	= Time[0];
 		ray.tfar 	= Time[1];
+		ray.mask	= 0xFFFFFFFF;
 		hit.geomID	= RTC_INVALID_GEOMETRY_ID;
 		hit.primID	= RTC_INVALID_GEOMETRY_ID;
 	}
@@ -43,6 +44,7 @@ struct TRayN : public T
 		this->ray.dir_z[ Index ]	= Direction.Z;
 		this->ray.tnear[ Index ]	= Time[0];
 		this->ray.tfar [ Index ]	= Time[1];
+		this->ray.mask [ Index ]	= 0xFFFFFFFF;
 		this->hit.geomID[ Index ]	= RTC_INVALID_GEOMETRY_ID;
 		this->hit.primID[ Index ]	= RTC_INVALID_GEOMETRY_ID;
 	}
