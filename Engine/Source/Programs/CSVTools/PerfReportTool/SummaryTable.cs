@@ -45,6 +45,16 @@ namespace PerfSummaries
 		}
 	}
 
+	// Allows overriding style aspects of the summary table HTML.
+	// New overrides should be filled in here with valid defaults.
+	class SummaryTableStyle
+	{
+		// Max width of the column header.
+		// Used when the table is not transposed.
+		public int maxColumnHeaderWidth = 220;
+		public int minColumnHeaderWidth = 75;
+	}
+
 	class SummarySectionBoundaryInfo
 	{
 		public SummarySectionBoundaryInfo(string inStatName, string inStartToken, string inEndToken, int inLevel, bool inInCollatedTable, bool inInFullTable)
@@ -105,7 +115,10 @@ namespace PerfSummaries
 			stringCollationVisibility = tableElement.GetSafeAttribute<StringCollationVisibility>(variableMappings, "collatedStringVisibility", stringCollationVisibility);
 			columnSortMode = tableElement.GetSafeAttribute<TableColumnSortMode>(variableMappings, "columnSortMode", columnSortMode);
 
-
+			// Table style overrides
+			summaryTableStyle.maxColumnHeaderWidth = tableElement.GetSafeAttribute<int>("maxColumnHeaderWidth", summaryTableStyle.maxColumnHeaderWidth);
+			summaryTableStyle.minColumnHeaderWidth = tableElement.GetSafeAttribute<int>("minColumnHeaderWidth", summaryTableStyle.minColumnHeaderWidth);
+			
 			statThreshold = tableElement.GetSafeAttribute<float>(variableMappings, "statThreshold", 0.0f);
 			hideStatPrefix = tableElement.GetSafeAttribute<string>(variableMappings, "hideStatPrefix");
 
@@ -183,6 +196,7 @@ namespace PerfSummaries
 		public DateCollationVisibility dateCollationVisibility = DateCollationVisibility.Newest;
 		public StringCollationVisibility stringCollationVisibility = StringCollationVisibility.Auto;
 		public TableColumnSortMode columnSortMode = TableColumnSortMode.Default;
+		public SummaryTableStyle summaryTableStyle = new SummaryTableStyle();
 
 		public float statThreshold;
 		public string hideStatPrefix = null;
@@ -2005,8 +2019,11 @@ namespace PerfSummaries
 			string weightByColumnName, 
 			string title, 
 			bool bTranspose,
-			bool showFilteredColumnDebug = false)
+			bool showFilteredColumnDebug = false,
+			SummaryTableStyle summaryTableStyle = null)
 		{
+			summaryTableStyle = summaryTableStyle ?? new SummaryTableStyle();
+
 			System.IO.StreamWriter htmlFile = new System.IO.StreamWriter(htmlFilename, false);
 
 			string cellPadding = "2px 4px 2px 4px";
@@ -2105,8 +2122,8 @@ namespace PerfSummaries
 
 			if (bScrollableTable)
 			{
-				int headerMinWidth = bTranspose ? 50 : 75;
-				int headerMaxWidth = bTranspose ? 165 : 220;
+				int headerMinWidth = bTranspose ? 50 : summaryTableStyle.minColumnHeaderWidth;
+				int headerMaxWidth = bTranspose ? 165 : summaryTableStyle.maxColumnHeaderWidth;
 				int cellFontSize = bTranspose ? 12 : 10;
 				int headerCellFontSize = bTranspose ? 10 : 9;
 				int firstColVerticalPadding = bTranspose ? 5 : 0;

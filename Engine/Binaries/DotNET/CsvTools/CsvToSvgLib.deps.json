@@ -25,7 +25,7 @@
         },
         "runtime": {
           "CsvStats.dll": {
-            "assemblyVersion": "0.0.0.0",
+            "assemblyVersion": "1.0.0",
             "fileVersion": "0.0.0.0"
           }
         }

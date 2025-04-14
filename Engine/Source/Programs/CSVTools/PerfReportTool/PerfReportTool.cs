@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.248.0";
+        private static string VersionString = "4.249.0";
 
         public static string Get() { return VersionString; }
     };
@@ -944,7 +944,8 @@ namespace PerfReportTool
 					GetIntArg("maxSummaryTableStringLength", Int32.MaxValue), 
 					weightByColumnName, 
 					summaryTitle,
-					bCollated ? bTransposeCollatedSummaryTable : bTransposeFullSummaryTable
+					bCollated ? bTransposeCollatedSummaryTable : bTransposeFullSummaryTable,
+					summaryTableStyle: tableInfo.summaryTableStyle
 				);
 			}
 		}
