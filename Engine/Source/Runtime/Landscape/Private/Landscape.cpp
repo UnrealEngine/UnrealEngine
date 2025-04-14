@@ -2999,7 +2999,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Couldn't load edit layer object associated with layer %s for landscape %s. This may happen when the edit layer class cannot be found (for example, when a plugin is removed from the project). The layer will be deleted."), *Layer.EditLayer->GetName().ToString(), *GetFullName());
+			UE_LOG(LogLandscape, Error, TEXT("Couldn't load edit layer object associated with layer at index %i for landscape %s. This may happen when the edit layer class cannot be found "
+				"(for example, when a plugin is removed from the project). The layer will be deleted."), 
+				LayerIndex, *GetFullName());
 			ensure(DeleteLayer(LayerIndex));
 		}
 	}
