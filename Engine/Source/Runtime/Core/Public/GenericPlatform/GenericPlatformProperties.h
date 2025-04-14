@@ -110,6 +110,19 @@ struct FGenericPlatformProperties
 	static FORCEINLINE const char* PlatformName();
 
 	/**
+	  * Get the name of the hardware variant of the current platform.
+	  * 
+	  * Most platforms don't need to provide overrides for this member. This member is intended to be used by the few
+	  * which come in different hardware flavours or which may operate in different runtime modes.
+	  * 
+	  * @return Name of the platform variant.
+	  */
+	static FORCEINLINE const char* PlatformVariantName()
+	{
+		return "";
+	}
+
+	/**
 	 * Checks whether this platform requires cooked data.
 	 *
 	 * @return true if cooked data is required, false otherwise.

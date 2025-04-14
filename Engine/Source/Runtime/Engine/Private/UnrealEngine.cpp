@@ -19649,8 +19649,18 @@ void InitThreadConfig()
 
 	if (GConfig)
 	{
+		FString PlatformVariant = FPlatformProperties::PlatformVariantName();
 		TArray<FString> ThreadConfigEntries;
-		GConfig->GetArray(TEXT("/Script/Engine.Engine"), TEXT("ThreadConfigs"), ThreadConfigEntries, GEngineIni);
+
+		if (PlatformVariant.IsEmpty())
+		{
+			GConfig->GetArray(TEXT("/Script/Engine.Engine"), TEXT("ThreadConfigs"), ThreadConfigEntries, GEngineIni);
+		}
+		else
+		{
+			GConfig->GetArray(TEXT("/Script/Engine.Engine"), *FString::Printf(TEXT("ThreadConfigs_%s"), *PlatformVariant), ThreadConfigEntries, GEngineIni);
+		}
+
 		if (!ThreadConfigEntries.IsEmpty())
 		{
 			SetupThreadConfig(ThreadConfigEntries);
