@@ -183,7 +183,8 @@ FVector FPoleVectorMatcher::GetChainAxisNormalized(
 
 bool FRetargetPoleVectorSettings::operator==(const FRetargetPoleVectorSettings& Other) const
 {
-	return FMath::IsNearlyEqualByULP(AlignAlpha,Other.AlignAlpha)
+	return bEnabled == Other.bEnabled
+		&& FMath::IsNearlyEqualByULP(AlignAlpha,Other.AlignAlpha)
 		&& FMath::IsNearlyEqualByULP(StaticAngularOffset, Other.StaticAngularOffset)
 		&& MaintainOffset == Other.MaintainOffset;
 }

@@ -484,6 +484,10 @@ void FPoleVectorOpCustomization::CustomizeChildren(
 		return;
 	}
 
+	// add the IK Rig asset input field
+	TSharedPtr<IPropertyHandle> IKRigHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, IKRigAsset));
+	ChildBuilder.AddProperty(IKRigHandle.ToSharedRef());
+
 	// configure chain map list for the IK op
 	FChainMapListConfig ChainListConfig;
 	ChainListConfig.OpWithChainSettings = OpName;
