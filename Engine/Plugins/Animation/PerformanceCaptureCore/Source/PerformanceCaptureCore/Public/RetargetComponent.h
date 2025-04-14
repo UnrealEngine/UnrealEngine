@@ -23,19 +23,19 @@ public:
 	/**
 	* Skeletal Mesh component that will be the source for retargeting. Can be on the Owner Actor or another Actor in the same level.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditInstanceOnly, Category = "Performance Capture",  meta = (UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
+	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture",  meta = (UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
 	FComponentReference SourceSkeletalMeshComponent ;
 
 	/**
 	* Skeletal Mesh that will be driven by the IKRetargeter. Limited to skeletal meshes on this component's Owner Actor.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere,Category = "Performance Capture", meta = (UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere,Category = "Performance Capture", meta = (UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
 	FComponentReference ControlledSkeletalMeshComponent;
 
 	/**
 	* Force all skeletal meshes to use the ControlledSkeletalMeshComponent as their Leader. Default = True.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture")
 	bool bForceOtherMeshesToFollowControlledMesh = true;
 
 	/**
@@ -47,7 +47,7 @@ public:
 	/**
 	* Custom Retarget Profile. Should be used to override Retarget settings on the RetargetAsset.
 	*/
-	UPROPERTY(BlueprintReadWrite, Interp, EditAnywhere, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, Interp, EditAnywhere, Category = "Performance Capture")
 	FRetargetProfile CustomRetargetProfile;
 	
 	/**
@@ -84,6 +84,13 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Retarget")
 	FRetargetProfile GetCustomRetargetProfile();
+
+	/**
+	* Set the bForceOtherMeshesToFollowControlledMesh variable. Changing will re-initialise animation.
+	* @param bInBool Force all other skeletal meshes in the Owner Actor to follow the pose of the Controlled Skeletal Mesh.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Retarget")
+	void SetForceMeshesFollowLeader(bool bInBool);
 	
 protected:
 	// Called when the game starts

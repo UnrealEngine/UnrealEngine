@@ -123,9 +123,26 @@ void UPerformerComponent::SetEvaluateLiveLinkData(bool bEvaluateLinkLink)
 	}
 }
 
-bool UPerformerComponent::GetEvaluateLiveLinkData()
+bool UPerformerComponent::GetEvaluateLiveLinkData() const
 {
 	return bEvaluateAnimation;
+}
+
+bool UPerformerComponent::SetControlledMesh(USkeletalMeshComponent* SkeletalMesh)
+{
+	if (SkeletalMesh->GetOwner() == this->GetOwner() && SkeletalMesh) //Check the given skeletal mesh component belongs to the same actor as this performer component and is valid
+	{
+		ControlledSkeletalMesh.OverrideComponent = SkeletalMesh;
+		bIsDirty=true; // Mark bIsDirty true so that next frame InitiateAnimation is called.
+		return true;
+	}
+	return false;
+}
+
+void UPerformerComponent::SetForceMeshesFollowLeader(bool bInBool)
+{
+	bForceOtherMeshesToFollowControlledMesh = bInBool;
+	bIsDirty=true; // Mark bIsDirty true so that next frame InitiateAnimation is called.
 }
 
 void UPerformerComponent::InitiateAnimation()

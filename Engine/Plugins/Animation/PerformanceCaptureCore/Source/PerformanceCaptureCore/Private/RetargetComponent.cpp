@@ -47,6 +47,12 @@ FRetargetProfile URetargetComponent::GetCustomRetargetProfile()
 	return OutProfile;
 }
 
+void URetargetComponent::SetForceMeshesFollowLeader(const bool bInBool)
+{
+	bForceOtherMeshesToFollowControlledMesh = bInBool;
+	SetForceOtherMeshesToFollowControlledMesh(bForceOtherMeshesToFollowControlledMesh);
+}
+
 void URetargetComponent::SetSourcePerformerMesh(USkeletalMeshComponent* InPerformerMesh)
 {
 	SourceSkeletalMeshComponent.OverrideComponent = InPerformerMesh;

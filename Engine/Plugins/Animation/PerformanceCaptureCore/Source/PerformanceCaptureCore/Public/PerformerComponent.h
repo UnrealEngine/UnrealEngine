@@ -22,25 +22,25 @@ public:
 	/**
 	* LiveLink Subject Name. Must have the Animation Role Type.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture")
 	FLiveLinkSubjectName SubjectName;
 
 	/**
 	* The Skeletal Mesh driven by the LiveLink subject. Skeleton mush be compatible with the LiveLink subject's bone hierarchy. 
 	*/
-	UPROPERTY(BlueprintReadWrite, EditInstanceOnly, Category = "Performance Capture", meta=(UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
+	UPROPERTY(BlueprintReadOnly, EditInstanceOnly, Category = "Performance Capture", meta=(UseComponentPicker, AllowedClasses = "/Script/Engine.SkeletalMeshComponent"))
 	FComponentReference ControlledSkeletalMesh;
 	
 	/**
 	* Evaluate LiveLink animation. Set to false to pause animation.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Performance Capture")
+	UPROPERTY(EditAnywhere, Category = "Performance Capture")
 	bool bEvaluateAnimation = true;
 	
 	/**
 	* Force all other skeletal meshes in the Owner Actor to follow the pose of the Controlled Skeletal Mesh.
 	*/
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Performance Capture")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Performance Capture")
 	bool bForceOtherMeshesToFollowControlledMesh = true;
 
 	/**
@@ -69,7 +69,22 @@ public:
 	* @return bool Is LiveLink data being evaluated.
 	*/
 	UFUNCTION(BlueprintPure, Category ="Performance Capture|Performer")
-	bool GetEvaluateLiveLinkData();
+	bool GetEvaluateLiveLinkData() const;
+
+	/**
+	* Set the controlled skeletal mesh component. Must be a member of the owner actor of this component.
+	* @param SkeletalMesh New SkeletalMesh.
+	* @return bool Was the given skeletal mesh component successfully applied.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Performer")
+	bool SetControlledMesh(USkeletalMeshComponent* SkeletalMesh);
+
+	/**
+	* Set the bForceOtherMeshesToFollowControlledMesh variable. Changing will re-initialise animation.
+	* @param bInBool DForce all other skeletal meshes in the Owner Actor to follow the pose of the Controlled Skeletal Mesh.
+	*/
+	UFUNCTION(BlueprintCallable, Category ="Performance Capture|Performer")
+	void SetForceMeshesFollowLeader(bool bInBool);
 
 protected:
 	virtual void DestroyComponent(bool bPromoteChildren) override;
