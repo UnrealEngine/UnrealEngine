@@ -2667,10 +2667,7 @@ void EnumerateMemoryAssetsHelper(const FARCompiledFilter& InFilter, TSet<FName>&
 		// We mark the package found for this passing asset, so that any followup search for assets on disk will not
 		// add a duplicate of this Asset. We do this here for convenience; it would be more correct to call it only for assets that
 		// pass the callers remaining filters inside of Callback
-		if (FilterData.Package->IsFullyLoaded())
-		{
-			OutPackageNamesWithAssets.Add(FilterData.Package->GetFName());
-		}
+		OutPackageNamesWithAssets.Add(FilterData.Package->GetFName());
 
 		// Could perhaps save some FName -> String conversions by creating this a bit earlier using the UObject constructor
 		// to get package name and path.
