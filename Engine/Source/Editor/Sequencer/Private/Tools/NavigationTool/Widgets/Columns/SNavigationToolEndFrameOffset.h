@@ -2,10 +2,8 @@
 
 #pragma once
 
-#include "ScopedTransaction.h"
-#include "Templates/UniquePtr.h"
+#include "SNavigationToolTime.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
-#include "Widgets/SCompoundWidget.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -13,7 +11,7 @@ namespace UE::Sequencer::NavigationTool
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
-class SNavigationToolEndFrameOffset : public SCompoundWidget
+class SNavigationToolEndFrameOffset : public SNavigationToolTime
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigationToolEndFrameOffset) {}
@@ -27,21 +25,13 @@ public:
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 private:
-	int32 GetValue() const;
-	void OnValueChanged(const int32 InNewValue);
-	void OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType);
-	void OnBeginSliderMovement();
-	void OnEndSliderMovement(const int32 InNewValue);
+	virtual FName GetStyleName() const override;
 
-	FText GetTransactionText() const;
+	virtual double GetFrameTimeValue() const override;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType) override;
 
-	TWeakPtr<INavigationToolView> WeakView;
-
-	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
-
-	TUniquePtr<FScopedTransaction> UndoTransaction;
+	virtual FText GetTransactionText() const override;
 };
 
 }

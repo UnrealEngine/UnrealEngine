@@ -23,6 +23,7 @@ void SNavigationToolInTime::Construct(const FArguments& InArgs
 
 	if (!WeakItem.IsValid()
 		|| !WeakView.IsValid()
+		|| !WeakRowWidget.IsValid()
 		|| !WeakItem.Pin()->IsA<IInTimeExtension>())
 	{
 		return;
@@ -41,7 +42,7 @@ FName SNavigationToolInTime::GetStyleName() const
 	return TEXT("Sequencer.NavigationTool.InTime.SpinBox");
 }
 
-int32 SNavigationToolInTime::GetFrameTimeValue() const
+double SNavigationToolInTime::GetFrameTimeValue() const
 {
 	if (const IInTimeExtension* const InTimeExtension = GetInTimeExtension())
 	{
@@ -50,7 +51,7 @@ int32 SNavigationToolInTime::GetFrameTimeValue() const
 	return 0;
 }
 
-void SNavigationToolInTime::OnFrameTimeValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
+void SNavigationToolInTime::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
 	IInTimeExtension* const InTimeExtension = GetInTimeExtension();
 	if (!InTimeExtension)
@@ -61,7 +62,7 @@ void SNavigationToolInTime::OnFrameTimeValueCommitted(const int32 InNewValue, co
 	const bool bShouldTransact = !UndoTransaction.IsValid() && (InCommitType == ETextCommit::OnEnter);
 	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
-	return InTimeExtension->SetInTime(InNewValue);
+	return InTimeExtension->SetInTime(static_cast<int32>(InNewValue));
 }
 
 FText SNavigationToolInTime::GetTransactionText() const

@@ -240,7 +240,7 @@ FFrameNumber FNavigationToolMarker::GetInTime() const
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
 	FMovieSceneMarkedFrame& MarkedFrame = const_cast<FMovieSceneMarkedFrame&>(MarkedFrames[MarkedFrameIndex]);
 
-	return ConvertToDisplayRateTime(*Sequence, MarkedFrame.FrameNumber).FrameNumber;
+	return MarkedFrame.FrameNumber;
 }
 
 void FNavigationToolMarker::SetInTime(const FFrameNumber& InTime)
@@ -265,10 +265,15 @@ void FNavigationToolMarker::SetInTime(const FFrameNumber& InTime)
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
 	FMovieSceneMarkedFrame& MarkedFrame = const_cast<FMovieSceneMarkedFrame&>(MarkedFrames[MarkedFrameIndex]);
 
-	const FScopedTransaction Transaction(LOCTEXT("SetTimeTransaction", "Set Marked Frame Time"));
+	if (InTime == MarkedFrame.FrameNumber)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetMarkedFrameTimeTransaction", "Set Marked Frame Time"));
 
 	MovieScene->Modify();
-	MarkedFrame.FrameNumber = ConvertToTickResolutionTime(*Sequence, InTime).FrameNumber;
+	MarkedFrame.FrameNumber = InTime;
 }
 
 int32 FNavigationToolMarker::GetMarkedFrameIndex() const

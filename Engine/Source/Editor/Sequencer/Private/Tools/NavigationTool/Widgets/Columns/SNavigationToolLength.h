@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "SNavigationToolTime.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
-#include "Widgets/SCompoundWidget.h"
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -11,7 +11,7 @@ namespace UE::Sequencer::NavigationTool
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
-class SNavigationToolLength : public SCompoundWidget
+class SNavigationToolLength : public SNavigationToolTime
 {
 public:
 	SLATE_BEGIN_ARGS(SNavigationToolLength) {}
@@ -25,13 +25,13 @@ public:
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 private:
-	int32 GetLengthValue() const;
+	virtual FName GetStyleName() const override;
 
-	FNavigationToolItemWeakPtr WeakItem;
+	virtual double GetFrameTimeValue() const override;
 
-	TWeakPtr<INavigationToolView> WeakView;
+	virtual FText GetTransactionText() const override;
 
-	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
+	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const;
 };
 
 }

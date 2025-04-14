@@ -6,7 +6,6 @@
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
 #include "TrackEditors/SubTrackEditorBase.h"
-#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "SNavigationToolStartFrameOffset"
 
@@ -22,88 +21,46 @@ void SNavigationToolStartFrameOffset::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-
-	if (!WeakView.IsValid() || !IsValid(SubSection))
-	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-
-		return;
-	}
-
-	ChildSlot
-		[
-			SNew(SSpinBox<int32>)
-			.Justification(ETextJustify::Center)
-			.Style(&FAppStyle::Get(), TEXT("Sequencer.NavigationTool.SpinBox"))
-			.Value(this, &SNavigationToolStartFrameOffset::GetValue)
-			.OnValueChanged(this, &SNavigationToolStartFrameOffset::OnValueChanged)
-			.OnValueCommitted(this, &SNavigationToolStartFrameOffset::OnValueCommitted)
-			.OnBeginSliderMovement(this, &SNavigationToolStartFrameOffset::OnBeginSliderMovement)
-			.OnEndSliderMovement(this, &SNavigationToolStartFrameOffset::OnEndSliderMovement)
-		];
-}
-
-int32 SNavigationToolStartFrameOffset::GetValue() const
-{
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return 0;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return 0;
-	}
-
-	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
-	{
-		return 0;
-	}
-
-	const FFrameNumber Offset = ConvertFrameTime(SubSection->Parameters.StartFrameOffset
-		, Sequencer->GetFocusedTickResolution()
-		, Sequencer->GetFocusedDisplayRate()).FrameNumber;
-
-	return Offset.Value;
-}
-
-void SNavigationToolStartFrameOffset::OnValueChanged(const int32 InNewValue)
-{
-	OnValueCommitted(InNewValue, ETextCommit::Default);
-}
-
-void SNavigationToolStartFrameOffset::OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
-{
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
+	if (!WeakItem.IsValid()
+		|| !WeakView.IsValid()
+		|| !WeakRowWidget.IsValid())
 	{
 		return;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
+	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
+	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
 		return;
 	}
 
+	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
+}
+
+FName SNavigationToolStartFrameOffset::GetStyleName() const
+{
+	return TEXT("Sequencer.NavigationTool.SpinBox");
+}
+
+double SNavigationToolStartFrameOffset::GetFrameTimeValue() const
+{
+	const UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
+	if (IsValid(SubSection))
+	{
+		return SubSection->Parameters.StartFrameOffset.Value;
+	}
+	return 0.;
+}
+
+void SNavigationToolStartFrameOffset::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
+{
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
 	if (!IsValid(SubSection))
 	{
 		return;
 	}
 
-	const FFrameNumber FrameTime = ConvertFrameTime(InNewValue
-		, Sequencer->GetFocusedDisplayRate()
-		, Sequencer->GetFocusedTickResolution()).FrameNumber;
-
-	if (InNewValue == FrameTime.Value)
+	if (InNewValue == SubSection->Parameters.StartFrameOffset.Value)
 	{
 		return;
 	}
@@ -112,25 +69,12 @@ void SNavigationToolStartFrameOffset::OnValueCommitted(const int32 InNewValue, c
 	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
 	SubSection->Modify();
-	SubSection->Parameters.StartFrameOffset = FrameTime;
-}
-
-void SNavigationToolStartFrameOffset::OnBeginSliderMovement()
-{
-	if (!UndoTransaction.IsValid())
-	{
-		UndoTransaction = MakeUnique<FScopedTransaction>(GetTransactionText());
-	}
-}
-
-void SNavigationToolStartFrameOffset::OnEndSliderMovement(const int32 InNewValue)
-{
-	UndoTransaction.Reset();
+	SubSection->Parameters.StartFrameOffset = static_cast<int32>(InNewValue);
 }
 
 FText SNavigationToolStartFrameOffset::GetTransactionText() const
 {
-	return LOCTEXT("SetSequenceStartFrameOffsetTransaction", "Set Sequence Start Frame Offset");
+	return LOCTEXT("SetStartFrameOffsetTransaction", "Set Start Frame Offset");
 }
 
 }

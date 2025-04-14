@@ -568,8 +568,7 @@ FFrameNumber FNavigationToolSequence::GetInTime() const
 	}
 
 	const FFrameTime LowerBoundValue = SubSection->SectionRange.Value.GetLowerBoundValue();
-
-	return ConvertToDisplayRateTime(*Sequence, LowerBoundValue).FrameNumber;
+	return LowerBoundValue.FrameNumber;
 }
 
 void FNavigationToolSequence::SetInTime(const FFrameNumber& InTime)
@@ -586,15 +585,13 @@ void FNavigationToolSequence::SetInTime(const FFrameNumber& InTime)
 		return;
 	}
 
-	const FFrameNumber NewFrameTime = ConvertToTickResolutionTime(*Sequence, InTime).FrameNumber;
-
-	if (SubSection->SectionRange.Value.GetLowerBoundValue() == NewFrameTime)
+	if (SubSection->SectionRange.Value.GetLowerBoundValue() == InTime)
 	{
 		return;
 	}
 
 	SubSection->Modify();
-	SubSection->SectionRange.Value.SetLowerBoundValue(NewFrameTime);
+	SubSection->SectionRange.Value.SetLowerBoundValue(InTime);
 }
 
 FFrameNumber FNavigationToolSequence::GetOutTime() const
@@ -612,8 +609,7 @@ FFrameNumber FNavigationToolSequence::GetOutTime() const
 	}
 
 	const FFrameTime UpperBoundValue = SubSection->SectionRange.Value.GetUpperBoundValue();
-
-	return ConvertToDisplayRateTime(*Sequence, UpperBoundValue).FrameNumber;
+	return UpperBoundValue.FrameNumber;
 }
 
 void FNavigationToolSequence::SetOutTime(const FFrameNumber& InTime)
@@ -630,15 +626,13 @@ void FNavigationToolSequence::SetOutTime(const FFrameNumber& InTime)
 		return;
 	}
 
-	const FFrameNumber NewFrameTime = ConvertToTickResolutionTime(*Sequence, InTime).FrameNumber;
-
-	if (SubSection->SectionRange.Value.GetUpperBoundValue() == NewFrameTime)
+	if (SubSection->SectionRange.Value.GetUpperBoundValue() == InTime)
 	{
 		return;
 	}
 
 	SubSection->Modify();
-	SubSection->SectionRange.Value.SetUpperBoundValue(NewFrameTime);
+	SubSection->SectionRange.Value.SetUpperBoundValue(InTime);
 }
 
 UMovieSceneSequence* FNavigationToolSequence::GetSequence() const

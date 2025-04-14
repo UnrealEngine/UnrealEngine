@@ -5,7 +5,10 @@
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
 #include "Tools/NavigationTool/NavigationToolDefines.h"
+#include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/SCompoundWidget.h"
+
+class ISequencer;
 
 namespace UE::Sequencer::NavigationTool
 {
@@ -26,18 +29,27 @@ public:
 		, const TSharedRef<INavigationToolView>& InView
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
+	virtual bool IsReadOnly() const;
+	virtual void SetIsReadOnly(const bool bInIsReadOnly);
+
 protected:
 	virtual FName GetStyleName() const;
 
-	virtual int32 GetFrameTimeValue() const = 0;
+	virtual double GetFrameTimeValue() const = 0;
 
-	virtual void OnFrameTimeValueChanged(const int32 InNewValue);
-	virtual void OnFrameTimeValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType) = 0;
+	virtual void OnFrameTimeValueChanged(const double InNewValue);
+	virtual void OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType);
 
 	virtual void OnBeginSliderMovement();
-	virtual void OnEndSliderMovement(const int32 InNewValue);
+	virtual void OnEndSliderMovement(const double InNewValue);
+
+	virtual TSharedPtr<INumericTypeInterface<double>> GetNumericTypeInterface() const;
+
+	virtual double GetDisplayRateDeltaFrameCount() const;
 
 	virtual FText GetTransactionText() const = 0;
+
+	TSharedPtr<ISequencer> GetSequencer() const;
 
 	FNavigationToolItemWeakPtr WeakItem;
 
@@ -46,6 +58,8 @@ protected:
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
 
 	TUniquePtr<FScopedTransaction> UndoTransaction;
+
+	bool bIsReadOnly = false;
 };
 
 }

@@ -7,7 +7,6 @@
 #include "Tools/NavigationTool/Items/NavigationToolSequence.h"
 #include "Tools/NavigationTool/NavigationToolView.h"
 #include "Tools/NavigationTool/Widgets/SNavigationToolTreeRow.h"
-#include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "SNavigationToolLength"
 
@@ -23,66 +22,49 @@ void SNavigationToolLength::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	auto EmptyContent = [this]()
+	if (!WeakItem.IsValid()
+		|| !WeakView.IsValid()
+		|| !WeakRowWidget.IsValid())
 	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-	};
-
-	if (!WeakItem.IsValid() || !WeakView.IsValid())
-	{
-		EmptyContent();
 		return;
 	}
 
 	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
 	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
-		EmptyContent();
 		return;
 	}
 
-	ChildSlot
-		[
-			SNew(SEditableTextBox)
-			.Style(FAppStyle::Get(), TEXT("Sequencer.NavigationTool.NonEditableTextBox"))
-			.Justification(ETextJustify::Center)
-			.IsReadOnly(true)
-			.Text_Lambda([this]()
-				{
-					return FText::FromString(FString::FromInt(GetLengthValue()));
-				})
-		];
+	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
 }
 
-int32 SNavigationToolLength::GetLengthValue() const
+FName SNavigationToolLength::GetStyleName() const
 {
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return 0;
-	}
+	return TEXT("Sequencer.NavigationTool.SpinBox");
+}
 
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return 0;
-	}
-
+double SNavigationToolLength::GetFrameTimeValue() const
+{
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (IsValid(SubSection))
 	{
-		return 0;
+		return SubSection->GetRange().Size<FFrameNumber>().Value;
 	}
+	return 0.;
+}
 
-	const FFrameNumber FrameLength = SubSection->GetRange().Size<FFrameNumber>();
-	const FFrameNumber ConvertedFrameLength = ConvertFrameTime(FrameLength
-		, Sequencer->GetFocusedTickResolution()
-		, Sequencer->GetFocusedDisplayRate()).FrameNumber;
+FText SNavigationToolLength::GetTransactionText() const
+{
+	return LOCTEXT("SetLengthTransaction", "Set Length");
+}
 
-	return ConvertedFrameLength.Value;
+TSharedPtr<INumericTypeInterface<double>> SNavigationToolLength::GetNumericTypeInterface() const
+{
+	if (const TSharedPtr<ISequencer> Sequencer = GetSequencer())
+	{
+		return Sequencer->GetNumericTypeInterface(ENumericIntent::Duration);
+	}
+	return nullptr;
 }
 
 }

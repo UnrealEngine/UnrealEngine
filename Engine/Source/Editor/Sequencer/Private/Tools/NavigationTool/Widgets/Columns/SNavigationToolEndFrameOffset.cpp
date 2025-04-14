@@ -22,117 +22,60 @@ void SNavigationToolEndFrameOffset::Construct(const FArguments& InArgs
 	WeakView = InView;
 	WeakRowWidget = InRowWidget;
 
-	auto EmptyContent = [this]()
+	if (!WeakItem.IsValid()
+		|| !WeakView.IsValid()
+		|| !WeakRowWidget.IsValid())
 	{
-		ChildSlot
-		[
-			SNullWidget::NullWidget
-		];
-	};
-
-	if (!WeakItem.IsValid() || !WeakView.IsValid())
-	{
-		EmptyContent();
 		return;
 	}
 
 	const FNavigationToolSequence* const SequenceItem = WeakItem.Pin()->CastTo<FNavigationToolSequence>();
 	if (!SequenceItem || !IsValid(SequenceItem->GetSubSection()))
 	{
-		EmptyContent();
 		return;
 	}
 
-	ChildSlot
-		[
-			SNew(SSpinBox<int32>)
-			.Justification(ETextJustify::Center)
-			.Style(&FAppStyle::Get(), TEXT("Sequencer.NavigationTool.SpinBox"))
-			.Value(this, &SNavigationToolEndFrameOffset::GetValue)
-			.OnValueChanged(this, &SNavigationToolEndFrameOffset::OnValueChanged)
-			.OnValueCommitted(this, &SNavigationToolEndFrameOffset::OnValueCommitted)
-			.OnBeginSliderMovement(this, &SNavigationToolEndFrameOffset::OnBeginSliderMovement)
-			.OnEndSliderMovement(this, &SNavigationToolEndFrameOffset::OnEndSliderMovement)
-		];
+	SNavigationToolTime::Construct(SNavigationToolTime::FArguments(), InItem, InView, InRowWidget);
 }
 
-int32 SNavigationToolEndFrameOffset::GetValue() const
+FName SNavigationToolEndFrameOffset::GetStyleName() const
 {
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return 0;
-	}
+	return TEXT("Sequencer.NavigationTool.SpinBox");
+}
 
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return 0;
-	}
-
+double SNavigationToolEndFrameOffset::GetFrameTimeValue() const
+{
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
-	if (!IsValid(SubSection))
+	if (IsValid(SubSection))
 	{
-		return 0;
+		return SubSection->Parameters.EndFrameOffset.Value;
 	}
-
-	const FFrameNumber Offset = ConvertFrameTime(SubSection->Parameters.EndFrameOffset.Value
-		, Sequencer->GetFocusedTickResolution()
-		, Sequencer->GetFocusedDisplayRate()).FrameNumber;
-	return Offset.Value;
+	return 0.;
 }
 
-void SNavigationToolEndFrameOffset::OnValueChanged(const int32 InNewValue)
+void SNavigationToolEndFrameOffset::OnFrameTimeValueCommitted(const double InNewValue, const ETextCommit::Type InCommitType)
 {
-	const TSharedPtr<INavigationToolView> ToolView = WeakView.Pin();
-	if (!ToolView.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = ToolView->GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
 	UMovieSceneSubSection* const SubSection = Cast<UMovieSceneSubSection>(GetSequenceItemSubSection(WeakItem.Pin()));
 	if (!IsValid(SubSection))
 	{
 		return;
 	}
 
-	const FFrameNumber Offset = ConvertFrameTime(SubSection->Parameters.EndFrameOffset.Value
-		, Sequencer->GetFocusedDisplayRate()
-		, Sequencer->GetFocusedTickResolution()).FrameNumber;
+	if (InNewValue == SubSection->Parameters.EndFrameOffset.Value)
+	{
+		return;
+	}
 
-	const FScopedTransaction Transaction(GetTransactionText(), !UndoTransaction.IsValid());
+	const bool bShouldTransact = !UndoTransaction.IsValid() && (InCommitType == ETextCommit::OnEnter);
+	const FScopedTransaction Transaction(GetTransactionText(), bShouldTransact);
 
 	SubSection->Modify();
-	SubSection->Parameters.EndFrameOffset = Offset;
-}
-
-void SNavigationToolEndFrameOffset::OnValueCommitted(const int32 InNewValue, const ETextCommit::Type InCommitType)
-{
-	OnValueChanged(InNewValue);
-}
-
-void SNavigationToolEndFrameOffset::OnBeginSliderMovement()
-{
-	if (!UndoTransaction.IsValid())
-	{
-		UndoTransaction = MakeUnique<FScopedTransaction>(GetTransactionText());
-	}
-}
-
-void SNavigationToolEndFrameOffset::OnEndSliderMovement(const int32 InNewValue)
-{
-	UndoTransaction.Reset();
+	SubSection->Parameters.EndFrameOffset = static_cast<int32>(InNewValue);
 }
 
 FText SNavigationToolEndFrameOffset::GetTransactionText() const
 {
-	return LOCTEXT("SetSequenceEndFrameOffsetTransaction", "Set Sequence End Frame Offset");
+	return LOCTEXT("SetEndFrameOffsetTransaction", "Set End Frame Offset");
 }
 
 #undef LOCTEXT_NAMESPACE
