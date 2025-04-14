@@ -37,16 +37,16 @@
 
 namespace UE::PixelStreaming2
 {
-	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId)
+	FEpicRtcStreamer::FEpicRtcStreamer(const FString& InStreamerId, TRefCountPtr<EpicRtcConferenceInterface> Conference)
 		: StreamerId(InStreamerId)
 		, InputHandler(FRTCInputHandler::Create())
 		, Players(new TThreadSafeMap<FString, FPlayerContext>())
 		, VideoCapturer(FEpicRtcVideoCapturer::Create())
 		, VideoSourceGroup(FVideoSourceGroup::Create(VideoCapturer))
 		, FreezeFrame(FFreezeFrame::Create(Players, VideoCapturer, InputHandler))
+		, ReconnectTimer(MakeShared<FStreamerReconnectTimer>())
+		, EpicRtcConference(MoveTemp(Conference))
 	{
-		ReconnectTimer = MakeShared<FStreamerReconnectTimer>();
-
 		InputHandler->SetElevatedCheck([this](FString PlayerId) {
 			return GetEnumFromCVar<EInputControllerMode>(UPixelStreaming2PluginSettings::CVarInputController) == EInputControllerMode::Any
 				|| InputControllingId == INVALID_PLAYER_ID
@@ -61,12 +61,11 @@ namespace UE::PixelStreaming2
 		// Pin ref counted objects and clear the session if it is still alive.
 		// Session may still be alive if the manager was destroyed quickly after stopping the stream
 		// and the EpicRtcSessionState::Disconnected event did not have enough time to tick.
-		const TRefCountPtr<EpicRtcConferenceInterface> Conference = FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference();
-		const TRefCountPtr<EpicRtcSessionInterface>	   Session = EpicRtcSession;
-		if (Conference.IsValid() && Session.IsValid())
+		const TRefCountPtr<EpicRtcSessionInterface>	Session(EpicRtcSession);
+		if (EpicRtcConference.IsValid() && Session.IsValid())
 		{
 			const FUtf8String Utf8StreamerId(StreamerId);
-			Conference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
+			EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
 			EpicRtcSession = nullptr;
 		}
 	}
@@ -244,6 +243,8 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
+		check(EpicRtcConference.IsValid());
+
 		ReconnectTimer->Stop();
 
 		VideoCapturer->ResetFrameCapturer();
@@ -262,7 +263,7 @@ namespace UE::PixelStreaming2
 			._observer = SessionObserver
 		};
 
-		if (const EpicRtcErrorCode Result = FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
+		if (const EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 		{
 			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session. CreateSession returned {0}", *ToString(Result));
 			StreamState = EStreamState::Disconnected;
@@ -1049,10 +1050,10 @@ namespace UE::PixelStreaming2
 
 				// The session has been disconnected (either through a call to StopStreaming or by an error)
 				// so remove it
-				if (FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference())
+				if (EpicRtcConference.IsValid())
 				{
 					FUtf8String Utf8StreamerId(StreamerId);
-					FPixelStreaming2RTCModule::GetModule()->GetEpicRtcConference()->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
+					EpicRtcConference->RemoveSession(ToEpicRtcStringView(Utf8StreamerId));
 					EpicRtcSession = nullptr;
 				}
 
@@ -1857,9 +1858,14 @@ namespace UE::PixelStreaming2
 		return RTC_STREAM_TYPE;
 	}
 
+	FRTCStreamerFactory::FRTCStreamerFactory(TRefCountPtr<EpicRtcConferenceInterface> Conference)
+		: EpicRtcConference(MoveTemp(Conference))
+	{
+	}
+
 	TSharedPtr<IPixelStreaming2Streamer> FRTCStreamerFactory::CreateNewStreamer(const FString& StreamerId)
 	{
-		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId);
+		TSharedPtr<IPixelStreaming2Streamer> NewStreamer = MakeShared<FEpicRtcStreamer>(StreamerId, EpicRtcConference);
 
 		// default to the scene viewport if we have a game engine
 		if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))

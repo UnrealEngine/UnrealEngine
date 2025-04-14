@@ -40,7 +40,7 @@ namespace UE::PixelStreaming2
 		public IPixelStreaming2VideoTrackObserver
 	{
 	public:
-		FEpicRtcStreamer(const FString& StreamerId);
+		FEpicRtcStreamer(const FString& StreamerId, TRefCountPtr<EpicRtcConferenceInterface> Conference);
 		virtual ~FEpicRtcStreamer();
 
 		virtual void  Initialize() override;
@@ -195,6 +195,7 @@ namespace UE::PixelStreaming2
 
 	private:
 		// Begin EpicRtc Classes
+		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
 		TRefCountPtr<EpicRtcSessionInterface>	 EpicRtcSession;
 		TRefCountPtr<EpicRtcRoomInterface>		 EpicRtcRoom;
 		// End EpicRtc Classes
@@ -211,9 +212,12 @@ namespace UE::PixelStreaming2
 	class FRTCStreamerFactory : public IPixelStreaming2StreamerFactory
 	{
 	public:
-		FRTCStreamerFactory() = default;
+		FRTCStreamerFactory(TRefCountPtr<EpicRtcConferenceInterface> Conference);
+		virtual ~FRTCStreamerFactory() = default;
 
 		virtual FString								 GetStreamType() override;
 		virtual TSharedPtr<IPixelStreaming2Streamer> CreateNewStreamer(const FString& StreamerId) override;
+	private:
+		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
 	};
 } // namespace UE::PixelStreaming2

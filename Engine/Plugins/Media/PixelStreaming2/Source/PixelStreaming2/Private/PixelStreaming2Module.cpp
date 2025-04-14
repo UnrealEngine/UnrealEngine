@@ -89,6 +89,11 @@ namespace UE::PixelStreaming2
 				return;
 			}
 
+			// Make sure streaming is stopped before modules are unloaded.
+			FCoreDelegates::OnEnginePreExit.AddLambda([this]() {
+				StopStreaming();
+			});
+
 			const EVideoCodec SelectedCodec = UE::PixelStreaming2::GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
 			if ((SelectedCodec == EVideoCodec::H264 && !IsHardwareEncoderSupported<FVideoEncoderConfigH264>())
 				|| (SelectedCodec == EVideoCodec::AV1 && !IsHardwareEncoderSupported<FVideoEncoderConfigAV1>()))
