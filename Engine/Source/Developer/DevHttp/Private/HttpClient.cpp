@@ -8,6 +8,7 @@
 #include "Misc/AsciiSet.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "String/Find.h"
+#include "String/LexFromString.h"
 
 namespace UE
 {
@@ -287,6 +288,19 @@ EHttpMediaType IHttpResponse::GetContentType() const
 	EHttpMediaType MediaType = EHttpMediaType::Any;
 	TryLexFromString(MediaType, ContentTypeNoParams);
 	return MediaType;
+}
+
+uint64 IHttpResponse::GetContentLength() const
+{
+	const FAnsiStringView ContentLength = GetHeader(ANSITEXTVIEW("Content-Length"));
+	const FAnsiStringView ContentLengthNoParams = FAsciiSet::FindPrefixWithout(ContentLength, "; \t");
+	if (ContentLengthNoParams.IsEmpty())
+	{
+		return -1;
+	}
+	uint64 ContentLengthValue = static_cast<uint64>(-1);
+	LexFromString(ContentLengthValue, ContentLengthNoParams);
+	return ContentLengthValue;
 }
 
 FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const IHttpResponse& Response)

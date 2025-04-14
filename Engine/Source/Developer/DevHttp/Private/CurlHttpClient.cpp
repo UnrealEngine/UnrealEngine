@@ -309,7 +309,6 @@ public:
 	FAnsiStringView GetError() const final { return Error; }
 	const FHttpResponseStats& GetStats() const final;
 	TConstArrayView<FAnsiStringView> GetAllHeaders() const final { return HeaderViews; }
-	uint64 GetContentLength() const final;
 
 	void AddRef() const final;
 	void Release() const final;
@@ -1251,13 +1250,6 @@ const FHttpResponseStats& FCurlHttpResponse::GetStats() const
 {
 	checkf(!Curl, TEXT("Stats accessed before they are available for %s"), *WriteToString<256>(*this));
 	return Stats;
-}
-
-uint64 FCurlHttpResponse::GetContentLength() const
-{
-	curl_off_t Value;
-	curl_easy_getinfo(Curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &Value);
-	return uint64(Value);
 }
 
 size_t FCurlHttpResponse::CurlDebug(CURL* Curl, curl_infotype DebugInfoType, char* DebugInfo, size_t DebugInfoSize, void* Param)

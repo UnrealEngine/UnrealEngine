@@ -364,7 +364,7 @@ public:
 	[[nodiscard]] DEVHTTP_API EHttpMediaType GetContentType() const;
 
 	/** Returns the content length of the response, or MAX_uint64 if there was no matching header. */
-	[[nodiscard]] virtual uint64 GetContentLength() const = 0;
+	[[nodiscard]] DEVHTTP_API uint64 GetContentLength() const;
 
 protected:
 	friend Http::Private::THttpDestroyer<IHttpResponse>;
