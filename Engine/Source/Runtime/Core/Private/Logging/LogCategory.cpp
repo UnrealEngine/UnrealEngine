@@ -38,21 +38,12 @@ FLogCategoryBase::~FLogCategoryBase()
 	}
 }
 
-void FLogCategoryBase::SetVerbosity(ELogVerbosity::Type InNewVerbosity)
+void FLogCategoryBase::SetVerbosity(ELogVerbosity::Type NewVerbosity)
 {
 	const ELogVerbosity::Type OldVerbosity = Verbosity;
-	const ELogVerbosity::Type NewVerbosity = (ELogVerbosity::Type)(InNewVerbosity & ELogVerbosity::VerbosityMask);
 	// regularize the verbosity to be at most whatever we were compiled with
-	if (NewVerbosity <= CompileTimeVerbosity)
-	{
-		Verbosity = NewVerbosity;
-	}
-	else
-	{
-		Verbosity = CompileTimeVerbosity;
-		UE_LOG(LogCore, Warning, TEXT("Log category '%s' tried to set verbosity (%s) higher than its compile-time verbosity level (%s)"), *GetCategoryName().ToString(), ToString(NewVerbosity), ToString(CompileTimeVerbosity));
-	}
-	DebugBreakOnLog = !!(InNewVerbosity & ELogVerbosity::BreakOnLog);
+	Verbosity = FMath::Min<ELogVerbosity::Type>(CompileTimeVerbosity, (ELogVerbosity::Type)(NewVerbosity & ELogVerbosity::VerbosityMask));
+	DebugBreakOnLog = !!(NewVerbosity & ELogVerbosity::BreakOnLog);
 	checkSlow(!(Verbosity & ELogVerbosity::BreakOnLog)); // this bit is factored out of this variable, always
 
 	if (OldVerbosity != Verbosity)
