@@ -201,7 +201,7 @@ struct FCompileParams
 	TObjectPtr<UCustomizableObjectInstance> CompileOnlySelectedInstance = nullptr;
 	
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
-	ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::Maximum;
+	ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::FromCustomizableObject;
 
 	UPROPERTY(BlueprintReadWrite, Category = Compile)
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
