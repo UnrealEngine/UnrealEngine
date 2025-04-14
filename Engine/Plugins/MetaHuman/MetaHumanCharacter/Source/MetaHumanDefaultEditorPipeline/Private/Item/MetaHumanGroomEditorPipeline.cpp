@@ -29,7 +29,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to Groom pipeline during build");
 		
-		OnComplete.ExecuteIfBound(FInstancedStruct());
+		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
 	}
 
@@ -39,14 +39,14 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Groom pipeline failed to load groom binding {Binding} during build", WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FInstancedStruct());
+		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
 	}
 
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
 
-	FInstancedStruct BuildOutput;
-	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
+	FMetaHumanPaletteBuiltData BuiltData;
+	FMetaHumanGroomPipelineBuildOutput& GroomBuildOutput = BuiltData.PaletteBuiltData.BuildOutput.InitializeAs<FMetaHumanGroomPipelineBuildOutput>();
 
 	for (const TObjectPtr<USkeletalMesh>& Mesh : GroomBuildInput.BindingMeshes)
 	{
@@ -55,6 +55,8 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 			// TODO: Read/write build cache here
 
 			UGroomBindingAsset* CharacterBinding = DuplicateObject<UGroomBindingAsset>(GroomBinding, OuterForGeneratedObjects);
+			BuiltData.PaletteBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
+
 			CharacterBinding->SetTargetSkeletalMesh(Mesh);
 							
 			// Kick off the async binding build.
@@ -69,14 +71,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 		}
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuildOutput));
-}
-
-void UMetaHumanGroomEditorPipeline::UnpackCharacterPaletteAssets(
-	UMetaHumanCollection* CharacterPalette,
-	const FOnUnpackComplete& OnComplete) const
-{
-	// TODO
+	OnComplete.ExecuteIfBound(MoveTemp(BuiltData));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanGroomEditorPipeline::GetSpecification() const

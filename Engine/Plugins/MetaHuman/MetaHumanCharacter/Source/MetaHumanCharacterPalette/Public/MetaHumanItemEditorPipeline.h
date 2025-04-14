@@ -4,12 +4,15 @@
 
 #include "MetaHumanCharacterEditorPipeline.h"
 
+#include "MetaHumanCharacterPalette.h"
+
 #include "Misc/NotNull.h"
 
 #include "MetaHumanItemEditorPipeline.generated.h"
 
 struct FInstancedStruct;
 struct FMetaHumanPaletteBuildCacheEntry;
+struct FMetaHumanPaletteBuiltData;
 class UMetaHumanItemPipeline;
 
 /**
@@ -22,7 +25,7 @@ class UMetaHumanItemEditorPipeline : public UMetaHumanCharacterEditorPipeline
 
 public:
 #if WITH_EDITOR
-	DECLARE_DELEGATE_OneParam(FOnBuildComplete, FInstancedStruct&& /* BuildOutput */);
+	DECLARE_DELEGATE_OneParam(FOnBuildComplete, FMetaHumanPaletteBuiltData&& /* BuiltData */);
 
 	/**
 	 * Builds the item based on input from the hosting Collection pipeline. 
@@ -50,7 +53,22 @@ public:
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
-		FInstancedStruct& OutBuildOutput) const;
+		FMetaHumanPaletteBuiltData& OutBuiltData) const;
+
+	/** 
+	 * Unpacks the assets contained in the built data for this item and any sub-items.
+	 * 
+	 * Calls the provided TryUnpackObjectDelegate to do the actual unpacking.
+	 * 
+	 * This base implementation should be good enough for most pipelines, but there is the option
+	 * to override it if any assets need special handling.
+	 */
+	METAHUMANCHARACTERPALETTE_API virtual bool TryUnpackItemAssets(
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+		const FMetaHumanPaletteItemPath& BaseItemPath,
+		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& ItemBuiltData,
+		const FString& UnpackFolder,
+		const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const;
 
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
 	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;

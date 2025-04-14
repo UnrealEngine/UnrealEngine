@@ -17,8 +17,7 @@
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
 {
-	return CollectionBuildOutput.IsValid()
-		|| SlotBuildOutput.Num() > 0;
+	return PaletteBuiltData.IsValidCollectionOutput();
 }
 
 UMetaHumanCollection::UMetaHumanCollection()
@@ -81,7 +80,7 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 		return;
 	}
 
-	Pipeline->GetEditorPipeline()->UnpackCharacterPaletteAssets(this, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
+	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, RunningPlatformBuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
 		[OnComplete, this](EMetaHumanBuildStatus Result)
 		{
@@ -256,76 +255,6 @@ void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 
 #endif // WITH_EDITOR
-
-bool UMetaHumanCollection::TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const
-{
-	OutContainingPalette = nullptr;
-	OutItem = FMetaHumanCharacterPaletteItem();
-
-	if (ItemPath.IsEmpty())
-	{
-		return false;
-	}
-
-	if (ItemPath.GetNumPathEntries() > 1)
-	{
-		// TODO: Support nested palettes
-		unimplemented();
-		return false;
-	}
-
-	const FMetaHumanPaletteItemKey ItemKey = ItemPath.GetPathEntry(0);
-	if (!TryFindItem(ItemKey, OutItem))
-	{
-		return false;
-	}
-
-	OutContainingPalette = this;
-	return true;
-}
-
-bool UMetaHumanCollection::TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const
-{
-	OutPipeline = nullptr;
-
-	if (ItemPath.IsEmpty())
-	{
-		if (!Pipeline)
-		{
-			return false;
-		}
-
-		OutPipeline = Pipeline;
-		return true;
-	}
-
-	const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
-	FMetaHumanCharacterPaletteItem Item;
-	if (!TryResolveItem(ItemPath, ContainingPalette, Item))
-	{
-		return false;
-	}
-
-	if (!Item.WardrobeItem)
-	{
-		return false;
-	}
-
-	OutPipeline = Item.WardrobeItem->GetPipeline();
-	return OutPipeline != nullptr;
-}
-
-bool UMetaHumanCollection::TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const
-{
-	const UMetaHumanCharacterPipeline* CharacterPipeline = nullptr;
-	if (!TryResolvePipeline(ItemPath, CharacterPipeline))
-	{
-		return false;
-	}
-
-	OutPipeline = Cast<UMetaHumanItemPipeline>(CharacterPipeline);
-	return OutPipeline != nullptr;
-}
 
 TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtualSlotSelections(const TArray<FMetaHumanPipelineSlotSelectionData>& Selections) const
 {

@@ -51,6 +51,20 @@ public:
 		const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
 
+	/**
+	 * IMPORTANT: Don't call this directly. Call UnpackAssets on the Collection.
+	 * 
+	 * Builds the Collection if necessary and then moves any internal assets such as meshes and 
+	 * textures out to their own packages, so that they are visible in the Content Browser.
+	 * 
+	 * These assets will still be referenced from the Collection's built data.
+	 */
+	virtual void UnpackCollectionAssets(
+		TNotNull<UMetaHumanCollection*> Collection,
+		FMetaHumanCollectionBuiltData& CollectionBuiltData,
+		const FOnUnpackComplete& OnComplete) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets,);
+
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
 	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCollectionPipeline*> GetRuntimePipeline() const;
 

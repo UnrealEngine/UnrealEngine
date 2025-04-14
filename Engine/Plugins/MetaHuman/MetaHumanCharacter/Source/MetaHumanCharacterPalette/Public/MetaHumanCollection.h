@@ -51,28 +51,8 @@ public:
 	/** Returns true if this built data has been populated from a successful build */
 	bool IsValid() const;
 
-	/**
-	 * The result of compiling the Pipeline's Parameter Mapping Table (if any) for this target
-	 * platform.
-	 */
 	UPROPERTY()
-	FMetaHumanCompiledParameterMappingTable ParameterMappingTable;
-
-	/** 
-	 * The built data for the Collection as a whole, not relating to any particular part.
-	 * 
-	 * The type of this struct is determined by the Pipeline.
-	 */
-	UPROPERTY()
-	FInstancedStruct CollectionBuildOutput;
-
-	/** 
-	 * The built data for each slot.
-	 * 
-	 * The key is the slot name.
-	 */
-	UPROPERTY()
-	TMap<FName, FMetaHumanPartSlotBuildOutput> SlotBuildOutput;
+	FMetaHumanPaletteBuiltData PaletteBuiltData;
 
 	/** The level of quality this data was built for */
 	UPROPERTY()
@@ -198,25 +178,6 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	// End UObject interface
-
-	/** Try to find the item and its containing palette referenced by the given path. */
-	[[nodiscard]] bool TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const;
-
-	/** 
-	 * Try to find the pipeline corresponding to the given item path.
-	 * 
-	 * Note that an empty item path refers to the Collection itself.
-	 */
-	[[nodiscard]] bool TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const;
-
-	/**
-	 * Same as TryResolvePipeline, except that it can only resolve item pipelines, not the 
-	 * Collection's pipeline.
-	 * 
-	 * This is convenient if you know the path corresponds to an item, because it saves you from
-	 * having to cast the return value to UMetaHumanItemPipeline.
-	 */
-	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/**
 	 * Resolves virtual slots in the given array of selections.

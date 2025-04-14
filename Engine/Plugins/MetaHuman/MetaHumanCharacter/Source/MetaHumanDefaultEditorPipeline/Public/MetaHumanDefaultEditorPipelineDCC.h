@@ -60,8 +60,9 @@ public:
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const;
 
-	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCollection* CharacterPalette,
+	virtual void UnpackCollectionAssets(
+		TNotNull<UMetaHumanCollection*> Collection,
+		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
 	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override

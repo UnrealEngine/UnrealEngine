@@ -13,6 +13,7 @@
 
 enum class EMetaHumanCharacterPaletteBuildQuality : uint8;
 struct FMetaHumanCharacterPaletteItem;
+struct FMetaHumanCollectionBuiltData;
 class ITargetPlatform;
 class UBlueprint;
 class UMetaHumanCharacterInstance;
@@ -39,22 +40,11 @@ public:
 #if WITH_EDITOR
 	DECLARE_DELEGATE_OneParam(FOnUnpackComplete, EMetaHumanBuildStatus /* Status */);
 
+	using FTryUnpackObjectDelegate = TDelegate<bool(TNotNull<UObject*> /* Object */, FString& /* InOutAssetPath */)>;
+
 	/** Get the corresponding runtime pipeline */
 	virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const
 		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::GetRuntimeCharacterPipeline, return NewObject<UMetaHumanCharacterPipeline>(););
-
-	/**
-	 * IMPORTANT: Don't call this directly. Call UnpackAssets on the Collection.
-	 * 
-	 * Builds the Collection if necessary and then moves any internal assets such as meshes and 
-	 * textures out to their own packages, so that they are visible in the Content Browser.
-	 * 
-	 * These assets will still be referenced from the Collection's built data.
-	 */
-	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCollection* Collection,
-		const FOnUnpackComplete& OnComplete) const
-		PURE_VIRTUAL(UMetaHumanCharacterEditorPipeline::UnpackCharacterPaletteAssets,);
 
 	/** Returns true if an asset of the given class can be added to the given slot on a palette. */
 	METAHUMANCHARACTERPALETTE_API bool IsPrincipalAssetClassCompatibleWithSlot(FName SlotName, TNotNull<const UClass*> AssetClass) const;

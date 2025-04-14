@@ -24,12 +24,31 @@ public:
 	FMetaHumanPaletteItemPath(const TArray<FMetaHumanPaletteItemKey>& InParentItems, const FMetaHumanPaletteItemKey& InItem);
 	FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemPath& InParentItemPath, const FMetaHumanPaletteItemKey& InItem);
 
+	/** 
+	 * In many contexts, the empty item path represents the path to the containing Collection 
+	 * itself.
+	 * 
+	 * This constant contains the empty path to help make it explicit that a caller is referencing
+	 * the Collection, as opposed to using a default-constructed path.
+	 */
+	static const FMetaHumanPaletteItemPath Collection;
+
 	bool IsEmpty() const;
 
 	int32 GetNumPathEntries() const;
 
 	/** Index must be in the range 0 .. GetNumPathEntries() - 1, otherwise an assertion will fail. */
 	FMetaHumanPaletteItemKey GetPathEntry(int32 Index) const;
+
+	/** 
+	 * Compares this path to the given path and returns true if this path contains exactly one more
+	 * entry, and the other entries exactly match the given path.
+	 * 
+	 * For example, using filesystem syntax "/A/B/C".IsDirectChildPathOf("/A/B") would return true.
+	 */
+	bool IsDirectChildPathOf(const FMetaHumanPaletteItemPath& ParentPath) const;
+
+	void Append(const FMetaHumanPaletteItemPath& PathToAppend);
 
 	FString ToDebugString() const;
 

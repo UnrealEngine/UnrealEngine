@@ -261,8 +261,9 @@ public:
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
-	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCollection* CharacterPalette,
+	virtual void UnpackCollectionAssets(
+		TNotNull<UMetaHumanCollection*> Collection,
+		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
@@ -325,9 +326,10 @@ private:
 	void OnCharacterPaletteAssetsUnpacked(
 		EMetaHumanBuildStatus Result,
 		TWeakObjectPtr<class UMetaHumanCollection> Palette,
+		TNotNull<FMetaHumanCollectionBuiltData*> CollectionBuiltData,
 		FOnUnpackComplete OnComplete) const;
 
-	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& OutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
+	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 
 	bool TryBakeMaterials(

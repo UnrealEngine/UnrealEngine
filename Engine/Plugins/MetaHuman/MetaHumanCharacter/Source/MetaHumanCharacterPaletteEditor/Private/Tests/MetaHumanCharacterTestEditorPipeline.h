@@ -27,8 +27,9 @@ public:
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
-	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCollection* CharacterPalette,
+	virtual void UnpackCollectionAssets(
+		TNotNull<UMetaHumanCollection*> CharacterPalette,
+		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;

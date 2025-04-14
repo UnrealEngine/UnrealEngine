@@ -33,20 +33,67 @@ enum class EMetaHumanCharacterPaletteBuildQuality : uint8
 	Preview
 };
 
-/** Contains the output of the build step for all the parts targeting a specific slot on the Pipeline. */
+/** 
+ * The output of a single Character Pipeline's build step.
+ * 
+ * In other words, the output of the build step for a palette itself, i.e. a Collection or a 
+ * Wardrobe Item, not including any items within that palette.
+ */
 USTRUCT()
-struct FMetaHumanPartSlotBuildOutput
+struct FMetaHumanPipelineBuiltData
 {
 	GENERATED_BODY()
 
 public:
-	/**
-	 * Key is the Item Key of the item targeting this slot.
-	 *
-	 * Value is a struct of this slot's assembly input type.
+	UPROPERTY()
+	FInstancedStruct BuildOutput;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<FMetaHumanGeneratedAssetMetadata> Metadata;
+#endif
+};
+
+/** FMetaHumanPipelineBuiltData with an extra annotation to say which slot it was built for */
+USTRUCT()
+struct FMetaHumanPipelineBuiltDataForSlot
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FName SlotName;
+
+	UPROPERTY()
+	FMetaHumanPipelineBuiltData BuiltData;
+};
+
+/** 
+ * The output of the build for an entire palette, include its items and items' items, etc.
+ */
+USTRUCT()
+struct METAHUMANCHARACTERPALETTE_API FMetaHumanPaletteBuiltData
+{
+	GENERATED_BODY()
+
+public:
+	/** Returns true if this built data has been populated from a successful build */
+	bool IsValidCollectionOutput() const;
+	bool IsValidItemOutput() const;
+
+	void IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData);
+
+	/** The built data for the palette itself, if any. */
+	UPROPERTY()
+	FMetaHumanPipelineBuiltData PaletteBuiltData;
+
+	/** 
+	 * The built data for each item in the palette, including items nested within other items.
+	 * 
+	 * The key is the path to the item from this palette.
 	 */
-	UPROPERTY(VisibleAnywhere, Category = "Build")
-	TMap<FMetaHumanPaletteItemKey, FInstancedStruct> Items;
+	UPROPERTY()
+	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot> ItemBuiltData;
 };
 
 /** Caches data that is expensive to rebuild */
@@ -138,6 +185,25 @@ public:
 
 	/** Fetches the item with the given key, if it exists */
 	[[nodiscard]] bool TryFindItem(const FMetaHumanPaletteItemKey& Key, FMetaHumanCharacterPaletteItem& OutItem) const;
+
+	/** Try to find the item and its containing palette referenced by the given path. */
+	[[nodiscard]] bool TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const;
+
+	/** 
+	 * Try to find the pipeline corresponding to the given item path.
+	 * 
+	 * Note that an empty item path refers to the Collection itself.
+	 */
+	[[nodiscard]] bool TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const;
+
+	/**
+	 * Same as TryResolvePipeline, except that it can only resolve item pipelines, not the 
+	 * Collection's pipeline.
+	 * 
+	 * This is convenient if you know the path corresponds to an item, because it saves you from
+	 * having to cast the return value to UMetaHumanItemPipeline.
+	 */
+	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/** Provides const access to the items array */
 	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const

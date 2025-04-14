@@ -493,7 +493,10 @@ void UMetaHumanDefaultEditorPipelineDCC::BuildCollection(
 	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Succeeded, nullptr);
 }
 
-void UMetaHumanDefaultEditorPipelineDCC::UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const
+void UMetaHumanDefaultEditorPipelineDCC::UnpackCollectionAssets(
+	TNotNull<UMetaHumanCollection*> Collection, 
+	FMetaHumanCollectionBuiltData& CollectionBuiltData,
+	const FOnUnpackComplete& OnComplete) const
 {
 	unimplemented();
 }

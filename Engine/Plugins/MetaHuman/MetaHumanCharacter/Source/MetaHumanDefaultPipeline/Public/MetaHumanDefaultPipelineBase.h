@@ -48,17 +48,6 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct FMetaHumanGroomPartOutput
-{
-	GENERATED_BODY()
-
-public:
-	/** Map from Character item key to the groom binding for that Character */
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TMap<FMetaHumanPaletteItemKey, TObjectPtr<class UGroomBindingAsset>> CharacterGroomBindings;
-};
-
-USTRUCT(BlueprintType)
 struct FMetaHumanClothPartOutput
 {
 	GENERATED_BODY()
@@ -140,9 +129,6 @@ public:
 	{
 		return Specification;
 	}
-
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	FMetaHumanParameterMappingTable ParameterMappingTable;
 
 private:
 	/** The specification that this pipeline implements */

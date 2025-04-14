@@ -21,7 +21,10 @@ void UMetaHumanCharacterTestEditorPipeline::BuildCollection(
 	unimplemented();
 }
 
-void UMetaHumanCharacterTestEditorPipeline::UnpackCharacterPaletteAssets(UMetaHumanCollection* CharacterPalette, const FOnUnpackComplete& OnComplete) const
+void UMetaHumanCharacterTestEditorPipeline::UnpackCollectionAssets(
+	TNotNull<UMetaHumanCollection*> Collection, 
+	FMetaHumanCollectionBuiltData& CollectionBuiltData,
+	const FOnUnpackComplete& OnComplete) const
 {
 	unimplemented();
 }

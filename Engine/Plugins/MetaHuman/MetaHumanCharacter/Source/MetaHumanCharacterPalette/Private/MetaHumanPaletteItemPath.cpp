@@ -4,6 +4,8 @@
 
 #include "Algo/NoneOf.h"
 
+const FMetaHumanPaletteItemPath FMetaHumanPaletteItemPath::Collection;
+
 FMetaHumanPaletteItemPath::FMetaHumanPaletteItemPath(const FMetaHumanPaletteItemKey& InItem)
 	: Item(InItem)
 {
@@ -56,6 +58,49 @@ FMetaHumanPaletteItemKey FMetaHumanPaletteItemPath::GetPathEntry(int32 Index) co
 	}
 	
 	return ParentItems[Index];
+}
+
+bool FMetaHumanPaletteItemPath::IsDirectChildPathOf(const FMetaHumanPaletteItemPath& ParentPath) const
+{
+	if (GetNumPathEntries() != ParentPath.GetNumPathEntries() + 1)
+	{
+		return false;
+	}
+
+	if (ParentPath.IsEmpty())
+	{
+		// This must be a path with no parent items, so there are no entries to compare.
+		return true;
+	}
+
+	for (int32 Index = 0; Index < ParentPath.ParentItems.Num(); Index++)
+	{
+		if (ParentPath.ParentItems[Index] != ParentItems[Index])
+		{
+			return false;
+		}
+	}
+
+	return ParentItems.Last() == ParentPath.Item;
+}
+
+void FMetaHumanPaletteItemPath::Append(const FMetaHumanPaletteItemPath& PathToAppend)
+{
+	if (PathToAppend.IsEmpty())
+	{
+		return;
+	}
+
+	if (IsEmpty())
+	{
+		*this = PathToAppend;
+		return;
+	}
+
+	ParentItems.Add(Item);
+	ParentItems.Append(PathToAppend.ParentItems);
+
+	Item = PathToAppend.Item;
 }
 
 FString FMetaHumanPaletteItemPath::ToDebugString() const

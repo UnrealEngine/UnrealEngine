@@ -35,10 +35,6 @@ public:
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnBuildComplete& OnComplete) const override;
 
-	virtual void UnpackCharacterPaletteAssets(
-		UMetaHumanCollection* CharacterPalette,
-		const FOnUnpackComplete& OnComplete) const override;
-
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
 private:

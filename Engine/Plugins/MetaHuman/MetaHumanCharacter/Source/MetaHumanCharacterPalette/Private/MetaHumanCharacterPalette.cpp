@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterPaletteLog.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
+#include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanWardrobeItem.h"
 
@@ -18,6 +19,44 @@
 #endif
 
 #if WITH_EDITOR
+
+bool FMetaHumanPaletteBuiltData::IsValidCollectionOutput() const
+{
+	// Collections are not obliged to produce their own build output
+	return PaletteBuiltData.BuildOutput.IsValid()
+		|| ItemBuiltData.Num() > 0;
+}
+
+bool FMetaHumanPaletteBuiltData::IsValidItemOutput() const
+{
+	// Items must produce their own build output
+	return PaletteBuiltData.BuildOutput.IsValid();
+}
+
+void FMetaHumanPaletteBuiltData::IntegrateItemBuiltData(const FMetaHumanPaletteItemPath& SourceItemPath, FName SourceItemSlotName, FMetaHumanPaletteBuiltData&& SourceItemBuiltData)
+{
+	if (!SourceItemBuiltData.IsValidItemOutput())
+	{
+		return;
+	}
+
+	// Integrate main item output
+	{
+		FMetaHumanPipelineBuiltDataForSlot& Value = ItemBuiltData.Add(SourceItemPath);
+		Value.SlotName = SourceItemSlotName;
+		Value.BuiltData = MoveTemp(SourceItemBuiltData.PaletteBuiltData);
+	}
+
+	// Integrate sub-item output
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : SourceItemBuiltData.ItemBuiltData)
+	{
+		FMetaHumanPaletteItemPath NewPath = SourceItemPath;
+		NewPath.Append(Pair.Key);
+
+		ItemBuiltData.Add(NewPath, MoveTemp(Pair.Value));
+	}
+}
+
 bool UMetaHumanCharacterPalette::TryAddItem(const FMetaHumanCharacterPaletteItem& NewItem)
 {
 	if (ContainsItem(NewItem.GetItemKey()))
@@ -212,6 +251,71 @@ bool UMetaHumanCharacterPalette::TryFindItem(const FMetaHumanPaletteItemKey& Key
 
 	OutItem = *FoundItem;
 	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryResolveItem(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPalette*& OutContainingPalette, FMetaHumanCharacterPaletteItem& OutItem) const
+{
+	OutContainingPalette = nullptr;
+	OutItem = FMetaHumanCharacterPaletteItem();
+
+	if (ItemPath.IsEmpty())
+	{
+		return false;
+	}
+
+	if (ItemPath.GetNumPathEntries() > 1)
+	{
+		// TODO: Support nested palettes
+		unimplemented();
+		return false;
+	}
+
+	const FMetaHumanPaletteItemKey ItemKey = ItemPath.GetPathEntry(0);
+	if (!TryFindItem(ItemKey, OutItem))
+	{
+		return false;
+	}
+
+	OutContainingPalette = this;
+	return true;
+}
+
+bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanCharacterPipeline*& OutPipeline) const
+{
+	OutPipeline = nullptr;
+
+	if (ItemPath.IsEmpty())
+	{
+		OutPipeline = GetPalettePipeline();
+		return OutPipeline != nullptr;
+	}
+
+	const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+	FMetaHumanCharacterPaletteItem Item;
+	if (!TryResolveItem(ItemPath, ContainingPalette, Item))
+	{
+		return false;
+	}
+
+	if (!Item.WardrobeItem)
+	{
+		return false;
+	}
+
+	OutPipeline = Item.WardrobeItem->GetPipeline();
+	return OutPipeline != nullptr;
+}
+
+bool UMetaHumanCharacterPalette::TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const
+{
+	const UMetaHumanCharacterPipeline* CharacterPipeline = nullptr;
+	if (!TryResolvePipeline(ItemPath, CharacterPipeline))
+	{
+		return false;
+	}
+
+	OutPipeline = Cast<UMetaHumanItemPipeline>(CharacterPipeline);
+	return OutPipeline != nullptr;
 }
 
 #if WITH_EDITOR

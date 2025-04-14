@@ -110,20 +110,16 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		TObjectPtr<USkeletalMesh> FMetaHumanDefaultAssemblyOutput::* AssemblyOutputMember,
 		FMetaHumanDefaultAssemblyOutput& AssemblyOutput)
 	{
-		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(SlotName);
-		if (SlotBuildOutput
-			&& SlotBuildOutput->Items.Num() > 0)
+		FMetaHumanPaletteItemKey ItemKey;
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
 		{
-			FMetaHumanPaletteItemKey ItemKey;
-			if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
-			{
-				const FInstancedStruct* SelectedPart = SlotBuildOutput->Items.Find(ItemKey);
+			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(ItemKey));
 
-				if (SelectedPart
-					&& SelectedPart->GetPtr<FMetaHumanMeshPartOutput>())
-				{
-					AssemblyOutput.*AssemblyOutputMember = SelectedPart->Get<FMetaHumanMeshPartOutput>().Mesh;
-				}
+			if (BuildOutputForSlot
+				&& BuildOutputForSlot->SlotName == SlotName
+				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanMeshPartOutput>())
+			{
+				AssemblyOutput.*AssemblyOutputMember = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanMeshPartOutput>().Mesh;
 			}
 		}
 	};
@@ -136,25 +132,20 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	FMetaHumanPaletteItemKey SelectedCharacterItem;
 	{
 		const FName SlotName = UE::MetaHuman::CharacterPipelineSlots::Character;
-		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(SlotName);
-		if (SlotBuildOutput
-			&& SlotBuildOutput->Items.Num() > 0)
+		
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, SelectedCharacterItem))
 		{
-			FMetaHumanPaletteItemKey ItemKey;
-			if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
+			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(SelectedCharacterItem));
+
+			if (BuildOutputForSlot
+				&& BuildOutputForSlot->SlotName == SlotName
+				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
 			{
-				SelectedCharacterItem = ItemKey;
-				const FInstancedStruct* SelectedPart = SlotBuildOutput->Items.Find(ItemKey);
+				const FMetaHumanCharacterPartOutput& PartOutput = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
-				if (SelectedPart
-					&& SelectedPart->GetPtr<FMetaHumanCharacterPartOutput>())
-				{
-					const FMetaHumanCharacterPartOutput& PartOutput = SelectedPart->Get<FMetaHumanCharacterPartOutput>();
-
-					AssemblyStruct.FaceMesh = PartOutput.GeneratedAssets.FaceMesh;
-					AssemblyStruct.BodyMesh = PartOutput.GeneratedAssets.BodyMesh;
-					AssemblyOutput.Metadata.Append(PartOutput.GeneratedAssets.Metadata);
-				}
+				AssemblyStruct.FaceMesh = PartOutput.GeneratedAssets.FaceMesh;
+				AssemblyStruct.BodyMesh = PartOutput.GeneratedAssets.BodyMesh;
+				AssemblyOutput.Metadata.Append(PartOutput.GeneratedAssets.Metadata);
 			}
 		}
 	}
@@ -167,25 +158,15 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 		// Don't call this if there's no FaceMesh
 		check(AssemblyStruct.FaceMesh);
 
-		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(SlotName);
-		if (SlotBuildOutput
-			&& SlotBuildOutput->Items.Num() > 0)
+		FMetaHumanPaletteItemKey ItemKey;
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
 		{
-			TOptional<FMetaHumanPaletteItemKey> ItemName;
+			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
+			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(ItemPath);
 
-			FMetaHumanPaletteItemKey ItemKey;
-			if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, SlotName, ItemKey))
+			if (BuildOutputForSlot
+				&& BuildOutputForSlot->SlotName == SlotName)
 			{
-				if (!SlotBuildOutput->Items.Contains(ItemKey))
-				{
-					// The item that was selected for this slot on the Character Instance isn't in 
-					// the Palette's build output.
-					return;
-				}
-
-				const FInstancedStruct& ItemBuildOutput = SlotBuildOutput->Items.FindChecked(ItemKey);
-
-				const FMetaHumanPaletteItemPath ItemPath(ItemKey);
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
 				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
 				{
@@ -203,7 +184,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 					ItemPath,
 					// Sub-item selections not supported yet
 					TArray<FMetaHumanPipelineSlotSelectionData>(),
-					ItemBuildOutput,
+					BuildOutputForSlot->BuiltData.BuildOutput,
 					ItemAssemblyInput,
 					OuterForGeneratedObjects,
 					ItemAssemblyOutput);
@@ -233,32 +214,24 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	{
 		const FName OutfitsSlotName("Outfits");
 
-		const FMetaHumanPartSlotBuildOutput* SlotBuildOutput = BuildOutput.SlotBuildOutput.Find(OutfitsSlotName);
-		if (SlotBuildOutput
-			&& SlotBuildOutput->Items.Num() > 0)
+		FMetaHumanPaletteItemKey ItemKey;
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(SlotSelections, OutfitsSlotName, ItemKey))
 		{
-			for (const FMetaHumanPipelineSlotSelectionData& SelectionData : SlotSelections)
+			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(ItemKey));
+
+			if (BuildOutputForSlot
+				&& BuildOutputForSlot->SlotName == OutfitsSlotName
+				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
 			{
-				if (SelectionData.Selection.SlotName != OutfitsSlotName)
+				const FMetaHumanClothPartOutput& ClothBuildOutput = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanClothPartOutput>();
+				const TObjectPtr<UChaosClothAssetBase>* FittedClothPtr = ClothBuildOutput.CharacterFittedCloth.Find(SelectedCharacterItem);
+
+				// The fitted cloth for this character should have been created when the palette was built
+				if (ensure(FittedClothPtr))
 				{
-					continue;
-				}
+					TObjectPtr<UChaosClothAssetBase> FittedCloth = *FittedClothPtr;
 
-				const FInstancedStruct* SelectedPart = SlotBuildOutput->Items.Find(SelectionData.Selection.SelectedItem);
-				if (SelectedPart
-					&& SelectedPart->GetPtr<FMetaHumanClothPartOutput>())
-				{
-					const FMetaHumanClothPartOutput& ClothBuildOutput = SelectedPart->Get<FMetaHumanClothPartOutput>();
-
-					const TObjectPtr<UChaosClothAssetBase>* FittedClothPtr = ClothBuildOutput.CharacterFittedCloth.Find(SelectedCharacterItem);
-
-					// The fitted cloth for this character should have been created when the palette was built
-					if (ensure(FittedClothPtr))
-					{
-						TObjectPtr<UChaosClothAssetBase> FittedCloth = *FittedClothPtr;
-
-						AssemblyStruct.ClothAssets.Add(FittedCloth);
-					}
+					AssemblyStruct.ClothAssets.Add(FittedCloth);
 				}
 			}
 		}

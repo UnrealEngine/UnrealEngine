@@ -175,28 +175,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		}
 	}
 
-	TMap<FName, FMetaHumanParameterValue> ConstantParameters;
-	// TODO: Populate constant parameters here
-
-	TMap<FName, TArray<FMetaHumanParameterValue>> PossibleParameterValues;
-
-	if (RuntimePipeline->ParameterMappingTable.IsValid())
-	{
-		if (!RuntimePipeline->ParameterMappingTable.TryCompile(
-			ConstantParameters,
-			TargetPlatform,
-			BuiltData->ParameterMappingTable,
-			PossibleParameterValues))
-		{
-			OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
-			return;
-		}
-	}
-	else
-	{
-		// Assume the user doesn't want a Parameter Mapping Table and continue without one
-	}
-
 	if (!CharacterPalette->GetPipeline()->GetSpecification()->IsValid())
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error()
@@ -249,8 +227,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				return;
 			}
 
-			FMetaHumanPartSlotBuildOutput& SlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-			FInstancedStruct PartOutput;
+			FMetaHumanPipelineBuiltDataForSlot ItemBuiltData;
+			FInstancedStruct& BuildOutput = ItemBuiltData.BuiltData.BuildOutput;
+			ItemBuiltData.SlotName = RealSlotName.GetValue();
 
 			if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 			{
@@ -265,7 +244,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					FMetaHumanCharacterPreviewAssets PreviewAssets;
 					if (MetaHumanCharacterEditorSubsystem->TryGetCharacterPreviewAssets(Character, PreviewAssets))
 					{
-						FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
+						FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 						OutputStruct.GeneratedAssets.FaceMesh = PreviewAssets.FaceMesh;
 						OutputStruct.GeneratedAssets.BodyMesh = PreviewAssets.BodyMesh;
 					}
@@ -321,19 +300,19 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
 					}
 
-					FMetaHumanCharacterPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
+					FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 					OutputStruct.GeneratedAssets = GeneratedAssets;
 				}
 			}
 			else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
 			{
-				FMetaHumanMeshPartOutput& OutputStruct = PartOutput.InitializeAs<FMetaHumanMeshPartOutput>();
+				FMetaHumanMeshPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanMeshPartOutput>();
 				OutputStruct.Mesh = Mesh;
 			}
 
-			if (PartOutput.IsValid())
+			if (BuildOutput.IsValid())
 			{
-				SlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
+				BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()), MoveTemp(ItemBuiltData));
 			}
 		}
 
@@ -496,15 +475,14 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				continue;
 			}
 
-			FMetaHumanPartSlotBuildOutput& GroomSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-
 			FInstancedStruct BuildInput;
 			FMetaHumanGroomPipelineBuildInput& GroomBuildInput = BuildInput.InitializeAs<FMetaHumanGroomPipelineBuildInput>();
-			if (const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character))
+			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
 			{
-				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				if (Pair.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection)
+					&& Pair.Value.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 				{
-					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
+					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
 					if (CharacterOutputStruct.GeneratedAssets.FaceMesh)
 					{
@@ -514,7 +492,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			}
 
 			FMetaHumanPaletteBuildCacheEntry BuildCache;// TODO = CharacterCollection->ItemBuildCache.FindOrAdd(FMetaHumanPaletteItemPath(Item.GetItemKey()));
-			FInstancedStruct ItemOutput;
+			FMetaHumanPaletteBuiltData ItemBuiltData;
 
 			ItemEditorPipeline->BuildItemSynchronous(
 				Item.WardrobeItem,
@@ -523,11 +501,11 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				Quality,
 				TargetPlatform,
 				OuterForGeneratedAssets,
-				ItemOutput);
+				ItemBuiltData);
 
-			if (ItemOutput.IsValid())
+			if (ItemBuiltData.IsValidItemOutput())
 			{
-				if (!ItemOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
+				if (!ItemBuiltData.PaletteBuiltData.BuildOutput.GetScriptStruct()->IsChildOf(ItemOutputStruct))
 				{
 					// The item produced a struct that isn't compatible with the struct its 
 					// specification said it would produce.
@@ -539,62 +517,65 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					continue;
 				}
 
-				GroomSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(ItemOutput));
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(FMetaHumanPaletteItemPath(Item.GetItemKey()), Item.SlotName, MoveTemp(ItemBuiltData));
 			}
 		}
 		else if (UChaosClothAssetBase* ClothAsset = Cast<UChaosClothAssetBase>(PrincipalAsset))
 		{
-			FMetaHumanPartSlotBuildOutput& ClothSlotOutput = BuiltData->SlotBuildOutput.FindOrAdd(RealSlotName.GetValue());
-
 			FInstancedStruct PartOutput;
 			FMetaHumanClothPartOutput& ClothOutputStruct = PartOutput.InitializeAs<FMetaHumanClothPartOutput>();
 
-			const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character);
-			if (CharacterSlotOutput)
+			// Generate a fitted version of this cloth for each Character
+			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
 			{
-				// Generate a fitted version of this cloth for each Character
-				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				if (!Pair.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection)
+					|| Pair.Value.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)
 				{
-					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
-
-					// Try to fit this cloth to the Character's body
-					UChaosClothAssetBase* ClothForCharacter = nullptr;
-					if (CharacterOutputStruct.GeneratedAssets.BodyMesh)
-					{
-						const FInstancedPropertyBag& SourceVariables = ClothAsset->GetDataflowInstance().GetVariables();
-
-						static const FName TargetBodyPropertyName("TargetBody");
-						const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
-						if (TargetBodyProperty)
-						{
-							UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, OuterForGeneratedAssets);
-
-							FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
-							FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
-
-							FittedCloth->GetDataflowInstance().UpdateOwnerAsset();
-
-							ClothForCharacter = FittedCloth;
-						}
-					}
-
-					if (!ClothForCharacter)
-					{
-						// Failed to fit the cloth, so pass through the original cloth -- it may not need fitting
-						ClothForCharacter = ClothAsset;
-					}
-
-					ClothOutputStruct.CharacterFittedCloth.Add(CharacterItem.Key, ClothForCharacter);
+					continue;
 				}
+
+				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+
+				// Try to fit this cloth to the Character's body
+				UChaosClothAssetBase* ClothForCharacter = nullptr;
+				if (CharacterOutputStruct.GeneratedAssets.BodyMesh)
+				{
+					const FInstancedPropertyBag& SourceVariables = ClothAsset->GetDataflowInstance().GetVariables();
+
+					static const FName TargetBodyPropertyName("TargetBody");
+					const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
+					if (TargetBodyProperty)
+					{
+						UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, OuterForGeneratedAssets);
+
+						FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
+						FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
+
+						FittedCloth->GetDataflowInstance().UpdateOwnerAsset();
+
+						ClothForCharacter = FittedCloth;
+					}
+				}
+
+				if (!ClothForCharacter)
+				{
+					// Failed to fit the cloth, so pass through the original cloth -- it may not need fitting
+					ClothForCharacter = ClothAsset;
+				}
+
+				ClothOutputStruct.CharacterFittedCloth.Add(Pair.Key.GetPathEntry(0), ClothForCharacter);
 			}
 
-			ClothSlotOutput.Items.Add(Item.GetItemKey(), MoveTemp(PartOutput));
+			FMetaHumanPipelineBuiltDataForSlot& ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Add(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+			ItemBuildOutput.SlotName = Item.SlotName;
+			ItemBuildOutput.BuiltData.BuildOutput = MoveTemp(PartOutput);
 		}
 	}
 }
 
-void UMetaHumanDefaultEditorPipelineBase::UnpackCharacterPaletteAssets(
-	UMetaHumanCollection* Collection,
+void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
+	TNotNull<UMetaHumanCollection*> Collection,
+	FMetaHumanCollectionBuiltData& CollectionBuiltData,
 	const FOnUnpackComplete& OnComplete) const
 {
 	Collection->Build(
@@ -606,138 +587,154 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCharacterPaletteAssets(
 			this,
 			&UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked,
 			TWeakObjectPtr<UMetaHumanCollection>(Collection),
+			TNotNull<FMetaHumanCollectionBuiltData*>(&CollectionBuiltData),
 			OnComplete));
 }
 
 void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 	EMetaHumanBuildStatus Result,
-	TWeakObjectPtr<UMetaHumanCollection> Palette,
+	TWeakObjectPtr<UMetaHumanCollection> WeakCollection,
+	TNotNull<FMetaHumanCollectionBuiltData*> CollectionBuiltData,
 	FOnUnpackComplete OnComplete) const
 {
-	TStrongObjectPtr<UMetaHumanCollection> StrongPalette = Palette.Pin();
-	UMetaHumanCollection* CharacterPalette = StrongPalette.Get();
+	TStrongObjectPtr<UMetaHumanCollection> StrongCollection = WeakCollection.Pin();
+	UMetaHumanCollection* Collection = StrongCollection.Get();
 
-	if (!CharacterPalette
+	if (!Collection
 		|| Result == EMetaHumanBuildStatus::Failed)
 	{
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
 	}
 
-	const FString UnpackFolder = CharacterPalette->GetUnpackFolder();
-
-	const FMetaHumanCollectionBuiltData& BuiltData = CharacterPalette->GetRunningPlatformBuiltData();
+	const FString UnpackFolder = Collection->GetUnpackFolder();
 
 	// The paths of all unpacked assets, so that we can ensure we don't unpack two different 
 	// assets to the same path.
 	TSet<FString> UnpackedAssetPaths;
 
-	for (const TPair<FName, FMetaHumanPartSlotBuildOutput>& SlotBuildOutput : BuiltData.SlotBuildOutput)
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Item : CollectionBuiltData->PaletteBuiltData.ItemBuiltData)
 	{
-		for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& Item : SlotBuildOutput.Value.Items)
+		// Only process items directly owned by the collection, i.e. not sub-items
+		if (!Item.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection))
 		{
-			if (const FMetaHumanCharacterPartOutput* CharacterPart = Item.Value.GetPtr<FMetaHumanCharacterPartOutput>())
+			continue;
+		}
+
+		if (const FMetaHumanCharacterPartOutput* CharacterPart = Item.Value.BuiltData.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
+		{
+			// TODO: It seems that reporting progress is causing a crash when exporting to UEFN since it causes a redraw
+			// FScopedSlowTask UnpackSlowTask(CharacterPart->GeneratedAssets.Metadata.Num(), LOCTEXT("UnpackingCharacterItemsTask", "Unpacking Character Assets"));
+			// UnpackSlowTask.MakeDialog();
+
+			for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : CharacterPart->GeneratedAssets.Metadata)
 			{
-				// TODO: It seems that reporting progress is causing a crash when exporting to UEFN since it causes a redraw
-				// FScopedSlowTask UnpackSlowTask(CharacterPart->GeneratedAssets.Metadata.Num(), LOCTEXT("UnpackingCharacterItemsTask", "Unpacking Character Assets"));
-				// UnpackSlowTask.MakeDialog();
+				// UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingItem", "Unpacking '{0}'"), FText::FromName(GetFNameSafe(AssetMetadata.Object))));
 
-				for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : CharacterPart->GeneratedAssets.Metadata)
+				if (!AssetMetadata.Object)
 				{
-					// UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingItem", "Unpacking '{0}'"), FText::FromName(GetFNameSafe(AssetMetadata.Object))));
+					continue;
+				}
 
-					if (!AssetMetadata.Object)
+				FString AssetPackagePath = UnpackFolder;
+
+				if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
+				{
+					if (AssetMetadata.bSubfolderIsAbsolute)
 					{
-						continue;
-					}
-
-					FString AssetPackagePath = UnpackFolder;
-
-					if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
-					{
-						if (AssetMetadata.bSubfolderIsAbsolute)
-						{
-							AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
-						}
-						else
-						{
-							AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
-						}
-					}
-
-					if (!AssetMetadata.PreferredName.IsEmpty())
-					{
-						AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+						AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
 					}
 					else
 					{
-						AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+						AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
 					}
+				}
 
-					// Check for any soft references to the object before unpacking
-					FSoftObjectPath SoftReferenceToPaletteObject(AssetMetadata.Object);
-					TArray<UObject*> ReferencingObjects;
-					TArray<UPackage*> ReferencingPackages;
-					FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-					AssetToolsModule.Get().FindSoftReferencesToObject(FSoftObjectPath(AssetMetadata.Object), ReferencingObjects);
+				if (!AssetMetadata.PreferredName.IsEmpty())
+				{
+					AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+				}
+				else
+				{
+					AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+				}
 
-					for (UObject* ReferencingObject : ReferencingObjects)
+				// Check for any soft references to the object before unpacking
+				FSoftObjectPath SoftReferenceToPaletteObject(AssetMetadata.Object);
+				TArray<UObject*> ReferencingObjects;
+				TArray<UPackage*> ReferencingPackages;
+				FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+				AssetToolsModule.Get().FindSoftReferencesToObject(FSoftObjectPath(AssetMetadata.Object), ReferencingObjects);
+
+				for (UObject* ReferencingObject : ReferencingObjects)
+				{
+					ReferencingPackages.Add(ReferencingObject->GetOutermost());
+				}
+
+				if (!TryUnpackObject(AssetMetadata.Object, Collection, AssetPackagePath, UnpackedAssetPaths))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					return;
+				}
+
+				if (!ReferencingPackages.IsEmpty())
+				{
+					FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
+					if (SoftReferenceToPaletteObject != SoftReferenceToUnpackedAsset)
 					{
-						ReferencingPackages.Add(ReferencingObject->GetOutermost());
+						AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, { {SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset} });
 					}
+				}
+			}
+		}
+		else if (const FMetaHumanClothPartOutput* ClothPart = Item.Value.BuiltData.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
+		{
+			FScopedSlowTask UnpackSlowTask(ClothPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
+			UnpackSlowTask.MakeDialog();
 
-					if (!TryUnpackObject(AssetMetadata.Object, CharacterPalette, AssetPackagePath, UnpackedAssetPaths))
-					{
-						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-						return;
-					}
+			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : ClothPart->CharacterFittedCloth)
+			{
+				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() });
+				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;
 
-					if (!ReferencingPackages.IsEmpty())
-					{
-						FSoftObjectPath SoftReferenceToUnpackedAsset(AssetMetadata.Object);
-						if (SoftReferenceToPaletteObject != SoftReferenceToUnpackedAsset)
+				UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingCloshAsset", "Unpacking Cloth Asset '{0}'"), FText::FromString(ClothAssetName)));
+
+				if (!TryUnpackObject(FittedCloth.Value, Collection, AssetPackagePath, UnpackedAssetPaths))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					return;
+				}
+			}
+		}
+		else
+		{
+			const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+			if (Collection->TryResolveItemPipeline(Item.Key, ItemPipeline))
+			{
+				const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+				FMetaHumanCharacterPaletteItem ResolvedItem;
+				verify(Collection->TryResolveItem(Item.Key, ContainingPalette, ResolvedItem));
+
+				if (!ResolvedItem.WardrobeItem)
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					return;
+				}
+
+				if (!ItemPipeline->GetEditorPipeline()->TryUnpackItemAssets(
+					ResolvedItem.WardrobeItem,
+					Item.Key,
+					// TODO: Filter this to just the built data belonging to this item and its sub-items
+					CollectionBuiltData->PaletteBuiltData.ItemBuiltData,
+					UnpackFolder,
+					FTryUnpackObjectDelegate::CreateWeakLambda(this, 
+						[this, Collection, &UnpackedAssetPaths](TNotNull<UObject*> Object, FString& InOutAssetPath)
 						{
-							AssetToolsModule.Get().RenameReferencingSoftObjectPaths(ReferencingPackages, { {SoftReferenceToPaletteObject, SoftReferenceToUnpackedAsset} });
-						}
-					}
-				}
-			}
-			else if (const FMetaHumanGroomPartOutput* GroomPart = Item.Value.GetPtr<FMetaHumanGroomPartOutput>())
-			{
-				FScopedSlowTask UnpackSlowTask(GroomPart->CharacterGroomBindings.Num(), LOCTEXT("UnpackingGrooms", "Unpacking Grooms"));
-				UnpackSlowTask.MakeDialog();
-
-				for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UGroomBindingAsset>>& CharacterBinding : GroomPart->CharacterGroomBindings)
+							return TryUnpackObject(Object, Collection, InOutAssetPath, UnpackedAssetPaths);
+						})))
 				{
-					const FString BindingAssetName = FString::Format(TEXT("{0}_{1}"), { CharacterBinding.Key.ToAssetNameString(), SlotBuildOutput.Key.ToString() });
-					FString AssetPackagePath = UnpackFolder / TEXT("Grooms") / BindingAssetName;
-
-					UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingGroomBinding", "Unpacking Groom Binding '{0}'"), FText::FromString(BindingAssetName)));
-
-					if (!TryUnpackObject(CharacterBinding.Value, CharacterPalette, AssetPackagePath, UnpackedAssetPaths))
-					{
-						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-						return;
-					}
-				}
-			}
-			else if (const FMetaHumanClothPartOutput* ClothPart = Item.Value.GetPtr<FMetaHumanClothPartOutput>())
-			{
-				FScopedSlowTask UnpackSlowTask(ClothPart->CharacterFittedCloth.Num(), LOCTEXT("UnpackingClothAssets", "Unpacking Cloth Assets"));
-				UnpackSlowTask.MakeDialog();
-
-				for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : ClothPart->CharacterFittedCloth)
-				{
-					const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), SlotBuildOutput.Key.ToString() });
-					FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;
-
-					UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingCloshAsset", "Unpacking Cloth Asset '{0}'"), FText::FromString(ClothAssetName)));
-
-					if (!TryUnpackObject(FittedCloth.Value, CharacterPalette, AssetPackagePath, UnpackedAssetPaths))
-					{
-						OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-						return;
-					}
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					return;
 				}
 			}
 		}
@@ -749,7 +746,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 	UObject* Object,
 	UObject* UnpackingAsset,
-	FString& OutAssetPath,
+	FString& InOutAssetPath,
 	TSet<FString>& OutUnpackedAssetPaths) const
 {
 	if (Object->GetOuter()->IsA<UPackage>()
@@ -765,13 +762,13 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 		return false;
 	}
 
-	if (OutAssetPath.Len() == 0)
+	if (InOutAssetPath.Len() == 0)
 	{
-		OutAssetPath = Object->GetName();
+		InOutAssetPath = Object->GetName();
 	}
 
 	bool bIsUnpackedPathAlreadyUsed = false;
-	OutUnpackedAssetPaths.Add(OutAssetPath, &bIsUnpackedPathAlreadyUsed);
+	OutUnpackedAssetPaths.Add(InOutAssetPath, &bIsUnpackedPathAlreadyUsed);
 
 	if (bIsUnpackedPathAlreadyUsed)
 	{
@@ -779,7 +776,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 
 		while (bIsUnpackedPathAlreadyUsed)
 		{
-			FRegexMatcher Matcher(Pattern, OutAssetPath);
+			FRegexMatcher Matcher(Pattern, InOutAssetPath);
 
 			if (Matcher.FindNext())
 			{
@@ -787,20 +784,20 @@ bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 				// the index
 				const int32 ExistingNameIndex = FCString::Atoi(*Matcher.GetCaptureGroup(2));
 
-				OutAssetPath = FString::Format(TEXT("{0}_{1}"), { Matcher.GetCaptureGroup(1), ExistingNameIndex + 1 });
+				InOutAssetPath = FString::Format(TEXT("{0}_{1}"), { Matcher.GetCaptureGroup(1), ExistingNameIndex + 1 });
 			}
 			else
 			{
 				// Append a new index to the name, starting at 2
-				OutAssetPath = OutAssetPath + TEXT("_2");
+				InOutAssetPath = InOutAssetPath + TEXT("_2");
 			}
 
 			// Try to add the new name to see if it's unique
-			OutUnpackedAssetPaths.Add(OutAssetPath, &bIsUnpackedPathAlreadyUsed);
+			OutUnpackedAssetPaths.Add(InOutAssetPath, &bIsUnpackedPathAlreadyUsed);
 		}
 	}
 
-	return TryMoveObjectToAssetPackage(Object, OutAssetPath);
+	return TryMoveObjectToAssetPackage(Object, InOutAssetPath);
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(

@@ -2,6 +2,7 @@
 
 #include "MetaHumanItemEditorPipeline.h"
 
+#include "MetaHumanCharacterPalette.h"
 #include "MetaHumanItemPipeline.h"
 
 #include "HAL/Event.h"
@@ -16,7 +17,7 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 	EMetaHumanCharacterPaletteBuildQuality Quality,
 	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
-	FInstancedStruct& OutBuildOutput) const
+	FMetaHumanPaletteBuiltData& OutBuiltData) const
 {
 	FSharedEventRef Event;
 
@@ -28,13 +29,61 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 		TargetPlatform,
 		OuterForGeneratedObjects,
 		FOnBuildComplete::CreateLambda(
-			[&OutBuildOutput, Event](FInstancedStruct&& BuildOutput)
+			[&OutBuiltData, Event](FMetaHumanPaletteBuiltData&& BuiltData)
 			{
-				OutBuildOutput = MoveTemp(BuildOutput);
+				OutBuiltData = MoveTemp(BuiltData);
 				Event->Trigger();
 			}));
 
 	Event->Wait();
+}
+
+bool UMetaHumanItemEditorPipeline::TryUnpackItemAssets(
+	TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+	const FMetaHumanPaletteItemPath& BaseItemPath,
+	TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& ItemBuiltData,
+	const FString& UnpackFolder,
+	const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const
+{
+	// TODO: Unpack sub-items first
+
+	for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : ItemBuiltData[BaseItemPath].BuiltData.Metadata)
+	{
+		if (!AssetMetadata.Object)
+		{
+			continue;
+		}
+
+		FString AssetPackagePath = UnpackFolder;
+
+		if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
+		{
+			if (AssetMetadata.bSubfolderIsAbsolute)
+			{
+				AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
+			}
+			else
+			{
+				AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
+			}
+		}
+
+		if (!AssetMetadata.PreferredName.IsEmpty())
+		{
+			AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
+		}
+		else
+		{
+			AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
+		}
+
+		if (!TryUnpackObjectDelegate.Execute(AssetMetadata.Object, AssetPackagePath))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 TNotNull<const UMetaHumanItemPipeline*> UMetaHumanItemEditorPipeline::GetRuntimePipeline() const

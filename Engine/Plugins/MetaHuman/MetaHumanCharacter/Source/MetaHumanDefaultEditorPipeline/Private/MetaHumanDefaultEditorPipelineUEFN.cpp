@@ -131,7 +131,10 @@ UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
 	bCopyCommonAssets = true;
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHumanCollection* InCharacterPalette, const FOnUnpackComplete& InOnComplete) const
+void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
+	TNotNull<UMetaHumanCollection*> InCharacterPalette, 
+	FMetaHumanCollectionBuiltData& InCollectionBuiltData,
+	const FOnUnpackComplete& InOnComplete) const
 {
 	// Override the common dependencies path for UEFN export
 	// TODO: Read this from the MetaHumanSDK?
@@ -140,7 +143,7 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 	MountingPoint = FPackageName::GetPackageMountPoint(InCharacterPalette->GetUnpackFolder(), bWithoutSlashes).ToString();
 	const_cast<UMetaHumanDefaultEditorPipelineUEFN*>(this)->CommonAssetsPath.Path =  MountingPoint / TEXT("MetaHumans/Common");
 
-	Super::UnpackCharacterPaletteAssets(InCharacterPalette, InOnComplete);
+	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
 
 	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	TSharedPtr<const FMetaHumanCollectionBuiltData> BuiltData = InCharacterPalette->GetPlatformBuiltData(*RunningPlatform);
@@ -163,61 +166,73 @@ void UMetaHumanDefaultEditorPipelineUEFN::UnpackCharacterPaletteAssets(UMetaHuma
 			continue;
 		}
 
+		const FMetaHumanPipelineBuiltDataForSlot* ItemBuildOutput = BuiltData->PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(Item.GetItemKey()));
+		if (!ItemBuildOutput)
+		{
+			continue;
+		}
+
 		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			// Save all generated assets since we are targeting UEFN and the plugin will get unloaded
-			if (const FMetaHumanPartSlotBuildOutput* CharacterSlotOutput = BuiltData->SlotBuildOutput.Find(UE::MetaHuman::CharacterPipelineSlots::Character))
+			const FMetaHumanCharacterPartOutput& CharacterOutputStruct = ItemBuildOutput->BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
+
+			FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
+			SavingPackagesTask.MakeDialog();
+
+			for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
 			{
-				for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& CharacterItem : CharacterSlotOutput->Items)
+				UObject* Object = Metadata.Object;
+
+				UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
+
+				if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 				{
-					const FMetaHumanCharacterPartOutput& CharacterOutputStruct = CharacterItem.Value.Get<FMetaHumanCharacterPartOutput>();
-
-					FScopedSlowTask SavingPackagesTask(CharacterOutputStruct.GeneratedAssets.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
-					SavingPackagesTask.MakeDialog();
-
-					for (const FMetaHumanGeneratedAssetMetadata& Metadata : CharacterOutputStruct.GeneratedAssets.Metadata)
-					{
-						UObject* Object = Metadata.Object;
-
-						UE::MetaHuman::Private::RemovePathTracingQualitySwitches(Object);
-
-						if (UTexture2D* Texture = Cast<UTexture2D>(Object))
-						{
-							UE::MetaHuman::Private::ResizeTexture(Texture);
-						}
-						else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
-						{
-							// Trying the solution from UE-23902
-							// Call PostEditChange to regenerate material proxies
-							Material->PostEditChange();
-						}
-
-						SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
-
-						UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
-					}
+					UE::MetaHuman::Private::ResizeTexture(Texture);
 				}
+				else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
+				{
+					// Trying the solution from UE-23902
+					// Call PostEditChange to regenerate material proxies
+					Material->PostEditChange();
+				}
+
+
+				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
+
+				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
 			}
 		}
-		else if (const FMetaHumanPartSlotBuildOutput* SlotOutput = BuiltData->SlotBuildOutput.Find(RealSlotName.GetValue()))
+		else if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
 		{
-			for (const TPair<FMetaHumanPaletteItemKey, FInstancedStruct>& SlotItem : SlotOutput->Items)
+			const FMetaHumanMeshPartOutput& MeshOutputStruct = ItemBuildOutput->BuiltData.BuildOutput.Get<FMetaHumanMeshPartOutput>();
+			UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
+			Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
+			Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
+		}
+		else
+		{
+			FScopedSlowTask SavingPackagesTask(ItemBuildOutput->BuiltData.Metadata.Num(), LOCTEXT("SavingAssetsTask", "Saving Assets"));
+			SavingPackagesTask.MakeDialog();
+
+			for (const FMetaHumanGeneratedAssetMetadata& Metadata : ItemBuildOutput->BuiltData.Metadata)
 			{
-				if (USkeletalMesh* Mesh = Cast<USkeletalMesh>(PrincipalAsset))
+				UObject* Object = Metadata.Object;
+
+				if (UTexture2D* Texture = Cast<UTexture2D>(Object))
 				{
-					const FMetaHumanMeshPartOutput& MeshOutputStruct = SlotItem.Value.Get<FMetaHumanMeshPartOutput>();
-					UE::MetaHuman::Private::SavePackageDirect(MeshOutputStruct.Mesh);
-					Algo::ForEach(MeshOutputStruct.BakedMaterials, UE::MetaHuman::Private::SavePackageDirect);
-					Algo::ForEach(MeshOutputStruct.OverrideMaterials, UE::MetaHuman::Private::SavePackageDirect);
+					UE::MetaHuman::Private::ResizeTexture(Texture);
 				}
-				else if (UGroomBindingAsset* GromBinding = Cast<UGroomBindingAsset>(PrincipalAsset))
+				else if (UMaterialInterface* Material = Cast<UMaterialInterface>(Object))
 				{
-					const FMetaHumanGroomPartOutput& GroomOutputStruct = SlotItem.Value.Get<FMetaHumanGroomPartOutput>();
-					for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UGroomBindingAsset>>& GroomItemPair : GroomOutputStruct.CharacterGroomBindings)
-					{
-						UE::MetaHuman::Private::SavePackageDirect(GroomItemPair.Value);
-					}
+					// Trying the solution from UE-23902
+					// Call PostEditChange to regenerate material proxies
+					Material->PostEditChange();
 				}
+
+				SavingPackagesTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("SavingAsset", "Saving Asset '{0}'"), FText::FromName(GetFNameSafe(Object))));
+
+				UE::MetaHuman::Private::SavePackageDirect(Metadata.Object);
 			}
 		}
 	}
