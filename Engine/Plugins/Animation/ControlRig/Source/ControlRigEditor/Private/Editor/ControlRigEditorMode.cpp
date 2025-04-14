@@ -20,6 +20,7 @@
 #include "Editor/RigVMCompilerResultsTabSummoner.h"
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMFindReferencesTabSummoner.h"
+#include "Editor/RigOverrideListTabSummoner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 FControlRigLegacyEditorMode::FControlRigLegacyEditorMode(const TSharedRef<FControlRigLegacyEditor>& InControlRigEditor, bool bCreateDefaultLayout)
@@ -159,7 +160,11 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 
 	TabFactories.RegisterFactory(MakeShared<FModularRigModelTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
-	
+	if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+	{
+		TabFactories.RegisterFactory(MakeShared<FRigOverrideListTabSummoner>(InControlRigEditor));
+	}
+
 	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
 		->AddArea
 		(
@@ -375,7 +380,11 @@ FModularRigEditorMode::FModularRigEditorMode(const TSharedRef<FControlRigEditor>
 
 	TabFactories.RegisterFactory(MakeShared<FModularRigModelTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
-	
+	if(CVarRigVMEnablePinOverrides.GetValueOnAnyThread())
+	{
+		TabFactories.RegisterFactory(MakeShared<FRigOverrideListTabSummoner>(InControlRigEditor));
+	}
+
 	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.3")
 		->AddArea
 		(

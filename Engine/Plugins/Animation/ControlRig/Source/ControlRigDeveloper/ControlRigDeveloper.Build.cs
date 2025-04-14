@@ -57,6 +57,13 @@ namespace UnrealBuildTool.Rules
 					}
                 );
 
+                PublicDependencyModuleNames.AddRange(
+	                new string[]
+	                {
+		                "AnimationEditorWidgets",
+	                }
+                );
+
                 PrivateIncludePathModuleNames.Add("ControlRigEditor");
                 DynamicallyLoadedModuleNames.Add("ControlRigEditor");
             }

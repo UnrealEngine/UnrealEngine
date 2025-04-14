@@ -22,6 +22,7 @@
 
 #if WITH_EDITOR
 #include "Kismet2/CompilerResultsLog.h"
+#include "Overrides/SOverrideListWidget.h"
 #endif
 
 #include "ControlRigBlueprint.generated.h"
@@ -216,6 +217,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Control Rig Blueprint")
 	void UpdateExposedModuleConnectors() const;
+
+#if WITH_EDITOR
+	TArray<FOverrideStatusSubject> GetOverrideSubjects() const;
+	uint32 GetOverrideSubjectsHash() const;
+#endif
 	
 protected:
 
