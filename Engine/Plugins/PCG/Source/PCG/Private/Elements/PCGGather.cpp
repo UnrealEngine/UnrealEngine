@@ -89,16 +89,18 @@ bool FPCGGatherElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGatherElement::Execute);
 
-	FPCGDataCollection GatheredData;
-	const UPCGGatherSettings* Settings = Context->GetInputSettings<UPCGGatherSettings>();
-	check(Settings);
-
-	for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
+	if (const UPCGGatherSettings* Settings = Context->GetInputSettings<UPCGGatherSettings>())
 	{
-		GatheredData += PCGGather::GatherDataForPin(Context->InputData, PinLabel);
+		for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
+		{
+			Context->OutputData += PCGGather::GatherDataForPin(Context->InputData, PinLabel);
+		}
 	}
-
-	Context->OutputData = GatheredData;
+	else
+	{
+		// If running settings-less, just gather from default primary input pin.
+		Context->OutputData = PCGGather::GatherDataForPin(Context->InputData, PCGPinConstants::DefaultInputLabel);
+	}
 
 	return true;
 }
