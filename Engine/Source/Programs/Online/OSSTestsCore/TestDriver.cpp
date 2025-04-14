@@ -58,43 +58,73 @@ void FTestPipeline::operator()(IOnlineSubsystem* Subsystem)
 	}
 
 	FStepPtr& CurrentStep = TestSteps.HeapTop();
-	switch (CurrentStep->Tick(Subsystem))
+
+	if (CurrentStep->StepWaitsForCompletion())
 	{
-
-	case FStep::EContinuance::Done:
-		// Retain the completed steps for those which have long term notify handlers.
-		CompletedSteps.Emplace(MoveTemp(CurrentStep));
-		TestSteps.RemoveAt(0);
-		break;
-
-	default:
-
-		if (FTimespan::FromSeconds(CurrentTime - PipelineStartTime).GetTicks() >= PipelineTimeout.GetTicks())
+		if (CheckStepTimedOut(CurrentStep, CurrentTime, Subsystem))
 		{
-			Driver.SetDriverTimedOut(true);
-			if (CurrentStep->IsOptional())
+			return;
+		}
+
+		if (CurrentStep->Tick(Subsystem) == FStep::EContinuance::Done)
+		{
+			CompletedSteps.Emplace(MoveTemp(CurrentStep));
+			TestSteps.RemoveAt(0);
+		}
+		else
+		{
+			return; // Wait until state is Done
+		}
+	}
+	else
+	{
+		switch (CurrentStep->Tick(Subsystem))
+		{
+
+		case FStep::EContinuance::Done:
+			// Retain the completed steps for those which have long term notify handlers.
+			CompletedSteps.Emplace(MoveTemp(CurrentStep));
+			TestSteps.RemoveAt(0);
+			break;
+
+		default:
+
+			if (CheckStepTimedOut(CurrentStep, CurrentTime, Subsystem))
 			{
-				// Mark only this step as timed out.
-				// Retain the timed-out steps since the callback has yet to be handled.
-				TimedoutSteps.Emplace(MoveTemp(CurrentStep));
-				TestSteps.RemoveAt(0);
-			}
-			else
-			{
-				// Mark all remaining steps as timed out.
-				while (!TestSteps.IsEmpty())
-				{
-					FTestPipeline::FStepPtr& ExistingStep = TestSteps.HeapTop();
-					// Retain the timed-out steps since the callback may not have been handled.
-					TimedoutSteps.Emplace(MoveTemp(ExistingStep));
-					TestSteps.RemoveAt(0);
-				}
-				Driver.MarkComplete(Subsystem);
 				return;
 			}
+			break;
 		}
-		break;
 	}
+}
+
+bool FTestPipeline::CheckStepTimedOut(FStepPtr& CurrentStep, double CurrentTime, IOnlineSubsystem* Subsystem)
+{
+	if (FTimespan::FromSeconds(CurrentTime - PipelineStartTime).GetTicks() >= PipelineTimeout.GetTicks())
+	{
+		Driver.SetDriverTimedOut(true);
+		if (CurrentStep->IsOptional())
+		{
+			// Mark only this step as timed out.
+			// Retain the timed-out steps since the callback has yet to be handled.
+			TimedoutSteps.Emplace(MoveTemp(CurrentStep));
+			TestSteps.RemoveAt(0);
+		}
+		else
+		{
+			// Mark all remaining steps as timed out.
+			while (!TestSteps.IsEmpty())
+			{
+				FTestPipeline::FStepPtr& ExistingStep = TestSteps.HeapTop();
+				// Retain the timed-out steps since the callback may not have been handled.
+				TimedoutSteps.Emplace(MoveTemp(ExistingStep));
+				TestSteps.RemoveAt(0);
+			}
+			Driver.MarkComplete(Subsystem);
+			return true;
+		}
+	}
+	return false;
 }
 
 void FTestPipeline::OnPreRelease()

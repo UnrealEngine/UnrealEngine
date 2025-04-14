@@ -151,9 +151,12 @@ FString FOnlineSubsystemTestBaseFixture::GetLoginCredentialCategory() const
 	return FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
 }
 
-FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 NumUsersToLogin) const
+FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 NumUsersToLogin, bool MultiLogin) const
 {
-	REQUIRE(NumLocalUsers == -1); // Don't call GetLoginPipeline more than once per test
+	if (!MultiLogin)
+	{
+		REQUIRE(NumLocalUsers == -1); // Don't call GetLoginPipeline more than once per test
+	}
 	NumLocalUsers = NumUsersToLogin;
 	NumUsersToLogout = NumUsersToLogin;
 

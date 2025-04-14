@@ -149,7 +149,7 @@ protected:
 
 	TArray<FOnlineAccountCredentials> GetCredentials(int32 TestAccountIndex, int32 NumUsers) const;
 
-	FTestPipeline& GetLoginPipeline(uint32 NumUsersToLogin = 1) const;
+	FTestPipeline& GetLoginPipeline(uint32 NumUsersToLogin = 1, bool MultiLogin = false) const;
 	FTestPipeline& GetPipeline() const;
 
 	/* Returns the ini login category name for the configured service */
