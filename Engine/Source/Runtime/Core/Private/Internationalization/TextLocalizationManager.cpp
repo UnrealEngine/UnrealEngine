@@ -1201,7 +1201,19 @@ void FTextLocalizationManager::WaitForAsyncTasks()
 	}
 }
 
-void FTextLocalizationManager::RefreshResources()
+void FTextLocalizationManager::NotifyWhenAsyncTasksCompleted(TUniqueFunction<void()>&& Notification)
+{
+	if (AsyncLocalizationTask)
+	{
+		QueueAsyncTask(MoveTemp(Notification));
+	}
+	else
+	{
+		Notification();
+	}
+}
+
+void FTextLocalizationManager::RefreshResources(TUniqueFunction<void()>&& Notification)
 {
 	ELocalizationLoadFlags LocLoadFlags = ELocalizationLoadFlags::None;
 	LocLoadFlags |= (WITH_EDITOR ? ELocalizationLoadFlags::Editor : ELocalizationLoadFlags::None);
@@ -1210,20 +1222,28 @@ void FTextLocalizationManager::RefreshResources()
 	LocLoadFlags |= ELocalizationLoadFlags::Native;
 	LocLoadFlags |= ELocalizationLoadFlags::Additional;
 
-	LoadLocalizationResourcesForCulture_Async(FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags);
+	LoadLocalizationResourcesForCulture_Async(FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags, MoveTemp(Notification));
 }
 
-void FTextLocalizationManager::HandleLocalizationTargetsMounted(TArrayView<const FString> LocalizationTargetPaths)
+void FTextLocalizationManager::HandleLocalizationTargetsMounted(TArrayView<const FString> LocalizationTargetPaths, TUniqueFunction<void()>&& Notification)
 {
 	if (!IsInitialized() || LocalizationTargetPaths.IsEmpty())
 	{
 		// If we've not yet loaded localization data then there's nothing to do
+		if (Notification)
+		{
+			Notification();
+		}
 		return;
 	}
 
 	// Nothing to do?
 	if (!FTextLocalizationManager::IsDisplayStringSupportEnabled())
 	{
+		if (Notification)
+		{
+			Notification();
+		}
 		return;
 	}
 
@@ -1247,25 +1267,33 @@ void FTextLocalizationManager::HandleLocalizationTargetsMounted(TArrayView<const
 
 	const TArray<FString> PrioritizedCultureNames = FInternationalization::Get().GetPrioritizedCultureNames(FInternationalization::Get().GetCurrentLanguage()->GetName());
 
-	LoadLocalizationTargetsForPrioritizedCultures_Async(LocalizationTargetPaths, PrioritizedCultureNames, LocLoadFlags);
+	LoadLocalizationTargetsForPrioritizedCultures_Async(LocalizationTargetPaths, PrioritizedCultureNames, LocLoadFlags, MoveTemp(Notification));
 }
 
-void FTextLocalizationManager::HandleLocalizationTargetsUnmounted(TArrayView<const FString> LocalizationTargetPaths)
+void FTextLocalizationManager::HandleLocalizationTargetsUnmounted(TArrayView<const FString> LocalizationTargetPaths, TUniqueFunction<void()>&& Notification)
 {
 	if (!IsInitialized() || LocalizationTargetPaths.IsEmpty())
 	{
 		// If we've not yet loaded localization data then there's nothing to do
+		if (Notification)
+		{
+			Notification();
+		}
 		return;
 	}
 	
 	// Nothing to do?
 	if (!FTextLocalizationManager::IsDisplayStringSupportEnabled())
 	{
+		if (Notification)
+		{
+			Notification();
+		}
 		return;
 	}
 
 	// Async update the live table
-	QueueAsyncTask([LocalizationTargetPaths = TArray<FString>(LocalizationTargetPaths)]()
+	QueueAsyncTask([LocalizationTargetPaths = TArray<FString>(LocalizationTargetPaths), Notification = MoveTemp(Notification)]()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTextLocalizationManager::HandleLocalizationTargetsUnmounted);
 		LLM_SCOPE_BYNAME(TEXT("Localization/DisplayStrings"));
@@ -1295,6 +1323,11 @@ void FTextLocalizationManager::HandleLocalizationTargetsUnmounted(TArrayView<con
 
 		// Allow any lingering texts that were referencing the unloaded display strings to release their references
 		TLM.DirtyTextRevision();
+
+		if (Notification)
+		{
+			Notification();
+		}
 	});
 }
 
@@ -1366,11 +1399,15 @@ void FTextLocalizationManager::LoadLocalizationResourcesForCulture_Sync(TArrayVi
 	LoadLocalizationResourcesForPrioritizedCultures_Sync(AvailableTextSources, FInternationalization::Get().GetPrioritizedCultureNames(CultureName), LocLoadFlags);
 }
 
-void FTextLocalizationManager::LoadLocalizationResourcesForCulture_Async(const FString& CultureName, const ELocalizationLoadFlags LocLoadFlags)
+void FTextLocalizationManager::LoadLocalizationResourcesForCulture_Async(const FString& CultureName, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification)
 {
-	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, CultureName, LocLoadFlags]()
+	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, CultureName, LocLoadFlags, Notification = MoveTemp(Notification)]()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForCulture_Sync(AvailableTextSources, CultureName, LocLoadFlags);
+		if (Notification)
+		{
+			Notification();
+		}
 	});
 }
 
@@ -1482,11 +1519,15 @@ void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Syn
 	}
 }
 
-void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Async(TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags)
+void FTextLocalizationManager::LoadLocalizationTargetsForPrioritizedCultures_Async(TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification)
 {
-	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, LocalizationTargetPaths = TArray<FString>(LocalizationTargetPaths), PrioritizedCultureNames = TArray<FString>(PrioritizedCultureNames), LocLoadFlags]()
+	QueueAsyncTask([AvailableTextSources = LocalizedTextSources, LocalizationTargetPaths = TArray<FString>(LocalizationTargetPaths), PrioritizedCultureNames = TArray<FString>(PrioritizedCultureNames), LocLoadFlags, Notification = MoveTemp(Notification)]()
 	{
-		FTextLocalizationManager::Get().LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, LocalizationTargetPaths, PrioritizedCultureNames, LocLoadFlags);;
+		FTextLocalizationManager::Get().LoadLocalizationTargetsForPrioritizedCultures_Sync(AvailableTextSources, LocalizationTargetPaths, PrioritizedCultureNames, LocLoadFlags);
+		if (Notification)
+		{
+			Notification();
+		}
 	});
 }
 

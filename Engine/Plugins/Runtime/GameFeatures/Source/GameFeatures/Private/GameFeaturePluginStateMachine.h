@@ -291,6 +291,9 @@ struct FGameFeaturePluginStateMachineProperties
 	/** The desired state during a transition. */
 	FGameFeaturePluginStateRange Destination;
 
+	/** Whether this plugin has an async localization load in-flight */
+	bool bIsLoadingLocalizationData : 1 = false;
+
 	/** Tracks whether or not this state machine added the plugin to the plugin manager. */
 	bool bAddedPluginToManager : 1 = false;
 
@@ -300,13 +303,13 @@ struct FGameFeaturePluginStateMachineProperties
 	/** Whether this state machine should attempt to cancel the current transition */
 	bool bTryCancel : 1 = false;
 
-	TArray<FName> AddedPrimaryAssetTypes;
+	/** Tracks if the current state was batch processed */
+	bool bWasBatchProcessed : 1 = false;
 
 	/** Batch Processing handle if requested for batch processed */
 	FDelegateHandle BatchProcessingHandle;
 
-	/** Tracks if the current state was batch processed */
-	bool bWasBatchProcessed : 1 = false;
+	TArray<FName> AddedPrimaryAssetTypes;
 
 	/** The data asset describing this game feature */
 	UPROPERTY(Transient)

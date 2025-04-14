@@ -541,17 +541,27 @@ public:
 	/**
 	 * Start loading localization data for an explicitly loaded plugin that has previously been mounted via one of the MountExplicitlyLoadedPlugin functions.
 	 * @note Localization data is ref-counted, so this should be paired with a call to UnmountExplicitlyLoadedPluginLocalizationData.
+	 * 
+	 * @param PluginName The name of the plugin to load the localization data for.
+	 * @param Notification An optional notification function to call when the localization data load has finished (from any thread), or immediately if there was no localization data to load.
+	 *            bLoadedLocalization corresponds to the return value of this function.
+	 * 
 	 * @return True if localization data started to load, or false if the plugin was missing or had no localization data to load.
 	 */
-	virtual bool MountExplicitlyLoadedPluginLocalizationData(const FString& PluginName) = 0;
+	virtual bool MountExplicitlyLoadedPluginLocalizationData(const FString& PluginName, TUniqueFunction<void(bool bLoadedLocalization, const FString& PluginName)>&& Notification = nullptr) = 0;
 
 	/**
 	 * Start unloading localization data for an explicitly loaded plugin that had its localization data mounted via MountExplicitlyLoadedPluginLocalizationData.
 	 * @note Localization data is ref-counted, so this should be paired with a call to MountExplicitlyLoadedPluginLocalizationData.
 	 * @note Localization data is also automatically (and regardless of ref-count) unloaded when calling UnmountExplicitlyLoadedPlugin.
+	 *
+	 * @param PluginName The name of the plugin to unload the localization data for.
+	 * @param Notification An optional notification function to call when the localization data unload has finished (from any thread), or immediately if there was no localization data to unload.
+	 *            bUnloadedLocalization corresponds to the return value of this function.
+	 *
 	 * @return True if localization data started to unload, or false if the plugin was missing or had no localization data to unload.
 	 */
-	virtual bool UnmountExplicitlyLoadedPluginLocalizationData(const FString& PluginName) = 0;
+	virtual bool UnmountExplicitlyLoadedPluginLocalizationData(const FString& PluginName, TUniqueFunction<void(bool bUnloadedLocalization, const FString& PluginName)>&& Notification = nullptr) = 0;
 
 	/**
 	 * Marks an explicitly loaded plugin as disabled, unmounts its content (does not work on plugins with compiled modules).

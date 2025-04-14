@@ -3261,7 +3261,7 @@ bool FPluginManager::MountExplicitlyLoadedPlugin_FromDescriptor(const FPluginRef
 	return TryMountExplicitlyLoadedPluginVersion(DescribedPlugin);
 }
 
-bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& PluginName)
+bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& PluginName, TUniqueFunction<void(bool bLoadedLocalization, const FString& PluginName)>&& Notification)
 {
 	TSharedPtr<FPlugin> Plugin = FindPluginInstance(PluginName);
 
@@ -3270,6 +3270,10 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	{
 		// Does not exist or is not mounted
 		UE_LOG(LogPluginManager, Error, TEXT("Cannot mount plugin localization for '%s' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?"), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3277,6 +3281,10 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	{
 		// Not supported
 		UE_LOG(LogPluginManager, Warning, TEXT("Cannot mount plugin localization for '%s' as the plugin isn't explicitly loaded."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3285,6 +3293,10 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 		// Already loaded
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to mount plugin localization for '%s' as it was already referenced (ref-count: %d -> %d)."), *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount + 1);
 		++Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount;
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3292,6 +3304,10 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	{
 		// Nothing to load
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to mount plugin localization for '%s' as the plugin has no localization targets defined."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3301,11 +3317,21 @@ bool FPluginManager::MountExplicitlyLoadedPluginLocalizationData(const FString& 
 	// Notify that additional localization data should be loaded
 	TArray<FString> AdditionalLocResPaths;
 	PluginLocalizationUtils::GetLocalizationPathsForPlugin(*Plugin, AdditionalLocResPaths);
-	FTextLocalizationManager::Get().HandleLocalizationTargetsMounted(AdditionalLocResPaths);
+	if (Notification)
+	{
+		FTextLocalizationManager::Get().HandleLocalizationTargetsMounted(AdditionalLocResPaths, [PluginName, Notification = MoveTemp(Notification)]()
+		{
+			Notification(true, PluginName);
+		});
+	}
+	else
+	{
+		FTextLocalizationManager::Get().HandleLocalizationTargetsMounted(AdditionalLocResPaths);
+	}
 	return true;
 }
 
-bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString& PluginName)
+bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString& PluginName, TUniqueFunction<void(bool bUnloadedLocalization, const FString& PluginName)>&& Notification)
 {
 	TSharedPtr<FPlugin> Plugin = FindPluginInstance(PluginName);
 
@@ -3314,6 +3340,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	{
 		// Does not exist or is not mounted
 		UE_LOG(LogPluginManager, Error, TEXT("Cannot unmount plugin localization for '%s' as the plugin is unknown or not mounted. Did you forget to call MountExplicitlyLoadedPlugin?"), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3321,6 +3351,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	{
 		// Not supported
 		UE_LOG(LogPluginManager, Warning, TEXT("Cannot unmount plugin localization for '%s' as the plugin isn't explicitly loaded."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3329,6 +3363,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 		// Not possible to unload yet
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as it is still referenced (ref-count: %d -> %d)."), *PluginName, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount, Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount - 1);
 		--Plugin->ExplicitlyLoadedLocalizationDataMountedRefCount;
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3336,6 +3374,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	{
 		// Already unloaded
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the localization data was not mounted."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3343,6 +3385,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	{
 		// Nothing to load
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the plugin has no localization targets defined."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3350,6 +3396,10 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	{
 		// Exiting; unloading will be handled by the engine shutdown
 		UE_LOG(LogPluginManager, Verbose, TEXT("Ignoring request to unmount plugin localization for '%s' as the engine is exiting."), *PluginName);
+		if (Notification)
+		{
+			Notification(false, PluginName);
+		}
 		return false;
 	}
 
@@ -3359,7 +3409,17 @@ bool FPluginManager::UnmountExplicitlyLoadedPluginLocalizationData(const FString
 	// Notify that additional localization data should be unloaded
 	TArray<FString> AdditionalLocResPaths;
 	PluginLocalizationUtils::GetLocalizationPathsForPlugin(*Plugin, AdditionalLocResPaths);
-	FTextLocalizationManager::Get().HandleLocalizationTargetsUnmounted(AdditionalLocResPaths);
+	if (Notification)
+	{
+		FTextLocalizationManager::Get().HandleLocalizationTargetsUnmounted(AdditionalLocResPaths, [PluginName, Notification = MoveTemp(Notification)]()
+		{
+			Notification(true, PluginName);
+		});
+	}
+	else
+	{
+		FTextLocalizationManager::Get().HandleLocalizationTargetsUnmounted(AdditionalLocResPaths);
+	}
 	return true;
 }
 

@@ -118,6 +118,37 @@ namespace UE::GameFeatures
 		return !GIsEditor && bDeferLocalizationDataLoad;
 	}
 
+	void MountLocalizationData(UGameFeaturePluginStateMachine* CurrentMachine, FGameFeaturePluginStateMachineProperties& StateProperties)
+	{
+		check(IsInGameThread());
+		check(CurrentMachine && &CurrentMachine->GetProperties() == &StateProperties);
+
+		StateProperties.bIsLoadingLocalizationData = true;
+		IPluginManager::Get().MountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName, [WeakMachine = TWeakObjectPtr<UGameFeaturePluginStateMachine>(CurrentMachine), &StateProperties](bool bLoadedLocalization, const FString& PluginName)
+		{
+			if (IsInGameThread())
+			{
+				if (UGameFeaturePluginStateMachine* StateMachine = WeakMachine.Get();
+					StateMachine && ensureAlways(&StateMachine->GetProperties() == &StateProperties))
+				{
+					StateProperties.bIsLoadingLocalizationData = false;
+				}
+			}
+			else
+			{
+				ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakMachine, &StateProperties]()
+				{
+					if (UGameFeaturePluginStateMachine* StateMachine = WeakMachine.Get();
+						StateMachine && ensureAlways(&StateMachine->GetProperties() == &StateProperties))
+					{
+						StateProperties.bIsLoadingLocalizationData = false;
+						StateProperties.OnRequestUpdateStateMachine.ExecuteIfBound();
+					}
+				});
+			}
+		});
+	}
+
 	bool ShouldSkipVerify(const FString& PluginName)
 	{
 		static const FAsciiSet Wildcards("*?");
@@ -2488,7 +2519,8 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 			verify(IPluginManager::Get().MountExplicitlyLoadedPlugin(StateProperties.PluginName));
 			if (!UE::GameFeatures::ShouldDeferLocalizationDataLoad())
 			{
-				IPluginManager::Get().MountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
+				UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
+				UE::GameFeatures::MountLocalizationData(CurrentMachine, StateProperties);
 			}
 			if (bManuallyOpenPluginShaderLibrary)
 			{
@@ -2502,7 +2534,8 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		verify(IPluginManager::Get().MountExplicitlyLoadedPlugin(StateProperties.PluginName));
 		if (!UE::GameFeatures::ShouldDeferLocalizationDataLoad())
 		{
-			IPluginManager::Get().MountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
+			UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
+			UE::GameFeatures::MountLocalizationData(CurrentMachine, StateProperties);
 		}
 
 		// Now load the shader lib in the background
@@ -3347,7 +3380,10 @@ struct FGameFeaturePluginState_Unloading : public FGameFeaturePluginState
 
 	virtual void BeginState() override
 	{
-		IPluginManager::Get().UnmountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
+		if (UE::GameFeatures::ShouldDeferLocalizationDataLoad())
+		{
+			IPluginManager::Get().UnmountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
+		}
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
@@ -3396,7 +3432,11 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 		TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Loading_Begin);
 		check(StateProperties.GameFeatureData);
 
-		IPluginManager::Get().MountExplicitlyLoadedPluginLocalizationData(StateProperties.PluginName);
+		if (UE::GameFeatures::ShouldDeferLocalizationDataLoad())
+		{
+			UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
+			UE::GameFeatures::MountLocalizationData(CurrentMachine, StateProperties);
+		}
 
 		BundleHandle = LoadGameFeatureBundles(StateProperties.GameFeatureData);
 	}
@@ -3729,6 +3769,12 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 		check(GEngine);
 		check(StateProperties.GameFeatureData);
 
+		// If this plugin caused localization data to load, we need that load to finish before marking it as active
+		if (StateProperties.bIsLoadingLocalizationData)
+		{
+			return;
+		}
+
 		if (IsWaitingForBatchProcessing())
 		{
 			return;
@@ -3747,15 +3793,6 @@ struct FGameFeaturePluginState_Activating : public FGameFeaturePluginState
 			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating_SendEvents);
 			FGameFeatureActivatingContext Context;
 			UGameFeaturesSubsystem::Get().OnGameFeatureActivating(StateProperties.GameFeatureData, StateProperties.PluginName, Context, StateProperties.PluginIdentifier);
-		}
-
-		// @TODO: non-blocking wait here?
-		// If this plugin caused localization data to load, wait for that here before marking it as active
-		if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(StateProperties.PluginName);
-			Plugin && Plugin->GetDescriptor().bExplicitlyLoaded && Plugin->GetDescriptor().LocalizationTargets.Num() > 0)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(GFP_Activating_WaitForLoc);
-			FTextLocalizationManager::Get().WaitForAsyncTasks();
 		}
 
 		StateStatus.SetTransition(EGameFeaturePluginState::Active);

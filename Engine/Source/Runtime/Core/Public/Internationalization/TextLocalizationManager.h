@@ -221,6 +221,7 @@ public:
 
 	/**
 	 * Wait for any current async tasks to finish.
+	 * @see NotifyWhenAsyncTasksCompleted for an non-blocking version.
 	 * 
 	 * Async tasks will be started for anything that loads localization data (eg, initialization, language changes, requests to refresh the localization data, requests 
 	 * to load additional localization data for chunked targets, or requests to load additional localization data for explicitly loaded plugins).
@@ -232,24 +233,31 @@ public:
 	CORE_API void WaitForAsyncTasks();
 
 	/**
-	 * Reloads resources for the current culture.
-	 * @note The loading is async, see WaitUntilLoadingCompletes.
+	 * Call the given function when any current async tasks have finished.
+	 * @note The notification may be called from any thread, to avoid blocking other async tasks in the queue while waiting for a given thread to be available.
+	 * @see WaitForAsyncTasks for a blocking version.
 	 */
-	CORE_API void RefreshResources();
+	CORE_API void NotifyWhenAsyncTasksCompleted(TUniqueFunction<void()>&& Notification);
+
+	/**
+	 * Reloads resources for the current culture.
+	 * @note The loading is async, see WaitForAsyncTasks/NotifyWhenAsyncTasksCompleted, or pass the optional notification callback.
+	 */
+	CORE_API void RefreshResources(TUniqueFunction<void()>&& Notification = nullptr);
 
 	/**
 	 * Called when paths containing additional localization target data (LocRes) are mounted, to allow the display strings to dynamically update without waiting for a refresh.
-	 * @note The loading is async, see WaitUntilLoadingCompletes.
+	 * @note The loading is async, see WaitForAsyncTasks/NotifyWhenAsyncTasksCompleted, or pass the optional notification callback.
 	 * @see FCoreDelegates::GatherAdditionalLocResPathsCallback.
 	 */
-	CORE_API void HandleLocalizationTargetsMounted(TArrayView<const FString> LocalizationTargetPaths);
+	CORE_API void HandleLocalizationTargetsMounted(TArrayView<const FString> LocalizationTargetPaths, TUniqueFunction<void()>&& Notification = nullptr);
 
 	 /**
 	  * Called when paths containing additional localization target data (LocRes) are unmounted, to allow the display strings to be unloaded.
-	  * @note The unloading is async, see WaitUntilLoadingCompletes.
+	  * @note The unloading is async, see WaitForAsyncTasks/NotifyWhenAsyncTasksCompleted, or pass the optional notification callback.
 	  * @see FCoreDelegates::GatherAdditionalLocResPathsCallback.
 	  */
-	CORE_API void HandleLocalizationTargetsUnmounted(TArrayView<const FString> LocalizationTargetPaths);
+	CORE_API void HandleLocalizationTargetsUnmounted(TArrayView<const FString> LocalizationTargetPaths, TUniqueFunction<void()>&& Notification = nullptr);
 
 	/**
 	 * Returns the current text revision number. This value can be cached when caching information from the text localization manager.
@@ -347,7 +355,7 @@ private:
 
 	/** Loads localization resources for the specified culture, optionally loading localization resources that are editor-specific or game-specific. */
 	void LoadLocalizationResourcesForCulture_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, const FString& CultureName, const ELocalizationLoadFlags LocLoadFlags);
-	void LoadLocalizationResourcesForCulture_Async(const FString& CultureName, const ELocalizationLoadFlags LocLoadFlags);
+	void LoadLocalizationResourcesForCulture_Async(const FString& CultureName, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification);
 
 	/** Loads localization resources for the specified prioritized cultures, optionally loading localization resources that are editor-specific or game-specific. */
 	void LoadLocalizationResourcesForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
@@ -355,7 +363,7 @@ private:
 
 	/** Loads the specified localization targets for the specified prioritized cultures, optionally loading localization resources that are editor-specific or game-specific. */
 	void LoadLocalizationTargetsForPrioritizedCultures_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
-	void LoadLocalizationTargetsForPrioritizedCultures_Async(TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags);
+	void LoadLocalizationTargetsForPrioritizedCultures_Async(TArrayView<const FString> LocalizationTargetPaths, TArrayView<const FString> PrioritizedCultureNames, const ELocalizationLoadFlags LocLoadFlags, TUniqueFunction<void()>&& Notification);
 
 	/** Loads the chunked localization resource data for the specified chunk */
 	void LoadChunkedLocalizationResources_Sync(TArrayView<const TSharedPtr<ILocalizedTextSource>> AvailableTextSources, const int32 ChunkId, const FString& PakFilename);
