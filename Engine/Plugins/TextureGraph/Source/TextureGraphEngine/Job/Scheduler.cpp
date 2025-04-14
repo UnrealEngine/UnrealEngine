@@ -10,7 +10,7 @@ DECLARE_CYCLE_STAT(TEXT("Scheduler_Update"), STAT_Scheduler_Update, STATGROUP_Te
 
 const double Scheduler::IdleTimeInterval = 500.0;
 const double Scheduler::IdleBusyTimeInterval = 1000.0;
-const double Scheduler::IdleBatchTimeLimit = 100.0;
+const double Scheduler::IdleBatchTimeLimit = 500.0;
 const double Scheduler::CurrentBatchWarningLimit = 2000.0;
 
 Scheduler::Scheduler()
@@ -235,7 +235,7 @@ AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index, bool bIsBusyUpdate)
 			if (Duration > IdleBatchTimeLimit)
 			{
 				bDidOffendTimeLimit = true;
-				UE_LOG(LogBatch, Warning, TEXT("Idle Batch [%s] time limit offense @ %f"), *Batch->GetName(), (float)Util::Time());
+				UE_LOG(LogBatch, Verbose, TEXT("Idle Batch [%s] time limit offense @ %0.2f ms [Max: %0.2f ms]"), *Batch->GetName(), (float)Duration, IdleBatchTimeLimit);
 			}
 
 			Batch->UpdateStats(EndTime, StartTime, bDidOffendTimeLimit);
@@ -294,7 +294,8 @@ void Scheduler::UpdateIdle(bool bForce, bool bIsBusyUpdate)
 
 	std::vector<AsyncJobResultPtr> Promises;
 
-	Promises.emplace_back(TextureGraphEngine::GetBlobber()->UpdateIdle());
+	if (!bIsBusyUpdate)
+		Promises.emplace_back(TextureGraphEngine::GetBlobber()->UpdateIdle());
 
 	/// Idle update for all the devices
 	for (size_t DeviceIndex = 0; DeviceIndex < TextureGraphEngine::GetDeviceManager()->GetNumDevices(); DeviceIndex++)

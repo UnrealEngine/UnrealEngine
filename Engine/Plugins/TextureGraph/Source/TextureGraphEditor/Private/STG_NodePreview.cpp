@@ -38,13 +38,11 @@ void FNodeViewer::UpdateTexture()
 		CurrentBlob->OnFinalise()
 			.then([this]()
 				{
-					UE_LOG(LogTemp, Log, TEXT("!!!Finalised. Combining!!!"));
 					const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(CurrentBlob);
 					return BlobTiled->CombineTiles(false, false);
 				})
 			.then([this]()
 				{
-					UE_LOG(LogTemp, Log, TEXT("!!!SETTING TEXTURE!!!"));
 					FIntPoint ImageSize = FIntPoint {(int32)CurrentBlob->GetWidth(), (int32)CurrentBlob->GetHeight()};
 					SetTexture(CurrentBlob);
 				});
@@ -397,13 +395,11 @@ void STG_NodePreviewWidget::Update() const
 				Blob->OnFinalise()
 					.then([Blob]()
 						{
-							UE_LOG(LogTemp, Log, TEXT("!!!Finalised. Combining!!!"));
 							const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(Blob);
 							return BlobTiled->CombineTiles(false, false);
 						})
 					.then([this, Blob]()
 						{
-							UE_LOG(LogTemp, Log, TEXT("!!!SETTING TEXTURE!!!"));
 							FIntPoint ImageSize = FIntPoint {(int32)Blob->GetWidth(), (int32)Blob->GetHeight()};
 							NodeViewer->SetTexture(Blob);
 							Viewport->ResetZoom(ImageSize);

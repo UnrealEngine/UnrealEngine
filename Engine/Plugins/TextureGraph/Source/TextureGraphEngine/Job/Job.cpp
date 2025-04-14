@@ -399,21 +399,21 @@ bool Job::CheckCached()
 	if (ExistingResult)
 	{
 		check(ExistingResult->IsTiled());
+		BufferDescriptor Desc = ExistingResult->GetDescriptor();
+		Desc.bIsTransient = IsDiscard();
 
-		if (ResultOrg)
-			ResultOrg->FinaliseFrom(ExistingResult.get());
-		else
-		{
-			BufferDescriptor Desc = ExistingResult->GetDescriptor();
-			Desc.bIsTransient = IsDiscard();
-			
+		if (!ResultOrg)
 			ResultOrg = std::make_shared<TiledBlob_Promise>(Desc, ExistingResult->Rows(), ExistingResult->Cols(), ExistingResult->Hash());
+
+		ExistingResult->OnFinalise().then([ResultOrg = this->ResultOrg, ExistingResult]() mutable
+		{
+			//check(ExistingResult->IsFinalised());
 			ResultOrg->FinaliseFrom(ExistingResult.get());
-		}
+		});
 
 		Result = TiledBlobRef(std::static_pointer_cast<TiledBlob>(ResultOrg), true, false);
-
 		FinalJobResult = std::make_shared<JobResult>(GetResultRef(), nullptr);
+
 		bIsCulled = true;
 
 		return true;
@@ -633,17 +633,15 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	if (!Result || Result->IsLateBound())
 		return false;
 
-	return false;
-
 	/// There is a bug in this code. It basically (incorrectly) treats a full (non-tiled) blob and tries to 
 	/// cull the job that generates it. Disabling for the time being as it's not a particular performance
 	/// deterrant. But this needs to be tweaked for these kinds of jobs (like T_Transform for instance)
-#if 0
 	check(Result->IsPromise());
 	TiledBlob_PromisePtr ResultPromise = GetResultPromise();
 	size_t NumRows = ResultPromise->Rows();
 	size_t NumCols = ResultPromise->Cols();
 	BlobPtrTiles Tiles(NumRows, NumCols);
+	std::vector<AsyncBlobResultPtr> Promises;
 
 	for (size_t RowId = 0; RowId < ResultPromise->Rows(); RowId++)
 	{
@@ -663,6 +661,9 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 			if (!TileBlob)
 				return false;
 
+			if (!TileBlob->IsFinalised())
+				Promises.emplace_back(TileBlob->OnFinalise());
+
 			UE_LOG(LogJob, VeryVerbose, TEXT("[Job - %s] matched tile: %d, %d"), *GetName(), (int32)RowId, (int32)ColId);
 
 			Tiles[RowId][ColId] = TileBlob;
@@ -672,9 +673,21 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	/// We get here then that means we have all the tiles
 	ResultPromise->SetTiles(Tiles);
 
-	/// Finalise the result if it hasn't been finalised yet
-	if (Result && !Result->IsFinalised())
-		Result->Finalise(true, 0);
+	if (!Promises.empty())
+	{
+		cti::when_all(Promises.begin(), Promises.end()).then([Result = this->Result]() mutable
+		{
+			/// Finalise the result if it hasn't been finalised yet
+			if (Result && !Result->IsFinalised())
+				Result->Finalise(true, 0);
+		});
+	}
+	else
+	{
+		/// Finalise the result if it hasn't been finalised yet
+		if (Result && !Result->IsFinalised())
+			Result->Finalise(true, 0);
+	}
 
 	UE_LOG(LogJob, Verbose, TEXT("[Job - %s] All tiles found. Marking as culled!"), *GetName());
 
@@ -689,7 +702,6 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	SetPromise(0);
 
 	return bIsCulled;
-#endif 
 }
 
 AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
