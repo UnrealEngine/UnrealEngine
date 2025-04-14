@@ -412,6 +412,9 @@ private:
 #endif // WITH_EDITOR
 	
 private:
+	/** When registering PAs, we might not have a PCG World Actor already registered (at runtime). In that case we'll look for a World Actor in the same level.*/
+	APCGWorldActor* GetPCGWorldActorForPartitionActor(APCGPartitionActor* InActor);
+
 	void CancelGeneration(UPCGComponent* Component, bool bCleanupUnusedResources);
 
 	UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId);
@@ -439,9 +442,9 @@ private:
 	/** Functions will be executed at the beginning of the tick and then removed from this array. */
 	TArray<FTickAction> BeginTickActions;
 
-#if WITH_EDITOR
 	FCriticalSection PCGWorldActorLock;
-		
+
+#if WITH_EDITOR
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
 

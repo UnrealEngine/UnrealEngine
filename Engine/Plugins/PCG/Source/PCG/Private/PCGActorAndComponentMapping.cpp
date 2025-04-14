@@ -650,8 +650,13 @@ void FPCGActorAndComponentMapping::RegisterPartitionActor(APCGPartitionActor* In
 		PartitionActorsMapGrid.Add(GridCoord, InActor);
 	}
 
-	APCGWorldActor* WorldActor = PCGSubsystem->GetPCGWorldActor();
-	check(WorldActor);
+	APCGWorldActor* WorldActor = PCGSubsystem->GetPCGWorldActorForPartitionActor(InActor);
+	if (!ensureMsgf(WorldActor, TEXT("When registering %s (Level: %s), the PCG World Actor does not exist in the world of the subsystem nor the partition actor level.\n"
+		  "This is ill-formed, make sure the PCG World Actor exists if you use PCG Partition actors."),
+		  *InActor->GetName(), InActor->GetLevel() ? *InActor->GetLevel()->GetName() : TEXT("Unknown")))
+	{
+		return;
+	}
 
 #if WITH_EDITOR
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

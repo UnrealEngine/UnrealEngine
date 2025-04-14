@@ -343,14 +343,41 @@ APCGWorldActor* UPCGSubsystem::GetPCGWorldActor()
 #if WITH_EDITOR
 	if (!PCGWorldActor && !PCGHelpers::IsRuntimeOrPIE())
 	{
-		PCGWorldActorLock.Lock();
+		FScopeLock Lock(&PCGWorldActorLock);
+
 		if (!PCGWorldActor)
 		{
 			PCGWorldActor = APCGWorldActor::CreatePCGWorldActor(GetWorld());
 		}
-		PCGWorldActorLock.Unlock();
 	}
 #endif
+
+	return PCGWorldActor;
+}
+
+APCGWorldActor* UPCGSubsystem::GetPCGWorldActorForPartitionActor(APCGPartitionActor* InActor)
+{
+	APCGWorldActor* FoundWorldActor = GetPCGWorldActor();
+	if (FoundWorldActor)
+	{
+		return FoundWorldActor;
+	}
+	
+	// We're at runtime and we didn't find a World Actor. This can happen if the partition actor is not in the same level than the persistent
+	// level of the world. In that case, look for the PCG World Actor in the same level as the Partition Actor. If we find one, register it.
+	if (ensure(PCGHelpers::IsRuntimeOrPIE()) && ensure(InActor))
+	{
+		UPCGActorHelpers::ForEachActorInLevel<APCGWorldActor>(InActor->GetLevel(), [this](AActor* InActor)
+		{
+			FScopeLock Lock(&PCGWorldActorLock);
+			if (!PCGWorldActor)
+			{
+				PCGWorldActor = Cast<APCGWorldActor>(InActor);
+			}
+
+			return PCGWorldActor == nullptr;
+		});
+	}
 
 	return PCGWorldActor;
 }
