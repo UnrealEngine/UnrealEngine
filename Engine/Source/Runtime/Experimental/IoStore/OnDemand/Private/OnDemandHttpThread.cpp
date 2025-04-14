@@ -239,7 +239,7 @@ void FOnDemandThread::TickRequests()
 	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
 
 	int32 NumConcurrentRequests = 0;
-	FHttpRequest* NextHttpRequest = HttpRequests.Dequeue();
+	FHttpRequest* NextHttpRequest = HttpRequests.Dequeue(MaxConcurrentRequests);
 
 	while (NextHttpRequest)
 	{
@@ -331,7 +331,7 @@ void FOnDemandThread::TickRequests()
 
 			if (!NextHttpRequest)
 			{
-				NextHttpRequest = HttpRequests.Dequeue();
+				NextHttpRequest = HttpRequests.Dequeue(MaxConcurrentRequests - NumConcurrentRequests);
 			}
 		}
 
@@ -342,7 +342,7 @@ void FOnDemandThread::TickRequests()
 			{
 				if (!NextHttpRequest)
 				{
-					NextHttpRequest = HttpRequests.Dequeue();
+					NextHttpRequest = HttpRequests.Dequeue(MaxConcurrentRequests - NumConcurrentRequests);
 				}
 
 				if (NextHttpRequest)
