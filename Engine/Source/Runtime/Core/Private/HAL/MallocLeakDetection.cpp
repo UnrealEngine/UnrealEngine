@@ -111,7 +111,7 @@ void FMallocLeakDetection::PopContext()
 void FMallocLeakDetection::AddCallstack(FCallstackTrack& Callstack)
 {
 	FScopeLock Lock(&AllocatedPointersCritical);
-	uint32 CallstackHash = Callstack.GetHash();
+	CallstackHashType CallstackHash = Callstack.GetHash();
 	FCallstackTrack& UniqueCallstack = UniqueCallstacks.FindOrAdd(CallstackHash);
 	//if we had a hash collision bail and lose the data rather than corrupting existing data.
 	if ((UniqueCallstack.Count > 0 || UniqueCallstack.NumCheckPoints > 0) && UniqueCallstack != Callstack)
@@ -136,7 +136,7 @@ void FMallocLeakDetection::AddCallstack(FCallstackTrack& Callstack)
 void FMallocLeakDetection::RemoveCallstack(FCallstackTrack& Callstack)
 {
 	FScopeLock Lock(&AllocatedPointersCritical);
-	uint32 CallstackHash = Callstack.GetHash();
+	CallstackHashType CallstackHash = Callstack.GetHash();
 	FCallstackTrack* UniqueCallstack = UniqueCallstacks.Find(CallstackHash);
 	if (UniqueCallstack)
 	{
@@ -164,14 +164,14 @@ void FMallocLeakDetection::SetAllocationCollection(bool bEnabled, int32 Size)
 	}
 }
 
-void FMallocLeakDetection::GetOpenCallstacks(TArray<uint32>& OutCallstacks, SIZE_T& OutTotalSize, const FMallocLeakReportOptions& Options /*= FMallocLeakReportOptions()*/)
+void FMallocLeakDetection::GetOpenCallstacks(TArray<CallstackHashType>& OutCallstacks, SIZE_T& OutTotalSize, const FMallocLeakReportOptions& Options /*= FMallocLeakReportOptions()*/)
 {
 	// Make sure we preallocate memory to avoid
 	OutCallstacks.Empty(UniqueCallstacks.Num() + 32);
 
 	OutTotalSize = 0;
 
-	TMap<uint32, float> HashesToAllocRate;
+	TMap<CallstackHashType, float> HashesToAllocRate;
 	HashesToAllocRate.Empty(UniqueCallstacks.Num() + 32);
 
 	{
@@ -224,7 +224,7 @@ void FMallocLeakDetection::GetOpenCallstacks(TArray<uint32>& OutCallstacks, SIZE
 		}
 
 		// now sort
-		OutCallstacks.Sort([this, &Options, &HashesToAllocRate](uint32 lhs, uint32 rhs) {
+		OutCallstacks.Sort([this, &Options, &HashesToAllocRate](CallstackHashType lhs, CallstackHashType rhs) {
 
 			if (Options.SortBy == FMallocLeakReportOptions::ESortOption::SortRate)
 			{
@@ -295,7 +295,7 @@ int32 FMallocLeakDetection::DumpOpenCallstacks(const TCHAR* FileName, const FMal
 
 	SIZE_T ReportedSize = 0;
 	SIZE_T TotalSize = 0;
-	TArray<uint32> SortedKeys;
+	TArray<CallstackHashType> SortedKeys;
 
 	GetOpenCallstacks(SortedKeys, ReportedSize, Options);
 
@@ -380,9 +380,9 @@ int32 FMallocLeakDetection::DumpOpenCallstacks(const TCHAR* FileName, const FMal
 
 		for (int32 i = 0; i < FCallstackTrack::Depth; ++i)
 		{
-			FPlatformStackWalk::ProgramCounterToHumanReadableString(i, Callstack.CallStack[i], CallstackString, MaxCallstackLineChars);
+			FPlatformStackWalk::ProgramCounterToHumanReadableString(i, Callstack.Callstack[i], CallstackString, MaxCallstackLineChars);
 
-			if (Callstack.CallStack[i] && FCStringAnsi::Strlen(CallstackString) > 0)
+			if (Callstack.Callstack[i] && FCStringAnsi::Strlen(CallstackString) > 0)
 			{
 				//convert ansi -> tchar without mallocs in case we are in OOM handler.
 				for (int32 CurrChar = 0; CurrChar < MaxCallstackLineChars; ++CurrChar)
@@ -469,7 +469,7 @@ void FMallocLeakDetection::Malloc(void* Ptr, SIZE_T Size)
 			{
 				bRecursive = true;
 				FCallstackTrack Callstack;
-				FPlatformStackWalk::CaptureStackBackTrace(Callstack.CallStack, FCallstackTrack::Depth);
+				FPlatformStackWalk::CaptureStackBackTrace(Callstack.Callstack, FCallstackTrack::Depth);
 				Callstack.FirstFrame = (uint32)GFrameCounter;
 				Callstack.LastFrame = (uint32)GFrameCounter;
 				Callstack.Size = Size;
@@ -527,7 +527,7 @@ void FMallocLeakDetection::Realloc(void* OldPtr, SIZE_T OldSize, void* NewPtr, S
 		if (OldPtr != NewPtr)
 		{
 			FCallstackTrack* Callstack = OpenPointers.Find(OldPtr);
-			uint32 OldHash = 0;
+			CallstackHashType OldHash = 0;
 			bool WasKnownDeleter = false;
 
 			if (Callstack)

@@ -14,6 +14,7 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/ThreadSafeBool.h"
 #include "HAL/UnrealMemory.h"
+#include "Hash/CityHash.h"
 #include "Misc/Crc.h"
 #include "Misc/ScopeLock.h"
 
@@ -67,6 +68,8 @@ struct FMallocLeakReportOptions
  */
 class FMallocLeakDetection
 {
+	using CallstackHashType = uint64;
+
 	struct FCallstackTrack
 	{
 		FCallstackTrack()
@@ -74,12 +77,12 @@ class FMallocLeakDetection
 			FMemory::Memzero(this, sizeof(FCallstackTrack));
 		}
 		static constexpr int32 Depth = 32;
-		uint64 CallStack[Depth];
+		uint64 Callstack[Depth];
 		uint32 FirstFrame;
 		uint32 LastFrame;
 		uint64 Size;
+		CallstackHashType CachedHash;
 		uint32 Count;
-		uint32 CachedHash;
 
 		// least square line fit stuff
 		uint32 NumCheckPoints;
@@ -97,7 +100,7 @@ class FMallocLeakDetection
 			bool bEqual = true;
 			for (int32 i = 0; i < Depth; ++i)
 			{
-				if (CallStack[i] != Other.CallStack[i])
+				if (Callstack[i] != Other.Callstack[i])
 				{
 					bEqual = false;
 					break;
@@ -113,9 +116,10 @@ class FMallocLeakDetection
 
 		void GetLinearFit();
 		
-		uint32 GetHash() 
+		CallstackHashType GetHash() 
 		{
-			CachedHash = FCrc::MemCrc32(CallStack, sizeof(CallStack), 0);
+			const char* Data = reinterpret_cast<const char*>(Callstack);
+			CachedHash = CityHash64(Data, sizeof(Callstack));
 			return CachedHash;
 		}
 	};
@@ -135,13 +139,13 @@ private:
 	TMap<void*, FCallstackTrack> OpenPointers;
 
 	/** List of all unique callstacks with allocated memory */
-	TMap<uint32, FCallstackTrack> UniqueCallstacks;
+	TMap<CallstackHashType, FCallstackTrack> UniqueCallstacks;
 
 	/** Set of callstacks that are known to delete memory (not reset on ClearData()) */
-	TSet<uint32>	KnownDeleters;
+	TSet<CallstackHashType>	KnownDeleters;
 
 	/** Set of callstacks that are known to resize memory (not reset on ClearData()) */
-	TSet<uint32>	KnownTrimmers;
+	TSet<CallstackHashType>	KnownTrimmers;
 
 	/** Contexts that are associated with allocations */
 	TMap<void*, FString>		PointerContexts;
@@ -215,7 +219,7 @@ public:
 	CORE_API void PopContext();
 
 	/** Returns */
-	CORE_API void GetOpenCallstacks(TArray<uint32>& OutCallstacks, SIZE_T& OutTotalSize, const FMallocLeakReportOptions& Options = FMallocLeakReportOptions());
+	CORE_API void GetOpenCallstacks(TArray<CallstackHashType>& OutCallstacks, SIZE_T& OutTotalSize, const FMallocLeakReportOptions& Options = FMallocLeakReportOptions());
 };
 
 /**
