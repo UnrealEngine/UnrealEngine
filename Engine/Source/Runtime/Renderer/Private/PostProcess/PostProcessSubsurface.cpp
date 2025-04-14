@@ -146,6 +146,13 @@ namespace
 		TEXT("4000. (default) The minimal number of tiles to trigger subsurface radiance mip generation. Set to zero to always generate mips (Experimental value)"),
 		ECVF_RenderThreadSafe);
 
+	TAutoConsoleVariable<float> CVarSSSSubpixelThreshold(
+		TEXT("r.SSS.Subpixel.Threshold"),
+		1.0f,
+		TEXT("If a scattering is always within 1 pixel footage, there is no need to scatter. This value determines at which percentage the scattering is considered all inside\n")
+		TEXT("the texel itself. Default is below 1. Once it reaches this value, we stop doing subsurface scattering. The logic is per tile."),
+		ECVF_RenderThreadSafe);
+
 	TAutoConsoleVariable<float> CVarSubSurfaceColorAsTannsmittanceAtDistance(
 		TEXT("r.SSS.SubSurfaceColorAsTansmittanceAtDistance"),
 		0.15f,
@@ -560,6 +567,13 @@ public:
 		MAX
 	};
 
+	enum class ESubsurfaceSetupPass : uint32
+	{
+		PassOneMain,    // Subsurface Setup. Write to Setup texture
+		PassTwoPassThrough,	// PassThrough to final texture before recombine (due to Subpixel).
+		MAX
+	};
+
 	static const TCHAR* GetEventName(EQuality Quality)
 	{
 		static const TCHAR* const kEventNames[] = {
@@ -570,12 +584,23 @@ public:
 		return kEventNames[int32(Quality)];
 	}
 
+	static const TCHAR* GetPassName(ESubsurfaceSetupPass Pass)
+	{
+		static const TCHAR* const kEventNames[] = {
+			TEXT("Main"),
+			TEXT("Passthrough"),
+		};
+		static_assert(UE_ARRAY_COUNT(kEventNames) == int32(ESubsurfaceSetupPass::MAX), "Fix me");
+		return kEventNames[int32(Pass)];
+	}
+
 	class FDimensionHalfRes : SHADER_PERMUTATION_BOOL("SUBSURFACE_HALF_RES");
 	class FDimensionCheckerboard : SHADER_PERMUTATION_BOOL("SUBSURFACE_PROFILE_CHECKERBOARD");
 	class FRunningInSeparable : SHADER_PERMUTATION_BOOL("SUBSURFACE_FORCE_SEPARABLE");
 	class FDimensionEnableProfileIDCache : SHADER_PERMUTATION_BOOL("ENABLE_PROFILE_ID_CACHE");
 	class FDimensionQuality : SHADER_PERMUTATION_ENUM_CLASS("SUBSURFACE_RECOMBINE_QUALITY", EQuality);
-	using FPermutationDomain = TShaderPermutationDomain<FDimensionHalfRes, FDimensionCheckerboard, FRunningInSeparable, FDimensionEnableProfileIDCache, FDimensionQuality>;
+	class FDimensionSetupPass :SHADER_PERMUTATION_ENUM_CLASS("SUBSURFACE_SETUP_PASS", ESubsurfaceSetupPass);
+	using FPermutationDomain = TShaderPermutationDomain<FDimensionHalfRes, FDimensionCheckerboard, FRunningInSeparable, FDimensionEnableProfileIDCache, FDimensionQuality, FDimensionSetupPass>;
 };
 
 IMPLEMENT_GLOBAL_SHADER(FSubsurfaceIndirectDispatchSetupCS, "/Engine/Private/PostProcessSubsurface.usf", "SetupIndirectCS", SF_Compute);
@@ -761,7 +786,7 @@ public:
 	{
 		if (bForceSeparable)
 		{
-			return FSubsurfaceTiles::ETileType::All;
+			return FSubsurfaceTiles::ETileType::AllNonPassthrough;
 		}
 
 		FSubsurfaceTiles::ETileType TileType = FSubsurfaceTiles::ETileType::AFIS;
@@ -1118,55 +1143,98 @@ void AddSubsurfaceViewPass(
 		
 		Tiles = ClassifySSSTiles(GraphBuilder, View, SceneTextures, SceneViewportParameters, SubsurfaceViewportParameters, bHalfRes);
 
+		// Pre-allocate black UAV for the second buffer if all tiles are rendered in half resolution.
+		// Need to access this texture to directly setup passthrough pixel.
+		if (bHalfRes)
+		{
+			SubsurfaceSubpassTwoTex = CreateBlackUAVTexture(
+				GraphBuilder,
+				SubsurfaceTextureDescriptor,
+				TEXT("Subsurface.SubpassTwoTex"),
+				RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)", TEXT("Subsurface.SubpassTwoTex"), ToString(FSubsurfaceTiles::ETileType::All)),
+				SubsurfaceViewport,
+				Tiles.TileTypeCountBuffer,
+				ToIndex(FSubsurfaceTiles::ETileType::All));
+		}
+		else
+		{
+			SubsurfaceSubpassTwoTex = GraphBuilder.CreateTexture(SubsurfaceTextureDescriptor, TEXT("Subsurface.SubpassTwoTex"));
+		}
+
 		FSubsurfaceUniformRef UniformBuffer = CreateUniformBuffer(View, Tiles.TileCount);
 
 		// Call the indirect setup (with tile classification)
 		{
-			FRDGTextureUAVDesc SetupTextureOutDesc(SetupTexture, 0);
-
 			typedef FSubsurfaceIndirectDispatchSetupCS SHADER;
-			SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
-			PassParameters->Subsurface = SubsurfaceCommonParameters;
-			PassParameters->Output = SubsurfaceViewportParameters;
-			PassParameters->SubsurfaceInput0 = GetSubsurfaceInput(bReadSeparatedSubSurfaceSceneColor ? SeparatedSubSurfaceSceneColor : SceneColorTexture, SceneViewportParameters);
-			PassParameters->SubsurfaceSampler0 = PointClampSampler;
-			PassParameters->SetupTexture = GraphBuilder.CreateUAV(SetupTextureOutDesc);
-			if (bUseProfileIdCache)
+
+			struct FSubsurfaceSetupPassInfo
 			{
-				PassParameters->ProfileIdTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ProfileIdTexture));
+				FSubsurfaceSetupPassInfo(FSubsurfaceTiles::ETileType InTileType, FRDGTextureRef InOutput, SHADER::ESubsurfaceSetupPass InPass)
+					: TileType(InTileType), Output(InOutput), Pass(InPass)
+				{}
+
+				FSubsurfaceTiles::ETileType TileType;
+				FRDGTextureRef Output;
+				SHADER::ESubsurfaceSetupPass Pass;
+			};
+
+			const int NumOfSubsurfaceSetupPass = 2;
+
+			const FSubsurfaceSetupPassInfo SubsurfaceSetupPassInfos[NumOfSubsurfaceSetupPass] =
+			{
+				{FSubsurfaceTiles::ETileType::AllNonPassthrough, SetupTexture           , SHADER::ESubsurfaceSetupPass::PassOneMain},      // Main setup
+				{FSubsurfaceTiles::ETileType::PASSTHROUGH,       SubsurfaceSubpassTwoTex, SHADER::ESubsurfaceSetupPass::PassTwoPassThrough} // Passthrough SSS for subpixel SSS
+			};
+
+			for (int PassIndex = 0; PassIndex < NumOfSubsurfaceSetupPass; ++PassIndex)
+			{
+				FSubsurfaceSetupPassInfo PassInfo = SubsurfaceSetupPassInfos[PassIndex];
+
+				SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+				PassParameters->Subsurface = SubsurfaceCommonParameters;
+				PassParameters->Output = SubsurfaceViewportParameters;
+				PassParameters->SubsurfaceInput0 = GetSubsurfaceInput(bReadSeparatedSubSurfaceSceneColor ? SeparatedSubSurfaceSceneColor : SceneColorTexture, SceneViewportParameters);
+				PassParameters->SubsurfaceSampler0 = PointClampSampler;
+				PassParameters->SetupTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(PassInfo.Output, 0));
+				if (bUseProfileIdCache)
+				{
+					PassParameters->ProfileIdTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ProfileIdTexture));
+				}
+				PassParameters->RWBurleyGroupBuffer = GraphBuilder.CreateUAV(Tiles.GetTileBuffer(FSubsurfaceTiles::ETileType::AFIS), EPixelFormat::PF_R32_UINT);
+				PassParameters->RWSeparableGroupBuffer = GraphBuilder.CreateUAV(Tiles.GetTileBuffer(FSubsurfaceTiles::ETileType::SEPARABLE), EPixelFormat::PF_R32_UINT);
+				PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
+				PassParameters->IndirectDispatchArgsBuffer = Tiles.TileIndirectDispatchBuffer;
+				PassParameters->GroupBuffer = Tiles.GetTileBufferSRV(PassInfo.TileType);
+
+				PassParameters->SubsurfaceUniformParameters = UniformBuffer;
+				PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+
+				SHADER::EQuality Quality = static_cast<SHADER::EQuality>(FSubsurfaceRecombinePS::GetQuality(View));
+
+				SHADER::FPermutationDomain ComputeShaderPermutationVector;
+				ComputeShaderPermutationVector.Set<SHADER::FDimensionHalfRes>(bHalfRes);
+				ComputeShaderPermutationVector.Set<SHADER::FDimensionCheckerboard>(bCheckerboard);
+				ComputeShaderPermutationVector.Set<SHADER::FRunningInSeparable>(bForceRunningInSeparable);
+				ComputeShaderPermutationVector.Set<SHADER::FDimensionEnableProfileIDCache>(bUseProfileIdCache);
+				ComputeShaderPermutationVector.Set<SHADER::FDimensionQuality>(Quality);
+				ComputeShaderPermutationVector.Set<SHADER::FDimensionSetupPass>(PassInfo.Pass);
+				TShaderMapRef<SHADER> ComputeShader(View.ShaderMap, ComputeShaderPermutationVector);
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("SSS::Setup(%s%s%s %s %s) %dx%d",
+						ComputeShaderPermutationVector.Get<SHADER::FDimensionHalfRes>() ? TEXT(" HalfRes") : TEXT(""),
+						ComputeShaderPermutationVector.Get<SHADER::FDimensionCheckerboard>() ? TEXT(" Checkerboard") : TEXT(""),
+						ComputeShaderPermutationVector.Get<SHADER::FRunningInSeparable>() ? TEXT(" RunningInSeparable") : TEXT(""),
+						SHADER::GetPassName(ComputeShaderPermutationVector.Get<SHADER::FDimensionSetupPass>()),
+						SHADER::GetEventName(ComputeShaderPermutationVector.Get<SHADER::FDimensionQuality>()),
+						SubsurfaceViewport.Extent.X,
+						SubsurfaceViewport.Extent.Y),
+					ComputeShader,
+					PassParameters,
+					PassParameters->IndirectDispatchArgsBuffer,
+					Tiles.GetIndirectDispatchArgOffset(PassInfo.TileType));
 			}
-			PassParameters->RWBurleyGroupBuffer = GraphBuilder.CreateUAV(Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::AFIS)], EPixelFormat::PF_R32_UINT);
-			PassParameters->RWSeparableGroupBuffer = GraphBuilder.CreateUAV(Tiles.TileDataBuffer[ToIndex(FSubsurfaceTiles::ETileType::SEPARABLE)], EPixelFormat::PF_R32_UINT);
-			PassParameters->RWTileTypeCountBuffer = GraphBuilder.CreateUAV(Tiles.TileTypeCountBuffer, EPixelFormat::PF_R32_UINT);
-			PassParameters->IndirectDispatchArgsBuffer = Tiles.TileIndirectDispatchBuffer;
-			PassParameters->GroupBuffer = Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::All);
-
-			PassParameters->SubsurfaceUniformParameters = UniformBuffer;
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
-			SHADER::EQuality Quality = static_cast<SHADER::EQuality>(FSubsurfaceRecombinePS::GetQuality(View));
-
-			SHADER::FPermutationDomain ComputeShaderPermutationVector;
-			ComputeShaderPermutationVector.Set<SHADER::FDimensionHalfRes>(bHalfRes);
-			ComputeShaderPermutationVector.Set<SHADER::FDimensionCheckerboard>(bCheckerboard);
-			ComputeShaderPermutationVector.Set<SHADER::FRunningInSeparable>(bForceRunningInSeparable);
-			ComputeShaderPermutationVector.Set<SHADER::FDimensionEnableProfileIDCache>(bUseProfileIdCache);
-			ComputeShaderPermutationVector.Set<SHADER::FDimensionQuality>(Quality);
-			TShaderMapRef<SHADER> ComputeShader(View.ShaderMap, ComputeShaderPermutationVector);
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("SSS::Setup(%s%s%s %s) %dx%d",
-					ComputeShaderPermutationVector.Get<SHADER::FDimensionHalfRes>() ? TEXT(" HalfRes") : TEXT(""),
-					ComputeShaderPermutationVector.Get<SHADER::FDimensionCheckerboard>() ? TEXT(" Checkerboard") : TEXT(""),
-					ComputeShaderPermutationVector.Get<SHADER::FRunningInSeparable>() ? TEXT(" RunningInSeparable") : TEXT(""),
-					SHADER::GetEventName(ComputeShaderPermutationVector.Get<SHADER::FDimensionQuality>()),
-					SubsurfaceViewport.Extent.X,
-					SubsurfaceViewport.Extent.Y),
-				ComputeShader,
-				PassParameters,
-				PassParameters->IndirectDispatchArgsBuffer, 
-				Tiles.GetIndirectDispatchArgOffset(FSubsurfaceTiles::ETileType::All));
 		}
 
 	
@@ -1207,9 +1275,9 @@ void AddSubsurfaceViewPass(
 			}
 		}
 
-		// Allocate auxiliary buffers
+		// Allocate additional auxiliary buffers
 		{
-			const int32 Offset = ToIndex(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::All : FSubsurfaceTiles::ETileType::SEPARABLE);
+			const int32 Offset = ToIndex(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::AllNonPassthrough : FSubsurfaceTiles::ETileType::SEPARABLE);
 			// Pre-allocate black UAV if we have separable tiles.
 			SubsurfaceSubpassOneTex = CreateBlackUAVTexture(
 				GraphBuilder, 
@@ -1219,23 +1287,6 @@ void AddSubsurfaceViewPass(
 				SubsurfaceViewport,
 				Tiles.TileTypeCountBuffer,
 				Offset);
-
-			// Pre-allocate black UAV for the second buffer if the separable tiles are rendered in half resolution.
-			if (bHalfRes)
-			{
-				SubsurfaceSubpassTwoTex = CreateBlackUAVTexture(
-					GraphBuilder,
-					SubsurfaceTextureDescriptor,
-					TEXT("Subsurface.SubpassTwoTex"),
-					RDG_EVENT_NAME("SSS::ClearUAV(%s, %s.TileCount > 0)", TEXT("Subsurface.SubpassTwoTex"), ToString(FSubsurfaceTiles::ETileType::All)),
-					SubsurfaceViewport,
-					Tiles.TileTypeCountBuffer,
-					ToIndex(FSubsurfaceTiles::ETileType::All));
-			}
-			else
-			{
-				SubsurfaceSubpassTwoTex = GraphBuilder.CreateTexture(SubsurfaceTextureDescriptor, TEXT("Subsurface.SubpassTwoTex"));
-			}
 
 			if (!bForceRunningInSeparable)
 			{
@@ -1275,7 +1326,7 @@ void AddSubsurfaceViewPass(
 
 			const FRDGBufferSRVRef SubsurfaceBufferUsage[] = { 
 				Tiles.GetTileBufferSRV(FSubsurfaceTiles::ETileType::AFIS), 
-				Tiles.GetTileBufferSRV(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::All : FSubsurfaceTiles::ETileType::SEPARABLE) };
+				Tiles.GetTileBufferSRV(bForceRunningInSeparable ? FSubsurfaceTiles::ETileType::AllNonPassthrough : FSubsurfaceTiles::ETileType::SEPARABLE) };
 
 			//Dispatch the two phase for both SSS
 			for (int PassIndex = 0; PassIndex < NumOfSubsurfacePass; ++PassIndex)

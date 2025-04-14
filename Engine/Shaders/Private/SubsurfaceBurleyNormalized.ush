@@ -157,95 +157,6 @@ float2 Generate2DRandomNumber(int3 Seed)
 #endif
 }
 
-float GetCDF(float D, float X, float XI)
-{
-	return 1 - 0.25*exp(-X / D) - 0.75*exp(-X / (3 * D)) - XI;
-}
-float GetCDFDeriv1(float D, float X)
-{
-	return 0.25 / D * (exp(-X / D) + exp(-X / (3 * D)));
-}
-float GetCDFDeriv1InversD(float InvD, float X)
-{
-	return 0.25 * InvD * (exp(-X*InvD)+exp(-3*X*InvD));
-}
-
-float GetCDFDeriv2(float D, float X)
-{
-	return exp(-X / D)*(-0.0833333*exp(2 * X / (3 * D)) - 0.25) / (D*D);
-}
-
-float RadiusRootFindAnalytic(float D, float RandomNumber)
-{
-	// solve for:
-	//     F(X) = .25*exp(-X) + .75*exp(-X/3)
-	//     cdf(X) = 1 - F(X/D)
-	// so to find X s.t.
-	//     cdf(X) = RandomNumber
-	// we need to solve:
-	//     1 - RandomNumber = F(X/D)
-	//     Finv(1 - RandomNumber) * D = X
-	// Finv(X) actually has an analytic solution:
-	//     G = 1 + 4*U*(2*U + sqrt(1+4*U*U));
-	//     Inv3 = 1.0 / 3.0;
-	//     X/D = 3 * log((1+pow(G,-Inv3)+pow(G,Inv3))/(4*U));
-
-	float U = 1 - RandomNumber;
-	float G = 1.0f + 4*U*(2*U + sqrt(1+4*U*U));
-	float Inv3 = 1.0f / 3.0f;
-	float X = D * (3 * log( (1+pow(G,-Inv3)+pow(G,Inv3))/(4*U)));
-	return X;
-}
-
-// Without clamp, the result will be zero which will lead to infinity for R/pdf. and Nan for the weighted sum.
-// We need to clamp pdf to a very small value. this clamp is based on value below
-#define CLAMP_PDF 0.00001
-
-// Given D and a random number, use root finding method to calculate the radius
-// in meters
-float RadiusRootFinding(float D, float RandomNumber, float X0)
-{
-	// Make the distribution correct.
-	// r=cdf^(-1)(p)     if p<1-CLAMP_PDF
-	//  =cdf^(-1)(1-ClAMP_PDF) P>=1-CLAMP_PDF
-	// RandomNumber = clamp(RandomNumber,0,1-CLAMP_PDF);
- 
-	const int NumOfIteration = 10;
-	float Xn = X0;
-
-	UNROLL for (int i = 0; i < NumOfIteration; ++i)
-	{
-		float Fx = GetCDF(D, Xn, RandomNumber);
-		float DFx = GetCDFDeriv1(D, Xn);
-		float DFxx = GetCDFDeriv2(D, Xn);
-		Xn = Xn - 2 * Fx*DFx / (2 * DFx*DFx - Fx * DFxx);
-	}
-
-	return Xn;
-}
-
-// Brian's approximation.
-float RadiusRootFindByApproximation(float D, float RandomNumber)
-{
-	return D * ((2 - 2.6)*RandomNumber - 2)*log(1 - RandomNumber);
-}
-
-// Get the probability to sample a disk.
-float GetPdf(float Radius, float L, float S)
-{
-	//without clamp, the result will be zero which will lead to infinity for R/pdf. and Nan for the weighted sum.
-	//we need to clamp this to a very small pdf.
-
-	float Pdf = GetCDFDeriv1(L / S, Radius);
-	return  max(Pdf, CLAMP_PDF);
-}
-
-float GetPdfInvD(float Radius, float InvD)
-{
-	float Pdf = GetCDFDeriv1InversD(InvD,Radius);
-	return max(Pdf, CLAMP_PDF);
-}
-
 struct FBurleySampleInfo
 {
 	float RadiusInMM;
@@ -254,7 +165,6 @@ struct FBurleySampleInfo
 	float CosTheta;
 	float SinTheta;
 };
-
 
 #define FIBONACCI_SEQUENCE_ANGLE(x) (((float(x) + 0.5)*(1 + sqrt(5))*0.5) * 2 * PI)
 
@@ -851,20 +761,6 @@ float3 CalculateCenterSampleWeight(float Depth, FBurleyParameter BurleyParameter
 	return CenterSampleWeight;
 }
 
-float CalculateCenterSampleCdf(FBurleyParameter BurleyParameter, float Depth)
-{
-	float CenterSampleRadiusInMM = CalculateCenterSampleRadiusInMM(BurleyParameter, Depth);
-
-	float DiffuseMeanFreePathForSampling = GetDiffuseMeanFreePathForSampling(BurleyParameter.DiffuseMeanFreePath);
-	float A = GetComponentForScalingFactorEstimation(BurleyParameter.SurfaceAlbedo);
-	float S = GetScalingFactor(A);
-
-	float D = DiffuseMeanFreePathForSampling / S;
-	float CenterSampleRadiusCdf = GetCDF(D.x,CenterSampleRadiusInMM,0);
-
-	return CenterSampleRadiusCdf;
-}
-
 void UpdateSeed(int3 Seed3D, inout int StartSeed)
 {
 	/*To make R2Sequence work, we need to rebase the R2 sequence start index to a new one uniformly in the R2 space,
@@ -958,7 +854,8 @@ float4 BurleyNormalizedSS(float2 BufferUV, uint2 GroupThreadID)
 	 **************************************************************************************/
 
 #if REWEIGHT_CENTER_SAMPLE
-	float CenterSampleRadiusCdf = CalculateCenterSampleCdf(BurleyParameter, DepthAtDiscCenter);
+	float CenterSampleRadiusInMM = CalculateCenterSampleRadiusInMM(BurleyParameter, BurleyScale, SubsurfaceInput0_ExtentInverse);
+	float CenterSampleRadiusCdf = CalculateCenterSampleCdf(BurleyParameter, CenterSampleRadiusInMM);
 	float3 CenterSampleWeight = CalculateCenterSampleWeight(DepthAtDiscCenter, BurleyParameter);
 #endif
 

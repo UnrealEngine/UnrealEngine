@@ -126,11 +126,16 @@ void SubsurfaceTileFallbackScreenPassVS(
 SCREEN_PASS_TEXTURE_VIEWPORT(SubsurfaceInput0)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
-groupshared bool ContainsSSS[SUBSURFACE_TILE_SIZE * SUBSURFACE_TILE_SIZE];
+groupshared uint2 ContainsSSS[SUBSURFACE_TILE_SIZE * SUBSURFACE_TILE_SIZE];
+groupshared uint SubsurfacePassthroughFlag;
 
 int MaxGroupCount;
 int2 TiledViewRes;
+float SubsurfaceSubpixelThreshold;
+
 RWStructuredBuffer<uint> TileMaskBufferOut;
+RWStructuredBuffer<uint> TileMaskPassthroughBufferOut;
+RWStructuredBuffer<uint> TileMaskNonPassthroughBufferOut;
 
 //Duplicate from PostProcessSubsurface.usf
 #if SUBTRATE_GBUFFER_FORMAT==1
@@ -155,7 +160,39 @@ float HasSubsurfaceForOnePixel(float2 UVSceneColor)
 	return select(bHasSSSDiffusion, 1.0f, 0.0f);
 }
 
-// Simpler logic from the SSS::Setup pass
+bool IsEffectiveSSS(float2 BufferUV, float HasSSSDiffusion)
+{
+	if (HasSSSDiffusion == 0.0f)
+	{
+		return false;
+	}
+
+#if SUBTRATE_GBUFFER_FORMAT==1
+	const FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(BufferUV);
+	const FSubstrateTopLayerData TopLayerData = LoadSubstrateTopLayerData(BufferUV);
+	const uint SubsurfaceProfileInt = SubstrateSubSurfaceHeaderGetProfileId(SSSData.Header);
+	const FBurleyParameter BurleyParameter = GetBurleyParameters(SSSData);
+#else
+	const FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(BufferUV);
+	const uint SubsurfaceProfileInt = ExtractSubsurfaceProfileInt(ScreenSpaceData.GBuffer);
+	const FBurleyParameter BurleyParameter = GetBurleyParameters(SubsurfaceProfileInt, ScreenSpaceData.GBuffer);
+#endif
+
+	float DepthAtCenter = CalcSceneDepth(BufferUV);
+
+	if (DepthAtCenter <= 0)
+	{
+		return false;
+	}
+
+	float2 BurleyScale = CalculateBurleyScale(BurleyParameter.WorldUnitScale, DepthAtCenter, Output_ViewportSize, Output_Extent, Output_ExtentInverse);
+	float CenterSampleRadiusInMM = CalculateCenterSampleRadiusInMM(BurleyParameter, BurleyScale, Output_ExtentInverse);
+	float CenterSampleCdf = CalculateCenterSampleCdf(BurleyParameter, CenterSampleRadiusInMM);
+
+	// ignore the pixel if the scattering is inside itself.
+	return select(CenterSampleCdf < SubsurfaceSubpixelThreshold, true, false);
+}
+
 [numthreads(SUBSURFACE_TILE_SIZE, SUBSURFACE_TILE_SIZE, 1)]
 void SSSTileCategorisationMarkCS(uint3 DT_ID : SV_DispatchThreadID, 
 	uint3 G_ID : SV_GroupID, 
@@ -165,52 +202,88 @@ void SSSTileCategorisationMarkCS(uint3 DT_ID : SV_DispatchThreadID,
 	if (GI == 0)
 	{
 		SubsurfaceTypeFlag = 0;
+		SubsurfacePassthroughFlag = 0;
 	}
 	GroupMemoryBarrierWithGroupSync();
+
 	uint2 Pos = DT_ID.xy + Output_ViewportMin;
 	float2 BufferUV = Output_ExtentInverse * (float2(Pos) + 0.5f);
 	uint Type = 0;
 	
 #if SUBSURFACE_HALF_RES
-	float A = HasSubsurfaceForOnePixel(min(BufferUV + float2(-0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax));
-	float B = HasSubsurfaceForOnePixel(min(BufferUV + float2( 0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax));
-	float C = HasSubsurfaceForOnePixel(min(BufferUV + float2( 0.5,-0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax));
-	float D = HasSubsurfaceForOnePixel(min(BufferUV + float2(-0.5,-0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax));
+	float2 UVA = min(BufferUV + float2(-0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+	float2 UVB = min(BufferUV + float2( 0.5, 0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+	float2 UVC = min(BufferUV + float2( 0.5,-0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+	float2 UVD = min(BufferUV + float2(-0.5,-0.5f) * SubsurfaceInput0_ExtentInverse, SubsurfaceInput0_UVViewportBilinearMax);
+
+	float A = HasSubsurfaceForOnePixel(UVA);
+	float B = HasSubsurfaceForOnePixel(UVB);
+	float C = HasSubsurfaceForOnePixel(UVC);
+	float D = HasSubsurfaceForOnePixel(UVD);
+
 	float Sum = (A + B) + (C + D);
 	// Each alpha value of A/B/C/D should be either 1.0f or 0.0, so a check of 0.5 should be safe
 	bool bHasSubsurface = (Sum >= .50f);
 #else
-	bool bHasSubsurface = bool(HasSubsurfaceForOnePixel(BufferUV));
+	float A = HasSubsurfaceForOnePixel(BufferUV);
+	bool bHasSubsurface = bool(A);
 #endif
 	bHasSubsurface = bHasSubsurface && all(Pos < Output_ViewportMax);
-	bool bWriteTile = false;
+	bool bIsPassthroughPixel = false;
+
+	BRANCH
+	if (bHasSubsurface)
+	{
+#if SUBSURFACE_HALF_RES
+		bool bEffectiveSSSA = IsEffectiveSSS(UVA, A);
+		bool bEffectiveSSSB = IsEffectiveSSS(UVB, B);
+		bool bEffectiveSSSC = IsEffectiveSSS(UVC, C);
+		bool bEffectiveSSSD = IsEffectiveSSS(UVD, D);
+
+		bIsPassthroughPixel = !((bEffectiveSSSA | bEffectiveSSSB | bEffectiveSSSC | bEffectiveSSSD));
+#else
+		bool bEffectiveSSS = IsEffectiveSSS(BufferUV, A);
+		bIsPassthroughPixel = !bEffectiveSSS;
+#endif
+	}
+
+	bool2 bWriteTile = false;
 
 #if COMPILER_SUPPORTS_WAVE_VOTE
-	const bool bAnyActiveSSSPixelsInWave = WaveActiveAnyTrue(bHasSubsurface);
-	if (WaveIsFirstLane() && bAnyActiveSSSPixelsInWave)
+	const uint NumOfActiveSSSPixelsInWave = WaveActiveCountBits(bHasSubsurface);
+	const uint NumOfActivePassthroughPixdelsInWave = WaveActiveCountBits(bIsPassthroughPixel);
+	if (WaveIsFirstLane() && NumOfActiveSSSPixelsInWave)
 	{
 		uint IndexToStore = 0;
-		InterlockedAdd(SubsurfaceTypeFlag, 1, IndexToStore);
+		InterlockedAdd(SubsurfaceTypeFlag, NumOfActiveSSSPixelsInWave, IndexToStore);
 	}
+
+	if (WaveIsFirstLane() && NumOfActivePassthroughPixdelsInWave > 0)
+	{
+		uint IndexToStore = 0;
+		InterlockedAdd(SubsurfacePassthroughFlag, NumOfActivePassthroughPixdelsInWave, IndexToStore);
+	}
+
 	GroupMemoryBarrierWithGroupSync();
 	if (GI == 0)
 	{
-		bWriteTile = SubsurfaceTypeFlag > 0;
+		bWriteTile = bool2(SubsurfaceTypeFlag > 0 ,
+			               SubsurfacePassthroughFlag == SubsurfaceTypeFlag);
 	}
 #else
 
 	const int LinearIndex = GT_ID.y * SUBSURFACE_TILE_SIZE + GT_ID.x;
-	ContainsSSS[LinearIndex] = bHasSubsurface;
+	ContainsSSS[LinearIndex] = uint2(bHasSubsurface,bIsPassthroughPixel);
 	GroupMemoryBarrierWithGroupSync();
 
 	if (LinearIndex < 32) // 8*8 = 64 elements to merge
 	{
-		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 32];
+		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 32];
 	}
 	GroupMemoryBarrierWithGroupSync();
 	if (LinearIndex < 16)
 	{
-		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 16];
+		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 16];
 	}
 	GroupMemoryBarrierWithGroupSync();
 
@@ -219,35 +292,51 @@ void SSSTileCategorisationMarkCS(uint3 DT_ID : SV_DispatchThreadID,
 
 	if (LinearIndex < 8)
 	{
-		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 8];
+		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 8];
 	}
 	GroupMemoryBarrierWithGroupSync();
 	if (LinearIndex < 4)
 	{
-		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 4];
+		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 4];
 	}
 	GroupMemoryBarrierWithGroupSync();
 	if (LinearIndex < 2)
 	{
-		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 2];
+		ContainsSSS[LinearIndex] = ContainsSSS[LinearIndex] + ContainsSSS[LinearIndex + 2];
 	}
 	GroupMemoryBarrierWithGroupSync();
 	if (LinearIndex < 1)
 	{
-		bWriteTile = ContainsSSS[LinearIndex] || ContainsSSS[LinearIndex + 1];
+		bWriteTile.x = ContainsSSS[LinearIndex] > 0;
+		bWriteTile.y = ContainsSSS[LinearIndex + 1] ==  ContainsSSS[LinearIndex];
 	}
 #endif
 
-	if (bWriteTile)
-	{
-		// Set bit to indicate tile is occupied.
-		uint MaskLinearIndex = TiledViewRes.x * G_ID.y + G_ID.x;
+	// Set bit to indicate tile is occupied.
+	uint MaskLinearIndex = TiledViewRes.x * G_ID.y + G_ID.x;
+
+	// All subsurface tiles
+	if (bWriteTile.x)
+	{	
 		InterlockedOr(TileMaskBufferOut[MaskLinearIndex / 32U], 1U << (MaskLinearIndex % 32U));
 	}
+
+	// passthrough tiles
+	if (bWriteTile.x && bWriteTile.y)
+	{
+		InterlockedOr(TileMaskPassthroughBufferOut[MaskLinearIndex / 32U], 1U << (MaskLinearIndex % 32U));
+	}
+
+	// non-passthrough subsurface tiles
+	if (bWriteTile.x && !bWriteTile.y)
+	{
+		InterlockedOr(TileMaskNonPassthroughBufferOut[MaskLinearIndex / 32U], 1U << (MaskLinearIndex % 32U));
+	}
+
 }
 
 int VertexCountPerInstanceIndirect;
-
+int TileType;
 StructuredBuffer<uint> TileMaskBuffer;
 
 RWBuffer<uint> RWSSSTileListData;
@@ -270,8 +359,7 @@ void SSSTileClassificationBuildListsCS(
 	uint2 GroupThreadId : SV_GroupThreadID)
 {
 	const uint LinearThreadIndex = GroupThreadId.y * SUBSURFACE_TILE_SIZE + GroupThreadId.x;
-	const uint TileType = SUBSURFACE_TILE_TYPE_ALL;// Only interested in generating the SSS tiles instead of differentiating the type
-
+	
 	if (all(DispatchThreadId == 0))
 	{
 		const uint TileCount = 0; // Instance count will be accumulated later with locked add.

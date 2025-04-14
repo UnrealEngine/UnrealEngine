@@ -20,7 +20,9 @@ struct FSubsurfaceTiles
 	// Support two types of acceleration. It is independent of SSS profile
 	// AFIS: adaptive filtered importance sampling
 	// SEPARABLE: two pass separable filter
-	enum class ETileType : uint8 {AFIS, SEPARABLE, All, Count};
+	// PASSTHROUGH: directly pass through because of subpixel SSS
+	// AllNonPassthrough: all subsurface tiles but without passthrough tiles
+	enum class ETileType : uint8 {AFIS, SEPARABLE, PASSTHROUGH, AllNonPassthrough, All, Count};
 	static const uint32 TileTypeCount = uint32(ETileType::Count);
 
 	FIntPoint			BufferResolution = FIntPoint(0, 0);
