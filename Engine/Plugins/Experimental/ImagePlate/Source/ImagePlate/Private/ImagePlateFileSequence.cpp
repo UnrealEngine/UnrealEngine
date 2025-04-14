@@ -16,7 +16,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImagePlateFileSequence)
 
-DEFINE_LOG_CATEGORY_STATIC(LogImagePlateFileSequence, Log, Warning);
+DEFINE_LOG_CATEGORY_STATIC(LogImagePlateFileSequence, Log, Log);
 
 UImagePlateFileSequence::UImagePlateFileSequence(const FObjectInitializer& Init)
 	: Super(Init)

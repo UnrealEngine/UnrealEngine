@@ -6,7 +6,7 @@
 #include "MetasoundDataReferenceMacro.h"
 #include "Tasks/Task.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogFusionAsync, Log, Warning)
+DECLARE_LOG_CATEGORY_EXTERN(LogFusionAsync, Log, Log)
 
 namespace HarmonixMetasound
 {

@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "UOL"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogUniversalObjectLocator, Log, Warning);
+DECLARE_LOG_CATEGORY_EXTERN(LogUniversalObjectLocator, Log, Log);
 DEFINE_LOG_CATEGORY(LogUniversalObjectLocator);
 
 namespace UE::UniversalObjectLocator

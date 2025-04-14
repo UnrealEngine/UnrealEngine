@@ -124,7 +124,7 @@ class UClass;
 #define LOCTEXT_NAMESPACE "FoliageEdMode"
 #define FOLIAGE_SNAP_TRACE (10000.f)
 
-DEFINE_LOG_CATEGORY_STATIC(LogFoliage, Log, Warning);
+DEFINE_LOG_CATEGORY_STATIC(LogFoliage, Log, Log);
 
 DECLARE_CYCLE_STAT(TEXT("Calculate Potential Instance"), STAT_FoliageCalculatePotentialInstance, STATGROUP_Foliage);
 DECLARE_CYCLE_STAT(TEXT("Add Instance Imp"), STAT_FoliageAddInstanceImp, STATGROUP_Foliage);
