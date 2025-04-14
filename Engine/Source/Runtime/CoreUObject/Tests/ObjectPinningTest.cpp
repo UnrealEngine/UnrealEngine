@@ -67,6 +67,9 @@ TEST_CASE("CoreUObject::ObjectPinning::Stress Tests", "[CoreUObject][ObjectPinni
 	// We need to be sure we've done the static GC initialization before we start doing a garbage collection.
 	FGCObject::StaticInit();
 
+	// Ignore oversubscription limit
+	LowLevelTasks::FScheduler::Get().GetOversubscriptionLimitReachedEvent().Clear();
+
 	UE_BENCHMARK(5, [] { ObjectPinningStressTest(1000, 1); } );
 	UE_BENCHMARK(5, [] { ObjectPinningStressTest(1000, 2); });
 	UE_BENCHMARK(5, [] { ObjectPinningStressTest(1000, 4); });

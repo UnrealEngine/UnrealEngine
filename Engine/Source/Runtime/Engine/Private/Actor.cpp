@@ -1281,7 +1281,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		const bool bKeepOwnership = (MigrationSendType == EObjectMigrationSendType::Loan);
 		if (bKeepOwnership)
 		{
-			RemoteObjects_ActorLoanedStates.AddAnnotation(this, { .bActorWasDestroyed = bActorIsBeingDestroyed, .bTickFunctionsRegistered = bTickFunctionsRegistered });
+			RemoteObjects_ActorLoanedStates.AddAnnotation(this, { .bActorWasDestroyed = (bool)bActorIsBeingDestroyed, .bTickFunctionsRegistered = (bool)bTickFunctionsRegistered });
 		}
 
 		if (!bKeepOwnership || !bHasOwnership)
