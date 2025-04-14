@@ -421,7 +421,7 @@ FReply SRetargetOpList::OnAcceptDrop(
 	const bool bWasReparented = AssetController->MoveRetargetOpInStack(DraggedElement->GetIndexInStack(),IndexToMoveTo);
 	if (bWasReparented)
 	{
-		RestoreSelectionAndRefreshList();
+		RequestListRefresh();
 	}
 	
 	return FReply::Handled();
@@ -496,53 +496,6 @@ bool SRetargetOpList::IsEnabled() const
 	return false;
 }
 
-void SRetargetOpList::RestoreSelectionAndRefreshList()
-{
-	auto GetElementOfLastSelectedOp = [this]() -> TSharedPtr<FRetargetOpStackElement>
-	{
-		TSharedPtr<FRetargetOpStackElement> ElementToSelect;
-
-		if (!EditorController.IsValid())
-		{
-			return TSharedPtr<FRetargetOpStackElement>();
-		}
-		
-		const FName LastSelectedOpName = EditorController.Pin()->GetSelectedOpName();
-		if (LastSelectedOpName == NAME_None)
-		{
-			return TSharedPtr<FRetargetOpStackElement>();
-		}
-
-		for (TSharedPtr<FRetargetOpStackElement>& Element : Elements)
-		{
-			if (Element->GetName() == LastSelectedOpName)
-			{
-				return Element;
-			}
-		}
-
-		return TSharedPtr<FRetargetOpStackElement>();
-	};
-
-	// restore selection to the last selected element
-	TSharedPtr<FRetargetOpStackElement> ElementToRestore = GetElementOfLastSelectedOp();
-	if (ElementToRestore.IsValid())
-	{
-		// restore selection
-		SetSelection(ElementToRestore);
-		// 
-		EditorController.Pin()->SetOpSelected(ElementToRestore->GetIndexInStack());
-	}
-	else
-	{
-		// clear selection otherwise
-		ClearSelection();
-	}
-		
-	// refresh the list
-	RequestListRefresh();
-}
-
 void SRetargetOpList::RequestRenameSelectedOp() const
 {
 	if (!LastSelectedElement.IsValid())
@@ -588,8 +541,6 @@ void SRetargetOpList::AddNewRetargetOp(const UScriptStruct* ScriptStruct)
 	// add a new op to the stack
 	const FName ParentOpName = ParentElement.IsValid() ? ParentElement.Pin()->GetName() : NAME_None;
 	int32 NewOpIndex = AssetController->AddRetargetOp(ScriptStruct, ParentOpName);
-
-	RestoreSelectionAndRefreshList();
 }
 
 void SRetargetOpList::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete)
@@ -600,8 +551,64 @@ void SRetargetOpList::DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToD
 	}
 	
 	EditorController.Pin()->AssetController->RemoveRetargetOp(OpToDelete->GetIndexInStack());
+}
+
+void SRetargetOpList::RefreshAndRestore()
+{
+	FIKRetargetEditorController* Controller = EditorController.Pin().Get();
+	if (!ensure(Controller))
+	{
+		return;
+	}
+
+	RequestListRefresh();
 	
-	RestoreSelectionAndRefreshList();
+	auto GetElementOfLastSelectedOp = [this, Controller]() -> TSharedPtr<FRetargetOpStackElement>
+	{
+		TSharedPtr<FRetargetOpStackElement> ElementToSelect;
+
+		if (Controller->GetSelectionState().LastSelectedType != ERetargetSelectionType::OP)
+		{
+			return TSharedPtr<FRetargetOpStackElement>();
+		}
+	
+		const FName LastSelectedOpName = Controller->GetSelectedOpName();
+		if (LastSelectedOpName == NAME_None)
+		{
+			return TSharedPtr<FRetargetOpStackElement>();
+		}
+
+		for (TSharedPtr<FRetargetOpStackElement> Element : Elements)
+		{
+			if (Element->GetName() == LastSelectedOpName)
+			{
+				return Element;
+			}
+		}
+
+		return TSharedPtr<FRetargetOpStackElement>();
+	};
+	
+	// restore selection to the last selected element
+	TSharedPtr<FRetargetOpStackElement> ElementToRestore = GetElementOfLastSelectedOp();
+	if (ElementToRestore.IsValid())
+	{
+		// restore selection
+		ElementToRestore.Get()->GetOpList().Pin()->SetSelection(ElementToRestore);
+		Controller->SetOpSelected(ElementToRestore->GetIndexInStack());
+	}
+	else
+	{
+		// if an op was selected but it's no longer valid, then clear the selection
+		if (Controller->GetSelectionState().LastSelectedType == ERetargetSelectionType::OP)
+		{
+			FIKRetargetOpBase* SelectedOp = Controller->AssetController->GetRetargetOpByName(Controller->GetSelectedOpName());
+			if (!SelectedOp)
+			{
+				Controller->ClearSelection();	
+			}
+		}
+	}
 }
 
 void SParentRetargetOpItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
@@ -695,7 +702,7 @@ void SParentRetargetOpItem::RefreshListView() const
 		ParentStackElement.Pin()->AddChild(ChildElement.Get());
 	}
 
-	ChildrenListView->RestoreSelectionAndRefreshList();
+	ChildrenListView->RefreshAndRestore();
 }
 
 void SRetargetOpSingleItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
@@ -864,7 +871,8 @@ void SRetargetOpStack::RefreshStackView() const
 		ListView->Elements.Add(StackElement);
 	}
 
-	ListView->RestoreSelectionAndRefreshList();
+	// refresh the list and restore the selection
+	ListView->RefreshAndRestore();
 }
 
 TSharedRef<FRetargetOpStackDragDropOp> FRetargetOpStackDragDropOp::New(TWeakPtr<FRetargetOpStackElement> InElement)

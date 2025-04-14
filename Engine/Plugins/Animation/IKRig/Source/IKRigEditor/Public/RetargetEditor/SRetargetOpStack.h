@@ -52,19 +52,21 @@ public:
 	
 	void SetParent(FRetargetOpStackElement* InParentElement) { ParentElement = InParentElement; };
 
+	TWeakPtr<SRetargetOpList> GetOpList() const { return OpListWidget; };
+
 	DECLARE_DELEGATE(FOnRenameRequested);
 	FOnRenameRequested OnRenameRequested;
 	
 private:
 
-	int32 IndexInStack;
-	bool bCanHaveChildren;
+	int32 IndexInStack = INDEX_NONE;
+	bool bCanHaveChildren = false;
 	TArray<FRetargetOpStackElement*> ChildElements;
 	FRetargetOpStackElement* ParentElement = nullptr;
 	TWeakPtr<SRetargetOpList> OpListWidget;
 	
 	// hidden constructors, always use Make above
-	FRetargetOpStackElement() {}
+	FRetargetOpStackElement() = default;
 	FRetargetOpStackElement(
 		const int32 InIndexInStack,
 		const bool InHasChildren,
@@ -94,8 +96,8 @@ class SRetargetOpList : public SListView<TSharedPtr<FRetargetOpStackElement>>
 public:
 	
 	SLATE_BEGIN_ARGS(SRetargetOpList) {}
-	SLATE_ARGUMENT(TWeakPtr<FIKRetargetEditorController>, InEditorController)
-	SLATE_ARGUMENT(TWeakPtr<FRetargetOpStackElement>, InParentElement)
+		SLATE_ARGUMENT(TWeakPtr<FIKRetargetEditorController>, InEditorController)
+		SLATE_ARGUMENT(TWeakPtr<FRetargetOpStackElement>, InParentElement)
 	SLATE_END_ARGS()
 
 	virtual ~SRetargetOpList() {}
@@ -105,8 +107,6 @@ public:
 	TSharedRef<ITableRow> MakeListRowWidget(TSharedPtr<FRetargetOpStackElement> InElement, const TSharedRef<STableViewBase>& OwnerTable);
 	
 	bool IsEnabled() const;
-
-	void RestoreSelectionAndRefreshList();
 	
 	// drag and drop operations
 	FReply OnDragDetected(
@@ -138,6 +138,9 @@ public:
 	// delete op from stack
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 	void DeleteRetargetOp(TSharedPtr<FRetargetOpStackElement> OpToDelete);
+
+	// must be called after refresh
+	void RefreshAndRestore();
 
 	// the elements contained in this list
 	TArray< TSharedPtr<FRetargetOpStackElement> > Elements;

@@ -660,10 +660,10 @@ bool FIKRetargetEditorController::IsObjectInDetailsView(const UObject* Object)
 void FIKRetargetEditorController::RefreshAllViews() const
 {
 	Editor.Pin()->RegenerateMenusAndToolbars();
+	RefreshOpStackView(); // must be before details panel in case details object was deleted
 	RefreshDetailsView();
 	RefreshAssetBrowserView();
 	RefreshHierarchyView();
-	RefreshOpStackView();
 }
 
 void FIKRetargetEditorController::RefreshDetailsView() const

@@ -207,8 +207,14 @@ public:
 
 	// ------------------------- SELECTION -----------------------------
 
+	// GENERAL SELECTION
+	//
 	// access to all selection state for the editor
 	const FIKRetargetDebugDrawState& GetSelectionState() const { return Selection; };
+	void CleanSelection(ERetargetSourceOrTarget SourceOrTarget);
+	void ClearSelection(const bool bKeepBoneSelection=false);
+	// to frame selection when pressing "f" in viewport
+	bool GetCameraTargetForSelection(FSphere& OutTarget) const;
 
 	// SELECTION - BONES (viewport or hierarchy view)
 	void EditBoneSelection(
@@ -236,12 +242,6 @@ public:
 	FIKRetargetOpBase* GetSelectedOp() const;
 	int32 GetSelectedOpIndex() const;
 	// END op selection
-
-	// GENERAL SELECTION
-	void CleanSelection(ERetargetSourceOrTarget SourceOrTarget);
-	void ClearSelection(const bool bKeepBoneSelection=false);
-	// to frame selection when pressing "f" in viewport
-	bool GetCameraTargetForSelection(FSphere& OutTarget) const;
 
 	// ------------------------- END SELECTION -----------------------------
 
