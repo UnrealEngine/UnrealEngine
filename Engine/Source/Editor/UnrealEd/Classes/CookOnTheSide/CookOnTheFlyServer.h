@@ -180,6 +180,7 @@ namespace UE::Cook
 	class FCookWorkerClient;
 	class FCookWorkerServer;
 	class FDiagnostics;
+	class FLogRecordSerializationContext;
 	class FODSCClientData; 
 	class FPackagePreloader;
 	class FPackageWriterMPCollector;
@@ -1637,6 +1638,7 @@ private:
 	TUniquePtr<FLayeredCookArtifactReader> AllContextArtifactReader;
 	TSharedPtr<FLooseFilesCookArtifactReader> SharedLooseFilesCookArtifactReader;
 	TUniquePtr<UE::Cook::FCookGCDiagnosticContext> GCDiagnosticContext;
+	TUniquePtr<UE::Cook::FLogRecordSerializationContext> LogRecordSerializationContext;
 
 	TArray<UE::Cook::FCookSavePackageContext*> SavePackageContexts;
 	/**

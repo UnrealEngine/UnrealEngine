@@ -32,7 +32,7 @@ constexpr float WaitForConnectReplyTimeout = 60.f;
 FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)
 	: COTFS(InCOTFS)
 {
-	LogMessageHandler = new FLogMessagesMessageHandler();
+	LogMessageHandler = new FLogMessagesMessageHandler(*COTFS.LogRecordSerializationContext);
 	LogMessageHandler->InitializeClient();
 	Register(LogMessageHandler);
 	Register(new TMPCollectorClientMessageCallback<FRetractionRequestMessage>([this]

@@ -27,6 +27,7 @@
 #include "Cooker/CookGarbageCollect.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookImportsChecker.h"
+#include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPackagePreloader.h"
@@ -170,11 +171,6 @@
 
 #define LOCTEXT_NAMESPACE "Cooker"
 
-DEFINE_LOG_CATEGORY(LogCook);
-DEFINE_LOG_CATEGORY(LogCookStats);
-DEFINE_LOG_CATEGORY_STATIC(LogCookList, Log, All);
-
-FName LogCookName(TEXT("LogCook"));
 LLM_DEFINE_TAG(Cooker);
 
 int32 GCookProgressDisplay = (int32)ECookProgressDisplayMode::RemainingPackages;
@@ -5822,6 +5818,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	AssetRegistry = IAssetRegistry::Get();
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
 	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
+	LogRecordSerializationContext.Reset(new UE::Cook::FLogRecordSerializationContext());
 
 	if (!IsCookWorkerMode())
 	{

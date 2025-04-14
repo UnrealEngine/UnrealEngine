@@ -31,8 +31,10 @@ namespace UE::Cook { class FCookDirector; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
 namespace UE::Cook { enum class ECookDirectorThread : uint8; };
 namespace UE::Cook { struct FGeneratorEventMessage; }
+namespace UE::Cook { class FLogRecordSerializationContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FPackageResultsMessage; }
+namespace UE::Cook { struct FReplicatedLogData; }
 namespace UE::Cook { struct FWorkerConnectMessage; }
 
 namespace UE::Cook
@@ -490,20 +492,6 @@ public:
 	static FGuid MessageType;
 };
 
-/** Stores the data passed into FOutputDevice::Serialize, for replication to the CookDirector. */
-struct FReplicatedLogData
-{
-	struct FUnstructuredLogData
-	{
-		FString Message;
-		FName Category;
-		ELogVerbosity::Type Verbosity;
-	};
-	TVariant<FUnstructuredLogData, FCbObject> LogDataVariant;
-};
-FCbWriter& operator<<(FCbWriter& Writer, const FReplicatedLogData& LogData);
-bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData);
-
 /**
  * Send log messages from CookWorkers to the CookDirector, which marks them up with the CookWorkerId and
  * then prints them to its own log.
@@ -511,6 +499,7 @@ bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData);
 class FLogMessagesMessageHandler : public IMPCollector, public FOutputDevice
 {
 public:
+	FLogMessagesMessageHandler(FLogRecordSerializationContext& InLogRecordSerializationContext);
 	~FLogMessagesMessageHandler();
 	void InitializeClient();
 
@@ -529,26 +518,8 @@ public:
 	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
 
 private:
-	class FLogRecordSerializationContext
-	{
-	public:
-		~FLogRecordSerializationContext()
-		{
-			Flush();
-		}
 
-		static FCbWriter& Serialize(FCbWriter& Writer, const FLogRecord& LogRecord);
-		bool Deserialize(FCbFieldView Field, FLogRecord& OutLogRecord, int32 ProfileId);
-
-		void ConditionalFlush(int32 TableSize);
-		void Flush();
-	private:
-		TArray<FString> StringTable;
-		TArray<FAnsiString> AnsiStringTable;
-		TArray<FLogTemplate*> TemplateTable;
-	};
-
-	FLogRecordSerializationContext LogRecordSerializationContext;
+	FLogRecordSerializationContext& LogRecordSerializationContext;
 
 	FCriticalSection QueueLock;
 	TArray<FReplicatedLogData> QueuedLogs;

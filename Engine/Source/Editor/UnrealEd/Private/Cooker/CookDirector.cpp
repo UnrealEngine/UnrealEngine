@@ -147,7 +147,7 @@ FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCoun
 	}
 	bMultiprocessAvailable = true;
 
-	Register(new FLogMessagesMessageHandler());
+	Register(new FLogMessagesMessageHandler(*COTFS.LogRecordSerializationContext));
 	Register(new TMPCollectorServerMessageCallback<FRetractionResultsMessage>([this]
 	(FMPCollectorServerMessageContext& Context, bool bReadSuccessful, FRetractionResultsMessage&& Message)
 		{
