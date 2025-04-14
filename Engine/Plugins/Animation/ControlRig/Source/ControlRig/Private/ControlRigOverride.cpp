@@ -329,8 +329,8 @@ void FControlRigOverrideValue::Reset()
 
 const FName& FControlRigOverrideValue::GetSubjectName() const
 {
-	static const FName NoneName = FName(NAME_None);
-	return SubjectName.Get(NoneName);
+	static const FName InvalidName = FName(NAME_None);
+	return SubjectName.Get(InvalidName);
 }
 
 const FString& FControlRigOverrideValue::GetPath() const
