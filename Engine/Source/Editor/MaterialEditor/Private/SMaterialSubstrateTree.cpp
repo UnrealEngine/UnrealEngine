@@ -55,7 +55,7 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
-#include "MaterialEditorStyle.h"
+#include "SubstrateMaterialEditorStyle.h"
 #include "DetailTreeNode.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Materials/MaterialFunctionMaterialLayer.h"

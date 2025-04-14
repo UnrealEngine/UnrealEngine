@@ -23,7 +23,7 @@
 #include "ISettingsModule.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "MaterialEditorGraphPanelPinFactory.h"
-#include "MaterialEditorStyle.h"
+#include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));

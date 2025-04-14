@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialEditorStyle.h"
+#include "SubstrateMaterialEditorStyle.h"
 #include "Brushes/SlateImageBrush.h"
 #include "DetailLayoutBuilder.h"
 #include "MaterialEditorModule.h"
