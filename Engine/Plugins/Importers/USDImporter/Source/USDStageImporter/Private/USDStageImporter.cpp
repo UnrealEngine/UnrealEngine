@@ -1545,7 +1545,7 @@ namespace UE::USDStageImporter::Private
 			FString EventName = Operation;
 			if (Asset)
 			{
-				FString ClassName = Asset->GetClass()->GetName();
+				const FString ClassName = IUsdClassesModule::GetClassNameForAnalytics(Asset);
 
 				// e.g. "Reimport.StaticMesh"
 				EventName = FString::Printf(TEXT("%s.%s"), *EventName, *ClassName);

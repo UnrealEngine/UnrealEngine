@@ -37,11 +37,13 @@ public:
 	);
 	USDCLASSES_API static void SendAnalytics(TArray<FAnalyticsEventAttribute>&& InAttributes, const FString& EventName);
 
+	USDCLASSES_API static FString GetClassNameForAnalytics(const UObject* Object);
+
 	USDCLASSES_API static void AddAssetCountAttributes(const TSet<UObject*>& Assets, TArray<FAnalyticsEventAttribute>& InOutAttributes);
 
 	USDCLASSES_API static void BlockAnalyticsEvents();
-
 	USDCLASSES_API static void ResumeAnalyticsEvents();
+	USDCLASSES_API static const TMap<FString, TArray<FAnalyticsEventAttribute>>& GetAccumulatedAnalytics();
 
 	/**
 	 * Updates HashToUpdate with the Object's package's persistent guid, the corresponding file save

@@ -17,7 +17,7 @@ void UsdUtils::AddAnalyticsAttributes(const ULevelSequenceExporterUsdOptions& Op
 		InOutAttributes.Emplace(TEXT("StartFrame"), LexToString(Options.StartFrame));
 		InOutAttributes.Emplace(TEXT("EndFrame"), LexToString(Options.EndFrame));
 	}
-	InOutAttributes.Emplace(TEXT("SelectionOnly"), Options.bSelectionOnly);
+	InOutAttributes.Emplace(TEXT("LevelSequenceSelectionOnly"), Options.bSelectionOnly);
 	InOutAttributes.Emplace(TEXT("ExportSubsequencesAsLayers"), Options.bExportSubsequencesAsLayers);
 	InOutAttributes.Emplace(TEXT("ExportLevel"), Options.bExportLevel);
 	if (Options.bExportLevel)

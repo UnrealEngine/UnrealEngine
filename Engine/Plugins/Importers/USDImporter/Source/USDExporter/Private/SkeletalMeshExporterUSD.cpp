@@ -47,7 +47,7 @@ namespace UE::SkeletalMeshExporterUSD::Private
 			return;
 		}
 
-		FString ClassName = Asset->GetClass()->GetName();
+		const FString ClassName = IUsdClassesModule::GetClassNameForAnalytics(Asset);
 
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		EventAttributes.Emplace(TEXT("AssetType"), ClassName);

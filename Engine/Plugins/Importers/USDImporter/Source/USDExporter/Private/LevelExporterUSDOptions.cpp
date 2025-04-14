@@ -36,7 +36,6 @@ void UsdUtils::AddAnalyticsAttributes(const ULevelExporterUSDOptions& Options, T
 	InOutAttributes.Emplace(TEXT("StartTimeCode"), LexToString(Options.StartTimeCode));
 	InOutAttributes.Emplace(TEXT("EndTimeCode"), LexToString(Options.EndTimeCode));
 	UsdUtils::AddAnalyticsAttributes(Options.Inner, InOutAttributes);
-	InOutAttributes.Emplace(TEXT("EndTimeCode"), LexToString(Options.EndTimeCode));
 	InOutAttributes.Emplace(TEXT("ReExportIdenticalLevelsAndSequences"), Options.bReExportIdenticalLevelsAndSequences);
 	InOutAttributes.Emplace(TEXT("ReExportIdenticalAssets"), Options.bReExportIdenticalAssets);
 }

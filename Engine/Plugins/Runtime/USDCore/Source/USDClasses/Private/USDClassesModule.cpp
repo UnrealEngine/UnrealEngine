@@ -79,8 +79,10 @@ namespace UE::USDClasses::Private
 	}
 
 	TMap<FString, int32> PackagePathNameToDirtyCounter;
+
+	TMap<FString, TArray<FAnalyticsEventAttribute>> AccumulatedEventAttributes;
 	int AnalyticsAllowedWhenZero = 0;
-}
+}	 // namespace UE::USDClasses::Private
 
 void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, const FString& TargetDllFolder)
 {
@@ -241,10 +243,15 @@ void IUsdClassesModule::SendAnalytics(
 	const FString& Extension
 )
 {
-	if (FEngineAnalytics::IsAvailable() && UE::USDClasses::Private::AnalyticsAllowedWhenZero == 0)
+	if (!FEngineAnalytics::IsAvailable())
+	{
+		return;
+	}
+
+	// Send the event right away
+	if (UE::USDClasses::Private::AnalyticsAllowedWhenZero == 0)
 	{
 		TArray<FAnalyticsEventAttribute> Attributes(InAttributes);
-
 		Attributes.Emplace(TEXT("Automated"), LexToString(bAutomated));
 		Attributes.Emplace(TEXT("FileExtension"), Extension);
 		Attributes.Emplace(TEXT("NumberOfFrames"), LexToString(FMath::Abs(NumberOfFrames)));
@@ -253,23 +260,102 @@ void IUsdClassesModule::SendAnalytics(
 		Attributes.Emplace(TEXT("EngineVersion"), FEngineVersion::Current().ToString());
 		Attributes.Emplace(TEXT("EngineMode"), FPlatformMisc::GetEngineMode());
 
-		const FString EventText = FString::Printf(TEXT("Engine.Usage.USD.%s"), *EventName);
-		FEngineAnalytics::GetProvider().RecordEvent(EventText, Attributes);
+		const FString EventFullName = FString::Printf(TEXT("Engine.Usage.USD.%s"), *EventName);
+		FEngineAnalytics::GetProvider().RecordEvent(EventFullName, Attributes);
+	}
+	// Something is suppressing analytics, so just accumulate the events
+	else
+	{
+		UE::USDClasses::Private::AccumulatedEventAttributes.FindOrAdd(EventName, InAttributes);
 	}
 }
 
 void IUsdClassesModule::SendAnalytics(TArray<FAnalyticsEventAttribute>&& InAttributes, const FString& EventName)
 {
-	if (FEngineAnalytics::IsAvailable() && UE::USDClasses::Private::AnalyticsAllowedWhenZero == 0)
+	if (!FEngineAnalytics::IsAvailable())
+	{
+		return;
+	}
+
+	// Send the event right away
+	if (UE::USDClasses::Private::AnalyticsAllowedWhenZero == 0)
 	{
 		TArray<FAnalyticsEventAttribute> Attributes(InAttributes);
-
 		Attributes.Emplace(TEXT("Platform"), FPlatformProperties::IniPlatformName());
 		Attributes.Emplace(TEXT("EngineVersion"), FEngineVersion::Current().ToString());
 		Attributes.Emplace(TEXT("EngineMode"), FPlatformMisc::GetEngineMode());
 
-		const FString EventText = FString::Printf(TEXT("Engine.Usage.USD.%s"), *EventName);
-		FEngineAnalytics::GetProvider().RecordEvent(EventText, Attributes);
+		const FString EventFullName = FString::Printf(TEXT("Engine.Usage.USD.%s"), *EventName);
+		FEngineAnalytics::GetProvider().RecordEvent(EventFullName, Attributes);
+	}
+	// Something is suppressing analytics, so just accumulate the events
+	else
+	{
+		UE::USDClasses::Private::AccumulatedEventAttributes.FindOrAdd(EventName, InAttributes);
+	}
+}
+
+FString IUsdClassesModule::GetClassNameForAnalytics(const UObject* Object)
+{
+	if (!Object)
+	{
+		return TEXT("None");
+	}
+	else if (Object->IsA<UStaticMesh>())
+	{
+		return TEXT("StaticMesh");
+	}
+	else if (Object->IsA<USkeletalMesh>())
+	{
+		return TEXT("SkeletalMesh");
+	}
+	else if (Object->IsA<UAnimSequence>())
+	{
+		return TEXT("AnimSequence");
+	}
+	else if (Object->IsA<UMaterialInstance>())
+	{
+		return TEXT("MaterialInstance");
+	}
+	else if (Object->IsA<UMaterial>())
+	{
+		return TEXT("Material");
+	}
+	else if (Object->IsA<UGeometryCache>())
+	{
+		return TEXT("GeometryCache");
+	}
+	else if (Object->IsA<ULevelSequence>())
+	{
+		return TEXT("LevelSequence");
+	}
+	else if (Object->IsA<UTexture>())
+	{
+		return TEXT("Texture");
+	}
+	else if (Object->IsA<UGroomAsset>())
+	{
+		return TEXT("GroomAsset");
+	}
+	else if (Object->IsA<UGroomBindingAsset>())
+	{
+		return TEXT("GroomBindingAsset");
+	}
+	else if (Object->IsA<UGroomCache>())
+	{
+		return TEXT("GroomCache");
+	}
+	else if (Object->IsA<USparseVolumeTexture>())
+	{
+		return TEXT("SparseVolumeTexture");
+	}
+	else if (Object->IsA<USoundBase>())
+	{
+		return TEXT("SoundBase");
+	}
+	else
+	{
+		return TEXT("Other");
 	}
 }
 
@@ -361,12 +447,23 @@ void IUsdClassesModule::AddAssetCountAttributes(const TSet<UObject*>& Assets, TA
 
 void IUsdClassesModule::BlockAnalyticsEvents()
 {
+	// Clear our accumulated events when first going from unblocked to blocked
+	if (UE::USDClasses::Private::AnalyticsAllowedWhenZero == 0)
+	{
+		UE::USDClasses::Private::AccumulatedEventAttributes.Reset();
+	}
+
 	UE::USDClasses::Private::AnalyticsAllowedWhenZero += 1;
 }
 
 void IUsdClassesModule::ResumeAnalyticsEvents()
 {
 	UE::USDClasses::Private::AnalyticsAllowedWhenZero -= 1;
+}
+
+const TMap<FString, TArray<FAnalyticsEventAttribute>>& IUsdClassesModule::GetAccumulatedAnalytics()
+{
+	return UE::USDClasses::Private::AccumulatedEventAttributes;
 }
 
 bool IUsdClassesModule::HashObjectPackage(const UObject* Object, FSHA1& HashToUpdate)

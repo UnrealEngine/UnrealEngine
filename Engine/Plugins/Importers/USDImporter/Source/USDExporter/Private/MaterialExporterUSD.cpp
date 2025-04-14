@@ -55,7 +55,7 @@ namespace UE::MaterialExporterUSD::Private
 			return;
 		}
 
-		FString ClassName = Material.GetClass()->GetName();
+		const FString ClassName = IUsdClassesModule::GetClassNameForAnalytics(&Material);
 
 		TArray<FAnalyticsEventAttribute> EventAttributes;
 		EventAttributes.Emplace(TEXT("AssetType"), ClassName);

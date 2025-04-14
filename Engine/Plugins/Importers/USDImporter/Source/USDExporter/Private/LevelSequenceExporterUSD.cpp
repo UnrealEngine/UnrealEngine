@@ -76,7 +76,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 		const TArray<UE::FUsdStage>& ExportedStages,
 		bool bAutomated,
 		double ElapsedSeconds,
-		const FString& Extension
+		const FString& Extension,
+		TArray<FAnalyticsEventAttribute> EventAttributes
 	)
 	{
 		if (!LevelSequence || ExportedStages.Num() == 0 || !FEngineAnalytics::IsAvailable())
@@ -84,9 +85,8 @@ namespace UE::LevelSequenceExporterUSD::Private
 			return;
 		}
 
-		FString ClassName = LevelSequence->GetClass()->GetName();
+		const FString ClassName = IUsdClassesModule::GetClassNameForAnalytics(LevelSequence);
 
-		TArray<FAnalyticsEventAttribute> EventAttributes;
 		EventAttributes.Emplace(TEXT("AssetType"), ClassName);
 		EventAttributes.Emplace(TEXT("NumExportedLevelSequenceLayers"), ExportedStages.Num());
 
@@ -97,8 +97,21 @@ namespace UE::LevelSequenceExporterUSD::Private
 			UsdUtils::AddAnalyticsAttributes(*Options, EventAttributes);
 		}
 
+		// Go through a map because we'll get some overlapping attributes here due to reading analytics
+		// produced by the level import. Whenever they conflict, we want the LevelSequence values.
+		// This will naturally happen here anyway because we add all the LevelSequence attributes afterward,
+		// which will overwrite in the map
+		TMap<FString, FAnalyticsEventAttribute> AttributesByName;
+		AttributesByName.Reserve(EventAttributes.Num());
+		for (const FAnalyticsEventAttribute& Attribute : EventAttributes)
+		{
+			AttributesByName.FindOrAdd(Attribute.GetName()) = Attribute;
+		}
+		TArray<FAnalyticsEventAttribute> UniqueAttributes;
+		AttributesByName.GenerateValueArray(UniqueAttributes);
+
 		IUsdClassesModule::SendAnalytics(
-			MoveTemp(EventAttributes),
+			MoveTemp(UniqueAttributes),
 			FString::Printf(TEXT("Export.%s"), *ClassName),
 			bAutomated,
 			ElapsedSeconds,
@@ -1918,6 +1931,8 @@ bool ULevelSequenceExporterUsd::ExportBinary(
 		}
 	}
 
+	TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
+
 	// Export level if we need to
 	if (Options && Options->bExportLevel)
 	{
@@ -1953,7 +1968,19 @@ bool ULevelSequenceExporterUsd::ExportBinary(
 			LevelExportTask->bWriteEmptyFiles = false;
 			LevelExportTask->bAutomated = true;	   // Pretend this is an automated task so it doesn't pop the options dialog
 
-			UExporter::RunAssetExportTask(LevelExportTask);
+			// We don't want the level export to send a separate event
+			IUsdClassesModule::BlockAnalyticsEvents();
+			{
+				UExporter::RunAssetExportTask(LevelExportTask);
+			}
+			IUsdClassesModule::ResumeAnalyticsEvents();
+
+			// Grab the analytics that the level exporter produced, because that also includes some asset counts that would be
+			// awkward to collect from here
+			if (const TArray<FAnalyticsEventAttribute>* LevelAnalytics = IUsdClassesModule::GetAccumulatedAnalytics().Find(TEXT("Export.World")))
+			{
+				AnalyticsAttributes = *LevelAnalytics;
+			}
 		}
 	}
 
@@ -1977,7 +2004,15 @@ bool ULevelSequenceExporterUsd::ExportBinary(
 		double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 		FString Extension = FPaths::GetExtension(UExporter::CurrentFilename);
 
-		UE::LevelSequenceExporterUSD::Private::SendAnalytics(LevelSequence, Options, ExportedStages, bAutomated, ElapsedSeconds, Extension);
+		UE::LevelSequenceExporterUSD::Private::SendAnalytics(
+			LevelSequence,
+			Options,
+			ExportedStages,
+			bAutomated,
+			ElapsedSeconds,
+			Extension,
+			AnalyticsAttributes
+		);
 	}
 
 	return true;
