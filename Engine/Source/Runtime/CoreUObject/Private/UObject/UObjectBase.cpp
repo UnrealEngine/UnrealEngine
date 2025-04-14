@@ -881,6 +881,9 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			{
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				Class->GetImmutableDefaultObject();
+#endif
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
@@ -890,6 +893,9 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			{
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				Class->GetImmutableDefaultObject();
+#endif
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}
@@ -899,6 +905,9 @@ static void UObjectLoadAllCompiledInDefaultProperties(TArray<UClass*>& OutAllNew
 			{
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 				Class->GetDefaultObject();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+				Class->GetImmutableDefaultObject();
+#endif
 				UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
 			}
 		}

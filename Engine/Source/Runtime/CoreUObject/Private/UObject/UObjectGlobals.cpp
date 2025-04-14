@@ -3553,7 +3553,7 @@ UObject* StaticAllocateObject
 	checkSlow(InOuter != INVALID_OBJECT); // not legal
 	check(InClass && InClass->ClassWithin && InClass->ClassConstructor);
 
-	const bool bCreatingCDO = (InFlags & RF_ClassDefaultObject) != 0;
+	const bool bCreatingCDO = (InFlags & RF_ClassDefaultObject) != 0 && (InFlags & RF_ImmutableDefaultObject) == 0;
 	const bool bCreatingArchetype = (InFlags & RF_ArchetypeObject) != 0;
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -3665,7 +3665,7 @@ UObject* StaticAllocateObject
 		LinkerIndex = Obj->GetLinkerIndex();
 		InternalSetFlags |= (Obj->GetInternalFlags() & (EInternalObjectFlags::Native | EInternalObjectFlags::RootSet | EInternalObjectFlags::LoaderImport));
 
-		if ( bCreatingCDO )
+		if (bCreatingCDO || !!(InFlags & RF_ImmutableDefaultObject))
 		{
 			check(Obj->HasAllFlags(RF_ClassDefaultObject));
 			Obj->SetFlags(InFlags);
@@ -4205,7 +4205,7 @@ void FObjectInitializer::PostConstructInit()
 	}
 
 	SCOPE_CYCLE_COUNTER(STAT_PostConstructInitializeProperties);
-	const bool bIsCDO = Obj->HasAnyFlags(RF_ClassDefaultObject);
+	const bool bIsCDO = Obj->HasAnyFlags(RF_ClassDefaultObject) && !Obj->HasAnyFlags(RF_ImmutableDefaultObject);
 	UClass* Class = Obj->GetClass();
 	UClass* SuperClass = Class->GetSuperClass();
 

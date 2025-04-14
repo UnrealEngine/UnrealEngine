@@ -3075,6 +3075,10 @@ public:
 	TObjectPtr<UObject> ClassDefaultObject;
 
 protected:
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TObjectPtr<UObject> ImmutableDefaultObject;
+#endif
+
 	/** This is where we store the data that is only changed per class instead of per instance */
 	void* SparseClassData;
 
@@ -3487,15 +3491,26 @@ public:
 	}
 
 	/**
+	 * Get the immutable default object from the class
+	 * @param bCreateIfNeeded if true (default) then the CDO is created if it is null
+	 * @return the immutable CDO for this class
+	 */
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const UObject* GetImmutableDefaultObject(bool bCreateIfNeeded = true) const
+	{
+		if (ImmutableDefaultObject == nullptr && bCreateIfNeeded)
+		{
+			InternalCreateImmutableDefaultObject();
+		}
+		return ImmutableDefaultObject;
+	}
+#endif
+
+	/**
 	 * Sets the default object of the class
 	 * @param	InClassDefaultObject new class default object or null
 	 */
-	void SetDefaultObject(UObject* InClassDefaultObject)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		ClassDefaultObject = InClassDefaultObject;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	COREUOBJECT_API void SetDefaultObject(UObject* InClassDefaultObject);
 
 	/**
 	 * Checks if the class default object is valid (not null and its address is a properly aligned pointer)
@@ -3685,7 +3700,7 @@ public:
 	/** Wraps the PostLoad() call for the class default object.
 	 * @param Object the default object to call PostLoad() on
 	 */
-	virtual void PostLoadDefaultObject(UObject* Object) { Object->PostLoad(); }
+	COREUOBJECT_API virtual void PostLoadDefaultObject(UObject* Object);
 
 	/** 
 	 * Purges out the properties of this class in preparation for it to be regenerated
@@ -3827,6 +3842,9 @@ private:
 	 */
 	COREUOBJECT_API void AssembleReferenceTokenStreamInternal(bool bForce = false);
 	COREUOBJECT_API void InternalCreateDefaultObjectWrapper() const;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	COREUOBJECT_API void InternalCreateImmutableDefaultObject() const;
+#endif
 protected:
 	/**
 	 * Get the default object from the class, creating it if missing, if requested or under a few other circumstances

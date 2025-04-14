@@ -32,6 +32,14 @@ static FAutoConsoleVariableRef CVarResetBorrowedObjects(
 	GRemoteObjectsMigrateFullHierarchy,
 	TEXT("Whether remote objects that were borrowed should be reset upon returning to their owner server instead of being reconstructed"));
 
+int32 GUseImmutableArchetypes = 1;
+static FAutoConsoleVariableRef CVarUseImmutableArchetypes(
+	TEXT("ro.UseImmutableArchetypes"),
+	GUseImmutableArchetypes,
+	TEXT("Whether to use immutable archetypes when serializing remote object data"));
+
+const UObject* FindImmutableArchetype(const UObject* InObj);
+
 using FNameIndexType = FPackedRemoteObjectPathName::FNameIndexType;
 
 DEFINE_LOG_CATEGORY_STATIC(LogRemoteSerialization, Log, All);
@@ -110,6 +118,21 @@ void SaveObjectToDisk(const UE::RemoteObject::Transfer::FMigrateSendParams& Para
 
 namespace UE::RemoteObject::Serialization
 {
+
+UObject* FindArchetype(const UObject* InObj)
+{
+	if (GUseImmutableArchetypes)
+	{
+		UClass* ObjectClass = InObj->GetClass();
+		// No need to get the immutable CDO for BP classes as BP classes are assets themselves and although their CDOs can still technically be modified at runtime
+		// they never are because they can be GC'd and reset to their original state when they're reloaded so they're not a persistent storage like the native CDOs
+		if (!ObjectClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+		{
+			return const_cast<UObject*>(FindImmutableArchetype(InObj));
+		}
+	}
+	return InObj->GetArchetype();
+}
 
 const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter) const
 {
@@ -463,6 +486,11 @@ public:
 		ReferencedObjectsSet = OutReferencedObjectsSet;
 	}
 
+	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
+	{
+		return FindArchetype(Obj);
+	}
+
 	FNameIndexType AddNameToNameMap(const FName& Name)
 	{
 		FNameIndexType NameIndex = TNumericLimits<FNameIndexType>::Max();
@@ -612,11 +640,11 @@ using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 */
 class FArchetypeDeltaWriter : public FArchiveRemoteObjectWriter
 {
-	TMap<UObject*, UObject*>& ArchetypeToInstanceMap;
+	TMap<const UObject*, UObject*>& ArchetypeToInstanceMap;
 
 public:
 
-	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, TMap<UObject*, UObject*>& InArchetypeToInstanceMap)
+	FArchetypeDeltaWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, TMap<const UObject*, UObject*>& InArchetypeToInstanceMap)
 		: FArchiveRemoteObjectWriter(InRootObject, OutObjectData, /*MigrationContext*/ nullptr, TEXT("RemoteArchetypeDeltaWriter"))
 		, ArchetypeToInstanceMap(InArchetypeToInstanceMap)
 	{
@@ -631,7 +659,7 @@ public:
 			return *FoundArchetypeInstance;
 		}
 		UE_LOG(LogRemoteSerialization, Warning, TEXT("FArchetypeDeltaWriter::ArchetypeToInstanceMap does not contain an archetype mapping for %s"), *GetPathNameSafe(Obj));
-		return nullptr;
+		return FArchiveRemoteObjectWriter::GetArchetypeFromLoader(Obj);
 	}
 
 protected:
@@ -869,17 +897,17 @@ public:
 class FArchiveSubObjectGatherer : public FArchiveUObject
 {
 	UObject* RootObject = nullptr;
-	TMap<UObject*, UObject*>& ArchetypeToObjectMap;
+	TMap<const UObject*, UObject*>& ArchetypeToObjectMap;
 	TArray<UObject*>& ObjectsToSerialize;
 
 public:
 
-	FArchiveSubObjectGatherer(UObject* InRootObject, TMap<UObject*, UObject*>& InArchetypeToObjectMap, TArray<UObject*>& InObjectsToSerialize)
+	FArchiveSubObjectGatherer(UObject* InRootObject, TMap<const UObject*, UObject*>& InArchetypeToObjectMap, TArray<UObject*>& InObjectsToSerialize)
 		: RootObject(InRootObject)
 		, ArchetypeToObjectMap(InArchetypeToObjectMap)
 		, ObjectsToSerialize(InObjectsToSerialize)
 	{
-		ArchetypeToObjectMap.Add(RootObject->GetArchetype(), RootObject);
+		ArchetypeToObjectMap.Add(FindArchetype(RootObject), RootObject);
 		ArIsObjectReferenceCollector = true;
 		SetIsPersistent(false);
 		SetPortFlags(PPF_AvoidRemoteObjectMigration);
@@ -890,7 +918,7 @@ public:
 		FRemoteObjectReferenceInfo Info = FArchiveRemoteObjectWriter::GetReferenceInfo(Value, RootObject);
 		if (Info.bIsSubobject)
 		{
-			ArchetypeToObjectMap.Add(Info.Object->GetArchetype(), Info.Object);
+			ArchetypeToObjectMap.Add(FindArchetype(Info.Object), Info.Object);
 			ObjectsToSerialize.Add(Info.Object);
 		}
 		return *this;
@@ -1122,7 +1150,7 @@ void ResetRemoteObject(UObject* InObject)
 		Object = FindCanonicalRootObjectForSerialization(Object);
 	}
 
-	TMap<UObject*, UObject*> ReverseArchetypeToObjectMap;
+	TMap<const UObject*, UObject*> ReverseArchetypeToObjectMap;
 
 	// Serialize Object to gather its subobjects and map the subobject archetypes to their respective instances
 	// This map will also be used to replace archetype object pathnames in the serialized archetype data to their instances' pathnames
@@ -1148,7 +1176,7 @@ void ResetRemoteObject(UObject* InObject)
 		// Serialize the Object Archetype against the Object (and its subobjects)
 		// This will produce a delta between the archetypes and their instances which will then be used to restore the instances' state to the archetypes'
 		FRemoteObjectId RequestedObjectId(Object);
-		UObject* Archetype = Object->GetArchetype();
+		UObject* Archetype = const_cast<UObject*>(FindArchetype(Object));
 		FArchetypeDeltaWriter Ar(Archetype, *ArchetypeDelta, ReverseArchetypeToObjectMap);
 		TSet<UObject*> ArchetypeSerializedObjects;
 		SerializeObjectDataInternal(Ar, Archetype, RequestedObjectId, ArchetypeSerializedObjects);

@@ -30,7 +30,7 @@ UWorldPartitionRuntimeCellTransformerISM::UWorldPartitionRuntimeCellTransformerI
 #endif
 
 #if ENABLE_ACTOR_PRIMITIVE_COLOR_HANDLER
-	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<UWorldPartitionRuntimeCellTransformerISM>(this))
+	if (HasAnyFlags(RF_ClassDefaultObject) && !HasAnyFlags(RF_ImmutableDefaultObject) && ExactCast<UWorldPartitionRuntimeCellTransformerISM>(this))
 	{
 		FActorPrimitiveColorHandler::Get().RegisterPrimitiveColorHandler(TEXT("CellTransformerISM"), LOCTEXT("CellTransformerISM", "Cell Transformer ISM"), false, [](const UPrimitiveComponent* InPrimitiveComponent)
 		{

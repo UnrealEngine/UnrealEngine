@@ -82,9 +82,10 @@ FEditorCacheArchetypeManager& FEditorCacheArchetypeManager::Get()
 
 UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper::IObjectArchetypePolicy* Policy);
 
-UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Outer, FName Name, EObjectFlags ObjectFlags, bool bUseUpToDateClass, const FObjectArchetypeHelper::IObjectArchetypePolicy* Policy)
+template <bool bUseImmutableArchetype = false, bool bUseArchetypeCache = UE_CACHE_ARCHETYPE>
+FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Outer, FName Name, EObjectFlags ObjectFlags, bool bUseUpToDateClass, const FObjectArchetypeHelper::IObjectArchetypePolicy* Policy)
 {
-	UObject* Result = NULL;
+	UObject* Result = nullptr;
 	const bool bIsCDO = !!(ObjectFlags & RF_ClassDefaultObject);
 	if (bIsCDO)
 	{
@@ -99,29 +100,33 @@ UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Ou
 			FScopedUObjectHashTablesLock HashTablesLock;
 
 			UObject* ArchetypeToSearch = nullptr;
-#if UE_CACHE_ARCHETYPE
-			ArchetypeToSearch = GetArchetypeImpl(Outer, Policy);
+			// Archetype cache is currently not supported with immutable archetypes (we'd need two caches - one for mutable and the other for immutable archetypes)
+			if (bUseArchetypeCache)
+			{
+				ArchetypeToSearch = GetArchetypeImpl(Outer, Policy);
 #if UE_VERIFY_CACHED_ARCHETYPE
-			{
-				UObject* VerifyArchetype = GetArchetypeFromRequiredInfoImpl(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
-				checkf(ArchetypeToSearch == VerifyArchetype, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(VerifyArchetype), *GetFullNameSafe(ArchetypeToSearch));
-			}
+				{
+					UObject* VerifyArchetype = FindArchetypeFromRequiredInfoImpl<bUseImmutableArchetype, bUseArchetypeCache>(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
+					checkf(ArchetypeToSearch == VerifyArchetype, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(VerifyArchetype), *GetFullNameSafe(ArchetypeToSearch));
+				}
 #endif // UE_VERIFY_CACHED_ARCHETYPE
-#else
-		
-#if WITH_EDITOR
-			ArchetypeToSearch = Policy ? Policy->GetArchetype(Outer) : nullptr;
-			if (!ArchetypeToSearch)
-			{
-				ArchetypeToSearch = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Outer);
 			}
+			else
+			{
+#if WITH_EDITOR
+				ArchetypeToSearch = Policy ? Policy->GetArchetype(Outer) : nullptr;
+				if (!ArchetypeToSearch)
+				{
+					ArchetypeToSearch = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Outer);
+				}
 #endif
 
-			if (!ArchetypeToSearch)
-			{
-				ArchetypeToSearch = GetArchetypeFromRequiredInfoImpl(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
+				if (!ArchetypeToSearch)
+				{
+					ArchetypeToSearch = FindArchetypeFromRequiredInfoImpl<bUseImmutableArchetype, bUseArchetypeCache>(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
+				}
 			}
-#endif // UE_CACHE_ARCHETYPE
+
 			UObject* MyArchetype = static_cast<UObject*>(FindObjectWithOuter(ArchetypeToSearch, Class, Name));
 			if (MyArchetype)
 			{
@@ -166,7 +171,16 @@ UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Ou
 		if (!Result)
 		{
 			// nothing found, I am not a CDO, so this is just the class CDO
-			Result = bUseUpToDateClass ? Class->GetAuthoritativeClass()->GetDefaultObject() : Class->GetDefaultObject();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (bUseImmutableArchetype)
+			{
+				Result = const_cast<UObject*>(Class->GetImmutableDefaultObject());
+			}
+			else
+#endif
+			{
+				Result = bUseUpToDateClass ? Class->GetAuthoritativeClass()->GetDefaultObject() : Class->GetDefaultObject();
+			}
 		}
 	}
 
@@ -186,7 +200,7 @@ void CacheArchetypeForObject(UObject* Object, UObject* Archetype)
 #if UE_CACHE_ARCHETYPE
 #if UE_VERIFY_CACHED_ARCHETYPE
 	bool bUseUpToDateClass = false;
-	UObject* VerifyArchetype = GetArchetypeFromRequiredInfoImpl(Object->GetClass(), Object->GetOuter(), Object->GetFName(), Object->GetFlags(), bUseUpToDateClass);
+	UObject* VerifyArchetype = FindArchetypeFromRequiredInfoImpl(Object->GetClass(), Object->GetOuter(), Object->GetFName(), Object->GetFlags(), bUseUpToDateClass);
 	checkf(Archetype == VerifyArchetype, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(VerifyArchetype), *GetFullNameSafe(Archetype));
 #endif
 	int32 ArchetypeIndex = GUObjectArray.ObjectToIndex(Archetype);
@@ -197,7 +211,7 @@ void CacheArchetypeForObject(UObject* Object, UObject* Archetype)
 UObject* UObject::GetArchetypeFromRequiredInfo(const UClass* Class, const UObject* Outer, FName Name, EObjectFlags ObjectFlags)
 {
 	bool bUseUpToDateClass = false;
-	return GetArchetypeFromRequiredInfoImpl(Class, Outer, Name, ObjectFlags, bUseUpToDateClass, nullptr);
+	return FindArchetypeFromRequiredInfoImpl(Class, Outer, Name, ObjectFlags, bUseUpToDateClass, nullptr);
 }
 
 //DECLARE_FLOAT_ACCUMULATOR_STAT(TEXT("UObject::GetArchetype"), STAT_FArchiveRealtimeGC_GetArchetype, STATGROUP_GC);
@@ -227,7 +241,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 #if UE_CACHE_ARCHETYPE
 	if (!bEnableArchetypeCache)
 	{
-		return GetArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
+		return FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 	}
 
 	UObject* Archetype = nullptr;
@@ -236,7 +250,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 	int32 SerialNumber = ArchetypeIndex == INDEX_NONE ? INDEX_NONE : GUObjectArray.GetSerialNumber(ArchetypeIndex);
 	if ((ArchetypeIndex == INDEX_NONE) || (SerialNumber != Annoatation.SerialNumber))
 	{
-		Archetype = GetArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
+		Archetype = FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		// If the Outer is pending load we can't cache the archetype as it may be inacurate
 		if (Archetype && !(InObject->GetOuter() && InObject->GetOuter()->HasAnyFlags(RF_NeedLoad)))
 		{
@@ -250,7 +264,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 		check(ArchetypeItem != nullptr);
 		Archetype = static_cast<UObject*>(ArchetypeItem->GetObject());
 #if UE_VERIFY_CACHED_ARCHETYPE
-		UObject* ExpectedArchetype = GetArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
+		UObject* ExpectedArchetype = FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		if (ExpectedArchetype != Archetype)
 		{
 			UE_LOG(LogClass, Fatal, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
@@ -262,7 +276,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 
 	return Archetype;
 #else
-	return GetArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
+	return FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 #endif // UE_CACHE_ARCHETYPE
 }
 
@@ -282,4 +296,25 @@ void CleanupCachedArchetypes()
 #if UE_CACHE_ARCHETYPE
 	ArchetypeAnnotation.RemoveAllAnnotations();
 #endif
+}
+
+#ifndef UE_WITH_IMMUTABLEARCHETYPE_DEBUGGING
+#define UE_WITH_IMMUTABLEARCHETYPE_DEBUGGING 0
+#endif
+
+const UObject* FindImmutableArchetype(const UObject* InObj)
+{
+	const bool bUseUpToDateClass = true;
+	const UObject* ImmutableArchetype = FindArchetypeFromRequiredInfoImpl</*bUseImmutableArchetype=*/true, /*bUseArchetypeCache=*/false>(InObj->GetClass(), InObj->GetOuter(), InObj->GetFName(), InObj->GetFlags(), bUseUpToDateClass, nullptr);
+#if UE_WITH_IMMUTABLEARCHETYPE_DEBUGGING
+	const UObject* Archetype = InObj->GetArchetype();
+	checkf(ImmutableArchetype, TEXT("Unable to find immutable archetype for %s"), *InObj->GetFullName());
+	checkf(ImmutableArchetype->HasAnyFlags(RF_ArchetypeObject), TEXT("Immutable archetype is not an archetype"));
+	checkf(ImmutableArchetype->GetFName() == Archetype->GetFName(), TEXT("Immutable archetype name mismatch: expected: %s, got: %s"), *Archetype->GetName(), *ImmutableArchetype->GetName());
+	checkf(ImmutableArchetype->GetClass() == Archetype->GetClass(), TEXT("Immutable archetype class mismatch: expected: %s, got: %s"), *Archetype->GetClass()->GetPathName(), *ImmutableArchetype->GetClass()->GetPathName());
+	checkf(ImmutableArchetype->HasAnyFlags(RF_ClassDefaultObject) == Archetype->HasAnyFlags(RF_ClassDefaultObject), TEXT("Immutable archetype flags mismatch"));
+	// Immutable CDOs have different outers than the original CDOs so we can't check if their outer class matches the original CDO
+	checkf(ImmutableArchetype->HasAnyFlags(RF_ClassDefaultObject) || ImmutableArchetype->GetOuter()->GetClass() == Archetype->GetOuter()->GetClass(), TEXT("Immutable archetype outer class mismatch: expected: %s, got: %s"), *Archetype->GetOuter()->GetClass()->GetPathName(), *ImmutableArchetype->GetOuter()->GetClass()->GetPathName());
+#endif // UE_WITH_IMMUTABLEARCHETYPE_DEBUGGING
+	return ImmutableArchetype;
 }

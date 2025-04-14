@@ -1727,7 +1727,10 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 				!UnderlyingArchive.IsLoadingFromCookedPackage() &&
 				(UnderlyingArchive.UseUnversionedPropertySerialization() || UnderlyingArchive.IsTransacting()))
 			{
-				FOverridableManager::Get().SerializeOverriddenProperties(this, Record);
+				if (FOverridableManager* OverridableManager = FOverridableManager::TryGet())
+				{
+					OverridableManager->SerializeOverriddenProperties(this, Record);
+				}
 #if WITH_EDITORONLY_DATA
 				UE::FInitializedPropertyValueState(this).Serialize(Record);
 #endif

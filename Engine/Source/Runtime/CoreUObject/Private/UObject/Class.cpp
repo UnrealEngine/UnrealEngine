@@ -4833,6 +4833,10 @@ void UClass::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 		This->CallAddReferencedObjects(This->ClassDefaultObject, Collector);
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	Collector.AddStableReference(&This->ImmutableDefaultObject);
+#endif
+
 	Collector.AddStableReference( &This->SparseClassDataStruct );
 
 	// Add sparse class data
@@ -5553,6 +5557,68 @@ void UClass::InternalCreateDefaultObjectWrapper() const
 	const_cast<UClass*>(this)->CreateDefaultObject();
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UClass::InternalCreateImmutableDefaultObject() const
+{
+	UObject* DefaultObject = GetDefaultObject();
+	checkf(DefaultObject, TEXT("Unable to create immutable default object because the default object couldn't be created for class %s"), *GetPathName());
+	checkf(ImmutableDefaultObject == nullptr, TEXT("Attempting to create another instance of mutable default object for %s"), *GetPathName());
+
+	UObject* ImmutableDefault = nullptr;
+	const bool bIsClassNative = HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic);
+	{
+		checkf(DefaultObject->GetClass() != DefaultObject->GetOuter(), TEXT("Attempting to create an immutable CDO on top of the original CDO"));
+		FStaticConstructObjectParameters ConstructParams(DefaultObject->GetClass());
+		ConstructParams.Outer = DefaultObject->GetClass();
+		ConstructParams.Name = DefaultObject->GetFName();
+		ConstructParams.SetFlags = RF_ClassDefaultObject | RF_ImmutableDefaultObject | RF_ArchetypeObject | RF_Transient;
+		ImmutableDefault = StaticConstructObject_Internal(ConstructParams);
+	}
+	if (!HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
+	{
+		// Non-native CDOs need to be duplicated to copy all of their non-native properties
+		check(DefaultObject->GetClass() != DefaultObject->GetOuter());
+		FObjectDuplicationParameters DuplicationParameters(DefaultObject, DefaultObject->GetClass());
+		DuplicationParameters.DestName = DefaultObject->GetFName();
+		DuplicationParameters.ApplyFlags = RF_ArchetypeObject | RF_Transient;
+		DuplicationParameters.DuplicationSeed.Add(DefaultObject, ImmutableDefault);
+		ImmutableDefault = StaticDuplicateObjectEx(DuplicationParameters);
+	}
+	checkf(ImmutableDefault, TEXT("Unable to create immutable default object for %s"), *GetPathName());
+	ImmutableDefault->PostCDOContruct();
+	FPermanentObjectPoolExtents PermanentPool;
+	if (GUObjectArray.IsDisregardForGC(this) || PermanentPool.Contains(this))
+	{
+		ImmutableDefault->AddToRoot();
+	}
+	const_cast<UClass*>(this)->ImmutableDefaultObject = ImmutableDefault;
+}
+#endif
+
+void UClass::SetDefaultObject(UObject* InClassDefaultObject)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (InClassDefaultObject != ClassDefaultObject && ImmutableDefaultObject)
+	{
+		ImmutableDefaultObject->ClearFlags(RF_ClassDefaultObject | RF_ImmutableDefaultObject | RF_ArchetypeObject);
+		ImmutableDefaultObject->RemoveFromRoot();
+		ImmutableDefaultObject->Rename(*MakeUniqueObjectName(GetTransientPackage(), this).ToString(), GetTransientPackage(), REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+		ImmutableDefaultObject = nullptr;
+	}
+#endif
+	ClassDefaultObject = InClassDefaultObject;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UClass::PostLoadDefaultObject(UObject* Object) 
+{ 
+	Object->PostLoad();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Construct the immutable version of the CDO immediately after the CDO has been loaded
+	GetImmutableDefaultObject();
+#endif
+}
 /**
 * Helper function for determining if the given class is compatible with structured archive serialization
 */
