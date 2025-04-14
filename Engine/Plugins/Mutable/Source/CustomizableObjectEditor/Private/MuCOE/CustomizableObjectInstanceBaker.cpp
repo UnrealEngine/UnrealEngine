@@ -120,7 +120,7 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	}
 
 	// Report that the baking operation has been completed
-	UE_LOG(LogMutable, Display, TEXT("Finishhing COI baking procedure."));
+	UE_LOG(LogMutable, Display, TEXT("Finishing COI baking procedure."));
 	FinishBakingOperation(bBakeWasSuccessful, &SavedPackagesData);
 	
 	// Reset the GIsRunningUnattendedScript flag 

@@ -108,10 +108,10 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	CompilerOptions->SetUseDiskCache(bUseDiskCache);
 
-	if (Options.OptimizationLevel > 2)
+	if (Options.OptimizationLevel > UE_MUTABLE_MAX_OPTIMIZATION)
 	{
 		UE_LOG(LogMutable, Log, TEXT("Mutable compile optimization level out of range. Clamping to maximum."));
-		Options.OptimizationLevel = 2;
+		Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 	}
 
 	switch (Options.OptimizationLevel)

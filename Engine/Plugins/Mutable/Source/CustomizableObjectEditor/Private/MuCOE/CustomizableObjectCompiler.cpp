@@ -266,8 +266,33 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		}
 	}
 
-	UE_LOG(LogMutable, Display, TEXT("Compiling Customizable Object %s for platform %s."), *CurrentObject->GetName(), *CurrentOptions.TargetPlatform->PlatformName());
+	{
+		const UEnum* OptimizationLevelEnum = StaticEnum<ECustomizableObjectOptimizationLevel>();
+		check(OptimizationLevelEnum);
 
+		const FString CurrentOptimizationLevelName = OptimizationLevelEnum->GetNameStringByIndex(CurrentOptions.OptimizationLevel);
+		const FString MutableCompilationStartMessage = FString::Printf(TEXT("Compiling Customizable Object %s for platform %s and optimization level \"%s\"."), *CurrentObject->GetName(), *CurrentOptions.TargetPlatform->PlatformName(), *CurrentOptimizationLevelName);
+
+		if (IsRunningCommandlet())
+		{
+			UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+		}
+		else
+		{
+			const int32 MaxOptimizationLevelValue = ConvertOptimizationLevel(ECustomizableObjectOptimizationLevel::Maximum);
+			if (CurrentOptions.OptimizationLevel == MaxOptimizationLevelValue)
+			{
+				UE_LOG(LogMutable, Display, TEXT("%s The Compilation will take more time to run due to the chosen optimization level."), *MutableCompilationStartMessage);
+			}
+			else
+			{
+				UE_LOG(LogMutable, Display, TEXT("%s"), *MutableCompilationStartMessage);
+			}
+		}
+		
+	}
+
+	
 	if (CurrentOptions.bForceLargeLODBias)
 	{
 		UE_LOG(LogMutable, Display, TEXT("Compiling Customizable Object with %d LODBias."), CurrentOptions.DebugBias);
