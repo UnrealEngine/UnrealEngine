@@ -265,7 +265,7 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 	// we don't need to do any alignment, or neck adaptation for this Use Case
 	// Note that this leaves the Character in a non-autorigged state; the user must then autorig the Character in
 	// order to use it
-	FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false };
+	FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false, /*bDisableHighFrequencyDelta*/ false };
 	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 
 	MetaHumanCharacterSubsystem->FitToFaceDna(Character, DNAReader.ToSharedRef(), FitToTargetOptions);

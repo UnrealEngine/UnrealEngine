@@ -39,6 +39,7 @@ struct METAHUMANCORETECHLIB_API FFitToTargetOptions
 {
 	EAlignmentOptions AlignmentOptions{ EAlignmentOptions::ScalingRotationTranslation };
 	bool bAdaptNeck = true;
+	bool bDisableHighFrequencyDelta = true;
 };
 
 //! the options used when performing Blend

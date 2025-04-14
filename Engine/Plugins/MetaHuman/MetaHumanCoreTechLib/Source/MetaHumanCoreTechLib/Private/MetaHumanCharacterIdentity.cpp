@@ -305,17 +305,20 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
-	// don't use HF when fitting to DNA
-	NewMHCState->SetHFVariant(-1);
-	if (!NewMHCState->FitToTarget(InFaceDna->Unwrap(), FitToTargetOptions, &Result))
+	if (NewMHCState->FitToTarget(InFaceDna->Unwrap(), FitToTargetOptions, &Result))
 	{
-		return false;
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
+		NewSettings->SetGlobalVertexDeltaScale(1.0f);
+		if (InFitToTargetOptions.bDisableHighFrequencyDelta)
+		{
+			NewSettings->SetGlobalHFScale(0.0f);
+		}
+		NewMHCState->SetSettings(NewSettings);
+		Impl->MHCState = NewMHCState;
+		Impl->CachedEvaluatedState.Reset();
+		return true;
 	}
-
-	Impl->MHCState = NewMHCState;
-	Impl->CachedEvaluatedState.Reset();
-
-	return true;
+	return false;	
 }
 
 
@@ -360,6 +363,13 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
 	if (NewMHCState->FitToTarget(Vertices, FitToTargetOptions, &Result, /* useStabModel*/ false)) // TODO turning off stabilization model for now as it does not seem to be working correctly
 	{
+		std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::Settings> NewSettings = NewMHCState->GetSettings()->Clone();
+		NewSettings->SetGlobalVertexDeltaScale(1.0f);
+		if (InFitToTargetOptions.bDisableHighFrequencyDelta)
+		{
+			NewSettings->SetGlobalHFScale(0.0f);
+		}
+		NewMHCState->SetSettings(NewSettings);
 		Impl->MHCState = NewMHCState;
 		Impl->CachedEvaluatedState.Reset();
 		return true;

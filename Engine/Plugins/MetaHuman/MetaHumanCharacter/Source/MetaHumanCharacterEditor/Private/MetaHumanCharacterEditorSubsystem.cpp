@@ -486,6 +486,9 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		return nullptr;
 	}
 
+	// Set the texture index for the face state
+	CharacterData->FaceState->SetHighFrequenctVariant(InCharacter->SkinSettings.Skin.TextureIndex);
+
 	// If there is a face DNA available, then apply to actor
 	if (InCharacter->HasFaceDNA())
 	{
@@ -1088,6 +1091,12 @@ void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHuma
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TSharedRef<FMetaHumanCharacterIdentity::FState> InState)
 {
 	InCharacterData->FaceState = InState;
+
+	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings = InCharacterData->FaceEvaluationSettings.Get({});
+	FaceEvaluationSettings.GlobalDelta = InState->GetSettings().GlobalVertexDeltaScale();
+	FaceEvaluationSettings.HighFrequencyDelta = InState->GetSettings().GlobalHighFrequencyScale();
+	InCharacterData->FaceEvaluationSettings = FaceEvaluationSettings;
+
 	UpdateFaceMeshInternal(InCharacterData, InState->Evaluate(), ELodUpdateOption::All);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(InCharacterData->FaceMesh);
 
@@ -1111,6 +1120,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceState(TNotNull<UMetaHumanChar
 	InState->Serialize(FaceStateData);
 	
 	InCharacter->SetFaceStateData(FaceStateData);
+
+	InCharacter->FaceEvaluationSettings.GlobalDelta = InState->GetSettings().GlobalVertexDeltaScale();
+	InCharacter->FaceEvaluationSettings.HighFrequencyDelta = InState->GetSettings().GlobalHighFrequencyScale();
 	InCharacter->MarkPackageDirty();
 
 	ApplyFaceState(InCharacter, InState);
@@ -3151,7 +3163,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (InImportParams.bImportWholeRig)
 	{
-		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false };
+		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false, /*bDisableHighFrequencyDelta*/ true };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -3167,7 +3179,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	}
 	else
 	{
-		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bAdaptNeck*/ InImportParams.bAdaptNeck };
+		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bAdaptNeck*/ InImportParams.bAdaptNeck, /*bDisableHighFrequencyDelta*/ true };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -3248,7 +3260,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				}
 
 				// we always adapt the neck for Identity fitting
-				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bAdaptNeck*/ true };
+				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bAdaptNeck*/ true, /*bDisableHighFrequencyDelta*/ true };
 
 				if (InImportParams.bUseMetricScale)
 				{
@@ -3289,7 +3301,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(TNotNull
 		return ErrorCode;
 	}
 
-	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, InImportParams.bAdaptNeck };
+	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, InImportParams.bAdaptNeck, /*bDisableHighFrequencyDelta*/ true};
 
 	const bool bFitted = FitStateToTargetVertices(InMetaHumanCharacter, ConformalVertices, FitToTargetOptions);
 

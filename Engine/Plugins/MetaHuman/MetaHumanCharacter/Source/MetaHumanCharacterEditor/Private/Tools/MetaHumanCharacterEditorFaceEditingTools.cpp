@@ -605,7 +605,7 @@ void UMetaHumanCharacterEditorFaceBlendTool::Setup()
 			if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 			{
 				// update the face settings only if they differ
-				FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings;
+				FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings = Character->FaceEvaluationSettings;
 				GetBlendToolProperties()->CopyTo(NewFaceEvaluationSettings);
 
 				if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)

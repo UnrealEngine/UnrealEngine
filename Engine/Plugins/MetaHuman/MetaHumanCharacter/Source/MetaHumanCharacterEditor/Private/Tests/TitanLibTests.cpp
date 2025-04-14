@@ -282,6 +282,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								FFitToTargetOptions FitToTargetOptions;
 								FitToTargetOptions.AlignmentOptions = EAlignmentOptions::None;
 								FitToTargetOptions.bAdaptNeck = false;
+								FitToTargetOptions.bDisableHighFrequencyDelta = true;
 								State->FitToTarget(TMap<int, TArray<FVector3f>>{ { 0, OrigHeadMeshVertices } }, FitToTargetOptions);
 								NewVertices = State->Evaluate().Vertices; 
 
