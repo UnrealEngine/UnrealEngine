@@ -451,6 +451,10 @@ namespace Metasound::Editor
 
 		UUserWidget* CreateUserPresetWidget();
 
+		/** For teardown and regeneration of user preset widget on world change
+			Based on UEditorUtilityWidgetBlueprint::ChangeTabWorld */
+		void ChangeUserPresetWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
+
 		/** Builds the toolbar widget for the Metasound editor */
 		void ExtendToolbarInternal();
 
