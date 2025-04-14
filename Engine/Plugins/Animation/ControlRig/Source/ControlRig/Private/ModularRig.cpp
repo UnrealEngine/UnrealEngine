@@ -351,7 +351,7 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 					InModuleReference->Class.Get(),
 					FindModule(InModuleReference->ParentModuleName),
 					Model.Connections.GetModuleConnectionMap(InModuleReference->Name),
-					InModuleReference->ConfigOverrides);
+					InModuleReference->ConfigValues);
 			}
 
 			// continue to the next module
@@ -548,7 +548,10 @@ void UModularRig::ExecuteQueue()
 					// put the variable defaults back
 					if(const FRigModuleReference* ModuleReference = GetModularRigModel().FindModule(ExecutionElement.ModuleName))
 					{
-						ModuleReference->ConfigOverrides.CopyToSubject(ModuleRig);
+						for (const TPair<FName, FString>& Variable : ModuleReference->ConfigValues)
+						{
+							ModuleRig->SetVariableFromString(Variable.Key, Variable.Value);
+						}
 					}
 				}
 
@@ -783,7 +786,7 @@ TArray<FName> UModularRig::GetModuleNames() const
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent,
-                                                   const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const FControlRigOverrideContainer& InConfigValues) 
+                                                   const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const TMap<FName, FString>& InVariableDefaultValues) 
 {
 	// Make sure there are no name clashes
 	FName ParentName = NAME_None;
@@ -845,20 +848,6 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 	{
 		NewModuleRig = NewObject<UControlRig>(this, InModuleClass, InModuleName);
 	}
-	else
-	{
-		// make sure to reset its public variables back to the value from the CDO
-		const UControlRig* CDO = NewModuleRig->GetClass()->GetDefaultObject<UControlRig>();
-		for (TFieldIterator<FProperty> PropertyIt( NewModuleRig->GetClass()); PropertyIt; ++PropertyIt)
-		{
-			const FProperty* Property = *PropertyIt;
-			if(Property->IsNative())
-			{
-				continue;
-			}
-			Property->CopyCompleteValue_InContainer(NewModuleRig, CDO);
-		}
-	}
 	
 	NewModule.SetRig(NewModuleRig);
 
@@ -882,8 +871,10 @@ FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TS
 		ModulePublicContext.RigModulePrefixHash = GetTypeHash(ModulePublicContext.RigModulePrefix);
 		NewModuleRig->SetElementKeyRedirector(FRigElementKeyRedirector(InConnectionMap, Hierarchy));
 
-		UControlRig* ModuleRig = NewModule.GetRig();
-		InConfigValues.CopyToSubject(ModuleRig);
+		for (const TPair<FName, FString>& Variable : InVariableDefaultValues )
+		{
+			NewModule.GetRig()->SetVariableFromString(Variable.Key, Variable.Value);
+		}
 	}
 
 	return &NewModule;

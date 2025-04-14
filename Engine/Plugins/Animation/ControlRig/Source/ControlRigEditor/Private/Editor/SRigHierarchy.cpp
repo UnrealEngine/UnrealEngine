@@ -1191,18 +1191,6 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 		MenuBuilder.AddMenuEntry(Actions.FilteringFlattensHierarchy);
 		MenuBuilder.AddMenuEntry(Actions.HideParentsWhenFiltering);
 
-		const UEnum* NameModeEnum = StaticEnum<EElementNameDisplayMode>();
-		TArray<int32> EnumValueSubset;
-		EnumValueSubset.Reserve(NameModeEnum->NumEnums() - 1);
-		for (int32 i = 0; i < NameModeEnum->NumEnums() - 1; i++)
-		{
-			const int32 Value = static_cast<int32>(NameModeEnum->GetValueByIndex(i));
-			if(Value != static_cast<int32>(EElementNameDisplayMode::AssetDefault))
-			{
-				EnumValueSubset.Add(Value);
-			}
-		}
-
 		MenuBuilder.AddWidget(
 			SNew(SVerticalBox)
 
@@ -1210,8 +1198,7 @@ TSharedRef< SWidget > SRigHierarchy::CreateFilterMenu()
 			.AutoHeight()
 			.Padding(3)
 			[
-				SNew(SEnumComboBox, NameModeEnum)
-				.EnumValueSubset(EnumValueSubset)
+				SNew(SEnumComboBox, StaticEnum<EElementNameDisplayMode>())
 				.CurrentValue_Lambda([this]() -> int32
 				{
 					const IControlRigBaseEditor* StrongEditor = ControlRigEditor.Pin().Get();

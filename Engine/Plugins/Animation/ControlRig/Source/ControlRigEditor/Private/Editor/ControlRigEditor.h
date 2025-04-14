@@ -133,7 +133,6 @@ protected:
 	virtual void OnWrappedPropertyChangedChainEvent(URigVMDetailsViewWrapperObject* InWrapperObject, const FString& InPropertyPath, FPropertyChangedChainEvent& InPropertyChangedChainEvent) = 0;
 	virtual void SetDetailObjects(const TArray<UObject*>& InObjects) = 0;
 	virtual void SetDetailObjectsSuper(const TArray<UObject*>& InObjects) = 0;
-	virtual void SetDetailObjectFilter(TSharedPtr<FDetailsViewObjectFilter> InObjectFilter) = 0;
 	virtual bool DetailViewShowsStruct(UScriptStruct* InStruct) const = 0;
 	virtual TSharedPtr<class SWidget> GetInspector() const = 0;
 	virtual TArray<FName> GetEventQueue() const = 0;

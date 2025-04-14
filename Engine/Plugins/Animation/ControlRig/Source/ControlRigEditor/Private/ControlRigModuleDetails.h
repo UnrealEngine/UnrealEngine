@@ -47,7 +47,7 @@ public:
 	TArray<FRigModuleConnector> GetConnectors() const;
 	FRigElementKeyRedirector GetConnections() const;
 
-	void OnConfigValueChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
+	void OnConfigValueChanged(const FName InVariableName);
 	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, FRigModuleConnector InConnector);
 	
 	struct FPerModuleInfo

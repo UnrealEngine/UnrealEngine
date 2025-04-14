@@ -41,7 +41,6 @@
 #include "Rigs/FKControlRig.h"
 #include "SEnumCombo.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Overrides/SOverrideStatusWidget.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
@@ -1636,56 +1635,15 @@ TSharedRef<SWidget> SSearchableMultiRigHierarchyTreeView::OnGetOptionsMenu()
 			.AutoHeight()
 			.Padding(3)
 			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(0)
-				[
-					SNew(SEnumComboBox, StaticEnum<EElementNameDisplayMode>())
-					.CurrentValue_Lambda([this]() -> int32
-					{
-						return static_cast<int32>(GetElementNameDisplayMode());
-					})
-					.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
-					{
-						SetElementNameDisplayMode(static_cast<EElementNameDisplayMode>(InEnumValue));
-					})
-				]
-				
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(4, 0, 0, 0)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				[
-					SNew(SOverrideStatusWidget)
-					.Status_Lambda([this]() -> EOverrideWidgetStatus::Type
-					{
-						return GetElementNameDisplayMode() == EElementNameDisplayMode::AssetDefault ?
-							EOverrideWidgetStatus::None : EOverrideWidgetStatus::ChangedHere;
-					})
-					.MenuContent_Lambda([this]() -> TSharedRef<SWidget>
-					{
-						if(GetElementNameDisplayMode() != EElementNameDisplayMode::AssetDefault)
-						{
-							FMenuBuilder MenuBuilder(true, nullptr);
-							MenuBuilder.AddMenuEntry(
-								LOCTEXT("RemoveOverride", "Remove Override"),
-								LOCTEXT("RemoveElementNameOverrideTooltip", "Removes the override from the element name mode and uses the AssetDefault option."),
-								FSlateIcon(),
-								FUIAction(
-									FExecuteAction::CreateLambda([this]()
-									{
-										SetElementNameDisplayMode(EElementNameDisplayMode::AssetDefault);
-									})
-								)
-							);
-							return MenuBuilder.MakeWidget();
-						}
-						return SNullWidget::NullWidget;
-					})
-				]
+				SNew(SEnumComboBox, StaticEnum<EElementNameDisplayMode>())
+				.CurrentValue_Lambda([this]() -> int32
+				{
+					return static_cast<int32>(GetElementNameDisplayMode());
+				})
+				.OnEnumSelectionChanged_Lambda([this](int32 InEnumValue, ESelectInfo::Type)
+				{
+					SetElementNameDisplayMode(static_cast<EElementNameDisplayMode>(InEnumValue));
+				})
 			]
 			,
 			LOCTEXT("ElementNameDisplayMode", "Name Mode")

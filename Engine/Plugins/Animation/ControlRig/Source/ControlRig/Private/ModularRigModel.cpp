@@ -102,24 +102,6 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 	return Connectors;
 }
 
-void FRigModuleReference::PatchModelsOnLoad()
-{
-	if(const UClass* ClassPtr = Class.Get())
-	{
-		if(!ConfigValues_DEPRECATED.IsEmpty())
-		{
-			ConfigOverrides.Reset();
-			ConfigOverrides.SetUsesSubjectName(false);
-			ConfigOverrides.Reserve(ConfigValues_DEPRECATED.Num());
-			for(const TPair<FName, FString>& Pair : ConfigValues_DEPRECATED)
-			{
-				ConfigOverrides.Add(FControlRigOverrideValue(Pair.Key.ToString(), ClassPtr, Pair.Value, Name));
-			}
-			ConfigValues_DEPRECATED.Reset();
-		}
-	}
-}
-
 FRigElementKeyRedirector::FKeyArray FModularRigSingleConnection::GetTargetArray() const
 {
 	FRigElementKeyRedirector::FKeyArray Result;
@@ -247,12 +229,6 @@ void FModularRigModel::PatchModelsOnLoad()
 
 	Connections.PatchOnLoad(&PreviousModulePaths);
 	Connections.UpdateFromConnectionList();
-
-	for(int32 ModuleIndex = 0; ModuleIndex < Modules.Num(); ModuleIndex++)
-	{
-		FRigModuleReference& Module = Modules[ModuleIndex];
-		Module.PatchModelsOnLoad();
-	}
 }
 
 UModularRigController* FModularRigModel::GetController(bool bCreateIfNeeded)
