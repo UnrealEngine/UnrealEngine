@@ -15,6 +15,7 @@
 #include "Misc/MessageDialog.h"
 #include "PropertyPath.h"
 #include "RCPanelWidgetRegistry.h"
+#include "RCUIHelpers.h"
 #include "RemoteControlPanelStyle.h"
 #include "RemoteControlPreset.h"
 #include "RemoteControlSettings.h"
@@ -245,6 +246,8 @@ void SRCPanelExposedEntitiesList::Construct(const FArguments& InArgs, URemoteCon
 	Preset = TStrongObjectPtr<URemoteControlPreset>(InPreset);
 	OnEntityListUpdatedDelegate = InArgs._OnEntityListUpdated;
 	WidgetRegistry = MoveTemp(InWidgetRegistry);
+
+	OnActorLabelChangedHandle = FCoreDelegates::OnActorLabelChanged.AddSP(this, &SRCPanelExposedEntitiesList::OnActorLabelChanged);
 
 	WidgetRegistry.Pin()->OnObjectRefreshed().AddSP(this, &SRCPanelExposedEntitiesList::OnWidgetRegistryRefreshed);
 
@@ -570,6 +573,9 @@ SRCPanelExposedEntitiesList::~SRCPanelExposedEntitiesList()
 	UnregisterEvents();
 
 	StoreListSettings();
+
+	FCoreDelegates::OnActorLabelChanged.Remove(OnActorLabelChangedHandle);
+	OnActorLabelChangedHandle.Reset();
 }
 
 void SRCPanelExposedEntitiesList::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -889,8 +895,8 @@ void SRCPanelExposedEntitiesList::StoreListSettings()
 	}
 	else
 	{
-		CurrentGroupType = DefaultSettings.FieldGroupType;
-		CurrentGroupSortType = DefaultSettings.FieldGroupOrder;
+		DefaultSettings.FieldGroupType = CurrentGroupType;
+		DefaultSettings.FieldGroupOrder = CurrentGroupSortType;
 	}
 }
 
@@ -981,6 +987,14 @@ void SRCPanelExposedEntitiesList::OnObjectPropertyChange(UObject* InObject, FPro
 	FieldsListView->RequestListRefresh();
 }
 
+void SRCPanelExposedEntitiesList::OnActorLabelChanged(AActor* InActor)
+{
+	if (CachedEntityOwners.Contains(InActor))
+	{
+		Refresh();
+	}
+}
+
 void SRCPanelExposedEntitiesList::Refresh()
 {
 	bRefreshRequested = true;
@@ -1042,11 +1056,20 @@ void SRCPanelExposedEntitiesList::GenerateListWidgets()
 
 	TArray<FGuid> OrderMap = Preset->Layout.GetDefaultGroupOrder();
 	FieldWidgetMap.Reset();
+	CachedEntityOwners.Reset();
 
-	for (TWeakPtr<FRemoteControlEntity> WeakEntity : Preset->GetExposedEntities())
+	TArray<TWeakPtr<FRemoteControlEntity>> ExposedEntities = Preset->GetExposedEntities();
+	CachedEntityOwners.Reserve(ExposedEntities.Num());
+
+	for (TWeakPtr<FRemoteControlEntity> WeakEntity : ExposedEntities)
 	{
 		if (const TSharedPtr<FRemoteControlEntity> Entity = WeakEntity.Pin())
 		{
+			if (const UObject* EntityOwner = UE::RCUIHelpers::GetEntityOwner(Entity))
+			{
+				CachedEntityOwners.Add(EntityOwner);
+			}
+
 			FGenerateWidgetArgs Args;
 			Args.Entity = Entity;
 			Args.Preset = Preset.Get();
