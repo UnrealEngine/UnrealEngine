@@ -142,6 +142,7 @@ void PrintStats()
 		PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_NUM_HZB_PAGES_BUILT]);
 		Newline(Context);
 
+		if (VirtualShadowMapShouldCacheStaticSeparately())
 		{
 			Context.Pos.x = HeadlineX;
 			Print(Context, TEXT("Static Cached"), FontWhite);
@@ -177,6 +178,26 @@ void PrintStats()
 			Print(Context, TEXT("Merged"), FontWhite);
 			Context.Pos.x = ValueX;
 			PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_NUM_PAGES_TO_MERGE]);
+			Newline(Context);
+		}
+		else
+		{
+			Context.Pos.x = HeadlineX;
+			Print(Context, TEXT("Cached"), FontWhite);
+			Context.Pos.x = ValueX;
+			PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_STATIC_CACHED_PAGES]);
+			Newline(Context);
+
+			Context.Pos.x = ItemX;
+			Print(Context, TEXT("Invalidated"), FontWhite);
+			Context.Pos.x = ValueX;
+			PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_STATIC_INVALIDATED_PAGES]);
+			Newline(Context);
+
+			Context.Pos.x = ItemX;
+			Print(Context, TEXT("Considered for WPO"), FontWhite);
+			Context.Pos.x = ValueX;
+			PrintLeftAlign(Context, InStatsBuffer[VSM_STAT_WPO_CONSIDERED_PAGES]);
 			Newline(Context);
 		}
 

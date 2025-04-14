@@ -349,6 +349,11 @@ FPageInfo UnpackPageInfo(uint PackedData)
 	return PageInfo;
 }
 
+bool VirtualShadowMapShouldCacheStaticSeparately()
+{
+	return VirtualShadowMap.StaticCachedArrayIndex > 0;
+}
+
 uint GetVirtualShadowMapStaticArrayIndex()
 {
 	return VirtualShadowMap.StaticCachedArrayIndex;

@@ -93,7 +93,7 @@ static TAutoConsoleVariable<int32> CVarMaxLightAgeSinceLastRequest(
 	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarFramesStaticThreshold(
-	TEXT("r.Shadow.Virtual.Cache.FramesStaticThreshold"),
+	TEXT("r.Shadow.Virtual.Cache.StaticSeparate.FramesStaticThreshold"),
 	100,
 	TEXT("Number of frames without an invalidation before an object will transition to static caching."),
 	ECVF_RenderThreadSafe);
@@ -321,26 +321,20 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(
 	ClipmapCacheKey.LightDirection = LightDirection;
 	ClipmapCacheKey.FirstLevel = FirstLevel;
 
-	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
-	if (bInUseReceiverMask != bUseReceiverMask)
-	{
-		Prev.RenderedFrameNumber = -1;
-		bUseReceiverMask = bInUseReceiverMask;
-	}
-
-	// If the cache was invalidated for any reason (light movement, etc), we render the next frame as
-	// uncached as this is more efficient. Thus continuously moving lights will automatically take the
-	// uncached path always without needing to explicitly set ForceInvalidateDirectional. After one static
-	// frame though we will swap back so that we can begin establishing static cache data. Thus it is still
-	// useful to explicitly set ForceInvalidateDirectional in cases where the light is invalidating frequently
-	// but not every single frame to keep the performance consistent.
-	bool bNewIsUncached = Prev.RenderedFrameNumber < 0;
+	bool bNewIsUncached = bForceInvalidate || Prev.RenderedFrameNumber < 0;
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
 	if (bNewIsUncached != bIsUncached)
 	{
 		Prev.RenderedFrameNumber = -1;
-		bIsUncached = bNewIsUncached;
+	}
+	bIsUncached = bNewIsUncached;
+
+	// If we swap receiver mask on/off we also may need to invalidate due to incomplete pages
+	if (bInUseReceiverMask != bUseReceiverMask)
+	{
+		Prev.RenderedFrameNumber = -1;
+		bUseReceiverMask = bInUseReceiverMask;
 	}
 
 	LightOrigin = FVector(0, 0, 0);
