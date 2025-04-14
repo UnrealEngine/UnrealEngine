@@ -1285,7 +1285,7 @@ namespace HordeServer.Notifications.Sinks
 							Uri? commitsViewerLink = GetCommitsViewerLinkForSpan(span);
 							if (commitsViewerLink != null)
 							{
-								suspectMessage += $"(<{commitsViewerLink}|View changes in Commits Viewer>)";
+								suspectMessage += $" (<{commitsViewerLink}|View changes in Commits Viewer>)";
 							}
 
 							Uri? robomergeTrackChangesLink = GetRobomergeTrackChangesUrlForSpan(span);
