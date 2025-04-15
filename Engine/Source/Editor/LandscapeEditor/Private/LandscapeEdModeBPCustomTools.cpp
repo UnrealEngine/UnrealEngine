@@ -27,7 +27,6 @@
 
 #define LOCTEXT_NAMESPACE "Landscape"
 
-template<class ToolTarget>
 class FLandscapeToolBlueprintBrush : public FLandscapeTool
 {
 protected:
@@ -53,11 +52,6 @@ public:
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
 	virtual bool SupportsMask() override { return false; }
-
-	virtual ELandscapeToolTargetTypeMask::Type GetSupportedTargetTypes() override
-	{
-		return ELandscapeToolTargetTypeMask::FromType(ToolTarget::TargetType);
-	}
 
 	virtual void EnterTool() override
 	{
@@ -87,10 +81,10 @@ public:
 			return false;
 		}
 
-		// Only allow placing brushes that would affect our target type
-		if ((DefaultObject->CanAffectHeightmap() && Target.TargetType == ELandscapeToolTargetType::Heightmap) 
-			|| (DefaultObject->CanAffectWeightmap() && Target.TargetType == ELandscapeToolTargetType::Weightmap)
-			|| (DefaultObject->CanAffectVisibilityLayer() && Target.TargetType == ELandscapeToolTargetType::Visibility))
+		// Only allow placing brushes if our landscape can be edited and the current edit layer supports BP brushes
+		const FLandscapeLayer* Layer = EdMode->GetCurrentLayerConst();
+
+		if ((Layer && Layer->EditLayer->SupportsBlueprintBrushes()) && (DefaultObject->CanAffectHeightmap() || DefaultObject->CanAffectWeightmap() || DefaultObject->CanAffectVisibilityLayer()))
 		{
 			ULandscapeInfo* Info = EdMode->CurrentToolTarget.LandscapeInfo.Get();
 			check(Info);
@@ -174,13 +168,9 @@ public:
 //
 void FEdModeLandscape::InitializeTool_BlueprintBrush()
 {
-	auto Sculpt_Tool_BlueprintBrush = MakeUnique<FLandscapeToolBlueprintBrush<FHeightmapToolTarget>>(this);
-	Sculpt_Tool_BlueprintBrush->ValidBrushes.Add("BrushSet_Dummy");
-	LandscapeTools.Add(MoveTemp(Sculpt_Tool_BlueprintBrush));
-
-	auto Paint_Tool_BlueprintBrush = MakeUnique<FLandscapeToolBlueprintBrush<FWeightmapToolTarget>>(this);
-	Paint_Tool_BlueprintBrush->ValidBrushes.Add("BrushSet_Dummy");
-	LandscapeTools.Add(MoveTemp(Paint_Tool_BlueprintBrush));
+	auto Tool_BlueprintBrush = MakeUnique<FLandscapeToolBlueprintBrush>(this);
+	Tool_BlueprintBrush->ValidBrushes.Add("BrushSet_Dummy");
+	LandscapeTools.Add(MoveTemp(Tool_BlueprintBrush));
 }
 
 #undef LOCTEXT_NAMESPACE

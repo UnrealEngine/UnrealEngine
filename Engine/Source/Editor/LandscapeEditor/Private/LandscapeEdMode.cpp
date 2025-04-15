@@ -218,6 +218,11 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Manage->ValidTools.Add(TEXT("ResizeLandscape"));
 	ToolMode_Manage->ValidTools.Add(TEXT("Splines"));
 	ToolMode_Manage->ValidTools.Add(TEXT("ImportExport"));
+	if (CanHaveLandscapeLayersContent())
+	{
+		ToolMode_Manage->ValidTools.Add(TEXT("BlueprintBrush"));
+	}
+
 	
 	// Restore
 	FName* PreviousToolName = PreviousTools.Find(ToolMode_Manage->ToolModeName);
@@ -242,11 +247,6 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Retopologize"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Visibility"));
 
-	if (CanHaveLandscapeLayersContent())
-	{
-		ToolMode_Sculpt->ValidTools.Add(TEXT("BlueprintBrush"));
-	}
-
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Mask"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("CopyPaste"));
 	ToolMode_Sculpt->ValidTools.Add(TEXT("Mirror"));
@@ -265,11 +265,6 @@ void FEdModeLandscape::UpdateToolModes()
 	ToolMode_Paint->ValidTools.Add(TEXT("Noise"));
 	ToolMode_Paint->ValidTools.Add(TEXT("Visibility"));
 	ToolMode_Paint->ValidTools.Add(TEXT("Mask"));
-
-	if (CanHaveLandscapeLayersContent())
-	{
-		ToolMode_Paint->ValidTools.Add(TEXT("BlueprintBrush"));
-	}
 
 	PreviousToolName = PreviousTools.Find(ToolMode_Paint->ToolModeName);
 	ToolMode_Paint->CurrentToolName = PreviousToolName ? *PreviousToolName : TEXT("Paint");

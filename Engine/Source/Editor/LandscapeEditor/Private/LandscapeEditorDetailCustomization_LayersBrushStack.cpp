@@ -15,6 +15,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "DetailLayoutBuilder.h"
@@ -23,6 +24,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "LandscapeEditorDetailCustomization_Layers.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeEditLayer.h"
 #include "Styling/StyleColors.h"
 
 #include "ScopedTransaction.h"
@@ -82,8 +84,12 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateHeaderRowConten
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
 {
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
+		const int32 BrushCount = LandscapeEdMode->GetBrushesForCurrentLayer().Num();
+		const FLandscapeLayer* Layer = LandscapeEdMode->GetCurrentLayerConst();
+		check(Layer != nullptr && Layer->EditLayer != nullptr);
+
 		TSharedPtr<SDragAndDropVerticalBox> BrushesList = SNew(SDragAndDropVerticalBox)
 			.OnCanAcceptDropAdvanced(this, &FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleCanAcceptDrop)
 			.OnAcceptDrop(this, &FLandscapeEditorCustomNodeBuilder_LayersBrushStack::HandleAcceptDrop)
@@ -92,33 +98,42 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::GenerateChildContent(ID
 		BrushesList->SetDropIndicator_Above(*FAppStyle::GetBrush("LandscapeEditor.TargetList.DropZone.Above"));
 		BrushesList->SetDropIndicator_Below(*FAppStyle::GetBrush("LandscapeEditor.TargetList.DropZone.Below"));
 
-		ChildrenBuilder.AddCustomRow(LOCTEXT("LandscapeEditLayerBlueprintBrushes", "Edit Layer Blueprint Brushes"))
-			.Visibility(EVisibility::Visible)
+		const TSharedPtr<SWidget> BrushesListWidget = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Center)
+			.Padding(0, 2)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.VAlign(VAlign_Center)
-				.Padding(0, 2)
-				[
-					BrushesList.ToSharedRef()
-				]
+				BrushesList.ToSharedRef()
 			];
 
-		if (LandscapeEdMode->CurrentToolMode)
+		// Display a disabled message when the current edit layer does not support BP brushes
+		const FText DisabledToolTip = FText::Format(LOCTEXT("LandscapeEditLayerBlueprintBrushes_Disabled", "The type of layer {0} ({1}) doesn't support blueprint brushes."),
+			FText::FromName(Layer->EditLayer->GetName()), Layer->EditLayer->GetClass()->GetDisplayNameText());
+
+		const TSharedPtr<SWidget> ErrorMessage = SNew(SMultiLineEditableTextBox)
+			.IsReadOnly(true)
+			.Font(IDetailLayoutBuilder::GetDetailFontBold())
+			.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
+			.Text(DisabledToolTip)
+			.AutoWrapText(true);
+
+		ChildrenBuilder.AddCustomRow(LOCTEXT("LandscapeEditLayerBlueprintBrushes", "Edit Layer Blueprint Brushes"))
+			.WholeRowContent()
+			[
+				Layer->EditLayer->SupportsBlueprintBrushes() ? BrushesListWidget.ToSharedRef() : ErrorMessage.ToSharedRef()
+			];
+
+		for (int32 i = 0; i < BrushCount; ++i)
 		{
-			int32 BrushCount = LandscapeEdMode->GetBrushesForCurrentLayer().Num();
-			for (int32 i = 0; i < BrushCount; ++i)
+			TSharedPtr<SWidget> GeneratedRowWidget = GenerateRow(i);
+			if (GeneratedRowWidget.IsValid())
 			{
-				TSharedPtr<SWidget> GeneratedRowWidget = GenerateRow(i);
-				if (GeneratedRowWidget.IsValid())
-				{
-					BrushesList->AddSlot()
-						.AutoHeight()
-						[
-							GeneratedRowWidget.ToSharedRef()
-						];
-				}
+				BrushesList->AddSlot()
+					.AutoHeight()
+					[
+						GeneratedRowWidget.ToSharedRef()
+					];
 			}
 		}
 	}

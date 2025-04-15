@@ -236,6 +236,10 @@ void FLandscapeToolKit::BuildToolPalette(FName PaletteName, class FToolBarBuilde
 		ToolBarBuilder.AddToolBarButton(Commands.MoveToLevelTool);
 		ToolBarBuilder.AddToolBarButton(Commands.ResizeLandscape);
 		ToolBarBuilder.AddToolBarButton(Commands.SplineTool);
+		if (Settings->AreBlueprintToolsAllowed())
+		{
+			ToolBarBuilder.AddToolBarButton(Commands.BlueprintBrushTool);
+		}
 	}
 
 	else if (PaletteName == LandscapeEditorNames::Sculpt)
@@ -255,11 +259,6 @@ void FLandscapeToolKit::BuildToolPalette(FName PaletteName, class FToolBarBuilde
 		}
 		ToolBarBuilder.AddToolBarButton(Commands.VisibilityTool);
 
-		if (Settings->AreBlueprintToolsAllowed())
-		{
-			ToolBarBuilder.AddToolBarButton(Commands.BlueprintBrushTool);
-		}
-
 		ToolBarBuilder.AddToolBarButton(Commands.MirrorTool);
 		ToolBarBuilder.AddToolBarButton(Commands.RegionCopyPasteTool);
 
@@ -272,12 +271,6 @@ void FLandscapeToolKit::BuildToolPalette(FName PaletteName, class FToolBarBuilde
 		ToolBarBuilder.AddToolBarButton(Commands.SmoothTool);
 		ToolBarBuilder.AddToolBarButton(Commands.FlattenTool);
 		ToolBarBuilder.AddToolBarButton(Commands.NoiseTool);
-
-		if (LandscapeEdMode->CanHaveLandscapeLayersContent() && Settings->AreBlueprintToolsAllowed())
-		{
-			ToolBarBuilder.AddToolBarButton(Commands.BlueprintBrushTool);
-		}
-
 		ToolBarBuilder.AddToolBarButton(Commands.RegionSelectTool);
 	}
 

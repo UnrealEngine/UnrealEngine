@@ -10,6 +10,7 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "LandscapeEdMode.h"
+#include "LandscapeEditorDetailCustomization_Blueprint.h"
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorDetailCustomization_ResizeLandscape.h"
 #include "LandscapeEditorDetailCustomization_CopyPaste.h"
@@ -196,6 +197,8 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	Customization_CopyPaste->CustomizeDetails(DetailBuilder);
 	Customization_MiscTools = MakeShareable(new FLandscapeEditorDetailCustomization_MiscTools);
 	Customization_MiscTools->CustomizeDetails(DetailBuilder);
+	Customization_Blueprint = MakeShareable(new FLandscapeEditorDetailCustomization_Blueprint);
+	Customization_Blueprint->CustomizeDetails(DetailBuilder);
 
 	// Brushes:
 	Customization_AlphaBrush = MakeShareable(new FLandscapeEditorDetailCustomization_AlphaBrush);
