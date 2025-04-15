@@ -1655,4 +1655,7 @@ void FPCGRuntimeGenScheduler::AddReferencedObjects(FReferenceCollector& Collecto
 	{
 		GenSourceManager->AddReferencedObjects(Collector);
 	}
+
+	// The level should be keeping the pooled PAs visible to GC. This is just a tentative fix for a crash in GetPartitionActorFromPool(), to understand if the crash is happening because of unreferenced GCed actors.
+	Collector.AddReferencedObjects(PartitionActorPool);
 }

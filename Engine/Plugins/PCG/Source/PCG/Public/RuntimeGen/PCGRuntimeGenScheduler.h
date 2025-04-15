@@ -147,7 +147,7 @@ private:
 	TSet<FGridGenerationKey> GeneratedComponentsToRemove;
 
 	/** Pool of RuntimeGen PartitionActors used for hierarchical generation. */
-	TArray<APCGPartitionActor*> PartitionActorPool;
+	TArray<TObjectPtr<APCGPartitionActor>> PartitionActorPool;
 
 	/** PartitionActorPoolSize represents the current maximum capacity of the PartitionActorPool. */
 	int32 PartitionActorPoolSize = 0;
