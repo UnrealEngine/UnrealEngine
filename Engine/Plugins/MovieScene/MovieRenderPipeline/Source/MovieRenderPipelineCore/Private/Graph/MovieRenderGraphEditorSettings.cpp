@@ -8,6 +8,11 @@ UMovieRenderGraphEditorSettings::UMovieRenderGraphEditorSettings()
 	
 }
 
+FName UMovieRenderGraphEditorSettings::GetCategoryName() const
+{
+	return FName(TEXT("Plugins"));
+}
+
 #if WITH_EDITOR
 void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {

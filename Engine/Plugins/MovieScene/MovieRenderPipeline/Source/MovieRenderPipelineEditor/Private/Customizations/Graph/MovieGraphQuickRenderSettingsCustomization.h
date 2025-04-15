@@ -4,15 +4,20 @@
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
 #include "Graph/MovieGraphQuickRenderSettings.h"
 #include "IDetailCustomization.h"
 #include "IDetailGroup.h"
+#include "ISettingsModule.h"
+#include "Modules/ModuleManager.h"
 #include "MovieGraphCustomizationUtils.h"
 #include "MoviePipelineQueue.h"
 #include "MoviePipelineQuickRenderUIState.h"
 #include "MoviePipelineUtils.h"
 #include "PropertyHandle.h"
 #include "UObject/Package.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "MoviePipelineQuickRenderSettings"
 
@@ -90,6 +95,57 @@ protected:
 		DetailBuilder->EditDefaultProperty(CustomEndFrameProperty)->IsEnabled(IsEnabledAttr);
 	}
 
+	// Adds a button next to the post-render behavior drop-down to open the editor preferences that dictate how media is played back.
+	void AddPostRenderPlayOptionsButton() const
+	{
+		const TSharedRef<IPropertyHandle> PostRenderBehaviorProperty =
+			DetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UMovieGraphQuickRenderModeSettings, PostRenderBehavior), UMovieGraphQuickRenderModeSettings::StaticClass());
+		IDetailPropertyRow* PostRenderBehaviorRow = DetailBuilder->EditDefaultProperty(PostRenderBehaviorProperty);
+
+		TSharedPtr<SWidget> NameWidget;
+		TSharedPtr<SWidget> ValueWidget;
+		PostRenderBehaviorRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+		PostRenderBehaviorRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				ValueWidget.ToSharedRef()
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(5.f, 0, 0, 0)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+				.ContentPadding(0)
+				.OnClicked_Lambda([]()
+				{
+					FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Editor", "Plugins", "MovieRenderGraphEditorSettings");
+					
+					return FReply::Handled();
+				})
+				.ToolTipText(LOCTEXT("OpenPlaybackPrefs_Tooltip", "Open up the playback preferences which apply to the 'Play Render Output' option."))
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::Get().GetBrush("EditorPreferences.TabIcon"))
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				]
+			]
+		];
+	}
+
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override
 	{
 		// Refresh the customization every time a save happens. Use this opportunity to update the variables in the UI. We could update the UI before
@@ -138,6 +194,8 @@ protected:
 		ConfigurationCategory.SetSortOrder(SortOrder);
 		QuickRenderCategory.SetSortOrder(++SortOrder);
 		PrimaryGraphVariablesCategory.SetSortOrder(++SortOrder);
+
+		AddPostRenderPlayOptionsButton();
 	}
 	//~ End IDetailCustomization interface
 

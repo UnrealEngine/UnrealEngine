@@ -155,7 +155,7 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
 	 * When deciding which media to play, media with extensions ranked higher in this list will play instead of media ranked lower.
 	 * For example, if EXR is listed above PNG, and both EXRs and PNGs were rendered, the EXRs will play instead of the PNGs.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)")
 	TArray<FString> OutputTypePriorityOrder;
 
 	/**
@@ -165,19 +165,19 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
 	 * player as well (ie, two or more players will not be opened). If using the Operating System to open media, this setting is effectively ignored
 	 * because only the highest-ranked media in Output Type Priority Order will be opened.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)")
 	EMovieGraphOutputTypePlayback OutputTypePlayback;
 
 	/** These options are used to determine how to play the rendered images. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Image Sequences")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Image Sequences")
 	FMovieGraphPostRenderImageSequencePlayOptions PostRenderImageSequencePlayOptions;
 
 	/** These options are used to determine how to play Apple ProRes movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Apple ProRes Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Apple ProRes Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAppleProResPlayOptions;
 
 	/** These options are used to determine how to play Avid DNxHR movies. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Avid DNxHR Movies")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output (Quick Render only)", DisplayName = "Avid DNxHR Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAvidDNxHRPlayOptions;
 
 	/** These options are used to determine how to play H.264 MP4 movies. */
