@@ -924,16 +924,15 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT ReflectResolveVariance[(uint32)ELumenReflectionPass::MAX];
 
 	FLumenSharedRT DiffuseIndirect;
+	FLumenSharedRT LightIsMoving;
 	FLumenSharedRT BackfaceDiffuseIndirect;
 	FLumenSharedRT RoughSpecularIndirect;
-	FLumenSharedRT NumHistoryFrames;
 	FLumenSharedRT ResolveVariance;
 	FLumenSharedRT NewDiffuseIndirect;
 	FLumenSharedRT NewBackfaceDiffuseIndirect;
 	FLumenSharedRT NewRoughSpecularIndirect;
-	FLumenSharedRT NewNumHistoryFrames;
+	FLumenSharedRT NewHistoryFastUpdateMode_NumFramesAccumulated;
 	FLumenSharedRT NewResolveVariance;
-	FLumenSharedRT NewHistoryFastUpdateMode;
 	FLumenSharedRT DepthHistory;
 	FLumenSharedRT NormalHistory;
 

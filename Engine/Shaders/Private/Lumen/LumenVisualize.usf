@@ -284,6 +284,28 @@ void VisualizeTracesPS(
 	OutColor = float4(Input.TraceLighting, 0);
 }
 
+Texture2D SceneColorTexture;
+Texture2D InputTexture;
+float2 ToIntMulAdd;
+float2 PreOutputMulAdd;
+uint2 BitMaskShift;
+
+void VisualizeBitFieldFloatTexturePS(
+	in noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	float2 SceneColorUV = UVAndScreenPos.zw * float2(0.5f, -0.5f) + float2(0.5f, 0.5f);
+	float3 SceneColorRGB = Texture2DSampleLevel(SceneColorTexture, GlobalPointClampedSampler, SceneColorUV, 0).xyz;
+	float SceneColorGrey = dot(SceneColorRGB, 1.0f) / 3.0f;
+	
+	float FloatValue = Texture2DSampleLevel(InputTexture, GlobalBilinearClampedSampler, UVAndScreenPos.xy, 0).x;
+	uint IntValue = uint(FloatValue * ToIntMulAdd.x + ToIntMulAdd.y);
+	uint BitField = (IntValue & BitMaskShift.x) >> BitMaskShift.y;
+	float Amount = saturate(BitField * PreOutputMulAdd.x + PreOutputMulAdd.y);
+
+	OutColor = float4(lerp(SceneColorGrey.xxx, float3(Amount, 0, 0), 0.8f), 0);
+}
+
 #ifdef VisualizeTracesCS
 uint NumTracesToVisualize;
 

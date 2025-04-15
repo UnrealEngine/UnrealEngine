@@ -13,6 +13,9 @@
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
 
+// Float R11G11B10 max
+#define INVALID_LIGHTING float3(65024.0f, 65024.0f, 64512.0f)
+
 #if SHORT_RANGE_AO_MODE == 2
 
 // Denoise direction and AO separately for higher quality
@@ -58,14 +61,14 @@ float  UnpackSharedShortRangeAO(float AmbientOcclusion)
 
 #endif
 
-RWTexture2DArray<float4> RWNewHistoryDiffuseIndirect;
+RWTexture2DArray<float3> RWNewHistoryDiffuseIndirect;
 RWTexture2DArray<float3> RWNewHistoryBackfaceDiffuseIndirect;
 RWTexture2DArray<float3> RWNewHistoryRoughSpecularIndirect;
-RWTexture2DArray<UNORM float> RWNumHistoryFramesAccumulated;
-RWTexture2DArray<UNORM float> RWNewHistoryFastUpdateMode;
+RWTexture2DArray<UNORM float> RWNewHistoryFastUpdateMode_NumFramesAccumulated;
 RWTexture2DArray<TShortRangeAOPacked> RWNewHistoryShortRangeAO;
 
 Texture2DArray DiffuseIndirect;
+Texture2DArray LightIsMoving;
 Texture2DArray BackfaceDiffuseIndirect;
 Texture2DArray RoughSpecularIndirect;
 Texture2DArray<TShortRangeAOPacked> ShortRangeAOTexture;
@@ -73,8 +76,7 @@ Texture2DArray DiffuseIndirectHistory;
 Texture2DArray BackfaceDiffuseIndirectHistory;
 Texture2DArray RoughSpecularIndirectHistory;
 Texture2DArray<TShortRangeAOPacked> ShortRangeAOHistory;
-Texture2DArray HistoryNumFramesAccumulated;
-Texture2DArray FastUpdateModeHistory;
+Texture2DArray HistoryFastUpdateMode_NumFramesAccumulated;
 Texture2D DiffuseIndirectDepthHistory;
 Texture2D DiffuseIndirectNormalHistory;
 
@@ -327,6 +329,28 @@ float GetNormalWeight(float3 SceneWorldNormal, uint2 DownsampledScreenCoord)
 	return Pow2(NormalWeight);
 }
 
+// Pack into 8 bits. NumFramesAccumulated in [3:0] and FastUpdateModeAmount in [7:4]
+float PackFastUpdateModeAmountAndNumFramesAccumulated(float FastUpdateModeAmount, float NumFramesAccumulated)
+{
+	// Use ceil so that only 0 is mapped to 0. That is, only not moving is encoded as not moving
+	float EncodedFastUpdateModeAmount = ceil(FastUpdateModeAmount * 15.0f);
+
+	// Clamp max to 15 because we only have 4 bits. This means that any value >= 15 will be mapped to MaxFramesAccumulated
+	float LocalMaxFramesAccumulated = min(MaxFramesAccumulated, 15.0f);
+	float EncodedNumFramesAccumulated = round(saturate(NumFramesAccumulated / LocalMaxFramesAccumulated) * 15.0f);
+	
+	return (EncodedFastUpdateModeAmount * 16.0f + EncodedNumFramesAccumulated) / 255.0f;
+}
+
+void UnpackFastUpdateModeAmountAndNumFramesAccumulated(float4 Packed, out float4 OutFastUpdateModeAmount, out float4 OutNumFramesAccumulated)
+{
+	Packed = round(Packed * 255.0f);
+	float4 EncodedFastUpdateModeAmount = floor(Packed / 16.0f);
+	float4 EncodedNumFramesAccumulated = Packed - EncodedFastUpdateModeAmount * 16.0f;
+	OutFastUpdateModeAmount = EncodedFastUpdateModeAmount / 15.0f;
+	OutNumFramesAccumulated = select(EncodedNumFramesAccumulated == 15.0f, MaxFramesAccumulated, EncodedNumFramesAccumulated / 15.0f * min(MaxFramesAccumulated, 15.0f));
+}
+
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void ScreenProbeTemporalReprojectionCS( 
 	uint3 DispatchThreadId : SV_DispatchThreadID,
@@ -370,8 +394,7 @@ void ScreenProbeTemporalReprojectionCS(
 	#if SUPPORT_BACKFACE_DIFFUSE
 		RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] = 0;
 	#endif
-		RWNumHistoryFramesAccumulated[ScreenCoord.SvPositionFlatten] = 0.0f;
-		RWNewHistoryFastUpdateMode[ScreenCoord.SvPositionFlatten] = 0.0f;
+		RWNewHistoryFastUpdateMode_NumFramesAccumulated[ScreenCoord.SvPositionFlatten] = 0;
 	#if SHORT_RANGE_AO_MODE
 		RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = PackSharedShortRangeAO(InitShortRangeAO(Material));
 	#endif
@@ -565,7 +588,7 @@ void ScreenProbeTemporalReprojectionCS(
 #if SHORT_RANGE_AO_MODE
 	TShortRangeAO NewShortRangeAO = UnpackSharedShortRangeAO(SharedShortRangeAO[ShortRangeAOSharedCoord.x][ShortRangeAOSharedCoord.y]);
 #endif
-	float4 NewDiffuseLighting = DiffuseIndirect[IntegrateCoord];
+	float4 NewDiffuseLighting = float4(DiffuseIndirect[IntegrateCoord].xyz, LightIsMoving[IntegrateCoord].x);
 	float3 NewRoughSpecularLighting = RoughSpecularIndirect[IntegrateCoord].xyz;
 	bool bLightingIsValid = NewDiffuseLighting.w > 0.0f;
 	float LightingIsMoving = abs(NewDiffuseLighting.w);
@@ -589,32 +612,39 @@ void ScreenProbeTemporalReprojectionCS(
 
 		// Diffuse
 		{
-			const float4 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, ScreenCoord.ClosureIndex), 0).xyzw;
-			const float4 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, ScreenCoord.ClosureIndex), 0).xyzw;
-			const float4 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, ScreenCoord.ClosureIndex), 0).xyzw;
-			const float4 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(DiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, ScreenCoord.ClosureIndex), 0).xyzw;
+			const float4 R4 = DiffuseIndirectHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 G4 = DiffuseIndirectHistory.GatherGreen(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 B4 = DiffuseIndirectHistory.GatherBlue(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
 
-			#if SUBTRATE_GBUFFER_FORMAT==1
+			const float3 HistoryDiffuseIndirect00 = float3(R4.x, G4.x, B4.x);
+			const float3 HistoryDiffuseIndirect10 = float3(R4.y, G4.y, B4.y);
+			const float3 HistoryDiffuseIndirect01 = float3(R4.z, G4.z, B4.z);
+			const float3 HistoryDiffuseIndirect11 = float3(R4.w, G4.w, B4.w);
+
+			// TODO: clear unused tiles at closures > 0 to INVALID_LIGHTING
 			if (ScreenCoord.ClosureIndex > 0)
 			{
 				float4 ValidWeights = 0;
-				ValidWeights.x = all(HistoryDiffuseIndirect00.w > 0) ? 1.f : 0.f;
-				ValidWeights.y = all(HistoryDiffuseIndirect10.w > 0) ? 1.f : 0.f;
-				ValidWeights.z = all(HistoryDiffuseIndirect01.w > 0) ? 1.f : 0.f;
-				ValidWeights.w = all(HistoryDiffuseIndirect11.w > 0) ? 1.f : 0.f;
+				ValidWeights.x = all(HistoryDiffuseIndirect00 == INVALID_LIGHTING) ? 0.f : 1.f;
+				ValidWeights.y = all(HistoryDiffuseIndirect10 == INVALID_LIGHTING) ? 0.f : 1.f;
+				ValidWeights.z = all(HistoryDiffuseIndirect01 == INVALID_LIGHTING) ? 0.f : 1.f;
+				ValidWeights.w = all(HistoryDiffuseIndirect11 == INVALID_LIGHTING) ? 0.f : 1.f;
 				FinalWeights *= ValidWeights;
 			}
-			#endif
 
-			HistoryDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00.xyz, HistoryDiffuseIndirect10.xyz, HistoryDiffuseIndirect01.xyz, HistoryDiffuseIndirect11.xyz, FinalWeights) * PrevSceneColorPreExposureCorrection;
+			HistoryDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00, HistoryDiffuseIndirect10, HistoryDiffuseIndirect01, HistoryDiffuseIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
 		}
 
 		// Rough specular
 		{
-			const float3 HistoryRoughSpecularIndirect00 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryRoughSpecularIndirect10 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryRoughSpecularIndirect01 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryRoughSpecularIndirect11 = Texture2DArraySampleLevel(RoughSpecularIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, ScreenCoord.ClosureIndex), 0).xyz;
+			const float4 R4 = RoughSpecularIndirectHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 G4 = RoughSpecularIndirectHistory.GatherGreen(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 B4 = RoughSpecularIndirectHistory.GatherBlue(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+
+			const float3 HistoryRoughSpecularIndirect00 = float3(R4.x, G4.x, B4.x);
+			const float3 HistoryRoughSpecularIndirect10 = float3(R4.y, G4.y, B4.y);
+			const float3 HistoryRoughSpecularIndirect01 = float3(R4.z, G4.z, B4.z);
+			const float3 HistoryRoughSpecularIndirect11 = float3(R4.w, G4.w, B4.w);
 
 			HistoryRoughSpecularIndirect = WeightedAverage(HistoryRoughSpecularIndirect00, HistoryRoughSpecularIndirect10, HistoryRoughSpecularIndirect01, HistoryRoughSpecularIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
 		}
@@ -631,16 +661,20 @@ void ScreenProbeTemporalReprojectionCS(
 		HistoryShortRangeAO = WeightedAverage(HistoryShortRangeAOGather4, FinalWeights);
 #endif
 
-		float4 NumFramesAccumulatedNeighborhood = HistoryNumFramesAccumulated.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy * MaxFramesAccumulated;
-		NumFramesAccumulatedNeighborhood = min(NumFramesAccumulatedNeighborhood + 1.0f, MaxFramesAccumulated);
-		const float NumFramesAccumulated = WeightedAverage(NumFramesAccumulatedNeighborhood, FinalWeights);
+		float4 Packed4 = HistoryFastUpdateMode_NumFramesAccumulated.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+		float4 HistoryNumFramesAccumulated4;
+		float4 HistoryFastUpdateModeAmount4;
+		UnpackFastUpdateModeAmountAndNumFramesAccumulated(Packed4, HistoryFastUpdateModeAmount4, HistoryNumFramesAccumulated4);
+
+		const float NumFramesAccumulated = min(WeightedAverage(HistoryNumFramesAccumulated4 + 1.0f, FinalWeights), MaxFramesAccumulated);
 
 		float FastUpdateModeAmount = saturate(LightingIsMoving * InvFractionOfLightingMovingForFastUpdateMode);
 		FastUpdateModeAmount = saturate(min((FastUpdateModeAmount - .2f) / .8f, MaxFastUpdateModeAmount));
 
 		{
 			OutFastUpdateModeAmount = FastUpdateModeAmount;
-			const float FastUpdateModeHistoryValue = WeightedAverage(FastUpdateModeHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy, FinalWeights);
+			float FastUpdateModeHistoryValue = WeightedAverage(HistoryFastUpdateModeAmount4, FinalWeights);
+			FastUpdateModeHistoryValue = min(FastUpdateModeHistoryValue, MaxFastUpdateModeAmount);
 			// Stabilizes the calculated value, and speeds up lighting change propagation around where the moving object was last frame
 			FastUpdateModeAmount = max(FastUpdateModeAmount, FastUpdateModeHistoryValue);
 		}
@@ -685,10 +719,14 @@ void ScreenProbeTemporalReprojectionCS(
 		#if SUPPORT_BACKFACE_DIFFUSE
 		if (Material.bHasBackfaceDiffuse)
 		{
-			const float3 HistoryDiffuseIndirect00 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV00, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryDiffuseIndirect10 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV10, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryDiffuseIndirect01 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV01, ScreenCoord.ClosureIndex), 0).xyz;
-			const float3 HistoryDiffuseIndirect11 = Texture2DArraySampleLevel(BackfaceDiffuseIndirectHistory, GlobalPointClampedSampler, float3(HistoryGather.UV11, ScreenCoord.ClosureIndex), 0).xyz;
+			const float4 R4 = BackfaceDiffuseIndirectHistory.GatherRed(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 G4 = BackfaceDiffuseIndirectHistory.GatherGreen(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+			const float4 B4 = BackfaceDiffuseIndirectHistory.GatherBlue(GlobalPointClampedSampler, float3(HistoryGatherUV, ScreenCoord.ClosureIndex)).wzxy;
+
+			const float3 HistoryDiffuseIndirect00 = float3(R4.x, G4.x, B4.x);
+			const float3 HistoryDiffuseIndirect10 = float3(R4.y, G4.y, B4.y);
+			const float3 HistoryDiffuseIndirect01 = float3(R4.z, G4.z, B4.z);
+			const float3 HistoryDiffuseIndirect11 = float3(R4.w, G4.w, B4.w);
 
 			const float3 HistoryBackfaceDiffuseIndirect = WeightedAverage(HistoryDiffuseIndirect00, HistoryDiffuseIndirect10, HistoryDiffuseIndirect01, HistoryDiffuseIndirect11, FinalWeights) * PrevSceneColorPreExposureCorrection;
 
@@ -711,16 +749,13 @@ void ScreenProbeTemporalReprojectionCS(
 	OutDiffuseIndirect.rgb = -min(-OutDiffuseIndirect.rgb, 0.0f);
 	OutRoughSpecularIndirect.rgb = -min(-OutRoughSpecularIndirect.rgb, 0.0f);
 
-	RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = float4(OutDiffuseIndirect, 1.0f);
-	RWNewHistoryRoughSpecularIndirect[ScreenCoord.SvPositionFlatten] =
-		QuantizeForFloatRenderTarget(OutRoughSpecularIndirect, int3(ScreenCoord.SvPositionFlatten.xy, ScreenCoord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
-	RWNumHistoryFramesAccumulated[ScreenCoord.SvPositionFlatten] = NewNumFramesAccumulated / MaxFramesAccumulated;
-	RWNewHistoryFastUpdateMode[ScreenCoord.SvPositionFlatten] = OutFastUpdateModeAmount;
+	RWNewHistoryDiffuseIndirect[ScreenCoord.SvPositionFlatten] = QuantizeForFloatRenderTarget(OutDiffuseIndirect, RandomScalar);
+	RWNewHistoryRoughSpecularIndirect[ScreenCoord.SvPositionFlatten] = QuantizeForFloatRenderTarget(OutRoughSpecularIndirect, RandomScalar);
+	RWNewHistoryFastUpdateMode_NumFramesAccumulated[ScreenCoord.SvPositionFlatten] = PackFastUpdateModeAmountAndNumFramesAccumulated(OutFastUpdateModeAmount, NewNumFramesAccumulated);
 #if SHORT_RANGE_AO_MODE
 	RWNewHistoryShortRangeAO[ScreenCoord.SvPositionFlatten] = PackSharedShortRangeAO(OutShortRangeAO);
 #endif
 #if SUPPORT_BACKFACE_DIFFUSE
-	RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] =
-		QuantizeForFloatRenderTarget(OutBackfaceDiffuseIndirect, int3(ScreenCoord.SvPositionFlatten.xy, ScreenCoord.SvPositionFlatten.z + View.StateFrameIndexMod8 + 15));
+	RWNewHistoryBackfaceDiffuseIndirect[ScreenCoord.SvPositionFlatten] = QuantizeForFloatRenderTarget(OutBackfaceDiffuseIndirect, RandomScalar);
 #endif
 }

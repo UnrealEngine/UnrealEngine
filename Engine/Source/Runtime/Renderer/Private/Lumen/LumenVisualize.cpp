@@ -48,7 +48,9 @@ FAutoConsoleVariableRef CVarLumenVisualize(
 	TEXT("19 - Last used pages\n")
 	TEXT("20 - Last used high res pages\n")
 	TEXT("21 - Card tile shadow downsample factor\n")
-	TEXT("22 - Card sharing ID"),
+	TEXT("22 - Card sharing ID\n")
+	TEXT("23 - ScreenProbeGather fast update mode amount\n")
+	TEXT("24 - ScreenProbeGather number of frames accumulated"),
 	ECVF_RenderThreadSafe
 );
 
@@ -430,6 +432,34 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FVisualizeLumenSceneCursorDataCS, "/Engine/Private/Lumen/LumenVisualize.usf", "VisualizeCursorDataCS", SF_Compute);
+
+class FVisualizeBitFieldFloatTexturePS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FVisualizeBitFieldFloatTexturePS)
+	SHADER_USE_PARAMETER_STRUCT(FVisualizeBitFieldFloatTexturePS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
+		SHADER_PARAMETER(FVector2f, ToIntMulAdd)
+		SHADER_PARAMETER(FVector2f, PreOutputMulAdd)
+		SHADER_PARAMETER(FUintVector2, BitMaskShift)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportLumenGI(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FVisualizeBitFieldFloatTexturePS, "/Engine/Private/Lumen/LumenVisualize.usf", "VisualizeBitFieldFloatTexturePS", SF_Pixel);
 
 class FVisualizeTracesVS : public FGlobalShader
 {
@@ -1136,6 +1166,37 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 							Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, *VisualizeTiles[TileIndex].Name, GetStatsFont(), LabelColor);
 						}
 					});
+			}
+			else if (VisualizeMode == VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT || VisualizeMode == VISUALIZE_MODE_SCREENPROBEGATHER_NUM_FRAMES_ACCUMULATED)
+			{
+				FRDGTextureRef InputTexture = FrameTemporaries.NewHistoryFastUpdateMode_NumFramesAccumulated.GetRenderTarget();
+				FIntRect InputViewRect = View.ViewRect;
+				if (!InputTexture)
+				{
+					InputTexture = GSystemTextures.GetBlackArrayDummy(GraphBuilder);
+					InputViewRect = FIntRect(0, 0, 1, 1);
+				}
+				FScreenPassTexture Input(InputTexture, InputViewRect);
+
+				FVisualizeBitFieldFloatTexturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeBitFieldFloatTexturePS::FParameters>();
+				PassParameters->View = View.ViewUniformBuffer;
+				PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
+				PassParameters->InputTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(InputTexture, 0));
+				PassParameters->ToIntMulAdd = FVector2f(255.0f, 0.0f);
+				PassParameters->PreOutputMulAdd = FVector2f(1.0f / 15.0f, 0.0f);
+				PassParameters->BitMaskShift = VisualizeMode == VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT ? FUintVector2(0xf0, 4) : FUintVector2(0x0f, 0);
+				PassParameters->RenderTargets[0] = FRenderTargetBinding(Output.Texture, ERenderTargetLoadAction::ENoAction);
+
+				auto PixelShader = View.ShaderMap->GetShader<FVisualizeBitFieldFloatTexturePS>();
+
+				AddDrawScreenPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("LumenVisualizeScreenProbeGather%s"),
+					FScreenPassViewInfo(),
+					FScreenPassTextureViewport(Output),
+					FScreenPassTextureViewport(Input),
+					PixelShader,
+					PassParameters);
 			}
 			else
 			{

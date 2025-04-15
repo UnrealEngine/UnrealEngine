@@ -471,7 +471,8 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 #define TILE_CLASSIFICATION_NUM 3
 
 RWBuffer<uint> RWIntegrateIndirectArgs;
-RWTexture2DArray<float4> RWDiffuseIndirect;
+RWTexture2DArray<float3> RWDiffuseIndirect;
+RWTexture2DArray<UNORM float> RWLightIsMoving;
 RWTexture2DArray<float3> RWBackfaceDiffuseIndirect;
 RWTexture2DArray<float3> RWRoughSpecularIndirect;
 RWTexture2DArray<uint> RWTileClassificationModes;
@@ -648,6 +649,7 @@ void ScreenProbeTileClassificationMarkCS(
 	if (MaxTileClassification == 0xFF && Coord.bIsValid)
 	{
 		RWDiffuseIndirect[IntegrateCoord] = 0.0f;
+		RWLightIsMoving[IntegrateCoord] = 0.0f;
 		RWRoughSpecularIndirect[IntegrateCoord] = 0.0f;
 #if SUPPORT_BACKFACE_DIFFUSE
 		RWBackfaceDiffuseIndirect[IntegrateCoord] = 0.0f;
@@ -1353,7 +1355,8 @@ void ScreenProbeIntegrateCS(
 				LightingIsMoving += GetScreenProbeMoving(StochasticScreenProbeSample.AtlasCoord[3]) * StochasticScreenProbeSample.Weights.w;
 			#endif
 
-			float EncodedAlpha = bLightingIsValid ? max(LightingIsMoving, 0.0001f) : 0.0f;
+			// EncodedAlpha is stored to an R8 texture so the clamp needs to be >= 1/255 which is slightly less than 0.004
+			float EncodedAlpha = bLightingIsValid ? max(LightingIsMoving, 0.004f) : 0.0f;
 			float3 DiffuseIndirectOutput = DiffuseLighting * Diffuse_Lambert(float3(1, 1, 1));
 
 			#define DEBUG_VISUALIZE_PROBE_WORLD_SPEED 0
@@ -1383,7 +1386,8 @@ void ScreenProbeIntegrateCS(
 			#endif
 
 			// FDiffuseIndirectCompositePS applies DiffuseColor
-			RWDiffuseIndirect[IntegrateCoord] = float4(DiffuseIndirectOutput, EncodedAlpha);
+			RWDiffuseIndirect[IntegrateCoord] = DiffuseIndirectOutput;
+			RWLightIsMoving[IntegrateCoord] = EncodedAlpha;
 
 			#if SUPPORT_BACKFACE_DIFFUSE
 				RWBackfaceDiffuseIndirect[IntegrateCoord] = BackfaceDiffuseLighting;
@@ -1462,6 +1466,7 @@ void ScreenProbeIntegrateCS(
 		else
 		{
 			RWDiffuseIndirect[IntegrateCoord] = 0;
+			RWLightIsMoving[IntegrateCoord] = 0;
 			RWRoughSpecularIndirect[IntegrateCoord] = 0;
 
 			#if SUPPORT_BACKFACE_DIFFUSE

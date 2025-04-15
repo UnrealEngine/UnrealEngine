@@ -950,7 +950,8 @@ class FScreenProbeTileClassificationMarkCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FScreenProbeTileClassificationMarkCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWLightIsMoving)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWBackfaceDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWRoughSpecularIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
@@ -1059,7 +1060,8 @@ class FScreenProbeIntegrateCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FScreenProbeIntegrateCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWLightIsMoving)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWBackfaceDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWRoughSpecularIndirect)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, IntegrateTileData)
@@ -1170,11 +1172,10 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FScreenProbeTemporalReprojectionCS, FGlobalShader)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWNewHistoryDiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWNewHistoryDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWNewHistoryBackfaceDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float3>, RWNewHistoryRoughSpecularIndirect)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWNumHistoryFramesAccumulated)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, RWNewHistoryFastUpdateMode)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWNewHistoryFastUpdateMode_NumFramesAccumulated)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<UNORM float>, RWNewHistoryShortRangeAO)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeGatherCommonParameters, ScreenProbeGatherCommonParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
@@ -1186,8 +1187,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, BackfaceDiffuseIndirectHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, RoughSpecularIndirectHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeAOHistory)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryNumFramesAccumulated)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, FastUpdateModeHistory)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryFastUpdateMode_NumFramesAccumulated)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectDepthHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectNormalHistory)
 		SHADER_PARAMETER(float, HistoryDistanceThreshold)
@@ -1207,6 +1207,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(uint32, bIsSubstrateTileHistoryValid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirect)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, LightIsMoving)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, BackfaceDiffuseIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, RoughSpecularIndirect)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeAOTexture)
@@ -1407,6 +1408,7 @@ void InterpolateAndIntegrate(
 	const FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	bool bSSREnabled,
 	FRDGTextureRef DiffuseIndirect,
+	FRDGTextureRef LightIsMoving,
 	FRDGTextureRef BackfaceDiffuseIndirect,
 	FRDGTextureRef RoughSpecularIndirect,
 	ERDGPassFlags ComputePassFlags)
@@ -1470,6 +1472,7 @@ void InterpolateAndIntegrate(
 
 		{
 			FRDGTextureUAVRef RWDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
+			FRDGTextureUAVRef RWLightIsMoving = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightIsMoving), ERDGUnorderedAccessViewFlags::SkipBarrier);
 			FRDGTextureUAVRef RWBackfaceDiffuseIndirect = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BackfaceDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 			FRDGTextureUAVRef RWRoughSpecularIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
 			FRDGTextureUAVRef DownsampledSceneDepthUAV = IntegrateParameters.DownsampledSceneDepth ? GraphBuilder.CreateUAV(IntegrateParameters.DownsampledSceneDepth, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
@@ -1481,6 +1484,7 @@ void InterpolateAndIntegrate(
 			{
 				FScreenProbeTileClassificationMarkCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeTileClassificationMarkCS::FParameters>();
 				PassParameters->RWDiffuseIndirect = RWDiffuseIndirect;
+				PassParameters->RWLightIsMoving = RWLightIsMoving;
 				PassParameters->RWBackfaceDiffuseIndirect = RWBackfaceDiffuseIndirect;
 				PassParameters->RWRoughSpecularIndirect = RWRoughSpecularIndirect;
 				PassParameters->RWIntegrateIndirectArgs = RWIntegrateIndirectArgs;
@@ -1594,6 +1598,7 @@ void InterpolateAndIntegrate(
 
 		// Allow integration passes to overlap
 		FRDGTextureUAVRef DiffuseIndirectUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
+		FRDGTextureUAVRef LightIsMovingUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightIsMoving), ERDGUnorderedAccessViewFlags::SkipBarrier);
 		FRDGTextureUAVRef BackfaceDiffuseIndirectUAV = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BackfaceDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 		FRDGTextureUAVRef RoughSpecularIndirectUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
 
@@ -1603,6 +1608,7 @@ void InterpolateAndIntegrate(
 			{
 				FScreenProbeIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeIntegrateCS::FParameters>();
 				PassParameters->RWDiffuseIndirect = DiffuseIndirectUAV;
+				PassParameters->RWLightIsMoving = LightIsMovingUAV;
 				PassParameters->RWBackfaceDiffuseIndirect = BackfaceDiffuseIndirectUAV;
 				PassParameters->RWRoughSpecularIndirect = RoughSpecularIndirectUAV;
 				PassParameters->IntegrateTileData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(IntegrateTileData));
@@ -1672,6 +1678,7 @@ void InterpolateAndIntegrate(
 		{
 			FScreenProbeIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenProbeIntegrateCS::FParameters>();
 			PassParameters->RWDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DiffuseIndirect));
+			PassParameters->RWLightIsMoving = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LightIsMoving));
 			PassParameters->RWBackfaceDiffuseIndirect = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(BackfaceDiffuseIndirect)) : nullptr;
 			PassParameters->RWRoughSpecularIndirect =  GraphBuilder.CreateUAV(FRDGTextureUAVDesc(RoughSpecularIndirect));
 			PassParameters->GatherParameters = GatherParameters;
@@ -1743,6 +1750,7 @@ void UpdateHistoryScreenProbeGather(
 	FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters,
 	bool bPropagateGlobalLightingChange,
 	FRDGTextureRef& DiffuseIndirect,
+	FRDGTextureRef LightIsMoving,
 	FRDGTextureRef& BackfaceDiffuseIndirect,
 	FRDGTextureRef& RoughSpecularIndirect,
 	ERDGPassFlags ComputePassFlags)
@@ -1764,8 +1772,7 @@ void UpdateHistoryScreenProbeGather(
 	FRDGTextureRef OldDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldBackfaceDiffuseIndirectHistory = nullptr;
 	FRDGTextureRef OldRoughSpecularIndirectHistory = nullptr;
-	FRDGTextureRef OldHistoryNumFramesAccumulated = nullptr;
-	FRDGTextureRef OldFastUpdateModeHistory = nullptr;
+	FRDGTextureRef OldFastUpdateMode_NumFramesAccumulatedHistory = nullptr;
 	FRDGTextureRef OldShortRangeAOHistory = nullptr;
 
 	// Load last frame's history
@@ -1792,8 +1799,7 @@ void UpdateHistoryScreenProbeGather(
 			OldNormalHistory = View.ViewState->StochasticLighting.SceneNormalHistory ? GraphBuilder.RegisterExternalTexture(View.ViewState->StochasticLighting.SceneNormalHistory) : nullptr;
 
 			OldRoughSpecularIndirectHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.RoughSpecularIndirectHistoryRT);
-			OldHistoryNumFramesAccumulated = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.NumFramesAccumulatedRT);
-			OldFastUpdateModeHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.FastUpdateModeHistoryRT);
+			OldFastUpdateMode_NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT);
 			OldShortRangeAOHistory = ScreenProbeGatherState.ShortRangeAOHistoryRT ? GraphBuilder.RegisterExternalTexture(ScreenProbeGatherState.ShortRangeAOHistoryRT) : nullptr;
 
 			bOverflowTileHistoryValid = Substrate::IsSubstrateEnabled() ? ClosureCount == ScreenProbeGatherState.HistorySubstrateMaxClosureCount : true;
@@ -1810,7 +1816,7 @@ void UpdateHistoryScreenProbeGather(
 	const FIntPoint EffectiveViewExtent = FrameTemporaries.ViewExtent;
 	const FIntRect NewHistoryViewRect = View.ViewRect;
 
-	FRDGTextureDesc DiffuseIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
+	FRDGTextureDesc DiffuseIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
 	FRDGTextureDesc RoughSpecularIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
 
 	FRDGTextureRef NewDiffuseIndirect = FrameTemporaries.NewDiffuseIndirect.CreateSharedRT(GraphBuilder, DiffuseIndirectDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.DiffuseIndirect"));
@@ -1825,9 +1831,8 @@ void UpdateHistoryScreenProbeGather(
 			TEXT("Lumen.ScreenProbeGather.ShortRangeAO"));
 	}
 
-	FRDGTextureDesc NumHistoryFramesAccumulatedDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
-	FRDGTextureRef NewNumHistoryFramesAccumulated = FrameTemporaries.NewNumHistoryFrames.CreateSharedRT(GraphBuilder, NumHistoryFramesAccumulatedDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.NumHistoryFramesAccumulated"));
-	FRDGTextureRef NewHistoryFastUpdateMode = FrameTemporaries.NewHistoryFastUpdateMode.CreateSharedRT(GraphBuilder, NumHistoryFramesAccumulatedDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.FastUpdateMode"));
+	FRDGTextureDesc HistoryFastUpdateMode_NumFramesAccumulatedDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
+	FRDGTextureRef NewHistoryFastUpdateMode_NumFramesAccumulated = FrameTemporaries.NewHistoryFastUpdateMode_NumFramesAccumulated.CreateSharedRT(GraphBuilder, HistoryFastUpdateMode_NumFramesAccumulatedDesc, EffectiveViewExtent, TEXT("Lumen.ScreenProbeGather.HistoryFastUpdateMode_NumFramesAccumulated"));
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
@@ -1835,8 +1840,7 @@ void UpdateHistoryScreenProbeGather(
 	FRDGTextureUAVRef RWNewHistoryDiffuseIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef RWNewHistoryBackfaceDiffuseIndirect = bSupportBackfaceDiffuse ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewBackfaceDiffuseIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 	FRDGTextureUAVRef RWNewHistoryRoughSpecularIndirect = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewRoughSpecularIndirect), ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef RWNumHistoryFramesAccumulated = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewNumHistoryFramesAccumulated), ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef RWNewHistoryFastUpdateMode = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewHistoryFastUpdateMode), ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef RWHistoryFastUpdateMode_NumFramesAccumulated = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewHistoryFastUpdateMode_NumFramesAccumulated), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef RWNewShortRangeAO = NewShortRangeAO ? GraphBuilder.CreateUAV(FRDGTextureUAVDesc(NewShortRangeAO), ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 	auto ScreenProbeTemporalReprojection = [&](bool bOverflow)
@@ -1857,8 +1861,7 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->RWNewHistoryDiffuseIndirect = RWNewHistoryDiffuseIndirect;
 		PassParameters->RWNewHistoryBackfaceDiffuseIndirect = RWNewHistoryBackfaceDiffuseIndirect;
 		PassParameters->RWNewHistoryRoughSpecularIndirect = RWNewHistoryRoughSpecularIndirect;
-		PassParameters->RWNumHistoryFramesAccumulated = RWNumHistoryFramesAccumulated;
-		PassParameters->RWNewHistoryFastUpdateMode = RWNewHistoryFastUpdateMode;
+		PassParameters->RWNewHistoryFastUpdateMode_NumFramesAccumulated = RWHistoryFastUpdateMode_NumFramesAccumulated;
 		PassParameters->RWNewHistoryShortRangeAO = RWNewShortRangeAO;
 
 		PassParameters->ScreenProbeGatherCommonParameters = ScreenProbeGatherCommonParameters;
@@ -1871,9 +1874,8 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->DiffuseIndirectHistory = OldDiffuseIndirectHistory;
 		PassParameters->BackfaceDiffuseIndirectHistory = OldBackfaceDiffuseIndirectHistory;
 		PassParameters->RoughSpecularIndirectHistory = OldRoughSpecularIndirectHistory;
-		PassParameters->HistoryNumFramesAccumulated = OldHistoryNumFramesAccumulated;
+		PassParameters->HistoryFastUpdateMode_NumFramesAccumulated = OldFastUpdateMode_NumFramesAccumulatedHistory;
 		PassParameters->ShortRangeAOTexture = ScreenSpaceBentNormalParameters.ShortRangeAOTexture;
-		PassParameters->FastUpdateModeHistory = OldFastUpdateModeHistory;
 		PassParameters->DiffuseIndirectDepthHistory = OldDepthHistory;
 		PassParameters->DiffuseIndirectNormalHistory = OldNormalHistory;
 		PassParameters->ShortRangeAOHistory = OldShortRangeAOHistory;
@@ -1917,6 +1919,7 @@ void UpdateHistoryScreenProbeGather(
 			DiffuseIndirectHistoryViewRect.Max.Y);
 
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
+		PassParameters->LightIsMoving = LightIsMoving;
 		PassParameters->BackfaceDiffuseIndirect = BackfaceDiffuseIndirect;
 		PassParameters->RoughSpecularIndirect = RoughSpecularIndirect;
 		PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
@@ -1967,8 +1970,7 @@ void UpdateHistoryScreenProbeGather(
 		ScreenProbeGatherState.DiffuseIndirectHistoryRT = nullptr;
 		ScreenProbeGatherState.BackfaceDiffuseIndirectHistoryRT = nullptr;
 		ScreenProbeGatherState.RoughSpecularIndirectHistoryRT = nullptr;
-		ScreenProbeGatherState.NumFramesAccumulatedRT = nullptr;
-		ScreenProbeGatherState.FastUpdateModeHistoryRT = nullptr;
+		ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT = nullptr;
 
 		ScreenProbeGatherState.DiffuseIndirectHistoryViewRect = NewHistoryViewRect;
 		ScreenProbeGatherState.DiffuseIndirectHistoryScreenPositionScaleBias = View.GetScreenPositionScaleBias(SceneTextures.Config.Extent, View.ViewRect);
@@ -1988,8 +1990,7 @@ void UpdateHistoryScreenProbeGather(
 			}
 
 			GraphBuilder.QueueTextureExtraction(NewRoughSpecularIndirect, &ScreenProbeGatherState.RoughSpecularIndirectHistoryRT);
-			GraphBuilder.QueueTextureExtraction(NewNumHistoryFramesAccumulated, &ScreenProbeGatherState.NumFramesAccumulatedRT);
-			GraphBuilder.QueueTextureExtraction(NewHistoryFastUpdateMode, &ScreenProbeGatherState.FastUpdateModeHistoryRT);
+			GraphBuilder.QueueTextureExtraction(NewHistoryFastUpdateMode_NumFramesAccumulated, &ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT);
 
 			if (bSupportShortRangeAO)
 			{
@@ -2576,9 +2577,15 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	FRDGTextureRef DiffuseIndirect = FrameTemporaries.DiffuseIndirect.CreateSharedRT(
 		GraphBuilder, 
-		FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
 		EffectiveViewExtent,
 		TEXT("Lumen.ScreenProbeGather.DiffuseIndirect"));
+
+	FRDGTextureRef LightIsMoving = FrameTemporaries.LightIsMoving.CreateSharedRT(
+		GraphBuilder,
+		FRDGTextureDesc::Create2DArray(EffectiveResolution, PF_R8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+		EffectiveViewExtent,
+		TEXT("Lumen.ScreenProbeGather.LightIsMoving"));
 
 	const bool bSupportBackfaceDiffuse = GLumenScreenProbeSupportTwoSidedFoliageBackfaceDiffuse != 0;
 	FRDGTextureRef BackfaceDiffuseIndirect = nullptr;
@@ -2617,6 +2624,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		ScreenSpaceBentNormalParameters,
 		bSSREnabled,
 		DiffuseIndirect,
+		LightIsMoving,
 		BackfaceDiffuseIndirect,
 		RoughSpecularIndirect,
 		ComputePassFlags);
@@ -2638,6 +2646,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		ScreenSpaceBentNormalParameters,
 		LumenCardRenderer.bPropagateGlobalLightingChange,
 		DiffuseIndirect,
+		LightIsMoving,
 		BackfaceDiffuseIndirect,
 		RoughSpecularIndirect,
 		ComputePassFlags);
