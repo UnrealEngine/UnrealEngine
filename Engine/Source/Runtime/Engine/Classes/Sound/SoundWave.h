@@ -1159,6 +1159,7 @@ public:
 	ENGINE_API virtual bool GetSoundWavesWithCookedAnalysisData(TArray<USoundWave*>& OutSoundWaves) override;
 	ENGINE_API virtual bool HasCookedFFTData() const override;
 	ENGINE_API virtual bool HasCookedAmplitudeEnvelopeData() const override;
+	ENGINE_API virtual bool IsProcedurallyGenerated() const override { return bProcedural; }
 	//~ End USoundBase Interface.
 
 	ENGINE_API FSoundWaveProxyPtr CreateSoundWaveProxy();

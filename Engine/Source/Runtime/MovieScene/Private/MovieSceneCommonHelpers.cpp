@@ -543,9 +543,12 @@ UCameraComponent* MovieSceneHelpers::CameraComponentFromRuntimeObject(UObject* R
 
 float MovieSceneHelpers::GetSoundDuration(USoundBase* Sound)
 {
+	if (Sound->IsProcedurallyGenerated() || !Sound->IsOneShot())
+	{
+		return INDEFINITELY_LOOPING_DURATION;
+	}
 	return Sound ? FMath::Max(0.0f, Sound->GetDuration()) : 0.0f;
 }
-
 
 float MovieSceneHelpers::CalculateWeightForBlending(UMovieSceneSection* SectionToKey, FFrameNumber Time)
 {

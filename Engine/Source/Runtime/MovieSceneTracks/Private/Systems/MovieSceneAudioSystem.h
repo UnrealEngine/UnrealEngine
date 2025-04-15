@@ -46,10 +46,10 @@ namespace UE::MovieScene
 #endif
 
 		/** Volume multiplier to use this frame */
-		double VolumeMultiplier;
+		double VolumeMultiplier = 1.0;
 
 		/** Pitch multiplier to use this frame */
-		double PitchMultiplier;
+		double PitchMultiplier = 1.0;
 
 		/**
 		 * Set whenever we ask the Audio component to start playing a sound.
@@ -63,7 +63,10 @@ namespace UE::MovieScene
 		TOptional<float> LastContextTime;
 
 		/** Flag to keep track of audio components evaluated on a given frame */
-		bool bEvaluatedThisFrame;
+		bool bEvaluatedThisFrame = false;
+
+		/** Flag to keep track of if the audio component was played in a previous frame. */
+		bool bAudioComponentHasBeenPlayed = false;
 	};
 }
 

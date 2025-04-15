@@ -614,20 +614,34 @@ private:
 				}
 			}
 
-			const float Duration = MovieSceneHelpers::GetSoundDuration(Sound);
-
-			if (!AudioSection.GetLooping() && AudioTime > Duration && Duration != 0.f)
+			// Procedurally generated sounds don't have a defined duration so when the audio component is done, it's done
+			if (EvaluationData.bAudioComponentHasBeenPlayed && !AudioSection.GetLooping())
 			{
-				if (AudioComponent.IsPlaying())
+				if (Sound->IsProcedurallyGenerated())
 				{
-					UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
-					AudioComponent.Stop();
+					// If we're not a looping section and the AC is done, return
+					// otherwise a looping section will restart the sound if it's not playing
+					if (!AudioComponent.IsPlaying())
+					{
+					    UE_LOG(LogMovieScene, Verbose, TEXT("Procedural sound Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+						return;
+					}
 				}
-				
-				return;
-			}
+				else
+				{
+					const float Duration = MovieSceneHelpers::GetSoundDuration(Sound);
+					if (AudioTime > Duration && Duration != 0.f)
+					{
+						if (AudioComponent.IsPlaying())
+						{
+							UE_LOG(LogMovieScene, Verbose, TEXT("Audio Component reached end of playback. Component: %s Sound: %s"), *AudioComponent.GetName(), *GetNameSafe(AudioComponent.Sound));
+							AudioComponent.Stop();
+						}
 
-			AudioTime = Duration > 0.f ? FMath::Fmod(AudioTime, Duration) : AudioTime;
+						return;
+					}
+				}
+			}
 		}
 
 		// If the audio component is not playing we (may) need a state change. If the audio component is playing
@@ -723,8 +737,8 @@ private:
 #if WITH_EDITOR
 			if (GIsEditor && World != nullptr && !World->IsPlayInEditor())
 			{
+				// This is needed otherwise the sound doesn't have a position and will not play properly
 				AudioComponent.bIsUISound = true;
-				AudioComponent.bIsPreviewSound = true;
 			}
 			else
 #endif // WITH_EDITOR
@@ -742,7 +756,7 @@ private:
 					if (USoundWave* SoundWave = Cast<USoundWave>(Sound))
 					{
 						// Can't scrub a procedural asset right now
-						if (ScrubbedSound && !SoundWave->bProcedural)
+						if (ScrubbedSound && !SoundWave->IsProcedurallyGenerated())
 						{
 							// If we're not playing the audio component, then set up the audio component to use the scrubbed sound wave and play it
 							if (!AudioComponent.IsPlaying())
@@ -776,8 +790,11 @@ private:
 						ScrubbedSound->SetIsScrubbing(false);
 					}
 #endif // WITH_EDITOR
-
+					
 					AudioComponent.Play(AudioTime);
+					
+					// Set that we've played an audio component. This is used by procedural sounds who have undefined duration.
+					EvaluationData.bAudioComponentHasBeenPlayed = true;
 
 					// Keep track of when we asked this audio clip to play (in game time) so that we can figure 
 					// out if there's a significant desync in the future.
@@ -1152,6 +1169,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &ActorAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->bAudioComponentHasBeenPlayed = false;
 
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;
@@ -1203,6 +1221,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		FInstanceObjectKey DataKey{ InstanceHandle, SectionKey };
 		ExistingData = &RootAudioComponentMap.Add(DataKey);
 		ExistingData->AudioComponent = NewComponent;
+		ExistingData->bAudioComponentHasBeenPlayed = false;
 
 #if WITH_EDITOR
 		static int32 ScrubSoundCounter = 0;

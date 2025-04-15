@@ -356,8 +356,6 @@ TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() con
 		return TRange<FFrameNumber>();
 	}
 
-	const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
-
 	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
 
 	// determine initial duration
@@ -365,9 +363,16 @@ TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() con
 	// @todo ^^ Why? Infinte sections would mean there's no starting time?
 	FFrameTime DurationToUse = 1.f * FrameRate; // if all else fails, use 1 second duration
 
-	if (SoundDuration != INDEFINITELY_LOOPING_DURATION && SoundDuration > 0)
+	// Only one-shot non-procedural sounds have a known duration
+	if (Sound->IsOneShot() && !Sound->IsProcedurallyGenerated())
 	{
-		DurationToUse = FMath::Max(SoundDuration * FrameRate - StartFrameOffset, FFrameTime(1));
+		const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+		// This should not hit if the sound has returned true for IsOneShot()
+		check(SoundDuration != INDEFINITELY_LOOPING_DURATION);
+		if (SoundDuration > 0)
+		{
+			DurationToUse = FMath::Max(SoundDuration * FrameRate - StartFrameOffset, FFrameTime(1));
+		}
 	}
 
 	const int32 IFrameNumber = DurationToUse.FrameNumber.Value + static_cast<int32>(DurationToUse.GetSubFrame() + 0.5f);
@@ -412,6 +417,15 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
 	Sound = InSound;
+
+	// For a procedurally generated sound, only have the section loop if it's specifically a looping sound
+	// this is because there's no way to determine a duration for the sound so the user has no way of
+	// now when to end the region to avoid retriggering the one-shot procedural asset.
+	if (Sound->IsProcedurallyGenerated())
+	{
+		bLooping = !Sound->IsOneShot();
+	}
+
 	InvalidateChannelProxy();
 }
 
