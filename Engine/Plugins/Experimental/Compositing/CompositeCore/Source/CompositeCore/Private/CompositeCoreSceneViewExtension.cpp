@@ -26,12 +26,12 @@ class FCompositeCoreCustomRenderPass : public FCustomRenderPassBase
 public:
 	IMPLEMENT_CUSTOM_RENDER_PASS(FCompositeCoreCustomRenderPass);
 
-	FCompositeCoreCustomRenderPass(const FIntPoint& InRenderTargetSize, FCompositeCoreSceneViewExtension* InParentExtension, const FSceneView& InView, int32 InDilationSize)
+	FCompositeCoreCustomRenderPass(const FIntPoint& InRenderTargetSize, FCompositeCoreSceneViewExtension* InParentExtension, const FSceneView& InView, const UE::CompositeCore::FBuiltInRenderPassOptions& InOptions)
 		: FCustomRenderPassBase(TEXT("CompositeCoreCustomRenderPass"), ERenderMode::DepthAndBasePass, ERenderOutput::SceneColorAndAlpha, InRenderTargetSize)
 		, ParentExtension(InParentExtension)
 		, ViewId(InView.GetViewKey())
 		, ViewFeatureLevel(InView.GetFeatureLevel())
-		, DilationSize(InDilationSize)
+		, Inputs({ InOptions.DilationSize, InOptions.bOpacifyOutput })
 	{
 		bSceneColorWithTranslucent = true;
 	}
@@ -48,10 +48,9 @@ public:
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetTexture->Desc.Extent, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource | TexCreate_RenderTargetable);
 		FRDGTextureRef Output = GraphBuilder.CreateTexture(TextureDesc, TEXT("CompositeCoreProcessedTexture"));
 
-		// TODO: Add support for wider dilation
-		if (DilationSize > 0)
+		if (Inputs.DilationSize > 0)
 		{
-			UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel);
+			UE::CompositeCore::Private::AddDilatePass(GraphBuilder, RenderTargetTexture, Output, ViewFeatureLevel, Inputs);
 		}
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(Output));
@@ -62,7 +61,7 @@ private:
 	FCompositeCoreSceneViewExtension* ParentExtension;
 	const uint32 ViewId;
 	const ERHIFeatureLevel::Type ViewFeatureLevel;
-	const int32 DilationSize;
+	const UE::CompositeCore::Private::FDilateInputs Inputs;
 };
 
 FCompositeCoreSceneViewExtension::FCompositeCoreSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
@@ -284,7 +283,7 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 			RenderTargetViewSize,
 			this,
 			InView,
-			BuiltInRenderPassOptions.OutputDilationSize
+			BuiltInRenderPassOptions
 		);
 
 		FSceneInterface::FCustomRenderPassRendererInput PassInput{};

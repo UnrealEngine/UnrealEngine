@@ -209,7 +209,10 @@ namespace UE
 			bool bEnableUnlitViewmode;
 
 			/** Enables the dilation pass with size > 0 (currently only 1 is supported). */
-			int32 OutputDilationSize;
+			int32 DilationSize;
+
+			/** Opacify to extract the solid colors behind translucent alpha holdout masks. */
+			bool bOpacifyOutput;
 		};
 
 		/** Render-thread struct for render post-processing work per frame. */

@@ -23,6 +23,7 @@
 Texture2D InputTexture;
 RWTexture2D<float4> RWOutputTexture;
 uint2 Dimensions;
+uint bOpacifyOutput;
 
 static const int2 kOffsets[KERNEL_COUNT] = {
     int2(-1,  0),
@@ -47,6 +48,20 @@ uint GetTileArrayIndexFromPixelOffset(in uint2 GroupThreadId, in int2 PixelOffse
 float4 SampleCachedColors(in uint2 GroupThreadId, int2 PixelOffset = int2(0,0))
 {
     return SharedColor[GetTileArrayIndexFromPixelOffset(GroupThreadId, PixelOffset)];
+}
+
+float SafeRcp(float x)
+{
+	return x > 0.0 ? rcp(x) : 0.0;
+}
+
+float4 Opacify(float4 InColor)
+{
+    float RegularAlpha = saturate(1.0 - InColor.a);
+    // Unpremultiply color
+    InColor.xyz *= SafeRcp(RegularAlpha);
+    // Return opaque color, maintaining UE's inverted alpha convention
+	return float4(InColor.xyz, 0.0);
 }
 
 [numthreads(TILE_SIZE, TILE_SIZE, 1)]
@@ -110,5 +125,5 @@ void MainCS(
         }
     }
 
-    RWOutputTexture[DispatchThreadId] = TexelColor;
+	RWOutputTexture[DispatchThreadId] = select(bOpacifyOutput > 0, Opacify(TexelColor), TexelColor);
 }

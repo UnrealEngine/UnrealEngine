@@ -18,6 +18,7 @@ class FCompositeCoreDilateShader : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
 		SHADER_PARAMETER(FIntPoint, Dimensions)
+		SHADER_PARAMETER(uint32, bOpacifyOutput)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -37,7 +38,7 @@ namespace UE
 	{
 		namespace Private
 		{
-			void AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, FRDGTextureRef Output, ERHIFeatureLevel::Type FeatureLevel)
+			void AddDilatePass(FRDGBuilder& GraphBuilder, FRDGTextureRef Input, FRDGTextureRef Output, ERHIFeatureLevel::Type FeatureLevel, const FDilateInputs& PassInputs)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreDilate, "CompositeCore.Dilate");
 				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreDilate);
@@ -49,6 +50,7 @@ namespace UE
 				PassParameters->InputTexture = Input;
 				PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(Output);
 				PassParameters->Dimensions = TextureSize;
+				PassParameters->bOpacifyOutput = PassInputs.bOpacifyOutput;
 
 				TShaderMapRef<FCompositeCoreDilateShader> ComputeShader(GlobalShaderMap);
 				FComputeShaderUtils::AddPass(

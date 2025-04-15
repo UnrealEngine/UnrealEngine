@@ -45,17 +45,7 @@ SamplerState UndistortingDisplacementSampler;
 float2 DisplayGamma; // DisplayGamma, 1/DisplayGamma
 uint MergeOp;
 uint OutputEncoding;
-uint bFlags; // 0: bInvertedAlphaOutput, 1: bUnpremulInput1
-
-float SafeRcp(float x)
-{
-	return x > 0.0 ? rcp(x) : 0.0;
-}
-
-float4 Unpremultiply(float4 InColor)
-{
-	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
-}
+uint bFlags; // 0: bInvertedAlphaOutput
 
 float3 Decode(float3 InColor, uint InEncoding)
 {
@@ -151,13 +141,6 @@ void MainPS(
     // Normalize alpha as opacity
 	Color0.a = GetOpacity(Color0.a, Tex0_bInvertedAlpha);
 	Color1.a = GetOpacity(Color1.a, Tex1_bInvertedAlpha);
-
-    {
-        // NOTE: This is necessary to extract the solid colors behind translucent alpha holdout masks.
-        // Could be moved elsewhere as a separate pre-processing step, with minor added cost.
-        const bool bUnpremulInput1 = ((bFlags >> 1) & 1);
-        Color1 = select(bUnpremulInput1, Unpremultiply(Color1), Color1);
-    }
 
     // Adjust exposure if necessary
     Color0.rgb *= Tex0_Exposure;

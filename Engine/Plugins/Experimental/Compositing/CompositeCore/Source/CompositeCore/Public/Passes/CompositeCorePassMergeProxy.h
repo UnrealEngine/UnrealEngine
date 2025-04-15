@@ -30,9 +30,6 @@ namespace UE
 
 			/** Merge operation. */
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
-
-			/** Unpremultiplication required for recovering opaque colors for the default over blend. */
-			bool bUnpremulInput1 = true;
 		};
 	}
 }

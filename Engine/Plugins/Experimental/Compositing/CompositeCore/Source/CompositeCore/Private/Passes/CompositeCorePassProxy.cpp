@@ -22,7 +22,8 @@ namespace UE
 		FBuiltInRenderPassOptions::FBuiltInRenderPassOptions()
 			: ViewUserFlagsOverride{}
 			, bEnableUnlitViewmode{true}
-			, OutputDilationSize{1}
+			, DilationSize{1}
+			, bOpacifyOutput{true}
 		{
 		}
 
