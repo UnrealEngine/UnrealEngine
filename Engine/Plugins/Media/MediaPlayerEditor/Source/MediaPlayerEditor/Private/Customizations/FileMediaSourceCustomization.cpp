@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Customizations/FileMediaSourceCustomization.h"
-#include "Misc/Paths.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SBoxPanel.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Styling/AppStyle.h"
-#include "Modules/ModuleManager.h"
-#include "Widgets/Input/SFilePathPicker.h"
-#include "Widgets/Images/SImage.h"
-#include "DetailWidgetRow.h"
-#include "IDetailPropertyRow.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "FileMediaSource.h"
+#include "IDetailPropertyRow.h"
 #include "IMediaModule.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SFilePathPicker.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
 
 
 #define LOCTEXT_NAMESPACE "FFileMediaSourceCustomization"
@@ -70,7 +71,7 @@ void FFileMediaSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 							.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
 							.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 							.BrowseButtonToolTip(LOCTEXT("FilePathBrowseButtonToolTip", "Choose a file from this computer"))
-							.BrowseDirectory(FPaths::ProjectContentDir() / TEXT("Movies"))
+							.BrowseDirectory(this, &FFileMediaSourceCustomization::HandleFilePathBrowseDirectory)
 							.FilePath(this, &FFileMediaSourceCustomization::HandleFilePathPickerFilePath)
 							.FileTypeFilter(this, &FFileMediaSourceCustomization::HandleFilePathPickerFileTypeFilter)
 							.OnPathPicked(this, &FFileMediaSourceCustomization::HandleFilePathPickerPathPicked)
@@ -81,8 +82,29 @@ void FFileMediaSourceCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 }
 
 
+FString FFileMediaSourceCustomization::GetResolvedFilePath() const
+{
+	TArray<UObject*> OuterObjects;
+	FilePathProperty->GetOuterObjects(OuterObjects);
+	for (UObject* OuterObject : OuterObjects)
+	{
+		if (const UFileMediaSource* Source = Cast<UFileMediaSource>(OuterObject))
+		{
+			// Using the media source to resolve the full path.
+			return Source->GetFullPath();
+		}
+	}
+	return FString();
+}
+
 /* FFileMediaSourceCustomization callbacks
  *****************************************************************************/
+
+FString FFileMediaSourceCustomization::HandleFilePathBrowseDirectory() const
+{
+	const FString MediaPath = GetResolvedFilePath();
+	return MediaPath.IsEmpty() ? (FPaths::ProjectContentDir() / TEXT("Movies")) : FPaths::GetPath(MediaPath);
+}
 
 FString FFileMediaSourceCustomization::HandleFilePathPickerFilePath() const
 {
@@ -131,49 +153,124 @@ FString FFileMediaSourceCustomization::HandleFilePathPickerFileTypeFilter() cons
 	return Filter;
 }
 
-
-void FFileMediaSourceCustomization::HandleFilePathPickerPathPicked(const FString& PickedPath)
+namespace UE::FileMediaSourceCustomization::Private
 {
-	if (PickedPath.IsEmpty() || PickedPath.StartsWith(TEXT("./")))
+	/**
+	 * Returns list of possible media base paths in order of priority. 
+	 */
+	const TArray<FString>& GetPossibleBasePaths()
 	{
-		FilePathProperty->SetValue(PickedPath);
-	}
-	else
-	{	
-		FString FullPath = FPaths::ConvertRelativePathToFull(PickedPath);
-		const FString FullGameContentDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir());
-
-		if (FullPath.StartsWith(FullGameContentDir))
+		static const TArray<FString> PossibleBasePaths
 		{
-			FPaths::MakePathRelativeTo(FullPath, *FullGameContentDir);
-			FullPath = FString(TEXT("./")) + FullPath;
+			FPaths::ProjectContentDir(),
+			FPaths::ProjectDir()
+		};
+		return PossibleBasePaths;
+	}
+
+	FString EnsureStartWithDotSlash(const FString& InPath)
+	{
+		if (!InPath.StartsWith(TEXT("./")))
+		{
+			return FPaths::Combine(TEXT("."), InPath);
+		}
+		return InPath;
+	}
+
+	/** Converts the given path relative to one of the possible base paths. */
+	bool TryConvertAbsoluteToRelative(FString& InAbsolutePath)
+	{
+		FString ConvertedPath = InAbsolutePath;
+
+		for (const FString& BasePath : GetPossibleBasePaths())
+		{
+			const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+			if (FPaths::IsUnderDirectory(ConvertedPath, FullBasePath) && FPaths::MakePathRelativeTo(ConvertedPath, *FullBasePath)) 
+			{
+				InAbsolutePath = EnsureStartWithDotSlash(ConvertedPath);
+				return true;
+			}
+		}
+		return false;
+	}
+	
+	/**
+	 * Returns a sanitized path compliant with the path resolution rules
+	 * of ImgMediaSource and FileMediaSource.
+	 * 
+	 * @param InPickedPath Picked path to an existing file.
+	 * @return sanitized path 
+	 */
+	FString SanitizePickedPath(const FString& InPickedPath)
+	{
+		if (InPickedPath.IsEmpty())
+		{
+			return InPickedPath;	
 		}
 
-		FilePathProperty->SetValue(FullPath);
+		FString NormalizedPath = InPickedPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));	
+		FPaths::NormalizeDirectoryName(NormalizedPath);
+
+		if (FPaths::IsRelative(NormalizedPath))
+		{
+			// 1- Try to resolve as relative to BaseDir...
+			FString FullMediaPath = FPaths::ConvertRelativePathToFull(NormalizedPath);
+			if (FPaths::FileExists(FullMediaPath))
+			{
+				// Convert absolute path to relative (if possible), leave absolute if not.
+				TryConvertAbsoluteToRelative(FullMediaPath);
+				return FullMediaPath;
+			}
+
+			// 2- Try to find under which possible base path this path is relative to.
+			for (const FString& BasePath : GetPossibleBasePaths())
+			{
+				const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+				FString CombinedMediaPath = FPaths::Combine(FullBasePath, NormalizedPath);
+				
+				if (FPaths::FileExists(CombinedMediaPath) && FPaths::MakePathRelativeTo(CombinedMediaPath, *FullBasePath))
+				{
+					return EnsureStartWithDotSlash(CombinedMediaPath);
+				}
+			}
+
+			// 3- Couldn't find a base, leave as is, but make sure it has a ./
+			return EnsureStartWithDotSlash(NormalizedPath);
+		}
+
+		// Convert absolute path to relative (if possible), leave absolute if not.
+		TryConvertAbsoluteToRelative(NormalizedPath);
+		return NormalizedPath;
 	}
 }
 
+void FFileMediaSourceCustomization::HandleFilePathPickerPathPicked(const FString& PickedPath)
+{
+	if (FilePathProperty)
+	{
+		const FString SanitizedMediaPath = UE::FileMediaSourceCustomization::Private::SanitizePickedPath(PickedPath);
+		FilePathProperty->SetValue(SanitizedMediaPath);
+	}
+}
 
 EVisibility FFileMediaSourceCustomization::HandleFilePathWarningIconVisibility() const
 {
-	FString FilePath;
+	const FString FilePath = GetResolvedFilePath();
 
-	if ((FilePathProperty->GetValue(FilePath) != FPropertyAccess::Success) || FilePath.IsEmpty() || FilePath.Contains(TEXT("://")))
+	if (FilePath.IsEmpty())
 	{
 		return EVisibility::Hidden;
 	}
 
 	const FString FullMoviesPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Movies"));
-	const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(FilePath) ? FPaths::ProjectContentDir() / FilePath : FilePath);
-
-	if (FullPath.StartsWith(FullMoviesPath))
+	if (FPaths::IsUnderDirectory(FilePath, FullMoviesPath))
 	{
-		if (FPaths::FileExists(FullPath))
+		if (FPaths::FileExists(FilePath))
 		{
 			return EVisibility::Hidden;
 		}
 
-		// file doesn't exist
+		// Path doesn't exist
 		return EVisibility::Visible;
 	}
 

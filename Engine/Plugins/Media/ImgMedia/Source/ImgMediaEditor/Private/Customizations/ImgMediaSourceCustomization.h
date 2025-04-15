@@ -56,6 +56,11 @@ protected:
 	 */
 	FString GetSequencePath() const;
 
+	/**
+	 *  Returns the fully resolved path to the sequence directory of the currently selected media source.
+	 */
+	FString GetSequenceFullPath() const;
+
 private:
 
 	/** Callback for picking a path in the source directory picker. */

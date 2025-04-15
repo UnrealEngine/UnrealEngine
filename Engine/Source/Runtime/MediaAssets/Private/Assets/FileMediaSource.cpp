@@ -80,13 +80,23 @@ void UFileMediaSource::ResolveFullPath() const
     
 	if (ResolvedFullPath.StartsWith(TEXT("./")))
 	{
-        ResolvedFullPath = FPaths::Combine(FPaths::ProjectContentDir(), FilePath.RightChop(2));
-        FString FinalFullPath = FPaths::ConvertRelativePathToFull(ResolvedFullPath);
-        if (FPaths::FileExists(FinalFullPath))
-        {
-            ResolvedFullPath = FinalFullPath;
-            return;
-        }
+		// Support Content or Project relative (in that order)
+		const TArray<FString> PossibleBasePaths =
+		{
+			FPaths::ProjectContentDir(),
+			FPaths::ProjectDir()
+		};
+
+		for (const FString& BasePath : PossibleBasePaths)
+		{
+			ResolvedFullPath = FPaths::Combine(BasePath, FilePath.RightChop(2));
+			FString FinalFullPath = FPaths::ConvertRelativePathToFull(ResolvedFullPath);
+			if (FPaths::FileExists(FinalFullPath))
+			{
+				ResolvedFullPath = FinalFullPath;
+				return;
+			}
+		}
     }
 
 	const TArray<FString>& RootDirectories = FPlatformMisc::GetAdditionalRootDirectories();

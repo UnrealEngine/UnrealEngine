@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreTypes.h"
 #include "Containers/UnrealString.h"
+#include "CoreTypes.h"
+#include "HAL/FileManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
 
 #include "Assets/ImgMediaMipMapInfo.h"
+#include "ImgMediaSource.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -86,6 +88,166 @@ bool FImgMediaTests::RunTest(const FString& Parameters)
 		AddErrorIfFalse(Result.Num() == 8, TEXT("FImgMediaTests: Expected 8 regions."));
 	}
 
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FImgMediaSanitizePathTests, "System.Plugins.ImgMedia.SanitizePath", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FImgMediaSanitizePathTests::RunTest(const FString& Parameters)
+{
+	// Setup the test, needs some existing files in different folders
+	TArray<FString> CreatedDirectories;
+	TArray<FString> CreatedFiles;
+	
+	auto MakeDirectory = [&CreatedDirectories](const FString& InPath) -> bool
+	{
+		if (FPaths::DirectoryExists(InPath))
+		{
+			return true;
+		}
+		if (IFileManager::Get().MakeDirectory(*InPath))
+		{
+			CreatedDirectories.Add(InPath);
+			return true;
+		}
+		return false;
+	};
+
+	auto MakeFile = [&CreatedFiles](const FString& InFilepath) -> bool
+	{
+		if (FPaths::FileExists(InFilepath))
+		{
+			return true;
+		}
+		const TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*InFilepath));
+		if (FileWriter)
+		{
+			int32 value = 1234;
+			(*FileWriter) << value;
+			CreatedFiles.Add(InFilepath);
+			return true;
+		}
+		return false;
+	};
+
+	{
+		const FString ContentMoviesDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Movies")));
+		const FString ContentSequenceDirectory = FPaths::Combine(ContentMoviesDirectory, TEXT("ImgMediaTestSequence"));
+		const FString ContentSequenceImgPath = FPaths::Combine(ContentSequenceDirectory, TEXT("Image0000.exr"));
+		MakeDirectory(ContentMoviesDirectory);
+		MakeDirectory(ContentSequenceDirectory);
+		MakeFile(ContentSequenceImgPath);
+	}
+	{
+		const FString ProjectMoviesDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Movies")));
+		const FString ProjectSequenceDirectory = FPaths::Combine(ProjectMoviesDirectory, TEXT("ImgMediaTestSequence"));
+		const FString ProjectSequenceImgPath = FPaths::Combine(ProjectSequenceDirectory, TEXT("Image0000.exr"));
+		MakeDirectory(ProjectMoviesDirectory);
+		MakeDirectory(ProjectSequenceDirectory);
+		MakeFile(ProjectSequenceImgPath);
+	}
+	{
+		const FString EngineMoviesDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Movies")));
+		const FString EngineSequenceDirectory = FPaths::Combine(EngineMoviesDirectory, TEXT("ImgMediaTestSequence"));
+		const FString EngineSequenceImgPath = FPaths::Combine(EngineSequenceDirectory, TEXT("Image0000.exr"));
+		MakeDirectory(EngineMoviesDirectory);
+		MakeDirectory(EngineSequenceDirectory);
+		MakeFile(EngineSequenceImgPath);
+	}
+	
+	ON_SCOPE_EXIT
+	{
+		for (const FString& File : CreatedFiles)
+		{
+			IFileManager::Get().Delete(*File);
+		}
+		
+		for(const FString& Directory : ReverseIterate(CreatedDirectories))
+		{
+			IFileManager::Get().DeleteDirectory(*Directory);
+		}
+	};
+
+	// ---- Tests Begin here
+
+	auto TestSanitizeTokenizedPath = [this](const FString& InPath, const FString& InExpectedResult, FString& OutError)
+	{
+		const FString SanitizedPath = UImgMediaSource::SanitizeTokenizedSequencePath(InPath);
+		if (SanitizedPath != InExpectedResult)
+		{
+			OutError = FString::Printf(TEXT("SanitizeTokenizedSequencePath failed: Input: \"%s\" Result: \"%s\" Expected \"%s\""), *InPath, *SanitizedPath, *InExpectedResult);
+			return false;
+		}
+		return true;
+	};
+
+	FString Error;
+	
+	// Empty path
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT(""), TEXT(""), Error), Error);
+
+	// Already sanitized
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("./Movies/ImgMediaTestSequence"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("./Movies/ImgMediaTestSequence/"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT(".\\Movies\\ImgMediaTestSequence"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT(".\\Movies\\ImgMediaTestSequence\\"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("\".\\Movies\\ImgMediaTestSequence\""), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+
+	// With the filename (it should remove it)
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("./Movies/ImgMediaTestSequence/Image0000.exr"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT(".\\Movies\\ImgMediaTestSequence\\Image0000.exr"), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("\".\\Movies\\ImgMediaTestSequence\\Image0000.exr\""), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	
+	{
+		// Project relative
+		FString ProjectRelative = FPaths::Combine(FPaths::ProjectDir(), TEXT("Movies/ImgMediaTestSequence"));
+		AddErrorIfFalse(TestSanitizeTokenizedPath(ProjectRelative, TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(ProjectRelative), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+
+		// With filename
+		ProjectRelative = FPaths::Combine(ProjectRelative, TEXT("Image0000.exr"));
+		AddErrorIfFalse(TestSanitizeTokenizedPath(ProjectRelative, TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(ProjectRelative), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	}
+
+	{
+		// Content relative
+		FString ContentRelative = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Movies/ImgMediaTestSequence"));
+		AddErrorIfFalse(TestSanitizeTokenizedPath(ContentRelative, TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(ContentRelative), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+
+		// With filename
+		ContentRelative = FPaths::Combine(ContentRelative, TEXT("Image0000.exr"));
+		AddErrorIfFalse(TestSanitizeTokenizedPath(ContentRelative, TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(ContentRelative), TEXT("./Movies/ImgMediaTestSequence"), Error), Error);
+	}
+
+	{
+		// Outside of project (ex: engine), expect absolute path
+		FString EngineRelative = FPaths::Combine(FPaths::EngineDir(), TEXT("Movies/ImgMediaTestSequence"));
+		FString EngineRelativeFull = FPaths::ConvertRelativePathToFull(EngineRelative);	// expected
+		AddErrorIfFalse(TestSanitizeTokenizedPath(EngineRelative, EngineRelativeFull, Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(EngineRelative), EngineRelativeFull, Error), Error);
+
+		// With filename
+		EngineRelative = FPaths::Combine(EngineRelative,  TEXT("Image0000.exr"));
+		AddErrorIfFalse(TestSanitizeTokenizedPath(EngineRelative, EngineRelativeFull, Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(FPaths::ConvertRelativePathToFull(EngineRelative), EngineRelativeFull, Error), Error);
+	}
+
+	{
+		// Project relative with Token
+		FString Expected = TEXT("{project_dir}/Movies/ImgMediaTestSequence");
+		AddErrorIfFalse(TestSanitizeTokenizedPath(Expected, Expected, Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("{project_dir}/Movies/ImgMediaTestSequence/Image0000.exr"), Expected, Error), Error);
+	}
+
+	{
+		// Engine relative with Token
+		FString Expected = TEXT("{engine_dir}/Movies/ImgMediaTestSequence");
+		AddErrorIfFalse(TestSanitizeTokenizedPath(Expected, Expected, Error), Error);
+		AddErrorIfFalse(TestSanitizeTokenizedPath(TEXT("{engine_dir}/Movies/ImgMediaTestSequence/Image0000.exr"), Expected, Error), Error);
+	}
+	
 	return !HasAnyErrors();
 }
 

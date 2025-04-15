@@ -28,6 +28,7 @@ private:
 	TOptional<EMediaPlateResourceType> GetAssetType() const;
 
 	FString GetMediaPath() const;
+	FString GetMediaBrowseDirectory() const;
 
 	void OnAssetTypeChanged(TOptional<EMediaPlateResourceType> InResourceType);
 	void OnMediaPathPicked(const FString& InPickedPath);

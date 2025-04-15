@@ -37,6 +37,8 @@ void FImgMediaSourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> I
 {
 	PropertyHandle = InPropertyHandle;
 
+	TWeakPtr<FImgMediaSourceCustomization> WeakSelf = StaticCastWeakPtr<FImgMediaSourceCustomization>(AsWeak());
+	
 	// customize 'File' category
 	HeaderRow
 		.NameContent()
@@ -74,14 +76,16 @@ void FImgMediaSourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> I
 					.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 					.BrowseButtonToolTip(LOCTEXT("SequencePathBrowseButtonToolTip", "Choose a file from this computer"))
 					.DialogReturnsFullPath(true)
-					.BrowseDirectory_Lambda([this]() -> FString
+					.BrowseDirectory_Lambda([WeakSelf]() -> FString
 					{
-						const FString SequencePath = GetSequencePath();
+						const TSharedPtr<FImgMediaSourceCustomization> Self = WeakSelf.Pin();
+						const FString SequencePath = Self ? Self->GetSequenceFullPath() : TEXT("");
 						return SequencePath.IsEmpty() ? (FPaths::ProjectContentDir() / TEXT("Movies")) : SequencePath;
 					})
-					.FilePath_Lambda([this]() -> FString
+					.FilePath_Lambda([WeakSelf]() -> FString
 					{
-						return GetSequencePath();
+						const TSharedPtr<FImgMediaSourceCustomization> Self = WeakSelf.Pin();
+						return Self ? Self->GetSequencePath() : TEXT("");
 					})
 					.FileTypeFilter_Lambda([]() -> FString
 					{
@@ -119,6 +123,21 @@ FString FImgMediaSourceCustomization::GetSequencePath() const
 	return GetSequencePathFromChildProperty(PropertyHandle);
 }
 
+FString FImgMediaSourceCustomization::GetSequenceFullPath() const
+{
+	TArray<UObject*> OuterObjects;
+	PropertyHandle->GetOuterObjects(OuterObjects);
+	for (UObject* OuterObject : OuterObjects)
+	{
+		if (const UImgMediaSource* Source = Cast<UImgMediaSource>(OuterObject))
+		{
+			// Using the media source to resolve the full path.
+			return Source->GetFullPath();
+		}
+	}
+	return FString();
+}
+
 TSharedPtr<IPropertyHandle> FImgMediaSourceCustomization::GetSequencePathProperty(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
 {
 	TSharedPtr<IPropertyHandle> SequencePathProperty;
@@ -153,53 +172,11 @@ TSharedPtr<IPropertyHandle> FImgMediaSourceCustomization::GetSequencePathPathPro
 
 void FImgMediaSourceCustomization::HandleSequencePathPickerPathPicked(const FString& PickedPath)
 {
-	FString SanitizedPickedPath = PickedPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));
-
 	// The user may have put a path that is relative to the project, or to the content, or to the running process.
-	{
-		const FString ExpandedPath = UImgMediaSource::ExpandSequencePathTokens(SanitizedPickedPath);
-
-		// We only need to interpret relative path (not absolute paths).
-		// Note: The path picker is set to only returns absolute paths.
-		if (FPaths::IsRelative(ExpandedPath))
-		{
-			// See if the path is relative to project root or content.
-			// Pick the one that exists
-
-			FString SanitizedPickedPathReplacement = SanitizedPickedPath;
-
-			const TArray<TPair<FString, FString>> PossibleBasePaths
-			{
-				TPair<FString,FString>(FPaths::ProjectDir(), TEXT("")),
-				TPair<FString,FString>(FPaths::ProjectContentDir(), TEXT("Content")),
-			};
-
-			int32 ExistedCnt = 0;
-
-			for (const auto& Pair : PossibleBasePaths)
-			{
-				const FString CandidatePath = FPaths::Combine(Pair.Key, ExpandedPath);
-
-				if (FPaths::FileExists(CandidatePath) || FPaths::DirectoryExists(CandidatePath))
-				{
-					SanitizedPickedPathReplacement = FPaths::Combine(Pair.Value, SanitizedPickedPath);
-					ExistedCnt++;
-				}
-			}
-
-			if (ExistedCnt == 1)
-			{
-				// Re-interpret the base relative if the path was relative to either project or content (otherwise leave unaltered)
-				SanitizedPickedPath = SanitizedPickedPathReplacement;
-			}
-		}
-	}
-
-	// Sanitize the path
-	SanitizedPickedPath = UImgMediaSource::SanitizeTokenizedSequencePath(SanitizedPickedPath);
+	const FString SanitizedPickedPath = UImgMediaSource::SanitizeTokenizedSequencePath(PickedPath);
 
 	// update property
-	TSharedPtr<IPropertyHandle> SequencePathPathProperty = GetSequencePathPathProperty(PropertyHandle);
+	const TSharedPtr<IPropertyHandle> SequencePathPathProperty = GetSequencePathPathProperty(PropertyHandle);
 	if (SequencePathPathProperty.IsValid())
 	{
 		if (SequencePathPathProperty->SetValue(SanitizedPickedPath) != FPropertyAccess::Success)
@@ -209,32 +186,28 @@ void FImgMediaSourceCustomization::HandleSequencePathPickerPathPicked(const FStr
 	}
 }
 
-
 EVisibility FImgMediaSourceCustomization::HandleSequencePathWarningIconVisibility() const
 {
-	const FString FilePath = UImgMediaSource::ExpandSequencePathTokens(GetSequencePath());
+	const FString SequenceFullPath = GetSequenceFullPath();
 
-	if (FilePath.IsEmpty() || FilePath.Contains(TEXT("://")))
+	if (SequenceFullPath.IsEmpty())
 	{
 		return EVisibility::Hidden;
 	}
 
 	const FString FullMoviesPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Movies"));
-	const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::IsRelative(FilePath) ? FPaths::ProjectDir() / FilePath : FilePath);
-	FString RelativePath;
-
-	if (UImgMediaSource::IsPathUnderBasePath(FullPath, FullMoviesPath, RelativePath))
+	if (FPaths::IsUnderDirectory(SequenceFullPath, FullMoviesPath))
 	{
-		if (FPaths::DirectoryExists(FullPath))
+		if (FPaths::DirectoryExists(SequenceFullPath))
 		{
 			return EVisibility::Hidden;
 		}
 
-		// file doesn't exist
+		// Path doesn't exist
 		return EVisibility::Visible;
 	}
 
-	// file not inside Movies folder
+	// Sequence path is not inside Movies folder
 	return EVisibility::Visible;
 }
 

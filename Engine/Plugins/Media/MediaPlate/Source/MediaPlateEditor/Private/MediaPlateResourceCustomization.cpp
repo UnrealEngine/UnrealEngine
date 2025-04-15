@@ -3,6 +3,7 @@
 #include "MediaPlateResourceCustomization.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "EditorDirectories.h"
 #include "MediaPlateComponent.h"
 #include "MediaPlaylist.h"
 #include "MediaSource.h"
@@ -88,6 +89,7 @@ void FMediaPlateResourceCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 					.BrowseButtonImage(FAppStyle::GetBrush("PropertyWindow.Button_Ellipsis"))
 					.BrowseButtonStyle(FAppStyle::Get(), "HoverHintOnly")
 					.BrowseButtonToolTip(LOCTEXT("FileButtonToolTipText", "Choose a file from this computer"))
+					.BrowseDirectory(this, &FMediaPlateResourceCustomization::GetMediaBrowseDirectory)
 					.BrowseTitle(LOCTEXT("PropertyEditorTitle", "File picker..."))
 					.FilePath(this, &FMediaPlateResourceCustomization::GetMediaPath)
 					.FileTypeFilter(TEXT("All files (*.*)|*.*"))
@@ -185,11 +187,134 @@ FString FMediaPlateResourceCustomization::GetMediaPath() const
 	return FString();
 }
 
+namespace UE::MediaPlateResourceCustomization::Private
+{
+	/**
+	 * Returns list of possible media base paths in order of priority. 
+	 */
+	const TArray<FString>& GetPossibleBasePaths()
+	{
+		static const TArray<FString> PossibleBasePaths
+		{
+			FPaths::ProjectContentDir(),
+			FPaths::ProjectDir()
+		};
+		return PossibleBasePaths;
+	}
+
+	FString EnsureStartWithDotSlash(const FString& InPath)
+	{
+		// Note: exception for tokens that start with "{".		
+		if (!InPath.StartsWith(TEXT("./")) && !InPath.StartsWith(TEXT("{")))
+		{
+			return FPaths::Combine(TEXT("."), InPath);
+		}
+		return InPath;
+	}
+
+	/** Converts the given path relative to one of the possible base paths. */
+	bool TryConvertAbsoluteToRelative(FString& InAbsolutePath)
+	{
+		FString ConvertedPath = InAbsolutePath;
+
+		for (const FString& BasePath : GetPossibleBasePaths())
+		{
+			const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+			if (FPaths::IsUnderDirectory(ConvertedPath, FullBasePath) && FPaths::MakePathRelativeTo(ConvertedPath, *FullBasePath)) 
+			{
+				InAbsolutePath = EnsureStartWithDotSlash(ConvertedPath);
+				return true;
+			}
+		}
+		return false;
+	}
+	
+	/**
+	 * Returns a sanitized path compliant with the path resolution rules
+	 * of ImgMediaSource and FileMediaSource.
+	 * 
+	 * @param InPickedPath Picked path to an existing file.
+	 * @return sanitized path 
+	 */
+	FString SanitizePickedPath(const FString& InPickedPath)
+	{
+		if (InPickedPath.IsEmpty())
+		{
+			return InPickedPath;	
+		}
+
+		FString NormalizedPath = InPickedPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));	
+		FPaths::NormalizeDirectoryName(NormalizedPath);
+
+		if (FPaths::IsRelative(NormalizedPath))
+		{
+			// 1- Try to resolve as relative to BaseDir...
+			FString FullMediaPath = FPaths::ConvertRelativePathToFull(NormalizedPath);
+			if (FPaths::FileExists(FullMediaPath))
+			{
+				// Convert absolute path to relative (if possible), leave absolute if not.
+				TryConvertAbsoluteToRelative(FullMediaPath);
+				return FullMediaPath;
+			}
+
+			// 2- Try to find under which possible base path this path is relative to.
+			for (const FString& BasePath : GetPossibleBasePaths())
+			{
+				const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+				FString CombinedMediaPath = FPaths::Combine(FullBasePath, NormalizedPath);
+				
+				if (FPaths::FileExists(CombinedMediaPath) && FPaths::MakePathRelativeTo(CombinedMediaPath, *FullBasePath))
+				{
+					return EnsureStartWithDotSlash(CombinedMediaPath);
+				}
+			}
+
+			// 3- Couldn't find a base, leave as is, but make sure it has a ./
+			return EnsureStartWithDotSlash(NormalizedPath);
+		}
+
+		// Convert absolute path to relative (if possible), leave absolute if not.
+		TryConvertAbsoluteToRelative(NormalizedPath);
+		return NormalizedPath;
+	}
+}
+
+FString FMediaPlateResourceCustomization::GetMediaBrowseDirectory() const
+{
+	const FString MediaPath = GetMediaPath();
+	if (!MediaPath.IsEmpty())
+	{
+		const FString MediaDirectory = FPaths::GetPath(MediaPath);
+		
+		if (FPaths::DirectoryExists(MediaDirectory))
+		{
+			return MediaDirectory;
+		}
+		
+		if (FPaths::IsRelative(MediaDirectory))
+		{
+			for (const FString& BasePath : UE::MediaPlateResourceCustomization::Private::GetPossibleBasePaths())
+			{
+				FString ExpandedDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(BasePath, MediaDirectory));
+				if (FPaths::DirectoryExists(ExpandedDirectory))
+				{
+					return ExpandedDirectory;
+				}
+			}
+		}
+	}
+
+	// Fallback to last opened directory.
+	return FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN);
+}
+
 void FMediaPlateResourceCustomization::OnMediaPathPicked(const FString& InPickedPath)
 {
 	if (ExternalMediaPathPropertyHandle)
 	{
-		ExternalMediaPathPropertyHandle->SetValue(InPickedPath);
+		const FString SanitizedMediaPath = UE::MediaPlateResourceCustomization::Private::SanitizePickedPath(InPickedPath);
+		ExternalMediaPathPropertyHandle->SetValue(SanitizedMediaPath);
+		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_OPEN, FPaths::GetPath(InPickedPath));
 	}
 }
 

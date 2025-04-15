@@ -119,21 +119,29 @@ namespace UE::MediaPlateComponent
 			}
 		}
 
-		// At least support the case if the path is within the project (otherwise, leave absolute)
-		FString RelativeToProject = MediaPath;
-		if (FPaths::MakePathRelativeTo(RelativeToProject, *FPaths::ProjectDir()))
+		// Try to make relative under content or project, if not leave absolute.
+		FString ConvertedPath = FPaths::ConvertRelativePathToFull(MediaPath);
+
+		const TArray<FString> PossibleBasePaths =
 		{
-			if (!RelativeToProject.StartsWith(TEXT(".")))
+			FPaths::ProjectContentDir(),
+			FPaths::ProjectDir()
+		};
+
+		for (const FString& BasePath : PossibleBasePaths)
+		{
+			const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+			if (FPaths::IsUnderDirectory(ConvertedPath, FullBasePath) && FPaths::MakePathRelativeTo(ConvertedPath, *FullBasePath))
 			{
-				// Project relative paths are expected to start with "./"
-				MediaPath = FPaths::Combine(TEXT("."), RelativeToProject);
-			}
-			else
-			{
-				MediaPath = RelativeToProject;
+				// Relative path expected to start with "./"
+				if (!ConvertedPath.StartsWith(TEXT("./")))
+				{
+					ConvertedPath = FPaths::Combine(TEXT("."), ConvertedPath);
+				}
+				break;
 			}
 		}
-		return MediaPath;
+		return ConvertedPath;
 	}
 #endif
 };

@@ -34,7 +34,12 @@ public:
 	}
 
 private:
+	/** Returns the fully resolved path of the selected media file. */
+	FString GetResolvedFilePath() const;
 
+	/** Callback for getting the browse directory. */
+	FString HandleFilePathBrowseDirectory() const;
+	
 	/** Callback for getting the selected path in the URL picker widget. */
 	FString HandleFilePathPickerFilePath() const;
 

@@ -14,6 +14,39 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ImgMediaSource)
 
+namespace UE::ImgMediaSource::Private
+{
+	/**
+	 * Returns list of possible sequence base paths in order of priority. 
+	 */
+	const TArray<FString>& GetPossibleBasePaths()
+	{
+		static const TArray<FString> PossibleBasePaths
+		{
+			FPaths::ProjectContentDir(),
+			FPaths::ProjectDir()
+		};
+		return PossibleBasePaths;
+	}
+
+	/**
+	 * Given a full path, find under which base path it could be.
+	 * returns an empty string if it is not under any base dir.
+	 */
+	FString FindFullBasePath(const FString& InFullPath)
+	{
+		for (const FString& BasePath : GetPossibleBasePaths())
+		{
+			const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+			if (FPaths::IsUnderDirectory(InFullPath, FullBasePath))
+			{
+				return FullBasePath;
+			}
+		}
+		return FString();
+	}
+}
+
 /* UImgMediaSource structors
  *****************************************************************************/
 
@@ -42,25 +75,7 @@ const FString UImgMediaSource::GetSequencePath() const
 
 void UImgMediaSource::SetSequencePath(const FString& Path)
 {
-	const FString SanitizedPath = FPaths::GetPath(Path);
-
-	if (SanitizedPath.IsEmpty() || SanitizedPath.StartsWith(TEXT(".")))
-	{
-		SequencePath.Path = SanitizedPath;
-	}
-	else
-	{
-		FString FullPath = FPaths::ConvertRelativePathToFull(SanitizedPath);
-		const FString RelativeDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
-
-		if (FullPath.StartsWith(RelativeDir))
-		{
-			FPaths::MakePathRelativeTo(FullPath, *RelativeDir);
-			FullPath = FString(TEXT("./")) + FullPath;
-		}
-
-		SequencePath.Path = FullPath;
-	}
+	SequencePath.Path = SanitizeTokenizedSequencePath(Path);
 }
 
 void UImgMediaSource::SetTokenizedSequencePath(const FString& Path)
@@ -78,39 +93,85 @@ FString UImgMediaSource::ExpandSequencePathTokens(const FString& InPath)
 
 FString UImgMediaSource::SanitizeTokenizedSequencePath(const FString& InPath)
 {
-	FString SanitizedPickedPath = InPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));
+	FString SanitizedPath = InPath.TrimStartAndEnd().Replace(TEXT("\""), TEXT(""));
+	FPaths::NormalizeDirectoryName(SanitizedPath);
 
-	const FString ProjectAbsolutePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	if (SanitizedPath.IsEmpty())
+	{
+		return SanitizedPath;
+	}
 
 	// Replace supported tokens
-	FString ExpandedPath = UImgMediaSource::ExpandSequencePathTokens(SanitizedPickedPath);
-
-	// Relative paths are always w.r.t. the project root.
+	FString ExpandedPath = ExpandSequencePathTokens(SanitizedPath);
+	
+	FString SelectedRootPath;
+	
+	// Expand relative path with the possible base paths.
 	if (FPaths::IsRelative(ExpandedPath))
 	{
-		ExpandedPath = FPaths::Combine(ProjectAbsolutePath, SanitizedPickedPath);
+		// It could be a path relative to the process BaseDir
+		FString FullExpandedPath = FPaths::ConvertRelativePathToFull(ExpandedPath);
+		if (FPaths::DirectoryExists(FullExpandedPath) || FPaths::FileExists(FullExpandedPath))
+		{
+			ExpandedPath = FullExpandedPath;
+			SelectedRootPath = UE::ImgMediaSource::Private::FindFullBasePath(FullExpandedPath);
+		}
+		else
+		{
+			// If it is not relative to BaseDir, we try the other possible bases.
+			for (const FString& BasePath : UE::ImgMediaSource::Private::GetPossibleBasePaths())
+			{
+				const FString FullBasePath = FPaths::ConvertRelativePathToFull(BasePath);
+				FullExpandedPath = FPaths::ConvertRelativePathToFull(FullBasePath, ExpandedPath);
+				// Note: Directory or file needs to exist to figure it out.
+				if (FPaths::DirectoryExists(FullExpandedPath) || FPaths::FileExists(FullExpandedPath))
+				{
+					ExpandedPath = FullExpandedPath;
+					SelectedRootPath = FullBasePath;
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		// For an absolute path, we still need to find which base it is under.
+		SelectedRootPath = UE::ImgMediaSource::Private::FindFullBasePath(ExpandedPath);
 	}
 
 	// Chop trailing file path, in case the user picked a file instead of a folder
 	if (FPaths::FileExists(ExpandedPath))
 	{
 		ExpandedPath = FPaths::GetPath(ExpandedPath);
-		SanitizedPickedPath = FPaths::GetPath(SanitizedPickedPath);
+		SanitizedPath = FPaths::GetPath(SanitizedPath);
 	}
 
 	// If the user picked the absolute path of a directory that is inside the project, use relative path.
 	// Unless the user has a token in the beginning.
 	if (!InPath.Len() || InPath[0] != '{') // '{' indicates that the path begins with a token
 	{
-		FString PathRelativeToProject;
-
-		if (IsPathUnderBasePath(ExpandedPath, ProjectAbsolutePath, PathRelativeToProject))
+		if (!SelectedRootPath.IsEmpty())
 		{
-			SanitizedPickedPath = PathRelativeToProject;
+			FString PathRelativeToProject;
+
+			if (IsPathUnderBasePath(ExpandedPath, SelectedRootPath, PathRelativeToProject))
+			{
+				// Sanitized relative path expected to start with "./"
+				if (!PathRelativeToProject.StartsWith(TEXT("./")))
+				{
+					PathRelativeToProject = FPaths::Combine(TEXT("."), PathRelativeToProject);
+				}
+				SanitizedPath = PathRelativeToProject;
+			}
+		}
+		else
+		{
+			// the path was not inside the project, return absolute path.
+			SanitizedPath = ExpandedPath;
 		}
 	}
 
-	return SanitizedPickedPath;
+	return SanitizedPath;
 }
 
 void UImgMediaSource::AddTargetObject(AActor* InActor)
@@ -258,6 +319,16 @@ FString UImgMediaSource::GetFullPath() const
 
 	if (FPaths::IsRelative(ExpandedSequencePath))
 	{
+		for (const FString& BasePath : UE::ImgMediaSource::Private::GetPossibleBasePaths())
+		{
+			const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(BasePath, ExpandedSequencePath));
+			if (FPaths::DirectoryExists(FullPath))
+			{
+				return FullPath;
+			}
+		}
+
+		// If we can't confirm because path doesn't exist, we will default to project dir for backward compatibility.
 		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), ExpandedSequencePath));
 	}
 	else
@@ -283,9 +354,7 @@ void UImgMediaSource::Serialize(FArchive& Ar)
 
 			if (FPaths::IsRelative(SequencePath.Path))
 			{
-				SequencePath.Path = FString::Printf(TEXT("Content/%s"), *SequencePath.Path);
-
-				SequencePath.Path = UImgMediaSource::SanitizeTokenizedSequencePath(SequencePath.Path);
+				SequencePath.Path = SanitizeTokenizedSequencePath(SequencePath.Path);
 			}
 		}
 	}
