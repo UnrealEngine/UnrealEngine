@@ -6,7 +6,49 @@
 #include "Containers/StringView.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "Logging/StructuredLog.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Templates/RefCounting.h"
+
+
+#include <type_traits>
+
+template<typename>
+struct deferred_false : std::false_type {};
+
+
+template<typename T>
+class TErrorStructFeatures
+{
+public:
+	static const FAnsiStringView GetErrorDetailsTypeNameAsString()
+	{
+		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
+	}
+
+	static const FAnsiStringView GetErrorContextTypeNameAsString()
+	{
+		static_assert(deferred_false<T>::value, "All types are required to define DECLARE_ERRORSTRUCT_FEATURES to be used as a error context type");
+	}
+};
+
+
+
+#define DECLARE_ERRORSTRUCT_FEATURES(DetailsTypeName)\
+	template<>\
+	class TErrorStructFeatures<UE::UnifiedError::DetailsTypeName>\
+	{\
+	public:\
+		static const FAnsiStringView GetErrorDetailsTypeNameAsString() \
+		{\
+			return ANSITEXTVIEW("TErrorDetails<"#DetailsTypeName">");\
+		}\
+		static const FAnsiStringView GetErrorContextTypeNameAsString() \
+		{\
+			return ANSITEXTVIEW(#DetailsTypeName);\
+		}\
+	};
+
 
 #define DECLARE_ERROR_DETAILS_INTERNAL(DetailsNamespace, TypeName)\
 	static uint32 StaticGetErrorDetailsTypeId() \
@@ -16,8 +58,11 @@
 	virtual uint32 GetErrorDetailsTypeId() const \
 	{ \
 		return StaticGetErrorDetailsTypeId(); \
+	}\
+	virtual const FAnsiStringView GetErrorDetailsTypeName() const override \
+	{\
+		return #DetailsNamespace"::"#TypeName;\
 	}
-
 
 
 #define DECLARE_FERROR_DETAILS_ABSTRACT(DetailsNamespace, TypeName)\
@@ -107,6 +152,10 @@ namespace UE::UnifiedError
 		/// </summary>
 		/// <returns></returns>
 		virtual uint32 GetErrorDetailsTypeId() const = 0;
+
+
+		CORE_API virtual const FAnsiStringView GetErrorDetailsTypeName() const = 0;
+		CORE_API virtual void SerializeForLog(FCbWriter& Writer) const {}
 
 	};
 
@@ -242,6 +291,79 @@ namespace UE::UnifiedError
 		virtual uint32 GetRefCount() const final { return 10; }
 	};
 
+
+	class FError;
+} // UE::UnifiedError
+
+template <typename ValueType>
+inline void GatherPropertiesForError(const UE::UnifiedError::FError& Writer, const ValueType& Value, UE::UnifiedError::IErrorPropertyExtractor& Extractor)
+{
+	static_assert(deferred_false<ValueType>::value, "undefined function, define your own function pls");
+}
+
+namespace UE::UnifiedError
+{
+
+	template<typename T>
+	class TErrorDetails : public FDynamicErrorDetails
+	{
+	public:
+		TErrorDetails() {}
+		TErrorDetails(T&& InErrorDetail)
+		{
+			ErrorDetail = MoveTemp(InErrorDetail);
+		}
+		TErrorDetails(T&& InErrorDetail, TRefCountPtr<const IErrorDetails> InInnerErrorDetails) : FDynamicErrorDetails(InInnerErrorDetails)
+		{
+			ErrorDetail = MoveTemp(InErrorDetail);
+		}
+
+		friend IErrorDetails* Create();
+		inline static IErrorDetails* Create()
+		{
+			return new TErrorDetails<T>();
+		}
+		inline static const uint32 StaticDetailsTypeId = UE::UnifiedError::FErrorDetailsRegistry::Get().RegisterDetails(TErrorStructFeatures<T>::GetNameAsString(), TFunction<IErrorDetails * ()>([]() -> IErrorDetails* { return Create(); }));
+		static uint32 StaticGetErrorDetailsTypeId()
+		{
+			return StaticDetailsTypeId;
+		}
+		virtual uint32 GetErrorDetailsTypeId() const
+		{
+			return StaticGetErrorDetailsTypeId();
+		}
+	private:
+		T ErrorDetail;
+
+		FAnsiStringView GetTypeNameAsString() const
+		{
+			return TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString();
+		}
+	public:
+		const T& GetErrorContext() const
+		{
+			return &ErrorDetail;
+		}
+
+		virtual void GetErrorProperties(const FError& Error, IErrorPropertyExtractor& OutProperties) const override
+		{
+			GatherPropertiesForError(Error, ErrorDetail, OutProperties);
+			
+			FDynamicErrorDetails::GetErrorProperties(Error, OutProperties);
+		}
+		virtual void SerializeForLog(FCbWriter& Writer) const override
+		{
+			::SerializeForLog(Writer, ErrorDetail);
+		}
+
+		const T& GetValue() const
+		{
+			return ErrorDetail;
+		}
+
+	};
+
+
 	class FError
 	{
 	private: 
@@ -305,9 +427,31 @@ namespace UE::UnifiedError
 			return nullptr;
 		}
 
-		CORE_API FText GetErrorMessage() const;
+		CORE_API FText GetErrorMessage(bool bAppendContext = false) const;
 		CORE_API FText GetFormatErrorText() const;
+		template<typename T>
+		void PushErrorContext(T&& InErrorStruct)
+		{
+			PushErrorDetails(TRefCountPtr<IErrorDetails>(new TErrorDetails<T>(MoveTemp(InErrorStruct))));
+		}
 
+		template<typename T>
+		const T* GetErrorContext() const
+		{
+			TRefCountPtr<const IErrorDetails> CurrentIt = ErrorDetails;
+			while (CurrentIt != nullptr)
+			{
+				if (CurrentIt->GetErrorDetailsTypeName() == TErrorStructFeatures<T>::GetErrorDetailsTypeNameAsString())
+				{
+					const TErrorDetails<const T>* Details = (const TErrorDetails<const T>*)(CurrentIt.GetReference());
+					return &Details->GetErrorContext();
+				}
+				CurrentIt = CurrentIt->GetInnerErrorDetails();
+			}
+			return nullptr;
+		}
+
+		CORE_API void SerializeDetailsForLog(FCbWriter& Writer) const;
 
 		CORE_API TRefCountPtr<const FStaticErrorDetails> GetStaticErrorDetails() const;
 

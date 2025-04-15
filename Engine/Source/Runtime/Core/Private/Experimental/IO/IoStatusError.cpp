@@ -42,6 +42,10 @@ namespace UE::UnifiedError::IoStore
 			OutProperties.AddProperty(UTF8TEXTVIEW("IoStoreErrorMessage"), ErrorMessage);
 		}
 
+		virtual const FAnsiStringView GetErrorDetailsTypeName() const
+		{
+			return ANSITEXTVIEW("FIoStoreErrorDetails");
+		}
 	};
 
 	const FText FIoStoreErrorDetails::GenericErrorFormatString = NSLOCTEXT("IoStore", "GenericErrorMessage", "{IoStoreErrorMessage}");

@@ -52,12 +52,47 @@ FText FError::GetFormatErrorText() const
 }
 
 
-FText FError::GetErrorMessage() const
+#define USE_STRUCTURED_LOG_FOR_FERRORMESSAGE 0
+
+FText FError::GetErrorMessage(bool bIncludeContext) const
 {
+#if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
+	FString FormatString = ErrorDetails->GetErrorFormatString(*this).ToString();
+
+	FLogTemplate* Template = UE::CreateLogTemplate(*FormatString);
+
+
+	TCbWriter<1024> Writer;
+	Writer.BeginObject();
+
+	SerializeDetailsForLog(Writer);
+
+	Writer.EndObject();
+
+	FWideStringBuilderBase OutputMessage;
+	FormatLogTo(OutputMessage,  Template, Writer.Save()); 
+
+	UE::DestroyLogTemplate(Template);
+	return FText::FromString(OutputMessage.ToString());
+#else
 	FFormatNamedArguments Args;
 	FTextFormatArgsPropertyExtractor PropertyExtractor(Args);
 	ErrorDetails->GetErrorProperties(*this, PropertyExtractor);
 	return FText::Format(ErrorDetails->GetErrorFormatString(*this), Args);
+#endif
+}
+
+void FError::SerializeDetailsForLog(FCbWriter& Writer) const
+{
+	const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
+	while (DetailsIt != nullptr)
+	{
+		Writer.SetName(DetailsIt->GetErrorDetailsTypeName());
+		DetailsIt->SerializeForLog(Writer);
+
+
+		DetailsIt = DetailsIt->GetInnerErrorDetails().GetReference();
+	}
 }
 
 int32 FError::GetErrorCode() const
@@ -227,6 +262,14 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FError"));
 
+#if USE_STRUCTURED_LOG_FOR_FERRORMESSAGE
+	
+
+	Error.SerializeDetailsForLog(Writer);
+
+	Writer.AddString(ANSITEXTVIEW("$text"), Error.GetFormatErrorText().ToString());
+
+#else
 
 	FCbWriterErrorPropertyExtractor ExtractToCbWriter(Writer);
 	Error.GetErrorProperties(ExtractToCbWriter);
@@ -244,6 +287,7 @@ void SerializeForLog(FCbWriter& Writer, const FError& Error)
 	Writer.AddString("$text", FText::Format(ErrorFormatText, MoveTemp(ErrorMessageArgs)).ToString());
 
 	Writer.EndObject();
+#endif
 }
 
 // FRefCountedErrorDetails fucntions

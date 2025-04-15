@@ -1228,6 +1228,8 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 			TRefCountPtr<UE::UnifiedError::IErrorDetails> ErrorDetails(new UE::UnifiedError::StreamableManager::FStreamableManagerErrorDetails(TargetName.ToString()));
 			MaybeError->PushErrorDetails(ErrorDetails);
 
+			/*UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {TargetName.ToString()};
+			MaybeError->PushErrorStruct(MoveTemp(MoreContext));*/
 			SetError(*MaybeError);
 		}
 
