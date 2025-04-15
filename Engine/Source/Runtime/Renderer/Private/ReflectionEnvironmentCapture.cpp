@@ -1361,7 +1361,7 @@ void CaptureSceneIntoScratchCubemap(
 		FSceneView* View = new FSceneView(ViewInitOptions);
 
 		// Force all surfaces diffuse
-		View->RoughnessOverrideParameter = FVector2D( 1.0f, 0.0f );
+		View->RoughnessOverrideParameter = FVector2f(1.0f, 0.0f);
 
 		if (bCaptureEmissiveOnly)
 		{

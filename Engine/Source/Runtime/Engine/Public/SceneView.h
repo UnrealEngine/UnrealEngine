@@ -921,6 +921,7 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector4f, SpecularOverrideParameter, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector4f, NormalOverrideParameter, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector2f, RoughnessOverrideParameter, EShaderPrecisionModifier::Half) \
+	VIEW_UNIFORM_BUFFER_MEMBER_EX(FVector2f, AmbientOcclusionOverrideParameter, EShaderPrecisionModifier::Half) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, PrevFrameGameTime) \
 	VIEW_UNIFORM_BUFFER_MEMBER(float, PrevFrameRealTime) \
 	VIEW_UNIFORM_BUFFER_MEMBER_EX(float, OutOfBoundsMask, EShaderPrecisionModifier::Half) \
@@ -1515,7 +1516,8 @@ public:
 	FVector4f DiffuseOverrideParameter;
 	FVector4f SpecularOverrideParameter;
 	FVector4f NormalOverrideParameter;
-	FVector2D RoughnessOverrideParameter;
+	FVector2f RoughnessOverrideParameter;
+	FVector2f AmbientOcclusionOverrideParameter;
 
 	/** Mip bias to apply in material's samplers. */
 	float MaterialTextureMipBias;
@@ -2597,6 +2599,7 @@ struct FSetupViewUniformParametersInputs
 			, .NormalOverrideParameter = View.NormalOverrideParameter
 			, .SpecularOverrideParameter = View.SpecularOverrideParameter
 			, .RoughnessOverrideParameter = View.RoughnessOverrideParameter
+			, .AmbientOcclusionOverrideParameter = View.AmbientOcclusionOverrideParameter
 			, .DebugViewShaderMode = View.Family->GetDebugViewShaderMode()
 			, .FrameCounter = View.Family->FrameCounter
 			, .FrameNumber = View.Family->FrameNumber
@@ -2620,7 +2623,8 @@ struct FSetupViewUniformParametersInputs
 	FVector4f DiffuseOverrideParameter       = FVector4f(0, 0, 0, 1);
 	FVector4f NormalOverrideParameter        = FVector4f(0, 0, 0, 1);
 	FVector4f SpecularOverrideParameter      = FVector4f(0, 0, 0, 1);
-	FVector2D RoughnessOverrideParameter     = FVector2D(0, 1);
+	FVector2f RoughnessOverrideParameter     = FVector2f(0, 1);
+	FVector2f AmbientOcclusionOverrideParameter = FVector2f(0, 1);
 	EDebugViewShaderMode DebugViewShaderMode = EDebugViewShaderMode::DVSM_None;
 	uint64 FrameCounter                      = 0;
 	uint32 FrameNumber                       = 0;

@@ -66,6 +66,10 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, OverrideDiffuseAndSpecular, SFG_Hidden, NSLOCTEXT(
 SHOWFLAG_FIXED_IN_SHIPPING(0, LightingOnlyOverride, SFG_Hidden, NSLOCTEXT("UnrealEd", "LightingOnlyOverrideSF", "Lighting Only"))
 /** needed for VMI_ReflectionOverride, Whether to override all materials to be smooth, mirror reflections. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, ReflectionOverride, SFG_Hidden, NSLOCTEXT("UnrealEd", "ReflectionOverrideSF", "Reflections"))
+/** Whether to use material normal. */
+SHOWFLAG_FIXED_IN_SHIPPING(1, MaterialNormal, SFG_Hidden, NSLOCTEXT("UnrealEd", "MaterialNormalSF", "Material Normal"))
+/** Whether to use material ambient occlusion. */
+SHOWFLAG_FIXED_IN_SHIPPING(1, MaterialAmbientOcclusion, SFG_Hidden, NSLOCTEXT("UnrealEd", "MaterialAmbientOcclusionSF", "Material Ambient Occlusion"))
 /** needed for VMI_VisualizeBuffer, Whether to enable the buffer visualization mode. */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VisualizeBuffer, SFG_Hidden, NSLOCTEXT("UnrealEd", "VisualizeBufferSF", "Buffer Visualization"))
 /** Needed for VMI_VisualizeNanite, Whether to enable the Nanite visualization mode. */

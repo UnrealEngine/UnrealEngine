@@ -4242,7 +4242,7 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 		View.DiffuseOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
 		View.SpecularOverrideParameter = FVector4f(1, 1, 1, 0.0f);
 		View.NormalOverrideParameter = FVector4f(0, 0, 1, 0.0f);
-		View.RoughnessOverrideParameter = FVector2D(0.0f, 0.0f);
+		View.RoughnessOverrideParameter = FVector2f(0.0f, 0.0f);
 	}
 
 	if (!ViewFamily.EngineShowFlags.Diffuse)
@@ -4253,6 +4253,16 @@ void FEditorViewportClient::SetupViewForRendering(FSceneViewFamily& ViewFamily, 
 	if (!ViewFamily.EngineShowFlags.Specular)
 	{
 		View.SpecularOverrideParameter = FVector4f(0.f, 0.f, 0.f, 0.f);
+	}
+
+	if (!ViewFamily.EngineShowFlags.MaterialNormal)
+	{
+		View.NormalOverrideParameter = FVector4f(0.0f, 0.0f, 1.0f, 0.0f);
+	}
+
+	if (!ViewFamily.EngineShowFlags.MaterialAmbientOcclusion)
+	{
+		View.AmbientOcclusionOverrideParameter = FVector2f(1.0f, 0.0f);
 	}
 
 	View.CurrentBufferVisualizationMode = CurrentBufferVisualizationMode;

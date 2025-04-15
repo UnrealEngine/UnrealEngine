@@ -885,7 +885,8 @@ FSceneView::FSceneView(const FSceneViewInitOptions& InitOptions)
 	, DiffuseOverrideParameter(FVector4(0,0,0,1))
 	, SpecularOverrideParameter(FVector4(0,0,0,1))
 	, NormalOverrideParameter(FVector4(0,0,0,1))
-	, RoughnessOverrideParameter(FVector2D(0,1))
+	, RoughnessOverrideParameter(FVector2f(0,1))
+	, AmbientOcclusionOverrideParameter(0.0f, 1.0f)
 	, MaterialTextureMipBias(0.f)
 	, HiddenPrimitives(InitOptions.HiddenPrimitives)
 	, ShowOnlyPrimitives(InitOptions.ShowOnlyPrimitives)
@@ -2621,7 +2622,7 @@ void SetupCommonViewUniformBufferParameters(
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SetupCommonViewUniformBufferParameters);
 	FVector4f LocalDiffuseOverrideParameter = Inputs.DiffuseOverrideParameter;
-	FVector2D LocalRoughnessOverrideParameter = Inputs.RoughnessOverrideParameter;
+	FVector2f LocalRoughnessOverrideParameter = Inputs.RoughnessOverrideParameter;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
@@ -2727,7 +2728,8 @@ void SetupCommonViewUniformBufferParameters(
 	ViewUniformShaderParameters.DiffuseOverrideParameter = LocalDiffuseOverrideParameter;
 	ViewUniformShaderParameters.SpecularOverrideParameter = Inputs.SpecularOverrideParameter;
 	ViewUniformShaderParameters.NormalOverrideParameter = Inputs.NormalOverrideParameter;
-	ViewUniformShaderParameters.RoughnessOverrideParameter = FVector2f(LocalRoughnessOverrideParameter);	// LWC_TODO: Precision loss
+	ViewUniformShaderParameters.RoughnessOverrideParameter = LocalRoughnessOverrideParameter;
+	ViewUniformShaderParameters.AmbientOcclusionOverrideParameter = Inputs.AmbientOcclusionOverrideParameter;
 	ViewUniformShaderParameters.WorldCameraMovementSinceLastFrame = FVector3f(InViewMatrices.GetViewOrigin() - InPrevViewMatrices.GetViewOrigin());
 	ViewUniformShaderParameters.CullingSign = Inputs.bReverseCulling ? -1.0f : 1.0f;
 	ViewUniformShaderParameters.NearPlane = InViewMatrices.ComputeNearPlane();

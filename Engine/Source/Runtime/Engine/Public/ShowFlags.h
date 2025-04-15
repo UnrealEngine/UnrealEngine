@@ -402,6 +402,8 @@ private:
 		SetOverrideDiffuseAndSpecular(false);
 		SetLightingOnlyOverride(false);
 		SetReflectionOverride(false);
+		SetMaterialNormal(true);
+		SetMaterialAmbientOcclusion(true);
 		SetVisualizeBuffer(false);
 		SetVisualizeNanite(false);
 		SetVisualizeLumen(false);

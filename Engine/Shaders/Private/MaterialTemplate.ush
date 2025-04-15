@@ -3979,7 +3979,16 @@ SHADER_POP_WARNINGS_STATE
 
 half GetMaterialAmbientOcclusionRaw(FPixelMaterialInputs PixelMaterialInputs)
 {
-	return PixelMaterialInputs.AmbientOcclusion;
+	half AmbientOcclusion = PixelMaterialInputs.AmbientOcclusion;
+
+	#if (USE_EDITOR_SHADERS && !ES3_1_PROFILE) || MOBILE_EMULATION
+	{
+		// this feature is only needed for development/editor - we can compile it out for a shipping build (see r.CompileShadersForDevelopment cvar help)
+		AmbientOcclusion = AmbientOcclusion * ResolvedView.AmbientOcclusionOverrideParameter.y + ResolvedView.AmbientOcclusionOverrideParameter.x;
+	}
+	#endif
+
+	return AmbientOcclusion;
 }
 
 half GetMaterialAmbientOcclusion(FPixelMaterialInputs PixelMaterialInputs)
