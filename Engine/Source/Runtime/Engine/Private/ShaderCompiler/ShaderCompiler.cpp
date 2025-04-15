@@ -3842,6 +3842,11 @@ void GlobalBeginCompileShader(
 	}
 
 	{
+		const bool bTranslucentUsesShadowedLocalLights = GetTranslucentUsesShadowedLocalLights();
+		SET_SHADER_DEFINE(Input.Environment, SUPPORT_SHADOWED_LOCAL_LIGHT_ON_FORWARD_LIT_TRANSLUCENT, bTranslucentUsesShadowedLocalLights ? 1 : 0);
+	}
+
+	{
 		const bool bTranslucentUsesLightIESProfiles = GetTranslucentUsesLightIESProfiles();
 		SET_SHADER_DEFINE(Input.Environment, SUPPORT_IESPROFILE_ON_FORWARD_LIT_TRANSLUCENT, bTranslucentUsesLightIESProfiles ? 1 : 0);
 	}

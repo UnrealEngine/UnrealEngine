@@ -630,6 +630,7 @@ RENDERCORE_API bool GetSingleLayerWaterUsesLightFunctionAtlas();
 RENDERCORE_API bool GetTranslucentUsesLightFunctionAtlas();
 RENDERCORE_API bool GetTranslucentUsesLightRectLights();
 RENDERCORE_API bool GetTranslucentUsesLightIESProfiles();
+RENDERCORE_API bool GetTranslucentUsesShadowedLocalLights();
 
 RENDERCORE_API bool GetHairStrandsUsesTriangleStrips();
 RENDERCORE_API uint32 GetHairStrandsLODMode();

@@ -2397,6 +2397,15 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
+		const bool bTranslucentUsesShadowedLocalLights = GetTranslucentUsesShadowedLocalLights();
+		if (bTranslucentUsesShadowedLocalLights)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("SHALOLIT"));
+		}
+	}
+
+	{
 		const bool bTranslucentUsesLightIESProfiles = GetTranslucentUsesLightIESProfiles();
 		if (bTranslucentUsesLightIESProfiles)
 		{

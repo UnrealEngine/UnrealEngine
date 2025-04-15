@@ -296,6 +296,45 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 
 		float DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
 		float4 LightAttenuation = float4(1, 1, DynamicShadowing.x, DynamicShadowing.x);
+
+		#if VIRTUAL_SHADOW_MAP && SUPPORT_LOCAL_LIGHT_SHADOW_ON_FORWARD_LIT_TRANSLUCENT
+		BRANCH
+		if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE)
+		{
+			float DynamicShadowFactor = 1.f;
+			LightData.ShadowedBits = 1;
+			#if SUPPORT_VSM_FOWARD_QUALITY == 1
+			{
+				const FLightShaderParameters LocalLightShaderParameters = ConvertToLightShaderParameters(LightData);
+
+				const float ScreenRayLengthWorld = VirtualShadowMap.ScreenRayLength * View.ClipToView[1][1] * GBufferData.Depth;
+				float SMRTRayOffset = ScreenRayLengthWorld;
+
+				FVirtualShadowMapSampleResult VirtualShadowMapSample = TraceLocalLight(
+					LocalLight.VirtualShadowMapId,
+					LocalLightShaderParameters,
+					PixelPos,
+					GBufferData.SceneDepth,
+					TranslatedWorldPosition,
+					SMRTRayOffset,
+					Dither,
+					GBufferData.WorldNormal);
+
+				FilterVirtualShadowMapSampleResult(PixelPos, VirtualShadowMapSample);
+
+				DynamicShadowFactor *= VirtualShadowMapSample.ShadowFactor;
+			}
+			#else
+			{
+				FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapLocal(LocalLight.Internal.VirtualShadowMapId, TranslatedWorldPosition);
+				DynamicShadowFactor *= VirtualShadowMapSample.ShadowFactor;
+			}
+			#endif
+
+			LightAttenuation = DynamicShadowFactor;
+		}
+		#endif
+
 		float SurfaceShadow = 1.0f;
 		FDeferredLightingSplit NewLighting = GetDynamicLightingSplit(TranslatedWorldPosition, -CameraVector, GBufferData, 1, LightData, LightAttenuation, Dither, uint2(0,0), SurfaceShadow);
 

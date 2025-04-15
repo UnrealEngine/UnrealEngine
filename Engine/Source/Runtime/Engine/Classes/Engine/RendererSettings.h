@@ -1083,6 +1083,15 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bSupportRectLightOnTranslucent : 1;
 
+	/**
+	"Enable local light shadow evaluation on translucent materials when using the Forward Shading mode."
+	*/
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "r.Translucent.UsesShadowedLocalLights", DisplayName = "Support Local Light Shadow On Translucent Materials (When Using ForwardShading)",
+		ToolTip = "Enable local light shadow evaluation on translucent materials when using the Forward Shading mode.",
+		ConfigRestartRequired = true))
+		uint32 bSupportShadowedLocalLightOnTranslucent : 1;
+
 	UPROPERTY(config, EditAnywhere, Category = Debugging, meta = (
 		ConsoleVariable = "r.GPUCrashDebugging", DisplayName = "Enable vendor specific and in-engine GPU crash analysis tools.",
 		ToolTip = "Enables vendor specific and in-engine GPU crash analysis tools.",

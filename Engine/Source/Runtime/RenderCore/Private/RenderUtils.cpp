@@ -1767,7 +1767,13 @@ static TAutoConsoleVariable<int32> CVarTranslucentUsesLightFunctionAtlas(
 static TAutoConsoleVariable<int32> CVarRectLighTranslucent(
 	TEXT("r.Translucent.UsesRectLights"),
 	0,
-	TEXT("Enable rect light support for translucent surfaces. When enabled, it will add an extrat sampler to the pixel shader (limited to 16 on dx11 based system)"),
+	TEXT("Enable rect light support for translucent surfaces. When enabled, it will add an extra sampler to the pixel shader (limited to 16 on dx11 based system)"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarShadowedLocalLightsTranslucent(
+	TEXT("r.Translucent.UsesShadowedLocalLights"),
+	0,
+	TEXT("Enable shadow support on local lights for translucent surfaces."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarIESProfileTranslucent(
@@ -1806,6 +1812,11 @@ bool GetTranslucentUsesLightFunctionAtlas()
 bool GetTranslucentUsesLightRectLights()
 {
 	return CVarRectLighTranslucent.GetValueOnAnyThread() > 0;
+}
+
+bool GetTranslucentUsesShadowedLocalLights()
+{
+	return CVarShadowedLocalLightsTranslucent.GetValueOnAnyThread() > 0;
 }
 
 bool GetTranslucentUsesLightIESProfiles()
