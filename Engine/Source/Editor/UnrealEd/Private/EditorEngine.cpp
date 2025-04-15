@@ -141,6 +141,7 @@
 #include "ISourceControlWindowsModule.h"
 
 #include "Settings/EditorSettings.h"
+#include "ProjectEditorRecords.h"
 
 #include "Interfaces/IMainFrameModule.h"
 #include "LevelEditor.h"
@@ -1592,6 +1593,8 @@ void UEditorEngine::PreExit()
 
 		EditorSubsystemCollection.Deinitialize();
 	}
+
+	FProjectEditorRecord::TearDown();
 
 	Super::PreExit();
 }
@@ -5508,6 +5511,13 @@ void UEditorEngine::UpdateRecentlyLoadedProjectFiles()
 		}
 
 		GetMutableDefault<UEditorSettings>()->PostEditChange();
+		
+		FProjectEditorRecord::QueueUpdate(
+		[AbsoluteProjectPath](FProjectEditorRecord& InEditorRecords)
+		{
+			const TSharedPtr<FJsonObject>& Projects = InEditorRecords.FindOrAddProperty(FProjectEditorRecord::ProjectsProperty);
+			Projects->SetObjectField(AbsoluteProjectPath, FProjectEditorRecord::MakeDefaultProperties());
+		});
 	}
 }
 
