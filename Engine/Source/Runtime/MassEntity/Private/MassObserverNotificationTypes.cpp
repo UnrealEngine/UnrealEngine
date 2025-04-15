@@ -4,6 +4,7 @@
 #include "MassObserverManager.h"
 #include "MassEntityManager.h"
 #include "MassEntityUtils.h"
+#include "AutoRTFM.h"
 
 namespace UE::Mass::ObserverManager
 {
@@ -26,7 +27,15 @@ namespace UE::Mass::ObserverManager
 		, LockSerialNumber(ObserverManager.LockedNotificationSerialNumber)
 	#endif // WITH_MASSENTITY_DEBUG
 	{
-		++ObserverManager.LocksCount;
+		FMassObserverManager* ObserverManagerPtr = &ObserverManager;
+		UE_AUTORTFM_OPEN
+		{
+			++ObserverManagerPtr->LocksCount;
+		};
+		UE_AUTORTFM_ONABORT(ObserverManagerPtr)
+		{
+			--ObserverManagerPtr->LocksCount;
+		};
 	}
 
 	FObserverLock::~FObserverLock()
@@ -37,10 +46,16 @@ namespace UE::Mass::ObserverManager
 			return;
 		}
 
-		--SharedEntityManager->GetObserverManager().LocksCount;
-		checkf(SharedEntityManager->GetObserverManager().LocksCount >= 0
-			, TEXT("%hs: getting a negative locks count as a result of the operation is unexpected."), __FUNCTION__);
-		SharedEntityManager->GetObserverManager().ResumeExecution(*this);
+		FMassObserverManager& ObserverManager = SharedEntityManager->GetObserverManager();
+
+		UE_AUTORTFM_ONCOMMIT(SharedEntityManager = MoveTemp(SharedEntityManager))
+		{
+			--SharedEntityManager->GetObserverManager().LocksCount;
+			checkf(SharedEntityManager->GetObserverManager().LocksCount >= 0
+				, TEXT("%hs: the lock count has become unbalanced."), __FUNCTION__);
+		};
+
+		ObserverManager.ResumeExecution(*this);
 	}
 
 	void FObserverLock::ForceUpdateCurrentThreadID()

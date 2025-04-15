@@ -281,7 +281,7 @@ bool FMassObserverManager::OnPostEntitiesCreated(const FMassArchetypeEntityColle
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnPostEntitiesCreated_Collection);
 
-	if (LocksCount)
+	if (HasAnyObserverLocks())
 	{
 		TSharedRef<FObserverLock> ObserverLock = ActiveObserverLock.Pin().ToSharedRef();
 		ObserverLock->AddCreatedEntitiesCollection(EntityCollection);
@@ -296,7 +296,7 @@ bool FMassObserverManager::OnPostEntityCreated(FMassEntityHandle EntityHandle, c
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnPostEntitiesCreated_Collection);
 
-	if (LocksCount)
+	if (HasAnyObserverLocks())
 	{
 		TSharedRef<FObserverLock> ObserverLock = ActiveObserverLock.Pin().ToSharedRef();
 		ObserverLock->AddCreatedEntity(EntityHandle);
@@ -349,7 +349,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCompositionChanged);
 
-	if (LocksCount)
+	if (HasAnyObserverLocks())
 	{
 		if (TSharedPtr<FCreationContext> CreationContext = GetCreationContext())
 		{
@@ -370,7 +370,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 
 	if (bHasFragmentsOverlap || bHasTagsOverlap)
 	{
-		if (LocksCount)
+		if (HasAnyObserverLocks())
 		{
 			const UE::Mass::ObserverManager::EObservedOperationNotification NotificationType = static_cast<UE::Mass::ObserverManager::EObservedOperationNotification>(Operation);
 			TSharedRef<FObserverLock> ObserverLockRef = ActiveObserverLock.Pin().ToSharedRef();
@@ -477,7 +477,7 @@ bool FMassObserverManager::OnCollectionsCreatedImpl(UE::Mass::FProcessingContext
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassObserver_OnCollectionsCreatedImpl_Collection);
 
-	check(LocksCount == 0);
+	check(!HasAnyObserverLocks());
 
 	constexpr int32 OperationIndex = static_cast<int32>(EMassObservedOperation::Add);
 
@@ -668,7 +668,7 @@ void FMassObserverManager::ResumeExecution(FObserverLock& LockBeingReleased)
 {
 	using namespace UE::Mass::ObserverManager;
 
-	ensureMsgf(LocksCount == 0, TEXT("We only expect this function to be called if all locks are released."));
+	ensureMsgf(!HasAnyObserverLocks(), TEXT("We only expect this function to be called if all locks are released."));
 #if WITH_MASSENTITY_DEBUG
 	ensureMsgf(LockBeingReleased.LockSerialNumber == LockedNotificationSerialNumber
 		, TEXT("Lock's and ObserverManager's lock serial numbers are expected to match."));
