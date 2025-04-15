@@ -1352,23 +1352,21 @@ void UModeManagerInteractiveToolsContext::RegisterDragTools()
 
 		DragToolsBehaviorSource = NewObject<UDragToolsBehaviorSource>();
 		DragToolsBehaviorSource->Initialize(this);
-
-		if (DragToolsBehaviorSource->GetInputBehaviors())
-		{
-			InputRouter->RegisterSource(DragToolsBehaviorSource);
-		}
+		DragToolsBehaviorSource->RegisterSource();
 	}
 }
+
 void UModeManagerInteractiveToolsContext::UnregisterDragTools()
 {
 	if (DragToolsBehaviorSource)
 	{
 		// Revert to previous state, with Alt Modifier not being processed
 		SetBypassAltModifier(true);
-		InputRouter->DeregisterSource(DragToolsBehaviorSource);
+		DragToolsBehaviorSource->DeregisterSource();
 		DragToolsBehaviorSource = nullptr;
 	}
 }
+
 void UModeManagerInteractiveToolsContext::OnEditorModeChanged(const FEditorModeID& InModeID, bool bInIsEnteringMode)
 {
 	if (!UE::Editor::DragTools::UseEditorDragTools())

@@ -22,9 +22,25 @@ class UDragToolsBehaviorSource final : public UObject, public IInputBehaviorSour
 	GENERATED_BODY()
 
 public:
+	static bool IsViewportChangeToolEnabled();
+
+	DECLARE_MULTICAST_DELEGATE(FOnOnViewportChangeToolToggleDelegate)
+	static FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolActivated();
+	static FOnOnViewportChangeToolToggleDelegate& OnViewportChangeToolDeactivated();
+
 	//~ Begin IInputBehaviorSource
 	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual const UInputBehaviorSet* GetInputBehaviors() const override { return BehaviorSet; }
 	//~ End IClickDragBehaviorTarget
+
+	/**
+	 * Register this Input Behavior Source to the InputRouter
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterSource();
+
+	/**
+	 * Deregister this Input Behavior Source from the InputRouter
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void DeregisterSource();
 
 	/**
 	 * Creates and stores the drag tools.
@@ -41,15 +57,18 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(const FSceneView* InSceneView, FCanvas* InCanvas) const;
 
 private:
-	static int32 GetToolIndex(EDragTool::Type InDragToolType);
-
 	void OnActivateTool(EDragTool::Type InDragToolType);
 	void OnDeactivateTool(EDragTool::Type InDragToolType);
+
+	void ActivateViewportChangeTool();
+	void DeactivateViewportChangeTool();
 
 	/**
 	 * Returns the drag tool currently being used, if any
 	 */
 	FEditorDragToolBehaviorTarget* GetActiveTool() const;
+
+	FEditorViewportClient* GetEditorViewportClient() const;
 
 	/**
 	 * Hosting drag tools behaviors
@@ -57,10 +76,12 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 
+	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+
 	/**
-	 * Available Drag Tools, access by using the index provided by GetToolIndex(EDragTool::Type)
+	 * Available Drag Tools, access by using their type (EDragTool::Type)
 	 */
-	TArray<TSharedPtr<FEditorDragToolBehaviorTarget>> DragTools;
+	TMap<EDragTool::Type, TSharedPtr<FEditorDragToolBehaviorTarget>> DragTools;
 
 	/**
 	 * Duplicate dragged selection tool

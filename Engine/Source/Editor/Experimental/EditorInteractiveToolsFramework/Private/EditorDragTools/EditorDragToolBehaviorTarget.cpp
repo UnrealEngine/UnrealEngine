@@ -15,7 +15,7 @@ static int32 UseITFTools = 0;
 static FAutoConsoleVariableRef CVarEnableITFTools(
 	TEXT("DragTools.EnableITFTools"),
 	UseITFTools,
-	TEXT("Is the ITF version of Drag Tools enabled?\nCurrently supports: Frustum Select."),
+	TEXT("Is the ITF version of Drag Tools enabled?"),
 	FConsoleVariableDelegate::CreateLambda(
 		[](const IConsoleVariable* InVariable)
 		{
