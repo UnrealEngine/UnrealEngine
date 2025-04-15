@@ -93,7 +93,7 @@ private:
 	void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 
 	/** Called to create context menu when right-clicking on graph */
-	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
+	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
 	/** Adds all children of provided root submix as editable */
 	void AddEditableSubmixChildren(USoundSubmixBase* RootSubmix);

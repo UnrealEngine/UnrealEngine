@@ -957,7 +957,7 @@ bool FOptimusEditor::OnVerifyNodeTextCommit(const FText& NewText, UEdGraphNode* 
 }
 
 
-FReply FOptimusEditor::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph)
+FReply FOptimusEditor::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph)
 {
 	return FReply::Handled();
 }
@@ -1260,8 +1260,8 @@ TSharedRef<SGraphEditor> FOptimusEditor::CreateGraphEditorWidget()
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FOptimusEditor::OnNodeDoubleClicked);
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FOptimusEditor::OnNodeTitleCommitted);
 	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FOptimusEditor::OnVerifyNodeTextCommit);
-	InEvents.OnSpawnNodeByShortcut = 
-		SGraphEditor::FOnSpawnNodeByShortcut::CreateSP(
+	InEvents.OnSpawnNodeByShortcutAtLocation = 
+		SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(
 			this, &FOptimusEditor::OnSpawnGraphNodeByShortcut, 
 			static_cast<UEdGraph*>(EditorGraph));
 

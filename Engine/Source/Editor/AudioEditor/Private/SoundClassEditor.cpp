@@ -302,7 +302,7 @@ TSharedRef<SGraphEditor> FSoundClassEditor::CreateGraphEditorWidget()
 
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FSoundClassEditor::OnSelectedNodesChanged);
-	InEvents.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &FSoundClassEditor::OnCreateGraphActionMenu);
+	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FSoundClassEditor::OnCreateGraphActionMenu);
 
 	return SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
@@ -332,12 +332,12 @@ void FSoundClassEditor::OnSelectedNodesChanged(const TSet<class UObject*>& NewSe
 	}
 }
 
-FActionMenuContent FSoundClassEditor::OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
+FActionMenuContent FSoundClassEditor::OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
 {
 	TSharedRef<SSoundClassActionMenu> ActionMenu = 
 		SNew(SSoundClassActionMenu)
 		.GraphObj(InGraph)
-		.NewNodePosition(InNodePosition)
+		.NewNodePosition(FDeprecateSlateVector2D(InNodePosition))
 		.DraggedFromPins(InDraggedPins)
 		.AutoExpandActionMenu(bAutoExpand)
 		.OnClosedCallback(InOnMenuClosed);

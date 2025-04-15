@@ -1046,9 +1046,9 @@ FReply SNodePanel::OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerE
 				// We clicked on the panel background
 				this->SelectionManager.ClearSelectionSet();
 
-				if(OnSpawnNodeByShortcut.IsBound())
+				if(OnSpawnNodeByShortcutAtLocation.IsBound())
 				{
-					OnSpawnNodeByShortcut.Execute(LastKeyChordDetected, PanelCoordToGraphCoord(  MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ));
+					OnSpawnNodeByShortcutAtLocation.Execute(LastKeyChordDetected, PanelCoordToGraphCoord(  MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ));
 				}
 
 				LastKeyChordDetected = FInputChord();

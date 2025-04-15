@@ -172,7 +172,7 @@ namespace UE::RenderGrid::Private
 		void UpdateInstance(UBlueprint* InBlueprint, bool bInForceFullUpdate);
 
 		/** Wraps the normal blueprint editor's action menu creation callback. */
-		FActionMenuContent HandleCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
+		FActionMenuContent HandleCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
 	private:
 		/** The toolbar builder that is used to customize the toolbar of this editor. */

@@ -246,7 +246,7 @@ private:
 	TAttribute<FGraphAppearanceInfo> Appearance;
 
 	SGraphEditor::FOnFocused OnFocused;
-	SGraphEditor::FOnCreateActionMenu OnCreateActionMenu;
+	SGraphEditor::FOnCreateActionMenuAtLocation OnCreateActionMenuAtLocation;
 	SGraphEditor::FOnCreateNodeOrPinMenu OnCreateNodeOrPinMenu;
 
 	TAttribute<bool> IsEditable;

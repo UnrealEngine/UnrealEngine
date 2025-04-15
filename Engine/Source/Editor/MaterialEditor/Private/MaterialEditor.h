@@ -536,7 +536,7 @@ protected:
 	 *
 	 * @return	FReply	Whether chord was handled
 	 */
-	FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph);
+	FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph);
 
 	/** Calls Modify() on the Material and its editor only data, as well as MaterialFunction (and its editor only data) if present */
 	void ModifyMaterial();

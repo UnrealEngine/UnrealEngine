@@ -90,7 +90,7 @@ protected:
 	virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
 	virtual void SetupGraphEditorEvents(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override { FRigVMEditorBase::SetupGraphEditorEvents(InGraph, InEvents); }
 	virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override { FBlueprintEditor::SetupGraphEditorEvents(InGraph, InEvents); }
-	virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override { return FBlueprintEditor::OnCreateGraphActionMenu(InGraph, InNodePosition, InDraggedPins, bAutoExpand, InOnMenuClosed); }
+	virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override { return FBlueprintEditor::OnCreateGraphActionMenu(InGraph, InNodePosition, InDraggedPins, bAutoExpand, InOnMenuClosed); }
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override { FRigVMEditorBase::AddReferencedObjects(Collector); }
 	virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override { FBlueprintEditor::AddReferencedObjects(Collector); }
 	virtual bool NewDocument_IsVisibleForType(FBlueprintEditor::ECreatedDocumentType GraphType) const override;
@@ -146,7 +146,7 @@ protected:
 	virtual bool CanPasteNodes() const override { return FRigVMEditorBase::CanPasteNodes(); }
 	virtual bool IsNativeParentClassCodeLinkEnabled() const override { return FRigVMEditorBase::IsNativeParentClassCodeLinkEnabled(); }
 	virtual bool ReparentBlueprint_IsVisible() const override { return FRigVMEditorBase::ReparentBlueprint_IsVisible(); }
-	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UEdGraph* InGraph) override { return FRigVMEditorBase::OnSpawnGraphNodeByShortcut(InChord, InPosition, InGraph); }
+	virtual FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph) override { return FRigVMEditorBase::OnSpawnGraphNodeByShortcut(InChord, FDeprecateSlateVector2D(InPosition), InGraph); }
 	virtual bool ShouldLoadBPLibrariesFromAssetRegistry() override { return FRigVMEditorBase::ShouldLoadBPLibrariesFromAssetRegistry(); }
 	virtual bool ShouldOpenGraphByDefault() const { return FRigVMEditorBase::ShouldOpenGraphByDefault(); }
 	virtual void AddNewFunctionVariant(const UEdGraph* InOriginalFunction) override { return FRigVMEditorBase::AddNewFunctionVariant(InOriginalFunction); }

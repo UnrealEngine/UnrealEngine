@@ -318,8 +318,8 @@ TSharedRef<SGraphEditor> SNiagaraScriptGraph::ConstructGraphEditor()
 	Events.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SNiagaraScriptGraph::OnNodeDoubleClicked);
 	Events.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &SNiagaraScriptGraph::OnNodeTitleCommitted);
 	Events.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &SNiagaraScriptGraph::OnVerifyNodeTextCommit);
-	Events.OnSpawnNodeByShortcut = SGraphEditor::FOnSpawnNodeByShortcut::CreateSP(this, &SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut);
-	Events.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &SNiagaraScriptGraph::OnCreateActionMenu);
+	Events.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut);
+	Events.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &SNiagaraScriptGraph::OnCreateActionMenu);
 
 	Commands = MakeShared<FUICommandList>();
 	Commands->Append(ViewModel->GetCommands());
@@ -468,7 +468,7 @@ bool SNiagaraScriptGraph::OnVerifyNodeTextCommit(const FText& NewText, UEdGraphN
 	return bValid;
 }
 
-FReply SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2D& InPosition)
+FReply SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition)
 {
 	if (ViewModel.Get() == nullptr)
 	{
@@ -529,7 +529,7 @@ FReply SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut(FInputChord InChord, cons
 				{
 					FScopedTransaction Transaction(LOCTEXT("AddNode", "Add Node"));
 					TArray<UEdGraphPin*> Pins;
-					NiagaraAction->CreateNode(Graph, Pins, InPosition);
+					NiagaraAction->CreateNode(Graph, Pins, FDeprecateSlateVector2D(InPosition));
 					return FReply::Handled();
 				}					
 			}
@@ -571,7 +571,7 @@ FReply SNiagaraScriptGraph::OnSpawnGraphNodeByShortcut(FInputChord InChord, cons
 	*/
 }
 
-FActionMenuContent SNiagaraScriptGraph::OnCreateActionMenu(UEdGraph* Graph, const FVector2D& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed)
+FActionMenuContent SNiagaraScriptGraph::OnCreateActionMenu(UEdGraph* Graph, const FVector2f& Position, const TArray<UEdGraphPin*>& DraggedPins, bool bAutoExpandActionMenu, SGraphEditor::FActionMenuClosed OnClosed)
 {
 	FActionMenuContent Content;
 	

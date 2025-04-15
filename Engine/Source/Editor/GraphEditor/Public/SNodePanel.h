@@ -1164,7 +1164,7 @@ protected:
 	EGraphRenderingLOD::Type CurrentLOD;
 
 	/** Invoked when the user may be attempting to spawn a node using a shortcut */
-	SGraphEditor::FOnSpawnNodeByShortcut OnSpawnNodeByShortcut;
+	SGraphEditor::FOnSpawnNodeByShortcutAtLocation OnSpawnNodeByShortcutAtLocation;
 
 	/** The last key chord detected in this graph panel */
 	FInputChord LastKeyChordDetected;

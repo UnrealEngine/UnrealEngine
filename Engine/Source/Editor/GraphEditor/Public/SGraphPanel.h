@@ -93,9 +93,43 @@ public:
 
 		SLATE_EVENT( FOnGetContextMenuFor, OnGetContextMenuFor )
 		SLATE_EVENT( SGraphEditor::FOnSelectionChanged, OnSelectionChanged )
-		SLATE_EVENT( FSingleNodeEvent, OnNodeDoubleClicked )
-		SLATE_EVENT( SGraphEditor::FOnDropActor, OnDropActor )
-		SLATE_EVENT( SGraphEditor::FOnDropStreamingLevel, OnDropStreamingLevel )
+		SLATE_EVENT(FSingleNodeEvent, OnNodeDoubleClicked)
+		SLATE_EVENT(SGraphEditor::FOnDropActors, OnDropActors)
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		static SGraphEditor::FOnDropActors ConvertOnDropActorDelegate(const SGraphEditor::FOnDropActor& LegacyDelegate)
+		{
+			if (LegacyDelegate.IsBound())
+			{
+				return SGraphEditor::FOnDropActors::CreateLambda([LegacyDelegate](const TArray< TWeakObjectPtr<AActor> >& Actors, UEdGraph* InGraph, const FVector2f& InDropLocation)
+				{
+					LegacyDelegate.Execute(Actors, InGraph, FVector2D(InDropLocation));
+				});
+			}
+
+			return SGraphEditor::FOnDropActors();
+		}
+		SLATE_EVENT_DEPRECATED(5.6, "Use SGraphEditor::FOnDropActors.",
+			SGraphEditor::FOnDropActor,
+			OnDropActor, OnDropActors, ConvertOnDropActorDelegate)
+		static SGraphEditor::FOnDropStreamingLevels ConvertOnDropStreamingLevelDelegate(const SGraphEditor::FOnDropStreamingLevel& LegacyDelegate)
+		{
+			if (LegacyDelegate.IsBound())
+			{
+				return SGraphEditor::FOnDropStreamingLevels::CreateLambda([LegacyDelegate](const TArray< TWeakObjectPtr<ULevelStreaming> >& Levels, UEdGraph* InGraph, const FVector2f& InDropLocation)
+				{
+					LegacyDelegate.Execute(Levels, InGraph, FVector2D(InDropLocation));
+				});
+			}
+
+			return SGraphEditor::FOnDropStreamingLevels();
+		}
+		SLATE_EVENT_DEPRECATED(5.6, "Use SGraphEditor::FOnDropStreamingLevels.",
+			SGraphEditor::FOnDropStreamingLevel,
+			OnDropStreamingLevel, OnDropStreamingLevels, ConvertOnDropStreamingLevelDelegate)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+		SLATE_EVENT( SGraphEditor::FOnDropStreamingLevels, OnDropStreamingLevels )
 		SLATE_ARGUMENT( class UEdGraph*, GraphObj )
 		SLATE_ARGUMENT( TSharedPtr<TArray<FDiffSingleResult>>, DiffResults )
 		SLATE_ATTRIBUTE( int32, FocusedDiffResult )
@@ -106,7 +140,25 @@ public:
 		SLATE_ATTRIBUTE(bool, ShowGraphStateOverlay)
 		SLATE_EVENT( FOnNodeVerifyTextCommit, OnVerifyTextCommit )
 		SLATE_EVENT( FOnNodeTextCommitted, OnTextCommitted )
-		SLATE_EVENT( SGraphEditor::FOnSpawnNodeByShortcut, OnSpawnNodeByShortcut )
+		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		static SGraphEditor::FOnSpawnNodeByShortcutAtLocation ConvertOnSpawnNodeByShortcutDelegate(const SGraphEditor::FOnSpawnNodeByShortcut& LegacyDelegate)
+		{
+			if (LegacyDelegate.IsBound())
+			{
+				return SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateLambda([LegacyDelegate](FInputChord InInputChord, const FVector2f& InLocation)
+				{
+					return LegacyDelegate.Execute(InInputChord, FVector2D(InLocation));
+				});
+			}
+
+			return SGraphEditor::FOnSpawnNodeByShortcutAtLocation();
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		SLATE_EVENT_DEPRECATED(5.6, "Use SGraphEditor::FOnSpawnNodeByShortcutAtLocation.",
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS SGraphEditor::FOnSpawnNodeByShortcut PRAGMA_ENABLE_DEPRECATION_WARNINGS,
+			OnSpawnNodeByShortcut, OnSpawnNodeByShortcutAtLocation, ConvertOnSpawnNodeByShortcutDelegate)
+		SLATE_EVENT( SGraphEditor::FOnSpawnNodeByShortcutAtLocation, OnSpawnNodeByShortcutAtLocation )
 		SLATE_EVENT( FOnUpdateGraphPanel, OnUpdateGraphPanel )
 		SLATE_EVENT( SGraphEditor::FOnDisallowedPinConnection, OnDisallowedPinConnection )
 		SLATE_EVENT( SGraphEditor::FOnDoubleClicked, OnDoubleClicked )
@@ -310,10 +362,10 @@ protected:
 	FOnGetContextMenuFor OnGetContextMenuFor;
 
 	/** Invoked when an actor is dropped onto the panel */
-	SGraphEditor::FOnDropActor OnDropActor;
+	SGraphEditor::FOnDropActors OnDropActors;
 
 	/** Invoked when a streaming level is dropped onto the panel */
-	SGraphEditor::FOnDropStreamingLevel OnDropStreamingLevel;
+	SGraphEditor::FOnDropStreamingLevels OnDropStreamingLevels;
 
 	/** What to do when a node is double-clicked */
 	FSingleNodeEvent OnNodeDoubleClicked;

@@ -677,7 +677,7 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 	EdGraphObj = InArgs._GraphToEdit;
 
 	OnFocused = InArgs._GraphEvents.OnFocused;
-	OnCreateActionMenu = InArgs._GraphEvents.OnCreateActionMenu;
+	OnCreateActionMenuAtLocation = InArgs._GraphEvents.OnCreateActionMenuAtLocation;
 	OnCreateNodeOrPinMenu = InArgs._GraphEvents.OnCreateNodeOrPinMenu;
 	
 	struct Local
@@ -746,11 +746,11 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 			.OnNodeDoubleClicked( InArgs._GraphEvents.OnNodeDoubleClicked )
 			.IsEditable( this, &SGraphEditorImpl::IsGraphEditable )
 			.DisplayAsReadOnly( this, &SGraphEditorImpl::DisplayGraphAsReadOnly )
-			.OnDropActor( InArgs._GraphEvents.OnDropActor )
-			.OnDropStreamingLevel( InArgs._GraphEvents.OnDropStreamingLevel )
+			.OnDropActors(InArgs._GraphEvents.OnDropActors)
+			.OnDropStreamingLevels( InArgs._GraphEvents.OnDropStreamingLevels )
 			.OnVerifyTextCommit( InArgs._GraphEvents.OnVerifyTextCommit )
 			.OnTextCommitted( InArgs._GraphEvents.OnTextCommitted )
-			.OnSpawnNodeByShortcut( InArgs._GraphEvents.OnSpawnNodeByShortcut )
+			.OnSpawnNodeByShortcutAtLocation( InArgs._GraphEvents.OnSpawnNodeByShortcutAtLocation)
 			//.OnUpdateGraphPanel( this, &SGraphEditorImpl::GraphEd_OnPanelUpdated )
 			.OnDisallowedPinConnection( InArgs._GraphEvents.OnDisallowedPinConnection )
 			.ShowGraphStateOverlay(InArgs._ShowGraphStateOverlay)
@@ -1305,9 +1305,9 @@ FActionMenuContent SGraphEditorImpl::GraphEd_OnGetContextMenuFor(const FGraphCon
 		{
 			if (EdGraphObj->GetSchema() != NULL )
 			{
-				if(OnCreateActionMenu.IsBound())
+				if(OnCreateActionMenuAtLocation.IsBound())
 				{
-					Result = OnCreateActionMenu.Execute(
+					Result = OnCreateActionMenuAtLocation.Execute(
 						EdGraphObj, 
 						SpawnInfo.NodeAddPosition,
 						SpawnInfo.DragFromPins,

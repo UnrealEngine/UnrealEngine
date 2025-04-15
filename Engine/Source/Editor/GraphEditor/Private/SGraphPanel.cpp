@@ -99,11 +99,11 @@ void SGraphPanel::Construct( const SGraphPanel::FArguments& InArgs )
 	this->IsEditable = InArgs._IsEditable;
 	this->DisplayAsReadOnly = InArgs._DisplayAsReadOnly;
 	this->OnNodeDoubleClicked = InArgs._OnNodeDoubleClicked;
-	this->OnDropActor = InArgs._OnDropActor;
-	this->OnDropStreamingLevel = InArgs._OnDropStreamingLevel;
+	this->OnDropActors = InArgs._OnDropActors;
+	this->OnDropStreamingLevels = InArgs._OnDropStreamingLevels;
 	this->OnVerifyTextCommit = InArgs._OnVerifyTextCommit;
 	this->OnTextCommitted = InArgs._OnTextCommitted;
-	this->OnSpawnNodeByShortcut = InArgs._OnSpawnNodeByShortcut;
+	this->OnSpawnNodeByShortcutAtLocation = InArgs._OnSpawnNodeByShortcutAtLocation;
 	this->OnUpdateGraphPanel = InArgs._OnUpdateGraphPanel;
 	this->OnDisallowedPinConnection = InArgs._OnDisallowedPinConnection;
 	this->OnDoubleClicked = InArgs._OnDoubleClicked;
@@ -834,7 +834,7 @@ FReply SGraphPanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InK
 		// If you're dragging multiple connections then it's probably a Ctrl + Drag to move wires around, which
 		// wouldn't make as much sense to do node creation during
 		UEdGraphPin* PreviewConnectionPin = PreviewConnectorFromPins.Num() == 1 ? PreviewConnectorFromPins[0].GetPinObj(*this) : nullptr;
-		if (OnSpawnNodeByShortcut.IsBound() && PreviewConnectionPin)
+		if (OnSpawnNodeByShortcutAtLocation.IsBound() && PreviewConnectionPin)
 		{
 			// Note: We can't use SavedMousePosForOnPaintEventLocalSpace since it isn't updated while dragging,
 			// and so would just be the mouse position of the connection origin. So instead we'll just use the current cursor pos
@@ -842,7 +842,7 @@ FReply SGraphPanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InK
 			FInputChord KeyChord = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
 
 			int32 NodeCountBefore = GraphObj->Nodes.Num();
-			FReply SpawnNodeReply = OnSpawnNodeByShortcut.Execute(KeyChord, FVector2D(NewNodePosition));
+			FReply SpawnNodeReply = OnSpawnNodeByShortcutAtLocation.Execute(KeyChord, NewNodePosition);
 			int32 NodeCountAfter = GraphObj->Nodes.Num();
 
 			// If we spawned a node then we won't call down into super and instead do some extra handling
@@ -1355,14 +1355,14 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 	else if (Operation->IsOfType<FActorDragDropGraphEdOp>())
 	{
 		TSharedPtr<FActorDragDropGraphEdOp> ActorOp = StaticCastSharedPtr<FActorDragDropGraphEdOp>(Operation);
-		OnDropActor.ExecuteIfBound(ActorOp->Actors, GraphObj, FVector2D(NodeAddPosition));
+		OnDropActors.ExecuteIfBound(ActorOp->Actors, GraphObj, NodeAddPosition);
 		return FReply::Handled();
 	}
 
 	else if (Operation->IsOfType<FLevelDragDropOp>())
 	{
 		TSharedPtr<FLevelDragDropOp> LevelOp = StaticCastSharedPtr<FLevelDragDropOp>(Operation);
-		OnDropStreamingLevel.ExecuteIfBound(LevelOp->StreamingLevelsToDrop, GraphObj, FVector2D(NodeAddPosition));
+		OnDropStreamingLevels.ExecuteIfBound(LevelOp->StreamingLevelsToDrop, GraphObj, NodeAddPosition);
 		return FReply::Handled();
 	}
 

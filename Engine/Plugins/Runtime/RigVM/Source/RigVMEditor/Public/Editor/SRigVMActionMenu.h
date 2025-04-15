@@ -20,11 +20,11 @@ public:
 
 	SLATE_BEGIN_ARGS( SRigVMActionMenu )
 		: _GraphObj( nullptr )
-		, _NewNodePosition( FVector2D::ZeroVector )
+		, _NewNodePosition( FVector2f::ZeroVector )
 	{}
 
 		SLATE_ARGUMENT( UEdGraph*, GraphObj )
-		SLATE_ARGUMENT( FVector2D, NewNodePosition )
+		SLATE_ARGUMENT( FDeprecateSlateVector2D, NewNodePosition )
 		SLATE_ARGUMENT( TArray<UEdGraphPin*>, DraggedFromPins )
 	SLATE_END_ARGS()
 

@@ -41,12 +41,12 @@ public:
 	
 	SLATE_BEGIN_ARGS( SNiagaraGraphActionMenu )
 		: _GraphObj( static_cast<UEdGraph*>(NULL) )
-		, _NewNodePosition( FVector2D::ZeroVector )
+		, _NewNodePosition( FVector2f::ZeroVector )
 		, _AutoExpandActionMenu( false )
 		{}
 
 		SLATE_ARGUMENT( UEdGraph*, GraphObj )
-		SLATE_ARGUMENT( FVector2D, NewNodePosition )
+		SLATE_ARGUMENT( FDeprecateSlateVector2D, NewNodePosition )
 		SLATE_ARGUMENT( TArray<UEdGraphPin*>, DraggedFromPins )
 		SLATE_ARGUMENT( SGraphEditor::FActionMenuClosed, OnClosedCallback )
 		SLATE_ARGUMENT( bool, AutoExpandActionMenu )
@@ -62,7 +62,7 @@ protected:
 	UEdGraph* GraphObj;
 	FNiagaraScriptGraphViewModel* ViewModel;
 	TArray<UEdGraphPin*> DraggedFromPins;
-	FVector2D NewNodePosition;
+	FDeprecateSlateVector2D NewNodePosition;
 	bool AutoExpandActionMenu;
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;

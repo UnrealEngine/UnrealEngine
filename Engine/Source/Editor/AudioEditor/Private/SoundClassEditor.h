@@ -84,7 +84,7 @@ private:
 	void OnSelectedNodesChanged(const TSet<class UObject*>& NewSelection);
 
 	/** Called to create context menu when right-clicking on graph */
-	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
+	FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
 	/** Select every node in the graph */
 	void SelectAllNodes();
@@ -106,7 +106,7 @@ private:
 	bool CanExcuteToggleSolo() const;
 	bool IsSoloToggled() const;
 
-	/** Toggle mute (Muting means this will be explicitly silienced)*/
+	/** Toggle mute (Muting means this will be explicitly silenced)*/
 	void ToggleMute();
 	bool CanExcuteToggleMute() const;
 	bool IsMuteToggled() const;

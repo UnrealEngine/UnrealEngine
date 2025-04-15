@@ -141,7 +141,9 @@ public:
 	 *
 	 * @return	FReply	Whether chord was handled.
 	 */
+	UE_DEPRECATED(5.6, "Please use the version of the function accepting FVector2f.")
 	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2D& InPosition, UPCGEditorGraph* InGraph);
+	FReply OnSpawnNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UPCGEditorGraph* InGraph);
 
 	FOnInspectedStackChanged OnInspectedStackChangedDelegate;
 

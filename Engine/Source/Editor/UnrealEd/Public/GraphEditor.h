@@ -105,17 +105,25 @@ public:
 
 	DECLARE_DELEGATE_OneParam( FOnFocused, const TSharedRef<SGraphEditor>& );
 
+	UE_DEPRECATED(5.6, "Please use the delegate accepting FVector2f.")
 	DECLARE_DELEGATE_ThreeParams( FOnDropActor, const TArray< TWeakObjectPtr<class AActor> >&, class UEdGraph*, const FVector2D& );
-	
+	DECLARE_DELEGATE_ThreeParams( FOnDropActors, const TArray< TWeakObjectPtr<class AActor> >&, class UEdGraph*, const FVector2f& );
+
+	UE_DEPRECATED(5.6, "Please use the delegate accepting FVector2f.")
 	DECLARE_DELEGATE_ThreeParams( FOnDropStreamingLevel, const TArray< TWeakObjectPtr<class ULevelStreaming> >&, class UEdGraph*, const FVector2D& );
+	DECLARE_DELEGATE_ThreeParams( FOnDropStreamingLevels, const TArray< TWeakObjectPtr<class ULevelStreaming> >&, class UEdGraph*, const FVector2f& );
 
 	DECLARE_DELEGATE( FActionMenuClosed );
 
+	UE_DEPRECATED(5.6, "Please use the delegate accepting FVector2f.")
 	DECLARE_DELEGATE_RetVal_FiveParams( FActionMenuContent, FOnCreateActionMenu, UEdGraph*, const FVector2D&, const TArray<UEdGraphPin*>&, bool, FActionMenuClosed );
+	DECLARE_DELEGATE_RetVal_FiveParams( FActionMenuContent, FOnCreateActionMenuAtLocation, UEdGraph*, const FVector2f&, const TArray<UEdGraphPin*>&, bool, FActionMenuClosed );
 
 	DECLARE_DELEGATE_RetVal_FiveParams( FActionMenuContent, FOnCreateNodeOrPinMenu, UEdGraph*, const UEdGraphNode*, const UEdGraphPin*, FMenuBuilder*, bool);
 
+	UE_DEPRECATED(5.6, "Please use the delegate accepting FVector2f.")
 	DECLARE_DELEGATE_RetVal_TwoParams( FReply, FOnSpawnNodeByShortcut, FInputChord, const FVector2D& );
+	DECLARE_DELEGATE_RetVal_TwoParams( FReply, FOnSpawnNodeByShortcutAtLocation, FInputChord, const FVector2f& );
 
 	DECLARE_DELEGATE( FOnNodeSpawnedByKeymap );
 
@@ -130,6 +138,12 @@ public:
 	/** Info about events occurring in/on the graph */
 	struct FGraphEditorEvents
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FGraphEditorEvents() = default;
+		FGraphEditorEvents(const FGraphEditorEvents& InEvents) = default;
+		~FGraphEditorEvents() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		/** Called when selection changes */
 		FOnSelectionChanged OnSelectionChanged;
 		/** Called when a node is double clicked */
@@ -137,19 +151,23 @@ public:
 		/* Called when focus moves to graph */
 		FOnFocused OnFocused;
 		/* Called when an actor is dropped on graph */
-		FOnDropActor OnDropActor;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS FOnDropActor OnDropActor; PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FOnDropActors OnDropActors;
 		/* Called when a streaming level is dropped on graph */
-		FOnDropStreamingLevel OnDropStreamingLevel;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS FOnDropStreamingLevel OnDropStreamingLevel; PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FOnDropStreamingLevels OnDropStreamingLevels;
 		/** Called when text is being committed on the graph to verify */
 		FOnNodeVerifyTextCommit OnVerifyTextCommit;
 		/** Called when text is committed on the graph */
 		FOnNodeTextCommitted OnTextCommitted;
 		/** Called to create context menu for right clicking in empty area */
-		FOnCreateActionMenu OnCreateActionMenu;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS FOnCreateActionMenu OnCreateActionMenu; PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FOnCreateActionMenuAtLocation OnCreateActionMenuAtLocation;
 		/** Called to create context menu for right clicking a node or pin, same parameters as GetContextMenuActions on schema */
 		FOnCreateNodeOrPinMenu OnCreateNodeOrPinMenu;
 		/** Called to spawn a node in the graph using a shortcut */
-		FOnSpawnNodeByShortcut OnSpawnNodeByShortcut;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS FOnSpawnNodeByShortcut OnSpawnNodeByShortcut; PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FOnSpawnNodeByShortcutAtLocation OnSpawnNodeByShortcutAtLocation;
 		/** Called when a keymap spawns a node */
 		FOnNodeSpawnedByKeymap OnNodeSpawnedByKeymap;
 		/** Called when the user generates a warning tooltip because a connection was invalid */
@@ -189,8 +207,10 @@ public:
 	
 		SLATE_ARGUMENT( TSharedPtr<TArray<FDiffSingleResult>>, DiffResults )
 		SLATE_ATTRIBUTE( int32, FocusedDiffResult )
-	
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SLATE_ARGUMENT( FGraphEditorEvents, GraphEvents)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SLATE_ARGUMENT( bool, AutoExpandActionMenu )
 		SLATE_ARGUMENT( TWeakPtr<FAssetEditorToolkit>, AssetEditorToolkit)
 		SLATE_EVENT(FSimpleDelegate, OnNavigateHistoryBack)
@@ -716,7 +736,8 @@ protected:
 private:
 	static void RegisterGraphEditor(const TSharedRef<SGraphEditor>& InGraphEditor);
 
-	void ConstructImplementation( const FArguments& InArgs );
+	void ConstructImplementation(const FArguments& InArgs);
+	static void UpgradeDeprecatedDelegates(FGraphEditorEvents& EventsToUpdate);
 protected:
 	/** The Graph we are currently editing */
 	UEdGraph* EdGraphObj;
