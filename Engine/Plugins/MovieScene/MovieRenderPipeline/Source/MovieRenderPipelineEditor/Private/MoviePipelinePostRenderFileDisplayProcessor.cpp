@@ -130,6 +130,10 @@ FMoviePipelinePostRenderFileDisplayProcessor::FFilesToOpen FMoviePipelinePostRen
 			{
 				FilesToOpen.AppleProResMovies.Add(VideoPath);
 			}
+			else if (UpperExtension == TEXT("MP4"))
+			{
+				FilesToOpen.MP4Movies.Add(VideoPath);
+			}
 			else
 			{
 				FilesToOpen.AvidDNxHRMovies.Add(VideoPath);
@@ -202,30 +206,42 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetFilteredFilesToOpen(const 
 	// If there are both images and videos returned, and Play All Output Types is specified on the images, find the media type with the highest
 	// priority and use the player for that.
 	const bool bPlayAllOutputTypes = (PostRenderSettings.OutputTypePlayback == EMovieGraphOutputTypePlayback::PlayAllOutputTypes);
-	const bool bHasImagesAndVideos = !InFilesToOpen.Images.IsEmpty() && (!InFilesToOpen.AppleProResMovies.IsEmpty() || !InFilesToOpen.AvidDNxHRMovies.IsEmpty());
+	const bool bHasVideos = !InFilesToOpen.AppleProResMovies.IsEmpty() || !InFilesToOpen.AvidDNxHRMovies.IsEmpty() || !InFilesToOpen.MP4Movies.IsEmpty();
+	const bool bHasImagesAndVideos = !InFilesToOpen.Images.IsEmpty() && bHasVideos;
 	if (bPlayAllOutputTypes && bHasImagesAndVideos)
 	{
 		const int32 ImagePriority = GetExtensionPriorityIndex(InFilesToOpen.HighestPriorityImageExtension);
 		const int32 ProResPriority = GetExtensionPriorityIndex(TEXT("MOV"));
 		const int32 AvidPriority = GetExtensionPriorityIndex(TEXT("MXF"));
+		const int32 MP4Priority = GetExtensionPriorityIndex(TEXT("MP4"));
+
+		// Find the highest priority media type
+		TArray<int32> Priorities = {ImagePriority, ProResPriority, AvidPriority, MP4Priority};
+		Priorities.Sort();
+		const int32 HighestPriority = Priorities[0];
 
 		FString PlayerWithPriority;
 
 		// Find the player that should be used, based on the media type with the highest priority
-		if ((ImagePriority < ProResPriority) && (ImagePriority < AvidPriority))
+		if (HighestPriority == ImagePriority)
 		{
 			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderImageSequencePlayOptions);
 			PlayerWithPriority = PostRenderSettings.PostRenderImageSequencePlayOptions.PlayerExecutable.FilePath;
 		}
-		else if ((ProResPriority < ImagePriority) && (ProResPriority < AvidPriority))
+		else if (HighestPriority == ProResPriority)
 		{
 			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderAppleProResPlayOptions);
 			PlayerWithPriority = PostRenderSettings.PostRenderAppleProResPlayOptions.PlayerExecutable.FilePath;
 		}
-		else
+		else if (HighestPriority == AvidPriority)
 		{
 			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderAvidDNxHRPlayOptions);
 			PlayerWithPriority = PostRenderSettings.PostRenderAvidDNxHRPlayOptions.PlayerExecutable.FilePath;
+		}
+		else
+		{
+			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderMP4PlayOptions);
+			PlayerWithPriority = PostRenderSettings.PostRenderMP4PlayOptions.PlayerExecutable.FilePath;
 		}
 
 		// Only return the media that opens with the player associated with the highest-priority media
@@ -240,6 +256,10 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetFilteredFilesToOpen(const 
 		if (PostRenderSettings.PostRenderAvidDNxHRPlayOptions.PlayerExecutable.FilePath == PlayerWithPriority)
 		{
 			OutFilteredFilesToOpen.Append(InFilesToOpen.AvidDNxHRMovies);
+		}
+		if (PostRenderSettings.PostRenderMP4PlayOptions.PlayerExecutable.FilePath == PlayerWithPriority)
+		{
+			OutFilteredFilesToOpen.Append(InFilesToOpen.MP4Movies);
 		}
 	}
 	else
@@ -256,10 +276,15 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GetFilteredFilesToOpen(const 
 			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderAppleProResPlayOptions);
 			OutFilteredFilesToOpen.Append(InFilesToOpen.AppleProResMovies);
 		}
-		else
+		else if (!InFilesToOpen.AvidDNxHRMovies.IsEmpty())
 		{
 			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderAvidDNxHRPlayOptions);
 			OutFilteredFilesToOpen.Append(InFilesToOpen.AvidDNxHRMovies);
+		}
+		else
+		{
+			MaybeAssignPlayOptions(&PostRenderSettings.PostRenderMP4PlayOptions);
+			OutFilteredFilesToOpen.Append(InFilesToOpen.MP4Movies);
 		}
 	}
 }
@@ -280,6 +305,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 		const bool bFirstRenderLayerOnly_Images = (PostRenderSettings.PostRenderImageSequencePlayOptions.RenderLayerPlayback == EMovieGraphRenderLayerPlaybackRange::FirstRenderLayerOnly);
 		const bool bFirstRenderLayerOnly_ProRes = (PostRenderSettings.PostRenderAppleProResPlayOptions.RenderLayerPlayback == EMovieGraphRenderLayerPlaybackRange::FirstRenderLayerOnly);
 		const bool bFirstRenderLayerOnly_Avid = (PostRenderSettings.PostRenderAvidDNxHRPlayOptions.RenderLayerPlayback == EMovieGraphRenderLayerPlaybackRange::FirstRenderLayerOnly);
+		const bool bFirstRenderLayerOnly_MP4 = (PostRenderSettings.PostRenderMP4PlayOptions.RenderLayerPlayback == EMovieGraphRenderLayerPlaybackRange::FirstRenderLayerOnly);
 		
 		// Sort the render layers by index. This will allow us to only get files from the first render layer rendered if the "First Render Layer Only"
 		// setting is turned on.
@@ -292,6 +318,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 		FString ImagesFirstFoundOnLayer;
 		FString ProResFirstFoundOnLayer;
 		FString AvidFirstFoundOnLayer;
+		FString MP4FirstFoundOnLayer;
 
 		// Add the images/videos for each render layer within the shot (only the first render layer may be considered depending on settings)
 		for (const TPair<FMovieGraphRenderDataIdentifier, FMovieGraphRenderLayerOutputData>& PassData : OutputData.RenderLayerData)
@@ -311,6 +338,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 				const bool bIsImageNode = NodeClass->IsChildOf(UMovieGraphImageSequenceOutputNode::StaticClass());
 				const bool bIsProResNode = NodeClass->GetName().Contains(TEXT("ProRes"), ESearchCase::CaseSensitive);
 				const bool bIsAvidNode = NodeClass->GetName().Contains(TEXT("Avid"), ESearchCase::CaseSensitive);
+				const bool bIsMP4Node = NodeClass->GetName().Contains(TEXT("MP4"), ESearchCase::CaseSensitive);
 				
 				// Don't continue processing this node if the node's media type has already been found for this render layer. Note that the render
 				// layer name check is to allow media of the same category (eg, several image types like PNG and EXR) to be processed for a single
@@ -324,6 +352,10 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 					continue;
 				}
 				if (bIsAvidNode && bFirstRenderLayerOnly_Avid && (!AvidFirstFoundOnLayer.IsEmpty() && AvidFirstFoundOnLayer != PassData.Key.LayerName))
+				{
+					continue;
+				}
+				if (bIsMP4Node && bFirstRenderLayerOnly_MP4 && (!MP4FirstFoundOnLayer.IsEmpty() && MP4FirstFoundOnLayer != PassData.Key.LayerName))
 				{
 					continue;
 				}
@@ -362,6 +394,10 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot(
 						else if (bIsAvidNode)
 						{
 							AvidFirstFoundOnLayer = PassData.Key.LayerName;
+						}
+						else if (bIsMP4Node)
+						{
+							MP4FirstFoundOnLayer = PassData.Key.LayerName;
 						}
 						
 						VideosByExtension.FindOrAdd(Extension).Add(NodeFile);

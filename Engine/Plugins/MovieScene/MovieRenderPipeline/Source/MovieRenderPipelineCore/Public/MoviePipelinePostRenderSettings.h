@@ -89,7 +89,11 @@ enum class EMovieGraphOutputTypePlayback : uint8
 	 */
 	UsePriorityOrder,
 
-	/** Play all media types that were generated from the render. */
+	/**
+	 * Play all media types that were generated from the render. Note that the highest-priority media dictates the player that will be used. In order
+	 * for lower-priority media to also be played back, the lower-priority media must be configured to use the same player that the highest-priority
+	 * is configured to use.
+	 */
 	PlayAllOutputTypes
 };
 
@@ -175,6 +179,10 @@ struct MOVIERENDERPIPELINECORE_API FMovieGraphPostRenderSettings
 	/** These options are used to determine how to play Avid DNxHR movies. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Avid DNxHR Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAvidDNxHRPlayOptions;
+
+	/** These options are used to determine how to play H.264 MP4 movies. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "H.264 MP4 Movies")
+	FMovieGraphPostRenderVideoPlayOptions PostRenderMP4PlayOptions;
 
 	// TODO: No CLE support yet.
 	/** If PostRenderBehavior is set to PlayRenderOutput, these options are used to determine how to play Command Line Encoder output. */

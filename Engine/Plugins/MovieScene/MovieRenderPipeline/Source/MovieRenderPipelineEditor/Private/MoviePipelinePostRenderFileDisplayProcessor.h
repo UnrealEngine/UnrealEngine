@@ -29,6 +29,7 @@ private:
 		TArray<FString> Images;
 		TArray<FString> AppleProResMovies;
 		TArray<FString> AvidDNxHRMovies;
+		TArray<FString> MP4Movies;
 
 		// The start and end frame of the first image sequence contained in Images. Representing these as strings is a little strange. It's
 		// to preserve the padding found in the source filename so it doesn't have to be re-derived later in the pipeline (where determining what that

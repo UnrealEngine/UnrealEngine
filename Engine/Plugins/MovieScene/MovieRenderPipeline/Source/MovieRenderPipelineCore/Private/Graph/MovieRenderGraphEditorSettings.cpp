@@ -23,6 +23,10 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
 			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderAvidDNxHRPlayOptions));
 
+	static FProperty* MP4Options =
+		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderMP4PlayOptions));
+
 	auto UpdatePlayOptions = [](FMovieGraphPostRenderVideoPlayOptions* InPlayOptions)
 	{
 		if (InPlayOptions->PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer)
@@ -57,6 +61,10 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 		else if (PropertyChangedEvent.PropertyChain.Contains(AvidOptions))
 		{
 			UpdatePlayOptions(&PostRenderSettings.PostRenderAvidDNxHRPlayOptions);
+		}
+		else if (PropertyChangedEvent.PropertyChain.Contains(MP4Options))
+		{
+			UpdatePlayOptions(&PostRenderSettings.PostRenderMP4PlayOptions);
 		}
 	}
 	
