@@ -3418,9 +3418,10 @@ public:
 	inline explicit FAssetLog(const FPackagePath& InPath UE_LIFETIMEBOUND) : PackagePath(&InPath) {}
 	inline explicit FAssetLog(const UObject* InObject UE_LIFETIMEBOUND) : Object(InObject) {}
 
-	COREUOBJECT_API friend void SerializeForLog(FCbWriter& Writer, const FAssetLog& AssetLog);
+	friend void SerializeForLog(FCbWriter& Writer, const FAssetLog& AssetLog) { AssetLog.SerializeForLog(Writer); }
 
 private:
+	COREUOBJECT_API void SerializeForLog(FCbWriter& Writer) const;
 	const TCHAR* Path = nullptr;
 	const FPackagePath* PackagePath = nullptr;
 	const UObject* Object = nullptr;

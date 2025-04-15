@@ -6035,8 +6035,10 @@ COREUOBJECT_API UFunction* FindDelegateSignature(FName DelegateSignatureName)
 	return nullptr;
 }
 
-void UE::SerializeForLog(FCbWriter& Writer, const FAssetLog& AssetLog)
+void UE::FAssetLog::SerializeForLog(FCbWriter& Writer) const
 {
+	const FAssetLog& AssetLog = *this;
+
 	FString ObjectPath;
 	FString LocalPath;
 
