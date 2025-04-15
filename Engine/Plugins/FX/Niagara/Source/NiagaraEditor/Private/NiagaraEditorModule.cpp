@@ -58,6 +58,7 @@
 #include "NiagaraDataInterfaceColorCurve.h"
 #include "DataInterface/NiagaraDataInterfaceDataChannelRead.h"
 #include "DataInterface/NiagaraDataInterfaceDataChannelWrite.h"
+#include "DataInterface/NiagaraDataInterfaceDataTable.h"
 #include "DataInterface/NiagaraDataInterfaceMemoryBuffer.h"
 #include "DataInterface/NiagaraDataInterfaceSimpleCounter.h"
 #include "NiagaraDataInterfaceRenderTarget2D.h"
@@ -1614,6 +1615,7 @@ void FNiagaraEditorModule::StartupModule()
 	//Register node action providers for data interface functions.
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelWrite, FNiagaraDataInterfaceNodeActionProvider_DataChannelWrite>();
 	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataChannelRead, FNiagaraDataInterfaceNodeActionProvider_DataChannelRead>();
+	INiagaraDataInterfaceNodeActionProvider::Register<UNiagaraDataInterfaceDataTable, FNiagaraDataInterfaceNodeActionProvider_DataTable>();
 
 	FAssetCompilingManager::Get().RegisterManager(&FNiagaraSystemCompilingManager::Get());
 	ILevelSequenceModule& LevelSequenceModule = FModuleManager::LoadModuleChecked<ILevelSequenceModule>("LevelSequence");

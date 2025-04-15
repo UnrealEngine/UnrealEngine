@@ -25,10 +25,10 @@
 namespace NDIDataTableLocal
 {
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
-		SHADER_PARAMETER(uint32,				NumRows)
+		SHADER_PARAMETER(int32,					NumRows)
 		SHADER_PARAMETER(uint32,				RowStride)
 		SHADER_PARAMETER(uint32,				InvalidRowReadOffset)
-		SHADER_PARAMETER(uint32,				NumFilteredRows)
+		SHADER_PARAMETER(int32,					NumFilteredRows)
 		SHADER_PARAMETER_SRV(ByteAddressBuffer,	TableDataBuffer)
 		SHADER_PARAMETER_SRV(Buffer<uint>,		FilteredRowDataOffsetBuffer)
 	END_SHADER_PARAMETER_STRUCT()
@@ -146,7 +146,15 @@ namespace NDIDataTableLocal
 		{
 			const FName PropertyName(*RowStruct->GetAuthoredNameForField(Property));
 			Columns.Emplace(FNiagaraVariableBase(TypeDef, PropertyName), RowStride);
-			RowStructConversionFuncs.Emplace([SrcOffset = Property->GetOffset_ForInternal(), DestOffset = RowStride](const uint8* Src, uint8* Dest) { *reinterpret_cast<TTypeTo*>(Dest + DestOffset) = TTypeTo(*reinterpret_cast<const TTypeFrom*>(Src + SrcOffset)); });
+			RowStructConversionFuncs.Emplace(
+				[SrcOffset = Property->GetOffset_ForInternal(), DestOffset = RowStride](const uint8* Src, uint8* Dest)
+				{
+					TTypeFrom FromValue;
+					FMemory::Memcpy(&FromValue, Src + SrcOffset, sizeof(TTypeFrom));
+					const TTypeTo ToValue = TTypeTo(FromValue);
+					FMemory::Memcpy(Dest + DestOffset, &ToValue, sizeof(TTypeTo));
+				}
+			);
 			RowStride += sizeof(TTypeTo);
 		}
 
@@ -623,14 +631,6 @@ void UNiagaraDataInterfaceDataTable::GetFunctionsInternal(TArray<FNiagaraFunctio
 	DefaultSig.bRequiresContext = false;
 	DefaultSig.Inputs.Emplace(FNiagaraTypeDefinition(GetClass()), TEXT("DataTable"));
 
-	//{
-	//	FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
-	//	Sig.Name = NAME_GetRow;
-	//	Sig.FunctionSpecifiers.Add(TEXT("RowName"));
-	//	Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Value"));
-	//	//RequiredOutputs
-	//}
-
 	{
 		FNiagaraFunctionSignature& Sig = OutFunctions.Emplace_GetRef(DefaultSig);
 		Sig.Name = NAME_IsValid;
@@ -881,6 +881,68 @@ void UNiagaraDataInterfaceDataTable::SetShaderParameters(const FNiagaraDataInter
 	ShaderParameters->TableDataBuffer				= InstanceData.BuiltDataTable->GetGpuRowDataSrv(Context.GetGraphBuilder());
 	ShaderParameters->FilteredRowDataOffsetBuffer	= InstanceData.FilteredRowDataOffsetBuffer.SRV;
 }
+
+#if WITH_EDITOR
+bool UNiagaraDataInterfaceDataTable::IsReadFunction(const FNiagaraFunctionSignature& Signature)
+{
+	using namespace NDIDataTableLocal;
+
+	return Signature.Name == NAME_GetRow || Signature.Name == NAME_GetFilteredRow;
+}
+
+TArray<FNiagaraVariableBase> UNiagaraDataInterfaceDataTable::GetVariablesFromDataTable(const UDataTable* DataTable)
+{
+	UScriptStruct* RowStruct = DataTable ? DataTable->RowStruct.Get() : nullptr;
+	if (RowStruct == nullptr)
+	{
+		return {};
+	}
+
+	TArray<FNiagaraVariableBase> Variables;
+	for (FProperty* Property = RowStruct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
+	{
+		const FName PropertyName(*RowStruct->GetAuthoredNameForField(Property));
+
+		if (Property->IsA<const FIntProperty>())
+		{
+			Variables.Emplace(FNiagaraTypeDefinition::GetIntDef(), PropertyName);
+		}
+		else if (Property->IsA<const FFloatProperty>())
+		{
+			Variables.Emplace(FNiagaraTypeDefinition::GetFloatDef(), PropertyName);
+		}
+		else if (Property->IsA<const FDoubleProperty>())
+		{
+			Variables.Emplace(FNiagaraTypeDefinition::GetFloatDef(), PropertyName);
+		}
+		else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
+		{
+			if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
+			{
+				Variables.Emplace(FNiagaraTypeDefinition::GetVec2Def(), PropertyName);
+			}
+			else if (StructProperty->Struct == TBaseStructure<FVector>::Get())
+			{
+				Variables.Emplace(FNiagaraTypeDefinition::GetVec3Def(), PropertyName);
+			}
+			else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
+			{
+				Variables.Emplace(FNiagaraTypeDefinition::GetVec4Def(), PropertyName);
+			}
+			else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
+			{
+				Variables.Emplace(FNiagaraTypeDefinition::GetQuatDef(), PropertyName);
+			}
+			else if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
+			{
+				Variables.Emplace(FNiagaraTypeDefinition::GetColorDef(), PropertyName);
+			}
+		}
+	}
+
+	return Variables;
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
 

@@ -53,6 +53,11 @@ public:
 	NIAGARA_API virtual void SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const override;
 	// UNiagaraDataInterface Interface End
 
+#if WITH_EDITOR
+	NIAGARA_API static bool IsReadFunction(const FNiagaraFunctionSignature& Signature);
+	NIAGARA_API static TArray<FNiagaraVariableBase> GetVariablesFromDataTable(const UDataTable* DataTable);
+#endif
+
 private:
 	/** Default DataTable to use can be overriden using the parameter binding. */
 	UPROPERTY(EditAnywhere, Category = "DataTable")
