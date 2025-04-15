@@ -24,7 +24,7 @@ namespace UE::MetaHuman
 	{
 		TMap<EBodyTextureType, TObjectPtr<UTexture2D>> BodyTextures;
 
-		int32 SkinToneIndex  = (InSkinUVFromUI[0] < 0.5) ? 2 : 1;
+		int32 SkinToneIndex  = (InSkinUVFromUI[0] < 0.5) ? 1 : 2;
 		int32 BodyTextureID = GetMappedBodyTextureId(InBodyTextureParam);
 
 		FString BodyBaseColorTexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Body_BC.T_Skin_V%d_Body_BC'"), SkinToneIndex, SkinToneIndex);

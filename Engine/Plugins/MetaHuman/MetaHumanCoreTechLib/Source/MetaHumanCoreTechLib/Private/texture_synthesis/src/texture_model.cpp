@@ -441,8 +441,23 @@ TextureModel::Vector2 TextureModel::ProjectSkinTone(const Vector3& skin_tone) co
 TextureModel::Vector3 TextureModel::BodyAlbedoGain(const Vector2& vui) const
 {
     const float x = vui(0);
-    const float curve = 2 * x * x - 5 * x + 4;
-    return Vector3(3.0f, 2.0f, 5.0f) * curve;
+
+	// For color map V1
+	const float curve1_r = 111.976f * x * x - 141.994f * x + 57.0f;
+	const float curve1_g = 55.9888f * x * x - 69.9972f * x + 28.0f;
+	const float curve1_b = 39.992f * x * x - 49.998f * x + 20.0f;
+	Vector3 gain1(curve1_r, curve1_g, curve1_b);
+
+	// For color map V2
+	const float curve2_r = 80.0f * x * x - 168.0f * x + 92.0f;
+	const float curve2_g = 48.0f * x * x - 96.0f * x + 50.0f;
+	const float curve2_b = 27.2f * x * x - 58.0f * x + 32.2f;
+	Vector3 gain2(curve2_r, curve2_g, curve2_b);
+
+	Vector3 result;
+	result = x < 0.5 ? gain1 : gain2;
+
+    return result;
 }
 
 void TextureModel::GradeHF(ImageType& HF,
