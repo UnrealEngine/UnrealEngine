@@ -22,9 +22,9 @@ enum class EMetaHumanVideoRotation : uint8
 UCLASS()
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanVideoBaseLiveLinkSubjectSettings : public UMetaHumanLocalLiveLinkSubjectSettings
 {
-public:
-
 	GENERATED_BODY()
+
+public:
 
 	UMetaHumanVideoBaseLiveLinkSubjectSettings();
 
