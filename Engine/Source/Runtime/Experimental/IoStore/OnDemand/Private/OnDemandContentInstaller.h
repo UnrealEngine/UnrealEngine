@@ -1,0 +1,113 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Async/Mutex.h"
+#include "Containers/Set.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IO/PackageId.h"
+#include "IO/IoStoreOnDemandInternals.h"
+#include "IO/IoAllocators.h"
+#include "OnDemandIoStore.h"
+#include "Tasks/Pipe.h"
+
+#include <atomic>
+
+class FIoBuffer;
+
+namespace UE::IoStore
+{
+
+class FOnDemandIoStore;
+class FOnDemandThread;
+
+using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
+
+namespace Private
+{
+
+////////////////////////////////////////////////////////////////////////////////
+struct FResolvedContainerChunks
+{
+	FSharedOnDemandContainer	Container;
+	TArray<int32>				EntryIndices;
+	uint64						TotalSize = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+void ResolvePackageDependencies(
+	const TSet<FPackageId>& PackageIds,
+	bool bIncludeSoftReferences,
+	TSet<FPackageId>& OutResolved,
+	TSet<FPackageId>& OutMissing);
+
+////////////////////////////////////////////////////////////////////////////////
+void ResolveChunksToInstall(
+	const TSet<FSharedOnDemandContainer>& Containers,
+	const TSet<FPackageId>& PackageIds,
+	bool bIncludeSoftReferences,
+	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
+	TSet<FPackageId>& OutMissing);
+
+} // namespace Private
+
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandContentInstaller
+{
+	struct FChunkHttpRequestHandle
+	{
+		void*	Handle = nullptr;
+		int32	ContainerIndex = INDEX_NONE;
+		int32	EntryIndex = INDEX_NONE;
+	};
+
+	struct FInstallRequestState
+	{
+		FSharedInternalInstallRequest				Request;
+		TArray<Private::FResolvedContainerChunks>	ResolvedChunks;
+		TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
+		FString										ErrorReason;
+		FOnDemandInstallProgress					Progress;
+		uint64										ResolvedChunkCount = 0;
+		uint64										DownloadedChunkCount = 0;
+		double										LastProgressTimeStamp = 0.0;
+		int32										Priority = 0; 
+		std::atomic_bool							bHttpRequestsIssued{false};
+	};
+
+public:
+									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandThread& HttpClient);
+									~FOnDemandContentInstaller();
+
+	FSharedInternalInstallRequest	Enqueue(
+										FOnDemandInstallArgs&& Args,
+										FOnDemandInstallCompleted&& OnCompleted,
+										FOnDemandInstallProgressed&& OnProgress);
+	void							Cancel(FSharedInternalInstallRequest InstallRequest);
+	void							UpdatePriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority);
+
+private:
+	void							ProcessRequest(FInstallRequestState& RequestState);
+	void							ProcessDownloadedChunk(
+										FInstallRequestState& RequestState,
+										FChunkHttpRequestHandle& HttpRequest,
+										uint32 HttpStatusCode,
+										FString&& ErrorReason,
+										FIoBuffer&& Chunk);
+	void							NotifyProgress(FInstallRequestState& RequestState);
+	void							CompleteRequest(FInstallRequestState& RequestState);
+
+	using FInstallRequestStateMap	= TMap<FSharedInternalInstallRequest, FInstallRequestState*>;
+	using FRequestStateAllocator	= TSingleThreadedSlabAllocator<FInstallRequestState>;
+
+	FOnDemandIoStore&			IoStore;
+	FOnDemandThread&			HttpClient;
+	UE::Tasks::FPipe			ProcessPipe;
+	UE::Tasks::FPipe			HttpCompletionPipe;
+
+	FMutex						Mutex;
+	FInstallRequestStateMap		RequestStateByHandle;
+	FRequestStateAllocator		RequestStateAllocator;
+};
+
+} // namespace UE::IoStore

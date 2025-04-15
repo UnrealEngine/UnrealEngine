@@ -26,6 +26,7 @@ using FSharedContainerHeader		= TSharedPtr<FIoContainerHeader>;
 namespace UE::IoStore
 {
 
+class FOnDemandContentInstaller;
 class FOnDemandThread;
 struct FOnDemandEndpointConfig;
 enum class ELogOnDemandCacheUsage : uint8;
@@ -223,6 +224,7 @@ struct FOnDemandChunkInfo
 
 private:
 	friend class FOnDemandIoStore;
+	friend class FOnDemandContentInstaller;
 
 	FOnDemandChunkInfo(FSharedOnDemandContainer InContainer, const FOnDemandChunkEntry& InEntry)
 		: SharedContainer(InContainer)
@@ -332,6 +334,8 @@ public:
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 
 private:
+	friend class FOnDemandContentInstaller;
+
 	FIoStatus							GetContainersAndPackagesForInstall(
 											FStringView MountId,
 											const TArray<FString>& TagSets,
@@ -357,6 +361,7 @@ private:
 											const TArray<FString>& ExistingContainers,
 											TArray<FSharedOnDemandContainer>& Out);
 
+	TUniquePtr<FOnDemandContentInstaller>	Installer;
 	TUniquePtr<FOnDemandThread>				OnDemandHttpThread;
 
 	FSharedInstallCache						InstallCache;

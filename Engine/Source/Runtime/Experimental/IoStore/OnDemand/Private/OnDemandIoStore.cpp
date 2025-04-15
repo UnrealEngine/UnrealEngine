@@ -35,6 +35,7 @@
 #include "OnDemandHttpClient.h"
 #include "OnDemandHttpThread.h"
 #include "OnDemandInstallCache.h"
+#include "OnDemandContentInstaller.h"
 #include "OnDemandIoDispatcherBackend.h"
 #include "OnDemandPackageStoreBackend.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -394,6 +395,9 @@ FOnDemandIoStore::FOnDemandIoStore()
 {
 #if UE_ENABLE_REQUEST_THREAD
 	OnDemandHttpThread = MakeUnique<FOnDemandThread>();
+#if UE_ENABLE_IAD_REQUEST_THREAD
+	Installer = MakeUnique<FOnDemandContentInstaller>(*this, FOnDemandThread::Get());
+#endif
 #endif // UE_ENABLE_REQUEST_THREAD
 
 	FEncryptionKeyManager::Get().OnKeyAdded().AddRaw(this, &FOnDemandIoStore::OnEncryptionKeyAdded);
@@ -658,11 +662,14 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 #if !UE_BUILD_SHIPPING
 		if (InstallArgs)
 		{
-			Install(MoveTemp(InstallArgs.GetValue()), [](FOnDemandInstallResult InstallResult)
+			FEventRef InstallDone;
+			Install(MoveTemp(InstallArgs.GetValue()), [&InstallDone](FOnDemandInstallResult InstallResult)
 			{
 				UE_CLOG(!InstallResult.Status.IsOk(), LogIoStoreOnDemand, Error,
 					TEXT("Failed to install content, reason '%s'"), *InstallResult.Status.ToString());
+				InstallDone->Trigger();
 			});
+			InstallDone->Wait();
 		}
 #endif
 	}
@@ -737,10 +744,18 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	
-	FSharedInternalInstallRequest InstallRequest = MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(
+#if UE_ENABLE_IAD_REQUEST_THREAD
+	FSharedInternalInstallRequest InstallRequest = Installer->Enqueue(
 		MoveTemp(Args),
 		MoveTemp(OnCompleted),
 		MoveTemp(OnProgress));
+
+	return FOnDemandInstallRequest(AsWeak(), InstallRequest);
+#else
+	FSharedInternalInstallRequest InstallRequest = MakeShared<FOnDemandInternalInstallRequest, ESPMode::ThreadSafe>(
+			MoveTemp(Args),
+			MoveTemp(OnCompleted),
+			MoveTemp(OnProgress));
 
 	{
 		UE::TUniqueLock Lock(RequestMutex);
@@ -750,6 +765,7 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 	TryEnterTickLoop();
 
 	return FOnDemandInstallRequest(AsWeak(), InstallRequest);
+#endif
 }
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
@@ -1337,6 +1353,17 @@ FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 			{
 				EnumAddFlags(Container->Flags, EOnDemandContainerFlags::WithSoftReferences);
 			}
+
+			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(NAME_None);
+			if (HostGroup.IsResolved() == false)
+			{
+				TIoStatusOr<FIASHostGroup> NewGroup = FHostGroupManager::Get().Register(NAME_None, Container->HostGroup.Hosts());
+				if (NewGroup.IsOk())
+				{
+					HostGroup = NewGroup.ConsumeValueOrDie();
+				}
+			}
+			Container->IasHostGroup = HostGroup; 
 		}
 
 		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::Encrypted) &&
@@ -1591,10 +1618,6 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 	}
 
 	// Download all chunks
-	
-#if UE_ENABLE_IAD_REQUEST_THREAD
-	std::atomic<int32> ConcurrentRequests = 0;
-#else
 	const int32 MaxConcurrentRequests = 16;
 	int32 ConcurrentRequests = 0;
 
@@ -1609,7 +1632,6 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 		Status = FIoStatusBuilder(EIoErrorCode::InvalidCode) << TEXT("Failed to initialize HTTP client");
 		return OutResult;
 	}
-#endif // UE_ENABLE_IAD_REQUEST_THREAD
 
 	uint64 TotalChunkCount		= 0;
 	uint64 TotalBytes			= 0;
@@ -1672,42 +1694,6 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 
 				++ConcurrentRequests;
 
-#if UE_ENABLE_IAD_REQUEST_THREAD
-				FOnDemandThread::Get().IssueRequest(FOnDemandChunkInfo(Kv.Key, ChunkEntry), FIoOffsetAndLength(), EIoDispatcherPriority::IoDispatcherPriority_High,
-					[this, &ConcurrentRequests, ChunkEntry, &OutResult, &InstallRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
-					{
-						--ConcurrentRequests;
-
-						if (!OutResult.Status.IsOk())
-						{
-							// A different request already failed, don't stomp the status if this one succeeded
-							return;
-						}
-
-						if (!IsHttpStatusOk(StatusCode))
-						{
-							OutResult.Status = FIoStatus(EIoErrorCode::ReadError) << FString::Printf(TEXT("HTTP Status %u, "), StatusCode) << ErrorReason;
-							return;
-						}
-
-						const FIoHash ChunkHash = FIoHash::HashBuffer(Data.GetView());
-						if (ChunkHash != ChunkEntry.Hash)
-						{
-							OutResult.Status = FIoStatus(EIoErrorCode::ReadError, TEXTVIEW("Hash mismatch"));
-							return;
-						}
-						
-						OutResult.Status = InstallCache->PutChunk(MoveTemp(Data), ChunkHash);
-						if (!OutResult.Status.IsOk())
-						{
-							return;
-						}
-
-						// TODO: Is this good enough progress or should it be fine grained bytes from the HttpClient?
-						OutResult.Progress.CurrentInstallSize += ChunkEntry.EncodedSize;
-						ProgressInstallRequest(InstallRequest, OutResult.Progress);
-					});
-#else
 				HttpClient->Get(
 					Container.HostGroup,
 					Private::GetChunkUrl(Container, ChunkEntry, ChunkUrl).ToView(),
@@ -1764,19 +1750,11 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(FOnDemandInternalIns
 
 					return OutResult;
 				}
-#endif //UE_ENABLE_IAD_REQUEST_THREAD
 			}
 		}
 
-#if UE_ENABLE_IAD_REQUEST_THREAD
-		while (ConcurrentRequests > 0)
-		{
-			FPlatformProcess::SleepNoStats(0.0f);
-		}
-#else
 		while (HttpClient->Tick())
 			;
-#endif //UE_ENABLE_IAD_REQUEST_THREAD
 	}
 
 	if (Status.IsOk() == false)
@@ -2291,6 +2269,9 @@ void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest Instal
 {
 	check(InstallRequest.IsValid());
 
+#if UE_ENABLE_IAD_REQUEST_THREAD
+	Installer->Cancel(InstallRequest);
+#else
 	// Cancel the request if the error code is unknown otherwise the request will be completed in the tick loop 
 	EIoErrorCode Expected = EIoErrorCode::Unknown;
 	if (InstallRequest->ErrorCode.compare_exchange_strong(Expected, EIoErrorCode::Cancelled))
@@ -2303,14 +2284,19 @@ void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest Instal
 		};
 		CompleteInstallRequest(InstallRequest, MoveTemp(InstallResult));
 	}
+#endif
 }
 
 void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority)
 {
+#if UE_ENABLE_IAD_REQUEST_THREAD
+	Installer->UpdatePriority(InstallRequest, NewPriority);
+#else
 	{
 		UE::TUniqueLock Lock(RequestMutex);
 		InstallRequest->Args.Priority = NewPriority;
 	}
+#endif
 }
 
 FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const

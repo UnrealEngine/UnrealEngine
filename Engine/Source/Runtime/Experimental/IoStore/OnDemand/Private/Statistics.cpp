@@ -329,6 +329,17 @@ CSV_DEFINE_STAT(Ias, HttpBandwidthMpbs);
 CSV_DEFINE_STAT(Ias, HttpDurationMsAvg);
 CSV_DEFINE_STAT(Ias, HttpDurationMsMax);
 
+////////////////////////////////////////////////////////////////////////////////
+// TRACE STATS IAD
+FIncrementalVariance	GInstallCacheHitRatio;
+FCounterAtomicInt		GTotalInstallCount(TEXT("Iad/InstallCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GInflightInstallCount(TEXT("Iad/InflightInstallCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalDownloadedChunkCount(TEXT("Iad/DownloadedChunks"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalDownloadedChunkBytes(TEXT("Iad/DownloadedBytes"), TraceCounterDisplayHint_Memory);
+//FCounterAtomicFloat	GTotalInstallDurationSeconds(TEXT("Iad/TotalInstallDurationSeconds"), TraceCounterDisplayHint_None);
+//FCounterAtomicFloat	GAvgInstallCacheHitRatio(TEXT("Iad/AvgInstallCacheHitRatio"), TraceCounterDisplayHint_None);
+
+////////////////////////////////////////////////////////////////////////////////
 static FOnDemandIoBackendStats* GStatistics = nullptr;
 static FDelegateHandle GStatisticsEndFrameDelegateHandle;
 static FDelegateHandle GStatisticsOnScreenDelegateHandle;
@@ -938,6 +949,28 @@ void FOnDemandIoBackendStats::OnHttpCdnCacheReply(int32 Reply)
 	case 0:		GHttpCdnCacheMiss += 1;		break;
 	default:	GHttpCdnCacheHit += 1;		break;
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FOnDemandContentInstallerStats::OnRequestEnqueued()
+{
+	GInflightInstallCount.Add(1);
+}
+
+void FOnDemandContentInstallerStats::OnRequestCompleted(
+		uint64 RequestedChunkCount,
+		uint64 RequestedBytes,
+		uint64 DownloadedChunkCount,
+		uint64 DownloadedBytes,
+		double DurationSeconds) 
+{
+	GInflightInstallCount.Add(-1);
+	GTotalInstallCount.Add(1);
+	GTotalDownloadedChunkCount.Add(DownloadedChunkCount);
+	GTotalDownloadedChunkBytes.Add(DownloadedBytes);
+	//GTotalInstallDurationSeconds.Add(DurationSeconds);
+	GInstallCacheHitRatio.Increment(double(DownloadedBytes) / double(RequestedBytes));
+	//GAvgInstallCacheHitRatio.Set(GInstallCacheHitRatio.GetMean());
 }
 
 } // namespace UE::IoStore

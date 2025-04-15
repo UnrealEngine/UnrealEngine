@@ -29,6 +29,7 @@ struct FAvailableEndPoints;
 #	define IAS_STATISTICS_IMPL(...) { return __VA_ARGS__; }
 #endif
 
+////////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackendStats
 {
 public:
@@ -78,6 +79,19 @@ private:
 #if IAS_WITH_STATISTICS
 	const FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS
+};
+
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandContentInstallerStats
+{
+public:
+	static void OnRequestEnqueued() IAS_STATISTICS_IMPL()
+	static void OnRequestCompleted(
+		uint64 RequestedChunkCount,
+		uint64 RequestedBytes,
+		uint64 DownloadedChunkCount,
+		uint64 DownloadedBytes,
+		double DurationSeconds) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

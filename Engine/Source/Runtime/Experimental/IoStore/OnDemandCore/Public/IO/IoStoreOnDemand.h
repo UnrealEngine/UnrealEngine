@@ -105,6 +105,7 @@ public:
 
 private:
 	friend class FOnDemandIoStore;
+	friend class FOnDemandContentInstaller;
 	FSharedInternalContentHandle Handle;
 };
 
