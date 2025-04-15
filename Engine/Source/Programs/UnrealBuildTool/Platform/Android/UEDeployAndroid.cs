@@ -3909,7 +3909,7 @@ namespace UnrealBuildTool
 
 		private void CreateGradlePropertiesFiles(AndroidToolChain ToolChain, UnrealArch Arch, int MinSDKVersion, int TargetSDKVersion, string CompileSDKVersion, string BuildToolsVersion, string PackageName,
 			string? DestApkName, string NDKArch, string UnrealBuildFilesPath, string GameBuildFilesPath, string UnrealBuildGradleAppPath, string UnrealBuildPath, string UnrealBuildGradlePath,
-			bool bForDistribution, bool bIsEmbedded, List<string> OBBFiles)
+			bool bForDistribution, bool bIsEmbedded, List<string> OBBFiles, bool bJavaPerfettoMarkers)
 		{
 			// Create gradle.properties
 			StringBuilder GradleProperties = new StringBuilder();
@@ -4151,8 +4151,6 @@ namespace UnrealBuildTool
 			GradleBuildAdditionsContent.AppendLine("}");
 
 			String BuildGradleAdditionsDefault = "";
-			bool bJavaPerfettoMarkers = false;
-			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bJavaPerfettoMarkers", out bJavaPerfettoMarkers);
 			if (bJavaPerfettoMarkers)
 			{
 				BuildGradleAdditionsDefault = @"
@@ -4229,6 +4227,19 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 		private bool GetDontBundleLibrariesInAPK(UnrealTargetConfiguration Configuration, bool bIsArchive, bool bIsFromUAT, bool bVerbose = false)
 		{
 			return GetDontBundleLibrariesInAPK(ProjectFile, ForceDontBundleLibrariesInAPK, Configuration, bIsArchive, bFromMSBuild, bIsFromUAT, bVerbose ? Logger : null);
+		}
+
+		private bool GetJavaPerfettoMarkers(ConfigHierarchy Ini, UnrealTargetConfiguration Configuration, bool bDistribution)
+		{
+			// Ship for distribution should not include markers
+			if (bDistribution && Configuration == UnrealTargetConfiguration.Shipping)
+			{
+				return false;
+			}
+
+			bool bJavaPerfettoMarkers = false;
+			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bJavaPerfettoMarkers", out bJavaPerfettoMarkers);
+			return bJavaPerfettoMarkers;
 		}
 
 		// Architecture remapping
@@ -4313,6 +4324,8 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 			bool bEnableBundle = BundleEnabled() && !bDisallowPackagingDataInApk;
 
 			bool bIsBuildMachine = Unreal.IsBuildMachine();
+
+			bool bJavaPerfettoMarkers = GetJavaPerfettoMarkers(Ini, Configuration, bForDistribution);
 
 			// do this here so we'll stop early if there is a problem with the SDK API level (cached so later calls will return the same)
 			string SDKAPILevel = GetSdkApiLevel(ToolChain);
@@ -5071,8 +5084,8 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				WriteJavaOBBDataFile(UnrealOBBDataFileName, PackageName, RequiredOBBFiles, CookFlavor, bPackageDataInsideApk, Arch);
 
 				// update GameActivity.java and GameApplication.java if out of date
-				UpdateGameActivity(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK);
-				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath);
+				UpdateGameActivity(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK, bJavaPerfettoMarkers);
+				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bJavaPerfettoMarkers);
 
 				// we don't actually need the SO for the bSkipGradleBuild case
 				string? SourceSOName = null;
@@ -5291,7 +5304,7 @@ popd
 				File.WriteAllText(LocalPropertiesFilename, LocalProperties.ToString());
 
 				CreateGradlePropertiesFiles(ToolChain, Arch, MinSDKVersion, TargetSDKVersion, CompileSDKVersion, BuildToolsVersion, PackageName, DestApkName, NDKArch,
-					UnrealBuildFilesPath, GameBuildFilesPath, UnrealBuildGradleAppPath, UnrealBuildPath, UnrealBuildGradlePath, bForDistribution, bSkipGradleBuild, RequiredOBBFiles);
+					UnrealBuildFilesPath, GameBuildFilesPath, UnrealBuildGradleAppPath, UnrealBuildPath, UnrealBuildGradlePath, bForDistribution, bSkipGradleBuild, RequiredOBBFiles, bJavaPerfettoMarkers);
 
 				if (!bSkipGradleBuild)
 				{
@@ -6085,7 +6098,7 @@ popd
 			return "empty";
 		}
 
-		private void UpdateGameActivity(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK)
+		private void UpdateGameActivity(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK, bool bJavaPerfettoMarkers)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameActivity.java.template");
 			string DestFilename = Path.Combine(UnrealBuildPath, "src", "com", "epicgames", "unreal", "GameActivity.java");
@@ -6168,8 +6181,6 @@ import java.util.Collection;
 					break;
 			}
 
-			bool bJavaPerfettoMarkers = false;
-			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bJavaPerfettoMarkers", out bJavaPerfettoMarkers);
 			if (bJavaPerfettoMarkers)
 			{
 				GameActivityImportAdditionsDefault += "import androidx.tracing.Trace;\n";
@@ -6303,13 +6314,19 @@ import java.util.Collection;
 			}
 		}
 
-		private void UpdateGameApplication(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath)
+		private void UpdateGameApplication(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bJavaPerfettoMarkers)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameApplication.java.template");
 			string DestFilename = Path.Combine(UnrealBuildPath, "src", "com", "epicgames", "unreal", "GameApplication.java");
 
+			String GameApplicationImportAdditionsDefault = "";
+			if (bJavaPerfettoMarkers)
+			{
+				GameApplicationImportAdditionsDefault += "import androidx.tracing.Trace;\n";
+			}
+
 			Dictionary<string, string> Replacements = new Dictionary<string, string>{
-				{ "//$${gameApplicationImportAdditions}$$", UPL!.ProcessPluginNode(NDKArch, "gameApplicationImportAdditions", "")},
+				{ "//$${gameApplicationImportAdditions}$$", UPL!.ProcessPluginNode(NDKArch, "gameApplicationImportAdditions", GameApplicationImportAdditionsDefault)},
 				{ "//$${gameApplicationOnCreateAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationOnCreateAdditions", "")},
 				{ "//$${gameApplicationAttachBaseContextAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationAttachBaseContextAdditions", "")},
 				{ "//$${gameApplicationOnLowMemoryAdditions}$$", UPL.ProcessPluginNode(NDKArch, "gameApplicationOnLowMemoryAdditions", "")},
@@ -6326,18 +6343,61 @@ import java.util.Collection;
 			{
 				string SrcLine = TemplateSrc[LineIndex];
 				bool Changed = false;
-				foreach (KeyValuePair<string, string> KVP in Replacements)
+
+				if (!bJavaPerfettoMarkers)
 				{
-					if (SrcLine.Contains(KVP.Key))
+					if (SrcLine.StartsWith("Trace."))
 					{
-						SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+						TemplateSrc[LineIndex] = "";
 						Changed = true;
+						TemplateChanged = true;
 					}
 				}
-				if (Changed)
+
+				if (!Changed)
 				{
-					TemplateSrc[LineIndex] = SrcLine;
-					TemplateChanged = true;
+					foreach (KeyValuePair<string, string> KVP in Replacements)
+					{
+						if (SrcLine.Contains(KVP.Key))
+						{
+							if (bJavaPerfettoMarkers)
+							{
+								SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+							}
+							else
+							{
+								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
+								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
+								{
+									String Addition = KVP.Value;
+									do
+									{
+										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
+										if (TraceEndIndex < 0)
+										{
+											Addition = Addition.Substring(0, TraceStartIndex);
+										}
+										else
+										{
+											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
+										}
+										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
+									} while (TraceStartIndex >= 0);
+									SrcLine = SrcLine.Replace(KVP.Key, Addition);
+								}
+								else
+								{
+									SrcLine = SrcLine.Replace(KVP.Key, KVP.Value);
+								}
+							}
+							Changed = true;
+						}
+					}
+					if (Changed)
+					{
+						TemplateSrc[LineIndex] = SrcLine;
+						TemplateChanged = true;
+					}
 				}
 			}
 

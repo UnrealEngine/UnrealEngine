@@ -1,11 +1,11 @@
 #!/bin/bash
 
 # compiles the .java into .class
-javac -d classes src/*.java
+javac -d classes src/*.java ../../Java/src/com/epicgames/unreal/CRToken.java
 
 pushd classes
 # makes the jar from the class
-jar cfe ../bin/ConfigRulesTool.jar ConfigRulesTool *.class
+jar cfe ../bin/ConfigRulesTool.jar ConfigRulesTool *.class com/epicgames/unreal/CRToken.class
 popd
 
 # creates the .app standalone with the previously generated jar

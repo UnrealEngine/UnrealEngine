@@ -198,6 +198,7 @@ import java.util.TimeZone;
 import java.util.UUID;
 import java.io.ByteArrayOutputStream;
 
+import com.epicgames.unreal.CRToken;
 import com.epicgames.unreal.GooglePlayLicensing;
 
 // Console commands listener, only for debug builds
@@ -370,6 +371,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	private Lock SystemInfoLogsLock = new ReentrantLock();
 	private Lock ProcessSystemInfoLock = new ReentrantLock();
 	protected boolean ConfigRulesRunResult = true;
+	protected java.security.Key ConfigRulesKey = null;
+	protected java.security.Key ConfigRulesCacheKey = null;
+	protected byte[] ConfigRulesBytesAssets = null;
+	protected byte[] ConfigRulesBytesInternal = null;
+	protected byte[] ConfigRulesBytesExternal = null;
 	protected long ConfigRulesCRC = 0;
 	protected long ConfigRulesVarsCRC = 0;
 	protected Map<String, String> ConfigRulesVars = null;
@@ -1148,7 +1154,7 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 		ByteBuffer buffer = ByteBuffer.wrap(bytesToDecompress);
 		int signature = buffer.getShort();
-		if (signature != 0x39d8)
+		if (signature != 0x39d8 && signature != 0x39da)
 		{
 			Log.debug("configrulesversion: token ("+signature+")");
 			return -1;
@@ -1170,12 +1176,120 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		return new SecretKeySpec(salt, "AES");
 	}
 
-	private InputStream getConfigRulesDecompressed(byte[] bytesToDecompress)
+	class ByteArrayInputStream2 extends InputStream
+	{
+		private byte[] data;
+		private int pos;
+		private int mark;
+
+		public ByteArrayInputStream2(byte[] data)
+		{
+			this.data = data;
+			this.pos = 0;
+			this.mark = 0;
+		}
+
+		@Override
+		public int read() throws IOException
+		{
+			if (pos < data.length)
+			{
+	            return data[pos++] & 0xff;
+			}
+			return -1;
+		}
+
+		public int peek() throws IOException
+		{
+			if (pos < data.length)
+			{
+				return data[pos] & 0xff;
+			}
+			return -1;
+		}
+
+		public int read(byte[] buffer, int offset, int length)
+		{
+			int count = Math.min(data.length, pos + length) - pos;
+			count = (offset + count > buffer.length) ? buffer.length - offset : count;
+
+			System.arraycopy(data, pos, buffer, offset, count);
+			pos += count;
+			return count;
+		}
+
+		public int readShort() throws IOException
+		{
+			return (read() << 8) | read();
+		}
+
+		public int readInt() throws IOException
+		{
+			return (read() << 24) | (read() << 16) | (read() << 8) | read();
+		}
+
+		@Override
+		public int available() throws IOException
+		{
+			return data.length - pos;
+	    }
+
+		public int seek(int position)
+		{
+			if (position >= 0 && position < data.length)
+			{
+				pos = position;
+			}
+			return pos;
+		}
+
+		public int getPosition()
+		{
+			return pos;
+		}
+
+		@Override
+		public void close() throws IOException
+		{
+			data = null;
+			pos = -1;
+		}
+
+		@Override
+		public boolean markSupported()
+		{
+			return true;
+		}
+
+		@Override
+		public synchronized void mark(int readlimit)
+		{
+			mark = pos;
+		}
+
+		@Override
+		public synchronized void reset() throws IOException
+		{
+			pos = mark;
+		}
+
+		@Override
+		public long skip(long n) throws IOException
+		{
+			long skipped = Math.min(n, available());
+			pos += skipped;
+			return skipped;
+	    }
+	}
+
+	private ByteArrayInputStream2 getConfigRulesDecompressed(byte[] bytesToDecompress)
 	{
 		if (bytesToDecompress == null)
 		{
 			return null;
 		}
+
+Trace.beginSection("getCRDecompressed");
 
 		int headerSize = 2 + 4 + 4;
 		int sizeCompressed = bytesToDecompress.length - headerSize;
@@ -1188,9 +1302,9 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 		// validate signature
 		int signature = buffer.getShort();
-		if (signature != 0x39d8)
+		if (signature != 0x39d8 && signature != 0x39da)
 		{
-			Log.debug("failed sig ");
+			Log.debug("failed sig");
 			return null;
 		}
 		int version = buffer.getInt();
@@ -1198,37 +1312,48 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		byte[] bytesDecompressed = new byte[sizeUncompressed];
 
 		// decrypt if key provided
-		try
+		if (ConfigRulesKey != null)
 		{
-			Field keyField = this.getClass().getDeclaredField("CONFIGRULES_KEY");
-			String key = (String)keyField.get(this);
-
-			Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
-			cipher.init(Cipher.DECRYPT_MODE, generateAESKey(key));
-			byte[] decrypted = cipher.doFinal(bytesToDecompress, headerSize, sizeCompressed);
-			sizeCompressed = decrypted.length;
-
-			// decompress it
-			Inflater inflater = new Inflater();
-			inflater.setInput(decrypted, 0, sizeCompressed);
-			int resultLength = inflater.inflate(bytesDecompressed);
-			inflater.end();
-			if (resultLength != sizeUncompressed)
+			try
 			{
-				Log.debug("1 unexpected size ("+resultLength+", "+sizeUncompressed+")");
-				return null;
+Trace.beginSection("decrypt");
+				Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
+				cipher.init(Cipher.DECRYPT_MODE, ConfigRulesKey);
+				byte[] decrypted = cipher.doFinal(bytesToDecompress, headerSize, sizeCompressed);
+				sizeCompressed = decrypted.length;
+Trace.endSection();  // decrypt
+
+				// decompress it
+Trace.beginSection("decompress");
+				Inflater inflater = new Inflater();
+				inflater.setInput(decrypted, 0, sizeCompressed);
+				int resultLength = inflater.inflate(bytesDecompressed);
+				inflater.end();
+Trace.endSection();  // decompress
+				if (resultLength != sizeUncompressed)
+				{
+					Log.debug("1 unexpected size ("+resultLength+", "+sizeUncompressed+")");
+					return null;
+				}
+			}
+			catch (Exception e)
+			{
+Trace.endSection();  // paired
+				Log.debug("failed " + e.toString());
+				ConfigRulesKey = null;
 			}
 		}
-		catch (Exception e)
+		if (ConfigRulesKey == null)
 		{
-			Log.debug("failed "+e.toString());
 			// decompress it without decrypting
 			try
 			{
+Trace.beginSection("decompress");
 				Inflater inflater = new Inflater();
 				inflater.setInput(bytesToDecompress, headerSize, sizeCompressed);
 				int resultLength = inflater.inflate(bytesDecompressed);
 				inflater.end();
+Trace.endSection();  // decompress
 				if (resultLength != sizeUncompressed)
 				{
 					Log.debug("2 unexpected size ("+resultLength+", "+sizeUncompressed+")");
@@ -1237,65 +1362,48 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 			}
 			catch (Exception ee)
 			{
-				Log.debug("failed "+ee.toString());
+Trace.endSection();  // paired
+				Log.debug("failed " + ee.toString());
 				return null;
 			}
 		}
+Trace.endSection();  // getCRDecompressed
 
 		// now provide a BufferedReader for final buffer
-		InputStream inputStream = null;
+		ByteArrayInputStream2 inputStream = null;
 		try
 		{
-			inputStream = new ByteArrayInputStream(bytesDecompressed);
+			inputStream = new ByteArrayInputStream2(bytesDecompressed);
 			return inputStream;
 		}
 		catch (Exception e)
 		{
 			Log.debug("failed "+e.toString());
-        }
+		}
 		return null;
 	}
 
 	// returns InputStream to most up to date version of configrules
-	private InputStream getConfigRulesStream(String ProjectName)
+	private byte[] getBestConfigRulesData(String ProjectName)
 	{
 		ConfigRulesVersion = -1;
 		ConfigRulesCRC = 0;
 		ConfigRulesStatus = "";
 
-		long assetsCRC = 0;
-		long internalCRC = 0;
-		long externalCRC = 0;
+Trace.beginSection("loadVersions");
+		byte[] configBytesAssets = ConfigRulesBytesAssets != null ? ConfigRulesBytesAssets : getByteArrayFromAssets("configrules.bin.png");
+		byte[] configBytesInternal = ConfigRulesBytesInternal != null ? ConfigRulesBytesInternal : getByteArrayFromFile(InternalFilesDir + "configrules.bin.png");
+		byte[] configBytesExternal = ConfigRulesBytesExternal != null ? ConfigRulesBytesExternal : getByteArrayFromFile(android.os.Environment.getExternalStorageDirectory().getAbsolutePath() + "/UnrealGame/" + ProjectName + "/configrules.bin.png");
+		ConfigRulesBytesAssets = null;
+		ConfigRulesBytesInternal = null;
+		ConfigRulesBytesExternal = null;
+Trace.endSection();  // loadVersions
 
-		byte[] configBytesAssets = getByteArrayFromAssets("configrules.bin.png");
-		byte[] configBytesInternal = getByteArrayFromFile(InternalFilesDir + "configrules.bin.png");
-		byte[] configBytesExternal = getByteArrayFromFile(android.os.Environment.getExternalStorageDirectory().getAbsolutePath() + "/UnrealGame/" + ProjectName + "/configrules.bin.png");
-
-		if (configBytesAssets != null)
-		{
-			CRC32 crc = new CRC32();
-			crc.update(configBytesAssets);
-			assetsCRC = crc.getValue();
-		}
-
-		if (configBytesInternal != null)
-		{
-			CRC32 crc = new CRC32();
-			crc.update(configBytesInternal);
-			internalCRC = crc.getValue();
-			Log.debug(String.format("CRC32: %08X", internalCRC));
-		}
-
-		if (configBytesExternal != null)
-		{
-			CRC32 crc = new CRC32();
-			crc.update(configBytesExternal);
-			externalCRC = crc.getValue();
-		}
-
+Trace.beginSection("getVersionCodes");
 		int assetsVersion = getConfigRulesVersion(configBytesAssets);
 		int internalVersion = getConfigRulesVersion(configBytesInternal);
 		int externalVersion = getConfigRulesVersion(configBytesExternal);
+Trace.endSection();
 
 		// is there one at all?
 		if (assetsVersion == -1 && internalVersion == -1 && externalVersion == -1)
@@ -1304,53 +1412,57 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 			return null;
 		}
 
-		InputStream result = null;
+Trace.beginSection("pickVersion");
+		byte[] result = null;
 		if (CommandLineFlags.containsKey("noconfigrulesdownload"))
 		{
 			ConfigRulesVersion = assetsVersion;
-			ConfigRulesCRC = assetsCRC;
-			result = getConfigRulesDecompressed(configBytesAssets);
+			result = configBytesAssets;
 		}
 		else if (assetsVersion >= internalVersion && assetsVersion >= externalVersion)
 		{
 			ConfigRulesVersion = assetsVersion;
-			ConfigRulesCRC = assetsCRC;
-			result = getConfigRulesDecompressed(configBytesAssets);
+			result = configBytesAssets;
 		}
 		else if (internalVersion >= assetsVersion && internalVersion >= externalVersion)
 		{
 			ConfigRulesVersion = internalVersion;
-			ConfigRulesCRC = internalCRC;
-			result = getConfigRulesDecompressed(configBytesInternal);
+			result = configBytesInternal;
 			if (result == null && assetsVersion != -1)
 			{
 				Log.debug("using assets rule: ");
 				File internalconfigFile = new File(InternalFilesDir + "configrules.bin.png");
 				internalconfigFile.delete();
 				ConfigRulesVersion = assetsVersion;
-				ConfigRulesCRC = assetsCRC;
-				result = getConfigRulesDecompressed(configBytesAssets);
+				result = configBytesAssets;
 			}
 		}
 		else
 		{
 			ConfigRulesVersion = externalVersion;
-			ConfigRulesCRC = externalCRC;
-			result = getConfigRulesDecompressed(configBytesExternal);
+			result = configBytesExternal;
 			if (result == null && internalVersion != -1)
 			{
 				ConfigRulesVersion = internalVersion;
-				ConfigRulesCRC = internalCRC;
-				result = getConfigRulesDecompressed(configBytesInternal);
+				result = configBytesInternal;
 			}
 			if (result == null && assetsVersion != -1)
 			{
 				ConfigRulesVersion = assetsVersion;
-				ConfigRulesCRC = assetsCRC;
-				result = getConfigRulesDecompressed(configBytesAssets);
+				result = configBytesAssets;
 			}
 		}
-		if (result == null)
+Trace.endSection();
+
+		if (result != null)
+		{
+Trace.beginSection("calcCRC");
+			CRC32 crc = new CRC32();
+			crc.update(result);
+			ConfigRulesCRC = crc.getValue();
+Trace.endSection();
+		}
+		else
 		{
 			ConfigRulesVersion = -1;
 			ConfigRulesCRC = 0;
@@ -1617,6 +1729,260 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		TextureFormats += "ETC1";
     }
 
+	private void ConfigRules_ApplySets(ByteArrayInputStream2 reader, Map<String, String> variables, StringTable stringTable) throws IOException
+	{
+		int count = (int)reader.read();
+		while (count-- > 0)
+		{
+			int flags = (int)reader.read();
+			String key = stringTable.getString(reader.readShort());
+			String value = stringTable.getString(reader.readShort());
+
+			if ((flags & CRToken.SETVARFLAGS_EXPAND) > 0)
+			{
+				value = ExpandVariables(variables, value);
+			}
+
+			if ((flags & CRToken.SETVARFLAGS_APPEND) > 0)
+			{
+				if (variables.containsKey(key))
+				{
+					value = variables.get(key) + value;
+				}
+				variables.put(key, value);
+			}
+			else
+			{
+				variables.put(key, value);
+			}
+		}
+	}
+
+	private void ConfigRules_ApplyClears(ByteArrayInputStream2 reader, Map<String, String> variables, StringTable stringTable) throws IOException
+	{
+		int count = reader.read();
+		while (count-- > 0)
+		{
+			String key = stringTable.getString(reader.readShort());
+			variables.remove(key);
+		}
+	}
+
+	private boolean ConfigRules_EvalConditions(ByteArrayInputStream2 byteread, Map<String, String> variables, StringTable stringTable) throws IOException
+	{
+		boolean bConditionTrue = true;
+		boolean bSourceIsCommandLine = false;
+		String PreviousRegexMatch = "";
+
+		int groups = byteread.read();
+		while (bConditionTrue && groups-- > 0)
+		{
+			int sourceToken = byteread.read();
+			String Source = stringTable.getString(byteread.readShort());
+			int compareToken = byteread.read();
+			String MatchString = stringTable.getString(byteread.readShort());
+
+			switch (sourceToken)
+			{
+				case CRToken.SOURCE_LITERAL:
+					Source = variables.getOrDefault(Source, Source);
+					break;
+
+				case CRToken.SOURCE_PREVREGEX:
+					Source = PreviousRegexMatch;
+					break;
+
+				case CRToken.SOURCE_COMMANDLINE:
+					bSourceIsCommandLine = true;
+					Source = CommandLineFull;
+					break;
+
+				case CRToken.SOURCE_EXIST:
+					Source = MatchString;
+					break;
+
+				default:
+					SystemInfo_Log("ConfigRules: unknown source token!");
+					bConditionTrue = false;
+					continue;
+			}
+
+			// deal with ignore compares
+			if (compareToken >= CRToken.COMPARE_IGNORE)
+			{
+				compareToken -= CRToken.COMPARE_IGNORE;
+				Source = Source.toLowerCase();
+				// MatchString is already lowercase from parser
+			}
+
+			// continue if passes, break for failure
+			switch (compareToken)
+			{
+				case CRToken.COMPARE_EXIST:
+					if (variables.containsKey(Source))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_NOTEXIST:
+					if (!variables.containsKey(Source))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_EQUAL:
+					if (bSourceIsCommandLine)
+					{
+						if (CommandLineFlags.containsKey(MatchString))
+						{
+							continue;
+						}
+					}
+					else if (Source.equals(MatchString))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_NOTEQUAL:
+					if (bSourceIsCommandLine)
+					{
+						if (!CommandLineFlags.containsKey(MatchString))
+						{
+							continue;
+						}
+					}
+					else if (!Source.equals(MatchString))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_STARTS:
+					if (Source.startsWith(MatchString))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_CONTAINS:
+					if (Source.contains(MatchString))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_ENDS:
+					if (Source.endsWith(MatchString))
+					{
+						continue;
+					}
+					break;
+
+				case CRToken.COMPARE_REGEX:
+					{
+						Pattern pattern = Pattern.compile(MatchString);
+						Matcher matcher = pattern.matcher(Source);
+						if (matcher.find())
+						{
+							int groupCount = matcher.groupCount();
+							PreviousRegexMatch = matcher.group(groupCount >= 1 ? 1 : 0);
+							continue;
+						}
+					}
+					break;
+
+				default:
+					{
+						boolean bNumericOperands = true;
+						float SourceFloat = 0.0f;
+						float MatchFloat = 0.0f;
+
+						// convert source and match to float if numeric
+						try
+						{
+							SourceFloat = Float.parseFloat(Source);
+						}
+						catch (NumberFormatException ne)
+						{
+							bNumericOperands = false;
+						}
+						try
+						{
+							MatchFloat = Float.parseFloat(MatchString);
+						}
+						catch (NumberFormatException ne)
+						{
+							bNumericOperands = false;
+						}
+
+						switch (compareToken)
+						{
+							case CRToken.COMPARE_VEQUAL:
+								{
+									boolean bSourceMatchEqual = Math.abs(SourceFloat - MatchFloat) < 0.00001f;
+									if ((bNumericOperands && bSourceMatchEqual) || (!bNumericOperands && (Source.compareTo(MatchString) == 0)))
+									{
+										continue;
+									}
+								}
+								break;
+
+							case CRToken.COMPARE_VNOTEQUAL:
+								{
+									boolean bSourceMatchEqual = Math.abs(SourceFloat - MatchFloat) < 0.00001f;
+									if ((bNumericOperands && !bSourceMatchEqual) || (!bNumericOperands && (Source.compareTo(MatchString) != 0)))
+									{
+										continue;
+									}
+								}
+								break;
+
+							case CRToken.COMPARE_LESS:
+								if ((bNumericOperands && (SourceFloat < MatchFloat)) || (!bNumericOperands && (Source.compareTo(MatchString) < 0)))
+								{
+									continue;
+								}
+								break;
+
+							case CRToken.COMPARE_LESSEQUAL:
+								if ((bNumericOperands && (SourceFloat <= MatchFloat)) || (!bNumericOperands && (Source.compareTo(MatchString) <= 0)))
+								{
+									continue;
+								}
+								break;
+
+							case CRToken.COMPARE_GREATER:
+								if ((bNumericOperands && (SourceFloat > MatchFloat)) || (!bNumericOperands && (Source.compareTo(MatchString) > 0)))
+								{
+									continue;
+								}
+								break;
+
+							case CRToken.COMPARE_GREATEREQUAL:
+								if ((bNumericOperands && (SourceFloat >= MatchFloat)) || (!bNumericOperands && (Source.compareTo(MatchString) >= 0)))
+								{
+									continue;
+								}
+								break;
+
+							default:
+								SystemInfo_Log("ConfigRules: unknown compare token!");
+								bConditionTrue = false;
+								continue;
+						}
+					}
+					break;
+			}
+
+			// failed comparison
+			bConditionTrue = false;
+		}
+		return bConditionTrue;
+	}
+
 	// removes the entry and exit from ends of the string if present and paired
 	private String RemoveSurrounds(String input, String entry, String exit)
 	{
@@ -1845,6 +2211,54 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 					break;
 				}
 			}
+			else if (CompareType.equals("CMP_Starts"))
+			{
+				if (!Source.startsWith(MatchString))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
+			else if (CompareType.equals("CMP_Contains"))
+			{
+				if (!Source.contains(MatchString))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
+			else if (CompareType.equals("CMP_Ends"))
+			{
+				if (!Source.endsWith(MatchString))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
+			else if (CompareType.equals("CMP_StartsIgnore"))
+			{
+				if (!Source.toLowerCase().startsWith(MatchString.toLowerCase()))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
+			else if (CompareType.equals("CMP_ContainsIgnore"))
+			{
+				if (!Source.toLowerCase().contains(MatchString.toLowerCase()))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
+			else if (CompareType.equals("CMP_EndsIgnore"))
+			{
+				if (!Source.toLowerCase().endsWith(MatchString.toLowerCase()))
+				{
+					bConditionTrue = false;
+					break;
+				}
+			}
 			else if (CompareType.equals("CMP_Regex"))
 			{
 				Pattern pattern = Pattern.compile(MatchString);
@@ -1953,6 +2367,53 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		}
 
 		return bConditionTrue;
+	}
+
+	private class StringTable
+	{
+		private int count = 0;
+		private int stringLen = 0;
+		private int[] offsets = null;
+		private int[] lengths = null;
+		private byte[] data = null;
+
+		public boolean Init(ByteArrayInputStream2 stream)
+		{
+			try
+			{
+				count = stream.readShort();
+				stringLen = stream.readShort();
+
+				offsets = new int[count];
+				for (int i=0; i<count; i++)
+				{
+					offsets[i] = stream.readShort();
+				}
+
+				lengths = new int[count];
+				for (int i=0; i<count; i++)
+				{
+					lengths[i] = stream.readShort();
+				}
+
+				data = new byte[stringLen];
+				stream.read(data, 0, stringLen);
+			}
+			catch (Exception e)
+			{
+				return false;
+			}
+			return true;
+		}
+
+		public String getString(int index)
+		{
+			if (index < 0 || index >= count)
+			{
+				return null;
+			}
+			return new String(data, offsets[index], lengths[index], StandardCharsets.UTF_8);
+		}
 	}
 
 	protected void processSystemInfo(Lock lock)
@@ -2146,7 +2607,35 @@ Trace.endSection();
 			lock.unlock();
 		}
 
+Trace.beginSection("ReadCRFiles");
+		ConfigRulesBytesAssets = getByteArrayFromAssets("configrules.bin.png");
+//		ConfigRulesBytesInternal = getByteArrayFromFile(InternalFilesDir + "configrules.bin.png");	// skip here since may be downloaded before runConfigRules
+		ConfigRulesBytesExternal = getByteArrayFromFile(android.os.Environment.getExternalStorageDirectory().getAbsolutePath() + "/UnrealGame/" + ProjectName + "/configrules.bin.png");
+Trace.endSection();
+
+Trace.beginSection("CRKey");
+		try
+		{
+			Field keyField = this.getClass().getDeclaredField("CONFIGRULES_KEY");
+			ConfigRulesKey = generateAESKey((String)keyField.get(this));
+		}
+		catch (Exception e)
+		{
+		}
+Trace.endSection();
+Trace.beginSection("CRCacheKey");
+		try
+		{
+			Field keyField = this.getClass().getDeclaredField("CONFIGRULES_CACHE_KEY");
+			ConfigRulesCacheKey = generateAESKey((String)keyField.get(this));
+		}
+		catch (Exception e)
+		{
+		}
+Trace.endSection();
+
 		// calculate a CRC to use for cache invalidation
+Trace.beginSection("CRVarCRC");
 		CRC32 crc32 = new CRC32();
 		for (Map.Entry<String, String> entry : variables.entrySet())
 		{
@@ -2154,6 +2643,7 @@ Trace.endSection();
 			crc32.update(entry.getValue().getBytes());
 		}
 		ConfigRulesVarsCRC = crc32.getValue();
+Trace.endSection();
 	}
 
 	protected boolean runConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
@@ -2178,19 +2668,10 @@ Trace.endSection();
 		int configRulesVersion = 0;
 		variables.put("configRulesVersion", Integer.toString(configRulesVersion));
 		BufferedReader reader = null;
-		InputStream stream = getConfigRulesStream(ProjectName);
-		if (stream != null)
-		{
-			try
-			{
-				reader = new BufferedReader(new InputStreamReader(stream));
-			}
-			catch (Exception e)
-			{
-				ConfigRulesStatus += "failed to create config rules reader. " + e;
-				reader = null;
-			}
-		}
+Trace.beginSection("getStream");
+		byte[] configRulesData = getBestConfigRulesData(ProjectName);
+		ByteArrayInputStream2 stream = null;
+Trace.endSection();  // getStream
 
 		Log.debug("$$$ configrules: start parsing");
 
@@ -2198,17 +2679,9 @@ Trace.endSection();
 		int configFlags = 0;
 		boolean bWriteCache = true;
 		boolean bClearCache = false;
-		java.security.Key cacheKey = null;
-		try
+		if (configRulesData != null)
 		{
-			Field keyField = this.getClass().getDeclaredField("CONFIGRULES_CACHE_KEY");
-			cacheKey = generateAESKey((String)keyField.get(this));
-		}
-		catch (Exception e)
-		{
-		}
-		if (reader != null)
-		{
+Trace.beginSection("CheckCache");
 			String configCacheFilename = InternalFilesDir + "configrules.cache";
 			byte[] cacheFileContents = getByteArrayFromFile(configCacheFilename);
 			if (cacheFileContents != null)
@@ -2228,19 +2701,22 @@ Trace.endSection();
 					SystemInfo_Log("read: " + String.format("%d, %08X, %08X", cacheVersion, cacheRulesCRC, cacheVarsCRC));
 					if (cacheVersion == ConfigRulesVersion && cacheRulesCRC == ConfigRulesCRC && cacheVarsCRC == ConfigRulesVarsCRC)
 					{
+Trace.beginSection("UseCache");
 						byte[] decrypted = null;
-						if (cacheKey != null)
+						if (ConfigRulesCacheKey != null)
 						{
+Trace.beginSection("CacheDecrypt");
 							try
 							{
 								Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
-								cipher.init(Cipher.DECRYPT_MODE, cacheKey);
+								cipher.init(Cipher.DECRYPT_MODE, ConfigRulesCacheKey);
 								decrypted = cipher.doFinal(cacheFileContents, headerSize, sizeEncrypted);
 							}
 							catch (Exception e)
 							{
 								SystemInfo_Log("configrules cache decrypt failure: " + e.toString());
 							}
+Trace.endSection();
 						}
 						else
 						{
@@ -2266,9 +2742,7 @@ Trace.endSection();
 									SystemInfo_LogMap("variables:", variables);
 								}
 
-								reader = null;
-								stream.close();
-								stream = null;
+								configRulesData = null;
 								bWriteCache = false;
 								configFlags = cacheFlags;
 							}
@@ -2278,18 +2752,310 @@ Trace.endSection();
 							}
 						}
 					}
+Trace.endSection();  // UseCache
 				}
+			}
+Trace.endSection();  // CheckCache
+		}
+
+		// need configrules decoded if still valid
+		boolean bPreparsed = false;
+		if (configRulesData != null)
+		{
+			// need the configrules data so decode it
+			stream = getConfigRulesDecompressed(configRulesData);
+			try
+			{
+				bPreparsed = stream.peek() < 0x20;
+			}
+			catch (Exception e)
+			{
+				stream = null;
 			}
 		}
 
-		// process the rules
-		if (reader != null)
+		// convert to lowercase once to check against chipset key
+		String hardwareCheck = variables.get("hardware").toLowerCase();
+
+		// deal with preparsed variant of configrules
+		if (bPreparsed)
 		{
-			// convert to lowercase once to check against chipset key
-			String hardwareCheck = variables.get("hardware").toLowerCase();
-			
+Trace.beginSection("Preparsed");
 			try
 			{
+				ByteArrayInputStream2 byteread = stream;
+
+				int version = byteread.readShort();
+				configRulesVersion = byteread.readShort();
+				variables.put("configRulesVersion", Integer.toString(configRulesVersion));
+				SystemInfo_Log("ConfigRules version: " + configRulesVersion);
+
+				StringTable stringTable = new StringTable();
+				if (!stringTable.Init(byteread))
+				{
+					throw new IOException("Configrules StringTable corruption");
+				}
+
+				String PreviousRegexMatch = "";
+
+				boolean bChangedVars = false;
+				int commandToken;
+				int commandLength = -1;
+
+				int instructionCount = byteread.readShort();
+				int position = byteread.getPosition();
+				int basePosition = position;
+				while (instructionCount-- > 0)
+				{
+					// move to next command
+					byteread.seek(position);
+
+					if (bChangedVars)
+					{
+						bChangedVars = false;
+
+						// see if log message requested
+						if (variables.containsKey("log"))
+						{
+							SystemInfo_Log(variables.get("log"));
+							variables.remove("log");
+						}
+
+						// check if requested to dump cpu info to the log
+						if (variables.containsKey("dumpcpuinfo"))
+						{
+							configFlags |= 2;
+							variables.remove("dumpcpuinfo");
+							if (CpuInfo != null)
+							{
+								SystemInfo_LogMap("cpuInfo:", CpuInfo);
+							}
+						}
+
+						// check if requested to dump variables to the log
+						if (variables.containsKey("dumpvars"))
+						{
+							configFlags |= 1;
+							variables.remove("dumpvars");
+							SystemInfo_LogMap("variables:", variables);
+						}
+
+						// if there was a raised error, stop
+						boolean hasError = variables.containsKey("error");
+						boolean hasWarning = variables.containsKey("warning");
+						if (hasError || hasWarning)
+						{
+							bClearCache = true;
+
+							ForceExitLink = "";
+							if (variables.containsKey("link"))
+							{
+								ForceExitLink = variables.get("link");
+							}
+
+							ForceExitUpdateButtonText = "";
+							if (variables.containsKey("updatebutton"))
+							{
+								ForceExitUpdateButtonText = getResourceStringOrDefault(PackageName, variables.get("updatebutton"), ForceExitUpdateButtonText);
+							}
+
+							ForceExitHelpButtonText = "Help";
+							if (variables.containsKey("helpbutton"))
+							{
+								ForceExitHelpButtonText = getResourceStringOrDefault(PackageName, variables.get("helpbutton"), ForceExitHelpButtonText);
+							}
+
+							ForceExitQuitButtonText = "Quit";
+							if (variables.containsKey("exitbutton"))
+							{
+								ForceExitQuitButtonText = getResourceStringOrDefault(PackageName, variables.get("exitbutton"), ForceExitQuitButtonText);
+							}
+
+							ForceExitContinueButtonText = "Continue";
+							if (variables.containsKey("continuebutton"))
+							{
+								ForceExitContinueButtonText = getResourceStringOrDefault(PackageName, variables.get("continuebutton"), ForceExitContinueButtonText);
+							}
+
+							// localize caption string from string table
+							ForceExitCaption = "Device not supported";
+							if (variables.containsKey("caption"))
+							{
+								ForceExitCaption = getResourceStringOrDefault(PackageName, variables.get("caption"), ForceExitCaption);
+							}
+
+							// check if ignoring the warnings and errors
+							if (bIgnoreDialog)
+							{
+								if (hasWarning)
+								{
+									hasWarning = false;
+									variables.remove("warning");
+								}
+								if (hasError)
+								{
+									hasError = false;
+									variables.remove("error");
+								}
+							}
+
+							if (hasWarning)
+							{
+								SaveWarning = variables.get("warning");
+
+								// localize error string from string table
+								ForceExitMessage = getResourceStringOrDefault(PackageName, SaveWarning, "This device may not run this game.");
+								variables.remove("warning");
+								bForceGameEndWithWarning = true;
+							}
+
+							if (hasError)
+							{
+								SaveError = variables.get("error");
+
+								// localize error string from string table
+								ForceExitMessage = getResourceStringOrDefault(PackageName, SaveError, "This device cannot run this game.");
+								bForceGameEndWithError = true;
+								break;
+							}
+						}
+
+						// stop if user wants to break
+						if (variables.containsKey("break"))
+						{
+							break;
+						}
+					}
+
+					// read command and data length and advance position for next command
+					commandToken = byteread.read();
+					commandLength = byteread.readShort();
+					position += 1 + 2 + commandLength;
+
+					// handle commands
+					switch (commandToken)
+					{
+						case CRToken.COMMAND_EOF:
+							instructionCount = 0;
+							break;
+
+						case CRToken.COMMAND_GOTO:
+							{
+								int offset = byteread.readInt();
+								if (offset > 0)
+								{
+									position = basePosition + offset;
+								}
+							}
+							break;
+
+						case CRToken.COMMAND_SET:
+							ConfigRules_ApplySets(byteread, variables, stringTable);
+							bChangedVars = true;
+							break;
+
+						case CRToken.COMMAND_CLEAR:
+							ConfigRules_ApplyClears(byteread, variables, stringTable);
+							bChangedVars = true;
+							break;
+
+						case CRToken.COMMAND_CHIPSET:
+							// only check if haven't already set chipset
+							if (!variables.containsKey("chipset"))
+							{
+								String key = stringTable.getString(byteread.readShort());
+								if (key.contains(hardwareCheck) || hardwareCheck.contains(key))
+								{
+									variables.put("useAffinity", stringTable.getString(byteread.readShort()));
+									variables.put("chipset", stringTable.getString(byteread.readShort()));
+									variables.put("gpu", stringTable.getString(byteread.readShort()));
+									variables.put("processorCount", stringTable.getString(byteread.readShort()));
+									variables.put("bigCoreMask", stringTable.getString(byteread.readShort()));
+									variables.put("littleCoreMask", stringTable.getString(byteread.readShort()));
+
+									SystemInfo_Log("Chipset: " + variables.get("chipset"));
+									SystemInfo_Log("GPU: " + variables.get("gpu"));
+									bChangedVars = true;
+								}
+							}
+							break;
+
+						case CRToken.COMMAND_CONDITION:
+							{
+								boolean bConditionTrue = ConfigRules_EvalConditions(byteread, variables, stringTable);
+								if (bConditionTrue)
+								{
+									ConfigRules_ApplySets(byteread, variables, stringTable);
+									ConfigRules_ApplyClears(byteread, variables, stringTable);
+									bChangedVars = true;
+								}
+							}
+							break;
+
+						case CRToken.COMMAND_IF:
+							{
+								int offsetFalse = byteread.readInt();
+								boolean bConditionTrue = ConfigRules_EvalConditions(byteread, variables, stringTable);
+								if (!bConditionTrue && offsetFalse > 0)
+								{
+									position = basePosition + offsetFalse;
+								}
+							}
+							break;
+
+						case CRToken.COMMAND_ELSEIF:
+							{
+								int offsetFalse = byteread.readInt();
+								boolean bConditionTrue = ConfigRules_EvalConditions(byteread, variables, stringTable);
+								if (!bConditionTrue && offsetFalse > 0)
+								{
+									position = basePosition + offsetFalse;
+								}
+							}
+							break;
+
+						case CRToken.COMMAND_ELSE:
+							// NOP
+							break;
+
+						case CRToken.COMMAND_ENDIF:
+							// NOP
+							break;
+
+						default:
+							SystemInfo_Log("ConfigRules: unexpected " + commandToken + " encountered!");
+							continue;
+					}
+				}
+			}
+			catch (IOException ie)
+			{
+				SystemInfo_Log("failed to read configuration rules: " + ie);
+				ConfigRulesStatus += "failed to read configuration rules : " + ie+ " ";
+			}
+			if (stream != null)
+			{
+				ConfigRulesStatus += "configuration rules finished. " + ForceExitMessage;
+				try
+				{
+					stream.close();
+				}
+				catch (Exception e)
+				{
+				}
+				stream = null;
+			}
+Trace.endSection();  // Preparsed
+		}
+
+		// process the rules from text form
+		if (stream != null)
+		{
+Trace.beginSection("Parsing");
+			try
+			{
+				reader = new BufferedReader(new InputStreamReader(stream));
+
 				Stack<Integer> StateStack = new Stack<Integer>();
 
 				int currentState = CONFIGRULES_STATE_RUN;
@@ -2719,14 +3485,17 @@ Trace.endSection();
 		// warnings or errors will clear the cache
 		if (bClearCache)
 		{
+Trace.beginSection("ClearCache");
 			File configCacheFile = new File(InternalFilesDir + "configrules.cache");
 			configCacheFile.delete();
 			bWriteCache = false;
+Trace.endSection();  // ClearCache
 		}
 
 		// write cache
 		if (bWriteCache)
 		{
+Trace.beginSection("WriteCache");
 			File configCacheFile = new File(InternalFilesDir + "configrules.cache");
 			try (ByteArrayOutputStream hashStream = new ByteArrayOutputStream())
 			{
@@ -2747,15 +3516,17 @@ Trace.endSection();
 				FileOutputStream fileStream = new FileOutputStream(configCacheFile);
 				fileStream.write(headerBytes);
 
-				if (cacheKey == null)
+				if (ConfigRulesCacheKey == null)
 				{
 					fileStream.write(hashData);
 				}
 				else
 				{
+Trace.beginSection("CacheEncrypt");
 					Cipher cipher = Cipher.getInstance("AES/ECB/PKCS5Padding");
-					cipher.init(Cipher.ENCRYPT_MODE, cacheKey);
+					cipher.init(Cipher.ENCRYPT_MODE, ConfigRulesCacheKey);
 					byte[] encrypted = cipher.doFinal(hashData, 0, hashData.length);
+Trace.endSection();  // CacheEncrypt
 					fileStream.write(encrypted);
 				}
 				fileStream.close();
@@ -2768,6 +3539,7 @@ Trace.endSection();
 			{
 				configCacheFile.delete();
 			}
+Trace.endSection();  // WriteCache
 		}
 
 		// clear Profile if OverrideProfile was not left set as well
@@ -2801,7 +3573,6 @@ Trace.endSection();
 		{
 			SystemInfo_Log("Failed to read memstats: MemstatRSSRequiredDiff");
 		}
-		
 
 		// notify AndroidProcess of the core masks and affinity enable state
 		if (variables.containsKey("unsupportedDevice"))
@@ -2818,6 +3589,21 @@ Trace.endSection();
 	private void applyConfigRules(Map<String, String> variables, String ProjectName, String PackageName)
 	{
 		SystemInfo_DumpLog();
+
+		// check for commandline requests (non-cached!) if not Shipping
+		if (!BuildConfiguration.equals("Shipping") && CommandLineFlags.containsKey("crvars"))
+		{
+			String values = CommandLineFlags.get("crvars");
+			ArrayList<String> pairs = ParseSegments(values, ',', "\"", "\"");
+			for (String pair : pairs)
+			{
+				ArrayList<String> keyvalues = ParseSegments(pair, '=', "\"", "\"");
+				if (keyvalues.size() == 2)
+				{
+					variables.put(keyvalues.get(0), RemoveSurrounds(keyvalues.get(1), "\"", "\""));
+				}
+			}
+		}
 
 		boolean bUseAffinity = variables.get("useAffinity").equals("true");
 		int littleCoreMask = Integer.decode(variables.get("littleCoreMask"));
