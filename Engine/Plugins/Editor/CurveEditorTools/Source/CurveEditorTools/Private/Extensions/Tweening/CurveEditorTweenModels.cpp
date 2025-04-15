@@ -15,23 +15,23 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 	using namespace TweeningUtilsEditor;
 	
 	TArray<FTweenModelUIEntry> Result;
-	ForEachCurveTweenable([&InCurveEditor, &Result]<EBlendFunction TBlendFunction>
+	const auto AddCurveTweenable = [&InCurveEditor, &Result]<EBlendFunction TBlendFunction>
 	{
-		if constexpr (!SupportsTweenRange(TBlendFunction))
-		{
-			return;
-		}
-		
 		using FModel = TEditorTweenModel<TContextAwareTweeningModel<TBlendFunction>>;
-
 		TUniquePtr<FModel> TweenModel = MakeUnique<FModel>(
 			InCurveEditor,			// TTangentFlatteningTweenProxy arg
 			InCurveEditor			// FContextAwareTweeningModel args
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
-	});
-	static_assert(!SupportsTweenRange(EBlendFunction::TimeOffset));
+	};
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "You probably want to add the new tween function here.");
 	
+	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
+	AddCurveTweenable.template operator()<EBlendFunction::BlendEase>();
+	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
+	AddCurveTweenable.template operator()<EBlendFunction::BlendRelative>();
+	AddCurveTweenable.template operator()<EBlendFunction::PushPull>();
+	AddCurveTweenable.template operator()<EBlendFunction::SmoothRough>();
 	Result.Emplace(
 		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
 			InCurveEditor,		// TTangentFlatteningTweenProxy arg
@@ -39,6 +39,7 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			),
 		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
 	);
+	AddCurveTweenable.template operator()<EBlendFunction::ControlsToTween>();
 
 	return Result;
 }

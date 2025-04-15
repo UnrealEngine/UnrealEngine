@@ -94,9 +94,9 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 		),
 		FStaticBlendFunctionData(
 			EBlendFunction::BlendRelative, FTweeningUtilsCommands::Get().SetTweenBlendRelative,
-			LOCTEXT("BlendRelative.Label", "Blend Relative"),
+			LOCTEXT("BlendRelative.Label", "Move Relative"),
 			LOCTEXT("BlendRelative.Abbreviation", "BR"),
-			LOCTEXT("BlendRelative.Description", "Blend relative to the next or previous value for selected keys"),
+			LOCTEXT("BlendRelative.Description", "Move relative to the next or previous value for selected keys"),
 			TEXT("BlendRelative")
 		),
 		FStaticBlendFunctionData(

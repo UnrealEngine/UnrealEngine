@@ -7663,6 +7663,10 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 
 	// New Curve Editor 
 	{
+		// Foreground colour that sliders, etc. should use. Generally, color when normal and hovered color should be the same (brighter as if hovered).
+		const FSlateColor TweenColor(EStyleColor::ForegroundHover);
+		Set("CurveEditor.TweenForeground", TweenColor);
+		
 		FToolBarStyle CurveEditorToolbar = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("AssetEditorToolbar");
 
 		CurveEditorToolbar.SetButtonPadding(       FMargin(0.0f, 0.0f));
@@ -7684,7 +7688,11 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 			
 			CurveEditorToolbar.SetComboLabelMinWidth(90.f);
 			Set("CurveEditorToolBar.TangentMode", CurveEditorToolbar);
-			
+
+			FToolBarStyle TweenToolbar = CurveEditorToolbar;
+			// Toolbar sliders should appear just a bright as when they are hovered.
+			TweenToolbar.ButtonStyle.SetNormalForeground(TweenColor);
+			TweenToolbar.ComboButtonStyle.ButtonStyle.SetNormalForeground(TweenColor);
 			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweeName);
 			Set("CurveEditorTweenToolbar", CurveEditorToolbar);
 			

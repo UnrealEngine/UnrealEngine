@@ -17,10 +17,8 @@ void STweenView::Construct(const FArguments& InArgs)
 	
 	TweenModelAttr = InArgs._TweenModel;
 
-	// STweenView is placed in toolbars.
-	// We want STweenSlider's foreground color to be the same as that of the SComboButton from which you pick functions for color consistency.
-	// Effectively, FComboButtons in the toolbar use this style color.
-	SetForegroundColor(FAppStyle::GetSlateColor("DefaultForeground"));
+	// Assuming that this is placed in a toolbar, we want the of normal and hovered color to be the same, i.e. bright as if hovered.
+	SetForegroundColor(FAppStyle::GetSlateColor("CurveEditor.TweenForeground"));
 	
 	ChildSlot
 	[

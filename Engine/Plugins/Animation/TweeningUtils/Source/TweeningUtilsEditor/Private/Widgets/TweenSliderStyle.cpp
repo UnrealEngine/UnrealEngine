@@ -33,7 +33,7 @@ void FTweenPointStyle::GetResources(TArray<const FSlateBrush*>& OutBrushes) cons
 FTweenSliderStyle::FTweenSliderStyle()
 	: BarDimensions(250.0, 12.0)
 	, BarBrush(static_cast<FSlateBrush>(FSlateColorBrush(FStyleColors::Black)))
-	, NormalSliderButton(static_cast<FSlateBrush>(FSlateRoundedBoxBrush(FStyleColors::Foreground, 5.0f, FStyleColors::Transparent, 0.f)))
+	, NormalSliderButton(static_cast<FSlateBrush>(FSlateRoundedBoxBrush(FStyleColors::ForegroundHover, 5.0f, FStyleColors::Transparent, 0.f)))
 	, HoveredSliderButton(static_cast<FSlateBrush>(FSlateRoundedBoxBrush(FStyleColors::ForegroundHover, 5.0f, FStyleColors::Transparent, 0.f)))
 	, PressedSliderButton(static_cast<FSlateBrush>(FSlateRoundedBoxBrush(FStyleColors::Foreground, 5.0f, FStyleColors::Transparent, 0.f)))
 	, NormalIconTint(FStyleColors::Black)

@@ -27,18 +27,25 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(
 {
 	using namespace TweeningUtilsEditor;
 
-	const TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr = MakeCurveEditorAttribute(InSequencerAttr);
 	TArray<FTweenModelUIEntry> Result;
-	ForEachCurveTweenable([&InSequencerAttr, &InOwningEditMode, &CurveEditorAttr, &Result]<EBlendFunction BlendFunction>
+	const TAttribute<TWeakPtr<FCurveEditor>> CurveEditorAttr = MakeCurveEditorAttribute(InSequencerAttr);
+	const auto AddCurveTweenable = [&InSequencerAttr, &InOwningEditMode, &CurveEditorAttr, &Result]<EBlendFunction TBlendFunction>
 	{
-		using FModel = TEditorTweenModel<TControlRigTweenModel<BlendFunction>>;
+		using FModel = TEditorTweenModel<TControlRigTweenModel<TBlendFunction>>;
 		TUniquePtr<FModel> TweenModel = MakeUnique<FModel>(
 			CurveEditorAttr,										// TTangentFlatteningTweenProxy arg
 			InSequencerAttr, InOwningEditMode						// FControlRigTweenModel args
 			);
-		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(BlendFunction));
-	});
+		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
+	};
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "You probably want to add the new tween function here.");
 
+	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
+	AddCurveTweenable.template operator()<EBlendFunction::BlendEase>();
+	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
+	AddCurveTweenable.template operator()<EBlendFunction::BlendRelative>();
+	AddCurveTweenable.template operator()<EBlendFunction::PushPull>();
+	AddCurveTweenable.template operator()<EBlendFunction::SmoothRough>();
 	Result.Emplace(
 		MakeUnique<TEditorTweenModel<FCurveTimeOffsetTweenModel>>(
 			CurveEditorAttr,		// TTangentFlatteningTweenProxy arg
@@ -46,6 +53,7 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(
 			),
 		FTweenModelDisplayInfo(EBlendFunction::TimeOffset)
 	);
+	AddCurveTweenable.template operator()<EBlendFunction::ControlsToTween>();
 
 	return Result;
 }

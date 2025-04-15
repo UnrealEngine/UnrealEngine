@@ -27,13 +27,13 @@ FTweeningUtilsStyle::FTweeningUtilsStyle()
 	
 	// Tween - Slider colors
 	static_assert(static_cast<int32>(EBlendFunction::Num) == 7, "Add a color here");
-	const FLinearColor ControlsToTweenTint(254.f/255.f, 155.f/255.f, 7.f/255.f);
-	const FLinearColor PushPullTint(107.f/255.f, 223.f/255.f, 151.f/255.f);
-	const FLinearColor BlendNeighborTint(133.f/255.f, 185.f/255.f, 73.f/255.f);
-	const FLinearColor BlendRelativeTint(39.f/255.f, 177.f/255.f, 240.f/255.f);
-	const FLinearColor BlendEaseTint(148.f/255.f, 57.f/255.f, 175.f/255.f);
-	const FLinearColor SmoothRoughTint(235.f/255.f, 64.f/255.f, 64.f/255.f);
-	const FLinearColor TimeOffsetTint(96.f/255.f, 65.f/255.f, 234.f/255.f);
+	const FLinearColor ControlsToTweenTint(FColor(247, 216, 43));
+	const FLinearColor PushPullTint(FColor(95, 227, 103));
+	const FLinearColor BlendNeighborTint(FColor(187, 107, 240));
+	const FLinearColor BlendRelativeTint(FColor(134, 138, 253));
+	const FLinearColor BlendEaseTint(FColor(225, 102, 182));
+	const FLinearColor SmoothRoughTint(FColor(68,213, 191));
+	const FLinearColor TimeOffsetTint(FColor(254, 133, 57));
 	Set("TweeningUtils.SetControlsToTween.Color", ControlsToTweenTint);
 	Set("TweeningUtils.SetTweenPushPull.Color", PushPullTint);
 	Set("TweeningUtils.SetTweenBlendNeighbor.Color", BlendNeighborTint);
