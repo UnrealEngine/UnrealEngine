@@ -13,7 +13,6 @@ LANDSCAPE_API FLandscapeInfoLayerSettings::FLandscapeInfoLayerSettings(ULandscap
 	, ThumbnailMIC(nullptr)
 	, Owner(InProxy)
 	, DebugColorChannel(0)
-	, bValid(false)
 #endif
 {}
 
@@ -24,7 +23,6 @@ LANDSCAPE_API FLandscapeInfoLayerSettings::FLandscapeInfoLayerSettings(FName InP
 		, ThumbnailMIC(nullptr)
 		, Owner(InProxy)
 		, DebugColorChannel(0)
-		, bValid(false)
 #endif
 	{
 	}

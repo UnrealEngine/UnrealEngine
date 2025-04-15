@@ -286,7 +286,6 @@ public:
 	//~ End APartitionActor Interface
 
 	//~ Begin UObject Interface.
-	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PostEditUndo() override;

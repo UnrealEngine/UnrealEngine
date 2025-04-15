@@ -1641,14 +1641,15 @@ void ULandscapeSubsystem::WaitLaunchNaniteBuild()
 	check((LandscapeMultithreadNaniteBuild != 0) || (NaniteStaticMeshesInFlight <= 1));
 }
 
-ULandscapeSubsystem::FDelegateAccess::FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged) 
+ULandscapeSubsystem::FDelegateAccess::FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged, FOnLandscapeProxyMaterialChanged& InOnLandscapeProxyMaterialChanged) 
 	: OnHeightmapStreamedDelegate(InOnHeightmapStreamed)
 	, OnLandscapeProxyComponentDataChangedDelegate(InOnLandscapeProxyComponentDataChanged)
+	, OnLandscapeProxyMaterialChangedDelegate(InOnLandscapeProxyMaterialChanged)
 {}
 
 ULandscapeSubsystem::FDelegateAccess ULandscapeSubsystem::GetDelegateAccess() const
 {
-	return FDelegateAccess(OnHeightmapStreamedDelegate, OnLandscapeProxyComponentDataChangedDelegate);
+	return FDelegateAccess(OnHeightmapStreamedDelegate, OnLandscapeProxyComponentDataChangedDelegate, OnLandscapeProxyMaterialChangedDelegate);
 }
 
 #endif // WITH_EDITOR

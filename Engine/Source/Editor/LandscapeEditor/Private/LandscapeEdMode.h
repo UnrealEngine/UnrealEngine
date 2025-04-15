@@ -69,18 +69,18 @@ struct FLandscapeToolMode
 struct FLandscapeTargetListInfo
 {
 	FText TargetLayerDisplayName;									// UI Display Name
-	ELandscapeToolTargetType TargetType;
+	ELandscapeToolTargetType TargetType = ELandscapeToolTargetType::Invalid;
 	TWeakObjectPtr<ULandscapeInfo> LandscapeInfo;
 
 	TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfoObj;			// ignored for heightmap
 	FName LayerName;												// ignored for heightmap
 	TWeakObjectPtr<class ALandscapeProxy> Owner;					// ignored for heightmap
 	TWeakObjectPtr<class UMaterialInstanceConstant> ThumbnailMIC;	// ignored for heightmap
-	int32 DebugColorChannel;										// ignored for heightmap
-	uint32 bValid : 1;												// ignored for heightmap
-	int32 LayerIndex;
+	int32 DebugColorChannel = -1;									// ignored for heightmap
+	int32 LayerIndex = INDEX_NONE;
+	bool bIsLayerReferencedByMaterial = false;
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, int32 InLayerIndex)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLayerSettings.Owner->GetLandscapeInfo())
@@ -89,12 +89,12 @@ struct FLandscapeTargetListInfo
 		, Owner(InLayerSettings.Owner)
 		, ThumbnailMIC(InLayerSettings.ThumbnailMIC)
 		, DebugColorChannel(InLayerSettings.DebugColorChannel)
-		, bValid(InLayerSettings.bValid)
 		, LayerIndex(InLayerIndex)
+		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, int32 InLayerIndex)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLandscapeInfo)
@@ -102,8 +102,8 @@ struct FLandscapeTargetListInfo
 		, LayerName(NAME_None)
 		, Owner(nullptr)
 		, ThumbnailMIC(nullptr)
-		, bValid(true)
 		, LayerIndex(InLayerIndex)
+		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
 
@@ -574,7 +574,7 @@ public:
 	void RequestUpdateLayerUsageInformation();
 	bool ShouldShowLayer(TSharedRef<FLandscapeTargetListInfo> Target) const;
 	void UpdateLayerUsageInformation(TWeakObjectPtr<ULandscapeLayerInfoObject>* LayerInfoObjectThatChanged = nullptr);
-	void OnLandscapeMaterialChangedDelegate();
+	void OnLandscapeMaterialChangedDelegate(ALandscapeProxy* InProxyChanged, const FOnLandscapeProxyMaterialChangedParams& InParams);
 	void RefreshDetailPanel();
 	void RefreshInspectedObjectsDetailPanel();
 	void RegenerateLayerThumbnails();
@@ -703,6 +703,7 @@ private:
 	/** Delayed refresh */
 	bool bNeedsUpdateLayerUsageInformation;
 	bool bUpdatingLandscapeInfo;
+	bool bNeedsUpdateTargetLayerList;
 
 	/** The landscape mode panel has the ability to display the properties of certain UObjects if needed (to bypass the fact that the standard details 
 	 panel is not able to display anything else than actors and components) */

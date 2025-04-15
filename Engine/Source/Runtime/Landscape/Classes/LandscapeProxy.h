@@ -67,6 +67,11 @@ extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyComponentDataChanged, ALandscapeProxy*, const FLandscapeProxyComponentDataChangedParams&);
 
+struct FOnLandscapeProxyMaterialChangedParams
+{
+};
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyMaterialChanged, ALandscapeProxy*, const FOnLandscapeProxyMaterialChangedParams&);
+
 struct FOnLandscapeProxyFixupSharedDataParams
 {
 	/** Parent landscape actor for the landscape proxy on which OnLandscapeProxyFixupSharedData is triggered */
@@ -452,8 +457,9 @@ protected:
 	TArray<FLandscapePerLODMaterialOverride> PerLODOverrideMaterials;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.6, "PreEditPerLODOverrideMaterials has been deprecated. PerLODOverrideMaterial property changes handled in PostEditChange.")
 	UPROPERTY(Transient)
-	TArray<FLandscapePerLODMaterialOverride> PreEditPerLODOverrideMaterials;
+	TArray<FLandscapePerLODMaterialOverride> PreEditPerLODOverrideMaterials_DEPRECATED;
 
 	/** LOD level of the landscape when generating the Nanite mesh. Mostly there for debug reasons, since Nanite is meant to allow high density meshes, we want to use 0 most of the times. */
 	UPROPERTY(EditAnywhere, Category = Nanite, AdvancedDisplay, meta = (EditCondition = "bEnableNanite", LandscapeInherited))
@@ -570,20 +576,23 @@ public:
 
 #if WITH_EDITORONLY_DATA
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(all, "LandscapeComponentMaterialOverride has been deprecated, use PerLODOverrideMaterials instead.")
 	UPROPERTY()
 	TArray<FLandscapeProxyMaterialOverride> LandscapeMaterialsOverride_DEPRECATED;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.6, "PreEditLandscapeMaterial has been deprecated. LandscapeMaterial Property changes handled in PostEditChange.")
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PreEditLandscapeMaterial;
+	TObjectPtr<UMaterialInterface> PreEditLandscapeMaterial_DEPRECATED;
 
+	UE_DEPRECATED(5.6, "PreEditLandscapeHoleMaterial has been deprecated. LandscapeHoleMaterial Property changes handled in PostEditChange.")
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PreEditLandscapeHoleMaterial;
+	TObjectPtr<UMaterialInterface> PreEditLandscapeHoleMaterial_DEPRECATED;
 
+	UE_DEPRECATED(5.6, "bIsPerformingInteractiveActionOnLandscapeMaterialOverride has been deprecated. PostEditChange checks interaction type.")
 	UPROPERTY(Transient)
-	bool bIsPerformingInteractiveActionOnLandscapeMaterialOverride;
+	bool bIsPerformingInteractiveActionOnLandscapeMaterialOverride_DEPRECATED = false;
 #endif // WITH_EDITORONLY_DATA
 
 	/**
@@ -1564,7 +1573,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName);
 
 	DECLARE_EVENT(ALandscape, FLandscapeMaterialChangedDelegate);
-	FLandscapeMaterialChangedDelegate& OnMaterialChangedDelegate() { return LandscapeMaterialChangedDelegate; }
+	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyMaterialChanged")
+	FLandscapeMaterialChangedDelegate& OnMaterialChangedDelegate() 
+	{ 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LandscapeMaterialChangedDelegate; 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Will tell if the landscape proxy as some content related to the layer system */
 	LANDSCAPE_API virtual bool HasLayersContent() const;
@@ -1639,6 +1654,7 @@ protected:
 	LANDSCAPE_API virtual TArray<FName> SynchronizeUnmarkedSharedProperties(ALandscapeProxy* InLandscape);
 
 protected:
+	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyComponentDataChanged")
 	FLandscapeMaterialChangedDelegate LandscapeMaterialChangedDelegate;
 
 	// Used to know if the deprecation of shared properties modified before the enforcement system introduction has been performed on load.

@@ -117,6 +117,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, InteractorPainting(nullptr)
 	, bNeedsUpdateLayerUsageInformation(false)
 	, bUpdatingLandscapeInfo(false)
+	, bNeedsUpdateTargetLayerList(false)
 {
 	using namespace UE::Landscape::Editor;
 	
@@ -418,7 +419,9 @@ void FEdModeLandscape::Enter()
 	// Call parent implementation
 	FEdMode::Enter();
 
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+
+	if (World != nullptr)
 	{
 		for (auto It = ULandscapeInfoMap::GetLandscapeInfoMap(World).Map.CreateIterator(); It; ++It)
 		{
@@ -482,10 +485,12 @@ void FEdModeLandscape::Enter()
 	OnLevelsChangedDelegateHandle				= GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
 	OnMaterialCompilationFinishedDelegateHandle = UMaterial::OnMaterialCompilationFinished().AddRaw(this, &FEdModeLandscape::OnMaterialCompilationFinished);
 
-	if (CurrentToolTarget.LandscapeInfo.IsValid())
+	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
-		ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-		LandscapeProxy->OnMaterialChangedDelegate().AddRaw(this, &FEdModeLandscape::OnLandscapeMaterialChangedDelegate);
+		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+		{
+			LandscapeSubsystem->OnLandscapeProxyMaterialChanged().AddRaw(this, &FEdModeLandscape::OnLandscapeMaterialChangedDelegate);
+		}
 
 		if (ALandscape* Landscape = GetLandscape())
 		{
@@ -647,7 +652,9 @@ void FEdModeLandscape::Exit()
 	GIsGizmoDragging = false;
 	GIsAdjustingBrush  = false;
 
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+
+	if (World != nullptr)
 	{
 		for (auto It = ULandscapeInfoMap::GetLandscapeInfoMap(World).Map.CreateIterator(); It; ++It)
 		{
@@ -674,11 +681,11 @@ void FEdModeLandscape::Exit()
 	GetWorld()->OnLevelsChanged().Remove(OnLevelsChangedDelegateHandle);
 	UMaterial::OnMaterialCompilationFinished().Remove(OnMaterialCompilationFinishedDelegateHandle);
 
-	if (CurrentToolTarget.LandscapeInfo.IsValid())
+	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
-		if (ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy())
+		if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 		{
-			LandscapeProxy->OnMaterialChangedDelegate().RemoveAll(this);
+			LandscapeSubsystem->OnLandscapeProxyMaterialChanged().RemoveAll(this);
 		}
 
 		if (ALandscape* Landscape = GetLandscape())
@@ -857,6 +864,13 @@ void FEdModeLandscape::Tick(FEditorViewportClient* ViewportClient, float DeltaTi
 			Landscape->RequestSplineLayerUpdate();
 		}
 		LastLandscapeSplineFalloffModulationValue = CVarLandscapeSplineFalloffModulation.GetValueOnAnyThread();
+	}
+
+	if (bNeedsUpdateTargetLayerList)
+	{
+		// Updating target list because a landscape material has changed, regenerate lists that may hold on to a ThumbnailMIC
+		UpdateTargetList(/*bRegenerateThumbnails =*/ true);
+		bNeedsUpdateTargetLayerList = false;
 	}
 }
 
@@ -2507,8 +2521,6 @@ void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& 
 	// Unregister from old one
 	if (CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-		LandscapeProxy->OnMaterialChangedDelegate().RemoveAll(this);
 		if (ALandscape* Landscape = GetLandscape())
 		{
 			Landscape->OnBlueprintBrushChangedDelegate().RemoveAll(this);
@@ -2526,8 +2538,6 @@ void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& 
 	// register to new one
 	if (CurrentToolTarget.LandscapeInfo.IsValid())
 	{
-		ALandscapeProxy* LandscapeProxy = CurrentToolTarget.LandscapeInfo->GetLandscapeProxy();
-		LandscapeProxy->OnMaterialChangedDelegate().AddRaw(this, &FEdModeLandscape::OnLandscapeMaterialChangedDelegate);
 		if (ALandscape* Landscape = GetLandscape())
 		{
 			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
@@ -2592,7 +2602,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 			bool bFoundSelected = false;
 
 			// Add heightmap
-			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Heightmap", "Heightmap"), ELandscapeToolTargetType::Heightmap, CurrentToolTarget.LandscapeInfo.Get(), UISettings->CurrentLayerIndex)));
+			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Heightmap", "Heightmap"), ELandscapeToolTargetType::Heightmap, CurrentToolTarget.LandscapeInfo.Get(), UISettings->CurrentLayerIndex, /* bIsLayerReferencedByMaterial=*/ false)));
 
 			if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap)
 			{
@@ -2601,7 +2611,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 			// Add visibility
 			FLandscapeInfoLayerSettings VisibilitySettings(ALandscapeProxy::VisibilityLayer, Landscape);
-			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Visibility", "Visibility"), ELandscapeToolTargetType::Visibility, VisibilitySettings, UISettings->CurrentLayerIndex)));
+			LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(LOCTEXT("Visibility", "Visibility"), ELandscapeToolTargetType::Visibility, VisibilitySettings, UISettings->CurrentLayerIndex, /* bIsLayerReferencedByMaterial=*/ false)));
 
 			if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility)
 			{
@@ -2610,6 +2620,12 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 			// Add layers
 			TargetLayerStartingIndex = LandscapeTargetList.Num();
+			TSet<FName> LayerNames;
+			CurrentToolTarget.LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
+				{
+					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials());
+					return true;
+				});
 
 			// Don't recreate the render state of everything, only update the materials context
 			FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
@@ -2640,7 +2656,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 				}
 
 				// Add the layer
-				LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, UISettings->CurrentLayerIndex)));
+				LandscapeTargetList.Add(MakeShareable(new FLandscapeTargetListInfo(FText::FromName(LayerName), ELandscapeToolTargetType::Weightmap, LayerSettings, UISettings->CurrentLayerIndex, /* bIsLayerReferencedByMaterial=*/ LayerNames.Contains(LayerName))));
 			}
 
 			if (!bFoundSelected)
@@ -2768,9 +2784,10 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 	}
 }
 
-void FEdModeLandscape::OnLandscapeMaterialChangedDelegate()
+void FEdModeLandscape::OnLandscapeMaterialChangedDelegate(ALandscapeProxy* InProxyChanged, const FOnLandscapeProxyMaterialChangedParams& InParams)
 {
-	UpdateTargetList();
+	// call UpdateTargetList next frame to avoid being called by all proxies
+	bNeedsUpdateTargetLayerList = true;
 }
 
 void FEdModeLandscape::RequestUpdateLayerUsageInformation()

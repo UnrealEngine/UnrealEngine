@@ -81,9 +81,6 @@ struct FLandscapeInfoLayerSettings
 
 	UPROPERTY(transient)
 	int32 DebugColorChannel;
-
-	UPROPERTY(transient)
-	uint32 bValid:1;
 #endif // WITH_EDITORONLY_DATA
 
 	FLandscapeInfoLayerSettings()
@@ -93,7 +90,6 @@ struct FLandscapeInfoLayerSettings
 		, ThumbnailMIC(nullptr)
 		, Owner(nullptr)
 		, DebugColorChannel(0)
-		, bValid(false)
 #endif // WITH_EDITORONLY_DATA
 	{
 	}

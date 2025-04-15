@@ -208,6 +208,11 @@ public:
 		return OnLandscapeProxyComponentDataChangedDelegate;
 	}
 
+	FOnLandscapeProxyMaterialChanged::RegistrationType& OnLandscapeProxyMaterialChanged() const
+	{
+		return OnLandscapeProxyMaterialChangedDelegate;
+	}
+
 	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
 	FDateTime GetAppCurrentDateTime();
 
@@ -246,10 +251,11 @@ public:
 		friend ALandscape;
 		friend ALandscapeProxy;
 
-		FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged);
+		FDelegateAccess(FOnHeightmapStreamedDelegate& InOnHeightmapStreamed, FOnLandscapeProxyComponentDataChanged& InOnLandscapeProxyComponentDataChanged, FOnLandscapeProxyMaterialChanged& InOnLandscapeProxyMaterialChanged);
 
 		FOnHeightmapStreamedDelegate& OnHeightmapStreamedDelegate;
 		FOnLandscapeProxyComponentDataChanged& OnLandscapeProxyComponentDataChangedDelegate;
+		FOnLandscapeProxyMaterialChanged& OnLandscapeProxyMaterialChangedDelegate;
 	};
 	FDelegateAccess GetDelegateAccess() const;
 #endif // WITH_EDITOR
@@ -304,6 +310,7 @@ private:
 #if WITH_EDITORONLY_DATA
 	mutable FOnHeightmapStreamedDelegate OnHeightmapStreamedDelegate;
 	mutable FOnLandscapeProxyComponentDataChanged OnLandscapeProxyComponentDataChangedDelegate;
+	mutable FOnLandscapeProxyMaterialChanged OnLandscapeProxyMaterialChangedDelegate;
 
 	class FLandscapePhysicalMaterialBuilder* PhysicalMaterialBuilder = nullptr;
 	FLandscapeNotificationManager* NotificationManager = nullptr;

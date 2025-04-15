@@ -6269,6 +6269,7 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	const FName SubPropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	bool bChangedPhysMaterial = false;
+	bool bChangedMaterial = false;
 
 	if (MemberPropertyName == FName(TEXT("RelativeScale3D")))
 	{
@@ -6455,6 +6456,58 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		InvalidateGeneratedComponentData(/* bInvalidateLightingCache = */false);
 		MarkComponentsRenderStateDirty();
 	}
+	else if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial))
+		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial))
+		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, PerLODOverrideMaterials))
+		|| (SubPropertyName == GET_MEMBER_NAME_CHECKED(FLandscapePerLODMaterialOverride, Material))
+		|| (SubPropertyName == GET_MEMBER_NAME_CHECKED(FLandscapePerLODMaterialOverride, LODIndex)))
+	{
+		bChangedMaterial = true;
+
+		// Ignore changes when LODIndex slider is active or adding new PerLODMaterialOverride (Material is initially null, does not require rebuild)
+		if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, PerLODOverrideMaterials) && PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
+		{
+			bChangedMaterial = false;
+		}
+
+		if (ULandscapeInfo* Info = GetLandscapeInfo(); Info != nullptr && bChangedMaterial)
+		{
+			FMaterialUpdateContext MaterialUpdateContext;
+			Info->UpdateLayerInfoMap(/*this*/);
+
+			// Clear the parents out of combination material instances
+			for (const auto& MICPair : MaterialInstanceConstantMap)
+			{
+				UMaterialInstanceConstant* MaterialInstance = MICPair.Value;
+				MaterialInstance->BasePropertyOverrides.bOverride_BlendMode = false;
+				MaterialInstance->SetParentEditorOnly(nullptr);
+				MaterialUpdateContext.AddMaterialInstance(MaterialInstance);
+			}
+
+			// Remove our references to any material instances
+			MaterialInstanceConstantMap.Empty();
+
+			UpdateAllComponentMaterialInstances();
+
+			if (UWorld* World = GetWorld())
+			{
+				if (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
+				{
+					for (ULandscapeComponent* Component : LandscapeComponents)
+					{
+						if (Component != nullptr)
+						{
+							Component->CheckGenerateMobilePlatformData(/*bIsCooking = */ false, /*TargetPlatform = */ nullptr);
+						}
+					}
+				}
+
+				InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
+				UpdateRenderingMethod();
+			}
+		}
+	}
 
 	// Remove any null landscape components
 	LandscapeComponents.RemoveAll([](const ULandscapeComponent* Component) { return Component == nullptr; });
@@ -6467,6 +6520,15 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	if (bChangedPhysMaterial)
 	{
 		ChangedPhysMaterial();
+	}
+
+	if (ULandscapeSubsystem* Subsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>(); Subsystem != nullptr && bChangedMaterial)
+	{
+		Subsystem->GetDelegateAccess().OnLandscapeProxyMaterialChangedDelegate.Broadcast(this, FOnLandscapeProxyMaterialChangedParams());
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LandscapeMaterialChangedDelegate.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -6508,62 +6570,6 @@ void ALandscapeStreamingProxy::PostEditChangeProperty(FPropertyChangedEvent& Pro
 		else
 		{
 			LandscapeActorRef = nullptr;
-		}
-	}
-	else if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial))
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, PerLODOverrideMaterials)))
-	{
-		bool RecreateMaterialInstances = true;
-
-		if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, PerLODOverrideMaterials)) && (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd))
-		{
-			RecreateMaterialInstances = false;
-		}
-
-		if (RecreateMaterialInstances)
-		{
-			{
-				FMaterialUpdateContext MaterialUpdateContext;
-				if (ULandscapeInfo* LandscapeInfo = GetLandscapeInfo())
-				{
-					LandscapeInfo->UpdateLayerInfoMap(/*this*/);
-				}
-
-				// Clear the parents out of combination material instances
-				for (const auto& MICPair : MaterialInstanceConstantMap)
-				{
-					UMaterialInstanceConstant* MaterialInstance = MICPair.Value;
-					MaterialInstance->BasePropertyOverrides.bOverride_BlendMode = false;
-					MaterialInstance->SetParentEditorOnly(nullptr);
-					MaterialUpdateContext.AddMaterialInstance(MaterialInstance);
-				}
-
-				// Remove our references to any material instances
-				MaterialInstanceConstantMap.Empty();
-			}
-
-			UpdateAllComponentMaterialInstances();
-
-			UWorld* World = GetWorld();
-
-			if (World != nullptr)
-			{
-				if (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
-				{
-					for (ULandscapeComponent* Component : LandscapeComponents)
-					{
-						if (Component != nullptr)
-						{
-							Component->CheckGenerateMobilePlatformData(/*bIsCooking = */ false, /*TargetPlatform = */ nullptr);
-						}
-					}
-				}
-
-				InvalidateOrUpdateNaniteRepresentation(/* bInCheckContentId = */true, /*InTargetPlatform = */nullptr);
-
-				UpdateRenderingMethod();
-			}
 		}
 	}
 
@@ -6837,15 +6843,6 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 	return true;
 }
 
-void ALandscape::PreEditChange(FProperty* PropertyThatWillChange)
-{
-	PreEditLandscapeMaterial = LandscapeMaterial;
-	PreEditLandscapeHoleMaterial = LandscapeHoleMaterial;
-	PreEditPerLODOverrideMaterials = PerLODOverrideMaterials;
-
-	Super::PreEditChange(PropertyThatWillChange);
-}
-
 void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscape::PostEditChangeProperty);
@@ -6866,6 +6863,7 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	};
 
 	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+	const FName SubPropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	bool bMaterialChanged = false;
 	bool bNeedsRecalcBoundingBox = false;
@@ -6876,60 +6874,19 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 
 	ULandscapeInfo* Info = GetLandscapeInfo();
 
-	if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial)) 
-		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial)) 
-		|| ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, PerLODOverrideMaterials)) && (PropertyChangedEvent.ChangeType != EPropertyChangeType::ArrayAdd)))
+	if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial))
+		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial))
+		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, PerLODOverrideMaterials))
+		|| (SubPropertyName == GET_MEMBER_NAME_CHECKED(FLandscapePerLODMaterialOverride, Material))
+		|| (SubPropertyName == GET_MEMBER_NAME_CHECKED(FLandscapePerLODMaterialOverride, LODIndex)))
 	{
-		bool bHasMaterialChanged = false;
+		bMaterialChanged = true;
 
-		if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+		// Ignore changes when LODIndex slider is active or adding new PerLODMaterialOverride (Material is initially null, does not require rebuild)
+		if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeStreamingProxy, PerLODOverrideMaterials) && PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+			|| PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
 		{
-			if (PreEditLandscapeMaterial != LandscapeMaterial || PreEditLandscapeHoleMaterial != LandscapeHoleMaterial || PreEditPerLODOverrideMaterials.Num() != PerLODOverrideMaterials.Num() || bIsPerformingInteractiveActionOnLandscapeMaterialOverride)
-			{
-				bHasMaterialChanged = true;
-			}
-
-			if (!bHasMaterialChanged)
-			{
-				for (int32 i = 0; i < PerLODOverrideMaterials.Num(); ++i)
-				{
-					const FLandscapePerLODMaterialOverride& NewMaterialOverride = PerLODOverrideMaterials[i];
-					const FLandscapePerLODMaterialOverride& PreEditMaterialOverride = PreEditPerLODOverrideMaterials[i];
-
-					if (!(PreEditMaterialOverride == NewMaterialOverride))
-					{
-						bHasMaterialChanged = true;
-						break;
-					}
-				}
-			}
-
-			bIsPerformingInteractiveActionOnLandscapeMaterialOverride = false;
-		}
-		else
-		{
-			// We are probably using a slider or something similar in PerLODOverrideMaterials
-			bIsPerformingInteractiveActionOnLandscapeMaterialOverride = (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, PerLODOverrideMaterials));
-		}
-
-		if (Info != nullptr && bHasMaterialChanged)
-		{
-			FMaterialUpdateContext MaterialUpdateContext;
-			Info->UpdateLayerInfoMap(/*this*/);
-
-			bMaterialChanged = true;
-
-			// Clear the parents out of combination material instances
-			for (const auto& MICPair : MaterialInstanceConstantMap)
-			{
-				UMaterialInstanceConstant* MaterialInstance = MICPair.Value;
-				MaterialInstance->BasePropertyOverrides.bOverride_BlendMode = false;
-				MaterialInstance->SetParentEditorOnly(nullptr);
-				MaterialUpdateContext.AddMaterialInstance(MaterialInstance);
-			}
-
-			// Remove our references to any material instances
-			MaterialInstanceConstantMap.Empty();
+			bMaterialChanged = false;
 		}
 	}
 	else if (MemberPropertyName == FName(TEXT("RelativeScale3D")) ||
@@ -7110,17 +7067,7 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 				Gizmo->MarkComponentsRenderStateDirty();
 			}
 		}
-
-		// Must be done after the AActor::PostEditChange as we depend on the relinking of the landscapeInfo->LandscapeActor
-		if (bMaterialChanged)
-		{
-			LandscapeMaterialChangedDelegate.Broadcast();
-		}
 	}
-
-	PreEditLandscapeMaterial = nullptr;
-	PreEditLandscapeHoleMaterial = nullptr;
-	PreEditPerLODOverrideMaterials.Empty();
 }
 
 void ALandscapeProxy::ChangedPhysMaterial()
@@ -7171,7 +7118,7 @@ void ULandscapeComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 	{
 		bool RecreateMaterialInstances = true;
 
-		if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeComponent, PerLODOverrideMaterials)) && (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd))
+		if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeComponent, PerLODOverrideMaterials) && PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
 			RecreateMaterialInstances = false;
 		}
