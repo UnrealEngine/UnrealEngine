@@ -203,7 +203,8 @@ void FReferenceSkeleton::Remove(const FName InBoneName, const bool bRemoveChildr
 void FReferenceSkeleton::Rename(const FName InBoneName, const FName InNewName)
 {
 	const int32 RawBoneIndex = FindRawBoneIndex(InBoneName);
-	const int32 RawNewBoneIndex = FindRawBoneIndex(InNewName);
+	const bool bCaseSensitiveOnly = InBoneName == InNewName && !InBoneName.IsEqual(InNewName, ENameCase::CaseSensitive);
+	const int32 RawNewBoneIndex = bCaseSensitiveOnly ? INDEX_NONE : FindRawBoneIndex(InNewName);
 	if (RawBoneIndex == INDEX_NONE || RawNewBoneIndex != INDEX_NONE)
 	{
 		return;

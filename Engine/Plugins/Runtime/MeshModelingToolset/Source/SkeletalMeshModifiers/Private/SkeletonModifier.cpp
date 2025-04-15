@@ -618,6 +618,12 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 		}
 
 		SkeletalMesh->SetSkeleton(NewSkeleton);
+		SkeletalMesh->MarkPackageDirty();
+
+		if (NewSkeleton->GetPreviewMesh() != SkeletalMesh)
+		{
+			NewSkeleton->SetPreviewMesh(SkeletalMesh.Get());
+		}
 	}
 	
 	const TArray<FMeshBoneInfo>& BoneInfos = ReferenceSkeleton->GetRawRefBoneInfo();
@@ -1495,13 +1501,16 @@ bool USkeletonModifier::RenameBones(const TArray<FName>& InOldBoneNames, const T
 	{
 		FReferenceSkeletonModifier Modifier(*ReferenceSkeleton, nullptr);
 
+		TArray<FName> NewBoneNames;
+		
 		const int32 NumBonesToRename = InOldBoneNames.Num();
 		for (int32 Index = 0; Index < NumBonesToRename; ++Index)
 		{
 			const FName& OldName = InOldBoneNames[Index];
-			const FName NewName = GetUniqueName(InNewBoneNames[Index]);
-			if (OldName != NAME_None && OldName != NewName)
+			const FName NewName = GetUniqueName(InNewBoneNames[Index], NewBoneNames);
+			if (OldName != NAME_None && !OldName.IsEqual(NewName, ENameCase::CaseSensitive))
 			{
+				NewBoneNames.Add(NewName);
 				Modifier.Rename(OldName, NewName);
 			}
 		}
@@ -1873,12 +1882,26 @@ FName USkeletonModifier::GetUniqueName(const FName InBoneName, const TArray<FNam
 	auto IsNameAvailable = [&](const FString& InNameStr)
 	{
 		const FName Name(*InNameStr);
+		
 		const int32 Index = ReferenceSkeleton->FindRawBoneIndex(Name);
-		if (Index != INDEX_NONE)
-		{
-			return false;
-		}
-
+        if (Index != INDEX_NONE)
+        {
+        	if (!ReferenceSkeleton->GetBoneName(Index).IsEqual(Name, ENameCase::CaseSensitive))
+        	{
+        		const bool bContainsByPredicate = InBoneNames.ContainsByPredicate([Name](const FName& BoneName)
+        		{
+        			return BoneName.IsEqual(Name, ENameCase::CaseSensitive);
+        		});
+        		
+        		if (!bContainsByPredicate)
+        		{
+        			return true;
+        		}
+        	}
+        	
+        	return false;
+        }
+		
 		if (InBoneNames.Contains(Name))
 		{
 			return false;

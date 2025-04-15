@@ -31,6 +31,9 @@ public:
 	TSharedPtr<FUICommandInfo> RemoveBone;
 	TSharedPtr<FUICommandInfo> UnParentBone;
 	TSharedPtr<FUICommandInfo> RenameBone;
+	TSharedPtr<FUICommandInfo> SearchAndReplace;
+	TSharedPtr<FUICommandInfo> AddPrefix;
+	TSharedPtr<FUICommandInfo> AddSuffix;
 
 	// Copy & Paste commands
 	TSharedPtr<FUICommandInfo> CopyBones;

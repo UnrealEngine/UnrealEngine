@@ -15,6 +15,7 @@
 class FTextFilterExpressionEvaluator;
 class FUICommandList;
 class USkeletonModifier;
+class SInlineEditableTextBlock;
 
 namespace ReferenceSkeletonTreeLocals
 {
@@ -41,6 +42,14 @@ private:
 	TArray<int32> PostBoneTracker;
 };
 
+enum class EBoneRenameType : uint32
+{
+	Rename,
+	SearchAndReplace,
+	AddPrefix,
+	AddSuffix
+};
+	
 }
 
 class FBoneElement : public TSharedFromThis<FBoneElement>
@@ -56,9 +65,9 @@ public:
 	TSharedPtr<FBoneElement> Parent;
 	TArray<TSharedPtr<FBoneElement>> Children;
 
-	void RequestRename() const;
+	void RequestRename(const ReferenceSkeletonTreeLocals::EBoneRenameType InRenameType) const;
 	
-	DECLARE_DELEGATE(FOnRenameRequested);
+	DECLARE_DELEGATE_OneParam(FOnRenameRequested, const ReferenceSkeletonTreeLocals::EBoneRenameType);
 	FOnRenameRequested OnRenameRequested;
 
 	DECLARE_DELEGATE_TwoParams(FOnRenamed, const FName, const FName);
@@ -90,12 +99,19 @@ class SBoneItem : public SCompoundWidget
 		SLATE_EVENT( FIsSelected, IsSelected )
 	SLATE_END_ARGS()
 
+	virtual ~SBoneItem() override;
+	
 	// Slate construction function
 	void Construct(const FArguments& InArgs);
+
+	void HandleOnRenameRequested(const ReferenceSkeletonTreeLocals::EBoneRenameType InType);
 	
 private:
 
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage) const;
+
+	void OnEnterEditingMode();
+	void OnExitEditingMode();
 
 	static FSlateColor GetTextColor(FIsSelected InIsSelected);
 	
@@ -103,6 +119,10 @@ private:
 	
 	TWeakPtr<FBoneElement> WeakTreeElement;
 	TWeakObjectPtr<USkeletonModifier> WeakModifier;
+	TSharedPtr< SInlineEditableTextBlock > InlineWidget;
+	
+	bool bEditing = false;
+	TOptional<ReferenceSkeletonTreeLocals::EBoneRenameType> OptRenameType;
 };
 
 class FBoneItemDragDropOp : public FDecoratedDragDropOp
@@ -194,7 +214,7 @@ private:
 	// Create, Rename, Delete, Parent bones
 	void HandleNewBone();
 	bool CanAddNewBone() const;
-	void HandleRenameBone() const;
+	void HandleRenameBone(const ReferenceSkeletonTreeLocals::EBoneRenameType InRenameType) const;
 	bool CanRenameBone() const;
 	void HandleDeleteBone();
 	bool CanDeleteBone() const;
