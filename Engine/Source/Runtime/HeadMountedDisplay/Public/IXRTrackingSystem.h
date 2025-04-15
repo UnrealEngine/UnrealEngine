@@ -119,13 +119,6 @@ public:
 	 */
 	virtual bool IsTracking(int32 DeviceId) = 0;
 
-	/**
-	 * Refresh poses. Tells the system to update the poses for its tracked devices.
-	 * May be called both from the game and the render thread.
-	 */
-	UE_DEPRECATED(4.19, "This functionality is no longer supported.")
-	virtual void RefreshPoses() {}
-
 	/** 
 	 * Temporary method until Morpheus controller code has been refactored.
 	 */
@@ -436,9 +429,6 @@ public:
 	virtual void GetMotionControllerState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, const EXRControllerPoseType XRControllerPoseType, FXRMotionControllerState& MotionControllerState) = 0;
 	virtual void GetHandTrackingState(UObject* WorldContext, const EXRSpaceType XRSpaceType, const EControllerHand Hand, FXRHandTrackingState& HandTrackingState) = 0;
 	virtual bool GetCurrentInteractionProfile(const EControllerHand Hand, FString& InteractionProfile) = 0;
-
-	UE_DEPRECATED(5.3, "The only implementation for this function was removed many UE releases ago.")
-	virtual bool ConfigureGestures(const struct FXRGestureConfig& GestureConfig) { return false; };
 
 	virtual EXRDeviceConnectionResult::Type ConnectRemoteXRDevice(const FString& IpAddress, const int32 BitRate)
 	{ 

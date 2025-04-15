@@ -225,12 +225,6 @@ void FDefaultXRCamera::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilde
 		return;
 	}
 
-	{
-		// Backwards compatibility during deprecation phase. Remove once IXRTrackingSystem::RefreshPoses has been removed.
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TrackingSystem->RefreshPoses();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	TrackingSystem->OnBeginRendering_RenderThread(GraphBuilder.RHICmdList, ViewFamily);
 
 	{
