@@ -35,6 +35,14 @@ namespace UnrealBuildTool.Rules
 
 				PrivateIncludePaths.Add("MovieRenderPipelineMP4Encoder/Private/Windows/");
 			}
+			else if(Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+			{
+				PrivateIncludePaths.Add("MovieRenderPipelineMP4Encoder/Private/GenericPlatform/");
+			}
+			else if(Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+			{
+				PrivateIncludePaths.Add("MovieRenderPipelineMP4Encoder/Private/GenericPlatform/");
+			}
         }
     }
 }

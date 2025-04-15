@@ -9,7 +9,7 @@
 
 /**
 * Dummy implementation for unsupported platforms which returns failure if used, to avoid
-* doing rendering work and then having no output. This should have a matching pubilc API
+* doing rendering work and then having no output. This should have a matching public API
 * to the implementation in the other platform folders.
 */
 class FMoviePipelineMP4Encoder

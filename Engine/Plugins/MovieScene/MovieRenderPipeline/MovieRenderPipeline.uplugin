@@ -73,6 +73,12 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "MovieRenderPipelineMP4Encoder",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": ["Mac", "Win64", "Linux" ]
+		},
+		{
 			"Name": "UEOpenExrRTTI",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
