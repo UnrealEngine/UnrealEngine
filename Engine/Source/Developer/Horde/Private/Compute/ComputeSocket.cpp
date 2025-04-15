@@ -349,7 +349,11 @@ public:
 		{
 			if (Header.Size >= 0)
 			{
-				ReadFrame(CachedWriters, Header.Channel, Header.Size);
+				if (!ReadFrame(CachedWriters, Header.Channel, Header.Size))
+				{
+					UE_LOG(LogHorde, Warning, TEXT("Failed to read frame header (Channel %d, Size %d)"), Header.Channel, Header.Size);
+					return;
+				}
 			}
 			else if (Header.Size == (int)EControlMessageType::Detach)
 			{
@@ -357,7 +361,8 @@ public:
 			}
 			else
 			{
-				checkf(false, TEXT("Invalid frame header size received (%d)"), Header.Size);
+				UE_LOG(LogHorde, Warning, TEXT("Invalid frame header size received (%d)"), Header.Size);
+				return;
 			}
 		}
 	}

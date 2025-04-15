@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Horde.h"
+
+#include "DesktopPlatformModule.h"
+#include "HordePlatform.h"
+#include "IDesktopPlatform.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "Modules/ModuleInterface.h"
-#include "IDesktopPlatform.h"
-#include "DesktopPlatformModule.h"
+
+
+DEFINE_LOG_CATEGORY(LogHorde);
 
 struct FHordeModule : IModuleInterface
 {

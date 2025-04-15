@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogHorde, Log, All);
+
 //
 // Platform-specific utility functions
 //
