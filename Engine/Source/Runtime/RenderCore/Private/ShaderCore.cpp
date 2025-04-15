@@ -85,8 +85,9 @@ bool operator==(const FShaderStatVariant LHS, const FShaderStatVariant RHS)
 	return false;
 }
 
-FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat)
+void FGenericShaderStat::StreamArchive(FArchive& Ar)
 {
+	FGenericShaderStat& Stat = *this;
 	if (Ar.IsSaving())
 	{
 		FString StatNameString = Stat.StatName.ToString();
@@ -113,7 +114,6 @@ FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat)
 
 	Ar << Stat.Value;
 	Ar << Stat.Flags;
-	return Ar;
 }
 
 bool FGenericShaderStat::operator==(const FGenericShaderStat& RHS) const

@@ -206,12 +206,14 @@ struct FPerQualityLevelProperty
 
 private:
 
-#if WITH_EDITOR
-	
 	/* Make this operator friend so it can access private member SavedValue. */
-	template<typename __StructType, typename __ValueType, EName __BasePropertyName>
-	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<__StructType, __ValueType, __BasePropertyName>& Property);
+	friend FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty& Property) { Property.StreamArchive(Ar); return Ar; } 
+	friend void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty& Property) { Property.StreamStructuredArchive(Slot); }
 
+	ENGINE_API void StreamArchive(FArchive& Ar);
+	ENGINE_API void StreamStructuredArchive(FStructuredArchive::FSlot Slot);
+
+#if WITH_EDITOR
 	/** 
 	* Store values here during harvesting so they can be restored during PostSave. 
 	* Why is this a TPimplPtr<...>. The idea is to only restore the state if it was first saved in SavedValue.
@@ -223,12 +225,6 @@ private:
 #endif
 
 };
-
-template< typename _StructType, typename _ValueType, EName _BasePropertyName>
-ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<_StructType, _ValueType, _BasePropertyName>& Property);
-
-template<typename _StructType, typename _ValueType, EName _BasePropertyName>
-ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<_StructType, _ValueType, _BasePropertyName>& Property);
 
 USTRUCT(BlueprintType)
 struct FPerQualityLevelInt 
@@ -257,9 +253,6 @@ struct FPerQualityLevelInt
 	ENGINE_API FString ToString() const;
 	int32 MaxType() const { return MAX_int32; }
 };
-
-extern template ENGINE_API FArchive& operator<<(FArchive&, FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>&);
-extern template ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>&);
 
 template<>
 struct TStructOpsTypeTraits<FPerQualityLevelInt>
@@ -300,9 +293,6 @@ struct FPerQualityLevelFloat
 	ENGINE_API FString ToString() const;
 	float MaxType() const { return UE_MAX_FLT; }
 };
-
-extern template ENGINE_API FArchive& operator<<(FArchive&, FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>&);
-extern template ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>&);
 
 template<>
 struct TStructOpsTypeTraits<FPerQualityLevelFloat>

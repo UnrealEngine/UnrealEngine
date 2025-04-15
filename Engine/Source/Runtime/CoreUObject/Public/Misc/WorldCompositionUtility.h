@@ -106,8 +106,8 @@ public:
 	{
 	}
 	
-	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FWorldTileInfo& D);
-	COREUOBJECT_API friend void operator<<(FStructuredArchive::FSlot Slot, FWorldTileInfo& D);
+	friend FArchive& operator<<(FArchive& Ar, FWorldTileInfo& D) { D.StreamArchive(Ar); return Ar; }
+	friend void operator<<(FStructuredArchive::FSlot Slot, FWorldTileInfo& D) { D.StreamStructuredArchive(Slot); }
 
 	bool operator==(const FWorldTileInfo& OtherInfo) const
 	{
@@ -152,5 +152,8 @@ public:
 	TArray<FWorldTileLODInfo> LODList;
 	/** Sorting order */
 	int32				ZOrder;
-};
 
+private:
+	COREUOBJECT_API void StreamArchive(FArchive& Ar);
+	COREUOBJECT_API void StreamStructuredArchive(FStructuredArchive::FSlot Slot);
+};

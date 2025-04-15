@@ -71,8 +71,9 @@ void operator<<(FStructuredArchive::FSlot Slot, FWorldTileLODInfo& D)
 		<< SA_VALUE(TEXT("Reserved3"), D.Reserved3);
 }
 
-FArchive& operator<<( FArchive& Ar, FWorldTileInfo& D )
+void FWorldTileInfo::StreamArchive(FArchive& Ar)
 {
+	FWorldTileInfo& D = *this;
 	// Serialized with FPackageFileSummary
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
@@ -109,12 +110,11 @@ FArchive& operator<<( FArchive& Ar, FWorldTileInfo& D )
 	{
 		Ar << D.AbsolutePosition;
 	}
-
-	return Ar;
 }
 
-void operator<<(FStructuredArchive::FSlot Slot, FWorldTileInfo& D)
+void FWorldTileInfo::StreamStructuredArchive(FStructuredArchive::FSlot Slot)
 {
+	FWorldTileInfo& D = *this;
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
 	const FPackageFileVersion ArchiveVersion = Slot.GetUnderlyingArchive().UEVer();
 

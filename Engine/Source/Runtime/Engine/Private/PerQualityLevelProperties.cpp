@@ -435,10 +435,10 @@ void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::Convert
 
 /** Serializer to cook out the most appropriate platform override */
 template<typename StructType, typename ValueType, EName _BasePropertyName>
-ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>& Property)
+void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::StreamArchive(FArchive& Ar)
 {
 	bool bCooked = false;
-	StructType* This = StaticCast<StructType*>(&Property);
+	StructType* This = StaticCast<StructType*>(this);
 #if WITH_EDITOR
 	if (Ar.IsCooking())
 	{
@@ -473,18 +473,17 @@ ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<StructTyp
 		Ar << This->Default;
 		Ar << This->PerQuality;
 	}
-	return Ar;
 }
 
 /** Serializer to cook out the most appropriate platform override */
 template<typename StructType, typename ValueType, EName _BasePropertyName>
-ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>& Property)
+void FPerQualityLevelProperty<StructType, ValueType, _BasePropertyName>::StreamStructuredArchive(FStructuredArchive::FSlot Slot)
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
 
 	bool bCooked = false;
-	StructType* This = StaticCast<StructType*>(&Property);
+	StructType* This = StaticCast<StructType*>(this);
 
 #if WITH_EDITOR
 	if (UnderlyingArchive.IsCooking())
@@ -500,8 +499,8 @@ ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelPrope
 	}
 }
 // 
-template ENGINE_API FArchive& operator<<(FArchive&, FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>&);
-template ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>&);
+template ENGINE_API void FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>::StreamArchive(FArchive& Ar);
+template ENGINE_API void FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>::StreamStructuredArchive(FStructuredArchive::FSlot Slot);
 
 #if WITH_EDITOR
 template ENGINE_API int32 FPerQualityLevelProperty<FPerQualityLevelInt, int32, NAME_IntProperty>::GetValueForPlatform(const ITargetPlatform* TargetPlatform) const;
@@ -534,8 +533,8 @@ FString FPerQualityLevelInt::ToString() const
 	return Result;
 }
 
-template ENGINE_API FArchive& operator<<(FArchive&, FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>&);
-template ENGINE_API void operator<<(FStructuredArchive::FSlot Slot, FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>&);
+template ENGINE_API void FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>::StreamArchive(FArchive& Ar);
+template ENGINE_API void FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>::StreamStructuredArchive(FStructuredArchive::FSlot Slot);
 
 #if WITH_EDITOR
 template int32 FPerQualityLevelProperty<FPerQualityLevelFloat, float, NAME_FloatProperty>::GetValueForPlatform(const ITargetPlatform* TargetPlatform) const;

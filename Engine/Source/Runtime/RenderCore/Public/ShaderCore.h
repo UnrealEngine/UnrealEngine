@@ -80,8 +80,10 @@ public:
 
 	FGenericShaderStat() = default;
 
-	friend FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat);
+	friend FArchive& operator<<(FArchive& Ar, FGenericShaderStat& Stat) { Stat.StreamArchive(Ar); return Ar; }
 	bool operator==(const FGenericShaderStat& RHS) const;
+
+	RENDERCORE_API void StreamArchive(FArchive& Ar);
 };
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERCORE_API, Shaders);
