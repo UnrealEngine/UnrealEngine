@@ -32,7 +32,7 @@ class FMultiEndpointHttpClient;
 struct FHttpRequest;
 struct FOnDemandChunkInfo;
 
-class FOnDemandThread final
+class FOnDemandHttpThread final
 	: public FRunnable
 {
 public:
@@ -40,10 +40,10 @@ public:
 	using FRequestHandle = void*;
 	DECLARE_MULTICAST_DELEGATE(FOnTickIdle);
 
-	FOnDemandThread();
-	virtual ~FOnDemandThread();
+	FOnDemandHttpThread();
+	virtual ~FOnDemandHttpThread();
 
-	static FOnDemandThread& Get();
+	static FOnDemandHttpThread& Get();
 	
 	/**
 	 * Issue a http request to read from a chunk.
@@ -99,7 +99,7 @@ private:
 	void DestroyRequest(FHttpRequest* Request);
 
 private:
-	static FOnDemandThread* SingletonInstance;
+	static FOnDemandHttpThread* SingletonInstance;
 	TUniquePtr<FRunnableThread> Thread;
 
 	FEventRef TickThreadEvent;
@@ -127,7 +127,7 @@ namespace UE::IoStore
 
 // Dummy class for FOnDemandIoStore::OnDemandHttpThread
 // Remove when we delete UE_ENABLE_REQUEST_THREAD
-class FOnDemandThread final
+class FOnDemandHttpThread final
 {
 };
 

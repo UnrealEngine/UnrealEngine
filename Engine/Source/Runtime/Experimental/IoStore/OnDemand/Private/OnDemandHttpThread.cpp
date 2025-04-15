@@ -100,20 +100,20 @@ struct FHttpRequest
 	}
 
 	FHttpRequest* NextRequest = nullptr;
-	FOnDemandThread::FCompletionCallback CompletionCallback;
+	FOnDemandHttpThread::FCompletionCallback CompletionCallback;
 	FOnDemandChunkInfo ChunkInfo;
 	FIoOffsetAndLength ChunkRange;
 	bool bCancelled = false;
 	int32 Priority = 0;
 };
 
-FOnDemandThread* FOnDemandThread::SingletonInstance = nullptr;
+FOnDemandHttpThread* FOnDemandHttpThread::SingletonInstance = nullptr;
 
-FOnDemandThread::FOnDemandThread()
+FOnDemandHttpThread::FOnDemandHttpThread()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
-	checkf(SingletonInstance == nullptr, TEXT("Attempting to create multiple instances of FOnDemandThread"));
+	checkf(SingletonInstance == nullptr, TEXT("Attempting to create multiple instances of FOnDemandHttpThread"));
 	SingletonInstance = this;
 
 	const int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
@@ -125,7 +125,7 @@ FOnDemandThread::FOnDemandThread()
 	Thread.Reset(FRunnableThread::Create(this, TEXT("IoStoreOnDemand.Http"), StackSize, ThreadPriority));
 }
 
-FOnDemandThread::~FOnDemandThread()
+FOnDemandHttpThread::~FOnDemandHttpThread()
 {
 	checkf(SingletonInstance == this, TEXT("SingletonInstance was reassigned"));
 	SingletonInstance = nullptr;
@@ -136,20 +136,20 @@ FOnDemandThread::~FOnDemandThread()
 	DrainHttpRequests();
 }
 
-FOnDemandThread& FOnDemandThread::Get()
+FOnDemandHttpThread& FOnDemandHttpThread::Get()
 {
 	check(SingletonInstance != nullptr);
 	return *SingletonInstance;
 }
 
-FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
+FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(const FOnDemandChunkInfo& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
 {
 	return IssueRequest(FOnDemandChunkInfo(ChunkInfo), ReadRange, Priority, MoveTemp(CompletionCallback));
 }
 
-FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
+FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandChunkInfo&& ChunkInfo, const FIoOffsetAndLength& ReadRange, int32 Priority, FCompletionCallback&& CompletionCallback)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueRequest);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::IssueRequest);
 
 	FHttpRequest* Request = AllocateRequest(MoveTemp(ChunkInfo));
 
@@ -165,16 +165,16 @@ FOnDemandThread::FRequestHandle FOnDemandThread::IssueRequest(FOnDemandChunkInfo
 	return Request;
 }
 
-void FOnDemandThread::ReprioritizeRequest(FRequestHandle Request, int32 NewPriority)
+void FOnDemandHttpThread::ReprioritizeRequest(FRequestHandle Request, int32 NewPriority)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::ReprioritizeRequest);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::ReprioritizeRequest);
 	if (Request != 0)
 	{
 		HttpRequests.Reprioritize(static_cast<FHttpRequest*>(Request), NewPriority);
 	}
 }
 
-void FOnDemandThread::CancelRequest(FRequestHandle Request)
+void FOnDemandHttpThread::CancelRequest(FRequestHandle Request)
 {
 	if (Request != 0)
 	{
@@ -182,7 +182,7 @@ void FOnDemandThread::CancelRequest(FRequestHandle Request)
 	}
 }
 
-bool FOnDemandThread::Init()
+bool FOnDemandHttpThread::Init()
 {
 	LLM_SCOPE_BYTAG(Ias);
 	if (!TryCreateHttpClient())
@@ -193,7 +193,7 @@ bool FOnDemandThread::Init()
 	return true;
 }
 
-uint32 FOnDemandThread::Run()
+uint32 FOnDemandHttpThread::Run()
 {
 	LLM_SCOPE_BYTAG(Ias);
 
@@ -222,18 +222,18 @@ uint32 FOnDemandThread::Run()
 	return 0;
 }
 
-void FOnDemandThread::Stop()
+void FOnDemandHttpThread::Stop()
 {
 	bStopRequested = true;
 	TickThreadEvent->Trigger();
 }
 
-void FOnDemandThread::Exit()
+void FOnDemandHttpThread::Exit()
 {
 	HttpClient.Reset();
 }
 
-void FOnDemandThread::TickRequests()
+void FOnDemandHttpThread::TickRequests()
 {
 	// We can't limit cvars so add a hard coded cap to prevent concurrent requests from getting out of hand.
 	const int32 MaxConcurrentRequests = FMath::Min(GIasHttpConcurrentRequests, 32);
@@ -246,7 +246,7 @@ void FOnDemandThread::TickRequests()
 		while (NextHttpRequest)
 		{
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::IssueHttpGet);
+				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::IssueHttpGet);
 				FHttpRequest* HttpRequest = NextHttpRequest;
 				NextHttpRequest = HttpRequest->NextRequest;
 				HttpRequest->NextRequest = nullptr;
@@ -283,7 +283,7 @@ void FOnDemandThread::TickRequests()
 						[this, HttpRequest, &NumConcurrentRequests]
 						(FMultiEndpointHttpClientResponse&& HttpResponse)
 						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::RequestCallback);
+							TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::RequestCallback);
 
 							NumConcurrentRequests--;
 
@@ -322,7 +322,7 @@ void FOnDemandThread::TickRequests()
 
 			if (NumConcurrentRequests >= MaxConcurrentRequests)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::TickHttpSaturated);
+				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::TickHttpSaturated);
 				while (NumConcurrentRequests >= MaxConcurrentRequests) //-V654
 				{
 					HttpClient->Tick(MAX_uint32, GIasHttpRateLimitKiBPerSecond);
@@ -337,7 +337,7 @@ void FOnDemandThread::TickRequests()
 
 		{
 			// Keep processing pending connections until all requests are completed or a new one is issued
-			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandThread::TickHttp);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandHttpThread::TickHttp);
 			while (HttpClient->Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
 			{
 				if (!NextHttpRequest)
@@ -354,7 +354,7 @@ void FOnDemandThread::TickRequests()
 	}
 }
 
-void FOnDemandThread::DrainHttpRequests()
+void FOnDemandHttpThread::DrainHttpRequests()
 {
 	FHttpRequest* Iterator = HttpRequests.Dequeue();
 	while (Iterator != nullptr)
@@ -369,7 +369,7 @@ void FOnDemandThread::DrainHttpRequests()
 	}
 }
 
-bool FOnDemandThread::TryCreateHttpClient()
+bool FOnDemandHttpThread::TryCreateHttpClient()
 {
 	HttpClient = FMultiEndpointHttpClient::Create(FMultiEndpointHttpClientConfig
 		{
@@ -387,7 +387,7 @@ bool FOnDemandThread::TryCreateHttpClient()
 	return HttpClient.IsValid();
 }
 
-void FOnDemandThread::UpdateThreadPriorityIfNeeded()
+void FOnDemandHttpThread::UpdateThreadPriorityIfNeeded()
 {
 	// Read the thread priority from the cvar
 	int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
@@ -401,13 +401,13 @@ void FOnDemandThread::UpdateThreadPriorityIfNeeded()
 	}
 }
 
-FHttpRequest* FOnDemandThread::AllocateRequest(FOnDemandChunkInfo&& ChunkInfo)
+FHttpRequest* FOnDemandHttpThread::AllocateRequest(FOnDemandChunkInfo&& ChunkInfo)
 {
 	UE::TUniqueLock _(AllocatorMutex);
 	return RequestAllocator.Construct(MoveTemp(ChunkInfo));
 }
 
-void FOnDemandThread::DestroyRequest(FHttpRequest* Request)
+void FOnDemandHttpThread::DestroyRequest(FHttpRequest* Request)
 {
 	UE::TUniqueLock _(AllocatorMutex);
 	RequestAllocator.Destroy(Request);

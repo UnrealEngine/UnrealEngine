@@ -394,9 +394,9 @@ FString FOnDemandContainer::UniqueName() const
 FOnDemandIoStore::FOnDemandIoStore()
 {
 #if UE_ENABLE_REQUEST_THREAD
-	OnDemandHttpThread = MakeUnique<FOnDemandThread>();
+	OnDemandHttpThread = MakeUnique<FOnDemandHttpThread>();
 #if UE_ENABLE_IAD_REQUEST_THREAD
-	Installer = MakeUnique<FOnDemandContentInstaller>(*this, FOnDemandThread::Get());
+	Installer = MakeUnique<FOnDemandContentInstaller>(*this, FOnDemandHttpThread::Get());
 #endif
 #endif // UE_ENABLE_REQUEST_THREAD
 

@@ -18,8 +18,8 @@ class FIoBuffer;
 namespace UE::IoStore
 {
 
+class FOnDemandHttpThread;
 class FOnDemandIoStore;
-class FOnDemandThread;
 
 using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
 
@@ -77,7 +77,7 @@ class FOnDemandContentInstaller
 	};
 
 public:
-									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandThread& HttpClient);
+									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, FOnDemandHttpThread& HttpClient);
 									~FOnDemandContentInstaller();
 
 	FSharedInternalInstallRequest	Enqueue(
@@ -102,7 +102,7 @@ private:
 	using FRequestStateAllocator	= TSingleThreadedSlabAllocator<FInstallRequestState>;
 
 	FOnDemandIoStore&			IoStore;
-	FOnDemandThread&			HttpClient;
+	FOnDemandHttpThread&		HttpClient;
 	UE::Tasks::FPipe			ProcessPipe;
 	UE::Tasks::FPipe			HttpCompletionPipe;
 

@@ -484,7 +484,7 @@ struct FChunkRequest
 	FIoRequestImpl* RequestHead;
 	FIoRequestImpl* RequestTail;
 #if UE_ENABLE_IAS_REQUEST_THREAD
-	FOnDemandThread::FRequestHandle HttpRequest = 0;
+	FOnDemandHttpThread::FRequestHandle HttpRequest = 0;
 #endif //UE_ENABLE_IAS_REQUEST_THREAD
 	FIASHostGroup HostGroup; // Still used in a few places even when UE_ENABLE_IAS_REQUEST_THREAD is enabled
 	FIoBuffer Chunk;
@@ -682,7 +682,7 @@ class FOnDemandIoBackend final
 
 					ChunkRequest.bCancelled = true;
 #if UE_ENABLE_IAS_REQUEST_THREAD
-					FOnDemandThread::Get().CancelRequest(ChunkRequest.HttpRequest);
+					FOnDemandHttpThread::Get().CancelRequest(ChunkRequest.HttpRequest);
 #endif // UE_ENABLE_IAS_REQUEST_THREAD
 
 					if (TheCache != nullptr)
@@ -918,7 +918,7 @@ void FOnDemandIoBackend::Shutdown()
 #if UE_ENABLE_IAS_REQUEST_THREAD
 	if (OnThreadTickIdleHandle.IsValid())
 	{
-		FOnDemandThread::Get().OnTickIdle().Remove(OnThreadTickIdleHandle);
+		FOnDemandHttpThread::Get().OnTickIdle().Remove(OnThreadTickIdleHandle);
 		OnThreadTickIdleHandle.Reset();
 	}
 #endif // UE_ENABLE_IAS_REQUEST_THREAD
@@ -987,14 +987,14 @@ void FOnDemandIoBackend::ConditionallyStartBackendThread()
 			}
 		});
 
-	OnThreadTickIdleHandle = FOnDemandThread::Get().OnTickIdle().AddRaw(this, &FOnDemandIoBackend::OnThreadTickIdle);
+	OnThreadTickIdleHandle = FOnDemandHttpThread::Get().OnTickIdle().AddRaw(this, &FOnDemandIoBackend::OnThreadTickIdle);
 #endif // UE_ENABLE_IAS_REQUEST_THREAD
 }
 
 void FOnDemandIoBackend::IssueHttpRequest(FChunkRequest* ChunkRequest)
 {
 #if UE_ENABLE_IAS_REQUEST_THREAD
-	ChunkRequest->HttpRequest = FOnDemandThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
+	ChunkRequest->HttpRequest = FOnDemandHttpThread::Get().IssueRequest(ChunkRequest->Params.ChunkInfo, ChunkRequest->Params.ChunkRange, ChunkRequest->Priority,
 		[this, ChunkRequest](uint32 StatusCode, FStringView ErrorReason, FIoBuffer&& Data)
 		{
 			ChunkRequest->Chunk = MoveTemp(Data);
@@ -1201,7 +1201,7 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 		if (bUpdatePriority)
 		{
 #if UE_ENABLE_IAS_REQUEST_THREAD
-			FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
+			FOnDemandHttpThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 #else
 			TRACE_CPUPROFILER_EVENT_SCOPE(IasBackend::UpdatePriorityForIoRequest);
 			HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
@@ -1290,7 +1290,7 @@ void FOnDemandIoBackend::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 	if (FChunkRequest* ChunkRequest = ChunkRequests.TryUpdatePriority(Request))
 	{
 #if UE_ENABLE_IAS_REQUEST_THREAD
-		FOnDemandThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
+		FOnDemandHttpThread::Get().ReprioritizeRequest(ChunkRequest->HttpRequest, ChunkRequest->Priority);
 #else
 		HttpRequests.Reprioritize(ChunkRequest, ChunkRequest->Priority);
 #endif // UE_ENABLE_IAS_REQUEST_THREAD

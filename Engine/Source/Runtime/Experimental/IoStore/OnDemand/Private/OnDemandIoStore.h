@@ -27,7 +27,7 @@ namespace UE::IoStore
 {
 
 class FOnDemandContentInstaller;
-class FOnDemandThread;
+class FOnDemandHttpThread;
 struct FOnDemandEndpointConfig;
 enum class ELogOnDemandCacheUsage : uint8;
 
@@ -362,7 +362,7 @@ private:
 											TArray<FSharedOnDemandContainer>& Out);
 
 	TUniquePtr<FOnDemandContentInstaller>	Installer;
-	TUniquePtr<FOnDemandThread>				OnDemandHttpThread;
+	TUniquePtr<FOnDemandHttpThread>				OnDemandHttpThread;
 
 	FSharedInstallCache						InstallCache;
 	FSharedPackageStoreBackend				PackageStoreBackend;

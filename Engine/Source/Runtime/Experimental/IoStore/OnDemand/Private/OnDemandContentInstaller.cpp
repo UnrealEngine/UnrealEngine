@@ -196,7 +196,7 @@ void ResolveChunksToInstall(
 } // namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////
-FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandThread& InHttpClient)
+FOnDemandContentInstaller::FOnDemandContentInstaller(FOnDemandIoStore& InIoStore, FOnDemandHttpThread& InHttpClient)
 	: IoStore(InIoStore)
 	, HttpClient(InHttpClient)
 	, ProcessPipe(TEXT("IoStoreOnDemandProcessPipe"))
@@ -425,6 +425,7 @@ void FOnDemandContentInstaller::ProcessRequest(FInstallRequestState& RequestStat
 
 	for (FChunkHttpRequestHandle& HttpRequest : RequestState.HttpRequestHandles)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
 		FSharedOnDemandContainer& Container		= RequestState.ResolvedChunks[HttpRequest.ContainerIndex].Container;
 		const FOnDemandChunkEntry& ChunkEntry	= Container->ChunkEntries[HttpRequest.EntryIndex];
 
@@ -434,6 +435,7 @@ void FOnDemandContentInstaller::ProcessRequest(FInstallRequestState& RequestStat
 			RequestState.Priority,
 			[this, &RequestState, &HttpRequest](uint32 HttpStatusCode, FStringView ErrorReason, FIoBuffer&& Chunk)
 			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::Callback);
 				HttpCompletionPipe.Launch(
 					TEXT("ProcessIoStoreOnDemandDownloadedChunk"),
 					[this, &RequestState, &HttpRequest, HttpStatusCode, ErrorReason = FString(ErrorReason), Chunk = MoveTemp(Chunk)]() mutable
@@ -459,6 +461,8 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 	FString&& ErrorReason,
 	FIoBuffer&& Chunk)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ProcessDownloadedChunk);
+
 	FOnDemandInternalInstallRequest& Request	= *RequestState.Request;
 	HttpRequest.Handle							= nullptr;
 	FSharedOnDemandContainer& Container			= RequestState.ResolvedChunks[HttpRequest.ContainerIndex].Container;
