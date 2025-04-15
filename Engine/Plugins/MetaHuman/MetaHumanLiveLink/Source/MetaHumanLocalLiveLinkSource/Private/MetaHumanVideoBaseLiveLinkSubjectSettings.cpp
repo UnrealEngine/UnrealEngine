@@ -7,6 +7,7 @@
 
 
 
+#if 0
 UMetaHumanVideoBaseLiveLinkSubjectSettings::UMetaHumanVideoBaseLiveLinkSubjectSettings()
 {
 	const UMetaHumanVideoLiveLinkSettings* DefaultSettings = GetDefault<UMetaHumanVideoLiveLinkSettings>();
@@ -15,6 +16,7 @@ UMetaHumanVideoBaseLiveLinkSubjectSettings::UMetaHumanVideoBaseLiveLinkSubjectSe
 	bHeadTranslation = DefaultSettings->bHeadTranslation;
 	MonitorImage = DefaultSettings->MonitorImage;
 }
+#endif
 
 #if WITH_EDITOR
 void UMetaHumanVideoBaseLiveLinkSubjectSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
