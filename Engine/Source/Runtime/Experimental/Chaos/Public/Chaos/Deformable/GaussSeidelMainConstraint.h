@@ -339,23 +339,50 @@ namespace Chaos::Softs
 				AddPerNodeHessian[i](p, Dt, ParticleHessian);
 			}
 
-			const T DtSquaredInverse =  1 / (Dt * Dt); // scale the hessian so that the determinant (~dt^6) does not fall below epsilon.
-			ParticleHessian *= DtSquaredInverse;
+			T HessianScale = (T)1.;
 			T HessianDet = ParticleHessian.Determinant();
-			if (HessianDet > TMathUtilConstants<T>::Epsilon)
+			auto IsIllConditioned = [](T HessianDet)
 			{
-				Chaos::PMatrix<T, 3, 3> HessianInv = ParticleHessian.SymmetricCofactorMatrix();
-				HessianInv *= T(1) / HessianDet;
-				Chaos::TVector<T, 3> Dx = HessianInv.GetTransposed() * (-ParticleResidual) * DtSquaredInverse; // add back DtSquared
-
-				if (Dx.Size() < MaxDxSize)
+				return FMath::Abs(HessianDet) < TMathUtilConstants<T>::Epsilon ||
+					FMath::Abs(HessianDet) > TMathUtilConstants<T>::MaxReal;
+			};
+			if (IsIllConditioned(HessianDet))
+			{
+				// scale the hessian so that the determinant (~HessianScale^3) falls into the normal range.
+				HessianScale = (T)0.;
+				for (int32 RowIdx = 0; RowIdx < 3; ++RowIdx)
 				{
-					Particles.P(p) += Dx;
+					for (int32 ColIdx = 0; ColIdx < 3; ++ColIdx)
+					{
+						HessianScale = FMath::Max(FMath::Abs(ParticleHessian.GetAt(RowIdx, ColIdx)), HessianScale);
+					}
 				}
-				else
+				if (IsIllConditioned(HessianScale))
 				{
 					return false;
 				}
+				else
+				{
+					ParticleHessian *= 1 / HessianScale;
+					HessianDet = ParticleHessian.Determinant();
+					if (IsIllConditioned(HessianDet))
+					{
+						return false;
+					}
+				}
+			}
+
+			Chaos::PMatrix<T, 3, 3> HessianInv = ParticleHessian.SymmetricCofactorMatrix();
+			HessianInv *= T(1) / HessianDet;
+			Chaos::TVector<T, 3> Dx = HessianInv.GetTransposed() * (-ParticleResidual) / HessianScale; // add back HessianScale
+
+			if (Dx.Size() < MaxDxSize)
+			{
+				Particles.P(p) += Dx;
+			}
+			else
+			{
+				return false;
 			}
 			return true;
 		}

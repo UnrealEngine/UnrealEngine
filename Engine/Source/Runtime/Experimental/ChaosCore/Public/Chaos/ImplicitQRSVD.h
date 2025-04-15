@@ -4,11 +4,9 @@
 // HEADER_UNIT_SKIP - Bad include VectorTypes (living in GeometryCore)
 
 #include "Chaos/Matrix.h"
-#include "VectorTypes.h"
 #include "Chaos/Vector.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "Math/NumericLimits.h"
-#include "MathUtil.h"
 
 
 namespace Chaos {
@@ -367,7 +365,7 @@ namespace Chaos {
 	*/
 	template < class T>
 	inline void SingularValueDecomposition(const PMatrix<T, 2, 2>& A, GivensRotation<T>& U, const TVector<T, 2>& Sigma, GivensRotation<T>& V,
-		const T tol = 64 * TMathUtilConstants<T>::Epsilon) {
+		const T tol = std::numeric_limits<T>::epsilon()) {
 
 		TVector<T, 2>& sigma = const_cast<TVector<T, 2>&>(Sigma);
 
@@ -377,7 +375,7 @@ namespace Chaos {
 		T x = S_Sym.M[0*2+0];
 		T y = S_Sym.M[1*2+0];
 		T z = S_Sym.M[3];
-		if (y == 0) {
+		if (y < tol) {
 			// S is already diagonal
 			cosine = (T)1.;
 			sine = (T)0.;
@@ -434,7 +432,7 @@ namespace Chaos {
 	template <class T>
 	inline void SingularValueDecomposition(
 		const PMatrix<T, 2, 2>& A, const PMatrix<T, 2, 2>& U, const TVector<T, 2>& Sigma, const PMatrix<T, 2, 2>& V,
-		const T tol = 64 * TMathUtilConstants<T>::Epsilon) {
+		const T tol = std::numeric_limits<T>::epsilon()) {
 		//using T = ScalarType<TA>;
 		GivensRotation<T> gv(0, 1);
 		GivensRotation<T> gu(0, 1);
@@ -597,7 +595,7 @@ namespace Chaos {
 	  */
 	template <class T>
 	inline int SingularValueDecomposition(const PMatrix<T, 3, 3>& A, PMatrix<T, 3, 3>& U, TVector<T, 3>& sigma, PMatrix<T, 3, 3>& V,
-		T tol = 1024 * TMathUtilConstants<T>::Epsilon) 
+		T tol = std::numeric_limits<T>::epsilon()) 
 	{
 		sigma[0] = T(0.);
 		sigma[1] = T(0.);
