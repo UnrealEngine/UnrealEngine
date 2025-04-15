@@ -523,82 +523,8 @@ namespace UE::RHI::GPUProfiler
 			}
 		}
 
-		auto Enumerate(ERHIPipeline Pipeline) const
-		{
-			// Either both must be null, or both must be non-null
-			check(!First == !Last);
-
-			class FOuter
-			{
-				FRHIBreadcrumbRange const Range;
-				ERHIPipeline const Pipeline;
-
-			public:
-				FOuter(FRHIBreadcrumbRange const& Range, ERHIPipeline Pipeline)
-					: Range(Range)
-					, Pipeline(Pipeline)
-				{}
-
-				auto begin() const
-				{
-					struct FIterator
-					{
-						FRHIBreadcrumbNode* Current;
-						FRHIBreadcrumbNode* const Last;
-#if DO_CHECK
-						FRHIBreadcrumbNode* const First;
-#endif
-						ERHIPipeline const Pipeline;
-
-						bool operator != (std::nullptr_t) const
-						{
-							return Current != nullptr;
-						}
-
-						FRHIBreadcrumbNode* operator*() const
-						{
-							return Current;
-						}
-
-						FIterator& operator++()
-						{
-							if (Current == Last)
-							{
-								Current = nullptr;
-							}
-							else
-							{
-								FRHIBreadcrumbNode* Next = Current->GetNextPtr(Pipeline);
-
-								// Next should never be null here. When iterating a non-empty range, we should always expect to reach 'Last' rather than nullptr.
-								checkf(Next, TEXT("Nullptr 'Next' breadcrumb found before reaching the 'Last' breadcrumb in the range. (First: 0x%p, Last: 0x%p, Current: 0x%p)"), First, Last, Current);
-
-								Current = Next;
-							}
-
-							return *this;
-						}
-					};
-
-					return FIterator
-					{
-						  Range.First
-						, Range.Last
-					#if DO_CHECK
-						, Range.First
-					#endif
-						, Pipeline
-					};
-				}
-
-				constexpr std::nullptr_t end() const
-				{
-					return nullptr;
-				}
-			};
-
-			return FOuter { *this, Pipeline };
-		}
+		class FOuter;
+		FOuter Enumerate(ERHIPipeline Pipeline) const;
 
 		operator bool() const { return First != nullptr; }
 
@@ -618,6 +544,83 @@ namespace UE::RHI::GPUProfiler
 		}
 	};
 	
+	class FRHIBreadcrumbRange::FOuter
+	{
+		FRHIBreadcrumbRange const Range;
+		ERHIPipeline const Pipeline;
+
+	public:
+		FOuter(FRHIBreadcrumbRange const& Range, ERHIPipeline Pipeline)
+			: Range(Range)
+			, Pipeline(Pipeline)
+		{}
+
+		auto begin() const
+		{
+			struct FIterator
+			{
+				FRHIBreadcrumbNode* Current;
+				FRHIBreadcrumbNode* const Last;
+#if DO_CHECK
+				FRHIBreadcrumbNode* const First;
+#endif
+				ERHIPipeline const Pipeline;
+
+				bool operator != (std::nullptr_t) const
+				{
+					return Current != nullptr;
+				}
+
+				FRHIBreadcrumbNode* operator*() const
+				{
+					return Current;
+				}
+
+				FIterator& operator++()
+				{
+					if (Current == Last)
+					{
+						Current = nullptr;
+					}
+					else
+					{
+						FRHIBreadcrumbNode* Next = Current->GetNextPtr(Pipeline);
+
+						// Next should never be null here. When iterating a non-empty range, we should always expect to reach 'Last' rather than nullptr.
+						checkf(Next, TEXT("Nullptr 'Next' breadcrumb found before reaching the 'Last' breadcrumb in the range. (First: 0x%p, Last: 0x%p, Current: 0x%p)"), First, Last, Current);
+
+						Current = Next;
+					}
+
+					return *this;
+				}
+			};
+
+			return FIterator
+			{
+					Range.First
+				, Range.Last
+			#if DO_CHECK
+				, Range.First
+			#endif
+				, Pipeline
+			};
+		}
+
+		constexpr std::nullptr_t end() const
+		{
+			return nullptr;
+		}
+	};
+
+	inline FRHIBreadcrumbRange::FOuter FRHIBreadcrumbRange::Enumerate(ERHIPipeline Pipeline) const
+	{
+		// Either both must be null, or both must be non-null
+		check(!First == !Last);
+
+		return FOuter { *this, Pipeline };
+	}
+
 	inline void FRHIBreadcrumbNode::SetParent(FRHIBreadcrumbNode* Node)
 	{
 		check(Parent == nullptr || Parent == FRHIBreadcrumbNode::Sentinel);
@@ -911,12 +914,12 @@ namespace UE::RHI::GPUProfiler
 		template <size_t N, class T> struct TFieldTraits<std::tuple<TCHAR const(&)[N], T&&>&&> { using TDescType = std::tuple<TCHAR const(&)[N], TRemoveCVRef<T>>; using TValueType = T; using TValueRef = T&&; static TValueRef ForwardValue(auto&& Arg) { return std::forward<TValueRef>(std::get<1>(Arg)); } };
 
 		// The breadcrumb macros work with both RHI command lists and RHI contexts. This helper retrieves the relevant RHI command list from both types.
-		static inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList);
-		static inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext);
+		inline FRHIComputeCommandList& GetRHICmdList(FRHIComputeCommandList& RHICmdList);
+		inline FRHIComputeCommandList& GetRHICmdList(IRHIComputeContext    & RHIContext);
 
 		// Returns the full path string for the breadcrumb currently at the top of the CPU stack,
 		// for either RHI command lists or RHI contexts. Used by the breadcrumb check macros.
-		static inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext);
+		inline FString GetSafeBreadcrumbPath(auto&& RHICmdList_Or_RHIContext);
 
 		template <size_t Size, bool bHasVarargs>
 		struct TFormatString
