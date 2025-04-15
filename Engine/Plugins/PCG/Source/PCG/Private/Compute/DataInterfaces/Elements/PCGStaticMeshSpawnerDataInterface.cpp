@@ -414,9 +414,6 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		if (NumPrimitivesSetup > 0)
 		{
 			SourceComponent->NotifyProceduralInstancesInUse();
-
-			// Signal not finished. Compute graph element will wait a frame, giving time for GPU Scene to be updated.
-			return false;
 		}
 		else
 		{
@@ -424,19 +421,10 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
 			return true;
 		}
-	}
 
-	// If any proxy is not yet ready, wait a frame.
-	if (const FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(ProducerKernel); ensure(Primitives))
-	{
-		for (const TObjectPtr<UPrimitiveComponent>& Primitive : Primitives->Primitives)
+		if (Context->AsyncState.ShouldStop())
 		{
-			const UPCGProceduralISMComponent* PISMC = Cast<UPCGProceduralISMComponent>(Primitive);
-			if (PISMC && PISMC->GetNumInstances() > 0 && !PISMC->GetSceneProxy())
-			{
-				// Waiting on a proxy. Wait a frame.
-				return false;
-			}
+			return false;
 		}
 	}
 
@@ -774,14 +762,16 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 			// Don't bother registering the resource change as we're transient anyway.
 			//InContext->TouchedResources.Emplace(MISMC);
 
-			Primitives->Primitives.Add(MISMC->GetComponent());
+			FPCGSpawnerPrimitive Primitive;
+			Primitive.Component = MISMC->GetComponent();
+			Primitive.NumInstances = Desc.NumInstances;
+
+			Primitives->Primitives.Add(MoveTemp(Primitive));
 
 			if (Settings->bApplyMeshBoundsToPoints)
 			{
 				PrimitiveMeshBounds.Add(Desc.StaticMesh->GetBoundingBox());
 			}
-
-			Primitives->NumInstancesAllPrimitives += Desc.NumInstances;
 
 			++NumPrimitivesSetup;
 		}

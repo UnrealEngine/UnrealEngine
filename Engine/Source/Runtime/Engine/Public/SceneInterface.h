@@ -67,6 +67,7 @@ template<int32 MaxSHOrder> class TSHVectorRGB;
 using FSHVectorRGB3 = TSHVectorRGB<3>;
 struct FCustomPrimitiveData;
 class FSceneViewFamily;
+class FGPUSceneWriteDelegate;
 
 struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
@@ -552,6 +553,9 @@ public:
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) = 0;
 
 	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) = 0;	
+
+	UE_EXPERIMENTAL(5.6, "Experimental API, scene writing delegate may be internalized in the future.")
+	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) = 0;
 
 	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update FPrimitiveSceneDesc version.")
 	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) = 0;	

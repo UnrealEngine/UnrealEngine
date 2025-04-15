@@ -46,6 +46,9 @@ public:
 	/** Get the Data Provider objects. */
 	TArray< TObjectPtr<UComputeDataProvider> >& GetDataProviders() { return DataProviders; }
 
+	/** Get the number of Data Provider objects. */
+	int GetNumDataProviders() const { return DataProviders.Num(); }
+
 	/** Enqueue the ComputeGraph work. */
 	bool EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer = nullptr, uint8 InGraphSortPriorityOffset = 0);
 

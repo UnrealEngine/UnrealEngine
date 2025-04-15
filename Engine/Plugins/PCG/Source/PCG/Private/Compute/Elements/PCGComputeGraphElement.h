@@ -28,6 +28,8 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	ValidateComputeGraphCompilation,
 	ScheduleComputeGraph,
 	WaitForExecutionComplete,
+	PostExecute,
+	DebugAndInspection,
 };
 
 struct FPCGComputeGraphContext : public FPCGContext
@@ -67,6 +69,8 @@ public:
 
 	/** The data providers which are not yet ready for execution. */
 	TArray<UPCGComputeDataProvider*> DataProvidersPendingReadyForExecute;
+
+	TArray<UPCGComputeDataProvider*> DataProvidersPendingPostExecute;
 
 	/** Data providers with buffers that are passed to downstream tasks. The buffer will be created on the render thread, and then passed
 	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.

@@ -19,8 +19,11 @@
 class FPrimitiveSceneProxy;
 class UPCGComponent;
 class UPCGManagedProceduralISMComponent;
+struct FInstancedStaticMeshSceneProxyDesc;
 struct FPCGContext;
 struct FPCGSoftISMComponentDescriptor;
+struct FPrimitiveSceneDesc;
+struct FPrimitiveSceneProxyDesc;
 
 /** Experimental instanced primitive that is not backed by CPU instance data. Instance data must be written direct to the GPU scene. */
 UCLASS(ClassGroup = Rendering, meta = (BlueprintSpawnableComponent), Blueprintable, MinimalAPI, hideCategories = (Collision, Cooking, HLOD, MeshPainting, Navigation, Physics, RayTracing))
@@ -111,6 +114,11 @@ protected:
 	virtual void PostEditUndo() override;
 #endif
 	//~ End UObject Interface
+
+public:
+	void GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const;
+
+	void BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc);
 
 protected:
 	/** Validate component setup, disable features that are not supported (typically those that require instance transforms on CPU). */

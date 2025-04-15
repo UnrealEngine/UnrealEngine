@@ -17,36 +17,39 @@ struct FPCGContextHandle;
 struct FPCGKernelPin;
 
 USTRUCT()
+struct FPCGSpawnerPrimitive
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> Component;
+
+	UPROPERTY()
+	int NumInstances = INDEX_NONE;
+};
+
+USTRUCT()
 struct FPCGSpawnerPrimitives
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	TArray<TObjectPtr<UPrimitiveComponent>> Primitives;
+	TArray<FPCGSpawnerPrimitive> Primitives;
 
-	UPROPERTY()
 	TArray<FBox> PrimitiveMeshBounds;
 
 	/** Cumulative distribution function values (one per primitive) to enable choosing a primitive based on a random draw value. */
-	UPROPERTY()
 	TArray<float> SelectionCDF;
 
 	// Same for all primitives
-	UPROPERTY()
 	uint32 NumCustomFloats = 0;
 
 	// Same for all primitives
-	UPROPERTY()
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 
-	UPROPERTY()
 	int32 SelectorAttributeId = INDEX_NONE;
 
-	UPROPERTY()
 	TArray<int32> PrimitiveStringKeys;
-
-	UPROPERTY()
-	uint32 NumInstancesAllPrimitives = 0;
 };
 
 USTRUCT()

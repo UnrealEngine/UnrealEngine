@@ -99,7 +99,6 @@
 #include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteSkinningSceneExtension.h"
 #include "ObjectCacheContext.h"
-#include "SceneComputeUpdates.h"
 #include "Animation/AnimBank.h"
 #include "Skinning/AnimBankTransformProvider.h"
 #include "Skinning/SkinningTransformProvider.h"
@@ -1704,6 +1703,25 @@ void FScene::UpdatePrimitiveInstances(UPrimitiveComponent* Primitive)
 	UpdateParams.LocalBounds = static_cast<UPrimitiveComponent*>(Primitive)->GetLocalBounds();
 
 	UpdatePrimitiveInstances(UpdateParams);
+}
+
+void FScene::UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU)
+{
+	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceFromComputeGT);
+	check(Primitive);
+
+	FPrimitiveSceneProxy* SceneProxy = Primitive->GetSceneProxy();
+
+	if (!ensureMsgf(SceneProxy, TEXT("Primitive must be added to scene prior to updating its instances from compute.")))
+	{
+		return;
+	}
+
+	FUpdateInstanceFromComputeCommand UpdateCommand;
+	UpdateCommand.PrimitiveSceneProxy = SceneProxy;
+	UpdateCommand.GPUSceneWriter = MoveTemp(DataWriterGPU);
+
+	UpdatePrimitiveInternal(SceneProxy, MoveTemp(UpdateCommand));
 }
 
 void FScene::UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneInfo* PrimitiveSceneInfo, FGPUSceneWriteDelegate&& DataWriterGPU)
@@ -4988,25 +5006,6 @@ bool FScene::CanSampleSkyLightRealTimeCaptureData() const
 	return SkyLight && SkyLight->bRealTimeCaptureEnabled && ConvolvedSkyRenderTargetReadyIndex >= 0;
 }
 
-class FSceneComputeUpdates : public ISceneComputeUpdates
-{
-public:
-	FSceneComputeUpdates(FScene* InScene) : Scene(InScene) {}
-
-	virtual void SetScene(FScene* InScene) override { Scene = InScene; }
-
-	virtual void EnqueueUpdateInternal(FPrimitiveSceneInfo* PrimitiveSceneInfo, FGPUSceneWriteDelegate&& DataWriterGPU) override
-	{
-		if (ensure(Scene))
-		{
-			Scene->UpdatePrimitiveInstancesFromCompute(PrimitiveSceneInfo, MoveTemp(DataWriterGPU));
-		}
-	}
-
-private:
-	FScene* Scene = nullptr;
-};
-
 FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo*> Views)
 {
 	FViewSceneChangeSet* ChangeSet = GraphBuilder.AllocObject<FViewSceneChangeSet>();
@@ -5106,30 +5105,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		GPUSkinCacheTask = GPUSkinCache->Dispatch(GraphBuilder, GPUSkinTasks.SkinCache, GPUSkinCachePipeline);
 	}
 
-	// Add interface to blackboard to receive scene updates from compute.
-	if (const FSceneComputeUpdatesBlackboardEntry* FoundBlackboardEntry = GraphBuilder.Blackboard.Get<FSceneComputeUpdatesBlackboardEntry>())
-	{
-		check(FoundBlackboardEntry->SceneComputeUpdates);
-		FoundBlackboardEntry->SceneComputeUpdates->SetScene(this);
-	}
-	else
-	{
-		FSceneComputeUpdatesBlackboardEntry& BlackboardEntry = GraphBuilder.Blackboard.Create<FSceneComputeUpdatesBlackboardEntry>();
-		BlackboardEntry.SceneComputeUpdates = GraphBuilder.AllocObject<FSceneComputeUpdates>(this);
-	}
-
 	for (IComputeTaskWorker* ComputeTaskWorker : ComputeTaskWorkers)
 	{
 		if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::EndOfFrameUpdate))
 		{
 			ComputeTaskWorker->SubmitWork(GraphBuilder, ComputeTaskExecutionGroup::EndOfFrameUpdate, FeatureLevel);
 		}
-	}
-
-	// Disable scene updates on this builder from this point onwards.
-	{
-		const FSceneComputeUpdatesBlackboardEntry& BlackboardEntry = GraphBuilder.Blackboard.GetChecked<FSceneComputeUpdatesBlackboardEntry>();
-		BlackboardEntry.SceneComputeUpdates->SetScene(nullptr);
 	}
 
 	UE::Tasks::FTask UpdateUniformExpressionsTask;
@@ -6471,6 +6452,7 @@ public:
 	/** Updates the transform of a primitive which has already been added to the scene. */
 	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) override {}
 	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) override {}
+	virtual void UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneDesc* Primitive, FGPUSceneWriteDelegate&& DataWriterGPU) override {}
 	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) override {}
 	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) override {}
 	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) {}

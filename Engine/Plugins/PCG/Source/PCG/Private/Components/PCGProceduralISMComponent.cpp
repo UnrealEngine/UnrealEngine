@@ -12,6 +12,8 @@
 #include "InstanceDataSceneProxy.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "NaniteSceneProxy.h"
+#include "PrimitiveSceneDesc.h"
+#include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "Engine/StaticMesh.h"
@@ -369,31 +371,8 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 		return nullptr;
 	}
 
-	FInstanceSceneDataBuffers InstanceSceneDataBuffers(/*InbInstanceDataIsGPUOnly=*/true);
-	{
-		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-
-		InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
-
-		ProxyData.NumInstancesGPUOnly = GetNumInstances();
-		ProxyData.NumCustomDataFloats = GetNumCustomDataFloats();
-		ProxyData.InstanceLocalBounds.SetNum(1);
-		ProxyData.InstanceLocalBounds[0] = GetStaticMesh()->GetBounds();
-
-		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
-
-		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
-		InstanceSceneDataBuffers.ValidateData();
-	}
-
 	FInstancedStaticMeshSceneProxyDesc Desc;
-	Desc.InitializeFromStaticMeshComponent(this);
-	Desc.InstanceDataSceneProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
-	Desc.InstanceMinDrawDistance = InstanceMinDrawDistance;
-	Desc.InstanceStartCullDistance = InstanceStartCullDistance;
-	Desc.InstanceEndCullDistance = InstanceEndCullDistance;
-	Desc.bUseGpuLodSelection = true;
+	GetSceneProxyDesc(Desc);
 
 	if (bCreateNanite)
 	{
@@ -492,6 +471,48 @@ void UPCGProceduralISMComponent::SetMinDrawDistance(int32 InMinDrawDistance)
 			GetScene()->UpdatePrimitiveDrawDistance(this, InMinDrawDistance, /*MaxDrawDistance=*/0, /*VirtualTextureMaxDrawDistance=*/0);
 		}
 	}
+}
+
+void UPCGProceduralISMComponent::GetSceneProxyDesc(FInstancedStaticMeshSceneProxyDesc& OutSceneProxyDesc) const
+{
+	FInstanceSceneDataBuffers InstanceSceneDataBuffers(/*InbInstanceDataIsGPUOnly=*/true);
+	{
+		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
+		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
+
+		InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
+
+		ProxyData.NumInstancesGPUOnly = GetNumInstances();
+		ProxyData.NumCustomDataFloats = GetNumCustomDataFloats();
+		ProxyData.InstanceLocalBounds.SetNum(1);
+		ProxyData.InstanceLocalBounds[0] = GetStaticMesh()->GetBounds();
+
+		ProxyData.Flags.bHasPerInstanceCustomData = ProxyData.NumCustomDataFloats > 0;
+
+		InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
+		InstanceSceneDataBuffers.ValidateData();
+	}
+
+	OutSceneProxyDesc.InitializeFromStaticMeshComponent(this);
+	OutSceneProxyDesc.InstanceDataSceneProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
+	OutSceneProxyDesc.InstanceMinDrawDistance = InstanceMinDrawDistance;
+	OutSceneProxyDesc.InstanceStartCullDistance = InstanceStartCullDistance;
+	OutSceneProxyDesc.InstanceEndCullDistance = InstanceEndCullDistance;
+	OutSceneProxyDesc.bUseGpuLodSelection = true;
+}
+
+void UPCGProceduralISMComponent::BuildSceneDesc(FPrimitiveSceneProxyDesc* InSceneProxyDesc, FPrimitiveSceneDesc& OutPrimitiveSceneDesc)
+{
+	check(InSceneProxyDesc);
+
+	OutPrimitiveSceneDesc.SceneProxy = GetSceneProxy();
+	OutPrimitiveSceneDesc.ProxyDesc = InSceneProxyDesc;
+	OutPrimitiveSceneDesc.PrimitiveSceneData = &GetSceneData();
+	OutPrimitiveSceneDesc.RenderMatrix = GetRenderMatrix();
+	OutPrimitiveSceneDesc.AttachmentRootPosition = GetComponentLocation();
+	OutPrimitiveSceneDesc.LocalBounds = LocalBounds;
+	OutPrimitiveSceneDesc.Bounds = CalcBounds(GetComponentToWorld());
+	OutPrimitiveSceneDesc.Mobility = InSceneProxyDesc->Mobility;
 }
 
 void UPCGProceduralISMComponent::ValidateComponentSetup()

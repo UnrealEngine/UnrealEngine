@@ -60,8 +60,9 @@ void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
  		/*RandomId=*/0.0f,
 		DFFromTileOffset(LWCPromote(LocalToWorld))
 	);
-
-	const FDFMatrix Transform = MakeDFMatrix4x3(PrimitiveData.PositionHigh*0.0, LocalToWorld);
+	
+	// todo_pcg: We should write local space transforms to the instance data buffer from the SM Spawner and use WriteInstanceLocalToRelativeWorld here instead.
+	const FDFMatrix Transform = MakeDFMatrix4x3((float3)0.0f, LocalToWorld);
 	WriteInstanceLocalToWorld(InstanceId, InPrimitiveId, Transform, false);
 
 	FInstancePayloadDataOffsets PayloadOffsets = GetInstancePayloadDataOffsets(InPrimitiveId, InPayloadDataFlags, LocalInstanceId);

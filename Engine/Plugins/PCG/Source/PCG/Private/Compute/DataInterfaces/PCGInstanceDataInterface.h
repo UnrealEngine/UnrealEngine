@@ -13,6 +13,8 @@ class FPrimitiveSceneProxy;
 class UPCGSettings;
 class UPCGStaticMeshSpawnerKernel;
 
+using FPCGPrimitiveComponentAndNumInstances = TPair<TWeakObjectPtr<UPrimitiveComponent>, int>;
+
 /** Data Interface for writing instance data (transform and custom floats) to an intermediate buffer, which is then injected into the GPU Scene. */
 UCLASS(ClassGroup = (Procedural))
 class UPCGInstanceDataInterface : public UPCGComputeDataInterface
@@ -49,6 +51,7 @@ public:
 	//~ Begin UComputeDataProvider Interface
 	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	virtual bool PostExecute(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
@@ -56,20 +59,23 @@ public:
 	UPROPERTY()
 	TObjectPtr<const UPCGStaticMeshSpawnerKernel> ProducerKernel;
 
-	UPROPERTY()
-	TArray<TObjectPtr<UPrimitiveComponent>> Primitives;
+	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
 
-	UPROPERTY()
 	uint32 NumInstancesAllPrimitives = 0;
 
-	UPROPERTY()
 	uint32 NumCustomFloatsPerInstance = 0;
+
+	/** Whether instance data has been applied to scene and operation is complete. */
+	bool bWroteInstances = false;
+
+	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
+	std::atomic<uint64> GenerationCounter = 0;
 };
 
 class FPCGInstanceDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGInstanceDataProviderProxy(TArray<FPrimitiveSceneProxy*>&& InPrimitiveSceneProxies, uint32 InNumInstances, uint32 InNumCustomFloatsPerInstance);
+	FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveComponentAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider/*, uint64 InDataProviderGeneration*/);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -81,7 +87,9 @@ public:
 protected:
 	using FParameters = FPCGInstanceDataInterfaceParameters;
 
-	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	bool bIsValid = false;
+
+	TArray<FPCGPrimitiveComponentAndNumInstances> Primitives;
 
 	/** Instance transforms of all instances across all primitives. Three float4s per instance. */
 	FRDGBufferRef InstanceData = nullptr;
@@ -100,4 +108,7 @@ protected:
 
 	uint32 NumInstancesAllPrimitives = 0;
 	uint32 NumCustomFloatsPerInstance = 0;
+
+	TWeakObjectPtr<UPCGInstanceDataProvider> DataProvider;
+	uint64 DataProviderGeneration = 0;
 };

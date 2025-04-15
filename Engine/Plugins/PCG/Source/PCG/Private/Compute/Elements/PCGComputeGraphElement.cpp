@@ -507,18 +507,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::WaitForExecutionComplete;
 
-		if (Context->HasPendingAsyncOperations())
-		{
-			// If we're running async operations (like preparing exports), go to sleep and let them wake us up later.
-			Context->bIsPaused = true;
-			return false;
-		}
-		else
-		{
-			// No operations to wait for, so signal completion.
-			Context->bExecutionSuccess = true;
-			return true;
-		}
+		SleepUntilNextFrame();
+
+		return false;
 	}
 	case EPCGComputeGraphExecutionPhase::WaitForExecutionComplete:
 	{
@@ -530,44 +521,84 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 			return true;
 		}
 
-		// Execution is complete when graph was enqueued/dispatched and all exports and readbacks are complete.
-		if (!Context->HasPendingAsyncOperations())
+		if (Context->HasPendingAsyncOperations())
 		{
-			// Apply any read back element counts to the final data description.
-			Context->DataBinding->ApplyElementCounts_GameThread();
+			// Still running. Likely we need a frame to pass in order to make progress with readbacks etc.
+			SleepUntilNextFrame();
 
-#if WITH_EDITOR
-			// Call both to start all required readbacks.
-			const bool bDebugDrawDone = ExecuteDebugDraw(Context);
-			const bool bInspectionDone = StoreDataForInspection(Context);
-
-			if (!bDebugDrawDone || !bInspectionDone)
-			{
-				SleepUntilNextFrame();
-				return false;
-			}
-#endif
-
-			Context->bExecutionSuccess = true;
-
-			// Currently we don't output anything if processing any readback data processing failed.
-			if (ensure(Context->bExecutionSuccess) && ensure(Context->DataBinding))
-			{
-				Context->OutputData = Context->DataBinding->OutputDataCollection;
-			}
-
-			// Signal completion.
-			return true;
+			return false;
 		}
 
-		// Still running. Likely we need a frame to pass in order to make progress with readbacks etc.
-		SleepUntilNextFrame();
+		Context->bExecutionSuccess = true;
 
-		return false;
+		// Apply any read back element counts to the final data description.
+		Context->DataBinding->ApplyElementCounts_GameThread();
+
+		Context->DataProvidersPendingPostExecute.Reserve(Context->ComputeGraphInstance->GetNumDataProviders());
+		for (UComputeDataProvider* Provider : Context->ComputeGraphInstance->GetDataProviders())
+		{
+			UPCGComputeDataProvider* PCGProvider = Cast<UPCGComputeDataProvider>(Provider);
+			if (PCGProvider)
+			{
+				Context->DataProvidersPendingPostExecute.Add(PCGProvider);
+			}
+		}
+
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::PostExecute;
+
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
+	}
+	case EPCGComputeGraphExecutionPhase::PostExecute: // Fallthrough
+	{
+		for (int Index = Context->DataProvidersPendingPostExecute.Num() - 1; Index >= 0; --Index)
+		{
+			UPCGComputeDataProvider* DataProvider = Context->DataProvidersPendingPostExecute[Index];
+
+			if (!DataProvider || DataProvider->PostExecute(Context->DataBinding.Get()))
+			{
+				Context->DataProvidersPendingPostExecute.RemoveAtSwap(Index);
+			}
+		}
+
+		if (!Context->DataProvidersPendingPostExecute.IsEmpty())
+		{
+			SleepUntilNextFrame();
+			return false;
+		}
+
+		// Currently we don't output anything if processing any readback data processing failed.
+		if (ensure(Context->bExecutionSuccess) && ensure(Context->DataBinding))
+		{
+			Context->OutputData = Context->DataBinding->OutputDataCollection;
+		}
+
+		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::DebugAndInspection;
+	}
+	case EPCGComputeGraphExecutionPhase::DebugAndInspection: // Fallthrough
+	{
+#if WITH_EDITOR
+		if (Context->AsyncState.ShouldStop())
+		{
+			return false;
+		}
+
+		// Call both to start all required readbacks.
+		const bool bDebugDrawDone = ExecuteDebugDraw(Context);
+		const bool bInspectionDone = StoreDataForInspection(Context);
+
+		if (!bDebugDrawDone || !bInspectionDone)
+		{
+			SleepUntilNextFrame();
+			return false;
+		}
+#endif
 	}
 	}
 
-	return false;
+	return true;
 }
 
 void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const

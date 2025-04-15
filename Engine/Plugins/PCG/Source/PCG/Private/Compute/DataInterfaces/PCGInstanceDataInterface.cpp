@@ -2,19 +2,19 @@
 
 #include "PCGInstanceDataInterface.h"
 
-#include "PCGData.h"
-#include "PCGNode.h"
+#include "PCGModule.h"
 #include "PCGSettings.h"
 #include "PCGSceneWriterCS.h"
-#include "Compute/PCGComputeCommon.h"
+#include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGDataBinding.h"
-#include "Data/PCGTextureData.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
 #include "GPUSceneWriter.h"
 #include "InstanceDataSceneProxy.h"
+#include "InstancedStaticMeshSceneProxyDesc.h"
+#include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderCaptureInterface.h"
@@ -23,14 +23,12 @@
 #include "RenderGraphUtils.h"
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
-#include "SceneComputeUpdates.h"
+#include "SceneInterface.h"
 #include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadataBuilder.h"
 #include "ShaderParameterStruct.h"
-#include "TextureResource.h"
 #include "Algo/AnyOf.h"
-#include "Components/PrimitiveComponent.h"
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "Engine/Texture.h"
@@ -169,61 +167,78 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 		FoundPrimitives->Primitives.SetNum(PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 	}
 
-	Primitives = FoundPrimitives->Primitives;
-	NumInstancesAllPrimitives = FoundPrimitives->NumInstancesAllPrimitives;
+	NumInstancesAllPrimitives = 0;
+	Primitives.Reserve(FoundPrimitives->Primitives.Num());
+
+	for (const FPCGSpawnerPrimitive& Primitive : FoundPrimitives->Primitives)
+	{
+		Primitives.Add(FPCGPrimitiveComponentAndNumInstances(Primitive.Component, Primitive.NumInstances));
+		NumInstancesAllPrimitives += Primitive.NumInstances;
+	}
+
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
 
 	return true;
 }
 
+bool UPCGInstanceDataProvider::PostExecute(UPCGDataBinding* InBinding)
+{
+	if (!Super::PostExecute(InBinding))
+	{
+		return false;
+	}
+
+	return bWroteInstances;
+}
+
 FComputeDataProviderRenderProxy* UPCGInstanceDataProvider::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::GetRenderProxy);
-	TArray<FPrimitiveSceneProxy*> PrimitiveProxies;
-	PrimitiveProxies.Reserve(Primitives.Num());
-	
-	for (TObjectPtr<UPrimitiveComponent>& Primitive : Primitives)
-	{
-		UWorld* World = Primitive ? Primitive->GetWorld() : nullptr;
-		FSceneInterface* Scene = World ? World->Scene : nullptr;
-		if (FPrimitiveSceneProxy* PrimitiveSceneProxy = Primitive ? Primitive->GetSceneProxy() : nullptr)
-		{
-			PrimitiveProxies.Add(PrimitiveSceneProxy);
-		}
-	}
 
-	return new FPCGInstanceDataProviderProxy(MoveTemp(PrimitiveProxies), NumInstancesAllPrimitives, NumCustomFloatsPerInstance);
+	return new FPCGInstanceDataProviderProxy(Primitives, NumInstancesAllPrimitives, NumCustomFloatsPerInstance, MakeWeakObjectPtr(this));
 }
 
 void UPCGInstanceDataProvider::Reset()
 {
 	ProducerKernel = nullptr;
-	Primitives.Empty();
+	Primitives.Empty(Primitives.Num());
 	NumInstancesAllPrimitives = 0;
 	NumCustomFloatsPerInstance = 0;
+	bWroteInstances = false;
+
+	++GenerationCounter;
 
 	Super::Reset();
 }
 
-FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPrimitiveSceneProxy*>&& InPrimitiveSceneProxies, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance)
-	: PrimitiveSceneProxies(MoveTemp(InPrimitiveSceneProxies))
+FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(TArray<FPCGPrimitiveComponentAndNumInstances> InPrimitives, uint32 InNumInstancesAllPrimitives, uint32 InNumCustomFloatsPerInstance, TWeakObjectPtr<UPCGInstanceDataProvider> InDataProvider)
+	: Primitives(MoveTemp(InPrimitives))
 	, NumInstancesAllPrimitives(InNumInstancesAllPrimitives)
 	, NumCustomFloatsPerInstance(InNumCustomFloatsPerInstance)
+	, DataProvider(InDataProvider)
 {
+	bIsValid = true;
+
+	if (ensure(InDataProvider.IsValid()))
+	{
+		DataProviderGeneration = InDataProvider->GenerationCounter;
+	}
+	else
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: Data provider missing, proxy is invalid, compute graph will not execute."));
+		bIsValid = false;
+	}
+
+	if (Algo::AnyOf(Primitives, [](const FPCGPrimitiveComponentAndNumInstances& InPrimitive) { return !InPrimitive.Get<0>().IsValid(); }))
+	{
+		UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: One or more components were invalid, proxy is invalid, compute graph will not execute."));
+		bIsValid = false;
+	}
 }
 
 bool FPCGInstanceDataProviderProxy::IsValid(FValidationData const& InValidationData) const
 {
-	for (const FPrimitiveSceneProxy* Proxy : PrimitiveSceneProxies)
-	{
-		if (!Proxy)
-		{
-			return false;
-		}
-	}
-
-	return InValidationData.ParameterStructSize == sizeof(FParameters)
-		&& !Algo::AnyOf(PrimitiveSceneProxies, [](const FPrimitiveSceneProxy* InProxy) { return !InProxy; });
+	return bIsValid && InValidationData.ParameterStructSize == sizeof(FParameters);
 }
 
 void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
@@ -238,7 +253,7 @@ void FPCGInstanceDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder,
 	InstanceCustomFloatDataSRV = GraphBuilder.CreateSRV(InstanceCustomFloatData);
 	InstanceCustomFloatDataUAV = GraphBuilder.CreateUAV(InstanceCustomFloatData);
 
-	const int32 NumCountersRequired = FMath::Max(1, PrimitiveSceneProxies.Num());
+	const int32 NumCountersRequired = FMath::Max(1, Primitives.Num());
 	WriteCounters = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumCountersRequired), TEXT("PCGWriteCounters"));
 	WriteCountersSRV = GraphBuilder.CreateSRV(WriteCounters);
 	WriteCountersUAV = GraphBuilder.CreateUAV(WriteCounters);
@@ -253,7 +268,7 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumPrimitives = PrimitiveSceneProxies.Num();
+		Parameters.NumPrimitives = Primitives.Num();
 		Parameters.NumInstancesAllPrimitives = NumInstancesAllPrimitives;
 		Parameters.NumCustomFloatsPerInstance = NumCustomFloatsPerInstance;
 		Parameters.InstanceData = InstanceDataUAV;
@@ -261,9 +276,9 @@ void FPCGInstanceDataProviderProxy::GatherDispatchData(FDispatchData const& InDi
 		Parameters.WriteCounters = WriteCountersUAV;
 
 		uint32 CumulativeInstanceCount = 0;
-		for (int32 Index = 0; Index < PrimitiveSceneProxies.Num(); ++Index)
+		for (int32 Index = 0; Index < Primitives.Num(); ++Index)
 		{
-			const uint32 PrimitiveInstanceCount = PrimitiveSceneProxies[Index]->GetInstanceDataHeader().NumInstances;
+			const uint32 PrimitiveInstanceCount = (Primitives[Index].Get<1>() > 0) ? static_cast<uint32>(Primitives[Index].Get<1>()) : 0u;
 
 			Parameters.PrimitiveParameters[Index] = FUintVector4(
 				PrimitiveInstanceCount,
@@ -284,84 +299,103 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FRDGBuilder& InGraphBuilder) cons
 		return;
 	}
 
-	const FSceneComputeUpdatesBlackboardEntry* SceneComputeUpdatesBB = InGraphBuilder.Blackboard.Get<FSceneComputeUpdatesBlackboardEntry>();
-	if (!SceneComputeUpdatesBB || !ensure(SceneComputeUpdatesBB->SceneComputeUpdates))
+	const TRefCountPtr<FRDGPooledBuffer> InstanceDataExported = InGraphBuilder.ConvertToExternalBuffer(InstanceData);
+	const TRefCountPtr<FRDGPooledBuffer> InstanceCustomFloatDataExported = InGraphBuilder.ConvertToExternalBuffer(InstanceCustomFloatData);
+	const TRefCountPtr<FRDGPooledBuffer> WriteCountersExported = InGraphBuilder.ConvertToExternalBuffer(WriteCounters);
+	
+	ExecuteOnGameThread(TEXT("ApplyPrimitiveSceneUpdates"), [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported]()
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Scene Compute Updates interface missing from graph builder blackboard. Scene will not be updated."));
-		return;
-	}
-
-	uint32 CumulativeInstanceCount = 0;
-
-	// One dispatch per primitive. If the scene compute update API supported writing to multiple primitives this could be done in one unified call.
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveSceneProxies.Num(); ++PrimitiveIndex)
-	{
-		FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PrimitiveIndex];
-		FPrimitiveSceneInfo* SceneInfo = PrimitiveSceneProxy ? PrimitiveSceneProxy->GetPrimitiveSceneInfo() : nullptr;
-		if (!ensure(SceneInfo))
+		TStrongObjectPtr<UPCGInstanceDataProvider> DataProvider = DataProviderWeak.Pin();
+		if (!DataProvider || DataProvider->GenerationCounter != DataProviderGeneration)
 		{
+			UE_LOG(LogPCG, Verbose, TEXT("Data provider object lost, GPU instancing will fail."));
 			return;
 		}
 
-#if PCG_INSTANCE_DATA_LOGGING
-		UE_LOG(LogPCG, Log, TEXT("\tProcess primitive [%d]:\tPrimitive ID %u\tProxy: %llu"), PrimitiveIndex, SceneInfo->GetPersistentIndex().Index, (uint64)this);
-#endif
+		// All instance data is stored in a single buffer, so this is used to give the scene writer an index to the first primitive.
+		int32 CumulativeInstanceCount = 0;
 
-		const int32 NumInstancesAllocatedInGPUScene = PrimitiveSceneProxy->GetInstanceDataHeader().NumInstances;
+		for (int PrimitiveIndex = 0; PrimitiveIndex < DataProvider->Primitives.Num(); ++PrimitiveIndex)
+		{
+			FPCGPrimitiveComponentAndNumInstances& PrimitiveAndInstanceCount = DataProvider->Primitives[PrimitiveIndex];
 
+			const int32 PrimitiveNumInstances = PrimitiveAndInstanceCount.Get<1>();
+			if (PrimitiveNumInstances <= 0)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Primitive with 0 instances encountered during instancing, should not happen."));
+				continue;
+			}
+
+			UPCGProceduralISMComponent* Primitive = Cast<UPCGProceduralISMComponent>(PrimitiveAndInstanceCount.Get<0>().Get());
+			UWorld* World = Primitive ? Primitive->GetWorld() : nullptr;
+
+			if (FSceneInterface* Scene = World ? World->Scene : nullptr)
+			{
 #if UE_BUILD_SHIPPING
-		const bool bTriggerCapture = false;
+				const bool bTriggerCapture = false;
 #else
-		const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex == 1);
-		PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
+				const bool bTriggerCapture = (PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex == 1);
+				PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGInstanceDataInterface::TriggerGPUCaptureDispatchIndex - 1, 0);
 #endif // UE_BUILD_SHIPPING
 
-		// Post graph dispatch, the instance data will have been populated. Enqueue a scene update to write the instance data into the scene.
-		// Will get executed on same frame and in same builder.
-		SceneComputeUpdatesBB->SceneComputeUpdates->EnqueueUpdate(SceneInfo,
-			FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, NumInstancesAllocatedInGPUScene, CumulativeInstanceCount, InstanceDataSRV=InstanceDataSRV, InstanceCustomFloatDataSRV=InstanceCustomFloatDataSRV, WriteCountersSRV=WriteCountersSRV, bTriggerCapture](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
-				check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
+				// todo_pcg: Can produce these upstream and move away from requiring PISMC components.
+				FInstancedStaticMeshSceneProxyDesc SceneProxyDesc;
+				Primitive->GetSceneProxyDesc(SceneProxyDesc);
+
+				FPrimitiveSceneDesc PrimitiveSceneDesc;
+				Primitive->BuildSceneDesc(&SceneProxyDesc, PrimitiveSceneDesc);
+
+				Scene->UpdatePrimitiveInstancesFromCompute(&PrimitiveSceneDesc, FGPUSceneWriteDelegate::CreateLambda([PrimitiveIndex, PrimitiveNumInstances, CumulativeInstanceCount, bTriggerCapture, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported](FRDGBuilder& InGraphBuilder, const FGPUSceneWriteDelegateParams& Params)
+				{
+					RDG_EVENT_SCOPE(InGraphBuilder, "SceneComputeUpdateInterface->EnqueueUpdate");
+					check(Params.PersistentPrimitiveId != (uint32)INDEX_NONE);
 
 #if !UE_BUILD_SHIPPING
-				RenderCaptureInterface::FScopedCapture RenderCapture(bTriggerCapture, GraphBuilder, TEXT("SceneComputeUpdateInterface->EnqueueUpdate"));
+					RenderCaptureInterface::FScopedCapture RenderCapture(bTriggerCapture, InGraphBuilder, TEXT("SceneComputeUpdateInterface->EnqueueUpdate"));
 #endif // !UE_BUILD_SHIPPING
 
-				// Write instances
-				FPCGSceneWriterCS::FParameters* Parameters = GraphBuilder.AllocParameters<FPCGSceneWriterCS::FParameters>();
-				Parameters->InPrimitiveIndex = PrimitiveIndex;
-				Parameters->InNumInstancesAllocatedInGPUScene = NumInstancesAllocatedInGPUScene;
-				Parameters->InInstanceOffset = CumulativeInstanceCount;
-				Parameters->InInstanceData = InstanceDataSRV;
-				Parameters->InInstanceCustomFloatData = InstanceCustomFloatDataSRV;
-				Parameters->InWriteCounters = WriteCountersSRV;
-				Parameters->InPrimitiveId = Params.PersistentPrimitiveId;
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Parameters->GPUSceneWriterParameters = Params.GPUWriteParams;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				Parameters->InCustomDataCount = Params.NumCustomDataFloats;
-				Parameters->InPayloadDataFlags = Params.PackedInstanceSceneDataFlags;
-			
+					FRDGBufferRef InstanceData = InGraphBuilder.RegisterExternalBuffer(InstanceDataExported);
+					FRDGBufferRef InstanceCustomFloatData = InGraphBuilder.RegisterExternalBuffer(InstanceCustomFloatDataExported);
+					FRDGBufferRef WriteCounters = InGraphBuilder.RegisterExternalBuffer(WriteCountersExported);
+
+					// Write instances
+					FPCGSceneWriterCS::FParameters* Parameters = InGraphBuilder.AllocParameters<FPCGSceneWriterCS::FParameters>();
+					Parameters->InPrimitiveIndex = PrimitiveIndex;
+					Parameters->InNumInstancesAllocatedInGPUScene = PrimitiveNumInstances;
+					Parameters->InInstanceOffset = CumulativeInstanceCount;
+					Parameters->InInstanceData = InGraphBuilder.CreateSRV(InstanceData);
+					Parameters->InInstanceCustomFloatData = InGraphBuilder.CreateSRV(InstanceCustomFloatData);
+					Parameters->InWriteCounters = InGraphBuilder.CreateSRV(WriteCounters);
+					Parameters->InPrimitiveId = Params.PersistentPrimitiveId;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					Parameters->GPUSceneWriterParameters = Params.GPUWriteParams;
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					Parameters->InCustomDataCount = Params.NumCustomDataFloats;
+					Parameters->InPayloadDataFlags = Params.PackedInstanceSceneDataFlags;
+
 #if PCG_INSTANCE_DATA_LOGGING
-				UE_LOG(LogPCG, Log, TEXT("\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u"),
-					Parameters->InPrimitiveIndex,
-					Parameters->InPrimitiveId,
-					Parameters->InInstanceOffset,
-					Params.InstanceSceneDataOffset,
-					Parameters->InNumInstancesAllocatedInGPUScene);
+					UE_LOG(LogPCG, Log, TEXT("\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u"),
+						Parameters->InPrimitiveIndex,
+						Parameters->InPrimitiveId,
+						Parameters->InInstanceOffset,
+						Params.InstanceSceneDataOffset,
+						Parameters->InNumInstancesAllocatedInGPUScene);
 #endif
 
-				// We're using a custom compute shader here rather than using a compute graph kernel, because ultimately the scene update will incorporate the
-				// new instance data. In the future we will not write directly to the scene here.
-				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-				int GroupCount = FMath::DivideAndRoundUp<int>(NumInstancesAllocatedInGPUScene, FPCGSceneWriterCS::NumThreadsPerGroup);
-				ensureAlways(GroupCount <= GRHIMaxDispatchThreadGroupsPerDimension.X);
-				GroupCount = FMath::Min(GRHIMaxDispatchThreadGroupsPerDimension.X, GroupCount);
+					// We're using a custom compute shader here rather than using a compute graph kernel, because ultimately the scene update will incorporate the
+					// new instance data. In the future we will not write directly to the scene here.
+					TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+					int GroupCount = FMath::DivideAndRoundUp<int>(PrimitiveNumInstances, FPCGSceneWriterCS::NumThreadsPerGroup);
+					ensureAlways(GroupCount <= GRHIMaxDispatchThreadGroupsPerDimension.X);
+					GroupCount = FMath::Min(GRHIMaxDispatchThreadGroupsPerDimension.X, GroupCount);
 
-				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, FIntVector(GroupCount, 1, 1));
-			}));
+					FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, FIntVector(GroupCount, 1, 1));
+				}));
+			}
 
-		CumulativeInstanceCount += NumInstancesAllocatedInGPUScene;
-	}
+			CumulativeInstanceCount += PrimitiveNumInstances;
+		}
+
+		DataProvider->bWroteInstances = true;
+	});
 }
