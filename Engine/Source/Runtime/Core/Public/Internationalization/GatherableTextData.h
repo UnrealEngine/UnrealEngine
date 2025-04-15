@@ -24,18 +24,24 @@ struct FTextSourceSiteContext
 	FLocMetadataObject InfoMetaData;
 	FLocMetadataObject KeyMetaData;
 
-	CORE_API friend FArchive& operator<<(FArchive& Archive, FTextSourceSiteContext& This);
-	CORE_API friend void operator<<(FStructuredArchive::FSlot Slot, FTextSourceSiteContext& This);
+	friend FArchive& operator<<(FArchive& Archive, FTextSourceSiteContext& This) { This.StreamArchive(Archive); return Archive; }
+	friend void operator<<(FStructuredArchive::FSlot Slot, FTextSourceSiteContext& This) { This.StreamStructuredArchive(Slot); }
+
+	CORE_API void StreamArchive(FArchive& Archive);
+	CORE_API void StreamStructuredArchive(FStructuredArchive::FSlot Slot);
 };
 
 struct FTextSourceData
 {
 	FString SourceString;
 	FLocMetadataObject SourceStringMetaData;
-};
 
-CORE_API FArchive& operator<<(FArchive& Archive, FTextSourceData& This);
-CORE_API void operator<<(FStructuredArchive::FSlot Slot, FTextSourceData& This);
+	friend FArchive& operator<<(FArchive& Archive, FTextSourceData& This) { This.StreamArchive(Archive); return Archive; }
+	friend void operator<<(FStructuredArchive::FSlot Slot, FTextSourceData& This) { This.StreamStructuredArchive(Slot); }
+
+	CORE_API void StreamArchive(FArchive& Archive);
+	CORE_API void StreamStructuredArchive(FStructuredArchive::FSlot Slot);
+};
 
 struct FGatherableTextData
 {
@@ -44,6 +50,9 @@ struct FGatherableTextData
 
 	TArray<FTextSourceSiteContext> SourceSiteContexts;
 
-	CORE_API friend FArchive& operator<<(FArchive& Archive, FGatherableTextData& This);
-	CORE_API friend void operator<<(FStructuredArchive::FSlot Slot, FGatherableTextData& This);
+	friend FArchive& operator<<(FArchive& Archive, FGatherableTextData& This) { This.StreamArchive(Archive); return Archive; }
+	friend void operator<<(FStructuredArchive::FSlot Slot, FGatherableTextData& This) { This.StreamStructuredArchive(Slot); }
+
+	CORE_API void StreamArchive(FArchive& Archive);
+	CORE_API void StreamStructuredArchive(FStructuredArchive::FSlot Slot);
 };

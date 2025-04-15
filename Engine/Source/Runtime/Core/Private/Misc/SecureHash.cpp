@@ -495,19 +495,19 @@ void FMD5::Decode( uint32* output, const uint8* input, int32 len )
 // }
 /// @endcond
 
-FString LexToString(const FMD5Hash& Hash)
+FString FMD5Hash::LexToString() const
 {
-	if (!Hash.bIsValid)
+	if (!bIsValid)
 	{
 		return FString();
 	}
 
 	return FString::Printf(TEXT("%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x%02x"),
-		Hash.Bytes[0], Hash.Bytes[1], Hash.Bytes[2], Hash.Bytes[3], Hash.Bytes[4], Hash.Bytes[5], Hash.Bytes[6], Hash.Bytes[7],
-		Hash.Bytes[8], Hash.Bytes[9], Hash.Bytes[10], Hash.Bytes[11], Hash.Bytes[12], Hash.Bytes[13], Hash.Bytes[14], Hash.Bytes[15]);
+		Bytes[0], Bytes[1], Bytes[2], Bytes[3], Bytes[4], Bytes[5], Bytes[6], Bytes[7],
+		Bytes[8], Bytes[9], Bytes[10], Bytes[11], Bytes[12], Bytes[13], Bytes[14], Bytes[15]);
 }
 
-void LexFromString(FMD5Hash& Hash, const TCHAR* Buffer)
+void FMD5Hash::LexFromString(const TCHAR* Buffer)
 {
 	auto HexCharacterToDecimalValue = [](const TCHAR InHexChar, uint8& OutDecValue) -> bool
 	{
@@ -532,7 +532,7 @@ void LexFromString(FMD5Hash& Hash, const TCHAR* Buffer)
 		return true;
 	};
 
-	uint8 Bytes[16];
+	uint8 NewBytes[16];
 	for (int32 ByteIndex = 0, BufferIndex = 0; ByteIndex < 16; ++ByteIndex)
 	{
 		const TCHAR FirstChar = Buffer[BufferIndex++];
@@ -553,11 +553,11 @@ void LexFromString(FMD5Hash& Hash, const TCHAR* Buffer)
 			return;
 		}
 
-		Bytes[ByteIndex] = (uint8)((FirstCharVal << 4) + SecondCharVal);
+		NewBytes[ByteIndex] = (uint8)((FirstCharVal << 4) + SecondCharVal);
 	}
 
-	FMemory::Memcpy(Hash.Bytes, Bytes, 16);
-	Hash.bIsValid = true;
+	FMemory::Memcpy(Bytes, NewBytes, 16);
+	bIsValid = true;
 }
 
 FMD5Hash FMD5Hash::HashFile(const TCHAR* InFilename, TArray<uint8>* Buffer)
@@ -608,17 +608,17 @@ FCbWriter& FMD5Hash::WriteCompactBinary(FCbWriter& Writer) const
 	return Writer;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FMD5Hash& OutHash)
+bool FMD5Hash::LoadFromCompactBinary(const FCbFieldView& Field)
 {
-	FMemoryView BinaryView = Field.AsBinaryView();
-	if (BinaryView.GetSize() != OutHash.GetSize())
+	FMemoryView BinaryView = const_cast<FCbFieldView&>(Field).AsBinaryView();
+	if (BinaryView.GetSize() != GetSize())
 	{
-		OutHash.bIsValid = false;
+		bIsValid = false;
 		return false;
 	}
 
-	FMemory::Memcpy(OutHash.Bytes, BinaryView.GetData(), OutHash.GetSize());
-	OutHash.bIsValid = true;
+	FMemory::Memcpy(Bytes, BinaryView.GetData(), GetSize());
+	bIsValid = true;
 	return true;
 }
 
@@ -658,38 +658,22 @@ TMap<FString, uint8*> FSHA1::ScriptSHAHashMap;
 
 #define SHA1_BLOCK_SIZE 64
 
-FArchive& operator<<( FArchive& Ar, FSHAHash& G )
+bool FSHAHash::LoadFromCompactBinary(const FCbFieldView& Field)
 {
-	Ar.Serialize(&G.Hash, sizeof(G.Hash));
-	return Ar;
-}
-
-FString LexToString(const FSHAHash& InHash)
-{
-	return InHash.ToString();
-}
-
-void LexFromString(FSHAHash& InHash, const TCHAR* InString)
-{
-	InHash.FromString(InString);
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FSHAHash& Hash)
-{
-	Writer.AddBinary(FMemoryView(&Hash.Hash, sizeof(Hash.Hash)));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FSHAHash& OutHash)
-{
-	FMemoryView Bytes = Field.AsBinaryView();
-	if (Bytes.GetSize() != sizeof(OutHash.Hash))
+	FMemoryView Bytes = const_cast<FCbFieldView&>(Field).AsBinaryView();
+	if (Bytes.GetSize() != sizeof(Hash))
 	{
-		OutHash = FSHAHash();
+		*this = FSHAHash();
 		return false;
 	}
-	FMemory::Memcpy(OutHash.Hash, Bytes.GetData(), Bytes.GetSize());
+	FMemory::Memcpy(Hash, Bytes.GetData(), Bytes.GetSize());
 	return true;
+}
+
+FCbWriter& FSHAHash::WriteCompactBinary(FCbWriter& Writer) const
+{
+	Writer.AddBinary(FMemoryView(&Hash, sizeof(Hash)));
+	return Writer;
 }
 
 void Freeze::IntrinsicToString(const FSHAHash& Object, const FTypeLayoutDesc& TypeDesc, const FPlatformTypeLayoutParameters& LayoutParams, FMemoryToStringContext& OutContext)

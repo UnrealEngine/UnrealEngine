@@ -186,10 +186,14 @@ private:
 	{
 		return Hash.WriteCompactBinary(Writer);
 	}
+	friend bool LoadFromCompactBinary(const FCbFieldView& Field, FMD5Hash& OutHash) { return OutHash.LoadFromCompactBinary(Field); }
+	friend FString LexToString(const FMD5Hash& InHash) { return InHash.LexToString(); }
+	friend void LexFromString(FMD5Hash& Hash, const TCHAR* InString) { Hash.LexFromString(InString); }
+
 	CORE_API FCbWriter& WriteCompactBinary(FCbWriter& Writer) const;
-	friend CORE_API bool LoadFromCompactBinary(FCbFieldView Field, FMD5Hash& OutHash); // inlining not available because we don't want FCbFieldView defined
-	friend CORE_API FString LexToString(const FMD5Hash&);
-	friend CORE_API void LexFromString(FMD5Hash& Hash, const TCHAR*);
+	CORE_API bool LoadFromCompactBinary(const FCbFieldView& Field); // inlining not available because we don't want FCbFieldView defined
+	CORE_API FString LexToString() const;
+	CORE_API void LexFromString(const TCHAR*);
 };
 
 /** 
@@ -277,19 +281,26 @@ public:
 		return FMemory::Memcmp(&X.Hash, &Y.Hash, sizeof(X.Hash)) < 0;
 	}
 
-	friend CORE_API FArchive& operator<<( FArchive& Ar, FSHAHash& G );
+	friend FArchive& operator<<( FArchive& Ar, FSHAHash& G )
+	{
+		Ar.Serialize(&G.Hash, sizeof(G.Hash));
+		return Ar;
+	}
 	
 	friend uint32 GetTypeHash(const FSHAHash& InKey)
 	{
 		return *reinterpret_cast<const uint32*>(InKey.Hash);
 	}
 
-	friend CORE_API FString LexToString(const FSHAHash&);
-	friend CORE_API void LexFromString(FSHAHash& Hash, const TCHAR*);
-	friend inline FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FSHAHash& InHash) { UE::String::BytesToHex(InHash.Hash, Builder); return Builder; }
-	friend inline FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const FSHAHash& InHash) { UE::String::BytesToHex(InHash.Hash, Builder); return Builder; }
-	CORE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FSHAHash& Hash);
-	CORE_API friend bool LoadFromCompactBinary(FCbFieldView Field, FSHAHash& OutHash);
+	friend FString LexToString(const FSHAHash& InHash) { return InHash.ToString(); }
+	friend void LexFromString(FSHAHash& InHash, const TCHAR* InString) { InHash.FromString(InString); }
+	friend FStringBuilderBase& operator<<(FStringBuilderBase& Builder, const FSHAHash& InHash) { UE::String::BytesToHex(InHash.Hash, Builder); return Builder; }
+	friend FAnsiStringBuilderBase& operator<<(FAnsiStringBuilderBase& Builder, const FSHAHash& InHash) { UE::String::BytesToHex(InHash.Hash, Builder); return Builder; }
+	friend FCbWriter& operator<<(FCbWriter& Writer, const FSHAHash& InHash) { return InHash.WriteCompactBinary(Writer); }
+	friend bool LoadFromCompactBinary(const FCbFieldView& Field, FSHAHash& OutHash) { return OutHash.LoadFromCompactBinary(Field); }
+
+	CORE_API bool LoadFromCompactBinary(const FCbFieldView& Field);
+	CORE_API FCbWriter& WriteCompactBinary(FCbWriter& Writer) const;
 };
 
 namespace Freeze

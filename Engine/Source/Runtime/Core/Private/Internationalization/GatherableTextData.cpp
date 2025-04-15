@@ -10,46 +10,43 @@
 
 class FArchive;
 
-FArchive& operator<<(FArchive& Archive, FTextSourceSiteContext& This)
+void FTextSourceSiteContext::StreamArchive(FArchive& Archive)
 {
-	FStructuredArchiveFromArchive(Archive).GetSlot() << This;
-	return Archive;
+	FStructuredArchiveFromArchive(Archive).GetSlot() << *this;
 }
 
-void operator<<(FStructuredArchive::FSlot Slot, FTextSourceSiteContext& This)
+void FTextSourceSiteContext::StreamStructuredArchive(FStructuredArchive::FSlot Slot)
 {
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
-	Record << SA_VALUE(TEXT("KeyName"), This.KeyName);
-	Record << SA_VALUE(TEXT("SiteDescription"), This.SiteDescription);
-	Record << SA_VALUE(TEXT("IsEditorOnly"), This.IsEditorOnly);
-	Record << SA_VALUE(TEXT("IsOptional"), This.IsOptional);
-	Record << SA_VALUE(TEXT("InfoMetaData"), This.InfoMetaData);
-	Record << SA_VALUE(TEXT("KeyMetaData"), This.KeyMetaData);
+	Record << SA_VALUE(TEXT("KeyName"), KeyName);
+	Record << SA_VALUE(TEXT("SiteDescription"), SiteDescription);
+	Record << SA_VALUE(TEXT("IsEditorOnly"), IsEditorOnly);
+	Record << SA_VALUE(TEXT("IsOptional"), IsOptional);
+	Record << SA_VALUE(TEXT("InfoMetaData"), InfoMetaData);
+	Record << SA_VALUE(TEXT("KeyMetaData"), KeyMetaData);
 }
 
-FArchive& operator<<(FArchive& Archive, FTextSourceData& This)
+void FTextSourceData::StreamArchive(FArchive& Archive)
 {
-	FStructuredArchiveFromArchive(Archive).GetSlot() << This;
-	return Archive;
+	FStructuredArchiveFromArchive(Archive).GetSlot() << *this;
 }
 
-void operator<<(FStructuredArchive::FSlot Slot, FTextSourceData& This)
-{
-	FStructuredArchive::FRecord Record = Slot.EnterRecord();
-	Record << SA_VALUE(TEXT("SourceString"), This.SourceString);
-	Record << SA_VALUE(TEXT("SourceStringMetaData"), This.SourceStringMetaData);
-}
-
-FArchive& operator<<(FArchive& Archive, FGatherableTextData& This)
-{
-	FStructuredArchiveFromArchive(Archive).GetSlot() << This;
-	return Archive;
-}
-
-void operator<<(FStructuredArchive::FSlot Slot, FGatherableTextData& This)
+void FTextSourceData::StreamStructuredArchive(FStructuredArchive::FSlot Slot)
 {
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
-	Record << SA_VALUE(TEXT("NamespaceName"), This.NamespaceName);
-	Record << SA_VALUE(TEXT("SourceData"), This.SourceData);
-	Record << SA_VALUE(TEXT("SourceSiteContexts"), This.SourceSiteContexts);
+	Record << SA_VALUE(TEXT("SourceString"), SourceString);
+	Record << SA_VALUE(TEXT("SourceStringMetaData"), SourceStringMetaData);
+}
+
+void FGatherableTextData::StreamArchive(FArchive& Archive)
+{
+	FStructuredArchiveFromArchive(Archive).GetSlot() << *this;
+}
+
+void FGatherableTextData::StreamStructuredArchive(FStructuredArchive::FSlot Slot)
+{
+	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+	Record << SA_VALUE(TEXT("NamespaceName"), NamespaceName);
+	Record << SA_VALUE(TEXT("SourceData"), SourceData);
+	Record << SA_VALUE(TEXT("SourceSiteContexts"), SourceSiteContexts);
 }
