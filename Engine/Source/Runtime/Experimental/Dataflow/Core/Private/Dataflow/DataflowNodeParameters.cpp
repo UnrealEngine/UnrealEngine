@@ -498,7 +498,9 @@ namespace UE::Dataflow
 			OnNodeFinishEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
 		}
 
-		return !GetNumErrors() && RetValue;
+		const bool bHasError = NodeHasError(Connection.GetOwningNode()) || NodeFailed(Connection.GetOwningNode());
+
+		return !bHasError && RetValue;
 	}
 
 	void FContextCache::Serialize(FArchive& Ar)

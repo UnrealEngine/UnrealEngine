@@ -331,7 +331,7 @@ namespace UE::Dataflow::CollectionSpreadSheetHelpers
 		}
 		else if (InAttr == "SimulationType")
 		{
-			const TArray<FString> SimTypes = { "None", "Rigid", "Clusterd" };	
+			const TArray<FString> SimTypes = { "None", "Rigid", "Clustered" };	
 			FString AttrValueStr = SimTypes[InCollection->GetAttribute<int32>("SimulationType", InGroup)[InItemIndex]];
 
 			return SNew(SHorizontalBox)
