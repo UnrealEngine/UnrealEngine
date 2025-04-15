@@ -29,15 +29,18 @@ public:
 	UPROPERTY(Transient)
 	bool bHasSubject = false;
 
+	/* The state of the processing. */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
 	FString State;
 
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
 	FColor StateLED;
 
+	/* Frame number being processed. */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
 	FString Frame;
 
+	/* Processing frame rate. */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
 	FString FPS;
 

@@ -17,6 +17,7 @@ public:
 
 	virtual void Setup() override;
 
+	/* A very simplistic volume indicator to show if audio is being received - it is not a true audio level monitoring tool. */
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Audio")
 	float Level = 0;
 };
