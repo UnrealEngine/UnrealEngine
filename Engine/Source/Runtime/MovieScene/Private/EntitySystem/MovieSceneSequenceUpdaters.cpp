@@ -841,25 +841,26 @@ void FSequenceUpdater_Hierarchical::Update(TSharedRef<const FSharedPlaybackState
 			checkf(SubData, TEXT("Sub data does not exist for a SequenceID that exists in the hierarchical tree - this indicates a corrupt compilation product."));
 
 			bool bSubSequenceConditionFailed = false;
-			if (SubData->Condition)
+			const UMovieSceneCondition* Condition = SubData->WeakCondition.Get();
+			if (Condition)
 			{
 				// If we're able to cache the condition result, then it should be cached above when its entity got processed- retrieve that value.
 				// Otherwise, test it again.
-				if (SubData->Condition->CanCacheResult(SharedPlaybackState))
+				if (Condition->CanCacheResult(SharedPlaybackState))
 				{
-					if (bool* ConditionResult = CachedConditionResults.Find(SubData->Condition->ComputeCacheKey(FGuid(), RootOverrideSequenceID, SharedPlaybackState, FindObject<UMovieSceneSubSection>(CompiledDataManager->GetEntryRef(RootCompiledDataID).GetSequence(), *SubData->SectionPath.ToString()))))
+					if (bool* ConditionResult = CachedConditionResults.Find(Condition->ComputeCacheKey(FGuid(), RootOverrideSequenceID, SharedPlaybackState, FindObject<UMovieSceneSubSection>(CompiledDataManager->GetEntryRef(RootCompiledDataID).GetSequence(), *SubData->SectionPath.ToString()))))
 					{
 						if (*ConditionResult == false)
 						{
 							bSubSequenceConditionFailed = true;
 						}
 					}
-					else if (!SubData->Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
+					else if (!Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
 					{
 						bSubSequenceConditionFailed = true;
 					}
 				}
-				else if (!SubData->Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
+				else if (!Condition->EvaluateCondition(FGuid(), RootOverrideSequenceID, SharedPlaybackState))
 				{
 					bSubSequenceConditionFailed = true;
 				}

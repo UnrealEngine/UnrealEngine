@@ -178,7 +178,7 @@ struct FMovieSceneSubSequenceData
 	
 	/* Optional condition pulled off of the UMovieSceneSubSection or UMovieSceneSubTrack */
 	UPROPERTY()
-	TObjectPtr<const UMovieSceneCondition> Condition;
+	TWeakObjectPtr<const UMovieSceneCondition> WeakCondition;
 
 
 private:
