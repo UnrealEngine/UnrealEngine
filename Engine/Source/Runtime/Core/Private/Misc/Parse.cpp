@@ -336,6 +336,11 @@ bool FParse::Value(
 //
 bool FParse::Param( const TCHAR* Stream, const TCHAR* Param )
 {
+	if (*Param == '-' || *Param == '/')
+	{
+		++Param;
+	}
+
 	const TCHAR* Start = Stream;
 	if( *Stream )
 	{
