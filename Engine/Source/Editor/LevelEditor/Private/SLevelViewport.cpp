@@ -105,8 +105,11 @@
 #include "EditorViewportTabContent.h"
 #include "EditorViewportCommands.h"
 #include "FunctionalUIScreenshotTest.h"
+#include "GPUSkinCache.h"
+#include "GPUSkinCacheVisualizationMenuCommands.h"
 #include "LevelEditorStyle.h"
 #include "SActionableMessageViewportWidget.h"
+#include "ShowFlagMenuCommands.h"
 #include "SkeletalRenderPublic.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
@@ -769,7 +772,9 @@ FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 	if( HasPlayInEditorViewport() || LevelViewportClient->IsSimulateInEditorViewport() )
 	{
 		// Only process commands for pie when a play world is active
-		FPlayWorldCommands::GlobalPlayWorldActions->ProcessCommandBindings( InKeyEvent );
+		bool bHandled = FPlayWorldCommands::GlobalPlayWorldActions->ProcessCommandBindings( InKeyEvent );
+		
+		bHandled = bHandled || PIECommands->ProcessCommandBindings(InKeyEvent);
 
 		// Always handle commands in pie so they arent bubbled to editor only widgets
 		Reply = FReply::Handled();
@@ -1543,6 +1548,9 @@ void SLevelViewport::BindCommands()
 
 	// Exposes the current level viewport command list to subscribers from other systems
 	FInputBindingManager::Get().RegisterCommandList(FLevelViewportCommands::Get().GetContextName(), CommandList.ToSharedRef());
+	
+	PIECommands = MakeShared<FUICommandList>();
+	BindPIECommands(*PIECommands);
 }
 	
 void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
@@ -1864,6 +1872,139 @@ void SLevelViewport::BindStatCommand(const TSharedPtr<FUICommandInfo> InMenuItem
 		FExecuteAction::CreateSP(this, &SLevelViewport::ToggleStatCommand, InCommandName),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SLevelViewport::IsStatCommandVisible, InCommandName));
+}
+
+void SLevelViewport::BindPIECommands(FUICommandList& OutCommandList)
+{
+	OutCommandList.MapAction(FLevelViewportCommands::Get().UseDefaultShowFlags,
+		FExecuteAction::CreateSP(this, &SLevelViewport::ResetPIEShowFlags)
+	);
+
+	for (const FShowFlagMenuCommands::FShowFlagCommand& FlagCommand : FShowFlagMenuCommands::Get().GetCommands())
+	{
+		OutCommandList.MapAction(FlagCommand.ShowMenuItem,
+			FExecuteAction::CreateSP(this, &SLevelViewport::TogglePIEShowFlag, FlagCommand.FlagIndex),
+			FCanExecuteAction::CreateStatic(&FEngineShowFlags::IsForceFlagSet, static_cast<uint32>(FlagCommand.FlagIndex)),
+			FIsActionChecked::CreateSP(this, &SLevelViewport::IsPIEShowFlagEnabled, FlagCommand.FlagIndex)
+		);
+	}
+	
+	const FEditorViewportCommands& Commands = FEditorViewportCommands::Get();
+	
+	#define MAP_VIEWMODE_ACTION( ViewModeCommand, ViewModeID ) \
+	OutCommandList.MapAction( \
+		ViewModeCommand, \
+		FExecuteAction::CreateSP( this, &SLevelViewport::SetPIEViewMode, ViewModeID ), \
+		FCanExecuteAction(), \
+		FIsActionChecked::CreateSP( this, &SLevelViewport::IsPIEViewModeEnabled, ViewModeID ) ) 
+		
+	// Map each view mode
+	MAP_VIEWMODE_ACTION( Commands.WireframeMode, VMI_BrushWireframe );
+	MAP_VIEWMODE_ACTION( Commands.UnlitMode, VMI_Unlit );
+	MAP_VIEWMODE_ACTION( Commands.LitMode, VMI_Lit );
+	MAP_VIEWMODE_ACTION( Commands.LitWireframeMode, VMI_Lit_Wireframe);
+
+	if (IsRayTracingAllowed())
+	{
+		MAP_VIEWMODE_ACTION(Commands.PathTracingMode, VMI_PathTracing);
+		MAP_VIEWMODE_ACTION(Commands.RayTracingDebugMode, VMI_RayTracingDebug);
+
+		// const FRayTracingDebugVisualizationMenuCommands& RtDebugCommands = FRayTracingDebugVisualizationMenuCommands::Get();
+		// RtDebugCommands.BindCommands(CommandListRef, Client);
+	}
+
+	MAP_VIEWMODE_ACTION( Commands.DetailLightingMode, VMI_Lit_DetailLighting );
+	MAP_VIEWMODE_ACTION( Commands.LightingOnlyMode, VMI_LightingOnly );
+	MAP_VIEWMODE_ACTION( Commands.LightComplexityMode, VMI_LightComplexity );
+	MAP_VIEWMODE_ACTION( Commands.ShaderComplexityMode, VMI_ShaderComplexity );
+	MAP_VIEWMODE_ACTION( Commands.QuadOverdrawMode, VMI_QuadOverdraw);
+	MAP_VIEWMODE_ACTION( Commands.ShaderComplexityWithQuadOverdrawMode, VMI_ShaderComplexityWithQuadOverdraw );
+	MAP_VIEWMODE_ACTION( Commands.TexStreamAccPrimitiveDistanceMode, VMI_PrimitiveDistanceAccuracy );
+	MAP_VIEWMODE_ACTION( Commands.TexStreamAccMeshUVDensityMode, VMI_MeshUVDensityAccuracy);
+	MAP_VIEWMODE_ACTION( Commands.TexStreamAccMaterialTextureScaleMode, VMI_MaterialTextureScaleAccuracy );
+	MAP_VIEWMODE_ACTION( Commands.RequiredTextureResolutionMode, VMI_RequiredTextureResolution);
+	MAP_VIEWMODE_ACTION( Commands.StationaryLightOverlapMode, VMI_StationaryLightOverlap );
+
+	if (IsStaticLightingAllowed())
+	{
+		MAP_VIEWMODE_ACTION(Commands.LightmapDensityMode, VMI_LightmapDensity);
+	}
+
+	MAP_VIEWMODE_ACTION( Commands.ReflectionOverrideMode, VMI_ReflectionOverride );
+	MAP_VIEWMODE_ACTION( Commands.GroupLODColorationMode, VMI_GroupLODColoration);
+	MAP_VIEWMODE_ACTION( Commands.LODColorationMode, VMI_LODColoration );
+	MAP_VIEWMODE_ACTION( Commands.HLODColorationMode, VMI_HLODColoration);
+	MAP_VIEWMODE_ACTION( Commands.VisualizeBufferMode, VMI_VisualizeBuffer );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeNaniteMode, VMI_VisualizeNanite );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeLumenMode, VMI_VisualizeLumen );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeSubstrateMode, VMI_VisualizeSubstrate);
+	MAP_VIEWMODE_ACTION( Commands.VisualizeGroomMode, VMI_VisualizeGroom);
+	MAP_VIEWMODE_ACTION( Commands.VisualizeVirtualShadowMapMode, VMI_VisualizeVirtualShadowMap );
+	MAP_VIEWMODE_ACTION( Commands.VisualizeVirtualTextureMode, VMI_VisualizeVirtualTexture);
+	MAP_VIEWMODE_ACTION( Commands.CollisionPawn, VMI_CollisionPawn);
+	MAP_VIEWMODE_ACTION( Commands.CollisionVisibility, VMI_CollisionVisibility);
+
+	MAP_VIEWMODE_ACTION( Commands.VisualizeLWCComplexity, VMI_LWCComplexity);
+	
+}
+
+void SLevelViewport::ResetPIEShowFlags()
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		GameClient->EngineShowFlags = FEngineShowFlags(EShowFlagInitMode::ESFIM_Game);
+		RefreshPIEViewport();
+	}
+}
+
+void SLevelViewport::TogglePIEShowFlag(FEngineShowFlags::EShowFlag Flag)
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		GameClient->GetEngineShowFlags()->SetSingleFlag(Flag, !GameClient->EngineShowFlags.GetSingleFlag(Flag));
+		RefreshPIEViewport();
+	}
+}
+
+bool SLevelViewport::IsPIEShowFlagEnabled(FEngineShowFlags::EShowFlag Flag) const
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		return GameClient->GetEngineShowFlags()->GetSingleFlag(Flag);
+	}
+	return false;
+}
+
+void SLevelViewport::SetPIEViewMode(EViewModeIndex ViewMode)
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		GameClient->SetViewMode(ViewMode);
+		RefreshPIEViewport();
+	}
+}
+
+bool SLevelViewport::IsPIEViewModeEnabled(EViewModeIndex ViewMode) const
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		return GameClient->ViewModeIndex == ViewMode;
+	}
+	return false;
+}
+
+void SLevelViewport::RefreshPIEViewport()
+{
+	if (UGameViewportClient* GameClient = GetPlayClient())
+	{
+		FSlateThrottleManager::Get().DisableThrottle(true);
+		
+		FTimerHandle TimerHandle;
+		GameClient->GetWorld()->GetTimerManager().SetTimer(TimerHandle, []
+		{
+			FSlateThrottleManager::Get().DisableThrottle(false);
+		}, 0.1f, false);
+	}
 }
 
 const FSlateBrush* SLevelViewport::OnGetViewportBorderBrush() const
@@ -2331,6 +2472,8 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 			FToolMenuSection& RightSection = ToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			
+			RightSection.AddEntry(UE::LevelEditor::CreatePIEViewModesSubmenu());
+			RightSection.AddEntry(UE::LevelEditor::CreatePIEShowSubmenu());
 			RightSection.AddEntry(UE::LevelEditor::CreatePIEPerformanceAndScalabilitySubmenu());
 			RightSection.AddEntry(UE::LevelEditor::CreatePIESettingsSubmenu());
 		}
@@ -2338,6 +2481,7 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 	
 	FToolMenuContext ToolbarContext;
 	{
+		ToolbarContext.AppendCommandList(PIECommands);
 		ToolbarContext.AppendCommandList(GetCommandList());
 		
 		// Add the UnrealEd viewport toolbar context.
@@ -2345,6 +2489,36 @@ TSharedRef<SWidget> SLevelViewport::BuildPIEViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject = NewObject<UUnrealEdViewportToolbarContext>();
 			ContextObject->Viewport = SharedThis(this);
 			ToolbarContext.AddObject(ContextObject);
+			
+			ContextObject->ExcludedShowMenuFlags.Append({
+				FEngineShowFlags::SF_Cameras,
+				FEngineShowFlags::SF_CameraFrustums,
+				FEngineShowFlags::SF_Grid
+			});
+			
+			ContextObject->IsViewModeSupported.BindLambda([](EViewModeIndex ViewMode)
+			{
+				switch (ViewMode)
+				{
+				case VMI_Lit_Wireframe:
+					return false;
+				default:
+					return true;
+				}
+			});
+			
+			ContextObject->DoesViewModeMenuShowSection.BindLambda([](UE::UnrealEd::EHidableViewModeMenuSections InMenuSection)
+			{
+				switch (InMenuSection)
+				{
+				case UE::UnrealEd::EHidableViewModeMenuSections::GPUSkinCache:
+					return false;
+				case UE::UnrealEd::EHidableViewModeMenuSections::RayTracingDebug:
+					return false;
+				default:
+					return true;
+				}
+			});
 		}
 
 		// Add the level editor viewport toolbar context.
@@ -3228,6 +3402,8 @@ void SLevelViewport::RedrawViewport( bool bInvalidateHitProxies )
 			}			
 		}
 	}
+	
+	RefreshPIEViewport();
 }
 
 bool SLevelViewport::CanToggleMaximizeMode() const
@@ -4805,6 +4981,8 @@ void SLevelViewport::EndPlayInEditorSession()
 	const bool bCheckMissingOverride = false;
 	LevelViewportClient->RemoveRealtimeOverride(LOCTEXT("LevelViewport_RealTimeDisableOnPie", "Disable LevelViewport Realtime for PIE"), bCheckMissingOverride);
 
+	PlayClient.Reset();
+
 	if( IsPlayInEditorViewportActive() )
 	{
 		{
@@ -4845,8 +5023,6 @@ void SLevelViewport::EndPlayInEditorSession()
 	// Reset our game layer manager's active to that of the active editor viewport
 	GameLayerManager->SetSceneViewport(ActiveViewport.Get());
 	
-	PlayClient.Reset();
-
 	// Reset the inactive viewport
 	InactiveViewport.Reset();
 

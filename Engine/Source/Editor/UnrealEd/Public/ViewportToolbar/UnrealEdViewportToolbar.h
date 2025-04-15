@@ -23,6 +23,7 @@ enum ERotationGridMode : int;
 struct FNewToolMenuChoice;
 struct FTabId;
 struct FToolMenuEntry;
+class UGameViewportClient;
 
 namespace UE::UnrealEd
 {
@@ -55,8 +56,10 @@ UNREALED_API FToolMenuEntry CreateViewportToolbarSnappingSubmenu();
 UNREALED_API FToolMenuEntry CreateSnappingSubmenu();
 
 UNREALED_API FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport);
+UNREALED_API FText GetViewModesSubmenuLabel(const UGameViewportClient* InViewportClient);
 
 UNREALED_API FSlateIcon GetViewModesSubmenuIcon(const TWeakPtr<SEditorViewport>& InViewport);
+UNREALED_API FSlateIcon GetViewModesSubmenuIcon(const UGameViewportClient* InViewportClient);
 
 /**
  * Populate a given UToolMenu with entries for a View Modes viewport toolbar submenu.

@@ -3796,53 +3796,8 @@ bool UGameViewportClient::HandleViewModeCommand( const TCHAR* Cmd, FOutputDevice
 		Ar.Logf(TEXT("Available view modes: %s"), *ViewModes);
 	}
 
-	if (ViewModeIndex == VMI_StationaryLightOverlap)
-	{
-		Ar.Logf(TEXT("This view mode is currently not supported in game."));
-		ViewModeIndex = VMI_Lit;
-	}
-
-	if (FPlatformProperties::SupportsWindowedMode() == false)
-	{
-		if(ViewModeIndex == VMI_Unlit
-			|| ViewModeIndex == VMI_StationaryLightOverlap
-			|| ViewModeIndex == VMI_Lit_DetailLighting
-			|| ViewModeIndex == VMI_ReflectionOverride)
-		{
-			Ar.Logf(TEXT("This view mode is currently not supported on consoles."));
-			ViewModeIndex = VMI_Lit;
-		}
-	}
-
-#if UE_BUILD_TEST || UE_BUILD_SHIPPING
-	Ar.Logf(TEXT("Debug viewmodes not allowed in Test or Shipping builds."));
-	ViewModeIndex = VMI_Lit;
-#else
-
-	if ((ViewModeIndex != VMI_Lit && ViewModeIndex != VMI_ShaderComplexity) && !AllowDebugViewmodes())
-	{
-		Ar.Logf(TEXT("Debug viewmodes not allowed on consoles by default.  See AllowDebugViewmodes()."));
-		ViewModeIndex = VMI_Lit;
-	}
-
-	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
-	{
-		if (ViewModeIndex == VMI_PathTracing)
-		{
-			Ar.Logf(TEXT("Path Tracing view mode requires ray tracing support. It is not supported on this system."));
-			ViewModeIndex = VMI_Lit;
-		}
-
-		if (ViewModeIndex == VMI_RayTracingDebug)
-		{
-			Ar.Logf(TEXT("Ray tracing view mode requires ray tracing support. It is not supported on this system."));
-			ViewModeIndex = VMI_Lit;
-		}
-	}
-#endif
-
-	ApplyViewMode((EViewModeIndex)ViewModeIndex, true, EngineShowFlags);
-
+	SetViewMode((EViewModeIndex)ViewModeIndex);
+	
 	return true;
 }
 
@@ -4463,6 +4418,77 @@ void UGameViewportClient::HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWind
 		RequestUpdateDPIScale();
 	}
 #endif
+}
+
+void UGameViewportClient::SetViewMode(EViewModeIndex ViewMode, FOutputDevice* Output)
+{
+	ViewModeIndex = ViewMode;
+
+	if (ViewModeIndex == VMI_StationaryLightOverlap)
+	{
+		if (Output)
+		{
+			Output->Logf(TEXT("This view mode is currently not supported in game."));
+		}
+		
+		ViewModeIndex = VMI_Lit;
+	}
+
+	if (FPlatformProperties::SupportsWindowedMode() == false)
+	{
+		if(ViewModeIndex == VMI_Unlit
+			|| ViewModeIndex == VMI_StationaryLightOverlap
+			|| ViewModeIndex == VMI_Lit_DetailLighting
+			|| ViewModeIndex == VMI_ReflectionOverride)
+		{
+			if (Output)
+			{
+				Output->Logf(TEXT("This view mode is currently not supported on consoles."));
+			}
+			ViewModeIndex = VMI_Lit;
+		}
+	}
+
+#if UE_BUILD_TEST || UE_BUILD_SHIPPING
+	if (Output)
+	{
+		Output->Logf(TEXT("Debug viewmodes not allowed in Test or Shipping builds."));
+	}
+	ViewModeIndex = VMI_Lit;
+#else
+
+	if ((ViewModeIndex != VMI_Lit && ViewModeIndex != VMI_ShaderComplexity) && !AllowDebugViewmodes())
+	{
+		if (Output)
+		{
+			Output->Logf(TEXT("Debug viewmodes not allowed on consoles by default.  See AllowDebugViewmodes()."));
+		}
+		ViewModeIndex = VMI_Lit;
+	}
+
+	if (!GRHISupportsRayTracing || !GRHISupportsRayTracingShaders)
+	{
+		if (ViewModeIndex == VMI_PathTracing)
+		{
+			if (Output)
+			{
+				Output->Logf(TEXT("Path Tracing view mode requires ray tracing support. It is not supported on this system."));
+			}
+			ViewModeIndex = VMI_Lit;
+		}
+
+		if (ViewModeIndex == VMI_RayTracingDebug)
+		{
+			if (Output)
+			{
+				Output->Logf(TEXT("Ray tracing view mode requires ray tracing support. It is not supported on this system."));
+			}
+			ViewModeIndex = VMI_Lit;
+		}
+	}
+#endif
+
+	ApplyViewMode((EViewModeIndex)ViewModeIndex, true, EngineShowFlags);
 }
 
 bool UGameViewportClient::SetHardwareCursor(EMouseCursor::Type CursorShape, FName GameContentPath, FVector2D HotSpot)

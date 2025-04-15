@@ -27,6 +27,7 @@ FToolMenuEntry CreateToolbarCameraSubmenu();
 TSharedPtr<FExtender> GetViewModesLegacyExtenders();
 void PopulateViewModesMenu(UToolMenu* InMenu);
 void ExtendViewModesSubmenu(FName InViewModesSubmenuName);
+FToolMenuEntry CreatePIEViewModesSubmenu();
 
 FToolMenuEntry CreateShowFoliageSubmenu();
 FToolMenuEntry CreateShowHLODsSubmenu();
@@ -39,6 +40,7 @@ FToolMenuEntry CreateShowStatsSubmenu(
 #endif
 FToolMenuEntry CreateShowVolumesSubmenu();
 FToolMenuEntry CreateShowSubmenu();
+FToolMenuEntry CreatePIEShowSubmenu();
 
 FToolMenuEntry CreateFeatureLevelPreviewSubmenu();
 FToolMenuEntry CreateMaterialQualityLevelSubmenu();

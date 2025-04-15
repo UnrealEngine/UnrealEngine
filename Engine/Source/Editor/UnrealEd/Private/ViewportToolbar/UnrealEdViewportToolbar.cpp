@@ -9,6 +9,7 @@
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
+#include "Engine/GameViewportClient.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
@@ -1420,6 +1421,16 @@ FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport)
 	return Label;
 }
 
+FText GetViewModesSubmenuLabel(const UGameViewportClient* InViewportClient)
+{
+	FText Label = LOCTEXT("ViewMenuTitlePIE_Default", "View");
+	if (InViewportClient)
+	{
+		Label = UViewModeUtils::GetViewModeDisplayName((EViewModeIndex)InViewportClient->ViewModeIndex);
+	}
+	return Label;
+}
+
 // Explicitly passing Editor Viewport, since the old toolbar might get an empty Context once calling this
 FToolMenuEntry GetLitWireframeEntryToSection(const TSharedPtr<SEditorViewport>& EditorViewport)
 {
@@ -1508,6 +1519,57 @@ FSlateIcon GetViewModesSubmenuIcon(const TWeakPtr<SEditorViewport>& InViewport)
 	}
 
 	return FSlateIcon();
+}
+
+FSlateIcon GetViewModesSubmenuIcon(const UGameViewportClient* InViewportClient)
+{
+	if (InViewportClient)
+	{	
+		return UViewModeUtils::GetViewModeDisplaySlateIcon((EViewModeIndex)InViewportClient->ViewModeIndex);
+	}
+	return FSlateIcon();
+}
+
+FGetActionCheckState BuildParentCheckStateForCommands(
+	const FToolMenuContext& Context,
+	const TArray<TSharedPtr<FUICommandInfo>>& Commands
+)
+{
+	FGetActionCheckState Result;
+	
+	TSharedPtr<const FUICommandList> CommandList;
+	
+	for (const TSharedPtr<FUICommandInfo>& Command : Commands)
+	{
+		Context.GetActionForCommand(Command, CommandList);
+		if (CommandList)
+		{
+			break;
+		}
+	}
+	
+	if (CommandList)
+	{
+		Result.BindLambda([WeakCommandList = CommandList.ToWeakPtr(), Commands = Commands]
+		{
+			if (TSharedPtr<const FUICommandList> CommandList = WeakCommandList.Pin())
+			{
+				for (const TSharedPtr<FUICommandInfo>& Command : Commands)
+				{
+					if (const FUIAction* Action = CommandList->GetActionForCommand(Command))
+					{
+						if (Action->GetCheckState() != ECheckBoxState::Unchecked)
+						{
+							return ECheckBoxState::Checked;
+						}
+					}
+				}
+			}
+			return ECheckBoxState::Unchecked;
+		});
+	}
+	
+	return Result;
 }
 
 void PopulateViewModesMenu(UToolMenu* InMenu)
@@ -1712,35 +1774,26 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 
 			if (Local::ViewModesShouldShowOptimizationEntries(IsViewModeSupported))
 			{
+				FUIAction MenuAction;
+				MenuAction.GetActionCheckState = BuildParentCheckStateForCommands(InMenu->Context, {
+					BaseViewportActions.LightComplexityMode,
+					BaseViewportActions.LightmapDensityMode,
+					BaseViewportActions.StationaryLightOverlapMode,
+					BaseViewportActions.ShaderComplexityMode,
+					BaseViewportActions.ShaderComplexityWithQuadOverdrawMode,
+					BaseViewportActions.QuadOverdrawMode,
+					BaseViewportActions.TexStreamAccPrimitiveDistanceMode,
+					BaseViewportActions.TexStreamAccMeshUVDensityMode,
+					BaseViewportActions.TexStreamAccMaterialTextureScaleMode,
+					BaseViewportActions.RequiredTextureResolutionMode
+				});
+				
 				Section.AddSubMenu(
 					"OptimizationSubMenu",
 					LOCTEXT("OptimizationSubMenu", "Optimization Viewmodes"),
 					LOCTEXT("Optimization_ToolTip", "Select optimization visualizer"),
 					FNewToolMenuDelegate::CreateStatic(&Local::BuildOptimizationMenu, IsViewModeSupported),
-					FUIAction(
-						FExecuteAction(),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda(
-							[Viewport = EditorViewport.ToWeakPtr()]()
-							{
-								const TSharedRef<SEditorViewport> ViewportRef = Viewport.Pin().ToSharedRef();
-								const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportRef->GetViewportClient();
-								check(ViewportClient.IsValid());
-								const EViewModeIndex ViewMode = ViewportClient->GetViewMode();
-								return (
-									// Texture Streaming Accuracy
-									ViewMode == VMI_LightComplexity || ViewMode == VMI_LightmapDensity
-									|| ViewMode == VMI_StationaryLightOverlap || ViewMode == VMI_ShaderComplexity
-									|| ViewMode == VMI_ShaderComplexityWithQuadOverdraw
-									|| ViewMode == VMI_QuadOverdraw
-									// Texture Streaming Accuracy
-									|| ViewMode == VMI_PrimitiveDistanceAccuracy || ViewMode == VMI_MeshUVDensityAccuracy
-									|| ViewMode == VMI_MaterialTextureScaleAccuracy
-									|| ViewMode == VMI_RequiredTextureResolution
-								);
-							}
-						)
-					),
+					MenuAction,
 					EUserInterfaceActionType::RadioButton,
 					/* bInOpenSubMenuOnClick = */ false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.QuadOverdrawMode")
@@ -1797,25 +1850,18 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			if (!IsViewModeSupported.IsBound()
 				|| (IsViewModeSupported.Execute(VMI_LODColoration) || IsViewModeSupported.Execute(VMI_HLODColoration)))
 			{
+				FUIAction MenuAction;
+				MenuAction.GetActionCheckState = BuildParentCheckStateForCommands(InMenu->Context, {
+					FEditorViewportCommands::Get().LODColorationMode,
+					FEditorViewportCommands::Get().HLODColorationMode
+				});
+				
 				Section.AddSubMenu(
 					"VisualizeGroupedLOD",
 					LOCTEXT("VisualizeGroupedLODDisplayName", "Level of Detail Coloration"),
 					LOCTEXT("GroupedLODMenu_ToolTip", "Select a mode for LOD Coloration"),
 					FNewToolMenuDelegate::CreateStatic(&Local::BuildLODMenu, IsViewModeSupported),
-					FUIAction(
-						FExecuteAction(),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda(
-							[WeakViewport = EditorViewport.ToWeakPtr()]()
-							{
-								const TSharedRef<SEditorViewport> ViewportRef = WeakViewport.Pin().ToSharedRef();
-								const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportRef->GetViewportClient();
-								check(ViewportClient.IsValid());
-								const EViewModeIndex ViewMode = ViewportClient->GetViewMode();
-								return (ViewMode == VMI_LODColoration || ViewMode == VMI_HLODColoration);
-							}
-						)
-					),
+					MenuAction,
 					EUserInterfaceActionType::RadioButton,
 					/* bInOpenSubMenuOnClick = */ false,
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.GroupLODColorationMode")
@@ -1828,24 +1874,18 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 				Context, EHidableViewModeMenuSections::GPUSkinCache
 			))
 		{
+			FUIAction MenuAction;
+			if (const FUIAction* FoundAction = InMenu->Context.GetActionForCommand(FEditorViewportCommands::Get().VisualizeGPUSkinCacheMode))
+			{
+				MenuAction.GetActionCheckState = FoundAction->GetActionCheckState;
+			}
+		
 			Section.AddSubMenu(
 				"VisualizeGPUSkinCacheViewMode",
 				LOCTEXT("VisualizeGPUSkinCacheViewModeDisplayName", "GPU Skin Cache"),
 				LOCTEXT("GPUSkinCacheVisualizationMenu_ToolTip", "Select a mode for GPU Skin Cache visualization."),
 				FNewMenuDelegate::CreateStatic(&FGPUSkinCacheVisualizationMenuCommands::BuildVisualisationSubMenu),
-				FUIAction(
-					FExecuteAction(),
-					FCanExecuteAction(),
-					FIsActionChecked::CreateLambda(
-						[WeakViewport = EditorViewport.ToWeakPtr()]()
-						{
-							const TSharedRef<SEditorViewport> ViewportRef = WeakViewport.Pin().ToSharedRef();
-							const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportRef->GetViewportClient();
-							check(ViewportClient.IsValid());
-							return ViewportClient->IsViewModeEnabled(VMI_VisualizeGPUSkinCache);
-						}
-					)
-				),
+				MenuAction,
 				EUserInterfaceActionType::RadioButton,
 				/* bInOpenSubMenuOnClick = */ false,
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.VisualizeGPUSkinCacheMode")

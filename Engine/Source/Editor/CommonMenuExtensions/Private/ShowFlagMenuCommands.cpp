@@ -211,6 +211,11 @@ void FShowFlagMenuCommands::PopulateAllShowFlagsSection(FToolMenuSection& Sectio
 	);
 }
 
+const TArray<FShowFlagMenuCommands::FShowFlagCommand>& FShowFlagMenuCommands::GetCommands() const
+{
+	return ShowFlagCommands;
+}
+
 TSharedPtr<const FUICommandInfo> FShowFlagMenuCommands::FindCommandForFlag(FEngineShowFlags::EShowFlag FlagIndex) const
 {
 	for (int32 Index = 0; Index < ShowFlagCommands.Num(); ++Index)

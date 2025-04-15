@@ -60,6 +60,7 @@ public:
 		FToolMenuSection& Section, const FShowFlagFilter& Filter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault)
 	) const;
 	
+	const TArray<FShowFlagCommand>& GetCommands() const;
 	TSharedPtr<const FUICommandInfo> FindCommandForFlag(FEngineShowFlags::EShowFlag FlagIndex) const;
 
 private:

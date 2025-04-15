@@ -722,6 +722,42 @@ private:
 	* @param InCommandName	The command used by the functions
 	*/
 	void BindStatCommand(const TSharedPtr<FUICommandInfo> InMenuItem, const FString& InCommandName);
+
+	/**
+	 * Binds commands for PIE-specific behavior
+	 * @param OutCommandList	The list to bind commands to
+	 */
+	void BindPIECommands( FUICommandList& OutCommandList );
+
+	/**
+	 * Resets the PIE show flags to default.
+	 */
+	void ResetPIEShowFlags();
+	
+	/**
+	 * Toggles a PIE show flag on or off.
+	 */
+	void TogglePIEShowFlag(FEngineShowFlags::EShowFlag Flag);
+
+	/**
+	 * Returns whether a show flag is on in PIE.
+	 */
+	bool IsPIEShowFlagEnabled(FEngineShowFlags::EShowFlag Flag) const;
+
+	/**
+	 * Sets the view mode on the PIE viewport.
+	 */
+	void SetPIEViewMode(EViewModeIndex ViewMode);
+
+	/**
+	 * Gets whether the view mode is enabled in the PIE Viewport
+	 */
+	bool IsPIEViewModeEnabled(EViewModeIndex ViewMode) const;
+
+	/**
+	 * Refreshes the PIE viewport.
+	 */
+	void RefreshPIEViewport();
 	
 	/**
 	 * Called to build the viewport context menu when the user is Drag Dropping from the Content Browser
@@ -861,6 +897,9 @@ private:
 	
 	/** The GameViewportClient */
 	TWeakObjectPtr<UGameViewportClient> PlayClient;
+	
+	/** Commands specifically for PIE */
+	TSharedPtr<FUICommandList> PIECommands;
 
 	/** The brush to use if this viewport is in debug mode */
 	const FSlateBrush* DebuggingBorder;

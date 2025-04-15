@@ -72,6 +72,7 @@ void SScalabilitySettings::OnGroupQualityLevelChanged(ECheckBoxState NewState, c
 	Scalability::SetQualityLevels(CachedQualityLevels);
 	Scalability::SaveState(GEditorSettingsIni);
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 }
 
 void SScalabilitySettings::OnResolutionScaleChanged(float InValue)
@@ -86,6 +87,7 @@ void SScalabilitySettings::OnResolutionScaleChanged(float InValue)
 	Scalability::SetQualityLevels(CachedQualityLevels);
 	Scalability::SaveState(GEditorSettingsIni);
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 }
 
 float SScalabilitySettings::GetResolutionScale() const
@@ -111,6 +113,7 @@ FReply SScalabilitySettings::OnResolutionPresetClicked(int32 PresetId)
 	Scalability::SetQualityLevels(CachedQualityLevels);
 	Scalability::SaveState(GEditorSettingsIni);
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 
 	return FReply::Handled();
 }
@@ -201,6 +204,7 @@ FReply SScalabilitySettings::OnHeaderClicked(int32 InQualityLevel, Scalability::
 	Scalability::SetQualityLevels(CachedQualityLevels);
 	Scalability::SaveState(GEditorSettingsIni);
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 	return FReply::Handled();
 }
 
@@ -213,6 +217,7 @@ FReply SScalabilitySettings::OnAutoClicked()
 	CachedQualityLevels = Settings->EngineBenchmarkResult;
 
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 	return FReply::Handled();
 }
 
@@ -223,6 +228,7 @@ FReply SScalabilitySettings::OnDefaultClicked()
 	Scalability::SetQualityLevels(CachedQualityLevels);
 
 	GEditor->RedrawAllViewports();
+	GEditor->RedrawLevelEditingViewports();
 	return FReply::Handled();
 }
 

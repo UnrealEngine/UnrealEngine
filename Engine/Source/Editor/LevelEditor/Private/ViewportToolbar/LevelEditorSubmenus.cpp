@@ -1254,6 +1254,58 @@ void ExtendViewModesSubmenu(FName InViewModesSubmenuName)
 	);
 }
 
+FToolMenuEntry CreatePIEViewModesSubmenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"DynamicViewModes",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InDynamicSection) -> void
+			{
+				ULevelViewportContext* const Context = InDynamicSection.FindContext<ULevelViewportContext>();
+				if (!Context)
+				{
+					return;
+				}
+			
+				TAttribute<FText> LabelAttribute = TAttribute<FText>::CreateLambda(
+					[WeakViewport = Context->LevelViewport]
+					{
+						if (TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin())
+						{
+							return UE::UnrealEd::GetViewModesSubmenuLabel(Viewport->GetPlayClient());
+						}
+						return FText::GetEmpty();
+					}
+				);
+
+				TAttribute<FSlateIcon> IconAttribute = TAttribute<FSlateIcon>::CreateLambda(
+					[WeakViewport = Context->LevelViewport]
+					{
+						if (TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin())
+						{
+							return UE::UnrealEd::GetViewModesSubmenuIcon(Viewport->GetPlayClient());
+						}
+						return FSlateIcon();
+					}
+				);
+				
+				FToolMenuEntry& Entry = InDynamicSection.AddSubMenu(
+					"ViewModes",
+					LabelAttribute,
+					LOCTEXT("ViewModesSubmenuTooltip", "View mode settings for the game viewport."),
+					FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
+					{
+						UE::UnrealEd::PopulateViewModesMenu(Submenu);
+					}),
+					false,
+					IconAttribute
+				);
+				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+			}
+		)
+	);
+}
+
 FToolMenuEntry CreateShowFoliageSubmenu()
 {
 	return FToolMenuEntry::InitSubMenu(
@@ -1978,6 +2030,30 @@ FToolMenuEntry CreateShowSubmenu()
 				InMenu->FindOrAddSection(
 					"LevelViewportEditorShow", LOCTEXT("LevelViewportEditorShowLabel", "Editor (Deprecated section)")
 				);
+			}
+		)
+	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+	return Entry;
+}
+
+FToolMenuEntry CreatePIEShowSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Show",
+		LOCTEXT("ShowSubmenuLabel", "Show"),
+		LOCTEXT("ShowSubmenuTooltip", "Show flags related to the game viewport"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InMenu) -> void
+			{
+				{
+					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+					UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().UseDefaultShowFlags);
+				}
+
+				UE::UnrealEd::AddDefaultShowFlags(InMenu);
 			}
 		)
 	);
