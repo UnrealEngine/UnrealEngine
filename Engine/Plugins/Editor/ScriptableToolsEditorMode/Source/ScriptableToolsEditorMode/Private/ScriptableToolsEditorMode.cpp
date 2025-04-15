@@ -236,7 +236,6 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 			if (ToolCDO)
 			{
 				FString ToolNameString = ToolCDO->ToolName.IsEmpty() ? ToolIdentifier : ToolCDO->ToolName.ToString();
-				const FName ToolName(ToolNameString);
 				const FText ToolLabel = ToolCDO->ToolLongName.IsEmpty() ? FText::FromString(ToolNameString) : ToolCDO->ToolLongName;
 				const FText ToolTooltip = ToolCDO->ToolTooltip.IsEmpty() ? ToolLabel : ToolCDO->ToolTooltip;
 				TSharedPtr<FUICommandInfo> ToolCommand = ToolManagerCommands.RegisterCommand(

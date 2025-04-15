@@ -1201,19 +1201,21 @@ void FScriptableToolsEditorModeToolkit::RebuildModeToolkitBuilderPalettes()
 					continue;
 				}
 
-				bool bFound = false;
-				TSharedPtr<FUICommandInfo> ToolCommand = Commands.FindToolByName(ToolCDO->ToolName.ToString(), bFound);
-				if (bFound)
+				bool bFoundToolCommand = false;
+				FString ToolIdentifier;
+				Tool.ToolClass->GetClassPathName().ToString(ToolIdentifier);
+				TSharedPtr<FUICommandInfo> ToolCommand = Commands.FindToolByName(ToolIdentifier, bFoundToolCommand);
+				if (bFoundToolCommand)
 				{
 					PaletteCommandList.Add(ToolCommand);
 				}
 			}
 
-			bool bFound = false;
+			bool bFoundLoadPaletteCommand = false;
 			const FString LoadPaletteName = "LoadPalette" + PaletteName.ToString();
-			TSharedPtr<FUICommandInfo> LoadPaletteCommand = Commands.FindToolByName(LoadPaletteName, bFound);
+			TSharedPtr<FUICommandInfo> LoadPaletteCommand = Commands.FindToolByName(LoadPaletteName, bFoundLoadPaletteCommand);
 			ActivePaletteOnLoad = LoadPaletteCommand;
-			ensure(bFound);
+			ensure(bFoundLoadPaletteCommand);
 			ToolkitBuilder->AddPalette(
 				MakeShareable( new FToolPalette(LoadPaletteCommand.ToSharedRef(), PaletteCommandList)) );
 		}
