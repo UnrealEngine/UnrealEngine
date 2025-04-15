@@ -84,20 +84,20 @@ void VolumeShadeLightSamplesCS(
 
 		if (DebugContext.bIsActive)
 		{
-			Print(DebugContext, TEXT("VolumeShadeLightSamples"));
+			Print(DebugContext, TEXT("VolumeShadeLightSamples"), FontTitle);
 			Newline(DebugContext);
-			Print(DebugContext, TEXT("Coord: "));
-			Print(DebugContext, VolumeCoord);
+			Print(DebugContext, TEXT("Coord    : "));
+			Print(DebugContext, VolumeCoord, FontValue);
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("TileCoord: "));
-			Print(DebugContext, GroupId.xyz);
+			Print(DebugContext, GroupId.xyz, FontValue);
 			Newline(DebugContext);
-			Print(DebugContext, TEXT("TWS: "));
-			Print(DebugContext, TranslatedWorldPosition);
+			Print(DebugContext, TEXT("TWS      : "));
+			Print(DebugContext, TranslatedWorldPosition, FontValue);
 			AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(0, 0, 1, 1));
 
 			Newline(DebugContext);
-			Print(DebugContext, TEXT("LightId   | Weight    | Lighting"));
+			Print(DebugContext, TEXT("LightId   | Weight    | Lighting"), FontSilver);
 		}
 
 		float SceneDepth2 = 0.0f;
@@ -187,9 +187,9 @@ void VolumeShadeLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
-						Print(DebugContext, LocalLightIndex);
-						Print(DebugContext, SampleWeight);
-						Print(DebugContext, LightScattering);
+						Print(DebugContext, LocalLightIndex, FontValue);
+						Print(DebugContext, SampleWeight, FontValue);
+						Print(DebugContext, LightScattering, FontValue);
 					}
 
 					if (SampleWeight > 0.01f)
@@ -205,7 +205,7 @@ void VolumeShadeLightSamplesCS(
 		{
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("Lighting: "));
-			Print(DebugContext, LightScattering);
+			Print(DebugContext, LightScattering, FontValue);
 		}
 
 		RWVolumeResolvedLighting[VolumeCoord] = LightScattering * View.PreExposure;

@@ -139,21 +139,26 @@ void VolumeGenerateLightSamplesCS(
 
 			if (DebugContext.bIsActive)
 			{
-				Print(DebugContext, TEXT("VolumeGenerateLightSamples"));
+				Print(DebugContext, TEXT("VolumeGenerateLightSamples"), FontTitle);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Coord: "));
-				Print(DebugContext, DownsampledVolumeCoord);
+				Print(DebugContext, TEXT("Coord       : "));
+				Print(DebugContext, DownsampledVolumeCoord, FontValue);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("TWS: "));
-				Print(DebugContext, TranslatedWorldPosition);
+				Print(DebugContext, TEXT("TWS         : "));
+				Print(DebugContext, TranslatedWorldPosition, FontValue);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("DebugLightId: "));
-				Print(DebugContext, DebugLightId);
+				Print(DebugContext, DebugLightId, FontValue);
+
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NoiseCoord  : "));
+				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord), FontValue);
+				Newline(DebugContext);
 
 				AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(1, 0, 0, 1));
 
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("LightId | LocalLightId | Weight"));
+				Print(DebugContext, TEXT("LightId | LocalLightId | Weight"), FontSilver);
 			}
 
 			FLightSampler LightSampler;
@@ -170,16 +175,6 @@ void VolumeGenerateLightSamplesCS(
 				{
 					LightSampler.LightIndexRandom[LightSampleIndex] = (RandomScalar + LightSampleIndex) / NUM_SAMPLES_PER_VOXEL_1D;
 				}
-			}
-
-			if (DebugContext.bIsActive)
-			{
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("NoiseCoord: "));
-				Newline(DebugContext);
-				Print(DebugContext, DownsampledVolumeCoord);
-				Newline(DebugContext);
-				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord));
 			}
 
 			const uint EyeIndex = 0;
@@ -238,17 +233,19 @@ void VolumeGenerateLightSamplesCS(
 			{
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("Weight sum: "));
-				Print(DebugContext, LightSampler.WeightSum);
+				Print(DebugContext, LightSampler.WeightSum, FontValue);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Selected lights: "));
+				Print(DebugContext, TEXT("Selected	: "));
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("LightId    | Weight"), FontSilver);
 
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 				{
 					FLightSample LightSample = LightSampler.LightSamples[LightSampleIndex];
 						
 					Newline(DebugContext);
-					Print(DebugContext, LightSample.LocalLightIndex); 
-					Print(DebugContext, LightSample.Weight);
+					Print(DebugContext, LightSample.LocalLightIndex, FontValue); 
+					Print(DebugContext, LightSample.Weight, FontValue);
 
 					if (VolumeDebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 					{

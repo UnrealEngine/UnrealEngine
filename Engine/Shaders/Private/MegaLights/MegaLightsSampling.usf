@@ -453,10 +453,16 @@ void GenerateLightSamplesCS(
 
 				if (DebugContext.bIsActive)
 				{
+#if SUBSTRATE_ENABLED
+					const uint MaxTileType = TILE_MODE_MAX;
+#else
+					const uint MaxTileType = TILE_MODE_MAX_LEGACY;
+#endif
+
 					Print(DebugContext, TEXT("MegaLights"), FontTitle);
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("TileType             | Num      "), FontSilver);
-					for (uint TileTypeIndex = 0; TileTypeIndex < TILE_MODE_MAX; ++TileTypeIndex)
+					for (uint TileTypeIndex = 0; TileTypeIndex < MaxTileType; ++TileTypeIndex)
 					{
 						Newline(DebugContext);
 						PrintTileTypeString(DebugContext, TileTypeIndex, FontValue);
