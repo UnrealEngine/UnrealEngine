@@ -927,8 +927,6 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-		OutEnvironment.CompilerFlags.Add(CFLAG_ForceBindful);	// Bindless version can be significantly slower
-
 		FVirtualShadowMapArray::SetShaderDefines( OutEnvironment );	// Still needed for shader to compile
 	}
 
@@ -1073,8 +1071,6 @@ class FNodeAndClusterCull_CS : public FNaniteGlobalShader
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
 		OutEnvironment.SetDefine(TEXT("NANITE_HIERARCHY_TRAVERSAL"), 1);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_ForceBindful);	// Bindless version can be significantly slower
 
 		// The routing requires access to page table data structures, only for 'VIRTUAL_TEXTURE_TARGET' really...
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
