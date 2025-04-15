@@ -372,6 +372,12 @@ void UPhysicsConstraintComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	// This reinitialization is needed in PIE because the editor can re-register a constraint without calling InitializeComponent.
+	if(ConstraintInstance.IsTerminated())
+	{
+		InitComponentConstraint();
+	}
+
 	if (SpriteComponent)
 	{
 		UpdateSpriteTexture();
@@ -390,8 +396,6 @@ void UPhysicsConstraintComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 void UPhysicsConstraintComponent::OnUnregister()
 {
 	Super::OnUnregister();
-
-	// #PHYS2 This is broken because if you re-register again, constraint will not be created, as constraint is init'd ini InitializeComponent not RegisterComponent
 	TermComponentConstraint();
 }
 
