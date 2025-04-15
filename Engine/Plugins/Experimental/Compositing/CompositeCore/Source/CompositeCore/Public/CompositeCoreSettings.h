@@ -42,6 +42,9 @@ public:
 	virtual void PostInitProperties() override;
 
 public:
+	/** When enabled, the scene main render pre-exposure is applied onto separate composited render(s) (see CompositeCore.FollowSceneExposure cvar). */
+	UPROPERTY(config, EditAnywhere, Category = General, meta=(ConsoleVariable="CompositeCore.FollowSceneExposure"))
+	bool bCompositeFollowsSceneExposure;
 
 	// Ensure that the primitive class is allowed by checking against plugin settings.
 	COMPOSITECORE_API bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;

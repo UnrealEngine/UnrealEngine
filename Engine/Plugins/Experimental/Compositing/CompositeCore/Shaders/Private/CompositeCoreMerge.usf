@@ -30,7 +30,8 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bInvertedAlpha) \
     INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding) \
-    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, DistortionUV)
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, DistortionUV) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, float, Exposure)
     
 
 INPUT_PASS_TEXTURE(Tex0);
@@ -157,6 +158,10 @@ void MainPS(
         const bool bUnpremulInput1 = ((bFlags >> 1) & 1);
         Color1 = select(bUnpremulInput1, Unpremultiply(Color1), Color1);
     }
+
+    // Adjust exposure if necessary
+    Color0.rgb *= Tex0_Exposure;
+    Color1.rgb *= Tex1_Exposure;
     
     if(MergeOp == ECompositeCoreMergeOp_Over)
     {

@@ -9,10 +9,17 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
 #include "SystemTextures.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCoreMerge, TEXT("CompositeCore.Merge"));
+
+static TAutoConsoleVariable<bool> CVarCompositeCoreFollowSceneExposure(
+	TEXT("CompositeCore.FollowSceneExposure"),
+	false,
+	TEXT("When enabled, the scene main render pre-exposure is applied onto separate composited render(s)."),
+	ECVF_RenderThreadSafe);
 
 class FCompositeCoreMergeShader : public FGlobalShader
 {
@@ -28,6 +35,7 @@ class FCompositeCoreMergeShader : public FGlobalShader
 		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(uint32, SourceEncoding)
 		SHADER_PARAMETER(uint32, DistortionUV)
+		SHADER_PARAMETER(float, Exposure)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -65,7 +73,8 @@ namespace UE
 			const UE::CompositeCore::FPassInput& Input,
 			const FPassContext& PassContext,
 			const FSceneViewFamily* Family,
-			const bool bUseLensDistortion)
+			const bool bUseLensDistortion,
+			const float InPreExposure)
 		{
 			FCompositeCoreMergeShader::FInputPassTextureParameters Parameters;
 
@@ -73,6 +82,16 @@ namespace UE
 			Parameters.Sampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 			Parameters.bInvertedAlpha = Input.Metadata.bInvertedAlpha;
 			Parameters.SourceEncoding = static_cast<uint32>(Input.Metadata.Encoding);
+			Parameters.Exposure = 1.0f;
+
+			if (CVarCompositeCoreFollowSceneExposure.GetValueOnRenderThread())
+			{
+				// When we output back to scene color, optionally adjust input exposure so that the ouput composite matches.
+				if (PassContext.bOutputSceneColor && !Input.Metadata.bPreExposed)
+				{
+					Parameters.Exposure = InPreExposure;
+				}
+			}
 
 			EDistortionUV DistortionUV = EDistortionUV::None;
 
@@ -124,6 +143,8 @@ namespace UE
 				}
 			}
 
+			const float PreExposure = InView.State ? InView.State->GetPreExposure() : 1.0f;
+
 			FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 			if (!Output.IsValid())
 			{
@@ -136,8 +157,8 @@ namespace UE
 			PassParameters->Input0 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[0].Texture));
 			PassParameters->Input1 = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Inputs[1].Texture));
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
-			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], PassContext, Family, bUseLensDistortion);
-			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], PassContext, Family, bUseLensDistortion);
+			PassParameters->Tex0 = GetPassTextureParameters(Inputs[0], PassContext, Family, bUseLensDistortion, PreExposure);
+			PassParameters->Tex1 = GetPassTextureParameters(Inputs[1], PassContext, Family, bUseLensDistortion, PreExposure);
 			if (bUseLensDistortion)
 			{
 				PassParameters->DistortingDisplacementTexture = LensDistortionLUT.DistortingDisplacementTexture;

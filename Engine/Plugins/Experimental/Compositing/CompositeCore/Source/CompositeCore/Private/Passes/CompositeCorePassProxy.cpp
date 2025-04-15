@@ -102,6 +102,7 @@ UE::CompositeCore::FPassInputArray::FPassInputArray(
 		FPassInput& Input = Inputs.AddDefaulted_GetRef();
 		Input.Texture = FScreenPassTexture::CopyFromSlice(GraphBuilder, InPostInputs.GetInput(EPostProcessMaterialInput::SceneColor));
 		Input.Metadata.bInvertedAlpha = true;
+		Input.Metadata.bPreExposed = true;
 		Input.Metadata.bDistorted = bLensDistortionEnabled && InLocation >= ISceneViewExtension::EPostProcessingPass::SSRInput;
 
 		// After-tonemap scene color may have encoding manually applied, as opposed to _SRGB textures

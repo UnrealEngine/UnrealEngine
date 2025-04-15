@@ -53,6 +53,9 @@ namespace UE
 
 			/** Is the texture content distorted? */
 			bool bDistorted = false;
+
+			/** Is the texture's exposure already adjusted? */
+			bool bPreExposed = false;
 			
 			/** Source color encoding. */
 			EEncoding Encoding = EEncoding::Linear;

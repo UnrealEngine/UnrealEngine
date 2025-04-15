@@ -24,7 +24,8 @@ static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
 	ECVF_ReadOnly);
 
 UCompositeCorePluginSettings::UCompositeCorePluginSettings()
-	: DisabledPrimitiveClasses(
+	: bCompositeFollowsSceneExposure(false)
+	, DisabledPrimitiveClasses(
 		{
 			FSoftClassPath("/Script/Engine.CapsuleComponent"),
 			FSoftClassPath("/Script/Engine.BillboardComponent"),
@@ -60,6 +61,8 @@ void UCompositeCorePluginSettings::PostEditChangeProperty(FPropertyChangedEvent&
 	{
 		CacheDisabledClasses();
 	}
+
+	ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
 }
 #endif
 
