@@ -88,15 +88,9 @@ FAutoConsoleVariableRef CVarSkylightIntensityMultiplier(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 	);
 
-static bool FeatureLevelSupportsRealTimeReflectionCapture(FStaticFeatureLevel FeatureLevel)
-{
-	return FeatureLevel >= ERHIFeatureLevel::ES3_1
-		&& !IsOpenGLPlatform(GMaxRHIShaderPlatform); // UE-236698 - OpenGL does not support creating UAV on PF_FloatR11G11B10 or SRV on specific cube map mip.
-}
-
 void OnChangeSkylightRealTimeReflectionCapture(IConsoleVariable* Var)
 {
-	if (!GIsRHIInitialized || !FeatureLevelSupportsRealTimeReflectionCapture(GMaxRHIFeatureLevel))
+	if (!GIsRHIInitialized)
 	{
 		return;
 	}
@@ -1148,12 +1142,7 @@ bool USkyLightComponent::IsOcclusionSupported() const
 
 bool USkyLightComponent::IsRealTimeCaptureEnabled() const
 {
-	FSceneInterface* LocalScene = GetScene();
-	// We currently disable realtime capture on mobile, OGL requires an additional texture to read SkyIrradianceEnvironmentMap which can break materials already at the texture limit.
-	// See FORT-301037, FORT-302324	
-	// Don't call in PostLoad and SetCaptureIsDirty, because the LocalScene could be null and sky wouldn't be updated on mobile.
-	const bool bFeatureLevelSupport = !LocalScene || FeatureLevelSupportsRealTimeReflectionCapture(LocalScene->GetFeatureLevel());
-	return bRealTimeCapture && (Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary) && GSkylightRealTimeReflectionCapture >0 && bFeatureLevelSupport;
+	return bRealTimeCapture && (Mobility == EComponentMobility::Movable || Mobility == EComponentMobility::Stationary) && GSkylightRealTimeReflectionCapture > 0;
 }
 
 void USkyLightComponent::SetRealTimeCaptureEnabled(bool bNewRealTimeCaptureEnabled)
