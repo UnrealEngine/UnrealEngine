@@ -255,9 +255,9 @@
 		Templates/*/contents.txt
 
 		<!-- Exclude locs files from the installed build entirely -->
-		Engine/Source/.../Localization/....archive
-		Engine/Source/.../Localization/....po
-		Engine/Source/.../Localization/....manifest
+		Engine/.../Localization/....archive
+		Engine/.../Localization/....po
+		Engine/.../Localization/....manifest
 	</Property>
 
 	<!-- Filters for installed DDC -->
