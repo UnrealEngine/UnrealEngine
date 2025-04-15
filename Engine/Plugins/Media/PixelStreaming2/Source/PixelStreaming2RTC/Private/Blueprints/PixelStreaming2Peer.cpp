@@ -375,7 +375,7 @@ void UPixelStreaming2Peer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTr
 		return;
 	}
 
-	VideoSink->OnVideoData(Frame);
+	VideoSink->OnEpicRtcFrame(Frame);
 }
 
 void UPixelStreaming2Peer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)

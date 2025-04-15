@@ -18,6 +18,22 @@
 
 namespace UE::PixelStreaming2
 {
+	/**
+	 * NOTE: As all of these members are either ref counted, or shared pointers, usage MUST look something like
+	 * 
+	 * TSharedPtr<TargetClass> Member; <-- Target member declared outside scope
+	 * if(TSharedPtr<FPlayerContext> Participant = Particpants->FindRef(ParticipantId); Participant.IsValid())
+	 * {
+	 * 		Member = Participant->Member;
+	 * }
+	 * 
+	 * if (Member)
+	 * {
+	 * 		Member->DoFunc();
+	 * }
+	 * 
+	 * Using this pattern means that we won't be keeping all members of the player context alive longer than required
+	 */
 	struct FPlayerContext
 	{
 		TRefCountPtr<EpicRtcParticipantInterface> ParticipantInterface;

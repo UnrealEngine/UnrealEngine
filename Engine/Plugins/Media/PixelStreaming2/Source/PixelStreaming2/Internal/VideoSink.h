@@ -21,14 +21,13 @@ namespace UE::PixelStreaming2
 
 		void SetMuted(bool bIsMuted);
 
+		void OnVideoData(FTextureRHIRef Frame);
+
 	protected:
 		FCriticalSection					 VideoConsumersCS;
 		TSet<IPixelStreaming2VideoConsumer*> VideoConsumers;
 
 		bool bIsMuted = false;
-
-	protected:
-		void CallConsumeFrame(FTextureRHIRef Frame);
 	};
 
 } // namespace UE::PixelStreaming2

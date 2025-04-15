@@ -2,15 +2,7 @@
 
 #pragma once
 
-#include "IPixelStreaming2Streamer.h"
-#include "VideoSourceGroup.h"
-#include "ThreadSafeMap.h"
 #include "Dom/JsonObject.h"
-#include "IPixelStreaming2InputHandler.h"
-#include "Templates/SharedPointer.h"
-#include "PlayerContext.h"
-#include "FreezeFrame.h"
-#include "StreamerReconnectTimer.h"
 #include "EpicRtcAudioTrackObserver.h"
 #include "EpicRtcAudioTrackObserverFactory.h"
 #include "EpicRtcDataTrackObserver.h"
@@ -19,6 +11,17 @@
 #include "EpicRtcVideoTrackObserverFactory.h"
 #include "EpicRtcRoomObserver.h"
 #include "EpicRtcSessionObserver.h"
+#include "FreezeFrame.h"
+#include "IPixelStreaming2InputHandler.h"
+#include "IPixelStreaming2Streamer.h"
+#include "Logging.h"
+#include "PlayerContext.h"
+#include "StreamerReconnectTimer.h"
+#include "Templates/SharedPointer.h"
+#include "ThreadSafeMap.h"
+#include "UtilsString.h"
+#include "VideoSourceGroup.h"
+
 
 #include "epic_rtc/core/conference.h"
 #include "epic_rtc/core/stats.h"
@@ -89,7 +92,7 @@ namespace UE::PixelStreaming2
 
 		virtual void RefreshStreamBitrate() override;
 
-		void ForEachPlayer(const TFunction<void(FString, FPlayerContext)>& Func);
+		void ForEachPlayer(const TFunction<void(FString, TSharedPtr<FPlayerContext>)>& Func);
 
 	private:
 		// own methods
@@ -97,19 +100,20 @@ namespace UE::PixelStreaming2
 		void ConsumeStats(FString PlayerId, FName StatName, float StatValue);
 		void DeletePlayerSession(FString PlayerId);
 		void DeleteAllPlayerSessions();
-		void OnDataChannelOpen(FString PlayerId);
-		void OnDataChannelClosed(FString PlayerId);
 		void SendInitialSettings(FString PlayerId) const;
 		void SendProtocol(FString PlayerId) const;
 		void SendPeerControllerMessages(FString PlayerId) const;
 		void SendLatencyReport(FString PlayerId) const;
 		void HandleRelayStatusMessage(const uint8_t* Data, uint32_t Size, EpicRtcDataTrackInterface* DataTrack);
-		bool FindPlayerByAudioTrack(EpicRtcAudioTrackInterface* AudioTrack, FString& OutPlayerId);
-		bool FindPlayerByVideoTrack(EpicRtcVideoTrackInterface* VideoTrack, FString& OutPlayerId);
-		bool FindPlayerByDataTrack(EpicRtcDataTrackInterface* DataTrack, FString& OutPlayerId);
 		void TriggerMouseLeave(FString InStreamerId);
-		void RemoveAudioTrack(EpicRtcAudioTrackInterface* AudioTrack);
-		void RemoveVideoTrack(EpicRtcVideoTrackInterface* VideoTrack);
+
+		// Function called on track events. Handles broadcasting of delegates and any other logic not related to the track itself (ie sending protocol)
+		void OnDataTrackOpen(FString PlayerId);
+		void OnDataTrackClosed(FString PlayerId);
+		void OnAudioTrackOpen(FString PlayerId, bool bIsRemote);
+		void OnAudioTrackClosed(FString PlayerId, bool bIsRemote);
+		void OnVideoTrackOpen(FString PlayerId, bool bIsRemote);
+		void OnVideoTrackClosed(FString PlayerId, bool bIsRemote);
 
 		void		   OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
 		void		   OnFrameCapturerCreated();
@@ -118,13 +122,57 @@ namespace UE::PixelStreaming2
 		void		   OnUseMediaCaptureChanged(IConsoleVariable* CVar);
 		EpicRtcBitrate GetBitrates() const;
 
+		template <typename T>
+		bool FindPlayerFromTrack(T Track, FString& OutPlayerId)
+		{
+			OutPlayerId = "";
+			if constexpr (std::is_same_v<T, EpicRtcVideoTrackInterface*>)
+			{
+				FString* FoundPlayerId = VideoTrackPlayerIdMap.Find(reinterpret_cast<uintptr_t>(Track));
+				if (FoundPlayerId)
+				{
+					OutPlayerId = *FoundPlayerId;
+				}
+			}
+			else if constexpr (std::is_same_v<T, EpicRtcAudioTrackInterface*>)
+			{
+				FString* FoundPlayerId = AudioTrackPlayerIdMap.Find(reinterpret_cast<uintptr_t>(Track));
+				if (FoundPlayerId)
+				{
+					OutPlayerId = *FoundPlayerId;
+				}
+			}
+			else if constexpr (std::is_same_v<T, EpicRtcDataTrackInterface*>)
+			{
+				FString DataTrackId = ToString(Track->GetId());
+				Participants->ApplyUntil([DataTrackId, &OutPlayerId](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
+					if (Participant->DataTrack)
+					{
+						FString TrackId = ToString(Participant->DataTrack->GetId());
+						if (TrackId == DataTrackId)
+						{
+							OutPlayerId = PlayerId;
+							return true;
+						}
+					}
+					return false;
+				});
+			}
+			else
+			{
+				UE_LOGFMT(LogPixelStreaming2RTC, Error, "FindPlayerFromTrack using unknown type. Ensure you're using a track interface pointer");
+			}
+
+			return !OutPlayerId.IsEmpty();
+		}
+
 	private:
 		FString StreamerId;
 		FString CurrentSignallingServerURL;
 
 		TSharedPtr<IPixelStreaming2InputHandler> InputHandler;
 
-		TSharedPtr<TThreadSafeMap<FString, FPlayerContext>> Players;
+		TSharedPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> Participants;
 
 		FString InputControllingId = INVALID_PLAYER_ID;
 
@@ -146,9 +194,9 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FVideoSourceGroup>	  VideoSourceGroup;
 		TSharedPtr<FFreezeFrame>		  FreezeFrame;
 
-		TMap<FName, FString> ConfigOptions;
-		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */,  FString /*participant id*/> AudioTrackPlayerIdMap;
-		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */,  FString /*participant id*/> VideoTrackPlayerIdMap;
+		TMap<FName, FString>														  ConfigOptions;
+		TMap<uintptr_t /* EpicRtcAudioTrackInterface* */, FString /*participant id*/> AudioTrackPlayerIdMap;
+		TMap<uintptr_t /* EpicRtcVideoTrackInterface* */, FString /*participant id*/> VideoTrackPlayerIdMap;
 
 		TSharedPtr<FStreamerReconnectTimer> ReconnectTimer;
 
@@ -217,6 +265,7 @@ namespace UE::PixelStreaming2
 
 		virtual FString								 GetStreamType() override;
 		virtual TSharedPtr<IPixelStreaming2Streamer> CreateNewStreamer(const FString& StreamerId) override;
+
 	private:
 		TRefCountPtr<EpicRtcConferenceInterface> EpicRtcConference;
 	};

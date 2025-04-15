@@ -144,6 +144,20 @@ namespace UE::PixelStreaming2
 		return TEXT("Unknown");
 	}
 
+	inline FString ToString(EpicRtcTrackState State)
+	{
+		switch (State)
+		{
+			case EpicRtcTrackState::New:
+				return TEXT("New");
+			case EpicRtcTrackState::Active:
+				return TEXT("Active");
+			case EpicRtcTrackState::Stopped:
+				return TEXT("Stopped");
+		}
+		return TEXT("Unknown");
+	}
+
 	inline FString ToString(const TSharedPtr<FJsonObject>& JsonObj, bool bPretty = true)
 	{
 		FString Res;

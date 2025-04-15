@@ -27,7 +27,7 @@ namespace UE::PixelStreaming2
 	class FFreezeFrame : public TSharedFromThis<FFreezeFrame>
 	{
 	public:
-		static TSharedPtr<FFreezeFrame> Create(TWeakPtr<TThreadSafeMap<FString, FPlayerContext>> InPlayers, TWeakPtr<FVideoCapturer> InVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InInputHandler);
+		static TSharedPtr<FFreezeFrame> Create(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> InPlayers, TWeakPtr<FVideoCapturer> InVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InInputHandler);
 		virtual ~FFreezeFrame();
 
 		/**
@@ -39,7 +39,7 @@ namespace UE::PixelStreaming2
 		void SendCachedFreezeFrameTo(FString PlayerId) const;
 
 	protected:
-		FFreezeFrame(TWeakPtr<TThreadSafeMap<FString, FPlayerContext>> WeakPlayers, TWeakPtr<FVideoCapturer> VideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InputHandler);
+		FFreezeFrame(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> WeakPlayers, TWeakPtr<FVideoCapturer> VideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InputHandler);
 
 	private:
 		void SendFreezeFrame(TArray<FColor> RawData, const FIntRect& Rect);
@@ -48,7 +48,7 @@ namespace UE::PixelStreaming2
 		void FreezeFrameCapture();
 
 	private:
-		TWeakPtr<TThreadSafeMap<FString, FPlayerContext>> WeakPlayers;
+		TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> WeakPlayers;
 
 		// Video input used to capture the frame if mode 2 is used.
 		TWeakPtr<FVideoCapturer> VideoCapturer;

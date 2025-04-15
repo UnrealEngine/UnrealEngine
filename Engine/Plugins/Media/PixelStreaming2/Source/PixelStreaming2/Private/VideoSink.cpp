@@ -17,6 +17,10 @@ namespace UE::PixelStreaming2
 		{
 			IPixelStreaming2VideoConsumer* VideoConsumer = Iter.ElementIt->Value;
 			Iter.RemoveCurrent();
+			if (VideoConsumer != nullptr)
+			{
+				VideoConsumer->OnConsumerRemoved();
+			}
 		}
 	}
 
@@ -46,8 +50,15 @@ namespace UE::PixelStreaming2
 		return VideoConsumers.Num() > 0;
 	}
 
-	void FVideoSink::CallConsumeFrame(FTextureRHIRef Frame)
+	void FVideoSink::OnVideoData(FTextureRHIRef Frame)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FVideoSink::OnData", PixelStreaming2Channel);
+
+		if (!HasVideoConsumers() || bIsMuted || IsEngineExitRequested())
+		{
+			return;
+		}
+
 		// Iterate video consumers and pass this data to their buffers
 		FScopeLock Lock(&VideoConsumersCS);
 		for (IPixelStreaming2VideoConsumer* VideoConsumer : VideoConsumers)

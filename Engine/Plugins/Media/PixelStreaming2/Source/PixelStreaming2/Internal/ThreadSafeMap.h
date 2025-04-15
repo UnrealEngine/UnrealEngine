@@ -254,6 +254,13 @@ namespace UE::PixelStreaming2
 			return static_cast<Super*>(this)->Find(Key);
 		}
 
+		FORCEINLINE ValueType FindRef(KeyInitType Key)
+		{
+			FScopeLock Lock(&Mutex);
+
+			return static_cast<Super*>(this)->FindRef(Key);
+		}
+
 		FORCEINLINE int32 Remove(KeyConstPointerType Key)
 		{
 			FScopeLock Lock(&Mutex);

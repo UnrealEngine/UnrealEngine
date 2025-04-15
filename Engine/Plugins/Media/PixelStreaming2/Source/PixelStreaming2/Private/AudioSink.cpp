@@ -55,10 +55,11 @@ namespace UE::PixelStreaming2
 		// The sample rate and number of channels here has absolutely no relationship with PixelStreaming2AudioDeviceModule.
 		// The sample rate and number of channels here is determined adaptively by WebRTC's NetEQ class that selects sample rate/number of channels
 		// based on network conditions and other factors.
-		if (!HasAudioConsumers() || bIsMuted)
+		if (!HasAudioConsumers() || bIsMuted || IsEngineExitRequested())
 		{
 			return;
 		}
+		
 		// Iterate audio consumers and pass this data to their buffers
 		FScopeLock Lock(&AudioConsumersCS);
 		for (IPixelStreaming2AudioConsumer* AudioConsumer : AudioConsumers)

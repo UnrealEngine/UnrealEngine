@@ -21,14 +21,14 @@ namespace UE::PixelStreaming2
 		Track = InTrack;
 	}
 
-	void FEpicRtcVideoSink::OnVideoData(const EpicRtcVideoFrame& Frame)
+	void FEpicRtcVideoSink::OnEpicRtcFrame(const EpicRtcVideoFrame& Frame)
 	{
-		if (!HasVideoConsumers() || bIsMuted)
+		if (!HasVideoConsumers() || bIsMuted || IsEngineExitRequested())
 		{
 			return;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FVideoSink::OnVideoData", PixelStreaming2Channel);
+		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FEpicRtcVideoSink::OnEpicRtcFrame", PixelStreaming2Channel);
 
 		int32_t Width = Frame._buffer->GetWidth();
 		int32_t Height = Frame._buffer->GetHeight();
@@ -48,7 +48,7 @@ namespace UE::PixelStreaming2
 			}
 
 			auto& Raw = StaticCastSharedPtr<FVideoResourceRHI>(VideoResource)->GetRaw();
-			CallConsumeFrame(Raw.Texture);
+			OnVideoData(Raw.Texture);
 		}
 		else if (Frame._buffer->GetFormat() == EpicRtcPixelFormat::I420)
 		{
@@ -123,7 +123,7 @@ namespace UE::PixelStreaming2
 				// Set the Pixel data of the webrtc Frame to the SourceTexture
 				RHIUpdateTexture2D(SourceTexture, 0, Region, FrameSize.X * 4, Buffer.GetData());
 
-				CallConsumeFrame(SourceTexture);
+				OnVideoData(SourceTexture);
 			});
 		}
 	}

@@ -21,7 +21,7 @@ namespace UE::PixelStreaming2
 		// Note: destructor will call destroy on any attached video consumers
 		virtual ~FEpicRtcVideoSink() = default;
 
-		void OnVideoData(const EpicRtcVideoFrame& Frame);
+		void OnEpicRtcFrame(const EpicRtcVideoFrame& Frame);
 
 	private:
 		FEpicRtcVideoSink(TRefCountPtr<EpicRtcVideoTrackInterface> InTrack);

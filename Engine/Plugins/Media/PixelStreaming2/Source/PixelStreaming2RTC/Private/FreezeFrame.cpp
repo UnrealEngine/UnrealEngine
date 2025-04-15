@@ -25,13 +25,13 @@
 
 namespace UE::PixelStreaming2
 {
-	TSharedPtr<FFreezeFrame> FFreezeFrame::Create(TWeakPtr<TThreadSafeMap<FString, FPlayerContext>> InPlayers, TWeakPtr<FVideoCapturer> InVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InInputHandler)
+	TSharedPtr<FFreezeFrame> FFreezeFrame::Create(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> InPlayers, TWeakPtr<FVideoCapturer> InVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> InInputHandler)
 	{
 		TSharedPtr<FFreezeFrame> FreezeFrame = TSharedPtr<FFreezeFrame>(new FFreezeFrame(InPlayers, InVideoCapturer, InInputHandler));
 		return FreezeFrame;
 	}
 
-	FFreezeFrame::FFreezeFrame(TWeakPtr<TThreadSafeMap<FString, FPlayerContext>> WeakPlayers, TWeakPtr<FVideoCapturer> WeakVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> WeakInputHandler)
+	FFreezeFrame::FFreezeFrame(TWeakPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> WeakPlayers, TWeakPtr<FVideoCapturer> WeakVideoCapturer, TWeakPtr<IPixelStreaming2InputHandler> WeakInputHandler)
 		: WeakPlayers(WeakPlayers)
 		, VideoCapturer(WeakVideoCapturer)
 		, InputHandler(WeakInputHandler)
@@ -154,7 +154,7 @@ namespace UE::PixelStreaming2
 
 	void FFreezeFrame::StopFreeze()
 	{
-		TSharedPtr<TThreadSafeMap<FString, FPlayerContext>> Players = WeakPlayers.Pin();
+		TSharedPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> Players = WeakPlayers.Pin();
 
 		if (!Players)
 		{
@@ -163,14 +163,14 @@ namespace UE::PixelStreaming2
 
 		TWeakPtr<IPixelStreaming2InputHandler> WeakHandler = InputHandler;
 
-		Players->Apply([WeakHandler](FString PlayerId, FPlayerContext& PlayerContext) {
-			if (!PlayerContext.DataTrack)
+		Players->Apply([WeakHandler](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
+			if (!Participant->DataTrack)
 			{
 				return;
 			}
 			if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
 			{
-				PlayerContext.DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::UnfreezeFrame);
+				Participant->DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::UnfreezeFrame);
 			}
 		});
 
@@ -179,7 +179,7 @@ namespace UE::PixelStreaming2
 
 	void FFreezeFrame::SendCachedFreezeFrameTo(FString PlayerId) const
 	{
-		TSharedPtr<TThreadSafeMap<FString, FPlayerContext>> Players = WeakPlayers.Pin();
+		TSharedPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> Players = WeakPlayers.Pin();
 
 		if (!Players)
 		{
@@ -188,15 +188,15 @@ namespace UE::PixelStreaming2
 
 		if (CachedJpegBytes.Num() > 0)
 		{
-			if (const FPlayerContext* PlayerContext = Players->Find(PlayerId))
+			if (TSharedPtr<FPlayerContext> Participant = Players->FindRef(PlayerId); Participant.IsValid())
 			{
-				if (!PlayerContext->DataTrack)
+				if (!Participant->DataTrack)
 				{
 					return;
 				}
 				if (TSharedPtr<IPixelStreaming2InputHandler> Handler = InputHandler.Pin())
 				{
-					PlayerContext->DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FreezeFrame, CachedJpegBytes);
+					Participant->DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FreezeFrame, CachedJpegBytes);
 				}
 			}
 		}
@@ -204,7 +204,7 @@ namespace UE::PixelStreaming2
 
 	void FFreezeFrame::SendFreezeFrame(TArray<FColor> RawData, const FIntRect& Rect)
 	{
-		TSharedPtr<TThreadSafeMap<FString, FPlayerContext>> Players = WeakPlayers.Pin();
+		TSharedPtr<TThreadSafeMap<FString, TSharedPtr<FPlayerContext>>> Players = WeakPlayers.Pin();
 
 		if (!Players)
 		{
@@ -219,14 +219,14 @@ namespace UE::PixelStreaming2
 			TWeakPtr<IPixelStreaming2InputHandler> WeakHandler = InputHandler;
 			// Compress to a JPEG of the maximum possible quality.
 			const TArray64<uint8>& JpegBytes = ImageWrapper->GetCompressed(100);
-			Players->Apply([&JpegBytes, WeakHandler](FString PlayerId, FPlayerContext& PlayerContext) {
-				if (!PlayerContext.DataTrack)
+			Players->Apply([&JpegBytes, WeakHandler](FString PlayerId, TSharedPtr<FPlayerContext> Participant) {
+				if (!Participant->DataTrack)
 				{
 					return;
 				}
 				if (TSharedPtr<IPixelStreaming2InputHandler> Handler = WeakHandler.Pin())
 				{
-					PlayerContext.DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FreezeFrame, JpegBytes);
+					Participant->DataTrack->SendArbitraryData(EPixelStreaming2FromStreamerMessage::FreezeFrame, JpegBytes);
 				}
 			});
 			CachedJpegBytes = JpegBytes;
