@@ -33,43 +33,55 @@
 ***************************************************************
 */
 
-FThumbnailPreviewScene::FThumbnailPreviewScene()
-	: FPreviewScene( ConstructionValues()
+FThumbnailPreviewScene::FThumbnailPreviewScene(const FConstructionValues& InCVS)
+	: FPreviewScene(FPreviewScene::ConstructionValues()
 						.SetLightRotation( FRotator(304.736, 39.84, 0) )
 						.SetSkyBrightness(1.69f)
 						.SetCreatePhysicsScene(false)
 						.SetTransactional(false))
 {
 	// A background sky sphere
-	UStaticMeshComponent* BackgroundComponent = NewObject<UStaticMeshComponent>();
- 	BackgroundComponent->SetStaticMesh( GUnrealEd->GetThumbnailManager()->EditorSkySphere );
- 	const float SkySphereScale = 2000.0f;
- 	const FTransform BackgroundTransform(FRotator(0,0,0), FVector(0,0,0), FVector(SkySphereScale));
- 	FPreviewScene::AddComponent(BackgroundComponent, BackgroundTransform);
+	if (InCVS.bCreateSkySphere)
+	{
+		UStaticMeshComponent* BackgroundComponent = NewObject<UStaticMeshComponent>();
+ 		BackgroundComponent->SetStaticMesh( GUnrealEd->GetThumbnailManager()->EditorSkySphere );
+ 		const float SkySphereScale = 2000.0f;
+ 		const FTransform BackgroundTransform(FRotator(0,0,0), FVector(0,0,0), FVector(SkySphereScale));
+ 		FPreviewScene::AddComponent(BackgroundComponent, BackgroundTransform);
+	}
 
 	// Adjust the default light
 	DirectionalLight->Intensity = 0.2f;
 
-	// Add additional lights
-	UDirectionalLightComponent* DirectionalLight2 = NewObject<UDirectionalLightComponent>();
-	DirectionalLight2->Intensity = 5.0f;
-	DirectionalLight2->ForwardShadingPriority = 1;
-	AddComponent(DirectionalLight2, FTransform( FRotator(-40,-144.678, 0) ));
+	if (InCVS.bDefaultLightingThumbnailScene)
+	{
+		// Add additional lights
+		UDirectionalLightComponent* DirectionalLight2 = NewObject<UDirectionalLightComponent>();
+		DirectionalLight2->Intensity = InCVS.LightBrightness2;
+		DirectionalLight2->ForwardShadingPriority = 1;
+		AddComponent(DirectionalLight2, FTransform(InCVS.LightRotation2));
 
-	UDirectionalLightComponent* DirectionalLight3 = NewObject<UDirectionalLightComponent>();
-	DirectionalLight3->Intensity = 1.0f;
-	DirectionalLight2->ForwardShadingPriority = 2;
-	AddComponent(DirectionalLight3, FTransform( FRotator(299.235,144.993, 0) ));
+		UDirectionalLightComponent* DirectionalLight3 = NewObject<UDirectionalLightComponent>();
+		DirectionalLight3->Intensity = InCVS.LightBrightness3;
+		DirectionalLight2->ForwardShadingPriority = 2;
+		AddComponent(DirectionalLight3, FTransform(InCVS.LightRotation3));
+	}
 
-	SetSkyCubemap(GUnrealEd->GetThumbnailManager()->AmbientCubemap);
+	if (InCVS.bSetSkyCubeMap)
+	{
+		SetSkyCubemap(GUnrealEd->GetThumbnailManager()->AmbientCubemap);
+	}
 
 	// Add an infinite plane
-	const float FloorPlaneScale = 10000.f;
-	const FTransform FloorPlaneTransform(FRotator(-90.f,0,0), FVector::ZeroVector, FVector(FloorPlaneScale));
-	UStaticMeshComponent* FloorPlaneComponent = NewObject<UStaticMeshComponent>();
-	FloorPlaneComponent->SetStaticMesh( GUnrealEd->GetThumbnailManager()->EditorPlane );
-	FloorPlaneComponent->SetMaterial( 0, GUnrealEd->GetThumbnailManager()->FloorPlaneMaterial );
-	FPreviewScene::AddComponent(FloorPlaneComponent, FloorPlaneTransform);
+	if (InCVS.bCreateFloorPlane)
+	{
+		const float FloorPlaneScale = 10000.f;
+		const FTransform FloorPlaneTransform(FRotator(-90.f,0,0), FVector::ZeroVector, FVector(FloorPlaneScale));
+		UStaticMeshComponent* FloorPlaneComponent = NewObject<UStaticMeshComponent>();
+		FloorPlaneComponent->SetStaticMesh( GUnrealEd->GetThumbnailManager()->EditorPlane );
+		FloorPlaneComponent->SetMaterial( 0, GUnrealEd->GetThumbnailManager()->FloorPlaneMaterial );
+		FPreviewScene::AddComponent(FloorPlaneComponent, FloorPlaneTransform);
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -94,8 +106,8 @@ FSceneView* FThumbnailPreviewScene::CreateView(FSceneViewFamily * ViewFamily, in
 	{
 		return nullptr;
 	}
-		
-	const float FOVDegrees = 30.f;
+
+	const float FOVDegrees = GetFOV();
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(FOVDegrees) * 0.5f;
 	static_assert((int32)ERHIZBuffer::IsInverted != 0, "Check NearPlane and Projection Matrix");
 	const float NearPlane = 1.0f;
@@ -171,6 +183,12 @@ float FThumbnailPreviewScene::GetBoundsZOffset(const FBoxSphereBounds& Bounds) c
 {
 	// Return half the height of the bounds plus one to avoid ZFighting with the floor plane
 	return static_cast<float>(Bounds.BoxExtent.Z + 1.0);
+}
+
+float FThumbnailPreviewScene::GetFOV() const
+{
+	// Default FOV value
+	return 30.0f;
 }
 
 /*

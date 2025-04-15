@@ -18,8 +18,41 @@ class USceneThumbnailInfo;
 class FThumbnailPreviewScene : public FPreviewScene, public FTickableEditorObject
 {
 public:
+	struct FConstructionValues
+	{
+		FConstructionValues()
+			: bCreateSkySphere(true)
+			, bDefaultLightingThumbnailScene(true)
+			, LightRotation2(FRotator(-40.0, -144.678, 0.0))
+			, LightBrightness2(5.0f)
+			, LightRotation3(FRotator(299.235, 144.993, 0.0))
+			, LightBrightness3(1.0f)
+			, bSetSkyCubeMap(true)
+			, bCreateFloorPlane(true)
+		{
+		}
+
+		uint32 bCreateSkySphere : 1;
+		uint32 bDefaultLightingThumbnailScene : 1;
+		FRotator LightRotation2;
+		float LightBrightness2;
+		FRotator LightRotation3;
+		float LightBrightness3;
+		uint32 bSetSkyCubeMap : 1;
+		uint32 bCreateFloorPlane : 1;
+
+		FConstructionValues& SetCreateSkySphere(const bool bInValue) { bCreateSkySphere = bInValue; return *this; }
+		FConstructionValues& SetDefaultLightingThumbnailScene(const bool bInValue) { bDefaultLightingThumbnailScene = bInValue; return *this; }
+		FConstructionValues& SetLightRotation2(const FRotator& InValue) { LightRotation2 = InValue; return *this; }
+		FConstructionValues& SetLightBrightness2(const float InValue) { LightBrightness2 = InValue; return *this; }
+		FConstructionValues& SetLightRotation3(const FRotator& InValue) { LightRotation3 = InValue; return *this; }
+		FConstructionValues& SetLightBrightness3(const float InValue) { LightBrightness3 = InValue; return *this; }
+		FConstructionValues& SetSkyCubeMap(const bool bInValue) { bSetSkyCubeMap = bInValue; return *this; }
+		FConstructionValues& SetCreateFloorPlane(const bool bInValue) { bCreateFloorPlane = bInValue; return *this; }
+	};
+
 	/** Constructor */
-	UNREALED_API FThumbnailPreviewScene();
+	UNREALED_API explicit FThumbnailPreviewScene(const FConstructionValues& InCVS = FConstructionValues());
 
 	UE_DEPRECATED(5.0, "Use CreateView")
 	UNREALED_API void GetView(FSceneViewFamily* ViewFamily, int32 X, int32 Y, uint32 SizeX, uint32 SizeY) const;
@@ -46,6 +79,9 @@ protected:
 	  * @param OutOrbitZoom  The camera distance from the object.
 	  */
 	virtual void GetViewMatrixParameters(const float InFOVDegrees, FVector& OutOrigin, float& OutOrbitPitch, float& OutOrbitYaw, float& OutOrbitZoom) const = 0;
+
+	/** Returns FOV value to use for the view matrix */
+	UNREALED_API virtual float GetFOV() const;
 };
 
 class FParticleSystemThumbnailScene : public FThumbnailPreviewScene
