@@ -28,9 +28,9 @@ namespace ErrorCode
 
 	namespace System
 	{
-		const ErrorCodeType Engine = 1;
-		const ErrorCodeType Game = 2;
-		const ErrorCodeType ThirdPartyPlugin = 3;
+		inline constexpr ErrorCodeType Engine = 1;
+		inline constexpr ErrorCodeType Game = 2;
+		inline constexpr ErrorCodeType ThirdPartyPlugin = 3;
 	}
 }
 

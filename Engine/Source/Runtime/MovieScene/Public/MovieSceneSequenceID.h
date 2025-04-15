@@ -13,11 +13,11 @@ struct FMovieSceneSequenceID
 {
 	GENERATED_BODY()
 
-	FMovieSceneSequenceID()
+	constexpr FMovieSceneSequenceID()
 		: Value(-1)
 	{}
 
-	explicit FMovieSceneSequenceID(uint32 InValue)
+	constexpr explicit FMovieSceneSequenceID(uint32 InValue)
 		: Value(InValue)
 	{}
 
@@ -94,8 +94,8 @@ typedef TCallTraits<FMovieSceneSequenceID>::ParamType FMovieSceneSequenceIDRef;
 
 namespace MovieSceneSequenceID
 {
-	static const FMovieSceneSequenceID Invalid(-1);
-	static const FMovieSceneSequenceID Root(0);
+	inline constexpr FMovieSceneSequenceID Invalid = FMovieSceneSequenceID(-1);
+	inline constexpr FMovieSceneSequenceID Root = FMovieSceneSequenceID(0);
 }
 
 inline FString LexToString(const FMovieSceneSequenceID& SequenceID)

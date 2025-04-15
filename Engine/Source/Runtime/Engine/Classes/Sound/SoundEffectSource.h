@@ -87,10 +87,10 @@ struct FSoundEffectSourceInitData
 	double AudioClock = 0.0;
 
 	// The object id of the parent preset
-	uint32 ParentPresetUniqueId = INDEX_NONE;
+	uint32 ParentPresetUniqueId = uint32(INDEX_NONE);
 
 	// The audio device ID of the audio device instance this source instance was created from
-	uint32 AudioDeviceId = INDEX_NONE;
+	uint32 AudioDeviceId = uint32(INDEX_NONE);
 };
 
 /** Data required to update the source effect. */

@@ -30,7 +30,7 @@
 class FArchive;
 class FName;
 class FNetTraceCollector;
-// Forward declarations
+class FGuidReferences;
 class FOutBunch;
 class FOutputDevice;
 class FProperty;
@@ -515,7 +515,7 @@ class INetSerializeCB
 {
 protected:
 
-	using FGuidReferencesMap = TMap<int32, class FGuidReferences>;
+	using FGuidReferencesMap = TMap<int32, FGuidReferences>;
 
 public:
 

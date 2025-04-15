@@ -291,7 +291,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Fast serializer wrapper for above struct */
 USTRUCT(BlueprintType)
-struct GAMEPLAYABILITIES_API FGameplayAbilitySpecContainer : public FFastArraySerializer
+struct FGameplayAbilitySpecContainer : public FFastArraySerializer
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -309,12 +309,9 @@ struct GAMEPLAYABILITIES_API FGameplayAbilitySpecContainer : public FFastArraySe
 	TObjectPtr<UAbilitySystemComponent> Owner;
 
 	/** Initializes Owner variable */
-	void RegisterWithOwner(UAbilitySystemComponent* Owner);
+	GAMEPLAYABILITIES_API void RegisterWithOwner(UAbilitySystemComponent* Owner);
 
-	bool NetDeltaSerialize(FNetDeltaSerializeInfo & DeltaParms)
-	{
-		return FFastArraySerializer::FastArrayDeltaSerialize<FGameplayAbilitySpec, FGameplayAbilitySpecContainer>(Items, DeltaParms, *this);
-	}
+	GAMEPLAYABILITIES_API bool NetDeltaSerialize(FNetDeltaSerializeInfo & DeltaParms);
 
 	template< typename Type, typename SerializerType >
 	bool ShouldWriteFastArrayItem(const Type& Item, const bool bIsWritingOnClient)

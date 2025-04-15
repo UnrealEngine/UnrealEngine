@@ -12,7 +12,7 @@
 class FLightCacheInterface;
 
 /** The maximum value between NUM_LQ_LIGHTMAP_COEF and NUM_HQ_LIGHTMAP_COEF. */
-static const int32 MAX_NUM_LIGHTMAP_COEF = 2;
+inline constexpr int32 MAX_NUM_LIGHTMAP_COEF = 2;
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrecomputedLightingUniformParameters, ENGINE_API)
 SHADER_PARAMETER(FVector4f, StaticShadowMapMasks) // TDistanceFieldShadowsAndLightMapPolicy

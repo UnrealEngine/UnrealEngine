@@ -204,11 +204,11 @@ enum class EMaterialParameterType : uint8
 };
 DECLARE_INTRINSIC_TYPE_LAYOUT(EMaterialParameterType);
 
-static const int32 NumMaterialParameterTypes = (int32)EMaterialParameterType::Num;
-static const int32 NumMaterialRuntimeParameterTypes = (int32)EMaterialParameterType::NumRuntime;
-static const int32 NumMaterialEditorOnlyParameterTypes = NumMaterialParameterTypes - NumMaterialRuntimeParameterTypes;
+inline constexpr int32 NumMaterialParameterTypes = (int32)EMaterialParameterType::Num;
+inline constexpr int32 NumMaterialRuntimeParameterTypes = (int32)EMaterialParameterType::NumRuntime;
+inline constexpr int32 NumMaterialEditorOnlyParameterTypes = NumMaterialParameterTypes - NumMaterialRuntimeParameterTypes;
 
-static inline bool IsNumericMaterialParameter(EMaterialParameterType InType)
+inline bool IsNumericMaterialParameter(EMaterialParameterType InType)
 {
 	switch (InType)
 	{
@@ -221,7 +221,7 @@ static inline bool IsNumericMaterialParameter(EMaterialParameterType InType)
 	}
 }
 
-static inline bool IsStaticMaterialParameter(EMaterialParameterType InType)
+inline bool IsStaticMaterialParameter(EMaterialParameterType InType)
 {
 	switch (InType)
 	{
@@ -235,20 +235,20 @@ static inline bool IsStaticMaterialParameter(EMaterialParameterType InType)
 
 extern ENGINE_API UE::Shader::FType GetShaderValueType(EMaterialParameterType Type);
 
-static inline const UEnum* GetStaticMaterialParameterTypeEnum()
+inline const UEnum* GetStaticMaterialParameterTypeEnum()
 {
-	static const UEnum* Enum = StaticEnum<EMaterialParameterType>();
+	const UEnum* Enum = StaticEnum<EMaterialParameterType>();
 	check(Enum);
 	return Enum;
 }
 
-static inline FString MaterialParameterTypeToString(EMaterialParameterType Type)
+inline FString MaterialParameterTypeToString(EMaterialParameterType Type)
 {
 	const UEnum* Enum = GetStaticMaterialParameterTypeEnum();
 	return Enum->GetNameStringByValue(int64(Type));
 }
 
-static inline EMaterialParameterType GetMaterialParameterTypeFromString(FString TypeName)
+inline EMaterialParameterType GetMaterialParameterTypeFromString(FString TypeName)
 {
 	const UEnum* Enum = GetStaticMaterialParameterTypeEnum();
 	return static_cast<EMaterialParameterType>(Enum->GetValueByName(FName(TypeName)));

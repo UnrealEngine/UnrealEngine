@@ -183,7 +183,7 @@ namespace EVirtualKeyboardType
 
 namespace EVirtualKeyboardType
 {
-	static EKeyboardType AsKeyboardType( Type InType )
+	inline EKeyboardType AsKeyboardType( Type InType )
 	{
 		switch ( InType )
 		{

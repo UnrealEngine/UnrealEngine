@@ -21,3 +21,18 @@ FAutoConsoleVariableRef FFastArraySerializer::CVarMaxNumberOfAllowedDeletionsPer
 	TEXT("")
 );
 
+FFastArraySerializer::FFastArraySerializer()
+		: IDCounter(0)
+		, ArrayReplicationKey(0)
+#if WITH_PUSH_MODEL
+		, OwningObject(nullptr)
+		, RepIndex(INDEX_NONE)
+#endif // WITH_PUSH_MODEL
+		, CachedNumItems(INDEX_NONE)
+		, CachedNumItemsToConsiderForWriting(INDEX_NONE)
+		, DeltaFlags(EFastArraySerializerDeltaFlags::None)
+	{
+		SetDeltaSerializationEnabled(true);
+	}
+
+FFastArraySerializer::~FFastArraySerializer() = default;
