@@ -192,7 +192,7 @@ private:
 	/** Create new graph editor widget */
 	TSharedRef<class SGraphEditor>					CreateGraphEditorWidget();
 
-	FActionMenuContent								OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
+	FActionMenuContent								OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed);
 
 	/** Create Node preview widget */
 	TSharedRef<class STG_NodePreviewWidget>			CreateNodePreviewWidget();
