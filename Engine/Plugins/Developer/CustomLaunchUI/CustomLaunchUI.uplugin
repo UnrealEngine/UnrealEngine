@@ -32,6 +32,17 @@
 				"Mac"
 			],
 			"ProgramAllowList": [ "UnrealFrontend" ]
+		},
+		{
+			"Name": "CommonLaunchExtensions",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux",
+				"Mac"
+			],
+			"ProgramAllowList": [ "UnrealFrontend" ]
 		}
 	]
 }

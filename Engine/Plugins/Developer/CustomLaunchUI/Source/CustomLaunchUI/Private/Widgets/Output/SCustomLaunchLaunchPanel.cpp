@@ -357,12 +357,16 @@ void SCustomLaunchLaunchPanel::SetLauncherWorker( const ILauncherWorkerRef& Work
 		}
 	}
 
-
-	Model->ClearLogMessages();
-	LaunchLogTextMarshaller->RefreshAllLogMessages();
 	OutputLog->RefreshLog();
 
 	Worker->OnOutputReceived().AddRaw(this, &SCustomLaunchLaunchPanel::HandleOutputReceived);
+}
+
+void SCustomLaunchLaunchPanel::ClearLog()
+{
+	Model->ClearLogMessages();
+	LaunchLogTextMarshaller->RefreshAllLogMessages();
+	OutputLog->RefreshLog();
 }
 
 

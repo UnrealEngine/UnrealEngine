@@ -84,8 +84,7 @@ namespace CustomLaunchUI
 
 	extern bool bUseFriendlyBuildTargetSelection;
 
-
-	class FModel : public TSharedFromThis<FModel>
+	class CUSTOMLAUNCHUI_API FModel : public TSharedFromThis<FModel>
 	{
 	public:
 		FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager);
@@ -145,7 +144,7 @@ namespace CustomLaunchUI
 		EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
 		void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
 
-		TSharedPtr<FLaunchLogMessage> AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity );
+		TSharedPtr<FLaunchLogMessage> AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log );
 		void ClearLogMessages();
 		int32 GetNumLogMessages() const { return LaunchLogMessages.Num(); }
 
@@ -169,7 +168,12 @@ namespace CustomLaunchUI
 		const FProjectSettings GetProjectSettings( const FString& ProjectPath );
 		const FProjectSettings GetProjectSettings( const ILauncherProfileRef& Profile );
 
+		const TCHAR* GetConfigSection() const;
+		const FString& GetConfigIni() const;
+
 	private:
+		FString ConfigFileName;
+
 		void LoadConfig();
 		void SaveConfig();
 
@@ -179,6 +183,8 @@ namespace CustomLaunchUI
 		void HandleDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy );
 
 		void ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, FProjectSettings& OutResult );
+
+		void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine );
 
 		TSharedRef<ITargetDeviceProxyManager> DeviceProxyManager;
 		TSharedRef<ILauncher> Launcher;

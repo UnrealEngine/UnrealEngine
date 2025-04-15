@@ -12,7 +12,16 @@ namespace ESelectInfo { enum Type : int; }
 
 namespace CustomLaunchUI
 {
-
+	/**
+	 * Base class for a profile marshaller that creates FLaunchProfileTreeData from a given ILauncherProfile.
+	 * 
+	 * Expected to be created by an instance of ILaunchProfileMarshallerFactory, for example:
+	 * 
+	 *    TSharedPtr<ILaunchProfileMarshaller> FMyProfileMarshallerFactory::TryCreateMarshaller( const ILauncherProfileRef& InProfile, const TSharedRef<FModel>& InModel )
+	 *    {
+	 *        return MakeShared<FMyProfileMarshaller>(InProfile, InModel);
+	 *    }
+	 */
 	class CUSTOMLAUNCHUI_API FGenericProfileMarshaller : public ILaunchProfileMarshaller, public TSharedFromThis<FGenericProfileMarshaller>
 	{
 	public:
@@ -24,6 +33,11 @@ namespace CustomLaunchUI
 		virtual FLaunchProfileTreeDataRef GetProfileTree() override
 		{
 			return TreeData;
+		}
+
+		virtual bool AllowExtensionsUI() const override
+		{
+			return true;
 		}
 
 	protected:
@@ -44,13 +58,13 @@ namespace CustomLaunchUI
 		void AddAdditionalCookerOptionsProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddBuildProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddForceBuildProperty( FLaunchProfileTreeNode& HeadingNode );
-		void AddBuidUATProperty( FLaunchProfileTreeNode& HeadingNode ); // fixme: not really relevant
+		void AddBuidUATProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddArchitectureProperty( FLaunchProfileTreeNode& HeadingNode );
-		void AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode ); // fixme: not really relevant
+		void AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddArchiveBuildProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddArchiveBuildDirectoryProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddDeployProperty( FLaunchProfileTreeNode& HeadingNode );
-		void AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode ); // fixme: not really relavent
+		void AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddTargetDeviceProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddRunProperty( FLaunchProfileTreeNode& HeadingNode );
 		void AddInitialMapProperty( FLaunchProfileTreeNode& HeadingNode );

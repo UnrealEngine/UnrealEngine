@@ -64,6 +64,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SCustomLaunchUI::OnProfileRun(const ILauncherProfilePtr& Profile)
 {
+	LaunchProgressPanel->ClearLog();
+
 	LauncherProfile = Profile;
 	if (LauncherProfile.IsValid())
 	{
@@ -97,6 +99,8 @@ FReply SCustomLaunchUI::OnProgressClose()
 
 FReply SCustomLaunchUI::OnRerunClicked()
 {
+	LaunchProgressPanel->ClearLog();
+
 	if (LauncherWorker.IsValid())
 	{
 		LauncherWorker->Cancel();

@@ -15,6 +15,7 @@ namespace CustomLaunchUI
 	class ILaunchProfileMarshaller;
 	class FLaunchProfileTreeData;
 	class FLaunchProfileTreeNode;
+	class FLaunchExtensionInstance;
 	class FModel;
 
 	typedef TSharedPtr<FLaunchProfileTreeData> FLaunchProfileTreeDataPtr;
@@ -69,6 +70,7 @@ namespace CustomLaunchUI
 		};
 		FLaunchProfileTreeNode& AddString( FText InName, FStringCallbacks&& StringCallbacks );
 		FLaunchProfileTreeNode& AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks );
+		FLaunchProfileTreeNode& AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks );
 
 
 
@@ -92,16 +94,18 @@ namespace CustomLaunchUI
 	{
 	public:
 		// construction
-		FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<CustomLaunchUI::FModel> InModel, ILaunchProfileMarshaller* InMarshaller);
+		FLaunchProfileTreeData(ILauncherProfilePtr InProfile, TSharedRef<FModel> InModel, ILaunchProfileMarshaller* InMarshaller);
 
 		// node creation
 		FLaunchProfileTreeNode& AddHeading( FText InName );
+		void CreateExtensionsUI();
 
 		// member variables
 		ILauncherProfilePtr Profile;
-		TSharedRef<CustomLaunchUI::FModel> Model;
+		TSharedRef<FModel> Model;
 		TArray<FLaunchProfileTreeNodePtr> Nodes;
 		ILaunchProfileMarshaller* Marshaller;
+		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
 	};
 
 

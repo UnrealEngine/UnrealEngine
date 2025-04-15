@@ -11,7 +11,13 @@ namespace CustomLaunchUI
 
 	/**
 	 * Interface for a profile marshaller that creates FLaunchProfileTreeData from a given ILauncherProfile.
-	 * Expected to be created by an instance of ILaunchProfileMarshallerFactory
+	 * 
+	 * Expected to be created by an instance of ILaunchProfileMarshallerFactory, for example:
+	 * 
+	 *    TSharedPtr<ILaunchProfileMarshaller> FMyProfileMarshallerFactory::TryCreateMarshaller( const ILauncherProfileRef& InProfile, const TSharedRef<FModel>& InModel )
+	 *    {
+	 *        return MakeShared<FMyProfileMarshaller>(InProfile, InModel);
+	 *    }
 	 */
 	class ILaunchProfileMarshaller
 	{
@@ -40,11 +46,21 @@ namespace CustomLaunchUI
 		 * NOTE: Custom widgets will need to call this manually.
 		 */
 		virtual void OnPropertyChanged() = 0;
+
+		/**
+		 * Whether this marshaller allows extensions to add UI elements. Typically would be true without good reason.
+		 */
+		virtual bool AllowExtensionsUI() const = 0;
 	};
 
 
 	/**
 	 * Interface for a factory that can create specializations of ILaunchProfileMarshaller for a given ILauncherProfile
+	 * 
+	 * Singleton instance is registered with this plugin during initialization as follows:
+	 * 
+	 *   TSharedPtr<FMyMarshallerFactory> MyMarshallar = MakeShared<FMyMarshallerFactory>();
+	 *   ICustomLaunchUIModule::Get().RegisterMarshaller( MyMarshaller.ToSharedRef() );
 	 */
 	class ILaunchProfileMarshallerFactory
 	{

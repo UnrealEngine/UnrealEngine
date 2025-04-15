@@ -10,19 +10,23 @@ public class CustomLaunchUI : ModuleRules
 		[
 			"Core",
 			"CoreUObject",
-			"LauncherServices",
 			"TargetPlatform",
 			"DesktopPlatform",
 			"ApplicationCore",
 			"InputCore",
-			"Slate",
-			"SlateCore",
 			"WorkspaceMenuStructure",
 			"ToolWidgets",
 			"TargetDeviceServices",
 			"Projects",
 			"DeveloperToolSettings",
 			"Zen",
+		]);
+
+		PublicDependencyModuleNames.AddRange(
+		[
+			"Slate",
+			"SlateCore",
+			"LauncherServices",
 		]);
 	}
 }

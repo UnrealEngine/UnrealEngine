@@ -8,6 +8,7 @@
 namespace CustomLaunchUI
 {
 	class ILaunchProfileMarshallerFactory;
+	class FLaunchExtension;
 };
 
 /*
@@ -22,8 +23,18 @@ public:
 	*/
 	static inline ICustomLaunchUIModule& Get()
 	{
-		return FModuleManager::LoadModuleChecked<ICustomLaunchUIModule>("CustomLaunchUIModule");
+		return FModuleManager::LoadModuleChecked<ICustomLaunchUIModule>("CustomLaunchUI");
 	}
+
+	/**
+	* Singleton-like access to the Custom Launch UI module instance
+	* @return Returns ICustomLaunchUIModule singleton instance if it is loaded
+	*/
+	static inline ICustomLaunchUIModule* TryGet()
+	{
+		return FModuleManager::GetModulePtr<ICustomLaunchUIModule>("CustomLaunchUI");
+	}
+
 
 
 	/**
@@ -35,5 +46,17 @@ public:
 	 * Unregisters a previously-registered marshaller factory
 	 */
 	virtual void UnregisterMarshaller( TSharedRef<CustomLaunchUI::ILaunchProfileMarshallerFactory> MarshallerFactory ) = 0;
+
+
+
+	/**
+	 * Registers an extension
+	 */
+	virtual void RegisterExtension( TSharedRef<CustomLaunchUI::FLaunchExtension> Extension ) = 0;
+
+	/**
+	 * Unregisters a previously-registered extension
+	 */
+	virtual void UnregisterExtension( TSharedRef<CustomLaunchUI::FLaunchExtension> Extension ) = 0;
 };
 

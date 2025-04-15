@@ -38,6 +38,11 @@ namespace CustomLaunchUI
 		{
 		}
 
+		virtual bool AllowExtensionsUI() const override
+		{
+			return false;
+		}
+
 	protected:
 		FLaunchProfileTreeDataRef TreeData;
 	};
@@ -86,6 +91,12 @@ namespace CustomLaunchUI
 				if (Marshaller.IsValid())
 				{
 					Marshaller->Construct();
+
+					if (Marshaller->AllowExtensionsUI())
+					{
+						Marshaller->GetProfileTree()->CreateExtensionsUI();
+					}
+
 					return Marshaller.ToSharedRef();
 				}
 			}

@@ -30,38 +30,49 @@ namespace CustomLaunchUI
 		, Launcher(InLauncher)
 		, ProfileManager(InProfileManager)
 	{
+		// register callbacks
+		ProfileManager->OnPostProcessLaunchCommandLine().AddRaw( this, &FModel::OnModifyLaunchCommandLine );
+
 		ProfileManager->OnProfileAdded().AddRaw(this, &FModel::HandleProfileManagerProfileAdded);
 		ProfileManager->OnProfileRemoved().AddRaw(this, &FModel::HandleProfileManagerProfileRemoved);
 
 		DeviceProxyManager->OnProxyAdded().AddRaw(this, &FModel::HandleDeviceProxyAdded);
 		DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FModel::HandleDeviceProxyRemoved);
 
+
+		// ensure there's a project when we're in the editor
+		// this means we don't need to display the global project selector in the editor
 		if (GIsEditor && FPaths::IsProjectFilePathSet())
 		{
 			ProfileManager->SetProjectPath(FPaths::GetProjectFilePath());
 		}
 
-		LoadConfig();
 
-
-		AllProfiles = ProfileManager->GetAllProfiles();
-
-
-		// prepare basic launch profile
+		// prepare profiles
 		BasicLaunchProfile = CreateBasicLaunchProfile();
 		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetCookedPlatforms().Num() > 0);
 
+		AllProfiles = ProfileManager->GetAllProfiles();
 		AllProfiles.Add(BasicLaunchProfile);
 		SortProfiles();
 
 		DefaultBasicLaunchProfile = CreateBasicLaunchProfile();
 		DefaultCustomLaunchProfile = CreateCustomProfile(TEXT("DefaultCustomProfile"));
+
+
+		// use a custom ini file so that it can be shared between UnrealFrontend and the editor
+		ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
+		FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
+
+		LoadConfig();
 	}
 
 
 
 	FModel::~FModel()
 	{
+		ProfileManager->OnPostProcessLaunchCommandLine().RemoveAll( this );
+
 		ProfileManager->OnProfileAdded().RemoveAll(this);
 		ProfileManager->OnProfileRemoved().RemoveAll(this);
 
@@ -115,6 +126,17 @@ namespace CustomLaunchUI
 
 
 
+
+	const TCHAR* FModel::GetConfigSection() const
+	{
+		return TEXT("CustomLaunchUI"); 
+	}
+
+	const FString& FModel::GetConfigIni() const
+	{
+		return ConfigFileName;
+	}
+
 	void FModel::LoadConfig()
 	{
 		if (!GIsEditor)
@@ -132,7 +154,7 @@ namespace CustomLaunchUI
 			}
 			else if (GConfig != nullptr)
 			{
-				GConfig->GetString(TEXT("CustomLaunchUI"), TEXT("SelectedProjectPath"), ProjectPath, GEngineIni); // @todo: keeping the same
+				GConfig->GetString(GetConfigSection(), TEXT("SelectedProjectPath"), ProjectPath, GetConfigIni());
 			}
 	
 			ProfileManager->SetProjectPath(ProjectPath);
@@ -146,7 +168,7 @@ namespace CustomLaunchUI
 		if (!GIsEditor && GConfig != nullptr && !FPaths::IsProjectFilePathSet() && !FGameProjectHelper::IsGameAvailable(FApp::GetProjectName()))
 		{
 			FString ProjectPath = ProfileManager->GetProjectPath();
-			GConfig->SetString(TEXT("CustomLaunchUI"), TEXT("SelectedProjectPath"), *ProjectPath, GEngineIni);
+			GConfig->SetString(GetConfigSection(), TEXT("SelectedProjectPath"), *ProjectPath, GetConfigIni());
 		}
 	}
 
@@ -643,6 +665,23 @@ namespace CustomLaunchUI
 	{
 		LaunchLogMessages.Reset();
 	}
+
+
+
+	extern void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel );
+
+	void FModel::OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine )
+	{
+		ApplyExtensionVariables(InProfile, InOutCommandLine, AsShared() );
+	}
+
+
+
+
+
+
+
+
 
 
 

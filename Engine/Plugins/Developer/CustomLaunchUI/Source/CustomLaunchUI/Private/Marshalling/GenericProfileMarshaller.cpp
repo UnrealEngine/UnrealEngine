@@ -77,11 +77,12 @@ namespace CustomLaunchUI
 
 	}
 
-	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 	void FGenericProfileMarshaller::Construct()
 	{
+		const TArray<FString>& DeviceIDs = Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
+
 		MapOption = Profile->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
-		DeployDeviceOption = Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0 ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;
+		DeployDeviceOption = DeviceIDs.Num() > 0 && !DeviceIDs[0].IsEmpty() ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;
 		bShouldCook = GetCook();
 		ContentScheme = Model->DetermineProfileContentScheme(Profile);
 		CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
@@ -89,7 +90,6 @@ namespace CustomLaunchUI
 		CacheStartupMapList();
 		CacheArchitectures();
 	}
-	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 
@@ -103,6 +103,9 @@ namespace CustomLaunchUI
 	{
 		if (ProfileType == EProfileType::Basic)
 		{
+			// this is adding a new widget to the property tree
+			// - the first entry is the name of the property on the left-hand side
+			// - the seecond parameter is the widget itself that appears on the right-hand side
 			HeadingNode.AddWidget( LOCTEXT("ProjectLabel", "Project"), 
 				SNew(SCustomLaunchProjectCombo)
 				.OnSelectionChanged(this, &FGenericProfileMarshaller::SetProjectName)
@@ -130,6 +133,9 @@ namespace CustomLaunchUI
 	{
 		if (ProfileType == EProfileType::Basic)
 		{
+			// this is also adding a new widget to the property tree, as above.
+			// in this example the new struct parameter defines several callbacks that handle the 'reset to default' functionality. there are also options for disabling & hiding.
+			// the code is implemented with this syntax to avoid aid readability without using slate's TAttribute style functionality which seemed like an overkill for our simpler needs.
 			HeadingNode.AddWidget( LOCTEXT("TargetLabel", "Target"), 
 				{
 					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || Profile->GetBuildTarget().IsEmpty(); },
@@ -194,6 +200,8 @@ namespace CustomLaunchUI
 
 	void FGenericProfileMarshaller::AddCompressPakFilesProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
+		// in this example we are adding a single boolean instead of a custom widget. the struct parameter defines how the value is accessed
+		// the ForPak is the lambda functions created in the constructor and is again aimed at readability
 		HeadingNode.AddBoolean( LOCTEXT("CompressPakFilesLabel", "Compress Pak Files"),
 			{
 				.GetValue = [this]()			{ return Profile->IsCompressed(); },
@@ -324,7 +332,7 @@ namespace CustomLaunchUI
 		);
 	}
 
-	void FGenericProfileMarshaller::AddBuidUATProperty( FLaunchProfileTreeNode& HeadingNode ) // fixme: not really relevant
+	void FGenericProfileMarshaller::AddBuidUATProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("BuildUATLabel", "Build UAT"),
 			{
@@ -355,7 +363,7 @@ namespace CustomLaunchUI
 
 
 
-	void FGenericProfileMarshaller::AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode ) // fixme: not really relevant
+	void FGenericProfileMarshaller::AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
 			{
@@ -407,7 +415,7 @@ namespace CustomLaunchUI
 		);
 	}
 
-	void FGenericProfileMarshaller::AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode ) // fixme: not really relavent
+	void FGenericProfileMarshaller::AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("DeployModifiedLabel", "Only Deploy Modified Content"),
 			{
@@ -467,7 +475,7 @@ namespace CustomLaunchUI
 
 	void FGenericProfileMarshaller::AddCommandLineProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		HeadingNode.AddString( LOCTEXT("CommandLineLabel", "Command Line"), 
+		HeadingNode.AddCommandLineString( LOCTEXT("CommandLineLabel", "Additional Command Line"), 
 			{
 				.GetValue = [this]()				{ return GetCommandLine(); },
 				.SetValue = [this](FString Value)	{ SetCommandLine(Value); },

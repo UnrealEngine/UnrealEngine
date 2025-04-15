@@ -32,6 +32,7 @@ public:
 
 
 	void SetLauncherWorker( const ILauncherWorkerRef& Worker );
+	void ClearLog();
 
 private:
 	bool IsBuilding() const;

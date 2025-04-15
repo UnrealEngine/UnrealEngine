@@ -2,15 +2,21 @@
 
 #include "Marshalling/LaunchProfileTreeData.h"
 #include "Marshalling/ILaunchProfileMarshaller.h"
+#include "Extension/LaunchExtension.h"
 #include "Styling/CustomLaunchUIStyle.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SBoxPanel.h"
 #include "Layout/Visibility.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Framework/Commands/UIAction.h"
 #include "DesktopPlatformModule.h"
 
 
@@ -24,6 +30,11 @@ namespace CustomLaunchUI
 		, Marshaller(InMarshaller)
 	{
 		check(Marshaller);
+
+		if (InProfile.IsValid())
+		{
+			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, InMarshaller);
+		}
 	}
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( FText InName )
@@ -33,6 +44,14 @@ namespace CustomLaunchUI
 		Nodes.Add(TreeNode);
 
 		return *TreeNode.Get();
+	}
+
+	void FLaunchProfileTreeData::CreateExtensionsUI()
+	{
+		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+		{
+			ExtensionInstance->CustomizeTree(*this);
+		}
 	}
 
 
@@ -249,6 +268,112 @@ namespace CustomLaunchUI
 	}
 
 
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString( FText InName, FStringCallbacks&& StringCallbacks )
+	{
+		check(StringCallbacks.GetValue);
+		check(StringCallbacks.SetValue);
+
+		FCallbacks WidgetCallbacks
+		{
+			.IsVisible = StringCallbacks.IsVisible,
+			.IsEnabled = StringCallbacks.IsEnabled,
+		};
+		if (StringCallbacks.GetDefaultValue != nullptr)
+		{
+			WidgetCallbacks.IsDefault = [StringCallbacks]()
+			{
+				return StringCallbacks.GetValue() == StringCallbacks.GetDefaultValue();
+			};
+
+			WidgetCallbacks.SetToDefault = [StringCallbacks]()
+			{
+				StringCallbacks.SetValue(StringCallbacks.GetDefaultValue());
+				// nb. OnPropertyChanged is called via SCustomLaunchWidgetTableRow's set to default
+			};
+		};
+
+		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
+		{
+			StringCallbacks.SetValue( InText.ToString() );
+			TreeData->Marshaller->OnPropertyChanged();
+		};
+
+		auto GetString = [StringCallbacks]()
+		{
+			return FText::FromString(StringCallbacks.GetValue());
+		};
+
+		auto OnGetMenuContent = [this,StringCallbacks]()
+		{
+			const bool bShouldCloseWindowAfterMenuSelection = false;
+			const bool bCloseSelfOnly = false;
+			const bool bSearchable = false;
+			FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+			{
+#if 1
+				// flat list of extensions - easier to see but risks getting cluttered later on
+				MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
+				ExtensionInstance->MakeCommandLineSubmenu(MenuBuilder);
+				MenuBuilder.EndSection();
+#else 
+				// extensions in submenus - more scalable, but harder to see everything at a glance
+				const bool bInOpenSubMenuOnClick = false;
+				MenuBuilder.AddSubMenu(
+					ExtensionInstance->GetExtension()->GetDisplayName()),
+					FText::GetEmpty(),
+					FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeCommandLineSubmenu),
+					bInOpenSubMenuOnClick,
+					FSlateIcon(),
+					bShouldCloseWindowAfterMenuSelection
+				);
+#endif
+			}
+
+			return MenuBuilder.MakeWidget();
+		};
+
+
+		return AddWidget( InName,
+			MoveTemp(WidgetCallbacks),
+			SNew(SHorizontalBox)
+
+			// path field
+			+SHorizontalBox::Slot()
+			.FillWidth(1)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SMultiLineEditableTextBox)
+				.AllowMultiLine(false)
+				.AutoWrapText(true)
+				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
+				.Text_Lambda( GetString )
+				.OnTextCommitted_Lambda( SetString )
+			]
+
+			// command line extension button
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(FMargin(0, 0, 4, 0))
+			.VAlign(VAlign_Center)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("CmdLineOptionsLabel", "Add a special item to command line"))
+				.OnGetMenuContent_Lambda(OnGetMenuContent)
+				.Visibility_Lambda( [this]() { return TreeData->ExtensionInstances.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; } )
+				.MenuPlacement(MenuPlacement_BelowRightAnchor)
+				.HasDownArrow(false)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+					.ColorAndOpacity(FStyleColors::AccentGreen)
+				]
+			]
+		);
+	}
 
 }
 

@@ -22,6 +22,9 @@ namespace CustomLaunchUI
 {
 	extern void RegisterMarshallerFactory( TSharedRef<ILaunchProfileMarshallerFactory> MarshallerFactory );
 	extern void UnregisterMarshallerFactory( TSharedRef<ILaunchProfileMarshallerFactory> MarshallerFactory );
+
+	extern void RegisterExtension( TSharedRef<FLaunchExtension> Extension );
+	extern void UnregisterExtension( TSharedRef<FLaunchExtension> Extension );
 }
 
 
@@ -61,6 +64,17 @@ public:
 	virtual void UnregisterMarshaller( TSharedRef<CustomLaunchUI::ILaunchProfileMarshallerFactory> MarshallerFactory ) override
 	{
 		CustomLaunchUI::UnregisterMarshallerFactory(MarshallerFactory);
+	}
+
+
+	virtual void RegisterExtension( TSharedRef<CustomLaunchUI::FLaunchExtension> Extension ) override
+	{
+		CustomLaunchUI::RegisterExtension(Extension);
+	}
+
+	virtual void UnregisterExtension( TSharedRef<CustomLaunchUI::FLaunchExtension> Extension ) override
+	{
+		CustomLaunchUI::UnregisterExtension(Extension);
 	}
 
 
