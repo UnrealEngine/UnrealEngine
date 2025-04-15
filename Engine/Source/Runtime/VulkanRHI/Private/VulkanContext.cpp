@@ -234,7 +234,55 @@ FVulkanCommandListContext::~FVulkanCommandListContext()
 	ReleasePendingState();
 }
 
+void FVulkanCommandListContext::RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
+{
+	checkf(CurrentParallelRenderPassInfo == nullptr, TEXT("There is already a parallel render pass in progress!"));
+	CurrentParallelRenderPassInfo = new FVulkanParallelRenderPassInfo();
 
+	RHIBeginRenderPass(*InInfo.Get(), InName);
+
+	CurrentParallelRenderPassInfo->RenderPassHandle = CurrentRenderPass->GetHandle();
+	InInfo->RHIPlatformData = CurrentParallelRenderPassInfo;
+}
+
+void FVulkanCommandListContext::RHIEndParallelRenderPass()
+{
+	if (CurrentParallelRenderPassInfo->SecondaryPayloads.Num())
+	{
+		FVulkanCommandBuffer& ParentCommandBuffer = GetCommandBuffer();
+
+		TArray<VkCommandBuffer> CommandBufferHandles;
+		CommandBufferHandles.Reserve(CurrentParallelRenderPassInfo->SecondaryPayloads.Num()); // should be 1 cmdbuffer per payload
+		for (FVulkanPayload* Payload : CurrentParallelRenderPassInfo->SecondaryPayloads)
+		{
+			check(Payload->SignalSemaphores.Num() == 0);
+			check(Payload->WaitSemaphores.Num() == 0);
+
+			for (FVulkanCommandBuffer* SecondaryCommandBuffer : Payload->CommandBuffers)
+			{
+				CommandBufferHandles.Add(SecondaryCommandBuffer->GetHandle());
+			}
+			ParentCommandBuffer.ExecutedSecondaryCommandBuffers.Append(MoveTemp(Payload->CommandBuffers));
+
+			for (const FVulkanSyncPointRef& Sync : Payload->SyncPoints)
+			{
+				AddPendingSyncPoint(Sync);
+			}
+
+			delete Payload;
+		}
+
+		if (CommandBufferHandles.Num())
+		{
+			VulkanRHI::vkCmdExecuteCommands(ParentCommandBuffer.GetHandle(), CommandBufferHandles.Num(), CommandBufferHandles.GetData());
+		}
+	}
+
+	RHIEndRenderPass();
+
+	delete CurrentParallelRenderPassInfo;
+	CurrentParallelRenderPassInfo = nullptr;
+}
 
 TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;
 void FVulkanUploadContext::DestroyPool()

@@ -28,6 +28,7 @@ static FVulkanSyncPointRef CreateVulkanSyncPoint()
 
 class FVulkanPayload
 {
+	friend class FVulkanCommandListContext;
 	friend class FVulkanContextCommon;
 	friend class FVulkanDynamicRHI;
 	friend class FVulkanQueue;

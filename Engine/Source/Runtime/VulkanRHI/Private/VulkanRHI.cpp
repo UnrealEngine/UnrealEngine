@@ -63,7 +63,7 @@ TAtomic<uint64> GVulkanDSetLayoutHandleIdCounter{ 0 };
 
 TAutoConsoleVariable<int32> GRHIThreadCvar(
 	TEXT("r.Vulkan.RHIThread"),
-	1,
+	2,
 	TEXT("0 to only use Render Thread\n")
 	TEXT("1 to use ONE RHI Thread\n")
 	TEXT("2 to use multiple RHI Thread\n")
@@ -896,7 +896,6 @@ void FVulkanDynamicRHI::InitInstance()
 			GRHIGlobals.RayTracing.SupportsLooseParamsInShaderRecord = true;
 		}
 
-		GRHISupportsParallelRenderPasses = false;
 #if VULKAN_ENABLE_DUMP_LAYER
 		// Disable RHI thread by default if the dump layer is enabled
 		GRHISupportsRHIThread = false;
@@ -905,6 +904,10 @@ void FVulkanDynamicRHI::InitInstance()
 		GRHISupportsRHIThread = GRHIThreadCvar->GetInt() != 0;
 		GRHISupportsParallelRHIExecute = GRHIThreadCvar->GetInt() > 1;
 #endif
+
+		GRHISupportsParallelRenderPasses = GRHISupportsParallelRHIExecute;
+		GRHIParallelRHIExecuteChildWait = GRHISupportsParallelRHIExecute;
+		GRHIParallelRHIExecuteParentWait = GRHISupportsParallelRHIExecute;
 
 		GRHISupportsUAVFormatAliasing = true;
 

@@ -244,6 +244,29 @@ void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIP
 	}
 }
 
+IRHIComputeContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+{
+	FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = (FVulkanParallelRenderPassInfo*)ParallelRenderPass.RHIPlatformData;
+	checkf(VulkanParallelRenderPassInfo, TEXT("Must begin parallel render pass on parent context before creating parallel contexts!"));
+	return Device->AcquireParallelRenderContext(VulkanParallelRenderPassInfo);
+}
+
+static FCriticalSection GSecondaryPayloadsCS;
+IRHIPlatformCommandList* FVulkanDynamicRHI::RHIFinalizeParallelContext(IRHIComputeContext* Context)
+{
+	FVulkanCommandListContext* VulkanContext = static_cast<FVulkanCommandListContext*>(Context);
+
+	// Call Finalize under this lock
+	{
+		FScopeLock Lock(&GSecondaryPayloadsCS);
+		FVulkanParallelRenderPassInfo* VulkanParallelRenderPassInfo = VulkanContext->GetParallelRenderPassInfo();
+		VulkanContext->Finalize(VulkanParallelRenderPassInfo->SecondaryPayloads);
+	}
+
+	Device->ReleaseParallelRenderContext(VulkanContext);
+	return nullptr;
+}
+
 bool FVulkanDynamicRHI::ProcessSubmissionQueue()
 {
 	SCOPED_NAMED_EVENT_TEXT("ProcessSubmissionQueue", FColor::Orange);
