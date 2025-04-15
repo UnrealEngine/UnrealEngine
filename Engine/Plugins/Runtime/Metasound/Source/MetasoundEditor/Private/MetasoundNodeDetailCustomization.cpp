@@ -1098,28 +1098,34 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const UEdGraph* EdGraph = Node->GetGraph();
 				const UMetasoundEditorGraph* MetasoundGraph = CastChecked<UMetasoundEditorGraph>(EdGraph);
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = MetasoundGraph->GetBuilderChecked().GetBuilder();
-				
-				// Walk the property path to find the node configuration handle
-				TSharedPtr<IPropertyHandle> DocumentHandle = InDetailLayout.AddObjectPropertyData({ MetasoundGraph->GetMetasound() }, FName(TEXT("RootMetasoundDocument")));
-				check(DocumentHandle);
-				TSharedPtr<IPropertyHandle> RootGraphHandle = DocumentHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, RootGraph));
-				TSharedPtr<IPropertyHandle> PagedGraphsHandle = RootGraphHandle->GetChildHandle(FName(TEXT("PagedGraphs")));
-
-				const FGuid& PageID = DocBuilder.GetBuildPageID();
-				const int32 PageIndex = DocBuilder.FindPageIndex(PageID);
-				TSharedRef<IPropertyHandle> GraphHandle = PagedGraphsHandle->AsArray()->GetElement(PageIndex);
-				TSharedPtr<IPropertyHandle> NodesHandle = GraphHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Nodes));
-				
-				const int32* NodeIndex = DocBuilder.FindNodeIndex(Node->GetNodeID());
-				if (NodeIndex != nullptr)
+				// Only add configuration details customization if node has valid configuration
+				if (DocBuilder.FindNodeConfiguration(Node->GetNodeID()).IsValid())
 				{
-					TSharedRef<IPropertyHandle> NodeHandle = NodesHandle->AsArray()->GetElement(*NodeIndex);
-					TSharedPtr<IPropertyHandle> ConfigurationHandle = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendNode, Configuration));
+					// Walk the property path to find the node configuration handle
+					TSharedPtr<IPropertyHandle> DocumentHandle = InDetailLayout.AddObjectPropertyData({ MetasoundGraph->GetMetasound() }, FName(TEXT("RootMetasoundDocument")));
+					check(DocumentHandle);
+					TSharedPtr<IPropertyHandle> RootGraphHandle = DocumentHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, RootGraph));
+					TSharedPtr<IPropertyHandle> PagedGraphsHandle = RootGraphHandle->GetChildHandle(FName(TEXT("PagedGraphs")));
 
-					// Use a custom details builder to add custom child property update behavior
-					// and hide the struct picker since users should only be able edit child values, not the struct type 
-					TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
-					InDetailLayout.EditCategory("General").AddCustomBuilder(DataDetailsBuilder);
+					const FGuid& PageID = DocBuilder.GetBuildPageID();
+					const int32 PageIndex = DocBuilder.FindPageIndex(PageID);
+					TSharedRef<IPropertyHandle> GraphHandle = PagedGraphsHandle->AsArray()->GetElement(PageIndex);
+					TSharedPtr<IPropertyHandle> NodesHandle = GraphHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Nodes));
+
+					const int32* NodeIndex = DocBuilder.FindNodeIndex(Node->GetNodeID());
+					if (NodeIndex != nullptr)
+					{
+						TSharedRef<IPropertyHandle> NodeHandle = NodesHandle->AsArray()->GetElement(*NodeIndex);
+						TSharedPtr<IPropertyHandle> ConfigurationHandle = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendNode, Configuration));
+
+						// Use a custom details builder to add custom child property update behavior
+						// and hide the struct picker since users should only be able edit child values, not the struct type 
+						if (ConfigurationHandle->IsValidHandle())
+						{
+							TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
+							InDetailLayout.EditCategory("General").AddCustomBuilder(DataDetailsBuilder);
+						}
+					}
 				}
 			}
 		}
