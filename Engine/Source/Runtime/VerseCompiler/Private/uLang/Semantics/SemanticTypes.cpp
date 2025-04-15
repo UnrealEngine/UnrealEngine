@@ -2785,6 +2785,37 @@ const CTypeBase& JoinInt(CSemanticProgram& Program, const CIntType& IntType1, co
     }
     return Program._anyType;
 }
+
+const CTypeBase* JoinTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2)
+{
+    // These `IsSubtype` calls hold in general for `Join`, but are
+    // necessary here to emulate
+    // @code
+    // Type1 /\ Type2 == Type1 <=> Type2 <= Type1
+    // @endcode
+    if (IsSubtype(Type2, Type1))
+    {
+        return Type1;
+    }
+    // and
+    // @code
+    // Type1 /\ Type2 == Type2 <=> Type1 <= Type2
+    // @endcode
+    if (IsSubtype(Type1, Type2))
+    {
+        return Type2;
+    }
+    if (const CDataDefinition* ExplicitParam = Type1->_ExplicitParam)
+    {
+        Type1 = ExplicitParam->_ImplicitParam;
+    }
+    const CTypeType* PositiveTypeType1 = Type1->GetType()->GetNormalType().AsNullable<CTypeType>();
+    if (!PositiveTypeType1)
+    {
+        PositiveTypeType1 = Type1->GetProgram()._typeType;
+    }
+    return SemanticTypeUtils::Join(PositiveTypeType1->PositiveType(), Type2);
+}
 }
 
 const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -2870,58 +2901,11 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CFalseType>()) { return Type1; }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
-        if (const CDataDefinition* ExplicitParam = TypeVariable1->_ExplicitParam)
-        {
-            TypeVariable1 = ExplicitParam->_ImplicitParam;
-        }
-        if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
-        {
-            if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-            {
-                Type2 = ExplicitParam->_ImplicitParam;
-                if (Type1 == Type2)
-                {
-                    return Type1;
-                }
-            }
-        }
-        const CTypeType* NegativeTypeType1 = TypeVariable1->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-        if (!NegativeTypeType1)
-        {
-            NegativeTypeType1 = Program._typeType;
-        }
-        if (Join(NegativeTypeType1->NegativeType(), Type2) == NegativeTypeType1->NegativeType())
-        {
-            return Type1;
-        }
-        const CTypeType* PositiveTypeType1 = TypeVariable1->GetType()->GetNormalType().AsNullable<CTypeType>();
-        if (!PositiveTypeType1)
-        {
-            PositiveTypeType1 = Program._typeType;
-        }
-        return Join(PositiveTypeType1->PositiveType(), Type2);
+        return JoinTypeVariable(TypeVariable1, Type2);
     }
     else if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
     {
-        if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-        {
-            TypeVariable2 = ExplicitParam->_ImplicitParam;
-        }
-        const CTypeType* NegativeTypeType2 = TypeVariable2->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-        if (!NegativeTypeType2)
-        {
-            NegativeTypeType2 = Program._typeType;
-        }
-        if (Join(&NormalType1, NegativeTypeType2->NegativeType()) == NegativeTypeType2->NegativeType())
-        {
-            return Type2;
-        }
-        const CTypeType* PositiveTypeType2 = TypeVariable2->GetType()->GetNormalType().AsNullable<CTypeType>();
-        if (!PositiveTypeType2)
-        {
-            PositiveTypeType2 = Program._typeType;
-        }
-        return Join(Type1, PositiveTypeType2->PositiveType());
+        return JoinTypeVariable(TypeVariable2, Type1);
     }
     else if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>())
     {
@@ -3273,6 +3257,36 @@ const CTypeBase& MeetInt(CSemanticProgram& Program, const CIntType& IntType1, co
     return Program._falseType;
 }
 
+const CTypeBase* MeetTypeVariable(const CTypeVariable* Type1, const CTypeBase* Type2)
+{
+    // These `IsSubtype` calls hold in general for `Meet`, but are
+    // necessary here to emulate
+    // @code
+    // Type1 \/ Type2 == Type1 <=> Type1 <= Type2
+    // @endcode
+    if (IsSubtype(Type1, Type2))
+    {
+        return Type1;
+    }
+    // and
+    // @code
+    // Type1 \/ Type2 == Type2 <=> Type2 <= Type1
+    // @endcode
+    if (IsSubtype(Type2, Type1))
+    {
+        return Type2;
+    }
+    if (const CDataDefinition* ExplicitParam = Type1->_ExplicitParam)
+    {
+        Type1 = ExplicitParam->_ImplicitParam;
+    }
+    const CTypeType* PositiveTypeType1 = Type1->GetType()->GetNormalType().AsNullable<CTypeType>();
+    if (!PositiveTypeType1)
+    {
+        PositiveTypeType1 = Type1->GetProgram()._typeType;
+    }
+    return SemanticTypeUtils::Meet(PositiveTypeType1->NegativeType(), Type2);
+}
 }
 
 const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase* Type2)
@@ -3284,7 +3298,6 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         Type1->AsCode().AsCString(),
         Type2->AsCode().AsCString());
     CSemanticProgram& Program = Type1->GetProgram();
-
 
     if (const CFlowType* FlowType1 = Type1->AsFlowType())
     {
@@ -3384,48 +3397,11 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     else if (NormalType2.IsA<CUnknownType>()) { return Type2; }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
-        if (const CDataDefinition* ExplicitParam = TypeVariable1->_ExplicitParam)
-        {
-            TypeVariable1 = ExplicitParam->_ImplicitParam;
-        }
-        if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
-        {
-            if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-            {
-                Type2 = ExplicitParam->_ImplicitParam;
-                if (Type1 == Type2)
-                {
-                    return Type1;
-                }
-            }
-        }
-        const CTypeType* NegativeTypeType1 = TypeVariable1->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-        if (!NegativeTypeType1)
-        {
-            NegativeTypeType1 = Program._typeType;
-        }
-        if (Meet(NegativeTypeType1->PositiveType(), Type2) == NegativeTypeType1->PositiveType())
-        {
-            return TypeVariable1;
-        }
-        return Meet(NegativeTypeType1->NegativeType(), Type2);
+        return MeetTypeVariable(TypeVariable1, Type2);
     }
     else if (const CTypeVariable* TypeVariable2 = NormalType2.AsNullable<CTypeVariable>())
     {
-        if (const CDataDefinition* ExplicitParam = TypeVariable2->_ExplicitParam)
-        {
-            TypeVariable2 = ExplicitParam->_ImplicitParam;
-        }
-        const CTypeType* NegativeTypeType2 = TypeVariable2->_NegativeType->GetNormalType().AsNullable<CTypeType>();
-        if (!NegativeTypeType2)
-        {
-            NegativeTypeType2 = Program._typeType;
-        }
-        if (Meet(&NormalType1, NegativeTypeType2->PositiveType()) == NegativeTypeType2->PositiveType())
-        {
-            return TypeVariable2;
-        }
-        return Meet(&NormalType1, NegativeTypeType2->NegativeType());
+        return MeetTypeVariable(TypeVariable2, Type1);
     }
     else if (const CTupleType* TupleType1 = NormalType1.AsNullable<CTupleType>())
     {
