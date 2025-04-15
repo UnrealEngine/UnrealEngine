@@ -8,6 +8,7 @@
 
 #include "PCGRenderTargetData.generated.h"
 
+class UTexture;
 class UTextureRenderTarget2D;
 
 //TODO: It's possible that caching the result in this class is not as efficient as it could be
@@ -27,6 +28,7 @@ public:
 	// ~End UPCGData interface
 
 	//~Begin UPCGBaseTextureData interface
+	virtual UTexture* GetTexture() const override;
 	virtual FTextureRHIRef GetTextureRHI() const override;
 	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
 	//~End UPCGBaseTextureData interface

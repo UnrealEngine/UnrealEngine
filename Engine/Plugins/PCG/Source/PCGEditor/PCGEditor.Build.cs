@@ -53,6 +53,7 @@ namespace UnrealBuildTool.Rules
 					"Kismet",
 					"KismetWidgets",
 					"PCG",
+					"ProceduralMeshComponent",
 					"PropertyEditor",
 					"RenderCore",
 					"Slate",

@@ -65,6 +65,11 @@ void UPCGRenderTargetData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	AddUIDToCrc(Ar);
 }
 
+UTexture* UPCGRenderTargetData::GetTexture() const
+{
+	return RenderTarget;
+}
+
 FTextureRHIRef UPCGRenderTargetData::GetTextureRHI() const
 {
 	// TODO: This makes no attempt to actually acquire the resource after it has been written or, nor does it ensure
