@@ -657,6 +657,11 @@ struct FUniqueNetIdWrapper
 		return INDEX_NONE;
 	}
 
+	friend FString LexToString(const FUniqueNetIdWrapper& Value)
+	{
+		return Value.ToString();
+	}
+
 	static FUniqueNetIdWrapper Invalid()
 	{
 		static FUniqueNetIdWrapper InvalidId(nullptr);
