@@ -32,7 +32,11 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 	check(CaptureNeutralsRow);
 
 	CaptureNeutralsRow->CustomWidget()
-		.WholeRowContent()
+		.NameContent()
+		[
+			SNew(STextBlock)
+		]
+		.ValueContent()
 		[
 			SNew(SButton)
 			.Text_Lambda([Settings]()
@@ -45,7 +49,7 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 				}
 				else
 				{
-					return FText::FromString(FString::Printf(TEXT("Capturing %i"), MaxFrameCountdown));
+					return FText::FromString(FString::Printf(TEXT("Hold neutral pose %i"), MaxFrameCountdown));
 				}
 			})
 			.OnClicked_Lambda([Settings]()
@@ -75,7 +79,7 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 				}
 				else
 				{
-					return FText::FromString(FString::Printf(TEXT("Capturing %i"), Settings->CaptureNeutralFrameCountdown));
+					return FText::FromString(FString::Printf(TEXT("Hold neutral pose %i"), Settings->CaptureNeutralFrameCountdown));
 				}
 			})
 			.OnClicked_Lambda([Settings]()
@@ -105,7 +109,7 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 				}
 				else
 				{
-					return FText::FromString(FString::Printf(TEXT("Capturing %i"), Settings->CaptureNeutralHeadTranslationCountdown));
+					return FText::FromString(FString::Printf(TEXT("Hold neutral pose %i"), Settings->CaptureNeutralHeadTranslationCountdown));
 				}
 			})
 			.OnClicked_Lambda([Settings]()

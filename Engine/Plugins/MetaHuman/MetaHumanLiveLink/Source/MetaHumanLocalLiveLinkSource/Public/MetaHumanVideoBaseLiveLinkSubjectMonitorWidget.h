@@ -9,7 +9,6 @@
 #include "Pipeline/PipelineData.h"
 
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/Text/STextBlock.h"
 
 
 
@@ -28,6 +27,8 @@ public:
 	//~End FGCObject interface
 
 private:
+
+	UMetaHumanVideoBaseLiveLinkSubjectSettings* Settings = nullptr;
 
 	void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 

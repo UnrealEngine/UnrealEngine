@@ -16,4 +16,7 @@ public:
 	GENERATED_BODY()
 
 	virtual void Setup() override;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Audio")
+	float Level = 0;
 };

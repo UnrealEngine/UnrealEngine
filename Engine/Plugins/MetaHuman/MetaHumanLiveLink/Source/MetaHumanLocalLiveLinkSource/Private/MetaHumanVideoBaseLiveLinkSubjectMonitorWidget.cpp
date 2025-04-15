@@ -16,6 +16,7 @@
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanVideoBaseLiveLinkSubjectSettings* InSettings, TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> InLocalLiveLinkSubjectMonitorWidget)
 {
+	Settings = InSettings;
 	LocalLiveLinkSubjectMonitorWidget = InLocalLiveLinkSubjectMonitorWidget;
 
 	ImageViewer = SNew(SMetaHumanImageViewer);
@@ -40,8 +41,8 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 		]
 	];
 
-	InSettings->UpdateDelegate.AddSP(this, &SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate);
-	InSettings->Subject->SendLatestUpdate();
+	Settings->UpdateDelegate.AddSP(this, &SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate);
+	Settings->Subject->SendLatestUpdate();
 }
 
 void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::AddReferencedObjects(FReferenceCollector& InCollector)
@@ -75,43 +76,39 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		FillTexture(Image);
 
 		EHyprsenseRealtimeNodeState State = static_cast<EHyprsenseRealtimeNodeState>(InPipelineData->GetData<int32>(StatePin));
-		FString StateString;
-		FColor StateColour;
 		switch (State)
 		{
 			case EHyprsenseRealtimeNodeState::OK:
-				StateString = "OK";
-				StateColour = FColor::Green;
+				Settings->State = "OK";
+				Settings->StateLED = FColor::Green;
 				break;
 
 			case EHyprsenseRealtimeNodeState::NoFace:
-				StateString = "No face detected";
-				StateColour = FColor::Orange;
+				Settings->State = "No face detected";
+				Settings->StateLED = FColor::Orange;
 				break;
 
 			case EHyprsenseRealtimeNodeState::SubjectTooFar:
-				StateString = "Subject too far from camera";
-				StateColour = FColor::Yellow;
+				Settings->State = "Subject too far from camera";
+				Settings->StateLED = FColor::Yellow;
 				break;
 
 			default:
-				StateString = "Unknown";
-				StateColour = FColor::Red;
+				Settings->State = "Unknown";
+				Settings->StateLED = FColor::Red;
 				break;
 		}
 
-		FString InfoString;
-		InfoString += FString::Printf(TEXT("\nConfidence = %.1f"), InPipelineData->GetData<float>(ConfidencePin));
+		Settings->Confidence = FString::Printf(TEXT("%.1f"), InPipelineData->GetData<float>(ConfidencePin));
 
 		const UE::MetaHuman::Pipeline::FUEImageDataType& Res = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ResPin);
-		InfoString += TEXT("\nRes = ");
 		if (Res.Width > 0 && Res.Height > 0)
 		{
-			InfoString += FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
+			Settings->Res = FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
 		}
 		else
 		{
-			InfoString += TEXT("Unknown");
+			Settings->Res = TEXT("Unknown");
 		}
 
 		double Now = FPlatformTime::Seconds();
@@ -133,12 +130,7 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 			}
 		}
 
-		InfoString += FString::Printf(TEXT("\nDropping = %s"), bIsDropping ? TEXT("Yes") : TEXT("No"));
-
-		if (LocalLiveLinkSubjectMonitorWidget.IsValid())
-		{
-			LocalLiveLinkSubjectMonitorWidget->SetState(StateString, StateColour, InfoString);
-		}
+		Settings->Dropping = FString::Printf(TEXT("%s"), bIsDropping ? TEXT("Yes") : TEXT("No"));
 	}
 }
 

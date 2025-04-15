@@ -4,6 +4,8 @@
 
 #include "MetaHumanAudioBaseLiveLinkSubjectSettings.h"
 
+#include "Pipeline/PipelineData.h"
+
 #include "Widgets/SCompoundWidget.h"
 
 
@@ -16,4 +18,10 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UMetaHumanAudioBaseLiveLinkSubjectSettings* InSettings);
+
+private:
+
+	UMetaHumanAudioBaseLiveLinkSubjectSettings* Settings = nullptr;
+
+	void OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 };

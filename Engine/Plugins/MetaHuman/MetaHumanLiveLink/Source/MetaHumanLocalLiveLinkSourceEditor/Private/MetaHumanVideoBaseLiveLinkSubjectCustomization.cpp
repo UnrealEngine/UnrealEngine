@@ -9,6 +9,8 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
 
+#include "Widgets/Text/STextBlock.h"
+
 #define LOCTEXT_NAMESPACE "MetaHumanVideoBaseLiveLinkSource"
 
 
@@ -31,16 +33,16 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 		return;
 	}
 
-	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
+	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Image", LOCTEXT("Image", "Image"), ECategoryPriority::Important);
 
 	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget = SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings);
 
-	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
+	MonitorCategory.AddCustomRow(LOCTEXT("Image", "Image"))
 		.WholeRowContent()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.MaxHeight(400)
+			.MaxHeight(200)
 			[
 				SNew(SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget, Settings, LocalLiveLinkSubjectMonitorWidget)
 			]
@@ -49,6 +51,46 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 			[
 				LocalLiveLinkSubjectMonitorWidget.ToSharedRef()
 			]
+		];
+
+	TSharedRef<IPropertyHandle> FocalLengthProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanVideoBaseLiveLinkSubjectSettings, FocalLength));
+	IDetailPropertyRow* FocalLengthRow = InDetailBuilder.EditDefaultProperty(FocalLengthProperty);
+	check(FocalLengthRow);
+
+	TSharedPtr<SWidget> NameWidget, ValueWidget;
+	FocalLengthRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	FocalLengthRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.ToolTipText_Lambda([Settings]()
+			{
+				if (Settings->FocalLength < 0)
+				{
+					return LOCTEXT("FocalNotSetTooltip", "Focal length is set when a Head Translation Neutral is captured");
+				}
+				else
+				{
+					return FText::FromString(FString::Printf(TEXT("%.2f pixels"), Settings->FocalLength));
+				}
+			})
+			.Text_Lambda([Settings]()
+			{
+				if (Settings->FocalLength < 0)
+				{ 
+					return LOCTEXT("FocalNotSet", "Not Set");
+				}
+				else
+				{
+					return FText::FromString(FString::Printf(TEXT("%.2f px"), Settings->FocalLength));
+				}
+			})
 		];
 }
 

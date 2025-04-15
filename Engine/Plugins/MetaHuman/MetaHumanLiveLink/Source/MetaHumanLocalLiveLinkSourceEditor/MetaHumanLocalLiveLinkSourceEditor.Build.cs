@@ -19,6 +19,7 @@ public class MetaHumanLocalLiveLinkSourceEditor : ModuleRules
 			"LiveLinkInterface",
 			"Slate",
 			"SlateCore",
+			"EditorStyle",
 			"MetaHumanCoreTech",
 			"MetaHumanCoreTechLib",
 			"MetaHumanImageViewer",

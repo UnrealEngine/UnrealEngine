@@ -10,6 +10,6 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::Setup()
 
 	// No calibration, smoothing or head translation required.
 	// Calibration and head translations are no-ops unless configured,
-	// but we do need to explicity set smoothing parameters to null.
+	// but we do need to explicitly set smoothing parameters to null.
 	Parameters = nullptr;
 }

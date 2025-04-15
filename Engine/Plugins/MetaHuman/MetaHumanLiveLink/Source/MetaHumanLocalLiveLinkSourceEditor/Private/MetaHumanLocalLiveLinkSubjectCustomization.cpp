@@ -8,6 +8,8 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
+#include "EditorFontGlyphs.h"
+#include "Widgets/Text/STextBlock.h"
 
 #include "Widgets/Input/SButton.h"
 
@@ -36,7 +38,7 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 	// Only create the monitor widget if derived class of the settings has not already created it
 	TArray<FName> CategoryNames;
 	InDetailBuilder.GetCategoryNames(CategoryNames);
-	if (!CategoryNames.Contains("Monitor"))
+	if (!CategoryNames.Contains("Monitor") && !CategoryNames.Contains("Image") && !CategoryNames.Contains("Audio"))
 	{
 		IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
 
@@ -52,10 +54,16 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 			];
 	}
 
-	IDetailCategoryBuilder& RemoveCategory = InDetailBuilder.EditCategory("Remove", LOCTEXT("Remove", "Remove"), ECategoryPriority::Important);
+	TSharedRef<IPropertyHandle> RemoveProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, Remove));
+	IDetailPropertyRow* RemoveRow = InDetailBuilder.EditDefaultProperty(RemoveProperty);
+	check(RemoveRow);
 
-	RemoveCategory.AddCustomRow(LOCTEXT("Remove", "Remove"))
-		.WholeRowContent()
+	RemoveRow->CustomWidget()
+		.NameContent()
+		[
+			SNew(STextBlock)
+		]
+		.ValueContent()
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("RemoveSubject", "Remove Subject"))
@@ -66,6 +74,48 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 				return FReply::Handled();
 			})
 		];
+
+	IDetailCategoryBuilder& InfoCategory = InDetailBuilder.EditCategory("Information", LOCTEXT("Information", "Information"), ECategoryPriority::Important);
+
+	TSharedRef<IPropertyHandle> StateProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, State));
+	IDetailPropertyRow* StateRow = InDetailBuilder.EditDefaultProperty(StateProperty);
+	check(StateRow);
+
+	TSharedPtr<SWidget> NameWidget, ValueWidget;
+	StateRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	StateRow->CustomWidget()
+		.NameContent()
+		[
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.Padding(0, 4, 0 ,0)
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
+				.Text(FEditorFontGlyphs::Circle)
+				.ColorAndOpacity_Lambda([Settings]()
+				{
+					return Settings->StateLED;
+				})
+			]
+			+SHorizontalBox::Slot()
+			.Padding(5, 0, 0 ,0)
+			.AutoWidth()
+			[
+				NameWidget.ToSharedRef()
+			]
+		]
+		.ValueContent()
+		[
+			ValueWidget.ToSharedRef()
+		];
+
+	TSharedRef<IPropertyHandle> StateLEDProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, StateLED));
+	IDetailPropertyRow* StateLEDRow = InDetailBuilder.EditDefaultProperty(StateLEDProperty);
+	check(StateLEDRow);
+
+	StateLEDRow->Visibility(EVisibility::Hidden);
 }
 
 #undef LOCTEXT_NAMESPACE

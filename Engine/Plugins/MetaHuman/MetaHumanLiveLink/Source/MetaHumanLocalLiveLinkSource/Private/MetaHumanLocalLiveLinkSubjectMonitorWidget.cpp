@@ -4,40 +4,16 @@
 #include "MetaHumanLocalLiveLinkSubjectSettings.h"
 #include "MetaHumanLocalLiveLinkSubject.h"
 
-#include "Widgets/SBoxPanel.h"
-
 #define LOCTEXT_NAMESPACE "MetaHumanLocalLiveLinkSubjectMonitorWidget"
 
 
 
 void SMetaHumanLocalLiveLinkSubjectMonitorWidget::Construct(const FArguments& InArgs, UMetaHumanLocalLiveLinkSubjectSettings* InSettings)
 {
-	Info = SNew(STextBlock);
+	Settings = InSettings;
 
-	StateLED = SNew(STextBlock)
-		.Font(FAppStyle::Get().GetFontStyle("FontAwesome.8"))
-		.Text(FText::FromString(FString(TEXT("\xf111")))); // = FEditorFontGlyphs::Circle but that is an editor module and we need runtime
-
-	StateLED->SetColorAndOpacity(StateColour);
-
-	ChildSlot
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		[
-			Info.ToSharedRef()
-		]
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0, 0, 5, 0)
-		[
-			StateLED.ToSharedRef()
-		]
-	];
-
-	InSettings->UpdateDelegate.AddSP(this, &SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate);
-	InSettings->Subject->SendLatestUpdate();
+	Settings->UpdateDelegate.AddSP(this, &SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate);
+	Settings->Subject->SendLatestUpdate();
 }
 
 void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
@@ -52,22 +28,18 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHu
 	{
 		if (ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok || ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Aborted)
 		{
-			Info->SetText(FText());
+			Settings->State = "Completed";
+			Settings->StateLED = FColor::Green;
 		}
 		else
 		{
-			Info->SetText(FText::FromString(FString::Printf(TEXT("State = Error (%s)"), *InPipelineData->GetErrorNodeMessage())));
-			StateLED->SetColorAndOpacity(FColor::Red);
+			Settings->State = FString::Printf(TEXT("Error (%s)"), *InPipelineData->GetErrorNodeMessage());
+			Settings->StateLED = FColor::Red;
 		}
 	}
 	else
 	{
-		FString InfoString;
-		InfoString += FString::Printf(TEXT("State = %s"), *StateString);
-
-		InfoString += ExtraInfo;
-
-		InfoString += FString::Printf(TEXT("\nFrame = %05d"), InPipelineData->GetFrameNumber());
+		Settings->Frame = FString::Printf(TEXT("%05d"), InPipelineData->GetFrameNumber());
 
 		double Now = FPlatformTime::Seconds();
 
@@ -84,27 +56,15 @@ void SMetaHumanLocalLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::MetaHu
 			FPSCount = 0;
 		}
 
-		InfoString += TEXT("\nFPS = ");
 		if (FPS > 0)
 		{
-			InfoString += FString::Printf(TEXT("%0.2f"), FPS);
+			Settings->FPS = FString::Printf(TEXT("%0.2f"), FPS);
 		}
 		else
 		{
-			InfoString += TEXT("Calculating...");
+			Settings->FPS = TEXT("Calculating...");
 		}
-
-		Info->SetText(FText::FromString(InfoString));
 	}
-}
-
-void SMetaHumanLocalLiveLinkSubjectMonitorWidget::SetState(const FString& InStateString, const FColor& InStateColour, const FString& InExtraInfo)
-{
-	StateString = InStateString;
-	StateColour = InStateColour;
-	ExtraInfo = InExtraInfo;
-
-	StateLED->SetColorAndOpacity(StateColour);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -26,6 +26,8 @@ public:
 
 	GENERATED_BODY()
 
+	UMetaHumanVideoBaseLiveLinkSubjectSettings();
+
 	//~Begin UObject interface
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -41,7 +43,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	bool bHeadStabilization = true;
 
-	UPROPERTY(EditAnywhere, Category = "Monitor", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Image", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	EHyprsenseRealtimeNodeDebugImage MonitorImage = EHyprsenseRealtimeNodeDebugImage::None;
 
 	UPROPERTY(EditAnywhere, Category = "Controls", DisplayName = "Image Rotation", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
@@ -50,7 +52,14 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Controls", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
 	double FocalLength = -1;
 
-	virtual void SetSubject(FMetaHumanLocalLiveLinkSubject* InSubject) override;
-
 	virtual void CaptureNeutralHeadTranslation() override;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "50"))
+	FString Confidence;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "60"))
+	FString Res;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "70"))
+	FString Dropping;
 };

@@ -28,4 +28,19 @@ public:
 
 	UPROPERTY(Transient)
 	bool bHasSubject = false;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "10"))
+	FString State;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "15"))
+	FColor StateLED;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "100"))
+	FString Frame;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "110"))
+	FString FPS;
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = "nocategory", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides))
+	FString Remove;
 };

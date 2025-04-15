@@ -18,7 +18,7 @@ UENUM()
 enum class EHyprsenseRealtimeNodeDebugImage : uint8
 {
 	None = 0,
-	Input,
+	Input UMETA(DisplayName = "Input Video"),
 	FaceDetect,
 	Headpose,
 	Trackers,

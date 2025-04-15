@@ -31,12 +31,23 @@ void FMetaHumanAudioBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 		return;
 	}
 
-	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Monitor", LOCTEXT("Monitor", "Monitor"), ECategoryPriority::Important);
+	IDetailCategoryBuilder& MonitorCategory = InDetailBuilder.EditCategory("Audio", LOCTEXT("Audio", "Audio"), ECategoryPriority::Important);
 
 	TSharedPtr<SMetaHumanLocalLiveLinkSubjectMonitorWidget> LocalLiveLinkSubjectMonitorWidget = SNew(SMetaHumanLocalLiveLinkSubjectMonitorWidget, Settings);
 
-	MonitorCategory.AddCustomRow(LOCTEXT("Monitor", "Monitor"))
-		.WholeRowContent()
+	TSharedRef<IPropertyHandle> LevelProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanAudioBaseLiveLinkSubjectSettings, Level));
+	IDetailPropertyRow* LevelRow = InDetailBuilder.EditDefaultProperty(LevelProperty);
+	check(LevelRow);
+
+	TSharedPtr<SWidget> NameWidget, ValueWidget;
+	LevelRow->GetDefaultWidgets(NameWidget, ValueWidget, false);
+
+	LevelRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
