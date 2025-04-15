@@ -68,11 +68,11 @@ public:
 	bool bImportIntoLevel = false;
 
 	/**  Whether screenshot would be taken at this stage. */
-	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison")
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta=(EditCondition = "bImportIntoLevel"))
 	bool bTakeScreenshot = false;
 
 	/**  Screen Shot Settings */
-	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bTakeScreenshot"))
+	UPROPERTY(EditAnywhere, Category = "Screenshot Comparison", meta = (EditCondition = "bTakeScreenshot && bImportIntoLevel"))
 	FInterchangeTestScreenshotParameters ScreenshotParameters;
 
 	FOnImportTestStepDataChanged OnImportTestStepDataChanged;
