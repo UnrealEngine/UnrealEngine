@@ -1545,6 +1545,9 @@ namespace UM
 
 		/// [PropertyMetadata] Used for edit inline UObject* properties, enables detail class customization for instanced UObject properties.
 		AllowEditInlineCustomization,
+
+		/// [PropertyMetadata] Forcibly hide the asset picker for the pin corresponding to the property.
+		// HidePinAssetPicker, (Commented out so as to avoid duplicate name with version in the Function section, but still show in the property section)
 	};
 
 	// Metadata usable in UPROPERTY for customizing the behavior of Persona and UMG
@@ -1593,8 +1596,10 @@ namespace UM
 		/// This also allows for inline editing of the default value on some types (take FRotator for instance). Only valid for inputs.
 		AutoCreateRefTerm,
 
+		HideAssetPicker UE_DEPRECATED(5.6, "Use HidePinAssetPicker instead."),
+
 		/// [FunctionMetadata] Forcibly hide the asset picker for pins matching any parameter names in this piece of metadata.
-		HideAssetPicker,
+		HidePinAssetPicker,
 
 		/// [FunctionMetadata] This function is an internal implementation detail, used to implement another function or node.  It is never directly exposed in a graph.
 		BlueprintInternalUseOnly,

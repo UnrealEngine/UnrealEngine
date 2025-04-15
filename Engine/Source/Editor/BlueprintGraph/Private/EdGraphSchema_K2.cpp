@@ -204,6 +204,7 @@ const FName FBlueprintMetadata::MD_CallableWithoutWorldContext(TEXT("CallableWit
 const FName FBlueprintMetadata::MD_DevelopmentOnly(TEXT("DevelopmentOnly"));
 const FName FBlueprintMetadata::MD_AutoCreateRefTerm(TEXT("AutoCreateRefTerm"));
 const FName FBlueprintMetadata::MD_HideAssetPicker(TEXT("HideAssetPicker"));
+const FName FBlueprintMetadata::MD_HidePinAssetPicker(TEXT("HidePinAssetPicker"));
 
 const FName FBlueprintMetadata::MD_ShowWorldContextPin(TEXT("ShowWorldContextPin"));
 const FName FBlueprintMetadata::MD_Private(TEXT("BlueprintPrivate"));
@@ -5135,19 +5136,30 @@ bool UEdGraphSchema_K2::ShouldShowAssetPickerForPin(UEdGraphPin* Pin) const
 					if (UFunction* FunctionRef = CallFunctionNode->GetTargetFunction())
 					{
 						const UEdGraphPin* WorldContextPin = CallFunctionNode->FindPin(FunctionRef->GetMetaData(FBlueprintMetadata::MD_WorldContext));
-						bShow = ( WorldContextPin != Pin );
+						bShow = (WorldContextPin != Pin);
 
 						// Check if we have explictly marked this pin as hiding the asset picker
-						const FString& HideAssetPickerMetaData = FunctionRef->GetMetaData(FBlueprintMetadata::MD_HideAssetPicker);
-						if(!HideAssetPickerMetaData.IsEmpty())
+						FString HideAssetPickerMetaData = FunctionRef->GetMetaData(FBlueprintMetadata::MD_HidePinAssetPicker);
+						if (HideAssetPickerMetaData.IsEmpty())
+						{
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							HideAssetPickerMetaData = FunctionRef->GetMetaData(FBlueprintMetadata::MD_HideAssetPicker);
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
+							if (!HideAssetPickerMetaData.IsEmpty())
+							{
+								UE_LOG(LogBlueprint, Warning, TEXT("Use of deprecated meta 'HideAssetPicker' for function %s. Change to HidePinAssetPicker."), *FunctionRef->GetPathName());
+							}
+						}
+
+						if (!HideAssetPickerMetaData.IsEmpty())
 						{
 							TArray<FString> PinNames;
 							HideAssetPickerMetaData.ParseIntoArray(PinNames, TEXT(","), true);
 							const FString PinName = Pin->GetName();
-							for(FString& ParamNameToHide : PinNames)
+							for (FString& ParamNameToHide : PinNames)
 							{
 								ParamNameToHide.TrimStartAndEndInline();
-								if(ParamNameToHide == PinName)
+								if (ParamNameToHide == PinName)
 								{
 									bShow = false;
 									break;
@@ -5156,9 +5168,15 @@ bool UEdGraphSchema_K2::ShouldShowAssetPickerForPin(UEdGraphPin* Pin) const
 						}
 					}
 				}
-				else if (Cast<UK2Node_CreateDelegate>( Pin->GetOwningNode())) 
+				else if (Cast<UK2Node_CreateDelegate>(Pin->GetOwningNode())) 
 				{
 					bShow = false;
+				}
+
+				const FString& Meta = bShow ? Pin->GetOwningNode()->GetPinMetaData(Pin->PinName, FBlueprintMetadata::MD_HidePinAssetPicker) : FString();
+				if (!Meta.IsEmpty())
+				{
+					bShow = !(Meta.Compare("true", ESearchCase::IgnoreCase) == 0);
 				}
 			}
 		}

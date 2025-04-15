@@ -194,8 +194,12 @@ public:
 	/** If true, an unconnected pin will generate a UPROPERTY under the hood to connect as the input, which will be set to the literal value for the pin.  Only valid for reference parameters. */
 	static const FName MD_AutoCreateRefTerm;
 
-	/** The specified parameter should hide the asset picker on the pin, even if it is a valid UObject Asset. */
+	UE_DEPRECATED(5.6, "Use MD_HidePinAssetPicker instead.")
 	static const FName MD_HideAssetPicker;
+
+	/** For functions, the specified parameter should hide the asset picker on the pin, even if it is a valid UObject Asset. */
+	/** For properties, forcibly hide the asset picker for the pin corresponding to the property. */
+	static const FName MD_HidePinAssetPicker;
 
 	/** If true, the hidden world context pin will be visible when the function is placed in a child blueprint of the class. */
 	static const FName MD_ShowWorldContextPin;
