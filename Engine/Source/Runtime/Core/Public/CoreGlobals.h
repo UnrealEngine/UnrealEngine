@@ -834,13 +834,4 @@ namespace UE {
  * on undefined behavior.
  */
 UE_DEPRECATED(5.6, "IsThisNotNull has been deprecated.")
-FORCENOINLINE static bool IsThisNotNull(const void* This, const ANSICHAR* Function)
-{
-	if (This)
-	{
-		return true;
-	}
-
-	UE_LOG(LogCore, Warning, TEXT("'%hs' was called with a null 'this' pointer - this is no longer supported."), Function);
-	return false;
-}
+CORE_API FORCENOINLINE bool IsThisNotNull(const void* This, const ANSICHAR* Function);

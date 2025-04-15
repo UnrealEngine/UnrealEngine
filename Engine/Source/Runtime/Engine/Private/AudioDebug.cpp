@@ -29,7 +29,15 @@
 
 namespace Audio
 {
-	ENGINE_API FString ExtraTracingSoundWaveFilterCVar;
+	FString ExtraTracingSoundWaveFilterCVar;
+
+#if !UE_BUILD_SHIPPING
+	bool MatchesLogFilter(const TCHAR* InName)
+	{
+		return !ExtraTracingSoundWaveFilterCVar.IsEmpty()	// Trivially reject if we have no filter.
+		 && FCString::Stristr(InName, *ExtraTracingSoundWaveFilterCVar);
+	}
+#endif
 }
 
 static FAutoConsoleVariableRef CVarExtraTracingSoundWaveFilter(

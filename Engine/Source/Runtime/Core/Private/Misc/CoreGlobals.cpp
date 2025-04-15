@@ -257,7 +257,7 @@ float				GNearClippingPlane_RenderThread		= 10.0f;				/* Near clipping plane (Re
 
 bool					GExitPurge						= false;
 
-FChunkedFixedUObjectArray* GCoreObjectArrayForDebugVisualizers = nullptr;
+CORE_API FChunkedFixedUObjectArray* GCoreObjectArrayForDebugVisualizers = nullptr;
 
 namespace UE::CoreUObject::Private
 {
@@ -1006,6 +1006,17 @@ bool IsUsingZenPakFileStreaming()
 	return GIsUsingZenPakFileStreaming == 1;
 }
 
+}
+
+bool IsThisNotNull(const void* This, const ANSICHAR* Function)
+{
+	if (This)
+	{
+		return true;
+	}
+
+	UE_LOG(LogCore, Warning, TEXT("'%hs' was called with a null 'this' pointer - this is no longer supported."), Function);
+	return false;
 }
 
 namespace UE::Private

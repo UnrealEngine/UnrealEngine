@@ -9,7 +9,7 @@
 namespace Audio
 {
 	// enum shortener for logging.
-	static const TCHAR* ShortEnumString(const TCHAR* InString)
+	inline const TCHAR* ShortEnumString(const TCHAR* InString)
 	{
 		if (const TCHAR* DoubleColon = FCString::Strstr(InString, TEXT("::")))
 		{
@@ -18,16 +18,11 @@ namespace Audio
 		return InString;
 	}
 	
-	FORCEINLINE bool MatchesLogFilter(const TCHAR* InName)
-	{
 #if UE_BUILD_SHIPPING
-		return false;		// Off for shipping.
+	FORCEINLINE bool MatchesLogFilter(const TCHAR* InName) { return false; } // Off for shipping.
 #else
-		extern ENGINE_API FString ExtraTracingSoundWaveFilterCVar;
-		return !ExtraTracingSoundWaveFilterCVar.IsEmpty()	// Trivially reject if we have no filter.
-		 && FCString::Stristr(InName, *ExtraTracingSoundWaveFilterCVar);
+	ENGINE_API bool MatchesLogFilter(const TCHAR* InName);
 #endif // UE_BUILD_SHIPPING
-	}
 	
 	FORCEINLINE bool MatchesLogFilter(const FName& InName)
 	{

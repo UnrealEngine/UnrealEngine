@@ -3062,11 +3062,14 @@ public:
 		ALLOC_COMMAND(FRHICommandClearUAVUint)(UnorderedAccessViewRHI, Values);
 	}
 
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
+	RHI_API static int32 GetGProfileGPUTransitions();
+#endif
+
 	FORCEINLINE_DEBUGGABLE void BeginTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
 #if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
-		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIBeginTransitions");
+		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GetGProfileGPUTransitions() != 0, "RHIBeginTransitions");
 #endif
 		if (Bypass())
 		{
@@ -3106,8 +3109,7 @@ public:
 	FORCEINLINE_DEBUGGABLE void EndTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
 #if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
-		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIEndTransitions");
+		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GetGProfileGPUTransitions() != 0, "RHIEndTransitions");
 #endif
 		if (Bypass())
 		{

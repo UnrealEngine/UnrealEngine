@@ -138,6 +138,12 @@ CORE_API bool WillNeedAudioVisualData();
 	Runtime.
 -----------------------------------------------------------------------------*/
 
+#if UE_EDITOR
+CORE_API int32 StaticDedicatedServerCheck(); // Internal, use IsRunningDedicatedServer()
+CORE_API int32 StaticGameCheck(); // Internal, use IsRunningGame()
+CORE_API int32 StaticClientOnlyCheck(); // Internal, use IsRunningClientOnly()
+#endif
+
 /**
  * Check to see if this executable was launched as a dedicated server process and should not load client only data.
  * An editor build can be launched with -server to set this to true, but it will be false during single process PlayInEditor mode.
@@ -156,7 +162,6 @@ FORCEINLINE bool IsRunningDedicatedServer()
 	}
 
 #if UE_EDITOR
-	extern CORE_API int32 StaticDedicatedServerCheck();
 	return (StaticDedicatedServerCheck() == 1);
 #else
 	return false;
@@ -182,7 +187,6 @@ FORCEINLINE bool IsRunningGame()
 	}
 
 #if UE_EDITOR
-	extern CORE_API int32 StaticGameCheck();
 	return (StaticGameCheck() == 1);
 #else
 	return false;
@@ -203,7 +207,6 @@ FORCEINLINE bool IsRunningClientOnly()
 	}
 
 #if UE_EDITOR
-	extern CORE_API int32 StaticClientOnlyCheck();
 	return (StaticClientOnlyCheck() == 1);
 #else
 	return false;

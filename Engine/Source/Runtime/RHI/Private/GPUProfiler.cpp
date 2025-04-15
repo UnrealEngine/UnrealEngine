@@ -88,7 +88,7 @@ static TAutoConsoleVariable<int32> GProfileShowEventHistogram(
 	TEXT("Whether the event histogram should be shown."),
 	ECVF_Default);
 
-RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions(
+TAutoConsoleVariable<int32> GProfileGPUTransitions(
 	TEXT("r.ProfileGPU.ShowTransitions"),
 	0,
 	TEXT("Allows profileGPU to display resource transition events."),

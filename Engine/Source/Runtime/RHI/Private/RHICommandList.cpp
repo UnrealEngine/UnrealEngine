@@ -98,6 +98,8 @@ FAutoConsoleTaskPriority CPrio_SceneRenderingTask(
 	ENamedThreads::HighTaskPriority
 );
 
+extern TAutoConsoleVariable<int32> GProfileGPUTransitions;
+
 DECLARE_CYCLE_STAT(TEXT("Parallel Translate"),                 STAT_ParallelTranslate,      STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("RHI Thread Parallel Translate Wait"), STAT_ParallelTranslateWait,  STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("Explicit wait for tasks"),            STAT_ExplicitWait,           STATGROUP_RHICMDLIST);
@@ -1933,6 +1935,13 @@ void FRHICommandListImmediate::EndFrame()
 	check(IsInRenderingThread());
 	GDynamicRHI->RHIEndFrame_RenderThread(*this);
 }
+
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
+int32 FRHIComputeCommandList::GetGProfileGPUTransitions()
+{
+	return GProfileGPUTransitions.GetValueOnAnyThread();
+}
+#endif
 
 void FRHIComputeCommandList::Transition(TArrayView<const FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags)
 {
