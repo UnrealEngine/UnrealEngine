@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Graph/MovieGraphQuickRenderSettings.h"
 #include "HAL/Platform.h"
 
 class UMovieGraphEvaluatedConfig;
@@ -13,6 +14,7 @@ class UMoviePipelineExecutorShot;
 struct MOVIERENDERPIPELINECORE_API FMoviePipelineShotRenderTelemetry
 {
 	bool bIsGraph = false;
+	bool bIsQuickRender = false;
 	bool bUsesDeferred = false;
 	bool bUsesPathTracer = false;
 	bool bUsesPanoramic = false;
@@ -38,12 +40,15 @@ struct MOVIERENDERPIPELINECORE_API FMoviePipelineShotRenderTelemetry
 	// Also remember to track the telemetry in both the graph and legacy.
 };
 
-/** Responsible for sending out telemetry for both Movie Render Queue and Movie Render Graph. */
+/** Responsible for sending out telemetry for Movie Render Queue, Movie Render Graph, and Quick Render. */
 class MOVIERENDERPIPELINECORE_API FMoviePipelineTelemetry
 {
 public:
-	/** Sends out telemetry that captures queue-level information. */
+	/** Sends out telemetry that captures queue-level information. Called by either MRQ or MRG, not Quick Render. */
 	static void SendRendersRequestedTelemetry(const bool bIsLocal, TArray<UMoviePipelineExecutorJob*>&& InJobs);
+
+	/** Sends out telemetry that captures Quick Render information for the provided mode. */
+	static void SendQuickRenderRequestedTelemetry(const EMovieGraphQuickRenderMode QuickRenderMode);
 
 	/** Sends out telemetry that includes information about the shot being rendered (the type of rendering being done, which types of settings/nodes are being used, etc). */
 	static void SendBeginShotRenderTelemetry(UMoviePipelineExecutorShot* InShot, UMovieGraphEvaluatedConfig* InEvaluatedConfig = nullptr);
@@ -52,6 +57,9 @@ public:
 	static void SendEndShotRenderTelemetry(const bool bIsGraph, const bool bWasSuccessful, const bool bWasCanceled);
 
 private:
+	/** Tracks whether the current render request originated from Quick Render. If false, the render originated from a queue in either MRQ or MRG. */
+	inline static bool bIsCurrentRenderRequestQuickRender = false;
+	
 	/** Gets the current session type (Editor, DashGame, Shipping). */
 	static FString GetSessionType();
 

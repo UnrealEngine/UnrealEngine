@@ -16,6 +16,7 @@
 #include "MoviePipelinePIEExecutor.h"
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MoviePipelineQueueSubsystem.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "MovieRenderPipelineSettings.h"
@@ -170,6 +171,8 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 		RestorePreRenderState();
 		PerformPostRenderCleanup();
 	});
+
+	FMoviePipelineTelemetry::SendQuickRenderRequestedTelemetry(InQuickRenderMode);
 
 	// Do the render
 	Subsystem->RenderQueueInstanceWithExecutorInstance(TemporaryQueue.Get(), TemporaryExecutor.Get());

@@ -69,7 +69,7 @@ enum class EMovieGraphQuickRenderPostRenderActionType : uint8
 };
 
 /** The aspects of the viewport that should be applied to the quick render. */
-UENUM(BlueprintType, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(BlueprintType, Flags, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EMovieGraphQuickRenderViewportLookFlags : uint8
 {
 	None		= 0	UMETA(Hidden),

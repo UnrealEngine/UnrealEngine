@@ -5,6 +5,7 @@
 #include "EngineAnalytics.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphQuickRenderSettings.h"
 #include "MoviePipelineBlueprintLibrary.h"
 #include "MoviePipelineQueue.h"
 
@@ -14,6 +15,8 @@
 
 void FMoviePipelineTelemetry::SendRendersRequestedTelemetry(const bool bIsLocal, TArray<UMoviePipelineExecutorJob*>&& InJobs)
 {
+	bIsCurrentRenderRequestQuickRender = false;
+	
 	if (!FEngineAnalytics::IsAvailable())
 	{
 		return;
@@ -59,6 +62,30 @@ void FMoviePipelineTelemetry::SendRendersRequestedTelemetry(const bool bIsLocal,
 	FEngineAnalytics::GetProvider().RecordEvent(TEXT("MoviePipeline.RendersRequested"), EventAttributes);
 }
 
+void FMoviePipelineTelemetry::SendQuickRenderRequestedTelemetry(const EMovieGraphQuickRenderMode QuickRenderMode)
+{
+	bIsCurrentRenderRequestQuickRender = true;
+	
+	if (!FEngineAnalytics::IsAvailable())
+	{
+		return;
+	}
+
+	UMovieGraphQuickRenderModeSettings* ModeSettings = UMovieGraphQuickRenderSettings::GetSavedQuickRenderModeSettings(QuickRenderMode);
+
+	TArray<FAnalyticsEventAttribute> EventAttributes;
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Mode"),
+		StaticEnum<EMovieGraphQuickRenderMode>()->GetNameStringByValue(static_cast<int64>(QuickRenderMode))));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("PlayAfterRenderMode"),
+		StaticEnum<EMovieGraphQuickRenderPostRenderActionType>()->GetNameStringByValue(static_cast<int64>(ModeSettings->PostRenderBehavior))));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("ViewportLookFlags"),
+		StaticEnum<EMovieGraphQuickRenderViewportLookFlags>()->GetValueOrBitfieldAsString(ModeSettings->ViewportLookFlags)));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SequencerFrameRange"),
+		StaticEnum<EMovieGraphQuickRenderFrameRangeType>()->GetNameStringByValue(static_cast<int64>(ModeSettings->FrameRangeType))));
+
+	FEngineAnalytics::GetProvider().RecordEvent(TEXT("MoviePipeline.QuickRenderRequested"), EventAttributes);
+}
+
 /** Sends out telemetry that includes information about the shot being rendered (the type of rendering being done, which types of settings/nodes are being used, etc). */
 void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(UMoviePipelineExecutorShot* InShot, UMovieGraphEvaluatedConfig* InEvaluatedConfig)
 {
@@ -73,6 +100,7 @@ void FMoviePipelineTelemetry::SendBeginShotRenderTelemetry(UMoviePipelineExecuto
 	
 	TArray<FAnalyticsEventAttribute> EventAttributes;
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("IsGraph"), ShotRenderTelemetry.bIsGraph));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("IsQuickRender"), ShotRenderTelemetry.bIsQuickRender));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesDeferred"), ShotRenderTelemetry.bUsesDeferred));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesPathTracer"), ShotRenderTelemetry.bUsesPathTracer));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("UsesPanoramic"), ShotRenderTelemetry.bUsesPanoramic));
@@ -107,6 +135,7 @@ void FMoviePipelineTelemetry::SendEndShotRenderTelemetry(const bool bIsGraph, co
 
 	TArray<FAnalyticsEventAttribute> EventAttributes;
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("IsGraph"), bIsGraph));
+	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("IsQuickRender"), bIsCurrentRenderRequestQuickRender));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("WasSuccessful"), bWasSuccessful));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("WasCanceled"), bWasCanceled));
 
@@ -137,6 +166,7 @@ FMoviePipelineShotRenderTelemetry FMoviePipelineTelemetry::GatherShotRenderTelem
 {
 	FMoviePipelineShotRenderTelemetry Telemetry;
 	Telemetry.bIsGraph = true;
+	Telemetry.bIsQuickRender = bIsCurrentRenderRequestQuickRender;
 
 	const FIntPoint Resolution = UMovieGraphBlueprintLibrary::GetOverscannedResolution(InEvaluatedConfig);
 	Telemetry.ResolutionX = Resolution.X;
