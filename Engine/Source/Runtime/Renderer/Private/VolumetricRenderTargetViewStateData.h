@@ -35,9 +35,18 @@ public:
 		PreViewExposure = ViewExposure;
 	}
 
-	float GetPrevViewExposure()
+	float GetPrevViewExposure() const 
 	{
 		return PreViewExposure;
+	}
+
+	void SetStartTracingDistance(float InStartTracingDistance)
+	{
+		StartTracingDistance = InStartTracingDistance;
+	}
+	float GetStartTracingDistance() const
+	{
+		return StartTracingDistance;
 	}
 
 	FRDGTextureRef GetOrCreateVolumetricTracingRT(FRDGBuilder& GraphBuilder);
@@ -97,6 +106,7 @@ private:
 	bool bHoldoutValid;
 	bool bValid;
 	float PreViewExposure;
+	float StartTracingDistance;	// The distance at which the tracing starts, and thus the composition can be clipped for pixel closer to that distance.
 
 	int32 FrameId;
 	uint32 NoiseFrameIndex;	// This is only incremented once all Volumetric render target samples have been iterated

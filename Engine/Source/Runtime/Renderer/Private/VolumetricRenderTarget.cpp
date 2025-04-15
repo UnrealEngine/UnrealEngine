@@ -184,6 +184,7 @@ FVolumetricRenderTargetViewStateData::FVolumetricRenderTargetViewStateData()
 	, bHoldoutValid(false)
 	, bValid(false)
 	, PreViewExposure(1.0f)
+	, StartTracingDistance(0.0f)
 	, FrameId(0)
 	, NoiseFrameIndex(0)
 	, NoiseFrameIndexModPattern(0)
@@ -236,6 +237,7 @@ void FVolumetricRenderTargetViewStateData::Initialise(
 		bFirstTimeUsed = false;
 		bHistoryValid = false;
 		PreViewExposure = 1.0f;
+		StartTracingDistance = 0.0f;
 		FrameId = 0;
 		NoiseFrameIndex = 0;
 		NoiseFrameIndexModPattern = 0;
@@ -322,6 +324,7 @@ void FVolumetricRenderTargetViewStateData::Reset()
 	bHoldoutValid = false;
 	bValid = false;
 	PreViewExposure = 1.0f;
+	StartTracingDistance = 0.0f;
 	FrameId = 0;
 	NoiseFrameIndex = 0;
 	NoiseFrameIndexModPattern = 0;
@@ -887,6 +890,7 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 		SHADER_PARAMETER(uint32, ForwardShadingEnable)
 		SHADER_PARAMETER(uint32, OutputAlphaHoldout)
+		SHADER_PARAMETER(float, VolumeTracingStartDistanceFromCamera)
 		SHADER_PARAMETER(float, UvOffsetSampleAcceptanceWeight)
 		SHADER_PARAMETER(FVector4f, VolumetricTextureSizeAndInvSize)
 		SHADER_PARAMETER(FVector2f, FullResolutionToVolumetricBufferResolutionScale)
@@ -1056,6 +1060,7 @@ void ComposeVolumetricRenderTargetOverScene(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
 		PassParameters->OutputAlphaHoldout = 0;
 		PassParameters->ForwardShadingEnable = bForwardShading ? 1 : 0;
+		PassParameters->VolumeTracingStartDistanceFromCamera = VolumetricCloudRT.GetStartTracingDistance();
 		FVector2f DummyUVScale;
 		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 
@@ -1178,6 +1183,7 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
 		PassParameters->OutputAlphaHoldout = 0;
 		PassParameters->ForwardShadingEnable = 0;
+		PassParameters->VolumeTracingStartDistanceFromCamera = VolumetricCloudRT.GetStartTracingDistance();
 
 		if (bShouldVolumetricCloudsApplyFogDuringReconstruction)
 		{
@@ -1260,6 +1266,7 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(ViewInfo);
 		PassParameters->OutputAlphaHoldout = 0;
 		PassParameters->ForwardShadingEnable = 0;
+		PassParameters->VolumeTracingStartDistanceFromCamera = VolumetricCloudRT.GetStartTracingDistance();;
 		FVector2f DummyUVScale;
 		GetTextureSafeUvCoordBound(VolumetricViewRect, PassParameters->VolumetricTexture, PassParameters->VolumetricTextureValidCoordRect, PassParameters->VolumetricTextureValidUvRect, DummyUVScale);
 

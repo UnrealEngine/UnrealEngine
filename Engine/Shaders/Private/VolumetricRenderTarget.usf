@@ -544,6 +544,7 @@ uint4 VolumetricTextureValidCoordRect;
 float4 VolumetricTextureValidUvRect;
 uint ForwardShadingEnable;
 uint OutputAlphaHoldout;
+float VolumeTracingStartDistanceFromCamera;
 
 #if PERMUTATION_RENDER_UNDERWATER_BUFFER || PERMUTATION_COMPOSE_WITH_WATER
 Texture2D WaterLinearDepthTexture;
@@ -802,6 +803,13 @@ void ComposeVolumetricRTOverScenePS(
 	float PixelDistanceFromView = length(PrimaryView.TranslatedWorldCameraOrigin - ScreenTranslatedWorldPosition);
 	float PixelDistanceFromViewKm = PixelDistanceFromView * CENTIMETER_TO_KILOMETER;
 
+	if (PixelDistanceFromViewKm < VolumeTracingStartDistanceFromCamera)
+	{
+		// This pixel is closer to the start tracing distance so simple discard it.
+		// This also allows to easily remove cloud leaking on forground meshes.
+		clip(-1.0f);
+		return;
+	}
 
 
 #if PERMUTATION_COMPOSE_WITH_WATER

@@ -2749,6 +2749,7 @@ bool FSceneRenderer::RenderVolumetricCloud(
 				if (bShouldViewRenderVolumetricCloudRenderTarget)
 				{
 					FVolumetricRenderTargetViewStateData& VRT = ViewInfo.ViewState->VolumetricCloudRenderTarget;
+					VRT.SetStartTracingDistance(CloudSceneProxy.TracingStartDistanceFromCamera);
 					DestinationRT = VRT.GetOrCreateVolumetricTracingRT(GraphBuilder);
 					DestinationRTDepth = VRT.GetOrCreateVolumetricTracingRTDepth(GraphBuilder);
 
