@@ -782,6 +782,13 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 	const FUEImageDataType& Input = InPipelineData->GetData<FUEImageDataType>(Pins[0]);
 	const bool bIsNeutralFrame = InPipelineData->GetData<bool>(Pins[1]);
 	float FocalLengthCopy = GetFocalLength();
+	if (FocalLengthCopy < 0)
+	{
+		// Assume a 60 degree field of view if no focal length is set.
+		constexpr float Tan30Times2 = 0.5774f * 2.f;
+		FocalLengthCopy = FMath::Sqrt((float) (Input.Width * Input.Width + Input.Height * Input.Height)) / Tan30Times2;
+	}
+
 	FFrameAnimationData AnimOut;
 	FUEImageDataType DebugImageOut;
 	EHyprsenseRealtimeNodeState State = EHyprsenseRealtimeNodeState::Unknown;
