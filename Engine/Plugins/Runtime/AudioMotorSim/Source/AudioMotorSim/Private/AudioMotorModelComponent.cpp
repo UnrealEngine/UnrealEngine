@@ -219,6 +219,20 @@ void UAudioMotorModelComponent::RemoveMotorSimComponent(TScriptInterface<IAudioM
 	}
 }
 
+void UAudioMotorModelComponent::ConfigureMotorSimComponents(const TArray<FInstancedStruct>& InConfigData)
+{
+	for(const FInstancedStruct& ConfigData : InConfigData)
+	{
+		for(FMotorSimEntry& SimComponent : SimComponents)
+		{
+			if(SimComponent.Sim)
+			{
+				SimComponent.Sim->ConfigMotorSim(ConfigData);
+			}
+		}
+	}
+}
+
 void UAudioMotorModelComponent::RemoveAllMotorSimComponents()
 {
 	StopOutput();

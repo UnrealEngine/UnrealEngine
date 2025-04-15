@@ -2,7 +2,10 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "AudioMotorSimConfigData.h"
 #include "AudioMotorSimTypes.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "AudioMotorModelComponent.generated.h"
 
 class IAudioMotorSim;
@@ -54,9 +57,12 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
 	void RemoveMotorSimComponent(TScriptInterface<IAudioMotorSim> InComponent);
-
+	
 	UFUNCTION(BlueprintCallable, Category = MotorModel)
 	void RemoveAllMotorSimComponents();
+
+	UFUNCTION(BlueprintCallable, Category = MotorModel)
+	void ConfigureMotorSimComponents(const TArray<FInstancedStruct>& InConfigData);
 	
 	UFUNCTION(BlueprintPure, Category = State)
 	float GetRpm() const { return CachedRuntimeContext.Rpm; }

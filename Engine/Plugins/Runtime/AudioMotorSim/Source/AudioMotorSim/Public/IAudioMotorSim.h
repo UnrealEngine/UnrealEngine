@@ -3,8 +3,11 @@
 
 #include "AudioMotorSimTypes.h"
 #include "Components/ActorComponent.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "IAudioMotorSim.generated.h"
 
+struct FAudioMotorSimConfigData;
 struct FAudioMotorSimInputContext;
 struct FAudioMotorSimRuntimeContext;
 
@@ -27,6 +30,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "AudioMotorSim")
 	virtual bool GetEnabled() { return false; }
+
+	UFUNCTION(BlueprintCallable, Category = "AudioMotorSim")
+	virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) {};
 };
 
 UCLASS(Abstract, Blueprintable, EditInlineNew, Category = "AudioMotorSim", hideCategories = (Activation, AssetUserData, ComponentReplication, Cooking, Navigation, Replication, Tags, Variable), meta=(BlueprintSpawnableComponent))
@@ -44,7 +50,7 @@ public:
 	virtual void Reset() override;
 
 	virtual bool GetEnabled() override { return bEnabled; }
-
+	
 	/* Called every tick that this component is being updated. Use "Set Members in Struct" to update values for future components in the chain. The return value does nothing.
 	* @param Input			Holds values which are not saved between update frames which represent input to the simulation
 	* @param RuntimeInfo	Holds values which are saved between update frames to represent the output or state of the simulation
@@ -60,6 +66,8 @@ public:
 	// controls whether this will run its update function
 	UFUNCTION(BlueprintCallable, Category="AudioMotorSim")
 	void SetEnabled(bool bNewEnabled);
+
+	virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) override;
 
 #if WITH_EDITORONLY_DATA
 	// Input data after running this component

@@ -2,6 +2,8 @@
 #pragma once
 
 #include "IAudioMotorSim.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "MotorPhysicsSimComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnGearChanged, int32, NewGear);
@@ -75,6 +77,8 @@ public:
 	FOnGearChanged OnGearChangedEvent;
 
 	virtual void Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo) override;
+
+	virtual void ConfigMotorSim(const FInstancedStruct& InConfigData) override;
 
 private:
 	float CalcRpm(const float InGearRatio, const float InSpeed) const;

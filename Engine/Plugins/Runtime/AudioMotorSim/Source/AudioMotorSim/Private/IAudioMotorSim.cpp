@@ -2,6 +2,8 @@
 
 #include "IAudioMotorSim.h"
 
+#include "AudioMotorSimConfigData.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IAudioMotorSim)
 
 UAudioMotorSim::UAudioMotorSim(const FObjectInitializer& ObjectInitializer)
@@ -54,6 +56,13 @@ void UAudioMotorSimComponent::Reset()
 void UAudioMotorSimComponent::SetEnabled(bool bNewEnabled)
 {
 	bEnabled = bNewEnabled;
+}
+
+void UAudioMotorSimComponent::ConfigMotorSim(const FInstancedStruct& InConfigData)
+{
+	IAudioMotorSim::ConfigMotorSim(InConfigData);
+
+	ensureMsgf(InConfigData.GetPtr<FAudioMotorSimConfigData>(), TEXT("Expected instance struct of being a FAudioMotorSimConfigData type"));
 }
 
 #if WITH_EDITORONLY_DATA

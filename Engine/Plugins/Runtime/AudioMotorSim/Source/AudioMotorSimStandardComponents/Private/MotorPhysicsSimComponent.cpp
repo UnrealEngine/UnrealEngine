@@ -3,8 +3,10 @@
 #include "MotorPhysicsSimComponent.h"
 #include "AudioMotorSimLogs.h"
 #include "AudioMotorSimTypes.h"
+#include "StandardAudioMotorSimConfigDataTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotorPhysicsSimComponent)
+
 void UMotorPhysicsSimComponent::Update(FAudioMotorSimInputContext& Input, FAudioMotorSimRuntimeContext& RuntimeInfo)
 {
 	if(ensure(Weight > 0.f && EngineGearRatio > 0.f) == false)
@@ -72,6 +74,18 @@ void UMotorPhysicsSimComponent::Update(FAudioMotorSimInputContext& Input, FAudio
 	RuntimeInfo.Rpm = FMath::FInterpTo(RuntimeInfo.Rpm, Rpm, Input.DeltaTime, RpmInterpSpeed);
 
 	Super::Update(Input, RuntimeInfo);
+}
+
+void UMotorPhysicsSimComponent::ConfigMotorSim(const FInstancedStruct& InConfigData)
+{
+	Super::ConfigMotorSim(InConfigData);
+
+	if(const FMotorPhysicsSimConfigData* MotorPhysicsSimConfigData = InConfigData.GetPtr<FMotorPhysicsSimConfigData>())
+	{
+		Weight = MotorPhysicsSimConfigData->Weight;
+		EngineTorque = MotorPhysicsSimConfigData->EngineTorque;
+		BrakingHorsePower = MotorPhysicsSimConfigData->BrakingHorsePower;
+	}
 }
 
 float UMotorPhysicsSimComponent::CalcRpm(const float InGearRatio, const float InSpeed) const
