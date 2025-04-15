@@ -2283,7 +2283,7 @@ typedef TEOSCallback<EOS_Connect_OnQueryProductUserIdMappingsCallback, EOS_Conne
  *
  * @return true if the operation was successful, false otherwise
  */
-bool FUserManagerEOS::GetEpicAccountIdFromProductUserId(int32 LocalUserNum, const EOS_ProductUserId& ProductUserId, EOS_EpicAccountId& OutEpicAccountId) const
+bool FUserManagerEOS::GetEpicAccountIdFromProductUserId(int32 LocalUserNum, const EOS_ProductUserId& ProductUserId, EOS_EpicAccountId& OutEpicAccountId, FOnlineError& Error) const
 {
 	bool bResult = false;
 
@@ -2306,6 +2306,8 @@ bool FUserManagerEOS::GetEpicAccountIdFromProductUserId(int32 LocalUserNum, cons
 	else
 	{
 		UE_LOG_ONLINE(Verbose, TEXT("[FUserManagerEOS::GetEpicAccountIdFromProductUserId] EOS_Connect_GetProductUserIdMapping not successful for ProductUserId (%s). Finished with EOS_EResult %s"), *LexToString(ProductUserId), *LexToString(Result));
+		
+		Error = FOnlineError(LexToString(Result));
 	}
 
 	return bResult;
@@ -2315,8 +2317,8 @@ void FUserManagerEOS::ResolveUniqueNetId(int32 LocalUserNum, const EOS_ProductUs
 {
 	TArray<EOS_ProductUserId> ProductUserIds = { const_cast<EOS_ProductUserId>(ProductUserId) };
 
-	FResolveUniqueNetIdsCallback GroupCallback = [ProductUserId, OriginalCallback = Callback](TMap<EOS_ProductUserId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds) {
-		OriginalCallback(ResolvedUniqueNetIds[ProductUserId]);
+	FResolveUniqueNetIdsCallback GroupCallback = [ProductUserId, OriginalCallback = Callback](TMap<EOS_ProductUserId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds, const FOnlineError& Error) {
+		OriginalCallback(ResolvedUniqueNetIds[ProductUserId], Error);
 	};
 
 	ResolveUniqueNetIds(LocalUserNum, ProductUserIds, GroupCallback);
@@ -2327,12 +2329,14 @@ void FUserManagerEOS::ResolveUniqueNetIds(int32 LocalUserNum, const TArray<EOS_P
 	TMap<EOS_ProductUserId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds;
 	TArray<EOS_ProductUserId> ProductUserIdsToResolve;
 
+	FOnlineError Error; // Defaults to Success
+
 	for (const EOS_ProductUserId& ProductUserId : ProductUserIds)
 	{
 		EOS_EpicAccountId EpicAccountId;
 
 		// We check first if the Product User Id has already been queried, which would allow us to retrieve its Epic Account Id directly
-		if (GetEpicAccountIdFromProductUserId(LocalUserNum, ProductUserId, EpicAccountId))
+		if (GetEpicAccountIdFromProductUserId(LocalUserNum, ProductUserId, EpicAccountId, Error))
 		{
 			const FUniqueNetIdEOSRef UniqueNetId = FUniqueNetIdEOSRegistry::FindOrAdd(EpicAccountId, ProductUserId);
 
@@ -2355,10 +2359,12 @@ void FUserManagerEOS::ResolveUniqueNetIds(int32 LocalUserNum, const TArray<EOS_P
 		QueryProductUserIdMappingsOptions.ProductUserIdCount = ProductUserIdsToResolve.Num();
 
 		FConnectQueryProductUserIdMappingsCallback* CallbackObj = new FConnectQueryProductUserIdMappingsCallback(FUserManagerEOSConstWeakPtr(AsShared()));
-		CallbackObj->CallbackLambda = [this, LocalUserNum, ProductUserIdsToResolve, ResolvedUniqueNetIds = MoveTemp(ResolvedUniqueNetIds), Callback](const EOS_Connect_QueryProductUserIdMappingsCallbackInfo* Data) mutable
+		CallbackObj->CallbackLambda = [this, LocalUserNum, ProductUserIdsToResolve, ResolvedUniqueNetIds = MoveTemp(ResolvedUniqueNetIds), Callback, Error](const EOS_Connect_QueryProductUserIdMappingsCallbackInfo* Data) mutable
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
+				Error = FOnlineError(LexToString(Data->ResultCode));
+
 				UE_LOG_ONLINE(Verbose, TEXT("[FUserManagerEOS::ResolveUniqueNetIds] EOS_Connect_QueryProductUserIdMappings not successful for user (%s). Finished with EOS_EResult %s."), *LexToString(Data->LocalUserId), *LexToString(Data->ResultCode));
 			}
 
@@ -2366,38 +2372,38 @@ void FUserManagerEOS::ResolveUniqueNetIds(int32 LocalUserNum, const TArray<EOS_P
 			{
 				EOS_EpicAccountId EpicAccountId = nullptr;
 
-				GetEpicAccountIdFromProductUserId(LocalUserNum, ProductUserId, EpicAccountId);
+				GetEpicAccountIdFromProductUserId(LocalUserNum, ProductUserId, EpicAccountId, Error);
 
 				const FUniqueNetIdEOSRef UniqueNetId = FUniqueNetIdEOSRegistry::FindOrAdd(EpicAccountId, ProductUserId);
 
 				ResolvedUniqueNetIds.Add(ProductUserId, UniqueNetId);
 			}
 
-			Callback(ResolvedUniqueNetIds);
+			Callback(ResolvedUniqueNetIds, Error);
 		};
 
 		EOS_Connect_QueryProductUserIdMappings(EOSSubsystem->ConnectHandle, &QueryProductUserIdMappingsOptions, CallbackObj, CallbackObj->GetCallbackPtr());
 	}
 	else
 	{
-		EOSSubsystem->ExecuteNextTick([Callback, ResolvedUniqueNetIds]()
+		EOSSubsystem->ExecuteNextTick([Callback, ResolvedUniqueNetIds, Error]()
 			{
-				Callback(ResolvedUniqueNetIds);
+				Callback(ResolvedUniqueNetIds, Error);
 			});
 	}
 }
 
 void FUserManagerEOS::ResolveUniqueNetId(int32 LocalUserNum, const EOS_EpicAccountId& EpicAccountId, const FResolveUniqueNetIdCallback& Callback)
 {
-	const FResolveEpicAccountIdsCallback GroupCallback = [LocalUserNum, EpicAccountId, OriginalCallback = Callback](bool bWasSuccessful, TMap<EOS_EpicAccountId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds, FString ErrorStr) {
+	const FResolveEpicAccountIdsCallback GroupCallback = [LocalUserNum, EpicAccountId, OriginalCallback = Callback](bool bWasSuccessful, TMap<EOS_EpicAccountId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds, const FOnlineError& Error) {
 		if (bWasSuccessful)
 		{
-			OriginalCallback(ResolvedUniqueNetIds[EpicAccountId]);
+			OriginalCallback(ResolvedUniqueNetIds[EpicAccountId], Error);
 		}
 		else
 		{
-			UE_LOG_ONLINE(Error, TEXT("Unable to ResolveUniqueNetId for %d  %s"), LocalUserNum, *ErrorStr);
-			OriginalCallback(FUniqueNetIdEOS::EmptyId());
+			UE_LOG_ONLINE(Error, TEXT("Unable to ResolveUniqueNetId for %d  %s"), LocalUserNum, *Error.ToLogString());
+			OriginalCallback(FUniqueNetIdEOS::EmptyId(), Error);
 		}
 	};
 
@@ -2444,14 +2450,14 @@ void FUserManagerEOS::ResolveUniqueNetIds(int32 LocalUserNum, const TArray<EOS_E
 					}
 				}
 
-				Callback(bWasSuccessful, ResolvedUniqueNetIds, Error);
+				Callback(bWasSuccessful, ResolvedUniqueNetIds, FOnlineError(Error));
 			}));
 	}
 	else
 	{
 		EOSSubsystem->ExecuteNextTick([Callback, ResolvedUniqueNetIds = MoveTemp(ResolvedUniqueNetIds)]()
 			{
-				Callback(true, ResolvedUniqueNetIds, FString());
+				Callback(true, ResolvedUniqueNetIds, FOnlineError(EOnlineErrorResult::InvalidCreds));
 			});
 	}
 }
@@ -3002,7 +3008,7 @@ FOnlineFriendEOSRef FUserManagerEOS::AddFriend(int32 LocalUserNum, const FUnique
 
 void FUserManagerEOS::AddRemotePlayer(int32 LocalUserNum, EOS_EpicAccountId EpicAccountId, const FRemoteUserProcessedCallback& Callback)
 {
-	const FResolveUniqueNetIdCallback IdResolutionCallback = [this, LocalUserNum, EpicAccountId, Callback](FUniqueNetIdEOSRef ResolvedUniqueNetId) mutable
+	const FResolveUniqueNetIdCallback IdResolutionCallback = [this, LocalUserNum, EpicAccountId, Callback](FUniqueNetIdEOSRef ResolvedUniqueNetId, const FOnlineError& Error) mutable
 	{
 		const FOnlineUserEOSRef AttributeRef = MakeShareable(new FOnlineUserEOS(ResolvedUniqueNetId, *EOSSubsystem));
 
@@ -3017,7 +3023,7 @@ void FUserManagerEOS::AddRemotePlayer(int32 LocalUserNum, EOS_EpicAccountId Epic
 
 void FUserManagerEOS::AddRemotePlayers(int32 LocalUserNum, TArray<EOS_EpicAccountId> EpicAccountIds, const FRemoteUsersProcessedCallback& Callback)
 {
-	const FResolveEpicAccountIdsCallback IdResolutionCallback = [this, LocalUserNum, EpicAccountIds, Callback](bool bWasSuccessful, TMap<EOS_EpicAccountId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds, FString ErrorStr) mutable
+	const FResolveEpicAccountIdsCallback IdResolutionCallback = [this, LocalUserNum, EpicAccountIds, Callback](bool bWasSuccessful, TMap<EOS_EpicAccountId, FUniqueNetIdEOSRef> ResolvedUniqueNetIds, const FOnlineError& Error) mutable
 	{
 		if (!ResolvedUniqueNetIds.IsEmpty())
 		{
@@ -3057,7 +3063,7 @@ void FUserManagerEOS::AddRemotePlayers(int32 LocalUserNum, TArray<EOS_EpicAccoun
 		{
 			// If the list is empty, we still need to execute the callback
 			TArray<FUniqueNetIdEOSRef> EmptyIdArray;
-			Callback(bWasSuccessful, EmptyIdArray, ErrorStr);
+			Callback(bWasSuccessful, EmptyIdArray, Error.ToLogString());
 		}			
 	};
 
