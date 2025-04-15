@@ -36,6 +36,10 @@ namespace Horde.Commands.Compute
 		[CommandLine("-Cluster")]
 		[Description("Name of the cluster to run the task on.")]
 		public string ClusterId { get; set; } = "default";
+		
+		[CommandLine("-Pool")]
+		[Description("ID of pool to run this task in")]
+		public string? Pool { get; set; }
 
 		[CommandLine("-Requirements=")]
 		[Description("Query string to select the agent to run on")]
@@ -101,6 +105,12 @@ namespace Horde.Commands.Compute
 			if (Requirements != null)
 			{
 				requirements = new Requirements(Condition.Parse(Requirements));
+			}
+			
+			if (Pool != null)
+			{
+				requirements ??= new Requirements();
+				requirements.Pool = Pool;
 			}
 
 			ConnectionMetadataRequest cmr = new();
