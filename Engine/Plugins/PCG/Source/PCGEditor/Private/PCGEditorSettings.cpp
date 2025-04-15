@@ -45,6 +45,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	BaseTextureDataPinColor = FLinearColor(0.81f, 0.28f, 0.22f);
 	TextureDataPinColor = FLinearColor(0.79f, 0.08f, 0.01f);
 	RenderTargetDataPinColor = FLinearColor(0.8f, 0.18f, 0.12f);
+	VirtualTextureDataPinColor = FLinearColor(0.8f, 0.48f, 0.22f);
 	VolumeDataPinColor = FLinearColor(0.79f, 0.06f, 0.5f);
 	PrimitiveDataPinColor = FLinearColor(0.22f, 0.05f, 1.0f);
 	DynamicMeshPinColor = FLinearColor(0.42f, 0.25f, 1.0f);
@@ -141,6 +142,10 @@ FLinearColor UPCGEditorSettings::GetPinColor(const FEdGraphPinType& PinType) con
 		else if (PinType.PinSubCategory == FPCGEditorCommon::RenderTargetDataType)
 		{
 			return RenderTargetDataPinColor;
+		}
+		else if (PinType.PinSubCategory == FPCGEditorCommon::VirtualTextureDataType)
+		{
+			return VirtualTextureDataPinColor;
 		}
 		else if (PinType.PinSubCategory == FPCGEditorCommon::SurfaceDataType)
 		{

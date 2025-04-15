@@ -1,17 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define NUM_VIRTUALTEXTURE_SAMPLES 1
-// Workaround for unbound View uniform buffer. This pattern is used elsewhere in the engine as well.
-#define VT_DISABLE_VIEW_UNIFORM_BUFFER 1
-
-#include "/Engine/Private/VirtualTextureCommon.ush"
-#include "/Engine/Private/Landscape/LandscapeCommon.ush"
-
-// Mirrored from FPCGLandscapeDataProviderProxy::ENormalUnpackType
-#define VIRTUAL_TEXTURE_UNPACK_NORMAL_NONE 0
-#define VIRTUAL_TEXTURE_UNPACK_NORMAL_BC3BC3 1
-#define VIRTUAL_TEXTURE_UNPACK_NORMAL_BC5BC1 2
-#define VIRTUAL_TEXTURE_UNPACK_NORMAL_B5G6R5 3
+#include "/Plugin/PCG/Private/PCGVirtualTextureCommon.ush"
 
 // Height RVT
 Texture2D			{DataInterfaceName}_HeightVirtualTexture;
@@ -20,7 +9,7 @@ Texture2D<uint>		{DataInterfaceName}_HeightVirtualTexturePageTableIndirection;
 uint				{DataInterfaceName}_HeightVirtualTextureAdaptive;
 SamplerState		{DataInterfaceName}_HeightVirtualTextureSampler;
 float3				{DataInterfaceName}_HeightVirtualTextureLWCTile;
-float4x4			{DataInterfaceName}_HeightVirtualTextureWorldToUvTransform;
+float4x4			{DataInterfaceName}_HeightVirtualTextureWorldToUVTransform;
 uint				{DataInterfaceName}_HeightVirtualTextureEnabled;
 uint4				{DataInterfaceName}_HeightVirtualTexturePackedUniform0;
 uint4				{DataInterfaceName}_HeightVirtualTexturePackedUniform1;
@@ -35,7 +24,7 @@ uint				{DataInterfaceName}_NormalVirtualTextureAdaptive;
 SamplerState		{DataInterfaceName}_NormalVirtualTexture0Sampler;
 SamplerState		{DataInterfaceName}_NormalVirtualTexture1Sampler;
 float3				{DataInterfaceName}_NormalVirtualTextureLWCTile;
-float4x4			{DataInterfaceName}_NormalVirtualTextureWorldToUvTransform;
+float4x4			{DataInterfaceName}_NormalVirtualTextureWorldToUVTransform;
 uint4				{DataInterfaceName}_NormalVirtualTexturePackedUniform0;
 uint4				{DataInterfaceName}_NormalVirtualTexturePackedUniform1;
 uint4				{DataInterfaceName}_NormalVirtualTextureUniforms0;
@@ -50,7 +39,7 @@ Texture2D<uint>		{DataInterfaceName}_BaseColorVirtualTexturePageTableIndirection
 uint				{DataInterfaceName}_BaseColorVirtualTextureAdaptive;
 SamplerState		{DataInterfaceName}_BaseColorVirtualTextureSampler;
 float3				{DataInterfaceName}_BaseColorVirtualTextureLWCTile;
-float4x4			{DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform;
+float4x4			{DataInterfaceName}_BaseColorVirtualTextureWorldToUVTransform;
 uint				{DataInterfaceName}_BaseColorVirtualTextureUnpackSRGB;
 uint				{DataInterfaceName}_BaseColorVirtualTextureUnpackYCoCg;
 uint				{DataInterfaceName}_BaseColorVirtualTextureEnabled;
@@ -63,40 +52,40 @@ Texture2D			{DataInterfaceName}_CollisionHeightTexture;
 SamplerState		{DataInterfaceName}_CollisionHeightTextureSampler;
 uint				{DataInterfaceName}_CollisionHeightTextureEnabled;
 float3				{DataInterfaceName}_CollisionHeightTextureLWCTile;
-float4x4			{DataInterfaceName}_CollisionHeightTextureWorldToUvTransform;
-float4x4			{DataInterfaceName}_CollisionHeightTextureUvToWorldTransform;
-float4				{DataInterfaceName}_CollisionHeightTextureUvScaleBias;
+float4x4			{DataInterfaceName}_CollisionHeightTextureWorldToUVTransform;
+float4x4			{DataInterfaceName}_CollisionHeightTextureUVToWorldTransform;
+float4				{DataInterfaceName}_CollisionHeightTextureUVScaleBias;
 int2				{DataInterfaceName}_CollisionHeightTextureDimension;
 
 // Misc parameters
 float2				{DataInterfaceName}_LandscapeGridSize;
 
-float2 GetCollisionHeightTextureUv_{DataInterfaceName}(float3 InWorldPos)
+float2 GetCollisionHeightTextureUV_{DataInterfaceName}(float3 InWorldPos)
 {
 	// @todo_pcg: Support LWC landscape sampling
 	const float3 LWCTile = (float3)0;
 	const FLWCVector4 LwcWorldPos = MakeLWCVector4(LWCTile, float4(InWorldPos, 1.0f));
-	const FLWCInverseMatrix LwcWorldToUv = MakeLWCInverseMatrix({DataInterfaceName}_CollisionHeightTextureLWCTile, {DataInterfaceName}_CollisionHeightTextureWorldToUvTransform);
+	const FLWCInverseMatrix LwcWorldToUV = MakeLWCInverseMatrix({DataInterfaceName}_CollisionHeightTextureLWCTile, {DataInterfaceName}_CollisionHeightTextureWorldToUVTransform);
 
-	float2 Uv = LWCMultiply(LwcWorldPos, LwcWorldToUv).xy;
-	Uv = Uv * {DataInterfaceName}_CollisionHeightTextureUvScaleBias.xy + {DataInterfaceName}_CollisionHeightTextureUvScaleBias.zw;
+	float2 UV = LWCMultiply(LwcWorldPos, LwcWorldToUV).xy;
+	UV = UV * {DataInterfaceName}_CollisionHeightTextureUVScaleBias.xy + {DataInterfaceName}_CollisionHeightTextureUVScaleBias.zw;
 
-	return Uv;
+	return UV;
 }
 
 float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 {
 	if ({DataInterfaceName}_HeightVirtualTextureEnabled != 0)
 	{
-		const float3 UnpackHeightOrigin = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[0].xyz;
-		const float3 UnpackHeightU = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[1].xyz;
-		const float3 UnpackHeightV = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[2].xyz;
-		const float2 UnpackHeightScaleBias = {DataInterfaceName}_HeightVirtualTextureWorldToUvTransform[3].xy;
+		const float3 UnpackHeightOrigin = {DataInterfaceName}_HeightVirtualTextureWorldToUVTransform[0].xyz;
+		const float3 UnpackHeightU = {DataInterfaceName}_HeightVirtualTextureWorldToUVTransform[1].xyz;
+		const float3 UnpackHeightV = {DataInterfaceName}_HeightVirtualTextureWorldToUVTransform[2].xyz;
+		const float2 UnpackHeightScaleBias = {DataInterfaceName}_HeightVirtualTextureWorldToUVTransform[3].xy;
 		const float3 LWCTile = (float3)0;
 
 		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
 		const FDFVector3 LwcHeightOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_HeightVirtualTextureLWCTile, UnpackHeightOrigin));
-		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcHeightOrigin, UnpackHeightU, UnpackHeightV);
+		const float2 SampleUV = VirtualTextureWorldToUV(LwcWorldPos, LwcHeightOrigin, UnpackHeightU, UnpackHeightV);
 
 		VTPageTableResult PageTable;
 
@@ -105,7 +94,7 @@ float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 			PageTable = TextureLoadVirtualPageTableLevel(
 				{DataInterfaceName}_HeightVirtualTexturePageTable,
 				VTPageTableUniform_Unpack({DataInterfaceName}_HeightVirtualTexturePackedUniform0, {DataInterfaceName}_HeightVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);
@@ -116,7 +105,7 @@ float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 				{DataInterfaceName}_HeightVirtualTexturePageTable,
 				{DataInterfaceName}_HeightVirtualTexturePageTableIndirection,
 				VTPageTableUniform_Unpack({DataInterfaceName}_HeightVirtualTexturePackedUniform0, {DataInterfaceName}_HeightVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);
@@ -133,8 +122,8 @@ float GetHeight_{DataInterfaceName}(float3 InWorldPos)
 	}
 	else if ({DataInterfaceName}_CollisionHeightTextureEnabled != 0)
 	{
-		const float2 Uv = GetCollisionHeightTextureUv_{DataInterfaceName}(InWorldPos);
-		return {DataInterfaceName}_CollisionHeightTexture.SampleLevel({DataInterfaceName}_CollisionHeightTextureSampler, Uv, 0).x;
+		const float2 UV = GetCollisionHeightTextureUV_{DataInterfaceName}(InWorldPos);
+		return {DataInterfaceName}_CollisionHeightTexture.SampleLevel({DataInterfaceName}_CollisionHeightTextureSampler, UV, 0).x;
 	}
 
 	return InWorldPos.z;
@@ -144,14 +133,14 @@ float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 {
 	if ({DataInterfaceName}_NormalVirtualTextureEnabled != 0)
 	{
-		const float3 UnpackNormalOrigin = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[0].xyz;
-		const float3 UnpackNormalU = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[1].xyz;
-		const float3 UnpackNormalV = {DataInterfaceName}_NormalVirtualTextureWorldToUvTransform[2].xyz;
+		const float3 UnpackNormalOrigin = {DataInterfaceName}_NormalVirtualTextureWorldToUVTransform[0].xyz;
+		const float3 UnpackNormalU = {DataInterfaceName}_NormalVirtualTextureWorldToUVTransform[1].xyz;
+		const float3 UnpackNormalV = {DataInterfaceName}_NormalVirtualTextureWorldToUVTransform[2].xyz;
 		const float3 LWCTile = (float3)0;
 
 		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
 		const FDFVector3 LwcNormalOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_NormalVirtualTextureLWCTile, UnpackNormalOrigin));
-		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcNormalOrigin, UnpackNormalU, UnpackNormalV);
+		const float2 SampleUV = VirtualTextureWorldToUV(LwcWorldPos, LwcNormalOrigin, UnpackNormalU, UnpackNormalV);
 
 		VTPageTableResult PageTable;
 
@@ -160,7 +149,7 @@ float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 			PageTable = TextureLoadVirtualPageTableLevel(
 				{DataInterfaceName}_NormalVirtualTexturePageTable,
 				VTPageTableUniform_Unpack({DataInterfaceName}_NormalVirtualTexturePackedUniform0, {DataInterfaceName}_NormalVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);
@@ -171,7 +160,7 @@ float3 GetNormal_{DataInterfaceName}(float3 InWorldPos)
 				{DataInterfaceName}_NormalVirtualTexturePageTable,
 				{DataInterfaceName}_NormalVirtualTexturePageTableIndirection,
 				VTPageTableUniform_Unpack({DataInterfaceName}_NormalVirtualTexturePackedUniform0, {DataInterfaceName}_NormalVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);
@@ -224,14 +213,14 @@ float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
 {
 	if ({DataInterfaceName}_BaseColorVirtualTextureEnabled != 0)
 	{
-		const float3 UnpackBaseColorOrigin = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[0].xyz;
-		const float3 UnpackBaseColorU = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[1].xyz;
-		const float3 UnpackBaseColorV = {DataInterfaceName}_BaseColorVirtualTextureWorldToUvTransform[2].xyz;
+		const float3 UnpackBaseColorOrigin = {DataInterfaceName}_BaseColorVirtualTextureWorldToUVTransform[0].xyz;
+		const float3 UnpackBaseColorU = {DataInterfaceName}_BaseColorVirtualTextureWorldToUVTransform[1].xyz;
+		const float3 UnpackBaseColorV = {DataInterfaceName}_BaseColorVirtualTextureWorldToUVTransform[2].xyz;
 		const float3 LWCTile = (float3)0;
 
 		const FDFVector3 LwcWorldPos = DFFromTileOffset_Hack(MakeLWCVector3(LWCTile, InWorldPos));
 		const FDFVector3 LwcBaseColorOrigin = DFFromTileOffset_Hack(MakeLWCVector3({DataInterfaceName}_BaseColorVirtualTextureLWCTile, UnpackBaseColorOrigin));
-		const float2 SampleUv = VirtualTextureWorldToUV(LwcWorldPos, LwcBaseColorOrigin, UnpackBaseColorU, UnpackBaseColorV);
+		const float2 SampleUV = VirtualTextureWorldToUV(LwcWorldPos, LwcBaseColorOrigin, UnpackBaseColorU, UnpackBaseColorV);
 
 		VTPageTableResult PageTable;
 
@@ -240,7 +229,7 @@ float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
 			PageTable = TextureLoadVirtualPageTableLevel(
 				{DataInterfaceName}_BaseColorVirtualTexturePageTable,
 				VTPageTableUniform_Unpack({DataInterfaceName}_BaseColorVirtualTexturePackedUniform0, {DataInterfaceName}_BaseColorVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);
@@ -251,7 +240,7 @@ float3 GetBaseColor_{DataInterfaceName}(float3 InWorldPos)
 				{DataInterfaceName}_BaseColorVirtualTexturePageTable,
 				{DataInterfaceName}_BaseColorVirtualTexturePageTableIndirection,
 				VTPageTableUniform_Unpack({DataInterfaceName}_BaseColorVirtualTexturePackedUniform0, {DataInterfaceName}_BaseColorVirtualTexturePackedUniform1),
-				SampleUv,
+				SampleUV,
 				VTADDRESSMODE_CLAMP,
 				VTADDRESSMODE_CLAMP,
 				0.0f);

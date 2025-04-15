@@ -1132,6 +1132,10 @@ FEdGraphPinType UPCGEditorGraphNodeBase::GetPinType(const UPCGPin* InPin)
 		{
 			EdPinType.PinSubCategory = FPCGEditorCommon::LandscapeDataType;
 		}
+		else if (CheckType(EPCGDataType::VirtualTexture))
+		{
+			EdPinType.PinSubCategory = FPCGEditorCommon::VirtualTextureDataType;
+		}
 		else if (CheckType(EPCGDataType::BaseTexture))
 		{
 			EdPinType.PinSubCategory = FPCGEditorCommon::BaseTextureDataType;

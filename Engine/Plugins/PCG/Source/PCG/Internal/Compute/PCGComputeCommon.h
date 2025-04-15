@@ -74,6 +74,7 @@ namespace PCGComputeConstants
 		| EPCGDataType::Param
 		| EPCGDataType::Landscape
 		| EPCGDataType::BaseTexture
+		| EPCGDataType::VirtualTexture
 		| EPCGDataType::Resource
 		| EPCGDataType::ProxyForGPU;
 

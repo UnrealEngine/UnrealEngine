@@ -408,6 +408,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 	TArray<FString> SplineDataPins;
 	TArray<FString> LandscapeDataPins;
 	TArray<FString> TextureDataPins;
+	TArray<FString> VirtualTextureDataPins;
 	TArray<FString> RawBufferDataPins;
 	TArray<FString> StaticMeshDataPins;
 
@@ -436,6 +437,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		if (!!(Pin.AllowedTypes & EPCGDataType::Texture))
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & EPCGDataType::VirtualTexture))
+		{
+			VirtualTextureDataPins.Add(Pin.Label.ToString());
 		}
 
 		if (!!(Pin.AllowedTypes & EPCGDataType::StaticMeshResource))
@@ -536,6 +542,36 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float2 WorldPos);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		InputDeclarations += TEXT("\n");
+	}
+
+	if (!VirtualTextureDataPins.IsEmpty())
+	{
+		InputDeclarations += TEXT("/*** INPUT VIRTUAL TEXTURE DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = VirtualTextureDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			InputDeclarations += TEXT("// Valid pins: ") + FString::Join(VirtualTextureDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		InputDeclarations += FString::Format(TEXT(
+			"// Samples a virtual texture and gets all values that are available. Otherwise returns default values."
+			"void {0}_SampleVirtualTexture(\n"
+			"	uint InDataIndex,\n"
+			"	float3 InWorldPos,\n"
+			"	out bool bOutInsideVolume,\n"
+			"	out float3 OutBaseColor,\n"
+			"	out float OutSpecular,\n"
+			"	out float OutRoughness,\n"
+			"	out float OutWorldHeight,\n"
+			"	out float3 OutNormal,\n"
+			"	out float OutDisplacement,\n"
+			"	out float OutMask,\n"
+			"	out float4 OutMask4);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : VirtualTextureDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
 	}

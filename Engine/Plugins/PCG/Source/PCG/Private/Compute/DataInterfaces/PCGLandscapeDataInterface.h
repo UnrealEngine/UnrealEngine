@@ -2,11 +2,10 @@
 
 #pragma once
 
+#include "Compute/Data/PCGVirtualTextureCommon.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
-#include "ComputeFramework/ComputeDataProvider.h"
 
-#include "RenderResource.h"
-#include "VT/RuntimeVirtualTextureEnum.h"
+#include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGLandscapeDataInterface.generated.h"
 
@@ -14,16 +13,6 @@ class ALandscape;
 class FPCGLandscapeDataInterfaceParameters;
 class FPCGLandscapeTextureResource;
 class URuntimeVirtualTexture;
-
-enum class EPCGVirtualTextureBaseColorUnpackType : int32
-{
-	/** No unpacking is required. */
-	None = 0,
-	/** Base color is manually packed as SRGB. */
-	SRGBUnpack,
-	/** Base color is manually packed as YCoCg. */
-	YCoCgUnpack,
-};
 
 /** Manages the textures created from landscape height data. */
 class FPCGLandscapeResource
@@ -45,7 +34,7 @@ public:
 	FVector3f LandscapeLWCTile = FVector3f::ZeroVector;
 	FMatrix ActorToWorldTransform = FMatrix::Identity;
 	FMatrix WorldToActorTransform = FMatrix::Identity;
-	FVector4 UvScaleBias = FVector4(1.0f, 1.0f, 0.0f, 0.0f);
+	FVector4 UVScaleBias = FVector4(1.0f, 1.0f, 0.0f, 0.0f);
 	FIntPoint CellCount = FIntPoint(ForceInitToZero);
 
 private:
@@ -104,7 +93,7 @@ private:
 	TSharedPtr<FPCGLandscapeResource> Resource;
 	bool bCanSampleVirtualTextures = false;
 	bool bBaseColorSRGB = false;
-	EPCGVirtualTextureBaseColorUnpackType BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::None;
+	PCGVirtualTextureCommon::EBaseColorUnpackType BaseColorVirtualTextureUnpackType = PCGVirtualTextureCommon::EBaseColorUnpackType::None;
 	ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode = ERuntimeVirtualTextureMaterialType::Count;
 	FVector2D LandscapeGridSize = FVector2D(1.0f, 1.0f);
 };
@@ -117,7 +106,7 @@ public:
 		const URuntimeVirtualTexture* InHeightVirtualTexture,
 		const URuntimeVirtualTexture* InNormalVirtualTexture,
 		bool bBaseColorSRGB,
-		EPCGVirtualTextureBaseColorUnpackType BaseColorVirtualTextureUnpackType,
+		PCGVirtualTextureCommon::EBaseColorUnpackType BaseColorVirtualTextureUnpackType,
 		ERuntimeVirtualTextureMaterialType NormalVirtualTextureMode,
 		FVector2D InWorldGridSize);
 
@@ -129,37 +118,6 @@ public:
 
 protected:
 	using FParameters = FPCGLandscapeDataInterfaceParameters;
-
-	enum class ENormalUnpackType : int32
-	{
-		None = 0,
-		BC3BC3,
-		BC5BC1,
-		B5G6R5
-	};
-
-	struct FVirtualTextureLayer
-	{
-		void Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 LayerIndex, bool bSRGB);
-		void Reset();
-		bool IsValid() const;
-	
-		FShaderResourceViewRHIRef TextureSRV;
-		FUintVector4 TextureUniforms = FUintVector4(0, 0, 0, 0);
-	};
-	
-	struct FVirtualTexturePageTable
-	{
-		void Initialize(const URuntimeVirtualTexture* VirtualTexture, uint32 PageTableIndex, bool bIncludeWorldToUv, bool bIncludeHeightUnpack);
-		void Reset();
-		bool IsValid() const;
-	
-		FTextureRHIRef PageTableRef;
-		FTextureRHIRef PageTableIndirectionRef;
-		bool bIsAdaptive = false;
-		FUintVector4 PageTableUniforms[2];
-		FVector4 WorldToUvParameters[4];
-	};
 
 	/** Sets all shader parameters. */
 	void SetShaderParameters(FParameters& OutShaderParameters);
@@ -179,17 +137,17 @@ protected:
 protected:
 	TSharedPtr<const FPCGLandscapeResource> Resource;
 
-	FVirtualTexturePageTable BaseColorVirtualPage;
-	FVirtualTextureLayer BaseColorVirtualLayer;
-	EPCGVirtualTextureBaseColorUnpackType BaseColorVirtualTextureUnpackType = EPCGVirtualTextureBaseColorUnpackType::None;
+	PCGVirtualTextureCommon::FVirtualTexturePageTable BaseColorVirtualPage;
+	PCGVirtualTextureCommon::FVirtualTextureLayer BaseColorVirtualLayer;
+	PCGVirtualTextureCommon::EBaseColorUnpackType BaseColorVirtualTextureUnpackType = PCGVirtualTextureCommon::EBaseColorUnpackType::None;
 	
-	FVirtualTexturePageTable HeightVirtualPage;
-	FVirtualTextureLayer HeightVirtualLayer;
+	PCGVirtualTextureCommon::FVirtualTexturePageTable HeightVirtualPage;
+	PCGVirtualTextureCommon::FVirtualTextureLayer HeightVirtualLayer;
 	
-	FVirtualTexturePageTable NormalVirtualPage;
-	FVirtualTextureLayer NormalVirtualLayer0;
-	FVirtualTextureLayer NormalVirtualLayer1;
-	ENormalUnpackType NormalUnpackMode;
+	PCGVirtualTextureCommon::FVirtualTexturePageTable NormalVirtualPage;
+	PCGVirtualTextureCommon::FVirtualTextureLayer NormalVirtualLayer0;
+	PCGVirtualTextureCommon::FVirtualTextureLayer NormalVirtualLayer1;
+	PCGVirtualTextureCommon::ENormalUnpackType NormalUnpackMode;
 
 	FVector2D LandscapeGridSize = FVector2D(1.0f, 1.0f);
 };

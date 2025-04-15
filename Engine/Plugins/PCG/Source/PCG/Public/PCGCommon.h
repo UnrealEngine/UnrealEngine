@@ -116,8 +116,10 @@ enum class EPCGDataType : uint32
 	Landscape = 1 << 4,
 	Texture = 1 << 5,
 	RenderTarget = 1 << 6,
+	// VirtualTexture is not a subtype of BaseTexture because they share no common functionality, particularly with respect to sampling.
+	VirtualTexture = 1 << 12,
 	BaseTexture = Texture | RenderTarget UMETA(Tooltip = "Common base type for both textures and render targets."),
-	Surface = Landscape | BaseTexture,
+	Surface = Landscape | BaseTexture | VirtualTexture,
 
 	Volume = 1 << 7,
 	Primitive = 1 << 8,
@@ -163,6 +165,7 @@ enum class EPCGExclusiveDataType : uint8
 	Landscape,
 	Texture,
 	RenderTarget,
+	VirtualTexture,
 	BaseTexture UMETA(Hidden),
 	Surface,
 	Volume,

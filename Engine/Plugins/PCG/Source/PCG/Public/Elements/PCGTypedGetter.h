@@ -193,3 +193,37 @@ protected:
 #endif
 	//~End UPCGDataFromActorSettings
 };
+
+/** Builds a collection of virtual texture data from the selected actors. */
+UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
+class UPCGGetVirtualTextureSettings : public UPCGDataFromActorSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPCGGetVirtualTextureSettings();
+
+	//~Begin UPCGSettings interface
+#if WITH_EDITOR
+	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetVirtualTextureData")); }
+	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGGetVirtualTextureElement", "NodeTitle", "Get Virtual Texture Data"); }
+	virtual FText GetNodeTooltipText() const override;
+#endif
+
+	virtual FString GetAdditionalTitleInformation() const override;
+
+protected:
+	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
+	//~End UPCGSettings
+
+	//~Begin UPCGDataFromActorSettings interface
+public:
+	virtual EPCGDataType GetDataFilter() const override { return EPCGDataType::VirtualTexture; }
+	virtual TSubclassOf<AActor> GetDefaultActorSelectorClass() const override;
+
+protected:
+#if WITH_EDITOR
+	virtual bool DisplayModeSettings() const override { return false; }
+#endif
+	//~End UPCGDataFromActorSettings
+};

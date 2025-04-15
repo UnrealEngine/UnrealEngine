@@ -18,6 +18,7 @@
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
 #include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
+#include "Compute/DataInterfaces/PCGVirtualTextureDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -901,6 +902,11 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			}
 
 			DataInterface = DataInterfacePCGData;
+			break;
+		}
+		case EPCGDataType::VirtualTexture:
+		{
+			DataInterface = InOutContext.NewObject_AnyThread<UPCGVirtualTextureDataInterface>(InOutComputeGraph);
 			break;
 		}
 		case EPCGDataType::BaseTexture:

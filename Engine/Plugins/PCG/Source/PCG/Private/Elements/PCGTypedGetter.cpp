@@ -7,6 +7,8 @@
 #include "Helpers/PCGHelpers.h"
 
 #include "Landscape.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
+#include "VT/RuntimeVirtualTextureVolume.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTypedGetter)
 
@@ -221,5 +223,49 @@ FText UPCGGetPCGComponentSettings::GetNodeTooltipText() const
 		"Note: a component cannot get component data from itself or other components in its execution context, as it could create a circular dependency.");
 }
 #endif
+
+UPCGGetVirtualTextureSettings::UPCGGetVirtualTextureSettings()
+{
+	Mode = EPCGGetDataFromActorMode::ParseActorComponents;
+
+	ActorSelector.ActorFilter = EPCGActorFilter::AllWorldActors;
+	ActorSelector.bShowActorFilter = false;
+	ActorSelector.ActorSelection = EPCGActorSelection::ByClass;
+	ActorSelector.ActorSelectionClass = ARuntimeVirtualTextureVolume::StaticClass();
+	ActorSelector.bShowActorSelectionClass = false;
+	ActorSelector.bIncludeChildren = false;
+	ActorSelector.bSelectMultiple = true;
+	ActorSelector.bShowSelectMultiple = false;
+
+	ComponentSelector.ComponentSelection = EPCGComponentSelection::ByClass;
+	ComponentSelector.ComponentSelectionClass = URuntimeVirtualTextureComponent::StaticClass();
+	ComponentSelector.bShowComponentSelectionClass = false;
+}
+
+#if WITH_EDITOR
+FText UPCGGetVirtualTextureSettings::GetNodeTooltipText() const
+{
+	return LOCTEXT("GetVirtualTextureTooltip", "Builds a collection of virtual texture data from the selected actors.");
+}
+#endif
+
+FString UPCGGetVirtualTextureSettings::GetAdditionalTitleInformation() const
+{
+	// Do not use the version from data from actor otherwise we'll show the selected actor class, which serves no purpose
+	return UPCGSettings::GetAdditionalTitleInformation();
+}
+
+TArray<FPCGPinProperties> UPCGGetVirtualTextureSettings::OutputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::VirtualTexture);
+
+	return PinProperties;
+}
+
+TSubclassOf<AActor> UPCGGetVirtualTextureSettings::GetDefaultActorSelectorClass() const
+{
+	return ARuntimeVirtualTextureVolume::StaticClass();
+}
 
 #undef LOCTEXT_NAMESPACE
