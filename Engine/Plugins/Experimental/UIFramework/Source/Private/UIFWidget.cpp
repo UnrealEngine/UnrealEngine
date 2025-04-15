@@ -17,6 +17,15 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFWidget)
 
 
+UUIFrameworkWidget::UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	if (!IsTemplate())
+	{
+		Id = FUIFrameworkWidgetId::MakeNew();
+	}
+}
+
 void UUIFrameworkWidget::ForceNetUpdate()
 {
 	if (AActor* OwnerActor = Cast<AActor>(GetOuter()))

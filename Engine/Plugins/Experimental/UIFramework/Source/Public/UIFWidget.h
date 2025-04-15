@@ -12,10 +12,11 @@
 struct FStreamableHandle;
 template <typename ObjectType> class TNonNullPtr;
 
+class FObjectInitializer;
 class FUIFrameworkModule;
+class IUIFrameworkWidgetTreeOwner;
 class UUIFrameworkWidget;
 struct FUIFrameworkWidgetTree;
-class IUIFrameworkWidgetTreeOwner;
 
 /**
  *
@@ -41,6 +42,10 @@ class UIFRAMEWORK_API UUIFrameworkWidget : public UMVVMViewModelBase
 
 	friend FUIFrameworkModule;
 	friend FUIFrameworkWidgetTree;
+
+public:
+	UUIFrameworkWidget() = default;
+	UUIFrameworkWidget(const FObjectInitializer& ObjectInitializer);
 
 private:
 	UPROPERTY(BlueprintReadWrite, ReplicatedUsing = "OnRep_IsEnabled", Getter = "IsEnabled", Setter="SetEnabled", Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
@@ -198,7 +203,7 @@ protected:
 private:
 	//~ Authority and Local
 	UPROPERTY(Replicated, Transient, DuplicateTransient)
-	FUIFrameworkWidgetId Id = FUIFrameworkWidgetId::MakeNew();
+	FUIFrameworkWidgetId Id;
 
 	//~ Authority
 	UPROPERTY(Transient)
