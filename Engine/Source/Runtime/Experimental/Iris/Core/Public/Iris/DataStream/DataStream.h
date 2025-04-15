@@ -75,6 +75,9 @@ public:
 	{
 		// Update originating from ReplicationSystem::PreSendUpdate
 		PreSendUpdate = 0,
+
+		// Update originating from the end of the main Network tick
+		PostTickFlush = 1,
 	};
 
 	enum class EDataStreamState : uint8

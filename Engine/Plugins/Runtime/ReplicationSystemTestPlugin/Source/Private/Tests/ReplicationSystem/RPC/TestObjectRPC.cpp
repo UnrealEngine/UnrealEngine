@@ -3,6 +3,7 @@
 #include "RPCTestFixture.h"
 #include "ReplicatedTestObjectWithRPC.h"
 #include "Containers/BitArray.h"
+#include "HAL/IConsoleManager.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -475,4 +476,118 @@ namespace UE::Net::Private
 		}
 	}
 
+	// This test is written to test that we can control if ordered unreliable attachments are pruned or not after each tick.
+	UE_NET_TEST_FIXTURE(FRPCTestFixture, TestOvercommitOrderedUnreliableRPC)
+	{
+		// This tests tests the behavior with and without DropUnsentOrderedUnreliableAttachmentAtEndOfTick enabled
+		IConsoleVariable* CVarOverride = IConsoleManager::Get().FindConsoleVariable(TEXT("net.Iris.ReplicationWriter.MaxUnsentOrderedUnreliableAttachmentAtEndOfTick"));
+		check(CVarOverride != nullptr && CVarOverride->IsVariableInt());
+		const int32 OldCVarValue = CVarOverride->GetInt();
+
+		// Force disable dropping at unsent unreliable attachments
+		CVarOverride->Set(-1, ECVF_SetByCode);
+
+		ON_SCOPE_EXIT
+		{
+			// Restore cvar
+			CVarOverride->Set(OldCVarValue, ECVF_SetByCode);
+		};
+
+		// Add a client
+		FReplicationSystemTestClient* Client = CreateClient();
+
+		// Spawn object on server
+		UTestReplicatedObjectWithRPC* ServerObject = Server->CreateObject<UTestReplicatedObjectWithRPC>();
+
+		ServerObject->bIsServerObject = true;
+		ServerObject->ReplicationSystem = Server->GetReplicationSystem();
+		Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer);
+
+		// Send and deliver packet
+		Server->UpdateAndSend({Client});
+
+		UTestReplicatedObjectWithRPC* ClientObject = Cast<UTestReplicatedObjectWithRPC>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+		
+		// Verify that created server handle now also exists on client
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+		ClientObject->ReplicationSystem = Client->GetReplicationSystem();
+
+		auto SendRpcs = [&ClientObject](uint32 RPCCount, uint32 PayloadSize, UObject* Reference)
+		{
+			for (uint32 i = 0; i<RPCCount; ++i)
+			{
+				TArray<uint8> Payload;
+				Payload.SetNumZeroed(PayloadSize);
+				ClientObject->ServerUnreliableWithExportRPC(Payload, Reference);
+			}
+		};
+
+		const int32 PacketSize = 500;
+		const int32 IssueRPCCount = 8;
+		const int32 RPCPayloadSize = 128;
+		const int32 ExpectedPerPacket = PacketSize / RPCPayloadSize;
+
+		Client->SetMaxSendPacketSize(PacketSize);
+	
+		// Run test allowing backlog of ordered unreliable attachments
+		{
+			CVarOverride->Set(-1, ECVF_SetByCode);
+	
+			// Post a bunch of unreliable RPCs that will overcommit more unreliable attachments than we should be able to send.
+			SendRpcs(IssueRPCCount, 128, nullptr);
+	
+			// We send a reliable RPC last so that we can query when all data has been transmitted (or not)
+			ClientObject->ServerRPC();
+
+			// Keep on sending until we have sent and acknowledged the reliable rpc.
+			UDataStream* ClientDataStream = Client->ReplicationSystem->GetDataStream(Client->LocalConnectionId, "Replication");
+			while (!ClientDataStream->HasAcknowledgedAllReliableData())
+			{
+				// Send and deliver packet
+				Client->UpdateAndSend(Server);
+				Server->UpdateAndSend({Client});
+			}
+
+			// Verify RPC reception
+			UE_NET_ASSERT_TRUE(ServerObject->bServerRPCCalled);
+
+			UE_NET_ASSERT_TRUE(ServerObject->bServerUnreliableWithExportRPCCalled);
+
+			// We expect all unreliables to be be delivered
+			UE_NET_ASSERT_EQ(ServerObject->ServerUnreliableWithExportRPCCallCounter, IssueRPCCount);
+		}
+
+		// Reset callcounters
+		ServerObject->bServerUnreliableWithExportRPCCalled = false;
+		ServerObject->ServerUnreliableWithExportRPCCallCounter = 0;
+
+		// Run test where we discard unsent unreliable attachments after each tick/frame
+		{
+			CVarOverride->Set(0, ECVF_SetByCode);
+	
+			// Post a bunch of unreliable RPCs that will overcommit more unreliable attachments than we should be able to send.
+			SendRpcs(IssueRPCCount, 128, nullptr);
+	
+			// We send a reliable RPC last so that we can query when all data has been transmitted (or not)
+			ClientObject->ServerRPC();
+
+			// Keep on sending until we have sent and acknowledged the reliable rpc.
+			UDataStream* ClientDataStream = Client->ReplicationSystem->GetDataStream(Client->LocalConnectionId, "Replication");
+			while (!ClientDataStream->HasAcknowledgedAllReliableData())
+			{
+				// Send and deliver packet
+				Client->UpdateAndSend(Server);
+				Server->UpdateAndSend({Client});
+			}
+
+			// Verify RPC reception
+			UE_NET_ASSERT_TRUE(ServerObject->bServerRPCCalled);
+
+			UE_NET_ASSERT_TRUE(ServerObject->bServerUnreliableWithExportRPCCalled);
+
+			// We expect some unreliable attachments to be delivered but not all.
+			UE_NET_ASSERT_EQ(ServerObject->ServerUnreliableWithExportRPCCallCounter, ExpectedPerPacket);
+		}
+	}
 }

@@ -218,6 +218,38 @@ void FReliableNetBlobQueue::CommitReplicationRecord(const FReliableNetBlobQueue:
 	}
 }
 
+SIZE_T FReliableNetBlobQueue::GetUnreliableCount() const
+{
+	SIZE_T UnreliableCount = 0U;
+
+	for (uint32 Seq = FirstSeq; Seq < LastSeq; ++Seq)
+	{
+		const uint32 Index = SequenceToIndex(Seq);
+		const TRefCountPtr<FNetBlob>& RefCntBlob = NetBlobs[Index];
+		if (const FNetBlob* Blob = RefCntBlob.GetReference())
+		{
+			UnreliableCount += Blob && !Blob->IsReliable() ? 1 : 0;
+		}
+	}
+
+	return UnreliableCount;
+}
+
+void FReliableNetBlobQueue::DropUnreliable()
+{
+	for (uint32 Seq = FirstSeq; Seq < LastSeq; ++Seq)
+	{
+		const uint32 Index = SequenceToIndex(Seq);
+
+		TRefCountPtr<FNetBlob>& RefCntBlob = NetBlobs[Index];
+		const FNetBlob* Blob = RefCntBlob.GetReference();
+		if (Blob && !Blob->IsReliable())
+		{
+			RefCntBlob.SafeRelease();
+		}
+	}
+}
+
 uint32 FReliableNetBlobQueue::Deserialize(FNetSerializationContext& Context)
 {
 	FNetRefHandle InvalidNetHandle;

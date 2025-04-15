@@ -144,6 +144,13 @@ void UTestReplicatedObjectWithRPC::ServerUnreliableRPC_Implementation()
 	ServerUnreliableRPCCallOrder = ++CallOrder;
 }
 
+void UTestReplicatedObjectWithRPC::ServerUnreliableWithExportRPC_Implementation(const TArray<uint8>& Payload, UObject* Ref)
+{
+	bServerUnreliableWithExportRPCCalled = true;
+	ServerUnreliableWithExportRPCCallOrder = ++CallOrder;
+	++ServerUnreliableWithExportRPCCallCounter;
+};
+
 void UTestReplicatedObjectWithRPC::NetMulticast_MultiCastRPCSendImmediate_Implementation()
 {
 	NetMulticast_MultiCastRPCSendImmediateCallOrder = ++CallOrder;

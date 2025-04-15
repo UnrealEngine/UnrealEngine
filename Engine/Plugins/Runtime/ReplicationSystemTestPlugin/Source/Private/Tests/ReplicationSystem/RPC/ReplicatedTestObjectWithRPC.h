@@ -97,6 +97,13 @@ public:
 	bool bServerUnreliableRPCCalled = false;
 	int32 ServerUnreliableRPCCallOrder = 0;
 
+	/** Server Unicast unreliable with reference */
+	UFUNCTION(Unreliable, Server)
+	void ServerUnreliableWithExportRPC(const TArray<uint8>& Payload, UObject* Ref);
+	bool bServerUnreliableWithExportRPCCalled = false;
+	int32 ServerUnreliableWithExportRPCCallOrder = 0;
+	int32 ServerUnreliableWithExportRPCCallCounter = 0;
+
 	UFUNCTION(NetMulticast, unreliable)
 	void NetMulticast_MultiCastRPCSendImmediate();
 	int32 NetMulticast_MultiCastRPCSendImmediateCallOrder = 0;

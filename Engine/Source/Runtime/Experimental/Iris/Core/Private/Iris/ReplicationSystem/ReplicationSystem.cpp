@@ -1013,6 +1013,10 @@ void UReplicationSystem::PostSendUpdate()
 			Impl->ReplicationSystemInternal.GetDeltaCompressionBaselineManager().PostSendUpdate(UpdateParams);
 		}
 
+		// Allow data streams to do end of tick work.
+		UDataStream::FUpdateParameters DataStreamUpdateParams = { .UpdateType = UDataStream::EUpdateType::PostTickFlush };
+		Impl->UpdateDataStreams(DataStreamUpdateParams);
+
 #if UE_NET_IRIS_CSV_STATS
 		{
 			FNetSendStats& SendStats = Impl->ReplicationSystemInternal.GetSendStats();

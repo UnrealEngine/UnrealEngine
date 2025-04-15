@@ -97,6 +97,13 @@ static FAutoConsoleVariableRef CVarReplicationWriterCannotSendWarningInterval(TE
 static bool bAllowSendStateWithEndReplicationForSubObjects = false;
 static FAutoConsoleVariableRef CvarAllowSendStateWithEndReplicationForSubObjects(TEXT("net.Iris.AllowSendStateWithEndReplicationForSubObjects"), bAllowSendStateWithEndReplicationForSubObjects, TEXT("Allow state to be sent together with subobject destroy. Default is false. Cannot be true if net.Iris.ImmediateDispatchEndReplicationForSubObjects is true."));
 
+// Drop unsent ordered unreliable attachments at the end of the tick, 
+// -1 = Allow them to be queued for next tick, 
+// 0  = Always drop at the end of the tick
+// >0 = Drop and log the count if we have more queued ordered unreliable than GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick
+static int32 GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick = 1;
+static FAutoConsoleVariableRef CvarMaxUnsentOrderedUnreliableAttachmentAtEndOfTick(TEXT("net.Iris.ReplicationWriter.MaxUnsentOrderedUnreliableAttachmentAtEndOfTick"), GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick, TEXT("Drop unsent ordered unreliable attachments at the end of the tick, -1 means that that we allow them to be queued for next tick, 0 or greater means that we will drop if we have more queued unreliable attachment than the set value at the end of the tick"));
+
 static const FName NetError_ObjectStateTooLarge("Object state is too large to be split.");
 
 const TCHAR* FReplicationWriter::LexToString(const EReplicatedObjectState State)
@@ -3766,6 +3773,27 @@ void FReplicationWriter::EndWrite()
 		FMemory::Free(WriteContext.ScheduledObjectInfos);
 		WriteContext.ScheduledObjectInfos = nullptr;
 		WriteContext.bIsValid = false;
+	}
+}
+
+void FReplicationWriter::Update(const UDataStream::FUpdateParameters& Params)
+{
+	if (Params.UpdateType == UDataStream::EUpdateType::PostTickFlush)
+	{
+		bool bHasUnsentReliable = false;
+		if (GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick == 0)
+		{
+			Attachments.DropUnreliableAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment, bHasUnsentReliable);
+		}
+		else if (GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick > 0)
+		{
+			const SIZE_T UnreliableCount = Attachments.GetUnreliableAttachmentCount(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment);
+			if (UnreliableCount >= GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick)
+			{
+				Attachments.DropUnreliableAttachments(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment, bHasUnsentReliable);
+				UE_LOG(LogIris, Warning, TEXT("FReplicationWriter::Discarded %d unsent ordered unreliable attachments"), UnreliableCount);
+			}
+		}
 	}
 }
 

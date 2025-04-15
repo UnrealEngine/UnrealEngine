@@ -12,6 +12,7 @@ void FRPCTestFixture::SetUp()
 
 	HandlerDefinitions.Add({ TEXT("NetRPCHandler") });
 	HandlerDefinitions.Add({ TEXT("PartialNetObjectAttachmentHandler") });
+	HandlerDefinitions.Add({ TEXT("NetObjectBlobHandler") });
 
 	BlobHandlerDefinitions->ReadWriteHandlerDefinitions() = HandlerDefinitions;
 

@@ -203,6 +203,8 @@ public:
 
 	bool AreAllReliableAttachmentsSentAndAcked() const;
 
+	void Update(const UDataStream::FUpdateParameters& Params);
+
 	[[nodiscard]] FString PrintObjectInfo(FInternalNetRefIndex ObjectIndex) const;
 
 private:

@@ -112,6 +112,12 @@ public:
 	/** On the receiving end this will move all received unreliable NetBlobs to the array and release them from the queue. This breaks the ordering guarantees provided by using Peek and Pop. Reliable NetBlobs are unaffected by this operation. */
 	IRISCORE_API void DequeueUnreliable(TArray<TRefCountPtr<FNetBlob>>& Unreliable);
 
+	/** Count all unreliable blobs */
+	IRISCORE_API SIZE_T GetUnreliableCount() const;
+
+	/** On sending side this will drop all unreliable in the queue to avoid creating a backlog of unsent unreliable blobs */
+	IRISCORE_API void DropUnreliable();
+
 	/**
 	 * Serializes as many blobs as possible using their respective SerializeWithObject() method. It is assumed the NetRefHandle will be 
 	 * reconstructed somehow on the receiving end and passed to DeserializeWithObject().

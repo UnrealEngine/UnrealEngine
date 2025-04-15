@@ -23,7 +23,7 @@ private:
 	// UDataStream interface
 	virtual void Init(const UDataStream::FInitParameters& Params) override;
 	virtual void Deinit() override;
-
+	virtual void Update(const FUpdateParameters& Params) override;
 	virtual EWriteResult BeginWrite(const FBeginWriteParameters& Params) override;
 	virtual EWriteResult WriteData(UE::Net::FNetSerializationContext& Context, FDataStreamRecord const*& OutRecord) override;
 	virtual void EndWrite() override;

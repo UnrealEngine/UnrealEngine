@@ -137,6 +137,34 @@ public:
 		ReliableQueue.CommitReplicationRecord(Record);
 	}
 
+	SIZE_T GetUnreliableCount() const
+	{
+		SIZE_T UnreliableCount = 0;
+
+		// Count all unreliable attachments in PreQueue and ReliableQueue
+		for (const TRefCountPtr<FNetBlob>& BlobRef : PreQueue)
+		{
+			const FNetBlob* Blob = BlobRef.GetReference();
+			UnreliableCount += Blob && !Blob->IsReliable() ? 1 : 0;
+		}
+	
+		UnreliableCount += ReliableQueue.GetUnreliableCount();
+
+		return UnreliableCount;
+	}
+
+	void DropUnreliable()
+	{
+		// Drop all unreliable from pre-queue
+		PreQueue.RemoveAll([](const TRefCountPtr<FNetBlob>& BlobRef)
+		{
+			const FNetBlob* Blob = BlobRef.GetReference();
+			return Blob == nullptr || !Blob->IsReliable();
+		});
+
+		ReliableQueue.DropUnreliable();
+	}
+
 private:
 	void PopulateQueueFromPreQueue()
 	{
@@ -215,10 +243,31 @@ bool FNetObjectAttachmentSendQueue::Enqueue(TArrayView<const TRefCountPtr<FNetBl
 	return true;
 }
 
+SIZE_T FNetObjectAttachmentSendQueue::GetUnreliableCount() const
+{
+	SIZE_T UnreliableCount = 0;
+
+	UnreliableCount += UnreliableQueue.Count();
+	if (ReliableQueue)
+	{
+		UnreliableCount += ReliableQueue->GetUnreliableCount();
+	}
+
+	return UnreliableCount;
+}
+
 void FNetObjectAttachmentSendQueue::DropUnreliable(bool& bOutHasUnsent)
 {
 	UnreliableQueue.Empty();
-	bOutHasUnsent = (ReliableQueue != nullptr && ReliableQueue->HasUnsentBlobs());
+	if (ReliableQueue)
+	{
+		ReliableQueue->DropUnreliable();
+		bOutHasUnsent = ReliableQueue->HasUnsentBlobs();
+	}
+	else
+	{
+		bOutHasUnsent = false;
+	}
 }
 
 bool FNetObjectAttachmentSendQueue::HasUnsent() const
@@ -556,9 +605,20 @@ void FNetObjectAttachmentsWriter::DropAllAttachments(ENetObjectAttachmentType Ty
 	ObjectToQueue.Remove(ObjectIndex);
 }
 
+SIZE_T FNetObjectAttachmentsWriter::GetUnreliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const
+{
+	const FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
+	if (Queue == nullptr)
+	{
+		return 0;
+	}
+
+	return Queue->GetUnreliableCount();
+}
+
 void FNetObjectAttachmentsWriter::DropUnreliableAttachments(ENetObjectAttachmentType Type, uint32 ObjectIndex, bool &bOutHasUnsentAttachments)
 {
-	FNetObjectAttachmentSendQueue* Queue = GetQueue(ENetObjectAttachmentType::Normal, ObjectIndex);
+	FNetObjectAttachmentSendQueue* Queue = GetQueue(Type, ObjectIndex);
 	if (Queue == nullptr)
 	{
 		bOutHasUnsentAttachments = false;

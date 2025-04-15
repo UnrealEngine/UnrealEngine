@@ -71,6 +71,8 @@ public:
 
 	bool Enqueue(TArrayView<const TRefCountPtr<FNetBlob>> Attachments);
 
+	SIZE_T GetUnreliableCount() const;
+
 	void DropUnreliable(bool &bOutHasUnsentAttachments);
 
 	bool HasUnsent() const;
@@ -133,6 +135,10 @@ public:
 	bool IsSafeToDestroy(ENetObjectAttachmentType Type, uint32 ObjectIndex) const;
 
 	void DropAllAttachments(ENetObjectAttachmentType Type, uint32 ObjectIndex);
+
+	// Counts all unreliable attachments for the given type
+	SIZE_T GetUnreliableAttachmentCount(ENetObjectAttachmentType Type, uint32 ObjectIndex) const;
+
 	void DropUnreliableAttachments(ENetObjectAttachmentType Type, uint32 ObjectIndex, bool& bOutHasUnsentAttachments);
 
 	EAttachmentWriteStatus Serialize(FNetSerializationContext& Context, ENetObjectAttachmentType Type, uint32 ObjectIndex, FNetRefHandle RefHandle, FCommitRecord& OutRecord, bool& bOutHasUnsentAttachments);

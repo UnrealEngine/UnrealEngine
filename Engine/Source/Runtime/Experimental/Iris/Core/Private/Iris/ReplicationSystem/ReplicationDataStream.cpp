@@ -53,6 +53,14 @@ void UReplicationDataStream::Deinit()
 	ReplicationReader = nullptr;
 }
 
+void UReplicationDataStream::Update(const FUpdateParameters& Params)
+{
+	if (ReplicationWriter)
+	{
+		ReplicationWriter->Update(Params);
+	}
+}
+
 UDataStream::EWriteResult UReplicationDataStream::BeginWrite(const FBeginWriteParameters& Params)
 {
 	if (ReplicationWriter != nullptr)
