@@ -2622,6 +2622,7 @@ void FPersonaMeshDetails::OnPasteMaterialList()
 				if (MeshMaterials.IsValidIndex(MaterialIndex))
 				{
 					MeshMaterials[MaterialIndex].MaterialInterface = TempMaterials[MaterialIndex].MaterialInterface;
+					MeshMaterials[MaterialIndex].OverlayMaterialInterface = TempMaterials[MaterialIndex].OverlayMaterialInterface;
 				}
 			}
 			
@@ -2696,6 +2697,7 @@ void FPersonaMeshDetails::OnPasteMaterialItem(int32 CurrentSlot)
 				FSkeletalMaterial TmpSkeletalMaterial;
 				FJsonObjectConverter::JsonObjectToUStruct(RootJsonObject.ToSharedRef(), FSkeletalMaterial::StaticStruct(), &TmpSkeletalMaterial, 0, 0);
 				Mesh->GetMaterials()[CurrentSlot].MaterialInterface = TmpSkeletalMaterial.MaterialInterface;
+				Mesh->GetMaterials()[CurrentSlot].OverlayMaterialInterface = TmpSkeletalMaterial.OverlayMaterialInterface;
 			}
 
 			Mesh->PostEditChange();

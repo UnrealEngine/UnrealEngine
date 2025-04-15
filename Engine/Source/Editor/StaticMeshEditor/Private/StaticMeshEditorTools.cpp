@@ -2851,6 +2851,7 @@ void FMeshMaterialsLayout::OnPasteMaterialList()
 			if (GetStaticMesh().GetStaticMaterials().IsValidIndex(MaterialIndex))
 			{
 				GetStaticMesh().GetStaticMaterials()[MaterialIndex].MaterialInterface = TempMaterials[MaterialIndex].MaterialInterface;
+				GetStaticMesh().GetStaticMaterials()[MaterialIndex].OverlayMaterialInterface = TempMaterials[MaterialIndex].OverlayMaterialInterface;
 			}
 		}
 
@@ -2911,6 +2912,7 @@ void FMeshMaterialsLayout::OnPasteMaterialItem(int32 CurrentSlot)
 			FStaticMaterial TmpStaticMaterial;
 			FJsonObjectConverter::JsonObjectToUStruct(RootJsonObject.ToSharedRef(), FStaticMaterial::StaticStruct(), &TmpStaticMaterial, 0, 0);
 			GetStaticMesh().GetStaticMaterials()[CurrentSlot].MaterialInterface = TmpStaticMaterial.MaterialInterface;
+			GetStaticMesh().GetStaticMaterials()[CurrentSlot].OverlayMaterialInterface = TmpStaticMaterial.OverlayMaterialInterface;
 		}
 
 		CallPostEditChange(Property);
