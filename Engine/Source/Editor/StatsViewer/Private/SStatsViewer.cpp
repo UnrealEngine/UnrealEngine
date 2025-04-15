@@ -221,7 +221,8 @@ void SStatsViewer::Construct( const FArguments& InArgs )
 		{
 			InitialStatsPage = StatsPageManager.GetPage(FName(*DisplayedStatsPageName));
 		}
-		else
+
+		if(!InitialStatsPage.IsValid())
 		{
 			// Default to primitive stats if no config data exists yet
 			InitialStatsPage = StatsPageManager.GetPage(EStatsPage::PrimitiveStats);
