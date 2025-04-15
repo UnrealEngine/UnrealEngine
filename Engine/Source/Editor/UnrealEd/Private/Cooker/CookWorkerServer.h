@@ -19,7 +19,6 @@
 #include "IO/IoHash.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/Guid.h"
-#include "Misc/OutputDevice.h"
 #include "Templates/RefCounting.h"
 
 class FSocket;
@@ -28,10 +27,10 @@ struct FProcHandle;
 namespace UE { class FLogTemplate; }
 namespace UE::CompactBinaryTCP { struct FMarshalledMessage; }
 namespace UE::Cook { class FCookDirector; }
+namespace UE::Cook { class FLogHandler; }
 namespace UE::Cook { struct FDiscoveredPackageReplication; }
 namespace UE::Cook { enum class ECookDirectorThread : uint8; };
 namespace UE::Cook { struct FGeneratorEventMessage; }
-namespace UE::Cook { class FLogRecordSerializationContext; }
 namespace UE::Cook { struct FPackageData; }
 namespace UE::Cook { struct FPackageResultsMessage; }
 namespace UE::Cook { struct FReplicatedLogData; }
@@ -496,12 +495,11 @@ public:
  * Send log messages from CookWorkers to the CookDirector, which marks them up with the CookWorkerId and
  * then prints them to its own log.
  */
-class FLogMessagesMessageHandler : public IMPCollector, public FOutputDevice
+class FLogMessagesMessageHandler : public IMPCollector
 {
 public:
-	FLogMessagesMessageHandler(FLogRecordSerializationContext& InLogRecordSerializationContext);
-	~FLogMessagesMessageHandler();
-	void InitializeClient();
+	FLogMessagesMessageHandler(FLogHandler& InCOTFSLogHandler);
+	void ClientReportLogMessage(const FReplicatedLogData& LogData);
 
 	// IMPCollector
 	virtual FGuid GetMessageType() const override { return MessageType; }
@@ -509,22 +507,12 @@ public:
 	virtual void ClientTick(FMPCollectorClientTickContext& Context) override;
 	virtual void ServerReceiveMessage(FMPCollectorServerMessageContext& Context, FCbObjectView Message) override;
 
-	// FOutputDevice
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override;
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category,
-		const double Time) override;
-	virtual void SerializeRecord(const FLogRecord& Record) override;
-	virtual bool CanBeUsedOnAnyThread() const override { return true; }
-	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
-
 private:
-
-	FLogRecordSerializationContext& LogRecordSerializationContext;
+	FLogHandler& COTFSLogHandler;
 
 	FCriticalSection QueueLock;
 	TArray<FReplicatedLogData> QueuedLogs;
 	TArray<FReplicatedLogData> QueuedLogsBackBuffer;
-	bool bRegistered = false;
 
 	static FGuid MessageType;
 };
@@ -548,7 +536,6 @@ public:
 	int32 HeartbeatNumber;
 	static FGuid MessageType;
 };
-constexpr FStringView HeartbeatCategoryText(TEXTVIEW("CookWorkerHeartbeat:"));
 
 class FPackageWriterMPCollector : public UE::Cook::IMPCollector
 {

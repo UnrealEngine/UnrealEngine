@@ -25,6 +25,7 @@ namespace UE::Cook { struct FInitialConfigMessage; }
 namespace UE::Cook { struct FGenerationHelper; }
 namespace UE::Cook { struct FGeneratorEventMessage; }
 namespace UE::Cook { struct FPackageRemoteResult; }
+namespace UE::Cook { struct FReplicatedLogData; }
 namespace UE::Cook { struct FRetractionRequestMessage; }
 
 namespace UE::Cook
@@ -70,6 +71,8 @@ public:
 	/** Queue a message to the server that a package was discovered as needed in the cook. Will be sent during Tick. */
 	void ReportDiscoveredPackage(const FPackageData& PackageData, const FInstigator& Instigator,
 		FDiscoveredPlatformSet&& ReachablePlatforms, FGenerationHelper* ParentGenerationHelper, EUrgency Urgency);
+	void ReportLogMessage(const FReplicatedLogData& LogData);
+
 	/**
 	 * Queue a message to the server that a PackageGenerator queued its generated packages for cooking, and will
 	 * keep itself in memory until it receives an EGeneratorEvent::QueuedGeneratedPackagesFencePassed.

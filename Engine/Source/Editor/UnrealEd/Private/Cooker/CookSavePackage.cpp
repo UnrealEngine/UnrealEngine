@@ -11,6 +11,7 @@
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookImportsChecker.h"
+#include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookPackageData.h"
@@ -465,6 +466,9 @@ void FSaveCookedPackageContext::FinishPlatform()
 		// packages loaded during Save,BeginCacheForCookedPlatformData, or Generator functions. These dependencies
 		// are added to the runtime dependencies stored in the oplog, so we need to know them now.
 		COTFS.ProcessUnsolicitedPackages();
+		// Flush any logs that were logged from other threads into the Package's RecordedCookLogs so we can store
+		// them in the CommitAttachments.
+		COTFS.LogHandler->FlushIncrementalCookLogs();
 
 		// Collect dependencies from all sources and record them.
 		CalculatePlatformAgnosticRuntimeDependencies();

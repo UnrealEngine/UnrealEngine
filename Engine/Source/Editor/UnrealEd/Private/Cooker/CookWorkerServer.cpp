@@ -1895,23 +1895,15 @@ FGuid FGeneratorEventMessage::MessageType(TEXT("B6EE94CA70EC4F40B0D2214EDC11ED03
 
 FGuid FLogMessagesMessageHandler::MessageType(TEXT("DB024D28203D4FBAAAF6AAD7080CF277"));
 
-FLogMessagesMessageHandler::FLogMessagesMessageHandler(FLogRecordSerializationContext& InLogRecordSerializationContext)
-	: LogRecordSerializationContext(InLogRecordSerializationContext)
+FLogMessagesMessageHandler::FLogMessagesMessageHandler(FLogHandler& InCOTFSLogHandler)
+	: COTFSLogHandler(InCOTFSLogHandler)
 {
 }
 
-FLogMessagesMessageHandler::~FLogMessagesMessageHandler()
+void FLogMessagesMessageHandler::ClientReportLogMessage(const FReplicatedLogData& LogData)
 {
-	if (bRegistered && GLog)
-	{
-		GLog->RemoveOutputDevice(this);
-	}
-}
-void FLogMessagesMessageHandler::InitializeClient()
-{
-	check(!bRegistered);
-	GLog->AddOutputDevice(this);
-	bRegistered = true;
+	FScopeLock QueueScopeLock(&QueueLock);
+	QueuedLogs.Add(LogData);
 }
 
 void FLogMessagesMessageHandler::ClientTick(FMPCollectorClientTickContext& Context)
@@ -1942,47 +1934,12 @@ void FLogMessagesMessageHandler::ServerReceiveMessage(FMPCollectorServerMessageC
 		return;
 	}
 
-	auto MessagePassesFilter = [](FName Category, const FString& Message)
-		{
-			// Do not spam heartbeat messages into the CookDirector log
-			return Category != LogCookName || !Message.Contains(HeartbeatCategoryText);
-		};
-	auto TryTransformMessage = [&Context](const FString& In, FString& Out)
-		{
-			Out = FString::Printf(TEXT("[CookWorker %d]: %s"), Context.GetProfileId(), *In);
-			return true;
-		};
+	int32 CookWorkerProfileId = Context.GetProfileId();
 	for (FReplicatedLogData& LogData : Messages)
 	{
-		LogRecordSerializationContext.DeserializeAndLog(LogData, MessagePassesFilter, TryTransformMessage);
+		COTFSLogHandler.ReplayLogFromCookWorker(MoveTemp(LogData), CookWorkerProfileId);
 	}
-
-	LogRecordSerializationContext.ConditionalFlush();
-}
-
-void FLogMessagesMessageHandler::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity,
-	const FName& Category)
-{
-	FReplicatedLogData SerializedData;
-	FLogRecordSerializationContext::Serialize(SerializedData, V, Verbosity, Category);
-
-	FScopeLock QueueScopeLock(&QueueLock);
-	QueuedLogs.Emplace_GetRef() = MoveTemp(SerializedData);
-}
-
-void FLogMessagesMessageHandler::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity,
-	const FName& Category, const double Time)
-{
-	Serialize(V, Verbosity, Category);
-}
-
-void FLogMessagesMessageHandler::SerializeRecord(const UE::FLogRecord& Record)
-{
-	FReplicatedLogData SerializedData;
-	FLogRecordSerializationContext::Serialize(SerializedData, Record);
-
-	FScopeLock QueueScopeLock(&QueueLock);
-	QueuedLogs.Emplace_GetRef() = MoveTemp(SerializedData);
+	COTFSLogHandler.ConditionalPruneReplay();
 }
 
 FGuid FHeartbeatMessage::MessageType(TEXT("C08FFAF07BF34DD3A2FFB8A287CDDE83"));

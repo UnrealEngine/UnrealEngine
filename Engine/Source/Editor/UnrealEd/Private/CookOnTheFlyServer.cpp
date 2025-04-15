@@ -1608,6 +1608,7 @@ void UCookOnTheFlyServer::TickCookStatus(UE::Cook::FTickStackData& StackData)
 	UpdateDisplay(StackData, false /* bForceDisplay */);
 	ProcessAsyncLoading(false, false, 0.0f);
 	ProcessUnsolicitedPackages();
+	LogHandler->FlushIncrementalCookLogs();
 	PumpExternalRequests(StackData.Timer);
 }
 
@@ -5816,7 +5817,7 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	AssetRegistry = IAssetRegistry::Get();
 	GCDiagnosticContext = MakeUnique<UE::Cook::FCookGCDiagnosticContext>();
 	StallDetector = MakeUnique<UE::Cook::FStallDetector>();
-	LogRecordSerializationContext.Reset(new UE::Cook::FLogRecordSerializationContext());
+	LogHandler.Reset(new UE::Cook::FLogHandler(*this));
 
 	if (!IsCookWorkerMode())
 	{

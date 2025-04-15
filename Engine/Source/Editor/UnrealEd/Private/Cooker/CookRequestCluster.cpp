@@ -12,6 +12,7 @@
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookImportsChecker.h"
+#include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookProfiling.h"
@@ -747,6 +748,10 @@ void FRequestCluster::PumpExploration(const FCookerTimer& CookerTimer, bool& bOu
 		return;
 	}
 
+	ON_SCOPE_EXIT
+	{
+		COTFS.LogHandler->ConditionalPruneReplay();
+	};
 	if (!GraphSearch.IsStarted())
 	{
 		GraphSearch.Initialize();

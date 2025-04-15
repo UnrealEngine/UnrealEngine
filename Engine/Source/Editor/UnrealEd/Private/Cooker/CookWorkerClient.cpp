@@ -6,6 +6,7 @@
 #include "Cooker/CompactBinaryTCP.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
@@ -32,8 +33,7 @@ constexpr float WaitForConnectReplyTimeout = 60.f;
 FCookWorkerClient::FCookWorkerClient(UCookOnTheFlyServer& InCOTFS)
 	: COTFS(InCOTFS)
 {
-	LogMessageHandler = new FLogMessagesMessageHandler(*COTFS.LogRecordSerializationContext);
-	LogMessageHandler->InitializeClient();
+	LogMessageHandler = new FLogMessagesMessageHandler(*COTFS.LogHandler);
 	Register(LogMessageHandler);
 	Register(new TMPCollectorClientMessageCallback<FRetractionRequestMessage>([this]
 	(FMPCollectorClientMessageContext& Context, bool bReadSuccessful, FRetractionRequestMessage&& Message)
@@ -332,6 +332,11 @@ void FCookWorkerClient::ReportDiscoveredPackage(const FPackageData& PackageData,
 			Discovered.GeneratedPackageHash = Info->PackageHash;
 		}
 	}
+}
+
+void FCookWorkerClient::ReportLogMessage(const FReplicatedLogData& LogData)
+{
+	LogMessageHandler->ClientReportLogMessage(LogData);
 }
 
 void FCookWorkerClient::ReportGeneratorQueuedGeneratedPackages(FGenerationHelper& GenerationHelper)

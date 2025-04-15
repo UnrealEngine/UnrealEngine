@@ -5,6 +5,9 @@
 #include "Cooker/CookLogPrivate.h"
 
 #include "Containers/AnsiString.h"
+#include "Cooker/CookPackageData.h"
+#include "Cooker/CookPlatformManager.h"
+#include "Cooker/CookWorkerClient.h"
 #include "CoreGlobals.h"
 #include "Logging/StructuredLog.h"
 #include "Logging/StructuredLogFormat.h"
@@ -12,6 +15,8 @@
 #include "Misc/DateTime.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -97,36 +102,153 @@ bool LoadFromCompactBinary(FCbFieldView Field, FReplicatedLogData& OutLogData)
 	return bOk;
 }
 
-void FLogRecordSerializationContext::Serialize(FReplicatedLogData& OutData, const TCHAR* V,
+FLogHandler::FLogHandler(UCookOnTheFlyServer& InCOTFS)
+	: COTFS(InCOTFS)
+{
+	check(!bRegistered);
+	check(GLog);
+	GLog->AddOutputDevice(this);
+	bRegistered = true;
+}
+
+FLogHandler::~FLogHandler()
+{
+	PruneReplay();
+
+	if (bRegistered)
+	{
+		if (GLog)
+		{
+			GLog->RemoveOutputDevice(this);
+		}
+		bRegistered = false;
+	}
+}
+
+void FLogHandler::FlushIncrementalCookLogs()
+{
+	TArray<FQueuedLog> LocalQueuedLogs;
+	{
+		FScopeLock ScopeLock(&QueuedLogsForIncrementalCookLock);
+		LocalQueuedLogs = MoveTemp(QueuedLogsForIncrementalCook);
+	}
+
+	for (FQueuedLog& QueuedLog : LocalQueuedLogs)
+	{
+		RecordLogForIncrementalCookGameThreadPortion(QueuedLog.ActivePackage, MoveTemp(QueuedLog.LogData));
+	}
+}
+
+void FLogHandler::ReplayLogFromIncrementallySkipped(FReplicatedLogData&& LogData)
+{
+	// Replays only come from MarkPackageIterativelySkipped, which happens only on the CookDirector, during
+	// CookRequestCluster traversal. We rely on that, and do not report whether messages from CookWorkers
+	// came from a replay or an active log, we always assume they came from active logs. So we currently forbid
+	// replay on CookWorkers.
+	check(!COTFS.CookWorkerClient);
+
+	auto MessagePassesFilter = [](FName Category, const FString& Message)
+		{
+			return true;
+		};
+	auto TryTransformMessage = [](const FString& In, FString& Out)
+		{
+			return false;
+		};
+	UnMarshalAndLog(LogData, MessagePassesFilter, TryTransformMessage);
+}
+
+void FLogHandler::ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 CookWorkerProfileId)
+{
+	auto MessagePassesFilter = [](FName Category, const FString& Message)
+		{
+			// Do not spam heartbeat messages into the CookDirector log
+			return Category != LogCookName || !Message.Contains(HeartbeatCategoryText);
+		};
+	auto TryTransformMessage = [CookWorkerProfileId](const FString& In, FString& Out)
+		{
+			Out = FString::Printf(TEXT("[CookWorker %d]: %s"), CookWorkerProfileId, *In);
+			return true;
+		};
+	UnMarshalAndLog(LogData, MessagePassesFilter, TryTransformMessage);
+}
+
+void FLogHandler::ConditionalPruneReplay()
+{
+	// Flush if the tables in the serialization context have exceeded 100 entries
+	const int32 TableSizeToFlushAt = 100;
+	if ((StringTable.Num() > TableSizeToFlushAt)
+		|| (AnsiStringTable.Num() > TableSizeToFlushAt)
+		|| (TemplateTable.Num() > TableSizeToFlushAt))
+	{
+		PruneReplay();
+	}
+}
+
+void FLogHandler::PruneReplay()
+{
+	// We are going to drop data from our tables that might be pointed to from logs still pending in GLog. So Flush
+	// logs before we prune the tables.
+	if (!StringTable.IsEmpty() || !AnsiStringTable.IsEmpty() || !TemplateTable.IsEmpty())
+	{
+		// NOTE: We only call FlushThreadedLogs on GLog even though we might serialize structured logs via GLog or GWarn.
+		// GWarn is an output device, but GLog is a an output redirector, and only the redirector has/needs FlushThreadedLogs.
+		// Output devices are expected to not use any pointer on a structured log record after completion of the SerializeRecord call.
+		GLog->FlushThreadedLogs();
+	}
+	for (FLogTemplate* LogTemplate : TemplateTable)
+	{
+		DestroyLogTemplate(LogTemplate);
+	}
+
+	StringTable.Empty();
+	AnsiStringTable.Empty();
+	TemplateTable.Empty();
+}
+
+void FLogHandler::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity,
+	const FName& Category)
+{
+	FReplicatedLogData SerializedData;
+	FStringView FormatString(V);
+	Marshal(SerializedData, V, Verbosity, Category);
+	ReportActiveLog(MoveTemp(SerializedData), FormatString, Verbosity);
+}
+
+void FLogHandler::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity,
+	const FName& Category, const double Time)
+{
+	Serialize(V, Verbosity, Category);
+}
+
+void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
+{
+	FReplicatedLogData SerializedData;
+	Marshal(SerializedData, Record);
+	ReportActiveLog(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
+}
+
+void FLogHandler::Flush()
+{
+	PruneReplay();
+}
+
+void FLogHandler::Marshal(FReplicatedLogData& OutData, FStringView Message,
 	ELogVerbosity::Type Verbosity, const FName& Category)
 {
 	OutData.LogDataVariant.Emplace<FReplicatedLogData::FUnstructuredLogData>();
 	FReplicatedLogData::FUnstructuredLogData& OutVal
 		= OutData.LogDataVariant.Get<FReplicatedLogData::FUnstructuredLogData>();
-	OutVal.Message = V;
+	OutVal.Message = Message;
 	OutVal.Category = Category;
 	OutVal.Verbosity = Verbosity;
 }
 
-void FLogRecordSerializationContext::Serialize(FReplicatedLogData& OutData, const TCHAR* V,
-	ELogVerbosity::Type Verbosity, const FName& Category, const double Time)
-{
-	Serialize(OutData, V, Verbosity, Category);
-}
-
-void FLogRecordSerializationContext::Serialize(FReplicatedLogData& OutData, const FLogRecord& LogRecord)
+void FLogHandler::Marshal(FReplicatedLogData& OutData, const FLogRecord& LogRecord)
 {
 	FCbWriter Writer;
 	Writer.BeginObject();
 	Writer << "S";
-	Serialize(Writer, LogRecord);
-	Writer.EndObject();
-	FCbObject Object = Writer.Save().AsObject();
-	OutData.LogDataVariant.Emplace<FCbObject>(MoveTemp(Object));
-}
-
-FCbWriter& FLogRecordSerializationContext::Serialize(FCbWriter& Writer, const FLogRecord& LogRecord)
-{
 	Writer.BeginArray();
 	Writer << LogRecord.GetCategory();
 	Writer << static_cast<uint8>(LogRecord.GetVerbosity());
@@ -138,10 +260,12 @@ FCbWriter& FLogRecordSerializationContext::Serialize(FCbWriter& Writer, const FL
 	Writer << LogRecord.GetTextNamespace();
 	Writer << LogRecord.GetTextKey();
 	Writer.EndArray();
-	return Writer;
+	Writer.EndObject();
+	FCbObject Object = Writer.Save().AsObject();
+	OutData.LogDataVariant.Emplace<FCbObject>(MoveTemp(Object));
 }
 
-void FLogRecordSerializationContext::DeserializeAndLog(const FReplicatedLogData& LogData,
+void FLogHandler::UnMarshalAndLog(const FReplicatedLogData& LogData,
 	TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
 	TFunctionRef<bool(const FString&, FString&)> TryTransformMessage)
 {
@@ -165,7 +289,7 @@ void FLogRecordSerializationContext::DeserializeAndLog(const FReplicatedLogData&
 	else if (const FCbObject* StructuredLogObject = LogData.LogDataVariant.TryGet<FCbObject>())
 	{
 		FLogRecord LogRecord;
-		if (Deserialize((*StructuredLogObject)["S"], LogRecord, MessagePassesFilter, TryTransformMessage))
+		if (UnMarshal((*StructuredLogObject)["S"], LogRecord, MessagePassesFilter, TryTransformMessage))
 		{
 			FOutputDevice* LogOverride = nullptr;
 			switch (LogRecord.GetVerbosity())
@@ -193,9 +317,9 @@ void FLogRecordSerializationContext::DeserializeAndLog(const FReplicatedLogData&
 	{
 		checkNoEntry();
 	}
-
 }
-bool FLogRecordSerializationContext::Deserialize(FCbFieldView Field, FLogRecord& OutLogRecord,
+
+bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 	TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
 	TFunctionRef<bool(const FString&, FString&)> TryTransformMessage)
 {
@@ -315,35 +439,73 @@ bool FLogRecordSerializationContext::Deserialize(FCbFieldView Field, FLogRecord&
 	return bOk;
 }
 
-void FLogRecordSerializationContext::ConditionalFlush()
+void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, FStringView FormatMessage,
+	ELogVerbosity::Type Verbosity)
 {
-	// Flush if the tables in the serialization context have exceeded 100 entries
-	const int32 TableSizeToFlushAt = 100;
-	if ((StringTable.Num() > TableSizeToFlushAt)
-		|| (AnsiStringTable.Num() > TableSizeToFlushAt)
-		|| (TemplateTable.Num() > TableSizeToFlushAt))
+	if (COTFS.CookWorkerClient)
 	{
-		Flush();
+		COTFS.CookWorkerClient->ReportLogMessage(LogData);
+	}
+	else if (COTFS.CookDirector)
+	{
+		if (FormatMessage.StartsWith(TEXT("[CookWorker")))
+		{
+			// Do not store logs from CookWorkers; only the CookWorker saving the package needs to store those logs.
+			return;
+		}
+	}
+	RecordLogForIncrementalCook(MoveTemp(LogData), Verbosity);
+}
+
+void FLogHandler::RecordLogForIncrementalCook(UE::Cook::FReplicatedLogData&& LogData,
+	ELogVerbosity::Type LogVerbosity)
+{
+	// Note that this function can be called from any thread. Only threadsafe data only can be accessed.
+	if (LogVerbosity > ELogVerbosity::Warning)
+	{
+		// Only warnings and errors are recorded; we don't want to spam display logs and they would waste memory to record.
+		return;
+	}
+	PackageAccessTracking_Private::FTrackedData* AccumulatedScopeData
+		= PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
+	if (!AccumulatedScopeData)
+	{
+		return;
+	}
+	FName ActivePackage = AccumulatedScopeData->PackageName;
+	if (ActivePackage.IsNone())
+	{
+		return;
+	}
+
+	if (!IsInGameThread())
+	{
+		// The rest of the function requires access to schedulerthread-only data, so queue it.
+		FScopeLock ScopeLock(&QueuedLogsForIncrementalCookLock);
+		QueuedLogsForIncrementalCook.Emplace(ActivePackage, MoveTemp(LogData));
+	}
+	else
+	{
+		RecordLogForIncrementalCookGameThreadPortion(ActivePackage, MoveTemp(LogData));
 	}
 }
 
-void FLogRecordSerializationContext::Flush()
+void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePackage, FReplicatedLogData&& LogData)
 {
-	if (!StringTable.IsEmpty() || !AnsiStringTable.IsEmpty() || !TemplateTable.IsEmpty())
+	FPackageData* PackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(ActivePackage);
+	if (!PackageData)
 	{
-		// NOTE: We only call FlushThreadedLogs on GLog even though we might serialize structured logs via GLog or GWarn.
-		// GWarn is an output device, but GLog is a an output redirector, and only the redirector has/needs FlushThreadedLogs.
-		// Output devices are expected to not use any pointer on a structured log record after completion of the SerializeRecord call.
-		GLog->FlushThreadedLogs();
-	}
-	for (FLogTemplate* LogTemplate : TemplateTable)
-	{
-		DestroyLogTemplate(LogTemplate);
+		return;
 	}
 
-	StringTable.Empty();
-	AnsiStringTable.Empty();
-	TemplateTable.Empty();
+	// We want to avoid wasting memory for packages if they have already saved, which we can do because we will not
+	// have an opportunity to save the data for them anyway so it causes no change in behavior.
+	if (PackageData->HasAllCommittedPlatforms(COTFS.PlatformManager->GetSessionPlatforms()))
+	{
+		return;
+	}
+
+	//PackageData->AddLogMessage(MoveTemp(LogData));
 }
 
 } // namespace UE::Cook
