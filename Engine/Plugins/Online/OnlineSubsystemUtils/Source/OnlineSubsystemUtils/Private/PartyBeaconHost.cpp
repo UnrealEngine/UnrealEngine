@@ -11,6 +11,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PartyBeaconHost)
 
+namespace BeaconConsoleVariables
+{
+TAutoConsoleVariable<bool> CVarRemapReservationUpdateToExistingReservation(
+	TEXT("beacon.RemapReservationUpdateToExistingReservation"),
+	true,
+	TEXT("Whether to remap the leader of a reservation update request to the leader of the reservation they appear in.\n")
+	TEXT("Enabled"),
+	ECVF_Default);
+}
+
 APartyBeaconHost::APartyBeaconHost(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),
 	State(NULL),
@@ -1172,10 +1182,35 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 
 	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == ReservationUpdateRequest.PartyLeader)
 	{
+		const FPartyReservation* EffectiveReservationUpdateRequest = &ReservationUpdateRequest;
+		FPartyReservation RemappedReservationUpdateRequest;
+		if (BeaconConsoleVariables::CVarRemapReservationUpdateToExistingReservation.GetValueOnGameThread())
+		{
+			const int32 ExistingReservationIdx = State ? State->GetExistingReservationContainingMember(ReservationUpdateRequest.PartyLeader) : INDEX_NONE;
+			const FPartyReservation* ExistingReservation = ExistingReservationIdx != INDEX_NONE ? &State->GetReservations()[ExistingReservationIdx] : nullptr;
+			if (ExistingReservation)
+			{
+				if (ExistingReservation->PartyLeader != RemappedReservationUpdateRequest.PartyLeader)
+				{
+					UE_LOG(LogPartyBeacon, Log, TEXT("Remapping reservation update request leader [%s] to leader found in existing reservation [%s]"),
+						*ExistingReservation->PartyLeader.ToDebugString(),
+						*RemappedReservationUpdateRequest.PartyLeader.ToDebugString());
+					RemappedReservationUpdateRequest = ReservationUpdateRequest;
+					RemappedReservationUpdateRequest.PartyLeader = ExistingReservation->PartyLeader;
+					EffectiveReservationUpdateRequest = &RemappedReservationUpdateRequest;
+				}
+			}
+			else
+			{
+				// Invalid request, member has no existing reservation to update.
+				// Continue with call to UpdatePartyReservation which will return an error.
+			}
+		}
+
 		EPartyReservationResult::Type Result = EPartyReservationResult::BadSessionId;
 		if (DoesSessionMatch(SessionId))
 		{
-			Result = UpdatePartyReservation(ReservationUpdateRequest, bIsRemovingMember);
+			Result = UpdatePartyReservation(*EffectiveReservationUpdateRequest, bIsRemovingMember);
 		}
 
 		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessReservationUpdateRequest result: %s"), EPartyReservationResult::ToString(Result));
@@ -1183,7 +1218,7 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 			(Result != EPartyReservationResult::ReservationAccepted))
 		{
 			DumpReservations();
-			ReservationUpdateRequest.Dump();
+			EffectiveReservationUpdateRequest->Dump();
 		}
 
 		Client->ClientReservationResponse(Result);

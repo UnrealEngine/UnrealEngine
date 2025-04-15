@@ -256,6 +256,8 @@ protected:
 	bool TryInviteUser(const USocialUser& UserToInvite, const ESocialPartyInviteMethod InviteMethod = ESocialPartyInviteMethod::Other, const FString& MetaData = FString());
 	//--------------------------
 
+	virtual bool AllowJoinInProgressToMember();
+
 protected:
 	virtual void InitializePartyInternal();
 

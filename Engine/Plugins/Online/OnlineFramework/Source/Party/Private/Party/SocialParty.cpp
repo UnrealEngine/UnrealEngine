@@ -479,6 +479,11 @@ void USocialParty::InitializeParty(const TSharedRef<const FOnlineParty>& InOssPa
 	}
 }
 
+bool USocialParty::AllowJoinInProgressToMember()
+{
+	return false;
+}
+
 void USocialParty::InitializePartyInternal()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialParty_InitializePartyInternal);
@@ -1492,8 +1497,10 @@ void USocialParty::ConnectToReservationBeacon()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialParty_ConnectToReservationBeacon);
 
+	const bool bJIPRequiresLeaderApproval = !AllowJoinInProgressToMember();
+
 	APartyBeaconClient* LocalReservationBeaconClient = ReservationBeaconClient.Get();
-	if (IsLocalPlayerPartyLeader() && !LocalReservationBeaconClient)
+	if ((IsLocalPlayerPartyLeader() || !bJIPRequiresLeaderApproval) && !LocalReservationBeaconClient)
 	{
 		FPendingMemberApproval NextApproval;
 		if (PendingApprovals.Peek(NextApproval))
@@ -1547,7 +1554,8 @@ void USocialParty::ConnectToReservationBeacon()
 									}
 								}
 
-								bStartedConnection = ReservationBeaconClient->RequestReservationUpdate(URL, Session->GetSessionIdStr(), GetPartyLeader()->GetPrimaryNetId(), ReservationAsArray, NextApproval.bIsPlayerRemoval);
+								const FUniqueNetIdRepl ReservationLeaderId = AllowJoinInProgressToMember() ? OwningLocalUserId : GetPartyLeader()->GetPrimaryNetId();
+								bStartedConnection = ReservationBeaconClient->RequestReservationUpdate(URL, Session->GetSessionIdStr(), ReservationLeaderId, ReservationAsArray, NextApproval.bIsPlayerRemoval);
 							}
 						}
 					}
@@ -1648,7 +1656,9 @@ void USocialParty::PumpApprovalQueue()
 					NewPlayerRes.bAllowCrossplay = true;
 				}
 			}
-			LocalReservationBeaconClient->RequestReservationUpdate(GetPartyLeader()->GetPrimaryNetId(), PlayersToAdd);
+
+			const FUniqueNetIdRepl ReservationLeaderId = AllowJoinInProgressToMember() ? OwningLocalUserId : GetPartyLeader()->GetPrimaryNetId();
+			LocalReservationBeaconClient->RequestReservationUpdate(ReservationLeaderId, PlayersToAdd);
 		}
 		else
 		{
@@ -1953,14 +1963,14 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 		if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
 		{
 			RequestingMember->GetMutableRepData().SetJoinInProgressDataRequest(Request);
-		}	
+		}
 	}
 	RunJoinInProgressTimer();
 }
 
 void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoinInProgressRequest& Request, UPartyMember* Member)
 {
-	if (Request.Time == 0 || !IsLocalPlayerPartyLeader())
+	if (Request.Time == 0 || !(AllowJoinInProgressToMember() || IsLocalPlayerPartyLeader()))
 	{
 		// Ignore if this is not an active request or if we're not the party leader.
 		return;
