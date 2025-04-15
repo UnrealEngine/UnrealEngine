@@ -323,6 +323,13 @@ public:
             >;
     }
 
+    virtual bool CanBePredictsVarDataType() const override
+    {
+        return Kind == Cases<
+            ETypeKind::Logic
+            >;
+    }
+
 private:
     CGlobalType(CSemanticProgram& Program): CNormalType(StaticTypeKind, Program) {}
     
