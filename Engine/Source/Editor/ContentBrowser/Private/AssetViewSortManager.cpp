@@ -193,12 +193,12 @@ protected:
 
 		if (ValueA < ValueB)
 		{
-			return !bAscending;
+			return bAscending;
 		}
 
-		if (ValueB > ValueA)
+		if (ValueA > ValueB)
 		{
-			return bAscending;
+			return !bAscending;
 		}
 
 		return FCompareFAssetItemBase::Compare(A, B);
