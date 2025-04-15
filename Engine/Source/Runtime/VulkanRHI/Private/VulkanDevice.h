@@ -24,7 +24,7 @@ class FVulkanDeviceExtension;
 class FVulkanRenderPassManager;
 class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
-
+struct FVulkanParallelRenderPassInfo;
 
 #define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
@@ -512,6 +512,10 @@ public:
 
 	FVulkanCommandListContext* AcquireDeferredContext(ERHIPipeline Pipeline);
 	void ReleaseDeferredContext(FVulkanCommandListContext* InContext);
+
+	FVulkanCommandListContext* AcquireParallelRenderContext(FVulkanParallelRenderPassInfo* ParallelRenderPassInfo);
+	void ReleaseParallelRenderContext(FVulkanCommandListContext* InContext);
+
 	void VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name);
 	const FOptionalVulkanDeviceExtensions& GetOptionalExtensions() const
 	{
@@ -663,8 +667,10 @@ private:
 
 	TMap<uint32, FSamplerStateRHIRef> SamplerMap;
 
+	FCriticalSection ContextCS;
 	FVulkanCommandListContextImmediate* ImmediateContext;
 	TRHIPipelineArray<TArray<FVulkanCommandListContext*>> CommandContexts;
+	TArray<FVulkanCommandListContext*> ParallelRenderContexts;
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	

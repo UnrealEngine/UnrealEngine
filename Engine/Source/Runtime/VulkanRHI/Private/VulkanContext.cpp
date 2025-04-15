@@ -12,10 +12,10 @@
 
 
 
-FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
+FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType)
 	: Device(InDevice)
 	, Queue(InQueue)
-	, Pool(InDevice, InQueue)
+	, Pool(InDevice, InQueue, InCommandBufferType)
 {
 }
 
@@ -169,12 +169,14 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 
 	Payload.CommandBuffers.Add(NewCommandBuffer);
 
-	NewCommandBuffer->Begin(GRHIGlobals.SupportsTimestampRenderQueries ? GetCurrentTimestampQueryPool(Payload) : nullptr);
+	FVulkanQueryPool* TimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries ? GetCurrentTimestampQueryPool(Payload) : nullptr;
+	const VkRenderPass RenderPassHandle = GetParallelRenderPassInfo() ? GetParallelRenderPassInfo()->RenderPassHandle : VK_NULL_HANDLE;
+	NewCommandBuffer->Begin(TimestampQueryPool, RenderPassHandle);
 }
 
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate)
-	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline))
+	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(InPipeline), EVulkanCommandBufferType::Primary)
 	, Immediate(InImmediate)
 	, RHIPipeline(InPipeline)
 #if (RHI_NEW_GPU_PROFILER == 0)
@@ -192,6 +194,22 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
+
+FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
+	: FVulkanContextCommon(InDevice, *InDevice.GetQueue(ERHIPipeline::Graphics), EVulkanCommandBufferType::Secondary)
+	, Immediate(InImmediate)
+	, RHIPipeline(ERHIPipeline::Graphics)
+	, CurrentParallelRenderPassInfo(InParallelRenderPassInfo)
+#if (RHI_NEW_GPU_PROFILER == 0)
+	, GpuProfiler(this, &InDevice)
+#endif
+{
+	// Only graphic commands can be used
+	PendingGfxState = new FVulkanPendingGfxState(Device);
+
+	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+}
+
 
 void FVulkanCommandListContext::ReleasePendingState()
 {
@@ -229,7 +247,7 @@ void FVulkanUploadContext::DestroyPool()
 
 
 FVulkanUploadContext::FVulkanUploadContext(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
-	: FVulkanContextCommon(InDevice, InQueue)
+	: FVulkanContextCommon(InDevice, InQueue, EVulkanCommandBufferType::Primary)
 {
 
 }

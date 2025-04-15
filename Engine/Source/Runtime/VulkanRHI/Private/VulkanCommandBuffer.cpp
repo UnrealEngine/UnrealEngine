@@ -6,10 +6,10 @@
 
 #include "VulkanCommandBuffer.h"
 #include "VulkanContext.h"
+#include "VulkanRenderpass.h"
 #include "VulkanDescriptorSets.h"
 #include "VulkanMemory.h"
 #include "VulkanRayTracing.h"
-#include "VulkanRenderpass.h"
 
 
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
@@ -35,7 +35,7 @@ void FVulkanCommandBuffer::AllocMemory()
 
 	VkCommandBufferAllocateInfo CreateCmdBufInfo;
 	ZeroVulkanStruct(CreateCmdBufInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO);
-	CreateCmdBufInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+	CreateCmdBufInfo.level = (GetCommandBufferType() == EVulkanCommandBufferType::Primary) ? VK_COMMAND_BUFFER_LEVEL_PRIMARY : VK_COMMAND_BUFFER_LEVEL_SECONDARY;
 	CreateCmdBufInfo.commandBufferCount = 1;
 	CreateCmdBufInfo.commandPool = CommandBufferPool.GetHandle();
 
@@ -92,16 +92,19 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& Beg
 	Info.clearValueCount = Layout.GetNumUsedClearValues();
 	Info.pClearValues = AttachmentClearValues;
 
+	const VkSubpassContents SubpassContents = BeginRenderPassInfo.bIsParallelRenderPass ?
+		VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS : VK_SUBPASS_CONTENTS_INLINE;
+
 	if (Device.GetOptionalExtensions().HasKHRRenderPass2)
 	{
 		VkSubpassBeginInfo SubpassInfo;
 		ZeroVulkanStruct(SubpassInfo, VK_STRUCTURE_TYPE_SUBPASS_BEGIN_INFO);
-		SubpassInfo.contents = VK_SUBPASS_CONTENTS_INLINE;
+		SubpassInfo.contents = SubpassContents;
 		VulkanRHI::vkCmdBeginRenderPass2KHR(CommandBufferHandle, &Info, &SubpassInfo);
 	}
 	else
 	{
-		VulkanRHI::vkCmdBeginRenderPass(CommandBufferHandle, &Info, VK_SUBPASS_CONTENTS_INLINE);
+		VulkanRHI::vkCmdBeginRenderPass(CommandBufferHandle, &Info, SubpassContents);
 	}
 
 	State = EState::IsInsideRenderPass;
@@ -142,8 +145,11 @@ void FVulkanCommandBuffer::End(FVulkanQueryPool* QueryPool)
 	State = EState::HasEnded;
 }
 
-void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool)
+void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool, VkRenderPass RenderPassHandle)
 {
+	checkf((GetCommandBufferType() == EVulkanCommandBufferType::Primary) || (RenderPassHandle != VK_NULL_HANDLE),
+		TEXT("Secondary command buffers require the render pass handle!"));
+
 	{
 		FScopeLock ScopeLock(CommandBufferPool.GetCS());
 		if (State == EState::NeedReset)
@@ -157,11 +163,21 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* QueryPool)
 		State = EState::IsInsideBegin;
 	}
 
-	VkCommandBufferBeginInfo CmdBufBeginInfo;
-	ZeroVulkanStruct(CmdBufBeginInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
-	CmdBufBeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+	VkCommandBufferBeginInfo BeginInfo;
+	ZeroVulkanStruct(BeginInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
+	BeginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-	VERIFYVULKANRESULT(VulkanRHI::vkBeginCommandBuffer(CommandBufferHandle, &CmdBufBeginInfo));
+	VkCommandBufferInheritanceInfo InheritanceInfo;
+	if (GetCommandBufferType() == EVulkanCommandBufferType::Secondary)
+	{
+		BeginInfo.flags |= VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
+		BeginInfo.pInheritanceInfo = &InheritanceInfo;
+
+		ZeroVulkanStruct(InheritanceInfo, VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO);
+		InheritanceInfo.renderPass = RenderPassHandle;
+	}
+
+	VERIFYVULKANRESULT(VulkanRHI::vkBeginCommandBuffer(CommandBufferHandle, &BeginInfo));
 
 	check(!CurrentDescriptorPoolSetContainer);
 
@@ -226,6 +242,14 @@ bool FVulkanCommandBuffer::AcquirePoolSetAndDescriptorsIfNeeded(const class FVul
 
 void FVulkanCommandBuffer::Reset()
 {
+	// Reset the secondary command buffers we executed from this one
+	for (FVulkanCommandBuffer* SecondaryCommand : ExecutedSecondaryCommandBuffers)
+	{
+		SecondaryCommand->Reset();
+	}
+	ExecutedSecondaryCommandBuffers.Empty();
+
+	// Hold lock while State is altered
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
 	if (State == EState::Submitted)
 	{
@@ -280,9 +304,10 @@ void FVulkanCommandBuffer::EndSplitBarrier(VkEvent BarrierEvent, const VkDepende
 }
 
 
-FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
+FVulkanCommandBufferPool::FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType)
 	: Device(InDevice)
 	, Queue(InQueue)
+	, CommandBufferType(InCommandBufferType)
 {
 	VkCommandPoolCreateInfo CmdPoolInfo;
 	ZeroVulkanStruct(CmdPoolInfo, VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO);

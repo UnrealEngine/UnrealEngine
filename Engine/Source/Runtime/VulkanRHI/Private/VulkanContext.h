@@ -32,6 +32,11 @@ enum class EVulkanFlushFlags
 ENUM_CLASS_FLAGS(EVulkanFlushFlags)
 
 
+struct FVulkanParallelRenderPassInfo
+{
+	VkRenderPass RenderPassHandle = VK_NULL_HANDLE;
+	TArray<FVulkanPayload*> SecondaryPayloads;
+};
 
 
 class FVulkanContextCommon
@@ -48,7 +53,7 @@ class FVulkanContextCommon
 	};
 
 public:
-	FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+	FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType);
 	virtual ~FVulkanContextCommon();
 
 	FVulkanPayload& GetPayload(EPhase Phase)
@@ -185,6 +190,11 @@ public:
 		return GetCurrentTimestampQueryPool(GetPayload(EPhase::Execute));
 	}
 
+	virtual FVulkanParallelRenderPassInfo* GetParallelRenderPassInfo()
+	{
+		return nullptr;
+	}
+
 private:
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
 	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
@@ -210,6 +220,9 @@ class FVulkanCommandListContext : public FVulkanContextCommon, public IRHIComman
 public:
 	FVulkanCommandListContext(FVulkanDevice& InDevice, ERHIPipeline InPipeline, FVulkanCommandListContext* InImmediate);
 	virtual ~FVulkanCommandListContext();
+
+	// Constructor for parallel render contexts that use secondary command buffers
+	FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanCommandListContext* InImmediate, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo);
 
 	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
@@ -372,6 +385,16 @@ public:
 
 	FVulkanQueryPool* GetCurrentOcclusionQueryPool();
 
+	virtual FVulkanParallelRenderPassInfo* GetParallelRenderPassInfo()
+	{
+		return CurrentParallelRenderPassInfo;
+	}
+	
+	void SetParallelRenderPassInfo(FVulkanParallelRenderPassInfo* ParallelRenderPassInfo)
+	{
+		CurrentParallelRenderPassInfo = ParallelRenderPassInfo;
+	}
+
 protected:
 	FVulkanCommandListContext* Immediate;
 	const ERHIPipeline RHIPipeline;
@@ -382,6 +405,8 @@ protected:
 
 	FVulkanRenderPass* CurrentRenderPass = nullptr;
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
+
+	FVulkanParallelRenderPassInfo* CurrentParallelRenderPassInfo = nullptr;
 
 	FVulkanPendingGfxState* PendingGfxState = nullptr;
 	FVulkanPendingComputeState* PendingComputeState = nullptr;

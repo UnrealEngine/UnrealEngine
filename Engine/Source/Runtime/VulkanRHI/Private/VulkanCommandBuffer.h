@@ -25,6 +25,13 @@ namespace VulkanRHI
 	class FSemaphore;
 }
 
+enum class EVulkanCommandBufferType : uint8
+{
+	Primary,
+	Secondary,
+	Count
+};
+
 class FVulkanCommandBuffer
 {
 protected:
@@ -65,14 +72,16 @@ public:
 		return State != EState::NotAllocated;
 	}
 
-	VkCommandBuffer GetHandle()
+	VkCommandBuffer GetHandle() const
 	{
 		return CommandBufferHandle;
 	}
 
+	EVulkanCommandBufferType GetCommandBufferType() const;
+
 	void SetSubmitted();
 
-	void Begin(FVulkanQueryPool* QueryPool);
+	void Begin(FVulkanQueryPool* QueryPool, VkRenderPass RenderPassHandle);
 	void End(FVulkanQueryPool* QueryPool);
 
 	enum class EState : uint8
@@ -95,6 +104,9 @@ public:
 	uint8 bHasViewport					: 1 = 0;
 	uint8 bHasScissor					: 1 = 0;
 	uint8 bHasStencilRef				: 1 = 0;
+
+	// Every secondary command buffer executed from this one with tied lifetimes
+	TArray<FVulkanCommandBuffer*> ExecutedSecondaryCommandBuffers;
 
 	// You never want to call Begin/EndRenderPass directly as it will mess up the layout manager.
 	void BeginRenderPass(const FVulkanBeginRenderPassInfo& BeginRenderPassInfo, const VkClearValue* AttachmentClearValues);
@@ -157,8 +169,6 @@ private:
 
 	FVulkanCommandBufferPool& CommandBufferPool;
 
-	uint64 LastValidTiming = 0;
-
 	TArray<VkEvent> EndedBarrierEvents;
 
 	void AcquirePoolSetContainer();
@@ -185,7 +195,7 @@ public:
 class FVulkanCommandBufferPool
 {
 public:
-	FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+	FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanQueue& InQueue, EVulkanCommandBufferType InCommandBufferType);
 	~FVulkanCommandBufferPool();
 
 	VkCommandPool GetHandle() const
@@ -203,11 +213,18 @@ public:
 		return Queue;
 	}
 
+	EVulkanCommandBufferType GetCommandBufferType() const
+	{
+		return CommandBufferType;
+	}
+
 	void FreeUnusedCmdBuffers(FVulkanQueue* Queue, bool bTrimMemory);
 
 private:
 	FVulkanDevice& Device;
 	FVulkanQueue& Queue;
+
+	const EVulkanCommandBufferType CommandBufferType;
 
 	VkCommandPool Handle = VK_NULL_HANDLE;
 
@@ -220,3 +237,9 @@ private:
 
 	friend FVulkanContextCommon;
 };
+
+
+inline EVulkanCommandBufferType FVulkanCommandBuffer::GetCommandBufferType() const
+{
+	return CommandBufferPool.GetCommandBufferType();
+}

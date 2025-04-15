@@ -1617,10 +1617,9 @@ void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipeline* P
 	}
 }
 
-static FCriticalSection GContextCS;
 FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext(ERHIPipeline Pipeline)
 {
-	FScopeLock Lock(&GContextCS);
+	FScopeLock Lock(&ContextCS);
 
 	TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[Pipeline];
 
@@ -1635,11 +1634,33 @@ FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext(ERHIPipeline Pi
 void FVulkanDevice::ReleaseDeferredContext(FVulkanCommandListContext* InContext)
 {
 	check(InContext);
+	FScopeLock Lock(&ContextCS);
+	TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[InContext->GetPipeline()];
+	Contexts.Push(InContext);
+}
+
+FVulkanCommandListContext* FVulkanDevice::AcquireParallelRenderContext(FVulkanParallelRenderPassInfo* ParallelRenderPassInfo)
+{
+	FScopeLock Lock(&ContextCS);
+	FVulkanCommandListContext* ParallelRenderContext = nullptr;
+	if (ParallelRenderContexts.Num() > 0)
 	{
-		FScopeLock Lock(&GContextCS);
-		TArray<FVulkanCommandListContext*>& Contexts = CommandContexts[InContext->GetPipeline()];
-		Contexts.Push(InContext);
+		ParallelRenderContext = ParallelRenderContexts.Pop(EAllowShrinking::No);
+		ParallelRenderContext->SetParallelRenderPassInfo(ParallelRenderPassInfo);
 	}
+	else
+	{
+		ParallelRenderContext = new FVulkanCommandListContext(*this, ImmediateContext, ParallelRenderPassInfo);
+	}
+	return ParallelRenderContext;
+}
+
+void FVulkanDevice::ReleaseParallelRenderContext(FVulkanCommandListContext* InContext)
+{
+	check(InContext);
+	FScopeLock Lock(&ContextCS);
+	InContext->SetParallelRenderPassInfo(nullptr);
+	ParallelRenderContexts.Push(InContext);
 }
 
 void FVulkanDevice::VulkanSetObjectName(VkObjectType Type, uint64_t Handle, const TCHAR* Name)
