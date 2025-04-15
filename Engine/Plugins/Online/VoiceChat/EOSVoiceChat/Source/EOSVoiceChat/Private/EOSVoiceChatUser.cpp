@@ -875,20 +875,6 @@ void FEOSVoiceChatUser::UnregisterOnVoiceChatBeforeRecvAudioRenderedDelegate(FDe
 	OnVoiceChatBeforeRecvAudioRenderedDelegate.Remove(Handle);
 }
 
-FDelegateHandle FEOSVoiceChatUser::RegisterOnVoiceChatDataReceivedDelegate(const FOnVoiceChatDataReceivedDelegate::FDelegate& Delegate)
-{
-	FScopeLock Lock(&DataReceivedLock);
-
-	return OnVoiceChatDataReceivedDelegate.Add(Delegate);
-}
-
-void FEOSVoiceChatUser::UnregisterOnVoiceChatDataReceivedDelegate(FDelegateHandle Handle)
-{
-	FScopeLock Lock(&DataReceivedLock);
-
-	OnVoiceChatDataReceivedDelegate.Remove(Handle);
-}
-
 FString FEOSVoiceChatUser::InsecureGetLoginToken(const FString& PlayerName)
 {
 	return FString();
