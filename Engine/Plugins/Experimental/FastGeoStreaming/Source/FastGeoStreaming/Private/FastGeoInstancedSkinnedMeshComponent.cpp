@@ -21,11 +21,6 @@ FFastGeoInstancedSkinnedMeshComponent::FFastGeoInstancedSkinnedMeshComponent(int
 	InstanceDataManager = MakeShared<FInstanceDataManager>(nullptr);
 }
 
-FLinearColor FFastGeoInstancedSkinnedMeshComponent::GetDebugColorImp() const
-{
-	return GetOwnerComponentCluster()->IsA<FFastGeoHLOD>() ? FColor::Turquoise : FColor::Yellow;
-}
-
 void FFastGeoInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

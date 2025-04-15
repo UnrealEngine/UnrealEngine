@@ -64,11 +64,6 @@ const Nanite::FResources* FFastGeoStaticMeshComponentBase::GetNaniteResources() 
 	return nullptr;
 }
 
-FLinearColor FFastGeoStaticMeshComponentBase::GetDebugColorImp() const
-{
-	return GetOwnerComponentCluster()->IsA<FFastGeoHLOD>() ? FColor::Blue : FColor::Cyan;
-}
-
 UBodySetup* FFastGeoStaticMeshComponentBase::GetBodySetup() const
 {
 	return GetStaticMesh() ? GetStaticMesh()->GetBodySetup() : nullptr;

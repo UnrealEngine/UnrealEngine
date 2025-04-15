@@ -38,10 +38,6 @@ public:
 	//~ End FFastGeoPrimitiveComponent interface
 
 protected:
-	//~ Begin FFastGeoComponent interface
-	virtual FLinearColor GetDebugColorImp() const override;
-	//~ End FFastGeoComponent interface
-
 	//~ Begin FFastGeoPrimitiveComponent interface
 #if WITH_EDITOR
 	virtual void InitializeSceneProxyDescFromComponent(UActorComponent* Component) override;

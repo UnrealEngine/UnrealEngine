@@ -21,7 +21,6 @@ public:
 protected:
 	//~ Being FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
-	virtual FLinearColor GetDebugColorImp() const override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif

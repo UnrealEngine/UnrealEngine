@@ -66,7 +66,7 @@ UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 		FastGeoColorHandler.bAvailalbleInEditor = false;
 		FastGeoColorHandler.GetColorFunc = [](const UPrimitiveComponent* InPrimitiveComponent)
 		{
-			return FLinearColor::White;
+			return FLinearColor::Red;
 		};
 		FastGeoColorHandler.ActivateFunc = [&UpdatePrimitivesColor]()
 		{

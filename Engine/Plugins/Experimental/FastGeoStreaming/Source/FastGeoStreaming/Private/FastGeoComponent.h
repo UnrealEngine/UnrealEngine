@@ -64,8 +64,6 @@ public:
 #endif
 
 protected:
-	virtual FLinearColor GetDebugColorImp() const { return FLinearColor::White; }
-
 	// Persistent Data
 	int32 ComponentIndex;
 

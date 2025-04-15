@@ -66,7 +66,7 @@ bool FFastGeoComponent::IsRegistered() const
 
 FLinearColor FFastGeoComponent::GetDebugColor() const
 {
-	return UFastGeoWorldSubsystem::IsEnableDebugView() ? GetDebugColorImp() : FLinearColor::White;
+	return UFastGeoWorldSubsystem::IsEnableDebugView() ? FLinearColor::Blue : FLinearColor::White;
 }
 
 void FFastGeoComponent::Serialize(FArchive& Ar)

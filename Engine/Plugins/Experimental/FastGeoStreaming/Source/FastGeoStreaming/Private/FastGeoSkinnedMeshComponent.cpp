@@ -103,11 +103,6 @@ void FFastGeoSkinnedMeshComponentBase::ResetSceneProxyDescUnsupportedProperties(
 }
 #endif
 
-FLinearColor FFastGeoSkinnedMeshComponentBase::GetDebugColorImp() const
-{
-	return GetOwnerComponentCluster()->IsA<FFastGeoHLOD>() ? FColor::Purple : FColor::Green;
-}
-
 void FFastGeoSkinnedMeshComponentBase::InitializeSceneProxyDescDynamicProperties()
 {
 	Super::InitializeSceneProxyDescDynamicProperties();

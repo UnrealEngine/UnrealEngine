@@ -41,11 +41,6 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bUseGpuLodSelection);
 }
 
-FLinearColor FFastGeoInstancedStaticMeshComponent::GetDebugColorImp() const
-{
-	return GetOwnerComponentCluster()->IsA<FFastGeoHLOD>() ? FColor::Red : FColor::Orange;
-}
-
 #if WITH_EDITOR
 void FFastGeoInstancedStaticMeshComponent::InitializeSceneProxyDescFromComponent(UActorComponent* Component)
 {
