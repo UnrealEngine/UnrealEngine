@@ -787,7 +787,6 @@ UReplicationSystem::UReplicationSystem()
 , PIEInstanceID(INDEX_NONE)
 , bIsServer(0)
 , bAllowObjectReplication(0)
-, bDoCollectGarbage(0)
 {
 }
 
@@ -863,7 +862,7 @@ void UReplicationSystem::PreSendUpdate(const FSendUpdateParams& Params)
 		InternalSys.GetTickReplicationStats() = {};
 	
 		// Force a integrity check of all replicated instances
-		if (bDoCollectGarbage || ReplicationSystemCVars::bForcePruneBeforeUpdate)
+		if (ReplicationSystemCVars::bForcePruneBeforeUpdate)
 		{
 			CollectGarbage();
 		}
@@ -1042,7 +1041,7 @@ void UReplicationSystem::PostSendUpdate()
 
 void UReplicationSystem::PostGarbageCollection()
 {
-	bDoCollectGarbage = 1U;
+	CollectGarbage();
 }
 
 void UReplicationSystem::CollectGarbage()
@@ -1052,8 +1051,6 @@ void UReplicationSystem::CollectGarbage()
 	// Prune stale object instances before descriptors and protocols are pruned
 	Impl->ReplicationSystemInternal.GetReplicationBridge()->CallPruneStaleObjects();
 	Impl->ReplicationSystemInternal.GetReplicationStateDescriptorRegistry().PruneStaleDescriptors();
-
-	bDoCollectGarbage = 0;
 }
 
 void UReplicationSystem::ResetGameWorldState()

@@ -765,7 +765,6 @@ private:
 	int32 PIEInstanceID;
 	uint32 bIsServer : 1;
 	uint32 bAllowObjectReplication : 1;
-	uint32 bDoCollectGarbage : 1;
 };
 
 namespace UE::Net
