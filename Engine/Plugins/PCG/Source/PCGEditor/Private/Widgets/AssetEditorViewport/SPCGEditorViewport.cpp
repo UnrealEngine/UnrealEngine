@@ -27,6 +27,7 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	//~ End FEditorViewportClient Interface
 
+	FAdvancedPreviewScene* GetPreviewScene() { return Scene.Get(); }
 	FAdvancedPreviewScene* ResetScene();
 
 private:
@@ -149,14 +150,14 @@ void SPCGEditorViewport::Construct(const FArguments& InArgs)
 
 void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc)
 {
-	ReleaseManagedResources();
-	
+	ResetScene();
+
 	if (!ensure(EditorViewportClient.IsValid()))
 	{
 		return;
 	}
 
-	FAdvancedPreviewScene* Scene = EditorViewportClient->ResetScene();
+	FAdvancedPreviewScene* Scene = EditorViewportClient->GetPreviewScene();
 	FVector ViewLocation = PCGEditorViewportConstants::DefaultViewLocation;
 	float OrbitDistance = PCGEditorViewportConstants::DefaultOrbitDistance;
 
@@ -167,6 +168,21 @@ void SPCGEditorViewport::SetupScene(const TArray<UObject*>& InResources, const F
 
 	EditorViewportClient->SetViewLocation(ViewLocation);
 	EditorViewportClient->SetViewLocationForOrbiting(ViewLocation, OrbitDistance);
+	EditorViewportClient->Invalidate();
+}
+
+void SPCGEditorViewport::ResetScene()
+{
+	ReleaseManagedResources();
+	
+	if (!ensure(EditorViewportClient.IsValid()))
+	{
+		return;
+	}
+
+	EditorViewportClient->ResetScene();
+	EditorViewportClient->SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
+	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);
 	EditorViewportClient->Invalidate();
 }
 

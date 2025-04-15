@@ -595,6 +595,12 @@ void SPCGEditorGraphAttributeListView::Tick(const FGeometry& AllottedGeometry, c
 		RefreshAttributeList();
 	}
 
+	if (bViewportNeedsRefresh)
+	{
+		bViewportNeedsRefresh = false;
+		RefreshViewport();
+	}
+
 	if (CurrentUpdateTask.IsValid() && CurrentUpdateTask->IsCompleted())
 	{
 		FilteredListViewItems = MoveTemp(CurrentUpdateTask->ListViewItems);
@@ -630,6 +636,12 @@ void SPCGEditorGraphAttributeListView::RequestRefresh()
 	bNeedsRefresh = true;
 	// When we ask for refresh, we should also release the hold on the visualized data
 	DataPtr = nullptr;
+}
+
+void SPCGEditorGraphAttributeListView::RequestViewportRefresh()
+{
+	bViewportNeedsRefresh = true;
+	bRefreshLoadHandles = true;
 }
 
 TSharedRef<SHeaderRow> SPCGEditorGraphAttributeListView::CreateHeaderRowWidget() const
@@ -679,6 +691,17 @@ void SPCGEditorGraphAttributeListView::SetNodeBeingInspected(UPCGEditorGraphNode
 
 	bPCGEditorGraphNodeChanged = true;
 	RequestRefresh();
+}
+
+void SPCGEditorGraphAttributeListView::SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, EPCGEditorPanel InViewportEditorPanel)
+{
+	ViewportWidget = InViewportWidget;
+	ViewportEditorPanel = InViewportEditorPanel;
+}
+
+void SPCGEditorGraphAttributeListView::ResetViewport()
+{
+	ViewportWidget->ResetScene();
 }
 
 void SPCGEditorGraphAttributeListView::AddReferencedObjects(FReferenceCollector& Collector)
@@ -769,8 +792,8 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	ListViewItems.Empty();
 	ListViewHeader->ClearColumns();
 	InfoTextBlock->SetText(FText::GetEmpty());
-	ViewportWidget->SetupScene({}, FPCGSetupSceneFunc());
 	DataPtr = nullptr;
+	bViewportNeedsRefresh = true;
 
 	const FPCGDataCollection* InspectionData = GetInspectionData();
 	if (!InspectionData)
@@ -829,43 +852,6 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfoWithDomain(PCGData, MetadataDomainID);
 		DataToVisualize = TableVisualizerInfo.Data;
 
-		if (DataToVisualize != DataPtr.Get())
-		{
-			LoadHandles = DataVisualization->LoadRequiredResources(DataToVisualize);
-		}
-
-		bool bAllResourcesLoaded = true;
-		TArray<UObject*> LoadedResources;
-
-		for (TSharedPtr<FStreamableHandle> LoadHandle : LoadHandles)
-		{
-			if (!LoadHandle.IsValid())
-			{
-				continue;
-			}
-
-			if (LoadHandle->HasLoadCompleted())
-			{
-				LoadedResources.Add(LoadHandle->GetLoadedAsset());
-			}
-			else
-			{
-				bAllResourcesLoaded = false;
-			}
-		}
-
-		if (bAllResourcesLoaded)
-		{
-			ViewportWidget->SetupScene(LoadedResources, DataVisualization->GetViewportSetupFunc(PCGData));
-		}
-		else
-		{
-			// Poll next tick.
-			bNeedsRefresh = true;
-			DataPtr = DataToVisualize;
-			return;
-		}
-
 		int32 NumEntries = 0;
 
 		for (const FPCGTableVisualizerColumnInfo& ColumnInfo : TableVisualizerInfo.ColumnInfos)
@@ -892,6 +878,12 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		SortingColumn = NAME_None;
 		SortMode = EColumnSortMode::Type::Ascending;
 		FocusOnDataCallback.Reset();
+	}
+
+	if (DataPtr.Get() != DataToVisualize)
+	{
+		// If the visualized data has changed for whatever reason, we should make sure to be loading the relevant assets.
+		bRefreshLoadHandles = true;
 	}
 
 	DataPtr = DataToVisualize;
@@ -1095,6 +1087,103 @@ void SPCGEditorGraphAttributeListView::RefreshDomainComboBox(bool bKeepSelection
 	}
 
 	DomainsComboBoxItemsSelectedDomain = PCGMetadataDomainID::Invalid;
+}
+
+void SPCGEditorGraphAttributeListView::RefreshViewport()
+{
+	if (!IsViewportOpen())
+	{
+		return;
+	}
+
+	ResetViewport();
+
+	const FPCGDataCollection* InspectionData = GetInspectionData();
+	if (!InspectionData)
+	{
+		return;
+	}
+
+	const int32 DataIndex = GetSelectedDataIndex();
+	if (!InspectionData->TaggedData.IsValidIndex(DataIndex))
+	{
+		return;
+	}
+
+	const int32 DomainIndex = GetSelectedDomainIndex();
+	if (!DomainsComboBoxIds.IsValidIndex(DomainIndex))
+	{
+		return;
+	}
+
+	const UPCGData* Data = InspectionData->TaggedData[DataIndex].Data;
+
+	if (!Data)
+	{
+		return;
+	}
+
+	// If we have a proxy for GPU data, read back CPU data for inspection.
+	if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(Data))
+	{
+		UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(/*InContext=*/nullptr);
+
+		if (!Result.bComplete)
+		{
+			// Poll next tick.
+			bViewportNeedsRefresh = true;
+			return;
+		}
+
+		if (!Result.TaggedData.Data)
+		{
+			return;
+		}
+
+		Data = Result.TaggedData.Data;
+	}
+
+	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
+	const IPCGDataVisualization* DataVisualization = DataVisRegistry.GetDataVisualization(Data->GetClass());
+
+	if (!DataVisualization)
+	{
+		return;
+	}
+
+	if (bRefreshLoadHandles)
+	{
+		LoadHandles = DataVisualization->LoadRequiredResources(Data);
+	}
+
+	bool bAllResourcesLoaded = true;
+	TArray<UObject*> LoadedResources;
+
+	for (TSharedPtr<FStreamableHandle> LoadHandle : LoadHandles)
+	{
+		if (!LoadHandle.IsValid())
+		{
+			continue;
+		}
+
+		if (LoadHandle->HasLoadCompleted())
+		{
+			LoadedResources.Add(LoadHandle->GetLoadedAsset());
+		}
+		else
+		{
+			bAllResourcesLoaded = false;
+		}
+	}
+
+	if (!bAllResourcesLoaded)
+	{
+		// Poll next tick.
+		bViewportNeedsRefresh = true;
+		return;
+	}
+
+	ViewportWidget->SetupScene(LoadedResources, DataVisualization->GetViewportSetupFunc(Data));
 }
 
 void SPCGEditorGraphAttributeListView::LaunchUpdateTask()
@@ -1812,6 +1901,11 @@ void SPCGEditorGraphAttributeListView::FocusOnSelection() const
 bool SPCGEditorGraphAttributeListView::CanFocusOnSelection() const
 {
 	return ListView->GetNumItemsSelected() > 0;
+}
+
+bool SPCGEditorGraphAttributeListView::IsViewportOpen() const
+{
+	return PCGEditorPtr.IsValid() && PCGEditorPtr.Pin()->IsPanelCurrentlyOpen(ViewportEditorPanel);
 }
 
 #undef LOCTEXT_NAMESPACE

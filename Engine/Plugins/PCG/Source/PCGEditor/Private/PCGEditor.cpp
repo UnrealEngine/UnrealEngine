@@ -157,8 +157,10 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 	for (int AttributesIndex = 0; AttributesIndex < 4; ++AttributesIndex)
 	{
+		const int ViewportEditorPanel = static_cast<int>(EPCGEditorPanel::Viewport1) + AttributesIndex;
+
 		AttributesWidgets.Add(CreateAttributesWidget());
-		AttributesWidgets[AttributesIndex]->SetViewportWidget(CreateViewportWidget());
+		AttributesWidgets[AttributesIndex]->SetViewportWidget(CreateViewportWidget(), static_cast<EPCGEditorPanel>(ViewportEditorPanel));
 	}
 	
 	DeterminismWidget = CreateDeterminismWidget();
@@ -542,6 +544,14 @@ FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
 			return FPCGEditor_private::PropertyDetailsID[3];
 		case EPCGEditorPanel::UserParams:
 			return FPCGEditor_private::UserParamsID;
+		case EPCGEditorPanel::Viewport1:
+			return FPCGEditor_private::ViewportID[0];
+		case EPCGEditorPanel::Viewport2:
+			return FPCGEditor_private::ViewportID[1];
+		case EPCGEditorPanel::Viewport3:
+			return FPCGEditor_private::ViewportID[2];
+		case EPCGEditorPanel::Viewport4:
+			return FPCGEditor_private::ViewportID[3];
 		default:
 			return NAME_None;
 	}
@@ -676,6 +686,10 @@ void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTa
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::LogID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::NodeSourceID);
 	InTabManager->UnregisterTabSpawner(FPCGEditor_private::UserParamsID);
+	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[0]);
+	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[1]);
+	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[2]);
+	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[3]);
 
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 }
@@ -1046,6 +1060,11 @@ void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int 
 			}
 		}
 	}
+}
+
+void FPCGEditor::OnViewportViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
+{
+	AttributesWidgets[Index]->ResetViewport();
 }
 
 void FPCGEditor::OnPauseAutomaticRegeneration_Clicked()
@@ -3361,9 +3380,12 @@ TSharedRef<SDockTab> FPCGEditor::SpawnTab_UserParams(const FSpawnTabArgs& Args)
 TSharedRef<SDockTab> FPCGEditor::SpawnTab_Viewport(const FSpawnTabArgs& Args, int ViewportIndex)
 {
 	TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &FPCGEditor::GetViewportTabLabel, ViewportIndex));
+	
+	AttributesWidgets[ViewportIndex]->RequestViewportRefresh();
 
 	return SNew(SDockTab)
 		.Label(Label)
+		.OnTabClosed_Raw(this, &FPCGEditor::OnViewportViewTabClosed, ViewportIndex)
 		.TabColorScale(GetTabColorScale())
 		[
 			AttributesWidgets[ViewportIndex]->GetViewportWidget().ToSharedRef()

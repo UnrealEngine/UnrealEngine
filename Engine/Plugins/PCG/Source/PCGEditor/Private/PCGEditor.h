@@ -53,7 +53,11 @@ enum class EPCGEditorPanel
 	PropertyDetails2,
 	PropertyDetails3,
 	PropertyDetails4,
-	UserParams
+	UserParams,
+	Viewport1,
+	Viewport2,
+	Viewport3,
+	Viewport4
 };
 
 class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfRegisteringEditorUndoClient
@@ -171,6 +175,9 @@ private:
 
 	/** Called when an attribute list view tab is closed */
 	void OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int Index);
+
+	/** Called when a viewport view tab is closed */
+	void OnViewportViewTabClosed(TSharedRef<SDockTab> DockTab, int Index);
 
 	/** Enable/Disable automatic PCG node generation */
 	void OnPauseAutomaticRegeneration_Clicked();

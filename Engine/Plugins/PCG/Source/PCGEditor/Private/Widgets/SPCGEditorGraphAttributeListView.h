@@ -33,6 +33,7 @@ struct FPCGTableVisualizerColumnInfo;
 struct FPCGDataCollection;
 struct FPCGPoint;
 enum class EPCGMetadataTypes : uint8;
+enum class EPCGEditorPanel;
 
 class SComboButton;
 class SHeaderRow;
@@ -151,6 +152,7 @@ public:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void RequestRefresh();
+	void RequestViewportRefresh();
 
 	UPCGEditorGraphNodeBase* GetNodeBeingInspected() const;
 	void SetNodeBeingInspected(UPCGEditorGraphNodeBase* InNode);
@@ -159,7 +161,10 @@ public:
 	void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
 
 	TSharedPtr<SPCGEditorViewport> GetViewportWidget() const { return ViewportWidget; }
-	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget) { ViewportWidget = InViewportWidget; }
+	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, EPCGEditorPanel InViewportEditorPanel);
+
+	/** Resets/clears the viewport scene. */
+	void ResetViewport();
 
 	/** Add UObject references for GC */
 	void AddReferencedObjects(FReferenceCollector& Collector);
@@ -180,6 +185,7 @@ private:
 	void RefreshPinComboBox(bool bKeepSelection, bool& bOutSelectionChanged);
 	void RefreshDataComboBox(bool bKeepSelection);
 	void RefreshDomainComboBox(bool bKeepSelection);
+	void RefreshViewport();
 
 	void LaunchUpdateTask();
 
@@ -199,6 +205,7 @@ private:
 
 	const FPCGDataCollection* GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const;
 	const FPCGDataCollection* GetInspectionData() const;
+	const UPCGData* GetInspectedData(bool& bOutNeedsRefresh) const;
 
 	FText OnGenerateSelectedPinText() const;
 	void OnSelectionChangedPin(TSharedPtr<FPinComboBoxItem> InItem, ESelectInfo::Type InSelectInfo);
@@ -255,6 +262,8 @@ private:
 	void FocusOnSelection() const;
 	bool CanFocusOnSelection() const;
 
+	bool IsViewportOpen() const;
+
 	/** Returns the current PCG component */
 	TWeakObjectPtr<UPCGComponent> GetPCGComponent() const;
 
@@ -263,6 +272,9 @@ private:
 
 	/** Data visualization viewport. */
 	TSharedPtr<SPCGEditorViewport> ViewportWidget;
+
+	/** Data visualization viewport editor panel. */
+	EPCGEditorPanel ViewportEditorPanel;
 
 	/** Cached PCGGraphNode being viewed */
 	TWeakObjectPtr<UPCGEditorGraphNodeBase> PCGEditorGraphNode;
@@ -315,6 +327,7 @@ private:
 	TFunction<void(const UPCGData*, TArrayView<const int>)> FocusOnDataCallback;
 
 	bool bNeedsRefresh : 1 = false;
+	bool bViewportNeedsRefresh : 1 = false;
 
 	/** True if this property view is currently locked (i.e. The objects being observed are not changed automatically due to user selection)*/
 	bool bIsLocked : 1 = false;
@@ -330,4 +343,5 @@ private:
 
 	/** Handles for any resources the data needs to load before visualization. */
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
+	bool bRefreshLoadHandles : 1 = false;
 };
