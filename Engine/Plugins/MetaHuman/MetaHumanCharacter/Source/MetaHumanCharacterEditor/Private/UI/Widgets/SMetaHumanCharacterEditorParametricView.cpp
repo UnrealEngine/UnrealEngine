@@ -87,7 +87,7 @@ template<typename NumericType>
 void SMetaHumanCharacterEditorParametricSpinBox<NumericType>::OnSliderValueChanged(float NewValue, bool bCommit) const
 {
 	float PrevValue = SpinBox->GetValue();
-	if (FMath::Abs(NewValue- PrevValue) > UE_KINDA_SMALL_NUMBER)
+	if (FMath::Abs(NewValue- PrevValue) > UE_KINDA_SMALL_NUMBER || bCommit)
 	{
 		float Fraction = NewValue / SliderDistance;
 		NumericType OutValue = Fraction * (MaxValue - MinValue) + MinValue;
