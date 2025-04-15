@@ -117,24 +117,38 @@ FRHIRenderPassInfo FRDGParameterStruct::GetRenderPassInfo() const
 
 FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 {
-	FRHICommandList* RHICmdList = new FRHICommandList(Pass->GetGPUMask());
-	RHICmdList->SwitchPipeline(Pass->GetPipeline());
-
-	// When parallel executing, the pass commands are embedded directly into the first command list.
-	if (Pass->bParallelExecute && Pass->CommandLists.IsEmpty())
+	FRHICommandList* RHICmdList = nullptr;
+	
+	if (RenderPassInfo && Pass->bParallelExecute && GRHISupportsParallelRenderPasses)
 	{
-		FRDGBuilder::PushPreScopes(*RHICmdList, Pass);
-		FRDGBuilder::ExecutePassPrologue(*RHICmdList, Pass);
-	}
+		FRHISubCommandList* SubCmdList = new FRHISubCommandList(Pass->GetGPUMask(), RenderPassInfo);
+		SubCmdList->SwitchPipeline(Pass->GetPipeline());
 
-	if (RenderPassInfo)
+		SubCommandLists.Emplace(SubCmdList);
+		RHICmdList = SubCmdList;
+	}
+	else
 	{
-		RHICmdList->BeginRenderPass(*RenderPassInfo, TEXT("DispatchPass"));
-	}
+		RHICmdList = new FRHICommandList(Pass->GetGPUMask());
+		RHICmdList->SwitchPipeline(Pass->GetPipeline());
 
+		// When parallel executing, the pass commands are embedded directly into the first command list.
+		if (Pass->bParallelExecute && Pass->CommandLists.IsEmpty())
+		{
+			FRDGBuilder::PushPreScopes(*RHICmdList, Pass);
+			FRDGBuilder::ExecutePassPrologue(*RHICmdList, Pass);
+		}
+		
+		if (RenderPassInfo)
+		{
+			RHICmdList->BeginRenderPass(*RenderPassInfo, TEXT("DispatchPass"));
+		}
+		
+		Pass->CommandLists.Emplace(RHICmdList);
+	}
+	
 	RHICmdList->SetStaticUniformBuffers(StaticUniformBuffers);
 
-	Pass->CommandLists.Emplace(RHICmdList);
 	return RHICmdList;
 }
 
@@ -146,22 +160,40 @@ void FRDGDispatchPassBuilder::Finish()
 		Pass->CommandListsEvent.Trigger();
 		return;
 	}
-
-	const bool bEmptyCommandLists = Pass->CommandLists.IsEmpty();
-
-	// Create a command list to embed the epilogue (and prologue as well if no user command lists were requested).
-	FRHICommandList* RHICmdList = new FRHICommandList(Pass->GetGPUMask());
-	Pass->CommandLists.Emplace(RHICmdList);
-	Pass->CommandListsEvent.Trigger();
-
-	RHICmdList->SwitchPipeline(Pass->GetPipeline());
-
-	if (bEmptyCommandLists)
+	
+	FRHICommandList* RHICmdList = nullptr;
+	
+	if(SubCommandLists.Num())
 	{
+		RHICmdList = new FRHICommandList(Pass->GetGPUMask());
+		RHICmdList->SwitchPipeline(Pass->GetPipeline());
+		
 		FRDGBuilder::PushPreScopes(*RHICmdList, Pass);
 		FRDGBuilder::ExecutePassPrologue(*RHICmdList, Pass);
+		
+		RHICmdList->InsertParallelRenderPass(RenderPassInfo, MoveTemp(SubCommandLists));
+		
+		Pass->CommandLists.Emplace(RHICmdList);
+		Pass->CommandListsEvent.Trigger();
 	}
+	else
+	{
+		const bool bEmptyCommandLists = Pass->CommandLists.IsEmpty();
+		
+		// Create a command list to embed the epilogue (and prologue as well if no user command lists were requested).
+		RHICmdList = new FRHICommandList(Pass->GetGPUMask());
+		Pass->CommandLists.Emplace(RHICmdList);
+		Pass->CommandListsEvent.Trigger();
 
+		RHICmdList->SwitchPipeline(Pass->GetPipeline());
+
+		if (bEmptyCommandLists)
+		{
+			FRDGBuilder::PushPreScopes(*RHICmdList, Pass);
+			FRDGBuilder::ExecutePassPrologue(*RHICmdList, Pass);
+		}
+	}
+	
 	FRDGBuilder::ExecutePassEpilogue(*RHICmdList, Pass);
 	FRDGBuilder::PopPreScopes(*RHICmdList, Pass);
 

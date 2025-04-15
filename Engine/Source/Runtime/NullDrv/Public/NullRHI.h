@@ -558,9 +558,20 @@ public:
 	{
 		return nullptr;
 	}
+	
+	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask) final override
+	{
+		return nullptr;
+	}
 
 	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) final override
 	{
+	}
+	
+	IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context) override final
+	{
+		// TODO: Implement and test this
+		return nullptr;
 	}
 
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) final override

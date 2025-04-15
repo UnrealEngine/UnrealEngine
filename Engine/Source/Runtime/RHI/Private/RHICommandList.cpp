@@ -164,6 +164,58 @@ FRHICommandListBase::~FRHICommandListBase()
 #endif
 }
 
+void FRHICommandListBase::InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelRenderPassInfo> const& InInfo, TArray<FRHISubCommandList*>&& SubCommandLists)
+{
+	ERHIPipeline CurrentPipelines = ActivePipelines;
+
+	bool bRequiresWait = GRHIParallelRHIExecuteChildWait || GRHIParallelRHIExecuteParentWait;
+	
+	// Finish current command list with the start of the parallel RP
+	if(bRequiresWait)
+	{
+		ParallelRenderPassBegin = InInfo;
+	}
+	
+	EnqueueLambda([InInfo](FRHICommandListBase& ExecutingCmdList)
+	{
+		ExecutingCmdList.GetContext().RHIBeginParallelRenderPass(InInfo, InInfo->PassName);
+	});
+
+	FinishRecording();
+
+	// Split the RHICmdList by moving the current commands into a new instance on the heap, and reconstructing 'this'.
+	{
+		FRHICommandListBase* HeapCmdList = new FRHICommandListBase(MoveTemp(*this));
+
+		(this)->~FRHICommandListBase();
+		new (this) FRHICommandListBase(HeapCmdList->PersistentState);
+
+		AttachedCmdLists.Add(HeapCmdList);
+	}
+
+	// Enqueue the children
+	for (FRHISubCommandList* SubCmdList : SubCommandLists)
+	{
+		// All provided sub command lists must have the same parallel RP info struct.
+		check(SubCmdList->SubRenderPassInfo == InInfo);
+		AttachedCmdLists.Add(SubCmdList);
+	}
+
+	// Restore the pipelines we had active
+	ActivatePipelines(CurrentPipelines);
+
+	// Start the new RHICmdList with the end of the parallel render pass.
+	if(bRequiresWait)
+	{	
+		ParallelRenderPassEnd = InInfo;
+	}
+	
+	EnqueueLambda([](FRHICommandListBase& ExecutingCmdList)
+	{
+		ExecutingCmdList.GetContext().RHIEndParallelRenderPass();
+	});
+}
+
 const int32 FRHICommandListBase::GetUsedMemory() const
 {
 	return MemManager.GetByteCount();
@@ -345,10 +397,17 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 			{
 				if (!Context)
 				{
-					// Need to handle the "immediate" context separately.
-					Context = ExecutingCmdList.AllowParallelTranslate()
-						? GDynamicRHI->RHIGetCommandContext(Pipeline, FRHIGPUMask::All()) // This mask argument specifies which contexts are included in an mGPU redirector (we always want all of them).
-						: ::RHIGetDefaultContext();
+					if (ExecutingCmdList.IsSubCommandList())
+					{
+						Context = GDynamicRHI->RHIGetParallelCommandContext(*ExecutingCmdList.SubRenderPassInfo, FRHIGPUMask::All());
+					}
+					else
+					{
+						// Need to handle the "immediate" context separately.
+						Context = ExecutingCmdList.AllowParallelTranslate()
+							? GDynamicRHI->RHIGetCommandContext(Pipeline, FRHIGPUMask::All()) // This mask argument specifies which contexts are included in an mGPU redirector (we always want all of them).
+							: ::RHIGetDefaultContext();
+					}
 				}
 
 				if (bSinglePipeline)
@@ -361,6 +420,8 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 
 			case ERHIPipeline::AsyncCompute:
 			{
+				checkf(!ExecutingCmdList.IsSubCommandList(), TEXT("Sub command lists are only allowed to use the graphics pipe."));
+
 				if (!Context)
 				{
 					Context = GDynamicRHI->RHIGetCommandContext(Pipeline, FRHIGPUMask::All()); // This mask argument specifies which contexts are included in an mGPU redirector (we always want all of them).
@@ -698,11 +759,9 @@ FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::EnqueueDispatchTask
 	return &DispatchPipe;
 }
 
-FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::FTranslateState::EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda)
+FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::FTranslateState::GetTranslateTaskPipe(ENamedThreads::Type& NamedThread)
 {
-	// This is called on the dispatch thread
-
-	ENamedThreads::Type NamedThread = ENamedThreads::AnyHiPriThreadHiPriTask;
+	NamedThread = ENamedThreads::AnyHiPriThreadHiPriTask;
 	FTaskPipe* Pipe = &TranslatePipe;
 
 	if (!GRHICommandList.AllowParallel())
@@ -715,6 +774,15 @@ FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::FTranslateState::En
 		NamedThread = ENamedThreads::RHIThread;
 		Pipe = &GRHICommandList.RHIThreadPipe;
 	}
+	
+	return Pipe;
+}
+
+FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::FTranslateState::EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda)
+{
+	// This is called on the dispatch thread
+	ENamedThreads::Type NamedThread = ENamedThreads::AnyHiPriThreadHiPriTask;
+	FTaskPipe* Pipe = GetTranslateTaskPipe(NamedThread);
 
 	Pipe->Enqueue(NamedThread, MoveTemp(Prereqs), MoveTemp(Lambda));
 	return Pipe;
@@ -732,10 +800,68 @@ FRHICommandListExecutor::FTaskPipe* FRHICommandListExecutor::EnqueueSubmitTask(F
 	return &RHIThreadPipe;
 }
 
-void FRHICommandListExecutor::FSubmitState::FinalizeCurrent()
+FGraphEventRef FRHICommandListExecutor::FSubmitState::FinalizeCurrent()
 {
-	TranslateEvents.Add(CurrentTranslateJob->Finalize());
+	FGraphEventRef Event = CurrentTranslateJob->Finalize();
+	
+	TranslateEvents.Add(Event);
 	CurrentTranslateJob = nullptr;
+	
+	return Event;
+}
+
+bool FRHICommandListExecutor::FSubmitState::ShouldSplitTranslateJob(FRHICommandListBase* CmdList)
+{
+	//
+	// Determine if the current translate batch should be closed, i.e.:
+	//    - We've exceeded the threshold number of RHI commands.
+	//    - The next command list requires single-threaded execution, but we're in a parallel batch.
+	//
+	
+	bool bShouldSplitParallel = bAllowSingleParallelCombine
+			? CurrentTranslateJob->bParallel && !CmdList->AllowParallelTranslate() // Only start a new translate job if we were parallel, but the new command list requires single thread.
+			: CurrentTranslateJob->bParallel !=  CmdList->AllowParallelTranslate(); // Always start a new translate job if bParallel is different. Avoids batching parallel work into single thread translates.
+	
+	bool bShouldSplitForThreshold = MaxCommandsPerTranslate  < 0 ? true  :
+									MaxCommandsPerTranslate == 0 ? false :
+									(CurrentTranslateJob->NumCommands + CmdList->NumCommands) > uint32(MaxCommandsPerTranslate);
+	
+	bool bShouldSplitForParentChild = 	(CmdList->IsSubCommandList() && !CurrentTranslateJob->bUsingSubCmdLists) ||
+										(!CmdList->IsSubCommandList() && CurrentTranslateJob->bUsingSubCmdLists);
+	
+	return bShouldSplitParallel || bShouldSplitForThreshold || bShouldSplitForParentChild;
+}
+
+void FRHICommandListExecutor::FSubmitState::ConditionalSplitTranslateJob(FRHICommandListBase* CmdList)
+{
+	if (CurrentTranslateJob && ShouldSplitTranslateJob(CmdList))
+	{
+		bool bAddChildWait = CurrentTranslateJob->bUsingSubCmdLists && GRHIParallelRHIExecuteChildWait; 
+		bool bAddParentWait = !CurrentTranslateJob->bUsingSubCmdLists && CmdList->IsSubCommandList() && GRHIParallelRHIExecuteParentWait;
+		FGraphEventRef Event = FinalizeCurrent();
+		
+		if (bAddChildWait)
+		{
+			ChildGraphEvents.Add(Event);
+		}
+		else if (bAddParentWait)
+		{
+			BeginGraphEvent = Event;
+		}
+	}
+	
+	if (!CurrentTranslateJob)
+	{
+		// Start a new translate job
+		CurrentTranslateJob = TranslateJobs.Emplace_GetRef(MakeUnique<FTranslateState>()).Get();
+		CurrentTranslateJob->bParallel = CmdList->AllowParallelTranslate();
+		CurrentTranslateJob->bUsingSubCmdLists = CmdList->IsSubCommandList();
+	}
+
+	check(CurrentTranslateJob->bShouldFinalize);
+	CurrentTranslateJob->bShouldFinalize = !(GRHIParallelRHIExecuteChildWait && CmdList->ParallelRenderPassBegin.IsValid());
+
+	CurrentTranslateJob->NumCommands += CmdList->NumCommands;
 }
 
 void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdList)
@@ -747,37 +873,10 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 	CmdList->CPUBreadcrumbState.bEmitBreadcrumbs = bEmitBreadcrumbs;
 #endif
 
-	if (CurrentTranslateJob)
-	{
-		//
-		// Determine if the current translate batch should be closed, i.e.:
-		//    - We've exceeded the threshold number of RHI commands.
-		//    - The next command list requires single-threaded execution, but we're in a parallel batch.
-		//
-		if ((bAllowSingleParallelCombine
-				? CurrentTranslateJob->bParallel && !CmdList->AllowParallelTranslate() // Only start a new translate job if we were parallel, but the new command list requires single thread.
-				: CurrentTranslateJob->bParallel !=  CmdList->AllowParallelTranslate() // Always start a new translate job if bParallel is different. Avoids batching parallel work into single thread translates.
-			) || (
-				MaxCommandsPerTranslate  < 0 ? true  :
-				MaxCommandsPerTranslate == 0 ? false :
-				(CurrentTranslateJob->NumCommands + CmdList->NumCommands) > uint32(MaxCommandsPerTranslate)
-			))
-		{
-			FinalizeCurrent();
-		}
-	}
-
-	if (!CurrentTranslateJob)
-	{
-		// Start a new translate job
-		CurrentTranslateJob = TranslateJobs.Emplace_GetRef(MakeUnique<FTranslateState>()).Get();
-		CurrentTranslateJob->bParallel = CmdList->AllowParallelTranslate();
-	}
-
-	CurrentTranslateJob->NumCommands += CmdList->NumCommands;
+	ConditionalSplitTranslateJob(CmdList);	
 
 	{
-	#if WITH_RHI_BREADCRUMBS
+#if WITH_RHI_BREADCRUMBS
 		// Fixup unknown breadcrumb parents
 		for (FRHIBreadcrumbNode* Node : CmdList->CPUBreadcrumbState.UnknownParentList.IterateAndUnlink())
 		{
@@ -859,9 +958,9 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 			CmdList->CPUBreadcrumbState.Current = CPUFirst;
 			CmdList->PersistentState.LocalBreadcrumb = CPUFirst;
 		}
-	#endif // WITH_RHI_BREADCRUMBS
+#endif // WITH_RHI_BREADCRUMBS
 
-	#if HAS_GPU_STATS
+#if HAS_GPU_STATS
 		CmdList->InitialDrawStatsCategory = GRHICommandList.CurrentDrawStatsCategory;
 
 		if (CmdList->PersistentState.CurrentDrawStatsCategory.IsSet())
@@ -870,13 +969,34 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 		}
 
 		CmdList->PersistentState.CurrentDrawStatsCategory = CmdList->InitialDrawStatsCategory;
-	#endif
+#endif
 
 		FGraphEventArray Prereqs;
 		if (!CmdList->AllowParallelTranslate())
 		{
 			// Wait for all previous translate jobs to complete
 			Prereqs = MoveTemp(TranslateEvents);
+		}
+		
+		// Handle adding prerequisites for Parent end waiting on children
+		if (CmdList->ParallelRenderPassEnd.IsValid())
+		{
+			if (GRHIParallelRHIExecuteChildWait)
+			{
+				Prereqs = TranslateEvents;
+				
+				Prereqs.Add(BeginGraphEvent);
+				Prereqs.Append(ChildGraphEvents);
+			}
+			
+			ChildGraphEvents.Empty();
+			BeginGraphEvent = nullptr;
+		}
+		else if (CmdList->IsSubCommandList() && GRHIParallelRHIExecuteParentWait)
+		{
+			// Children need to wait on the parent begin
+			Prereqs = TranslateEvents;
+			Prereqs.Add(BeginGraphEvent);
 		}
 
 		// Also wait for the previous mutate fence (blocks future translates until the fence has signalled).
@@ -899,7 +1019,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 		Prereqs.Add(GRHICommandList.LastSubmit);
 
 		CmdList->UpdateTransitionsAndResourceState();
-
+		
 		CurrentTranslateJob->EnqueueTranslateTask(MoveTemp(Prereqs),
 			[TranslateJob = CurrentTranslateJob, CmdList]()
 			{
@@ -912,18 +1032,36 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 
 void FRHICommandListExecutor::FTranslateState::Translate(FRHICommandListBase* CmdList)
 {
-	// Apply the current translate job's contexts to the command list
-	for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+	if (CmdList->ParallelRenderPassEnd)
 	{
-		if (!CmdList->Contexts[Pipeline])
-		{
-			CmdList->Contexts[Pipeline] = PipelineStates[Pipeline].Context;
-		}
-	}
+		// Retrieve the contexts from the previous parent cmdlist.
 
-	if(!CmdList->UploadContext)
+	#if DO_CHECK
+		check(!CmdList->UploadContext);
+		for (auto const& Context : CmdList->Contexts)
+		{
+			check(!Context);
+		}
+	#endif
+
+		CmdList->Contexts = CmdList->ParallelRenderPassEnd->Contexts;
+		CmdList->UploadContext = CmdList->ParallelRenderPassEnd->UploadContext;
+	}
+	else
 	{
-		CmdList->UploadContext = UploadContextState;
+		// Apply the current translate job's contexts to the command list
+		for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+		{
+			if (!CmdList->Contexts[Pipeline])
+			{
+				CmdList->Contexts[Pipeline] = PipelineStates[Pipeline].Context;
+			}
+		}
+
+		if(!CmdList->UploadContext)
+		{
+			CmdList->UploadContext = UploadContextState;
+		}
 	}
 	
 	CmdList->ActivePipelines = ERHIPipeline::None;
@@ -968,16 +1106,32 @@ void FRHICommandListExecutor::FTranslateState::Translate(FRHICommandListBase* Cm
 #endif
 	DrawStats.Accumulate(CmdList->DrawStats);
 
+	if (CmdList->ParallelRenderPassBegin && !bShouldFinalize)
+	{
+		// Forward the acquired contexts to the next chain
+		CmdList->ParallelRenderPassBegin->UploadContext = CmdList->UploadContext;
+		CmdList->ParallelRenderPassBegin->Contexts = CmdList->Contexts;
+	}
+
 	delete CmdList;
 }
 
 FGraphEventRef FRHICommandListExecutor::FTranslateState::Finalize()
 {
+	if(!bShouldFinalize)
+	{
+		// Don't finalize if this chain ended with the start of a parallel render pass,
+		// and the contexts will be forwarded to the chain that processes the rest of the parent.
+		ENamedThreads::Type NamedThread = ENamedThreads::AnyHiPriThreadHiPriTask;
+		FTaskPipe* Pipe = GetTranslateTaskPipe(NamedThread);
+		return Pipe->Close();
+	}
+	
 	FTaskPipe* Pipe = EnqueueTranslateTask({},
 		[this]()
 		{
 			SCOPED_NAMED_EVENT(RHI_Finalize, FColor::White);
-
+		
 			TRHIPipelineArray<IRHIPlatformCommandList*> PlatformCommandLists {InPlace, nullptr};
 			FDynamicRHI::FRHIFinalizeContextArgs FinalizeArgs;
 			for (auto& State : PipelineStates)
@@ -988,18 +1142,26 @@ FGraphEventRef FRHICommandListExecutor::FTranslateState::Finalize()
 				}
 			}
 		
-			if(GDynamicRHI)
+			if (GDynamicRHI)
 			{
 				FinalizeArgs.UploadContext = UploadContextState;
 				
-				GDynamicRHI->RHIFinalizeContext(MoveTemp(FinalizeArgs), PlatformCommandLists);
-				
-				for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
+				if (bUsingSubCmdLists)
 				{
-					auto& State = PipelineStates[Pipeline]; 
-					if (State.Context)
+					auto& State = PipelineStates[ERHIPipeline::Graphics];
+					State.FinalizedCmdList = GDynamicRHI->RHIFinalizeParallelContext(State.Context);
+				}
+				else
+				{
+					GDynamicRHI->RHIFinalizeContext(MoveTemp(FinalizeArgs), PlatformCommandLists);
+
+					for (ERHIPipeline Pipeline : MakeFlagsRange(ERHIPipeline::All))
 					{
-						State.FinalizedCmdList = PlatformCommandLists[Pipeline];
+						auto& State = PipelineStates[Pipeline];
+						if (State.Context)
+						{
+							State.FinalizedCmdList = PlatformCommandLists[Pipeline];
+						}
 					}
 				}
 			}
@@ -1166,9 +1328,21 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 	}
 
 	TArray<FRHICommandListBase*> AllCmdLists;
-	AllCmdLists.Reserve(AdditionalCommandLists.Num() + 1);
-	AllCmdLists.Add(ImmCmdList);
-	AllCmdLists.Append(AdditionalCommandLists);
+	auto ConsumeCmdList = [&](auto& Recurse, FRHICommandListBase* CmdList) -> void
+	{
+		for (FRHICommandListBase* AttachedCmdList : CmdList->AttachedCmdLists)
+		{
+			Recurse(Recurse, AttachedCmdList);
+		}
+
+		AllCmdLists.Add(CmdList);
+	};
+
+	ConsumeCmdList(ConsumeCmdList, ImmCmdList);
+	for (FRHICommandListBase* CmdList : AdditionalCommandLists)
+	{
+		ConsumeCmdList(ConsumeCmdList, CmdList);
+	}
 
 	//
 	// Submission of RHI command lists involves a chain of "dispatch" tasks.

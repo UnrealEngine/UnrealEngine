@@ -405,13 +405,6 @@ struct TRHILambdaCommand_NoMarker final : public FRHICommandBase
 	}
 };
 
-class FRHIContextArray : public TRHIPipelineArray<IRHIComputeContext*>
-{
-	using Base = TRHIPipelineArray<IRHIComputeContext*>;
-public:
-	using Base::Base;
-};
-
 template <typename RHICmdListType, typename LAMBDA>
 struct TRHILambdaCommandMultiPipe final : public FRHICommandBase
 {
@@ -728,11 +721,20 @@ public:
 	}
 	
 	inline bool Bypass() const;
+	
+	inline bool IsSubCommandList() const
+	{
+	   return SubRenderPassInfo.IsValid();
+	}
 
 private:
+	RHI_API void InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc);
+
+protected:
 	RHI_API void ActivatePipelines(ERHIPipeline Pipelines);
 
-	RHI_API void InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc);
+	// Takes the array of sub command lists and inserts them logically into a render pass at this point in time.
+	RHI_API void InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelRenderPassInfo> const& InInfo, TArray<FRHISubCommandList*>&& SubCommandLists);
 
 public:
 	RHI_API void TransitionInternal(TConstArrayView<FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags = ERHITransitionCreateFlags::None);
@@ -1370,6 +1372,12 @@ protected:
 
 	struct FRHICommandRHIThreadFence* LastLockFenceCommand = nullptr;
 
+	TArray<FRHICommandListBase*> AttachedCmdLists;
+
+	TSharedPtr<FRHIParallelRenderPassInfo> SubRenderPassInfo;
+	TSharedPtr<FRHIParallelRenderPassInfo> ParallelRenderPassBegin;
+	TSharedPtr<FRHIParallelRenderPassInfo> ParallelRenderPassEnd;
+
 	// Graph event used to gate the execution of the command list on the completion of any dependent tasks
 	// e.g. PSO async compilation and parallel RHICmdList recording tasks.
 	FGraphEventRef DispatchEvent;
@@ -1562,6 +1570,7 @@ private:
 	friend class FRHICommandListScopedFlushAndExecute;
 	friend class FRHICommandListScopedFence;
 	friend class FRHIComputeCommandList;
+	friend class FRHISubCommandList;
 	friend class FRHICommandListImmediate;
 	friend class FRHICommandList_RecursiveHazardous;
 	friend class FRHIComputeCommandList_RecursiveHazardous;
@@ -4403,7 +4412,7 @@ public:
 	FORCEINLINE_DEBUGGABLE void PollOcclusionQueries()
 	{
 	}
-
+	
 	FORCEINLINE_DEBUGGABLE void BeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* Name)
 	{
 		check(!IsInsideRenderPass());
@@ -4474,6 +4483,12 @@ public:
 		}
 		PersistentState.bInsideRenderPass = false;
 		ResetSubpass(ESubpassHint::None);
+	}
+
+	// Takes the array of sub command lists and inserts them logically into a render pass at this point in time.
+	void InsertParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> const& InInfo, TArray<FRHISubCommandList*>&& SubCommandLists)
+	{
+		InsertParallelRenderPass_Base(InInfo, MoveTemp(SubCommandLists));
 	}
 
 	FORCEINLINE_DEBUGGABLE void NextSubpass()
@@ -5689,6 +5704,18 @@ public:
 	}
 };
 
+class FRHISubCommandList : public FRHICommandList
+{
+public:
+	FRHISubCommandList(FRHIGPUMask GPUMask, TSharedPtr<FRHIParallelRenderPassInfo> const& RenderPassInfo)
+		: FRHICommandList(GPUMask)
+	{
+		RenderPassInfo->Validate();
+		SubRenderPassInfo = RenderPassInfo;
+		CacheActiveRenderTargets(*RenderPassInfo);
+	}
+};
+
 class FRHICommandListExecutor
 {
 public:
@@ -5845,9 +5872,12 @@ private:
 		FTaskPipe TranslatePipe;
 		uint32 NumCommands = 0;
 		bool bParallel = false;
+		bool bUsingSubCmdLists = false;
+		bool bShouldFinalize = true;
 
 		FRHIDrawStats DrawStats{};
 
+		FTaskPipe* GetTranslateTaskPipe(ENamedThreads::Type& NamedThread);
 		FTaskPipe* EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
 
 		void Translate(FRHICommandListBase* CmdList);
@@ -5877,6 +5907,12 @@ private:
 		TArray<FRHIResource*> ResourcesToDelete {};
 		bool bIncludeExtendedLifetimeResources = false;
 
+		bool ShouldSplitTranslateJob(FRHICommandListBase* CmdList);
+		void ConditionalSplitTranslateJob(FRHICommandListBase* CmdList);
+		
+		FGraphEventRef BeginGraphEvent;
+		FGraphEventArray ChildGraphEvents;
+
 		void Dispatch(FRHICommandListBase* CmdList);
 
 		struct FSubmitArgs
@@ -5889,7 +5925,7 @@ private:
 		#endif
 		};
 		void Submit(const FSubmitArgs& Args);
-		void FinalizeCurrent();
+		FGraphEventRef FinalizeCurrent();
 	} *SubmitState = nullptr;
 
 	FGraphEventRef LastMutate;

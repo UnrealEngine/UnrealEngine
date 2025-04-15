@@ -745,7 +745,7 @@ private:
 	{
 		if (Pass->ParameterStruct.HasRenderTargets())
 		{
-			RenderPassInfo.Emplace(Pass->ParameterStruct.GetRenderPassInfo());
+			RenderPassInfo = MakeShared<FRHIParallelRenderPassInfo, ESPMode::ThreadSafe>(Pass->ParameterStruct.GetRenderPassInfo(), TEXT("DispatchPass"));
 		}
 	}
 
@@ -753,8 +753,10 @@ private:
 
 	FRDGDispatchPass* Pass;
 	FUniformBufferStaticBindings StaticUniformBuffers;
-	TOptional<FRHIRenderPassInfo> RenderPassInfo;
+	TSharedPtr<FRHIParallelRenderPassInfo> RenderPassInfo;
 
+	TArray<FRHISubCommandList*> SubCommandLists;
+	
 	friend FRDGBuilder;
 };
 

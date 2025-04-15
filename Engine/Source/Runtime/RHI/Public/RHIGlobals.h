@@ -511,6 +511,17 @@ struct FRHIGlobals
 	* RHICreateBoundShaderState & RHICreateGraphicsPipelineState is threadsafe and GetCachedBoundShaderState must not be used. GetCachedBoundShaderState_Threadsafe has a slightly different protocol.
 	***/
 	bool SupportsParallelRHIExecute = false;
+	
+	/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
+	   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
+	   parent, should use ParallelRHIExecuteChildWait and/or ParallelRHIExecuteParentWait */
+	bool SupportsParallelRenderPasses = false;
+	
+	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that the child command list translations in a parallel render pass are completed before the remainder of the parent command list can be translated. */
+	bool ParallelRHIExecuteChildWait = false;
+	
+	/** Used for parallel render pass support. When true, indicates that the platform RHI requires that child command list translations in a parallel render pass do not start until the parent command list translation has reached the BeginParallelRenderPass command. */
+	bool ParallelRHIExecuteParentWait = false;
 
 	/** Whether or not the RHI can perform MSAA sample load. */
 	bool SupportsMSAADepthSampleAccess = false;
@@ -857,6 +868,10 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHIMaximumWaveSize                                    GRHIGlobals.MaximumWaveSize
 #define GRHISupportsRHIThread                                  GRHIGlobals.SupportsRHIThread
 #define GRHISupportsRHIOnTaskThread                            GRHIGlobals.SupportsRHIOnTaskThread
+#define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
+#define GRHISupportsParallelRenderPasses                       GRHIGlobals.SupportsParallelRenderPasses
+#define GRHIParallelRHIExecuteChildWait                        GRHIGlobals.ParallelRHIExecuteChildWait
+#define GRHIParallelRHIExecuteParentWait                       GRHIGlobals.ParallelRHIExecuteParentWait
 #define GRHISupportsParallelRHIExecute                         GRHIGlobals.SupportsParallelRHIExecute
 #define GRHISupportsMSAADepthSampleAccess                      GRHIGlobals.SupportsMSAADepthSampleAccess
 #define GRHISupportsBackBufferWithCustomDepthStencil           GRHIGlobals.SupportsBackBufferWithCustomDepthStencil

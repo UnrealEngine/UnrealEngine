@@ -1607,7 +1607,8 @@ public:
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 		SCOPED_NAMED_EVENT_TEXT("DrawVisibleMeshCommandsAnyThreadTask", FColor::Magenta);
-		checkSlow(RHICmdList.IsInsideRenderPass());
+		
+		checkSlow(RHICmdList.IsInsideRenderPass() || RHICmdList.IsSubCommandList());
 
 		// check for the multithreaded shader creation has been moved to FShaderCodeArchive::CreateShader() 
 		{
@@ -1629,7 +1630,10 @@ public:
 				RHICmdList);
 		}
 
-		RHICmdList.EndRenderPass();
+		if(!RHICmdList.IsSubCommandList())
+		{
+			RHICmdList.EndRenderPass();
+		}
 		RHICmdList.FinishRecording();
 	}
 };

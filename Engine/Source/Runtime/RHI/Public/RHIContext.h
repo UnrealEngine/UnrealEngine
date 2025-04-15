@@ -814,6 +814,16 @@ public:
 	{
 		/* empty default implementation */
 	} 
+
+	virtual void RHIBeginParallelRenderPass(TSharedPtr<FRHIParallelRenderPassInfo> InInfo, const TCHAR* InName)
+	{
+		/* empty default implementation */
+	}
+	
+	virtual void RHIEndParallelRenderPass()
+	{
+		/* empty default implementation */
+	}
 	
 	virtual void RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName) = 0;
 

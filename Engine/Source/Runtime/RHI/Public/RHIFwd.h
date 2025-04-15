@@ -33,10 +33,12 @@ class FRHICommandListBase;
 class FRHIComputeCommandList;
 class FRHICommandList;
 class FRHICommandListImmediate;
+class FRHISubCommandList;
 
 // Contexts
 class IRHIComputeContext;
 class IRHICommandContext;
+class IRHIUploadContext;
 class FRHIContextArray;
 
 class FRHIResourceReplaceInfo;

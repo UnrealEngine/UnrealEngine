@@ -877,7 +877,21 @@ public:
 	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
 	//
 	virtual IRHIComputeContext* RHIGetCommandContext(ERHIPipeline Pipeline, FRHIGPUMask GPUMask) = 0;
-
+	
+	//
+	// Retrieves a new command context to begin the recording of a new platform command list.
+	// The returned context is only for graphics pipelines and is used in conjunction with SubCommandList
+	// The returned context is expected to be in a state to execute draw commands immediately, i.e. renderpasses must be created and state set.
+	//
+	// Called by parallel worker threads, and the render thread. Platform implementations must be thread safe.
+	//
+	virtual IRHIComputeContext* RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass, FRHIGPUMask GPUMask)
+	{
+		IRHICommandContext* Context = static_cast<IRHICommandContext*>(RHIGetCommandContext(ERHIPipeline::Graphics, GPUMask));
+		Context->RHIBeginRenderPass(ParallelRenderPass, ParallelRenderPass.PassName);
+		
+		return Context;
+	}
 	
 	virtual IRHIUploadContext* RHIGetUploadContext()
 	{
@@ -899,6 +913,19 @@ public:
 	};
 	
 	virtual void RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output) = 0;
+	
+	virtual IRHIPlatformCommandList* RHIFinalizeParallelContext(IRHIComputeContext* Context)
+	{
+		FRHIFinalizeContextArgs Args;
+		static_cast<IRHICommandContext*>(Context)->RHIEndRenderPass();
+		
+		Args.Contexts.Add(Context);
+		
+		TRHIPipelineArray<IRHIPlatformCommandList*> Output {nullptr, nullptr};
+		RHIFinalizeContext(MoveTemp(Args), Output);
+		
+		return Output[ERHIPipeline::Graphics];
+	}
 
 	//
 	// Submits a batch of previously recorded/finalized command lists to the GPU. 

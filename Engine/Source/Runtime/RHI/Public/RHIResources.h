@@ -5455,6 +5455,27 @@ struct FRHIRenderPassInfo
 	RHI_API void ConvertToRenderTargetsInfo(FRHISetRenderTargetsInfo& OutRTInfo) const;
 };
 
+class FRHIContextArray : public TRHIPipelineArray<IRHIComputeContext*>
+{
+	using Base = TRHIPipelineArray<IRHIComputeContext*>;
+public:
+	using Base::Base;
+};
+
+struct FRHIParallelRenderPassInfo : public FRHIRenderPassInfo
+{
+	FRHIContextArray Contexts{ InPlace, nullptr };
+	IRHIUploadContext* UploadContext = nullptr;
+	const TCHAR* PassName;
+	
+	// Contains platform specific data
+	void* RHIPlatformData;
+
+	FRHIParallelRenderPassInfo(FRHIRenderPassInfo&& Info, const TCHAR* InPassName)
+		: FRHIRenderPassInfo(MoveTemp(Info)), PassName(InPassName)
+	{}
+};
+
 //UE_DEPRECATED(5.3, "Use FRHITextureSRVCreateDesc::SetDisableSRGB to create a view which explicitly disables SRGB.")
 enum ERHITextureSRVOverrideSRGBType : uint8
 {
