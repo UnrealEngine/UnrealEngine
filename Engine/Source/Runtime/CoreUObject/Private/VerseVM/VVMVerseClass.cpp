@@ -214,23 +214,30 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 	// If a class is compiled w/ support for dynamic references, but dynamic subobject instancing is disabled
 	// for Verse types at runtime, fall back to forcing explicit instancing flags on all reference properties.
-	// This makes it possible to patch dynamic instancing off at link time to avoid rebuilding cooked classes.
+	// This makes it possible to patch dynamic instancing off at link time to avoid re-cooking engine content.
 	if (HasAnyFlags(RF_WasLoaded))
 	{
 		const bool bHasDynamicInstancedReferenceSupport = SupportsDynamicInstancedReference();
-		if (Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread())
+		const bool bIsDynamicSubobjectInstancingEnabled = Verse::CVarUseDynamicSubobjectInstancing.GetValueOnAnyThread();
+		if (bHasDynamicInstancedReferenceSupport
+			&& !bIsDynamicSubobjectInstancingEnabled)
+		{
+			DisableDynamicInstancedReferenceSupport();
+		}
+#if WITH_EDITOR
+		else
 		{
 			// In this case, dynamic subobject instancing is enabled, but the (cooked) class may have been packaged
 			// with it disabled. We enable support in this case since it is an inheritable class trait (e.g. prefabs).
-			if (!bHasDynamicInstancedReferenceSupport)
+			// Note: This is restricted to the editor context, because we only need it to support testing/iteration,
+			// where we might be running the editor against engine data (e.g. VNI types) cooked w/ the CVar turned off.
+			if (!bHasDynamicInstancedReferenceSupport
+				&& bIsDynamicSubobjectInstancingEnabled)
 			{
 				EnableDynamicInstancedReferenceSupport();
 			}
 		}
-		else if (bHasDynamicInstancedReferenceSupport)
-		{
-			DisableDynamicInstancedReferenceSupport();
-		}
+#endif
 	}
 }
 
@@ -285,7 +292,7 @@ bool UVerseClass::SupportsDynamicInstancedReference() const
 	//
 	// If this type was generated using explicit instanced reference semantics, disallow dynamic
 	// subobject instancing at runtime to ensure backwards compatibility with legacy script code.
-	return (SolClassFlags & VCLASS_HasInstancedSemantics) == EVerseClassFlags::VCLASS_None;
+	return !HasInstancedSemantics();
 }
 
 void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
