@@ -164,6 +164,7 @@ struct FRayTracedLightingContext
 	bool bHiResSurface;					// Whether to sample high res surface cache data or low res always resident pages
 	bool bAcceptFirstHitAndEndSearch;
 	bool bIsShadowRay;
+	bool bIsFarFieldRay;
 	bool bUseBookmark;
 	bool bForceOpaque;
 	bool bMeshSectionVisibilityTest;
@@ -204,6 +205,7 @@ FRayTracedLightingContext CreateRayTracedLightingContext(
 	Context.bHiResSurface = false;
 	Context.bAcceptFirstHitAndEndSearch = false;
 	Context.bIsShadowRay = false;
+	Context.bIsFarFieldRay = false;
 	Context.bUseBookmark = false;
 	Context.bForceOpaque = false;
 	Context.bMeshSectionVisibilityTest = bMeshSectionVisibilityTest;
@@ -296,7 +298,7 @@ FRayTracedLightingResult CreateRayTracedLightingResult(
 	Result.TraceHitDistance = Ray.TMax;
 	Result.bIsHit = MinimalRayResult.bHit;
 	Result.bIsCompleted = MinimalRayResult.bCompleted;
-	Result.bIsFarField = Context.InstanceMask == RAY_TRACING_MASK_FAR_FIELD;
+	Result.bIsFarField = Context.bIsFarFieldRay;
 	Result.bHitTwoSided = MinimalRayResult.bTwoSided;
 
 	if (MinimalRayResult.bHit)
@@ -588,7 +590,7 @@ FSurfaceCacheSample CalculateSurfaceCacheLighting(
 )
 {
 	float InterpolateRadius = tan(Context.RayCone.SpreadAngle) * HitDistance;
-	float SurfaceCacheDepthBias = (Context.InstanceMask == RAY_TRACING_MASK_FAR_FIELD) ? 1000.0f : SurfaceCacheSamplingDepthBias;
+	float SurfaceCacheDepthBias = Context.bIsFarFieldRay ? 1000.0f : SurfaceCacheSamplingDepthBias;
 	const uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(SceneInstanceIndex);
 
 	FSurfaceCacheSample SurfaceCacheSample = EvaluateRayHitFromSurfaceCache(
@@ -953,7 +955,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 				Payload.SetEnableSkyLightContribution();
 			}
 
-			if (Context.InstanceMask == RAY_TRACING_MASK_FAR_FIELD)
+			if (Context.bIsFarFieldRay)
 			{
 				TraceLumenHitLightingRay(FarFieldTLAS, Ray, Context, Bookmark, Payload);
 			}
@@ -965,7 +967,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 			#if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_RETRACE
 			if (ReflectionBounceIndex == 0 
 				&& RefractionIndex == 0 
-				&& Context.InstanceMask != RAY_TRACING_MASK_FAR_FIELD
+				&& !Context.bIsFarFieldRay
 				&& Payload.IsHit())
 			{
 				float SkipDistance = -1;
@@ -1199,7 +1201,7 @@ FRayTracedLightingResult TraceSurfaceCacheFarFieldRay(
 	FRayDesc Ray,
 	FRayTracedLightingContext Context)
 {
-	Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+	Context.bIsFarFieldRay = true;
 	#if FAR_FIELD_OCCLUSION_ONLY
 	{
 		Context.bAcceptFirstHitAndEndSearch = true;

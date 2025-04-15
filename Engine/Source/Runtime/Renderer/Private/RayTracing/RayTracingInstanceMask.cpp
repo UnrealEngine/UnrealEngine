@@ -31,7 +31,6 @@ enum class ERayTracingInstanceMaskType : uint8
 
 	// Special purpose ray types
 	FirstPersonWorldSpaceRepresentation,
-	FarField,
 
 	// path tracing specific mask type
 	VisibleInPrimaryRay,
@@ -56,8 +55,6 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return RAY_TRACING_MASK_TRANSLUCENT_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
 			return RAY_TRACING_MASK_THIN_SHADOW;
-		case ERayTracingInstanceMaskType::FarField:
-			return RAY_TRACING_MASK_FAR_FIELD;
 		case ERayTracingInstanceMaskType::HairStrands:
 			return RAY_TRACING_MASK_HAIR_STRANDS | RAY_TRACING_MASK_THIN_SHADOW;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
@@ -85,8 +82,6 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
 			return PATHTRACER_MASK_HAIR_SHADOW;
-		case ERayTracingInstanceMaskType::FarField:
-			return PATHTRACER_MASK_IGNORE;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
 			return PATHTRACER_MASK_IGNORE;
 		case ERayTracingInstanceMaskType::HairStrands:
@@ -101,11 +96,6 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 	}
 	checkNoEntry();
 	return 0;
-}
-
-uint8 GetFarFieldRayTracingInstanceMask(ERayTracingType RayTracingType)
-{
-	return ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FarField, RayTracingType);
 }
 
 uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType)
@@ -148,7 +138,13 @@ static FSceneProxyRayTracingMaskInfo GetSceneProxyRayTracingMaskInfo(const FPrim
 	const FScene* RenderScene = PrimitiveSceneProxy.GetScene().GetRenderScene();
 	MaskInfo.RayTracingType = RenderScene->CachedRayTracingMeshCommandsType;
 
-	if (PrimitiveSceneProxy.IsDrawnInGame())
+	if (PrimitiveSceneProxy.IsRayTracingFarField())
+	{
+		MaskInfo.bVisibleToCamera = true;
+		MaskInfo.bVisibleToShadow = true;
+		MaskInfo.bVisibleToIndirect = true;
+	}
+	else if (PrimitiveSceneProxy.IsDrawnInGame())
 	{
 		MaskInfo.bVisibleToCamera = true;
 		MaskInfo.bVisibleToShadow = true;
@@ -264,12 +260,6 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 	}
 
 	Result.Mask = ApplyFirstPersonRayTracingInstanceMaskFlag(Result.Mask, RayTracingType, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
-
-	if (Instance.InstanceLayer == ERayTracingInstanceLayer::FarField)
-	{
-		// if far field, set that flag exclusively
-		Result.Mask = ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FarField, RayTracingType);
-	}
 
 	return Result;
 }

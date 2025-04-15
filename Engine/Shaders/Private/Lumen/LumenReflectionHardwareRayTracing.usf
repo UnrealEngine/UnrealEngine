@@ -219,7 +219,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 
 				if (TraceHitDistance > ClippedNearFieldMaxTraceDistance)
 				{
-					Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+					Context.bIsFarFieldRay = true;
 				}
 
 				Context.bHitLightingDirectLighting = HitLightingDirectLighting != 0;

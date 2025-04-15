@@ -47,8 +47,6 @@ enum class ERayTracingType : uint8
 	LightMapTracing,
 };
 
-uint8 GetFarFieldRayTracingInstanceMask(ERayTracingType RayTracingType);
-
 /** Compute the mask based on blend mode for different ray tracing mode*/
 RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType);
 

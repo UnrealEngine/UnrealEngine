@@ -149,7 +149,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
 				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, FarFieldMaxTraceDistance));
-				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+				LightingContext.bIsFarFieldRay = true;
 
 				FPackedMaterialClosestHitPayload FarFieldPayload = (FPackedMaterialClosestHitPayload)0;
 				FarFieldPayload.SetLumenPayload();
@@ -177,7 +177,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
 				FarFieldRay.TMax = max(FarFieldRay.TMin, min(MaxTraceDistance, FarFieldMaxTraceDistance));
-				LightingContext.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+				LightingContext.bIsFarFieldRay = true;
 
 				TraceResult = TraceLumenMinimalRay(FarFieldTLAS, FarFieldRay, LightingContext);
 			}

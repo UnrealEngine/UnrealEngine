@@ -549,7 +549,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		{
 			if (TraceData.bIsFarField)
 			{
-				Context.InstanceMask = RAY_TRACING_MASK_FAR_FIELD;
+				Context.bIsFarFieldRay = true;
 				Ray.TMax = FarFieldMaxTraceDistance;
 			}
 			

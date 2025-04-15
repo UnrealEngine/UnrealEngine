@@ -446,7 +446,7 @@ float3 ComputeDirectLighting(
 			FRayDesc FarFieldShadowRay = ShadowRay;
 
 			FDefaultPayload DefaultPayload = (FDefaultPayload)0;
-			TraceRay(FarFieldTLAS, RayFlags, RAY_TRACING_MASK_FAR_FIELD, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, RAY_TRACING_MISS_SHADER_SLOT_DEFAULT, FarFieldShadowRay.GetNativeDesc(), DefaultPayload);
+			TraceRay(FarFieldTLAS, RayFlags, InstanceInclusionMask, RAY_TRACING_SHADER_SLOT_SHADOW, RAY_TRACING_NUM_SHADER_SLOTS, RAY_TRACING_MISS_SHADER_SLOT_DEFAULT, FarFieldShadowRay.GetNativeDesc(), DefaultPayload);
 
 			bMissFarField = DefaultPayload.IsMiss();
 		}

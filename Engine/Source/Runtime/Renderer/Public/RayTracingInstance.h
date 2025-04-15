@@ -52,7 +52,7 @@ struct FRayTracingInstance
 	/** Whether the instance is thin geometry (e.g., Hair strands)*/
 	bool bThinGeometry = false;
 
-	/** The instance layer*/
+	UE_DEPRECATED(5.6, "Near/far field assignment is done based on ERayTracingPrimitiveFlags::FarField.")
 	ERayTracingInstanceLayer InstanceLayer = ERayTracingInstanceLayer::NearField;
 
 	/** Mark InstanceMaskAndFlags dirty to be automatically updated in the renderer module (dirty by default).

@@ -18,7 +18,7 @@
 #define RAY_TRACING_MASK_OPAQUE_SHADOW				0x04    // Opaque and alpha tested geometry visible for shadow rays
 #define RAY_TRACING_MASK_TRANSLUCENT_SHADOW			0x08    // Translucent geometry visible for shadow rays
 #define RAY_TRACING_MASK_THIN_SHADOW				0x10    // Whether the thin geometry (e.g. hair) is visible for shadow rays
-#define RAY_TRACING_MASK_FAR_FIELD					0x20
+#define RAY_TRACING_MASK_UNUSED_0					0x20
 #define RAY_TRACING_MASK_HAIR_STRANDS               0x40    // For primary ray tracing against hair
 #define RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE      0x80    // For filtering out world space representations of a first person mesh when tracing rays originating from a first person mesh
 #define RAY_TRACING_MASK_ALL						0xFF

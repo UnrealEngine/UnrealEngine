@@ -1183,18 +1183,6 @@ void CacheRayTracingPrimitive(
 				CacheRayTracingMeshBatch<bDeferLODCommandIndices>(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredMeshCommandData, bMustEmitCommand);
 			}
 		}
-		
-		// Setup the instance mask on the LOD data
-		// TODO: do we really need to set the InstanceMask to far field here? Can it not be set through the other codepaths that setup InstanceMask?
-		if (EnumHasAllFlags(OutFlags, ERayTracingPrimitiveFlags::FarField))
-		{
-			const ERayTracingType RayTracingType = Scene->CachedRayTracingMeshCommandsType;
-			for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
-			{
-				FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[LODIndex];
-				LODData.CachedMeshCommandFlags.InstanceMask = GetFarFieldRayTracingInstanceMask(RayTracingType);
-			}
-		}
 
 		// Store in the Scene info
 		SceneInfo->SetRayTracingLODData(MoveTemp(RayTracingLODData));

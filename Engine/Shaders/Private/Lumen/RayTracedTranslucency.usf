@@ -77,7 +77,7 @@ void TraceRayWithPotentialRetrace(
 	TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
 
 #if AVOID_SELF_INTERSECTIONS_MODE == AVOID_SELF_INTERSECTIONS_MODE_RETRACE
-	if (Context.InstanceMask != RAY_TRACING_MASK_FAR_FIELD && Payload.IsHit())
+	if (!Context.bIsFarFieldRay && Payload.IsHit())
 	{
 		float SkipDistance = -1;
 
