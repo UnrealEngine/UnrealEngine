@@ -311,7 +311,7 @@ public class AndroidPlatform : Platform
 		if (OperatingSystem.IsLinux())
 		{
 			string UserHome = Environment.GetEnvironmentVariable("HOME");
-			string AndroidSdkPath = Path.Combine(UserHome, "Android", "Sdk");
+			string AndroidSdkPath = Path.Combine(UserHome, "Android", "sdk");
 
 			return AndroidSdkPath;
 		}
@@ -341,7 +341,7 @@ public class AndroidPlatform : Platform
 			}
 
 			string UserHome = Environment.GetEnvironmentVariable("HOME");
-			string AndroidSdkPath = Path.Combine(UserHome, "Library", "Android", "Sdk");
+			string AndroidSdkPath = Path.Combine(UserHome, "Library", "Android", "sdk");
 
 			return AndroidSdkPath;
 		}
@@ -349,7 +349,7 @@ public class AndroidPlatform : Platform
 		Debug.Assert(OperatingSystem.IsWindows());
 
 		string DefaultSdkDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk");
-		string RegValue = Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Android", "SdkPath", null) as string;
+		string RegValue = Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Android Studio", "SdkPath", null) as string;
 		return RegValue == null ? DefaultSdkDir : RegValue;
 	}
 

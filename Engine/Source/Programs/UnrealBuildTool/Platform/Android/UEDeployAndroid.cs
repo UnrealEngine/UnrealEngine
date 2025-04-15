@@ -3939,6 +3939,7 @@ namespace UnrealBuildTool
 			int NDKVersionIndex = NDKPath.LastIndexOf("/");
 			string NDKVersion = NDKVersionIndex > 0 ? NDKPath.Substring(NDKVersionIndex + 1) : DEFAULT_NDK_VERSION;
 			GradleProperties.AppendLine(String.Format("NDK_VERSION={0}", NDKVersion));
+			GradleProperties.AppendLine(String.Format("NDK_PATH={0}", NDKPath));
 
 			if (DestApkName != null)
 			{
@@ -6559,7 +6560,7 @@ import java.util.Collection;
 				BuildGradleContent.AppendLine("apply plugin: 'com.android.library'");
 				BuildGradleContent.AppendLine("android {");
 				BuildGradleContent.AppendLine("\tndkVersion NDK_VERSION");
-				BuildGradleContent.AppendLine("\tndkPath System.getenv(\"NDKROOT\")");
+				BuildGradleContent.AppendLine("\tndkPath NDK_PATH");
 				BuildGradleContent.AppendLine("\tcompileSdk COMPILE_SDK_VERSION.toInteger()");
 				BuildGradleContent.AppendLine("\tbuildToolsVersion BUILD_TOOLS_VERSION");
 				BuildGradleContent.AppendLine("\tdefaultConfig {");
