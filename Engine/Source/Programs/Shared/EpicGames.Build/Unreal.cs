@@ -454,11 +454,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		private static DirectoryReference GetApplicationSettingDirectory()
 		{
-			if (OperatingSystem.IsMacOS())
-			{
-				return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Library", "Application Support", "Epic"));
-			}
-			else if (OperatingSystem.IsLinux())
+			if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
 			{
 				return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic"));
 			}
