@@ -77,7 +77,7 @@ public:
 	bool bShowCompatibilityModeBodies = false;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
-	TSoftObjectPtr<class UDataTable> TemplateAnimationDataTable;
+	TArray<FSoftObjectPath> TemplateAnimationDataTableAssets;
 
 	// Where MetaHuman Character presets are going to be searched
 	UPROPERTY(Config, EditAnywhere, Category = "Presets", DisplayName = "Presets Directories", meta = (ContentDir))

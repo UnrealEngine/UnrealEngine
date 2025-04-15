@@ -11,16 +11,18 @@ UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 {
 	SculptManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_SculptTool_Gizmo.SM_SculptTool_Gizmo'"));
 	MoveManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_MoveTool_Gizmo.SM_MoveTool_Gizmo'"));
-	TemplateAnimationDataTable = FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Animation/DataTables/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'"));
 
 	// Set the initial value of MigratePackagePath to be same as the one defined for cinematic characters in the SDK settings
 	const UMetaHumanSDKSettings* MetaHumanSDKSettings = GetDefault<UMetaHumanSDKSettings>();
 	MigratedPackagePath = MetaHumanSDKSettings->CinematicImportPath;
 
+	// Add the default and optional template animation data table object paths.
+	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
+	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Optional/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
+
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Medium);
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::High);
 	DefaultRenderingQualities.Add(EMetaHumanCharacterRenderingQuality::Epic);
-
 }
 
 void UMetaHumanCharacterEditorSettings::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)

@@ -1133,14 +1133,15 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	SceneDescription->PlayRate = 1.f;
 	SceneDescription->PreviewMaterialType = MetaHumanCharacter->PreviewMaterialType;
 
-	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	if (!Settings->TemplateAnimationDataTable.IsNull())
+	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
+	if (const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>())
 	{
-		SceneDescription->TemplateAnimationDataTable = Settings->TemplateAnimationDataTable.LoadSynchronous();
+		for (const FSoftObjectPath& ObjectPath : Settings->TemplateAnimationDataTableAssets)
+		{
+			SceneDescription->AddTemplateAnimationsFromDataTable(ObjectPath);
+		}
 	}
 	
-	check(SceneDescription->TemplateAnimationDataTable);
-
 	DrivingActor->SetAnimation(SceneDescription->GetTemplateAnimation(true, FName("BodyROM")), SceneDescription->GetTemplateAnimation(false, FName("BodyROM")));
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)

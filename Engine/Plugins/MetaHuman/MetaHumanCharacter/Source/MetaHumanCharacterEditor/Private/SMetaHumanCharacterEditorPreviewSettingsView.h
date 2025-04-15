@@ -55,10 +55,7 @@ class UMetaHumanCharacterEditorPreviewSceneDescription : public UObject
 public:
 	GENERATED_BODY()
 
-	UMetaHumanCharacterEditorPreviewSceneDescription() 
-	{
-		SetFlags(RF_Transactional);
-	}
+	UMetaHumanCharacterEditorPreviewSceneDescription();
 
 	// Have just one delegate and figure our what changed separately?
 	FOnMetaHumanCharacterAnimationChanged OnAnimationChanged;
@@ -100,8 +97,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Material", DisplayName = "Preview Mode")
 	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UDataTable> TemplateAnimationDataTable;
+
+	/**
+	 * Add template animations from the given data table asset to the list of available template animations for previewing.
+	 */
+	void AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath);
 
 private:
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;

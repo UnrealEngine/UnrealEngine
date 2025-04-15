@@ -67,6 +67,14 @@ FString SMetaHumanCharacterEditorPreviewSettingsView::GetReferencerName() const
 
 // UMetaHumanCharacterEditorPreviewSceneDescription
 
+UMetaHumanCharacterEditorPreviewSceneDescription::UMetaHumanCharacterEditorPreviewSceneDescription()
+{
+	SetFlags(RF_Transactional);
+
+	TemplateAnimationDataTable = NewObject<UDataTable>();
+	TemplateAnimationDataTable->RowStruct = FMetaHumanTemplateAnimationRow::StaticStruct();
+}
+
 TArray<FName> UMetaHumanCharacterEditorPreviewSceneDescription::GetTemplateAnimationOptions() const
 {
 	TArray<FName> AnimTableRowNames = TemplateAnimationDataTable->GetRowNames();
@@ -201,6 +209,26 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::PostEditChangeProperty(FP
 	}
 }
 
+void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFromDataTable(const FSoftObjectPath& DataTableObjectPath)
+{
+	TSoftObjectPtr<class UDataTable> DataTablePtr(DataTableObjectPath);
+	UDataTable* DataTable = DataTablePtr.LoadSynchronous();
+	if (DataTable)
+	{
+		for (const FName& RowName : DataTable->GetRowNames())
+		{
+			FMetaHumanTemplateAnimationRow* RowToCopy = DataTable->FindRow<FMetaHumanTemplateAnimationRow>(RowName, {});
+			if (RowToCopy)
+			{
+				FMetaHumanTemplateAnimationRow NewRow;
+				NewRow.BodyAnimation = RowToCopy->BodyAnimation;
+				NewRow.FaceAnimation = RowToCopy->FaceAnimation;
+
+				TemplateAnimationDataTable->AddRow(RowName, NewRow);
+			}
+		}
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
 
