@@ -6,7 +6,6 @@
 #include "MassProcessingTypes.h"
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
-#include "AutoRTFM.h"
 #include "Misc/Fork.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 // the following is a new header, but it contains some types moved over from other places, and including
@@ -249,12 +248,6 @@ protected:
 	TWeakPtr<FObserverLock> ActiveObserverLock;
 	std::atomic<int32> LocksCount = 0;
 	TWeakPtr<FCreationContext> ActiveCreationContext;
-
-	UE_AUTORTFM_ALWAYS_OPEN
-	bool HasAnyObserverLocks()
-	{
-		return LocksCount.load(std::memory_order_relaxed) > 0;
-	}
 
 	FMassFragmentBitSet ObservedFragments[(uint8)EMassObservedOperation::MAX];
 	FMassTagBitSet ObservedTags[(uint8)EMassObservedOperation::MAX];
