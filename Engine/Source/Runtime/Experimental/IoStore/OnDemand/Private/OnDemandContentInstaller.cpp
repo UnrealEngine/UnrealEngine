@@ -467,7 +467,7 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 
 	RequestState.Progress.CurrentInstallSize += ChunkEntry.EncodedSize;
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install progress %.2lf/%.2lf MiB, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, HttpStatus=%u"),
+	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install progress %.2lf/%.2lf MiB, ContentHandle=(%s), ChunkId='%s', ChunkSize=%.2lf KiB, HttpStatus=%u"),
 		double(RequestState.Progress.CurrentInstallSize) / 1024.0 / 1024.0, double(RequestState.Progress.TotalInstallSize) / 1024.0 / 1024.0,
 		*LexToString(Request.Args.ContentHandle), *LexToString(ChunkId), double(ChunkEntry.EncodedSize) / 1024.0, HttpStatusCode);
 
@@ -536,12 +536,13 @@ void FOnDemandContentInstaller::NotifyProgress(FInstallRequestState& RequestStat
 		return;
 	}
 
-	const double SecondsSinceLastProgress = FPlatformTime::Seconds() - RequestState.LastProgressTimeStamp;
+	const uint64 Cycles = FPlatformTime::Cycles64();
+	const double SecondsSinceLastProgress = FPlatformTime::ToSeconds64(Cycles - RequestState.LastProgressCycles);
 	if (SecondsSinceLastProgress < .25)
 	{
 		return;
 	}
-	RequestState.LastProgressTimeStamp = FPlatformTime::Seconds();
+	RequestState.LastProgressCycles = Cycles; 
 
 	FOnDemandInstallProgress Progress = RequestState.Progress;
 	if (EnumHasAnyFlags(Request.Args.Options, EOnDemandInstallOptions::CallbackOnGameThread))
@@ -593,21 +594,27 @@ void FOnDemandContentInstaller::CompleteRequest(FInstallRequestState& RequestSta
 		IoStore.PackageStoreBackend->NeedsUpdate(EOnDemandPackageStoreUpdateMode::ReferencedPackages);
 	}
 
+	const uint64 DurationCycles = FPlatformTime::Cycles64() - RequestState.StartTimeCycles; 
+	const double CacheHitRatio	= RequestState.Progress.TotalContentSize > 0
+		? double(RequestState.Progress.TotalContentSize - RequestState.Progress.TotalInstallSize) / double(RequestState.Progress.TotalContentSize)
+		: 0.0;
+
 	FOnDemandInstallResult InstallResult;
 	InstallResult.Status				= Request->ErrorCode == EIoErrorCode::Ok ? FIoStatus::Ok : FIoStatus(Request->ErrorCode, RequestState.ErrorReason);
 	InstallResult.Progress				= RequestState.Progress;
-	InstallResult.DurationInSeconds		= FPlatformTime::Seconds() - Request->StartTime;
+	InstallResult.DurationInSeconds		= FPlatformTime::ToSeconds64(DurationCycles);
 
 	FOnDemandContentInstallerStats::OnRequestCompleted(
 		RequestState.ResolvedChunkCount,
 		InstallResult.Progress.TotalContentSize,
 		static_cast<uint64>(RequestState.HttpRequestHandles.Num()),
 		InstallResult.Progress.TotalInstallSize,
-		InstallResult.DurationInSeconds);
+		CacheHitRatio,
+		DurationCycles);
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install request completed, Result='%s', ContentHandle=(%s), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, Duration=%.2lfs"),
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install request completed, Result='%s', ContentHandle=(%s), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d %%, Duration=%d ms"),
 		GetIoErrorText(InstallResult.Status.GetErrorCode()), *LexToString(Request->Args.ContentHandle), double(InstallResult.Progress.TotalContentSize) / 1024.0 / 1024.0,
-		double(InstallResult.Progress.TotalInstallSize) / 1024.0 / 1024.0, InstallResult.DurationInSeconds);
+		double(InstallResult.Progress.TotalInstallSize) / 1024.0 / 1024.0, int32(CacheHitRatio * 100), int32(InstallResult.DurationInSeconds * 1000));
 
 	{
 		UE::TUniqueLock Lock(Mutex);

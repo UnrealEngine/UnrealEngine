@@ -91,7 +91,8 @@ public:
 		uint64 RequestedBytes,
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
-		double DurationSeconds) IAS_STATISTICS_IMPL()
+		double CacheHitRatio,
+		uint64 DurationCycles) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL

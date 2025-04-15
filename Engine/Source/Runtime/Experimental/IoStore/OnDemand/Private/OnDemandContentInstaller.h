@@ -70,7 +70,8 @@ class FOnDemandContentInstaller
 		FOnDemandInstallProgress					Progress;
 		uint64										ResolvedChunkCount = 0;
 		uint64										DownloadedChunkCount = 0;
-		double										LastProgressTimeStamp = 0.0;
+		uint64										LastProgressCycles = 0;
+		uint64										StartTimeCycles = FPlatformTime::Cycles64();
 		int32										Priority = 0; 
 		std::atomic_bool							bHttpRequestsIssued{false};
 	};

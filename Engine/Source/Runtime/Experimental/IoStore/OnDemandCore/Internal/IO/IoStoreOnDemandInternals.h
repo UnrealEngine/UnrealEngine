@@ -61,7 +61,6 @@ public:
 	FOnDemandInstallArgs		Args;
 	FOnDemandInstallCompleted	OnCompleted;
 	FOnDemandInstallProgressed	OnProgress;
-	double						StartTime = FPlatformTime::Seconds();
 	uint32						SeqNo = NextSeqNo++;
 	std::atomic<EStatus>		Status{EStatus::Pending};
 	std::atomic<EIoErrorCode>	ErrorCode{EIoErrorCode::Unknown};

@@ -336,7 +336,7 @@ FCounterAtomicInt		GTotalInstallCount(TEXT("Iad/InstallCount"), TraceCounterDisp
 FCounterAtomicInt		GInflightInstallCount(TEXT("Iad/InflightInstallCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GTotalDownloadedChunkCount(TEXT("Iad/DownloadedChunks"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GTotalDownloadedChunkBytes(TEXT("Iad/DownloadedBytes"), TraceCounterDisplayHint_Memory);
-//FCounterAtomicFloat	GTotalInstallDurationSeconds(TEXT("Iad/TotalInstallDurationSeconds"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalInstallDurationMs(TEXT("Iad/TotalInstallDurationMs"), TraceCounterDisplayHint_None);
 //FCounterAtomicFloat	GAvgInstallCacheHitRatio(TEXT("Iad/AvgInstallCacheHitRatio"), TraceCounterDisplayHint_None);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -409,6 +409,23 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 				UE_LOG(LogIas, Log, TEXT("HttpStats: DownloadedKiB=%d, Get=%d, Retry=%d, Cancel=%d, Error=%d, CurPending=%d, CurDurationMsAvg=%d, CurDurationMsMax=%d"),
 					(int32)HDownloadedKiB, HGetCount, HRetryCount, HCancelCount, HErrorCount, HPendingCount, HDurationMsAvg, HDurationMsMax);
+
+				{
+					const uint64 TotalInstallCount		= GTotalInstallCount.Get();
+					const uint64 TotalInstallDurationMs	= GTotalInstallDurationMs.Get();
+					const uint64 TotalDownloadedBytes	= GTotalDownloadedChunkBytes.Get();
+					uint64 AvgInstallDurationMs			= 0;
+					double ThroughputKbitPerSec			= 0.0;
+
+					if (TotalInstallCount > 0)
+					{
+						AvgInstallDurationMs	= TotalInstallDurationMs / TotalInstallCount;
+						ThroughputKbitPerSec	= (double(TotalDownloadedBytes * 8)  / (double(TotalInstallDurationMs) / 1000.0)) / 1000.0;
+					}
+
+					UE_LOG(LogIoStoreOnDemand, Log, TEXT("IadStats: InstallCount=%llu, Downloaded=%d KiB, Throughput=%d kbit/s, AvgInstallDuration=%d ms, AvgCacheHitRatio=%d %%"),
+						TotalInstallCount, int32(TotalDownloadedBytes / 1024), int32(ThroughputKbitPerSec), AvgInstallDurationMs, int32(GInstallCacheHitRatio.GetMean() * 100.0));
+				}
 				LastLogTime = Time;
 			}
 		}
@@ -962,14 +979,20 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 		uint64 RequestedBytes,
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
-		double DurationSeconds) 
+		double CacheHitRatio,
+		uint64 DurationCycles) 
 {
+	if (RequestedChunkCount == 0)
+	{
+		return;
+	}
+
 	GInflightInstallCount.Add(-1);
 	GTotalInstallCount.Add(1);
 	GTotalDownloadedChunkCount.Add(DownloadedChunkCount);
 	GTotalDownloadedChunkBytes.Add(DownloadedBytes);
-	//GTotalInstallDurationSeconds.Add(DurationSeconds);
-	GInstallCacheHitRatio.Increment(double(DownloadedBytes) / double(RequestedBytes));
+	GTotalInstallDurationMs.Add(uint64(FPlatformTime::ToMilliseconds64(DurationCycles)));
+	GInstallCacheHitRatio.Increment(CacheHitRatio);
 	//GAvgInstallCacheHitRatio.Set(GInstallCacheHitRatio.GetMean());
 }
 
