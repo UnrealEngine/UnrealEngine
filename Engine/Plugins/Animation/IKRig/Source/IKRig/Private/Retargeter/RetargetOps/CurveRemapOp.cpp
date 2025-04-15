@@ -48,17 +48,21 @@ void FIKRetargetCurveRemapOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 	}
 
 	// copy curves over with different names (remap)
-	FBlendedCurve RemapedCurves;
-	for (const FCurveRemapPair& CurveToRemap : Settings.CurvesToRemap)
+	if (Settings.bRemapCurves)
 	{
-		bool bOutIsValid = false;
-		const float SourceValue = SourceCurves.Get(CurveToRemap.SourceCurve, bOutIsValid);
-		if (bOutIsValid)
+		FBlendedCurve RemapedCurves;
+		for (const FCurveRemapPair& CurveToRemap : Settings.CurvesToRemap)
 		{
-			RemapedCurves.Add(CurveToRemap.TargetCurve, SourceValue);
+			bool bOutIsValid = false;
+			const float SourceValue = SourceCurves.Get(CurveToRemap.SourceCurve, bOutIsValid);
+			if (bOutIsValid)
+			{
+				RemapedCurves.Add(CurveToRemap.TargetCurve, SourceValue);
+			}
 		}
+		
+		OutputCurves.Combine(RemapedCurves);
 	}
-	OutputCurves.Combine(RemapedCurves);
 }
 
 const UClass* FIKRetargetCurveRemapOp::GetControllerType() const

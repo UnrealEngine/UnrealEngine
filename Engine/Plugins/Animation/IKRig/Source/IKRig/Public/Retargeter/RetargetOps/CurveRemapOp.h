@@ -32,14 +32,18 @@ struct IKRIG_API FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsB
 	// NOTE: This setting also applies when exporting retargeted animations.
 	// True: all source curves are copied to the target animation instance/asset
 	// False: only remapped curves are copied on the target animation instance/asset
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Copy Curves")
 	bool bCopyAllSourceCurves = true;
+
+	// Toggle curve remapping on/off
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Remap Curves")
+	bool bRemapCurves = true;
 	
 	// Add pairs of Source/Target curve names to remap. While retargeting, the animation from the source curves
 	// will be redirected to the curves on the target skeletal meshes. Can be used to drive, blendshapes or other downstream systems.
 	// NOTE: By default the IK Retargeter will automatically copy all equivalently named curves from the source to the
 	// target. Remapping is only necessary when the target curve name(s) are different.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="OpSettings")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Remap Curves")
 	TArray<FCurveRemapPair> CurvesToRemap;
 };
 
