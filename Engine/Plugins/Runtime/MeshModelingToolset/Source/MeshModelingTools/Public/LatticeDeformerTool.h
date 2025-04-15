@@ -7,6 +7,7 @@
 #include "InteractiveToolBuilder.h" //UInteractiveToolBuilder
 #include "InteractiveToolChange.h" //FToolCommandChange
 #include "BaseTools/MultiTargetWithSelectionTool.h" // UMultiTargetWithSelectionTool
+#include "ModelingToolExternalMeshUpdateAPI.h"
 #include "DynamicMesh/MeshSharingUtil.h"
 #include "Operations/FFDLattice.h"
 #include "Solvers/ConstrainedMeshDeformer.h"
@@ -20,6 +21,7 @@ namespace UE::Geometry
 
 class ULatticeControlPointsMechanic;
 class UMeshOpPreviewWithBackgroundCompute;
+class UMeshSculptLayerProperties;
 
 UCLASS()
 class MESHMODELINGTOOLS_API ULatticeDeformerToolBuilder : public UMultiTargetWithSelectionToolBuilder
@@ -31,6 +33,9 @@ public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 	virtual bool RequiresInputSelection() const override { return false; }
+
+private:
+	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
 
@@ -135,7 +140,7 @@ public:
 
 /** Deform a mesh using a regular hexahedral lattice */
 UCLASS()
-class MESHMODELINGTOOLS_API ULatticeDeformerTool : public UMultiTargetWithSelectionTool, public IInteractiveToolManageGeometrySelectionAPI
+class MESHMODELINGTOOLS_API ULatticeDeformerTool : public UMultiTargetWithSelectionTool, public IInteractiveToolManageGeometrySelectionAPI, public IModelingToolExternalDynamicMeshUpdateAPI
 {
 	GENERATED_BODY()
 
@@ -184,12 +189,21 @@ protected:
 	TObjectPtr<UMeshOpPreviewWithBackgroundCompute> Preview = nullptr;
 
 	UPROPERTY()
+	TObjectPtr<UMeshSculptLayerProperties> SculptLayerProperties;
+
+	UPROPERTY()
 	bool bLatticeDeformed = false;
 
 	bool bShouldRebuild = false;
 
 	bool bHasSelection = false;
 
+	// IInteractiveToolExternalDynamicMeshUpdateAPI methods
+	virtual bool AllowToolMeshUpdates() const override;
+	virtual void UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> UpdateMesh) override;
+	virtual void ProcessToolMeshes(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const override;
+	virtual int32 NumToolMeshes() const override;
+	
 	// Create and store an FFFDLattice. Pass out the lattice's positions and edges.
 	void InitializeLattice(TArray<FVector3d>& OutLatticePoints, TArray<UE::Geometry::FVector2i>& OutLatticeEdges);
 

@@ -26,7 +26,7 @@ class FMeshVertexChangeBuilder;
 class UPreviewMesh;
 namespace UE::Geometry { class FDynamicMeshSculptLayers; }
 PREDECLARE_GEOMETRY(class FMeshPlanarSymmetry);
-
+class UMeshSculptLayerProperties;
 
 
 /**
@@ -213,55 +213,6 @@ public:
 
 
 
-//~ TODO: These properties should be pulled out to a separate UI, and not tied to the vertex sculpt tool
-UCLASS(MinimalAPI)
-class UMeshSculptLayerProperties : public UObject
-{
-	GENERATED_BODY()
-public:
-	/** Set the active sculpt layer */
-	UPROPERTY(EditAnywhere, Category = SculptLayers, meta = (ClampMin = 0, HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
-	int32 ActiveLayer = 0;
-
-	/** Set the sculpt layer weights */
-	UPROPERTY(EditAnywhere, EditFixedSize, NoClear, Category = SculptLayers, meta = (NoResetToDefault, HideEditConditionToggle, EditCondition = bHasSculptLayers, ModelingQuickSettings))
-	TArray<double> LayerWeights;
-
-	UPROPERTY(meta = (TransientToolProperty))
-	bool bHasSculptLayers = false;
-
-	UFUNCTION(CallInEditor, Category = SculptLayers)
-	void AddLayer();
-
-	UFUNCTION(CallInEditor, Category = SculptLayers)
-	void RemoveLayer();
-
-	MESHMODELINGTOOLS_API void Init(IModelingToolExternalDynamicMeshUpdateAPI* InTool, int32 InNumLockedBaseLayers);
-
-#if WITH_EDITOR
-	MESHMODELINGTOOLS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-
-private:
-	IModelingToolExternalDynamicMeshUpdateAPI* Tool;
-
-	int32 NumLockedBaseLayers = 0;
-
-	// Mesh before layer change has been applied. Used for tracking mesh changes that occur over multiple frames (i.e., from an interactive drag)
-	// TODO: Add/update a mesh FChange to track sculpt layer changes, and use that instead of saving an entire mesh here
-	TSharedPtr<FDynamicMesh3> InitialMesh;
-
-	// Helper to set sculpt layers from the current LayerWeights property (accounting for the NumLockedBaseLayers)
-	void SetLayerWeights(UE::Geometry::FDynamicMeshSculptLayers* SculptLayers) const;
-
-	// Update the ActiveLayer and LayerWeights settings from the current sculpt layers
-	void UpdateSettingsFromMesh(const UE::Geometry::FDynamicMeshSculptLayers* SculptLayers);
-
-	// Helper to apply edits to the current sculpt layers if possible, with associated book keeping
-	// @param EditFn The edit to apply if possible
-	// @param bEmitChange Whether to emit a change object along with the edit
-	void EditSculptLayers(TFunctionRef<void(UE::Geometry::FDynamicMesh3& Mesh, UE::Geometry::FDynamicMeshSculptLayers* SculptLayers)> EditFn, bool bEmitChange);
-};
 
 
 /**

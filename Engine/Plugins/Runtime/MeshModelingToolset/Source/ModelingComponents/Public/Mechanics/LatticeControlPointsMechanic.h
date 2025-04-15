@@ -103,6 +103,11 @@ public:
 
 	void UpdatePointLocations(const TMap<int32, FVector3d>& NewLocations);
 
+	bool IsGizmoBeingDragged() const
+	{
+		return bGizmoBeingDragged;
+	}
+
 	DECLARE_DELEGATE_RetVal(bool, FShouldHideGizmo);
 	FShouldHideGizmo ShouldHideGizmo;
 

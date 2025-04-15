@@ -24,9 +24,13 @@
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/DynamicMeshCommitter.h"
+#include "TargetInterfaces/DynamicMeshProvider.h"
 #include "ModelingToolTargetUtil.h"
 #include "ToolTargetManager.h"
 #include "Selection/StoredMeshSelectionUtil.h"
+#include "Properties/MeshSculptLayerProperties.h"
+#include "MeshSculptLayersManagerAPI.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LatticeDeformerTool)
 
@@ -124,6 +128,17 @@ bool ULatticeDeformerToolBuilder::CanBuildTool(const FToolBuilderState& SceneSta
 	return SceneState.TargetManager->CountSelectedAndTargetable(SceneState, GetTargetRequirements()) == 1;
 }
 
+const FToolTargetTypeRequirements& ULatticeDeformerToolBuilder::GetTargetRequirements() const
+{
+	static FToolTargetTypeRequirements TypeRequirements({
+	UMaterialProvider::StaticClass(),
+	UDynamicMeshProvider::StaticClass(),
+	UDynamicMeshCommitter::StaticClass(),
+	USceneComponentBackedTarget::StaticClass()
+		});
+	return TypeRequirements;
+}
+
 
 // Operator factory
 
@@ -196,7 +211,7 @@ void ULatticeDeformerTool::InitializeLattice(TArray<FVector3d>& OutLatticePoints
 	Lattice->GenerateInitialLatticePositions(OutLatticePoints);
 
 	// Put the lattice in world space
-	FTransform3d LocalToWorld(Cast<IPrimitiveComponentBackedTarget>(Targets[0])->GetWorldTransform());
+	FTransform3d LocalToWorld(Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform());
 	Algo::ForEach(OutLatticePoints, [&LocalToWorld](FVector3d& Point) {
 		Point = LocalToWorld.TransformPosition(Point);
 	});
@@ -229,7 +244,7 @@ void ULatticeDeformerTool::Setup()
 	}
 
 	// Note: Mesh will be implicitly transformed to world space by transforming the lattice; we account for whether that would invert the mesh here
-	MeshTransforms::ReverseOrientationIfNeeded(*OriginalMesh, (Cast<IPrimitiveComponentBackedTarget>(Targets[0])->GetWorldTransform()));
+	MeshTransforms::ReverseOrientationIfNeeded(*OriginalMesh, (Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform()));
 
 	Settings = NewObject<ULatticeDeformerToolProperties>(this, TEXT("Lattice Deformer Tool Settings"));
 	Settings->Initialize(this);
@@ -274,7 +289,7 @@ void ULatticeDeformerTool::Setup()
 	ControlPointsMechanic = NewObject<ULatticeControlPointsMechanic>(this);
 	ControlPointsMechanic->Setup(this);
 	ControlPointsMechanic->SetWorld(GetTargetWorld());
-	FTransform3d LocalToWorld(Cast<IPrimitiveComponentBackedTarget>(Targets[0])->GetWorldTransform());
+	FTransform3d LocalToWorld(Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform());
 	WorldTransform = LocalToWorld;
 	ControlPointsMechanic->Initialize(LatticePoints, LatticeEdges, LocalToWorld);
 
@@ -287,6 +302,10 @@ void ULatticeDeformerTool::Setup()
 		ResetConstrainedPoints();
 		Preview->InvalidateResult();
 		Settings->bCanChangeResolution = !ControlPointsMechanic->bHasChanged;
+		if (SculptLayerProperties)
+		{
+			SculptLayerProperties->bCanEditLayers = !ControlPointsMechanic->bHasChanged;
+		}
 	};
 	ControlPointsMechanic->OnPointsChanged.AddLambda(OnPointsChangedLambda);
 
@@ -316,6 +335,21 @@ void ULatticeDeformerTool::Setup()
 
 
 	StartPreview();
+
+
+	if (ISceneComponentBackedTarget* SceneComponentTarget = Cast<ISceneComponentBackedTarget>(Targets[0]))
+	{
+		if (IMeshSculptLayersManager* SculptLayersManager = Cast<IMeshSculptLayersManager>(SceneComponentTarget->GetOwnerSceneComponent()))
+		{
+			if (SculptLayersManager->HasSculptLayers())
+			{
+				SculptLayerProperties = NewObject<UMeshSculptLayerProperties>(this);
+				SculptLayerProperties->Init(this, SculptLayersManager->NumLockedBaseSculptLayers());
+				AddToolPropertySource(SculptLayerProperties);
+			}
+		}
+	}
+
 }
 
 
@@ -414,7 +448,7 @@ void ULatticeDeformerTool::OnShutdown(EToolShutdownType ShutdownType)
 	Settings->SaveProperties(this);
 	ControlPointsMechanic->Shutdown();
 
-	IPrimitiveComponentBackedTarget* TargetComponent = Cast<IPrimitiveComponentBackedTarget>(Targets[0]);
+	ISceneComponentBackedTarget* TargetComponent = Cast<ISceneComponentBackedTarget>(Targets[0]);
 	TargetComponent->SetOwnerVisibility(true);
 
 	if (Preview)
@@ -425,13 +459,32 @@ void ULatticeDeformerTool::OnShutdown(EToolShutdownType ShutdownType)
 		{
 			GetToolManager()->BeginUndoTransaction(LOCTEXT("LatticeDeformerTool", "Lattice Deformer"));
 
-			FDynamicMesh3* DynamicMeshResult = Result.Mesh.Get();
+			FDynamicMesh3* const DynamicMeshResult = Result.Mesh.Get();
 			check(DynamicMeshResult != nullptr);
 
 			// The lattice and its output mesh are in world space, so get them in local space.
 			// TODO: Would it make more sense to do all the lattice computation in local space?
-			FTransform3d LocalToWorld(TargetComponent->GetWorldTransform());
-			MeshTransforms::ApplyTransformInverse(*DynamicMeshResult, LocalToWorld, true);
+			const FTransformSRT3d LocalToWorld(TargetComponent->GetWorldTransform());
+			const bool bHasVertexNormals = DynamicMeshResult->HasVertexNormals();
+			const int32 NumVertices = DynamicMeshResult->MaxVertexID();
+			ParallelFor(NumVertices, [&DynamicMeshResult, &LocalToWorld, bHasVertexNormals](int32 VertexIndex)
+			{
+				if (DynamicMeshResult->IsVertex(VertexIndex))
+				{
+					FVector3d Position = DynamicMeshResult->GetVertex(VertexIndex);
+					Position = LocalToWorld.InverseTransformPosition(Position);
+					DynamicMeshResult->SetVertex(VertexIndex, Position);
+
+					if (bHasVertexNormals)
+					{
+						FVector3f Normal = DynamicMeshResult->GetVertexNormal(VertexIndex);
+						Normal = LocalToWorld.InverseTransformNormal(Normal);
+						DynamicMeshResult->SetVertexNormal(VertexIndex, Normalized(Normal));
+					}
+				}
+			});
+
+
 
 			UE::ToolTarget::CommitDynamicMeshUpdate(Targets[0], *DynamicMeshResult, true);
 
@@ -469,7 +522,7 @@ void ULatticeDeformerTool::StartPreview()
 	Preview->SetVisibility(true);
 	Preview->InvalidateResult();
 
-	Cast<IPrimitiveComponentBackedTarget>(Targets[0])->SetOwnerVisibility(false);
+	Cast<ISceneComponentBackedTarget>(Targets[0])->SetOwnerVisibility(false);
 }
 
 
@@ -505,7 +558,7 @@ void ULatticeDeformerTool::OnTick(float DeltaTime)
 			TArray<FVector3d> LatticePoints;
 			TArray<FVector2i> LatticeEdges;
 			InitializeLattice(LatticePoints, LatticeEdges);
-			FTransform3d LocalToWorld(Cast<IPrimitiveComponentBackedTarget>(Targets[0])->GetWorldTransform());
+			FTransform3d LocalToWorld(Cast<ISceneComponentBackedTarget>(Targets[0])->GetWorldTransform());
 			ControlPointsMechanic->Initialize(LatticePoints, LatticeEdges, LocalToWorld);
 			Preview->InvalidateResult();
 			bShouldRebuild = false;
@@ -573,6 +626,30 @@ void ULatticeDeformerTool::UpdateMechanicColorOverrides()
 	}
 	RebuildDeformer();
 	ControlPointsMechanic->UpdateDrawables();
+}
+
+bool ULatticeDeformerTool::AllowToolMeshUpdates() const
+{
+	return !ControlPointsMechanic->IsGizmoBeingDragged() && !ControlPointsMechanic->bHasChanged;
+}
+
+void ULatticeDeformerTool::UpdateToolMeshes(TFunctionRef<TUniquePtr<FMeshRegionChangeBase>(FDynamicMesh3&, int32 MeshIdx)> UpdateMesh)
+{
+	if (AllowToolMeshUpdates())
+	{
+		UpdateMesh(*OriginalMesh, 0);
+		bShouldRebuild = true;
+	}
+}
+
+void ULatticeDeformerTool::ProcessToolMeshes(TFunctionRef<void(const UE::Geometry::FDynamicMesh3&, int32 MeshIdx)> ProcessMesh) const
+{
+	ProcessMesh(*OriginalMesh, 0);
+}
+
+int32 ULatticeDeformerTool::NumToolMeshes() const
+{
+	return 1;
 }
 
 
