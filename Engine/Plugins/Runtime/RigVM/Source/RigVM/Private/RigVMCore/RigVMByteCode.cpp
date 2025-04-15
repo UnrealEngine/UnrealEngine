@@ -116,18 +116,21 @@ void FRigVMCopyOp::Serialize(FArchive& Ar)
 	{
 		if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RigVMCopyOpStoreNumBytes)
 		{
-			NumBytes = 0;
 			RegisterType = ERigVMRegisterType::Invalid;
 		}
 		else
 		{
-			Ar << NumBytes;
+			if (Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::ByteCodeCleanup)
+			{
+				uint16 NumBytes = 0;
+				Ar << NumBytes;
+			}
+			
 			Ar << RegisterType;
 		}
 	}
 	else
 	{
-		Ar << NumBytes;
 		Ar << RegisterType;
 	}
 }
@@ -1184,23 +1187,26 @@ int32 FRigVMByteCode::AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOpera
 	return ByteIndex;
 }
 
-int32 FRigVMByteCode::AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex)
+int32 FRigVMByteCode::AddJumpOp(ERigVMOpCode InOpCode, int32 InInstructionIndex)
 {
 	FRigVMJumpOp Op(InOpCode, InInstructionIndex);
 	return AddOp(Op);
 }
 
-int32 FRigVMByteCode::AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs)
+int32 FRigVMByteCode::AddJumpIfOp(ERigVMOpCode InOpCode, int32 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs)
 {
 	FRigVMJumpIfOp Op(InOpCode, InConditionArg, InInstructionIndex, bJumpWhenConditionIs);
 	return AddOp(Op);
 }
 
-int32 FRigVMByteCode::AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount)
+int32 FRigVMByteCode::AddExecuteOp(int32 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32 InStartPredicateIndex, const int32 InPredicateCount)
 {
-	FRigVMExecuteOp Op(InFunctionIndex, IntCastChecked<uint16>(InOperands.Num()));
-	Op.FirstPredicateIndex = static_cast<uint16>(StartPredicateIndex);
-	Op.PredicateCount = static_cast<uint16>(PredicateCount);
+	FRigVMExecuteOp Op(IntCastChecked<uint16>(InFunctionIndex), IntCastChecked<uint16>(InOperands.Num()));
+	if (InPredicateCount)
+	{
+		Op.FirstPredicateIndex = IntCastChecked<uint16>(InStartPredicateIndex);
+		Op.PredicateCount = IntCastChecked<uint16>(InPredicateCount);
+	}
 	int32 OpByteIndex = AddOp(Op);
 
 	const int32 OperandsByteIndex = ByteCode.AddZeroed(sizeof(FRigVMOperand) * InOperands.Num());
@@ -1361,7 +1367,7 @@ FString FRigVMByteCode::DumpToText() const
 					{
 						break;
 					}
-					BranchInfoTexts.Add(FString::Printf(TEXT("%s (%u)"), *BranchInfo.Label.ToString(), BranchInfo.FirstInstruction));
+					BranchInfoTexts.Add(FString::Printf(TEXT("%s (%d)"), *BranchInfo.Label.ToString(), BranchInfo.FirstInstruction));
 				}
 				Line += RigVMStringUtils::JoinStrings(BranchInfoTexts, TEXT(", "));
 				break;
@@ -1454,8 +1460,8 @@ int32 FRigVMByteCode::AddBranchInfo(const FName& InBranchLabel, int32 InInstruct
 	BranchInfo.Label = InBranchLabel;
 	BranchInfo.InstructionIndex = InInstructionIndex;
 	BranchInfo.ArgumentIndex = InArgumentIndex;
-	BranchInfo.FirstInstruction = static_cast<uint16>(InFirstBranchInstruction);
-	BranchInfo.LastInstruction = static_cast<uint16>(InLastBranchInstruction);
+	BranchInfo.FirstInstruction = InFirstBranchInstruction;
+	BranchInfo.LastInstruction = InLastBranchInstruction;
 	return AddBranchInfo(BranchInfo);
 }
 

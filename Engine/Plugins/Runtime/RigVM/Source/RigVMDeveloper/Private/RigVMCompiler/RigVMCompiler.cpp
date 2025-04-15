@@ -1355,7 +1355,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	// traverse all other blocks - this has to be an index based loop
 	if(!WorkData.LazyBlocksToProcess.IsEmpty())
 	{
-		const uint64 JumpToEndOfBlocksExternByte = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
+		const int32 JumpToEndOfBlocksExternByte = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
 		const int32 JumpToEndOfBlocksExternInstruction = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
 
 		FRigVMByteCode& ByteCode = WorkData.VM->GetByteCode();
@@ -1389,7 +1389,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				WorkData.LazyBlocks.FindChecked(WorkData.LazyBlocksToProcess[LazyBlockHashIndex]);
 
 			// update all run instructions ops in the bytecode
-			for(uint64 RunInstructionsByteCode : BlockInfo->RunInstructionsToUpdate)
+			for(int32 RunInstructionsByteCode : BlockInfo->RunInstructionsToUpdate)
 			{
 				FRigVMRunInstructionsOp& RunInstructionsOp = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(RunInstructionsByteCode);
 				RunInstructionsOp.StartInstruction = BlockInfo->StartInstruction;
@@ -2317,7 +2317,7 @@ bool URigVMCompiler::TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, F
 		if(!LazyChildExprs.IsEmpty())
 		{
 			// set up an operator to skip the lazy branches 
-			const uint64 JumpToCallExternByte = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
+			const int32 JumpToCallExternByte = WorkData.VM->GetByteCode().AddJumpOp(ERigVMOpCode::JumpForward, INDEX_NONE);
 			const int32 JumpToCallExternInstruction = WorkData.VM->GetByteCode().GetNumInstructions() - 1;
 
 			// traverse the lazy children 
@@ -2861,8 +2861,8 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				BranchIndexStart = BranchInfoIndex;
 			}
 			ByteCode.BranchInfos[BranchInfoIndex].InstructionIndex += InstructionIndexStart;
-			ByteCode.BranchInfos[BranchInfoIndex].FirstInstruction += (uint16)InstructionIndexStart;
-			ByteCode.BranchInfos[BranchInfoIndex].LastInstruction += (uint16)InstructionIndexStart;
+			ByteCode.BranchInfos[BranchInfoIndex].FirstInstruction += InstructionIndexStart;
+			ByteCode.BranchInfos[BranchInfoIndex].LastInstruction += InstructionIndexStart;
 		}
 
 		TMap<FRigVMOperand, FRigVMOperand> FunctionOperandToNewOperand;
@@ -2878,7 +2878,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			}
 			const FRigVMInstruction& Instruction = Instructions[i];
 			const FRigVMOperandArray OperandArray = ByteCode.GetOperandsForOp(Instruction);
-			uint64 OperandsIndex = ByteCode.GetFirstOperandByteIndex(Instruction);
+			int32 OperandsIndex = ByteCode.GetFirstOperandByteIndex(Instruction);
 			for (int32 j=0; j<OperandArray.Num(); ++j)
 			{
 				FRigVMOperand* Operand = (FRigVMOperand*)(ByteCode.ByteCode.GetData() + OperandsIndex + j*sizeof(FRigVMOperand));
@@ -2906,7 +2906,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				{
 					const FRigVMOperand& InterfaceOperand = InterfaceOperands[FunctionInterfaceParameterIndex];
 					Operand->MemoryType = InterfaceOperand.GetMemoryType();
-					Operand->RegisterIndex = InterfaceOperand.GetRegisterIndex();
+					Operand->RegisterIndex = static_cast<uint16>(InterfaceOperand.GetRegisterIndex());
 				}
 				else
 				{
@@ -2945,7 +2945,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 							break;
 						}
 					}
-					Operand->RegisterOffset = WorkData.FindOrAddPropertyPath(*Operand, Description.HeadCPPType, Description.SegmentPath);
+					Operand->RegisterOffset = IntCastChecked<uint16>(WorkData.FindOrAddPropertyPath(*Operand, Description.HeadCPPType, Description.SegmentPath));
 				}
 
 				// Store correspondence between Function operand and New operands
@@ -2970,7 +2970,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			{
 				FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
 				const int32 FunctionIndex = WorkData.VM->AddRigVMFunction(FunctionCompilationData->FunctionNames[Op.FunctionIndex].ToString());
-				Op.FunctionIndex = FunctionIndex;
+				Op.FunctionIndex = IntCastChecked<uint16>(FunctionIndex);
 			}
 			else if (Instruction.OpCode == ERigVMOpCode::JumpToBranch)
 			{
@@ -3900,7 +3900,7 @@ TArray<URigVMPin*> URigVMCompiler::GetLinkedPins(URigVMPin* InPin, bool bInputs,
 	return LinkedPins;
 }
 
-uint16 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct)
+int32 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct)
 {
 	if (InScriptStruct == nullptr)
 	{
@@ -3914,7 +3914,7 @@ uint16 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScri
 	{
 		return sizeof(bool);
 	}
-	else if (InCPPType == TEXT("int32"))
+	if (InCPPType == TEXT("int32"))
 	{
 		return sizeof(int32);
 	}

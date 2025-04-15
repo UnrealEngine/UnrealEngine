@@ -2,6 +2,7 @@
 
 #include "RigVMCore/RigVMMemoryStorage.h"
 #include "RigVMModule.h"
+#include "RigVMObjectVersion.h"
 #include "RigVMTypeUtils.h"
 #include "UObject/Interface.h"
 #include "AssetRegistry/AssetData.h"
@@ -69,8 +70,21 @@ void FRigVMBranchInfo::Serialize(FArchive& Ar)
 	
 	Ar << InstructionIndex;
 	Ar << ArgumentIndex;
-	Ar << FirstInstruction;
-	Ar << LastInstruction;
+
+	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::ByteCodeCleanup)
+	{
+		uint16 FirstInstructionTruncated = 0, LastInstructionTruncated = 0;
+		Ar << FirstInstructionTruncated;
+		Ar << LastInstructionTruncated;
+
+		FirstInstruction = FirstInstructionTruncated;
+		LastInstruction = LastInstructionTruncated;
+	}
+	else
+	{
+		Ar << FirstInstruction;
+		Ar << LastInstruction;
+	}
 }
 
 ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Context)

@@ -295,10 +295,10 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 					NewNode->PostPlacedNewNode();
 					NewNode->AllocateDefaultPins();
 
-					NewNode->NodePosX = ModelNode->GetPosition().X;
-					NewNode->NodePosY = ModelNode->GetPosition().Y;
-					NewNode->NodeWidth = ModelNode->GetSize().X;
-					NewNode->NodeHeight = ModelNode->GetSize().Y;
+					NewNode->NodePosX = FMath::RoundToInt32(ModelNode->GetPosition().X);
+					NewNode->NodePosY = FMath::RoundToInt32(ModelNode->GetPosition().Y);
+					NewNode->NodeWidth = FMath::RoundToInt32(ModelNode->GetSize().X);
+					NewNode->NodeHeight = FMath::RoundToInt32(ModelNode->GetSize().Y);
 					NewNode->CommentColor = ModelNode->GetNodeColor();
 					NewNode->NodeComment = CommentModelNode->GetCommentText();
 					NewNode->FontSize = CommentModelNode->GetCommentFontSize();
@@ -322,8 +322,8 @@ bool URigVMEdGraph::HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifTyp
 					NewNode->AllocateDefaultPins();
 					NewNode->PostReconstructNode();
 
-					NewNode->NodePosX = ModelNode->GetPosition().X;
-					NewNode->NodePosY = ModelNode->GetPosition().Y;
+					NewNode->NodePosX = FMath::RoundToInt32(ModelNode->GetPosition().X);
+					NewNode->NodePosY = FMath::RoundToInt32(ModelNode->GetPosition().Y);
 					if (ModelNode->IsA<URigVMRerouteNode>())
 					{
 						if (URigVMPin* ModelPin = ModelNode->FindPin("Value"))

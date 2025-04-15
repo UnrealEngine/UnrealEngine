@@ -221,7 +221,7 @@ public:
 		int32 StartInstruction;
 		int32 EndInstruction;
 		TArray<const FRigVMExprAST*> Expressions;
-		TArray<uint64> RunInstructionsToUpdate;
+		TArray<int32> RunInstructionsToUpdate;
 		bool bProcessed;
 	};
 
@@ -347,7 +347,7 @@ private:
 	TSet<const URigVMLibraryNode*> FunctionCompilationStack;
 
 	TArray<URigVMPin*> GetLinkedPins(URigVMPin* InPin, bool bInputs = true, bool bOutputs = true, bool bRecursive = true);
-	uint16 GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct);
+	int32 GetElementSizeFromCPPType(const FString& InCPPType, UScriptStruct* InScriptStruct);
 
 	static FString GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue = false, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
 

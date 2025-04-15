@@ -19775,7 +19775,7 @@ void URigVMController::SendUserFacingNotification(const FString& InMessage, floa
 
 	if(InDuration < SMALL_NUMBER)
 	{
-		InDuration = FMath::Clamp(0.1f * InMessage.Len(), 5.0f, 20.0f);
+		InDuration = FMath::Clamp(0.1f * static_cast<float>(InMessage.Len()), 5.0f, 20.0f);
 	}
 	
 	FNotificationInfo Info(FText::FromString(InMessage));
@@ -21154,7 +21154,7 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 	// compute the number of remaining wildcard pins
 	auto WildCardPinCountPredicate = [](const URigVMPin* Pin) { return Pin->IsWildCard(); };
 	TArray<URigVMPin*> AllPins = InPin->GetNode()->GetAllPinsRecursively();
-	int32 RemainingWildCardPins = Algo::CountIf(AllPins, WildCardPinCountPredicate);
+	int32 RemainingWildCardPins = static_cast<int32>(Algo::CountIf(AllPins, WildCardPinCountPredicate));
 	const bool bPinWasWildCard = InPin->IsWildCard();
 
 	const FPinState PreviousPinState = GetPinState(InPin);
@@ -21234,7 +21234,7 @@ bool URigVMController::ChangePinType(URigVMPin* InPin, TRigVMTypeIndex InTypeInd
 		if(InPin->GetNode()->IsA<URigVMTemplateNode>())
 		{
 			AllPins = InPin->GetNode()->GetAllPinsRecursively();
-			RemainingWildCardPins = Algo::CountIf(AllPins, WildCardPinCountPredicate);
+			RemainingWildCardPins = static_cast<int32>(Algo::CountIf(AllPins, WildCardPinCountPredicate));
 		}
 
 		// if this is the first time that there are no wild card pins left

@@ -1703,7 +1703,7 @@ bool URigVMBlueprint::AddBreakpointToHost(URigVMNode* InBreakpointNode)
 					if (!AddedCallpaths.Contains(BreakpointCallPath))
 					{
 						AddedCallpaths.Add(BreakpointCallPath);
-						CDO->AddBreakpoint(i, InBreakpointNode, BreakpointProxy.GetCallstack().Num());
+						CDO->AddBreakpoint(i, InBreakpointNode, static_cast<uint16>(BreakpointProxy.GetCallstack().Num()));
 					}
 				}
 			}
@@ -2847,7 +2847,7 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 	{
 		Variable.TypeName = *RigVMTypeUtils::CPPTypeFromEnum(Enum);
 		Variable.TypeObject = Enum;
-		Variable.Size = Enum->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
+		Variable.Size = static_cast<int32>(Enum->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal));
 	}
 
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
@@ -3178,10 +3178,10 @@ void URigVMBlueprint::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URig
 						if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(GetEdGraph(RigVMNode->GetGraph())))
 						{
 							// decide if this graph should be renameable
-							const int32 NumberOfEvents = Algo::CountIf(RigVMNode->GetGraph()->GetNodes(), [](const URigVMNode* NodeToCount) -> bool
+							const int32 NumberOfEvents = static_cast<int32>(Algo::CountIf(RigVMNode->GetGraph()->GetNodes(), [](const URigVMNode* NodeToCount) -> bool
 							{
 								return NodeToCount->IsEvent() && NodeToCount->CanOnlyExistOnce();
-							});
+							}));
 							EdGraph->bAllowRenaming = NumberOfEvents != 1;
 						}
 					}

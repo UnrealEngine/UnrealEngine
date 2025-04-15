@@ -245,7 +245,7 @@ struct RIGVM_API FRigVMBaseOp
 		return GetTypeHash(Op.OpCode);
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		RigVM::ZeroPaddedMemory(&InMemory->OpCode, reinterpret_cast<uint8*>(InMemory) + sizeof(FRigVMBaseOp));
 	}
@@ -301,7 +301,7 @@ struct RIGVM_API FRigVMExecuteOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMExecuteOp* This = reinterpret_cast<FRigVMExecuteOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->FunctionIndex);
@@ -324,19 +324,19 @@ struct RIGVM_API FRigVMUnaryOp : public FRigVMBaseOp
 		: FRigVMBaseOp(InOpCode)
 		, Arg(InArg)
 	{
-		ensure(
-			uint8(InOpCode) == uint8(ERigVMOpCode::Zero) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::BoolFalse) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::BoolTrue) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::Increment) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::Decrement) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::JumpAbsoluteIf) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::JumpForwardIf) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::JumpBackwardIf) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::ChangeType) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::JumpToBranch) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::RunInstructions) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::SetupTraits)
+		check(
+			InOpCode == ERigVMOpCode::Zero ||
+			InOpCode == ERigVMOpCode::BoolFalse ||
+			InOpCode == ERigVMOpCode::BoolTrue ||
+			InOpCode == ERigVMOpCode::Increment ||
+			InOpCode == ERigVMOpCode::Decrement ||
+			InOpCode == ERigVMOpCode::JumpAbsoluteIf ||
+			InOpCode == ERigVMOpCode::JumpForwardIf ||
+			InOpCode == ERigVMOpCode::JumpBackwardIf ||
+			InOpCode == ERigVMOpCode::ChangeType ||
+			InOpCode == ERigVMOpCode::JumpToBranch ||
+			InOpCode == ERigVMOpCode::RunInstructions ||
+			InOpCode == ERigVMOpCode::SetupTraits
 		);
 	}
 
@@ -344,7 +344,7 @@ struct RIGVM_API FRigVMUnaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMUnaryOp& Op)
 	{
-		return HashCombine(GetTypeHash((const FRigVMBaseOp&)Op), GetTypeHash(Op.Arg));
+		return HashCombine(GetTypeHash(static_cast<const FRigVMBaseOp&>(Op)), GetTypeHash(Op.Arg));
 	}
 
 	void Serialize(FArchive& Ar);
@@ -354,7 +354,7 @@ struct RIGVM_API FRigVMUnaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMUnaryOp* This = reinterpret_cast<FRigVMUnaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->Arg);
@@ -387,7 +387,7 @@ struct RIGVM_API FRigVMBinaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMBinaryOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgA));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgB));
 		return Hash;
@@ -400,7 +400,7 @@ struct RIGVM_API FRigVMBinaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMBinaryOp* This = reinterpret_cast<FRigVMBinaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->ArgA);
@@ -437,7 +437,7 @@ struct RIGVM_API FRigVMTernaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMTernaryOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgA));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgB));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgC));
@@ -451,7 +451,7 @@ struct RIGVM_API FRigVMTernaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMTernaryOp* This = reinterpret_cast<FRigVMTernaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->ArgA);
@@ -483,9 +483,7 @@ struct RIGVM_API FRigVMQuaternaryOp : public FRigVMBaseOp
 		, ArgC(InArgC)
 		, ArgD(InArgD)
 	{
-		ensure(
-			uint8(InOpCode) == uint8(ERigVMOpCode::ArrayFind)
-		);
+		check(InOpCode == ERigVMOpCode::ArrayFind);
 	}
 
 	FRigVMOperand ArgA;
@@ -495,7 +493,7 @@ struct RIGVM_API FRigVMQuaternaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMQuaternaryOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgA));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgB));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgC));
@@ -510,7 +508,7 @@ struct RIGVM_API FRigVMQuaternaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMQuaternaryOp* This = reinterpret_cast<FRigVMQuaternaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->ArgA);
@@ -555,7 +553,7 @@ struct RIGVM_API FRigVMQuinaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMQuinaryOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgA));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgB));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgC));
@@ -571,7 +569,7 @@ struct RIGVM_API FRigVMQuinaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMQuinaryOp* This = reinterpret_cast<FRigVMQuinaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->ArgA);
@@ -620,7 +618,7 @@ struct RIGVM_API FRigVMSenaryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMSenaryOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgA));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgB));
 		Hash = HashCombine(Hash, GetTypeHash(Op.ArgC));
@@ -637,7 +635,7 @@ struct RIGVM_API FRigVMSenaryOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMSenaryOp* This = reinterpret_cast<FRigVMSenaryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->ArgA);
@@ -671,7 +669,6 @@ public:
 	: FRigVMBaseOp(ERigVMOpCode::Copy)
 	, Source()
 	, Target()
-	, NumBytes(0)
 	, RegisterType(ERigVMRegisterType::Invalid)
 	, CopyType(ERigVMCopyType::Default)
 	{
@@ -684,7 +681,6 @@ public:
 		: FRigVMBaseOp(ERigVMOpCode::Copy)
 		, Source(InSource)
 		, Target(InTarget)
-		, NumBytes(0)
 		, RegisterType(ERigVMRegisterType::Invalid)
 		, CopyType(ERigVMCopyType::Default)
 	{
@@ -704,14 +700,13 @@ public:
 
 	friend uint32 GetTypeHash(const FRigVMCopyOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.Source));
 		Hash = HashCombine(Hash, GetTypeHash(Op.Target));
 		return Hash;
 	}
 
 private:
-	uint16 NumBytes;
 	ERigVMRegisterType RegisterType;
 	ERigVMCopyType CopyType;
 
@@ -723,7 +718,7 @@ public:
 		return Ar;
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMCopyOp* This = reinterpret_cast<FRigVMCopyOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->Source);
@@ -759,9 +754,9 @@ struct RIGVM_API FRigVMComparisonOp : public FRigVMBaseOp
 		, B(InB)
 		, Result(InResult)
 	{
-		ensure(
-			uint8(InOpCode) == uint8(ERigVMOpCode::Equals) ||
-			uint8(InOpCode) == uint8(ERigVMOpCode::NotEquals)
+		check(
+			InOpCode == ERigVMOpCode::Equals ||
+			InOpCode == ERigVMOpCode::NotEquals
 			);
 	}
 
@@ -771,7 +766,7 @@ struct RIGVM_API FRigVMComparisonOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMComparisonOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.A));
 		Hash = HashCombine(Hash, GetTypeHash(Op.B));
 		Hash = HashCombine(Hash, GetTypeHash(Op.Result));
@@ -785,7 +780,7 @@ struct RIGVM_API FRigVMComparisonOp : public FRigVMBaseOp
 		return Ar;
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMComparisonOp* This = reinterpret_cast<FRigVMComparisonOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->A);
@@ -813,15 +808,15 @@ struct RIGVM_API FRigVMJumpOp : public FRigVMBaseOp
 	: FRigVMBaseOp(InOpCode)
 	, InstructionIndex(InInstructionIndex)
 	{
-		ensure(uint8(InOpCode) >= uint8(ERigVMOpCode::JumpAbsolute));
-		ensure(uint8(InOpCode) <= uint8(ERigVMOpCode::JumpBackward));
+		check(InOpCode >= ERigVMOpCode::JumpAbsolute);
+		check(InOpCode <= ERigVMOpCode::JumpBackward);
 	}
 
 	int32 InstructionIndex;
 
 	friend uint32 GetTypeHash(const FRigVMJumpOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.InstructionIndex));
 		return Hash;
 	}
@@ -833,7 +828,7 @@ struct RIGVM_API FRigVMJumpOp : public FRigVMBaseOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMJumpOp* This = reinterpret_cast<FRigVMJumpOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->InstructionIndex);
@@ -849,8 +844,7 @@ struct RIGVM_API FRigVMJumpIfOp : public FRigVMUnaryOp
 	GENERATED_USTRUCT_BODY()
 
 	FRigVMJumpIfOp()
-		: FRigVMUnaryOp()
-		, InstructionIndex(INDEX_NONE)
+		: InstructionIndex(INDEX_NONE)
 		, Condition(true)
 	{
 	}
@@ -860,8 +854,8 @@ struct RIGVM_API FRigVMJumpIfOp : public FRigVMUnaryOp
 		, InstructionIndex(InInstructionIndex)
 		, Condition(InCondition)
 	{
-		ensure(uint8(InOpCode) >= uint8(ERigVMOpCode::JumpAbsoluteIf));
-		ensure(uint8(InOpCode) <= uint8(ERigVMOpCode::JumpBackwardIf));
+		ensure(InOpCode >= ERigVMOpCode::JumpAbsoluteIf);
+		ensure(InOpCode <= ERigVMOpCode::JumpBackwardIf);
 	}
 
 	int32 InstructionIndex;
@@ -869,7 +863,7 @@ struct RIGVM_API FRigVMJumpIfOp : public FRigVMUnaryOp
 
 	friend uint32 GetTypeHash(const FRigVMJumpIfOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMUnaryOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMUnaryOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.InstructionIndex));
 		Hash = HashCombine(Hash, GetTypeHash(Op.Condition));
 		return Hash;
@@ -882,7 +876,7 @@ struct RIGVM_API FRigVMJumpIfOp : public FRigVMUnaryOp
 		return Ar;
 	}
 	
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMJumpIfOp* This = reinterpret_cast<FRigVMJumpIfOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->Arg);
@@ -925,7 +919,7 @@ struct RIGVM_API FRigVMInvokeEntryOp : public FRigVMBaseOp
 
 	friend uint32 GetTypeHash(const FRigVMInvokeEntryOp& Op)
 	{
-		return HashCombine(GetTypeHash((const FRigVMBaseOp&)Op), GetTypeHash(Op.EntryName.ToString()));
+		return HashCombine(GetTypeHash(static_cast<const FRigVMBaseOp&>(Op)), GetTypeHash(Op.EntryName.ToString()));
 	}
 
 	void Serialize(FArchive& Ar);
@@ -935,7 +929,7 @@ struct RIGVM_API FRigVMInvokeEntryOp : public FRigVMBaseOp
 		return Ar;
 	}
 
-	void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory) const
+	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
 		FRigVMInvokeEntryOp* This = reinterpret_cast<FRigVMInvokeEntryOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->EntryName);
@@ -964,7 +958,7 @@ struct RIGVM_API FRigVMJumpToBranchOp : public FRigVMUnaryOp
 
 	friend uint32 GetTypeHash(const FRigVMJumpToBranchOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.FirstBranchInfoIndex));
 		return Hash;
 	}
@@ -1002,7 +996,7 @@ struct RIGVM_API FRigVMRunInstructionsOp : public FRigVMUnaryOp
 
 	friend uint32 GetTypeHash(const FRigVMRunInstructionsOp& Op)
 	{
-		uint32 Hash = GetTypeHash((const FRigVMBaseOp&)Op);
+		uint32 Hash = GetTypeHash(static_cast<const FRigVMBaseOp&>(Op));
 		Hash = HashCombine(Hash, GetTypeHash(Op.StartInstruction));
 		Hash = HashCombine(Hash, GetTypeHash(Op.EndInstruction));
 		return Hash;
@@ -1179,7 +1173,7 @@ public:
 	int32 FindEntryIndex(const FName& InEntryName) const;
 
 	// adds an execute operator given its function index operands
-	int32 AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount);
+	int32 AddExecuteOp(int32 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32 InStartPredicateIndex, const int32 InPredicateCount);
 	
 	// adds an execute operator given its function index operands
 	int32 InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands);
@@ -1212,10 +1206,10 @@ public:
 	int32 AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult);
 
 	// adds an absolute, forward or backward jump operator
-	int32 AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex);
+	int32 AddJumpOp(ERigVMOpCode InOpCode, int32 InInstructionIndex);
 
 	// adds an absolute, forward or backward jump operator based on a condition argument
-	int32 AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs = false);
+	int32 AddJumpIfOp(ERigVMOpCode InOpCode, int32 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs = false);
 
 	// adds an exit operator to exit the execution loop
 	int32 AddExitOp();
@@ -1327,10 +1321,9 @@ public:
 	bool IsOperandShared(const FRigVMOperand& InOperand) const { return GetInstructionsForOperand(InOperand).Num() > 1; }
 
 	// returns the raw data of the byte code
-	const TArrayView<const uint8> GetByteCode() const
+	TConstArrayView<uint8> GetByteCode() const
 	{
-		const uint8* Data = ByteCode.GetData();
-		return TArrayView<const uint8>((uint8*)Data, ByteCode.Num());
+		return {ByteCode.GetData(), ByteCode.Num()};
 	}
 
 	// returns the statistics information

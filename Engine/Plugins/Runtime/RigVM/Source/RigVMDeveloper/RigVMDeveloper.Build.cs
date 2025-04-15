@@ -6,6 +6,8 @@ public class RigVMDeveloper : ModuleRules
 {
     public RigVMDeveloper(ReadOnlyTargetRules Target) : base(Target)
     {
+	    CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
         PublicDependencyModuleNames.AddRange(
             new string[] {
                 "Core",
@@ -26,7 +28,6 @@ public class RigVMDeveloper : ModuleRules
                     "UnrealEd",
 					"Slate",
 					"SlateCore",
-					
 					"MessageLog",
 					"BlueprintGraph",
 					"GraphEditor",

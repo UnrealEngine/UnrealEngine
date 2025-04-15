@@ -63,6 +63,10 @@ struct RIGVM_API FRigVMObjectVersion
 		// VM Bytecode Stores the Public Context Path as a FTopLevelAssetPath 
      	VMBytecodeStorePublicContextPathAsTopLevelAssetPath,
 
+		// Serialized instruction offsets are now int32 rather than uint16, NumBytes has been removed
+		// from RigVMCopyOp
+		ByteCodeCleanup,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

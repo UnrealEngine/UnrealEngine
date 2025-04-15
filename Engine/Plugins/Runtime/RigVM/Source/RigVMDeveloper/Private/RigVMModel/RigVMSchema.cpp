@@ -480,7 +480,7 @@ bool URigVMSchema::CanRecolorNode(URigVMController* InController, const URigVMNo
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
-	if (InNode->NodeColor.Equals(InNewColor, 0.001))
+	if (InNode->NodeColor.Equals(InNewColor, 0.001f))
 	{
 		return false;
 	}

@@ -1026,10 +1026,10 @@ FName URigVMNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 		{
 			return FRigVMStruct::ExecuteName;
 		}
-		const int32 NumExecutePins = Algo::CountIf(GetPins(), [](const URigVMPin* Pin) -> bool
+		const int32 NumExecutePins = static_cast<int32>(Algo::CountIf(GetPins(), [](const URigVMPin* Pin) -> bool
 		{
 			return Pin->IsExecuteContext();
-		});
+		}));
 		if(NumExecutePins == 1)
 		{
 			return FRigVMStruct::ExecuteName;

@@ -548,14 +548,14 @@ FString FRigVMCodeGenerator::DumpInstructions(const FRigVMExtendedExecuteContext
 				continue;
 			}
 			
-			if((int32)BranchInfo.FirstInstruction < Group.First ||
-				(int32)BranchInfo.LastInstruction > Group.Last)
+			if(BranchInfo.FirstInstruction < Group.First ||
+				BranchInfo.LastInstruction > Group.Last)
 			{
 				continue;
 			}
 
 			InstructionIndices.RemoveAll([BranchInfo](int32 Index) {
-				return FMath::IsWithinInclusive<uint16>((uint16)Index, BranchInfo.FirstInstruction, BranchInfo.LastInstruction);
+				return FMath::IsWithinInclusive<int32>(Index, BranchInfo.FirstInstruction, BranchInfo.LastInstruction);
 			});
 
 			// find the operand this lazy eval lambda belongs to
@@ -569,7 +569,7 @@ FString FRigVMCodeGenerator::DumpInstructions(const FRigVMExtendedExecuteContext
 
 			// dump the instructions for the lambda wrapped with the lambda definition
 			Lines.Add(Format(RigVM_LazyEvalLambdaDefine, BranchInfo.Index, BranchInfo.Label.ToString(), *OperandCPPType, *OperandName, *PropertyName));
-			Lines.Add(DumpInstructions(Context, TEXT("\t\t"), (int32)BranchInfo.FirstInstruction, (int32)BranchInfo.LastInstruction, Group, false));
+			Lines.Add(DumpInstructions(Context, TEXT("\t\t"), BranchInfo.FirstInstruction, BranchInfo.LastInstruction, Group, false));
 			Lines.Add(RigVM_LazyEvalLambdaReturn);
 			Lines.Emplace();
 
@@ -861,7 +861,7 @@ FString FRigVMCodeGenerator::DumpInstructions(const FRigVMExtendedExecuteContext
 					{
 						break;
 					}
-					Lines.Add(Prefix + Format(RigVM_JumpToBranchFormat, *GetOperandName(Context, Op.Arg, false), Branches[BranchIndex].Label.ToString(), (int32)Branch.FirstInstruction));
+					Lines.Add(Prefix + Format(RigVM_JumpToBranchFormat, *GetOperandName(Context, Op.Arg, false), Branches[BranchIndex].Label.ToString(), Branch.FirstInstruction));
 				}
 				break;
 			}
@@ -1563,7 +1563,7 @@ void FRigVMCodeGenerator::ParseInstructionGroups(const FRigVMExtendedExecuteCont
 						// to a jump to branch instruction
 						if(Branches[BranchIndex].IsOutputBranch())
 						{
-							Group.RequiredLabels.AddUnique((int32)Branches[BranchIndex].FirstInstruction);
+							Group.RequiredLabels.AddUnique(Branches[BranchIndex].FirstInstruction);
 						}
 					}
 					break;

@@ -125,10 +125,10 @@ struct RIGVM_API FRigVMBranchInfo
 	int32 ArgumentIndex;
 
 	UPROPERTY()
-	uint16 FirstInstruction;
+	int32 FirstInstruction;
 
 	UPROPERTY()
-	uint16 LastInstruction;
+	int32 LastInstruction;
 };
 
 
