@@ -127,7 +127,7 @@ struct FRigControlRecord
 	// Things that are updated as the simulation progresses
 
 	// The control works with velocities so we store the previous target transform, and when it was stored.
-	UE::PhysicsControl::FPosQuat    PreviousTargetTM;
+	FTransform                      PreviousTargetTM;
 	// This is stored from the main solver update counter, marking when the previous target TM was valid.
 	int64                           PreviousTargetUpdateCounter = -999;
 };
@@ -273,6 +273,7 @@ private:
 	void UpdateControlPrePhysics(
 		FRigControlRecord&                 ControlRecord,
 		const FRigPhysicsControlComponent* ControlComponent,
+		const FRigPhysicsSolverComponent*  SolverComponent,
 		const URigHierarchy*               Hierarchy,
 		const float                        DeltaTime);
 
