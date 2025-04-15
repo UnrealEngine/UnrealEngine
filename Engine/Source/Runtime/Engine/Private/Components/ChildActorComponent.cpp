@@ -44,6 +44,7 @@ UChildActorComponent::UChildActorComponent(const FObjectInitializer& ObjectIniti
 {
 	bAllowReregistration = false;
 	bChildActorIsTransient = false;
+	bSetOwner = false;
 
 #if WITH_EDITORONLY_DATA
 	EditorTreeViewVisualizationMode = EChildActorComponentTreeViewVisualizationMode::UseDefault;
@@ -789,6 +790,11 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 				}
 
 				Params.OverrideParentComponent = this;
+
+				if (bSetOwner)
+				{
+					Params.Owner = MyOwner;
+				}
 				
 				if (bChildActorIsTransient || HasAllFlags(RF_Transient) || (MyOwner && MyOwner->HasAllFlags(RF_Transient)))
 				{

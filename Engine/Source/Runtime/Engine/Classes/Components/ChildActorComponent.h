@@ -148,6 +148,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category=ChildActorComponent)
 	uint8 bChildActorIsTransient:1;
 
+	/**
+	 * Should the owner of this component be set as the owner of the child actor?
+	 */
+	UPROPERTY(EditDefaultsOnly, Category=ChildActorComponent)
+	uint8 bSetOwner:1;
+
 	/** Flag indicating that when the component is registered that the child actor should be recreated */
 	uint8 bNeedsRecreate:1;
 
