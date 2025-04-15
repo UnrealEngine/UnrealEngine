@@ -382,6 +382,9 @@ void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::AnimNext::FEv
 	// From this final pose, FAnimNextStoreRootTransformTask is able to accurately read both Sequencer's desired world space
 	//    root transform, its desired weight, and the incoming desired root motion delta from locomotion. It can then blend
 	//    all these things together to form the final root motion delta which can be consumed by external systems like Mover
+	//
+	// If there are competing sources of Sequencer root motion, one may be authoritative, so blending will also be skipped
+	//    in this case, but only for the RootMotionTransform, since Sequencer doesn't directly write to RootMotionDelta
 
 	{
 		const TUniquePtr<FKeyframeState>* KeyframeA = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0);
@@ -393,20 +396,32 @@ void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::AnimNext::FEv
 
 			const FTransformAnimationAttribute* RootMotionTransformA = AttributesA.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
 			const FTransformAnimationAttribute* RootMotionDeltaA     = AttributesA.Find<FTransformAnimationAttribute>(RootMotionDeltaAttributeId);
+			const FIntegerAnimationAttribute* RootMotionIsAuthoritativeA = AttributesA.Find<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
 
 			const FTransformAnimationAttribute* RootMotionTransformB = AttributesB.Find<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
 			const FTransformAnimationAttribute* RootMotionDeltaB     = AttributesB.Find<FTransformAnimationAttribute>(RootMotionDeltaAttributeId);
+			const FIntegerAnimationAttribute* RootMotionIsAuthoritativeB = AttributesB.Find<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
 
+			// If Keyframe A is authoritative, or there is no transform from B, preserve only A. Otherwise it would be blended with identity, or non-authoritative source of root motion.
+			const bool bAIsAuthoritative = RootMotionTransformA && RootMotionIsAuthoritativeA && !RootMotionIsAuthoritativeB;
+			const bool bPreserveTransformA =  bAIsAuthoritative || (RootMotionTransformA && !RootMotionTransformB);
+
+			// Only preserve the transform from B if it is authoritative.
+			const bool bPreserveTransformB = RootMotionTransformB && RootMotionIsAuthoritativeB && !RootMotionIsAuthoritativeA;
+			
+			if (bPreserveTransformA)
+			{
+				OverrideRootTransform = RootMotionTransformA->Value;
+			}
+			else if (bPreserveTransformB)
+			{
+				OverrideRootTransform = RootMotionTransformB->Value;
+			}
+			
 			if (!RootMotionDeltaA && RootMotionDeltaB)
 			{
 				// Preserve root motion *delta* from B if it's not in A (ie, don't blend it with identity!)
 				OverrideRootDeltaTransform = RootMotionDeltaB->Value;
-			}
-
-			if (RootMotionTransformA && !RootMotionTransformB)
-			{
-				// Preserve root motion transform from A if it's not in B (ie, don't blend it with identity!)
-				OverrideRootTransform = RootMotionTransformA->Value;
 			}
 		}
 	}
