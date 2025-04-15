@@ -477,11 +477,13 @@ struct IRenderAssetStreamingManager : public IStreamingManager
 	/** Return all bounds related to the ref object */
 	virtual void GetObjectReferenceBounds(const UObject* RefObject, TArray<FBox>& AssetBoxes) = 0;
 
+	constexpr static auto ShouldChooseDefault = [](const UPrimitiveComponent*) { return true; };
+
 	/** Return all components referencing the asset */
 	virtual void GetAssetComponents(
 		const UStreamableRenderAsset* RenderAsset,
 		TArray<const UPrimitiveComponent*>& OutComps,
-		TFunction<bool(const UPrimitiveComponent*)> ShouldChoose = [](const UPrimitiveComponent*) { return true; }) = 0;
+		TFunction<bool(const UPrimitiveComponent*)> ShouldChoose = ShouldChooseDefault) = 0;
 
 	//BEGIN: APIs for backward compatibility
 	ENGINE_API void UpdateIndividualTexture(UTexture2D* Texture);

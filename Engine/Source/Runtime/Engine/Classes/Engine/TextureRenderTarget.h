@@ -103,7 +103,8 @@ class UTextureRenderTarget : public UTexture
 	 * @return true if conversion from render to texture was successful
 	 */
 	using FOnTextureChangingDelegate = TFunctionRef<void(UTexture* /*InTexture*/)>;
-	ENGINE_API bool UpdateTexture(UTexture* InTexture, EConstructTextureFlags InFlags = CTF_Default, const TArray<uint8>* InAlphaOverride = nullptr, FOnTextureChangingDelegate InOnTextureChangingDelegate = [](UTexture*){}, FText* OutErrorMessage = nullptr);
+	constexpr static auto OnTextureChangingDefault = [](UTexture*){};
+	ENGINE_API bool UpdateTexture(UTexture* InTexture, EConstructTextureFlags InFlags = CTF_Default, const TArray<uint8>* InAlphaOverride = nullptr, FOnTextureChangingDelegate InOnTextureChangingDelegate = OnTextureChangingDefault, FText* OutErrorMessage = nullptr);
 
 	/**
 	 * Utility for creating a new UTexture from a UTextureRenderTarget. The method can fail if conversion is impossible
