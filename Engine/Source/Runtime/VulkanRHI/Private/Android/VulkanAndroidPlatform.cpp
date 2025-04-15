@@ -73,6 +73,17 @@ static TAutoConsoleVariable<int32> CVarVulkanSupportsBCTextureFormats(
 	TEXT("  1 = supported."),
 	ECVF_SetByDeviceProfile
 );
+#if PLATFORM_ANDROID_X64 	
+
+static TAutoConsoleVariable<int32> CVarVulkanHasUnifiedMemory(
+	TEXT("android.Vulkan.HasUnifiedMemory"),
+	1,
+	TEXT("Whether or not device has unified memory\n")
+	TEXT("  0 = doesn't have\n")
+	TEXT("  1 = has."),
+	ECVF_SetByDeviceProfile
+);
+#endif
 
 // Vulkan function pointers
 #define DEFINE_VK_ENTRYPOINTS(Type,Func) Type VulkanDynamicAPI::Func = NULL;
@@ -838,6 +849,13 @@ void FVulkanAndroidPlatform::OverridePlatformHandlers(bool bInit)
 		FPlatformMisc::SetOnPauseCallback(nullptr);
 	}
 }
+#if PLATFORM_ANDROID_X64
+
+bool FVulkanAndroidPlatform::HasUnifiedMemory()
+{
+	return CVarVulkanHasUnifiedMemory.GetValueOnAnyThread();
+}
+#endif
 
 void FVulkanAndroidPlatform::SetupRequiresDepthStencilFullWriteWorkaround(const FVulkanDevice& Device)
 {

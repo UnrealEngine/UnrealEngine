@@ -182,7 +182,11 @@ public:
 	//#todo-rco: Detect Mali?
 	static bool RequiresPresentLayoutFix() { return true; }
 
+#if PLATFORM_ANDROID_X64 	
+	static bool HasUnifiedMemory();
+#else
 	static bool HasUnifiedMemory() { return true; }
+#endif
 
 	static bool RegisterGPUWork() { return false; }
 

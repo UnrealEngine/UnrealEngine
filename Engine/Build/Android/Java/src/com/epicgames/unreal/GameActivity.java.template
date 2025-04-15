@@ -2435,21 +2435,19 @@ Trace.endSection();
 		// check for a processor id
 		boolean bIsARM64 = false;
 		boolean bHasNEON = false;
-		String processor = "";
-		if (CpuInfo.containsKey("Processor"))
-		{
-			processor = CpuInfo.get("Processor");
-		}
-		if (processor.contains("aarch64"))
+		String processor = CpuInfo.getOrDefault("Processor", "");
+        String abilist = getProp("ro.product.cpu.abilist");
+		
+		if (processor.contains("aarch64") || abilist.contains("arm64-v8a"))
 		{
 			bIsARM64 = true;
 			bHasNEON = true;
 		}
-
-		String abilist = getProp("ro.product.cpu.abilist");
-		if (abilist.contains("arm64-v8a"))
+		else if (getPackageManager().hasSystemFeature("com.google.android.play.feature.HPE_EXPERIENCE"))
 		{
 			bIsARM64 = true;
+			bHasNEON = true;
+			bHasHoudini = false;
 		}
 
 		// check each processor featureset
