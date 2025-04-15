@@ -13,7 +13,7 @@ namespace UE::Dataflow
 		static const float CDefaultWireThickness = 1.5f;
 
 		// Node colors
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Math", FLinearColor(0.f, 0.4f, 0.8f), CDefaultNodeBodyTintColor);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Math", FLinearColor(0.453125f, 0.453125f, 0.453125f), CDefaultNodeBodyTintColor);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Image", FLinearColor(0.f, 0.4f, 0.8f), CDefaultNodeBodyTintColor);
 
 		// PinType colors
@@ -52,10 +52,10 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FRotator", FLinearColor(0.353393f, 0.454175f, 1.0f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FTransform", FLinearColor(1.0f, 0.172585f, 0.0f, 1.0f), CDefaultWireThickness);
 
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowTransformSelection", FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), CDefaultWireThickness);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowVertexSelection", FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), CDefaultWireThickness);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFaceSelection", FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), CDefaultWireThickness);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowGeometrySelection", FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowTransformSelection", FLinearColor(0.83077f, 0.361307f, 0.003035f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowVertexSelection", FLinearColor(0.83077f, 0.361307f, 0.003035f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowFaceSelection", FLinearColor(0.83077f, 0.361307f, 0.003035f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowGeometrySelection", FLinearColor(0.83077f, 0.361307f, 0.003035f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowMaterialSelection", FLinearColor(0.3f, 0.3f, 0.3f, 1.0f), CDefaultWireThickness);
 
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowAnyType", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
@@ -67,7 +67,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowTransformTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowStringConvertibleTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowUObjectConvertibleTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowSelectionTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowSelectionTypes", FLinearColor(0.83077f, 0.361307f, 0.003035f, 1.0f), CDefaultWireThickness);
 
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowVectorArrayTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowNumericArrayTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
@@ -75,6 +75,6 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowBoolArrayTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowTransformArrayTypes", FLinearColor(0.220000f, 0.195800f, 0.195800f, 1.0f), CDefaultWireThickness);
 
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowImage", FLinearColor(0.220000f, 0.1f, 0.1f, 1.0f), CDefaultWireThickness);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_PIN_SETTINGS_BY_TYPE("FDataflowImage", FLinearColor(0.382609f, 0.047687f, 0.047687f, 1.0f), CDefaultWireThickness);
 	}
 }
