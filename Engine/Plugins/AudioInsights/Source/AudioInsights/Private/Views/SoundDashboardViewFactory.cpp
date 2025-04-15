@@ -373,7 +373,18 @@ namespace UE::Audio::Insights
 						const uint32 TotalNumChildren = Algo::Accumulate(InRowData->Children, 0,
 							[](uint32 Accum, TSharedPtr<IDashboardDataTreeViewEntry> InChild)
 							{
-								return Accum + (InChild ? InChild->Children.Num() : 0);
+								if (InChild.IsValid())
+								{
+									const FSoundDashboardEntry& SoundDashboardEntry = FSoundDashboardViewFactoryPrivate::CastEntry(*InChild.Get());
+
+									if (SoundDashboardEntry.TimeoutTimestamp == INVALID_TIMEOUT)
+									{
+										const int32 NumNestedChildren = InChild->Children.Num();
+										return Accum + (NumNestedChildren > 0 ? NumNestedChildren : 1);
+									}
+								}
+
+								return Accum;
 							});
 
 						return FText::FromString("(" + FString::FromInt(TotalNumChildren) + ")");

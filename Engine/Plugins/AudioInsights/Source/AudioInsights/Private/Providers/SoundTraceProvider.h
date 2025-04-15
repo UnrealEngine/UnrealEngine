@@ -10,9 +10,8 @@
  *	
  *	"Sounds Dashboard" displays active audio in the following tree structure:
  *	- Category											(i.e. The EntryType of the sound asset, e.g. SoundCue, MetaSound etc)
- *		- Asset											(i.e. Sound instances from the same asset are grouped here)
- *			- Active Sound								(i.e. The Active Sound instance playing)
- *				- SoundWave Instances (optional)		(i.e. If an entry type can have multiple SoundWaves playing simultaneously (e.g. SoundCue)
+ *		- Active Sound									(i.e. The Active Sound instance playing)
+ *			- SoundWave Instances (optional)			(i.e. If an entry type can have multiple SoundWaves playing simultaneously (e.g. SoundCue)
  *														, individual Soundwaves are shown here)
  */
 namespace UE::Audio::Insights
@@ -52,7 +51,6 @@ namespace UE::Audio::Insights
 		struct SoundEntryKeys
 		{
 			const ESoundDashboardEntryType EntryType;
-			const FString AssetName;
 		};
 
 		struct SoundMessageIDs
