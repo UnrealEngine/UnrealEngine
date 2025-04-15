@@ -77,6 +77,7 @@ enum class EMovieGraphQuickRenderViewportLookFlags : uint8
 	ShowFlags	= 1 << 1,
 	ViewMode	= 1 << 2,
 	Visibility	= 1 << 3,
+	EditorOnlyActors = 1 << 4 UMETA(DisplayName = "Show Editor-Only Actors")
 };
 ENUM_CLASS_FLAGS(EMovieGraphQuickRenderViewportLookFlags)
 

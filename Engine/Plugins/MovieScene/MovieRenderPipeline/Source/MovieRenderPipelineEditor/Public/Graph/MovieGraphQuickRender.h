@@ -59,6 +59,12 @@ private:
 		
 		/** The cameras that were selected. When PIE starts, the Outliner selection is cleared out, so it needs to be cached prior to PIE. */
 		TArray<TWeakObjectPtr<ACameraActor>> SelectedCameras;
+
+		/** Actors that have been temporarily flagged as RF_NonPIEDuplicateTransient. This enables them to be copied to the PIE world when they typically would not. */
+		TArray<TWeakObjectPtr<AActor>> TemporarilyNonTransientActors;
+
+		/** Components that have been temporarily flagged as RF_NonPIEDuplicateTransient. This enables them to be copied to the PIE world when they typically would not. */
+		TArray<TWeakObjectPtr<UActorComponent>> TemporarilyNonTransientComponents;
 	};
 	
 	/**
@@ -79,11 +85,22 @@ private:
 	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies actor editor visibility (by injecting a visibility modifier into the graph). */
 	void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(const UWorld* InEditorWorld);
 
+	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies editor-only actor visibility (by injecting a visibility modifier into the graph). */
+	void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorOnlyActorVisibility(const UWorld* InEditorWorld);
+
 	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies viewport OCIO (by injecting overrides to file output and renderer nodes into the graph). */
 	void ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(const FOpenColorIODisplayConfiguration* InOcioConfiguration);
 
 	/** Helper for ApplyQuickRenderUpdatesToDuplicateGraph() that applies viewport scalability if the graph didn't specify an explicit scalability setting. */
 	void ApplyQuickRenderUpdatesToDuplicateGraph_Scalability();
+
+	/**
+	 * Adds a new collection + visibility modifier to the graph used for Quick Render. The operation name should be unique. The modifier can be
+	 * specified to either hide or show the actors in the collection, and can optionally process editor-only actors. Returns the collection query,
+	 * which can then be updated to include the actors that should be affected.
+	 */
+	template <typename QueryType>
+	QueryType* AddNewCollectionWithVisibilityModifier(const FString& InOperationName, const bool bModifierShouldHide, const bool bProcessEditorOnlyActors = false);
 
 	/** Injects a new node in the furthest-downstream position within the specified branch in the duplicated graph. */
 	UMovieGraphNode* InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName) const;

@@ -375,6 +375,12 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(co
 		ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorVisibility(InEditorWorld);
 	}
 
+	// Apply editor-only actor visibility. Normally editor-only actors won't be processed by the MRG modifier system.
+	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::EditorOnlyActors))
+	{
+		ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorOnlyActorVisibility(InEditorWorld);
+	}
+
 	// Apply OCIO if it is activated on the viewport and enabled in the viewport look flags
 	if (IsViewportLookFlagActive(EMovieGraphQuickRenderViewportLookFlags::Ocio))
 	{
@@ -431,35 +437,81 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Ap
 		}
 	}
 
-	auto AddNewCollectionWithVisibilityModifier = [this]<typename QueryType>(const FString& InOperationName, const bool bModifierShouldHide) -> QueryType*
-	{
-		const UMovieGraphCollectionNode* NewCollectionNode = Cast<UMovieGraphCollectionNode>(InjectNodeIntoBranch(UMovieGraphCollectionNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
-
-		const FString NewCollectionName(TEXT("__AUTOGEN_COLLECTION_") + InOperationName);
-		NewCollectionNode->Collection->SetCollectionName(NewCollectionName);
-
-		QueryType* NewConditionGroupQuery = Cast<QueryType>(NewCollectionNode->Collection->AddConditionGroup()->AddQuery(QueryType::StaticClass()));
-
-		UMovieGraphModifierNode* NewModifierNode = Cast<UMovieGraphModifierNode>(InjectNodeIntoBranch(UMovieGraphModifierNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
-		NewModifierNode->ModifierName = TEXT("__AUTOGEN_MODIFIER_") + InOperationName;
-		NewModifierNode->AddCollection(FName(NewCollectionName));
-
-		UMovieGraphRenderPropertyModifier* RenderPropertyModifier = Cast<UMovieGraphRenderPropertyModifier>(NewModifierNode->GetModifier(UMovieGraphRenderPropertyModifier::StaticClass()));
-
-		RenderPropertyModifier->bOverride_bIsHidden = true;
-		RenderPropertyModifier->bIsHidden = bModifierShouldHide;
-
-		// The caller can modify the returned condition group as needed
-		return NewConditionGroupQuery;
-	};
-
 	UMovieGraphConditionGroupQuery_Actor* VisibleActorQuery =
-		AddNewCollectionWithVisibilityModifier.operator()<UMovieGraphConditionGroupQuery_Actor>(TEXT("VISIBLE_ACTORS"), false);
+		AddNewCollectionWithVisibilityModifier<UMovieGraphConditionGroupQuery_Actor>(TEXT("VISIBLE_ACTORS"), false);
 	VisibleActorQuery->ActorsAndComponentsToMatch = VisibleActors;
 	
 	UMovieGraphConditionGroupQuery_Actor* HiddenActorQuery =
-		AddNewCollectionWithVisibilityModifier.operator()<UMovieGraphConditionGroupQuery_Actor>(TEXT("HIDDEN_ACTORS"), true);
+		AddNewCollectionWithVisibilityModifier<UMovieGraphConditionGroupQuery_Actor>(TEXT("HIDDEN_ACTORS"), true);
 	HiddenActorQuery->ActorsAndComponentsToMatch = HiddenActors;
+}
+
+void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyEditorOnlyActorVisibility(const UWorld* InEditorWorld)
+{
+	TArray<FMovieGraphActorQueryEntry> VisibleActors;
+	
+	// Determine the editor-only actors that should be made visible
+	for (FActorIterator It(InEditorWorld); It; ++It)
+	{
+		AActor* Actor = *It;
+
+		if (!Actor)
+		{
+			continue;
+		}
+
+		bool bHasEditorOnlyComponent = false;
+		
+		for (const UActorComponent* ActorComponent : Actor->GetComponents())
+		{
+			if (ActorComponent->IsEditorOnly())
+			{
+				bHasEditorOnlyComponent = true;
+				break;
+			}
+		}
+
+		if (Actor->IsEditorOnly() || bHasEditorOnlyComponent)
+		{
+			FMovieGraphActorQueryEntry& VisibleActorEntry = VisibleActors.AddDefaulted_GetRef();
+			VisibleActorEntry.ActorToMatch = Actor;
+		}
+
+		// The control rig actor class name is referenced by name here in order to prevent a dependency.
+		static const FName ControlRigShapeActorName(TEXT("ControlRigShapeActor"));
+
+		// The Control Rig manipulation gizmos are important to show in the editor-only actor mode, but they will not be copied into the PIE world
+		// because they're marked as Transient. To work around this, we can temporarily mark them as RF_NonPIEDuplicateTransient which will inform
+		// the serialization process that it's OK to copy these actors to PIE.
+		if (Actor->HasAnyFlags(RF_Transient) && (Actor->GetClass()->GetName() == ControlRigShapeActorName))
+		{
+			// Since we need to un-set this flag after the render is done, only apply RF_NonPIEDuplicateTransient if it's not already applied (ie,
+			// we don't want to remove RF_NonPIEDuplicateTransient after the render finishes if Quick Render didn't originally apply it).
+			if (!Actor->HasAnyFlags(RF_NonPIEDuplicateTransient))
+			{
+				CachedPrePieData.TemporarilyNonTransientActors.Add(MakeWeakObjectPtr(Actor));
+				Actor->SetFlags(RF_NonPIEDuplicateTransient);
+			}
+
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (Component->HasAnyFlags(RF_Transient))
+				{
+					if (!Component->HasAnyFlags(RF_NonPIEDuplicateTransient))
+					{
+						CachedPrePieData.TemporarilyNonTransientComponents.Add(MakeWeakObjectPtr(Component));
+						Component->SetFlags(RF_NonPIEDuplicateTransient);
+					}
+				}
+			}
+		}
+	}
+
+	constexpr bool bModifierShouldHide = false;
+	constexpr bool bProcessEditorOnlyActors = true;
+	UMovieGraphConditionGroupQuery_Actor* VisibleActorQuery =
+		AddNewCollectionWithVisibilityModifier<UMovieGraphConditionGroupQuery_Actor>(TEXT("VISIBLE_EDITORONLY_ACTORS"), bModifierShouldHide, bProcessEditorOnlyActors);
+	VisibleActorQuery->ActorsAndComponentsToMatch = VisibleActors;
 }
 
 void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_ApplyOcio(const FOpenColorIODisplayConfiguration* InOcioConfiguration)
@@ -589,6 +641,35 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Sc
 	}
 }
 
+template <typename QueryType>
+QueryType* UMovieGraphQuickRenderSubsystem::AddNewCollectionWithVisibilityModifier(const FString& InOperationName, const bool bModifierShouldHide, const bool bProcessEditorOnlyActors)
+{
+	const UMovieGraphCollectionNode* NewCollectionNode = Cast<UMovieGraphCollectionNode>(InjectNodeIntoBranch(UMovieGraphCollectionNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
+
+	const FString NewCollectionName(TEXT("__AUTOGEN_COLLECTION_") + InOperationName);
+	NewCollectionNode->Collection->SetCollectionName(NewCollectionName);
+
+	QueryType* NewConditionGroupQuery = Cast<QueryType>(NewCollectionNode->Collection->AddConditionGroup()->AddQuery(QueryType::StaticClass()));
+
+	UMovieGraphModifierNode* NewModifierNode = Cast<UMovieGraphModifierNode>(InjectNodeIntoBranch(UMovieGraphModifierNode::StaticClass(), UMovieGraphNode::GlobalsPinName));
+	NewModifierNode->ModifierName = TEXT("__AUTOGEN_MODIFIER_") + InOperationName;
+	NewModifierNode->AddCollection(FName(NewCollectionName));
+
+	UMovieGraphRenderPropertyModifier* RenderPropertyModifier = Cast<UMovieGraphRenderPropertyModifier>(NewModifierNode->GetModifier(UMovieGraphRenderPropertyModifier::StaticClass()));
+
+	RenderPropertyModifier->bOverride_bIsHidden = true;
+	RenderPropertyModifier->bIsHidden = bModifierShouldHide;
+
+	if (bProcessEditorOnlyActors)
+	{
+		RenderPropertyModifier->bOverride_bProcessEditorOnlyActors = true;
+		RenderPropertyModifier->bProcessEditorOnlyActors = true;
+	}
+
+	// The caller can modify the returned condition group as needed
+	return NewConditionGroupQuery;
+}
+
 UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSubclassOf<UMovieGraphNode> NodeType, const FName& InBranchName) const
 {
 	check(IsValid(TemporaryGraph));
@@ -692,6 +773,26 @@ void UMovieGraphQuickRenderSubsystem::RestorePreRenderState()
 	{
 		RenderingLevelSequence->GetMovieScene()->RemoveTrack(*TrackToRemove);
 	}
+
+	// Strip any transient flags off of relevant components and actors
+	for (const TWeakObjectPtr<UActorComponent>& SceneComponent : CachedPrePieData.TemporarilyNonTransientComponents)
+	{
+		if (SceneComponent.IsValid())
+		{
+			SceneComponent->ClearFlags(RF_NonPIEDuplicateTransient);
+		}
+	}
+
+	for (const TWeakObjectPtr<AActor>& Actor : CachedPrePieData.TemporarilyNonTransientActors)
+	{
+		if (Actor.IsValid())
+		{
+			Actor->ClearFlags(RF_NonPIEDuplicateTransient);
+		}
+	}
+
+	CachedPrePieData.TemporarilyNonTransientComponents.Empty();
+	CachedPrePieData.TemporarilyNonTransientActors.Empty();
 }
 
 ULevelSequence* UMovieGraphQuickRenderSubsystem::SetUpRenderingLevelSequence() const

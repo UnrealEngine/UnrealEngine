@@ -176,6 +176,7 @@ UMovieGraphRenderPropertyModifier::UMovieGraphRenderPropertyModifier()
 	, bCastShadowWhileHidden(false)
 	, bAffectIndirectLightingWhileHidden(false)
 	, bHoldout(false)
+	, bProcessEditorOnlyActors(false)
 {
 	// Note: The default modifier values here reflect the defaults on the scene component. If a modifier property is marked as overridden, the
 	// override will initially be a no-op due to the defaults being the same.
@@ -205,8 +206,8 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 	auto CacheComponentState = [this](USceneComponent* InComponent)
 	{
 #if WITH_EDITORONLY_DATA
-		// Don't bother processing editor-only components (editor billboard icons, text, etc)
-		if (InComponent->IsEditorOnly())
+		// Don't bother processing editor-only components (editor billboard icons, text, etc). This behavior can be optionally ignored for niche use cases.
+		if (InComponent->IsEditorOnly() && !bProcessEditorOnlyActors)
 		{
 			return;
 		}

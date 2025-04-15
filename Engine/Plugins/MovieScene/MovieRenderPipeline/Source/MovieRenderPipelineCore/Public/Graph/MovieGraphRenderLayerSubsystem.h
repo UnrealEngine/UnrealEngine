@@ -1018,6 +1018,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bHoldout : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bProcessEditorOnlyActors : 1;
 	
 	/**
 	 * If true, the actor will not be visible and will not contribute to any secondary effects (shadows, indirect
@@ -1044,6 +1047,15 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_bHoldout"))
 	uint8 bHoldout : 1;
+
+	/**
+	 * If true, this modifier will process editor-only actors (eg, the billboard icons that represent lights). Defaults to false. Generally, processing
+	 * editor-only actors is a waste of cycles because they will never be shown in a render, and there's no point in messing with them. However there
+	 * are some niche cases where they need to be modified (eg, Quick Render). This is not a property exposed to the UI or saved because it's only
+	 * meant to be used temporarily (like by scripting; note that bOverride_bProcessEditorOnlyActors still needs to be set).
+	 */
+	UPROPERTY(BlueprintReadWrite, Category = "Settings")
+	uint8 bProcessEditorOnlyActors : 1;
 };
 
 /**
