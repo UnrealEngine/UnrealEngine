@@ -129,25 +129,21 @@ namespace EpicGames.Horde
 			Uri serverUri = ServerUrl;
 			bool useInsecureConnection = serverUri.Scheme.Equals("http", StringComparison.Ordinal);
 
-			// Get the server URL for gRPC traffic. If we're using an unencrpyted connection we need to use a different port for http/2, so 
-			// send a http1 request to the server to query it.
+			// Get the server URL for gRPC traffic. If we're using an unencrypted connection we need to use a different port for HTTP/2,
+			// so send a HTTP/1 request to the server to query it.
 			if (useInsecureConnection)
 			{
 				_logger.LogInformation("Querying server {BaseUrl} for rpc port", serverUri);
-				using (HttpClient httpClient = CreateUnauthenticatedHttpClient())
+				using HttpClient httpClient = CreateUnauthenticatedHttpClient();
+				httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
+				httpClient.Timeout = TimeSpan.FromSeconds(210); // Need to make sure this doesn't cancel any long running gRPC streaming calls (eg. session update)
+				using HttpResponseMessage response = await httpClient.GetAsync(new Uri(serverUri, "api/v1/server/ports"), cancellationToken);
+				GetPortsResponse? ports = await response.Content.ReadFromJsonAsync<GetPortsResponse>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
+				if (ports is { UnencryptedHttp2: not null } && ports.UnencryptedHttp2.Value != 0)
 				{
-					httpClient.DefaultRequestHeaders.Add("Accept", "application/json");
-					httpClient.Timeout = TimeSpan.FromSeconds(210); // Need to make sure this doesn't cancel any long running gRPC streaming calls (eg. session update)
-					using (HttpResponseMessage response = await httpClient.GetAsync(new Uri(serverUri, "api/v1/server/ports"), cancellationToken))
-					{
-						GetPortsResponse? ports = await response.Content.ReadFromJsonAsync<GetPortsResponse>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
-						if (ports != null && ports.UnencryptedHttp2.HasValue && ports.UnencryptedHttp2.Value != 0)
-						{
-							UriBuilder builder = new UriBuilder(serverUri);
-							builder.Port = ports.UnencryptedHttp2.Value;
-							serverUri = builder.Uri;
-						}
-					}
+					UriBuilder builder = new UriBuilder(serverUri);
+					builder.Port = ports.UnencryptedHttp2.Value;
+					serverUri = builder.Uri;
 				}
 			}
 
@@ -177,7 +173,7 @@ namespace EpicGames.Horde
 			});
 
 			// Configure requests to send the bearer token
-			string? bearerToken = await GetAccessTokenAsync(false, cancellationToken);
+			string? bearerToken = await GetAccessTokenAsync(_hordeOptions.AllowAuthPrompt, cancellationToken);
 			if (!String.IsNullOrEmpty(bearerToken))
 			{
 				CallCredentials callCredentials = CallCredentials.FromInterceptor((context, metadata) =>
@@ -186,20 +182,12 @@ namespace EpicGames.Horde
 					return Task.CompletedTask;
 				});
 
-				if (useInsecureConnection)
-				{
-					channelOptions.Credentials = ChannelCredentials.Create(ChannelCredentials.Insecure, callCredentials);
-				}
-				else
-				{
-					channelOptions.Credentials = ChannelCredentials.Create(ChannelCredentials.SecureSsl, callCredentials);
-				}
-
+				channelOptions.Credentials = ChannelCredentials.Create(useInsecureConnection ? ChannelCredentials.Insecure : ChannelCredentials.SecureSsl, callCredentials);
 				channelOptions.UnsafeUseInsecureChannelCallCredentials = useInsecureConnection;
 			}
 
 			// Create the channel
-			_logger.LogInformation("Connecting to rpc server {BaseUrl}", serverUri);
+			_logger.LogInformation("gRPC channel connecting to {BaseUrl} ...", serverUri);
 			return GrpcChannel.ForAddress(serverUri, channelOptions);
 		}
 

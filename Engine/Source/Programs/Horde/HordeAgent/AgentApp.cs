@@ -181,8 +181,8 @@ namespace HordeAgent
 			services.AddHorde(options =>
 			{
 				options.ServerUrl = serverProfile.Url;
-				options.AccessToken = serverProfile.Token;
-				options.AllowAuthPrompt = false;
+				options.AccessToken = serverProfile.GetAuthToken();
+				options.AllowAuthPrompt = serverProfile.UseInteractiveAuth;
 				options.BackendCache.CacheDir = DirectoryReference.Combine(settings.WorkingDir, "Saved", "Bundles").FullName;
 				options.BackendCache.MaxSize = settings.BundleCacheSize * 1024 * 1024;
 			});

@@ -4,11 +4,24 @@ using System.ComponentModel.DataAnnotations;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Utilities;
+using HordeCommon.Rpc;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Configuration;
 
 namespace HordeAgent
 {
+	/// <summary>
+	/// Defines the operation mode of the agent
+	/// Duplicated to prevent depending on Protobuf structures (weak name reference when deserializing JSON)
+	/// </summary>
+	public enum AgentMode
+	{
+		/// <see cref="Mode.Dedicated" />
+		Dedicated,
+		/// <see cref="Mode.Workstation" />
+		Workstation,
+	}
+	
 	/// <summary>
 	/// Describes a network share to mount
 	/// </summary>
@@ -51,6 +64,11 @@ namespace HordeAgent
 		/// Bearer token to use to initiate the connection
 		/// </summary>
 		public string? Token { get; set; }
+		
+		/// <summary>
+		/// Whether to authenticate interactively in a desktop environment (for example, when agent is running on a user's workstation)
+		/// </summary>
+		public bool UseInteractiveAuth { get; set; } = false;
 
 		/// <summary>
 		/// Thumbprint of a certificate to trust. Allows using self-signed certs for the server.
@@ -61,6 +79,14 @@ namespace HordeAgent
 		/// Thumbprints of certificates to trust. Allows using self-signed certs for the server.
 		/// </summary>
 		public List<string> Thumbprints { get; } = new List<string>();
+		
+		/// <summary>
+		/// Returns auth token if interactive auth is disabled. Otherwise, null is returned.
+		/// </summary>
+		public string? GetAuthToken()
+		{
+			return UseInteractiveAuth ? null : Token;
+		}
 
 		/// <summary>
 		/// Checks whether the given certificate thumbprint should be trusted
@@ -108,6 +134,16 @@ namespace HordeAgent
 		/// By default, the computer's hostname will be used.
 		/// </summary>
 		public string? Name { get; set; }
+		
+		/// <summary>
+		/// Mode of operation for the agent
+		/// <see cref="AgentMode.Dedicated"/> - For trusted agents in controlled environments (e.g., build farms). 
+		/// These agents handle all lease types and run exclusively Horde workloads.
+		/// 
+		/// <see cref="AgentMode.Workstation"/> - For low-trust workstations, uses interactive authentication (human logs in).
+		/// These agents yield to non-Horde workloads and only support compute leases for remote execution.
+		/// </summary>
+		public AgentMode? Mode { get; set; } = AgentMode.Dedicated;
 
 		/// <summary>
 		/// Whether the server is running in 'installed' mode. In this mode, on Windows, the default data directory will use the common 
@@ -306,6 +342,16 @@ namespace HordeAgent
 		internal string GetAgentName()
 		{
 			return Name ?? Environment.MachineName;
+		}
+		
+		internal Mode GetMode()
+		{
+			return Mode switch
+			{
+				AgentMode.Dedicated => HordeCommon.Rpc.Mode.Dedicated,
+				AgentMode.Workstation => HordeCommon.Rpc.Mode.Workstation,
+				_ => throw new Exception($"Unknown agent mode: {Mode}")
+			};
 		}
 	}
 

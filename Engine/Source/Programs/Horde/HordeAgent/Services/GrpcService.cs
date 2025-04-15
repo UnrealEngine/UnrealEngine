@@ -136,7 +136,7 @@ namespace HordeAgent.Services
 			}
 
 			// Create the channel
-			_logger.LogInformation("Connecting to rpc server {BaseUrl}", serverUri);
+			_logger.LogInformation("gRPC channel connecting to {BaseUrl} ...", serverUri);
 			return GrpcChannel.ForAddress(serverUri, channelOptions);
 		}
 
