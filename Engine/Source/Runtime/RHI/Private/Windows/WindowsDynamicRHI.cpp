@@ -987,7 +987,7 @@ static bool HandleUnsupportedRHI(EWindowsRHI& WindowsRHI, ERHIFeatureLevel::Type
 
 	if (WindowsRHI == EWindowsRHI::Vulkan)
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RequiredVulkan", "Vulkan Driver is required to run the engine."));
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RequiredVulkan", "A compatible Vulkan Driver is required to run the engine."));
 		FPlatformMisc::RequestExit(true, TEXT("HandleUnsupportedRHI.Vulkan"));
 	}
 
