@@ -100,13 +100,13 @@ namespace BuildPatchServices
 			// Check we didn't run out of file
 			if (*CharPtr == EOFile)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of file before next quote! Pos:%d"), CharPtr - *AttributesList);
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of file before next quote! Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
 				return false;
 			}
 			// Check we didn't run out of line
 			if(*CharPtr == EOLine)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of line before next quote! Pos:%d"), CharPtr - *AttributesList);
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected end of line before next quote! Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
 				return false;
 			}
 			// Save positions
@@ -117,7 +117,7 @@ namespace BuildPatchServices
 			// Check we hit the end of the line or file, another quote it wrong
 			if (*CharPtr == Quote)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected Quote before end of keywords! Pos:%d"), CharPtr - *AttributesList);
+				UE_LOG(LogFileAttributesParser, Error, TEXT("Unexpected Quote before end of keywords! Pos:%" SIZE_T_FMT), CharPtr - *AttributesList);
 				return false;
 			}
 			FoundFilename = true;

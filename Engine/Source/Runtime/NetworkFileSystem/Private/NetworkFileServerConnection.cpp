@@ -447,7 +447,7 @@ bool FNetworkFileServerClientConnection::ProcessPayload(FArchive& Ar)
 		}
 	}
 
-	UE_LOG(LogFileServer, Verbose, TEXT("Done Processing payload with Cmd %d Total Size sending %d "), Cmd,Out.TotalSize());
+	UE_LOG(LogFileServer, Verbose, TEXT("Done Processing payload with Cmd %d Total Size sending %" INT64_FMT " "), Cmd,Out.TotalSize());
 
 	return Result;
 }

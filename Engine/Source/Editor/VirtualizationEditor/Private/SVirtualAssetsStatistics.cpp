@@ -368,7 +368,7 @@ TSharedRef<SWidget> SVirtualAssetsStatisticsDialog::GetGridPanel()
 							.ColorAndOpacity(Color)
 							.Font(Font)
 							.Justification(ETextJustify::Center)
-							.Text(FText::FromString(FString::Printf(TEXT("%u"), Activity.PayloadCount)))
+							.Text(FText::FromString(FString::Printf(TEXT("%" INT64_FMT), Activity.PayloadCount)))
 						];
 
 					const double TotalBytesMiB = static_cast<double>(Activity.TotalBytes) / (1024.0 * 1024.0);

@@ -167,7 +167,7 @@ bool FCborStructDeserializerBackend::ReadProperty(FProperty* Property, FProperty
 			return StructDeserializerBackendUtilities::SetPropertyValue(Int64Property, Outer, Data, ArrayIndex, (int64)LastContext.AsInt());
 		}
 
-		UE_LOG(LogSerialization, Verbose, TEXT("Integer field %s with value '%d' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), LastContext.AsUInt(), *Property->GetClass()->GetName(), *GetDebugString());
+		UE_LOG(LogSerialization, Verbose, TEXT("Integer field %s with value '%" UINT64_FMT "' is not supported in FProperty type %s (%s)"), *Property->GetFName().ToString(), LastContext.AsUInt(), *Property->GetClass()->GetName(), *GetDebugString());
 
 		return false;
 	}

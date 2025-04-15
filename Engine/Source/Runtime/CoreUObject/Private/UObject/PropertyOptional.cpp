@@ -266,7 +266,7 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Data
 				const int64 NumLoadedBytes = UnderlyingArchive.Tell() - ValueStartOffset;
 				checkf(
 					ValueTag.Size == NumLoadedBytes,
-					TEXT("Value tagged with ID %s was saved as %i bytes, but loading it as a %s loaded %i bytes."),
+					TEXT("Value tagged with ID %s was saved as %i bytes, but loading it as a %s loaded " INT64_FMT " bytes."),
 					*ValueTag.Type.ToString(),
 					ValueTag.Size,
 					*GetValueProperty()->GetClass()->GetFName().ToString(),

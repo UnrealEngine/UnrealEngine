@@ -697,7 +697,7 @@ void FFrame::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const cla
 	if( Verbosity==ELogVerbosity::Error )
 	{
 		UE_LOG(LogScriptCore, Fatal,
-			TEXT("%s\r\n\t%s\r\n\t%s:%04X\r\n\t%s"),
+			TEXT("%s\r\n\t%s\r\n\t%s:%04" SIZE_T_X_FMT "\r\n\t%s"),
 			V,
 			*Object->GetFullName(),
 			*Node->GetFullName(),
@@ -711,7 +711,7 @@ void FFrame::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const cla
 		if (GShortScriptWarnings)
 		{
 			UE_LOG(LogScript, Warning,
-				TEXT("%s Object(%s)  %s:%04X"),
+				TEXT("%s Object(%s)  %s:%04" SIZE_T_X_FMT),
 				V,
 				*Object->GetName(),
 				*Node->GetName(),
@@ -721,7 +721,7 @@ void FFrame::Serialize( const TCHAR* V, ELogVerbosity::Type Verbosity, const cla
 		else
 		{
 			UE_LOG(LogScript, Warning,
-				TEXT("%s\r\n\t%s\r\n\t%s:%04X%s"),
+				TEXT("%s\r\n\t%s\r\n\t%s:%04" SIZE_T_X_FMT "%s"),
 				V,
 				*Object->GetFullName(),
 				*Node->GetFullName(),

@@ -514,7 +514,7 @@ namespace Audio
 			else
 			{
 				int32 DataLength = ChunkInfo.DataLength;
-				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)&ChunkInfo.ChunkId), &DataLength);
+				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)&ChunkInfo.ChunkId), DataLength);
 
 				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);

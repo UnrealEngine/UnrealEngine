@@ -468,7 +468,7 @@ bool FPropertyReplicationStateDescriptorBuilder::ValidateStructPropertyDescripto
 
 	if (Struct->GetPropertiesSize() != CurrentExpectedOffset)
 	{
-		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("Found replicated struct %s that might contain members not covered by replication, Struct GetPropertiesSize(),%d accumulated size %d"), *(Struct->GetName()), Struct->GetPropertiesSize(), CurrentExpectedOffset);
+		UE_LOG_DESCRIPTORBUILDER_WARNING(TEXT("Found replicated struct %s that might contain members not covered by replication, Struct GetPropertiesSize(),%d accumulated size %" SIZE_T_FMT), *(Struct->GetName()), Struct->GetPropertiesSize(), CurrentExpectedOffset);
 		return false;
 	}
 
@@ -2942,7 +2942,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 		// NetFields only contain the class specific networked fields, excluding super class fields.
 		for (const UClass* CurrentClass = InObjectClass; CurrentClass != nullptr; CurrentClass = CurrentClass->GetSuperClass())
 		{
-			if (!ensureMsgf(ClassIndex > 0, TEXT("Class hieararchy depth exceeds %u"), MaxClassHierarchyDepth))
+			if (!ensureMsgf(ClassIndex > 0, TEXT("Class hieararchy depth exceeds %" SIZE_T_FMT), MaxClassHierarchyDepth))
 			{
 				break;
 			}

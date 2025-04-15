@@ -52,7 +52,7 @@ struct COREUOBJECT_API FRuntimeType : FDynamicallyTypedValueType
 		: FDynamicallyTypedValueType(InNumBytes, InMinAlignmentLogTwo, InContainsReferences)
 		, Kind(InKind)
 	{
-		checkf(!(GetNumBytes() & (GetMinAlignment() - 1)), TEXT("Misaligned runtime type: kind %u, %u bytes, %u alignment"), static_cast<uint32>(InKind), GetNumBytes(), GetMinAlignment());
+		checkf(!(GetNumBytes() & (GetMinAlignment() - 1)), TEXT("Misaligned runtime type: kind %u, %zu bytes, %u alignment"), static_cast<uint32>(InKind), GetNumBytes(), GetMinAlignment());
 	}
 
 	virtual ~FRuntimeType() {}

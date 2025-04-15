@@ -382,7 +382,7 @@ namespace StorageServer
 		TRACE_COUNTER_SET(ZenJournalSectionedChunks, ChunkEntryCount);
 		TRACE_COUNTER_SET(ZenJournalSectionedEntries, ChunkInfoEntryCount);
 
-		UE_LOG(LogCacheJournal, Display, TEXT("Cache journal loaded. Imported %d chunk pages with %d entries and %d chunk info pages with %d info entries."), ChunkPages.Num(), ChunkEntryCount, ChunkInfoPages.Num(), ChunkInfoEntryCount);
+		UE_LOG(LogCacheJournal, Display, TEXT("Cache journal loaded. Imported %d chunk pages with %" UINT64_FMT " entries and %d chunk info pages with %" UINT64_FMT " info entries."), ChunkPages.Num(), ChunkEntryCount, ChunkInfoPages.Num(), ChunkInfoEntryCount);
 
 		return true;
 	}
@@ -478,7 +478,7 @@ namespace StorageServer
 		FMemoryWriter BodyAr(SerializationBuffer);
 		BodyAr << *this;
 
-		if (!ensureMsgf(SerializationBuffer.Num() + FJournalPageHeader::SerializedSize <= PageSize, TEXT("Page %u serialized to %i bytes > max size of %u"), PageType, SerializationBuffer.Num() + FJournalPageHeader::SerializedSize, PageSize))
+		if (!ensureMsgf(SerializationBuffer.Num() + FJournalPageHeader::SerializedSize <= PageSize, TEXT("Page %u serialized to %i bytes > max size of %" INT64_FMT), PageType, SerializationBuffer.Num() + FJournalPageHeader::SerializedSize, PageSize))
 		{
 			return false;
 		}

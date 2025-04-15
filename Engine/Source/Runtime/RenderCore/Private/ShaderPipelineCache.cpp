@@ -2131,7 +2131,7 @@ void FShaderPipelineCacheTask::BeginPrecompilingPipelineCache()
 			
 		bPreOptimizing = TotalPrecompileTasks > 0;
 		int32 TotalPSOCount = FPipelineFileCacheManager::GetTotalPSOCount(PSOCacheKey);
-		UE_LOG(LogRHI, Display, TEXT("FShaderPipelineCache starting pipeline cache '%s' and enqueued %d tasks for precompile. (cache contains %d, %d eligible, %d had missing shaders. %d already compiled). BatchSize %d and BatchTime %f."),
+		UE_LOG(LogRHI, Display, TEXT("FShaderPipelineCache starting pipeline cache '%s' and enqueued %" INT64_FMT " tasks for precompile. (cache contains %d, %" INT64_FMT " eligible, %d had missing shaders. %d already compiled). BatchSize %d and BatchTime %f."),
 			*PSOCacheKey, TotalPrecompileTasks, TotalPSOCount, EligibleTaskCount, MissingShaders, TotalPSOsCompiled, FShaderPipelineCache::BatchSize, FShaderPipelineCache::BatchTime);
 
 		if (FShaderPipelineCache::OnPrecompilationBegin.IsBound())

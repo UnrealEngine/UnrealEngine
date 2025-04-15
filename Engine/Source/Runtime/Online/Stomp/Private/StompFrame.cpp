@@ -209,7 +209,7 @@ void FStompFrame::Decode(const uint8* In, SIZE_T Length)
 		if (ContentLength > Length - Index)
 		{
 			ContentLength = Length - Index;
-			UE_LOG(LogStomp, Warning, TEXT("Warning truncating body. Content-length says %s but only %d bytes remain"), *Header[ContentLengthHeader], ContentLength);
+			UE_LOG(LogStomp, Warning, TEXT("Warning truncating body. Content-length says %s but only %" SIZE_T_FMT " bytes remain"), *Header[ContentLengthHeader], ContentLength);
 		}
 		Body.Append(In+Index, ContentLength);
 		Index += ContentLength;
@@ -229,7 +229,7 @@ void FStompFrame::Decode(const uint8* In, SIZE_T Length)
 	// Check for junk data after end of body
 	if (Index < Length)
 	{
-		UE_LOG(LogStomp, Warning, TEXT("%d bytes of junk data at end of frame. Was the content-length header missing or wrong?"), Length-Index);
+		UE_LOG(LogStomp, Warning, TEXT("%" SIZE_T_FMT " bytes of junk data at end of frame. Was the content-length header missing or wrong?"), Length-Index);
 	}
 }
 

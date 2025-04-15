@@ -184,7 +184,7 @@ void FSynthBenchmark::Run(FSynthBenchmarkResults& InOut, bool bGPUBenchmark, flo
 
 			if (Stats.AreHardwareStatsValid())
 			{
-				UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU Memory: %d/%d/%d MB"),
+				UE_LOG(LogSynthBenchmark, Display, TEXT("  GPU Memory: %" INT64_FMT "/%" INT64_FMT "/%" INT64_FMT " MB"),
 					FMath::DivideAndRoundUp(Stats.DedicatedVideoMemory, (int64)(1024 * 1024)),
 					FMath::DivideAndRoundUp(Stats.DedicatedSystemMemory, (int64)(1024 * 1024)),
 					FMath::DivideAndRoundUp(Stats.SharedSystemMemory, (int64)(1024 * 1024)));

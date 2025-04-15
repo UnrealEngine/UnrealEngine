@@ -1155,7 +1155,7 @@ namespace UE::ImageWrapper::Private
 			const uint64 NumTiles = TIFFNumberOfTiles(Tiff);
 			if (NumTiles > (uint64)INT32_MAX)
 			{
-				const FString TileErrorMessage = FString::Printf(TEXT("UE can support at most %u tiles at the moment. The file contains %u tiles."), INT32_MAX, NumTiles);
+				const FString TileErrorMessage = FString::Printf(TEXT("UE can support at most %u tiles at the moment. The file contains %" UINT64_FMT " tiles."), INT32_MAX, NumTiles);
 				SetError(*TileErrorMessage);
 				return false;
 			}
@@ -1209,7 +1209,7 @@ namespace UE::ImageWrapper::Private
 			const uint64 NumStrips = TIFFNumberOfStrips(Tiff);
 			if (NumStrips > (uint64)INT32_MAX)
 			{
-				const FString StripErrorMessage = FString::Printf(TEXT("UE can support at most %u strips at the moment. The file contains %u strips."), INT32_MAX, NumStrips);
+				const FString StripErrorMessage = FString::Printf(TEXT("UE can support at most %u strips at the moment. The file contains %" UINT64_FMT " strips."), INT32_MAX, NumStrips);
 				SetError(*StripErrorMessage);
 				return false;
 			}

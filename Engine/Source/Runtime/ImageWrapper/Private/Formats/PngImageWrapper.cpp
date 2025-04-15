@@ -630,7 +630,7 @@ void FPngImageWrapper::user_read_compressed(png_structp png_ptr, png_bytep data,
 	FGuardedInt64 GuardedEndOffset = FGuardedInt64(ctx->ReadOffset) + length;
 	if (GuardedEndOffset.InvalidOrGreaterThan(ctx->CompressedData.Num()))
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("Bad PNG read position: offset %d num %lld length: %llu"), ctx->ReadOffset, ctx->CompressedData.Num(), length);
+		UE_LOG(LogImageWrapper, Warning, TEXT("Bad PNG read position: offset %" INT64_FMT " num %lld length: %llu"), ctx->ReadOffset, ctx->CompressedData.Num(), length);
 		ctx->SetError(TEXT("Invalid read position for CompressedData.")); // this doesn't seem to get logged on failure.
 		return;
 	}

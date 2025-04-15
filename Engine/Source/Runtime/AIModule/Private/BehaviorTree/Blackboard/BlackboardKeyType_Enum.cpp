@@ -113,7 +113,7 @@ bool UBlackboardKeyType_Enum::ValidateEnum(const UEnum& EnumType)
 		const int64 Value = EnumType.GetValueByIndex(i);
 		if (Value < std::numeric_limits<FDataType>::min() || Value > std::numeric_limits<FDataType>::max())
 		{
-			UE_LOG(LogBehaviorTree, Error, TEXT("'%s' value %d is outside the range of supported key values for enum [%d, %d].")
+			UE_LOG(LogBehaviorTree, Error, TEXT("'%s' value %" INT64_FMT " is outside the range of supported key values for enum [%d, %d].")
 				, *EnumType.GenerateFullEnumName(*EnumType.GetDisplayNameTextByIndex(i).ToString())
 				, Value, std::numeric_limits<FDataType>::min(), std::numeric_limits<FDataType>::max());
 			bAllValid = false;

@@ -210,15 +210,30 @@ struct TConvertIntToEnumProperty
 		uint8 NewValue = (uint8)OldValue;
 		if (OldValue > (OldIntType)TNumericLimits<uint8>::Max() || !Enum->IsValidEnumValue(NewValue))
 		{
-			UE_LOG(
-				LogClass,
-				Warning,
-				TEXT("Failed to find valid enum value '%d' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
-				OldValue,
-				*Enum->GetName(),
-				*Property->GetName(),
-				*Enum->GetNameByValue(Enum->GetMaxEnumValue()).ToString()
+			if constexpr (std::is_unsigned_v<OldIntType>)
+			{
+				UE_LOG(
+					LogClass,
+					Warning,
+					TEXT("Failed to find valid enum value '%" UINT64_FMT "' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+					(uint64)OldValue,
+					*Enum->GetName(),
+					*Property->GetName(),
+					*Enum->GetNameByValue(Enum->GetMaxEnumValue()).ToString()
 				);
+			}
+			else
+			{
+				UE_LOG(
+					LogClass,
+					Warning,
+					TEXT("Failed to find valid enum value '%" INT64_FMT "' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+					(int64)OldValue,
+					*Enum->GetName(),
+					*Property->GetName(),
+					*Enum->GetNameByValue(Enum->GetMaxEnumValue()).ToString()
+				);
+			}
 
 			NewValue = IntCastChecked<uint8>(Enum->GetMaxEnumValue());
 		}

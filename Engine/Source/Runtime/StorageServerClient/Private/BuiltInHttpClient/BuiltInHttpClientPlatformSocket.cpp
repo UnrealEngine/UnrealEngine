@@ -40,7 +40,7 @@ bool FBuiltInHttpClientPlatformSocket::Recv(uint8* Data, const uint64 DataSize, 
 
 	if (ConnectionBuffer.GetCapacity() < DataSize)
 	{
-		UE_LOG(LogStorageServerPlatformBackend, Display, TEXT("ConnectionBuffer capacity is lower than requested data read (%d vs %d)"), ConnectionBuffer.GetCapacity(), DataSize);
+		UE_LOG(LogStorageServerPlatformBackend, Display, TEXT("ConnectionBuffer capacity is lower than requested data read (%" UINT64_FMT " vs %" UINT64_FMT ")"), ConnectionBuffer.GetCapacity(), DataSize);
 	}
 
 	BytesRead = 0;

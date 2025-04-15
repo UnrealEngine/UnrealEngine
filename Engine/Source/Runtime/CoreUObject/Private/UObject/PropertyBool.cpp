@@ -243,7 +243,14 @@ void LoadFromType(FBoolProperty* Property, const FPropertyTag& Tag, FStructuredA
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (IntValue != 1)
 		{
-			UE_LOG(LogClass, Log, TEXT("Loading %s property (%s) that is now a bool - value '%d', expecting 0 or 1. Value set to true."), *Tag.Type.ToString(), *Property->GetPathName(), IntValue);
+			if constexpr (std::is_unsigned_v<T>)
+			{
+				UE_LOG(LogClass, Log, TEXT("Loading %s property (%s) that is now a bool - value '%" UINT64_FMT "', expecting 0 or 1. Value set to true."), *Tag.Type.ToString(), *Property->GetPathName(), (uint64)IntValue);
+			}
+			else
+			{
+				UE_LOG(LogClass, Log, TEXT("Loading %s property (%s) that is now a bool - value '%" INT64_FMT "', expecting 0 or 1. Value set to true."), *Tag.Type.ToString(), *Property->GetPathName(), (int64)IntValue);
+			}
 		}
 #endif
 		Property->SetPropertyValue_InContainer(Data, true, Tag.ArrayIndex);

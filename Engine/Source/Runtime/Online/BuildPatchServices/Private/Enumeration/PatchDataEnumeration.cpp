@@ -232,13 +232,13 @@ namespace BuildPatchServices
 				// If the header did not give valid info, mark as failed but continue.
 				if (!ChunkHeader.Guid.IsValid())
 				{
-					UE_LOG(LogDataEnumeration, Error, TEXT("Invalid chunk header for %s at %u"), *Location.ChunkId.ToString(), Location.ByteStart);
+					UE_LOG(LogDataEnumeration, Error, TEXT("Invalid chunk header for %s at %" UINT64_FMT), *Location.ChunkId.ToString(), Location.ByteStart);
 					bSuccess = false;
 				}
 				// We treat a serialization error as critical, and stop reading.
 				if (Archive.IsError())
 				{
-					UE_LOG(LogDataEnumeration, Error, TEXT("Serialization error when reading at byte %u. Aborting."), Location.ByteStart);
+					UE_LOG(LogDataEnumeration, Error, TEXT("Serialization error when reading at byte %" UINT64_FMT ". Aborting."), Location.ByteStart);
 					bSuccess = false;
 					break;
 				}

@@ -556,8 +556,8 @@ void FConsoleSlateDebuggerInvalidate::CleanFrameList()
 			{
 				if (bFirstItem)
 				{
-					UE_LOG(LogSlateDebugger, Log, TEXT("Slate Performance Threshold reached at frame %d"), GFrameCounter);
-					UE_TRACE_SLATE_BOOKMARK(TEXT("Slate Performance Threshold %d"), GFrameCounter);
+					UE_LOG(LogSlateDebugger, Log, TEXT("Slate Performance Threshold reached at frame %" UINT64_FMT), GFrameCounter);
+					UE_TRACE_SLATE_BOOKMARK(TEXT("Slate Performance Threshold %" UINT64_FMT), GFrameCounter);
 					LastPerformanceThresholdFrameCount = GFrameCounter;
 					LastPerformanceThresholdSeconds = FSlateApplicationBase::Get().GetCurrentTime();
 				}

@@ -129,7 +129,7 @@ void FViewModelListLink::DetectLinkListCycle(TSharedPtr<FViewModel> StartAt)
 			++CycleLength;
 		}
 
-		ensureAlwaysMsgf(false, TEXT("Cycle detected! Starts at %x (index %d) and is %d items long"),
+		ensureAlwaysMsgf(false, TEXT("Cycle detected! Starts at %" UPTRINT_x_FMT " (index %d) and is %d items long"),
 				CycleStart.Get(), CycleStartIndex, CycleLength);
 	}
 #endif  // UE_SEQUENCER_DETECT_LINK_LIST_CYCLES

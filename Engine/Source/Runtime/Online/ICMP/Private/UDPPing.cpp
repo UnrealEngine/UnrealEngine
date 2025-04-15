@@ -803,11 +803,11 @@ FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(FSocket& Socket, uint8* Sen
 
 	if (BytesSent != SendDataSize)
 	{
-		UE_LOG(LogPing, Verbose, TEXT("SendPing: failed, sent %d/%d bytes"), BytesSent, SendDataSize);
+		UE_LOG(LogPing, Verbose, TEXT("SendPing: failed, sent %d/%" SIZE_T_FMT " bytes"), BytesSent, SendDataSize);
 		return ESendStatus::BadSendSize;
 	}
 
-	UE_LOG(LogPing, VeryVerbose, TEXT("SendPing; %s  id=%u (%#06x)  seq=%#06x  chk=%#06x  sendtime=%.4f  ok (%d/%d bytes)"),
+	UE_LOG(LogPing, VeryVerbose, TEXT("SendPing; %s  id=%u (%#06x)  seq=%#06x  chk=%#06x  sendtime=%.4f  ok (%d/%" SIZE_T_FMT " bytes)"),
 		*ToAddr.ToString(true), NtoHS(Packet.Header.Id), NtoHS(Packet.Header.Id), NtoHS(Packet.Header.Sequence),
 		NtoHS(reinterpret_cast<UDPPing::FUdpPingHeader* const>(SendBuf)->Checksum),
 		OutSendTimeSecs, BytesSent, SendDataSize);

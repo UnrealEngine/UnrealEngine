@@ -1696,7 +1696,7 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 #if DO_CHECK
 							UObject* SubsequentCollision = StaticFindObjectFast(UObject::StaticClass(), LoadOuter, LoadName);
 							checkf( SubsequentCollision == nullptr,
-								TEXT("Multiple name collisions detected in the transaction buffer: %x %x with name %s"),
+								TEXT("Multiple name collisions detected in the transaction buffer: %" UPTRINT_x_FMT " %" UPTRINT_x_FMT " with name %s"),
 								Collision,
 								SubsequentCollision,
 								*LoadName.ToString()
@@ -1727,10 +1727,7 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 				!UnderlyingArchive.IsLoadingFromCookedPackage() &&
 				(UnderlyingArchive.UseUnversionedPropertySerialization() || UnderlyingArchive.IsTransacting()))
 			{
-				if (FOverridableManager* OverridableManager = FOverridableManager::TryGet())
-				{
-					OverridableManager->SerializeOverriddenProperties(this, Record);
-				}
+				FOverridableManager::Get().SerializeOverriddenProperties(this, Record);
 #if WITH_EDITORONLY_DATA
 				UE::FInitializedPropertyValueState(this).Serialize(Record);
 #endif

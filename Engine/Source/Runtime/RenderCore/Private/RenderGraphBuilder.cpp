@@ -1699,7 +1699,7 @@ void FRDGBuilder::ProcessAsyncSetupQueue()
 				break;
 
 			case FAsyncSetupOp::EType::ReservedBufferCommit:
-				ensureMsgf(!Op.Buffer->AccessModeState.IsExternalAccess(), TEXT("Buffer %s has a pending reserved commit of %u bytes but is marked for external access! The commit will be ignored!"), Op.Buffer->Name, Op.Payload);
+				ensureMsgf(!Op.Buffer->AccessModeState.IsExternalAccess(), TEXT("Buffer %s has a pending reserved commit of %" UINT64_FMT " bytes but is marked for external access! The commit will be ignored!"), Op.Buffer->Name, Op.Payload);
 				Op.Buffer->PendingCommitSize = Op.Payload;
 				break;
 			}

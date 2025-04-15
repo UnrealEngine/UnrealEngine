@@ -485,7 +485,7 @@ void FOpenGLProgramBinaryCache::InitPrecaching()
 
 		if (bDeleteMe)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Deleting binary cache file %s (%d bytes)"), *CacheFileName, CacheStatData.FileSize);
+			UE_LOG(LogRHI, Log, TEXT("Deleting binary cache file %s (%" INT64_FMT " bytes)"), *CacheFileName, CacheStatData.FileSize);
 			PlatformFile.DeleteFile(*CacheFileName);
 		}
 	}
@@ -517,7 +517,7 @@ void FOpenGLProgramBinaryCache::UpdatePrecacheMapping()
 		int32 ProgramCount = ProgramsInCurrentCache.Num();
 		MarkValidContent(ProgramCount);
 
-		UE_LOG(LogRHI, Log, TEXT("UpdatePrecacheMapping : Mapping program cache from %d to %d "), CurrentShaderPipelineProperties.LastMappedPosition, DestPos);
+		UE_LOG(LogRHI, Log, TEXT("UpdatePrecacheMapping : Mapping program cache from %" INT64_FMT " to %" INT64_FMT " "), CurrentShaderPipelineProperties.LastMappedPosition, DestPos);
 
 		TUniquePtr<FArchive> BinaryProgramReader = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*GetProgramBinaryCacheFilePath()));
  		BinaryProgramReader->Seek(CurrentShaderPipelineProperties.LastMappedPosition);
@@ -724,7 +724,7 @@ void FOpenGLProgramBinaryCache::ScanProgramCacheFile()
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("ScanProgramCacheFile - reading binary cache, Programs %d, ValidSize: %d, TotalSize %d"), BinaryCacheHeader.ProgramCount, BinaryCacheHeader.ValidSize, Ar.TotalSize());
+			UE_LOG(LogRHI, Warning, TEXT("ScanProgramCacheFile - reading binary cache, Programs %d, ValidSize: %d, TotalSize %" INT64_FMT), BinaryCacheHeader.ProgramCount, BinaryCacheHeader.ValidSize, Ar.TotalSize());
 			ProgramsInCurrentCache.Reserve(BinaryCacheHeader.ProgramCount);
 			bool bSuccess = ReadProgramFile_Internal(BinaryCacheHeader.ProgramCount, BinaryCacheHeader.ValidSize, ProgramCacheFilenameTemp, Ar);
 			check(bSuccess);

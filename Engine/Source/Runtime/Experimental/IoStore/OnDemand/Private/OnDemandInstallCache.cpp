@@ -675,7 +675,7 @@ FIoStatus FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handle
 		return EIoErrorCode::ReadError;
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Replaying %d CAS journal entries of total %.2lf KiB from '%s'"),
+	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Replaying %" INT64_FMT " CAS journal entries of total %.2lf KiB from '%s'"),
 		EntryCount, ToKiB(sizeof(FEntry) * EntryCount), *JournalFile);
 
 	for (const FEntry& Entry : Entries)

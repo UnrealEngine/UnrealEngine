@@ -259,7 +259,7 @@ struct FRHIFrameOffsetThread : public FRunnable
 
 						if (GVsyncInformationInsights)
 						{
-							TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%d F:%d Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
+							TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
 						}
 					}
 
@@ -360,7 +360,7 @@ public:
 
  		if (GVsyncInformationInsights)
  		{
- 			TRACE_BOOKMARK_CYCLES(DebugInfo.InputTime, TEXT("Input P:%d F:%d"), DebugInfo.PresentIndex, DebugInfo.FrameIndex)
+ 			TRACE_BOOKMARK_CYCLES(DebugInfo.InputTime, TEXT("Input P:%" UINT64_FMT " F:%" UINT64_FMT), DebugInfo.PresentIndex, DebugInfo.FrameIndex)
  		}
 #endif
 	}
@@ -596,7 +596,7 @@ void RHISetVsyncDebugInfo(FRHIFlipDetails& NewFlipFrame)
 			
 			if (GVsyncInformationInsights)
 			{
-				TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%d F:%d Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
+				TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
 			}
 		}
 

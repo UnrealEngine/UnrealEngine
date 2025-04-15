@@ -197,7 +197,7 @@ void FGlobalDynamicReadBuffer::IncrementTotalAllocations(uint32 Num)
 	TotalAllocatedSinceLastCommit += Num;
 	if (IsRenderAlarmLoggingEnabled())
 	{
-		UE_LOG(LogRendererCore, Warning, TEXT("FGlobalReadBuffer::AllocateInternal(%u), will have allocated %u total this frame"), Num, TotalAllocatedSinceLastCommit);
+		UE_LOG(LogRendererCore, Warning, TEXT("FGlobalReadBuffer::AllocateInternal(%u), will have allocated %" SIZE_T_FMT " total this frame"), Num, TotalAllocatedSinceLastCommit);
 	}
 }
 

@@ -198,7 +198,7 @@ FRHIViewDesc::FBuffer::FViewInfo FRHIViewDesc::FBuffer::GetViewInfo(FRHIBuffer* 
 		checkf(!EnumHasAnyFlags(Desc.Usage, BUF_StructuredBuffer | BUF_AccelerationStructure), TEXT("Cannot create typed views of structured buffers, or ray tracing acceleration structures."));
 		checkf(Format != PF_Unknown, TEXT("Format cannot be unknown for typed buffers."));
 		checkf(Stride == 0, TEXT("Do not specify a stride for typed buffer views."));
-		checkf((OffsetInBytes % RHIGetMinimumAlignmentForBufferBackedSRV(Info.Format)) == 0, TEXT("Buffer OffsetInBytes (%d) must be a multiple of the minimum alignment (%d) supported by the RHI for format (%d: %s)."),
+		checkf((OffsetInBytes % RHIGetMinimumAlignmentForBufferBackedSRV(Info.Format)) == 0, TEXT("Buffer OffsetInBytes (%d) must be a multiple of the minimum alignment (%" UINT64_FMT ") supported by the RHI for format (%d: %s)."),
 			OffsetInBytes,
 			RHIGetMinimumAlignmentForBufferBackedSRV(Info.Format),
 			Info.Format,

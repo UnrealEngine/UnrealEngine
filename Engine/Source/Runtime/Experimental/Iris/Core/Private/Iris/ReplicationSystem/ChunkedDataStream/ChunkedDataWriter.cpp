@@ -229,7 +229,7 @@ bool FChunkedDataWriter::EnqueuePayload(const TSharedPtr<TArray64<uint8>>& Paylo
 	NewEntry->References = MoveTemp(Exports);
 	CurrentBytesInSendQueue += TotalPayloadByteCount;
 
-	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("EnqueuePayload NewEntry %u Bytes, %u exports CurrentBytesInSendQueue %u"), Payload->Num(), PackageMapExports.References.Num(), CurrentBytesInSendQueue);
+	UE_LOG_CHUNKEDDATASTREAM_CONN(Verbose, TEXT("EnqueuePayload NewEntry %" INT64_FMT " Bytes, %u exports CurrentBytesInSendQueue %u"), Payload->Num(), PackageMapExports.References.Num(), CurrentBytesInSendQueue);
 
 	ResetExports();
 

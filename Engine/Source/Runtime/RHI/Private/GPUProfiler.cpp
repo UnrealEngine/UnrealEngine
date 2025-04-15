@@ -281,7 +281,7 @@ struct FGPUProfileStatSummary
 			UE_LOG(LogRHI, Log, TEXT("MeshList,TriangleCount,DrawCallCount"));
 			for (auto& Pair : TrianglesPerMesh)
 			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%d,%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
+				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
 			}
 
 			TrianglesPerMaterial.ValueSort([](const FGPUProfileInfoPair& A, const FGPUProfileInfoPair& B){ return A.Triangles > B.Triangles; });
@@ -289,7 +289,7 @@ struct FGPUProfileStatSummary
 			UE_LOG(LogRHI, Log, TEXT("MaterialList,TriangleCount,DrawCallCount"));
 			for (auto& Pair : TrianglesPerMaterial)
 			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%d,%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
+				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
 			}
 
 			TrianglesPerNonMesh.ValueSort([](const FGPUProfileInfoPair& A, const FGPUProfileInfoPair& B){ return A.Triangles > B.Triangles; });
@@ -297,7 +297,7 @@ struct FGPUProfileStatSummary
 			UE_LOG(LogRHI, Log, TEXT("MiscList,TriangleCount,DrawCallCount"));
 			for (auto& Pair : TrianglesPerNonMesh)
 			{
-				UE_LOG(LogRHI, Log, TEXT("%s,%d,%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
+				UE_LOG(LogRHI, Log, TEXT("%s,%" INT64_FMT ",%d"), *Pair.Key, Pair.Value.Triangles, Pair.Value.DrawCalls);
 			}
 
 			// See if we want to call out any particularly interesting matches
@@ -322,7 +322,7 @@ struct FGPUProfileStatSummary
 						}
 					}
 
-					UE_LOG(LogRHI, Log, TEXT("Matching '%s': %d draw calls, with %d tris (%.2f M)"), *InterestingSubstring, InterestingNumDraws, InterestingNumTriangles, InterestingNumTriangles * 1e-6);
+					UE_LOG(LogRHI, Log, TEXT("Matching '%s': %d draw calls, with %" INT64_FMT " tris (%.2f M)"), *InterestingSubstring, InterestingNumDraws, InterestingNumTriangles, InterestingNumTriangles * 1e-6);
 				}
 				UE_LOG(LogRHI, Log, TEXT(""));
 			}

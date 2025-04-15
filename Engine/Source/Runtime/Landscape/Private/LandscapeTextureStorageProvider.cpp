@@ -675,7 +675,7 @@ int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& 
 			if ((DestMip.DataSize != 0) && (DestMip.DataSize != StreamDataSize))
 			{
 				// LogPlayLevel: Error: UAT: [2024.11.08 - 17.09.47:903] [10] LogLandscape : Error : Unexpected data size for landscape mip 0 : expected 0 bytes(512 x 512), has 1048576 bytes(512 x 512 compressed: 0)
-				UE_LOG(LogLandscape, Error, TEXT("Unexpected data size for landscape mip %d : expected %d bytes (%d x %d), has %d bytes (%d x %d compressed: %d)"),
+				UE_LOG(LogLandscape, Error, TEXT("Unexpected data size for landscape mip %d : expected %" UINT64_FMT " bytes (%d x %d), has %" INT64_FMT " bytes (%d x %d compressed: %d)"),
 					StartingMipIndex,
 					DestMip.DataSize, DestMip.SizeX, DestMip.SizeY,
 					StreamDataSize, SourceMip->SizeX, SourceMip->SizeY, SourceMip->bCompressed

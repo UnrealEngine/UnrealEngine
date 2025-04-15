@@ -554,7 +554,7 @@ FDecodeResult FBinkAudioInfo::Decode(const uint8* CompressedData, const int32 Co
 			size_t BlockSize = BlockEnd - BlockBase;
 			if (BlockSize > MaxCompSpaceNeeded + 8) // +8 for max block header size
 			{
-				UE_LOG(LogBinkAudioDecoder, Error, TEXT("BAD! Validated block exceeds header max block size (%d vs %d)"), BlockSize, MaxCompSpaceNeeded);
+				UE_LOG(LogBinkAudioDecoder, Error, TEXT("BAD! Validated block exceeds header max block size (%" SIZE_T_FMT " vs %d)"), BlockSize, MaxCompSpaceNeeded);
 				bErrorStateLatch = true;
 				break;
 			}

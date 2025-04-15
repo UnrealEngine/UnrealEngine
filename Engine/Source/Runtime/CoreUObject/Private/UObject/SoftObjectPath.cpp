@@ -471,7 +471,7 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 	if ((MaxSerializeSize > 0) && (SaveNum > MaxSerializeSize))
 	{
 		Ar.SetCriticalError();
-		UE_LOG(LogCore, Error, TEXT("String is too large (Size: %i, Max: %i)"), SaveNum, MaxSerializeSize);
+		UE_LOG(LogCore, Error, TEXT("String is too large (Size: %i, Max: %" INT64_FMT ")"), SaveNum, MaxSerializeSize);
 		return;
 	}
 

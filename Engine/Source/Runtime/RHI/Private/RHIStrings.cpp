@@ -383,7 +383,7 @@ FString GetTextureCreateFlagsName(ETextureCreateFlags TextureCreateFlags)
 		case ETextureCreateFlags::ReservedResource:					return TEXT("ReservedResource");
 		case ETextureCreateFlags::ImmediateCommit:					return TEXT("ImmediateCommit");
 		}
-		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %x"), TextureCreateFlags);
+		ensureMsgf(false, TEXT("Unexpected texture creation flag bit: %" UINT64_x_FMT), TextureCreateFlags);
 		return TEXT("Unknown");
 	});
 }
