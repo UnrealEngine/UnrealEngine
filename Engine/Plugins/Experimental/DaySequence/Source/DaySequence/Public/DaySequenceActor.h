@@ -402,7 +402,6 @@ public:
 	
 protected:
 	//~ Begin UObject interface
-	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
 	virtual void BeginDestroy() override;
 #if WITH_EDITOR
