@@ -605,7 +605,7 @@ protected:
 
 	/** Used to store cached data & computations between decoupled systems, that can be referenced by name */
 	UPROPERTY(Transient)
-	TObjectPtr<UMoverBlackboard> SimBlackboard;
+	TObjectPtr<UMoverBlackboard> SimBlackboard = nullptr;
 
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */

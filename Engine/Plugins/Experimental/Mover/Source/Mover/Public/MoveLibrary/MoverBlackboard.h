@@ -130,6 +130,9 @@ public:
 	/** Invalidate all objects */
 	void InvalidateAll() { Invalidate(EInvalidationReason::FullReset); }
 
+	// UObject interface
+	virtual void BeginDestroy() override;
+	// End UObject interface
 
 private:
 	TMap<FName, TUniquePtr<BlackboardObject>> ObjectsByName;

@@ -86,6 +86,13 @@ void UMoverComponent::InitializeComponent()
 
 	if (MyWorld && MyWorld->IsGameWorld())
 	{
+		if (SimBlackboard)
+		{
+			SimBlackboard->InvalidateAll();
+		}
+
+		SimBlackboard = NewObject<UMoverBlackboard>(this, TEXT("MoverBlackboard"), RF_Transient);
+
 		FindDefaultUpdatedComponent();
 
 		// Instantiate out sister backend component that will actually talk to the system driving the simulation
@@ -121,6 +128,13 @@ void UMoverComponent::UninitializeComponent()
 		LiaisonAsComp->DestroyComponent();
 		BackendLiaisonComp = nullptr;
 	}
+
+	if (SimBlackboard)
+	{
+		SimBlackboard->InvalidateAll();
+	}
+
+	SimBlackboard = nullptr;
 
 	Super::UninitializeComponent();
 }
@@ -783,8 +797,6 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 bool UMoverComponent::InitMoverSimulation()
 {
 	check(UpdatedComponent);
-
-	SimBlackboard = NewObject<UMoverBlackboard>(this, TEXT("MoverBlackboard"), RF_Transient);
 
 	// Set up FSM and initial movement states
 	ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);

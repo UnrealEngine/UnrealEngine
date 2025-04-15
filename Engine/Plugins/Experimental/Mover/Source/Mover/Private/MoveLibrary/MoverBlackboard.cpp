@@ -23,3 +23,8 @@ void UMoverBlackboard::Invalidate(EInvalidationReason Reason)
 	}
 }
 
+void UMoverBlackboard::BeginDestroy()
+{
+	InvalidateAll();
+	Super::BeginDestroy();
+}
