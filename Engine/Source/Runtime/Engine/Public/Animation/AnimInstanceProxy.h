@@ -15,6 +15,8 @@
 #include "AnimInstanceProxy.generated.h"
 
 class UAnimInstance;
+class UAnimNotify;
+class UAnimNotifyState;
 class UBlendProfile;
 class UBlendSpace;
 class FTokenizedMessage;
