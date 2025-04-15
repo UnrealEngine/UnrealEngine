@@ -109,7 +109,8 @@ bool FScalableFloat::EvaluateCurveAtLevel(float& OutValue, const FRealCurve*& Ou
 				CachedCurve = OutCurve = Curve.GetCurve(ContextString, bWarnIfInvalid);
 				LocalCachedCurveID = GlobalCachedCurveID;
 			}
-			else if (RegistryType.IsValid())
+			// Don't lookup during shutdown as the subsystem may have been deleted
+			else if (RegistryType.IsValid() && !IsEngineExitRequested())
 			{
 				UDataRegistrySubsystem* SubSystem = UDataRegistrySubsystem::Get();
 				if (ensure(SubSystem))
