@@ -335,7 +335,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	else
 	{
 		const FText SuccessMessageText = FText::GetEmpty();
-		const FText FailureMessageText = LOCTEXT("BlueprintGenerationFailed", "No Actor class supported by the MetaHuman pipeline");
+		const FText FailureMessageText = LOCTEXT("NoActorClassSupported", "No Actor class supported by the MetaHuman pipeline");
 		ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
 	}
 }
