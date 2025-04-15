@@ -2525,6 +2525,7 @@ void FVirtualTextureSystem::SubmitRequests(FRHICommandList& RHICmdList, ERHIFeat
 
 void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder)
 {
+	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VirtualTextureSystem_Update);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::FinalizeRequests);
 
 	// Finalize requests
