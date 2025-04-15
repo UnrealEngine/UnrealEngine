@@ -83,6 +83,7 @@ void APCGPartitionActor::PostLoad()
 	for (UPCGComponent* LocalComponent : GetAllLocalPCGComponents())
 	{
 		LocalComponent->MarkAsLocalComponent();
+		LocalComponent->SetGenerationGridSize(PCGGridSize);
 		LocalComponent->ConditionalPostLoad();
 	}
 

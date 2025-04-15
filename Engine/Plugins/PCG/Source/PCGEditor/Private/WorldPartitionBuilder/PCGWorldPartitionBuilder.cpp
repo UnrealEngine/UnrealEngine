@@ -818,6 +818,12 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 	// Do a Bounds expansion to make sure we are generating PCG Components on areas covering their owning actor bounds (which might be a bigger area then the currently loaded cell)
 	TUniquePtr<IWorldPartitionActorLoaderInterface::ILoaderAdapter> LoaderAdapter = FPCGWorldPartitionBuilder::ExpandLoadedBoundsIfNeeded(InWorld, InCellInfo.Bounds, ExpandedBounds, TEXT("Expanded Bounds"));
 	
+	if (LoaderAdapter)
+	{
+		// Update Mappings for new loaded PAs from Expanded Bounds
+		bCellHasChanges |= FPCGWorldPartitionBuilder::UpdatePartitionedActors(InWorld, PartitionedComponents, CellDeletedPackageNames);
+	}
+
 	// Add Components for sub grids
 	TArray<UPCGComponent*> SubGridComponentsToGenerate;
 	TMap<UPCGComponent*, UPCGComponent*> TaskDependencies;
