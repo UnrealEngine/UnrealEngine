@@ -78,7 +78,7 @@ private:
 	UE_API void LockSlow();
 	UE_API void WakeWaitingThread();
 
-	static constexpr bool bUnlockImmediately = false;
+	static constexpr bool bUnlockImmediately = true;
 
 	static constexpr uint8 IsLockedFlag = 1 << 0;
 	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;

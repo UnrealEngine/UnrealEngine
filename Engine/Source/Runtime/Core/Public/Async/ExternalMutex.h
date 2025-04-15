@@ -89,7 +89,7 @@ private:
 	static constexpr uint8 IsLockedFlag = 1 << 0;
 	static constexpr uint8 MayHaveWaitingLockFlag = 1 << 1;
 
-	static constexpr bool bUnlockImmediately = false;
+	static constexpr bool bUnlockImmediately = true;
 
 	std::atomic<uint8>& State;
 };

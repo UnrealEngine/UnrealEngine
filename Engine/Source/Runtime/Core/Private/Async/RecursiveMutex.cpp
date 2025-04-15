@@ -10,7 +10,7 @@
 namespace UE
 {
 
-static constexpr bool bUnlockRecursiveMutexImmediately = false;
+static constexpr bool bUnlockRecursiveMutexImmediately = true;
 
 bool FRecursiveMutex::TryLock()
 {
