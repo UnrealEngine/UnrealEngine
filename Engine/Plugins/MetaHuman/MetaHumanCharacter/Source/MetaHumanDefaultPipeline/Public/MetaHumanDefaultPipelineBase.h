@@ -130,8 +130,14 @@ public:
 		return Specification;
 	}
 
+	virtual const UMetaHumanItemPipeline* GetFallbackItemPipelineForAssetType(const TSoftClassPtr<UObject>& InAssetClass) const override;
+
 private:
 	/** The specification that this pipeline implements */
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterPipelineSpecification> Specification;
+
+	/** Default item pipeline per asset type. Used if wardrobe item doesn't have a pipeline specified */
+	UPROPERTY(EditAnywhere, Category = "Pipeline")
+	TMap<TSoftClassPtr<UObject>, TSubclassOf<UMetaHumanItemPipeline>> DefaultAssetPipelines;
 };

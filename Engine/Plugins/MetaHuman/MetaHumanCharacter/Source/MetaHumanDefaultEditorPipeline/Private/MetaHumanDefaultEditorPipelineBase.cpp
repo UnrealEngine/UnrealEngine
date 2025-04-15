@@ -411,7 +411,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			continue;
 		}
 
-		const UMetaHumanItemPipeline* ItemPipeline = Item.WardrobeItem->GetPipeline();
+		const UMetaHumanItemPipeline* ItemPipeline = nullptr;
+		static_cast<void>(CharacterCollection->TryResolveItemPipeline(FMetaHumanPaletteItemPath(Item.GetItemKey()), ItemPipeline));
+
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
 
 		if (UGroomBindingAsset* GroomBinding = Cast<UGroomBindingAsset>(PrincipalAsset))

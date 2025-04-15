@@ -240,4 +240,17 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }
 
+const UMetaHumanItemPipeline* UMetaHumanDefaultPipelineBase::GetFallbackItemPipelineForAssetType(const TSoftClassPtr<UObject>& InAssetClass) const
+{
+	if (const TSubclassOf<UMetaHumanItemPipeline>* FoundPipelineClass = DefaultAssetPipelines.Find(InAssetClass))
+	{
+		if (*FoundPipelineClass)
+		{
+			return Cast<UMetaHumanItemPipeline>(FoundPipelineClass->GetDefaultObject());
+		}
+	}
+
+	return nullptr;
+}
+
 #undef LOCTEXT_NAMESPACE

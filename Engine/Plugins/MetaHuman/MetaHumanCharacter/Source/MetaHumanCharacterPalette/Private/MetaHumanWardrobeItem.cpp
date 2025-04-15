@@ -59,7 +59,10 @@ void UMetaHumanWardrobeItem::PostEditChangeProperty(FPropertyChangedEvent& Prope
 
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaHumanWardrobeItem, Pipeline))
 	{
-		SetPipeline(Pipeline);
+		if (Pipeline)
+		{
+			SetPipeline(Pipeline);
+		}
 	}
 }
 #endif // WITH_EDITOR

@@ -11,6 +11,7 @@
 #include "GroomComponent.h"
 #include "Logging/StructuredLog.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture.h"
 
 UMetaHumanGroomPipeline::UMetaHumanGroomPipeline()
 {
@@ -158,6 +159,13 @@ void UMetaHumanGroomPipeline::AssembleItem(
 							FPropertyBagPropertyDesc PropertyDesc;
 							PropertyDesc.Name = GroomMaterialParameter.InstanceParameterName;
 
+#if WITH_EDITORONLY_DATA
+							for (const TPair<FName, FString>& ItPair : GroomMaterialParameter.PropertyMetadata)
+							{
+								PropertyDesc.MetaData.Add(FPropertyBagPropertyDescMetaData(ItPair.Key, ItPair.Value));
+							}
+#endif
+
 							// Determine property type from parameter type
 							bool bSuccess = false;
 							switch (GroomMaterialParameter.ParameterType)
@@ -184,6 +192,13 @@ void UMetaHumanGroomPipeline::AssembleItem(
 								case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
 
 								case EMetaHumanRuntimeMaterialParameterType::Texture:
+								{
+									PropertyDesc.ValueType = EPropertyBagPropertyType::Object;
+									PropertyDesc.ValueTypeObject = UTexture::StaticClass();
+
+									FMaterialParameterMetadata Value;
+									bSuccess = AssemblyMaterial->GetParameterValue(EMaterialParameterType::Texture, GroomMaterialParameter.MaterialParameter, Value);
+								}
 
 								case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
 
@@ -243,6 +258,12 @@ void UMetaHumanGroomPipeline::AssembleItem(
 								case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
 
 								case EMetaHumanRuntimeMaterialParameterType::Texture:
+								{
+									UTexture* Value = nullptr;
+									verify(AssemblyMaterial->GetTextureParameterValue(GroomMaterialParameter.MaterialParameter, Value));
+									InstanceParameterOutput.Parameters.SetValueObject(GroomMaterialParameter.InstanceParameterName, Value);
+								}
+								break;
 
 								case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
 
@@ -341,6 +362,16 @@ void UMetaHumanGroomPipeline::SetInstanceParameters(const FInstancedStruct& Para
 			case EMetaHumanRuntimeMaterialParameterType::DoubleVector:
 
 			case EMetaHumanRuntimeMaterialParameterType::Texture:
+			{
+				const TValueOrError<UObject*, EPropertyBagResult> Result = Parameters.GetValueObject(PropertyDesc, UTexture::StaticClass());
+				if (!Result.HasValue())
+				{
+					break;
+				}
+
+				MaterialInstance->SetTextureParameterValueByInfo(Parameter->MaterialParameter, Cast<UTexture>(Result.GetValue()));
+				break;
+			}
 
 			case EMetaHumanRuntimeMaterialParameterType::TextureCollection:
 

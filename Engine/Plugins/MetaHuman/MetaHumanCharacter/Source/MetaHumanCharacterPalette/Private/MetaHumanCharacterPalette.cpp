@@ -10,6 +10,7 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemPath.h"
 #include "MetaHumanWardrobeItem.h"
+#include "MetaHumanCollectionPipeline.h"
 
 #include "Logging/StructuredLog.h"
 
@@ -303,6 +304,18 @@ bool UMetaHumanCharacterPalette::TryResolvePipeline(const FMetaHumanPaletteItemP
 	}
 
 	OutPipeline = Item.WardrobeItem->GetPipeline();
+
+	if (OutPipeline == nullptr)
+	{
+		if (const UMetaHumanCollectionPipeline* CollectionPipeline = Cast<UMetaHumanCollectionPipeline>(GetPalettePipeline()))
+		{
+			if (UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous())
+			{
+				OutPipeline = CollectionPipeline->GetFallbackItemPipelineForAssetType(PrincipalAsset->GetClass());
+			}
+		}
+	}
+
 	return OutPipeline != nullptr;
 }
 

@@ -92,6 +92,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Material")
 	EMetaHumanRuntimeMaterialParameterType ParameterType;
+
+	UPROPERTY(EditAnywhere, Category = "Material")
+	TMap<FName, FString> PropertyMetadata;
 };
 
 UCLASS(Blueprintable, EditInlineNew)
