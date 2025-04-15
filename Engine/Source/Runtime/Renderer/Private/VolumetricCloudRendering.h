@@ -173,7 +173,6 @@ struct FCloudRenderContext
 	FRDGTextureUAVRef DefaultCloudAlphaHoldoutUAV = nullptr;
 
 	FRDGTextureUAVRef ComputeOverlapCloudColorCubeTextureUAVWithoutBarrier = nullptr;
-	FRDGTextureUAVRef ComputeOverlapCloudColorTexture2DUAVWithoutBarrier = nullptr;
 
 	FCloudRenderContext();
 
