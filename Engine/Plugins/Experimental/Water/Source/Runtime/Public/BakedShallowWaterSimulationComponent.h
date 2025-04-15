@@ -7,6 +7,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "BakedShallowWaterSimulationComponent.generated.h"
 
+class AWaterBody;
+
 USTRUCT(BlueprintType)
 struct WATER_API FShallowWaterSimulationGrid
 {
@@ -119,6 +121,10 @@ class UBakedShallowWaterSimulationComponent : public UPrimitiveComponent
 {
 	GENERATED_UCLASS_BODY()
 
+public:
 	UPROPERTY()
 	FShallowWaterSimulationGrid SimulationData;
+
+	UPROPERTY()
+	TSet<TSoftObjectPtr<AWaterBody>> WaterBodies;
 };
