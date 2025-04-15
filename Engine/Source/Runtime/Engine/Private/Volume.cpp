@@ -58,6 +58,13 @@ void AVolume::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 	}
 }
 
+FName AVolume::GetCustomIconName() const
+{
+	// Our parent class ABrush provides a default for all brushes (which includes volumes), but we don't want to use those since all volume types
+	// have custom icons
+	return NAME_None;
+}
+
 #endif // WITH_EDITOR
 
 /** @returns the coarse bounds of this volume */

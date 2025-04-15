@@ -58,6 +58,7 @@ public:
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditImport() override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual FName GetCustomIconName() const override;
 #endif // WITH_EDITOR
 	//End UObject Interface
 
