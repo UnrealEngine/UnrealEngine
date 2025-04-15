@@ -25,8 +25,8 @@ struct FSkeletalMeshLODGroupSettings;
 
 
 //This is the total cloth time split up among multiple computation (updating gpu, updating sim, etc...)
-DECLARE_CYCLE_STAT(TEXT("Cloth Total"), STAT_ClothTotalTime, STATGROUP_Physics);
-DECLARE_CYCLE_STAT(TEXT("Cloth Writeback"), STAT_ClothWriteback, STATGROUP_Physics);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Cloth Total"), STAT_ClothTotalTime, STATGROUP_Physics, ENGINE_API);
+DECLARE_CYCLE_STAT_EXTERN(TEXT("Cloth Writeback"), STAT_ClothWriteback, STATGROUP_Physics, ENGINE_API);
 
 UENUM()
 enum class ESkinCacheUsage : uint8

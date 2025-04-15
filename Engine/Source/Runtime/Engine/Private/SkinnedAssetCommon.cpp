@@ -21,6 +21,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAssetCommon)
 
 
+DEFINE_STAT(STAT_ClothTotalTime);
+DEFINE_STAT(STAT_ClothWriteback);
+
 /*-----------------------------------------------------------------------------
 	FSkeletalMeshLODInfo
 -----------------------------------------------------------------------------*/
