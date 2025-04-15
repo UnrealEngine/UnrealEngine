@@ -323,6 +323,13 @@ static FAutoConsoleVariableRef CVarLandscapeRayTracingVertexLODBias(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarRayTracingLandscapeVertexMask(
+	TEXT("r.RayTracing.Geometry.Landscape.VertexMask"),
+	1,
+	TEXT("If landscape should use vertex mask when building ray tracing dynamic geometry"),
+	FConsoleVariableDelegate::CreateStatic(&OnCVarNeedingRenderStateInvalidationChanged),
+	ECVF_RenderThreadSafe
+);
 
 // ----------------------------------------------------------------------------------
 
@@ -3154,11 +3161,11 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 		}
 	}
 
+	const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
+	const FMaterial& Material = SelectedMaterial->GetMaterialWithFallback(GetScene().GetFeatureLevel(), FallbackMaterialRenderProxyPtr);
+
 	if (GLandscapeRayTracingGeometryDetectTextureStreaming > 0)
 	{
-		const FMaterialRenderProxy* FallbackMaterialRenderProxyPtr = nullptr;
-		const FMaterial& Material = SelectedMaterial->GetMaterialWithFallback(GetScene().GetFeatureLevel(), FallbackMaterialRenderProxyPtr);
-
 		if (Material.GetRenderingThreadShaderMap()->UsesWorldPositionOffset())
 		{
 			const FMaterialRenderProxy* MaterialRenderProxy = FallbackMaterialRenderProxyPtr ? FallbackMaterialRenderProxyPtr : SelectedMaterial;
@@ -3231,6 +3238,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							SectionRayTracingState.RayTracingDynamicVertexBuffer.Release();
 						}
 
+						const bool bAlphaMasked = Material.IsMasked() && (CVarRayTracingLandscapeVertexMask.GetValueOnRenderThread() != 0);
 						Collector.AddRayTracingGeometryUpdate(
 							FRayTracingDynamicGeometryUpdateParams
 							{
@@ -3241,7 +3249,11 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 								(uint32)FMath::Square(RayTracingSectionLODVertCount - 1) * 2,
 								&SectionRayTracingState.Geometry,
 								&SectionRayTracingState.RayTracingDynamicVertexBuffer,
-								true
+								true,
+								0,
+								FMatrix44f::Identity,
+								bAlphaMasked,
+								SharedBuffers->ZeroOffsetIndexBuffers[CurrentLODIndex]->IndexBufferRHI
 							}
 						);
 					}

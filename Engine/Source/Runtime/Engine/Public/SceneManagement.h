@@ -1529,6 +1529,9 @@ struct FRayTracingDynamicGeometryUpdateParams
 
 	uint32 InstanceId = 0;
 	FMatrix44f WorldToInstance = FMatrix44f::Identity;
+
+	bool bAlphaMasked = false;
+	FBufferRHIRef IndexBuffer = nullptr;
 };
 
 struct UE_DEPRECATED(5.5, "Use FRayTracingInstanceCollector instead.") FRayTracingMaterialGatheringContext

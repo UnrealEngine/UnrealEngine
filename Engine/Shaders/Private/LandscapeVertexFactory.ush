@@ -10,6 +10,8 @@
 
 #define VERTEX_FACTORY_MODIFIES_INTERPOLATION 1
 
+#define VF_SUPPORTS_RAYTRACING_VERTEX_MASK 1
+
 // Set by FLightMapTexturePolicy
 #include "/Engine/Generated/UniformBuffers/PrecomputedLightingBuffer.ush"
 #include "LightmapData.ush"

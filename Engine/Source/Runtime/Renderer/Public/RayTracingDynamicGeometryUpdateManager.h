@@ -27,7 +27,7 @@ struct FMeshComputeDispatchCommand
 	FMeshDrawShaderBindings ShaderBindings;
 	TShaderRef<FRayTracingDynamicGeometryConverterCS> MaterialShader;
 
-	uint32 NumMaxVertices;
+	uint32 NumThreads;
 	uint32 NumCPUVertices;
 	FRWBuffer* TargetBuffer;
 };
@@ -91,13 +91,16 @@ private:
 		int32 SegmentOffset = -1;
 	};
 
-	void AddDispatchCommands(const FScene* Scene, 
+	void AddDispatchCommands(FRHICommandListBase& RHICmdList,
+							 const FScene* Scene, 
 	                         const FSceneView* View, 
 	                         const FPrimitiveSceneProxy* PrimitiveSceneProxy, 
 	                         const FRayTracingDynamicGeometryUpdateParams& Params,
 	                         uint32 PrimitiveId,
 							 FRWBuffer* RWBuffer,
+							 uint32 NumVertices,
 							 uint32 VertexBufferOffset,
+							 uint32 VertexBufferSize,
 	                         FRayTracingDynamicGeometryBuildParams& BuildParams);
 	FRWBuffer* AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset);
 
