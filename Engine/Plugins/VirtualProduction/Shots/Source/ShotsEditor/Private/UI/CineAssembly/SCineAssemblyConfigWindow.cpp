@@ -155,6 +155,9 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	}
 
 	CineAssemblyToConfigure->SetSchema(SelectedSchema);
+
+	// The details view needs to be redrawn to show the new metadata fields from the selected schema
+	DetailsView->ForceRefresh();
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeInfoPanel()
@@ -300,10 +303,10 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeDetailsWidget()
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.bHideSelectionTip = true;
 
-	TSharedRef<IDetailsView> DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
+	DetailsView = PropertyEditor.CreateDetailView(DetailsViewArgs);
 	DetailsView->SetObject(CineAssemblyToConfigure, true);
 
-	return DetailsView;
+	return DetailsView.ToSharedRef();
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeNotesWidget()

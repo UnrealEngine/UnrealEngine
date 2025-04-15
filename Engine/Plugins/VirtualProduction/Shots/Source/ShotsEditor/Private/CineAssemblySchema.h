@@ -7,6 +7,43 @@
 
 #include "CineAssemblySchema.generated.h"
 
+/** The types of assembly metadata supported by Cine Assembly Schemas */
+UENUM()
+enum class ECineAssemblyMetadataType : uint8
+{
+	String = 0,
+	Bool,
+	Number,
+	AssetPath,
+	CineAssembly
+};
+
+/** Structure defining a single metadata field that can be associated with an assembly built from this schema, including its type, key, and default value */
+USTRUCT()
+struct FAssemblyMetadataDesc
+{
+	GENERATED_BODY()
+
+	/** Metadata type */
+	UPROPERTY(EditAnywhere, Category = "Metadata")
+	ECineAssemblyMetadataType Type = ECineAssemblyMetadataType::String;
+
+	/** The key associated with this field */
+	UPROPERTY(EditAnywhere, Category = "Metadata")
+	FString Key;
+
+	/** For AssetPath types, the class to restrict the value of this metadata field to */
+	UPROPERTY(EditAnywhere, Category = "Metadata", meta = (AllowAbstract = false, HideViewOptions, EditCondition = "Type == ECineAssemblyMetadataType::AssetPath", EditConditionHides))
+	FSoftClassPath AssetClass;
+
+	/** For CineAssembly types, the schema type to restrict the value of this metadata field to */
+	UPROPERTY(EditAnywhere, Category = "Metadata", meta = (AllowedClasses="/Script/ShotsEditor.CineAssemblySchema", EditCondition = "Type == ECineAssemblyMetadataType::CineAssembly", EditConditionHides))
+	FSoftObjectPath SchemaType;
+
+	/** The default value for this metadata field */
+	TVariant<FString, bool, double> DefaultValue;
+};
+
 /**
  * A template object for building different Cine Assembly types
  */
@@ -19,6 +56,7 @@ public:
 	UCineAssemblySchema();
 
 	//~ Begin UObject overrides
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject overrides
@@ -48,6 +86,10 @@ public:
 	/** The thumbnail image to use for this schema and assemblies built from this schema */
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
+
+	/** List of metadata fields that should be automatically added to assemblies made from this schema */
+	UPROPERTY(EditAnywhere, Category = "Metadata")
+	TArray<FAssemblyMetadataDesc> AssemblyMetadata;
 
 	/** Paths of subsequence assets that should be created for assemblies that use this schema, relative to the path of the top-level assembly */
 	UPROPERTY()

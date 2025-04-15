@@ -5,30 +5,67 @@
 #include "LevelSequence.h"
 
 #include "CineAssemblySchema.h"
+#include "Dom/JsonObject.h"
 
 #include "CineAssembly.generated.h"
 
 /** 
  * A cinematic building block that associates a level sequence with a level
  */
-UCLASS(HideCategories=Animation)
+UCLASS(BlueprintType, HideCategories=Animation)
 class UCineAssembly : public ULevelSequence
 {
 	GENERATED_BODY()
 
 public:
-	UCineAssembly() = default;
+	UCineAssembly();
+
+	friend class SCineAssemblyConfigWindow;
 
 	//~ Begin UObject Interface
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject Interface
 
 	/** Get the base schema for this assembly */
 	const UCineAssemblySchema* GetSchema() const;
 
-	/** Assign the input schema to this assembly (if one has not already been assigned) */
+	/** Get all of the metadata for this assembly as a formatted JSON string */
+	UFUNCTION(BlueprintPure, Category = "Shot Management")
+	FString GetFullMetadataString() const;
+
+	/** Add a string as metadata to this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void AddMetadataAsString(FString InKey, FString InValue);
+
+	/** Add a boolean as metadata to this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void AddMetadataAsBool(FString InKey, bool InValue);
+
+	/** Add a double-precision floating point number as metadata to this assembly */
+	UFUNCTION(BlueprintCallable, Category = "Shot Management")
+	void AddMetadataAsNumber(FString InKey, double InValue);
+
+	/** Get the metadata value for the input key as a string (if it exists) */
+	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
+	bool GetMetadataAsString(FString InKey, FString& OutValue) const;
+
+	/** Get the metadata value for the input key as a boolean (if it exists) */
+	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
+	bool GetMetadataAsBool(FString InKey, bool& OutValue) const;
+
+	/** Get the metadata value for the input key as a double-precision floating-point number (if it exists) */
+	UFUNCTION(BlueprintPure, Category = "Shot Management", meta = (ReturnDisplayName = "FoundKey"))
+	bool GetMetadataAsNumber(FString InKey, double& OutValue) const;
+
+private:
+	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	void SetSchema(UCineAssemblySchema* InSchema);
+
+	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
+	void UpdateInstanceMetadata();
 
 public:
 	/** The level to open before opening this asset in Sequencer */
@@ -36,8 +73,8 @@ public:
 	FSoftObjectPath Level;
 
 	/** User added metadata key/value pairs, which will be added as additional asset registry tags */
-	UPROPERTY(EditAnywhere, Category = "Metadata")
-	TMap<FName, FString> CustomMetadata;
+	UPROPERTY(EditAnywhere, Category = "Instance Metadata")
+	TMap<FName, FString> InstanceMetadata;
 
 	/** User-facing notes about this assembly asset */
 	UPROPERTY()
@@ -50,4 +87,10 @@ private:
 	/** The schema that was used as a base when creating this assembly (can be null if no schema was used) */
 	UPROPERTY()
 	TObjectPtr<UCineAssemblySchema> BaseSchema;
+
+	/** Copy of the keys present in the InstanceMetadata map, used to keep the json representation consistent with the map contents */
+	TArray<FName> InstanceMetadataKeys;
+
+	/** Json object responsible for storing the schema and instance metadata for this assembly */
+	TSharedPtr<FJsonObject> MetadataJsonObject;
 };

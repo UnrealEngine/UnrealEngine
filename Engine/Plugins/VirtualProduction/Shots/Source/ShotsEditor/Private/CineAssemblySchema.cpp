@@ -14,6 +14,15 @@ UCineAssemblySchema::UCineAssemblySchema()
 	ThumbnailBrush->ImageSize = FVector2D(64.0f, 64.0f);
 }
 
+void UCineAssemblySchema::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	for (FAssemblyMetadataDesc& Desc : AssemblyMetadata)
+	{
+		Ar << Desc.DefaultValue;
+	}
+}
+
 void UCineAssemblySchema::PostLoad()
 {
 	Super::PostLoad();

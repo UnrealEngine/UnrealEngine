@@ -6,6 +6,7 @@
 
 #include "CineAssembly.h"
 #include "CineAssemblySchema.h"
+#include "IDetailsView.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWindow.h"
 
@@ -63,6 +64,9 @@ private:
 private:
 	/** Switcher that controls which tab widget is currently visible */
 	TSharedPtr<SWidgetSwitcher> TabSwitcher;
+
+	/** Details View displaying the reflected properties of the Cine Assembly being configured */ 
+	TSharedPtr<IDetailsView> DetailsView;
 
 	/** Whether a new asset should be created after closing this window */
 	bool bShouldCreateNewAsset = false;

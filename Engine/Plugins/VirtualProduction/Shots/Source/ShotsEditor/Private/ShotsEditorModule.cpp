@@ -3,6 +3,9 @@
 #include "Modules/ModuleManager.h"
 
 #include "CineAssembly.h"
+#include "CineAssemblySchema.h"
+#include "CineAssemblyCustomization.h"
+#include "CineAssemblyMetadataCustomization.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -47,6 +50,16 @@ void FShotsEditorModule::StartupModule()
 	PropertyEditorModule.RegisterCustomClassLayout(
 		UProductionSettings::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FProductionSettingsCustomization::MakeInstance)
+	);
+
+	PropertyEditorModule.RegisterCustomClassLayout(
+		UCineAssembly::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCineAssemblyCustomization::MakeInstance)
+	);
+
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		FAssemblyMetadataDesc::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCineAssemblyMetadataCustomization::MakeInstance)
 	);
 
 	// Add a new entry to the Tools->Cinematics menu to spawn the Production Wizard
