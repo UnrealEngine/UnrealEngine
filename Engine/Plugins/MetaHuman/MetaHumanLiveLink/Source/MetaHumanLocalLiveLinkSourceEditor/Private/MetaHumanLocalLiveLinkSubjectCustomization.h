@@ -4,6 +4,8 @@
 
 #include "IDetailCustomization.h"
 
+#include "Styling/SlateTypes.h"
+
 
 
 class FMetaHumanLocalLiveLinkSubjectCustomization : public IDetailCustomization
@@ -13,4 +15,8 @@ public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
+
+private:
+
+	FTextBlockStyle ButtonTextStyle;
 };

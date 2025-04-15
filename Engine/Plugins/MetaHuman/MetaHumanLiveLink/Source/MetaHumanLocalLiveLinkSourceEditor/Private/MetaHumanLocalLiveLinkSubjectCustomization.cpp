@@ -35,6 +35,9 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 		return;
 	}
 
+	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
+	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
+
 	// Only create the monitor widget if derived class of the settings has not already created it
 	TArray<FName> CategoryNames;
 	InDetailBuilder.GetCategoryNames(CategoryNames);
@@ -67,6 +70,7 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 		[
 			SNew(SButton)
 			.Text(LOCTEXT("RemoveSubject", "Remove Subject"))
+			.TextStyle(&ButtonTextStyle)
 			.OnClicked_Lambda([Settings]()
 			{
 				Settings->Subject->RemoveSubject();
@@ -108,7 +112,12 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 		]
 		.ValueContent()
 		[
-			ValueWidget.ToSharedRef()
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->State);
+			})
 		];
 
 	TSharedRef<IPropertyHandle> StateLEDProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, StateLED));
@@ -116,6 +125,49 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 	check(StateLEDRow);
 
 	StateLEDRow->Visibility(EVisibility::Hidden);
+
+	TSharedRef<IPropertyHandle> FrameProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, Frame));
+	IDetailPropertyRow* FrameRow = InDetailBuilder.EditDefaultProperty(FrameProperty);
+	check(FrameRow);
+
+	FrameRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	FrameRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->Frame);
+			})
+		];
+
+	TSharedRef<IPropertyHandle> FPSProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLocalLiveLinkSubjectSettings, FPS));
+	IDetailPropertyRow* FPSRow = InDetailBuilder.EditDefaultProperty(FPSProperty);
+	check(FPSRow);
+
+	FPSRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	FPSRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->FPS);
+			})
+		];
+
 }
 
 #undef LOCTEXT_NAMESPACE

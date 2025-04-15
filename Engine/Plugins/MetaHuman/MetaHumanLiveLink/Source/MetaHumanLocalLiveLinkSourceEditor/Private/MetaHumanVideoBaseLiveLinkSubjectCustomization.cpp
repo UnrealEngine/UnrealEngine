@@ -92,6 +92,69 @@ void FMetaHumanVideoBaseLiveLinkSubjectCustomization::CustomizeDetails(IDetailLa
 				}
 			})
 		];
+
+	TSharedRef<IPropertyHandle> ConfidenceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanVideoBaseLiveLinkSubjectSettings, Confidence));
+	IDetailPropertyRow* ConfidenceRow = InDetailBuilder.EditDefaultProperty(ConfidenceProperty);
+	check(ConfidenceRow);
+
+	ConfidenceRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	ConfidenceRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->Confidence);
+			})
+		];
+
+	TSharedRef<IPropertyHandle> ResProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanVideoBaseLiveLinkSubjectSettings, Resolution));
+	IDetailPropertyRow* ResRow = InDetailBuilder.EditDefaultProperty(ResProperty);
+	check(ResRow);
+
+	ResRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	ResRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->Resolution);
+			})
+		];
+
+	TSharedRef<IPropertyHandle> DroppingProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanVideoBaseLiveLinkSubjectSettings, Dropping));
+	IDetailPropertyRow* DroppingRow = InDetailBuilder.EditDefaultProperty(DroppingProperty);
+	check(DroppingRow);
+
+	DroppingRow->GetDefaultWidgets(NameWidget, ValueWidget);
+
+	DroppingRow->CustomWidget()
+		.NameContent()
+		[
+			NameWidget.ToSharedRef()
+		]
+		.ValueContent()
+		[
+			SNew(STextBlock)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+			.Text_Lambda([Settings]()
+			{
+				return FText::FromString(Settings->Dropping);
+			})
+		];
 }
 
 #undef LOCTEXT_NAMESPACE

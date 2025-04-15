@@ -27,6 +27,9 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 	check(Objects.Num() == 1);
 	UMetaHumanLiveLinkSubjectSettings* Settings = Cast<UMetaHumanLiveLinkSubjectSettings>(Objects[0]);
 
+	ButtonTextStyle = FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("ButtonText");
+	ButtonTextStyle.SetFont(IDetailLayoutBuilder::GetDetailFont());
+
 	TSharedRef<IPropertyHandle> CaptureNeutralsProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanLiveLinkSubjectSettings, CaptureNeutralsProperty));
 	IDetailPropertyRow* CaptureNeutralsRow = InDetailBuilder.EditDefaultProperty(CaptureNeutralsProperty);
 	check(CaptureNeutralsRow);
@@ -39,6 +42,8 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 		.ValueContent()
 		[
 			SNew(SButton)
+			.TextStyle(&ButtonTextStyle)
+			.ToolTipText(LOCTEXT("CaptureNeutralsTooltip", "Capture a frame with both a neutral facial expression and neutral head position"))
 			.Text_Lambda([Settings]()
 			{
 				int32 MaxFrameCountdown = FMath::Max(Settings->CaptureNeutralFrameCountdown, Settings->CaptureNeutralHeadTranslationCountdown);
@@ -71,6 +76,8 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 		.ValueContent()
 		[
 			SNew(SButton)
+			.TextStyle(&ButtonTextStyle)
+			.ToolTipText(LOCTEXT("CaptureNeutralTooltip", "Capture a frame with a neutral facial expression"))
 			.Text_Lambda([Settings]()
 			{
 				if (Settings->CaptureNeutralFrameCountdown == -1)
@@ -101,11 +108,13 @@ void FMetaHumanLiveLinkSubjectSettingsCustomization::CustomizeDetails(IDetailLay
 		.ValueContent()
 		[
 			SNew(SButton)
+			.TextStyle(&ButtonTextStyle)
+			.ToolTipText(LOCTEXT("CaptureNeutralHeadTranslationTooltip", "Capture a frame where the head is located in a neutral position"))
 			.Text_Lambda([Settings]()
 			{
 				if (Settings->CaptureNeutralHeadTranslationCountdown == -1)
 				{ 
-					return LOCTEXT("CaptureNeutral", "Capture Neutral");
+					return LOCTEXT("CaptureNeutralHeadTranslation", "Capture Neutral");
 				}
 				else
 				{
