@@ -1063,12 +1063,6 @@ public:
 	float GlobalScreenPercentageFraction;
 
 	/**
-	* Whether the auto exposure render pass is enabled in the settings.  Needs to be set on ALL passes, so the other passes know to look for the results from the exposure pass.
-	* The exposure rendering itself runs with the first tile.
-	*/
-	bool bAutoExposureRenderPass;
-
-	/**
 	* Whether the auto exposure pass is an omnidirectional cube capture pass, useful for panoramic rendering.  Only set for the actual exposure pass!
 	*/
 	bool bAutoExposureCubePass;

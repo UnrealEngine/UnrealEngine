@@ -123,6 +123,41 @@ FIntPoint UMoviePipelineDeferredPassBase::GetOverscannedResolutionForCamera(cons
 	return UMoviePipelineBlueprintLibrary::GetOverscannedResolution(PrimaryConfig, CurrentShot, CameraOverscan);
 }
 
+bool UMoviePipelineDeferredPassBase::GetManualExposureEnabledForCamera(const int32 InCameraIndex) const
+{
+	UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()];
+
+	if (GetNumCamerasToRender() == 1)
+	{
+		APlayerCameraManager* PlayerCameraManager = GetPipeline()->GetWorld()->GetFirstPlayerController()->PlayerCameraManager;
+
+		// By design, we don't use PlayerCameraManager->GetCameraCacheView() or PlayerCameraManager->ViewTarget.POV, as these cached
+		// values haven't been initialized at the beginning of the first tick where the movie passes are initialized.  Instead, we
+		// need to pull values from the component on the target actor.
+		if (PlayerCameraManager->ViewTarget.Target)
+		{
+			UCameraComponent* CameraComponent = MovieSceneHelpers::CameraComponentFromActor(PlayerCameraManager->ViewTarget.Target);
+			if (CameraComponent && CameraComponent->PostProcessBlendWeight > 0.0f && CameraComponent->PostProcessSettings.bOverride_AutoExposureMethod)
+			{
+				return CameraComponent->PostProcessSettings.AutoExposureMethod == AEM_Manual;
+			}
+		}
+	}
+	else
+	{
+		FMinimalViewInfo CameraViewInfo;
+		UCameraComponent* CameraComponent;
+		GetPipeline()->GetSidecarCameraData(CurrentShot, InCameraIndex, CameraViewInfo, &CameraComponent);
+
+		if (CameraViewInfo.PostProcessBlendWeight > 0.0f && CameraViewInfo.PostProcessSettings.bOverride_AutoExposureMethod)
+		{
+			return CameraViewInfo.PostProcessSettings.AutoExposureMethod == AEM_Manual;
+		}
+	}
+
+	return false;
+}
+
 FMoviePipelineRenderPassMetrics UMoviePipelineDeferredPassBase::GetRenderPassMetricsForCamera(const int32 InCameraIndex, const FMoviePipelineRenderPassMetrics& InSampleState) const
 {
 	// Add per-camera custom backbuffer size support here.
@@ -251,7 +286,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 			CameraData.SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
 		}
 
-		if (HighResSettings->bAutoExposureRenderPass && HighResTileCount > 1 && bRenderMainPass)
+		if (HighResTileCount > 1 && bRenderMainPass && !GetManualExposureEnabledForCamera(CamIndex))
 		{
 			// Add view state for auto-exposure render pass
 			FMultiCameraViewStateData::FPerTile& PerTile = CameraData.TileData.FindOrAdd(FIntPoint(-1, -1));
@@ -566,8 +601,11 @@ void UMoviePipelineDeferredPassBase::RenderSample_GameThreadImpl(const FMoviePip
 		// Main Render Pass
 		if (bRenderMainPass)
 		{
+			// We have an auto-exposure pass if we allocated a view state for it
+			bool bHasAutoExposurePass = CameraViewStateData.Num() && CameraViewStateData[0].TileData.Contains(FIntPoint(-1, -1));
+
 			// Auto-exposure pass is rendered only for the first tile and sample, actual pass is always rendered
-			bool bAutoExposurePass = InSampleState.bAutoExposureRenderPass && InSampleState.TileIndexes.X == 0 && InSampleState.TileIndexes.Y == 0 && InSampleState.TemporalSampleIndex == 0 && InSampleState.SpatialSampleIndex == 0;
+			bool bAutoExposurePass = bHasAutoExposurePass && InSampleState.TileIndexes.X == 0 && InSampleState.TileIndexes.Y == 0 && InSampleState.TemporalSampleIndex == 0 && InSampleState.SpatialSampleIndex == 0;
 			bool bActualPass = true;
 
 			while (bAutoExposurePass || bActualPass)
@@ -1126,8 +1164,8 @@ void UMoviePipelineDeferredPassBase::PostRendererSubmission(const FMoviePipeline
 
 bool UMoviePipelineDeferredPassBase::IsAutoExposureAllowed(const FMoviePipelineRenderPassMetrics& InSampleState) const
 {
-	// High-res tiling supports auto-exposure, if the auto exposure render pass is enabled.
-	return !(InSampleState.GetTileCount() > 1) || InSampleState.bAutoExposureRenderPass;
+	// For high-res tiling, check if a view state exists for auto-exposure, with key {-1,-1}
+	return (InSampleState.GetTileCount() == 1) || (CameraViewStateData.Num() && CameraViewStateData[0].TileData.Contains(FIntPoint(-1, -1)));
 }
 
 #if WITH_EDITOR

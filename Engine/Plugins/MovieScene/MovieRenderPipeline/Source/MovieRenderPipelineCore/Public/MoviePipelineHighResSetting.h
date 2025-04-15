@@ -23,7 +23,7 @@ public:
 		, bOverrideSubSurfaceScattering(false)
 		, BurleySampleCount(64)
 		, bAllocateHistoryPerTile(true)
-		, bAutoExposureRenderPass(true)
+		, bSystemMemoryMirror(false)
 	{
 	}
 	
@@ -51,10 +51,6 @@ public:
 			if (FMath::IsNearlyEqual(OverlapRatio, 0.f))
 			{
 				ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_OverlapNeeded", "Increase the overlap amount to avoid seams in the final image. More overlap results in longer renders so start at 0.1 and increase as needed."));
-			}
-			if (!bAutoExposureRenderPass)
-			{
-				ValidationResults.Add(NSLOCTEXT("MovieRenderPipeline", "HighRes_ManualExposureNeeded", "Use Manual Camera Exposure /w Exposure Compensation when the Auto Exposure Render Pass is disabled."));
 			}
 			ValidationState = EMoviePipelineValidationState::Warnings;
 		}
@@ -206,20 +202,14 @@ public:
 	int32 BurleySampleCount;
 	
 	/*
-	* If true, allocate a unique history for each tile. This is needed to make some render features work, but should be disabled
-	* when dealing with extremely large resolutions as you will spend all of your GPU memory on history buffers.
+	* If true, allocate a unique history for each tile. This is needed to make some render features work, including auto-exposure and Lumen,
+	* but should be disabled when dealing with extremely large resolutions as you will spend all of your GPU memory on history buffers.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
 	bool bAllocateHistoryPerTile;
 
 	/*
-	* If true, auto-exposure is generated from a separate low resolution full screen pass, allowing it to be used with tiling.
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
-	bool bAutoExposureRenderPass;
-
-	/*
-	* If true, persistent data per high resolution tile is mirrored to system memory, allowing higher resolutions, but increasing render time.
+	* If true, persistent GPU data per high resolution tile is mirrored to system memory, allowing higher resolutions, but increasing render time.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
 	bool bSystemMemoryMirror;

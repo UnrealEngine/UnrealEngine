@@ -16,6 +16,7 @@
 #include "OpenColorIODisplayExtension.h"
 #include "TextureResource.h"
 #include "SceneUtils.h"
+#include "Camera/CameraComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePanoramicPass)
 
@@ -28,7 +29,7 @@ UMoviePipelinePanoramicPass::UMoviePipelinePanoramicPass()
 	, EyeSeparation(6.5f)
 	, EyeConvergenceDistance(EyeSeparation * 30.f)
 	, bAllocateHistoryPerPane(false)
-	, bAutoExposureRenderPass(true)
+	, bSystemMemoryMirror(false)
 	, bHasWarnedSettings(false)
 {
 	PassIdentifier = FMoviePipelinePassIdentifier("Panoramic");
@@ -128,6 +129,11 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 	int32 NumPanoramicPanes = NumPanes * StereoMultiplier;
 	if (bAllocateHistoryPerPane)
 	{
+		if (bSystemMemoryMirror)
+		{
+			SystemMemoryMirror = FSceneViewStateInterface::SystemMemoryMirrorAllocate();
+		}
+
 		OptionalPaneViewStates.SetNum(NumPanoramicPanes);
 
 		for (int32 Index = 0; Index < OptionalPaneViewStates.Num(); Index++)
@@ -135,7 +141,20 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 			OptionalPaneViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
 		}
 
-		if (bAutoExposureRenderPass && ComputeAutoExposureCubeCaptureSize(PaneResolution) > 0)
+		bool bManualExposureEnabled = false;
+
+		APlayerCameraManager* PlayerCameraManager = GetPipeline()->GetWorld()->GetFirstPlayerController()->PlayerCameraManager;
+		if (PlayerCameraManager->ViewTarget.Target)
+		{
+			UCameraComponent* CameraComponent = MovieSceneHelpers::CameraComponentFromActor(PlayerCameraManager->ViewTarget.Target);
+			if (CameraComponent && CameraComponent->PostProcessBlendWeight > 0.0f && CameraComponent->PostProcessSettings.bOverride_AutoExposureMethod)
+			{
+				bManualExposureEnabled = CameraComponent->PostProcessSettings.AutoExposureMethod == AEM_Manual;
+			}
+		}
+
+		// Set up view states for the auto-exposure cube map pass, if manual exposure isn't enabled
+		if (!bManualExposureEnabled && ComputeAutoExposureCubeCaptureSize(PaneResolution) > 0)
 		{
 			AutoExposureViewStates.SetNum(CubeFace_MAX);
 
@@ -579,7 +598,6 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 			for (int32 EyeLoopIndex = 0; EyeLoopIndex < NumEyeRenders; EyeLoopIndex++)
 			{
 				FMoviePipelineRenderPassMetrics InOutSampleState = InSampleState;
-				InOutSampleState.bAutoExposureRenderPass = AutoExposureViewStates.Num() > 0;
 
 				// Construct a pane that will be attached to the render information
 				FPanoPane Pane;
@@ -608,6 +626,14 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 				// Copy the backbufffer size we actually allocated the texture at into the Pane, instead of using
 				// the global output resolution, which is the final image size.
 				Pane.Resolution = PaneResolution;
+
+				// Optional system memory mirroring
+				if (bAllocateHistoryPerPane && bSystemMemoryMirror)
+				{
+					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
+					check(SceneViewState);
+					SceneViewState->SystemMemoryMirrorRestore(SystemMemoryMirror.Get());
+				}
 
 				// Create the View Family for this render. This will only contain one view to better fit into the existing
 				// architecture of MRQ we have. Calculating the view family requires calculating the FSceneView itself which
@@ -648,6 +674,14 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 
 				// Schedule a readback and then high-res accumulation.
 				ScheduleReadbackAndAccumulation(InOutSampleState, Pane, Canvas);
+
+				// Optional system memory mirroring
+				if (bAllocateHistoryPerPane && bSystemMemoryMirror)
+				{
+					FSceneViewStateInterface* SceneViewState = GetSceneViewStateInterface(&Pane);
+					check(SceneViewState);
+					SceneViewState->SystemMemoryMirrorBackup(SystemMemoryMirror.Get());
+				}
 			}
 		}
 	}

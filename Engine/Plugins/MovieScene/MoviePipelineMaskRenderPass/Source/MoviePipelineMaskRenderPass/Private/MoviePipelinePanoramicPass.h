@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MoviePipelineImagePassBase.h"
+#include "Templates/PimplPtr.h"
 #include "MoviePipelinePanoramicPass.generated.h"
 
 class FCanvas;
@@ -12,6 +13,7 @@ struct FImageOverlappedAccumulator;
 class FSceneViewFamily;
 class FSceneView;
 struct FAccumulatorPool;
+struct FSceneViewStateSystemMemoryMirror;
 
 struct FPanoPane : public UMoviePipelineImagePassBase::IViewCalcPayload
 {
@@ -192,17 +194,16 @@ public:
 	
 	/**
 	* Should we store the render scene history per individual render? This can consume a great deal of memory with many renders,
-	* but enables TAA and other history-based effects (denoisers, etc.) to work.
+	* but enables TAA and other history-based effects (denoisers, auto-exposure, Lumen, etc.) to work.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings")
 	bool bAllocateHistoryPerPane;
 
 	/*
-	* If true, auto-exposure is generated from a separate low resolution cube render pass, allowing it to be used with panoramic rendering.
-	* Requires "Allocate History Per Pane".
+	* If true, persistent GPU data per panoramic pane is mirrored to system memory, allowing higher resolutions, but increasing render time.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "Panoramic Settings", meta = (editcondition = "bAllocateHistoryPerPane"))
-	bool bAutoExposureRenderPass;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Render Settings")
+	bool bSystemMemoryMirror;
 
 protected:
 	TSharedPtr<FAccumulatorPool, ESPMode::ThreadSafe> AccumulatorPool;
@@ -218,4 +219,6 @@ protected:
 
 	TSharedPtr<MoviePipeline::IMoviePipelineOutputMerger> PanoramicOutputBlender;
 	bool bHasWarnedSettings;
+
+	TPimplPtr<FSceneViewStateSystemMemoryMirror> SystemMemoryMirror;
 };
