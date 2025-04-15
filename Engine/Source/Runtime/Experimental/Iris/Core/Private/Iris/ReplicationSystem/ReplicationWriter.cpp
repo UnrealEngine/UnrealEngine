@@ -101,7 +101,7 @@ static FAutoConsoleVariableRef CvarAllowSendStateWithEndReplicationForSubObjects
 // -1 = Allow them to be queued for next tick, 
 // 0  = Always drop at the end of the tick
 // >0 = Drop and log the count if we have more queued ordered unreliable than GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick
-static int32 GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick = 1;
+static int32 GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick = -1;
 static FAutoConsoleVariableRef CvarMaxUnsentOrderedUnreliableAttachmentAtEndOfTick(TEXT("net.Iris.ReplicationWriter.MaxUnsentOrderedUnreliableAttachmentAtEndOfTick"), GMaxUnsentOrderedUnreliableAttachmentAtEndOfTick, TEXT("Drop unsent ordered unreliable attachments at the end of the tick, -1 means that that we allow them to be queued for next tick, 0 or greater means that we will drop if we have more queued unreliable attachment than the set value at the end of the tick"));
 
 static const FName NetError_ObjectStateTooLarge("Object state is too large to be split.");
