@@ -811,8 +811,6 @@ public:
 
 	static ENGINE_API void ForceLoadMembers(UObject* InObject, const UBlueprint* InBlueprint);
 
-	static void ForceLoadGraph(UObject* Object);
-
 	static ENGINE_API bool ValidateGeneratedClass(const UClass* InClass);
 
 	/** Find the object in the TemplateObjects array with the supplied name */
@@ -898,6 +896,7 @@ private:
 	/** Sets the current object being debugged */
 	ENGINE_API void DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister);
 	
+	static void ForceLoadGraph(UObject* Object);
 public:
 
 	/** @return the current object being debugged, which can be nullptr */

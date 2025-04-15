@@ -2270,6 +2270,17 @@ void FBlueprintCompilationManagerImpl::GatherArchetypesRequiringPostload(TConstA
 			RF_NewerVersionExists|RF_Transient, 
 			EInternalObjectFlags::Garbage);
 			
+		// intentional append, inner objects will form a dag:
+		for(int32 I = 0; I < ArchetypeObjects.Num(); ++I)
+		{
+			GetObjectsWithOuter(
+				ArchetypeObjects[I], 
+				ArchetypeObjects, 
+				true, 
+				RF_NewerVersionExists|RF_Transient, 
+				EInternalObjectFlags::Garbage);
+		}
+
 		// filter out non-archetype instances, note that WidgetTrees and some component
 		// archetypes do not have RF_ArchetypeObject or RF_InheritableComponentTemplate so
 		// we simply detect that they are outered to a UClass or UBlueprint and assume that 
