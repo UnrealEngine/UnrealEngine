@@ -1,3 +1,5 @@
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Tests/AutomationCommon.h"
@@ -7,8 +9,6 @@
 #include "GameFeaturePluginStateMachine.h"
 #include "GameFeaturesSubsystem.h"
 #include "GameFeatureTypes.h"
-
-#if WITH_DEV_AUTOMATION_TESTS
 
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FWaitForTrue, bool*, bVariableToWaitFor);
 bool FWaitForTrue::Update()
@@ -277,4 +277,4 @@ bool FGameFeatureSubsystemTestGetGameFeatureData::RunTest(const FString& Paramet
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
