@@ -598,12 +598,28 @@ private:
 	/**
 	 * Handles a high resolution texture request failure
 	 */
-	void OnHighResultionTexturseRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+	void OnHighResolutionTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey);
 
 	/**
 	 * Updates the progress of the texture download notification
 	 */
 	void OnHighResolutionTexturesProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Handles a high resolution body texture response.
+	* Stores the new textures in the character and update any live character actors
+	*/
+	void OnHighResolutionBodyTexturesRequestCompleted(TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Handles a high resolution body texture request failure
+	 */
+	void OnHighResolutionBodyTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey);
+
+	/**
+	 * Updates the progress of the body texture download notification
+	 */
+	void OnHighResolutionBodyTexturesProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey);
 
 public:
 	//

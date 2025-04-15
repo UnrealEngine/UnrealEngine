@@ -76,7 +76,6 @@ void FMetaHumanCharacterGeneratedAssets::RemoveAssetMetadata(TNotNull<const UObj
 void FMetaHumanCharacterSkinTextureSet::Append(const FMetaHumanCharacterSkinTextureSet& InOther)
 {
 	Face.Append(InOther.Face);
-	Chest.Append(InOther.Chest);
 	Body.Append(InOther.Body);
 }
 
@@ -85,7 +84,6 @@ FMetaHumanCharacterSkinTextureSet FMetaHumanCharacterSkinTextureSoftSet::LoadTex
 	return FMetaHumanCharacterSkinTextureSet
 	{
 		.Face = UE::MetaHuman::LoadTextures(Face),
-		.Chest = UE::MetaHuman::LoadTextures(Chest),
 		.Body = UE::MetaHuman::LoadTextures(Body)
 	};
 }

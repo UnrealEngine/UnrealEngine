@@ -63,11 +63,6 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	 * Returns the material parameter name for the a given synthesized texture type
 	 */
-	METAHUMANCHARACTEREDITOR_API static FName GetChestTextureParameterName(EChestTextureType InTextureType);
-
-	/**
-	 * Returns the material parameter name for the a given synthesized texture type
-	 */
 	METAHUMANCHARACTEREDITOR_API static FName GetBodyTextureParameterName(EBodyTextureType InTextureType);
 
 	static const FName EyeLeftSlotName;

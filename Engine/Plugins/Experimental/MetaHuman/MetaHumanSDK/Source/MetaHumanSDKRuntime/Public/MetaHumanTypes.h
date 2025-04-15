@@ -31,30 +31,22 @@ enum class EFaceTextureType : uint8
 ENUM_RANGE_BY_COUNT(EFaceTextureType, EFaceTextureType::Count);
 
 UENUM()
-enum class EChestTextureType : uint8
-{
-	Basecolor = 0				UMETA(DisplayName = "Base Color"),
-	Normal						UMETA(DisplayName = "Normal"),
-	Roughness					UMETA(DisplayName = "Roughness"),
-	Cavity						UMETA(DisplayName = "Cavity"),
-
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EChestTextureType, EChestTextureType::Count);
-
-UENUM()
 enum class EBodyTextureType : uint8
 {
-	Basecolor = 0				UMETA(DisplayName = "Base Color"),
-	Normal,
-	Roughness,
-	Cavity,
-	UnderwearMask,
-	Color_UNDERWEAR				UMETA(DisplayName = "Underwear Color"),
+	Body_Basecolor = 0				UMETA(DisplayName = "Body Base Color"),
+	Body_Normal						UMETA(DisplayName = "Body Normal"),
+	Body_Cavity						UMETA(DisplayName = "Body Cavity"),
+	Body_Underwear_Basecolor		UMETA(DisplayName = "Body Underwear Base Color"),
+	Body_Underwear_Normal			UMETA(DisplayName = "Body Underwear Normal"),
+	Body_Underwear_Mask				UMETA(DisplayName = "Body Underwear Mask"),
+	Chest_Basecolor					UMETA(DisplayName = "Chest Base Color"),
+	Chest_Normal					UMETA(DisplayName = "Chest Normal"),
+	Chest_Cavity					UMETA(DisplayName = "Chest Cavity"),
+	Chest_Underwear_Basecolor		UMETA(DisplayName = "Chest Underwear Base Color"),
+	Chest_Underwear_Normal			UMETA(DisplayName = "Chest Underwear Normal"),
 
 	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
+};ENUM_RANGE_BY_COUNT(EBodyTextureType, EBodyTextureType::Count);
 
 UENUM()
 enum class EMetaHumanQualityLevel : uint8

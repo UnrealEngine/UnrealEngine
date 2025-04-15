@@ -22,31 +22,48 @@ struct FMetaHumanCharacterEditorCloudRequests
 	// A request to obtain high resolution textures
 	TSharedPtr<UE::MetaHuman::FFaceTextureSynthesisServiceRequest> TextureSynthesis;
 
+	// A request to obtain high resolution body textures
+	TSharedPtr<UE::MetaHuman::FBodyTextureSynthesisServiceRequest> BodyTextures;
+	
 	// A request to auto rig a character
 	TSharedPtr<UE::MetaHuman::FAutoRigServiceRequest> AutoRig;
 
 	// The start time of the texture synthesis request
 	double TextureSynthesisStartTime = 0.0f;
 
+	// The start time of the body texture request
+	double BodyTextureStartTime = 0.0f;
+
 	// The start time of the auto rig request
 	double AutoRiggingStartTime = 0.0f;
 
 	// Handle used to update the progress on the texture download
 	FProgressNotificationHandle TextureSynthesisProgressHandle;
+	
+	// Handle used to update the progress on the body texture download
+	FProgressNotificationHandle BodyTextureProgressHandle;
 
 	// Handle used to update the progress of an auto rigging request
 	FProgressNotificationHandle AutoRiggingProgressHandle;
 
+	// Permanent notification item displayed while downloading high resolution textures
+	TWeakPtr<SNotificationItem> TextureSynthesisNotificationItem;
+
+	// Permanent notification item displayed while downloading high resolution body textures
+	TWeakPtr<SNotificationItem> BodyTextureNotificationItem;
+
 	// Permanent notification item displayed while the auto rigging request is live
 	TWeakPtr<SNotificationItem> AutoRiggingNotificationItem;
-
-	// Permanent notification item displayed while downloading high resolution textures
-	TWeakPtr<SNotificationItem> TextureSynthesisNoficationItem;
 
 	/**
 	* Marks the texture synthesis request as finished and reset all of the state associated with it
 	*/
 	void TextureSynthesisRequestFinished();
+
+	/**
+	* Marks the body texture request as finished and reset all of the state associated with it
+	*/
+	void BodyTextureRequestFinished();
 
 	/**
 	* Marks the auto rigging request as finished and reset all of the state associated with it
@@ -77,4 +94,10 @@ struct FMetaHumanCharacterEditorCloudRequests
 		const class FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
 		TSharedRef<struct FMetaHumanCharacterEditorData> InCharacterData,
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
+
+	// template<class HighFrequenceData>
+	// static bool GenerateBodyOrChestTexturesFromResponse(
+	// 	TSharedPtr<UE::MetaHuman::FHighFrequenceData> InResponse,
+	// 	TSharedRef<struct FMetaHumanCharacterEditorData> InCharacterData,
+	// 	TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter);
 };

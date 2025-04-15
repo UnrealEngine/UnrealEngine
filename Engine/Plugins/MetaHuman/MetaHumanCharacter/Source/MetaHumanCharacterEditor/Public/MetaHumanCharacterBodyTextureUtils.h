@@ -14,7 +14,6 @@ public:
 	/**
 	 * Utilities to get the default chest and body textures
 	 */
-	METAHUMANCHARACTEREDITOR_API static TMap<EChestTextureType, TObjectPtr<class UTexture2D>> GetChestTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
 	METAHUMANCHARACTEREDITOR_API static TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> GetBodyTextures(const FMetaHumanCharacterSkinProperties& InSkinProperties);
 
 	/**

@@ -91,7 +91,15 @@ void FMetaHumanCharacterEditorCloudRequests::TextureSynthesisRequestFinished()
 	TextureSynthesis.Reset();
 	TextureSynthesisStartTime = 0.0f;
 	TextureSynthesisProgressHandle.Reset();
-	TextureSynthesisNoficationItem.Reset();
+	TextureSynthesisNotificationItem.Reset();
+}
+
+void FMetaHumanCharacterEditorCloudRequests::BodyTextureRequestFinished()
+{
+	BodyTextures.Reset();
+	BodyTextureStartTime = 0.0f;
+	BodyTextureProgressHandle.Reset();
+	BodyTextureNotificationItem.Reset();
 }
 
 void FMetaHumanCharacterEditorCloudRequests::AutoRiggingRequestFinished()
@@ -104,7 +112,7 @@ void FMetaHumanCharacterEditorCloudRequests::AutoRiggingRequestFinished()
 
 bool FMetaHumanCharacterEditorCloudRequests::HasActiveRequest() const
 {
-	return TextureSynthesis.IsValid() || AutoRig.IsValid();
+	return TextureSynthesis.IsValid() || AutoRig.IsValid() || BodyTextures.IsValid();
 }
 
 void FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(const FMetaHumanCharacterIdentity::FState& InFaceState, TSharedRef<const IDNAReader> InFaceDNAReader, UE::MetaHuman::FTargetSolveParameters& OutAutoRigParameters)

@@ -112,28 +112,21 @@ FName FMetaHumanCharacterSkinMaterials::GetFaceTextureParameterName(EFaceTexture
 	return TextureParamNameMap[InTextureType];
 }
 
-FName FMetaHumanCharacterSkinMaterials::GetChestTextureParameterName(EChestTextureType InTextureType)
-{
-	static const TMap<EChestTextureType, FName> TextureParamNameMap =
-	{
-		{ EChestTextureType::Basecolor, TEXT("Color_CHEST") },
-		{ EChestTextureType::Normal, TEXT("Normal_CHEST") },
-		{ EChestTextureType::Roughness, TEXT("Roughness_CHEST") },
-		{ EChestTextureType::Cavity, TEXT("Cavity_CHEST") },
-	};
-	return TextureParamNameMap[InTextureType];
-}
-
 FName FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(EBodyTextureType InTextureType)
 {
 	static const TMap<EBodyTextureType, FName> TextureParamNameMap =
 	{
-		{ EBodyTextureType::Basecolor, TEXT("Basecolor") },
-		{ EBodyTextureType::Normal, TEXT("Normal") },
-		{ EBodyTextureType::Roughness, TEXT("Roughness") },
-		{ EBodyTextureType::Cavity, TEXT("Cavity") },
-		{ EBodyTextureType::UnderwearMask, TEXT("Underwearmask") },
-		{ EBodyTextureType::Color_UNDERWEAR, TEXT("Color_UNDERWEAR") },
+		{ EBodyTextureType::Body_Basecolor, TEXT("Basecolor") },
+		{ EBodyTextureType::Body_Normal, TEXT("Normal") },
+		{ EBodyTextureType::Body_Cavity, TEXT("Cavity") },
+		{ EBodyTextureType::Body_Underwear_Basecolor, TEXT("Underwear_Body_BaseColor") },
+		{ EBodyTextureType::Body_Underwear_Normal, TEXT("Underwear_Body_Normal") },
+		{ EBodyTextureType::Body_Underwear_Mask, TEXT("Underwear_Mask") },
+		{ EBodyTextureType::Chest_Basecolor, TEXT("Color_CHEST") },
+		{ EBodyTextureType::Chest_Normal, TEXT("Normal_CHEST") },
+		{ EBodyTextureType::Chest_Cavity, TEXT("Cavity_Chest") },
+		{ EBodyTextureType::Chest_Underwear_Basecolor, TEXT("Underwear_Chest_BaseColor") },
+		{ EBodyTextureType::Chest_Underwear_Normal, TEXT("Underwear_Chest_Normal") },
 	};
 	return TextureParamNameMap[InTextureType];
 }

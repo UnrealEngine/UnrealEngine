@@ -303,9 +303,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSet
 	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> Face;
 
 	UPROPERTY()
-	TMap<EChestTextureType, TObjectPtr<class UTexture2D>> Chest;
-
-	UPROPERTY()
 	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> Body;
 
 	/**
@@ -327,9 +324,6 @@ struct METAHUMANCHARACTER_API FMetaHumanCharacterSkinTextureSoftSet
 
 	UPROPERTY(EditAnywhere, Category = "Face")
 	TMap<EFaceTextureType, TSoftObjectPtr<class UTexture2D>> Face;
-
-	UPROPERTY(EditAnywhere, Category = "Body")
-	TMap<EChestTextureType, TSoftObjectPtr<class UTexture2D>> Chest;
 
 	UPROPERTY(EditAnywhere, Category = "Body")
 	TMap<EBodyTextureType, TSoftObjectPtr<class UTexture2D>> Body;

@@ -179,7 +179,7 @@ namespace UE::MetaHuman
 			{
 				// Add the type of the texture as a suffix to the filename
 				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-				const FString OutFileName = MapsFolder / TEXT("head_") + TextureTypeName;
+				const FString OutFileName = MapsFolder / TEXT("Head_") + TextureTypeName;
 				const FImageView FaceImage(TextureInfo.ToImageInfo(), const_cast<void*>(SynthesizedImageBuffer.Get().GetData()));
 				bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(FaceImage, OutFileName, ArchiveWriter);
 			}
@@ -197,14 +197,13 @@ namespace UE::MetaHuman
 			const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 				InMetaHumanCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 					{
-						.Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InMetaHumanCharacter->SkinSettings.Skin),
 						.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InMetaHumanCharacter->SkinSettings.Skin),
 					});
 
 			for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : FinalSkinTextureSet.Body)
 			{
 				const EBodyTextureType TextureType = BodyTexturePair.Key;
-				if (TextureType == EBodyTextureType::Basecolor)
+				if (TextureType == EBodyTextureType::Body_Basecolor)
 				{
 					// Body color needs to be baked and is handled separately
 					continue;
@@ -216,34 +215,13 @@ namespace UE::MetaHuman
 				FImage BodyTextureImage;
 				if (FImageUtils::GetTexture2DSourceImage(Texture, BodyTextureImage))
 				{
-					const FString OutFileName = MapsFolder / TEXT("body_") + TextureTypeName;
+					const FString OutFileName = MapsFolder / TextureTypeName;
 					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(BodyTextureImage, OutFileName, ArchiveWriter);
 				}
 				else
 				{
 					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoBodyTexture", "Failed to load body texture {0}."), 
 						FText::FromString(StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
-					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-					bResult = false;
-				}
-			}
-
-			for (const TPair<EChestTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : FinalSkinTextureSet.Chest)
-			{
-				const EChestTextureType TextureType = BodyTexturePair.Key;
-				const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
-
-				const FString TextureTypeName = StaticEnum<EChestTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType));
-				FImage BodyTextureImage;
-				if (FImageUtils::GetTexture2DSourceImage(Texture, BodyTextureImage))
-				{
-					const FString OutFileName = MapsFolder / TEXT("chest_") + TextureTypeName;
-					bResult &= UE::MetaHuman::WriteImageToArchiveAsPng(BodyTextureImage, OutFileName, ArchiveWriter);
-				}
-				else
-				{
-					const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoChestTexture", "Failed to load chest texture {0}."), 
-						FText::FromString(StaticEnum<EChestTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(TextureType))));
 					FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
 					bResult = false;
 				}
@@ -272,18 +250,18 @@ namespace UE::MetaHuman
 		// Teeth
 		const FString TeethColorTexturePath = TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Lookdev_UHM/Teeth/Textures/T_Teeth_BaseColor.T_Teeth_BaseColor'");
 		const FString TeethNormalTexturePath = TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Lookdev_UHM/Teeth/Textures/T_Teeth_Normal.T_Teeth_Normal'");
-		bool bResult = AddSourceTextureToArchive(MapsFolder / TEXT("teeth_color"), LoadObject<UTexture2D>(nullptr, *TeethColorTexturePath));
-		bResult &= AddSourceTextureToArchive(MapsFolder / TEXT("teeth_normal"), LoadObject<UTexture2D>(nullptr, *TeethNormalTexturePath));
+		bool bResult = AddSourceTextureToArchive(MapsFolder / TEXT("Teeth_Color"), LoadObject<UTexture2D>(nullptr, *TeethColorTexturePath));
+		bResult &= AddSourceTextureToArchive(MapsFolder / TEXT("Teeth_Normal"), LoadObject<UTexture2D>(nullptr, *TeethNormalTexturePath));
 
 		// Eyes, TODO: use texture graph to get the actively selected eye textures instead of the default textures
-		const FString EyesColorTexturePath = DCCRootPath / TEXT("Defaults/Maps/eyes_color.png");
-		const FString EyesNormalTexturePath = DCCRootPath / TEXT("Defaults/Maps/eyes_normal.png");
+		const FString EyesColorTexturePath = DCCRootPath / TEXT("Defaults/Maps/Eyes_Color.png");
+		const FString EyesNormalTexturePath = DCCRootPath / TEXT("Defaults/Maps/Eyes_Normal.png");
 		bResult &= UE::MetaHuman::WriteToArchive(EyesColorTexturePath, DCCRootPath / TEXT("Defaults/"), ArchiveWriter);
 		bResult &= UE::MetaHuman::WriteToArchive(EyesNormalTexturePath, DCCRootPath / TEXT("Defaults/"), ArchiveWriter);
 
 		// Eyelashes, TODO: the active eyelashes texture does not seem to be correct
 		//AddSourceTextureToArchive(TEXT("eyelashes_color"), FMetaHumanCharacterSkinMaterials::GetEyelashesMask(InMetaHumanCharacter->HeadModelSettings.Eyelashes));
-		bResult &= UE::MetaHuman::WriteToArchive(DCCRootPath / TEXT("Defaults/Maps/eyelashes_color.png"), DCCRootPath / TEXT("Defaults/"), ArchiveWriter);
+		bResult &= UE::MetaHuman::WriteToArchive(DCCRootPath / TEXT("Defaults/Maps/Eyelashes_Color.png"), DCCRootPath / TEXT("Defaults/"), ArchiveWriter);
 
 		return bResult;
 	}
@@ -414,8 +392,8 @@ namespace UE::MetaHuman
 				return false;
 			}
 
-			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Basecolor));
-			const FString OutFileName = MapsFolder / TEXT("body_") + TextureTypeName;
+			const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(EBodyTextureType::Body_Basecolor));
+			const FString OutFileName = MapsFolder / TextureTypeName;
 			if (!UE::MetaHuman::WriteImageToArchiveAsPng(BodyColorImage, OutFileName, ArchiveWriter))
 			{
 				return false;

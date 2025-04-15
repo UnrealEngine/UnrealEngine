@@ -10,7 +10,6 @@ namespace UE::MetaHuman
 
 	class FFaceTextureSynthesisServiceRequest;
 	class FBodyTextureSynthesisServiceRequest;
-	class FChestTextureSynthesisServiceRequest;
 
 	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
 	class THighFrequencyData : public TSharedFromThis<THighFrequencyData<EnumType>, ESPMode::ThreadSafe>
@@ -34,17 +33,6 @@ namespace UE::MetaHuman
 		FHighFrequencyDataArray HighFrequencyDataArray;
 	};
 
-	struct FBodyChestTextureRequestParamsBase
-	{
-		union
-		{
-			int32 SurfaceMap;
-			int32 Tone;
-		}
-		Index;
-		int32 Resolution;
-	};		
-
 	template<typename EnumType UE_REQUIRES(TIsEnumClass<EnumType>::Value)>
 	struct TTextureRequestParams
 	{
@@ -54,7 +42,6 @@ namespace UE::MetaHuman
 
 	using FFaceHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EFaceTextureType>;
 	using FBodyHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EBodyTextureType>;
-	using FChestHighFrequencyData = METAHUMANSDKEDITOR_API THighFrequencyData<EChestTextureType>;
 
 	// creation parameters for a request for (potentially) multiple face textures for a given high frequency ID
 	struct METAHUMANSDKEDITOR_API FFaceTextureRequestCreateParams
@@ -66,16 +53,11 @@ namespace UE::MetaHuman
 	struct METAHUMANSDKEDITOR_API FBodyTextureRequestCreateParams
 	{
 		int32 SurfaceMap;
-	};
-	// creation parameters for a request for (potentially) multiple chest textures
-	struct METAHUMANSDKEDITOR_API FChestTextureRequestCreateParams
-	{
 		int32 Tone;
 	};
 
 	using FFaceTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EFaceTextureType>;
 	using FBodyTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EBodyTextureType>;
-	using FChestTextureRequestParams = METAHUMANSDKEDITOR_API TTextureRequestParams<EChestTextureType>;
 
 	namespace detail
 	{
@@ -88,8 +70,6 @@ namespace UE::MetaHuman
 			static TSharedRef<FFaceTextureSynthesisServiceRequest> CreateRequest(const FFaceTextureRequestCreateParams& Params);
 			// create a request instance that can live for long enough
 			static TSharedRef<FBodyTextureSynthesisServiceRequest> CreateRequest(const FBodyTextureRequestCreateParams& Params);
-			// create a request instance that can live for long enough
-			static TSharedRef<FChestTextureSynthesisServiceRequest> CreateRequest(const FChestTextureRequestCreateParams& Params);
 		protected:
 			FTextureSynthesisServiceRequestBase() = default;
 			struct FImpl;
@@ -147,29 +127,5 @@ namespace UE::MetaHuman
 		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
 	private:
 		void UpdateHighFrequencyBodyTextureCacheAsync(FRequestContextBasePtr Context);
-	};
-
-	/*
-	* A chest texture synthesis service request
-	*/
-	class METAHUMANSDKEDITOR_API FChestTextureSynthesisServiceRequest final
-		: public detail::FTextureSynthesisServiceRequestBase
-	{
-	public:
-		FChestTextureSynthesisServiceRequest() = default;
-
-		// this delegate is invoked for each completed synthesis request
-		DECLARE_DELEGATE_OneParam(FChestTextureSynthesisRequestCompleteDelegate, TSharedPtr<FChestHighFrequencyData> ChestHighFrequencyData);
-		FChestTextureSynthesisRequestCompleteDelegate ChestTextureSynthesisRequestCompleteDelegate;
-
-		// Issue requests for the given list of texture types 
-		// NOTE that only ONE success OR ONE failure callback will be invoked
-		void RequestTexturesAsync(TConstArrayView<FChestTextureRequestParams> TexturesToRequestParams);
-
-	protected:
-		virtual void OnRequestCompleted(const TArray<uint8>& Response, FRequestContextBasePtr Context) override;
-		virtual bool DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context) override;
-	private:
-		void UpdateHighFrequencyChestTextureCacheAsync(FRequestContextBasePtr Context);
 	};
 }

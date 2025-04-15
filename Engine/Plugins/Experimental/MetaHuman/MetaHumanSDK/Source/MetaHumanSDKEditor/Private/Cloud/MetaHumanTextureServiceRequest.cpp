@@ -33,7 +33,7 @@ namespace UE::MetaHuman
 		class FTextureRequestContextBase : public FRequestContextBase
 		{
 		public:
-			int32 Index = 0;
+			int32 Index = 0; // Index is not always used to build a request. For example, request using EBodyTextureType::Underwear_Basecolor
 			int32 RequestedResolution = 1024;
 			int32 TotalTextureCount = 0;
 
@@ -64,17 +64,15 @@ namespace UE::MetaHuman
 
 		using FFaceRequestContext = TRequestContext<EFaceTextureType>;
 		using FBodyRequestContext = TRequestContext<EBodyTextureType>;
-		using FChestRequestContext = TRequestContext<EChestTextureType>;
 
 		enum ERequestCategory
 		{
 			Face,
-			Body,
-			Chest
+			Body
 		};
 		
 		// If any of the texture syntheis data we cache (DDC) changes in such a way as to invalidate old cache data this needs to be updated
-#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("9A65374A1CA542949274C4D64A63268A")
+#define TEXTURE_SYNTHESIS_DERIVEDDATA_VER TEXT("F2FA308DFFB342EEA53DD59848FB07E7")
 		FString GetCacheKey(ERequestCategory RequestCategory, int32 HighFrequency, int32 TypeIndex, int32 Resolution)
 		{
 			// if the data format provided by the TS service changes this version 
@@ -104,13 +102,14 @@ namespace UE::MetaHuman
 			typename TTextureType, 
 			typename THighFrequencyData, 
 			typename TRequestParams>
-			[[nodiscard]] TSharedPtr<THighFrequencyData> RequestTexturesAsyncImpl(int32 Index, 
-				TConstArrayView<TRequestParams> TextureTypesToRequest, 
+			[[nodiscard]] TSharedPtr<THighFrequencyData> RequestTexturesAsyncImpl(TConstArrayView<int> TextureRequestIndices,
+				TConstArrayView<TRequestParams> TextureTypesToRequest,
 				FMetaHumanServiceRequestProgressDelegate& MetaHumanServiceRequestProgressDelegate,
 
 				FExecuteRequestDelegate&& ExecuteRequestAsyncFunc)
 			{
 				check(TextureTypesToRequest.Num());
+				check(TextureTypesToRequest.Num() == TextureRequestIndices.Num())
 				TArray<TRequestParams> UncachedTexturesToRequest;
 				TSharedPtr<THighFrequencyData> HighFrequencyData = MakeShared<THighFrequencyData>();
 				// check if the cache contains some or all of the textures we will need and fetch the ones that are missing			
@@ -121,11 +120,12 @@ namespace UE::MetaHuman
 				else
 				{
 					UncachedTexturesToRequest.Reserve(TextureTypesToRequest.Num());
+					int32 TextureIndex = 0;
 					float Counter = 1.0f;
 					for (const TRequestParams& RequestParams : TextureTypesToRequest)
 					{
 						TArray<uint8>& Data = HighFrequencyData->GetMutable(RequestParams.Type);
-						if (TryGetCachedData(Data, static_cast<ERequestCategory>(CategoryId), Index, static_cast<int32>(RequestParams.Type), RequestParams.Resolution))
+						if (TryGetCachedData(Data, static_cast<ERequestCategory>(CategoryId), TextureRequestIndices[TextureIndex++], static_cast<int32>(RequestParams.Type), RequestParams.Resolution))
 						{
 							MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Counter / TextureTypesToRequest.Num());
 							Counter += 1.0f;
@@ -143,13 +143,14 @@ namespace UE::MetaHuman
 				}
 				else
 				{
+					int32 TextureIndex = 0;
 					using TRequestContext = TRequestContext<TTextureType>;
 					for (const TRequestParams& RequestParams : UncachedTexturesToRequest)
 					{
 						TSharedPtr<TRequestContext> Request = MakeShared<TRequestContext>();
 						Request->HighFrequencyData = HighFrequencyData;
 						Request->Type = RequestParams.Type;
-						Request->Index = Index;
+						Request->Index = TextureRequestIndices[TextureIndex++];
 						Request->RequestedResolution = RequestParams.Resolution;
 						Request->TotalTextureCount = UncachedTexturesToRequest.Num();
 						ExecuteRequestAsyncFunc.Execute(Request);
@@ -166,7 +167,6 @@ namespace UE::MetaHuman
 		{
 			FFaceTextureRequestCreateParams Face;
 			FBodyTextureRequestCreateParams Body;
-			FChestTextureRequestCreateParams Chest;
 		}
 		CreateParams;
 
@@ -190,15 +190,6 @@ namespace UE::MetaHuman
 		Client->Impl = MakePimpl<FImpl>();
 		Client->Impl->RequestCategory = ERequestCategory::Body;
 		Client->Impl->CreateParams.Body = Params;
-		return Client;
-	}
-
-	TSharedRef<FChestTextureSynthesisServiceRequest> FTextureSynthesisServiceRequestBase::CreateRequest(const FChestTextureRequestCreateParams& Params)
-	{
-		TSharedRef<FChestTextureSynthesisServiceRequest> Client = MakeShared<FChestTextureSynthesisServiceRequest>();
-		Client->Impl = MakePimpl<FImpl>();
-		Client->Impl->RequestCategory = ERequestCategory::Chest;
-		Client->Impl->CreateParams.Chest = Params;
 		return Client;
 	}
 
@@ -248,11 +239,14 @@ namespace UE::MetaHuman
 		UpdateCacheAsync(CacheKeyString, FSharedString(TEXT("MetaHumanTextureSynthesis")), SharedBuffer);
 	}
 
-	void FFaceTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TextureTypesToRequest)
+	void FFaceTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FFaceTextureRequestParams> TexturesToRequestParams)
 	{
+		TArray<int32> HighFrequencyIndices;
+		HighFrequencyIndices.Init(Impl->CreateParams.Face.HighFrequency, TexturesToRequestParams.Num());
+
 		TSharedPtr<FFaceHighFrequencyData> HighFrequencyData;
-		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Face, EFaceTextureType, FFaceHighFrequencyData>(Impl->CreateParams.Face.HighFrequency,
-			TextureTypesToRequest,
+		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Face, EFaceTextureType, FFaceHighFrequencyData>(HighFrequencyIndices,
+			TexturesToRequestParams,
 			MetaHumanServiceRequestProgressDelegate,
 			FExecuteRequestDelegate::CreateSP(this, &FFaceTextureSynthesisServiceRequest::ExecuteRequestAsync));
 		if (HighFrequencyData.IsValid())
@@ -367,16 +361,35 @@ namespace UE::MetaHuman
 
 	// ========================================================================================================= Body
 
-	void FBodyTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TextureTypesToRequest)
+	void FBodyTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FBodyTextureRequestParams> TexturesToRequestParams)
 	{
-		TSharedPtr<FBodyHighFrequencyData> HighFrequencyData;
-		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Body, EBodyTextureType, FBodyHighFrequencyData>(Impl->CreateParams.Body.SurfaceMap,
-			TextureTypesToRequest, 
-			MetaHumanServiceRequestProgressDelegate, 
-			FExecuteRequestDelegate::CreateSP(this, &FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync));
-		if (HighFrequencyData.IsValid())
+		TArray<int> TextureRequestIndices;
+		for (const FBodyTextureRequestParams& RequestParams : TexturesToRequestParams)
 		{
-			BodyTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
+			switch (RequestParams.Type)
+			{
+			case EBodyTextureType::Body_Basecolor:
+			case EBodyTextureType::Chest_Basecolor:
+				TextureRequestIndices.Add(Impl->CreateParams.Body.Tone);
+				break;
+			case EBodyTextureType::Body_Normal:
+			case EBodyTextureType::Body_Cavity:
+			case EBodyTextureType::Chest_Normal:
+			case EBodyTextureType::Chest_Cavity:
+				TextureRequestIndices.Add(Impl->CreateParams.Body.SurfaceMap);
+			default:
+				TextureRequestIndices.Add(0);
+			}
+		}
+
+		TSharedPtr<FBodyHighFrequencyData> BaseHighFrequencyData;
+		BaseHighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Body, EBodyTextureType, FBodyHighFrequencyData>(TextureRequestIndices,
+			TexturesToRequestParams,
+			MetaHumanServiceRequestProgressDelegate,
+			FExecuteRequestDelegate::CreateSP(this, &FBodyTextureSynthesisServiceRequest::ExecuteRequestAsync));
+		if (BaseHighFrequencyData.IsValid())
+		{
+			BodyTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(BaseHighFrequencyData);
 		}
 	}
 
@@ -388,30 +401,97 @@ namespace UE::MetaHuman
 			/v1/versions/5.6/areas/body/textureTypes/normal/surfaceMaps/13/resolutions/2k
 			/v1/versions/5.6/areas/body/textureTypes/cavity/surfaceMaps/13/resolutions/2k
 			/v1/versions/5.6/areas/body/textureTypes/albedo/tones/2/resolutions/2k
+			/v1/versions/5.6/areas/body/textureTypes/underwear/subTypes/albedo/resolutions/2k
+			/v1/versions/5.6/areas/body/textureTypes/underwear/subTypes/mask/resolutions/2k
 			/v1/versions/5.6/areas/chest/textureTypes/normal/surfaceMaps/13/resolutions/2k
 			/v1/versions/5.6/areas/chest/textureTypes/cavity/surfaceMaps/13/resolutions/2k
 			/v1/versions/5.6/areas/chest/textureTypes/albedo/tones/2/resolutions/2k
+			/v1/versions/5.6/areas/chest/textureTypes/underwear/subTypes/albedo/resolutions/2k
+			/v1/versions/5.6/areas/chest/textureTypes/underwear/subTypes/normal/resolutions/2k
 		*/
-		
-		InOutRequestUrl += "/body/textureTypes";
+
 		bool bSupportedTextureType = true;
 		switch (RequestDetails->Type)
 		{
-		case EBodyTextureType::Basecolor:
-			InOutRequestUrl += "/albedo/tones";
+		case EBodyTextureType::Body_Basecolor:
+		case EBodyTextureType::Body_Normal:
+		case EBodyTextureType::Body_Cavity:
+		case EBodyTextureType::Body_Underwear_Basecolor:
+		case EBodyTextureType::Body_Underwear_Normal:
+		case EBodyTextureType::Body_Underwear_Mask:
+			InOutRequestUrl += "/body/textureTypes";
 			break;
-		case EBodyTextureType::Normal:
-			InOutRequestUrl += "/normal/surfaceMaps";
-			break;
-		case EBodyTextureType::Cavity:
-			InOutRequestUrl += "/cavity/surfaceMaps";
+		case EBodyTextureType::Chest_Basecolor:
+		case EBodyTextureType::Chest_Normal:
+		case EBodyTextureType::Chest_Cavity:
+		case EBodyTextureType::Chest_Underwear_Basecolor:
+		case EBodyTextureType::Chest_Underwear_Normal:
+			InOutRequestUrl += "/chest/textureTypes";
 			break;
 		default:
 			bSupportedTextureType = false;
 			break;
 		}
+
+		switch (RequestDetails->Type)
+		{
+		case EBodyTextureType::Body_Basecolor:
+		case EBodyTextureType::Chest_Basecolor:
+			InOutRequestUrl += "/albedo/tones" ;
+			break;
+		case EBodyTextureType::Body_Normal:
+		case EBodyTextureType::Chest_Normal:
+			InOutRequestUrl += "/normal/surfaceMaps";
+			break;
+		case EBodyTextureType::Body_Cavity:
+		case EBodyTextureType::Chest_Cavity:
+			InOutRequestUrl += "/cavity/surfaceMaps";
+			break;
+		case EBodyTextureType::Body_Underwear_Basecolor:
+		case EBodyTextureType::Body_Underwear_Normal:
+		case EBodyTextureType::Body_Underwear_Mask:
+		case EBodyTextureType::Chest_Underwear_Basecolor:
+		case EBodyTextureType::Chest_Underwear_Normal:
+			InOutRequestUrl += "/underwear/subTypes";
+			break;
+		default:
+			bSupportedTextureType = false;
+			break;
+		}
+
 		check(bSupportedTextureType);
-		InOutRequestUrl += "/" + FString::FromInt(RequestDetails->Index);
+
+		switch (RequestDetails->Type)
+		{
+		case EBodyTextureType::Body_Underwear_Basecolor:
+		case EBodyTextureType::Chest_Underwear_Basecolor:
+			InOutRequestUrl += "/albedo";
+			break;
+		case EBodyTextureType::Body_Underwear_Normal:
+		case EBodyTextureType::Chest_Underwear_Normal:
+			InOutRequestUrl += "/normal";
+			break;
+		case EBodyTextureType::Body_Underwear_Mask:
+			InOutRequestUrl += "/mask";
+			break;
+		default:
+			break;
+		}
+
+		switch (RequestDetails->Type)
+		{
+		case EBodyTextureType::Body_Basecolor:
+		case EBodyTextureType::Body_Normal:
+		case EBodyTextureType::Body_Cavity:
+		case EBodyTextureType::Chest_Basecolor:
+		case EBodyTextureType::Chest_Normal:
+		case EBodyTextureType::Chest_Cavity:
+			InOutRequestUrl += "/" + FString::FromInt(RequestDetails->Index);
+			break;
+		default:
+			break;
+		}
+		
 		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
 		
 		return true;
@@ -420,7 +500,7 @@ namespace UE::MetaHuman
 	void FBodyTextureSynthesisServiceRequest::UpdateHighFrequencyBodyTextureCacheAsync(FRequestContextBasePtr Context)
 	{
 		FBodyRequestContext* RequestDetails = reinterpret_cast<FBodyRequestContext*>(Context.Get());
-		const FString CacheKeyString = GetCacheKey(ERequestCategory::Body, 0, static_cast<int32>(RequestDetails->Type), RequestDetails->RequestedResolution);
+		const FString CacheKeyString = GetCacheKey(ERequestCategory::Body, RequestDetails->Index, static_cast<int32>(RequestDetails->Type), RequestDetails->RequestedResolution);
 		TConstArrayView<uint8> Data = (*RequestDetails->HighFrequencyData)[RequestDetails->Type];
 		check(Data.Num());
 		const FSharedBuffer SharedBuffer = FSharedBuffer::Clone(Data.GetData(), Data.Num());
@@ -447,97 +527,6 @@ namespace UE::MetaHuman
 				}
 				// cache anything that succeeded (even if other textures have failed)
 				UpdateHighFrequencyBodyTextureCacheAsync(Context);
-			}
-			else
-			{
-				// we don't really have much context in this case, but something invalid has come back from the server
-				OnRequestFailed(EMetaHumanServiceRequestResult::ServerError, Context);
-			}
-		}
-	}
-
-	// ========================================================================================================= Chest
-
-	void FChestTextureSynthesisServiceRequest::RequestTexturesAsync(TConstArrayView<FChestTextureRequestParams> TextureTypesToRequest)
-	{
-		TSharedPtr<FChestHighFrequencyData> HighFrequencyData;
-		HighFrequencyData = RequestTexturesAsyncImpl<ERequestCategory::Chest, EChestTextureType, FChestHighFrequencyData>(Impl->CreateParams.Chest.Tone,
-			TextureTypesToRequest,
-			MetaHumanServiceRequestProgressDelegate,
-			FExecuteRequestDelegate::CreateSP(this, &FChestTextureSynthesisServiceRequest::ExecuteRequestAsync));
-		if (HighFrequencyData.IsValid())
-		{
-			ChestTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(HighFrequencyData);
-		}		
-	}
-
-	bool FChestTextureSynthesisServiceRequest::DoBuildRequestImpl(FString& InOutRequestUrl, TSharedRef<IHttpRequest> HttpRequest, FRequestContextBasePtr Context)
-	{
-		check(Context.IsValid());
-		FBodyRequestContext* RequestDetails = reinterpret_cast<FBodyRequestContext*>(Context.Get());
-		
-		/*
-			/v1/versions/5.6/areas/body/textureTypes/normal/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/cavity/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/body/textureTypes/albedo/tones/2/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/normal/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/cavity/surfaceMaps/13/resolutions/2k
-			/v1/versions/5.6/areas/chest/textureTypes/albedo/tones/2/resolutions/2k
-		*/
-		InOutRequestUrl += "/chest/textureTypes/";
-		bool bSupportedTextureType = true;
-		switch (RequestDetails->Type)
-		{
-		case EBodyTextureType::Basecolor:
-			InOutRequestUrl += "albedo/tones/";
-			break;
-		case EBodyTextureType::Normal:
-			InOutRequestUrl += "normal/surfaceMaps/";
-			break;
-		case EBodyTextureType::Cavity:
-			InOutRequestUrl += "cavity/surfaceMaps/";
-			break;
-		default:
-			bSupportedTextureType = false;
-			break;
-		}
-		check(bSupportedTextureType);
-		InOutRequestUrl += FString::FromInt(RequestDetails->Index);
-		InOutRequestUrl += "/resolutions/" + FString::FromInt(RequestDetails->RequestedResolution >> 10u) + "k";
-		
-		return true;
-	}
-
-	void FChestTextureSynthesisServiceRequest::UpdateHighFrequencyChestTextureCacheAsync(FRequestContextBasePtr Context)
-	{
-		FChestRequestContext* RequestDetails = reinterpret_cast<FChestRequestContext*>(Context.Get());
-		const FString CacheKeyString = GetCacheKey(ERequestCategory::Chest, 0, static_cast<int32>(RequestDetails->Type), RequestDetails->RequestedResolution);
-		TConstArrayView<uint8> Data = (*RequestDetails->HighFrequencyData)[RequestDetails->Type];
-		check(Data.Num());
-		const FSharedBuffer SharedBuffer = FSharedBuffer::Clone(Data.GetData(), Data.Num());
-		UpdateCacheAsync(CacheKeyString, FSharedString(TEXT("MetaHumanTextureSynthesis")), SharedBuffer);
-	}
-
-	void FChestTextureSynthesisServiceRequest::OnRequestCompleted(const TArray<uint8>& Content, FRequestContextBasePtr Context)
-	{
-		FChestRequestContext* RequestDetails = reinterpret_cast<FChestRequestContext*>(Context.Get());
-		{
-			TArray<uint8>& Data = RequestDetails->HighFrequencyData->GetMutable(RequestDetails->Type);
-			Data = Content;
-			if (Data.Num())
-			{
-				if (!Impl->bHasFailure)
-				{
-					const bool bInvokeDelegate = ++Impl->CompletedRequestCount == RequestDetails->TotalTextureCount;
-					MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(Impl->CompletedRequestCount / static_cast<float>(RequestDetails->TotalTextureCount));
-					if (bInvokeDelegate)
-					{
-						TSharedRef<FChestHighFrequencyData> Response(RequestDetails->HighFrequencyData.ToSharedRef());
-						ChestTextureSynthesisRequestCompleteDelegate.ExecuteIfBound(Response);
-					}
-				}
-				// cache anything that succeeded (even if other textures have failed)
-				UpdateHighFrequencyChestTextureCacheAsync(Context);
 			}
 			else
 			{

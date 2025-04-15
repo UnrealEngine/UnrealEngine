@@ -1073,7 +1073,6 @@ UMaterialInstanceConstant* UMetaHumanCharacterEditorSubsystem::TryGetBodyMateria
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 			{
-				//.Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InSkinSettings.Skin),
 				.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
 			});
 
@@ -1828,7 +1827,6 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 			InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 				{
 					.Face = InCharacter->SynthesizedFaceTextures,
-					.Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InCharacter->SkinSettings.Skin),
 					.Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InCharacter->SkinSettings.Skin)
 				});
 
@@ -1924,14 +1922,14 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 	CloudRequests.TextureSynthesis->FaceTextureSynthesisRequestCompleteDelegate.BindUObject(
 		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
 	CloudRequests.TextureSynthesis->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
-		this, &UMetaHumanCharacterEditorSubsystem::OnHighResultionTexturseRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
 	CloudRequests.TextureSynthesis->MetaHumanServiceRequestProgressDelegate.BindUObject(
 		this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
 
 	const int32 NumSteps = InCharacter->SynthesizedFaceTexturesInfo.Num();
 	CloudRequests.TextureSynthesisProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResTexturesMessage", "Downloading high resolution textures"), NumSteps);
 
-	CloudRequests.TextureSynthesisNoficationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResTexturesDownload", "Downloading high resolution textures"), SNotificationItem::ECompletionState::CS_Pending);
+	CloudRequests.TextureSynthesisNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResTexturesDownload", "Downloading high resolution textures"), SNotificationItem::ECompletionState::CS_Pending);
 	CloudRequests.TextureSynthesisStartTime = FPlatformTime::Seconds();
 	// The request completion delegates will be called when *all* textures are downloaded
 	const TArray<UE::MetaHuman::FFaceTextureRequestParams, TInlineAllocator<static_cast<int32>(EFaceTextureType::Count)>> TextureTypesToRequest =
@@ -1950,6 +1948,40 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 	CloudRequests.TextureSynthesis->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
 
 	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
+
+	const bool bDownloadBodyTextures = false; // Todo - enable download of body textures once texture generation and material update has been implemented
+	if (bDownloadBodyTextures && InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k)
+	{
+		UE::MetaHuman::FBodyTextureRequestCreateParams BodyTextureRequestCreateParams;	
+		CloudRequests.BodyTextures = UE::MetaHuman::FBodyTextureSynthesisServiceRequest::CreateRequest(BodyTextureRequestCreateParams);
+
+		CloudRequests.BodyTextures->BodyTextureSynthesisRequestCompleteDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		CloudRequests.BodyTextures->OnMetaHumanServiceRequestFailedDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFailed, TObjectKey<UMetaHumanCharacter>(InCharacter));
+		CloudRequests.BodyTextures->MetaHumanServiceRequestProgressDelegate.BindUObject(
+			this, &UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated, TObjectKey<UMetaHumanCharacter>(InCharacter));
+
+		// The request completion delegates will be called when *all* textures are downloaded
+		const TArray<UE::MetaHuman::FBodyTextureRequestParams, TInlineAllocator<static_cast<int32>(EBodyTextureType::Count)>> BodyTextureTypesToRequest =
+		{
+			{ EBodyTextureType::Body_Basecolor, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Cavity, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Normal, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Underwear_Basecolor, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Body_Underwear_Mask, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Basecolor, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Cavity, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Normal, static_cast<int32>(InResolution) },
+			{ EBodyTextureType::Chest_Underwear_Basecolor, static_cast<int32>(InResolution) },
+		};
+
+		CloudRequests.BodyTextureProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("DownloadHighResBodyTexturesMessage", "Downloading high resolution body textures"), BodyTextureTypesToRequest.Num());
+		CloudRequests.BodyTextureNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartHighResBodyTexturesDownload", "Downloading high resolution body textures"), SNotificationItem::ECompletionState::CS_Pending);
+		CloudRequests.BodyTextureStartTime = FPlatformTime::Seconds();
+
+		CloudRequests.BodyTextures->RequestTexturesAsync(MakeConstArrayView<UE::MetaHuman::FBodyTextureRequestParams>(BodyTextureTypesToRequest.GetData(), BodyTextureTypesToRequest.Num()));
+	}
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsRequestingHighResolutionTextures(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -2009,17 +2041,17 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestComplete
 		UpdateSkinTextures(CharacterData, InMetaHumanCharacter->SkinSettings.Skin, FinalFaceTextureSet);
 	}
 
-	const FText Message = FText::Format(LOCTEXT("DownloadHighResTexxturesCompleted", "Download of high resolution textures finished in {0} seconds"), ElapsedTime);
+	const FText Message = FText::Format(LOCTEXT("DownloadHighResTexturesCompleted", "Download of high resolution textures finished in {0} seconds"), ElapsedTime);
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Success);
 
-	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNoficationItem.Pin())
+	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNotificationItem.Pin())
 	{
 		TextureSynthesisNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
 		TextureSynthesisNotificationItem->ExpireAndFadeout();
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::OnHighResultionTexturseRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
+void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
 {
 	check(CharacterCloudRequests.Contains(InCharacterKey));
 	check(IsInGameThread());
@@ -2032,7 +2064,7 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResultionTexturseRequestFailed(EM
 	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
 
 	// always try to stop the "spinner"
-	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNoficationItem.Pin())
+	if (TSharedPtr<SNotificationItem> TextureSynthesisNotificationItem = CloudRequests.TextureSynthesisNotificationItem.Pin())
 	{
 		TextureSynthesisNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
 		TextureSynthesisNotificationItem->ExpireAndFadeout();
@@ -2061,6 +2093,99 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionTexturesProgressUpdated
 
 	FSlateNotificationManager::Get().UpdateProgressNotification(CloudRequests.TextureSynthesisProgressHandle,
 																Character->SynthesizedFaceTexturesInfo.Num() * InPercentage);
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestCompleted(TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> InResponse, TObjectKey<UMetaHumanCharacter> InCharacterKey)
+{
+	//NOTE: This delegate is *only* invoked if the TS download is complete and all the images have been recieved. Hence it can assert that the image data is present and valid
+	//		If any of the downloaded images are found to be incorrect (for whatever reason) this delegate is never invoked
+	
+	check(IsInGameThread());
+	// The cloud request should exist, even if the character is no longer valid
+	check(CharacterCloudRequests.Contains(InCharacterKey));
+
+	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests[InCharacterKey];
+
+	ON_SCOPE_EXIT
+	{
+		CloudRequests.BodyTextureRequestFinished();
+
+		if (!CloudRequests.HasActiveRequest())
+		{
+			CharacterCloudRequests.Remove(InCharacterKey);
+		}
+	};
+
+	UMetaHumanCharacter* InMetaHumanCharacter = InCharacterKey.ResolveObjectPtr();
+	if (!InMetaHumanCharacter || !IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		// Character has been forcibly deleted or the asset editor was closed
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+
+	// Calculate how much time it took to get the textures
+	const double ElapsedTime = FPlatformTime::Seconds() - CloudRequests.BodyTextureStartTime;
+
+	// Todo - generate textures from response and update character and material
+	//
+	//
+	//
+	//
+
+	const FText Message = FText::Format(LOCTEXT("DownloadHighResBodyTexturesCompleted", "Download of high resolution body textures finished in {0} seconds"), ElapsedTime);
+	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Success);
+
+	if (TSharedPtr<SNotificationItem> BodyTextureNotificationItem = CloudRequests.BodyTextureNotificationItem.Pin())
+	{
+		BodyTextureNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+		BodyTextureNotificationItem->ExpireAndFadeout();
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestFailed(EMetaHumanServiceRequestResult InResult, TObjectKey<UMetaHumanCharacter> InCharacterKey)
+{
+	check(CharacterCloudRequests.Contains(InCharacterKey));
+	check(IsInGameThread());
+
+	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests[InCharacterKey];
+
+	FSlateNotificationManager::Get().CancelProgressNotification(CloudRequests.BodyTextureProgressHandle);
+
+	const FText Message = FText::Format(LOCTEXT("DownloadBodyFailedMessage", "Download of high resolution body textures failed with code '{0}'"), UEnum::GetDisplayValueAsText(InResult));
+	UE::MetaHuman::ShowNotification(Message, SNotificationItem::ECompletionState::CS_Fail);
+
+	// always try to stop the "spinner"
+	if (TSharedPtr<SNotificationItem> BodyTextureNotificationItem = CloudRequests.BodyTextureNotificationItem.Pin())
+	{
+		BodyTextureNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+		BodyTextureNotificationItem->ExpireAndFadeout();
+	}
+
+	CloudRequests.BodyTextureRequestFinished();
+	if (!CloudRequests.HasActiveRequest())
+	{
+		CharacterCloudRequests.Remove(InCharacterKey);
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesProgressUpdated(float InPercentage, TObjectKey<UMetaHumanCharacter> InCharacterKey)
+{
+	check(CharacterCloudRequests.Contains(InCharacterKey));
+	check(IsInGameThread());
+
+	FMetaHumanCharacterEditorCloudRequests& CloudRequests = CharacterCloudRequests[InCharacterKey];
+
+	UMetaHumanCharacter* Character = InCharacterKey.ResolveObjectPtr();
+	if (!Character || !IsObjectAddedForEditing(Character))
+	{
+		// Character has been forcibly deleted or the asset editor was closed
+		return;
+	}
+
+	FSlateNotificationManager::Get().UpdateProgressNotification(CloudRequests.BodyTextureProgressHandle,
+																InPercentage); // todo get work
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceEvaluationSettings(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings) const
@@ -2161,7 +2286,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		InSkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 											  {
 												  .Face = InOutSynthesizedFaceTextures,
-												  .Chest = FMetaHumanCharacterBodyTextureUtils::GetChestTextures(InSkinSettings.Skin),
 												  .Body = FMetaHumanCharacterBodyTextureUtils::GetBodyTextures(InSkinSettings.Skin)
 											  });
 
