@@ -192,7 +192,7 @@ const UAnimationAsset* FSearchResult::GetCurrentResultAnimationAsset(const FRole
 
 void FSearchResult::InitFrom(const FPoseSearchBlueprintResult& BlueprintResult)
 {
-	PoseCost = FPoseSearchCost(BlueprintResult.SearchCost, 0.f, 0.f);
+	PoseCost = FPoseSearchCost(BlueprintResult.SearchCost, 0.f, 0.f, 0.f);
 	PoseIdx = BlueprintResult.SelectedDatabase ? BlueprintResult.SelectedDatabase->GetPoseIndex(BlueprintResult.SelectedAnim.Get(), BlueprintResult.SelectedTime, BlueprintResult.bIsMirrored, BlueprintResult.BlendParameters) : INDEX_NONE;
 	EventPoseIdx = INDEX_NONE;
 	Database = BlueprintResult.SelectedDatabase;

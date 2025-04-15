@@ -28,6 +28,17 @@
 namespace UE::PoseSearch
 {
 
+static FORCEINLINE float ArraySum(TConstArrayView<float> View, int32 StartIndex, int32 Offset)
+{
+	float Sum = 0.f;
+	const int32 EndIndex = StartIndex + Offset;
+	for (int32 i = StartIndex; i < EndIndex; ++i)
+	{
+		Sum += View[i];
+	}
+	return Sum;
+}
+
 class SCostBreakDownData
 {
 public:
@@ -138,16 +149,7 @@ private:
 		}
 	}
 
-	static float ArraySum(TConstArrayView<float> View, int32 StartIndex, int32 Offset)
-	{
-		float Sum = 0.f;
-		const int32 EndIndex = StartIndex + Offset;
-		for (int32 i = StartIndex; i < EndIndex; ++i)
-		{
-			Sum += View[i];
-		}
-		return Sum;
-	}
+	
 
 	struct FLabelToChannels
 	{
@@ -188,22 +190,13 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConst
 		if (Cost.IsValid())
 		{
 			Row->PoseCost = Cost;
-
-			// @todo: perhaps reuse this code to recalculate Row->PoseCost instead of using Cost
-			//const FPoseSearchCost RecalculatedCost = SearchIndex.ComparePoses(DbPoseIdx, 0.f, PoseValues, QueryVector);
-			//if (Cost != RecalculatedCost)
-			//{
-			//	UE_LOG(LogPoseSearchEditor, Error, TEXT("RecalculatedCost (%f) differs from Cost (%f) for Pose '%d'"), RecalculatedCost, Cost, DbPoseIdx);
-			//}
-		}
-		// is PoseValues padded at 16 bytes (and 16 bytes aligned by construction)?
-		else if (PoseValues.Num() % 4 == 0)
-		{
-			Row->PoseCost = SearchIndex.CompareAlignedPoses(DbPoseIdx, 0.f, PoseValues, QueryVector, DynamicWeightsSqrt);
 		}
 		else
 		{
-			Row->PoseCost = SearchIndex.ComparePoses(DbPoseIdx, 0.f, PoseValues, QueryVector, DynamicWeightsSqrt);
+			// @todo: gather ContinuingPoseCostAddend, ContinuingInteractionCostAddend properly to reconstruct the real FPoseSearchCost
+			const float ContinuingPoseCostAddend = 0.f;
+			const float ContinuingInteractionCostAddend = 0.f;
+			Row->PoseCost = FPoseSearchCost(ArraySum(Row->CostVector, 0, Database->Schema->SchemaCardinality), SearchIndex.PoseMetadata[DbPoseIdx].GetCostAddend(), ContinuingPoseCostAddend, ContinuingInteractionCostAddend);
 		}
 
 		if (!SharedData->PCAQueryVector.IsEmpty())
@@ -281,7 +274,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			{
 				SharedData->PCAQueryVector.SetNumZeroed(Database->GetNumberOfPrincipalComponents());
 				SearchIndex.PCAProject(DbEntry.QueryVector, SharedData->PCAQueryVector);
-				bAddPCACost = true;
+				bAddPCACost = bIsVerbose;
 			}
 
 			DynamicWeightsSqrtBuffer.SetNumUninitialized(SearchIndex.WeightsSqrt.Num());
@@ -401,9 +394,10 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 		}
 	}
 
-	if (bHasPCACostColumn != bAddPCACost || !CostBreakDownData.AreLabelsEqualTo(OldLabels))
+	if (bHasPCACostColumn != bAddPCACost || bWasVerbose != bIsVerbose || !CostBreakDownData.AreLabelsEqualTo(OldLabels))
 	{
 		bHasPCACostColumn = bAddPCACost;
+		bWasVerbose = bIsVerbose;
 
 		OldLabels = CostBreakDownData.GetLabels();
 
@@ -423,13 +417,23 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			AddColumn(MakeShared<FPCACost>(ColumnIdx++));
 		}
 
+		if (bIsVerbose)
+		{
+			AddColumn(MakeShared<FContinuingPoseCost>(ColumnIdx++));
+			AddColumn(MakeShared<FNotifyCost>(ColumnIdx++));
+			AddColumn(MakeShared<FContinuingInteractionCost>(ColumnIdx++));
+		}
+		else
+		{
+			AddColumn(MakeShared<FCostModifier>(ColumnIdx++));
+		}
+		
 		int32 LabelIdx = 0;
 		for (const FText& Label : CostBreakDownData.GetLabels())
 		{
 			AddColumn(MakeShared<FChannelBreakdownCostColumn>(ColumnIdx++, LabelIdx++, Label));
 		}
 
-		AddColumn(MakeShared<FCostModifier>(ColumnIdx++));
 		AddColumn(MakeShared<FFrame>(ColumnIdx++));
 		AddColumn(MakeShared<FTime>(ColumnIdx++));
 		AddColumn(MakeShared<FPercentage>(ColumnIdx++));
@@ -1230,6 +1234,7 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 	OldLabels.Reset();
 	Columns.Reset();
 	bHasPCACostColumn = false;
+	bWasVerbose = false;
 }
 
 } // namespace UE::PoseSearch

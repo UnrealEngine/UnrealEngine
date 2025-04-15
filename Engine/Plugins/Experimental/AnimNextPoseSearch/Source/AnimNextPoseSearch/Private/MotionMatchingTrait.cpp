@@ -181,18 +181,8 @@ namespace UE::AnimNext
 			// WIP motion matched interactions
 			CheckInteractionThreadSafety(AnimContext);
 
-			FPoseSearchContinuingProperties ContinuingProperties;
-			if (MotionMatchingState.SearchResult.bIsInteraction)
-			{
-				// @todo: retrieve the playing UMultiAnimAsset from the UAnimAsset blendspace is playing via GetAnimAsset() and blend parameters via GetBlendParameters() and mirror state
-				ContinuingProperties.PlayingAsset = MotionMatchingState.SearchResult.SelectedAnim;
-				ContinuingProperties.PlayingAssetAccumulatedTime = TimelineNormalizedTime;
-				ContinuingProperties.bIsPlayingAssetMirrored = MotionMatchingState.SearchResult.bIsMirrored;
-				ContinuingProperties.PlayingAssetBlendParameters = MotionMatchingState.SearchResult.BlendParameters;
-			}
-
 			FPoseSearchBlueprintResult SearchResult;
-			UPoseSearchInteractionLibrary::MotionMatchInteraction(SearchResult, Availabilities, AnimContext, ContinuingProperties, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
+			UPoseSearchInteractionLibrary::MotionMatchInteraction(SearchResult, Availabilities, AnimContext, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding));
 			check(SearchResult.ActorRootTransforms.Num() == SearchResult.ActorRootBoneTransforms.Num());
 
 			if (SearchResult.SelectedAnim)
@@ -223,17 +213,24 @@ namespace UE::AnimNext
 				//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
 
 				// checking if the kept alive interaction has reached the end of animation 
-				if (MotionMatchingState.SearchResult.SelectedDatabase &&
-					INDEX_NONE == MotionMatchingState.SearchResult.SelectedDatabase->GetPoseIndex(MotionMatchingState.SearchResult.SelectedAnim.Get(), MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bIsMirrored, MotionMatchingState.SearchResult.BlendParameters))
+				if (!MotionMatchingState.SearchResult.SelectedDatabase || INDEX_NONE == MotionMatchingState.SearchResult.SelectedDatabase->GetPoseIndex(MotionMatchingState.SearchResult.SelectedAnim.Get(), MotionMatchingState.SearchResult.SelectedTime, MotionMatchingState.SearchResult.bIsMirrored, MotionMatchingState.SearchResult.BlendParameters))
 				{
 					MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
 				}
 				else
 				{
-					// we're keeping alive only the animation part of the search result
-					MotionMatchingState.SearchResult.ActorRootTransforms.Reset();
-					MotionMatchingState.SearchResult.ActorRootBoneTransforms.Reset();
-					MotionMatchingState.SearchResult.AnimContexts.Reset();
+					const UAnimationAsset* AnimationAssetForRole = MotionMatchingState.SearchResult.GetAnimationAssetForRole();
+					if (!AnimationAssetForRole || MotionMatchingState.SearchResult.SelectedTime > AnimationAssetForRole->GetPlayLength())
+					{
+						MotionMatchingState.SearchResult = FPoseSearchBlueprintResult();
+					}
+					else
+					{
+						// we're keeping alive only the animation part of the search result
+						MotionMatchingState.SearchResult.ActorRootTransforms.Reset();
+						MotionMatchingState.SearchResult.ActorRootBoneTransforms.Reset();
+						MotionMatchingState.SearchResult.AnimContexts.Reset();
+					}
 				}
 			}
 			else

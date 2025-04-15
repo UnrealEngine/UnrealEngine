@@ -128,11 +128,14 @@ struct POSESEARCH_API FPoseSearchContinuingProperties
 	bool bIsPlayingAssetMirrored = false;
 
 	// PlayingAsset associated BlendParameters (if PlayingAsset is a UBlendSpace)
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=State)
 	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	bool bIsContinuingInteraction = false;
 };
 
 UCLASS()

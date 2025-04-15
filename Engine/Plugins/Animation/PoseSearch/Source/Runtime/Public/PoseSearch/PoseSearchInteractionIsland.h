@@ -40,6 +40,16 @@ struct FInteractionSearchContextBase
 #endif // DO_CHECK
 };
 
+// Experimental, this feature might be removed without warning, not for production use
+typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledCollisions;
+
+// Experimental, this feature might be removed without warning, not for production use
+struct FValidInteractionSearch
+{
+	FInteractionSearchContextBase SearchContext;
+	FDisabledCollisions DisabledCollisions;
+};
+
 // @todo: make FPoseSearchContinuingProperties.PlayingAsset a TWeakObjectPtr and remove this struct!
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContext : FInteractionSearchContextBase
@@ -50,9 +60,10 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 	bool bIsPlayingAssetMirrored = false;
 	FVector PlayingAssetBlendParameters = FVector::ZeroVector;
 	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+	bool bIsContinuingInteraction = false;
 	TArray<int32, TInlineAllocator<PreallocatedRolesNum>> TickPriorities;
 
-	FPoseSearchContinuingProperties GetContinuingProperties() const
+	FPoseSearchContinuingProperties GetContinuingProperties(const TConstArrayView<FValidInteractionSearch> ValidInteractionSearches) const
 	{
 		FPoseSearchContinuingProperties ContinuingProperties;
 		ContinuingProperties.PlayingAsset = PlayingAsset.Get();
@@ -60,6 +71,16 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 		ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
 		ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
 		ContinuingProperties.InterruptMode = InterruptMode;
+
+		for (const FValidInteractionSearch& ValidInteractionSearch : ValidInteractionSearches)
+		{
+			if (ValidInteractionSearch.SearchContext.IsEquivalent(*this))
+			{
+				ContinuingProperties.bIsContinuingInteraction = true;
+				break;
+			}
+		}
+
 		return ContinuingProperties;
 	}
 };
@@ -94,7 +115,7 @@ struct FInteractionIsland
 	FInteractionIsland(ULevel* Level, UPoseSearchInteractionSubsystem* Subsystem);
 	~FInteractionIsland();
 
-	bool DoSearch_AnyThread(const UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result);
+	bool DoSearch_AnyThread(const UObject* AnimContext, const TConstArrayView<FValidInteractionSearch> ValidInteractionSearches, FPoseSearchBlueprintResult& Result);
 	bool GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetTickActorComponents() const { return TickActorComponents; }

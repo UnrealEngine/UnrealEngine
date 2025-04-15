@@ -105,6 +105,7 @@ private:
 
 	TArray<FText> OldLabels;
 	bool bHasPCACostColumn = false;
+	bool bWasVerbose = false;
 
 	struct FTable
 	{

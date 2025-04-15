@@ -1159,14 +1159,13 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	FReconstructedPreviousSearchBestResultMap ReconstructedPreviousSearchBestResultMap;
 	FSearchResult ReconstructedPreviousSearchResult;
 	FSearchContext SearchContext(DesiredPermutationTimeOffset, nullptr, ReconstructedPreviousSearchResult, FFloatInterval(0.f, 0.f), EventToSearch);
+	SearchContext.SetIsContinuingInteraction(ContinuingProperties.bIsContinuingInteraction);
 
 	for (int32 RoleIndex = 0; RoleIndex < Roles.Num(); ++RoleIndex)
 	{
 		SearchContext.AddRole(Roles[RoleIndex], &Contexts[RoleIndex], PoseHistories[RoleIndex]);
 	}
 	
-	bool bAsyncBuildIndexInProgress = false;
-
 	// collecting all the possible continuing pose search (it could be multiple searches, but most likely only one)
 	float DeltaSeconds = FiniteDelta;
 	if (Contexts[0].ObjectParams.Num() > 0)

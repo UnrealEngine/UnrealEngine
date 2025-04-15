@@ -1172,8 +1172,7 @@ TStatId UPoseSearchInteractionSubsystem::GetStatId() const
 }
 
 void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
-	const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result,
-	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities)
+	FPoseSearchBlueprintResult& Result, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UPoseSearchInteractionSubsystem_Query_AnyThread);
 
@@ -1191,7 +1190,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 	// if we find AnimContext in an island, we perform ALL the Island motion matching searches.
 	if (FInteractionIsland* Island = FindIsland(AnimContext))
 	{
-		Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
+		Island->DoSearch_AnyThread(AnimContext, ValidInteractionSearches, Result);
 
 		if (bValidateResultAgainstAvailabilities && Result.SelectedAnim)
 		{

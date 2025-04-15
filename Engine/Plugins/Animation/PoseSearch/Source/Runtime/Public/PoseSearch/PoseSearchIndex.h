@@ -603,13 +603,10 @@ struct FSearchIndex : public FSearchIndexBase
 		return PCAValues.Num() / DataCardinality;
 	}
 
-	UE_DEPRECATED(5.6, "Use other ComparePoses signatures instead")
+	UE_DEPRECATED(5.6, "Use the bAlignedAndPadded templated way of calculating FPoseSearchCost(CompareFeatureVectors<false>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f) instead")
 	POSESEARCH_API FPoseSearchCost ComparePoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const;
-	UE_DEPRECATED(5.6, "Use other CompareAlignedPoses signatures instead")
+	UE_DEPRECATED(5.6, "Use the bAlignedAndPadded templated way of calculating FPoseSearchCost(CompareFeatureVectors<true>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f) instead")
 	POSESEARCH_API FPoseSearchCost CompareAlignedPoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const;
-
-	POSESEARCH_API FPoseSearchCost ComparePoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, TConstArrayView<float> DynamicWeightsSqrt) const;
-	POSESEARCH_API FPoseSearchCost CompareAlignedPoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, TConstArrayView<float> DynamicWeightsSqrt) const;
 
 	void PruneDuplicatePCAValues(float SimilarityThreshold, int32 NumberOfPrincipalComponents);
 	void PrunePCAValuesFromBlockTransitionPoses(int32 NumberOfPrincipalComponents);
@@ -640,11 +637,7 @@ struct FVPTreeDataSource
         return SearchIndex.GetNumValuesVectors(DataCardinality);
     }
 
-    static float GetDistance(const TConstArrayView<float> A, const TConstArrayView<float> B)
-    {
-		// Estracting the Sqrt to satisfy the triangle inequality metric space requirements, since a <= b+c doesn't imply a^2 <= b^2 + c^2
-		return FMath::Sqrt(CompareFeatureVectors(A, B));
-    }
+    static float GetDistance(const TConstArrayView<float> A, const TConstArrayView<float> B);
 
 private:
 	const FSearchIndex& SearchIndex;

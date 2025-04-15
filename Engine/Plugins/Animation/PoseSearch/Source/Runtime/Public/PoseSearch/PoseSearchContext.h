@@ -256,6 +256,11 @@ struct POSESEARCH_API FSearchContext
 	const UPoseSearchFeatureChannel* GetCachedChannelData(uint32 ChannelUniqueIdentifier, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float>& CachedChannelData);
 	bool IsUseCachedChannelData() const { return bUseCachedChannelData; }
 	void SetUseCachedChannelData(bool bInUseCachedChannelData) { bUseCachedChannelData = bInUseCachedChannelData; }
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	bool IsContinuingInteraction() const { return bIsContinuingInteraction; }
+	// Experimental, this feature might be removed without warning, not for production use
+	void SetIsContinuingInteraction(bool bInIsContinuingInteraction) { bIsContinuingInteraction = bInIsContinuingInteraction; }
 
 private:
 	float GetSampleCurveValueInternal(float SampleTime, const FName& CurveName, const FRole& SampleRole);
@@ -290,7 +295,11 @@ private:
 	TMap<uint32, FCachedChannel, TInlineSetAllocator<PreallocatedCachedChannelDataNum, TMemStackSetAllocator<>>> CachedChannels;
 
 	float CurrentBestTotalCost = MAX_flt;
-	
+
+	// @todo: add FPoseSearchContinuingProperties here and reconstuct the continuing pose FSearchResult for the previous frame from it
+	// Experimental, this feature might be removed without warning, not for production use
+	bool bIsContinuingInteraction = false;
+
 #if WITH_EDITOR
 	bool bAsyncBuildIndexInProgress = false;
 #endif // WITH_EDITOR

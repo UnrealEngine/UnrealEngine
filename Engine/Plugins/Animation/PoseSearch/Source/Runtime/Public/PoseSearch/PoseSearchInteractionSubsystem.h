@@ -39,16 +39,6 @@ typedef TArray<FInteractionAvailability> FInteractionAvailabilities;
 // Experimental, this feature might be removed without warning, not for production use
 typedef TMap<FObjectKey, FInteractionAvailabilities> FAvailabilitiesMap;
 
-// Experimental, this feature might be removed without warning, not for production use
-typedef TArray<TPair<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>>> FDisabledCollisions;
-
-// Experimental, this feature might be removed without warning, not for production use
-struct FValidInteractionSearch
-{
-	FInteractionSearchContextBase SearchContext;
-	FDisabledCollisions DisabledCollisions;
-};
-
 struct FAnimContextInfos;
 struct FTagToDatabases;
 
@@ -118,8 +108,7 @@ public:
 	// if bValidateResultAgainstAvailabilities is true, the result will be validated against the currently published availabilities,
 	// that could differ from the previous frame one for this AnimContext, and discarded if not valid within the context of the new availabilities
 	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, 
-		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchBlueprintResult& Result,
-		FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
+		FPoseSearchBlueprintResult& Result,	FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities);
 
 	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
