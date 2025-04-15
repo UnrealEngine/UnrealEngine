@@ -93,18 +93,6 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 	// Video configuration
 	if (bOutputVideo)
 	{
-		// The following is preparation for UE5.7
-		{
-			VideoStream.bOverrideResolution = bOverrideResolution;
-			VideoStream.Resolution = Resolution;
-			VideoStream.FrameRate = FrameRate;
-			VideoStream.PixelFormat = PixelFormat;
-			VideoStream.InterfaceAddress = InterfaceAddress;
-			VideoStream.StreamAddress = StreamAddress;
-			VideoStream.Port = Port;
-			VideoStream.bUseGPUDirect = bUseGPUDirect;
-		}
-
 		TSharedPtr<FRivermaxVideoOutputOptions> VideoOptions
 			= StaticCastSharedPtr<FRivermaxVideoOutputOptions>(OutOutputOptions.StreamOptions[static_cast<uint8>(ERivermaxStreamType::VIDEO_2110_20_STREAM)]);
 
@@ -156,6 +144,17 @@ UMediaCapture* URivermaxMediaOutput::CreateMediaCaptureImpl()
 	UMediaCapture* Result = NewObject<URivermaxMediaCapture>();
 	if (Result)
 	{
+		// The following is preparation for UE5.7
+		{
+			VideoStream.bOverrideResolution = bOverrideResolution;
+			VideoStream.Resolution = Resolution;
+			VideoStream.FrameRate = FrameRate;
+			VideoStream.PixelFormat = PixelFormat;
+			VideoStream.InterfaceAddress = InterfaceAddress;
+			VideoStream.StreamAddress = StreamAddress;
+			VideoStream.Port = Port;
+			VideoStream.bUseGPUDirect = bUseGPUDirect;
+		}
 		Result->SetMediaOutput(this);
 	}
 	return Result;
