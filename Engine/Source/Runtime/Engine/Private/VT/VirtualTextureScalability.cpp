@@ -19,7 +19,7 @@ namespace VirtualTextureScalability
 
 	static TAutoConsoleVariable<int32> CVarVTMaxUploadsPerFrame(
 		TEXT("r.VT.MaxUploadsPerFrame"),
-		8,
+		2,
 		TEXT("Max number of page uploads per frame in game"),
 		ECVF_RenderThreadSafe | ECVF_Scalability
 	);
