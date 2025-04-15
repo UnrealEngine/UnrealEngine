@@ -533,7 +533,7 @@ struct FPlaybackState
 	{
 		FScopeLock lock(&Lock);
 		ActivePlaybackRange = InTimeRange ? *InTimeRange : NewPlaybackRange;
-		bPlayrangeHasChanged = InTimeRange ? bPlayrangeHasChanged : false;
+		bPlayrangeHasChanged = false;
 	}
 	FTimeRange GetActivePlayRange()
 	{
