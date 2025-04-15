@@ -183,6 +183,8 @@ protected:
 
 	FRWLock StateDataLock;	// used when reading/writing to our cached state (sync/aux) data
 
+	bool bIsInApplySimulationState = false;	// transient flag indicating ApplySimulationState is active
+
 	FMoverStandaloneProduceInputTickFunction ProduceInputTickFunction;
 	FMoverStandaloneSimulateMovementTickFunction SimulateMovementTickFunction;
 	FMoverStandaloneApplyStateTickFunction ApplyStateTickFunction;

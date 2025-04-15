@@ -107,6 +107,12 @@ bool UMoverStandaloneLiaisonComponent::ReadPendingSyncState(OUT FMoverSyncState&
 
 bool UMoverStandaloneLiaisonComponent::WritePendingSyncState(const FMoverSyncState& SyncStateToWrite)
 {
+	if (bIsInApplySimulationState)
+	{
+		UE_LOG(LogMover, Log, TEXT("Attempted to WritePendingSyncState during ApplySimulationState. Skipping. (%s)"), *GetNameSafe(GetOwner()));
+		return false;	// can't write to the sync state while it's being applied. Any changes from this will be overwritten anyway.
+	}
+
 	{
 		FRWScopeLock Lock(StateDataLock, SLT_Write);
 		CachedLastSyncState = SyncStateToWrite;
@@ -370,6 +376,8 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 
 void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSeconds)
 {
+	TGuardValue<bool> InApplySimulationState(bIsInApplySimulationState, true);
+
 	{
 		SCOPED_NAMED_EVENT(MoverBackendLiaison_Tick_FinalizeFrame, FColor::Green);
 
