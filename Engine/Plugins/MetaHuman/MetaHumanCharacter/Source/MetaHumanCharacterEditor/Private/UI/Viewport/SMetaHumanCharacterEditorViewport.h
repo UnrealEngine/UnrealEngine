@@ -13,11 +13,7 @@ public:
 	virtual void AddOverlayWidget(TSharedRef<SWidget> InWidget, int32 InZOrder = INDEX_NONE);
 	virtual void RemoveOverlayWidget(TSharedRef<SWidget> InWidget);
 
-	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 
-private:
-	//TSharedRef<FExtender> GenerateToolbarOptions();
-	
 	TSharedRef<class FMetaHumanCharacterViewportClient> GetMetaHumanCharacterEditorViewportClient() const;
-
 };

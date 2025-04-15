@@ -94,9 +94,6 @@ public:
 	UPROPERTY(EditAnywhere, Transient, Category = "Animation", meta = (EditCondition = "AnimationController == EMetaHumanCharacterAnimationController::LiveLink", EditConditionHides))
 	FLiveLinkSubjectName LiveLinkSubjectName;
 
-	UPROPERTY(EditAnywhere, Category = "Material", DisplayName = "Preview Mode")
-	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
-
 	UPROPERTY(Transient)
 	TObjectPtr<UDataTable> TemplateAnimationDataTable;
 

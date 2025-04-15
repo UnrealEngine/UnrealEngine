@@ -107,9 +107,6 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorWardrobeToolProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorWardrobeToolDetailCustomization::MakeInstance));
 
-	PropertyModule.RegisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName(),
-											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEnvironmentDetailsCustomization::MakeInstance));
-
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
 											FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
 
@@ -140,7 +137,6 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorMakeupToolProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorCostumeToolProperties::StaticClass()->GetFName());
-		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanEnvironmentProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterEditorSubToolsProperties::StaticClass()->GetFName());
 		PropertyModulePtr->UnregisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName());
 	}

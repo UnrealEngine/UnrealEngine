@@ -234,7 +234,7 @@ void UMetaHumanCharacterEditorSkinToolProperties::CopyFrom(const FMetaHumanChara
 void UMetaHumanCharacterEditorSkinTool::Setup()
 {
 	Super::Setup();
-	
+
 	SetToolDisplayName(LOCTEXT("SkinToolName", "Skin"));
 
 	SkinToolProperties = NewObject<UMetaHumanCharacterEditorSkinToolProperties>(this);
@@ -412,6 +412,12 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	SkinToolProperties->SilentUpdateWatched();
+
+	// Auto select skin preview if in topology mode
+	if (Character->PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Default)
+	{
+		Subsystem->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
+	}
 }
 
 void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownType)

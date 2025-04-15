@@ -607,6 +607,12 @@ bool FMetaHumanCharacterEditorToolkit::CanRequestHighResolutionTextures() const
 
 void FMetaHumanCharacterEditorToolkit::RequestHighResolutionTextures(ERequestTextureResolution InResolution)
 {
+	if (HasActiveTool())
+	{
+		// Saving the asset while a tool is active will accept the tool
+		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Accept);
+	}
+
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	UMetaHumanCharacterEditorSubsystem* CharacterEditorSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	CharacterEditorSubsystem->RequestHighResolutionTextures(MetaHumanCharacter, InResolution);
@@ -616,7 +622,7 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 {
 	check(PreviewScene->GetWorld());
 	FString NewStudioEnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(NewStudioEnvironment));
-
+	
 	for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
 	{
 		const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
@@ -632,7 +638,7 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 		}
 	}
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
-
+	
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
 	OnTonemapperEnvironmentChanged(MetaHumanCharacter->ViewportSettings.bTonemapperEnabled);
@@ -1131,7 +1137,6 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	SceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
 	SceneDescription->FaceTemplateAnimation = FName("BodyROM");
 	SceneDescription->PlayRate = 1.f;
-	SceneDescription->PreviewMaterialType = MetaHumanCharacter->PreviewMaterialType;
 
 	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
 	if (const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>())

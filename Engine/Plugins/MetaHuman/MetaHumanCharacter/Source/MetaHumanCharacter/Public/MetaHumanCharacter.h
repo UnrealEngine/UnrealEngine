@@ -240,9 +240,11 @@ UENUM()
 enum class EMetaHumanCharacterSkinPreviewMaterial : uint8
 {
 	Default		UMETA(DisplayName = "Topology"),
-	Editable	UMETA(DisplayName = "Assembly Materials"),
-	Clay		UMETA(DisplayName = "Gray"),
+	Editable	UMETA(DisplayName = "Skin"),
+	Clay		UMETA(DisplayName = "Clay"),
+	Count UMETA(Hidden)
 };
+ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinPreviewMaterial, EMetaHumanCharacterSkinPreviewMaterial::Count);
 
 /**
  * Struct used to serialize information about a synthesized texture
@@ -954,7 +956,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
 	EMetaHumanCharacterEnvironment CharacterEnvironment = EMetaHumanCharacterEnvironment::Studio;
 
-	UPROPERTY(VisibleAnywhere, Category = "Viewport")
+	UPROPERTY(VisibleAnywhere, Category = "Viewport", meta = (UIMin = "-270", UIMax = "270", ClampMin = "-270", ClampMax = "270"))
 	float LightRotation = 0.0f;
 
 	UPROPERTY(VisibleAnywhere, Category = "Viewport")
