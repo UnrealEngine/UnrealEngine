@@ -20,6 +20,9 @@ struct FDependencyBuilder
 public: 
 	/** Ensure default dependencies between constraints. */
 	static bool BuildDependencies(UWorld* InWorld, UTickableTransformConstraint* Constraint);
+
+	/** Returns true if dependencies should be logged. */
+	static bool LogDependencies();
 	
 private:
 	

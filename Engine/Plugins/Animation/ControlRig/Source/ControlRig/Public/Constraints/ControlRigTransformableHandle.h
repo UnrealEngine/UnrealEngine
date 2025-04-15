@@ -101,7 +101,7 @@ public:
 	virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const override;
 
 	/** Look for a possible tick function that can be used as a prerequisite. */
-	virtual FTickPrerequisite GetPrimaryPrerequisite() const override;
+	virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const override;
 
 #if WITH_EDITOR
 	/** Returns labels used for UI. */

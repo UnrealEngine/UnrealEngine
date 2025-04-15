@@ -18,7 +18,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigTransformableHandle)
 
-namespace ControlHandleLocals
+namespace UE::Private
 {
 	using RigGuard = TGuardValue_Bitfield_Cleanup<TFunction<void()>>;
 	
@@ -28,6 +28,40 @@ namespace ControlHandleLocals
 	{
 		return InControlRig ? NotifyingRigs.Contains(InControlRig) : false;
 	}
+
+	struct FControlPoseChangedNotifier
+	{
+		FControlPoseChangedNotifier(const URigHierarchy* InHierarchy, const FRigControlElement* InControl, const USceneComponent* InComponent)
+			: Hierarchy(InHierarchy)
+			, Control(InControl)
+			, Component(InComponent)
+		{
+			if (IsValid())
+			{
+				PoseVersion = Hierarchy->GetPoseVersion(Control); 
+			}
+		}
+		
+		~FControlPoseChangedNotifier()
+		{
+			if (IsValid() && Hierarchy->GetPoseVersion(Control) != PoseVersion)
+			{
+				TransformableHandleUtils::MarkComponentForEvaluation(Component);
+			}
+		}
+
+	private:
+
+		bool IsValid() const
+		{
+			return Hierarchy && Control && Component && TransformableHandleUtils::SkipTicking();
+		}
+		
+		const URigHierarchy* Hierarchy = nullptr;
+		const FRigControlElement* Control = nullptr;
+		const USceneComponent* Component = nullptr;
+		int32 PoseVersion = INDEX_NONE;
+	};
 }
 
 /**
@@ -79,11 +113,11 @@ void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 
 	if (ControlRig->IsAdditive())
 	{
-		if (ControlHandleLocals::IsRigNotifying(ControlRig.Get()))
+		if (UE::Private::IsRigNotifying(ControlRig.Get()))
 		{
 			return;
 		}
-		
+
 		if (const USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh())
 		{
 			if (!SkeletalMeshComponent->PoseTickedThisFrame())
@@ -92,8 +126,21 @@ void UTransformableControlHandle::PreEvaluate(const bool bTick) const
 			}
 		}
 	}
+
+	if (!bTick)
+	{
+		return ControlRig->Evaluate_AnyThread();
+	}
 	
-	return bTick ? TickTarget() : ControlRig->Evaluate_AnyThread();
+	if (TransformableHandleUtils::SkipTicking())
+	{
+		// TODO test UControlRigComponent with FAnimationEvaluationCache 
+		TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh() );
+		return;
+	}
+
+	// else full tick
+	TickTarget();
 }
 
 void UTransformableControlHandle::TickTarget() const
@@ -103,18 +150,25 @@ void UTransformableControlHandle::TickTarget() const
 		return;
 	}
 	
-	if (ControlRig->IsAdditive() && ControlHandleLocals::IsRigNotifying(ControlRig.Get()))
+	if (ControlRig->IsAdditive() && UE::Private::IsRigNotifying(ControlRig.Get()))
 	{
 		return;
 	}
 	
 	if (USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh())
 	{
+		if (TransformableHandleUtils::SkipTicking())
+		{
+			TransformableHandleUtils::EvaluateComponent( GetSkeletalMesh() );
+			return;
+		}
+		
 		return TransformableHandleUtils::TickDependantComponents(SkeletalMeshComponent);
 	}
 
 	if (UControlRigComponent* ControlRigComponent = GetControlRigComponent())
 	{
+		// TODO test an equivalent to EvaluateSkeletalMeshComponent
 		ControlRigComponent->Update();
 	}
 }
@@ -141,9 +195,13 @@ void UTransformableControlHandle::SetGlobalTransform(const FTransform& InGlobal)
 	static const FRigControlModifiedContext Context(EControlRigSetKey::Never);
 	static constexpr bool bNotify = false, bSetupUndo = false, bPrintPython = false, bFixEulerFlips = false;
 
-	//use this function so we don't set the preferred angles
-	ControlRig->SetControlGlobalTransform(ControlKey.Name, InGlobal.GetRelativeTransform(ComponentTransform),
-		bNotify, Context, bSetupUndo, bPrintPython, bFixEulerFlips);
+	{
+		UE::Private::FControlPoseChangedNotifier Notifier(ControlRig->GetHierarchy(), ControlElement, BoundComponent);
+	
+		//use this function so we don't set the preferred angles
+		ControlRig->SetControlGlobalTransform(ControlKey.Name, InGlobal.GetRelativeTransform(ComponentTransform),
+			bNotify, Context, bSetupUndo, bPrintPython, bFixEulerFlips);
+	}
 }
 
 void UTransformableControlHandle::SetLocalTransform(const FTransform& InLocal) const
@@ -158,7 +216,10 @@ void UTransformableControlHandle::SetLocalTransform(const FTransform& InLocal) c
 	const FRigElementKey& ControlKey = ControlElement->GetKey();
 	const int32 CtrlIndex = Hierarchy->GetIndex(ControlKey);
 	
-	Hierarchy->SetLocalTransform(CtrlIndex, InLocal);
+	{
+		UE::Private::FControlPoseChangedNotifier Notifier(ControlRig->GetHierarchy(), ControlElement, GetSkeletalMesh());
+		Hierarchy->SetLocalTransform(CtrlIndex, InLocal);
+	}
 }
 
 // NOTE should we cache the skeletal mesh and the CtrlIndex to avoid looking for if every time
@@ -389,11 +450,14 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 }
 
 // if there's no skeletal mesh bound then the handle is not valid so no need to do anything else
-FTickPrerequisite UTransformableControlHandle::GetPrimaryPrerequisite() const
+FTickPrerequisite UTransformableControlHandle::GetPrimaryPrerequisite(const bool bAllowThis) const
 {
-	if (FTickFunction* TickFunction = GetTickFunction())
+	if (bAllowThis)
 	{
-		return FTickPrerequisite( GetBoundComponent(), *TickFunction); 
+		if (FTickFunction* TickFunction = GetTickFunction())
+		{
+			return FTickPrerequisite(GetBoundComponent(), *TickFunction); 
+		}
 	}
 	
 	static const FTickPrerequisite DummyPrerex;
@@ -541,13 +605,18 @@ void UTransformableControlHandle::OnControlModified(
 			}
 			
 			// guard from re-entrant notification
-			const ControlHandleLocals::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
+			const UE::Private::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
 			{
-				ControlHandleLocals::NotifyingRigs.Remove(ControlRig);
+				UE::Private::NotifyingRigs.Remove(ControlRig);
 			});
-			ControlHandleLocals::NotifyingRigs.Add(ControlRig.Get());
+			UE::Private::NotifyingRigs.Add(ControlRig.Get());
 			
 			Notify(Event);
+
+			if (TransformableHandleUtils::SkipTicking())
+			{
+				TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
+			}
 		}
 		else if (Event == EHandleEvent::GlobalTransformUpdated)
 		{
@@ -560,16 +629,21 @@ void UTransformableControlHandle::OnControlModified(
 				}
 
 				// guard from re-entrant notification 
-				const ControlHandleLocals::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
+				const UE::Private::RigGuard NotificationGuard([ControlRig = ControlRig.Get()]()
 				{
-					ControlHandleLocals::NotifyingRigs.Remove(ControlRig);
+					UE::Private::NotifyingRigs.Remove(ControlRig);
 				});
-				ControlHandleLocals::NotifyingRigs.Add(ControlRig.Get());
+				UE::Private::NotifyingRigs.Add(ControlRig.Get());
 
 				const UTickableConstraint* TickableConstraint = GetTypedOuter<UTickableConstraint>();
 				const bool bIsConstraintActive = TickableConstraint && TickableConstraint->IsFullyActive();
 				const bool bPreTick = !ControlRig->IsAdditive() && bIsConstraintActive;
 				Notify(EHandleEvent::UpperDependencyUpdated, bPreTick);
+
+				if (TransformableHandleUtils::SkipTicking())
+				{
+					TransformableHandleUtils::MarkComponentForEvaluation(GetSkeletalMesh());
+				}
 			}
 		}
 	}

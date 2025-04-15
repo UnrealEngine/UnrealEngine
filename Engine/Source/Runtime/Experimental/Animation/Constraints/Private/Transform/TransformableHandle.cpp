@@ -99,7 +99,34 @@ void UTransformableComponentHandle::TickTarget() const
 	{
 		return;
 	}
-	TransformableHandleUtils::TickDependantComponents(Component.Get());
+	
+	if (TransformableHandleUtils::SkipTicking())
+	{
+		if (SocketName != NAME_None)
+		{
+			TransformableHandleUtils::EvaluateComponent(Component.Get()); 
+		}
+	}
+	else
+	{
+		TransformableHandleUtils::TickDependantComponents(Component.Get());	
+	}
+}
+
+void UTransformableComponentHandle::PreEvaluate(const bool bTickSkeletalMeshes) const
+{
+	if (!Component.IsValid())
+	{
+		return;
+	}
+	
+	if (TransformableHandleUtils::SkipTicking())
+	{
+		if (SocketName != NAME_None)
+		{
+			TransformableHandleUtils::EvaluateComponent(Component.Get());
+		}
+	}
 }
 
 void UTransformableComponentHandle::SetGlobalTransform(const FTransform& InGlobal) const
@@ -150,6 +177,21 @@ FTransform UTransformableComponentHandle::GetLocalTransform() const
 
 FTransform UTransformableComponentHandle::GetGlobalTransform() const
 {
+	if (!Component.IsValid())
+	{
+		return FTransform::Identity;
+	}
+	
+	using namespace TransformableHandleUtils;
+	if (SkipTicking())
+	{
+		const UE::Anim::FAnimationEvaluator& AnimationEvaluator = EvaluateComponent(Component.Get());
+		if (AnimationEvaluator.IsValid())
+		{
+			return AnimationEvaluator.GetGlobalTransform(SocketName);
+		}
+	}
+	
 	return Component.IsValid() ? Component->GetSocketTransform(SocketName) : FTransform::Identity;
 }
 
@@ -200,7 +242,7 @@ bool UTransformableComponentHandle::HasDirectDependencyWith(const UTransformable
 namespace
 {
 	
-FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component)
+FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component, const bool bAllowThis)
 {
 	static const FTickPrerequisite DummyPrerex;
 	
@@ -220,7 +262,7 @@ FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component)
 	};
 
 	// check if this can tick
-	if ( IsValidTickFunction(&Component->PrimaryComponentTick) )
+	if (IsValidTickFunction(&Component->PrimaryComponentTick) && bAllowThis)
 	{
 		return FTickPrerequisite(Component, Component->PrimaryComponentTick);
 	}
@@ -256,7 +298,8 @@ FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component)
 		}
 
 		// get up the hierarchy if not found
-		return LookForPrimaryPrerequisite(Parent);
+		constexpr bool bAllowTickFromParent = true;
+		return LookForPrimaryPrerequisite(Parent, bAllowTickFromParent);
 	}
 
 	return DummyPrerex;
@@ -264,11 +307,11 @@ FTickPrerequisite LookForPrimaryPrerequisite(USceneComponent* Component)
 	
 }
 
-FTickPrerequisite UTransformableComponentHandle::GetPrimaryPrerequisite() const
+FTickPrerequisite UTransformableComponentHandle::GetPrimaryPrerequisite(const bool bAllowThis) const
 {
 	if (Component.IsValid())
 	{
-		return LookForPrimaryPrerequisite(Component.Get());
+		return LookForPrimaryPrerequisite(Component.Get(), bAllowThis);
 	}
 
 	static const FTickPrerequisite DummyPrerex;

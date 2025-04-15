@@ -155,6 +155,12 @@ protected:
 	/** Returns the handle's tick function (ensuring it lives in the same world). */
 	CONSTRAINTS_API FTickFunction* GetHandleTickFunction(const TObjectPtr<UTransformableHandle>& InHandle) const;
 
+	/** Perform necessary pre-evaluation steps before calculating the constraint's result. */
+	void PreEvaluate() const;
+
+	/** Perform necessary post-evaluation steps after calculating the constraint's result. */
+    void PostEvaluate() const;
+
 public:
 	/** (Re-)Registers the constraint function and (re-)binds the required delegates*/
 	CONSTRAINTS_API virtual void InitConstraint(UWorld * InWorld) override;

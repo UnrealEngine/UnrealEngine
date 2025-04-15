@@ -123,7 +123,7 @@ public:
 	CONSTRAINTS_API virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const PURE_VIRTUAL(HasDirectDependencyWith, return false;);
 
 	/** Look for a possible tick function that can be used as a prerequisite. */
-	CONSTRAINTS_API virtual FTickPrerequisite GetPrimaryPrerequisite() const PURE_VIRTUAL(GetPrimaryPrerequisite, return FTickPrerequisite(););
+	CONSTRAINTS_API virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const PURE_VIRTUAL(GetPrimaryPrerequisite, return FTickPrerequisite(););
 	
 	CONSTRAINTS_API FHandleModifiedEvent& HandleModified();
 	CONSTRAINTS_API void Notify(EHandleEvent InEvent, const bool bPreTickTarget = false) const;
@@ -176,6 +176,14 @@ public:
 	CONSTRAINTS_API virtual FTransform GetLocalTransform() const override;
 	/** Tick any skeletal mesh related to the component. */
 	CONSTRAINTS_API virtual void TickTarget() const override;
+
+	/**
+	 * Perform any pre-evaluation of the handle to ensure that the transform data is up to date.
+	 * @param bTickSkeletalMeshes to force any pre-evaluation ticking. The rig will still be pre-evaluated even
+	 * if bTick is false (it just won't tick the bound skeletal meshes) Default is false.
+	*/
+	CONSTRAINTS_API virtual void PreEvaluate(const bool bTickSkeletalMeshes = false) const override;
+	
 	/** Returns the target object containing the tick function (e.i. Component). */
 	CONSTRAINTS_API virtual UObject* GetPrerequisiteObject() const override;
 	/** Returns Component's tick function. */
@@ -190,8 +198,11 @@ public:
 	/** Check for direct dependencies (ie hierarchy) with InOther. */
 	CONSTRAINTS_API virtual bool HasDirectDependencyWith(const UTransformableHandle& InOther) const override;
 
-	/** Look for a possible tick function that can be used as a prerequisite. */
-	CONSTRAINTS_API virtual FTickPrerequisite GetPrimaryPrerequisite() const override;
+	/** 
+	 * Look for a possible tick function that can be used as a prerequisite.
+	 * If bAllowThis is false then the component's tick function is not allowed as a primary prerequisite.
+	 */
+	CONSTRAINTS_API virtual FTickPrerequisite GetPrimaryPrerequisite(const bool bAllowThis = true) const override;
 
 	/** Get the array of float channels for the specified section*/
 	CONSTRAINTS_API virtual TArrayView<FMovieSceneFloatChannel*>  GetFloatChannels(const UMovieSceneSection* InSection) const override;

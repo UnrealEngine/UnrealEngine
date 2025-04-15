@@ -10,6 +10,8 @@ namespace TransformableHandleUtils
 {
 
 static int32 SkeletalMeshTickingMode = 2;
+static bool	bNewEvaluation = false;
+
 static FAutoConsoleVariableRef CVarSkeletalMeshTickingMode(
 	TEXT("Constraints.SkeletalMesh.TickingMode"),
 	SkeletalMeshTickingMode,
@@ -22,10 +24,26 @@ static FAutoConsoleVariableRef CVarSkeletalMeshTickingMode(
 		SkeletalMeshTickingMode = FMath::Clamp(SkeletalMeshTickingMode, 0, 2);
 	})
 );
-	
+
+static FAutoConsoleVariableRef CVarNewEvaluation(
+	TEXT("Constraints.NewEvaluation"),
+	bNewEvaluation,
+	TEXT("Set constraints new evaluation scheme."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Constraints' new evaluation scheme %s"), bNewEvaluation ? TEXT("enabled.") : TEXT("disabled."));
+		SkeletalMeshTickingMode = bNewEvaluation ? 0 : 2;
+	})
+);
+
+bool SkipTicking()
+{
+	return bNewEvaluation;
+}
+
 void TickDependantComponents(USceneComponent* InComponent)
 {
-	if (SkeletalMeshTickingMode <= 0)
+	if (SkeletalMeshTickingMode <= 0 || bNewEvaluation)
 	{
 		return;
 	}
@@ -52,7 +70,7 @@ void TickDependantComponents(USceneComponent* InComponent)
 
 void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
 {
-	if (!InSkeletalMeshComponent)
+	if (!InSkeletalMeshComponent || bNewEvaluation)
 	{
 		return;
 	}
@@ -73,6 +91,25 @@ void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent)
 	InSkeletalMeshComponent->FinalizeBoneTransform();
 	InSkeletalMeshComponent->MarkRenderTransformDirty();
 	InSkeletalMeshComponent->MarkRenderDynamicDataDirty();
+}
+	
+void MarkComponentForEvaluation(const USceneComponent* InSceneComponent)
+{
+	if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
+	{
+		UE::Anim::FAnimationEvaluationCache::Get().MarkForEvaluation(SkeletalMeshComponent);
+	}
+}
+
+const UE::Anim::FAnimationEvaluator& EvaluateComponent(USceneComponent* InSceneComponent)
+{
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InSceneComponent))
+	{
+		return UE::Anim::FAnimationEvaluationCache::Get().GetEvaluator(SkeletalMeshComponent);
+	}
+
+	static const UE::Anim::FAnimationEvaluator Invalid(nullptr);
+	return Invalid;
 }
 	
 }

@@ -147,6 +147,11 @@ bool HasConstraintDependencyWith(UWorld* InWorld, const UTransformableHandle* In
 	
 }
 
+bool FDependencyBuilder::LogDependencies()
+{
+	return DependencyLocals::bDebugDependencies;
+}
+
 bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformConstraint* InConstraint)
 {
 	using namespace DependencyLocals;
