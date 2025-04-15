@@ -165,6 +165,8 @@ TSoftClassPtr<UMetaHumanCollectionPipeline> UMetaHumanCharacterEditorPipelineToo
 		switch (PipelineType)
 		{
 		case EMetaHumanDefaultPipelineType::Cinematic:
+			OutPipelineClass = Settings->DefaultCharacterLegacyPipelines[EMetaHumanQualityLevel::Cinematic];
+			break;
 		case EMetaHumanDefaultPipelineType::Optimized:
 			OutPipelineClass = Settings->DefaultCharacterLegacyPipelines[PipelineQuality];
 			break;
