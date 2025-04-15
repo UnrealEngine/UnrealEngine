@@ -25,13 +25,33 @@ class UMaterialInterface;
 
 struct FFastGeoComponentClusterPendingState
 {
-	FFastGeoComponentClusterPendingState()
-		: bRenderState(false)
-	{}
+	struct FRenderState
+	{
+		TArray<FFastGeoPrimitiveComponent*> ComponentsToProcess;
 
-	bool bRenderState;
+		int32 NumToProcess;
+		int32 NumProcessed;
+		int32 TotalNumProcessed;
+	} RenderState;
+
 	bool bPhysicsState;
-	bool HasAnyPendingState() const { return bRenderState || bPhysicsState; }
+	
+	FFastGeoComponentClusterPendingState()
+	{
+		Reset();
+	}
+
+	void Reset()
+	{
+		RenderState.ComponentsToProcess.Reset();
+		RenderState.NumToProcess = 0;
+		RenderState.NumProcessed = 0;
+		RenderState.TotalNumProcessed = 0;
+
+		bPhysicsState = false;
+	}
+
+	bool HasAnyPendingState() const { return RenderState.TotalNumProcessed < RenderState.ComponentsToProcess.Num() || bPhysicsState; }
 };
 
 UCLASS(Within = Level)
