@@ -12,5 +12,7 @@ float3 ApplyDiffuseColorBoost(float3 DiffuseColor, float DiffuseColorBoost)
 		DiffuseColor = min(saturate(DiffuseColor * (DiffuseLumBoost / DiffuseLum)), 0.99f);
 	}
 
+	DiffuseColor = DiffuseColor.rgb * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
+
 	return DiffuseColor;
 }

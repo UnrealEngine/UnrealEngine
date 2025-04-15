@@ -983,7 +983,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		if (!bLastBounce)
 		{
 			FPathTracingPayload HitPayload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-			AdjustPayloadAfterUnpack(HitPayload, bIsCameraRay && ApplyDiffuseSpecularOverrides);
+			AdjustPayloadAfterUnpack(HitPayload, ApplyDiffuseSpecularOverrides);
 
 			float3 Contrib = PathState.PathThroughput * EstimateMaterialAlbedo(HitPayload);
 
@@ -1857,7 +1857,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
-	AdjustPayloadAfterUnpack(Payload, bIsCameraRay && ApplyDiffuseSpecularOverrides);
+	AdjustPayloadAfterUnpack(Payload, ApplyDiffuseSpecularOverrides);
 
 #if 0
 	PathState.Radiance = 0.5 * Payload.WorldGeoNormal + 0.5;
