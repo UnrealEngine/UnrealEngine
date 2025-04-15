@@ -340,6 +340,8 @@ void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 
 void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds)
 {
+	SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_MovementSimulation, FColor::Blue);
+
 	if (!GetEnableProduceInput())
 	{
 		// If input production is turned off, we need to update current time ourselves
@@ -351,27 +353,25 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 	TimeStep.BaseSimTimeMs = CurrentSimTimeMs;
 	TimeStep.StepMs = FMath::Floor(DeltaSeconds * 1000.f);
 
-	FMoverTickStartData StartData;
-	FMoverTickEndData EndData;
-
-	StartData.InputCmd = LastProducedInputCmd;
+	WorkingStartData.InputCmd = LastProducedInputCmd;
 
 	{
 		FRWScopeLock Lock(StateDataLock, SLT_ReadOnly);
-		StartData.SyncState = CachedLastSyncState;
-		StartData.AuxState = CachedLastAuxState;
+		WorkingStartData.SyncState = CachedLastSyncState;
+		WorkingStartData.AuxState = CachedLastAuxState;
 	}
 
 	{
-		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationTick, FColor::Blue);
-		MoverComp->SimulationTick(TimeStep, StartData, OUT EndData);
+		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
+		MoverComp->SimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
 	}
 
 	{
 		FRWScopeLock Lock(StateDataLock, SLT_Write);
-		CachedLastSyncState = EndData.SyncState;
-		CachedLastAuxState = EndData.AuxState;
+		CachedLastSyncState = WorkingEndData.SyncState;
+		CachedLastAuxState = WorkingEndData.AuxState;
 	}
+
 }
 
 void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSeconds)
@@ -379,7 +379,7 @@ void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSecon
 	TGuardValue<bool> InApplySimulationState(bIsInApplySimulationState, true);
 
 	{
-		SCOPED_NAMED_EVENT(MoverBackendLiaison_Tick_FinalizeFrame, FColor::Green);
+		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_FinalizeFrame, FColor::Green);
 
 		FRWScopeLock Lock(StateDataLock, SLT_ReadOnly);
 		MoverComp->FinalizeFrame(&CachedLastSyncState, &CachedLastAuxState);

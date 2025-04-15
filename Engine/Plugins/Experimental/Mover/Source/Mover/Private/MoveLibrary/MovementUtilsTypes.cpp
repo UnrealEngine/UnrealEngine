@@ -6,7 +6,7 @@
 
 
 
-FMovingComponentSet::FMovingComponentSet(USceneComponent* InUpdatedComponent)
+void FMovingComponentSet::SetFrom(USceneComponent* InUpdatedComponent)
 {
 	UpdatedComponent = InUpdatedComponent;
 
@@ -19,7 +19,7 @@ FMovingComponentSet::FMovingComponentSet(USceneComponent* InUpdatedComponent)
 	}
 }
 
-FMovingComponentSet::FMovingComponentSet(UMoverComponent* InMoverComponent)
+void FMovingComponentSet::SetFrom(UMoverComponent* InMoverComponent)
 {
 	MoverComponent = InMoverComponent;
 

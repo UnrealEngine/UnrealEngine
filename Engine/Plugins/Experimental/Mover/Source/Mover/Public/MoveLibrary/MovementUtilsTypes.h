@@ -73,8 +73,11 @@ struct MOVER_API FMovingComponentSet
 	GENERATED_BODY()
 
 	FMovingComponentSet() {}
-	FMovingComponentSet(USceneComponent* InUpdatedComponent);
-	FMovingComponentSet(UMoverComponent* InMoverComponent);
+	FMovingComponentSet(USceneComponent* InUpdatedComponent) { SetFrom(InUpdatedComponent); }
+	FMovingComponentSet(UMoverComponent* InMoverComponent) { SetFrom(InMoverComponent); }
+
+	void SetFrom(USceneComponent* InUpdatedComponent);
+	void SetFrom(UMoverComponent* InMoverComponent);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	TWeakObjectPtr<USceneComponent> UpdatedComponent;

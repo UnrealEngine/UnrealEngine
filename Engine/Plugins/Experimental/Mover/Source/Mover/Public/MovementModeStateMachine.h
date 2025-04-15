@@ -84,6 +84,10 @@ protected:
  	/** Modifiers that are to be canceled at the start of the next sim subtick */
  	TArray<FMovementModifierHandle> ModifiersToCancel;
  	
+	// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
+	FMoverTickStartData WorkingSubstepStartData;
+	FSimulationTickParams WorkingSimTickParams;
+
 private:
 	void ConstructDefaultModes();
 	void AdvanceToNextMode();

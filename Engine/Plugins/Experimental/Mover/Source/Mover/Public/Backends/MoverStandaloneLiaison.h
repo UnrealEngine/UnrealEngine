@@ -190,6 +190,11 @@ protected:
 	FMoverStandaloneApplyStateTickFunction ApplyStateTickFunction;
 
 	friend struct FMoverStandaloneProduceInputTickFunction;
+private:
+	// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
+	FMoverTickStartData WorkingStartData;
+	FMoverTickEndData WorkingEndData;
+
 	friend struct FMoverStandaloneSimulateMovementTickFunction;
 	friend struct FMoverStandaloneApplyStateTickFunction;
 };
