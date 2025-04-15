@@ -415,7 +415,7 @@ bool UAnimBoneCompressionCodec_ACLBase::Compress(const FCompressibleAnimData& Co
 	AnimData.bCompressionFailed = bCompressionFailed;
 
 #if !NO_LOGGING
-	if (bEnableErrorReporting)
+	if (bEnableErrorReporting && LogAnimationCompression.GetVerbosity() >= ELogVerbosity::Verbose)
 	{
 		// Use debug settings in case codec picked is the fallback
 		acl::decompression_context<UEDebugDecompressionSettings> Context;

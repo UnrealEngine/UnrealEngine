@@ -258,7 +258,7 @@ bool UAnimCurveCompressionCodec_ACL::Compress(const FCompressibleAnimData& AnimS
 	OutResult.Codec = this;
 
 #if !NO_LOGGING
-	if (bEnableErrorReporting)
+	if (bEnableErrorReporting && LogAnimationCompression.GetVerbosity() >= ELogVerbosity::Verbose)
 	{
 		acl::decompression_context<acl::debug_scalar_decompression_settings> Context;
 		Context.initialize(*CompressedTracks);

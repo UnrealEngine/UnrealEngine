@@ -449,6 +449,7 @@ namespace acl
 		args.sample_rate = raw_tracks.get_sample_rate();
 		args.track_type = raw_tracks.get_track_type();
 
+#if 0 // Epic Games - BEGIN (scalar tracks don't support the database or stripped keyframes)
 		// We use the nearest sample to accurately measure the loss that happened, if any but only if all data is loaded
 		// If we have a database with some data missing, we can't use the nearest samples, we have to interpolate
 		// TODO: Check if all the data is loaded, always interpolate for now
@@ -456,7 +457,9 @@ namespace acl
 		if (tracks.has_database() || tracks.has_stripped_keyframes())
 			args.rounding_policy = sample_rounding_policy::none;
 		else
+#else
 			args.rounding_policy = sample_rounding_policy::nearest;
+#endif // Epic Games - END
 
 		return calculate_scalar_track_error(allocator, args);
 	}
