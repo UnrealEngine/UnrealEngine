@@ -406,6 +406,19 @@ FReply STrackAreaView::OnMouseButtonUp( const FGeometry& MyGeometry, const FPoin
 	return InputStack.HandleMouseButtonUp(*this, MyGeometry, MouseEvent);
 }
 
+FReply STrackAreaView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	TSharedPtr<FTrackAreaViewModel> TrackArea = WeakViewModel.Pin();
+	ISequencerEditTool*             EditTool  = TrackArea ? TrackArea->GetEditTool() : nullptr;
+
+	if (EditTool)
+	{
+		// Always ensure the edit tool is set up
+		InputStack.SetHandlerAt(0, EditTool);
+	}
+	return InputStack.HandleMouseDoubleClick(*this, MyGeometry, MouseEvent);
+}
+
 void STrackAreaView::UpdateHoverStates( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	TSharedPtr<SOutlinerView>       PinnedOutliner = WeakOutliner.Pin();

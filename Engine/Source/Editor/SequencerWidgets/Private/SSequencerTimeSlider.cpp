@@ -44,7 +44,7 @@ FReply SSequencerTimeSlider::OnMouseMove( const FGeometry& MyGeometry, const FPo
 
 FReply SSequencerTimeSlider::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	return TimeSliderController->OnMouseButtonDoubleClick( SharedThis(this), MyGeometry, MouseEvent );
+	return TimeSliderController->OnMouseButtonDoubleClick( *this, MyGeometry, MouseEvent );
 }
 
 FVector2D SSequencerTimeSlider::ComputeDesiredSize( float ) const

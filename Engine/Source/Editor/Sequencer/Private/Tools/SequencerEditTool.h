@@ -40,6 +40,11 @@ public:
 		return FReply::Unhandled();
 	}
 
+	virtual FReply OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+	{
+		return FReply::Unhandled();
+	}
+
 	virtual FReply OnMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
 	{
 		return FReply::Unhandled();

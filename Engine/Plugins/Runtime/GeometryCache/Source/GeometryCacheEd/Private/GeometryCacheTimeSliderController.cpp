@@ -337,6 +337,11 @@ FReply FGeometryCacheTimeSlideController::OnMouseButtonUp(SWidget& WidgetOwner, 
 	return FReply::Unhandled();
 }
 
+FReply FGeometryCacheTimeSlideController::OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	return FReply::Unhandled();
+}
+
 FReply FGeometryCacheTimeSlideController::OnMouseMove(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	const bool bHandleLeftMouseButton = MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton);

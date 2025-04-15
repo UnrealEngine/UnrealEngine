@@ -73,6 +73,12 @@ public:
 		return ProcessEvent(&ISequencerInputHandler::OnMouseButtonUp, OwnerWidget, MyGeometry, MouseEvent);
 	}
 
+	/** Handle a mouse double click */
+	FReply HandleMouseDoubleClick(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		return ProcessEvent(&ISequencerInputHandler::OnMouseButtonDoubleClick, OwnerWidget, MyGeometry, MouseEvent);
+	}
+
 	/** Handle a mouse move */
 	FReply HandleMouseMove(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
@@ -89,6 +95,7 @@ public:
 	{
 		return ProcessKeyEvent(&ISequencerInputHandler::OnKeyDown, OwnerWidget, MyGeometry, InKeyEvent);
 	}
+	
 	FReply HandleKeyUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
 		return ProcessKeyEvent(&ISequencerInputHandler::OnKeyUp, OwnerWidget, MyGeometry, InKeyEvent);
