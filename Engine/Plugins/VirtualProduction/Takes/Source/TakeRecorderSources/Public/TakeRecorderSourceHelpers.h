@@ -28,9 +28,23 @@ namespace TakeRecorderSourceHelpers
 		bool                      bShowProgress = true);
 
 	/**
+	 * Remove specific actors as a source.
+	 * @param TakeRecorderSources The list of sources used for the current take. 
+	 * @param ActorsToRemove The list of Actors to be removed from Sources.
+	 */
+	TAKERECORDERSOURCES_API void RemoveActorSources(UTakeRecorderSources* TakeRecorderSources, TArrayView<AActor* const> ActorsToRemove);
+	
+	/**
 	 * Removes all sources from a list of sources to record from.
 	 */
 	TAKERECORDERSOURCES_API void RemoveAllActorSources(UTakeRecorderSources* Sources);
+
+	/**
+	 * Retrieve the source actor if applicable.
+	 * @param Source The source to check.
+	 * @return The source actor, if one is set.
+	 */
+	TAKERECORDERSOURCES_API AActor* GetSourceActor(UTakeRecorderSource* Source);
 
 	using FArrayOfRecordedTimePairs = const TArray<TPair<FQualifiedFrameTime, FQualifiedFrameTime>>;
 

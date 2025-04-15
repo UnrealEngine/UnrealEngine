@@ -35,6 +35,10 @@ void AddActorSources(
 
 		for (AActor* Actor : ActorsToRecord)
 		{
+			if (!Actor)
+			{
+				continue;
+			}
 			if (Actor->IsA<ALevelSequenceActor>())
 			{
 				ALevelSequenceActor* LevelSequenceActor = Cast<ALevelSequenceActor>(Actor);
@@ -87,6 +91,30 @@ void AddActorSources(
 	}
 }
 
+void RemoveActorSources(UTakeRecorderSources* TakeRecorderSources, TArrayView<AActor* const> ActorsToRemove)
+{
+	if (TakeRecorderSources->GetSources().IsEmpty())
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(FText::Format(LOCTEXT(
+			"RemoveActorSources", 
+			"Remove Recording {0}|plural(one=Source, other=Sources)"), ActorsToRemove.Num()));
+	TakeRecorderSources->Modify();
+
+	for (UTakeRecorderSource* Source : TakeRecorderSources->GetSourcesCopy())
+	{
+		if (const UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
+		{
+			if (ActorsToRemove.Contains(ActorSource->Target))
+			{
+				TakeRecorderSources->RemoveSource(Source);
+			}
+		}
+	}
+}
+
 void RemoveAllActorSources(UTakeRecorderSources* TakeRecorderSources)
 {
 	if (TakeRecorderSources->GetSources().IsEmpty())
@@ -103,6 +131,16 @@ void RemoveAllActorSources(UTakeRecorderSources* TakeRecorderSources)
 	{
 		TakeRecorderSources->RemoveSource(TakeRecorderSources->GetSources()[0]);
 	}
+}
+	
+AActor* GetSourceActor(UTakeRecorderSource* Source)
+{
+	if (const UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
+	{
+		return ActorSource->Target.LoadSynchronous();
+	}
+
+	return nullptr;
 }
 
 void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* TakeTrack, const TOptional<TRange<FFrameNumber>>& FrameRange, const FArrayOfRecordedTimePairs& RecordedTimes)

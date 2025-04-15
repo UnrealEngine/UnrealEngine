@@ -41,3 +41,20 @@ FTakeRecorderParameters::FTakeRecorderParameters()
 	: TakeRecorderMode(ETakeRecorderMode::RecordNewSequence)
 {}
 
+bool FTakeRecorderSequenceParameters::IsValid() const
+{
+	return *this != FTakeRecorderSequenceParameters();
+}
+
+bool FTakeRecorderSequenceParameters::operator==(const FTakeRecorderSequenceParameters& Other) const
+{
+	return BasePreset == Other.BasePreset
+		&& BaseSequence == Other.BaseSequence
+		&& RecordIntoSequence == Other.RecordIntoSequence
+		&& SequenceToView == Other.SequenceToView;
+}
+
+bool FTakeRecorderSequenceParameters::operator!=(const FTakeRecorderSequenceParameters& Other) const
+{
+	return !(*this == Other);
+}

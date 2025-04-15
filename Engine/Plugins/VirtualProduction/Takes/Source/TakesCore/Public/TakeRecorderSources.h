@@ -119,7 +119,16 @@ public:
 	 * @param Handle          The handle returned from BindSourcesChanged for the handler to remove
 	 */
 	void UnbindSourcesChanged(FDelegateHandle Handle);
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
+	
+	/** Multicast delegate for when any source is added. */
+	static FOnSourceAdded& OnSourceAdded();
 
+	/** Multicast delegate for when any source is removed. */
+	static FOnSourceRemoved& OnSourceRemoved();
+	
 public:
 
 	/*

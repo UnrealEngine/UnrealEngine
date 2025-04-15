@@ -40,12 +40,20 @@ public:
 	{
 		return ForceSaveAsPresetEvent;
 	}
+
+	FSourceExtensionData& GetSourcesExtensionData()
+	{
+		return SourceExtensionData;
+	}
+	
 private:
 
 	void StartupModule() override;
 	void ShutdownModule() override;
 
 	FDelegateHandle RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension) override;
+	virtual void RegisterSourcesExtension(const FSourceExtensionData& InData) override;
+	virtual void UnregisterSourcesExtension() override;
 	void UnregisterSourcesMenuExtension(FDelegateHandle Handle) override;
 	void RegisterSettingsObject(UObject* InSettingsObject) override;
 
@@ -109,4 +117,10 @@ private:
 	TArray<TWeakObjectPtr<>> ExternalObjects;
 
 	TObjectPtr<USequencerSettings> SequencerSettings;
+
+	/**
+	 * Registered extensions for the source module. We only use a single struct rather than container
+	 * as only the source module should be utilizing this.
+	 */
+	FSourceExtensionData SourceExtensionData;
 };

@@ -152,6 +152,12 @@ void FTakeRecorderSourcesModule::StartupModule()
 
 	SourcesMenuExtension = TakeRecorderModule.RegisterSourcesMenuExtension(FOnExtendSourcesMenu::CreateStatic(ExtendSourcesMenu));
 
+	ITakeRecorderModule::FSourceExtensionData ExtensionData;
+	ExtensionData.OnAddActorSource = ITakeRecorderModule::FSourceExtensionData::FAddActorSource::CreateStatic(TakeRecorderSourceHelpers::AddActorSources);
+	ExtensionData.OnRemoveActorSource = ITakeRecorderModule::FSourceExtensionData::FRemoveActorSource::CreateStatic(TakeRecorderSourceHelpers::RemoveActorSources);
+	ExtensionData.OnGetSourceActor = ITakeRecorderModule::FSourceExtensionData::FGetSourceActor::CreateStatic(TakeRecorderSourceHelpers::GetSourceActor);
+	TakeRecorderModule.RegisterSourcesExtension(ExtensionData);
+	
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderMicrophoneAudioSourceSettings>());
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UTakeRecorderMicrophoneAudioManager>());
 	TakeRecorderModule.RegisterSettingsObject(GetMutableDefault<UMovieSceneAnimationTrackRecorderEditorSettings>());
@@ -175,6 +181,7 @@ void FTakeRecorderSourcesModule::ShutdownModule()
 	if (TakeRecorderModule)
 	{
 		TakeRecorderModule->UnregisterSourcesMenuExtension(SourcesMenuExtension);
+		TakeRecorderModule->UnregisterSourcesExtension();
 	}
 
 	FTakeRecorderSourcesCommands::Unregister();

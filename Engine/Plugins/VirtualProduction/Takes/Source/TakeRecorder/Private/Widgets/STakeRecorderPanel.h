@@ -24,11 +24,12 @@ class ULevelSequence;
 class UTakeRecorderSource;
 class STakeRecorderCockpit;
 class SLevelSequenceTakeEditor;
+class UTakeRecorderSubsystem;
 
 /**
  * Outermost widget that is used for setting up a new take recording. Operates on a transient UTakePreset that is internally owned and maintained 
  */
-class STakeRecorderPanel : public SCompoundWidget, public FGCObject
+class STakeRecorderPanel : public SCompoundWidget
 {
 public:
 
@@ -73,21 +74,6 @@ public:
 	void ClearPendingTake();
 
 	TOptional<ETakeRecorderPanelMode> GetMode() const;
-
-private:
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("STakeRecorderPanel");
-	}
-
-private:
-
-	/**
-	 * Allocate the preset required for interacting with this widget. Re-uses an existing preset if the panel has been previously opened.
-	 */
-	static UTakePreset* AllocateTransientPreset();
 
 private:
 
@@ -144,23 +130,11 @@ private:
 
 	TSharedRef<SWidget> MakeToolBar();
 
-	void SetRecordIntoLevelSequence(ULevelSequence* LevelSequence);
-
 private:
 	bool CanReviewLastLevelSequence() const;
 
-	void SetLastLevelSequence(ULevelSequence* InLastLevelSequence);
-
-	/** The transient preset that we use to - kept alive by AddReferencedObjects */
-	TObjectPtr<UTakePreset> TransientPreset;
-
-	TObjectPtr<ULevelSequence> SuppliedLevelSequence;
-
-	TObjectPtr<ULevelSequence> RecordIntoLevelSequence;
-
-	TObjectPtr<ULevelSequence> RecordingLevelSequence;
-
-	TObjectPtr<ULevelSequence> LastRecordedLevelSequence;
+	/** Weak ptr to subsystem. */
+	TWeakObjectPtr<UTakeRecorderSubsystem> TakeRecorderSubsystem;
 
 	/** The main level sequence take editor widget */
 	TSharedPtr<SLevelSequenceTakeEditor> LevelSequenceTakeWidget;

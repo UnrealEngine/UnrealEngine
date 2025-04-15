@@ -51,6 +51,8 @@ UTakeRecorderSource* UTakeRecorderSources::AddSource(TSubclassOf<UTakeRecorderSo
 			NewSource->Initialize();
 			Sources.Add(NewSource);
 			++SourcesSerialNumber;
+
+			OnSourceAdded().Broadcast(NewSource);
 		}
 	}
 
@@ -65,6 +67,8 @@ void UTakeRecorderSources::RemoveSource(UTakeRecorderSource* InSource)
 	SourceSubSequenceMap.Remove(InSource);
 
 	++SourcesSerialNumber;
+
+	OnSourceRemoved().Broadcast(InSource);
 }
 
 FDelegateHandle UTakeRecorderSources::BindSourcesChanged(const FSimpleDelegate& Handler)
@@ -75,6 +79,18 @@ FDelegateHandle UTakeRecorderSources::BindSourcesChanged(const FSimpleDelegate& 
 void UTakeRecorderSources::UnbindSourcesChanged(FDelegateHandle Handle)
 {
 	OnSourcesChangedEvent.Remove(Handle);
+}
+
+UTakeRecorderSources::FOnSourceAdded& UTakeRecorderSources::OnSourceAdded()
+{
+	static FOnSourceAdded OnSourceAddedEvent;
+	return OnSourceAddedEvent;
+}
+
+UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSources::OnSourceRemoved()
+{
+	static FOnSourceRemoved OnSourceRemovedEvent;
+	return OnSourceRemovedEvent;
 }
 
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

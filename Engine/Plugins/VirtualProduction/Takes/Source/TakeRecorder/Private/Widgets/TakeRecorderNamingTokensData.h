@@ -5,7 +5,7 @@
 #include "Internationalization/LocKeyFuncs.h"
 #include "NamingTokenData.h"
 
-#include "TakeRecorderNamingTokensWidgetData.generated.h"
+#include "TakeRecorderNamingTokensData.generated.h"
 
 class UNamingTokens;
 
@@ -24,10 +24,10 @@ struct FTakeRecorderNamingTokensFieldMapping
 };
 
 /**
- * Data container object for the Take Recorder widget. Kept as UObject to assist with transactions.
+ * Data container object for Take Recorder Naming Tokens. Kept as UObject to assist with transactions.
  */
 UCLASS()
-class UTakeRecorderNamingTokensWidgetData : public UObject
+class UTakeRecorderNamingTokensData : public UObject
 {
 	GENERATED_BODY()
 public:

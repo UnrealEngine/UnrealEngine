@@ -394,6 +394,11 @@ FTakeRecorderParameterOverride& UTakeRecorder::TakeInitializeParameterOverride()
 	return Overrides;
 }
 
+void UTakeRecorder::SetCountdown(float InSeconds)
+{
+	CountdownSeconds = InSeconds;
+}
+
 bool UTakeRecorder::SetActiveRecorder(UTakeRecorder* NewActiveRecorder)
 {
 	if (GetCurrentRecorder().IsValid())
@@ -465,20 +470,23 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 	UTakeRecorderBlueprintLibrary::OnTakeRecorderPreInitialize();
 	if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
 	{
+		// The editor subsystem is normally responsible broadcasting their delegates, but they don't have a reliable way of binding to a
+		// pre-initialize event.
+		TakeRecorderSubsystem->GetOnRecordingPreInitializedEvent().Broadcast(this);
 		TakeRecorderSubsystem->TakeRecorderPreInitialize.Broadcast();
 	}
 
 	FTakeRecorderParameters FinalParameters = TakeInitHelper::AccumulateParamsOverride(InParameters);
 	if (FinalParameters.TakeRecorderMode == ETakeRecorderMode::RecordNewSequence)
 	{
-		if (!CreateDestinationAsset(*FinalParameters.Project.GetTakeAssetPath(), LevelSequenceBase, Sources, MetaData, OutError))
+		if (!CreateDestinationAsset(*FinalParameters.Project.GetTakeAssetPath(), LevelSequenceBase, Sources, MetaData, OutError, FinalParameters.bOpenSequencer))
 		{
 			return false;
 		}
 	}
 	else
 	{
-		if (!SetupDestinationAsset(FinalParameters, LevelSequenceBase, Sources, MetaData, OutError))
+		if (!SetupDestinationAsset(FinalParameters, LevelSequenceBase, Sources, MetaData, OutError, FinalParameters.bOpenSequencer))
 		{
 			return false;
 		}
@@ -598,7 +606,7 @@ void UTakeRecorder::DiscoverSourceWorld()
 	}
 }
 
-bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError)
+bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer)
 {
 	check(LevelSequenceBase && Sources && MetaData);
 
@@ -634,18 +642,26 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 	SequenceAsset->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(SequenceAsset);
 
-	WeakSequencer = TakesUtils::OpenSequencer(SequenceAsset, OutError);
-	return WeakSequencer.IsValid();
+	bool bSuccess = true;
+	if (bOpenSequencer)
+	{
+		WeakSequencer = TakesUtils::OpenSequencer(SequenceAsset, OutError);
+		bSuccess = WeakSequencer.IsValid();
+	}
+	return bSuccess;
 }
 
-bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParameters, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError)
+bool UTakeRecorder::SetupDestinationAsset(const FTakeRecorderParameters& InParameters, ULevelSequence* LevelSequenceBase, UTakeRecorderSources* Sources, UTakeMetaData* MetaData, FText* OutError, bool bOpenSequencer)
 {
 	check(LevelSequenceBase && Sources && MetaData);
 
-	WeakSequencer = TakesUtils::OpenSequencer(LevelSequenceBase, OutError);
-	if (!WeakSequencer.IsValid())
+	if (bOpenSequencer)
 	{
-		return false;
+		WeakSequencer = TakesUtils::OpenSequencer(LevelSequenceBase, OutError);
+		if (!WeakSequencer.IsValid())
+		{
+			return false;
+		}
 	}
 
 	// The SequenceAsset is either LevelSequenceBase or the currently focused sequence
@@ -998,10 +1014,6 @@ void UTakeRecorder::Start()
 	OnRecordingStartedEvent.Broadcast(this);
 
 	UTakeRecorderBlueprintLibrary::OnTakeRecorderStarted();
-	if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
-	{
-		TakeRecorderSubsystem->TakeRecorderStarted.Broadcast();
-	}
 
 	if (Sequencer.IsValid())
 	{
@@ -1089,10 +1101,6 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		OnRecordingStoppedEvent.Broadcast(this);
 
 		UTakeRecorderBlueprintLibrary::OnTakeRecorderStopped();
-		if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
-		{
-			TakeRecorderSubsystem->TakeRecorderStopped.Broadcast();
-		}
 
 		if (MovieScene)
 		{
@@ -1207,19 +1215,11 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		{
 			OnRecordingFinishedEvent.Broadcast(this);
 			UTakeRecorderBlueprintLibrary::OnTakeRecorderFinished(SequenceAsset);
-			if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
-			{
-				TakeRecorderSubsystem->TakeRecorderFinished.Broadcast(SequenceAsset);
-			}
 		}
 		else
 		{
 			OnRecordingCancelledEvent.Broadcast(this);
 			UTakeRecorderBlueprintLibrary::OnTakeRecorderCancelled();
-			if (UTakeRecorderSubsystem* TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>())
-			{
-				TakeRecorderSubsystem->TakeRecorderCancelled.Broadcast();
-			}
 		}
 	}
 

@@ -3,12 +3,12 @@
 #pragma once
 
 #include "Recorder/TakeRecorderParameters.h"
-#include "UObject/GCObject.h"
 #include "UObject/WeakFieldPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Widgets/TakeRecorderNamingTokensWidgetData.h"
 
+class UTakeRecorderNamingTokensData;
+class UTakeRecorderSubsystem;
 enum class ECheckBoxState : uint8;
 enum class ETakeRecordMode : uint8;
 
@@ -28,17 +28,13 @@ struct FPropertyChangedEvent;
  * Cockpit UI for defining take meta-data.
  * Interacts with UTakeMetaData stored on the level sequence, if present, otherwise uses its own transient meta-data
  */
-class STakeRecorderCockpit : public SCompoundWidget, public FGCObject
+class STakeRecorderCockpit : public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(STakeRecorderCockpit)
-		: _LevelSequence(nullptr)
+		
 		{}
-
-		SLATE_ATTRIBUTE(ULevelSequence*, LevelSequence)
-
-		SLATE_ATTRIBUTE(ETakeRecorderMode, TakeRecorderMode)
 
 	SLATE_END_ARGS()
 
@@ -46,10 +42,8 @@ public:
 
 	~STakeRecorderCockpit();
 
-	UTakeMetaData* GetMetaData() const
-	{
-		return TakeMetaData;
-	}
+	UTakeMetaData* GetMetaData() const;
+	UTakeMetaData* GetMetaDataChecked() const;
 
 	FFrameRate GetFrameRate() const;
 
@@ -79,12 +73,6 @@ public:
 	void NotifyDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView);
 
 private:
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
-	virtual FString GetReferencerName() const override
-	{
-		return TEXT("STakeRecorderCockpit");
-	}
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void PostUndoRedo();
@@ -154,25 +142,15 @@ private:
 
 	bool EditingMetaData() const;
 
-	void CacheMetaData();
-
-	void OnAssetRegistryFilesLoaded();
-
-	void OnRecordingInitialized(UTakeRecorder*);
-
-	void OnRecordingFinished(UTakeRecorder*);
-
 	void BindCommands();
 
 	void OnToggleEditPreviousRecording(ECheckBoxState CheckState);
 	
 	TSharedRef<SWidget> OnCreateMenu();
 
-	/** Setup bindings to our naming tokens. */
-	void BindToNamingTokenEvents();
-	/** Remove bindings to our naming tokens. */
-	void UnbindNamingTokensEvents();
-
+	/** Retrieve data relating to naming tokens. */
+	UTakeRecorderNamingTokensData* GetNamingTokensData() const;
+	
 	/** Find a user defined text value for our custom tokens. */
 	FText GetCustomTokenTextValue(FString InTokenKey) const;
 	/** Set a user defined text value for a custom token. */
@@ -184,9 +162,6 @@ private:
 	/** Evaluate the take dir tokens for our example display. */
 	void EvaluateTakeSaveDirTokens();
 	
-	/** Called before our naming tokens class evaluates. Used to populate naming token data with our custom token definitions. */
-	void OnTakeRecorderNamingTokensPreEvaluate(const FNamingTokensEvaluationData& InEvaluationData);
-
 	/** Iterate all cached details views refreshing all undefined tokens. */
 	void RefreshUndefinedTokens();
 	
@@ -209,30 +184,14 @@ private:
 	
 private:
 
-	/** Take meta-data cached from the level sequence if it exists. Referenced by AddReferencedObjects. */
-	TObjectPtr<UTakeMetaData> TakeMetaData;
-
-	/** Transient take meta data owned by this widget and kept alive by AddReferencedObjects. Only used if none exists on the level sequence already. */
-	TObjectPtr<UTakeMetaData> TransientTakeMetaData;
-
 	/** The index of a pending transaction initiated by this widget, or INDEX_NONE if none is pending */
 	int32 TransactionIndex;
-
-	TAttribute<ULevelSequence*> LevelSequenceAttribute;
-
-	TAttribute<ETakeRecorderMode> TakeRecorderModeAttribute;
 
 	/** Text that describes why the user cannot record with the current settings */
 	FText RecordErrorText;
 
 	/** Text that describes why the user cannot record with the current settings */
 	FText TakeErrorText;
-
-	/** Whether we should auto apply the next available take number when asset discovery has finished or not */
-	bool bAutoApplyTakeNumber;
-
-	FDelegateHandle OnAssetRegistryFilesLoadedHandle;
-	FDelegateHandle OnRecordingInitializedHandle, OnRecordingFinishedHandle;
 
 	TSharedPtr<FDigitsTypeInterface> DigitsTypeInterface;
 
@@ -257,8 +216,8 @@ private:
 	/** Our cached object container, holding our Take Save Dir property value. */
 	const void* CachedTakeSaveDirContainer = nullptr;
 
-	/** Stored data relevant to our naming tokens. Managed as UObject for transactions. */
-	TStrongObjectPtr<UTakeRecorderNamingTokensWidgetData> NamingTokensData;
+	/** Weak ptr to take recorder subsystem. */
+	TWeakObjectPtr<UTakeRecorderSubsystem> TakeRecorderSubsystem;
 
 	/** Handle for binding to the post undo/redo editor delegate. */
 	FDelegateHandle PostUndoRedoDelegateHandle;

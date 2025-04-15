@@ -7,7 +7,9 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+class AActor;
 class FExtender;
+class UTakeRecorderSource;
 class UTakeRecorderSources;
 class UTakeMetaData;
 class UTakePreset;
@@ -57,7 +59,35 @@ public:
 	 * parameter indicates if the object was added. It is true if added and false if removed.
 	 */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnExternalObjectAddRemoveEvent, UObject *, bool);
+	
+	/** Relevant data for the sources module. */
+	struct FSourceExtensionData
+	{
+		/**
+		 * Delegate for sources module to bind to when adding an actor.
+		 */
+		DECLARE_DELEGATE_FourParams(FAddActorSource, UTakeRecorderSources* TakeRecorderSources, TArrayView<AActor* const> ActorsToRecord, bool bReduceKeys, bool bShowProgress);                      
 
+		/**
+		 * Delegate for sources module to bind to when removing an actor.
+		 */
+		DECLARE_DELEGATE_TwoParams(FRemoveActorSource, UTakeRecorderSources* TakeRecorderSources, TArrayView<AActor* const> ActorsToRemove);
+
+		/**
+		 * Delegate to retrieve the actor of a source.
+		 */
+		DECLARE_DELEGATE_RetVal_OneParam(AActor*, FGetSourceActor, UTakeRecorderSource* Source);
+		
+		/** An actor is being added as a source. */
+		FAddActorSource OnAddActorSource;
+
+		/** An actor is being removed as a source. */
+		FRemoveActorSource OnRemoveActorSource;
+
+		/** The actor belonging to a source should be retrieved. */
+		FGetSourceActor OnGetSourceActor;
+	};
+	
 	/** The name under which the take recorder tab is registered and invoked */
 	static FName TakeRecorderTabName;
 
@@ -80,6 +110,16 @@ public:
 	 * Register a new extension callback for the 'Add Source' menu
 	 */
 	virtual FDelegateHandle RegisterSourcesMenuExtension(const FOnExtendSourcesMenu& InExtension) = 0;
+
+	/**
+	 * Register generic extensions for sources. We only allow one extension as this should be handled by the sources module.
+	 */
+	virtual void RegisterSourcesExtension(const FSourceExtensionData& InData) = 0;
+
+	/**
+	 * Unregister the source extension.
+	 */
+	virtual void UnregisterSourcesExtension() = 0;
 
 	/**
 	 * Get the delegate for handling saving of preset data.

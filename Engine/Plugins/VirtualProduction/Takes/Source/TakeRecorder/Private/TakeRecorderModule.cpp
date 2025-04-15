@@ -514,6 +514,16 @@ FDelegateHandle FTakeRecorderModule::RegisterSourcesMenuExtension(const FOnExten
 	return SourcesMenuExtenderEvent.Add(InExtension);
 }
 
+void FTakeRecorderModule::RegisterSourcesExtension(const FSourceExtensionData& InData)
+{
+	SourceExtensionData = InData;
+}
+
+void FTakeRecorderModule::UnregisterSourcesExtension()
+{
+	SourceExtensionData = FSourceExtensionData();
+}
+
 void FTakeRecorderModule::UnregisterSourcesMenuExtension(FDelegateHandle Handle)
 {
 	SourcesMenuExtenderEvent.Remove(Handle);
