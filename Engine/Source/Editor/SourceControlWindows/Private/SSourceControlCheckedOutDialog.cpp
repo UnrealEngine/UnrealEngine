@@ -74,7 +74,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 		);
 	}
 
-	if (bShowColumnAssetName)
+	if (bShowColumnAssetClass)
 	{
 		HeaderRowWidget->AddColumn(
 			SHeaderRow::Column(SSourceControlConflictWarningWidgetDefs::ColumnID_AssetClassLabel)
