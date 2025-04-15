@@ -104,11 +104,11 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::OnUpdate(TSharedPtr<UE::Me
 		const UE::MetaHuman::Pipeline::FUEImageDataType& Res = InPipelineData->GetData<UE::MetaHuman::Pipeline::FUEImageDataType>(ResPin);
 		if (Res.Width > 0 && Res.Height > 0)
 		{
-			Settings->Res = FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
+			Settings->Resolution = FString::Printf(TEXT("%i x %i"), Res.Width, Res.Height);
 		}
 		else
 		{
-			Settings->Res = TEXT("Unknown");
+			Settings->Resolution = TEXT("Unknown");
 		}
 
 		double Now = FPlatformTime::Seconds();

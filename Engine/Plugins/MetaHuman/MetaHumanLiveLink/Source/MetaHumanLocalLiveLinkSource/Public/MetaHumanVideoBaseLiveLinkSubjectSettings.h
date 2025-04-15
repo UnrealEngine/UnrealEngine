@@ -27,6 +27,8 @@ public:
 
 	GENERATED_BODY()
 
+	UMetaHumanVideoBaseLiveLinkSubjectSettings();
+
 	//~Begin UObject interface
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
@@ -57,7 +59,7 @@ public:
 	FString Confidence;
 
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "60"))
-	FString Res;
+	FString Resolution;
 
 	UPROPERTY(Transient, VisibleAnywhere, Category = "Information", meta = (EditCondition = "bHasSubject", HideEditConditionToggle, EditConditionHides, DisplayPriority = "70"))
 	FString Dropping;
