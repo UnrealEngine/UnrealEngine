@@ -107,7 +107,7 @@ protected:
 	uint8 bProjectNavMeshOnBothWorldChannels : 1;
 
 	/** Optional modular object for generating rotation towards desired orientation. If not specified, linear interpolation will be used. */
-	UPROPERTY(EditAnywhere, Instanced, Category = Mover, meta = (MustImplement = "/Script/Mover.TurnGeneratorInterface"))
+	UPROPERTY(EditAnywhere, Instanced, Category = Mover, meta = (ObjectMustImplement = "/Script/Mover.TurnGeneratorInterface"))
 	TObjectPtr<UObject> TurnGenerator;
 	
 	/** Get Navigation data for the actor. Returns null if there is no associated nav data. */
