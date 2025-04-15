@@ -467,5 +467,7 @@ private:
 	{
 		return DisablePartitionActorCreationForWorld.Contains(InWorld);
 	}
+
+	void SetDisableClearResults(bool bInDisableClearResults);
 #endif
 };

@@ -2318,6 +2318,13 @@ void FPCGGraphExecutor::StoreResults(FPCGTaskId InTaskId, const FPCGDataCollecti
 
 void FPCGGraphExecutor::ClearResults()
 {
+#if WITH_EDITOR
+	if (bDisableClearResults)
+	{
+		return;
+	}
+#endif
+
 	{
 		// Only reset if we have no more scheduled tasks, to avoid breaking dependencies
 		if (ScheduledTasks.IsEmpty())

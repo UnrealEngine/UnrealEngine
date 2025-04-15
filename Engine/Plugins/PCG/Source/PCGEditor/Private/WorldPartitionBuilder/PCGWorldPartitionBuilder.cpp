@@ -92,6 +92,9 @@ struct FPCGWorldPartitionBuilder
 	/** Returns when GraphExecutor is done running */
 	static void WaitOnGraphExecutor(UWorld* InWorld);
 
+	/** Allows to temporarly disable the clearing of results */
+	static void SetDisableClearResults(UPCGSubsystem* InSubsystem, bool bInDisableClearResults);
+
 private:
 	static void CollectSubGridComponentsToGenerateInternal(UPCGSubsystem* InPCGSubsystem, int32 InGridSizeIndex, const PCGHiGenGrid::FSizeArray& InGridSizes, UPCGComponent* InOriginalComponent, APCGPartitionActor* InPartitionActor, TArray<UPCGComponent*>& OutAdditionalComponentsToGenerate, TMap<UPCGComponent*, UPCGComponent*>& OutDependencies);
 
@@ -223,6 +226,30 @@ struct FPCGDetectErrorsInScope : public FOutputDevice
 
 private:
 	std::atomic<bool> bErrorOccurred = false;
+};
+
+/** Disable clearing of results while in this scope */
+struct FPCGDisableClearResults
+{
+	FPCGDisableClearResults(UWorld* InWorld)
+	{
+		Subsystem = UWorld::GetSubsystem<UPCGSubsystem>(InWorld);
+
+		if(Subsystem)
+		{
+			FPCGWorldPartitionBuilder::SetDisableClearResults(Subsystem, true);
+		}
+	}
+
+	virtual ~FPCGDisableClearResults()
+	{
+		if (Subsystem)
+		{
+			FPCGWorldPartitionBuilder::SetDisableClearResults(Subsystem, false);
+		}
+	}
+
+	UPCGSubsystem* Subsystem = nullptr;
 };
 
 bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionCommandlineArgs& CommandlineArgs, FPCGWorldPartitionBuilderArgs& OutArgs)
@@ -1054,33 +1081,43 @@ bool FPCGWorldPartitionBuilder::GenerateComponents(
 
 	TMap<TObjectKey<UPCGComponent>, FPCGTaskId> GeneratedComponents;
 
-	for (TWeakObjectPtr<UPCGComponent> ComponentWeakPtr : Components)
 	{
-		UPCGComponent* Component = ComponentWeakPtr.Get();
-		if (!Component)
+		// While we process a batch of inter-dependent components (InTaskDependencies) we want to prevent the Subsystem's GraphExecutor from clearing its outputs.
+		// This is specially important when InArgs.bOneComponentAtATime is true which waits for a component generation to end before scheduling another one
+		// which will tick the world and the Subsystem's GraphExecutor will become idle and clear it's outputs.
+		// If that following component generation is dependant on the previous one through its InTaskDependencies then it will never be allowed to run as the outputs will no longer contain
+		// the previous component's results.
+		// Important: the list of component created sorted by dependency so that we can rely on the order of scheduling here
+		const FPCGDisableClearResults DisableClearResults(InWorld);
+
+		for (TWeakObjectPtr<UPCGComponent> ComponentWeakPtr : Components)
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Lost a PCG component weak pointer, component will not be generated."));
-			continue;
-		}
-		
-		FPCGTaskId TaskIdDependency = InvalidPCGTaskId;
-		if (const UPCGComponent* const* TaskDependency = InTaskDependencies.Find(Component))
-		{
-			if (FPCGTaskId* TaskIdDependencyPtr = GeneratedComponents.Find(*TaskDependency))
+			UPCGComponent* Component = ComponentWeakPtr.Get();
+			if (!Component)
 			{
-				TaskIdDependency = *TaskIdDependencyPtr;
+				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Lost a PCG component weak pointer, component will not be generated."));
+				continue;
 			}
-		}
 
-		FPCGTaskId GenerateTaskId = FPCGWorldPartitionBuilder::GenerateComponent(Component, InWorld, InArgs, TaskIdDependency);
-		if (GenerateTaskId != InvalidPCGTaskId)
-		{
-			GeneratedComponents.Add(Component, GenerateTaskId);
-		}
+			FPCGTaskId TaskIdDependency = InvalidPCGTaskId;
+			if (const UPCGComponent* const* TaskDependency = InTaskDependencies.Find(Component))
+			{
+				if (FPCGTaskId* TaskIdDependencyPtr = GeneratedComponents.Find(*TaskDependency))
+				{
+					TaskIdDependency = *TaskIdDependencyPtr;
+				}
+			}
 
-		if (InArgs.bOneComponentAtATime)
-		{
-			WaitForComponentGeneration(Component);
+			FPCGTaskId GenerateTaskId = FPCGWorldPartitionBuilder::GenerateComponent(Component, InWorld, InArgs, TaskIdDependency);
+			if (GenerateTaskId != InvalidPCGTaskId)
+			{
+				GeneratedComponents.Add(Component, GenerateTaskId);
+			}
+
+			if (InArgs.bOneComponentAtATime)
+			{
+				WaitForComponentGeneration(Component);
+			}
 		}
 	}
 
@@ -1304,6 +1341,14 @@ void FPCGWorldPartitionBuilder::ResetPackageDirtyFlags()
 	for (UPackage* DirtyPackage : DirtyPackages)
 	{
 		DirtyPackage->SetDirtyFlag(false);
+	}
+}
+
+void FPCGWorldPartitionBuilder::SetDisableClearResults(UPCGSubsystem* InSubsystem, bool bInDisableClearResults)
+{
+	if (InSubsystem)
+	{
+		InSubsystem->SetDisableClearResults(bInDisableClearResults);
 	}
 }
 

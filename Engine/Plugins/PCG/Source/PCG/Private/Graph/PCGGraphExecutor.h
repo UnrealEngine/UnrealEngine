@@ -270,6 +270,8 @@ private:
 	void ReleaseGenerationNotification();
 	void OnNotificationCancel();
 	static FTextFormat GetNotificationTextFormat();
+
+	void SetDisableClearResults(bool bInDisableClearResults) { bDisableClearResults = bInDisableClearResults; }
 #endif
 
 	/** Graph compiler that turns a graph into tasks */
@@ -370,6 +372,8 @@ private:
 
 	/** Set true when a non-runtime-gen component is scheduled and reset to false when all tasks are done executing. */
 	std::atomic<bool> bAnyNonRuntimeGenComponentScheduled = false;
+
+	bool bDisableClearResults = false;
 #endif
 
 	TObjectPtr<UWorld> World = nullptr;

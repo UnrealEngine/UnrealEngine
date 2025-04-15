@@ -2061,6 +2061,14 @@ void UPCGSubsystem::OnPCGGraphCleaned(UPCGComponent* InComponent)
 	ActorAndComponentMapping.OnPCGGraphGeneratedOrCleaned(InComponent);
 }
 
+void UPCGSubsystem::SetDisableClearResults(bool bInDisableClearResults)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetDisableClearResults(bInDisableClearResults);
+	}
+}
+
 #endif // WITH_EDITOR
 
 UPCGData* UPCGSubsystem::GetPCGData(FPCGTaskId InGraphExecutionTaskId)
