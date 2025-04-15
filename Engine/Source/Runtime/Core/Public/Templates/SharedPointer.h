@@ -1778,10 +1778,12 @@ protected:
 	/** Hidden stub constructor */
 	TSharedFromThis()
 	{
+#ifndef UE_HEADER_UNITS
 		// Cause a compile error if ObjectType is a UObject.
 		int32 UObjectTestOverload(const volatile UObject*);
 		int16 UObjectTestOverload(...);
 		static_assert(sizeof(UObjectTestOverload((ObjectType*)nullptr)) == sizeof(int16), "TSharedFromThis is not supported on UObjects");
+#endif
 	}
 
 	/** Hidden stub copy constructor */
