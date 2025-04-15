@@ -127,7 +127,7 @@ public:
 		{
 			if (Elem.Value)
 			{
-				const uint64 OriginalPhysicsId = Elem.Value->PhysicsOverrideServerId.GetIdNumber();
+				const uint32 OriginalPhysicsId = Elem.Value->PhysicsOverrideServerId.GetIdNumber();
 				if (const uint32* MergedPhysicsId = PhysicsServerMergingMap.Find(OriginalPhysicsId))
 				{
 					Elem.Value->PhysicsOverrideServerId = FRemoteServerId(*MergedPhysicsId);
