@@ -102,6 +102,12 @@ public:
 	bool CanExportToDisk() const;
 	void ExportToDisk() const;
 
+	bool IsCreateAssetVisible() const;
+	void CreateAsset();
+
+	bool CanRemoveDebugData() const;
+	void RemoveDebugData();
+
 	UNiagaraComponent* GetPreviewComponent() { return PreviewComponent; }
 
 	//~ FGCObject interface

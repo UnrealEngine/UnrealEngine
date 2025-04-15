@@ -489,6 +489,11 @@ public:
 	/** Returns the debug data stored inside the cache, intended for internal use only. */
 	NIAGARA_API const UNiagaraSimCacheDebugData* GetDebugData() const { return DebugData; }
 
+#if WITH_EDITORONLY_DATA
+	/** Remove the debug data from the cache */
+	NIAGARA_API void RemoveDebugData();
+#endif
+
 	/**
 	Get number of active instances for the emitter at the given frame.
 	An EmitterIndex or INDEX_NONE will return information about the system instance.

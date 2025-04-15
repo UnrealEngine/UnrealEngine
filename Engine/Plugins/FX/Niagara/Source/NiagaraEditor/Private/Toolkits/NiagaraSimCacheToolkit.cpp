@@ -236,6 +236,8 @@ void FNiagaraSimCacheToolkit::ExtendToolbar()
 	{
 		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, FNiagaraSimCacheToolkit* Toolkit)
 		{
+			TSharedRef<FNiagaraSimCacheViewModel> SimCacheViewModelRef = Toolkit->SimCacheViewModel.ToSharedRef();
+
 			if (Toolkit->SimCache.IsValid() && Toolkit->SimCache->GetSystem())
 			{
 				ToolbarBuilder.BeginSection("System");
@@ -265,8 +267,6 @@ void FNiagaraSimCacheToolkit::ExtendToolbar()
 			ToolbarBuilder.EndSection();
 			ToolbarBuilder.BeginSection("Export");
 			{
-				TSharedRef<FNiagaraSimCacheViewModel> SimCacheViewModelRef = Toolkit->SimCacheViewModel.ToSharedRef();
-
 				ToolbarBuilder.AddToolBarButton(
 					FUIAction(
 						FExecuteAction::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::CopyActiveToClipboard),
@@ -287,6 +287,33 @@ void FNiagaraSimCacheToolkit::ExtendToolbar()
 					LOCTEXT("ExportToJson", "Export To Disk"),
 					LOCTEXT("ExportToJsonTooltip", "Exports the raw data for each frame to disk. Note that data from data interfaces is only exported if they implement support for it."),
 					FSlateIcon()//-TODO:FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
+				);
+
+				ToolbarBuilder.AddToolBarButton(
+					FUIAction(
+						FExecuteAction::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::CreateAsset),
+						FCanExecuteAction(),
+						FIsActionChecked(),
+						FIsActionButtonVisible::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::IsCreateAssetVisible)
+					),
+					NAME_None,
+					LOCTEXT("CreateAsset", "Create Asset"),
+					LOCTEXT("CreateAssetTooltip", "Create an asset from this debug (transient) cache.")
+				);
+			}
+			ToolbarBuilder.EndSection();
+			ToolbarBuilder.BeginSection("Modify");
+			{
+				ToolbarBuilder.AddToolBarButton(
+					FUIAction(
+						FExecuteAction::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::RemoveDebugData),
+						FCanExecuteAction(),
+						FIsActionChecked(),
+						FIsActionButtonVisible::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::CanRemoveDebugData)
+					),
+					NAME_None,
+					LOCTEXT("RemoveDebugData", "Remove Debug Data"),
+					LOCTEXT("RemoveDebugDataTooltip", "Remove the debug data that is present in the cache, this will reduce the file size.")
 				);
 			}
 			ToolbarBuilder.EndSection();

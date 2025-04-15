@@ -21,7 +21,13 @@
 #include "NiagaraSystemInstance.h"
 #include "Stateless/NiagaraStatelessEmitterInstance.h"
 
+#if WITH_EDITORONLY_DATA
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSimCache)
+
+#define LOCTEXT_NAMESPACE "NiagaraSimCache"
 
 UNiagaraSimCache::FOnCacheBeginWrite	UNiagaraSimCache::OnCacheBeginWrite;
 UNiagaraSimCache::FOnCacheEndWrite		UNiagaraSimCache::OnCacheEndWrite;
@@ -1239,6 +1245,26 @@ const UObject* UNiagaraSimCache::GetDataInterfaceStorageObject(const FNiagaraVar
 	return nullptr;
 }
 
+#if WITH_EDITORONLY_DATA
+void UNiagaraSimCache::RemoveDebugData()
+{
+	if (DebugData == nullptr)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveDebugData", "Sim Cache Remove Debug Data"));
+
+	Modify();
+
+	OnCacheBeginWrite.Broadcast(this);
+
+	DebugData = nullptr;
+
+	OnCacheEndWrite.Broadcast(this);
+}
+#endif
+
 int UNiagaraSimCache::GetEmitterNumInstances(int32 EmitterIndex, int32 FrameIndex) const
 {
 	if ( CacheFrames.IsValidIndex(FrameIndex) )
@@ -1497,3 +1523,5 @@ UObject* UNiagaraSimCache::ReadDataInterfaceAs(UClass* RequestedType, FName Attr
 	}
 	return nullptr;
 }
+
+#undef LOCTEXT_NAMESPACE

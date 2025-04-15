@@ -6,10 +6,14 @@
 #include "NiagaraEditorCommon.h"
 #include "NiagaraEditorSimCacheUtils.h"
 #include "NiagaraDebuggerCommon.h"
+
 #include "HAL/PlatformApplicationMisc.h"
 #include "Serialization/MemoryReader.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/SNiagaraSimCacheTreeView.h"
 #include "UObject/Package.h"
+#include "Editor.h"
+#include "FileHelpers.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSimCacheViewModel"
 
@@ -824,6 +828,54 @@ void FNiagaraSimCacheViewModel::ExportToDisk() const
 		return;
 	}
 	FNiagaraEditorSimCacheUtils::ExportToDisk(SimCache.Get());
+}
+
+bool FNiagaraSimCacheViewModel::IsCreateAssetVisible() const
+{
+	if (SimCache)
+	{
+		return SimCache->IsAsset() == false;
+	}
+	return false;
+}
+
+void FNiagaraSimCacheViewModel::CreateAsset()
+{
+	if (SimCache == nullptr)
+	{
+		return;
+	}
+
+	SimCache->SetFlags(RF_Public | RF_Standalone);
+
+	TArray<UObject*> AssetsToSave = { SimCache };
+	TArray<UObject*> SavedAssets;
+	FEditorFileUtils::SaveAssetsAs(AssetsToSave, SavedAssets);
+
+	if (SavedAssets.Num() == 0 || SavedAssets[0] == nullptr || SavedAssets[0] == AssetsToSave[0])
+	{
+		SimCache->ClearFlags(RF_Public | RF_Standalone);
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	AssetEditorSubsystem->CloseAllEditorsForAsset(AssetsToSave[0]);
+	AssetEditorSubsystem->OpenEditorForAssets_Advanced(SavedAssets, EToolkitMode::Standalone);
+}
+
+bool FNiagaraSimCacheViewModel::CanRemoveDebugData() const
+{
+	return SimCache && SimCache->GetDebugData() != nullptr;
+}
+
+void FNiagaraSimCacheViewModel::RemoveDebugData()
+{
+	if (SimCache == nullptr)
+	{
+		return;
+	}
+
+	SimCache->RemoveDebugData();
 }
 
 void FNiagaraSimCacheViewModel::AddReferencedObjects(FReferenceCollector& Collector)
