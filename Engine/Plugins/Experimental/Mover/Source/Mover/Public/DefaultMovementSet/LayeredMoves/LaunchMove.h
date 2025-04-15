@@ -36,3 +36,13 @@ struct MOVER_API FLayeredMove_Launch : public FLayeredMoveBase
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+
+template<>
+struct TStructOpsTypeTraits< FLayeredMove_Launch > : public TStructOpsTypeTraitsBase2< FLayeredMove_Launch >
+{
+	enum
+	{
+		WithCopy = true
+	};
+};

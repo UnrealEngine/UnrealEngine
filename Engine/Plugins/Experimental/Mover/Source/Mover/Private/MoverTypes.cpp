@@ -4,7 +4,9 @@
 #include "MoverTypes.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "MoverLog.h"
+#include "MoverModule.h"
 #include "UObject/ObjectKey.h"
+#include "HAL/IConsoleManager.h"
 
 #define LOCTEXT_NAMESPACE "MoverData"
 
@@ -152,18 +154,56 @@ FMoverDataCollection& FMoverDataCollection::operator=(const FMoverDataCollection
 	// Perform deep copy of this Group
 	if (this != &Other)
 	{
-		// Deep copy active data blocks
-		DataArray.Empty(Other.DataArray.Num());
-		for (int i = 0; i < Other.DataArray.Num(); ++i)
+		// If all of our data collection types already match, we can copy in place without reallocating memory
+		bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
+		
+		if (bCanCopyInPlace)
 		{
-			if (Other.DataArray[i].IsValid())
+			if (DataArray.Num() != Other.DataArray.Num())
 			{
-				FMoverDataStructBase* CopyOfSourcePtr = Other.DataArray[i]->Clone();
-				DataArray.Add(TSharedPtr<FMoverDataStructBase>(CopyOfSourcePtr));
+				bCanCopyInPlace = false;
 			}
 			else
 			{
-				UE_LOG(LogMover, Warning, TEXT("FMoverDataCollection::operator= trying to copy invalid Other DataArray element"));
+				for (int32 i = 0; i < DataArray.Num(); ++i)
+				{
+					if ((!DataArray[i].IsValid() || !Other.DataArray[i].IsValid()) ||
+						(DataArray[i]->GetScriptStruct() != Other.DataArray[i]->GetScriptStruct()))
+					{
+						bCanCopyInPlace = false;
+						break;
+					}
+				}
+			}
+		}
+
+		if (bCanCopyInPlace)
+		{
+			// Copy all structs in place
+			for (int32 i = 0; i < DataArray.Num(); ++i)
+			{
+				UScriptStruct* ScriptStruct = DataArray[i]->GetScriptStruct();
+				FMoverDataStructBase* Dest = DataArray[i].Get();
+				FMoverDataStructBase* Src = Other.DataArray[i].Get();
+
+				ScriptStruct->CopyScriptStruct(Dest, Src, 1);
+			}
+		}
+		else
+		{
+			// Deep copy active data blocks
+			DataArray.Empty(Other.DataArray.Num());
+			for (int i = 0; i < Other.DataArray.Num(); ++i)
+			{
+				if (Other.DataArray[i].IsValid())
+				{
+					FMoverDataStructBase* CopyOfSourcePtr = Other.DataArray[i]->Clone();
+					DataArray.Add(TSharedPtr<FMoverDataStructBase>(CopyOfSourcePtr));
+				}
+				else
+				{
+					UE_LOG(LogMover, Warning, TEXT("FMoverDataCollection::operator= trying to copy invalid Other DataArray element"));
+				}
 			}
 		}
 	}

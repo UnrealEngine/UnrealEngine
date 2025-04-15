@@ -157,3 +157,12 @@ struct FFollowPathState : public FMoverDataStructBase
 	}
 
 };
+
+template<>
+struct TStructOpsTypeTraits<FFollowPathState> : public TStructOpsTypeTraitsBase2<FFollowPathState>
+{
+	enum
+	{
+		WithCopy = true		// Necessary so that non-uproperty members get copied
+	};
+};

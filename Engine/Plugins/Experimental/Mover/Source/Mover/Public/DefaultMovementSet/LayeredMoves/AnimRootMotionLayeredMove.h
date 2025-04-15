@@ -45,3 +45,12 @@ struct MOVER_API FLayeredMove_AnimRootMotion : public FLayeredMoveBase
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+template<>
+struct TStructOpsTypeTraits< FLayeredMove_AnimRootMotion > : public TStructOpsTypeTraitsBase2< FLayeredMove_AnimRootMotion >
+{
+	enum
+	{
+		WithCopy = true
+	};
+};

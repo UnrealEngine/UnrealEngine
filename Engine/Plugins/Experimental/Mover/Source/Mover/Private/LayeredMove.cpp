@@ -4,6 +4,7 @@
 #include "MoverLog.h"
 #include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
+#include "MoverModule.h"
 
 const float LayeredMove_InvalidTime = -UE_BIG_NUMBER;
 
@@ -162,40 +163,69 @@ void FLayeredMoveGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSerialize/
 }
 
 
+static void CopyLayeredMoveArray(TArray<TSharedPtr<FLayeredMoveBase>>& Dest, const TArray<TSharedPtr<FLayeredMoveBase>>& Src)
+{
+	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
+
+	if (bCanCopyInPlace)
+	{
+		if (Dest.Num() != Src.Num())
+		{
+			bCanCopyInPlace = false;
+		}
+		else
+		{
+			for (int32 i = 0; i < Dest.Num(); ++i)
+			{
+				if ((!Dest[i].IsValid() || !Src[i].IsValid()) ||
+					(Dest[i]->GetScriptStruct() != Src[i]->GetScriptStruct()))
+				{
+					bCanCopyInPlace = false;
+					break;
+				}
+			}
+		}
+	}
+
+	if (bCanCopyInPlace)
+	{
+		// Copy all structs in place
+		for (int32 i = 0; i < Dest.Num(); ++i)
+		{
+			UScriptStruct* ScriptStruct = Dest[i]->GetScriptStruct();
+			FLayeredMoveBase* DestMove = Dest[i].Get();
+			FLayeredMoveBase* SrcMove = Src[i].Get();
+
+			ScriptStruct->CopyScriptStruct(DestMove, SrcMove, 1);
+		}
+	}
+	else
+	{
+		// Deep copy active moves
+		Dest.Empty(Src.Num());
+		for (int i = 0; i < Src.Num(); ++i)
+		{
+			if (Src[i].IsValid())
+			{
+				FLayeredMoveBase* CopyOfSourcePtr = Src[i]->Clone();
+				Dest.Add(TSharedPtr<FLayeredMoveBase>(CopyOfSourcePtr));
+			}
+			else
+			{
+				UE_LOG(LogMover, Warning, TEXT("CopyLayeredMoveArray trying to copy invalid Other Layered Move"));
+			}
+		}
+	}
+}
+
+
 FLayeredMoveGroup& FLayeredMoveGroup::operator=(const FLayeredMoveGroup& Other)
 {
 	// Perform deep copy of this Group
 	if (this != &Other)
 	{
-		// Deep copy active moves
-		ActiveLayeredMoves.Empty(Other.ActiveLayeredMoves.Num());
-		for (int i = 0; i < Other.ActiveLayeredMoves.Num(); ++i)
-		{
-			if (Other.ActiveLayeredMoves[i].IsValid())
-			{
-				FLayeredMoveBase* CopyOfSourcePtr = Other.ActiveLayeredMoves[i]->Clone();
-				ActiveLayeredMoves.Add(TSharedPtr<FLayeredMoveBase>(CopyOfSourcePtr));
-			}
-			else
-			{
-				UE_LOG(LogMover, Warning, TEXT("FLayeredMoveGroup::operator= trying to copy invalid Other Layered Move"));
-			}
-		}
-
-		// Deep copy queued moves
-		QueuedLayeredMoves.Empty(Other.QueuedLayeredMoves.Num());
-		for (int i = 0; i < Other.QueuedLayeredMoves.Num(); ++i)
-		{
-			if (Other.QueuedLayeredMoves[i].IsValid())
-			{
-				FLayeredMoveBase* CopyOfSourcePtr = Other.QueuedLayeredMoves[i]->Clone();
-				QueuedLayeredMoves.Add(TSharedPtr<FLayeredMoveBase>(CopyOfSourcePtr));
-			}
-			else
-			{
-				UE_LOG(LogMover, Warning, TEXT("FLayeredMoveGroup::operator= trying to copy invalid Other Layered Move"));
-			}
-		}
+		CopyLayeredMoveArray(ActiveLayeredMoves, Other.ActiveLayeredMoves);
+		CopyLayeredMoveArray(QueuedLayeredMoves, Other.QueuedLayeredMoves);
 	}
 
 	return *this;

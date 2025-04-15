@@ -16,6 +16,18 @@
 
 #define LOCTEXT_NAMESPACE "FMoverModule"
 
+
+namespace UE::Mover
+{
+	int32 DisableDataCopyInPlace = 0;
+	static FAutoConsoleVariableRef CVarDisableDataCopyInPlace(
+		TEXT("mover.debug.DisableDataCopyInPlace"),
+		DisableDataCopyInPlace,
+		TEXT("Whether to allow Mover data collections with identical contained struct types to be copied in place, avoiding reallocating memory"),
+		ECVF_Default);
+}
+
+
 void FMoverModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module

@@ -75,3 +75,12 @@ protected:
 	// Reverts any movement settings like acceleration or max speed changes
 	void RevertMovementSettings(UMoverComponent* MoverComp);
 };
+
+template<>
+struct TStructOpsTypeTraits< FStanceModifier > : public TStructOpsTypeTraitsBase2< FStanceModifier >
+{
+	enum
+	{
+		WithCopy = true
+	};
+};

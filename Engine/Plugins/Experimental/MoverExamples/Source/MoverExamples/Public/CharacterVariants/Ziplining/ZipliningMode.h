@@ -50,3 +50,12 @@ struct FZipliningState : public FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 };
+
+template<>
+struct TStructOpsTypeTraits< FZipliningState > : public TStructOpsTypeTraitsBase2< FZipliningState >
+{
+	enum
+	{
+		WithCopy = true				// Needed for copying non-uproperty members
+	};
+};

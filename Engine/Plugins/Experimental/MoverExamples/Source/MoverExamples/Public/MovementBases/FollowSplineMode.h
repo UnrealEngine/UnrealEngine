@@ -192,3 +192,12 @@ struct FFollowSplineState : public FMoverDataStructBase
 		}
 	}
 };
+
+template<>
+struct TStructOpsTypeTraits<FFollowSplineState> : public TStructOpsTypeTraitsBase2<FFollowSplineState>
+{
+	enum
+	{
+		WithCopy = true		// Necessary so that non-uproperty members get copied
+	};
+};

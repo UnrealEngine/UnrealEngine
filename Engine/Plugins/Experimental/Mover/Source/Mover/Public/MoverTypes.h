@@ -328,7 +328,7 @@ struct TStructOpsTypeTraits<FMoverDataCollection> : public TStructOpsTypeTraitsB
 {
 	enum
 	{
-		WithCopy = true,		// Necessary so that TSharedPtr<FMoverDataStructBase> Data is copied around
+		WithCopy = true,		// Necessary so that DataArray is copied around
 		WithNetSerializer = true,
 		WithIdenticalViaEquality = true,
 		WithAddStructReferencedObjects = true,

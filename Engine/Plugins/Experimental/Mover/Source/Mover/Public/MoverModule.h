@@ -8,6 +8,11 @@
 struct IConsoleCommand;
 class UWorld;
 
+namespace UE::Mover
+{
+	extern int32 DisableDataCopyInPlace;
+}
+
 class FMoverModule : public IModuleInterface
 {
 public:

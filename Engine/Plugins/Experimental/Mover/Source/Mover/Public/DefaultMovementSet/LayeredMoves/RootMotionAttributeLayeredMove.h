@@ -41,3 +41,12 @@ protected:
 
 	virtual void AddReferencedObjects(class FReferenceCollector& Collector) override;
 };
+
+template<>
+struct TStructOpsTypeTraits< FLayeredMove_RootMotionAttribute > : public TStructOpsTypeTraitsBase2< FLayeredMove_RootMotionAttribute >
+{
+	enum
+	{
+		WithCopy = true
+	};
+};

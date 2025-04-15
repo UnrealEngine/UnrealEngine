@@ -2,6 +2,7 @@
 
 #include "MovementModifier.h"
 #include "MoverComponent.h"
+#include "MoverModule.h"
 
 const float MovementModifier_InvalidTime = -UE_BIG_NUMBER;
 
@@ -135,40 +136,71 @@ TArray<TSharedPtr<FMovementModifierBase>> FMovementModifierGroup::GenerateActive
 	return ActiveModifiers;
 }
 
+static void CopyModifierArray(TArray<TSharedPtr<FMovementModifierBase>>& Dest, const TArray<TSharedPtr<FMovementModifierBase>>& Src)
+{
+	// If all of our modifiers types already match, we can copy in place without reallocating memory
+	bool bCanCopyInPlace = (UE::Mover::DisableDataCopyInPlace == 0);
+
+	if (bCanCopyInPlace)
+	{
+		if (Dest.Num() != Src.Num())
+		{
+			bCanCopyInPlace = false;
+		}
+		else
+		{
+			for (int32 i = 0; i < Dest.Num(); ++i)
+			{
+				if ((!Dest[i].IsValid() || !Src[i].IsValid()) ||
+					(Dest[i]->GetScriptStruct() != Src[i]->GetScriptStruct()))
+				{
+					bCanCopyInPlace = false;
+					break;
+				}
+			}
+		}
+	}
+
+	if (bCanCopyInPlace)
+	{
+		// Copy all structs in place
+		for (int32 i = 0; i < Dest.Num(); ++i)
+		{
+			UScriptStruct* ScriptStruct = Dest[i]->GetScriptStruct();
+			FMovementModifierBase* DestMod = Dest[i].Get();
+			FMovementModifierBase* SrcMod = Src[i].Get();
+
+			ScriptStruct->CopyScriptStruct(DestMod, SrcMod, 1);
+		}
+	}
+	else
+	{
+		// Deep copy active modifiers
+		Dest.Empty(Src.Num());
+		for (int i = 0; i < Src.Num(); ++i)
+		{
+			if (Src[i].IsValid())
+			{
+				FMovementModifierBase* CopyOfSourcePtr = Src[i]->Clone();
+				Dest.Add(TSharedPtr<FMovementModifierBase>(CopyOfSourcePtr));
+			}
+			else
+			{
+				UE_LOG(LogMover, Warning, TEXT("CopyModifierArray trying to copy invalid Other Modifier"));
+			}
+		}
+	}
+
+}
+
+
 FMovementModifierGroup& FMovementModifierGroup::operator=(const FMovementModifierGroup& Other)
 {
 	// Perform deep copy of this Group
 	if (this != &Other)
 	{
-		// Deep copy active moves
-		ActiveModifiers.Empty(Other.ActiveModifiers.Num());
-		for (int i = 0; i < Other.ActiveModifiers.Num(); ++i)
-		{
-			if (Other.ActiveModifiers[i].IsValid())
-			{
-				FMovementModifierBase* CopyOfSourcePtr = Other.ActiveModifiers[i]->Clone();
-				ActiveModifiers.Add(TSharedPtr<FMovementModifierBase>(CopyOfSourcePtr));
-			}
-			else
-			{
-				UE_LOG(LogMover, Warning, TEXT("FMovementModifierGroup::operator= trying to copy invalid Other Modifier"));
-			}
-		}
-
-		// Deep copy queued moves
-		QueuedModifiers.Empty(Other.QueuedModifiers.Num());
-		for (int i = 0; i < Other.QueuedModifiers.Num(); ++i)
-		{
-			if (Other.QueuedModifiers[i].IsValid())
-			{
-				FMovementModifierBase* CopyOfSourcePtr = Other.QueuedModifiers[i]->Clone();
-				QueuedModifiers.Add(TSharedPtr<FMovementModifierBase>(CopyOfSourcePtr));
-			}
-			else
-			{
-				UE_LOG(LogMover, Warning, TEXT("FMovementModifierGroup::operator= trying to copy invalid Other Modifier"));
-			}
-		}
+		CopyModifierArray(ActiveModifiers, Other.ActiveModifiers);
+		CopyModifierArray(QueuedModifiers, Other.QueuedModifiers);
 	}
 
 	return *this;
