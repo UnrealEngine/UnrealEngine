@@ -47,10 +47,10 @@ struct LIVELINKCAPABILITIES_API FIngestCapability_VideoOptions
 	FString Format;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
-	EIngestCapability_ImagePixelFormat PixelFormat;
+	EIngestCapability_ImagePixelFormat PixelFormat = EIngestCapability_ImagePixelFormat::U8_BGRA;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Device|Ingest")
-	EIngestCapability_ImageRotation Rotation;
+	EIngestCapability_ImageRotation Rotation = EIngestCapability_ImageRotation::None;
 };
 
 USTRUCT(BlueprintType)
