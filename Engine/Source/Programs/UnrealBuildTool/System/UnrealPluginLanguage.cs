@@ -47,6 +47,7 @@ namespace UnrealBuildTool
 	 * The following variables are initialized automatically:
 	 * 
 	 *	$S(Output) = the output returned for evaluating the section (initialized to Input)
+	 *	$S(UnrealArch) = target Unreal arch (arm32, arm64, x86, x64)
 	 *	$S(Architecture) = target architecture (armeabi-armv7a, arm64-v8a, x86, x86_64)
 	 *	$S(PluginDir) = directory the XML file was loaded from
 	 *	$S(EngineDir) = engine directory
@@ -537,7 +538,7 @@ namespace UnrealBuildTool
 			public bool bTrace;
 			public bool bTraceFilename;
 
-			public UPLContext(string inFilename, string Architecture, string PluginDir)
+			public UPLContext(string inFilename, (string UEArch, string NativeArch) Arch, string PluginDir)
 			{
 				Filename = inFilename;
 
@@ -553,7 +554,8 @@ namespace UnrealBuildTool
 				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/");
 				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/");
 
-				StringVariables["Architecture"] = Architecture;
+				StringVariables["UnrealArch"] = Arch.UEArch;
+				StringVariables["Architecture"] = Arch.NativeArch;
 
 				bTrace = false;
 				bTraceFilename = false;
@@ -567,7 +569,7 @@ namespace UnrealBuildTool
 		private ILogger Logger;
 
 		// First entry in InXMLNameSpaceAliases will be used as default namespace
-		public UnrealPluginLanguage(FileReference? InProjectFile, List<string> InXMLFiles, List<string> InArchitectures, List<AliasedXMLNamespace>? InXMLNameSpaceAliases, UnrealTargetPlatform InTargetPlatform, ILogger InLogger)
+		public UnrealPluginLanguage(FileReference? InProjectFile, List<string> InXMLFiles, List<(string UEArch, string NativeArch)> InArchs, List<AliasedXMLNamespace>? InXMLNameSpaceAliases, UnrealTargetPlatform InTargetPlatform, ILogger InLogger)
 		{
 			ProjectFile = InProjectFile;
 			Logger = InLogger;
@@ -575,7 +577,7 @@ namespace UnrealBuildTool
 			LastError = null;
 
 			Contexts = new Dictionary<string, UPLContext>();
-			GlobalContext = new UPLContext("", "", "");
+			GlobalContext = new UPLContext("", ("", ""), "");
 			ContextIndex = 0;
 			
 			if (InXMLNameSpaceAliases != null && InXMLNameSpaceAliases.Count > 0)
@@ -611,7 +613,7 @@ namespace UnrealBuildTool
 					try
 					{
 						XDocument MergeDoc = XDocument.Load(Filename, LoadOptions.SetLineInfo);
-						MergeXML(MergeDoc, Filename, PluginDir, InArchitectures);
+						MergeXML(MergeDoc, Filename, PluginDir, InArchs);
 					}
 					catch (Exception e)
 					{
@@ -642,7 +644,7 @@ namespace UnrealBuildTool
 			return ContentHash.MD5(XDoc.ToString()).ToString();
 		}
 
-		public bool MergeXML(XDocument MergeDoc, string Filename, string PluginDir, List<string> Architectures)
+		public bool MergeXML(XDocument MergeDoc, string Filename, string PluginDir, List<(string UEArch, string NativeArch)> Archs)
 		{
 			if (MergeDoc == null)
 			{
@@ -651,10 +653,10 @@ namespace UnrealBuildTool
 
 			// create a context for each architecture
 			ContextIndex++;
-			foreach (string Architecture in Architectures)
+			foreach ((string UEArch, string NativeArch) Arch in Archs)
 			{
-				UPLContext Context = new UPLContext(Filename, Architecture, PluginDir);
-				Contexts[Architecture + "_" + ContextIndex] = Context;
+				UPLContext Context = new UPLContext(Filename, Arch, PluginDir);
+				Contexts[Arch.NativeArch + "_" + ContextIndex] = Context;
 			}
 
 			// line numbers are lost in the merge so add them as an attribute for later tracing of warnings/errors
@@ -2632,7 +2634,7 @@ namespace UnrealBuildTool
 			return GlobalContext.StringVariables["Output"];
 		}
 
-		public void Init(List<string> Architectures, bool bDistribution, string EngineDirectory, string BuildDirectory, string ProjectDirectory, string Configuration, bool bIsEmbedded,
+		public void Init(IEnumerable<string> Architectures, bool bDistribution, string EngineDirectory, string BuildDirectory, string ProjectDirectory, string Configuration, bool bIsEmbedded,
 			bool bPerArchBuildDir = false, Dictionary<string, string>? ArchRemapping = null)
 		{
 			GlobalContext.BoolVariables["Distribution"] = bDistribution;
