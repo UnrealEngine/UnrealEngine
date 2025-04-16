@@ -18,6 +18,8 @@ namespace PCGSplineSamplerConstants
 {
 	const FName SplineLabel = TEXT("Spline");
 	const FName BoundingShapeLabel = TEXT("Bounding Shape");
+	const FName ArriveTangentName = TEXT("ArriveTangent");
+	const FName LeaveTangentName = TEXT("LeaveTangent");
 }
 
 UENUM()
@@ -170,11 +172,11 @@ struct FPCGSplineSamplerParams
 
 	/** Attribute that will contain the arrive tangent vector. For control points, this will be the actual arrive tangent. For non-control points, this will only be the normalized tangent at this point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeTangents&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName ArriveTangentAttribute = TEXT("ArriveTangent");
+	FName ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentName;
 
 	/** Attribute that will contain the leave tangent vector. For control points, this will be the actual leave tangent. For non-control points, this will only be the normalized tangent at this point. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "bComputeTangents&&Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))
-	FName LeaveTangentAttribute = TEXT("LeaveTangent");
+	FName LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentName;
 
 	/** Compute an alpha value along the spline and write it to an attribute. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Attributes", meta = (EditCondition = "Dimension!=EPCGSplineSamplingDimension::OnInterior", EditConditionHides))

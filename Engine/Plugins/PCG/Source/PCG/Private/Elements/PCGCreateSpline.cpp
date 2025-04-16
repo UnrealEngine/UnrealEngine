@@ -9,6 +9,7 @@
 #include "PCGPin.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
+#include "Elements/PCGSplineSampler.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/PCGMetadata.h"
@@ -20,6 +21,16 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGCreateSpline)
 
 #define LOCTEXT_NAMESPACE "PCGCreateSpline"
+
+UPCGCreateSplineSettings::UPCGCreateSplineSettings()
+{
+	// Change the default for Arrive and Leave tangent
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentName;
+		LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentName;
+	}
+}
 
 #if WITH_EDITOR
 FText UPCGCreateSplineSettings::GetNodeTooltipText() const
