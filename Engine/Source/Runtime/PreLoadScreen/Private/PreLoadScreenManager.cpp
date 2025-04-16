@@ -664,6 +664,17 @@ void FPreLoadScreenManager::WaitForEngineLoadingScreenToFinish()
 	if (HasActivePreLoadScreenType(EPreLoadScreenTypes::EngineLoadingScreen))
 	{
 		IPreLoadScreen* ActivePreLoadScreen = GetActivePreLoadScreen();
+
+		//Add the current screens widget to focus so that any input gets funneled to it correctly.
+		if (ActivePreLoadScreen)
+		{
+			TSharedPtr<SWidget> Widget = ActivePreLoadScreen->GetWidget();
+			if (Widget.IsValid())
+			{
+				FSlateApplication::Get().SetAllUserFocus(Widget);
+			}
+		}
+
 		while (ActivePreLoadScreen && !ActivePreLoadScreen->IsDone())
 		{
 			GameLogicFrameTick();
