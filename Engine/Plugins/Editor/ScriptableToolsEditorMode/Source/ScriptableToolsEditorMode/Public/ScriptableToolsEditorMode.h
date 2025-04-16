@@ -76,8 +76,6 @@ protected:
 
 	void OnToolsContextRender(IToolsContextRenderAPI* RenderAPI);
 
-	void FocusCameraAtCursorHotkey();
-
 	void AcceptActiveToolActionOrTool();
 	void CancelActiveToolActionOrTool();
 
@@ -86,7 +84,10 @@ protected:
 	void OnBlueprintPreCompile(UBlueprint* Blueprint);
 	FDelegateHandle BlueprintPreCompileHandle;
 
-	void OnBlueprintCompiled();
+	UE_DEPRECATED(5.6, "Deprecated in favor of OnBlueprintPreCompile")
+	void OnBlueprintCompiled() {}
+
+	UE_DEPRECATED(5.6, "Deprecated in favor of OnBlueprintPreCompile")
 	FDelegateHandle BlueprintCompiledHandle;
 
 	void InitializeModeContexts();
@@ -97,6 +98,8 @@ private:
 
 	TArray<TWeakObjectPtr<UScriptableToolContextObject>> ContextsToUpdateOnToolEnd;
 	TArray<TWeakObjectPtr<UScriptableToolContextObject>> ContextsToShutdown;
+
+	bool bRebuildScriptableToolSetOnTick = false;
 
 protected:
 	UPROPERTY()
