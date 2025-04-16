@@ -1139,6 +1139,8 @@ bool FWindowsApplication::RegisterClass( const HINSTANCE HInstance, const HICON 
 
 FWindowsApplication::~FWindowsApplication()
 {
+	FCoreDelegates::OnShutdownAfterError.RemoveAll(this);
+
 	if (TextInputMethodSystem.IsValid())
 	{
 		TextInputMethodSystem->Terminate();
