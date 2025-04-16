@@ -13,4 +13,8 @@ namespace uba
 	static constexpr u32 SendDefaultSize = 256*1024;
 	static constexpr u32 DefaultNetworkReceiveTimeoutSeconds = 10*60;
 	static constexpr u32 DefaultNetworkSendTimeoutSeconds = 10*60;
+
+
+	static constexpr u32 ProcessPriority_Normal = 0x00000020;
+	static constexpr u32 ProcessPriority_BelowNormal = 0x00004000;
 }
