@@ -75,6 +75,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinn
 	SelectedEditorSection = InComponent->GetSelectedEditorSection();
 	SelectedEditorMaterial = InComponent->GetSelectedEditorMaterial();
 #endif
+	bSortTriangles = InComponent->bSortTriangles;
 }
 
 USkinnedAsset* FSkinnedMeshSceneProxyDesc::GetSkinnedAsset() const

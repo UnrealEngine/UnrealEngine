@@ -400,6 +400,11 @@ public:
 	virtual const uint32 GetColorIndexMask() const								{ return Data.IsValid() ? Data->ColorIndexMask : 0; }
 	virtual bool IsMorphTarget() const											{ return Data.IsValid() ? Data->bMorphTarget : false; }
 
+	virtual FShaderResourceViewRHIRef GetTriangleSortingPositionSRV() const override
+	{
+		return GetPositionsSRV();
+	}
+
 	void UpdateUniformBuffer(FRHICommandListBase& RHICmdList);
 
 	FRHIUniformBuffer* GetUniformBuffer() const

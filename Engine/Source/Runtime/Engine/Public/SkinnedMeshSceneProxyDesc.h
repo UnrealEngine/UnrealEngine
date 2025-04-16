@@ -91,6 +91,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 #if WITH_EDITORONLY_DATA
 	uint8 bClothPainting : 1 = false;
 #endif
+	uint32 bSortTriangles :1 = false;
 
 	/* SkeletalMesh Archetype Data End */
 

@@ -660,8 +660,6 @@ static void AddOITSortTriangleIndexPass(
 	FTriangleSortingOrder SortType,
 	FOITDebugData& DebugData)
 {
-	static const FVertexFactoryType* CompatibleVF = FVertexFactoryType::GetVFByName(TEXT("FLocalVertexFactory"));
-
 	// Fat format: PF_R32G32_UINT | Compact format: PF_R32_UINT
 	const EPixelFormat PackedFormat = PF_R32_UINT;
 	const uint32 PackedFormatInBytes = 4;
@@ -669,7 +667,7 @@ static void AddOITSortTriangleIndexPass(
 	const bool bIsValid = 
 		MeshBatch.Mesh != nullptr && 
 		MeshBatch.Mesh->VertexFactory != nullptr &&
-		MeshBatch.Mesh->VertexFactory->GetType()->GetHashedName() == CompatibleVF->GetHashedName() &&
+		MeshBatch.Mesh->VertexFactory->SupportsTriangleSorting() &&
 		MeshBatch.Mesh->Elements.Num() > 0 && 
 		MeshBatch.Mesh->Elements[0].DynamicIndexBuffer.IndexBuffer != nullptr;
 	if (!bIsValid)
@@ -689,9 +687,7 @@ static void AddOITSortTriangleIndexPass(
 		SortedIndexBuffer->InitResource(GraphBuilder.RHICmdList);
 	}
 
-	const FLocalVertexFactory* VF = (const FLocalVertexFactory*)MeshBatch.Mesh->VertexFactory;
-	if (!VF) { return; }
-	const FShaderResourceViewRHIRef VertexPosition = VF->GetPositionsSRV();
+	const FShaderResourceViewRHIRef VertexPosition = MeshBatch.Mesh->VertexFactory->GetTriangleSortingPositionSRV();
 	if (!VertexPosition) { return; }
 
 	const FSortedIndexBuffer* OITIndexBuffer = (const FSortedIndexBuffer*)MeshBatch.Mesh->Elements[0].DynamicIndexBuffer.IndexBuffer;
@@ -896,14 +892,7 @@ namespace OIT
 
 	bool IsCompatible(const FMeshBatch& InMesh, ERHIFeatureLevel::Type InFeatureLevel)
 	{
-		// Only support local vertex factory at the moment as we need to have direct access to the position
-		static const FVertexFactoryType* CompatibleVF = FVertexFactoryType::GetVFByName(TEXT("FLocalVertexFactory"));
-
-		if (InMesh.IsTranslucent(InFeatureLevel))
-		{
-			return InMesh.VertexFactory->GetType()->GetHashedName() == CompatibleVF->GetHashedName();
-		}
-		return false;
+		return InMesh.IsTranslucent(InFeatureLevel) && InMesh.VertexFactory && InMesh.VertexFactory->SupportsTriangleSorting();
 	}
 
 	void AddSortTrianglesPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FOITSceneData& OITSceneData, FTriangleSortingOrder SortType)

@@ -155,6 +155,7 @@ enum class EVertexFactoryFlags : uint32
 	SupportsLumenMeshCards                = 1u << 18,
 	SupportsLandscape                     = 1u << 19,
 	IncludesFwdShader                     = 1u << 20,
+	SupportsTriangleSorting               = 1u << 21,
 };
 ENUM_CLASS_FLAGS(EVertexFactoryFlags);
 
@@ -420,6 +421,7 @@ public:
 	bool SupportsLumenMeshCards() const                { return HasFlags(EVertexFactoryFlags::SupportsLumenMeshCards); }
 	bool SupportsLandscape() const                     { return HasFlags(EVertexFactoryFlags::SupportsLandscape); }
 	bool IncludesFwdShaderFile() const                 { return HasFlags(EVertexFactoryFlags::IncludesFwdShader); }
+	bool SupportsTriangleSorting() const               { return HasFlags(EVertexFactoryFlags::SupportsTriangleSorting); }
 
 	bool SupportsManualVertexFetch(ERHIFeatureLevel::Type InFeatureLevel) const 
 	{
@@ -719,6 +721,16 @@ public:
 	bool SupportsNullPixelShader() const
 	{
 		return GetType()->SupportsNullPixelShader();
+	}
+
+	bool SupportsTriangleSorting() const
+	{
+		return GetType()->SupportsTriangleSorting();
+	}
+
+	virtual FShaderResourceViewRHIRef GetTriangleSortingPositionSRV() const
+	{
+		return nullptr;
 	}
 
 #if WITH_EDITORONLY_DATA

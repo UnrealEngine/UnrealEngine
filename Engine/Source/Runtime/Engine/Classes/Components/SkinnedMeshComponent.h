@@ -883,6 +883,10 @@ public:
 	uint8 bIgnoreMasterPoseComponentLOD : 1;
 #endif // WITH_EDITORONLY_DATA
 
+	/** Enable dynamic sort mesh's triangles to remove ordering issue when rendered with a translucent material */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = Lighting, meta = (UIMin = "0", UIMax = "1", DisplayName = "Sort Triangles"))
+	uint8 bSortTriangles : 1;
+
 protected:
 	/** Are we using double buffered ComponentSpaceTransforms */
 	uint8 bDoubleBufferedComponentSpaceTransforms : 1;

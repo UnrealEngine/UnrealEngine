@@ -114,6 +114,11 @@ public:
 		VertexStreams.Add(FVertexInputStream(ColorStreamIndex, 0, ColorVertexBuffer->VertexBufferRHI));
 	}
 
+	virtual FShaderResourceViewRHIRef GetTriangleSortingPositionSRV() const override
+	{
+		return GetPositionsSRV();
+	}
+
 	inline FRHIShaderResourceView* GetPositionsSRV() const
 	{
 		return Data.PositionComponentSRV;
