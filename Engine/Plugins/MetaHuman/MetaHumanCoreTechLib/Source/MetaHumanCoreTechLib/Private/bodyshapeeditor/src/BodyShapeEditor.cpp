@@ -1561,9 +1561,9 @@ void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterati
 
     // hierarchical solves on top of "Axis" and "Semantic" controls (which are fixed after the initial solve)
     std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps = {
-        { { "Inseam", "Waist", "Hip", "High Hip", "Rise" }, { "pelvis", "spine_04", "joint_pelvis", "joint_spine_03", } },
+        { { "Inseam", "Waist", "Hip", "High Hip", "Rise" }, { "pelvis", "spine_03", "joint_pelvis", "joint_spine_03", } },
         { { "Bust", "Underbust", "Bust Span", "Neck to Waist", "Shoulder to Apex", "Across Shoulder", "Front Interscye Length" },
-            { "spine_03", "joint_spine_04" } },
+            { "spine_04", "joint_spine_04" } },
         // {{"Across Shoulder", "Front Interscye Length"}, {}},
         { { "Lower Arm Length", "Upper Arm Length", "Bicep", "Elbow", "Wrist" },
             { "lowerarm_l", "lowerarm_r", "upperarm_l", "upperarm_l", "joint_lowerarm_l", "joint_lowerarm_r", "joint_upperarm_l", "joint_upperarm_r" } },
