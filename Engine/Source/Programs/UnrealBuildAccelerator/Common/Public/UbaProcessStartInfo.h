@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaDefaultConstants.h"
 #include "UbaLogWriter.h"
 
 namespace uba
