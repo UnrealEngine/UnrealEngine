@@ -2179,10 +2179,6 @@ void FChaosEngineInterface::ApplySerializedStateToParticle(const FPhysicsActorHa
 				break;
 			case ESerializedDataContext::Internal:
 				{
-					if (InActorHandle->IsDirty())
-					{
-						UE_LOG(LogChaos, Warning, TEXT("Attempting to apply an internal serialized state but the external state is dirty. Part of the internal state might get stomp in the next push. Consider using ESerializedDataContext::Both."))
-					}
 					ApplySerializedPTSerializedState(*Solver, MoveTemp(InSerializedData));
 					break;
 				}
@@ -2294,10 +2290,6 @@ void FChaosEngineInterface::ApplySerializedStateToConstraint(const FPhysicsConst
 				break;
 			case ESerializedDataContext::Internal:
 				{
-					if (ConstraintHandle->IsDirty())
-					{
-						UE_LOG(LogChaos, Warning, TEXT("Attempting to apply an internal serialized state but the external state is dirty. Part of the internal state might get stomp in the next push. Consider using ESerializedDataContext::Both."))
-					}
 					ApplySerializedPTSerializedState(Proxy, *Solver, MoveTemp(InSerializedData));
 					break;
 				}
