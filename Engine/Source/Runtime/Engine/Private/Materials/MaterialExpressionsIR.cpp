@@ -1187,18 +1187,18 @@ void UMaterialExpressionDDY::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::Y));
 }
 
-static constexpr MIR::EOperator MaterialExpressionOperatorToMIR(EMaterialExpressionOperator Operator)
+static constexpr MIR::EOperator MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind Operator)
 {
 	return static_cast<MIR::EOperator>(static_cast<uint32>(Operator) + 1);
 }
 
 // Checks to make sure the two enums are aligned.
-static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::BitwiseNot) == MIR::UO_BitwiseNot);
-static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::Sign) == MIR::UO_Sign);
-static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::BitwiseAnd) == MIR::BO_BitwiseAnd);
-static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::Smoothstep) == MIR::TO_Smoothstep);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind::BitwiseNot) == MIR::UO_BitwiseNot);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind::Sign) == MIR::UO_Sign);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind::BitwiseAnd) == MIR::BO_BitwiseAnd);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperatorKind::Smoothstep) == MIR::TO_Smoothstep);
 
-uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperator Operator)
+uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operator)
 {
 	return MIR::GetOperatorArity(MaterialExpressionOperatorToMIR(Operator));
 }

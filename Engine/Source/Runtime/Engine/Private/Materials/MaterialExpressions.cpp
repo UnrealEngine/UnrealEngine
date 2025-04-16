@@ -23935,7 +23935,7 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 ///////////////////////////////////////////////////////////////////////////////
 
 // defined in MaterialExpressionsIR.cpp
-uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperator Operator);
+uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperatorKind Operator);
 
 void UMaterialExpressionOperator::GetCaption(TArray<FString>& OutCaptions) const
 {

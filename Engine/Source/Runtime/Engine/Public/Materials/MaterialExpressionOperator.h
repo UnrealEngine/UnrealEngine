@@ -10,7 +10,7 @@
 #include "MaterialExpressionOperator.generated.h"
 
 UENUM()
-enum class EMaterialExpressionOperator
+enum class EMaterialExpressionOperatorKind
 {
 	// Unary
 	BitwiseNot,
@@ -89,7 +89,7 @@ class UMaterialExpressionOperator : public UMaterialExpression
 public:
 
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionOperator)
-	EMaterialExpressionOperator Operator = EMaterialExpressionOperator::Add;
+	EMaterialExpressionOperatorKind Operator = EMaterialExpressionOperatorKind::Add;
 
 	UPROPERTY(meta = (RequiredInput = "false", ToolTip = "Defaults to 'ConstA' if not specified"))
 	FExpressionInput A;
