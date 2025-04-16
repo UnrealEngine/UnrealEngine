@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "SLevelSequenceTakeEditor.h"
 #include "UObject/GCObject.h"
 #include "Recorder/TakeRecorderParameters.h"
 
@@ -103,6 +105,11 @@ private:
 
 	FReply OnReviewLastRecording();
 
+	/** Handles the UTakePresetSettings::RecordTargetClass changing. Recreates the object if recording a transaction or refreshes sequencer if undo / redoing. */
+	void OnTakePresetSettingsChanged();
+	/** If the transaction changes the UTakePresetSettings::RecordTargetClass, temporarily closes the sequencer in order to refresh it. */
+	void OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const;
+
 	TSharedRef<SWidget> OnOpenSequenceToRecordIntoMenu();
 
 	void OnOpenSequenceToRecordInto(const FAssetData& InAsset);
@@ -115,6 +122,11 @@ private:
 	void OnLevelSequenceDetailsChanged(const FPropertyChangedEvent& InPropertyChangedEvent);
 	/** When a level sequence has a details view added. */
 	void OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetailsView>& InDetailsView);
+	/**
+	 * Called when the user attempts to change UTakePresetSettings::TargetRecordClass.
+	 * @return Whether it is necessary to show a prompt to the user.
+	 */
+	SLevelSequenceTakeEditor::EShowPrompt ShouldPromptUserForTargetRecordClassChange(const UClass* NewClass) const;
 
 	ECheckBoxState GetTakeBrowserCheckState() const;
 	void ToggleTakeBrowserCheckState(ECheckBoxState CheckState);

@@ -3,11 +3,13 @@
 #include "Widgets/SLevelSequenceTakeEditor.h"
 #include "Customization/AudioInputChannelPropertyCustomization.h"
 #include "Customization/TakeRecorderAudioSettingsCustomization.h"
+#include "Customization/TakePresetRecorderCustomization.h"
 #include "Customization/RecordedPropertyCustomization.h"
 #include "Customization/RecorderPropertyMapCustomization.h"
 #include "Customization/RecorderSourceObjectCustomization.h"
 #include "TakePreset.h"
 #include "TakeMetaData.h"
+#include "TakePresetSettings.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSourceProperty.h"
 #include "TakeRecorderSources.h"
@@ -22,6 +24,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Templates/SubclassOf.h"
 #include "ClassIconFinder.h"
+#include "Misc/MessageDialog.h"
 
 // AssetRegistry includes
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -102,6 +105,7 @@ void SLevelSequenceTakeEditor::Construct(const FArguments& InArgs)
 
 	OnDetailsPropertiesChangedEvent = InArgs._OnDetailsPropertiesChanged;
 	OnDetailsViewAddedEvent = InArgs._OnDetailsViewAdded;
+	ShouldPromptUserForTargetRecordClassChangeEvent = InArgs._ShouldPromptUserForTargetRecordClassChange;
 
 	DetailsBox = SNew(SScrollBox);
 	DetailsBox->SetScrollBarRightClickDragAllowed(true);
@@ -282,6 +286,21 @@ void SLevelSequenceTakeEditor::OnDetailsPropertiesChanged(const FPropertyChanged
 	OnDetailsPropertiesChangedEvent.ExecuteIfBound(InEvent);
 }
 
+bool SLevelSequenceTakeEditor::PromptUserForTargetRecordClassChange(const UClass* NewClass) const
+{
+	if (ShouldPromptUserForTargetRecordClassChangeEvent.IsBound()
+		&& ShouldPromptUserForTargetRecordClassChangeEvent.Execute(NewClass) == EShowPrompt::AllowOperationSilently)
+	{
+		return true;
+	}
+	
+	const FText WarningMessage(LOCTEXT(
+		"Warning_ChangeTargetLevelSequenceClass",
+		"Changing the class requires clearing the pending take.\nYour current changes will be discarded.\n\nDo you want to clear the pending take?")
+		);
+	return FMessageDialog::Open(EAppMsgType::OkCancel, WarningMessage) == EAppReturnType::Ok;
+}
+
 void SLevelSequenceTakeEditor::AddDetails(const TPair<const UClass*, TArray<UObject*> >& Pair, TArray<FObjectKey>& PreviousClasses)
 {
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -310,6 +329,13 @@ void SLevelSequenceTakeEditor::AddDetails(const TPair<const UClass*, TArray<UObj
 		// We may want to change this in future but it seems like the neatest way to make top level categories have helpful names.
 		Details->RegisterInstancedCustomPropertyLayout(UTakeRecorderSource::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda(&MakeShared<FRecorderSourceObjectCustomization>));
 
+		Details->RegisterInstancedCustomPropertyTypeLayout(FTakeRecorderTargetRecordClassProperty::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([this]
+			{
+				return MakeShared<FTakePresetRecorderCustomization>(
+					FPromptChangeTargetRecordClass::CreateSP(this, &SLevelSequenceTakeEditor::PromptUserForTargetRecordClassChange)
+					);
+			}));
 		Details->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("AudioInputDeviceChannelProperty")), FOnGetPropertyTypeCustomizationInstance::CreateLambda(&MakeShared<FAudioInputChannelPropertyCustomization >));
 		Details->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("ActorRecorderPropertyMap")), FOnGetPropertyTypeCustomizationInstance::CreateLambda(&MakeShared<FRecorderPropertyMapCustomization >));
 		Details->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("ActorRecordedProperty")), FOnGetPropertyTypeCustomizationInstance::CreateLambda(&MakeShared<FRecordedPropertyCustomization >));

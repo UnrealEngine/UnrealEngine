@@ -67,6 +67,10 @@
 
 #include "LevelEditor.h"
 #include "Recorder/TakeRecorderSubsystem.h"
+#include "TakePresetSettings.h"
+#include "Editor/Transactor.h"
+#include "Editor/TransBuffer.h"
+#include "Misc/ITransaction.h"
 
 #define LOCTEXT_NAMESPACE "STakeRecorderPanel"
 
@@ -87,6 +91,8 @@ STakeRecorderPanel::~STakeRecorderPanel()
 UE_DISABLE_OPTIMIZATION_SHIP
 void STakeRecorderPanel::Construct(const FArguments& InArgs)
 {
+	
+
 	TakeRecorderSubsystem = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>();
 	
 	FTakeRecorderSequenceParameters Data;
@@ -103,7 +109,8 @@ void STakeRecorderPanel::Construct(const FArguments& InArgs)
 	LevelSequenceTakeWidget = SNew(SLevelSequenceTakeEditor)
 	.LevelSequence(this, &STakeRecorderPanel::GetLevelSequence)
 	.OnDetailsPropertiesChanged(this, &STakeRecorderPanel::OnLevelSequenceDetailsChanged)
-	.OnDetailsViewAdded(this, &STakeRecorderPanel::OnLevelSequenceDetailsViewAdded);
+	.OnDetailsViewAdded(this, &STakeRecorderPanel::OnLevelSequenceDetailsViewAdded)
+	.ShouldPromptUserForTargetRecordClassChange(this, &STakeRecorderPanel::ShouldPromptUserForTargetRecordClassChange);
 
 	// Create the sequencer panel, and open it if necessary
 	SequencerPanel = MakeShared<FScopedSequencerPanel>(MakeAttributeSP(this, &STakeRecorderPanel::GetLevelSequence));
@@ -745,6 +752,42 @@ FReply STakeRecorderPanel::OnReviewLastRecording()
 	return FReply::Handled();
 }
 
+void STakeRecorderPanel::OnTakePresetSettingsChanged()
+{
+	// Settings may have been changed by undo / redo... in that case undo / redo will have already updated the internal level sequence.
+	if (GIsTransacting)
+	{
+		// OnBeforeRedoUndo has closed the panel - we'll now reinitialize it with the level sequence.
+		RefreshPanel();
+	}
+	else
+	{
+		ClearPendingTake();
+	}
+}
+
+void STakeRecorderPanel::OnBeforeRedoUndo(const FTransactionContext& TransactionContext) const
+{
+	UTransBuffer* Transactor = GEditor ? Cast<UTransBuffer>(GEditor->Trans) : nullptr;
+	if (!Transactor)
+	{
+		return;
+	}
+	
+	const int32 Index = Transactor->FindTransactionIndex(TransactionContext.TransactionId);
+	const FTransaction* Transaction = Transactor->GetTransaction(Index);
+	const bool bAffectsSettings = Transaction && Transaction->ContainsObject(UTakePresetSettings::Get());
+
+	// Sequencer does not deal well with the underlying ULevelSequence class changing, i.e. when UTakePresetSettings::RecordTargetClass is changed.
+	// Checks & ensures fly. After undo / redo, it seems like FSharedPlaybackState::WeakRootSequence is not transacted properly.
+	// The proper fix would be to find out why that happens. However, right now it's easier to reinitialize sequencer by closing the tab and
+	// reopening it post undo in OnTakePresetSettingsChanged.
+	if (bAffectsSettings)
+	{
+		SequencerPanel->Close();
+	}
+}
+
 FReply STakeRecorderPanel::OnRevertChanges()
 {
 	FText WarningMessage(LOCTEXT("Warning_RevertChanges", "Are you sure you want to revert changes? Your current changes will be discarded."));
@@ -867,6 +910,19 @@ void STakeRecorderPanel::OnLevelSequenceDetailsViewAdded(const TWeakPtr<IDetails
 	{
 		CockpitWidget->NotifyDetailsViewAdded(InDetailsView);
 	}
+}
+
+SLevelSequenceTakeEditor::EShowPrompt STakeRecorderPanel::ShouldPromptUserForTargetRecordClassChange(const UClass* NewClass) const
+{
+	UMovieScene* MovieScene = GetLevelSequence() ? GetLevelSequence()->GetMovieScene() : nullptr;
+	const bool bHasUserMadeChanges = MovieScene
+		&& (!MovieScene->GetTracks().IsEmpty()
+			|| !MovieScene->GetBindings().IsEmpty()
+			|| MovieScene->GetPossessableCount() > 0
+			|| MovieScene->GetSpawnableCount() > 0);
+	return bHasUserMadeChanges
+		? SLevelSequenceTakeEditor::EShowPrompt::ShowPrompt
+		: SLevelSequenceTakeEditor::EShowPrompt::AllowOperationSilently; 
 }
 
 void STakeRecorderPanel::OnRecordingInitialized(UTakeRecorder* Recorder)

@@ -24,6 +24,7 @@
 #include "ITakeRecorderDropHandler.h"
 #include "ISettingsModule.h"
 #include "TakeRecorderSettings.h"
+#include "TakePresetSettings.h"
 
 #include "Widgets/STakeRecorderTabContent.h"
 #include "Widgets/STakeRecorderCockpit.h"
@@ -583,6 +584,7 @@ void FTakeRecorderModule::UnregisterLevelEditorExtensions()
 void FTakeRecorderModule::RegisterSettings()
 {
 	RegisterSettingsObject(GetMutableDefault<UMovieSceneTakeSettings>());
+	RegisterSettingsObject(GetMutableDefault<UTakePresetSettings>());
 
 	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
 

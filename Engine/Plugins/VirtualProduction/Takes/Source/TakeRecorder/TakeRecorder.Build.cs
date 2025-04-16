@@ -11,6 +11,7 @@ public class TakeRecorder : ModuleRules
 				"AppFramework",
 				"AssetDefinition",
 				"AssetRegistry",
+				"ClassViewer",
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",

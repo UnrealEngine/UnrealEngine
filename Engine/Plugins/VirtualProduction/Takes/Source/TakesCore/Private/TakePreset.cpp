@@ -4,6 +4,7 @@
 #include "LevelSequence.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
+#include "TakePresetSettings.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "UObject/Package.h"
 
@@ -68,7 +69,7 @@ void UTakePreset::CreateLevelSequence()
 
 	// Copy the transient and transactional flags from the parent
 	EObjectFlags SequenceFlags = GetFlags() & (RF_Transient | RF_Transactional);
-	LevelSequence = NewObject<ULevelSequence>(this, GetFName(), SequenceFlags);
+	LevelSequence = NewObject<ULevelSequence>(this, UTakePresetSettings::Get()->GetTargetRecordClass(), GetFName(), SequenceFlags);
 	LevelSequence->Initialize();
 
 	const UMovieSceneToolsProjectSettings* ProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
