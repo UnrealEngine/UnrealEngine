@@ -614,7 +614,8 @@ void FOnDemandContentInstaller::CompleteRequest(FInstallRequestState& RequestSta
 		static_cast<uint64>(RequestState.HttpRequestHandles.Num()),
 		InstallResult.Progress.TotalInstallSize,
 		CacheHitRatio,
-		DurationCycles);
+		DurationCycles,
+		Request->ErrorCode);
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Install request completed, Result='%s', ContentHandle=(%s), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d %%, Duration=%d ms"),
 		GetIoErrorText(InstallResult.Status.GetErrorCode()), *LexToString(Request->Args.ContentHandle), double(InstallResult.Progress.TotalContentSize) / 1024.0 / 1024.0,

@@ -6,6 +6,7 @@
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IasHostGroup.h"
 #include "Internationalization/Internationalization.h"
@@ -332,6 +333,9 @@ CSV_DEFINE_STAT(Ias, HttpDurationMsMax);
 // TRACE STATS IAD
 FIncrementalVariance	GInstallCacheHitRatio;
 FCounterAtomicInt		GTotalInstallCount(TEXT("Iad/InstallCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalInstallErrorCount(TEXT("Iad/InstallErrorCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalMissingChunkInstallErrorCount(TEXT("Iad/MissingChunkInstallErrorCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GTotalWriteErrorInstallErrorCount(TEXT("Iad/WriteErrorInstallErrorCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GInflightInstallCount(TEXT("Iad/InflightInstallCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GTotalDownloadedChunkCount(TEXT("Iad/DownloadedChunks"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GTotalDownloadedChunkBytes(TEXT("Iad/DownloadedBytes"), TraceCounterDisplayHint_Memory);
@@ -978,7 +982,8 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
 		double CacheHitRatio,
-		uint64 DurationCycles) 
+		uint64 DurationCycles,
+		EIoErrorCode ErrorCode) 
 {
 	if (RequestedChunkCount == 0)
 	{
@@ -986,6 +991,18 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 	}
 
 	GInflightInstallCount.Add(-1);
+	if (ErrorCode != EIoErrorCode::Ok)
+	{
+		if (ErrorCode == EIoErrorCode::UnknownChunkID || ErrorCode == EIoErrorCode::NotFound)
+		{
+			GTotalMissingChunkInstallErrorCount.Add(1);
+		}
+		else if (ErrorCode == EIoErrorCode::WriteError)
+		{
+			GTotalWriteErrorInstallErrorCount.Add(1);
+		}
+		GTotalInstallErrorCount.Add(1);
+	}
 	GTotalInstallCount.Add(1);
 	GTotalDownloadedChunkCount.Add(DownloadedChunkCount);
 	GTotalDownloadedChunkBytes.Add(DownloadedBytes);

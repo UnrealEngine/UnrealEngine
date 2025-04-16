@@ -14,6 +14,7 @@
 #endif
 
 struct FAnalyticsEventAttribute;
+enum class EIoErrorCode;
 
 LLM_DECLARE_TAG(Ias);
 
@@ -92,7 +93,8 @@ public:
 		uint64 DownloadedChunkCount,
 		uint64 DownloadedBytes,
 		double CacheHitRatio,
-		uint64 DurationCycles) IAS_STATISTICS_IMPL()
+		uint64 DurationCycles,
+		EIoErrorCode ErrorCode) IAS_STATISTICS_IMPL()
 };
 
 #undef IAS_STATISTICS_IMPL
