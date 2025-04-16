@@ -209,6 +209,10 @@ void FLiveLinkHub::InitializePostEngineInit()
 	{
 		SessionManager->RestoreSession(SessionPath);
 	}
+	else if (!GetDefault<ULiveLinkHubSettings>()->StartupConfig.FilePath.IsEmpty())
+	{ 
+		SessionManager->RestoreSession(GetDefault<ULiveLinkHubSettings>()->StartupConfig.FilePath);
+	}
 }
 
 FLiveLinkHub::~FLiveLinkHub()

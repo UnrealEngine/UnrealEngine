@@ -35,6 +35,10 @@ protected:
 	//~ End UObject interface
 	
 public:
+	/** Config to apply when starting LiveLinkHub. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	FFilePath StartupConfig;
+
 	/** If enabled, discovered clients will be automatically added to the current session. */
 	UPROPERTY(config, EditAnywhere, Category="LiveLinkHub", DisplayName = "Auto Connect Mode")
 	ELiveLinkHubAutoConnectMode AutoConnectClients = ELiveLinkHubAutoConnectMode::LocalOnly;
@@ -120,4 +124,8 @@ public:
 	/** Which directories to scan to discover layouts */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	TArray<FString> LayoutDirectories;
+
+	/** The last directory of the a config that was saved or loaded. */
+	UPROPERTY(config)
+	FString LastConfigDirectory;
 };

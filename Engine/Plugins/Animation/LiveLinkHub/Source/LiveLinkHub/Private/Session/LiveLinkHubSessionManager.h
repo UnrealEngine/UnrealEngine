@@ -196,8 +196,9 @@ public:
 		if (!SavePath.IsEmpty())
 		{
 			LastConfigPath = SavePath;
+			GetMutableDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory = FPaths::GetPath(LastConfigPath);
+			GetMutableDefault<ULiveLinkHubUserSettings>()->SaveConfig();
 		}
-		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_SAVE, FPaths::GetPath(LastConfigPath));
 
 		UE::LiveLinkHub::FileUtilities::Private::SaveConfig(LiveLinkHubSessionData, LastConfigPath);
 	}
@@ -214,13 +215,19 @@ public:
 
 			const FString DefaultFile = UE::LiveLinkHub::FileUtilities::Private::ConfigDefaultFileName;
 
+			FString DefaultOpenPath = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN);
+			if (!GetDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory.IsEmpty())
+			{
+				DefaultOpenPath = GetDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory;
+			}
+
 			IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 			const void* ParentWindowWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 			OpenSessionTimestampsSeconds = FPlatformTime::Seconds();
 			const bool bFileSelected = DesktopPlatform->OpenFileDialog(
 				ParentWindowWindowHandle,
 				LOCTEXT("LiveLinkHubOpenTitle", "Open").ToString(),
-				FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_OPEN),
+				DefaultOpenPath,
 				DefaultFile,
 				FileTypes,
 				EFileDialogFlags::None,
@@ -229,6 +236,8 @@ public:
 			if (bFileSelected && OpenFileNames.Num() > 0)
 			{
 				InSessionPath = OpenFileNames[0];
+				GetMutableDefault<ULiveLinkHubUserSettings>()->LastConfigDirectory = FPaths::GetPath(OpenFileNames[0]);
+				GetMutableDefault<ULiveLinkHubUserSettings>()->SaveConfig();
 			}
 		}
 
@@ -370,7 +379,6 @@ private:
 	void InternalRestoreSession(FStringView Path)
 	{
 		LastConfigPath = Path;
-		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_OPEN, FPaths::GetPath(LastConfigPath));
 
 		if (ULiveLinkHubSessionData* SessionData = UE::LiveLinkHub::FileUtilities::Private::LoadConfig(LastConfigPath))
 		{
