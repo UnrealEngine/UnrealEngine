@@ -718,6 +718,10 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 		TVertexInstanceAttributesRef<FVector4f> Colors;
 		TVertexInstanceAttributesRef<FVector2f> UVs;
 
+		//GeometryParts
+		FSkeletalMeshAttributes::FSourceGeometryPartNameRef GeometryPartNames;
+		FSkeletalMeshAttributes::FSourceGeometryPartVertexOffsetAndCountRef GeometryPartVertexOffsetAndCounts;
+
 		//For read only
 		int32 NumUVChannels;
 		int32 NumberOfMorphTargets;
@@ -731,6 +735,8 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 			if (bRegisterAttributes)
 			{
 				MeshAttributes.Register();
+
+				MeshAttributes.RegisterSourceGeometryPartsAttributes();
 			}
 
 			PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
@@ -743,6 +749,9 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 			BinormalSigns = MeshAttributes.GetVertexInstanceBinormalSigns();
 			Colors = MeshAttributes.GetVertexInstanceColors();
 			UVs = MeshAttributes.GetVertexInstanceUVs();
+
+			GeometryPartNames = MeshAttributes.GetSourceGeometryPartNames();
+			GeometryPartVertexOffsetAndCounts = MeshAttributes.GetSourceGeometryPartVertexOffsetAndCounts();
 
 			NumUVChannels = UVs.GetNumChannels();
 
@@ -890,6 +899,18 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 				TargetFaceSmoothingMasks[TargetPolyongId.GetValue()] = SourceSmoothingMasks[TriangleID.GetValue()];
 			}
 		}
+	}
+
+	//Copy GeometryParts:
+	for (const FSourceGeometryPartID GeometryPartID : Source.MeshAttributes.SourceGeometryParts().GetElementIDs())
+	{
+		FName Name = Source.GeometryPartNames.Get(GeometryPartID);
+		TArrayView<const int32> OffsetAndCount = Source.GeometryPartVertexOffsetAndCounts.Get(GeometryPartID);
+
+		FSourceGeometryPartID PartID = Target.MeshAttributes.CreateSourceGeometryPart();
+
+		Target.GeometryPartNames.Set(PartID, Name);
+		Target.GeometryPartVertexOffsetAndCounts.Set(PartID, { OffsetAndCount[0], OffsetAndCount[1]});
 	}
 
 	TargetMeshDescription.ResumeVertexInstanceIndexing();

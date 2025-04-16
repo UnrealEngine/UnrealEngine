@@ -378,6 +378,12 @@ namespace UE
 
 				FSkeletalMeshAttributes DestinationMeshAttributes(DestinationMeshDescription);
 				DestinationMeshAttributes.Register();
+
+				DestinationMeshAttributes.RegisterSourceGeometryPartsAttributes();
+				FSkeletalMeshAttributes::FSourceGeometryPartNameRef NameAttribute = DestinationMeshAttributes.GetSourceGeometryPartNames();
+				FSkeletalMeshAttributes::FSourceGeometryPartVertexOffsetAndCountRef VertexAndCountAttribute = DestinationMeshAttributes.GetSourceGeometryPartVertexOffsetAndCounts();
+				DestinationMeshAttributes.SourceGeometryParts().Reserve(MeshReferences.Num());
+
 				FStaticMeshOperations::FAppendSettings AppendSettings;
 				for (int32 ChannelIdx = 0; ChannelIdx < FStaticMeshOperations::FAppendSettings::MAX_NUM_UV_CHANNELS; ++ChannelIdx)
 				{
@@ -442,6 +448,15 @@ namespace UE
 					}
 					
 					const int32 VertexOffset = DestinationMeshDescription.Vertices().Num();
+
+					if (MeshNodeContext.SceneNode && MeshNodeContext.MeshNode)
+					{
+						FSourceGeometryPartID PartID = DestinationMeshAttributes.CreateSourceGeometryPart();
+
+						NameAttribute.Set(PartID, FName(MeshNodeContext.SceneNode->GetDisplayLabel()));
+						VertexAndCountAttribute.Set(PartID, { DestinationMeshDescription.Vertices().Num(), LodMeshPayload->MeshDescription.Vertices().Num()});
+					}
+					
 
 					FSkeletalMeshOperations::FSkeletalMeshAppendSettings SkeletalMeshAppendSettings;
 					SkeletalMeshAppendSettings.bAppendVertexAttributes = bImportVertexAttributes;
