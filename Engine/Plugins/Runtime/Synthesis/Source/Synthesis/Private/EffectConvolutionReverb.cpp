@@ -21,10 +21,10 @@ FAutoConsoleVariableRef CVarDisableHardwareConvolution(
 
 
 // Command line arg to disable hardware convolution
-static bool bDisableConvolutionHardareAcceleration = FParse::Param(FCommandLine::Get(), TEXT("DisableHardwareConvolution"));
 
 static bool IsHardwareConvolutionDisabled()
-{
+{	
+	static bool bDisableConvolutionHardareAcceleration = FParse::Param(FCommandLine::Get(), TEXT("DisableHardwareConvolution"));
 	return bDisableConvolutionHardareAcceleration || bDisabledHardwareConvolution;
 }
 
