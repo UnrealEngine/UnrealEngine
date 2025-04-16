@@ -11,6 +11,11 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Utilities/CEClonerEffectorUtilities.h"
 
+#if WITH_EDITOR
+#include "Containers/Ticker.h"
+#include "Misc/TransactionObjectEvent.h"
+#endif
+
 UCEClonerMeshRendererExtension::UCEClonerMeshRendererExtension()
 	: UCEClonerExtensionBase(
 		TEXT("MeshRenderer")
@@ -276,6 +281,40 @@ const TCEPropertyChangeDispatcher<UCEClonerMeshRendererExtension> UCEClonerMeshR
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerMeshRendererExtension, bVisualizeEffectors), &UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged },
 	{ GET_MEMBER_NAME_CHECKED(UCEClonerMeshRendererExtension, bSortTranslucentParticles), &UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged },
 };
+
+void UCEClonerMeshRendererExtension::PostTransacted(const FTransactionObjectEvent& InTransactionEvent)
+{
+	Super::PostTransacted(InTransactionEvent);
+
+	if (InTransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
+	{
+		if (InTransactionEvent.GetChangedProperties().Contains(GET_MEMBER_NAME_CHECKED(UCEClonerMeshRendererExtension, DefaultMeshes)))
+		{
+			if (UCEClonerComponent* ClonerComponent = GetClonerComponent())
+			{
+				// Redo : reactivate system and refresh
+				if (!ClonerComponent->IsActive())
+				{
+					ClonerComponent->SetActiveFlag(true);
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+					{
+						if (UCEClonerComponent* ClonerComponent = GetClonerComponent())
+						{
+							ClonerComponent->RefreshClonerMeshes();
+						}
+
+						return false;
+					}));
+				}
+				// Undo : deactivate system and destroy instance
+				else
+				{
+					ClonerComponent->DestroyInstanceNotComponent();
+				}
+			}
+		}
+	}
+}
 
 void UCEClonerMeshRendererExtension::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {

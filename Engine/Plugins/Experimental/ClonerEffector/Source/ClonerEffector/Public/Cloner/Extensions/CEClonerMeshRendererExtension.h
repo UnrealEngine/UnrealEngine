@@ -96,6 +96,7 @@ public:
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
+	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject

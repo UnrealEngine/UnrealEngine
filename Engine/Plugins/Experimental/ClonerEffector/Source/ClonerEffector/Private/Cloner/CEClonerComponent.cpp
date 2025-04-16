@@ -844,7 +844,7 @@ void UCEClonerComponent::CreateDefaultActorAttached()
 	SpawnParameters.bTemporaryEditorActor = false;
 
 	const FVector ClonerLocation = GetComponentLocation();
-	const FRotator ClonerRotation = GetComponentRotation();
+	const FRotator ClonerRotation = FRotator::ZeroRotator;
 
 	if (AStaticMeshActor* DefaultActorAttached = World->SpawnActor<AStaticMeshActor>(ClonerLocation, ClonerRotation, SpawnParameters))
 	{
