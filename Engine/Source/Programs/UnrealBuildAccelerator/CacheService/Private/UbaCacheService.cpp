@@ -17,6 +17,8 @@
 #include <dbghelp.h>
 #include <io.h>
 #pragma comment (lib, "Dbghelp.lib")
+#elif PLATFORM_LINUX
+#include <sys/prctl.h>
 #endif
 
 namespace uba
@@ -268,6 +270,15 @@ namespace uba
 		#if PLATFORM_LINUX
 		if (forkProcess)
 		{
+			if (prctl(PR_GET_DUMPABLE) == 0)
+			{
+				prctl(PR_SET_DUMPABLE, 1);
+				if (prctl(PR_GET_DUMPABLE) == 0)
+					logger.Info(TC("  prctl(PR_SET_DUMPABLE, 1) failed to set dumpable."));
+				else
+					logger.Info(TC("  Made process dumpable"));
+			}
+
 			auto ReadFirstLine = [](StringBufferBase& out, const char* cmd)
 				{
 					FILE* f = popen(cmd, "r");
@@ -295,6 +306,11 @@ namespace uba
 						logger.Info(TC("  Crash dumps enabled but piped so can't wait (%s). use 'sudo echo \"/<path>/dump.%t\" | sudo tee /proc/sys/kernel/core_pattern > /dev/null' to write to file"), temp.data);
 					else
 					{
+						//if (ReadFirstLine(temp.Clear(), "cat /proc/sys/fs/suid_dumpable"))
+						//{
+						//}
+
+
 						logger.Info(TC("  Crash dumps enabled and written to file: %s (Write no other files in the same dir)"), temp.data);
 						crashDumpDir = StringView(temp).GetPath().ToString();
 						crashDumpPattern = StringView(temp).GetFileName().ToString();

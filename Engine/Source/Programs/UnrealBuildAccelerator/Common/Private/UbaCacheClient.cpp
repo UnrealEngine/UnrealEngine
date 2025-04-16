@@ -1114,21 +1114,30 @@ namespace uba
 				if (!m_storage.GetCasFileName(casKeyFileName, casKey))
 					return false;
 
-				const u8* fileData;
-				u64 fileSize;
+				const u8* fileData = nullptr;
+				u64 fileSize = 0;
 
 				MappedView mappedView;
 				auto mapViewGuard = MakeGuard([&](){ m_storage.m_casDataBuffer.UnmapView(mappedView, path.data); });
 
 				FileAccessor file(m_logger, casKeyFileName.data);
 
-				if (casEntry->mappingHandle.IsValid()) // If file was created by helper it will be in the transient mapped memory
 				{
-					mappedView = m_storage.m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, path.data);
-					fileData = mappedView.memory;
-					fileSize = mappedView.size;
+					SCOPED_READ_LOCK(casEntry->lock, entryLock);
+					auto mh = casEntry->mappingHandle;
+					if (mh.IsValid()) // If file was created by helper it will be in the transient mapped memory
+					{
+						u64 mappingOffset = casEntry->mappingOffset;
+						u64 mappingSize = casEntry->mappingSize;
+						entryLock.Leave();
+
+						mappedView = m_storage.m_casDataBuffer.MapView(mh, mappingOffset, mappingSize, path.data);
+						fileData = mappedView.memory;
+						fileSize = mappedView.size;
+					}
 				}
-				else
+
+				if (!fileData)
 				{
 					if (!file.OpenMemoryRead())
 						return false;

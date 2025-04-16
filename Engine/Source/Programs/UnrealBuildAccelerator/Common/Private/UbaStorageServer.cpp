@@ -877,6 +877,9 @@ namespace uba
 					casEntry.dropped = true; // Set to dropped because this will never hit disk
 				}
 
+				if (casEntry.beingWritten)
+					return m_logger.Error(TC("Cas is being written while starting to write. %s (%s)"), CasKeyString(casKey).str, hint.data);
+
 				casEntry.beingWritten = true;
 
 				firstStore = &tempStore;
@@ -911,17 +914,22 @@ namespace uba
 					if (storeIt == m_activeStores.end())
 						return m_logger.Error(TC("Can't find active store %u, disconnected client?"), storeId);
 					activeStoreTemp = &storeIt->second;
-					UBA_ASSERT(activeStoreTemp->clientId == connectionInfo.GetId());
+					if (activeStoreTemp->clientId != connectionInfo.GetId())
+						return m_logger.Error(TC("ClientId not matching for active store %u, disconnected client? (%u vs %u)"), storeId, activeStoreTemp->clientId, connectionInfo.GetId());
 				}
 				ActiveStore& activeStore = *activeStoreTemp;
 
 				u64 toRead = reader.GetLeft();
+				u64 fileSize = activeStore.fileSize;
+
+				if (fileSize < memOffset + toRead)
+					return m_logger.Error(TC("Trying to write data to cas outside of size (Size %llu, writing %llu at offset %llu"), fileSize, memOffset, toRead);
+
 				reader.ReadBytes(activeStore.mappedView.memory + memOffset, toRead);
 				
 				u64 time2 = GetTime();
 				activeStore.recvCasTime += time2 - start;
 
-				u64 fileSize = activeStore.fileSize;
 				u64 totalWritten = activeStore.totalWritten.fetch_add(toRead) + toRead;
 				if (totalWritten == fileSize)
 				{

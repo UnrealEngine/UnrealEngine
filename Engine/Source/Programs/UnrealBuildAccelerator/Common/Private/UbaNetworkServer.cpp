@@ -109,7 +109,7 @@ namespace uba
 			m_backend.SetDisconnectCallback(m_backendConnection, this, [](void* context, const Guid& connectionUid, void* connection)
 				{
 					auto& conn = *(Connection*)context;
-					conn.Disconnect();
+					conn.Disconnect(TC("Backend"));
 					conn.m_disconnectCallbackCalled.Set();
 				});
 
@@ -141,7 +141,7 @@ namespace uba
 				Crypto::DestroyKey(m_cryptoKey);
 		}
 
-		void Disconnect()
+		void Disconnect(const tchar* reason)
 		{
 			if (m_disconnectCalled.fetch_add(1) != 0)
 				return;
@@ -150,12 +150,12 @@ namespace uba
 			if (!activeWorkerCount) // Will disconnect in send if there are active workers
 				TestDisconnect();
 			else
-				m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers"), m_id, activeWorkerCount);
+				m_server.m_logger.Detail(TC("Connection %u disconnected while it has %u active workers (%s)"), m_id, activeWorkerCount, reason);
 		}
 
 		bool Stop()
 		{
-			Disconnect();
+			Disconnect(TC("Stop"));
 
 			u64 startTimer = GetTime();
 			while (m_activeWorkerCount)
