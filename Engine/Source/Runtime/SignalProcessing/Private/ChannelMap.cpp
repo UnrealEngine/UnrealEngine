@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DSP/ChannelMap.h"
+#include "AudioDefines.h"
 
 namespace Audio
 {
@@ -280,18 +281,18 @@ namespace Audio
 					switch (InMonoChannelUpmixMethod)
 					{
 						case EChannelMapMonoUpmixMethod::Linear:
-							OutChannelMap.Add(0.5f);
-							OutChannelMap.Add(0.5f);
+							OutChannelMap.Add(Audio::MonoUpmixLinear);
+							OutChannelMap.Add(Audio::MonoUpmixLinear);
 							break;
 
 						case EChannelMapMonoUpmixMethod::EqualPower:
-							OutChannelMap.Add(0.707f);
-							OutChannelMap.Add(0.707f);
+							OutChannelMap.Add(Audio::MonoUpmixEqualPower);
+							OutChannelMap.Add(Audio::MonoUpmixEqualPower);
 							break;
 
 						case EChannelMapMonoUpmixMethod::FullVolume:
-							OutChannelMap.Add(1.0f);
-							OutChannelMap.Add(1.0f);
+							OutChannelMap.Add(Audio::MonoUpmixFullVolume);
+							OutChannelMap.Add(Audio::MonoUpmixFullVolume);
 							break;
 					}
 
