@@ -301,6 +301,7 @@
 #include "Materials/MaterialExpressionIsFirstPerson.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialExpressionRecordTextureStreamingInfo.h"
+#include "Materials/MaterialExpressionOperator.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -23927,6 +23928,59 @@ int32 UMaterialExpressionRecordTextureStreamingInfo::Compile(class FMaterialComp
 	Compiler->TextureStreamingInfo(TextureReferenceIndex, TextureCodeIndex, CoordinatesCodeIndex);
 
 	return TextureCodeIndex;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// MaterialExpressionOperator
+///////////////////////////////////////////////////////////////////////////////
+
+// defined in MaterialExpressionsIR.cpp
+uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperator Operator);
+
+void UMaterialExpressionOperator::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(UEnum::GetDisplayValueAsText(Operator).ToString());
+}
+
+FText UMaterialExpressionOperator::GetKeywords() const
+{
+	return FText::FromString(TEXT("operator"));
+}
+
+FText UMaterialExpressionOperator::GetCreationName() const
+{
+	return FText::FromString(TEXT("Operator"));
+}
+
+FExpressionInput* UMaterialExpressionOperator::GetInput(int32 InputIndex) 
+{
+	switch (InputIndex)
+	{
+		case 0: return &A;
+		case 1: return Arity >= 2 ? &B : nullptr;
+		case 2: return Arity >= 3 ? &C : nullptr;
+		default: return nullptr;
+	}
+}
+
+void UMaterialExpressionOperator::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetPropertyName() == TEXT("Operator"))
+	{
+		uint32 OldArity = Arity;
+		Arity = GetMaterialExpressionOperatorArity(Operator);
+		if (Arity != OldArity)
+		{
+			GraphNode->ReconstructNode();
+		}
+	}
+	UMaterialExpression::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void UMaterialExpressionOperator::PostLoad()
+{
+	Arity = GetMaterialExpressionOperatorArity(Operator);
+	UMaterialExpression::PostLoad();
 }
 
 #endif // WITH_EDITOR

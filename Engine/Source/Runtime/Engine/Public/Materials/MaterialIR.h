@@ -556,61 +556,81 @@ enum EOperator
 	// Unary
 	UO_FirstUnaryOperator,
 
-	UO_Negate = UO_FirstUnaryOperator, 	// Arithmetic negation: negate(5) -> -5
-	UO_Not,								// Logical negation: not(true) -> false
+	// Unary operators
+	UO_BitwiseNot = UO_FirstUnaryOperator, // ~(x)
+	UO_Negate, // Arithmetic negation: negate(5) -> -5
+	UO_Not, // Logical negation: not(true) -> false
 
-	// Unary Intrinsic Operators
+	// Unary intrinsics
 	UO_Abs,
 	UO_ACos,
+	UO_ACosh,
 	UO_ASin,
+	UO_ASinh,
 	UO_ATan,
+	UO_ATanh,
 	UO_Ceil,
 	UO_Cos,
+	UO_Cosh,
 	UO_Exponential,
 	UO_Exponential2,
 	UO_Floor,
 	UO_Frac,
+	UO_IsFinite,
+	UO_IsInf,
+	UO_IsNan,
 	UO_Length,
 	UO_Logarithm,
-	UO_Logarithm2,
 	UO_Logarithm10,
+	UO_Logarithm2,
 	UO_Round,
 	UO_Saturate,
+	UO_Sign,
 	UO_Sin,
+	UO_Sinh,
 	UO_Sqrt,
 	UO_Tan,
+	UO_Tanh,
 	UO_Truncate,
 
-	// Binary Comparison Operators
 	BO_FirstBinaryOperator,
 
-	BO_GreaterThan = BO_FirstBinaryOperator,
+	// Binary comparisons
+	BO_Equals = BO_FirstBinaryOperator,
+	BO_GreaterThan,
 	BO_GreaterThanOrEquals,
 	BO_LessThan,
 	BO_LessThanOrEquals,
-	BO_Equals,
 	BO_NotEquals,
 
-	// Binary Arithmetic Operators
+	// Binary logical
+	BO_And,
+	BO_Or,
+
+	// Binary arithmetic
 	BO_Add,
 	BO_Subtract,
 	BO_Multiply,
 	BO_Divide,
+	BO_Modulo,
+	BO_BitwiseAnd,
+	BO_BitwiseOr,
+	BO_BitShiftLeft,
+	BO_BitShiftRight,
+	
+	// Binary intrinsics
+	BO_Cross,
+	BO_Distance,
+	BO_Dot,
 	BO_Fmod,
 	BO_Max,
 	BO_Min,
+	BO_Pow,
+	BO_Step,
 
-	// Binary Logical Operators
-	BO_And,
-	BO_Or,
-
-	// Binary Intrinsic Operators
-	BO_Dot,
-	BO_Cross,
-
-	// Ternary Arithmetic Operators
 	TO_FirstTernaryOperator,
 
+	// Ternary intrinsics
 	TO_Clamp = TO_FirstTernaryOperator,
 	TO_Lerp,
 	TO_Select,
@@ -622,9 +642,6 @@ enum EOperator
 // Whether the given operator identifies a comparison operation (e.g., ">=", "==").
 bool IsComparisonOperator(EOperator Op);
 
-// Whether the given operator identifies a bit operation (e.g., "&", "|").
-bool IsBitOperator(EOperator Op);
-
 // Whether the given operator identifies a unary operator.
 bool IsUnaryOperator(EOperator Op);
 
@@ -633,6 +650,9 @@ bool IsBinaryOperator(EOperator Op);
 
 // Whether the given operator identifies a ternary operator.
 bool IsTernaryOperator(EOperator Op);
+
+// Returns the arity of the operator (the number of arguments it take, 1, 2 or 3).
+int GetOperatorArity(EOperator Op);
 
 // Returns the string representation of the given operator.
 const TCHAR* LexToString(EOperator Op);

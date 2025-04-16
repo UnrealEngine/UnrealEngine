@@ -361,6 +361,16 @@ FValueRef FEmitter::CheckIsArithmetic(FValueRef Value)
 	return Value;
 }
 
+FValueRef FEmitter::CheckIsInteger(FValueRef Value)
+{
+	if (Value.IsValid() && !Value->Type->IsInteger())
+	{
+		Errorf(Value, TEXT("Expected an integer value, got a '%s' instead."), Value->Type->GetSpelling().GetData());
+		return Value.ToPoison();
+	}
+	return Value;
+}
+
 FValueRef FEmitter::CheckIsScalar(FValueRef Value)
 {
 	if (Value.IsValid() && (!Value->Type->AsPrimitive() || !Value->Type->AsPrimitive()->IsScalar()))
@@ -789,6 +799,17 @@ FValueRef FEmitter::Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueR
 template <typename T>
 static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 {
+	if constexpr (std::is_floating_point_v<T>)
+	{
+		switch (Operator)
+		{
+			case UO_IsFinite: return FGenericPlatformMath::IsFinite(A);
+			case UO_IsInf: return !FGenericPlatformMath::IsFinite(A);
+			case UO_IsNan: return FGenericPlatformMath::IsNaN(A);
+			default: break;
+		}
+	}
+
 	switch (Operator)
 	{
 		case UO_Not: return !A;
@@ -802,47 +823,63 @@ static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 	}
 }
 
-static TInteger FoldScalarBitOperator(EOperator Operator, TInteger A, TInteger B)
+template <typename T>
+static T ACosh(T x)
 {
-	switch (Operator)
-	{
-		case UO_Not: return !A;
-		case BO_And: return A & B;
-		case BO_Or: return A | B;
-		default: UE_MIR_UNREACHABLE();
-	}
+	static_assert(std::is_floating_point_v<T>);
+	check(x >= 1);
+	return FGenericPlatformMath::Loge(x + FGenericPlatformMath::Sqrt(x * x - 1));
 }
 
 template <typename T>
-static TOptional<T> FoldScalarArithmeticOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C)
+static T ASinh(T x)
 {
-	if constexpr (std::is_same<T, float>::value || std::is_same<T, double>::value)
+	static_assert(std::is_floating_point_v<T>);
+	return FGenericPlatformMath::Loge(x + FGenericPlatformMath::Sqrt(x * x + 1));
+}
+
+template <typename T>
+static T ATanh(T x)
+{
+	static_assert(std::is_floating_point_v<T>);
+    check(x > -1 && x < 1);
+    return T(0.5) * FGenericPlatformMath::Loge((1 + x) / (1 - x));
+}
+
+template <typename T>
+static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C)
+{
+	if constexpr (std::is_floating_point_v<T>)
 	{
 		switch (Operator)
 		{
-			case UO_ACos: return FMath::Acos(A);
-			case UO_ASin: return FMath::Asin(A);
-			case UO_ATan: return FMath::Atan(A);
+			case UO_ACos: return FGenericPlatformMath::Acos(A);
+			case UO_ACosh: return MIR::ACosh(A);
+			case UO_ASin: return FGenericPlatformMath::Asin(A);
+			case UO_ASinh: return MIR::ASinh(A);
+			case UO_ATan: return FGenericPlatformMath::Atan(A);
+			case UO_ATanh: return MIR::ATanh(A);
 			case UO_Ceil:
 				if constexpr (std::is_same<T, float>::value)
 				{
-					return FMath::CeilToFloat(A);
+					return FGenericPlatformMath::CeilToFloat(A);
 				}
 				else
 				{
-					return FMath::CeilToDouble(A);
+					return FGenericPlatformMath::CeilToDouble(A);
 				}
-			case UO_Cos: return FMath::Cos(A);
+			case UO_Cos: return FGenericPlatformMath::Cos(A);
+			case UO_Cosh: return FGenericPlatformMath::Cosh(A);
 			case UO_Exponential: return FGenericPlatformMath::Pow(UE_EULERS_NUMBER, A);
 			case UO_Exponential2: return FGenericPlatformMath::Pow(2.0f, A);
 			case UO_Floor:
 				if constexpr (std::is_same<T, float>::value)
 				{
-					return FMath::FloorToFloat(A);
+					return FGenericPlatformMath::FloorToFloat(A);
 				}
 				else
 				{
-					return FMath::FloorToDouble(A);
+					return FGenericPlatformMath::FloorToDouble(A);
 				}
 			case UO_Frac:
 			{
@@ -852,12 +889,7 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter& Emitter, EOperator Op
 			case UO_Logarithm2:
 			case UO_Logarithm10:
 			{
-				if (A <= 0)
-				{
-					Emitter.Errorf(TEXT("Logarithm of 0 or a negative number is not valid."));
-					return NullOpt;
-				}
-				const T Base = Operator == UO_Logarithm ? UE_EULERS_NUMBER
+				const T Base = (Operator == UO_Logarithm) ? T(UE_EULERS_NUMBER)
 					: Operator == UO_Logarithm2 ? T(2)
 					: T(10);
 				return FGenericPlatformMath::LogX(Base, A);
@@ -865,27 +897,47 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter& Emitter, EOperator Op
 			case UO_Round:
 				if constexpr (std::is_same<T, float>::value)
 				{
-					return FMath::RoundToFloat(A);
+					return FGenericPlatformMath::RoundToFloat(A);
 				}
 				else
 				{
-					return FMath::RoundToDouble(A);
+					return FGenericPlatformMath::RoundToDouble(A);
 				}
-			case UO_Sin: return FMath::Sin(A);
-			case UO_Sqrt: return FMath::Sqrt(A);
-			case UO_Tan: return FMath::Tan(A);
+			case UO_Sin: return FGenericPlatformMath::Sin(A);
+			case UO_Sinh: return FGenericPlatformMath::Sinh(A);
+			case UO_Sqrt: return FGenericPlatformMath::Sqrt(A);
+			case UO_Tan: return FGenericPlatformMath::Tan(A);
+			case UO_Tanh: return FGenericPlatformMath::Tanh(A);
 			case UO_Truncate:
 				if constexpr (std::is_same<T, float>::value)
 				{
-					return FMath::TruncToFloat(A);
+					return FGenericPlatformMath::TruncToFloat(A);
 				}
 				else
 				{
-					return FMath::TruncToDouble(A);
+					return FGenericPlatformMath::TruncToDouble(A);
 				}
 			case BO_Fmod: return FGenericPlatformMath::Fmod(A, B);
+			case BO_Pow: return FGenericPlatformMath::Pow(A, B);
 			case TO_Lerp: return FMath::Lerp<T>(A, B, C);
 			case TO_Smoothstep: return FMath::SmoothStep<T>(A, B, C);
+			default: break;
+		}
+	}
+
+	if constexpr (std::is_integral_v<T>)
+	{
+		switch (Operator)
+		{
+			case UO_Not: return !A;
+			case UO_BitwiseNot: return ~A;
+			case BO_And: return A & B;
+			case BO_Or: return A | B;
+			case BO_BitwiseAnd: return A & B;
+			case BO_BitwiseOr: return A | B;
+			case BO_BitShiftLeft: return A << B;
+			case BO_BitShiftRight: return A >> B;
+			case BO_Modulo: return A % B;
 			default: break;
 		}
 	}
@@ -901,6 +953,7 @@ static TOptional<T> FoldScalarArithmeticOperator(FEmitter& Emitter, EOperator Op
 		case BO_Divide: return A / B;
 		case BO_Min: return FMath::Min<T>(A, B);
 		case BO_Max: return FMath::Max<T>(A, B);
+		case BO_Step: return B >= A ? 1.0f : 0.0f;
 		case TO_Clamp: return FMath::Clamp(A, B, C);
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -983,7 +1036,55 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 				return A;
 			}
 			break;
-		
+
+		case BO_Modulo:
+			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
+			{
+				return Emitter.ConstantZero(A->Type->AsPrimitive()->ScalarKind);
+			}
+			break;
+
+		case BO_BitwiseAnd:
+			if (A->AreAllExactlyZero())
+			{
+				return A;
+			}
+			else if (B->AreAllExactlyZero())
+			{
+				return B;
+			}
+			break;
+
+		case BO_BitwiseOr:
+			if (A->AreAllExactlyZero())
+			{
+				return B;
+			}
+			else if (B->AreAllExactlyZero())
+			{
+				return A;
+			}
+			break;
+
+		case BO_BitShiftLeft:
+		case BO_BitShiftRight:
+			if (A->AreAllExactlyZero() || B->AreAllExactlyZero())
+			{
+				return A;
+			}
+			break;
+
+		case BO_Pow:
+			if (A->AreAllNearlyZero())
+			{
+				return A;
+			}
+			else if (B->AreAllNearlyZero())
+			{
+				return Emitter.ConstantOne(A->Type->AsPrimitive()->ScalarKind);
+			}
+			break;
+
 		case TO_Clamp:
 			if (B->AreAllNearlyZero() && C->AreAllNearlyOne())
 			{
@@ -1068,40 +1169,26 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 		}
 		return Emitter.ConstantBool(Result);
 	}
-	else if (IsBitOperator(Op))
+	else
 	{
 		switch (PrimitiveType->ScalarKind)
 		{
 			case ScalarKind_Bool:
 			{
-				bool Result = (bool)FoldScalarBitOperator(Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0);
+				bool Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Boolean, BConstant ? BConstant->Boolean : 0, 0) & 0x1;
 				return Emitter.ConstantBool(Result);
 			}
 
 			case ScalarKind_Int:
 			{
-				TInteger Result = FoldScalarBitOperator(Op, AConstant->Integer, BConstant ? BConstant->Integer : 0);
+				TInteger Result = FoldScalarOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
 				return Emitter.ConstantInt(Result);
-			}
-			
-			default:
-				UE_MIR_UNREACHABLE();
-		}
-	}
-	else
-	{
-		switch (PrimitiveType->ScalarKind)
-		{
-			case ScalarKind_Int:
-			{
-				TOptional<TInteger> Result = FoldScalarArithmeticOperator<TInteger>(Emitter, Op, AConstant->Integer, BConstant ? BConstant->Integer : 0, CConstant ? CConstant->Integer : 0);
-				return Result ? Emitter.ConstantInt(*Result) : nullptr;
 			}
 
 			case ScalarKind_Float:
 			{
-				TOptional<TFloat> Result = FoldScalarArithmeticOperator<TFloat>(Emitter, Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
-				return Result ? Emitter.ConstantFloat(*Result) : nullptr;
+				TFloat Result = FoldScalarOperator<TFloat>(Emitter, Op, AConstant->Float, BConstant ? BConstant->Float : 0, CConstant ? CConstant->Float : 0);
+				return Emitter.ConstantFloat(Result);
 			}
 
 			default:
@@ -1113,19 +1200,22 @@ static FValueRef TryFoldOperatorScalar(FEmitter& Emitter, EOperator Op, FValueRe
 /// Used to filter what parameter *primitive* types operators can take.
 enum EOperatorParameterTypeFilter
 {
-	OPTF_Unknown = 0xff,					///< Unspecified
-	OPTF_Any = 0,							///< Any primitive type (no filters)
-	OPTF_Boolean = 1 << 0,					///< Boolean primitive type of any dimension
-	OPTF_Arithmetic = 1 << 1,				///< Arithmetic primitive type of any dimension (i.e. that supports arithmetic operations)
-	OPTF_NotMatrix = 1 << 2,				///< Any primitive type except matrices
-	OPTF_Vector3 = 1 << 3,					///< 3D vector of any scalar type
-	OPTF_NonNegativeFloatConst = 1 << 5,		///< Validates that if the argument is constant, it is not zero
-	OPTF_NonZeroFloatConst = 1 << 6,		///< Validates that if the argument is constant, it is not zero
-	OPTF_CastToAnyFloat = 1 << 4,			///< Floating point primitive type of any dimension
-	OPTF_CastToFirstArgumentType = 1 << 7,	///< Must be the same type as the first argument
-	OPTF_CastToCommon = 1 << 8,	 			///< An argument with this flag will be automatically cast to the common type between arguments.
-	OPTF_CastToCommonArithmetic = OPTF_Arithmetic | OPTF_CastToCommon,
-	OPTF_CastToCommonFloat = OPTF_CastToAnyFloat | OPTF_CastToCommon,
+	OPTF_Unknown = 0xff,										///< Unspecified
+	OPTF_Any = 0,												///< Any primitive type
+	OPTF_CastToFirstArgumentType = 1 << 10,						///< Cast the argument to the first argument's type
+	OPTF_CastToAnyFloat = 1 << 9,								///< Cast the argument to the floating point primitive type of any dimension
+	OPTF_CheckIsBoolean = 1 << 0,								///< Check the type is boolean primitive of any dimension
+	OPTF_CheckIsInteger = 1 << 1,								///< Check the type is integer primitive of any dimension
+	OPTF_CheckIsArithmetic = 1 << 2,							///< Check the type is arithmetic primitive of any dimension (i.e. that supports arithmetic operations)
+	OPTF_CheckIsNotMatrix = 1 << 3,								///< Check the type is any primitive type except matrices
+	OPTF_CheckIsVector3 = 1 << 4,								///< Check the type is a 3D vector of any scalar type
+	OPTF_CheckIsNonNegativeFloatConst = 1 << 5,					///< Check that if the argument is a constant float, it is not negative (x >= 0)
+	OPTF_CheckIsNonZeroFloatConst = 1 << 6,						///< Check that if the argument is a constant float, it is not zero	(x != 0)
+	OPTF_CheckIsOneOrGreaterFloatConst = 1 << 7,				///< Check that if the argument is a constant float, it is 1 or greater (xFloat >= 1)
+	OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst = 1 << 8,	///< Check that if the argument is a constant float, it is between -1 and 1 (-1 < x < 1)
+	OPTF_CastToCommonType = 1 << 11,	 						///< Cast the argument to the common arguments type
+	OPTF_CastToCommonArithmeticType = OPTF_CheckIsArithmetic | OPTF_CastToCommonType,
+	OPTF_CastToCommonFloatType = OPTF_CastToAnyFloat | OPTF_CastToCommonType,
 };
 
 inline EOperatorParameterTypeFilter operator|(EOperatorParameterTypeFilter A, EOperatorParameterTypeFilter B)
@@ -1155,57 +1245,86 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 {
 	static const FOperatorSignature* Signatures = [] ()
 	{
-		const FOperatorSignature UnaryFloat = { { OPTF_Arithmetic | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
-		const FOperatorSignature BinaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
-		const FOperatorSignature TernaryArithmetic = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
-		const FOperatorSignature TernaryFloat = { { OPTF_CastToCommonArithmetic | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_FirstArgumentType };
-		const FOperatorSignature BinaryArithmeticComparison = { { OPTF_CastToCommonArithmetic, OPTF_CastToCommonArithmetic }, ORT_BooleanWithFirstArgumentDimensions };
-		const FOperatorSignature BinaryLogical = { { OPTF_Boolean | OPTF_CastToCommon, OPTF_Boolean | OPTF_CastToCommon }, ORT_FirstArgumentType };
+		const FOperatorSignature UnaryFloat = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		const FOperatorSignature UnaryFloatToBoolean = { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat }, ORT_BooleanWithFirstArgumentDimensions };
+		const FOperatorSignature BinaryArithmetic = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryInteger = { { OPTF_CheckIsInteger | OPTF_CastToCommonArithmeticType, OPTF_CheckIsInteger | OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryFloat = { { OPTF_CastToCommonFloatType , OPTF_CastToCommonFloatType }, ORT_FirstArgumentType };
+		const FOperatorSignature BinaryArithmeticComparison = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_BooleanWithFirstArgumentDimensions };
+		const FOperatorSignature BinaryLogical = { { OPTF_CheckIsBoolean | OPTF_CastToCommonType, OPTF_CheckIsBoolean | OPTF_CastToCommonType }, ORT_FirstArgumentType };
+		const FOperatorSignature TernaryArithmetic = { { OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
+		const FOperatorSignature TernaryFloat = { { OPTF_CastToCommonArithmeticType | OPTF_CastToAnyFloat, OPTF_CastToCommonArithmeticType, OPTF_CastToCommonArithmeticType }, ORT_FirstArgumentType };
 
 		static FOperatorSignature S[MIR::OperatorCount];
-		S[UO_Negate] 				= { { OPTF_Arithmetic }, ORT_FirstArgumentType };
-		S[UO_Not] 					= { { OPTF_Boolean }, ORT_FirstArgumentType };
-		S[UO_Abs] 					= UnaryFloat;
-		S[UO_ACos] 					= UnaryFloat;
-		S[UO_ASin] 					= UnaryFloat;
-		S[UO_ATan] 					= UnaryFloat;
-		S[UO_Ceil] 					= UnaryFloat;
-		S[UO_Cos] 					= UnaryFloat;
-		S[UO_Exponential] 			= UnaryFloat;
-		S[UO_Exponential2] 			= UnaryFloat;
-		S[UO_Floor] 				= UnaryFloat;
-		S[UO_Frac]					= UnaryFloat;
-		S[UO_Length]				= { { OPTF_Arithmetic | OPTF_NotMatrix | OPTF_CastToAnyFloat }, ORT_FirstArgumentTypeToScalar };
-		S[UO_Logarithm] 			= { { OPTF_Arithmetic | OPTF_NonZeroFloatConst | OPTF_NonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };;
-		S[UO_Logarithm2] 			= { { OPTF_Arithmetic | OPTF_NonZeroFloatConst | OPTF_NonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };;
-		S[UO_Logarithm10] 			= { { OPTF_Arithmetic | OPTF_NonZeroFloatConst | OPTF_NonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };;
-		S[UO_Round] 				= UnaryFloat;
-		S[UO_Saturate]				= UnaryFloat;
-		S[UO_Sin] 					= UnaryFloat;
-		S[UO_Sqrt]					= { { OPTF_Arithmetic | OPTF_NonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };;
-		S[UO_Tan] 					= UnaryFloat;
-		S[UO_Truncate] 				= UnaryFloat;
-		S[BO_GreaterThan] 			= BinaryArithmeticComparison;
-		S[BO_GreaterThanOrEquals]	= BinaryArithmeticComparison;
-		S[BO_LessThan]				= BinaryArithmeticComparison;
-		S[BO_LessThanOrEquals]		= BinaryArithmeticComparison;
-		S[BO_Equals]				= { { OPTF_CastToCommon, OPTF_CastToCommon }, ORT_BooleanWithFirstArgumentDimensions };
-		S[BO_NotEquals]				= { { OPTF_CastToCommon, OPTF_CastToCommon }, ORT_BooleanWithFirstArgumentDimensions };
-		S[BO_Add] 					= BinaryArithmetic;
-		S[BO_Subtract] 				= BinaryArithmetic;
-		S[BO_Multiply] 				= BinaryArithmetic;
-		S[BO_Divide] 				= BinaryArithmetic;
-		S[BO_Fmod] 					= BinaryArithmetic;
-		S[BO_Max] 					= BinaryArithmetic;
-		S[BO_Min] 					= BinaryArithmetic;
-		S[BO_Or] 					= BinaryLogical;
-		S[BO_And] 					= BinaryLogical;
-		S[BO_Dot] 					= { { OPTF_Arithmetic | OPTF_NotMatrix, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentTypeToScalar };
-		S[BO_Cross] 				= { { OPTF_Arithmetic | OPTF_Vector3, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentType };
-		S[TO_Clamp]					= TernaryArithmetic;
-		S[TO_Lerp] 					= TernaryFloat;
-		S[TO_Select]				= { { OPTF_Boolean | OPTF_NotMatrix, OPTF_NotMatrix, OPTF_NotMatrix}, ORT_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
-		S[TO_Smoothstep]			= TernaryFloat;
+
+		/* unary operators */
+		S[UO_BitwiseNot] 				= { { OPTF_CheckIsInteger }, ORT_FirstArgumentType };
+		S[UO_Negate] 					= { { OPTF_CheckIsArithmetic }, ORT_FirstArgumentType };
+		S[UO_Not] 						= { { OPTF_CheckIsBoolean }, ORT_FirstArgumentType };
+
+		S[UO_Abs] 						= UnaryFloat;
+		S[UO_ACos] 						= UnaryFloat;
+		S[UO_ACosh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsOneOrGreaterFloatConst }, ORT_FirstArgumentType };
+		S[UO_ASin] 						= UnaryFloat;
+		S[UO_ASinh] 					= UnaryFloat;
+		S[UO_ATan] 						= UnaryFloat;
+		S[UO_ATanh] 					= { { OPTF_CheckIsArithmetic | OPTF_CastToAnyFloat | OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst }, ORT_FirstArgumentType };
+		S[UO_Ceil] 						= UnaryFloat;
+		S[UO_Cos] 						= UnaryFloat;
+		S[UO_Exponential]				= UnaryFloat;
+		S[UO_Exponential2]				= UnaryFloat;
+		S[UO_Floor] 					= UnaryFloat;
+		S[UO_Frac]						= UnaryFloat;
+		S[UO_IsFinite]					= UnaryFloatToBoolean;
+		S[UO_IsInf]						= UnaryFloatToBoolean;
+		S[UO_IsNan]						= UnaryFloatToBoolean;
+		S[UO_Length]					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix | OPTF_CastToAnyFloat }, ORT_FirstArgumentTypeToScalar };
+		S[UO_Logarithm] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_Logarithm10]				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_Logarithm2] 				= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonZeroFloatConst | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_Round] 					= UnaryFloat;
+		S[UO_Saturate]					= UnaryFloat;
+		S[UO_Sign]						= UnaryFloat;
+		S[UO_Sin] 						= UnaryFloat;
+		S[UO_Sqrt]						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNonNegativeFloatConst | OPTF_CastToAnyFloat }, ORT_FirstArgumentType };
+		S[UO_Tan] 						= UnaryFloat;
+		S[UO_Tanh] 						= UnaryFloat;
+		S[UO_Truncate]					= UnaryFloat;
+
+		/* binary operators */
+		S[BO_Equals]					= { { OPTF_CastToCommonType, OPTF_CastToCommonType }, ORT_BooleanWithFirstArgumentDimensions };
+		S[BO_GreaterThan]				= BinaryArithmeticComparison;
+		S[BO_GreaterThanOrEquals]		= BinaryArithmeticComparison;
+		S[BO_LessThan]					= BinaryArithmeticComparison;
+		S[BO_LessThanOrEquals]			= BinaryArithmeticComparison;
+		S[BO_NotEquals]					= { { OPTF_CastToCommonType, OPTF_CastToCommonType }, ORT_BooleanWithFirstArgumentDimensions };
+		
+		S[BO_And] 						= BinaryLogical;
+		S[BO_Or] 						= BinaryLogical;
+		S[BO_Add] 						= BinaryArithmetic;
+		S[BO_Subtract] 					= BinaryArithmetic;
+		S[BO_Multiply] 					= BinaryArithmetic;
+		S[BO_Divide] 					= BinaryArithmetic;
+		S[BO_Modulo] 					= BinaryInteger;
+		S[BO_BitwiseAnd]				= BinaryInteger;
+		S[BO_BitwiseOr]					= BinaryInteger;
+		S[BO_BitShiftLeft]				= BinaryInteger;
+		S[BO_BitShiftRight]				= BinaryInteger;
+
+		S[BO_Cross] 					= { { OPTF_CheckIsArithmetic | OPTF_CheckIsVector3, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentType };
+		S[BO_Distance]					= BinaryFloat;
+		S[BO_Dot] 						= { { OPTF_CheckIsArithmetic | OPTF_CheckIsNotMatrix, OPTF_CastToFirstArgumentType }, ORT_FirstArgumentTypeToScalar };
+		S[BO_Fmod] 						= BinaryFloat;
+		S[BO_Max] 						= BinaryArithmetic;
+		S[BO_Min] 						= BinaryArithmetic;
+		S[BO_Pow] 						= BinaryFloat;
+		S[BO_Step] 						= BinaryArithmetic;
+
+		/* ternary operators */
+		S[TO_Clamp]						= TernaryArithmetic;
+		S[TO_Lerp] 						= TernaryFloat;
+		S[TO_Select]					= { { OPTF_CheckIsBoolean | OPTF_CheckIsNotMatrix, OPTF_CheckIsNotMatrix, OPTF_CheckIsNotMatrix}, ORT_SecondArgumentType }; // Note: this is a special operator, which is handled manually in the Validate function
+		S[TO_Smoothstep]				= TernaryFloat;
 		return S;
 	} ();
 	return &Signatures[Op];
@@ -1267,7 +1386,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			}
 		}
 		
-		if (Filter & OPTF_Boolean)
+		if (Filter & OPTF_CheckIsBoolean)
 		{
 			if (ArgumentPrimitiveType->ScalarKind != ScalarKind_Bool)
 			{
@@ -1276,17 +1395,22 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			}
 		}
 		
-		if (Filter & OPTF_Arithmetic)
+		if (Filter & OPTF_CheckIsArithmetic)
 		{
 			bValid &= Emitter.CheckIsArithmetic(Arguments[i]).IsValid(); 
 		}
+
+		if (Filter & OPTF_CheckIsInteger)
+		{
+			bValid &= Emitter.CheckIsInteger(Arguments[i]).IsValid(); 
+		}
 		
-		if (Filter & OPTF_NotMatrix)
+		if (Filter & OPTF_CheckIsNotMatrix)
 		{
 			bValid &= Emitter.CheckIsScalarOrVector(Arguments[i]).IsValid(); 
 		}
 
-		if (Filter & OPTF_Vector3)
+		if (Filter & OPTF_CheckIsVector3)
 		{
 			if (!ArgumentPrimitiveType->IsVector() || ArgumentPrimitiveType->GetNumComponents() != 3)
 			{
@@ -1295,25 +1419,46 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 			}
 		}
 
-		if (Filter & OPTF_NonZeroFloatConst)
+		if (FConstant* Constant = Arguments[i]->As<FConstant>())
 		{
-			check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloat));
-			FConstant* Constant = Arguments[i]->As<FConstant>();
-			if (Constant && Constant->Float == 0)
+			if (Filter & OPTF_CheckIsNonZeroFloatConst)
 			{
-				Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
-				bValid = false;
+				check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloatType));
+				if (Constant->Float == 0)
+				{
+					Emitter.Errorf(Arguments[i], TEXT("Expected non-zero value."));
+					bValid = false;
+				}
 			}
-		}
 
-		if (Filter & OPTF_NonNegativeFloatConst)
-		{
-			check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloat));
-			FConstant* Constant = Arguments[i]->As<FConstant>();
-			if (Constant && Constant->Float < 0)
+			if (Filter & OPTF_CheckIsNonNegativeFloatConst)
 			{
-				Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
-				bValid = false;
+				check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloatType));
+				if (Constant->Float < 0)
+				{
+					Emitter.Errorf(Arguments[i], TEXT("Expected non-negative value."));
+					bValid = false;
+				}
+			}
+
+			if (Filter & OPTF_CheckIsOneOrGreaterFloatConst)
+			{
+				check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloatType));
+				if (Constant->Float < 1)
+				{
+					Emitter.Errorf(Arguments[i], TEXT("Expected a value equal or greater than 1."));
+					bValid = false;
+				}
+			}
+
+			if (Filter & OPTF_CheckIsBetweenMinusOneAndPlusOneFloatConst)
+			{
+				check((Filter & OPTF_CastToAnyFloat) || (Filter & OPTF_CastToCommonFloatType));
+				if (Constant->Float < -1 || Constant->Float > 1)
+				{
+					Emitter.Errorf(Arguments[i], TEXT("Expected a value greater than -1 and lower than 1."));
+					bValid = false;
+				}
 			}
 		}
 		
@@ -1358,7 +1503,7 @@ static const FPrimitiveType* ValidateOperatorAndGetResultType(FEmitter& Emitter,
 		for (int32 i = 0; Arguments[i]; ++i)
 		{
 			EOperatorParameterTypeFilter Filter = Signature->ParameterTypes[i];
-			if (Filter & OPTF_CastToCommon)
+			if (Filter & OPTF_CastToCommonType)
 			{
 				check(ArgumentsCommonType && ArgumentsCommonType->AsPrimitive());
 				Arguments[i] = Emitter.Cast(Arguments[i], ArgumentsCommonType);
@@ -2270,18 +2415,34 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// d/dx arccos(f(x)) = -1 / sqrt(1 - f(x)^2) * f'(x)
 		case UO_ACos:
 			return E.Negate(E.Divide(dF, E.Sqrt(E.Subtract(One(), E.Multiply(F, F)))));
-
+			
+		// d/dx acosh(f(x)) = 1 / sqrt(f(x)^2 - 1) * f'(x)
+		case UO_ACosh:
+			return E.Divide(dF, E.Sqrt(E.Subtract(E.Multiply(F, F), One())));
+			
 		// d/dx arcsin(f(x)) = 1 / sqrt(1 - f(x)^2) * f'(x)
 		case UO_ASin:
 			return E.Divide(dF, E.Sqrt(E.Subtract(One(), E.Multiply(F, F))));
+		
+		// d/dx asinh(f(x)) = 1 / sqrt(f(x)^2 + 1) * f'(x)
+		case UO_ASinh:
+			return E.Divide(dF, E.Sqrt(E.Add(E.Multiply(F, F), One())));
 
 		// d/dx arctan(f(x)) = 1 / (1 + f(x)^2) * f'(x)
 		case UO_ATan:
 			return E.Divide(dF, E.Add(One(), E.Multiply(F, F)));
 
+    	// d/dx atanh(f(x)) = f'(x) / (1 - f(x)^2)
+		case UO_ATanh:
+    		return E.Divide(dF, E.Subtract(One(), E.Multiply(F, F)));
+
 		// d/dx cos(f(x)) = -sin(f(x)) * f'(x)
 		case UO_Cos:
 			return E.Negate(E.Multiply(E.Sin(F), dF));
+
+		// d/dx cosh(f(x)) = sinh(f(x)) * f'(x)
+		case UO_Cosh:
+			return E.Multiply(E.Sinh(F), dF);
 
 		// d/dx e^f(x) = e^f(x) * f'(x)
 		case UO_Exponential:
@@ -2321,6 +2482,10 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		// d/dx sin(f(x)) = cos(f(x)) * f'(x)
 		case UO_Sin:
 			return E.Multiply(E.Cos(F), dF);
+		
+		// d/dx sinh(f(x)) = cosh(f(x)) * f'(x)
+		case UO_Sinh:
+			return E.Multiply(E.Cosh(F), dF);
 
 		// d/dx sqrt(f(x)) = 1 / (2 * sqrt(f(x))) * f'(x)
 		case UO_Sqrt:
@@ -2332,6 +2497,10 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 			FValue* CosVal = E.Cos(F);
 			return E.Divide(dF, E.Multiply(CosVal, CosVal));
 		}
+		
+		// d/dx tanh(f(x)) = (1 - tanh(f(x))^2) * f'(x)
+		case UO_Tanh:
+			return E.Multiply(E.Subtract(One(), E.Multiply(Op, Op)), dF);
 
 		// These functions are piecewise constant, that is mostly constant with some
 		// discontinuities. We assume they're always constant, as they're not differentiable
@@ -2373,6 +2542,14 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case BO_Min:
 			return E.Select(E.LessThan( F, G), dF, dG);
 
+		// d/dx pow(f(x), g(x)) = f(x)^g(x) * (g'(x) * ln(f(x)) + g(x) * f'(x) / f(x))
+		case BO_Pow:
+		{
+			FValueRef Term1 = E.Multiply(dG, E.Logarithm(F)); // g'(x) * ln(f(x))
+			FValueRef Term2 = E.Divide(E.Multiply(G, dF), F); // g(x) * f'(x) / f(x)
+			return E.Multiply(Op, E.Add(Term1, Term2));
+		}
+
 		// The multiplication rule applies for the dot product too.
 		// d/dx (f(x) • g(x)) = f'(x) • g(x) + f(x) • g'(x)
 		case BO_Dot:
@@ -2412,6 +2589,20 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 			// d/dx 3 z(x)^2 - 2 z(x)^3 = 6 * z(x) * z'(x) - 6 * z(x)^2 * z'(x) = 6 * (z(x) - z(x)^2) * z'(x)
 			return E.Multiply(dZ, E.Multiply(Constant(6), E.Subtract(Z, E.Multiply(Z, Z))));
 		}
+
+		// these are either invalid or constant
+		case UO_BitwiseNot:
+		case UO_IsFinite:
+		case UO_IsInf:
+		case UO_IsNan:
+		case UO_Sign:
+		case BO_Modulo:
+		case BO_BitwiseAnd:
+		case BO_BitwiseOr:
+		case BO_BitShiftLeft:
+		case BO_BitShiftRight:
+		case BO_Step:
+			return Zero();
 
 		default:
 			UE_MIR_UNREACHABLE();

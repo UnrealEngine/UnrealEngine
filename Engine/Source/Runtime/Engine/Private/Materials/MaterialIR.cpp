@@ -185,6 +185,12 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { &This->Arg, FSubscript::NumStaticUses };
 		}
 
+		case VK_Cast:
+		{
+			auto This = static_cast<const FCast*>(this);
+			return { &This->Arg, FCast::NumStaticUses };
+		}
+			
 		case VK_TextureRead:
 		{
 			auto This = static_cast<const FTextureRead*>(this);
@@ -559,12 +565,22 @@ FBlock* FInstruction::GetDesiredBlockForUse(EStage Stage, int32 UseIndex)
 
 bool IsComparisonOperator(EOperator Op)
 {
-	return Op >= BO_GreaterThan && Op <= BO_NotEquals;
-}
-
-bool IsBitOperator(EOperator Op)
-{
-	return Op == UO_Not || (Op >= BO_Or && Op <= BO_And);
+	switch (Op)
+	{
+		case UO_Not:
+		case UO_IsFinite:
+		case UO_IsInf:
+		case UO_IsNan:
+		case BO_Equals:
+		case BO_GreaterThan:
+		case BO_GreaterThanOrEquals:
+		case BO_LessThan:
+		case BO_LessThanOrEquals:
+		case BO_NotEquals:
+			return true;
+		default:
+			return false;
+	}
 }
 
 bool IsUnaryOperator(EOperator Op)
@@ -582,6 +598,13 @@ bool IsTernaryOperator(EOperator Op)
 	return Op >= TO_FirstTernaryOperator;
 }
 
+int GetOperatorArity(EOperator Op)
+{
+	return IsUnaryOperator(Op) ? 1
+		: IsBinaryOperator(Op) ? 2
+		: 3;
+}
+
 const TCHAR* LexToString(EOperator Op)
 {
 	// Note: sorted alphabetically
@@ -590,14 +613,22 @@ const TCHAR* LexToString(EOperator Op)
 		/* Unary operators */
 		case UO_Abs: return TEXT("Abs");
 		case UO_ACos: return TEXT("ACos");
+		case UO_ACosh: return TEXT("ACosh");
 		case UO_ASin: return TEXT("ASin");
+		case UO_ASinh: return TEXT("ASinh");
 		case UO_ATan: return TEXT("ATan");
+		case UO_ATanh: return TEXT("ATanh");
+		case UO_BitwiseNot: return TEXT("BitwiseNot");
 		case UO_Ceil: return TEXT("Ceil");
 		case UO_Cos: return TEXT("Cos");
+		case UO_Cosh: return TEXT("Cosh");
 		case UO_Exponential: return TEXT("Exponential");
 		case UO_Exponential2: return TEXT("Exponential2");
 		case UO_Floor: return TEXT("Floor");
 		case UO_Frac: return TEXT("Frac");
+		case UO_IsFinite: return TEXT("IsFinite");
+		case UO_IsInf: return TEXT("IsInf");
+		case UO_IsNan: return TEXT("IsNan");
 		case UO_Length: return TEXT("Length");
 		case UO_Logarithm: return TEXT("Logarithm");
 		case UO_Logarithm10: return TEXT("Logarithm10");
@@ -606,15 +637,23 @@ const TCHAR* LexToString(EOperator Op)
 		case UO_Not: return TEXT("Not");
 		case UO_Round: return TEXT("Round");
 		case UO_Saturate: return TEXT("Saturate");
+		case UO_Sign: return TEXT("Sign");
 		case UO_Sin: return TEXT("Sin");
+		case UO_Sinh: return TEXT("Sinh");
 		case UO_Sqrt: return TEXT("Sqrt");
 		case UO_Tan: return TEXT("Tan");
+		case UO_Tanh: return TEXT("Tanh");
 		case UO_Truncate: return TEXT("Truncate");
 
 		/* Binary operators */
 		case BO_Add: return TEXT("Add");
 		case BO_And: return TEXT("And");
+		case BO_BitShiftLeft: return TEXT("BitShiftLeft");
+		case BO_BitShiftRight: return TEXT("BitShiftRight");
+		case BO_BitwiseAnd: return TEXT("BitwiseAnd");
+		case BO_BitwiseOr: return TEXT("BitwiseOr");
 		case BO_Cross: return TEXT("Cross");
+		case BO_Distance: return TEXT("Distance");
 		case BO_Divide: return TEXT("Divide");
 		case BO_Dot: return TEXT("Dot");
 		case BO_Equals: return TEXT("Equals");
@@ -625,9 +664,12 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_LessThanOrEquals: return TEXT("LessThanOrEquals");
 		case BO_Max: return TEXT("Max");
 		case BO_Min: return TEXT("Min");
+		case BO_Modulo: return TEXT("Module");
 		case BO_Multiply: return TEXT("Multiply");
 		case BO_NotEquals: return TEXT("NotEquals");
 		case BO_Or: return TEXT("Or");
+		case BO_Pow: return TEXT("Pow");
+		case BO_Step: return TEXT("Step");
 		case BO_Subtract: return TEXT("Subtract");
 
 		/* Ternary operators */

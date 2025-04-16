@@ -388,9 +388,28 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 
 		switch (checkNoEntry->ScalarKind)
 		{
-			case MIR::ScalarKind_Bool:  Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false")); break;
-			case MIR::ScalarKind_Int:   Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer); break;
-			case MIR::ScalarKind_Float: Printer.Buffer.Appendf(TEXT("%.8ff"), Constant->Float); break;
+			case MIR::ScalarKind_Bool:
+				Printer.Buffer.Append(Constant->Boolean ? TEXT("true") : TEXT("false"));
+				break;
+				
+			case MIR::ScalarKind_Int:
+				Printer.Buffer.Appendf(TEXT("%") PRId64, Constant->Integer);
+				break;
+			
+			case MIR::ScalarKind_Float:
+				if (FGenericPlatformMath::IsNaN(Constant->Float))
+				{
+					Printer.Buffer.Append(TEXT("(0.0f / 0.0f)"));
+				}
+				else if (!FGenericPlatformMath::IsFinite(Constant->Float))
+				{
+					Printer.Buffer.Append(TEXT("INFINITE_FLOAT"));
+				}
+				else
+				{
+					Printer.Buffer.Appendf(TEXT("%.8f"), Constant->Float);
+				}
+				break;
 		}
 	}
 
@@ -671,6 +690,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			{
 				case MIR::BO_Add: OpString = TEXT("+"); break;
 				case MIR::BO_Divide: OpString = TEXT("/"); break;
+				case MIR::BO_Modulo: OpString = TEXT("%"); break;
 				case MIR::BO_Equals: OpString = TEXT("=="); break;
 				case MIR::BO_GreaterThan: OpString = TEXT(">"); break;
 				case MIR::BO_GreaterThanOrEquals: OpString = TEXT(">="); break;
@@ -689,37 +709,53 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 			const TCHAR* OpString;
 			switch (Operator->Op)
 			{
-				case MIR::BO_And: OpString = TEXT("and"); break;
-				case MIR::BO_Cross: OpString = TEXT("cross"); break;
-				case MIR::BO_Dot: OpString = TEXT("dot"); break;
-				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
-				case MIR::BO_Max: OpString = TEXT("max"); break;
-				case MIR::BO_Min: OpString = TEXT("min"); break;
-				case MIR::BO_Or: OpString = TEXT("or"); break;
-				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
-				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
-				case MIR::TO_Select: OpString = TEXT("select"); break;
-				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
 				case MIR::UO_Abs: OpString = TEXT("abs"); break;
 				case MIR::UO_ACos: OpString = TEXT("acos"); break;
+				case MIR::UO_ACosh: OpString = TEXT("acosh"); break;
 				case MIR::UO_ASin: OpString = TEXT("asin"); break;
+				case MIR::UO_ASinh: OpString = TEXT("asinh"); break;
 				case MIR::UO_ATan: OpString = TEXT("atan"); break;
+				case MIR::UO_ATanh: OpString = TEXT("atanh"); break;
 				case MIR::UO_Ceil: OpString = TEXT("ceil"); break;
 				case MIR::UO_Cos: OpString = TEXT("cos"); break;
+				case MIR::UO_Cosh: OpString = TEXT("cosh"); break;
 				case MIR::UO_Exponential: OpString = TEXT("exp"); break;
 				case MIR::UO_Exponential2: OpString = TEXT("exp2"); break;
 				case MIR::UO_Floor: OpString = TEXT("floor"); break;
 				case MIR::UO_Frac: OpString = TEXT("frac"); break;
+				case MIR::UO_IsFinite: OpString = TEXT("isfinite"); break;
+				case MIR::UO_IsInf: OpString = TEXT("isinf"); break;
+				case MIR::UO_IsNan: OpString = TEXT("isnan"); break;
 				case MIR::UO_Length: OpString = TEXT("length"); break;
 				case MIR::UO_Logarithm: OpString = TEXT("log"); break;
 				case MIR::UO_Logarithm10: OpString = TEXT("log10"); break;
 				case MIR::UO_Logarithm2: OpString = TEXT("log2"); break;
 				case MIR::UO_Round: OpString = TEXT("round"); break;
 				case MIR::UO_Saturate: OpString = TEXT("saturate"); break;
+				case MIR::UO_Sign: OpString = TEXT("sign"); break;
 				case MIR::UO_Sin: OpString = TEXT("sin"); break;
+				case MIR::UO_Sinh: OpString = TEXT("sinh"); break;
 				case MIR::UO_Sqrt: OpString = TEXT("sqrt"); break;
 				case MIR::UO_Tan: OpString = TEXT("tan"); break;
+				case MIR::UO_Tanh: OpString = TEXT("tanh"); break;
 				case MIR::UO_Truncate: OpString = TEXT("trunc"); break;
+
+				case MIR::BO_And: OpString = TEXT("and"); break;
+				case MIR::BO_Cross: OpString = TEXT("cross"); break;
+				case MIR::BO_Distance: OpString = TEXT("distance"); break;
+				case MIR::BO_Dot: OpString = TEXT("dot"); break;
+				case MIR::BO_Fmod: OpString = TEXT("fmod"); break;
+				case MIR::BO_Max: OpString = TEXT("max"); break;
+				case MIR::BO_Min: OpString = TEXT("min"); break;
+				case MIR::BO_Or: OpString = TEXT("or"); break;
+				case MIR::BO_Pow: OpString = TEXT("pow"); break;
+				case MIR::BO_Step: OpString = TEXT("step"); break;
+
+				case MIR::TO_Clamp: OpString = TEXT("clamp"); break;
+				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
+				case MIR::TO_Select: OpString = TEXT("select"); break;
+				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
+			
 				default: UE_MIR_UNREACHABLE();
 			}
 

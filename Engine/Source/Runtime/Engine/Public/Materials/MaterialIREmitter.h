@@ -212,9 +212,12 @@ public:
 	
 	// Validates that the value is of a primitive type. If not, reports an error and returns poison.
 	FValueRef CheckIsPrimitive(FValueRef Value);
-
+	
 	// Validates that the value is of an arithmetic type (int or float). Reports error and returns poison otherwise.
 	FValueRef CheckIsArithmetic(FValueRef Value);
+
+	// Validates that the value is of a integral type. If not, reports an error and returns poison.
+	FValueRef CheckIsInteger(FValueRef Value);
 
 	// Validates that the value is a scalar. If not, reports error and returns poison.
 	FValueRef CheckIsScalar(FValueRef Value);
@@ -440,14 +443,19 @@ public:
 
 	/*--------------------------- Unary operators shortcuts ----------------------------*/
 
+	FValueRef BitwiseNot(FValueRef A) { return Operator(UO_BitwiseNot, A); }
 	FValueRef Negate(FValueRef A) { return Operator(UO_Negate, A); }
 	FValueRef Not(FValueRef A) { return Operator(UO_Not, A); }
 	FValueRef Abs(FValueRef A) { return Operator(UO_Abs, A); }
 	FValueRef ACos(FValueRef A) { return Operator(UO_ACos, A); }
+	FValueRef ACosh(FValueRef A) { return Operator(UO_ACosh, A); }
 	FValueRef ASin(FValueRef A) { return Operator(UO_ASin, A); }
+	FValueRef ASinh(FValueRef A) { return Operator(UO_ASinh, A); }
 	FValueRef ATan(FValueRef A) { return Operator(UO_ATan, A); }
+	FValueRef ATanh(FValueRef A) { return Operator(UO_ATan, A); }
 	FValueRef Ceil(FValueRef A) { return Operator(UO_Ceil, A); }
 	FValueRef Cos(FValueRef A) { return Operator(UO_Cos, A); }
+	FValueRef Cosh(FValueRef A) { return Operator(UO_Cosh, A); }
 	FValueRef Exponential(FValueRef A) { return Operator(UO_Exponential, A); }
 	FValueRef Exponential2(FValueRef A) { return Operator(UO_Exponential2, A); }
 	FValueRef Floor(FValueRef A) { return Operator(UO_Floor, A); }
@@ -459,6 +467,7 @@ public:
 	FValueRef Round(FValueRef A) { return Operator(UO_Round, A); }
 	FValueRef Saturate(FValueRef A) { return Operator(UO_Saturate, A); }
 	FValueRef Sin(FValueRef A) { return Operator(UO_Sin, A); }
+	FValueRef Sinh(FValueRef A) { return Operator(UO_Sinh, A); }
 	FValueRef Sqrt(FValueRef A) { return Operator(UO_Sqrt, A); }
 	FValueRef Tan(FValueRef A) { return Operator(UO_Tan, A); }
 	FValueRef Truncate(FValueRef A) { return Operator(UO_Truncate, A); }
@@ -471,15 +480,19 @@ public:
 	FValueRef LessThanOrEquals(FValueRef A, FValueRef B) { return Operator(BO_LessThanOrEquals, A, B); }
 	FValueRef Equals(FValueRef A, FValueRef B) { return Operator(BO_Equals, A, B); }
 	FValueRef NotEquals(FValueRef A, FValueRef B) { return Operator(BO_NotEquals, A, B); }
+	FValueRef And(FValueRef A, FValueRef B) { return Operator(BO_And, A, B); }
+	FValueRef Or(FValueRef A, FValueRef B) { return Operator(BO_Or, A, B); }
 	FValueRef Add(FValueRef A, FValueRef B) { return Operator(BO_Add, A, B); }
 	FValueRef Subtract(FValueRef A, FValueRef B) { return Operator(BO_Subtract, A, B); }
 	FValueRef Multiply(FValueRef A, FValueRef B) { return Operator(BO_Multiply, A, B); }
 	FValueRef Divide(FValueRef A, FValueRef B) { return Operator(BO_Divide, A, B); }
+	FValueRef BitwiseAnd(FValueRef A, FValueRef B) { return Operator(BO_BitwiseAnd, A, B); }
+	FValueRef BitwiseOr(FValueRef A, FValueRef B) { return Operator(BO_BitwiseOr, A, B); }
+	FValueRef BitShiftLeft(FValueRef A, FValueRef B) { return Operator(BO_BitShiftLeft, A, B); }
+	FValueRef BitShiftRight(FValueRef A, FValueRef B) { return Operator(BO_BitShiftRight, A, B); }
 	FValueRef Fmod(FValueRef A, FValueRef B) { return Operator(BO_Fmod, A, B); }
 	FValueRef Max(FValueRef A, FValueRef B) { return Operator(BO_Max, A, B); }
 	FValueRef Min(FValueRef A, FValueRef B) { return Operator(BO_Min, A, B); }
-	FValueRef And(FValueRef A, FValueRef B) { return Operator(BO_And, A, B); }
-	FValueRef Or(FValueRef A, FValueRef B) { return Operator(BO_Or, A, B); }
 	FValueRef Dot(FValueRef A, FValueRef B) { return Operator(BO_Dot, A, B); }
 	FValueRef Cross(FValueRef A, FValueRef B) { return Operator(BO_Cross, A, B); }
 

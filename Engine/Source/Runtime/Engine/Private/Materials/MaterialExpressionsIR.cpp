@@ -236,6 +236,7 @@
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialExpressionOperator.h"
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
@@ -1184,6 +1185,34 @@ void UMaterialExpressionDDX::Build(MIR::FEmitter& Em)
 void UMaterialExpressionDDY::Build(MIR::FEmitter& Em)
 {
 	Em.Output(0, Em.PartialDerivative(Em.Input(&Value), MIR::EDerivativeAxis::Y));
+}
+
+static constexpr MIR::EOperator MaterialExpressionOperatorToMIR(EMaterialExpressionOperator Operator)
+{
+	return static_cast<MIR::EOperator>(static_cast<uint32>(Operator) + 1);
+}
+
+// Checks to make sure the two enums are aligned.
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::BitwiseNot) == MIR::UO_BitwiseNot);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::Sign) == MIR::UO_Sign);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::BitwiseAnd) == MIR::BO_BitwiseAnd);
+static_assert(MaterialExpressionOperatorToMIR(EMaterialExpressionOperator::Smoothstep) == MIR::TO_Smoothstep);
+
+uint32 GetMaterialExpressionOperatorArity(EMaterialExpressionOperator Operator)
+{
+	return MIR::GetOperatorArity(MaterialExpressionOperatorToMIR(Operator));
+}
+
+void UMaterialExpressionOperator::Build(MIR::FEmitter& Em)
+{
+	MIR::EOperator OpMIR = MaterialExpressionOperatorToMIR(Operator);
+	int32 OperatorArity = MIR::GetOperatorArity(OpMIR);
+
+	FValueRef AValue = Em.InputDefaultFloat(&A, ConstA);
+	FValueRef BValue = OperatorArity >= 2 ? Em.InputDefaultFloat(&B, ConstB) : FValueRef{};
+	FValueRef CValue = OperatorArity >= 3 ? Em.InputDefaultFloat(&C, ConstC) : FValueRef{};
+
+	Em.Output(0, Em.Operator(OpMIR, AValue, BValue, CValue));
 }
 
 #endif // WITH_EDITOR
