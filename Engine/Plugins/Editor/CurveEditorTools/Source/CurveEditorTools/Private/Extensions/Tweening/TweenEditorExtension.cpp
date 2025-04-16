@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Misc/Optional.h"
+#include "Misc/ResizeParamUtils.h"
 #include "Widgets/MVC/TweenToolbarController.h"
 
 namespace UE::CurveEditorTools
@@ -41,7 +42,13 @@ TSharedPtr<FExtender> FTweenEditorExtension::MakeToolbarExtender(const TSharedRe
 				
 				ToolbarBuilder.BeginStyleOverride(TEXT("CurveEditorTweenToolbar")); // Forces min sizes for combo button
 				ToolbarBuilder.BeginSection("Tween");
-				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder, { MoveTemp(OverrideSliderPosition) });
+				TweenControllers->ToolbarController.AddToToolbar(ToolbarBuilder,
+				{
+					.OverrideSliderPositionAttr = MoveTemp(OverrideSliderPosition),
+					.FunctionSelectResizeParams = CurveEditor::MakeResizeParams(TEXT("Tween.FunctionSelect")),
+					.SliderResizeParams			= CurveEditor::MakeResizeParams(TEXT("Tween.Slider")),
+					.OvershootResizeParams		= CurveEditor::MakeResizeParams(TEXT("Tween.Overshoot")) 
+				});
 				ToolbarBuilder.EndSection();
 				ToolbarBuilder.EndStyleOverride();
 			}

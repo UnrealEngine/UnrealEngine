@@ -105,7 +105,8 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMak
 	   FOnGetContent::CreateRaw(this, &FTweenToolbarController::MakeTweenModeMenu),
 	   TAttribute<FText>::CreateRaw(this, &FTweenToolbarController::GetLabelForComboBox),
 	   TAttribute<FText>::CreateRaw(this, &FTweenToolbarController::GetToolTipForComboBox),
-	   TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetIconForComboBox)
+	   TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetIconForComboBox),
+	   false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button, InArgs.FunctionSelectResizeParams
 	   );
 	ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed);
 		
@@ -114,12 +115,14 @@ void FTweenToolbarController::AddToToolbar(FToolBarBuilder& ToolBarBuilder, FMak
 		.TweenModel(MakeSelectedTweenModelAttr())
 		.SliderIcon(TAttribute<const FSlateBrush*>::CreateRaw(this, &FTweenToolbarController::GetIconForSlider))
 		.SliderColor(TAttribute<FLinearColor>::CreateRaw(this, &FTweenToolbarController::GetColorForSlider))
-		.OverrideSliderPosition(MoveTemp(InArgs.OverrideSliderPositionAttr))
+		.OverrideSliderPosition(MoveTemp(InArgs.OverrideSliderPositionAttr)),
+		{}, NAME_None, true, {}, {}, InArgs.SliderResizeParams
 		);
 	
 	ToolBarBuilder.AddToolBarButton(FTweeningUtilsCommands::Get().ToggleOvershootMode,
 		NAME_None, TAttribute<FText>(), TAttribute<FText>(),
-		TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetOvershootModeIcon)
+		TAttribute<FSlateIcon>::CreateRaw(this, &FTweenToolbarController::GetOvershootModeIcon),
+		NAME_None, {}, {}, {}, InArgs.OvershootResizeParams
 		);
 }
 

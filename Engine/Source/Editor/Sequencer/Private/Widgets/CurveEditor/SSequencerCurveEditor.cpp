@@ -6,6 +6,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "SCurveEditorPanel.h"
 #include "Sequencer.h"
+#include "Misc/ResizeParamUtils.h"
 
 #define LOCTEXT_NAMESPACE "SSequencerCurveEditor"
 
@@ -60,7 +61,8 @@ TSharedRef<SWidget> SSequencerCurveEditor::MakeToolbar(TSharedRef<SCurveEditorPa
 				NAME_None,
 				LOCTEXT("SaveDirtyPackages", "Save"),
 				LOCTEXT("SaveDirtyPackagesTooltip", "Saves the current sequence and any subsequences"),
-				SaveIcon
+				SaveIcon,
+				EUserInterfaceActionType::Button, NAME_None, {}, {}, UE::CurveEditor::MakeResizeParams(TEXT("Sequencer.Save"))
 			);
 		}		
 	}

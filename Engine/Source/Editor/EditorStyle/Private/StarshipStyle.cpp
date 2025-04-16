@@ -7652,7 +7652,7 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 		// Some min sizes for toolbar combo buttons. We don't want the combo buttons to resize depending on the size of their contained label.
 		CurveEditorToolbar.SetComboContentHorizontalAlignment(HAlign_Center);
 		{
-			constexpr float LongestTweeName = 90.f;
+			constexpr float LongestTweenName = 90.f;
 			
 			CurveEditorToolbar.SetComboLabelMinWidth(68.f);
 			Set("CurveEditorToolBar.ToolsCombo", CurveEditorToolbar);
@@ -7664,16 +7664,58 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 			// Toolbar sliders should appear just a bright as when they are hovered.
 			TweenToolbar.ButtonStyle.SetNormalForeground(TweenColor);
 			TweenToolbar.ComboButtonStyle.ButtonStyle.SetNormalForeground(TweenColor);
-			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweeName);
+			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweenName);
 			Set("CurveEditorTweenToolbar", CurveEditorToolbar);
 			
-			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweeName);
+			CurveEditorToolbar.SetComboLabelMinWidth(LongestTweenName);
 			CurveEditorToolbar.SetAllowWrapButton(false);
 			CurveEditorToolbar.SetBackground(*GetBrush("EditorViewport.OverlayBrush"));
 			Set("ControlRigTweenToolbar", CurveEditorToolbar);
 		}
 
-		Set("CurveEditor.KeyDetailWidth", 180.f);
+		Set("CurveEditor.KeyDetailWidth", 130.f);
+
+		// Toolbar items that are allowed to be clipped. 0.f -> false, >=1.f -> true.
+		Set("CurveEditor.AllowClipping.Sequencer.Save",						0.0f);
+		Set("CurveEditor.AllowClipping.View",								0.0f);
+		Set("CurveEditor.AllowClipping.Tools",								0.0f);
+		Set("CurveEditor.AllowClipping.KeyDetails",							1.0f);
+		Set("CurveEditor.AllowClipping.AxisSnapping",						1.0f);
+		Set("CurveEditor.AllowClipping.ToggleInputSnapping",				1.0f);
+		Set("CurveEditor.AllowClipping.TimeSnapping",						1.0f);
+		Set("CurveEditor.AllowClipping.ToggleOutputSnapping",				1.0f);
+		Set("CurveEditor.AllowClipping.GridSnapping",						1.0f);
+		Set("CurveEditor.AllowClipping.TangentMenu",						1.0f);
+		Set("CurveEditor.AllowClipping.InterpolationToggleWeighted",		1.0f);
+		Set("CurveEditor.AllowClipping.FlattenTangents",					1.0f);
+		Set("CurveEditor.AllowClipping.StraightenTangents",					1.0f);
+		Set("CurveEditor.AllowClipping.CurvesMenu",							1.0f);
+		Set("CurveEditor.AllowClipping.PromotedFilters",					1.0f);
+		Set("CurveEditor.AllowClipping.OpenUserImplementableFilterWindow",	1.0f);
+		Set("CurveEditor.AllowClipping.Tween.FunctionSelect",				1.0f);
+		Set("CurveEditor.AllowClipping.Tween.Slider",						1.0f);
+		Set("CurveEditor.AllowClipping.Tween.Overshoot",					1.0f);
+
+		// Clipping priorities of toolbar items. High number = higher priority -> clipped last.
+		Set("CurveEditor.ClipPriority.Sequencer.Save",						100.0f);
+		Set("CurveEditor.ClipPriority.View",								100.0f);
+		Set("CurveEditor.ClipPriority.Tools",								100.0f);
+		Set("CurveEditor.ClipPriority.KeyDetails",							50.0f);
+		Set("CurveEditor.ClipPriority.AxisSnapping",						40.0f);
+		Set("CurveEditor.ClipPriority.ToggleInputSnapping",					41.0f);
+		Set("CurveEditor.ClipPriority.TimeSnapping",						41.0f);
+		Set("CurveEditor.ClipPriority.ToggleOutputSnapping",				42.0f);
+		Set("CurveEditor.ClipPriority.GridSnapping",						42.0f);
+		Set("CurveEditor.ClipPriority.TangentMenu",							30.0f);
+		Set("CurveEditor.ClipPriority.InterpolationToggleWeighted",			21.0f);
+		Set("CurveEditor.ClipPriority.FlattenTangents",						22.0f);
+		Set("CurveEditor.ClipPriority.StraightenTangents",					23.0f);
+		Set("CurveEditor.ClipPriority.CurvesMenu",							10.0f);
+		Set("CurveEditor.ClipPriority.PromotedFilters",						11.0f);
+		Set("CurveEditor.ClipPriority.OpenUserImplementableFilterWindow",	12.0f);
+		Set("CurveEditor.ClipPriority.Tween.FunctionSelect",				71.0f);
+		Set("CurveEditor.ClipPriority.Tween.Slider",						72.0f);
+		Set("CurveEditor.ClipPriority.Tween.Overshoot",						70.0f);
 
 		// Tab
 		Set("GenericCurveEditor", new IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/CurveEditor", Icon20x20));

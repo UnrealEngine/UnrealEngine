@@ -3,12 +3,10 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
-#include "Framework/Commands/InputChord.h"
+#include "Framework/MultiBox/MultiBoxDefs.h"
 #include "HAL/Platform.h"
-#include "Internationalization/Text.h"
 #include "Templates/UnrealTemplate.h"
 #include "Templates/SharedPointer.h"
-#include "Textures/SlateIcon.h"
 #include "UObject/GCObject.h"
 
 #include <type_traits>
@@ -44,7 +42,7 @@ public:
 	virtual ~FPromotedFilterContainer() override;
 
 	/** Appends the filters to InToolbarBuilder. */
-	void AppendToBuilder(FToolBarBuilder& InToolBarBuilder) const;
+	void AppendToBuilder(FToolBarBuilder& InToolBarBuilder, const FMenuEntryResizeParams& InResizeParams = {}) const;
 	/** Appends the filters to InMenuBuilder. */
 	void AppendToBuilder(FMenuBuilder& InMenuBuilder) const;
 	

@@ -30,11 +30,11 @@ FPromotedFilterContainer::~FPromotedFilterContainer()
 	FInputBindingManager::Get().RemoveContextByName(CommandContext->GetContextName());
 }
 
-void FPromotedFilterContainer::AppendToBuilder(FToolBarBuilder& InToolBarBuilder) const
+void FPromotedFilterContainer::AppendToBuilder(FToolBarBuilder& InToolBarBuilder, const FMenuEntryResizeParams& InResizeParams) const
 {
 	for (const FFilterData& FilterData : PromotedFilters)
 	{
-		InToolBarBuilder.AddToolBarButton(FilterData.Command);
+		InToolBarBuilder.AddToolBarButton(FilterData.Command, NAME_None, {}, {}, {}, NAME_None, {}, {}, {}, InResizeParams);
 	}
 }
 

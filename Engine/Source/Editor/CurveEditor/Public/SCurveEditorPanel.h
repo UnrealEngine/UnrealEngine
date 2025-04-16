@@ -32,6 +32,7 @@
 class FCurveEditor;
 class FExtender;
 class FTabManager;
+class FToolBarBuilder;
 class FMenuBuilder;
 class FUICommandList;
 class IDetailsView;
@@ -199,6 +200,11 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
     virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+
+	/** @return Extender combining all ICurveEditorModule::GetAllToolBarMenuExtenders and the owning FCurveEditor's ICurveEditorExtensions. */
+	TSharedPtr<FExtender> CombineEditorExtensions() const;
+	/** Adds all base curve editor UI elements to ToolbarBuilder. */
+	void BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender);
 
 	TSharedRef<SWidget> MakeTimeSnapMenu();
 	FText GetTimeSnapMenuTooltip() const;

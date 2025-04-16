@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Misc/Attribute.h"
 #include "Misc/NotNull.h"
 #include "Templates/PimplPtr.h"
@@ -29,7 +30,7 @@ class FTweenModel;
  * Makes a toolbar as follows |Combo|Slider|Overshot|
  * - Combo: Selects the blend function
  * - Slider: Adjusts the blend value and updates the FTweenModel
- * - Overshot: Toggle button for changing the overshot property on FTweenModel
+ * - Overshoot: Toggle button for changing the overshoot property on FTweenModel
  */
 class TWEENINGUTILSEDITOR_API FTweenToolbarController : public FNoncopyable
 {
@@ -54,6 +55,13 @@ public:
 		 * Useful e.g. in conjunction with FTweenMouseSlidingController (while pressing U+LMB, give the user a visual association). 
 		 */
 		TAttribute<TOptional<float>> OverrideSliderPositionAttr;
+
+		/** Affects how the tween function selection combo box is resized. */
+		FMenuEntryResizeParams FunctionSelectResizeParams;
+		/** Affects how the slider widget is resized. */
+		FMenuEntryResizeParams SliderResizeParams;
+		/** Affects how the overshoot button is resized. */
+		FMenuEntryResizeParams OvershootResizeParams;
 	};
 	/**
 	 * Extends the toolbar. Safe to call multiple times (although typically you'll call this exactly once).

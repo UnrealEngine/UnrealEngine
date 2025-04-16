@@ -66,6 +66,7 @@
 #include "SlotBase.h"
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
+#include "Misc/ResizeParamUtils.h"
 #include "Modification/Utils/ScopedSelectionTransaction.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -1341,13 +1342,43 @@ const FGeometry& SCurveEditorPanel::GetViewContainerGeometry() const
 	return CurveViewsContainer->GetCachedGeometry();
 }
 
+namespace UE::CurveEditor::PanelDetail
+{
+	
+static void FillToolbar(
+	FToolBarBuilder& ToolBarBuilder,
+	TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel,
+	TSharedRef<SCurveEditorPanel> InEditorPanel,
+	TSharedRef<FPromotedFilterContainer> InToolbarPromotedFilters,
+	TSharedPtr<FExtender> InExtender
+	)
+{
+	
+} 
+}
+
 TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 {
+	using namespace UE::CurveEditor::PanelDetail;
+	
 	// We're going to create a new Extender and add the main Curve Editor icons to it.
 	// We combine this with the extender provided by the Curve Editor Module as that extender has been extended by tools
+	TSharedPtr<FExtender> Extender = CombineEditorExtensions();
+
+	Extender->AddToolBarExtension(
+		"Asset", EExtensionHook::After, GetCommands(),
+		FToolBarExtensionDelegate::CreateSP(this, &SCurveEditorPanel::BuildToolbar, Extender)
+	);
+
+	return Extender;
+}
+
+TSharedPtr<FExtender> SCurveEditorPanel::CombineEditorExtensions() const
+{
+	const TSharedRef<FUICommandList>& CommandListRef = GetCommands().ToSharedRef();
+	
 	ICurveEditorModule& CurveEditorModule = FModuleManager::Get().LoadModuleChecked<ICurveEditorModule>("CurveEditor");
 	TArray<TSharedPtr<FExtender>> ToolbarExtenders;
-	const TSharedRef<FUICommandList> CommandListRef = GetCommands().ToSharedRef();
 	for (ICurveEditorModule::FCurveEditorMenuExtender& ExtenderCallback : CurveEditorModule.GetAllToolBarMenuExtenders())
 	{
 		ToolbarExtenders.Add(ExtenderCallback.Execute(CommandListRef));
@@ -1359,196 +1390,190 @@ TSharedPtr<FExtender> SCurveEditorPanel::GetToolbarExtender()
 			ToolbarExtenders.Add(OptionalExtender);
 		}
 	}
-	TSharedPtr<FExtender> Extender = FExtender::Combine(ToolbarExtenders);
+	return FExtender::Combine(ToolbarExtenders);
+}
 
-	struct Local
+void SCurveEditorPanel::BuildToolbar(FToolBarBuilder& InToolBarBuilder, TSharedPtr<FExtender> InBaseExtender)
+{
+	using namespace UE::CurveEditor;
+	
+	InToolBarBuilder.BeginSection("View");
+	InToolBarBuilder.BeginStyleOverride("CurveEditorToolbar");
 	{
-		static void FillToolbar(
-			FToolBarBuilder& ToolBarBuilder,
-			TSharedRef<SCurveKeyDetailPanel> InKeyDetailsPanel,
-			TSharedRef<SCurveEditorPanel> InEditorPanel,
-			TSharedRef<UE::CurveEditor::FPromotedFilterContainer> InToolbarPromotedFilters,
-			TSharedPtr<FExtender> InExtender
-			)
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label..
+		InToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu, InBaseExtender),
+			LOCTEXT("CurveEditor.ViewOptions.Label", "View"),
+			LOCTEXT("CurveEditor.ViewOptions.ToolTip", "View Options"),
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visibility"),
+			false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("View"))
+			);
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
+	}
+	InToolBarBuilder.EndSection();
+
+	InToolBarBuilder.BeginSection("Tools");
+	{
+		InToolBarBuilder.BeginStyleOverride("CurveEditorToolBar.ToolsCombo"); // Min size for combo button so size stays consistent independent of label size
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label..
+		InToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeToolsComboMenu, InBaseExtender),
+			TAttribute<FText>(this, &SCurveEditorPanel::GetCurrentToolLabel),
+			FText::GetEmpty(),
+			TAttribute<FSlateIcon>(this, &SCurveEditorPanel::GetCurrentToolIcon),
+			false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("Tools"))
+			);
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
+		InToolBarBuilder.EndStyleOverride();
+	}
+	InToolBarBuilder.EndSection();
+
+	InToolBarBuilder.BeginSection("Key Details");
+	{
+		InToolBarBuilder.AddWidget(KeyDetailsView.ToSharedRef(), {}, NAME_None, true, {}, {}, MakeResizeParams(TEXT("KeyDetails")));
+	}
+	InToolBarBuilder.EndSection();
+
+	InToolBarBuilder.BeginSection("Adjustment");
+	{
+		// Dropdown Menu for choosing your axis snapping for tool movement
+		TAttribute<FSlateIcon> AxisSnappingModeIcon;
+		AxisSnappingModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([this] {
+			switch (this->GetCurveEditor()->GetAxisSnap().RestrictedAxisList)
+			{
+			case ECurveEditorSnapAxis::CESA_X:
+				return FCurveEditorCommands::Get().SetAxisSnappingHorizontal->GetIcon();
+			case ECurveEditorSnapAxis::CESA_Y:
+				return FCurveEditorCommands::Get().SetAxisSnappingVertical->GetIcon();
+			default: // ECurveEditorSnapAxis::CESA_None
+				return FCurveEditorCommands::Get().SetAxisSnappingNone->GetIcon();
+			}
+		}));
+		InToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeAxisSnapMenu),
+			LOCTEXT("AxisSnappingOptions", "Axis Snapping"),
+			LOCTEXT("AxisSnappingOptionsToolTip", "Choose which axes movement tools are locked to."),
+			AxisSnappingModeIcon,
+			false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("AxisSnapping"))
+			);
+		
+		// Toggle Button for Time Snapping
+		InToolBarBuilder.AddToolBarButton(
+			FCurveEditorCommands::Get().ToggleInputSnapping,
+			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
+			MakeResizeParams(TEXT("ToggleInputSnapping"))
+			);
+
+		// Dropdown Menu to choose the snapping scale.
+		FUIAction TimeSnapMenuAction(FExecuteAction(), FCanExecuteAction::CreateLambda([this] { return !this->DisabledTimeSnapTooltipAttribute.IsSet(); }));
+		InToolBarBuilder.AddComboButton(
+			TimeSnapMenuAction,
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeTimeSnapMenu),
+			LOCTEXT("TimeSnappingOptions", "Time Snapping"),
+			TAttribute<FText>(this, &SCurveEditorPanel::GetTimeSnapMenuTooltip),
+			TAttribute<FSlateIcon>(),
+			true,
+			NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("TimeSnapping"))
+			);
+
+		// Toggle Button for Value Snapping
+		InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().ToggleOutputSnapping,
+			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
+			MakeResizeParams(TEXT("ToggleOutputSnapping"))
+			);
+
+		// Dropdown Menu to choose the snapping scale.
+		InToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeGridSpacingMenu),
+			LOCTEXT("GridSnappingOptions", "Grid Snapping"),
+			LOCTEXT("GridSnappingOptionsToolTip", "Choose the spacing between horizontal grid lines."),
+			TAttribute<FSlateIcon>(),
+			true,
+			NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("GridSnapping"))
+			);
+	}
+	InToolBarBuilder.EndSection();
+
+	InToolBarBuilder.BeginSection("Tangents");
+	{
+		InToolBarBuilder.BeginStyleOverride("CurveEditorToolBar.TangentMode"); // Min size for combo button so size stays consistent independent of label size
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label...
+		InToolBarBuilder.AddComboButton(
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateSP(this, &SCurveEditorPanel::IsTangentModeComboEnabled)),
+			FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeTangentModeMenu),
+			TAttribute<FText>::CreateSP(this, &SCurveEditorPanel::GetTangentModeLabel),
+			TAttribute<FText>::CreateSP(this, &SCurveEditorPanel::GetTangentModeTooltip),
+			TAttribute<FSlateIcon>::CreateSP(this, &SCurveEditorPanel::GetTangentModeIcon),
+			false, NAME_None, {}, {}, {}, EUserInterfaceActionType::Button,
+			MakeResizeParams(TEXT("TangentMenu"))
+			);
+		InToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
+		InToolBarBuilder.EndStyleOverride();
+		
+		const int32 SupportedTangentTypes = this->CurveEditor->GetSupportedTangentTypes();
+		if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicWeighted)
 		{
-			ToolBarBuilder.BeginSection("View");
-			ToolBarBuilder.BeginStyleOverride("CurveEditorToolbar");
-			{
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label..
-				ToolBarBuilder.AddComboButton(
-					FUIAction(),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeCurveEditorCurveViewOptionsMenu, InExtender),
-					LOCTEXT("CurveEditor.ViewOptions.Label", "View"),
-					LOCTEXT("CurveEditor.ViewOptions.ToolTip", "View Options"),
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Visibility")
-					);
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
-			}
-			ToolBarBuilder.EndSection();
-
-			ToolBarBuilder.BeginSection("Tools");
-			{
-				ToolBarBuilder.BeginStyleOverride("CurveEditorToolBar.ToolsCombo"); // Min size for combo button so size stays consistent independent of label size
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label..
-				ToolBarBuilder.AddComboButton(
-					FUIAction(),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeToolsComboMenu, InExtender),
-					TAttribute<FText>(InEditorPanel, &SCurveEditorPanel::GetCurrentToolLabel),
-					FText::GetEmpty(),
-					TAttribute<FSlateIcon>(InEditorPanel, &SCurveEditorPanel::GetCurrentToolIcon)
-					);
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
-				ToolBarBuilder.EndStyleOverride();
-			}
-			ToolBarBuilder.EndSection();
-
-			ToolBarBuilder.BeginSection("Key Details");
-			{
-				ToolBarBuilder.AddWidget(InKeyDetailsPanel);
-			}
-			ToolBarBuilder.EndSection();
-
-			ToolBarBuilder.BeginSection("Adjustment");
-			{
-				// Dropdown Menu for choosing your axis snapping for tool movement
-				TAttribute<FSlateIcon> AxisSnappingModeIcon;
-				AxisSnappingModeIcon.Bind(TAttribute<FSlateIcon>::FGetter::CreateLambda([InEditorPanel] {
-					switch (InEditorPanel->GetCurveEditor()->GetAxisSnap().RestrictedAxisList)
-					{
-					case ECurveEditorSnapAxis::CESA_X:
-						return FCurveEditorCommands::Get().SetAxisSnappingHorizontal->GetIcon();
-					case ECurveEditorSnapAxis::CESA_Y:
-						return FCurveEditorCommands::Get().SetAxisSnappingVertical->GetIcon();
-					default: // ECurveEditorSnapAxis::CESA_None
-						return FCurveEditorCommands::Get().SetAxisSnappingNone->GetIcon();
-					}
-				}));
-
-				ToolBarBuilder.AddComboButton(
-					FUIAction(),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeAxisSnapMenu),
-					LOCTEXT("AxisSnappingOptions", "Axis Snapping"),
-					LOCTEXT("AxisSnappingOptionsToolTip", "Choose which axes movement tools are locked to."),
-					AxisSnappingModeIcon);
-				
-				// Toggle Button for Time Snapping
-				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().ToggleInputSnapping);
-
-				// Dropdown Menu to choose the snapping scale.
-				FUIAction TimeSnapMenuAction(FExecuteAction(), FCanExecuteAction::CreateLambda([InEditorPanel] { return !InEditorPanel->DisabledTimeSnapTooltipAttribute.IsSet(); }));
-				ToolBarBuilder.AddComboButton(
-					TimeSnapMenuAction,
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeTimeSnapMenu),
-					LOCTEXT("TimeSnappingOptions", "Time Snapping"),
-					TAttribute<FText>(InEditorPanel, &SCurveEditorPanel::GetTimeSnapMenuTooltip),
-					TAttribute<FSlateIcon>(),
-					true);
-
-				// Toggle Button for Value Snapping
-				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().ToggleOutputSnapping);
-
-				// Dropdown Menu to choose the snapping scale.
-				ToolBarBuilder.AddComboButton(
-					FUIAction(),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeGridSpacingMenu),
-					LOCTEXT("GridSnappingOptions", "Grid Snapping"),
-					LOCTEXT("GridSnappingOptionsToolTip", "Choose the spacing between horizontal grid lines."),
-					TAttribute<FSlateIcon>(),
-					true);
-			}
-			ToolBarBuilder.EndSection();
-
-			if (InEditorPanel->ShowCurveFlipButtons)
-			{
-				ToolBarBuilder.BeginSection("Flip Curve");
-				{
-					ToolBarBuilder.AddToolBarButton(
-						FCurveEditorCommands::Get().FlipCurveHorizontal,
-						NAME_None,
-						TAttribute<FText>(),
-						TAttribute<FText>(),
-						FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveHorizontal"));
-
-					ToolBarBuilder.AddComboButton(
-						FUIAction(),
-						FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Horizontal),
-						LOCTEXT("FlipCurveHorizontalOptions", "Flip Curve Horizontal"),
-						LOCTEXT("FlipCurveHorizontalOptionsToolTip", "Choose the range for horizontal curve flip"),
-						TAttribute<FSlateIcon>(),
-						true);
-
-					ToolBarBuilder.AddToolBarButton(
-						FCurveEditorCommands::Get().FlipCurveVertical,
-						NAME_None,
-						TAttribute<FText>(),
-						TAttribute<FText>(),
-						FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveVertical"));
-
-					ToolBarBuilder.AddComboButton(
-						FUIAction(),
-						FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Vertical),
-						LOCTEXT("FlipCurveVerticalOptions", "Flip Curve Vertical"),
-						LOCTEXT("FlipCurveVerticalOptionsToolTip", "Choose the range for vertical curve flip"),
-						TAttribute<FSlateIcon>(),
-						true);
-				}
-				ToolBarBuilder.EndSection();
-			}
-
-			ToolBarBuilder.BeginSection("Tangents");
-			{
-				ToolBarBuilder.BeginStyleOverride("CurveEditorToolBar.TangentMode"); // Min size for combo button so size stays consistent independent of label size
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label...
-				ToolBarBuilder.AddComboButton(
-					FUIAction(FExecuteAction(), FCanExecuteAction::CreateSP(InEditorPanel, &SCurveEditorPanel::IsTangentModeComboEnabled)),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeTangentModeMenu),
-					TAttribute<FText>::CreateSP(&InEditorPanel.Get(), &SCurveEditorPanel::GetTangentModeLabel),
-					TAttribute<FText>::CreateSP(&InEditorPanel.Get(), &SCurveEditorPanel::GetTangentModeTooltip),
-					TAttribute<FSlateIcon>::CreateSP(&InEditorPanel.Get(), &SCurveEditorPanel::GetTangentModeIcon)
-					);
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
-				ToolBarBuilder.EndStyleOverride();
-				
-				const int32 SupportedTangentTypes = InEditorPanel->CurveEditor->GetSupportedTangentTypes();
-				if (SupportedTangentTypes & (int32)ECurveEditorTangentTypes::InterpolationCubicWeighted)
-				{
-					ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().InterpolationToggleWeighted);
-				}
-				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().FlattenTangents);
-				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().StraightenTangents);
-			}
-			ToolBarBuilder.EndSection();
-
-			ToolBarBuilder.BeginSection("Curves");
-			{
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Visible); // Show label...
-				ToolBarBuilder.AddComboButton(
-					FUIAction(),
-					FOnGetContent::CreateSP(InEditorPanel, &SCurveEditorPanel::MakeCurvesMenu, InExtender),
-					LOCTEXT("CurveEditor.CurvesCombo.Label", "Curves"),
-					LOCTEXT("CurveEditor.CurvesCombo.ToolTip", "Curves"),
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.Curves")
-					);
-				ToolBarBuilder.SetLabelVisibility(EVisibility::Collapsed); // ... but don't affect the other entries
-				
-				InToolbarPromotedFilters->AppendToBuilder(ToolBarBuilder);
-				ToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().OpenUserImplementableFilterWindow);
-			}
-			
-			ToolBarBuilder.EndStyleOverride();
+			InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().InterpolationToggleWeighted,
+				NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
+				MakeResizeParams(TEXT("InterpolationToggleWeighted"))
+				);
 		}
+		InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().FlattenTangents,
+			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
+			MakeResizeParams(TEXT("FlattenTangents"))
+			);
+		InToolBarBuilder.AddToolBarButton(FCurveEditorCommands::Get().StraightenTangents,
+			NAME_None, {}, {}, {}, NAME_None, {}, {}, {},
+			MakeResizeParams(TEXT("StraightenTangents"))
+			);
+	}
+	InToolBarBuilder.EndSection();
 
-	};
-	Extender->AddToolBarExtension(
-		"Asset",
-		EExtensionHook::After,
-		GetCommands(),
-		FToolBarExtensionDelegate::CreateStatic(
-			&Local::FillToolbar, KeyDetailsView.ToSharedRef(), SharedThis(this), GetCurveEditor()->GetToolbarPromotedFilters().ToSharedRef(), Extender
-			)
-	);
+	if (ShowCurveFlipButtons)
+	{
+		InToolBarBuilder.BeginSection("Flip Curve");
+		{
+			InToolBarBuilder.AddToolBarButton(
+				FCurveEditorCommands::Get().FlipCurveHorizontal,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveHorizontal"));
 
-	return Extender;
+			InToolBarBuilder.AddComboButton(
+				FUIAction(),
+				FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Horizontal),
+				LOCTEXT("FlipCurveHorizontalOptions", "Flip Curve Horizontal"),
+				LOCTEXT("FlipCurveHorizontalOptionsToolTip", "Choose the range for horizontal curve flip"),
+				TAttribute<FSlateIcon>(),
+				true);
+
+			InToolBarBuilder.AddToolBarButton(
+				FCurveEditorCommands::Get().FlipCurveVertical,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCurveEditor.FlipCurveVertical"));
+
+			InToolBarBuilder.AddComboButton(
+				FUIAction(),
+				FOnGetContent::CreateSP(this, &SCurveEditorPanel::MakeFlipCurveMenu, FCurveEditor::ECurveFlipDirection::Vertical),
+				LOCTEXT("FlipCurveVerticalOptions", "Flip Curve Vertical"),
+				LOCTEXT("FlipCurveVerticalOptionsToolTip", "Choose the range for vertical curve flip"),
+				TAttribute<FSlateIcon>(),
+				true);
+		}
+		InToolBarBuilder.EndSection();
+	}
 }
 
 TSharedRef<SWidget> SCurveEditorPanel::MakeTimeSnapMenu()
