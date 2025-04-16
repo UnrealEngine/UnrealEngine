@@ -34,6 +34,7 @@ void FMetaHumanCharacterEditorCommands::RegisterCommands()
 	UI_COMMAND(AutoRigFaceBlendShapes, "Auto-Rig (With Blend Shapes)", "Calls Auto-Rigging service and retrieves full DNA (blend shapes included).", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(RemoveFaceRig, "Remove Face Rig", "Remove rig from the character allowing it to be edited", EUserInterfaceActionType::Button, FInputChord{});
 	UI_COMMAND(CreateMeshFromDNA, "Create mesh from DNA", "Imports a DNA file and creates the face skeletal mesh.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(CreateCombinedSkelMesh, "Create combined Skel Mesh", "Creates combined face and body skeletal mesh skinned to the body skeleton.\nDoes not support facial animation.\nCan be used as a source body for resizing Chaos Outfits.", EUserInterfaceActionType::Button, FInputChord{});
 
 	UI_COMMAND(RefreshPreview, "Refresh Preview", "Rebuild the preview actor", EUserInterfaceActionType::Button, FInputChord{});
 }

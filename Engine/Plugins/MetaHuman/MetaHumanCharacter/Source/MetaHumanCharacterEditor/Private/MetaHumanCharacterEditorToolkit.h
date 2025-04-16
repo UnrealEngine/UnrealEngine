@@ -94,6 +94,12 @@ private:
 	/** Function that handle creation of skeletal mesh from DNA */
 	void CreateMeshFromDNA();
 
+	/** Check if editor can create combined skel mesh for the given character */
+	bool CanCreateCombinedSkelMesh() const;
+	
+	/** Entry point for creating combined skel mesh */
+	void CreateCombinedSkelMesh();
+
 	/** Generic function for loading a level*/
 	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath);
 

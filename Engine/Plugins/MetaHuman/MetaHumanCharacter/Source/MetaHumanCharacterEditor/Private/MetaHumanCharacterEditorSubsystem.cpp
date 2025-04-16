@@ -97,14 +97,6 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	static TAutoConsoleVariable<bool> CvarMHCharacterBuildMergedMeshes
-	{
-		TEXT("mh.Character.BuildMergedMeshes"),
-		false,
-		TEXT("If enabled, build output will produce merged face and body skeletal mesh and use body skeleton for it."),
-		ECVF_Default
-	};
-
 	static TAutoConsoleVariable<bool> CvarMHLoadMeshesFromDNA
 	{
 		TEXT("mh.Character.LoadFaceFromDNA"),
@@ -847,47 +839,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
 	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("{0}_Physics"), { InCharacter->GetName() }));
-
-	// Currently toggled by cvar, consider moving to the pipeline
-	const bool bMergeBodyAndFace = UE::MetaHuman::CvarMHCharacterBuildMergedMeshes.GetValueOnAnyThread();
-
-	if (bMergeBodyAndFace)
-	{
-		OutGeneratedAssets.MergedBodyAndFaceSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody(
-			CharacterData->FaceMesh,
-			CharacterData->BodyMesh,
-			InOuterForGeneratedAssets
-		);
-
-		if (OutGeneratedAssets.MergedBodyAndFaceSkelMesh)
-		{
-			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.MergedBodyAndFaceSkelMesh, TEXT("Merged"), FString::Format(TEXT("{0}_SkelMesh"), { InCharacter->GetName() }));
-
-			// Add body user data
-			{
-				// Body data that we want to record as asset user data
-				UChaosOutfitAssetBodyUserData* BodyUserData = OutGeneratedAssets.MergedBodyAndFaceSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
-
-				if (!BodyUserData)
-				{
-					BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(OutGeneratedAssets.MergedBodyAndFaceSkelMesh);
-					OutGeneratedAssets.MergedBodyAndFaceSkelMesh->AddAssetUserData(BodyUserData);
-				}
-
-				TSharedPtr<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
-				TSharedPtr<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh);
-
-				check(FaceDNA.IsValid());
-				check(BodyDNA.IsValid());
-
-				CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-					FaceDNA.ToSharedRef(),
-					BodyDNA.ToSharedRef(),
-					BodyUserData->Measurements
-				);
-			}
-		}
-	}
 
 	// Face and body textures and materials
 	{
@@ -2553,6 +2504,45 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 	}
 
 	return BodyArchetypeMesh;
+}
+
+USkeletalMesh* UMetaHumanCharacterEditorSubsystem::CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName)
+{
+	check(CharacterDataMap.Contains(InCharacter));
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	USkeletalMesh* CombinedSkelMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
+		CharacterData->FaceMesh,
+		CharacterData->BodyMesh,
+		InAssetPathAndName
+	);
+
+	if (CombinedSkelMesh)
+	{
+		// Body data that we want to record as asset user data
+		UChaosOutfitAssetBodyUserData* BodyUserData = CombinedSkelMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
+
+		if (!BodyUserData)
+		{
+			BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(CombinedSkelMesh);
+			CombinedSkelMesh->AddAssetUserData(BodyUserData);
+		}
+
+		TSharedPtr<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh);
+		check(FaceDNA.IsValid());
+
+		UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>();
+		check(BodyDNAAsset);
+		TSharedRef<IDNAReader> BodyDNA = CharacterData->BodyState->StateToDna(BodyDNAAsset);
+
+		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+			FaceDNA.ToSharedRef(),
+			BodyDNA,
+			BodyUserData->Measurements
+		);
+	}
+
+	return CombinedSkelMesh;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::IsTextureSynthesisEnabled() const

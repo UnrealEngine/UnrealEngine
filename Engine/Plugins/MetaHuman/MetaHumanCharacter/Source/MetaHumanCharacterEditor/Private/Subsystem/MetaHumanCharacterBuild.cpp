@@ -153,6 +153,184 @@ namespace UE::MetaHuman::Build
 		return NewAsset;
 	}
 
+	static USkeletalMesh* MergeHeadAndBody(
+		TNotNull<USkeletalMesh*> InFaceMesh,
+		TNotNull<USkeletalMesh*> InBodyMesh,
+		const FString& InAssetPathAndName)
+	{
+		const TArray<TPair<int32, int32>> BodyFaceLodPairing =
+		{
+			{ 0, 1 },
+			{ 1, 3 },
+			{ 2, 5 },
+			{ 3, 7 },
+		};
+
+		const int32 FaceLODCount = InFaceMesh->GetLODNum();
+		const int32 BodyLODCount = InBodyMesh->GetLODNum();
+
+		// Quick check if LOD pairing is applicable
+		for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
+		{
+			if (Pair.Key >= BodyLODCount || Pair.Value >= FaceLODCount)
+			{
+				return nullptr;
+			}
+		}
+
+		// Creates dynamic from a skeletal mesh
+		auto SkelMeshToDynamic = [](TNotNull<USkeletalMesh*> SkelMesh, int32 LOD) -> UDynamicMesh*
+			{
+				UDynamicMesh* DynamicMesh = NewObject<UDynamicMesh>();
+
+				FGeometryScriptCopyMeshFromAssetOptions AssetOptions;
+
+				FGeometryScriptMeshReadLOD RequestedLOD;
+				RequestedLOD.LODType = EGeometryScriptLODType::SourceModel;
+				RequestedLOD.LODIndex = LOD;
+
+				EGeometryScriptOutcomePins Result;
+
+				UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(
+					SkelMesh,
+					DynamicMesh,
+					AssetOptions,
+					RequestedLOD,
+					Result
+				);
+
+				if (Result != EGeometryScriptOutcomePins::Success)
+				{
+					return nullptr;
+				}
+
+				return DynamicMesh;
+			};
+
+		// Use body skeleton as target skeleton
+		USkeleton* TargetSkeleton = InBodyMesh->GetSkeleton();
+
+		// List of merged dynamic meshes per LOD
+		TArray<UDynamicMesh*> MergedLODs;
+
+		const FName HeadJoint = FName("head");
+
+		// Create merged dynamic mesh for each face - body LOD pair
+		for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
+		{
+			// Body mesh for this LOD
+			UDynamicMesh* BodyMeshLOD = SkelMeshToDynamic(InBodyMesh, Pair.Key);
+
+			if (!BodyMeshLOD)
+			{
+				return nullptr;
+			}
+
+			// Face mesh for this LOD
+			UDynamicMesh* FaceMeshLOD = SkelMeshToDynamic(InFaceMesh, Pair.Value);
+
+			if (!FaceMeshLOD)
+			{
+				return nullptr;
+			}
+
+			FGeometryScriptBoneInfo HeadJointInfo;
+			bool bValidJoint = false;
+
+			// HACK: When we copy over face mesh to the body, we'll copy joints as well. Both face
+			// and body have the "head" joint, but under different indices - as joints are indexed
+			// by numbers, in order to preserve the joint in the merged mesh we need the index of
+			// the head joint in the body, not the face, when applying the skin weights on the face.
+			BodyMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::GetBoneInfo(
+				BodyMeshLOD,
+				HeadJoint,
+				bValidJoint,
+				HeadJointInfo);
+
+			// Abort if there is no head joint
+			if (!bValidJoint)
+			{
+				return nullptr;
+			}
+
+			// Face vertices have skinning for only one joint
+			TArray<FGeometryScriptBoneWeight> Weights
+			{
+				FGeometryScriptBoneWeight(HeadJointInfo.Index, 1.0f)
+			};
+			// Update face skinning
+			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::SetAllVertexBoneWeights(
+				FaceMeshLOD,
+				Weights);
+
+			// Remove joints from the face mesh
+			FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::DiscardBonesFromMesh(FaceMeshLOD);
+
+			FGeometryScriptAppendMeshOptions AppendOptions;
+
+			// Combine body and face meshes
+			UDynamicMesh* MergedLOD = UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMesh(
+				BodyMeshLOD,
+				FaceMeshLOD,
+				FTransform::Identity,
+				false,
+				AppendOptions);
+
+			MergedLODs.Add(MergedLOD);
+		}
+
+		// Resulting skel mesh
+		USkeletalMesh* MergedSkelMesh = nullptr;
+
+		FString AssetPathAndName = InAssetPathAndName;
+
+		// Generate unique path for the skeletal mesh, if not already provided
+		if (AssetPathAndName.IsEmpty())
+		{
+			EGeometryScriptOutcomePins Result;
+			FGeometryScriptUniqueAssetNameOptions Options;
+			FString UniqueAssetName;
+
+			UGeometryScriptLibrary_CreateNewAssetFunctions::CreateUniqueNewAssetPathName(
+				FPackageName::GetLongPackagePath(InBodyMesh->GetPathName()),
+				TEXT("CombinedSkelMesh"),
+				AssetPathAndName,
+				UniqueAssetName,
+				Options,
+				Result);
+
+			if (Result != EGeometryScriptOutcomePins::Success)
+			{
+				return nullptr;
+			}
+		}
+
+		// Create skel mesh asset
+		{
+			FGeometryScriptCreateNewSkeletalMeshAssetOptions Options;
+			Options.bUseOriginalVertexOrder = true;
+			Options.bUseMeshBoneProportions = true;
+
+			EGeometryScriptOutcomePins Result;
+
+			MergedSkelMesh = UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletalMeshAssetFromMeshLODs(
+				MergedLODs,
+				TargetSkeleton,
+				AssetPathAndName,
+				Options,
+				Result);
+
+			if (Result != EGeometryScriptOutcomePins::Success)
+			{
+				return nullptr;
+			}
+		}
+
+		// TODO: We need any material on the skel mesh to avoid raising exceptions, so this will suffice for now.
+		MergedSkelMesh->SetMaterials(InBodyMesh->GetMaterials());
+
+		return MergedSkelMesh;
+	}
 }
 
 void FMetaHumanCharacterEditorBuild::ReportMessageLogErrors(bool bWasSuccessful, const FText& InSuccessMessageText, const FText& FailureMessageText)
@@ -518,190 +696,36 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 	}
 }
 
-USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody(
+USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateAsset(
+	TNotNull<class USkeletalMesh*> InFaceMesh,
+	TNotNull<class USkeletalMesh*> InBodyMesh,
+	const FString& InAssetPathAndName)
+{
+	return UE::MetaHuman::Build::MergeHeadAndBody(
+		InFaceMesh,
+		InBodyMesh,
+		InAssetPathAndName);
+}
+
+USkeletalMesh* FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
 	TNotNull<USkeletalMesh*> InFaceMesh,
 	TNotNull<USkeletalMesh*> InBodyMesh,
 	UObject* InOuter)
 {
-	const TArray<TPair<int32, int32>> BodyFaceLodPairing =
-	{
-		{ 0, 1 },
-		{ 1, 3 },
-		{ 2, 5 },
-		{ 3, 7 },
-	};
+	USkeletalMesh* MergedSkelMesh = UE::MetaHuman::Build::MergeHeadAndBody(
+		InFaceMesh,
+		InBodyMesh,
+		TEXT(""));
 
-	const int32 FaceLODCount = InFaceMesh->GetLODNum();
-	const int32 BodyLODCount = InBodyMesh->GetLODNum();
-
-	// Quick check if LOD pairing is applicable
-	for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
+	if (MergedSkelMesh)
 	{
-		if (Pair.Key >= BodyLODCount || Pair.Value >= FaceLODCount)
-		{
-			return nullptr;
-		}
+		// We don't actually want to create the skeletal mesh asset here, but only assets can
+		// be created with the GeometryScript. UEMHC will update the needed flags and make it
+		// a proper asset under a package, but we want to be able GC it if something goes wrong.
+		MergedSkelMesh->ClearFlags(RF_Public | RF_Standalone);
+		MergedSkelMesh->SetFlags(RF_Transient);
+		MergedSkelMesh->Rename(nullptr, InOuter);
 	}
-
-	// Creates dynamic from a skeletal mesh
-	auto SkelMeshToDynamic = [](TNotNull<USkeletalMesh*> SkelMesh, int32 LOD) -> UDynamicMesh*
-	{
-		UDynamicMesh* DynamicMesh = NewObject<UDynamicMesh>();
-		
-		FGeometryScriptCopyMeshFromAssetOptions AssetOptions;
-
-		FGeometryScriptMeshReadLOD RequestedLOD;
-		RequestedLOD.LODType = EGeometryScriptLODType::SourceModel;
-		RequestedLOD.LODIndex = LOD;
-		
-		EGeometryScriptOutcomePins Result;
-
-		UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(
-			SkelMesh,
-			DynamicMesh,
-			AssetOptions,
-			RequestedLOD,
-			Result
-		);
-
-		if (Result != EGeometryScriptOutcomePins::Success)
-		{
-			return nullptr;
-		}
-
-		return DynamicMesh;
-	};
-
-	// Use body skeleton as target skeleton
-	USkeleton* TargetSkeleton = InBodyMesh->GetSkeleton();
-
-	// List of merged dynamic meshes per LOD
-	TArray<UDynamicMesh*> MergedLODs;
-
-	const FName HeadJoint = FName("head");
-
-	// Create merged dynamic mesh for each face - body LOD pair
-	for (const TPair<int32, int32>& Pair : BodyFaceLodPairing)
-	{
-		// Body mesh for this LOD
-		UDynamicMesh* BodyMeshLOD = SkelMeshToDynamic(InBodyMesh, Pair.Key);
-
-		if (!BodyMeshLOD)
-		{
-			return nullptr;
-		}
-
-		// Face mesh for this LOD
-		UDynamicMesh* FaceMeshLOD = SkelMeshToDynamic(InFaceMesh, Pair.Value);
-
-		if (!FaceMeshLOD)
-		{
-			return nullptr;
-		}
-
-		FGeometryScriptBoneInfo HeadJointInfo;
-		bool bValidJoint = false;
-
-		// HACK: When we copy over face mesh to the body, we'll copy joints as well. Both face
-		// and body have the "head" joint, but under different indices - as joints are indexed
-		// by numbers, in order to preserve the joint in the merged mesh we need the index of
-		// the head joint in the body, not the face, when applying the skin weights on the face.
-		BodyMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::GetBoneInfo(
-			BodyMeshLOD,
-			HeadJoint,
-			bValidJoint,
-			HeadJointInfo);
-
-		// Abort if there is no head joint
-		if (!bValidJoint)
-		{
-			return nullptr;
-		}
-
-		// Face vertices have skinning for only one joint
-		TArray<FGeometryScriptBoneWeight> Weights
-		{
-			FGeometryScriptBoneWeight(HeadJointInfo.Index, 1.0f)
-		};
-		// Update face skinning
-		FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::SetAllVertexBoneWeights(
-			FaceMeshLOD,
-			Weights);
-
-		// Remove joints from the face mesh
-		FaceMeshLOD = UGeometryScriptLibrary_MeshBoneWeightFunctions::DiscardBonesFromMesh(FaceMeshLOD);
-		
-		FGeometryScriptAppendMeshOptions AppendOptions;
-
-		// Combine body and face meshes
-		UDynamicMesh* MergedLOD = UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMesh(
-			BodyMeshLOD,
-			FaceMeshLOD,
-			FTransform::Identity,
-			false,
-			AppendOptions);
-
-		MergedLODs.Add(MergedLOD);
-	}
-
-	// Resulting skel mesh
-	USkeletalMesh* MergedSkelMesh = nullptr;
-
-	// Create skel mesh
-	{
-		FString AssetPathAndName;
-
-		// Generate unique path for the skeletal mesh
-		{
-			EGeometryScriptOutcomePins Result;
-			FGeometryScriptUniqueAssetNameOptions Options;
-			FString UniqueAssetName;
-
-			UGeometryScriptLibrary_CreateNewAssetFunctions::CreateUniqueNewAssetPathName(
-				FPackageName::GetLongPackagePath(InBodyMesh->GetPathName()),
-				TEXT("MergedMesh"),
-				AssetPathAndName,
-				UniqueAssetName,
-				Options,
-				Result);
-			
-			if (Result != EGeometryScriptOutcomePins::Success)
-			{
-				return nullptr;
-			}
-		}
-
-		// Create skel mesh asset
-		{
-			FGeometryScriptCreateNewSkeletalMeshAssetOptions Options;
-			Options.bUseOriginalVertexOrder = true;
-			Options.bUseMeshBoneProportions = true;
-
-			EGeometryScriptOutcomePins Result;
-
-			MergedSkelMesh = UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewSkeletalMeshAssetFromMeshLODs(
-				MergedLODs,
-				TargetSkeleton,
-				AssetPathAndName,
-				Options,
-				Result);
-
-			if (Result != EGeometryScriptOutcomePins::Success)
-			{
-				return nullptr;
-			}
-
-			// TODO: We need any material on the skel mesh to avoid raising exceptions, so this will suffice for now.
-			MergedSkelMesh->SetMaterials(InBodyMesh->GetMaterials());
-		}
-	}
-
-	// We don't actually want to create the skeletal mesh asset here, but only assets can
-	// be created with the GeometryScript. UEMHC will update the needed flags and make it
-	// a proper asset under a package, but we want to be able GC it if something goes wrong.
-	MergedSkelMesh->ClearFlags(RF_Public | RF_Standalone);
-	MergedSkelMesh->SetFlags(RF_Transient);
-	MergedSkelMesh->Rename(nullptr, InOuter);
 
 	return MergedSkelMesh;
 }

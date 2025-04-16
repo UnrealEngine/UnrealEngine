@@ -435,6 +435,9 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA),
 		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateMeshFromDNA));
+	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh,
+		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh),
+		FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh));
 	
 	ToolkitCommands->MapAction(FMetaHumanCharacterEditorCommands::Get().RefreshPreview,
 		FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::RefreshPreview));
@@ -482,6 +485,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendToolbar()
 
 	Section.AddSeparator(TEXT("MetaHumanCharacterToolbarSeparator"));
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA));
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh));
 }
 
 void FMetaHumanCharacterEditorToolkit::ExtendMenu()
@@ -526,6 +530,7 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().DownloadHighResTextures8k);
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().AutoRigFaceJointsOnly);
 			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().CreateMeshFromDNA);
+			Section.AddMenuEntry(FMetaHumanCharacterEditorCommands::Get().CreateCombinedSkelMesh);
 		}
 
 		// Add the debug menu if enabled
@@ -781,6 +786,37 @@ void FMetaHumanCharacterEditorToolkit::CreateMeshFromDNA()
 				UE::MetaHuman::Analytics::RecordCreateMeshFromDnaEvent(MetaHumanCharacter);
 			}
 		}
+	}
+}
+
+bool FMetaHumanCharacterEditorToolkit::CanCreateCombinedSkelMesh() const
+{
+	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	if (MetaHumanCharacter->IsCharacterValid())
+	{
+		return MetaHumanCharacter->HasFaceDNA();
+	}
+
+	return false;
+}
+
+void FMetaHumanCharacterEditorToolkit::CreateCombinedSkelMesh()
+{
+	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
+	
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DefaultPath = MetaHumanCharacter->GetPackage()->GetPathName();
+	SaveAssetDialogConfig.DefaultAssetName = FString::Format(TEXT("{0}_CombinedSkelMesh"), { MetaHumanCharacter->GetName() });
+	SaveAssetDialogConfig.AssetClassNames.Add(USkeletalMesh::StaticClass()->GetClassPathName());
+	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("ExportCombinedSkeletalMesh", "Export Combined Skeletal Mesh");
+
+	const FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	const FString AssetPathAndName = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+
+	if (!AssetPathAndName.IsEmpty())
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->CreateCombinedFaceAndBodyMesh(MetaHumanCharacter, AssetPathAndName);
 	}
 }
 

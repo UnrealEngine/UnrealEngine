@@ -22,6 +22,7 @@ public:
 	TSharedPtr<FUICommandInfo> AutoRigFaceBlendShapes;
 	TSharedPtr<FUICommandInfo> RemoveFaceRig;
 	TSharedPtr<FUICommandInfo> CreateMeshFromDNA;
+	TSharedPtr<FUICommandInfo> CreateCombinedSkelMesh;
 	TSharedPtr<FUICommandInfo> RefreshPreview;
 };
 

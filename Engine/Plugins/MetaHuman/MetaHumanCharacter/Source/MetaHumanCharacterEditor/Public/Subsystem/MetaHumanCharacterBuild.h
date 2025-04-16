@@ -65,10 +65,23 @@ struct FMetaHumanCharacterEditorBuild
 	/**
 	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
 	 * body and skin weights from the face will be transfered to the body joints.
+	 * 
+	 * Resulting mesh will be standalone asset.
 	 */
-	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody(
+	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateAsset(
 		TNotNull<class USkeletalMesh*> InFaceMesh,
 		TNotNull<class USkeletalMesh*> InBodyMesh,
+		const FString& InAssetPathAndName);
+
+	/**
+	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
+	 * body and skin weights from the face will be transfered to the body joints.
+	 * 
+	 * Resulting mesh will be transient object on the given outer.
+	 */
+	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateTransient(
+		TNotNull<USkeletalMesh*> InFaceMesh,
+		TNotNull<USkeletalMesh*> InBodyMesh,
 		UObject* InOuter);
 
 	/**

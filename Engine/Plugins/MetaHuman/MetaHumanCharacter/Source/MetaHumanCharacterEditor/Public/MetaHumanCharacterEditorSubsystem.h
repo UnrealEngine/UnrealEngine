@@ -451,6 +451,13 @@ public:
 	 */
 	static USkeletalMesh* GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType InTemplateType);
 
+	/**
+	 * Returns combined face and body mesh for the given character.
+	 *
+	 * The requirement is that the character has both face and body DNAs.
+	 */
+	USkeletalMesh* CreateCombinedFaceAndBodyMesh(TNotNull<const UMetaHumanCharacter*> InCharacter, const FString& InAssetPathAndName);
+
 public:
 	//
 	// Skin Material Editing
