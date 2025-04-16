@@ -109,7 +109,7 @@ void FDataflowOutputLog::AddMessage(const EMessageSeverity::Type InSeverity, con
 		MessageLogListing->AddMessage(TokenizedMessage, false);
 	}
 
-	UE_LOG(LogDataflowContextOutput, Warning, TEXT("[%s][%s]"), *InPath.ToString(), *InMessage);
+	UE_LOG(LogDataflowContextOutput, Verbose, TEXT("[%s][%s]"), *InPath.ToString(), *InMessage);
 }
 
 void FDataflowOutputLog::CreateMessageLogWidget()
