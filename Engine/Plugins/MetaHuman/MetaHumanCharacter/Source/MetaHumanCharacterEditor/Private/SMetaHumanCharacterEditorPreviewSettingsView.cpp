@@ -219,6 +219,16 @@ void UMetaHumanCharacterEditorPreviewSceneDescription::AddTemplateAnimationsFrom
 				NewRow.BodyAnimation = RowToCopy->BodyAnimation;
 				NewRow.FaceAnimation = RowToCopy->FaceAnimation;
 
+				if (DefaultBodyTemplateAnimationName.IsNone())
+				{
+					DefaultBodyTemplateAnimationName = RowName;
+				}
+
+				if (DefaultFaceTemplateAnimationName.IsNone())
+				{
+					DefaultFaceTemplateAnimationName = RowName;
+				}
+
 				TemplateAnimationDataTable->AddRow(RowName, NewRow);
 			}
 		}

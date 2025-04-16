@@ -97,6 +97,9 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<UDataTable> TemplateAnimationDataTable;
 
+	FName DefaultBodyTemplateAnimationName;
+	FName DefaultFaceTemplateAnimationName;
+
 	/**
 	 * Add template animations from the given data table asset to the list of available template animations for previewing.
 	 */

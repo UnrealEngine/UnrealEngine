@@ -1133,9 +1133,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	// Initialize Animation on Editor start
 	SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::AnimSequence;
 	SceneDescription->BodyAnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->BodyTemplateAnimation = FName("BodyROM");
 	SceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->FaceTemplateAnimation = FName("BodyROM");
 	SceneDescription->PlayRate = 1.f;
 
 	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
@@ -1146,8 +1144,14 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 			SceneDescription->AddTemplateAnimationsFromDataTable(ObjectPath);
 		}
 	}
-	
-	DrivingActor->SetAnimation(SceneDescription->GetTemplateAnimation(true, FName("BodyROM")), SceneDescription->GetTemplateAnimation(false, FName("BodyROM")));
+
+	// Use the default template animation on editor startup.
+	SceneDescription->BodyTemplateAnimation = SceneDescription->DefaultBodyTemplateAnimationName;
+	SceneDescription->FaceTemplateAnimation = SceneDescription->DefaultFaceTemplateAnimationName;
+
+	UAnimSequence* DefaultBodyTemplateAnimation = SceneDescription->GetTemplateAnimation(false, SceneDescription->BodyTemplateAnimation);
+	UAnimSequence* DefaultFaceTemplateAnimation = SceneDescription->GetTemplateAnimation(true, SceneDescription->FaceTemplateAnimation);
+	DrivingActor->SetAnimation(DefaultFaceTemplateAnimation, DefaultBodyTemplateAnimation);
 
 	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
 			.SettingsObject(SceneDescription);
