@@ -21,6 +21,7 @@
 #include "SketchUpAPI/model/texture.h"
 #include "SketchUpAPI/model/typed_value.h"
 #include "SketchUpAPI/model/rendering_options.h"
+#include "DatasmithSketchUpSDKCeases.h"
 
 // Datasmith SDK.
 
