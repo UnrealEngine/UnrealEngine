@@ -52,7 +52,7 @@ void UEditorInteractiveGizmoManager::SetUsesNewTRSGizmos(const bool bUseNewTRSGi
 	{
 		if (bUseNewTRSGizmos != TransformGizmoEditorSettings->UsesNewTRSGizmo())
 		{
-			TransformGizmoEditorSettings->SetUsesLegacyGizmo(!bUseNewTRSGizmos);
+			TransformGizmoEditorSettings->SetUseExperimentalGizmo(bUseNewTRSGizmos);
 		}
 	}
 }

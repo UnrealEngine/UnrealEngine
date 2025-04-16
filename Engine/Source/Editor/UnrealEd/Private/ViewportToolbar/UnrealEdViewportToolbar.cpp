@@ -726,12 +726,15 @@ FToolMenuEntry CreateViewportToolbarTransformsSection()
 
 FToolMenuEntry CreateTransformsSubmenu()
 {
+	// Cache this once per session
+	const bool bIsGizmoSettingsModuleLoaded = FModuleManager::Get().IsModuleLoaded("GizmoSettings");
+
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Transform",
 		LOCTEXT("TransformsSubmenuLabel", "Transform"),
 		LOCTEXT("TransformsSubmenuTooltip", "Viewport-related transforms tools"),
 		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* Submenu) -> void
+			[bIsGizmoSettingsModuleLoaded](UToolMenu* Submenu) -> void
 			{
 				{
 					FToolMenuEntryToolBarData ToolBarData;
@@ -958,16 +961,21 @@ FToolMenuEntry CreateTransformsSubmenu()
 							}
 						);
 
-						GizmoSection.AddMenuEntry(
-							"TRSGizmoToggle",
-							LOCTEXT("TRSGizmoToggleLabel", "Use New TRS Gizmos"),
-							LOCTEXT("TRSGizmoToggleTooltip", "Whether or not to use the new TRS gizmos"),
-							FSlateIcon(),
-							Action,
-							EUserInterfaceActionType::ToggleButton
-						);
+						// Only show if GizmoSettings module is loaded (Experimental GizmoFramework plugin)
+						if (bIsGizmoSettingsModuleLoaded)
+						{
+							GizmoSection.AddMenuEntry(
+								"TRSGizmoToggle",
+								LOCTEXT("TRSGizmoToggleLabel", "Use Experimental Gizmos"),
+								LOCTEXT("TRSGizmoToggleTooltip", "Whether or not to use the new Transform Gizmos"),
+								FSlateIcon(),
+								Action,
+								EUserInterfaceActionType::ToggleButton
+							);
+						}
 					}
 
+					
 					TSharedRef<SWidget> GizmoScaleWidget =
 						// clang-format off
 						SNew(SHorizontalBox)
@@ -1008,8 +1016,15 @@ FToolMenuEntry CreateTransformsSubmenu()
 						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
 					));
 					GizmoScaleEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
-					
-					
+
+					// Hide Gizmo Scale, since at the moment it is not used by new Gizmo
+					GizmoScaleEntry.Visibility = TAttribute<bool>::CreateLambda(
+						[]()
+						{
+							return !UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+						}
+					);
+
 					{
 						FUIAction PreserveNonUniformScaleAction;
 						PreserveNonUniformScaleAction.ExecuteAction.BindLambda([]

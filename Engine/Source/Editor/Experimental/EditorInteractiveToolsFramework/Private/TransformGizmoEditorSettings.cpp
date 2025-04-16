@@ -43,7 +43,7 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
-	static const FName UseLegacyGizmoName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableLegacyGizmo);
+	static const FName UseExperimentalGizmoName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseExperimentalGizmo);
 	static const FName EnableArcballRotateName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableArcballRotate);
 	static const FName EnableScreenRotateName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableScreenRotate);
 	static const FName EnableAxisDrawingName = GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableAxisDrawing);
@@ -56,7 +56,7 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 
 	const FName ChangedPropertyName = InPropertyChangedEvent.Property->GetFName();
 
-	if (ChangedPropertyName == UseLegacyGizmoName)
+	if (ChangedPropertyName == UseExperimentalGizmoName)
 	{
 		BroadcastNewTRSGizmoChange();
 	}
@@ -91,11 +91,11 @@ void UTransformGizmoEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 }
 #endif // WITH_EDITOR
 
-void UTransformGizmoEditorSettings::SetUsesLegacyGizmo(bool bInUseLegacyGizmo)
+void UTransformGizmoEditorSettings::SetUseExperimentalGizmo(bool bInUseExperimentalGizmo)
 {
-	if (bEnableLegacyGizmo != bInUseLegacyGizmo)
+	if (bUseExperimentalGizmo != bInUseExperimentalGizmo)
 	{
-		bEnableLegacyGizmo = bInUseLegacyGizmo;
+		bUseExperimentalGizmo = bInUseExperimentalGizmo;
 		SaveConfig();
 
 		BroadcastNewTRSGizmoChange();
@@ -109,12 +109,12 @@ void UTransformGizmoEditorSettings::SetUsesLegacyGizmo(bool bInUseLegacyGizmo)
 
 bool UTransformGizmoEditorSettings::UsesLegacyGizmo() const
 {
-	return bEnableLegacyGizmo;
+	return !UsesNewTRSGizmo();
 }
 
 bool UTransformGizmoEditorSettings::UsesNewTRSGizmo() const
 {
-	return !UsesLegacyGizmo();
+	return bUseExperimentalGizmo;
 }
 
 void UTransformGizmoEditorSettings::SetGizmosParameters(const FGizmosParameters& InGizmosParameters)

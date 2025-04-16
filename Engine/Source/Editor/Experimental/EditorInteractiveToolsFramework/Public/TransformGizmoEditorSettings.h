@@ -23,47 +23,43 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", meta = (ShowOnlyInnerProperties))
 	FGizmosParameters GizmosParameters;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0"))
+	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Transform Gizmo Size", meta = (ClampMin = "-10.0", ClampMax = "150.0", EditCondition = "!bUseExperimentalGizmo"))
 	float TransformGizmoSize = 0.0f;
-	//~ End Transform Gizmo Category
 
-	//~ Begin Legacy Gizmo Category
-
-	/** If true, legacy gizmos will be used. */
-	UPROPERTY(Config, EditAnywhere, Category = "Legacy Gizmo", DisplayName = "Enable Legacy Gizmo")
-	bool bEnableLegacyGizmo = true;
+	/** If true, the new TRS gizmos will be used. */
+	UPROPERTY(Config, EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Experimental Gizmo")
+	bool bUseExperimentalGizmo = false;
 
 	/**
 	 * Allow arcball rotation with rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Legacy Gizmo", DisplayName = "Enable Arcball Rotate", meta = (EditCondition = "bEnableLegacyGizmo"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Arcball Rotate", meta = (EditCondition = "!bUseExperimentalGizmo"))
 	bool bEnableArcballRotate;
 
 	/**
 	 * Allow screen rotation with rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Legacy Gizmo", DisplayName = "Enable Screen Rotate", meta = (EditCondition = "bEnableLegacyGizmo"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Screen Rotate", meta = (EditCondition = "!bUseExperimentalGizmo"))
 	bool bEnableScreenRotate;
 
 	/**
 	 * If true, the Edit widget of a transform will display the axis
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Legacy Gizmo", DisplayName = "Enable Axis drawing for Transform Edit Widget", meta = (EditCondition = "bEnableLegacyGizmo"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Axis drawing for Transform Edit Widget", meta = (EditCondition = "!bUseExperimentalGizmo"))
 	bool bEnableAxisDrawing;
 
 	/**
 	 * Allow translate/rotate widget
 	 * (updates the setting with the same name found in Level Editor Viewport Settings)
 	 */
-	UPROPERTY(EditAnywhere, Category = "Legacy Gizmo", DisplayName = "Enable Combined Translate/Rotate Widget", meta = (EditCondition = "bEnableLegacyGizmo"))
+	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", DisplayName = "Enable Combined Translate/Rotate Widget", meta = (EditCondition = "!bUseExperimentalGizmo"))
 	bool bEnableCombinedTranslateRotate;
-	//~ End Legacy Gizmo Category
+	//~ End Transform Gizmo Category
 
-public:
-	void SetUsesLegacyGizmo(bool bInUseLegacyGizmo);
+	void SetUseExperimentalGizmo(bool bInUseExperimentalGizmo);
 	bool UsesLegacyGizmo() const;
 	bool UsesNewTRSGizmo() const;
 
