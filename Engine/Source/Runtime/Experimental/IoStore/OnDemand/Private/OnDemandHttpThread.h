@@ -20,6 +20,7 @@
 #include "IO/IoAllocators.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoOffsetLength.h"
+#include "Misc/SingleThreadRunnable.h"
 #include "Templates/UniquePtr.h"
 #include "ThreadSafeIntrusiveQueue.h"
 
@@ -34,6 +35,7 @@ struct FOnDemandChunkInfo;
 
 class FOnDemandHttpThread final
 	: public FRunnable
+	, public FSingleThreadRunnable
 {
 public:
 	using FCompletionCallback = TUniqueFunction<void(uint32 /*StatusCode*/ , FStringView/*ErrorReason*/, FIoBuffer&& /*Data*/)>;
@@ -81,12 +83,15 @@ public:
 		return OnTickIdleDelegate;
 	}
 
+	virtual class FSingleThreadRunnable* GetSingleThreadInterface() override { return this; }
+
 private:
 
 	virtual bool Init() override;
 	virtual uint32 Run() override;
 	virtual void Stop() override;
 	virtual void Exit() override;
+	virtual void Tick() override;
 
 	void TickRequests();
 	void DrainHttpRequests();

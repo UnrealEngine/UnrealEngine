@@ -3,6 +3,7 @@
 #include "OnDemandHttpClient.h"
 
 #include "Containers/StringConv.h"
+#include "GenericPlatform/GenericPlatformProcess.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -11,7 +12,7 @@
 #include "Misc/Paths.h"
 
 #if UE_HTTPCLIENT_THREADSAFE_CHECKS
-	#define UE_CHECK_THREADSAFETY(MethodName) checkf(OwningThread == 0 || OwningThread == FPlatformTLS::GetCurrentThreadId(), #MethodName TEXT("was called on the on the wrong thread!"))
+	#define UE_CHECK_THREADSAFETY(MethodName) checkf(OwningThread == 0 || OwningThread == FPlatformTLS::GetCurrentThreadId() || !FGenericPlatformProcess::SupportsMultithreading(), #MethodName TEXT("was called on the on the wrong thread!"))
 #else
 	#define UE_CHECK_THREADSAFETY(MethodName)
 #endif //UE_HTTPCLIENT_THREADSAFE_CHECKS

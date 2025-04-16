@@ -11,9 +11,15 @@
 #include "IO/IoStoreOnDemand.h"
 #include "IasHostGroup.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Fork.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
 #include "Statistics.h"
+
+#ifndef UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD
+#define UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD 0
+#endif
 
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
 static const TCHAR* LexToString(EThreadPriority Priority)
@@ -116,13 +122,19 @@ FOnDemandHttpThread::FOnDemandHttpThread()
 	checkf(SingletonInstance == nullptr, TEXT("Attempting to create multiple instances of FOnDemandHttpThread"));
 	SingletonInstance = this;
 
-	const int32 ThreadPriorityIndex = FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
-	EThreadPriority DesiredThreadPriority = (EThreadPriority)GREPLACEOnDemandBackendThreadPriorities[ThreadPriorityIndex];
-	ThreadPriority = DesiredThreadPriority;
+#if UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD
+	ensure(TryCreateHttpClient());
+#else
+	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GREPLACEOnDemandBackendThreadPriorities) - 1);
+	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GREPLACEOnDemandBackendThreadPriorities[ThreadPriorityIndex];
+	ThreadPriority							= DesiredThreadPriority;
+	const uint32 StackSize					= 0; // Use default stack size
+	const uint64 ThreadAffinityMask			= FGenericPlatformAffinity::GetNoAffinityMask();
+	const EThreadCreateFlags CreateFlags	= EThreadCreateFlags::None;
+	const bool bAllowPreFork				= FParse::Param(FCommandLine::IsInitialized() ? FCommandLine::Get() : TEXT(""), TEXT("-Ias.EnableHttpThreadPreFork"));
 
-	const uint32 StackSize = 0; // Use default stack size
-
-	Thread.Reset(FRunnableThread::Create(this, TEXT("IoStoreOnDemand.Http"), StackSize, ThreadPriority));
+	Thread.Reset(FForkProcessHelper::CreateForkableThread(this, TEXT("IoStoreOnDemand.Http"), StackSize, ThreadPriority, ThreadAffinityMask, CreateFlags, bAllowPreFork));
+#endif
 }
 
 FOnDemandHttpThread::~FOnDemandHttpThread()
@@ -160,8 +172,12 @@ FOnDemandHttpThread::FRequestHandle FOnDemandHttpThread::IssueRequest(FOnDemandC
 	FOnDemandIoBackendStats::Get()->OnHttpEnqueue();
 
 	HttpRequests.EnqueueByPriority(Request);
+#if UE_IOSTORE_ONDEMAND_NO_HTTP_THREAD 
+	// When threading is disabled the completion callback has already been triggered and the handle is destroyed before returned to the caller.
+	Tick();
+#else
 	TickThreadEvent->Trigger();
-
+#endif
 	return Request;
 }
 
@@ -205,16 +221,7 @@ uint32 FOnDemandHttpThread::Run()
 
 		if(!bStopRequested)
 		{
-			FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
-			
-			// TODO: It would be better to only update connections as they need it, consider doing this on
-			// hostgroup connect/disconnect events.
-			HttpClient->UpdateConnections();
-
-			TickRequests();
-
-			OnTickIdleDelegate.Broadcast();
-
+			Tick();
 			TickThreadEvent->Wait(FHostGroupManager::Get().GetNumDisconnctedHosts() > 0 ? GIasHttpHealthCheckWaitTime : MAX_uint32);
 		}
 	}
@@ -231,6 +238,19 @@ void FOnDemandHttpThread::Stop()
 void FOnDemandHttpThread::Exit()
 {
 	HttpClient.Reset();
+}
+
+void FOnDemandHttpThread::Tick()
+{
+	FHostGroupManager::Get().Tick(GIasHttpTimeOutMs, bStopRequested);
+	
+	// TODO: It would be better to only update connections as they need it, consider doing this on
+	// hostgroup connect/disconnect events.
+	HttpClient->UpdateConnections();
+
+	TickRequests();
+
+	OnTickIdleDelegate.Broadcast();
 }
 
 void FOnDemandHttpThread::TickRequests()
