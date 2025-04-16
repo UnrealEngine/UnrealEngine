@@ -464,25 +464,9 @@ void ULatticeDeformerTool::OnShutdown(EToolShutdownType ShutdownType)
 
 			// The lattice and its output mesh are in world space, so get them in local space.
 			// TODO: Would it make more sense to do all the lattice computation in local space?
-			const FTransformSRT3d LocalToWorld(TargetComponent->GetWorldTransform());
-			const bool bHasVertexNormals = DynamicMeshResult->HasVertexNormals();
-			const int32 NumVertices = DynamicMeshResult->MaxVertexID();
-			ParallelFor(NumVertices, [&DynamicMeshResult, &LocalToWorld, bHasVertexNormals](int32 VertexIndex)
-			{
-				if (DynamicMeshResult->IsVertex(VertexIndex))
-				{
-					FVector3d Position = DynamicMeshResult->GetVertex(VertexIndex);
-					Position = LocalToWorld.InverseTransformPosition(Position);
-					DynamicMeshResult->SetVertex(VertexIndex, Position);
-
-					if (bHasVertexNormals)
-					{
-						FVector3f Normal = DynamicMeshResult->GetVertexNormal(VertexIndex);
-						Normal = LocalToWorld.InverseTransformNormal(Normal);
-						DynamicMeshResult->SetVertexNormal(VertexIndex, Normalized(Normal));
-					}
-				}
-			});
+			// Note: We skip transforming sculpt layers, since they were never transformed to world space
+			FTransform3d LocalToWorld(TargetComponent->GetWorldTransform());
+			MeshTransforms::ApplyTransformInverse(*DynamicMeshResult, LocalToWorld, true, ~MeshTransforms::ETransformAttributes::SculptLayers);
 
 
 

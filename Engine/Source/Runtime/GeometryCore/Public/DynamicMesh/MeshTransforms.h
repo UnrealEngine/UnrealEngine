@@ -21,48 +21,72 @@ namespace MeshTransforms
 {
 	using namespace UE::Geometry;
 
-	/**
-	 * Apply Translation to vertex positions of Mesh. Does not modify any other attributes.
-	 */
-	GEOMETRYCORE_API void Translate(FDynamicMesh3& Mesh, const FVector3d& Translation);
+	// enum to control which attributes are transformed
+	enum class ETransformAttributes
+	{
+		Positions = 1 << 0,
+		VertexNormals = 1 << 1,
+		Normals = 1 << 2,
+		Tangents = 1 << 3,
+		SculptLayers = 1 << 4,
+		All = Positions | VertexNormals | Normals | Tangents | SculptLayers
+	};
+	ENUM_CLASS_FLAGS(ETransformAttributes);
 
 	/**
-	 * Apply Scale to vertex positions of Mesh, relative to given Origin. For non-uniform scale, also scales normals/tangents.
+	 * Apply Translation to the Mesh.
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
+	 */
+	GEOMETRYCORE_API void Translate(FDynamicMesh3& Mesh, const FVector3d& Translation, ETransformAttributes TransformAttributes = ETransformAttributes::All);
+
+	/**
+	 * Apply Scale to Mesh, relative to given Origin. Correctly updates normals/tangents as needed (unless bOnlyPositions is true).
 	 * @param bReverseOrientationIfNeeded		If negative scaling inverts the mesh, also invert the triangle orientations
-	 * @param OnlyPositions						If true, only apply scale positions and do not affect normals/tangents
+	 * @param bOnlyPositions						If true, only apply scale positions and do not affect normals/tangents
 	 */
 	GEOMETRYCORE_API void Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FVector3d& Origin, bool bReverseOrientationIfNeeded = false, bool bOnlyPositions = false);
+	
+	/**
+	 * Apply Scale to Mesh, relative to given Origin. Correctly updates normals/tangents as needed (unless TransformAttributes flags are set not to update them).
+	 * @param bReverseOrientationIfNeeded		If negative scaling inverts the mesh, also invert the triangle orientations
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
+	 */
+	GEOMETRYCORE_API void Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FVector3d& Origin, bool bReverseOrientationIfNeeded, ETransformAttributes TransformAttributes);
 
 	/**
-	 * Apply Rotation to the vertex positions, relative to the given RotationOrigin.
+	 * Apply Rotation to the Mesh, relative to the given RotationOrigin.
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
-	GEOMETRYCORE_API void Rotate(FDynamicMesh3& Mesh, const FRotator& Rotation, const FVector3d& RotationOrigin);
+	GEOMETRYCORE_API void Rotate(FDynamicMesh3& Mesh, const FRotator& Rotation, const FVector3d& RotationOrigin, ETransformAttributes TransformAttributes = ETransformAttributes::All);
 
 	/**
 	 * Transform Mesh into local coordinates of Frame
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
-	GEOMETRYCORE_API void WorldToFrameCoords(FDynamicMesh3& Mesh, const FFrame3d& Frame);
+	GEOMETRYCORE_API void WorldToFrameCoords(FDynamicMesh3& Mesh, const FFrame3d& Frame, ETransformAttributes TransformAttributes = ETransformAttributes::All);
 
 	/**
 	 * Transform Mesh out of local coordinates of Frame
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
-	GEOMETRYCORE_API void FrameCoordsToWorld(FDynamicMesh3& Mesh, const FFrame3d& Frame);
+	GEOMETRYCORE_API void FrameCoordsToWorld(FDynamicMesh3& Mesh, const FFrame3d& Frame, ETransformAttributes TransformAttributes = ETransformAttributes::All);
 
 
 	/**
 	 * Apply given Transform to a Mesh.
-	 * Modifies Vertex Positions and Normals, and any Per-Triangle Normal Overlays
 	 * @param bReverseOrientationIfNeeded		If the Transform inverts the mesh with negative scale, also invert the triangle orientations
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
-	GEOMETRYCORE_API void ApplyTransform(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded = false);
+	GEOMETRYCORE_API void ApplyTransform(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded = false, ETransformAttributes TransformAttributes = ETransformAttributes::All);
 
 
 	/**
 	 * Apply inverse of given Transform to a Mesh.
 	 * Modifies Vertex Positions and Normals, and any Per-Triangle Normal Overlays
-	  @param bReverseOrientationIfNeeded		If the Transform inverts the mesh with negative scale, also invert the triangle orientations
+	 * @param bReverseOrientationIfNeeded		If the Transform inverts the mesh with negative scale, also invert the triangle orientations
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
-	GEOMETRYCORE_API void ApplyTransformInverse(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded = false);
+	GEOMETRYCORE_API void ApplyTransformInverse(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded = false, ETransformAttributes TransformAttributes = ETransformAttributes::All);
 
 
 	/**
@@ -75,12 +99,13 @@ namespace MeshTransforms
 
 	/**
 	 * Apply given Transform to a Mesh.
-	 * Modifies Vertex Positions, Normals, Tangents, and any Per-Triangle Normal Overlays
+	 * @param TransformAttributes				Bitflag enum specifying which attributes to transform
 	 */
 	GEOMETRYCORE_API void ApplyTransform(FDynamicMesh3& Mesh,
 		TFunctionRef<FVector3d(const FVector3d&)> PositionTransform,
 		TFunctionRef<FVector3f(const FVector3f&)> NormalTransform,
-		TFunctionRef<FVector3f(const FVector3f&)> TangentTransform
+		TFunctionRef<FVector3f(const FVector3f&)> TangentTransform,
+		ETransformAttributes TransformAttributes = ETransformAttributes::All
 	);
 
 	/**

@@ -43,31 +43,115 @@ namespace MeshTransformsLocal
 			);
 		}
 	}
-}
 
-
-void MeshTransforms::Translate(FDynamicMesh3& Mesh, const FVector3d& Translation)
-{
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid) 
+	template<typename TransformPosF, typename TransformNormalF, typename TransformTangentF, typename TransformOffsetF>
+	void TransformMeshHelper(FDynamicMesh3& Mesh, TransformPosF TransformPosition, TransformNormalF TransformNormal, TransformTangentF TransformTangent, TransformOffsetF TransformOffset, MeshTransforms::ETransformAttributes TransformAttributes)
 	{
-		if (Mesh.IsVertex(vid))
+		using namespace MeshTransforms;
+
+		const bool bVertexNormals = bool(TransformAttributes & ETransformAttributes::VertexNormals) && Mesh.HasVertexNormals();
+		const bool bPositions = bool(TransformAttributes & ETransformAttributes::Positions);
+
+		const int NumVertices = Mesh.MaxVertexID();
+		ParallelFor(NumVertices, [bPositions, bVertexNormals, &Mesh, &TransformPosition, &TransformNormal](int vid)
 		{
-			Mesh.SetVertex(vid, Mesh.GetVertex(vid) + Translation);
+			if (Mesh.IsVertex(vid)) 
+			{
+				if (bPositions)
+				{
+					FVector3d Position = Mesh.GetVertex(vid);
+					Position = TransformPosition(Position);
+					Mesh.SetVertex(vid, Position);
+				}
+
+				if (bVertexNormals)
+				{
+					FVector3f Normal = Mesh.GetVertexNormal(vid);
+					Normal = TransformNormal(Normal);
+					Mesh.SetVertexNormal(vid, Normal);
+				}
+			}
+		});
+
+		if (Mesh.HasAttributes())
+		{
+			FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
+			if (Normals && bool(TransformAttributes & ETransformAttributes::Normals))
+			{
+				int NumNormals = Normals->MaxElementID();
+				ParallelFor(NumNormals, [&TransformNormal, &Normals](int ElemID)
+				{
+					if (Normals->IsElement(ElemID))
+					{
+						FVector3f Normal = Normals->GetElement(ElemID);
+						Normal = TransformNormal(Normal);
+						Normals->SetElement(ElemID, Normal);
+					}
+				});
+			}
+			if (Mesh.Attributes()->HasTangentSpace() && bool(TransformAttributes & ETransformAttributes::Tangents))
+			{
+				for (int32 TangentLayerIdx = 1; TangentLayerIdx < 3; ++TangentLayerIdx)
+				{
+					FDynamicMeshNormalOverlay* TangentLayer = Mesh.Attributes()->GetNormalLayer(TangentLayerIdx);
+					int NumTangents = TangentLayer->MaxElementID();
+					ParallelFor(NumTangents, [&TransformTangent, &TangentLayer](int ElemID)
+					{
+						if (TangentLayer->IsElement(ElemID))
+						{
+							FVector3f Tangent = TangentLayer->GetElement(ElemID);
+							Tangent = TransformTangent(Tangent);
+							TangentLayer->SetElement(ElemID, Normalized(Tangent));
+						}
+					});
+				}
+			}
+		
+			if (bool(TransformAttributes & ETransformAttributes::SculptLayers))
+			{
+				TransformSculptLayers(Mesh,
+					TransformPosition,
+					TransformOffset);
+			}
 		}
-	});
-	MeshTransformsLocal::TransformSculptLayers(Mesh, 
-		[&Translation](const FVector3d& Pos) {return Pos + Translation;}, 
-		MeshTransformsLocal::ESkipOffset::SkipOffset);
+	}
 }
 
 
-void MeshTransforms::Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FVector3d& Origin, bool bReverseOrientationIfNeeded, bool bOnlyPositions)
+void MeshTransforms::Translate(FDynamicMesh3& Mesh, const FVector3d& Translation, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-	bool bNeedNormalTangentScaling = !bOnlyPositions && !Scale.IsUniform();
 	int NumVertices = Mesh.MaxVertexID();
-	FVector3f NormalScale = (FVector3f)Scale;
+	if (bool(TransformAttributes & ETransformAttributes::Positions))
+	{
+		ParallelFor(NumVertices, [&](int vid) 
+		{
+			if (Mesh.IsVertex(vid))
+			{
+				Mesh.SetVertex(vid, Mesh.GetVertex(vid) + Translation);
+			}
+		});
+	}
+	if (bool(TransformAttributes & ETransformAttributes::SculptLayers))
+	{
+		MeshTransformsLocal::TransformSculptLayers(Mesh,
+			[&Translation](const FVector3d& Pos) {return Pos + Translation;},
+			MeshTransformsLocal::ESkipOffset::SkipOffset);
+	}
+}
+
+void MeshTransforms::Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FVector3d& Origin, bool bReverseOrientationIfNeeded, bool bOnlyTransformPositions)
+{
+	ETransformAttributes TransformAttributes = bOnlyTransformPositions ? ETransformAttributes::Positions : ETransformAttributes::All;
+	MeshTransforms::Scale(Mesh, Scale, Origin, bReverseOrientationIfNeeded, TransformAttributes);
+}
+
+void MeshTransforms::Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FVector3d& Origin, bool bReverseOrientationIfNeeded, ETransformAttributes TransformAttributes)
+{
+	const ETransformAttributes NormalsOrTangents = ETransformAttributes::VertexNormals | ETransformAttributes::Normals | ETransformAttributes::Tangents;
+	bool bNeedNormalTangentScaling = bool(TransformAttributes & NormalsOrTangents) && !Scale.IsUniform();
+	int NumVertices = Mesh.MaxVertexID();
+	FVector3f TangentScale = (FVector3f)Scale;
+	FVector3f NormalScale = TangentScale;
 	if (bNeedNormalTangentScaling)
 	{
 		// compute a safe inverse-scale to apply to normal vectors
@@ -79,47 +163,18 @@ void MeshTransforms::Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FV
 			}
 		}
 	}
-	ParallelFor(NumVertices, [&](int32 vid)
+	else
 	{
-		if (Mesh.IsVertex(vid))
-		{
-			Mesh.SetVertex(vid, (Mesh.GetVertex(vid) - Origin) * Scale + Origin);
-
-			if (bNeedNormalTangentScaling && bVertexNormals)
-			{
-				FVector3f ScaledNormal = Mesh.GetVertexNormal(vid) * NormalScale;
-				ScaledNormal.Normalize();
-				Mesh.SetVertexNormal(vid, ScaledNormal);
-			}
-		}
-	});
-	if (bNeedNormalTangentScaling && Mesh.HasAttributes())
-	{
-		const int32 NumNormalLayers = FMath::Min(Mesh.Attributes()->NumNormalLayers(), 3);
-		for (int32 NormalTangentLayerIdx = 0; NormalTangentLayerIdx < NumNormalLayers; ++NormalTangentLayerIdx)
-		{
-			FVector3f ScaleBy = (FVector3f)Scale; // tangents are transformed by the scale directly
-			if (NormalTangentLayerIdx == 0) // normal is transformed by the inverse scale
-			{
-				ScaleBy = NormalScale;
-			}
-			FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->GetNormalLayer(NormalTangentLayerIdx);
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-				{
-					if (Normals->IsElement(ElemID))
-					{
-						FVector3f ScaledNormal = Normals->GetElement(ElemID) * ScaleBy;
-						ScaledNormal.Normalize();
-						Normals->SetElement(ElemID, ScaledNormal);
-					}
-				});
-		}
+		// we don't need normal/tangent scaling, so disable them
+		TransformAttributes = TransformAttributes & (~NormalsOrTangents);
 	}
 	
-	MeshTransformsLocal::TransformSculptLayers(Mesh, 
-		[&Origin, &Scale](const FVector3d& Pos) {return (Pos - Origin) * Scale + Origin;}, 
-		[&Scale](const FVector3d& Offset) { return Offset * Scale;});
+	MeshTransformsLocal::TransformMeshHelper(Mesh, 
+		[&Origin, &Scale](const FVector3d& Pos) -> FVector3d {return (Pos - Origin) * Scale + Origin;},
+		[NormalScale](const FVector3f& Normal) -> FVector3f { return Normalized(Normal * NormalScale); },
+		[TangentScale](const FVector3f& Tangent) -> FVector3f { return Normalized(Tangent * TangentScale); },
+		[&Scale](const FVector3d& Offset) -> FVector3d { return Offset * Scale;},
+		TransformAttributes);
 
 	if (bReverseOrientationIfNeeded && Scale.X * Scale.Y * Scale.Z < 0)
 	{
@@ -129,201 +184,49 @@ void MeshTransforms::Scale(FDynamicMesh3& Mesh, const FVector3d& Scale, const FV
 
 
 
-void MeshTransforms::WorldToFrameCoords(FDynamicMesh3& Mesh, const FFrame3d& Frame)
+void MeshTransforms::WorldToFrameCoords(FDynamicMesh3& Mesh, const FFrame3d& Frame, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid))
-		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Mesh.SetVertex(vid, Frame.ToFramePoint(Position));
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Mesh.SetVertexNormal(vid, (FVector3f)Frame.ToFrameVector((FVector3d)Normal));
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		for (int32 NormalTangentLayerIdx = 0; NormalTangentLayerIdx < Mesh.Attributes()->NumNormalLayers(); ++NormalTangentLayerIdx)
-		{
-			// Note: Because this is a rotation transform, normals and tangents transform the same way
-			FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->GetNormalLayer(NormalTangentLayerIdx);
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normals->SetElement(ElemID, (FVector3f)Frame.ToFrameVector((FVector3d)Normal));
-				}
-			});
-		}
-
-		MeshTransformsLocal::TransformSculptLayers(Mesh, 
-			[&Frame](const FVector3d& Pos) {return Frame.ToFramePoint(Pos); }, 
-			[&Frame](const FVector3d& Offset) { return Frame.ToFrameVector(Offset); });
-	}
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		[&Frame](const FVector3d& Pos) {return Frame.ToFramePoint(Pos); },
+		[&Frame](const FVector3f& Normal) -> FVector3f { return (FVector3f)Frame.ToFrameVector((FVector3d)Normal); },
+		[&Frame](const FVector3f& Tangent) -> FVector3f { return (FVector3f)Frame.ToFrameVector((FVector3d)Tangent); },
+		[&Frame](const FVector3d& Offset) { return Frame.ToFrameVector(Offset); },
+		TransformAttributes);
 }
 
 
 
 
 
-void MeshTransforms::FrameCoordsToWorld(FDynamicMesh3& Mesh, const FFrame3d& Frame)
+void MeshTransforms::FrameCoordsToWorld(FDynamicMesh3& Mesh, const FFrame3d& Frame, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid))
-		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Mesh.SetVertex(vid, Frame.FromFramePoint(Position));
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Mesh.SetVertexNormal(vid, (FVector3f)Frame.FromFrameVector((FVector3d)Normal));
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		for (int32 NormalTangentLayerIdx = 0; NormalTangentLayerIdx < Mesh.Attributes()->NumNormalLayers(); ++NormalTangentLayerIdx)
-		{
-			// Note: Because this is a rotation transform, normals and tangents transform the same way
-			FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->GetNormalLayer(NormalTangentLayerIdx);
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normals->SetElement(ElemID, (FVector3f)Frame.FromFrameVector((FVector3d)Normal));
-				}
-			});
-		}
-
-		MeshTransformsLocal::TransformSculptLayers(Mesh, 
-			[&Frame](const FVector3d& Pos) {return Frame.FromFramePoint(Pos); }, 
-			[&Frame](const FVector3d& Offset) { return Frame.FromFrameVector(Offset); });
-	}
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		[&Frame](const FVector3d& Pos) {return Frame.FromFramePoint(Pos); },
+		[&Frame](const FVector3f& Normal) -> FVector3f { return (FVector3f)Frame.FromFrameVector((FVector3d)Normal); },
+		[&Frame](const FVector3f& Tangent) -> FVector3f { return (FVector3f)Frame.FromFrameVector((FVector3d)Tangent); },
+		[&Frame](const FVector3d& Offset) { return Frame.FromFrameVector(Offset); },
+		TransformAttributes);
 }
 
 
-void MeshTransforms::Rotate(FDynamicMesh3& Mesh, const FRotator& Rotation, const FVector3d& RotationOrigin)
+void MeshTransforms::Rotate(FDynamicMesh3& Mesh, const FRotator& Rotation, const FVector3d& RotationOrigin, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid)) 
-		{
-			FVector3d Position = Rotation.RotateVector((Mesh.GetVertex(vid) - RotationOrigin)) + RotationOrigin;
-			Mesh.SetVertex(vid, Position);
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Normal = (FVector3f)Rotation.RotateVector((FVector3d)Normal);
-				Mesh.SetVertexNormal(vid, Normal);
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		for (int32 NormalLayerIdx = 0; NormalLayerIdx < Mesh.Attributes()->NumNormalLayers(); ++NormalLayerIdx)
-		{
-			FDynamicMeshNormalOverlay* NormalTangentLayer = Mesh.Attributes()->GetNormalLayer(NormalLayerIdx);
-			int NumElements = NormalTangentLayer->MaxElementID();
-			ParallelFor(NumElements, [&](int ElemID)
-			{
-				if (NormalTangentLayer->IsElement(ElemID))
-				{
-					FVector3f NormalTangent = NormalTangentLayer->GetElement(ElemID);
-					NormalTangent = (FVector3f)Rotation.RotateVector((FVector3d)NormalTangent);
-					NormalTangentLayer->SetElement(ElemID, NormalTangent);
-				}
-			});
-		}
-		
-		MeshTransformsLocal::TransformSculptLayers(Mesh, 
-			[&Rotation, &RotationOrigin](const FVector3d& Pos) {return Rotation.RotateVector((Pos - RotationOrigin)) + RotationOrigin; }, 
-			[&Rotation](const FVector3d& Offset) { return Rotation.RotateVector(Offset); });
-	}
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		[&Rotation, &RotationOrigin](const FVector3d& Pos) {return Rotation.RotateVector((Pos - RotationOrigin)) + RotationOrigin; },
+		[&Rotation](const FVector3f& Normal) -> FVector3f { return (FVector3f)Rotation.RotateVector((FVector3d)Normal); },
+		[&Rotation](const FVector3f& Tangent) -> FVector3f { return (FVector3f)Rotation.RotateVector((FVector3d)Tangent); },
+		[&Rotation](const FVector3d& Offset) { return Rotation.RotateVector(Offset); },
+		TransformAttributes);
 }
 
-void MeshTransforms::ApplyTransform(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded)
+void MeshTransforms::ApplyTransform(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid)) 
-		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Position = Transform.TransformPosition(Position);
-			Mesh.SetVertex(vid, Position);
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Normal = (FVector3f)Transform.TransformNormal((FVector3d)Normal);
-				Mesh.SetVertexNormal(vid, Normal);
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
-		if (Normals)
-		{
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normal = (FVector3f)Transform.TransformNormal((FVector3d)Normal);
-					Normals->SetElement(ElemID, Normal);
-				}
-			});
-		}
-		if (Mesh.Attributes()->HasTangentSpace())
-		{
-			for (int32 TangentLayerIdx = 1; TangentLayerIdx < 3; ++TangentLayerIdx)
-			{
-				FDynamicMeshNormalOverlay* TangentLayer = Mesh.Attributes()->GetNormalLayer(TangentLayerIdx);
-				int NumTangents = TangentLayer->MaxElementID();
-				ParallelFor(NumTangents, [&](int ElemID)
-				{
-					if (TangentLayer->IsElement(ElemID))
-					{
-						FVector3f Tangent = TangentLayer->GetElement(ElemID);
-						Tangent = (FVector3f)Transform.TransformVector((FVector3d)Tangent);
-						TangentLayer->SetElement(ElemID, Normalized(Tangent));
-					}
-				});
-			}
-		}
-
-		MeshTransformsLocal::TransformSculptLayers(Mesh,
-			[&Transform](const FVector3d& Pos) {return Transform.TransformPosition(Pos); },
-			[&Transform](const FVector3d& Offset) { return Transform.TransformVector(Offset); });
-	}
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		[&Transform](const FVector3d& Pos) {return Transform.TransformPosition(Pos); },
+		[&Transform](const FVector3f& Normal) -> FVector3f { return (FVector3f)Transform.TransformNormal((FVector3d)Normal); },
+		[&Transform](const FVector3f& Tangent) -> FVector3f { return Normalized((FVector3f)Transform.TransformVector((FVector3d)Tangent)); },
+		[&Transform](const FVector3d& Offset) { return Transform.TransformVector(Offset); },
+		TransformAttributes);
 
 	if (bReverseOrientationIfNeeded && Transform.GetDeterminant() < 0)
 	{
@@ -333,66 +236,14 @@ void MeshTransforms::ApplyTransform(FDynamicMesh3& Mesh, const FTransformSRT3d& 
 
 
 
-void MeshTransforms::ApplyTransformInverse(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded)
+void MeshTransforms::ApplyTransformInverse(FDynamicMesh3& Mesh, const FTransformSRT3d& Transform, bool bReverseOrientationIfNeeded, ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid)) 
-		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Position = Transform.InverseTransformPosition(Position);
-			Mesh.SetVertex(vid, Position);
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Normal = (FVector3f)Transform.InverseTransformNormal((FVector3d)Normal);
-				Mesh.SetVertexNormal(vid, Normal);
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
-		if (Normals)
-		{
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normal = (FVector3f)Transform.InverseTransformNormal((FVector3d)Normal);
-					Normals->SetElement(ElemID, Normal);
-				}
-			});
-		}
-		if (Mesh.Attributes()->HasTangentSpace())
-		{
-			for (int32 TangentLayerIdx = 1; TangentLayerIdx < 3; ++TangentLayerIdx)
-			{
-				FDynamicMeshNormalOverlay* TangentLayer = Mesh.Attributes()->GetNormalLayer(TangentLayerIdx);
-				int NumTangents = TangentLayer->MaxElementID();
-				ParallelFor(NumTangents, [&](int ElemID)
-				{
-					if (TangentLayer->IsElement(ElemID))
-					{
-						FVector3f Tangent = TangentLayer->GetElement(ElemID);
-						Tangent = (FVector3f)Transform.InverseTransformVector((FVector3d)Tangent);
-						TangentLayer->SetElement(ElemID, Normalized(Tangent));
-					}
-				});
-			}
-		}
-		
-		MeshTransformsLocal::TransformSculptLayers(Mesh,
-			[&Transform](const FVector3d& Pos) {return Transform.InverseTransformPosition(Pos); },
-			[&Transform](const FVector3d& Offset) { return Transform.InverseTransformVector(Offset); });
-	}
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		[&Transform](const FVector3d& Pos) {return Transform.InverseTransformPosition(Pos); },
+		[&Transform](const FVector3f& Normal) -> FVector3f { return (FVector3f)Transform.InverseTransformNormal((FVector3d)Normal); },
+		[&Transform](const FVector3f& Tangent) -> FVector3f { return Normalized((FVector3f)Transform.InverseTransformVector((FVector3d)Tangent)); },
+		[&Transform](const FVector3d& Offset) { return Transform.InverseTransformVector(Offset); },
+		TransformAttributes);
 
 	if (bReverseOrientationIfNeeded && Transform.GetDeterminant() < 0)
 	{
@@ -415,113 +266,29 @@ void MeshTransforms::ApplyTransform(FDynamicMesh3& Mesh,
 	TFunctionRef<FVector3d(const FVector3d&)> PositionTransform,
 	TFunctionRef<FVector3f(const FVector3f&)> NormalTransform)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid))
+	ApplyTransform(Mesh, PositionTransform, NormalTransform, 
+		[](const FVector3f& T)->FVector3f 
 		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Position = PositionTransform(Position);
-			Mesh.SetVertex(vid, Position);
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Normal = NormalTransform(Normal);
-				Mesh.SetVertexNormal(vid, Normalized(Normal));
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
-		if (Normals)
-		{
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normal = NormalTransform(Normal);
-					Normals->SetElement(ElemID, Normalized(Normal));
-				}
-			});
-		}
-
-		FVector3d ZeroTransformed = PositionTransform(FVector::ZeroVector);
-		MeshTransformsLocal::TransformSculptLayers(Mesh,
-			[&PositionTransform](const FVector3d& Pos) {return PositionTransform(Pos); },
-			[&PositionTransform, ZeroTransformed](const FVector3d& Offset) { return PositionTransform(Offset) - ZeroTransformed; });
-	}
+			// we un-set the transform tangent flag, so this method should not be called
+			checkNoEntry();
+			return T;
+		},
+		// transform everything except tangents
+		~ETransformAttributes::Tangents);
 }
 
 void MeshTransforms::ApplyTransform(FDynamicMesh3& Mesh,
 	TFunctionRef<FVector3d(const FVector3d&)> PositionTransform,
 	TFunctionRef<FVector3f(const FVector3f&)> NormalTransform,
-	TFunctionRef<FVector3f(const FVector3f&)> TangentTransform)
+	TFunctionRef<FVector3f(const FVector3f&)> TangentTransform,
+	ETransformAttributes TransformAttributes)
 {
-	bool bVertexNormals = Mesh.HasVertexNormals();
-
-	int NumVertices = Mesh.MaxVertexID();
-	ParallelFor(NumVertices, [&](int vid)
-	{
-		if (Mesh.IsVertex(vid))
-		{
-			FVector3d Position = Mesh.GetVertex(vid);
-			Position = PositionTransform(Position);
-			Mesh.SetVertex(vid, Position);
-
-			if (bVertexNormals)
-			{
-				FVector3f Normal = Mesh.GetVertexNormal(vid);
-				Normal = NormalTransform(Normal);
-				Mesh.SetVertexNormal(vid, Normalized(Normal));
-			}
-		}
-	});
-
-	if (Mesh.HasAttributes())
-	{
-		FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
-		if (Normals)
-		{
-			int NumNormals = Normals->MaxElementID();
-			ParallelFor(NumNormals, [&](int ElemID)
-			{
-				if (Normals->IsElement(ElemID))
-				{
-					FVector3f Normal = Normals->GetElement(ElemID);
-					Normal = NormalTransform(Normal);
-					Normals->SetElement(ElemID, Normalized(Normal));
-				}
-			});
-		}
-		if (Mesh.Attributes()->HasTangentSpace())
-		{
-			for (int32 TangentLayerIdx = 1; TangentLayerIdx < 3; ++TangentLayerIdx)
-			{
-				FDynamicMeshNormalOverlay* TangentLayer = Mesh.Attributes()->GetNormalLayer(TangentLayerIdx);
-				int32 NumTangents = TangentLayer->MaxElementID();
-				ParallelFor(NumTangents, [&](int ElemID)
-				{
-					if (TangentLayer->IsElement(ElemID))
-					{
-						FVector3f Tangent = TangentLayer->GetElement(ElemID);
-						Tangent = TangentTransform(Tangent);
-						TangentLayer->SetElement(ElemID, Normalized(Tangent));
-					}
-				});
-			}
-		}
-		
-		FVector3d ZeroTransformed = PositionTransform(FVector::ZeroVector);
-		MeshTransformsLocal::TransformSculptLayers(Mesh,
-			[&PositionTransform](const FVector3d& Pos) {return PositionTransform(Pos); },
-			[&PositionTransform, ZeroTransformed](const FVector3d& Offset) { return PositionTransform(Offset) - ZeroTransformed; });
-	}
+	FVector3d ZeroTransformed = PositionTransform(FVector::ZeroVector);
+	MeshTransformsLocal::TransformMeshHelper(Mesh,
+		PositionTransform,
+		NormalTransform,
+		TangentTransform,
+		[&PositionTransform, ZeroTransformed](const FVector3d& Offset) { return PositionTransform(Offset) - ZeroTransformed; },
+		TransformAttributes);
 }
 
