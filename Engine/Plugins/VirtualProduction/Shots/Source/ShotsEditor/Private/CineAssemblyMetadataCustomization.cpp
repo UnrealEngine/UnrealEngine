@@ -199,5 +199,3 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 			];
 	}
 }
-
-#undef LOCTEXT_NAMESPACE
