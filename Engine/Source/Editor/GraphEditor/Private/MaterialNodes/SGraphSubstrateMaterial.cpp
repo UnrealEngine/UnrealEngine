@@ -28,7 +28,7 @@ enum class ESubstrateWidgetOutputType : uint8
 
 static EStyleColor GetSubstrateWidgetColor0() { return EStyleColor::AccentBlue;  }
 static EStyleColor GetSubstrateWidgetColor1() { return EStyleColor::AccentGreen;  }
-FLinearColor FSubstrateWidget::GetConnectionColor() { return FLinearColor(0.16, 0.015, 0.24) * 4.f; }
+FLinearColor FSubstrateWidget::GetConnectionColor() { return FLinearColor(0.16f, 0.015f, 0.24f) * 4.f; }
 
 bool FSubstrateWidget::HasInputSubstrateType(const UEdGraphPin* InPin)
 {
@@ -256,7 +256,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 						[
 							SNew(SErrorText)
 							.ErrorText(Message)
-							.BackgroundColor(FSlateColor(FLinearColor(0.65,0.25,0.05)))
+							.BackgroundColor(FSlateColor(FLinearColor(0.65f,0.25f,0.05f)))
 						];
 					}
 
@@ -273,7 +273,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 							[
 								SNew(SErrorText)
 								.ErrorText(Message)
-								.BackgroundColor(FSlateColor(FLinearColor(0.16, 0.015, 0.24)))
+								.BackgroundColor(FSlateColor(FLinearColor(0.16f, 0.015f, 0.24f)))
 							];
 						};
 
@@ -317,7 +317,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 			}
 
 			const EStyleColor Color = OverrideColor != EStyleColor::MAX ? OverrideColor : (bIsCurrent ? EStyleColor::AccentGreen : EStyleColor::AccentGray);
-			const FSlateColor SlateColor = OutputType == ESubstrateWidgetOutputType::Node ? FSlateColor(Color) : FSlateColor(FLinearColor(0.16, 0.015, 0.24));
+			const FSlateColor SlateColor = OutputType == ESubstrateWidgetOutputType::Node ? FSlateColor(Color) : FSlateColor(FLinearColor(0.16f, 0.015f, 0.24f));
 			auto BSDF = SNew(SErrorText)
 				.ErrorText(FText::FromString(BSDFDesc))
 				.BackgroundColor(SlateColor)

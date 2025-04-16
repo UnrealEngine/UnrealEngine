@@ -122,8 +122,8 @@ struct FAlignmentHelper
 					
 					for (FAlignmentData& Entry : AlignmentData)
 					{
-						int32 TargetProperty = Target - Entry.TargetOffset; 
-						FVector2f TargetPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+						float TargetProperty = Target - Entry.TargetOffset; 
+						FVector2f TargetPosition = Entry.Node->GetPosition();
 
 						if (Orientation == EOrientation::Orient_Horizontal)
 						{
@@ -180,7 +180,7 @@ private:
 			{
 				SumTotal += Entry.GetTarget();
 			}
-			return SumTotal / AlignmentData.Num();
+			return SumTotal / static_cast<float>(AlignmentData.Num());
 		}
 	}
 

@@ -494,6 +494,20 @@ public:
 	ENGINE_API virtual void BeginDestroy() override;
 	// End of UObject interface
 
+	// Helper conversions for the editor which typically expects the Node positions and sizes in floats instead of int32
+	float GetWidth() const { return static_cast<float>(NodeWidth); }
+	void SetWidth(float InWidth) { NodeWidth = UE::LWC::FloatToIntCastChecked<int32>(InWidth); }
+	float GetHeight() const { return static_cast<float>(NodeHeight); }
+	void SetHeight(float InHeight) { NodeHeight = UE::LWC::FloatToIntCastChecked<int32>(InHeight); }
+	float GetNodePosX() const { return static_cast<float>(NodePosX); }
+	void SetNodePosX(float InX) { NodePosX = UE::LWC::FloatToIntCastChecked<int32>(InX); }
+	float GetNodePosY() const { return static_cast<float>(NodePosY); }
+	void SetNodePosY(float InY) { NodePosY = UE::LWC::FloatToIntCastChecked<int32>(InY); }
+	FVector2f GetSize() const { return FVector2f(GetHeight(), GetWidth()); }
+	void SetSize(const FVector2f& InSize) { SetWidth(InSize.X); SetHeight(InSize.Y); }
+	FVector2f GetPosition() const { return FVector2f(GetNodePosX(), GetNodePosY()); }
+	void SetPosition(const FVector2f& InPosition) { SetNodePosX(InPosition.X); SetNodePosY(InPosition.Y); }
+
 	/** widget representing this node if it exists; Note: This is not safe to use in general and will be removed in the future, as there is no guarantee that only one graph editor/panel is viewing a given graph */
 	TWeakPtr<SGraphNode> DEPRECATED_NodeWidget;
 

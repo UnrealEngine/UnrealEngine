@@ -29,8 +29,8 @@ protected:
 	TMap<class UMaterialGraphNode_Knot*, bool> KnotToReversedDirectionMap;
 
 	bool ShouldChangeTangentForKnot(class UMaterialGraphNode_Knot* Knot);
-	bool GetAverageConnectedPosition(class UMaterialGraphNode_Knot* Knot, EEdGraphPinDirection Direction, FVector2D& OutPos) const;
-	bool FindPinCenter(UEdGraphPin* Pin, FVector2D& OutCenter) const;
+	bool GetAverageConnectedPosition(class UMaterialGraphNode_Knot* Knot, EEdGraphPinDirection Direction, FVector2f& OutPos) const;
+	bool FindPinCenter(UEdGraphPin* Pin, FVector2f& OutCenter) const;
 
 public:
 	FMaterialGraphConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraphObj);

@@ -236,7 +236,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 		SNew(SButton)
 		.ButtonStyle(FAppStyle::Get(), NAME_NoBorder)
 		.Visibility(this, &SGraphPin::GetPinStatusIconVisibility)
-		.ContentPadding(0)
+		.ContentPadding(0.0f)
 		.OnClicked(this, &SGraphPin::ClickedOnPinStatusIcon)
 		[
 			SNew(SImage)
@@ -278,7 +278,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 		{
 			TSharedPtr<SBox> ValueBox;
 			LabelAndValue->AddSlot()
-				.Padding(bIsInput ? FMargin(InArgs._SideToSideMargin, 0, 0, 0) : FMargin(0, 0, InArgs._SideToSideMargin, 0))
+				.Padding(bIsInput ? FMargin(InArgs._SideToSideMargin, 0.0f, 0.0f, 0.0f) : FMargin(0.0f, 0.0f, InArgs._SideToSideMargin, 0.0f))
 				.VAlign(VAlign_Center)
 				[
 					SAssignNew(ValueBox, SBox)
@@ -310,7 +310,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(0, 0, InArgs._SideToSideMargin, 0)
+			.Padding(0.0f, 0.0f, InArgs._SideToSideMargin, 0.0f)
 			[
 				PinWidgetRef
 			]
@@ -334,7 +334,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(InArgs._SideToSideMargin, 0, 0, 0)
+			.Padding(InArgs._SideToSideMargin, 0.0f, 0.0f, 0.0f)
 			[
 				PinWidgetRef
 			];
@@ -1399,13 +1399,7 @@ FText SGraphPin::GetTooltipText() const
 
 void SGraphPin::GetInteractiveTooltipLocation(FVector2D& InOutDesiredLocation) const
 {
-	FVector2f TempVector2f;
-	GetInteractiveTooltipLocation(TempVector2f);
-	InOutDesiredLocation = FVector2D(TempVector2f);
-}
-
-void SGraphPin::GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const
-{
+	FVector2f OutDesiredLocation = UE::Slate::CastToVector2f(InOutDesiredLocation);
 	TSharedPtr<SGraphNode> OwnerNode = OwnerNodePtr.Pin();
 	if (OwnerNode.IsValid())
 	{
@@ -1413,10 +1407,10 @@ void SGraphPin::GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) c
 		if (GraphPanel.IsValid())
 		{
 			// Reset to the pin's location in graph space.
-			InOutDesiredLocation = OwnerNode->GetPosition2f() + CachedNodeOffset;
-			
+			OutDesiredLocation = OwnerNode->GetPosition2f() + CachedNodeOffset;
+
 			// Shift the desired location to the right edge of the pin's geometry.
-			InOutDesiredLocation.X += GetTickSpaceGeometry().Size.X;
+			OutDesiredLocation.X += GetTickSpaceGeometry().Size.X;
 
 			// Align to the first entry in the inspector's tree view.
 			TSharedPtr<FPinValueInspectorTooltip> Inspector = ValueInspectorTooltip.Pin();
@@ -1428,22 +1422,33 @@ void SGraphPin::GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) c
 
 				if (Inspector->ValueInspectorWidget->ShouldShowSearchFilter())
 				{
-					InOutDesiredLocation.Y -= VerticalOffsetWithSearchFilter;
+					OutDesiredLocation.Y -= VerticalOffsetWithSearchFilter;
 				}
 				else
 				{
-					InOutDesiredLocation.Y -= VerticalOffsetWithoutSearchFilter;
+					OutDesiredLocation.Y -= VerticalOffsetWithoutSearchFilter;
 				}
 			}
 
 			// Convert our desired location from graph coordinates into panel space.
-			InOutDesiredLocation -= GraphPanel->GetViewOffset();
-			InOutDesiredLocation *= GraphPanel->GetZoomAmount();
+			OutDesiredLocation -= GraphPanel->GetViewOffset();
+			OutDesiredLocation *= GraphPanel->GetZoomAmount();
 
 			// Finally, convert the modified location from panel space into screen space.
-			InOutDesiredLocation = GraphPanel->GetTickSpaceGeometry().LocalToAbsolute(InOutDesiredLocation);
+			OutDesiredLocation = GraphPanel->GetTickSpaceGeometry().LocalToAbsolute(InOutDesiredLocation);
 		}
 	}
+
+	InOutDesiredLocation = FVector2D(OutDesiredLocation);
+}
+
+void SGraphPin::GetInteractiveTooltipLocation(FVector2f& InOutDesiredLocation) const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FVector2D TempVector2f = FVector2D(InOutDesiredLocation);
+	GetInteractiveTooltipLocation(TempVector2f);
+	InOutDesiredLocation = UE::Slate::CastToVector2f(TempVector2f);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool SGraphPin::IsEditingEnabled() const

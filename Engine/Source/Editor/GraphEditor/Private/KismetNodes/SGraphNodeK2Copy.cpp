@@ -91,7 +91,7 @@ public:
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), NAME_NoBorder)
 			.Visibility(this, &SCopyNodeGraphPin::GetPinStatusIconVisibility)
-			.ContentPadding(0)
+			.ContentPadding(0.0f)
 			.OnClicked(this, &SCopyNodeGraphPin::ClickedOnPinStatusIcon)
 			[
 				SNew(SImage)
@@ -117,7 +117,7 @@ public:
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(0, 0, InArgs._SideToSideMargin, 0)
+				.Padding(0.0f, 0.0f, InArgs._SideToSideMargin, 0.0f)
 				[
 					ActualPinWidget
 				]
@@ -141,7 +141,7 @@ public:
 			+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(InArgs._SideToSideMargin, 0, 0, 0)
+				.Padding(InArgs._SideToSideMargin, 0.0f, 0.0f, 0.0f)
 				[
 					ActualPinWidget
 				];

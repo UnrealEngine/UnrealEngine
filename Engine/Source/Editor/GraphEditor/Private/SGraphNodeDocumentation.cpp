@@ -80,8 +80,7 @@ void SGraphNodeDocumentation::Construct( const FArguments& InArgs, UEdGraphNode*
 		ZoomCurve = SpawnAnim.AddCurve( 0, 0.1f );
 		FadeCurve = SpawnAnim.AddCurve( 0.15f, 0.15f );
 	}
-	UserSize.X = InNode->NodeWidth;
-	UserSize.Y = InNode->NodeHeight;
+	UserSize = InNode->GetSize();
 	bUserIsDragging = false;
 	UpdateGraphNode();
 }
@@ -256,11 +255,10 @@ TSharedPtr<SWidget> SGraphNodeDocumentation::CreateDocumentationPage()
 			UserSize = GraphNodeDocumentationDefs::MaximumNodeSize;
 			ContentWidget->SlatePrepass();
 			DocumentationSize = ContentWidget->GetDesiredSize();
-			if( GraphNode->NodeWidth != 0.f && GraphNode->NodeHeight != 0.f )
+			if( GraphNode->NodeWidth != 0 && GraphNode->NodeHeight != 0 )
 			{
 				// restore node size
-				UserSize.X = GraphNode->NodeWidth;
-				UserSize.Y = GraphNode->NodeHeight;
+				UserSize = GraphNode->GetSize();
 			}
 			else
 			{
@@ -375,8 +373,8 @@ void SGraphNodeDocumentation::Tick( const FGeometry& AllottedGeometry, const dou
 	if( CachedDocumentationLink != GraphNode->GetDocumentationLink() ||
 		CachedDocumentationExcerpt != GraphNode->GetDocumentationExcerptName())
 	{
-		GraphNode->NodeWidth = 0.f;
-		GraphNode->NodeHeight = 0.f;
+		GraphNode->NodeWidth = 0;
+		GraphNode->NodeHeight = 0;
 		UpdateGraphNode();
 	}
 }

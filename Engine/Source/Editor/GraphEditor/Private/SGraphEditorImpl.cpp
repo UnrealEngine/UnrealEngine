@@ -73,15 +73,15 @@ struct FSlateBrush;
 
 #define LOCTEXT_NAMESPACE "GraphEditorModule"
 
-FVector2D GetNodeSize(const SGraphEditor& GraphEditor, const UEdGraphNode* Node)
+FVector2f GetNodeSize(const SGraphEditor& GraphEditor, const UEdGraphNode* Node)
 {
 	FSlateRect Rect;
 	if (GraphEditor.GetBoundsForNode(Node, Rect, 0.f))
 	{
-		return FVector2D(Rect.Right - Rect.Left, Rect.Bottom - Rect.Top);
+		return Rect.GetSize();
 	}
 
-	return FVector2D(Node->NodeWidth, Node->NodeHeight);
+	return Node->GetSize();
 }
 
 /////////////////////////////////////////////////////
@@ -860,7 +860,7 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 		]
 	];
 
-	GraphPanel->RestoreViewSettings(FVector2D::ZeroVector, -1);
+	GraphPanel->RestoreViewSettings(FVector2f::ZeroVector, -1.0f);
 
 	NotifyGraphChanged();
 }
@@ -1717,7 +1717,7 @@ void DistributeNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 {
 	// Sort the data
 	InData.Sort([](const FAlignmentData& A, const FAlignmentData& B) {
-		return A.TargetProperty + A.TargetOffset / 2 < B.TargetProperty + B.TargetOffset / 2;
+		return A.TargetProperty + FMath::RoundToInt(A.TargetOffset / 2) < B.TargetProperty + FMath::RoundToInt(B.TargetOffset / 2);
 	});
 
 	// Measure the available space
@@ -1727,8 +1727,8 @@ void DistributeNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 		TotalWidthOfNodes += InData[Index].TargetOffset;
 	}
 
-	const float SpaceToDistributeIn = InData.Last().TargetProperty - InData[0].GetTarget();
-	const float PaddingAmount = ((SpaceToDistributeIn - TotalWidthOfNodes) / (InData.Num() - 1));
+	const float SpaceToDistributeIn = static_cast<float>(InData.Last().TargetProperty) - InData[0].GetTarget();
+	const float PaddingAmount = ((SpaceToDistributeIn - TotalWidthOfNodes) / static_cast<float>(InData.Num() - 1));
 
 	float TargetPosition = InData[0].GetTarget() + PaddingAmount;
 
@@ -1747,7 +1747,7 @@ void DistributeNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 				{
 					FAlignmentData& Entry = InData[Index];
 
-					FVector2f Target2DPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+					FVector2f Target2DPosition = Entry.Node->GetPosition();
  
 					if (bIsHorizontal)
 					{
@@ -1773,7 +1773,7 @@ void DistributeNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 			FAlignmentData& Entry = InData[Index];
 
 			Entry.Node->Modify();
-			Entry.TargetProperty = TargetPosition;
+			Entry.TargetProperty = UE::LWC::FloatToIntCastChecked<int32>(TargetPosition);
 
 			TargetPosition = Entry.GetTarget() + PaddingAmount;
 		}
@@ -1824,18 +1824,18 @@ void StackNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 		return A.TargetProperty < B.TargetProperty;
 	});
 
-	float TargetPosition = InData[0].TargetProperty;
+	float TargetPosition = static_cast<float>(InData[0].TargetProperty);
 	float StackAxisPosition = 0.0f;
-	float PaddingAmount = SNodePanel::GetSnapGridSize();
+	float PaddingAmount = static_cast<float>(SNodePanel::GetSnapGridSize());
 
 	if (bIsHorizontal)
 	{
-		StackAxisPosition = InData[0].Node->NodePosY;
+		StackAxisPosition = InData[0].Node->GetNodePosY();
 		PaddingAmount *= 2.0f;
 	}
 	else
 	{
-		StackAxisPosition = InData[0].Node->NodePosX;
+		StackAxisPosition = InData[0].Node->GetNodePosX();
 	}
 
 	// Now set all the properties on the target
@@ -1852,7 +1852,7 @@ void StackNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 				{
 					FAlignmentData& Entry = InData[Index];
 
-					FVector2f AdjustedTargetPosition(Entry.Node->NodePosX, Entry.Node->NodePosY);
+					FVector2f AdjustedTargetPosition = Entry.Node->GetPosition();
 
 					if (bIsHorizontal)
 					{
@@ -1880,7 +1880,7 @@ void StackNodes(TArray<FAlignmentData>& InData, bool bIsHorizontal)
 			FAlignmentData& Entry = InData[Index];
 
 			Entry.Node->Modify();
-			Entry.TargetProperty = TargetPosition;
+			Entry.TargetProperty = UE::LWC::FloatToIntCastChecked<int32>(TargetPosition);
 
 			TargetPosition = Entry.GetTarget() + PaddingAmount;
 		}

@@ -162,8 +162,8 @@ TSharedRef<SWidget> SGraphPinStructInstance::GetEditContent()
 	StructureDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &SGraphPinStructInstance::PropertyValueChanged);
 
 	return SNew(SBox)
-		.MaxDesiredHeight(350)
-		.MinDesiredWidth(350)
+		.MaxDesiredHeight(350.0f)
+		.MinDesiredWidth(350.0f)
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))

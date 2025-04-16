@@ -191,10 +191,10 @@ TSharedRef<SWidget> SGraphPinClass::GenerateAssetPicker()
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
-			.MaxHeight(500)
+			.MaxHeight(500.0f)
 			[ 
 				SNew(SBorder)
-				.Padding(4)
+				.Padding(4.0f)
 				.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
 				[
 					ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateSP(this, &SGraphPinClass::OnPickedNewClass))

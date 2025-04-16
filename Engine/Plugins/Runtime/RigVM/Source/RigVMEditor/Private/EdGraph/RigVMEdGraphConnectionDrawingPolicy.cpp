@@ -174,9 +174,9 @@ bool FRigVMEdGraphConnectionDrawingPolicy::ShouldChangeTangentForReouteControlPo
 		}
 		else
 		{
-			FVector2D AverageLeftPin;
-			FVector2D AverageRightPin;
-			FVector2D CenterPin;
+			FVector2f AverageLeftPin;
+			FVector2f AverageRightPin;
+			FVector2f CenterPin;
 
 			const TArray<UEdGraphPin*>& Pins = Node->GetAllPins();
 
@@ -211,14 +211,14 @@ bool FRigVMEdGraphConnectionDrawingPolicy::ShouldChangeTangentForReouteControlPo
 }
 
 // Average of the positions of all pins connected to InPin
-bool FRigVMEdGraphConnectionDrawingPolicy::GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2D& OutPos) const
+bool FRigVMEdGraphConnectionDrawingPolicy::GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2f& OutPos) const
 {
-	FVector2D Result = FVector2D::ZeroVector;
+	FVector2f Result = FVector2f::ZeroVector;
 	int32 ResultCount = 0;
 
 	for (UEdGraphPin* LinkedPin : InPin->LinkedTo)
 	{
-		FVector2D CenterPoint;
+		FVector2f CenterPoint;
 		if (FindPinCenter(LinkedPin, /*out*/ CenterPoint))
 		{
 			Result += CenterPoint;

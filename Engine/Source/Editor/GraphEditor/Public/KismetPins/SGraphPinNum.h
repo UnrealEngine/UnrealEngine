@@ -28,8 +28,8 @@ protected:
 	virtual TSharedRef<SWidget>	GetDefaultValueWidget() override
 	{
 		return SNew(SBox)
-			.MinDesiredWidth(18)
-			.MaxDesiredWidth(400)
+			.MinDesiredWidth(18.0f)
+			.MaxDesiredWidth(400.0f)
 			[
 				SNew(SNumericEntryBox<NumericType>)
 				.EditableTextBoxStyle(FAppStyle::Get(), "Graph.EditableTextBox")

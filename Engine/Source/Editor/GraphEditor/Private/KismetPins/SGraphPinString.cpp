@@ -39,8 +39,8 @@ TSharedRef<SWidget>	SGraphPinString::GetDefaultValueWidget()
 	if (bIsMultiLine)
 	{
 		return SNew(SBox)
-			.MinDesiredWidth(18)
-			.MaxDesiredHeight(200)
+			.MinDesiredWidth(18.0f)
+			.MaxDesiredHeight(200.0f)
 			[
 				SNew(SMultiLineEditableTextBox)
 				.Style(FAppStyle::Get(), "Graph.EditableTextBox")
@@ -50,7 +50,7 @@ TSharedRef<SWidget>	SGraphPinString::GetDefaultValueWidget()
 				.IsReadOnly(this, &SGraphPinString::GetDefaultValueIsReadOnly)
 				.OnTextCommitted(this, &SGraphPinString::SetTypeInValue)
 				.ForegroundColor(FSlateColor::UseForeground())
-				.WrapTextAt(400)
+				.WrapTextAt(400.0f)
 				.ModiferKeyForNewLine(EModifierKey::Shift)
 			];
 	}
@@ -63,8 +63,8 @@ TSharedRef<SWidget>	SGraphPinString::GetDefaultValueWidget()
 		}
 
 		return SNew(SBox)
-			.MinDesiredWidth(18)
-			.MaxDesiredWidth(400)
+			.MinDesiredWidth(18.0f)
+			.MaxDesiredWidth(400.0f)
 			[
 				SNew(SEditableTextBox)
 					.Style(FAppStyle::Get(), "Graph.EditableTextBox")
@@ -187,8 +187,8 @@ TSharedPtr<SWidget> SGraphPinString::TryBuildComboBoxWidget()
 	});
 
 	return SNew(SBox)
-		.MinDesiredWidth(18)
-		.MaxDesiredWidth(400)
+		.MinDesiredWidth(18.0f)
+		.MaxDesiredWidth(400.0f)
 		[
 			SNew(SSearchableComboBox)
 				.OptionsSource(&ComboBoxOptions)

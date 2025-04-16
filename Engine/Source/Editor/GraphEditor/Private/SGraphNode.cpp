@@ -83,7 +83,7 @@ void SNodeTitle::Construct(const FArguments& InArgs, UEdGraphNode* InNode)
 
 	StyleSet = InArgs._StyleSet;
 
-	CachedSize = FVector2D::ZeroVector;
+	CachedSize = FVector2f::ZeroVector;
 
 	// If the user set the text, use it, otherwise use the node title by default
 	if(InArgs._Text.IsSet())
@@ -129,7 +129,7 @@ FText SNodeTitle::GetHeadTitle() const
 	return (GraphNode.IsValid() && GraphNode->GetCanRenameNode()) ? GraphNode->GetNodeTitle(ENodeTitleType::EditableTitle) : CachedHeadTitle;
 }
 
-FVector2D SNodeTitle::GetTitleSize() const
+UE::Slate::FDeprecateVector2DResult SNodeTitle::GetTitleSize() const
 {
 	return CachedSize;
 }
@@ -494,7 +494,7 @@ void SGraphNode::OnToolTipClosing()
 
 void SGraphNode::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	CachedUnscaledPosition = FVector2D(AllottedGeometry.AbsolutePosition/AllottedGeometry.Scale);
+	CachedUnscaledPosition = AllottedGeometry.AbsolutePosition/AllottedGeometry.Scale;
 
 	SNodePanel::SNode::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
@@ -585,8 +585,7 @@ void SGraphNode::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, boo
 		{
 			NodeFilter.Add( SharedThis( this ) );
 			GraphNode->Modify(bMarkDirty);
-			GraphNode->NodePosX = NewPosition.X;
-			GraphNode->NodePosY = NewPosition.Y;
+			GraphNode->SetPosition(NewPosition);
 		}
 	}
 }
@@ -594,7 +593,7 @@ void SGraphNode::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilter, boo
 /** @return the Node's position within the graph */
 FVector2f SGraphNode::GetPosition2f() const
 {
-	return FVector2f( GraphNode->NodePosX, GraphNode->NodePosY );
+	return GraphNode->GetPosition();
 }
 
 FString SGraphNode::GetEditableNodeTitle() const
@@ -1410,7 +1409,7 @@ SGraphNode::SGraphNode()
 	, bProvidedComplexTooltip(false)
 	, bRenameIsPending( false )
 	, ErrorColor( FLinearColor::White )
-	, CachedUnscaledPosition( FVector2D::ZeroVector )
+	, CachedUnscaledPosition( FVector2f::ZeroVector )
 	, Settings( GetDefault<UGraphEditorSettings>() )
 {
 	// Set up animation
@@ -1438,47 +1437,46 @@ void SGraphNode::PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TShared
 void SGraphNode::PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, TSet<UEdGraphNode*>& PreviousNodes, TSet<UEdGraphNode*>& NextNodes, float HeightAboveWire) const
 {
 	// Find the previous position centroid
-	FVector2D PrevPos(0.0f, 0.0f);
+	FVector2f PrevPos(0.0f, 0.0f);
 	for (auto NodeIt = PreviousNodes.CreateConstIterator(); NodeIt; ++NodeIt)
 	{
 		UEdGraphNode* PreviousNode = *NodeIt;
-		const FVector2D CornerPos(PreviousNode->NodePosX, PreviousNode->NodePosY);
+		const FVector2f CornerPos = PreviousNode->GetPosition();
 		PrevPos += CornerPos + NodeToWidgetLookup.FindChecked(PreviousNode)->GetDesiredSize() * 0.5f;
 	}
 
 	// Find the next position centroid
-	FVector2D NextPos(0.0f, 0.0f);
+	FVector2f NextPos(0.0f, 0.0f);
 	for (auto NodeIt = NextNodes.CreateConstIterator(); NodeIt; ++NodeIt)
 	{
 		UEdGraphNode* NextNode = *NodeIt;
-		const FVector2D CornerPos(NextNode->NodePosX, NextNode->NodePosY);
+		const FVector2f CornerPos = NextNode->GetPosition();
 		NextPos += CornerPos + NodeToWidgetLookup.FindChecked(NextNode)->GetDesiredSize() * 0.5f;
 	}
 
 	PositionThisNodeBetweenOtherNodes(PrevPos, NextPos, HeightAboveWire);
 }
 
-void SGraphNode::PositionThisNodeBetweenOtherNodes(const FVector2D& PrevPos, const FVector2D& NextPos, float HeightAboveWire) const
+void SGraphNode::PositionThisNodeBetweenOtherNodes(const FVector2f& PrevPos, const FVector2f& NextPos, float HeightAboveWire) const
 {
-	const FVector2D DesiredNodeSize = GetDesiredSize();
+	const FVector2f DesiredNodeSize = GetDesiredSize();
 
-	FVector2D DeltaPos(NextPos - PrevPos);
+	FVector2f DeltaPos(NextPos - PrevPos);
 	if (DeltaPos.IsNearlyZero())
 	{
-		DeltaPos = FVector2D(10.0f, 0.0f);
+		DeltaPos = FVector2f(10.0f, 0.0f);
 	}
 
-	const FVector2D Normal = FVector2D(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
+	const FVector2f Normal = FVector2f(DeltaPos.Y, -DeltaPos.X).GetSafeNormal();
 
-	const FVector2D SlidingCapsuleBias = FVector2D::ZeroVector;//(0.5f * FMath::Sin(Normal.X * (float)HALF_PI) * DesiredNodeSize.X, 0.0f);
+	const FVector2f SlidingCapsuleBias = FVector2f::ZeroVector;//(0.5f * FMath::Sin(Normal.X * (float)HALF_PI) * DesiredNodeSize.X, 0.0f);
 
-	const FVector2D NewCenter = PrevPos + (0.5f * DeltaPos) + (HeightAboveWire * Normal) + SlidingCapsuleBias;
+	const FVector2f NewCenter = PrevPos + (0.5f * DeltaPos) + (HeightAboveWire * Normal) + SlidingCapsuleBias;
 
 	// Now we need to adjust the new center by the node size and zoom factor
-	const FVector2D NewCorner = NewCenter - (0.5f * DesiredNodeSize);
+	const FVector2f NewCorner = NewCenter - (0.5f * DesiredNodeSize);
 
-	GraphNode->NodePosX = NewCorner.X;
-	GraphNode->NodePosY = NewCorner.Y;
+	GraphNode->SetPosition(NewCorner);
 }
 
 FText SGraphNode::GetErrorMsgToolTip() const

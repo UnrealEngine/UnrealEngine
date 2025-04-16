@@ -34,13 +34,13 @@ FMaterialGraphConnectionDrawingPolicy::FMaterialGraphConnectionDrawingPolicy(int
 {
 	// Don't want to draw ending arrowheads
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 
 	// Still need to be able to perceive the graph while dragging connectors, esp over comment boxes
 	HoverDeemphasisDarkFraction = 0.4f;
 }
 
-bool FMaterialGraphConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVector2D& OutCenter) const
+bool FMaterialGraphConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVector2f& OutCenter) const
 {
 	if (const TSharedPtr<SGraphPin>* pPinWidget = PinToPinWidgetMap.Find(Pin))
 	{
@@ -54,15 +54,15 @@ bool FMaterialGraphConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVec
 	return false;
 }
 
-bool FMaterialGraphConnectionDrawingPolicy::GetAverageConnectedPosition(class UMaterialGraphNode_Knot* Knot, EEdGraphPinDirection Direction, FVector2D& OutPos) const
+bool FMaterialGraphConnectionDrawingPolicy::GetAverageConnectedPosition(class UMaterialGraphNode_Knot* Knot, EEdGraphPinDirection Direction, FVector2f& OutPos) const
 {
-	FVector2D Result = FVector2D::ZeroVector;
+	FVector2f Result = FVector2f::ZeroVector;
 	int32 ResultCount = 0;
 
 	UEdGraphPin* Pin = (Direction == EGPD_Input) ? Knot->GetInputPin() : Knot->GetOutputPin();
 	for (UEdGraphPin* LinkedPin : Pin->LinkedTo)
 	{
-		FVector2D CenterPoint;
+		FVector2f CenterPoint;
 		if (FindPinCenter(LinkedPin, /*out*/ CenterPoint))
 		{
 			Result += CenterPoint;
@@ -72,7 +72,7 @@ bool FMaterialGraphConnectionDrawingPolicy::GetAverageConnectedPosition(class UM
 
 	if (ResultCount > 0)
 	{
-		OutPos = Result * (1.0f / ResultCount);
+		OutPos = Result * (1.0f / static_cast<float>(ResultCount));
 		return true;
 	}
 	else
@@ -91,9 +91,9 @@ bool FMaterialGraphConnectionDrawingPolicy::ShouldChangeTangentForKnot(UMaterial
 	{
 		bool bPinReversed = false;
 
-		FVector2D AverageLeftPin;
-		FVector2D AverageRightPin;
-		FVector2D CenterPin;
+		FVector2f AverageLeftPin;
+		FVector2f AverageRightPin;
+		FVector2f CenterPin;
 		bool bCenterValid = FindPinCenter(Knot->GetOutputPin(), /*out*/ CenterPin);
 		bool bLeftValid = GetAverageConnectedPosition(Knot, EGPD_Input, /*out*/ AverageLeftPin);
 		bool bRightValid = GetAverageConnectedPosition(Knot, EGPD_Output, /*out*/ AverageRightPin);

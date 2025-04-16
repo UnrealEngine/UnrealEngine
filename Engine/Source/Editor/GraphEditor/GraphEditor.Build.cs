@@ -6,7 +6,10 @@ public class GraphEditor : ModuleRules
 {
 	public GraphEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-        PublicIncludePathModuleNames.AddRange(
+		// Enable truncation warnings in this module
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+
+		PublicIncludePathModuleNames.AddRange(
             new string[] {                
 				"ClassViewer",
 				"StructViewer",

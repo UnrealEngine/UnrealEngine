@@ -107,15 +107,15 @@ protected:
 
 		return
 			SNew(SBox)
-			.WidthOverride(280)
+			.WidthOverride(280.0f)
 			[
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
 				.AutoHeight()
-				.MaxHeight(500)
+				.MaxHeight(500.0f)
 				[ 
 					SNew(SBorder)
-					.Padding(4)
+					.Padding(4.0f)
 					.BorderImage( FAppStyle::GetBrush("ToolPanel.GroupBorder") )
 					[
 						ClassViewerModule.CreateClassViewer(Options, FOnClassPicked::CreateSP(this, &SGraphPinActorBasedBlueprintClass::OnClassPicked))

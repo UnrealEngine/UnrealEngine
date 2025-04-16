@@ -52,7 +52,7 @@ void SPinComboBox::Construct( const FArguments& InArgs )
 	this->ChildSlot
 	[
 		SAssignNew( ComboButton, SComboButton )
-		.ContentPadding(3)
+		.ContentPadding(3.0f)
 		.MenuPlacement(MenuPlacement_BelowAnchor)
 		.ButtonContent()
 		[
@@ -69,7 +69,7 @@ void SPinComboBox::Construct( const FArguments& InArgs )
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-			.Padding(0) // No padding here so that the inner box controls matching width with padding
+			.Padding(0.0f) // No padding here so that the inner box controls matching width with padding
 			[
 				SNew(SBox)
 				.MaxDesiredHeight(450.0f)

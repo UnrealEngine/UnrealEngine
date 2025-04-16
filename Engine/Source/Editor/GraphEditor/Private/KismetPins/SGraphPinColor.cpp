@@ -40,7 +40,7 @@ TSharedRef<SWidget>	SGraphPinColor::GetDefaultValueWidget()
 		.BorderImage( FAppStyle::GetBrush("FilledBorder") )
 		.Visibility( this, &SGraphPin::GetDefaultValueVisibility )
 		.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
-		.Padding(1)
+		.Padding(1.0f)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()

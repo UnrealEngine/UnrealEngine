@@ -31,12 +31,12 @@ void SGraphEditorActionMenu::Construct( const FArguments& InArgs )
 	// Build the widget layout
 	SBorder::Construct( SBorder::FArguments()
 		.BorderImage( FAppStyle::GetBrush("Menu.Background") )
-		.Padding(5)
+		.Padding(5.0f)
 		[
 			// Achieving fixed width by nesting items within a fixed width box.
 			SNew(SBox)
-			.WidthOverride(400)
-			.HeightOverride(400)
+			.WidthOverride(400.0f)
+			.HeightOverride(400.0f)
 			[
 				SAssignNew(GraphActionMenu, SGraphActionMenu)
 				.OnActionSelected(this, &SGraphEditorActionMenu::OnActionSelected)

@@ -350,7 +350,7 @@ void SGraphNodeK2CreateDelegate::CreateBelowPinControls(TSharedPtr<SVerticalBox>
 				.OptionsSource(&FunctionOptionList)
 				.OnGenerateWidget(this, &SGraphNodeK2CreateDelegate::MakeFunctionOptionComboWidget)
 				.OnSelectionChanged(this, &SGraphNodeK2CreateDelegate::OnFunctionSelected)
-				.ContentPadding(2)
+				.ContentPadding(2.0f)
 				.MaxListHeight(200.0f)
 				.Content()
 				[

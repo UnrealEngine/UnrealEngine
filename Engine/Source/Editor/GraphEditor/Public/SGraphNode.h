@@ -89,7 +89,7 @@ public:
 	FText GetHeadTitle() const;
 
 	/** Get the size of this title the last time it was drawn */
-	FVector2D GetTitleSize() const;
+	UE::Slate::FDeprecateVector2DResult GetTitleSize() const;
 
 	/** Mark the cached title dirty */
 	void MarkDirty();
@@ -107,7 +107,7 @@ protected:
 	TAttribute< FText > TitleText;
 
 	/** The cached size of the title */
-	FVector2D CachedSize;
+	FVector2f CachedSize;
 
 protected:
 	// Gets the expected node title
@@ -265,7 +265,7 @@ public:
 	void NotifyDisallowedPinConnection(const class UEdGraphPin* PinA, const class UEdGraphPin* PinB) const;
 
 	/** Gets the unscaled position of the node from the last tick */
-	FVector2D GetUnscaledPosition() const {return CachedUnscaledPosition;}
+	UE::Slate::FDeprecateVector2DResult GetUnscaledPosition() const {return CachedUnscaledPosition;}
 
 	/** Returns the current Node LOD or Highest LOD if unable to query */
 	EGraphRenderingLOD::Type GetCurrentLOD() const;
@@ -293,7 +293,7 @@ protected:
 
 	void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, UEdGraphNode* PreviousNode, UEdGraphNode* NextNode, float HeightAboveWire) const;
 	void PositionThisNodeBetweenOtherNodes(const TMap< UObject*, TSharedRef<SNode> >& NodeToWidgetLookup, TSet<UEdGraphNode*>& PreviousNodes, TSet<UEdGraphNode*>& NextNodes, float HeightAboveWire) const;
-	void PositionThisNodeBetweenOtherNodes(const FVector2D& PrevPos, const FVector2D& NextPos, float HeightAboveWire) const;
+	void PositionThisNodeBetweenOtherNodes(const FVector2f& PrevPos, const FVector2f& NextPos, float HeightAboveWire) const;
 
 	/**
 	 * Check whether drag and drop functionality is permitted on the given node 
@@ -484,7 +484,7 @@ protected:
 
 
 	/** Caches true position of node */
-	FVector2D CachedUnscaledPosition;
+	FVector2f CachedUnscaledPosition;
 
 	/** Cached icon color for the node */
 	FLinearColor IconColor;

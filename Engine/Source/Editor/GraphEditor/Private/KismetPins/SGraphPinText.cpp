@@ -113,7 +113,7 @@ TSharedRef<SWidget>	SGraphPinText::GetDefaultValueWidget()
 		.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
 		.ForegroundColor(FSlateColor::UseForeground())
 		.IsEnabled(this, &SGraphPin::GetDefaultValueIsEditable)
-		.WrapTextAt(400)
+		.WrapTextAt(400.0f)
 		.MinDesiredWidth(18.0f)
-		.MaxDesiredHeight(200);
+		.MaxDesiredHeight(200.0f);
 }

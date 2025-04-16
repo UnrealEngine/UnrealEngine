@@ -48,7 +48,7 @@ FKismetConnectionDrawingPolicy::FKismetConnectionDrawingPolicy(int32 InBackLayer
 {
 	// Don't want to draw ending arrowheads
 	ArrowImage = nullptr;
-	ArrowRadius = FVector2D::ZeroVector;
+	ArrowRadius = FVector2f::ZeroVector;
 
 	// But we do want to draw midpoint arrowheads
 	if (GetDefault<UBlueprintEditorSettings>()->bDrawMidpointArrowsInBlueprints)
@@ -212,7 +212,7 @@ void FKismetConnectionDrawingPolicy::BuildExecutionRoadmap()
 	{
 		double& ObservationTime = SequentialNodeTimes[i];
 
-		const float PositionRatio = (SequentialNodeTimes.Num() - i) * InvNumNodes;
+		const float PositionRatio = static_cast<float>(SequentialNodeTimes.Num() - i) * InvNumNodes;
 		const float PositionBonus = FMath::Pow(PositionRatio, TracePositionExponent) * TracePositionBonusPeriod;
 		ObservationTime += PositionBonus;
 
@@ -382,7 +382,7 @@ FKismetConnectionDrawingPolicy::FTimePair const* FKismetConnectionDrawingPolicy:
 	return FoundExecPath;
 }
 
-bool FKismetConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVector2D& OutCenter) const
+bool FKismetConnectionDrawingPolicy::FindPinCenter(UEdGraphPin* Pin, FVector2f& OutCenter) const
 {
 	if (const TSharedPtr<SGraphPin>* pPinWidget = PinToPinWidgetMap.Find(Pin))
 	{
@@ -411,15 +411,15 @@ UObject* FKismetConnectionDrawingPolicy::GetObjectBeingDebugged(UBlueprint* Targ
 	return ActiveObject;
 }
 
-bool FKismetConnectionDrawingPolicy::GetAverageConnectedPosition(class UK2Node_Knot* Knot, EEdGraphPinDirection Direction, FVector2D& OutPos) const
+bool FKismetConnectionDrawingPolicy::GetAverageConnectedPosition(class UK2Node_Knot* Knot, EEdGraphPinDirection Direction, FVector2f& OutPos) const
 {
-	FVector2D Result = FVector2D::ZeroVector;
+	FVector2f Result = FVector2f::ZeroVector;
 	int32 ResultCount = 0;
 
 	UEdGraphPin* Pin = (Direction == EGPD_Input) ? Knot->GetInputPin() : Knot->GetOutputPin();
 	for (UEdGraphPin* LinkedPin : Pin->LinkedTo)
 	{
-		FVector2D CenterPoint;
+		FVector2f CenterPoint;
 		if (FindPinCenter(LinkedPin, /*out*/ CenterPoint))
 		{
 			Result += CenterPoint;
@@ -429,7 +429,7 @@ bool FKismetConnectionDrawingPolicy::GetAverageConnectedPosition(class UK2Node_K
 
 	if (ResultCount > 0)
 	{
-		OutPos = Result * (1.0f / ResultCount);
+		OutPos = Result * (1.0f / static_cast<float>(ResultCount));
 		return true;
 	}
 	else
@@ -448,9 +448,9 @@ bool FKismetConnectionDrawingPolicy::ShouldChangeTangentForKnot(UK2Node_Knot* Kn
 	{
 		bool bPinReversed = false;
 
-		FVector2D AverageLeftPin;
-		FVector2D AverageRightPin;
-		FVector2D CenterPin;
+		FVector2f AverageLeftPin;
+		FVector2f AverageRightPin;
+		FVector2f CenterPin;
 		bool bCenterValid = FindPinCenter(Knot->GetOutputPin(), /*out*/ CenterPin);
 		bool bLeftValid = GetAverageConnectedPosition(Knot, EGPD_Input, /*out*/ AverageLeftPin);
 		bool bRightValid = GetAverageConnectedPosition(Knot, EGPD_Output, /*out*/ AverageRightPin);

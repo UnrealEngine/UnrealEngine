@@ -85,8 +85,7 @@ void SGraphNodeComment::Construct(const FArguments& InArgs, UEdGraphNode_Comment
 	this->UpdateGraphNode();
 
 	// Pull out sizes
-	UserSize.X = InNode->NodeWidth;
-	UserSize.Y = InNode->NodeHeight;
+	UserSize = InNode->GetSize();
 
 	// Cache desired size so we cull correctly. We can do this as our ComputeDesiredSize ignores the layout scale.
 	CacheDesiredSize(1.0f);
@@ -136,7 +135,7 @@ void SGraphNodeComment::OnDragEnter( const FGeometry& MyGeometry, const FDragDro
 
 float SGraphNodeComment::GetWrapAt() const
 {
-	return (float)(CachedWidth - 32.0f);
+	return static_cast<float>(CachedWidth) - 32.0f;
 }
 
 bool SGraphNodeComment::IsNameReadOnly() const
@@ -167,8 +166,8 @@ void SGraphNodeComment::UpdateGraphNode()
 	CachedFontSize = CommentNode->GetFontSize();
 
 	CommentStyle = FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("Graph.CommentBlock.TitleInlineEditableText");
-	CommentStyle.EditableTextBoxStyle.TextStyle.Font.Size = CachedFontSize;
-	CommentStyle.TextStyle.Font.Size = CachedFontSize;
+	CommentStyle.EditableTextBoxStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
+	CommentStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
 
 	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
@@ -404,8 +403,7 @@ void SGraphNodeComment::MoveTo( const FVector2f& NewPosition, FNodeSet& NodeFilt
 					{
 						NodeFilter.Add(Node->DEPRECATED_NodeWidget.Pin());
 						Node->Modify(bMarkDirty);
-						Node->NodePosX += PositionDelta.X;
-						Node->NodePosY += PositionDelta.Y;
+						Node->SetPosition(Node->GetPosition() + PositionDelta);
 					}
 				}
 			}

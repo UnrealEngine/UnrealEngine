@@ -137,7 +137,7 @@ TSharedRef<SWidget>	SGraphPinIntegerSlider::GetDefaultValueWidget()
 		};
 
 		return SNew(SComboButton)
-			.ContentPadding(3)
+			.ContentPadding(3.0f)
 			.MenuPlacement(MenuPlacement_BelowAnchor)
 			.Visibility(this, &SGraphPin::GetDefaultValueVisibility)
 			.ButtonContent()

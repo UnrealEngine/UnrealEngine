@@ -53,7 +53,7 @@ protected:
 		
 		return SNew(SBox)
 			.MinDesiredWidth(MinDesiredBoxWidth)
-			.MaxDesiredWidth(400)
+			.MaxDesiredWidth(400.0f)
 			[
 				SNew(SNumericEntryBox<NumericType>)
 				.EditableTextBoxStyle(FAppStyle::Get(), "Graph.EditableTextBox")
@@ -164,7 +164,7 @@ private:
 	FProperty* PinProperty;
 	NumericType LastSliderCommittedValue;
 	NumericType SliderValue;
-	float MinDesiredBoxWidth = 0;
+	float MinDesiredBoxWidth = 0.0f;
 	bool bIsUsingSlider = false;
 	bool bShouldShowDisabledWhenConnected = false;
 };

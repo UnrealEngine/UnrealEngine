@@ -786,24 +786,25 @@ FReply SGraphPanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InK
 		const bool bIsModifierActive = InKeyEvent.IsCommandDown() || InKeyEvent.IsAltDown() || InKeyEvent.IsShiftDown() || InKeyEvent.IsControlDown();
 		if (!bIsModifierActive)
 		{
+			const float SnapGridSize = static_cast<float>(GetSnapGridSize());
 			if( InKeyEvent.GetKey() == EKeys::Up || InKeyEvent.GetKey() == EKeys::NumPadEight )
 			{
-				UpdateSelectedNodesPositions(FVector2f(0.0f,-1.0f * GetSnapGridSize()));
+				UpdateSelectedNodesPositions(FVector2f(0.0f,-1.0f * SnapGridSize));
 				return FReply::Handled();
 			}
 			if( InKeyEvent.GetKey() == EKeys::Down || InKeyEvent.GetKey() == EKeys::NumPadTwo )
 			{
-				UpdateSelectedNodesPositions(FVector2f(0.0f,GetSnapGridSize()));
+				UpdateSelectedNodesPositions(FVector2f(0.0f, SnapGridSize));
 				return FReply::Handled();
 			}
 			if( InKeyEvent.GetKey() == EKeys::Right || InKeyEvent.GetKey() == EKeys::NumPadSix )
 			{
-				UpdateSelectedNodesPositions(FVector2f(GetSnapGridSize(),0.0f));
+				UpdateSelectedNodesPositions(FVector2f(SnapGridSize,0.0f));
 				return FReply::Handled();
 			}
 			if( InKeyEvent.GetKey() == EKeys::Left || InKeyEvent.GetKey() == EKeys::NumPadFour )
 			{
-				UpdateSelectedNodesPositions(FVector2f(-1.0f * GetSnapGridSize(),0.0f));
+				UpdateSelectedNodesPositions(FVector2f(-1.0f * SnapGridSize,0.0f));
 				return FReply::Handled();
 			}
 		}
@@ -1369,7 +1370,7 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 	else if (Operation->IsOfType<FGraphNodeDragDropOp>())
 	{
 		TSharedPtr<FGraphNodeDragDropOp> NodeDropOp = StaticCastSharedPtr<FGraphNodeDragDropOp>(Operation);
-		NodeDropOp->OnPerformDropToGraph.ExecuteIfBound(NodeDropOp, GraphObj, FVector2D(NodeAddPosition), FVector2D(DragDropEvent.GetScreenSpacePosition()));
+		NodeDropOp->OnPerformDropToGraphAtLocation.ExecuteIfBound(NodeDropOp, GraphObj, NodeAddPosition, DragDropEvent.GetScreenSpacePosition());
 		return FReply::Handled();
 	}
 	else
@@ -1488,7 +1489,7 @@ void SGraphPanel::MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* c
 	{
 		static int32 RoundToGrid(int32 Value, int32 GridSize)
 		{
-			return FMath::RoundToInt(static_cast<float>(Value) / GridSize) * GridSize;
+			return FMath::RoundToInt(static_cast<float>(Value) / static_cast<float>(GridSize)) * GridSize;
 		}
 
 		// The standard SnapToGrid() will floor values, but this will round them instead
@@ -1598,8 +1599,7 @@ void SGraphPanel::MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* c
 				// Extra safety in case this was called from within a timer
 				if (IsValid(SpawnedNode))
 				{
-					SpawnedNode->NodePosX += Delta.X;
-					SpawnedNode->NodePosY += Delta.Y;
+					SpawnedNode->SetPosition(SpawnedNode->GetPosition() + Delta);
 
 					// Note: Not using the standard SnapToGrid() on purpose since we actually want to be as close
 					// to the user's dragged location as possible, and flooring ends up with noticeably more error
@@ -1767,7 +1767,7 @@ TSharedPtr<SWidget> SGraphPanel::SummonContextMenu(const UE::Slate::FDeprecateVe
 void SGraphPanel::SummonCreateNodeMenuFromUICommand(uint32 NumNodesAdded)
 {
 	FVector2f WhereToSummonMenu = LastPointerEvent.GetScreenSpacePosition();
-	const float AdditionalOffset = 1.0f + (NumNodesAdded * GetDefault<UGraphEditorSettings>()->PaddingAutoCollateIncrement);
+	const float AdditionalOffset = 1.0f + (static_cast<float>(NumNodesAdded) * GetDefault<UGraphEditorSettings>()->PaddingAutoCollateIncrement);
 	FVector2f WhereToAddNode = PastePosition + AdditionalOffset;
 
 	TSharedPtr<SGraphNode> NodeUnderMouse = GetGraphNodeUnderMouse(LastPointerGeometry, LastPointerEvent);
@@ -1810,7 +1810,7 @@ void SGraphPanel::AttachGraphEvents(TSharedPtr<SGraphNode> CreatedSubNode)
 bool SGraphPanel::GetBoundsForNode(const UObject* InNode, FVector2D& MinCorner, FVector2D& MaxCorner, float Padding) const
 {
 	FVector2f TempMinCorner, TempMaxCorner;
-	bool bRetVal = GetBoundsForNode(InNode, TempMinCorner, TempMaxCorner, Padding);
+	bool bRetVal = SNodePanel::GetBoundsForNode(InNode, TempMinCorner, TempMaxCorner, Padding);
 	MinCorner = FVector2D(TempMinCorner);
 	MaxCorner = FVector2D(TempMaxCorner);
 
@@ -1818,7 +1818,14 @@ bool SGraphPanel::GetBoundsForNode(const UObject* InNode, FVector2D& MinCorner, 
 }
 bool SGraphPanel::GetBoundsForNode(const UObject* InNode, FVector2f& MinCorner, FVector2f& MaxCorner, float Padding) const
 {
-	return SNodePanel::GetBoundsForNode(InNode, MinCorner, MaxCorner, Padding);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FVector2D TempMinCorner, TempMaxCorner;
+	bool bRetVal = GetBoundsForNode(InNode, TempMinCorner, TempMaxCorner, Padding);
+	MinCorner = UE::Slate::CastToVector2f(TempMinCorner);
+	MaxCorner = UE::Slate::CastToVector2f(TempMaxCorner);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return bRetVal;
 }
 
 class FConnectionAligner
@@ -1900,7 +1907,7 @@ private:
 			float AlignmentDelta = 0.f;
 			for (const FPinPair& Pins : NodeToPins.Value)
 			{
-				AlignmentDelta += (Node->NodePosY + Pins.SrcPin->GetNodeOffset().Y) - (NodeToPins.Key->NodePosY + Pins.DstPin->GetNodeOffset().Y);
+				AlignmentDelta += (Node->GetNodePosY() + Pins.SrcPin->GetNodeOffset().Y) - (NodeToPins.Key->GetNodePosY() + Pins.DstPin->GetNodeOffset().Y);
 			}
 
 			UEdGraph* GraphObj = NodeToPins.Key->GetGraph();
@@ -1909,8 +1916,8 @@ private:
 
 			const UEdGraphSchema* Schema = GraphObj->GetSchema();
 
-			float NewNodePosY = NodeToPins.Key->NodePosY + (AlignmentDelta / NodeToPins.Value.Num());
-			Schema->SetNodePosition(NodeToPins.Key, FVector2f(NodeToPins.Key->NodePosX, NewNodePosY));
+			float NewNodePosY = NodeToPins.Key->GetNodePosY() + (AlignmentDelta / static_cast<float>(NodeToPins.Value.Num()));
+			Schema->SetNodePosition(NodeToPins.Key, FVector2f(NodeToPins.Key->GetNodePosX(), NewNodePosY));
 	
 			VisitedNodes.Add(Node);
 			VisitedNodes.Add(NodeToPins.Key);

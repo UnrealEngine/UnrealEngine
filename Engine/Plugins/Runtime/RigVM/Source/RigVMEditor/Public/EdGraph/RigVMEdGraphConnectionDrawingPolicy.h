@@ -41,7 +41,7 @@ private:
 
 	bool ShouldChangeTangentForReouteControlPoint(URigVMEdGraphNode* Node);
 	// Average of the positions of all pins connected to InPin
-	bool GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2D& OutPos) const;
+	bool GetAverageConnectedPositionForPin(UEdGraphPin* InPin, FVector2f& OutPos) const;
 
 	const FSlateBrush* CastImage;
 };
