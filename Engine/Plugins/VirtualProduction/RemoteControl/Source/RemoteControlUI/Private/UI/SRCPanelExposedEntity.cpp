@@ -184,13 +184,14 @@ void SRCPanelExposedEntity::Initialize(const FInitParams& InParams)
 				CachedFieldPath = RCProperty->FieldPathInfo.ToString();
 			}
 
-			FName OwnerFName;
+			CachedOwnerPathName = NAME_None;
+
 			// If the binding is valid, display the actor label if possible
 			if (UObject* Owner = UE::RCUIHelpers::GetEntityOwner(RCEntity))
 			{
 				bValidBinding = true;
-				OwnerFName = Owner->GetFName();
-				CachedOwnerName = *UKismetSystemLibrary::GetDisplayName(Owner);
+				CachedOwnerPathName = *Owner->GetPathName();
+				CachedOwnerDisplayName = FText::FromString(UKismetSystemLibrary::GetDisplayName(Owner)); 
 			}
 			else
 			{
@@ -201,20 +202,20 @@ void SRCPanelExposedEntity::Initialize(const FInitParams& InParams)
 				int32 PersistentLevelIndex = BindingPath.Find(PersistentLevelString);
 				if (PersistentLevelIndex != INDEX_NONE)
 				{
-					OwnerFName = *BindingPath.RightChop(PersistentLevelIndex + PersistentLevelString.Len());
-					CachedOwnerName = OwnerFName;
+					CachedOwnerPathName = *BindingPath.RightChop(PersistentLevelIndex + PersistentLevelString.Len());
+					CachedOwnerDisplayName = FText::FromName(CachedOwnerPathName);
 				}
 			}
-			
-			const int32 OwnerNameIndex = BindingPath.Find(OwnerFName.ToString() + TEXT("."));
+
+			const int32 OwnerNameIndex = BindingPath.Find(CachedOwnerPathName.ToString() + TEXT("."));
 			if (OwnerNameIndex != INDEX_NONE)
 			{
-				CachedSubobjectPath = *BindingPath.RightChop(OwnerNameIndex + OwnerFName.GetStringLength() + 1);
+				CachedSubobjectPath = *BindingPath.RightChop(OwnerNameIndex + CachedOwnerPathName.GetStringLength() + 1);
 			}
 
-			if (CachedOwnerName.IsNone())
+			if (CachedOwnerPathName.IsNone())
 			{
-				CachedOwnerName = *LOCTEXT("InvalidOwner", "Invalid Owner").ToString();
+				CachedOwnerPathName = *LOCTEXT("InvalidOwner", "Invalid Owner").ToString();
 			}
 		}
 	}
@@ -502,7 +503,7 @@ SRCPanelTreeNode::FMakeNodeWidgetArgs SRCPanelExposedEntity::CreateEntityWidgetI
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity_Lambda([this]() { return bValidBinding ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
-				.Text(FText::FromName(CachedOwnerName))
+				.Text(CachedOwnerDisplayName)
 				.ToolTipText(FText::FromString(CachedBindingPath.ToString() + SelectInOutliner.ToString()))
 			]
 		];

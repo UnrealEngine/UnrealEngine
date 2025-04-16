@@ -69,8 +69,10 @@ protected:
 	TAttribute<bool> bLiveMode;
 	/** Command list to use for the context menu */
 	TSharedPtr<FUICommandList> CommandList;
+	/** Display name of the entity's owner (What actor it's bound to). */
+	FText CachedOwnerDisplayName;
 	/** Name of the entity's owner (What actor it's bound to). */
-	FName CachedOwnerName;
+	FName CachedOwnerPathName;
 	/** Path from the entity owner to the object holding the exposed property. */
 	FName CachedSubobjectPath;
 	/** Path of the entity's binding. */

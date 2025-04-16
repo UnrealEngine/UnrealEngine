@@ -200,9 +200,14 @@ FName SRCPanelExposedField::GetFieldLabel() const
 	return CachedLabel;
 }
 
-FName SRCPanelExposedField::GetOwnerName() const
+FText SRCPanelExposedField::GetOwnerDisplayName() const
 {
-	return CachedOwnerName;
+	return CachedOwnerDisplayName;
+}
+
+FName SRCPanelExposedField::GetOwnerPathName() const
+{
+	return CachedOwnerPathName;
 }
 
 SRCPanelTreeNode::FMakeNodeWidgetArgs SRCPanelExposedField::CreateEntityWidgetInternal(TSharedPtr<SWidget> ValueWidget, TSharedPtr<SWidget> ResetWidget, const FText& OptionalWarningMessage, TSharedRef<SWidget> EditConditionWidget)

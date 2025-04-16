@@ -1611,11 +1611,14 @@ void SRCPanelExposedEntitiesList::CreateFieldGroup()
 		{
 			if (TSharedPtr<SRCPanelExposedField> ExposedField = StaticCastSharedPtr<SRCPanelExposedField>(Entity))
 			{
-				if (!GroupKeys.Contains(ExposedField->GetOwnerName()))
+				const FName OwnerPathName = ExposedField->GetOwnerPathName();
+
+				if (!GroupKeys.Contains(OwnerPathName))
 				{
-					GroupKeys.Add(ExposedField->GetOwnerName());
+					GroupKeys.Add(OwnerPathName);
+
 					TSharedRef<SRCPanelExposedEntitiesGroup> GroupWidget = SNew(SRCPanelExposedEntitiesGroup, CurrentGroupType, Preset.Get())
-						.FieldKey(ExposedField->GetOwnerName());
+						.FieldKey(OwnerPathName);
 
 					GroupWidget->AssignChildren(CachedFieldEntities);
 					FieldEntitiesGroups.Add(GroupWidget);

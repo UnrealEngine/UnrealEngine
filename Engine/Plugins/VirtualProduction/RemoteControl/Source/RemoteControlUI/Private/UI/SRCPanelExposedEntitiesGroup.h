@@ -76,7 +76,7 @@ private:
 	FName FieldKey;
 
 	/** Shared owner of the entity group */
-	FName OwnerName;
+	FText OwnerDisplayName;
 
 	/** Shared property id of the entity group */
 	FName PropertyIdName;

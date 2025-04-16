@@ -62,7 +62,7 @@ SRCPanelTreeNode::FMakeNodeWidgetArgs SRCPanelExposedEntitiesGroup::CreateNodeWi
 		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
-			.Text_Lambda([this]{ return FText::FromName(OwnerName); })
+			.Text_Lambda([this]{ return OwnerDisplayName; })
 		];
 
 	FText GroupText;
@@ -128,36 +128,40 @@ void SRCPanelExposedEntitiesGroup::AssignChildren(const TArray<TSharedPtr<SRCPan
 {
 	ChildWidgets.Empty();
 
-	OwnerName = NAME_None;
+	OwnerDisplayName = FText::GetEmpty();
 	PropertyIdName = NAME_None;
-
-	auto CompareUpdateName = [](FName& InOutName, const FName& InOtherName)
-		{
-			if (InOutName == NAME_None)
-			{
-				InOutName = InOtherName;
-			}
-			else if (InOutName != InOtherName)
-			{
-				InOutName = TEXT("Multiple Values");
-			}
-		};
 
 	for (const TSharedPtr<SRCPanelTreeNode>& Entity : InFieldEntities)
 	{
 		if (const TSharedPtr<SRCPanelExposedField> ExposedField = StaticCastSharedPtr<SRCPanelExposedField>(Entity))
 		{
-			const FName FieldOwnerName  = ExposedField->GetOwnerName();
 			const FName FieldPropertyId = ExposedField->GetPropertyId();
 
-			const bool bOwnerMatch = GroupType == ERCFieldGroupType::Owner && FieldOwnerName == FieldKey;
+			const bool bOwnerMatch = GroupType == ERCFieldGroupType::Owner && ExposedField->GetOwnerPathName() == FieldKey;
 			const bool bPropertyIdMatch = GroupType == ERCFieldGroupType::PropertyId && FieldPropertyId == FieldKey;
 
 			if (bOwnerMatch || bPropertyIdMatch)
 			{
 				ChildWidgets.Add(Entity);
-				CompareUpdateName(OwnerName, FieldOwnerName);
-				CompareUpdateName(PropertyIdName, FieldPropertyId);
+
+				const FText FieldOwnerDisplayName = ExposedField->GetOwnerDisplayName();
+				if (OwnerDisplayName.IsEmpty())
+				{
+					OwnerDisplayName = FieldOwnerDisplayName;
+				}
+				else if (!OwnerDisplayName.EqualTo(FieldOwnerDisplayName))
+				{
+					OwnerDisplayName = LOCTEXT("MultipleValues", "Multiple Values");
+				}
+
+				if (PropertyIdName == NAME_None)
+				{
+					PropertyIdName = FieldPropertyId;
+				}
+				else if (PropertyIdName != FieldPropertyId)
+				{
+					PropertyIdName = TEXT("Multiple Values");
+				}
 			}
 		}
 	}
