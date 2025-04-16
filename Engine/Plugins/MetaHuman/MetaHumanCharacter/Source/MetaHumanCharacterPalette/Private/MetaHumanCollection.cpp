@@ -263,14 +263,23 @@ TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtu
 
 	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : Selections)
 	{
-		const UMetaHumanCharacterPipeline* ParentItemPipeline = nullptr;
-		if (!TryResolvePipeline(SelectionData.Selection.ParentItemPath, ParentItemPipeline))
+		const UMetaHumanCharacterPalette* ContainingPalette = nullptr;
+		FMetaHumanCharacterPaletteItem Item;
+		if (!TryResolveItem(SelectionData.Selection.GetSelectedItemPath(), ContainingPalette, Item))
 		{
 			// This selection will be dropped from the result and only the valid selections will be returned
 			continue;
 		}
-		
-		TNotNull<const UMetaHumanCharacterPipelineSpecification*> PipelineSpec = ParentItemPipeline->GetSpecification();
+
+		if (!Item.WardrobeItem
+			|| !Item.WardrobeItem->PrincipalAsset)
+		{
+			// Drop the selection if the item isn't valid
+			continue;
+		}
+
+		const UMetaHumanCharacterPipeline* ParentPipeline = ContainingPalette->GetPalettePipeline();
+		TNotNull<const UMetaHumanCharacterPipelineSpecification*> PipelineSpec = ParentPipeline->GetSpecification();
 
 		TOptional<FName> ResolvedSlotName = PipelineSpec->ResolveRealSlotName(SelectionData.Selection.SlotName);
 		if (!ResolvedSlotName.IsSet())

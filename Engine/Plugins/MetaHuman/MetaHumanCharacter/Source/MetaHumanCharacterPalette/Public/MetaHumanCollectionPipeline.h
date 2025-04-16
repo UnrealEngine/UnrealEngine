@@ -29,6 +29,8 @@ public:
 	/**
 	 * Takes the opaque built data from the Collection and evaluates it with the given parameters
 	 * to produce the meshes (etc) and populate the Assembly Output.
+	 * 
+	 * All entries in SlotSelections are guaranteed to reference valid items in the Collection.
 	 */
 	virtual void AssembleCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,

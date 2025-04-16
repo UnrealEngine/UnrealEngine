@@ -4,16 +4,20 @@
 
 #include "Item/MetaHumanGroomEditorPipeline.h"
 #include "Item/MetaHumanGroomPipeline.h"
+#include "Item/MetaHumanOutfitEditorPipeline.h"
+#include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCollection.h"
-#include "Subsystem/MetaHumanCharacterBuild.h"
+#include "MetaHumanDefaultEditorPipelineLog.h"
 #include "MetaHumanDefaultPipelineBase.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "ChaosClothAsset/ClothAssetBase.h"
+#include "ChaosOutfitAsset/BodyUserData.h"
 #include "Engine/SkeletalMesh.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
@@ -251,6 +255,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 						FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 						OutputStruct.GeneratedAssets.FaceMesh = PreviewAssets.FaceMesh;
 						OutputStruct.GeneratedAssets.BodyMesh = PreviewAssets.BodyMesh;
+						OutputStruct.GeneratedAssets.BodyMeasurements = PreviewAssets.BodyMeasurements;
 					}
 				}
 				else if (MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, OuterForGeneratedAssets, GeneratedAssets))
@@ -594,6 +599,20 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			FInstancedStruct PartOutput;
 			FMetaHumanClothPartOutput& ClothOutputStruct = PartOutput.InitializeAs<FMetaHumanClothPartOutput>();
 
+			if (!ItemPipeline)
+			{
+				ItemPipeline = GetDefault<UMetaHumanOutfitPipeline>();
+			}
+
+			const UMetaHumanItemEditorPipeline* ItemEditorPipeline = ItemPipeline->GetEditorPipeline();
+			if (!ItemEditorPipeline)
+			{
+				// Can't build this item without an editor pipeline
+				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Failed to build item containing {PrincipalAsset}: No item editor pipeline found for {ItemPipeline}", 
+					GetFullNameSafe(PrincipalAsset), GetFullNameSafe(ItemPipeline));
+				continue;
+			}
+
 			// Generate a fitted version of this cloth for each Character
 			for (const TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltDataForSlot>& Pair : BuiltData->PaletteBuiltData.ItemBuiltData)
 			{
@@ -605,24 +624,79 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 				const FMetaHumanCharacterPartOutput& CharacterOutputStruct = Pair.Value.BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
 
+				const UMetaHumanOutfitEditorPipeline* OutfitEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(ItemEditorPipeline);
+
 				// Try to fit this cloth to the Character's body
 				UChaosClothAssetBase* ClothForCharacter = nullptr;
-				if (CharacterOutputStruct.GeneratedAssets.BodyMesh)
+				if (CharacterOutputStruct.GeneratedAssets.FaceMesh
+					&& CharacterOutputStruct.GeneratedAssets.BodyMesh
+					&& CostumeProperties.TemplateOutfit
+					&& CostumeProperties.OutfitClothParameterNames.Num() > 0
+					// Required until all this code is moved into the Outfit Pipeline itself
+					&& OutfitEditorPipeline
+					&& OutfitEditorPipeline->SourceBody)
 				{
-					const FInstancedPropertyBag& SourceVariables = ClothAsset->GetDataflowInstance().GetVariables();
+					const FInstancedPropertyBag& SourceVariables = CostumeProperties.TemplateOutfit->GetDataflowInstance().GetVariables();
 
 					static const FName TargetBodyPropertyName("TargetBody");
 					const FPropertyBagPropertyDesc* TargetBodyProperty = SourceVariables.FindPropertyDescByName(TargetBodyPropertyName);
-					if (TargetBodyProperty)
+					static const FName SourceBodyPropertyName("SourceBody");
+					const FPropertyBagPropertyDesc* SourceBodyProperty = SourceVariables.FindPropertyDescByName(SourceBodyPropertyName);
+					const FPropertyBagPropertyDesc* SourceClothProperty = SourceVariables.FindPropertyDescByName(CostumeProperties.OutfitClothParameterNames[0]);
+
+					if (TargetBodyProperty
+						&& SourceBodyProperty
+						&& SourceClothProperty)
 					{
-						UChaosClothAssetBase* FittedCloth = DuplicateObject<UChaosClothAssetBase>(ClothAsset, OuterForGeneratedAssets);
+						USkeletalMesh* MergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
+							CharacterOutputStruct.GeneratedAssets.FaceMesh,
+							CharacterOutputStruct.GeneratedAssets.BodyMesh,
+							OuterForGeneratedAssets
+						);
 
-						FInstancedPropertyBag& FittedClothVariables = FittedCloth->GetDataflowInstance().GetVariableOverrides().GetVariables();
-						FittedClothVariables.SetValueObject(TargetBodyPropertyName, CharacterOutputStruct.GeneratedAssets.BodyMesh);
+						if (MergedHeadAndBody)
+						{
+							ClothOutputStruct.MergedMeshes.Add(MergedHeadAndBody);
 
-						FittedCloth->GetDataflowInstance().UpdateOwnerAsset();
+							// Add body user data for measurements
+							{
+								UChaosOutfitAssetBodyUserData* BodyUserData = MergedHeadAndBody->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
 
-						ClothForCharacter = FittedCloth;
+								if (!BodyUserData)
+								{
+									BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(MergedHeadAndBody);
+									MergedHeadAndBody->AddAssetUserData(BodyUserData);
+								}
+
+								BodyUserData->Measurements = CharacterOutputStruct.GeneratedAssets.BodyMeasurements;
+							}
+
+							UChaosOutfitAsset* FittedOutfit = DuplicateObject<UChaosOutfitAsset>(CostumeProperties.TemplateOutfit, OuterForGeneratedAssets);
+
+							FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
+							FInstancedPropertyBag& FittedOutfitVariables = FittedOutfitVariableOverrides.GetVariables();
+							const FPropertyBagPropertyDesc* FittedOutfitTargetBodyProperty = FittedOutfitVariables.FindPropertyDescByName(TargetBodyPropertyName);
+							const FPropertyBagPropertyDesc* FittedOutfitSourceBodyProperty = FittedOutfitVariables.FindPropertyDescByName(SourceBodyPropertyName);
+							const FPropertyBagPropertyDesc* FittedOutfitSourceClothProperty = FittedOutfitVariables.FindPropertyDescByName(CostumeProperties.OutfitClothParameterNames[0]);
+							
+							if (FittedOutfitTargetBodyProperty
+								&& FittedOutfitSourceBodyProperty
+								&& FittedOutfitSourceClothProperty)
+							{
+								// TODO: Waiting for a public API to set these
+								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitTargetBodyProperty->ID, true);
+								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitSourceBodyProperty->ID, true);
+								//FittedOutfitVariableOverrides.SetVariableOverridden(FittedOutfitSourceClothProperty->ID, true);
+
+								FittedOutfitVariables.SetValueObject(TargetBodyPropertyName, MergedHeadAndBody);
+								FittedOutfitVariables.SetValueObject(SourceBodyPropertyName, OutfitEditorPipeline->SourceBody);
+								FittedOutfitVariables.SetValueObject(CostumeProperties.OutfitClothParameterNames[0], ClothAsset);
+
+								FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
+
+								ClothForCharacter = FittedOutfit;
+							}
+						}
 					}
 				}
 
@@ -763,12 +837,24 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 
 			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<UChaosClothAssetBase>>& FittedCloth : ClothPart->CharacterFittedCloth)
 			{
-				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() });
+				const FString ClothAssetName = FString::Format(TEXT("{0}_{1}"), { FittedCloth.Key.ToAssetNameString(), Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
 				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / ClothAssetName;
 
 				UnpackSlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("UnpackingCloshAsset", "Unpacking Cloth Asset '{0}'"), FText::FromString(ClothAssetName)));
 
 				if (!TryUnpackObject(FittedCloth.Value, Collection, AssetPackagePath, UnpackedAssetPaths))
+				{
+					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
+					return;
+				}
+			}
+
+			for (const TObjectPtr<USkeletalMesh>& MergedMesh : ClothPart->MergedMeshes)
+			{
+				const FString MeshName = FString::Format(TEXT("{0}_Mesh"), { Item.Value.SlotName.ToString() }).Replace(TEXT(" "), TEXT(""));
+				FString AssetPackagePath = UnpackFolder / TEXT("Cloth") / MeshName;
+
+				if (!TryUnpackObject(MergedMesh, Collection, AssetPackagePath, UnpackedAssetPaths))
 				{
 					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 					return;

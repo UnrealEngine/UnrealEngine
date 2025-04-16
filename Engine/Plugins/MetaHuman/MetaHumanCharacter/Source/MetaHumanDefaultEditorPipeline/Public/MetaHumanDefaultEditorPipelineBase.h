@@ -136,9 +136,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Costume")
 	TArray<FName> OutfitClothParameterNames;
-
-	UPROPERTY(EditAnywhere, Category = "Costume")
-	bool bMergeClothingIntoOutfit = false;
 };
 
 USTRUCT()

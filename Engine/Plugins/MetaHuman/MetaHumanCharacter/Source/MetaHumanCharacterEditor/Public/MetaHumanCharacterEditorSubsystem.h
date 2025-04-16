@@ -174,6 +174,9 @@ struct FMetaHumanCharacterPreviewAssets
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> BodyMesh;
+
+	UPROPERTY()
+	TMap<FString, float> BodyMeasurements;
 };
 
 USTRUCT()

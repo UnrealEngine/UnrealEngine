@@ -832,6 +832,19 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
 	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("{0}_Physics"), { InCharacter->GetName() }));
 
+	// Generate measurements using the model
+	{
+		// Cast to shared ref, as these should always be valid
+		TSharedRef<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
+		TSharedRef<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
+
+		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+			FaceDNA,
+			BodyDNA,
+			OutGeneratedAssets.BodyMeasurements
+		);
+	}
+
 	// Face and body textures and materials
 	{
 		const FMetaHumanCharacterFaceMaterialSet& HeadMaterialSetDynamic = CharacterData->HeadMaterials;
@@ -948,6 +961,24 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 
 	OutPreviewAssets.FaceMesh = CharacterData->FaceMesh;
 	OutPreviewAssets.BodyMesh = CharacterData->BodyMesh;
+
+	// Generate measurements using the model
+	{
+		const double Start = FPlatformTime::Seconds();
+
+		// Cast to shared ref, as these should always be valid
+		TSharedRef<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
+		TSharedRef<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
+
+		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+			FaceDNA,
+			BodyDNA,
+			OutPreviewAssets.BodyMeasurements
+		);
+
+		const double End = FPlatformTime::Seconds();
+		UE_LOGFMT(LogTemp, Log, "Time = {Time}", End - Start);
+	}
 
 	return true;
 }

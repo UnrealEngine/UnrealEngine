@@ -116,7 +116,6 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(ItemKey));
 
 			if (BuildOutputForSlot
-				&& BuildOutputForSlot->SlotName == SlotName
 				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanMeshPartOutput>())
 			{
 				AssemblyOutput.*AssemblyOutputMember = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanMeshPartOutput>().Mesh;
@@ -138,7 +137,6 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(SelectedCharacterItem));
 
 			if (BuildOutputForSlot
-				&& BuildOutputForSlot->SlotName == SlotName
 				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanCharacterPartOutput>())
 			{
 				const FMetaHumanCharacterPartOutput& PartOutput = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanCharacterPartOutput>();
@@ -164,8 +162,7 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			const FMetaHumanPaletteItemPath ItemPath(ItemKey);
 			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(ItemPath);
 
-			if (BuildOutputForSlot
-				&& BuildOutputForSlot->SlotName == SlotName)
+			if (BuildOutputForSlot)
 			{
 				const UMetaHumanItemPipeline* ItemPipeline = nullptr;
 				if (!Collection->TryResolveItemPipeline(ItemPath, ItemPipeline))
@@ -220,7 +217,6 @@ void UMetaHumanDefaultPipelineBase::AssembleCollection(
 			const FMetaHumanPipelineBuiltDataForSlot* BuildOutputForSlot = BuildOutput.PaletteBuiltData.ItemBuiltData.Find(FMetaHumanPaletteItemPath(ItemKey));
 
 			if (BuildOutputForSlot
-				&& BuildOutputForSlot->SlotName == OutfitsSlotName
 				&& BuildOutputForSlot->BuiltData.BuildOutput.GetPtr<FMetaHumanClothPartOutput>())
 			{
 				const FMetaHumanClothPartOutput& ClothBuildOutput = BuildOutputForSlot->BuiltData.BuildOutput.Get<FMetaHumanClothPartOutput>();

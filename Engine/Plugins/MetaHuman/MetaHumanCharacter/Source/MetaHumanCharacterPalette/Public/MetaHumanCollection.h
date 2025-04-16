@@ -190,6 +190,9 @@ public:
 	 * 
 	 * This function assumes that PipelineSpec is valid (i.e. PipelineSpec->IsValid() returns true),
 	 * otherwise it may assert or never return.
+	 * 
+	 * Any selections that don't resolve to valid items in the Collection will be omitted from the 
+	 * returned array.
 	 */
 	[[nodiscard]] TArray<FMetaHumanPipelineSlotSelectionData> PropagateVirtualSlotSelections(const TArray<FMetaHumanPipelineSlotSelectionData>& Selections) const;
 	

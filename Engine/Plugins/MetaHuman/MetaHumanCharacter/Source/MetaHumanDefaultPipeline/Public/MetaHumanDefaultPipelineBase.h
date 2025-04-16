@@ -60,6 +60,9 @@ public:
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FMetaHumanPaletteItemKey, TObjectPtr<class UChaosClothAssetBase>> CharacterFittedCloth;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<TObjectPtr<USkeletalMesh>> MergedMeshes;
 };
 
 USTRUCT(BlueprintType)
