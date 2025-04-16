@@ -49,7 +49,7 @@ static void SetupIOSAppProfile(ILauncherProfileRef& AppProfile, const FProfilePa
 	// Release settings
 	AppProfile->SetCreateReleaseVersion(true);
 	AppProfile->SetCreateReleaseVersionName(IOSProfileConstants::AppReleaseName);
-	AppProfile->SetIncrementalCooking(false);
+	AppProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
 	AppProfile->SetCompressed(false);
 	AppProfile->SetDeployWithUnrealPak(true);
 
@@ -104,7 +104,7 @@ static void SetupIOSDLCProfile(ILauncherProfileRef& DLCProfile, const FProfilePa
 	DLCProfile->SetDLCName(IOSProfileConstants::DLCName);
 	DLCProfile->SetDLCIncludeEngineContent(true);
 		
-	DLCProfile->SetIncrementalCooking(false);
+	DLCProfile->SetIncrementalCookMode(ELauncherProfileIncrementalCookMode::None);
 	DLCProfile->SetCompressed(false);
 	DLCProfile->SetDeployWithUnrealPak(true);
 

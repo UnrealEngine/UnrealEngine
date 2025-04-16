@@ -55,6 +55,11 @@ namespace CustomLaunchUI
 			return (bShouldCook && ContentScheme != EContentScheme::ZenPakStreaming && ContentScheme != EContentScheme::CookOnTheFly);
 		};
 
+		ForContent = [this]()
+		{
+			return (ContentScheme != EContentScheme::ZenPakStreaming);
+		};
+
 		ForCode = [this]()
 		{
 			return GetBuild();
@@ -243,7 +248,7 @@ namespace CustomLaunchUI
 				.GetValue = [this]()			{ return Profile->IsImportingZenSnapshot(); },
 				.SetValue = [this](bool bValue)	{ Profile->SetImportingZenSnapshot(bValue); },
 				.GetDefaultValue = [this]()		{ return DefaultProfile->IsImportingZenSnapshot(); },
-				.IsVisible = ForCooked,
+				.IsVisible = ForContent,
 			}
 		);
 	}
@@ -262,14 +267,46 @@ namespace CustomLaunchUI
 
 	void FGenericProfileMarshaller::AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		HeadingNode.AddBoolean( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
+		auto GetDisplayName = []( ELauncherProfileIncrementalCookMode::Type Mode)
+		{
+			switch (Mode)
 			{
-				.GetValue = [this]()			{ return Profile->IsCookingIncrementally() || Profile->IsImportingZenSnapshot(); }, // show it as ticked when snapshot import is enabled for now to indicate that it will be doing something incremental. eventually this is likely to become a separate field
-				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalCooking(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingIncrementally(); },
-				.IsVisible = ForCooked,
-				.IsEnabled = [this]()			{ return !Profile->IsImportingZenSnapshot(); }, // zen snapshot import & incremental cooking can't be used together. '-iterativecook' is the 'old' system, and zen import will enable the new '-cookincremental' & the two flags don't play nicely together
+				case ELauncherProfileIncrementalCookMode::None:                    return LOCTEXT("IncrementalCookNone",                 "None");
+				case ELauncherProfileIncrementalCookMode::ModifiedOnly:            return LOCTEXT("IncrementalCookModified",             "Modified Only (legacy)");
+				case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies: return LOCTEXT("IncrementalCookModifiedDependencies", "Modified & Dependencies (recommended)");
 			}
+			return FText::GetEmpty();
+		};
+
+		auto GetToolTip = []( ELauncherProfileIncrementalCookMode::Type Mode)
+		{
+			switch (Mode)
+			{
+				case ELauncherProfileIncrementalCookMode::None:                    return LOCTEXT("IncrementalCookNoneTip",                 "This will try to cook everything");
+				case ELauncherProfileIncrementalCookMode::ModifiedOnly:            return LOCTEXT("IncrementalCookModifiedTip",             "This will only try to cook any modified assets but won't try to cook anything that depends on these assets. This is the old, legacy option and is faster but unreliable");
+				case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies: return LOCTEXT("IncrementalCookModifiedDependenciesTip", "This will try to cook any modified assets and those assets that depend on them. This is the new method and is much more reliable but is a little slower");
+			}
+			return FText::GetEmpty();
+		};
+
+		HeadingNode.AddWidget( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
+			{
+				.IsDefault = [this]()		{ return GetIncrementalCookMode() == DefaultProfile->GetIncrementalCookMode(); },
+				.SetToDefault = [this]()	{ SetIncrementalCookMode(DefaultProfile->GetIncrementalCookMode()); },
+				.IsVisible = ForEnabledCooked,
+			},
+			SNew(SCustomLaunchCombo<ELauncherProfileIncrementalCookMode::Type>)
+			.OnSelectionChanged(this, &FGenericProfileMarshaller::SetIncrementalCookMode)
+			.SelectedItem(this, &FGenericProfileMarshaller::GetIncrementalCookMode)
+			.GetDisplayName_Lambda(GetDisplayName)
+			.GetItemToolTip_Lambda(GetToolTip)
+			.Items( TArray<ELauncherProfileIncrementalCookMode::Type>(
+				{
+					ELauncherProfileIncrementalCookMode::None,
+					ELauncherProfileIncrementalCookMode::ModifiedOnly,
+					ELauncherProfileIncrementalCookMode::ModifiedAndDependencies,
+				})
+			)
 		);
 	}
 
@@ -911,6 +948,19 @@ namespace CustomLaunchUI
 			InProfile = Profile;
 		}
 		return (InProfile->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
+	}
+
+
+	void FGenericProfileMarshaller::SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode )
+	{
+		Profile->SetIncrementalCookMode(Mode);
+		Profile->SetUnversionedCooking(Mode != ELauncherProfileIncrementalCookMode::ModifiedOnly); // should always use unversioned, except the legacy -iterativecook because it does not handle invalidation due to c++ changes.
+		OnPropertyChanged();
+	}
+
+	ELauncherProfileIncrementalCookMode::Type FGenericProfileMarshaller::GetIncrementalCookMode() const
+	{
+		return Profile->GetIncrementalCookMode();
 	}
 
 

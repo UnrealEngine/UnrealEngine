@@ -81,6 +81,7 @@ void FCustomLaunchUIStyle::Initialize()
 	StyleSet->Set("Icons.Task.Cleanup", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/GraphEditors/CleanUp", Icon16x16));
 	StyleSet->Set("Icons.Task.Launch",	new CORE_IMAGE_BRUSH_SVG("Starship/Common/ProjectLauncher", Icon16x16));
 	StyleSet->Set("Icons.Task.Build", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/Adjust", Icon16x16));
+	StyleSet->Set("Icons.Task.Zen", new IMAGE_BRUSH_SVG("Zen_16", Icon16x16));
 	StyleSet->Set("Icons.Task.Cook", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/CookContent", Icon16x16 ) );
 	StyleSet->Set("Icons.Task.Deploy", new CORE_IMAGE_BRUSH_SVG( "../Editor/Slate/Starship/Common/DeviceManager", Icon16x16 ) );
 	StyleSet->Set("Icons.Task.Archive", new CORE_IMAGE_BRUSH_SVG("../Editor/Slate/Starship/Common/SaveCurrent", Icon16x16));
@@ -138,6 +139,10 @@ const FSlateBrush* FCustomLaunchUIStyle::GetBrushForTask(ILauncherTaskPtr Task)
 		else if (TaskName.Contains(TEXT("Build")))
 		{
 			return GetBrush("Icons.Task.Build");
+		}
+		else if (TaskName.Contains(TEXT("Snapshot")))
+		{
+			return GetBrush("Icons.Task.Zen");
 		}
 		else if (TaskName.Contains(TEXT("Cook")))
 		{

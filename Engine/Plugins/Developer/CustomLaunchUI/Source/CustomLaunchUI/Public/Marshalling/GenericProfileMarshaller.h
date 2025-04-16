@@ -75,6 +75,7 @@ namespace CustomLaunchUI
 		FLaunchProfileTreeNode::FGetBool ForZenWS;
 		FLaunchProfileTreeNode::FGetBool ForCooked;
 		FLaunchProfileTreeNode::FGetBool ForEnabledCooked;
+		FLaunchProfileTreeNode::FGetBool ForContent;
 		FLaunchProfileTreeNode::FGetBool ForCode;
 		FLaunchProfileTreeNode::FGetBool ForDeployment;
 		FLaunchProfileTreeNode::FGetBool ForRun;
@@ -121,6 +122,9 @@ namespace CustomLaunchUI
 
 		void SetCook( bool bCook );
 		bool GetCook( ILauncherProfilePtr InProfile = nullptr ) const;
+
+		void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode );
+		ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const;
 
 		void SetMapsToCook(TArray<FString> MapsToCook);
 		TArray<FString> GetMapsToCook() const;

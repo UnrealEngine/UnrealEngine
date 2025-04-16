@@ -682,6 +682,20 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		// @todo: server
 	}
 
+	// snapshot import
+	if (InProfile->IsImportingZenSnapshot())
+	{
+		UATCommand += TEXT(" -snapshot");
+
+		FCommandDesc Desc;
+		FText Command = FText::Format(LOCTEXT("LauncherSnapshotDesc", "Import Zen snapshot for {0}"), FText::FromString(Platforms.RightChop(1)));
+		Desc.Name = "Snapshot Import Task";
+		Desc.Desc = Command.ToString();
+		Desc.EndText = TEXT("********** SNAPSHOT IMPORT COMPLETED **********");
+		OutCommands.Add(Desc);
+		CommandStart = TEXT("********** SNAPSHOT IMPORT STARTED **********");
+	}
+
 	// cook
 	switch(InProfile->GetCookMode())
 	{
@@ -741,10 +755,6 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			if (InProfile->IsUsingZenStore())
 			{
 				UATCommand += TEXT(" -zenstore");
-			}
-			if (InProfile->IsImportingZenSnapshot())
-			{
-				UATCommand += TEXT(" -snapshot");
 			}
 
 			if (FDerivedDataCacheInterface* DDC = TryGetDerivedDataCache())
@@ -856,10 +866,6 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 			{
 				UATCommand += TEXT(" -zenstore");
 			}
-			if (InProfile->IsImportingZenSnapshot())
-			{
-				UATCommand += TEXT(" -snapshot");
-			}
 
 			TStringBuilder<64> InheritableCookOptions;
 			FCommandLine::BuildSubprocessCommandLine(ECommandLineArgumentFlags::CommandletContext, InheritableCookOptions);
@@ -925,10 +931,6 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		{
 			UATCommand += TEXT(" -zenstore");
 		}
-		if (InProfile->IsImportingZenSnapshot())
-		{
-			UATCommand += TEXT(" -snapshot");
-		}
 		break;
 	case ELauncherProfileCookModes::ByTheBookInEditor:
 		UATCommand += MapList;
@@ -937,10 +939,6 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		if (InProfile->IsUsingZenStore())
 		{
 			UATCommand += TEXT(" -zenstore");
-		}
-		if (InProfile->IsImportingZenSnapshot())
-		{
-			UATCommand += TEXT(" -snapshot");
 		}
 		if (InProfile->IsPackingWithUnrealPak())
 		{
@@ -969,9 +967,19 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += TEXT(" -distribution");
 	}
 
-	if (InProfile->IsCookingIncrementally() && !InProfile->IsImportingZenSnapshot()) // don't set -iterativecooking when importing a zen snapshot because it sets -cookincremental (the new system) instead.
+	switch (InProfile->GetIncrementalCookMode())
 	{
-		UATCommand += TEXT(" -iterativecooking");
+		case ELauncherProfileIncrementalCookMode::ModifiedOnly:
+		{
+			UATCommand += TEXT(" -iterativecooking");
+		}
+		break;
+
+		case ELauncherProfileIncrementalCookMode::ModifiedAndDependencies:
+		{
+			UATCommand += TEXT(" -cookincremental");
+		}
+		break;
 	}
 
 	if ( InProfile->IsIterateSharedCookedBuild() )

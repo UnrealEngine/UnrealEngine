@@ -29,10 +29,10 @@ namespace CustomLaunchUI
 		AddGenerateChunksProperty(ContentSchemeHeader);
 		AddImportZenSnapshotProperty(ContentSchemeHeader);
 		AddZenPakStreamingPathProperty(ContentSchemeHeader);
-		AddIncrementalCookProperty(ContentSchemeHeader);
 
 		FLaunchProfileTreeNode& MapsAndCookingHeader = TreeData->AddHeading( LOCTEXT("CookingHeading", "Maps And Cooking") );
 		AddCookProperty(MapsAndCookingHeader);
+		AddIncrementalCookProperty(MapsAndCookingHeader);
 		AddMapsToCookProperty(MapsAndCookingHeader);
 		AddAdditionalCookerOptionsProperty(MapsAndCookingHeader);
 

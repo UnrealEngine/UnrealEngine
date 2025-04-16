@@ -59,6 +59,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_ADDZENOPTIONS = 37,
 	LAUNCHERSERVICES_ADDBUILDARCHITECTURE = 38,
 	LAUNCHERSERVICES_ADDCUSTOMPROPERTIES = 39,
+	LAUNCHERSERVICES_INCREMENTALCOOKMODE = 40,
 	//ADD NEW STUFF HERE
 
 
@@ -815,10 +816,16 @@ public:
 	{
 		if ( CookMode != ELauncherProfileCookModes::DoNotCook )
 		{
-			return CookIncremental;
+			return (IncrementalCookMode == ELauncherProfileIncrementalCookMode::ModifiedOnly);
 		}
 		return false;
 	}
+
+	virtual ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const override
+	{
+		return IncrementalCookMode;
+	}
+
 
 	virtual bool IsIterateSharedCookedBuild() const override
 	{
@@ -968,6 +975,7 @@ public:
 
 		// IMPORTANT: make sure to bump LAUNCHERSERVICES_PROFILEVERSION when modifying this!
 		bool BuildGame = false;
+		bool CookIncremental = false;
 		Archive << Id
 				<< Name
 				<< Description
@@ -1138,6 +1146,15 @@ public:
 			Archive << CustomBoolProperties;
 		}
 
+		if (Version >= LAUNCHERSERVICES_INCREMENTALCOOKMODE)
+		{
+			Archive << IncrementalCookMode;
+		}
+		else if (Archive.IsLoading())
+		{
+			IncrementalCookMode = CookIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None;
+		}
+
 		DefaultLaunchRole->Serialize(Archive);
 
 		// serialize launch roles
@@ -1204,7 +1221,6 @@ public:
 		Writer.WriteValue("ProjectSpecified", ProjectSpecified);
 		Writer.WriteValue("ShareableProjectPath", ShareableProjectPath);
 		Writer.WriteValue("CookConfiguration", (int32)CookConfiguration);
-		Writer.WriteValue("CookIncremental", CookIncremental);
 		Writer.WriteValue("CookOptions", CookOptions);
 		Writer.WriteValue("CookMode", CookMode);
 		Writer.WriteValue("CookUnversioned", CookUnversioned);
@@ -1292,7 +1308,7 @@ public:
 		Writer.WriteValue("EditorArchitectures", EditorArchitectures);
 		Writer.WriteValue("CustomStringProperties", CustomStringProperties);
 		Writer.WriteValue("CustomBoolProperties", CustomBoolProperties);
-
+		Writer.WriteValue("IncrementalCookMode", IncrementalCookMode);
 
 		// serialize the default launch role
 		DefaultLaunchRole->Save(Writer, TEXT("DefaultRole"));
@@ -1844,6 +1860,8 @@ public:
 			return false;
 		}
 
+		bool CookIncremental;
+
 		FGuid::Parse(Object.GetStringField(TEXT("Id")), Id);
 		Name = Object.GetStringField(TEXT("Name"));
 		Description = Object.GetStringField(TEXT("Description"));
@@ -2050,6 +2068,15 @@ public:
 			}
 		}
 
+		if (Version >= LAUNCHERSERVICES_INCREMENTALCOOKMODE)
+		{
+			IncrementalCookMode = (TEnumAsByte<ELauncherProfileIncrementalCookMode::Type>)((int32)Object.GetNumberField(TEXT("IncrementalCookMode")));
+		}
+		else
+		{
+			IncrementalCookMode = CookIncremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None;
+		}
+
 
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
@@ -2133,7 +2160,7 @@ public:
 		CookConfiguration = FApp::GetBuildConfiguration();
 		CookMode = ELauncherProfileCookModes::OnTheFly;
 		CookOptions = FString();
-		CookIncremental = false;
+		IncrementalCookMode = ELauncherProfileIncrementalCookMode::None;
 		IterateSharedCookedBuild=false;
 		CookUnversioned = true;
 		Compressed = true;
@@ -2424,13 +2451,19 @@ public:
 
 	virtual void SetIncrementalCooking( bool Incremental ) override
 	{
-		if (CookIncremental != Incremental)
+		SetIncrementalCookMode( Incremental ? ELauncherProfileIncrementalCookMode::ModifiedOnly : ELauncherProfileIncrementalCookMode::None );
+	}
+
+	virtual void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode ) override
+	{
+		if (IncrementalCookMode != Mode)
 		{
-			CookIncremental = Incremental;
+			IncrementalCookMode = Mode;
 
 			Validate();
 		}
 	}
+
 
 	virtual void SetIterateSharedCookedBuild( bool SharedCookedBuild ) override
 	{
@@ -2732,11 +2765,7 @@ public:
 
 	virtual bool IsImportingZenSnapshot() const override
 	{
-		if (CookMode != ELauncherProfileCookModes::DoNotCook)
-		{
-			return bImportingZenSnapshot;
-		}
-		return false;
+		return bImportingZenSnapshot;
 	}
 
 	virtual void SetUseZenPakStreaming( bool UseZenPakStreaming ) override
@@ -2949,7 +2978,7 @@ protected:
 			ValidationErrors.Add(ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch);
 		}
 
-		if (CookUnversioned && CookIncremental && ((CookMode == ELauncherProfileCookModes::ByTheBook) || (CookMode == ELauncherProfileCookModes::ByTheBookInEditor)))
+		if (CookUnversioned && (IncrementalCookMode == ELauncherProfileIncrementalCookMode::ModifiedOnly) && ((CookMode == ELauncherProfileCookModes::ByTheBook) || (CookMode == ELauncherProfileCookModes::ByTheBookInEditor)))
 		{
 			ValidationErrors.Add(ELauncherProfileValidationErrors::UnversionedAndIncremental);
 		}
@@ -3291,8 +3320,9 @@ private:
 	bool EncryptIniFiles;
 	// is this build for distribution
 	bool ForDistribution;
-	// Holds a flag indicating whether only modified content should be cooked.
-	bool CookIncremental;
+	
+	// Holds the incremental cook mode indicating whether only modified content should be cooked.
+	TEnumAsByte<ELauncherProfileIncrementalCookMode::Type> IncrementalCookMode;
 
 	// hold a flag indicating if we want to iterate on the shared cooked build
 	bool IterateSharedCookedBuild;

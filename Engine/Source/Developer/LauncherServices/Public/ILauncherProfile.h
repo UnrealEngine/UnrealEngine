@@ -138,6 +138,26 @@ namespace ELauncherProfilePackagingModes
 }
 
 
+namespace ELauncherProfileIncrementalCookMode
+{
+	/**
+	 * Enumerates modes in which the launcher handles incremental cooking
+	 */
+	enum Type
+	{
+		/** Do not cook incrementally (default). */
+		None,
+
+		/** -iterativecooking : Only recook specifically modified assets without recooking dependencies. This is the legacy method and is must less robust. */
+		ModifiedOnly,
+
+		/** -cookincremental : Recook modified assets and any dependencies. This is the new method and is currently slower but far more robust. */
+		ModifiedAndDependencies,
+	};
+}
+
+
+
 namespace ELauncherProfileValidationErrors
 {
 	/**
@@ -792,12 +812,21 @@ public:
 	virtual bool IsBuildingUAT() const = 0;
 
 	/**
-	 * Checks whether incremental cooking is enabled.
+	 * Checks whether legacy incremental cooking is enabled.
 	 *
 	 * @return true if cooking incrementally, false otherwise.
 	 * @see SetIncrementalCooking
 	 */
+	UE_DEPRECATED(5.6, "Use GetIncrementalCookMode instead")
 	virtual bool IsCookingIncrementally( ) const = 0;
+
+	/**
+	 * Get the current incremental cook mode
+	 * 
+	 * @return incremental cook mode
+	 * @see SetIncrementalCookMode
+	 */ 
+	virtual ELauncherProfileIncrementalCookMode::Type GetIncrementalCookMode() const = 0;
 
 
 	virtual bool IsIterateSharedCookedBuild() const =0;
@@ -1201,12 +1230,22 @@ public:
 	virtual void SetHideFileServerWindow( bool Hide ) = 0;
 
 	/**
-	 * Sets incremental cooking.
+	 * Sets legacy incremental cooking.
 	 *
 	 * @param Incremental Whether cooking should be incremental.
 	 * @see IsCookingIncrementally
 	 */
+	UE_DEPRECATED(5.6, "Use SetIncrementalCookMode instead")
 	virtual void SetIncrementalCooking( bool Incremental ) = 0;
+
+	/**
+	 * Set the incremental cook mode.
+	 * 
+	 * @param Mode the incremental cooking mode to use
+	 * @see GetIncrementalCookMode
+	 */
+	virtual void SetIncrementalCookMode( ELauncherProfileIncrementalCookMode::Type Mode ) = 0;
+
 
 	virtual void SetIterateSharedCookedBuild( bool IterateSharedCookedBuild ) = 0;
 
