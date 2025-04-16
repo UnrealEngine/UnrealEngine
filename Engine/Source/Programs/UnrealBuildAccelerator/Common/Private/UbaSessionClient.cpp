@@ -1377,7 +1377,7 @@ namespace uba
 
 		BuildEnvironmentVariables(reader);
 
-		m_loopThread.Start([this]() { ThreadCreateProcessLoop(); return 0; }, TC("UbaCreateProcessLoop"));
+		m_loopThread.Start([this]() { ThreadCreateProcessLoop(); return 0; }, TC("UbaCreateProc"));
 	}
 
 	void SessionClient::BuildEnvironmentVariables(BinaryReader& reader)

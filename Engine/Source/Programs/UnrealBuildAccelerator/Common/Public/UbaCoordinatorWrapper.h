@@ -61,7 +61,7 @@ namespace uba
 			m_networkServer = &networkServer;
 			m_scheduler = scheduler;
 
-			m_coordinatorThread.Start([this, mcc = info.maxCoreCount]() { ThreadUpdate(mcc); return 0; });
+			m_coordinatorThread.Start([this, mcc = info.maxCoreCount]() { ThreadUpdate(mcc); return 0; }, TC("UbaCoordWrap"));
 
 			return true;
 		}

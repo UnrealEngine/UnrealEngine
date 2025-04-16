@@ -262,7 +262,7 @@ namespace uba
 				allExternalImports.insert(imp);
 
 			u32 workerCount = DefaultProcessorCount-1;
-			WorkManagerImpl workManager(workerCount, TC("UbaWorker(StripObjFiles)"));
+			WorkManagerImpl workManager(workerCount, TC("UbaWrk/StrpObj"));
 			workManager.ParallelFor(workerCount, objFilesDependencies, [&](const WorkContext&, auto& it)
 				{
 					const TString& exiFilename = *it;
@@ -338,7 +338,7 @@ namespace uba
 			Vector<ObjectFile*> objFiles;
 			objFiles.resize(objFilesForImpLib.size());
 			u32 workerCount = DefaultProcessorCount - 1;
-			WorkManagerImpl workManager(workerCount, TC("UbaWorker(Load)"));
+			WorkManagerImpl workManager(workerCount, TC("UbaWrk/Load"));
 			workManager.ParallelFor(workerCount, objFilesForImpLib, [&](const WorkContext&, auto& it)
 			{
 				auto& o = *it;

@@ -379,7 +379,7 @@ namespace uba
 
 	bool Visualizer::StartHwndThread()
 	{
-		m_thread.Start([this]() { ThreadLoop(); return 0;});
+		m_thread.Start([this]() { ThreadLoop(); return 0;}, TC("UbaHwnd"));
 		while (!m_hwnd)
 			if (m_thread.Wait(10))
 				return false;

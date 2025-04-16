@@ -128,7 +128,7 @@ namespace uba
 
 		u64 start = GetTime();
 
-		WorkManagerImpl workManager(workerCount, TC("UbaWorker(PopulateCasFromDirs)"));
+		WorkManagerImpl workManager(workerCount, TC("UbaWrk/PoplCas"));
 		bool success = true;
 		UnorderedSet<u64> seenIds;
 		Futex seenIdsLock;
