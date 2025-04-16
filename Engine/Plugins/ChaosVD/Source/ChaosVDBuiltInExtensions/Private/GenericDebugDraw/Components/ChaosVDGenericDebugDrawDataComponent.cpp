@@ -20,6 +20,10 @@ void UChaosVDGenericDebugDrawDataComponent::UpdateFromNewGameFrameData(const FCh
 		CopyDataFromSourceMap<FChaosVDDebugDrawSphereDataWrapper>(DebugDrawShapeData->RecordedDebugDrawSpheresBySolverID, DebugDrawSpheres, SolverID);
 		CopyDataFromSourceMap<FChaosVDDebugDrawImplicitObjectDataWrapper>(DebugDrawShapeData->RecordedDebugDrawImplicitObjectsBySolverID, DebugDrawImplicitObjects, SolverID);
 	}
+	else
+	{
+		ClearData();
+	}
 }
 
 void UChaosVDGenericDebugDrawDataComponent::ClearData()

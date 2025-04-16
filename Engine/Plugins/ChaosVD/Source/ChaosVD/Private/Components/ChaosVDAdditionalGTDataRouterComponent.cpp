@@ -19,9 +19,9 @@ void UChaosVDAdditionalGTDataRouterComponent::UpdateFromSolverFrameData(const FC
 		{
 			if (TSharedPtr<FChaosVDGameFrameDataWrapper> GTFrameDataWrapper = InSolverFrameData.GetCustomData().GetData<FChaosVDGameFrameDataWrapper>())
 			{
-				for (const TPair<int32, AChaosVDSolverInfoActor*>& SolverInfoWithID : CVDScene->GetSolverInfoActorsMap())
+				for (const TObjectPtr<AChaosVDDataContainerBaseActor>& DataContainerActor : CVDScene->GetDataContainerActorsView())
 				{
-					SolverInfoWithID.Value->UpdateFromNewGameFrameData(*GTFrameDataWrapper->FrameData);
+					DataContainerActor->UpdateFromNewGameFrameData(*GTFrameDataWrapper->FrameData);
 				}
 			}			
 		}
