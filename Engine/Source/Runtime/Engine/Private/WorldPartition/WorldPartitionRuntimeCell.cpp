@@ -5,6 +5,7 @@
 #include "Engine/Level.h"
 #include "Algo/Transform.h"
 #include "Algo/Count.h"
+#include "Cooker/CookEvents.h"
 #include "Misc/HierarchicalLogArchive.h"
 #include "WorldPartition/WorldPartitionDebugHelper.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
@@ -14,6 +15,7 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartitionStreamingSource.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
+#include "WorldPartition/WorldPartitionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCell)
 
@@ -201,3 +203,39 @@ FString UWorldPartitionRuntimeCell::GetDebugName() const
 {
 	return RuntimeCellData->GetDebugName();
 }
+
+#if WITH_EDITOR
+
+using namespace UE::Private::WorldPartition;
+
+void FWorldPartitionRuntimeCellObjectMapping::UpdateHash(FWorldPartitionPackageHashBuilder& Builder) const
+{	
+	::UpdateHash(Builder, Package);
+	::UpdateHash(Builder, Path);
+	::UpdateHash(Builder, BaseClass);
+	::UpdateHash(Builder, NativeClass);
+	::UpdateHash(Builder, ContainerID);
+	::UpdateHash(Builder, ContainerTransform);
+	::UpdateHash(Builder, EditorOnlyParentTransform);
+	::UpdateHash(Builder, ContainerPackage);
+	::UpdateHash(Builder, WorldPackage);
+	::UpdateHash(Builder, ActorInstanceGuid);
+	::UpdateHash(Builder, LoadedPath);
+	::UpdateHash(Builder, bIsEditorOnly);
+
+	for (const FWorldPartitionRuntimeCellPropertyOverride& Override : PropertyOverrides)
+	{
+		Override.UpdateHash(Builder);
+	}	
+}
+
+void FWorldPartitionRuntimeCellPropertyOverride::UpdateHash(FWorldPartitionPackageHashBuilder& Builder) const
+{
+	::UpdateHash(Builder, OwnerContainerID);
+	::UpdateHash(Builder, AssetPath);
+	::UpdateHash(Builder, PackageName);
+	::UpdateHash(Builder, ContainerPath.ContainerGuids);
+
+}
+#endif
+

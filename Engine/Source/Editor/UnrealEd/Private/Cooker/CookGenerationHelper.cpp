@@ -1081,6 +1081,9 @@ bool FGenerationHelper::TryGenerateList()
 			PackageData->SetWorkerAssignmentConstraint(FWorkerId::Local());
 		}
 
+		// Copy hash from package splitter so it can partcipate in the package hash
+		GeneratedInfo->GenerationHash = SplitterData.GenerationHash;
+
 		// Create the Hash from the GenerationHash and Dependencies
 		GeneratedInfo->CreatePackageHash();
 
@@ -1842,7 +1845,9 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 				// Now that we've finished saving, we know that we will not call QueueGeneratedPackages again, so we can
 				// teardown iterative results as well
 				PlatformData.ClearKeepForIterative(*this, TargetPlatform);
-				PlatformData.PreviousGeneratedPackages.Empty();
+
+				// We still need access to those to compare hashes
+				//PlatformData.PreviousGeneratedPackages.Empty();
 
 				// And also teardown data needed during save
 				PlatformData.ClearKeepForGeneratorSave(*this, TargetPlatform);

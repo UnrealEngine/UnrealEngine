@@ -112,6 +112,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& PopulateContext)
 {
 	const FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
+	TGuardValue<FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
 
 	UE_LOG(LogWorldPartition, Verbose, TEXT("[Cook][PopulateGeneratedPackage] Processing %s"), *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
 
@@ -139,6 +140,7 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(FPopulateConte
 bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(FPopulateContext& PopulateContext)
 {
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages = PopulateContext.GetGeneratedPackages();
+	TGuardValue<FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
 
 	UE_LOG(LogWorldPartition, Display, TEXT("[Cook][PopulateGeneratorPackage] Processing %u packages"), GeneratedPackages.Num());
 
@@ -184,7 +186,9 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 				ICookPackageSplitter::FGeneratedPackage& GeneratedPackage = PackagesToGenerate.Emplace_GetRef();
 				GeneratedPackage.GeneratedRootPath = CookPackage->Root;
 				GeneratedPackage.RelativePath = CookPackage->RelativePath;
-				// GenerationHash is left as empty. All dependencies for the package's bytes are specified by PackageDependencies
+				GeneratedPackage.GenerationHash = CookPackage->GenerationHash;
+
+				UE_LOG(LogWorldPartition, Log, TEXT("Adding Cell %s with GenerationHash: %s to packages to generate"), *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
 
 				CookPackage->Type == FWorldPartitionCookPackage::EType::Level ? GeneratedPackage.SetCreateAsMap(true) : GeneratedPackage.SetCreateAsMap(false);
 

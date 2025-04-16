@@ -13,6 +13,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceNames.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "Misc/ArchiveMD5.h"
+#include "Cooker/CookEvents.h"
 #if WITH_EDITOR
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
@@ -862,5 +863,13 @@ EDataLayerRuntimeState FWorldPartitionStreamingContext::ResolveDataLayerRuntimeS
 	}
 	return Result;
 }
+
+#if WITH_EDITOR
+FWorldPartitionPackageHash URuntimeHashExternalStreamingObjectBase::GetGenerationHash() const
+{
+	// Dependencies URuntimeHashExternalStreamingObjectBase are correctly handled the standard discovery through UObjects mechanisms
+	return FWorldPartitionPackageHash();
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

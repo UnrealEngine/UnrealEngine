@@ -6,6 +6,7 @@
 #include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageGenerator.h"
 #include "WorldPartition/WorldPartitionRuntimeCell.h"
+#include "Cooker/CookDependency.h"
 
 FWorldPartitionCookPackageContext::FWorldPartitionCookPackageContext()
 {
@@ -29,11 +30,11 @@ const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddPackageT
 
 	if (InCookPackageObject->IsLevelPackage())
 	{
-		WorldPartitionCookPackage = AddLevelStreamingPackageToGenerate(Generator, Root, RelativePath);
+		WorldPartitionCookPackage = AddPackageToGenerateInternal(Generator, Root, RelativePath, FWorldPartitionCookPackage::EType::Level,  InCookPackageObject->GetGenerationHash());
 	}
 	else
 	{
-		WorldPartitionCookPackage = AddGenericPackageToGenerate(Generator, Root, RelativePath);
+		WorldPartitionCookPackage = AddPackageToGenerateInternal(Generator, Root, RelativePath, FWorldPartitionCookPackage::EType::Generic, InCookPackageObject->GetGenerationHash());
 	}
 
 	if (WorldPartitionCookPackage)
@@ -58,12 +59,14 @@ FString FWorldPartitionCookPackageContext::GetGeneratedPackagePath(IWorldPartiti
 
 const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddLevelStreamingPackageToGenerate(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath)
 {
-	return AddPackageToGenerateInternal(CookPackageGenerator, Root, RelativePath, FWorldPartitionCookPackage::EType::Level);
+	FWorldPartitionPackageHash GenerationHash;
+	return AddPackageToGenerateInternal(CookPackageGenerator, Root, RelativePath, FWorldPartitionCookPackage::EType::Level, GenerationHash);
 }
 
 const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddGenericPackageToGenerate(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath)
 {
-	return AddPackageToGenerateInternal(CookPackageGenerator, Root, RelativePath, FWorldPartitionCookPackage::EType::Generic);
+	FWorldPartitionPackageHash GenerationHash;
+	return AddPackageToGenerateInternal(CookPackageGenerator, Root, RelativePath, FWorldPartitionCookPackage::EType::Generic, GenerationHash);
 }
 
 bool FWorldPartitionCookPackageContext::GetCookPackageGeneratorAndPackage(const FString& PackageRoot, const FString& PackageRelativePath, IWorldPartitionCookPackageGenerator*& CookPackageGenerator, FWorldPartitionCookPackage*& CookPackage)
@@ -84,7 +87,7 @@ bool FWorldPartitionCookPackageContext::GetCookPackageGeneratorAndPackage(const 
 	return false;
 }
 
-const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddPackageToGenerateInternal(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath, FWorldPartitionCookPackage::EType Type)
+const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddPackageToGenerateInternal(IWorldPartitionCookPackageGenerator* CookPackageGenerator, const FString& Root, const FString& RelativePath, FWorldPartitionCookPackage::EType Type, const FWorldPartitionPackageHash& GenerationHash)
 {
 	if (CookPackageGenerators.Contains(CookPackageGenerator))
 	{
@@ -92,7 +95,7 @@ const FWorldPartitionCookPackage* FWorldPartitionCookPackageContext::AddPackageT
 		TUniquePtr<FWorldPartitionCookPackage>* ExistingPackage = PackagesToCookById.Find(PackageId);
 		if (ExistingPackage == nullptr)
 		{
-			TUniquePtr<FWorldPartitionCookPackage>& CookPackage = PackagesToCookById.Emplace(PackageId, MakeUnique<FWorldPartitionCookPackage>(FWorldPartitionCookPackage::SanitizePathComponent(Root), FWorldPartitionCookPackage::SanitizePathComponent(RelativePath), Type));
+			TUniquePtr<FWorldPartitionCookPackage>& CookPackage = PackagesToCookById.Emplace(PackageId, MakeUnique<FWorldPartitionCookPackage>(FWorldPartitionCookPackage::SanitizePathComponent(Root), FWorldPartitionCookPackage::SanitizePathComponent(RelativePath), Type, GenerationHash));
 			check(PackageId == CookPackage->PackageId);
 
 			CookGeneratorByPackageId.Add(PackageId, CookPackageGenerator);
@@ -150,6 +153,14 @@ bool FWorldPartitionCookPackageContext::GatherPackagesToCook(const FWorldPartiti
 const FWorldPartitionCookPackageContextParams& FWorldPartitionCookPackageContext::GetParams() const
 {
 	return Params;
+}
+
+void FWorldPartitionCookPackageContext::ReportSaveDependency(UE::Cook::FCookDependency CookDependency) const
+{
+	if (PopulateContext)
+	{
+		PopulateContext->ReportSaveDependency(CookDependency);
+	}
 }
 
 #endif

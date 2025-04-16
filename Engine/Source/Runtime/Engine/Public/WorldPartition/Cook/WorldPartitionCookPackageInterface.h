@@ -3,6 +3,7 @@
 
 #include "CoreFwd.h"
 #include "UObject/Interface.h"
+#include "WorldPartitionCookPackage.h"
 #include "WorldPartitionCookPackageInterface.generated.h"
 
 class UExternalDataLayerAsset;
@@ -23,6 +24,7 @@ public:
 	virtual bool IsLevelPackage() const = 0;
 	virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const = 0;
 	virtual FString GetPackageNameToCreate() const = 0;
+	virtual FWorldPartitionPackageHash GetGenerationHash() const = 0;
 	virtual bool OnPrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) = 0;
 	virtual bool OnPopulateGeneratorPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage) = 0;
 	virtual bool OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) = 0;

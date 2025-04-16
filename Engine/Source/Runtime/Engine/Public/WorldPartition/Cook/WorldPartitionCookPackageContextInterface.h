@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
+#include "Cooker/CookDependency.h"
 
 class IWorldPartitionCookPackageGenerator;
 class IWorldPartitionCookPackageObject;
@@ -34,6 +35,8 @@ public:
 
 	virtual bool GatherPackagesToCook(const FWorldPartitionCookPackageContextParams& Params = FWorldPartitionCookPackageContextParams()) = 0;
 	virtual const FWorldPartitionCookPackageContextParams& GetParams() const = 0;
+
+	virtual void ReportSaveDependency(UE::Cook::FCookDependency CookDependency) const = 0;
 };
 
 #endif

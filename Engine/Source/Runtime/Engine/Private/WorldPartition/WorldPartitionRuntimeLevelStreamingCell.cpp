@@ -7,6 +7,7 @@
 #include "WorldPartition/WorldPartitionStreamingGenerationContext.h"
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/WorldPartitionStreamingPolicy.h"
+#include "WorldPartition/WorldPartitionUtils.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/Level.h"
 #include "Misc/HierarchicalLogArchive.h"
@@ -14,6 +15,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "UObject/Package.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Cooker/CookEvents.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
@@ -300,6 +302,22 @@ void UWorldPartitionRuntimeLevelStreamingCell::AddActorToCell(const FStreamingGe
 	const FTransform ContainerTransform = ContainerInstance->GetTransform();
 	const FName ContainerPackage = ContainerInstance->GetContainerPackage();
 
+	// Add all parent LevelInstance actors to the dependency list for this cell (for incremental cooks)
+	const UActorDescContainerInstance* CurrentContainerInstance = ContainerInstance;
+	const UActorDescContainerInstance* ParentContainerInstance = ContainerInstance->GetParentContainerInstance();
+	while (ParentContainerInstance)
+	{
+		FGuid ContainerActorGuid = CurrentContainerInstance->GetContainerActorGuid();
+		if (FWorldPartitionActorDescInstance* ContainerActorDescInstance = ParentContainerInstance->GetActorDescInstance(ContainerActorGuid))
+		{
+			FName ContainerActorPackage = ContainerActorDescInstance->GetActorPackage();
+			ActorContainerPackageDependencies.Add(ContainerActorPackage);
+		}
+		
+		CurrentContainerInstance = ParentContainerInstance;
+		ParentContainerInstance = CurrentContainerInstance->GetParentContainerInstance();
+	}
+
 	for (const FGuid& EditorReferenceGuid : ActorDescView.GetEditorReferences())
 	{
 		FName ReferencePackage;
@@ -380,6 +398,18 @@ void UWorldPartitionRuntimeLevelStreamingCell::Fixup()
 	}
 }
 
+FWorldPartitionPackageHash UWorldPartitionRuntimeLevelStreamingCell::GetGenerationHash() const
+{
+	FWorldPartitionPackageHashBuilder Builder;
+
+	for (const FWorldPartitionRuntimeCellObjectMapping& ActorMapping : Packages)
+	{
+		ActorMapping.UpdateHash(Builder);
+	}
+
+	return Builder.Finalize();
+}
+
 FString UWorldPartitionRuntimeLevelStreamingCell::GetPackageNameToCreate() const
 {
 	return UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(GetFName(), GetOuterWorld());
@@ -414,6 +444,12 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPrepareGeneratorPackageForCook(
 		// Make sure Asset Registry tags are updated here synchronously now that Package contains all its actors
 		// ex: AFunctionalTest actors need to be part of the Worlds asset tags once they are not longer external so they can be discovered at runtime
 		IAssetRegistry::Get()->AssetUpdateTags(OuterWorld, EAssetRegistryTagsCaller::Fast);
+
+		// Preserve actor package list for dependencies, we'll need them later during OnCookEvent
+		for (const FName& ActorName : GetActorPackageNames())
+		{
+			ActorContainerPackageDependencies.Add(ActorName);
+		}
 
 		// Empty cell's package list (this ensures that no one can rely on cell's content).
 		Packages.Empty();
@@ -482,6 +518,24 @@ private:
 	friend class UWorldPartitionRuntimeLevelStreamingCell;
 };
 
+void UWorldPartitionRuntimeLevelStreamingCell::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
+{
+	// These dependencies will be added on the main world (WorldPartition outer world) package
+	Super::OnCookEvent(CookEvent, CookContext);
+	if (CookEvent == UE::Cook::ECookEvent::PlatformCookDependencies && CookContext.IsCooking())
+	{
+		for (const FName& ActorName : GetActorPackageNames())
+		{
+			CookContext.AddSaveBuildDependency(UE::Cook::FCookDependency::Package(ActorName));
+		}
+
+		for (const FName& DependencyName : ActorContainerPackageDependencies)
+		{
+			CookContext.AddSaveBuildDependency(UE::Cook::FCookDependency::Package(DependencyName));
+		}
+	}
+}
+
 bool UWorldPartitionRuntimeLevelStreamingCell::OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages)
 {
 	check(!IsAlwaysLoaded());
@@ -498,7 +552,22 @@ bool UWorldPartitionRuntimeLevelStreamingCell::OnPopulateGeneratedPackageForCook
 			return false;
 		}
 
+		// These dependencies will be added on the generated packages (the cells Level used in runtime)
+		for (const FName& ActorName : GetActorPackageNames())
+		{
+			InCookContext.ReportSaveDependency(UE::Cook::FCookDependency::Package(ActorName));
+		}
+
+		for (const FName& DependencyName : ActorContainerPackageDependencies)
+		{
+			InCookContext.ReportSaveDependency(UE::Cook::FCookDependency::Package(DependencyName));
+		}
+
 		UWorld* OuterWorld = GetOuterWorld();
+
+		// Until we also hash WorldPartition settings we add the world package (it contains all settings) to our dependencies
+		InCookContext.ReportSaveDependency(UE::Cook::FCookDependency::Package(OuterWorld->GetPackage()->GetFName()));
+
 		UWorldPartition* WorldPartition = OuterWorld->GetWorldPartition();
 
 		// Load cell Actors

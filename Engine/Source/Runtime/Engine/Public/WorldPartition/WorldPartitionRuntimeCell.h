@@ -64,6 +64,8 @@ struct FWorldPartitionRuntimeCellPropertyOverride
 
 	UPROPERTY()
 	FActorContainerPath ContainerPath;
+
+	void UpdateHash(FWorldPartitionPackageHashBuilder& Builder) const;
 #endif
 };
 
@@ -185,6 +187,8 @@ struct FWorldPartitionRuntimeCellObjectMapping
 		
 	UPROPERTY()
 	TArray<FWorldPartitionRuntimeCellPropertyOverride> PropertyOverrides;
+
+	void UpdateHash(FWorldPartitionPackageHashBuilder& Builder) const;
 #endif
 };
 
@@ -338,6 +342,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	ENGINE_API virtual bool OnPrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) override { return true; }
 	ENGINE_API virtual bool OnPopulateGeneratorPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage) override { return true; }
 	ENGINE_API virtual bool OnPopulateGeneratedPackageForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) override { return true; }
+	ENGINE_API virtual FWorldPartitionPackageHash GetGenerationHash() const override PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetGenerationHash, return FWorldPartitionPackageHash(););
 	//~End IWorldPartitionCookPackageObject
 
 	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const;

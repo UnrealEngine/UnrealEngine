@@ -7,6 +7,11 @@
 #include "Misc/Paths.h"
 #include "WorldPartition/WorldPartitionLog.h"
 #include "UObject/Package.h"
+#include "Hash/Blake3.h"
+
+using FWorldPartitionPackageHash = FBlake3Hash;
+using FWorldPartitionPackageHashBuilder = FBlake3;
+
 #else
 #include "Containers/StringView.h"
 #endif
@@ -62,11 +67,12 @@ struct FWorldPartitionCookPackage
 		return FPaths::RemoveDuplicateSlashes(*FullPath);
 	}
 
-	FWorldPartitionCookPackage(const FString& InRoot, const FString& InRelativePath, EType InType)
+	FWorldPartitionCookPackage(const FString& InRoot, const FString& InRelativePath, EType InType, const FWorldPartitionPackageHash& InGenerationHash)
 		: Root(SanitizePathComponent(InRoot)),
 		RelativePath(SanitizePathComponent(InRelativePath)),
 		PackageId(MakeCookPackageID(Root, RelativePath)),
-		Type(InType)
+		Type(InType),
+		GenerationHash(InGenerationHash)
 	{
 	}
 
@@ -78,6 +84,7 @@ struct FWorldPartitionCookPackage
 	const FString RelativePath;
 	const IDType PackageId;
 	const EType Type;
+	const FWorldPartitionPackageHash GenerationHash;
 #endif
 
 	/** Returns "_Generated_" */
