@@ -10,7 +10,7 @@
 #include "UbaHordeAgentManager.h"
 #include "UbaHordeConfig.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogUbaHorde, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogUbaHorde, Log, All);
 
 #define HORDE_NONCE_SIZE 64
 #define HORDE_KEY_SIZE 32

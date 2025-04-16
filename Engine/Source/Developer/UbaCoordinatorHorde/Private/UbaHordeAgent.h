@@ -8,7 +8,7 @@
 class FComputeSocket;
 class FAgentMessageChannel;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogUbaHordeAgent, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogUbaHordeAgent, Log, All);
 
 class FUbaHordeAgent
 {

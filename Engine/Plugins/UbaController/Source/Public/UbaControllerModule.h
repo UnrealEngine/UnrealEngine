@@ -7,7 +7,7 @@
 class FUbaJobProcessor;
 struct FTaskCommandData;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogUbaController, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogUbaController, Log, All);
 
 class FUbaControllerModule : public IDistributedBuildController , public TSharedFromThis<FUbaControllerModule>
 {
