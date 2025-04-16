@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "Subsystems/WorldSubsystem.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "PoseSearchInteractionSubsystem.generated.h"
 
 struct FPoseSearchContinuingProperties;
@@ -14,34 +14,8 @@ class UPoseSearchDatabase;
 
 namespace UE::PoseSearch
 {
-
-// Experimental, this feature might be removed without warning, not for production use
-struct FInteractionAvailability : public FPoseSearchInteractionAvailability
-{
-	FInteractionAvailability(const FPoseSearchInteractionAvailability& InAvailability, FName InPoseHistoryName, const IPoseHistory* InPoseHistory)
-		: FPoseSearchInteractionAvailability(InAvailability)
-		, PoseHistoryName(InPoseHistoryName)
-		, PoseHistory(InPoseHistory)
-	{
-		check(!PoseHistory || PoseHistory->AsWeak().IsValid());
-	}
-
-	FString GetPoseHistoryName() const;
-	const IPoseHistory* GetPoseHistory(const UObject* AnimContext) const;
-
-private:
-	FName PoseHistoryName;
-	const IPoseHistory* PoseHistory = nullptr;
-};
-
-// Experimental, this feature might be removed without warning, not for production use
-typedef TArray<FInteractionAvailability> FInteractionAvailabilities;
-// Experimental, this feature might be removed without warning, not for production use
-typedef TMap<FObjectKey, FInteractionAvailabilities> FAvailabilitiesMap;
-
 struct FAnimContextInfos;
 struct FTagToDatabases;
-
 } // namespace UE::PoseSearch
 
 // World subsystem accepting the publication of characters (via their AnimInstance(s)) FPoseSearchInteractionAvailability, representing the characters willingness to partecipate in an 
@@ -81,7 +55,7 @@ struct FTagToDatabases;
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 
 //   availabilities and created islands, will find the associated FInteractionIsland to the AnimInstance and call FInteractionIsland::DoSearch_AnyThread 
 //   (via UPoseSearchInteractionSubsystem::Query_AnyThread) that will perform ALL (YES, ALL, so the bigger the island the slower the execution) the motion matching searches
-//   for all the possible Actors / databases / Roles permutations, and populate FInteractionIsland::SearchResults with ALL the results for the island.
+//   for all the possible Actors / databases / Roles combinations, and populate FInteractionIsland::SearchResults with ALL the results for the island.
 //   Ultimately the MotionMatchInteraction_Pure will return the SearchResults associated to the requesting AnimInstance with information about what animation to play
 //   at what time with wich Role.
 
@@ -112,9 +86,6 @@ public:
 
 	void GetResult_AnyThread(const UObject* AnimContext, FPoseSearchBlueprintResult& Result, bool bCompareOwningActors = false);
 
-	// returns and array containing all the other AnimContext(s) that the input AnimContext is currently interacting with
-	TArray<const UObject*> GetInteractingAnimContextsWith(const UObject* AnimContext) const;
-
 	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetInteractionIslands() const { return Islands; }
 
 private:
@@ -127,7 +98,7 @@ private:
 
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
-	void RegenerateAllIslands(TConstArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts);
+	void RegenerateAllIslands(float DeltaSeconds);
 
 #if DO_CHECK
 	bool ValidateAllIslands() const;
@@ -136,17 +107,14 @@ private:
 	void PopulateContinuingProperties(float DeltaSeconds, TArrayView<UE::PoseSearch::FInteractionSearchContext> SearchContexts) const;
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext, bool bCompareOwningActors = false);
 	
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	void DebugDrawIslands() const;
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	
 #if ENABLE_ANIM_DEBUG
+	void DebugDrawIslands() const;
 	void DebugLogTickDependencies() const;
 #endif // ENABLE_ANIM_DEBUG
 
 	void AddAvailabilities(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory);
 	void GenerateAnimContextInfosAndTagToDatabases(UE::PoseSearch::FAnimContextInfos& AnimContextInfos, UE::PoseSearch::FTagToDatabases& TagToDatabases) const;
-	void GenerateSearchContexts(UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
+	void GenerateSearchContexts(float DeltaSeconds, UE::PoseSearch::FInteractionSearchContexts& SearchContexts) const;
 
 	void UpdateValidInteractionSearches();
 	static void OnInteractionStart(UE::PoseSearch::FValidInteractionSearch& ValidInteractionSearch);

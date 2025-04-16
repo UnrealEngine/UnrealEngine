@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PoseSearch/PoseSearchInteractionAvailability.h"
 #include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 
@@ -63,7 +64,11 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 	bool bIsContinuingInteraction = false;
 	TArray<int32, TInlineAllocator<PreallocatedRolesNum>> TickPriorities;
 
-	FPoseSearchContinuingProperties GetContinuingProperties(const TConstArrayView<FValidInteractionSearch> ValidInteractionSearches) const
+#if ENABLE_ANIM_DEBUG
+	TArray<FPoseSearchInteractionAvailability, TInlineAllocator<PreallocatedRolesNum>> DebugAvailabilities;
+#endif // ENABLE_ANIM_DEBUG
+
+	FPoseSearchContinuingProperties GetContinuingProperties() const
 	{
 		FPoseSearchContinuingProperties ContinuingProperties;
 		ContinuingProperties.PlayingAsset = PlayingAsset.Get();
@@ -71,16 +76,7 @@ struct FInteractionSearchContext : FInteractionSearchContextBase
 		ContinuingProperties.bIsPlayingAssetMirrored = bIsPlayingAssetMirrored;
 		ContinuingProperties.PlayingAssetBlendParameters = PlayingAssetBlendParameters;
 		ContinuingProperties.InterruptMode = InterruptMode;
-
-		for (const FValidInteractionSearch& ValidInteractionSearch : ValidInteractionSearches)
-		{
-			if (ValidInteractionSearch.SearchContext.IsEquivalent(*this))
-			{
-				ContinuingProperties.bIsContinuingInteraction = true;
-				break;
-			}
-		}
-
+		ContinuingProperties.bIsContinuingInteraction = bIsContinuingInteraction;
 		return ContinuingProperties;
 	}
 };
@@ -165,7 +161,7 @@ private:
 	// all the AnimContext in this island. Each SearchContexts will contain a subset of IslandAnimContexts 
 	TArray<TWeakObjectPtr<const UObject>> IslandAnimContexts;
 
-	// there's one FSearchContext for each search we need to perform (including all the possible roles permutations). Added by UPoseSearchInteractionSubsystem::Tick
+	// there's one FSearchContext for each search we need to perform (including all the possible roles combinations). Added by UPoseSearchInteractionSubsystem::Tick
 	// islands don't get deallocated, so this array once warmed up will not hit the allocator and waste cycles
 	TArray<FInteractionSearchContext> SearchContexts;
 
