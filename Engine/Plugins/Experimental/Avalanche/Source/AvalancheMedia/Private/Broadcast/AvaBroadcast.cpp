@@ -156,7 +156,8 @@ FName UAvaBroadcast::CreateProfile(FName InProfileName, bool bMakeCurrentProfile
 {
 	if (InProfileName == NAME_None)
 	{
-		InProfileName = FName(TEXT("Profile"), 0);
+		static const FText DefaultProfileName = LOCTEXT("DefaultProfileName", "Profile");
+		InProfileName = FName(DefaultProfileName.ToString(), 0);
 	}
 	
 	FAvaBroadcastProfile& Profile = CreateProfileInternal(InProfileName);
