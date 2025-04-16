@@ -162,7 +162,7 @@ public:
  	JobContext(t_fp_Oodle_Job * _fp_job, void * _job_data, OO_U64 * dependencies, int num_dependencies, void * user_ptr)
    	{
  		// @@ CB make sure I'm initialized :
- 		memset(this,0,sizeof(*this));
+ 		memset((void*)this,0,sizeof(*this));
  
  		fp_job = _fp_job;
  		job_data = _job_data;

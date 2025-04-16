@@ -368,7 +368,7 @@ public:
 			{
 				break;
 			}
-			std::memset(Page.GetData(), ByteValue, Page.Num() * sizeof(ElementType));
+			std::memset((void*)Page.GetData(), ByteValue, Page.Num() * sizeof(ElementType));
 		}
 	}
 

@@ -171,7 +171,7 @@ public:
 	inline ~dtFixedArray() { if (m_alloc) m_alloc->free(m_ptr); }
 	inline operator T*() { return m_ptr; }
 	inline int size() const { return m_size; }
-	inline void set(unsigned char v) { memset(m_ptr, v, sizeof(T)*m_size); }
+	inline void set(unsigned char v) { memset((void*)m_ptr, v, sizeof(T)*m_size); }
 };
 
 inline int getDirOffsetX(int dir)

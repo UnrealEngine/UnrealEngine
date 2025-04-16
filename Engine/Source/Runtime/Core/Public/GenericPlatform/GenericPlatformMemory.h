@@ -693,7 +693,7 @@ public:
 	static FORCEINLINE T ReadUnaligned(const void* Ptr)
 	{
 		T AlignedT;
-		memcpy(&AlignedT, Ptr, sizeof(T));
+		memcpy((void*)&AlignedT, Ptr, sizeof(T));
 		return AlignedT;
 	}
 

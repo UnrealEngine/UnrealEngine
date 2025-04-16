@@ -141,9 +141,9 @@ inline typename TEnableIf<TUseBitwiseSwap<T>::Value>::Type Swap(T& A, T& B)
     {
         TTypeCompatibleBytes<T> Temp;
         ULANG_IGNORE_CLASS_MEMACCESS_WARNING_START
-        memcpy(&Temp, &A, sizeof(T));
-        memcpy(&A, &B, sizeof(T));
-        memcpy(&B, &Temp, sizeof(T));
+        memcpy((void*)&Temp, &A, sizeof(T));
+        memcpy((void*)&A, &B, sizeof(T));
+        memcpy((void*)&B, &Temp, sizeof(T));
         ULANG_IGNORE_CLASS_MEMACCESS_WARNING_END
     }
 }

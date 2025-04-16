@@ -589,28 +589,28 @@ template <typename CharType
 //////////////////////////////////////////////////////////////////////////
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR
-[[nodiscard]] inline FStringView operator "" _PrivateSV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] inline FStringView operator""_PrivateSV(const ANSICHAR* String, size_t Size)
 {
 	return FStringView((const UTF8CHAR*)String, Size);
 }
 #else
-[[nodiscard]] constexpr inline FStringView operator "" _PrivateSV(const TCHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FStringView operator""_PrivateSV(const TCHAR* String, size_t Size)
 {
 	return FStringView(String, (int32)Size);
 }
 #endif
 
-[[nodiscard]] constexpr inline FAnsiStringView operator "" _PrivateASV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FAnsiStringView operator""_PrivateASV(const ANSICHAR* String, size_t Size)
 {
 	return FAnsiStringView(String, (int32)Size);
 }
 
-[[nodiscard]] constexpr inline FWideStringView operator "" _PrivateWSV(const WIDECHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FWideStringView operator""_PrivateWSV(const WIDECHAR* String, size_t Size)
 {
 	return FWideStringView(String, (int32)Size);
 }
 
-[[nodiscard]] /*constexpr*/ inline FUtf8StringView operator "" _PrivateU8SV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] /*constexpr*/ inline FUtf8StringView operator""_PrivateU8SV(const ANSICHAR* String, size_t Size)
 {
 	// Would like this operator to be constexpr, but cannot be until after this operator can take a UTF8CHAR*
 	// rather than an ANSICHAR*, which won't be until we have C++20 char8_t string literals.

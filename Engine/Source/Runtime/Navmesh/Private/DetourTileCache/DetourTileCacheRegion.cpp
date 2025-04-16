@@ -1166,7 +1166,7 @@ static dtStatus CollectRegionsMonotone(dtTileCacheAlloc* alloc, dtTileCacheLayer
 	if (!regs)
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
 
-	memset(regs, 0, sizeof(dtLayerMonotoneRegion)*nregs);
+	memset((void*)regs, 0, sizeof(dtLayerMonotoneRegion)*nregs);
 	for (int i = 0; i < nregs; ++i)
 	{
 		regs[i].regId = 0xffff;
@@ -1348,7 +1348,7 @@ static dtStatus CollectRegionsChunky(dtTileCacheAlloc* alloc, dtTileCacheLayer& 
 	if (!regs)
 		return DT_FAILURE | DT_OUT_OF_MEMORY;
 
-	memset(regs, 0, sizeof(dtLayerMonotoneRegion)*nregs);
+	memset((void*)regs, 0, sizeof(dtLayerMonotoneRegion)*nregs);
 	for (int i = 0; i < nregs; ++i)
 	{
 		regs[i].regId = 0xffff;

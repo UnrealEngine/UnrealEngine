@@ -244,7 +244,7 @@ static bool CollectLayerRegionsMonotone(rcContext* ctx, rcCompactHeightfield& ch
 		ctx->log(RC_LOG_ERROR, "CollectLayerRegionsMonotone: Out of memory 'regs' (%d).", nregs);
 		return false;
 	}
-	memset(regs, 0, sizeof(rcLayerRegionMonotone)*nregs);
+	memset((void*)regs, 0, sizeof(rcLayerRegionMonotone)*nregs);
 	for (int i = 0; i < nregs; ++i)
 	{
 		regs[i].layerId = 0xffff;
@@ -460,7 +460,7 @@ static bool CollectLayerRegionsChunky(rcContext* ctx, rcCompactHeightfield& chf,
 		ctx->log(RC_LOG_ERROR, "CollectLayerRegionsChunky: Out of memory 'regs' (%d).", nregs);
 		return false;
 	}
-	memset(regs, 0, sizeof(rcLayerRegionMonotone)*nregs);
+	memset((void*)regs, 0, sizeof(rcLayerRegionMonotone)*nregs);
 	for (int i = 0; i < nregs; ++i)
 	{
 		regs[i].layerId = 0xffff;
@@ -1143,7 +1143,7 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 	}
 
 	// Construct regions
-	memset(regions, 0, sizeof(rcLayerRegion)*nreg);
+	memset((void*)regions, 0, sizeof(rcLayerRegion)*nreg);
 	for (int i = 0; i < nreg; ++i)
 	{
 		regions[i].layerId = (unsigned short)i;

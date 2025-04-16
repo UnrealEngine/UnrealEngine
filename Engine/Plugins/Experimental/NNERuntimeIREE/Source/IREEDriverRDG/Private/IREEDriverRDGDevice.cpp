@@ -50,7 +50,7 @@ public:
 		iree_host_size_t TotalSize = sizeof(*Device) + Identifier.size;
 
 		IREE_RETURN_IF_ERROR(iree_allocator_malloc(HostAllocator, TotalSize, (void**)& Device));
-		memset(Device, 0, TotalSize);
+		memset((void*)Device, 0, TotalSize);
 		iree_hal_resource_initialize((const void*)&FDevice::VTable, &Device->Resource);
 
 		uint8_t* BufferPtr = (uint8_t*)Device + sizeof(*Device);
