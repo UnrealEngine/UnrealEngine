@@ -253,6 +253,18 @@ struct FImportFromTemplateParams
 };
 
 
+struct FEditorDataForCharacterCreationParams
+{
+	/** A parameter to control if we should wait for any async tasks to complete */
+	bool bBlockUntilComplete = false;
+
+	/** A parameter to switch between Interchange import from DNA or content mesh duplication */
+	bool bCreateMeshFromDNA = false;
+
+	/** An outer package that should be used for created skeletal meshes */
+	TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
+};
+
 
 /**
  * Subsystem used to interface with the UMetaHumanCharacter asset.
@@ -323,22 +335,27 @@ private:
 	 * correct image data yet unless bBlockUntilComplete is true.
 	 *
 	 * @param InCharacter The character to create the editor data for
-	 * @param InOuterForGeneratedAssets The outer used for newly created assets
+	 * @param InParams The collection of input parameters that affect editor data creation
 	 * @param OutSynthesizedFaceTextures will receive the set of textures for the Character.
-	 * @param bBlockUntilComplete if true OutSynthesizedFaceTextures is guaranteed to be filled with the texture data
 	 * @param InFaceTextureSynthesizerLoadTask optional, task to track whether the FaceTextureSynthesizer has finished initialization
 	 */
 	TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataForCharacter(
 		TNotNull<const UMetaHumanCharacter*> InCharacter,
-		TNotNull<UObject*> InOuterForGeneratedAssets,
+		const FEditorDataForCharacterCreationParams& InParams,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures,
-		bool bBlockUntilComplete,
 		UE::Tasks::FTask InFaceTextureSynthesizerLoadTask = {});
 
 	/**
 	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
 	*/
-	void CreateMeshFromDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
+	static void UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
+	
+	//* Setting up and returning the Face and Body states for the character */
+	bool InitializeIdentityStateForFaceAndBody(TNotNull<const UMetaHumanCharacter*> InCharacter,
+		TSharedPtr<FMetaHumanCharacterIdentity::FState>& OutFaceState, TSharedPtr<FMetaHumanCharacterBodyIdentity::FState>& OutBodyState);
+
+	/** Creates Face and Body mesh either by duplicating content browser assets or Interchange system from stored or loaded DNA data */
+	static void GetFaceAndBodySkeletalMeshes(TNotNull<const UMetaHumanCharacter*> InCharacter, const FEditorDataForCharacterCreationParams& InParams, USkeletalMesh*& OutFaceMesh, USkeletalMesh*& OutBodyMesh);
 	
 	/** 
 	 * Fills in textures with image data for any pending textures that are ready.

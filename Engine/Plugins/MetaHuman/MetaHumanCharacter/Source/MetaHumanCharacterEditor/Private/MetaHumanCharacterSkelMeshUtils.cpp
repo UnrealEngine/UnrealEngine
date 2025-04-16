@@ -690,6 +690,11 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(TSh
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, InImportDNAType))
 	{
+		// Interchange system doesn't make an asset transient when the transient path is supplied
+		if (InAssetPath.Contains("Engine/Transient") || InAssetPath.Contains("Engine.Transient"))
+		{
+			SkelMeshAsset->GetPackage()->SetFlags(RF_Transient);
+		}
 		return SkelMeshAsset;
 	}
 
@@ -710,7 +715,6 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(
 		{
 			const FString UniqueAssetName = MakeUniqueObjectName(GetTransientPackage(), USkeletalMesh::StaticClass(), FName{ ArchetypeAssetName }, EUniqueObjectNameOptions::GloballyUnique).ToString();			
 			SkelMeshAsset = GetSkeletalMeshAssetFromDNA(OutArchetypeDnaReader, TEXT("/Engine/Transient"), UniqueAssetName, InImportDNAType);
-			SkelMeshAsset->GetPackage()->SetFlags(RF_Transient);
 		}
 	}
 
