@@ -9,7 +9,7 @@
 class UMaterialGraphNode;
 struct FSubstrateMaterialCompilationOutput;
 
-struct GRAPHEDITOR_API FSubstrateWidget
+struct MATERIALEDITOR_API FSubstrateWidget
 {
 	static const TSharedRef<SWidget> ProcessOperator(const FSubstrateMaterialCompilationOutput& CompilationOutput);
 	static const TSharedRef<SWidget> ProcessOperator(const FSubstrateMaterialCompilationOutput& CompilationOutput, const TArray<FGuid>& InGuid);

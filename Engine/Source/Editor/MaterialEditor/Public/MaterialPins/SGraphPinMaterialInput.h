@@ -9,7 +9,7 @@
 
 class UEdGraphPin;
 
-class GRAPHEDITOR_API SGraphPinMaterialInput : public SGraphPin
+class MATERIALEDITOR_API SGraphPinMaterialInput : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinMaterialInput) {}

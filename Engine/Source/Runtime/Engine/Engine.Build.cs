@@ -329,6 +329,8 @@ public class Engine : ModuleRules
 			PrivateIncludePathModuleNames.Add("GraphEditor");
 			PrivateDependencyModuleNames.Add("GraphEditor");
 
+			PrivateDependencyModuleNames.Add("MaterialEditor");
+
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
 				DynamicallyLoadedModuleNames.AddRange(

@@ -9,7 +9,7 @@
 
 class UMaterialGraphNode_Comment;
 
-class SGraphNodeMaterialComment : public SGraphNodeComment
+class MATERIALEDITOR_API SGraphNodeMaterialComment : public SGraphNodeComment
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialComment){}

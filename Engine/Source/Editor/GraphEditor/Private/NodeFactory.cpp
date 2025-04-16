@@ -62,18 +62,6 @@
 #include "KismetPins/SGraphPinText.h"
 #include "KismetPins/SGraphPinVector.h"
 #include "KismetPins/SGraphPinVector2D.h"
-#include "MaterialGraph/MaterialGraphNode.h"
-#include "MaterialGraph/MaterialGraphNode_Base.h"
-#include "MaterialGraph/MaterialGraphNode_Comment.h"
-#include "MaterialGraph/MaterialGraphNode_Composite.h"
-#include "MaterialGraph/MaterialGraphNode_Root.h"
-#include "MaterialGraph/MaterialGraphSchema.h"
-#include "MaterialGraphConnectionDrawingPolicy.h"
-#include "MaterialGraphNode_Knot.h"
-#include "MaterialNodes/SGraphNodeMaterialBase.h"
-#include "MaterialNodes/SGraphNodeMaterialComment.h"
-#include "MaterialNodes/SGraphNodeMaterialComposite.h"
-#include "MaterialNodes/SGraphNodeMaterialResult.h"
 #include "Math/Rotator.h"
 #include "Math/UnrealMathSSE.h"
 #include "Math/Vector2D.h"
@@ -196,14 +184,7 @@ TSharedPtr<SGraphNode> FNodeFactory::CreateNodeWidget(UEdGraphNode* InNode)
 	}
 	else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(InNode))
 	{
-		if (UMaterialGraphNode_Comment* MaterialCommentNode = Cast<UMaterialGraphNode_Comment>(InNode))
-		{
-			return SNew(SGraphNodeMaterialComment, MaterialCommentNode);
-		}
-		else
-		{
-			return SNew(SGraphNodeComment, CommentNode);
-		}
+		return SNew(SGraphNodeComment, CommentNode);
 	}
 	else
 	{
@@ -391,10 +372,6 @@ FConnectionDrawingPolicy* FNodeFactory::CreateConnectionPolicy(const UEdGraphSch
 		if (Schema->IsA(UEdGraphSchema_K2::StaticClass()))
 		{
 			ConnectionDrawingPolicy = new FKismetConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, ZoomFactor, InClippingRect, InDrawElements, InGraphObj);
-		}
-		else if (Schema->IsA(UMaterialGraphSchema::StaticClass()))
-		{
-			ConnectionDrawingPolicy = new FMaterialGraphConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, ZoomFactor, InClippingRect, InDrawElements, InGraphObj);
 		}
 		else
 		{

@@ -5,6 +5,7 @@
 #include "ConnectionDrawingPolicy.h"
 #include "Containers/Map.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphUtilities.h"
 #include "HAL/Platform.h"
 #include "Math/Vector2D.h"
 
@@ -43,4 +44,10 @@ public:
 
 private:
 	FText GetNodePinInfo(const TSharedPtr<SGraphPin>& PinWidget) const;
+};
+
+struct FMaterialEditorGraphPinConnectionFactory : public FGraphPanelPinConnectionFactory
+{
+public:
+	virtual class FConnectionDrawingPolicy* CreateConnectionPolicy(const class UEdGraphSchema* Schema, int32 InBackLayerID, int32 InFrontLayerID, float ZoomFactor, const class FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const override;
 };

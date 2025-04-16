@@ -25,6 +25,7 @@
 #include "MaterialEditorGraphPanelPinFactory.h"
 #include "SubstrateMaterialEditorStyle.h"
 #include "MaterialEditorDetailCustomization.h"
+#include "MaterialGraphConnectionDrawingPolicy.h"
 
 const FName MaterialEditorAppIdentifier = FName(TEXT("MaterialEditorApp"));
 const FName MaterialInstanceEditorAppIdentifier = FName(TEXT("MaterialInstanceEditorApp"));
@@ -84,6 +85,9 @@ public:
 
 		GraphPanelPinFactory = MakeShared<FMaterialEditorGraphPanelPinFactory>();
 		FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
+
+		GraphConnectionFactory = MakeShared<FMaterialEditorGraphPinConnectionFactory>();
+		FEdGraphUtilities::RegisterVisualPinConnectionFactory(GraphConnectionFactory);
 
 		FSubstrateMaterialEditorStyle::Initialize();
 	}
@@ -162,6 +166,7 @@ private:
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	FDelegateHandle ContentBrowserAssetExtenderDelegateHandle;
 	TSharedPtr<FMaterialEditorGraphPanelPinFactory> GraphPanelPinFactory;
+	TSharedPtr<FGraphPanelPinConnectionFactory> GraphConnectionFactory;
 };
 
 IMPLEMENT_MODULE( FMaterialEditorModule, MaterialEditor );

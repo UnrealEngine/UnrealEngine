@@ -15,7 +15,7 @@ class UEdGraph;
 class UMaterialGraphNode_Composite;
 
 //@TODO: This class is mostly C&P from UK2Node_Composite, consolidate composites to not be BP specific.
-class GRAPHEDITOR_API SGraphNodeMaterialComposite : public SGraphNodeMaterialBase
+class MATERIALEDITOR_API SGraphNodeMaterialComposite : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialComposite){}

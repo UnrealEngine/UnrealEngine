@@ -6,7 +6,7 @@
 #include "Text/HLSLSyntaxHighlighterMarshaller.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 
-class GRAPHEDITOR_API SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
+class MATERIALEDITOR_API SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialCustom){}

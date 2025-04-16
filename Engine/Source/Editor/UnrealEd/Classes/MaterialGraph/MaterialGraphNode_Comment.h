@@ -38,6 +38,7 @@ class UMaterialGraphNode_Comment : public UEdGraphNode_Comment
 	virtual void OnRenameNode(const FString& NewName) override;
 	virtual void ResizeNode(const FVector2f& NewSize) override;
 	virtual int32 GetFontSize() const override;
+	virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	//~ End UEdGraphNode Interface.
 
 private:

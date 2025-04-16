@@ -88,7 +88,7 @@ private:
 	bool bIsRealtime;
 };
 
-class GRAPHEDITOR_API SGraphNodeMaterialBase : public SGraphNode
+class MATERIALEDITOR_API SGraphNodeMaterialBase : public SGraphNode
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialBase){}

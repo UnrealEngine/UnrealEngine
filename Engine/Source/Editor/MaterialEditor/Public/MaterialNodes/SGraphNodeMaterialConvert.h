@@ -141,7 +141,7 @@ protected:
 // SGraphNodeMaterialConvert: Custom Slate widget for UMaterialExpressionConvert
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class GRAPHEDITOR_API SGraphNodeMaterialConvert : public SGraphNodeMaterialBase
+class MATERIALEDITOR_API SGraphNodeMaterialConvert : public SGraphNodeMaterialBase
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphNodeMaterialConvert){}

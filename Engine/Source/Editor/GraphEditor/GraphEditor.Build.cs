@@ -13,6 +13,7 @@ public class GraphEditor : ModuleRules
             new string[] {                
 				"ClassViewer",
 				"StructViewer",
+				"MaterialEditor"
 			}
         );
 
