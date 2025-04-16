@@ -454,6 +454,15 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 		return false;
 	}
 
+	if (MetaData == nullptr)
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("NoMetaDataError", "No Meta Data specified.");
+		}
+		return false;
+	}
+
 	if (MetaData->GetSlate().IsEmpty())
 	{
 		if (OutError)
