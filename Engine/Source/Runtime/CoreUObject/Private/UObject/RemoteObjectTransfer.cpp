@@ -200,7 +200,14 @@ public:
 
 					FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(RootObject);
 					FRemoteServerId PhysicsServerId = Handle::GetPhysicsServerId(RootObject);
-					FUObjectMigrationContext MigrationContext{ .ObjectId = HighestPriorityRequest->ObjectId, .RemoteServerId = HighestPriorityRequest->DestinationServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsServerId, .MigrationSide = EObjectMigrationSide::Send };
+					FUObjectMigrationContext MigrationContext {
+						.ObjectId = HighestPriorityRequest->ObjectId,
+						.RemoteServerId = HighestPriorityRequest->DestinationServerId,
+						.OwnerServerId = OwnerServerId,
+						.PhysicsServerId = PhysicsServerId,
+						.MigrationSide = EObjectMigrationSide::Send
+					};
+					FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
 					TSet<UObject*> SentObjects;
 					TSet<UObject*> ReferencedObjects;
@@ -524,8 +531,7 @@ public:
 			// NOTE: we need to run SerializeObjectData in the CLOSED because it turns out some of the
 			// serialization code ends up mutating the object, so we need to be able to undo those
 			// mutations if we need to abort past this point
-			FUObjectMigrationContext MigrationContext
-			{
+			FUObjectMigrationContext MigrationContext {
 				.ObjectId = ObjectId,
 				.RemoteServerId = OwnerServerId,
 				.OwnerServerId = OwnerServerId,
@@ -533,6 +539,7 @@ public:
 				.MigrationSide = EObjectMigrationSide::Send,
 				.MultiServerCommitRequestId = ActiveRequest->RequestId,
 			};
+			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
 			TSet<UObject*> SentObjects;
 			FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, MultiServerCommitReferencedObjects, &MigrationContext);
@@ -592,7 +599,14 @@ public:
 			FRemoteServerId PhysicsServerId = Handle::GetPhysicsServerId(SentObject);
 			FRemoteObjectId SentObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SentObject);
 
-			FUObjectMigrationContext MigrationContext{ .ObjectId = SentObjectId, .RemoteServerId = OwnerServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsServerId, .MigrationSide = EObjectMigrationSide::Send };
+			FUObjectMigrationContext MigrationContext {
+				.ObjectId = SentObjectId,
+				.RemoteServerId = OwnerServerId,
+				.OwnerServerId = OwnerServerId,
+				.PhysicsServerId = PhysicsServerId,
+				.MigrationSide = EObjectMigrationSide::Send
+			};
+			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
 			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit postmigrate %s"), *SentObjectId.ToString());
 
@@ -684,7 +698,14 @@ public:
 			UE_LOG(LogRemoteObject, Log, TEXT("%hs: Restoring ObjectId %s from Database and Forwarding to %s"), __func__, *ObjectId.ToString(), *DestinationServerId.ToString());
 			// We are intercepting a request to pull-migrate since we believe the object resides in our database, migrate it "from" the database to us
 			// Inside the database call, it will fix-up these migration context parameters to make us the owner
-			FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .MigrationSide = EObjectMigrationSide::Receive};
+			FUObjectMigrationContext MigrationContext {
+				.ObjectId = ObjectId,
+				.RemoteServerId = DatabaseId,
+				.OwnerServerId = DatabaseId,
+				.PhysicsServerId = DatabaseId,
+				.MigrationSide = EObjectMigrationSide::Receive
+			};
+			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 			RestoreRemoteObjectDataDelegate.Execute(MigrationContext);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1007,8 +1028,15 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 
 	// Figure out the ownership semantics
 	FRemoteServerId PhysicsServerId = Handle::GetPhysicsServerId(RootObject);
-	FUObjectMigrationContext MigrationContext{ .ObjectId = ObjectId, .RemoteServerId = DestinationServerId, .OwnerServerId = DestinationServerId, .PhysicsServerId = PhysicsServerId, .MigrationSide = EObjectMigrationSide::Send };
-
+	FUObjectMigrationContext MigrationContext {
+		.ObjectId = ObjectId,
+		.RemoteServerId = DestinationServerId,
+		.OwnerServerId = DestinationServerId,
+		.PhysicsServerId = PhysicsServerId,
+		.MigrationSide = EObjectMigrationSide::Send
+	};
+    FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
+	
 	UE_LOG(LogRemoteObject, Verbose, TEXT("TransferObjectOwnershipToRemoteServer %s (%s) root %s (%s) to %s"),
 		*ObjectId.ToString(),
 		*Object->GetName(),
@@ -1104,7 +1132,15 @@ void OnObjectDataReceived(FRemoteServerId OwnerServerId, FRemoteServerId Physics
 {
 	check(!AutoRTFM::IsClosed());
 
-	FUObjectMigrationContext MigrationContext { .ObjectId = ObjectId, .RemoteServerId = RemoteServerId, .OwnerServerId = OwnerServerId, .PhysicsServerId = PhysicsId, .MigrationSide = EObjectMigrationSide::Receive };
+	FUObjectMigrationContext MigrationContext {
+		.ObjectId = ObjectId,
+		.RemoteServerId = RemoteServerId,
+		.OwnerServerId = OwnerServerId,
+		.PhysicsServerId = PhysicsId,
+		.MigrationSide = EObjectMigrationSide::Receive
+	};
+	FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
+	
 	GTransferQueue.FulfillReceiveRequest(Data, MigrationContext);
 }
 
@@ -1224,7 +1260,14 @@ void StoreObjectToDatabase(UObject* Object)
 
 
 			// Setup a migration context for "push migrating to the new owner: the Database Server"
-			FUObjectMigrationContext StoreToDatabaseContext{ .ObjectId = RootObjectId, .RemoteServerId = DatabaseId, .OwnerServerId = DatabaseId, .PhysicsServerId = DatabaseId, .MigrationSide = EObjectMigrationSide::Send };
+			FUObjectMigrationContext StoreToDatabaseContext {
+				.ObjectId = RootObjectId,
+				.RemoteServerId = DatabaseId,
+				.OwnerServerId = DatabaseId,
+				.PhysicsServerId = DatabaseId,
+				.MigrationSide = EObjectMigrationSide::Send
+			};
+			FScopedObjectMigrationContext ScopedMigrationContext(StoreToDatabaseContext);
 
 			// Do the actual serialization
 			FRemoteObjectData ObjectData = SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects, ReferencedObjects, &StoreToDatabaseContext);

@@ -39,6 +39,10 @@
 #include "Misc/DataValidation.h"
 #include "Misc/EnumRange.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "SceneComponent"
 
 namespace SceneComponentStatics
@@ -58,6 +62,11 @@ namespace SceneComponentCVars
 		TEXT("Scene Component OnRep_AttachedChildren:\n")
 		TEXT("false: fix up any children that are missing the parent, true: fixes up all children except non-replicated root components (default)"),
 		ECVF_Default);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool bAllowRemoteAttachedChildren = true;
+	static FAutoConsoleVariableRef AllowRemoteAttachedChildren(TEXT("DSTM.AllowRemoteAttachedChildren"), bAllowRemoteAttachedChildren, TEXT("Do we allow AttachChildren of a SceneComponent to exist only Remotely?"));
+#endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	bool bWarnSceneComponentStaticMobilityMove = true;
@@ -806,7 +815,17 @@ void USceneComponent::OnPreRegister()
 void USceneComponent::OnRegister()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USceneComponent::OnRegister)
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Only AttachToParent if we are not migrating
+	if (!FUObjectMigrationContext::GetCurrentMigrationContext())
+	{
+		AttachToParent();
+	}
+#else
 	AttachToParent();
+#endif
+
 	// Cache the level collection that contains the level in which this component is registered for fast access in IsVisible().
 	const UWorld* const World = GetWorld();
 	if (World)
@@ -3694,7 +3713,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	TArray<TObjectPtr<USceneComponent>> RestoreChildren;
-	if (Ar.IsMigratingRemoteObjects() && Ar.IsSaving())
+	if (Ar.IsMigratingRemoteObjects() && Ar.IsSaving() && !SceneComponentCVars::bAllowRemoteAttachedChildren)
 	{
 		for (int Index = AttachChildren.Num() - 1 ; Index >= 0 ; --Index)
 		{
@@ -3737,7 +3756,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 		Ar << Bounds;
 
 		AttachChildren.Append(RestoreChildren);
-		if (Ar.IsLoading())
+		if (Ar.IsLoading() && !SceneComponentCVars::bAllowRemoteAttachedChildren)
 		{
 			for (TObjectPtr<USceneComponent>& Child : AttachChildren)
 			{

@@ -52,7 +52,7 @@ enum class EObjectMigrationSendType : uint8
 COREUOBJECT_API const TCHAR* ToString(EObjectMigrationSendType Value);
 
 /** Structure that holds context for what we're intending to do during migration */
-struct COREUOBJECT_API FUObjectMigrationContext
+struct COREUOBJECT_API FUObjectMigrationContext final
 {
 	/** The Object that is being migrated, it may not be the top-level UObject */
 	FRemoteObjectId ObjectId;
@@ -67,7 +67,7 @@ struct COREUOBJECT_API FUObjectMigrationContext
 	FRemoteServerId PhysicsServerId;
 
 	/** Which side of the migration does this context apply to? Sending or Receiving? */
-	EObjectMigrationSide MigrationSide;
+	EObjectMigrationSide MigrationSide = EObjectMigrationSide::Receive;
 
 	/** If valid, the request id of the multi-server commit */
 	FRemoteTransactionId MultiServerCommitRequestId;
@@ -86,4 +86,45 @@ struct COREUOBJECT_API FUObjectMigrationContext
 	*/
 	EObjectMigrationSendType GetObjectMigrationSendType(const UObjectBase* Object) const;
 	EObjectMigrationSendType GetObjectMigrationSendType(FRemoteObjectId ObjectId) const;
+
+	/** Gets the current Migration Context if it exists (only exists during actual object migrations) */
+	static const FUObjectMigrationContext* const GetCurrentMigrationContext()
+	{
+		checkf(IsInGameThread(), TEXT("%hs: We expect migrations to only occur on the GameThread."), __func__);
+		return CurrentMigrationContext;
+	}
+
+	
+private: // Interface used for FScopedObjectMigrationContext
+	friend struct FScopedObjectMigrationContext;
+
+	inline static const FUObjectMigrationContext* CurrentMigrationContext = nullptr;
+	static void SetCurrentMigrationContext(const FUObjectMigrationContext* NewMigrationContext)
+	{
+		checkf(IsInGameThread(), TEXT("%hs: We expect migrations to only occur on the GameThread."), __func__);
+		CurrentMigrationContext = NewMigrationContext;
+	}
+};
+
+/**
+ * Helper class to be used whenever we create an FUObjectMigrationContext to ensure all calls within the scope
+ * have their FUObjectMigrationContext::GetCurrentMigrationContext set to the desired value.  It will correctly pop
+ * and restore the previous value on destruction, obeying the stack of migrations (such as needing to create a new
+ * MigrationContext when we're loading from the Database).
+ */
+struct FScopedObjectMigrationContext
+{
+	FScopedObjectMigrationContext(const FUObjectMigrationContext& NewMigrationContext)
+		: PreviousMigrationContext(FUObjectMigrationContext::CurrentMigrationContext)
+	{
+		FUObjectMigrationContext::SetCurrentMigrationContext(&NewMigrationContext);
+	}
+
+	~FScopedObjectMigrationContext()
+	{
+		FUObjectMigrationContext::SetCurrentMigrationContext(PreviousMigrationContext);
+	}
+
+private:
+	const FUObjectMigrationContext* PreviousMigrationContext;
 };
