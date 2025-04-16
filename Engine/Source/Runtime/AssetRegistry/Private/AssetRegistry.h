@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistryImpl.h"
+#include "Containers/Ticker.h"
 #include "UObject/Object.h"
 
 #include "AssetRegistry.generated.h"
@@ -330,6 +331,11 @@ private:
 #endif
 	}
 
+	/** In engine modes that do not tick regularly, request a tick, to process deferred events. */
+	void RequestTick();
+	/** In engine modes that do not tick regularly, mark the tick was called and clear the request. */
+	void ClearRequestTick();
+
 private:
 
 	UE::AssetRegistry::FAssetRegistryImpl GuardedData;
@@ -418,10 +424,16 @@ private:
 	/** The delegate to execute when each batch of searching/gathering is complete */
 	FKnownGathersCompleteEvent KnownGathersCompleteEvent;
 
-	/** Storage for events that will be broadcast later on the game thread. Only safe
+	/**
+	 * Storage for events that will be broadcast later on the game thread. Only safe
 	 *  to access under the DeferredEventsCriticalSection. 
 	 */
 	UE::AssetRegistry::Impl::FEventContext DeferredEvents;
+	/**
+	 * Handle for a currently active tick request. Runtime game only, not used in GIsEditor. Used to process DeferredEvents.
+	 * Read/Write only within DeferredEventsCriticalSection.
+	 */
+	FTSTicker::FDelegateHandle TickRequestHandle;
 	FCriticalSection DeferredEventsCriticalSection;
 
 	friend class UE::AssetRegistry::FAssetRegistryImpl;
