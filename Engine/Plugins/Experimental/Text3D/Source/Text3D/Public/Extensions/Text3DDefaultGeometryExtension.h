@@ -6,8 +6,6 @@
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DDefaultGeometryExtension.generated.h"
 
-struct FPropertyChangedEvent;
-
 UCLASS(MinimalAPI)
 class UText3DDefaultGeometryExtension : public UText3DGeometryExtensionBase
 {
@@ -79,6 +77,22 @@ public:
 	/** Set the outline width. */
 	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
 	void SetOutline(const float Value);
+
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
+	void SetPivotHAlignment(EText3DHorizontalTextAlignment InPivot);
+
+	EText3DHorizontalTextAlignment GetPivotHAlignment() const
+	{
+		return PivotHAlignment;
+	}
+	
+	UFUNCTION(BlueprintCallable, Category = "Text3D|Geometry")
+	void SetPivotVAlignment(EText3DVerticalTextAlignment InPivot);
+
+	EText3DVerticalTextAlignment GetPivotVAlignment() const
+	{
+		return PivotVAlignment;
+	}
 	
 protected:
 	//~ Begin UObject
@@ -88,7 +102,9 @@ protected:
 	//~ End UObject
 
 	//~ Begin UText3DGeometryExtensionBase
-	virtual UStaticMesh* GetGlyphMesh(uint32 InGlyphIndex, const FFreeTypeFace* InFontFace) const override;
+	virtual UStaticMesh* GetGlyphMesh(UText3DCharacterBase* InCharacter) const override;
+	virtual EText3DHorizontalTextAlignment GetGlyphHAlignment() const override;
+	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const override;
 	//~ End UText3DGeometryExtensionBase
 
 	//~ Begin UText3DExtensionBase
@@ -99,6 +115,7 @@ protected:
 	void OnGeometryOptionsChanged();
 
 	float GetMaxBevel() const;
+	FVector GetPivotOffset() const;
 
 	/** Size of the extrude */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (ClampMin = 0, AllowPrivateAccess = "true"))
@@ -123,6 +140,14 @@ protected:
 	/** Outline expand/offset amount */
 	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (EditCondition = "bUseOutline", AllowPrivateAccess = "true"))
 	float Outline = 0.5f;
+
+	/** Pivot alignment of each character */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true"))
+	EText3DHorizontalTextAlignment PivotHAlignment = EText3DHorizontalTextAlignment::Left;
+	
+	/** Pivot alignment of each character */
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Geometry", meta = (AllowPrivateAccess = "true", ValidEnumValues="Bottom"))
+	EText3DVerticalTextAlignment PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
 
 private:
 	FCachedFontData* CachedFontData = nullptr;

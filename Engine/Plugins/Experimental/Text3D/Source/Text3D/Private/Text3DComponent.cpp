@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/StaticMesh.h"
+#include "Extensions/Text3DDefaultCharacterExtension.h"
 #include "Extensions/Text3DDefaultGeometryExtension.h"
 #include "Extensions/Text3DDefaultLayoutExtension.h"
 #include "Extensions/Text3DDefaultMaterialExtension.h"
@@ -14,6 +15,7 @@
 #include "Internationalization/Regex.h"
 #include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
+#include "Misc/EnumerateRange.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Renderers/Text3DRendererBase.h"
@@ -21,9 +23,12 @@
 #include "Settings/Text3DProjectSettings.h"
 #include "Styling/StyleDefaults.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
+#include "Text3DModule.h"
 #include "Text3DComponentVersion.h"
+#include "Text3DModule.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UObjectGlobals.h"
+#include "Utilities/Text3DUtilities.h"
 
 #define LOCTEXT_NAMESPACE "Text3D"
 
@@ -51,6 +56,7 @@ UText3DComponent::UText3DComponent()
 	GeometryExtension = CreateDefaultSubobject<UText3DGeometryExtensionBase, UText3DDefaultGeometryExtension>(TEXT("GeometryExtension"));
 	LayoutExtension = CreateDefaultSubobject<UText3DLayoutExtensionBase, UText3DDefaultLayoutExtension>(TEXT("LayoutExtension"));
 	RenderingExtension = CreateDefaultSubobject<UText3DRenderingExtensionBase, UText3DDefaultRenderingExtension>(TEXT("RenderingExtension"));
+	CharacterExtension = CreateDefaultSubobject<UText3DCharacterExtensionBase, UText3DDefaultCharacterExtension>(TEXT("CharacterExtension"));
 }
 
 void UText3DComponent::OnComponentCreated()
@@ -106,7 +112,7 @@ void UText3DComponent::ClearUpdateFlags()
 
 uint32 UText3DComponent::GetTypeFaceIndex() const
 {
-	uint32 TypefaceIndex = 0;
+	uint32 TypefaceIndex = INDEX_NONE;
 
 	if (Font)
 	{
@@ -123,6 +129,24 @@ uint32 UText3DComponent::GetTypeFaceIndex() const
 	}
 
 	return TypefaceIndex;
+}
+
+const FTypefaceEntry* UText3DComponent::GetTypeFaceEntry() const
+{
+	if (Font)
+	{
+		TArray<FTypefaceEntry>& TypefaceEntries = Font->CompositeFont.DefaultTypeface.Fonts;
+
+		for (uint32 Index = 0; Index < static_cast<uint32>(TypefaceEntries.Num()); Index++)
+		{
+			if (Typeface == TypefaceEntries[Index].Name)
+			{
+				return &TypefaceEntries[Index];
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 bool UText3DComponent::IsTypefaceAvailable(FName InTypeface) const
@@ -369,7 +393,7 @@ void UText3DComponent::SetFontByName(const FString& InFontName)
 
 const FText& UText3DComponent::GetFormattedText() const
 {
-	return FormattedText.Get(FText::GetEmpty());
+	return FormattedText.Get(Text);
 }
 
 void UText3DComponent::SetText(const FText& Value)
@@ -392,17 +416,6 @@ void UText3DComponent::SetEnforceUpperCase(bool bInEnforceUpperCase)
 
 	bEnforceUpperCase = bInEnforceUpperCase;
 	OnTextChanged();
-}
-
-FText UText3DComponent::GetFormattedText()
-{
-	if (!FormattedText.IsSet())
-	{
-		FormattedText = Text;
-		FormatText(FormattedText.GetValue());
-	}
-
-	return FormattedText.GetValue();
 }
 
 void UText3DComponent::SetFont(UFont* InFont)
@@ -549,6 +562,25 @@ float UText3DComponent::GetKerning() const
 UText3DRendererBase* UText3DComponent::GetTextRenderer() const
 {
 	return TextRenderer;
+}
+
+uint16 UText3DComponent::GetCharacterCount() const
+{
+	return CharacterExtension->GetCharacterCount();
+}
+
+UText3DCharacterBase* UText3DComponent::GetCharacter(uint16 InCharacterIndex) const
+{
+	return CharacterExtension->GetCharacter(InCharacterIndex);
+}
+
+void UText3DComponent::ForEachCharacter(const TFunctionRef<void(UText3DCharacterBase*, uint16, uint16)>& InFunctor) const
+{
+	const uint16 TotalCount = GetCharacterCount();
+	for (TConstEnumerateRef<UText3DCharacterBase*> CharacterRef : EnumerateRange(CharacterExtension->GetCharacters()))
+	{
+		InFunctor(*CharacterRef, CharacterRef.GetIndex(), TotalCount);
+	}
 }
 
 void UText3DComponent::SetKerning(const float Value)
@@ -828,11 +860,8 @@ void UText3DComponent::RebuildInternal(bool bCleanCache)
 
 	if (EnumHasAnyFlags(UpdateFlags,EText3DRendererFlags::Geometry))
 	{
-		if (!FormattedText.IsSet())
-		{
-			FormattedText = Text;
-			FormatText(FormattedText.GetValue());
-		}
+		FormattedText = Text;
+		FormatText(FormattedText.GetValue());
 
 		TextRenderer->Clear();
 
@@ -840,7 +869,7 @@ void UText3DComponent::RebuildInternal(bool bCleanCache)
 	}
 
 	TextRenderer->Update(UpdateFlags);
-	
+
 	if (bBroadcastEvent)
 	{
 		UpdateStatistics();
@@ -912,9 +941,6 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 void UText3DComponent::OnTextChanged()
 {
-	FormattedText = Text;
-	FormatText(FormattedText.GetValue());
-	
 	RequestUpdate(EText3DRendererFlags::All);
 }
 

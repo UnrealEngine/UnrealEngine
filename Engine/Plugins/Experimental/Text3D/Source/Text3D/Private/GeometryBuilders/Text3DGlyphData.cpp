@@ -42,13 +42,13 @@ void FText3DGlyphData::SetCurrentGroup(const EText3DGroupType Type, const float 
 	Group.FirstVertex = MeshDescription.Vertices().Num();
 	Group.FirstTriangle = MeshDescription.Triangles().Num();
 
-	GroupExpand = GroupExpandIn / FontInverseScale;
+	GroupExpand = GroupExpandIn / UE::Text3D::Metrics::FontSizeInverse;
 }
 
 void FText3DGlyphData::PrepareSegment(const float PlannedExtrudeIn, const float PlannedExpandIn, const FVector2D NormalStartIn, const FVector2D NormalEndIn)
 {
 	PlannedExtrude = PlannedExtrudeIn;
-	PlannedExpand = PlannedExpandIn / FontInverseScale;
+	PlannedExpand = PlannedExpandIn / UE::Text3D::Metrics::FontSizeInverse;
 
 	NormalStart = NormalStartIn;
 	NormalEnd = NormalEndIn;
@@ -197,7 +197,7 @@ void FText3DGlyphData::FillEdge(const FText3DGlyphPartPtr& Edge, const bool bSki
 
 FVector FText3DGlyphData::GetVector(const FVector2D Position, const float Height) const
 {
-	return (FVector(0.f, Position.X, Position.Y) * FontInverseScale + FVector(Height, 0.0f, 0.0f));
+	return (FVector(0.f, Position.X, Position.Y) * UE::Text3D::Metrics::FontSizeInverse + FVector(Height, 0.0f, 0.0f));
 }
 
 void FText3DGlyphData::MakeTriangleFanAlongNormal(const FText3DGlyphPartConstPtr& Cap, const FText3DGlyphPartPtr& Normal, const bool bNormalIsCapNext, const bool bSkipLastTriangle)

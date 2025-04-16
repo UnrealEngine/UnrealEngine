@@ -11,14 +11,17 @@ FText3DShapedGlyphText::FText3DShapedGlyphText()
 
 void FText3DShapedGlyphText::Reset()
 {
-	LineHeight = 0.0f;
-	FontAscender = 0.0f;
-	FontDescender = 0.0f;
-	Kerning = 0.0f;
+	FontHeight = 0.0f;
+	PivotHAlignment = EText3DHorizontalTextAlignment::Left;
+	PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
+	Kernings.Reset();
+	GlyphSizes.Reset();
+	Kerning = 0.f;
 	WordSpacing = 0.0f;
 	bWrap = false;
 	Lines.Reset();
-	GlyphIndexToFontFace.Empty();
+	GlyphIndexToFontFace.Reset();
+	CharacterGlyphMap.Reset();
 }
 
 void FText3DShapedGlyphText::CalculateWidth()
@@ -26,27 +29,31 @@ void FText3DShapedGlyphText::CalculateWidth()
 	TArray<FShapedGlyphLine> NewLines;
 	NewLines.Reserve(Lines.Num());
 
-	int32 TextGlyphIdx = 0;
-	for (const FShapedGlyphLine& GlyphLine : Lines)
+	int32 LayoutIndex = 0;
+	for (const TConstEnumerateRef<FShapedGlyphLine> GlyphLine : EnumerateRange(Lines))
 	{
 		FShapedGlyphLine* CurrentLine = &NewLines.AddDefaulted_GetRef();
-		TArray<FShapedGlyphEntry> CurrentWord;
 
+		TArray<float> CurrentAdvances;
+		TArray<FShapedGlyphEntry> CurrentWord;
 		float LineWidth = 0.0f;
 		float CurrentWordLength = 0.0f;
 
-		for (TConstEnumerateRef<FShapedGlyphEntry> CurrentGlyph : EnumerateRange(GlyphLine.GlyphsToRender))
+		for (TConstEnumerateRef<FShapedGlyphEntry> CurrentGlyph : EnumerateRange(GlyphLine->GlyphsToRender))
 		{
 			// Trim for proper positioning
 			if (!CurrentGlyph->bIsVisible && CurrentGlyph.GetIndex() == 0)
 			{
+				LayoutIndex++;
 				continue;
 			}
 
-			const bool bWordBreak = !CurrentGlyph->bIsVisible || CurrentGlyph.GetIndex() == GlyphLine.GlyphsToRender.Num() - 1;
-			const float GlyphAdv = GlyphLine.GetAdvance(CurrentGlyph.GetIndex(), Kerning, WordSpacing);
+			const int32* CharacterIndex = CharacterGlyphMap.Find(LayoutIndex);
+			const float CurrentKerning = !!CharacterIndex ? Kernings[*CharacterIndex] : Kerning;
+			const float GlyphAdv = GlyphLine->GetWidthAdvance(CurrentGlyph.GetIndex(), CurrentKerning, WordSpacing);
 
 			// If we're at the end the line or at whitespace
+			const bool bWordBreak = !CurrentGlyph->bIsVisible || CurrentGlyph.GetIndex() == GlyphLine->GlyphsToRender.Num() - 1;
 			if (bWrap                               // when we're wrapping
 				&& bWordBreak                       // and at a word break
 				&& LineWidth > MaxWidth             // and the current line is longer than the max
@@ -60,44 +67,23 @@ void FText3DShapedGlyphText::CalculateWidth()
 			CurrentWord.Add(*CurrentGlyph);
 			LineWidth += GlyphAdv;
 			CurrentWordLength += GlyphAdv;
+			CurrentAdvances.Add(GlyphAdv);
 
 			if (bWordBreak)
 			{
 				CurrentLine->GlyphsToRender.Append(CurrentWord);
+				CurrentLine->GlyphAdvances.Append(CurrentAdvances);
 				CurrentWordLength = 0.0f;
-				CurrentWord.Empty();
+				CurrentWord.Reset();
+				CurrentAdvances.Reset();
 			}
 
-			TextGlyphIdx++;
+			LayoutIndex++;
 		}
 
 		CurrentLine->Width = LineWidth;
 	}
-
-	TextGlyphIdx = 0;
-	for (FShapedGlyphLine& NewLine : NewLines)
-	{
-		if (NewLine.GlyphsToRender.IsEmpty())
-		{
-			continue;
-		}
-
-		const FShapedGlyphEntry& FirstGlyph = NewLine.GlyphsToRender[0];
-		if (!FirstGlyph.bIsVisible)
-		{
-			NewLine.Width -= NewLine.GetAdvance(0, Kerning, WordSpacing);
-			NewLine.GlyphsToRender.RemoveAt(0);
-		}
-
-		const int32 LastIndex = NewLine.GlyphsToRender.Num() - 1;
-		TextGlyphIdx += LastIndex;
-		const FShapedGlyphEntry& LastGlyph = NewLine.GlyphsToRender[LastIndex];
-		if (!LastGlyph.bIsVisible)
-		{
-			NewLine.Width -= NewLine.GetAdvance(LastIndex, Kerning, WordSpacing);
-			NewLine.GlyphsToRender.RemoveAt(LastIndex);
-		}
-	}
 	
 	Lines = NewLines;
 }
+

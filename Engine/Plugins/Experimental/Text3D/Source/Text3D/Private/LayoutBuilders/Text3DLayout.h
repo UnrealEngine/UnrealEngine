@@ -12,6 +12,11 @@ public:
 	/** Optionally provide a custom TextBlock style. */
 	explicit FText3DLayout(const FTextBlockStyle& InStyle = FTextBlockStyle::GetDefault());
 
+	const FTextBlockStyle& GetTextStyle() const
+	{
+		return TextStyle;
+	}
+
 protected:
 	/** Parameters relevant to text layout. */
 	FTextBlockStyle TextStyle;

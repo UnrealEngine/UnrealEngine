@@ -7,7 +7,11 @@
 #include "Text3DComponent.h"
 #include "AvaText3DComponent.generated.h"
 
-UCLASS(MinimalAPI, ClassGroup="Text3D", PrioritizeCategories=("Text", "Layout", "Geometry", "Style", "Materials"), meta=(BlueprintSpawnableComponent))
+UCLASS(MinimalAPI
+	, ClassGroup="Text3D"
+	, PrioritizeCategories="Text Character Layout Geometry Material Rendering Transform"
+	, HideCategories=(Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers,WorldPartition)
+	, meta=(BlueprintSpawnableComponent))
 class UAvaText3DComponent : public UText3DComponent
 {
 	friend class FAvaTextVisualizer;

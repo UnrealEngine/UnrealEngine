@@ -28,13 +28,16 @@ void FText3DEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredTypeNames.Add_GetRef(StaticEnum<EText3DHorizontalTextAlignment>()->GetFName())
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorHorizontalPropertyTypeCustomization::MakeInstance));
+		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorHorizontalPropertyTypeCustomization::MakeInstance)
+		, MakeShared<FText3DEditorHorizontalPropertyTypeIdentifier>());
 
 	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredTypeNames.Add_GetRef(StaticEnum<EText3DVerticalTextAlignment>()->GetFName())
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorVerticalPropertyTypeCustomization::MakeInstance));
+		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorVerticalPropertyTypeCustomization::MakeInstance)
+		, MakeShared<FText3DEditorVerticalPropertyTypeIdentifier>());
 	
 	PropertyModule.RegisterCustomPropertyTypeLayout(RegisteredTypeNames.Add_GetRef(UFont::StaticClass()->GetFName())
-		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorFontPropertyTypeCustomization::MakeInstance), MakeShared<FText3DEditorFontPropertyTypeIdentifier>());
+		, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FText3DEditorFontPropertyTypeCustomization::MakeInstance)
+		, MakeShared<FText3DEditorFontPropertyTypeIdentifier>());
 }
 
 void FText3DEditorModule::ShutdownModule()

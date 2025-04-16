@@ -8,6 +8,8 @@
 #include "UObject/ObjectMacros.h"
 #include "Text3DComponent.generated.h"
 
+class UText3DCharacterBase;
+class UText3DCharacterExtensionBase;
 class FTextLayout;
 class ITextLayoutMarshaller;
 class UFont;
@@ -21,13 +23,17 @@ class UText3DTransformExtensionBase;
 struct FText3DShapedGlyphText;
 struct FTypefaceEntry;
 
-UCLASS(ClassGroup = (Text3D), PrioritizeCategories = "Text Layout Geometry Materials", meta = (BlueprintSpawnableComponent))
-class TEXT3D_API UText3DComponent : public USceneComponent
+UCLASS(MinimalAPI
+	, ClassGroup = (Text3D)
+	, PrioritizeCategories="Text Character Layout Geometry Material Rendering Transform"
+	, HideCategories=(Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers,WorldPartition)
+	, meta = (BlueprintSpawnableComponent))
+class UText3DComponent : public USceneComponent
 {
 	GENERATED_BODY()
 
 public:
-	UText3DComponent();
+	TEXT3D_API UText3DComponent();
 
 	/**
 	 * Delegate called after text is rebuilt
@@ -60,26 +66,24 @@ public:
 		return Text;
 	}
 
-	const FText& GetFormattedText() const;
-
 	/** Set the text value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetText(const FText& Value);
-
-	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetEnforceUpperCase(bool bInEnforceUpperCase);
-
-	bool GetEnforceUpperCase() const
-	{
-		return bEnforceUpperCase;
-	}
+	TEXT3D_API void SetText(const FText& Value);
 
 	/**
 	 * Returns the Text property, after being formatted by the FormatText virtual function.
 	 * If FormatText is not overriden, the return FText will be the same as the Text property.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Text3D")
-	FText GetFormattedText();
+	TEXT3D_API const FText& GetFormattedText() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
+	TEXT3D_API void SetEnforceUpperCase(bool bInEnforceUpperCase);
+
+	bool GetEnforceUpperCase() const
+	{
+		return bEnforceUpperCase;
+	}
 
 	/** Get the text font and signal the primitives to be rebuilt */
 	UFont* GetFont() const
@@ -89,147 +93,147 @@ public:
 
 	/** Set the text font and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetFont(UFont* InFont);
+	TEXT3D_API void SetFont(UFont* InFont);
 
 	/** Set whether an outline is applied. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetHasOutline(const bool bValue);
+	TEXT3D_API void SetHasOutline(const bool bValue);
 
 	/** Set the outline width. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetOutlineExpand(const float Value);
+	TEXT3D_API void SetOutlineExpand(const float Value);
 
 	/** Set the text extrusion size and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetExtrude(const float Value);
+	TEXT3D_API void SetExtrude(const float Value);
 
 	/** Set the 3d bevel value */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetBevel(const float Value);
+	TEXT3D_API void SetBevel(const float Value);
 
 	/** Set the 3d bevel type */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetBevelType(const EText3DBevelType Value);
+	TEXT3D_API void SetBevelType(const EText3DBevelType Value);
 
 	/** Set the amount of segments that will be used to tessellate the Bevel */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetBevelSegments(const int32 Value);
+	TEXT3D_API void SetBevelSegments(const int32 Value);
 
 	/** Get the text front material */
-	UMaterialInterface* GetFrontMaterial() const;
+	TEXT3D_API UMaterialInterface* GetFrontMaterial() const;
 
 	/** Set the text front material */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetFrontMaterial(UMaterialInterface* Value);
+	TEXT3D_API void SetFrontMaterial(UMaterialInterface* Value);
 
 	/** Get the text bevel material */
-	UMaterialInterface* GetBevelMaterial() const;
+	TEXT3D_API UMaterialInterface* GetBevelMaterial() const;
 
 	/** Set the text bevel material */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetBevelMaterial(UMaterialInterface* Value);
+	TEXT3D_API void SetBevelMaterial(UMaterialInterface* Value);
 	
 	/** Get the text extrude material */
-	UMaterialInterface* GetExtrudeMaterial() const;
+	TEXT3D_API UMaterialInterface* GetExtrudeMaterial() const;
 
 	/** Set the text extrude material */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetExtrudeMaterial(UMaterialInterface* Value);
+	TEXT3D_API void SetExtrudeMaterial(UMaterialInterface* Value);
 
 	/** Get the text back material */
-	UMaterialInterface* GetBackMaterial() const;
+	TEXT3D_API UMaterialInterface* GetBackMaterial() const;
 
 	/** Set the text back material */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetBackMaterial(UMaterialInterface* Value);
+	TEXT3D_API void SetBackMaterial(UMaterialInterface* Value);
 
 	/** Get the kerning value and signal the primitives to be rebuilt */
-	float GetKerning() const;
+	TEXT3D_API float GetKerning() const;
 
 	/** Set the kerning value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetKerning(const float Value);
+	TEXT3D_API void SetKerning(const float Value);
 
 	/** Get the line spacing value and signal the primitives to be rebuilt */
-	float GetLineSpacing() const;
+	TEXT3D_API float GetLineSpacing() const;
 
 	/** Set the line spacing value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetLineSpacing(const float Value);
+	TEXT3D_API void SetLineSpacing(const float Value);
 
 	/** Get the word spacing value and signal the primitives to be rebuilt */
-	float GetWordSpacing() const;
+	TEXT3D_API float GetWordSpacing() const;
 
 	/** Set the word spacing value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetWordSpacing(const float Value);
+	TEXT3D_API void SetWordSpacing(const float Value);
 
 	/** Get the horizontal alignment value and signal the primitives to be rebuilt */
-	EText3DHorizontalTextAlignment GetHorizontalAlignment() const;
+	TEXT3D_API EText3DHorizontalTextAlignment GetHorizontalAlignment() const;
 
 	/** Set the horizontal alignment value and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetHorizontalAlignment(const EText3DHorizontalTextAlignment value);
+	TEXT3D_API void SetHorizontalAlignment(const EText3DHorizontalTextAlignment value);
 
 	/** Get the vertical alignment and signal the primitives to be rebuilt */
-	EText3DVerticalTextAlignment GetVerticalAlignment() const;
+	TEXT3D_API EText3DVerticalTextAlignment GetVerticalAlignment() const;
 
 	/** Set the vertical alignment and signal the primitives to be rebuilt */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetVerticalAlignment(const EText3DVerticalTextAlignment value);
+	TEXT3D_API void SetVerticalAlignment(const EText3DVerticalTextAlignment value);
 
 	/** Whether a maximum width is specified */
-	bool HasMaxWidth() const;
+	TEXT3D_API bool HasMaxWidth() const;
 
 	/** Enable / Disable a Maximum Width */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetHasMaxWidth(const bool Value);
+	TEXT3D_API void SetHasMaxWidth(const bool Value);
 
 	/** Get the Maximum Width - If width is larger, mesh will scale down to fit MaxWidth value */
-	float GetMaxWidth() const;
+	TEXT3D_API float GetMaxWidth() const;
 
 	/** Set the Maximum Width - If width is larger, mesh will scale down to fit MaxWidth value */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetMaxWidth(const float Value);
+	TEXT3D_API void SetMaxWidth(const float Value);
 
 	/** Get the Maximum Width Handling - Whether to wrap before scaling when the text size reaches the max width */
-	EText3DMaxWidthHandling GetMaxWidthHandling() const;
+	TEXT3D_API EText3DMaxWidthHandling GetMaxWidthHandling() const;
 
 	/** Set the Maximum Width Handling - Whether to wrap before scaling when the text size reaches the max width */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetMaxWidthHandling(const EText3DMaxWidthHandling Value);
+	TEXT3D_API void SetMaxWidthHandling(const EText3DMaxWidthHandling Value);
 
 	/** Whether a maximum height is specified */
-	bool HasMaxHeight() const;
+	TEXT3D_API bool HasMaxHeight() const;
 
 	/** Enable / Disable a Maximum Height */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetHasMaxHeight(const bool Value);
+	TEXT3D_API void SetHasMaxHeight(const bool Value);
 
 	/** Get the Maximum Height - If height is larger, mesh will scale down to fit MaxHeight value */
-	float GetMaxHeight() const;
+	TEXT3D_API float GetMaxHeight() const;
 
 	/** Set the Maximum Height - If height is larger, mesh will scale down to fit MaxHeight value */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetMaxHeight(const float Value);
+	TEXT3D_API void SetMaxHeight(const float Value);
 
 	/** Get if the mesh should scale proportionally when Max Width/Height is set */
-	bool ScalesProportionally() const;
+	TEXT3D_API bool ScalesProportionally() const;
 
 	/** Set if the mesh should scale proportionally when Max Width/Height is set */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetScaleProportionally(const bool Value);
+	TEXT3D_API void SetScaleProportionally(const bool Value);
 
 	/** Get the value of CastShadow. */
-	bool CastsShadow() const;
+	TEXT3D_API bool CastsShadow() const;
 
 	/** Set the value of CastShadow. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void SetCastShadow(bool NewCastShadow);
+	TEXT3D_API void SetCastShadow(bool NewCastShadow);
 
 	/** Get whole text rendered bounds */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|Text3D")
-	void GetBounds(FVector& Origin, FVector& BoxExtent) const;
+	TEXT3D_API void GetBounds(FVector& Origin, FVector& BoxExtent) const;
 
 	/** Get whole text rendered bounds */
 	FBox GetBounds() const;
@@ -241,7 +245,7 @@ public:
 	}
 
 	/** Set the typeface */
-	void SetTypeface(const FName InTypeface);
+	TEXT3D_API void SetTypeface(const FName InTypeface);
 
 	void SetTextRendererClass(const TSubclassOf<UText3DRendererBase>& InClass);
 	
@@ -256,10 +260,13 @@ public:
 	}
 
 	EText3DRendererFlags GetUpdateFlags() const;
-	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
+
+	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false);
 
 	uint32 GetTypeFaceIndex() const;
 
+	const FTypefaceEntry* GetTypeFaceEntry() const;
+	
 	UText3DRendererBase* GetTextRenderer() const;
 
 	UText3DLayoutExtensionBase* GetLayoutExtension() const
@@ -310,23 +317,62 @@ public:
 	{
 		return TransformExtensions;
 	}
+	
+	UText3DCharacterExtensionBase* GetCharacterExtension() const
+	{
+		return CharacterExtension;
+	}
+	
+	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterExtensionBase>::Value)>
+	InType* GetCastedCharacterExtension() const
+	{
+		return Cast<InType>(CharacterExtension);
+	}
+
+	TEXT3D_API uint16 GetCharacterCount() const;
+
+	TEXT3D_API UText3DCharacterBase* GetCharacter(uint16 InCharacterIndex) const;
+
+	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterBase>::Value)>
+	InType* GetCastedCharacter(uint16 InCharacterIndex) const
+	{
+		return Cast<InType>(GetCharacter(InCharacterIndex));
+	}
+
+	TEXT3D_API void ForEachCharacter(const TFunctionRef<void(UText3DCharacterBase*, uint16, uint16)>& InFunctor) const;
+
+	template <typename InType UE_REQUIRES(TIsDerivedFrom<InType, UText3DCharacterBase>::Value)>
+	void ForEachCastedCharacter(const TFunctionRef<void(InType*, uint16, uint16)>& InFunctor) const
+	{
+		ForEachCharacter([&InFunctor](UText3DCharacterBase* InCharacter, uint16 InCharacterIndex, uint16 InCharacterCount)
+		{
+			InFunctor(Cast<InType>(InCharacter), InCharacterIndex, InCharacterCount);
+		});
+	}
 
 protected:
+	//~ Begin USceneComponent
+	/** Intercept and propagate a change on this component to all children. */
+	TEXT3D_API virtual void OnVisibilityChanged() override;
+	/** Intercept and propagate a change on this component to all children. */
+	TEXT3D_API virtual void OnHiddenInGameChanged() override;
+	//~ End USceneComponent
+
 	//~ Begin UActorComponent
-	virtual void OnComponentCreated() override;
-	virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
-	virtual void OnRegister() override;
-	virtual void OnUnregister() override;
+	TEXT3D_API virtual void OnComponentCreated() override;
+	TEXT3D_API virtual void OnComponentDestroyed(bool bInDestroyingHierarchy) override;
+	TEXT3D_API virtual void OnRegister() override;
+	TEXT3D_API virtual void OnUnregister() override;
 	//~ End UActorComponent
 	
 	//~ Begin UObject
-	virtual void Serialize(FArchive& InArchive) override;
-	virtual void PostLoad() override;
-	virtual void PostEditImport() override;
-	virtual void PostDuplicate(EDuplicateMode::Type InDuplicateMode) override;
+	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
+	TEXT3D_API virtual void PostLoad() override;
+	TEXT3D_API virtual void PostEditImport() override;
+	TEXT3D_API virtual void PostDuplicate(EDuplicateMode::Type InDuplicateMode) override;
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	TEXT3D_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	TEXT3D_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
 	//~ End UObject
 
@@ -334,28 +380,22 @@ protected:
 	friend class UText3DEditorFontSubsystem;
 
 	DECLARE_DELEGATE_RetVal_OneParam(UFont*, FOnResolveFontByName, const FString& InFontName)
-	static FOnResolveFontByName OnResolveFontByNameDelegate;
+	static TEXT3D_API FOnResolveFontByName OnResolveFontByNameDelegate;
 
 	/** Legacy : used to resolve font by their names */
-	void SetFontByName(const FString& InFontName);
+	TEXT3D_API void SetFontByName(const FString& InFontName);
 #endif
 
 	/** Get the type faces supported for the current font */
 	UFUNCTION()
 	TArray<FName> GetTypefaceNames() const;
 
-	/** Intercept and propagate a change on this component to all children. */
-	virtual void OnVisibilityChanged() override;
-
-	/** Intercept and propagate a change on this component to all children. */
-	virtual void OnHiddenInGameChanged() override;
-
 	/**
 	 * Will be called when text geometry is generated.
 	 * Override it to customize text formatting in the final geometry, without affecting the Text property.
 	 * Use GetFormattedText() to retrieve a FText with the result of this formatting.
 	 */
-	virtual void FormatText(FText& InOutText) const;
+	TEXT3D_API virtual void FormatText(FText& InOutText) const;
 
 	/** Called when TextRendererClass is changed */
 	void OnTextRendererClassChanged();
@@ -392,6 +432,9 @@ protected:
 	/** Whether to force upper case for text */
 	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
+
+	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Character", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UText3DCharacterExtensionBase> CharacterExtension;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Layout", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DLayoutExtensionBase> LayoutExtension;

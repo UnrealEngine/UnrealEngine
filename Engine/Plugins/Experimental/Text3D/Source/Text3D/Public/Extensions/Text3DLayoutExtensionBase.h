@@ -15,6 +15,10 @@ class UText3DLayoutExtensionBase : public UText3DExtensionBase
 	GENERATED_BODY()
 
 public:
+	UText3DLayoutExtensionBase()
+		: UText3DExtensionBase(/** Priority */2)
+	{}
+
 	virtual float GetTextHeight() const
 	{
 		return 0.f;
@@ -28,10 +32,5 @@ public:
 	virtual FVector GetLineLocation(int32 LineIndex) const
 	{
 		return FVector::ZeroVector;
-	}
-	
-	virtual TSharedPtr<FText3DShapedGlyphText> GetShapedText() const
-	{
-		return nullptr;
 	}
 };

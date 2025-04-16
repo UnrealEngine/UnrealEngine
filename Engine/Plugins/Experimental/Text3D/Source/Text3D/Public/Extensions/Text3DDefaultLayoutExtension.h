@@ -6,6 +6,8 @@
 #include "Framework/Text/ITextLayoutMarshaller.h"
 #include "Text3DDefaultLayoutExtension.generated.h"
 
+class FText3DLayout;
+struct FTextBlockStyle;
 struct FPropertyChangedEvent;
 
 UCLASS(MinimalAPI)
@@ -142,8 +144,6 @@ public:
 	void SetScaleProportionally(const bool Value);
 
 protected:
-	UText3DDefaultLayoutExtension();
-
 	//~ Begin UObject
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InEvent) override;
@@ -154,7 +154,6 @@ protected:
 	virtual float GetTextHeight() const override;
 	virtual FVector GetTextScale() const override;
 	virtual FVector GetLineLocation(int32 LineIndex) const override;
-	virtual TSharedPtr<FText3DShapedGlyphText> GetShapedText() const override;
 	//~ End UText3DLayoutExtensionBase
 
 	//~ Begin UText3DExtensionBase
@@ -166,11 +165,11 @@ protected:
 	void OnLayoutOptionsChanged();
 
 	/** Horizontal text alignment */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true", CustomAlignmentWidget))
 	EText3DHorizontalTextAlignment HorizontalAlignment = EText3DHorizontalTextAlignment::Left;
 
 	/** Vertical text alignment */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Layout", meta = (AllowPrivateAccess = "true", CustomAlignmentWidget))
 	EText3DVerticalTextAlignment VerticalAlignment = EText3DVerticalTextAlignment::FirstLine;
 
 	/** Text kerning */
@@ -217,7 +216,9 @@ private:
 	TSharedPtr<FText3DShapedGlyphText> ShapedText;
 
 	/** Stores the text layout calculated by the TextLayoutMarshaller. */
-	TSharedPtr<FTextLayout> TextLayout;
+	TSharedPtr<FText3DLayout> TextLayout;
+
+	TSharedPtr<FTextBlockStyle> FontStyle;
 
 	/** Determines how text is laid out, ie. parsing line breaks. */
 	TSharedPtr<ITextLayoutMarshaller> TextLayoutMarshaller;

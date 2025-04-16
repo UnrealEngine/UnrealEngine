@@ -7,7 +7,7 @@
 
 class UText3DComponent;
 
-enum class EText3DExtensionResult
+enum class EText3DExtensionResult : uint8
 {
 	/** Extension is still needed, keep it around */
 	Active,
@@ -27,6 +27,14 @@ class UText3DExtensionBase : public UObject
 	GENERATED_BODY()
 
 public:
+	UText3DExtensionBase()
+		: UText3DExtensionBase(0)
+	{}
+
+	UText3DExtensionBase(uint16 InPriority)
+		: UpdatePriority(InPriority)
+	{}
+
 	/** Perform an update of the extension behavior before renderer execute based on condition above */
 	virtual EText3DExtensionResult PreRendererUpdate(EText3DRendererFlags InFlag)
 	{
@@ -39,7 +47,16 @@ public:
 		return EText3DExtensionResult::Finished;
 	}
 
+	/** Used to sort extensions and execute them before others */
+	uint16 GetUpdatePriority() const
+	{
+		return UpdatePriority;
+	}
+
 protected:
 	UText3DComponent* GetText3DComponent() const;
 	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate = false) const;
+
+private:
+	uint16 UpdatePriority = 0;
 };

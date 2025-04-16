@@ -95,9 +95,47 @@ void FText3DGlyphMeshBuilder::MirrorGroups(const float Extrude)
 	}
 }
 
-void FText3DGlyphMeshBuilder::BuildMesh(UStaticMesh* StaticMesh, class UMaterial* DefaultMaterial)
+void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot) const
+{
+	const TVertexAttributesRef<FVector3f> VertexPositions = Glyph->GetStaticMeshAttributes().GetVertexPositions();
+
+	// Remove empty space around glyph first
+	float MinX = TNumericLimits<float>::Max();
+	float MaxX = TNumericLimits<float>::Lowest();
+	float MinY = TNumericLimits<float>::Max();
+	float MaxY = TNumericLimits<float>::Lowest();
+	for (const FVertexID VertexID : Glyph->GetMeshDescription().Vertices().GetElementIDs())
+	{
+		const FVector3f Position = VertexPositions[VertexID];
+		MinX = FMath::Min(MinX, Position.X);
+		MaxX = FMath::Max(MaxX, Position.X);
+		MinY = FMath::Min(MinY, Position.Y);
+		MaxY = FMath::Max(MaxY, Position.Y);
+	}
+
+	// Apply offset with adjusted values
+	const float CenterX = (MinX + MaxX) * 0.5f;
+	FVector3f OffsetVector(-CenterX, -MinY, 0.0f);
+
+	const FVector3f PivotOffset = FVector3f(InNewPivot) * FVector3f(MaxX - MinX, MaxY - MinY, 0);
+	OffsetVector += PivotOffset;
+
+	for (const FVertexID VertexID : Glyph->GetMeshDescription().Vertices().GetElementIDs())
+	{
+		FVector3f CurrentPosition = VertexPositions[VertexID];
+		CurrentPosition += OffsetVector;
+		VertexPositions[VertexID] = CurrentPosition;
+	}
+}
+
+void FText3DGlyphMeshBuilder::BuildMesh(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial)
 {
 	Glyph->Build(StaticMesh, DefaultMaterial);
+}
+
+FBox FText3DGlyphMeshBuilder::GetMeshBounds() const
+{
+	return Glyph->GetMeshDescription().ComputeBoundingBox();
 }
 
 void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float& OutlineExpand)

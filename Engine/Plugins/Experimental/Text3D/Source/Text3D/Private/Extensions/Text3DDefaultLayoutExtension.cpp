@@ -2,16 +2,20 @@
 
 #include "Extensions/Text3DDefaultLayoutExtension.h"
 
+#include "Algo/Accumulate.h"
+#include "Characters/Text3DCharacterBase.h"
 #include "Engine/Font.h"
+#include "Extensions/Text3DGeometryExtensionBase.h"
+#include "Extensions/Text3DTransformExtensionBase.h"
 #include "Fonts/SlateTextShaper.h"
 #include "Framework/Text/PlainTextLayoutMarshaller.h"
-#include "GeometryBuilders/Text3DGlyphMeshBuilder.h"
-#include "GeometryBuilders/Text3DGlyph.h"
 #include "LayoutBuilders/Text3DLayout.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
 #include "Logs/Text3DLogs.h"
+#include "Misc/EnumerateRange.h"
 #include "Styling/StyleDefaults.h"
+#include "Styling/SlateTypes.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 
@@ -163,14 +167,9 @@ void UText3DDefaultLayoutExtension::SetScaleProportionally(const bool Value)
 	OnLayoutOptionsChanged();
 }
 
-UText3DDefaultLayoutExtension::UText3DDefaultLayoutExtension()
-{
-	ShapedText = MakeShared<FText3DShapedGlyphText>();
-}
-
 float UText3DDefaultLayoutExtension::GetTextHeight() const
 {
-	return ShapedText->Lines.Num() * ShapedText->LineHeight + (ShapedText->Lines.Num() - 1) * LineSpacing;
+	return ShapedText->Lines.Num() * ShapedText->FontHeight + (ShapedText->Lines.Num() - 1) * LineSpacing;
 }
 
 FVector UText3DDefaultLayoutExtension::GetTextScale() const
@@ -180,99 +179,148 @@ FVector UText3DDefaultLayoutExtension::GetTextScale() const
 
 EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
 {
-	if (InFlag != EText3DRendererFlags::Geometry && InFlag != EText3DRendererFlags::Layout)
+	if (InFlag != EText3DRendererFlags::Layout)
 	{
 		return EText3DExtensionResult::Active;
 	}
 
-	const UText3DComponent* Text3DComponent = GetText3DComponent();
+	UText3DComponent* Text3DComponent = GetText3DComponent();
 	
-	if (!EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+	if (!ShapedText.IsValid())
 	{
-		ShapedText->Kerning = Kerning;
-		ShapedText->WordSpacing = WordSpacing;
-		ShapedText->MaxWidth = MaxWidth;
-		ShapedText->bWrap = bUseMaxWidth && MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale;
+		ShapedText = MakeShared<FText3DShapedGlyphText>();
 	}
-	else
+
+	if (!TextLayout.IsValid())
 	{
-		UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
+		TextLayout = MakeShared<FText3DLayout>();
+	}
 
-		const uint32 TypefaceIndex = Text3DComponent->GetTypeFaceIndex();
-		FCachedFontData& CachedFontData = Subsystem->GetCachedFontData(Text3DComponent->GetFont(), TypefaceIndex);
-		const FT_Face Face = CachedFontData.GetFreeTypeFace(TypefaceIndex);
+	if (!TextLayoutMarshaller.IsValid())
+	{
+		TextLayoutMarshaller = FPlainTextLayoutMarshaller::Create();
+	}
 
-		if (!Face)
-		{
-			UE_LOG(LogText3D, Error, TEXT("Failed to load font face data '%s' in Text3D layout extension"), *CachedFontData.GetFontName());
-			return EText3DExtensionResult::Failed;
-		}
+	if (!FontStyle.IsValid())
+	{
+		FontStyle = MakeShared<FTextBlockStyle>();
+	}
 
-		ShapedText->Reset();
-		ShapedText->LineHeight = Face->size->metrics.height * FontInverseScale;
-		ShapedText->FontAscender = Face->size->metrics.ascender * FontInverseScale;
-		ShapedText->FontDescender = Face->size->metrics.descender * FontInverseScale;
-		ShapedText->Kerning = Kerning;
-		ShapedText->WordSpacing = WordSpacing;
-		ShapedText->MaxWidth = MaxWidth;
-		ShapedText->bWrap = bUseMaxWidth && MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale;
-
-		constexpr int32 AdjustedFontSize = 48; // Magic number that makes font scale consistent with previous implementation
-		FSlateFontInfo FontInfo(Text3DComponent->GetFont(), AdjustedFontSize);
+	if (EnumHasAnyFlags(Text3DComponent->GetUpdateFlags(), EText3DRendererFlags::Geometry))
+	{
+		FSlateFontInfo FontInfo(Text3DComponent->GetFont(), UE::Text3D::Metrics::FontSize);
 		FontInfo.CompositeFont = FStyleDefaults::GetFontInfo().CompositeFont;
 		FontInfo.TypefaceFontName = Text3DComponent->GetTypeface();
+		FontStyle->SetFont(FontInfo);
+	}
 
-		FTextBlockStyle Style;
-		Style.SetFont(FontInfo);
+	ShapedText->Reset();
+	ShapedText->FontHeight = FontStyle->Font.Size;
+	FText3DLayoutShaper::Get()->ShapeBidirectionalText(*FontStyle, Text3DComponent->GetFormattedText().ToString(), TextLayout, TextLayoutMarshaller, ShapedText->Lines);
 
-		if (!TextLayout.IsValid())
+	const int32 ApproximateGlyphNum = Algo::TransformAccumulate(ShapedText->Lines,
+		[](const FShapedGlyphLine& InLine)
 		{
-			TextLayout = MakeShared<FText3DLayout>(Style);
-		}
+			return InLine.GlyphsToRender.Num();
+		},
+		0);
 
-		if (!TextLayoutMarshaller.IsValid())
+	ShapedText->GlyphIndexToFontFace.Reserve(ApproximateGlyphNum);
+	for (int32 LineIndex = 0; LineIndex < ShapedText->Lines.Num(); ++LineIndex)
+	{
+		for (const FShapedGlyphEntry& GlyphEntry : ShapedText->Lines[LineIndex].GlyphsToRender)
 		{
-			TextLayoutMarshaller = FPlainTextLayoutMarshaller::Create();
-		}
-
-		FText3DLayoutShaper::Get()->ShapeBidirectionalText(Style, Text3DComponent->GetFormattedText().ToString(), TextLayout, TextLayoutMarshaller, ShapedText->Lines);
-
-		const int32 ApproximateGlyphNum = Algo::TransformAccumulate(ShapedText->Lines,
-			[](const FShapedGlyphLine& InLine)
+			if (!GlyphEntry.FontFaceData.IsValid())
 			{
-				return InLine.GlyphsToRender.Num();
-			},
-			0);
-
-		ShapedText->GlyphIndexToFontFace.Reserve(ApproximateGlyphNum);
-
-		for (int32 LineIndex = 0; LineIndex < ShapedText->Lines.Num(); ++LineIndex)
-		{
-			for (const FShapedGlyphEntry& GlyphEntry : ShapedText->Lines[LineIndex].GlyphsToRender)
-			{
-				if (!GlyphEntry.FontFaceData.IsValid())
+				// Add as nullptr if not already in map
+				if (!ShapedText->GlyphIndexToFontFace.Contains(GlyphEntry.GlyphIndex))
 				{
-					// Add as nullptr if not already in map
-					if (!ShapedText->GlyphIndexToFontFace.Contains(GlyphEntry.GlyphIndex))
-					{
-						ShapedText->GlyphIndexToFontFace.Add(GlyphEntry.GlyphIndex, nullptr);
-					}
-
-					continue;
+					ShapedText->GlyphIndexToFontFace.Add(GlyphEntry.GlyphIndex, nullptr);
 				}
 
-				const TSharedPtr<FFreeTypeFace> FontFacePtr = GlyphEntry.FontFaceData->FontFace.Pin();
+				continue;
+			}
 
-				if (FontFacePtr.IsValid())
-				{
-					ShapedText->GlyphIndexToFontFace.FindOrAdd(GlyphEntry.GlyphIndex, FontFacePtr.Get());
-				}
+			const TSharedPtr<FFreeTypeFace> FontFacePtr = GlyphEntry.FontFaceData->FontFace.Pin();
+
+			if (FontFacePtr.IsValid())
+			{
+				ShapedText->GlyphIndexToFontFace.FindOrAdd(GlyphEntry.GlyphIndex, FontFacePtr.Get());
 			}
 		}
 	}
 
+	ShapedText->CharacterGlyphMap.Reset();
+	ShapedText->Kernings.SetNum(Text3DComponent->GetCharacterCount());
+	ShapedText->GlyphSizes.SetNum(Text3DComponent->GetCharacterCount());
+	Text3DComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
+	{
+		ShapedText->Kernings[InIndex] = InCharacter->GetCharacterKerning().Get(Kerning);
+		ShapedText->GlyphSizes[InIndex] = InCharacter->GetCharacterMetadata().MeshBounds.GetSize();
+		ShapedText->CharacterGlyphMap.Add(InCharacter->GetCharacterMetadata().LayoutIndex, InIndex);
+	});
+
+	UText3DGeometryExtensionBase* GeometryExtension = Text3DComponent->GetGeometryExtension();
+	ShapedText->PivotHAlignment = GeometryExtension->GetGlyphHAlignment();
+	ShapedText->PivotVAlignment = GeometryExtension->GetGlyphVAlignment();
+	ShapedText->Kerning = Kerning;
+	ShapedText->WordSpacing = WordSpacing;
+	ShapedText->MaxWidth = MaxWidth;
+	ShapedText->bWrap = bUseMaxWidth && MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale;
 	ShapedText->CalculateWidth();
 	CalculateTextScale();
+
+	const TConstArrayView<UText3DTransformExtensionBase*> TransformExtensions = Text3DComponent->GetTransformExtensions();
+
+	int32 LayoutIndex = 0;
+	for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
+	{
+		FVector Location = GetLineLocation(ShapedLine.GetIndex());
+
+		for (TConstEnumerateRef<FShapedGlyphEntry> ShapedGlyph : EnumerateRange(ShapedLine->GlyphsToRender))
+		{
+			if (const int32* CharacterIndex = ShapedText->CharacterGlyphMap.Find(LayoutIndex))
+			{
+				UText3DCharacterBase* CharacterData = Text3DComponent->GetCharacter(*CharacterIndex);
+
+				constexpr bool bReset = true;
+				FTransform& CharacterTransform = CharacterData->GetTransform(bReset);
+
+				const FVector GlyphSize = ShapedText->GlyphSizes[*CharacterIndex];
+				FVector Shift = FVector::ZeroVector;
+				switch (ShapedText->PivotHAlignment)
+				{
+				case EText3DHorizontalTextAlignment::Left:
+					Shift = FVector::ZeroVector;
+					break;
+				case EText3DHorizontalTextAlignment::Center:
+					Shift = GlyphSize / 2;
+					break;
+				case EText3DHorizontalTextAlignment::Right:
+					Shift = GlyphSize;
+					break;
+				}
+
+				if (ShapedGlyph.GetIndex() != 0)
+				{
+					Shift.Y += ShapedText->Kernings[*CharacterIndex];
+				}
+
+				CharacterTransform.Accumulate(FTransform(Location + FVector(0, Shift.Y, 0)));
+
+				for (UText3DTransformExtensionBase* TransformExtension : TransformExtensions)
+				{
+					if (TransformExtension && TransformExtension->GetTargetRange().IsInRange(*CharacterIndex))
+					{
+						TransformExtension->ApplyTransform(*CharacterIndex, ShapedText->CharacterGlyphMap.Num(), CharacterTransform);
+					}
+				}
+			}
+
+			Location.Y += ShapedLine->GlyphAdvances[ShapedGlyph.GetIndex()];
+			LayoutIndex++;
+		}
+	}
 
 	return EText3DExtensionResult::Finished;
 }
@@ -325,7 +373,7 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 	float VerticalOffset = 0.0f;
 	if (LineIndex < 0 || LineIndex >= ShapedText->Lines.Num())
 	{
-		return FVector();
+		return FVector::ZeroVector;
 	}
 
 	const FShapedGlyphLine& ShapedLine = ShapedText->Lines[LineIndex];
@@ -343,7 +391,7 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 	if (VerticalAlignment != EText3DVerticalTextAlignment::FirstLine)
 	{
 		// First align it to Top
-		VerticalOffset -= ShapedText->FontAscender;
+		VerticalOffset -= ShapedText->FontHeight;
 
 		if (VerticalAlignment == EText3DVerticalTextAlignment::Center)
 		{
@@ -351,18 +399,13 @@ FVector UText3DDefaultLayoutExtension::GetLineLocation(int32 LineIndex) const
 		}
 		else if (VerticalAlignment == EText3DVerticalTextAlignment::Bottom)
 		{
-			VerticalOffset += TotalHeight + ShapedText->FontDescender;
+			VerticalOffset += TotalHeight;
 		}
 	}
 
-	VerticalOffset -= LineIndex * (ShapedText->LineHeight + LineSpacing);
+	VerticalOffset -= LineIndex * (ShapedText->FontHeight + LineSpacing);
 
 	return FVector(0.0f, HorizontalOffset, VerticalOffset);
-}
-
-TSharedPtr<FText3DShapedGlyphText> UText3DDefaultLayoutExtension::GetShapedText() const
-{
-	return ShapedText;
 }
 
 #if WITH_EDITOR
@@ -397,14 +440,6 @@ void UText3DDefaultLayoutExtension::OnLayoutOptionsChanged()
 	MaxHeight = FMath::Max(1.0f, MaxHeight);
 
 	EText3DRendererFlags Flags = EText3DRendererFlags::Material;
-	if (MaxWidthBehavior == EText3DMaxWidthHandling::WrapAndScale)
-	{
-		EnumAddFlags(Flags, EText3DRendererFlags::Geometry);
-	}
-	else
-	{
-		EnumAddFlags(Flags, EText3DRendererFlags::Layout);
-	}
-
+	EnumAddFlags(Flags, EText3DRendererFlags::Layout);
 	RequestUpdate(Flags);
 }

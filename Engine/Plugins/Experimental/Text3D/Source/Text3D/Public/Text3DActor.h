@@ -16,7 +16,16 @@ public:
 	AText3DActor();
 
 	/** Returns Text3D subobject **/
-	UText3DComponent* GetText3DComponent() const { return Text3DComponent; }
+	UText3DComponent* GetText3DComponent() const
+	{
+		return Text3DComponent;
+	}
+
+	//~ Begin AActor
+#if WITH_EDITOR
+	virtual FString GetDefaultActorLabel() const override;
+#endif
+	//~ End AActor
 
 private:
 	UPROPERTY(Category = Text, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))

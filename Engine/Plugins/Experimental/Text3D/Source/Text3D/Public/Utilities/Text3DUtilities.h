@@ -7,6 +7,7 @@
 
 class UFontFace;
 class UFont;
+struct FTypefaceEntry;
 
 /** Utilities to manipulate text font */
 namespace UE::Text3D::Utilities
@@ -28,4 +29,7 @@ namespace UE::Text3D::Utilities
 	
 	/** Get font faces that compose the font */
 	TEXT3D_API bool GetFontFaces(const UFont* InFont, TArray<UFontFace*>& OutFontFaces);
+
+	/** Get indexes of character for a text based on typeface */
+	TEXT3D_API TArray<FText3DCharacterMetadata> GetCharacterMetadata(const FTypefaceEntry& InTypeFace, const FString& InText);
 }

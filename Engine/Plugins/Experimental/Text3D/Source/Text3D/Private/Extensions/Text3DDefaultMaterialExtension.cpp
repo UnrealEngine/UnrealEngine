@@ -317,8 +317,8 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(EText3
 		const UText3DComponent* Text3DComponent = GetText3DComponent();
 
 		const FBox LocalBounds = Text3DComponent->GetBounds();
-		const FVector LocalBoundsLowerLeftCorner = LocalBounds.Min;
-		const FVector LocalBoundsExtent = LocalBounds.GetExtent();
+		const FVector LocalBoundsLowerLeftCorner = Text3DComponent->GetRelativeRotation().RotateVector(LocalBounds.Min);
+		const FVector LocalBoundsExtent = Text3DComponent->GetRelativeRotation().RotateVector(LocalBounds.GetExtent());
 
 		const UText3DLayoutExtensionBase* LayoutExtension = Text3DComponent->GetLayoutExtension();
 

@@ -3,6 +3,7 @@
 #include "Renderers/Text3DRendererBase.h"
 
 #include "Extensions/Text3DGeometryExtensionBase.h"
+#include "Extensions/Text3DCharacterExtensionBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
@@ -52,8 +53,9 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		return;
 	}
 
-	TArray<UText3DExtensionBase*, TInlineAllocator<5>> Extensions
+	TArray<UText3DExtensionBase*, TInlineAllocator<6>> Extensions
 	{
+		Text3DComponent->GetCharacterExtension(),
 		Text3DComponent->GetGeometryExtension(),
 		Text3DComponent->GetLayoutExtension(),
 		Text3DComponent->GetMaterialExtension(),
@@ -61,6 +63,17 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 	};
 
 	Extensions.Append(Text3DComponent->GetTransformExtensions());
+
+	Extensions.RemoveAll([](const UText3DExtensionBase* InExtension)
+	{
+		return !IsValid(InExtension);
+	});
+
+	// Sort in reverse order since we iterate in reverse order
+	Extensions.StableSort([](const UText3DExtensionBase& InExtensionA, const UText3DExtensionBase& InExtensionB)->bool
+	{
+		return InExtensionA.GetUpdatePriority() > InExtensionB.GetUpdatePriority();
+	});
 
 	uint8 Flag = 1 << 0;
 

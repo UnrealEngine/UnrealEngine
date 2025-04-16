@@ -18,9 +18,6 @@ THIRD_PARTY_INCLUDES_END
 #undef generic
 #endif	//PLATFORM_COMPILER_HAS_GENERIC_KEYWORD
 
-const int32 FontSize = 64;
-const float FontInverseScale = 1.0f / FontSize;
-
 class FText3DModule final : public IModuleInterface
 {
 public:

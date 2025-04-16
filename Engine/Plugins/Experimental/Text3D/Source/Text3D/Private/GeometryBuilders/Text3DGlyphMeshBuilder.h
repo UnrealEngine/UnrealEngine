@@ -31,7 +31,14 @@ public:
 	void CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float Extrude, const float Bevel, const EText3DBevelType Type, const int32 BevelSegments, const bool bOutline, const float OutlineExpand = 0.5f);
 	void SetFrontAndBevelTextureCoordinates(const float Bevel);
 	void MirrorGroups(const float Extrude);
+
+	/** Move the mesh pivot based on pivot ratio 0-1 */
+	void MovePivot(const FVector& InNewPivot) const;
+
 	void BuildMesh(UStaticMesh* StaticMesh, UMaterial* DefaultMaterial);
+
+	/** Get actual glyph bounds once built */
+	FBox GetMeshBounds() const;
 
 private:
 	TSharedPtr<FText3DGlyph> Glyph;

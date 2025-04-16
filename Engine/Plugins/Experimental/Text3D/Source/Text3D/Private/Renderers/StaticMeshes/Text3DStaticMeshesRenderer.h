@@ -59,7 +59,7 @@ protected:
 	//~ End UText3DRendererBase
 
 	/** Allocates, or shrinks existing components to match the input number. Returns false if nothing modified. */
-	bool AllocateGlyphs(int32 Num);
+	bool AllocateCharacterComponents(int32 Num);
 
 	/** Holds all character components */
 	UPROPERTY(Transient)

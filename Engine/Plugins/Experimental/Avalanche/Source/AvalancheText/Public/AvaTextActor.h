@@ -25,6 +25,12 @@ public:
 	AVALANCHETEXT_API FAvaColorChangeData GetColorData() const;
 	AVALANCHETEXT_API void SetColorData(const FAvaColorChangeData& InColorData);
 
+	//~ Begin AActor
+#if WITH_EDITOR
+	virtual FString GetDefaultActorLabel() const override;
+#endif
+	//~ End AActor
+
 private:
 	UPROPERTY(Category = "Text", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UText3DComponent> Text3DComponent;

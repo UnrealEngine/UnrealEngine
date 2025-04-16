@@ -13,6 +13,10 @@ class UText3DRenderingExtensionBase : public UText3DExtensionBase
 	GENERATED_BODY()
 
 public:
+	UText3DRenderingExtensionBase()
+		: UText3DExtensionBase(/** Priority */4)
+	{}
+
 	virtual void SetTextCastShadow(bool bInValue)
 	{
 	}

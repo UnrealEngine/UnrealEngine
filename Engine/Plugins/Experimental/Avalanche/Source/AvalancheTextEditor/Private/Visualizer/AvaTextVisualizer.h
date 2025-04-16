@@ -98,6 +98,18 @@ struct HAvaTextGradientSmoothnessHandleProxy : HAvaHitProxy
 	{}
 };
 
+struct HAvaTextCharacterKerningHandleProxy : HAvaHitProxy
+{
+	DECLARE_HIT_PROXY();
+
+	HAvaTextCharacterKerningHandleProxy(const UActorComponent* InComponent, uint16 InIndex)
+		: HAvaHitProxy(InComponent)
+		, Index(InIndex)
+	{}
+
+	uint16 Index;
+};
+
 class FAvaTextVisualizer : public FAvaVisualizerBase
 {
 public:
@@ -112,7 +124,6 @@ public:
 	virtual TMap<UObject*, TArray<FProperty*>> GatherEditableProperties(UObject* InObject) const override;
 	virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy,
 		const FViewportClick& Click) override;
-	FVector GetGradientSmoothnessHandleLocation(const UAvaText3DComponent* InAvaText3DComponent) const;
 	virtual bool GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const override;
 	virtual bool GetWidgetMode(const FEditorViewportClient* ViewportClient, UE::Widget::EWidgetMode& Mode) const override;
 	virtual bool GetWidgetAxisList(const FEditorViewportClient* ViewportClient, UE::Widget::EWidgetMode WidgetMode,
@@ -133,6 +144,7 @@ protected:
 	FProperty* MaxWidthProperty;
 	FProperty* MaxHeightProperty;
 	FProperty* ScaleProportionallyProperty;
+	FProperty* CharacterKerningProperty;
 
 	TWeakObjectPtr<UAvaText3DComponent> TextComponent;
 	mutable FBox Bounds;
@@ -151,9 +163,12 @@ protected:
 	bool bEditingGradientRotation_EndHandle;
 	bool bEditingGradientOffset;
 	bool bEditingGradientSmoothness;
+	int32 EditingKerningIndex = INDEX_NONE;
+	
 	float InitialGradientRotation;
 	float InitialGradientOffset;
 	float InitialGradientSmoothness;
+	float InitialCharacterKerning;
 
 	FVector GradientEditBeginLocation_StartHandle;
 	FVector GradientEditBeginLocation_EndHandle;
@@ -195,6 +210,8 @@ protected:
 	FVector GetGradientEndHandleLocation(const UAvaText3DComponent* InTextComponent) const;
 	FVector GetGradientCenterHandleLocation(const UAvaText3DComponent* InTextComponent) const;
 	FVector GetGradientStartHandleLocation(const UAvaText3DComponent* InTextComponent) const;
+	FVector GetGradientSmoothnessHandleLocation(const UAvaText3DComponent* InAvaText3DComponent) const;
+	FVector GetKerningHandleLocation(const UAvaText3DComponent* InTextComponent, int32 InIndex) const;
 
 	void DrawMaxTextWidthButton(const UText3DComponent* InTextComponent, const FSceneView* InView, FPrimitiveDrawInterface* InPDI,
 		int32 InIconIndex, const FLinearColor& InColor) const;
@@ -219,4 +236,7 @@ protected:
 
 	void DrawGradientLineEndHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView,
 		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, const FLinearColor& InColor) const;
+	
+	void DrawCharacterKerningHandle(const UAvaText3DComponent* InTextComponent, const FSceneView* InView,
+		FPrimitiveDrawInterface* InPDI, const FVector& InLocation, uint16 InCharacterIndex, const FLinearColor& InColor) const;
 };

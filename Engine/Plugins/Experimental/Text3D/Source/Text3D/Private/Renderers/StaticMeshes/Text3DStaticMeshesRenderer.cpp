@@ -4,6 +4,7 @@
 
 #include "Algo/Accumulate.h"
 #include "Algo/Count.h"
+#include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -18,7 +19,6 @@
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
-#include "Extensions/Text3DTransformExtensionBase.h"
 
 void UText3DStaticMeshesRenderer::OnCreate()
 {
@@ -36,61 +36,15 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 	if (EnumHasAnyFlags(InFlags, EText3DRendererFlags::Geometry))
 	{
-		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
-
-		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
-
-		const TSharedPtr<FText3DShapedGlyphText> ShapedText = LayoutExtension->GetShapedText();
-
-		// Pre-allocate, avoid new'ing!
-		AllocateGlyphs(Algo::TransformAccumulate(ShapedText->Lines, [](const FShapedGlyphLine& ShapedLine)
-		{
-			return Algo::CountIf(ShapedLine.GlyphsToRender, [](const FShapedGlyphEntry& ShapedGlyph)
-			{
-				return ShapedGlyph.bIsVisible;
-			});
-		},
-		0));
+		AllocateCharacterComponents(TextComponent->GetCharacterCount());
 
 		const UText3DGeometryExtensionBase* GeometryExtension = TextComponent->GetGeometryExtension();
 
-		int32 GlyphIndex = 0;
-		for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
+		TextComponent->ForEachCharacter([this, GeometryExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			FVector LineLocation = LayoutExtension->GetLineLocation(ShapedLine.GetIndex());
-
-			for (TConstEnumerateRef<FShapedGlyphEntry> ShapedGlyph : EnumerateRange(ShapedLine->GlyphsToRender))
-			{
-				FVector GlyphLocation = LineLocation;
-				LineLocation.Y += ShapedLine->GetAdvance(ShapedGlyph.GetIndex(), ShapedText->Kerning, ShapedText->WordSpacing);
-
-				if (!ShapedGlyph->bIsVisible)
-				{
-					continue;
-				}
-
-				// Count even when mesh is nullptr (allocation still creates components to avoid mesh building in allocation step)
-				const int32 GlyphId = GlyphIndex++;
-
-				const FFreeTypeFace* FontFace = ShapedText->GlyphIndexToFontFace[ShapedGlyph->GlyphIndex];
-				UStaticMesh* CachedMesh = GeometryExtension->GetGlyphMesh(ShapedGlyph->GlyphIndex, FontFace);
-				if (!CachedMesh || FMath::IsNearlyZero(CachedMesh->GetBounds().SphereRadius))
-				{
-					continue;
-				}
-
-				if (CharacterMeshes.IsValidIndex(GlyphId))
-				{
-					UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[GlyphId];
-					StaticMeshComponent->SetStaticMesh(CachedMesh);
-				}
-				else
-				{
-					// @note: This shouldn't occur, but it does under unknown circumstances (UE-164789) so it should be handled
-					UE_LOG(LogText3D, Error, TEXT("CharacterMesh not found at index %d"), GlyphId);
-				}
-			}
-		}
+			UStaticMesh* CachedMesh = GeometryExtension->GetGlyphMesh(InCharacter);
+			CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh);
+		});
 
 		RefreshBounds();
 	}
@@ -101,50 +55,13 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 
 		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
 
-		const TSharedPtr<FText3DShapedGlyphText> ShapedText = LayoutExtension->GetShapedText();
-
-		const TConstArrayView<UText3DTransformExtensionBase*> TransformExtensions = TextComponent->GetTransformExtensions();
-
-		const int32 GlyphCount = CharacterMeshes.Num();
-		int32 GlyphIndex = 0;
-		for (TConstEnumerateRef<FShapedGlyphLine> ShapedLine : EnumerateRange(ShapedText->Lines))
+		TextComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
-			FVector Location = LayoutExtension->GetLineLocation(ShapedLine.GetIndex());
+			constexpr bool bReset = false;
+			const FTransform& CharacterTransform = InCharacter->GetTransform(bReset);
+			CharacterMeshes[InIndex]->SetRelativeTransform(CharacterTransform);
+		});
 
-			for (TConstEnumerateRef<FShapedGlyphEntry> ShapedGlyph : EnumerateRange(ShapedLine->GlyphsToRender))
-			{
-				const FVector CharLocation = Location;
-				Location.Y += ShapedLine->GetAdvance(ShapedGlyph.GetIndex(), ShapedText->Kerning, ShapedText->WordSpacing);
-
-				if (!ShapedGlyph->bIsVisible)
-				{
-					continue;
-				}
-
-				if (USceneComponent* GlyphKerningComponent = GetGlyphKerningComponent(GlyphIndex))
-				{
-					GlyphKerningComponent->SetRelativeLocation(CharLocation);
-				}
-
-				if (UStaticMeshComponent* GlyphMeshComponent = GetGlyphMeshComponent(GlyphIndex))
-				{
-					FTransform GlyphTransform = FTransform::Identity;
-
-					for (UText3DTransformExtensionBase* TransformExtension : TransformExtensions)
-					{
-						if (TransformExtension && TransformExtension->GetTargetRange().IsInRange(GlyphIndex))
-						{
-							TransformExtension->ApplyTransform(GlyphIndex, GlyphCount, GlyphTransform);
-						}
-					}
-
-					GlyphMeshComponent->SetRelativeTransform(GlyphTransform);
-				}
-
-				GlyphIndex++;
-			}
-		}
-		
 		RefreshBounds();
 	}
 
@@ -152,7 +69,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 	{
 		using namespace UE::Text3D::Materials;
 
-		const UText3DMaterialExtensionBase* MaterialExtensionBase = TextComponent->GetMaterialExtension();
+		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
 
 		for (UStaticMeshComponent* StaticMeshComponent : CharacterMeshes)
 		{
@@ -165,7 +82,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(EText3DRendererFlags InFlags)
 					continue;
 				}
 
-				UMaterialInterface* Material = MaterialExtensionBase->GetMaterial(static_cast<EText3DGroupType>(GroupIndex));
+				UMaterialInterface* Material = MaterialExtension->GetMaterial(static_cast<EText3DGroupType>(GroupIndex));
 
 				if (Material != StaticMeshComponent->GetMaterial(MaterialIndex))
 				{
@@ -256,7 +173,7 @@ FBox UText3DStaticMeshesRenderer::OnCalculateBounds() const
 	return Box;
 }
 
-bool UText3DStaticMeshesRenderer::AllocateGlyphs(int32 Num)
+bool UText3DStaticMeshesRenderer::AllocateCharacterComponents(int32 Num)
 {
 	int32 DeltaNum = Num - CharacterMeshes.Num();
 	if (DeltaNum == 0)

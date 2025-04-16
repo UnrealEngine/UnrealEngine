@@ -21,7 +21,6 @@ struct FGlyphMeshParameters
 {
 	GENERATED_BODY()
 
-public:
 	UPROPERTY()
 	float Extrude = 5.0f;
 
@@ -42,34 +41,49 @@ public:
 
 	UPROPERTY()
 	uint32 TypefaceIndex = 0;
+
+	UPROPERTY()
+	FVector PivotOffset = FVector::ZeroVector;
+
+	friend uint32 GetTypeHash(const FGlyphMeshParameters& InElement)
+	{
+		uint32 HashParameters = 0;
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Extrude));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.Bevel));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelType));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.BevelSegments));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.bOutline));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineExpand));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.TypefaceIndex));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.PivotOffset));
+		return HashParameters;
+	}
 };
 
-inline uint32 GetTypeHash(const FGlyphMeshParameters A)
+USTRUCT()
+struct FText3DCachedMesh
 {
-	uint32 HashParameters = 0;
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.Extrude));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.Bevel));
-    HashParameters = HashCombine(HashParameters, GetTypeHash(A.BevelType));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.BevelSegments));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.bOutline));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.OutlineExpand));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(A.TypefaceIndex));
-	return HashParameters;
-}
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> Mesh;
+
+	UPROPERTY()
+	FBox MeshBounds;
+};
 
 USTRUCT()
 struct FCachedFontMeshes
 {
 	GENERATED_BODY()
 
-public:
 	FCachedFontMeshes();
 
 	int32 GetCacheCount() const;
 	TSharedPtr<int32> GetCacheCounter();
 
 	UPROPERTY()
-	TMap<uint32, TObjectPtr<UStaticMesh>> Glyphs;
+	TMap<uint32, FText3DCachedMesh> Glyphs;
 
 private:
 	TSharedPtr<int32> CacheCounter;
@@ -80,7 +94,6 @@ struct FTypefaceFontData
 {
 	GENERATED_BODY()
 
-public:
 	FTypefaceFontData();
 
 	void Reset()
@@ -143,7 +156,6 @@ struct FCachedFontData
 {
 	GENERATED_BODY()
 
-public:
 	FCachedFontData();
 	~FCachedFontData();
 
@@ -168,8 +180,8 @@ public:
 	TSharedPtr<int32> GetCacheCounter(int32 InTypefaceEntryIndex);
 	TSharedPtr<int32> GetMeshesCacheCounter(const FGlyphMeshParameters& InParameters);
 
-	UStaticMesh* GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters, const FFreeTypeFace* InFontFaceData = nullptr);
-	TText3DGlyphContourNodeShared GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex, const FFreeTypeFace* InFontFaceData = nullptr);
+	FText3DCachedMesh* GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	TText3DGlyphContourNodeShared GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex);
 
 	void PrintCache() const;
 

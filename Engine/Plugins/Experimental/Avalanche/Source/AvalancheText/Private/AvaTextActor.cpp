@@ -75,3 +75,10 @@ void AAvaTextActor::SetColorData(const FAvaColorChangeData& NewColorData)
 		}
 	}
 }
+
+#if WITH_EDITOR
+FString AAvaTextActor::GetDefaultActorLabel() const
+{
+	return TEXT("Text3DActor");
+}
+#endif

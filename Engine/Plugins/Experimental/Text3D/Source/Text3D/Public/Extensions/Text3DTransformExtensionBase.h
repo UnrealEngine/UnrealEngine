@@ -51,6 +51,10 @@ class UText3DTransformExtensionBase : public UText3DExtensionBase
 	GENERATED_BODY()
 
 public:
+	UText3DTransformExtensionBase()
+		: UText3DExtensionBase(/** Priority */2)
+	{}
+
 	virtual FText3DRange GetTargetRange() const
 	{
 		return FText3DRange();

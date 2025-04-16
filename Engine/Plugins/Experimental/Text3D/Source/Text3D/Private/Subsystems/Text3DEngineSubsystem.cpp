@@ -250,8 +250,7 @@ void FCachedFontData::LoadFreeTypeFace(uint32 InTypefaceIndex)
 	if (const FT_Face* FreeTypeface = &TypefaceFontDataMap[InTypefaceIndex].GetTypeface())
 	{
 		TypefaceFontDataMap[InTypefaceIndex].SetTypefaceFontDataHash(HashCombine(0, GetTypeHash(Typeface.Font)));
-		FT_Set_Char_Size(*FreeTypeface, FontSize, FontSize, 96, 96);
-		FT_Set_Pixel_Sizes(*FreeTypeface, FontSize, FontSize);
+		FT_Set_Pixel_Sizes(*FreeTypeface, 0, UE::Text3D::Metrics::FontSize);
 	}
 }
 
@@ -289,7 +288,7 @@ TSharedPtr<int32> FCachedFontData::GetMeshesCacheCounter(const FGlyphMeshParamet
 	return nullptr;
 }
 
-UStaticMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters, const FFreeTypeFace* InFontFaceData)
+FText3DCachedMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
 {
 	const uint32 TypefaceIndex = InParameters.TypefaceIndex;
 	const uint32 HashParameters = GetTypeHash(InParameters);
@@ -301,10 +300,9 @@ UStaticMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMesh
 
 	FCachedFontMeshes& CachedMeshes = TypefaceFontDataMap[TypefaceIndex].FindOrAddMeshes(HashParameters);
 
-	TObjectPtr<UStaticMesh>* CachedStaticMesh = CachedMeshes.Glyphs.Find(InGlyphIndex);
-	if (CachedStaticMesh)
+	if (FText3DCachedMesh* CachedMesh = CachedMeshes.Glyphs.Find(InGlyphIndex))
 	{
-		return *CachedStaticMesh;
+		return CachedMesh;
 	}
 
 	uint32 HashGroup = 0;
@@ -312,7 +310,7 @@ UStaticMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMesh
 	HashGroup = HashCombine(HashGroup, GetTypeHash(InGlyphIndex));
 	const FString StaticMeshName = FString::Printf(TEXT("Text3D_Char_%u_%u"), HashGroup, HashParameters);
 
-	const TText3DGlyphContourNodeShared Root = GetGlyphContours(InGlyphIndex, TypefaceIndex, InFontFaceData);
+	const TText3DGlyphContourNodeShared Root = GetGlyphContours(InGlyphIndex, TypefaceIndex);
 	if (Root->Children.Num() == 0)
 	{
 		return nullptr;
@@ -321,17 +319,20 @@ UStaticMesh* FCachedFontData::GetGlyphMesh(uint32 InGlyphIndex, const FGlyphMesh
 	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
 	const FName StrokeShapeUniqueName = MakeUniqueObjectName(Subsystem, UStaticMesh::StaticClass(), FName(*StaticMeshName));
 
-	UStaticMesh* StaticMesh = NewObject<UStaticMesh>(Subsystem, StrokeShapeUniqueName);
-	CachedMeshes.Glyphs.Add(InGlyphIndex, StaticMesh);
+	FText3DCachedMesh& CachedMesh = CachedMeshes.Glyphs.FindOrAdd(InGlyphIndex);
+	CachedMesh.Mesh = NewObject<UStaticMesh>(Subsystem, StrokeShapeUniqueName);
 
 	FText3DGlyphMeshBuilder MeshCreator;
 	MeshCreator.CreateMeshes(Root, InParameters.Extrude, InParameters.Bevel, InParameters.BevelType, InParameters.BevelSegments, InParameters.bOutline, InParameters.OutlineExpand);
 	MeshCreator.SetFrontAndBevelTextureCoordinates(InParameters.Bevel);
 	MeshCreator.MirrorGroups(InParameters.Extrude);
+	MeshCreator.MovePivot(InParameters.PivotOffset);
 
-	MeshCreator.BuildMesh(StaticMesh, Subsystem->DefaultMaterial);
+	MeshCreator.BuildMesh(CachedMesh.Mesh, Subsystem->DefaultMaterial);
 
-	return StaticMesh;
+	CachedMesh.MeshBounds = MeshCreator.GetMeshBounds();
+
+	return &CachedMesh;
 }
 
 FT_Face FCachedFontData::GetFreeTypeFace(uint32 InTypefaceIndex)
@@ -354,36 +355,20 @@ FString FCachedFontData::GetFontName() const
 	return TEXT("");
 }
 
-TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex, const FFreeTypeFace* InFontFaceData)
+TText3DGlyphContourNodeShared FCachedFontData::GetGlyphContours(uint32 InGlyphIndex, int32 InTypefaceEntryIndex)
 {
-	const bool bFontFaceValid = InFontFaceData && InFontFaceData->IsFaceValid();
-	if (!bFontFaceValid && !GetFreeTypeFace(InTypefaceEntryIndex))
+	FT_Face Face = GetFreeTypeFace(InTypefaceEntryIndex);
+	if (!Face)
 	{
 		return nullptr;
 	}
 
-	const FT_Face& GlyphFreeTypeFace = bFontFaceValid
-		? InFontFaceData->GetFace()
-		: GetFreeTypeFace(InTypefaceEntryIndex);
-	check(GlyphFreeTypeFace);
-
-	if (FT_Load_Glyph(GlyphFreeTypeFace, InGlyphIndex, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP))
+	if (FT_Load_Glyph(Face, InGlyphIndex, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP) != 0)
 	{
 		return nullptr;
 	}
 
-#if UE_BUILD_DEBUG
-	// If true, the symbol itself was probably bitmap-only, and this will have placeholder contours
-	bool bIsLastResort = InFontFaceData && InFontFaceData->GetFace()->family_name
-		? FString(InFontFaceData->GetFace()->family_name) == TEXT("LastResort")
-		: false;
-	if (bIsLastResort)
-	{
-		UE_LOG(LogText3D, Warning, TEXT("The following glyph index is bitmap-only: %i"), InGlyphIndex);
-	}
-#endif
-
-	FText3DGlyphLoader GlyphLoader(GlyphFreeTypeFace->glyph);
+	FText3DGlyphLoader GlyphLoader(Face->glyph);
 	TText3DGlyphContourNodeShared Root = GlyphLoader.GetContourList();
 
 	return Root;

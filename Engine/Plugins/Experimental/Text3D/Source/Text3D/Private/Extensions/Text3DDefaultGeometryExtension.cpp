@@ -2,8 +2,11 @@
 
 #include "Extensions/Text3DDefaultGeometryExtension.h"
 
-#include "Text3DComponent.h"
+#include "Characters/Text3DCharacterBase.h"
+#include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
+#include "Text3DComponent.h"
 
 void UText3DDefaultGeometryExtension::SetUseOutline(const bool bValue)
 {
@@ -24,6 +27,34 @@ void UText3DDefaultGeometryExtension::SetOutline(const float Value)
 	}
 
 	Outline = Value;
+	OnGeometryOptionsChanged();
+}
+
+void UText3DDefaultGeometryExtension::SetPivotHAlignment(EText3DHorizontalTextAlignment InPivot)
+{
+	if (PivotHAlignment == InPivot)
+	{
+		return;
+	}
+
+	PivotHAlignment = InPivot;
+	OnGeometryOptionsChanged();
+}
+
+void UText3DDefaultGeometryExtension::SetPivotVAlignment(EText3DVerticalTextAlignment InPivot)
+{
+	if (PivotVAlignment == InPivot)
+	{
+		return;
+	}
+
+	// Only one supported for now
+	if (PivotVAlignment != EText3DVerticalTextAlignment::Bottom)
+	{
+		return;
+	}
+
+	PivotVAlignment = InPivot;
 	OnGeometryOptionsChanged();
 }
 
@@ -93,6 +124,8 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, BevelSegments),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, bUseOutline),
 		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, Outline),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, PivotHAlignment),
+		GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, PivotVAlignment),
 	};
 
 	if (PropertyNames.Contains(InEvent.GetMemberPropertyName()))
@@ -102,10 +135,23 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 }
 #endif
 
-UStaticMesh* UText3DDefaultGeometryExtension::GetGlyphMesh(uint32 InGlyphIndex, const FFreeTypeFace* InFontFace) const
+UStaticMesh* UText3DDefaultGeometryExtension::GetGlyphMesh(UText3DCharacterBase* InCharacter) const
 {
-	check(!!CachedFontData)
-	return CachedFontData->GetGlyphMesh(InGlyphIndex, GlyphMeshParameters, InFontFace);
+	const uint16 GlyphIndex = InCharacter->GetCharacterMetadata().GlyphIndex;
+	const FText3DCachedMesh* GlyphMesh = CachedFontData->GetGlyphMesh(GlyphIndex, GlyphMeshParameters);
+	checkf(GlyphMesh != nullptr, TEXT("Invalid glyph mesh returned"));
+	InCharacter->GetCharacterMetadata().MeshBounds = GlyphMesh->MeshBounds;
+	return GlyphMesh->Mesh;
+}
+
+EText3DHorizontalTextAlignment UText3DDefaultGeometryExtension::GetGlyphHAlignment() const
+{
+	return PivotHAlignment;
+}
+
+EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment() const
+{
+	return PivotVAlignment;
 }
 
 EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3DRendererFlags InFlag)
@@ -118,8 +164,25 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(EText3
 	const UText3DComponent* TextComponent = GetText3DComponent();
 	UText3DEngineSubsystem* Subsystem = UText3DEngineSubsystem::Get();
 	const uint32 TypefaceIndex = TextComponent->GetTypeFaceIndex();
+
 	CachedFontData = &Subsystem->GetCachedFontData(TextComponent->GetFont(), TypefaceIndex);
-	GlyphMeshParameters = {GetExtrude(), GetBevel(), GetBevelType(), GetBevelSegments(), GetUseOutline(), GetOutline(), TypefaceIndex};
+
+	if (!CachedFontData)
+	{
+		return EText3DExtensionResult::Failed;
+	}
+
+	GlyphMeshParameters =
+	{
+		.Extrude = GetExtrude(),
+		.Bevel = GetBevel(),
+		.BevelType = GetBevelType(),
+		.BevelSegments = GetBevelSegments(),
+		.bOutline = GetUseOutline(),
+		.OutlineExpand = GetOutline(),
+		.TypefaceIndex = TypefaceIndex,
+		.PivotOffset = GetPivotOffset(),
+	};
 
 	// Keep to clean after
 	return EText3DExtensionResult::Active;
@@ -174,4 +237,19 @@ void UText3DDefaultGeometryExtension::OnGeometryOptionsChanged()
 float UText3DDefaultGeometryExtension::GetMaxBevel() const
 {
 	return Extrude / 2.0f;
+}
+
+FVector UText3DDefaultGeometryExtension::GetPivotOffset() const
+{
+	switch (PivotHAlignment)
+	{
+	case EText3DHorizontalTextAlignment::Left:
+		return FVector::ZeroVector;
+	case EText3DHorizontalTextAlignment::Center:
+		return FVector(0.0f, -0.5f, 0.0f);
+	case EText3DHorizontalTextAlignment::Right:
+		return FVector(0.0f, -1.f, 0.0f);
+	}
+
+	return FVector::ZeroVector;
 }

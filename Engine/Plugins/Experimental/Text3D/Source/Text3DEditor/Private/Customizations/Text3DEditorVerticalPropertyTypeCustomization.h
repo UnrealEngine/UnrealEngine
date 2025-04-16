@@ -3,10 +3,24 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
+#include "PropertyEditorModule.h"
+#include "PropertyHandle.h"
 #include "Templates/SharedPointer.h"
 
 class FDetailWidgetRow;
 class IDetailChildrenBuilder;
+
+/** Only allow property customization with "CustomAlignmentWidget" metadata */
+class FText3DEditorVerticalPropertyTypeIdentifier : public IPropertyTypeIdentifier
+{
+public:
+	//~ Begin IPropertyTypeIdentifier
+	virtual bool IsPropertyTypeCustomized(const IPropertyHandle& InPropertyHandle) const override
+	{
+		return InPropertyHandle.HasMetaData(TEXT("CustomAlignmentWidget"));
+	}
+	//~ End IPropertyTypeIdentifier
+};
 
 /** Used to customize EText3DVerticalTextAlignment enum */
 class FText3DEditorVerticalPropertyTypeCustomization : public IPropertyTypeCustomization

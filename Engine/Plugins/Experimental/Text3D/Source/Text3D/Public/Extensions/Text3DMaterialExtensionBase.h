@@ -15,6 +15,10 @@ class UText3DMaterialExtensionBase : public UText3DExtensionBase
 	GENERATED_BODY()
 
 public:
+	UText3DMaterialExtensionBase()
+		: UText3DExtensionBase(/** Priority */3)
+	{}
+
 	/** Set the material for a specific group */
 	virtual void SetMaterial(EText3DGroupType InGroup, UMaterialInterface* InMaterial)
 	{

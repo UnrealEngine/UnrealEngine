@@ -211,3 +211,29 @@ struct FText3DMaterialGroupKey
 	UPROPERTY()
 	EText3DMaterialStyle Style = EText3DMaterialStyle::Invalid;
 };
+
+struct FText3DCharacterMetadata
+{
+	/** Index of character based on text string (control code, whitespace, ...) */
+	uint16 TextIndex = 0;
+	/** Index of character based on visibility (only renderable character) */
+	uint16 VisibleIndex = 0;
+	/** Index of character based on layout index (include whitespace) */
+	uint16 LayoutIndex = 0;
+	/** Index of character based on glyph index (typeface font specific) */
+	uint16 GlyphIndex = 0;
+	/** Width of the character based on typeface and font metrics */
+	uint16 Width = 0;
+	/** Height of the character based on typeface and font metrics */
+	uint16 Height = 0;
+	/** Actual render bounds */
+	FBox MeshBounds = FBox(ForceInitToZero);
+};
+
+namespace UE::Text3D::Metrics
+{
+	/** Original value to match size across different Text3D version */
+	static constexpr float FontSize = 48;
+	/** Scale used to transform freetype face result to get normalized values */
+	static constexpr float FontSizeInverse = 1.0f / FontSize;
+}

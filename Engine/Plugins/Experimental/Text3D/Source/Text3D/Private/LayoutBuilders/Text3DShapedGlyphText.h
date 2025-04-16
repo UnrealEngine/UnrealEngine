@@ -16,13 +16,39 @@ struct FText3DShapedGlyphText
 	void Reset();
 	void CalculateWidth();
 
-	float LineHeight;
-	float FontAscender;
-	float FontDescender;
+	/** Maps character layout index to character index */
+	TMap<int32, int32> CharacterGlyphMap;
+
+	/** Font height expected */
+	float FontHeight;
+
+	/** Pivot Horizontal alignment */
+	EText3DHorizontalTextAlignment PivotHAlignment;
+
+	/** Pivot Vertical alignment */
+	EText3DVerticalTextAlignment PivotVAlignment;
+
+	/** Individual character kerning */
+	TArray<float> Kernings;
+
+	/** Individual character size */
+	TArray<FVector> GlyphSizes;
+
+	/** General kerning for invisible character */
 	float Kerning;
+
+	/** Spacing between words */
 	float WordSpacing;
+
+	/** Maximum width allowed */
 	float MaxWidth;
+
+	/** Whether to wrap words */
 	bool bWrap;
+
+	/** Lines calculated based on current text */
 	TArray<FShapedGlyphLine> Lines;
+
+	/** Glyph index to font face */
 	TMap<uint32, const FFreeTypeFace*> GlyphIndexToFontFace;
 };

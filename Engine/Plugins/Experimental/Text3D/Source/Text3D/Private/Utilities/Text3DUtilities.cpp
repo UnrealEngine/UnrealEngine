@@ -4,6 +4,7 @@
 
 #include "Engine/Font.h"
 #include "Engine/FontFace.h"
+#include "Fonts/CompositeFont.h"
 #include "Misc/Paths.h"
 #include "Text3DModule.h"
 
@@ -206,4 +207,75 @@ bool UE::Text3D::Utilities::GetFontFaces(const UFont* InFont, TArray<UFontFace*>
 	}
 
 	return !OutFontFaces.IsEmpty();
+}
+
+TArray<FText3DCharacterMetadata> UE::Text3D::Utilities::GetCharacterMetadata(const FTypefaceEntry& InTypeFace, const FString& InText)
+{
+	const FFontFaceDataConstPtr FaceData = InTypeFace.Font.GetFontFaceData();
+
+	TArray<FText3DCharacterMetadata> CharacterIndexes;
+	CharacterIndexes.Reserve(InText.Len() + 1);
+
+	if (FaceData.IsValid() && FaceData->HasData() && !FaceData->GetData().IsEmpty())
+	{
+		const TArray<uint8> Data = FaceData->GetData();
+
+		FT_Face FreeTypeFace;
+		FT_New_Memory_Face(FText3DModule::GetFreeTypeLibrary(), Data.GetData(), Data.Num(), 0, &FreeTypeFace);
+
+		if (FreeTypeFace)
+		{
+			int32 TextIndex = 0;
+			int32 VisibleIndex = 0;
+			int32 LayoutIndex = 0;
+
+			FT_Set_Pixel_Sizes(FreeTypeFace, 0, UE::Text3D::Metrics::FontSize);
+
+			for (const TCHAR Character : InText)
+			{
+				if (!FChar::IsControl(Character) && FChar::IsPrint(Character))
+				{
+					if (!FChar::IsWhitespace(Character))
+					{
+						// Check if the font can render this character
+						FT_UInt GlyphIndex = FT_Get_Char_Index(FreeTypeFace, Character);
+        
+						if (GlyphIndex > 0)
+						{
+							// Load the glyph to check if it has an actual outline or bitmap
+							const FT_Error Code = FT_Load_Glyph(FreeTypeFace, GlyphIndex, FT_LOAD_DEFAULT);
+							if (Code == 0)
+							{
+								// Check if glyph has bitmap data or outline data
+								if ((FreeTypeFace->glyph->format == FT_GLYPH_FORMAT_BITMAP
+									&& FreeTypeFace->glyph->bitmap.width > 0 && FreeTypeFace->glyph->bitmap.rows > 0)
+									|| (FreeTypeFace->glyph->format == FT_GLYPH_FORMAT_OUTLINE && FreeTypeFace->glyph->outline.n_points > 0))
+								{
+									FText3DCharacterMetadata Metadata;
+									Metadata.GlyphIndex = GlyphIndex;
+									Metadata.LayoutIndex = LayoutIndex;
+									Metadata.VisibleIndex = VisibleIndex;
+									Metadata.TextIndex = TextIndex;
+									Metadata.Height = FreeTypeFace->glyph->metrics.height / UE::Text3D::Metrics::FontSize;
+									Metadata.Width = FreeTypeFace->glyph->metrics.width / UE::Text3D::Metrics::FontSize;
+
+									CharacterIndexes.Emplace(Metadata);
+
+									VisibleIndex++;
+								}
+							}
+						}
+					}
+
+					LayoutIndex++;
+				}
+
+				TextIndex++;
+			}
+	
+			FT_Done_Face(FreeTypeFace);
+		}
+	}
+
+	return CharacterIndexes;
 }
