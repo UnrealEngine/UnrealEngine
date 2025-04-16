@@ -121,7 +121,31 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 		const FString& DeviceModel = AndroidParams.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
 
 		CheckForJavaSurfaceViewWorkaround(DeviceMake, DeviceModel);
+#if !UE_BUILD_SHIPPING
 
+		{
+			bool bForceEmulatorProfileSelectionInNonShippingBuilds = true;
+			GConfig->GetBool(TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bForceEmulatorProfileSelectionInNonShippingBuilds"), bForceEmulatorProfileSelectionInNonShippingBuilds, GEngineIni);
+			
+			if (bForceEmulatorProfileSelectionInNonShippingBuilds && DeviceMake == TEXT("Google"))
+			{
+				if (DeviceModel == TEXT("HPE device"))
+				{
+					ProfileName = TEXT("Android_PC_Emulator");
+					UE_LOG(LogAndroid, Log, TEXT("Forced Profile: [Android_PC_Emulator]"));
+					return ProfileName;
+				}
+				
+				if (AndroidParams.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily).StartsWith(TEXT("Android Emulator")))
+				{
+					ProfileName = TEXT("Android_Emulator");
+					UE_LOG(LogAndroid, Log, TEXT("Forced Profile: [Android_Emulator]"));
+					return ProfileName;
+				}
+			}
+		}
+#endif
+		
 		// Use override from ConfigRules if set
 		const FString* ConfigProfile = FPlatformMisc::GetConfigRulesVariable(TEXT("Profile"));
 		if (ConfigProfile != nullptr)
