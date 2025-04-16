@@ -1916,7 +1916,7 @@ void UMetaHumanCharacterEditorSubsystem::RequestHighResolutionTextures(TNotNull<
 	UE::MetaHuman::Analytics::RecordRequestHighResolutionTexturesEvent(InCharacter, InResolution);
 
 	const bool bDownloadBodyTextures = false; // Todo - enable download of body textures once texture generation and material update has been implemented
-	if (bDownloadBodyTextures && InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k)
+	if (bDownloadBodyTextures && (InResolution == ERequestTextureResolution::Res4k || InResolution == ERequestTextureResolution::Res8k))
 	{
 		UE::MetaHuman::FBodyTextureRequestCreateParams BodyTextureRequestCreateParams;	
 		CloudRequests.BodyTextures = UE::MetaHuman::FBodyTextureSynthesisServiceRequest::CreateRequest(BodyTextureRequestCreateParams);
