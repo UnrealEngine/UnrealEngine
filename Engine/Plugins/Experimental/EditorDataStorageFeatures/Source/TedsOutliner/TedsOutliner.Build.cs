@@ -38,7 +38,8 @@ public class TedsOutliner : ModuleRules
 					"TedsAlerts",
 					"TedsTableViewer",
 					"ToolWidgets",
-					"InputCore"
+					"InputCore",
+					"LevelEditor"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});

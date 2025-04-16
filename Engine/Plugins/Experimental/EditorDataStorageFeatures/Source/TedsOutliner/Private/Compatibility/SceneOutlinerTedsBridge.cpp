@@ -29,6 +29,7 @@
 #include "Elements/Interfaces/Capabilities/TypedElementUiTextCapability.h"
 #include "TedsOutlinerItem.h"
 #include "Modules/ModuleManager.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerTedsBridge"
 
@@ -198,7 +199,7 @@ public:
 	{
 		TSharedPtr<ISceneOutliner> OutlinerPinned = OwningOutliner.Pin();
 
-		if(!OutlinerPinned)
+		if (!OutlinerPinned)
 		{
 			return false;
 		}
@@ -207,15 +208,15 @@ public:
 		FSceneOutlinerTreeItemPtr Item = OutlinerPinned->GetTreeItem(InRowHandle);
 
 		// If it doesn't exist, this could be a legacy item that uses something other than the row id as the ID, so check if we have a dealiaser
-		if(!Item)
+		if (!Item)
 		{
-			if(Dealiaser.IsBound())
+			if (Dealiaser.IsBound())
 			{
 				Item = OutlinerPinned->GetTreeItem(Dealiaser.Execute(InRowHandle));
 			}
 		}
 
-		if(!Item)
+		if (!Item)
 		{
 			return false;
 		}
@@ -232,7 +233,7 @@ public:
 	// TODO: Sorting is currently handled through the fallback column if it exists because we have no way to sort columns through TEDS
 	virtual void SortItems(TArray<FSceneOutlinerTreeItemPtr>& RootItems, const EColumnSortMode::Type SortMode) const override
 	{
-		if(FallbackColumn)
+		if (FallbackColumn)
 		{
 			FallbackColumn->SortItems(RootItems, SortMode);
 		}
@@ -247,7 +248,7 @@ public:
 	{
 		TSharedPtr<ISceneOutliner> OutlinerPinned = OwningOutliner.Pin();
 
-		if(!OutlinerPinned)
+		if (!OutlinerPinned)
 		{
 			return;
 		}
@@ -275,7 +276,7 @@ public:
 
 		TSharedPtr<SWidget> RowWidget;
 
-		if(const FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
+		if (const FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
 		{
 			TargetRowHandle = TedsItem->GetRowHandle();
 			
@@ -287,7 +288,7 @@ public:
 				TargetRowHandle = StorageCompatibility.FindRowWithCompatibleObject(Actor);
 			}
 		}
-		else if(FallbackColumn)
+		else if (FallbackColumn)
 		{
 			RowWidget = FallbackColumn->ConstructRowWidget(TreeItem, Row);
 		}
@@ -301,7 +302,7 @@ public:
 				});
 		}
 
-		if(RowWidget)
+		if (RowWidget)
 		{
 			SetHighlightText(*RowWidget);
 			return RowWidget.ToSharedRef();
@@ -313,7 +314,7 @@ public:
 	virtual void PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const override
 	{
 		// TODO: We don't currently have a way to convert TEDS widgets into searchable strings, but we can rely on the fallback column if it exists
-		if(FallbackColumn)
+		if (FallbackColumn)
 		{
 			FallbackColumn->PopulateSearchStrings(Item, OutSearchStrings);
 		}
@@ -401,13 +402,30 @@ FName FSceneOutlinerTedsQueryBinder::FindOutlinerColumnFromTEDSColumns(TConstArr
 	// Currently, the algorithm naively looks through the mapping and returns the first match
 	for(const TWeakObjectPtr<const UScriptStruct>& Column : TEDSColumns)
 	{
-		if(const FName* FoundDefaultColumn = TEDSToOutlinerDefaultColumnMapping.Find(Column))
+		if (const FName* FoundDefaultColumn = TEDSToOutlinerDefaultColumnMapping.Find(Column))
 		{
 			return *FoundDefaultColumn;
 		}
 	}
 
 	return FName();
+}
+
+void FSceneOutlinerTedsQueryBinder::RefreshLevelEditorOutliners() const
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+
+	static const FName TabIDS[] = { LevelEditorTabIds::LevelEditorSceneOutliner, LevelEditorTabIds::LevelEditorSceneOutliner2, LevelEditorTabIds::LevelEditorSceneOutliner3, LevelEditorTabIds::LevelEditorSceneOutliner4 };
+
+	for (const FName& TabID : TabIDS)
+	{
+		if (LevelEditorTabManager->FindExistingLiveTab(TabID).IsValid())
+		{
+			LevelEditorTabManager->TryInvokeTab(TabID)->RequestCloseTab();
+			LevelEditorTabManager->TryInvokeTab(TabID);
+		}
+	}
 }
 
 FSceneOutlinerTedsQueryBinder& FSceneOutlinerTedsQueryBinder::GetInstance()
@@ -465,7 +483,7 @@ FTreeItemIDDealiaser FSceneOutlinerTedsQueryBinder::GetTreeItemIDDealiaser(const
 {
 	TSharedPtr<FSceneOutlinerTedsBridge>* QueryMapping = FindQueryMapping(Widget);
 
-	if(QueryMapping)
+	if (QueryMapping)
 	{
 		return (*QueryMapping)->GetDealiaser();
 	}
@@ -478,7 +496,7 @@ void FSceneOutlinerTedsQueryBinder::CleanupStaleOutliners()
 	for (TMap<TWeakPtr<ISceneOutliner>, TSharedPtr<FSceneOutlinerTedsBridge>>::TIterator It(SceneOutliners); It; ++It)
 	{
 		// Remove any query mappings where the target Outliner doesn't exist anymore
-		if(!It.Key().IsValid())
+		if (!It.Key().IsValid())
 		{
 			It.RemoveCurrent();
 		}

@@ -68,7 +68,7 @@ protected:
 
 	void OnLevelActorListChanged();
 	
-	void OnActorFolderAdded(UActorFolder* InActorFolder);
+	SCENEOUTLINER_API virtual void OnActorFolderAdded(UActorFolder* InActorFolder);
 	void OnActorFoldersUpdatedEvent(ULevel* InLevel);
 		
 	SCENEOUTLINER_API virtual void OnLevelAdded(ULevel* InLevel, UWorld* InWorld);
@@ -78,13 +78,13 @@ protected:
 	void OnWorldPartitionUninitialized(UWorldPartition* InWorldPartition);
 
 	/** Called when a folder is to be created */
-	void OnBroadcastFolderCreate(UWorld& InWorld, const FFolder& InNewFolder);
+	SCENEOUTLINER_API virtual void OnBroadcastFolderCreate(UWorld& InWorld, const FFolder& InNewFolder);
 
 	/** Called when a folder is to be moved */
-	void OnBroadcastFolderMove(UWorld& InWorld, const FFolder& InOldFolder, const FFolder& InNewFolder);
+	SCENEOUTLINER_API virtual void OnBroadcastFolderMove(UWorld& InWorld, const FFolder& InOldFolder, const FFolder& InNewFolder);
 
 	/** Called when a folder is to be deleted */
-	void OnBroadcastFolderDelete(UWorld& InWorld, const FFolder& InFolder);
+	SCENEOUTLINER_API virtual void OnBroadcastFolderDelete(UWorld& InWorld, const FFolder& InFolder);
 
 	// Remove the unloaded actor item for the given actor
 	SCENEOUTLINER_API void RemoveActorDesc(AActor& InActor);
@@ -113,6 +113,8 @@ protected:
 	// Create a SceneOutlinerTreeItem for the given actor descriptor instance
 	SCENEOUTLINER_API virtual FSceneOutlinerTreeItemPtr CreateItemForActorDescInstance(const FWorldPartitionActorDescInstance* InActorDescInstance, bool bForce = false) const;
 
+	SCENEOUTLINER_API virtual FSceneOutlinerTreeItemPtr CreateItemForFolder(const FFolder& InFolder, const TWeakObjectPtr<UWorld>& InWorld, bool bForce = false) const;
+	
 protected:
 	/** Send a an event indicating a full refresh of the hierarchy is required */
 	void FullRefreshEvent();

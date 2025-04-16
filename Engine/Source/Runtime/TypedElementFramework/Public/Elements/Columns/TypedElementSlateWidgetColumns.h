@@ -88,3 +88,12 @@ struct FSlateColorColumn final : public FEditorDataStorageColumn
 	UPROPERTY()
 	FSlateColor Color = FSlateColor::UseForeground();
 };
+
+/**
+ * Tag added onto widget rows if they are currently in editing mode (e.g editable text boxes)
+ */
+USTRUCT(meta = (DisplayName = "Is Editing"))
+struct FIsInEditingModeTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

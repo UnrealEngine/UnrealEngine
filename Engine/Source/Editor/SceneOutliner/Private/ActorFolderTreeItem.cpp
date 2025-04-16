@@ -86,8 +86,13 @@ private:
 	bool IsInActorEditorContext() const
 	{
 		auto Folder = TreeItemPtr.Pin();
-		const bool bIsCurrentFolder = (Folder.IsValid() && Folder->World.IsValid()) ? (FActorFolders::Get().GetActorEditorContextFolder(*Folder->World) == Folder->GetFolder()) : false;
-		return bIsCurrentFolder;
+
+		if(Folder->IsValid())
+		{
+			return SceneOutliner::FSceneOutlinerHelpers::IsFolderCurrent(Folder->GetFolder(), Folder->World.Get());
+		}
+
+		return false;
 	}
 
 	FText GetDisplayText() const
@@ -170,19 +175,7 @@ private:
 			if (!TrimmedLabel.ToString().Equals(TreeItem->GetLeafName().ToString(), ESearchCase::CaseSensitive))
 			{
 				// Rename the item
-				FFolder Folder = TreeItem->GetFolder();
-				FName NewPath = Folder.GetParent().GetPath();
-				if (NewPath.IsNone())
-				{
-					NewPath = FName(*TrimmedLabel.ToString());
-				}
-				else
-				{
-					NewPath = FName(*(NewPath.ToString() / TrimmedLabel.ToString()));
-				}
-				FFolder TreeItemNewFolder(Folder.GetRootObject(), NewPath);
-
-				FActorFolders::Get().RenameFolderInWorld(*TreeItem->World.Get(), Folder, TreeItemNewFolder);
+				SceneOutliner::FSceneOutlinerHelpers::RenameFolder(TreeItem->GetFolder(), TrimmedLabel, TreeItem->World.Get());
 
 				auto Outliner = WeakSceneOutliner.Pin();
 				if (Outliner.IsValid())

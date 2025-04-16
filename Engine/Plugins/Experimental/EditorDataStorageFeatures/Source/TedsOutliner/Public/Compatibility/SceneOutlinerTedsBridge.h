@@ -55,6 +55,9 @@ public:
 	// Get the name of the Outliner column corresponding to the given TEDS column (if any)
 	FName FindOutlinerColumnFromTEDSColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns) const;
 
+	// Refresh all the Outliners currently open in the level editor
+	void RefreshLevelEditorOutliners() const;
+
 private:
 	FSceneOutlinerTedsQueryBinder();
 	void SetupDefaultColumnMapping();

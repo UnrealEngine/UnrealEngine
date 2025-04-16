@@ -163,7 +163,7 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 				}
 				else
 				{
-					return bCreate ? Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(Folder, ActorTreeItem->Actor->GetWorld()), true) : nullptr;
+					return bCreate ? CreateItemForFolder(Folder, ActorTreeItem->Actor->GetWorld(), true) : nullptr;
 				}
 			}
 
@@ -219,7 +219,7 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 			}
 			else
 			{
-				return bCreate ? Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(ParentPath, FolderItem->World), true) : nullptr;
+				return bCreate ? CreateItemForFolder(ParentPath, FolderItem->World, true) : nullptr;
 			}
 		}
 		// Parent Level Instance
@@ -285,7 +285,7 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::FindOrCreateParentItem(const ISceneOu
 					}
 					else
 					{
-						return bCreate ? Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(ActorDescFolder, RepresentingWorldPtr), true) : nullptr;
+						return bCreate ? CreateItemForFolder(ActorDescFolder, RepresentingWorldPtr, true) : nullptr;
 					}
 				}
 			}
@@ -413,7 +413,7 @@ void FActorHierarchy::CreateFolderItems(UWorld* InWorld, TArray<FSceneOutlinerTr
 		// Add any folders which might match the current search terms
 		FActorFolders::Get().ForEachFolder(*InWorld, [this, &InWorld, &OutItems](const FFolder& Folder)
 		{
-			if (FSceneOutlinerTreeItemPtr FolderItem = Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(Folder, InWorld)))
+			if (FSceneOutlinerTreeItemPtr FolderItem = CreateItemForFolder(Folder, InWorld))
 			{
 				OutItems.Add(FolderItem);
 			}
@@ -430,6 +430,11 @@ FSceneOutlinerTreeItemPtr FActorHierarchy::CreateItemForActor(AActor* InActor, b
 FSceneOutlinerTreeItemPtr FActorHierarchy::CreateItemForActorDescInstance(const FWorldPartitionActorDescInstance* InActorDescInstance, bool bForce) const
 {
 	return Mode->CreateItemFor<FActorDescTreeItem>(InActorDescInstance, bForce);
+}
+
+FSceneOutlinerTreeItemPtr FActorHierarchy::CreateItemForFolder(const FFolder& InFolder, const TWeakObjectPtr<UWorld>& InWorld, bool bForce) const
+{
+	return Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(InFolder, InWorld), bForce);
 }
 
 bool FActorHierarchy::CheckLevelInstanceEditing(UWorld* World, AActor* Actor) const
@@ -461,13 +466,13 @@ void FActorHierarchy::InsertActorItemAndCreateComponents(AActor* InActor, FScene
 	if (bShowingOnlyActorWithValidComponents)
 	{
 		// If the number of items remained the same after component insertion no components were inserted
-		if (OutItems.Num() == InsertLocation)
+		if (OutItems.Num() == InsertLocation) 
 		{
 			return;
 		}
 	}
 
-	if(ActorItem)
+	if (ActorItem)
 	{
 		// Add the actor before the components
 		OutItems.Insert(ActorItem, InsertLocation);
@@ -572,7 +577,7 @@ void FActorHierarchy::CreateWorldChildren(UWorld* World, TArray<FSceneOutlinerTr
 	{
 		AActor* Actor = *ActorIt;
 
-		if(!CheckLevelInstanceEditing(World, Actor))
+		if (!CheckLevelInstanceEditing(World, Actor))
 		{
 			continue;
 		}
@@ -617,7 +622,7 @@ void FActorHierarchy::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArr
 		{
 			if (Folder.IsChildOf(InParentFolder))
 			{
-				if (FSceneOutlinerTreeItemPtr NewFolderItem = Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(Folder, InWorld)))
+				if (FSceneOutlinerTreeItemPtr NewFolderItem = CreateItemForFolder(Folder, InWorld))
 				{
 					OutChildren.Add(NewFolderItem);
 				}
@@ -857,7 +862,7 @@ void FActorHierarchy::OnActorFolderAdded(UActorFolder* InActorFolder)
 	{
 		FSceneOutlinerHierarchyChangedData EventData;
 		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
-		EventData.Items.Add(Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(InActorFolder->GetFolder(), RepresentingWorld)));
+		EventData.Items.Add(CreateItemForFolder(InActorFolder->GetFolder(), RepresentingWorld));
 		HierarchyChangedEvent.Broadcast(EventData);
 	}
 }
@@ -922,7 +927,7 @@ void FActorHierarchy::OnBroadcastFolderCreate(UWorld& InWorld, const FFolder& In
 	{
 		FSceneOutlinerHierarchyChangedData EventData;
 		EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
-		EventData.Items.Add(Mode->CreateItemFor<FActorFolderTreeItem>(FActorFolderTreeItem(InNewFolder, &InWorld)));
+		EventData.Items.Add(CreateItemForFolder(InNewFolder, &InWorld));
 		EventData.ItemActions = SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename;
 		HierarchyChangedEvent.Broadcast(EventData);
 	}

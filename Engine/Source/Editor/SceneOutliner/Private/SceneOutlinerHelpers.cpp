@@ -13,7 +13,6 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "UObject/Package.h"
 
-#include "SourceControlHelpers.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerHelpers"
 
@@ -144,6 +143,27 @@ namespace SceneOutliner
 		}
 	}
 
+	void FSceneOutlinerHelpers::RenameFolder(const FFolder& InFolder, const FText& NewFolderName, UWorld* World)
+	{
+		if (!World)
+		{
+			return;
+		}
+		
+		FName NewPath = InFolder.GetParent().GetPath();
+		if (NewPath.IsNone())
+		{
+			NewPath = FName(*NewFolderName.ToString());
+		}
+		else
+		{
+			NewPath = FName(*(NewPath.ToString() / NewFolderName.ToString()));
+		}
+		
+		const FFolder TreeItemNewFolder(InFolder.GetRootObject(), NewPath);
+		FActorFolders::Get().RenameFolderInWorld(*World, InFolder, TreeItemNewFolder);
+	}
+
 	bool FSceneOutlinerHelpers::ValidateFolderName(const FFolder& InFolder, UWorld* World, const FText& InLabel, FText& OutErrorMessage)
 	{
 		const FText TrimmedLabel = FText::TrimPrecedingAndTrailing(InLabel);
@@ -196,6 +216,14 @@ namespace SceneOutliner
 		return true;
 	}
 
+	bool FSceneOutlinerHelpers::IsFolderCurrent(const FFolder& InFolder, UWorld* World)
+	{
+		if (World)
+		{
+			return FActorFolders::Get().GetActorEditorContextFolder(*World) == InFolder;
+		}
+		return false;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
