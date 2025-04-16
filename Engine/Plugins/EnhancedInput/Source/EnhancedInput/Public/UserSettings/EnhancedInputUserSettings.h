@@ -704,7 +704,6 @@ public:
 
 	/** Get the current key profile that the user has set */
 	UE_DEPRECATED(5.6, "Use GetActiveKeyProfile instead.")
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Enhanced Input|User Settings", meta=(DeprecatedFunction, DeprecationMessage="Use GetActiveKeyProfile"))
 	UEnhancedPlayerMappableKeyProfile* GetCurrentKeyProfile() const;
 
 	/** Get the currently active key profile that the user has set */
