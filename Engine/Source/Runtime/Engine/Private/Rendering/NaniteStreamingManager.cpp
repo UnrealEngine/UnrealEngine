@@ -107,7 +107,7 @@ static FAutoConsoleVariableRef CVarNaniteStreamingMaxPageInstallsPerFrame(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GNaniteStreamingGPURequestsBufferMinSize = 128 * 1024;
+static int32 GNaniteStreamingGPURequestsBufferMinSize = 64 * 1024;
 static FAutoConsoleVariableRef CVarNaniteStreamingGPURequestsBufferMinSize(
 	TEXT("r.Nanite.Streaming.GPURequestsBufferMinSize"),
 	GNaniteStreamingGPURequestsBufferMinSize,
