@@ -20,7 +20,7 @@ FScriptableToolsEditorModeManagerCommands::FScriptableToolsEditorModeManagerComm
 
 
 
-TSharedPtr<FUICommandInfo> FScriptableToolsEditorModeManagerCommands::FindToolByName(FString Name, bool& bFound) const
+TSharedPtr<FUICommandInfo> FScriptableToolsEditorModeManagerCommands::FindToolByName(const FString& Name, bool& bFound) const
 {
 	bFound = false;
 	for (const FStartToolCommand& Command : RegisteredTools)

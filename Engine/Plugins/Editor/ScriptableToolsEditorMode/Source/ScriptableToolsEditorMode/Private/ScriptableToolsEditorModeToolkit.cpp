@@ -35,6 +35,7 @@
 
 #define LOCTEXT_NAMESPACE "FScriptableToolsEditorModeToolkit"
 
+static const FName CustomToolsTabName(TEXT("Custom"));
 
 class SToolPaletteLoadBar : public SCompoundWidget
 {
@@ -610,18 +611,23 @@ void FScriptableToolsEditorModeToolkit::UpdateActiveToolCategories()
 	ScriptableTools->ForEachScriptableTool( [&](UClass* ToolClass, UBaseScriptableToolBuilder* ToolBuilder) 
 	{
 		UScriptableInteractiveTool* ToolCDO = Cast<UScriptableInteractiveTool>(ToolClass->GetDefaultObject());
-		if (ToolCDO->ToolCategory.IsEmpty() == false)
-		{
-			FName CategoryName(ToolCDO->ToolCategory.ToString());
-			if (ActiveToolCategories.Contains(CategoryName) == false)
-			{
-				ActiveToolCategories.Add(CategoryName, {});
-			}
+		const bool bIsCategoryEmpty = ToolCDO->ToolCategory.IsEmpty();
 
-			if (TArray<FScriptableToolData>* CategoryTools = ActiveToolCategories.Find(CategoryName))
-			{
-				CategoryTools->Add(FScriptableToolData{ToolCDO->ToolCategory, ToolClass, ToolBuilder});
-			}
+		// For legacy UI, don't process empty categories here.
+		if (!HasToolkitBuilder() && bIsCategoryEmpty)
+		{
+			return;
+		}
+
+		FName CategoryName = bIsCategoryEmpty ? CustomToolsTabName : FName(ToolCDO->ToolCategory.ToString()); 
+		if (ActiveToolCategories.Contains(CategoryName) == false)
+		{
+			ActiveToolCategories.Add(CategoryName, {});
+		}
+
+		if (TArray<FScriptableToolData>* CategoryTools = ActiveToolCategories.Find(CategoryName))
+		{
+			CategoryTools->Add(FScriptableToolData{ToolCDO->ToolCategory, ToolClass, ToolBuilder});
 		}
 	});
 }
@@ -693,15 +699,12 @@ FText FScriptableToolsEditorModeToolkit::GetBaseToolkitName() const
 	return NSLOCTEXT("ScriptableToolsEditorModeToolkit", "DisplayName", "ScriptableToolsEditorMode Tool");
 }
 
-static const FName CustomToolsTabName(TEXT("CustomTools"));
-
 void FScriptableToolsEditorModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) const
 {
 	PaletteNames.Reset();
 	bool bFoundUncategorized = false;
 
 	UScriptableToolsEditorMode* EditorMode = Cast<UScriptableToolsEditorMode>(GetScriptableEditorMode());
-	UInteractiveToolManager* ToolManager = EditorMode->GetToolManager();
 	UScriptableToolSet* ScriptableTools = EditorMode->GetActiveScriptableTools();
 	ScriptableTools->ForEachScriptableTool( [&](UClass* ToolClass, UBaseScriptableToolBuilder* ToolBuilder) 
 	{

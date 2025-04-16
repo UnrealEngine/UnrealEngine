@@ -25,7 +25,7 @@ public:
 	/**
 	 * Find Tool start-command below by registered name (tool icon name in Mode palette)
 	 */
-	TSharedPtr<FUICommandInfo> FindToolByName(FString Name, bool& bFound) const;
+	TSharedPtr<FUICommandInfo> FindToolByName(const FString& Name, bool& bFound) const;
 
 	TSharedPtr<FUICommandInfo> RegisterCommand(
 		FName InCommandName,
