@@ -2,7 +2,6 @@
 
 #include "Units/Highlevel/Hierarchy/RigUnit_ChainInfo.h"
 #include "Math/ControlRigMathLibrary.h"
-#include "RigVMFunctions/Debug/RigVMFunction_DebugTransform.h"
 #include "RigVMCore/RigVMDebugDrawSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_ChainInfo)
@@ -88,7 +87,7 @@ FRigUnit_ChainInfo_Execute()
 	ParamLength = Param * ChainLength;
 
 	// Binary search for current segment containing param based on recorded lengths
-    SegmentIndex = 0;
+    SegmentInfo.SegmentIndex = 0;
 	int StartSegmentIndex = 0;
 	int EndSegmentIndex = Segments.Num() - 1;
 
@@ -99,7 +98,7 @@ FRigUnit_ChainInfo_Execute()
 		{
 			if (SearchIndex == 0)
 			{
-				SegmentIndex = SearchIndex;
+				SegmentInfo.SegmentIndex = SearchIndex;
 				break;
 			}
 			EndSegmentIndex = SearchIndex;
@@ -108,35 +107,35 @@ FRigUnit_ChainInfo_Execute()
 		{
 			if (Segments[SearchIndex].CumLength == ParamLength || SearchIndex + 1 == EndSegmentIndex)
 			{
-				SegmentIndex = SearchIndex + 1;
+				SegmentInfo.SegmentIndex = SearchIndex + 1;
 				break;
 			}
 			StartSegmentIndex = SearchIndex;
 		}
 	}
 
-	const FRigUnit_ChainInfo_Segment& CurrentSegment = Segments[SegmentIndex];
+	const FRigUnit_ChainInfo_Segment& CurrentSegment = Segments[SegmentInfo.SegmentIndex];
 
-	SegmentStartItem = CurrentSegment.StartItem.GetKey();
-	SegmentStartItemIndex = CurrentSegment.StartItemIndex;
-	SegmentEndItem = CurrentSegment.EndItem.GetKey();
-	SegmentEndItemIndex = CurrentSegment.EndItemIndex;
+	SegmentInfo.SegmentStartItem = CurrentSegment.StartItem.GetKey();
+	SegmentInfo.SegmentStartItemIndex = CurrentSegment.StartItemIndex;
+	SegmentInfo.SegmentEndItem = CurrentSegment.EndItem.GetKey();
+	SegmentInfo.SegmentEndItemIndex = CurrentSegment.EndItemIndex;
 
     // Calculate segment length and segment param length
-	if (SegmentIndex == 0) 
+	if (SegmentInfo.SegmentIndex == 0) 
 	{
-		SegmentParamLength = ParamLength;
+		SegmentInfo.SegmentParamLength = ParamLength;
 	}
 	else 
 	{
-		SegmentParamLength = ParamLength - Segments[SegmentIndex - 1].CumLength;
+		SegmentInfo.SegmentParamLength = ParamLength - Segments[SegmentInfo.SegmentIndex - 1].CumLength;
 	}
-    SegmentLength = CurrentSegment.Length;
+    SegmentInfo.SegmentLength = CurrentSegment.Length;
 
     // Calculate segment param
-	if (SegmentLength != 0.f) 
+	if (SegmentInfo.SegmentLength != 0.f) 
 	{
-	    SegmentParam = SegmentParamLength / SegmentLength;
+	    SegmentInfo.SegmentParam = SegmentInfo.SegmentParamLength / SegmentInfo.SegmentLength;
 	}
 
 	if (bCalculateStretch)
@@ -149,7 +148,7 @@ FRigUnit_ChainInfo_Execute()
 
 		if (CurrentSegment.InitialLength != 0.f) 
 		{
-			SegmentStretchFactor = CurrentSegment.Length / CurrentSegment.InitialLength;
+			SegmentInfo.SegmentStretchFactor = CurrentSegment.Length / CurrentSegment.InitialLength;
 		}
 	}
 
@@ -158,51 +157,42 @@ FRigUnit_ChainInfo_Execute()
 	FTransform EndTransform;
 	if (bInitial)
 	{
-		StartTransform = Hierarchy->GetInitialGlobalTransform(SegmentStartItem);
-		EndTransform = Hierarchy->GetInitialGlobalTransform(SegmentEndItem);
+		StartTransform = Hierarchy->GetInitialGlobalTransform(SegmentInfo.SegmentStartItem);
+		EndTransform = Hierarchy->GetInitialGlobalTransform(SegmentInfo.SegmentEndItem);
 	}
 	else
 	{
-		StartTransform = Hierarchy->GetGlobalTransform(SegmentStartItem);
-		EndTransform = Hierarchy->GetGlobalTransform(SegmentEndItem);
+		StartTransform = Hierarchy->GetGlobalTransform(SegmentInfo.SegmentStartItem);
+		EndTransform = Hierarchy->GetGlobalTransform(SegmentInfo.SegmentEndItem);
 	}
-	OutputTransform = FControlRigMathLibrary::LerpTransform(StartTransform, EndTransform, SegmentParam);
+	InterpolatedTransform = FControlRigMathLibrary::LerpTransform(StartTransform, EndTransform, SegmentInfo.SegmentParam);
     
 	// Debug draw
 	if (bDebug) {
-		FRigVMDebugDrawSettings DebugDrawSettings; 
+		FRigVMDebugDrawSettings DebugDrawSettings;
 
-		// Draw interpolated output transform
-		FRigVMFunction_DebugTransformMutableNoSpace::StaticExecute(ExecuteContext, 
-		                                OutputTransform,
-		                                ERigUnitDebugTransformMode::Axes,
-		                                FLinearColor::White,
-		                                0.f,
-		                                DebugScale,
-										FTransform::Identity,
-		                                true,
-										DebugDrawSettings);
-
-		// Draw transform of start item
-		FRigVMFunction_DebugTransformMutableNoSpace::StaticExecute(ExecuteContext, 
-		                                StartTransform,
-		                                ERigUnitDebugTransformMode::Box,
-		                                FLinearColor::Green,
-		                                0.f,
-		                                DebugScale,
-										FTransform::Identity,
-		                                true,
-										DebugDrawSettings);
-
+	    // Draw interpolated output transform
+	    ExecuteContext.GetDrawInterface()->DrawAxes(FTransform::Identity, 
+			                                        InterpolatedTransform, 
+													DebugScale, 
+													0.f, 
+													DebugDrawSettings.DepthPriority, 
+													DebugDrawSettings.Lifetime);
+		// Draw transform of start item									
+		StartTransform.SetScale3D(StartTransform.GetScale3D() * DebugScale);
+		ExecuteContext.GetDrawInterface()->DrawBox(FTransform::Identity, 
+			                                       StartTransform, 
+												   FLinearColor::Green, 
+												   0.f, 
+												   DebugDrawSettings.DepthPriority, 
+												   DebugDrawSettings.Lifetime);
 		// Draw transform of end item
-		FRigVMFunction_DebugTransformMutableNoSpace::StaticExecute(ExecuteContext, 
-		                                EndTransform,
-		                                ERigUnitDebugTransformMode::Box,
-		                                FLinearColor::Red,
-		                                0.f,
-		                                DebugScale,
-										FTransform::Identity,
-		                                true,
-										DebugDrawSettings);
+		EndTransform.SetScale3D(EndTransform.GetScale3D() * DebugScale);
+		ExecuteContext.GetDrawInterface()->DrawBox(FTransform::Identity, 
+			                                       EndTransform, 
+												   FLinearColor::Red, 
+												   0.f, 
+												   DebugDrawSettings.DepthPriority, 
+												   DebugDrawSettings.Lifetime);												   
 	}
 }
