@@ -693,7 +693,7 @@ namespace uba
 				SCOPED_READ_LOCK(m_activeFetchesLock, lock);
 				auto findIt = m_activeFetches.find(fetchId);
 				if (findIt == m_activeFetches.end())
-					return m_logger.Error(TC("Can't find active fetch %u, disconnected client? (fetch index %u, client id %u uid %s)"), fetchId, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str);
+					return m_logger.Detail(TC("Can't find active fetch %u, disconnected client? (fetch index %u, client id %u uid %s)"), fetchId, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
 				ActiveFetch& fetch = findIt->second;
 				UBA_ASSERT(fetch.clientId == connectionInfo.GetId());
 				lock.Leave();
@@ -702,11 +702,12 @@ namespace uba
 				const u8* pos = fetch.memoryPos + (fetchIndex-1) * writer.GetCapacityLeft();
 				u64 toWrite = writer.GetCapacityLeft();
 				u64 readOffset = pos - fetch.memoryBegin;
-				if (readOffset + toWrite > fetch.mappedView.size)
+				u64 viewSize = fetch.mappedView.size;
+				if (readOffset + toWrite > viewSize)
 				{
-					if (readOffset >= fetch.mappedView.size)
-						return m_logger.Error(TC("Client is asking for more data than file contains (fetch index %u, client id %u uid %s)"), fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str);
-					toWrite = fetch.mappedView.size - readOffset;
+					if (readOffset >= viewSize)
+						return m_logger.Detail(TC("Client is asking for more data than file contains (readoffset %llu, size %llu, fetch index %u, client id %u uid %s)"), readOffset, viewSize, fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str).ToFalse();
+					toWrite = viewSize - readOffset;
 				}
 				memcpy(writer.AllocWrite(toWrite), pos, toWrite);
 
@@ -915,7 +916,7 @@ namespace uba
 						return m_logger.Error(TC("Can't find active store %u, disconnected client?"), storeId);
 					activeStoreTemp = &storeIt->second;
 					if (activeStoreTemp->clientId != connectionInfo.GetId())
-						return m_logger.Error(TC("ClientId not matching for active store %u, disconnected client? (%u vs %u)"), storeId, activeStoreTemp->clientId, connectionInfo.GetId());
+						return m_logger.Error(TC("Client id not matching for active store %u, disconnected client? (%u vs %u)"), storeId, activeStoreTemp->clientId, connectionInfo.GetId());
 				}
 				ActiveStore& activeStore = *activeStoreTemp;
 

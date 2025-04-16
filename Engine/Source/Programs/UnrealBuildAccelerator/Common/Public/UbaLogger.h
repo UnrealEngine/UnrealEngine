@@ -28,8 +28,8 @@ namespace uba
 		bool Error(const tchar* format, ...);
 		bool Warning(const tchar* format, ...);
 		Logger& Info(const tchar* format, ...);
-		void Detail(const tchar* format, ...);
-		void Debug(const tchar* format, ...);
+		Logger& Detail(const tchar* format, ...);
+		Logger& Debug(const tchar* format, ...);
 		void Logf(LogEntryType type, const tchar* format, ...);
 		void LogArg(LogEntryType type, const tchar* format, va_list& args);
 		void Log(LogEntryType type, const StringView& str);

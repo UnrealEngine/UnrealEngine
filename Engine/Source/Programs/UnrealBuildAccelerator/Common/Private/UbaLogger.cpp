@@ -131,20 +131,22 @@ namespace uba
 		return *this;
 	}
 
-	void Logger::Detail(const tchar* format, ...)
+	Logger& Logger::Detail(const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(LogEntryType_Detail, format, arg);
 		va_end(arg);
+		return *this;
 	}
 
-	void Logger::Debug(const tchar* format, ...)
+	Logger& Logger::Debug(const tchar* format, ...)
 	{
 		va_list arg;
 		va_start(arg, format);
 		LogArg(LogEntryType_Debug, format, arg);
 		va_end(arg);
+		return *this;
 	}
 
 	bool Logger::Warning(const tchar* format, ...)
