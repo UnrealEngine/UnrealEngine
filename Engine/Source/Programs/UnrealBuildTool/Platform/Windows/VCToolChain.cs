@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Xml.Linq;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -1480,6 +1481,12 @@ namespace UnrealBuildTool
 				Arguments.Add("/MANIFEST:EMBED");
 				FileItem ManifestFile = FileItem.GetItemByPath(Target.WindowsPlatform.ManifestFile);
 				Arguments.Add($"/MANIFESTINPUT:\"{NormalizeCommandLinePath(ManifestFile, RootPaths)}\"");
+
+				// Embed a dependency on the SxS assembly manifest. this is for dependent runtime DLLs
+				if (Target.WindowsPlatform.SxSAssemblyManifestFile != null && !Target.Architecture.bIsX64)
+				{
+					Arguments.Add("/MANIFESTDEPENDENCY:\"name='arm64' processorArchitecture='arm64' version='1.0.0.0' type='win32'\"");
+				}
 			}
 
 			// Prevents the linker from displaying its logo for each invocation.
@@ -2432,6 +2439,77 @@ namespace UnrealBuildTool
 					RuntimeDependencies.Add(new RuntimeDependency(DstFile, StagedFileType.NonUFS));
 				}
 			}
+
+			// mark the generated SxS manifest as a runtime dependency
+			if (Target.WindowsPlatform.SxSAssemblyManifestFile != null && !Target.Architecture.bIsX64)
+			{
+				string Architecture = Target.Architecture.WindowsToolChain;
+				FileReference OutputManifestFile = FileReference.Combine(ExeDir, Architecture, Architecture + ".manifest");
+				RuntimeDependencies.Add( new RuntimeDependency(OutputManifestFile));
+			}
+		}
+
+
+
+		[ToolMode("UpdateSxSManifest", ToolModeOptions.None)]
+		private class UpdateSxSManifest : ToolMode
+		{
+			[CommandLine("-Template", Required = true)]
+			FileReference? Template = null;
+
+			[CommandLine("-Manifest", Required = true)]
+			FileReference? Manifest = null;
+
+			public override System.Threading.Tasks.Task<int> ExecuteAsync(EpicGames.Core.CommandLineArguments Arguments, ILogger Logger)
+			{
+				Arguments.ApplyTo(this);
+				Arguments.CheckAllArgumentsUsed();
+
+				bool bSuccess = false;
+				try
+				{
+					FileReference.Copy(Template!, Manifest!, true);
+					bSuccess = WindowsExports.UpdateSxSManifest(Manifest!);
+				}
+				catch(Exception e)
+				{
+					Logger.LogError(e.Message);
+				}
+
+				return System.Threading.Tasks.Task.FromResult(bSuccess ? 0 : 1);
+			}
+		};
+
+		public override ICollection<FileItem> PostBuild(ReadOnlyTargetRules Target, FileItem Executable, LinkEnvironment BinaryLinkEnvironment, IActionGraphBuilder Graph)
+		{
+			ICollection<FileItem> OutputFiles = base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph);
+
+			if (Target.WindowsPlatform.ManifestFile != null && Target.WindowsPlatform.SxSAssemblyManifestFile != null && !Target.Architecture.bIsX64 && !BinaryLinkEnvironment.bIsBuildingDLL)
+			{
+				string Architecture = Target.Architecture.WindowsToolChain;
+				DirectoryReference ManifestDir = DirectoryReference.Combine(Executable.Directory.Location, Architecture);
+				FileItem ManifestFileItem = FileItem.GetItemByFileReference(FileReference.Combine( ManifestDir, Architecture + ".manifest" ));
+
+				string ActionArgs = $"-Template={Target.WindowsPlatform.SxSAssemblyManifestFile} -Manifest={ManifestFileItem.Location}";
+				Action PostBuildAction = Graph.CreateRecursiveAction<UpdateSxSManifest>(ActionType.CreateAppBundle, ActionArgs);
+				PostBuildAction.ProducedItems.Add(ManifestFileItem);
+				PostBuildAction.DeleteItems.Add(ManifestFileItem);
+				PostBuildAction.StatusDescription = $"{Architecture}.manifest";
+				PostBuildAction.bCanExecuteRemotely = false;
+
+				foreach ( ModuleRules.RuntimeDependency Dependency in BinaryLinkEnvironment.RuntimeDependencies.Where( D => D?.Type == StagedFileType.NonUFS))
+				{
+					FileReference DependencyFile = FileReference.FromString( Dependency.Path );
+					if (DependencyFile.HasExtension(".dll") && DependencyFile.IsUnderDirectory(ManifestDir))
+					{
+						PostBuildAction.PrerequisiteItems.Add( FileItem.GetItemByFileReference(DependencyFile) );
+					}
+				}
+
+				OutputFiles.Add(ManifestFileItem);
+			}
+
+			return OutputFiles;
 		}
 
 		public virtual FileReference GetApplicationIcon(FileReference? ProjectFile)
@@ -2967,6 +3045,11 @@ namespace UnrealBuildTool
 				if (Target.WindowsPlatform.ManifestFile != null && !LinkEnvironment.bIsBuildingDLL)
 				{
 					PrerequisiteItems.Add(FileItem.GetItemByPath(Target.WindowsPlatform.ManifestFile));
+				}
+
+				if (Target.WindowsPlatform.SxSAssemblyManifestFile != null && !LinkEnvironment.bIsBuildingDLL)
+				{
+					PrerequisiteItems.Add(FileItem.GetItemByPath(Target.WindowsPlatform.SxSAssemblyManifestFile));
 				}
 			}
 

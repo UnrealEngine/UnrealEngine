@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -126,5 +127,45 @@ namespace UnrealBuildTool
 			return MicrosoftPlatformSDK.TryGetToolChainDir(Compiler, CompilerVersion, Architecture, Logger, out OutToolChainVersion, out OutToolChainDir, out OutRedistDir);
 		}
 
+
+
+		/// <summary>
+		/// Updates the given SxS manifest to include all of the DLL files in its directory
+		/// </summary>
+		/// <param name="SxSManifestFile"></param>
+		/// <returns>True if it succeeded</returns>
+		public static bool UpdateSxSManifest(FileReference SxSManifestFile)
+		{
+			bool bSuccess = false;
+			try
+			{
+				XDocument XmlManifest = XDocument.Load(SxSManifestFile.FullName);
+				if (XmlManifest.Root != null && XmlManifest.Root.Name.LocalName == "assembly")
+				{
+					XNamespace XmlNs = XmlManifest.Root.Name.Namespace;
+
+					// update the manifest with any DLLs that are in this folder
+					HashSet<string> ExistingDLLNames = [.. XmlManifest.Root.Elements(XmlNs+"file").Select( X => X.Attribute("name")!.Value )];
+					IEnumerable<FileReference> DLLs = DirectoryReference.EnumerateFiles(SxSManifestFile.Directory, "*.dll");
+					foreach (FileReference DLL in DLLs)
+					{
+						string DLLName = DLL.MakeRelativeTo(SxSManifestFile.Directory);
+						if (!ExistingDLLNames.Contains(DLLName))
+						{
+							XmlManifest.Root.Add( new XElement(XmlNs+"file", new XAttribute("name", DLLName ) ) );
+						}
+					}
+
+					// save the manifest again
+					XmlManifest.Save(SxSManifestFile.FullName);
+					bSuccess = true;
+				}
+			}
+			catch(Exception)
+			{
+			}
+
+			return bSuccess;
+		}
 	}
 }
