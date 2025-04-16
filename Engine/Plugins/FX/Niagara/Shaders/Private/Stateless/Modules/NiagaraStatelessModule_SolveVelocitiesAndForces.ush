@@ -45,13 +45,18 @@ struct FStatelessModule_SolveVelocitiesAndForces
 	float3 Acceleration;
 };
 
-void SolveVelocitiesAndForces_EvaluateNoise(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float NormalizedAge, float Age, inout float3 Position)
+void SolveVelocitiesAndForces_EvaluateNoise(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float Lifetime, float NormalizedAge, float Age, inout float3 Position)
 {
-	const float fRow	= length2(Position * 0.01f);
+	const float3 SamplePosition	= Position * SolveVelocitiesAndForces_NoiseFrequency;
+	
+	const float fRow	= dot(abs(SamplePosition), float3(1.0f / 8.0f, 2.0f / 8.0f, 5.0f / 8.0f));
 	const uint RowA		= uint(floor(abs(fRow))) & SolveVelocitiesAndForces_NoiseLUTRowMask;
 	const uint RowB		= (RowA + 1) & SolveVelocitiesAndForces_NoiseLUTRowMask;
-		
-	const float fColumn = abs(SolveVelocitiesAndForces_NoiseFrequency) * NormalizedAge;
+
+	const float TotalDistance	= Lifetime * SolveVelocitiesAndForces_NoiseStrength;
+	const float EndColumn		= clamp(TotalDistance * SolveVelocitiesAndForces_NoiseLUTNormalize, 1.0f, float(SolveVelocitiesAndForces_NoiseLUTRowWidth - 1));
+    
+	const float fColumn = NormalizedAge * EndColumn;
 	const uint iColumnA = min(floor(fColumn), SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
 	const uint iColumnB = min(iColumnA + 1, SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
 
@@ -62,7 +67,7 @@ void SolveVelocitiesAndForces_EvaluateNoise(in FStatelessModule_SolveVelocitiesA
 	const float3 ValueA  = lerp(ValueA0, ValueA1, frac(fRow));
 	const float3 ValueB  = lerp(ValueB0, ValueB1, frac(fRow));
 	
-	Position += lerp(ValueA, ValueB, frac(fColumn)) * SolveVelocitiesAndForces_NoiseStrength * Age * SolveVelocitiesAndForces_NoiseLUTNormalize;
+	Position += lerp(ValueA, ValueB, frac(fColumn)) * TotalDistance / EndColumn;
 }
 
 void SolveVelocitiesAndForces_IntegratePosition(in FStatelessModule_SolveVelocitiesAndForces ModuleData, float Age, inout float3 Position)
@@ -125,8 +130,8 @@ void SolveVelocitiesAndForces_Simulate(inout FStatelessParticle Particle)
 
 	if ( SolveVelocitiesAndForces_NoiseEnabled  != 0 )
 	{
-		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.NormalizedAge, Particle.Age, Particle.Position);
-		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.PreviousNormalizedAge, Particle.PreviousAge, Particle.PreviousPosition);
+		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.NormalizedAge, Particle.Age, Particle.Position);
+		SolveVelocitiesAndForces_EvaluateNoise(ModuleData, Particle.Lifetime, Particle.PreviousNormalizedAge, Particle.PreviousAge, Particle.PreviousPosition);
 	}
 	
 	// Simulate

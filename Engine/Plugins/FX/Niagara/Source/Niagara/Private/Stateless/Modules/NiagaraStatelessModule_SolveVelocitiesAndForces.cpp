@@ -9,6 +9,22 @@
 
 namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 {
+	float GFrequencyNormalize = 50.0f;
+	FAutoConsoleVariableRef CVarFrequencyNormalize(
+		TEXT("fx.NiagaraStateless.SolveVelocities.Noise.FrequencyNormalize"),
+		GFrequencyNormalize,
+		TEXT("Translation from position -> lookup space."),
+		ECVF_Default
+	);
+
+	float GFrequencyLUTNormalize = 0.1f;
+	FAutoConsoleVariableRef CVarFrequencyLUTNormalize(
+		TEXT("fx.NiagaraStateless.SolveVelocities.Noise.FrequencyLUTNormalize"),
+		GFrequencyLUTNormalize,
+		TEXT("Modifier applied when looking up from normalized total travel into the LUT."),
+		ECVF_Default
+	);
+
 	struct FModuleBuiltData
 	{
 		NiagaraStateless::FPhysicsBuildData	PhysicsData;
@@ -32,13 +48,18 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		return Age * (Velocity + Wind) + 0.5f * Acceleration * Age * Age;
 	}
 
-	static void EvaluateNoise(TConstArrayView<FVector3f> NoiseLUT, const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters, float NormalizedAge, float Age, FVector3f& Position)
+	static void EvaluateNoise(TConstArrayView<FVector3f> NoiseLUT, const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters, float Lifetime, float NormalizedAge, FVector3f& Position)
 	{
-		const float fRow = (Position * 0.01f).SquaredLength();
+		const FVector3f SamplePosition = Position * Parameters->SolveVelocitiesAndForces_NoiseFrequency;
+
+		const float fRow = FVector3f::DotProduct(SamplePosition.GetAbs(), FVector3f(1.0f / 8.0f, 2.0f / 8.0f, 5.0f / 8.0f));
 		const uint32 RowA = uint32(FMath::FloorToInt(FMath::Abs(fRow))) & Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask;
 		const uint32 RowB = (RowA + 1) & Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask;
 
-		const float fColumn = FMath::Abs(Parameters->SolveVelocitiesAndForces_NoiseFrequency) * NormalizedAge;
+		const float TotalDistance = Lifetime * Parameters->SolveVelocitiesAndForces_NoiseStrength;
+		const float EndColumn = FMath::Clamp(TotalDistance * Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize, 1.0f, float(Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth - 1));
+
+		const float fColumn = NormalizedAge * EndColumn;
 		const uint32 iColumnA = FMath::Min(uint32(FMath::FloorToInt(fColumn)), Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
 		const uint32 iColumnB = FMath::Min(iColumnA + 1, Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth - 1);
 
@@ -49,7 +70,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		const FVector3f ValueA = FMath::Lerp(ValueA0, ValueA1, FMath::Fractional(fRow));
 		const FVector3f ValueB = FMath::Lerp(ValueB0, ValueB1, FMath::Fractional(fRow));
 
-		Position += FMath::Lerp(ValueA, ValueB, FMath::Fractional(fColumn)) * Parameters->SolveVelocitiesAndForces_NoiseStrength * Age * Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize;
+		Position += FMath::Lerp(ValueA, ValueB, FMath::Fractional(fColumn)) * TotalDistance / EndColumn;
 	}
 
 	static void ParticleSimulate(const NiagaraStateless::FParticleSimulationContext& ParticleSimulationContext)
@@ -57,6 +78,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
 		const UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters* Parameters = ParticleSimulationContext.ReadParameterNestedStruct<UNiagaraStatelessModule_SolveVelocitiesAndForces::FParameters>();
 
+		const float* LifetimeData				= ParticleSimulationContext.GetParticleLifetime();
 		const float* AgeData					= ParticleSimulationContext.GetParticleAge();
 		const float* PreviousAgeData			= ParticleSimulationContext.GetParticlePreviousAge();
 		const float* NormalizedAgeData			= ParticleSimulationContext.GetParticleNormalizedAge();
@@ -109,8 +131,8 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 
 			if (Parameters->SolveVelocitiesAndForces_NoiseEnabled != 0)
 			{
-				EvaluateNoise(NoiseLUT, Parameters, NormalizedAgeData[i], AgeData[i], Position);
-				EvaluateNoise(NoiseLUT, Parameters, PreviousNormalizedAgeData[i], PreviousAgeData[i], PreviousPosition);
+				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], NormalizedAgeData[i], Position);
+				EvaluateNoise(NoiseLUT, Parameters, LifetimeData[i], PreviousNormalizedAgeData[i], PreviousPosition);
 			}
 
 			Position += IntegratePosition(FMath::Max(AgeData[i], UE_KINDA_SMALL_NUMBER), Drag, InitialVelocity, Wind, Acceleration);
@@ -207,14 +229,10 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 		const NiagaraStateless::FNoiseLUT& NoiseLUT = NiagaraStateless::FNoiseLUT::GetGlobalLUT();
 		checkf(FMath::IsPowerOfTwo(NoiseLUT.GetNumRows()), TEXT("Noise LUT must be PoT"));
 
-		const float fLUTSizeMinusOne = float(NoiseLUT.GetRowWidth() - 1);
-		const float ClampedFrequency = FMath::Min(FMath::Abs(PhysicsData.NoiseFrequency / 2.0f) + 1.0f, fLUTSizeMinusOne);
-		const float Frequency = PhysicsData.NoiseFrequency >= 0.0f ? ClampedFrequency : -ClampedFrequency;
-
 		Parameters->SolveVelocitiesAndForces_NoiseEnabled		= PhysicsData.bNoiseEnabled ? 1 : 0;
 		Parameters->SolveVelocitiesAndForces_NoiseStrength		= PhysicsData.NoiseStrength;
-		Parameters->SolveVelocitiesAndForces_NoiseFrequency		= Frequency;
-		Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize	= float(NoiseLUT.GetRowWidth()) / Frequency;
+		Parameters->SolveVelocitiesAndForces_NoiseFrequency		= PhysicsData.NoiseFrequency / GFrequencyNormalize;
+		Parameters->SolveVelocitiesAndForces_NoiseLUTNormalize	= (PhysicsData.NoiseFrequency / GFrequencyNormalize) * GFrequencyLUTNormalize;
 		Parameters->SolveVelocitiesAndForces_NoiseLUTRowMask	= NoiseLUT.GetNumRows() - 1;
 		Parameters->SolveVelocitiesAndForces_NoiseLUTRowWidth	= NoiseLUT.GetRowWidth();
 		Parameters->SolveVelocitiesAndForces_NoiseLUT			= NoiseLUT.GetGpuData();

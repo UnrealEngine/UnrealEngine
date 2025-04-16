@@ -5,28 +5,29 @@
 
 namespace NiagaraStateless
 {
-	static TGlobalResource<NiagaraStateless::FNoiseLUT> GGlobalLUT(32, 32, 0.1f);
+	static TGlobalResource<NiagaraStateless::FNoiseLUT> GGlobalLUT(32, 64, 0.1f);
 
-	FNoiseLUT::FNoiseLUT(uint32 Rows, uint32 RowWidth, float FieldTravelSpeed)
+	FNoiseLUT::FNoiseLUT(uint32 Rows, uint32 RowWidth, float InFieldTravelSpeed)
 		: LUTRows(Rows)
 		, LUTRowWidth(RowWidth)
+		, FieldTravelSpeed(InFieldTravelSpeed)
 	{
 		CpuData.AddUninitialized(LUTRows * LUTRowWidth);
 		for (uint32 Row = 0; Row < LUTRows; ++Row)
 		{
-			FVector3f Position = FVector3f(Row * 1024.0f, Row * 511.0f, Row * 30.1f);
-			FVector3f Sum = FVector3f::ZeroVector;
+			const float fRow = float(Row) - (float(LUTRows) * 0.5f);
+			FVector3f SamplePosition = FVector3f(fRow, fRow * 3.0f, fRow * 9.0f);
+			FVector3f PositionOffset = FVector3f::ZeroVector;
 
 			uint32 RowOutputOffset = Row * LUTRowWidth;
-			CpuData[RowOutputOffset++] = Sum;
+			CpuData[RowOutputOffset++] = PositionOffset;
 			for (uint32 Column = 1; Column < LUTRowWidth; ++Column)
 			{
-				const FNiagaraMatrix3x4 J = JacobianSimplex_ALU(Position);
+				const FNiagaraMatrix3x4 J = JacobianSimplex_ALU(SamplePosition);
 				const FVector3f Dir = FVector3f(J[1][2] - J[2][1], J[2][0] - J[0][2], J[0][1] - J[1][0]).GetSafeNormal();
-
-				Sum += Dir * float(1.0f / float(LUTRowWidth));
-				Position += Dir * FieldTravelSpeed;
-				CpuData[RowOutputOffset++] = Sum;
+				SamplePosition += Dir * FieldTravelSpeed;
+				PositionOffset += Dir;
+				CpuData[RowOutputOffset++] = PositionOffset;
 			}
 		}
 	}

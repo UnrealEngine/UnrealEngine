@@ -18,14 +18,16 @@ namespace NiagaraStateless
 
 		uint32 GetNumRows() const { return LUTRows; }
 		uint32 GetRowWidth() const { return LUTRowWidth; }
+		float GetFieldTravelSpeed() const { return FieldTravelSpeed; }
 		TConstArrayView<FVector3f> GetCpuData() const { return CpuData; }
 		FRHIShaderResourceView* GetGpuData() const { return GpuData.SRV; }
 
 		static const FNoiseLUT& GetGlobalLUT();
 
 	private:
-		uint32				LUTRows = 0;
-		uint32				LUTRowWidth = 0;
+		const uint32		LUTRows = 0;
+		const uint32		LUTRowWidth = 0;
+		const float			FieldTravelSpeed = 0.1f;
 
 		TArray<FVector3f>	CpuData;
 		FByteAddressBuffer	GpuData;

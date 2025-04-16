@@ -17,6 +17,7 @@ class UNiagaraStatelessModule_CurlNoiseForce : public UNiagaraStatelessModule
 public:
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	float NoiseStrength = 10.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Parameters")
 	float NoiseFrequency = 50.0f;
 
