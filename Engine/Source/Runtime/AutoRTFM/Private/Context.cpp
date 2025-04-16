@@ -412,12 +412,6 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
-	if constexpr (0 != UE_AUTOSTM)
-	{
-		AUTORTFM_WARN("AutoSTM is not implemented in the runtime yet!");
-		return ETransactionResult::AbortedByLanguage;
-	}
-
     if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
     {
     	return ETransactionResult::AbortedByTransactInOnCommit;

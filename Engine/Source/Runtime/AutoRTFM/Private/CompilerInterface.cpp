@@ -168,21 +168,9 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_missing_function()
     Context->AbortByLanguageAndThrow();
 }
 
-extern "C" UE_AUTORTFM_API void autortfm_llvm_alignment_error(FContext* Context, void* Ptr, size_t Alignment, const char* Message)
+extern "C" UE_AUTORTFM_API void autortfm_called_no_autortfm()
 {
-    AbortDueToBadAlignment(Context, Ptr, Alignment, Message);
-}
-
-extern "C" UE_AUTORTFM_API void autortfm_llvm_error(const char* Message)
-{
-	if (Message)
-	{
-		AUTORTFM_FATAL("Transaction failing because of LLVM issue '%s'", Message);
-	}
-	else
-	{
-		AUTORTFM_FATAL("Transaction failing because of LLVM issue");
-	}
+	AUTORTFM_FATAL("inlined UE_AUTORTFM_NOAUTORTFM function called from the closed");
 }
 
 } // namespace AutoRTFM

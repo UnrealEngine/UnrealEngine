@@ -32,18 +32,6 @@
 #define UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT 1
 #endif
 
-#if UE_AUTORTFM
-#if defined(__has_feature)
-#if __has_feature(autostm)
-#define UE_AUTOSTM 1
-#endif
-#endif
-#endif
-
-#if !defined(UE_AUTOSTM)
-#define UE_AUTOSTM 0
-#endif
-
 #if !defined(UE_AUTORTFM_STATIC_VERIFIER)
 #define UE_AUTORTFM_STATIC_VERIFIER 0
 #endif
