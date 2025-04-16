@@ -53,7 +53,7 @@ void FDragConnection::OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEve
 
 void FDragConnection::OnDragged(const class FDragDropEvent& DragDropEvent)
 {
-	FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition();
+	FVector2f TargetPosition = DragDropEvent.GetScreenSpacePosition();
 
 	// Reposition the info window wrt to the drag
 	CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() + DecoratorAdjust);

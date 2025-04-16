@@ -66,7 +66,7 @@ UEdGraphNode* FDragNode::GetGraphNodeForSGraphNode(TSharedRef<SGraphNode>& SNode
 
 void FDragNode::OnDragged(const class FDragDropEvent& DragDropEvent)
 {
-	FVector2D TargetPosition = DragDropEvent.GetScreenSpacePosition();
+	FVector2f TargetPosition = DragDropEvent.GetScreenSpacePosition();
 
 	// Reposition the info window to the dragged position
 	CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() + DecoratorAdjust);

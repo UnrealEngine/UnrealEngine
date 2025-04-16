@@ -5,6 +5,7 @@
 #include "Input/DragAndDrop.h"
 #include "MaterialNodes/SGraphNodeMaterialBase.h"
 #include "SGraphPin.h"
+#include "Types/SlateVector2.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FConvertDragDropOp;
@@ -30,11 +31,11 @@ public:
 	//~ End FDragDropOperation interface
 
 	TSharedPtr<SConvertInnerPin> GetSourcePin() const;
-	FVector2D GetScreenPosition() const;
+	UE::Slate::FDeprecateVector2DResult GetScreenPosition() const;
 
 protected:
 	TSharedPtr<SConvertInnerPin> SourcePin;
-	FVector2D ScreenPosition;
+	FVector2f ScreenPosition;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -98,7 +99,7 @@ public:
 
 	const FSlateBrush* GetPinBrush() const;
 	void CancelDragDrop();
-	FVector2D GetPinCenterAbsolute() const;
+	UE::Slate::FDeprecateVector2DResult GetPinCenterAbsolute() const;
 
 	/** Adds a connection to WeakConnectedPins */
 	void AddConnection(TSharedPtr<SConvertInnerPin> InOtherPin);
@@ -133,7 +134,7 @@ protected:
 
 	TSharedPtr<SImage> PinImage;
 	TSet<TWeakPtr<SConvertInnerPin>> WeakConnectedPins;
-	mutable FVector2D CenterAbsolute;
+	mutable FVector2f CenterAbsolute;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -191,8 +192,8 @@ protected:
 		const FGeometry& InAllottedGeometry,
 		FSlateWindowElementList& OutDrawElements,
 		int32& InOutLayerId, 
-		const FVector2D InCurveStart, 
-		const FVector2D InCurveEnd
+		const FVector2f& InCurveStart, 
+		const FVector2f& InCurveEnd
 	) const;
 
 private:

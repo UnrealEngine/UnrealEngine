@@ -264,16 +264,19 @@ UE::Slate::FDeprecateVector2DResult SGraphNodeResizable::GetCorrectedNodePositio
 
 	return CorrectedPos;
 }
-SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2D& LocalMouseCoordinates) const
+SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2f& LocalMouseCoordinates) const
 {
-	return FindMouseZone(UE::Slate::CastToVector2f(LocalMouseCoordinates));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return FindMouseZone(FVector2D(LocalMouseCoordinates));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2f& LocalMouseCoordinates) const
+SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(const FVector2D& LocalMouseCoordinates) const
 {
 	EResizableWindowZone OutMouseZone = CRWZ_NotInWindow;
 	FSlateRect HitResultBorderSize = GetHitTestingBorder();
 	const FVector2f NodeSize = GetDesiredSize();
+	const FVector2f& LocalMouseCoords = UE::Slate::CastToVector2f(LocalMouseCoordinates);
 	const float TitleBarHeight = GetTitleBarHeight();
 
 	const float Zoom = GetOwnerPanel()->GetZoomAmount();
@@ -286,7 +289,7 @@ SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(con
 	}
 	
 	// Test for hit in location of 'grab' zone
-	if (LocalMouseCoordinates.Y > ( NodeSize.Y - HitResultBorderSize.Bottom))
+	if (LocalMouseCoords.Y > (NodeSize.Y - HitResultBorderSize.Bottom))
 	{
 		OutMouseZone = CRWZ_BottomBorder;
 	}
@@ -297,25 +300,25 @@ SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(con
 		
 		// Allow half of the title bar to be treated as the top edge
 		// so that the title bar can still be grabbed
-		if (LocalMouseCoordinates.Y < LargestZone * 0.4)
+		if (LocalMouseCoords.Y < LargestZone * 0.4)
 		{
 			OutMouseZone = CRWZ_TopBorder;
 		}
-		else if (LocalMouseCoordinates.Y < LargestZone)
+		else if (LocalMouseCoords.Y < LargestZone)
 		{
 			OutMouseZone = CRWZ_TitleBar;
 		}
 	}
-	else if (LocalMouseCoordinates.Y <= (HitResultBorderSize.Top))
+	else if (LocalMouseCoords.Y <= (HitResultBorderSize.Top))
 	{
 		OutMouseZone = CRWZ_TopBorder;
 	}
-	else if (LocalMouseCoordinates.Y <= TitleBarHeight)
+	else if (LocalMouseCoords.Y <= TitleBarHeight)
 	{
 		OutMouseZone = CRWZ_TitleBar;
 	}
 
-	if (LocalMouseCoordinates.X > (NodeSize.X - HitResultBorderSize.Right))
+	if (LocalMouseCoords.X > (NodeSize.X - HitResultBorderSize.Right))
 	{
 		if (OutMouseZone == CRWZ_BottomBorder)
 		{
@@ -330,7 +333,7 @@ SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(con
 			OutMouseZone = CRWZ_RightBorder;
 		}
 	}
-	else if (LocalMouseCoordinates.X <= HitResultBorderSize.Left)
+	else if (LocalMouseCoords.X <= HitResultBorderSize.Left)
 	{
 		if (OutMouseZone == CRWZ_TopBorder)
 		{
@@ -349,11 +352,11 @@ SGraphNodeResizable::EResizableWindowZone SGraphNodeResizable::FindMouseZone(con
 	// Test for hit on rest of frame
 	if (OutMouseZone == CRWZ_NotInWindow)
 	{
-		if (LocalMouseCoordinates.Y > HitResultBorderSize.Top) 
+		if (LocalMouseCoords.Y > HitResultBorderSize.Top)
 		{
 			OutMouseZone = CRWZ_InWindow;
 		}
-		else if (LocalMouseCoordinates.X > HitResultBorderSize.Left) 
+		else if (LocalMouseCoords.X > HitResultBorderSize.Left)
 		{
 			OutMouseZone = CRWZ_InWindow;
 		}
@@ -369,22 +372,26 @@ float SGraphNodeResizable::GetTitleBarHeight() const
 
 FVector2D SGraphNodeResizable::GetNodeMinimumSize() const
 {
-	return FVector2D(GetNodeMinimumSize2f());
+	return FVector2D(GraphNodeResizableDefs::MinNodeSize);
 }
 
 FVector2f SGraphNodeResizable::GetNodeMinimumSize2f() const
 {
-	return GraphNodeResizableDefs::MinNodeSize;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return UE::Slate::CastToVector2f(GetNodeMinimumSize());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FVector2D SGraphNodeResizable::GetNodeMaximumSize() const
 {
-	return FVector2D(GetNodeMaximumSize2f());
+	return GraphNodeResizableDefs::MaxNodeSize;
 }
 
 FVector2f SGraphNodeResizable::GetNodeMaximumSize2f() const
 {
-	return GraphNodeResizableDefs::MaxNodeSize;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return UE::Slate::CastToVector2f(GetNodeMaximumSize());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FSlateRect SGraphNodeResizable::GetHitTestingBorder() const

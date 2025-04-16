@@ -59,7 +59,7 @@ namespace SKnotNodeDefinitions
 	static const float KnotCenterBubbleAdjust = 20.f;
 
 	/** Knot node spacer sizes */
-	static const FVector2D NodeSpacerSize(42.0f, 24.0f);
+	static const FVector2f NodeSpacerSize(42.0f, 24.0f);
 }
 
 class FAmbivalentDirectionDragConnection : public FDragConnection
@@ -88,8 +88,8 @@ protected:
 	FAmbivalentDirectionDragConnection(UEdGraphNode* InKnot, const TSharedRef<SGraphPanel>& InGraphPanel, const FDraggedPinTable& InStartingPins)
 		: FDragConnection(InGraphPanel, InStartingPins)
 		, KnotPtr(InKnot)
-		, StartScreenPos(FVector2D::ZeroVector)
-		, MostRecentScreenPos(FVector2D::ZeroVector)
+		, StartScreenPos(FVector2f::ZeroVector)
+		, MostRecentScreenPos(FVector2f::ZeroVector)
 		, bLatchedStartScreenPos(false)
 	{
 	}
@@ -97,8 +97,8 @@ protected:
 protected:
 	TWeakObjectPtr<UEdGraphNode> KnotPtr;
 
-	FVector2D StartScreenPos;
-	FVector2D MostRecentScreenPos;
+	FVector2f StartScreenPos;
+	FVector2f MostRecentScreenPos;
 	bool bLatchedStartScreenPos;
 };
 
@@ -123,7 +123,7 @@ void FAmbivalentDirectionDragConnection::OnDragged(const class FDragDropEvent& D
 {
 	if (bLatchedStartScreenPos)
 	{
-		const FVector2D LastScreenPos = MostRecentScreenPos;
+		const FVector2f LastScreenPos = MostRecentScreenPos;
 		MostRecentScreenPos = DragDropEvent.GetScreenSpacePosition();
 
 		// Switch directions on the preview connector as we cross from left to right of the starting drag point (or vis versa)

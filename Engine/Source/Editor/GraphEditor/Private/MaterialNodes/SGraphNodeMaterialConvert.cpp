@@ -49,7 +49,7 @@ TSharedPtr<SConvertInnerPin> FConvertDragDropOp::GetSourcePin() const
 	return SourcePin;
 }
 
-FVector2D FConvertDragDropOp::GetScreenPosition() const
+UE::Slate::FDeprecateVector2DResult FConvertDragDropOp::GetScreenPosition() const
 { 
 	return ScreenPosition;
 }
@@ -350,7 +350,7 @@ void SConvertInnerPin::CancelDragDrop()
 	}
 }
 
-FVector2D SConvertInnerPin::GetPinCenterAbsolute() const
+UE::Slate::FDeprecateVector2DResult SConvertInnerPin::GetPinCenterAbsolute() const
 { 
 	return CenterAbsolute; 
 }
@@ -679,8 +679,8 @@ int32 SGraphNodeMaterialConvert::OnPaint(
 		TSharedPtr<SConvertInnerPin> OutputInnerPin = GetInnerPin(false, ConvertMapping.OutputIndex, ConvertMapping.OutputComponentIndex);
 		if (InputInnerPin && OutputInnerPin)
 		{
-			const FVector2D CurveStart = InputInnerPin->GetPinCenterAbsolute();
-			const FVector2D CurveEnd = OutputInnerPin->GetPinCenterAbsolute();
+			const FVector2f CurveStart = InputInnerPin->GetPinCenterAbsolute();
+			const FVector2f CurveEnd = OutputInnerPin->GetPinCenterAbsolute();
 			MakeConnectionCurve(AllottedGeometry, OutDrawElements, LayerId, CurveStart, CurveEnd);
 		}
 	}
@@ -689,8 +689,8 @@ int32 SGraphNodeMaterialConvert::OnPaint(
 	{
 		if (TSharedPtr<SConvertInnerPin> SourcePin = CurrentDragDropOp->GetSourcePin())
 		{
-			const FVector2D CurveStart = SourcePin->GetPinCenterAbsolute();
-			const FVector2D CurveEnd = CurrentDragDropOp->GetScreenPosition() + FVector2D(Inverse(Args.GetWindowToDesktopTransform()));
+			const FVector2f CurveStart = SourcePin->GetPinCenterAbsolute();
+			const FVector2f CurveEnd = CurrentDragDropOp->GetScreenPosition() + Inverse(Args.GetWindowToDesktopTransform());
 			MakeConnectionCurve(AllottedGeometry, OutDrawElements, LayerId, CurveStart, CurveEnd);
 		}
 	}
@@ -869,12 +869,12 @@ void SGraphNodeMaterialConvert::MakeConnectionCurve(
 	const FGeometry& InAllottedGeometry,
 	FSlateWindowElementList& OutDrawElements,
 	int32& InOutLayerId,
-	const FVector2D InCurveStart,
-	const FVector2D InCurveEnd
+	const FVector2f& InCurveStart,
+	const FVector2f& InCurveEnd
 ) const
 {
-	FVector2D LocalStart = InAllottedGeometry.AbsoluteToLocal(InCurveStart);
-	FVector2D LocalEnd = InAllottedGeometry.AbsoluteToLocal(InCurveEnd);
+	FVector2f LocalStart = InAllottedGeometry.AbsoluteToLocal(InCurveStart);
+	FVector2f LocalEnd = InAllottedGeometry.AbsoluteToLocal(InCurveEnd);
 
 	//If LocalStart.X is > LocalEnd.X, swap values
 	if (LocalStart.X > LocalEnd.X)
@@ -892,7 +892,7 @@ void SGraphNodeMaterialConvert::MakeConnectionCurve(
 	{
 		/* Because we make sure the left-most position is always the start position,
 		 * curve direction is always pointing to the right */
-		static const FVector2D Direction = FVector2D(100, 0);
+		static const FVector2f Direction = FVector2f(100.0f, 0.0f);
 
 		FSlateDrawElement::MakeSpline(
 			OutDrawElements,

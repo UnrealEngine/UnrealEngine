@@ -219,9 +219,9 @@ void SGraphNodeK2CreateDelegate::OnFunctionSelected(TSharedPtr<FString> Function
 
 				FName NewEventName = FBlueprintEditorUtils::FindUniqueCustomEventName(NodeBP);
 				UBlueprintEventNodeSpawner* Spawner = UBlueprintEventNodeSpawner::Create(UK2Node_CustomEvent::StaticClass(), NewEventName);
-				FVector2D SpawnPos = EventGraph->GetGoodPlaceForNewNode();
+				FVector2f SpawnPos = EventGraph->GetGoodPlaceForNewNode();
 
-				UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), SpawnPos);
+				UEdGraphNode* NewNode = Spawner->Invoke(EventGraph, IBlueprintNodeBinder::FBindingSet(), FDeprecateSlateVector2D(SpawnPos));
 
 				UK2Node_CustomEvent* NewEventNode = CastChecked<UK2Node_CustomEvent>(NewNode);
 				NewEventNode->SetDelegateSignature(Node->GetDelegateSignature());

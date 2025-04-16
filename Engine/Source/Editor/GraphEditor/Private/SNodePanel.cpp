@@ -518,13 +518,15 @@ FSlateRect SNodePanel::PanelRectToGraphRect( const FSlateRect& PanelSpaceRect ) 
 
 void SNodePanel::OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2D& GrabOffset)
 {
-	OnBeginNodeInteraction(InNodeToDrag, UE::Slate::CastToVector2f(GrabOffset));
+	NodeUnderMousePtr = InNodeToDrag;
+	NodeGrabOffset = UE::Slate::CastToVector2f(GrabOffset);
 }
 
 void SNodePanel::OnBeginNodeInteraction(const TSharedRef<SNode>& InNodeToDrag, const FVector2f& GrabOffset)
 {
-	NodeUnderMousePtr = InNodeToDrag;
-	NodeGrabOffset = GrabOffset;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnBeginNodeInteraction(InNodeToDrag, FVector2D(GrabOffset));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void SNodePanel::OnEndNodeInteraction(const TSharedRef<SNode>& InNodeToDrag)

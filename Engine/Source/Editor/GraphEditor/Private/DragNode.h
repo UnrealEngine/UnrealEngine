@@ -51,7 +51,7 @@ protected:
 	TArray< TSharedRef<SGraphNode> > DraggedNodes;
 
 	/** Offset information for the decorator widget */
-	FVector2D	DecoratorAdjust;
+	FVector2f	DecoratorAdjust;
 
 	/** if we can drop our node here*/
 	bool bValidOperation;
