@@ -228,7 +228,7 @@ bool FRigVMEdGraphConnectionDrawingPolicy::GetAverageConnectedPositionForPin(UEd
 
 	if (ResultCount > 0)
 	{
-		OutPos = Result * (1.0 / ResultCount);
+		OutPos = Result * (1.0f / static_cast<float>(ResultCount));
 		return true;
 	}
 	else
