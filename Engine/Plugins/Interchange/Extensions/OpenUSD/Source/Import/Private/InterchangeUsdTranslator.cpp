@@ -4293,8 +4293,11 @@ TArray<FString> UInterchangeUSDTranslator::GetSupportedFormats() const
 	TArray<FString> Extensions;
 	if (GInterchangeEnableUSDImport)
 	{
-		// ensure that MaterialX material functions are loaded in the Game Thread
-		UE::Interchange::MaterialX::AreMaterialFunctionPackagesLoaded();
+		if (IsInGameThread())
+		{
+			// ensure that MaterialX material functions are loaded in the Game Thread
+			UE::Interchange::MaterialX::AreMaterialFunctionPackagesLoaded();
+		}
 		FModuleManager::Get().LoadModuleChecked(TEXT("UnrealUSDWrapper"));
 		UnrealUSDWrapper::AddUsdImportFileFormatDescriptions(Extensions);
 	}

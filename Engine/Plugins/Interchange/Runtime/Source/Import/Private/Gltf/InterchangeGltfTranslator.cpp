@@ -472,23 +472,26 @@ EInterchangeTranslatorAssetType UInterchangeGLTFTranslator::GetSupportedAssetTyp
 
 TArray<FString> UInterchangeGLTFTranslator::GetSupportedFormats() const
 {
-	static bool bRequiredPackageLoaded = []() -> bool
-		{
-			if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
+	if (IsInGameThread())
+	{
+		static bool bRequiredPackageLoaded = []() -> bool
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
-				return false;
-			}
+				if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
+				{
+					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
+					return false;
+				}
 
-			return true;
-		}();
+				return true;
+			}();
+	}
 
 	static TArray<FString> GltfExtensions{
 		TEXT("gltf;GL Transmission Format"),
 		TEXT("glb;GL Transmission Format (Binary)")
 	};
 
-	return bRequiredPackageLoaded ? GltfExtensions : TArray<FString>();
+	return GltfExtensions;
 }
 
 bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeContainer ) const
