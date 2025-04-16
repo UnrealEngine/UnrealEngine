@@ -14,8 +14,15 @@ namespace UE { class FLogTemplate; }
 namespace UE
 {
 
-UE_API FLogTemplate* CreateLogTemplate(const TCHAR* Format);
-UE_API FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format);
+/** Options to control how log templates are parsed and perform formatting. */
+struct FLogTemplateOptions
+{
+	/** If true, allow field references of the form A.B.C to access fields of objects within objects. */
+	bool bAllowSubObjectReferences = false;
+};
+
+UE_API FLogTemplate* CreateLogTemplate(const TCHAR* Format, const FLogTemplateOptions& Options = {});
+UE_API FLogTemplate* CreateLogTemplate(const TCHAR* TextNamespace, const TCHAR* TextKey, const TCHAR* Format, const FLogTemplateOptions& Options = {});
 UE_API void DestroyLogTemplate(FLogTemplate* Template);
 
 UE_API void FormatLogTo(FUtf8StringBuilderBase& Out, const FLogTemplate* Template, const FCbFieldViewIterator& Fields);
