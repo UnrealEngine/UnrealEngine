@@ -209,33 +209,6 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeSetSafezoneInfo(JNI
 #endif
 	UE_LOG(LogAndroid, Log, TEXT("nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f"), bIsPortrait ? 1 : 0, left, top, right, bottom);
 }
-
-#if USE_ANDROID_STANDALONE
-
-JNI_METHOD void Java_com_epicgames_makeaar_GameActivityForMakeAAR_nativeSetSurfaceOverride(JNIEnv* jenv, jobject thiz, jobject surface, jint x, jint y)
-{
-	ANativeWindow* prev = (ANativeWindow*)GAndroidWindowOverride;
-	if (surface != 0)
-	{
-		GAndroidWindowOverride = (ANativeWindow*)ANativeWindow_fromSurface(jenv, surface);
-		UE_LOG(LogAndroid, Log, TEXT("nativeSetSurfaceOverride applied: prev to new %p -> %p, pos(%d, %d)"), prev, GAndroidWindowOverride, x, y);
-
-	}
-	else
-	{
-		GAndroidWindowOverride = nullptr;
-		
-		STANDALONE_DEBUG_LOG(TEXT("nativeSetSurfaceOverride(makeaar) setting to null"));
-	}
-
-	if (prev != nullptr)
-	{
-		ANativeWindow_release(prev);
-	}
-}
-
-#endif // USE_ANDROID_STANDALONE
-
 #endif
 
 bool FAndroidWindow::bAreCachedNativeDimensionsValid = false;

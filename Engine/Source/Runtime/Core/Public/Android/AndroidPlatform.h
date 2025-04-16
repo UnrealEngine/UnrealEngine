@@ -119,7 +119,7 @@ typedef FAndroidTypes FPlatformTypes;
 #define ANDROID_GAMEACTIVITY_BASE_CLASSPATH			"com/epicgames/unreal/GameActivity"
 
 #if USE_ANDROID_STANDALONE
-#	define ANDROID_GAMEACTIVITY_CLASSPATH	"com/epicgames/makeaar/GameActivityForMakeAAR"
+#	define ANDROID_GAMEACTIVITY_CLASSPATH	"com/epicgames/asis/AsisGameActivity"
 #else
 #	define ANDROID_GAMEACTIVITY_CLASSPATH	"com/epicgames/unreal/GameActivity"
 #endif

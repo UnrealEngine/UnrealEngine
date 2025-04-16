@@ -443,7 +443,7 @@ namespace UnrealBuildTool
 		{
 		}
 
-		public static bool IsMakeAAREnabled(ReadOnlyTargetRules Target)
+		public static bool IsAsisEnabled(ReadOnlyTargetRules Target)
 		{
 			return Target.AndroidPlatform.bEnableASISPlugin;
 		}
