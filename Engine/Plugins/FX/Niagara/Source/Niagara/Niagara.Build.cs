@@ -41,6 +41,7 @@ public class Niagara : ModuleRules
                 "PhysicsCore",
                 "RenderCore",
                 "RHI",
+				"SlateCore",
                 "VectorVM",
             }
 		);
