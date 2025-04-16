@@ -667,7 +667,6 @@ namespace uba
 
 	NetworkServer::NetworkServer(bool& outCtorSuccess, const NetworkServerCreateInfo& info, const tchar* name)
 	:	m_logger(info.logWriter, name)
-	,	m_workerAvailable(true)
 	{
 		outCtorSuccess = true;
 
@@ -732,7 +731,13 @@ namespace uba
 		{
 			SCOPED_FUTEX(m_availableWorkersLock, lock);
 			m_workersEnabled = false;
-			m_workerAvailable.Set();
+			while (PopWorkerRequest* req = m_firstRequest)
+			{
+				m_firstRequest = req->next;
+				req->next = nullptr;
+				req->ev.Set();
+			}
+			m_lastRequest = nullptr;
 		}
 		{
 			SCOPED_FUTEX(m_addConnectionsLock, lock);
@@ -1152,9 +1157,22 @@ namespace uba
 				return nullptr;
 			if (auto worker = PopWorkerNoLock())
 				return worker;
-			m_workerAvailable.Reset();
+			
+			PopWorkerRequest req;
+			req.ev.Create(true);
+
+			if (!m_firstRequest)
+				m_firstRequest = &req;
+			else
+				m_lastRequest->next = &req;
+			m_lastRequest = &req;
+
 			lock.Leave();
-			m_workerAvailable.IsSet();
+
+			req.ev.IsSet();
+
+			if (req.worker)
+				return req.worker;
 		}
 	}
 
@@ -1189,12 +1207,24 @@ namespace uba
 	void NetworkServer::PushWorker(Worker* worker)
 	{
 		SCOPED_FUTEX(m_availableWorkersLock, lock);
+
 		PushWorkerNoLock(worker);
 	}
 
 	void NetworkServer::PushWorkerNoLock(Worker* worker)
 	{
 		UBA_ASSERT(worker->m_inUse);
+
+		if (PopWorkerRequest* first = m_firstRequest)
+		{
+			m_firstRequest = first->next;
+			if (!m_firstRequest)
+				m_lastRequest = nullptr;
+			first->worker = worker;
+			first->ev.Set();
+			return;
+		}
+
 
 		if (worker->m_prevWorker)
 			worker->m_prevWorker->m_nextWorker = worker->m_nextWorker;
@@ -1209,7 +1239,6 @@ namespace uba
 		worker->m_nextWorker = m_firstAvailableWorker;
 		worker->m_inUse = false;
 		m_firstAvailableWorker = worker;
-		m_workerAvailable.Set();
 	}
 
 	void NetworkServer::FlushWorkers()

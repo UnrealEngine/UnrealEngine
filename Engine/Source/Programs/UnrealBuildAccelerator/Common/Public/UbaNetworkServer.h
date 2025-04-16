@@ -154,7 +154,16 @@ namespace uba
 		Futex m_availableWorkersLock;
 		Worker* m_firstAvailableWorker = nullptr;
 		Worker* m_firstActiveWorker = nullptr;
-		Event m_workerAvailable;
+
+		struct PopWorkerRequest
+		{
+			Event ev;
+			PopWorkerRequest* next = nullptr;
+			Worker* worker = nullptr;
+		};
+		PopWorkerRequest* m_firstRequest = nullptr;
+		PopWorkerRequest* m_lastRequest = nullptr;
+
 		u32 m_sendSize = 0;
 		u32 m_receiveTimeoutMs = 0;
 		u32 m_createdWorkerCount = 0;
