@@ -6750,7 +6750,7 @@ protected:
 				if (FieldClass->HasAllCastFlags(CASTCLASS_FProperty))
 				{
 					FProperty* Prop = (FProperty*)CurrentField;
-					if ((Prop->HasAllPropertyFlags(CPF_Deprecated) && !bIncludeDeprecated) || Prop->HasAllPropertyFlags(CPF_Virtual))
+					if (Prop->HasAllPropertyFlags(CPF_Deprecated) && !bIncludeDeprecated)
 					{
 						continue;
 					}
