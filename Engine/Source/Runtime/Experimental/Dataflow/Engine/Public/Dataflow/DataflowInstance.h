@@ -47,17 +47,47 @@ struct FDataflowVariableOverrides
 
 	DATAFLOWENGINE_API static FName GetVariablePropertyName();
 
-	/** override dataflow boolean variables for this asset */
+	/** override a dataflow boolean variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableBool(FName VariableName, bool Value);
 
-	/** override dataflow integer variables for this asset */
+	/** override a dataflow boolean array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableBoolArray(FName VariableName, const TArray<bool>& Values);
+
+	/** override a dataflow integer variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableInt(FName VariableName, int64 Value);
 
-	/** override dataflow float variables for this asset */
+	/** override a dataflow integer array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableInt32Array(FName VariableName, const TArray<int32>& Values);
+
+	/** override a dataflow integer array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableInt64Array(FName VariableName, const TArray<int64>& Values);
+
+	/** override a dataflow float variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableFloat(FName VariableName, float Value);
 
-	/** override dataflow UObject variables for this asset */
+	/** override a dataflow float array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableFloatArray(FName VariableName, const TArray<float>& Values);
+
+	/** override a dataflow UObject variable for this asset */
 	DATAFLOWENGINE_API bool OverrideVariableObject(FName VariableName, const UObject* Value);
+
+	/** override a dataflow UObject array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableObjectArray(FName VariableName, const TArray<TObjectPtr<UObject>>& Values);
+
+	/** override a dataflow UObject array variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableObjectArray(FName VariableName, const TArray<UObject*>& Values);
+
+	/** override a dataflow FName variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableName(FName VariableName, FName Value);
+
+	/** override a dataflow FName variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableName(FName VariableName, const TArray<FName>& Values);
+
+	/** override a dataflow String variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableString(FName VariableName, FString Value);
+
+	/** override a dataflow String variable for this asset */
+	DATAFLOWENGINE_API bool OverrideVariableString(FName VariableName, const TArray<FString>& Values);
 
 #if WITH_EDITOR
 

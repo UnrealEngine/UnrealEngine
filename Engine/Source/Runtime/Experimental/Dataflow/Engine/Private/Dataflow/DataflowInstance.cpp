@@ -107,6 +107,33 @@ namespace UE::Dataflow::InstanceUtils
 		}
 		return TerminalNodeNames;
 	}
+
+	namespace Private
+	{
+		template<typename T, typename TWriteElementFunction>
+		bool OverrideVariableArray(FInstancedPropertyBag& Variables, FName VariableName, const TArray<T>& Values, const TWriteElementFunction& WriteElementFunction, TArray<FGuid>& InOutOverrideGuids)
+		{
+			if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+			{
+				if (FPropertyBagArrayRef* ArrayRef = Variables.GetMutableArrayRef(*Desc).TryGetValue())
+				{
+					bool bSuccess = true;
+					ArrayRef->EmptyValues();
+					ArrayRef->AddValues(Values.Num());
+					for (int32 Idx = 0; Idx < Values.Num(); ++Idx)
+					{
+						bSuccess &= (WriteElementFunction(*ArrayRef, Idx, Values[Idx]) == EPropertyBagResult::Success);
+					}
+					if (bSuccess)
+					{
+						InOutOverrideGuids.AddUnique(Desc->ID);
+					}
+					return bSuccess;
+				}
+			}
+			return false;
+		}
+	}
 }
 
 
@@ -153,6 +180,18 @@ bool FDataflowVariableOverrides::OverrideVariableBool(FName VariableName, bool V
 	return false;
 }
 
+bool FDataflowVariableOverrides::OverrideVariableBoolArray(FName VariableName, const TArray<bool>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteBoolValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, bool Value)
+		{
+			return ArrayRef.SetValueBool(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteBoolValue, OverriddenVariableGuids);
+}
+
 bool FDataflowVariableOverrides::OverrideVariableInt(FName VariableName, int64 Value)
 {
 	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
@@ -164,6 +203,30 @@ bool FDataflowVariableOverrides::OverrideVariableInt(FName VariableName, int64 V
 		}
 	}
 	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableInt32Array(FName VariableName, const TArray<int32>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteInt32Value = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, int32 Value)
+		{
+			return ArrayRef.SetValueInt32(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteInt32Value, OverriddenVariableGuids);
+}
+
+bool FDataflowVariableOverrides::OverrideVariableInt64Array(FName VariableName, const TArray<int64>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteInt64Value = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, int64 Value)
+		{
+			return ArrayRef.SetValueInt64(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteInt64Value, OverriddenVariableGuids);
 }
 
 bool FDataflowVariableOverrides::OverrideVariableFloat(FName VariableName, float Value)
@@ -179,6 +242,18 @@ bool FDataflowVariableOverrides::OverrideVariableFloat(FName VariableName, float
 	return false;
 }
 
+bool FDataflowVariableOverrides::OverrideVariableFloatArray(FName VariableName, const TArray<float>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteFloatValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, float Value)
+		{
+			return ArrayRef.SetValueFloat(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteFloatValue, OverriddenVariableGuids);
+}
+
 bool FDataflowVariableOverrides::OverrideVariableObject(FName VariableName, const UObject* Value)
 {
 	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
@@ -190,6 +265,80 @@ bool FDataflowVariableOverrides::OverrideVariableObject(FName VariableName, cons
 		}
 	}
 	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableObjectArray(FName VariableName, const TArray<TObjectPtr<UObject>>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteObjectValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, const TObjectPtr<UObject>& Value)
+		{
+			return ArrayRef.SetValueObject(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteObjectValue, OverriddenVariableGuids);
+}
+
+bool FDataflowVariableOverrides::OverrideVariableObjectArray(FName VariableName, const TArray<UObject*>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteObjectValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, UObject* Value)
+		{
+			return ArrayRef.SetValueObject(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteObjectValue, OverriddenVariableGuids);
+}
+
+bool FDataflowVariableOverrides::OverrideVariableName(FName VariableName, FName Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueName(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableName(FName VariableName, const TArray<FName>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteNameValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, const FName& Value)
+		{
+			return ArrayRef.SetValueName(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteNameValue, OverriddenVariableGuids);
+}
+
+bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, FString Value)
+{
+	if (const FPropertyBagPropertyDesc* Desc = Variables.FindPropertyDescByName(VariableName))
+	{
+		if (Variables.SetValueString(*Desc, Value) == EPropertyBagResult::Success)
+		{
+			OverriddenVariableGuids.AddUnique(Desc->ID);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool FDataflowVariableOverrides::OverrideVariableString(FName VariableName, const TArray<FString>& Values)
+{
+	using namespace UE::Dataflow::InstanceUtils::Private;
+
+	auto WriteStringValue = [](FPropertyBagArrayRef& ArrayRef, int32 Idx, const FString& Value)
+		{
+			return ArrayRef.SetValueString(Idx, Value);
+		};
+
+	return OverrideVariableArray(Variables, VariableName, Values, WriteStringValue, OverriddenVariableGuids);
 }
 
 const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
