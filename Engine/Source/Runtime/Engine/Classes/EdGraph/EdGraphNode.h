@@ -367,10 +367,8 @@ public:
 	UPROPERTY()
 	uint8 bHasCompilerMessage:1;
 
-	/** Comment bubble pinned state */
-
-
 #if WITH_EDITORONLY_DATA
+	/** Comment bubble pinned state */
 	UPROPERTY()
 	uint8 bCommentBubblePinned : 1;
 
@@ -889,6 +887,10 @@ public:
 
 	/** Create a new unique Guid for this node */
 	ENGINE_API void CreateNewGuid();
+#if WITH_EDITORONLY_DATA
+	/** Create a new unique Guid for this node deterministically, provided the node's pathname is deterministic */
+	ENGINE_API void CreateDeterministicGuid();
+#endif
 
 	/** Gets a list of actions that can be done to this particular node */
 	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const {}

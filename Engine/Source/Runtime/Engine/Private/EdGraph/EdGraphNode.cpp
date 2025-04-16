@@ -787,6 +787,13 @@ void UEdGraphNode::CreateNewGuid()
 	NodeGuid = FGuid::NewGuid();
 }
 
+#if WITH_EDITORONLY_DATA
+void UEdGraphNode::CreateDeterministicGuid()
+{
+	NodeGuid = FGuid::NewDeterministicGuid(GetPathName());
+}
+#endif//WITH_EDITORONLY_DATA
+
 void UEdGraphNode::FindDiffs(UEdGraphNode* OtherNode, struct FDiffResults& Results)
 {
 	if (OtherNode != nullptr)
