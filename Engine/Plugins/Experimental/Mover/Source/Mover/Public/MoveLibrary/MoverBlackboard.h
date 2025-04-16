@@ -78,6 +78,8 @@ public:
  	template<typename T>
 	bool TryGet(FName ObjName, T& OutFoundValue) const
 	{
+		FRWScopeLock Lock(ObjectsMapLock, SLT_ReadOnly);
+
 		if (const TUniquePtr<BlackboardObject>* ExistingObject = ObjectsByName.Find(ObjName))
 		{
 			OutFoundValue = ExistingObject->Get()->Get<T>();
@@ -109,8 +111,9 @@ public:
 	*/
 
 	/** Returns true/false to indicate if an object is stored with that name */
-	bool Contains(FName ObjName)
+	bool Contains(FName ObjName) const
 	{
+		FRWScopeLock Lock(ObjectsMapLock, SLT_ReadOnly);
 		return ObjectsByName.Contains(ObjName);
 	}
 
@@ -118,6 +121,7 @@ public:
 	template<typename T>
 	void Set(FName ObjName, T Obj)
 	{
+		FRWScopeLock Lock(ObjectsMapLock, SLT_Write);
 		ObjectsByName.Emplace(ObjName, MakeUnique<BlackboardObject>(Obj));
 	}
 
@@ -135,5 +139,6 @@ public:
 	// End UObject interface
 
 private:
+	mutable FRWLock ObjectsMapLock;		// used internally when reading/writing to ObjectsByName map
 	TMap<FName, TUniquePtr<BlackboardObject>> ObjectsByName;
 };
