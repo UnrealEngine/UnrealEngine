@@ -116,7 +116,6 @@ struct FSceneCaptureLogUtils
 
 extern bool ShouldUseStereoLumenOptimizations();
 
-DECLARE_GPU_DRAWCALL_STAT_EXTERN(VirtualTextureUpdate);
 DECLARE_GPU_STAT_NAMED_EXTERN(Postprocessing, TEXT("Postprocessing"));
 DECLARE_GPU_STAT_NAMED_EXTERN(CustomRenderPasses, TEXT("CustomRenderPasses"));
 

@@ -11,6 +11,8 @@
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
 
+DECLARE_GPU_STAT(VirtualTextureUpdate);
+
 int32 GVirtualTextureFeedbackDefaultBufferSize = 4 * 1024;
 static FAutoConsoleVariableRef CVarVirtualTextureFeedbackDefaultBufferSize(
 	TEXT("r.vt.FeedbackDefaultBufferSize"),
@@ -108,6 +110,10 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 		return;
 	}
 	bIsInBeginEndScope = false;
+
+	// VirtualTextureFeedback would be a more descriptive stat name, but VirtualTextureUpdate was used historically and some profile tools may depend on that.
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
 
 	AddPass(GraphBuilder, RDG_EVENT_NAME("VirtualTextureFeedbackTransition"), [UAV = UAV](FRHICommandListImmediate& RHICmdList)
 	{

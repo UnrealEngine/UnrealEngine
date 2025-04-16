@@ -1558,8 +1558,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bUseVirtualTexturing)
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
