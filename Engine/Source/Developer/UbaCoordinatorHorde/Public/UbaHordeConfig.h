@@ -69,7 +69,7 @@ public:
 	FString UbaSentryUrl;
 
 	/** Maxmium number of CPU cores allowed to be used by build session. */
-	int32 HordeMaxCores = 576;
+	int32 HordeMaxCores = 2048;
 
 	/** Maximum number of local CPU cores allowed to be used by build session. By default -1, which indicates to use as many CPU cores as the local machine can provide. */
 	int32 MaxParallelActions = -1;

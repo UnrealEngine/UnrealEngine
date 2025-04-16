@@ -153,11 +153,6 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 	}
 }
 
-bool FUbaControllerModule::HasTasksDispatchedOrPending() const
-{
-	return !PendingRequestedCompilationTasks.IsEmpty() || (JobDispatcherThread.IsValid() && JobDispatcherThread->HasJobsInFlight());
-}
-
 FString GetUbaBinariesPath()
 {
 #if PLATFORM_WINDOWS
@@ -297,8 +292,6 @@ TFuture<FDistributedBuildTaskResult> FUbaControllerModule::EnqueueTask(const FTa
 	{
 		PendingRequestedCompilationTasks.Enqueue(Task);
 	}
-
-	JobDispatcherThread->HandleTaskQueueUpdated(CommandData.InputFileName);
 
 	return MoveTemp(Future);
 }

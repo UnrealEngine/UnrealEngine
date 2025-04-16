@@ -34,8 +34,6 @@ public:
 	/** Used to know when this thread has finished the main loop */
 	bool IsWorkDone() const { return bIsWorkDone;};
 
-	void HandleTaskQueueUpdated(const FString& InputFileName);
-
 	bool HasJobsInFlight() const;
 
 	bool PollStats(FDistributedBuildStats& OutStats);
@@ -66,10 +64,6 @@ private:
 	/** Used to abort the current processing loop */
 	uint32 LastTimeCheckedForTasks = 0;
 	
-	/** Used to stop the processing loop in the next main loop */
-	FCriticalSection bShouldProcessJobsLock;
-	bool bShouldProcessJobs = false;
-
 	/** Set to true when the main loop finishes*/
 	bool bIsWorkDone = false;
 

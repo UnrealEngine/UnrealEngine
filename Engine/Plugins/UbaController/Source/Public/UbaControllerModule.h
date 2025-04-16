@@ -36,10 +36,8 @@ public:
 	const FString& GetWorkingDirectory() const { return WorkingDirectory; }
 	const FString& GetDebugInfoPath() const { return DebugInfoPath; }
 
-	bool HasTasksDispatchedOrPending() const;
-
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
-	TQueue<FDistributedBuildTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
+	TQueue<FDistributedBuildTask*, EQueueMode::Spsc> PendingRequestedCompilationTasks;
 
 	virtual void SetMaxLocalWorkers(int32 InMaxNumLocalWorkers) override final
 	{

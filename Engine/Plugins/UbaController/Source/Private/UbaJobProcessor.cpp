@@ -134,7 +134,6 @@ FUbaJobProcessor::FUbaJobProcessor(
 	ControllerModule(InControllerModule),
 	bForceStop(false),
 	LastTimeCheckedForTasks(0),
-	bShouldProcessJobs(false),
 	bIsWorkDone(false),
 	LogWriter([]() {}, []() {}, [](uba::LogEntryType type, const uba::tchar* str, uba::u32 /*strlen*/)
 	{
@@ -346,7 +345,8 @@ FString GetUbaBinariesPath();
 
 void FUbaJobProcessor::StartUba()
 {
-	UE_LOG(LogUbaController, Display, TEXT("Starting up UBA/Horde connection"));
+	FString TraceName = FString::Printf(TEXT("UbaController_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	UE_LOG(LogUbaController, Display, TEXT("Starting up UBA/Horde connection for session %s"), *TraceName);
 
 	checkf(UbaServer == nullptr, TEXT("FUbaJobProcessor::StartUba() was called twice before FUbaJobProcessor::ShutDownUba()"));
 
@@ -366,7 +366,6 @@ void FUbaJobProcessor::StartUba()
 		static uint32 UbaSessionCounter;
 		TraceOutputFilename = ControllerModule.GetDebugInfoPath() / FString::Printf(TEXT("UbaController.MultiprocessId-%u.Session-%u.uba"), UE::GetMultiprocessId(), UbaSessionCounter++);
 	}
-	FString TraceName = FString::Printf(TEXT("UbaController_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
 	uba::Config* Config = Config_Create();
 	{
@@ -412,8 +411,6 @@ void FUbaJobProcessor::StartUba()
 	UpdateMaxLocalParallelJobs();
 
 	Scheduler_Start(UbaScheduler);
-
-	HandleTaskQueueUpdated(TEXT("")); // Flush tasks into uba scheduler
 
 	if (FolderIndex == 0)
 	{
@@ -482,43 +479,53 @@ uint32 FUbaJobProcessor::Run()
 		uint32 NumActiveLocalJobs = 0;
 		uint32 NumActiveRemoteJobs = 0;
 		uint32 NumFinishedJobs = 0;
-		bool bIsEmpty = true;
-
-		FScopeLock lock(&bShouldProcessJobsLock);
+		bool bNewTasks = !ControllerModule.PendingRequestedCompilationTasks.IsEmpty();
+		// never empty if we have new tasks
+		bool bIsEmpty = !bNewTasks;
 
 		const double HeartBeatElapsedSeconds = (FPlatformTime::Seconds() - LastHeartBeat);
 
 		if (UbaScheduler)
 		{
 			Scheduler_GetStats(UbaScheduler, NumQueuedJobs, NumActiveLocalJobs, NumActiveRemoteJobs, NumFinishedJobs);
-			bIsEmpty = Scheduler_IsEmpty(UbaScheduler);
+			bIsEmpty &= Scheduler_IsEmpty(UbaScheduler);
 		}
 		const uint32 NumActiveJobs = NumActiveLocalJobs + NumActiveRemoteJobs;
 
 		// We don't want to hog up Horde resources.
-		if (bShouldProcessJobs && bIsEmpty && ElapsedSeconds > UbaJobProcessorOptions::MaxTimeWithoutTasks)
+		if (UbaScheduler && bIsEmpty && ElapsedSeconds > UbaJobProcessorOptions::MaxTimeWithoutTasks)
 		{
 			// If we're optimizing job starting, we only want to shutdown UBA if all the processes have terminated
-			bShouldProcessJobs = false;
 			ShutDownUba();
 		}
 
 		// Check if we have new tasks to process
-		if (!bIsEmpty || ControllerModule.HasTasksDispatchedOrPending())
+		if (!bIsEmpty)
 		{
-			if (!bShouldProcessJobs)
+			if (!UbaScheduler)
 			{
 				// We have new tasks. Start processing again
 				StartUba();
-
-				bShouldProcessJobs = true;
 			}
 
 			LastTimeSinceHadJobs = FPlatformTime::Seconds();
 		}
 
-		if (bShouldProcessJobs)
+		if (UbaScheduler)
 		{
+			if (bNewTasks)
+			{
+				while (true)
+				{
+					FDistributedBuildTask* Task = nullptr;
+					if (!ControllerModule.PendingRequestedCompilationTasks.Dequeue(Task) || !Task)
+					{
+						break;
+					}
+					RunTaskWithUba(Task);
+				}
+			}
+
 			const int32 MaxAvailableLocalCores = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 			const int32 LocalCoresToNotUse = 1 + (int32)NumActiveRemoteJobs / 30; // Use one core per 30 remote ones
 			const int32 MaxLocalCoresToUse = FMath::Clamp(MaxAvailableLocalCores - LocalCoresToNotUse, 0, MaxLocalParallelJobs);
@@ -555,12 +562,8 @@ uint32 FUbaJobProcessor::Run()
 			}
 		}
 
-		lock.Unlock();
-
 		FPlatformProcess::Sleep(UbaJobProcessorOptions::SleepTimeBetweenActions);
 	}
-
-	FScopeLock lock(&bShouldProcessJobsLock);
 
 	ShutDownUba();
 
@@ -689,38 +692,14 @@ void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask)
 	}
 }
 
-void FUbaJobProcessor::HandleTaskQueueUpdated(const FString& InputFileName)
-{
-	FScopeLock lock(&bShouldProcessJobsLock);
-
-	if (!UbaScheduler)
-	{
-		return;
-	}
-
-	while (true)
-	{
-		FDistributedBuildTask* Task = nullptr;
-		if (!ControllerModule.PendingRequestedCompilationTasks.Dequeue(Task) || !Task)
-		{
-			break;
-		}
-		RunTaskWithUba(Task);
-	}
-}
-
 bool FUbaJobProcessor::HasJobsInFlight() const
 {
 	if (!UbaScheduler)
 	{
 		return false;
 	}
-	uint32 queued = 0;
-	uint32 activeLocal = 0;
-	uint32 activeRemote = 0;
-	uint32 finished = 0;
-	Scheduler_GetStats(UbaScheduler, queued, activeLocal, activeRemote, finished);	
-	return (queued + activeLocal + activeRemote) != 0;
+
+	return !Scheduler_IsEmpty(UbaScheduler);
 }
 
 bool FUbaJobProcessor::PollStats(FDistributedBuildStats& OutStats)
