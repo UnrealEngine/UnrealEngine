@@ -1035,6 +1035,30 @@ FName URigVMNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 			return FRigVMStruct::ExecuteName;
 		}
 	}
+	return GetDisplayNameForStructMember(InPin);
+}
+
+FName URigVMNode::GetDisplayNameForStructMember(const URigVMPin* InPin)
+{
+#if WITH_EDITORONLY_DATA
+	if(InPin)
+	{
+		if(const URigVMPin* ParentPin = InPin->GetParentPin())
+		{
+			if(const UStruct* Struct = ParentPin->GetScriptStruct())
+			{
+				if(const FProperty* Property = Struct->FindPropertyByName(InPin->GetFName()))
+				{
+					const FText DisplayNameText = Property->GetDisplayNameText();
+					if(!DisplayNameText.IsEmpty())
+					{
+						return *DisplayNameText.ToString();
+					}
+				}
+			}
+		}
+	}
+#endif
 	return NAME_None;
 }
 

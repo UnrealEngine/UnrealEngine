@@ -361,7 +361,7 @@ FName URigVMUnitNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 			}
 		}
 		
-		const FName StructMemberDisplayName = GetDisplayNameForStructMember(ScriptStruct, InPin->GetPinPath());
+		const FName StructMemberDisplayName = GetDisplayNameForStructMember(ScriptStruct, InPin->GetSegmentPath(true));
 		if((StructMemberDisplayName == FRigVMStruct::ExecuteContextName) ||
 			(InPin->GetFName() == FRigVMStruct::ExecuteContextName && StructMemberDisplayName.IsNone()))
 		{

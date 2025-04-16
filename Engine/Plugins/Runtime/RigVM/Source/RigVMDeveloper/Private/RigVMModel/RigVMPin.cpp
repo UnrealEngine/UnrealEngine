@@ -433,6 +433,14 @@ FName URigVMPin::GetDisplayName() const
 				return CachedDisplayName.GetValue();
 			}
 		}
+
+		const FName StructMemberDisplayName = URigVMNode::GetDisplayNameForStructMember(this);
+		if(!StructMemberDisplayName.IsNone())
+		{
+			CachedDisplayName = StructMemberDisplayName;
+			return CachedDisplayName.GetValue();
+		}
+		
 		CachedDisplayName = GetFName();
 		return CachedDisplayName.GetValue();
 	}

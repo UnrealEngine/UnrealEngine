@@ -403,6 +403,7 @@ public:
 	virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const;
 
 	// returns the display name for a struct member
+	static FName GetDisplayNameForStructMember(const URigVMPin* InPin);
 	static FName GetDisplayNameForStructMember(const UStruct* InStruct, const FString& InPath);
 
 	// returns the display name within a property
