@@ -891,7 +891,8 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 		PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 			MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
-			bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies);
+			bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies,
+			PackageData.GetLogMessages());
 	}
 }
 

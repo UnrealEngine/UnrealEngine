@@ -14,6 +14,7 @@
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookPackagePreloader.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookRequestCluster.h"
@@ -112,6 +113,7 @@ FPackageData::FPackageData(FPackageDatas& PackageDatas, const FName& InPackageNa
 	, bGenerated(0), bKeepReferencedDuringGC(0)
 	, bWasCookedThisSession(0)
 	, DoesGeneratedRequireGeneratorValue(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::None))
+	, bHasReplayedLogMessages(0)
 {
 	SetState(EPackageState::Idle);
 	SetSaveSubState(ESaveSubState::StartSave);
@@ -364,6 +366,12 @@ void FPackageData::ClearInProgressData(EStateChangeReason StateChangeReason)
 		GenerationHelper->ClearKeepForGeneratorSaveAllPlatforms();
 	}
 	SetParentGenerationHelper(nullptr, StateChangeReason);
+
+	// Clear data that is no longer needed when we have comitted all platforms
+	if (HasAllCommittedPlatforms(PackageDatas.GetCookOnTheFlyServer().PlatformManager->GetSessionPlatforms()))
+	{
+		ClearLogMessages();
+	}
 }
 
 void FPackageData::SetPlatformsCooked(
@@ -476,6 +484,7 @@ void FPackageData::ClearCookResults()
 		PackageDatas.GetMonitor().OnLastCookedPlatformRemoved(*this);
 	}
 	SetSuppressCookReason(ESuppressCookReason::NotSuppressed);
+	bHasReplayedLogMessages = false;
 }
 
 void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
@@ -500,6 +509,7 @@ void FPackageData::ClearCookResults(const ITargetPlatform* TargetPlatform)
 	{
 		bWasCookedThisSession = false;
 		PackageDatas.GetMonitor().OnLastCookedPlatformRemoved(*this);
+		bHasReplayedLogMessages = false;
 	}
 }
 
@@ -1849,6 +1859,29 @@ TMap<FPackageData*, EInstigator>* FPackageData::GetDiscoveredDependencies(const 
 		return nullptr;
 	}
 	return DiscoveredDependencies->Find(TargetPlatform);
+}
+
+void FPackageData::AddLogMessage(FReplicatedLogData&& LogData)
+{
+	if (!LogMessages)
+	{
+		LogMessages.Reset(new TArray<FReplicatedLogData>());
+	}
+	LogMessages->Add(MoveTemp(LogData));
+}
+
+TConstArrayView<FReplicatedLogData> FPackageData::GetLogMessages() const
+{
+	if (!LogMessages)
+	{
+		return TConstArrayView<FReplicatedLogData>();
+	}
+	return *LogMessages;
+}
+
+void FPackageData::ClearLogMessages()
+{
+	LogMessages.Reset();
 }
 
 } // namespace UE::Cook

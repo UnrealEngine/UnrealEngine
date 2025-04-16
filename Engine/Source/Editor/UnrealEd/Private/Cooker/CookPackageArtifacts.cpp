@@ -35,9 +35,10 @@ namespace UE::Cook
 // backwards compatibility rather than invalidating everything.
 constexpr uint32 PackageArtifactsVersion = 0x00000004;
 
-static const FUtf8StringView PackageArtifactsAttachmentKey = UTF8TEXTVIEW("CookPackageArtifacts");
-static const FUtf8StringView BuildDefinitionsAttachmentKey = UTF8TEXTVIEW("BuildDefinitionsAttachmentKey");
-static const FUtf8StringView ImportsCheckerAttachmentKey = UTF8TEXTVIEW("ImportsCheckerAttachmentKey");
+static const FUtf8StringView PackageArtifactsAttachmentKey = UTF8TEXTVIEW("meta.cook.artifacts");
+static const FUtf8StringView BuildDefinitionsAttachmentKey = UTF8TEXTVIEW("meta.cook.builddefinitions");
+static const FUtf8StringView ImportsCheckerAttachmentKey = UTF8TEXTVIEW("meta.cook.importexport");
+static const FUtf8StringView LogMessagesAttachmentKey = UTF8TEXTVIEW("meta.cook.logs");
 
 bool FBuildDependencySet::HasKeyMatch(FName PackageName, const ITargetPlatform* TargetPlatform,
 	FGenerationHelper* GenerationHelper)
@@ -969,39 +970,66 @@ FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FBuildDefinitionList& D
 namespace UE::Cook
 {
 
+/** Wrapper around TArray<FLogReplicationData> so we can serialize is as FCbObject instead of FCbArray. */
+struct FLogMessagesArray
+{
+public:
+	TArray<FReplicatedLogData>& Array;
+
+public:
+	FLogMessagesArray(TArray<FReplicatedLogData>& InLogMessages)
+		: Array(InLogMessages)
+	{
+	}
+
+private:
+	friend bool LoadFromCompactBinary(FCbFieldView FieldView, UE::Cook::FLogMessagesArray& LogMessages)
+	{
+		return LoadFromCompactBinary(FieldView["Logs"], LogMessages.Array);
+	}
+	friend FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FLogMessagesArray& LogMessages)
+	{
+		Writer.BeginObject();
+		Writer << "Logs" << const_cast<FLogMessagesArray&>(LogMessages).Array;
+		Writer.EndObject();
+		return Writer;
+	}
+};
+
 void FIncrementalCookAttachments::Empty()
 {
 	Artifacts.Empty();
 	BuildDefinitions.Empty();
 }
 
+template <typename WritableType>
+static void AddAttachment(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments,
+	WritableType&& Writable, FUtf8StringView AttachmentKey)
+{
+	FCbWriter Writer;
+	Writer << Writable;
+	IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
+	Attachment.Key = AttachmentKey;
+	Attachment.Value = Writer.Save().AsObject();
+}
+
 void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments)
 {
 	if (Artifacts.IsValid())
 	{
-		FCbWriter Writer;
-		Writer << Artifacts;
-		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
-		Attachment.Key = PackageArtifactsAttachmentKey;
-		Attachment.Value = Writer.Save().AsObject();
+		AddAttachment(OutAttachments, Artifacts, PackageArtifactsAttachmentKey);
 	}
-
 	if (!BuildDefinitions.Definitions.IsEmpty())
 	{
-		FCbWriter Writer;
-		Writer << BuildDefinitions;
-		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
-		Attachment.Key = BuildDefinitionsAttachmentKey;
-		Attachment.Value = Writer.Save().AsObject();
+		AddAttachment(OutAttachments, BuildDefinitions, BuildDefinitionsAttachmentKey);
 	}
-
 	if (!ImportsCheckerData.IsEmpty())
 	{
-		FCbWriter Writer;
-		Writer << ImportsCheckerData;
-		IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
-		Attachment.Key = ImportsCheckerAttachmentKey;
-		Attachment.Value = Writer.Save().AsObject();
+		AddAttachment(OutAttachments, ImportsCheckerData, ImportsCheckerAttachmentKey);
+	}
+	if (!LogMessages.IsEmpty())
+	{
+		AddAttachment(OutAttachments, FLogMessagesArray(LogMessages), LogMessagesAttachmentKey);
 	}
 }
 
@@ -1010,7 +1038,8 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
 	bool bGenerated, TArray<FName>&& RuntimeDependencies,
 	TConstArrayView<UObject*> Imports, TConstArrayView<UObject*> Exports,
-	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies)
+	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
+	TConstArrayView<FReplicatedLogData> InLogMessages)
 {
 	FIncrementalCookAttachments Result;
 
@@ -1033,6 +1062,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
 	Result.ImportsCheckerData = UE::Cook::FImportsCheckerData::FromObjectLists(Imports, Exports);
+	Result.LogMessages = InLogMessages;
 
 	return Result;
 }
@@ -1050,7 +1080,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 	};
 	TMap<FName, FInProgressResult> InProgressResults;
 	TArray<FUtf8StringView> RequestedAttachments = { PackageArtifactsAttachmentKey, BuildDefinitionsAttachmentKey,
-		ImportsCheckerAttachmentKey };
+		ImportsCheckerAttachmentKey, LogMessagesAttachmentKey };
 
 	if (TargetPlatform || GEditorDomainOplog)
 	{
@@ -1084,6 +1114,11 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FName> PackageNames, const IT
 				else if (AttachmentKey == ImportsCheckerAttachmentKey)
 				{
 					LoadFromCompactBinary(Attachment.AsFieldView(), InProgressResult.Result.ImportsCheckerData);
+				}
+				else if (AttachmentKey == LogMessagesAttachmentKey)
+				{
+					FLogMessagesArray LogMessagesArray(InProgressResult.Result.LogMessages);
+					LoadFromCompactBinary(Attachment.AsFieldView(), LogMessagesArray);
 				}
 
 				if (InProgressResult.ReceivedAttachmentCount == RequestedAttachmentNum)

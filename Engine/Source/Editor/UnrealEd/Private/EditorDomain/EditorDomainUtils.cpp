@@ -2027,7 +2027,8 @@ bool TrySavePackage(UPackage* Package)
 				Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
 				false /* bHasSaveResult */, TConstArrayView<FName>() /* UntrackedSoftPackageReferences */,
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(), TConstArrayView<UObject*>(),
-				TConstArrayView<UObject*>(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>());
+				TConstArrayView<UObject*>(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
+				TConstArrayView<UE::Cook::FReplicatedLogData>());
 		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
 		CookAttachments.AppendCommitAttachments(Attachments);
 		if (!Attachments.IsEmpty())

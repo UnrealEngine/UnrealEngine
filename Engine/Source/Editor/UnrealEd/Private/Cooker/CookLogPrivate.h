@@ -47,7 +47,7 @@ public:
 	FLogHandler(UCookOnTheFlyServer& InCOTFS);
 	~FLogHandler();
 
-	void ReplayLogFromIncrementallySkipped(FReplicatedLogData&& LogData);
+	void ReplayLogsFromIncrementallySkipped(TConstArrayView<FReplicatedLogData> LogMessages);
 	void ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 CookWorkerProfileId);
 	void ConditionalPruneReplay();
 	void FlushIncrementalCookLogs();

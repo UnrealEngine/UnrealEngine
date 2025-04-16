@@ -139,7 +139,7 @@ void FLogHandler::FlushIncrementalCookLogs()
 	}
 }
 
-void FLogHandler::ReplayLogFromIncrementallySkipped(FReplicatedLogData&& LogData)
+void FLogHandler::ReplayLogsFromIncrementallySkipped(TConstArrayView<FReplicatedLogData> LogMessages)
 {
 	// Replays only come from MarkPackageIterativelySkipped, which happens only on the CookDirector, during
 	// CookRequestCluster traversal. We rely on that, and do not report whether messages from CookWorkers
@@ -155,7 +155,10 @@ void FLogHandler::ReplayLogFromIncrementallySkipped(FReplicatedLogData&& LogData
 		{
 			return false;
 		};
-	UnMarshalAndLog(LogData, MessagePassesFilter, TryTransformMessage);
+	for (const FReplicatedLogData& LogMessage : LogMessages)
+	{
+		UnMarshalAndLog(LogMessage, MessagePassesFilter, TryTransformMessage);
+	}
 }
 
 void FLogHandler::ReplayLogFromCookWorker(FReplicatedLogData&& LogData, int32 CookWorkerProfileId)
@@ -505,7 +508,7 @@ void FLogHandler::RecordLogForIncrementalCookGameThreadPortion(FName ActivePacka
 		return;
 	}
 
-	//PackageData->AddLogMessage(MoveTemp(LogData));
+	PackageData->AddLogMessage(MoveTemp(LogData));
 }
 
 } // namespace UE::Cook

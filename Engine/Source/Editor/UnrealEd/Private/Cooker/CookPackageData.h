@@ -41,6 +41,7 @@ namespace UE::Cook { class FRequestCluster; }
 namespace UE::Cook { struct FBuildResultDependenciesMap; }
 namespace UE::Cook { struct FConstructPackageData; }
 namespace UE::Cook { struct FDiscoveredPlatformSet; }
+namespace UE::Cook { struct FReplicatedLogData; }
 
 FCbWriter& operator<<(FCbWriter& Writer, const UE::Cook::FConstructPackageData& PackageData);
 bool LoadFromCompactBinary(FCbFieldView Field, UE::Cook::FConstructPackageData& PackageData);
@@ -777,6 +778,13 @@ public:
 	TMap<FPackageData*, EInstigator>& CreateOrGetDiscoveredDependencies(const ITargetPlatform* TargetPlatform);
 	TMap<FPackageData*, EInstigator>* GetDiscoveredDependencies(const ITargetPlatform* TargetPlatform);
 
+	/** Storage for warnings and errors about the package discovered during cook; these are saved into the oplog. */
+	void AddLogMessage(FReplicatedLogData&& LogData);
+	TConstArrayView<FReplicatedLogData> GetLogMessages() const;
+	void ClearLogMessages();
+	bool HasReplayedLogMessages() const;
+	void SetHasReplayedLogMessages(bool bValue);
+
 	/**
 	 * Return the platforms for which the given Package has been marked reachable.
 	 * If the package does not exist, return the COTFS's list of Session platforms
@@ -857,6 +865,7 @@ private:
 	FCompletionCallback CompletionCallback;
 	TUniquePtr<TMap<const ITargetPlatform*, TMap<FPackageData*, EInstigator>>> DiscoveredDependencies;
 	TUniquePtr<FBuildResultDependenciesMap> LoadDependencies;
+	TUniquePtr<TArray<FReplicatedLogData>> LogMessages;
 	FName PackageName;
 	FName FileName;
 	FName ParentGenerator;
@@ -889,6 +898,7 @@ private:
 	uint32 bWasCookedThisSession : 1;
 	static_assert(static_cast<uint32>(ICookPackageSplitter::EGeneratedRequiresGenerator::Count) <= 4, "We are storing Enum value in 2 bits");
 	uint32 DoesGeneratedRequireGeneratorValue : 2;
+	uint32 bHasReplayedLogMessages : 1;
 };
 
 /**
@@ -1893,6 +1903,16 @@ inline void FPackageData::SetKeepReferencedDuringGC(bool Value)
 inline bool FPackageData::GetWasCookedThisSession() const
 {
 	return static_cast<bool>(bWasCookedThisSession);
+}
+
+inline bool FPackageData::HasReplayedLogMessages() const
+{
+	return static_cast<bool>(bHasReplayedLogMessages);
+}
+
+inline void FPackageData::SetHasReplayedLogMessages(bool Value)
+{
+	bHasReplayedLogMessages = Value != 0;
 }
 
 inline FWorkerId FPackageData::GetWorkerAssignment() const
