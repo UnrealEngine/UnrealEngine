@@ -3744,7 +3744,7 @@ public:
 		}, TSubsystemClass::StaticClass());
 	}
 
-private:
+protected:
 	FObjectSubsystemCollection<UEngineSubsystem> EngineSubsystemCollection;
 
 public:
