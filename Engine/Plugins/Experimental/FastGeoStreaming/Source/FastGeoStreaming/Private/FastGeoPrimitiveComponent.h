@@ -11,6 +11,7 @@
 #include "RenderCommandFence.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
+#include "Chaos/ChaosUserEntity.h"
 #include "PSOPrecacheFwd.h"
 #include "FastGeoPrimitiveComponent.generated.h"
 
@@ -30,7 +31,40 @@ enum class ESceneProxyCreationError
 	InvalidMesh
 };
 
-class FASTGEOSTREAMING_API FFastGeoPrimitiveComponent : public FFastGeoComponent, public IPhysicsBodyInstanceOwner
+class FFastGeoPhysicsBodyInstanceOwner : public FChaosUserDefinedEntity, public IPhysicsBodyInstanceOwner
+{
+public:
+	FFastGeoPhysicsBodyInstanceOwner();
+	virtual ~FFastGeoPhysicsBodyInstanceOwner() = default;
+
+	/** Returns the IPhysicsBodyInstanceOwner based on the provided FChaosUserDefinedEntity */
+	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner(FChaosUserDefinedEntity* InUserDefinedEntity);
+
+	//~ Begin FChaosUserDefinedEntity interface
+	TWeakObjectPtr<UObject> GetOwnerObject() override;
+	//~ End FChaosUserDefinedEntity interface
+
+	//~ Begin IPhysicsBodyInstanceOwner interface
+	virtual bool IsStaticPhysics() const override;
+	virtual UObject* GetSourceObject() const override;
+	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const override;
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
+	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
+	//~ End IPhysicsBodyInstanceOwner interface
+
+private:
+	void Uninitialize();
+	void Initialize(FFastGeoPrimitiveComponent* InOwner);
+
+	FFastGeoPrimitiveComponent* OwnerComponent;
+	TWeakObjectPtr<UFastGeoContainer> OwnerContainer;
+	static const FName NAME_FastGeoPhysicsBodyInstanceOwner;
+
+	friend class FFastGeoPrimitiveComponent;
+	friend class FFastGeoInstancedStaticMeshComponent;
+};
+
+class FASTGEOSTREAMING_API FFastGeoPrimitiveComponent : public FFastGeoComponent
 {
 public:
 	typedef FFastGeoComponent Super;
@@ -85,13 +119,6 @@ public:
 	void UpdateVisibility();
 	EComponentMobility::Type GetMobility() const;
 	
-	//~ Begin IPhysicsBodyInstanceOwner interface
-	virtual bool IsStaticPhysics() const override;
-	virtual UObject* GetSourceObject() const override;
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const override { return nullptr; }
-	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override {}
-	//~ End IPhysicsBodyInstanceOwner interface
-	
 	//~ Begin FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void InitializeDynamicProperties() override;
@@ -134,6 +161,15 @@ protected:
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) = 0;
 	FPrimitiveSceneDesc BuildSceneDesc();
 
+	//~ Begin Physics
+	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
+	virtual bool IsStaticPhysics() const;
+	virtual UObject* GetSourceObject() const;
+	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }
+	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
+	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const;
+	//~ End Navigation
+
 protected:
 	// Persistent data
 	FTransform LocalTransform;
@@ -152,6 +188,7 @@ protected:
 	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
 
 	// Runtime Data (transient)
+	FFastGeoPhysicsBodyInstanceOwner BodyInstanceOwner;
 	FPrimitiveSceneInfoData PrimitiveSceneData{};
 	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
 	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
@@ -194,6 +231,7 @@ protected:
 #endif
 
 	friend class FPrimitiveComponentHelper;
+	friend class FFastGeoPhysicsBodyInstanceOwner;
 	friend class UFastGeoContainer;
 	friend class UFastGeoPrimitiveComponentEditorProxy;
 };

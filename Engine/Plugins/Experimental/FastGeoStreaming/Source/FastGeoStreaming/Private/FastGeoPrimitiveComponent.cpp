@@ -15,6 +15,8 @@
 #include "WorldPartition/WorldPartition.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PrimitiveComponentHelper.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
@@ -386,6 +388,21 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 	}
 }
 
+TArray<Chaos::FPhysicsObject*> FFastGeoPrimitiveComponent::GetAllPhysicsObjects() const
+{
+	auto GetPhysicsObject = [this]() -> Chaos::FPhysicsObject*
+	{
+		if (!BodyInstance.IsValidBodyInstance())
+		{
+			return nullptr;
+		}
+		return BodyInstance.GetPhysicsActor()->GetPhysicsObject();
+	};
+
+	TArray<Chaos::FPhysicsObject*> Bodies = { GetPhysicsObject() };
+	return Bodies;
+}
+
 void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState);
@@ -421,8 +438,19 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 			}
 #endif
 
-			// Create the body.
-			BodyInstance.InitBody(BodySetup, BodyTransform, nullptr, GetWorld()->GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), this);
+			// Initialize BodyInstanceOwner
+			BodyInstanceOwner.Initialize(this);
+
+			// Initialize the body instance
+			BodyInstance.InitBody(BodySetup, BodyTransform, nullptr, GetWorld()->GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), &BodyInstanceOwner);
+
+			// Assign BodyInstanceOwner
+			if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
+			{
+				TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
+				FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
+				Interface->SetUserDefinedEntity(PhysicsObjects, &BodyInstanceOwner);
+			}
 		}
 	}
 }
@@ -430,6 +458,13 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 void FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+
+	// Remove all user defined entities here
+	TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
+	FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, nullptr);
+
+	// Reset BodyInstanceOwner
+	BodyInstanceOwner.Uninitialize();
 
 	check(!AsyncTermBodyPayload.IsSet());
 	AsyncTermBodyPayload = BodyInstance.StartAsyncTermBody_GameThread();
@@ -737,7 +772,6 @@ EHasCustomNavigableGeometry::Type FFastGeoPrimitiveComponent::HasCustomNavigable
 	return bHasCustomNavigableGeometry;
 }
 
-//~ Begin IPhysicsBodyInstanceOwner interface
 bool FFastGeoPrimitiveComponent::IsStaticPhysics() const
 {
 	return GetSceneProxyDesc().Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable;
@@ -747,13 +781,83 @@ UObject* FFastGeoPrimitiveComponent::GetSourceObject() const
 {
 	return GetOwnerContainer();
 }
-//~ End IPhysicsBodyInstanceOwner interface
+
+ECollisionResponse FFastGeoPrimitiveComponent::GetCollisionResponseToChannel(ECollisionChannel Channel) const
+{
+	return BodyInstance.GetResponseToChannel(Channel);
+}
 
 FPrimitiveMaterialPropertyDescriptor FFastGeoPrimitiveComponent::GetUsedMaterialPropertyDesc(ERHIFeatureLevel::Type FeatureLevel) const
 {
 	return FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, FeatureLevel);
 }
 
+const FName FFastGeoPhysicsBodyInstanceOwner::NAME_FastGeoPhysicsBodyInstanceOwner = TEXT("FastGeoPhysicsBodyInstanceOwner");
+
+FFastGeoPhysicsBodyInstanceOwner::FFastGeoPhysicsBodyInstanceOwner()
+	: FChaosUserDefinedEntity(FFastGeoPhysicsBodyInstanceOwner::NAME_FastGeoPhysicsBodyInstanceOwner)
+	, OwnerComponent(nullptr)
+{}
+
+void FFastGeoPhysicsBodyInstanceOwner::Uninitialize()
+{
+	Initialize(nullptr);
+}
+
+void FFastGeoPhysicsBodyInstanceOwner::Initialize(FFastGeoPrimitiveComponent* InOwnerComponent)
+{
+	OwnerComponent = InOwnerComponent;
+	UFastGeoContainer* NewContainer = OwnerComponent ? OwnerComponent->GetOwnerContainer() : nullptr;
+	check(!OwnerComponent || NewContainer);
+	check(OwnerContainer.IsExplicitlyNull() || !NewContainer || OwnerContainer == NewContainer);
+	OwnerContainer = NewContainer;
+}
+
+TWeakObjectPtr<UObject> FFastGeoPhysicsBodyInstanceOwner::GetOwnerObject()
+{
+	return OwnerContainer;
+}
+
+IPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwner(FChaosUserDefinedEntity* InUserDefinedEntity)
+{
+	if (InUserDefinedEntity && InUserDefinedEntity->GetEntityTypeName() == NAME_FastGeoPhysicsBodyInstanceOwner)
+	{
+		FFastGeoPhysicsBodyInstanceOwner* FastGeoPhysicsBodyInstanceOwner = static_cast<FFastGeoPhysicsBodyInstanceOwner*>(InUserDefinedEntity);
+		check(FastGeoPhysicsBodyInstanceOwner->GetOwnerObject().IsValid());
+		return FastGeoPhysicsBodyInstanceOwner;
+	}
+	return nullptr;
+}
+
+bool FFastGeoPhysicsBodyInstanceOwner::IsStaticPhysics() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->IsStaticPhysics();
+}
+
+UObject* FFastGeoPhysicsBodyInstanceOwner::GetSourceObject() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetSourceObject();
+}
+
+ECollisionResponse FFastGeoPhysicsBodyInstanceOwner::GetCollisionResponseToChannel(ECollisionChannel Channel) const 
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetCollisionResponseToChannel(Channel);
+}
+
+UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetPhysicalMaterial() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetPhysicalMaterial();
+}
+
+void FFastGeoPhysicsBodyInstanceOwner::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
+}
 
 #if WITH_EDITOR
 void UFastGeoPrimitiveComponentEditorProxy::NotifyRenderStateChanged()

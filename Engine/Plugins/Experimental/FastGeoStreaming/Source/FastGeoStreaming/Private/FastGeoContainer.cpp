@@ -15,6 +15,7 @@
 #include "NavigationSystem.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -766,4 +767,15 @@ void UFastGeoContainer::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySet
 			OutBodySetups.Add(BodySetup);
 		}
 	}
+}
+
+IPhysicsBodyInstanceOwner* UFastGeoContainer::ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	if (PhysicsObject)
+	{
+		FLockedReadPhysicsObjectExternalInterface PhysicsObjectInterface = FPhysicsObjectExternalInterface::LockRead(PhysicsObject);
+		FChaosUserDefinedEntity* UserDefinedEntity = PhysicsObjectInterface->GetUserDefinedEntity(PhysicsObject);
+		return FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwner(UserDefinedEntity);
+	}
+	return nullptr;
 }

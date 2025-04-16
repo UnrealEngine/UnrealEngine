@@ -4,6 +4,7 @@
 
 #include "Engine/AssetUserData.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
+#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "AI/Navigation/NavigationElement.h"
 #include "FastGeoComponentCluster.h"
@@ -18,10 +19,11 @@
 
 class UWorld;
 class ULevel;
-class FFastGeoComponent;
 class URuntimeVirtualTexture;
 class UStaticMesh;
 class UMaterialInterface;
+class FFastGeoComponent;
+class FChaosUserDefinedEntity;
 
 struct FFastGeoComponentClusterPendingState
 {
@@ -55,7 +57,7 @@ struct FFastGeoComponentClusterPendingState
 };
 
 UCLASS(Within = Level)
-class FASTGEOSTREAMING_API UFastGeoContainer : public UAssetUserData, public IAsyncPhysicsStateProcessor
+class FASTGEOSTREAMING_API UFastGeoContainer : public UAssetUserData, public IAsyncPhysicsStateProcessor, public IPhysicsBodyInstanceOwnerResolver
 {
 	GENERATED_BODY()
 
@@ -79,6 +81,10 @@ public:
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif
 	//~ End UObject Interface
+
+	//~Begin IPhysicsBodyInstanceOwnerResolver
+	virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
+	//~End IPhysicsBodyInstanceOwnerResolver
 
 #if WITH_EDITOR
 	void OnCreated();

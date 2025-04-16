@@ -14,6 +14,8 @@
 #include "NaniteSceneProxy.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "SceneInterface.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 const FFastGeoElementType FFastGeoInstancedStaticMeshComponent::Type(&FFastGeoStaticMeshComponentBase::Type);
 
@@ -242,6 +244,13 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameT
 
 	FFastGeoComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
 
+	// Remove all user defined entities here
+	TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
+	FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects)->SetUserDefinedEntity(PhysicsObjects, nullptr);
+
+	// Reset BodyInstanceOwner
+	BodyInstanceOwner.Uninitialize();
+
 	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
 	check(AsyncDestroyPhysicsStatePayload.IsEmpty());
 	AsyncDestroyPhysicsStatePayload = MoveTemp(InstanceBodies);
@@ -263,6 +272,26 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
 		}
 	}
 	AsyncDestroyPhysicsStatePayload.Empty();
+}
+
+TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysicsObjects() const
+{
+	auto GetPhysicsObjectById = [this](Chaos::FPhysicsObjectId Id) -> Chaos::FPhysicsObject*
+	{
+		if (!InstanceBodies.IsValidIndex(Id) || !InstanceBodies[Id] || !InstanceBodies[Id]->GetPhysicsActor())
+		{
+			return nullptr;
+		}
+		return InstanceBodies[Id]->GetPhysicsActor()->GetPhysicsObject();
+	};
+
+	TArray<Chaos::FPhysicsObject*> Objects;
+	Objects.Reserve(InstanceBodies.Num());
+	for (int32 Index = 0; Index < InstanceBodies.Num(); ++Index)
+	{
+		Objects.Add(GetPhysicsObjectById(Index));
+	}
+	return Objects;
 }
 
 void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
@@ -313,7 +342,16 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 		if (InstanceBodiesSanitized.Num() > 0)
 		{
-			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, nullptr, GetWorld()->GetPhysicsScene(), this);
+			// Initialize BodyInstanceOwner
+			BodyInstanceOwner.Initialize(this);
+
+			// Initialize body instances
+			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, nullptr, GetWorld()->GetPhysicsScene(), &BodyInstanceOwner);
+
+			// Assign BodyInstanceOwner
+			TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects();
+			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(PhysicsObjects);
+			Interface->SetUserDefinedEntity(PhysicsObjects, &BodyInstanceOwner);
 		}
 	}
 	else

@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"NavigationSystem",
+					"Chaos",
 					"PhysicsCore",
 					"RenderCore",
 					"RHI",
