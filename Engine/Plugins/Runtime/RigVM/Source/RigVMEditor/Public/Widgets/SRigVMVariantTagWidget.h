@@ -16,7 +16,7 @@ class SRigVMVariantCapsule : public SButton
 public:
 	
 	SLATE_BEGIN_ARGS(SRigVMVariantCapsule)
-		: _Padding(0)
+		: _Padding(0.f)
 		, _EnableContextMenu(false)
 		, _MinDesiredLabelWidth(0.f)
 	{

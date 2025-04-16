@@ -11,7 +11,7 @@ class RIGVMEDITOR_API SRigVMNodePreviewWidget : public SCompoundWidget
 public:
 	
 	SLATE_BEGIN_ARGS(SRigVMNodePreviewWidget)
-		: _Padding(16)
+		: _Padding(16.f)
 	{}
 	SLATE_ATTRIBUTE(FMargin, Padding)
 	SLATE_ARGUMENT(TSharedPtr<FRigVMMinimalEnvironment>, Environment)

@@ -383,7 +383,7 @@ bool FRigVMActionMenuBuilder::ProcessPendingActions()
 
 	bool bProcessedActions = false;
 	const double StartTime = FPlatformTime::Seconds();
-	const float MaxTimeThresholdSeconds = GetDefault<UBlueprintEditorSettings>()->ContextMenuTimeSlicingThresholdMs / 1000.0f;
+	const float MaxTimeThresholdSeconds = static_cast<float>(GetDefault<UBlueprintEditorSettings>()->ContextMenuTimeSlicingThresholdMs) / 1000.0f;
 
 	FBlueprintActionInfo* CurrentAction = MenuItemListAddHelper->GetNextAction();
 	while (CurrentAction)

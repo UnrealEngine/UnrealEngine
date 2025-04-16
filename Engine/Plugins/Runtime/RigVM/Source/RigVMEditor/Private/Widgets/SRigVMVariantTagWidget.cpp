@@ -36,7 +36,7 @@ void SRigVMVariantCapsule::Construct(
 	SButton::FArguments ButtonArgs;
 	ButtonArgs
 	.ButtonStyle( &FRigVMEditorStyle::Get().GetWidgetStyle< FButtonStyle >( "TagButton" ) )
-	.ContentPadding(0)
+	.ContentPadding(0.f)
 	.HAlign(HAlign_Fill)
 	.OnClicked(InArgs._OnClicked)
 	.Content()

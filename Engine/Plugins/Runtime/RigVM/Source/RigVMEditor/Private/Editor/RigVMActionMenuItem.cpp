@@ -239,9 +239,9 @@ UEdGraphNode* FRigVMActionMenuItem::PerformAction(UEdGraph* ParentGraph, UEdGrap
 		{
 			UEdGraphNode* FromNode = FromPin->GetOwningNode();
 			check(FromNode != nullptr);
-			const double FromNodeX = FromNode->NodePosX;
+			const float FromNodeX = static_cast<float>(FromNode->NodePosX);
 
-			static const double MinNodeDistance = 60.0; // min distance between spawned nodes (to keep them from overlapping)
+			constexpr float MinNodeDistance = 60.0f; // min distance between spawned nodes (to keep them from overlapping)
 			if (MinNodeDistance > FMath::Abs(FromNodeX - Location.X))
 			{
 				ModifiedLocation.X = FromNodeX - MinNodeDistance;

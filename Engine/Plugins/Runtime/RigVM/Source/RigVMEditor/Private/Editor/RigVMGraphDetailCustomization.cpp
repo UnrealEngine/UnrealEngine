@@ -296,7 +296,7 @@ void FRigVMFunctionArgumentLayout::GenerateHeaderRowContent(FDetailWidgetRow& No
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.IsEnabled_Raw(this, &FRigVMFunctionArgumentLayout::CanArgumentBeMoved, true)
 				.OnClicked(this, &FRigVMFunctionArgumentLayout::OnArgMoveUp)
 				.ToolTipText(LOCTEXT("FunctionArgDetailsArgMoveUpTooltip", "Move this parameter up in the list."))
@@ -312,7 +312,7 @@ void FRigVMFunctionArgumentLayout::GenerateHeaderRowContent(FDetailWidgetRow& No
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.IsEnabled_Raw(this, &FRigVMFunctionArgumentLayout::CanArgumentBeMoved, false)
 				.OnClicked(this, &FRigVMFunctionArgumentLayout::OnArgMoveDown)
 				.ToolTipText(LOCTEXT("FunctionArgDetailsArgMoveDownTooltip", "Move this parameter down in the list."))
@@ -1014,7 +1014,7 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
         .ValueContent()
         [
             SNew(SComboButton)
-            .ContentPadding(0)
+            .ContentPadding(0.f)
             .ButtonContent()
             [
                 SNew(STextBlock)
@@ -2034,7 +2034,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 				[
 					SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-					.ContentPadding(0)
+					.ContentPadding(0.f)
 					.Text(FText::FromString(Identifier.GetLibraryNodePath()))
 					.OnClicked_Lambda([Header]() -> FReply
 					{
@@ -3060,8 +3060,8 @@ void FRigVMGraphEnumDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 			.HAlign(HAlign_Left)
 			[
 				SNew(SBox)
-					.MinDesiredWidth(150)
-					.MaxDesiredWidth(400)
+					.MinDesiredWidth(150.f)
+					.MaxDesiredWidth(400.f)
 					[
 						SNew(SRigVMEnumPicker)
 						.IsEnabled(true)

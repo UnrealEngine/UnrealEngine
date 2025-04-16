@@ -168,7 +168,7 @@ void SRigVMGraphNodeComment::MoveTo(const FVector2f& NewPosition, FNodeSet& Node
 					// Don't drag note content if either of the shift keys are down.
 					FModifierKeysState KeysState = FSlateApplication::Get().GetModifierKeys();
 
-					if((NodeToMove == GraphNode) || (IsNodeUnderComment(FVector2D(CommentOldPosition), FVector2D(OldPosition)) && !KeysState.IsShiftDown()))
+					if((NodeToMove == GraphNode) || (IsNodeUnderComment(CommentOldPosition, OldPosition) && !KeysState.IsShiftDown()))
 					{ 
 						const FVector2f AccumulatedPosition = OldPosition + Delta; 
 						RigSchema->SetNodePosition(NodeToMove, FVector2D(AccumulatedPosition), false);
@@ -206,23 +206,23 @@ void SRigVMGraphNodeComment::OnCommentTextCommitted(const FText& NewComment, ETe
 
 bool SRigVMGraphNodeComment::IsNodeUnderComment(UEdGraphNode_Comment* InCommentNode, const TSharedRef<SGraphNode> InNodeWidget) const
 {
-	return IsNodeUnderComment(FVector2D(InNodeWidget->GetPosition2f()));
+	return IsNodeUnderComment(InNodeWidget->GetPosition2f());
 }
 
 
 bool SRigVMGraphNodeComment::IsNodeUnderComment(UEdGraphNode* InNode) const
 {
-	return IsNodeUnderComment(FVector2D(InNode->NodePosX, InNode->NodePosY));
+	return IsNodeUnderComment(FVector2f(static_cast<float>(InNode->NodePosX), static_cast<float>(InNode->NodePosY)));
 }
 
-bool SRigVMGraphNodeComment::IsNodeUnderComment(const FVector2D& InNodePosition) const
+bool SRigVMGraphNodeComment::IsNodeUnderComment(const FVector2f& InNodePosition) const
 {
-	return IsNodeUnderComment(FVector2D(GetPosition2f()), InNodePosition);
+	return IsNodeUnderComment(GetPosition2f(), InNodePosition);
 }
 
-bool SRigVMGraphNodeComment::IsNodeUnderComment(const FVector2D& InCommentPosition, const FVector2D& InNodePosition) const
+bool SRigVMGraphNodeComment::IsNodeUnderComment(const FVector2f& InCommentPosition, const FVector2f& InNodePosition) const
 {
-	const FVector2D NodeSize = GetDesiredSize();
+	const FVector2f NodeSize = GetDesiredSize();
 	const FSlateRect CommentRect(InCommentPosition.X, InCommentPosition.Y, InCommentPosition.X + NodeSize.X, InCommentPosition.Y + NodeSize.Y);
 
 	return CommentRect.ContainsPoint(InNodePosition);

@@ -18,8 +18,8 @@ void SRigVMGraphPinQuat::Construct(const FArguments& InArgs, UEdGraphPin* InGrap
 TSharedRef<SWidget>	SRigVMGraphPinQuat::GetDefaultValueWidget()
 {
 	TSharedRef<SWidget> Widget = SNew(SBox)
-		.MinDesiredWidth(150)
-		.MaxDesiredWidth(400)
+		.MinDesiredWidth(150.f)
+		.MaxDesiredWidth(400.f)
 		[
 			SNew(SRotatorInputBox)
 			.DisplayToggle(false)
@@ -97,13 +97,13 @@ TOptional<float> SRigVMGraphPinQuat::GetRotatorComponent(int32 InComponent) cons
 	{
 		if(InComponent == 0)
 		{
-			return Rotator.GetValue().Pitch;
+			return static_cast<float>(Rotator.GetValue().Pitch);
 		}
 		if(InComponent == 1)
 		{
-			return Rotator.GetValue().Yaw;
+			return static_cast<float>(Rotator.GetValue().Yaw);
 		}
-		return Rotator.GetValue().Roll;
+		return static_cast<float>(Rotator.GetValue().Roll);
 	}
 	return TOptional<float>();
 }

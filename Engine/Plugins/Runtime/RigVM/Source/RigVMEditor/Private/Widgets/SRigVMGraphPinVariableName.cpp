@@ -32,8 +32,8 @@ TSharedRef<SWidget>	SRigVMGraphPinVariableName::GetDefaultValueWidget()
 	}
 
 	return SNew(SBox)
-		.MinDesiredWidth(150)
-		.MaxDesiredWidth(400)
+		.MinDesiredWidth(150.f)
+		.MaxDesiredWidth(400.f)
 		[
 			SAssignNew(NameComboBox, SRigVMGraphPinEditableNameValueWidget)
 				.Visibility(this, &SGraphPin::GetDefaultValueVisibility)

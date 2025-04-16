@@ -25,10 +25,10 @@ TSharedRef<SWidget>	SRigVMGraphPinCurveFloat::GetDefaultValueWidget()
 
 	// 360 is the minimum width required to display keys' values 
 	TSharedRef<SWidget> Widget = SNew(SBox)
-		.MinDesiredWidth(360)
-		.MaxDesiredWidth(400)
-		.MinDesiredHeight(175)
-		.MaxDesiredHeight(300)
+		.MinDesiredWidth(360.f)
+		.MaxDesiredWidth(400.f)
+		.MinDesiredHeight(175.f)
+		.MaxDesiredHeight(300.f)
 		[
 			SAssignNew(CurveEditor, SCurveEditor)
 			.Visibility(this, &SGraphPin::GetDefaultValueVisibility)

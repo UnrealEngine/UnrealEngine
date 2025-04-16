@@ -1630,7 +1630,7 @@ void FRigVMEditorModule::GetPinVariableContextMenuActions(IRigVMClientHost* RigV
 
 			if (ModelPin->IsBoundToVariable())
 			{
-				FVector2D NodePosition = FVector2D(EdGraphNode->NodePosX - 200.f, EdGraphNode->NodePosY);
+				FVector2D NodePosition = FVector2D(EdGraphNode->NodePosX - 200.0, EdGraphNode->NodePosY);
 
 				FToolMenuSection& VariablesSection = Menu->AddSection("RigVMEditorContextMenuVariables", LOCTEXT("Variables", "Variables"));
 				VariablesSection.AddMenuEntry(
@@ -1645,7 +1645,7 @@ void FRigVMEditorModule::GetPinVariableContextMenuActions(IRigVMClientHost* RigV
 			}
 			else
 			{
-				FVector2D NodePosition = FVector2D(EdGraphNode->NodePosX - 200.f, EdGraphNode->NodePosY);
+				FVector2D NodePosition = FVector2D(EdGraphNode->NodePosX - 200.0, EdGraphNode->NodePosY);
 
 				FToolMenuSection& VariablesSection = Menu->AddSection("RigVMEditorContextMenuVariables", LOCTEXT("Variables", "Variables"));
 				VariablesSection.AddMenuEntry(

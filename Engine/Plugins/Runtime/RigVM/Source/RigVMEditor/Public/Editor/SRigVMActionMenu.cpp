@@ -178,7 +178,7 @@ void SRigVMActionMenu::Construct( const FArguments& InArgs, TSharedPtr<IRigVMEdi
 				.AutoHeight()
 				[
 					SNew(SBox)
-					.HeightOverride(2)
+					.HeightOverride(2.f)
 					.Visibility_Lambda([this]()
 					{
 						return ContextMenuBuilder.IsValid() && ContextMenuBuilder->GetNumPendingActions() > 0 ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;

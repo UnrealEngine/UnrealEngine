@@ -1064,10 +1064,10 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 						const int32 Count = ModelNode->GetInstructionVisitedCount(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
 						if((Count > Blueprint->RigGraphDisplaySettings.NodeRunLowerBound) || bShowInstructionIndex)
 						{
-							const int32 VOffset = bSelected ? -2 : 2;
+							const float VOffset = bSelected ? -2.f : 2.f;
 							const FVector2f TextSize = InstructionCountTextBlockWidget->GetDesiredSize();
 							FOverlayWidgetInfo Info;
-							Info.OverlayOffset = FVector2f(WidgetSize.X - TextSize.X - 8.f, VOffset - TextSize.Y);
+							Info.OverlayOffset = FVector2f(WidgetSize.X - TextSize.X - 8.0f, VOffset - TextSize.Y);
 							Info.Widget = InstructionCountTextBlockWidget;
 							Widgets.Add(Info);
 						}
@@ -1078,7 +1078,7 @@ TArray<FOverlayWidgetInfo> SRigVMGraphNode::GetOverlayWidgets(bool bSelected, co
 						const double MicroSeconds = ModelNode->GetInstructionMicroSeconds(DebuggedHost->GetRigVMExtendedExecuteContext(), DebuggedHost->GetVM(), FRigVMASTProxy());
 						if(MicroSeconds >= 0.0)
 						{
-							const int32 VOffset = bSelected ? -2 : 2;
+							const float VOffset = bSelected ? -2.f : 2.f;
 							const FVector2f TextSize = InstructionDurationTextBlockWidget->GetDesiredSize();
 							FOverlayWidgetInfo Info;
 							Info.OverlayOffset = FVector2f(8.f, VOffset - TextSize.Y);
@@ -2192,7 +2192,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-						.ContentPadding(0)
+						.ContentPadding(0.f)
 						.VAlign(VAlign_Center)
 						.HAlign(HAlign_Center)
 						.ClickMethod( EButtonClickMethod::MouseDown )

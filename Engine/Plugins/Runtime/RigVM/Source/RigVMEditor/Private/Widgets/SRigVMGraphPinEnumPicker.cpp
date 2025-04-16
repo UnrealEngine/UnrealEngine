@@ -22,8 +22,8 @@ void SRigVMEnumPicker::Construct(const FArguments& InArgs)
 	ChildSlot
 	[
 		SNew(SBox)
-		.MinDesiredWidth(150)
-		.MaxDesiredWidth(400)
+		.MinDesiredWidth(150.f)
+		.MaxDesiredWidth(400.f)
 		[
 			SNew(SSearchableComboBox)
 			.OptionsSource(&EnumOptions)

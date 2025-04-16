@@ -6,6 +6,8 @@ public class RigVMEditor : ModuleRules
 {
     public RigVMEditor(ReadOnlyTargetRules Target) : base(Target)
     {
+	    CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
         PublicDependencyModuleNames.AddRange(
             new string[] {
                 "Core",

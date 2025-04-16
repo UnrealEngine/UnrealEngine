@@ -101,7 +101,7 @@ void SRigVMVariableMappingTreeRow::Construct(const FArguments& InArgs, const TSh
 					.OnSelectionChanged(this, &SRigVMVariableMappingTreeRow::OnVarOptionSourceChanged)
 					.OnComboBoxOpening(this, &SRigVMVariableMappingTreeRow::OnVarOptionComboOpening)
 					.IsEnabled(this, &SRigVMVariableMappingTreeRow::IsVarOptionEnabled)
-					.ContentPadding(2)
+					.ContentPadding(2.f)
 					.Content()
 					[
 						SNew(STextBlock)

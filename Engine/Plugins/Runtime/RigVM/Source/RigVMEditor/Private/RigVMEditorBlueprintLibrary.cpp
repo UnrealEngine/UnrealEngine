@@ -138,7 +138,7 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	TArray<URigVMBlueprint*> LoadedAssets;
 	{
 		const FString Title = FString::Printf(TEXT("Load all %s assets..."), *InClass->GetName()); 
-		FScopedSlowTask LoadAssetsTask(NumAssets, FText::FromString(Title));
+		FScopedSlowTask LoadAssetsTask(static_cast<float>(NumAssets), FText::FromString(Title));
 		LoadAssetsTask.MakeDialog(true);
 
 		for(int32 Index = 0; Index < NumAssets; Index++)
@@ -265,7 +265,7 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			{
 				NumNodes += Model->GetNodes().Num();
 			}
-			FScopedSlowTask FilterNodesTask(NumNodes, LOCTEXT("FilteringNodes", "Filtering Nodes"));
+			FScopedSlowTask FilterNodesTask(static_cast<float>(NumNodes), LOCTEXT("FilteringNodes", "Filtering Nodes"));
 			for(const URigVMGraph* Model : Models)
 			{
 				for(const URigVMNode* Node : Model->GetNodes())

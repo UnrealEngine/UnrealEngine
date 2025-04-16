@@ -390,7 +390,7 @@ void SRigVMNodeLayoutWidget::SRigVMNowLayoutRow::Construct(const FArguments& InA
 	[
 		HorizontalBox
 	];
-	SuperArguments.Padding(0);
+	SuperArguments.Padding(0.f);
 	SuperArguments.OnCanAcceptDrop(InArgs._OnCanAcceptDrop);
 	SuperArguments.OnAcceptDrop(InArgs._OnAcceptDrop);
 	SuperArguments.OnPaintDropIndicator(InArgs._OnPaintDropIndicator);

@@ -475,7 +475,7 @@ void SRigVMEditorGraphExplorer::CreateWidgets()
 	                    .ComboButtonStyle(FAppStyle::Get(), "ToolbarComboButton")
 	                    .ForegroundColor(FSlateColor::UseForeground())
 	                    .HasDownArrow(false)
-	                    .ContentPadding(0)
+	                    .ContentPadding(0.f)
 	                    .AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ViewOptions")))
 	                    .MenuContent()
 	                    [

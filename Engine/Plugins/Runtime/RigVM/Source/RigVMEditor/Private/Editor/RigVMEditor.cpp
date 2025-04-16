@@ -2445,7 +2445,7 @@ TRigVMTypeIndex FRigVMEditorBase::OnRequestPinTypeSelectionDialog(const TArray<T
 		}))
 		{
 			TypeNames.AddUnique(MakeShared<FName>(ArgumentType.CPPType));
-			TypeNameToIndex.Add(ArgumentType.CPPType, i);
+			TypeNameToIndex.Add(ArgumentType.CPPType, static_cast<uint8>(i));
 		}
 	}
 	TSharedPtr< SWindow > Window = SNew(SWindow)

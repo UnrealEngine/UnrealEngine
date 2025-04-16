@@ -55,7 +55,7 @@ TSharedRef<SWidget>	SRigVMGraphPinNameList::GetDefaultValueWidget()
 	}
 
 	return SNew(SBox)
-		.MinDesiredWidth(150)
+		.MinDesiredWidth(150.f)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -108,7 +108,7 @@ TSharedRef<SWidget>	SRigVMGraphPinNameList::GetDefaultValueWidget()
 				.ButtonStyle( FAppStyle::Get(), "NoBorder" )
 				.ButtonColorAndOpacity( this, &SRigVMGraphPinNameList::OnGetWidgetBackground )
 				.OnClicked(this, &SRigVMGraphPinNameList::HandleBrowseClicked)
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.ToolTipText(NSLOCTEXT("SRigVMGraphPinNameList", "ObjectGraphPin_Browse_Tooltip", "Browse"))
 				.Visibility(OnGetNameFromSelection.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 				[

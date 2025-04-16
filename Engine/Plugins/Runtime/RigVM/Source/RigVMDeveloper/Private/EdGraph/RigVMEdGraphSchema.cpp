@@ -1359,7 +1359,7 @@ bool URigVMEdGraphSchema::IsStructEditable(UStruct* InStruct) const
 
 void URigVMEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const
 {
-	return SetNodePosition(Node, FDeprecateSlateVector2D(Position), true);
+	return SetNodePosition(Node, FVector2D(Position), true);
 }
 
 void URigVMEdGraphSchema::SetNodePosition(UEdGraphNode* Node, const FVector2D& Position, bool bSetupUndo) const

@@ -303,7 +303,7 @@ void SRigVMVariantWidget::SRigVMVariantRefTreeRow::Construct(const FArguments& I
 	[
 		InArgs._Content.ToSharedRef()
 	];
-	SuperArguments.Padding(0);
+	SuperArguments.Padding(0.f);
 	
 	STableRow< TSharedPtr<FVariantTreeRowInfo> >::Construct(SuperArguments, OwnerTableView);
 }
@@ -375,8 +375,8 @@ TSharedPtr<SWidget> SRigVMVariantWidget::CreateDefaultVariantRefRow(const FRigVM
 				[
 					SNew(SBox)
 					.ToolTip(TooltipWithTags)
-					.WidthOverride(32)
-					.HeightOverride(32)
+					.WidthOverride(32.f)
+					.HeightOverride(32.f)
 					[
 						AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig)
 					]

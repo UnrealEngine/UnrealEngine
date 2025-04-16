@@ -912,7 +912,7 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 	if(OptionsDialog->ShowModal() == 0)
 	{
 		TreeView->SetSelection(Operators[Index]);
-		TreeView->SetScrollOffset(FMath::Max(Index-5, 0));
+		TreeView->SetScrollOffset(static_cast<float>(FMath::Max(Index-5, 0)));
 	}
 }
 
@@ -1078,7 +1078,7 @@ void SRigVMExecutionStackView::HandleExecutionHalted(const int32 InHaltedAtInstr
 	{
 		HaltedAtInstruction = InHaltedAtInstruction;
 		TreeView->SetSelection(Operators[InHaltedAtInstruction]);
-		TreeView->SetScrollOffset(FMath::Max(InHaltedAtInstruction-5, 0));
+		TreeView->SetScrollOffset(static_cast<float>(FMath::Max(InHaltedAtInstruction-5, 0)));
 	}	
 }
 

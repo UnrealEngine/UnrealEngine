@@ -400,7 +400,6 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 	if (ModelNodeExecutePin)
 	{
 		URigVMPin* ClosestOtherModelNodeExecutePin = nullptr;
-		float ClosestDistance = FLT_MAX;
 
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 		if (Schema->LastPinForCompatibleCheck)
@@ -419,6 +418,8 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 
 		if (ClosestOtherModelNodeExecutePin == nullptr)
 		{
+			double ClosestDistance = DBL_MAX;
+			
 			for (URigVMNode* OtherModelNode : Controller->GetGraph()->GetNodes())
 			{
 				if (OtherModelNode == InModelNode)
@@ -434,7 +435,7 @@ void URigVMEdGraphUnitNodeSpawner::HookupMutableNode(URigVMNode* InModelNode, UR
 						{
 							if (Pin->GetLinkedTargetPins().Num() == 0)
 							{
-								float Distance = (OtherModelNode->GetPosition() - InModelNode->GetPosition()).Size();
+								double Distance = (OtherModelNode->GetPosition() - InModelNode->GetPosition()).Size();
 								if (Distance < ClosestDistance)
 								{
 									ClosestOtherModelNodeExecutePin = Pin;
