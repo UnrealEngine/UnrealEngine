@@ -118,6 +118,28 @@ FDataflowVariableOverrides::FDataflowVariableOverrides(FDataflowInstance* InOwne
 {
 }
 
+FDataflowVariableOverrides& FDataflowVariableOverrides::operator=(const FDataflowVariableOverrides& Other)
+{
+	if (this != &Other)
+	{
+		Variables = Other.Variables;
+
+		// transfer the overriden GUIDs that may have changed with the copy 
+		OverriddenVariableGuids.Empty();
+		for (const FGuid OtherOverrideGuid : Other.OverriddenVariableGuids)
+		{
+			if (const FPropertyBagPropertyDesc* Desc = Other.Variables.FindPropertyDescByID(OtherOverrideGuid))
+			{
+				OverriddenVariableGuids.Add(Desc->ID);
+			}
+		}
+
+		// IMPORTANT : do not copy the owner 
+	}
+
+	return *this;
+}
+
 const FInstancedPropertyBag* FDataflowVariableOverrides::GetDefaultVariablesFromAsset() const 
 {
 	if (Owner)

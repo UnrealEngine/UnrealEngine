@@ -28,6 +28,8 @@ struct FDataflowVariableOverrides
 
 	DATAFLOWENGINE_API FDataflowVariableOverrides(FDataflowInstance* InOwner = nullptr);
 
+	DATAFLOWENGINE_API FDataflowVariableOverrides& operator=(const FDataflowVariableOverrides& Other);
+
 	/** Remove all variables */
 	DATAFLOWENGINE_API void RemoveAllVariables();
 
@@ -75,7 +77,7 @@ private:
 	UPROPERTY()
 	TArray<FGuid> OverriddenVariableGuids;
 
-	FDataflowInstance* Owner = nullptr;;
+	FDataflowInstance* Owner = nullptr;
 };
 
 /**
