@@ -333,7 +333,8 @@ uint64 FMegaLightsViewState::GetGPUSizeBytes(bool bLogSizes) const
 		+ GetRenderTargetGPUSizeBytes(SpecularLightingAndSecondMomentHistory, bLogSizes)
 		+ GetRenderTargetGPUSizeBytes(NumFramesAccumulatedHistory, bLogSizes)
 		+ GetBufferGPUSizeBytes(VisibleLightHashHistory, bLogSizes)
-		+ GetBufferGPUSizeBytes(VisibleLightMaskHashHistory, bLogSizes);
+		+ GetBufferGPUSizeBytes(VisibleLightMaskHashHistory, bLogSizes)
+		+ GetBufferGPUSizeBytes(VolumeVisibleLightHashHistory, bLogSizes);
 }
 
 uint64 FStochasticLightingViewState::GetGPUSizeBytes(bool bLogSizes) const

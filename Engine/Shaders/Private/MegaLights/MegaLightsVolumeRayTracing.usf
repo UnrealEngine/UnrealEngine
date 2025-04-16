@@ -62,7 +62,7 @@ void VolumeCompactLightSampleTracesCS(
 		// #ml_todo: try to preserve z-order here for improved tracing coherency
 		FLightSample LightSample = UnpackLightSample(VolumeLightSamples[SampleCoord]);
 
-		// Temporarily reuse bGuidedAsVisible as bCompleted until we don't implement guiding for volumes
+		// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
 		if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX && !LightSample.bGuidedAsVisible)
 		{
 			#if WAVE_OPS

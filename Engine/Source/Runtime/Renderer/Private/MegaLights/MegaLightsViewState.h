@@ -14,12 +14,15 @@ public:
 	TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 	TRefCountPtr<FRDGPooledBuffer> VisibleLightHashHistory;
 	TRefCountPtr<FRDGPooledBuffer> VisibleLightMaskHashHistory;
+	TRefCountPtr<FRDGPooledBuffer> VolumeVisibleLightHashHistory;
 
 	FVector4f HistoryScreenPositionScaleBias = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	FIntPoint HistoryVisibleLightHashViewMinInTiles = 0;
 	FIntPoint HistoryVisibleLightHashViewSizeInTiles = 0;
+
+	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 
 	void SafeRelease()
 	{
@@ -28,6 +31,7 @@ public:
 		NumFramesAccumulatedHistory.SafeRelease();
 		VisibleLightHashHistory.SafeRelease();
 		VisibleLightMaskHashHistory.SafeRelease();
+		VolumeVisibleLightHashHistory.SafeRelease();
 	}
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;

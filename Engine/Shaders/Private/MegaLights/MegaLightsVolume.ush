@@ -49,6 +49,7 @@ uint2 VolumeCoordToNoiseCoord(uint3 VolumeCoord)
 }
 
 float4x4 UnjitteredClipToTranslatedWorld;
+float4x4 UnjitteredPrevTranslatedWorldToClip;
 float3 MegaLightsVolumeZParams;
 uint MegaLightsVolumePixelSize;
 uint3 VolumeViewSize;
