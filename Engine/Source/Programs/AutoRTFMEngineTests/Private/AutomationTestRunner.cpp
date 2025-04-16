@@ -56,8 +56,9 @@ FAutomationTestRunner::RunTests(const TCHAR* TestFilter)
 
 		constexpr int32 RoleIndex = 0;
 		TestFramework.StartTestByName(TestInfo.GetTestName(), RoleIndex);
-		FAutomationTestExecutionInfo ExecutionInfo;
+        TestFramework.ExecuteLatentCommands();
 
+		FAutomationTestExecutionInfo ExecutionInfo;
 		if (!TestFramework.StopTest(ExecutionInfo))
 		{
 			for (const FAutomationExecutionEntry& Entry : ExecutionInfo.GetEntries())
