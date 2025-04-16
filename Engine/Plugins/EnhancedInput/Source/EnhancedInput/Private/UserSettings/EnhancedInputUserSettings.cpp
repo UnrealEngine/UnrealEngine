@@ -1378,12 +1378,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UEnhancedInputUserSettings::SetActiveKeyProfile(const FString& InProfileId)
 {
-	if (!GetLocalPlayer())
-	{
-		UE_LOG(LogEnhancedInput, Log, TEXT("Failed to find the Local Player associated with the Enhanced Input user settings!"));
-		return false;
-	}
-
 	const FString OriginalProfileId = GetActiveKeyProfileId();
 	UEnhancedPlayerMappableKeyProfile* OriginalProfile = GetActiveKeyProfile();
 

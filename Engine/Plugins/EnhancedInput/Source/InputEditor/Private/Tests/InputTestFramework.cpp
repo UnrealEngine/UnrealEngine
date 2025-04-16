@@ -38,8 +38,11 @@ void UMockInputUserSettings::Initialize(ULocalPlayer* LP)
 	// Create a default key mapping profile in the case where one doesn't exist
 	if (!GetActiveKeyProfile())
 	{
+		const FString Profile_Default_Requested_ID = TEXT("input.test.profile.default");
+
 		FPlayerMappableKeyProfileCreationArgs Args = {};
 		Args.bSetAsCurrentProfile = true;
+		Args.ProfileStringIdentifier = Profile_Default_Requested_ID;
 	
 		CreateNewKeyProfile(Args);
 	}
