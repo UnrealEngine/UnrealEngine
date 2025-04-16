@@ -4,8 +4,30 @@
 #include "Async/AsyncWork.h"
 #include "DSP/AlignedBlockBuffer.h" // IWYU pragma: keep
 #include "SynthesisModule.h"
+#include "Misc/Parse.h"
+#include "Misc/CommandLine.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EffectConvolutionReverb)
+
+
+static int32 bDisabledHardwareConvolution = 0;
+FAutoConsoleVariableRef CVarDisableHardwareConvolution(
+	TEXT("au.DisableHardwareConvolution"),
+	bDisabledHardwareConvolution,
+	TEXT("Disables hardware convolution. Will not change already instantiated hardware accelerated convolution.\n")
+	TEXT("1: New instances of hardware-acclerated convolution is disabled. 0: Hardware convolution is not disabled."),
+	ECVF_Default);
+
+
+// Command line arg to disable hardware convolution
+static bool bDisableConvolutionHardareAcceleration = FParse::Param(FCommandLine::Get(), TEXT("DisableHardwareConvolution"));
+
+static bool IsHardwareConvolutionDisabled()
+{
+	return bDisableConvolutionHardareAcceleration || bDisabledHardwareConvolution;
+}
+
 
 UAudioImpulseResponse::UAudioImpulseResponse()
 	: NumChannels(0)
@@ -188,6 +210,15 @@ namespace Audio
 			for (int32 i = 0; i < MinChannelCount; i++)
 			{
 				ConvReverbInitData.GainMatrix.Emplace(i, i, i, 1.f);
+			}
+		}
+
+		if (IsHardwareConvolutionDisabled())
+		{
+			if (ConvReverbInitData.AlgorithmSettings.bEnableHardwareAcceleration)
+			{
+				UE_LOG(LogSynthesis, Display, TEXT("Disabling hardware acceleration due to cvar or command line argument."));
+				ConvReverbInitData.AlgorithmSettings.bEnableHardwareAcceleration = false;
 			}
 		}
 
