@@ -494,6 +494,11 @@ FJoinPartyResult USocialManager::ValidateJoinAttempt(const FOnlinePartyTypeId& P
 
 FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const
 {
+	return ValidateJoinTarget(UserToJoin, PartyTypeId, /*bCheckPlatformSession*/true);
+}
+
+FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const
+{
 	UE_LOG(LogParty, VeryVerbose, TEXT("Validating user [%s] as join target of party type [%d]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue());
 
 	FJoinPartyResult PartyTypeValidation = ValidateJoinAttempt(PartyTypeId);
@@ -557,7 +562,14 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 					}
 					else if (!PlatformPresence->SessionId.IsValid() || !PlatformPresence->SessionId->IsValid())
 					{
-						return FPartyJoinDenialReason(EPartyJoinDenialReason::TargetUserMissingPlatformSession);
+						if (bCheckPlatformSession)
+						{
+							return FPartyJoinDenialReason(EPartyJoinDenialReason::TargetUserMissingPlatformSession);
+						}
+						else
+						{
+							return FPartyJoinDenialReason(EPartyJoinDenialReason::PartyPrivate);
+						}
 					}
 				}
 			}
@@ -586,7 +598,7 @@ void USocialManager::JoinParty(const USocialUser& UserToJoin, const FOnlineParty
 
 	FJoinPartyAttempt NewAttempt(&UserToJoin, PartyTypeId, JoinMethod, OnJoinPartyComplete);
 	NewAttempt.AnalyticsContext = UserToJoin.GetAnalyticsContext();
-	const FJoinPartyResult ValidationResult = ValidateJoinTarget(UserToJoin, PartyTypeId);
+	const FJoinPartyResult ValidationResult = ValidateJoinTarget(UserToJoin, PartyTypeId, /*bCheckPlatformSession*/true);
 	if (ValidationResult.WasSuccessful())
 	{
 		FJoinPartyAttempt& JoinAttempt = JoinAttemptsByTypeId.Add(PartyTypeId, NewAttempt);
