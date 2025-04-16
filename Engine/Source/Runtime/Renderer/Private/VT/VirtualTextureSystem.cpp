@@ -2527,6 +2527,8 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VirtualTextureSystem_Update);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::FinalizeRequests);
+	
+	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
 
 	// Finalize requests
 	{
