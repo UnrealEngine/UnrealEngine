@@ -25,6 +25,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/TG_AsyncExportTask.h"
 #include "Editor/EditorEngine.h"
+#include "EditorAssetLibrary.h"
 #include "Engine/SkeletalMeshLODSettings.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -45,6 +46,7 @@
 #include "ObjectTools.h"
 
 #include "MetaHumanCharacterActorInterface.h"
+#include "MetaHumanRigLogicUnpackLibrary.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -300,6 +302,69 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					if (bCopyCommonAssets)
 					{
 						UnpackCommonDependencies(GeneratedAssets, CharacterPalette);
+					}
+
+					// Set the post process anim blueprint
+					if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
+					{
+						GeneratedAssets.BodyMesh->SetPostProcessAnimBlueprint(BodyProperties.PostProcessAnimBp.Get());
+					}
+
+					if (BodyProperties.bUnpackRigLogic)
+					{
+						UAnimBlueprint* BodyPostProcessAnimBP = nullptr;
+						if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
+						{
+							BodyPostProcessAnimBP = Cast<UAnimBlueprint>(UEditorAssetLibrary::LoadAsset(BodyProperties.PostProcessAnimBp->GetPackage()->GetName()));
+						}
+						
+						TArray<uint16> HalfRotationSolvers;
+						if (BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets)
+						{
+							TArray<FMetaHumanBodyRigLogicGeneratedAsset> OutGeneratedRigLogicAssets;
+							UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
+								BodyPostProcessAnimBP,
+								GeneratedAssets.BodyMesh,
+								OuterForGeneratedAssets,
+								BodyProperties.BodyRigLogicUnpackProperties.bUnpackFingerHalfRotationsToControlRig,
+								HalfRotationSolvers,
+								OutGeneratedRigLogicAssets
+								);
+
+							for (const FMetaHumanBodyRigLogicGeneratedAsset& GeneratedRiglogicAsset: OutGeneratedRigLogicAssets)
+							{
+								GeneratedAssets.Metadata.Emplace(GeneratedRiglogicAsset.AnimSequence, "Body/RBF", "AS_"+GeneratedRiglogicAsset.SolverName);
+								GeneratedAssets.Metadata.Emplace(GeneratedRiglogicAsset.PoseAsset, "Body/RBF", "PA_"+GeneratedRiglogicAsset.SolverName);
+								
+							}
+							GeneratedAssets.BodyRigLogicAssets = OutGeneratedRigLogicAssets;
+						}
+						
+						if (BodyProperties.BodyRigLogicUnpackProperties.bUnpackSwingTwistToControlRig || (BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets && BodyProperties.BodyRigLogicUnpackProperties.bUnpackFingerHalfRotationsToControlRig))
+						{
+							TObjectPtr<UControlRigBlueprint> BodyControlRig = UMetaHumanRigLogicUnpackLibrary::UnpackControlRigEvaluation(
+								BodyPostProcessAnimBP,
+								GeneratedAssets.BodyMesh,
+								BodyProperties.BodyRigLogicUnpackProperties.ControlRig,
+								OuterForGeneratedAssets,
+								BodyProperties.BodyRigLogicUnpackProperties.bUnpackFingerHalfRotationsToControlRig,
+								HalfRotationSolvers
+							);
+							if (IsValid(BodyControlRig))
+							{
+								GeneratedAssets.Metadata.Emplace(BodyControlRig, "Body/Controls", "CR_Body_Procedural");
+							}
+						}
+						// Update the body DNA user asset data to enable/disable rbf and swing twist evaluation
+						if (UAssetUserData* UserData = GeneratedAssets.BodyMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()))
+						{
+							UDNAAsset* DNAAsset = CastChecked<UDNAAsset>(UserData);
+							if (IsValid(BodyProperties.PostProcessAnimBp.Get()))
+							{
+								DNAAsset->RigLogicConfiguration.LoadRBFBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackRbfToPoseAssets;
+							}
+							DNAAsset->RigLogicConfiguration.LoadTwistSwingBehavior = !BodyProperties.BodyRigLogicUnpackProperties.bUnpackSwingTwistToControlRig;
+						}
 					}
 
 					FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
@@ -818,7 +883,16 @@ bool UMetaHumanDefaultEditorPipelineBase::TryMoveObjectToAssetPackage(
 	// Rename any existing object out of the way
 	if (ExistingAsset)
 	{
-		if (!ExistingAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors))
+		if (UBlueprint* ExistingBlueprintAsset = Cast<UBlueprint>(ExistingAsset))
+		{
+			if (!ExistingAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_SkipGeneratedClasses))
+			{
+				return false;
+			}
+			const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), ExistingBlueprintAsset->StaticClass()); 
+			ExistingBlueprintAsset->RenameGeneratedClasses(*UniqueName.ToString(), GetTransientPackage(), REN_DontCreateRedirectors);
+		}
+		else if (!ExistingAsset->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors))
 		{
 			return false;
 		}

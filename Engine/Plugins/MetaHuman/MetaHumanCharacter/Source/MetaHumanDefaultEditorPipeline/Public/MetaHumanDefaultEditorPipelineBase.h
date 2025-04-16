@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ControlRig.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 
@@ -139,6 +140,48 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Costume")
 	bool bMergeClothingIntoOutfit = false;
 };
+
+USTRUCT()
+struct FMetaHumanBodyRigLogicProperties
+{
+	GENERATED_BODY()
+public:
+	
+	/**The Control Rig to use to unpack Swing/Twist and Half Rotation solvers to. If none is specified a new one will be created.*/
+	UPROPERTY(EditAnywhere, Category = "Body")
+	TObjectPtr<UControlRigBlueprint> ControlRig;
+
+	/**Unpack the RBF Solvers to PoseAssets and AnimSequences. If PostProcessAnimBp is set, PoseDriver nodes will also be created inside it.*/
+	UPROPERTY(EditAnywhere, Category = "Body RigLogic")
+	bool bUnpackRbfToPoseAssets = false;
+
+	/**Unpack the finger half rotation RBF solvers to Control Rig for improved performance.*/
+	UPROPERTY(EditAnywhere, Category = "Body RigLogic", meta = (EditCondition = "bUnpackRbfToPoseAssets"))
+	bool bUnpackFingerHalfRotationsToControlRig = false;
+
+	/**Unpack the Swing/Twist setup to Control Rig.*/
+	UPROPERTY(EditAnywhere, Category = "Body RigLogic")
+	bool bUnpackSwingTwistToControlRig = false;
+};
+
+USTRUCT()
+struct FMetaHumanBodyProperties
+{
+	GENERATED_BODY()
+
+public:
+	/**Override the PostProcess AnimBlueprint on the newly created body SkeletalMesh. If UnpackRigLogic is enabled, it will also be used to unpack the
+	 *RBF Solvers and Control Rig to. If none is specified when unpacking is enabled only PoseAssets will be created.*/
+	UPROPERTY(EditAnywhere, Category = "Body")
+	class TSoftClassPtr<UAnimInstance> PostProcessAnimBp;
+
+	UPROPERTY(EditAnywhere, Category = "Body")
+	bool bUnpackRigLogic = false;
+
+	UPROPERTY(EditAnywhere, Category = "Body", meta = (EditCondition = "bUnpackRigLogic", EditConditionHides))
+	FMetaHumanBodyRigLogicProperties BodyRigLogicUnpackProperties;
+};
+
 
 /**
  * Configures the MetaHuman LODs that the pipeline uses to build a character
@@ -327,6 +370,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Costume")
 	FMetaHumanCostumeProperties CostumeProperties;
+
+	UPROPERTY(EditAnywhere, Category = "Body", meta=(PipelineDisplay = "Advanced"))
+	FMetaHumanBodyProperties BodyProperties;
 
 private:
 	void OnCharacterPaletteAssetsUnpacked(
