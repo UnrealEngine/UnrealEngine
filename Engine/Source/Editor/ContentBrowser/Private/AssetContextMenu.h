@@ -114,7 +114,7 @@ private:
 	FText GetCopyTooltip(EAssetViewCopyType InCopyType) const;
 
 	/** Append information on the path for the Copy tooltip based on the current selection */
-	void AppendSelectionInformationForCopy(FString& OutTooltip, EAssetViewCopyType InCopyType) const;
+	FText GetSelectionInformationForCopy(EAssetViewCopyType InCopyType) const;
 
 	bool AddPublicStateMenuOptions(UToolMenu* Menu);
 
